@@ -438,35 +438,49 @@ impl ProductionJob<'_> {
 
     /// The week's output, for which the facility buys its inputs and aid.
     fn planned_output(&self, f: usize, detailed: bool) -> Fx {
-        let output = self.wanted_output(f, detailed);
-        self.metal_allowance
-            .get(&f)
-            .map_or(output, |&allowance| self.output_under(f, output, allowance))
+        let full = self.full_output(f, detailed);
+        let market = self.market_output(f, full);
+        let Some(&allowance) = self.metal_allowance.get(&f) else {
+            return market;
+        };
+        // G5a: the crown's need comes on top of what the market asks for.
+        let wanted = match self.metal.crown_shares.get(&f) {
+            Some(&share) if share > 0 => {
+                self.output_under(f, full, self.output_units(f, market) + share)
+            }
+            _ => market,
+        };
+        self.output_under(f, wanted, allowance)
     }
 
-    /// G5: the least output that still makes a mine's allowance, at most `output`; `cap_metal` cuts
-    /// what the rounding leaves over it.
-    fn output_under(&self, f: usize, output: Fx, allowance: i64) -> Fx {
+    /// The least output that still makes `wanted` units, at most `output`. For a mine's allowance
+    /// (G5) `cap_metal` cuts what the rounding leaves over it.
+    fn output_under(&self, f: usize, output: Fx, wanted: i64) -> Fx {
         let units = self.output_units(f, output);
-        if units <= allowance {
+        if units <= wanted {
             return output;
         }
         let part = |n: i64| i128::from(output.raw()) * i128::from(n) / i128::from(units);
         // At most `output.raw()`, as `n` is at most `units`.
-        (allowance..units)
+        (wanted..units)
             .map(|n| Fx::from_raw(part(n) as i64 + 1))
-            .find(|&less| self.output_units(f, less) >= allowance)
+            .find(|&less| self.output_units(f, less) >= wanted)
             .unwrap_or(output)
     }
 
-    /// Aggregate facilities use the expected output: no variance draw.
-    fn wanted_output(&self, f: usize, detailed: bool) -> Fx {
-        let mut output = self.capacity_output(f);
-        if detailed {
-            output = output
-                * DetRandom::for_key(self.p.seed, self.p.turn, self.p.stream, f as i32, 0)
-                    .next_spread(self.p.variance_permille);
+    /// The week's output at capacity. Aggregate facilities use the expected output: no variance draw.
+    fn full_output(&self, f: usize, detailed: bool) -> Fx {
+        let output = self.capacity_output(f);
+        if !detailed {
+            return output;
         }
+        output
+            * DetRandom::for_key(self.p.seed, self.p.turn, self.p.stream, f as i32, 0)
+                .next_spread(self.p.variance_permille)
+    }
+
+    /// The part of `output` the market's forecast asks for; the player's facilities do not follow it.
+    fn market_output(&self, f: usize, mut output: Fx) -> Fx {
         if self.facility_owner[f] == OWNER_PLAYER {
             return output;
         }

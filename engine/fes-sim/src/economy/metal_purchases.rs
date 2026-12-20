@@ -4,11 +4,13 @@
 use super::coinage::{Coinage, CoinageRules, MetalSource};
 use super::coinage_split::bullion_target;
 use super::markets::{lot_owner_currency, InventoryBasis, MarketStore};
-use super::metals_math::{bid_units, fine_mils, preempt_price, unit_par};
-use super::mining_rights::{record_dug, METAL_KEYS};
+use super::metals_math::{
+    bid_units, crown_shares_of, fine_mils, preempt_price, unit_par, MineTerms,
+};
+use super::mining_rights::{mined_metal, record_dug, METAL_KEYS};
 use super::settlement::{note_inventory_sale_cost, settle_metal_purchase};
 use crate::agents::money_ledger::state_excess;
-use crate::agents::{BankState, PurseState};
+use crate::agents::{BankState, FacilityTable, PurseState};
 use crate::context::{Services, SimContext};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -79,6 +81,9 @@ pub struct Preempted {
 pub struct MetalWeek {
     pub goods: BTreeMap<i32, MetalGood>,
     pub budget: PreemptBudget,
+    /// G5a: the units each mine digs for its crown over what the market asks for, fixed as the week
+    /// opens.
+    pub crown_shares: BTreeMap<usize, i64>,
     /// What each mine dug: (facility, units of every grade).
     pub dug: Vec<(usize, i64)>,
     pub taken: Vec<Preempted>,
@@ -138,8 +143,45 @@ pub fn preempt_budget(world: &WorldState, services: &Services) -> PreemptBudget 
     budget
 }
 
-/// Before production: a new year's figures, the week's suspensions and the budgets (P2, P3b).
-pub(crate) fn open_metal_week(world: &mut WorldState, services: &Services) -> MetalWeek {
+/// G5a: what each nation wants of coin metal this week, as units of each of its mines, by facility;
+/// nothing for a nation that is suspended. `allowances` are the weekly caps of the mines.
+pub fn crown_shares(
+    world: &WorldState,
+    services: &Services,
+    allowances: &BTreeMap<usize, i64>,
+) -> BTreeMap<usize, i64> {
+    let db = &services.database;
+    let par = CoinageRules::of(&db.config).par;
+    let (facilities, purses) = (world.get::<FacilityTable>(), world.get::<PurseState>());
+    let mut mines: BTreeMap<usize, Vec<(usize, MineTerms)>> = BTreeMap::new();
+    for (&f, &allowance) in allowances {
+        let nation = purses.node_float[facilities.node[f] as usize] as usize;
+        let metal = mined_metal(db, facilities.def_index[f]);
+        if let Some(metal) = metal.filter(|_| nation < purses.nation_count) {
+            // A unit is one of mid grade, what the recipes put out; the week's grades are not drawn yet.
+            let price = preempt_price(par[metal], 1000, db.config.mint_preempt_permille);
+            let mine = (allowance, par[metal], price);
+            mines.entry(nation).or_default().push((f, mine));
+        }
+    }
+    let suspended = &world.get::<Coinage>().suspended;
+    let mut shares = BTreeMap::new();
+    for (nation, mines) in mines.into_iter().filter(|(n, _)| !suspended[*n]) {
+        let need = need(world, services, nation);
+        let (rows, terms): (Vec<_>, Vec<_>) = mines.into_iter().unzip();
+        let units = crown_shares_of(need.gap_value, need.spendable, &terms);
+        shares.extend(rows.into_iter().zip(units));
+    }
+    shares
+}
+
+/// Before production: a new year's figures, the week's suspensions, the budgets (P2, P3b) and what
+/// the mines dig for their crowns (G5a).
+pub(crate) fn open_metal_week(
+    world: &mut WorldState,
+    services: &Services,
+    allowances: &BTreeMap<usize, i64>,
+) -> MetalWeek {
     let new_year = world.get::<SimClock>().is_new_year();
     let suspended = (0..world.get::<Coinage>().nation_count())
         .map(|nation| purchases_suspended(world, nation))
@@ -153,6 +195,7 @@ pub(crate) fn open_metal_week(world: &mut WorldState, services: &Services) -> Me
     MetalWeek {
         goods: metal_goods(&services.database),
         budget: preempt_budget(world, services),
+        crown_shares: crown_shares(world, services, allowances),
         ..MetalWeek::default()
     }
 }

@@ -440,6 +440,7 @@ pub struct MintBidSystem;   // weekly, before the state's ordinary spending
 
 - [ ] **Step 4:** Run; fail. Implement the columns, the step in the job, the system, the gain in the minting function and the defence skip; rewrite the 4b tests named above.
 - [ ] **Step 5:** Gates and bench. `metals_report` in the report: per continent the supply against the path, per nation metal pre-empted and bought by grade. Commit.
+- [ ] **Step 6 [User 12-20]:** G5a. `crown_shares` splits what each nation wants of coin metal this week over its mines, in proportion to their weekly allowances. `open_metal_week` freezes the shares in `MetalWeek`, beside the budget, before the job plans in parallel; they are not saved. `planned_output` adds a mine's share to the market's plan, at most its capacity and its allowance; the player's mine plans as before. Tests first; `metals_report` before and after. Commit.
 
 ### Task 3A: Lots of nobles and nations, and a nation's offer of bullion
 

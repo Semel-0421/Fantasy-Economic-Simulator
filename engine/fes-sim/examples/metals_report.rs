@@ -4,7 +4,8 @@
 //! year's average price of mid-grade solith and argen over the continent's markets, the units dug
 //! by grade (low/mid/high/best) and the raw metal and pieces households bought, then per nation and
 //! year the value of its bullion, its wallet, quotas, the metal it bought by grade, what it paid
-//! for it and the mint's gain, at the year's end. Amounts are in the continent's
+//! for it, the mint's gain, what its mines earned and the mine-weeks that dug the whole allowance,
+//! at the year's end. Amounts are in the continent's
 //! own coin. The weeks before the player arrives count toward year 0.
 //!
 //! ```text
@@ -13,8 +14,9 @@
 use fes_core::{GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
-use fes_sim::agents::{BankState, FacilityTable, FinanceState, PurseState};
+use fes_sim::agents::{BankState, FacilityTable, FinanceState, IncomeTaxState, PurseState};
 use fes_sim::economy::coinage::{Coinage, CoinageRules};
+use fes_sim::economy::metals_math::weekly_cap;
 use fes_sim::economy::mining_rights::MiningRights;
 use fes_sim::economy::{CurrencyState, MarketStore};
 use fes_sim::stats::production_accounts::ProductionClass;
@@ -102,6 +104,15 @@ struct NationRow {
     bought: [[i64; GRADES]; 2],
     spent_on_metal: i64,
     mint_gain: i64,
+    mines_profit: i64,
+    weeks: MineWeeks,
+}
+
+/// Weeks of a nation's mines: those that dug all they might, and all in which they might dig.
+#[derive(Default, Clone, Copy)]
+struct MineWeeks {
+    full: i64,
+    all: i64,
 }
 
 /// Mining sites and the mines on them at world start, per (continent, nation; -1 outside any).
@@ -116,6 +127,8 @@ struct Recorder {
     quotes: Vec<[(i64, i64); 2]>,
     /// Per nation, the metal it bought this year.
     bought: BTreeMap<i32, [[i64; GRADES]; 2]>,
+    /// Per nation, this year's mine-weeks.
+    weeks: BTreeMap<usize, MineWeeks>,
 }
 
 impl Recorder {
@@ -127,13 +140,35 @@ impl Recorder {
     }
 
     fn week(&mut self, sim: &mut Simulation) -> Result<(), SimError> {
+        let before = sim.world().get::<MiningRights>().clone();
         let report = sim.step()?;
+        self.read_mine_weeks(&before, sim.world().get::<MiningRights>(), report.turn);
         self.read_quotes(sim);
         self.read_purchases(sim, report.turn)?;
         if report.turn % WEEKS_PER_YEAR == WEEKS_PER_YEAR - 1 {
             self.close_year(sim, report.turn / WEEKS_PER_YEAR);
         }
         Ok(())
+    }
+
+    fn read_mine_weeks(&mut self, before: &MiningRights, now: &MiningRights, turn: i32) {
+        let week = turn % WEEKS_PER_YEAR;
+        for row in 0..now.facility.len() {
+            let allowance = weekly_cap(
+                now.share[row],
+                i64::from(now.share_weeks[row]),
+                i64::from(week - now.share_from_week[row]),
+            );
+            if allowance == 0 {
+                continue;
+            }
+            // The year's count starts at zero in its first week.
+            let was = before.row(now.facility[row] as usize);
+            let was = was.filter(|_| week > 0).map_or(0, |r| before.dug[r]);
+            let weeks = self.weeks.entry(now.nation[row] as usize).or_default();
+            weeks.full += i64::from(now.dug[row] - was >= allowance);
+            weeks.all += 1;
+        }
     }
 
     fn read_quotes(&mut self, sim: &Simulation) {
@@ -194,6 +229,8 @@ impl Recorder {
         let par = CoinageRules::of(&sim.context().services.database.config).par;
         let rights = world.get::<MiningRights>();
         let metal_bought = std::mem::take(&mut self.bought);
+        let weeks = std::mem::take(&mut self.weeks);
+        let (books, facilities) = (world.get::<IncomeTaxState>(), world.get::<FacilityTable>());
         for nation in 0..purses.nation_count {
             self.nations.push(NationRow {
                 year,
@@ -207,6 +244,12 @@ impl Recorder {
                     .unwrap_or_default(),
                 spent_on_metal: coinage.spent_on_metal[nation],
                 mint_gain: coinage.mint_gain[nation],
+                mines_profit: (0..rights.facility.len())
+                    .filter(|&row| rights.nation[row] as usize == nation)
+                    .map(|row| rights.facility[row] as usize)
+                    .map(|f| books.facility_profit(f, facilities.cash[f]))
+                    .sum(),
+                weeks: weeks.get(&nation).copied().unwrap_or_default(),
             });
         }
     }
@@ -347,11 +390,11 @@ fn print_continents(seed: u64, tables: &[Vec<ContinentRow>]) {
 
 fn print_nations(seed: u64, rows: &[NationRow]) {
     println!("## seed {seed}, nations at the year's end");
-    println!("| year | nation | bullion value | wallet | solith quota | argen quota | solith bought (low/mid/high/best) | argen bought | spent on metal | mint gain |");
-    println!("|{}", "---|".repeat(10));
+    println!("| year | nation | bullion value | wallet | solith quota | argen quota | solith bought (low/mid/high/best) | argen bought | spent on metal | mint gain | mines' profit | mine-weeks at the allowance |");
+    println!("|{}", "---|".repeat(12));
     for r in rows {
         println!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}/{} |",
             r.year,
             r.nation,
             r.bullion_value,
@@ -362,6 +405,9 @@ fn print_nations(seed: u64, rows: &[NationRow]) {
             joined(&r.bought[1]),
             r.spent_on_metal,
             r.mint_gain,
+            r.mines_profit,
+            r.weeks.full,
+            r.weeks.all,
         );
     }
     println!();

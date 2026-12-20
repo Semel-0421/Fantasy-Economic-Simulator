@@ -10,24 +10,27 @@ use common::metals::{
     stage_output, stage_possible,
 };
 use fes_core::QualityGrade::{High, Low, Mid};
-use fes_core::{GoodId, QualityGrade};
+use fes_core::{Fx, GoodId, QualityGrade};
 use fes_sim::agents::cargo::warehouse_holder;
 use fes_sim::agents::defense::DefenseSystem;
 use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::money_ledger::state_excess;
 use fes_sim::agents::production::ProductionSystem;
-use fes_sim::agents::{BankState, CargoTable, DevelopmentState, InputStore, PurseState};
+use fes_sim::agents::{
+    BankState, CargoTable, DemandForecast, DevelopmentState, InputStore, PurseState,
+};
 use fes_sim::economy::coinage::{Coinage, CoinageRules, MetalSource, ARGEN, SOLITH};
 use fes_sim::economy::coinage_split::bullion_target;
 use fes_sim::economy::coinage_system::CoinageSystem;
-use fes_sim::economy::mining_rights::MiningRights;
+use fes_sim::economy::metal_purchases::crown_shares;
+use fes_sim::economy::mining_rights::{allowed_this_week, MiningRights};
 use fes_sim::economy::{CurrencyState, MarketStore, MintBidSystem};
 use fes_sim::pipeline::System;
 use fes_sim::stats::{Account, GoodsRecord, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::Simulation;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A path target that makes the bullion target a round 45,000 coins.
 const PATH: i64 = 1_000_000;
@@ -738,4 +741,114 @@ fn start_bullion_shows_no_gain() {
     let c = sim.world().get::<Coinage>();
     assert!(c.minted_last_year.iter().any(|&coins| coins > 0));
     assert!(c.mint_gain.iter().all(|&gain| gain == 0));
+}
+
+/// A crown that lacks `gap` coins of bullion and may spend `coins`, with every market's forecast
+/// at its least.
+fn slack_market(gap: i64, coins: i64) -> Crown {
+    let mut crown = crown(&[]);
+    crown.set_gap(gap);
+    crown.set_spendable(coins);
+    let world = &mut crown.sim.context_mut().world;
+    let plan = &mut world.get_mut::<DemandForecast>().plan;
+    plan.fill(Fx::from_permille(100).raw());
+    crown
+}
+
+impl Crown {
+    fn own_mines(&self) -> Vec<usize> {
+        let r = self.sim.world().get::<MiningRights>();
+        let mut own = [mines(&self.sim, SOLITH), mines(&self.sim, ARGEN)].concat();
+        own.retain(|&f| r.nation[r.row(f).expect("a right")] as usize == self.nation);
+        own
+    }
+
+    fn allowances(&self) -> BTreeMap<usize, i64> {
+        let ctx = self.sim.context();
+        let allowed = |f| allowed_this_week(&ctx.world, &ctx.services, f).expect("a mine");
+        let own = self.own_mines().into_iter();
+        own.map(|f| (f, allowed(f))).collect()
+    }
+
+    fn shares(&self) -> BTreeMap<usize, i64> {
+        let ctx = self.sim.context();
+        crown_shares(&ctx.world, &ctx.services, &self.allowances())
+    }
+}
+
+#[test]
+fn mine_digs_the_crowns_need_over_the_market_plan() {
+    let mut idle = slack_market(0, 100_000);
+    let mines = idle.own_mines().len() as i64;
+    idle.produce();
+    let market = idle.dug();
+    assert!(market > 0);
+    // (units each mine of the nation is asked for, what the mine digs)
+    for (asked, least) in [(20, market + 20), (130, 50)] {
+        let mut crown = slack_market(asked * mines * 100, 100_000);
+        crown.produce();
+        // The recipe's multiplier can pass over a count.
+        let dug = crown.dug();
+        assert!((least..=least + 1).contains(&dug), "{dug} for {least}");
+        assert!(dug <= 50);
+        assert!(crown.units_bought(crown.solith(Mid)) > 0);
+    }
+}
+
+#[test]
+fn mine_digs_for_no_more_than_the_wallet_pays() {
+    let mut idle = slack_market(0, 100_000);
+    idle.produce();
+    let mut poor = slack_market(40_000, 0);
+    poor.produce();
+    assert_eq!(poor.dug(), idle.dug());
+    assert_eq!(poor.paid(), 0);
+}
+
+#[test]
+fn suspended_nation_asks_its_mines_for_nothing() {
+    let mut crown = slack_market(40_000, 100_000);
+    assert!(crown.shares()[&crown.mine] > 0);
+    let nation = crown.nation;
+    let coinage = crown.sim.context_mut().world.get_mut::<Coinage>();
+    coinage.suspended = vec![false; coinage.nation_count()];
+    coinage.suspended[nation] = true;
+    assert!(crown.shares().values().all(|&units| units == 0));
+}
+
+#[test]
+fn crowns_need_is_split_over_the_nations_mines() {
+    let mut crown = slack_market(1000, 100_000);
+    let own = crown.own_mines();
+    assert_eq!(own.len(), 3);
+    let r = rights(&mut crown.sim);
+    for (&f, share) in own.iter().zip([30, 10, 0]) {
+        let row = r.row(f).expect("a right");
+        r.share[row] = share * 52;
+    }
+    let of = |units: [i64; 3]| own.iter().copied().zip(units).collect::<BTreeMap<_, _>>();
+    assert_eq!(crown.allowances(), of([30, 10, 0]));
+    let shares = crown.shares();
+    assert_eq!(shares, of([8, 2, 0]));
+    assert_eq!(crown.shares(), shares);
+}
+
+#[test]
+fn week_with_the_crowns_need_is_the_same_after_a_load() {
+    let mut crown = slack_market(40_000, 100_000);
+    for _ in 0..2 {
+        crown.sim.step().expect("step");
+    }
+    let units: i64 = crown.shares().values().sum();
+    assert!(units > 0, "the crown still wants metal");
+    let services = &crown.sim.context().services;
+    let mut loaded = Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &crown.sim.save(),
+    )
+    .expect("load");
+    crown.sim.step().expect("step");
+    loaded.step().expect("step");
+    assert_eq!(loaded.world_hash(), crown.sim.world_hash());
 }

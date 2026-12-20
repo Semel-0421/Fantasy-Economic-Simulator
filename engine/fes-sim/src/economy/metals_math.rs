@@ -176,3 +176,41 @@ pub fn bid_units(
     }
     preempt_units(available, price, gap_value, par, spendable)
 }
+
+/// a × b / d for values of 0 and more, rounded up; 0 when d is 0.
+fn share_up(a: i64, b: i128, d: i128) -> i128 {
+    if d <= 0 {
+        return 0;
+    }
+    (i128::from(a.max(0)) * b + d - 1) / d
+}
+
+/// A mine as `crown_shares_of` reads it: its weekly allowance, then a unit's par and pre-emption price.
+pub type MineTerms = (i64, i64, i64);
+
+/// G5a. What a nation wants of coin metal this week, split over its mines. It wants the units that fill `gap_value` at par, rounded up,
+/// at most what `spendable` pays and what the mines may dig. Shares follow the allowances; the
+/// remainder goes one by one from the first mine, and none is over its allowance.
+pub fn crown_shares_of(gap_value: i64, spendable: i64, mines: &[MineTerms]) -> Vec<i64> {
+    let sum = |of: fn(&MineTerms) -> i128| mines.iter().map(of).sum::<i128>();
+    let allowed = sum(|m| i128::from(m.0));
+    // A nation with both metals counts a unit as the mix its mines may dig.
+    let at_par = sum(|m| i128::from(m.0) * i128::from(m.1));
+    let at_price = sum(|m| i128::from(m.0) * i128::from(m.2));
+    let units = share_up(gap_value, allowed, at_par)
+        .min(share_up(spendable, allowed, at_price))
+        .min(allowed);
+    if units == 0 {
+        return vec![0; mines.len()];
+    }
+    let mut shares: Vec<i64> = mines
+        .iter()
+        .map(|m| (units * i128::from(m.0) / allowed) as i64)
+        .collect();
+    let left = units - shares.iter().map(|&s| i128::from(s)).sum::<i128>();
+    let open = (0..mines.len()).filter(|&i| mines[i].0 > shares[i]);
+    for i in open.take(left as usize).collect::<Vec<_>>() {
+        shares[i] += 1;
+    }
+    shares
+}

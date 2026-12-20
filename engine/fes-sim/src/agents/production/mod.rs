@@ -266,7 +266,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let p = probe.time("production/job_params", || job_params(ctx));
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
-    let mut metal = open_metal_week(&mut ctx.world, &ctx.services);
+    let mut metal = open_metal_week(&mut ctx.world, &ctx.services, &metal_allowance);
     let w = &mut ctx.world;
     let take = w.probe().timer();
     let mut taken = TakenColumns::take(w);

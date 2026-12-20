@@ -285,6 +285,10 @@ struct AidCase {
     aid_quantity: i32,
     /// What a coin-metal mine may dig this week.
     allowance: Option<i64>,
+    /// The share of capacity the market's forecast asks for, permille.
+    plan: i64,
+    /// G5a: what the crown wants of it this week.
+    crown_share: i64,
     /// The coins of the nation.
     wallet: i64,
     specialty: bool,
@@ -305,6 +309,8 @@ const AID_CASE: AidCase = AidCase {
     aid_stock: 5,
     aid_quantity: 1,
     allowance: None,
+    plan: 1000,
+    crown_share: 0,
     wallet: 0,
     specialty: false,
     up: true,
@@ -397,7 +403,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidWeek {
     let mut job = ProductionJob {
         p,
         lines: &lines,
-        cell_plan: &[Fx::ONE_RAW; 3],
+        cell_plan: &[Fx::from_permille(case.plan).raw(); 3],
         facility_node: &[0],
         facility_owner: &[case.owner],
         facility_group: &[-1],
@@ -434,7 +440,10 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidWeek {
         },
         journal: &mut Journal::default(),
         metal_allowance: &case.allowance.map(|units| (0, units)).into_iter().collect(),
-        metal: &mut Default::default(),
+        metal: &mut MetalWeek {
+            crown_shares: BTreeMap::from([(0, case.crown_share)]),
+            ..MetalWeek::default()
+        },
         #[cfg(feature = "testing")]
         staged: None,
     };
@@ -688,5 +697,31 @@ fn metal_the_crown_cannot_pay_for_stays_with_the_mine() {
             assert_eq!(job.facility_cash[0], cash + i64::from(taken) * 80);
             assert_eq!(job.metal.taken.len(), usize::from(taken > 0));
         });
+    }
+}
+
+#[test]
+fn a_mine_digs_the_crowns_share_over_the_market_plan() {
+    // (market plan, crown's share, allowance) of a capacity of 100 units, what it digs, its tools
+    for (plan, crown_share, allowance, dug, aids) in [
+        (100, 0, 100, 10, 1),
+        (100, 30, 100, 40, 4),
+        (100, 30, 20, 20, 2),
+        (100, 60, 60, 60, 6),
+        (500, 500, 1000, 100, 10),
+    ] {
+        let week = run_aid(AidCase {
+            kind: 1,
+            aid_quantity: 10,
+            aid_stock: 10,
+            allowance: Some(allowance),
+            plan,
+            crown_share,
+            cash: 10_000,
+            ..AID_CASE
+        });
+        let case = (plan, crown_share, allowance);
+        assert_eq!(week.made, [dug, 0], "{case:?}");
+        assert_eq!(week.aid_left, 10 - aids, "{case:?}");
     }
 }

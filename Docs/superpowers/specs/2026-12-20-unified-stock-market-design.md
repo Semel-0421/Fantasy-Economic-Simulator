@@ -51,13 +51,30 @@ Today the premium moves each week by momentum, by the week's net margin credit o
 - S2 **[Proposal]** A short is paid in full in advance: the deposit must hold 150% of the cost of buying all shorts back (`short.open_permille`, as today), and that part is blocked. This is a pledge of the seller's own coins, not credit, so it stands with U6.
 - S3 **[Proposal]** The call at 130% and the forced buy-back stay. What the deposit lacks is taken from the player's coins on that continent, then from their demand deposits there. What is still missing is a debt to the lender of the shares that the player must pay before any new trade on any market; no bank lends it. (Today the bank lends the rest; that loan ends.)
 - S4 **[Proposal]** The brake: new short sales lower the premium through P1, and short interest is published (P4).
-- S5 **[Open]** See Q2: with only the player selling short, the brake works only when the player uses it.
+- S5 **[Proposal]** The banks' public funds sell short too (D4 in section 4).
 
-## 4. Questions for the user
+## 4. The doctrine check and the questions for the user
 
-- Q1 **[Open]** Land. DEC-130 and DEC-131 give the same credit on land: households borrow on plots, and the player's plots are collateral with a margin call. Recommended: end both, like shares, so that "no credit on assets" has no exception; plots stay as plain collateral of an ordinary loan only if you say so. The other choice keeps land as it is and limits this design to shares.
-- Q2 **[Open]** Who sells short. Recommended: besides the player, the public funds of the private banks (4a P-rules) sell short on a heated market, fully paid in advance (S2), up to a small part of their coins (`fund.short_permille`, 50 **[Draft]**), and buy back when the market is no longer heated. Then the brake works in a world the player leaves alone. The other choice keeps short selling to the player.
-- Q3 **[Open]** Timing. Recommended: plan and build after M2, as its own package before C1, since it rewrites share code of lane A (A2 margin credit, A5 share capital) that is still in review. The other choice builds it into lane A before M2 and moves M2 back.
+The user's goal (2026-12-20) is a market economy run by the sum of the claims of the Friedman monetarist line. The research report `reports/프리드먼 통화주의 정책 정리.md` gathers those claims and grades its evidence; several key texts were read only through summaries, so each line below says what it rests on.
+
+### 4.1 What the doctrine settles
+
+- D1 **[Doctrine]** The authorities do nothing about a stock bubble: no change of the coin path for share prices, no pressure on banks, no rescue after a burst (Friedman and Schwartz 1963 on 1928-29, by summary; Friedman 1999; Fama; Sumner). This is U8, and it confirms P5.
+- D2 **[Doctrine]** The state sets no margin ratio and no loan-to-value. A lender sets its own terms and bears its own loss (Friedman 1948, primary; Friedman 1960, by summary). Where a figure such as `bank.margin_call_permille` stays, it is a bank's own rule, not a law of the state.
+- D3 **[Doctrine]** The one tool the line offers against credit on rising assets is on the lender's side: the more a lender has out against a fast-rising asset, the more own capital it must hold (Schwartz 2002, by abstract).
+- D4 **[Inference]** Short selling is open to more than the player. The line is silent on short selling; the adjacent evidence (Miller 1977; Beber and Pagano 2013) says a market without short sellers is overpriced and that bans hurt price discovery. With the player as the only short seller the brake of U7 is one person's choice. So Q2 is answered: the banks' public funds sell short too, fully paid in advance (S2), with shares lent for a fee and no bank coin borrowed. **[Proposal]** `fund.short_permille` 50 **[Draft]**.
+
+### 4.2 Where the user's decision and the doctrine part
+
+- Q1 **[Open]** U6 ends all credit on assets. That is the line of Simons (1934, 1936: no short-term debt, lending from equity only) and of the 1933 Chicago memoranda. It is not Friedman's: he wanted the state's margin power abolished, not margin lending forbidden, and under full reserve a loan paid from a lender's own capital creates no money. The 4a design already pays margin credit from the bank's own capital only (L3), so that credit does not move the coin supply either way. Two consistent choices:
+  - **A, Simons (as decided):** no credit on shares and none on land, for households and for the player. Plain to explain and to check; a bubble grows on own coins only.
+  - **B, Friedman:** credit on shares and land stays, paid only from the lender's own capital or from deposits of matching term, with no state ratio (D2) and with the lender's capital demand rising with what it has out on rising assets (D3). Closer to the line's main author; more rules; a burst can then wipe out bank capital (not money).
+  - Recommended: **A for shares, as you decided, and the same for land**, because one rule without exceptions is easier to play and to test, and the doctrine allows both. If you prefer the line's main author over Simons, B replaces U6, C1 to C3 and P1.
+- Q3 **[Open]** Timing (not a question of doctrine). Recommended: plan and build after M2, as its own package before C1, since it rewrites share code of lane A (A2 margin credit, A5 share capital) that is still in review. The other choice builds it into lane A before M2 and moves M2 back.
+
+### 4.3 What the report raises outside this design
+
+Not decided here; listed so that they are not lost: near-moneys (Simons: fund units, bills and time deposits that are paid on demand at face act as money, so the rule against them matters more than the mint rule); a tax on the unimproved value of land (Friedman 1978, "the least bad tax"); state bonds in peacetime (Friedman 1948 allows none; 4c has state bonds); publishing the coin path as a rule on mint output, since coin crosses borders.
 
 ## 5. What changes in confirmed decisions
 

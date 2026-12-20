@@ -208,25 +208,30 @@ With V44 an immediate purchase takes the goods at once, holds the coins in escro
 
 ## 11. Who builds what from 2026-12-20 **[User 12-20]**
 
-Codex has quota again (user, 2026-12-20), so the user's split of 2026-12-18 holds: Codex builds the backend, Claude the frontend, plans and final reviews. The table applies it to what is left. Where a plan names other builders (4a line 27 and Task 4; 4c Task 4; the aid plan's roles of 12-14; the seasons plan's "Base" line), this section holds. The rows marked (*) give engine work to Claude; the Planner proposed them and the user confirmed the whole split on 2026-12-20.
+**Codex builds the frontend, Claude the backend** (user, 2026-12-20). Frontend is the Steam client: the shell and the screens of `Tools/v44/`. Backend is `engine/`. Claude also writes the plans. Where a plan names other builders (4a line 27 and Task 4; 4c Task 4; the aid plan's roles of 12-14; the seasons plan's "Base" line), this section holds.
 
-Two facts shape it. Codex builds on the user's PC, where one heavy build or gate runs at a time, so it takes one lane at a time. Claude's cloud sessions do not load the PC and can run beside it, but use the quota that plans and reviews need, so they get little engine work.
+This section, the agent rules and `AGENTS.md` first said the opposite (Codex the backend, Claude the frontend, as the split of 2026-12-18). The user corrected it on 2026-12-20, and this split replaces the earlier one. Work that was running at that moment keeps its builder; the table marks it. Everything that starts after it follows the corrected split. The table is the Planner's application of the split **[Planner 12-20]**.
 
-| Work | Builder | Review before the join |
+| Work | Builder | Reviewer |
 |---|---|---|
-| The joins now due: A5 into lane A; both halves of B2 with G5a into lane B, with the bullion side of 4m Task 3A (*) | Claude, on Opus: its sessions wrote the parts and hold the review notes | Codex reads A5 and B2 first |
-| B3, B4 | Codex | Claude |
-| A6 (*) | Claude, Opus cloud session beside B3: views, a bridge, and 30-year runs that section 1 already puts in the cloud | Codex |
+| Running at the correction, builder kept: B3 (issue 16) | Codex, in a new session (user, 12-20) | Claude |
+| Running at the correction: the fixes on lane A from Codex's review of A4, A5 and A6 (issue 10); the fix to aid Task 1 (issue 14) | Claude, the Opus cloud sessions that hold them | Codex |
+| Done: the A5 join into lane A, A6, both halves of B2 with G5a and the bullion side of 4m Task 3A into lane B | Claude | Codex has read them (issue 13) |
+| B1's reserve refill (issue 15), after B3 | Claude | Codex |
+| B4 | Claude | Codex |
 | M2 | Claude's lead session joins the lanes; the full suite and long tests run in the cloud | Codex reads the join |
-| C1 to C4; C3's Task 4 is not split | Codex | Claude |
-| Aid Task 2 (*) | Claude, Opus cloud session beside lane C; its Task 1 was built the same way | Codex |
-| Seasons stage 1 | Codex, in turns with lane C on the PC. If that is too slow, the user decides at M2 whether Claude's cloud takes it | Claude |
-| Request board Task 5, after the user's choice (*) | Claude, which built Tasks 1 to 4 | Codex |
-| Steam client and screens (V44 native plan, UI-M stages, the screens of section 4) | Claude; the engine side of the client port is Codex's | the other side |
-| Later engine plans (V44 Plan C and the rows of section 10) | Claude writes the plan, Codex builds | Claude |
+| C1 to C4; C3's Task 4 is not split | Claude | Codex |
+| Aid Task 2 | Claude | Codex |
+| Seasons stage 1 | Claude | Codex |
+| Request board Task 5, after the user's choice | Claude, which built Tasks 1 to 4 | Codex |
+| Steam client and screens: the client port (migration plan of 2026-12-20, tasks C0 to C6 and S1 to S9, issue 12), the V44 native plan, the UI-M stages, the screens of section 4 | Codex | Claude |
+| What the client needs from the engine (a `serde` derive, a view, a field) | Claude, asked for in the client's issue | Codex |
+| Later engine plans (V44 Plan C and the rows of section 10) | Claude writes the plan and builds | Codex |
 
-**Codex's first task is review, not code.** Antigravity's quota has been used up since 2026-12-19 and returns about 2026-12-21 15:20 UTC. Since then only Claude has reviewed what Claude built: A4, B1 and the fixes to aid Task 1 (all pushed), A5, both halves of B2 and G5a. Codex reads them against the plans, read-only: A5 and B2 before their joins, the rest before M2. A finding goes to the session that built the part.
+**Models.** Claude's building sessions run on Opus or cheaper; Fable is for the lead session's opinions and for gathering progress only (user, 12-20). Engine packages go to cloud sessions where they can, each with one GitHub issue as its channel (agent rules).
 
-**Reviews in general.** Nobody reviews their own commit. Antigravity stays the pre-push reviewer and builds nothing here: the helper-builder role of 12-15 would leave its own code without a reviewer. Cursor stays the middle reviewer (user, 12-15) when it is available; a package does not wait for it. Until Antigravity is back (user, 12-20): for commits that Claude built, Codex's recorded review counts as the pre-push review; commits that Codex built wait for Antigravity. Every push still needs the user's yes.
+**The PC.** The rule "one heavy build or gate at a time" is lifted (user, 12-20); it comes back if the machine struggles. Long runs, benches and pushes still need the user's yes each time.
 
-**Near a limit.** The builder writes `handover.md` (agent rules, section 1). If Codex runs out again, the package in work is finished or handed over at its last working commit, and Claude's Opus sessions take over lane B or C only with the user's yes.
+**Reviews.** Nobody reviews their own commit: Codex reads what Claude built, Claude reads what Codex built. Codex read A4, B1, aid Task 1, A5, A6 and the B2 join on 2026-12-20 (issue 13); the findings went to the builders (issues 10, 14, 15). Antigravity stays the pre-push reviewer and builds nothing here: the helper-builder role of 12-15 would leave its own code without a reviewer. Cursor stays the middle reviewer (user, 12-15) when it is available; a package does not wait for it. Antigravity's quota has been used up since 2026-12-19 and returns about 2026-12-21 15:20 UTC. Until then (user, 12-20): for commits that Claude built, Codex's recorded review counts as the pre-push review; commits that Codex built wait for Antigravity. Every push still needs the user's yes.
+
+**Near a limit.** The builder writes `handover.md` (agent rules, section 1). If one side runs out, the package in work is finished or handed over at its last working commit, and the other side takes over only with the user's yes.

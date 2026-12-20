@@ -420,6 +420,25 @@ fn bid(
     bid_for_pieces(world, services, nation, short, (gap, purse));
 }
 
+/// W4a: the mint rounds once per batch. Find the largest affordable batch whose
+/// recovered metal fits the remaining gap, using the same valuation as the debit.
+fn pieces_within_gap(limit: i64, gap: i64, content: i64, par: i64, melt: i64) -> i64 {
+    let value = |n| unit_par(par, melt_yield(n, content, melt));
+    if value(limit) <= gap {
+        return limit;
+    }
+    let (mut fits, mut over) = (0, limit);
+    while over - fits > 1 {
+        let mid = fits + (over - fits) / 2;
+        if value(mid) <= gap {
+            fits = mid;
+        } else {
+            over = mid;
+        }
+    }
+    fits
+}
+
 /// W5: jewellery and plate on the capital's market, for what the raw metal left of the gap and the
 /// purse. What is bought is melted at once.
 fn bid_for_pieces(
@@ -450,13 +469,13 @@ fn bid_for_pieces(
             continue;
         }
         let pays = if short { price } else { cap };
-        let value = piece_bid(content, par[metal], melt, 1000);
         let available = world
             .get::<MarketStore>()
             .open_units_where(cell, buyer, |owner| {
                 lot_owner_currency(world, nodes, owner) == Some(nodes.continent[capital])
             });
-        let units = bid_units(i64::from(available), pays, cap, gap, value, purse);
+        let limit = i64::from(available).min(purse / pays);
+        let units = pieces_within_gap(limit, gap, content, par[metal], melt);
         if units == 0 {
             continue;
         }

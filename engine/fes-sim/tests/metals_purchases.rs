@@ -637,6 +637,28 @@ fn mint_pays_no_more_than_its_bid() {
 }
 
 #[test]
+fn mint_limits_plate_by_the_value_of_the_whole_melt() {
+    // A low plate yields 1,080 fine thousandths. At par 80, 99 yield 8,553 coins
+    // and 100 yield 8,640, even though a single plate is valued at only 86.
+    for (gap, cash, expected) in [(8600, 8000, 99), (8640, 8000, 100), (8640, 7920, 99)] {
+        let mut crown = crown(&[]);
+        crown.set_gap(gap);
+        crown.set_spendable(cash);
+        let plate = crown.item("argen_plate", Low);
+        crown.offer(plate, 80, 100);
+        crown.bid();
+        assert_eq!(
+            crown.units_bought(plate),
+            expected,
+            "gap {gap}, cash {cash}"
+        );
+        assert_eq!(crown.paid(), expected * 80);
+        let coins = crown.sim.world().get::<Coinage>();
+        assert_eq!(coins.melted[ARGEN][crown.nation], expected * 1080);
+    }
+}
+
+#[test]
 fn standing_bid_pays_the_posted_price_from_excess_only() {
     for (excess, price, units) in [(1000, 75, 12), (1000, 85, 0), (0, 75, 0)] {
         let mut crown = crown(&[]);

@@ -1,0 +1,451 @@
+# 통합 주식시장 구현 계획
+
+> 영문 원본: `2026-12-21-unified-stock-market.md`. 빌더는 영문본을 따릅니다. 이 문서는 사용자 검토용 한국어판이며, 두 문서가 다르면 영문본을 고친 뒤 이 문서를 맞춥니다.
+
+날짜: 2026-12-21. 상태: **사용자 검토용 초안. 사용자 승인 전에는 아무것도 만들지 않습니다.**
+
+**목표:** 대륙마다 주식시장을 하나로 합치고, 거래 장소와 공매도 면허, 공공 펀드의 공매도를 넣고, 자산 담보 신용이 민간 신용이며 돈을 만들지 않도록 합니다.
+
+**구조:** `AssetMarkets`를 가격이 매겨지는 시장(대륙, 그다음 노드)과 마진 장부(국가, 그다음 노드)로 나눕니다. A 레인의 마진 코드는 장부 단위로 그대로 돌고, 프리미엄만 그 장부가 속한 시장에서 읽습니다. 플레이어의 주식 명령은 "이 주식을 여기서 거래할 수 있는가"를 함수 하나에 묻습니다. 다른 대륙 주식의 매수 대금은 지금 원정대가 쓰는 방식대로 국제은행을 거쳐 냅니다.
+
+**기술:** Rust, `fes-sim`·`fes-data` 크레이트, `cargo nextest`. 웹 스키마는 `web/src/sim/types.ts`.
+
+**설계 문서:** `Docs/superpowers/specs/2026-12-20-unified-stock-market-design.md` (2026-12-20 승인). 규칙 U1-U9, M1-M6, P1-P5, K1-K4, S1-S4는 확정이며 이 계획에서 바꾸지 않습니다.
+
+**기준:** `claude/plan4a-impl`의 `03e9d9ca` (A·B 레인 합류). 아래 경로는 다른 폴더로 시작하지 않으면 `engine/fes-sim/` 아래입니다. 줄 번호는 기준 커밋에서 읽은 것입니다.
+
+**표시:** **[Planner]** 는 설계가 말하지 않은 곳에서 이 계획이 고른 것이며 사용자가 고칠 수 있습니다. **[사용자 결정]** 은 만들기 전에 사용자의 승인이 필요합니다.
+
+## 공통 제약
+
+- M2 뒤, C1 앞에 만듭니다 (설계 T1). A 레인의 마진 코드는 다시 쓰지 않습니다. `src/agents/asset_markets.rs`의 `Run::credit`, `lend`, `take`, `write_off`, `add_debt`는 작업 2가 적은 곳만 바뀝니다.
+- [Draft] 값은 초안 그대로 둡니다: `market.idle_weight_permille` 400, `fund.short_permille` 50. 밸런싱은 하지 않습니다 (설계 7절).
+- 동전은 생기지도 사라지지도 않습니다. 새 경로는 모두 `stats::transfer`로 옮기고, 그 테스트는 `common::assert_conserved`로 확인합니다.
+- 저장: 바뀐 섹션은 새 버전을 받고, `PrivateBanks`(`src/agents/private_banks/mod.rs:90`)처럼 `Component::reads_version`으로 옛 저장을 거절합니다. 변환기는 없습니다.
+- 거절된 명령은 `RejectCode`와 영어 문장을 줍니다. 새 코드는 `Other` 앞에 넣습니다 (`src/commands/reject.rs`).
+- 새 테스트 파일은 `tests/main.rs`에 `mod` 줄이 필요합니다.
+- 게이트와 긴 테스트는 `2026-12-14-plan4-execution.md` 1·2절을 따릅니다. 혼자 10분을 넘는 테스트는 합류 때로 미룹니다. 긴 실행, 벤치, 합류, 푸시는 매번 사용자 승인이 필요합니다.
+- 빌더는 배정할 때 고릅니다 (Codex, 또는 Opus 이하의 Claude). 다른 쪽이 검토합니다 (실행 계획 12절). 패키지는 커밋 하나이며 그 안의 작업 커밋은 허용됩니다. 보고서는 `.superpowers/sdd/stock-market/package-report.md`.
+- 결정 번호 예약: **DEC-152** **[Planner]** (`Docs/GDD/03_Decisions.md`의 마지막은 DEC-151이며 기준 커밋에 DEC-152는 없습니다).
+
+## 검토 초점
+
+설계가 함축하지만 설계 7절이 테스트하지 않는 입력입니다. 각각의 테스트는 적힌 작업에 들어 있습니다.
+
+1. 수도에 은행 지점이 없는 국가: 통합 거래소가 없고, 거기서는 명령이 거절되며, 뷰는 거래소가 없다고 알립니다 (M3). 작업 3.
+2. 상대 대륙의 국제 준비금이 모자랄 때: 매수 전체를 거절하고 자기 대륙 준비금에 동전이 남지 않습니다 (M4). 작업 3.
+3. 입력 구간에서, 공매도 뒤 주간 시스템이 돌기 전에 만든 저장: 그 주의 공매도 흐름이 저장에 들어 있어서 다시 불러온 주의 가격이 같습니다 (P1, S4). 작업 4.
+4. 공매도를 연 펀드: 좌당 가치는 되사는 비용을 반영하고, 증거금을 못 지키는 펀드는 자기 동전으로 되사며 절대 빌리지 않습니다 (S3, K1). 작업 6.
+5. 플레이어와 펀드가 같은 주식을 공매도한 상태에서 주식 수가 바뀔 때(무상증자, 병합, 상각): 두 행이 같은 비율로 바뀝니다 (4a K7, K9a). 작업 6.
+
+---
+
+## K1 감사: 4a의 모든 대출·마진 경로
+
+K1("자산 담보 신용은 대출자의 자기자본이나 기한을 정해 맡긴 돈에서만 나가고, 요구불예금에서는 절대 나가지 않는다")과 U6·K2("국가는 자산을 담보로 빌려주지 않는다")에 비추어 읽었습니다. "자산"은 설계가 쓰는 뜻대로 주식, 원정대 주식, 토지로 읽습니다 **[Planner]**. `src/`의 모든 `TransferKind::Loan`을 확인했습니다.
+
+| # | 경로 | 위치 | 돈이 나가는 곳 | 판정 |
+|---|---|---|---|---|
+| 1 | 가계의 주식 마진 신용 | `agents/asset_markets.rs` `credit` → `lend` | `Account::Group(bank)`, 유동성 하한을 넘는 은행 현금. `lendable(.., None)`은 정기예금 묶음을 주지 않음 (`term.rs:353`) | 통과 |
+| 2 | 가계의 토지 마진 신용 | 같은 코드, 노드 장부 | 같음 | 통과 |
+| 3 | 대륙 원정대 거래소의 마진 신용 | 같은 코드. 대출자는 거래소가 있는 국가, 차입자는 그 국가의 가계, 담보는 대륙의 모든 원정대 | 은행 자본 | K1 통과. 차입자와 담보가 어긋나 있음. 작업 2에서 원정대의 가계 보유분이 출항 항구 국가의 장부로 들어가면서 사라짐 (M1) |
+| 4 | 못 낸 마진 이자를 부채에 더함 | `asset_markets.rs:380` | 동전 이동 없음 | 통과 |
+| 5 | 플레이어의 민간은행 대출. 담보에 주식·토지·원정대 주식 포함 | `commands/bank.rs` `TakeLoan` → `lender::pay_out_loan` | 마지막 상환일 뒤에 만기가 오는 정기예금, 그다음 자본 | 통과 |
+| 6 | **플레이어의 국립은행 대출(정책 대출). 담보가 위와 같음** | 같은 코드, 국립 대출자. 한도는 `balance_sheet::credit_limit` | `Account::BankReserve`, 국가의 지갑 | **U6·K2 위반**: 국가가 주식과 토지를 담보로 빌려줌. 변경 A |
+| 7 | NPC 시설·상인 대출 | `agents/bank_npc.rs` `lend` | 정기예금, 그다음 자본. 국립은 지갑의 초과분 | 통과: 담보가 시설 가치나 화물이며 주식·토지가 아님 |
+| 8 | **공매도 강제 환매** | `agents/shorts.rs:175` `buy_back` | `Account::BankReserve(nation)`. 국립 대출자의 대출로 기록 | **U6·K2·S2 위반**. 변경 B |
+| 9 | **공매도한 주식의 배당·잔여재산을 예금으로 못 낼 때 (4a K7, K9a)** | `agents/share_capital/companies.rs:168` `pay_for_short` | `Account::BankReserve(nation)` | **위반**, 8과 같음. 변경 B |
+| 10 | 어음 선지급 | `agents/credit/secured.rs` `draw_bill` | 민간은행의 하한 위 현금 또는 길드 자기 현금. 상품 담보 | 통과 |
+| 11 | 어음 보증 | `private_banks/guarantee.rs` | 자본을 `BankGuarantee`로 옮김 | 통과. 신용이 나가지 않음 |
+| 12 | 공매도 증거금과 매도 대금 | `commands/securities.rs` `SellShort` | 플레이어의 `NationalCustody` 예금, 전액 보관 | 통과. 예금이지 신용이 아님 |
+| 13 | 고객 계정 (`BankVault`, `NationalCustody`, `BankFund`, `BankGuarantee`, `PostalTransit`) | 모든 `TransferKind::Loan` 지점 | 대출을 내는 곳이 없음 | 통과. 새 단언으로 고정 (작업 8) |
+
+**변경 A [사용자 결정].** 국립은행의 플레이어 대출 한도에서 주식, 토지, 원정대 주식을 뺍니다. 한도는 `balance_sheet::asset_value`를 뺀 담보의 `loan_to_value`에서 플레이어가 국립 대출자에게 이미 진 빚을 뺀 값입니다. 민간은행은 담보 전체를 계속 봅니다 (U6, K4). 주간 마진 콜(DEC-130)은 전체 담보 기준으로 그대로 둡니다. 이것은 4a 5.1절("담보 규칙은 지금의 대출과 같다")을 국립은행에 한해 바꿉니다. 사용자가 아니라고 하면 작업 5의 4단계와 그 테스트를 빼고 6번 줄은 지금대로 둡니다.
+
+**변경 B [Planner, S2를 따름].** 공매도자의 예금이 모자란 만큼은 증거금을 맡은 국가의 민간은행이 자기자본만으로 빌려줍니다. 동전이 충분한 두 은행 중 이자가 싼 쪽(`lender::cheapest`)이 빌려주고, 어느 쪽도 전액이 없으면 더 많이 가진 쪽이 있는 만큼만 빌려주며 환매 주식 수가 줄어듭니다 (지금도 지갑이 모자라면 그렇게 됩니다). 대출은 그 은행에 대한 플레이어의 대출 행에 기록합니다.
+
+다른 경로는 위반이 없습니다.
+
+---
+
+## 파일 지도
+
+| 파일 | 바뀌는 것 | 작업 |
+|---|---|---|
+| `fes-data/src/config/{fields,defaults,asset_markets,parity}.rs`, `data/free/config.csv`, `data/fullscale/config.csv` | 키 하나 삭제, 하나 추가 | 1 |
+| `src/agents/securities.rs` | `AssetMarkets` 배치와 버전 4, `ShortLicences` 버전 2, `ShortTable` 버전 3 | 2, 4, 6 |
+| `src/agents/asset_markets.rs` | 시장과 장부. 가치, 유휴 자금, 가격 조정, 공표, 붕괴 | 2, 4 |
+| `src/agents/asset_prices.rs`, `src/agents/private_banks/shares.rs`, `src/agents/private_banks/lender.rs`, `src/agents/mod.rs`, `src/agents/finance_system.rs`, `src/agents/start/history/effects.rs`, `examples/finance_report.rs`, `src/testing/components.rs` | 프리미엄과 부채를 읽는 곳 | 2 |
+| `src/agents/trade_place.rs` (신규) | 주식을 거래할 수 있는 곳, 대륙 간 지급 | 3 |
+| `src/commands/securities.rs`, `src/commands/private_bank.rs` (은행 주식만), `src/commands/reject.rs` | 장소 검사, 면허 명령 | 3, 4 |
+| `src/commands/player_command.rs`와 명령 샘플·스키마 | `BuyShortLicence` 필드 | 4 |
+| `src/agents/shorts.rs`, `src/agents/share_capital/{companies,write_off}.rs`, `src/agents/production/upkeep.rs`, `src/agents/ventures.rs` | 공매도 대출자, 매도자별 행 | 4, 5, 6 |
+| `src/agents/balance_sheet.rs`, `src/commands/bank.rs`, `src/views/private_banks.rs` | 변경 A | 5 |
+| `src/agents/private_banks/fund.rs` | 펀드 공매도 | 6 |
+| `src/views.rs`, `src/views/private_banks.rs`, `tests/web_fixtures.rs`, `web/src/sim/types.ts` | 뷰와 브리지 | 7 |
+| `tests/stock_market.rs` (신규), `tests/main.rs`, `tests/common/banks.rs`, `tests/private_banks_long.rs`, 그리고 `systems_securities`, `private_banks_margin`, `player_commands_b`, `share_capital`, `private_banks_term`, `reject_reasons`, `serde_roundtrip`, `build`, `agents_society`, `world_module`, `old_save`의 테스트 | 새 테스트와 고쳐 쓴 테스트 | 전체 |
+| `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md` | DEC-152와 수정된 결정들 | 8 |
+
+### 실행 계획 6절의 공유 파일
+
+이 패키지가 쓰는 공유 파일입니다. 같은 파일을 쓰는 패키지와 동시에 돌리지 않습니다. 이미 돌고 있으면 변경분을 그 레인의 통합 담당자에게 패치로 넘깁니다.
+
+- **통합 담당자의 파일:** `commands/player_command.rs`, `private_banks/lender.rs`, `views.rs`, 설정 필드·기본값 파일, 두 `config.csv`, `web/src/sim/types.ts`.
+- **두 레인이 함께 고치는 파일:** `agents/mod.rs`, `tests/web_fixtures.rs`와 샘플, `tests/serde_roundtrip.rs`, `tests/common/` (`banks.rs`), `agents/ventures.rs`.
+- **바이트 고정 테스트:** `tests/build.rs`, `tests/agents_society.rs`와 `tests/world_module.rs`의 섹션 고정값.
+- 쓰지 않는 파일: `event_record.rs`, `stats/journal.rs`, `agents/seeding.rs`, `agents/module.rs`, `views/publications.rs`, `private_banks/system.rs`, `commands/mod.rs`, `commands/trade.rs`.
+
+실행 계획 12절의 다른 패키지와의 관계: **원조 작업 2**와 **계절 1단계**가 둘 다 설정을 쓰고, 12절은 이 둘이 이 패키지와 나란히 돈다고 적습니다. 그래서 작업 1을 먼저 커밋해 둘 중 어느 쪽이 설정을 쓰기 전에 `claude/plan4a-impl`에 합칩니다. 이미 시작했다면 작업 1의 두 줄을 그쪽에 패치로 넘깁니다. 계절 1단계는 생산 작업을 바꾸고 이 패키지는 `production/upkeep.rs`(배당 루프)만 바꿉니다. 리드 세션이 배정 전에 둘이 겹치지 않는지 확인합니다. C 레인은 이 패키지 뒤에 시작하므로 겹치지 않습니다.
+
+---
+
+### 작업 0: 이음매 확인
+
+**파일:** 바꾸지 않음.
+
+- [ ] **1단계:** 기준 커밋에서 K1 감사의 "위치"와 이 계획의 줄 번호를 하나씩 확인합니다. 옮겨진 것을 보고서에 적습니다.
+- [ ] **2단계:** `cargo nextest run --workspace --all-features -E 'test(/^(systems_securities|private_banks_margin|share_capital|player_commands_b)::/)'`를 돌려 결과를 패키지의 기준선으로 기록합니다.
+
+**통과 기준:** 보고서에 목록과 기준선 결과 줄이 있습니다.
+
+### 작업 1: 설정
+
+**파일:**
+- 수정: `fes-data/src/config/fields.rs:293`, `defaults.rs:360`, `asset_markets.rs:72`, `parity.rs:580`, `data/free/config.csv`, `data/fullscale/config.csv`
+- 수정: `src/agents/asset_markets.rs` `idle_weight` (분기 하나)
+
+**인터페이스:**
+- 내놓는 것: `SimulationConfig::fund_short_permille: i32` (키 `fund.short_permille`, 기본 50, 유효 범위 0..=1000). `market_venture_idle_weight`와 그 키는 없어집니다.
+
+- [ ] **1단계:** `fes-data`의 실패하는 테스트: `fund_short_permille_defaults_to_50`; `fund_short_permille_out_of_range_is_refused` (1001과 -1은 설정 오류); `venture_idle_weight_key_is_unknown` (`market.venture_idle_weight_permille`가 든 `config.csv`는 모르는 키로 처리됨).
+- [ ] **2단계:** 필드, 기본값, 읽기, 범위를 추가하고 옛 필드, 기본값, 읽기, parity 행, 두 CSV 행을 지웁니다. `idle_weight`의 원정대 분기는 작업 2가 지울 때까지 `market_idle_weight`를 돌려줍니다.
+- [ ] **3단계:** `cargo nextest run -p fes-data`: `Docs/superpowers/testing.md`의 알려진 목록 외에 실패가 없습니다.
+
+**통과 기준:** 3단계, 그리고 `cargo build -p fes-sim --all-features` 통과.
+
+### 작업 2: 대륙마다 주식시장 하나
+
+**파일:**
+- 수정: `src/agents/securities.rs:147-324`, `src/agents/asset_markets.rs`, `src/agents/asset_prices.rs:76-100,252-272`, `src/agents/private_banks/shares.rs:223,257`, `src/agents/private_banks/lender.rs:264-271`, `src/agents/mod.rs:204-206`, `src/agents/finance_system.rs:282`, `src/agents/start/history/effects.rs:107`, `examples/finance_report.rs:130-137`, `src/testing/components.rs`
+- 테스트: `tests/stock_market.rs` (신규), `tests/private_banks_margin.rs`, `tests/systems_securities.rs`, `tests/serde_roundtrip.rs`
+
+**인터페이스 — 내놓는 것** (`impl AssetMarkets`):
+
+```rust
+// 시장은 대륙(주식), 그다음 노드(부동산) 순서.
+// 마진 장부는 국가(그 국가 가계가 가진 주식), 그다음 노드(토지) 순서.
+pub fn count(&self) -> usize;                          // continent_count + node_count
+pub fn books(&self) -> usize;                          // nation_count + node_count
+pub fn stock(&self, continent: i32) -> usize;          // = continent
+pub fn property(&self, nodes: &NodeTable, node: usize) -> usize; // continent_count + households(node)
+pub fn is_stock(&self, m: usize) -> bool;
+pub fn nation_book(&self, nation: i32) -> usize;       // = nation
+pub fn land_book(&self, nodes: &NodeTable, node: usize) -> usize; // nation_count + households(node)
+pub fn market_of_book(&self, book: usize, nodes: &NodeTable, banks: &NodeBanks) -> usize;
+pub fn market_debt(&self, m: usize, nodes: &NodeTable, banks: &NodeBanks) -> i64; // M2
+pub fn stock_premium(&self, continent: i32) -> Fx;     // 음수 대륙이면 ONE
+```
+
+시장별 열: `premium`, `expectation`, `quarter_premium`, `debt_history` (`HISTORY`배), `phase`, `bursts`, `published_premium`, `published_leverage`, `published_credit_growth`, `published_short_interest` (신규), `idle`. 주식시장별: `short_flow` (신규, 작업 4에서 채움). 장부별: `debt`, `debt_by_bank`. 국가별은 지금대로: `written_off`, `burst_nation`.
+
+없애는 것: `venture`, `is_venture`, `venture_premium`, `venture_lender`, `exchange_node`, `nation_borrows` (`nation_count` 아래의 장부가 국가의 장부), `AssetMarketKind::Venture` (값 2는 다시 쓰지 않음). 주식시장의 `MarketHeated.node`와 `MarketBurst.node`는 대륙의 노드 `nodes.level_start(WorldLevel::Continent) + continent`입니다 **[Planner]**.
+
+**시스템에서 달라지는 것** (`asset_markets.rs`의 나머지는 그대로):
+
+- `fundamentals`: 장부별 담보는 지금대로이고, 원정대의 가계 보유분은 출항 항구 국가의 장부로 갑니다 (M1). 시장별 가치를 새로 계산합니다 (M2). 주식시장의 가치는 그 대륙의 상장 시설 전부(`exchange_check`의 조건: NPC 소유, 그룹 소속, 레벨 0 초과, 국유 아님, 국가 안), 원정대 전부, 각 국가의 민간은행 둘의 발행 주식 수 × 내재가치의 합입니다. 부동산 시장의 가치는 그 장부의 담보이므로 토지는 지금처럼 움직입니다.
+- `week`: `credit`은 장부별로 돌고 결과를 그 장부의 시장에 더합니다. 그 합으로 시장마다 한 번 가격을 조정합니다. `credit`은 `premium`, `phase`, `expectation`을 `market_of_book`에서 읽고, 그 밖에는 바뀌지 않습니다.
+- `reprice`: 신용 항을 시장 가치로 나눕니다. 주식은 유휴 자금 가중치가 하나입니다 (`market_idle_weight`).
+- `idle_money`: 주식시장의 유휴 자금은 그 대륙 국가들의 노드 합입니다 (M2).
+- `publish`: 레버리지는 `market_debt` ÷ (프리미엄 × 시장 가치).
+- 주식시장의 `burst`: 그 대륙의 모든 국가에 `burst_nation`을 세웁니다. 부채 비중 검사는 없습니다 (지금 주식 붕괴가 무조건인 것과 같음, P5) **[Planner]**. 토지는 그대로.
+- `groups_trade`는 시설이 있는 대륙의 `stock_premium`을 읽습니다 (M6).
+- `share_price`, `venture_price`, 은행 주가(`shares.rs:257`)는 그 주식 대륙의 `stock_premium`을 읽습니다 (U2).
+
+저장: `Component::version` 4, `reads_version(v) == (v == 4)`. 쓰기와 읽기는 새 배치를 따르고 "continents == 0" 분기는 없습니다.
+
+- [ ] **1단계: 실패하는 테스트** (`tests/stock_market.rs`):
+  - `one_premium_prices_facility_venture_and_bank_shares`: `premium[stock(c)]`를 2.0으로 두면 대륙 `c`의 시설 주식, 원정대 주식, 은행 주식이 각각 내재가치의 두 배이고 다른 대륙 주식은 그대로입니다.
+  - `market_value_counts_every_share_on_the_continent`: `stock(c)`의 가치가 상장 시설, 원정대, 은행을 손으로 더한 값과 같습니다.
+  - `margin_debt_of_the_market_is_the_sum_of_its_nations`: 한 대륙의 두 국가 장부에 부채 100과 250이 있으면 `market_debt(stock(c))`는 350이고 분기 말의 `published_leverage`는 350 ÷ (프리미엄 × 가치)입니다.
+  - `two_nations_of_a_continent_move_together`: 한 국가에서만 마진 신용이 나가도 그 주에 두 국가의 주가가 같은 비율로 움직입니다.
+  - `stock_burst_stops_credit_in_every_nation_of_the_continent`: 프리미엄 2.5(`market.burst_permille`)에서 시장이 붕괴하고, 다음 분기에 그 대륙의 모든 국가가 `CREDIT_CRUNCH`이며 다른 대륙 국가는 이 때문에 걸리지 않습니다.
+  - `venture_shares_are_collateral_of_the_port_nation`: 항구 국가의 장부가 원정대의 가계 보유분 × 내재가치를 담보로 갖고 다른 장부에는 없습니다.
+  - `older_market_section_is_refused`: `agents.asset_markets`가 버전 3인 저장은 불러오지 못합니다.
+  - `coins_hold_through_a_margin_quarter`: 마진 신용을 켜고 13주, 매주 `common::assert_conserved`.
+- [ ] **2단계:** 돌립니다. 컴파일 실패 또는 테스트 실패.
+- [ ] **3단계:** `AssetMarkets`, 저장, 접근 함수를 바꿉니다. 컴파일러가 짚는 읽는 곳을 모두 고칩니다. 알려진 곳은 **파일**에 있습니다.
+- [ ] **4단계:** 위 목록대로 시스템을 바꿉니다.
+- [ ] **5단계:** `tests/private_banks_margin.rs`와 `tests/systems_securities.rs`에서 시장을 국가 번호로 가리키거나 원정대 시장을 쓰는 경우를 고쳐 씁니다. 각 경우가 증명하던 것은 지킵니다. `margin_draw_never_uses_term_money`는 뜻이 바뀌지 않은 채 통과해야 합니다.
+- [ ] **6단계:** 1단계 테스트, 그다음 `-E 'test(/^(stock_market|private_banks_margin|systems_securities|serde_roundtrip)::/)'`.
+
+**통과 기준:** 6단계 통과. 그리고 `credit`, `lend`, `take`, `write_off`, `add_debt`의 `git diff`에 `market_of_book`에서 읽는 세 곳과 국가 장부 판별만 보입니다.
+
+**벤치.** 이 작업은 매 턴의 일을 늘립니다. 지금은 보유한 주식만 평가하는데 앞으로는 상장 시설 전부의 내재가치를 매주 계산합니다. 리드 세션이 배정 때 벤치를 돌릴지 사용자에게 묻습니다 (에이전트 규칙 16).
+
+### 작업 3: 거래 장소
+
+**파일:**
+- 생성: `src/agents/trade_place.rs` (`src/agents/mod.rs`에 `mod` 줄)
+- 수정: `src/commands/securities.rs:58-98`과 그 검사를 쓰는 명령 여섯 개, `src/commands/private_bank.rs:289-380` (은행 주식 매수·매도만), `src/commands/reject.rs`
+- 테스트: `tests/stock_market.rs`, `tests/player_commands_b.rs`, `tests/reject_reasons.rs`
+
+**인터페이스 — 내놓는 것:**
+
+```rust
+pub enum TradePlace { Local, Unified { home: i32, far: i32 } }   // 대륙 번호
+
+/// `nation`의 통합 거래소 노드: 수도에 은행 지점이 있으면 수도, 없으면 -1 (M3).
+pub fn unified_exchange(nodes: &NodeTable, banks: &NodeBanks, nation: i32) -> i32;
+
+/// 플레이어가 서 있는 곳에서 `continent`의 주식을 거래할 수 있는가 (U4, U5).
+pub fn trade_place(ctx: &SimContext, continent: i32) -> Result<TradePlace, CommandResult>;
+
+/// `far` 동전 `amount`가 `home` 동전으로 얼마인가: 그 주의 환율로 바꾸고 `exchange_fee`를 더함.
+/// `VentureSystem::outfit_cost`와 같음 (M4).
+pub fn cost_across(world: &WorldState, config: &SimulationConfig, amount: i64, far: i32, home: i32) -> i64;
+
+/// 플레이어의 `home` 동전으로 `payee`에게 `far` 동전 `amount`를 국제은행을 거쳐 지급하고
+/// `journal.link_foreign`으로 잇는다. 플레이어 동전이나 `international_reserve[far]`가 모자라면
+/// 아무것도 옮기지 않고 false.
+pub fn pay_across(world: &mut WorldState, config: &SimulationConfig, (home, far): (i32, i32),
+                  payee: Account, amount: i64, kind: TransferKind) -> bool;
+```
+
+규칙:
+
+- `Local`: 플레이어가 이동 중이 아니고, 그 주식의 대륙에 서 있으며, 그곳이 `NodeBanks::is_branch`입니다. 지점은 도시급 이상의 노드이며 마을에는 없습니다 (DEC-040, 4a N2). 설계의 테스트 문구는 "마을 지점"이지만 이 계획은 "다른 국가의 가장 작은 지점"으로 읽습니다 **[Planner]**.
+- `Unified`: 플레이어가 그 국가의 `unified_exchange`에 서 있고 주식이 다른 대륙의 것입니다. 자기 대륙 주식은 거기서도 `Local`로 거래합니다.
+- 거절: 주식의 대륙에 있지만 지점이 아닌 곳은 `RejectCode::TradeOnContinent` = `"trade_on_continent"`, 문장 "Shares of this continent trade at a bank on the continent." 통합 거래소가 아닌 곳에서 다른 대륙 주식은 `RejectCode::UnifiedExchangeOnly` = `"unified_exchange_only"`, 문장 "Shares of another continent trade at a unified exchange." 이 둘이 "그 국가의 은행에서 거래" "대륙 거래소에서 거래" 문장을 대신합니다.
+- `Local` 매수는 지금처럼 냅니다. `Unified` 매수는 `pay_across`로 냅니다. 파는 쪽(시설의 그룹, 또는 원정대·은행이 속한 국가의 가계)은 그 주식의 동전으로 받습니다.
+- `Unified` 매도 대금은 그 주식의 동전으로, 그 주식 국가에 있는 플레이어 계좌에 `deposits::pay_player`로 들어갑니다 (M4, 4a D4). 환전은 일어나지 않습니다.
+- 은행 주식 매수·매도(`private_bank.rs`)는 "그 은행의 지점" 대신 `trade_place`를 씁니다. 그 파일의 다른 명령은 `purse_at_branch`를 그대로 씁니다.
+- `TakeUpRight`는 지금 장소 검사가 없고 앞으로도 없습니다.
+
+- [ ] **1단계: 실패하는 테스트** (`tests/stock_market.rs`):
+  - `branch_of_another_nation_sells_own_continent_shares`: 국가 B의 도시 지점에서 같은 대륙 국가 A의 시설 주식 3주를 삽니다. 대금은 `Account::Player(continent)`에서 나갑니다. `assert_conserved`.
+  - `village_has_no_trade`: 같은 매수를 마을에서 하면 `trade_on_continent`로 거절됩니다.
+  - `far_share_is_refused_at_a_plain_branch`: 그 도시 지점에서 다른 대륙 주식은 `unified_exchange_only`로 거절됩니다.
+  - `far_share_is_bought_at_a_unified_exchange`: 국가 B의 수도에서는 같은 매수가 통과합니다. 플레이어의 자기 대륙 동전이 `cost_across`만큼 줄고, `InternationalReserve(home)`이 그만큼 늘고, `InternationalReserve(far)`가 가격만큼 줄고, 시설의 그룹이 상대 대륙 동전으로 가격을 받고, 장부가 두 다리를 잇습니다. `assert_conserved`.
+  - `far_purchase_is_refused_when_the_far_reserve_is_short`: `international_reserve[far]`가 가격보다 적으면 명령이 거절되고 두 준비금과 플레이어 동전이 그대로입니다 (검토 초점 2).
+  - `far_sale_pays_into_the_deposit_of_the_shares_nation`: 통합 거래소에서 팔면 그 주식 국가의 플레이어 계좌가 그 동전으로 대금만큼 늘어납니다.
+  - `nation_without_a_capital_branch_has_no_unified_exchange`: `unified_exchange`가 -1이고 그 수도에서의 타 대륙 매수가 거절됩니다 (검토 초점 1).
+  - `bank_and_venture_shares_trade_at_any_branch_of_the_continent`: 둘 다 같은 대륙 다른 국가의 지점에서 사고팝니다.
+- [ ] **2단계:** 돌립니다. 실패.
+- [ ] **3단계:** `trade_place.rs`를 쓰고 두 코드와 `as_str`을 추가합니다.
+- [ ] **4단계:** `exchange_check`, `continental_check`, 은행 주식 명령의 장소 검사를 `trade_place`로 바꾸고 장소에 따라 지급합니다. 그 검사의 다른 조건(없는 시설, 팔 주식 없음, 국유)은 그대로 둡니다.
+- [ ] **5단계:** `tests/player_commands_b.rs`와 `tests/reject_reasons.rs`를 새 장소와 문장에 맞춥니다.
+- [ ] **6단계:** `-E 'test(/^(stock_market|player_commands_b|reject_reasons|private_banks_ownership)::/)'`.
+
+**통과 기준:** 6단계 통과.
+
+### 작업 4: 면허와 제동 장치
+
+**파일:**
+- 수정: `src/agents/securities.rs:98-145` (`ShortLicences`), `src/commands/securities.rs:32-56,303-396`, `src/commands/player_command.rs`와 샘플·스키마, `src/agents/shorts.rs:99-110,135-190`, `src/agents/asset_markets.rs` (`week`, `publish`)
+- 테스트: `tests/stock_market.rs`, `tests/systems_securities.rs`, `tests/serde_roundtrip.rs`
+
+**인터페이스:**
+- 쓰는 것: `AssetMarkets::stock`, `short_flow`, `trade_place` (작업 2, 3).
+- 내놓는 것: 대륙별 `ShortLicences { first_trade, licensed }`, 국가별 `called_turn`, 버전 2, 옛 저장 거절. `BuyShortLicence { continent: i32 }` (`kind` 필드는 없어짐). `short_market(world, r, venture, asset) -> i32`는 그 주식의 대륙을 돌려줍니다. 원정대의 `short_bank`는 출항 항구의 국가입니다 **[Planner]**: 모든 공매도의 증거금은 배당이 지급되는 그 주식 국가의 보관 계정에 있습니다 (M4). `AssetMarkets::record_short(&mut self, continent: i32, value: i64)`: 공매도는 음수, 환매는 양수.
+
+규칙:
+
+- 면허는 그 대륙의 주식을 거래할 수 있는 곳(`trade_place`가 `Ok`)에서 삽니다. `first_trade[continent]`부터 `short.licence_weeks`(52주)가 지나야 하고, 그 대륙의 한 국가 보관 계정에 `short.licence_deposit`의 자유 예금이 있어야 합니다 (S1). 수수료는 지금 가는 곳으로 갑니다.
+- `SellShort`, `CoverShort`, 강제 환매가 거래 금액으로 `record_short`를 부릅니다. `week`에서 주식시장은 `순 마진 신용 + short_flow`로 가격을 조정하고 `short_flow`를 0으로 돌립니다 (P1, S4). 상각으로 닫힌 포지션(4a K9a)은 기록하지 않습니다.
+- `publish`가 `published_short_interest`를 씁니다: 그 대륙의 열린 공매도를 전부 되사는 비용 ÷ (프리미엄 × 시장 가치) (P4).
+
+- [ ] **1단계: 실패하는 테스트:**
+  - `licence_is_per_continent`: 대륙 0의 면허로 대륙 0의 어느 국가 주식이든 공매도할 수 있고, 대륙 1의 주식은 "Short selling needs this exchange's licence."로 거절됩니다.
+  - `licence_for_a_far_continent_is_bought_at_a_unified_exchange`.
+  - `short_sale_lowers_the_premium`: 같은 저장에서 세계 둘. 한쪽에서만 입력 구간에 가치 `v`만큼 공매도합니다. 한 턴 뒤 그쪽의 `premium[stock(c)]`가 다른 쪽보다 `market_credit_weight * v / 시장 가치`만큼 낮습니다 (raw 단위 1 이내, 주간 한도 적용 전).
+  - `covering_raises_it_back`: 환매로 같은 크기만큼 올라갑니다.
+  - `save_in_the_input_window_keeps_the_weeks_short_flow`: 공매도 뒤 저장, 불러오기, 한 턴. 프리미엄이 저장하지 않은 세계와 같습니다 (검토 초점 3).
+  - `short_interest_is_published_each_quarter`.
+  - `coins_hold_through_a_short_and_its_forced_buy_back`.
+- [ ] **2단계:** 돌립니다. 실패.
+- [ ] **3단계:** 대륙별 `ShortLicences`와 저장. 명령과 양방향 변환, 샘플, 웹 스키마.
+- [ ] **4단계:** `record_short`와 호출 지점 셋, 가격 조정 항, 공표 수치.
+- [ ] **5단계:** `-E 'test(/^(stock_market|systems_securities|serde_roundtrip|player_commands_b|input_store|preview_equals_applied)::/)'`, 그리고 웹 게이트 (`web/`에서 `npm run lint`, `npm run typecheck`, `npm test`).
+
+**통과 기준:** 5단계 통과.
+
+### 작업 5: 자산 신용은 민간 신용 (K1 변경)
+
+**파일:**
+- 수정: `src/agents/shorts.rs:135-190,321-358`, `src/agents/share_capital/companies.rs:147-174`, `src/agents/balance_sheet.rs`, `src/commands/bank.rs:247-275`, `src/views/private_banks.rs:204` (`loan_room`)
+- 테스트: `tests/stock_market.rs`, `tests/systems_securities.rs`, `tests/share_capital.rs`, `tests/bank_commands.rs`
+
+**인터페이스 — 내놓는 것:**
+
+```rust
+/// `nation`의 민간은행 중 공매도자에게 `amount`를 자기자본으로 빌려줄 은행: 동전이 충분한 쪽 중
+/// 싼 쪽, 없으면 더 많이 가진 쪽이 가진 만큼 (변경 B). 둘 다 0이면 None.
+pub(crate) fn short_lender(world: &WorldState, r: Refs, nation: i32, amount: i64) -> Option<(LenderId, i64)>;
+
+/// 주식, 토지, 원정대 주식을 뺀 `collateral_value` (변경 A).
+pub fn collateral_without_assets(world: &WorldState, r: Refs, continent: i32) -> i64;
+
+/// 플레이어가 `lender`에게서 더 빌릴 수 있는 금액: 민간은행은 담보 전체, 국립은행은 자산을 뺀
+/// 담보에서 국립 대출자에게 진 빚을 뺀 값.
+pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: LenderId) -> i64;
+```
+
+- [ ] **1단계: 실패하는 테스트:**
+  - `forced_buy_back_is_lent_by_a_private_bank`: 예금이 400 모자란 공매도가 환매됩니다. `Account::BankReserve(nation)`은 변하지 않고, 민간은행 한 곳의 그룹 현금이 400 줄고, 플레이어의 `LoanTable` 행이 그 은행을 가리키며 `capital_part`가 잔액과 같습니다. `assert_conserved`, `assert_full_reserve`.
+  - `buy_back_covers_fewer_shares_when_no_bank_has_the_coins`: 두 은행이 유동성 하한에 있으면 예금과 플레이어 동전으로 낼 수 있는 만큼만 환매되고 대출 행은 생기지 않습니다.
+  - `dividend_on_a_short_is_lent_privately`: `pay_for_short`에 대해 같은 검사.
+  - (변경 A) `national_bank_lends_nothing_on_shares_or_land`: 담보가 10,000어치 주식뿐인 회사를 가진 플레이어는 국립 대출 1도 "Not enough collateral."로 거절되고 민간 대출은 10,000의 `loan_to_value`까지 받습니다. 10,000어치 상품이 더 있으면 국립 한도는 상품만의 `loan_to_value`입니다.
+- [ ] **2단계:** 돌립니다. 실패.
+- [ ] **3단계:** `short_lender`. `buy_back`과 `pay_for_short`가 `lender.capital_account()`에서 `transfer(.., TransferKind::Loan)`으로 받고, `lend_to_player`가 `LenderId`를 받습니다. `buy_back`의 `available`은 지갑 대신 민간은행들의 `lendable_bill_coins`를 셉니다.
+- [ ] **4단계 [사용자 결정]:** `collateral_without_assets`, `credit_limit_at`. `TakeLoan::validate`와 `loan_room`이 `credit_limit_at`을 씁니다. 변경 A에 대한 사용자 승인이 있을 때만 만듭니다.
+- [ ] **5단계:** `-E 'test(/^(stock_market|systems_securities|share_capital|bank_commands|private_banks_views|private_banks_lending)::/)'`.
+
+**통과 기준:** 5단계 통과. 그리고 `grep -n "BankReserve" src/agents/shorts.rs src/agents/share_capital/companies.rs`에 거기서 나가는 대출이 없습니다.
+
+### 작업 6: 펀드의 공매도
+
+**파일:**
+- 수정: `src/agents/securities.rs:20-31` (`ShortTable`), `src/agents/shorts.rs`, `src/agents/private_banks/fund.rs`, `src/agents/share_capital/companies.rs:71,503,552,602,840`, `src/agents/share_capital/write_off.rs:31,82`, `src/agents/production/upkeep.rs:282-291`, `src/agents/ventures.rs:86-92`, `src/agents/asset_prices.rs:275-291`, `src/agents/bank_statistics_tests.rs:205-209`, `src/views.rs:402`
+- 테스트: `tests/stock_market.rs`, `tests/private_banks_fund.rs`, `tests/share_capital.rs`
+
+**인터페이스:**
+- 쓰는 것: `fund_short_permille` (작업 1), `record_short` (작업 4), `stock(continent)`의 `AssetMarkets::phase`.
+- 내놓는 것: `seller: i32` 열을 가진 `ShortTable` 버전 3 (`PLAYER_HOLDER` 또는 `fund::fund_holder(bank)`). `find(seller, venture, asset)`, `held(seller, venture, asset)`, `add(seller, venture, asset, bank, count)`, `rows_of(venture, asset) -> Vec<usize>`. `fund::open_short_cost(world, r, fund) -> i64`. `fund::short_step(ctx)`는 `fund::step`에서 좌당 가격 뒤에 부릅니다.
+
+S3가 말하지 않는 곳의 규칙 **[Planner]**:
+
+- 펀드는 자기 국가의 시설 주식만 공매도합니다. 원정대와 은행 주식은 플레이어에게만 둡니다. 빌려줄 그룹이 없기 때문이며 나중에 넓힐 수 있습니다.
+- `phase[stock(continent)]`가 `HEATED`인 동안 그 대륙의 각 펀드가 시설을 번호 순으로, `SellShort`의 대여 한도(`lent_share_limit`, 밖에 풀리지 않은 주식)가 허용하는 만큼 공매도합니다. 열린 공매도의 환매 비용이 `fund_value`의 `fund_short_permille`에 닿으면 멈춥니다. 사는 쪽은 플레이어 때와 같이 그 국가의 가계입니다.
+- 증거금은 펀드 자기 동전 안에 있습니다. 펀드의 동전(매도 대금 포함)이 열린 공매도 비용의 `short.open_permille`(150%) 이상일 때만 새로 엽니다. `short.call_permille`(130%) 아래로 내려간 주에는 `raise_coins`로 동전을 마련한 뒤 동전이 닿는 만큼 바로 되삽니다. 펀드에는 콜에 답할 사람이 없으므로 유예 주가 없고, **펀드에게는 어떤 대출도 나가지 않습니다**.
+- 시장이 `HEATED`를 벗어나면(진정되든 붕괴하든) 펀드는 공매도를 전부 되삽니다.
+- 펀드는 연 `short.fee_permille`을 주 단위로 시설의 그룹에 내고, 공매도한 주식의 배당과 잔여재산(4a K7, K9a)도 자기 동전으로 냅니다.
+- `fund_value`에서 `open_short_cost`를 빼므로 좌당 가치가 빌린 주식을 이익으로 세지 않습니다.
+- 한 주식의 공매도를 하나만 읽던 곳은 그 주식의 모든 행을 읽습니다: 배당 루프, 주식 수 조정, 상각, `short_required`, 뷰. `pay_for_short`는 매도자를 받습니다. 펀드는 `Account::BankFund(bank)`에서 펀드의 동전 함수를 통해 내며 동전 열을 직접 고치지 않습니다.
+
+- [ ] **1단계: 실패하는 테스트:**
+  - `heated_market_makes_funds_sell_short_to_their_limit`: 분기 말 프리미엄 1.5(`market.heated_permille`)이고 대여 여유가 충분하면, 다음 몇 주 뒤 각 펀드의 `open_short_cost`가 가치의 50/1000에서 주식 한 주 가격 이내이며 그 위는 아닙니다. 매도한 주의 `short_flow`는 음수였습니다.
+  - `calm_market_opens_no_fund_short`.
+  - `funds_cover_when_the_market_leaves_heated`: 붕괴 뒤 펀드의 행이 모두 없고 펀드의 동전은 매도 대금에서 환매 비용을 뺀 만큼 늘었습니다.
+  - `fund_covers_without_a_loan`: 주가가 두 배가 되면 펀드가 자기 동전으로 되삽니다. `BankFund`가 들어간 `TransferKind::Loan`이 없습니다. `funds_are_sound` (검토 초점 4).
+  - `unit_value_counts_open_shorts`: 공매도를 열어도 `unit_value`가 반올림 외에는 변하지 않습니다.
+  - `regrouping_changes_player_and_fund_shorts_alike`: 무상증자가 두 행을 `share.regroup_ratio`배로 만듭니다 (검토 초점 5).
+  - `write_off_closes_both_shorts`: 두 매도자가 잔여재산을 내고 두 행이 닫힙니다.
+  - `coins_hold_through_a_fund_short`.
+- [ ] **2단계:** 돌립니다. 실패.
+- [ ] **3단계:** `seller`가 있는 `ShortTable`, 저장(버전 3, 옛 저장 거절), 모든 호출 지점.
+- [ ] **4단계:** `short_step`, 증거금 규칙, `fund_value`.
+- [ ] **5단계:** `-E 'test(/^(stock_market|private_banks_fund|share_capital|systems_securities|serde_roundtrip)::/)'`.
+
+**통과 기준:** 5단계 통과. 패키지에서 가장 큰 작업입니다. 한 번에 검토할 수 없으면 빌더가 3단계 뒤에서 표 변경과 펀드 규칙으로 나눕니다.
+
+### 작업 7: 뷰와 브리지
+
+**파일:**
+- 수정: `src/views.rs:204-266,561-600`, `src/views/private_banks.rs:73`, `tests/web_fixtures.rs:750-835`, `web/src/sim/types.ts:279`
+- 테스트: `tests/stock_market.rs`, `tests/private_banks_views.rs`, `tests/web_fixtures.rs`
+
+**인터페이스 — 내놓는 것** (화면은 Codex의 일이며, 이것은 화면이 읽는 자료입니다):
+
+```rust
+pub struct ListingView { /* 지금대로 */ pub continent: i32, pub nation: i32 }
+/// `continent`의 상장 시설. 플레이어가 거래할 수 없는 곳에서는 비어 있음.
+pub fn exchange_of(ctx: &SimContext, continent: i32) -> Vec<ListingView>;
+pub fn exchange(ctx: &SimContext) -> Vec<ListingView>;   // 플레이어가 서 있는 대륙
+
+pub struct StockMarketView {
+    pub continent: i32,
+    pub premium: Fx, pub leverage: Fx, pub credit_growth: Fx, pub short_interest: Fx, // 공표된 값 (P4)
+    pub phase: u8,
+    pub licensed: bool, pub first_trade: i32,
+    /// 지금 서 있는 곳에서 이 대륙 주식을 거래할 수 있는지: 0 불가, 1 이 지점에서, 2 이 통합 거래소에서.
+    pub tradable: u8,
+}
+pub fn stock_markets(ctx: &SimContext) -> Vec<StockMarketView>;   // 대륙마다 하나
+
+/// 국가별 통합 거래소 노드, 없으면 -1.
+pub fn unified_exchanges(ctx: &SimContext) -> Vec<i32>;
+
+pub struct MarginTerms { pub credit_share_permille: i32, pub leverage_limit_permille: i32,
+                         pub call_permille: i32, pub call_weeks: i32, pub loan_to_value_permille: i32 }
+// BankView에 추가: pub margin_terms: MarginTerms   (K2: 법이 아니라 은행의 조건)
+```
+
+`SharesView.shorts`는 플레이어의 행만 보여 줍니다. `HoldingView`에 `continent: i32`가 추가됩니다.
+
+- [ ] **1단계: 실패하는 테스트:** `listing_names_continent_and_nation`; `exchange_lists_the_whole_continent_at_any_branch`; `exchange_of_a_far_continent_is_empty_away_from_a_unified_exchange`; `stock_markets_gives_one_row_a_continent_with_the_published_figures`; `unified_exchanges_names_the_capital_or_none`; `bank_view_carries_its_margin_terms` (설정 값 다섯).
+- [ ] **2단계:** 뷰를 씁니다.
+- [ ] **3단계:** `web_fixtures.rs`가 새 필드가 든 `exchange.json`과 `stockMarkets.json`을 쓰고, `types.ts`에 스키마를 넣습니다.
+- [ ] **4단계:** `-E 'test(/^(stock_market|private_banks_views|web_fixtures|serde_roundtrip)::/)'`, 그리고 웹 게이트.
+
+**통과 기준:** 4단계 통과.
+
+### 작업 8: 긴 단언, 붕괴 사례, 게이트, 문서
+
+**파일:**
+- 수정: `tests/common/banks.rs`, `tests/private_banks_long.rs`, `tests/stock_market.rs`, `tests/build.rs`, `tests/agents_society.rs`, `tests/world_module.rs`, `tests/old_save.rs`, `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`
+
+**인터페이스 — 내놓는 것:**
+
+```rust
+/// K1, 매주: 이번 주에 고객 계정(`BankVault`, `NationalCustody`, `BankFund`, `BankGuarantee`,
+/// `PostalTransit`)에서 나간 대출이 없다. 그리고 민간은행마다 모든 장부의 마진 부채와 그 은행에
+/// 대한 플레이어 대출의 합이 장부상 자본과 정기예금(놀고 있는 것과 빌려준 것)의 합을 넘지 않는다.
+pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
+```
+
+요구불예금이 동전으로 덮여 있는지는 `assert_full_reserve`가 보며, 긴 테스트 파일이 이미 매 턴 돌립니다.
+
+- [ ] **1단계:** `assert_asset_credit_is_private`를 쓰고 `tests/private_banks_long.rs`의 `check`에 넣습니다. 한 번 실패하는 것을 보입니다: `BankVault`에서 대출이 나간 테스트 전용 세계가 걸립니다.
+- [ ] **2단계: 실패하는 테스트** `burst_wipes_a_bank_and_no_coin_is_lost` (`tests/stock_market.rs`): 한 은행이 자본보다 많은 마진 부채를 갖고 있습니다. 시장이 붕괴하고 콜이 부채를 상각합니다. 장부상 자본이 0 이하가 되고, `bank.resolution_weeks` 뒤 4a B2에 따라 주식이 소각되고 재자본화됩니다. 매주 `assert_conserved`와 `assert_full_reserve`가 성립하고, 그 은행에 있는 플레이어의 요구불예금은 전액 찾을 수 있으며, `Account::BankReserve`는 그 은행에 아무것도 주지 않았습니다 (K3).
+- [ ] **3단계:** 통과시킵니다. 구제 경로가 드러나면 멈추고 보고합니다. 그것은 수정이 아니라 규칙 질문입니다.
+- [ ] **4단계:** 이 패키지가 바꾼 바이트 고정값(키가 바뀌었으면 `TURN0_KEYS`, 섹션 고정값)을 갱신하고 보고서에 적습니다. 도구가 0턴에서 받아 주면 `fes-golden record --fixtures fixtures --runs --until 0`으로 0턴의 시작 저장과 세계 해시를 다시 기록합니다. 아니면 `build_matches_turn0_world_hash`를 작업 9를 기다리는 것으로 보고서에 적습니다.
+- [ ] **5단계:** 실행 계획 1절의 패키지 게이트. 모듈 필터에 `stock_market\w*`를 더하고 긴 테스트는 뺍니다. 그다음 웹 게이트.
+- [ ] **6단계:** 문서: DEC-152가 U1-U9와 변경 A·B를 결정으로 기록합니다. DEC-129, 130, 131, 132, 133, 134, 145는 설계 5절의 수정을 받습니다. `SYS_BANKING.md`와 `02_Data_Formats.md`가 따라갑니다 (섹션 버전 셋, 설정 키 둘, 명령 필드).
+- [ ] **7단계:** 경로를 지정해 커밋하고 게이트 결과 줄과 함께 보고서를 씁니다.
+
+**통과 기준:** 5단계의 결과 줄이 보고서에 있고 알려진 목록 외에 실패가 없으며, `reserve_coins_and_shares_hold_for_a_quarter`가 새 단언과 함께 통과합니다.
+
+### 작업 9: 합류 때, 사용자 승인을 받고
+
+패키지 빌더가 사용자 PC에서 돌리지 않습니다.
+
+- [ ] **1단계 [사용자 결정]:** 설계 7절의 K1 검사: `cargo nextest run --profile long --run-ignored only -E 'test(/^private_banks_long::/)'`, 시드 셋, 30년, 푸시한 브랜치로 클라우드에서.
+- [ ] **2단계 [사용자 결정]:** 같은 트리에서 `money_long` (기준에 두 레인이 다 들어 있으므로).
+- [ ] **3단계:** 실행 픽스처: `fes-golden record`, 파일과 이유를 모두 적습니다. 실행 계획 3절 5항에 따라 마일스톤에서 합니다. 패키지를 M3 전에 푸시할 때만 여기서 하고 아니면 M3에서 합니다.
+
+**통과 기준:** 시드 셋이 통과하거나, 실패한 주와 단언을 보고합니다.
+
+---
+
+## 설계 7절의 테스트가 도는 곳
+
+| 설계의 검사 | 테스트 | 도는 곳 |
+|---|---|---|
+| 매주 동전 보존: 주식, 마진, 공매도, 대륙 간 | `coins_hold_through_a_margin_quarter`, `coins_hold_through_a_short_and_its_forced_buy_back`, `coins_hold_through_a_fund_short`, `far_share_is_bought_at_a_unified_exchange` | 로컬, 각각 10분 이내 |
+| 거래 장소 | 작업 3의 테스트 여덟 | 로컬 |
+| K1, 30년 | `private_banks_long`, 시드 셋 | **긴 실행: 합류 때, 클라우드, 사용자 승인 필요** (작업 9) |
+| K1, 짧은 형태 | 새 단언이 든 `reserve_coins_and_shares_hold_for_a_quarter` | 로컬, 기본 실행에 포함 |
+| 붕괴가 은행을 쓸어 냄 | `burst_wipes_a_bank_and_no_coin_is_lost` | 로컬 |
+| 공매도가 프리미엄을 낮춤, 과열 때 펀드가 공매도 | `short_sale_lowers_the_premium`, `heated_market_makes_funds_sell_short_to_their_limit` | 로컬 |
+| 초안 값으로 사례가 돎 | 위 전부를 400과 50으로 | 로컬 |
+
+여기서 혼자 10분을 넘는 테스트가 나오면 `[profile.long]`에 올리고 합류 때로 미룹니다 (실행 계획 1절). 그럴 것으로 예상되는 테스트는 없습니다. 각 사례는 한 분기 이하만 돕니다.
+
+## 확인이 필요한 Planner의 선택
+
+1. 주식 붕괴는 그 대륙의 모든 국가에 신용 경색을 일으킵니다 (P5를 지금의 무조건 규칙과 함께 읽음).
+2. M2를 적힌 대로 만듭니다: 시장 가치는 가계 보유분만이 아니라 모든 주식을 셉니다. 그래서 같은 부채에서 레버리지와 신용 항이 지금보다 작아지고, 두 번째 붕괴 조건(레버리지 0.6 초과)은 최종 밸런싱에서 조정하기 전까지 드물게 걸립니다.
+3. 설계 7절의 "마을 지점"은 가장 작은 은행 지점인 도시 지점으로 읽습니다. 마을에는 지점이 없습니다.
+4. 공매도 증거금은 그 주식 국가의 국립 보관 계정에 둡니다. 원정대는 거래소 국가에서 항구 국가로 옮겨집니다. 그래서 공매도에는 지금처럼 회사가 필요합니다.
+5. 펀드 공매도: 자기 국가의 시설 주식만, 과열을 벗어나면 환매, 증거금은 펀드 안에서, 대출 없음.
+6. 면허의 예금은 그 대륙 한 국가의 자유 예금입니다.
+7. 주식시장의 `MarketHeated`와 `MarketBurst`는 대륙 노드를 가리킵니다.
+
+## 이 패키지에 없는 것
+
+화면 (Codex, 클라이언트 계획). 밸런싱. 호가창, NPC의 대륙 간 거래, 자산 가격과 함께 오르는 자본 수요, 준화폐 규칙 (설계 8절). 민간은행에 두는 공매도 증거금.
+
+## 자체 검토
+
+- 설계 반영: U1-U3 작업 2. U4, U5, M3, M4 작업 3. U6, U9, K1-K4 감사와 작업 5 (K2의 표시는 작업 7). U7, S1, S2, S4 작업 4와 5. S3 작업 6. U8, D1은 규칙을 더하지 않으며 K3는 작업 8에서 고정. M1, M2, M5, M6, P1-P5 작업 2 (P1의 공매도 항과 P4의 공매도 잔고는 작업 4). 6절은 작업 1, 2, 4, 6, 7, 8, 9. 7절은 위 표.
+- 이름: `stock_premium(continent)`, `record_short`, `short_lender`, `credit_limit_at`, `fund_short_permille`, `seller`는 처음부터 끝까지 한 가지 뜻으로 씁니다.

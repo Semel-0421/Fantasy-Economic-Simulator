@@ -215,8 +215,8 @@ not (
 fail-fast = false
 # Thirty-year and full-scale gates: stop only after an hour.
 slow-timeout = { period = "120s", terminate-after = 30 }
-# Every `#[ignore = "long gate: ..."]` test; run with `--profile long --run-ignored only`.
-# The scenario_s* tests and the four checks moved out of default are not ignored: add `--run-ignored all`.
+# Every `#[ignore = "long gate: ..."]` test plus the scenario_s* tests and the four checks moved out of
+# default, which are not ignored: run with `--profile long --run-ignored all` (rewrites web/tests/fixtures).
 default-filter = '''
 test(=full_run::turn0_matches_without_stepping)
 | test(=start_spawn::sized_start_off_matches_today)

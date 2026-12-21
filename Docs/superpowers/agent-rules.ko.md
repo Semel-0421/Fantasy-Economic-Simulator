@@ -116,7 +116,7 @@
   - 공동 작성자 줄이 있는지
   - 작업 상태에 예상 밖의 변경이 없는지 (`Packages/`, `ProjectSettings/`의 커밋하지 않은 변경은 사용자가 일부러 둔 Unity 업데이트 파일이라 목록에만 적고 차단 사유로 보지 않습니다)
 - **전체 점검 (푸시 전):** 빠른 점검에 다음을 더합니다. 같은 커밋에 대해 이미 기록된 결과는 다시 돌리지 않고 그대로 씁니다.
-  - Rust 서식, 경고, 테스트(`cargo nextest run --workspace --all-features`, 기본 프로필. 무거운 테스트는 `long` 프로필에 있고 사용자가 요청할 때만 `--profile long --run-ignored only`로 실행)
+  - Rust 서식, 경고, 테스트(`cargo nextest run --workspace --all-features`, 기본 프로필. 무거운 테스트는 `long` 프로필에 있고 사용자가 요청할 때만 `--profile long --run-ignored all`로 실행. `web/tests/fixtures`를 다시 씀)
   - 규칙 13의 `fes-golden check` 명령
   - `web/`에서 `npm run lint`, `npm run typecheck`, `npm test`(엔진이 필요 없는 단위 테스트만 실행)
   - 사용자가 명시적으로 요청한 경우에만 규칙 16의 네이티브 턴 시간 측정

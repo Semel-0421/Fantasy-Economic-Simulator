@@ -11,7 +11,7 @@ Run from `engine/`. A full run is heavy on memory and CPU, so tell the user befo
 | What | Command | Size |
 |---|---|---|
 | Default | `cargo nextest run --workspace --all-features` | about 1,160 tests, about 20 min |
-| Long gate | `cargo nextest run --workspace --all-features --profile long --run-ignored only` | 74 tests, hours; only when the user asks |
+| Long gate | `cargo nextest run --workspace --all-features --profile long --run-ignored all` | the ignored tests plus the long-profile tests that are not ignored, hours; only when the user asks; rewrites `web/tests/fixtures` |
 | Build check | `cargo check --tests --workspace --all-features` | no tests run |
 
 ## Settings

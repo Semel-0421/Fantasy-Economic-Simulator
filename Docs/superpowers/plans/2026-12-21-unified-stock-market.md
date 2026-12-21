@@ -171,7 +171,7 @@ Removed: `venture`, `is_venture`, `venture_premium`, `venture_lender`, `exchange
 
 **What the system does differently** (everything else in `asset_markets.rs` stays):
 
-- `fundamentals`: per book, the collateral as today, and a venture's household shares go to the book of its port's nation (M1). New per market: the market's value (M2). For a stock market it is the sum, over the continent, of shares outstanding times the fundamental of every listed facility (the test of `exchange_check`: NPC-owned, in a group, level above 0, not state-owned, in a nation), every venture, and both private banks of every nation. For a property market it is its book's collateral, so land behaves as today.
+- `fundamentals`: per book, the collateral as today, and a venture's household shares go to the book of its port's nation (M1). A market's value (M2) is the sum of the collateral of its books: for a stock market, what the households of its nations hold in facility and venture shares at the fundamental; for a property market its one book, so land behaves as today. M2's "all shares on it" is read with its second sentence, as the sum over the nations of today's values. Counting every share outstanding would shrink the credit term of P1 and the leverage of P3 several times, and the design says both stay (3.2).
 - `week`: `credit` runs per book and its result is added to the book's market; then each market is repriced once with that sum. `credit` reads `premium`, `phase` and `expectation` at `market_of_book`; nothing else in it changes.
 - `reprice`: the credit term divides by the market's value. One idle weight for stock (`market_idle_weight`).
 - `idle_money`: a stock market's idle money is the sum over the nodes of its nations (M2).
@@ -184,7 +184,7 @@ Save: `Component::version` 4, `reads_version(v) == (v == 4)`; write and read fol
 
 - [ ] **Step 1: Failing tests** in `tests/stock_market.rs`:
   - `one_premium_prices_facility_venture_and_bank_shares`: set `premium[stock(c)]` to 2.0; a facility share, a venture share and a bank share of continent `c` each cost twice their fundamental; a share of another continent does not change.
-  - `market_value_counts_every_share_on_the_continent`: the value of `stock(c)` equals the hand sum over its listed facilities, ventures and banks.
+  - `market_value_is_the_sum_of_its_nations`: the value of `stock(c)` equals what the households of its nations hold in facility and venture shares at the fundamental; shares held by groups, funds, the treasury and the player are not in it; a continent of one nation gives today's exchange value plus today's venture value.
   - `margin_debt_of_the_market_is_the_sum_of_its_nations`: with debts 100 and 250 on two nation books of one continent, `market_debt(stock(c))` is 350 and `published_leverage` at the quarter is 350 over the premium times the value.
   - `two_nations_of_a_continent_move_together`: margin credit drawn in one nation alone moves the share prices of both by the same ratio in that week.
   - `stock_burst_stops_credit_in_every_nation_of_the_continent`: at premium 2.5 (`market.burst_permille`) the market bursts; the next quarter every nation of the continent has `CREDIT_CRUNCH` and no nation of another continent has it from this.
@@ -199,7 +199,7 @@ Save: `Component::version` 4, `reads_version(v) == (v == 4)`; write and read fol
 
 **Acceptance:** Step 6 passes, and `git diff` of `credit`, `lend`, `take`, `write_off`, `add_debt` shows only the three reads at `market_of_book` and the test for a nation's book.
 
-**Bench.** This task adds work to every turn: the fundamental of every listed facility each week, where today only held shares are priced. The lead session puts the bench question to the user at dispatch (agent rule 16).
+**Bench.** None asked: the weekly work is today's, summed per continent.
 
 ### Task 3: Trade places
 
@@ -451,19 +451,23 @@ Not run by the package's builder on the user's PC.
 
 A test here that takes more than 10 minutes alone is listed in `[profile.long]` and left to the join (execution plan section 1). None is expected to: each scripted case runs a quarter or less.
 
-## Planner's choices to check
+## Planner's choices, reviewed 2026-12-22
 
-1. A stock burst brings the credit crunch to every nation of the continent (P5 read with today's unconditional stock rule).
-2. M2 is built as written: the market's value counts every share, not only what households hold. Leverage and the credit term are therefore smaller than today's for the same debt; the second burst trigger (leverage above 0.6) will be rare until the final balancing pass tunes it.
-3. "Village branch" of spec section 7 is read as the smallest bank branch, a city's: villages have no branch.
-4. A short's margin stays in national custody, in the share's nation; a venture's moves from the exchange's nation to its port's nation. So short selling still needs a company, as today.
-5. Fund short sales: facility shares of the fund's own nation only; cover when the market leaves heated; margin inside the fund; no loan.
-6. The licence's deposit is a free deposit in one nation of the continent.
-7. `MarketHeated` and `MarketBurst` of a stock market name the continent's node.
+Each was checked against the design, earlier decisions, the reports and the code. Six are settled without the user; one is the user's.
+
+1. **Settled (P5, 4a E2).** A stock burst brings the credit crunch to every nation of the continent. P5 says the crunch is "for the continent's market", and E2 says it "still follows a stock burst", without a condition; the debt-share test belonged to the venture exchange, which is gone.
+2. **Settled, and changed (M2 with 3.2, T1).** The market's value is the sum over its nations of today's values (what households hold), not every share outstanding. See Task 2. The first draft of this plan read M2 the other way.
+3. **Settled (DEC-040, 4a N2).** A village has a post office and no bank branch; shares trade from city level up. The words "village branch" in design section 7 are wrong and the design is left as it is; the test uses a city branch of another nation and asserts that a village refuses.
+4. **For the user.** Where a short seller's margin and the licence's deposit are held. Today: national custody, so only a company can sell short (DEC-133 as built in 4a). The user's words of 2026-12-22 make shares a person's holdings and keep the national bank for companies (DEC-144 item 2), and S1 says "the deposit at a bank of that continent". Two ways:
+   - **4a, custody stays (this plan as written).** Nothing more to build. A short position stays a company's business held at the state's custody.
+   - **4b, a private bank's demand deposit.** The margin, the proceeds and the licence's deposit are in a private bank's demand vault of the share's nation, which the player may use without a company (4a D2); the bank that holds the margin is the one that lends the shortfall (Change B); the licence fee goes to that bank. It adds to Tasks 4 and 5: `ShortTable.bank` becomes a bank's group, `SellShort` and `BuyShortLicence` name the bank, `short_required` is taken from that vault's free deposit, and `balance_sheet::collateral_value` follows.
+5. **Settled (S3, K1, the reports).** Fund short sales: margin inside the fund's coins at the same 150% and 130%, no loan to a fund (the reports: a short seller borrows no coin), cover when the market is no longer heated (S3 says "when the market is heated"). That a fund shorts only facility shares of its own nation is this plan's scope; the brake works through the coins sold, whatever the share, and widening it is for the balancing pass.
+6. **Follows 4.** The licence's deposit is held where the margin is.
+7. **Settled (technical).** `MarketHeated` and `MarketBurst` of a stock market name the continent's node, which the node table has (`level_start(WorldLevel::Continent)`).
 
 ## Not in this package
 
-Screens (Codex, client plan). Balancing. An order book, NPC trade across continents, a capital demand that rises with asset prices, rules on near-moneys (spec section 8). A deposit for short margin at a private bank.
+Screens (Codex, client plan). Balancing. An order book, NPC trade across continents, a capital demand that rises with asset prices, rules on near-moneys (spec section 8). A deposit for short margin at a private bank, unless the user picks 4b of the review above.
 
 ## Self-review
 

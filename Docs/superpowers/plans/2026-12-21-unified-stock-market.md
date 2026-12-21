@@ -76,7 +76,7 @@ Read against K1 ("credit on an asset is paid only from the lender's own capital 
 
 Task 8 writes the principle into DEC-152 and `SYS_BANKING.md`.
 
-**Change C [User 2026-12-22: the player chooses their dealing bank].** 4a D4 sends the player's income in a nation to national custody as soon as they have a company. From this package the player chooses, per nation, between the national bank's custody and the two private banks (`SetMainBank`). The national bank stays for collective actors only (4a 5.1 **[User]**), so custody can be chosen only with a company. The choice decides where dividends, coupons and rent land; it moves no deposit that is already made.
+**Change C [User 2026-12-22: the player chooses their dealing bank].** 4a D4 sends the player's income in a nation to national custody as soon as they have a company. From this package the player chooses, per nation, among the national bank's custody, the demand vault of either private bank and the fund of either private bank (`SetMainBank`). The fund is the choice with a return and a risk: income lands in fund units, and in a burst a redemption is paid only as far as the fund's coins come (4a P4; user 2026-12-22, way 1b of the review of the run). The national bank stays for collective actors only (4a 5.1 **[User]**), so custody can be chosen only with a company. The choice decides where dividends, coupons and rent land; it moves no deposit that is already made.
 
 **The tax on share income [User 2026-12-22].** The state's one take in the capital market is the income tax on income from share trades; what a state facility trades is exempt. This plan's reading **[Planner]**, built in Task 6a:
 
@@ -348,7 +348,7 @@ pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: Lend
 ### Task 5a: The player's dealing bank (Change C)
 
 **Files:**
-- Modify: `src/agents/private_banks/mod.rs:41,210,262-274` (`player_main_bank` and its check), `src/agents/private_banks/deposits.rs:159-169` (`player_account_in`), `src/commands/private_bank.rs` (`SetMainBank`), `src/views/private_banks.rs:362`
+- Modify: `src/agents/private_banks/mod.rs:41,210,262-274` (`player_main_bank` and its check), `src/agents/private_banks/deposits.rs:159-188` (`player_account_in`, `pay_player`), `src/commands/private_bank.rs` (`SetMainBank`), `src/views/private_banks.rs:362`
 - Test: `tests/stock_market.rs`, and every test that expects custody under D4
 
 **Interfaces — produces:**
@@ -360,15 +360,19 @@ pub const MAIN_NATIONAL: i32 = -2;
 
 Rules:
 
-- `player_main_bank[nation]` holds a private bank's group, `MAIN_NATIONAL`, or -1 for none. The default stays the postal bank; founding a company changes nothing by itself.
-- `player_account_in`: a private bank gives its vault, with or without a company; `MAIN_NATIONAL` gives `NationalCustody(nation)` with a company and the postal bank's vault without one; -1 gives the purse.
-- `SetMainBank` accepts `MAIN_NATIONAL` only when the player has a company and refuses otherwise with "The national bank serves only a company."
+- `player_main_bank[nation]` holds a private bank's group (its demand vault), `fund::fund_holder(bank)` (that bank's fund), `MAIN_NATIONAL`, or -1 for none. The default stays the postal bank's vault; founding a company changes nothing by itself.
+- `player_account_in`: a private bank gives its vault, with or without a company; a fund gives `Account::BankFund(bank)`; `MAIN_NATIONAL` gives `NationalCustody(nation)` with a company and the postal bank's vault without one; -1 gives the purse.
+- `pay_player` with a fund: the payer pays the player's purse in that nation, and `fund::subscribe` then buys units with what was paid, for the holder `BuyFundUnits` uses. Coins that buy no whole unit stay in the purse, by `subscribe`'s own rule, and so does all of it when the fund sells no units. Nothing is redeemed for the player: a payment the player owes (the tax of Task 6a too) never takes fund units, since units pay for nothing (report 2, the near-money rule).
+- `SetMainBank` accepts `MAIN_NATIONAL` only when the player has a company and refuses otherwise with "The national bank serves only a company." It accepts the vault and the fund of the nation's two private banks with or without a company.
 - The saved check of `player_main_bank` accepts `MAIN_NATIONAL`. No section version changes: the package refuses older saves already.
 
 - [ ] **Step 1: Failing tests:**
   - `with_a_company_the_player_chooses_where_income_lands`: with a company and the trade bank as main, a dividend raises the player's claim on the trade bank and leaves `NationalCustody(nation)` alone; with `MAIN_NATIONAL` it raises custody.
   - `national_custody_as_main_needs_a_company`.
   - `main_national_without_a_company_pays_into_the_postal_bank`.
+  - `income_lands_in_fund_units_when_the_fund_is_the_dealing_account`: with the trade bank's fund as main, a dividend of 1,000 raises the player's units by `units_for(1000, price)` and `Account::BankFund(bank)` by 1,000; the vaults and custody do not change; `assert_conserved`.
+  - `income_too_small_for_a_unit_stays_in_the_purse`.
+  - `a_fund_dealing_account_can_be_caught_in_a_redemption_queue`: after a burst the player asks for all their units back; the fund pays fewer than asked and publishes `FundRedemptionShort`; the demand deposits of the same bank are paid in full that week.
 - [ ] **Step 2:** Run them: they fail.
 - [ ] **Step 3:** The constant, `player_account_in`, `SetMainBank`, the check and the view.
 - [ ] **Step 4:** `-E 'test(/^(stock_market|private_banks\w*|bank_commands|share_capital|player_commands_b)::/)'`.
@@ -573,10 +577,7 @@ Each was checked against the design, earlier decisions, the reports and the code
    - **A run on a claim that is paid at face on demand and is lent meanwhile** is what the Chicago wing forbids (Simons 1934 and 1936: such a claim is money; the 1933 plan; Friedman 1948; Cochrane), and DEC-144 and U9 ("credit creates no money", user 12-20) took that wing. The other wing does not forbid it: Brunner and Meltzer keep fractional reserves with capital demands, a published last-resort rule and closure; Mints leaned to deposit insurance; Friedman and Schwartz (1986) do not restate 100% reserves; Schwartz files the run on one bank under "pseudo" crises. So it is monetarist, and it is not this game's wing: the stock of money would no longer be the coins, and the fixed coin path of 4b would lose its hold (Simons 1936; report 2: the coin rule works only while near-moneys are shut out).
    - Under full reserve a run on demand deposits harms no one, since the coins are there. It cannot be the risk the player is to weigh.
 
-   The choice the user described (private: a return, with risk; national: the principal kept) therefore exists without a change of doctrine: fund units, time deposits and bank shares against custody. Three ways on, for the user:
-   - **1a (this plan as written).** Nothing more. The private demand vault is as safe as custody; the risk is in what the player buys at the private bank.
-   - **1b.** The dealing account of Change C may also be a private bank's fund: income lands in fund units, earns the fund's return and can be caught in a redemption queue. Fund units pay for nothing directly (report 2, the near-money rule), so the player redeems before spending. A small addition to Task 5a.
-   - **1c.** Private demand deposits are lent and can suffer a run. This reverses DEC-144 item 1, 4a D1 and E1 and U9, and needs the other wing's kit (a capital demand, a published Bagehot rule or none, closure). Outside this package.
+   **Settled by the user 2026-12-22: way 1b.** The dealing account of Change C may be a private bank's fund (Task 5a). The private demand vault stays as safe as custody, no run on demand deposits is built, and DEC-144, 4a D1 and E1 and U9 stand.
 2. **The player's dividends.** The tax of Task 6a takes realised gains only. Households already pay income tax on their dividends; the player pays none on theirs, as today. Including them is one line: `pay_player(.., TransferKind::Dividend)` adds to `year_gain`.
 
 ## Not in this package

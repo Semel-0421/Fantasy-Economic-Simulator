@@ -76,7 +76,7 @@ K1("자산 담보 신용은 대출자의 자기자본이나 기한을 정해 맡
 
 작업 8에서 이 원칙을 DEC-152와 `SYS_BANKING.md`에 적습니다.
 
-**변경 C [사용자 2026-12-22: 플레이어가 거래 은행을 고름].** 4a D4는 회사가 생기는 순간 그 국가에서 생기는 플레이어의 소득을 국립 보관 계정으로 보냅니다. 이 패키지부터는 플레이어가 국가별로 국립은행 보관 계정과 두 민간은행 가운데서 고릅니다 (`SetMainBank`). 국립은행은 계속 집단 행위자만 상대하므로 (4a 5.1 **[User]**) 국립 보관 계정은 회사가 있을 때만 고를 수 있습니다. 이 선택은 배당, 이표, 지대가 들어갈 곳을 정할 뿐이고 이미 넣어 둔 예금을 옮기지는 않습니다.
+**변경 C [사용자 2026-12-22: 플레이어가 거래 은행을 고름].** 4a D4는 회사가 생기는 순간 그 국가에서 생기는 플레이어의 소득을 국립 보관 계정으로 보냅니다. 이 패키지부터는 플레이어가 국가별로 국립은행 보관 계정, 두 민간은행의 요구불 금고, 두 민간은행의 펀드 가운데서 고릅니다 (`SetMainBank`). 펀드가 수익과 위험이 있는 선택입니다. 소득이 수익증권으로 들어가고, 붕괴 때 상환은 펀드에 들어온 동전만큼만 지급됩니다 (4a P4. 사용자 2026-12-22, 뱅크런 검토의 1b). 국립은행은 계속 집단 행위자만 상대하므로 (4a 5.1 **[User]**) 국립 보관 계정은 회사가 있을 때만 고를 수 있습니다. 이 선택은 배당, 이표, 지대가 들어갈 곳을 정할 뿐이고 이미 넣어 둔 예금을 옮기지는 않습니다.
 
 **주식 소득세 [사용자 2026-12-22].** 자본시장에서 국가가 거두는 것은 주식 거래에서 생긴 소득에 대한 소득세 하나이고, 국영시설의 거래는 면제입니다. 아래는 이 계획의 해석이며 **[Planner]** 작업 6a에서 만듭니다.
 
@@ -348,7 +348,7 @@ pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: Lend
 ### 작업 5a: 플레이어의 거래 은행 (변경 C)
 
 **파일:**
-- 수정: `src/agents/private_banks/mod.rs:41,210,262-274` (`player_main_bank`와 그 검사), `src/agents/private_banks/deposits.rs:159-169` (`player_account_in`), `src/commands/private_bank.rs` (`SetMainBank`), `src/views/private_banks.rs:362`
+- 수정: `src/agents/private_banks/mod.rs:41,210,262-274` (`player_main_bank`와 그 검사), `src/agents/private_banks/deposits.rs:159-188` (`player_account_in`, `pay_player`), `src/commands/private_bank.rs` (`SetMainBank`), `src/views/private_banks.rs:362`
 - 테스트: `tests/stock_market.rs`, 그리고 D4에 따라 국립 보관 계정을 기대하는 모든 테스트
 
 **인터페이스 — 내놓는 것:**
@@ -360,15 +360,19 @@ pub const MAIN_NATIONAL: i32 = -2;
 
 규칙:
 
-- `player_main_bank[nation]`은 민간은행의 그룹, `MAIN_NATIONAL`, 또는 없음을 뜻하는 -1을 담습니다. 기본값은 계속 우체국 은행이고, 회사를 세운다고 저절로 바뀌지 않습니다.
-- `player_account_in`: 민간은행이면 회사 유무와 상관없이 그 금고입니다. `MAIN_NATIONAL`이면 회사가 있을 때 `NationalCustody(nation)`, 없을 때 우체국 은행의 금고입니다. -1이면 지갑입니다.
-- `SetMainBank`는 플레이어에게 회사가 있을 때만 `MAIN_NATIONAL`을 받고, 없으면 "The national bank serves only a company."로 거절합니다.
+- `player_main_bank[nation]`은 민간은행의 그룹(그 요구불 금고), `fund::fund_holder(bank)`(그 은행의 펀드), `MAIN_NATIONAL`, 또는 없음을 뜻하는 -1을 담습니다. 기본값은 계속 우체국 은행의 금고이고, 회사를 세운다고 저절로 바뀌지 않습니다.
+- `player_account_in`: 민간은행이면 회사 유무와 상관없이 그 금고입니다. 펀드면 `Account::BankFund(bank)`입니다. `MAIN_NATIONAL`이면 회사가 있을 때 `NationalCustody(nation)`, 없을 때 우체국 은행의 금고입니다. -1이면 지갑입니다.
+- 펀드일 때의 `pay_player`: 지급자가 그 국가의 플레이어 지갑에 내고, 이어서 `fund::subscribe`가 받은 금액으로 수익증권을 삽니다. 보유자는 `BuyFundUnits`가 쓰는 계정입니다. 한 좌도 못 사는 동전은 `subscribe`의 규칙대로 지갑에 남고, 펀드가 수익증권을 팔지 않을 때는 전액이 지갑에 남습니다. 플레이어 대신 상환해 주는 일은 없습니다. 플레이어가 낼 돈(작업 6a의 세금 포함)을 수익증권에서 가져가지 않습니다. 수익증권은 결제 수단이 아니기 때문입니다 (보고서 2의 준화폐 규칙).
+- `SetMainBank`는 플레이어에게 회사가 있을 때만 `MAIN_NATIONAL`을 받고, 없으면 "The national bank serves only a company."로 거절합니다. 그 국가 두 민간은행의 금고와 펀드는 회사 유무와 상관없이 받습니다.
 - 저장된 `player_main_bank`의 검사가 `MAIN_NATIONAL`을 받아들입니다. 섹션 버전은 바뀌지 않습니다. 이 패키지가 이미 옛 저장을 거절합니다.
 
 - [ ] **1단계: 실패하는 테스트:**
   - `with_a_company_the_player_chooses_where_income_lands`: 회사가 있고 주거래가 무역 은행이면 배당이 무역 은행에 대한 플레이어의 청구권을 늘리고 `NationalCustody(nation)`은 그대로입니다. `MAIN_NATIONAL`이면 보관 계정이 늘어납니다.
   - `national_custody_as_main_needs_a_company`.
   - `main_national_without_a_company_pays_into_the_postal_bank`.
+  - `income_lands_in_fund_units_when_the_fund_is_the_dealing_account`: 주거래가 무역 은행의 펀드이면 배당 1,000이 플레이어의 수익증권을 `units_for(1000, price)`만큼, `Account::BankFund(bank)`를 1,000만큼 늘립니다. 금고와 보관 계정은 변하지 않습니다. `assert_conserved`.
+  - `income_too_small_for_a_unit_stays_in_the_purse`.
+  - `a_fund_dealing_account_can_be_caught_in_a_redemption_queue`: 붕괴 뒤 플레이어가 수익증권 전부의 상환을 청구합니다. 펀드는 청구보다 적게 지급하고 `FundRedemptionShort`를 냅니다. 같은 은행의 요구불예금은 그 주에 전액 지급됩니다.
 - [ ] **2단계:** 돌립니다. 실패.
 - [ ] **3단계:** 상수, `player_account_in`, `SetMainBank`, 검사, 뷰.
 - [ ] **4단계:** `-E 'test(/^(stock_market|private_banks\w*|bank_commands|share_capital|player_commands_b)::/)'`.
@@ -572,10 +576,7 @@ pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
    - **요구하면 액면으로 내주면서 그동안 대출에 쓰는 청구권의 런**은 시카고 분파가 금지하는 것입니다 (Simons 1934·1936: 그런 청구권은 화폐임. 1933년 안. Friedman 1948. Cochrane). DEC-144와 U9("신용은 화폐를 만들지 않는다", 사용자 12-20)가 이 분파를 골랐습니다. 다른 분파는 금지하지 않습니다. Brunner와 Meltzer는 부분 준비를 두고 자본 요건, 공표된 최종대부 규칙, 폐쇄를 겁니다. Mints는 예금보험 쪽으로 기울었습니다. Friedman과 Schwartz(1986)는 100% 준비를 다시 주장하지 않습니다. Schwartz는 단일 은행 뱅크런을 "가짜" 위기로 분류합니다. 따라서 이것도 통화주의이지만 이 게임이 고른 분파는 아닙니다. 화폐량이 더는 주화량과 같지 않게 되고, 4b의 고정 주조 경로가 힘을 잃습니다 (Simons 1936. 보고서 2: 주화 규칙은 준화폐가 막혀 있을 때만 작동함).
    - 전액 준비에서는 요구불예금에 런이 나도 아무도 손해 보지 않습니다. 주화가 거기 있기 때문입니다. 그러니 이것은 플레이어가 저울질할 위험이 될 수 없습니다.
 
-   따라서 사용자가 말한 선택(민간: 수익과 위험, 국립: 원금 보전)은 교리를 바꾸지 않고도 이미 있습니다. 펀드 수익증권, 정기예금, 은행 주식 대 국립 보관 계정입니다. 사용자가 고를 길은 셋입니다.
-   - **1a (지금 계획대로).** 더 만들지 않습니다. 민간은행 요구불 금고는 국립 보관 계정만큼 안전하고, 위험은 플레이어가 민간은행에서 사는 것에 있습니다.
-   - **1b.** 변경 C의 거래 계좌로 민간은행의 펀드도 고를 수 있게 합니다. 소득이 수익증권으로 들어가 펀드 수익을 받고, 상환 줄에 걸릴 수 있습니다. 수익증권으로는 직접 결제할 수 없으므로 (보고서 2의 준화폐 규칙) 쓰기 전에 상환해야 합니다. 작업 5a에 조금 더해집니다.
-   - **1c.** 민간 요구불예금을 대출에 쓰고 뱅크런이 날 수 있게 합니다. DEC-144 1항, 4a D1·E1, U9를 뒤집고, 다른 분파의 장치(자본 요건, 공표된 Bagehot 규칙 또는 없음, 폐쇄)가 필요합니다. 이 패키지 밖입니다.
+   **사용자가 정함 2026-12-22: 1b.** 변경 C의 거래 계좌로 민간은행의 펀드를 고를 수 있습니다 (작업 5a). 민간은행 요구불 금고는 계속 국립 보관 계정만큼 안전하고, 요구불예금의 뱅크런은 만들지 않으며, DEC-144, 4a D1·E1, U9는 그대로입니다.
 2. **플레이어의 배당.** 작업 6a의 세금은 실현 차익만 거둡니다. 가계는 이미 배당에 소득세를 내지만 플레이어는 지금처럼 내지 않습니다. 넣으려면 한 줄입니다: `pay_player(.., TransferKind::Dividend)`가 `year_gain`에 더합니다.
 
 ## 이 패키지에 없는 것

@@ -239,3 +239,24 @@ This section, the agent rules and `AGENTS.md` first said the opposite (Codex the
 **Reviews.** Nobody reviews their own commit: Codex reads what Claude built, Claude reads what Codex built. Codex read A4, B1, aid Task 1, A5, A6 and the B2 join on 2026-12-20 (issue 13); the findings went to the builders (issues 10, 14, 15). Antigravity stays the pre-push reviewer and builds nothing here: the helper-builder role of 12-15 would leave its own code without a reviewer. Cursor stays the middle reviewer (user, 12-15) when it is available; a package does not wait for it. Antigravity's quota has been used up since 2026-12-19 and returns about 2026-12-21 15:20 UTC. Until then (user, 12-20): for commits that Claude built, Codex's recorded review counts as the pre-push review; commits that Codex built wait for Antigravity. Every push still needs the user's yes.
 
 **Near a limit.** The builder writes `handover.md` (agent rules, section 1). If one side runs out, the package in work is finished or handed over at its last working commit, and the other side takes over only with the user's yes.
+
+## 12. After M2: parallel work through Orca **[User 12-21]**
+
+**Orca.** Orca is allowed again, and the work of all agents is managed through it (user, 2026-12-21). The joined branch `claude/plan4a-impl` is the base. Each package gets one Orca worktree under it and one worker. The lead session writes the briefs, reads the results, sets the join order and gathers progress.
+
+**Builder and reviewer.** The builder of an engine package is chosen when it is dispatched, by the situation: quota left, who knows the code, what can run side by side. It is Codex or a Claude session on Opus or cheaper, and packages run in parallel (user, 2026-12-21). Mutual adversarial review stays: Codex reads what Claude built, Claude reads what Codex built, and nobody gates their own commit. This replaces the fixed "Claude" in the builder column of section 11 for C1 to C4, aid Task 2, seasons stage 1, request board Task 5 and the later engine plans. The Steam client stays with Codex **[Planner 12-21]**.
+
+**M2 as it happened.** Codex joined the lanes on `claude/plan4a-impl`, not Claude's lead session as section 11 said; Claude read the join and fixed what it found. What is left for M2 is the user's sign-off.
+
+**What may start once M2 is signed** **[Planner 12-21]**:
+
+| Package | Starts | Needs first | Runs beside |
+|---|---|---|---|
+| Unified stock market (user 12-20: after M2, before C1) | at M2 | its implementation plan; the design is not on this branch yet | aid Task 2, seasons stage 1 |
+| C1 → C2 → C3 → C4, in this order | after the stock market package | nothing more | aid Task 2, seasons stage 1 |
+| Aid Task 2 | at M2 | nothing more | all of the above |
+| Seasons stage 1 | at M2 | nothing more | all of the above |
+| Request board Task 5 | after the user's choice | the user's choice | all of the above |
+| M3 | after C4 | every package above joined | — |
+
+Two packages that touch a shared file of section 6 do not run at the same time. Pushes, joins, benches and long runs still need the user's yes each time.

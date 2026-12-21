@@ -591,6 +591,20 @@ fn saved_capital_cell_outside_the_markets_is_refused() {
 }
 
 #[test]
+fn a_single_rights_section_with_a_cell_outside_the_markets_is_refused() {
+    let mut sim = world();
+    rights(&mut sim).capital_cell[0] = i32::MAX;
+    let section = sim
+        .world()
+        .sections()
+        .into_iter()
+        .find(|s| s.key == "economy.mining_rights")
+        .unwrap();
+    let mut fresh = world();
+    assert!(fresh.context_mut().world.load_section(&section).is_err());
+}
+
+#[test]
 fn rights_are_saved_and_loaded_and_fees_conserve_coins() {
     let mut sim = world();
     let mine = mines(&sim, SOLITH)[0];

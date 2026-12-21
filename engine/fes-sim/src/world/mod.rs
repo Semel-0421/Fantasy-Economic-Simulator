@@ -551,7 +551,8 @@ impl WorldState {
             // A snapshot with changed title coordinates also carries agents.contracts.
             let _ = self.get_mut::<CargoTable>().restore_titles(&titles);
         }
-        Ok(())
+        // Replays load recorded sections one at a time; the full load checks this after all of them.
+        self.validate_mining_cells()
     }
 
     /// Reads every component from its section. An unknown or missing key is an error.

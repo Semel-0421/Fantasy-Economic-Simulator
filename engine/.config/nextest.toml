@@ -2,7 +2,39 @@
 restore = { max-threads = 3 }
 fullscale = { max-threads = 6 }
 
+# Left out of the default run (user 12-21). Run the ten-year test with `--profile long`.
+# Seventeen known-red tests stay out until their cause is removed:
+#  - stale recorded step files (replay::*, systems_finance_a, fes-golden runner): put them back
+#    when the step files are re-recorded on the joined Plan 4 engine.
+#  - C# reference parity (fes-data config and database *_csharp, missing_key_takes_default,
+#    fields_match_csharp, crlf_bom_data_directory_hashes_like_lf): put them back only if the owner
+#    decides to keep a C# reference.
 [profile.default]
+default-filter = '''
+not (
+  (binary_id(=fes-sim::integration) & (
+      test(=coinage_policy::ten_years_bring_no_minting_policy_and_account_for_every_metal_unit)
+      | test(=replay::a_recorded_section_rust_lacks_is_reported)
+      | test(=replay::a_wrong_fake_system_is_reported_with_offset)
+      | test(=replay::a_wrong_service_is_reported_against_its_rebuild)
+      | test(=replay::quarter_close_replays_with_mixed_and_all_rust_systems)
+      | test(=replay::replay_accepts_a_legacy_step_without_an_opening_record)
+      | test(=replay::replay_with_nothing_ported_reaches_every_recorded_hash)
+      | test(=replay::replay_rejects_tampered_observations_of_a_skipped_system)
+      | test(=replay::step_files_parse)
+      | test(=systems_finance_a::all_systems_match_on_every_sampled_turn)
+    ))
+    | (binary_id(=fes-golden::runner) & test(=recorded_step_files_equal_the_committed_ones))
+    | (binary_id(=fes-data::config) & (
+      test(=hash_matches_csharp) | test(=effective_values_match_csharp)
+      | test(=missing_key_takes_default) | test(=fields_match_csharp)
+    ))
+    | (binary_id(=fes-data::database) & (
+      test(=definitions_match_csharp) | test(=hashes_match_csharp)
+      | test(=crlf_bom_data_directory_hashes_like_lf)
+    ))
+)
+'''
 # Run the remaining tests when a known baseline case fails.
 fail-fast = false
 # Flag a test as slow each minute and stop it after five, so one runaway test cannot hold the run.
@@ -45,7 +77,28 @@ slow-timeout = { period = "120s", terminate-after = 10 }
 [profile.quick]
 default-filter = '''
 not (
-  (binary_id(=fes-sim::integration) & test(/^save_continuation::/)) |
+  (binary_id(=fes-sim::integration) & (
+      test(=coinage_policy::ten_years_bring_no_minting_policy_and_account_for_every_metal_unit)
+      | test(=replay::a_recorded_section_rust_lacks_is_reported)
+      | test(=replay::a_wrong_fake_system_is_reported_with_offset)
+      | test(=replay::a_wrong_service_is_reported_against_its_rebuild)
+      | test(=replay::quarter_close_replays_with_mixed_and_all_rust_systems)
+      | test(=replay::replay_accepts_a_legacy_step_without_an_opening_record)
+      | test(=replay::replay_with_nothing_ported_reaches_every_recorded_hash)
+      | test(=replay::replay_rejects_tampered_observations_of_a_skipped_system)
+      | test(=replay::step_files_parse)
+      | test(=systems_finance_a::all_systems_match_on_every_sampled_turn)
+    ))
+    | (binary_id(=fes-golden::runner) & test(=recorded_step_files_equal_the_committed_ones))
+    | (binary_id(=fes-data::config) & (
+      test(=hash_matches_csharp) | test(=effective_values_match_csharp)
+      | test(=missing_key_takes_default) | test(=fields_match_csharp)
+    ))
+    | (binary_id(=fes-data::database) & (
+      test(=definitions_match_csharp) | test(=hashes_match_csharp)
+      | test(=crlf_bom_data_directory_hashes_like_lf)
+    ))
+  | (binary_id(=fes-sim::integration) & test(/^save_continuation::/)) |
   test(cached_facility_quotes_match_in_rotation) | (binary_id(=fes-sim::integration) & test(/^living_start::/))
   | (binary_id(=fes-sim::integration) & test(/^scenario_s1::/))
   | (binary_id(=fes-sim::integration) & test(/^scenario_s2::/))
@@ -129,6 +182,7 @@ test(/surveyed_lots_decide_as_staged_lots_for_any_worker_count$/)
 | test(/treasure_does_not_wear$/)
 | test(/path_bounds_coins_with_transmutation$/)
 | test(/reserve_coins_and_shares_hold_for_thirty_years_seed_[123]$/)
+| test(/ten_years_bring_no_minting_policy_and_account_for_every_metal_unit$/)
 | (binary_id(=fes-sim::integration) & test(/^scenario_s[123]::/))
 '''
 

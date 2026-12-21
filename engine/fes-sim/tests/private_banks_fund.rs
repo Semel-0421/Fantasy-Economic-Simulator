@@ -27,36 +27,9 @@ fn fund_coins(sim: &Simulation, bank: i32) -> i64 {
     sim.world().get::<FundTable>().coins[bank as usize]
 }
 
-#[test]
-fn households_buy_no_security_directly_after_4a() {
-    let mut sim = build_sample(&[]);
-    let household_bonds = |sim: &Simulation| {
-        let bonds = sim.world().get::<BondTable>();
-        (0..bonds.count())
-            .filter(|&r| bonds.holder[r] >= 0)
-            .map(|r| (bonds.issuer[r], bonds.holder[r]))
-            .collect::<Vec<_>>()
-    };
-    let before = household_bonds(&sim);
-    let mut issued_to_funds = 0;
-    for _ in 0..104 {
-        sim.step().expect("step");
-        for r in sim.world().journal.records() {
-            if matches!(r.kind, TransferKind::BondIssue | TransferKind::ShareIssue) {
-                assert!(!matches!(r.payer, Account::Households(_)), "{r:?}");
-                issued_to_funds += i64::from(matches!(r.payer, Account::BankFund(_)));
-            }
-        }
-    }
-    let after = household_bonds(&sim);
-    assert!(
-        after.iter().all(|row| before.contains(row)),
-        "no new household bond holding"
-    );
-    assert!(issued_to_funds > 0, "the funds took new issues");
-    assert_full_reserve(&sim, "after two years");
-    assert_conserved(&sim, "after two years");
-}
+// Households buy no security directly after 4a: checked each turn inside
+// `private_banks_founding::bank_groups_take_no_part_in_ordinary_group_rules`, which steps the same
+// two years.
 
 #[test]
 fn existing_direct_holdings_stay() {

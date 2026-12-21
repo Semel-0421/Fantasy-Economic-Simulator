@@ -3,28 +3,24 @@
 use crate::common;
 use crate::consignment_bills::scene;
 
-use common::banks::assert_full_reserve;
 use common::{assert_conserved, build_sample};
 use fes_sim::agents::credit::issue_bill;
 use fes_sim::agents::private_banks::lender::cover_seller;
 use fes_sim::agents::{BankState, BillRoom, CustodyTable, PrivateBanks};
 use fes_sim::stats::{Account, TransferKind};
 
-#[test]
-fn national_wallet_discounts_no_bill() {
-    let mut sim = build_sample(&["credit.bill_producers,1"]);
-    let mut drawn = false;
-    for turn in 0..104 {
-        sim.step().expect("step");
-        let room = sim.world().get::<BillRoom>();
-        drawn |= !room.secured.is_empty();
-        let lenders = room.secured.iter().map(|bill| bill.lender);
-        let mut national = lenders.filter(|lender| !matches!(lender, Account::Group(_)));
-        assert_eq!(national.next(), None, "turn {turn}");
-        assert_full_reserve(&sim, &format!("turn {turn}"));
-    }
-    assert!(drawn, "bills were drawn");
-    assert_conserved(&sim, "104 turns of bills");
+/// The national wallet discounts no bill: every secured bill has a bank group as lender. Runs each
+/// turn inside `private_banks_guarantee::reserve_is_never_below_guaranteed_face`, which steps the
+/// same two years of bills. Returns whether any bill was drawn.
+pub(crate) fn national_wallet_discounts_no_bill(room: &BillRoom, turn: i32) -> bool {
+    let lenders = room.secured.iter().map(|bill| bill.lender);
+    let mut national = lenders.filter(|lender| !matches!(lender, Account::Group(_)));
+    assert_eq!(
+        national.next(),
+        None,
+        "national_wallet_discounts_no_bill: turn {turn}"
+    );
+    !room.secured.is_empty()
 }
 
 #[test]

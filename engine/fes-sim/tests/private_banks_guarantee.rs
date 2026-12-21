@@ -2,6 +2,7 @@
 use crate::common;
 use crate::consignment_bills::{scene_with, Scene};
 use crate::private_banks_founding::refused;
+use crate::private_banks_products::national_wallet_discounts_no_bill;
 
 use common::banks::assert_full_reserve;
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
@@ -95,18 +96,22 @@ fn guarantee_moves_the_full_face_into_the_reserve() {
     assert_saved_and_loaded(&g.s.sim);
 }
 
+/// Also checks `private_banks_products::national_wallet_discounts_no_bill`, which needs the same
+/// two years of bills.
 #[test]
 fn reserve_is_never_below_guaranteed_face() {
     let mut sim = build_sample(&["credit.bill_producers,1"]);
-    let mut guaranteed = 0;
+    let (mut guaranteed, mut drawn) = (0, false);
     for turn in 0..104 {
         sim.step().expect("step");
         assert_full_reserve(&sim, &format!("turn {turn}"));
         let room = sim.world().get::<BillRoom>();
         assert!(room.reserve.iter().all(|&coins| coins >= 0), "turn {turn}");
         guaranteed += room.reserve.iter().sum::<i64>();
+        drawn |= national_wallet_discounts_no_bill(room, turn);
     }
     assert!(guaranteed > 0, "bills were guaranteed");
+    assert!(drawn, "national_wallet_discounts_no_bill: bills were drawn");
     assert_conserved(&sim, "104 turns of guarantees");
     assert_saved_and_loaded(&sim);
 }

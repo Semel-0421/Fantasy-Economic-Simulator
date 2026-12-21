@@ -158,37 +158,81 @@ fn continent_without_nations_has_no_banks() {
     assert_conserved(&sim, "turn 0");
 }
 
+/// Two years of the sample world, checked each turn for two rules that need the same run: bank
+/// groups stay out of ordinary group rules, and households buy no new security directly
+/// (`private_banks_fund`, Plan 4a Task 9, rule P1).
 #[test]
 fn bank_groups_take_no_part_in_ordinary_group_rules() {
     let mut sim = build_sample(&[]);
     let all: Vec<i32> = (0..nations(&sim))
         .flat_map(|n| banks(&sim).of_nation(n))
         .collect();
+    let bonds_before = household_bonds(&sim);
+    let mut issued_to_funds = 0;
     for turn in 0..104 {
         sim.step().expect("step");
-        let w = sim.world();
-        let none = |groups: &[i32]| groups.iter().all(|g| !all.contains(g));
-        assert!(none(&w.get::<FacilityTable>().group), "turn {turn}");
-        assert!(none(&w.get::<BondTable>().issuer), "turn {turn}");
-        // A bank holds bonds it bought with its own capital (rule I2, Task 8).
-        for entry in w.journal.records() {
-            let bank = |account| matches!(account, Account::Group(g) if all.contains(&g));
-            let ordinary = matches!(
-                entry.kind,
-                TransferKind::LobbyFee
-                    | TransferKind::Subsidy
-                    | TransferKind::BondIssue
-                    | TransferKind::InternalFunding
-            );
-            // A bank buys new bonds with its own capital (rule I2) but issues none.
-            let buys_bonds = entry.kind == TransferKind::BondIssue && !bank(entry.payee);
-            assert!(
-                buys_bonds || !(ordinary && (bank(entry.payer) || bank(entry.payee))),
-                "turn {turn}: {entry:?}"
-            );
-        }
-        assert_full_reserve(&sim, &format!("turn {turn}"));
+        bank_groups_stay_apart(&sim, &all, turn);
+        issued_to_funds += households_buy_no_new_issue(&sim, turn);
     }
+    let after = household_bonds(&sim);
+    assert!(
+        after.iter().all(|row| bonds_before.contains(row)),
+        "households_buy_no_security_directly: no new household bond holding"
+    );
+    assert!(
+        issued_to_funds > 0,
+        "households_buy_no_security_directly: the funds took new issues"
+    );
+    assert_conserved(&sim, "households_buy_no_security_directly: after two years");
+}
+
+fn bank_groups_stay_apart(sim: &Simulation, all: &[i32], turn: i32) {
+    let w = sim.world();
+    let none = |groups: &[i32]| groups.iter().all(|g| !all.contains(g));
+    assert!(none(&w.get::<FacilityTable>().group), "turn {turn}");
+    assert!(none(&w.get::<BondTable>().issuer), "turn {turn}");
+    // A bank holds bonds it bought with its own capital (rule I2, Task 8).
+    for entry in w.journal.records() {
+        let bank = |account| matches!(account, Account::Group(g) if all.contains(&g));
+        let ordinary = matches!(
+            entry.kind,
+            TransferKind::LobbyFee
+                | TransferKind::Subsidy
+                | TransferKind::BondIssue
+                | TransferKind::InternalFunding
+        );
+        // A bank buys new bonds with its own capital (rule I2) but issues none.
+        let buys_bonds = entry.kind == TransferKind::BondIssue && !bank(entry.payee);
+        assert!(
+            buys_bonds || !(ordinary && (bank(entry.payer) || bank(entry.payee))),
+            "turn {turn}: {entry:?}"
+        );
+    }
+    assert_full_reserve(sim, &format!("turn {turn}"));
+}
+
+/// (issuer, holder) of every bond households hold.
+fn household_bonds(sim: &Simulation) -> Vec<(i32, i32)> {
+    let bonds = sim.world().get::<BondTable>();
+    (0..bonds.count())
+        .filter(|&r| bonds.holder[r] >= 0)
+        .map(|r| (bonds.issuer[r], bonds.holder[r]))
+        .collect()
+}
+
+/// Fails if households paid for a new issue this turn; returns the issues funds paid for.
+fn households_buy_no_new_issue(sim: &Simulation, turn: i32) -> i64 {
+    let mut issued_to_funds = 0;
+    for r in sim.world().journal.records() {
+        if matches!(r.kind, TransferKind::BondIssue | TransferKind::ShareIssue) {
+            assert!(
+                !matches!(r.payer, Account::Households(_)),
+                "households_buy_no_security_directly: turn {turn}: {r:?}"
+            );
+            issued_to_funds += i64::from(matches!(r.payer, Account::BankFund(_)));
+        }
+    }
+    issued_to_funds
 }
 
 #[test]

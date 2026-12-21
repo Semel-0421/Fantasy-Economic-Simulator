@@ -4,8 +4,11 @@
 #![cfg(feature = "scenario")]
 use crate::scenario_play;
 
+use fes_sim::agents::asset_prices::{share_price, Refs};
 use fes_sim::agents::facilities::FacilityTable;
+use fes_sim::agents::share_capital::{outside_cap, outstanding, ShareIssuer};
 use fes_sim::commands::securities::BuyShare;
+use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
 
@@ -64,6 +67,22 @@ fn workshop_row_is_the_toolsmith_in_its_town() {
     let def = &sim.context().services.database.facilities[table.def_index[row] as usize];
     assert_eq!(def.key, "toolsmith");
     assert_eq!(table.node[row], node(&sim, "k0n0r1c3"));
+    let ctx = sim.context();
+    let r = Refs {
+        db: &ctx.services.database,
+        nodes: ctx.services.get::<NodeTable>(),
+        banks: ctx.services.get::<NodeBanks>(),
+    };
+    let config = &r.db.config;
+    // The scenario text: a level-1 workshop, 100 shares, at most 49 held, about 130 coins each.
+    assert_eq!(table.level[row], 1);
+    assert_eq!(
+        outstanding(sim.world(), config, ShareIssuer::Facility(WORKSHOP)),
+        100
+    );
+    assert_eq!(outside_cap(sim.world(), config, row), 49);
+    let price = share_price(sim.world(), r, row);
+    assert!((117..=143).contains(&price), "price {price}");
 }
 
 #[test]

@@ -290,18 +290,6 @@ pub struct ProductionEvidence {
 }
 
 impl ProductionEvidence {
-    pub(super) fn has_transport_intermediate(&self) -> bool {
-        std::iter::once(&self.current)
-            .chain(&self.quarters)
-            .chain(&self.yearly)
-            .any(|period| {
-                period
-                    .totals
-                    .keys()
-                    .any(|&(_, _, _, class)| class == ProductionClass::TransportIntermediate as u8)
-            })
-    }
-
     pub(crate) fn finish_week(&mut self, clock: &SimClock) {
         self.current.year = clock.year() + 1;
         self.current.quarter = (clock.week() / WEEKS_PER_QUARTER + 1) as u8;

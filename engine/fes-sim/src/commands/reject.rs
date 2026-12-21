@@ -93,10 +93,29 @@ impl RejectReason {
     pub fn other(text: impl Into<String>) -> Self {
         Self::new(RejectCode::Other, &[], text)
     }
+
+    /// The refusal as a front end keys on it: the code's `as_str` name and the named numbers
+    /// in order. The serde form is unchanged (variant name, `args` as `[name, value]` pairs).
+    pub fn wire(&self) -> (&'static str, Vec<(&str, i64)>) {
+        let args = self.args.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        (self.code.as_str(), args)
+    }
 }
 
 impl std::fmt::Display for RejectReason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_gives_the_snake_case_code_and_the_args_in_order() {
+        let r = RejectReason::new(RejectCode::NoFunds, &[("need", 120), ("have", 80)], "short");
+        assert_eq!(r.wire(), ("no_funds", vec![("need", 120), ("have", 80)]));
+        assert_eq!(RejectReason::other("x").wire(), ("other", Vec::new()));
     }
 }

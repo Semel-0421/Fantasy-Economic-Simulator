@@ -836,6 +836,19 @@ fn bank_paid_issue_gives_the_player_a_right() {
         .right(ShareIssuer::Bank(trade))
         .expect("a right");
     assert_eq!(right.count, 240);
+    let first = *right;
+    desk(&mut sim, |d| d.issue_shares(trade, 1_000, price));
+    let banks = fes_sim::views::private_banks(sim.context()).banks;
+    let player = &banks.iter().find(|b| b.bank == trade).unwrap().player;
+    assert_eq!(
+        (player.right, player.right_price),
+        (first.count, first.price)
+    );
+    assert_eq!(player.rights.len(), 2);
+    assert_eq!(
+        player.rights[0],
+        (first.count, first.price, first.lapses_turn)
+    );
 }
 
 #[test]
@@ -993,4 +1006,70 @@ fn holding_view_gives_outstanding_and_this_years_change() {
     assert_eq!(holding.change, ShareChange::PaidIssue as u8);
     assert_eq!(holding.right, 2);
     assert!(holding.right_price.raw() > 0);
+}
+
+#[test]
+fn a_paid_issue_is_sold_to_the_funds_only() {
+    let mut sim = world();
+    let f = company(&sim);
+    let [postal, trade] = banks(&sim);
+    set_capital(&mut sim, postal, 5_000_000);
+    set_capital(&mut sim, trade, 5_000_000);
+    let coins = 10 * price(&sim, f);
+    let raised = desk(&mut sim, |d| {
+        d.paid_issue_facility(f, (Account::Facility(f as i32), coins))
+    });
+    assert_eq!(
+        raised, 0,
+        "the funds hold no coins, and the banks do not buy"
+    );
+    assert_eq!(held(&sim, f, postal) + held(&sim, f, trade), 0);
+    settled(&sim, "after the issue");
+}
+
+#[test]
+fn a_later_issue_keeps_the_earlier_right_for_its_term() {
+    let mut sim = world();
+    let f = company(&sim);
+    fill_funds(&mut sim, 1_000_000);
+    hand(&mut sim, f, PLAYER_HOLDER, 20);
+    let coins = 10 * price(&sim, f);
+    let issue = |sim: &mut Simulation| {
+        desk(sim, |d| {
+            d.paid_issue_facility(f, (Account::Facility(f as i32), coins))
+        })
+    };
+    issue(&mut sim);
+    let first = *capital(&sim).right(fac(f)).expect("a right");
+    sim.step().expect("step");
+    issue(&mut sim);
+    let open: Vec<IssueRight> = capital(&sim).rights.clone();
+    assert_eq!(open.len(), 2, "{open:?}");
+    assert_eq!(open[0], first, "the earlier right is not sold early");
+    let view = shares(sim.context());
+    let holding = view.shares.iter().find(|h| h.asset == f as i32).unwrap();
+    assert_eq!(
+        (holding.right, holding.right_price),
+        (first.count, first.price)
+    );
+    assert_eq!(
+        holding.rights,
+        open.iter()
+            .map(|r| (r.count, r.price, r.lapses_turn))
+            .collect::<Vec<_>>()
+    );
+    // A right is taken up in the order it lapses.
+    give_coins(&mut sim, 1_000_000);
+    player_at_branch(&mut sim, NATION);
+    let take = TakeUpRight {
+        issuer_kind: 1,
+        issuer: f as i32,
+        count: first.count,
+    };
+    assert_eq!(take.validate(sim.context()), CommandResult::Ok);
+    take.apply(sim.context_mut());
+    let left: Vec<IssueRight> = capital(&sim).rights.clone();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0], open[1]);
+    settled(&sim, "after taking the first right up");
 }

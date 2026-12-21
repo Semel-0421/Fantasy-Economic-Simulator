@@ -1,6 +1,5 @@
 use crate::common;
 
-use common::build_sample;
 use fes_sim::agents::credit::{fill_pledged, issue_bill, CollateralOrder};
 use fes_sim::agents::credit_system::CreditSystem;
 use fes_sim::agents::groups::{KIND_GUILD, KIND_PRIVATE_ENTERPRISE, KIND_WHOLESALER};
@@ -17,7 +16,7 @@ pub(crate) struct Scene {
     pub(crate) borrower: Account,
     pub(crate) bank: Account,
     pub(crate) guild: i32,
-    buyer: i32,
+    pub(crate) buyer: i32,
     operator: i32,
     pub(crate) cell: usize,
 }
@@ -76,6 +75,11 @@ pub(crate) fn scene() -> Scene {
 
 /// The scene with the goods at `price` a unit.
 pub(crate) fn scene_with(extra: &[&str], price: i32) -> Scene {
+    scene_seeded(extra, price, 42)
+}
+
+/// `scene_with` on the world of `seed`.
+pub(crate) fn scene_seeded(extra: &[&str], price: i32, seed: u64) -> Scene {
     let mut config = vec![
         "credit.bill_cap_weeks,8",
         "credit.bill_discount_permille,20",
@@ -87,7 +91,7 @@ pub(crate) fn scene_with(extra: &[&str], price: i32) -> Scene {
         "bank.liquidity_floor_permille,0",
     ];
     config.extend_from_slice(extra);
-    let mut sim = build_sample(&config);
+    let mut sim = common::build(&common::sample_config(&config), seed);
     let ctx = sim.context_mut();
     let market = ctx
         .world

@@ -2,10 +2,13 @@
 use super::aggregate::{QuarterStats, Scope, QUARTER_HISTORY, YEAR_HISTORY};
 use super::office::TableView;
 use super::Account;
-use crate::agents::CustodyTable;
+use crate::agents::private_banks::fund::FundTable;
+use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::{BankState, BondTable, LoanTable, NpcLoanTable, PurseState};
+use crate::agents::{BillRoom, CustodyTable, PrivateBanks};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::CurrencyState;
+use crate::views::guaranteed_face;
 use crate::world::{NodeTable, WorldState};
 use crate::SimContext;
 use fes_core::{Fx, WorldLevel};
@@ -87,6 +90,13 @@ const BONDS: i32 = 0;
 const DEPOSITS: i32 = 1;
 const NPC_LOANS: i32 = 2;
 const PLAYER_LOANS: i32 = 3;
+/// The series of the private banks (Plan 4a Task 11) are observed at each lender's node when a
+/// period opens and closes; their flows are not recorded, so their tables show balances only.
+const TERM_DEPOSITS: i32 = 4;
+const FUND_UNITS: i32 = 5;
+const CUSTODY: i32 = 6;
+const LOANS_BY_LENDER: i32 = 7;
+const GUARANTEES: i32 = 8;
 
 pub(crate) fn record_deposit(world: &mut WorldState, nation: i32, delta: i64) {
     if delta == 0 || world.bond_evidence.current.year == 0 {
@@ -233,11 +243,9 @@ fn observe(world: &WorldState, period: &mut BondPeriod, opening: bool) {
     }
     if let Some(bank) = world.try_get::<BankState>() {
         for (nation, &balance) in bank.player_deposit.iter().enumerate() {
-            add(
-                Account::BankReserve(nation as i32).node(world),
-                DEPOSITS,
-                balance,
-            );
+            let node = Account::BankReserve(nation as i32).node(world);
+            add(node, DEPOSITS, balance);
+            add(node, CUSTODY, balance);
         }
     }
     if let Some(custody) = world.try_get::<CustodyTable>() {
@@ -249,12 +257,32 @@ fn observe(world: &WorldState, period: &mut BondPeriod, opening: bool) {
         for owed in (0..loans.count()).map(|row| loans.owed(row)) {
             let node = owed.lender.capital_account().node(world);
             add(node, NPC_LOANS, owed.balance);
+            add(node, LOANS_BY_LENDER, owed.balance);
         }
     }
     if let Some(loans) = world.try_get::<LoanTable>() {
         for owed in (0..loans.count()).map(|row| loans.owed(row)) {
             let node = owed.lender.capital_account().node(world);
             add(node, PLAYER_LOANS, owed.balance);
+            add(node, LOANS_BY_LENDER, owed.balance);
+        }
+    }
+    let Some(banks) = world.try_get::<PrivateBanks>() else {
+        return;
+    };
+    for &bank in banks.postal.iter().chain(&banks.trade) {
+        let node = Account::Group(bank).node(world);
+        if let Some(buckets) = world.try_get::<TermBuckets>() {
+            let of_bank = (0..buckets.count()).filter(|&b| buckets.bank[b] == bank);
+            let owed: i64 = of_bank.map(|b| buckets.idle[b] + buckets.lent[b]).sum();
+            add(node, TERM_DEPOSITS, owed);
+        }
+        if let Some(funds) = world.try_get::<FundTable>() {
+            let units = funds.of_bank(bank).map_or(0, |fund| funds.units[fund]);
+            add(node, FUND_UNITS, units);
+        }
+        if world.try_get::<BillRoom>().is_some() {
+            add(node, GUARANTEES, guaranteed_face(world, bank));
         }
     }
 }
@@ -359,6 +387,11 @@ pub(super) fn table(
             "신규 대출",
             "상환·회수",
         ),
+        Table::TermDeposits => (TERM_DEPOSITS, "정기예금·은행 소재지(Q16 주화)", "", ""),
+        Table::FundUnits => (FUND_UNITS, "펀드 좌수·은행 소재지(Q16 좌)", "", ""),
+        Table::CustodyDeposits => (CUSTODY, "국가 보관 예금·은행 소재지(Q16 주화)", "", ""),
+        Table::LoansByLender => (LOANS_BY_LENDER, "대출·대주 소재지(Q16 주화)", "", ""),
+        Table::Guarantees => (GUARANTEES, "보증 어음 액면·은행 소재지(Q16 주화)", "", ""),
         _ => return None,
     };
     let evidence = &ctx.world.bond_evidence;
@@ -370,7 +403,11 @@ pub(super) fn table(
     let p = periods
         .iter()
         .find(|p| (p.year, p.quarter) == (observation.year, observation.quarter))?;
-    let values = scoped_totals(p, nodes, scope, kind);
+    let mut values = scoped_totals(p, nodes, scope, kind);
+    if kind >= TERM_DEPOSITS {
+        // Balances only: the flows between them are not recorded, so nothing is left to reconcile.
+        values[7] = 0;
+    }
     let labels = [
         "기초 잔액",
         received,
@@ -452,7 +489,7 @@ impl BondEvidence {
                     (1..=4).contains(&p.quarter)
                 })
                 && p.nodes.iter().all(|(&(n, kind), r)| {
-                    (BONDS..=PLAYER_LOANS).contains(&kind)
+                    (BONDS..=GUARANTEES).contains(&kind)
                         && (0..node_count).contains(&(n as usize))
                         && [
                             r.opening,

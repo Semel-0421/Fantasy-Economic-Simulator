@@ -343,7 +343,7 @@ impl Bank<'_> {
     }
 
     pub(super) fn reduce_loan_balance(&mut self, l: usize, amount: i64) {
-        self.reduce_loan(l, self.loans().owed(l).part(amount));
+        self.reduce_loan(l, self.loans().owed(l).part(self.world, amount));
     }
 
     fn reduce_loan(&mut self, l: usize, paid: Owed) {

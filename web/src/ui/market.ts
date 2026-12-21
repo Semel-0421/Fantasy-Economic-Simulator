@@ -184,7 +184,7 @@ function marketOrderForm(nameOf: (good: number) => string, actions: MarketAction
     await guarded(setBusy, error, async () => {
       const result = await actions.preview(command);
       if (request !== revision) return;
-      error.show(result.error ?? '');
+      error.show(result.error?.text ?? '');
       if (result.error !== null) return;
       const change = result.consignment_changes[0];
       const text = side === 'buy' || side === 'sell' ? previewText(side, name, quantity, result.trades, (id) => currency(id ?? localContinent))

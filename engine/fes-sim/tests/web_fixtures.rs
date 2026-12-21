@@ -21,6 +21,9 @@ use fes_sim::agents::migration_system::*;
 use fes_sim::agents::nobles::NobleContractBroken;
 use fes_sim::agents::order_system::MerchantVehicleBought;
 use fes_sim::agents::policy_system::*;
+use fes_sim::agents::private_banks::fund::FundRedemptionShort;
+use fes_sim::agents::private_banks::lender::{LoanWrittenOff, BEARER_DEPOSITORS};
+use fes_sim::agents::private_banks::resolution::BankRecapitalised;
 use fes_sim::agents::private_banks::BankPolicy;
 use fes_sim::agents::production::{FacilityBankrupt, LostWarehouseCleared, NpcLoanDefaulted};
 use fes_sim::agents::requests::{Poster, RequestExpired, RequestFilled, RequestPosted};
@@ -595,6 +598,34 @@ fn events_f() -> Vec<E> {
     ]
 }
 
+/// The events of Plan 4a Task 12.
+fn events_g() -> Vec<E> {
+    vec![
+        E::BankRecapitalised(BankRecapitalised {
+            bank: 104,
+            nation: 1,
+            anew: false,
+            shares: 2_500,
+            coins: 40_000,
+            turn: 30,
+        }),
+        E::LoanWrittenOff(LoanWrittenOff {
+            bearer: BEARER_DEPOSITORS,
+            nation: 1,
+            bank: 103,
+            amount: 900,
+            turn: 30,
+        }),
+        E::FundRedemptionShort(FundRedemptionShort {
+            bank: 103,
+            households: true,
+            units_asked: 5_000,
+            units_paid: 1_200,
+            turn: 30,
+        }),
+    ]
+}
+
 fn events_d() -> Vec<E> {
     let cmd = Some(P::BuyShip);
     vec![
@@ -671,8 +702,8 @@ fn write_web_fixtures() {
     assert_eq!(commands.len(), 49, "one sample per PlayerCommand variant");
     write("commands.json", &commands);
     let events = events();
-    // 56 listed event types + 4 samples of the three generic variants + 3 scenario events.
-    assert_eq!(events.len(), 56 + 4 + 3);
+    // 59 listed event types + 4 samples of the three generic variants + 3 scenario events.
+    assert_eq!(events.len(), 59 + 4 + 3);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -693,6 +724,7 @@ fn write_web_fixtures() {
     write("companyFilings.json", &views::company_filings(ctx));
     write("newspapers.json", &views::newspapers(ctx));
     write("statement.json", &views::statement(ctx));
+    write("privateBanks.json", &private_banks_view());
     write("map.json", &views::map(ctx));
     write("goods.json", &views::goods(ctx));
     write("chronicle.json", &views::chronicle(ctx));
@@ -716,6 +748,52 @@ fn write_web_fixtures() {
     );
     write_exchange(&mut sim);
     write_scenario_views();
+}
+
+/// The private banks view with the player at a branch of the sample nation, holding a deposit, a
+/// time deposit, fund units, shares and a money order there.
+fn private_banks_view() -> views::PrivateBanksView {
+    use common::bank_kit::{banks, continent, give_coins, with};
+    use fes_sim::agents::private_banks::{deposits, fund, postal, shares, term};
+    use fes_sim::agents::{asset_prices, PrivateBanks};
+    let mut sim = build_sample(&[]);
+    sim.step().expect("step");
+    common::banks::player_at_branch(&mut sim, common::bank_kit::NATION);
+    let [_, trade] = banks(&sim);
+    give_coins(&mut sim, 100_000);
+    let purse = fes_sim::stats::Account::Player(continent(&sim) as i32);
+    let weeks = sim.context().services.database.config.bank_term_weeks[0];
+    with(&mut sim, |w, c| {
+        assert_eq!(deposits::deposit(w, purse, trade, 20_000), 20_000);
+        assert_eq!(
+            term::open_deposit(w, c, purse, trade, weeks, 10_000),
+            10_000
+        );
+        let units = w.get::<fund::FundTable>().of_bank(trade).expect("a fund");
+        assert!(fund::subscribe(w, units, purse, 5_000) > 0);
+        let holders = w.get_mut::<shares::BankShareTable>();
+        holders.add(
+            trade,
+            asset_prices::households_holder(common::bank_kit::NATION as i32),
+            -100,
+        );
+        holders.add(trade, asset_prices::PLAYER_HOLDER, 100);
+    });
+    let here = views::private_banks(sim.context()).here;
+    let to = here.order_destinations[0];
+    postal::send_order(sim.context_mut(), purse, here.node, to, 300).expect("an order");
+    let seen = views::private_banks(sim.context());
+    let at = |bank: i32| {
+        seen.banks
+            .iter()
+            .find(|b| b.bank == bank)
+            .expect("the bank")
+    };
+    let postal_bank = sim.world().get::<PrivateBanks>().postal[common::bank_kit::NATION];
+    assert!(at(trade).player.deposit > 0 && !at(trade).player.term_deposits.is_empty());
+    assert!(at(trade).player.units > 0 && at(trade).player.shares > 0);
+    assert!(!at(postal_bank).player.orders.is_empty());
+    seen
 }
 
 /// The exchange view at the first bank branch that lists shares, so the sample has rows.
@@ -770,6 +848,7 @@ fn events() -> Vec<E> {
         events_a(),
         events_b(),
         events_e(),
+        events_g(),
         events_c(),
         events_f(),
         events_d(),

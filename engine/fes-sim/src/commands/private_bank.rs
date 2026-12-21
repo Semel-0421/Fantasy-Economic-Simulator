@@ -5,7 +5,9 @@ use crate::agents::asset_prices::{households_holder, PLAYER_HOLDER};
 use crate::agents::banks::BankState;
 use crate::agents::credit::BondOffers;
 use crate::agents::private_banks::deposits::{deposit, free_in, withdraw};
-use crate::agents::private_banks::fund::{raise_coins, redeem, subscribe, units_held, FundTable};
+use crate::agents::private_banks::fund::{
+    raise_coins, redeem_counted, subscribe, units_for, units_held, worth_of, FundTable,
+};
 use crate::agents::private_banks::postal::{check_order, send_order, OrderError};
 use crate::agents::private_banks::shares::{
     buy_from_households, controller_is_player, cost_of, households_offer, proceeds_of, share_price,
@@ -18,7 +20,6 @@ use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable};
-use fes_core::Fx;
 use std::sync::Arc;
 
 /// The player's purse in the coin of a bank's nation, if the player stands at a branch of it.
@@ -211,6 +212,10 @@ impl Command for BuyFundUnits {
         if self.coins > local_coins(ctx).max(0) {
             return fail_code(Code::NoFunds, &[], "Not enough cash.");
         }
+        let fund = fund_of(ctx, self.bank).unwrap_or_default();
+        if units_for(self.coins, ctx.world.get::<FundTable>().price[fund]) <= 0 {
+            return fail("That does not buy a whole unit.");
+        }
         CommandResult::Ok
     }
 
@@ -242,6 +247,9 @@ impl Command for RedeemFundUnits {
         if self.units > units_held(&ctx.world, fund, purse) {
             return fail_code(Code::NoFunds, &[], "You do not hold that many units.");
         }
+        if worth_of(self.units, ctx.world.get::<FundTable>().price[fund]) <= 0 {
+            return fail("Those units are worth no coin.");
+        }
         CommandResult::Ok
     }
 
@@ -251,8 +259,7 @@ impl Command for RedeemFundUnits {
             return;
         };
         let units = self.units.min(units_held(&ctx.world, fund, purse));
-        let price = ctx.world.get::<FundTable>().price[fund];
-        let worth = (i128::from(units) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64;
+        let worth = worth_of(units, ctx.world.get::<FundTable>().price[fund]);
         let turn = ctx.turn();
         let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
         let db = Arc::clone(&ctx.services.database);
@@ -263,7 +270,10 @@ impl Command for RedeemFundUnits {
         };
         raise_coins(&mut ctx.world, &mut offers, (r, turn), fund, worth);
         *ctx.services.get_mut::<BondOffers>() = offers;
-        redeem(&mut ctx.world, fund, purse, units);
+        let redeemed = redeem_counted(&mut ctx.world, fund, purse, units);
+        if let Some(event) = redeemed.short(self.bank, false, turn) {
+            ctx.events.publish(event);
+        }
     }
 }
 

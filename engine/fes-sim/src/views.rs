@@ -8,7 +8,8 @@ mod settlement;
 mod trade_board;
 mod trip_quote;
 pub use known_quotes::{known_quotes, KnownMarket};
-pub use private_banks::{BankHere, BankView, PlayerAtBank, PrivateBanksView};
+pub(crate) use private_banks::{bank_figures, guaranteed_face};
+pub use private_banks::{private_banks, BankHere, BankView, PlayerAtBank, PrivateBanksView};
 pub use publications::{
     company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
 };
@@ -185,8 +186,17 @@ pub struct ContractView {
     pub prepaid: i64,
 }
 
+fn issue_rights(capital: &ShareCapital, issuer: ShareIssuer) -> Vec<(i64, Fx, i32)> {
+    capital
+        .rights
+        .iter()
+        .filter(|r| (r.issuer_kind, r.issuer) == issuer.code())
+        .map(|r| (r.count, r.price, r.lapses_turn))
+        .collect()
+}
+
 /// One holding of facility or venture shares, or one short position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HoldingView {
     pub venture: bool,
@@ -200,6 +210,8 @@ pub struct HoldingView {
     /// The player's right in a paid issue (K4a), and its price.
     pub right: i64,
     pub right_price: Fx,
+    /// (count, price, lapse turn) in exercise order. The first entry supplies right and right_price.
+    pub rights: Vec<(i64, Fx, i32)>,
 }
 
 impl HoldingView {
@@ -221,11 +233,7 @@ impl HoldingView {
             .and_then(|l| l.get(row as usize).copied())
             .filter(|&(kind, at)| kind != 0 && at > turn - WEEKS_PER_YEAR)
             .map_or(0, |(kind, _)| kind);
-        let right = capital.and_then(|c| {
-            c.rights
-                .iter()
-                .find(|r| (r.issuer_kind, r.issuer) == issuer.code())
-        });
+        let rights = capital.map_or_else(Vec::new, |c| issue_rights(c, issuer));
         Self {
             venture: matches!(issuer, ShareIssuer::Venture(_)),
             asset: row,
@@ -233,8 +241,9 @@ impl HoldingView {
             price,
             outstanding: outstanding(world, config, issuer),
             change,
-            right: right.map_or(0, |r| r.count),
-            right_price: right.map_or(Fx::ZERO, |r| r.price),
+            right: rights.first().map_or(0, |r| r.0),
+            right_price: rights.first().map_or(Fx::ZERO, |r| r.1),
+            rights,
         }
     }
 }
@@ -271,6 +280,13 @@ pub struct StatementView {
     pub continent_total: Vec<i64>,
     pub price_index: Vec<i64>,
     pub inflation: Vec<i64>,
+    /// Per nation, three lenders each (postal bank, trade bank, national bank): what each was owed.
+    pub lender_lent: Vec<i64>,
+    /// Per nation, not per bank: its two private banks together. Time deposits owed, fund value,
+    /// their own coins. A bank's own figures are in `PrivateBanksView`.
+    pub term_deposits: Vec<i64>,
+    pub fund_value: Vec<i64>,
+    pub bank_capital: Vec<i64>,
     /// Weekly money records: (turn, per-nation totals).
     pub records: Vec<(i32, Vec<i64>)>,
 }
@@ -426,6 +442,10 @@ pub fn statement(ctx: &SimContext) -> StatementView {
         continent_total: f.published_continent_total.clone(),
         price_index: f.published_price_index.clone(),
         inflation: f.published_inflation.clone(),
+        lender_lent: f.published_lender_lent.clone(),
+        term_deposits: f.published_term_deposits.clone(),
+        fund_value: f.published_fund_value.clone(),
+        bank_capital: f.published_bank_capital.clone(),
         records: f
             .records
             .iter()

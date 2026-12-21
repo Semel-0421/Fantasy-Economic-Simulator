@@ -7,6 +7,7 @@ import {
   turnReportSchema,
   viewSchemas,
   commandPreviewSchema,
+  type CommandPreview,
   type PlayerCommand,
   type SimEventRecord,
 } from '../src/sim/types';
@@ -39,7 +40,17 @@ describe('engine JSON fixtures fit the TypeScript types', () => {
     for (const [name, schema] of Object.entries(viewSchemas)) {
       expect(validate(schema, fixture(name)), name).toBeNull();
     }
-    expect(validate(commandPreviewSchema, fixture('command_preview'))).toBeNull();
+  });
+
+  it('accepts typed preview refusals and successful previews', () => {
+    const preview = fixture('command_preview') as CommandPreview;
+    expect(validate(commandPreviewSchema, preview)).toBeNull();
+    expect(preview.error?.code).toBe('NoStock');
+    expect(validate(commandPreviewSchema, { ...preview, error: null })).toBeNull();
+    expect(validate(commandPreviewSchema, { ...preview, error: preview.error?.text })).not.toBeNull();
+    const error = { ...preview.error, args: [['available', 2]] };
+    expect(validate(commandPreviewSchema, { ...preview, error })).toBeNull();
+    expect(validate(commandPreviewSchema, { ...preview, error: { ...error, args: [['available', '2']] } })).not.toBeNull();
   });
 
   it('rejects shapes that do not fit', () => {

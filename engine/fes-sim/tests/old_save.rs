@@ -62,3 +62,60 @@ fn unassignable_legacy_cash_or_stock_cannot_resume_play() {
         assert_eq!(original, copy);
     }
 }
+
+/// A bank section of version 3 or older held the last dividend as coins per share or as a total
+/// in the same column: it is refused, not converted (pre-release rule, as for statistics).
+#[test]
+fn a_private_banks_section_before_the_dividend_total_is_refused() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, sections) = read_save(&sim.save()).unwrap();
+    let at = sections
+        .iter()
+        .position(|s| s.key == "agents.private_banks")
+        .expect("the section");
+    assert_eq!(sections[at].version, 4, "the dividend is saved as a total");
+    for version in [2, 3] {
+        let mut old = sections.clone();
+        old[at].version = version;
+        match Simulation::load(db.clone(), map.clone(), &write_save(&header, &old)) {
+            Err(SimError::Invalid(message)) => {
+                assert!(
+                    message.contains(&format!("agents.private_banks section version {version}")),
+                    "{message}"
+                );
+            }
+            Err(other) => panic!("refused for another reason: {other:?}"),
+            Ok(_) => panic!("a version-{version} bank section loaded with the new layout"),
+        }
+    }
+}
+
+#[test]
+fn a_statistics_section_from_before_the_outside_equity_line_is_refused() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let section = sections
+        .iter_mut()
+        .find(|s| s.key == fes_save::STATISTICS_SECTION_KEY)
+        .expect("the section");
+    assert_eq!(section.version, 23, "filings hold the outside equity line");
+    section.version = 22;
+    let old = write_save(&header, &sections);
+    match Simulation::load(db, map, &old) {
+        Err(SimError::Invalid(message)) => {
+            assert!(message.contains("section version 22"), "{message}");
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("an older statistics section loaded with the new layout"),
+    }
+}

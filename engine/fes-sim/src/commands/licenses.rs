@@ -308,7 +308,7 @@ impl BuyShip {
         if let Some(row) = row {
             let loans = ctx.world.get::<crate::agents::LoanTable>();
             applied = loans.balance[row].min(value);
-            let paid = loans.owed(row).part(applied);
+            let paid = loans.owed(row).part(&ctx.world, applied);
             let db = std::sync::Arc::clone(&ctx.services.database);
             reduce_loan::<crate::agents::LoanTable>(&mut ctx.world, &db.config, row, paid);
             let loans = ctx.world.get::<crate::agents::LoanTable>();

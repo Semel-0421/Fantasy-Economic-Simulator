@@ -268,6 +268,10 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
             ctx.events.publish(sale);
         }
     });
+    ctx.timed(
+        "finish:write_offs",
+        crate::agents::private_banks::lender::publish_write_offs,
+    );
     ctx.timed("finish:bond_evidence", crate::stats::bond_evidence::close);
     ctx.timed(
         "finish:accrue_storage",

@@ -799,7 +799,7 @@ pub struct BankView {
     pub lendable: i64, pub loans_out: i64, // lendable: 기간을 `None`으로 둔 `lender::lendable`(자본만), `FinanceRecord.lender_lendable`과 같다
     pub lending: u8,                     // 0 대출 중, 1 신용 경색으로 중지, 2 자본 하한 아래라 중지
     pub under_floor_weeks: i32,
-    pub loan_room: i64,                  // 플레이어가 지금 여기서 빌릴 수 있는 최대액: 오늘의 규칙에 따른 담보, lendable을 넘지 않는다
+    pub loan_room: i64,                  // 플레이어가 지금 여기서 빌릴 수 있는 최대액: 오늘의 규칙에 따른 담보와 대출 기간에 걸친 대출 여력(선택 5: 대출보다 늦게 만기되는 정기예금을 세므로 lendable을 넘을 수 있고, 신용 한도는 넘지 않는다). 차입 명령이 거절하는 곳에서는 0과 그 명령의 사유
     pub demand_deposits: i64,
     pub terms: Vec<(i32, Fx)>,           // (주, 공시 금리), `bank.term_weeks`마다 하나
     pub term_lent_permille: i32,         // 전체 정기예금 중 지금 대출로 나가 있는 몫
@@ -827,7 +827,7 @@ pub fn private_banks(ctx: &SimContext) -> PrivateBanksView;   // `views.rs`의 �
 - `FinanceState`와 `views::statement`에 국가별로 매년 공시: 대주별 대출, 정기예금(예금자에게 갚을 금액: 정기예금 묶음의 유휴 원금과 대출된 원금), 펀드 가치(`fund_value`), 은행 자본(은행의 집단 계정, 명세 7). 이것은 저장되는 `agents.finance` 절과 `tests/build.rs`의 그 바이트 고정값, 웹 `statement` 스키마와 `statement.json`을 바꾼다.
 - `finance_report`는 명세 8절의 모든 열을 채운다.
 
-- [ ] **1단계:** 실패하는 테스트: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders`(국가마다 새 계열인 정기예금, 펀드 좌수, 보관 예금, 보증을 대주들에 걸쳐 더하면 그 국가의 수치와 같다. 대출은 A2부터 이미 그렇다), `view_is_the_same_after_save_and_load`(진행한 게임을 저장하고 불러온 뒤의 뷰가 그 전의 뷰와 같다. 준비 상태에는 0이 아닌 은행 수치인 주식 수 변경과 배당, 0이 아닌 플레이어 수치인 예금, 정기예금, 좌수, 주식, 받은 배당이 있다. A2의 `the_private_banks_view_round_trips`는 남긴다), `a_version_2_private_banks_section_loads`(`tests/old_save.rs`), `here_lists_the_counters_of_the_players_node`(도시에서는 `national_branch`, `postal_branch`, `trade_branch`, `post_office`가 나오고, 마을에서는 `post_office`만 나오며, 어느 국가에도 속하지 않은 노드에서는 아무것도 나오지 않는다), `national_custody_opens_with_a_company`(`national_open`은 시작할 때 false이고 `FoundCompany` 뒤에 true이다), `loan_room_is_not_above_lendable`, `share_cap_is_half_at_the_postal_bank`.
+- [ ] **1단계:** 실패하는 테스트: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders`(국가마다 새 계열인 정기예금, 펀드 좌수, 보관 예금, 보증을 대주들에 걸쳐 더하면 그 국가의 수치와 같다. 대출은 A2부터 이미 그렇다), `view_is_the_same_after_save_and_load`(진행한 게임을 저장하고 불러온 뒤의 뷰가 그 전의 뷰와 같다. 준비 상태에는 0이 아닌 은행 수치인 주식 수 변경과 배당, 0이 아닌 플레이어 수치인 예금, 정기예금, 좌수, 주식, 받은 배당이 있다. A2의 `the_private_banks_view_round_trips`는 남긴다), `a_version_2_private_banks_section_loads`(`tests/old_save.rs`), `here_lists_the_counters_of_the_players_node`(도시에서는 `national_branch`, `postal_branch`, `trade_branch`, `post_office`가 나오고, 마을에서는 `post_office`만 나오며, 어느 국가에도 속하지 않은 노드에서는 아무것도 나오지 않는다), `national_custody_opens_with_a_company`(`national_open`은 시작할 때 false이고 `FoundCompany` 뒤에 true이다), `loan_room_is_the_lendable_room_over_the_loan_term`, `no_loan_room_while_travelling_with_the_command_reason`, `share_cap_is_half_at_the_postal_bank`.
 - [ ] **2~4단계:** 실패 확인, 구현, 관문과 보고서. 커밋한다.
 
 새 명령용 웹 화면은 별도 계획(`2026-12-13-finance-ui.md`)에서 만든다. 배치는 사용자가 정할 몫이기 때문이다(명세 10절). 다만 이 작업에서 웹 타입 테스트는 통과 상태로 유지한다. 4a가 추가하거나 바꾸는 모든 명령과 이벤트에 맞춰 `web/src/sim/types.ts`와 `engine/fes-sim/tests/web_fixtures.rs`를 고치고 `web/`에서 `npm test`를 실행한다. `PrivateBanksView`의 웹 스키마도 여기 패키지 A6에서 만든다(UI 계획의 작업 1).

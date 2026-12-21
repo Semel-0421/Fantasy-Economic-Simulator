@@ -6,6 +6,9 @@ use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 
+/// The columns of a record in a version-2 save.
+const V2_ARRAYS: usize = 9;
+
 /// One quarter's financial record (C# `FinanceRecord`). Arrays are per nation index or per continent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FinanceRecord {
@@ -23,6 +26,12 @@ pub struct FinanceRecord {
     pub continent_total: Vec<i64>,
     /// Raw Fx.
     pub price_index: Vec<i64>,
+    /// What the depositors of the nation's private banks are owed on time deposits.
+    pub nation_term_deposits: Vec<i64>,
+    /// The value of the funds of the nation's private banks.
+    pub nation_fund_value: Vec<i64>,
+    /// The coins of the nation's private banks in their own accounts.
+    pub nation_bank_capital: Vec<i64>,
 }
 
 impl FinanceRecord {
@@ -38,10 +47,14 @@ impl FinanceRecord {
             lender_lent: vec![0; nations * PER_NATION],
             continent_total: vec![0; continents],
             price_index: vec![0; continents],
+            nation_term_deposits: vec![0; nations],
+            nation_fund_value: vec![0; nations],
+            nation_bank_capital: vec![0; nations],
         }
     }
 
-    fn arrays_mut(&mut self) -> [&mut Vec<i64>; 9] {
+    /// The columns in saved order; the last three came with version 3.
+    fn arrays_mut(&mut self) -> [&mut Vec<i64>; 12] {
         [
             &mut self.nation_total,
             &mut self.nation_cash,
@@ -52,6 +65,9 @@ impl FinanceRecord {
             &mut self.lender_lent,
             &mut self.continent_total,
             &mut self.price_index,
+            &mut self.nation_term_deposits,
+            &mut self.nation_fund_value,
+            &mut self.nation_bank_capital,
         ]
     }
 
@@ -67,14 +83,18 @@ impl FinanceRecord {
             &self.lender_lent,
             &self.continent_total,
             &self.price_index,
+            &self.nation_term_deposits,
+            &self.nation_fund_value,
+            &self.nation_bank_capital,
         ] {
             write_col(w, a);
         }
     }
 
-    fn read(&mut self, r: &mut DotNetReader) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         self.turn = r.read_i32()?;
-        for a in self.arrays_mut() {
+        let saved = if version < 3 { V2_ARRAYS } else { 12 };
+        for a in self.arrays_mut().into_iter().take(saved) {
             read_col(r, a)?;
         }
         Ok(())
@@ -82,7 +102,7 @@ impl FinanceRecord {
 }
 
 /// Each nation's loan rate and financial event, the quarterly records and the published statistics
-/// (C# `FinanceState`, `agents.finance`, version 2).
+/// (C# `FinanceState`, `agents.finance`, version 3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FinanceState {
     pub nation_count: usize,
@@ -107,6 +127,12 @@ pub struct FinanceState {
     pub published_nation_total: Vec<i64>,
     pub published_reserve_ratio: Vec<i64>,
     pub published_loan_rate: Vec<i64>,
+    /// Per lender (`lender::column`): what it was owed.
+    pub published_lender_lent: Vec<i64>,
+    /// Per nation, of its private banks: time deposits owed, fund value, and their own coins.
+    pub published_term_deposits: Vec<i64>,
+    pub published_fund_value: Vec<i64>,
+    pub published_bank_capital: Vec<i64>,
 }
 
 /// C# `FinancialEventKind`.
@@ -162,6 +188,10 @@ impl FinanceState {
             published_nation_total: vec![0; nation_count],
             published_reserve_ratio: vec![0; nation_count],
             published_loan_rate: vec![0; nation_count],
+            published_lender_lent: vec![0; nation_count * PER_NATION],
+            published_term_deposits: vec![0; nation_count],
+            published_fund_value: vec![0; nation_count],
+            published_bank_capital: vec![0; nation_count],
         }
     }
 
@@ -172,7 +202,7 @@ impl FinanceState {
         Ok(())
     }
 
-    fn read_records(&mut self, r: &mut DotNetReader) -> Result<(), IoError> {
+    fn read_records(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         let count = r.read_i32()?;
         if count < 0 {
             return Err(IoError::InvalidLength);
@@ -180,7 +210,7 @@ impl FinanceState {
         self.records.clear();
         for _ in 0..count {
             let mut record = FinanceRecord::new(self.nation_count, self.continent_count);
-            record.read(r)?;
+            record.read(r, version)?;
             self.records.push(record);
         }
         Ok(())
@@ -193,7 +223,7 @@ impl Component for FinanceState {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -214,22 +244,34 @@ impl Component for FinanceState {
         write_col(w, &self.published_nation_total);
         write_col(w, &self.published_reserve_ratio);
         write_col(w, &self.published_loan_rate);
+        write_col(w, &self.published_lender_lent);
+        write_col(w, &self.published_term_deposits);
+        write_col(w, &self.published_fund_value);
+        write_col(w, &self.published_bank_capital);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.loan_rate)?;
         read_col(r, &mut self.lender_rate)?;
         self.read_event(r)?;
         read_col(r, &mut self.event_start)?;
         read_col(r, &mut self.last_withdraw_turn)?;
-        self.read_records(r)?;
+        self.read_records(r, version)?;
         self.published_year = r.read_i32()?;
         read_col(r, &mut self.published_continent_total)?;
         read_col(r, &mut self.published_price_index)?;
         read_col(r, &mut self.published_inflation)?;
         read_col(r, &mut self.published_nation_total)?;
         read_col(r, &mut self.published_reserve_ratio)?;
-        read_col(r, &mut self.published_loan_rate)
+        read_col(r, &mut self.published_loan_rate)?;
+        if version < 3 {
+            // A version-2 save published none of the private banks' figures.
+            return Ok(());
+        }
+        read_col(r, &mut self.published_lender_lent)?;
+        read_col(r, &mut self.published_term_deposits)?;
+        read_col(r, &mut self.published_fund_value)?;
+        read_col(r, &mut self.published_bank_capital)
     }
 }
 

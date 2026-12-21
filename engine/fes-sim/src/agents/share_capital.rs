@@ -297,6 +297,7 @@ impl ShareCapital {
         self.records.push(record);
     }
 
+    /// The player's right in `issuer` that lapses first; a later issue's right stands behind it.
     pub fn right(&self, issuer: ShareIssuer) -> Option<&IssueRight> {
         let (kind, id) = issuer.code();
         self.rights
@@ -337,7 +338,8 @@ pub fn with_desk<R>(ctx: &mut SimContext, f: impl FnOnce(&mut Desk) -> R) -> R {
 }
 
 impl Desk<'_> {
-    /// Tells of a change of `issuer`'s count by `count` that paid the player `player_coins`.
+    /// Tells of a change of `issuer`'s count by `count` that paid the player `player_coins`; a
+    /// bank's is also kept for its screen.
     pub(crate) fn announce(
         &mut self,
         issuer: ShareIssuer,
@@ -347,6 +349,10 @@ impl Desk<'_> {
     ) {
         if count == 0 {
             return;
+        }
+        if let ShareIssuer::Bank(bank) = issuer {
+            let banks = self.world.get_mut::<super::PrivateBanks>();
+            banks.share_change[bank as usize] = (change as u8, self.turn);
         }
         let (issuer_kind, issuer) = issuer.code();
         self.events.publish(ShareCountChanged {
@@ -375,13 +381,8 @@ impl Desk<'_> {
         if part <= 0 {
             return 0;
         }
+        // An earlier right in the same issuer keeps its own term and price beside this one.
         let (issuer_kind, id) = issuer.code();
-        let rights = &mut self.world.get_mut::<ShareCapital>().rights;
-        let (open, kept): (Vec<_>, Vec<_>) = rights
-            .iter()
-            .partition(|r| (r.issuer_kind, r.issuer) == (issuer_kind, id));
-        *rights = kept;
-        open.into_iter().for_each(|r| self.sell_lapsed_right(r));
         self.world
             .get_mut::<ShareCapital>()
             .rights

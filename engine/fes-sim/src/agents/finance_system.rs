@@ -239,6 +239,12 @@ fn record(world: &WorldState, totals: &MoneyTotals, r: Refs, turn: i32) -> Finan
             record.lender_lendable[at] = lendable(world, r, lender, None);
             record.nation_lent[n] += record.lender_lent[at];
         }
+        for bank in world.get::<PrivateBanks>().of_nation(n as i32) {
+            let figures = crate::views::bank_figures(world, r, bank);
+            record.nation_term_deposits[n] += figures.term_deposits;
+            record.nation_fund_value[n] += figures.fund_value;
+            record.nation_bank_capital[n] += figures.capital;
+        }
     }
     let currency = world.get::<CurrencyState>();
     for c in 0..finance.continent_count {
@@ -313,5 +319,9 @@ fn publish(ctx: &mut SimContext, year: i32) {
         finance.published_reserve_ratio[n] = record.reserve_ratio(n).raw();
         finance.published_loan_rate[n] = finance.loan_rate[n];
     }
+    finance.published_lender_lent = record.lender_lent;
+    finance.published_term_deposits = record.nation_term_deposits;
+    finance.published_fund_value = record.nation_fund_value;
+    finance.published_bank_capital = record.nation_bank_capital;
     ctx.events.publish(StatisticsPublished { year });
 }

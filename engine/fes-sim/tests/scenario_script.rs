@@ -359,7 +359,9 @@ fn market_company_bond_and_licence_effects() {
         .add(1, PLAYER_HOLDER, 10);
     assert_eq!(dialog_ids(&step(&mut sim)), vec!["shock", "news"]);
     assert!(sim.world().get::<MarketModifierTable>().active().len() > modifiers);
-    sim.context_mut().world.get_mut::<FacilityTable>().cash[1] = 1_000_000;
+    // Only the dividend due (10 shares x 3): a large top-up lifts the share price past the regroup
+    // ratio and the weekly bonus issue multiplies the player's shares before the dividend.
+    sim.context_mut().world.get_mut::<FacilityTable>().cash[1] += 30;
     let week2 = step(&mut sim);
     assert_eq!(dialog_ids(&week2), vec!["div", "bond", "lic"]);
     assert!(week2

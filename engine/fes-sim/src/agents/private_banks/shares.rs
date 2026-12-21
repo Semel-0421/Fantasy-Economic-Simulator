@@ -522,14 +522,15 @@ impl Desk<'_> {
         count
     }
 
-    /// Takes `count` off the player's right in `issuer`; a right taken up in full is gone.
+    /// Takes `count` off the player's right in `issuer` that lapses first; a right taken up in full
+    /// is gone.
     pub(crate) fn reduce_right(&mut self, issuer: ShareIssuer, count: i64) {
-        let (kind, id) = issuer.code();
         let rights = &mut self.world.get_mut::<ShareCapital>().rights;
-        for r in rights.iter_mut() {
-            if r.issuer_kind == kind && r.issuer == id {
-                r.count -= count;
-            }
+        if let Some(r) = rights
+            .iter_mut()
+            .find(|r| (r.issuer_kind, r.issuer) == issuer.code())
+        {
+            r.count -= count;
         }
         rights.retain(|r| r.count > 0);
     }
@@ -628,10 +629,18 @@ impl Desk<'_> {
         if amount <= 0 || count <= 0 {
             return;
         }
+        let (mut paid, mut player) = (0, 0);
         for (holder, held) in self.world.get::<BankShareTable>().holders(bank) {
             let part = (i128::from(amount) * i128::from(held) / i128::from(count)) as i64;
-            self.pay_bank_holder(bank, holder, part, TransferKind::Dividend);
+            let got = self.pay_bank_holder(bank, holder, part, TransferKind::Dividend);
+            paid += got;
+            if holder == PLAYER_HOLDER {
+                player = got;
+            }
         }
+        let banks = self.world.get_mut::<PrivateBanks>();
+        banks.dividend[bank as usize] = (paid, self.turn);
+        banks.player_dividend[bank as usize] = player;
     }
 
     /// Quarter end, after the dividends: trade banks well above their start capital buy the

@@ -120,81 +120,111 @@ fn income_tax_takes_ten_percent_of_profit_nothing_on_a_loss_and_counts_dividends
 const FORTUNE: i64 = 1_000_000_000;
 const WORKING: i64 = 1_000_000;
 
-fn pick(sim: &Simulation, state_owned: bool) -> usize {
+/// The `nth` NPC facility without a loan, state-owned or not.
+fn pick(sim: &Simulation, state_owned: bool, nth: usize) -> usize {
     let world = &sim.context().world;
     let f = world.get::<FacilityTable>();
     let loans = world.get::<NpcLoanTable>();
     let db = &sim.context().services.database;
     (0..f.count())
-        .find(|&i| {
+        .filter(|&i| {
             f.owner[i] == OWNER_NPC
                 && loans.find(i as i32).is_none()
                 && db.facilities[f.def_index[i] as usize].state_owned == state_owned
         })
+        .nth(nth)
         .expect("facility")
 }
 
-/// C# `FacilityClosureTests.Year`: a year whose book shows `result`, cash kept up.
-fn year(sim: &mut Simulation, f: usize, result: i64) {
+/// C# `FacilityClosureTests.Year`: a year whose book shows `result` for each `(facility, result)`,
+/// cash kept up.
+fn year(sim: &mut Simulation, books: &[(usize, i64)]) {
     let y = sim.context().clock().year();
     step(sim);
     while sim.context().clock().year() == y {
-        let world = &mut sim.context_mut().world;
-        let facilities = world.get_mut::<FacilityTable>();
-        if facilities.level[f] > 0 && facilities.cash[f] < WORKING {
-            facilities.cash[f] = WORKING;
-        }
-        let cash = facilities.cash[f];
-        let books = world.get_mut::<IncomeTaxState>();
-        if books.facility_start.len() > f {
-            books.facility_start[f] = cash - result;
+        for &(f, result) in books {
+            let world = &mut sim.context_mut().world;
+            let facilities = world.get_mut::<FacilityTable>();
+            if facilities.level[f] > 0 && facilities.cash[f] < WORKING {
+                facilities.cash[f] = WORKING;
+            }
+            let cash = facilities.cash[f];
+            let books = world.get_mut::<IncomeTaxState>();
+            if books.facility_start.len() > f {
+                books.facility_start[f] = cash - result;
+            }
         }
         step(sim);
     }
     step(sim);
 }
 
+fn level(sim: &Simulation, f: usize) -> i32 {
+    sim.context().world.get::<FacilityTable>().level[f]
+}
+
+/// C# `FacilityClosureTests`, four cases in one world: they step the same sample world for two or
+/// three years and each edits only its own facility's books. `closed` loses two years,
+/// `good_between` loses, gains and loses, `state` (state-owned) loses two years.
 #[test]
-fn two_losing_years_close_it() {
+fn closure_follows_loss_years() {
     let mut sim = build_sample(&["facility.close_loss_years,2"]);
-    let f = pick(&sim, false);
-    year(&mut sim, f, -FORTUNE);
-    assert!(sim.context().world.get::<FacilityTable>().level[f] > 0);
-    year(&mut sim, f, -FORTUNE);
+    let (closed, good_between) = (pick(&sim, false, 0), pick(&sim, false, 1));
+    let state = pick(&sim, true, 0);
+    year(
+        &mut sim,
+        &[
+            (closed, -FORTUNE),
+            (good_between, -FORTUNE),
+            (state, -FORTUNE),
+        ],
+    );
+    assert!(
+        level(&sim, closed) > 0,
+        "two_losing_years_close_it: open after one"
+    );
+    year(
+        &mut sim,
+        &[
+            (closed, -FORTUNE),
+            (good_between, FORTUNE),
+            (state, -FORTUNE),
+        ],
+    );
+    two_losing_years_close_it(&sim, closed);
+    assert!(level(&sim, state) > 0, "state_facilities_stay_open");
+    a_closed_facility_costs_nothing_and_cannot_be_bought(&mut sim, closed);
+    year(&mut sim, &[(good_between, -FORTUNE)]);
+    assert!(
+        level(&sim, good_between) > 0,
+        "a_good_year_between_losses_keeps_it_open"
+    );
+}
+
+fn two_losing_years_close_it(sim: &Simulation, f: usize) {
     let facilities = sim.context().world.get::<FacilityTable>();
-    assert_eq!(facilities.level[f], 0);
-    assert_eq!(facilities.cash[f], 0);
+    assert_eq!(facilities.level[f], 0, "two_losing_years_close_it: level");
+    assert_eq!(facilities.cash[f], 0, "two_losing_years_close_it: cash");
 }
 
-#[test]
-fn a_good_year_between_losses_keeps_it_open() {
-    let mut sim = build_sample(&["facility.close_loss_years,2"]);
-    let f = pick(&sim, false);
-    year(&mut sim, f, -FORTUNE);
-    year(&mut sim, f, FORTUNE);
-    year(&mut sim, f, -FORTUNE);
-    assert!(sim.context().world.get::<FacilityTable>().level[f] > 0);
-}
-
-#[test]
-fn a_closed_facility_costs_nothing_and_cannot_be_bought() {
+/// Steps one week; the player's node is put back after the check.
+fn a_closed_facility_costs_nothing_and_cannot_be_bought(sim: &mut Simulation, f: usize) {
+    use fes_sim::agents::PlayerState;
     use fes_sim::commands::facility::BuyFacility;
     use fes_sim::{Command, CommandResult};
-    let mut sim = build_sample(&["facility.close_loss_years,2"]);
-    let f = pick(&sim, false);
-    year(&mut sim, f, -FORTUNE);
-    year(&mut sim, f, -FORTUNE);
-    assert_eq!(0, sim.context().world.get::<FacilityTable>().level[f]);
-    step(&mut sim);
+    step(sim);
     let node = {
         let facilities = sim.context().world.get::<FacilityTable>();
-        assert_eq!(0, facilities.cash[f], "no upkeep, wages or sales");
+        assert_eq!(
+            0, facilities.cash[f],
+            "a_closed_facility_costs_nothing: no upkeep, wages or sales"
+        );
         facilities.node[f]
     };
-    sim.context_mut()
-        .world
-        .get_mut::<fes_sim::agents::PlayerState>()
-        .node = node;
+    let home = std::mem::replace(
+        &mut sim.context_mut().world.get_mut::<PlayerState>().node,
+        node,
+    );
     let buy = BuyFacility {
         facility: f as i32,
         price: i64::MAX / 4,
@@ -202,17 +232,10 @@ fn a_closed_facility_costs_nothing_and_cannot_be_bought() {
     };
     assert_eq!(
         CommandResult::Error("The facility is closed.".to_string()),
-        buy.validate(sim.context())
+        buy.validate(sim.context()),
+        "a_closed_facility_cannot_be_bought"
     );
-}
-
-#[test]
-fn state_facilities_stay_open() {
-    let mut sim = build_sample(&["facility.close_loss_years,2"]);
-    let f = pick(&sim, true);
-    year(&mut sim, f, -FORTUNE);
-    year(&mut sim, f, -FORTUNE);
-    assert!(sim.context().world.get::<FacilityTable>().level[f] > 0);
+    sim.context_mut().world.get_mut::<PlayerState>().node = home;
 }
 
 // ---- nobles (NobleTests) ----

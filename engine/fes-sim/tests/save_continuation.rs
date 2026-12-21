@@ -1,4 +1,4 @@
-use crate::common::future::same_future;
+use crate::common::future::{same_future, same_futures};
 use fes_core::testing::free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 use fes_sim::{economy::HouseholdCash, Simulation, SimulationBuilder};
@@ -10,14 +10,19 @@ fn definitions(mode: i32) -> (GameDatabase, MapDef) {
     (db, MapDef::load(&src).unwrap())
 }
 
-fn pair(mode: i32, cut: i32) -> (Simulation, Simulation) {
+fn original(mode: i32) -> Simulation {
     let (db, map) = definitions(mode);
-    let mut original = SimulationBuilder::new(db, map, 1)
+    let original = SimulationBuilder::new(db, map, 1)
         .with_default_modules()
         .unwrap()
         .build()
         .unwrap();
     assert_eq!(original.turn(), 26);
+    original
+}
+
+fn pair(mode: i32, cut: i32) -> (Simulation, Simulation) {
+    let mut original = original(mode);
     while original.turn() < cut {
         original.step().unwrap();
     }
@@ -26,13 +31,16 @@ fn pair(mode: i32, cut: i32) -> (Simulation, Simulation) {
     (original, copy)
 }
 
+/// One original per mode; a copy saved at each cut is stepped beside it to `end(cut)`.
 fn check(cuts: &[i32], end: impl Fn(i32) -> i32) {
+    let cuts: Vec<(i32, i32)> = cuts.iter().map(|&cut| (cut, end(cut))).collect();
     for mode in [1, 2] {
-        for &cut in cuts {
-            let (mut original, mut copy) = pair(mode, cut);
-            same_future(&mut original, &mut copy, end(cut) - cut)
-                .unwrap_or_else(|d| panic!("mode {mode}, cut {cut}, {d:?}"));
-        }
+        let mut original = original(mode);
+        same_futures(&mut original, &cuts, |bytes| {
+            let (db, map) = definitions(mode);
+            Simulation::load(db, map, bytes).unwrap()
+        })
+        .unwrap_or_else(|(cut, d)| panic!("mode {mode}, cut {cut}, {d:?}"));
     }
 }
 

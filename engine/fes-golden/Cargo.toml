@@ -19,6 +19,12 @@ fes-save = { path = "../fes-save" }
 fes-sim = { path = "../fes-sim", features = ["testing"] }
 serde_json = { workspace = true }
 
+# Only an #[ignore] test: built on demand with `--test timing`.
+[[test]]
+name = "timing"
+path = "tests/timing.rs"
+test = false
+
 [dev-dependencies]
 fes-core = { path = "../fes-core", features = ["testing"] }
 

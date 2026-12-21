@@ -34,9 +34,11 @@ serde_json = { workspace = true }
 [lints]
 workspace = true
 
+# Only an #[ignore] test: built on demand with `--test build_speed`.
 [[test]]
 name = "build_speed"
 path = "benches/build.rs"
+test = false
 
 [[test]]
 name = "integration"

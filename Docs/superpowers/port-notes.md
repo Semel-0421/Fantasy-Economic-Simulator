@@ -17,7 +17,7 @@ The full-scale world and the turn budget come with Plan 4.
 
 ## Per-system timing (Plan 3, Task 8)
 
-Sample world (`Default_Seed1_ThirtyYears`, turn 52 replay, all ported systems), release build, median of 20 replays, measured by `cargo test -p fes-parity --release --test timing -- --ignored --nocapture` (`engine/fes-parity/tests/timing.rs`). Time covers the system run only, not the byte compare or the service checks. Re-measured after the Plan 3 final review fixes (split borrows instead of per-turn column clones).
+Sample world (`Default_Seed1_ThirtyYears`, turn 52 replay, all ported systems), release build, median of 20 replays, measured by `cargo test -p fes-golden --release --test timing -- --ignored --nocapture` (`engine/fes-golden/tests/timing.rs`). Time covers the system run only, not the byte compare or the service checks. Re-measured after the Plan 3 final review fixes (split borrows instead of per-turn column clones).
 
 | System | Rust, sample world | C# web, full scale |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ C# figures: Rust port spec 7.3 (Unity web player, Chrome, single thread, full-sc
 
 ## Full-scale timing (Plan 4, Task 10)
 
-World: `TestWorlds.FullScaleShipped()` exported by `ParityFixtureExporter.WritesFullScaleData` to `engine/fixtures/fullscale/` (CSVs, about 150 KB, no LFS; `turns.json` holds the C# world hash for turns 0 to 11). Rust builds the world from the CSVs with seed 1, matches the C# world hash at turn 0 and after turns 1 to 11, then plays turns 0 to 53 in release, single thread (`cargo test -p fes-parity --release --test timing full_scale -- --ignored --nocapture`).
+World: `TestWorlds.FullScaleShipped()` exported by `ParityFixtureExporter.WritesFullScaleData` to `engine/fixtures/fullscale/` (CSVs, about 150 KB, no LFS; `turns.json` holds the C# world hash for turns 0 to 11). Rust builds the world from the CSVs with seed 1, matches the C# world hash at turn 0 and after turns 1 to 11, then plays turns 0 to 53 in release, single thread (`cargo test -p fes-golden --release --test timing full_scale -- --ignored --nocapture`).
 
 | | Rust native, release | C# web (Chrome, single thread) |
 | --- | --- | --- |

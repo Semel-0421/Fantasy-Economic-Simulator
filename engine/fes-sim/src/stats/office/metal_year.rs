@@ -22,7 +22,6 @@ fn valid_publication(v: &MetalsView) -> bool {
         n.bullion_target >= 0
             && n.spent_on_metal >= 0
             && n.minted_coins >= 0
-            && n.mint_gain >= 0
             && n.rights.iter().all(|&r| r >= 0)
             && n.carry.iter().all(|&x| (0..1000).contains(&x))
             && [
@@ -325,7 +324,6 @@ fn negative_published_amounts_are_invalid() {
     assert!(years.valid_for(&ctx.world));
     for corrupt in [
         |v: &mut MetalsView| v.nations[0].spent_on_metal = -1,
-        |v: &mut MetalsView| v.nations[0].mint_gain = -1,
         |v: &mut MetalsView| v.nations[0].minted_coins = -1,
         |v: &mut MetalsView| v.nations[0].bought[0] = -1,
         |v: &mut MetalsView| v.continents[0].brought_in[0] = -1,

@@ -45,6 +45,7 @@ fn view_round_trips_through_serde() {
 #[test]
 fn closed_publications_survive_a_save() {
     let mut sim = build_sample(&[]);
+    sim.context_mut().world.get_mut::<Coinage>().mint_gain[0] = -7;
     crate::common::metals::set_turn(&mut sim, 51);
     fes_sim::stats::office::close_metal_year(sim.context_mut());
     let services = &sim.context().services;
@@ -63,6 +64,7 @@ fn closed_publications_survive_a_save() {
             .unwrap()
             .bytes
     };
+    assert_eq!(views::metals(loaded.context()).nations[0].mint_gain, -7);
     assert_eq!(stats(&sim), stats(&loaded));
     assert_eq!(sim.world().metal_years, loaded.world().metal_years);
     assert_eq!(

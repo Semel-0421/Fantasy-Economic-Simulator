@@ -67,6 +67,13 @@ pub fn same_futures(
     cuts: &[(i32, i32)],
     load: impl Fn(&[u8]) -> Simulation,
 ) -> Result<(), (i32, Difference)> {
+    for &(cut, end) in cuts {
+        assert!(
+            cut >= original.turn() && end >= cut,
+            "cut {cut} (end {end}) must not precede turn {} and must end at or after its cut",
+            original.turn()
+        );
+    }
     let last = cuts.iter().map(|&(_, end)| end).max().unwrap_or(0);
     let mut copies: Vec<(i32, i32, Simulation)> = Vec::new();
     loop {
@@ -77,6 +84,11 @@ pub fn same_futures(
             copies.push((cut, end, copy));
         }
         if turn >= last {
+            assert_eq!(
+                copies.len(),
+                cuts.len(),
+                "a cut was never reached before the last end"
+            );
             return Ok(());
         }
         let events = original.step().unwrap();

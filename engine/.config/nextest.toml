@@ -3,6 +3,9 @@ restore = { max-threads = 3 }
 fullscale = { max-threads = 6 }
 
 # Left out of the default run (user 12-21). Run the ten-year test with `--profile long`.
+# Moved to `long` (12-21, test-time cut): scenario_s2 workshop_row (over the 300 s timeout),
+# turn0_matches_without_stepping, sized_start_off_matches_today, zero_weeks_matches_today and
+# write_web_fixtures (which rewrites web/tests/fixtures).
 # Seventeen known-red tests stay out until their cause is removed:
 #  - stale recorded step files (replay::*, systems_finance_a, fes-golden runner): put them back
 #    when the step files are re-recorded on the joined Plan 4 engine.
@@ -32,6 +35,13 @@ not (
     | (binary_id(=fes-data::database) & (
       test(=definitions_match_csharp) | test(=hashes_match_csharp)
       | test(=crlf_bom_data_directory_hashes_like_lf)
+    ))
+    | (binary_id(=fes-sim::integration) & (
+      test(=scenario_s2::workshop_row_is_the_toolsmith_in_its_town)
+      | test(=full_run::turn0_matches_without_stepping)
+      | test(=start_spawn::sized_start_off_matches_today)
+      | test(=prehistory::zero_weeks_matches_today)
+      | test(=web_fixtures::write_web_fixtures)
     ))
 )
 '''
@@ -65,9 +75,19 @@ test-group = "fullscale"
 filter = "test(golden_path_) | test(=living_start::living_start_free_mode) | test(cached_facility_quotes_match_in_rotation) | (binary_id(=fes-sim::integration) & test(/^js_safe_integers::/)) | (binary_id(=fes-sim::integration) & test(/^input_grades::/))"
 priority = 100
 
+# Tests over 60 s start first so they do not finish alone at the end of the run.
 [[profile.default.overrides]]
-filter = "(binary_id(=fes-sim::integration) & test(/^scenario_s[123]::/)) | binary(=preview_fullscale)"
-priority = -50
+filter = '''
+binary_id(=fes-sim::integration) & (
+  test(=start_spawn::levels_rise_before_slots_overflow)
+  | test(=save_continuation::copies_made_in_mid_quarter_and_at_a_quarter_opening_match)
+  | test(=coinage_mint::coins_are_conserved_and_saved)
+  | test(=start_spawn::exclusive_specialties_sized_by_continent)
+  | test(=metals_views::gain_is_reported_in_the_year_of_the_mint)
+  | test(=systems_finance_b::a_good_year_between_losses_keeps_it_open)
+)
+'''
+priority = 100
 
 # Ten years of the sample world in one test (Plan 4b Task 3).
 [[profile.default.overrides]]
@@ -75,6 +95,8 @@ filter = "binary_id(=fes-sim::integration) & test(=coinage_policy::ten_years_bri
 slow-timeout = { period = "120s", terminate-after = 10 }
 
 [profile.quick]
+# Every default test that took under 10 s (12-21 timings): the default exclusions plus each slower
+# test by name. Add a test here when it grows past 10 s.
 default-filter = '''
 not (
   (binary_id(=fes-sim::integration) & (
@@ -98,15 +120,114 @@ not (
       test(=definitions_match_csharp) | test(=hashes_match_csharp)
       | test(=crlf_bom_data_directory_hashes_like_lf)
     ))
-  | (binary_id(=fes-sim::integration) & test(/^save_continuation::/)) |
-  test(cached_facility_quotes_match_in_rotation) | (binary_id(=fes-sim::integration) & test(/^living_start::/))
-  | (binary_id(=fes-sim::integration) & test(/^scenario_s1::/))
-  | (binary_id(=fes-sim::integration) & test(/^scenario_s2::/))
-  | (binary_id(=fes-sim::integration) & test(/^scenario_s3::/))
-  | (binary_id(=fes-sim::integration) & test(/^js_safe_integers::/))
-  | binary(=preview_fullscale)
-  | (binary_id(=fes-sim::integration) & test(/^input_grades::/))
-  | (binary_id(=fes-sim::integration) & test(/^scenario_contract_text::/))
+    | (binary_id(=fes-sim::integration) & (
+      test(=scenario_s2::workshop_row_is_the_toolsmith_in_its_town)
+      | test(=full_run::turn0_matches_without_stepping)
+      | test(=start_spawn::sized_start_off_matches_today)
+      | test(=prehistory::zero_weeks_matches_today)
+      | test(=web_fixtures::write_web_fixtures)
+    ))
+  | (binary_id(=fes-sim::integration) & (
+      test(=chronicle::chronicle_lists_applied_events)
+      | test(=coin_conservation::rumors_conserve_money)
+      | test(=coinage_ledger::every_coin_is_worth_one_unit)
+      | test(=coinage_ledger::every_row_has_the_standard_fineness)
+      | test(=coinage_ledger::ledger_is_saved_and_loaded)
+      | test(=coinage_ledger::minted_coins_are_booked_to_their_issuer)
+      | test(=coinage_mint::added_bullion_is_minted_at_the_next_mint)
+      | test(=coinage_mint::coins_are_conserved_and_saved)
+      | test(=coinage_mint::exhausted_metal_mints_nothing_and_does_not_panic)
+      | test(=coinage_mint::metal_without_room_stays_as_bullion)
+      | test(=coinage_mint::new_coins_land_in_the_minting_nations_wallet)
+      | test(=coinage_mint::supply_reaches_the_target_while_bullion_lasts)
+      | test(=coinage_mint::target_steps_by_k_each_year)
+      | test(=forecast_output_market::a_second_recipe_at_a_cell_brings_its_own_inputs)
+      | test(=forecast_output_market::each_output_line_keeps_its_production_cell)
+      | test(=forecast_output_market::facility_without_output_market_is_skipped)
+      | test(=forecast_output_market::forecast_stock_counts_a_nobles_lot)
+      | test(=forecast_output_market::player_facilities_are_not_planned)
+      | test(=forecast_output_market::village_raw_makers_are_planned_at_the_town_they_sell_to)
+      | test(=history_events::closing_the_only_source_keeps_the_world_running)
+      | test(=history_events::crop_failure_cuts_yield_for_26_weeks)
+      | test(=history_events::events_are_seeded_and_spaced)
+      | test(=input_store::a_farm_refills_its_seed_from_its_own_harvest)
+      | test(=living_start::living_start_is_deterministic_and_saves)
+      | test(=metals_alchemy::path_bounds_coins_with_transmutation_for_a_year)
+      | test(=metals_flows::physical_balance_through_new_year)
+      | test(=metals_rights::mine_digs_no_more_than_its_share)
+      | test(=metals_rights::missed_week_is_lost)
+      | test(=metals_rights::quota_counts_every_grade)
+      | test(=metals_rights::right_bought_mid_year_digs_its_part_of_the_year)
+      | test(=metals_views::gain_is_reported_in_the_year_of_the_mint)
+      | test(=money_commands::income_tax_does_not_count_the_owners_deposit)
+      | test(=money_commands::withdrawal_leaves_the_tax_on_the_years_profit)
+      | test(=old_save::a_private_banks_section_before_the_dividend_total_is_refused)
+      | test(=old_save::a_statistics_section_from_before_the_outside_equity_line_is_refused)
+      | test(=old_save::current_save_with_a_different_data_hash_is_refused)
+      | test(=player_commands_b::shorts_keep_the_coins_and_are_saved)
+      | test(=player_commands_b::the_licence_needs_a_year_of_trading_and_a_deposit)
+      | test(=prehistory::calendar_keeps_running)
+      | test(=prehistory::paused_opening_resumes_through_history_and_survives_load)
+      | test(=private_banks_founding::bank_groups_take_no_part_in_ordinary_group_rules)
+      | test(=private_banks_fund::households_buy_no_security_directly_after_4a)
+      | test(=private_banks_guarantee::reserve_is_never_below_guaranteed_face)
+      | test(=private_banks_products::cover_premium_and_claim_use_bank_capital)
+      | test(=private_banks_products::national_wallet_discounts_no_bill)
+      | test(=private_banks_views::capital_changes_after_week_51_preserve_the_coin_ledger_on_load)
+      | test(=private_banks_wallet::custody_coins_equal_deposit_every_turn)
+      | test(=private_banks_wallet::deposit_earns_nothing)
+      | test(=probe::clocked_turns_match_plain_turns)
+      | test(=reject_reasons::sell_without_demand_is_no_demand)
+      | test(=save_continuation::copies_made_in_mid_quarter_and_at_a_quarter_opening_match)
+      | test(=save_continuation::the_comparison_names_the_section_of_a_moved_coin)
+      | test(=scenario_core::scenario_turns_off_random_events_and_encounters)
+      | test(=share_capital::shares_identity_holds_for_two_years)
+      | test(=start_spawn::exclusive_specialties_sized_by_continent)
+      | test(=start_spawn::levels_rise_before_slots_overflow)
+      | test(=supply_dispatch::signing_ranks_by_net_gap_and_fixes_the_delivery_term)
+      | test(=systems_finance_a::employment_follows_real_spending)
+      | test(=systems_finance_b::a_closed_facility_costs_nothing_and_cannot_be_bought)
+      | test(=systems_finance_b::a_good_year_between_losses_keeps_it_open)
+      | test(=systems_finance_b::a_land_project_passes_over_a_node_at_the_cap)
+      | test(=systems_finance_b::a_node_at_the_cap_is_passed_over_for_the_next_shortest)
+      | test(=systems_finance_b::a_rich_group_on_pack_animals_orders_a_cart_once)
+      | test(=systems_finance_b::a_workshop_for_a_core_goes_to_the_core_shortest_of_necessities)
+      | test(=systems_finance_b::income_tax_is_collected_yearly)
+      | test(=systems_finance_b::income_tax_takes_ten_percent_of_profit_nothing_on_a_loss_and_counts_dividends)
+      | test(=systems_finance_b::lord_who_cannot_protect_loses_aid_for_the_year)
+      | test(=systems_finance_b::migrants_savings_are_no_income)
+      | test(=systems_finance_b::state_facilities_stay_open)
+      | test(=systems_finance_b::two_losing_years_close_it)
+      | test(=systems_finance_b::with_no_room_anywhere_no_producer_opens)
+      | test(=systems_finance_c::a_contract_runs_for_the_weeks_its_deposit_pays_for)
+      | test(=systems_finance_c::an_unlicensed_merchant_signs_for_no_licensed_good)
+      | test(=systems_finance_c::every_group_joins_the_richest_open_guild_or_company_when_all_join)
+      | test(=systems_finance_c::new_year_sets_weights_by_fitness_and_a_share_of_groups_hands_over)
+      | test(=systems_finance_c::review_runs_yearly_and_sets_toll_rates_in_the_nation)
+      | test(=systems_finance_c::strategic_subsidy_moves_reserve_to_groups_without_making_coins)
+      | test(=systems_merchants::small_groups_stay_on_their_continent_and_carry_licensed_goods_only_with_licenses)
+      | test(=systems_merchants::traits_are_drawn_at_start_and_neutral_when_off)
+      | test(=terrain::subsidy_selects_a_terrain_bound_good_dear_in_the_nation)
+    ))
+  | (binary_id(=fes-sim) & (
+      test(=agents::contract_system::tests::cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals)
+      | test(=agents::contract_system::tests::signing_is_the_same_for_any_worker_count)
+      | test(=agents::investment::cap_tests::cap_counts_processors)
+      | test(=agents::investment::cap_tests::cap_ignores_primaries)
+      | test(=agents::investment::cap_tests::full_node_still_founds_primaries_only)
+      | test(=agents::investment::cap_tests::planned_land_projects_still_hold_places)
+      | test(=agents::investment::cap_tests::projects_per_node_still_limits_a_pass)
+      | test(=agents::investment::cap_tests::use_change_cannot_pass_the_cap)
+      | test(=agents::receipts::validation_tests::an_open_receipt_must_describe_a_purchase_of_this_window)
+      | test(=economy::markets::bid_pass::tests::a_second_pass_over_a_changed_world_starts_from_nothing)
+      | test(=economy::markets::bid_pass::tests::node_bids_match_single_bids_in_either_target_order)
+      | test(=economy::markets::bid_pass::tests::target_bids_are_the_same_for_any_worker_count)
+      | test(=economy::markets::bid_pass::tests::turns_are_the_same_for_any_worker_count)
+      | test(=stats::identity_tests::pay_from_group_caps_household_part)
+      | test(=stats::office_tests::released_cash_reaches_the_actor_at_the_same_week_after_resume)
+      | test(=stats::save::journal_archive::pending_tests::pending_period_read_weeks_later_matches_one_saved_at_once)
+      | test(=stats::save::journal_archive::pending_tests::pending_period_survives_compare_rollback_and_load)
+    ))
 )
 '''
 
@@ -115,8 +236,13 @@ fail-fast = false
 # Thirty-year and full-scale gates: stop only after an hour.
 slow-timeout = { period = "120s", terminate-after = 30 }
 # Every `#[ignore = "long gate: ..."]` test; run with `--profile long --run-ignored only`.
+# The scenario_s* tests and the four checks moved out of default are not ignored: add `--run-ignored all`.
 default-filter = '''
-test(/surveyed_lots_decide_as_staged_lots_for_any_worker_count$/)
+test(=full_run::turn0_matches_without_stepping)
+| test(=start_spawn::sized_start_off_matches_today)
+| test(=prehistory::zero_weeks_matches_today)
+| test(=web_fixtures::write_web_fixtures)
+| test(/surveyed_lots_decide_as_staged_lots_for_any_worker_count$/)
 | test(/saves_are_the_same_for_any_worker_count_through_a_quarter_opening$/)
 | test(/cached_facility_quotes_match_in_rotation_through_a_quarter$/)
 | test(/every_facility_quote_matches_in_every_group$/)

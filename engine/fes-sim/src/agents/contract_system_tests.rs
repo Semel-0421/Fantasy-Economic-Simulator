@@ -271,7 +271,8 @@ fn sign_nation_routes(s: &mut Signer<'_>, n: i32, routes: &mut Vec<Option<Contra
     }
 }
 
-#[test]
+/// Runs inside `signing_is_the_same_for_any_worker_count`: both need the year-in world, which each
+/// nextest process steps again.
 fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
     let compared = with_signer(1, |s| {
         let mut compared = 0;
@@ -280,7 +281,10 @@ fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
         }
         compared
     });
-    assert!(compared > 5, "the run scanned: {compared}");
+    assert!(
+        compared > 5,
+        "cached_gap_scan_matches_the_plain_scan: the run scanned: {compared}"
+    );
 }
 
 /// What a signing run leaves: each scan's route, the contract table, the refusals and the cash.
@@ -332,6 +336,7 @@ fn signing_run(workers: usize) -> (Signed, u64) {
 
 #[test]
 fn signing_is_the_same_for_any_worker_count() {
+    cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals();
     let (serial, ahead) = signing_run(1);
     assert_eq!(ahead, 0, "one worker plans nothing ahead");
     assert!(serial.contracts.len() > 2, "signed: {:?}", serial.contracts);

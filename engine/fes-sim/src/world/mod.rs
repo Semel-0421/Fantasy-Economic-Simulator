@@ -76,6 +76,7 @@ pub struct WorldState {
     pub(crate) fraud: crate::stats::fraud::FraudState,
     pub newspapers: crate::stats::news::Newspapers,
     pub group_statements: crate::stats::statement_history::GroupStatements,
+    pub metal_years: crate::stats::office::MetalYears,
     pub stats_history: crate::stats::aggregate::StatsHistory,
     pub freight_evidence: crate::stats::freight::FreightEvidence,
     pub merchant_freight: crate::stats::freight::FreightEvidence,

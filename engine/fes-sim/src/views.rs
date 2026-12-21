@@ -1,5 +1,11 @@
 //! Plain-copy views of the player's position for the front end (spec 7.2): each is `Clone + Send`,
 //! built from the components that own the data, and holds no reference into the world.
+mod coinage;
+mod metals;
+pub(crate) use coinage::current_supply;
+pub use coinage::{CoinageView, ContinentCoinage, IssuedRow, NationCoinage};
+pub(crate) use metals::current_metals;
+pub use metals::{ContinentMetals, MetalsView, NationMetals, TreasureTotal, WorldMetal};
 mod known_quotes;
 mod private_banks;
 mod publications;
@@ -10,7 +16,7 @@ mod trip_quote;
 pub use known_quotes::{known_quotes, KnownMarket};
 pub use private_banks::{BankHere, BankView, PlayerAtBank, PrivateBanksView};
 pub use publications::{
-    company_filings, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
+    coinage, company_filings, metals, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
 };
 pub use receipt::{receipt, ReceiptView};
 pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};

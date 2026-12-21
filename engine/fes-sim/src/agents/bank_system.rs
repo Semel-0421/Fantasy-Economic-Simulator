@@ -626,7 +626,8 @@ impl Bank<'_> {
 }
 
 /// C5: what each wallet gives to a refill of `need`, in proportion to what it can spend and never
-/// more; the remainder of the division comes from the largest spendable, lowest index on a tie.
+/// more; the remainder of the division comes from the wallets with room left, largest spendable
+/// first, lowest index on a tie.
 pub fn refill_shares(need: i64, spendable: &[i64]) -> Vec<i64> {
     let total: i64 = spendable.iter().sum();
     let need = need.min(total).max(0);
@@ -637,9 +638,13 @@ pub fn refill_shares(need: i64, spendable: &[i64]) -> Vec<i64> {
         .iter()
         .map(|&s| (need as i128 * s as i128 / total as i128) as i64)
         .collect();
-    let rest = need - shares.iter().sum::<i64>();
-    if let Some(largest) = (0..spendable.len()).max_by_key(|&i| (spendable[i], -(i as i64))) {
-        shares[largest] += rest.min(spendable[largest] - shares[largest]);
+    let mut rest = need - shares.iter().sum::<i64>();
+    let mut order: Vec<usize> = (0..spendable.len()).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(spendable[i]), i));
+    for i in order {
+        let take = rest.min(spendable[i] - shares[i]);
+        shares[i] += take;
+        rest -= take;
     }
     shares
 }

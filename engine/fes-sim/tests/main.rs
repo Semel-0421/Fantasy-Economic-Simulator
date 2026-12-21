@@ -147,9 +147,7 @@ fn every_test_file_is_listed() {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        if path.extension().is_some_and(|e| e == "rs")
-            && stem != "main"
-        {
+        if path.extension().is_some_and(|e| e == "rs") && stem != "main" {
             assert!(
                 listed.contains(&format!("\nmod {stem};")),
                 "tests/{stem}.rs is not in tests/main.rs"

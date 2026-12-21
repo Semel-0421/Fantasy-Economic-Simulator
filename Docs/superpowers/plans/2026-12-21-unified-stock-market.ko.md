@@ -42,7 +42,7 @@
 
 ## K1 감사: 4a의 모든 대출·마진 경로
 
-K1("자산 담보 신용은 대출자의 자기자본이나 기한을 정해 맡긴 돈에서만 나가고, 요구불예금에서는 절대 나가지 않는다")과 U6·K2("국가는 자산을 담보로 빌려주지 않는다")에 비추어 읽었습니다. "자산"은 설계가 쓰는 뜻대로 주식, 원정대 주식, 토지로 읽습니다 **[Planner]**. `src/`의 모든 `TransferKind::Loan`을 확인했습니다. 2026-12-22에 사용자 지시로 결과를 보고서 두 편과 대조했습니다. 대조 결과는 아래 변경 사항 뒤에 있으며, 그 과정에서 14번과 15번 줄이 추가됐습니다.
+K1("자산 담보 신용은 대출자의 자기자본이나 기한을 정해 맡긴 돈에서만 나가고, 요구불예금에서는 절대 나가지 않는다")과 U6·K2("국가는 자산을 담보로 빌려주지 않는다")에 비추어 읽었습니다. "자산"은 설계가 쓰는 뜻대로 주식, 원정대 주식, 토지로 읽습니다 **[Planner]**. `src/`의 모든 `TransferKind::Loan`을 확인했습니다. 2026-12-22에 사용자 지시로 결과를 보고서 두 편과 대조했습니다. 대조 결과는 아래 변경 사항 뒤에 있으며, 그 과정에서 14번과 15번 줄이 추가됐고, 이 둘은 사용자가 정리했습니다.
 
 | # | 경로 | 위치 | 돈이 나가는 곳 | 판정 |
 |---|---|---|---|---|
@@ -59,16 +59,14 @@ K1("자산 담보 신용은 대출자의 자기자본이나 기한을 정해 맡
 | 11 | 어음 보증 | `private_banks/guarantee.rs` | 자본을 `BankGuarantee`로 옮김 | 통과. 신용이 나가지 않음 |
 | 12 | 공매도 증거금과 매도 대금 | `commands/securities.rs` `SellShort` | 플레이어의 `NationalCustody` 예금, 전액 보관 | 통과. 예금이지 신용이 아님 |
 | 13 | 고객 계정 (`BankVault`, `NationalCustody`, `BankFund`, `BankGuarantee`, `PostalTransit`) | 모든 `TransferKind::Loan` 지점 | 대출을 내는 곳이 없음 | 통과. 새 단언으로 고정 (작업 8) |
-| 14 | **자본 하한 아래로 내려간 우체국 은행의 재자본화 (4a B2, N8)** | `private_banks/shares.rs:414` `sell_to_treasury`, `resolution.rs`를 통해서만 호출 | `Account::BankReserve(nation)`이 신주의 절반을 삼 | 대출은 아니지만 **K3·D1 위반**: 자본을 잃은 대출자에게 국가가 동전을 넣음. 붕괴 뒤의 마진 손실도 포함됨. 변경 C |
-| 15 | "절반쯤 국가 성격"이고 국고가 주식 절반을 가진 우체국 은행(4a 5.2)이 무역 은행처럼 마진 신용과 주식·토지 담보 대출을 줌 | `asset_markets.rs:407`, `lender::pay_out_loan` | 우체국 은행의 자본 | K1 통과. U6에 대해서는 열려 있음: 위험에 놓이는 자본의 절반이 국고 몫. 변경 D |
+| 14 | **자본 하한 아래로 내려간 우체국 은행의 재자본화 (4a B2, N8)** | `private_banks/shares.rs:414` `sell_to_treasury`, `resolution.rs`를 통해서만 호출 | `Account::BankReserve(nation)`이 신주의 절반을 삼 | 통과 (2026-12-22 사용자 결정): 국고는 준국영기업의 주주로서 자기 몫 절반을 인수함. 4a N8 유지 |
+| 15 | "절반쯤 국가 성격"이고 국고가 주식 절반을 가진 우체국 은행(4a 5.2)이 무역 은행처럼 마진 신용과 주식·토지 담보 대출을 줌 | `asset_markets.rs:407`, `lender::pay_out_loan` | 우체국 은행의 자본 | K1 통과. U6도 통과 (2026-12-22 사용자 결정) |
 
 **변경 A [Planner, 보고서에서 도출. 4a 5.1 수정].** 국립은행의 플레이어 대출 한도에서 주식, 토지, 원정대 주식을 뺍니다. 한도는 `balance_sheet::asset_value`를 뺀 담보의 `loan_to_value`에서 플레이어가 국립 대출자에게 이미 진 빚을 뺀 값입니다. 민간은행은 담보 전체를 계속 봅니다 (U6, K4). 주간 마진 콜(DEC-130)은 전체 담보 기준으로 그대로 둡니다. 이것은 4a 5.1절("담보 규칙은 지금의 대출과 같다")을 국립은행에 한해 바꿉니다. 사용자가 아니라고 하지 않으면 만듭니다. 아니라고 하면 작업 5의 4단계와 그 테스트를 빼고 6번 줄은 지금대로 둡니다.
 
 **변경 B [Planner, S2를 따름].** 공매도자의 예금이 모자란 만큼은 증거금을 맡은 국가의 민간은행이 자기자본만으로 빌려줍니다. 동전이 충분한 두 은행 중 이자가 싼 쪽(`lender::cheapest`)이 빌려주고, 어느 쪽도 전액이 없으면 더 많이 가진 쪽이 있는 만큼만 빌려주며 환매 주식 수가 줄어듭니다 (지금도 지갑이 모자라면 그렇게 됩니다). 대출은 그 은행에 대한 플레이어의 대출 행에 기록합니다.
 
-**변경 C [Planner, K3와 보고서에서 도출. 4a N8 수정].** 국고는 은행의 신주를 사지 않습니다. `issue_shares`에서 `sell_to_treasury`를 없애고, 무역 은행 때처럼 펀드가 동전이 닿는 만큼 신주 전부를 받습니다 (4a P3b). 은행의 유상증자는 B2에서만 일어나므로(4a O7), 국고의 신주 매입은 언제나 하한 아래로 내려간 은행에 국가의 동전을 넣는 일입니다. 국고가 이미 가진 주식은 그대로이며, 지분율이 줄거나 자본이 다 없어졌을 때 모든 주주와 함께 소각됩니다 (4a O9). 사용자가 아니라고 하지 않으면 만듭니다.
-
-**변경 D [사용자 결정].** 우체국 은행이 자산을 담보로 빌려줘도 되는가의 문제입니다. 4a 5.2 **[User]** 가 우체국 은행을 절반쯤 국가 성격으로 정했으므로, 마진 신용으로 위험에 놓이는 자본의 절반은 국가 몫입니다. 읽는 방법은 둘입니다. **D0** (이 계획의 기본값): U6는 국가 자신의 지갑을 말합니다. 국고는 다른 주주처럼 손실을 지는 주주이고 변경 C 뒤에는 동전을 더 넣지 않으므로 더 바꿀 것이 없습니다. **D1**: 우체국 은행을 국립은행처럼 다룹니다. 마진 신용을 주지 않고(`Run::credit`에서 대출 여력 0), 대출 한도에서 주식·토지·원정대 주식을 뺍니다(`credit_limit_at`). D1을 고르면 국가마다 마진 대출자가 하나만 남고 A 레인 마진 코드에 조건 하나가 들어갑니다.
+**우체국 은행 [사용자 2026-12-22].** 준국영기업은 "국가는 자산을 담보로 빌려주지 않는다"(U6, K2)와 "대출자를 구제하지 않는다"(K3)의 대상이 아닙니다. 국가의 이익 창구 구실도 하기 때문입니다. 그래서 14번과 15번은 통과입니다. 우체국 은행은 무역 은행처럼 자산을 담보로 빌려주고, 재자본화 때 국고가 자기 몫 절반을 인수합니다 (4a N8, 5.2 그대로). U6·K2·K3가 말하는 국가는 국고 자신의 지갑과 국립은행입니다.
 
 다른 경로는 위반이 없습니다.
 
@@ -80,8 +78,8 @@ R1은 `reports/프리드먼 통화주의 정책 정리.md`, R2는 `reports/통�
 |---|---|---|
 | 6: 주식·토지 담보 정책 대출 | 국가는 대출의 자금원이 아닙니다. R1은 IMF형보다 1933형을 고르는데, IMF형에서는 국가가 대출의 최종 자금원이 되어 고정 주조 규칙과 충돌하기 때문입니다. 토지·주택 대출에 국가 보증을 두지 않습니다. 보증은 대출 품질을 떨어뜨리고 국고 손실을 낳습니다 (R2 규칙 표, Meltzer 2009). 프리드먼의 반대 항목에 모기지 보조·보증이 들어 있습니다 (R1). | 위반 확인. 변경 A는 국가 자신의 대출을 줄이는 것이며 선별 신용 통제가 아닙니다. 민간 대출자는 모든 담보 종류와 자기 조건을 그대로 갖습니다 (R2: 계보 안에 담보 종류로 신용을 금지한 사람은 없음). |
 | 8, 9: 지갑에서 나가는 공매도자 대출 | 공매도자는 주화를 빌리지 않고, 은행 화폐가 대출되지 않으며, 손실은 그가 묶은 돈에서 끝납니다 (R1 질문 b, R2 질문 c). | 위반 확인. 보고서의 형태에는 대출이 아예 없습니다. 자산 신용을 끝내기로 했던 때에 쓴 내용입니다. 그 뒤에 승인된 S2는 대출을 남기되 민간 신용으로 정했고, 대출자의 자본에서 나가는 대출은 두 진영이 모두 허용하는 형태입니다 (R2 표, 지분으로 조달한 신용). 변경 B를 유지합니다. |
-| 14: 국고의 우체국 은행 재자본화 | 문을 닫아야 할 회사에 자본을 넣지 않습니다 (Schwartz 2008, R2 질문 d). 지급불능 대출자의 손실은 주주가 집니다. 최종대부가 있더라도 대출자의 지분 손실은 지원 대상에서 철저히 뺍니다 (R2). | 새로 찾은 위반. 변경 C. |
-| 15: 절반 국유인 우체국 은행의 자산 담보 대출 | Simons는 "least occasion for government control over the lending function"을 원했습니다 (R2). 국가가 일부를 가진 대출자에 대해서는 보고서에 내용이 없습니다. | 열려 있음. 변경 D, 사용자 결정. |
+| 14: 국고의 우체국 은행 재자본화 | 문을 닫아야 할 회사에 자본을 넣지 않습니다 (Schwartz 2008, R2 질문 d). 지급불능 대출자의 손실은 주주가 집니다. 최종대부가 있더라도 대출자의 지분 손실은 지원 대상에서 철저히 뺍니다 (R2). | 위반으로 올렸으나 사용자가 정리함: 준국영기업은 대상이 아님. 변경 없음. |
+| 15: 절반 국유인 우체국 은행의 자산 담보 대출 | Simons는 "least occasion for government control over the lending function"을 원했습니다 (R2). 국가가 일부를 가진 대출자에 대해서는 보고서에 내용이 없습니다. | 사용자가 정리함: 대상이 아님. 변경 없음. |
 | 1, 2, 5: 자본이나 정기 자금에서 나가는 주식·토지 민간 신용 | R2 질문 a의 B안·C안: 손실은 대출자의 주주가 지고 화폐량은 움직이지 않습니다. | 통과 확인. |
 | 7, 그리고 정책 대출 자체 | Friedman 1948은 재할인을 없애자고 했고, 국가는 어떤 대출이 좋은지 고르지 않습니다 (설계 문서의 계보 요약). | 이 패키지 밖: 정책 대출은 4a 5.1 **[User]** 입니다. 사용자에게 알리기만 하고 바꾸지 않습니다. |
 
@@ -102,7 +100,6 @@ R1은 `reports/프리드먼 통화주의 정책 정리.md`, R2는 `reports/통�
 | `src/commands/player_command.rs`와 명령 샘플·스키마 | `BuyShortLicence` 필드 | 4 |
 | `src/agents/shorts.rs`, `src/agents/share_capital/{companies,write_off}.rs`, `src/agents/production/upkeep.rs`, `src/agents/ventures.rs` | 공매도 대출자, 매도자별 행 | 4, 5, 6 |
 | `src/agents/balance_sheet.rs`, `src/commands/bank.rs`, `src/views/private_banks.rs` | 변경 A | 5 |
-| `src/agents/private_banks/shares.rs` (`issue_shares`), `tests/private_banks_ownership.rs` | 변경 C | 5 |
 | `src/agents/private_banks/fund.rs` | 펀드 공매도 | 6 |
 | `src/views.rs`, `src/views/private_banks.rs`, `tests/web_fixtures.rs`, `web/src/sim/types.ts` | 뷰와 브리지 | 7 |
 | `tests/stock_market.rs` (신규), `tests/main.rs`, `tests/common/banks.rs`, `tests/private_banks_long.rs`, 그리고 `systems_securities`, `private_banks_margin`, `player_commands_b`, `share_capital`, `private_banks_term`, `reject_reasons`, `serde_roundtrip`, `build`, `agents_society`, `world_module`, `old_save`의 테스트 | 새 테스트와 고쳐 쓴 테스트 | 전체 |
@@ -294,8 +291,8 @@ pub fn pay_across(world: &mut WorldState, config: &SimulationConfig, (home, far)
 ### 작업 5: 자산 신용은 민간 신용 (K1 변경)
 
 **파일:**
-- 수정: `src/agents/shorts.rs:135-190,321-358`, `src/agents/share_capital/companies.rs:147-174`, `src/agents/balance_sheet.rs`, `src/commands/bank.rs:247-275`, `src/views/private_banks.rs:204` (`loan_room`), `src/agents/private_banks/shares.rs:392-435` (`issue_shares`, `sell_to_treasury`)
-- 테스트: `tests/stock_market.rs`, `tests/systems_securities.rs`, `tests/share_capital.rs`, `tests/bank_commands.rs`, `tests/private_banks_ownership.rs:448`
+- 수정: `src/agents/shorts.rs:135-190,321-358`, `src/agents/share_capital/companies.rs:147-174`, `src/agents/balance_sheet.rs`, `src/commands/bank.rs:247-275`, `src/views/private_banks.rs:204` (`loan_room`)
+- 테스트: `tests/stock_market.rs`, `tests/systems_securities.rs`, `tests/share_capital.rs`, `tests/bank_commands.rs`
 
 **인터페이스 — 내놓는 것:**
 
@@ -317,15 +314,12 @@ pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: Lend
   - `buy_back_covers_fewer_shares_when_no_bank_has_the_coins`: 두 은행이 유동성 하한에 있으면 예금과 플레이어 동전으로 낼 수 있는 만큼만 환매되고 대출 행은 생기지 않습니다.
   - `dividend_on_a_short_is_lent_privately`: `pay_for_short`에 대해 같은 검사.
   - (변경 A) `national_bank_lends_nothing_on_shares_or_land`: 담보가 10,000어치 주식뿐인 회사를 가진 플레이어는 국립 대출 1도 "Not enough collateral."로 거절되고 민간 대출은 10,000의 `loan_to_value`까지 받습니다. 10,000어치 상품이 더 있으면 국립 한도는 상품만의 `loan_to_value`입니다.
-  - (변경 C) `treasury_buys_no_shares_of_a_recapitalised_postal_bank` (`postal_recapitalisation_is_paid_half_by_the_wallet`를 대신함): `bank.resolution_weeks` 동안 하한 아래에 있던 우체국 은행이 재자본화됩니다. `Account::BankReserve(nation)`은 변하지 않고, 펀드가 동전이 닿는 만큼 신주를 갖고, 국고의 주식 수는 그대로이거나 상각 뒤 0입니다. `assert_conserved`.
 - [ ] **2단계:** 돌립니다. 실패.
 - [ ] **3단계:** `short_lender`. `buy_back`과 `pay_for_short`가 `lender.capital_account()`에서 `transfer(.., TransferKind::Loan)`으로 받고, `lend_to_player`가 `LenderId`를 받습니다. `buy_back`의 `available`은 지갑 대신 민간은행들의 `lendable_bill_coins`를 셉니다.
 - [ ] **4단계 (변경 A):** `collateral_without_assets`, `credit_limit_at`. `TakeLoan::validate`와 `loan_room`이 `credit_limit_at`을 씁니다.
-- [ ] **5단계 (변경 C):** `sell_to_treasury`와 `issue_shares`의 호출을 지웁니다. 펀드가 `rest`를 받습니다.
-- [ ] **6단계 [사용자 결정], D1을 고른 경우에만:** `Run::credit`에서 우체국 은행의 여력을 0으로 하고 `credit_limit_at`이 우체국 은행을 국립 대출자처럼 다룹니다. 테스트 `postal_bank_lends_nothing_on_assets`.
-- [ ] **7단계:** `-E 'test(/^(stock_market|systems_securities|share_capital|bank_commands|private_banks_views|private_banks_lending|private_banks_ownership|private_banks_events)::/)'`.
+- [ ] **5단계:** `-E 'test(/^(stock_market|systems_securities|share_capital|bank_commands|private_banks_views|private_banks_lending)::/)'`.
 
-**통과 기준:** 7단계 통과. `grep -n "BankReserve" src/agents/shorts.rs src/agents/share_capital/companies.rs`에 거기서 나가는 대출이 없고, `grep -rn "sell_to_treasury" src`에 아무것도 나오지 않습니다.
+**통과 기준:** 5단계 통과. 그리고 `grep -n "BankReserve" src/agents/shorts.rs src/agents/share_capital/companies.rs`에 거기서 나가는 대출이 없습니다.
 
 ### 작업 6: 펀드의 공매도
 
@@ -421,11 +415,11 @@ pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
 요구불예금이 동전으로 덮여 있는지는 `assert_full_reserve`가 보며, 긴 테스트 파일이 이미 매 턴 돌립니다.
 
 - [ ] **1단계:** `assert_asset_credit_is_private`를 쓰고 `tests/private_banks_long.rs`의 `check`에 넣습니다. 한 번 실패하는 것을 보입니다: `BankVault`에서 대출이 나간 테스트 전용 세계가 걸립니다.
-- [ ] **2단계: 실패하는 테스트** `burst_wipes_a_bank_and_no_coin_is_lost` (`tests/stock_market.rs`): 한 은행이 자본보다 많은 마진 부채를 갖고 있습니다. 시장이 붕괴하고 콜이 부채를 상각합니다. 장부상 자본이 0 이하가 되고, `bank.resolution_weeks` 뒤 4a B2에 따라 주식이 소각되고 재자본화됩니다. 매주 `assert_conserved`와 `assert_full_reserve`가 성립하고, 그 은행에 있는 플레이어의 요구불예금은 전액 찾을 수 있으며, `Account::BankReserve`는 그 은행에 아무것도 주지 않았습니다 (K3). 이 사례를 무역 은행과 우체국 은행에 한 번씩 돌립니다.
+- [ ] **2단계: 실패하는 테스트** `burst_wipes_a_bank_and_no_coin_is_lost` (`tests/stock_market.rs`): 한 은행이 자본보다 많은 마진 부채를 갖고 있습니다. 시장이 붕괴하고 콜이 부채를 상각합니다. 장부상 자본이 0 이하가 되고, `bank.resolution_weeks` 뒤 4a B2에 따라 주식이 소각되고 재자본화됩니다. 매주 `assert_conserved`와 `assert_full_reserve`가 성립하고, 그 은행에 있는 플레이어의 요구불예금은 전액 찾을 수 있으며, `Account::BankReserve`는 그 은행에 아무것도 주지 않았습니다 (K3). 이 사례는 무역 은행으로 돌립니다. 우체국 은행은 4a N8에 따라 국고가 신주 절반을 인수하며, 2026-12-22 사용자 결정으로 K3의 대상이 아닙니다.
 - [ ] **3단계:** 통과시킵니다. 구제 경로가 드러나면 멈추고 보고합니다. 그것은 수정이 아니라 규칙 질문입니다.
 - [ ] **4단계:** 이 패키지가 바꾼 바이트 고정값(키가 바뀌었으면 `TURN0_KEYS`, 섹션 고정값)을 갱신하고 보고서에 적습니다. 도구가 0턴에서 받아 주면 `fes-golden record --fixtures fixtures --runs --until 0`으로 0턴의 시작 저장과 세계 해시를 다시 기록합니다. 아니면 `build_matches_turn0_world_hash`를 작업 9를 기다리는 것으로 보고서에 적습니다.
 - [ ] **5단계:** 실행 계획 1절의 패키지 게이트. 모듈 필터에 `stock_market\w*`를 더하고 긴 테스트는 뺍니다. 그다음 웹 게이트.
-- [ ] **6단계:** 문서: DEC-152가 U1-U9와 변경 A·B·C(그리고 사용자가 정하는 대로 D)를 결정으로 기록합니다. DEC-129, 130, 131, 132, 133, 134, 145는 설계 5절의 수정을 받고, DEC-145는 4a 5.1과 N8의 수정도 받습니다. `SYS_BANKING.md`와 `02_Data_Formats.md`가 따라갑니다 (섹션 버전 셋, 설정 키 둘, 명령 필드).
+- [ ] **6단계:** 문서: DEC-152가 U1-U9와 변경 A·B를 결정으로 기록하고, 준국영기업은 U6와 K3의 대상이 아니라는 사용자 결정도 함께 적습니다. DEC-129, 130, 131, 132, 133, 134, 145는 설계 5절의 수정을 받고, DEC-145는 4a 5.1의 수정도 받습니다. `SYS_BANKING.md`와 `02_Data_Formats.md`가 따라갑니다 (섹션 버전 셋, 설정 키 둘, 명령 필드).
 - [ ] **7단계:** 경로를 지정해 커밋하고 게이트 결과 줄과 함께 보고서를 씁니다.
 
 **통과 기준:** 5단계의 결과 줄이 보고서에 있고 알려진 목록 외에 실패가 없으며, `reserve_coins_and_shares_hold_for_a_quarter`가 새 단언과 함께 통과합니다.
@@ -465,7 +459,7 @@ pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
 5. 펀드 공매도: 자기 국가의 시설 주식만, 과열을 벗어나면 환매, 증거금은 펀드 안에서, 대출 없음.
 6. 면허의 예금은 그 대륙 한 국가의 자유 예금입니다.
 7. 주식시장의 `MarketHeated`와 `MarketBurst`는 대륙 노드를 가리킵니다.
-8. 변경 A와 C는 보고서가 요구하는 것으로 보고 만듭니다. 둘 다 승인된 4a 규칙(5.1, N8)을 고칩니다.
+8. 변경 A는 보고서가 요구하는 것으로 보고 만듭니다. 승인된 4a 규칙(5.1)을 고칩니다.
 
 ## 이 패키지에 없는 것
 
@@ -473,5 +467,5 @@ pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
 
 ## 자체 검토
 
-- 설계 반영: U1-U3 작업 2. U4, U5, M3, M4 작업 3. U6, U9, K1-K4 감사와 작업 5 (K2의 표시는 작업 7). U7, S1, S2, S4 작업 4와 5. S3 작업 6. U8, D1은 규칙을 더하지 않으며 K3는 작업 5의 변경 C로 지키고 작업 8에서 고정. M1, M2, M5, M6, P1-P5 작업 2 (P1의 공매도 항과 P4의 공매도 잔고는 작업 4). 6절은 작업 1, 2, 4, 6, 7, 8, 9. 7절은 위 표.
+- 설계 반영: U1-U3 작업 2. U4, U5, M3, M4 작업 3. U6, U9, K1-K4 감사와 작업 5 (K2의 표시는 작업 7). U7, S1, S2, S4 작업 4와 5. S3 작업 6. U8, D1은 규칙을 더하지 않으며 K3는 작업 8에서 고정. M1, M2, M5, M6, P1-P5 작업 2 (P1의 공매도 항과 P4의 공매도 잔고는 작업 4). 6절은 작업 1, 2, 4, 6, 7, 8, 9. 7절은 위 표.
 - 이름: `stock_premium(continent)`, `record_short`, `short_lender`, `credit_limit_at`, `fund_short_permille`, `seller`는 처음부터 끝까지 한 가지 뜻으로 씁니다.

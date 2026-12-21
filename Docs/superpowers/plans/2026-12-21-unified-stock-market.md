@@ -42,7 +42,7 @@ Inputs the spec implies and its section 7 does not test. Each has its test in th
 
 ## K1 audit: every loan and margin path of 4a
 
-Read against K1 ("credit on an asset is paid only from the lender's own capital or from money given up for a fixed term, never from demand deposits") and against U6 and K2 ("the state lends nothing on assets"). "Asset" is read as the spec uses it: shares, venture shares and land **[Planner]**. Every `TransferKind::Loan` in `src/` was read. On 2026-12-22, at the user's word, the findings were checked against the two reports; the result is under the changes below, and it added lines 14 and 15.
+Read against K1 ("credit on an asset is paid only from the lender's own capital or from money given up for a fixed term, never from demand deposits") and against U6 and K2 ("the state lends nothing on assets"). "Asset" is read as the spec uses it: shares, venture shares and land **[Planner]**. Every `TransferKind::Loan` in `src/` was read. On 2026-12-22, at the user's word, the findings were checked against the two reports; the result is under the changes below. It added lines 14 and 15, which the user then settled.
 
 | # | Path | Where | Paid from | Verdict |
 |---|---|---|---|---|
@@ -59,16 +59,14 @@ Read against K1 ("credit on an asset is paid only from the lender's own capital 
 | 11 | Bill guarantees | `private_banks/guarantee.rs` | capital moved into `BankGuarantee` | passes; no credit is paid |
 | 12 | The margin of a short sale and its proceeds | `commands/securities.rs` `SellShort` | the player's deposit in `NationalCustody`, held in full | passes; a deposit, not credit |
 | 13 | Customer accounts (`BankVault`, `NationalCustody`, `BankFund`, `BankGuarantee`, `PostalTransit`) | every `TransferKind::Loan` site | none pays a loan | passes; pinned by a new assertion (Task 8) |
-| 14 | **Recapitalisation of a postal bank under its capital floor (4a B2, N8)** | `private_banks/shares.rs:414` `sell_to_treasury`, called only through `resolution.rs` | `Account::BankReserve(nation)` buys half of the new shares | no loan, but **fails K3 and D1**: the state puts coin into a lender that lost its capital, margin losses after a burst included. Change C |
-| 15 | The postal bank, "about half national in character" with the treasury holding half of its shares (4a 5.2), gives margin credit and loans against shares and land as the trade bank does | `asset_markets.rs:407`, `lender::pay_out_loan` | the postal bank's capital | passes K1. Against U6 it is open: half of the capital at risk is the treasury's. Change D |
+| 14 | **Recapitalisation of a postal bank under its capital floor (4a B2, N8)** | `private_banks/shares.rs:414` `sell_to_treasury`, called only through `resolution.rs` | `Account::BankReserve(nation)` buys half of the new shares | passes, by the user's word of 2026-12-22: the treasury takes up its half as a shareholder of a half-national enterprise; 4a N8 stays |
+| 15 | The postal bank, "about half national in character" with the treasury holding half of its shares (4a 5.2), gives margin credit and loans against shares and land as the trade bank does | `asset_markets.rs:407`, `lender::pay_out_loan` | the postal bank's capital | passes K1, and passes U6 by the user's word of 2026-12-22 |
 
 **Change A [Planner, from the reports; amends 4a 5.1].** The national bank's limit for a loan to the player leaves out shares, land and venture shares: it is `loan_to_value` of the collateral without `balance_sheet::asset_value`, less what the player already owes national lenders. Private banks keep the full pool (U6, K4). The weekly margin call (DEC-130) stays on the whole pool. This changes 4a section 5.1 ("collateral rules are those of today's loans") for the national bank only. It is built unless the user says no; then Task 5 Step 4 and its test are dropped and line 6 stays as it is.
 
 **Change B [Planner, follows S2].** What a short seller's deposit lacks is lent by a private bank of the nation that holds the margin, from its capital alone: the cheaper of the two with the coins (`lender::cheapest`); if neither has all of it, the one with more lends what it can and the buy-back covers fewer shares, as it does today when the wallet is short. The loan goes on the player's row at that bank.
 
-**Change C [Planner, from K3 and the reports; amends 4a N8].** The treasury buys no new shares of a bank: `issue_shares` drops `sell_to_treasury`, and the funds take the whole issue as far as their coins go, as they do for a trade bank (4a P3b). A bank's paid issue happens only under B2 (4a O7), so every such purchase is coin of the state put into a bank under its floor. The treasury keeps the shares it has; its part shrinks, or is cancelled with everyone's when the capital is gone (4a O9). It is built unless the user says no.
-
-**Change D [For the user].** Whether the postal bank may lend on assets at all. 4a 5.2 **[User]** makes it about half national, so half of what it risks in margin credit is the state's. Two readings. **D0**, this plan's default: U6 speaks of the state's own wallet; the treasury is a shareholder that bears its loss like any other and, after Change C, adds no coin; nothing more changes. **D1**: the postal bank is treated as the national bank is: no margin credit (its room in `Run::credit` is 0) and no shares, land or venture shares in its loan limit (`credit_limit_at`). D1 leaves one margin lender a nation and adds one gate to lane A's margin code.
+**The postal bank [User 2026-12-22].** A half-national enterprise is not covered by "the state lends nothing on assets" (U6, K2) or by "no lender is rescued" (K3): it also serves as the state's channel of profit. So lines 14 and 15 pass. The postal bank lends on assets as the trade bank does, and the treasury takes up its half of a recapitalisation (4a N8, 5.2 unchanged). The state of U6, K2 and K3 is the treasury's own wallet and the national bank.
 
 No other path fails.
 
@@ -80,8 +78,8 @@ R1 is `reports/프리드먼 통화주의 정책 정리.md`, R2 is `reports/통�
 |---|---|---|
 | 6: policy loan on shares and land | The state is not the source of lending. R1 takes the 1933 form over the IMF form because in the second the state becomes the last source of loans, which collides with the fixed minting rule. No state guarantee of land and housing loans: it lowers quality and costs the treasury (R2 rule table, Meltzer 2009). Friedman lists mortgage subsidies and guarantees among what he opposes (R1). | Confirmed. Change A limits the state's own lending and is no selective control: private lenders keep every kind of collateral and their own terms, as R2 requires (nobody in the line forbids credit by the kind of collateral). |
 | 8, 9: the short seller's loan from the wallet | The short seller borrows no coin, no bank money is lent, and his loss ends in the coin he tied up (R1 question b, R2 question c). | Confirmed. The reports' own form has no loan at all; they wrote it while asset credit was to end. S2, approved after them, keeps a loan and makes it private; a loan from the lender's capital is the form both wings allow (R2 table, credit funded by equity). Change B stands. |
-| 14: the treasury recapitalises the postal bank | No capital for a firm that should close (Schwartz 2008, R2 question d); an insolvent lender's loss is its shareholders'; whatever last-resort lending exists keeps the loss of a lender's equity strictly out (R2). | New finding. Change C. |
-| 15: the half-national postal bank lends on assets | Simons wants "least occasion for government control over the lending function" (R2). The reports say nothing of a lender partly owned by the state. | Open. Change D, for the user. |
+| 14: the treasury recapitalises the postal bank | No capital for a firm that should close (Schwartz 2008, R2 question d); an insolvent lender's loss is its shareholders'; whatever last-resort lending exists keeps the loss of a lender's equity strictly out (R2). | Raised as a finding, then settled by the user: a half-national enterprise is not covered. No change. |
+| 15: the half-national postal bank lends on assets | Simons wants "least occasion for government control over the lending function" (R2). The reports say nothing of a lender partly owned by the state. | Settled by the user: not covered. No change. |
 | 1, 2, 5: private credit on shares and land from capital or fixed-term money | Plans B and C of R2 question a: the loss falls on the lender's shareholders and the stock of money does not move. | Pass confirmed. |
 | 7, and policy loans as such | Friedman 1948 ends rediscounting; the state does not choose which lending is good (the design's own summary of the line). | Outside this package: policy loans are 4a 5.1 **[User]**. Noted for the user, nothing changed. |
 
@@ -102,7 +100,6 @@ Two limits the check found. Coin is not marked, so a policy loan on goods can st
 | `src/commands/player_command.rs` and the command samples and schema | `BuyShortLicence` field | 4 |
 | `src/agents/shorts.rs`, `src/agents/share_capital/{companies,write_off}.rs`, `src/agents/production/upkeep.rs`, `src/agents/ventures.rs` | short lender; rows by seller | 4, 5, 6 |
 | `src/agents/balance_sheet.rs`, `src/commands/bank.rs`, `src/views/private_banks.rs` | Change A | 5 |
-| `src/agents/private_banks/shares.rs` (`issue_shares`), `tests/private_banks_ownership.rs` | Change C | 5 |
 | `src/agents/private_banks/fund.rs` | fund short sales | 6 |
 | `src/views.rs`, `src/views/private_banks.rs`, `tests/web_fixtures.rs`, `web/src/sim/types.ts` | views and bridge | 7 |
 | `tests/stock_market.rs` (new), `tests/main.rs`, `tests/common/banks.rs`, `tests/private_banks_long.rs`, and the tests of `systems_securities`, `private_banks_margin`, `player_commands_b`, `share_capital`, `private_banks_term`, `reject_reasons`, `serde_roundtrip`, `build`, `agents_society`, `world_module`, `old_save` | new and rewritten tests | all |
@@ -294,8 +291,8 @@ Rules:
 ### Task 5: Asset credit is private (K1 changes)
 
 **Files:**
-- Modify: `src/agents/shorts.rs:135-190,321-358`, `src/agents/share_capital/companies.rs:147-174`, `src/agents/balance_sheet.rs`, `src/commands/bank.rs:247-275`, `src/views/private_banks.rs:204` (`loan_room`), `src/agents/private_banks/shares.rs:392-435` (`issue_shares`, `sell_to_treasury`)
-- Test: `tests/stock_market.rs`, `tests/systems_securities.rs`, `tests/share_capital.rs`, `tests/bank_commands.rs`, `tests/private_banks_ownership.rs:448`
+- Modify: `src/agents/shorts.rs:135-190,321-358`, `src/agents/share_capital/companies.rs:147-174`, `src/agents/balance_sheet.rs`, `src/commands/bank.rs:247-275`, `src/views/private_banks.rs:204` (`loan_room`)
+- Test: `tests/stock_market.rs`, `tests/systems_securities.rs`, `tests/share_capital.rs`, `tests/bank_commands.rs`
 
 **Interfaces — produces:**
 
@@ -317,15 +314,12 @@ pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: Lend
   - `buy_back_covers_fewer_shares_when_no_bank_has_the_coins`: with both banks at their liquidity floor only what the deposit and the player's coins pay is covered, and no loan row is made.
   - `dividend_on_a_short_is_lent_privately`: the same for `pay_for_short`.
   - (Change A) `national_bank_lends_nothing_on_shares_or_land`: a player with a company whose only collateral is shares worth 10,000 is refused a national loan of 1 with "Not enough collateral." and is offered a private loan up to `loan_to_value` of 10,000; with goods worth 10,000 as well the national limit is `loan_to_value` of the goods alone.
-  - (Change C) `treasury_buys_no_shares_of_a_recapitalised_postal_bank`, in place of `postal_recapitalisation_is_paid_half_by_the_wallet`: a postal bank under its floor for `bank.resolution_weeks` is recapitalised; `Account::BankReserve(nation)` does not change; the funds hold the new shares as far as their coins went; the treasury's count is what it was, or 0 after a write-off; `assert_conserved`.
 - [ ] **Step 2:** Run them: they fail.
 - [ ] **Step 3:** `short_lender`; `buy_back` and `pay_for_short` draw from it, by `transfer(.., TransferKind::Loan)` out of `lender.capital_account()`, and `lend_to_player` takes the `LenderId`. `available` in `buy_back` counts the private banks' `lendable_bill_coins` in place of the wallet.
 - [ ] **Step 4 (Change A):** `collateral_without_assets`, `credit_limit_at`; `TakeLoan::validate` and `loan_room` use `credit_limit_at`.
-- [ ] **Step 5 (Change C):** delete `sell_to_treasury` and its call in `issue_shares`; the funds take `rest`.
-- [ ] **Step 6 [For the user], only if D1 is chosen:** the postal bank's room in `Run::credit` is 0 and `credit_limit_at` treats it as a national lender; test `postal_bank_lends_nothing_on_assets`.
-- [ ] **Step 7:** `-E 'test(/^(stock_market|systems_securities|share_capital|bank_commands|private_banks_views|private_banks_lending|private_banks_ownership|private_banks_events)::/)'`.
+- [ ] **Step 5:** `-E 'test(/^(stock_market|systems_securities|share_capital|bank_commands|private_banks_views|private_banks_lending)::/)'`.
 
-**Acceptance:** Step 7 passes, `grep -n "BankReserve" src/agents/shorts.rs src/agents/share_capital/companies.rs` shows no loan paid from it, and `grep -rn "sell_to_treasury" src` finds nothing.
+**Acceptance:** Step 5 passes, and `grep -n "BankReserve" src/agents/shorts.rs src/agents/share_capital/companies.rs` shows no loan paid from it.
 
 ### Task 6: The funds sell short
 
@@ -422,11 +416,11 @@ pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
 Demand deposits covered by coin is `assert_full_reserve`, which the long file already runs every turn.
 
 - [ ] **Step 1:** Write `assert_asset_credit_is_private`; add it to `check` in `tests/private_banks_long.rs`. Show it fails once: a test-only world where a loan is paid from `BankVault` trips it.
-- [ ] **Step 2: Failing test** `burst_wipes_a_bank_and_no_coin_is_lost` in `tests/stock_market.rs`: one bank holds margin debt above its capital; the market bursts and the call writes the debt off; its book capital is 0 or less; after `bank.resolution_weeks` it is recapitalised by 4a B2 with its shares cancelled; in every week `assert_conserved` and `assert_full_reserve` hold; the player's demand deposit at it can be withdrawn in full; `Account::BankReserve` paid the bank nothing (K3). The case runs once for a trade bank and once for a postal bank.
+- [ ] **Step 2: Failing test** `burst_wipes_a_bank_and_no_coin_is_lost` in `tests/stock_market.rs`: one bank holds margin debt above its capital; the market bursts and the call writes the debt off; its book capital is 0 or less; after `bank.resolution_weeks` it is recapitalised by 4a B2 with its shares cancelled; in every week `assert_conserved` and `assert_full_reserve` hold; the player's demand deposit at it can be withdrawn in full; `Account::BankReserve` paid the bank nothing (K3). The case is a trade bank's; a postal bank's treasury takes up its half of the new shares under 4a N8, which the user's word of 2026-12-22 leaves outside K3.
 - [ ] **Step 3:** Make it pass. If it shows a rescue path, stop and report: that is a rule question, not a fix.
 - [ ] **Step 4:** Update the byte pins this package changed (`TURN0_KEYS` if a key changed, the section pins) and list them in the report. Re-record the start saves and world hashes of turn 0 with `fes-golden record --fixtures fixtures --runs --until 0` if the tool takes it at turn 0; otherwise name `build_matches_turn0_world_hash` in the report as waiting for Task 9.
 - [ ] **Step 5:** The package gate of execution-plan section 1, with `stock_market\w*` added to the module filter, without the long tests; then the web gate.
-- [ ] **Step 6:** Documents: DEC-152 records U1-U9 and Changes A, B and C (and D as the user decides) as decided; DEC-129, 130, 131, 132, 133, 134 and 145 get the amendments of spec section 5, and DEC-145 those of 4a 5.1 and N8; `SYS_BANKING.md` and `02_Data_Formats.md` follow (three section versions, two config keys, the command field).
+- [ ] **Step 6:** Documents: DEC-152 records U1-U9 and Changes A and B as decided, with the user's word that a half-national enterprise is outside U6 and K3; DEC-129, 130, 131, 132, 133, 134 and 145 get the amendments of spec section 5, and DEC-145 that of 4a 5.1; `SYS_BANKING.md` and `02_Data_Formats.md` follow (three section versions, two config keys, the command field).
 - [ ] **Step 7:** Commit by path; write the report with the gate's result lines.
 
 **Acceptance:** Step 5's result lines are in the report with no failure beyond the known list, and `reserve_coins_and_shares_hold_for_a_quarter` passes with the new assertion.
@@ -466,7 +460,7 @@ A test here that takes more than 10 minutes alone is listed in `[profile.long]` 
 5. Fund short sales: facility shares of the fund's own nation only; cover when the market leaves heated; margin inside the fund; no loan.
 6. The licence's deposit is a free deposit in one nation of the continent.
 7. `MarketHeated` and `MarketBurst` of a stock market name the continent's node.
-8. Changes A and C are built as what the reports require; each amends an approved rule of 4a (5.1, N8).
+8. Change A is built as what the reports require; it amends an approved rule of 4a (5.1).
 
 ## Not in this package
 
@@ -474,5 +468,5 @@ Screens (Codex, client plan). Balancing. An order book, NPC trade across contine
 
 ## Self-review
 
-- Spec coverage: U1-U3 Task 2; U4, U5, M3, M4 Task 3; U6, U9, K1-K4 the audit and Task 5 (K2's display in Task 7); U7, S1, S2, S4 Tasks 4 and 5; S3 Task 6; U8, D1 no rule added, K3 by Change C in Task 5 and pinned in Task 8; M1, M2, M5, M6, P1-P5 Task 2 (P1's short term and P4's short interest in Task 4); section 6 Tasks 1, 2, 4, 6, 7, 8, 9; section 7 the table above.
+- Spec coverage: U1-U3 Task 2; U4, U5, M3, M4 Task 3; U6, U9, K1-K4 the audit and Task 5 (K2's display in Task 7); U7, S1, S2, S4 Tasks 4 and 5; S3 Task 6; U8, D1 no rule added, K3 pinned in Task 8; M1, M2, M5, M6, P1-P5 Task 2 (P1's short term and P4's short interest in Task 4); section 6 Tasks 1, 2, 4, 6, 7, 8, 9; section 7 the table above.
 - Names: `stock_premium(continent)`, `record_short`, `short_lender`, `credit_limit_at`, `fund_short_permille`, `seller` are used with one meaning throughout.

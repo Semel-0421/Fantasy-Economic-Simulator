@@ -222,6 +222,7 @@ fn levels_rise_before_slots_overflow() {
     assert!(fs.level.contains(&2), "slots force expansion");
     assert!(fs.level.iter().all(|&l| l <= 2), "config caps era levels");
     let nodes = sim.context().services.get::<NodeTable>();
+    let mut overflowed = 0;
     for region in regions(nodes) {
         for def in db
             .facilities
@@ -232,6 +233,7 @@ fn levels_rise_before_slots_overflow() {
                 .filter(|&f| fs.def_index[f] == def.index && region.nodes.contains(&fs.node[f]))
                 .collect();
             if found.len() > 1 {
+                overflowed += 1;
                 assert!(
                     found.iter().all(|&f| fs.level[f] == 2),
                     "{} overflows before cap",
@@ -240,6 +242,8 @@ fn levels_rise_before_slots_overflow() {
             }
         }
     }
+    // Each counted group sits at the level cap with rows left over.
+    assert!(overflowed > 0, "no secondary group overflowed past the cap");
 }
 
 #[test]

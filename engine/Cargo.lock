@@ -125,7 +125,6 @@ dependencies = [
  "fes-core",
  "fes-data",
  "fes-save",
- "fes-sim",
  "flate2",
  "ron",
  "serde",

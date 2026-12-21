@@ -1,5 +1,5 @@
 //! Build-speed measurement for the sample world. Run with
-//! `cargo test -p fes-sim --release --test build_speed -- --ignored --nocapture`.
+//! `cargo test -p fes-sim --release --all-features --test build_speed -- --ignored --nocapture`.
 use fes_core::testing::free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};

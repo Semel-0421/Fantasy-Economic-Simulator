@@ -8,7 +8,7 @@ Findings about the C# reference discovered during the Rust port. Each entry: wha
 
 ## Build speed (Plan 2, Task 8)
 
-Sample world (`Assets/StreamingAssets/Data`), release build, median of 20 runs, measured by `cargo test -p fes-sim --release --test build_speed -- --ignored --nocapture` (`engine/fes-sim/benches/build.rs`):
+Sample world (`Assets/StreamingAssets/Data`), release build, median of 20 runs, measured by `cargo test -p fes-sim --release --all-features --test build_speed -- --ignored --nocapture` (`engine/fes-sim/benches/build.rs`):
 
 - `SimulationBuilder::build` with default modules (shared `Arc` data, no clone): about 528 us.
 - Cloning `GameDatabase` + `MapDef` (what `build_world` does on top): about 134 us.

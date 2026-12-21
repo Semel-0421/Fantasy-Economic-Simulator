@@ -26,8 +26,10 @@ flate2 = { version = "1", default-features = false, features = ["miniz_oxide"] }
 sha2 = { version = "0.10", default-features = false }
 serde_json = { workspace = true, optional = true }
 
+# No self dev-dependency with "testing": it made the lib test unit wait for the lib build.
+# Tests need the feature: pass --all-features (or --features testing); without it the lib
+# unit tests do not compile and the integration binary is skipped.
 [dev-dependencies]
-fes-sim = { path = ".", features = ["testing"] }
 fes-core = { path = "../fes-core", features = ["testing"] }
 serde_json = { workspace = true }
 
@@ -38,8 +40,10 @@ workspace = true
 [[test]]
 name = "build_speed"
 path = "benches/build.rs"
+required-features = ["testing"]
 test = false
 
 [[test]]
 name = "integration"
 path = "tests/main.rs"
+required-features = ["testing"]

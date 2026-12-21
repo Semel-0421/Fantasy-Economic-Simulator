@@ -79,10 +79,8 @@ priority = 100
 [[profile.default.overrides]]
 filter = '''
 binary_id(=fes-sim::integration) & (
-  test(=start_spawn::levels_rise_before_slots_overflow)
-  | test(=save_continuation::copies_made_in_mid_quarter_and_at_a_quarter_opening_match)
+  test(=save_continuation::copies_made_in_mid_quarter_and_at_a_quarter_opening_match)
   | test(=coinage_mint::coins_are_conserved_and_saved)
-  | test(=start_spawn::exclusive_specialties_sized_by_continent)
   | test(=metals_views::gain_is_reported_in_the_year_of_the_mint)
   | test(=systems_finance_b::closure_follows_loss_years)
 )
@@ -175,8 +173,6 @@ not (
       | test(=save_continuation::the_comparison_names_the_section_of_a_moved_coin)
       | test(=scenario_core::scenario_turns_off_random_events_and_encounters)
       | test(=share_capital::shares_identity_holds_for_two_years)
-      | test(=start_spawn::exclusive_specialties_sized_by_continent)
-      | test(=start_spawn::levels_rise_before_slots_overflow)
       | test(=supply_dispatch::signing_ranks_by_net_gap_and_fixes_the_delivery_term)
       | test(=systems_finance_a::employment_follows_real_spending)
       | test(=systems_finance_b::closure_follows_loss_years)

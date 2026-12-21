@@ -211,8 +211,8 @@ fn levels_rise_before_slots_overflow() {
             "facility.max_level,2",
             "producers.city.secondary,0",
             "producers.village.secondary,0",
-            "demand.city.weight_permille,400000",
-            "demand.village.weight_permille,495000",
+            "demand.city.weight_permille,1430",
+            "demand.village.weight_permille,1770",
             "currency.coin_supply,10000000000",
         ],
     );
@@ -248,8 +248,8 @@ fn exclusive_specialties_sized_by_continent() {
     let large = sized(
         free_data_dir(),
         &[
-            "demand.city.weight_permille,400000",
-            "demand.village.weight_permille,495000",
+            "demand.city.weight_permille,1430",
+            "demand.village.weight_permille,1770",
             "currency.coin_supply,10000000000",
         ],
     );

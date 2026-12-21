@@ -246,7 +246,7 @@ This section, the agent rules and `AGENTS.md` first said the opposite (Codex the
 
 **Builder and reviewer.** The builder of an engine package is chosen when it is dispatched, by the situation: quota left, who knows the code, what can run side by side. It is Codex or a Claude session on Opus or cheaper, and packages run in parallel (user, 2026-12-21). Mutual adversarial review stays: Codex reads what Claude built, Claude reads what Codex built, and nobody gates their own commit. This replaces the fixed "Claude" in the builder column of section 11 for C1 to C4, aid Task 2, seasons stage 1, request board Task 5 and the later engine plans. The Steam client stays with Codex **[Planner 12-21]**.
 
-**M2 as it happened.** Codex joined the lanes on `claude/plan4a-impl`, not Claude's lead session as section 11 said; Claude read the join and fixed what it found. What is left for M2 is the user's sign-off.
+**M2 as it happened.** Codex joined the lanes on `claude/plan4a-impl`, not Claude's lead session as section 11 said; Claude read the join and fixed what it found. The user signed M2 on 2026-12-22, on commit `480d61a4` of `claude/plan4a-impl`: the default suite passed there (1,773 tests, none failed). The gate was technical errors only, checked mechanically; recorded numbers, the long profile and the ignored tests were no condition, because the systems still change (user, 2026-12-22). The 17 known-red parity and replay tests stay out of the default suite.
 
 **What may start once M2 is signed** **[Planner 12-21]**:
 

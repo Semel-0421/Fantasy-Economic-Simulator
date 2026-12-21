@@ -68,13 +68,23 @@ K1("자산 담보 신용은 대출자의 자기자본이나 기한을 정해 맡
 
 **우체국 은행 [사용자 2026-12-22].** 준국영기업은 "국가는 자산을 담보로 빌려주지 않는다"(U6, K2)와 "대출자를 구제하지 않는다"(K3)의 대상이 아닙니다. 국가의 이익 창구 구실도 하기 때문입니다. 그래서 14번과 15번은 통과입니다. 우체국 은행은 무역 은행처럼 자산을 담보로 빌려주고, 재자본화 때 국고가 자기 몫 절반을 인수합니다 (4a N8, 5.2 그대로). U6·K2·K3가 말하는 국가는 국고 자신의 지갑과 국립은행입니다.
 
-**민간 자본시장 [사용자 2026-12-22].** 주식, 펀드, 공매도, 기업채권은 민간 자본시장입니다. 국가는 여느 보유자, 발행자, 매수자처럼 참여할 수 있지만 (우체국 은행 지분의 절반을 가진 국고, 국채) 시장의 주인은 아닙니다. 국가는 거기서 면허를 내주지 않고, 증거금을 맡지 않고, 수수료를 받지 않고, 빌려주지 않고, 조건을 정하지 않습니다. 기준 커밋의 코드와 대조한 결과입니다.
+**민간 자본시장 [사용자 2026-12-22].** 주식, 펀드, 공매도, 기업채권은 민간 자본시장입니다. 국가는 여느 보유자, 발행자, 매수자처럼 참여할 수 있지만 (우체국 은행 지분의 절반을 가진 국고, 국채) 시장의 주인은 아닙니다. 국가는 거기서 면허를 내주지 않고, 증거금을 맡지 않고, 수수료를 받지 않고, 빌려주지 않고, 조건을 정하지 않습니다. 국가가 거두는 것은 주식 거래에서 생긴 소득에 대한 소득세 하나뿐입니다 (아래 세금 문단). 기준 커밋의 코드와 대조한 결과입니다.
 
 - **작업 4와 5에서 바뀌는 것.** 지금은 공매도자의 증거금, 매도 대금, 면허 예금이 `NationalCustody`에 있고 면허 수수료가 `Account::BankReserve`로 갑니다 (`commands/securities.rs:350-371,439-464,525`). 강제 환매, 빌린 주식의 수수료, 공매도 주식의 배당도 국립 보관 계정을 읽습니다 (`agents/shorts.rs:157-173,257`, `agents/share_capital/companies.rs:161`). 이 전부를 민간은행 요구불 금고로 옮깁니다. 플레이어는 회사 없이도 쓸 수 있고 (4a D2), 수수료는 그 은행으로 갑니다. 증거금을 맡은 은행이 변경 B의 대출자입니다.
-- **바꿀 것이 없는 것.** 주식 거래에는 국가로 가는 세금도 수수료도 없습니다. 빌린 주식의 수수료는 빌려준 가계나 그룹으로 갑니다 (`agents/shorts.rs:260-272`). 기업채권은 발행 그룹이 갚고, 국가는 자기 채권의 발행자로만 나옵니다 (`agents/credit_system.rs:284-295`). 펀드는 민간은행의 것입니다. 증거금과 마진콜 수치는 대출자의 관행입니다 (K2).
-- **그대로 두고 이름만 적는 것 [Planner].** 회사가 있으면 플레이어의 배당, 이표, 지대가 국립 보관 계정으로 들어갑니다 (4a D4, `deposits::player_account_in`). 이것은 회사가 돈을 두는 곳이지 국가가 시장에서 맡는 역할이 아니고, 배당뿐 아니라 지대에도 걸리므로 4a의 일로 남깁니다.
+- **바꿀 것이 없는 것.** 주식 거래에는 국가로 가는 수수료가 없고, 거래 시점에 내는 세금도 없습니다 (소득세는 연 1회, 작업 6a). 빌린 주식의 수수료는 빌려준 가계나 그룹으로 갑니다 (`agents/shorts.rs:260-272`). 기업채권은 발행 그룹이 갚고, 국가는 자기 채권의 발행자로만 나옵니다 (`agents/credit_system.rs:284-295`). 펀드는 민간은행의 것입니다. 증거금과 마진콜 수치는 대출자의 관행입니다 (K2).
+- **작업 5a에서 바뀌는 것 (변경 C).** 회사가 있으면 플레이어의 배당, 이표, 지대가 선택 없이 국립 보관 계정으로 들어갑니다 (4a D4, `deposits::player_account_in`).
 
 작업 8에서 이 원칙을 DEC-152와 `SYS_BANKING.md`에 적습니다.
+
+**변경 C [사용자 2026-12-22: 플레이어가 거래 은행을 고름].** 4a D4는 회사가 생기는 순간 그 국가에서 생기는 플레이어의 소득을 국립 보관 계정으로 보냅니다. 이 패키지부터는 플레이어가 국가별로 국립은행 보관 계정과 두 민간은행 가운데서 고릅니다 (`SetMainBank`). 국립은행은 계속 집단 행위자만 상대하므로 (4a 5.1 **[User]**) 국립 보관 계정은 회사가 있을 때만 고를 수 있습니다. 이 선택은 배당, 이표, 지대가 들어갈 곳을 정할 뿐이고 이미 넣어 둔 예금을 옮기지는 않습니다.
+
+**주식 소득세 [사용자 2026-12-22].** 자본시장에서 국가가 거두는 것은 주식 거래에서 생긴 소득에 대한 소득세 하나이고, 국영시설의 거래는 면제입니다. 아래는 이 계획의 해석이며 **[Planner]** 작업 6a에서 만듭니다.
+
+- 소득은 실현 차익입니다. 매도 대금에서 판 주식의 평균 취득가를 뺀 값이고, 공매도는 매도 대금에서 환매 비용을 뺀 값입니다. 같은 해, 같은 국가의 손실은 이익과 상계합니다. 순손실은 다음 해로 넘기지 않습니다. 대주 수수료와 이자는 빼지 않습니다. 회사의 이자를 빼지 않는 것과 같습니다 (DEC-107).
+- 새 납세자는 플레이어입니다. 시설 주식, 원정대 주식, 은행 주식, 공매도가 대상이고 세율은 `tax.household_permille`입니다. 주식은 개인 보유분이기 때문입니다 (사용자 2026-12-22). 새 설정 키는 없습니다.
+- 연 1회 소득세(`agents/income_tax.rs`) 때 주식의 국가별로 거두며, 귀족을 거치지 않고(`nobles::collect_tax`를 쓰지 않음) 국가(`Account::BankReserve(nation)`)로만 갑니다. 국가가 징수한다는 사용자의 말을 따랐습니다. 그 국가의 거래 계좌에서 먼저 내고 그다음 그 대륙의 동전에서 내며, 있는 만큼만 냅니다. 가계의 규칙과 같습니다.
+- 바뀌지 않는 것: NPC 가계는 받은 돈 전체에 연 소득세를 냅니다. 주식 매도 대금과 배당이 거기 들어 있습니다 (`HouseholdCash::year_income`). 펀드는 스스로 내지 않고 이익이 수익증권 보유자에게 갑니다. 자기 시설의 주식을 상장하거나 되사는 그룹은 자본을 옮기는 것이지 이익을 내는 것이 아닙니다 (DEC-107). 국고는 납세자가 아니고, 국영시설은 거래할 주식이 없습니다 (`commands/securities.rs:68`, `agents/credit_system.rs:413`). 그래서 면제는 지금 코드가 필요 없고, 작업 6a의 테스트로 고정합니다.
+- 여기서 과세하지 않고 이름만 적는 것: 플레이어의 배당 (아래 사용자 결정 사항), 펀드 수익증권의 차익.
 
 다른 경로는 위반이 없습니다.
 
@@ -112,6 +122,8 @@ R1은 `reports/프리드먼 통화주의 정책 정리.md`, R2는 `reports/통�
 | `src/views.rs`, `src/views/private_banks.rs`, `tests/web_fixtures.rs`, `web/src/sim/types.ts` | 뷰와 브리지 | 7 |
 | `tests/stock_market.rs` (신규), `tests/main.rs`, `tests/common/banks.rs`, `tests/private_banks_long.rs`, 그리고 `systems_securities`, `private_banks_margin`, `player_commands_b`, `share_capital`, `private_banks_term`, `reject_reasons`, `serde_roundtrip`, `build`, `agents_society`, `world_module`, `old_save`의 테스트 | 새 테스트와 고쳐 쓴 테스트 | 전체 |
 | `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md` | DEC-152와 수정된 결정들 | 8 |
+| `src/agents/private_banks/deposits.rs`, `src/agents/private_banks/mod.rs`, `src/commands/private_bank.rs` | 플레이어의 거래 은행 (변경 C) | 5a |
+| `src/agents/share_income.rs` (신규), `src/agents/income_tax.rs` | 플레이어 보유분의 취득가와 차익에 대한 연 소득세 | 6a |
 
 ### 실행 계획 6절의 공유 파일
 
@@ -333,6 +345,36 @@ pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: Lend
 
 **통과 기준:** 5단계 통과. `grep -n "BankReserve\|NationalCustody" src/agents/shorts.rs src/commands/securities.rs`의 출력이 없고, `src/agents/share_capital/companies.rs`의 `pay_for_short`에도 둘 다 나오지 않습니다.
 
+### 작업 5a: 플레이어의 거래 은행 (변경 C)
+
+**파일:**
+- 수정: `src/agents/private_banks/mod.rs:41,210,262-274` (`player_main_bank`와 그 검사), `src/agents/private_banks/deposits.rs:159-169` (`player_account_in`), `src/commands/private_bank.rs` (`SetMainBank`), `src/views/private_banks.rs:362`
+- 테스트: `tests/stock_market.rs`, 그리고 D4에 따라 국립 보관 계정을 기대하는 모든 테스트
+
+**인터페이스 — 내놓는 것:**
+
+```rust
+/// In `player_main_bank`: the player's dealing bank in this nation is the national bank's custody.
+pub const MAIN_NATIONAL: i32 = -2;
+```
+
+규칙:
+
+- `player_main_bank[nation]`은 민간은행의 그룹, `MAIN_NATIONAL`, 또는 없음을 뜻하는 -1을 담습니다. 기본값은 계속 우체국 은행이고, 회사를 세운다고 저절로 바뀌지 않습니다.
+- `player_account_in`: 민간은행이면 회사 유무와 상관없이 그 금고입니다. `MAIN_NATIONAL`이면 회사가 있을 때 `NationalCustody(nation)`, 없을 때 우체국 은행의 금고입니다. -1이면 지갑입니다.
+- `SetMainBank`는 플레이어에게 회사가 있을 때만 `MAIN_NATIONAL`을 받고, 없으면 "The national bank serves only a company."로 거절합니다.
+- 저장된 `player_main_bank`의 검사가 `MAIN_NATIONAL`을 받아들입니다. 섹션 버전은 바뀌지 않습니다. 이 패키지가 이미 옛 저장을 거절합니다.
+
+- [ ] **1단계: 실패하는 테스트:**
+  - `with_a_company_the_player_chooses_where_income_lands`: 회사가 있고 주거래가 무역 은행이면 배당이 무역 은행에 대한 플레이어의 청구권을 늘리고 `NationalCustody(nation)`은 그대로입니다. `MAIN_NATIONAL`이면 보관 계정이 늘어납니다.
+  - `national_custody_as_main_needs_a_company`.
+  - `main_national_without_a_company_pays_into_the_postal_bank`.
+- [ ] **2단계:** 돌립니다. 실패.
+- [ ] **3단계:** 상수, `player_account_in`, `SetMainBank`, 검사, 뷰.
+- [ ] **4단계:** `-E 'test(/^(stock_market|private_banks\w*|bank_commands|share_capital|player_commands_b)::/)'`.
+
+**통과 기준:** 4단계 통과.
+
 ### 작업 6: 펀드의 공매도
 
 **파일:**
@@ -368,6 +410,55 @@ S3가 말하지 않는 곳의 규칙 **[Planner]**:
 - [ ] **5단계:** `-E 'test(/^(stock_market|private_banks_fund|share_capital|systems_securities|serde_roundtrip)::/)'`.
 
 **통과 기준:** 5단계 통과. 패키지에서 가장 큰 작업입니다. 한 번에 검토할 수 없으면 빌더가 3단계 뒤에서 표 변경과 펀드 규칙으로 나눕니다.
+
+### 작업 6a: 주식 소득세
+
+**파일:**
+- 생성: `src/agents/share_income.rs` (그리고 `src/agents/mod.rs`의 `mod` 줄)
+- 수정: `src/agents/income_tax.rs` (`execute`), 플레이어의 매수·매도·공매도·환매·상각·주식 수 변경 경로 (`src/commands/securities.rs`, `src/agents/shorts.rs`, `src/agents/share_capital/`, `src/agents/ventures.rs`, `src/agents/private_banks/shares.rs`), `src/views.rs`
+- 테스트: `tests/stock_market.rs`, `tests/serde_roundtrip.rs`
+
+**인터페이스:**
+- 쓰는 것: `player_account_in` (작업 5a), `seller`가 있는 `ShortTable` (작업 6).
+- 내놓는 것: `ShareIncome`, 새 저장 섹션 `agents.share_income` 버전 1. 플레이어의 보유 하나에 행 하나(`kind`, `asset`, `cost`)와 국가별 `year_gain`.
+
+```rust
+/// A holding of the player's that has a cost: shares held, or shares sold short.
+pub enum Holding { Facility(i32), Venture(i32), Bank(i32), ShortFacility(i32), ShortVenture(i32) }
+
+impl ShareIncome {
+    /// Adds `coins` to the cost of a holding (for a short: to the proceeds of its sale).
+    pub fn opened(&mut self, held: Holding, coins: i64);
+    /// Closes `part` of `whole` of a holding for `coins` and adds the gain to `year_gain[nation]`:
+    /// coins less the cost of that part (for a short: the proceeds of that part less coins).
+    pub fn closed(&mut self, held: Holding, part: i64, whole: i64, coins: i64, nation: i32) -> i64;
+}
+
+/// The year's tax on the player's share income in `nation`; clears its `year_gain`. Returns what was paid.
+pub(crate) fn collect_share_income(world: &mut WorldState, r: Refs, config: &SimulationConfig, nation: i32) -> i64;
+```
+
+규칙은 위 "주식 소득세" 문단을 따릅니다. 덧붙여:
+
+- 플레이어가 동전을 내고 주식을 받는 모든 경로가 `opened`를 부릅니다 (매수, 유상증자, 신주인수권 행사). 동전을 받고 주식을 내놓는 모든 경로가 `closed`를 부릅니다 (매도, 그룹의 자사주 매입, 잔여재산이 나오는 상각, 4a K9a). 주식 수 변경(4a K7)은 취득가를 그대로 둡니다. 단주를 동전으로 정산하면 그 부분의 `closed`입니다.
+- 국가는 시설의 국가, 원정대는 출항 항구의 국가, 은행은 그 은행의 국가입니다.
+- `collect_share_income`은 연 소득세 때 모든 국가에 대해 돕니다. `year_gain[nation]`이 양수면 그 `tax.household_permille`을 `TransferKind::Tax`로 `Account::BankReserve(nation)`에 냅니다. 그 국가의 거래 계좌에서 먼저, 그다음 그 대륙의 동전에서, 있는 만큼만 냅니다. 그 뒤 `year_gain[nation] = 0`.
+- 뷰는 국가별로 올해 지금까지의 차익과 그에 따른 세금을 줍니다.
+
+- [ ] **1단계: 실패하는 테스트:**
+  - `gain_on_a_sale_is_taxed_at_the_year_end`: 플레이어가 10주를 1,000에 사고 4주를 600에 팝니다. `year_gain[nation]`은 200입니다. 연 소득세 때 `Account::BankReserve(nation)`이 `tax_household.mul_int(200)`만큼 늘고, 어느 귀족 계정도 변하지 않으며, `year_gain[nation]`은 0이 됩니다. `assert_conserved`.
+  - `a_loss_offsets_a_gain_of_the_same_year_and_nation`, `a_net_loss_pays_nothing_and_is_not_carried`.
+  - `a_short_bought_back_lower_is_a_gain`: 900에 팔고 700에 되사면 차익 200.
+  - `nothing_reaches_the_state_at_the_trade_itself`: 같은 해 안의 매수와 매도 전후로 `Account::BankReserve`가 같습니다.
+  - `the_tax_takes_only_the_coins_there_are`.
+  - `state_holders_pay_none`: `HOLDER_TREASURY`의 보유분과 `state_owned` 시설은 어떤 과세 기준에도 더해지지 않습니다.
+  - `a_save_in_mid_year_keeps_the_gain` (`tests/serde_roundtrip.rs`).
+- [ ] **2단계:** 돌립니다. 실패.
+- [ ] **3단계:** `ShareIncome`과 저장, 모든 경로의 호출.
+- [ ] **4단계:** `income_tax.rs`의 `collect_share_income`, 뷰.
+- [ ] **5단계:** `-E 'test(/^(stock_market|systems_securities|share_capital|serde_roundtrip|private_banks\w*)::/)'`, 그리고 `income_tax`의 단위 테스트.
+
+**통과 기준:** 5단계 통과.
 
 ### 작업 7: 뷰와 브리지
 
@@ -431,7 +522,7 @@ pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
 - [ ] **3단계:** 통과시킵니다. 구제 경로가 드러나면 멈추고 보고합니다. 그것은 수정이 아니라 규칙 질문입니다.
 - [ ] **4단계:** 이 패키지가 바꾼 바이트 고정값(키가 바뀌었으면 `TURN0_KEYS`, 섹션 고정값)을 갱신하고 보고서에 적습니다. 도구가 0턴에서 받아 주면 `fes-golden record --fixtures fixtures --runs --until 0`으로 0턴의 시작 저장과 세계 해시를 다시 기록합니다. 아니면 `build_matches_turn0_world_hash`를 작업 9를 기다리는 것으로 보고서에 적습니다.
 - [ ] **5단계:** 실행 계획 1절의 패키지 게이트. 모듈 필터에 `stock_market\w*`를 더하고 긴 테스트는 뺍니다. 그다음 웹 게이트.
-- [ ] **6단계:** 문서: DEC-152가 U1-U9와 변경 A·B를 결정으로 기록하고, 준국영기업은 U6와 K3의 대상이 아니라는 사용자 결정, 그리고 주식·펀드·공매도·기업채권은 민간 자본시장이며 국가는 참여할 수 있어도 주인이 아니라는 사용자 결정도 함께 적습니다. DEC-133에는 증거금, 예금, 수수료가 민간은행에 있다는 수정도 넣습니다. DEC-129, 130, 131, 132, 133, 134, 145는 설계 5절의 수정을 받고, DEC-145는 4a 5.1의 수정도 받습니다. `SYS_BANKING.md`와 `02_Data_Formats.md`가 따라갑니다 (섹션 버전 셋, 설정 키 둘, 명령 필드).
+- [ ] **6단계:** 문서: DEC-152가 U1-U9와 변경 A·B를 결정으로 기록하고, 준국영기업은 U6와 K3의 대상이 아니라는 사용자 결정, 그리고 주식·펀드·공매도·기업채권은 민간 자본시장이며 국가는 참여할 수 있어도 주인이 아니라는 사용자 결정도 함께 적습니다. DEC-133에는 증거금, 예금, 수수료가 민간은행에 있다는 수정도 넣습니다. 4a D4에는 변경 C를, DEC-107에는 주식 소득에 대한 줄을 넣습니다. DEC-129, 130, 131, 132, 133, 134, 145는 설계 5절의 수정을 받고, DEC-145는 4a 5.1의 수정도 받습니다. `SYS_BANKING.md`와 `02_Data_Formats.md`가 따라갑니다 (섹션 버전 셋, 설정 키 둘, 명령 필드).
 - [ ] **7단계:** 경로를 지정해 커밋하고 게이트 결과 줄과 함께 보고서를 씁니다.
 
 **통과 기준:** 5단계의 결과 줄이 보고서에 있고 알려진 목록 외에 실패가 없으며, `reserve_coins_and_shares_hold_for_a_quarter`가 새 단언과 함께 통과합니다.
@@ -474,9 +565,14 @@ pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
 6. **4번과 함께 정리됨.** 면허 예금은 그 대륙 민간은행의 자유 요구불예금입니다.
 7. **정리됨 (기술 사항).** 주식시장의 `MarketHeated`와 `MarketBurst`는 대륙 노드를 가리킵니다. 노드 표에 대륙 노드가 있습니다 (`level_start(WorldLevel::Continent)`).
 
+## 사용자 결정 사항 (2026-12-22)
+
+1. **"민간 금융은 이자를 주지만 뱅크런 위험이 있다."** 4a는 뱅크런을 없앴습니다. 민간은행 요구불예금은 이자가 없고, 대출에 쓰이지 않으며, 잃을 수 없습니다 (D1, E1. DEC-144 1항의 완전 지급준비. 뱅크런은 4a가 피하려는 것으로 적혀 있습니다). 이자와 위험은 정기예금에 있고 (예금자가 손실을 비례해 부담, T4 **[User]**, T5) 펀드 수익증권에도 있습니다. 이 계획은 사용자의 말을 그 뜻으로 받아들였습니다. 변경 C는 거래 은행 선택만 만들고 뱅크런은 만들지 않습니다. 민간 요구불예금에 뱅크런을 되살리려면 DEC-144와 4a가 바뀌어야 하며 이 패키지 밖입니다.
+2. **플레이어의 배당.** 작업 6a의 세금은 실현 차익만 거둡니다. 가계는 이미 배당에 소득세를 내지만 플레이어는 지금처럼 내지 않습니다. 넣으려면 한 줄입니다: `pay_player(.., TransferKind::Dividend)`가 `year_gain`에 더합니다.
+
 ## 이 패키지에 없는 것
 
-화면 (Codex, 클라이언트 계획). 밸런싱. 호가창, NPC의 대륙 간 거래, 자산 가격과 함께 오르는 자본 수요, 준화폐 규칙 (설계 8절).
+화면 (Codex, 클라이언트 계획). 밸런싱. 호가창, NPC의 대륙 간 거래, 자산 가격과 함께 오르는 자본 수요, 준화폐 규칙 (설계 8절). 국립은행에 맡긴 돈으로 읽는 국가 신뢰도 (사용자 2026-12-22): 지금 재정 신용은 해마다 따로 목표가 있고 (4c V2, V3) 주화 신뢰도는 주화의 이력만 따릅니다 (4m C2). 따라서 4c의 수정이며, 4c를 만들기 전에 설계해야 합니다.
 
 ## 자체 검토
 

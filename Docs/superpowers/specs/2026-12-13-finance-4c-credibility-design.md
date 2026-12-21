@@ -1,9 +1,10 @@
 # Plan 4c: Credibility, Debasement, Hoarding and Recoinage — Design
 
 Status: approved by the user, 2026-12-13. Amended the same day by Plan 4m (`2026-12-13-finance-4m-precious-metals-design.md`, rules C1–C4): a coin is worth its metal, coin credibility follows the debasement record, a nation sells metal before it borrows for an emergency, and an emergency brings debasement sooner. The amended rules are V2–V5, S3, X3, D1 and D3. After Codex's re-review of 2026-12-13 the floor of coin credibility became a number of its own (V2, **[User 12-13c]**), and X3, S3b and D0 say from when receipts, trust and an emergency count. After Codex's third review the user decided (**[User 12-13d]**) that coins from an emergency sale are plain wallet money, so X3 has four sources and X3a offers for the next bill. Revised once more that day after Codex's review of Plan 4m: the floor of coin credibility (V2, decided by the user), bullion on offer (X3a, D1a), and the metal a debased mint and a recoinage really spend (D2, R3).
+Amended 2026-12-22, **draft for the user's review**: section 5.1b adds a third figure per nation, national credibility, read from what private collective actors entrust to the national bank. The user decided that day that it is a figure of its own that acts on the bond spread, and that it falls when money goes to the private banks (**[User 12-22]**); the rules marked **[Proposal]** in 5.1b wait for the user's approval. The amendment touches V1 (a third figure), V5 (the spread), D0, 5.7 and sections 2, 4 and 6 to 9, and it lifts 4a D3 for groups. Nothing of it is built.
 Base decision: DEC-144 items 5 to 9. Comes after Plan 4m, which comes after Plan 4b (`2026-12-13-finance-4b-coinage-design.md`), which comes after 4a.
 
-Marks: **[User]** decided by the user in the 2026-12-13 dialogue. **[Proposal]** the Planner's rule, which the user may change. **[Builder]** left to the builder. **[Draft]** a number that changes only with the user's approval after measurement.
+Marks: **[User]** decided by the user in the 2026-12-13 dialogue. **[Proposal]** the Planner's rule, which the user may change. **[Builder]** left to the builder. **[Draft]** a number that changes only with the user's approval after measurement. **[User 12-22]** decided by the user on 2026-12-22 (5.1b).
 
 ## 1. Intent
 
@@ -19,17 +20,20 @@ Goals
 - Coins are conserved every turn, hoards included.
 - The player can buy, hold and sell good coin, and it keeps its metal value through a debasement.
 - A nation comes under fiscal pressure for a reason the player can read: an emergency (war or disaster) that it must pay for.
+- (2026-12-22) What private collective actors entrust to a nation's national bank is published as that nation's credibility and lowers what its debt costs.
 
 Non-goals
 - Prices or wallets per nation. **[User]** Coins pass at face value: one coin is one unit in every wallet (the "face-value" approach).
 - Lobbying on debasement or recoinage. **[User]** The player observes, reacts and hoards.
 - Tagging ordinary wallets by issuer (DEC-144).
 - Web screens: the UI plan shared with 4a and 4b.
+- (2026-12-22) Any use of custody coins by the state, in an emergency or otherwise, and any command by which a state sets or defends its national credibility. Custody stays fully held (4a F2).
 
 Anti-goals
 - A debasement that pays nothing, or one that costs nothing.
 - A recoinage that takes coins out of anyone's wallet.
 - Credibility that recovers as fast as it falls.
+- (2026-12-22) A national credibility that one deposit of the player can set.
 
 ## 3. Constraints
 
@@ -45,6 +49,18 @@ Anti-goals
 2. Value sum. The path counts coins by value, so a debased coin is worth less the moment it is struck. The path is never crossed, but a debasement pays nothing, so it would never happen. Not chosen.
 3. Prices per nation. The debaser alone gets the inflation. It overturns DEC-144 and Plan 3's currency structure. Not chosen.
 
+For the amendment of 2026-12-22 (5.1b), where what is entrusted to the national bank goes:
+
+1. **A third figure that acts on the bond spread (chosen) [User 12-22].** Coin credibility and fiscal credit keep the rules the user gave them (V1: the coin's record only; debt, deficits and missed payments only). National credibility is read from custody, is published, and lowers the spread a nation pays on its bonds. The state gains no tool.
+2. A third figure that is only published. Nothing else changes; an effect would be chosen after the measurement report. Not chosen.
+3. Custody as a term of fiscal credit's target. No new figure, but V1's "debt, deficits and missed payments only" would go. Not chosen.
+
+How it is measured:
+
+1. **The share of all the money the actors could place (chosen) [User 12-22].** Custody over custody, time deposits and spare money. The private banks and the state compete for trust: a year of good private returns lowers the figure, private losses raise it.
+2. The share of the money kept out of risk only. It would not move with private returns; it would follow the state's fiscal record alone and be fiscal credit under another name. Not chosen.
+3. **[Proposal]** The level of custody and its change over the year were set aside by the Planner: a level grows with the nation's size and with the coin path, so nations and years cannot be compared; a reading at the year's end can be met by a deposit made that week.
+
 ## 5. Rules
 
 ### 5.1 Fiscal pressure, coin credibility and fiscal credit
@@ -59,6 +75,7 @@ Design review of 2026-12-13 **[User]**: with those rules alone nothing ever pres
 - V1 **[User]** Each nation has two separate figures (design review of 2026-12-13; Spain defaulted many times while its silver coin stayed the world's standard, and Venice stopped interest on its debt while its gold coin kept its content):
   - **coin credibility**: trust in its coin. A base from 0 to 1.0 and a bonus from 0 to 0.1, starting at 1.0 and 0. It follows the coin's record only.
   - **fiscal credit**: trust in its debt. One figure from 0 to 1.0, starting at 1.0. It follows debt, deficits and missed payments only.
+  - (2026-12-22, **[User 12-22]**) A third figure, **national credibility**, is added by 5.1b. The two above keep their rules and read nothing of custody.
 - V2 **[Proposal]** Each new year a target is computed for fiscal credit; the coin credibility base moves by the coin's record.
   - (4m C2) The coin credibility base has no target. A debasement lowers it at once by `credibility.debase_fall_permille` (200 **[Draft]**). Each year that did not begin with a debasement raises it by `credibility.rise_permille`, up to 1.0. **[User 12-13c]** It never falls below `credibility.coin_floor_permille` (400 **[Draft]**, 0.4), a number of its own: a coin keeps some trust for its metal. Its first value was taken from the lowest fineness ÷ the standard fineness; the two keys are independent, so with a floor of 300 and a lowest fineness of 400 the base may fall to 300. (In the Great Debasement of 1544–51 English silver fell from 92.5% to 25% fine and the coin still passed. The Planner found no source for a stated floor on trust; the rule is the Planner's reading of the user's instruction to follow real cases.)
   - Target of fiscal credit = fiscal score = 1 − ½ × debt ratio − ½ × (deficit years in a row, at most 4, ÷ 4). In whole permille: 1000 − ⌊debt ratio ÷ 2⌋ − 125 × deficit years, the halving rounded down on its own.
@@ -68,7 +85,7 @@ Design review of 2026-12-13 **[User]**: with those rules alone nothing ever pres
 - V4 Clean record: each year in a row with the coin credibility base at 1.0 and no debasement adds `credibility.bonus_step_permille` (5 **[Draft]**) to the bonus, up to 0.1. A debasement sets the bonus to 0 at once and lowers the base (V2). Debt and deficits do not touch it.
 - V5 What they do:
   - (4m C2) a coin's value = fineness ÷ standard fineness × (1 + its issuer's clean-record bonus) (the value function of 4b L5). A coin is worth its metal; coin credibility is not in the value. The value decides the standard coin (5.2). Coin credibility acts on the trust in a continent's money and so on the exchange rate (S3b, S4);
-  - every outstanding state bond of the nation accrues interest at the config rate plus a spread, in points of yearly rate: (1 − fiscal credit) × `credibility.bond_spread_permille` (100 **[Draft]**, so 5 points at fiscal credit 0.5). The nation's wallet pays it, as it pays the rate today.
+  - every outstanding state bond of the nation accrues interest at the config rate plus a spread, in points of yearly rate: (1 − fiscal credit) × `credibility.bond_spread_permille` (100 **[Draft]**, so 5 points at fiscal credit 0.5). The nation's wallet pays it, as it pays the rate today. (2026-12-22) National credibility lowers this spread by E7.
 - V6 So a nation deep in debt that never debased keeps a full-value coin and pays dear for its loans; a nation that debased and has no debt borrows cheaply and has a poor coin.
 
 ### 5.1a Emergency spending
@@ -80,6 +97,35 @@ Design review of 2026-12-13 **[User]**: with those rules alone nothing ever pres
 - X4 The bond sale of X3 is a second reason to sell beside the towns' wage shortfall. It is blocked as that one is: by a credit crunch and while the nation is behind on payments. Then the bill goes straight to the wallet below its target.
 - X5 The start and the end of an emergency each publish an event with the nation and the kind.
 - X6 So the chain is: emergency, excess gone, debt up to its limit, wallet under target (deficit years, V0), debasement (D1). A nation with a full wallet and little debt comes through an emergency without debasing.
+
+### 5.1b National credibility: what is entrusted to the national bank
+
+Added 2026-12-22. The user's word: "국가는 민간의 신뢰로 쌓인 국립은행 계정이 곧 국가 신뢰성을 의미하게 할 것임" (the state lets the accounts that private trust has built up at its national bank stand for its credibility). The same day the user decided that the player chooses a dealing bank per nation: a private bank, which pays interest and carries risk, or the national bank, which keeps the principal (stock market plan `2026-12-21-unified-stock-market.md`, Change C).
+
+What the code gives (checked at `claude/plan4a-impl` 03e9d9ca and at c3207f11): national custody holds the player's deposit and nothing else. `BankState::validate_custody` (`agents/banks.rs`) refuses a state in which the coins in custody differ from `player_deposit`, and no NPC pays into `Account::NationalCustody`. NPC groups place their spare money in 52-week deposits only (`bond_desk::depositors`, `term::npc_deposits`; 4a T8). So a figure read from custody today would be one person's deposit, and 0 in every nation where the player keeps none. 4a 5.1 **[User]** already gives collective actors a custody deposit at the national bank; 4a D3 **[Proposal]** left it out for NPCs because it changed nothing then.
+
+- E1 **[User 12-22]** Each nation has a third figure beside the two of V1: **national credibility**, from 0 to 1.0. It is the share of the money they could place that private collective actors keep in custody at its national bank (E5). It is a figure of its own; coin credibility and fiscal credit keep their rules and read nothing of custody. It acts on the bond spread (E7). It falls when money goes to the private banks and rises when it comes back.
+- E2 **[Proposal]** Who entrusts. This lifts 4a D3 for groups. An NPC group that places time deposits under 4a T8 (today's `group_buys`), a state enterprise left out, may hold a custody deposit at the national bank of its home nation and at no other. Households and individuals hold none (4a 5.1 **[User]**). A private bank holds none. A state enterprise holds none: its money is the state's and shows no private trust. The player's company holds custody as 4a and the stock market plan give it (its own deposits, and its income when the national bank is its dealing bank). National custody then has many holders; 4a F2 holds for it as written, with a claim per holder, and the test that custody equals the player's deposit becomes "equals the sum of its holders' claims".
+- E3 **[Proposal]** A group's choice follows the two things the user named for the player: interest with risk, or the principal kept. For each nation a **custody share** is fixed at the new year and holds for the year: 1 − net private yield ÷ `custody.full_yield_permille` (80 **[Draft]**: 8 points of yearly rate, the net yield at which a group places everything with the private banks), not below 0 and not above 1. Net private yield = the higher of the 52-week rates the nation's two banks advertise at the new year (4a T8), less the loss rate of the year just ended: the principal written off time deposits at the nation's banks (4a T4) ÷ the principal they held on average; 0 when they held none. In a week in which the nation is behind on a state bond payment (`state_behind`, V2a) its custody share is 0: the treasury that misses a payment shares one wallet with the bank (4a 5.1). A debasement does not move the custody share: a custody claim is a number of coins, and coins pass at face value (**[User]**, section 2). A deficit short of a missed payment does not move it either; that is fiscal credit's.
+- E4 **[Proposal]** Each week, before its placing of time deposits (4a T8), a group that may entrust (E2) moves its custody toward a target. Its spare money is the amount above its keep level that T8 uses today (`bond_group_keep_times` × its start cash). Its placeable money = its custody + the principal of its open time deposits at the nation's banks + its spare money. Target = custody share × placeable money.
+  - Under the target: it pays in the difference, at most the amount T8 would place that week; what is left of that amount goes into time deposits as today.
+  - Over the target: it takes the difference out at once; the coins are spare money again and T8 places them at its weekly pace. While the nation is behind on its debt the target is 0, and it takes out `custody.flight_permille` (250 **[Draft]**) of its custody a week instead.
+  - With its cash under its keep level it first takes out as much as it is short.
+  So custody builds at the pace of T8 and leaves fast, as trust does (DEC-144 item 5). Time deposits cannot be withdrawn early (4a T7), so money returns from them only as they mature. Moves are journal transfers between the group and `Account::NationalCustody(nation)`; no coin is created. Custody stays in the published money total as today, so a move into it changes no price by itself; it takes money away from lending, as H2 does.
+- E5 **[Proposal]** The figure. Each week the **entrusted share** of a nation = the custody counted ÷ the placeable money counted, over the groups of E2 and the player's company (E6); 0 when nothing is counted. National credibility for a year = the plain average of the weekly entrusted shares of the year just ended, taken with the year-end measures (V0, V2) and held for the whole year. It is the share itself, with no target and no step limit: the accounts are the figure. It starts at 0, because nothing is entrusted when the world starts, and at 0 the rules are 4c as approved (E7).
+- E6 **[Proposal]** The player. The player's company is one collective actor among the others. It adds to a nation's count its custody there, to the custody and to the placeable money alike, at most as much as the placeable money of that nation's largest counted NPC group; what is above that is left out. Without the player's custody the figure is what the groups alone give: the player can add to it and can never push it under that. Three things keep one deposit from moving it cheaply: the figure is a yearly average, so a deposit counts by the weeks it stays (one week moves it by a 52nd); the cap, so the player weighs no more than the largest firm; and custody pays nothing (4a 5.1), so holding the figure up costs the yield given up on those coins for as long as they stay. A higher figure pays the player nothing directly: it lowers the spread on that nation's bonds, the player's own included. A player who controls a trade bank moves its advertised rate within the bounds of 4a O4 and through it the custody share; that is the competition between private finance and the state, it is bounded by those bounds, and the measurement report shows its size.
+- E7 **[User 12-22]** it acts on the bond spread. **[Proposal]** the form. This amends V5: the spread = (1 − fiscal credit) × `credibility.bond_spread_permille` × (1 − national credibility × `custody.spread_relief_permille` ÷ 1000), with a relief of 500 **[Draft]**, so full national credibility halves the spread and a figure of 0.4 turns 5 points into 4. National credibility alone never raises a spread and never makes it negative; a nation with fiscal credit 1.0 pays no spread whatever its figure, so V6 stands. The state gets no tool from it: the figure is set by what private actors do with their own coins.
+- E8 **[Proposal]** Order. D0 gains two steps after V3 and V4: national credibility takes the average of the year just ended (E5), then the custody share of the new year is fixed (E3). The spread uses the new figure from the first week of the year. X3 is unchanged: custody is no source of an emergency bill, and the state never spends or lends it (4a F2, D1).
+- E9 What is not added: an article kind for the newspaper (the figure is a yearly statistic, not an event), custody for households, custody at another nation's bank, a guarantee of the metal of a custody claim, and a rule by which coin credibility or fiscal credit reads custody.
+
+Cases behind 5.1b, looked up on 2026-12-22. They are models for the rules, not claims about the game world.
+
+| Case | What happened | Rule it supports |
+|---|---|---|
+| Bank of Amsterdam (1609–1795) | A public bank that held merchants' coin; its bank money passed at a premium over coin (the agio) while it was trusted. From the 1780s it lent heavily to the East India Company, which could not repay; the bank florin weakened from 1783, came under acute pressure in 1790 and the bank fell in 1795. | E1: deposits at the public bank as the sign of public credit. E8: custody that is lent ends the trust |
+| The seizure of the Tower mint, England, 1640 | Charles I, short of money, took the bullion that merchants and goldsmiths had lodged in the Tower. It was repaid, but only after the merchants and goldsmiths had lost faith in the crown as a keeper of their coin. | E3: a treasury in arrears empties its vault of private money |
+
+Sources: Quinn and Roberds, "Death of a Reserve Currency" (Federal Reserve Bank of Atlanta working paper 2014-17); Bolt, Frost, Shin and Wierts (DNB working paper 764); for 1640, British History Online, "London, Book 1, Ch. 11: Charles I", and popular histories. The amount seized in 1640 differs between sources (about £130,000 to £200,000) and no scholarly source was read for it. All of these were found by a web search and read through its summaries, not in full. The reports in `reports/` give the reason for the full holding of custody (Friedman 1948: "the 100 per cent reserve proposal, thereby separating the depositary from the lending function"); they say nothing on deposits as a measure of a state's credit, so E1 rests on the user's word and E3 to E7 are the Planner's.
 
 ### 5.2 Standard coin and the continent's money
 
@@ -93,7 +139,7 @@ Design review of 2026-12-13 **[User]**: with those rules alone nothing ever pres
 
 ### 5.3 Debasement
 
-- D0 Order at the new year, after the year-end measures of V0 and V2 are taken: the emergency draw (X1); coin credibility and fiscal credit (V3, V4); the debasement decision (D1); recoinage (5.5); standard minting (4b); reminting (D3); standard coin, quality, premiums and the risk mark-up (S3a, H5). An emergency drawn here suspends purchases of metal from the next week and sends its first bill that week. A debasement lowers the coin base in its own step, before that year's reminting pays its gain. An emergency whose last bill falls in the first week of a year still counts as running at that new year. **[User 12-13e]** The debasement decision of the new year at which an emergency is drawn uses D1, not D1a.
+- D0 Order at the new year, after the year-end measures of V0 and V2 are taken: the emergency draw (X1); coin credibility and fiscal credit (V3, V4); the debasement decision (D1); recoinage (5.5); standard minting (4b); reminting (D3); standard coin, quality, premiums and the risk mark-up (S3a, H5). An emergency drawn here suspends purchases of metal from the next week and sends its first bill that week. A debasement lowers the coin base in its own step, before that year's reminting pays its gain. An emergency whose last bill falls in the first week of a year still counts as running at that new year. **[User 12-13e]** The debasement decision of the new year at which an emergency is drawn uses D1, not D1a. (2026-12-22) After V3 and V4 national credibility is taken and the custody share fixed (E8).
 - D1 A nation decides for itself. **[Proposal]** It lowers its fineness by one step (`coinage.debase_step_permille`, 100 **[Draft]**) when it has had `coinage.debase_deficit_years` (2 **[Draft]**) deficit years in a row, and its debt ratio is 0.9 or more. Under a configuration with a debt limit of 0, the last deficit year must be deep (V0) instead. Never below `coinage.min_fineness_permille` (400 **[Draft]**).
 - D1a (4m C3) While the nation is in an emergency one deficit year is enough and the debt ratio needed is `coinage.debase_emergency_debt_permille` (500 **[Draft]**), but only when its bullion, what it has on offer included, is worth at par less than one week's bill: a nation with metal to sell does not debase. **[User 12-13e]** This holds from the first new year after the draw: at the new year of the draw itself the nation decides by D1, so the emergency rule first decides at the next new year, when 51 bills have fallen due and the 52nd is still to come. An emergency of 3 years gives three such new years.
 - D2 From then on the nation mints at the new fineness. Its share of the year's room (4b C1–C2) is unchanged in coins; it may spend metal worth share × fineness ÷ standard, rounded down, chosen by 4b C3 in whole units, and it issues only the coins that metal backs: the value of the metal chosen × standard ÷ fineness, rounded down, never more than the share. Room it cannot fill this way stays unminted. This applies only in years with room (D5).
@@ -137,13 +183,14 @@ Design review of 2026-12-13 **[User]**: with those rules alone nothing ever pres
 ### 5.7 Unchanged
 
 - k, the path and the split of room (4b); how metal reaches the bullion reserve (4m).
-- Full reserve and everything in 4a. Exchange only at an international bank.
+- Full reserve and everything in 4a, apart from D3, which 5.1b lifts for groups (E2). Exchange only at an international bank.
 - There is no lobby or command on debasement or recoinage.
 - The rules of state bonds, apart from T1 and X3: to whom a nation sells, the wage-shortfall sale, the share that sets the limit and the rate before the spread. Their shipped setting (300‰) may be tuned only with the user's approval after the measurement report.
 
 ## 6. Statistics and views
 
 - Per nation, each year: whether it is in an emergency and of which kind, the emergency bill paid from excess, from bonds and from the wallet under target, the bill dropped; coin credibility, fiscal credit and fiscal score, fineness, deficit years, clean years, extra pieces gained by reminting, metal spent on recoinage, bond spread. Also the coins received for metal and treasure sold, and the metal and pieces sold. The four parts of the bill are shown apart and sum to the bills due; the coins received are a figure beside them; cumulative figures also show the last year's part.
+- (2026-12-22) Per nation, each year: national credibility, the custody share and the net private yield and loss rate behind it, the weeks the nation was behind on its debt, custody held by groups and by the player's company, the placeable money counted, the part of the player's custody left out by the cap, and the spread before and after the relief.
 - Per continent, each year: the standard coin, quality, trust, whether the risk mark-up applies, coins by row circulating and hoarded, supply over the path.
 - For the player: hoard by row with its value at today's premium.
 
@@ -151,7 +198,9 @@ Design review of 2026-12-13 **[User]**: with those rules alone nothing ever pres
 
 - 30-year runs on seeds 1, 2, 3: coin conservation every turn; ledger sum = coin supply; the two rules of D4; the hoard identity of H1a; the metal identity (4m Y4, recoinage metal counted as metal struck, bullion on offer counted) and the physical balance (4m Y5).
 - A scripted case in which a nation is put into an emergency with an empty wallet shows, in order: debasement with coin credibility falling at once, extra coins in its wallet, household hoarding, the standard coin changing, and after the deficit ends a recoinage that restores fineness and coin credibility. The nation of this case starts with no bullion. A second case gives the same nation a full bullion reserve: it sells metal, and it does not debase while metal is left. The case sets the nation's debt and funds the buyers of its bonds, and gives a rival coin the share and the margin a change of standard needs.
-- A measurement report: how many emergencies, debasements and recoinages occur per seed without scripting, how many emergencies end without a debasement, how much lending falls while households hoard, inflation and exchange rates around them, hoards, bank capital lost or gained on the player's hoard trades. Observations, not pass marks. [Draft] values change only with the user's approval after it.
+- (2026-12-22) National custody equals the sum of its holders' claims on every turn of the 30-year runs (4a F2 with many holders).
+- (2026-12-22) Scripted cases for 5.1b. A nation whose banks' time deposits bore a loss has a higher custody share the next year, and coins move from its groups into custody. A nation put behind on its debt loses custody at the pace of E4, and its national credibility of that year is lower than in the same world without the missed payment. A player's company that pays in ten times the largest group's placeable money one week before the year's end and takes it out the week after moves the figure by no more than the cap allows for one week of 52. With national credibility at 0 every spread is the one V5 gave before the amendment. Coin credibility and the fiscal score read no custody figure.
+- A measurement report: how many emergencies, debasements and recoinages occur per seed without scripting, how many emergencies end without a debasement, how much lending falls while households hoard, inflation and exchange rates around them, hoards, bank capital lost or gained on the player's hoard trades. (2026-12-22) Also: each nation's national credibility and custody share by year, how much lending falls while groups hold custody, how often a custody share is 0 or 1, and how far a player's capped deposit and a controlled trade bank's rate each move the figure. Observations, not pass marks. [Draft] values change only with the user's approval after it.
 - A new GDD decision records 4c.
 
 ## 8. Order of work
@@ -159,6 +208,7 @@ Design review of 2026-12-13 **[User]**: with those rules alone nothing ever pres
 Each step is one commit that passes the gates.
 
 1. Coin credibility and fiscal credit and their effects on the value function and the bond spread (V1–V6, V2a), and the targets on the path (T1).
+1a. (2026-12-22) National credibility (E1–E8): custody for groups with a claim per holder, the custody share, the figure and the relief of the spread. It changes built 4a code (4a D3, the custody test).
 2. Standard coin, quality and the exchange rate (S1–S5).
 2a. Emergency spending (X1–X6). It includes the sale of metal (X3a).
 3. Debasement and reminting (D1–D7).
@@ -172,4 +222,5 @@ Each step is one commit that passes the gates.
 - Layout of the new state and accounts, and integer rounding under the identities.
 - The order of the yearly steps inside the mint, as long as D4 and coin conservation hold after each.
 - How the scripted case of section 7 starts its emergency: by test set-up of one nation's state and wallet, never by a change of shipped data.
+- (2026-12-22) How national custody keeps a claim per holder (a new section version), how the weekly entrusted shares are summed for the yearly average, and the integer rounding of E3 to E7, each division rounded down.
 - 4b builds only what 4b needs. The hoarded column and the counters of D4 are added in 4c with a new section version.

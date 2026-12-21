@@ -313,14 +313,9 @@ impl ProductionEvidence {
         };
         for q in self.quarters.iter().filter(|q| q.year == year) {
             annual.weeks += q.weeks;
-            for (&key, &row) in &q.totals {
-                annual.totals.entry(key).or_default().add(row);
-            }
+            super::aggregate::add_totals(&mut annual.totals, &q.totals, ProductionTotals::add);
         }
-        self.yearly.push_back(annual);
-        if self.yearly.len() > YEAR_HISTORY {
-            self.yearly.pop_front();
-        }
+        super::aggregate::push_year(&mut self.yearly, annual);
     }
 
     pub(crate) fn valid_for(&self, world: &WorldState) -> bool {

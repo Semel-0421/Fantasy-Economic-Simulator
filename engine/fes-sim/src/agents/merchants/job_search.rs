@@ -638,6 +638,19 @@ impl DetailedJob<'_> {
         Some(InventoryBasis { book, group, tax })
     }
 
+    pub(super) fn onward_routes(
+        &self,
+        at: i32,
+        from: i32,
+    ) -> impl Iterator<Item = (usize, i32, i32)> + '_ {
+        let first = u(self.p.out_start[u(at)]);
+        (first..first + u(self.p.out_count[u(at)])).filter_map(move |k| {
+            let route = self.p.route_index[k];
+            let next = self.p.route_to[u(route)];
+            (next != from).then_some((k, route, next))
+        })
+    }
+
     /// What a unit brings past a node within the hops left, after each hop's charge and toll
     /// (DEC-095). It may pass through a market that does not trade the good.
     pub(super) fn beyond(
@@ -653,11 +666,8 @@ impl DetailedJob<'_> {
             return 0;
         }
         let mut best = 0i64;
-        let first = u(self.p.out_start[u(at)]);
-        for k in first..first + u(self.p.out_count[u(at)]) {
-            let r = self.p.route_index[k];
-            let next = self.p.route_to[u(r)];
-            if next == from || !self.may_go(a, at, next, reach) {
+        for (_, r, next) in self.onward_routes(at, from) {
+            if !self.may_go(a, at, next, reach) {
                 continue;
             }
             let cell = self.find_cell(next, good);

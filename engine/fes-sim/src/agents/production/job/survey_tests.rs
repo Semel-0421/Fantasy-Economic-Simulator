@@ -1,22 +1,13 @@
 use super::Batching;
 use crate::agents::production::{run_production, Week};
 use crate::agents::FacilityTable;
-use crate::{Simulation, SimulationBuilder};
-use fes_core::testing::flat_free_data_dir;
-use fes_data::{database::GameDatabase, FileDataSource, MapDef};
-
-fn definitions() -> (GameDatabase, MapDef) {
-    let source = FileDataSource::new(flat_free_data_dir());
-    let mut db = GameDatabase::load(&source).unwrap();
-    db.config.lod_mode = 1;
-    (db, MapDef::load(&source).unwrap())
-}
+use crate::{survey_definitions, Simulation, SimulationBuilder};
 
 /// The world saved in `bytes` after one production job with `workers` workers split by
 /// `sizes`: the job's week, the save, the hash and how many batches were read on several
 /// threads (counted with the `probe` feature only).
 fn produced(bytes: &[u8], workers: usize, sizes: Batching) -> (Week, Vec<u8>, u64, u64) {
-    let (db, map) = definitions();
+    let (db, map) = survey_definitions();
     let mut sim = Simulation::load(db, map, bytes).unwrap();
     sim.set_workers(workers);
     let ctx = sim.context_mut();
@@ -38,7 +29,7 @@ fn produced(bytes: &[u8], workers: usize, sizes: Batching) -> (Week, Vec<u8>, u6
 
 #[test]
 fn the_forked_job_produces_as_the_serial_job_for_any_worker_count() {
-    let (db, map) = definitions();
+    let (db, map) = survey_definitions();
     let mut sim = SimulationBuilder::new(db, map, 42)
         .with_default_modules()
         .unwrap()

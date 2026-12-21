@@ -260,7 +260,7 @@ pub fn golden_s1(sim: &mut Simulation, record: Option<&mut Vec<PlayedWeek>>) -> 
     }
 }
 
-pub const WORKSHOP: i32 = 403;
+pub const WORKSHOP: i32 = 427;
 pub const GOLDEN_SHARES: i32 = 6;
 pub struct Investments {
     pub events: Vec<E>,

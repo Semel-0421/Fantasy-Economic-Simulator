@@ -4,13 +4,14 @@ import { valueNoise } from './gen/rng';
 import type { Rgba } from './hex_raster';
 
 /** Fixed noise seeds: the picture never depends on `Math.random` or iteration order. */
-export const SEED_MACRO = 0x2b3c, SEED_WARP_X = 0x4a1d, SEED_WARP_Y = 0x5c0a, SEED_ROAD = 0x7e11, SEED_WATER = 0x3d95;
+const SEED_MACRO = 0x2b3c, SEED_WARP_X = 0x4a1d, SEED_WARP_Y = 0x5c0a, SEED_ROAD = 0x7e11, SEED_WATER = 0x3d95;
 
 /**
  * Fine tile: 256 x 256 texels, one per logical px along y; x covers `finePeriodX`. Channels: R warp x, G warp y (cells 56 and 28), B road wobble, A water.
  * Macro tile: 128 x 128, 8 logical px per texel along y.
  */
-export const FINE_SIZE = 256, MACRO_SIZE = 128, MACRO_PERIOD_Y = 1024;
+const MACRO_SIZE = 128;
+export const FINE_SIZE = 256, MACRO_PERIOD_Y = 1024;
 export const FINE_TEXELS_PER_UNIT = 1, MACRO_TEXELS_PER_UNIT = MACRO_SIZE / MACRO_PERIOD_Y;
 export interface NoiseTiles { fine: Rgba; macro: Rgba; finePeriodX: number; macroPeriodX: number }
 

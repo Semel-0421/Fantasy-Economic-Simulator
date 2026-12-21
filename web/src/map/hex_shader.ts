@@ -18,7 +18,7 @@ export interface JoinsInputs {
   top: number; height: number;
 }
 
-export const JOINS_VERTEX = `#version 300 es
+const JOINS_VERTEX = `#version 300 es
 precision highp float;
 in vec2 aPosition;
 out vec2 vWorld;
@@ -253,7 +253,7 @@ void main() {
 }
 `;
 
-export const JOINS_FRAGMENT = HEADER + NOISE + HEXES + ART + WEIGHTS + COAST + ROADS + MAIN;
+const JOINS_FRAGMENT = HEADER + NOISE + HEXES + ART + WEIGHTS + COAST + ROADS + MAIN;
 
 function sourceOf(rgba: Rgba): BufferImageSource {
   return new BufferImageSource({

@@ -47,7 +47,7 @@ export function hash3(a: number, b: number, c: number): number {
 
 export const DECAL_SCALES = [0.92, 0.96, 1.0, 1.04] as const;
 /** The murmur3 finalizer: FNV-1a alone leaves its low bits as the parity of the inputs and its high bits correlated between neighbouring hexes. */
-export function fmix32(x: number): number {
+function fmix32(x: number): number {
   let h = x ^ x >>> 16;
   h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
   return h >>> 0;

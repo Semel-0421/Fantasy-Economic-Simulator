@@ -71,6 +71,7 @@ fn is_necessity_cell(db: &GameDatabase, markets: &MarketStore, node: usize, cell
 }
 
 /// What one week's look at the towns found.
+#[derive(Default)]
 struct Scan {
     /// Every short cell with the weeks it has been short, sorted by node and good.
     streaks: Vec<(i32, i32, i32)>,
@@ -88,10 +89,7 @@ fn scan(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
             .map_ranges(ctx.world.probe(), 0..wish.len(), SCAN_CHUNK, |cells| {
                 scan_cells(ctx, db, wish, cells)
             });
-    let mut found = Scan {
-        streaks: Vec::new(),
-        due: Vec::new(),
-    };
+    let mut found = Scan::default();
     for part in parts {
         found.streaks.extend(part.streaks);
         found.due.extend(part.due);
@@ -123,10 +121,7 @@ fn scan_cells(
     let markets = ctx.world.get::<MarketStore>();
     let board = ctx.world.get::<RequestBoard>();
     let home_grown = &ctx.world.get::<HouseholdCash>().home_grown;
-    let mut found = Scan {
-        streaks: Vec::new(),
-        due: Vec::new(),
-    };
+    let mut found = Scan::default();
     for cell in cells {
         let wished = wish[cell];
         if wished <= 0 {
@@ -155,10 +150,7 @@ fn scan_serial(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
     let markets = ctx.world.get::<MarketStore>();
     let board = ctx.world.get::<RequestBoard>();
     let home_grown = &ctx.world.get::<HouseholdCash>().home_grown;
-    let mut found = Scan {
-        streaks: Vec::new(),
-        due: Vec::new(),
-    };
+    let mut found = Scan::default();
     for (cell, &wished) in wish.iter().enumerate() {
         let offered = i64::from(home_grown[cell]) + town_units(ctx, markets, cell);
         if wished <= 0 || offered * 1000 >= wished * permille {

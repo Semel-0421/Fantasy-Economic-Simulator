@@ -7,7 +7,7 @@ import type { CommandPreview, ConsignmentChange, PlayerCommand, TradeFill, Views
 import { button, el } from './dom';
 import { errorBox } from './errors';
 
-export type Quote = Views['market']['quotes'][number];
+type Quote = Views['market']['quotes'][number];
 type Side = 'buy' | 'sell' | 'consign' | 'withdraw';
 
 const FX_ONE = 65536;

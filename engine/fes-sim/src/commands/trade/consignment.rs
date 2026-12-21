@@ -36,7 +36,8 @@ fn owner(ctx: &SimContext) -> Account {
 }
 
 impl ConsignGoods {
-    fn fill(&self, ctx: &SimContext, cell: usize) -> Result<i32, Refusal> {
+    fn fill(&self, ctx: &SimContext) -> Result<(usize, i32), Refusal> {
+        let cell = trade_check(ctx, self.good, self.quantity)?;
         if crate::scenario::rules::opening_bid(ctx, self.good).is_some() {
             return Err((
                 RejectCode::Other,
@@ -63,23 +64,17 @@ impl ConsignGoods {
             };
             return Err((code, "No cargo or room for this consignment."));
         }
-        Ok(units)
+        Ok((cell, units))
     }
 }
 
 impl Command for ConsignGoods {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
-        match trade_check(ctx, self.good, self.quantity).and_then(|cell| self.fill(ctx, cell)) {
-            Ok(_) => CommandResult::Ok,
-            Err(reason) => refuse(reason),
-        }
+        self.fill(ctx).map_or_else(refuse, |_| CommandResult::Ok)
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let Ok(cell) = trade_check(ctx, self.good, self.quantity) else {
-            return;
-        };
-        let Ok(units) = self.fill(ctx, cell) else {
+        let Ok((cell, units)) = self.fill(ctx) else {
             return;
         };
         let seller = owner(ctx);
@@ -103,7 +98,8 @@ impl Command for ConsignGoods {
 }
 
 impl WithdrawConsignment {
-    fn fill(&self, ctx: &SimContext, cell: usize) -> Result<i32, Refusal> {
+    fn fill(&self, ctx: &SimContext) -> Result<(usize, i32), Refusal> {
+        let cell = trade_check(ctx, self.good, self.quantity)?;
         let markets = ctx.world.get::<MarketStore>();
         let seller = owner(ctx);
         let cargo = ctx.world.get::<CargoTable>();
@@ -128,23 +124,17 @@ impl WithdrawConsignment {
             };
             return Err((code, "No withdrawable goods or cart space."));
         }
-        Ok(units)
+        Ok((cell, units))
     }
 }
 
 impl Command for WithdrawConsignment {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
-        match trade_check(ctx, self.good, self.quantity).and_then(|cell| self.fill(ctx, cell)) {
-            Ok(_) => CommandResult::Ok,
-            Err(reason) => refuse(reason),
-        }
+        self.fill(ctx).map_or_else(refuse, |_| CommandResult::Ok)
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let Ok(cell) = trade_check(ctx, self.good, self.quantity) else {
-            return;
-        };
-        let Ok(units) = self.fill(ctx, cell) else {
+        let Ok((cell, units)) = self.fill(ctx) else {
             return;
         };
         let seller = owner(ctx);

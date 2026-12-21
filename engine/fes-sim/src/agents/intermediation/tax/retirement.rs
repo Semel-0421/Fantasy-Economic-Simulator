@@ -93,25 +93,8 @@ impl Reference {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{TaxAmount, TaxEntryKind, TaxPeriodKey};
+    use super::super::{tests::entry, TaxAmount};
     use super::*;
-
-    fn entry(group: i32, week: i32, coins: i64) -> TaxAccrual {
-        let taxpayer = Account::Group(group);
-        TaxAccrual {
-            actor: taxpayer,
-            week,
-            period: TaxPeriodKey {
-                taxpayer,
-                start_turn: 0,
-            },
-            currency: 0,
-            to_jurisdiction_raw: fes_core::Fx::ONE_RAW,
-            kind: TaxEntryKind::Fee,
-            amount: TaxAmount::from_coins(coins),
-            links: Vec::new(),
-        }
-    }
 
     fn coins(ledger: &CompanyTaxLedger) -> Vec<i64> {
         let unit = TaxAmount::from_coins(1).raw();

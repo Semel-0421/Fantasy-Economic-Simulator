@@ -1,6 +1,6 @@
 //! End-of-week coin stocks and quarter-end model employment. Money is in Q16
 //! local coins except for the world total, converted at each observation's rates.
-use super::aggregate::{Scope, QUARTER_HISTORY, YEAR_HISTORY};
+use super::aggregate::{Scope, QUARTER_HISTORY};
 use super::Account;
 use crate::agents::{LaborState, PurseState};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
@@ -157,10 +157,7 @@ impl RegionalEvidence {
                 annual.by_scope.entry(scope).or_default().add_later(row);
             }
         }
-        self.yearly.push_back(annual);
-        if self.yearly.len() > YEAR_HISTORY {
-            self.yearly.pop_front();
-        }
+        super::aggregate::push_year(&mut self.yearly, annual);
     }
 
     pub(crate) fn valid_for(&self, world: &WorldState) -> bool {
@@ -220,12 +217,7 @@ impl RegionalEvidence {
                     .quarters
                     .back()
                     .is_none_or(|last| key(last) < key(&self.current))))
-            && self.quarters.len() <= QUARTER_HISTORY
-            && self.quarters.iter().all(|p| valid(p, false))
-            && self.quarters.iter().map(key).is_sorted_by(|a, b| a < b)
-            && self.yearly.len() <= YEAR_HISTORY
-            && self.yearly.iter().all(|p| valid(p, true))
-            && self.yearly.iter().map(key).is_sorted_by(|a, b| a < b)
+            && super::aggregate::valid_history(&self.quarters, &self.yearly, valid, key)
     }
 }
 

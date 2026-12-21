@@ -129,3 +129,11 @@ pub fn build_world(db: &GameDatabase, map: &MapDef, seed: u64) -> Result<Vec<Raw
         .map_err(|e| e.to_string())?;
     Ok(sim.world().sections())
 }
+
+#[cfg(test)]
+fn survey_definitions() -> (GameDatabase, MapDef) {
+    let source = fes_data::FileDataSource::new(fes_core::testing::flat_free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    db.config.lod_mode = 1;
+    (db, MapDef::load(&source).unwrap())
+}

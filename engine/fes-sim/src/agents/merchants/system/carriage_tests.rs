@@ -562,6 +562,23 @@ fn load_dispatched_cargo(
     cargo.basis.mark_dispatched(key, units);
 }
 
+fn bankrupt_company_carrier(ctx: &mut SimContext, a: usize, node: i32) -> usize {
+    let group = ctx
+        .world
+        .get::<GroupTable>()
+        .kind
+        .iter()
+        .position(|k| *k == crate::agents::groups::KIND_COMPANY)
+        .unwrap();
+    let agents = ctx.world.get_mut::<AgentTable>();
+    agents.home[a] = node;
+    agents.destination[a] = -1;
+    agents.vehicle[a] = PACK;
+    agents.cash[a] = -1;
+    agents.group[a] = group as i32;
+    group
+}
+
 #[test]
 fn bankrupt_carrier_lists_unsold_cargo_without_replacing_its_owner() {
     use crate::agents::CargoTable;
@@ -581,19 +598,7 @@ fn bankrupt_carrier_lists_unsold_cargo_without_replacing_its_owner() {
     assert_ne!(source, node);
     let owner = Account::Merchant(a as i32);
     let holder = MERCHANT_HOLDER_BASE + a as i32;
-    let group = ctx
-        .world
-        .get::<GroupTable>()
-        .kind
-        .iter()
-        .position(|k| *k == crate::agents::groups::KIND_COMPANY)
-        .unwrap();
-    let agents = ctx.world.get_mut::<AgentTable>();
-    agents.home[a] = node;
-    agents.destination[a] = -1;
-    agents.vehicle[a] = PACK;
-    agents.cash[a] = -1;
-    agents.group[a] = group as i32;
+    let group = bankrupt_company_carrier(ctx, a, node);
     ctx.world.get_mut::<GroupTable>().cash[group] = 1_000_000;
     load_dispatched_cargo(
         ctx.world.get_mut::<CargoTable>(),
@@ -741,19 +746,7 @@ fn named_owner_alone_funds_a_replacement() {
     let a = rig.group;
     let node = rig.node;
     let start = super::super::capital_start(&ctx.services.database.config, ctx.seed(), a as i32);
-    let group = ctx
-        .world
-        .get::<GroupTable>()
-        .kind
-        .iter()
-        .position(|k| *k == crate::agents::groups::KIND_COMPANY)
-        .unwrap();
-    let agents = ctx.world.get_mut::<AgentTable>();
-    agents.home[a] = node;
-    agents.destination[a] = -1;
-    agents.vehicle[a] = PACK;
-    agents.cash[a] = -1;
-    agents.group[a] = group as i32;
+    let group = bankrupt_company_carrier(ctx, a, node);
     ctx.world
         .get_mut::<crate::agents::CargoTable>()
         .clear(MERCHANT_HOLDER_BASE + a as i32);

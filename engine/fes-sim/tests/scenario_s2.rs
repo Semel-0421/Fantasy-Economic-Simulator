@@ -38,6 +38,23 @@ fn paid(events: &[E], id: &str) -> i64 {
         .map_or(0, |d| d.1)
 }
 
+#[test]
+fn workshop_events_target_the_traded_shares() {
+    use fes_sim::scenario::Effect;
+    let scenario = def("s2_shares_and_bonds");
+    let targets = scenario
+        .events
+        .iter()
+        .flat_map(|event| &event.effects)
+        .filter_map(|effect| match effect {
+            Effect::CompanyOrders { facility, .. }
+            | Effect::Dividend { facility, .. }
+            | Effect::CompanyNews { facility, .. } => Some(*facility),
+            _ => None,
+        });
+    assert!(targets.eq([WORKSHOP; 3]));
+}
+
 /// The scenario file names the workshop by row; the row must still be the toolsmith in k0n0r1c3.
 #[test]
 fn workshop_row_is_the_toolsmith_in_its_town() {

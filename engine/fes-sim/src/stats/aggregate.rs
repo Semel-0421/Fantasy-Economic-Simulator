@@ -12,6 +12,37 @@ pub use reconciliation::IntragroupReconciliation;
 pub const YEAR_HISTORY: usize = 10;
 pub(super) const QUARTER_HISTORY: usize = 4;
 
+pub(super) fn add_totals<K: Copy + Ord, V: Copy + Default>(
+    annual: &mut BTreeMap<K, V>,
+    quarter: &BTreeMap<K, V>,
+    add: fn(&mut V, V),
+) {
+    for (&key, &row) in quarter {
+        add(annual.entry(key).or_default(), row);
+    }
+}
+
+pub(super) fn push_year<T>(yearly: &mut VecDeque<T>, annual: T) {
+    yearly.push_back(annual);
+    if yearly.len() > YEAR_HISTORY {
+        yearly.pop_front();
+    }
+}
+
+pub(super) fn valid_history<T>(
+    quarters: &VecDeque<T>,
+    yearly: &VecDeque<T>,
+    valid: impl Fn(&T, bool) -> bool,
+    key: impl Fn(&T) -> (i32, u8),
+) -> bool {
+    quarters.len() <= QUARTER_HISTORY
+        && quarters.iter().all(|p| valid(p, false))
+        && quarters.iter().map(&key).is_sorted_by(|a, b| a < b)
+        && yearly.len() <= YEAR_HISTORY
+        && yearly.iter().all(|p| valid(p, true))
+        && yearly.iter().map(key).is_sorted_by(|a, b| a < b)
+}
+
 /// Continents use currency indices. Nations and regions use world node indices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Scope {

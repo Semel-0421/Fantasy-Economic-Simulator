@@ -254,3 +254,17 @@ fn simulation_save_registry_reads_the_tax_extension() {
         expected
     );
 }
+
+pub(super) fn entry(group: i32, week: i32, coins: i64) -> TaxAccrual {
+    let taxpayer = Account::Group(group);
+    TaxAccrual {
+        actor: taxpayer,
+        week,
+        period: key(taxpayer, 0),
+        currency: 0,
+        to_jurisdiction_raw: fes_core::Fx::ONE_RAW,
+        kind: TaxEntryKind::Fee,
+        amount: TaxAmount::from_coins(coins),
+        links: Vec::new(),
+    }
+}

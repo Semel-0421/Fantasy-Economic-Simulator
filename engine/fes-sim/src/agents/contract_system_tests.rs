@@ -6,14 +6,18 @@ use crate::SimulationBuilder;
 use fes_core::testing::flat_free_data_dir;
 use fes_data::FileDataSource;
 
+fn delivery_world() -> crate::Simulation {
+    let source = FileDataSource::new(flat_free_data_dir());
+    SimulationBuilder::from_data(&source, 1)
+        .and_then(|b| b.build())
+        .unwrap()
+}
+
 #[test]
 fn prepaid_delivery_releases_sellers_cost_and_books_full_consideration() {
     use crate::economy::markets::InventoryBasis;
 
-    let source = FileDataSource::new(flat_free_data_dir());
-    let mut sim = SimulationBuilder::from_data(&source, 1)
-        .and_then(|b| b.build())
-        .unwrap();
+    let mut sim = delivery_world();
     let ctx = sim.context_mut();
     let markets = ctx.world.get::<MarketStore>();
     let (from, to) = (0..markets.cell_count())
@@ -359,10 +363,7 @@ fn raid_losses_leave_transit_and_rejoin_the_tender_once() {
     use crate::agents::intermediation::{DeliveryTerm, Loss, LossCause, Settlement};
     use crate::agents::merchants::AgentTable;
 
-    let source = FileDataSource::new(flat_free_data_dir());
-    let mut sim = SimulationBuilder::from_data(&source, 1)
-        .and_then(|b| b.build())
-        .unwrap();
+    let mut sim = delivery_world();
     let ctx = sim.context_mut();
     let markets = ctx.world.get::<MarketStore>();
     let (from, to) = (0..markets.cell_count())

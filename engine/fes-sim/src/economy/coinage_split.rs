@@ -2,6 +2,8 @@
 //! nations (C2a), the metal a nation strikes for its share (C3, C4) and the start bullion (M2).
 //! No world state; every function is deterministic and uses `i128` for products.
 
+use super::metals_math::mul_div_floor;
+
 /// C2a. Returns one share per entry; Σ shares <= room; share[i] <= caps[i]; weight 0 gets 0.
 pub fn split_room(room: i64, weights: &[i64], caps: &[i64]) -> Vec<i64> {
     let n = weights.len();
@@ -47,31 +49,6 @@ pub fn split_room(room: i64, weights: &[i64], caps: &[i64]) -> Vec<i64> {
         }
         active.retain(|i| !capped.contains(i));
     }
-}
-
-/// Exact floor(a * b / d) for any u128 inputs with 0 < d < 2^127; None when the quotient exceeds u128.
-fn mul_div_floor(a: u128, b: u128, d: u128) -> Option<u128> {
-    let (q, r) = (a / d, a % d);
-    let whole = q.checked_mul(b)?;
-    // floor(r * b / d) with r < d, by binary long multiplication: the running remainder stays
-    // below d, so doubling it never overflows, and the quotient stays below b.
-    let (mut acc_q, mut acc_r) = (0u128, 0u128);
-    for bit in (0..128).rev() {
-        acc_q <<= 1;
-        acc_r <<= 1;
-        if acc_r >= d {
-            acc_r -= d;
-            acc_q += 1;
-        }
-        if (b >> bit) & 1 == 1 {
-            acc_r += r;
-            if acc_r >= d {
-                acc_r -= d;
-                acc_q += 1;
-            }
-        }
-    }
-    whole.checked_add(acc_q)
 }
 
 /// C3, C4. Returns (solith units, argen units) with solith*par_s + argen*par_a <= share, never more than held.

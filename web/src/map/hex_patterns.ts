@@ -123,7 +123,7 @@ export function recolour(pattern: Rgba, colour: number): Rgba {
 }
 
 /** Each channel moved `amount` of the way toward `colour`. */
-export function tint(pattern: Rgba, colour: number, amount: number): Rgba {
+function tint(pattern: Rgba, colour: number, amount: number): Rgba {
   const target = channels(colour), out = { ...pattern, data: new Uint8ClampedArray(pattern.data) };
   for (let i = 0; i < out.data.length; i += 4) for (let c = 0; c < 3; c++) out.data[i + c] = pattern.data[i + c]! + (target[c]! - pattern.data[i + c]!) * amount;
   return out;

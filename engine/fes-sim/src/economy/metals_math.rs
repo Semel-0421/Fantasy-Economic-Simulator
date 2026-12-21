@@ -2,7 +2,7 @@
 //! No world state; rates are whole permille.
 
 /// Exact floor(a * b / d) for any u128 inputs with 0 < d < 2^127; None when the quotient exceeds u128.
-fn mul_div_floor(a: u128, b: u128, d: u128) -> Option<u128> {
+pub(super) fn mul_div_floor(a: u128, b: u128, d: u128) -> Option<u128> {
     let (q, r) = (a / d, a % d);
     let whole = q.checked_mul(b)?;
     // floor(r * b / d) with r < d, by binary long multiplication: the running remainder stays

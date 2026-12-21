@@ -338,6 +338,18 @@ fn two_roads(ctx: &SimContext) -> (usize, usize) {
     panic!("the free map has two domestic roads from at least one origin");
 }
 
+fn assert_raid_settlement(table: &ContractTable, id: i32) {
+    let terms = &table.intermediation.carriage[&id];
+    let progress = &table.carriage_progress[&id];
+    assert_eq!(terms.status, SettlementStatus::Closed);
+    assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
+    assert_eq!(
+        (progress.original_paid, progress.original_refunded),
+        (40, 10)
+    );
+    assert_eq!(table.intermediation.escrows[&id].balance, 0);
+}
+
 fn assert_raid_settles_once(rig: &mut DispatchRig, id: i32) {
     rig.run(1);
     assert_eq!(
@@ -351,15 +363,7 @@ fn assert_raid_settles_once(rig: &mut DispatchRig, id: i32) {
     );
     rig.run(2);
     let table = rig.sim.world().get::<ContractTable>();
-    let terms = &table.intermediation.carriage[&id];
-    let progress = &table.carriage_progress[&id];
-    assert_eq!(terms.status, SettlementStatus::Closed);
-    assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
-    assert_eq!(
-        (progress.original_paid, progress.original_refunded),
-        (40, 10)
-    );
-    assert_eq!(table.intermediation.escrows[&id].balance, 0);
+    assert_raid_settlement(table, id);
     assert_eq!(table.intermediation.shipments[&id].reserved_capacity, 0);
     let records = rig.sim.world().journal.records().len();
     let settled = table.intermediation.carriage[&id].clone();
@@ -830,13 +834,7 @@ fn aggregate_raid_replacement_reuses_deadline_selection_and_waives_repeat_loss()
         let table = rig.sim.world().get::<ContractTable>();
         let terms = &table.intermediation.carriage[&id];
         let progress = &table.carriage_progress[&id];
-        assert_eq!(terms.status, SettlementStatus::Closed);
-        assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
-        assert_eq!(
-            (progress.original_paid, progress.original_refunded),
-            (40, 10)
-        );
-        assert_eq!(table.intermediation.escrows[&id].balance, 0);
+        assert_raid_settlement(table, id);
         assert_eq!(
             terms.replacement.as_ref().map(|extra| (
                 extra.ordered_units,

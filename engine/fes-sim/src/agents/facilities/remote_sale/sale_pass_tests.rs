@@ -1,19 +1,8 @@
+use super::super::{definitions, WEEKS_PER_QUARTER};
 use super::*;
 use crate::agents::facilities::remote_sale::stock;
 use crate::Simulation;
 use crate::SimulationBuilder;
-use fes_core::testing::flat_free_data_dir;
-use fes_data::{database::GameDatabase, FileDataSource, MapDef};
-
-/// The first quarter opening after the opening assignment.
-const QUARTER: i32 = 13;
-
-fn definitions() -> (GameDatabase, MapDef) {
-    let source = FileDataSource::new(flat_free_data_dir());
-    let mut db = GameDatabase::load(&source).unwrap();
-    db.config.lod_mode = 1;
-    (db, MapDef::load(&source).unwrap())
-}
 
 /// The world saved in `bytes` after the sale pass over its stock with `workers` workers,
 /// `chunk` lots per worker, windows of at most `max_window` lots and windows of at most
@@ -51,7 +40,7 @@ fn windows_discards_and_resurveys_sell_as_one_worker_for_any_worker_count() {
         .build()
         .unwrap();
     sim.set_workers(1);
-    while sim.turn() < QUARTER {
+    while sim.turn() < WEEKS_PER_QUARTER {
         sim.step().unwrap();
     }
     let bytes = sim.save();

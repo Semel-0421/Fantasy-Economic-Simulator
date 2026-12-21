@@ -256,11 +256,8 @@ impl DetailedJob<'_> {
             return 0;
         }
         let mut best = 0i64;
-        let first = u(self.p.out_start[u(at)]);
-        for k in first..first + u(self.p.out_count[u(at)]) {
-            let r = self.p.route_index[k];
-            let next = self.p.route_to[u(r)];
-            if next == from || !self.may_go_slot(memo, a, k, at, reach) {
+        for (k, r, next) in self.onward_routes(at, from) {
+            if !self.may_go_slot(memo, a, k, at, reach) {
                 continue;
             }
             let value = self.node_value(memo, a, next, good, reach);

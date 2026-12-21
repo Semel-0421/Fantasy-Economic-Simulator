@@ -197,6 +197,22 @@ fn an_unpaid_exit_of_one_of_two_rows_removes_the_receiving_group() {
     }
 }
 
+fn block_foreign_sweep(ctx: &mut SimContext, home: i32) -> usize {
+    let nodes = ctx.services.get::<NodeTable>();
+    let source = node_currency(nodes, home);
+    let foreign = (0..nodes.count() as i32)
+        .find(|&node| node_currency(nodes, node) != source)
+        .unwrap();
+    let target = node_currency(nodes, foreign) as usize;
+    ctx.world.get_mut::<AgentTable>().home[0] = foreign;
+    ctx.world
+        .get_mut::<CurrencyState>()
+        .exchange_rate
+        .fill(Fx::ONE);
+    ctx.world.get_mut::<BankState>().international_reserve[target] = 0;
+    target
+}
+
 #[test]
 fn a_blocked_sweep_restores_the_closing_and_a_later_one_commits_without_a_point() {
     for forced in [false, true] {
@@ -206,18 +222,7 @@ fn a_blocked_sweep_restores_the_closing_and_a_later_one_commits_without_a_point(
         let (estate, home) = company(ctx, 40);
         let creditor = group(ctx, home, 0);
         seed_claim(ctx, estate, creditor, 6);
-        let nodes = ctx.services.get::<NodeTable>();
-        let source = node_currency(nodes, home);
-        let foreign = (0..nodes.count() as i32)
-            .find(|&node| node_currency(nodes, node) != source)
-            .unwrap();
-        let target = node_currency(nodes, foreign) as usize;
-        ctx.world.get_mut::<AgentTable>().home[0] = foreign;
-        ctx.world
-            .get_mut::<CurrencyState>()
-            .exchange_rate
-            .fill(Fx::ONE);
-        ctx.world.get_mut::<BankState>().international_reserve[target] = 0;
+        let target = block_foreign_sweep(ctx, home);
         estate_tests::trigger_exit(ctx, estate, forced);
         let (opened, counters) = counted(ctx);
         opened.unwrap();
@@ -259,6 +264,8 @@ fn a_declined_hire_replays_the_opening_from_the_rollback_point() {
             agents.destination[row] = -1;
         }
         agents.owner[1] = OWNER_NPC;
+        // Unrelated automatic role declines share the opening restore counter.
+        agents.mode[2..].fill(0);
         let income = ctx.world.get_mut::<IncomeTaxState>();
         income.opened = true;
         income.merchant_start.resize(count, 0);
@@ -336,16 +343,7 @@ fn blocked_company(mode: i32) -> (Simulation, i32, i32) {
     let nodes = ctx.services.get::<NodeTable>();
     let source = node_currency(nodes, home);
     let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, home);
-    let foreign = (0..nodes.count() as i32)
-        .find(|&node| node_currency(nodes, node) != source)
-        .unwrap();
-    let target = node_currency(nodes, foreign) as usize;
-    ctx.world.get_mut::<AgentTable>().home[0] = foreign;
-    ctx.world
-        .get_mut::<CurrencyState>()
-        .exchange_rate
-        .fill(Fx::ONE);
-    ctx.world.get_mut::<BankState>().international_reserve[target] = 0;
+    block_foreign_sweep(ctx, home);
     let owed = [
         (DebtKind::Wage, Account::Households(home), 4),
         (DebtKind::Tax, Account::BankReserve(nation), 3),

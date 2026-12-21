@@ -1,22 +1,13 @@
 use super::STEP_MARKETS;
 use crate::economy::pricing::PricingSystem;
 use crate::pipeline::System;
-use crate::{Simulation, SimulationBuilder};
-use fes_core::testing::flat_free_data_dir;
-use fes_data::{database::GameDatabase, FileDataSource, MapDef};
-
-fn definitions() -> (GameDatabase, MapDef) {
-    let source = FileDataSource::new(flat_free_data_dir());
-    let mut db = GameDatabase::load(&source).unwrap();
-    db.config.lod_mode = 1;
-    (db, MapDef::load(&source).unwrap())
-}
+use crate::{survey_definitions, Simulation, SimulationBuilder};
 
 /// The world saved in `bytes` after one pricing pass with `workers` workers stepping
 /// `step_markets` markets per survey piece (0: serially): its save, its hash and how many
 /// cells the survey stepped (counted with the `probe` feature only).
 fn priced(bytes: &[u8], workers: usize, step_markets: usize) -> (Vec<u8>, u64, u64) {
-    let (db, map) = definitions();
+    let (db, map) = survey_definitions();
     let mut sim = Simulation::load(db, map, bytes).unwrap();
     sim.set_workers(workers);
     let ctx = sim.context_mut();
@@ -42,7 +33,7 @@ fn priced(bytes: &[u8], workers: usize, step_markets: usize) -> (Vec<u8>, u64, u
 
 #[test]
 fn surveyed_price_steps_match_the_serial_steps_for_any_worker_count() {
-    let (db, map) = definitions();
+    let (db, map) = survey_definitions();
     let mut sim = SimulationBuilder::new(db, map, 42)
         .with_default_modules()
         .unwrap()

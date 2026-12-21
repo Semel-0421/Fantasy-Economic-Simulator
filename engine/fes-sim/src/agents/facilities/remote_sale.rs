@@ -372,6 +372,23 @@ fn stock(ctx: &SimContext) -> Vec<FacilityLot> {
     stock_with(ctx, &lines)
 }
 
+fn eligible_output(
+    facilities: &FacilityTable,
+    lines: &Lines,
+    facility: usize,
+    cell: usize,
+) -> bool {
+    facilities.level[facility] > 0
+        && facilities.mode[facility] == MODE_AUTOMATED
+        && (lines.start[facility]..lines.start[facility + 1])
+            .filter(|&line| lines.is_input[line] == 0)
+            .any(|line| {
+                lines.output_grades[line]
+                    .iter()
+                    .any(|&(_, output, _, _)| output == cell as i32)
+            })
+}
+
 /// The facility lots of `lines`, ordered by facility, cell and sequence. Each cell is looked up
 /// once, the origin is found once per cell, and the lots, read in cell and sequence order, are
 /// grouped by facility with a stable counting sort. Testing builds compare with
@@ -379,18 +396,7 @@ fn stock(ctx: &SimContext) -> Vec<FacilityLot> {
 fn stock_with(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
     let markets = ctx.world.get::<MarketStore>();
     let facilities = ctx.world.get::<FacilityTable>();
-    let eligible = |facility: usize, cell: usize| {
-        facilities.level[facility] > 0
-            && facilities.mode[facility] == MODE_AUTOMATED
-            && (lines.start[facility]..lines.start[facility + 1])
-                .filter(|&line| lines.is_input[line] == 0)
-                .any(|line| {
-                    lines.output_grades[line]
-                        .iter()
-                        .any(|&(_, output, _, _)| output == cell as i32)
-                })
-    };
-    let keep = |cell: usize, owner: Account| matches!(owner, Account::Facility(id) if eligible(id as usize, cell));
+    let keep = |cell: usize, owner: Account| matches!(owner, Account::Facility(id) if eligible_output(facilities, lines, id as usize, cell));
     let mut stock = Vec::new();
     let mut origin = (usize::MAX, 0);
     markets.for_each_named_lot(keep, |cell, fill| {
@@ -433,24 +439,13 @@ fn stock_with(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
 fn stock_with_reference(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
     let markets = ctx.world.get::<MarketStore>();
     let facilities = ctx.world.get::<FacilityTable>();
-    let eligible = |facility: usize, cell: usize| {
-        facilities.level[facility] > 0
-            && facilities.mode[facility] == MODE_AUTOMATED
-            && (lines.start[facility]..lines.start[facility + 1])
-                .filter(|&line| lines.is_input[line] == 0)
-                .any(|line| {
-                    lines.output_grades[line]
-                        .iter()
-                        .any(|&(_, output, _, _)| output == cell as i32)
-                })
-    };
     let mut stock = Vec::new();
     for (cell, fill) in markets.titled_lots() {
         let Account::Facility(id) = fill.owner else {
             continue;
         };
         let facility = id as usize;
-        if !eligible(facility, cell) {
+        if !eligible_output(facilities, lines, facility, cell) {
             continue;
         }
         let Some(fill) = markets.quote_named_lot(cell, fill.owner, fill.sequence, fill.units)
@@ -472,4 +467,15 @@ fn stock_with_reference(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
     }
     stock.sort_by_key(|lot| (lot.facility, lot.cell, lot.fill.sequence));
     stock
+}
+
+#[cfg(test)]
+fn definitions() -> (fes_data::database::GameDatabase, fes_data::MapDef) {
+    use fes_core::testing::flat_free_data_dir;
+    use fes_data::{database::GameDatabase, FileDataSource, MapDef};
+
+    let source = FileDataSource::new(flat_free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    db.config.lod_mode = 1;
+    (db, MapDef::load(&source).unwrap())
 }

@@ -184,7 +184,7 @@ function drawPlaces(map: MapData, p: Paint, emblems: Container, townSprites: Map
 }
 
 /** A terrain tile's pixels: the loaded texture drawn into a 112 x 128 canvas (the delivered 4x size of a 28 x 32 tile). */
-export function tileRgba(texture: Texture): Rgba {
+function tileRgba(texture: Texture): Rgba {
   const canvas = document.createElement('canvas'); canvas.width = 112; canvas.height = 128;
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
   context.drawImage(texture.source.resource as CanvasImageSource, 0, 0, 112, 128);

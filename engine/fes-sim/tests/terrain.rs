@@ -222,8 +222,20 @@ fn exclusive_good_spawns_on_tagged_villages() {
             assert_eq!(nodes.level_of(table.node[f]), WorldLevel::Village);
             at.push(table.node[f]);
         }
+        at.sort_unstable();
         at.dedup();
-        assert_eq!(at.len(), 1, "{}: one village carries the tag", def.key);
+        let tags = def.terrain_mask & db.exclusive_tag_mask();
+        let villages = (0..nodes.count())
+            .filter(|&n| {
+                nodes.level_of(n as i32) == WorldLevel::Village && nodes.tag_mask[n] & tags != 0
+            })
+            .count();
+        assert_eq!(
+            at.len(),
+            per.min(villages),
+            "{}: spread across tagged villages",
+            def.key
+        );
     }
 }
 

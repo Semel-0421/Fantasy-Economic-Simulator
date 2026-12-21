@@ -145,10 +145,8 @@ impl DetailedJob<'_> {
         hops: i32,
     ) -> i64 {
         let mut best = 0i64;
-        let first = u(self.p.out_start[u(at)]);
-        for k in first..first + u(self.p.out_count[u(at)]) {
-            let next = self.p.route_to[u(self.p.route_index[k])];
-            if next == from || !self.may_go_slot(memo, a, k, at, reach) {
+        for (k, _, next) in self.onward_routes(at, from) {
+            if !self.may_go_slot(memo, a, k, at, reach) {
                 continue;
             }
             let held = self.trader_cash(next);
@@ -172,10 +170,8 @@ impl DetailedJob<'_> {
         hops: i32,
     ) -> i64 {
         let mut best = 0i64;
-        let first = u(self.p.out_start[u(at)]);
-        for k in first..first + u(self.p.out_count[u(at)]) {
-            let next = self.p.route_to[u(self.p.route_index[k])];
-            if next == from || !self.may_go(a, at, next, reach) {
+        for (_, _, next) in self.onward_routes(at, from) {
+            if !self.may_go(a, at, next, reach) {
                 continue;
             }
             let held = self.trader_cash(next);

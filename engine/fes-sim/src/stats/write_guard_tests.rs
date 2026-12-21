@@ -111,6 +111,7 @@ fn allowed(path: &str, line: &str) -> bool {
             "b.cash += rates.convert(facility_funds, node_continent, g);"
                 | "b.cash += convert(merchants.cash[a], rates.continent(merchants.home[a]), g);"
                 | "balance.cash += convert(amount, rates.continent(merchants.home[a]), group);"
+                | "out[bank as usize].cash += coins;"
         ),
         _ => false,
     }

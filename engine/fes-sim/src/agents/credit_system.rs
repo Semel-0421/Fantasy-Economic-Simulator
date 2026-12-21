@@ -1,5 +1,5 @@
 //! Services company and state bonds and funds eligible facilities.
-use super::asset_prices::{facility_upkeep, list_shares, Refs};
+use super::asset_prices::{facility_upkeep, Refs};
 use super::banks::BankState;
 use super::bond_desk::{raise, CompanyRooms};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
@@ -10,7 +10,9 @@ use super::groups::{group_start_cash, GroupTable};
 use super::money_ledger::{town_shortfall, transfer_to_nation_town_wages};
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
+use super::share_capital::Desk;
 use crate::agents::private_banks::deposits::pay_player;
+use crate::agents::private_banks::fund::fund_bank;
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
@@ -271,6 +273,7 @@ impl Credit<'_> {
         );
         crate::stats::statement_history::force_discovery(self.world, self.events, group);
         self.world.group_statements.record_default(group as usize);
+        self.world.get_mut::<BillRoom>().note_default(group);
         self.stats.defaults += 1;
         self.events.publish(BondDefaulted {
             group,
@@ -302,7 +305,9 @@ impl Credit<'_> {
                 pay_player(self.world, nation, payer, face, TransferKind::BondRedeem),
             );
         }
-        let payee = if holder < 0 {
+        let payee = if let Some(bank) = fund_bank(holder) {
+            Account::BankFund(bank)
+        } else if holder < 0 {
             Account::Group(!holder)
         } else {
             Account::Households(holder)
@@ -338,7 +343,7 @@ impl Credit<'_> {
             }
             let need = match needs.get(f) {
                 Some(&Some(need)) => need,
-                _ => working_cash_need(self.world, self.db, self.nodes, f),
+                _ => cash_need(self.world, self.db, self.nodes, f),
             };
             let gap = need.map_or(0, |need| need - facilities.cash[f]);
             #[cfg(feature = "testing")]
@@ -378,7 +383,7 @@ impl Credit<'_> {
         if gap <= 0 || nation as usize >= purses.nation_count {
             return;
         }
-        gap -= self.list_shares(f, nation, gap);
+        gap -= self.list_shares(f, gap);
         if gap <= 0
             || config.company_debt_share.raw() <= 0
             || self.world.get::<FinanceState>().event_of(nation as usize) == CREDIT_CRUNCH
@@ -403,25 +408,23 @@ impl Credit<'_> {
     }
 
     /// C# `ListShares` (DEC-129): state facilities list none.
-    fn list_shares(&mut self, f: usize, nation: i32, gap: i64) -> i64 {
+    fn list_shares(&mut self, f: usize, gap: i64) -> i64 {
         let def = self.world.get::<FacilityTable>().def_index[f] as usize;
         if self.db.config.facility_max_outside() <= 0 || self.db.facilities[def].state_owned {
             return 0;
         }
-        let r = Refs {
-            db: self.db,
-            nodes: self.nodes,
-            banks: self.banks,
+        let mut desk = Desk {
+            world: self.world,
+            events: self.events,
+            r: Refs {
+                db: self.db,
+                nodes: self.nodes,
+                banks: self.banks,
+            },
+            offers: self.offers,
+            turn: self.turn,
         };
-        let raised = list_shares(
-            self.world,
-            self.offers,
-            r,
-            self.turn,
-            f,
-            nation,
-            (Account::Facility(f as i32), gap),
-        );
+        let raised = desk.paid_issue_facility(f, (Account::Facility(f as i32), gap));
         if raised <= 0 {
             return 0;
         }
@@ -506,7 +509,7 @@ fn survey_working_needs(
     let rows = 0..world.get::<FacilityTable>().count();
     let probe = world.probe();
     let needs = fork.flat_map_ranges(probe, rows, NEED_CHUNK, |rows| {
-        rows.map(|f| tops_up(world, f).then(|| working_cash_need(world, db, nodes, f)))
+        rows.map(|f| tops_up(world, f).then(|| cash_need(world, db, nodes, f)))
             .collect()
     });
     let surveyed = needs.iter().filter(|need| need.is_some()).count();
@@ -517,18 +520,17 @@ fn survey_working_needs(
 /// C# `WorkingCashGap`: what a facility worth running lacks for its next weeks; 0 when its goods
 /// are not worth making.
 pub fn working_cash_gap(world: &WorldState, db: &GameDatabase, nodes: &NodeTable, f: usize) -> i64 {
-    working_cash_need(world, db, nodes, f)
-        .map_or(0, |need| need - world.get::<FacilityTable>().cash[f])
+    cash_need(world, db, nodes, f).map_or(0, |need| need - world.get::<FacilityTable>().cash[f])
+}
+
+/// What facility `f` needs in hand for its next weeks; 0 when its goods are not worth making.
+pub fn working_cash_need(world: &WorldState, r: Refs, f: usize) -> i64 {
+    cash_need(world, r.db, r.nodes, f).unwrap_or(0)
 }
 
 /// `working_cash_gap` before the facility's cash is taken off; `None` when its goods are not worth
 /// making.
-fn working_cash_need(
-    world: &WorldState,
-    db: &GameDatabase,
-    nodes: &NodeTable,
-    f: usize,
-) -> Option<i64> {
+fn cash_need(world: &WorldState, db: &GameDatabase, nodes: &NodeTable, f: usize) -> Option<i64> {
     let facilities = world.get::<FacilityTable>();
     let markets = world.get::<MarketStore>();
     let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
@@ -556,8 +558,7 @@ fn working_cash_need(
     )
 }
 
-/// C# `RefreshRoom`: traders may owe weeks of what households wish to buy, and the bank may
-/// discount down to a floor under its target.
+/// C# `RefreshRoom`: traders may owe weeks of what households wish to buy.
 pub fn refresh_room(
     world: &mut WorldState,
     db: &GameDatabase,
@@ -567,7 +568,6 @@ pub fn refresh_room(
     let config = &db.config;
     let mut room = std::mem::replace(world.get_mut::<BillRoom>(), BillRoom::new(0));
     room.room.fill(0);
-    room.bank_room.fill(0);
     if config.bill_cap_weeks > 0 {
         let purses = world.get::<PurseState>();
         let cash = world.get::<HouseholdCash>();
@@ -582,7 +582,6 @@ pub fn refresh_room(
             if finance.event_of(nu) == CREDIT_CRUNCH {
                 continue;
             }
-            room.bank_room[nu] = lendable_bill_coins(world, db, nodes, banks, n);
             room.room[nu] = i64::from(config.bill_cap_weeks)
                 .saturating_mul(wishes)
                 .max(0);
@@ -593,24 +592,4 @@ pub fn refresh_room(
         }
     }
     *world.get_mut::<BillRoom>() = room;
-}
-
-pub(super) fn lendable_bill_coins(
-    world: &WorldState,
-    db: &GameDatabase,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    nation: i32,
-) -> i64 {
-    let config = &db.config;
-    let continent = nodes.continent[banks.nation_node(nodes, nation) as usize];
-    let count = (0..banks.nation_count(nodes))
-        .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent)
-        .count() as i64;
-    let supply = world.get::<CurrencyState>().coin_supply[continent as usize];
-    let reserve_share = config.bank_initial_reserve_share.mul_int(supply) / count.max(1);
-    let floor = config
-        .bill_bank_floor
-        .mul_int(config.state_reserve_target.mul_int(reserve_share));
-    (world.get::<BankState>().spendable(nation as usize) - floor).max(0)
 }

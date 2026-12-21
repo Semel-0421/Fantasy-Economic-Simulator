@@ -42,13 +42,10 @@ pub(super) fn validate(
         Account::Player(id) | Account::InternationalReserve(id) => in_range(id, currencies),
         Account::Float(id) => in_range(id, purses),
         Account::BankReserve(id) | Account::NationalCustody(id) => in_range(id, banks),
-        Account::BankVault(id)
-        | Account::BankTerm(id)
-        | Account::BankFund(id)
-        | Account::BankGuarantee(id)
-        | Account::PostalTransit(id) => world
+        Account::BankVault(id) | Account::BankTerm(id) | Account::BankFund(id) => world
             .try_get::<PrivateBanks>()
             .is_some_and(|banks| banks.nation_of(id) >= 0),
+        Account::BankGuarantee(_) | Account::PostalTransit(_) => account.spendable(world).is_some(),
         Account::CompanyTaxHold(_) => account
             .company_tax_hold_owner(world)
             .is_some_and(|(_, nation)| in_range(nation, banks)),

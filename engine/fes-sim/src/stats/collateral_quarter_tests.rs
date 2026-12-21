@@ -6,7 +6,7 @@ use super::{finish_turn, Account, Sector, TransferKind};
 use crate::agents::credit::{fill_pledged, issue_bill, CollateralOrder};
 use crate::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_WHOLESALER};
 use crate::agents::seeding::continent_money;
-use crate::agents::{BankState, BillRoom, FacilityTable, GroupTable};
+use crate::agents::{BillRoom, FacilityTable, GroupTable, PrivateBanks};
 use crate::economy::{CurrencyState, MarketStore};
 use crate::world::{NodeBanks, NodeTable};
 use crate::SimContext;
@@ -47,8 +47,8 @@ fn prepare_market(ctx: &mut SimContext) -> SaleMarket {
     let config = &mut Arc::make_mut(&mut ctx.services.database).config;
     config.bill_cap_weeks = 8;
     config.bill_discount = Fx::from_permille(20);
-    config.bill_bank_floor = Fx::ZERO;
     config.statistics_publish_lag_weeks = 0;
+    config.bank_liquidity_floor_permille = 0;
     let nodes = ctx.services.get::<NodeTable>();
     let markets = ctx.world.get::<MarketStore>();
     let facilities = ctx.world.get::<FacilityTable>();
@@ -66,6 +66,7 @@ fn prepare_market(ctx: &mut SimContext) -> SaleMarket {
     let cell = markets.market_cell_start[node as usize] as usize;
     let good = markets.cell_good[cell];
     let category = markets.good_category[good as usize];
+    let [postal, _] = ctx.world.get::<PrivateBanks>().of_nation(nation);
     let groups = ctx.world.get_mut::<GroupTable>();
     let buyer = groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 120, false);
     let operator = (0..groups.count())
@@ -80,13 +81,11 @@ fn prepare_market(ctx: &mut SimContext) -> SaleMarket {
         Account::Facility(f as i32),
         Account::Group(buyer),
         Account::Group(operator),
-        Account::BankReserve(nation),
+        Account::Group(postal),
     ];
-    let bank = ctx.world.get_mut::<BankState>();
-    bank.reserve[nation as usize] = 98;
+    ctx.world.get_mut::<GroupTable>().cash[postal as usize] = 98;
     let room = ctx.world.get_mut::<BillRoom>();
     room.room[nation as usize] = 100;
-    room.bank_room[nation as usize] = 98;
     ctx.world.journal.clear();
     SaleMarket {
         parties,
@@ -185,7 +184,7 @@ fn close_week(ctx: &mut SimContext, weekly_cash: &mut CashFlows) {
 }
 
 fn assert_published_flows(ctx: &SimContext, market: &SaleMarket, q: u8, weekly_cash: &CashFlows) {
-    use Sector::{S11, S13};
+    use Sector::{S11, S12};
     use TransferKind::{Interest, Loan, MarketCommission, Purchase, Repay, StorageFee};
 
     let scope = market.scope;
@@ -197,7 +196,7 @@ fn assert_published_flows(ctx: &SimContext, market: &SaleMarket, q: u8, weekly_c
     let flows = &published.by_scope[&scope];
     assert_eq!(&flows.cash, weekly_cash);
     if q == 1 {
-        assert_eq!(flows.cash, BTreeMap::from([((S13, S11, Loan), 98)]));
+        assert_eq!(flows.cash, BTreeMap::from([((S12, S11, Loan), 98)]));
         assert!(flows.goods.is_empty());
     } else {
         assert_eq!(
@@ -206,8 +205,8 @@ fn assert_published_flows(ctx: &SimContext, market: &SaleMarket, q: u8, weekly_c
                 ((S11, S11, Purchase), 120),
                 ((S11, S11, MarketCommission), 2),
                 ((S11, S11, StorageFee), 3),
-                ((S11, S13, Repay), 98),
-                ((S11, S13, Interest), 2),
+                ((S11, S12, Repay), 98),
+                ((S11, S12, Interest), 2),
             ])
         );
         assert_eq!(flows.goods, BTreeMap::from([((category, S11, S11), 120)]));
@@ -237,8 +236,8 @@ fn assert_published_sfc(ctx: &SimContext, market: &SaleMarket, q: u8, movement: 
         columns,
         [
             i128::from(movement[..3].iter().sum::<i64>()),
-            0,
             i128::from(movement[3]),
+            0,
             0,
             0,
             0

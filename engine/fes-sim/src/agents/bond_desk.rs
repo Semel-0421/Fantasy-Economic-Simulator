@@ -5,8 +5,10 @@ use super::asset_prices::facility_value;
 use super::credit::{BondOffers, BondTable};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::groups::{
-    group_start_cash, GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER,
+    group_start_cash, is_bank, GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
+use super::private_banks::fund::{fund_holder, FundTable};
+use super::private_banks::{invest, PrivateBanks};
 use super::purses::PurseState;
 use crate::economy::HouseholdCash;
 use crate::stats::{transfer, Account, TransferKind};
@@ -40,40 +42,151 @@ pub fn offers_of(
         offers.houses[n] = config.bond_buy_share.mul_int(spare.max(0));
     }
     for g in 0..groups.count() {
-        offers.groups[g] = if groups.is_player[g] != 0
-            || groups.blocks_new_business(g as i32)
-            || matches!(
-                groups.kind[g],
-                KIND_WHOLESALER | KIND_TRADING_COMPANY | KIND_CARRIER
-            ) {
-            0
+        offers.groups[g] = if is_bank(groups.kind[g]) {
+            invest::weekly_offer(world, config, g as i32)
+        } else if group_buys(groups, g) {
+            group_spare(config, groups, g)
         } else {
-            let keep =
-                i64::from(config.bond_group_keep_times) * group_start_cash(config, groups.kind[g]);
-            config
-                .bond_buy_share
-                .mul_int((groups.cash[g] - keep).max(0))
+            0
         };
     }
-    sum_by_nation(offers, world.get::<PurseState>(), groups);
+    let funds = world.try_get::<FundTable>();
+    offers.funds = funds.map_or(Vec::new(), |f| {
+        f.bank.iter().map(|&b| f.coins[b as usize]).collect()
+    });
 }
 
-fn sum_by_nation(offers: &mut BondOffers, purses: &PurseState, groups: &GroupTable) {
-    if offers.nations.len() != purses.nation_count {
-        offers.nations = vec![0; purses.nation_count];
-    }
-    for n in 0..offers.nations.len() {
-        offers.nations[n] = purses.nation_nodes[n]
-            .iter()
-            .map(|&node| offers.houses[node as usize])
-            .sum();
-    }
-    for g in 0..groups.count() {
-        let nation = purses.node_float[groups.node[g] as usize] as usize;
-        if nation < offers.nations.len() {
-            offers.nations[nation] += offers.groups[g];
+/// Whether group `g` buys bonds by the groups' rule: no player's group, no wholesaler, trading
+/// company or carrier, nothing that blocks new business.
+fn group_buys(groups: &GroupTable, g: usize) -> bool {
+    groups.is_player[g] == 0
+        && !groups.blocks_new_business(g as i32)
+        && !matches!(
+            groups.kind[g],
+            KIND_WHOLESALER | KIND_TRADING_COMPANY | KIND_CARRIER
+        )
+}
+
+fn group_spare(config: &SimulationConfig, groups: &GroupTable, g: usize) -> i64 {
+    let keep = i64::from(config.bond_group_keep_times) * group_start_cash(config, groups.kind[g]);
+    config
+        .bond_buy_share
+        .mul_int((groups.cash[g] - keep).max(0))
+}
+
+/// Who puts money into time deposits this week, with their nation and how much (Plan 4a T8): the
+/// households of each node from idle money, and groups by the rule of their bond offers.
+pub(crate) fn depositors(
+    world: &WorldState,
+    config: &SimulationConfig,
+) -> Vec<(Account, i32, i64)> {
+    let cash = world.get::<HouseholdCash>();
+    let purses = world.get::<PurseState>();
+    let groups = world.get::<GroupTable>();
+    let mut out = Vec::new();
+    for (nation, nodes) in purses.nation_nodes.iter().enumerate() {
+        for &node in nodes {
+            let n = node as usize;
+            let spare = cash.cash[n] - i64::from(config.bond_keep_weeks) * cash.desired[n];
+            let amount = config.bond_buy_share.mul_int(spare.max(0));
+            if amount > 0 {
+                out.push((Account::Households(node), nation as i32, amount));
+            }
         }
     }
+    for g in (0..groups.count()).filter(|&g| group_buys(groups, g)) {
+        let nation = purses.node_float[groups.node[g] as usize];
+        let amount = group_spare(config, groups, g);
+        if amount > 0 && (nation as usize) < purses.nation_count {
+            out.push((Account::Group(g as i32), nation, amount));
+        }
+    }
+    out
+}
+
+/// Who pays for a security and whose offer it draws down.
+#[derive(Clone, Copy)]
+pub(crate) enum Buyer {
+    Group(i32),
+    Fund(usize, i32),
+}
+
+impl Buyer {
+    pub(super) fn payer(self) -> Account {
+        match self {
+            Buyer::Group(g) => Account::Group(g),
+            Buyer::Fund(_, bank) => Account::BankFund(bank),
+        }
+    }
+
+    /// Its id as a share holder.
+    pub(super) fn share_holder(self) -> i32 {
+        match self {
+            Buyer::Group(g) => g,
+            Buyer::Fund(_, bank) => fund_holder(bank),
+        }
+    }
+
+    /// Its id as a bond holder.
+    fn bond_holder(self) -> i32 {
+        match self {
+            Buyer::Group(g) => group_holder(g),
+            Buyer::Fund(_, bank) => fund_holder(bank),
+        }
+    }
+
+    /// Its offer, as far as its coins still go.
+    pub(crate) fn available(self, world: &WorldState, offers: &BondOffers) -> i64 {
+        let coins = match self {
+            Buyer::Group(g) => world.get::<GroupTable>().cash[g as usize],
+            Buyer::Fund(_, bank) => world.get::<FundTable>().coins[bank as usize],
+        };
+        self.offer(offers).min(coins.max(0))
+    }
+
+    pub(crate) fn offer(self, offers: &BondOffers) -> i64 {
+        match self {
+            Buyer::Group(g) => offers.groups[g as usize],
+            Buyer::Fund(i, _) => offers.funds[i],
+        }
+    }
+
+    /// Pays `amount` (at most its offer) to `payee`, drawing down its offer.
+    pub(crate) fn pay(
+        self,
+        world: &mut WorldState,
+        offers: &mut BondOffers,
+        (payee, amount): (Account, i64),
+        kind: TransferKind,
+    ) -> i64 {
+        let part = transfer(
+            world,
+            self.payer(),
+            payee,
+            amount.min(self.offer(offers)),
+            kind,
+        );
+        match self {
+            Buyer::Group(g) => offers.groups[g as usize] -= part,
+            Buyer::Fund(i, _) => offers.funds[i] -= part,
+        }
+        part
+    }
+}
+
+/// The nation's funds, the one with more coins first (lower row on a tie).
+pub(crate) fn fund_buyers(world: &WorldState, offers: &BondOffers, nation: i32) -> Vec<Buyer> {
+    let Some(funds) = world.try_get::<FundTable>() else {
+        return Vec::new();
+    };
+    let banks = world.get::<PrivateBanks>();
+    let mut rows: Vec<usize> = (0..funds.count())
+        .filter(|&i| banks.nation_of(funds.bank[i]) == nation)
+        .collect();
+    rows.sort_by_key(|&i| (std::cmp::Reverse(offers.funds[i]), i));
+    rows.into_iter()
+        .map(|i| Buyer::Fund(i, funds.bank[i]))
+        .collect()
 }
 
 /// C# `TakeFromHouseholds`: up to `amount` from what a nation's households offer this week, in
@@ -107,7 +220,7 @@ pub(super) fn buyer_sentiment(
 }
 
 // A neutral or favourable report leaves buyers willing to spend their whole existing offer.
-fn willing(amount: i64, sentiment: i32) -> i64 {
+pub(super) fn willing(amount: i64, sentiment: i32) -> i64 {
     (i128::from(amount) * i128::from(1000 + sentiment.clamp(-1000, 0)) / 1000) as i64
 }
 
@@ -163,7 +276,6 @@ pub(super) fn take_for_security_above(
         let planned = part(offers.houses[n]).min(remaining);
         let part = transfer(world, Account::Households(node), payee, planned, kind);
         offers.houses[n] -= part;
-        offers.nations[nation as usize] -= part;
         world.get_mut::<HouseholdCash>().saved_year[n] += part;
         remaining -= part;
         taken += part;
@@ -190,11 +302,7 @@ pub fn take_from_node(
         amount.min(offers.houses[households]),
         kind,
     );
-    let nation = world.get::<PurseState>().node_float[households] as usize;
     offers.houses[households] -= part;
-    if nation < offers.nations.len() {
-        offers.nations[nation] -= part;
-    }
     world.get_mut::<HouseholdCash>().saved_year[households] += part;
     part
 }
@@ -245,8 +353,8 @@ pub fn group_holder(group: i32) -> i32 {
     !group
 }
 
-/// C# `BondDesk.Offered`: what a nation's holders would pay for this week's bonds, apart from the
-/// issuer itself (-1 for a state issue).
+/// C# `BondDesk.Offered`: what a nation's buyers would pay for this week's new bonds, apart from
+/// the issuer itself (-1 for a state issue).
 pub fn offered(
     offers: &mut BondOffers,
     world: &WorldState,
@@ -255,42 +363,72 @@ pub fn offered(
     nation: i32,
     issuer: i32,
 ) -> i64 {
+    offered_as(offers, world, (config, turn), (nation, issuer), false)
+}
+
+/// What a nation's buyers would pay this week for `issuer`'s bonds the player resells (-1 for a
+/// state's).
+pub fn resale_offered(
+    offers: &mut BondOffers,
+    world: &WorldState,
+    config: &SimulationConfig,
+    turn: i32,
+    nation: i32,
+    issuer: i32,
+) -> i64 {
+    offered_as(offers, world, (config, turn), (nation, issuer), true)
+}
+
+fn offered_as(
+    offers: &mut BondOffers,
+    world: &WorldState,
+    (config, turn): (&SimulationConfig, i32),
+    (nation, issuer): (i32, i32),
+    resale: bool,
+) -> i64 {
     offers_of(offers, world, config, turn);
-    let pool = bond_pool(offers, world, nation, issuer);
+    let pool = bond_buyers(world, offers, nation, issuer, resale)
+        .iter()
+        .map(|b| b.offer(offers))
+        .sum();
     if issuer < 0 {
         return pool;
     }
     willing(pool, buyer_sentiment(world, config, nation, Some(issuer)))
 }
 
-fn bond_pool(offers: &BondOffers, world: &WorldState, nation: i32, issuer: i32) -> i64 {
-    let groups = world.get::<GroupTable>();
-    let float = &world.get::<PurseState>().node_float;
-    let issuer_buys = issuer >= 0
-        && (issuer as usize) < groups.count()
-        && float[groups.node[issuer as usize] as usize] == nation;
-    offers.nations[nation as usize]
-        - if issuer_buys {
-            offers.groups[issuer as usize]
-        } else {
-            0
-        }
+/// Who buys bonds in `nation`: its funds, for the households (Plan 4a P3), and its groups apart
+/// from `issuer`; its banks only new issues (rule I2).
+fn bond_buyers(
+    world: &WorldState,
+    offers: &BondOffers,
+    nation: i32,
+    issuer: i32,
+    resale: bool,
+) -> Vec<Buyer> {
+    let mut buyers = fund_buyers(world, offers, nation);
+    buyers.extend(group_subscribers(world, nation, issuer, !resale));
+    buyers
 }
 
-fn group_subscribers(world: &WorldState, nation: i32, issuer: i32) -> Vec<usize> {
+/// The nation's groups apart from `issuer`; banks only for new issues (rule I2).
+fn group_subscribers(world: &WorldState, nation: i32, issuer: i32, issue: bool) -> Vec<Buyer> {
     let groups = world.get::<GroupTable>();
     let float = &world.get::<PurseState>().node_float;
     (0..groups.count())
         .filter(|&g| {
+            let bank = is_bank(groups.kind[g]);
             g as i32 != issuer
-                && !groups.blocks_new_business(g as i32)
+                && (bank && issue || !groups.blocks_new_business(g as i32))
                 && float[groups.node[g] as usize] == nation
         })
+        .map(|g| Buyer::Group(g as i32))
         .collect()
 }
 
 /// C# `BondDesk.Raise`: sells up to `amount` of bonds, in proportion to what holders offer.
-/// Returns the coins transferred to the payee.
+/// Returns the coins transferred to the payee. The player's payee resells a holding to the
+/// households and groups; any other is a new issue, taken by the funds, groups and banks.
 pub fn raise(
     world: &mut WorldState,
     offers: &mut BondOffers,
@@ -300,68 +438,86 @@ pub fn raise(
     nation: i32,
     payment: (Account, i64),
 ) -> i64 {
-    let (payee, amount) = payment;
-    let kind = if matches!(payee, Account::Player(_)) {
-        TransferKind::Transfer // The player is reselling a holding.
+    let resale = matches!(payment.0, Account::Player(_));
+    raise_as(
+        world,
+        offers,
+        config,
+        (turn, issuer, nation),
+        payment,
+        resale,
+    )
+}
+
+/// Resells `amount` of `issuer`'s bonds held by the payee, by the player's path (rule I2a).
+pub fn resell(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    config: &SimulationConfig,
+    (turn, issuer, nation): (i32, i32, i32),
+    payment: (Account, i64),
+) -> i64 {
+    raise_as(world, offers, config, (turn, issuer, nation), payment, true)
+}
+
+fn raise_as(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    config: &SimulationConfig,
+    (turn, issuer, nation): (i32, i32, i32),
+    (payee, amount): (Account, i64),
+    resale: bool,
+) -> i64 {
+    let kind = if resale {
+        TransferKind::Transfer
     } else {
         TransferKind::BondIssue
     };
-    if kind == TransferKind::BondIssue && world.get::<GroupTable>().blocks_new_business(issuer) {
+    if !resale && world.get::<GroupTable>().blocks_new_business(issuer) {
         return 0;
     }
     offers_of(offers, world, config, turn);
-    let offered = bond_pool(offers, world, nation, issuer);
+    let mut buyers = bond_buyers(world, offers, nation, issuer, resale);
+    buyers.retain(|b| b.payer() != payee);
+    let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
     let sentiment = if issuer >= 0 {
         buyer_sentiment(world, config, nation, Some(issuer))
     } else {
         0
     };
-    let want = amount.min(willing(offered, sentiment));
+    let mut want = amount.min(willing(offered, sentiment));
     if want <= 0 {
         return 0;
     }
-    let share = |offer: i64| want / offered * offer + want % offered * offer / offered;
     // One issue only appends holdings; no row can move until this local index is dropped.
     let mut rows = world.get::<BondTable>().issue_rows(issuer);
-    let nodes = world.get::<PurseState>().nation_nodes[nation as usize].clone();
     let mut raised = 0;
-    for node in nodes {
-        let n = node as usize;
-        let part = transfer(
-            world,
-            Account::Households(node),
-            payee,
-            share(offers.houses[n]),
-            kind,
-        );
-        if part <= 0 {
-            continue;
-        }
-        offers.houses[n] -= part;
-        offers.nations[nation as usize] -= part;
-        world.get_mut::<HouseholdCash>().saved_year[n] += part;
+    let mut offered = offered;
+    let postal = world
+        .try_get::<PrivateBanks>()
+        .and_then(|b| b.postal.get(nation as usize).copied());
+    if let Some(postal) = postal.filter(|&p| !resale && issuer < 0 && p >= 0) {
+        // The postal bank takes its own state's bonds first (rule N6).
+        let postal = Buyer::Group(postal);
+        let offer = postal.offer(offers);
+        let part = postal.pay(world, offers, (payee, want), kind);
         world
             .get_mut::<BondTable>()
-            .add_issued(issuer, node, part, &mut rows);
-        raised += part;
+            .add_issued(issuer, postal.bond_holder(), part, &mut rows);
+        (raised, want, offered) = (part, want - part, offered - offer);
     }
-    for g in group_subscribers(world, nation, issuer) {
-        let part = transfer(
-            world,
-            Account::Group(g as i32),
-            payee,
-            share(offers.groups[g]),
-            kind,
-        );
-        if part <= 0 {
-            continue;
+    if want > 0 && offered > 0 {
+        let share = |offer: i64| want / offered * offer + want % offered * offer / offered;
+        for buyer in buyers {
+            let part = buyer.pay(world, offers, (payee, share(buyer.offer(offers))), kind);
+            if part <= 0 {
+                continue;
+            }
+            world
+                .get_mut::<BondTable>()
+                .add_issued(issuer, buyer.bond_holder(), part, &mut rows);
+            raised += part;
         }
-        offers.groups[g] -= part;
-        offers.nations[nation as usize] -= part;
-        world
-            .get_mut::<BondTable>()
-            .add_issued(issuer, group_holder(g as i32), part, &mut rows);
-        raised += part;
     }
     if kind == TransferKind::BondIssue {
         crate::stats::bond_evidence::record(
@@ -523,16 +679,28 @@ mod tests {
             .copied()
             .find(|&node| world.household_account_node(node) == node)
             .unwrap() as usize;
+        // Households buy resold bonds only through the funds (Plan 4a P3): a company buys them.
+        let seat = world.get::<GroupTable>().node[0];
+        let buyer = world.get_mut::<GroupTable>().add(
+            super::super::groups::KIND_COMPANY,
+            seat,
+            -1,
+            100,
+            false,
+        );
         let mut offers = BondOffers {
             turn: 0,
             houses: vec![0; world.get::<HouseholdCash>().cash.len()],
             groups: vec![0; world.get::<GroupTable>().count()],
-            nations: vec![0; purses.nation_count],
+            funds: vec![0; world.get::<FundTable>().count()],
         };
         offers.houses[node] = 100;
-        offers.nations[nation as usize] = 100;
+        offers.groups[buyer as usize] = 100;
         world.get_mut::<HouseholdCash>().cash[node] = 100;
-        assert_eq!(offered(&mut offers, world, config, 0, nation, 0), 100);
+        assert_eq!(
+            resale_offered(&mut offers, world, config, 0, nation, 0),
+            100
+        );
         let paper = Paper::Gazette;
         let article = Article {
             paper,
@@ -548,15 +716,13 @@ mod tests {
                 articles: vec![article],
             },
         );
-        assert_eq!(offered(&mut offers, world, config, 0, nation, 0), 50);
+        assert_eq!(resale_offered(&mut offers, world, config, 0, nation, 0), 50);
         assert_eq!(
-            raise(
+            resell(
                 world,
                 &mut offers,
                 config,
-                0,
-                0,
-                nation,
+                (0, 0, nation),
                 (Account::Group(0), 50)
             ),
             50
@@ -572,10 +738,9 @@ mod tests {
                 (Account::Group(0), 100, 10),
                 (TransferKind::ShareIssue, sentiment)
             ),
-            20
+            50
         );
-        assert_eq!(world.get::<HouseholdCash>().cash[node], 30);
-        assert_eq!(offers.nations[nation as usize], 30);
+        assert_eq!(world.get::<HouseholdCash>().cash[node], 50);
     }
 
     #[test]

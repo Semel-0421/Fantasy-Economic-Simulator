@@ -1,5 +1,5 @@
 //! The weekly step of the private banks.
-use super::{fund, guarantee, invest, postal, resolution, shares, term};
+use super::{fund, invest, postal, resolution, shares, term};
 use crate::agents::{bank_system, share_capital};
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -24,7 +24,6 @@ impl System for PrivateBankSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         term::step(ctx);
         postal::step(ctx);
-        guarantee::step(ctx);
         invest::step(ctx);
         fund::step(ctx);
         shares::step(ctx);

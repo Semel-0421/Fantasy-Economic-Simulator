@@ -1,6 +1,6 @@
 # Plan 4 Execution: Gates, Packages and Lanes
 
-Status: user decision of 2026-12-14 ("reduce the gates, cut the tests that prove nothing new, merge what is coded together"). Amended 2026-12-16 (user): the screens of lane U move to stage UI-M4 of the Steam UI plan; the engine views and bridges stay here. Amended 2026-12-19: code locations, gates and the base re-checked at cc94211, and V44 group 2 in its final form, f64c56f (section 9). Korean: `.ko.md`.
+Status: user decision of 2026-12-14 ("reduce the gates, cut the tests that prove nothing new, merge what is coded together"). Amended 2026-12-16 (user): the screens of lane U move to stage UI-M4 of the Steam UI plan; the engine views and bridges stay here. Amended 2026-12-19: code locations, gates and the base re-checked at cc94211, and V44 group 2 in its final form, f64c56f (section 9). Amended 2026-12-20 (user): seasons stage 1 is built from M2, beside lane C (section 10), and the builders are set again now that Codex has quota (section 11). Korean: `.ko.md`.
 
 This file governs how the five Plan 4 plans are built: the order of work, the grouping of tasks into packages, the gates and the long tests. Where a plan in this folder (`2026-12-13-finance-4a-banking.md`, `-4b-coinage.md`, `-4m-precious-metals.md`, `-4c-credibility.md`, `-ui.md`) says otherwise, this file holds. The rules, interfaces, test cases and done-criteria of each task are unchanged unless section 3 names them. For Plan 4 only, section 1 replaces the "after every engine change" of agent rules 13 and 16; every other agent rule stands.
 
@@ -26,7 +26,7 @@ The other tests that assert coin conservation on a trade or carriage route (`con
 - the bench, only if the user asks
 - before a push: fixtures re-recorded (`fes-golden record`, every file and reason listed), the commands of agent rule 13, Antigravity's pre-push review, and the user's yes
 
-On the user's PC only the pre-push checks run, after asking; a milestone's full suite and long tests run in a cloud session on pushed code (user, 2026-12-19).
+On the user's PC only the pre-push checks run, after asking; a milestone's full suite and long tests run in a cloud session on pushed code (user, 2026-12-19). A package's own 30-year runs (A6: 4a Task 12 Steps 1 and 2) run in the builder's cloud session on its own pushed branch; a package built on the user's PC passes the short form of its long file there, and its 30-year runs wait for the cloud run of the milestone.
 
 Results recorded for the same commit and tree are reused, never re-run (agent rules, section 4). The last full result on the base commit is 4a's baseline failure list; Task 0 does not run the suite again.
 
@@ -114,6 +114,7 @@ base commit named by the user, after V44 group 2 (section 9)
 - **M1** = A2 is committed: milestone gate on lane A. Lane B then merges it in (no history is rewritten) and lane B's integrator runs the package gate on the merged tree.
 - **M2** = A6 and B4 are done: lane B is merged into lane A, milestone gate, the three report examples once (4c's baseline), fixtures, Planner's reviews of 4a, 4b and 4m, push with the user's yes. Plan 4c's base is this commit. Decision numbers are reserved now, so that neither lane waits for the other: DEC-145 for 4a, DEC-146 for 4b, DEC-147 for 4m, DEC-148 for 4c. DEC-149 and DEC-150 belong to the aid redesign (section 8).
 - **M3** = C4 is done and aid Task 2 is merged in (section 8): milestone gate, fixtures, review of 4c, push. Plan 4 is complete.
+- **Seasons stage 1** starts from the commit of M2, beside lane C and aid Task 2 (section 10).
 
 The longest chain is 9 packages (A1, A2, A3 or A4, A5, A6, C1 to C4).
 
@@ -125,7 +126,7 @@ One writer per file set at a time (agent rule 8). To keep lanes and parallel pac
 
 - **Skeleton (end of A2).** One commit declares: the modules `term`, `postal`, `guarantee`, `invest`, `fund`, `shares`, `resolution` and `share_capital`, each with a callable function that does nothing, called from `PrivateBankSystem` in the weekly order; every `PlayerCommand` variant of Tasks 5 to 10 with its conversions both ways, each refused with a typed error and no change of state, and with them the command samples and the web command schema; all config keys of 4a's File map; `ShareIssuer`, `ShareChange`, `ShareCountChanged`; `BankPolicy` with its four fields; and `PrivateBanksView`, `BankHere`, `BankView` and `PlayerAtBank` with every field of Task 11 and their serialisation. No hand-written web sample and no provisional view schema: only U1 needed them. It registers no persisted section and no table that a later task fills: an empty section would change the world's bytes and key set (`tests/build.rs`). The sample written by the engine and the view schema stay in A6. A3, A4 and A5 then fill their own files.
 - **Integrator's files.** `private_banks/system.rs`, `private_banks/lender.rs`, `commands/private_bank.rs`, `commands/player_command.rs`, `stats/account.rs` with its save and validation, `views.rs`, `views/publications.rs`, the config field and default files, both `config.csv`, `web/src/sim/types.ts`. A parallel builder hands a change to one of these to the integrator of its lane.
-- **Files both lanes change from A2 on** (read on `codex/plan3-impl`, paths re-checked at cc94211). Same function or list, so one owner at a time and the other lane hands its change over: `agents/seeding.rs` (`seed_money`: found the banks, then set up coinage once), `agents/module.rs` (registration and the system list), `agents/mod.rs`, `commands/mod.rs`, `commands/player_command.rs`, `commands/trade.rs` (the buy path), `event_record.rs`, `stats/journal.rs` (`TransferKind`), the config field and default files and both `config.csv`, `views.rs`, `views/publications.rs`, `web/src/sim/types.ts`, `tests/web_fixtures.rs` with the samples it writes, `tests/serde_roundtrip.rs`, `tests/common/mod.rs`. Different functions of one file, merged as usual: `agents/banks.rs`, `agents/bank_system.rs`, `agents/policy_system.rs`, `agents/ventures.rs`, `tests/systems_banks.rs`, `tests/start_money.rs`. Lane A's integrator owns the first group until M2. The GDD documents are written once, at M2.
+- **Files both lanes change from A2 on** (read on `codex/plan3-impl`, paths re-checked at cc94211). Same function or list, so one owner at a time and the other lane hands its change over: `agents/seeding.rs` (`seed_money`: found the banks, then set up coinage once), `agents/module.rs` (registration and the system list), `agents/mod.rs`, `commands/mod.rs`, `commands/player_command.rs`, `commands/trade.rs` (the buy path), `event_record.rs`, `stats/journal.rs` (`TransferKind`), the config field and default files and both `config.csv`, `views.rs`, `views/publications.rs`, `web/src/sim/types.ts`, `tests/web_fixtures.rs` with the samples it writes, `tests/serde_roundtrip.rs`, `tests/common/mod.rs`. Different functions of one file, merged as usual: `agents/banks.rs`, `agents/bank_system.rs`, `agents/policy_system.rs`, `agents/ventures.rs`, `tests/systems_banks.rs`, `tests/start_money.rs`. Lane A's integrator owns the first group until M2. The GDD documents are written by each lane in its last package, under its reserved decision number (A6: 4a Task 12 Step 5; B4: 4b Task 5 Step 5), and are merged at M2.
 - **Account tags.** Lane B adds none. Plan 3 took 13 (`CompanyTaxHold`) and 14 (`RelocationCash`), so 4a takes 15 to 20 and 4c takes 21 and 22 at C3. The tags are written in two places that must agree: `impl Wire for Account` in `agents/intermediation/state.rs` and `wire_enum!(Account …)` in `stats/save.rs`. Group kinds: Plan 3 took 7 and 8, so the two bank kinds are 9 and 10. V44 adds none.
 - **Byte-pinned tests.** As the plans say, a package updates the expectations it changes (`tests/build.rs`: the world hash, `TURN0_KEYS` and the bytes of `start.save`; the section pins of `tests/agents_society.rs` and `world_module.rs`) in its own commit, and lists them in its report. When two lanes are merged, the integrator regenerates these expectations on the merged tree; they are not merged by hand. A test that compares with a recorded fixture and cannot pass until the fixtures are re-recorded is named in the package's report and is next required at the milestone.
 
@@ -134,7 +135,7 @@ One writer per file set at a time (agent rule 8). To keep lanes and parallel pac
 - **Decided by the user, 12-14 (Codex's review, `.superpowers/sdd/plan4/codex-review-packages.md` finding 11).** 4a Task 9 has households buy no security directly, while Task 10A gave a paid issue and a lapsed right to `households_holder(nation)`. The funds take up new shares: spec P3b, and the notes under Tasks 9 and 10A. The holder id of a fund, its venture share table and the order between the two funds are the Planner's proposals. A sale by I2a and a short sale still add to the households' own row.
 - This file was reviewed by Codex without a build or a test run, against `codex/plan3-impl` at aa11298 with step 13 uncommitted. The seam checks of each Task 0 repeat it at the real base.
 - How long the package gate and the long files take.
-- The builders: lanes A and B at once need two builders with quota.
+- The builders: lanes A and B at once need two builders with quota. Settled in section 11.
 - UI-M1 (branch `codex/ui-m1`) also changes the engine. It was to move onto Plan 3 step 14 before A1 (2026-12-16). Checked on 2026-12-19: its engine client (`engine/fes-sim/src/client/`) is in no branch of the base, only in `backup/2026-12-16-ui-m1-p3`. The V44 native plan (2026-12-17, step 3) ports only the parts it needs, after the base is named. So A1 does not wait for it; that port meets the purchase code as V44 and A1 leave it.
 - The size of a package's change. A2, B2 and A4 are the largest; if one cannot be reviewed as a whole, the Planner cuts it back along its tasks, which are unchanged.
 
@@ -182,3 +183,50 @@ With V44 an immediate purchase takes the goods at once, holds the coins in escro
 - **A2.** `Escrow.deposit` names a nation. With private banks it must name the account that holds the deposit; `can_settle` then checks a branch of that bank, and `deposit_budget` is per bank. This is version 2 of the `agents.receipts` section. `BuyGoods.pay_from_deposit` does not say which bank pays; the view's `pay_bank` (4a Task 11) is the rule that answers it.
 - **B2 (4m Task 3A).** 4m pays for a sovereign lot in the call that consumes it and queues a `SovereignFill` there; a V44 purchase consumes at the order, pays at the close and can be cancelled in between, and a save may hold one. Planner's resolution: for a player's order the sale happens at the close, so the fill is queued in `settle_open`, not in `hold_owned`; until then the units held by an open receipt still count as the nation's lots in the `offered` mirror and in the check at load; `restore_held` marks the sovereign cells again; the settle path quotes with the open form of a direct order. Write this into Task 3A when B2 starts.
 - **C3.** 4c's two accounts take the tags 21 and 22.
+
+## 10. Seasons stage 1, and what has no place yet
+
+**Seasons stage 1** **[User 12-20]**. `2026-12-15-seasons-manor-patronage.md`, stage 1 only (its documents are on local `rust-port`, commit 3278c87d, not on this line), is built from the commit of M2, beside lane C and aid Task 2. It is a lane of its own, not one of the 14 packages; its own plan says how it is built and verified. Why not sooner: its Tasks 1 and 4 re-record the data fixtures, which M2 re-records as a whole; its spike question K13 needs the aids as the redesign leaves them; and it changes the production job, which B2, B3 and both aid tasks change. Order inside it, as its plan says: Tasks 0, 1 and 2, the spike (K1 to K13), then Tasks 4, 7 and 8, the rewritten 3, 5 and 6, then 9. Its Task 0 re-reads the anchors at M2 and names the files it shares with lane C and aid Task 2. Not decided: whether M3 waits for it.
+
+**No place yet.** Listed on 2026-12-20. The states are read from status lines, commit titles and notes, not from code.
+
+| Item | State | Next |
+|---|---|---|
+| Plan 2's baseline failures (6 tests and their thresholds) | user, 12-12: re-check after Plan 4 | raised at M3 |
+| Request board repair | Tasks 1 to 4 in work; Task 5 after the user's choice | its own plan |
+| V44 Plan C (securities, wire) | not written | after Plan 4 |
+| Manor (stage 2), patronage (stage 3) | drafts, not to be built | each needs its own plan and go-ahead |
+| Formula checks | the design awaits approval; F12 and F15 are on a branch | the user |
+| Statistics office and the economy statistics standard | design and plan of 12-08; build state not checked | check, then place |
+| Intragroup accounting; ledger pipeline refactor | documents; build state not checked | check, then place |
+| Follow-ups of the industry structure (eras in play, household against industry demand, upgrades, research) | ideas, no document | a spec first |
+| Route cost quote, price history | the two engine items of the pixel UI plan that V44 did not cover | a spec first |
+| Higher risk on a trade journey | the user's wish of 12-18, no document | a spec first |
+| Stock decay plan (11-22) | overlaps Task 4 of seasons stage 1 | fold into seasons |
+| LOD mode 1 | held as a patch (`plans/held/`) | the user |
+| Web shell and web release plans, hex joins fixes, tag tiles, hi-res asset loader, pixel UI plan | replaced by the Steam UI plan | close after a check |
+
+## 11. Who builds what from 2026-12-20 **[User 12-20]**
+
+Codex has quota again (user, 2026-12-20), so the user's split of 2026-12-18 holds: Codex builds the backend, Claude the frontend, plans and final reviews. The table applies it to what is left. Where a plan names other builders (4a line 27 and Task 4; 4c Task 4; the aid plan's roles of 12-14; the seasons plan's "Base" line), this section holds. The rows marked (*) give engine work to Claude; the Planner proposed them and the user confirmed the whole split on 2026-12-20.
+
+Two facts shape it. Codex builds on the user's PC, where one heavy build or gate runs at a time, so it takes one lane at a time. Claude's cloud sessions do not load the PC and can run beside it, but use the quota that plans and reviews need, so they get little engine work.
+
+| Work | Builder | Review before the join |
+|---|---|---|
+| The joins now due: A5 into lane A; both halves of B2 with G5a into lane B, with the bullion side of 4m Task 3A (*) | Claude, on Opus: its sessions wrote the parts and hold the review notes | Codex reads A5 and B2 first |
+| B3, B4 | Codex | Claude |
+| A6 (*) | Claude, Opus cloud session beside B3: views, a bridge, and 30-year runs that section 1 already puts in the cloud | Codex |
+| M2 | Claude's lead session joins the lanes; the full suite and long tests run in the cloud | Codex reads the join |
+| C1 to C4; C3's Task 4 is not split | Codex | Claude |
+| Aid Task 2 (*) | Claude, Opus cloud session beside lane C; its Task 1 was built the same way | Codex |
+| Seasons stage 1 | Codex, in turns with lane C on the PC. If that is too slow, the user decides at M2 whether Claude's cloud takes it | Claude |
+| Request board Task 5, after the user's choice (*) | Claude, which built Tasks 1 to 4 | Codex |
+| Steam client and screens (V44 native plan, UI-M stages, the screens of section 4) | Claude; the engine side of the client port is Codex's | the other side |
+| Later engine plans (V44 Plan C and the rows of section 10) | Claude writes the plan, Codex builds | Claude |
+
+**Codex's first task is review, not code.** Antigravity's quota has been used up since 2026-12-19 and returns about 2026-12-21 15:20 UTC. Since then only Claude has reviewed what Claude built: A4, B1 and the fixes to aid Task 1 (all pushed), A5, both halves of B2 and G5a. Codex reads them against the plans, read-only: A5 and B2 before their joins, the rest before M2. A finding goes to the session that built the part.
+
+**Reviews in general.** Nobody reviews their own commit. Antigravity stays the pre-push reviewer and builds nothing here: the helper-builder role of 12-15 would leave its own code without a reviewer. Cursor stays the middle reviewer (user, 12-15) when it is available; a package does not wait for it. Until Antigravity is back (user, 12-20): for commits that Claude built, Codex's recorded review counts as the pre-push review; commits that Codex built wait for Antigravity. Every push still needs the user's yes.
+
+**Near a limit.** The builder writes `handover.md` (agent rules, section 1). If Codex runs out again, the package in work is finished or handed over at its last working commit, and Claude's Opus sessions take over lane B or C only with the user's yes.

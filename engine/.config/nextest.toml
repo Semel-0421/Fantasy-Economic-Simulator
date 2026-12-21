@@ -128,6 +128,7 @@ test(/surveyed_lots_decide_as_staged_lots_for_any_worker_count$/)
 | test(/treasure_is_saved_and_loaded_and_identities_hold$/)
 | test(/treasure_does_not_wear$/)
 | test(/path_bounds_coins_with_transmutation$/)
+| test(/reserve_coins_and_shares_hold_for_thirty_years_seed_[123]$/)
 | (binary_id(=fes-sim::integration) & test(/^scenario_s[123]::/))
 '''
 

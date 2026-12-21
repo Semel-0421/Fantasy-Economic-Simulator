@@ -10,6 +10,7 @@ use std::path::PathBuf;
 mod market_offer;
 #[allow(unused_imports)]
 pub use market_offer::{clear_market_cell, market_seller, set_market_offer, set_owner_offer};
+pub mod bank_kit;
 pub mod banks;
 pub mod coinage;
 pub mod future;

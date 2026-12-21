@@ -105,7 +105,7 @@ pub use nobles::NobleState;
 pub use orders::{DemandForecast, MerchantTripStats, OrderTable};
 pub use player::PlayerState;
 pub use policy::PolicyState;
-pub use private_banks::{deposits::CustodyTable, PrivateBanks};
+pub use private_banks::{deposits::CustodyTable, postal::MoneyOrders, PrivateBanks};
 pub use production::ProductionSystem;
 pub use purses::PurseState;
 pub use purses_systems::{HomeSurplusSystem, HouseholdSpendingSystem};

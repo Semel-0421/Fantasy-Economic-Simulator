@@ -42,6 +42,7 @@ export const hu = {
   "reports.claims_due": "Fizetendő kárigények",
   "reports.advances_received": "Kapott előlegek",
   "reports.equity": "Saját tőke",
+  "reports.outside_equity": "Külső részvényesek részesedése",
   "reports.income": "Időszaki ügyletek",
   "reports.cash_received": "Kapott készpénz",
   "reports.cash_paid": "Fizetett készpénz",

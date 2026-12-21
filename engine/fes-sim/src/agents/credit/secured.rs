@@ -3,6 +3,9 @@ use super::{BillRoom, CreditStats};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::finance::event_kind::CREDIT_CRUNCH;
 use crate::agents::groups::KIND_GUILD;
+use crate::agents::private_banks::lender::{lendable_bill_coins, LenderId};
+use crate::agents::private_banks::resolution::resting;
+use crate::agents::private_banks::{guarantee, postal, PrivateBanks};
 use crate::agents::{AgentTable, FacilityTable, FinanceState, GroupTable};
 use crate::context::SimContext;
 use crate::economy::settlement::{charges_seller, record_shelf_sale};
@@ -24,7 +27,14 @@ pub struct SecuredBill {
     pub balance: i64,
     pub due: i32,
     pub recourse: bool,
+    /// The trade bank that pays the bill if its issuer does not, or -1.
+    pub guarantor: i32,
+    /// The node of the post office that collects the bill, or -1.
+    pub payable_at: i32,
 }
+
+/// A saved bill.
+pub(super) const BILL_BYTES: usize = 57;
 
 impl SecuredBill {
     pub(super) fn write(self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -36,8 +46,7 @@ impl SecuredBill {
         })
         .unwrap();
         w.write_i32(match self.lender {
-            Account::Group(g) => !g,
-            Account::BankReserve(n) => n,
+            Account::Group(g) => g,
             _ => unreachable!(),
         })
         .unwrap();
@@ -47,12 +56,14 @@ impl SecuredBill {
         }
         w.write_i32(self.due).unwrap();
         w.write_bool(self.recourse).unwrap();
+        w.write_i32(self.guarantor).unwrap();
+        w.write_i32(self.payable_at).unwrap();
     }
 
     pub(super) fn read(r: &mut DotNetReader) -> Result<Self, IoError> {
         let id = r.read_u64()?;
         let b = r.read_i32()?;
-        let l = r.read_i32()?;
+        let lender = Account::Group(r.read_i32()?);
         let bill = Self {
             id,
             borrower: if b < 0 {
@@ -60,11 +71,7 @@ impl SecuredBill {
             } else {
                 Account::Facility(b)
             },
-            lender: if l < 0 {
-                Account::Group(!l)
-            } else {
-                Account::BankReserve(l)
-            },
+            lender,
             cell: r.read_u32()? as usize,
             face: r.read_i64()?,
             advance: r.read_i64()?,
@@ -75,6 +82,8 @@ impl SecuredBill {
                 1 => true,
                 _ => return Err(IoError::InvalidLength),
             },
+            guarantor: r.read_i32()?,
+            payable_at: r.read_i32()?,
         };
         if bill.face <= 0
             || !(1..=bill.face).contains(&bill.advance)
@@ -123,22 +132,25 @@ pub fn validate_secured_bills(ctx: &SimContext) -> Result<(), SimError> {
         return Ok(());
     };
     let markets = ctx.world.get::<MarketStore>();
+    let banks = ctx.world.get::<PrivateBanks>();
+    let mut guaranteed = vec![0; banks.trade.len()];
     let mut pledges: std::collections::BTreeMap<_, _> =
         markets.pledges().map(|(id, c, o)| (id, (c, o))).collect();
     for bill in &room.secured {
         let jurisdiction = jurisdiction(ctx, bill.cell, bill.borrower);
-        let eligible = jurisdiction.is_some_and(|(nation, _)| match bill.lender {
-            Account::BankReserve(n) => n == nation,
-            Account::Group(g) => {
-                ctx.world.get::<GroupTable>().kind.get(g as usize) == Some(&KIND_GUILD)
-                    && ctx.services.get::<NodeBanks>().nation_of(
-                        ctx.services.get::<NodeTable>(),
-                        bill.lender.node(&ctx.world),
-                    ) == nation
-            }
-            _ => false,
+        let eligible = jurisdiction.is_some_and(|(nation, _)| {
+            lends_bills_in(ctx, bill.lender, nation)
+                && (bill.guarantor == -1
+                    || bill.guarantor == banks.trade[nation as usize]
+                        && bill.lender != Account::Group(bill.guarantor))
+                && (bill.payable_at == -1
+                    || postal::nation_at(&ctx.world, bill.payable_at) == nation)
         });
+        if let Some(nation) = banks.trade.iter().position(|&bank| bank == bill.guarantor) {
+            guaranteed[nation] = bill.face.saturating_add(guaranteed[nation]);
+        }
         if !eligible
+            || guaranteed.contains(&i64::MAX)
             || bill.id == 0
             || bill.id >= room.next_id
             || pledges.remove(&bill.id) != Some((bill.cell, bill.borrower))
@@ -148,12 +160,38 @@ pub fn validate_secured_bills(ctx: &SimContext) -> Result<(), SimError> {
             ));
         }
     }
+    guaranteed.resize(room.reserve.len().max(guaranteed.len()), 0);
+    let groups = ctx.world.get::<GroupTable>().count() as i32;
+    let counted = |(&group, &times): (&i32, &i32)| (0..groups).contains(&group) && times > 0;
+    if room.reserve != guaranteed || !room.defaults.iter().all(counted) {
+        return Err(SimError::Invalid(
+            "A guarantee reserve or a default count is wrong.".into(),
+        ));
+    }
     if !pledges.is_empty() {
         return Err(SimError::Invalid(
             "Market pledge has no matching bill.".into(),
         ));
     }
     Ok(())
+}
+
+/// Whether `lender` is a private bank or a guild of the nation.
+fn lends_bills_in(ctx: &SimContext, lender: Account, nation: i32) -> bool {
+    let Account::Group(g) = lender else {
+        return false;
+    };
+    let nodes = ctx.services.get::<NodeTable>();
+    ctx.world
+        .get::<PrivateBanks>()
+        .of_nation(nation)
+        .contains(&g)
+        || ctx.world.get::<GroupTable>().kind.get(g as usize) == Some(&KIND_GUILD)
+            && ctx
+                .services
+                .get::<NodeBanks>()
+                .nation_of(nodes, lender.node(&ctx.world))
+                == nation
 }
 
 fn available_lender_cash(
@@ -179,24 +217,30 @@ fn available_lender_cash(
             && ctx.services.get::<NodeBanks>().nation_of(nodes, guild_node) == nation
     };
     Some(match lender {
-        Account::BankReserve(k)
-            if k == nation && group >= 0 && (group as usize) < groups.count() =>
+        Account::Group(g)
+            if group >= 0 && ctx.world.get::<PrivateBanks>().nation_of(g) == nation =>
         {
-            crate::agents::credit_system::lendable_bill_coins(
-                &ctx.world,
-                &ctx.services.database,
-                nodes,
-                ctx.services.get::<NodeBanks>(),
-                nation,
-            )
-            .min(ctx.world.get::<BillRoom>().bank_room[nation as usize])
+            lendable_bill_coins(&ctx.world, &ctx.services.database.config, LenderId::bank(g))
         }
         Account::Group(g) if eligible_guild(g) => groups.cash[g as usize],
         _ => return None,
     })
 }
 
-/// Issue the requested face in full, subject to the borrower's inventory and lender's free coins.
+/// What a bill is drawn for and who stands behind it.
+#[derive(Clone, Copy, Debug)]
+pub struct BillTerms {
+    /// Goods pledged.
+    pub units: i32,
+    pub face: i64,
+    pub recourse: bool,
+    /// The trade bank asked to guarantee the bill, or -1.
+    pub guarantor: i32,
+    /// The node of the post office that collects the bill, or -1.
+    pub payable_at: i32,
+}
+
+/// Issue the requested face in full, without a guarantee, payable to the lender itself.
 pub fn issue_bill(
     ctx: &mut SimContext,
     cell: usize,
@@ -206,21 +250,35 @@ pub fn issue_bill(
     face: i64,
     recourse: bool,
 ) -> Option<u64> {
-    let (nation, group) = jurisdiction(ctx, cell, borrower)?;
-    let n = nation as usize;
+    let terms = BillTerms {
+        units,
+        face,
+        recourse,
+        guarantor: -1,
+        payable_at: -1,
+    };
+    draw_bill(ctx, cell, borrower, lender, terms)
+}
+
+/// What the lender pays for a bill on these terms and what its guarantee costs, or `None` when
+/// nobody would take it. A guarantee stands in place of the collateral check (rule G6); a large
+/// bill needs one (rule G5).
+fn bill_price(
+    ctx: &SimContext,
+    cell: usize,
+    (borrower, nation): (Account, i32),
+    lender: Account,
+    terms: BillTerms,
+) -> Option<(i64, i64)> {
     let config = &ctx.services.database.config;
-    let room = ctx.world.get::<BillRoom>();
+    let BillTerms { units, face, .. } = terms;
+    let n = nation as usize;
     if config.bill_cap_weeks <= 0
         || units <= 0
         || face <= 0
-        || face > room.room[n]
+        || face > ctx.world.get::<BillRoom>().room[n]
         || ctx.world.get::<FinanceState>().event_of(n) == CREDIT_CRUNCH
-        || face
-            > ctx
-                .world
-                .get::<MarketStore>()
-                .collateral_value(cell, borrower, units)
-                / 2
+        || terms.payable_at != -1 && postal::office_nation(&ctx.world, terms.payable_at) != nation
     {
         return None;
     }
@@ -228,11 +286,45 @@ pub fn issue_bill(
     if !(1..=face).contains(&advance) {
         return None;
     }
+    let cover = ctx
+        .world
+        .get::<MarketStore>()
+        .collateral_value(cell, borrower, units);
+    if terms.guarantor == -1 {
+        let allowed = (cover / 2).min(i64::from(config.bills_guarantee_required_face));
+        return (face <= allowed).then_some((advance, 0));
+    }
+    if terms.guarantor != ctx.world.get::<PrivateBanks>().trade[n]
+        || lender == Account::Group(terms.guarantor)
+        || ctx.world.get::<GroupTable>().cash[terms.guarantor as usize] < face
+        || resting(&ctx.world, terms.guarantor)
+    {
+        return None;
+    }
+    let group = borrower_group(&ctx.world, borrower)?;
+    let defaults = ctx.world.get::<BillRoom>().defaults_of(group);
+    let fee = guarantee::fee(config, defaults, cover, face);
+    (borrower.spendable(&ctx.world)?.saturating_add(advance) >= fee).then_some((advance, fee))
+}
+
+/// Issue a bill on `terms` in full, or not at all.
+pub fn draw_bill(
+    ctx: &mut SimContext,
+    cell: usize,
+    borrower: Account,
+    lender: Account,
+    terms: BillTerms,
+) -> Option<u64> {
+    let BillTerms { units, face, .. } = terms;
+    let (nation, group) = jurisdiction(ctx, cell, borrower)?;
+    let n = nation as usize;
+    let (advance, fee) = bill_price(ctx, cell, (borrower, nation), lender, terms)?;
+    let config = &ctx.services.database.config;
     let cash = available_lender_cash(ctx, cell, group, nation, lender)?;
     if cash < advance {
         return None;
     }
-    let id = room.next_id;
+    let id = ctx.world.get::<BillRoom>().next_id;
     let next = id.checked_add(1)?;
     let due = ctx.turn().checked_add(config.bill_weeks)?;
     if !ctx
@@ -251,13 +343,12 @@ pub fn issue_bill(
     );
     assert_eq!(paid, advance);
     move_capital(&mut ctx.world, borrower, advance);
+    if terms.guarantor >= 0 {
+        guarantee::set_aside(&mut ctx.world, terms.guarantor, borrower, face, fee);
+    }
     let room = ctx.world.get_mut::<BillRoom>();
     room.next_id = next;
     room.room[n] -= face;
-    if lender == Account::BankReserve(nation) {
-        room.bank_room[n] -= advance;
-        room.bank_spent[n] = room.bank_spent[n].saturating_add(advance);
-    }
     room.secured.push(SecuredBill {
         id,
         borrower,
@@ -267,7 +358,9 @@ pub fn issue_bill(
         advance,
         balance: face,
         due,
-        recourse,
+        recourse: terms.recourse,
+        guarantor: terms.guarantor,
+        payable_at: terms.payable_at,
     });
     let stats = ctx.services.get_mut::<CreditStats>();
     stats.bills_issued += face;
@@ -281,7 +374,12 @@ fn principal_due(bill: SecuredBill, amount: i64) -> i64 {
         .min(amount)
 }
 
-fn pay_bill(world: &mut WorldState, payer: Account, bill: SecuredBill, amount: i64) -> i64 {
+pub(crate) fn pay_bill(
+    world: &mut WorldState,
+    payer: Account,
+    bill: SecuredBill,
+    amount: i64,
+) -> i64 {
     let principal = principal_due(bill, amount);
     let paid = transfer(world, payer, bill.lender, principal, TransferKind::Repay);
     paid + transfer(
@@ -502,10 +600,27 @@ fn fill_collateral(
     }
     record_payment(ctx, row, debt);
     if ctx.world.get::<BillRoom>().secured[row].balance == 0 {
-        ctx.world.get_mut::<MarketStore>().release_pledge(id);
-        ctx.world.get_mut::<BillRoom>().secured.remove(row);
+        close_bill(&mut ctx.world, row);
     }
     true
+}
+
+/// A bill is past due and not paid in full: that counts against its issuer once, and its guarantor
+/// pays the holder.
+fn miss_payment(world: &mut WorldState, row: usize, turn: i32) {
+    let bill = world.get::<BillRoom>().secured[row];
+    let issuer = borrower_group(world, bill.borrower);
+    if let Some(group) = issuer.filter(|_| bill.guarantor >= 0 || turn == bill.due) {
+        world.get_mut::<BillRoom>().note_default(group);
+    }
+    guarantee::settle(world, row);
+}
+
+/// Takes a bill off the books: its collateral and what was set aside for it are free again.
+fn close_bill(world: &mut WorldState, row: usize) {
+    let bill = world.get_mut::<BillRoom>().secured.remove(row);
+    world.get_mut::<MarketStore>().release_pledge(bill.id);
+    guarantee::release(world, bill, bill.face);
 }
 
 fn settle_collateral(ctx: &mut SimContext, row: usize) {
@@ -532,37 +647,38 @@ pub(crate) fn service_bills(ctx: &mut SimContext) {
         if bill.recourse && ctx.turn() >= bill.due {
             let paid = pay_bill(&mut ctx.world, bill.borrower, bill, bill.balance);
             record_payment(ctx, row, paid);
+            let config = &ctx.services.database.config;
+            postal::charge_collection(&mut ctx.world, config, bill, paid);
         }
         if ctx.world.get::<BillRoom>().secured[row].balance > 0 {
             settle_collateral(ctx, row);
         }
-        let Some(current) = ctx
-            .world
-            .get::<BillRoom>()
-            .secured
-            .get(row)
-            .filter(|current| current.id == bill.id)
-        else {
+        let open = ctx.world.get::<BillRoom>().secured.get(row).copied();
+        let Some(current) = open.filter(|current| current.id == bill.id) else {
             continue;
         };
         let remaining = current.balance;
+        let turn = ctx.turn();
+        if remaining > 0 && turn >= bill.due {
+            miss_payment(&mut ctx.world, row, turn);
+        }
         let written_off = !bill.recourse
             && ctx.turn() >= bill.due
             && ctx.world.get::<MarketStore>().pledged_units(bill.id) == 0;
         if remaining == 0 || written_off {
             if written_off {
                 let week = ctx.turn();
+                let payer = ctx.world.get::<BillRoom>().secured[row].lender;
                 ctx.world.journal.accrue(crate::stats::Accrual {
                     week,
-                    payer: bill.lender,
+                    payer,
                     payee: bill.borrower,
                     amount: remaining,
                     kind: TransferKind::WriteOff,
                 });
                 ctx.services.get_mut::<CreditStats>().bills_lost += remaining;
             }
-            ctx.world.get_mut::<MarketStore>().release_pledge(bill.id);
-            ctx.world.get_mut::<BillRoom>().secured.remove(row);
+            close_bill(&mut ctx.world, row);
         }
     }
 }
@@ -714,9 +830,8 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
             .world
             .get::<MarketStore>()
             .collateral_value(cell, borrower, units);
-        let room = ctx.world.get::<BillRoom>();
-        let face = (value / 2).min(need).min(room.room[nation as usize]);
-        if face <= 0 {
+        let want = need.min(ctx.world.get::<BillRoom>().room[nation as usize]);
+        if want.min(value) <= 0 {
             continue;
         }
         let markets = ctx.world.get::<MarketStore>();
@@ -732,20 +847,68 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
             guild,
             first_guild_by_scan(ctx.world.get::<GroupTable>(), city, category)
         );
-        for lender in [
-            Some(Account::BankReserve(nation)),
-            (group >= 0).then_some(Account::Group(group)),
-            guild,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if issue_bill(ctx, cell, borrower, lender, units, face, true).is_some() {
-                ctx.world.probe().count(Counter::FinanceBills, 1);
-                borrowers.remove(&borrower);
-                break;
+        let own = (group >= 0).then_some(Account::Group(group));
+        let guilds = [own, guild];
+        if finance_lot(ctx, (cell, borrower, units), nation, guilds, (want, value)) {
+            ctx.world.probe().count(Counter::FinanceBills, 1);
+            borrowers.remove(&borrower);
+        }
+    }
+}
+
+/// Draws a bill on one lot for `want` coins. Half the lot's `value` carries a small bill by itself;
+/// for more, up to all of the value, the issuer asks the trade bank for its guarantee first.
+fn finance_lot(
+    ctx: &mut SimContext,
+    (cell, borrower, units): (usize, Account, i32),
+    nation: i32,
+    guilds: [Option<Account>; 2],
+    (want, value): (i64, i64),
+) -> bool {
+    let [post, trade] = ctx.world.get::<PrivateBanks>().of_nation(nation);
+    let largest = i64::from(ctx.services.database.config.bills_guarantee_required_face);
+    let plain = want.min(value / 2).min(largest);
+    let guaranteed = want.min(value);
+    for (face, guarantor) in [(guaranteed, trade), (plain, -1)] {
+        if guarantor >= 0 && face <= plain {
+            continue;
+        }
+        let banks = [post, trade].map(|bank| Some(Account::Group(bank)));
+        for lender in banks.into_iter().chain(guilds).flatten() {
+            let terms = BillTerms {
+                units,
+                face,
+                recourse: true,
+                guarantor,
+                payable_at: payment_place(ctx, borrower, lender),
+            };
+            if draw_bill(ctx, cell, borrower, lender, terms).is_some() {
+                return true;
             }
         }
+    }
+    false
+}
+
+/// A bill names the issuer's post office when its holder is not at the issuer's place: a guild of
+/// another place, or a trade bank without a branch there.
+fn payment_place(ctx: &SimContext, issuer: Account, holder: Account) -> i32 {
+    let Account::Group(group) = holder else {
+        return -1;
+    };
+    let world = &ctx.world;
+    let banks = world.get::<PrivateBanks>();
+    let nodes = ctx.services.get::<NodeTable>();
+    let seats = ctx.services.get::<NodeBanks>();
+    let place = issuer.node(world);
+    let nation = postal::office_nation(world, place);
+    let holder_is_there = banks.postal.contains(&group)
+        || banks.has_branch(nodes, seats, group, place)
+        || holder.node(world) == place;
+    if nation < 0 || holder_is_there {
+        -1
+    } else {
+        place
     }
 }
 

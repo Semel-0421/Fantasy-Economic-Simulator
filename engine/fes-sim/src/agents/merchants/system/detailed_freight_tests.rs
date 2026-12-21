@@ -653,9 +653,9 @@ mod raids {
         let contract = sign(&mut rig, &trip, 40);
         let customer = Account::Group(trip.customer);
         let row = Account::Merchant(rig.group as i32);
-        let (route, good, node, destination) = (trip.route, trip.good, trip.node, trip.destination);
+        let (route, good, node) = (trip.route, trip.good, trip.node);
         let fee_raw = Fx::from_permille(10).raw();
-        let purse = with_raid_job(
+        let (bank, floor) = with_raid_job(
             &mut rig,
             &trip,
             |r, a| {
@@ -674,22 +674,20 @@ mod raids {
                 job.add_cargo(a, good, lot);
                 job.s.load_cost[a] = 0;
                 job.s.hedge[a] = 0;
-                let purse = job.p.node_float[destination as usize];
-                job.x.hedge_room[purse as usize] = 1_000_000;
+                let nation = job.p.node_float[job.g.home[a] as usize];
+                job.x.hedge_room[nation as usize] = [0, 1_000_000];
                 job.depart(a, node, route);
-                (purse, job.s.hedge[a])
+                let [_, trade] = job.p.banks.of_nation(nation);
+                assert_eq!(job.s.hedge_bank[a], trade, "the postal bank has no room");
+                (trade, job.s.hedge[a])
             },
         );
         let records = rig.sim.context().world.journal.records().to_vec();
         assert_eq!(
-            paid(
-                &records,
-                TransferKind::Premium,
-                Account::BankReserve(purse.0)
-            ),
+            paid(&records, TransferKind::Premium, Account::Group(bank)),
             Fx::mul_int_raw(600, fee_raw)
         );
-        assert_eq!(purse.1, Fx::mul_int_raw(600, Fx::from_permille(900).raw()));
+        assert_eq!(floor, Fx::mul_int_raw(600, Fx::from_permille(900).raw()));
     }
 
     #[test]

@@ -123,7 +123,7 @@ fn voluntary_bids_require_funded_resale_demand_and_a_margin() {
     assert!(markets.consign_owned(cell, rival, 5)); // All five affordable retail sales already have stock.
     assert_declined(&mut sim, &sale);
     let no_bid = sim.preview_queued(&sale);
-    assert!(no_bid.error.is_some());
+    assert_eq!(no_bid.error.unwrap().code, fes_sim::RejectCode::NoDemand);
     assert!(no_bid.trades.is_empty());
     let markets = sim.context_mut().world.get_mut::<MarketStore>();
     assert_eq!(markets.withdraw_owned(cell, rival, 1), 1);

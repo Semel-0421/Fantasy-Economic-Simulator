@@ -59,7 +59,7 @@ New files (all under `engine/fes-sim/src/agents/private_banks/` unless a path is
 | `engine/fes-sim/tests/private_banks_*.rs` | One test file per task, named in the task |
 | `engine/fes-sim/tests/common/banks.rs` | Test helpers listed in Task 1 |
 
-Existing files changed: `stats/account.rs`, `stats/journal.rs`, `stats/save.rs`, `stats/save/validation.rs`, `stats/bond_evidence.rs`, `agents/banks.rs`, `agents/bank_system.rs`, `agents/bank_npc.rs`, `agents/bank_seizure.rs`, `agents/loans.rs`, `agents/groups.rs`, `agents/ledger.rs`, `agents/seeding.rs`, `agents/money_ledger.rs`, `agents/asset_markets.rs`, `agents/asset_prices.rs`, `agents/bond_desk.rs`, `agents/credit_system.rs`, `agents/credit/secured.rs`, `agents/finance_system.rs`, `agents/finance.rs`, `agents/merchants/job_sales.rs`, `agents/merchants/system.rs`, `agents/production/upkeep.rs`, `commands/bank.rs`, `commands/player_command.rs`, `commands/support.rs`, `commands/trade.rs`, `engine/fes-data/src/config/{fields,defaults}.rs`, `data/{free,fullscale}/config.csv`.
+Existing files changed: `stats/account.rs`, `stats/journal.rs`, `stats/save.rs`, `stats/save/validation.rs`, `stats/bond_evidence.rs`, `stats/office.rs`, `event_record.rs`, `agents/banks.rs`, `agents/bank_system.rs`, `agents/bank_npc.rs`, `agents/bank_seizure.rs`, `agents/loans.rs`, `agents/groups.rs`, `agents/ledger.rs`, `agents/seeding.rs`, `agents/money_ledger.rs`, `agents/asset_markets.rs`, `agents/asset_prices.rs`, `agents/bond_desk.rs`, `agents/credit_system.rs`, `agents/credit/secured.rs`, `agents/finance_system.rs`, `agents/finance.rs`, `agents/merchants/job_sales.rs`, `agents/merchants/system.rs`, `agents/production/upkeep.rs`, `commands/bank.rs`, `commands/player_command.rs`, `commands/support.rs`, `commands/trade.rs`, `engine/fes-data/src/config/{fields,defaults}.rs`, `data/{free,fullscale}/config.csv`.
 
 Shared names used across tasks:
 
@@ -547,6 +547,8 @@ PlayerCommand::RedeemFundUnits { bank: i32, units: i64 }
 
 > **[User 12-14]** Package A5 builds Tasks 10 and 10A as one commit, after package A4. New shares are taken up by the funds (spec P3b).
 
+> **[Builder, accepted by the Planner 12-20]** A bank rests from the weekly count on: it rests in the week after the one whose count put it under its floor (`weeks_under` > 0). The rest's rate offset multiplies: rate × (1000 + offset) / 1000. `SetBankPolicy` and `TakeUpRight` ask no branch: the player may give them from anywhere.
+
 **Goal:** Make a bank something the player can own, profit from and steer, and settle what happens to a bank that falls under its capital floor. Done when shares trade with the nation's households, dividends are paid by share, a holder of more than half the shares sets the policy within bounds (never at the postal bank), the share count changes only by a paid issue, a bonus issue, a consolidation or a cancellation, each with its own event, and a bank under its floor is dealt with by the rules of spec 6.9.
 
 Spec: O1–O9, 5.2 (holders, book capital), B1, B2, N7, N8, G7.
@@ -626,6 +628,8 @@ PlayerCommand::SetBankPolicy { bank: i32, policy: BankPolicy }
 
 > **[User 12-14]** Spec P3b: every paid issue (`paid_issue_facility`, `paid_issue_venture`, Task 10's `issue_shares`; not `refill_as_paid_issue`, which goes to the group) and every lapsed right is sold to the funds, the fund with more coins first, each as far as `BankFund` goes, and the shares go to that fund's rows (Task 9). Nothing is added to `households_holder(nation)` by an issue. Where this task says "to the households" for new shares, read the funds.
 
+> **[Builder, accepted by the Planner 12-20]** No regrouping (bonus issue or consolidation) while the holders' value is 0 or less: for a facility its `asking_price` less `facility_debt`, for a venture its cash, stake and `venture_value_years` years of profit. `TakeUpRight` asks no branch.
+
 **Goal:** Give ordinary companies the same share-capital rules as banks, so that raising money, splitting shares and shrinking them are different events with different effects on a holder. Done when a facility's working-cash listing and a venture's capital raising create new shares at the price, bonus issues and consolidations keep every holder's part, facilities buy back and cancel, a facility lost in bankruptcy pays its residual and cancels every share with the short seller's gain recorded beside the holders' loss, filings list every change, and holdings sum to the shares outstanding on every turn.
 
 Spec: 6.14 (K1–K11), O7a, O8, L7.
@@ -670,7 +674,7 @@ pub struct ShareChangeRecord {                 // one per change, kept as long a
 pub fn write_off_facility(world: &mut WorldState, events: &mut EventBus, r: Refs, turn: i32, f: usize, proceeds: i64, loan_repaid: i64, new_group: i32) -> ShareChangeRecord;
 //   K9, K9a: pays the residual, closes the shorts, cancels every share, restarts the count for new_group
 pub fn refill_as_paid_issue(world: &mut WorldState, r: Refs, turn: i32, f: usize, group: i32, coins: i64);   // K9, third case
-pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: the NPC loan and the player's loans secured on the facility
+pub fn facility_debt(world: &WorldState, f: usize) -> i64;                           // K3a: the NPC loan only: shares exist only for NPC facilities, and a player's loans are not secured on one facility
 pub struct IssueRight { pub issuer_kind: u8, pub issuer: i32, pub count: i64, pub price: Fx, pub lapses_turn: i32 }   // K4a: the player's part of a paid issue
 // ShareCapital gains: pub rights: Vec<IssueRight>
 pub fn lapse_rights(world: &mut WorldState, offers: &mut BondOffers, r: Refs, turn: i32);   // weekly: a right past its turn becomes a paid issue to the funds
@@ -749,8 +753,8 @@ Spec: 7, E3.
 
 **Files:**
 - Create: `views/private_banks.rs`
-- Modify: `views.rs`, `stats/bond_evidence.rs`, `views/publications.rs`, `agents/finance.rs`, `examples/finance_report.rs`
-- Test: `tests/private_banks_views.rs`, extend `tests/serde_roundtrip.rs`
+- Modify: `views.rs` (`statement`, the yearly figures per nation), `stats/bond_evidence.rs`, `stats/office.rs` (a `Table` variant per new series), `agents/finance.rs` (`FinanceState` and its saved `agents.finance` section), `agents/private_banks/mod.rs` (`agents.private_banks` version 3), `agents/private_banks/shares.rs`, `agents/private_banks/resolution.rs`, `examples/finance_report.rs`, `web/src/sim/types.ts` (`statement`, `privateBanks`), `tests/web_fixtures.rs`, `web/tests/fixtures/statement.json`, the byte pins of `tests/build.rs` that the two sections change
+- Test: `tests/private_banks_views.rs` (with its `mod` line in `engine/fes-sim/tests/main.rs`), `tests/old_save.rs`
 
 **Interfaces:**
 - Produces the view the bank screens read. Rates are `Fx`; every amount is in coins.
@@ -773,7 +777,7 @@ pub struct BankHere {                    // the player's node
     pub postal_branch: bool, pub trade_branch: bool,
     pub post_office: bool,               // N2: true at every populated node of a nation
     pub main_bank: i32,                  // D4
-    pub pay_bank: i32,                   // D5: the bank whose deposit can pay for goods here, -1 when none
+    pub pay_bank: Option<i32>,           // D5: the LenderId.0 of the deposit that can pay for goods here (>= 0 national custody, < 0 a bank), None when none
     pub order_fee_permille: i32,
     pub order_destinations: Vec<i32>,    // N4: nodes a money order can be sent to from here; empty without a post office
 }
@@ -785,15 +789,15 @@ pub struct BankView {
     pub capital: i64, pub book_capital: i64,
     pub share_price: Fx,
     pub shares_outstanding: i64,
-    pub share_event: u8,                 // the latest ShareChange this year: 0 none, 1 paid issue, 2 bonus issue, 3 consolidation, 4 buy-back, 5 write-off
+    pub share_event: u8,                 // the latest ShareChange this year: 0 none, 1 paid issue, 2 bonus issue, 3 consolidation, 4 buy-back, 5 write-off; read from the saved (kind, turn) of `PrivateBanks`
     pub holders: Vec<(i32, i64)>,        // (holder, shares)
-    pub last_dividend: i64,              // the last quarter's dividend, all holders together
+    pub last_dividend: i64,              // the last dividend, all holders together: coins per share × shares, from the saved (coins per share, turn) of `PrivateBanks`
     pub share_cap: i64,                  // the most the player may hold: half of shares_outstanding at the postal bank (N7), all of them at the trade bank
     pub loan_rate: Fx,
-    pub lendable: i64, pub loans_out: i64,
+    pub lendable: i64, pub loans_out: i64, // lendable: `lender::lendable` with the horizon `None` (capital only), as `FinanceRecord.lender_lendable`
     pub lending: u8,                     // 0 lending, 1 stopped by a credit crunch, 2 stopped under its capital floor
     pub under_floor_weeks: i32,
-    pub loan_room: i64,                  // the most the player can borrow here now: collateral by today's rule, not above lendable
+    pub loan_room: i64,                  // the most the player can borrow here now: collateral by today's rule and the lendable room over the loan term (choice 5: time deposits that outlast the loan count, so it may be above lendable; never above the credit limit); 0 with the borrow command's reason where it refuses
     pub demand_deposits: i64,
     pub terms: Vec<(i32, Fx)>,           // (weeks, advertised rate), one per `bank.term_weeks`
     pub term_lent_permille: i32,         // of all its time deposits, the share now out on loan
@@ -811,16 +815,17 @@ pub struct PlayerAtBank {
     pub units: i64, pub units_value: i64,
     pub shares: i64,
     pub right: i64, pub right_price: Fx, // spec K4a: new shares the player may still take up, and their price; 0 when none
-    pub last_dividend: i64,              // the player's part of the last quarter's dividend
+    pub last_dividend: i64,              // what the player was paid by the bank's last dividend, saved in `PrivateBanks`
     pub orders: Vec<(i32, i64)>,         // (to_node, amount) waiting to be collected; postal bank only
 }
-pub fn private_banks(ctx: ViewContext) -> PrivateBanksView;   // the context type the other views take
+pub fn private_banks(ctx: &SimContext) -> PrivateBanksView;   // as every view in `views.rs` takes it
 ```
-- Evidence series added: `TERM_DEPOSITS`, `FUND_UNITS`, `CUSTODY`, `LOANS_BY_LENDER`, `GUARANTEES`. The per-nation series keep their index and meaning.
-- Published per nation each year: loans by lender, time deposits, fund value, bank capital.
+- Evidence series, as `stats/bond_evidence.rs` has them: keyed by node and kind, kinds `BONDS = 0`, `DEPOSITS = 1`, `NPC_LOANS = 2`, `PLAYER_LOANS = 3`, each shown through an `office::Table` variant. `DEPOSITS` has counted custody and the private vaults since A2 and stays so; the loans are observed at each lender's capital node. The flow recorders (`record_deposit`, `record_npc_loan`, `record_player_loan`) take a nation and stay as they are. Added, not re-indexed (the four kinds keep their numbers): kinds 4 to 8, `TERM_DEPOSITS` (what depositors are owed), `FUND_UNITS`, `CUSTODY` (national custody alone), `LOANS_BY_LENDER` (both kinds of loan), `GUARANTEES` (guaranteed face), each observed at its lender's node and shown through a new `Table` variant.
+- Saved for the view: `PrivateBanks` gains, per bank, the last share change (kind, turn), written by every change of a bank's count (`shares.rs`, `resolution.rs`), and the last dividend (coins per share, turn) with what the player was paid by it, written by `pay_dividend`. The section `agents.private_banks` goes to version 3; a version-2 section loads with the new columns empty. A loaded game shows the same `share_event` and `last_dividend` figures as before the save.
+- Published per nation each year, in `FinanceState` and `views::statement`: loans by lender, time deposits (what depositors are owed: idle and lent principal of the term buckets), fund value (`fund_value`), bank capital (the bank's group account, spec 7). This changes the saved `agents.finance` section and its byte pins in `tests/build.rs`, the web `statement` schema and `statement.json`.
 - `finance_report` fills every column of spec section 8.
 
-- [ ] **Step 1:** Failing tests: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders`, `view_round_trips_through_serde`, `here_lists_the_counters_of_the_players_node` (a city gives `national_branch`, `postal_branch`, `trade_branch` and `post_office`; a village gives `post_office` only; a node of no nation gives none), `national_custody_opens_with_a_company` (`national_open` is false at the start and true after `FoundCompany`), `loan_room_is_not_above_lendable`, `share_cap_is_half_at_the_postal_bank`.
+- [ ] **Step 1:** Failing tests: `view_totals_match_the_accounts`, `nation_series_are_the_sum_of_its_lenders` (for each nation, the new series, time deposits, fund units, custody and guarantees, summed over its lenders equal the nation's figure; the loans already do since A2), `view_is_the_same_after_save_and_load` (the view of a played game after save and load equals the view before; the set-up gives non-zero bank figures, a share change and a dividend, and non-zero player figures, a deposit, a time deposit, units, shares and a dividend paid; A2's `the_private_banks_view_round_trips` stays), `a_version_2_private_banks_section_loads` (`tests/old_save.rs`), `here_lists_the_counters_of_the_players_node` (a city gives `national_branch`, `postal_branch`, `trade_branch` and `post_office`; a village gives `post_office` only; a node of no nation gives none), `national_custody_opens_with_a_company` (`national_open` is false at the start and true after `FoundCompany`), `loan_room_is_the_lendable_room_over_the_loan_term`, `no_loan_room_while_travelling_with_the_command_reason`, `share_cap_is_half_at_the_postal_bank`.
 - [ ] **Step 2–4:** Fail, implement, gates and report. Commit.
 
 The web screens for the new commands are a separate plan (`2026-12-13-finance-ui.md`), because the layout is the user's to decide (spec section 10). This task still keeps the web type test passing: update `web/src/sim/types.ts` and `engine/fes-sim/tests/web_fixtures.rs` for every command and event 4a adds or changes, and run `npm test` in `web/`. The web schema of `PrivateBanksView` is built here too, in package A6 (Task 1 of the UI plan).
@@ -834,14 +839,14 @@ The web screens for the new commands are a separate plan (`2026-12-13-finance-ui
 Spec: 8.
 
 **Files:**
-- Modify: `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`, fixtures under `engine/fixtures`
-- Create: `.superpowers/sdd/plan4a/measurement.md` (+ `.ko.md` for the user)
+- Modify: `examples/finance_report.rs`; for the events of Step 2 `agents/private_banks/resolution.rs`, `agents/private_banks/fund.rs`, `agents/private_banks/term.rs`, the places that book a write-off, `event_record.rs`; `engine/.config/nextest.toml` (`[profile.long]`), `engine/fes-sim/tests/main.rs` (`mod` lines); `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`; at M2: fixtures under `engine/fixtures`
+- Create: `tests/private_banks_long.rs`, `tests/unpriced_inventory_finance.rs`, `.superpowers/sdd/plan4a/measurement.md` (+ `.ko.md` for the user)
 
-- [ ] **Step 1:** Add `tests/private_banks_long.rs`: 30 years, seeds 1, 2, 3, every turn `assert_full_reserve` and `assert_conserved`. It must pass before anything else in this task.
-- [ ] **Step 1a (user request 2026-12-13):** Add `tests/unpriced_inventory_finance.rs` for lots whose book cost is unknown (start stock, inputs from another continent, short production runs; Plan 3 R-21 lets such a lot carry a tax cost beside an unknown book cost). With seed 1 it checks: (a) pledged to a private bank, such a lot is valued like any lot, at min(intake price, market price), and after release or a paid loan its tax cost and unknown book cost are unchanged; (b) seized and auctioned, it books the sale with no cost error and no invented book cost; (c) every 4a statement or decision that reads inventory (bank investing in Task 8, share value and recapitalisation in Task 10, views and statistics in Task 11) reports its book cost as unknown, never as zero and never as an invented value. It must pass before Step 2.
-- [ ] **Step 2:** Run `finance_report` on the three seeds, with the count of each `ShareChange` by kind of issuer per year; write `measurement.md` with the baseline of Task 0 beside it. Observations, not pass marks.
+- [ ] **Step 1:** Add `tests/private_banks_long.rs`: 30 years, one test per seed (1, 2, 3), every turn `assert_full_reserve`, `assert_conserved` and `assert_shares_identity`. As execution file section 2 asks, each test carries `#[ignore = "long gate: …"]`, is listed in `[profile.long]` of `engine/.config/nextest.toml`, and the file has its `mod` line in `engine/fes-sim/tests/main.rs`. It must pass before anything else in this task. Where it runs: the 30-year runs of this step and of Step 2 run in the builder's cloud session, on its own pushed branch. If A6 is built on the user's PC, the long file is written first and its short form, not ignored, passes first; the 30-year runs then wait for the cloud run of milestone M2.
+- [ ] **Step 1a (user request 2026-12-13):** Add `tests/unpriced_inventory_finance.rs` (with its `mod` line) for lots whose book cost is unknown (start stock, inputs from another continent, short production runs; Plan 3 R-21 lets such a lot carry a tax cost beside an unknown book cost). With seed 1 it checks: (a) pledged to a private bank, such a lot is valued like any lot, at min(intake price, market price), and after release or a paid loan its tax cost and unknown book cost are unchanged; (b) seized and auctioned, it books the sale with no cost error and no invented book cost; (c) every 4a statement or decision that reads inventory (bank investing in Task 8, share value and recapitalisation in Task 10, views and statistics in Task 11) reports its book cost as unknown, never as zero and never as an invented value. **[Planner 12-20]** As built, nothing in Tasks 8, 10 and 11 reads inventory, so (c) passes when it is written: it stays as a guard, with the figures of those tasks unchanged by an unpriced lot. It must pass before Step 2.
+- [ ] **Step 2:** Run `finance_report` on the three seeds, with the count of each `ShareChange` by kind of issuer per year; write `measurement.md` with the baseline of Task 0 (`baseline.md`) beside it. Observations, not pass marks. Bank capital is the published figure (the group account) with book capital beside it; time deposits are what depositors are owed; fund balances are `fund_value`. Also: the fund value held in venture shares (`FundVentureShares` × venture price) and the redemptions not paid in full. Figures only the measurement needs come from events, never from new saved state. Events added by this task: a recapitalisation, an event of its own and distinct from a `PaidIssue` by rights; a write-off, with its bearer (NPC loans, depositors' losses, bank write-offs); a redemption the fund could not pay in full (units asked and paid), from `fund::redeem` and from the household redemptions inside `fund::step`.
 - [ ] **Step 3: User gate.** The Planner takes the measurement and any proposed change of a [Draft] value to the user. Apply only what the user approves; re-run Steps 1 and 2 after a change.
 - [ ] **Step 4:** Re-record fixtures (`fes-golden record`), list every file and the reason in the report.
-- [ ] **Step 5:** Amend DEC-129 (shares no longer stay through bankruptcy and auction, spec K9; the share price takes the facility's loans off, K3a; the player's first refusal in a paid issue, K4a; a player's bankrupt facility is auctioned) and DEC-133 (a short closes at the residual; spec K9a). Write DEC-145 (the user's decisions of 2026-12-13 in spec sections 4–6, with [Draft] on the Planner's values), amend DEC-131's lender and the replaced rules in `SYS_BANKING.md`, add the new sections and keys to `02_Data_Formats.md`, add a CHANGELOG line.
+- [ ] **Step 5:** Amend DEC-129 (shares no longer stay through bankruptcy and auction, spec K9; the share price takes the facility's loans off, K3a; the player's first refusal in a paid issue, K4a; a player's bankrupt facility is auctioned) and DEC-133 (a short closes at the residual; spec K9a). Write DEC-145 (the user's decisions of 2026-12-13 in spec sections 4–6, with [Draft] on the Planner's values), amend DEC-131's lender and the replaced rules in `SYS_BANKING.md`, add the new sections and keys to `02_Data_Formats.md`, add a CHANGELOG line. DEC-145 also records the choices accepted in the lead's review of A5 (`.superpowers/sdd/plan4a/lead-review-builder-choices.md`, items 1, 2, 3 and 6: a bank rests from the weekly count on; the rate offset multiplies; `SetBankPolicy` and `TakeUpRight` ask no branch; no regrouping while the holders' value is 0 or less), and brings back no floor on a venture's issue price.
 - [ ] **Step 6:** Full gates of agent rules section 4, Antigravity's pre-push review. The Planner writes `.superpowers/sdd/plan4a/review.md` against the spec.
 - [ ] **Step 7:** Commit. Push only with the user's yes. Then the Planner raises the Plan 2 baseline list with the user only after 4b and 4c are done.

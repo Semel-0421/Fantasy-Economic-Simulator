@@ -1,13 +1,16 @@
 //! `agents.ventures` (C# `VentureSystem`, `Agents/Ventures.cs`, DEC-132): each trading venture home
 //! from a voyage sells its cargo at its port and pays out its profit; in port it raises its capital
 //! from its households and fits out a voyage to the far port.
+use super::asset_prices::Refs;
 use super::bank_seizure::dealer_bid;
 use super::banks::BankState;
-use super::bond_desk::take_from_households;
 use super::credit::BondOffers;
 use super::money_ledger::transfer_to_nation_households;
+use super::private_banks::fund::{FundTable, FundVentureShares};
 use super::production::lines::find_nearest_market;
 use super::securities::VentureTable;
+use super::share_capital::{outstanding, pay_for_short, Desk, ShareIssuer};
+use super::ShortTable;
 use crate::agents::private_banks::deposits::pay_player;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
@@ -33,18 +36,80 @@ impl VentureTable {
     }
 }
 
-/// C# `VentureBook.Fundamental`.
-pub fn venture_fundamental(ventures: &VentureTable, config: &SimulationConfig, v: usize) -> i64 {
+/// C# `VentureBook.Fundamental`, over the shares outstanding (K7).
+pub fn venture_fundamental(world: &WorldState, config: &SimulationConfig, v: usize) -> i64 {
+    let ventures = world.get::<VentureTable>();
+    let shares = outstanding(world, config, ShareIssuer::Venture(v as i32));
     ((ventures.cash[v]
         + ventures.stake[v]
         + i64::from(config.venture_value_years) * ventures.profit_year[v].max(0))
-        / i64::from(config.venture_shares))
+        / shares.max(1))
     .max(1)
 }
 
-/// C# `VentureBook.HouseholdShares`.
-pub fn household_shares(ventures: &VentureTable, config: &SimulationConfig, v: usize) -> i32 {
-    config.venture_shares - ventures.player_shares[v]
+/// C# `VentureBook.HouseholdShares`: the shares no one else holds.
+pub fn household_shares(world: &WorldState, config: &SimulationConfig, v: usize) -> i32 {
+    let shares = outstanding(world, config, ShareIssuer::Venture(v as i32)) as i32;
+    shares - world.get::<VentureTable>().player_shares[v] - fund_shares(world, v)
+}
+
+/// Pays `amount` of venture `v`'s coins to its holders by shares held over shares outstanding.
+pub fn pay_out_venture(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    nation: i32,
+    v: usize,
+    amount: i64,
+) {
+    let shares = outstanding(world, config, ShareIssuer::Venture(v as i32)).max(1);
+    let part = |held: i32| amount * i64::from(held) / shares;
+    let to_player = part(world.get::<VentureTable>().player_shares[v]);
+    let to_households = part(household_shares(world, config, v));
+    let payer = Account::Venture(v as i32);
+    for r in fund_rows(world, v) {
+        let (fund, held) = {
+            let funds = world.get::<FundVentureShares>();
+            (funds.fund[r] as usize, funds.shares[r])
+        };
+        let bank = world.get::<FundTable>().bank[fund];
+        transfer(
+            world,
+            payer,
+            Account::BankFund(bank),
+            part(held),
+            TransferKind::Dividend,
+        );
+    }
+    transfer_to_nation_households(world, nation, payer, to_households, TransferKind::Dividend);
+    pay_player(world, nation, payer, to_player, TransferKind::Dividend);
+    let short = {
+        let shorts = world.get::<ShortTable>();
+        shorts
+            .find(true, v as i32)
+            .map(|r| (shorts.bank[r], shorts.shares[r]))
+    };
+    if let Some((bank, sold)) = short {
+        pay_for_short(world, config, (bank, nation), part(sold));
+    }
+}
+
+/// The rows of the funds' shares of venture `v` (Plan 4a P3b).
+fn fund_rows(world: &WorldState, v: usize) -> Vec<usize> {
+    world
+        .try_get::<FundVentureShares>()
+        .map_or(Vec::new(), |held| {
+            (0..held.fund.len())
+                .filter(|&r| held.venture[r] == v as i32)
+                .collect()
+        })
+}
+
+/// What the funds hold of venture `v`.
+pub fn fund_shares(world: &WorldState, v: usize) -> i32 {
+    let held = world.try_get::<FundVentureShares>();
+    held.map_or(0, |held| {
+        fund_rows(world, v).iter().map(|&r| held.shares[r]).sum()
+    })
 }
 
 /// `agents.ventures`.
@@ -70,6 +135,7 @@ impl System for VentureSystem {
         let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
         let mut run = Voyages {
             world: &mut ctx.world,
+            events: &mut ctx.events,
             services: &ctx.services,
             schedule: &ctx.schedule,
             offers: &mut offers,
@@ -98,6 +164,7 @@ impl System for VentureSystem {
 
 struct Voyages<'a> {
     world: &'a mut WorldState,
+    events: &'a mut crate::events::EventBus,
     services: &'a crate::context::Services,
     schedule: &'a crate::schedule::TierSchedule,
     offers: &'a mut BondOffers,
@@ -235,36 +302,32 @@ impl Voyages<'_> {
 
     fn pay_out(&mut self, v: usize, amount: i64) {
         let nation = self.nation(v);
-        let shares = i64::from(self.config.venture_shares);
-        let ventures = self.world.get::<VentureTable>();
-        let to_player = amount * i64::from(ventures.player_shares[v]) / shares;
-        let to_households = amount * i64::from(household_shares(ventures, self.config, v)) / shares;
-        let payer = Account::Venture(v as i32);
-        transfer_to_nation_households(
-            self.world,
-            nation,
-            payer,
-            to_households,
-            TransferKind::Dividend,
-        );
-        pay_player(self.world, nation, payer, to_player, TransferKind::Dividend);
+        pay_out_venture(self.world, self.config, nation, v, amount);
+    }
+
+    /// The venture's capital comes from a paid issue to the nation's funds (K5, P3b).
+    fn issue_to_funds(&mut self, v: usize, want: i64) {
+        let services = self.services;
+        let mut desk = Desk {
+            world: self.world,
+            events: self.events,
+            r: Refs {
+                db: &services.database,
+                nodes: self.nodes,
+                banks: self.banks,
+            },
+            offers: self.offers,
+            turn: self.turn,
+        };
+        desk.paid_issue_venture(v, want);
     }
 
     fn fit_out(&mut self, v: usize) {
         let config = self.config;
-        let nation = self.nation(v);
         let cash = self.world.get::<VentureTable>().cash[v];
         if cash < config.venture_capital {
             let want = config.venture_capital - cash;
-            take_from_households(
-                self.world,
-                self.offers,
-                config,
-                self.turn,
-                nation,
-                (Account::Venture(v as i32), want, 1),
-                TransferKind::ShareIssue,
-            );
+            self.issue_to_funds(v, want);
         }
         let ventures = self.world.get::<VentureTable>();
         if ventures.cash[v] < config.venture_capital / 2 {

@@ -342,7 +342,10 @@ impl Command for AlwaysRejected {
 fn rejected_variant_never_applies() {
     let mut sim = build_sample(&[]);
     let preview = sim.preview_queued(&AlwaysRejected);
-    assert_eq!(preview.error.as_deref(), Some("never"));
+    assert_eq!(
+        preview.error,
+        Some(RejectReason::new(RejectCode::NoFunds, &[], "never"))
+    );
     sim.queue(Box::new(AlwaysRejected));
     let got = rejections(&mut sim);
     assert_eq!(
@@ -368,12 +371,9 @@ fn preview_keeps_message() {
     // A coded refusal keeps its text in both previews.
     let mut sim = build_sample(&[]);
     let (good, _) = at_market(&mut sim);
-    assert_eq!(
-        sim.preview_queued(&buy(good)).error.as_deref(),
-        Some(BUY_TEXT)
-    );
-    assert!(matches!(
-        sim.preview(&buy(good)),
-        CommandResult::Rejected(r) if r.text == BUY_TEXT
-    ));
+    let refusal = sim.preview(&buy(good)).reject().expect("refused");
+    assert_eq!(refusal.text, BUY_TEXT);
+    let queued = sim.preview_queued(&buy(good)).error.expect("refused");
+    assert_eq!(queued.wire(), refusal.wire());
+    assert_eq!(queued.text, BUY_TEXT);
 }

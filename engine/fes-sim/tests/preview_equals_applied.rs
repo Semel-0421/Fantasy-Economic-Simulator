@@ -15,8 +15,8 @@ use fes_sim::scenario::ScenarioDef;
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::NodeTable;
 use fes_sim::{
-    Module, PlayerCommand as P, SimBuilder, SimContext, SimError, SimEventRecord as E, Simulation,
-    SimulationBuilder,
+    Module, PlayerCommand as P, RejectReason, SimBuilder, SimContext, SimError,
+    SimEventRecord as E, Simulation, SimulationBuilder,
 };
 
 const VILLAGE: &str = "aur_n1_r1_c1_v1";
@@ -144,8 +144,14 @@ fn check(start: &str, family: &str, commands: &[P]) -> bool {
         E::CommandRejected {
             command: Some(c),
             reason,
+            code,
+            args,
             ..
-        } if c == last => Some(reason.clone()),
+        } if c == last => Some(RejectReason {
+            code: *code,
+            args: args.clone(),
+            text: reason.clone(),
+        }),
         _ => None,
     });
     assert_eq!(preview.error, rejected, "{family}: answer");

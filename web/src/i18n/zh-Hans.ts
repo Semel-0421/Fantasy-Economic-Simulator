@@ -314,6 +314,7 @@ export const zh_Hans = {
   "reports.claims_due": "应付赔款",
   "reports.advances_received": "预收款",
   "reports.equity": "所有者权益",
+  "reports.outside_equity": "外部股东权益",
   "reports.income": "本期交易",
   "reports.cash_received": "收到现金",
   "reports.cash_paid": "支付现金",

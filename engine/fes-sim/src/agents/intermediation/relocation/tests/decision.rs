@@ -421,13 +421,15 @@ fn block_currency_changes(fixture: &mut Fixture, rows: [i32; 4]) {
     world.get_mut::<BillRoom>().secured.push(SecuredBill {
         id: 1,
         borrower: Account::Merchant(bill),
-        lender: Account::BankReserve(source_nation),
+        lender: Account::Group(0),
         cell,
         face: 1,
         advance: 1,
         balance: 1,
         due: REVIEW,
         recourse: true,
+        guarantor: -1,
+        payable_at: -1,
     });
     seed(world, Account::Merchant(order), 1);
     let orders = world.get_mut::<OrderTable>();

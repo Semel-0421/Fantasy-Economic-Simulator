@@ -4,6 +4,7 @@ use crate::agents::bank_npc::merchant_borrower;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::job::bill_holder_facility;
+use crate::agents::share_capital::{outside_equity, wrote_off_lately};
 use crate::agents::{
     AgentTable, BillRoom, BillTable, BondTable, ContractTable, FacilityTable, GroupTable,
     LoanTable, NpcLoanTable, PlayerState, PurseState, ShareTable,
@@ -32,6 +33,9 @@ pub struct Balance {
     pub claims_due: i64,
     pub advances_received: i64,
     pub equity: Option<i64>,
+    /// What holders outside the group own of its facilities, at the price without the premium,
+    /// when the balance is made (K11); missing in filings stored before.
+    pub outside_equity: Option<i64>,
 }
 
 impl Balance {
@@ -100,6 +104,11 @@ pub(super) fn disclosure_eligibility(world: &WorldState) -> Vec<bool> {
     for (&g, &face) in bonds.issuer.iter().zip(&bonds.face) {
         if let Some(slot) = eligible.get_mut(g as usize) {
             *slot |= face > 0;
+        }
+    }
+    if let Some(clock) = world.try_get::<crate::SimClock>() {
+        for (g, slot) in eligible.iter_mut().enumerate() {
+            *slot |= wrote_off_lately(world, g as i32, clock.turn);
         }
     }
     eligible
@@ -220,6 +229,11 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
         }
     }
     add_storage_claims(w, &rates, &mut out);
+    for (account, coins) in Account::kept_apart(w) {
+        if let Account::BankGuarantee(bank) = account {
+            out[bank as usize].cash += coins;
+        }
+    }
     for a in 0..merchants.count() {
         let g = merchants.group[a] as usize;
         if let Some(b) = out.get_mut(g) {
@@ -229,6 +243,10 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
     add_credit_balances(w, nodes, &mut out, convert);
     add_contract_balances(w, nodes, &mut out, convert);
     add_bond_balances(w, &rates, &mut out);
+    let r = crate::commands::support::refs(ctx);
+    for (group, balance) in out.iter_mut().enumerate() {
+        balance.outside_equity = Some(outside_equity(w, r, group as i32));
+    }
     out
 }
 
@@ -332,7 +350,8 @@ fn add_bond_balances(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
         if issuer >= 0 {
             out[issuer as usize].bonds += bonds.face[r] + bonds.interest[r];
         }
-        if bonds.holder[r] < 0 && bonds.holder[r] != BOND_PLAYER_HOLDER {
+        let fund = crate::agents::private_banks::fund::fund_bank(bonds.holder[r]).is_some();
+        if bonds.holder[r] < 0 && bonds.holder[r] != BOND_PLAYER_HOLDER && !fund {
             let g = (!bonds.holder[r]) as usize;
             let from = if issuer < 0 {
                 purses.continent_of((!issuer) as usize) as usize

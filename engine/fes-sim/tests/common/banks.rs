@@ -1,11 +1,65 @@
 //! Private-bank test helpers for Plan 4a (`tests/private_banks_*.rs`).
 use fes_core::GuidanceAxis;
 use fes_sim::agents::private_banks::deposits::{player_accounts, player_deposit_in};
-use fes_sim::agents::{BankState, CustodyTable, PlayerState};
+use fes_sim::agents::private_banks::term::{TermBuckets, TermDeposits, TermFunding};
+use fes_sim::agents::{
+    BankState, BillRoom, CustodyTable, MoneyOrders, PlayerState, PrivateBanks, PurseState,
+};
 use fes_sim::commands::facility::FoundCompany;
 use fes_sim::economy::CurrencyState;
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, Simulation};
+
+/// O-identity (Task 10): every bank's holdings sum to its shares outstanding.
+pub fn assert_shares_identity(sim: &Simulation, what: &str) {
+    let banks = sim.world().get::<PrivateBanks>();
+    let table = sim
+        .world()
+        .get::<fes_sim::agents::private_banks::shares::BankShareTable>();
+    for bank in banks.postal.iter().chain(&banks.trade) {
+        assert_eq!(
+            table.total(*bank),
+            banks.shares_outstanding[*bank as usize],
+            "{what}: holdings of bank {bank} against its shares outstanding"
+        );
+    }
+    assert_company_shares(sim, what);
+}
+
+/// Task 10A: for each facility 0 ≤ outside shares − shares sold short ≤ shares outstanding, for
+/// each venture 0 ≤ the player's shares ≤ shares outstanding.
+fn assert_company_shares(sim: &Simulation, what: &str) {
+    use fes_sim::agents::private_banks::fund::FundVentureShares;
+    use fes_sim::agents::share_capital::{outstanding, ShareIssuer};
+    use fes_sim::agents::{FacilityTable, ShareTable, ShortTable, VentureTable};
+    let world = sim.world();
+    let config = &sim.context().services.database.config;
+    let (shares, shorts) = (world.get::<ShareTable>(), world.get::<ShortTable>());
+    for f in 0..world.get::<FacilityTable>().count() as i32 {
+        let held = i64::from(shares.outside(f)) - i64::from(shorts.held(false, f));
+        let out = outstanding(world, config, ShareIssuer::Facility(f));
+        assert!(
+            (0..=out).contains(&held),
+            "{what}: facility {f} holds {held} of {out}"
+        );
+    }
+    let ventures = world.get::<VentureTable>();
+    let funds = world.try_get::<FundVentureShares>();
+    for v in 0..ventures.count() {
+        let in_funds: i64 = funds.map_or(0, |funds| {
+            (0..funds.fund.len())
+                .filter(|&r| funds.venture[r] == v as i32)
+                .map(|r| i64::from(funds.shares[r]))
+                .sum()
+        });
+        let held = i64::from(ventures.player_shares[v]) + in_funds;
+        let out = outstanding(world, config, ShareIssuer::Venture(v as i32));
+        assert!(
+            (0..=out).contains(&held),
+            "{what}: venture {v} holds {held} of {out}"
+        );
+    }
+}
 
 /// F2: the coins in every custody account equal what its holders may claim.
 pub fn assert_full_reserve(sim: &Simulation, what: &str) {
@@ -23,6 +77,60 @@ pub fn assert_full_reserve(sim: &Simulation, what: &str) {
         custody.vault, owed,
         "{what}: private vaults against the claims"
     );
+    let orders = sim.world().get::<MoneyOrders>();
+    let mut owed = vec![0; orders.transit.len()];
+    for (&to, &amount) in orders.to_node.iter().zip(&orders.amount) {
+        owed[sim.world().get::<PurseState>().node_float[to as usize] as usize] += amount;
+    }
+    assert_eq!(
+        orders.transit, owed,
+        "{what}: coins under way against the open money orders"
+    );
+    let bills = sim.world().get::<BillRoom>();
+    let trade_banks = &sim.world().get::<PrivateBanks>().trade;
+    for (&bank, &reserve) in trade_banks.iter().zip(&bills.reserve) {
+        let guaranteed = bills.secured.iter().filter(|bill| bill.guarantor == bank);
+        assert_eq!(
+            reserve,
+            guaranteed.map(|bill| bill.face).sum::<i64>(),
+            "{what}: the guarantee reserve against the guaranteed face"
+        );
+    }
+    assert_term_reserve(sim, what);
+}
+
+/// Every bank's time-deposit coins are its buckets' idle coins and interest, every bucket's
+/// deposits add up to its idle and lent coins, and its lent coins are what its loans still owe it.
+pub fn assert_term_reserve(sim: &Simulation, what: &str) {
+    let world = sim.world();
+    let buckets = world.get::<TermBuckets>();
+    let deposits = world.get::<TermDeposits>();
+    let funding = world.get::<TermFunding>();
+    let mut coins = vec![0; buckets.coins.len()];
+    for b in 0..buckets.count() {
+        coins[buckets.bank[b] as usize] += buckets.idle[b] + buckets.interest[b];
+        let held: i64 = deposits
+            .rows(b)
+            .iter()
+            .map(|&r| deposits.principal[r])
+            .sum();
+        assert_eq!(
+            held,
+            buckets.idle[b] + buckets.lent[b],
+            "{what}: bucket {b}"
+        );
+        let rows: Vec<usize> = (0..funding.count())
+            .filter(|&r| funding.bucket[r] == b as i32)
+            .collect();
+        let out: i64 = rows.iter().map(|&r| funding.amount[r]).sum();
+        assert_eq!(out, buckets.lent[b], "{what}: lent from bucket {b}");
+        assert_eq!(
+            rows.len() as i32,
+            buckets.open_claims[b],
+            "{what}: claims on {b}"
+        );
+    }
+    assert_eq!(buckets.coins, coins, "{what}: time-deposit coins");
 }
 
 /// Gives the player a deposit of `coins` with the same coins in custody.

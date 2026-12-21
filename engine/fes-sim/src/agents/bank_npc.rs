@@ -10,13 +10,15 @@ use super::loans::NpcLoanTable;
 use super::merchants::AgentTable;
 use super::money_ledger::merchant_settles_at;
 use super::private_banks::lender::{
-    book_loss, cheapest, loan_rate, open_lenders, pay_out_loan, take_repayment, LenderId,
+    book_loss, cheapest, loan_rate, open_lenders, pay_out_loan, reduce_loan, take_repayment,
+    LenderId,
 };
 use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
 use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::bond_evidence::{record_npc_loan, NpcRepaid};
 use crate::stats::{distribute_sale_proceeds, record_goods, Account, GoodsRecord, TransferKind};
 use crate::world::WorldState;
+use fes_data::SimulationConfig;
 
 const MERCHANT_BASE: i32 = 1 << 28;
 
@@ -68,7 +70,9 @@ impl NpcLoanTable {
 /// with the most lends what it can. Returns what was lent.
 pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount: i64) -> i64 {
     let config = &r.db.config;
-    let mut lenders = open_lenders(world, r, nation, true);
+    let term = config.npc_loan_term_weeks;
+    let last_week = Some(world.get::<crate::clock::SimClock>().turn + term);
+    let mut lenders = open_lenders(world, r, nation, true, last_week);
     for (_, room) in &mut lenders {
         *room = config.npc_loan_max_reserve_share.mul_int(*room);
     }
@@ -78,24 +82,37 @@ pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount:
         return 0;
     }
     let lender = cheapest(world, &lenders, amount).expect("a lender with the most room");
-    let term = config.npc_loan_term_weeks;
     let interest = interest(loan_rate(world, lender), amount, term);
-    let owed = pay_out_loan(world, lender, borrower_account(borrower), amount, interest);
+    let account = borrower_account(borrower);
+    let owed = pay_out_loan(
+        world,
+        config,
+        lender,
+        account,
+        (amount, interest),
+        last_week,
+    );
     let weekly = (owed.balance + i64::from(term) - 1) / i64::from(term);
     let loans = world.get_mut::<NpcLoanTable>();
     loans.add(borrower, lender.0, owed.balance, weekly);
     *loans.interest.last_mut().expect("the new loan") = interest;
+    *loans.capital_part.last_mut().expect("the new loan") = owed.capital_part;
     record_npc_loan(world, nation, amount, interest, 0, 0);
     amount
 }
 
 /// Retire the outstanding claim: the lender bears what the proceeds do not cover. Collateral
 /// proceeds can exceed the debt.
-pub(crate) fn close_npc_loan(world: &mut WorldState, row: usize, proceeds: i64) {
-    let loans = world.get_mut::<NpcLoanTable>();
-    let owed = loans.owed(row);
+pub(crate) fn close_npc_loan(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    row: usize,
+    proceeds: i64,
+) {
+    let owed = world.get::<NpcLoanTable>().owed(row);
     let recovered = proceeds.min(owed.balance);
-    loans.reduce(row, owed.part(recovered));
+    reduce_loan::<NpcLoanTable>(world, config, row, owed.part(world, recovered));
+    let loans = world.get_mut::<NpcLoanTable>();
     let (borrower, lost) = (loans.borrower[row], loans.owed(row));
     loans.remove_row_swap_back(row);
     let nation = owed.lender.nation(world);
@@ -172,8 +189,8 @@ impl Bank<'_> {
                 .get_mut::<IncomeTaxState>()
                 .move_facility_capital(f, -paid);
         }
+        reduce_loan::<NpcLoanTable>(self.world, &self.r.db.config, l, payment);
         let loans = self.world.get_mut::<NpcLoanTable>();
-        loans.reduce(l, payment);
         if loans.balance[l] == 0 {
             loans.remove_row_swap_back(l);
             return;
@@ -333,9 +350,11 @@ impl Bank<'_> {
     }
 
     fn record_merchant_foreclosure(&mut self, l: usize, a: usize, nation: i32, recovered: i64) {
-        let loans = self.world.get_mut::<NpcLoanTable>();
+        let loans = self.world.get::<NpcLoanTable>();
         let first_default = loans.overdue_weeks[l] == self.r.db.config.loan_grace_weeks + 1;
-        loans.reduce(l, loans.owed(l).part(recovered));
+        let paid = loans.owed(l).part(self.world, recovered);
+        reduce_loan::<NpcLoanTable>(self.world, &self.r.db.config, l, paid);
+        let loans = self.world.get_mut::<NpcLoanTable>();
         if loans.balance[l] == 0 {
             loans.remove_row_swap_back(l);
         }

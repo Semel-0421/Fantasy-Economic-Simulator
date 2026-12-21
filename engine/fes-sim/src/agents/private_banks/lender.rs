@@ -1,6 +1,6 @@
 //! Who lends (Plan 4a, rules L1 to L7): every nation has three lenders, its two private banks and
 //! its national bank, each with money and a loan rate of its own.
-use super::PrivateBanks;
+use super::{invest, resolution, shares, term, PrivateBanks};
 use crate::agents::asset_prices::Refs;
 use crate::agents::banks::{AuctionTable, BankState, LoanTable};
 use crate::agents::finance::{event_kind::CREDIT_CRUNCH, FinanceState};
@@ -8,9 +8,12 @@ use crate::agents::loans::NpcLoanTable;
 use crate::agents::money_ledger::state_excess;
 use crate::agents::{BillRoom, GroupTable};
 use crate::clock::SimClock;
+use crate::context::SimContext;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
+use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 
 /// Lenders of one nation, in the order ties go: postal bank, trade bank, national bank.
 pub const PER_NATION: usize = 3;
@@ -79,6 +82,8 @@ pub fn column(world: &WorldState, lender: LenderId) -> usize {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owed {
     pub lender: LenderId,
+    /// The borrower, as the time deposits' funding rows name it (`term::borrower_id`).
+    pub borrower: i32,
     /// All of it, interest included.
     pub balance: i64,
     /// Lent from the lender's own money. The rest came from its time deposits.
@@ -87,17 +92,27 @@ pub struct Owed {
     pub interest: i64,
 }
 
+/// `of`'s share of `paid` in a debt of `due`, rounded down. Every payment is split by this one rule:
+/// between the capital and the time deposits, and within each between interest and principal, so
+/// that what does not divide evenly is principal.
+pub fn share_in(paid: i64, due: i64, of: i64) -> i64 {
+    (i128::from(paid) * i128::from(of) / i128::from(due.max(1))) as i64
+}
+
 impl Owed {
-    /// `amount` of this debt. What does not divide evenly falls to the capital and the principal.
-    pub fn part(self, amount: i64) -> Self {
-        let share = |of: i64| {
-            let product = i128::from(of) * i128::from(amount);
-            (product / i128::from(self.balance.max(1))) as i64
-        };
+    /// `amount` of this debt. The time deposits' part is split as their funding rows split it, the
+    /// capital's part by the same rule on what the capital is owed, and the interest is the sum.
+    pub fn part(self, world: &WorldState, amount: i64) -> Self {
+        let term = share_in(amount, self.balance, self.balance - self.capital_part);
+        let capital = amount - term;
+        let (term_interest, term_interest_paid) = self.lender.group().map_or((0, 0), |bank| {
+            term::interest_paid(world, (bank, self.borrower), term)
+        });
+        let capital_interest = (self.interest - term_interest).clamp(0, self.capital_part);
         Self {
             balance: amount,
-            capital_part: amount - share(self.balance - self.capital_part),
-            interest: share(self.interest),
+            capital_part: capital,
+            interest: term_interest_paid + share_in(capital, self.capital_part, capital_interest),
             ..self
         }
     }
@@ -109,6 +124,7 @@ macro_rules! loan_rows {
             pub fn owed(&self, row: usize) -> Owed {
                 Owed {
                     lender: LenderId(self.lender[row]),
+                    borrower: LoanRows::borrower_id(self, row),
                     balance: self.balance[row],
                     capital_part: self.capital_part[row],
                     interest: self.interest[row],
@@ -116,7 +132,7 @@ macro_rules! loan_rows {
             }
 
             /// Takes a payment off the row, off what is due now as far as that goes.
-            pub(crate) fn reduce(&mut self, row: usize, paid: Owed) {
+            fn reduce(&mut self, row: usize, paid: Owed) {
                 self.balance[row] -= paid.balance;
                 self.capital_part[row] -= paid.capital_part;
                 self.interest[row] -= paid.interest;
@@ -127,6 +143,52 @@ macro_rules! loan_rows {
 }
 loan_rows!(LoanTable);
 loan_rows!(NpcLoanTable);
+
+/// A loan table whose rows `reduce_loan` pays down.
+pub trait LoanRows: crate::world::Component + 'static {
+    fn borrower_id(&self, row: usize) -> i32;
+    fn pay_down(&mut self, row: usize, paid: Owed);
+}
+
+impl LoanRows for LoanTable {
+    fn borrower_id(&self, _row: usize) -> i32 {
+        term::PLAYER_BORROWER
+    }
+
+    fn pay_down(&mut self, row: usize, paid: Owed) {
+        self.reduce(row, paid);
+    }
+}
+
+impl LoanRows for NpcLoanTable {
+    fn borrower_id(&self, row: usize) -> i32 {
+        self.borrower[row]
+    }
+
+    fn pay_down(&mut self, row: usize, paid: Owed) {
+        self.reduce(row, paid);
+    }
+}
+
+/// Takes `paid` off loan `row`; the part that was lent from time deposits leaves the bank's capital,
+/// where every payment lands, for its buckets at once (rule F3).
+pub fn reduce_loan<T: LoanRows>(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    row: usize,
+    paid: Owed,
+) {
+    let borrower = world.get::<T>().borrower_id(row);
+    world.get_mut::<T>().pay_down(row, paid);
+    if let Some(bank) = paid.lender.group() {
+        term::settle_loan(
+            world,
+            config,
+            (bank, borrower),
+            paid.balance - paid.capital_part,
+        );
+    }
+}
 
 /// What every loan table row still owes.
 fn all_owed(world: &WorldState) -> impl Iterator<Item = Owed> + '_ {
@@ -145,12 +207,44 @@ fn policy_room(world: &WorldState, r: Refs, nation: i32) -> i64 {
     ((excess + out) * share / 1000 - out).clamp(0, excess)
 }
 
-/// What `lender` can lend now.
-pub fn lendable(world: &WorldState, r: Refs, lender: LenderId) -> i64 {
+/// What `lender` can lend now to a loan whose last instalment is due in `last_instalment_week`:
+/// a private bank its own capital, less what it holds for its time deposits, and the time deposits
+/// that mature late enough (none for `None`).
+pub fn lendable(
+    world: &WorldState,
+    r: Refs,
+    lender: LenderId,
+    last_instalment_week: Option<i32>,
+) -> i64 {
     match lender.group() {
-        Some(group) => world.get::<GroupTable>().cash[group as usize].max(0),
+        Some(group) => {
+            if resolution::resting(world, group) {
+                return 0;
+            }
+            lendable_bill_coins(world, &r.db.config, lender)
+                + term::eligible(world, &r.db.config, group, last_instalment_week)
+        }
         None => policy_room(world, r, lender.0),
     }
+}
+
+/// What `lender` can pay for bills now: a private bank's own free coins. The national bank
+/// discounts none (rule L4).
+pub fn lendable_bill_coins(world: &WorldState, config: &SimulationConfig, lender: LenderId) -> i64 {
+    let cash = &world.get::<GroupTable>().cash;
+    lender.group().map_or(0, |group| {
+        if resolution::resting(world, group) {
+            return 0;
+        }
+        (cash[group as usize] - invest::liquidity_floor(world, config, group)).max(0)
+    })
+}
+
+/// The private bank that sells a merchant of its nation price cover: the lower-numbered one with
+/// room this week (rule C1).
+pub fn cover_seller(banks: [i32; 2], room: [i64; 2]) -> Option<i32> {
+    let with_room = banks.into_iter().zip(room).filter(|&(_, room)| room > 0);
+    with_room.map(|(bank, _)| bank).min()
 }
 
 /// Everything owed to each lender, by `column`: loans, bills it bought and margin debt.
@@ -161,21 +255,31 @@ pub(crate) fn lent_by_lender(world: &WorldState, nodes: &NodeTable, seats: &Node
         lent[column(world, owed.lender)] += owed.balance;
     }
     for bill in &world.get::<BillRoom>().secured {
-        if let Account::BankReserve(nation) = bill.lender {
-            lent[column(world, LenderId::national(nation))] += bill.balance;
+        if let Account::Group(group) = bill.lender {
+            if world.get::<PrivateBanks>().nation_of(group) >= 0 {
+                lent[column(world, LenderId::bank(group))] += bill.balance;
+            }
         }
     }
     let markets = world.get::<crate::agents::AssetMarkets>();
+    let banks = world.get::<PrivateBanks>();
     for nation in 0..nations {
-        let national = column(world, LenderId::national(nation));
-        lent[national] += markets.nation_debt(nation, nodes, seats);
+        let debt = markets.nation_debt_by_bank(nation, nodes, seats);
+        for (bank, debt) in banks.of_nation(nation).into_iter().zip(debt) {
+            lent[column(world, LenderId::bank(bank))] += debt;
+        }
     }
     lent
 }
 
 /// The lender's yearly loan rate, set every quarter.
+/// The lender's rate this quarter; a controlling player's offset moves a trade bank's (rule O4).
 pub fn loan_rate(world: &WorldState, lender: LenderId) -> Fx {
-    Fx::from_raw(world.get::<FinanceState>().lender_rate[column(world, lender)])
+    let rate = world.get::<FinanceState>().lender_rate[column(world, lender)];
+    let offset = lender
+        .group()
+        .map_or(0, |bank| shares::rate_offset(world, bank));
+    Fx::from_raw((rate * i64::from(1000 + offset) / 1000).max(0))
 }
 
 /// The nation's lenders that make loans now, with what each can lend. A credit crunch stops all.
@@ -184,6 +288,7 @@ pub(crate) fn open_lenders(
     r: Refs,
     nation: i32,
     allow_national: bool,
+    last_instalment_week: Option<i32>,
 ) -> Vec<(LenderId, i64)> {
     if nation < 0 || world.get::<FinanceState>().event_of(nation as usize) == CREDIT_CRUNCH {
         return Vec::new();
@@ -191,7 +296,7 @@ pub(crate) fn open_lenders(
     lenders_of(world.get::<PrivateBanks>(), nation)
         .into_iter()
         .filter(|lender| allow_national || lender.group().is_some())
-        .map(|lender| (lender, lendable(world, r, lender)))
+        .map(|lender| (lender, lendable(world, r, lender, last_instalment_week)))
         .collect()
 }
 
@@ -213,30 +318,48 @@ pub fn choose_lender(
     node: i32,
     amount: i64,
     allow_national: bool,
+    last_instalment_week: Option<i32>,
 ) -> Option<LenderId> {
     let nation = r.banks.nation_of(r.nodes, node);
-    cheapest(
-        world,
-        &open_lenders(world, r, nation, allow_national),
-        amount,
-    )
+    let lenders = open_lenders(world, r, nation, allow_national, last_instalment_week);
+    cheapest(world, &lenders, amount)
 }
 
-/// Lends `amount`, which the lender must have; returns the debt, with `interest` added.
+/// Lends `amount`, which the lender must have, from eligible time deposits first and then from
+/// its capital (rule L2); returns the debt, with `interest` added and split as the money was.
 pub fn pay_out_loan(
     world: &mut WorldState,
+    config: &SimulationConfig,
     lender: LenderId,
     borrower: Account,
-    amount: i64,
-    interest: i64,
+    (amount, interest): (i64, i64),
+    last_instalment_week: Option<i32>,
 ) -> Owed {
+    let from_term = lender.group().map_or(0, |bank| {
+        amount.min(term::eligible(world, config, bank, last_instalment_week))
+    });
+    let term_due = from_term
+        + (i128::from(interest) * i128::from(from_term) / i128::from(amount.max(1))) as i64;
+    if let Some(bank) = lender.group() {
+        let lent = term::lend(
+            world,
+            config,
+            bank,
+            borrower,
+            last_instalment_week,
+            (from_term, term_due),
+        );
+        assert_eq!(lent, from_term, "eligible time deposits are idle");
+    }
     let capital = lender.capital_account();
-    let paid = transfer(world, capital, borrower, amount, TransferKind::Loan);
-    assert_eq!(paid, amount, "the lender has the coins");
+    let rest = amount - from_term;
+    let paid = transfer(world, capital, borrower, rest, TransferKind::Loan);
+    assert_eq!(paid, rest, "the lender has the coins");
     Owed {
         lender,
+        borrower: term::borrower_id(borrower),
         balance: amount + interest,
-        capital_part: amount + interest,
+        capital_part: amount + interest - term_due,
         interest,
     }
 }
@@ -244,28 +367,94 @@ pub fn pay_out_loan(
 /// Pays up to `amount` of a debt, its interest apart from its principal, as far as the payer's
 /// coins go; returns what was paid.
 pub fn take_repayment(world: &mut WorldState, owed: Owed, payer: Account, amount: i64) -> Owed {
-    let due = owed.part(amount.clamp(0, owed.balance));
+    let can = payer.spendable(world).unwrap_or(0).max(0);
+    let due = owed.part(world, amount.clamp(0, owed.balance).min(can));
     let lender = owed.lender.capital_account();
     let interest = transfer(world, payer, lender, due.interest, TransferKind::Interest);
-    let principal = due.balance - due.interest;
-    let principal = transfer(world, payer, lender, principal, TransferKind::Repay);
-    Owed {
-        interest,
-        ..owed.part(interest + principal)
-    }
+    let principal = transfer(
+        world,
+        payer,
+        lender,
+        due.balance - due.interest,
+        TransferKind::Repay,
+    );
+    assert_eq!(interest + principal, due.balance, "the payer has the coins");
+    due
 }
 
 /// The lender gives up what is still `owed`. Its capital shrinks by the principal; interest that
 /// never came was never its money. No coin moves.
 pub fn book_loss(world: &mut WorldState, owed: Owed, borrower: Account) {
     let week = world.get::<SimClock>().turn;
+    let term_principal = term::book_term_loss(world, owed, borrower);
     world.journal.accrue(Accrual {
         week,
         payer: owed.lender.capital_account(),
         payee: borrower,
-        amount: owed.balance - owed.interest,
+        amount: owed.balance - owed.interest - term_principal,
         kind: TransferKind::WriteOff,
     });
+}
+
+/// A national bank bore the loss.
+pub const BEARER_NATIONAL: u8 = 0;
+/// A private bank's capital bore it, and so its shareholders.
+pub const BEARER_BANK: u8 = 1;
+/// The time depositors of a private bank bore it (rule T4).
+pub const BEARER_DEPOSITORS: u8 = 2;
+
+/// Principal given up in one week, by who bears it: one event a bearer and bank.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct LoanWrittenOff {
+    /// `BEARER_NATIONAL`, `BEARER_BANK` or `BEARER_DEPOSITORS`.
+    pub bearer: u8,
+    pub nation: i32,
+    /// The private bank, -1 for the national bank.
+    pub bank: i32,
+    pub amount: i64,
+    pub turn: i32,
+}
+
+/// Who bears a write-off booked against `payer`, with its nation and bank; none for an account
+/// that is no lender.
+fn bearer_of(banks: &PrivateBanks, payer: Account) -> Option<(u8, i32, i32)> {
+    let private = |bearer, bank| {
+        Some(banks.nation_of(bank))
+            .filter(|&n| n >= 0)
+            .map(|n| (bearer, n, bank))
+    };
+    match payer {
+        Account::BankReserve(nation) => Some((BEARER_NATIONAL, nation, -1)),
+        Account::Group(bank) => private(BEARER_BANK, bank),
+        Account::BankTerm(bank) => private(BEARER_DEPOSITORS, bank),
+        _ => None,
+    }
+}
+
+/// Tells the losses the lenders booked this week. Read from the week's journal when the turn ends,
+/// so that no place that books a loss needs the event bus.
+pub fn publish_write_offs(ctx: &mut SimContext) {
+    let turn = ctx.turn();
+    let Some(banks) = ctx.world.try_get::<PrivateBanks>() else {
+        return;
+    };
+    let mut lost: BTreeMap<(u8, i32, i32), i64> = BTreeMap::new();
+    let booked = ctx.world.journal.accruals().iter();
+    for a in booked.filter(|a| a.week == turn && a.kind == TransferKind::WriteOff && a.amount > 0) {
+        if let Some(key) = bearer_of(banks, a.payer) {
+            *lost.entry(key).or_default() += a.amount;
+        }
+    }
+    for ((bearer, nation, bank), amount) in lost {
+        ctx.events.publish(LoanWrittenOff {
+            bearer,
+            nation,
+            bank,
+            amount,
+            turn,
+        });
+    }
 }
 
 /// Whether every loan, auction and repossessed ship names a lender there is, and the loans add up.

@@ -2,7 +2,7 @@
 doc: DATA-FORMATS
 title: Data formats and config keys
 status: final
-updated: 2026-11-01
+updated: 2026-12-20
 ---
 
 # 02 — Data Formats
@@ -109,7 +109,7 @@ The `sp_solith` and `sp_argen` sites remain exclusive to their respective primar
 | `economy.mining_rights` | 1 | Rights by mine and quotas by nation and metal |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
-| `stats.history` | 24 when metal observations exist | In-year pre-emption, cumulative counters at the last close and the latest annual coinage and metals publication. Lane B reads versions 1–22 without this tail. Version 23 belongs to lane A. |
+| `stats.history` | 24 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. Only version 24 loads. All other versions are refused without conversion. |
 
 DEC-146 removes `currency.mint_permille`, `currency.gold_reserve`, `currency.silver_reserve`, `currency.coins_per_gold`, `currency.coins_per_silver`, `currency.endowment_spread_permille` and `policy.inflation_opposition_permille`.
 
@@ -174,7 +174,17 @@ changing a default in code does.
 | state.facility_levy_permille | 500 | share of a state enterprise's dividends the state collects ([Draft]) |
 | merchants.<level> | 50/50/30/10/3 | merchant groups per node |
 | merchants.class<0-2>.start_cash, merchants.class<0-2>.share_permille | 9500/1800/100, 100/300/400 | starting cash and share of the top, average and most common classes; the rest start with player.start_cash (DEC-119) |
-| facility.shares, facility.max_listed_shares | 100, 49 | shares per facility, and how many its group lets others hold (DEC-129) |
+| facility.shares, facility.max_outside_permille | 100, 490 | shares a facility starts with, and the share of those outstanding that holders other than its group may hold (DEC-129, DEC-145; replaces `facility.max_listed_shares`) |
+| bank.private_start_capital_permille, bank.shares | 100, 10000 | a continent's private banks' start capital as a share of its coin supply, split evenly; shares a bank starts with (DEC-145, [Draft]) |
+| bank.term_weeks, bank.term_safety_weeks, bank.term_margin_permille | "26,52,104", -1, 200 | time-deposit terms, a quoted rising list; weeks a bucket must mature after a loan's last instalment, -1 for the grace period plus the auction length; the bank's share of a bucket's interest (DEC-145, [Draft]) |
+| bank.policy_loan_share_permille | 500 | share of the national wallet's excess over the reserve target that policy loans may use (DEC-145, [Draft]) |
+| bank.invest_share_permille, bank.liquidity_floor_permille | 20, 500 | share of its capital above the floor a bank offers for shares and bonds a week; the floor as a share of its start capital (DEC-145, [Draft]) |
+| bank.fund_fee_permille, bank.dividend_permille | 10, 500 | a fund's yearly fee on its value; share of a quarter's profit a bank pays as dividends (DEC-145, [Draft]) |
+| bank.min_capital_permille, bank.resolution_weeks | 100, 13 | book capital, as a share of the start capital, under which a bank rests; weeks under it before it is recapitalised (DEC-145, [Draft]) |
+| bank.buyback_above_permille, bank.buyback_permille | 1500, 200 | book capital over start capital above which a trade bank buys back; share of the quarter's profit it spends (DEC-145, [Draft]) |
+| share.regroup_ratio, share.buyback_cash_permille, share.buyback_permille | 10, 2000, 500 | the ratio of a bonus issue and a consolidation, and the multiple of the reference price that calls for one; a facility's cash over its working cash above which it buys back; share of the excess it spends (DEC-145, [Draft]) |
+| bills.guarantee_fee_min_permille, bills.guarantee_fee_max_permille, bills.guarantee_required_face | 10, 50, 1000 | the trade bank's commission on a guaranteed bill's face, lowest and highest; the face above which a bill needs a guarantee (DEC-145, [Draft]) |
+| post.postage_per_1000_people, post.postage_per_unit, post.order_fee_permille | 2, 1, 10 | weekly postage per thousand people of a node and per facility or merchant group; a money order's fee (DEC-145, [Draft]) |
 | market.credit_share_permille, market.credit_weight_permille, market.momentum_permille, market.reversion_permille, market.weekly_move_permille, market.premium_floor_permille, market.premium_cap_permille | 5, 250, 900, 300, 30, 200, 10000 | margin borrowing a week as a share of the room; the premium's moves by credit, the last quarter's change and the pull back to one; its weekly limit and bounds (DEC-131) |
 | market.idle_weight_permille, market.property_idle_weight_permille, market.repay_permille, market.crunch_debt_share_permille | 400, 20, 200, 100 | new idle money's weight in what buyers expect, on an exchange and on land; margin debt paid off a year; a property market's share of the bank's loans for its burst to stop credit (DEC-131) |
 | state.max_per_node | 24 | the most facilities standing at a node where the state opens one, a subsidised producer or a land project's (DEC-135) |
@@ -278,3 +288,55 @@ changing a default in code does.
 
 `<level>` = continent, nation, region, city, village. `<tier>` = primary, secondary, tertiary.
 `<grade>` = low, mid, high, best.
+
+Removed with Plan 4a (DEC-145), and now load errors as unknown keys: `bank.deposit_interest_permille`,
+`finance.bank_run_drain_permille`, `finance.bank_run_withdraw_permille`, `finance.run_cover_permille`,
+`facility.max_listed_shares`.
+
+## Saved state, events, commands and views of Plan 4a (DEC-145)
+
+A save from before Plan 4a does not load: the data hash differs, and no migration is written.
+
+New saved sections, all at version 1 unless noted:
+
+| section | holds |
+|---|---|
+| `agents.private_banks` (version 4) | each nation's postal and trade bank, each bank's start capital, shares outstanding, weeks under the floor, book capital after the last quarter's payouts and policy, the player's main bank per nation, each bank's last dividend (total coins paid to all holders and the turn of payment), latest share count change and the player's last dividend. Version 3 used the same field for both per-share and total dividends. The loader accepts only version 4 and rejects all other versions without conversion. |
+| `agents.bank_shares` | who holds each bank's shares |
+| `agents.custody` | national custody and the demand vaults: balance by holder |
+| `agents.term_buckets`, `agents.term_deposits`, `agents.term_funding` | time deposits: each bank's buckets by maturity week, each depositor's principal, and which bucket funded which loan |
+| `agents.funds`, `agents.fund_units`, `agents.fund_venture_shares` | each fund's coins, units outstanding and a unit's value now and a year ago, the units by holder, and the venture shares a fund holds |
+| `agents.money_orders` | postal money orders on their way |
+| `agents.share_capital` | shares outstanding and reference price of each facility and venture, and the player's rights of first refusal |
+
+Changed sections: `agents.finance` version 3 (each nation's rate and records per lender; the quarterly record
+gains the nation's time deposits, fund value and bank capital, and the national bank's and the private banks'
+loans); `agents.banks` version 3 (custody apart from the reserve, no deposit interest, no run);
+`agents.loans` and `agents.npc_loans` version 2 (a loan names its lender); `agents.bill_room` version 3;
+`agents.merchants` version 9.
+
+Events (`event_record.rs`; samples in `web/tests/fixtures/events.json`):
+
+| event | fields | published when |
+|---|---|---|
+| `ShareCountChanged` | issuer_kind (0 bank, 1 facility, 2 venture), issuer, change (1 paid issue, 2 bonus issue, 3 consolidation, 4 buy-back, 5 write-off), count, player_coins, turn | a share count changes |
+| `BankRecapitalised` | bank, nation, anew, shares, coins, turn | a bank under its floor is recapitalised; `anew` when every old share was cancelled |
+| `LoanWrittenOff` | bearer (0 the national bank, 1 a private bank's capital, 2 its time depositors), nation, bank (-1 for the national bank), amount, turn | once a week for each bearer and bank that bore a write-off |
+| `FundRedemptionShort` | bank, households, units_asked, units_paid, turn | a fund paid a redemption in part: one for the player's, one a fund and week for the households' |
+
+Player commands: `PrivateBankTransfer`, `SetMainBank`, `SendMoneyOrder`, `OpenTermDeposit`, `BuyFundUnits`,
+`RedeemFundUnits`, `BuyBankShare`, `SellBankShare`, `SetBankPolicy`, `TakeUpRight`; `TakeLoan` and `RepayLoan`
+name the lender. `SetBankPolicy` and `TakeUpRight` ask no branch.
+
+Views: `privateBanks` (`views/private_banks.rs`; schema in `web/src/sim/types.ts`) gives what the player's node
+offers (branches, post office, custody, policy loan, money orders) and, for each bank of the nation, its capital,
+book capital, share price, shares outstanding and holders, latest share change, last dividend, loan rate,
+lendable money, loans out, time-deposit terms with advertised rates, and its fund. Figures published about a
+nation's banks are totals over its banks, not per bank. `loan_room` counts the time deposits that outlast the
+loan asked for, so it may be above `lendable`; it is never above the borrower's credit limit. Where `TakeLoan`
+would refuse whatever the amount (no branch where the player stands, travelling included; that bank's loan still
+open; a credit crunch) the room is 0 and `loan_refused` (`policy_refused` for the policy loan) gives the
+command's reason. `last_dividend` is the coins the bank's last dividend paid, as saved when paid. The finance
+statement gains, per nation, the loans by lender, the time deposits, the fund value and the bank capital, as
+published each year. The player's shares view gives, for each holding, the shares outstanding, the latest change
+of the year and a right of first refusal with its price.

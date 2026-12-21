@@ -105,6 +105,7 @@ fn equity_is_assets_minus_liabilities_when_the_basis_is_known() {
         bond_holdings: 11,
         advances_received: 9,
         equity: None,
+        outside_equity: None,
     };
     assert_eq!(b.net_assets(), Some(88));
     b.inputs = None;
@@ -793,4 +794,26 @@ fn consolidation_removes_internal_credit_and_keeps_external_financing_fee() {
     );
     assert_eq!(ctx.world.journal.accruals()[0].amount, 5);
     assert_credit_removed(ctx, guild);
+}
+
+#[test]
+fn balance_stores_what_outside_holders_own_when_it_is_made() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let node = ctx.world.get::<FacilityTable>().node[0];
+    let group = ctx.world.get_mut::<GroupTable>().add(0, node, 0, 25, false) as usize;
+    ctx.world.get_mut::<FacilityTable>().group[0] = group as i32;
+    ctx.world.get_mut::<crate::agents::ShareTable>().add(
+        0,
+        crate::agents::asset_prices::households_holder(0),
+        30,
+    );
+    let expected = crate::agents::share_capital::outside_equity(
+        &ctx.world,
+        crate::commands::support::refs(ctx),
+        group as i32,
+    );
+    assert!(expected > 0);
+    let balance = balance_sheets_at(ctx, 0).swap_remove(group);
+    assert_eq!(balance.outside_equity, Some(expected));
 }

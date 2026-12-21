@@ -4,6 +4,15 @@
 - DEC-146 moves minting to national wallets under a continental ceiling and removes minting from policy.
 - DEC-147 adds mining rights, bullion purchases, lasting treasure and transmutation. Tuning and recipe quantities remain [Draft].
 
+## 2026-12-20
+- DEC-145: banking under full reserve (Plan 4a).
+  - The national bank keeps custody for collective actors and lends policy loans; deposit interest and the bank run are gone.
+  - Two private banks a nation, a postal bank and a trade bank: demand and time deposits, loans, their own investing, public funds, price cover, the post and bill guarantees.
+  - Time deposits fund only loans that end before they mature; depositors bear losses in proportion.
+  - Share counts change by paid issue, bonus issue, consolidation and cancellation, for banks, facilities and ventures; the player has the first refusal in a paid issue.
+  - DEC-129, DEC-131 and DEC-133 amended: a bankrupt facility's residual is paid and its shares cancelled, a share's price takes the facility's loans off, margin credit comes from the private banks, a short closes at the residual.
+  - Measured on three seeds over 30 years; no value tuned. New config keys, saved sections, events, commands and the `privateBanks` view are in 02_Data_Formats.
+
 ## 2026-12-19
 - DEC-149: one aid per recipe. A necessity's aid raises quality, every other aid raises volume; farms keep their own seed; NPCs buy an aid only when it pays.
 - DEC-151: a trip is a commitment. The toll is a travel pass paid at departure; only a plain move with an empty cart may wait on the road.

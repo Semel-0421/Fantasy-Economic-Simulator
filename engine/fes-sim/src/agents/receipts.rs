@@ -52,6 +52,7 @@ pub(crate) fn read_tag(r: &mut DotNetReader) -> Result<Option<ReceiptTag>, IoErr
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Side {
     Buy,
     Sell,
@@ -59,6 +60,7 @@ pub enum Side {
 
 /// `Open`: the counterparty settlement is still pending (immediate purchases).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ReceiptStatus {
     Open,
     Cancelled,

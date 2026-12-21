@@ -1,8 +1,10 @@
 use super::freight::FreightDelivery;
 use super::Account;
+use crate::agents::private_banks::fund::FundTable;
+use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::{
-    AgentTable, BankState, ContractTable, CustodyTable, FacilityTable, GroupTable, NobleState,
-    PlayerState, RequestBoard, VentureTable,
+    AgentTable, BankState, BillRoom, ContractTable, CustodyTable, FacilityTable, GroupTable,
+    MoneyOrders, NobleState, PlayerState, PrivateBanks, RequestBoard, VentureTable,
 };
 use crate::economy::HouseholdCash;
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
@@ -820,10 +822,16 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
             &mut world.get_mut::<BankState>().national_custody[id as usize]
         }
         Account::BankVault(id) => &mut world.get_mut::<CustodyTable>().vault[id as usize],
-        Account::BankTerm(_)
-        | Account::BankFund(_)
-        | Account::BankGuarantee(_)
-        | Account::PostalTransit(_) => unreachable!("no bank holds coins there yet"),
+        Account::BankGuarantee(id) => {
+            let nation = world.get::<PrivateBanks>().nation_of(id);
+            &mut world.get_mut::<BillRoom>().reserve[nation as usize]
+        }
+        Account::PostalTransit(id) => {
+            let nation = world.get::<PrivateBanks>().nation_of(id);
+            &mut world.get_mut::<MoneyOrders>().transit[nation as usize]
+        }
+        Account::BankTerm(id) => &mut world.get_mut::<TermBuckets>().coins[id as usize],
+        Account::BankFund(id) => &mut world.get_mut::<FundTable>().coins[id as usize],
         Account::CompanyTaxHold(id) => world
             .get_mut::<ContractTable>()
             .company_tax

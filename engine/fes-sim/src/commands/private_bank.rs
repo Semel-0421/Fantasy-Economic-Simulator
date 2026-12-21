@@ -1,12 +1,26 @@
 //! The player at the private banks (Plan 4a).
 use super::support::{fail, fail_code, local_coins, nodes, player};
+use crate::agents::asset_prices::Refs;
+use crate::agents::asset_prices::{households_holder, PLAYER_HOLDER};
 use crate::agents::banks::BankState;
+use crate::agents::credit::BondOffers;
 use crate::agents::private_banks::deposits::{deposit, free_in, withdraw};
+use crate::agents::private_banks::fund::{
+    raise_coins, redeem_counted, subscribe, units_for, units_held, worth_of, FundTable,
+};
+use crate::agents::private_banks::postal::{check_order, send_order, OrderError};
+use crate::agents::private_banks::shares::{
+    buy_from_households, controller_is_player, cost_of, households_offer, proceeds_of, share_price,
+    BankShareTable,
+};
+use crate::agents::private_banks::term::open_deposit;
 use crate::agents::private_banks::{BankPolicy, PrivateBanks};
+use crate::agents::share_capital::with_desk;
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::stats::Account;
-use crate::world::NodeBanks;
+use crate::world::{NodeBanks, NodeTable};
+use std::sync::Arc;
 
 /// The player's purse in the coin of a bank's nation, if the player stands at a branch of it.
 fn purse_at_branch(ctx: &SimContext, bank: i32) -> Result<Account, CommandResult> {
@@ -85,38 +99,307 @@ impl Command for SetMainBank {
     }
 }
 
-/// Commands the private banks take from a later package of Plan 4a: refused, and nothing changes.
-macro_rules! not_offered_yet {
-    ($($(#[$doc:meta])* $name:ident { $($field:ident: $ty:ty),* })*) => {
-        $($(#[$doc])*
-        #[derive(Clone, Debug, PartialEq, Eq)]
-        pub struct $name {
-            $(pub $field: $ty,)*
-        }
-
-        impl Command for $name {
-            fn validate(&self, _ctx: &SimContext) -> CommandResult {
-                fail_code(Code::NotOffered, &[], "The banks do not offer this yet.")
-            }
-
-            fn apply(&self, _ctx: &mut SimContext) {}
-        })*
-    };
+/// Sends local coins from the post office here, to be collected at another one of the nation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SendMoneyOrder {
+    pub to_node: i32,
+    pub amount: i64,
 }
 
-not_offered_yet! {
-    /// Sends coins from the post office here to be collected at another.
-    SendMoneyOrder { to_node: i32, amount: i64 }
-    /// Opens a time deposit at a bank with a branch here.
-    OpenTermDeposit { bank: i32, term_weeks: i32, amount: i64 }
-    /// Buys units of a bank's fund for `coins`.
-    BuyFundUnits { bank: i32, coins: i64 }
-    /// Gives units of a bank's fund back for coins.
-    RedeemFundUnits { bank: i32, units: i64 }
-    /// Buys a bank's shares from the households.
-    BuyBankShare { bank: i32, count: i64 }
-    /// Sells a bank's shares to the households.
-    SellBankShare { bank: i32, count: i64 }
-    /// Sets the policy of a bank the player controls.
-    SetBankPolicy { bank: i32, policy: BankPolicy }
+impl SendMoneyOrder {
+    /// The player's purse here and the two ends of the order.
+    fn route(&self, ctx: &SimContext) -> (Account, (i32, i32)) {
+        let purse = Account::Player(super::support::local_continent(ctx) as i32);
+        (purse, (player(ctx).node, self.to_node))
+    }
+}
+
+impl Command for SendMoneyOrder {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if player(ctx).is_travelling() {
+            return fail("There is no post office here.");
+        }
+        let (purse, ends) = self.route(ctx);
+        match check_order(ctx, purse, ends, self.amount) {
+            Ok(_) => CommandResult::Ok,
+            Err(OrderError::NoAmount) => fail("Amount must be above zero."),
+            Err(OrderError::NoPostOffice) => {
+                fail("A money order goes from a post office to another one.")
+            }
+            Err(OrderError::OtherNation) => fail("That post office belongs to another nation."),
+            Err(OrderError::NoFunds) => fail_code(Code::NoFunds, &[], "Not enough cash."),
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let (purse, (from, to)) = self.route(ctx);
+        let sent = send_order(ctx, purse, from, to, self.amount);
+        debug_assert_eq!(sent, Ok(()), "validated before");
+    }
+}
+
+/// Opens a time deposit of local coins at a bank with a branch here, for one of the terms the
+/// banks offer; it is paid back only at maturity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenTermDeposit {
+    pub bank: i32,
+    pub term_weeks: i32,
+    pub amount: i64,
+}
+
+impl Command for OpenTermDeposit {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.amount <= 0 {
+            return fail("Amount must be positive.");
+        }
+        if let Err(refusal) = purse_at_branch(ctx, self.bank) {
+            return refusal;
+        }
+        if !ctx
+            .services
+            .database
+            .config
+            .bank_term_weeks
+            .contains(&self.term_weeks)
+        {
+            return fail("The banks do not offer that term.");
+        }
+        if self.amount > local_coins(ctx).max(0) {
+            return fail_code(Code::NoFunds, &[], "Not enough cash.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let Ok(purse) = purse_at_branch(ctx, self.bank) else {
+            return;
+        };
+        let db = Arc::clone(&ctx.services.database);
+        open_deposit(
+            &mut ctx.world,
+            &db.config,
+            purse,
+            self.bank,
+            self.term_weeks,
+            self.amount,
+        );
+    }
+}
+
+fn fund_of(ctx: &SimContext, bank: i32) -> Result<usize, CommandResult> {
+    ctx.world
+        .get::<FundTable>()
+        .of_bank(bank)
+        .ok_or_else(|| fail("That bank has no fund."))
+}
+
+/// Buys units of a bank's fund for up to `coins` local coins, at this week's unit price.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuyFundUnits {
+    pub bank: i32,
+    pub coins: i64,
+}
+
+impl Command for BuyFundUnits {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.coins <= 0 {
+            return fail("Amount must be positive.");
+        }
+        if let Err(refusal) = purse_at_branch(ctx, self.bank).and_then(|_| fund_of(ctx, self.bank))
+        {
+            return refusal;
+        }
+        if self.coins > local_coins(ctx).max(0) {
+            return fail_code(Code::NoFunds, &[], "Not enough cash.");
+        }
+        let fund = fund_of(ctx, self.bank).unwrap_or_default();
+        if units_for(self.coins, ctx.world.get::<FundTable>().price[fund]) <= 0 {
+            return fail("That does not buy a whole unit.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        if let (Ok(purse), Ok(fund)) = (purse_at_branch(ctx, self.bank), fund_of(ctx, self.bank)) {
+            subscribe(&mut ctx.world, fund, purse, self.coins);
+        }
+    }
+}
+
+/// Gives units of a bank's fund back; the fund pays what its coins allow this week, after
+/// selling holdings, and the rest of the units stay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RedeemFundUnits {
+    pub bank: i32,
+    pub units: i64,
+}
+
+impl Command for RedeemFundUnits {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.units <= 0 {
+            return fail("Units must be positive.");
+        }
+        let (purse, fund) =
+            match purse_at_branch(ctx, self.bank).and_then(|p| Ok((p, fund_of(ctx, self.bank)?))) {
+                Ok(found) => found,
+                Err(refusal) => return refusal,
+            };
+        if self.units > units_held(&ctx.world, fund, purse) {
+            return fail_code(Code::NoFunds, &[], "You do not hold that many units.");
+        }
+        if worth_of(self.units, ctx.world.get::<FundTable>().price[fund]) <= 0 {
+            return fail("Those units are worth no coin.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let (Ok(purse), Ok(fund)) = (purse_at_branch(ctx, self.bank), fund_of(ctx, self.bank))
+        else {
+            return;
+        };
+        let units = self.units.min(units_held(&ctx.world, fund, purse));
+        let worth = worth_of(units, ctx.world.get::<FundTable>().price[fund]);
+        let turn = ctx.turn();
+        let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
+        let db = Arc::clone(&ctx.services.database);
+        let r = Refs {
+            db: &db,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
+        raise_coins(&mut ctx.world, &mut offers, (r, turn), fund, worth);
+        *ctx.services.get_mut::<BondOffers>() = offers;
+        let redeemed = redeem_counted(&mut ctx.world, fund, purse, units);
+        if let Some(event) = redeemed.short(self.bank, false, turn) {
+            ctx.events.publish(event);
+        }
+    }
+}
+
+/// Runs `f` with the static tables of a price rule.
+fn with_refs<R>(ctx: &SimContext, f: impl FnOnce(Refs) -> R) -> R {
+    f(Refs {
+        db: &ctx.services.database,
+        nodes: ctx.services.get::<NodeTable>(),
+        banks: ctx.services.get::<NodeBanks>(),
+    })
+}
+
+/// Buys a bank's shares from the nation's households at a branch, at the price with the premium,
+/// rounded up (rules O1, N7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuyBankShare {
+    pub bank: i32,
+    pub count: i64,
+}
+
+impl Command for BuyBankShare {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.count <= 0 {
+            return fail("Count must be positive.");
+        }
+        if let Err(refusal) = purse_at_branch(ctx, self.bank) {
+            return refusal;
+        }
+        let banks = ctx.world.get::<PrivateBanks>();
+        let table = ctx.world.get::<BankShareTable>();
+        let nation = banks.nation_of(self.bank);
+        if self.count > table.held(self.bank, households_holder(nation)) {
+            return fail("The households do not hold that many shares.");
+        }
+        let held = table.held(self.bank, PLAYER_HOLDER) + self.count;
+        if banks.postal.contains(&self.bank)
+            && held * 2 > banks.shares_outstanding[self.bank as usize]
+        {
+            return fail("No one may hold more than half of the postal bank.");
+        }
+        let cost = with_refs(ctx, |r| {
+            cost_of(share_price(&ctx.world, r, self.bank), self.count)
+        });
+        if cost > local_coins(ctx).max(0) {
+            return fail_code(Code::NoFunds, &[], "Not enough cash.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let Ok(purse) = purse_at_branch(ctx, self.bank) else {
+            return;
+        };
+        let db = Arc::clone(&ctx.services.database);
+        let r = Refs {
+            db: &db,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
+        buy_from_households(&mut ctx.world, r, self.bank, self.count, purse);
+    }
+}
+
+/// Sells a bank's shares to the nation's households at a branch, as far as their idle money goes
+/// this week; the rest stays the player's (rule O1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SellBankShare {
+    pub bank: i32,
+    pub count: i64,
+}
+
+impl Command for SellBankShare {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.count <= 0 {
+            return fail("Count must be positive.");
+        }
+        if let Err(refusal) = purse_at_branch(ctx, self.bank) {
+            return refusal;
+        }
+        let table = ctx.world.get::<BankShareTable>();
+        if self.count > table.held(self.bank, PLAYER_HOLDER) {
+            return fail_code(Code::NoFunds, &[], "You do not hold that many shares.");
+        }
+        let nation = ctx.world.get::<PrivateBanks>().nation_of(self.bank);
+        let config = &ctx.services.database.config;
+        let offers = ctx.services.get::<BondOffers>();
+        let offered = households_offer(&ctx.world, config, offers, ctx.turn(), nation);
+        let price = with_refs(ctx, |r| share_price(&ctx.world, r, self.bank));
+        if price.raw() <= 0 || proceeds_of(price, 1) > offered {
+            return fail("No one here buys the shares this week.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        if let Ok(purse) = purse_at_branch(ctx, self.bank) {
+            with_desk(ctx, |desk| {
+                desk.sell_to_households(self.bank, self.count, purse)
+            });
+        }
+    }
+}
+
+/// Sets the policy of a trade bank the player controls, within the bounds (rules O4, N7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetBankPolicy {
+    pub bank: i32,
+    pub policy: BankPolicy,
+}
+
+impl Command for SetBankPolicy {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        let banks = ctx.world.get::<PrivateBanks>();
+        if !banks.trade.contains(&self.bank) {
+            return fail("Only a trade bank takes a policy from its owner.");
+        }
+        if !controller_is_player(&ctx.world, self.bank) {
+            return fail("You do not hold more than half of the bank.");
+        }
+        if !self.policy.in_bounds() {
+            return fail("The policy is outside the bounds.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        ctx.world.get_mut::<PrivateBanks>().policy[self.bank as usize] = self.policy;
+    }
 }

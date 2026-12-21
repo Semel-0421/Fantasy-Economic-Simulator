@@ -8,6 +8,8 @@ use super::merchants::AgentTable;
 use super::nobles::NobleState;
 use super::player::PlayerState;
 use super::private_banks::deposits::CustodyTable;
+use super::private_banks::fund::FundTable;
+use super::private_banks::term::TermBuckets;
 use super::purses::PurseState;
 use super::requests::RequestBoard;
 use super::securities::VentureTable;
@@ -39,7 +41,13 @@ fn add_group_money(world: &WorldState, nodes: &NodeTable, money: &mut [i64]) {
     let custody = world.try_get::<CustodyTable>();
     let vaults = custody.map_or(&[][..], |custody| &custody.vault);
     let cash = groups.node.iter().zip(&groups.cash);
-    for (&node, &coins) in cash.chain(groups.node.iter().zip(vaults)) {
+    let term = world.try_get::<TermBuckets>().map_or(&[][..], |t| &t.coins);
+    let funds = world.try_get::<FundTable>().map_or(&[][..], |f| &f.coins);
+    for (&node, &coins) in cash
+        .chain(groups.node.iter().zip(vaults))
+        .chain(groups.node.iter().zip(term))
+        .chain(groups.node.iter().zip(funds))
+    {
         money[nodes.continent[node as usize] as usize] += coins;
     }
 }
@@ -80,6 +88,9 @@ pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
     }
     for (treasury, amount) in Account::company_tax_hold_balances(world) {
         money[continent_of(treasury.node(world))] += amount;
+    }
+    for (account, amount) in Account::kept_apart(world) {
+        money[continent_of(account.node(world))] += amount;
     }
     for (transit, amount) in Account::relocation_cash_balances(world) {
         money[continent_of(transit.node(world))] += amount;

@@ -17,6 +17,7 @@ use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
+use fes_data::SimulationConfig;
 use std::sync::Arc;
 
 /// C# `FinanceOrder.Shorts`.
@@ -54,9 +55,14 @@ impl ShortTable {
         self.find(venture, asset).map_or(0, |r| self.shares[r])
     }
 
-    /// C# `Add`: a row reaching zero or less is removed by swap-back.
+    /// C# `Add`: a row reaching zero or less is removed by swap-back; shares bought back take
+    /// their part of the proceeds with them.
     pub fn add(&mut self, venture: bool, asset: i32, bank: i32, count: i32) {
         if let Some(r) = self.find(venture, asset) {
+            if count < 0 {
+                let before = i64::from(self.shares[r]).max(1);
+                self.proceeds[r] -= self.proceeds[r] * i64::from(-count).min(before) / before;
+            }
             self.shares[r] += count;
             if self.shares[r] <= 0 {
                 self.remove_row_swap_back(r);
@@ -70,6 +76,14 @@ impl ShortTable {
         self.venture.push(u8::from(venture));
         self.shares.push(count);
         self.bank.push(bank);
+        self.proceeds.push(0);
+    }
+
+    /// Adds what a short sale brought to its row.
+    pub fn add_proceeds(&mut self, venture: bool, asset: i32, amount: i64) {
+        if let Some(r) = self.find(venture, asset) {
+            self.proceeds[r] += amount;
+        }
     }
 }
 
@@ -309,18 +323,7 @@ impl Desk<'_> {
             return;
         }
         let nation = self.r.banks.nation_node(self.r.nodes, bank as i32);
-        if lent > 0 {
-            let term = i64::from(self.r.db.config.loan_term_weeks);
-            let loans = self.world.get_mut::<LoanTable>();
-            match (0..loans.count()).find(|&l| loans.lender[l] == bank as i32) {
-                Some(l) => {
-                    loans.balance[l] += lent;
-                    loans.capital_part[l] += lent;
-                }
-                None => loans.add(bank as i32, lent, (lent + term - 1) / term),
-            }
-            crate::stats::bond_evidence::record_player_loan(self.world, bank as i32, lent, 0, 0, 0);
-        }
+        lend_to_player(self.world, &self.r.db.config, bank as i32, lent);
         let turn = self.turn;
         self.events.publish(ShortsCovered {
             nation,
@@ -329,4 +332,27 @@ impl Desk<'_> {
             turn,
         });
     }
+}
+
+/// Adds `lent` to the player's loan at `bank`, a new row with the loan term if there is none
+/// (K9a).
+pub(crate) fn lend_to_player(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    bank: i32,
+    lent: i64,
+) {
+    if lent <= 0 {
+        return;
+    }
+    let term = i64::from(config.loan_term_weeks);
+    let loans = world.get_mut::<LoanTable>();
+    match (0..loans.count()).find(|&l| loans.lender[l] == bank) {
+        Some(l) => {
+            loans.balance[l] += lent;
+            loans.capital_part[l] += lent;
+        }
+        None => loans.add(bank, lent, (lent + term - 1) / term),
+    }
+    crate::stats::bond_evidence::record_player_loan(world, bank, lent, 0, 0, 0);
 }

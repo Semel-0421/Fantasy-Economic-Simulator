@@ -11,7 +11,7 @@ use crate::agents::banks::{
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
 use crate::agents::private_banks::lender::{
-    lendable, loan_rate, pay_out_loan, take_repayment, LenderId,
+    lendable, loan_rate, pay_out_loan, reduce_loan, take_repayment, LenderId,
 };
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
@@ -220,6 +220,21 @@ impl Command for Exchange {
     }
 }
 
+/// Why `lender` lends the player nothing now, whatever the amount: no branch of it where the
+/// player stands (travelling included), its loan still open, or a credit crunch.
+pub fn loan_refusal(ctx: &SimContext, lender: LenderId) -> Result<(), CommandResult> {
+    let nation = lender_branch(ctx, lender)?;
+    if find_loan(ctx.world.get::<LoanTable>(), lender).is_some() {
+        return Err(fail("This bank's loan is not repaid yet."));
+    }
+    if ctx.world.get::<FinanceState>().event_of(nation)
+        == crate::agents::finance::event_kind::CREDIT_CRUNCH
+    {
+        return Err(fail("A credit crunch: the bank makes no new loans."));
+    }
+    Ok(())
+}
+
 /// Borrows from a lender with a branch where the player is (C# `TakeLoanCommand`, DEC-037,
 /// DEC-046).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,19 +250,11 @@ impl Command for TakeLoan {
             return fail("Amount must be positive.");
         }
         let lender = LenderId(self.lender);
-        let nation = match lender_branch(ctx, lender) {
-            Ok(n) => n,
-            Err(refusal) => return refusal,
-        };
-        if find_loan(ctx.world.get::<LoanTable>(), lender).is_some() {
-            return fail("This bank's loan is not repaid yet.");
+        if let Err(refusal) = loan_refusal(ctx, lender) {
+            return refusal;
         }
-        if ctx.world.get::<FinanceState>().event_of(nation)
-            == crate::agents::finance::event_kind::CREDIT_CRUNCH
-        {
-            return fail("A credit crunch: the bank makes no new loans.");
-        }
-        if lendable(&ctx.world, refs(ctx), lender) < self.amount {
+        let last_week = Some(ctx.turn() + ctx.services.database.config.loan_term_weeks);
+        if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {
             return fail("The bank has no coins left to lend.");
         }
         if credit_limit(&ctx.world, refs(ctx), local_continent(ctx) as i32) >= self.amount {
@@ -262,17 +269,21 @@ impl Command for TakeLoan {
         let Ok(nation) = lender_branch(ctx, lender) else {
             return;
         };
-        if lendable(&ctx.world, refs(ctx), lender) < self.amount {
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        let term = db.config.loan_term_weeks;
+        let last_week = Some(ctx.turn() + term);
+        if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {
             return;
         }
-        let term = ctx.services.database.config.loan_term_weeks;
         let interest = interest(loan_rate(&ctx.world, lender), self.amount, term);
         let player = Account::Player(local_continent(ctx) as i32);
-        let owed = pay_out_loan(&mut ctx.world, lender, player, self.amount, interest);
+        let money = (self.amount, interest);
+        let owed = pay_out_loan(&mut ctx.world, &db.config, lender, player, money, last_week);
         let weekly = (owed.balance + i64::from(term) - 1) / i64::from(term);
         let loans = ctx.world.get_mut::<LoanTable>();
         loans.add(self.lender, owed.balance, weekly);
         *loans.interest.last_mut().expect("the new loan") = interest;
+        *loans.capital_part.last_mut().expect("the new loan") = owed.capital_part;
         let (world, nation) = (&mut ctx.world, nation as i32);
         record_player_loan(world, nation, self.amount, interest, 0, 0);
         let nation_node = nation_node(ctx, nation as usize);
@@ -324,8 +335,9 @@ impl Command for RepayLoan {
         let owed = loans.owed(r);
         let player = Account::Player(local_continent(ctx) as i32);
         let paid = take_repayment(&mut ctx.world, owed, player, self.amount);
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        reduce_loan::<LoanTable>(&mut ctx.world, &db.config, r, paid);
         let loans = ctx.world.get_mut::<LoanTable>();
-        loans.reduce(r, paid);
         if loans.due[r] == 0 {
             loans.overdue_weeks[r] = 0;
         }

@@ -306,6 +306,34 @@
     }
   },
   {
+    "BankRecapitalised": {
+      "bank": 104,
+      "nation": 1,
+      "anew": false,
+      "shares": 2500,
+      "coins": 40000,
+      "turn": 30
+    }
+  },
+  {
+    "LoanWrittenOff": {
+      "bearer": 2,
+      "nation": 1,
+      "bank": 103,
+      "amount": 900,
+      "turn": 30
+    }
+  },
+  {
+    "FundRedemptionShort": {
+      "bank": 103,
+      "households": true,
+      "units_asked": 5000,
+      "units_paid": 1200,
+      "turn": 30
+    }
+  },
+  {
     "PlayerArrived": {
       "node": 4,
       "turn": 9

@@ -113,7 +113,7 @@ export function moneyCard(names: { nation(n: number): string; continent(n: numbe
 - [ ] **1단계: 실패하는 테스트.** `web/`에: `privateBanks`를 빈 객체 스키마로 `viewSchemas`에 추가해, `tests/types.test.ts`의 기존 반복문이 빠진 픽스처 때문에 실패하게 한다.
 - [ ] **2단계:** `web/`에서 `npx vitest run tests/types.test.ts`를 실행한다. 기대: FAIL.
 - [ ] **3단계: 구현.** `web_fixtures.rs`에서, 플레이어가 요구불예금, 정기예금, 펀드 좌, 은행 주식 하나, 기다리는 우편환 하나를 가진 월드에서 조회를 써서 샘플의 어떤 목록도 비지 않게 한다. 그 JSON을 보고 `types.ts`에 스키마를 쓴다.
-- [ ] **4단계:** 엔진 검사, 벤치, 웹 검사를 실행한다. 기대: PASS. 커밋한다.
+- [ ] **4단계:** 엔진 검사와 웹 검사를 실행한다. 기대: PASS. 커밋한다.
 
 ### 작업 2: 은행 탭과 창구 목록
 

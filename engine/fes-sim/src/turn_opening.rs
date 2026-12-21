@@ -196,6 +196,7 @@ pub(crate) fn reset(ctx: &mut SimContext) {
 /// What `apply_now` did. `replayed`: the stored outcome of an earlier identical request;
 /// `events_expired`: that outcome's events are no longer kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ApplyOutcome {
     pub result: Result<Option<ReceiptId>, RejectReason>,
     pub events: Vec<SimEventRecord>,

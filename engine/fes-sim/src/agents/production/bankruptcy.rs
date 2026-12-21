@@ -4,10 +4,10 @@
 use crate::agents::asset_prices::Refs;
 use crate::agents::cargo::warehouse_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
-use crate::agents::money_ledger::family_at_node;
 use crate::agents::private_banks::lender::LenderId;
 use crate::agents::requests::settle::leave_board;
 use crate::agents::requests::RequestBoard;
+use crate::agents::share_capital::{note_bankruptcy_price, with_desk};
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
 use crate::economy::markets::OwnerCells;
@@ -15,7 +15,7 @@ use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::probe::Counter;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
-use crate::stats::{set_facility_group, transfer, Account, TransferKind};
+use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use std::sync::Arc;
 
@@ -109,7 +109,11 @@ fn take_over(ctx: &mut SimContext, f: usize) {
     let db = Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
     let was_player = ctx.world.get::<FacilityTable>().owner[f] == OWNER_PLAYER;
-    if !was_player && crate::agents::loans::find_npc_loan(&ctx.world, f as i32).is_some() {
+    if was_player {
+        auction_players_facility(ctx, f, turn + db.config.lost_warehouse_weeks);
+        return;
+    }
+    if crate::agents::loans::find_npc_loan(&ctx.world, f as i32).is_some() {
         if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
             crate::economy::MarketStore::close_market_fee_account(
                 &mut ctx.world,
@@ -129,12 +133,7 @@ fn take_over(ctx: &mut SimContext, f: usize) {
         return;
     }
     let facilities = ctx.world.get::<FacilityTable>();
-    let node = facilities.node[f];
-    let group = if was_player {
-        family_at_node(&ctx.world, node)
-    } else {
-        facilities.group[f]
-    };
+    let group = facilities.group[f];
     let new_cash = start_cash(ctx, f);
     let needed = new_cash.saturating_sub(facilities.cash[f]).max(0);
     if group < 0 || ctx.world.get::<crate::agents::GroupTable>().cash[group as usize] < needed {
@@ -152,25 +151,10 @@ fn take_over(ctx: &mut SimContext, f: usize) {
         Account::Facility(f as i32),
     );
     let facilities = ctx.world.get_mut::<FacilityTable>();
-    let claim_until = if was_player {
-        turn + db.config.lost_warehouse_weeks
-    } else {
-        facilities.warehouse_claim_until[f]
-    };
+    let claim_until = facilities.warehouse_claim_until[f];
     facilities.owner[f] = OWNER_NPC;
     facilities.mode[f] = MODE_AUTOMATED;
-    if was_player {
-        set_facility_group(&mut ctx.world, f, group);
-        ctx.world.get_mut::<FacilityTable>().repurposable[f] = 1;
-    }
-    let paid = transfer(
-        &mut ctx.world,
-        Account::Group(group),
-        Account::Facility(f as i32),
-        needed,
-        TransferKind::Transfer,
-    );
-    assert_eq!(paid, needed);
+    with_desk(ctx, |desk| desk.refill_as_paid_issue(f, group, needed));
     let money = ctx.world.get::<FacilityTable>().cash[f]
         + ctx.world.get::<RequestBoard>().escrow_of(f as i32);
     restart_facility(ctx.world.get_mut::<IncomeTaxState>(), f, money);
@@ -180,7 +164,28 @@ fn take_over(ctx: &mut SimContext, f: usize) {
     facilities.warehouse_claim_until[f] = claim_until;
     ctx.events.publish(FacilityBankrupt {
         facility: f as i32,
-        was_player_owned: was_player,
+        was_player_owned: false,
+        warehouse_claim_until: claim_until,
+        turn,
+    });
+}
+
+/// A player's bankrupt facility goes to its nation's auction like a seized one, with no loan to
+/// repay (K9); what the player left in its warehouse stays theirs until `claim_until`.
+fn auction_players_facility(ctx: &mut SimContext, f: usize, claim_until: i32) {
+    let turn = ctx.turn();
+    crate::economy::MarketStore::close_market_fee_account(
+        &mut ctx.world,
+        Account::Facility(f as i32),
+    );
+    seize_facility(ctx, f);
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    facilities.loss_years[f] = 0;
+    facilities.repurposable[f] = 1;
+    facilities.warehouse_claim_until[f] = claim_until;
+    ctx.events.publish(FacilityBankrupt {
+        facility: f as i32,
+        was_player_owned: true,
         warehouse_claim_until: claim_until,
         turn,
     });
@@ -195,7 +200,8 @@ pub fn restart_facility(books: &mut IncomeTaxState, f: usize, cash: i64) {
     books.facility_dividends[f] = 0;
 }
 
-/// The bank takes an NPC facility whose loan failed and auctions it (DEC-037, DEC-039).
+/// The bank takes a facility whose NPC loan failed, or a player's bankrupt one, and auctions it
+/// (DEC-037, DEC-039, K9).
 pub fn seize_facility(ctx: &mut SimContext, f: usize) {
     let db = Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
@@ -207,7 +213,7 @@ pub fn seize_facility(ctx: &mut SimContext, f: usize) {
     seize_facility_in(&mut ctx.world, &mut ctx.events, r, turn, f);
 }
 
-/// C# `NpcLending.SeizeFacility` over the world.
+/// C# `NpcLending.SeizeFacility` over the world; without a loan the facility's own nation sells.
 pub fn seize_facility_in(
     world: &mut WorldState,
     events: &mut EventBus,
@@ -216,12 +222,20 @@ pub fn seize_facility_in(
     f: usize,
 ) {
     let db = r.db;
-    let row = crate::agents::loans::find_npc_loan(world, f as i32).expect("a facility with a loan");
-    let loans = world.get::<NpcLoanTable>();
-    let lender = LenderId(loans.lender[row]);
+    let row = crate::agents::loans::find_npc_loan(world, f as i32);
+    let lender = row.map_or_else(
+        || {
+            LenderId(
+                r.banks
+                    .nation_of(r.nodes, world.get::<FacilityTable>().node[f]),
+            )
+        },
+        |row| LenderId(world.get::<NpcLoanTable>().lender[row]),
+    );
     if world.get::<FacilityTable>().owner[f] == OWNER_BANK {
         return;
     }
+    note_bankruptcy_price(world, r, f);
 
     let group = world.get::<FacilityTable>().group[f];
     crate::stats::statement_history::force_discovery(world, events, group);
@@ -243,6 +257,9 @@ pub fn seize_facility_in(
     auctions.reserve_price.push(reserve);
     auctions.player_bid.push(0);
     auctions.for_player_loan.push(0);
+    if row.is_none() {
+        return;
+    }
     let nation_node = r.banks.nation_node(r.nodes, lender.nation(world));
     events.publish(NpcLoanDefaulted {
         facility: f as i32,

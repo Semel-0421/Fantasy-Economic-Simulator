@@ -1,5 +1,6 @@
 //! The web reader sees contacted issuers and only the claims printed in accessible editions.
 use crate::agents::facilities::OWNER_PLAYER;
+use crate::agents::share_capital::{quarterly_share_changes, ShareChangeRecord};
 use crate::agents::{FacilityTable, GroupTable, PlayerState};
 use crate::stats::aggregate::IntragroupReconciliation;
 use crate::stats::disclosure::Statement;
@@ -20,6 +21,8 @@ pub struct CompanyFilingView<'a> {
     pub quarterly_inventory: Option<Vec<InventoryFilingRow>>,
     pub quarterly_inventory_losses: Option<Vec<InventoryLossFilingRow>>,
     pub quarterly_intragroup_reconciliation: Option<IntragroupReconciliation>,
+    /// The changes of the group's share counts in the quarter filed (K11).
+    pub quarterly_share_changes: Option<Vec<ShareChangeRecord>>,
 }
 
 #[derive(Clone, Debug)]
@@ -130,6 +133,8 @@ pub fn company_filings(ctx: &SimContext) -> Vec<CompanyFilingView<'_>> {
                     .and_then(|turn| quarterly_inventory_losses(ctx, group, turn)),
                 quarterly_intragroup_reconciliation: quarter_turn
                     .and_then(|turn| ctx.world.journal_archive.reconciliation(turn, group)),
+                quarterly_share_changes: quarter_turn
+                    .map(|turn| quarterly_share_changes(&ctx.world, group as i32, turn)),
             })
         })
         .collect()

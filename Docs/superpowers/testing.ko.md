@@ -11,7 +11,7 @@
 | 종류 | 명령 | 규모 |
 |---|---|---|
 | 기본 | `cargo nextest run --workspace --all-features` | 약 1,160개, 약 20분 |
-| long 게이트 | `cargo nextest run --workspace --all-features --profile long --run-ignored only` | 74개, 몇 시간. 사용자가 요청할 때만 |
+| long 게이트 | `cargo nextest run --workspace --all-features --profile long --run-ignored all` | ignore된 테스트와 ignore되지 않은 long 프로필 테스트, 몇 시간. 사용자가 요청할 때만; `web/tests/fixtures`를 다시 씀 |
 | 빌드 확인 | `cargo check --tests --workspace --all-features` | 테스트는 실행하지 않음 |
 
 ## 설정

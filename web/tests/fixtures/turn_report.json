@@ -3,7 +3,7 @@
     {
       "ShareCountChanged": {
         "change": 1,
-        "count": 788,
+        "count": 790,
         "issuer": 0,
         "issuer_kind": 2,
         "player_coins": 0,
@@ -13,7 +13,7 @@
     {
       "ShareCountChanged": {
         "change": 1,
-        "count": 732,
+        "count": 630,
         "issuer": 1,
         "issuer_kind": 2,
         "player_coins": 0,

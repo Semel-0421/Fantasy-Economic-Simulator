@@ -16,6 +16,7 @@ use crate::agents::{
 };
 use crate::context::SimContext;
 use crate::economy::markets::LotBook;
+use crate::economy::sovereign_sales::SovereignPurses;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::probe::Counter;
 use crate::stats::Account;
@@ -167,7 +168,7 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     super::flow_requests::fill_requests(ctx, pool, inputs);
     let config = &ctx.services.database.config;
     let w = &mut ctx.world;
-    let mut balances = FlowAccounts::take(w);
+    let mut balances = FlowAccounts::take(w, ctx.services.get::<NodeTable>());
     let (mut lots, mut sold, mut deposited) = take_owned_flow(w);
     let markets = ctx.world.get::<MarketStore>();
     let nodes = ctx.services.get::<NodeTable>();
@@ -236,14 +237,14 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
             player_cash: &mut balances.player_cash,
             merchant_group: &ctx.world.get::<AgentTable>().group,
             facility_group: &ctx.world.get::<FacilityTable>().group,
+            sovereign: &mut balances.sovereign,
         },
     );
     let w = &mut ctx.world;
     balances.restore(w);
     restore_owned_flow(w, lots, sold, deposited);
-    for (key, units, basis) in losses {
-        tax_books::record_carrying_loss(w, key, units, basis);
-    }
+    let record = |(key, units, basis)| tax_books::record_carrying_loss(w, key, units, basis);
+    losses.into_iter().for_each(record);
 }
 
 fn take_owned_flow(w: &mut crate::world::WorldState) -> (LotBook, Vec<i32>, Vec<i32>) {
@@ -289,10 +290,13 @@ struct FlowAccounts {
     facility_cash: Vec<i64>,
     group_cash: Vec<i64>,
     player_cash: Vec<i64>,
+    sovereign: SovereignPurses,
 }
 
 impl FlowAccounts {
-    fn take(w: &mut crate::world::WorldState) -> Self {
+    fn take(w: &mut crate::world::WorldState, nodes: &NodeTable) -> Self {
+        // The seats are read before the reserves leave the world.
+        let sovereign = SovereignPurses::take(w, nodes);
         Self {
             imports: take(&mut w.get_mut::<DevelopmentState>().imports),
             journal: Default::default(),
@@ -303,6 +307,7 @@ impl FlowAccounts {
             facility_cash: take(&mut w.get_mut::<FacilityTable>().cash),
             group_cash: take(&mut w.get_mut::<GroupTable>().cash),
             player_cash: take(&mut w.get_mut::<crate::agents::player::PlayerState>().coins),
+            sovereign,
         }
     }
 
@@ -317,5 +322,6 @@ impl FlowAccounts {
         w.get_mut::<AgentTable>().cash = self.merchant_cash;
         w.get_mut::<FacilityTable>().cash = self.facility_cash;
         w.get_mut::<GroupTable>().cash = self.group_cash;
+        self.sovereign.restore(w);
     }
 }

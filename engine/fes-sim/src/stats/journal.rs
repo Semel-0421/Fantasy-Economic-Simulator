@@ -99,6 +99,10 @@ pub enum TransferKind {
     StorageReimbursement,
     /// Final company tax released from the treasury's hold to the state or noble houses.
     CompanyTaxDistribution,
+    /// The fee of a mining right, from the mine's owner to the nation.
+    MiningRight,
+    /// Coin metal a nation pre-empted at a mine or its mint bought on a market.
+    MetalPurchase,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -954,6 +958,17 @@ pub(crate) fn distribute_sale_proceeds(
     legs: &[(Account, i64, TransferKind)],
     buyer_funds: Option<&mut i64>,
 ) {
+    distribute_proceeds_as(TransferKind::Purchase, world, sale, legs, buyer_funds);
+}
+
+/// `distribute_sale_proceeds` with the buyer's payment booked as `kind`.
+pub(crate) fn distribute_proceeds_as(
+    kind: TransferKind,
+    world: &mut WorldState,
+    sale: GoodsRecord,
+    legs: &[(Account, i64, TransferKind)],
+    buyer_funds: Option<&mut i64>,
+) {
     let seller = sale.seller.canonical(world);
     let buyer = sale.buyer.canonical(world);
     assert!(seller != buyer && sale.value > 0 && sale.qty > 0);
@@ -967,7 +982,7 @@ pub(crate) fn distribute_sale_proceeds(
         payer: buyer,
         payee: seller,
         amount: sale.value,
-        kind: TransferKind::Purchase,
+        kind,
         turn: sale.turn,
     };
     let paid = if let Some(funds) = buyer_funds {

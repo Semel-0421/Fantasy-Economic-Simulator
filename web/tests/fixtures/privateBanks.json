@@ -8,13 +8,13 @@
     "policy_rate": 6554,
     "policy_room": 0,
     "policy_refused": "The national bank serves only a company.",
-    "postal": 103,
-    "trade": 104,
+    "postal": 98,
+    "trade": 99,
     "postal_branch": true,
     "trade_branch": true,
     "post_office": true,
-    "main_bank": 103,
-    "pay_bank": -105,
+    "main_bank": 98,
+    "pay_bank": -100,
     "order_fee_permille": 10,
     "order_destinations": [
       12,
@@ -34,13 +34,13 @@
   },
   "banks": [
     {
-      "bank": 101,
+      "bank": 96,
       "kind": 9,
       "nation": 0,
-      "lender": -102,
-      "capital": 247475,
-      "book_capital": 250453,
-      "share_price": 1641368,
+      "lender": -97,
+      "capital": 247478,
+      "book_capital": 250456,
+      "share_price": 1641388,
       "shares_outstanding": 10000,
       "share_event": 0,
       "holders": [
@@ -53,10 +53,10 @@
           5000
         ]
       ],
-      "last_dividend": 452,
+      "last_dividend": 454,
       "share_cap": 5000,
       "loan_rate": 6554,
-      "lendable": 122475,
+      "lendable": 122478,
       "loans_out": 469,
       "lending": 0,
       "under_floor_weeks": 0,
@@ -81,12 +81,12 @@
       "buckets": [
         [
           52,
-          793,
+          796,
           0
         ]
       ],
-      "fund_value": 788,
-      "fund_units": 788,
+      "fund_value": 790,
+      "fund_units": 790,
       "unit_value": 65536,
       "fund_fee_permille": 10,
       "guarantee_reserve": 0,
@@ -123,11 +123,11 @@
       }
     },
     {
-      "bank": 102,
+      "bank": 97,
       "kind": 10,
       "nation": 0,
-      "lender": -103,
-      "capital": 247053,
+      "lender": -98,
+      "capital": 247054,
       "book_capital": 250000,
       "share_price": 1638400,
       "shares_outstanding": 10000,
@@ -141,8 +141,8 @@
       "last_dividend": 0,
       "share_cap": 10000,
       "loan_rate": 6554,
-      "lendable": 122053,
-      "loans_out": 447,
+      "lendable": 122054,
+      "loans_out": 446,
       "lending": 0,
       "under_floor_weeks": 0,
       "loan_room": 0,
@@ -202,13 +202,13 @@
       }
     },
     {
-      "bank": 103,
+      "bank": 98,
       "kind": 9,
       "nation": 1,
-      "lender": -104,
-      "capital": 247475,
-      "book_capital": 250453,
-      "share_price": 1641368,
+      "lender": -99,
+      "capital": 247480,
+      "book_capital": 250458,
+      "share_price": 1641401,
       "shares_outstanding": 10000,
       "share_event": 0,
       "holders": [
@@ -221,10 +221,10 @@
           5000
         ]
       ],
-      "last_dividend": 448,
+      "last_dividend": 452,
       "share_cap": 5000,
       "loan_rate": 6554,
-      "lendable": 122475,
+      "lendable": 122480,
       "loans_out": 469,
       "lending": 0,
       "under_floor_weeks": 0,
@@ -249,12 +249,12 @@
       "buckets": [
         [
           52,
-          737,
+          637,
           0
         ]
       ],
-      "fund_value": 732,
-      "fund_units": 732,
+      "fund_value": 630,
+      "fund_units": 630,
       "unit_value": 65536,
       "fund_fee_permille": 10,
       "guarantee_reserve": 0,
@@ -296,10 +296,10 @@
       }
     },
     {
-      "bank": 104,
+      "bank": 99,
       "kind": 10,
       "nation": 1,
-      "lender": -105,
+      "lender": -100,
       "capital": 247053,
       "book_capital": 250000,
       "share_price": 1638400,

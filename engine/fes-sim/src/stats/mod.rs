@@ -26,9 +26,10 @@ pub use account::{Account, Sector};
 pub use aggregate::fold_quarter;
 mod save;
 pub(crate) use journal::{
-    distribute_sale_proceeds, hold_opening_buyer_cash, refund_opening_buyer_cash,
-    refund_opening_cash, release_contract_cash, release_order_cash, relocation_transfer,
-    reserve_contract_cash, reserve_opening_cash, reserve_order_cash, set_facility_group,
+    distribute_proceeds_as, distribute_sale_proceeds, hold_opening_buyer_cash,
+    refund_opening_buyer_cash, refund_opening_cash, release_contract_cash, release_order_cash,
+    relocation_transfer, reserve_contract_cash, reserve_opening_cash, reserve_order_cash,
+    set_facility_group,
 };
 pub use journal::{
     record_goods, transfer, Accrual, ForeignFlow, GoodsRecord, Journal, PlayerSaleCost, Record,

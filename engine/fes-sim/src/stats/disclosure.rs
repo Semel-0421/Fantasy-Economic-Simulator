@@ -466,11 +466,10 @@ fn add_credit_balances(
 }
 
 fn sales(income: &NodeFlows) -> i64 {
-    income
-        .cash_received
-        .get(&TransferKind::Purchase)
-        .copied()
-        .unwrap_or_default()
+    [TransferKind::Purchase, TransferKind::MetalPurchase]
+        .iter()
+        .filter_map(|kind| income.cash_received.get(kind))
+        .sum::<i64>()
         + income
             .accrued_income
             .get(&TransferKind::Purchase)

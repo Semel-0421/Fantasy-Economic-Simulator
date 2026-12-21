@@ -26,6 +26,7 @@ export const playerCommandSchema = tag({
   SellPlot: null,
   BuyLicense: obj({ good: num }),
   BuyTradeLicense: obj({ kind: num }),
+  BuyMiningRight: obj({ facility: num }),
   BuyShip: null,
   SellShip: null,
   Lobby: obj({ nation: num, policy: num, direction: num, amount: num, base_good: num }),
@@ -93,7 +94,7 @@ export const simEventSchema = tag({
   ConsignmentChanged: consignmentChanged,
   PlayerConsignmentSettled: obj({ market: num, good: num, filled: num, proceeds: num, operator_fee: num, continent: num, turn: num }),
   CollateralSeized: obj({ nation_node: num, kind: collateralKind, facility: num, value: num, turn: num }),
-  CurrencyMinted: obj({ continent: num, year: num }),
+  CurrencyMinted: obj({ continent: num, year: num, coins: num }),
   EmancipationEnacted: obj({ nation: num, year: num }),
   FacilityBankrupt: obj({ facility: num, was_player_owned: bool, warehouse_claim_until: num, turn: num }),
   FacilityClosed: obj({ facility: num, turn: num }),
@@ -122,7 +123,9 @@ export const simEventSchema = tag({
   LoanWrittenOff: obj({ bearer: num, nation: num, bank: num, amount: num, turn: num }),
   MerchantBankrupt: obj({ merchant: num, turn: num }),
   MerchantVehicleBought: obj({ agent: num, vehicle: num }),
-  MintingPolicyChanged: obj({ continent: num, step: num }),
+  MiningRightGranted: obj({ facility: num, nation: num, metal: num, expires_turn: num, fee: num }),
+  MiningRightLapsed: obj({ facility: num, nation: num, metal: num }),
+  NationMinted: obj({ nation: num, continent: num, year: num, coins: num, solith: num, argen: num }),
   NobleContractBroken: obj({ vassal: num, lord: num, turn: num }),
   NpcLoanDefaulted: obj({ facility: num, merchant: num, nation_node: num, turn: num }),
   PeopleMigrated: obj({ from: num, to: num, people: num }),
@@ -188,7 +191,36 @@ const filing = obj({
   cash_flow: obj({ operating: num, investing: num, financing: num, unclassified: num }),
   flags: obj({ receivables_outrun_revenue: opt(bool), input_turnover_falling: opt(bool), quarter_end_spike: opt(bool) }),
 });
+/** Each pair is [solith, argen]. */
+const metalPair = tup(num, num);
+
 export const viewSchemas = {
+  coinage: obj({
+    continents: arr(obj({
+      continent: num, path_target: num, coin_supply: num, gap: num,
+      issued: arr(obj({ issuer: num, fineness: num, coins: num })),
+    })),
+    nations: arr(obj({
+      nation: num, continent: num, bullion_solith: num, bullion_argen: num, bullion_target: num,
+      struck_solith: num, struck_argen: num, minted_coins: num,
+    })),
+  }),
+  metals: obj({
+    nations: arr(obj({
+      nation: num, continent: num, rights: metalPair, quota: metalPair, dug: metalPair, dug_fine: metalPair,
+      preempted: metalPair, released: metalPair, bought: metalPair, melted: metalPair, sold: metalPair, struck: metalPair,
+      opening: metalPair, bullion: metalPair, offered: metalPair, carry: metalPair, bullion_target: num,
+      spent_on_metal: num, minted_coins: num, mint_gain: num,
+    })),
+    continents: arr(obj({
+      continent: num, price_sum: metalPair, price_weeks: metalPair, par: metalPair, brought_in: metalPair, taken_out: metalPair,
+    })),
+    treasure: arr(obj({ nation: num, holder_kind: num, metal: num, units: num, fine: num, wealth: num })),
+    world: arr(obj({
+      metal: num, start: num, outside_coins: num, dug: num, made: num,
+      working_loss: num, melt_loss: num, other_out: num, struck: num,
+    })),
+  }),
   consignments: arr(obj({ market: num, good: num, quantity: num, available: num, pledged: num })),
   playerBills: arr(obj({ market: num, good: num, outstanding: num, due: num, pledged: num })),
   companyFilings: arr(obj({

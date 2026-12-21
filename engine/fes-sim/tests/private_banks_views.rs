@@ -344,6 +344,35 @@ fn view_is_the_same_after_save_and_load() {
 }
 
 #[test]
+fn capital_changes_after_week_51_preserve_the_coin_ledger_on_load() {
+    use common::coinage::assert_ledger_matches_supply;
+    use fes_sim::economy::coinage::Coinage;
+
+    let mut sim = world();
+    while sim.turn() <= 51 {
+        sim.step().expect("step");
+    }
+    let [_, trade] = banks(&sim);
+    let capital = cash(&sim, Account::Group(trade));
+    let c = continent(&sim) as i32;
+    let issued = sim.world().get::<Coinage>().issued(c);
+    set_capital(&mut sim, trade, capital + 17);
+    assert_ledger_matches_supply(&sim, "capital increase");
+    set_capital(&mut sim, trade, capital + 9);
+    assert_ledger_matches_supply(&sim, "capital decrease");
+
+    let services = &sim.context().services;
+    let loaded = Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    )
+    .expect("load");
+    assert_ledger_matches_supply(&loaded, "after load");
+    assert_eq!(loaded.world().get::<Coinage>().issued(c), issued + 9);
+}
+
+#[test]
 fn here_lists_the_counters_of_the_players_node() {
     let mut sim = world();
     player_at_branch(&mut sim, NATION);

@@ -27,6 +27,14 @@ macro_rules! config_fields {
     };
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TreasureConfig {
+    pub melt_permille: i64,
+    pub noble_permille: i64,
+    pub crown_permille: i64,
+    pub noble_keep_weeks: i64,
+}
+
 config_fields! {
     tier_cadences: [TierCadence; 5],
     grade_price_multiplier: [Fx; 4],
@@ -74,6 +82,7 @@ config_fields! {
     state_public_wage_share: Fx,
     facility_max_level: i32,
     facility_unaided_output: Fx,
+    facility_aided_grade_up: Fx,
     investment_payback_years: i32,
     investment_max_per_node: i32,
     investment_projects_per_node: i32,
@@ -136,7 +145,6 @@ config_fields! {
     jobs_per_merchant_group: i32,
     npc_lobby_share: Fx,
     policy_loss_tilt: Fx,
-    inflation_opposition: Fx,
     merchants_per_node: [i32; 5],
     merchant_class_cash: [i64; 3],
     merchant_class_share_permille: [i32; 3],
@@ -375,13 +383,21 @@ config_fields! {
     price_anchor_rate: Fx,
     stock_pressure: Fx,
     min_price: i32,
-    mint_rate_per_year: Fx,
-    initial_gold_reserve: i64,
-    initial_silver_reserve: i64,
     initial_coin_supply: i64,
-    coins_per_gold_unit: i64,
-    coins_per_silver_unit: i64,
-    currency_endowment_spread_permille: i32,
+    currency_k_permille: i64,
+    coins_per_solith: i64,
+    coins_per_argen: i64,
+    mint_bullion_years_permille: i64,
+    mint_preempt_permille: i64,
+    treasure: TreasureConfig,
+    mint_wallet_floor_permille: i64,
+    mint_market_bid_permille: i64,
+    mining_right_fee_permille: i64,
+    mining_right_years: i32,
+    mining_quota_step_permille: i64,
+    mining_quota_low_permille: i64,
+    mining_quota_min_permille: i64,
+    currency_standard_fineness_permille: i32,
     guidance_decay_per_turn: Fx,
     guidance_weight_buy_facility: Fx,
     guidance_weight_found_company: Fx,

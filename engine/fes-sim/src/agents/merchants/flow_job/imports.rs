@@ -192,6 +192,7 @@ impl FlowJob<'_> {
             reserve,
             &mut self.international[u(route.here)],
             self.household_cash,
+            self.national,
             route.price,
             good,
             route.here,

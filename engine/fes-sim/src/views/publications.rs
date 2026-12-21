@@ -195,3 +195,31 @@ pub fn newspapers(ctx: &SimContext) -> Vec<NewspaperView> {
         })
         .collect()
 }
+
+/// Until the first close the office shows the opening economy.
+pub fn coinage(ctx: &SimContext) -> super::CoinageView {
+    let years = &ctx.world.metal_years;
+    if years.supply.is_empty() {
+        super::coinage::publication(super::current_supply(ctx), &metals(ctx).nations)
+    } else {
+        super::coinage::publication(years.supply.clone(), &years.published.nations)
+    }
+}
+
+pub fn metals(ctx: &SimContext) -> super::MetalsView {
+    let years = &ctx.world.metal_years;
+    if years.supply.is_empty() {
+        let mut opening = super::current_metals(ctx);
+        crate::stats::office::add_metal_evidence(ctx, &mut opening);
+        for (&n, &taken) in &years.preempted {
+            let row = &mut opening.nations[n];
+            row.preempted = taken;
+            for (bought, amount) in row.bought.iter_mut().zip(taken) {
+                *bought -= amount;
+            }
+        }
+        opening
+    } else {
+        years.published.clone()
+    }
+}

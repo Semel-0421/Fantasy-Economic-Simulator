@@ -10,7 +10,7 @@ use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
 use crate::agents::groups::business_blocked;
 use crate::agents::production::job::capacity_output;
-use crate::agents::production::lines::Lines;
+use crate::agents::production::lines::{AidTerms, Lines, AID_LINE};
 use crate::agents::production::lines_cache::shared_lines;
 use crate::agents::{FacilityTable, InputStore};
 use crate::context::SimContext;
@@ -19,6 +19,7 @@ use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
+use crate::world::{NodeTable, WorldState};
 use fes_core::{Fx, GoodId};
 use fes_data::database::GameDatabase;
 use std::sync::Arc;
@@ -208,6 +209,21 @@ pub fn spendable(db: &GameDatabase, cash: i64, e: &Economics) -> i64 {
     (cash - floor).max(0)
 }
 
+/// The most an NPC facility pays a unit of line `k`: below its aid's gain over `need` units for an
+/// aid (the production job's profit test), unbounded for an input or a player's facility.
+fn aid_reward_limit(
+    db: &GameDatabase,
+    (facilities, markets): (&FacilityTable, &MarketStore),
+    (lines, k): (&Lines, usize),
+    (f, output, need): (usize, Fx, i64),
+) -> i64 {
+    if lines.is_input[k] != AID_LINE || facilities.owner[f] == OWNER_PLAYER {
+        return i64::MAX;
+    }
+    let gain = lines.aid_gain(f, output, &markets.price, AidTerms::of(&db.config));
+    (gain - 1).div_euclid(need.max(1))
+}
+
 /// Whether the facility may post at all this week.
 fn may_post(board: &RequestBoard, facilities: &FacilityTable, f: usize) -> bool {
     if facilities.level[f] == 0 {
@@ -257,7 +273,9 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, memo: &
         };
         ctx.world.probe().count(Counter::RequestsFacilityPriced, 1);
         let e = memo.get(db, facilities, markets, lines, f);
-        let cap = reward_cap(db, markets, lines, &e, k);
+        let need = units(lines, k, e.output);
+        let limit = aid_reward_limit(db, (facilities, markets), (lines, k), (f, e.output, need));
+        let cap = reward_cap(db, markets, lines, &e, k).min(limit);
         let mut next = (q.reward + ((q.reward * rise + 999) / 1000).max(1)).min(cap);
         let room = spendable(db, facilities.cash[f], &e) / q.outstanding();
         next = next.min(q.reward + room);
@@ -325,7 +343,7 @@ const SHORT_CHUNK: usize = 1024;
 /// not move while requests post, so each line left out would return at once in `post_for_line`.
 fn short_lines(ctx: &SimContext, db: &GameDatabase, lines: &Lines) -> Vec<(usize, usize)> {
     let facilities = ctx.world.get::<FacilityTable>();
-    let markets = ctx.world.get::<MarketStore>();
+    let nodes = ctx.services.get::<NodeTable>();
     let bonus = db.config.facility_expansion_bonus.raw();
     let survey = |range: std::ops::Range<usize>| {
         let mut out = Vec::new();
@@ -336,7 +354,7 @@ fn short_lines(ctx: &SimContext, db: &GameDatabase, lines: &Lines) -> Vec<(usize
             let output = capacity_output(facilities.efficiency[f], facilities.level[f], bonus);
             out.extend(
                 (lines.start[f]..lines.start[f + 1])
-                    .filter(|&k| is_short(markets, lines, k, output))
+                    .filter(|&k| is_short(&ctx.world, nodes, lines, (f, k), output))
                     .map(|k| (f, k)),
             );
         }
@@ -356,13 +374,42 @@ fn short_lines(ctx: &SimContext, db: &GameDatabase, lines: &Lines) -> Vec<(usize
     short
 }
 
-/// An input line whose need the market of its cell cannot cover.
-fn is_short(markets: &MarketStore, lines: &Lines, k: usize, output: Fx) -> bool {
+/// The units of `cell` a request posted at `node` may be filled from (`flow_requests`): the
+/// closed count with the sovereign lots of an owner on the continent of `node`.
+pub(crate) fn fillable_units(
+    world: &WorldState,
+    nodes: &NodeTable,
+    cell: usize,
+    node: i32,
+    buyer: Account,
+) -> i64 {
+    let markets = world.get::<MarketStore>();
+    let home = nodes.continent[node as usize];
+    let sovereign = markets.open_sovereign_units(cell, buyer, |owner| {
+        nodes.continent[owner.node(world) as usize] == home
+    });
+    i64::from(markets.owned_units(cell)) + i64::from(sovereign)
+}
+
+/// An input line of facility `f` whose need the market of its cell cannot cover.
+fn is_short(
+    world: &WorldState,
+    nodes: &NodeTable,
+    lines: &Lines,
+    (f, k): (usize, usize),
+    output: Fx,
+) -> bool {
     if lines.is_input[k] == 0 || lines.cell[k] < 0 {
         return false;
     }
     let need = units(lines, k, output);
-    need != 0 && i64::from(markets.owned_units(lines.cell[k] as usize)) < need
+    need != 0 && facility_units(world, nodes, f, lines.cell[k] as usize) < need
+}
+
+/// `fillable_units` of facility `f`'s requests.
+fn facility_units(world: &WorldState, nodes: &NodeTable, f: usize, cell: usize) -> i64 {
+    let node = world.get::<FacilityTable>().node[f];
+    fillable_units(world, nodes, cell, node, Account::Facility(f as i32))
 }
 
 /// One input line of facility `f` (`at` is the facility and the turn): posts, raises or does nothing.
@@ -375,8 +422,9 @@ fn post_for_line(
 ) {
     let need = units(lines, k, output);
     let (good, cell) = (lines.good[k], lines.cell[k] as usize);
+    let nodes = ctx.services.get::<NodeTable>();
+    let available = facility_units(&ctx.world, nodes, f, cell);
     let markets = ctx.world.get::<MarketStore>();
-    let available = i64::from(markets.owned_units(cell));
     if need == 0 || available >= need {
         return; // nothing needed, or the market covers it
     }
@@ -395,7 +443,10 @@ fn post_for_line(
     let held = ctx.world.get::<InputStore>().held(f, good);
     let want = i64::from(db.config.request_store_weeks) * need - held - asked;
     let reward = existing.map_or_else(|| start_reward(db, price), |r| board.requests()[r].reward);
-    let cash = ctx.world.get::<FacilityTable>().cash[f];
+    if reward > aid_reward_limit(db, (facilities, markets), (lines, k), (f, output, need)) {
+        return; // an aid that would not pay at the reward
+    }
+    let cash = facilities.cash[f];
     let quantity = want.min(spendable(db, cash, e) / reward.max(1));
     if quantity <= 0 {
         return;

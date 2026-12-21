@@ -417,7 +417,7 @@ fn lod_world(mode: &str, with_pricing: bool) -> Simulation {
     };
     let mut b = SimulationBuilder::from_data(&source, 42)
         .expect("builder")
-        .remove_system("agents.household_spending")
+        // household_spending stays: pricing settles the sales it books and the reach it clears.
         .remove_system("agents.home_surplus")
         .remove_system("agents.households")
         .remove_system("economy.currency");

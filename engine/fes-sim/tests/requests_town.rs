@@ -207,6 +207,50 @@ fn available_titled_necessities_end_the_towns_shortage_streak() {
     );
 }
 
+/// A noble's lot of the town's necessity counts in its offer as the request fill would buy it
+/// (Plan 4m Task 3A).
+#[test]
+fn a_nobles_lot_ends_the_towns_shortage_streak() {
+    use fes_sim::agents::requests::post::RequestSystem;
+    use fes_sim::economy::markets::consign_sovereign;
+    use fes_sim::stats::Account;
+    use fes_sim::System;
+    let mut sim = started(&SHORT);
+    fund_houses(&mut sim, 1_000_000);
+    let mut posting = RequestSystem::default();
+    posting.execute(sim.context_mut()).unwrap();
+    let q = town_requests(&sim)
+        .into_iter()
+        .find(|q| {
+            sim.world()
+                .get::<RequestBoard>()
+                .short_weeks(q.node, q.good)
+                > 0
+        })
+        .expect("a town with a current shortage");
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(q.node as usize, q.good)
+        .unwrap();
+    let price = sim.world().get::<MarketStore>().price[cell];
+    let houses = nobles(&sim).cash.len() as i32;
+    assert!((0..houses).any(|id| consign_sovereign(
+        sim.context_mut(),
+        cell,
+        Account::Noble(id),
+        1_000_000,
+        price
+    )));
+    posting.execute(sim.context_mut()).unwrap();
+    assert_eq!(
+        sim.world()
+            .get::<RequestBoard>()
+            .short_weeks(q.node, q.good),
+        0
+    );
+}
+
 #[test]
 fn delivery_goes_into_the_market_stock() {
     let mut sim = started(&SHORT);

@@ -139,6 +139,7 @@ fn sign_storage_agency(
     ctx: &mut SimContext,
     (market, cell): (i32, usize),
     (consignor, custodian, agent_row): (Account, Account, i32),
+    unit_floor: i64,
 ) -> i32 {
     use crate::agents::intermediation::agency::{self, ShelfAgreement};
     use crate::agents::intermediation::expected_profit::{
@@ -166,7 +167,7 @@ fn sign_storage_agency(
             units: 4,
             eta: 0,
             weeks: 10,
-            unit_floor: 30,
+            unit_floor,
             minimum_units: 0,
             minimum_revenue: 0,
             commission_permille: 100,
@@ -242,6 +243,7 @@ fn foreign_agency_storage_reimbursement_retains_only_its_unfunded_principal() {
         ctx,
         (rig.market as i32, rig.cell),
         (consignor, custodian, row as i32),
+        30,
     );
     assert!(crate::agents::intermediation::agency::place_shelf(
         ctx, id, 4, None, None
@@ -627,4 +629,176 @@ fn domestic_only_households_keep_weekly_luxury_tax() {
     };
     assert_eq!((paid(first), paid(second)), (19, 19));
     assert!(ctx.world.journal.foreign_flows().is_empty());
+}
+
+/// Plan 4m Task 3A: where exchange is open the households quote the shelf, which admits a
+/// sovereign unit of the market's own currency before a foreign merchant's unit.
+#[test]
+fn household_buys_a_sovereign_lot_where_exchange_is_open() {
+    let mut rig = MarketFixture::new(200, 1_000, 0);
+    let noble = Account::Noble(rig.market as i32);
+    let ctx = rig.sim.context_mut();
+    assert!(crate::economy::markets::consign_sovereign(
+        ctx, rig.cell, noble, 1, 20
+    ));
+    let foreign = rig.seller(true, 1, 20);
+    let market = rig.market;
+    let purse = |ctx: &SimContext| ctx.world.get::<crate::agents::NobleState>().cash[market];
+    let before = purse(rig.sim.context());
+    assert_eq!(rig.buy(1), 1);
+    let ctx = rig.sim.context();
+    let markets = ctx.world.get::<MarketStore>();
+    assert_eq!(
+        markets.owned_by(rig.cell, noble),
+        0,
+        "the sovereign unit first"
+    );
+    assert_eq!(markets.owned_by(rig.cell, foreign), 1);
+    let paid: i64 = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payee == noble && r.kind == TransferKind::Purchase)
+        .map(|r| r.amount)
+        .sum();
+    assert!(paid > 0);
+    assert_eq!(purse(ctx) - before, paid);
+    assert_eq!(rig.buy(1), 1, "then the merchant's, through exchange");
+    let markets = rig.sim.context().world.get::<MarketStore>();
+    assert_eq!(markets.owned_by(rig.cell, foreign), 0);
+}
+
+/// A domestic merchant's four agency units at `floor`, its own ordinary unit withdrawn.
+fn domestic_agency(rig: &mut MarketFixture, floor: i64) -> Account {
+    use crate::agents::AgentTable;
+
+    let consignor = rig.seller(false, 1, 20);
+    let ctx = rig.sim.context_mut();
+    let kind = crate::agents::groups::KIND_TRADING_COMPANY;
+    let group = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(kind, rig.market as i32, -1, 6, false);
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let row = agents.add(
+        rig.market as i32,
+        crate::agents::facilities::OWNER_NPC,
+        0,
+        0,
+        0,
+    );
+    agents.group[row] = group;
+    // Signed while the market price covers the floor.
+    ctx.world.get_mut::<MarketStore>().price[rig.cell] = floor as i32;
+    let at = (rig.market as i32, rig.cell);
+    let id = sign_storage_agency(
+        ctx,
+        at,
+        (consignor, Account::Group(group), row as i32),
+        floor,
+    );
+    assert!(crate::agents::intermediation::agency::place_shelf(
+        ctx, id, 4, None, None
+    ));
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert_eq!(markets.withdraw_owned(rig.cell, consignor, 1), 1);
+    consignor
+}
+
+fn paid_to(ctx: &SimContext, payee: Account) -> i64 {
+    ctx.world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payee == payee && r.kind == TransferKind::Purchase)
+        .map(|r| r.amount)
+        .sum()
+}
+
+/// An agency lot at its floor is bought beside a sovereign lot, the sovereign one first; under
+/// its floor it is neither counted nor bought.
+#[test]
+fn household_buys_a_sovereign_lot_beside_an_agency_lot() {
+    for (price, agency_sold) in [(100, 4), (99, 0)] {
+        let mut rig = MarketFixture::new(0, 100_000, 0);
+        let noble = Account::Noble(rig.market as i32);
+        let consignor = domestic_agency(&mut rig, 100);
+        let ctx = rig.sim.context_mut();
+        let markets = ctx.world.get_mut::<MarketStore>();
+        markets.price[rig.cell] = price;
+        assert!(crate::economy::markets::consign_sovereign(
+            ctx, rig.cell, noble, 1, 100
+        ));
+        let agency_units = |rig: &MarketFixture| {
+            let markets = rig.sim.context().world.get::<MarketStore>();
+            markets.shelf_units(rig.cell) - markets.owned_by(rig.cell, noble)
+        };
+        assert_eq!(agency_units(&rig), 4);
+        assert_eq!(rig.buy(1), 1, "price {price}");
+        let markets = rig.sim.context().world.get::<MarketStore>();
+        assert_eq!(
+            markets.owned_by(rig.cell, noble),
+            0,
+            "the sovereign unit first"
+        );
+        assert_eq!(agency_units(&rig), 4);
+        assert_eq!(rig.buy(4), agency_sold as i64, "price {price}");
+        assert_eq!(agency_units(&rig), 4 - agency_sold);
+        let ctx = rig.sim.context();
+        assert!(paid_to(ctx, noble) > 0);
+        assert_eq!(
+            paid_to(ctx, consignor) > 0,
+            agency_sold > 0,
+            "price {price}"
+        );
+    }
+}
+
+/// The cell's (price, previous price) after one pricing pass, its only stock 12 units of
+/// `stock`: none, an ordinary seller's or a noble's.
+fn stepped_with(stock: Option<bool>, step_markets: usize) -> (i32, i32) {
+    use crate::pipeline::System;
+
+    let mut rig = MarketFixture::new(0, 0, 0);
+    match stock {
+        Some(false) => {
+            rig.seller(false, 12, 20);
+        }
+        Some(true) => {
+            let noble = Account::Noble(rig.market as i32);
+            let ctx = rig.sim.context_mut();
+            assert!(crate::economy::markets::consign_sovereign(
+                ctx, rig.cell, noble, 12, 20
+            ));
+        }
+        None => {}
+    }
+    let mut system = crate::economy::pricing::PricingSystem {
+        step_markets,
+        ..Default::default()
+    };
+    let ctx = rig.sim.context_mut();
+    system.execute(ctx).unwrap();
+    let markets = ctx.world.get::<MarketStore>();
+    (markets.price[rig.cell], markets.prev_price[rig.cell])
+}
+
+/// Plan 4m Task 3A: the price step counts what the households' route may buy, so a cell whose
+/// only stock is a noble's lot steps as one holding an ordinary lot of the same units.
+#[test]
+fn sovereign_stock_steps_the_price_as_ordinary_stock() {
+    for step_markets in [0, super::step_survey::STEP_MARKETS] {
+        let ordinary = stepped_with(Some(false), step_markets);
+        assert_ne!(
+            ordinary,
+            stepped_with(None, step_markets),
+            "the stock counts"
+        );
+        assert_eq!(
+            stepped_with(Some(true), step_markets),
+            ordinary,
+            "{step_markets} markets a piece"
+        );
+    }
 }

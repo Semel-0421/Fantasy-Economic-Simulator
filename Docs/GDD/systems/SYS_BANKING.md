@@ -82,8 +82,10 @@ faster than its cash at the risk of losing what it owns.
   reserve price start as placeholder config values.
 - [Confirmed] A nation's total counts held cash (in transit included), deposits and bank reserves; cash
   counts toward the nation where it is now (DEC-042).
-- [Confirmed] Yearly minted coins go to the international bank, which distributes them to national banks
-  (DEC-042).
+- [Confirmed] Each national mint credits its own wallet. The continent's ledger by issuer and fineness sums to its coin supply. A continent without nations records issuer −1 and never advances its path (DEC-146).
+- Each year the mint divides the gap below the path by available bullion value. A nation cannot strike offered bullion, fractional carry or more than its share. Rounding leaves room unused. The international bank draws any refill in proportion to spendable national balances.
+- [Draft] Below target, the crown buys mine and works output first, then bids at the capital. At target it retains a standing bid at the pre-emption price. Purchases respect a floor of 50% of the wallet target (DEC-147).
+- A purchase charges the wallet immediately. Mint gain is the face value struck less the average cost of metal used, recorded when struck. For each nation and metal, measure the balance in fine thousandths. Opening stock + purchases by pre-emption + raw market purchases + metal recovered by melting − sales − metal struck = closing bullion + outstanding offers + fractional carry.
 - [Confirmed] Totals drive loan interest, the price index (continent total) and financial events (DEC-042).
   Until households spend (P13b) the index follows the coin supply; then the published continent total
   (DEC-062; built in P13d: the index is the published total over the total at world start, which equals
@@ -194,7 +196,7 @@ faster than its cash at the risk of losing what it owns.
 - [Draft] Claude's proposals, built in P9:
   - Deposits sit in the bank's custody, beside the state's reserve, so a withdrawal needs the balance alone
     (Plan 4a).
-  - Minted coins are split evenly over the continent's nations; the remainder stays with the
+  - Before DEC-146, minted coins were split evenly over the continent's nations; the remainder stays with the
     international bank, which also keeps exchange fees.
   - An international bank changes its own continent's coin into another's and back.
   - Loan interest for the whole term is added up front, repaid in equal weekly instalments; one loan per
@@ -273,7 +275,7 @@ P9 built the player's banking; P9b added NPC loans, money totals, records, stati
   continent, on a branch.
 - Persistent `BankState` (reserves, player deposits and the coins kept for them per nation, international reserves, coin supply
   already distributed), `LoanTable` and `AuctionTable`. `BankSystem` runs Late in the Finance phase:
-  minted-coin distribution, instalments, seizure, auction close.
+  minted-coin distribution (removed by DEC-146), instalments, seizure, auction close.
 - Commands: `BankTransferCommand` (deposit / withdraw), `ExchangeCommand`, `TakeLoanCommand`,
   `RepayLoanCommand`, `BidCommand`; `BuyGoodsCommand` can pay from the deposit at a branch.
   `PlayerBalanceSheet` values collateral and debt for limits, seizure and margin calls; persistent

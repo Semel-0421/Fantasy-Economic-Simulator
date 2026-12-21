@@ -44,6 +44,6 @@ mill=제분소|malthouse=맥아 제조소|butchery=도축장|tannery=무두질 �
 bakery=제빵소|porridge_kitchen=죽 가게|brewery=양조장|dairy=낙농장|fish_salter=생선 절임소|pickler=절임 공방|sausage_maker=소시지 공방|tailor=재단소|cobbler=제화점|potter=도공방|ironmonger=철물 공방|joinery=가구 공방|chandlery=양초 공방|printing_house=인쇄소|glassblower=유리 세공소|cannery=통조림 공장|lampworks=등 공방|clockmaker=시계 공방|artifice_works=기교 공장|apothecary=약제소
 toolsmith=공구 대장간|cooperage=통 공방|cartwright=수레 공방|engine_works=기관 공장|lathe_works=선반 공장|heavy_works=중공업 공장
 saffra_garden=사프라 재배지|mirel_terrace=미렐 다원|luneth_grove=루네스 숲|varn_field=바른 밭|elowen_bog=엘로웬 습지|solith_mine=솔리스 광산|argen_mine=아르젠 광산|keshite_dig=케시트 채굴장|dravine_pit=드라빈 채취장|mythar_mine=미타르 광산
-spice_house=향신료 공방|silk_mill=비단 공방|dye_works=염색 공방|goldsmith=금세공소|silversmith=은세공소|tea_house=제다소|perfumery=향수 공방|lapidary=보석 세공소|elixir_house=영약 공방|mythar_forge=미타르 대장간|filament_works=필라멘트 공장
+spice_house=향신료 공방|silk_mill=비단 공방|dye_works=염색 공방|goldsmith=금세공소|silversmith=은세공소|tea_house=제다소|perfumery=향수 공방|lapidary=보석 세공소|elixir_house=영약 공방|mythar_forge=미타르 대장간|filament_works=필라멘트 공장|transmutation_works=연성 공장
 `);
 export const names: NameData = { ...englishNames, goods, facilities, starts, middles, ends, landforms, curatedPlaces: curatedPlaces, code: "ko", patterns, banned: new RegExp("씨발|병신", "iu") };

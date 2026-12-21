@@ -235,6 +235,8 @@ fn views_of_a_running_world_round_trip() {
         round_trip(e);
     }
     let ctx = sim.context();
+    round_trip(&views::coinage(ctx));
+    round_trip(&views::metals(ctx));
     round_trip(&views::purse(ctx));
     round_trip(&views::cargo(ctx));
     round_trip(&views::contracts(ctx));

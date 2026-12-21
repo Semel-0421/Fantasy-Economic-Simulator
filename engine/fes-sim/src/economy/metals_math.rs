@@ -126,3 +126,129 @@ pub fn right_fee(share: i64, par: i64, preempt: i64, fee: i64) -> i64 {
         magnitude.min(i64::MAX as u128) as i64
     }
 }
+
+/// a × b / 1000 for values of 0 and more, rounded down.
+pub(crate) fn permille_of(a: i64, b: i64) -> i64 {
+    let value = i128::from(a.max(0)) * i128::from(b.max(0)) / 1000;
+    value.min(i128::from(i64::MAX)) as i64
+}
+
+/// U2a: par × grade / 1000.
+pub fn unit_par(par: i64, grade: i64) -> i64 {
+    permille_of(par, grade)
+}
+
+/// U2a: units × grade, in thousandths of a fine unit.
+pub fn fine_mils(units: i64, grade: i64) -> i64 {
+    units.saturating_mul(grade)
+}
+
+/// P1: par × grade × preempt / 1_000_000.
+pub fn preempt_price(par: i64, grade: i64, preempt: i64) -> i64 {
+    let product = par.max(0) as u128 * grade.max(0) as u128;
+    let value = mul_div_floor(product, preempt.max(0) as u128, 1_000_000);
+    value.map_or(i64::MAX, |v| v.min(i64::MAX as u128) as i64)
+}
+
+/// P1, P2. min(offered, gap_value / par, spendable / price), not below 0. `par` is the unit's par.
+pub fn preempt_units(offered: i64, price: i64, gap_value: i64, par: i64, spendable: i64) -> i64 {
+    if price <= 0 || par <= 0 {
+        return 0;
+    }
+    offered
+        .min(gap_value.max(0) / par)
+        .min(spendable.max(0) / price)
+        .max(0)
+}
+
+/// P3, P3a. 0 when price > cap; else min(available, gap_value / par, spendable / price). `par` is
+/// the unit's par.
+pub fn bid_units(
+    available: i64,
+    price: i64,
+    cap: i64,
+    gap_value: i64,
+    par: i64,
+    spendable: i64,
+) -> i64 {
+    if price > cap {
+        return 0;
+    }
+    preempt_units(available, price, gap_value, par, spendable)
+}
+
+/// a × b / d for values of 0 and more, rounded up; 0 when d is 0.
+fn share_up(a: i64, b: i128, d: i128) -> i128 {
+    if d <= 0 {
+        return 0;
+    }
+    (i128::from(a.max(0)) * b + d - 1) / d
+}
+
+/// A mine as `crown_shares_of` reads it: its weekly allowance, then a unit's par and pre-emption price.
+pub type MineTerms = (i64, i64, i64);
+
+/// G5a. What a nation wants of coin metal this week, split over its mines. It wants the units that fill `gap_value` at par, rounded up,
+/// at most what `spendable` pays and what the mines may dig. Shares follow the allowances; the
+/// remainder goes one by one from the first mine, and none is over its allowance.
+pub fn crown_shares_of(gap_value: i64, spendable: i64, mines: &[MineTerms]) -> Vec<i64> {
+    let sum = |of: fn(&MineTerms) -> i128| mines.iter().map(of).sum::<i128>();
+    let allowed = sum(|m| i128::from(m.0));
+    // A nation with both metals counts a unit as the mix its mines may dig.
+    let at_par = sum(|m| i128::from(m.0) * i128::from(m.1));
+    let at_price = sum(|m| i128::from(m.0) * i128::from(m.2));
+    let units = share_up(gap_value, allowed, at_par)
+        .min(share_up(spendable, allowed, at_price))
+        .min(allowed);
+    if units == 0 {
+        return vec![0; mines.len()];
+    }
+    let mut shares: Vec<i64> = mines
+        .iter()
+        .map(|m| (units * i128::from(m.0) / allowed) as i64)
+        .collect();
+    let left = units - shares.iter().map(|&s| i128::from(s)).sum::<i128>();
+    let open = (0..mines.len()).filter(|&i| mines[i].0 > shares[i]);
+    for i in open.take(left as usize).collect::<Vec<_>>() {
+        shares[i] += 1;
+    }
+    shares
+}
+
+/// W4. Fine thousandths in one unit of an item; raw metal is one unit in and one out.
+pub fn content_mils(metal_in: i64, pieces_out: i64, grade: i64) -> i64 {
+    i64::try_from(i128::from(metal_in) * i128::from(grade) / i128::from(pieces_out))
+        .expect("piece content")
+}
+
+/// W4a. What a mint gets out of `pieces`, in thousandths, over the whole batch.
+pub fn melt_yield(pieces: i64, content: i64, melt: i64) -> i64 {
+    permille_of(fine_mils(pieces, content), melt)
+}
+
+/// W5. The most a mint pays for one piece: a part of the value of the metal it yields.
+pub fn piece_bid(content: i64, par: i64, melt: i64, bid: i64) -> i64 {
+    let value = i128::from(content) * i128::from(par) * i128::from(melt) * i128::from(bid);
+    i64::try_from(value / 1_000_000_000).unwrap_or(i64::MAX)
+}
+
+/// W4. Takes pieces off the (content, pieces) lines until they hold no more than the `used`
+/// thousandths: the richest line first, the last one on a tie.
+pub fn cut_to_metal(used: i64, lines: &mut [(i64, i64)]) {
+    let mut excess = lines
+        .iter()
+        .map(|&(c, n)| i128::from(c) * i128::from(n))
+        .sum::<i128>()
+        - i128::from(used);
+    while excess > 0 {
+        let (content, count) = lines
+            .iter_mut()
+            .filter(|(c, n)| *c > 0 && *n > 0)
+            .max_by_key(|(c, _)| *c)
+            .expect("positive excess");
+        let c = i128::from(*content);
+        let cut = ((excess + c - 1) / c).min(i128::from(*count));
+        *count -= cut as i64;
+        excess -= cut * c;
+    }
+}

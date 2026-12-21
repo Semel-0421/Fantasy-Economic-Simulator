@@ -202,6 +202,7 @@ impl Voyages<'_> {
             );
             let units = i64::from(ventures.units[v]);
             self.world.loss_evidence.carrying.record(key, units, basis);
+            crate::economy::metal_flows::destroy(self.world, key.good, units);
             self.world.get_mut::<VentureTable>().units[v] = 0;
         } else if ventures.units[v] > 0 {
             self.offer_cargo(v, ventures.port[v], ventures.good[v], ventures.units[v]);

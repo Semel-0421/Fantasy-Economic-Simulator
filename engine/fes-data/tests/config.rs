@@ -195,6 +195,35 @@ fn state_tax_allotment_loads_only_when_supplied() {
 }
 
 #[test]
+fn mint_and_mining_values_outside_their_range_are_refused() {
+    for key in [
+        "mint.preempt_permille",
+        "mint.market_bid_permille",
+        "mining.right_fee_permille",
+        "mining.quota_step_permille",
+        "mining.quota_low_permille",
+        "mining.quota_min_permille",
+    ] {
+        for (value, ok) in [(-1, false), (0, true), (1000, true), (1001, false)] {
+            let loaded = load_rows(&format!("{key},{value}\n"));
+            assert_eq!(loaded.is_ok(), ok, "{key} = {value}");
+        }
+    }
+    // A floor above the target keeps a mint from buying at all.
+    for (row, ok) in [
+        ("mint.wallet_floor_permille,-1", false),
+        ("mint.wallet_floor_permille,0", true),
+        ("mint.wallet_floor_permille,1000000000", true),
+        ("mining.right_years,0", false),
+        ("mining.right_years,1", true),
+        ("mining.right_years,1000", true),
+        ("mining.right_years,1001", false),
+    ] {
+        assert_eq!(load_rows(&format!("{row}\n")).is_ok(), ok, "{row}");
+    }
+}
+
+#[test]
 fn market_fees_load_whole_permille_in_range() {
     assert_eq!(SimulationConfig::defaults().market_commission_permille, 0);
     assert_eq!(
@@ -278,6 +307,7 @@ const FAILURES: &[(&str, &str)] = &[
     ("market.heated_permille,3000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("market.burst_drop_permille,1000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("specialty.grade_up_permille,1001", "specialty.grade_up_permille must be within 0..1000."),
+    ("facility.aided_grade_up_permille,1001", "facility.aided_grade_up_permille must be within 0..1000."),
     ("merchants.judge_hops,0", "merchants.judge_hops needs 1 to 8."),
     ("merchants.judge_hops,9", "merchants.judge_hops needs 1 to 8."),
     ("credit.bill_weeks,0", "credit weeks must be >= 1."),
@@ -380,4 +410,17 @@ fn disclosure_audits_are_opt_in_and_require_valid_probabilities() {
     assert!(load_rows("statistics.mismatch_permille,1\n").is_err());
     assert!(load_rows("statistics.audit_base_permille,1001\n").is_err());
     assert!(load_rows("statistics.audit_per_gap_permille,-1\n").is_err());
+}
+
+#[test]
+fn aided_grade_up_defaults_to_a_fifth() {
+    let defaults = SimulationConfig::defaults();
+    assert_eq!(
+        defaults.facility_aided_grade_up,
+        fes_core::Fx::from_permille(200)
+    );
+    assert_eq!(
+        shipped_config().facility_aided_grade_up,
+        fes_core::Fx::from_permille(200)
+    );
 }

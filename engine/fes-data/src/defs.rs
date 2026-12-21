@@ -17,6 +17,8 @@ pub struct GoodTraits {
     pub requires_license: bool,
     pub is_luxury: bool,
     pub is_semi: bool,
+    /// Class `necessity` written in the data (an empty class is no household good).
+    pub is_necessity: bool,
     pub made_to_order: bool,
     pub home_output: i32,
     pub is_preserved: bool,
@@ -35,6 +37,7 @@ pub enum GoodStage {
 pub struct GoodTags(pub u16);
 
 impl GoodTags {
+    pub const TREASURE: GoodTags = GoodTags(1 << 9);
     pub const CONSUMER: GoodTags = GoodTags(1 << 0);
     pub const CAPITAL: GoodTags = GoodTags(1 << 1);
     pub const POWER: GoodTags = GoodTags(1 << 2);
@@ -95,8 +98,20 @@ pub struct RecipeDef {
     pub key: String,
     pub inputs: Vec<RecipeLine>,
     pub outputs: Vec<RecipeLine>,
-    /// Bought when they can be: tools and seed. Without them the facility still works, at lower output.
+    /// At most one tool line, bought when it pays; the facility also works without it.
     pub aids: Vec<RecipeLine>,
+    pub aid_kind: AidKind,
+}
+
+/// What a recipe's aid buys (aid redesign 5.2), derived at load from its first output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AidKind {
+    /// No aid line.
+    None,
+    /// More output: without the aid each line makes `facility.unaided_output_permille`.
+    Quantity,
+    /// A necessity: with the aid `facility.aided_grade_up_permille` of each line is a grade higher.
+    Quality,
 }
 
 /// A producer type: farms and mines (primary), workshops (secondary), services (tertiary).

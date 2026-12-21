@@ -113,6 +113,7 @@ fn part2(c: &SimulationConfig, m: &mut Fields) {
         "FacilityUnaidedOutput",
         fx_str(c.facility_unaided_output),
     );
+    put(m, "FacilityAidedGradeUp", fx_str(c.facility_aided_grade_up));
     put(
         m,
         "InvestmentPaybackYears",
@@ -252,7 +253,6 @@ fn part5(c: &SimulationConfig, m: &mut Fields) {
     put(m, "JobsPerMerchantGroup", json!(c.jobs_per_merchant_group));
     put(m, "NpcLobbyShare", fx_str(c.npc_lobby_share));
     put(m, "PolicyLossTilt", fx_str(c.policy_loss_tilt));
-    put(m, "InflationOpposition", fx_str(c.inflation_opposition));
     put(m, "MerchantsPerNode", json!(c.merchants_per_node));
     put(m, "MerchantClassCash", long_arr(&c.merchant_class_cash));
     put(
@@ -734,24 +734,10 @@ fn part16(c: &SimulationConfig, m: &mut Fields) {
     put(m, "PriceAnchorRate", fx_str(c.price_anchor_rate));
     put(m, "StockPressure", fx_str(c.stock_pressure));
     put(m, "MinPrice", json!(c.min_price));
-    put(m, "MintRatePerYear", fx_str(c.mint_rate_per_year));
-    put(m, "InitialGoldReserve", long_str(c.initial_gold_reserve));
-    put(
-        m,
-        "InitialSilverReserve",
-        long_str(c.initial_silver_reserve),
-    );
     put(m, "InitialCoinSupply", long_str(c.initial_coin_supply));
-    put(m, "CoinsPerGoldUnit", long_str(c.coins_per_gold_unit));
 }
 
 fn part17(c: &SimulationConfig, m: &mut Fields) {
-    put(m, "CoinsPerSilverUnit", long_str(c.coins_per_silver_unit));
-    put(
-        m,
-        "CurrencyEndowmentSpreadPermille",
-        json!(c.currency_endowment_spread_permille),
-    );
     put(m, "GuidanceDecayPerTurn", fx_str(c.guidance_decay_per_turn));
     put(
         m,

@@ -12,7 +12,8 @@ mod undo_list;
 use crate::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
 };
-use crate::economy::{CurrencyState, HouseholdCash};
+use crate::economy::mining_rights::MiningRights;
+use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
 use crate::stats::Account;
@@ -79,6 +80,7 @@ pub struct WorldState {
     pub(crate) fraud: crate::stats::fraud::FraudState,
     pub newspapers: crate::stats::news::Newspapers,
     pub group_statements: crate::stats::statement_history::GroupStatements,
+    pub metal_years: crate::stats::office::MetalYears,
     pub stats_history: crate::stats::aggregate::StatsHistory,
     pub freight_evidence: crate::stats::freight::FreightEvidence,
     pub merchant_freight: crate::stats::freight::FreightEvidence,
@@ -226,7 +228,7 @@ impl WorldState {
             .map_or(0, |cash| cash.cash.len());
         self.validate_liquidation_accounts(table, currencies)?;
         let goods = self
-            .try_get::<crate::economy::MarketStore>()
+            .try_get::<MarketStore>()
             .map_or(0, |market| market.good_weight.len());
         if table.detailed_carriage.values().any(|assignment| {
             !self.is_title_owner(Account::Merchant(assignment.row))
@@ -386,6 +388,16 @@ impl WorldState {
 
     pub fn inventory_write_offs(&self) -> &crate::stats::losses::CarryingLossEvidence {
         &self.loss_evidence.carrying
+    }
+
+    /// Goods made and used, by place, industry and grade (measurement reports read it).
+    pub fn production_evidence(&self) -> &crate::stats::production_accounts::ProductionEvidence {
+        &self.production_evidence
+    }
+
+    /// Quotes and household deliveries, by outlet and grade (measurement reports read it).
+    pub fn price_evidence(&self) -> &crate::stats::prices::PriceEvidence {
+        &self.price_evidence
     }
 
     /// The state enterprise still owns its share of the opening guarantee while it is reserved.
@@ -572,8 +584,22 @@ impl WorldState {
                 self.validate_contract_accounts()?;
                 self.restore_cargo_titles()?;
                 self.restore_open_budget()?;
+                self.validate_mining_cells()?;
                 self.validate_hq_relocations()
             }
+        }
+    }
+
+    fn validate_mining_cells(&self) -> Result<(), SimError> {
+        let (rights, markets) = (
+            self.try_get::<MiningRights>(),
+            self.try_get::<MarketStore>(),
+        );
+        match rights.zip(markets) {
+            Some((rights, markets)) if !rights.valid_cells(markets.price.len()) => Err(
+                SimError::Invalid("invalid saved market cell of a coin metal".into()),
+            ),
+            _ => Ok(()),
         }
     }
 

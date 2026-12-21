@@ -167,7 +167,7 @@ fn rejects_corrupt_lots_and_loads_old_stock_without_inventing_owners() {
     let mut writer = DotNetWriter::new(Vec::new());
     market.write(&mut writer);
     let original = writer.into_inner();
-    let end = original.len() - 13; // The intake price, unknown basis tag and empty holds follow the original lot fields.
+    let end = original.len() - 19; // The intake price, unknown basis tag, no agency, no receipt tag and empty holds, pledges and sovereign fills follow the original lot fields.
     for (offset, bytes) in [
         (end - 17, u64::MAX.to_le_bytes().to_vec()),
         (end - 9, vec![7]),

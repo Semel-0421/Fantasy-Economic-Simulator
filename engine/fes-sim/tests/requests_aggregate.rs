@@ -95,6 +95,16 @@ fn stock_source_market(sim: &mut Simulation, source: i32, cell: usize, stock: i3
     }
 }
 
+/// Only the poster works, so no producer adds stock to the source during the step.
+fn idle_other_facilities(sim: &mut Simulation, f: usize) {
+    let level = &mut sim.context_mut().world.get_mut::<FacilityTable>().level;
+    for (g, l) in level.iter_mut().enumerate() {
+        if g != f {
+            *l = 0;
+        }
+    }
+}
+
 fn empty_input_store(sim: &mut Simulation, f: usize) {
     let store = sim.context_mut().world.get_mut::<InputStore>();
     let held: Vec<(i32, i64)> = store.slots(f).iter().map(|s| (s.good, s.qty)).collect();
@@ -128,6 +138,7 @@ fn scene(extra: &[&str], quantity: i64, stock: i32, groups: usize, min_turns: i3
         .try_find_cell(source as usize, good)
         .unwrap();
     stock_source_market(&mut sim, source, cell, stock);
+    idle_other_facilities(&mut sim, f);
     let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
     empty_input_store(&mut sim, f);
     sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 1_000_000_000;
@@ -210,6 +221,55 @@ fn aggregate_fill_takes_real_stock() {
         .unwrap();
     assert_eq!(s.sim.world().get::<MarketStore>().owned_units(cell), 0);
     assert_money(&s, "after departure");
+}
+
+/// Plan 4m Task 3A: a nation's lot on the source market fills a request on its continent.
+#[test]
+fn funded_request_pays_a_sovereign_stock_owner() {
+    use fes_sim::agents::{BankState, MerchantSystem};
+    use fes_sim::economy::markets::{consign_sovereign, sovereign_seat};
+    use fes_sim::stats::{Account, TransferKind};
+    use fes_sim::System;
+    let mut scene = scene(&[], 20, 0, 1, 1);
+    let ctx = scene.sim.context_mut();
+    let markets = ctx.world.get::<MarketStore>();
+    let cell = markets
+        .try_find_cell(scene.source as usize, scene.good)
+        .unwrap();
+    let price = i64::from(markets.price[cell]);
+    let nodes = ctx.services.get::<NodeTable>();
+    let home = nodes.continent[scene.source as usize];
+    let nations = ctx.world.get::<BankState>().reserve.len() as i32;
+    let crown = (0..nations)
+        .map(Account::BankReserve)
+        .find(|&c| sovereign_seat(&ctx.world, nodes, c).map(|s| s.1) == Some(home))
+        .expect("a nation on the source's continent");
+    assert!(consign_sovereign(ctx, cell, crown, 6, price as i32));
+    MerchantSystem::default().execute(ctx).unwrap();
+    assert_eq!(ctx.world.get::<RequestBoard>().requests()[0].reserved, 6);
+    assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, crown), 0);
+    let paid: Vec<i64> = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payee == crown && r.kind == TransferKind::Purchase)
+        .map(|r| r.amount)
+        .collect();
+    assert_eq!(paid, [6 * price]);
+    let Account::BankReserve(nation) = crown else {
+        unreachable!()
+    };
+    let coinage = ctx.world.get::<fes_sim::economy::coinage::Coinage>();
+    assert_eq!(coinage.sale_proceeds[nation as usize], 6 * price);
+    let queued: i32 = ctx
+        .world
+        .get::<MarketStore>()
+        .sovereign_fills()
+        .iter()
+        .map(|row| row.units)
+        .sum();
+    assert_eq!(queued, 6);
 }
 
 #[test]

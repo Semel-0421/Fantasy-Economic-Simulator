@@ -76,7 +76,7 @@ impl Reprice {
                 c,
                 level,
                 b.markets,
-                i64::from(titles.owned),
+                i64::from(titles.open),
                 titles.physical,
             );
             assert_eq!(stepped, live, "surveyed price step differs from the cell's");
@@ -94,7 +94,7 @@ impl Reprice {
         if kept.agency {
             return None;
         }
-        let available = i64::from(kept.owned);
+        let available = i64::from(kept.open);
         Some(self.stepped(s, market, c, level, markets, available, kept.physical))
     }
 

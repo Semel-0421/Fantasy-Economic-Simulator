@@ -34,7 +34,7 @@ Only those tests are deferred. Still run per package: `cargo fmt --check`, Clipp
 
 Results recorded for the same commit and tree are reused, never re-run (agent rules, section 4). The last full result on the base commit is 4a's baseline failure list; Task 0 does not run the suite again.
 
-**Web gate.** Before the commit of every package that changes `web/` (A2, A6, B4, C4: schemas, types, samples), in `web/`: `npm run lint`; `npm run typecheck`; `npm test`. At M2 and M3 also `npm run deadcode`; `npm run dup`. The web build and the browser tests have stopped (`Docs/superpowers/delivery.md`).
+**Web gate.** Before the commit of every package that changes `web/` (A2, A6, B4, C4: schemas, types, samples; B3: the transmutation works' name and manifest entry), in `web/`: `npm run lint`; `npm run typecheck`; `npm test`. At M2 and M3 also `npm run deadcode`; `npm run dup`. The web build and the browser tests have stopped (`Docs/superpowers/delivery.md`).
 
 ## 2. Long tests
 
@@ -82,7 +82,7 @@ A3 and A4 may be built at the same time by two builders after A2. Two tests then
 |---|---|---|
 | B1 **bench** | 4b Tasks 0, 1, 2, 3 | `coinage.rs` and `coinage_system.rs` are written once; `mint_rate_multiplier` is removed in the same commit that stops reading it. The pure functions are on `claude/plan4-prep` |
 | B2 **bench** | 4m Tasks 0, 1, 3, 3A | starts after aid Task 1 is merged in (section 8). From the mine to the bullion: all change the production job, `metal_purchases.rs`, `coinage.rs` and the offer. The pure functions are on `claude/plan4-prep` |
-| B3 **bench** | 4m Tasks 4, 2, 5 | treasure, and every data row of the plan (the `treasure` tag and the smiths' recipes, the veins, the transmutation works). Task 2's rows wait for the user's approval of the veins proposal |
+| B3 **bench** | 4m Tasks 4, 2, 5 | **[Planner 12-20]** starts from the B2 join commit, which has the bullion side of 4m Task 3A (`Coinage` counters `offered`, `sold`, `sale_proceeds`, the offer and withdrawal of bullion lots, the mint's bid on `quote_open_where`) and rule G5a. Treasure, and every data row of the plan (the `treasure` tag and the smiths' recipes, the veins, the transmutation works). Task 2's rows were approved on 12-14 (U4m-2). The package gate also runs `cargo nextest run -p fes-data`, no failure beyond the known list. The bench runs only if the user says yes when asked; if yes, by agent rule 16, on the B2 join commit and on B3's commit, on the same machine |
 | B4 | 4b Task 4, 4b Task 5 Step 5, 4m Task 6, 4m Task 7 Steps 2, 3, 5, the `coinage` bridge (UI Task 6, engine part) | `views.rs`, the statistics and both report examples are changed once; one measurement and one user gate for both plans |
 
 **Lane C: Plan 4c**, from milestone M2

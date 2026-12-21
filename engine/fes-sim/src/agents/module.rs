@@ -82,6 +82,9 @@ impl Module for AgentsModule {
         super::private_banks::found(b)?;
         let nodes = b.services.get::<NodeTable>();
         seed_money(&mut b.world, nodes, &db.config);
+        crate::economy::coinage::set_up_coinage(&mut b.world, &db.config, seed);
+        crate::economy::mining_rights::set_up_rights(&mut b.world, &b.services);
+        crate::economy::metal_flows::set_up_metal_flows(&mut b.world, &db.config, seed);
         register_systems(b)
     }
 }

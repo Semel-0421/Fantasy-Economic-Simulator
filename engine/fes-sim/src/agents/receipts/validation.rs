@@ -6,7 +6,7 @@ use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::player::PlayerState;
 use crate::agents::private_banks::deposits::{custody_accounts, player_deposit_in};
 use crate::context::SimContext;
-use crate::economy::markets::{lot_owner_currency, LotFill};
+use crate::economy::markets::{admits_fill, lot_owner_currency, LotFill};
 use crate::economy::settlement::market_operator;
 use crate::economy::MarketStore;
 use crate::error::SimError;
@@ -33,6 +33,12 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
             .flat_map(|r| &r.fills)
             .filter_map(|fill| Some((fill.cell, fill.source?)))
             .collect();
+        if !bought
+            .iter()
+            .all(|(cell, lot)| admits_fill(ctx, *cell, lot))
+        {
+            return refuse("Invalid sovereign lot of an open purchase.");
+        }
         if !ctx.world.get::<MarketStore>().can_restore(&bought) {
             return refuse("Invalid lots of an open purchase.");
         }

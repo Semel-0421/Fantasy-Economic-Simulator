@@ -60,7 +60,6 @@ fn issue(sim: &mut Simulation, coins: i64) {
     let continent = r.nodes.continent[r.banks.nation_node(r.nodes, NATION as i32) as usize];
     let world = &mut sim.context_mut().world;
     world.get_mut::<CurrencyState>().coin_supply[continent as usize] += coins;
-    world.get_mut::<BankState>().distributed_supply[continent as usize] += coins;
 }
 
 /// Sets what the national bank holds over the state's target; the books no longer balance.

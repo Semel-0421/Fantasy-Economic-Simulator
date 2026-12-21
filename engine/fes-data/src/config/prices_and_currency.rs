@@ -1,6 +1,6 @@
 //! C# `ApplyPricesAndCurrency`.
 
-use super::reader::Reader;
+use super::reader::{bad, Reader};
 use super::SimulationConfig;
 use crate::DataError;
 
@@ -10,15 +10,63 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.price_anchor_rate = r.permille("price.anchor_permille", c.price_anchor_rate)?;
     c.stock_pressure = r.permille("price.stock_pressure_permille", c.stock_pressure)?;
     c.min_price = r.int("price.min", c.min_price)?;
-    c.mint_rate_per_year = r.permille("currency.mint_permille", c.mint_rate_per_year)?;
-    c.initial_gold_reserve = r.long("currency.gold_reserve", c.initial_gold_reserve)?;
-    c.initial_silver_reserve = r.long("currency.silver_reserve", c.initial_silver_reserve)?;
     c.initial_coin_supply = r.long("currency.coin_supply", c.initial_coin_supply)?;
-    c.coins_per_gold_unit = r.long("currency.coins_per_gold", c.coins_per_gold_unit)?;
-    c.coins_per_silver_unit = r.long("currency.coins_per_silver", c.coins_per_silver_unit)?;
-    c.currency_endowment_spread_permille = r.int(
-        "currency.endowment_spread_permille",
-        c.currency_endowment_spread_permille,
+    c.currency_k_permille = r.long("currency.k_permille", c.currency_k_permille)?;
+    c.coins_per_solith = r.long("coinage.coins_per_solith", c.coins_per_solith)?;
+    c.coins_per_argen = r.long("coinage.coins_per_argen", c.coins_per_argen)?;
+    c.mint_bullion_years_permille =
+        r.long("mint.bullion_years_permille", c.mint_bullion_years_permille)?;
+    c.currency_standard_fineness_permille = r.int(
+        "currency.standard_fineness_permille",
+        c.currency_standard_fineness_permille,
     )?;
+    apply_mining(c, r)
+}
+
+/// Plan 4m: the mint's purchases, mining rights and quotas.
+fn apply_mining(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
+    c.mint_preempt_permille = r.long("mint.preempt_permille", c.mint_preempt_permille)?;
+    c.mint_wallet_floor_permille =
+        r.long("mint.wallet_floor_permille", c.mint_wallet_floor_permille)?;
+    c.mint_market_bid_permille = r.long("mint.market_bid_permille", c.mint_market_bid_permille)?;
+    c.mining_right_fee_permille =
+        r.long("mining.right_fee_permille", c.mining_right_fee_permille)?;
+    c.mining_right_years = r.int("mining.right_years", c.mining_right_years)?;
+    c.mining_quota_step_permille =
+        r.long("mining.quota_step_permille", c.mining_quota_step_permille)?;
+    c.mining_quota_low_permille =
+        r.long("mining.quota_low_permille", c.mining_quota_low_permille)?;
+    c.mining_quota_min_permille =
+        r.long("mining.quota_min_permille", c.mining_quota_min_permille)?;
+    let t = &mut c.treasure;
+    t.melt_permille = r.long("treasure.melt_permille", t.melt_permille)?;
+    t.noble_permille = r.long("treasure.noble_permille", t.noble_permille)?;
+    t.crown_permille = r.long("treasure.crown_permille", t.crown_permille)?;
+    t.noble_keep_weeks = r.long("treasure.noble_keep_weeks", t.noble_keep_weeks)?;
+    if t.noble_keep_weeks < 0 {
+        return Err(bad("config.csv: treasure.noble_keep_weeks must be >= 0."));
+    }
+    let shares = [
+        t.melt_permille,
+        t.noble_permille,
+        t.crown_permille,
+        c.mint_preempt_permille,
+        c.mint_market_bid_permille,
+        c.mining_right_fee_permille,
+        c.mining_quota_step_permille,
+        c.mining_quota_low_permille,
+        c.mining_quota_min_permille,
+    ];
+    if shares.iter().any(|share| !(0..=1000).contains(share)) {
+        return Err(bad(
+            "config.csv: mint, mining and treasure shares must be 0..=1000 permille.",
+        ));
+    }
+    // No upper limit: a floor above the wallet's target stops the mint's purchases.
+    if c.mint_wallet_floor_permille < 0 || !(1..=1000).contains(&c.mining_right_years) {
+        return Err(bad(
+            "config.csv: mint.wallet_floor_permille must be >= 0, and mining.right_years 1..=1000.",
+        ));
+    }
     Ok(())
 }

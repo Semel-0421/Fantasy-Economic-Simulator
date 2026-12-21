@@ -108,7 +108,7 @@ fn a_statistics_section_from_before_the_outside_equity_line_is_refused() {
         .iter_mut()
         .find(|s| s.key == fes_save::STATISTICS_SECTION_KEY)
         .expect("the section");
-    assert_eq!(section.version, 23, "filings hold the outside equity line");
+    assert_eq!(section.version, 24, "filings and annual metal accounts");
     section.version = 22;
     let old = write_save(&header, &sections);
     match Simulation::load(db, map, &old) {

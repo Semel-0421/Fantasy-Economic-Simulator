@@ -8,8 +8,9 @@ use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 
-/// Money held by the state banks (C# `BankState`, section `agents.banks`): version 2 adds
-/// seized ships, version 3 the coins in custody.
+/// Money held by the state banks (C# `BankState`, section `agents.banks`): versions 4, 5 and 6
+/// are the old 1 (columns), 2 (seized ships) and 3 (coins in custody) without the distributed
+/// supply (Plan 4b).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BankState {
     pub seized_ships: Vec<SeizedShip>,
@@ -21,8 +22,6 @@ pub struct BankState {
     pub national_custody: Vec<i64>,
     /// Per continent: coins the international bank holds.
     pub international_reserve: Vec<i64>,
-    /// Per continent: coin supply already handed to the banks.
-    pub distributed_supply: Vec<i64>,
 }
 
 /// Bank custody of a ship, with its original title and any live debt kept separate.
@@ -106,7 +105,6 @@ impl BankState {
             player_deposit: vec![0; nation_count],
             national_custody: vec![0; nation_count],
             international_reserve: vec![0; continent_count],
-            distributed_supply: vec![0; continent_count],
         }
     }
 
@@ -122,7 +120,6 @@ impl BankState {
         for c in 0..currency.continent_count() {
             let amount = initial_share.mul_int(currency.coin_supply[c]);
             self.distribute(banks, nodes, c as i32, amount);
-            self.distributed_supply[c] = currency.coin_supply[c];
         }
     }
 
@@ -184,11 +181,11 @@ impl Component for BankState {
 
     fn version(&self) -> i32 {
         if self.national_custody.iter().any(|&coins| coins != 0) {
-            3
+            6
         } else if self.seized_ships.is_empty() {
-            1
+            4
         } else {
-            2
+            5
         }
     }
 
@@ -196,12 +193,11 @@ impl Component for BankState {
         write_col(w, &self.reserve);
         write_col(w, &self.player_deposit);
         write_col(w, &self.international_reserve);
-        write_col(w, &self.distributed_supply);
         let version = self.version();
-        if version == 3 {
+        if version == 6 {
             write_col(w, &self.national_custody);
         }
-        if version > 1 {
+        if version > 4 {
             let _ = w.write_i32(self.seized_ships.len() as i32);
             for ship in &self.seized_ships {
                 let _ = w.write_i32(ship.lender);
@@ -216,13 +212,12 @@ impl Component for BankState {
         read_col(r, &mut self.reserve)?;
         read_col(r, &mut self.player_deposit)?;
         read_col(r, &mut self.international_reserve)?;
-        read_col(r, &mut self.distributed_supply)?;
         self.seized_ships.clear();
         self.national_custody.fill(0);
         match version {
-            1 => return Ok(()),
-            2 => (),
-            3 => read_col(r, &mut self.national_custody)?,
+            4 => return Ok(()),
+            5 => (),
+            6 => read_col(r, &mut self.national_custody)?,
             _ => return Err(IoError::InvalidLength),
         }
         let count = r.read_i32()?;

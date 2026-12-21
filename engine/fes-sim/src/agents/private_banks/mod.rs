@@ -28,7 +28,7 @@ pub use shares::BankPolicy;
 use term::{TermBuckets, TermDeposits, TermFunding};
 
 /// Which groups are banks, what each started with, its shares, its policy and what its screens show
-/// of its last share change and dividend (`agents.private_banks`, version 3).
+/// of its last share change and dividend (`agents.private_banks`, version 4).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PrivateBanks {
     /// Per nation: the postal bank's group.

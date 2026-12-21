@@ -12,10 +12,13 @@ mod market_offer;
 pub use market_offer::{clear_market_cell, market_seller, set_market_offer, set_owner_offer};
 pub mod bank_kit;
 pub mod banks;
+pub mod coinage;
 pub mod future;
+pub mod metals;
 pub mod opening_ledger;
 pub mod price_gap;
 pub mod shared_world;
+pub mod sovereign_lots;
 pub mod trade_market;
 
 /// The shipped free-mode data with the living start off: small-map tests keep the flat start.

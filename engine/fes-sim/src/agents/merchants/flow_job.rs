@@ -2,8 +2,10 @@
 //! route, each good both markets trade moves when the destination price beats the origin's plus
 //! the per-unit charge and toll, as a share of the origin's stock within the node's pooled cargo
 //! capacity. Nodes, cells and routes run in order; the Burst job runs here as a plain loop.
+use crate::economy::markets::is_sovereign;
 use crate::economy::markets::{InventoryBasis, LotBook, LotFill};
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
+use crate::economy::sovereign_sales::SovereignPurses;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{Fx, QualityGrade, SimDetail};
@@ -79,6 +81,7 @@ pub struct OwnedFlow<'a> {
     pub player_cash: &'a mut [i64],
     pub merchant_group: &'a [i32],
     pub facility_group: &'a [i32],
+    pub sovereign: &'a mut SovereignPurses,
 }
 
 struct Settlement<'a> {
@@ -117,6 +120,17 @@ struct Landing {
 type FlowLoss = (CarryingLossKey, i64, Option<InventoryBasis>);
 
 impl OwnedFlow<'_> {
+    /// A sovereign owner sells here when its seat lies on the continent `coin` names.
+    fn sells_here(&self, owner: Account, coin: i32) -> bool {
+        !is_sovereign(owner) || self.sovereign.continent(owner) == Some(coin)
+    }
+
+    /// Units on offer to the domestic flow at `cell` before the arrival cutoff.
+    fn domestic_units(&self, cell: usize, coin: i32) -> i32 {
+        self.lots
+            .open_units_before(cell, self.cutoff, |owner| self.sells_here(owner, coin))
+    }
+
     fn group_of(&self, owner: Account) -> Option<i32> {
         match owner {
             Account::Merchant(id) => self.merchant_group.get(u(id)).copied(),
@@ -281,14 +295,16 @@ impl OwnedFlow<'_> {
         max: i64,
         landed_price: i64,
         wage: Fx,
+        coin: i32,
     ) -> Vec<crate::economy::markets::LotFill> {
         let funded =
             domestic_affordable(self.merchant_cash[carrier].max(0), max, landed_price, wage);
-        self.lots.quote_before(
+        self.lots.quote_open_before(
             source,
             Account::Merchant(carrier as i32),
             funded,
             self.cutoff,
+            |owner| self.sells_here(owner, coin),
         )
     }
 
@@ -302,6 +318,7 @@ impl OwnedFlow<'_> {
         payer: Account,
         balance: &mut i64,
         households: &mut [i64],
+        national: &mut [i64],
         price: i64,
         good: i32,
         coin: i32,
@@ -317,6 +334,8 @@ impl OwnedFlow<'_> {
                 Account::Merchant(id) => &mut self.merchant_cash[u(id)],
                 Account::Group(id) => &mut self.group_cash[u(id)],
                 Account::Player(id) => &mut self.player_cash[u(id)],
+                Account::Noble(id) => self.sovereign.noble_cash(id),
+                Account::BankReserve(id) => &mut national[u(id)],
                 _ => unreachable!("market lot owner"),
             };
             let amount = price * i64::from(fill.units);
@@ -328,6 +347,7 @@ impl OwnedFlow<'_> {
                 turn,
             };
             assert_eq!(journal.transfer_buffered(entry, balance, payee), amount);
+            self.sovereign.paid(fill.owner, amount);
             let sale = GoodsRecord {
                 seller: fill.owner,
                 buyer,
@@ -432,7 +452,8 @@ impl FlowJob<'_> {
         let first = u(self.out_start[n]);
         let last = first + u(self.out_count[n]);
         let mut k = first;
-        while k < last && ledger.owners.lots.units_before(u(c), ledger.owners.cutoff) > 0 {
+        let coin = self.continent[n];
+        while k < last && ledger.owners.domestic_units(u(c), coin) > 0 {
             let r = self.route_index[k];
             k += 1;
             if self.route_budget[u(r)] <= 0 {
@@ -494,10 +515,16 @@ impl FlowJob<'_> {
         if buy <= 0 || from_cell == to_cell {
             return;
         }
-        let held = ledger
-            .owners
-            .lots
-            .units_before(u(from_cell), ledger.owners.cutoff);
+        let held = if cross {
+            ledger
+                .owners
+                .lots
+                .units_before(u(from_cell), ledger.owners.cutoff)
+        } else {
+            ledger
+                .owners
+                .domestic_units(u(from_cell), self.continent[u(from)])
+        };
         let want = self.flow_quantity(
             from,
             from_cell,
@@ -572,6 +599,7 @@ impl FlowJob<'_> {
                 max,
                 price + toll_per_unit,
                 wage_per_unit,
+                self.continent[n],
             );
             let units: i32 = fills.iter().map(|f| f.units).sum();
             if units == 0 {
@@ -638,6 +666,7 @@ impl FlowJob<'_> {
             buyer,
             &mut balance,
             self.household_cash,
+            self.national,
             trip.price,
             trip.good,
             self.continent[u(trip.from)],

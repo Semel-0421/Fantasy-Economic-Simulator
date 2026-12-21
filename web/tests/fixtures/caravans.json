@@ -170,31 +170,6 @@
     "arrival_turn": 1
   },
   {
-    "from": 14,
-    "to": 31,
-    "arrival_turn": 1
-  },
-  {
-    "from": 14,
-    "to": 31,
-    "arrival_turn": 1
-  },
-  {
-    "from": 8,
-    "to": 16,
-    "arrival_turn": 1
-  },
-  {
-    "from": 8,
-    "to": 16,
-    "arrival_turn": 1
-  },
-  {
-    "from": 8,
-    "to": 16,
-    "arrival_turn": 1
-  },
-  {
     "from": 8,
     "to": 9,
     "arrival_turn": 0
@@ -205,13 +180,8 @@
     "arrival_turn": 0
   },
   {
-    "from": 8,
-    "to": 16,
-    "arrival_turn": 1
-  },
-  {
     "from": 9,
-    "to": 8,
+    "to": 19,
     "arrival_turn": 0
   },
   {
@@ -230,8 +200,13 @@
     "arrival_turn": 1
   },
   {
-    "from": 11,
-    "to": 24,
+    "from": 9,
+    "to": 19,
+    "arrival_turn": 1
+  },
+  {
+    "from": 9,
+    "to": 19,
     "arrival_turn": 0
   },
   {
@@ -242,21 +217,11 @@
   {
     "from": 11,
     "to": 24,
-    "arrival_turn": 1
+    "arrival_turn": 0
   },
   {
-    "from": 12,
-    "to": 26,
-    "arrival_turn": 1
-  },
-  {
-    "from": 12,
-    "to": 26,
-    "arrival_turn": 1
-  },
-  {
-    "from": 13,
-    "to": 28,
+    "from": 11,
+    "to": 24,
     "arrival_turn": 1
   },
   {
@@ -282,47 +247,37 @@
   {
     "from": 14,
     "to": 31,
-    "arrival_turn": 1
-  },
-  {
-    "from": 14,
-    "to": 31,
-    "arrival_turn": 1
-  },
-  {
-    "from": 14,
-    "to": 31,
-    "arrival_turn": 1
-  },
-  {
-    "from": 14,
-    "to": 31,
-    "arrival_turn": 1
-  },
-  {
-    "from": 15,
-    "to": 34,
-    "arrival_turn": 1
-  },
-  {
-    "from": 15,
-    "to": 34,
-    "arrival_turn": 1
-  },
-  {
-    "from": 15,
-    "to": 34,
-    "arrival_turn": 1
-  },
-  {
-    "from": 15,
-    "to": 34,
-    "arrival_turn": 1
-  },
-  {
-    "from": 16,
-    "to": 8,
     "arrival_turn": 0
+  },
+  {
+    "from": 15,
+    "to": 34,
+    "arrival_turn": 0
+  },
+  {
+    "from": 15,
+    "to": 34,
+    "arrival_turn": 0
+  },
+  {
+    "from": 15,
+    "to": 34,
+    "arrival_turn": 0
+  },
+  {
+    "from": 15,
+    "to": 34,
+    "arrival_turn": 1
+  },
+  {
+    "from": 15,
+    "to": 34,
+    "arrival_turn": 0
+  },
+  {
+    "from": 15,
+    "to": 34,
+    "arrival_turn": 1
   },
   {
     "from": 16,
@@ -337,7 +292,7 @@
   {
     "from": 17,
     "to": 8,
-    "arrival_turn": 0
+    "arrival_turn": 1
   },
   {
     "from": 18,
@@ -351,7 +306,7 @@
   },
   {
     "from": 19,
-    "to": 8,
+    "to": 9,
     "arrival_turn": 0
   },
   {
@@ -375,12 +330,22 @@
     "arrival_turn": 0
   },
   {
+    "from": 21,
+    "to": 10,
+    "arrival_turn": 0
+  },
+  {
+    "from": 22,
+    "to": 10,
+    "arrival_turn": 0
+  },
+  {
     "from": 22,
     "to": 10,
     "arrival_turn": 1
   },
   {
-    "from": 22,
+    "from": 23,
     "to": 10,
     "arrival_turn": 0
   },
@@ -391,8 +356,8 @@
   },
   {
     "from": 25,
-    "to": 11,
-    "arrival_turn": 1
+    "to": 10,
+    "arrival_turn": 0
   },
   {
     "from": 25,
@@ -407,11 +372,11 @@
   {
     "from": 26,
     "to": 12,
-    "arrival_turn": 0
+    "arrival_turn": 1
   },
   {
     "from": 27,
-    "to": 13,
+    "to": 12,
     "arrival_turn": 0
   },
   {
@@ -425,11 +390,6 @@
     "arrival_turn": 0
   },
   {
-    "from": 28,
-    "to": 13,
-    "arrival_turn": 0
-  },
-  {
     "from": 29,
     "to": 13,
     "arrival_turn": 0
@@ -452,12 +412,7 @@
   {
     "from": 31,
     "to": 14,
-    "arrival_turn": 1
-  },
-  {
-    "from": 31,
-    "to": 14,
-    "arrival_turn": 1
+    "arrival_turn": 0
   },
   {
     "from": 32,
@@ -481,8 +436,8 @@
   },
   {
     "from": 34,
-    "to": 14,
-    "arrival_turn": 0
+    "to": 15,
+    "arrival_turn": 1
   },
   {
     "from": 35,

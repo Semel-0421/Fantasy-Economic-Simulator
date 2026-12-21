@@ -289,6 +289,7 @@ pub fn expire_warehouse_claims(ctx: &mut SimContext) {
             .collect();
         cargo.clear(holder);
         for (_, good, lot) in lost {
+            crate::economy::metal_flows::destroy(&mut ctx.world, good, i64::from(lot.units));
             let key = CarryingLossKey {
                 node,
                 good,

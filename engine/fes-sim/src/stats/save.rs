@@ -31,14 +31,10 @@ const CARRIAGE_LINKS_VERSION: i32 = 19;
 const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
-/// Filings' balances hold the outside equity line; an older section is refused, not converted.
-const OUTSIDE_EQUITY_VERSION: i32 = 23;
+/// Outside equity in filings and annual metal accounts after the journal.
+const STATS_VERSION: i32 = 24;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
-
-fn stats_version(_world: &WorldState) -> i32 {
-    OUTSIDE_EQUITY_VERSION
-}
 
 /// Where a section keeps the archived journal periods.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,19 +68,18 @@ fn write_journal_part(
 
 /// The journal as it is written into a section of `version`.
 struct JournalParts {
-    version: i32,
     parts: [Vec<u8>; JOURNAL_PARTS],
 }
 
 impl JournalParts {
     fn capture(world: &WorldState) -> Self {
-        let version = stats_version(world);
+        let version = STATS_VERSION;
         let parts = std::array::from_fn(|part| {
             let mut w = Writer::new(Vec::new());
             write_journal_part(&world.journal, version, part, &mut w).expect("writing to Vec");
             w.into_inner()
         });
-        Self { version, parts }
+        Self { parts }
     }
 
     fn bytes(&self) -> usize {
@@ -98,7 +93,7 @@ fn write_section(
     periods: Periods,
     journal: Option<&JournalParts>,
 ) -> RawSection {
-    let version = journal.map_or_else(|| stats_version(world), |saved| saved.version);
+    let version = STATS_VERSION;
     let mut w = Writer::new(Vec::new());
     let journal_part = |w: &mut Writer, part: usize| match journal {
         Some(saved) => {
@@ -162,6 +157,7 @@ fn write_section(
         .write(&mut w)
         .expect("writing to Vec");
     journal_part(&mut w, 5);
+    world.metal_years.write(&mut w).expect("writing to Vec");
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
         version,
@@ -226,6 +222,7 @@ struct SectionParts {
 
 /// The parts of a section that only later versions carry.
 struct SectionTail {
+    metals: super::office::MetalYears,
     inventory_notes: super::inventory::InventoryNotes,
     freight: super::freight::FreightEvidence,
     merchant_freight: super::freight::FreightEvidence,
@@ -238,7 +235,7 @@ fn read_section(
     section: &RawSection<&[u8]>,
     periods: Periods,
 ) -> Result<(), SimError> {
-    if section.version != OUTSIDE_EQUITY_VERSION {
+    if section.version != STATS_VERSION {
         return Err(SimError::Invalid(format!(
             "unsupported {STATISTICS_SECTION_KEY} section version {}",
             section.version
@@ -332,6 +329,7 @@ fn read_tail(
         read_active_journal_links(r, journal, world, version)?;
     }
     Ok(SectionTail {
+        metals: super::office::MetalYears::read(r)?,
         inventory_notes,
         freight,
         merchant_freight,
@@ -351,6 +349,9 @@ impl SectionParts {
             .valid_reconciliation(&tail.reconciliation, groups)
         {
             return Err(invalid("invalid archived intragroup reconciliation"));
+        }
+        if !tail.metals.valid_for(world) {
+            return Err(invalid("invalid annual metal observations"));
         }
         if !tail.freight.valid_for(world, false)
             || !tail.merchant_freight.valid_for(world, true)
@@ -397,6 +398,7 @@ impl SectionParts {
         world.freight_evidence = tail.freight;
         world.merchant_freight = tail.merchant_freight;
         world.venture_freight = tail.venture_freight;
+        world.metal_years = tail.metals;
         world.newspapers = self.newspapers;
         world.fraud = self.fraud;
         world.facility_basis = self.basis;
@@ -524,6 +526,17 @@ fn assert_refused(world: &mut WorldState, version: i32, bytes: &[u8]) {
             );
         }
         other => panic!("version {version} was not refused: {:?}", other.err()),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn pre_metal_year_sections_are_refused() {
+    let mut sim = super::journal_tests::fixture();
+    let world = &mut sim.context_mut().world;
+    let saved = save_section(world);
+    for version in [22, 23] {
+        assert_refused(world, version, &saved.bytes);
     }
 }
 
@@ -677,6 +690,8 @@ macro_rules! wire_struct {
         }
     };
 }
+
+mod metal_year;
 
 wire_struct!(Record {
     payer: Account,
@@ -939,7 +954,7 @@ wire_enum!(TransferKind {
     36 => CarriageFreight, 37 => CarriageDamages, 38 => DelayPenalty,
     39 => CompanyTax, 40 => CompanyTaxRefund,
     41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
-    44 => CompanyTaxDistribution,
+    44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase,
 });
 
 #[cfg(feature = "testing")]

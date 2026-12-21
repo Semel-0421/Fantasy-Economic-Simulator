@@ -5,6 +5,7 @@ use fes_sim::agents::private_banks::fund::{subscribe, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::share_capital::{with_desk, Desk};
 use fes_sim::agents::{BankState, FacilityTable, GroupTable, PlayerState};
+use fes_sim::economy::coinage::{Coinage, CoinageRules};
 use fes_sim::economy::{CurrencyState, HouseholdCash};
 use fes_sim::stats::Account;
 use fes_sim::world::{NodeBanks, NodeTable, WorldState};
@@ -34,9 +35,12 @@ pub fn continent(sim: &Simulation) -> usize {
 /// New coins in the nation's continent, counted as issued.
 pub fn issue(sim: &mut Simulation, coins: i64) {
     let c = continent(sim);
+    let fineness = CoinageRules::of(&sim.context().services.database.config).fineness;
     let world = &mut sim.context_mut().world;
     world.get_mut::<CurrencyState>().coin_supply[c] += coins;
-    world.get_mut::<BankState>().distributed_supply[c] += coins;
+    world
+        .get_mut::<Coinage>()
+        .book(c as i32, NATION as i32, fineness, coins);
 }
 
 pub fn set_capital(sim: &mut Simulation, bank: i32, coins: i64) {

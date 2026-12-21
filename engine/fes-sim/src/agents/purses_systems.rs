@@ -74,6 +74,12 @@ pub(crate) fn settle_spending(
     let sales: Vec<_> = sales
         .into_iter()
         .map(|sale| {
+            crate::economy::treasure::keep(
+                &mut ctx.world,
+                crate::economy::treasure::Holder::Households(sale.buyer),
+                sale.good,
+                sale.quantity,
+            );
             let node = ctx.world.household_account_node(sale.buyer) as usize;
             let withheld = apportion_tax(sale, &mut local[node], &mut tax[node]);
             if sale.exchange.is_some() {
@@ -227,6 +233,9 @@ fn settle_sale(
             reserve,
         );
         assert_eq!(paid, untaxed, "household purchase was fully reserved");
+        if let Account::BankReserve(nation) = seller {
+            crate::economy::sovereign_sales::nation_sale_paid(world, nation as usize, paid);
+        }
         (paid, 0)
     };
     world.get_mut::<LaborState>().quarter_spending[purse as usize] += sale.value;
@@ -313,6 +322,7 @@ fn consign_if_grown(ctx: &mut SimContext, node: usize, cell: usize) {
     }
     let left = i64::from(grown) - put;
     if left > 0 {
+        crate::economy::metal_flows::destroy(&mut ctx.world, good, left);
         let currency = ctx.services.get::<NodeTable>().continent[node] as usize;
         let rate = ctx.world.get::<CurrencyState>().exchange_rate[currency];
         ctx.world.loss_evidence.record(

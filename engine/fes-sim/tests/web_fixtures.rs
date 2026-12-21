@@ -1,4 +1,4 @@
-//! Writes one JSON sample of every `PlayerCommand` and `SimEventRecord` variant, and of every view
+//! Writes JSON samples of the web command and event variants, and of every view
 //! of a running world, to `web/tests/fixtures/`. The web app's Vitest suite parses them, so the
 //! hand-written TypeScript types in `web/src/sim/types.ts` cannot drift from the serde shapes.
 #![cfg(feature = "scenario")]
@@ -39,7 +39,9 @@ use fes_sim::commands::licenses::*;
 use fes_sim::commands::places::GuildJoined;
 use fes_sim::commands::trade::*;
 use fes_sim::commands::travel::*;
+use fes_sim::economy::coinage_system::NationMinted;
 use fes_sim::economy::currency_system::CurrencyMinted;
+use fes_sim::economy::mining_rights::{MiningRightGranted, MiningRightLapsed};
 use fes_sim::economy::pricing::market_view;
 use fes_sim::economy::world_events::WorldEventStarted;
 use fes_sim::{views, PlayerCommand as P, SimEventRecord as E};
@@ -138,6 +140,7 @@ fn commands_b() -> Vec<P> {
     vec![
         P::BuyLicense { good: 3 },
         P::BuyTradeLicense { kind: 1 },
+        P::BuyMiningRight { facility: 3 },
         P::BuyShip,
         P::SellShip,
         P::Lobby {
@@ -321,6 +324,7 @@ fn events_a() -> Vec<E> {
         E::CurrencyMinted(CurrencyMinted {
             continent: 1,
             year: 2,
+            coins: 4_500,
         }),
         E::EmancipationEnacted(EmancipationEnacted { nation: 1, year: 3 }),
         E::FacilityBankrupt(FacilityBankrupt {
@@ -460,9 +464,25 @@ fn events_e() -> Vec<E> {
             agent: 4,
             vehicle: 1,
         }),
-        E::MintingPolicyChanged(MintingPolicyChanged {
+        E::MiningRightGranted(MiningRightGranted {
+            facility: 3,
+            nation: 1,
+            metal: 0,
+            expires_turn: 260,
+            fee: 20_800,
+        }),
+        E::MiningRightLapsed(MiningRightLapsed {
+            facility: 3,
+            nation: 1,
+            metal: 0,
+        }),
+        E::NationMinted(NationMinted {
+            nation: 1,
             continent: 1,
-            step: -1,
+            year: 2,
+            coins: 4_500,
+            solith: 25,
+            argen: 25,
         }),
         E::NobleContractBroken(NobleContractBroken {
             vassal: 1,
@@ -699,11 +719,12 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
 #[test]
 fn write_web_fixtures() {
     let commands = commands();
-    assert_eq!(commands.len(), 49, "one sample per PlayerCommand variant");
+    // The web contract still omits CancelPurchase and WaitOnRoad.
+    assert_eq!(commands.len(), 50, "one sample per web command variant");
     write("commands.json", &commands);
     let events = events();
-    // 59 listed event types + 4 samples of the three generic variants + 3 scenario events.
-    assert_eq!(events.len(), 59 + 4 + 3);
+    // The web contract omits PurchaseCancelled. CommandApplied has two samples.
+    assert_eq!(events.len(), 61 + 4 + 3);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -723,6 +744,8 @@ fn write_web_fixtures() {
     write("caravans.json", &views::caravans(ctx));
     write("companyFilings.json", &views::company_filings(ctx));
     write("newspapers.json", &views::newspapers(ctx));
+    write("coinage.json", &views::coinage(ctx));
+    write("metals.json", &views::metals(ctx));
     write("statement.json", &views::statement(ctx));
     write("privateBanks.json", &private_banks_view());
     write("map.json", &views::map(ctx));

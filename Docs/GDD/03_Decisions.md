@@ -372,6 +372,25 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-147 Mining rights, physical metal and treasure
+- Date: 2026-12-21
+- DEC-147 replaces numeric deposits and automatic extraction in the coinage design (DEC-146). Mines need national rights. The capital's annual price guides each metal's quota. The crown can buy output before storage or sale, then bid at the capital. Only purchased metal and melted pieces replenish starting bullion.
+- Households, nobles and the crown keep treasure without wear. Unsold lots remain the seller's wealth. A mint can melt jewellery and plate. Smiths must cover the metal in their pieces even in a short batch.
+- [Draft] Rights last 5 years. Pre-emption pays 80% of grade-adjusted par, market bids reach 95% and melting recovers 90%. See [data formats](02_Data_Formats.md) for all provisional settings and recipes.
+
+### DEC-146 Annual coin ceiling and national mints
+- Date: 2026-12-21
+- The path starts at the seeded coin supply. Each year a continent with nations raises its target by the rounded-down product of the previous target and k. Nations share the gap to actual supply in proportion to available bullion value. Each strikes whole units within its share and keeps the proceeds in its wallet. Unused room remains in the gap for later years.
+- [Draft] Annual k is 30‰. A fine unit of solith strikes 100 coins and argen 80. Starting bullion targets 1.5 years of an equal national share of the annual increment, half by value in each metal, rounded down. DEC-147 supplies physical metal after that, replacing abstract deposits.
+- DEC-146 replaces the international bank distribution in DEC-042 and the minting provisions of DEC-058 and DEC-060. No lobby, policy or event changes k.
+
+### DEC-149 One aid per recipe, aid kinds and the profit test
+- Date: 2026-12-14 (built 2026-12-19)
+- Decision: a recipe has at most one aid. A necessity's aid raises quality, every other aid raises volume. Seed and barrels are required inputs, and a farm keeps its own seed from the harvest before anything reaches the market. An NPC facility buys, bids for or requests an aid only when what it adds is worth more than it costs this week and the cash covers it; a player's facility buys whenever it can.
+- Reason: spec `Docs/superpowers/specs/2026-12-14-aid-redesign-design.md`
+- [Draft] `facility.aided_grade_up_permille` 200 (share of a necessity's output an aid moves one grade up) is a placeholder. Without its aid a volume recipe still makes 70% (DEC-081), a quality recipe makes all of its output at the plain grade.
+- Impact: SYS-PRODUCTION, 02_Data_Formats
+
 ### DEC-151 A trip is a commitment: the toll is a travel pass, a trade trip never waits
 - Date: 2026-12-19
 - Decision: [Confirmed, user 2026-12-18 and 2026-12-19] Once the player sets off there is no turning back; a trip with goods in the cart goes straight to the end. Only a plain move with an empty cart may wait a week on the road. The toll is paid at departure, as a travel pass bought in advance, and is never refunded. Waiting costs nothing and rolls no second encounter (DEC-017, DEC-026).
@@ -512,6 +531,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-PRODUCTION, SYS-MARKETS, SYS-MERCHANTS, SYS-AUTOMATION
 
 ### DEC-137 Industry structure and the 98-good catalogue (free mode, era 1)
+- Amended by DEC-147. Raw solith and argen, jewellery and plate are treasure. Later smith recipes require more metal. Exclusive sites constrain primary mines only. Era 4 adds the transmutation works, which makes solith without a vein.
 - Date: 2026-11-15
 - Decision: [Confirmed] The industry structure (`docs/superpowers/specs/2026-11-14-industry-structure-design.md`) and the catalogue (`docs/superpowers/specs/2026-11-14-goods-and-tags-design.md`, approved 2026-11-14) replace the old goods and facilities. Free mode now carries 98 goods (53 at era 1; 16, 13 and 16 more at eras 2 to 4) and 81 facility types, with a recipe for every era (`recipe_e1` to `recipe_e4`: ladder x1, x1.5, x2.5, x4, power line at eras 3 and 4). Only era 1 is loaded into a world; later eras load in tests. Goods carry `stage`, `era` and `tags` (`consumer`, `capital`, `power`, `crop`, `precious`, `upgrade_part`, `licensed`, `made_to_order`). Facilities carry `terrain`: a primary facility stands only on a node with one of its tags, and a specialty raw only on its own `sp_<key>` tag. The `continent` rule and the continental spawn are gone.
 - DEC-016 now reads through `specialties.csv` (`tag,good,kind`): `affinity` tags favour a good as before (four effects), `exclusive` tags (`aether_vein`, the ten `sp_` tags) are the only places their good can be made. The old `smithing` tag is gone.
@@ -956,6 +976,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: farms, mines and pastures buy tools, and farms seed. Labor stays the weekly upkeep, which is paid as wages.
 - Reason: the user's decision
 - [Draft] Details by Claude, numbers placeholders. Recipe role `aid`: all bought or none, and without them output is 70%, so the tools-bars-ore-mines cycle cannot deadlock. Wheat farm 15 wheat and 1 tool, barley farm 12 barley and 1 tool, mine and pasture 1 tool. A missing aid bids its price up, within the output's worth and the cash.
+- Amended 2026-12-14 (DEC-149): a recipe has one aid at most, so "all bought or none" no longer applies; seed is a required input; an NPC buys the aid only when it pays.
 - Impact: SYS-PRODUCTION, 02_Data_Formats
 
 ### DEC-080 Paid expansion and NPC investment on every node
@@ -1184,6 +1205,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Resolves: Q-038
 
 ### DEC-060 Status-quo bias in the policy review; inflation turns groups against minting
+- DEC-146 replaces the minting stance. The status-quo bias remains.
 - Date: 2026-10-27
 - Decision: a policy needs more weight to move the further it already stands from its start: each step
   away raises the move threshold by 100% of itself. Groups other than state enterprises oppose minting
@@ -1208,6 +1230,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Changed by: DEC-060 (groups other than state enterprises now oppose minting when prices rise)
 
 ### DEC-058 Policy influence: yearly weighted review
+- DEC-146 removes minting from policy review and lobbying.
 - Date: 2026-10-27
 - Decision: interest groups can move toll and specialty surcharge rates, which goods need licenses and
   license prices, and the minting rate. Influence comes from the value of a group's assets, its lobbying
@@ -1355,6 +1378,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: [SYS-BANKING](systems/SYS_BANKING.md), [SYS-MERCHANTS](systems/SYS_MERCHANTS.md)
 
 ### DEC-042 Money totals: contents, attribution, minting and effects
+- DEC-146 replaces the distribution of newly minted coins only.
 - Date: 2026-10-27
 - Decision: a nation's money total counts cash held by the player, merchant groups and facilities (in
   transit included), bank deposits and the banks' own reserves. Cash counts toward the nation of the node

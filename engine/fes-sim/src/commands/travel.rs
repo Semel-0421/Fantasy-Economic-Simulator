@@ -546,6 +546,7 @@ fn lose_cargo(ctx: &mut SimContext, q: TripQuote, node: i32, cargo_share: Fx) ->
         },
     );
     for (good, lot) in write_offs {
+        crate::economy::metal_flows::destroy(&mut ctx.world, good, i64::from(lot.units));
         ctx.world.loss_evidence.carrying.record(
             CarryingLossKey {
                 group: None,

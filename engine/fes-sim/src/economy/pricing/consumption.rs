@@ -4,6 +4,7 @@
 use super::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
 use super::foreign::{MarketExchange, SupplyDraft};
 use crate::economy::markets::{CellTitles, MODIFIER_TARGETS};
+use crate::economy::treasure::metal_content;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::probe::Counter;
 use fes_core::Fx;
@@ -112,6 +113,7 @@ pub struct Tally {
 
 /// Takes the buyer's own free lots off the cell's shelf, up to `units`; returns the units taken.
 /// Without own free lots the withdrawal takes nothing and changes nothing.
+/// Treasure stays on the shelf: its stock falls only by sale (4m W3, W6).
 fn withdraw_own_lots(
     fx: &MarketExchange<'_>,
     m: &mut MarketStore,
@@ -120,6 +122,9 @@ fn withdraw_own_lots(
     units: i64,
     titles: CellTitles,
 ) -> i64 {
+    if titles.own > 0 && metal_content(fx.world, m.cell_good[c]).is_some() {
+        return 0;
+    }
     if titles.owned > 0 && titles.own > 0 {
         let probe = fx.world.probe();
         probe.count_with(Counter::PricingWithdrawLots, || {

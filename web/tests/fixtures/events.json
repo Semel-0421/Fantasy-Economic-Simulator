@@ -55,7 +55,8 @@
   {
     "CurrencyMinted": {
       "continent": 1,
-      "year": 2
+      "year": 2,
+      "coins": 4500
     }
   },
   {
@@ -247,9 +248,29 @@
     }
   },
   {
-    "MintingPolicyChanged": {
+    "MiningRightGranted": {
+      "facility": 3,
+      "nation": 1,
+      "metal": 0,
+      "expires_turn": 260,
+      "fee": 20800
+    }
+  },
+  {
+    "MiningRightLapsed": {
+      "facility": 3,
+      "nation": 1,
+      "metal": 0
+    }
+  },
+  {
+    "NationMinted": {
+      "nation": 1,
       "continent": 1,
-      "step": -1
+      "year": 2,
+      "coins": 4500,
+      "solith": 25,
+      "argen": 25
     }
   },
   {

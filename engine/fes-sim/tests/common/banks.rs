@@ -179,7 +179,6 @@ pub fn fund_national_bank(sim: &mut Simulation, coins: i64) {
     let world = &mut sim.context_mut().world;
     let bank = world.get_mut::<BankState>();
     bank.reserve[nation] += coins;
-    bank.distributed_supply[continent] += coins;
     world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
 }
 

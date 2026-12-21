@@ -15,6 +15,7 @@ impl ProductionJob<'_> {
         quantity: i64,
         observe: &mut Observe,
         basis: &mut ProductionCost,
+        used: &mut [i64; 2],
     ) -> (i64, QualityGrade) {
         let mut lowest = QualityGrade::Best;
         let mut left = quantity;
@@ -44,6 +45,9 @@ impl ProductionJob<'_> {
                 ));
             }
             lowest = lowest.min(GoodId(good).grade());
+            if let Some(raw) = self.metal.goods.get(&good) {
+                used[raw.metal] += taken * raw.grade;
+            }
             left -= taken;
         }
         (left, lowest)
@@ -58,10 +62,11 @@ impl ProductionJob<'_> {
         quantity: i64,
         observe: &mut Observe,
         basis: &mut ProductionCost,
+        used: &mut [i64; 2],
         in_company_tax: &dyn Fn(Account, i32) -> bool,
         marks: &mut CellMarks,
     ) -> QualityGrade {
-        let (mut left, mut lowest) = self.use_stored_input(f, k, quantity, observe, basis);
+        let (mut left, mut lowest) = self.use_stored_input(f, k, quantity, observe, basis, used);
         let lines = self.lines;
         for (good, c, haul) in lines.inputs(k) {
             if left == 0 {
@@ -96,6 +101,9 @@ impl ProductionJob<'_> {
             }
             let fills = self.owned_inputs(f, c, clamp(left));
             let units: i64 = fills.iter().map(|fill| i64::from(fill.units)).sum();
+            if let Some(raw) = self.metal.goods.get(&good) {
+                used[raw.metal] += (own + units) * raw.grade;
+            }
             if units == 0 {
                 continue;
             }
@@ -157,20 +165,9 @@ impl ProductionJob<'_> {
         cost
     }
 
-    fn buy_input(
-        &mut self,
-        f: usize,
-        cell: usize,
-        lot: LotFill,
-        good: i32,
-        price: i64,
-        in_company_tax: &dyn Fn(Account, i32) -> bool,
-    ) {
-        let seller = lot.owner;
-        let qty = i64::from(lot.units);
-        let buyer = Account::Facility(f as i32);
-        let turn = self.p.turn;
-        let (payer, payee) = match seller {
+    /// Moves a purchase's coins from the facility to an eligible seller; what was paid.
+    fn pay_seller(&mut self, f: usize, record: Record) -> i64 {
+        let (payer, payee) = match record.payee {
             Account::Facility(id) => {
                 let id = id as usize;
                 let (low, high) = self.facility_cash.split_at_mut(f.max(id));
@@ -196,9 +193,31 @@ impl ProductionJob<'_> {
                 &mut self.facility_cash[f],
                 &mut self.player_cash[coin as usize],
             ),
+            Account::Noble(id) => (&mut self.facility_cash[f], self.sovereign.noble_cash(id)),
+            Account::BankReserve(nation) => (
+                &mut self.facility_cash[f],
+                &mut self.bank_reserve[nation as usize],
+            ),
             _ => unreachable!("eligible input seller"),
         };
-        let value = self.journal.transfer_buffered(
+        self.journal.transfer_buffered(record, payer, payee)
+    }
+
+    fn buy_input(
+        &mut self,
+        f: usize,
+        cell: usize,
+        lot: LotFill,
+        good: i32,
+        price: i64,
+        in_company_tax: &dyn Fn(Account, i32) -> bool,
+    ) {
+        let seller = lot.owner;
+        let qty = i64::from(lot.units);
+        let buyer = Account::Facility(f as i32);
+        let turn = self.p.turn;
+        let value = self.pay_seller(
+            f,
             Record {
                 payer: buyer,
                 payee: seller,
@@ -206,14 +225,13 @@ impl ProductionJob<'_> {
                 kind: TransferKind::Purchase,
                 turn,
             },
-            payer,
-            payee,
         );
         assert_eq!(
             value,
             qty * price,
             "facility input purchase was fully funded"
         );
+        self.sovereign.paid(seller, value);
         let goods = GoodsRecord {
             seller,
             buyer,

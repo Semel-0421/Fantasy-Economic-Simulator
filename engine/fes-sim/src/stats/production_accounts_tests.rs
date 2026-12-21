@@ -34,7 +34,11 @@ fn posted_production_keeps_store_withdrawals_separate_from_market_purchases() {
     };
     let used = class_sum(ProductionClass::StoredInput) + class_sum(ProductionClass::StoredAid);
     assert!(used > 0);
-    assert_eq!(used, before - after);
+    // The farms' own seed goes back into their stores without a market handover.
+    let kept = class_sum(ProductionClass::FacilityListOutput)
+        - class_sum(ProductionClass::ConsignedOutput);
+    assert!(kept > 0);
+    assert_eq!(used, before - after + kept);
     assert_eq!(
         class_sum(ProductionClass::FacilityOutput),
         class_sum(ProductionClass::FacilityListOutput)
@@ -189,5 +193,5 @@ fn contract_freight_changes_transport_output_on_delivery_without_cash() {
         33 * unit
     );
     ctx.world.journal.clear();
-    assert_eq!(super::super::save_section(&ctx.world).version, 23);
+    assert_eq!(super::super::save_section(&ctx.world).version, 24);
 }

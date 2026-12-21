@@ -126,3 +126,13 @@ fn exclusive_good_needs_matching_terrain() {
     let db = load(facilities, Some(specialties), 1).unwrap();
     assert_eq!(db.exclusive_tag_mask(), db.tag_bit("plains").unwrap());
 }
+
+/// Plan 4m Task 5 (spec A1): the works that makes an exclusive good without a vein.
+#[test]
+fn works_may_make_an_exclusive_good_off_its_tag() {
+    let specialties = "tag,good,kind\nplains,wheat,exclusive\nhills,flour,affinity\n";
+    for tier in ["Secondary", "Tertiary"] {
+        let facilities = format!("key,tier,recipe_e1,terrain\nworks,{tier},farm,\n");
+        assert!(load(&facilities, Some(specialties), 1).is_ok(), "{tier}");
+    }
+}

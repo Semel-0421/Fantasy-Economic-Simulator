@@ -12,7 +12,11 @@ mod build;
 mod bulk_carriage;
 mod chronicle;
 mod coin_conservation;
+mod coinage_ledger;
+mod coinage_mint;
+mod coinage_policy;
 mod coinage_split;
+mod coinage_views;
 mod consignment;
 mod consignment_bills;
 mod credibility_math;
@@ -35,8 +39,12 @@ mod living_start;
 mod map_view_tags;
 mod merchant_sales;
 mod merchant_wage_levy;
+mod metals_lots;
 mod metals_math;
+mod metals_purchases;
+mod metals_rights;
 mod money_commands;
+mod money_long;
 mod old_save;
 mod opening_wholesaler;
 mod order_settlement;
@@ -142,3 +150,10 @@ fn every_test_file_is_listed() {
         }
     }
 }
+mod metals_alchemy;
+mod metals_flows;
+mod metals_pieces;
+mod metals_smith;
+mod metals_treasure;
+mod metals_veins;
+mod metals_views;

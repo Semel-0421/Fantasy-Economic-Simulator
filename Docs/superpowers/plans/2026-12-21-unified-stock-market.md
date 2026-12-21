@@ -80,11 +80,11 @@ Task 8 writes the principle into DEC-152 and `SYS_BANKING.md`.
 
 **The tax on share income [User 2026-12-22].** The state's one take in the capital market is the income tax on income from share trades; what a state facility trades is exempt. This plan's reading **[Planner]**, built in Task 6a:
 
-- Income is the realised gain: what a sale brings less the average cost of the shares sold, and for a short the proceeds of the sale less the cost of the buy-back. Losses offset gains of the same year and nation; a net loss is not carried over. Borrowing fees and interest are not deducted, as interest is not for a company (DEC-107).
+- Income is the realised gain: what a sale brings less the average cost of the shares sold, and for a short the proceeds of the sale less the cost of the buy-back. Losses offset gains of the same year and nation; a net loss is not carried over. Borrowing fees and interest are not deducted, as interest is not for a company (DEC-107). The dividends the player receives on shares are income too **[User 2026-12-22]**; a dividend the player pays on shares sold short lowers the year's income, as the mirror of one received.
 - The new taxpayer is the player, on facility, venture and bank shares and on shorts, at `tax.household_permille`: shares are a person's holdings (user 2026-12-22). No new config key.
 - It is collected with the year's income tax (`agents/income_tax.rs`), per nation of the share, and goes to the state alone (`Account::BankReserve(nation)`), not through `nobles::collect_tax`: the user's word is that the state collects it. It is paid from the player's dealing account in that nation and then from their coins of the continent, as far as they go, which is the households' rule.
 - Unchanged: NPC households pay the yearly income tax on what they receive, share sales and dividends included (`HouseholdCash::year_income`). A fund pays none itself; its gain reaches its unit holders. A group that lists or buys back shares of its own facility moves equity, not profit (DEC-107). The treasury is no taxpayer, and a state-owned facility has no shares to trade (`commands/securities.rs:68`, `agents/credit_system.rs:413`), so the exemption needs no code today; the test of Task 6a pins it.
-- Not taxed here, and named: the player's dividends (open for the user, below) and the gain on fund units.
+- Not taxed here, and named: the gain on fund units, and coupons and rent, which are not share income.
 
 No other path fails.
 
@@ -419,12 +419,12 @@ Rules, where S3 is silent **[Planner]**:
 
 **Files:**
 - Create: `src/agents/share_income.rs` (and its `mod` line in `src/agents/mod.rs`)
-- Modify: `src/agents/income_tax.rs` (`execute`), the player's buy, sell, short, cover, write-off and count-change paths in `src/commands/securities.rs`, `src/agents/shorts.rs`, `src/agents/share_capital/`, `src/agents/ventures.rs`, `src/agents/private_banks/shares.rs`, `src/views.rs`
+- Modify: `src/agents/income_tax.rs` (`execute`), the player's buy, sell, short, cover, write-off and count-change paths in `src/commands/securities.rs`, `src/agents/shorts.rs`, `src/agents/share_capital/`, `src/agents/ventures.rs`, `src/agents/private_banks/shares.rs`, `src/views.rs`, `src/agents/private_banks/deposits.rs` (`pay_player`)
 - Test: `tests/stock_market.rs`, `tests/serde_roundtrip.rs`
 
 **Interfaces:**
 - Consumes: `player_account_in` (Task 5a), `ShortTable` with `seller` (Task 6).
-- Produces: `ShareIncome`, a new saved section `agents.share_income`, version 1: one row a holding of the player's (`kind`, `asset`, `cost`), and `year_gain` per nation.
+- Produces: `ShareIncome`, a new saved section `agents.share_income`, version 1: one row a holding of the player's (`kind`, `asset`, `cost`), and `year_income` per nation.
 
 ```rust
 /// A holding of the player's that has a cost: shares held, or shares sold short.
@@ -433,12 +433,12 @@ pub enum Holding { Facility(i32), Venture(i32), Bank(i32), ShortFacility(i32), S
 impl ShareIncome {
     /// Adds `coins` to the cost of a holding (for a short: to the proceeds of its sale).
     pub fn opened(&mut self, held: Holding, coins: i64);
-    /// Closes `part` of `whole` of a holding for `coins` and adds the gain to `year_gain[nation]`:
+    /// Closes `part` of `whole` of a holding for `coins` and adds the gain to `year_income[nation]`:
     /// coins less the cost of that part (for a short: the proceeds of that part less coins).
     pub fn closed(&mut self, held: Holding, part: i64, whole: i64, coins: i64, nation: i32) -> i64;
 }
 
-/// The year's tax on the player's share income in `nation`; clears its `year_gain`. Returns what was paid.
+/// The year's tax on the player's share income in `nation`; clears its `year_income`. Returns what was paid.
 pub(crate) fn collect_share_income(world: &mut WorldState, r: Refs, config: &SimulationConfig, nation: i32) -> i64;
 ```
 
@@ -446,13 +446,16 @@ Rules: those of "The tax on share income" above. Further:
 
 - Every path that gives the player shares for coins calls `opened` (a purchase, a paid issue, a right taken up); every path that takes them for coins calls `closed` (a sale, a buy-back by the group, a write-off with its residual, 4a K9a). A change of the share count (4a K7) leaves the cost as it is; coins settled for a remainder are a `closed` of that part.
 - The nation is the facility's, a venture's port's, a bank's.
-- `collect_share_income` runs in the year's income tax for every nation: `tax.household_permille` of `year_gain[nation]` when positive, paid to `Account::BankReserve(nation)` with `TransferKind::Tax` from the player's dealing account there and then from their coins of the continent, as far as they go; then `year_gain[nation] = 0`.
+- `pay_player` adds what it paid to `year_income[nation]` when the kind is `TransferKind::Dividend`, whatever the dealing account (a fund too). `pay_for_short` takes what the player paid as a dividend off it. Coupons, rent and a residual are not added here; a residual is the `closed` of a write-off.
+- `collect_share_income` runs in the year's income tax for every nation: `tax.household_permille` of `year_income[nation]` when positive, paid to `Account::BankReserve(nation)` with `TransferKind::Tax` from the player's dealing account there and then from their coins of the continent, as far as they go; then `year_income[nation] = 0`.
 - The view gives, per nation, the year's gain so far and the tax it would bring.
 
 - [ ] **Step 1: Failing tests:**
-  - `gain_on_a_sale_is_taxed_at_the_year_end`: the player buys 10 shares for 1,000 and sells 4 for 600; `year_gain[nation]` is 200; at the year's tax `Account::BankReserve(nation)` rises by `tax_household.mul_int(200)`, no noble's account changes, and `year_gain[nation]` is 0; `assert_conserved`.
+  - `gain_on_a_sale_is_taxed_at_the_year_end`: the player buys 10 shares for 1,000 and sells 4 for 600; `year_income[nation]` is 200; at the year's tax `Account::BankReserve(nation)` rises by `tax_household.mul_int(200)`, no noble's account changes, and `year_income[nation]` is 0; `assert_conserved`.
   - `a_loss_offsets_a_gain_of_the_same_year_and_nation`, `a_net_loss_pays_nothing_and_is_not_carried`.
   - `a_short_bought_back_lower_is_a_gain`: sold for 900, bought back for 700, gain 200.
+  - `a_dividend_received_is_taxed_with_the_gains`: a dividend of 300 and a gain of 200 in one nation and year give `year_income[nation]` 500 and a tax of `tax_household.mul_int(500)`; a coupon and a rent of the same year add nothing.
+  - `a_dividend_paid_on_a_short_lowers_it`.
   - `nothing_reaches_the_state_at_the_trade_itself`: `Account::BankReserve` is the same before and after a buy and a sale within the year.
   - `the_tax_takes_only_the_coins_there_are`.
   - `state_holders_pay_none`: a holding of `HOLDER_TREASURY` and a `state_owned` facility add nothing to any taxed base.
@@ -570,7 +573,7 @@ Each was checked against the design, earlier decisions, the reports and the code
 6. **Settled with 4.** The licence's deposit is a free demand deposit at a private bank of the continent.
 7. **Settled (technical).** `MarketHeated` and `MarketBurst` of a stock market name the continent's node, which the node table has (`level_start(WorldLevel::Continent)`).
 
-## Open for the user (2026-12-22)
+## Questions the user settled on 2026-12-22
 
 1. **A run on a private bank [checked against the two reports 2026-12-22, at the user's request].** This plan's first answer, that a run does not fit the monetarist line, was too wide. What the reports give:
    - **A run on what a bank's own capital carries fits every wing.** The 1933 plan, Simons and Friedman (1948) put lending on shares sold to savers; a failed loan ends in the fall of those shares, with the stock of money unchanged and no rescue (report 1, the sections on full reserve and on the last resort; report 2, the table of game rules). Cochrane (2014, read in full) finds that a claim without a fixed value does not run. The engine has these forms already: a bank's shares fall on the continent's market; fund units are redeemed at their value and paid "as far as coins come in that week" (4a P4), which is a queue in a burst; a time deposit bears its losses in proportion (T4 **[User]**) and cannot leave early (T7); a bank under its capital floor stops lending and is recapitalised at its holders' cost (B1, B2, K3).
@@ -578,7 +581,7 @@ Each was checked against the design, earlier decisions, the reports and the code
    - Under full reserve a run on demand deposits harms no one, since the coins are there. It cannot be the risk the player is to weigh.
 
    **Settled by the user 2026-12-22: way 1b.** The dealing account of Change C may be a private bank's fund (Task 5a). The private demand vault stays as safe as custody, no run on demand deposits is built, and DEC-144, 4a D1 and E1 and U9 stand.
-2. **The player's dividends.** The tax of Task 6a takes realised gains only. Households already pay income tax on their dividends; the player pays none on theirs, as today. Including them is one line: `pay_player(.., TransferKind::Dividend)` adds to `year_gain`.
+2. **The player's dividends: taxed [User 2026-12-22].** They count with the realised gains in the yearly tax of Task 6a, at the rate households pay on theirs.
 
 ## Not in this package
 

@@ -80,11 +80,11 @@ K1("자산 담보 신용은 대출자의 자기자본이나 기한을 정해 맡
 
 **주식 소득세 [사용자 2026-12-22].** 자본시장에서 국가가 거두는 것은 주식 거래에서 생긴 소득에 대한 소득세 하나이고, 국영시설의 거래는 면제입니다. 아래는 이 계획의 해석이며 **[Planner]** 작업 6a에서 만듭니다.
 
-- 소득은 실현 차익입니다. 매도 대금에서 판 주식의 평균 취득가를 뺀 값이고, 공매도는 매도 대금에서 환매 비용을 뺀 값입니다. 같은 해, 같은 국가의 손실은 이익과 상계합니다. 순손실은 다음 해로 넘기지 않습니다. 대주 수수료와 이자는 빼지 않습니다. 회사의 이자를 빼지 않는 것과 같습니다 (DEC-107).
+- 소득은 실현 차익입니다. 매도 대금에서 판 주식의 평균 취득가를 뺀 값이고, 공매도는 매도 대금에서 환매 비용을 뺀 값입니다. 같은 해, 같은 국가의 손실은 이익과 상계합니다. 순손실은 다음 해로 넘기지 않습니다. 대주 수수료와 이자는 빼지 않습니다. 회사의 이자를 빼지 않는 것과 같습니다 (DEC-107). 플레이어가 주식으로 받는 배당도 소득입니다 **[사용자 2026-12-22]**. 공매도한 주식에 대해 플레이어가 내는 배당은 받는 배당의 반대이므로 그해 소득에서 뺍니다.
 - 새 납세자는 플레이어입니다. 시설 주식, 원정대 주식, 은행 주식, 공매도가 대상이고 세율은 `tax.household_permille`입니다. 주식은 개인 보유분이기 때문입니다 (사용자 2026-12-22). 새 설정 키는 없습니다.
 - 연 1회 소득세(`agents/income_tax.rs`) 때 주식의 국가별로 거두며, 귀족을 거치지 않고(`nobles::collect_tax`를 쓰지 않음) 국가(`Account::BankReserve(nation)`)로만 갑니다. 국가가 징수한다는 사용자의 말을 따랐습니다. 그 국가의 거래 계좌에서 먼저 내고 그다음 그 대륙의 동전에서 내며, 있는 만큼만 냅니다. 가계의 규칙과 같습니다.
 - 바뀌지 않는 것: NPC 가계는 받은 돈 전체에 연 소득세를 냅니다. 주식 매도 대금과 배당이 거기 들어 있습니다 (`HouseholdCash::year_income`). 펀드는 스스로 내지 않고 이익이 수익증권 보유자에게 갑니다. 자기 시설의 주식을 상장하거나 되사는 그룹은 자본을 옮기는 것이지 이익을 내는 것이 아닙니다 (DEC-107). 국고는 납세자가 아니고, 국영시설은 거래할 주식이 없습니다 (`commands/securities.rs:68`, `agents/credit_system.rs:413`). 그래서 면제는 지금 코드가 필요 없고, 작업 6a의 테스트로 고정합니다.
-- 여기서 과세하지 않고 이름만 적는 것: 플레이어의 배당 (아래 사용자 결정 사항), 펀드 수익증권의 차익.
+- 여기서 과세하지 않고 이름만 적는 것: 펀드 수익증권의 차익. 그리고 주식 소득이 아닌 이표와 지대.
 
 다른 경로는 위반이 없습니다.
 
@@ -419,12 +419,12 @@ S3가 말하지 않는 곳의 규칙 **[Planner]**:
 
 **파일:**
 - 생성: `src/agents/share_income.rs` (그리고 `src/agents/mod.rs`의 `mod` 줄)
-- 수정: `src/agents/income_tax.rs` (`execute`), 플레이어의 매수·매도·공매도·환매·상각·주식 수 변경 경로 (`src/commands/securities.rs`, `src/agents/shorts.rs`, `src/agents/share_capital/`, `src/agents/ventures.rs`, `src/agents/private_banks/shares.rs`), `src/views.rs`
+- 수정: `src/agents/income_tax.rs` (`execute`), 플레이어의 매수·매도·공매도·환매·상각·주식 수 변경 경로 (`src/commands/securities.rs`, `src/agents/shorts.rs`, `src/agents/share_capital/`, `src/agents/ventures.rs`, `src/agents/private_banks/shares.rs`), `src/views.rs`, `src/agents/private_banks/deposits.rs` (`pay_player`)
 - 테스트: `tests/stock_market.rs`, `tests/serde_roundtrip.rs`
 
 **인터페이스:**
 - 쓰는 것: `player_account_in` (작업 5a), `seller`가 있는 `ShortTable` (작업 6).
-- 내놓는 것: `ShareIncome`, 새 저장 섹션 `agents.share_income` 버전 1. 플레이어의 보유 하나에 행 하나(`kind`, `asset`, `cost`)와 국가별 `year_gain`.
+- 내놓는 것: `ShareIncome`, 새 저장 섹션 `agents.share_income` 버전 1. 플레이어의 보유 하나에 행 하나(`kind`, `asset`, `cost`)와 국가별 `year_income`.
 
 ```rust
 /// A holding of the player's that has a cost: shares held, or shares sold short.
@@ -433,12 +433,12 @@ pub enum Holding { Facility(i32), Venture(i32), Bank(i32), ShortFacility(i32), S
 impl ShareIncome {
     /// Adds `coins` to the cost of a holding (for a short: to the proceeds of its sale).
     pub fn opened(&mut self, held: Holding, coins: i64);
-    /// Closes `part` of `whole` of a holding for `coins` and adds the gain to `year_gain[nation]`:
+    /// Closes `part` of `whole` of a holding for `coins` and adds the gain to `year_income[nation]`:
     /// coins less the cost of that part (for a short: the proceeds of that part less coins).
     pub fn closed(&mut self, held: Holding, part: i64, whole: i64, coins: i64, nation: i32) -> i64;
 }
 
-/// The year's tax on the player's share income in `nation`; clears its `year_gain`. Returns what was paid.
+/// The year's tax on the player's share income in `nation`; clears its `year_income`. Returns what was paid.
 pub(crate) fn collect_share_income(world: &mut WorldState, r: Refs, config: &SimulationConfig, nation: i32) -> i64;
 ```
 
@@ -446,13 +446,16 @@ pub(crate) fn collect_share_income(world: &mut WorldState, r: Refs, config: &Sim
 
 - 플레이어가 동전을 내고 주식을 받는 모든 경로가 `opened`를 부릅니다 (매수, 유상증자, 신주인수권 행사). 동전을 받고 주식을 내놓는 모든 경로가 `closed`를 부릅니다 (매도, 그룹의 자사주 매입, 잔여재산이 나오는 상각, 4a K9a). 주식 수 변경(4a K7)은 취득가를 그대로 둡니다. 단주를 동전으로 정산하면 그 부분의 `closed`입니다.
 - 국가는 시설의 국가, 원정대는 출항 항구의 국가, 은행은 그 은행의 국가입니다.
-- `collect_share_income`은 연 소득세 때 모든 국가에 대해 돕니다. `year_gain[nation]`이 양수면 그 `tax.household_permille`을 `TransferKind::Tax`로 `Account::BankReserve(nation)`에 냅니다. 그 국가의 거래 계좌에서 먼저, 그다음 그 대륙의 동전에서, 있는 만큼만 냅니다. 그 뒤 `year_gain[nation] = 0`.
+- `pay_player`는 종류가 `TransferKind::Dividend`일 때 지급한 금액을 `year_income[nation]`에 더합니다. 거래 계좌가 무엇이든 (펀드여도) 같습니다. `pay_for_short`는 플레이어가 배당으로 낸 금액을 거기서 뺍니다. 이표, 지대, 잔여재산은 여기서 더하지 않습니다. 잔여재산은 상각의 `closed`로 들어갑니다.
+- `collect_share_income`은 연 소득세 때 모든 국가에 대해 돕니다. `year_income[nation]`이 양수면 그 `tax.household_permille`을 `TransferKind::Tax`로 `Account::BankReserve(nation)`에 냅니다. 그 국가의 거래 계좌에서 먼저, 그다음 그 대륙의 동전에서, 있는 만큼만 냅니다. 그 뒤 `year_income[nation] = 0`.
 - 뷰는 국가별로 올해 지금까지의 차익과 그에 따른 세금을 줍니다.
 
 - [ ] **1단계: 실패하는 테스트:**
-  - `gain_on_a_sale_is_taxed_at_the_year_end`: 플레이어가 10주를 1,000에 사고 4주를 600에 팝니다. `year_gain[nation]`은 200입니다. 연 소득세 때 `Account::BankReserve(nation)`이 `tax_household.mul_int(200)`만큼 늘고, 어느 귀족 계정도 변하지 않으며, `year_gain[nation]`은 0이 됩니다. `assert_conserved`.
+  - `gain_on_a_sale_is_taxed_at_the_year_end`: 플레이어가 10주를 1,000에 사고 4주를 600에 팝니다. `year_income[nation]`은 200입니다. 연 소득세 때 `Account::BankReserve(nation)`이 `tax_household.mul_int(200)`만큼 늘고, 어느 귀족 계정도 변하지 않으며, `year_income[nation]`은 0이 됩니다. `assert_conserved`.
   - `a_loss_offsets_a_gain_of_the_same_year_and_nation`, `a_net_loss_pays_nothing_and_is_not_carried`.
   - `a_short_bought_back_lower_is_a_gain`: 900에 팔고 700에 되사면 차익 200.
+  - `a_dividend_received_is_taxed_with_the_gains`: 같은 국가, 같은 해에 배당 300과 차익 200이 있으면 `year_income[nation]`은 500이고 세금은 `tax_household.mul_int(500)`입니다. 같은 해의 이표와 지대는 더해지지 않습니다.
+  - `a_dividend_paid_on_a_short_lowers_it`.
   - `nothing_reaches_the_state_at_the_trade_itself`: 같은 해 안의 매수와 매도 전후로 `Account::BankReserve`가 같습니다.
   - `the_tax_takes_only_the_coins_there_are`.
   - `state_holders_pay_none`: `HOLDER_TREASURY`의 보유분과 `state_owned` 시설은 어떤 과세 기준에도 더해지지 않습니다.
@@ -569,7 +572,7 @@ pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
 6. **4번과 함께 정리됨.** 면허 예금은 그 대륙 민간은행의 자유 요구불예금입니다.
 7. **정리됨 (기술 사항).** 주식시장의 `MarketHeated`와 `MarketBurst`는 대륙 노드를 가리킵니다. 노드 표에 대륙 노드가 있습니다 (`level_start(WorldLevel::Continent)`).
 
-## 사용자 결정 사항 (2026-12-22)
+## 사용자가 2026-12-22에 정한 질문
 
 1. **민간은행의 뱅크런 [사용자 요청으로 2026-12-22 두 보고서와 대조].** 이 계획의 처음 답("뱅크런은 통화주의 계보에 맞지 않는다")은 너무 넓었습니다. 보고서에서 나오는 것은 이렇습니다.
    - **은행 자기자본이 지는 쪽의 런은 모든 분파에 맞습니다.** 1933년 안, Simons, Friedman(1948)은 대출을 저축자에게 판 지분 위에 올렸습니다. 대출이 부도나면 그 지분 값이 떨어지는 것으로 끝나고, 화폐량은 그대로이며 구제는 없습니다 (보고서 1의 전액 준비와 최종대부자 절, 보고서 2의 게임 규칙 표). Cochrane(2014, 원문)은 고정 가치를 약속하지 않는 청구권에는 런이 생기지 않는다고 봅니다. 엔진에는 이 형태들이 이미 있습니다. 은행 주식은 대륙 시장에서 값이 떨어집니다. 펀드 수익증권은 그때의 가치로 상환하되 "그 주에 들어온 동전만큼만" 지급하므로 (4a P4) 붕괴 때는 줄이 생깁니다. 정기예금은 손실을 비례해 부담하고 (T4 **[User]**) 중도 해지가 없습니다 (T7). 자본 하한 아래로 내려간 은행은 대출을 멈추고 보유자의 손실로 재자본화됩니다 (B1, B2, K3).
@@ -577,7 +580,7 @@ pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
    - 전액 준비에서는 요구불예금에 런이 나도 아무도 손해 보지 않습니다. 주화가 거기 있기 때문입니다. 그러니 이것은 플레이어가 저울질할 위험이 될 수 없습니다.
 
    **사용자가 정함 2026-12-22: 1b.** 변경 C의 거래 계좌로 민간은행의 펀드를 고를 수 있습니다 (작업 5a). 민간은행 요구불 금고는 계속 국립 보관 계정만큼 안전하고, 요구불예금의 뱅크런은 만들지 않으며, DEC-144, 4a D1·E1, U9는 그대로입니다.
-2. **플레이어의 배당.** 작업 6a의 세금은 실현 차익만 거둡니다. 가계는 이미 배당에 소득세를 내지만 플레이어는 지금처럼 내지 않습니다. 넣으려면 한 줄입니다: `pay_player(.., TransferKind::Dividend)`가 `year_gain`에 더합니다.
+2. **플레이어의 배당: 과세 [사용자 2026-12-22].** 작업 6a의 연 소득세에서 실현 차익과 함께 셉니다. 세율은 가계가 배당에 내는 것과 같습니다.
 
 ## 이 패키지에 없는 것
 

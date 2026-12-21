@@ -1,6 +1,7 @@
 //! Plan 4b Task 1: metal by nation, the k% path and the yearly mint (spec M1–M5, K1–K4, C1–C7,
 //! R3). The shipped map has one nation per continent; the cases it cannot show (several nations,
 //! a continent without one, odd rooms) run on the `Coinage` component alone.
+use crate::coinage_ledger;
 use crate::common;
 
 use common::build_sample;
@@ -99,21 +100,6 @@ fn path_starts_at_the_seeded_supply_not_the_config_value() {
     assert_eq!(path, &currency.coin_supply);
     let configured = sim.context().services.database.config.initial_coin_supply;
     assert!(path.iter().any(|&t| t != configured));
-}
-
-#[test]
-fn target_steps_by_k_each_year() {
-    let mut sim = world();
-    let k = rules(&sim).k_permille;
-    let start = sim.world().get::<Coinage>().path_target.clone();
-    run_through(&mut sim, FIRST_MINT - 1);
-    assert_eq!(sim.world().get::<Coinage>().path_target, start);
-    run_through(&mut sim, FIRST_MINT);
-    let year1: Vec<i64> = start.iter().map(|&t| stepped(t, k)).collect();
-    assert_eq!(sim.world().get::<Coinage>().path_target, year1);
-    run_through(&mut sim, 2 * FIRST_MINT);
-    let year2: Vec<i64> = year1.iter().map(|&t| stepped(t, k)).collect();
-    assert_eq!(sim.world().get::<Coinage>().path_target, year2);
 }
 
 #[test]
@@ -328,14 +314,40 @@ fn refill_with_empty_wallets_takes_nothing() {
         .expect("a refill with nothing to spend does not fail");
 }
 
+/// Also checks the k% path steps and, at the first mint, the coin ledger of `coinage_ledger`:
+/// they need the same world, so it is stepped once.
 #[test]
 fn coins_are_conserved_and_saved() {
     let mut sim = world();
+    let k = rules(&sim).k_permille;
+    let before = sim.world().get::<Coinage>().clone();
+    let mut path = before.path_target.clone();
     for _ in 0..5 * 52 {
-        sim.step().expect("step");
+        let events = sim.step().expect("step").events;
         common::assert_conserved(&sim, "coinage");
         assert_on_or_under_path(&sim, "coinage");
+        target_steps_by_k_each_year(&sim, k, &mut path);
+        if sim.turn() == FIRST_MINT + 1 {
+            coinage_ledger::check_first_mint(&sim, &minted(&events), &before);
+        }
     }
     assert_metal_identity(&sim, "five years");
     common::assert_saved_and_loaded(&sim);
+}
+
+/// The path target holds through each year and steps by k at each new year (turns 52 and 104
+/// are checked; `path` carries the expected target).
+fn target_steps_by_k_each_year(sim: &Simulation, k: i64, path: &mut Vec<i64>) {
+    let turn = sim.turn();
+    if turn == FIRST_MINT + 1 || turn == 2 * FIRST_MINT + 1 {
+        *path = path.iter().map(|&t| stepped(t, k)).collect();
+    }
+    if turn <= 2 * FIRST_MINT + 1 {
+        assert_eq!(
+            sim.world().get::<Coinage>().path_target,
+            *path,
+            "target_steps_by_k_each_year: after turn {}",
+            turn - 1
+        );
+    }
 }

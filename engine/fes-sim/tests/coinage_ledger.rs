@@ -6,7 +6,7 @@ use common::coinage::{assert_ledger_matches_supply, nations_of};
 use fes_core::Fx;
 use fes_sim::economy::coinage::{coin_value, Coinage, CoinageRules, NO_ISSUER};
 use fes_sim::economy::coinage_system::NationMinted;
-use fes_sim::{SimEventRecord, Simulation};
+use fes_sim::Simulation;
 
 const FIRST_MINT: i32 = 52;
 
@@ -17,23 +17,6 @@ fn rules() -> CoinageRules {
         bullion_years_permille: 1500,
         fineness: 1000,
     }
-}
-
-fn after_first_mint() -> (Simulation, Vec<NationMinted>, Coinage) {
-    let mut sim = build_sample(&[]);
-    let before = sim.world().get::<Coinage>().clone();
-    let mut events = Vec::new();
-    while sim.turn() <= FIRST_MINT {
-        events = sim.step().expect("step").events;
-    }
-    let mints = events
-        .iter()
-        .filter_map(|e| match e {
-            SimEventRecord::NationMinted(m) => Some(*m),
-            _ => None,
-        })
-        .collect();
-    (sim, mints, before)
 }
 
 #[test]
@@ -66,10 +49,25 @@ fn nationless_continent_is_booked_to_issuer_minus_one() {
     assert_eq!(c.path_target, vec![400, 900]);
 }
 
-#[test]
-fn minted_coins_are_booked_to_their_issuer() {
-    let (sim, mints, before) = after_first_mint();
-    assert!(!mints.is_empty());
+/// The ledger right after the first mint (turn 52). The checks run inside
+/// `coinage_mint::coins_are_conserved_and_saved`, which steps the same world, so the year is
+/// stepped once for both files. `before` is the ledger at turn 0, `mints` the events of turn 52.
+pub(crate) fn check_first_mint(sim: &Simulation, mints: &[NationMinted], before: &Coinage) {
+    minted_coins_are_booked_to_their_issuer(sim, mints, before);
+    every_row_has_the_standard_fineness(sim);
+    every_coin_is_worth_one_unit(sim);
+    ledger_is_saved_and_loaded(sim);
+}
+
+fn minted_coins_are_booked_to_their_issuer(
+    sim: &Simulation,
+    mints: &[NationMinted],
+    before: &Coinage,
+) {
+    assert!(
+        !mints.is_empty(),
+        "minted_coins_are_booked_to_their_issuer: no mint at turn {FIRST_MINT}"
+    );
     let after = sim.world().get::<Coinage>();
     let row = |c: &Coinage, continent: i32, issuer: i32| {
         c.rows(continent)
@@ -77,18 +75,20 @@ fn minted_coins_are_booked_to_their_issuer() {
             .map(|(_, _, coins)| coins)
             .sum::<i64>()
     };
-    for m in &mints {
+    for m in mints {
         assert_eq!(
             row(after, m.continent, m.nation),
-            row(&before, m.continent, m.nation) + m.coins
+            row(before, m.continent, m.nation) + m.coins,
+            "minted_coins_are_booked_to_their_issuer: {m:?}"
         );
     }
-    assert_ledger_matches_supply(&sim, "after the first mint");
+    assert_ledger_matches_supply(
+        sim,
+        "minted_coins_are_booked_to_their_issuer: after the first mint",
+    );
 }
 
-#[test]
-fn every_row_has_the_standard_fineness() {
-    let (sim, _, _) = after_first_mint();
+fn every_row_has_the_standard_fineness(sim: &Simulation) {
     let standard = sim
         .context()
         .services
@@ -97,36 +97,40 @@ fn every_row_has_the_standard_fineness() {
         .currency_standard_fineness_permille;
     let c = sim.world().get::<Coinage>();
     for continent in 0..c.path_target.len() as i32 {
-        assert!(c.rows(continent).all(|(_, f, _)| f == standard));
+        assert!(
+            c.rows(continent).all(|(_, f, _)| f == standard),
+            "every_row_has_the_standard_fineness: continent {continent}"
+        );
     }
 }
 
-#[test]
-fn every_coin_is_worth_one_unit() {
-    let (sim, _, _) = after_first_mint();
+fn every_coin_is_worth_one_unit(sim: &Simulation) {
     let c = sim.world().get::<Coinage>();
     for continent in 0..c.path_target.len() as i32 {
         for (issuer, fineness, _) in c.rows(continent) {
-            assert_eq!(coin_value(issuer, fineness), Fx::ONE);
+            assert_eq!(
+                coin_value(issuer, fineness),
+                Fx::ONE,
+                "every_coin_is_worth_one_unit: continent {continent}, issuer {issuer}"
+            );
         }
     }
 }
 
-#[test]
-fn ledger_is_saved_and_loaded() {
-    let (sim, _, _) = after_first_mint();
+fn ledger_is_saved_and_loaded(sim: &Simulation) {
     let services = &sim.context().services;
     let loaded = Simulation::load(
         (*services.database).clone(),
         (*services.map).clone(),
         &sim.save(),
     )
-    .expect("load");
+    .expect("ledger_is_saved_and_loaded: load");
     assert_eq!(
         loaded.world().get::<Coinage>(),
-        sim.world().get::<Coinage>()
+        sim.world().get::<Coinage>(),
+        "ledger_is_saved_and_loaded"
     );
-    common::assert_saved_and_loaded(&sim);
+    common::assert_saved_and_loaded(sim);
 }
 
 #[test]

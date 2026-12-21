@@ -569,6 +569,9 @@ impl Investor<'_> {
                 .map(|l| i64::from(l.quantity) * self.price_of(node, l.good.0))
                 .sum()
         };
+        // A new facility's run at the recipe as written: its inputs' lowest grade caps the output.
+        let cap = recipe.inputs.iter().map(|l| l.good.grade()).min();
+        let cap = cap.unwrap_or(QualityGrade::Best);
         let mut output = 0i64;
         let mut gap = 0i64;
         for line in &recipe.outputs {
@@ -578,7 +581,7 @@ impl Investor<'_> {
                 .quantity
                 .wrapping_mul(markets.good_base_price[line.good.0 as usize]);
             output -= config.facility_output_wage.mul_int(i64::from(base));
-            if line.good.grade() < QualityGrade::Best {
+            if line.good.grade() < cap {
                 let moved = config
                     .facility_aided_grade_up
                     .mul_int(i64::from(line.quantity));

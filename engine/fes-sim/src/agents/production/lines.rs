@@ -88,22 +88,59 @@ impl Lines {
         self.input_cells[k].iter().copied()
     }
 
+    /// Where line `k`'s output of `target` lands: no output is of a higher grade than `lowest`,
+    /// the lowest grade of the required inputs used (aid redesign 5.2).
+    pub fn capped(&self, k: usize, target: OutputMarket, lowest: QualityGrade) -> OutputMarket {
+        if GoodId(target.0).grade() <= lowest {
+            return target;
+        }
+        self.output_grades
+            .get(k)
+            .map_or(target, |grades| grades[lowest as usize])
+    }
+
+    /// The lowest grade facility `f`'s required inputs are written in: the cap of a run that
+    /// finds every input in its recipe grade.
+    pub fn recipe_cap(&self, f: usize) -> QualityGrade {
+        (self.start[f]..self.start[f + 1])
+            .filter(|&k| self.is_input[k] == INPUT_LINE)
+            .map(|k| GoodId(self.good[k]).grade())
+            .min()
+            .unwrap_or(QualityGrade::Best)
+    }
+
     /// What facility `f`'s aid adds at `output` and the cells' list `price`s: its aided worth less
-    /// its unaided worth. A quantity aid restores the unaided cut; a quality aid moves its share
-    /// one grade up. The one rule production, requests and the opening forecast decide by.
-    pub fn aid_gain(&self, f: usize, output: Fx, price: &[i32], terms: AidTerms) -> i64 {
-        let price = |cell: i32| i64::from(price[cell as usize]);
+    /// its unaided worth, both where the output lands under the input-grade cap `lowest`. A
+    /// quantity aid restores the unaided cut; a quality aid moves its share one grade up, which
+    /// adds nothing when the cap brings it back down. The one rule production, requests and the
+    /// opening forecast decide by.
+    pub fn aid_gain(
+        &self,
+        f: usize,
+        output: Fx,
+        price: &[i32],
+        terms: AidTerms,
+        lowest: QualityGrade,
+    ) -> i64 {
+        let worth = |k: usize, good: i32, cell: i32, units: i64| {
+            let (_, cell, _, _) = self.capped(k, (good, cell, -1, 0), lowest);
+            if cell < 0 {
+                return 0;
+            }
+            units.saturating_mul(i64::from(price[cell as usize]))
+        };
         (self.start[f]..self.start[f + 1])
             .filter(|&k| self.is_input[k] == 0 && self.cell[k] >= 0)
             .map(|k| {
                 let units = Fx::mul_int_raw(i64::from(self.quantity[k]), output.raw());
                 let units = Fx::from_raw(self.output_mul[k]).mul_int(units);
+                let normal = |units: i64| worth(k, self.good[k], self.cell[k], units);
                 match self.aid_kind[k] {
-                    AID_QUANTITY => (units - terms.unaided_output.mul_int(units))
-                        .saturating_mul(price(self.cell[k])),
+                    AID_QUANTITY => normal(units - terms.unaided_output.mul_int(units)),
                     AID_QUALITY if self.up_cell[k] >= 0 => {
                         let moved = terms.aided_grade_up.mul_int(units).min(units);
-                        moved.saturating_mul(price(self.up_cell[k]) - price(self.cell[k]))
+                        worth(k, self.up_good[k], self.up_cell[k], moved)
+                            .saturating_sub(normal(moved))
                     }
                     _ => 0,
                 }

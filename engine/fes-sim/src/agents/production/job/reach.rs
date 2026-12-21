@@ -2,6 +2,7 @@
 use super::{ProductionJob, Spend};
 #[cfg(feature = "testing")]
 use crate::stats::Account;
+use fes_core::GoodId;
 
 impl ProductionJob<'_> {
     /// Units of line `k` on offer in its own cell and the markets above it, which a facility may
@@ -47,7 +48,7 @@ impl ProductionJob<'_> {
         mut seen: impl FnMut(usize),
     ) -> Option<Spend> {
         let (mut reach, mut left, mut spend) = (0, need, Spend::default());
-        for (_, cell, haul) in self.lines.inputs(k) {
+        for (good, cell, haul) in self.lines.inputs(k) {
             if left == 0 {
                 break;
             }
@@ -58,6 +59,7 @@ impl ProductionJob<'_> {
             if units > 0 {
                 spend.pay += (units - owned.min(units)) * i64::from(self.markets.price[cell]);
                 spend.haul += units * i64::from(haul);
+                spend.lowest = spend.lowest.min(GoodId(good).grade());
                 left -= units;
             }
         }
@@ -76,25 +78,27 @@ impl ProductionJob<'_> {
     #[cfg(feature = "testing")]
     fn spend_on(&self, f: usize, k: usize, need: i64) -> Spend {
         let mut spend = Spend::default();
-        self.draw(f, k, need, |cell, units, haul| {
+        self.draw(f, k, need, |good, cell, units, haul| {
             let owned = i64::from(self.markets.owned_by(cell, Account::Facility(f as i32)));
             spend.pay += (units - owned.min(units)) * i64::from(self.markets.price[cell]);
             spend.haul += units * i64::from(haul);
+            spend.lowest = spend.lowest.min(GoodId(good).grade());
         });
         spend
     }
 
-    /// Splits `need` units over line `k`'s cells in buying order, calling `each(cell, units, haul)`.
+    /// Splits `need` units over line `k`'s cells in buying order, calling
+    /// `each(good, cell, units, haul)`.
     #[cfg(feature = "testing")]
-    fn draw(&self, f: usize, k: usize, need: i64, mut each: impl FnMut(usize, i64, i32)) {
+    fn draw(&self, f: usize, k: usize, need: i64, mut each: impl FnMut(i32, usize, i64, i32)) {
         let mut left = need;
-        for (_, c, haul) in self.lines.inputs(k) {
+        for (good, c, haul) in self.lines.inputs(k) {
             if left == 0 {
                 return;
             }
             let units = left.min(self.available(f, c));
             if units > 0 {
-                each(c, units, haul);
+                each(good, c, units, haul);
                 left -= units;
             }
         }

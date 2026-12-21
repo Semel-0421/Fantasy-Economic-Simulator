@@ -12,7 +12,7 @@ use crate::economy::MarketStore;
 use crate::probe::{Counter, Probe, Sampled};
 use crate::stats::production_accounts::{Observation, ProductionClass};
 use crate::stats::{Account, Accrual, Journal, Record, TransferKind};
-use fes_core::{DetRandom, Fx, QualityGrade, SimDetail};
+use fes_core::{DetRandom, Fx, GoodId, QualityGrade, SimDetail};
 use std::collections::BTreeMap;
 
 /// C# `BillHolders.Bank`.
@@ -55,10 +55,22 @@ impl JobParams {
 
 /// What a facility's purchases cost: coins to the market's traders, and the road's per-unit charge
 /// for units bought from a market above its node (economy-flow 12.4).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Spend {
     pay: i64,
     haul: i64,
+    /// The lowest grade taken, from the store or the reach: the outputs' cap.
+    lowest: QualityGrade,
+}
+
+impl Default for Spend {
+    fn default() -> Self {
+        Self {
+            pay: 0,
+            haul: 0,
+            lowest: QualityGrade::Best,
+        }
+    }
 }
 
 impl Spend {
@@ -71,6 +83,7 @@ impl std::ops::AddAssign for Spend {
     fn add_assign(&mut self, other: Spend) {
         self.pay += other.pay;
         self.haul += other.haul;
+        self.lowest = self.lowest.min(other.lowest);
     }
 }
 
@@ -334,7 +347,7 @@ impl ProductionJob<'_> {
         if spend.total() > self.facility_cash[f] {
             return;
         }
-        let aided = self.try_aids(f, output, spend.total());
+        let aided = self.try_aids(f, output, spend);
         let week = self.week_with_room(f, output, aided);
         sampled.stop("production/job/facility_sampled/inputs_aids_room", mark);
         if let Some(week) = week {
@@ -524,6 +537,20 @@ impl ProductionJob<'_> {
         need - held.min(need)
     }
 
+    /// The lowest grade the store gives line `k` toward `output`, as `use_stored_input` takes it.
+    fn stored_grade(&self, f: usize, k: usize, output: Fx) -> QualityGrade {
+        let mut left = self.units(k, output);
+        let mut lowest = QualityGrade::Best;
+        for good in input_grades(self.lines.good[k]) {
+            let taken = left.min(self.store.held(f, good));
+            if taken > 0 {
+                lowest = lowest.min(GoodId(good).grade());
+                left -= taken;
+            }
+        }
+        lowest
+    }
+
     fn eligible_owner(&self, f: usize, owner: Account) -> bool {
         let home = self.continent[self.facility_node[f] as usize];
         if let Account::Player(coin) = owner {
@@ -584,6 +611,7 @@ impl ProductionJob<'_> {
             if self.lines.is_input[k] == AID_LINE {
                 continue;
             }
+            cost.lowest = cost.lowest.min(self.stored_grade(f, k, output));
             let need = self.market_need(f, k, output);
             if need == 0 {
                 continue;
@@ -623,7 +651,7 @@ impl ProductionJob<'_> {
 
     /// Whether the facility buys its aid this week; a short aid is bid for when buying it would
     /// pay (aid redesign 5.2).
-    fn try_aids(&mut self, f: usize, output: Fx, spend: i64) -> bool {
+    fn try_aids(&mut self, f: usize, output: Fx, spend: Spend) -> bool {
         let Some(k) = self
             .input_range(f)
             .find(|&k| self.lines.is_input[k] == AID_LINE)
@@ -647,7 +675,7 @@ impl ProductionJob<'_> {
 
     /// A short aid is bid for when it would pay at its own cell's price; the player's facilities
     /// keep the earlier limit of an aid worth less than their output.
-    fn may_bid_for_aid(&self, f: usize, k: usize, output: Fx, spend: i64, need: i64) -> bool {
+    fn may_bid_for_aid(&self, f: usize, k: usize, output: Fx, spend: Spend, need: i64) -> bool {
         let cell = self.lines.cell[k];
         if cell < 0 {
             return false;
@@ -665,18 +693,18 @@ impl ProductionJob<'_> {
             .sum()
     }
 
-    /// The aid is bought when what it adds is worth more than its `cost` this week and the cash
-    /// covers the inputs' `spend` and the aid. The player's facilities buy whenever they can.
-    fn aid_pays(&self, f: usize, output: Fx, spend: i64, cost: i64) -> bool {
+    /// The aid is bought when what it adds under the inputs' grade cap is worth more than its
+    /// `cost` this week and the cash covers the inputs' `spend` and the aid. The player's
+    /// facilities buy whenever they can.
+    fn aid_pays(&self, f: usize, output: Fx, spend: Spend, cost: i64) -> bool {
         let affordable = spend
+            .total()
             .checked_add(cost)
             .is_some_and(|total| total <= self.facility_cash[f]);
+        let (price, terms) = (&self.markets.price, self.p.aid_terms());
         affordable
             && (self.facility_owner[f] == OWNER_PLAYER
-                || self
-                    .lines
-                    .aid_gain(f, output, &self.markets.price, self.p.aid_terms())
-                    > cost)
+                || self.lines.aid_gain(f, output, price, terms, spend.lowest) > cost)
     }
 
     fn make_goods(

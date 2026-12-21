@@ -67,7 +67,7 @@
 | `economy/currency.rs` | `update_rates`가 통화 신뢰를 받는다 (S3b, S4) |
 | `agents/credit_system.rs`, `agents/money_ledger.rs` | 국채 가산 금리 (V5)와 그 경감 (E7); 경로 목표를 기준으로 하는 목표와 한도 (T1); 비상 지출을 위한 국채 매각 (X3) |
 | `engine/fes-sim/src/economy/national_credibility.rs` (신규) | 집단의 보관 예금 옮기기, 주별 집계, 연간 수치 (E2–E8) |
-| `agents/banks.rs`, `agents/private_banks/term.rs` | 보유자별 보관 청구권과 그 검사; T8 앞의 옮기기; 국가별 손실 집계 (5.1b) |
+| `agents/banks.rs`, `agents/private_banks/term.rs`, `agents/bond_desk.rs`, `agents/bank_npc.rs`, `stats/bond_evidence.rs`, `tests/common/banks.rs` | 보유자별 보관 청구권과 그 검사; T8 앞의 옮기기; 국가별 손실 집계 (5.1b) |
 | `agents/finance_system.rs` | 공표하는 통화 총량에서 비축을 뺀다 (H1) |
 | `stats/account.rs`, `stats/save.rs`, `stats/save/validation.rs` | 계정 종류 두 개 |
 | `stats/news.rs`, `news_hook.rs`, `news_save.rs`, `web/src/sim/types.ts` | 기사 종류 여섯 개 (N1, N2) |
@@ -128,6 +128,7 @@ pub struct Credibility {
     pub year_end_excess: Vec<i64>, pub year_end_target: Vec<i64>, pub year_end_debt_ratio: Vec<i64>, // 연말 기록
     pub remint_gain: Vec<i64>, pub recoin_metal: Vec<i64>,   // 누적, 통계용
     pub national: Vec<i64>, pub custody_share: Vec<i64>,     // 5.1b, 작업 1A: 국가 신뢰도(E5)와 그해의 보관 비중(E3)
+    pub last_net_yield: Vec<i64>, pub last_loss_rate: Vec<i64>,   // 그 보관 비중을 정할 때 쓴 값(E3); 작업 6이 보여 준다
     pub entrusted_sum: Vec<i64>, pub entrusted_weeks: Vec<i32>, pub term_written_off: Vec<i64>, pub term_principal_sum: Vec<i64>,   // 그해 합계, 새해에 지운다; 작업 1A가 6절의 합계를 옆에 더한다
     // 대륙별
     pub standard_issuer: Vec<i32>, pub standard_fineness: Vec<i32>,
@@ -152,6 +153,8 @@ pub ledger_hoarded: Vec<i64>   // 원장 행별; 유통 = ledger_coins − ledge
 ### 작업 0: 기준을 확정하고 기준선을 기록한다
 
 > **[사용자 12-14]** 패키지 C1. 작업 1, 2와 함께 한다. 3단계는 예제를 넓히되 아무것도 돌리지 않는다. 마일스톤 M2가 병합한 트리에서 돌린 보고서가 기준선이다.
+>
+> **[기획자 12-22]** 작업 1A도 이 패키지에서, 작업 1 다음에 만든다 (실행 파일, C1).
 
 **목표:** 이 계획이 시작하는 정확한 커밋과 그 시점의 각 국가의 화폐와 예산 상태를 알아 둔다. 기준 커밋, 기준선 실패 목록, 기준선 보고서(4c가 더하는 항목의 열은 0으로 둔다)가 기록되면 끝난다.
 
@@ -163,7 +166,7 @@ pub ledger_hoarded: Vec<i64>   // 원장 행별; 유통 = ledger_coins − ledge
 - 제공: `coinage_report`가 국가·연도별로 다음을 추가로 출력한다. 연말 지갑 초과분, 국채 ÷ 한도, 연속 적자 연도 수(예제 안에서 기존 상태로 계산). 작업 6에서 추가하는 열은 지금은 0을 출력한다.
 
 - [ ] **1단계:** 플랜 4m이 끝나는 커밋을 기획자와 확인한다. 브랜치 `claude/plan4c-impl`(Codex가 만들면 `codex/`)을 만들고 커밋 id를 `baseline.md` 맨 위에 적는다.
-- [ ] **2단계:** 그 커밋에서 다음을 확인해 `baseline.md`에 적는다. `agents/credit_system.rs`의 `state_room`과 `service_bond`; `agents/money_ledger.rs`의 `state_excess`; `economy/currency.rs`의 `update_rates`; `agents/finance_system.rs`의 `MoneyTotals::recompute`; 가계의 보유 주 수 규칙(`bond_keep_weeks`); `stats/news.rs`의 `Article`과 `ArticleKind`; 4b의 `Coinage`, `CoinageSystem`, `coin_value`; 4m의 `offer_bullion_lots`, `withdraw_bullion_lots`, `consign_sovereign`, `Coinage::sale_proceeds`, `treasure::offer`, `treasure::take_back`, `purchases_suspended`. 하나라도 없으면 멈추고 기획자에게 보고한다. 4m의 `quote_open_where`, `settle_sovereign_sales`, `nation_sale_paid`, `pin_production`, `stage_output`, `Coinage::offered`의 비춤 규칙도 확인한다. 4m의 매물 내놓기와 거두기는 컨텍스트(`&mut SimContext`)를 받으며, 4m의 주권 체결 대기열은 턴과 턴 사이에 비어 있고 저장하지 않는다. 작업 1A를 위해서도 확인한다: `BankState::validate_custody`와 `BankState`의 섹션 버전; `agents/bond_desk.rs`의 `depositors`와 `group_buys`; `agents/private_banks/term.rs`의 `npc_deposits`, `lose`, `advertised_rate`, `best_bank`, `TermDeposits::held`; `LoanTable`과 `NpcLoanTable`; 주식시장 패키지가 플레이어의 보관 예금을 어떻게 남겼는지(`MAIN_NATIONAL`).
+- [ ] **2단계:** 그 커밋에서 다음을 확인해 `baseline.md`에 적는다. `agents/credit_system.rs`의 `state_room`과 `service_bond`; `agents/money_ledger.rs`의 `state_excess`; `economy/currency.rs`의 `update_rates`; `agents/finance_system.rs`의 `MoneyTotals::recompute`; 가계의 보유 주 수 규칙(`bond_keep_weeks`); `stats/news.rs`의 `Article`과 `ArticleKind`; 4b의 `Coinage`, `CoinageSystem`, `coin_value`; 4m의 `offer_bullion_lots`, `withdraw_bullion_lots`, `consign_sovereign`, `Coinage::sale_proceeds`, `treasure::offer`, `treasure::take_back`, `purchases_suspended`. 하나라도 없으면 멈추고 기획자에게 보고한다. 4m의 `quote_open_where`, `settle_sovereign_sales`, `nation_sale_paid`, `pin_production`, `stage_output`, `Coinage::offered`의 비춤 규칙도 확인한다. 4m의 매물 내놓기와 거두기는 컨텍스트(`&mut SimContext`)를 받으며, 4m의 주권 체결 대기열은 턴과 턴 사이에 비어 있고 저장하지 않는다. 작업 1A를 위해서도 확인한다: `BankState::validate_custody`와 `BankState`의 섹션 버전; `agents/bond_desk.rs`의 `depositors`와 `group_buys`; `agents/private_banks/term.rs`의 `npc_deposits`, `lose`, `advertised_rate`, `best_bank`, `TermDeposits::held`; `LoanTable`과 `NpcLoanTable`; 주식시장 패키지가 플레이어의 보관 예금을 어떻게 남겼는지(`MAIN_NATIONAL`). 작업 1A를 위해 더 확인할 것: `agents/bond_desk.rs`의 `group_buys`(지금은 비공개); `npc_deposits`의 이른 반환; `agents/banks.rs`의 `validate_custody`와 `write`의 버전 검사; `agents/bank_npc.rs`의 `service_npc_into`; `stats/bond_evidence.rs`의 예금·보관 증거; `tests/common/banks.rs`의 `assert_full_reserve`.
 - [ ] **3단계:** 예제를 확장한다. 시드 1, 2, 3으로 30년을 돌리고 관문을 실행한다. 표를 `baseline.md`에 붙인다. 4c 규칙이 하나도 없는 상태에서 적자 연도인 국가-연도가 몇 개이고 그중 D1의 조건을 충족하는 것이 몇 개인지 적는다.
 - [ ] **4단계:** 커밋한다.
 
@@ -251,6 +254,8 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 ### 작업 1A: 국립은행 보관 예금에서 읽는 국가 신뢰도
 
 > **[기획자 12-22]** 패키지 C1, 작업 1 다음, 작업 2 앞(명세 8절, 1a단계). 이미 만든 4a 코드(4a D3, 보관 예금 검사)를 바꾸며, C1보다 먼저 오는 주식시장 패키지(실행 파일 12절) 위에 만든다. 그 패키지가 플레이어 회사에게 국립은행 거래 계좌(`MAIN_NATIONAL`)를 준다. 실행 파일이 이 작업을 다른 자리에 두면 그 파일을 따른다.
+>
+> **[Review 12-22]** 2026-12-22 Antigravity 검증을 반영해 고쳤다 (지적 11~13, 21~25, 32, 33번. 보고서는 `.superpowers/sdd/unified-stock-market/agy-plan-review.md`, 추적하지 않음). 바뀐 것 가운데 둘은 규칙이며 둘 다 기획자가 정했고 사용자가 아직 판단하지 않았다: 빚은 센 보관 예금에서만 빼고 맡길 수 있는 돈은 전부 센다(명세 E5). 현금이 모자란 집단은 모자라는 금액과 다른 규칙이 빼는 금액 가운데 큰 쪽을 뺀다(명세 E4).
 
 **목표:** 민간의 집단 행위자가 자기 국립은행에 주화를 맡기게 하고, 맡긴 것에서 그 국가의 신뢰도를 읽는다. NPC 집단이 해마다 정한 보관 비중 쪽으로 보관 예금을 옮기고, 매주의 맡긴 몫을 국립은행에 진 빚을 빼고 플레이어를 상한으로 묶어 세며, 그 연평균이 국가 신뢰도가 되고, 그 수치가 국채 가산 금리를 낮추면 끝난다.
 
@@ -258,11 +263,11 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 **파일:**
 - 생성: `economy/national_credibility.rs`
-- 수정: `agents/banks.rs` (`BankState`의 청구권, `validate_custody`, 저장), `agents/private_banks/term.rs` (`npc_deposits`, `lose`), `agents/bank_npc.rs` (E8a의 상계), `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/coinage_system.rs` (D0 단계), `agents/credit_system.rs` (경감), 설정 파일, `tests/common/credibility.rs`, 아래에 적은 4a 테스트 셋
+- 수정: `agents/banks.rs` (`BankState`의 청구권, `validate_custody`, 저장), `agents/private_banks/term.rs` (`npc_deposits`, `lose`), `agents/bond_desk.rs` (`group_buys`를 `pub(crate)`로), `agents/bank_npc.rs` (E8a의 상계), `stats/bond_evidence.rs` (증거에 집단 청구권), `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/coinage_system.rs` (D0 단계), `agents/credit_system.rs` (경감), 설정 파일, `tests/common/banks.rs` (`assert_full_reserve`), 아래에 적은 4a 테스트 셋
 - 테스트: `tests/credibility_math.rs`, `tests/credibility_custody.rs`
 
 **인터페이스:**
-- 사용: 작업 1의 `bond_spread`, `weekly_spread`, `Credibility::behind_now`, `update_credibility`; 4a의 `depositors`와 `group_buys` (`agents/bond_desk.rs`), `npc_deposits`, `lose`, `advertised_rate`, `best_bank`, `TermDeposits::held` (`agents/private_banks/term.rs`), `LoanTable`, `NpcLoanTable`, `LenderId::national`.
+- 사용: 작업 1의 `bond_spread`, `weekly_spread`, `Credibility::behind_now`, `update_credibility`; 4a의 `depositors`와 `group_buys` (`agents/bond_desk.rs`), `npc_deposits`, `lose`, `advertised_rate`, `best_bank`, `TermDeposits::held` (`agents/private_banks/term.rs`), `LoanTable`, `NpcLoanTable`, `LenderId::national`; `service_npc_into`, `reduce_loan`, `NpcRepaid` (`agents/bank_npc.rs`).
 - 제공:
 
 ```rust
@@ -271,36 +276,36 @@ pub fn loss_rate(written_off: i64, average_principal: i64) -> i64;      // writt
 pub fn custody_share(best_rate: i64, loss_rate: i64, full_yield: i64) -> i64; // E3: net = (best_rate − loss_rate)를 0..=full_yield로 자른다; (full_yield − net) × 1000 / full_yield
 pub fn custody_target(share: i64, placeable: i64) -> i64;                // E4: share × placeable / 1000
 pub fn custody_move(custody: i64, target: i64, placing: i64, short: i64, behind: bool, flight: i64) -> i64;
-//   E4; > 0은 넣기, < 0은 빼기; 처음 맞는 경우를 쓴다: short > 0 → −min(short, custody);
-//   behind → −(custody × flight / 1000), 보관 예금이 남아 있는 동안 최소 1 [기획자]; custody > target → −(custody − target);
-//   그 밖에는 min(target − custody, placing)
-pub fn counted(custody: i64, placeable: i64, debt: i64) -> (i64, i64);   // E5: c = (custody − debt).max(0); (c, placeable − (custody − c))
+//   E4; > 0은 넣기, < 0은 빼기. 연체 중이면 out = custody × flight / 1000, 보관 예금이 남아 있는 동안 최소 1 [기획자];
+//   아니면 (custody − target).max(0). short > 0이면 out = max(out, min(short, custody)) [기획자 12-22]. out > 0 → −out;
+//   아니고 short > 0이면 0 (현금이 모자란 집단은 넣지 않는다); 그 밖에는 min(target − custody, placing)
+pub fn counted(custody: i64, placeable: i64, debt: i64) -> (i64, i64);   // E5: ((custody − debt).max(0), placeable); 맡길 수 있는 돈은 전부 센다
 pub fn player_part(custody: i64, debt: i64, cap: i64) -> i64;           // E6: min((custody − debt).max(0), cap.max(0)); 보관 예금과 맡길 수 있는 돈 양쪽에 똑같이 더한다
 pub fn entrusted_share(custody: i64, placeable: i64) -> i64;             // E5: custody × 1000 / placeable, 최대 1000; placeable <= 0이면 0
 pub fn yearly_average(sum: i64, weeks: i32) -> i64;                      // sum / weeks; weeks <= 0이면 0
 pub fn relieved_spread(spread: i64, national: i64, relief: i64) -> i64;  // E7: spread × (1_000_000 − national × relief) / 1_000_000
 // national_credibility.rs
 pub fn move_custody(world: &mut WorldState, config: &SimulationConfig, placing: &[(Account, i32, i64)]) -> Vec<i64>;
-//   E2, E4, 매주; `placing`은 옮기기 전에 `depositors`가 준 것; 집단마다 넣은 금액을 집단 번호 순으로 돌려준다
+//   E2, E4, 매주, 맡길 수 있거나 청구권이 있는 모든 집단에 대해; `placing`은 옮기기 전에 `depositors`가 준 것(거기 없는 집단은 0); 집단마다 넣은 금액을 집단 번호 순으로 돌려준다
 pub fn count_entrusted(world: &mut WorldState, config: &SimulationConfig);   // E5, E6, 매주 옮긴 뒤: 국가별 맡긴 몫과 명세 6절의 합계
 pub fn update_national_credibility(world: &mut WorldState, config: &SimulationConfig);   // E5, E3, E8: `update_credibility` 바로 다음의 D0 단계
 pub fn group_debt(world: &WorldState, group: usize, nation: i32) -> i64;   // E5 [기획자]: `LenderId::national(nation)`이 그 집단의 시설과 상인 행에 빌려준 `NpcLoanTable` 행의 Σ (balance − interest)
 pub fn player_debt(world: &WorldState, nation: i32) -> i64;               // 그 국립은행이 빌려준 `LoanTable` 행의 Σ (balance − interest)
-// tests/common/credibility.rs
-pub fn assert_custody_claims(sim: &Simulation, what: &str);   // 국가별: national_custody == player_deposit + 그곳에 둔 집단 청구권의 합
+// tests/common/banks.rs (이미 있음; 지금은 national_custody == player_deposit를 단언한다)
+pub fn assert_full_reserve(sim: &Simulation, what: &str);     // 이제 국가별: national_custody == player_deposit + 그곳에 둔 집단 청구권의 합
 ```
 
-- 청구권(E2, 명세 9절): `BankState`가 집단 번호별로 `group_custody: Vec<i64>`와 `group_custody_nation: Vec<i32>`(청구권이 없으면 −1)를 얻고, 섹션 버전 7로 저장한다. 버전 6 이하의 저장은 집단 청구권 없이 읽는다. 어떤 보관 예금도 없는 상태는 지금 쓰는 버전을 그대로 쓴다. 이 열은 집단 표의 길이를 따르며, 나중에 생긴 집단은 청구권 없이 시작한다. `validate_custody`는 음수인 청구권과, 보관 예금이 `player_deposit`에 그곳 집단 청구권을 더한 값과 다른 국가를 거부한다.
-- 누가 맡길 수 있나(E2): `group_buys`가 참이고 종류가 `KIND_STATE_ENTERPRISE`, `KIND_POSTAL_BANK`, `KIND_TRADE_BANK`가 아닌 집단. 그 국가는 `depositors`가 주는 국가(자기 노드의 `node_float`)다. **[기획자]** 청구권이 다른 국가에 있는 집단은 그 주에 청구권 전부를 빼고, 그것이 빌 때까지 어디에도 넣지 않는다.
-- 매주 옮기기는 `npc_deposits` 안에서 한다: 먼저 `depositors`, 다음 `move_custody`, 그다음 각 집단의 정기예금은 자기 금액에서 넣은 만큼을 뺀 것이다. 집단마다: placing = 그 금액; 남는 돈 = (현금 − `bond_group_keep_times` × 시작 현금).max(0); short = (보유 기준 − 현금).max(0); 맡길 수 있는 돈 = 청구권 + 그 국가의 두 은행에 둔 `TermDeposits::held` + 남는 돈; 목표 = `custody_target(custody_share, placeable)`, 연체 중에는 0; 연체 = 지난주의 `Credibility::behind_now`, 작업 2A의 여력이 읽는 것과 같다. 옮길 때마다 `Account::Group(g)`와 `Account::NationalCustody(nation)` 사이의 장부 이체이며, 이체 종류는 플레이어의 보관 예금 입금·출금의 것을 쓴다. 같은 호출에서 `count_entrusted`가 뒤따른다.
-- 집계(E5, E6): 국가마다 맡길 수 있는 집단에 대해 `counted(청구권, 맡길 수 있는 돈, group_debt(..))`; 플레이어 회사는 `player_part(player_deposit, player_debt(..), cap)`을 두 합계에 더하며, cap = 그 국가 집단 가운데 가장 큰, 센 맡길 수 있는 돈, 없으면 0. 그 주의 `entrusted_share`를 `entrusted_sum`에 더하고 `entrusted_weeks`를 1 올린다.
+- 청구권(E2, 명세 9절): `BankState`가 집단 번호별로 `group_custody: Vec<i64>`와 `group_custody_nation: Vec<i32>`(청구권이 없으면 −1)를 얻고, 섹션 버전 7로 저장한다. 버전 6 이하의 저장은 집단 청구권 없이 읽는다: 두 열을 집단 표의 길이만큼 0과 −1로 채운다. 어떤 보관 예금도 없는 상태는 지금 쓰는 버전을 그대로 쓴다. 보관 예금 열은 `version >= 6`일 때 쓰고(지금은 `== 6`, `banks.rs:196`) 청구권 열은 버전 7에서 쓴다. 이 열은 집단 표의 길이를 따르며, 나중에 생긴 집단은 청구권 없이 시작한다. `validate_custody`가 거부하는 것: 음수인 청구권이나 음수인 `player_deposit`; 길이가 집단 표와 다른 청구권 열; 0보다 큰 청구권의 국가가 국가 번호가 아닌 것, 0인 청구권의 국가가 −1이 아닌 것; 보관 예금이 `player_deposit`에 그곳 집단 청구권을 더한 값과 다른 국가 **[Review 12-22]**. `stats/bond_evidence.rs:244-248`은 한 국가에 둔 집단 청구권을 그 국가의 두 수치 DEPOSITS와 CUSTODY에 모두 더한다. 그래서 둘은 지금처럼 같다 **[기획자]**.
+- 누가 맡길 수 있나(E2): `group_buys`가 참이고 종류가 `KIND_STATE_ENTERPRISE`, `KIND_POSTAL_BANK`, `KIND_TRADE_BANK`가 아닌 집단. 그 국가는 `depositors`가 주는 국가(자기 노드의 `node_float`)다. **[기획자]** 청구권이 다른 국가에 있는 집단은 그 주에 청구권 전부를 빼고, 그것이 빌 때까지 어디에도 넣지 않는다. 청구권이 있는데 더는 맡길 수 없게 된 집단(신규 거래가 막혔거나 종류가 바뀜)은 그 주에 청구권 전부를 뺀다 **[기획자]**.
+- 매주 옮기기는 `npc_deposits`의 맨 앞에서, 52주 정기예금이 없는 설정에서의 이른 반환(`term.rs:640`)보다 먼저 한다: 먼저 `depositors`, 다음 `move_custody`, 다음 `count_entrusted`. 그 뒤에야, 52주 정기예금이 있는 곳에서, 각 예치자의 정기예금은 자기 금액에서 넣은 만큼을 뺀 것이다. `move_custody`는 `depositors`가 준 집단만이 아니라 맡길 수 있거나 청구권이 있는 모든 집단을 돈다. `depositors`는 남는 돈이 없는 집단을 빼는데, 그런 집단도 보관 예금을 빼야 할 수 있다. 거기 없는 집단의 placing은 0이다 **[Review 12-22]**. 집단마다: placing = `depositors`가 준 그 금액; 남는 돈 = (현금 − `bond_group_keep_times` × 시작 현금).max(0); short = (보유 기준 − 현금).max(0); 맡길 수 있는 돈 = 청구권 + 그 국가의 두 은행에 둔 `TermDeposits::held` + 남는 돈; 목표 = `custody_target(custody_share, placeable)`, 연체 중에는 0; 연체 = 지난주의 `Credibility::behind_now`, 작업 2A의 여력이 읽는 것과 같다. 옮길 때마다 `Account::Group(g)`와 `Account::NationalCustody(nation)` 사이의 장부 이체이며, 이체 종류는 플레이어의 보관 예금 입금·출금의 것을 쓴다. 집단이 뺀 주화는 `depositors`가 돈 뒤에 현금으로 들어오므로 다음 주부터 넣는다 **[기획자]**.
+- 집계(E5, E6): 국가마다 맡길 수 있는 집단에 대해 `counted(청구권, 맡길 수 있는 돈, group_debt(..))`; 플레이어 회사는 `player_part(player_deposit, player_debt(..), cap)`을 두 합계에 더하며, cap = 그 국가의 맡길 수 있는 집단 가운데 가장 큰 맡길 수 있는 돈, 없으면 0. 그 주의 `entrusted_share`를 `entrusted_sum`에 더하고 `entrusted_weeks`를 1 올린다.
 - 손실(E3): `lose`는 손실 처리한 원금을 그 국가의 `term_written_off`에 더하고, `count_entrusted`는 그 국가 두 은행에 있는 원금을 `term_principal_sum`에 더한다. 그래서 그해 평균 원금은 `yearly_average(term_principal_sum, entrusted_weeks)`다.
-- 새해(E8): `update_national_credibility`는 `national = yearly_average(entrusted_sum, entrusted_weeks)`로 두고, 이어서 `custody_share = custody_share(best, loss_rate(..), full_yield)`로 둔다. best = `advertised_rate(best_bank(nation, 52), 52)`를 정수 천분율로 내림한 값. 그다음 그해 합계를 지운다. 국가 신뢰도는 0에서 시작한다(E5). **[기획자]** 첫해의 보관 비중은 0이다: 아직 잰 것이 없다.
+- 새해(E8): `update_national_credibility`는 `national = yearly_average(entrusted_sum, entrusted_weeks)`로 두고, 이어서 `custody_share = custody_share(best, loss_rate(..), full_yield)`로 둔다. best = `advertised_rate(best_bank(nation, 52), 52)`에 `mul_int(1000)`을 한 정수 천분율. 반올림이다: 내림하면 공시 40‰가 39로 읽혀 비중이 500이 아니라 512가 된다 **[Review 12-22]**. 이때 쓴 순수익률과 손실률은 `last_net_yield`와 `last_loss_rate`에 남긴다. 그다음 그해 합계를 지운다. 국가 신뢰도는 0에서 시작한다(E5). **[기획자]** 첫해의 보관 비중은 0이다: 아직 잰 것이 없다.
 - 가산 금리(E7): `service_bond`는 국채 행에 `weekly_spread(face, relieved_spread(bond_spread(fiscal, ..), national, ..))`를 더한다. 국가 신뢰도가 0이면 작업 1의 값과 같다.
-- `Credibility`는 국가별로 `national`, `custody_share`, `entrusted_sum`, `entrusted_weeks`, `term_written_off`, `term_principal_sum`, 그리고 명세 6절이 보여 주는 주별 합계(센 집단 보관 예금, 센 플레이어 보관 예금, 센 맡길 수 있는 돈, 상한으로 잘린 플레이어 보관 예금, 뺀 빚, 연체 주 수)와 그 지난해 값을 얻는다. 섹션 버전은 1 그대로다(작업 6).
-- 설정 로더는 `custody.full_yield_permille`이 1 미만, `custody.flight_permille`이 1–1000 밖, `custody.spread_relief_permille`이 1000 초과면 거부한다.
-- 상계 (E8a) **[Planner]**: `bank_npc.rs`에서 `LenderId::national(nation)`이 빌려준 대출이 `loan_grace_weeks`를 넘기면, 빌린 쪽 집단이 그 국가에 둔 청구권이 먼저 갚는다. min(청구권, 잔액)이 `Account::NationalCustody(nation)`에서 `Account::BankReserve(nation)`으로 `TransferKind::CollateralSeizure`로 옮겨지고, 청구권과 대출이 그만큼 줄며, 잔액이 남을 때만 지금의 압류가 이어진다. 민간 대부자의 대출은 청구권을 가져가지 않는다.
-- 여기서 고쳐 쓰고 보고서에 적는 4a 테스트: `custody_coins_equal_deposit_every_turn`(청구권의 합), `a_save_whose_custody_is_not_the_deposit_is_refused`(청구권과 다름), `state_spending_cannot_touch_custody`(집단의 청구권도).
+- `Credibility`는 국가별로 `national`, `custody_share`, `entrusted_sum`, `entrusted_weeks`, `term_written_off`, `term_principal_sum`, `last_net_yield`, `last_loss_rate`, 그리고 명세 6절이 보여 주는 주별 합계(센 집단 보관 예금, 센 플레이어 보관 예금, 센 맡길 수 있는 돈, 상한으로 잘린 플레이어 보관 예금, 뺀 빚, 연체 주 수)와 그 지난해 값을 얻는다. 섹션 버전은 1 그대로다(작업 6).
+- 설정 로더는 `custody.full_yield_permille`이 1 미만, `custody.flight_permille`이 1–1000 밖, `custody.spread_relief_permille`이 0–1000 밖이면 거부한다. 경감이 음수이면 가산 금리가 올라가 E7에 어긋난다 **[Review 12-22]**.
+- 상계 (E8a) **[기획자]**: `service_npc_into`(`bank_npc.rs:163-206`)에서 `LenderId::national(nation)`이 빌려준 행이 `loan_grace_weeks`를 넘겼을 때, 화물이나 시설을 압류하기 전에 한다. g를 빌린 시설이나 상인 행의 집단이라 하면, `g >= 0`이고 `group_custody_nation[g] == nation`일 때 take = min(`group_custody[g]`, 갚을 잔액). `take`가 `Account::NationalCustody(nation)`에서 `Account::BankReserve(nation)`으로 `TransferKind::CollateralSeizure`로 옮겨진다. 청구권이 그만큼 줄고 0이 되면 그 국가는 −1로 돌아간다. 대출은 그 주의 상환처럼 줄인다: `repaid.add(world, nation, take)`와 `reduce_loan::<NpcLoanTable>(world, config, l, take)`. 이자와 원금은 다른 상환과 같이 `owed(l).part`로 나뉜다. 다 갚은 행은 `remove_row_swap_back`으로 지우고 아무것도 압류하지 않는다. 잔액이 남을 때만 지금의 압류가 이어진다. 민간 대부자의 대출은 청구권을 가져가지 않고, 다른 국가에 둔 청구권도 가져가지 않는다 **[Review 12-22]**.
+- 여기서 고쳐 쓰고 보고서에 적는 4a 테스트: `custody_coins_equal_deposit_every_turn`(청구권의 합), `a_save_whose_custody_is_not_the_deposit_is_refused`(청구권과 다름), `state_spending_cannot_touch_custody`(집단의 청구권도). `tests/common/banks.rs`의 `assert_full_reserve`도 함께 바뀐다(위의 헬퍼). 그래서 그것을 부르는 모든 테스트가 청구권까지 검사하며, 헬퍼를 따로 더하지 않는다 **[Review 12-22]**.
 
 - [ ] **1단계: 실패하는 순수 테스트를 쓴다** (`tests/credibility_math.rs`)
 
@@ -321,12 +326,18 @@ pub fn assert_custody_claims(sim: &Simulation, what: &str);   // 국가별: nati
     assert_eq!(custody_move(3, 0, 0, 0, true, 250), -1);           // 남아 있는 동안 최소 1
     assert_eq!(custody_move(700, 900, 100, 30, false, 250), -30);  // 보유 기준에 모자람: 먼저 뺀다
     assert_eq!(custody_move(20, 900, 0, 30, false, 250), -20);
+    assert_eq!(custody_move(1000, 0, 0, 1, true, 250), -250);      // 연체 중에 1이 모자람: 이탈은 그대로 일어난다
+    assert_eq!(custody_move(700, 500, 0, 30, false, 250), -200);   // 모자라면서 목표도 넘음: 큰 쪽을 뺀다
     assert_eq!(custody_move(0, 0, 0, 0, true, 250), 0);
 }
-#[test] fn netting_examples()         { assert_eq!(counted(300, 1000, 100), (200, 900)); assert_eq!(counted(300, 1000, 500), (0, 700)); assert_eq!(counted(300, 1000, 0), (300, 1000)); }
+#[test] fn netting_examples()         { assert_eq!(counted(300, 1000, 100), (200, 1000)); assert_eq!(counted(300, 1000, 500), (0, 1000)); assert_eq!(counted(300, 1000, 0), (300, 1000)); }
 #[test] fn player_part_examples()     { assert_eq!(player_part(5000, 0, 800), 800); assert_eq!(player_part(5000, 4500, 800), 500); assert_eq!(player_part(300, 0, 0), 0); assert_eq!(player_part(100, 300, 800), 0); }
 #[test] fn entrusted_share_examples() { assert_eq!(entrusted_share(250, 1000), 250); assert_eq!(entrusted_share(1, 3), 333); assert_eq!(entrusted_share(0, 0), 0); }
 #[test] fn one_week_is_a_52nd()       { assert_eq!(yearly_average(1000, 52), 19); assert_eq!(yearly_average(0, 0), 0); }
+#[test] fn large_sums_do_not_overflow() {
+    assert_eq!(custody_target(1000, i64::MAX / 2), i64::MAX / 2);  assert_eq!(entrusted_share(i64::MAX / 2, i64::MAX / 2), 1000);
+    assert_eq!(relieved_spread(i64::MAX / 2, 1000, 500), i64::MAX / 4);
+}
 #[test] fn relief_examples() {
     assert_eq!(relieved_spread(50, 400, 500), 40);  assert_eq!(relieved_spread(50, 1000, 500), 25);
     assert_eq!(relieved_spread(50, 0, 500), 50);    assert_eq!(relieved_spread(0, 1000, 500), 0);
@@ -339,25 +350,28 @@ pub fn assert_custody_claims(sim: &Simulation, what: &str);   // 국가별: nati
 
 ```rust
 #[test] fn custody_starts_empty_and_the_figure_at_zero()      // 0턴: 집단 청구권 없음, national 0, 첫해 내내 보관 비중 0; 모든 가산 금리가 작업 1의 값
-#[test] fn custody_is_the_sum_of_its_holders_claims()        // 보관 비중을 손으로 정한 2년: 매 턴 assert_custody_claims
+#[test] fn custody_is_the_sum_of_its_holders_claims()        // 보관 비중을 손으로 정한 2년: 매 턴 assert_full_reserve
 #[test] fn group_pays_in_at_the_pace_of_its_placing()         // 비중 500을 손으로 정하고, 청구권도 정기예금도 없이 매주 100을 넣는 집단: 그 주 보관 예금 +100, 정기예금 0; 목표에 닿는 주에는 100의 나머지가 정기예금으로
 #[test] fn group_over_its_target_takes_out_at_once()           // 청구권 700, 목표 500: 한 주에 −200
-#[test] fn a_short_group_takes_custody_back_first()            // 현금이 보유 기준보다 30 모자라고 청구권 700: 30을 빼고 그 주에 다른 것은 움직이지 않는다
+#[test] fn a_short_group_takes_custody_back_first()            // 현금이 보유 기준보다 30 모자라고 청구권 700이 목표 아래: 30을 빼고 그 주에 다른 것은 움직이지 않는다; 청구권이 목표를 200 넘으면 200을 뺀다
 #[test] fn loss_raises_the_custody_share_next_year()           // 가장 높은 52주 금리 40‰; 1년째 평균 원금의 5%를 손실 처리: 2년째 비중 1000(손실이 없으면 500), 2년째 주화가 보관 예금으로 옮겨 간다
 #[test] fn arrears_drain_custody_at_the_flight_pace()          // 어느 주부터 behind_now를 세운다: 청구권 1000이 다음 세 주에 750, 563, 423; 세워져 있는 동안 넣는 것은 없다
 #[test] fn arrears_lower_the_years_figure()                    // 10주째 지급 불이행이 있는 세계와 없는 세계: 다음 해 국가 신뢰도는 있는 쪽이 낮다
 #[test] fn debasement_leaves_the_custody_share_alone()         // 새해에 순도 900, 금리와 손실은 그대로: 보관 비중이 없을 때와 같다
-#[test] fn borrowed_custody_adds_nothing()                     // 집단의 시설이 국립은행에 원금 300을 빚지고 집단이 보관 예금에 300을 넣는다: 그 주의 맡긴 몫은 그대로; 그 국립은행에서 300을 빌린 플레이어 회사도 같다
+#[test] fn borrowed_custody_adds_nothing()                     // 집단의 시설이 국립은행에 원금 300을 빚지고, 다른 집단이 보관 예금을 둔 국가에서 그 집단이 남는 돈 300을 보관 예금에 넣는다: 그 주의 맡긴 몫은 그대로(맡길 수 있는 돈은 전부 센다); 그 국립은행에서 300을 빌린 플레이어 회사도 같다
 #[test] fn a_player_spike_moves_the_year_by_one_capped_week()  // 가장 큰 집단의 맡길 수 있는 돈의 열 배를 51주째 넣고 1주째 뺀다: 다음 해 수치는 그것이 없을 때보다 최대 (상한을 둔 그 주의 몫 − 없을 때의 몫) / 52(올림)만큼 높다
 #[test] fn the_player_never_lowers_the_figure()                // 맡길 수 있는 돈이 크고 보관 예금이 없는 플레이어 회사: 수치는 집단들만의 값과 같다
 #[test] fn player_alone_adds_nothing()                         // 맡길 수 있는 집단이 없는 국가: 플레이어가 무엇을 두든 맡긴 몫 0(상한이 0)
 #[test] fn full_national_credibility_halves_the_spread()       // 액면 5200, 재정 신용도 0.5, national 1.0: 주간 발생 6 (4 + weekly_spread(5200, 25) = 2), national 0이면 9
 #[test] fn coin_and_fiscal_credibility_read_no_custody()       // 손으로 옮긴 청구권만 다른 두 세계: 다음 새해의 주화 신뢰도, 보너스, 재정 점수, 재정 신용도가 같다
-#[test] fn the_state_never_spends_a_groups_claim()             // 지갑이 빈 채 비상 청구서: 모든 청구권 그대로
-#[test] fn an_overdue_national_loan_takes_the_groups_claim_first() // 시설이 국립은행에 유예를 넘긴 빚 300이 있고 그 집단의 청구권이 500: 청구권 200, 지갑 +300, 대출 행 없어짐, 시설은 압류되지 않음. 청구권이 100이면: 청구권 0, 대출 200, 시설은 지금처럼 압류됨. 민간은행의 연체 대출은 청구권을 건드리지 않음
+#[test] fn an_overdue_national_loan_takes_the_groups_claim_first() // 시설이 국립은행에 유예를 넘긴 빚 300이 있고 그 집단의 청구권이 500: 청구권 200, 지갑 +300, 대출 행 없어짐, 시설은 압류되지 않음. 청구권이 100이면: 청구권 0, 대출 200, 시설은 지금처럼 압류됨. 민간은행의 연체 대출은 청구권을 건드리지 않음; 그 집단의 상인 행도 같고 그 화물은 압류되지 않는다; 그 집단이 다른 국가에 둔 청구권은 그대로 둔다
 #[test] fn a_claim_at_another_nation_goes_home()               // 집단의 노드가 국가를 바꾼다: 그 주에 청구권 전부가 빠지고, 빌 때까지 새 국가에 넣지 않는다
 #[test] fn the_spread_uses_the_new_figure_from_week_one()      // D0: 첫 주의 국채 이자는 그 새해에 받은 수치를 쓴다
 #[test] fn claims_are_saved_and_loaded()                       // 턴 사이 저장에서 이어 간 실행이 끊김 없는 실행과 같다; 버전 6 저장은 집단 청구권 없이 읽힌다
+#[test] fn every_group_is_visited_each_week()                  // 청구권이 목표를 넘고 남는 돈이 없어 `depositors`에 없는 집단: 그 주에 차액을 뺀다; 52주 정기예금이 없는 설정에서도 같다
+#[test] fn a_group_that_may_no_longer_entrust_takes_its_claim_out() // 청구권이 있는 집단에 `blocks_new_business`가 켜짐: 그 주에 청구권 전부를 뺀다
+#[test] fn a_save_with_a_bad_claim_is_refused()                // 음수 청구권, 범위를 벗어난 국가 번호의 청구권, 음수 플레이어 예금, 집단 표보다 짧은 청구권 열: 각각 불러오지 못한다
+#[test] fn custody_config_out_of_range_is_refused()            // 완전 수익률 0, 이탈 0과 1001, 경감 −1과 1001: 각각 불러오지 못한다
 ```
 
 - [ ] **4단계:** 실행해 실패를 본다. 청구권, 옮기기, 집계, 매년 단계, 경감, 상계를 구현하고 4a 테스트 셋을 고쳐 쓴다. 게이트, 보고서. 패키지와 함께 커밋한다.
@@ -463,6 +477,7 @@ pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32);       /
     assert_eq!(split_bill(300, 0, 0, 0), (0, 0, 0, 300));
 }
 #[test] fn rich_nation_pays_from_excess_and_sells_no_bond()
+#[test] fn the_state_never_spends_a_groups_claim()             // 작업 1A의 청구권이 보관 예금에 있고 지갑이 빈 채 비상 청구서: 모든 청구권과 보관 예금의 주화가 그대로다 (작업 1A에는 아직 비상 청구서가 없어 여기로 옮겼다)
 #[test] fn bonds_are_sold_before_the_wallet_goes_under_target()   // 비축 금속과 왕실 보물은 0
 #[test] fn nation_sells_bullion_before_it_sells_bonds()       // 주간 청구서 300, 지갑은 목표와 같고, 청구서 100주치 값의 비축 금속, 수도의 가격을 평가(par)로 설정, 시장 수수료 0, 모든 로트를 다음 주 Markets 단계에서 사 가는 자금 있는 구매자: 추첨이 솔리스 3을 내놓는다; 청구서가 나가는 첫 8주마다 청구서 전의 지갑 초과분은 300이고, 청구서는 (300, 0, 0, 0)이며, 그 뒤에 3의 새 매물이 따르고 국채는 팔리지 않는다; 여덟째 뒤 `sold`는 24, `sale_proceeds`는 2,400 픽스처는 초과분을 움직일 수 있는 것을 고정한다: 솔리스만, 지갑 목표 고정, 세금과 다른 수입 0, 경로에 여유 없음(주조 없음), 재주조 없음, 다른 차입 없음, 치를 상환 없음. 재고는 정해진 시점에 읽는다: 여덟 번째 청구서와 그 매물 뒤에 bullion은 273, offered는 3이다.
 #[test] fn receipts_are_plain_wallet_money()                  // 목표와 지갑 100, 매각으로 60을 받음, 픽스처가 넣은 청구서 40(이 목표에서 `weekly_bill`은 0이 된다): 청구서는 (40, 0, 0, 0)이고 지갑은 120이 된다; 그 주의 일반 국가 지출은 다른 어떤 20 주화와 마찬가지로 초과분 20에서 시작한다; 청구서의 어떤 수치도 금속을 가리키지 않으며 그 해의 수입은 60으로 읽힌다
@@ -740,7 +755,7 @@ pub fn credibility(ctx: ViewContext) -> CredibilityView;   // 다른 뷰가 받�
 - 수정: `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`, `engine/fixtures` 아래의 기준 기록
 - 생성: `.superpowers/sdd/plan4c/measurement.md` (사용자용 `.ko.md` 포함), `engine/fes-sim/tests/credibility_long.rs`
 
-- [ ] **1단계:** `tests/credibility_long.rs`: 시드 1, 2, 3으로 30년. 매 턴 `assert_conserved`, 4b의 `assert_ledger_matches_supply`, `assert_hoard_identity`, `assert_custody_claims`(작업 1A); 매 새해 `assert_supply_accounts`, `assert_metal_identity`, 4m의 `assert_physical_balance`. 이 작업의 나머지에 앞서 통과해야 한다.
+- [ ] **1단계:** `tests/credibility_long.rs`: 시드 1, 2, 3으로 30년. 매 턴 `assert_conserved`, 4b의 `assert_ledger_matches_supply`, `assert_hoard_identity`, `assert_full_reserve`(작업 1A의 청구권 포함); 매 새해 `assert_supply_accounts`, `assert_metal_identity`, 4m의 `assert_physical_balance`. 이 작업의 나머지에 앞서 통과해야 한다.
 - [ ] **2단계:** 세 시드로 스크립트 없이 `coinage_report`와 4a의 `finance_report`를 실행한다. 작업 0의 기준선 옆에 `measurement.md`를 쓴다. 시드와 국가별 비상사태·순도 인하·재주조 횟수, 순도 인하 없이 끝난 비상사태; 가계가 비축하는 동안 가계의 정기예금과 펀드 투자의 감소; 각각의 전후 물가 상승률, 주화 품질, 환율; 대륙의 표준 주조가 멈춰 있던 연수; 가계의 비축; 비축 거래에서 무역은행의 손익; 지급한 국채 가산 금리. 합격선이 아니라 관찰이다. 비상사태에서 판 금속과 세공품과 그것이 치른 청구서, 그리고 금속만으로 비상사태를 넘긴 국가가 몇인지를 더한다. 5.1b를 위해 명세 7절의 항목: 국가별·연도별 국가 신뢰도와 보관 비중; 집단이 보관 예금을 두는 동안 대출이 얼마나 줄었나; 보관 비중이 0이나 1인 경우가 얼마나 잦은가; 상한을 둔 플레이어의 예금과 지배하는 무역은행의 금리가 각각 수치를 얼마나 움직이나; 은행들이 실제로 내건 금리에서 80‰ 선이 집단의 남는 돈 가운데 얼마를 정기예금에서 가져가나; 고정 주조 규칙 아래에서 보관 예금에 잠긴 주화가 물가에 무엇을 하나.
 - [ ] **3단계: 사용자 관문.** 기획자가 측정 결과를, [초안] 값이나 `credit.state_debt_permille`을 바꾸자는 제안과 함께 사용자에게 가져간다. 사용자가 승인한 것만 적용한다. 변경이 있으면 1단계와 2단계를 다시 실행한다.
 - [ ] **4단계:** 기준 기록을 다시 기록한다(`fes-golden record`). 모든 파일과 그 이유를 나열한다.

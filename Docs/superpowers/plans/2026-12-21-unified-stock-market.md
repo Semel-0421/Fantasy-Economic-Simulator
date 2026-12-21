@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Date: 2026-12-21. On 2026-12-22 the K1 audit was checked against the two reports, the user's decisions of that day were written in (Changes A to C, the private capital market, the tax on share income), and the whole plan was read again after them. Status: **draft for the user's review; nothing is built before the user's yes**. Korean copy: `2026-12-21-unified-stock-market.ko.md`.
+Date: 2026-12-21. On 2026-12-22 the K1 audit was checked against the two reports, the user's decisions of that day were written in (Changes A to C, the private capital market, the tax on share income), and the whole plan was read again after them; later that day it was revised after a review by Antigravity (section "Review by Antigravity"). Status: **draft for the user's review; nothing is built before the user's yes**. Korean copy: `2026-12-21-unified-stock-market.ko.md`.
 
 **Goal:** One stock market per continent, with its trade places, its short-selling licence, short sales by the public funds, asset credit that is private and creates no money, the player's choice of a dealing account and a yearly income tax on share income (the last two: user 2026-12-22).
 
@@ -115,7 +115,7 @@ Two limits the check found. Coin is not marked, so a policy loan on goods can st
 | `src/agents/asset_prices.rs`, `src/agents/private_banks/shares.rs`, `src/agents/private_banks/lender.rs`, `src/agents/mod.rs`, `src/agents/finance_system.rs`, `src/agents/start/history/effects.rs`, `examples/finance_report.rs`, `src/testing/components.rs` | readers of the premium and the debt | 2 |
 | `src/agents/trade_place.rs` (new) | where a share may be traded; payment across continents | 3 |
 | `src/commands/securities.rs`, `src/commands/private_bank.rs` (bank shares only), `src/commands/reject.rs` | place checks, licence command | 3, 4 |
-| `src/commands/player_command.rs` and the command samples and schema | `BuyShortLicence` field | 4 |
+| `src/commands/player_command.rs` and the command samples and schema | `BuyShortLicence` and `SellShort` fields | 4 |
 | `src/agents/shorts.rs`, `src/agents/share_capital/{companies,write_off}.rs`, `src/agents/production/upkeep.rs`, `src/agents/ventures.rs` | short lender; rows by seller | 4, 5, 6 |
 | `src/agents/balance_sheet.rs`, `src/commands/bank.rs`, `src/views/private_banks.rs` | Change A | 5 |
 | `src/agents/private_banks/fund.rs` | fund short sales | 6 |
@@ -165,7 +165,7 @@ Against the packages of execution-plan section 12: **aid Task 2** and **seasons 
 ### Task 2: One stock market per continent
 
 **Files:**
-- Modify: `src/agents/securities.rs:147-324`, `src/agents/asset_markets.rs`, `src/agents/asset_prices.rs:76-100,252-272`, `src/agents/private_banks/shares.rs:223,257`, `src/agents/private_banks/lender.rs:264-271`, `src/agents/mod.rs:204-206`, `src/agents/finance_system.rs:282`, `src/agents/start/history/effects.rs:107`, `examples/finance_report.rs:130-137`, `src/testing/components.rs`
+- Modify: `src/agents/securities.rs:147-324`, `src/agents/asset_markets.rs`, `src/agents/asset_prices.rs:76-100,252-272`, `src/agents/private_banks/shares.rs:223,257`, `src/agents/private_banks/lender.rs:264-271`, `src/agents/mod.rs:204-206`, `src/commands/securities.rs:32-56,303-333` and `src/agents/shorts.rs:99-110` (callers of the removed accessors), `src/agents/finance_system.rs:282`, `src/agents/start/history/effects.rs:107`, `examples/finance_report.rs:130-137`, `src/testing/components.rs`
 - Test: `tests/stock_market.rs` (new), `tests/private_banks_margin.rs`, `tests/systems_securities.rs`, `tests/serde_roundtrip.rs`
 
 **Interfaces — produces** (`impl AssetMarkets`):
@@ -187,11 +187,13 @@ pub fn stock_premium(&self, continent: i32) -> Fx;     // ONE for a negative con
 
 Columns per market: `premium`, `expectation`, `quarter_premium`, `debt_history` (times `HISTORY`), `phase`, `bursts`, `published_premium`, `published_leverage`, `published_credit_growth`, `published_short_interest` (new), `idle`. Per stock market: `short_flow` (new, filled in Task 4). Per book: `debt`, `debt_by_bank`. Per nation, as today: `written_off`, `burst_nation`.
 
-Removed: `venture`, `is_venture`, `venture_premium`, `venture_lender`, `exchange_node`, `nation_borrows` (a book under `nation_count` is a nation's), `AssetMarketKind::Venture` (the value 2 is not used again). `MarketHeated.node` and `MarketBurst.node` of a stock market are the continent's node, `nodes.level_start(WorldLevel::Continent) + continent` **[Planner]**.
+Removed: `venture`, `is_venture`, `venture_premium`, `nation_borrows` (a book under `nation_count` is a nation's), `AssetMarketKind::Venture` (the value 2 is not used again). `MarketHeated.node` and `MarketBurst.node` of a stock market are the continent's node, `nodes.level_start(WorldLevel::Continent) + continent` **[Planner]**.
+
+Kept until their last caller goes, so that every task builds **[Review 12-22]**: `exchange_node` and `venture_lender`, which read only the node tables; Task 4 removes both with `short_bank` and the old licence command. A caller of `venture(continent)` reads `stock(continent)`. From this task `short_market` returns the share's continent, which is the stock market's index, for a facility and a venture alike; `traded` and `ShortLicences` index by it, and `ShortLicences::new(markets.count(), nations)` still covers every index until Task 4 sizes it by continent. `BuyShortLicence::market` gives `(stock(continent), nation)` for either `kind` until Task 4 rewrites the command.
 
 **What the system does differently** (everything else in `asset_markets.rs` stays):
 
-- `fundamentals`: per book, the collateral as today, and a venture's household shares go to the book of its port's nation (M1). A market's value (M2) is the sum of the collateral of its books: for a stock market, what the households of its nations hold in facility and venture shares at the fundamental; for a property market its one book, so land behaves as today. M2's "all shares on it" is read with its second sentence, as the sum over the nations of today's values. Counting every share outstanding would shrink the credit term of P1 and the leverage of P3 several times, and the design says both stay (3.2).
+- `fundamentals`: per book, the collateral as today, and a venture's household shares go to the book of its port's nation (M1). A market's value (M2) is the sum of the collateral of its books: for a stock market, what the households of its nations hold in facility and venture shares at the fundamental; for a property market its one book, so land behaves as today. M2's "all shares on it" is read with its second sentence, as the sum over the nations of today's values. Counting every share outstanding would shrink the credit term of P1 and the leverage of P3 several times, and the design says both stay (3.2). Bank shares are priced by the premium (U2) but stay outside the market's value, as in 4a **[Planner]**.
 - `week`: `credit` runs per book and its result is added to the book's market; then each market is repriced once with that sum. `credit` reads `premium`, `phase` and `expectation` at `market_of_book`; nothing else in it changes.
 - `reprice`: the credit term divides by the market's value. One idle weight for stock (`market_idle_weight`).
 - `idle_money`: a stock market's idle money is the sum over the nodes of its nations (M2).
@@ -199,6 +201,7 @@ Removed: `venture`, `is_venture`, `venture_premium`, `venture_lender`, `exchange
 - `burst` of a stock market: `burst_nation` is set for every nation of the continent, without the debt-share test, as a stock burst is unconditional today (P5) **[Planner]**. Land is unchanged.
 - `groups_trade` reads `stock_premium` of the facility's continent (M6).
 - `share_price`, `venture_price` and the bank share price (`shares.rs:257`) read `stock_premium` of the share's continent (U2).
+- Indexing **[Review 12-22]**: markets (`continent_count + node_count`) and books (`nation_count + node_count`) now differ in index and in length, so no array of one is read with an index of the other. What is kept per book (the lender, the collateral, `debt`, `debt_by_bank`) is indexed by book; what is kept per market (the value, `idle`, the premium) by market. `close_quarter` and `publish` take a market's debt from `market_debt` and write that into `debt_history`. `burst` of property market `m` writes off book `nation_count + (m - continent_count)`; of a stock market, the nation books of the continent. `node_of(m)` is the continent's node for a stock market and `m - continent_count` for a property market. A continent without a nation has no book: its market stays at premium `ONE` and calm, and `week`, `close_quarter` and `burst` skip it **[Planner]**.
 
 Save: `Component::version` 4, `reads_version(v) == (v == 4)`; write and read follow the new layout, with no "continents == 0" branch.
 
@@ -211,6 +214,7 @@ Save: `Component::version` 4, `reads_version(v) == (v == 4)`; write and read fol
   - `venture_shares_are_collateral_of_the_port_nation`: the book of the port's nation holds the venture's household shares times its fundamental; no other book does.
   - `older_market_section_is_refused`: a save whose `agents.asset_markets` is version 3 does not load.
   - `coins_hold_through_a_margin_quarter`: 13 weeks with margin credit on, `common::assert_conserved` every week.
+  - `idle_money_of_a_stock_market_sums_its_nations`: with idle money 100 and 250 in two nations of one continent the market's `idle` is 350, and the quarter's `expectation` is the one that sum gives.
 - [ ] **Step 2:** Run them: they fail to compile or fail.
 - [ ] **Step 3:** Change `AssetMarkets`, its save and its accessors. Fix every reader the compiler names; the known ones are in **Files**.
 - [ ] **Step 4:** Change the system as listed.
@@ -233,21 +237,24 @@ Save: `Component::version` 4, `reads_version(v) == (v == 4)`; write and read fol
 ```rust
 pub enum TradePlace { Local, Unified { home: i32, far: i32 } }   // continents
 
-/// The node of `nation`'s unified exchange: its capital, if that has a bank branch; else -1 (M3).
+/// The node of `nation`'s unified exchange: its capital, `nodes.core[banks.nation_node(nodes, nation)]`
+/// as in `metal_purchases.rs:374`, if `NodeBanks::is_branch` holds there; else -1 (M3). Where classes
+/// are absorbed (`core.absorb = 1`, both shipped configs) the nation node itself has no branch.
 pub fn unified_exchange(nodes: &NodeTable, banks: &NodeBanks, nation: i32) -> i32;
 
 /// Where the player stands, for a share of `continent` (U4, U5).
 pub fn trade_place(ctx: &SimContext, continent: i32) -> Result<TradePlace, CommandResult>;
 
-/// What `amount` of `far` coin costs in `home` coin: converted at the week's rate, plus
-/// `exchange_fee`, as `VentureSystem::outfit_cost` (M4).
+/// What `amount` of `far` coin costs in `home` coin: the week's rate rounded up, so that the sum
+/// converted back reaches `amount` (`source_to_cover`, `economy/settlement/exchange.rs:401`), plus
+/// `exchange_fee` on it. Never 0 for a positive amount (M4).
 pub fn cost_across(world: &WorldState, config: &SimulationConfig, amount: i64, far: i32, home: i32) -> i64;
 
-/// Pays `payee` `amount` of `far` coin from the player's `home` coins through the international
-/// banks, with `journal.link_foreign`. False, and nothing moved, when the player's coins or
-/// `international_reserve[far]` are short.
-pub fn pay_across(world: &mut WorldState, config: &SimulationConfig, (home, far): (i32, i32),
-                  payee: Account, amount: i64, kind: TransferKind) -> bool;
+/// The exchange before a far payment: `cost_across` goes from `Account::Player(home)` to
+/// `InternationalReserve(home)`, and `amount` from `InternationalReserve(far)` to
+/// `Account::Player(far)`, with `journal.link_foreign`. False, and nothing moved, when the
+/// player's home coins or `international_reserve[far]` are short.
+pub fn bring_across(world: &mut WorldState, config: &SimulationConfig, (home, far): (i32, i32), amount: i64) -> bool;
 ```
 
 Rules:
@@ -255,8 +262,8 @@ Rules:
 - `Local`: the player is not travelling, stands on the share's continent, and `NodeBanks::is_branch` holds there. A branch is a node from city level up; a village has none (DEC-040, 4a N2). The spec's test case says "a village branch"; this plan reads it as the smallest branch of another nation **[Planner]**.
 - `Unified`: the player stands at `unified_exchange` of the nation there and the share is of another continent. Shares of the own continent trade there as `Local`.
 - Refusals: on the share's continent without a branch, `RejectCode::TradeOnContinent` = `"trade_on_continent"`, text "Shares of this continent trade at a bank on the continent."; for another continent away from a unified exchange, `RejectCode::UnifiedExchangeOnly` = `"unified_exchange_only"`, text "Shares of another continent trade at a unified exchange." These replace "trade at its nation's bank" and "trade at the continent's exchange".
-- A purchase at `Local` pays as today. At `Unified` it pays by `pay_across`: the seller (the facility's group, or the households of the venture's or the bank's nation) receives the share's coin.
-- A sale at `Unified` pays the proceeds in the share's coin to the player's account in the share's nation by `deposits::pay_player` (M4, 4a D4); no exchange happens. With a fund as the dealing account the proceeds buy fund units, as anything paid by `pay_player` does (Task 5a): one rule for what the player is paid in a nation **[Planner]**.
+- A purchase at `Local` pays as today. At `Unified` the command calls `bring_across` for the price and then pays as `Local` does, with `Account::Player(far)` as the payer, so the seller (the facility's group, or the households of the venture's or the bank's nation through today's `transfer_to_nation_households`) receives the share's coin. Every other check of the purchase comes first, so no coin is left in `Account::Player(far)`. `validate` refuses a far purchase when the player's home coins are under `cost_across` (`NoFunds`, "Not enough cash.") or `international_reserve[far]` is under the price ("The international banks hold too few of those coins now.", the text of the `Exchange` command, `commands/bank.rs:190`) **[Review 12-22]**.
+- A sale at `Unified` settles as a `Local` one does, into `Account::Player(far)`, so the sale helpers and the change they hand back stay as they are (`sell_venture_shares_above`, `Desk::sell_to_households`). The command then moves exactly the proceeds from `Account::Player(far)` to the player's account in the share's nation by `deposits::pay_player` (M4, 4a D4); when that account is the purse nothing more moves, and no exchange happens. With a fund as the dealing account the proceeds buy fund units, as anything paid by `pay_player` does (Task 5a): one rule for what the player is paid in a nation **[Planner]**.
 - The bank share pair (`private_bank.rs`) uses `trade_place` instead of "a branch of that bank". The other commands of that file keep `purse_at_branch`.
 - `TakeUpRight` has no place check today and gets none.
 
@@ -269,6 +276,8 @@ Rules:
   - `far_sale_pays_into_the_deposit_of_the_shares_nation`: a sale at the unified exchange raises the player's account in the share's nation by the proceeds, in that coin.
   - `nation_without_a_capital_branch_has_no_unified_exchange`: `unified_exchange` is -1 and the far purchase at its capital is refused (Review Focus 1).
   - `bank_and_venture_shares_trade_at_any_branch_of_the_continent`: both buy and sell at a branch of another nation of the continent.
+  - `far_venture_share_pays_the_households_of_its_nation`: bought at a unified exchange, the price reaches the households of the port's nation over their nodes as a local purchase pays them, and `Account::Player(far)` ends as it began.
+  - `cost_across_is_never_zero_for_a_positive_amount`: 1 far coin of a currency worth a tenth of the home coin costs at least 1 home coin.
 - [ ] **Step 2:** Run them: they fail.
 - [ ] **Step 3:** Write `trade_place.rs`; add the two codes with their `as_str`.
 - [ ] **Step 4:** Replace `exchange_check`'s and `continental_check`'s place tests and the bank share pair's with `trade_place`; pay by the place. The other tests of those checks (unknown facility, no shares for sale, state-owned) stay.
@@ -280,23 +289,31 @@ Rules:
 ### Task 4: The licence and the brake
 
 **Files:**
-- Modify: `src/agents/securities.rs:98-145` (`ShortLicences`), `src/commands/securities.rs:32-56,303-396`, `src/commands/player_command.rs` with its sample and schema, `src/agents/shorts.rs:99-110,135-190`, `src/agents/asset_markets.rs` (`week`, `publish`), `src/commands/support.rs` (`free_deposit`, `short_margin`)
+- Modify: `src/agents/securities.rs:98-145` (`ShortLicences`), `src/commands/securities.rs:32-56,303-396`, `src/commands/player_command.rs` with its sample and schema, `src/agents/shorts.rs:99-110,135-190,205-335`, `src/agents/share_capital/companies.rs:147-174,552-556,818-826`, `src/commands/private_bank.rs:47-62`, `src/commands/bank.rs:116-119`, `src/agents/balance_sheet.rs:66-82`, `src/agents/asset_markets.rs` (`week`, `publish`), `src/commands/support.rs` (`free_deposit`, `short_margin`)
 - Test: `tests/stock_market.rs`, `tests/systems_securities.rs`, `tests/serde_roundtrip.rs`
 
 **Interfaces:**
 - Consumes: `AssetMarkets::stock`, `short_flow`, `trade_place` (Tasks 2, 3).
-- Produces: `ShortLicences { first_trade, licensed }` per continent, `called_turn` per private bank (two a nation, in the order of `PrivateBanks`), version 2, older refused. `BuyShortLicence { continent: i32, bank: i32 }` (the field `kind` is gone). `short_market(world, r, venture, asset) -> i32` returns the share's continent. `short_bank` is removed: the margin of a short is at the private bank its row names (`ShortTable.bank` is a private bank's group; it was a nation), and that bank must be of the share's nation, a venture's being its port's (`short_households`). `SellShort { venture, asset, count, bank: i32 }`. `short_value` and `short_required` are per private bank. `ShortTable` (`agents.shorts`) goes to version 3 here, since the meaning of `bank` changes, and Task 6 adds `seller` within the same version; in a fund's row the bank is the fund's.
+- Produces: `ShortLicences { first_trade, licensed }` per continent, `called_turn` per private bank (two a nation, in the order of `PrivateBanks`), version 2, older refused. `BuyShortLicence { continent: i32, bank: i32 }` (the field `kind` is gone). `short_market(world, r, venture, asset) -> i32` returns the share's continent. `short_bank` is removed: the margin of a short is at the private bank its row names (`ShortTable.bank` is a private bank's group; it was a nation), and that bank must be of the share's nation, a venture's being its port's (`short_households`). `SellShort { venture, asset, count, bank: i32 }`. `short_value` and `short_required` are per private bank. `ShortTable` (`agents.shorts`) goes to version 3 here, since the meaning of `bank` changes, and Task 6 adds `seller` within the same version; in a fund's row the bank is the fund's. The table leaves `native_table!`, which reads every older version and takes one `since` column: a hand-written `Component` with `version() == 3` and `reads_version(v) == (v == 3)`, as `PrivateBanks` has (`private_banks/mod.rs:90`). `AssetMarkets::exchange_node` and `venture_lender`, kept since Task 2 for `short_bank` and the old licence command, are removed here **[Review 12-22]**.
 
 Rules:
 
-- The licence is bought where a share of that continent can be traded (`trade_place` is `Ok`). It needs `short.licence_weeks` (52) since `first_trade[continent]`, and a free demand deposit of `short.licence_deposit` at the private bank the command names, which must be of a nation of that continent (S1). The fee goes to that bank's own account, as its guarantee fee does (`private_banks/guarantee.rs:28`). No company is needed (4a D2).
-- `SellShort` names a private bank of the share's nation. The proceeds are paid into the player's demand deposit there, and the margin is checked on `free_in(Account::BankVault(bank))`. The short of one asset sits at one bank: adding to it at another is refused with "This short is held at another bank." `CoverShort` and the fee for borrowed shares pay from the row's bank. The two refusals that say "the exchange's bank" say "this bank". The view row of a short (`views.rs`) gains the bank. No state account is read or paid on any of these paths.
+- The licence is bought where a share of that continent can be traded (`trade_place` is `Ok`). It needs `short.licence_weeks` (52) since `first_trade[continent]`, and a free demand deposit of `short.licence_deposit` at the private bank the command names, which must be of a nation of that continent (S1). The fee goes to that bank's own account, as its guarantee fee does (`private_banks/guarantee.rs:28`). No company is needed (4a D2). The player pays it from their coins of the continent; at `Unified` the command calls `bring_across` for the fee first, as a purchase does (Task 3), so no coin crosses a continent outside the international banks **[Planner]**.
+- `SellShort` names a private bank of the share's nation. The proceeds are paid into the player's demand deposit there, and the margin is checked on `free_in(Account::BankVault(bank))`. The short of one asset sits at one bank: adding to it at another is refused with "This short is held at another bank." `CoverShort` and the fee for borrowed shares pay from the row's bank. The two refusals that say "the exchange's bank" say "this bank". The number beside a short in `SharesView.shorts` (`views.rs:263`) is the private bank's group, where it was the nation. No state account is read or paid on any of these paths.
+- Every reader of a short's bank now gets a private bank's group where it got a nation index, and the compiler names none of them (both are `i32`) **[Review 12-22]**. They change here:
+  - `Desk::pay_fee`, `Desk::margin` and `Desk::settle` (`shorts.rs:242-335`) and `Consolidation::payable` (`companies.rs:818`) read the player's deposit with `free_in(Account::BankVault(bank))` and pay from that vault, taking the claim down with `deposits::take_claim`; they read `BankState::player_deposit[bank]` and paid from `NationalCustody(bank)`.
+  - The weekly loop over `called_turn` maps slot `2 * nation + i` to `PrivateBanks::of_nation(nation)[i]`; `short_value` and the rows of a call are read with that group.
+  - The nation of a bank is `PrivateBanks::nation_of(bank)`: for `nation_node`, for the events `ShortCalled` and `ShortsCovered`, and for the households that take the fee of a facility without a group.
+  - The guard "The deposit holds the margin on short sales." moves from `BankTransfer` (`commands/bank.rs:116-119`) to `PrivateBankTransfer::validate` (`commands/private_bank.rs:47-62`): a withdrawal is refused when `free_in(BankVault(bank))` less the amount is under `short_margin(ctx, bank, short_open_share)`.
+  - `collateral_value` (`balance_sheet.rs:66-82`) takes `short_required` of a bank off that bank's free vault deposit, not below 0, and no longer off the national deposit.
+- Until Task 5 the two loans of the old rule, in `buy_back` and `pay_for_short`, still come from the state: with `nation = PrivateBanks::nation_of(bank)` they are paid from `Account::BankReserve(nation)` and booked by `lend_to_player(.., nation, ..)`, while the deposit they draw is already the vault's. Task 5 replaces both.
+- `first_trade[continent]` is set by the first trade of any share of the continent, a bank share too (U2): `BuyBankShare` and `SellBankShare` call `traded` **[Planner]**.
 - `SellShort`, `CoverShort` and the forced buy-back call `record_short` with the coins of the trade. In `week`, a stock market is repriced with `net margin credit + short_flow`, and `short_flow` is then set to 0 (P1, S4). A position closed by a write-off (4a K9a) records nothing.
 - `publish` writes `published_short_interest`: the cost of buying back every open short of the continent over the premium times the market's value (P4).
 
 - [ ] **Step 1: Failing tests:**
   - `licence_is_per_continent`: a licence for continent 0 lets the player short a share of any nation of continent 0 and refuses a share of continent 1 with "Short selling needs this exchange's licence."
-  - `licence_for_a_far_continent_is_bought_at_a_unified_exchange`.
+  - `licence_for_a_far_continent_is_bought_at_a_unified_exchange`: the player's home coins fall by `cost_across` of the fee, the far bank's `Account::Group(b)` rises by the fee, each international reserve moves by its leg, and `assert_conserved` holds for both continents.
   - `short_sale_lowers_the_premium`: two worlds from one save; in one the player sells short for a value `v` in the input window; after one step its `premium[stock(c)]` is lower than the other's by `market_credit_weight * v / market value`, within one raw unit and before the weekly cap.
   - `covering_raises_it_back`: the same with a buy-back, upward.
   - `save_in_the_input_window_keeps_the_weeks_short_flow`: save after the short sale, load, step; the premium equals the unsaved world's (Review Focus 3).
@@ -305,6 +322,12 @@ Rules:
   - `short_margin_is_held_at_a_private_bank`: a player without a company sells short through bank `b`; `Account::NationalCustody(nation)` and `Account::BankReserve(nation)` do not change; the player's claim on `b` in `CustodyTable` rises by the proceeds; `assert_full_reserve`.
   - `licence_fee_goes_to_the_bank`: `Account::BankReserve` does not change and `Account::Group(b)` rises by `short.licence_fee`.
   - `short_at_a_bank_of_another_nation_is_refused`, `second_bank_for_one_asset_is_refused`.
+  - `weekly_short_fee_is_paid_from_the_vault`: the player's claim on the row's bank falls by the fee and no national account changes.
+  - `margin_call_names_the_bank_that_holds_the_short`: with a short at the trade bank alone and its vault under the call line, `ShortCalled` comes once, for that bank's nation, and after `margin_call_weeks` the buy-back draws that vault; the postal bank's slot stays -1.
+  - `margin_deposit_cannot_be_withdrawn`: a `PrivateBankTransfer` that would leave the vault under the margin is refused with "The deposit holds the margin on short sales."; a national deposit is withdrawn freely.
+  - `short_margin_is_not_collateral`: `collateral_value` counts the vault's free deposit less `short_required` of that bank.
+  - `older_shorts_section_is_refused`: a save whose `agents.shorts` is version 2 does not load.
+  - `a_bank_share_trade_starts_the_licence_clock`.
 - [ ] **Step 2:** Run them: they fail.
 - [ ] **Step 3:** `ShortLicences` per continent with its save; the command and its conversions both ways, sample and web schema. `SellShort` and `BuyShortLicence` carry `bank`; `ShortTable.bank` holds a private bank's group.
 - [ ] **Step 4:** `record_short` and its three callers; the reprice term; the published figure.
@@ -315,21 +338,23 @@ Rules:
 ### Task 5: Asset credit is private (K1 changes)
 
 **Files:**
-- Modify: `src/agents/shorts.rs:135-190,321-358`, `src/agents/share_capital/companies.rs:147-174`, `src/agents/balance_sheet.rs`, `src/commands/bank.rs:247-275`, `src/views/private_banks.rs:204` (`loan_room`)
+- Modify: `src/agents/shorts.rs:135-190,321-358`, `src/agents/share_capital/companies.rs:147-174,832-841`, `src/agents/share_capital/write_off.rs:82`, `src/agents/production/upkeep.rs:291`, `src/agents/ventures.rs:64-93`, `src/agents/balance_sheet.rs`, `src/commands/bank.rs:247-275`, `src/views/private_banks.rs:204` (`loan_room`)
 - Test: `tests/stock_market.rs`, `tests/systems_securities.rs`, `tests/share_capital.rs`, `tests/bank_commands.rs`
 
 **Interfaces — produces:**
 
 ```rust
-/// What the bank that holds a short seller's margin can lend them from its capital: nothing below
-/// its capital floor (4a B1), else its capital above its liquidity floor (Change B).
+/// What the bank that holds a short seller's margin can lend them from its capital: nothing while
+/// `resolution::under_floor` (read live, 4a B1) or `resolution::resting` (latched a week earlier)
+/// holds, else the coins of `Account::Group(bank)` above `liquidity_floor` (Change B).
 pub(crate) fn short_loan_room(world: &WorldState, r: Refs, bank: i32) -> i64;
 
 /// `collateral_value` without shares, land and venture shares (Change A).
 pub fn collateral_without_assets(world: &WorldState, r: Refs, continent: i32) -> i64;
 
-/// How much more the player may borrow from `lender`: the full pool for a private bank, the pool
-/// without assets less the debt to national lenders for a national bank.
+/// How much more the player may borrow from `lender`: the full pool for a private bank; for a
+/// national bank the pool without assets less the debt to national lenders, and never more than
+/// `credit_limit` (the whole pool less all debt), so that no collateral is pledged twice.
 pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: LenderId) -> i64;
 ```
 
@@ -338,8 +363,9 @@ pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: Lend
   - `buy_back_covers_fewer_shares_when_the_bank_has_no_coins`: with the margin bank at its liquidity floor, and again with it below its capital floor (4a B1), only what the deposit and the player's coins pay is covered, and no loan row is made.
   - `dividend_on_a_short_is_lent_privately`: the same for `pay_for_short`.
   - (Change A) `national_bank_lends_nothing_on_shares_or_land`: a player with a company whose only collateral is shares worth 10,000 is refused a national loan of 1 with "Not enough collateral." and is offered a private loan up to `loan_to_value` of 10,000; with goods worth 10,000 as well the national limit is `loan_to_value` of the goods alone.
+  - (Change A) `national_and_private_loans_share_one_limit`: with goods worth 10,000 and no other collateral, after a private loan of `loan_to_value` of 10,000 the national limit is 0 and `margin_shortfall` is not above 0.
 - [ ] **Step 2:** Run them: they fail.
-- [ ] **Step 3:** `short_loan_room`. `buy_back` and `pay_for_short` read the deposit with `free_in(Account::BankVault(bank))`, draw it with `deposits::pay_from`, and take the loan by `transfer(.., TransferKind::Loan)` out of the bank's capital account, up to `short_loan_room`; `lend_to_player` takes the `LenderId`. `available` in `buy_back` counts `short_loan_room` in place of the wallet.
+- [ ] **Step 3:** `short_loan_room`. `buy_back` reads the deposit with `free_in(Account::BankVault(bank))` and draws it with `deposits::pay_from`. `pay_for_short` pays a nation's households, which are many accounts and no single payee: it keeps `transfer_to_nation_households`, with `Account::BankVault(bank)` as the payer, and takes the claim down by what was paid with `deposits::take_claim`. Both take the loan by `TransferKind::Loan` out of the bank's own account `Account::Group(bank)`, up to `short_loan_room`. `lend_to_player` takes the `LenderId` (`LenderId::bank(bank)`) and still gives `record_player_loan` a nation index, `PrivateBanks::nation_of(bank)`. `pay_for_short` becomes `pay_for_short(world, r, (bank, households), amount, dividend: bool) -> i64`: `r` is for `short_loan_room` and is passed through `pay_out_venture` and `Consolidation::pay`; `dividend` is true from `upkeep.rs` and `ventures.rs` and false for a residual (`write_off.rs:82`) and a remainder (`companies.rs:840`), and Task 6a reads it. `available` in `buy_back` counts `short_loan_room` in place of the wallet.
 - [ ] **Step 4 (Change A):** `collateral_without_assets`, `credit_limit_at`; `TakeLoan::validate` and `loan_room` use `credit_limit_at`.
 - [ ] **Step 5:** `-E 'test(/^(stock_market|systems_securities|share_capital|bank_commands|private_banks_views|private_banks_lending)::/)'`.
 
@@ -364,7 +390,7 @@ Rules:
 - `player_account_in`: a private bank gives its vault, with or without a company; a fund gives the purse, since the fund's coins are not the player's and nothing may be paid from them in the player's name; `MAIN_NATIONAL` gives `NationalCustody(nation)` with a company and the postal bank's vault without one; -1 gives the purse.
 - `pay_player` reads `player_main_bank` itself for a fund: the payer pays the player's purse in that nation (`purse_in`), and `fund::subscribe` then buys units with what was paid, with that purse as the holder, as `BuyFundUnits` does (`commands/private_bank.rs:227`). Coins that buy no whole unit stay in the purse, by `subscribe`'s own rule, and so does all of it when the fund sells no units. Nothing is redeemed for the player: a payment the player owes (the tax of Task 6a too) never takes fund units, since units pay for nothing (report 2, the near-money rule).
 - `SetMainBank` accepts `MAIN_NATIONAL` only when the player has a company and refuses otherwise with "The national bank serves only a company." It accepts the vault and the fund of the nation's two private banks with or without a company.
-- The saved check of `player_main_bank` accepts `MAIN_NATIONAL`. No section version changes: the package refuses older saves already.
+- The saved check of `player_main_bank` (`private_banks/mod.rs:274`) accepts, per nation, either private bank, `fund::fund_holder` of either, `MAIN_NATIONAL` and -1; today it accepts the two banks alone, so a save with a fund chosen would not load **[Review 12-22]**. No section version changes: the package refuses older saves already.
 
 - [ ] **Step 1: Failing tests:**
   - `with_a_company_the_player_chooses_where_income_lands`: with a company and the trade bank as main, a dividend raises the player's claim on the trade bank and leaves `NationalCustody(nation)` alone; with `MAIN_NATIONAL` it raises custody.
@@ -373,6 +399,7 @@ Rules:
   - `income_lands_in_fund_units_when_the_fund_is_the_dealing_account`: with the trade bank's fund as main, a dividend of 1,000 raises the player's units by `units_for(1000, price)` and `Account::BankFund(bank)` by 1,000; the vaults and custody do not change; `assert_conserved`.
   - `income_too_small_for_a_unit_stays_in_the_purse`.
   - `a_fund_dealing_account_can_be_caught_in_a_redemption_queue`: after a burst the player asks for all their units back; the fund pays fewer than asked and publishes `FundRedemptionShort`; the demand deposits of the same bank are paid in full that week.
+  - `every_dealing_account_survives_save_and_load` (`tests/serde_roundtrip.rs`): a fund, `MAIN_NATIONAL` and -1 each load back as they were saved.
 - [ ] **Step 2:** Run them: they fail.
 - [ ] **Step 3:** The constant, `player_account_in`, `pay_player`, `SetMainBank`, the check and the view.
 - [ ] **Step 4:** `-E 'test(/^(stock_market|private_banks\w*|bank_commands|share_capital|player_commands_b)::/)'`.
@@ -382,12 +409,12 @@ Rules:
 ### Task 6: The funds sell short
 
 **Files:**
-- Modify: `src/agents/securities.rs:20-31` (`ShortTable`), `src/agents/shorts.rs`, `src/agents/private_banks/fund.rs`, `src/agents/share_capital/companies.rs:71,503,552,602,840`, `src/agents/share_capital/write_off.rs:31,82`, `src/agents/production/upkeep.rs:282-291`, `src/agents/ventures.rs:86-92`, `src/agents/asset_prices.rs:275-291`, `src/agents/bank_statistics_tests.rs:205-209`, `src/views.rs:402`
+- Modify: `src/agents/securities.rs:20-31` (`ShortTable`), `src/agents/shorts.rs`, `src/agents/private_banks/fund.rs`, `src/agents/share_capital/companies.rs:71,503,552,602,806-842` (`Consolidation`), `src/agents/share_capital/write_off.rs:31,82`, `src/agents/production/upkeep.rs:282-291`, `src/agents/ventures.rs:86-92`, `src/agents/asset_prices.rs:275-291`, `src/agents/bank_statistics_tests.rs:205-209`, `src/views.rs:402`, `tests/common/banks.rs:36` (`assert_company_shares`)
 - Test: `tests/stock_market.rs`, `tests/private_banks_fund.rs`, `tests/share_capital.rs`
 
 **Interfaces:**
 - Consumes: `fund_short_permille` (Task 1), `record_short` (Task 4), `AssetMarkets::phase` at `stock(continent)`.
-- Produces: `ShortTable` version 3 with `seller: i32` (`PLAYER_HOLDER`, or `fund::fund_holder(bank)`); `find(seller, venture, asset)`, `held(seller, venture, asset)`, `add(seller, venture, asset, bank, count)`, `rows_of(venture, asset) -> Vec<usize>`. `fund::open_short_cost(world, r, fund) -> i64`. `fund::short_step(ctx)`, called from `fund::step` after the unit prices.
+- Produces: `ShortTable` version 3 with `seller: i32` (`PLAYER_HOLDER`, or `fund::fund_holder(bank)`); `find(seller, venture, asset)`, `held(seller, venture, asset)`, `add(seller, venture, asset, bank, count)`, `rows_of(venture, asset) -> Vec<usize>`, `total_held(venture, asset) -> i64` (all sellers). `fund::open_short_cost(world, r, fund) -> i64`. `fund::short_step(ctx)`, called from `fund::step` after the unit prices.
 
 Rules, where S3 is silent **[Planner]**:
 
@@ -396,8 +423,8 @@ Rules, where S3 is silent **[Planner]**:
 - The margin is in the fund's own coins: a short is opened only while the fund's coins with the proceeds are at least `short.open_permille` (150%) of the cost of its open shorts; in a week where they are under `short.call_permille` (130%), the fund buys back at once as far as its coins go, raising coins by `raise_coins` first. A fund has nobody to answer a call, so there are no call weeks, and **no loan is ever made to a fund**.
 - When the market is no longer `HEATED` (calm again or burst), the fund buys every short back.
 - The fund pays the yearly `short.fee_permille` weekly to the facility's group, and the dividend and the residual owed on shares it sold short (4a K7, K9a), from its coins.
-- `fund_value` subtracts `open_short_cost`, so a unit's value does not count borrowed shares as gain.
-- Every site that reads one short of a share reads all rows of it: the dividend loops, the regrouping, the write-off, `short_required`, the view. `pay_for_short` takes the seller; a fund pays from `Account::BankFund(bank)` through the fund's own coin helpers, never by writing its coin column directly.
+- `fund_value` subtracts `open_short_cost`, so a unit's value does not count borrowed shares as gain, and it is never below 0: a unit is worth nothing at worst, and `funds_are_sound` (`fund.rs:513`) requires a price of 0 or more **[Review 12-22]**.
+- A site that counts the shares sold short of an asset reads all rows of it (`total_held`): the lending room, the dividend loops, the regrouping, the write-off, `assert_company_shares`, `published_short_interest`. A site that guards the player's margin reads the player's rows alone (`seller == PLAYER_HOLDER`): `short_required`, `short_value`, `Desk::margin`, `Desk::pay_fee` and the view; a fund's row at the same bank never raises the player's margin and is never bought back from the player's deposit **[Review 12-22]**. `Consolidation::short` becomes one entry a seller (`Vec<(seller, bank, cost, kept)>`), and `payable` checks the player's vault for the player's entry and `Account::BankFund(bank)` for a fund's. `pay_for_short` takes the seller: a fund pays from `Account::BankFund(bank)` through the fund's own coin helpers, never by writing its coin column directly, and calls `raise_coins` first wherever its coins fall short of what it owes on a short: the buy-back on leaving `HEATED`, the call under 130%, the fee, a dividend, a residual. What its coins still do not reach is not paid, and no loan is made **[Planner]**.
 
 - [ ] **Step 1: Failing tests:**
   - `heated_market_makes_funds_sell_short_to_their_limit`: with the premium at 1.5 (`market.heated_permille`) at a quarter's end and lending room for more, after the next weeks each fund's `open_short_cost` is within one share's price of 50/1000 of its value and not above it; `short_flow` was negative in the week of the sale.
@@ -408,6 +435,8 @@ Rules, where S3 is silent **[Planner]**:
   - `regrouping_changes_player_and_fund_shorts_alike`: a bonus issue multiplies both rows by `share.regroup_ratio` (Review Focus 5).
   - `write_off_closes_both_shorts`: both sellers pay the residual and both rows are closed.
   - `coins_hold_through_a_fund_short`.
+  - `a_fund_short_never_raises_the_players_margin`: the player and a fund are short at the same bank; `short_required` of that bank, the margin call and the forced buy-back count the player's rows alone.
+  - `unit_value_is_never_negative`: with the price of a shorted share ten times higher the fund's unit price is 0 and the save still loads.
 - [ ] **Step 2:** Run them: they fail.
 - [ ] **Step 3:** `ShortTable` with `seller`, its save (version 3, older refused) and every caller.
 - [ ] **Step 4:** `short_step`, the margin rule and `fund_value`.
@@ -419,7 +448,7 @@ Rules, where S3 is silent **[Planner]**:
 
 **Files:**
 - Create: `src/agents/share_income.rs` (and its `mod` line in `src/agents/mod.rs`)
-- Modify: `src/agents/income_tax.rs` (`execute`), the player's buy, sell, short, cover, write-off and count-change paths in `src/commands/securities.rs`, `src/agents/shorts.rs`, `src/agents/share_capital/`, `src/agents/ventures.rs`, `src/agents/private_banks/shares.rs`, `src/views.rs`, `src/agents/private_banks/deposits.rs` (`pay_player`)
+- Modify: `src/agents/income_tax.rs` (`execute`), the player's buy, sell, short, cover, write-off and count-change paths in `src/commands/securities.rs`, `src/agents/shorts.rs`, `src/agents/share_capital/`, `src/agents/ventures.rs`, `src/agents/private_banks/shares.rs`, `src/agents/bank_seizure.rs:103-170` (`sell_shares`, `sell_venture_shares`), `src/agents/private_banks/resolution.rs:78-96` (`write_off_bank`), `src/agents/mod.rs:198-214` (`add_securities_tables` adds `ShareIncome`), `src/views.rs`, `src/agents/private_banks/deposits.rs` (`pay_player`)
 - Test: `tests/stock_market.rs`, `tests/serde_roundtrip.rs`
 
 **Interfaces:**
@@ -444,11 +473,11 @@ pub(crate) fn collect_share_income(world: &mut WorldState, r: Refs, config: &Sim
 
 Rules: those of "The tax on share income" above. Further:
 
-- Every path that gives the player shares for coins calls `opened` (a purchase, a paid issue, a right taken up); every path that takes them for coins calls `closed` (a sale, a buy-back by the group, a write-off with its residual, 4a K9a). A change of the share count (4a K7) leaves the cost as it is; coins settled for a remainder are a `closed` of that part.
+- Every path that gives the player shares for coins calls `opened` (a purchase, a paid issue, a right taken up); every path that takes them for coins calls `closed` (a sale, a buy-back by the group, a write-off with its residual, 4a K9a). A change of the share count (4a K7) leaves the cost as it is; coins settled for a remainder are a `closed` of that part. A forced sale by a lender (`bank_seizure.rs`) and the cancelling of the player's bank shares in a write-off (`resolution.rs`, for 0 coins) are a `closed` as well, and so is the remainder settled on a short. `opened` and `closed` take coins of the share's own continent: at a unified exchange `opened` records the price in the far coin, not `cost_across`, and the exchange fee is no part of the cost **[Review 12-22]**.
 - The nation is the facility's, a venture's port's, a bank's.
-- `pay_player` adds what it paid to `year_income[nation]` when the kind is `TransferKind::Dividend`, whatever the dealing account (a fund too). `pay_for_short` takes what the player paid as a dividend off it. Coupons, rent and a residual are not added here; a residual is the `closed` of a write-off.
+- `pay_player` adds what it paid to `year_income[nation]` when the kind is `TransferKind::Dividend`, whatever the dealing account (a fund too). `pay_for_short` takes what it paid off it when the seller is the player and its `dividend` flag is set (Task 5); a residual and a remainder pass false, each being the `closed` of its holding. Coupons, rent and a residual are not added here; a residual is the `closed` of a write-off.
 - `collect_share_income` runs in the year's income tax for every nation: `tax.household_permille` of `year_income[nation]` when positive, paid to `Account::BankReserve(nation)` with `TransferKind::Tax` from the player's dealing account there and then from their coins of the continent, as far as they go; then `year_income[nation] = 0`.
-- The view gives, per nation, the year's share income so far and the tax it would bring.
+- The view is `views::share_income(ctx: &SimContext) -> Vec<ShareIncomeView>`, one row a nation: `pub struct ShareIncomeView { pub nation: i32, pub year_income: i64, pub tax: i64 }`, where `tax` is what `collect_share_income` would take now: `tax.household_permille` of a positive `year_income`, else 0. Its sample and schema are Task 7's **[Review 12-22]**.
 
 - [ ] **Step 1: Failing tests:**
   - `gain_on_a_sale_is_taxed_at_the_year_end`: the player buys 10 shares for 1,000 and sells 4 for 600; `year_income[nation]` is 200; at the year's tax `Account::BankReserve(nation)` rises by `tax_household.mul_int(200)`, no noble's account changes, and `year_income[nation]` is 0; `assert_conserved`.
@@ -460,6 +489,9 @@ Rules: those of "The tax on share income" above. Further:
   - `the_tax_takes_only_the_coins_there_are`.
   - `state_holders_pay_none`: a holding of `HOLDER_TREASURY` and a `state_owned` facility add nothing to any taxed base.
   - `a_save_in_mid_year_keeps_the_gain` (`tests/serde_roundtrip.rs`).
+  - `share_income_view_gives_the_year_so_far`: after the gain of 200 the row of that nation reads 200 and `tax_household.mul_int(200)`; with a net loss the tax reads 0.
+  - `a_forced_sale_closes_the_holding`: shares sold by a lender after a default leave no cost row behind, and their gain or loss is in `year_income`.
+  - `a_far_purchase_records_the_far_price`: bought at a unified exchange for 1,000 far coins and sold there for 1,000, the gain is 0 whatever the exchange cost.
 - [ ] **Step 2:** Run them: they fail.
 - [ ] **Step 3:** `ShareIncome` with its save, and the calls on every path.
 - [ ] **Step 4:** `collect_share_income` in `income_tax.rs`; the view.
@@ -470,7 +502,7 @@ Rules: those of "The tax on share income" above. Further:
 ### Task 7: Views and bridge
 
 **Files:**
-- Modify: `src/views.rs:204-266,561-600`, `src/views/private_banks.rs:73`, `tests/web_fixtures.rs:750-835`, `web/src/sim/types.ts:279`
+- Modify: `src/views.rs:204-266,370-423,561-600`, `src/views/private_banks.rs:73`, `tests/web_fixtures.rs:750-835`, `web/src/sim/types.ts:279`
 - Test: `tests/stock_market.rs`, `tests/private_banks_views.rs`, `tests/web_fixtures.rs`
 
 **Interfaces — produces** (screens are Codex's; this is what they read):
@@ -494,6 +526,7 @@ pub fn stock_markets(ctx: &SimContext) -> Vec<StockMarketView>;   // one per con
 /// Per nation: the node of its unified exchange, -1 for none.
 pub fn unified_exchanges(ctx: &SimContext) -> Vec<i32>;
 
+// Permille fields come from the config's `Fx` by `mul_int(1000)`, which rounds: a floor would read 5 permille as 4.
 pub struct MarginTerms { pub credit_share_permille: i32, pub leverage_limit_permille: i32,
                          pub call_permille: i32, pub call_weeks: i32, pub loan_to_value_permille: i32 }
 // BankView gains: pub margin_terms: MarginTerms   (K2: the bank's terms, not law)
@@ -503,7 +536,7 @@ pub struct MarginTerms { pub credit_share_permille: i32, pub leverage_limit_perm
 
 - [ ] **Step 1: Failing tests:** `listing_names_continent_and_nation`; `exchange_lists_the_whole_continent_at_any_branch`; `exchange_of_a_far_continent_is_empty_away_from_a_unified_exchange`; `stock_markets_gives_one_row_a_continent_with_the_published_figures`; `unified_exchanges_names_the_capital_or_none`; `bank_view_carries_its_margin_terms` (the five config values).
 - [ ] **Step 2:** Write the views.
-- [ ] **Step 3:** `web_fixtures.rs` writes `exchange.json` with the new fields and `stockMarkets.json`; `types.ts` gets the schemas.
+- [ ] **Step 3:** `web_fixtures.rs`: the samples that carry `ListingView`, `HoldingView` and `BankView` gain the new fields (`exchange.json` among them), and three samples are new: `stockMarkets.json`, `unifiedExchanges.json` and `shareIncome.json` (the view of Task 6a). `types.ts` gets a schema for each.
 - [ ] **Step 4:** `-E 'test(/^(stock_market|private_banks_views|web_fixtures|serde_roundtrip)::/)'`, and the web gate.
 
 **Acceptance:** Step 4 passes.
@@ -518,15 +551,16 @@ pub struct MarginTerms { pub credit_share_permille: i32, pub leverage_limit_perm
 ```rust
 /// K1, every week: no loan was paid this week from a customer account (`BankVault`,
 /// `NationalCustody`, `BankFund`, `BankGuarantee`, `PostalTransit`); and for every private bank its
-/// margin debt on all books plus the player's loan at it is no more than its book capital plus its
-/// time deposits (idle and lent).
+/// margin debt on all books plus the principal the player still owes it (`balance - interest`: a
+/// balance carries interest that its time deposits do not) is no more than its book capital plus
+/// its time deposits (idle and lent).
 pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str);
 ```
 
 Demand deposits covered by coin is `assert_full_reserve`, which the long file already runs every turn.
 
 - [ ] **Step 1:** Write `assert_asset_credit_is_private`; add it to `check` in `tests/private_banks_long.rs`. Show it fails once: a test-only world where a loan is paid from `BankVault` trips it.
-- [ ] **Step 2: Failing test** `burst_wipes_a_bank_and_no_coin_is_lost` in `tests/stock_market.rs`: one bank holds margin debt above its capital; the market bursts and the call writes the debt off; its book capital is 0 or less; after `bank.resolution_weeks` it is recapitalised by 4a B2 with its shares cancelled; in every week `assert_conserved` and `assert_full_reserve` hold; the player's demand deposit at it can be withdrawn in full; `Account::BankReserve` paid the bank nothing (K3). The case is a trade bank's; a postal bank's treasury takes up its half of the new shares under 4a N8, which the user's word of 2026-12-22 leaves outside K3.
+- [ ] **Step 2: Failing test** `burst_wipes_a_bank_and_no_coin_is_lost` in `tests/stock_market.rs`: one bank holds margin debt above its capital; the market bursts and the call writes the debt off; its book capital is 0 or less; after `bank.resolution_weeks` it is recapitalised by 4a B2 with its shares cancelled; in every week `assert_conserved` and `assert_full_reserve` hold; the player's demand deposit at it can be withdrawn in full; `Account::BankReserve` paid the bank nothing (K3). The case is a trade bank's; a postal bank's treasury takes up its half of the new shares under 4a N8, which the user's word of 2026-12-22 leaves outside K3. The fixture leaves that bank no coins and no other asset beside the margin debt, so the write-off brings its book capital to 0 and 4a B2 cancels the shares; with coins left it would only be consolidated **[Review 12-22]**.
 - [ ] **Step 3:** Make it pass. If it shows a rescue path, stop and report: that is a rule question, not a fix.
 - [ ] **Step 4:** Update the byte pins this package changed (`TURN0_KEYS` if a key changed, the section pins) and list them in the report. Re-record the start saves and world hashes of turn 0 with `fes-golden record --fixtures fixtures --runs --until 0` if the tool takes it at turn 0; otherwise name `build_matches_turn0_world_hash` in the report as waiting for Task 9.
 - [ ] **Step 5:** The package gate of execution-plan section 1, with `stock_market\w*` added to the module filter, without the long tests; then the web gate.
@@ -572,6 +606,7 @@ Each was checked against the design, earlier decisions, the reports and the code
 5. **Settled (S3, K1, the reports).** Fund short sales: margin inside the fund's coins at the same 150% and 130%, no loan to a fund (the reports: a short seller borrows no coin), cover when the market is no longer heated (S3 says "when the market is heated"). That a fund shorts only facility shares of its own nation is this plan's scope; the brake works through the coins sold, whatever the share, and widening it is for the balancing pass.
 6. **Settled with 4.** The licence's deposit is a free demand deposit at a private bank of the continent.
 7. **Settled (technical).** `MarketHeated` and `MarketBurst` of a stock market name the continent's node, which the node table has (`level_start(WorldLevel::Continent)`).
+8. **Added after the review of 2026-12-22.** A far purchase and a far licence fee are an exchange followed by the local payment (`bring_across`, Task 3), not a new way to pay: a nation's households are paid by the code that pays them today. The cost in home coin is rounded up. Bank shares stay outside the market's value. A fund's value is never below 0, and a fund that cannot pay what it owes on a short after `raise_coins` pays what it has, with no loan. The first trade of a bank share starts the licence clock. A continent without a nation keeps a calm market.
 
 ## Questions the user settled on 2026-12-22
 
@@ -587,9 +622,20 @@ Each was checked against the design, earlier decisions, the reports and the code
 
 Screens (Codex, client plan). Balancing. An order book, NPC trade across continents, a capital demand that rises with asset prices, rules on near-moneys (spec section 8). National credibility read from what is entrusted to the national bank (user 2026-12-22): written as section 5.1b of the 4c design (rules E1 to E9; joined into this branch on 2026-12-22). The third figure and its effect on the bond spread are the user's; the user approved E2 to E8 the same day, with what a holder owes the national bank taken off what it entrusts. Its build is Task 1A of the 4c plan, in package C1. It reads one thing from this plan: with `MAIN_NATIONAL` (Task 5a) the income of the player's company lands in national custody and is counted there (E6); a private vault or a fund as the dealing account adds nothing to it. Nothing in this plan waits for it.
 
+## Review by Antigravity, 2026-12-22
+
+An Antigravity worker, started through Orca, read this plan against its design and the code at `75d3e2f7` (its report is `.superpowers/sdd/unified-stock-market/agy-plan-review.md`, not tracked). Of its 33 findings 23 are on this plan: 10 blockers, 7 majors, 6 minors. The Planner checked the 10 blockers, majors 14, 15 and 17, and major 19 in part, against the code; what was checked held. Every finding is answered in the text above, marked **[Review 12-22]** where a rule was added or corrected. Three readings are the Planner's own:
+
+- Finding 1 (Task 2 removes accessors that later tasks still call) was no blocker, since Step 3 of Task 2 has the builder fix every reader the compiler names; but what those readers do meanwhile was not stated, and now is.
+- Finding 2 (one payee cannot be a nation's households) is met by exchanging first and paying locally (`bring_across`), not by a new payee type.
+- Finding 30's line correction is not taken: `term.rs:353` is `fn eligible_buckets`, as the audit says. Its other half, which check `short_loan_room` reads, is taken.
+
+Taken as given, not checked one by one against the code: findings 16, 18, 20 and 26 to 29. Task 0 re-checks every line number of this plan before the build.
+
 ## Self-review
 
 - Spec coverage: U1-U3 Task 2; U4, U5, M3, M4 Task 3; U6, U9, K1-K4 the audit and Task 5 (K2's display in Task 7); U7, S1, S2, S4 Tasks 4 and 5; S3 Task 6; U8, D1 no rule added, K3 pinned in Task 8; M1, M2, M5, M6, P1-P5 Task 2 (P1's short term and P4's short interest in Task 4); section 6 Tasks 1, 2, 4, 6, 7, 8, 9; section 7 the table above.
 - Names: `stock_premium(continent)`, `record_short`, `short_loan_room`, `credit_limit_at`, `fund_short_permille`, `seller`, `MAIN_NATIONAL`, `year_income`, `collect_share_income` are used with one meaning throughout.
 - The user's decisions of 2026-12-22: Changes A and B Task 5; the private capital market Tasks 4 and 5; Change C with the fund Task 5a; the tax on share income with dividends Task 6a; all of them recorded by Task 8 Step 6.
 - Read through again on 2026-12-22 after those decisions. What it changed: for a fund `player_account_in` gives the purse (it gave the fund's coin account, from which nothing of the player's may be paid); the version of `ShortTable` is raised in Task 4, where the meaning of `bank` changes; the proceeds of a far sale follow the dealing account; the file map and Task 8 Step 6 name what Tasks 5a and 6a touch.
+- Revised on 2026-12-22 after the Antigravity review (see that section). Names that changed: `bring_across` replaces `pay_across`; `total_held`, `ShareIncomeView` and `share_income` are new; `pay_for_short` gains `r` and `dividend` in Task 5 and the seller in Task 6.

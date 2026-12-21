@@ -200,6 +200,124 @@ fn each_output_line_keeps_its_production_cell() {
     );
 }
 
+fn first_output(lines: &Lines, f: usize) -> Option<i32> {
+    (lines.start[f]..lines.start[f + 1])
+        .find(|&k| lines.is_input[k] == 0)
+        .map(|k| lines.cell[k])
+}
+
+/// Facility `a` (with inputs) and its neighbour `b`, rebuilt on a copy of `a`'s recipe without
+/// inputs at `a`'s node; every other facility is the player's. Returns `(a, recipe a, recipe b)`.
+fn share_a_cell(sim: &mut Simulation, input_maker_first: bool) -> (usize, usize, usize) {
+    let lines = lines_of(sim.context());
+    let db = sim.context().services.database.clone();
+    let facilities = sim.world().get::<FacilityTable>();
+    let count = facilities.count();
+    let recipe_of = |f: usize| db.facilities[facilities.def_index[f] as usize].recipe;
+    let a = (1..count - 1)
+        .find(|&f| {
+            facilities.owner[f] != OWNER_PLAYER
+                && !db.recipes[recipe_of(f)].inputs.is_empty()
+                && first_output(&lines, f).is_some_and(|c| c >= 0)
+        })
+        .expect("a maker with inputs and an output market");
+    let b = if input_maker_first { a + 1 } else { a - 1 };
+    let (ra, def_a, node, level) = (
+        recipe_of(a),
+        facilities.def_index[a] as usize,
+        facilities.node[a],
+        facilities.level[a],
+    );
+    let owner = facilities.owner[a];
+    // A second recipe making the same outputs from nothing, on its own facility kind.
+    let database = Arc::make_mut(&mut sim.context_mut().services.database);
+    database.config.forecast_primary = true;
+    let mut recipe = database.recipes[ra].clone();
+    recipe.inputs.clear();
+    recipe.aids.clear();
+    recipe.index = database.recipes.len() as i32;
+    let rb = database.recipes.len();
+    database.recipes.push(recipe);
+    let mut def = database.facilities[def_a].clone();
+    def.recipe = rb;
+    def.index = database.facilities.len() as i32;
+    let def_b = database.facilities.len() as i32;
+    database.facilities.push(def);
+    let table = sim.context_mut().world.get_mut::<FacilityTable>();
+    for f in 0..count {
+        if f != a && f != b {
+            table.owner[f] = OWNER_PLAYER;
+        }
+    }
+    table.def_index[b] = def_b;
+    table.node[b] = node;
+    table.owner[b] = owner;
+    table.level[b] = level;
+    let lines = lines_of(sim.context());
+    assert_eq!(
+        first_output(&lines, b),
+        first_output(&lines, a),
+        "both makers sell their first output at one cell"
+    );
+    (a, ra, rb)
+}
+
+/// Two makers with different recipes sell their first output at one cell: each recipe's inputs
+/// enter the forecast weighted by its own runs, whichever facility comes first.
+fn makers_sharing_a_cell(input_maker_first: bool) {
+    let mut sim = build();
+    let (a, ra, rb) = share_a_cell(&mut sim, input_maker_first);
+    let cell = first_output(&lines_of(sim.context()), a).unwrap();
+    let node = sim.world().get::<FacilityTable>().node[a];
+    sim.context_mut().clock_mut().turn = 13;
+    let mut system = DemandForecastSystem::default();
+    system.execute(sim.context_mut()).unwrap();
+    let values = system.live_values();
+    let value = |name: &str| &values.iter().find(|v| v.name == name).unwrap().values;
+    let makers: Vec<_> = value("DemandForecastSystem.makers")
+        .chunks(5)
+        .filter(|m| m[0] == i64::from(cell))
+        .map(|m| (m[1] as usize, m[2], m[4]))
+        .collect();
+    let recipes: Vec<_> = makers.iter().map(|m| m.0).collect();
+    let mut sorted = recipes.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, [ra, rb], "one maker per recipe at the cell");
+    let (_, runs_a, plan_a) = makers.iter().find(|m| m.0 == ra).copied().unwrap();
+    let (_, runs_b, _) = makers.iter().find(|m| m.0 == rb).copied().unwrap();
+    assert_eq!(
+        runs_a, runs_b,
+        "the same level runs the same; none borrowed"
+    );
+    // Only maker a has inputs and no other maker is listed, so its inputs are the whole industry.
+    let planned = (Fx::from_raw(plan_a) * Fx::from_raw(runs_a)).raw();
+    let ctx = sim.context();
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = sim.world().get::<MarketStore>();
+    let mut expected = std::collections::BTreeMap::<usize, i64>::new();
+    let recipe = &ctx.services.database.recipes[ra];
+    for line in recipe.inputs.iter().chain(&recipe.aids) {
+        if let Some((_, c)) = find_nearest_market(nodes, markets, node, line.good.0) {
+            *expected.entry(c).or_default() += Fx::mul_int_raw(i64::from(line.quantity), planned);
+        }
+    }
+    assert!(expected.values().any(|&v| v > 0), "the inputs are wanted");
+    let industry = value("DemandForecastSystem.industry");
+    for (&c, &units) in &expected {
+        assert_eq!(industry[c], units, "input cell {c}");
+    }
+}
+
+#[test]
+fn a_second_recipe_at_a_cell_brings_its_own_inputs() {
+    makers_sharing_a_cell(true);
+}
+
+#[test]
+fn a_first_recipe_without_inputs_does_not_hide_the_next_ones() {
+    makers_sharing_a_cell(false);
+}
+
 /// The forecast's stock counts a noble's lot, which the request fill buys (Plan 4m Task 3A).
 #[test]
 fn forecast_stock_counts_a_nobles_lot() {

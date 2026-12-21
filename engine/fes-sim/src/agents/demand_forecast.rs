@@ -65,7 +65,7 @@ pub fn at_anchor(
     .units
 }
 
-/// One kind of maker selling at one market, keyed by the cell of its first output.
+/// One kind of maker selling at one market, keyed by the cell of its first output and its recipe.
 #[derive(Clone, Copy)]
 struct Makers {
     cell: usize,
@@ -351,10 +351,21 @@ impl DemandForecastSystem {
             return;
         };
         let cell = cell as usize;
-        let mut at = self.makers_at[cell];
+        // `makers_at` is the cell's first maker; another recipe there is its own maker after it.
+        let first = self.makers_at[cell];
+        let mut at = if first < 0 {
+            -1
+        } else {
+            self.makers[first as usize..]
+                .iter()
+                .position(|m| m.cell == cell && m.recipe == def.recipe)
+                .map_or(-1, |i| first + i as i32)
+        };
         if at < 0 {
             at = self.makers.len() as i32;
-            self.makers_at[cell] = at;
+            if first < 0 {
+                self.makers_at[cell] = at;
+            }
             self.makers.push(Makers {
                 cell,
                 recipe: def.recipe,

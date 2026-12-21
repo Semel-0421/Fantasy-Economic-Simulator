@@ -97,13 +97,9 @@ wire_struct!(FraudState { rows:BTreeMap<usize,FraudGroup> });
 
 pub(super) fn read_fraud(
     r: &mut Reader,
-    version: i32,
     world: &WorldState,
     statements: &mut GroupStatements,
 ) -> Result<FraudState, SimError> {
-    if version < 4 {
-        return Ok(FraudState::default());
-    }
     let fraud = FraudState::read(r)?;
     statements.reported = BTreeMap::read(r)?;
     if !valid_fraud(&fraud, statements, world) {

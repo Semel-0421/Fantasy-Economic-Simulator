@@ -184,18 +184,6 @@ fn write_journal_links(journal: &Journal, version: i32, w: &mut Writer) -> io::R
     Ok(())
 }
 
-fn read_since<T: Wire + Default>(
-    r: &mut Reader<'_>,
-    version: i32,
-    first: i32,
-) -> Result<T, SimError> {
-    if version >= first {
-        T::read(r)
-    } else {
-        Ok(T::default())
-    }
-}
-
 pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
@@ -242,7 +230,7 @@ fn read_section(
         )));
     }
     let mut r = Reader::new(section.bytes);
-    let parts = read_parts(&mut r, section.version, world, periods)?;
+    let parts = read_parts(&mut r, world, periods)?;
     parts.validate(world, r.remaining())?;
     parts.install(world);
     Ok(())
@@ -250,45 +238,31 @@ fn read_section(
 
 fn read_parts(
     r: &mut Reader<'_>,
-    version: i32,
     world: &WorldState,
     periods: Periods,
 ) -> Result<SectionParts, SimError> {
     let history = StatsHistory::read(r)?;
     let mut journal = Journal::read(r)?;
-    let prices = read_since(r, version, 2)?;
-    let mut losses: super::losses::LossEvidence = read_since(r, version, 2)?;
-    let regional = read_since(r, version, 2)?;
-    let production = read_since(r, version, 2)?;
-    let mut statements = if version >= 3 {
-        super::statement_history::GroupStatements {
-            rows: Vec::read(r)?,
-            ..Default::default()
-        }
-    } else {
-        Default::default()
+    let prices = Wire::read(r)?;
+    let mut losses: super::losses::LossEvidence = Wire::read(r)?;
+    let regional = Wire::read(r)?;
+    let production = Wire::read(r)?;
+    let mut statements = super::statement_history::GroupStatements {
+        rows: Vec::read(r)?,
+        ..Default::default()
     };
-    let basis = if version >= 3 {
-        super::facility_basis::FacilityBasis::read(r)?
-    } else {
-        Default::default()
-    };
-    let fraud = statement_save::read_fraud(r, version, world, &mut statements)?;
-    let newspapers = news_save::read_press(r, version, world)?;
-    let bonds = if version >= 6 {
-        let evidence = super::bond_evidence::BondEvidence::read(r)?;
-        if !evidence.valid_for(world) {
-            return Err(invalid("invalid bond principal observations"));
-        }
-        evidence
-    } else {
-        Default::default()
-    };
+    let basis = super::facility_basis::FacilityBasis::read(r)?;
+    let fraud = statement_save::read_fraud(r, world, &mut statements)?;
+    let newspapers = news_save::read_press(r, world)?;
+    let bonds = super::bond_evidence::BondEvidence::read(r)?;
+    if !bonds.valid_for(world) {
+        return Err(invalid("invalid bond principal observations"));
+    }
     let journal_archive = match periods {
-        Periods::Stored => Some(JournalArchive::read_versioned(r, version)?),
+        Periods::Stored => Some(JournalArchive::read(r)?),
         Periods::Live => None,
     };
-    let tail = read_tail(r, version, world, (&mut journal, &mut losses))?;
+    let tail = read_tail(r, world, (&mut journal, &mut losses))?;
     Ok(SectionParts {
         history,
         journal,
@@ -308,26 +282,21 @@ fn read_parts(
 
 fn read_tail(
     r: &mut Reader<'_>,
-    version: i32,
     world: &WorldState,
     (journal, losses): (&mut Journal, &mut super::losses::LossEvidence),
 ) -> Result<SectionTail, SimError> {
-    journal.external_inventory_costs = read_since(r, version, 9)?;
-    let inventory_notes = read_since(r, version, 10)?;
-    journal.quoted_purchases = read_since(r, version, 11)?;
-    journal.withheld_resale_fees = read_since(r, version, 12)?;
-    let freight = read_since(r, version, 13)?;
-    let merchant_freight = read_since(r, version, 14)?;
-    let venture_freight = read_since(r, version, 14)?;
-    losses.carrying = read_since(r, version, 14)?;
-    journal.player_sale_costs = read_since(r, version, 15)?;
-    let reconciliation = read_since(r, version, 16)?;
-    if version >= CARRIAGE_LINKS_VERSION || (version >= 18 && r.remaining() != 0) {
-        journal.foreign_household_sales = BTreeMap::read(r)?;
-    }
-    if version >= CARRIAGE_LINKS_VERSION {
-        read_active_journal_links(r, journal, world, version)?;
-    }
+    journal.external_inventory_costs = Wire::read(r)?;
+    let inventory_notes = Wire::read(r)?;
+    journal.quoted_purchases = Wire::read(r)?;
+    journal.withheld_resale_fees = Wire::read(r)?;
+    let freight = Wire::read(r)?;
+    let merchant_freight = Wire::read(r)?;
+    let venture_freight = Wire::read(r)?;
+    losses.carrying = Wire::read(r)?;
+    journal.player_sale_costs = Wire::read(r)?;
+    let reconciliation = Wire::read(r)?;
+    journal.foreign_household_sales = BTreeMap::read(r)?;
+    read_active_journal_links(r, journal, world)?;
     Ok(SectionTail {
         metals: super::office::MetalYears::read(r)?,
         inventory_notes,
@@ -421,24 +390,18 @@ fn read_active_journal_links(
     r: &mut Reader<'_>,
     journal: &mut Journal,
     world: &WorldState,
-    version: i32,
 ) -> Result<(), SimError> {
     read_carriage_links(r, journal)?;
-    if version >= FREIGHT_SERVICES_VERSION {
-        journal.freight_services = BTreeMap::read(r)?;
-        let currencies = world
-            .try_get::<CurrencyState>()
-            .map_or(0, CurrencyState::continent_count);
-        let nodes = world
-            .try_get::<MarketStore>()
-            .map_or(0, MarketStore::market_count);
-        validate_freight_services(journal, currencies, nodes)?;
-    }
-    journal.merchant_ownership = read_since(r, version, MERCHANT_OWNERSHIP_VERSION)?;
-    if version >= RELOCATION_VERSION {
-        relocation::read_relocation_links(r, journal)?;
-    }
-    Ok(())
+    journal.freight_services = BTreeMap::read(r)?;
+    let currencies = world
+        .try_get::<CurrencyState>()
+        .map_or(0, CurrencyState::continent_count);
+    let nodes = world
+        .try_get::<MarketStore>()
+        .map_or(0, MarketStore::market_count);
+    validate_freight_services(journal, currencies, nodes)?;
+    journal.merchant_ownership = Vec::read(r)?;
+    relocation::read_relocation_links(r, journal)
 }
 
 fn validate_freight_services(

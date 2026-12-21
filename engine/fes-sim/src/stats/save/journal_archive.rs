@@ -23,7 +23,6 @@ use std::io::{self, Write};
 
 // An uncompressed period had to fit within the save container's signed section length.
 const MAX_RAW_PERIOD_LEN: usize = i32::MAX as usize;
-const TAGGED_ARCHIVE_VERSION: i32 = 17;
 const DEFLATE_TAG: u8 = 1;
 const DEFLATE_WITH_CARRIAGE_LINKS_TAG: u8 = 2;
 const DEFLATE_WITH_FREIGHT_SERVICES_TAG: u8 = 3;
@@ -104,20 +103,16 @@ impl ArchivedPeriod {
         }
     }
 
-    fn read(r: &mut Reader, version: i32) -> Result<Self, SimError> {
-        let tag = if version >= TAGGED_ARCHIVE_VERSION {
-            u8::read(r)?
-        } else {
-            0
-        };
+    fn read(r: &mut Reader) -> Result<Self, SimError> {
+        let tag = u8::read(r)?;
         let stored_len = usize::read(r)?;
-        match (tag, version) {
-            (0, _) => Ok(Self::Raw(r.read_bytes(stored_len)?.to_vec())),
-            (DEFLATE_TAG, _)
-            | (DEFLATE_WITH_CARRIAGE_LINKS_TAG, CARRIAGE_LINKS_VERSION..)
-            | (DEFLATE_WITH_FREIGHT_SERVICES_TAG, FREIGHT_SERVICES_VERSION..)
-            | (DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG, MERCHANT_OWNERSHIP_VERSION..)
-            | (DEFLATE_WITH_RELOCATION_TAG, RELOCATION_VERSION..) => {
+        match tag {
+            0 => Ok(Self::Raw(r.read_bytes(stored_len)?.to_vec())),
+            DEFLATE_TAG
+            | DEFLATE_WITH_CARRIAGE_LINKS_TAG
+            | DEFLATE_WITH_FREIGHT_SERVICES_TAG
+            | DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG
+            | DEFLATE_WITH_RELOCATION_TAG => {
                 let raw_len = usize::read(r)?;
                 if raw_len == 0 || raw_len > MAX_RAW_PERIOD_LEN || stored_len == 0 {
                     return Err(invalid("invalid DEFLATE journal archive length"));
@@ -498,22 +493,7 @@ impl Wire for JournalArchive {
     }
 
     fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Self::read_periods(r, RELOCATION_VERSION)
-    }
-}
-
-impl JournalArchive {
-    pub(super) fn read_versioned(r: &mut Reader, version: i32) -> Result<Self, SimError> {
-        match version {
-            1..=7 => Ok(Self::default()),
-            8..RELOCATION_VERSION => Self::read_periods(r, version),
-            _ => Self::read(r),
-        }
-    }
-
-    fn read_periods(r: &mut Reader, version: i32) -> Result<Self, SimError> {
-        let tagged = usize::from(version >= TAGGED_ARCHIVE_VERSION);
-        let count = read_count(r, i32::MIN_BYTES + usize::MIN_BYTES + tagged)?;
+        let count = read_count(r, i32::MIN_BYTES + usize::MIN_BYTES + 1)?;
         let mut periods = BTreeMap::new();
         for _ in 0..count {
             let turn = i32::read(r)?;
@@ -524,7 +504,7 @@ impl JournalArchive {
             {
                 return Err(invalid("invalid journal archive closing turn"));
             }
-            periods.insert(turn, ArchivedSlot::ready(ArchivedPeriod::read(r, version)?));
+            periods.insert(turn, ArchivedSlot::ready(ArchivedPeriod::read(r)?));
         }
         Ok(Self {
             periods,
@@ -786,7 +766,7 @@ fn deflate_period_rejects_wrong_length_and_incomplete_stream() {
 #[cfg(test)]
 #[test]
 #[ignore = "long gate: steps 26 turns of a seeded world"]
-fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
+fn raw_archived_quarter_survives_beside_compressed_quarters() {
     let mut sim = crate::stats::journal_tests::seeded_fixture();
     while sim.turn() < 13 {
         sim.step().unwrap();
@@ -797,31 +777,13 @@ fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
     let raw = encoded.raw_bytes().unwrap().into_owned();
     *encoded = ArchivedPeriod::Raw(raw.clone());
 
-    let mut section = super::save_section(sim.world());
-    let mut pattern = Writer::new(Vec::new());
-    1usize.write(&mut pattern).unwrap();
-    closing_turn.write(&mut pattern).unwrap();
-    0u8.write(&mut pattern).unwrap();
-    raw.len().write(&mut pattern).unwrap();
-    pattern.write_bytes(&raw[..32]).unwrap();
-    let pattern = pattern.into_inner();
-    let mut matches = section
-        .bytes
-        .windows(pattern.len())
-        .enumerate()
-        .filter_map(|(index, bytes)| (bytes == pattern).then_some(index));
-    let index = matches.next().unwrap();
-    assert!(matches.next().is_none());
-    // Version 16 uses the same enclosing layout, without a per-quarter encoding tag.
-    section
-        .bytes
-        .remove(index + usize::MIN_BYTES + i32::MIN_BYTES);
-    let legacy = fes_save::RawSection {
+    let section = super::save_section(sim.world());
+    let stored = fes_save::RawSection {
         key: section.key,
-        version: 16,
+        version: section.version,
         bytes: section.bytes.as_slice(),
     };
-    super::load_section(&mut sim.context_mut().world, &legacy).unwrap();
+    super::load_section(&mut sim.context_mut().world, &stored).unwrap();
     while sim.turn() < 26 {
         sim.step().unwrap();
     }

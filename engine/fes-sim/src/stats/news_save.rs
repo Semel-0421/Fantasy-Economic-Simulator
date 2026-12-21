@@ -24,14 +24,7 @@ impl Wire for (i32, Paper) {
     }
 }
 
-pub(super) fn read_press(
-    r: &mut Reader,
-    version: i32,
-    world: &WorldState,
-) -> Result<Newspapers, SimError> {
-    if version < 5 {
-        return Ok(Newspapers::default());
-    }
+pub(super) fn read_press(r: &mut Reader, world: &WorldState) -> Result<Newspapers, SimError> {
     let press = Newspapers::read(r)?;
     let continents = world
         .try_get::<CurrencyState>()

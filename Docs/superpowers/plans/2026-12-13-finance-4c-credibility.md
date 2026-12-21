@@ -256,7 +256,7 @@ Spec: 5.1b (E1–E9), D0, V5.
 
 **Files:**
 - Create: `economy/national_credibility.rs`
-- Modify: `agents/banks.rs` (`BankState` claims, `validate_custody`, save), `agents/private_banks/term.rs` (`npc_deposits`, `lose`), `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/coinage_system.rs` (the D0 step), `agents/credit_system.rs` (the relief), config files, `tests/common/credibility.rs`, the three 4a tests named below
+- Modify: `agents/banks.rs` (`BankState` claims, `validate_custody`, save), `agents/private_banks/term.rs` (`npc_deposits`, `lose`), `agents/bank_npc.rs` (the set-off of E8a), `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/coinage_system.rs` (the D0 step), `agents/credit_system.rs` (the relief), config files, `tests/common/credibility.rs`, the three 4a tests named below
 - Test: `tests/credibility_math.rs`, `tests/credibility_custody.rs`
 
 **Interfaces:**
@@ -297,6 +297,7 @@ pub fn assert_custody_claims(sim: &Simulation, what: &str);   // per nation: nat
 - The spread (E7): `service_bond` adds for state bond rows `weekly_spread(face, relieved_spread(bond_spread(fiscal, ..), national, ..))`; with national credibility 0 this is Task 1's figure.
 - `Credibility` gains, per nation: `national`, `custody_share`, `entrusted_sum`, `entrusted_weeks`, `term_written_off`, `term_principal_sum`, and the weekly sums spec section 6 shows (group custody counted, player custody counted, placeable money counted, player custody cut by the cap, debt netted, weeks behind) with last year's figures. The section version stays 1 (Task 6).
 - The config loader refuses `custody.full_yield_permille` under 1, `custody.flight_permille` outside 1 to 1000 and `custody.spread_relief_permille` above 1000.
+- Set-off (E8a) **[Planner]**: in `bank_npc.rs`, where a loan lent by `LenderId::national(nation)` passes `loan_grace_weeks`, the claim of the borrower's group at that nation pays first: min(claim, balance) moves from `Account::NationalCustody(nation)` to `Account::BankReserve(nation)` with `TransferKind::CollateralSeizure`, the claim and the loan fall by it, and today's seizure follows only if a balance is left. A private lender's loan takes no claim.
 - 4a tests rewritten here and listed in the report: `custody_coins_equal_deposit_every_turn` (the sum of the claims), `a_save_whose_custody_is_not_the_deposit_is_refused` (not the claims), `state_spending_cannot_touch_custody` (a group's claim too).
 
 - [ ] **Step 1: Write the failing pure tests** (`tests/credibility_math.rs`)
@@ -351,12 +352,13 @@ pub fn assert_custody_claims(sim: &Simulation, what: &str);   // per nation: nat
 #[test] fn full_national_credibility_halves_the_spread()       // face 5200, fiscal credit 0.5, national 1.0: weekly accrual 6 (4 + weekly_spread(5200, 25) = 2) against 9 at national 0
 #[test] fn coin_and_fiscal_credibility_read_no_custody()       // two worlds that differ only in claims moved by hand: coin credibility, bonus, fiscal score and fiscal credit equal at the next new year
 #[test] fn the_state_never_spends_a_groups_claim()             // an emergency bill with the wallet empty: every claim unchanged
+#[test] fn an_overdue_national_loan_takes_the_groups_claim_first() // a facility owes the national bank 300 past its grace and its group holds a claim of 500: the claim is 200, the wallet rose by 300, the loan row is gone and the facility is not seized; with a claim of 100: the claim is 0, the loan is 200 and the facility is seized as today; a private bank's overdue loan leaves the claim alone
 #[test] fn a_claim_at_another_nation_goes_home()               // the group's node changes nation: the whole claim comes out that week; nothing is paid in at the new nation until it is empty
 #[test] fn the_spread_uses_the_new_figure_from_week_one()      // D0: the first week's bond interest uses the figure taken at that new year
 #[test] fn claims_are_saved_and_loaded()                       // a run resumed from a save between turns equals the unbroken one; a version 6 save loads with no group claim
 ```
 
-- [ ] **Step 4:** Run; fail. Implement the claims, the move, the count, the yearly step and the relief; rewrite the three 4a tests. Gates, report. Commit with the package.
+- [ ] **Step 4:** Run; fail. Implement the claims, the move, the count, the yearly step, the relief and the set-off; rewrite the three 4a tests. Gates, report. Commit with the package.
 
 ### Task 2: Standard coin, quality and the exchange rate
 

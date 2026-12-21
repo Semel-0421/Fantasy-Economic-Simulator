@@ -89,7 +89,7 @@ A3 and A4 may be built at the same time by two builders after A2. Two tests then
 
 | Package | Tasks | Why together |
 |---|---|---|
-| C1 | Tasks 0, 1, 2 | all write `credibility_math.rs`, `coinage.rs`, `coinage_system.rs` and the rates. The pure functions are on `claude/plan4-prep` |
+| C1 | Tasks 0, 1, 1A, 2 | all write `credibility_math.rs`, `coinage.rs`, `coinage_system.rs` and the rates. The pure functions are on `claude/plan4-prep`. Task 1A (4c spec 5.1b, user 12-22) also changes built 4a code: `agents/banks.rs`, `private_banks/term.rs`, `agents/bank_npc.rs` |
 | C2 | Tasks 2A, 3 | the emergency is what makes a nation debase (D1a); both write the yearly order in `coinage_system.rs` |
 | C3 **bench** | Tasks 4, 5 | the recoinage moves the hoards; Task 4 may split as it says |
 | C4 | Task 6, the `credibility` bridge (UI Task 7, engine part), Task 7 Steps 2, 3, 5 | as A6; Task 7 Steps 4, 6, 7 are milestone M3 |

@@ -585,7 +585,7 @@ Each was checked against the design, earlier decisions, the reports and the code
 
 ## Not in this package
 
-Screens (Codex, client plan). Balancing. An order book, NPC trade across continents, a capital demand that rises with asset prices, rules on near-moneys (spec section 8). National credibility read from what is entrusted to the national bank (user 2026-12-22): written as section 5.1b of the 4c design (rules E1 to E9; commit `ef09d85a` on `claude/plan4c-custody-amendment`, not joined into this branch). The third figure and its effect on the bond spread are the user's; E2 to E8 are proposals that wait for the user. It reads one thing from this plan: with `MAIN_NATIONAL` (Task 5a) the income of the player's company lands in national custody and is counted there (E6); a private vault or a fund as the dealing account adds nothing to it. Nothing in this plan waits for it.
+Screens (Codex, client plan). Balancing. An order book, NPC trade across continents, a capital demand that rises with asset prices, rules on near-moneys (spec section 8). National credibility read from what is entrusted to the national bank (user 2026-12-22): written as section 5.1b of the 4c design (rules E1 to E9; joined into this branch on 2026-12-22). The third figure and its effect on the bond spread are the user's; the user approved E2 to E8 the same day, with what a holder owes the national bank taken off what it entrusts. Its build is Task 1A of the 4c plan, in package C1. It reads one thing from this plan: with `MAIN_NATIONAL` (Task 5a) the income of the player's company lands in national custody and is counted there (E6); a private vault or a fund as the dealing account adds nothing to it. Nothing in this plan waits for it.
 
 ## Self-review
 

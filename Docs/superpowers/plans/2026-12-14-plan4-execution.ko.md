@@ -89,7 +89,7 @@ A2 뒤에 A3과 A4는 구현자 둘이 동시에 만들 수 있다. 그때 테�
 
 | 패키지 | 작업 | 묶는 이유 |
 |---|---|---|
-| C1 | 작업 0, 1, 2 | 모두 `credibility_math.rs`, `coinage.rs`, `coinage_system.rs`, 환율을 쓴다. 순수 함수는 `claude/plan4-prep`에 있다. |
+| C1 | 작업 0, 1, 1A, 2 | 모두 `credibility_math.rs`, `coinage.rs`, `coinage_system.rs`, 환율을 쓴다. 순수 함수는 `claude/plan4-prep`에 있다. 작업 1A(4c 스펙 5.1b, 사용자 12-22)는 이미 만든 4a 코드도 바꾼다: `agents/banks.rs`, `private_banks/term.rs`, `agents/bank_npc.rs`. |
 | C2 | 작업 2A, 3 | 비상사태가 국가를 악주로 몰아간다(D1a). 둘 다 `coinage_system.rs`의 연간 순서를 쓴다. |
 | C3 **벤치** | 작업 4, 5 | 개주가 비축 주화를 옮긴다. 작업 4는 적힌 대로 나눌 수 있다. |
 | C4 | 작업 6, `credibility` 연결(UI 작업 7의 엔진 부분), 작업 7의 2·3·5단계 | A6과 같다. 작업 7의 4·6·7단계는 마일스톤 M3이다. |

@@ -258,7 +258,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 **파일:**
 - 생성: `economy/national_credibility.rs`
-- 수정: `agents/banks.rs` (`BankState`의 청구권, `validate_custody`, 저장), `agents/private_banks/term.rs` (`npc_deposits`, `lose`), `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/coinage_system.rs` (D0 단계), `agents/credit_system.rs` (경감), 설정 파일, `tests/common/credibility.rs`, 아래에 적은 4a 테스트 셋
+- 수정: `agents/banks.rs` (`BankState`의 청구권, `validate_custody`, 저장), `agents/private_banks/term.rs` (`npc_deposits`, `lose`), `agents/bank_npc.rs` (E8a의 상계), `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/coinage_system.rs` (D0 단계), `agents/credit_system.rs` (경감), 설정 파일, `tests/common/credibility.rs`, 아래에 적은 4a 테스트 셋
 - 테스트: `tests/credibility_math.rs`, `tests/credibility_custody.rs`
 
 **인터페이스:**
@@ -299,6 +299,7 @@ pub fn assert_custody_claims(sim: &Simulation, what: &str);   // 국가별: nati
 - 가산 금리(E7): `service_bond`는 국채 행에 `weekly_spread(face, relieved_spread(bond_spread(fiscal, ..), national, ..))`를 더한다. 국가 신뢰도가 0이면 작업 1의 값과 같다.
 - `Credibility`는 국가별로 `national`, `custody_share`, `entrusted_sum`, `entrusted_weeks`, `term_written_off`, `term_principal_sum`, 그리고 명세 6절이 보여 주는 주별 합계(센 집단 보관 예금, 센 플레이어 보관 예금, 센 맡길 수 있는 돈, 상한으로 잘린 플레이어 보관 예금, 뺀 빚, 연체 주 수)와 그 지난해 값을 얻는다. 섹션 버전은 1 그대로다(작업 6).
 - 설정 로더는 `custody.full_yield_permille`이 1 미만, `custody.flight_permille`이 1–1000 밖, `custody.spread_relief_permille`이 1000 초과면 거부한다.
+- 상계 (E8a) **[Planner]**: `bank_npc.rs`에서 `LenderId::national(nation)`이 빌려준 대출이 `loan_grace_weeks`를 넘기면, 빌린 쪽 집단이 그 국가에 둔 청구권이 먼저 갚는다. min(청구권, 잔액)이 `Account::NationalCustody(nation)`에서 `Account::BankReserve(nation)`으로 `TransferKind::CollateralSeizure`로 옮겨지고, 청구권과 대출이 그만큼 줄며, 잔액이 남을 때만 지금의 압류가 이어진다. 민간 대부자의 대출은 청구권을 가져가지 않는다.
 - 여기서 고쳐 쓰고 보고서에 적는 4a 테스트: `custody_coins_equal_deposit_every_turn`(청구권의 합), `a_save_whose_custody_is_not_the_deposit_is_refused`(청구권과 다름), `state_spending_cannot_touch_custody`(집단의 청구권도).
 
 - [ ] **1단계: 실패하는 순수 테스트를 쓴다** (`tests/credibility_math.rs`)
@@ -353,12 +354,13 @@ pub fn assert_custody_claims(sim: &Simulation, what: &str);   // 국가별: nati
 #[test] fn full_national_credibility_halves_the_spread()       // 액면 5200, 재정 신용도 0.5, national 1.0: 주간 발생 6 (4 + weekly_spread(5200, 25) = 2), national 0이면 9
 #[test] fn coin_and_fiscal_credibility_read_no_custody()       // 손으로 옮긴 청구권만 다른 두 세계: 다음 새해의 주화 신뢰도, 보너스, 재정 점수, 재정 신용도가 같다
 #[test] fn the_state_never_spends_a_groups_claim()             // 지갑이 빈 채 비상 청구서: 모든 청구권 그대로
+#[test] fn an_overdue_national_loan_takes_the_groups_claim_first() // 시설이 국립은행에 유예를 넘긴 빚 300이 있고 그 집단의 청구권이 500: 청구권 200, 지갑 +300, 대출 행 없어짐, 시설은 압류되지 않음. 청구권이 100이면: 청구권 0, 대출 200, 시설은 지금처럼 압류됨. 민간은행의 연체 대출은 청구권을 건드리지 않음
 #[test] fn a_claim_at_another_nation_goes_home()               // 집단의 노드가 국가를 바꾼다: 그 주에 청구권 전부가 빠지고, 빌 때까지 새 국가에 넣지 않는다
 #[test] fn the_spread_uses_the_new_figure_from_week_one()      // D0: 첫 주의 국채 이자는 그 새해에 받은 수치를 쓴다
 #[test] fn claims_are_saved_and_loaded()                       // 턴 사이 저장에서 이어 간 실행이 끊김 없는 실행과 같다; 버전 6 저장은 집단 청구권 없이 읽힌다
 ```
 
-- [ ] **4단계:** 실행해 실패를 본다. 청구권, 옮기기, 집계, 매년 단계, 경감을 구현하고 4a 테스트 셋을 고쳐 쓴다. 게이트, 보고서. 패키지와 함께 커밋한다.
+- [ ] **4단계:** 실행해 실패를 본다. 청구권, 옮기기, 집계, 매년 단계, 경감, 상계를 구현하고 4a 테스트 셋을 고쳐 쓴다. 게이트, 보고서. 패키지와 함께 커밋한다.
 
 ### 작업 2: 표준 주화, 주화 품질, 환율
 

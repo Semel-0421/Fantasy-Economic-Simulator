@@ -163,6 +163,10 @@ fn level(sim: &Simulation, f: usize) -> i32 {
     sim.context().world.get::<FacilityTable>().level[f]
 }
 
+fn loss_years(sim: &Simulation, f: usize) -> i32 {
+    sim.context().world.get::<FacilityTable>().loss_years[f]
+}
+
 /// C# `FacilityClosureTests`, four cases in one world: they step the same sample world for two or
 /// three years and each edits only its own facility's books. `closed` loses two years,
 /// `good_between` loses, gains and loses, `state` (state-owned) loses two years.
@@ -183,6 +187,11 @@ fn closure_follows_loss_years() {
         level(&sim, closed) > 0,
         "two_losing_years_close_it: open after one"
     );
+    assert_eq!(
+        loss_years(&sim, good_between),
+        1,
+        "good_between counts the loss"
+    );
     year(
         &mut sim,
         &[
@@ -192,9 +201,15 @@ fn closure_follows_loss_years() {
         ],
     );
     two_losing_years_close_it(&sim, closed);
+    assert_eq!(
+        loss_years(&sim, good_between),
+        0,
+        "the good year resets the count"
+    );
     assert!(level(&sim, state) > 0, "state_facilities_stay_open");
     a_closed_facility_costs_nothing_and_cannot_be_bought(&mut sim, closed);
     year(&mut sim, &[(good_between, -FORTUNE)]);
+    assert_eq!(loss_years(&sim, good_between), 1, "the count restarts");
     assert!(
         level(&sim, good_between) > 0,
         "a_good_year_between_losses_keeps_it_open"

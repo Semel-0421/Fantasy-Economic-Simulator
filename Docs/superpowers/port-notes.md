@@ -70,7 +70,7 @@ was 49,285,064 bytes. The fixed pre-change world hash is
 
 ### Measurements
 
-Native command: `cargo test -p fes-sim --release --all-features --test preview_fullscale -- --nocapture --test-threads=1`.
+Native command: `cargo test -p fes-sim --release --all-features --test integration preview_fullscale:: -- --ignored --nocapture --test-threads=1`.
 These are requested allocation bytes in the test binary, not RSS. The counting
 allocator delegates allocation/free to `System` but uses allocate-copy-free
 reallocation, so transient peaks and timings are instrumentation measurements.

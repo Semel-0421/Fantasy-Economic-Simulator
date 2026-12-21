@@ -1,20 +1,16 @@
 //! `preview_queued` on the full-scale world (Plan 6 Task 9): with several orders queued, repeated
 //! previews agree and leave the world hash unchanged.
-#![cfg(feature = "scenario")]
-#[path = "preview_fullscale/allocations.rs"]
-mod allocations;
-mod common;
-mod scenario_play;
-#[global_allocator]
-static ALLOCATOR: allocations::Counting = allocations::Counting;
+pub mod allocations;
 
+use crate::scenario_play::*;
 use fes_sim::commands::licenses::BuyTradeLicense;
 use fes_sim::commands::trade::BuyGoods;
-use scenario_play::*;
 
 #[test]
-#[ignore = "long gate: Full-scale world with allocation counting; own binary"]
+#[ignore = "long gate: Full-scale world with allocation counting"]
 fn repeated_previews_with_queued_orders_change_nothing() {
+    // nextest runs each test in its own process, so the counter sees only this test.
+    allocations::start_counting();
     let (mut sim, _) = allocations::measure("start scenario", || start(def("s3_licences_abroad")));
     let initial_probe = BuyGoods {
         good: good(&sim, "solith_jewellery"),

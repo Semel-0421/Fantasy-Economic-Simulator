@@ -1,10 +1,17 @@
 //! All fes-sim integration tests in one binary: one link instead of one per file keeps the
 //! build's memory low. Each former `tests/<name>.rs` is the module `<name>`, so its tests are
-//! named `<name>::<test>`. `preview_fullscale` stays its own binary: it installs a counting
-//! `#[global_allocator]` that would see every other test's allocations.
+//! named `<name>::<test>`.
 mod common;
 #[cfg(feature = "scenario")]
 mod scenario_play;
+
+// Counts nothing until `preview_fullscale` switches it on.
+#[cfg(feature = "scenario")]
+#[global_allocator]
+static ALLOCATOR: preview_fullscale::allocations::Counting =
+    preview_fullscale::allocations::Counting;
+#[cfg(feature = "scenario")]
+mod preview_fullscale;
 
 mod agents_society;
 mod bank_commands;
@@ -141,7 +148,7 @@ fn every_test_file_is_listed() {
             continue;
         };
         if path.extension().is_some_and(|e| e == "rs")
-            && !["main", "preview_fullscale"].contains(&stem)
+            && stem != "main"
         {
             assert!(
                 listed.contains(&format!("\nmod {stem};")),

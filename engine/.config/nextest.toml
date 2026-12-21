@@ -56,7 +56,7 @@ filter = '''
 | (binary_id(=fes-sim::integration) & test(/^scenario_s2::/))
 | (binary_id(=fes-sim::integration) & test(/^scenario_s3::/))
 | (binary_id(=fes-sim::integration) & test(/^scenario_contract_text::/))
-| binary_id(=fes-sim::preview_fullscale)
+| (binary_id(=fes-sim::integration) & test(/^preview_fullscale::/))
 | (binary_id(=fes-sim::integration) & test(/^input_grades::/))
 | (binary_id(=fes-sim::integration) & (test(=living_start::living_start_full_scale) | test(=living_start::vehicle_makers_are_placed)))
 | (binary_id(=fes-sim::integration) & test(=requests_aggregate::fullscale_aggregate_fills_requests))

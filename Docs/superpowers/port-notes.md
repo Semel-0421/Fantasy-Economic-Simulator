@@ -17,7 +17,7 @@ The full-scale world and the turn budget come with Plan 4.
 
 ## Per-system timing (Plan 3, Task 8)
 
-Sample world (`Default_Seed1_ThirtyYears`, turn 52 replay, all ported systems), release build, median of 20 replays, measured by `cargo test -p fes-golden --release --test timing -- --ignored --nocapture` (`engine/fes-golden/tests/timing.rs`). Time covers the system run only, not the byte compare or the service checks. Re-measured after the Plan 3 final review fixes (split borrows instead of per-turn column clones).
+Historical result (that test now times the full-scale world instead): sample world (`Default_Seed1_ThirtyYears`, turn 52 replay, all ported systems), release build, median of 20 replays, measured by `cargo test -p fes-golden --release --test timing -- --ignored --nocapture` (`engine/fes-golden/tests/timing.rs`). Time covers the system run only, not the byte compare or the service checks. Re-measured after the Plan 3 final review fixes (split borrows instead of per-turn column clones).
 
 | System | Rust, sample world | C# web, full scale |
 | --- | --- | --- |

@@ -61,7 +61,6 @@ filter = '''
 | (binary_id(=fes-sim::integration) & (test(=living_start::living_start_full_scale) | test(=living_start::vehicle_makers_are_placed)))
 | (binary_id(=fes-sim::integration) & test(=requests_aggregate::fullscale_aggregate_fills_requests))
 | (binary_id(=fes-sim::integration) & test(=start_spawn::hand_tools_supply_meets_primary_need))
-| (binary_id(=fes-golden::timing) & test(=full_scale_turns_0_to_53))
 | (binary_id(=fes-sim) & (
     test(=agents::requests::lookup_tests::visible_from_matches_the_full_scan)
     | test(=agents::facilities::remote_sale_tests::quarterly_facility_sale_agency_keeps_the_external_freight_with_the_agent)

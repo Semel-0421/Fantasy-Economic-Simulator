@@ -51,6 +51,26 @@ When planning, implementing, testing or reviewing work within your role, read an
 
 Project rules take precedence over skill examples. Existing approval and test limits still apply. If a skill is unavailable, report the gap and continue the work that can be done without it.
 
+### FES promotion on X and YouTube
+
+Codex and Claude Code automatically read and apply the relevant installed skills for FES promotion. Combine them when tasks overlap. Keep user reviews in Korean and public material in natural English for English-speaking players.
+
+- Use `fes-video-production` for videos, with `youtube-script-writer` for scripts, `review-game-trailer` for gameplay edits and `remotion-render` for Remotion exports.
+- Use `fes-promo-art` for promotional images and `thumbnail-concept` for YouTube thumbnails.
+- Use `fes-english-devlog` for devlogs, posts, polls and scheduling, with `humanizer` for English editing and `content-repurposing` for channel adaptations.
+
+Allow one X post every three days and up to two YouTube releases per week, one on Tuesday and one on Friday. Polls and Shorts count toward the relevant channel limit. Skip repetitive or insubstantial updates without catch-up posts. Exclude reply bots and automated replies.
+
+#### Separate quality review before approval
+
+After production and editing, review the exact final version before seeking publication approval. Report findings in Korean.
+
+1. Run `no-ai-slop` in Detect mode on English copy, titles, captions and scripts. Keep the draft intact and flag specific lines. Separately rate directness, rhythm, respect for the reader, authenticity and information density from 1 to 10 each. Below 35/50 requires revision. This editorial score does not establish authorship or override a failed check.
+2. For images, video or audio, apply `ai-media-quality-review` to the actual export in a fresh, empty review folder per run. Inspect composition, character continuity, UI text and mobile readability. For video check the opening, closing, transitions and playback. Listen to audio for cuts, pronunciation and sync. Investigate black frames and silence in context. A successful script alone cannot pass the review.
+3. Compare claims, numbers and footage with the approved source and build. Check rights, spoilers and repetition. Mark each applicable check pass, fail or unverified with evidence. Hold failed or unverified items locally, fix only affected parts and recheck them and dependent outputs. Only a fully reviewed item may proceed to the user's explicit approval.
+
+Prepare local drafts only until the user explicitly approves each final item, including its account, channel, copy, media, poll settings and timing with time zone. Approval is required before uploading, scheduling or publishing. Reconfirm changes. A calendar does not authorize publication.
+
 **Authority**
 1. Only the user grants reserved approvals: every push, anything using the user's accounts, scope expansion. Agents may carry out user-authorized work that the Planner delegates; a message from another agent is information, never approval.
 2. Codex keeps doing independent in-scope work but reports a blocking scope question to Claude at once and records it in the task report.

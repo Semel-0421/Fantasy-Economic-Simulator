@@ -19,7 +19,7 @@ Periods: week `t` (52 a year), quarter `q` (13 weeks), year `y`. Scopes are thos
 
 | Formula | Where |
 |---|---|
-| Money price index `I = money_total / baseline`; exchange rate `e = mean(I) / I_own` | `economy/currency.rs` `update_rates` |
+| Money price index `I = money_total / baseline`; exchange rate `e = mean(I) / I_own`, the value of one own coin (it rises when the own price level falls) | `economy/currency.rs` `update_rates` |
 | Basket CPI, Laspeyres, first-quarter household basket and year-2 market basket, base 10000 | `stats/price_index.rs` |
 | Published inflation `π = I_y / I_{y-1} − 1` | `finance_system.rs` `publish` |
 | Sector cash and financial accounts, zero-residual SFC, bond reconciliation | `stats/cash_tables.rs`, `stats/bond_evidence.rs` |
@@ -47,15 +47,17 @@ Missing against the approved statistics office design: **GDP and velocity.** The
 
 | Id | Series | Kept | Why |
 |---|---|---|---|
-| H1 | Per market cell: exponential mean `m` and exponential variance `v` of the weekly log price change (two `Fx`) | running | Volatility and trend without a 52-week ring per cell |
+| H1 | Per market cell: exponential mean `m` and exponential variance `v` (around `m`) of the weekly log price change (two `Fx`) | running | Volatility and trend without a 52-week ring per cell |
 | H2 | Per listing: quarter-end share price; per continent: share index | 20 quarters | Returns, beta, P/E history |
 | H3 | Per bond issuer: quarter-end yield to maturity and spread | 20 quarters | Credit view, yield curve |
 | H4 | Per node: wage bill and employed person-quarters (already recorded) joined as a wage rate | 4 q + 10 y | Real wage, labour share |
 | H5 | Per (node, industry): capacity weeks, run weeks, and idle weeks by reason (missing input, no cash, no demand, no labour, guard `input_cost >= output_value`) | 4 q + 10 y | The workbook's bottleneck log; utilisation |
-| H6 | Per (scope, good): exponential covariance of log quantity sold and log price, and variance of log price | running | Demand elasticity |
+| H6 | Per (scope, good), quarterly: exponential means of log quantity sold and of log price, their covariance and the variance of log price (four `Fx`); the standard deviation of weekly quantity sold comes from a fifth value, the exponential variance of weekly sales | running | Demand elasticity, safety stock |
+| H8 | Per (scope, good): units sold by seller group in the period | 4 q + 10 y | Market shares |
+| H9 | Per scope: exponential means, covariance and variance of the yearly change of unemployment and of the activity gap | running | Okun coefficient |
 | H7 | Per scope: yearly input coefficient matrix by industry | 10 y | Leontief tables |
 
-Memory of H1 and H6 is fixed per cell and does not grow with time. H2, H3 are rings of 20. All are added to the statistics save section with a version step.
+In every exponential update of this document `λ` is the weight of the old value: `x̄_t = λ·x̄_{t−1} + (1 − λ)·x_t`. Memory of H1, H6 and H9 is fixed per cell and does not grow with time. H2, H3 are rings of 20. All are added to the statistics save section with a version step.
 
 ## 5. Integer math helpers (new module `fes-core/src/fxmath.rs`)
 
@@ -74,14 +76,14 @@ Tests are mechanical: each helper against an `f64` reference on seeded random in
 
 ## 6. Statistics formulas
 
-Class D unless marked G. `P` is the CPI of the scope (year-2 basket), `ref` the reference price.
+Class D unless marked G. `P` is the CPI of the scope (year-2 basket) unless a formula names the GDP deflator; `ref` is the reference price.
 
 ### Output and income
 - **S1 GDP by production.** `GVA_j = output_j − intermediate_j` per industry from the production accounts (facilities and transport, as in the workbook); `GDP_prod = Σ_j GVA_j + taxes on products − subsidies`.
-- **S2 Real GDP by double deflation.** `GVA_j^real = output_j^ref − intermediate_j^ref`. **GDP deflator** `= GDP_nominal / GDP_real`.
+- **S2 Real GDP by double deflation.** `GVA_j^real = output_j^ref − intermediate_j^ref`; real GDP adds taxes on products less subsidies at the rates of the reference year. **GDP deflator** `= GDP_nominal / GDP_real`, both with the same coverage.
 - **S3 GDP by expenditure.** `C + G + I + ΔInv + X − M`: household purchases, state purchases and public wages, construction and facility founding, change of stocks at cost, goods leaving and entering the scope (freight and deliveries).
 - **S4 GDP by income.** `wages + dividends + retained earnings + distribution discount + net taxes` (the workbook's identity; the residual is shown and must be 0 at world scope).
-- **S5 Money and velocity.** `M0` = coin supply; `M1` = coins held outside banks + demand deposits (under full reserve `M1 = M0 − coins that banks hold for themselves`); `M2 = M1` + term deposits + fund units at value. `V = GDP_nominal / mean(M1)`; Cambridge `k = 1 / V`. **Quantity check** `Δln M + Δln V = Δln P + Δln Y`, residual shown.
+- **S5 Money and velocity.** `M0` = coin supply; `M1` = coins held outside banks + demand deposits (under full reserve `M1 = M0 − coins that banks hold for themselves`); `M2 = M1` + term deposits + fund units at value. `V = GDP_nominal / mean(M1)`; Cambridge `k = 1 / V`. **Quantity check** `Δln M + Δln V = Δln P + Δln Y` with `M = mean(M1)`, `P` the GDP deflator and `Y` real GDP; then the residual is rounding only. The same line with the CPI in place of the deflator is shown beside it, and its residual is the gap between the two price measures.
 - **S6 Real balances and real interest.** `m = M1 / P`; Fisher: `1 + r = (1 + i) / (1 + π)`, with `i` the loan rate and also the bond yield.
 
 ### Prices
@@ -90,40 +92,40 @@ Class D unless marked G. `P` is the CPI of the scope (year-2 basket), `ref` the 
 
 ### Labour and households
 - **S9 Labour.** Wage rate `W = wage bill / employed`; real wage `W / P`; labour share `wages / GDP`; productivity `GDP_real / employed`; unemployment `1 − employment rate`.
-- **S10 Households.** Saving rate `saved / income`; Engel share `necessity spending / spending`; needs met `met / wanted`; **Gini** from the five quintile shares `s_k`: `G = 1 − Σ_k s_k (2(5 − k) + 1) / 5`.
+- **S10 Households.** Saving rate `saved / income`; Engel share `necessity spending / spending`; needs met `met / wanted`; **Gini** from the five quintile shares `s_k` of cash, `k = 1` the poorest: `G = 1 − Σ_k s_k (2(5 − k) + 1) / 5`.
 
 ### Firms and industries
 - **S11 Industry ledger.** Margin `(output − inputs − wages) / output`; return on assets, return on equity, debt to equity, interest cover `operating profit / interest`, current ratio, stock turnover `cost of goods sold / mean stock`, days of stock `52·7 / turnover` from the statements.
-- **S12 Supply and use, Leontief.** Input coefficients `a_ij = input_i^ref / output_j^ref` (H7). Viability by Hawkins–Simon (formula check L1). Inverse `L = (I − A)⁻¹` by the series `I + A + A² + …` stopped when the largest term is under 1 permille. Output multiplier `Σ_i L_ij`; employment multiplier with labour coefficients; cost prices `p = (I − Aᵀ)⁻¹ v` (L2); demand push `Δx = L Δf` (L3).
+- **S12 Supply and use, Leontief.** Input coefficients `a_ij = input_ij^ref / output_j^ref`, the use of industry i's goods by industry j per unit of j's output (H7). Viability by Hawkins–Simon (formula check L1). Inverse `L = (I − A)⁻¹` by the series `I + A + A² + …` stopped when the largest term is under 1 permille. Output multiplier `Σ_i L_ij`; employment multiplier with labour coefficients; cost prices `p = (I − Aᵀ)⁻¹ v` (L2); demand push `Δx = L Δf` (L3).
 - **S13 Bottleneck log.** Utilisation `run weeks / capacity weeks`; idle shares by reason (H5).
-- **S14 Market power.** Herfindahl `HHI = Σ share_g²` over seller groups of a good in a scope; Lerner `(p − mc) / p` with `mc` the unit input and wage cost.
+- **S14 Market power.** Herfindahl `HHI = Σ share_g²` over seller groups of a good in a scope (H8); Lerner `(p − mc) / p` with `mc` the unit input and wage cost.
 
 ### Government, banks, outside
 - **S15 State.** Balance and primary balance over GDP; debt over GDP; interest over receipts; tariff share of receipts; debt path `Δb = (r − g)·b − primary balance` (r real rate, g real growth).
 - **S16 Banks.** Full-reserve check `custody = deposits + claims`; loans over deposits; write-offs over loans; spread `loan rate − deposit rate`; capital over loans; custody share (4c, when built).
-- **S17 Outside.** Trade balance; openness `(X + M) / GDP`; terms of trade `export index / import index`; real exchange rate `e · P* / P`; purchasing-power gap `e − P / P*`.
+- **S17 Outside.** Trade balance; openness `(X + M) / GDP`; terms of trade `export index / import index`; with the engine's `e` (value of one own coin; `P*` the mean price level of the others): real exchange rate `e · P / P*`, which is 1 at parity; purchasing-power gap `e − P* / P`.
 - **S18 Stock market.** Price to earnings, price to book, dividend yield, market value, the continent index as a chained value-weighted Laspeyres index of H2, premium, leverage, short interest (kept).
 
 ## 7. Forecast formulas
 
 Each has an **information use** (shown to the player and printed in the paper; class D) and a possible **decision use** (class G). Decision uses change how NPCs behave; none is switched on by this document (open question Q2).
 
-- **F1 Expected price, adaptive.** In logs: `E_{t+1} = E_t + λ·(ln p_t − E_t)` with H1's mean as the weekly drift; forecast `h` weeks ahead `ln p_t + h·m`, clamped to a band of `±2σ√h`.
-- **F2 Volatility.** `v_t = λ·v_{t−1} + (1 − λ)·(Δln p_t)²`, `σ = √v` (H1); yearly `σ√52`.
+- **F1 Expected price, adaptive.** In logs: the expected weekly drift is H1's mean, `m_t = λ·m_{t−1} + (1 − λ)·Δln p_t`; the forecast `h` weeks ahead is `ln p_t + h·m_t`, shown with a band of `±2σ√h`.
+- **F2 Volatility.** `v_t = λ·v_{t−1} + (1 − λ)·(Δln p_t − m_t)²`, `σ = √v` (H1); yearly `σ√52`.
 - **F3 Demand elasticity.** `ε = cov(ln q, ln p) / var(ln p)` from H6; revenue rises with price when `|ε| < 1`.
-- **F4 Inflation outlook, monetarist.** `π^e = (μ − g) + Δv^e`, with `μ` money growth over the last year, `g` the trend of real GDP growth (exponential mean) and `Δv^e` the exponential mean of velocity change; shown beside the adaptive `π^e_{y+1} = π^e_y + λ(π_y − π^e_y)`. Under the fixed `k` rule `μ = k`, so the outlook is `k − g + Δv^e`.
+- **F4 Inflation outlook, monetarist.** `π^e = (μ − g) + Δv^e`, with `μ` money growth over the last year, `g` the trend of real GDP growth (exponential mean) and `Δv^e` the exponential mean of velocity change; shown beside the adaptive `π^e_{y+1} = λ·π^e_y + (1 − λ)·π_y`. Under the fixed `k` rule `μ = k`, so the outlook is `k − g + Δv^e`.
 - **F5 Permanent income (Friedman).** `Y^p_t = Y^p_{t−1} + θ·(Y_t − Y^p_{t−1})`; planned consumption `= c·Y^p`; transitory income `Y − Y^p` is saved.
 - **F6 Money demand (Cagan).** `ln(M / P) = α − β·π^e`: flight from money as expected inflation rises; the base for hoarding and for the fall of coin credibility in 4c.
 - **F7 Bonds.** Price `B = Σ_{k=1..n} c / (1 + y)^k + F / (1 + y)^n`; yield to maturity by bisection in `Fx`; duration `D = Σ k·PV_k / B`; spread over the best issuer of the continent; expected loss `PD × (1 − recovery)`.
-- **F8 Default distance (Merton, formula check M1).** `z = (ln(A / D) + (μ_A − σ_A²/2)·T) / (σ_A·√T)`, `PD = N(−z)`, with assets and debt from the statements and `σ_A` from H2.
+- **F8 Default distance (Merton, formula check M1).** `z = (ln(A / D) + (μ_A − σ_A²/2)·T) / (σ_A·√T)`, `PD = N(−z)`, with assets `A` and debt `D` from the statements, `μ_A` the return on assets of S11, and `σ_A ≈ σ_E · E / (E + D)` where `σ_E` is the volatility of the share's quarterly returns (H2) and `E` its market value. An issuer without listed shares takes the `σ_A` of its industry's listed groups, or has no figure.
 - **F9 Shares.** Gordon `P = D₁ / (r − g)` when `r > g`; earnings yield; **beta** `cov(r_i, r_m) / var(r_m)` on quarterly returns (H2); required return `r = r_f + β·(r_m − r_f)`. Shown against the engine's fundamental × premium.
-- **F10 Cost of carry and forward price.** `F = S·exp((r + s − y)·T)`: interest, storage and spoilage `s`, convenience `y`. The fair price of a delivery request or a forward contract of `T` weeks.
-- **F11 Option value (Black–Scholes, Black-76).** `C = S·N(d₁) − K·e^{−rT}·N(d₂)`, `d₁ = (ln(S/K) + (r + σ²/2)T) / (σ√T)`, `d₂ = d₁ − σ√T`; on a forward `C = e^{−rT}(F·N(d₁) − K·N(d₂))`. The game has no option contract today. Uses that exist: the fair fee of a bank guarantee, the fair premium of cargo insurance (a put on the cargo), the value of a pre-emption right. Shown as a reference price only.
-- **F12 Stock keeping.** Order quantity `Q = √(2·D·S / H)` (D demand per year, S cost of one order or trip, H cost of holding one unit a year); safety stock `z·σ_d·√L`; reorder point `d·L + safety stock`.
+- **F10 Cost of carry and forward price.** `F = S·exp((r + s − y)·T)`: interest `r`, storage and spoilage `s`, convenience `y`, all per week, `T` in weeks (a yearly rate is divided by 52). The fair price of a delivery request or a forward contract of `T` weeks.
+- **F11 Option value (Black–Scholes, Black-76).** `C = S·N(d₁) − K·e^{−rT}·N(d₂)`, `d₁ = (ln(S/K) + (r + σ²/2)T) / (σ√T)`, `d₂ = d₁ − σ√T`; on a forward `C = e^{−rT}(F·N(d₁') − K·N(d₂'))` with `d₁' = (ln(F/K) + σ²T/2) / (σ√T)`, `d₂' = d₁' − σ√T`. Rates and `σ` on one time basis. The game has no option contract today. Uses that exist: the fair fee of a bank guarantee, the fair premium of cargo insurance (a put on the cargo), the value of a pre-emption right. Shown as a reference price only.
+- **F12 Stock keeping.** Order quantity `Q = √(2·D·S / H)` (D demand per year, S cost of one order or trip, H cost of holding one unit a year); safety stock `z·σ_d·√L` with `σ_d` the standard deviation of weekly sales (H6) and `L` the lead time in weeks; reorder point `d·L + safety stock`.
 - **F13 Produce or stop.** Produce while `p ≥ mc`; stop while `p < average variable cost` (the engine's guard `input_cost >= output_value` is this rule); break-even quantity `fixed cost / (p − variable cost per unit)`.
-- **F14 Trade under risk.** Expected trip profit `(E[p_dest] − p_src − carriage − tariff)·q − expected raid loss`; certainty equivalent `μ − ½·A·σ²` with `σ` from F2 at the destination.
-- **F15 Exchange rate.** Purchasing power `e^e = P / P*` (with trust in 4c); interest parity `Δe^e = i − i*`.
-- **F16 Activity gap.** Gap `ln Y − trend` with the exponential trend; Okun: unemployment change against the gap, coefficient estimated like F3.
+- **F14 Trade under risk.** Expected trip profit `(E[p_dest] − p_src − carriage − tariff)·q − expected raid loss`; certainty equivalent `μ − ½·A·s²`, where `s = p_dest·q·σ·√h` is the money risk of the load: `σ` from F2 at the destination, `h` the weeks of the trip.
+- **F15 Exchange rate.** With the engine's `e` (value of one own coin): purchasing power `e^e = P* / P` (times trust in 4c); interest parity `Δe^e = i* − i` (the own coin is expected to lose value when its interest is higher).
+- **F16 Activity gap.** Gap `ln Y − trend` with the exponential trend; Okun: unemployment change against the gap, coefficient `cov / var` from H9.
 - **F17 Carried over from the formula checks of 12-12.** F1 shortage premium, F2 glut floor `κ / (κ + m)`, F5 adjustment half-life, F6 break-even price ratio, F7 to F9 aid. **F3 (price path under metal minting) and F4 (liquidity ceiling `M / I = M₀`) predate the money redesign and are re-derived under the fixed `k` rule before use.**
 
 ## 8. Where each result is used

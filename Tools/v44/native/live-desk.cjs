@@ -16,7 +16,9 @@ class Bridge {
     bridge.dir = dir
     bridge.log = []
     bridge.waiting = []
-    bridge.proc = spawn('cargo',['test','--locked','bridge_tests::serve','--','--ignored','--nocapture'],
+    // The five-continent world is slow in a debug build. V44_LIVE_PROFILE=release speeds it up.
+    const profile = process.env.V44_LIVE_PROFILE==='release'?['--release']:[]
+    bridge.proc = spawn('cargo',['test','--locked',...profile,'bridge_tests::serve','--','--ignored','--nocapture'],
       {cwd:__dirname,env:{...process.env,V44_BRIDGE_DIR:dir,...env},stdio:['ignore','pipe','pipe']})
     let errors = ''
     bridge.proc.stderr.on('data',text=>{errors=(errors+text).slice(-4000)})

@@ -1,0 +1,489 @@
+// Map, travel, chapters, people and saves in the built page against the real session.
+// Needs `npm run build` and V44_CHROMIUM. Usage: node world-live.cjs [group ...]
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const {Bridge,Desk} = require('./live-desk.cjs')
+
+const slots = dir=>fs.readdirSync(dir).filter(f=>f.endsWith('.slot')).sort()
+const read = (dir,name)=>fs.readFileSync(path.join(dir,name))
+
+class Atlas {
+  constructor(desk){ this.desk=desk; this.page=desk.page }
+  rpc(op,payload={}){ return this.page.evaluate(([op,p])=>window.gamePort.rpc(op,p),[op,payload]) }
+
+  // Independent shortest path over the same directed routes.
+  best(view,goal,step){
+    const best = new Map([[view.node,0]])
+    const queue = [view.node]
+    while(queue.length){
+      queue.sort((a,b)=>best.get(a)-best.get(b))
+      const at = queue.shift()
+      if(at===goal) return best.get(at)
+      for(const r of this.out.get(at)??[]){
+        const next = best.get(at)+step(r)
+        if(next<(best.get(r.to)??Infinity)){ best.set(r.to,next); queue.push(r.to) }
+      }
+    }
+    return null
+  }
+
+  async structure(view,continents){
+    const {atlas} = view
+    const geo = this.geo = await this.rpc('geography')
+    this.out = new Map()
+    for(const r of atlas.routes) this.out.set(r.from,[...(this.out.get(r.from)??[]),r])
+    const ids = new Set(atlas.nodes.map(n=>n.id))
+    for(const n of atlas.nodes){
+      const g = geo.nodes[n.id]
+      assert.equal(g.id,n.id)
+      if(n.kind!=='continent') assert(g.parent>=0,'no parent '+n.id)
+      assert.equal(['continent','nation','region','city','village'][g.level],n.kind)
+    }
+    assert.equal(geo.baseFees.length,atlas.routes.length)
+    const sea = atlas.routes.filter(r=>r.terrain===3)
+    for(const r of atlas.routes){
+      assert(ids.has(r.from) && ids.has(r.to),'route to a hidden place')
+      const crosses = geo.nodes[r.from].continent!==geo.nodes[r.to].continent
+      if(r.terrain===3) assert(geo.nodes[r.from].port && geo.nodes[r.to].port,'sea route without ports')
+      else assert(!crosses,'land route across continents')
+    }
+    assert.equal(new Set(geo.nodes.map(n=>n.continent)).size,continents)
+    // Every town can be reached, so no continent is cut off.
+    const seen = new Set([view.node]), stack = [view.node]
+    while(stack.length) for(const r of this.out.get(stack.pop())??[]) if(!seen.has(r.to)){ seen.add(r.to); stack.push(r.to) }
+    const towns = atlas.nodes.filter(n=>['city','village'].includes(n.kind))
+    assert.deepEqual(towns.filter(n=>!seen.has(n.id)).map(n=>n.name),[])
+    const drawn = await this.page.evaluate(()=>({
+      sites:document.querySelectorAll('#chart .site').length, ports:document.querySelectorAll('#chart .site.port').length,
+      nation:document.querySelector('.nationLine')?.getAttribute('d').length, region:document.querySelector('.regionLine')?.getAttribute('d').length,
+      sea:document.querySelectorAll('polyline.road3').length, land:document.querySelectorAll('polyline[class^="road"]:not(.road3)').length,
+      canvas:!!document.querySelector('#land.generated canvas')
+    }))
+    // A nation alone on its continent has no land border to draw.
+    const nations = geo.nodes.filter(n=>n.level===1).map(n=>n.continent)
+    assert.equal(drawn.nation>0,new Set(nations).size<nations.length,JSON.stringify(drawn))
+    assert(drawn.canvas && drawn.region && drawn.sea && drawn.land,JSON.stringify(drawn))
+    assert.equal(drawn.sites,atlas.nodes.length)
+    assert.equal(drawn.ports,atlas.nodes.filter(n=>geo.nodes[n.id].port).length)
+    return {nodes:atlas.nodes.length,routes:atlas.routes.length,sea:sea.length,...drawn}
+  }
+
+  async listed(){
+    const text = await this.page.innerText('.indexNav span')
+    return Number(/^(\d+)곳/.exec(text)[1])
+  }
+  async filters(view){
+    const {page} = this
+    const names = await page.evaluate(()=>window.names43?Object.keys(window.names43):[])
+    assert(names.length)
+    const counts = {}
+    const product = this.geo.nodes.flatMap(n=>n.level>=3?n.specialties:[])[0]
+    const label = await page.evaluate(id=>window.names43.goodName(id),product)
+    const expected = view.atlas.nodes.filter(n=>this.geo.nodes[n.id].specialties.includes(product)).length
+    await page.fill('#filter-products',label)
+    counts.product = [label,await this.listed(),expected]
+    assert(counts.product[1]>=expected && expected>0,JSON.stringify(counts))
+    await page.click('#clearFilters')
+    await page.fill('#filter-sites','항구')
+    counts.ports = [await this.listed(),view.atlas.nodes.filter(n=>this.geo.nodes[n.id].port).length]
+    assert.equal(counts.ports[0],counts.ports[1])
+    await page.fill('#filter-sites','국제은행')
+    counts.international = [await this.listed(),view.atlas.nodes.filter(n=>this.geo.nodes[n.id].international).length]
+    assert.equal(counts.international[0],counts.international[1])
+    await page.click('#clearFilters')
+    await page.fill('#filter-people','대표')
+    counts.people = await this.listed()
+    await page.fill('#filter-people','없는 사람')
+    assert.equal(await this.listed(),0)
+    await page.click('#clearFilters')
+    return counts
+  }
+
+  async choose(id){
+    if(await this.page.locator('#closeRoute').count()) await this.desk.click('#closeRoute')
+    await this.page.click('#clearFilters')
+    await this.page.fill('#siteSearch',String(id))
+    while(!await this.page.locator('#siteResults [data-node="'+id+'"]').count()) await this.page.click('#indexNext')
+    await this.page.click('#siteResults [data-node="'+id+'"]')
+    await this.desk.idle()
+    await this.page.waitForSelector('#routeBook')
+  }
+
+  // The three objectives, compared with an independent search and with every alternative shown.
+  async objectives(view,goal){
+    await this.choose(goal)
+    const plans = await this.rpc('mapRoutes',{destination:goal,guards:false,insurance:false})
+    const cost = p=>({legs:p.edges.length,weeks:p.edges.reduce((n,e)=>n+view.atlas.routes[e].turns,0),coins:Number(p.cost)})
+    const [legs,weeks,coins] = plans.map(cost)
+    assert.equal(legs.legs,this.best(view,goal,()=>1))
+    assert.equal(weeks.weeks,this.best(view,goal,r=>r.turns))
+    assert(coins.coins<=Math.min(legs.coins,weeks.coins))
+    for(const p of plans){
+      let at = view.node
+      for(const e of p.edges){ assert.equal(view.atlas.routes[e].from,at); at = view.atlas.routes[e].to }
+      assert.equal(at,goal)
+    }
+    const shown = await this.page.locator('.routeChoices [data-plan]').allInnerTexts()
+    for(const [i,c] of [legs,weeks,coins].entries())
+      assert(shown[i].replace(/[,\s]/g,'').includes(c.legs+'구간·'+c.weeks+'주·'+c.coins+'코인'),shown[i])
+    return {legs,weeks,coins,plans}
+  }
+
+  async ride(){
+    while((await this.desk.view()).journey.active){
+      await this.desk.click('#continueTrip')
+      await this.desk.click('#advance')
+    }
+  }
+
+  // Several legs: kept, saved and restored on the road, stop by stop, repriced, changed.
+  async tour(view,goal,load){
+    const {desk,page} = this
+    const {plans} = await this.objectives(view,goal)
+    const pick = plans.findIndex(p=>p.edges.length>=2)
+    assert(pick>=0,'needs two legs')
+    await desk.click('#plan'+pick)
+    await desk.click('#pinRoute')
+    const stops = [view.node,...plans[pick].edges.map(e=>view.atlas.routes[e].to)]
+    const done = {stops}
+    await desk.click('#depart')
+    await desk.doubleClick('#travel')
+    let now = await desk.view()
+    assert.equal(now.journey.active,true)
+    assert.equal(now.journey.destination,stops[1])
+    await desk.keep()
+    await desk.title()
+    await desk.begin(load)
+    const back = await desk.view()
+    assert.deepEqual(back,now)
+    assert.equal(back.journey.destination,stops[1])
+    done.restored = (await page.innerText('#routeBook')).includes('이동 중')
+    assert(done.restored)
+    await this.ride()
+    now = await desk.view()
+    assert.equal(now.node,stops[1])
+    const book = await page.innerText('#routeBook')
+    assert(book.includes('경유지 도착') && book.includes('다음 구간'),book.slice(0,200))
+    const ask = desk.bridge.log.length
+    await desk.click('#reprice')
+    assert(desk.bridge.log.slice(ask).some(r=>r.op==='mapRoutes' && r.payload.stops?.length===stops.length-1),'reprice asks for the remaining stops')
+    // Looking at another town keeps the plan until the change is confirmed.
+    const other = this.out.get(now.node).map(r=>r.to).find(id=>!stops.includes(id)) ?? stops[0]
+    await this.choose(other)
+    assert((await page.innerText('#pinRoute')).includes('경로 변경 적용'))
+    await desk.click('#closeRoute')
+    await desk.click('#resumeRoute')
+    assert((await page.innerText('#nextStop')).includes('다음 구간'))
+    await this.choose(other)
+    await desk.click('#pinRoute')
+    await desk.click('#depart')
+    await desk.click('#travel')
+    await this.ride()
+    assert.equal((await desk.view()).node,other)
+    done.changedTo = other
+    done.notice = await desk.notice()
+    assert(done.notice.includes('최종 목적지'),done.notice)
+    return done
+  }
+}
+
+// Weekly play of a chapter with the page's own buttons.
+class Chapter {
+  constructor(desk,id){ this.desk=desk; this.page=desk.page; this.id=id }
+  async open(){
+    await this.page.click('#stories')
+    await this.page.click('[data-story="'+this.id+'"]')
+    await this.page.waitForSelector('.storyPages',{timeout:600000})
+    return this.desk.view()
+  }
+  async toMap(){
+    if((await this.desk.view()).story.ended) return false
+    await this.desk.world()
+    return true
+  }
+  async order(side,name,qty){
+    const {desk,page} = this
+    if(!await this.toMap()) return null
+    await desk.click('#city')
+    await desk.click('#market')
+    await desk.click('#'+side+'Mode')
+    const {good} = (await desk.view()).goods.find(g=>g.name===name)
+    while(!await page.locator('#item'+good).count()){
+      if(await page.locator('#next:disabled').count()) return null
+      await desk.click('#next')
+    }
+    await desk.click('#item'+good)
+    await page.fill('#qty',String(qty))
+    await desk.click('#preview')
+    if(!await desk.dialog().count()) return null
+    await desk.doubleClick('#'+side)
+    return (await desk.view()).ledger.at(-1)
+  }
+  async hop(name,guards=false){
+    const {desk} = this
+    if(!await this.toMap()) return
+    const target = (await desk.view()).atlas.nodes.find(n=>n.name===name).id
+    await new Atlas(desk).choose(target)
+    if(guards){ await desk.click('#guards'); await desk.click('#insurance') }
+    await desk.click('#depart')
+    await desk.click('#travel')
+    while((await desk.view()).journey.active) await this.week()
+    assert.equal((await desk.view()).node,target)
+  }
+  async week(){
+    if((await this.desk.view()).story.ended) return false
+    await this.desk.nextWeek()
+    return true
+  }
+  async counter(op,value){
+    const {desk,page} = this
+    if(!await this.toMap()) return
+    await desk.counter(op)
+    await desk.click('#do'+op)
+    if(value!=null) await page.fill('#units',String(value))
+  }
+  async commit(){
+    const {desk} = this
+    await desk.click('#previewCounter')
+    assert(await desk.dialog().count(),await desk.notice())
+    await desk.doubleClick('#counter')
+  }
+  // Closed in the middle and resumed, the chapter goes on from the same week.
+  async resume(){
+    const {desk,page} = this
+    const before = await desk.view()
+    await desk.keep()
+    await desk.bridge.send({restart:true})
+    await desk.title()
+    await page.click('#stories')
+    await page.click('#storyResume')
+    await page.waitForSelector('.storyPages',{timeout:600000})
+    assert.deepEqual(await desk.view(),before)
+  }
+  async finish(weeks){
+    while(await this.week());
+    const {story,week} = await this.desk.view()
+    assert.equal(story.ended,true)
+    assert.equal(story.statement.weeks,weeks)
+    const text = await this.page.innerText('.storyDesk')
+    assert(text.includes('최종 결산') && text.includes('순이익'))
+    assert(!/\bk\dn\d|@mid|\{\w+\}/.test(text),'raw keys: '+text.slice(0,300))
+    assert((await this.desk.refusal('advance',{})).includes('종료'))
+    return {week,goals:story.objectives.map(o=>[o.text.slice(0,50),o.done]),profit:story.statement.net_profit}
+  }
+}
+
+const groups = {
+  async small(desk){
+    await desk.begin('start')
+    const atlas = new Atlas(desk)
+    const view = await desk.view()
+    const map = await atlas.structure(view,2)
+    const filters = await atlas.filters(view)
+    const overseas = view.atlas.nodes.find(n=>atlas.geo.nodes[n.id].continent!==atlas.geo.nodes[view.node].continent && n.kind==='city')
+    const {legs,weeks,coins} = await atlas.objectives(view,overseas.id)
+    await desk.load([{do:'fund'}])
+    const tour = await atlas.tour(await desk.view(),14,'load')
+    return {map,filters,overseas:{to:overseas.name,legs,weeks,coins},tour}
+  },
+  async large(desk){
+    await desk.begin('startLarge')
+    const atlas = new Atlas(desk)
+    const view = await desk.view()
+    assert.equal(view.large,true)
+    const map = await atlas.structure(view,5)
+    const filters = await atlas.filters(view)
+    const home = atlas.geo.nodes[view.node].continent
+    const abroad = []
+    for(const c of [0,1,2,3,4].filter(c=>c!==home)){
+      const goal = view.atlas.nodes.find(n=>n.kind==='city' && n.continent===c)
+      const {legs,weeks,coins} = await atlas.objectives(view,goal.id)
+      abroad.push([goal.name,legs,weeks,coins])
+    }
+    const near = view.atlas.nodes.find(n=>atlas.best(view,n.id,()=>1)===2)
+    const tour = await atlas.tour(view,near.id,'loadLarge')
+    assert.deepEqual(slots(desk.bridge.dir),['large-p4-v1.slot'])
+    return {map,filters,abroad,tour}
+  },
+  async chapter1(desk){
+    const c = new Chapter(desk,1)
+    await c.open()
+    const bought = await c.order('buy','produce@mid',30)
+    assert(bought.qty>0)
+    await c.hop('k0n0r0c1')
+    if(!await desk.page.locator('[data-contract]').count()) await desk.click('#objectives')
+    await desk.click('[data-contract]')
+    await desk.doubleClick('#acceptStory')
+    assert.equal((await desk.view()).story.contracts[0].accepted,true)
+    await c.resume()
+    let sold = null
+    for(let i=0;i<8 && !(sold=await c.order('sell','produce@mid',30));i++) await c.week()
+    assert(sold?.qty>0,'produce never sold')
+    assert((await c.order('buy','hand_tools@mid',6)).qty===6)
+    await c.hop('k0n0r0')
+    await c.hop('k0n0r0c0',true)
+    await c.week()
+    assert.equal((await desk.view()).story.contracts[0].delivered,true)
+    return {trades:(await desk.view()).ledger.map(r=>[r.side,r.name,r.qty,r.total,r.week]),...await c.finish(20)}
+  },
+  async chapter2(desk){
+    const c = new Chapter(desk,2)
+    const v = await c.open()
+    await c.counter('BuyShare',6)
+    const at = v.actions.find(a=>a.op==='BuyShare').options.findIndex(o=>o.args.facility===427)
+    assert(at>=0,'workshop 427 is not listed')
+    for(let i=0;i<Math.floor(at/5);i++) await desk.click('#choiceNext')
+    await desk.page.selectOption('#choice',String(at))
+    await desk.page.fill('#units','6')
+    await c.commit()
+    const news = []
+    while((await desk.view()).story.statement.weeks<7) await c.week()
+    news.push(...(await desk.view()).story.events.map(e=>[e.text.slice(0,60),e.coins]))
+    assert(news.some(([,coins])=>coins==='60'),JSON.stringify(news))
+    await c.resume()
+    await c.counter('SellShare',6)
+    await c.commit()
+    while((await desk.view()).story.statement.weeks<9) await c.week()
+    const {balance} = await desk.view()
+    await c.counter('BuyBond',Math.floor(balance/100)*100)
+    await c.commit()
+    return {news,...await c.finish(22)}
+  },
+  async chapter3(desk){
+    const c = new Chapter(desk,3)
+    const v = await c.open()
+    const stock = v.goods.find(g=>g.name==='solith_jewellery@mid')
+    await c.counter('BuyTradeLicense')
+    const kind = v.actions.find(a=>a.op==='BuyTradeLicense').options.findIndex(o=>o.args.kind===-1)
+    await desk.page.selectOption('#choice',String(kind))
+    await c.commit()
+    const bought = await c.order('buy','solith_jewellery@mid',12)
+    for(const to of ['k0n0r0','k0n0','k0']) await c.hop(to,true)
+    await c.resume()
+    for(const to of ['k0n1','k0n1r0','k0n1r0c1']) await c.hop(to,true)
+    // A licence covers a good in every grade, so its option carries another grade's number.
+    const now = await desk.view()
+    const jewellery = new Set(now.goods.filter(g=>g.name.startsWith('solith_jewellery@')).map(g=>g.good))
+    const options = now.actions.find(a=>a.op==='BuyLicense').options
+    await c.counter('BuyLicense')
+    await desk.page.selectOption('#choice',String(options.findIndex(o=>jewellery.has(o.args.good))))
+    await c.commit()
+    let sold = 0
+    while(!(await desk.view()).story.ended && sold<bought.qty){
+      const row = await c.order('sell','solith_jewellery@mid',bought.qty-sold)
+      if(row) sold += row.qty
+      else await c.week()
+    }
+    return {stock:stock.stock,price:stock.price,bought:bought.qty,sold,...await c.finish(30)}
+  },
+  async saves(desk){
+    const {bridge,page} = desk
+    const free = 'free-p4-v1.slot', story = 'story-p4-v1.slot'
+    await desk.begin('start')
+    await desk.nextWeek()
+    await desk.keep()
+    const first = read(bridge.dir,free), saved = await desk.view()
+    await desk.nextWeek()
+    // Unsaved progress is dropped, the saved week comes back after a restart.
+    await bridge.send({restart:true})
+    await desk.title()
+    await desk.begin('load')
+    assert.deepEqual(await desk.view(),saved)
+    await desk.keep()
+    assert.deepEqual(read(bridge.dir,free),first,'saving the same week again must write the same file')
+    // A story has its own file.
+    await desk.title()
+    await new Chapter(desk,1).open()
+    await desk.keep()
+    assert.deepEqual(slots(bridge.dir),[free,story])
+    assert.deepEqual(read(bridge.dir,free),first)
+    // A copy in another profile runs on by itself.
+    const copy = await Bridge.start()
+    fs.copyFileSync(path.join(bridge.dir,free),path.join(copy.dir,free))
+    const other = await Desk.open(copy)
+    await other.begin('load')
+    assert.deepEqual(await other.view(),saved)
+    await other.nextWeek()
+    await other.keep()
+    assert.notDeepEqual(read(copy.dir,free),first)
+    await other.close()
+    copy.stop()
+    assert.deepEqual(read(bridge.dir,free),first,'the original changed')
+    // A damaged file is refused and stays as it is.
+    const broken = Buffer.from(first)
+    broken[broken.length>>1] ^= 255
+    fs.writeFileSync(path.join(bridge.dir,free),broken)
+    await bridge.send({restart:true})
+    await desk.title()
+    await page.click('#load')
+    await desk.idle()
+    const refusal = await page.innerText('#notice')
+    assert(/[가-힣]/.test(refusal) && await page.locator('#ledger').count()===0,refusal)
+    assert.deepEqual(read(bridge.dir,free),broken)
+    return {slots:slots(bridge.dir),refusal}
+  },
+  async people(desk){
+    const {page} = desk
+    const result = {}
+    await desk.begin('start')
+    for(const species of ['human','elf','furry']){
+      await desk.click('#settings')
+      const options = await page.locator('#species option').evaluateAll(o=>o.map(x=>x.value))
+      assert.deepEqual(options.slice().sort(),['elf','furry','human'],JSON.stringify(options))
+      await page.selectOption('#species',species)
+      await page.click('#dismiss')
+      await desk.world()
+      const met = []
+      for(let week=0;week<6 && !met.length;week++){
+        await desk.world()
+        await desk.click('#city')
+        await desk.click('#locals')
+        const cards = await page.locator('.localCard').count()
+        if(cards){
+          const art = await page.locator('.localCard img').first().evaluate(async i=>{await i.decode();return [i.getAttribute('src'),i.naturalWidth]})
+          assert(art[1]>0,art[0])
+          await page.locator('.localCard').first().click()
+          await desk.idle()
+          await page.waitForSelector('#speech')
+          const big = await page.locator('.conversation img').evaluate(async i=>{await i.decode();return [i.getAttribute('src'),i.naturalWidth]})
+          assert(big[1]>0)
+          met.push(await page.innerText('#question'),await page.innerText('#speech'),big[0])
+        }
+        await desk.click('#cancel')
+        if(!met.length) await desk.nextWeek()
+      }
+      assert(met.length,'nobody in six weeks')
+      result[species] = met
+    }
+    assert.equal(new Set(Object.values(result).map(m=>m[2])).size,3,'one portrait for several modes')
+    return result
+  }
+}
+
+async function main(){
+  const queue = process.argv.slice(2)
+  if(!queue.length) queue.push(...Object.keys(groups))
+  let failed = 0
+  await Promise.all(Array.from({length:3},async()=>{
+    while(queue.length){
+      const name = queue.shift()
+      const bridge = await Bridge.start()
+      const desk = await Desk.open(bridge)
+      const from = Date.now()
+      try {
+        const result = await groups[name](desk)
+        assert.deepEqual(desk.errors,[])
+        console.log('PASS',name,Math.round((Date.now()-from)/1000)+'s',JSON.stringify(result))
+      } catch(error){
+        failed++
+        console.log('FAIL',name,Math.round((Date.now()-from)/1000)+'s',error.stack.slice(0,1500),desk.errors)
+        if(process.env.V44_LIVE_SHOTS) await desk.page.screenshot({path:path.join(process.env.V44_LIVE_SHOTS,'live-'+name+'.png')}).catch(()=>{})
+      }
+      await desk.close()
+      bridge.stop()
+    }
+  }))
+  process.exit(failed?1:0)
+}
+main()

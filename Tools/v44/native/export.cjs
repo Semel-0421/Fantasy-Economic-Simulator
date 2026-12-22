@@ -14,7 +14,7 @@ const pages = [...html.matchAll(/(?:href|src)="([\w.-]+\.(?:css|js))"/g)]
   .map(match=>match[1]).filter(file=>!generated.has(file))
 const native = [
   'Setup.cs','package.ps1','reports.test.cjs','package.json','package-lock.json','Cargo.toml','Cargo.lock','tauri.conf.json',
-  'build.rs','src','icons','locale','mapgen','world-map.js','fixtures','contract.md','counter.test.cjs','trip-live.cjs','build.cjs','adapter.js','adapter.test.cjs',
+  'build.rs','src','icons','locale','mapgen','world-map.js','fixtures','contract.md','counter.test.cjs','trip-live.cjs','live-desk.cjs','commands-live.cjs','world-live.cjs','build.cjs','adapter.js','adapter.test.cjs',
   'advisors','locals','locals.js','world-people.js','story.js','story.css','insights.js','insights.css','preferences.js','preferences.css','atlas7.css','counter.js','company.js','journey.js','atlas.js','desk.js','desk.css','desk.test.cjs','smoke.cjs','test.cjs','isolation.cjs','export.cjs','.gitignore','CLOUD.md','CLOUD.ko.md','README.md','README.ko.md','commands.csv','command-links.ko.tsv'
 ]
 fs.mkdirSync(workspace)

@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, VecDeque};
 mod collect;
 mod merchant_ownership;
 mod reconciliation;
+mod sellers;
+pub use sellers::{hhi, SellerUnits, Sold};
 mod relocation;
 #[cfg(test)]
 pub(crate) use merchant_ownership::fold_archived_quarter;
@@ -96,6 +98,7 @@ pub struct QuarterStats {
     pub by_scope: BTreeMap<Scope, Flows>,
     /// Indexed by the stable group row.
     pub by_group: Vec<GroupFlows>,
+    pub seller_units: SellerUnits,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -118,6 +121,7 @@ impl QuarterStats {
             merge(&mut into.accruals, &from.accruals);
             merge(&mut into.goods, &from.goods);
         }
+        sellers::merge(&mut self.seller_units, &other.seller_units);
         if self.by_group.len() < other.by_group.len() {
             self.by_group
                 .resize_with(other.by_group.len(), GroupFlows::default);
@@ -243,6 +247,15 @@ enum Lane {
 }
 
 impl Lane {
+    /// The first posting after a facility changed hands.
+    fn cut(self, change: &OwnerChange) -> usize {
+        match self {
+            Self::Cash => change.cash,
+            Self::Goods => change.goods,
+            Self::Accrual => change.accruals,
+        }
+    }
+
     fn end(self, span: &RateSpan) -> usize {
         match self {
             Self::Cash => span.cash,
@@ -371,7 +384,7 @@ impl<'a> Fold<'a> {
             .map_or_else(|| self.closing_rates, |span| span.rates.as_slice())
     }
 
-    fn group_row(&self, account: Account, index: usize, accrued: bool) -> Option<usize> {
+    fn group_row(&self, account: Account, lane: Lane, index: usize) -> Option<usize> {
         let account = match account {
             Account::ContractEscrow(id) => {
                 self.world
@@ -387,13 +400,6 @@ impl<'a> Fold<'a> {
             },
             _ => account,
         };
-        let end = |change: &OwnerChange| {
-            if accrued {
-                change.accruals
-            } else {
-                change.cash
-            }
-        };
         let group = match account {
             // A guarantee reserve is the bank's own capital, set aside.
             Account::Group(group) | Account::BankGuarantee(group) => group,
@@ -402,14 +408,11 @@ impl<'a> Fold<'a> {
                 let current = *self.facility_groups.get(id as usize)?;
                 self.owners.get(&id).map_or(current, |changes| {
                     changes
-                        .get(changes.partition_point(|change| end(change) <= index))
+                        .get(changes.partition_point(|change| lane.cut(change) <= index))
                         .map_or(current, |change| change.previous)
                 })
             }
-            Account::Merchant(id) => {
-                let lane = if accrued { Lane::Accrual } else { Lane::Cash };
-                self.merchant_group(id, lane, index)?
-            }
+            Account::Merchant(id) => self.merchant_group(id, lane, index)?,
             _ => return None,
         };
         usize::try_from(group).ok()
@@ -454,7 +457,7 @@ impl<'a> Fold<'a> {
             }
             None => self.write_local_posting(payer, payee, &entry, write),
         }
-        let from = self.group_row(payer.account, entry.index, entry.accrued);
+        let from = self.group_row(payer.account, lane, entry.index);
         let to = match (self.opening_statement, &entry, payee.account) {
             (
                 true,
@@ -469,7 +472,7 @@ impl<'a> Fold<'a> {
                 .merchant_groups
                 .get(row as usize)
                 .and_then(|&group| usize::try_from(group).ok()),
-            _ => self.group_row(payee.account, entry.index, entry.accrued),
+            _ => self.group_row(payee.account, lane, entry.index),
         };
         self.adjust_foreign_group_cash(stats, &mut entry, payee, to);
         if entry.amount == 0 {
@@ -656,7 +659,7 @@ impl<'a> Fold<'a> {
             {
                 continue;
             }
-            let Some(group) = self.group_row(paid.payer, first, false) else {
+            let Some(group) = self.group_row(paid.payer, Lane::Cash, first) else {
                 continue;
             };
             self.eliminate_foreign(flow, first, Some(group), paid.kind, quoted, foreign);
@@ -672,7 +675,7 @@ impl<'a> Fold<'a> {
         let Some(&first) = flow.paid.first() else {
             return;
         };
-        let group = self.group_row(records[first].payer, first, false);
+        let group = self.group_row(records[first].payer, Lane::Cash, first);
         for kind in [TransferKind::Purchase, TransferKind::Fee] {
             if !flow.paid.iter().any(|&index| records[index].kind == kind) {
                 self.eliminate_foreign(flow, first, group, kind, true, foreign);
@@ -712,8 +715,8 @@ impl<'a> Fold<'a> {
             return;
         }
         postings[*received].as_mut().unwrap().withheld = fee;
-        let payer = self.group_row(debit.payer, *paid, false);
-        if payer.is_some() && payer == self.group_row(credit.payee, *received, false) {
+        let payer = self.group_row(debit.payer, Lane::Cash, *paid);
+        if payer.is_some() && payer == self.group_row(credit.payee, Lane::Cash, *received) {
             postings[*paid].as_mut().unwrap().eliminated = debit.amount;
             postings[*received].as_mut().unwrap().eliminated = gross;
         }
@@ -744,7 +747,7 @@ impl<'a> Fold<'a> {
         if credit == 0
             || paid
                 .iter()
-                .any(|&i| self.group_row(records[i].payer, i, false) != group)
+                .any(|&i| self.group_row(records[i].payer, Lane::Cash, i) != group)
         {
             return;
         }
@@ -818,7 +821,8 @@ impl<'a> Fold<'a> {
 
     fn apply_elimination(&self, done: Elimination, postings: &mut [Option<ForeignPosting>]) {
         let records = self.journal.records();
-        let internal = |i: usize| self.group_row(records[i].payee, i, false) == Some(done.group);
+        let internal =
+            |i: usize| self.group_row(records[i].payee, Lane::Cash, i) == Some(done.group);
         if done.received.iter().all(|&i| internal(i)) {
             for index in done.paid.into_iter().chain(done.received) {
                 postings[index].as_mut().unwrap().eliminated = records[index].amount;
@@ -841,7 +845,8 @@ impl<'a> Fold<'a> {
                 let total = i128::from(done.credit);
                 ((i128::from(done.debit) * i128::from(settled) + total / 2) / total) as i64
             };
-            let internal = self.group_row(records[index].payee, index, false) == Some(done.group);
+            let internal =
+                self.group_row(records[index].payee, Lane::Cash, index) == Some(done.group);
             if internal {
                 postings[index].as_mut().unwrap().eliminated = records[index].amount;
             }
@@ -971,7 +976,7 @@ pub fn foreign_eliminations(
         let record = &journal.records()[index];
         let actor = if incoming { record.payee } else { record.payer };
         let group = fold
-            .group_row(actor, index, false)
+            .group_row(actor, Lane::Cash, index)
             .expect("eliminated group");
         let row = rows
             .entry((flow_index, group, record.kind))
@@ -1054,8 +1059,8 @@ fn closing_sales(
             continue;
         }
         if let Some(g) = fold
-            .group_row(record.payee, index, false)
-            .filter(|&g| Some(g) != fold.group_row(record.payer, index, false))
+            .group_row(record.payee, Lane::Cash, index)
+            .filter(|&g| Some(g) != fold.group_row(record.payer, Lane::Cash, index))
         {
             closing_sales[g] +=
                 record.amount + foreign[index].map_or(0, |p| p.withheld - p.eliminated);
@@ -1077,8 +1082,8 @@ fn closing_sales(
             continue;
         }
         if let Some(g) = fold
-            .group_row(record.payee, index, true)
-            .filter(|&g| Some(g) != fold.group_row(record.payer, index, true))
+            .group_row(record.payee, Lane::Accrual, index)
+            .filter(|&g| Some(g) != fold.group_row(record.payer, Lane::Accrual, index))
         {
             closing_sales[g] += record.amount;
         }

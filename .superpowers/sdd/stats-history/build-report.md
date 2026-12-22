@@ -61,7 +61,7 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
     the caller (`aggregate.rs`) and passed in as a third argument.
 - Note: a household's seat is below the region level in the fixture, so the debt test reads the region above it.
 
-## Task 5: the idle log
+## Task 5: the idle log (`b4be94b`)
 
 - Built: `series/idle.rs` (`Outcome`, `IdleTotals`, `IdleWeek`, `IdleLog`); the single and the surveyed job log every
   facility; `close_production` folds the week by (region or node, facility definition); `StatsSeries::finish_week`
@@ -76,3 +76,21 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
   - `ProductionJob::output_worth` existed already in `job/aid.rs`; both paths now use it.
 - `idle_permille`: "the last share takes the rounding" is read as the last reason that has idle weeks, so a reason
   without a week is never shown with a share.
+
+## Task 6: seller units in the fold, the input matrix
+
+- Built: `aggregate/sellers.rs` (`Sold`, `SellerUnits`, `hhi`, `Fold::add_seller`), `QuarterStats::seller_units` merged
+  in `add_flows`; `OwnerChange::goods` with its wire and range check; `group_row` takes a `Lane`;
+  `series/inputs.rs` (`InputMatrix`, `input_matrix`).
+- Tests: `-E 'test(/sellers|series|merchant_ownership|reconciliation|aggregate_tests|production_accounts|statement|journal_archive|old_save|rollback|every_capacity/) - test(fullscale)'`
+  -> `101 tests run: 101 passed, 1921 skipped`.
+- Scratch comparison: 53 / 54 match.
+- Departures:
+  - The seller units are added in a second pass over the same goods records, not inside `add_goods`: a timer on each
+    record would cost more than the work, and the pass is what `quarter_close/seller_units` measures.
+  - `seller_units_equal_the_goods_records` reads the closed quarter's records from the journal archive (the live journal
+    is cleared inside the step that closes the quarter).
+  - `ProductionPeriod::rows_in` was taken out of `by_industry`, so both read one scope rule.
+- For the lead: the production accounts give the households the industry -1 (`production_accounts.rs`, `HomeOutput`),
+  and the plan gives -1 to goods nobody in the scope made. In the matrix these two share one row. A good is matched by
+  its exact graded id.

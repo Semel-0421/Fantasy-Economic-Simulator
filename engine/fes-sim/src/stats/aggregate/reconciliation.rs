@@ -1,4 +1,4 @@
-use super::{Account, BTreeMap, Fold, ForeignPosting, TransferKind};
+use super::{Account, BTreeMap, Fold, ForeignPosting, Lane, TransferKind};
 
 /// Unresolved foreign clearing items, counted once per group, link and transfer kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,7 +58,7 @@ impl Fold<'_> {
                 (payer, Account::InternationalReserve(_)) => payer,
                 _ => continue,
             };
-            if let Some(group) = self.group_row(actor, index, false) {
+            if let Some(group) = self.group_row(actor, Lane::Cash, index) {
                 summary.entry(group).or_default().unmatched += 1;
             }
         }
@@ -81,7 +81,7 @@ impl Fold<'_> {
             return None;
         }
         let actor = if incoming { record.payee } else { record.payer };
-        let group = self.group_row(actor, index, false)?;
+        let group = self.group_row(actor, Lane::Cash, index)?;
         let mut counterparts = opposing
             .iter()
             .copied()
@@ -95,7 +95,7 @@ impl Fold<'_> {
             ReconciliationIssue::Unmatched
         } else if incoming
             && counterparts
-                .any(|other| self.group_row(records[other].payer, other, false) == Some(group))
+                .any(|other| self.group_row(records[other].payer, Lane::Cash, other) == Some(group))
         {
             ReconciliationIssue::MissingBasis
         } else {

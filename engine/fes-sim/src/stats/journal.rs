@@ -177,6 +177,7 @@ pub(super) struct OwnerChange {
     pub previous: i32,
     pub cash: usize,
     pub accruals: usize,
+    pub goods: usize,
 }
 
 /// First posting index for the receiving group in each lane.
@@ -633,6 +634,7 @@ pub(crate) fn set_facility_group(world: &mut WorldState, facility: usize, group:
             previous,
             cash: journal.records.len(),
             accruals: journal.accruals.len(),
+            goods: journal.goods.len(),
         });
     }
 }

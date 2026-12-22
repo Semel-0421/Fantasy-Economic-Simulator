@@ -1,6 +1,7 @@
 //! Versioned save payload for aggregates, the active journal and archived source records.
 use super::aggregate::{
-    Flows, GroupFlows, IntragroupReconciliation, NodeFlows, QuarterStats, Scope, StatsHistory,
+    Flows, GroupFlows, IntragroupReconciliation, NodeFlows, QuarterStats, Scope, SellerUnits, Sold,
+    StatsHistory,
 };
 use super::freight::FreightDelivery;
 use super::journal::{ForeignHouseholdSale, MerchantOwnerChange, OwnerChange, RateSpan};
@@ -704,7 +705,8 @@ wire_struct!(OwnerChange {
     facility: i32,
     previous: i32,
     cash: usize,
-    accruals: usize
+    accruals: usize,
+    goods: usize
 });
 wire_struct!(MerchantOwnerChange {
     merchant: i32,
@@ -757,6 +759,11 @@ wire_struct!(QuarterStats {
     quarter: u8,
     by_scope: BTreeMap<Scope, Flows>,
     by_group: Vec<GroupFlows>,
+    seller_units: SellerUnits,
+});
+wire_struct!(Sold {
+    units: i64,
+    value: i64
 });
 
 impl<A: Wire, B: Wire, C: Wire> Wire for (A, B, C) {

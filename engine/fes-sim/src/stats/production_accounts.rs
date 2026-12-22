@@ -189,24 +189,34 @@ impl ProductionPeriod {
             } as u32
     }
 
+    /// The rows posted inside the scope, their class decoded.
+    pub(crate) fn rows_in<'a>(
+        &'a self,
+        nodes: &'a NodeTable,
+        scope: Scope,
+    ) -> impl Iterator<Item = ((i32, i32, i32, ProductionClass), &'a ProductionTotals)> {
+        let inside = move |node: i32| match scope {
+            Scope::World => true,
+            Scope::Continent(c) => nodes.continent[node as usize] == c,
+            Scope::Nation(n) => n >= 0 && nodes.ancestor_at(node, WorldLevel::Nation) == n,
+            Scope::Region(r) => r >= 0 && r == node,
+        };
+        self.totals
+            .iter()
+            .filter(move |(&(node, ..), _)| inside(node))
+            .map(|(&(node, industry, good, code), row)| {
+                let class = ProductionClass::ALL[usize::from(code)];
+                ((node, industry, good, class), row)
+            })
+    }
+
     pub fn by_industry(
         &self,
         nodes: &NodeTable,
         scope: Scope,
     ) -> BTreeMap<(i32, ProductionClass), ProductionAmount> {
         let mut result = BTreeMap::new();
-        for (&(node, industry, _, code), row) in &self.totals {
-            let included = match scope {
-                Scope::World => true,
-                Scope::Continent(c) => nodes.continent[node as usize] == c,
-                Scope::Nation(n) => n >= 0 && nodes.ancestor_at(node, WorldLevel::Nation) == n,
-                Scope::Region(r) => r >= 0 && r == node,
-            };
-            if !included {
-                continue;
-            }
-
-            let class = ProductionClass::ALL[usize::from(code)];
+        for ((_, industry, _, class), row) in self.rows_in(nodes, scope) {
             let sum: &mut ProductionAmount = result.entry((industry, class)).or_default();
             sum.quantity += row.quantity;
             sum.unpriced_quantity += row.unpriced_quantity;

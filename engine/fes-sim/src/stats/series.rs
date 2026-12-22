@@ -3,6 +3,7 @@
 use crate::world::WorldState;
 
 pub mod idle;
+pub mod inputs;
 pub mod labour;
 pub mod period;
 pub mod shares;

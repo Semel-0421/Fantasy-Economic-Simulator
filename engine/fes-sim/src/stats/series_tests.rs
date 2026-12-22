@@ -256,3 +256,123 @@ mod idle {
         assert!(made_any);
     }
 }
+
+mod inputs {
+    use crate::stats::aggregate::Scope;
+    use crate::stats::production_accounts::{
+        ProductionAmount, ProductionClass, ProductionPeriod, ProductionTotals,
+    };
+    use crate::stats::series::inputs::{input_matrix, InputMatrix, OUTSIDE};
+    use crate::world::NodeTable;
+    use fes_core::Fx;
+    use ProductionClass::*;
+
+    const PRICE: i64 = 7;
+    const INPUTS: [ProductionClass; 4] = [PurchasedInput, StoredInput, PurchasedAid, StoredAid];
+
+    fn worth(_: i32, units: i64) -> i128 {
+        i128::from(units * PRICE) * i128::from(Fx::ONE_RAW)
+    }
+
+    /// A year of (industry, good, class, units) rows at node 0, each worth `PRICE` a unit.
+    fn year(rows: &[(i32, i32, ProductionClass, i64)]) -> ProductionPeriod {
+        let mut period = ProductionPeriod::default();
+        for &(industry, good, class, units) in rows {
+            let totals = ProductionTotals {
+                quantity: units,
+                local_value: i128::from(units * PRICE),
+                reference_q16: worth(good, units),
+                ..Default::default()
+            };
+            period
+                .totals
+                .insert((0, industry, good, class as u8), totals);
+        }
+        period
+    }
+
+    fn with_nodes<R>(act: impl FnOnce(&NodeTable) -> R) -> R {
+        let sim = crate::stats::journal_tests::fixture();
+        act(sim.context().services.get::<NodeTable>())
+    }
+
+    fn column(matrix: &InputMatrix, j: usize) -> i128 {
+        let n = matrix.industries.len();
+        (0..n).map(|i| matrix.use_q16[i * n + j]).sum()
+    }
+
+    #[test]
+    fn the_matrix_uses_every_input_once() {
+        let made_up = year(&[
+            (1, 10, FacilityOutput, 1),
+            (2, 10, FacilityOutput, 2),
+            (3, 11, FacilityOutput, 50),
+            (3, 10, PurchasedInput, 5),
+            (3, 10, StoredInput, 5),
+            (3, 12, PurchasedAid, 4),
+            (1, 11, StoredAid, 9),
+            (OUTSIDE, 11, HomeOutput, 7),
+        ]);
+        let mut sim = crate::stats::journal_tests::fixture();
+        for _ in 0..52 {
+            sim.step().unwrap();
+        }
+        let nodes = sim.context().services.get::<NodeTable>();
+        check_columns(&made_up, nodes, worth, |row| row.value_q16);
+        // The played year is weighed by units, as its values are at many prices.
+        let played = sim.world().production_evidence.yearly.back().unwrap();
+        let units = |_: i32, units: i64| i128::from(units);
+        check_columns(played, nodes, units, |row| i128::from(row.quantity));
+    }
+
+    /// Every industry's column sums to its inputs in `by_industry`.
+    fn check_columns(
+        period: &ProductionPeriod,
+        nodes: &NodeTable,
+        value: fn(i32, i64) -> i128,
+        amount: fn(&ProductionAmount) -> i128,
+    ) {
+        let matrix = input_matrix(period, nodes, Scope::World, value);
+        let sums = period.by_industry(nodes, Scope::World);
+        assert!(matrix.use_q16.iter().any(|&part| part > 0));
+        for (j, &industry) in matrix.industries.iter().enumerate() {
+            let rows = INPUTS
+                .iter()
+                .filter_map(|&class| sums.get(&(industry, class)));
+            let expected: i128 = rows.map(amount).sum();
+            assert_eq!(column(&matrix, j), expected, "industry {industry}");
+        }
+    }
+
+    #[test]
+    fn a_good_is_shared_by_what_each_industry_made() {
+        let period = year(&[
+            (1, 10, FacilityOutput, 1),
+            (2, 10, FacilityOutput, 3),
+            (2, 10, PurchasedInput, 8),
+            (2, 12, StoredInput, 5),
+        ]);
+        let matrix = with_nodes(|nodes| input_matrix(&period, nodes, Scope::World, worth));
+        assert_eq!(matrix.industries, [OUTSIDE, 1, 2]);
+        let used = |i: usize| matrix.use_q16[i * 3 + 2];
+        assert_eq!(
+            [used(0), used(1), used(2)],
+            [worth(0, 5), worth(0, 2), worth(0, 6)]
+        );
+        assert_eq!(matrix.output_q16, [0, worth(0, 1), worth(0, 3)]);
+        assert_eq!(matrix.coefficient(2, 2), Some(Fx::from_int(2)));
+        assert_eq!(matrix.coefficient(1, 0), None);
+    }
+
+    #[test]
+    fn consigned_output_is_no_weight() {
+        let period = year(&[
+            (1, 10, FacilityOutput, 4),
+            (2, 10, ConsignedOutput, 4),
+            (3, 10, PurchasedInput, 4),
+        ]);
+        let matrix = with_nodes(|nodes| input_matrix(&period, nodes, Scope::World, worth));
+        assert_eq!(matrix.industries, [1, 3]);
+        assert_eq!(matrix.use_q16[1], worth(10, 4));
+    }
+}

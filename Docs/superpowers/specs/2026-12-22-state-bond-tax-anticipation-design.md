@@ -1,12 +1,14 @@
 # State bonds as tax receipts drawn forward · design (amends Plan 4c)
 
-Status: **draft for the user's review** (2026-12-22). It amends `2026-12-13-finance-4c-credibility-design.md` sections 5.1 and 5.1a. Lines marked **[User 12-22]** are the user's; everything else is the lead's proposal. Values are drafts for the balancing pass.
+Status: **approved by the user, 2026-12-22** (the reading, the scope of tax and the order of payment; section 7). It amends `2026-12-13-finance-4c-credibility-design.md` sections 5.1 and 5.1a. Lines marked **[User 12-22]** are the user's; everything else is the lead's proposal. Values are drafts for the balancing pass.
 
 ## 1. Intent
 
 **[User 12-22]** A state bond is not priced as a bet on default. The design goes the other way: the state is built so that it cannot break the fiscal credit rule. A nation's taxes are its income, so a state bond is read as **part of the expected tax receipts, drawn forward**.
 
 Why it fits the policy line: in the Chicago tradition (Simons, Friedman 1948) the budget is bound by rules and debt is no source of money. Under the fixed `k` rule a state cannot print for its debt, so the only thing behind a bond is future tax. Reading the bond as an advance on tax says exactly that, and it gives the player a figure to read: how much of next year's tax is already spent.
+
+**[User 12-22] The state is a party to contracts.** The state is the highest decision-making body, and it is bound by two-sided contracts like every other group. A bond is such a contract. **Default and a declared moratorium do not exist in this game.** The state's own businesses and the mint are assets of the crown: what they earn is the crown's income, not tax, and it widens no borrowing limit. A state therefore gains strength in two ways only: it encourages commerce, which raises its tax, and it earns through its own businesses.
 
 ## 2. What the engine does today
 
@@ -42,7 +44,11 @@ A change of tax rates by the state to meet its debt; a bond market price series;
 
 It belongs to the first step of 4c (V1 to V6, T1), which is being built now as C1. Proposal: C1 is finished as reviewed; this amendment is a small package of its own right after it (the limit, the fund, the order of payment, the figures), before C2.
 
-## 7. Open questions for the user
+## 7. Questions, answered by the user on 2026-12-22
+
+Q1: the reading is right. Q2: as proposed; the state's own businesses and the mint are crown assets and are left out of tax. Q3: bond service comes first of all; no default, no moratorium.
+
+The questions as asked:
 
 - **Q1 The reading.** "Cannot break the rule" is read as two things: the limit follows expected tax (A3), and service is paid first without a decision (A5, A6). Is that the meaning?
 - **Q2 What counts as tax (A2).** Proposal: everything taken by taxing power, tariffs and tolls included; the mint's share and sales excluded.

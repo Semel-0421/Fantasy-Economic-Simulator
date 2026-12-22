@@ -29,13 +29,15 @@ pub fn needs_seed(db: &GameDatabase, def_index: i32) -> bool {
 }
 
 /// A facility of type `def` at `node`, as it stands after its founding or change of use: level
-/// one at `efficiency`. `facility` may be the next row of the table, not yet added.
+/// one at `efficiency`, or at `level` when it stands as it is. `facility` may be the next row of
+/// the table, not yet added.
 #[derive(Clone, Copy, Debug)]
 pub struct SeedSite {
     pub facility: usize,
     pub node: i32,
     pub def: i32,
     pub efficiency: Fx,
+    pub level: i32,
 }
 
 impl SeedSite {
@@ -46,10 +48,11 @@ impl SeedSite {
             node,
             def,
             efficiency: Fx::ONE,
+            level: 1,
         }
     }
 
-    /// Facility `f` as it stands, or as type `def` after a change of use.
+    /// Facility `f` as type `def` after a change of use, which sets level one.
     pub fn of(world: &WorldState, f: usize, def: i32) -> Self {
         let facilities = world.get::<FacilityTable>();
         Self {
@@ -57,12 +60,23 @@ impl SeedSite {
             node: facilities.node[f],
             def,
             efficiency: Fx::from_raw(facilities.efficiency[f]),
+            level: 1,
+        }
+    }
+
+    /// Facility `f` as it stands, at its own level.
+    fn standing(world: &WorldState, f: usize) -> Self {
+        let facilities = world.get::<FacilityTable>();
+        Self {
+            level: facilities.level[f],
+            ..Self::of(world, f, facilities.def_index[f])
         }
     }
 }
 
 /// Seed units already promised to earlier sites of one batch, by cell: a later quote does not
-/// count them again.
+/// count them again. Only new sites (`SeedSite::new_at`) may share one: an existing facility's
+/// own lots are not in it, so two existing facilities must each quote on their own.
 pub type SeedTaken = BTreeMap<usize, i64>;
 
 /// What `site` pays for one run's seed, bought from the sellers in reach now as `buy_seed` buys
@@ -89,9 +103,13 @@ pub fn seed_cost(
     let store = world.get::<InputStore>();
     let home = nodes.continent[site.node as usize];
     let buyer = Account::Facility(site.facility as i32);
+    debug_assert!(
+        taken.is_empty() || site.facility >= world.get::<FacilityTable>().count(),
+        "a shared seed ledger is for new sites only"
+    );
     let bonus = db.config.facility_expansion_bonus.raw();
-    let capacity = capacity_output(site.efficiency.raw(), 1, bonus);
-    let (mut cost, mut took) = (0, Vec::new());
+    let capacity = capacity_output(site.efficiency.raw(), site.level, bonus);
+    let (mut cost, mut took) = (0, SeedTaken::new());
     for line in recipe.inputs.iter().filter(|line| is_seed(recipe, line)) {
         let held: i64 = input_grades(line.good.0)
             .iter()
@@ -104,13 +122,14 @@ pub fn seed_cost(
             }
             let (others, own) =
                 markets.buyable_units(cell, buyer, |owner| sells_to(world, nodes, home, owner));
-            let others = (i64::from(others) - taken.get(&cell).copied().unwrap_or(0)).max(0);
+            let promised = taken.get(&cell).copied().unwrap_or(0) + took.get(&cell).unwrap_or(&0);
+            let others = (i64::from(others) - promised).max(0);
             let own = i64::from(own);
             let units = left.min(others + own);
             if units > 0 {
                 cost += (units - own.min(units)) * i64::from(markets.price[cell])
                     + units * i64::from(haul);
-                took.push((cell, units - own.min(units)));
+                *took.entry(cell).or_default() += units - own.min(units);
                 left -= units;
             }
         }
@@ -157,13 +176,8 @@ pub fn buy_seed(
     if !needs_seed(db, def) {
         return Some(0);
     }
-    let quote = seed_cost(
-        world,
-        services,
-        db,
-        SeedSite::of(world, f, def),
-        &mut SeedTaken::new(),
-    )?;
+    let site = SeedSite::standing(world, f);
+    let quote = seed_cost(world, services, db, site, &mut SeedTaken::new())?;
     if world.get::<FacilityTable>().cash[f] < quote {
         return None;
     }

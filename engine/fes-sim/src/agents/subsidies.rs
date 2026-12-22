@@ -473,6 +473,10 @@ impl Opener<'_> {
                 continue;
             }
             let plot = land_price(self.world, self.nodes, config, n);
+            // The cheap checks first: only a site that could pay the rest is quoted.
+            if !self.can_build(node, nation, cost + plot) {
+                continue;
+            }
             let new = SeedSite::new_at(self.world, node, def.index);
             let Some(seed) = seed_cost(self.world, self.services, db, new, &mut SeedTaken::new())
             else {

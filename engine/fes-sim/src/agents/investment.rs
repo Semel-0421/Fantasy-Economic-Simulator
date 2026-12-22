@@ -555,7 +555,7 @@ impl Investor<'_> {
             for def in self.new_types(node, false) {
                 let tier = def.tier as usize;
                 let cost = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
-                if cost < cash && needs_seed(db, def.index) {
+                if cost <= cash && needs_seed(db, def.index) {
                     let site = SeedSite::new_at(self.world, node, def.index);
                     let quote = seed_cost(self.world, services, db, site, &mut SeedTaken::new());
                     seeds.new.insert(def.index, quote);
@@ -573,9 +573,11 @@ impl Investor<'_> {
                 continue;
             }
             for def in self.uses_of(node, f, false) {
-                if repurpose_cost(def, config) < cash && needs_seed(db, def.index) {
+                if repurpose_cost(def, config) <= cash && needs_seed(db, def.index) {
                     let site = SeedSite::of(self.world, f, def.index);
                     let quote = seed_cost(self.world, services, db, site, &mut SeedTaken::new());
+                    // Seed coins on a negative cash (a loaded save) would not buy it: out.
+                    let quote = quote.filter(|&q| q == 0 || facilities.cash[f] >= 0);
                     seeds.uses.insert((f, def.index), quote);
                 }
             }
@@ -583,13 +585,19 @@ impl Investor<'_> {
         seeds
     }
 
-    /// Whether the chosen project's seed still costs what it was weighed at, before anything moves.
+    /// Whether the chosen project's seed still costs what it was weighed at and will be paid,
+    /// before anything moves: a converted facility holds its seed's coins only on top of a cash
+    /// of at least nothing (a loaded save may hold less).
     fn seed_still_quoted(&self, node: i32, project: &Project) -> bool {
         if project.facility >= 0 && !project.repurpose {
             return true; // an expansion buys no seed
         }
         let site = if project.facility >= 0 {
-            SeedSite::of(self.world, project.facility as usize, project.def)
+            let f = project.facility as usize;
+            if project.seed > 0 && self.world.get::<FacilityTable>().cash[f] < 0 {
+                return false;
+            }
+            SeedSite::of(self.world, f, project.def)
         } else {
             SeedSite::new_at(self.world, node, project.def)
         };

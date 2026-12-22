@@ -170,3 +170,85 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
         assert!(paid.is_some_and(|(_, c)| c > 0 && c % price == 0));
     }
 }
+
+/// Dear grain with planned demand at the stage's village: the farm is wanted there.
+fn make_grain_dear(sim: &mut crate::Simulation, cell: usize) {
+    let ctx = sim.context_mut();
+    let markets = ctx.world.get_mut::<MarketStore>();
+    markets.price[cell] = markets.good_base_price[markets.cell_good[cell] as usize] * 20;
+    markets.stock[cell] = 0;
+    ctx.world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE.raw();
+}
+
+/// A group whose cash is exactly the farm's cost before seed still has its seed quoted; one
+/// coin less, not.
+#[test]
+fn a_seed_is_quoted_at_exact_cash() {
+    let Stage {
+        mut sim,
+        def,
+        node,
+        cell,
+        ..
+    } = stage(1000);
+    make_grain_dear(&mut sim, cell);
+    let db = sim.context().services.database.clone();
+    with_investor(&mut sim, &db, |i| {
+        let config = &db.config;
+        let tier = db.facilities[def as usize].tier as usize;
+        let plot = land_price(i.world, i.nodes, config, node as usize);
+        let cost = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
+        assert!(
+            i.seed_costs(node, -1, cost).new.contains_key(&def),
+            "exact cash"
+        );
+        assert!(
+            !i.seed_costs(node, -1, cost - 1).new.contains_key(&def),
+            "one short"
+        );
+    });
+}
+
+/// A change of use to a farm on a facility whose cash is below nothing (a loaded save) is not
+/// taken: the seed's coins would not buy the seed. Nothing changes.
+#[test]
+fn a_change_of_use_on_negative_cash_is_not_taken() {
+    let Stage {
+        mut sim,
+        def,
+        node,
+        cell,
+        ..
+    } = stage(1000);
+    make_grain_dear(&mut sim, cell);
+    let db = sim.context().services.database.clone();
+    let ctx = sim.context_mut();
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    let f = (0..facilities.count())
+        .find(|&f| {
+            facilities.node[f] == node && facilities.level[f] > 0 && facilities.def_index[f] != def
+        })
+        .expect("another facility at the village");
+    facilities.repurposable[f] = 1;
+    facilities.owner[f] = OWNER_NPC;
+    facilities.cash[f] = -100;
+    let group = facilities.group[f];
+    let before = sim.save();
+    with_investor(&mut sim, &db, |i| {
+        let seeds = i.seed_costs(node, group, i64::MAX / 4);
+        assert_eq!(seeds.uses.get(&(f, def)), Some(&None), "out while weighed");
+        let project = Project {
+            facility: f as i32,
+            def,
+            cost: 1,
+            gain: 1,
+            repurpose: true,
+            seed: 1,
+        };
+        assert!(
+            !i.seed_still_quoted(node, &project),
+            "and refused before anything moves"
+        );
+    });
+    assert_eq!(sim.save(), before);
+}

@@ -437,6 +437,44 @@ fn two_foundings_on_one_market_never_buy_the_same_lot() {
     }
 }
 
+/// `buy_seed` fills a facility to one run at its own level: a farm grown to level two buys what
+/// the second level adds, for its quote.
+#[test]
+fn a_purchase_is_quoted_and_bought_at_the_facilitys_level() {
+    let mut s = stage(1000);
+    let ctx = s.sim.context_mut();
+    let (f, _) = found(ctx, s.node, s.def);
+    ctx.world.get_mut::<FacilityTable>().level[f] = 2;
+    ctx.world.get_mut::<FacilityTable>().cash[f] = i64::MAX / 4;
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let bonus = db.config.facility_expansion_bonus.raw();
+    let recipe = &db.recipes[db.facilities[s.def as usize].recipe];
+    let line = recipe.inputs.iter().find(|l| is_seed(recipe, l)).unwrap();
+    let two = Fx::mul_int_raw(
+        i64::from(line.quantity),
+        capacity_output(Fx::ONE.raw(), 2, bonus).raw(),
+    );
+    let site = SeedSite::standing(&ctx.world, f);
+    let quote = seed_cost(&ctx.world, &ctx.services, &db, site, &mut SeedTaken::new()).unwrap();
+    let price = i64::from(ctx.world.get::<MarketStore>().price[s.cell]);
+    assert_eq!(quote, (two - s.need) * price);
+    assert_eq!(buy_seed(&mut ctx.world, &ctx.services, &db, f), Some(quote));
+    assert_eq!(held_seed(ctx, f, s.good), two);
+}
+
+/// A shared ledger is for new sites only: an existing facility's own lots are not in it.
+#[test]
+#[should_panic(expected = "a shared seed ledger is for new sites only")]
+fn a_shared_ledger_refuses_an_existing_facility() {
+    let mut s = stage(1000);
+    let ctx = s.sim.context_mut();
+    let (f, _) = found(ctx, s.node, s.def);
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let mut taken = SeedTaken::from([(s.cell, 1)]);
+    let site = SeedSite::of(&ctx.world, f, s.def);
+    let _ = seed_cost(&ctx.world, &ctx.services, &db, site, &mut taken);
+}
+
 /// `data/free`, seed 1, prehistory and one year: every facility with a seed recipe added after the
 /// opening holds seed at the end (left to the cloud run, see the seed-founding report).
 #[test]
@@ -465,5 +503,12 @@ fn free_seed1_year_leaves_no_new_farm_without_seed() {
             held_seed(ctx, f, good) == 0
         })
         .collect();
+    let new_farms = (opening..facilities.count())
+        .filter(|&f| needs_seed(db, facilities.def_index[f]))
+        .count();
+    assert!(
+        new_farms > 0,
+        "the year founded a farm with seed, so the check means something"
+    );
     assert!(bare.is_empty(), "new farms without seed: {bare:?}");
 }

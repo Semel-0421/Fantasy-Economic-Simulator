@@ -163,15 +163,19 @@ impl Planner<'_> {
         }
     }
 
-    /// The nation's next project not begun, or none while one is under way.
+    /// The nation's next project not begun, or none while one is under construction. A finished
+    /// farm waiting for its seed holds nothing back (lead, rework 2).
     fn next_to_start(&self, nation: i32) -> Option<usize> {
         let mut next = None;
         for (i, p) in self.development().projects.iter().enumerate() {
             if p.nation != nation {
                 continue;
             }
-            if p.done_turn >= 0 {
+            if self.turn < p.done_turn {
                 return None;
+            }
+            if p.done_turn >= 0 {
+                continue; // finished, waiting for its seed
             }
             next = next.or(Some(i));
         }
@@ -180,10 +184,13 @@ impl Planner<'_> {
 
     fn plan(&mut self, nation: i32) {
         let config = &self.db.config;
+        // Unstarted projects make way for this year's; a farm that waited for its seed since an
+        // earlier week gives up, freeing its land and room (lead, rework 2: pending the user).
+        let turn = self.turn;
         self.world
             .get_mut::<DevelopmentState>()
             .projects
-            .retain(|p| !(p.nation == nation && p.done_turn < 0));
+            .retain(|p| !(p.nation == nation && (p.done_turn < 0 || p.done_turn < turn)));
         let excess = state_excess(self.world, self.nodes, self.banks, config, nation);
         let mut budget = config.state_project_share.mul_int(excess.max(0));
         let mut scores = [0i64; 5];

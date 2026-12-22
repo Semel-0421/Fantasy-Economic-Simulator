@@ -229,13 +229,29 @@ fn apply_boom(
     def: &fes_data::history_events::HistoryEffectDef,
     rng: &mut DetRandom,
 ) -> Option<Vec<i32>> {
-    let db = std::sync::Arc::clone(&ctx.services.database);
-    let mut facilities = Vec::new();
     let count = rng.next_int_range(def.facilities_min, def.facilities_max + 1);
-    let mut plan =
-        boom(ctx, region, count, true).or_else(|| boom(ctx, region, def.facilities_min, true));
-    let target = plan.as_ref()?.2.len();
-    while let Some((group, def_index, places)) = plan.take() {
+    let (group, def_index, places) =
+        boom(ctx, region, count, true).or_else(|| boom(ctx, region, def.facilities_min, true))?;
+    let facilities = found_places(ctx, region, (group, def_index), places);
+    (!facilities.is_empty()).then_some(facilities)
+}
+
+/// Founds `places` for `group`, all of type `def_index`, each checked again by `found_facility`.
+/// `boom_sites` prices every founding as `found_facility` checks it (plots in turn, the batch's
+/// seed ledger, each node's family stake), so none fails on a fresh plan. Should one fail, the
+/// rest goes to other places of the same type for the same group, never another type; when no
+/// such places are left the boom keeps what it founded, which may be fewer than planned.
+fn found_places(
+    ctx: &mut SimContext,
+    region: &Region,
+    (group, def_index): (i32, i32),
+    places: Vec<i32>,
+) -> Vec<i32> {
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let target = places.len();
+    let mut facilities = Vec::new();
+    let mut plan = Some(places);
+    while let Some(places) = plan.take() {
         let before = facilities.len();
         for node in places {
             let nodes = ctx.services.get::<NodeTable>();
@@ -249,20 +265,21 @@ fn apply_boom(
                 def_index,
                 cost,
             };
-            // Checks the seed and the group's cash again before anything moves.
             let world = (&mut ctx.world, &mut ctx.events);
             let Some(f) = investment::found_facility(world, (&db, &ctx.services), founding) else {
                 break;
             };
             facilities.push(f as i32);
         }
-        // A place that cannot be founded now: another place or type takes the rest, while the
-        // last plan founded something.
         if facilities.len() < target && facilities.len() > before {
-            plan = boom(ctx, region, (target - facilities.len()) as i32, true);
+            let rest = (target - facilities.len()) as i32;
+            let cash = ctx.world.get::<GroupTable>().cash[group as usize];
+            plan = boom_sites(ctx, region, &db.facilities[def_index as usize], rest, true)
+                .filter(|&(cost, _)| cost <= cash)
+                .map(|(_, places)| places);
         }
     }
-    (!facilities.is_empty()).then_some(facilities)
+    facilities
 }
 
 #[cfg(test)]

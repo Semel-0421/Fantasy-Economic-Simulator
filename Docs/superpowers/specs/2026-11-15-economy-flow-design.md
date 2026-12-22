@@ -181,7 +181,9 @@ as if it had been running and the first deliveries have time to arrive.
 A facility founded or converted later to a recipe with seed (an input it makes itself) buys one run's seed at
 level 1 from goods on sale in the input reach, paid by its founder on top of the founding cost; without that
 seed in reach, or the money for it, the project drops out while weighed (user, 2026-12-22); a finished state
-farm project waits week by week until its seed is on sale and the reserve can pay (lead, rework 1).
+farm project waits week by week until its seed is on sale and the reserve can pay, holding back none of the
+nation's other projects, and gives up at the next new year's planning, freeing its land and room; the work
+already paid is not refunded (lead's decision, pending the user's word).
 
 ### 6.10 Determinism and budget
 

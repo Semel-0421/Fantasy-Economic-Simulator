@@ -94,39 +94,70 @@ fn a_boom_quotes_shared_lots_once() {
     }
 }
 
-/// End to end: a boom founds only farms it can seed and pay, each holding one run's seed, and
-/// moves coins and goods without making any.
+/// End to end on two villages sharing the seed's cell: the boom founds grain farms only, at least
+/// `facilities_min` of them, each holding one run's seed, and makes no coin or good.
 #[test]
 fn an_applied_boom_seeds_every_farm_it_founds() {
-    let Stage {
-        mut sim,
-        good,
-        node,
-        need,
-        ..
-    } = stage(1000);
+    let mut sim = fixture();
     let ctx = sim.context_mut();
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let def = seed_type(&db);
+    let good = seed_good(&db, def);
+    let need = seed_need(&db, def);
+    let (a, b, cell) = shared_reach(ctx, def);
+    clear_shelves(ctx, good);
+    offer(ctx, a, cell, (4 * need) as i32);
     ctx.world
         .get_mut::<GroupTable>()
-        .add(KIND_PRIVATE_ENTERPRISE, node, -1, 10_000_000, false);
-    let region = region_of(ctx, node);
-    let db = std::sync::Arc::clone(&ctx.services.database);
-    let def = *db
+        .add(KIND_PRIVATE_ENTERPRISE, a, -1, 10_000_000, false);
+    let region = only(ctx, &[a, b]);
+    let boom_def = *db
         .history_events
         .iter()
         .find(|d| d.kind == HistoryKind::Boom)
         .expect("a boom");
     let (coins_before, goods_before) = (coins(ctx), goods(ctx, good));
     let mut rng = DetRandom::new(7);
-    let founded = apply_boom(ctx, &region, &def, &mut rng).expect("the rich group booms");
-    assert!(founded.len() >= def.facilities_min as usize);
+    let founded = apply_boom(ctx, &region, &boom_def, &mut rng).expect("the rich group booms");
+    assert!(founded.len() >= boom_def.facilities_min as usize);
     let facilities = ctx.world.get::<FacilityTable>();
     for &f in &founded {
-        let kind = facilities.def_index[f as usize];
-        if needs_seed(&db, kind) && seed_good(&db, kind) == good {
-            assert_eq!(held_seed(ctx, f as usize, good), need);
-        }
+        assert_eq!(
+            facilities.def_index[f as usize], def,
+            "one type, the grain farm"
+        );
+        assert_eq!(held_seed(ctx, f as usize, good), need);
     }
     assert_eq!(coins(ctx), coins_before);
     assert_eq!(goods(ctx, good), goods_before);
+}
+
+/// Should a founding of a plan fail (here the group can pay one farm of two), the rest goes only
+/// to the same type for the same group; with no such place it keeps what it founded.
+#[test]
+fn a_failed_founding_never_mixes_types() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let def = seed_type(&db);
+    let good = seed_good(&db, def);
+    let (a, b, cell) = shared_reach(ctx, def);
+    clear_shelves(ctx, good);
+    offer(ctx, a, cell, (4 * seed_need(&db, def)) as i32);
+    let group = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(KIND_PRIVATE_ENTERPRISE, a, -1, 0, false);
+    let region = only(ctx, &[a, b]);
+    let def_row = &db.facilities[def as usize];
+    let (one, _) = boom_sites(ctx, &only(ctx, &[a]), def_row, 1, true).expect("one farm at a");
+    ctx.world.get_mut::<GroupTable>().cash[group as usize] = one;
+    let founded = found_places(ctx, &region, (group, def), vec![a, b]);
+    assert_eq!(
+        founded.len(),
+        1,
+        "one paid, the rest found no place it can pay"
+    );
+    let facilities = ctx.world.get::<FacilityTable>();
+    assert_eq!(facilities.def_index[founded[0] as usize], def);
 }

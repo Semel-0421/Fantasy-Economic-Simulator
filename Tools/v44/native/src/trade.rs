@@ -197,7 +197,7 @@ impl Game {
             "story":crate::story::view(&self.0),"insights":crate::insights::view(ctx),
             "accounts":crate::counter::accounts(ctx, !self.0.is_scenario()),
             "actions":actions,
-            "holdings":crate::holdings::holdings(ctx),
+            "holdings":crate::holdings::holdings(ctx, !self.0.is_scenario()),
             "knownQuotes":crate::journey::known_quotes(&self.0),"settlement":crate::journey::settlement(&self.0)?,
             "journey":crate::journey::view(ctx),"board":crate::orders::view(ctx),
             "dataHash": self.0.data_hash().to_string()

@@ -11,11 +11,13 @@ use fes_sim::{
         facility::player_company,
         support::{player, refs},
     },
+    economy::MiningRights,
     views,
 };
 use serde_json::{Value, json};
 
-pub fn holdings(ctx: &SimContext) -> Value {
+// Scenario replay compares whole views, so older progress files must not gain a field.
+pub fn holdings(ctx: &SimContext, show_rights: bool) -> Value {
     let db = &ctx.services.database;
     let groups = ctx.world.get::<GroupTable>();
     let company = usize::try_from(player_company(groups)).ok();
@@ -29,6 +31,7 @@ pub fn holdings(ctx: &SimContext) -> Value {
         })
     };
     let cart: Vec<_> = cargo.cart.into_iter().map(|(g, q)| item(g, q)).collect();
+    let rights = ctx.world.get::<MiningRights>();
     let mut facilities = Vec::new();
     for f in 0..sites.count() {
         let owned = sites.owner[f] == OWNER_PLAYER;
@@ -47,13 +50,21 @@ pub fn holdings(ctx: &SimContext) -> Value {
             .filter(|&&(id, _, _)| (owned || claim) && id == f as i32)
             .map(|&(_, g, q)| item(g, q))
             .collect();
-        facilities.push(json!({
+        let mut site = json!({
             "id":f, "node":sites.node[f], "key":def.key, "owned":owned, "level":sites.level[f],
             "claim":claim, "ask":(offer && !def.state_owned).then(|| asking_price(&ctx.world, refs(ctx), f).to_string()),
             "cash":owned.then(|| sites.cash[f].to_string()),
             "mode":if owned { i32::from(sites.mode[f]) } else { -1 },
             "requests":owned && board.is_opted_in(f as i32), "stock":stock
-        }));
+        });
+        // The expiry is exclusive and turns start at zero, so it is the last displayed week.
+        if show_rights
+            && owned
+            && let Some(row) = rights.row(f)
+        {
+            site["rightThrough"] = json!(rights.expires_turn[row]);
+        }
+        facilities.push(site);
     }
     let uses: Vec<_> = db.facilities.iter().map(|def| &def.key).collect();
     json!({

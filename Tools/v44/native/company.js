@@ -97,6 +97,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       `<button id="${id}" aria-pressed="${tab===id}">${text}</button>`).join('')}</div>${details}</section>
       <section class="paper firmDesk"><h2>${f?title(f):overview?'상회 운영':'시설 관리'}</h2>
       ${f?.owned?`<p>${modes[f.mode]??'방식 미확인'} · 의뢰 ${f.requests?'허용':'중단'} · 창고 ${f.stock.length}종</p>
+      ${isMine(f.key)&&!v.story?`<p>광업권 ${f.rightThrough==null?'없음':number(f.rightThrough)+(f.rightThrough<v.week?'주차에 만료':'주차까지 유효')}</p>`:''}
       ${local?'':'<p>입출고와 자금 이동은 현지에서 가능합니다.</p>'}`:''}
       ${kind?`<form>${actions.length===1?'<h3>'+names[kind]+'</h3>':select('operation','업무',actions.map(k=>[k,names[k]]))}
       ${fields}${hint?'<small>'+hint+'</small>':''}${button('previewBusiness','조건 확인',blocked)}</form>`:

@@ -11,7 +11,7 @@ Policy goal: the Friedman monetarist line. Money, velocity and prices are the ce
    - **G (game):** the result feeds a decision of an NPC, a price, a rate or a saved value. It is computed in the engine with integers and the fixed-point type `Fx` (Q47.16), i128 for sums, and gives the same bits on every machine.
    - **D (display):** the result is only shown (statistics office tables, newspaper, charts, the player's analysis screen). It may be computed with `f64` in the view layer or the client. A D value is never read back by a system and never saved.
    Logarithms, roots, exponentials and the normal distribution are allowed in both classes. In class G they come from the integer helpers of section 5.
-3. **One unit of account.** Every money value is in the engine's smallest coin unit, written `u`. Today `u` is one coin. If the user confirms a silver sub-unit of 1/100 (open question Q1), only the constant `money.minor_per_major` and the display change; no formula changes.
+3. **One unit of account, the silver piece.** **[User 2026-12-22]** The engine counts money in the minor unit: 1 gold piece = 100 silver pieces, and every price, wage, balance and rate base is a whole number of silver pieces. The purpose is accuracy: a cheap good no longer jumps by a third when its price moves by one. Every money value in this document is in silver pieces, written `u`; the screen shows gold and silver. The move itself is section 12.
 
 Periods: week `t` (52 a year), quarter `q` (13 weeks), year `y`. Scopes are those of the office: world, continent, nation, region. Rates are in permille unless stated.
 
@@ -153,7 +153,17 @@ Each has an **information use** (shown to the player and printed in the paper; c
 
 ## 11. Open questions for the user
 
-- **Q1 Unit of account.** The user recalls a decision that prices under one coin are counted in silver at 1:100. No document or code records it; the engine counts whole coins. Confirm it, and choose: the engine counts in the minor unit (prices 100 times finer, a large data move), or only the display shows the fraction.
+- **Q1 Unit of account: decided.** **[User 2026-12-22]** The engine counts in silver pieces at 1:100 (section 1 rule 3, section 12). What stays open is only the timing and the coin names of section 12.
 - **Q2 Decision uses.** Which forecasts may steer NPCs. Candidates in order of expected benefit: F14 for merchants (replaces the plain expected profit), F12 for dealers and facilities (stock targets), F5 for households (smoother consumption), F4 and F6 for hoarding and credibility in 4c, F7 and F8 for bond buyers. Default: none, information only.
 - **Q3 History length.** 20 quarters for H2 and H3 (matches the finance records). Longer costs save size.
 - **Q4 Black–Scholes.** Reference price only (as written), or new contracts (options, forwards) as a later design.
+
+## 12. The move to silver pieces (its own package)
+
+Decided by the user on 2026-12-22; the details below are the lead's proposal.
+
+- **What changes.** One constant `money.minor_per_major = 100`. Every money value in the data and the config is multiplied by 100: base prices of goods, wages, building and plot costs, fees, tolls per unit, start cash, reserve targets, mint pars (`coinage.coins_per_solith` 100 becomes 10000, `coins_per_argen` 80 becomes 8000), thresholds in coins. Rates in permille, quantities and ratios do not change.
+- **What must be checked.** Every product of two money values and every `money × quantity` sum for overflow with values 100 times larger (i64 holds it; the sites that already use i128 stay); every literal coin amount in code (minimum fees of 1, rounding floors, `max(1, …)`): a floor of one coin becomes a floor of one silver piece and is 100 times weaker, so each is decided one by one; views and the web types, which show `gold.silver`.
+- **Saves.** A save version step multiplies stored money by 100 on load, or old saves are refused. Proposal: refuse, since fixtures are re-recorded at M3 anyway.
+- **Relation to coinage.** The coin metals solith and argen stay two metals that strike the same unit of account (4b, 4m); "gold piece" and "silver piece" are the names of the major and minor unit of account, not of the two metals. The names shown to the player are an open point.
+- **Timing (proposal).** Designed now, built once at the M3 join before the balancing pass, in the same step that re-records the fixtures: every recorded number changes anyway, and doing it earlier would collide with lane C and the trails work. Until then this document's formulas are unit-free.

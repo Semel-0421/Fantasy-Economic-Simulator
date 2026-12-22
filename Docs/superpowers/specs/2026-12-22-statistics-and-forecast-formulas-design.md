@@ -1,0 +1,159 @@
+# Statistics and forecast formulas after M2 · design
+
+Status: **draft for the user's review** (2026-12-22). Written on `claude/plan4a-impl` at 49ee4eed (banks, coinage, precious metals, unified stock market and aid joined). This document is the catalogue of formulas; building them is a later package. It replaces nothing that is approved: the statistics office design of 2026-12-08, the formula checks of 2026-12-12 and the user's workbook standard (annual statements, industry ledger, supply and use, Leontief, Laspeyres CPI with the year-2 basket, double deflation, bottleneck log, zero-residual SFC, Benchmark sheet) stay as they are, and their definitions and column names are reused here.
+
+Policy goal: the Friedman monetarist line. Money, velocity and prices are the centre of the macro tables, and expectations are adaptive.
+
+## 1. Three rules for every formula
+
+1. **Only series the engine records.** Section 3 lists what exists and section 4 what must be recorded anew. No formula may read a value that is not in one of the two.
+2. **Class G or class D.**
+   - **G (game):** the result feeds a decision of an NPC, a price, a rate or a saved value. It is computed in the engine with integers and the fixed-point type `Fx` (Q47.16), i128 for sums, and gives the same bits on every machine.
+   - **D (display):** the result is only shown (statistics office tables, newspaper, charts, the player's analysis screen). It may be computed with `f64` in the view layer or the client. A D value is never read back by a system and never saved.
+   Logarithms, roots, exponentials and the normal distribution are allowed in both classes. In class G they come from the integer helpers of section 5.
+3. **One unit of account.** Every money value is in the engine's smallest coin unit, written `u`. Today `u` is one coin. If the user confirms a silver sub-unit of 1/100 (open question Q1), only the constant `money.minor_per_major` and the display change; no formula changes.
+
+Periods: week `t` (52 a year), quarter `q` (13 weeks), year `y`. Scopes are those of the office: world, continent, nation, region. Rates are in permille unless stated.
+
+## 2. What is already computed (kept)
+
+| Formula | Where |
+|---|---|
+| Money price index `I = money_total / baseline`; exchange rate `e = mean(I) / I_own` | `economy/currency.rs` `update_rates` |
+| Basket CPI, Laspeyres, first-quarter household basket and year-2 market basket, base 10000 | `stats/price_index.rs` |
+| Published inflation `π = I_y / I_{y-1} − 1` | `finance_system.rs` `publish` |
+| Sector cash and financial accounts, zero-residual SFC, bond reconciliation | `stats/cash_tables.rs`, `stats/bond_evidence.rs` |
+| Employment rate, population weighted | `stats/regional.rs` |
+| Share fundamental × continent premium; premium by momentum, net credit and reversion | `agents/asset_prices.rs`, `asset_markets.rs` |
+| NPC expectations: demand forecast per quarter, after-tax expected profit over one quarter, expected raid loss, migration | `agents/demand_forecast.rs`, `intermediation/expected_profit.rs` |
+| Long-run activity as an exponential average of deflated spending | `agents/labor_market.rs` |
+
+Missing against the approved statistics office design: **GDP and velocity.** They are S1 to S5 below.
+
+## 3. Series that exist
+
+- Journal flows by (payer sector, payee sector, kind), goods flows by (good, sector, sector): 4 quarters and 10 years, per scope.
+- Production accounts: quantity, local value and reference value for 18 classes (output, inputs, aid, haul, transport, home output, subsidies) by (node, industry, good-grade).
+- Price evidence: sums of end-of-week quotes and of settled demand per (outlet, good-grade), 4 quarters and 10 years; deliveries.
+- Regional totals: coins held and issued, population, employed person-quarters.
+- Bond, deposit and loan registers (opening, issued, redeemed, written off, interest, closing), term deposits, fund units, custody, guarantees.
+- Company statements (balance, income, cash flow) for groups with shares, bonds or write-offs; build-cost vintages per facility; inventory at cost.
+- Finance records per nation, quarterly, 20 kept: total, cash, reserve, deposits, lent, term deposits, fund value, bank capital, price index; loan and lender rates.
+- Stock market: premium, expectation, debt, phase, leverage, credit growth, short interest per continent; share fundamental on demand.
+- Households: population, income per head, necessities wanted and met, cash, spent, saved in the year, quintile cash.
+- Market cell: price, previous price, stock, supply, demand.
+
+## 4. New recorded history (class G state, saved)
+
+| Id | Series | Kept | Why |
+|---|---|---|---|
+| H1 | Per market cell: exponential mean `m` and exponential variance `v` of the weekly log price change (two `Fx`) | running | Volatility and trend without a 52-week ring per cell |
+| H2 | Per listing: quarter-end share price; per continent: share index | 20 quarters | Returns, beta, P/E history |
+| H3 | Per bond issuer: quarter-end yield to maturity and spread | 20 quarters | Credit view, yield curve |
+| H4 | Per node: wage bill and employed person-quarters (already recorded) joined as a wage rate | 4 q + 10 y | Real wage, labour share |
+| H5 | Per (node, industry): capacity weeks, run weeks, and idle weeks by reason (missing input, no cash, no demand, no labour, guard `input_cost >= output_value`) | 4 q + 10 y | The workbook's bottleneck log; utilisation |
+| H6 | Per (scope, good): exponential covariance of log quantity sold and log price, and variance of log price | running | Demand elasticity |
+| H7 | Per scope: yearly input coefficient matrix by industry | 10 y | Leontief tables |
+
+Memory of H1 and H6 is fixed per cell and does not grow with time. H2, H3 are rings of 20. All are added to the statistics save section with a version step.
+
+## 5. Integer math helpers (new module `fes-core/src/fxmath.rs`)
+
+`log2` and `sqrt` exist as private functions in `economy/pricing/demand.rs`; they move here and become public.
+
+| Helper | Method | Error bound to test |
+|---|---|---|
+| `isqrt(u128) -> u64`, `Fx::sqrt` | Newton, exact floor | exact |
+| `Fx::ln`, `Fx::log2` | leading-zero count + 64-entry table + linear step | ≤ 2⁻¹² |
+| `Fx::exp` | range reduction by ln 2 + table + cubic | ≤ 2⁻¹² relative |
+| `Fx::pow(x, y) = exp(y·ln x)`; `Fx::powi` by squaring | | as above |
+| `normal_cdf(z)` | table of 256 points on [0, 4], linear, symmetric | ≤ 10⁻⁴ |
+| `ew_update(mean, var, x, λ)` | exponential mean and variance in one step | exact in Fx |
+
+Tests are mechanical: each helper against an `f64` reference on seeded random inputs within its bound, monotone where the function is monotone, no panic and no overflow on the whole input range.
+
+## 6. Statistics formulas
+
+Class D unless marked G. `P` is the CPI of the scope (year-2 basket), `ref` the reference price.
+
+### Output and income
+- **S1 GDP by production.** `GVA_j = output_j − intermediate_j` per industry from the production accounts (facilities and transport, as in the workbook); `GDP_prod = Σ_j GVA_j + taxes on products − subsidies`.
+- **S2 Real GDP by double deflation.** `GVA_j^real = output_j^ref − intermediate_j^ref`. **GDP deflator** `= GDP_nominal / GDP_real`.
+- **S3 GDP by expenditure.** `C + G + I + ΔInv + X − M`: household purchases, state purchases and public wages, construction and facility founding, change of stocks at cost, goods leaving and entering the scope (freight and deliveries).
+- **S4 GDP by income.** `wages + dividends + retained earnings + distribution discount + net taxes` (the workbook's identity; the residual is shown and must be 0 at world scope).
+- **S5 Money and velocity.** `M0` = coin supply; `M1` = coins held outside banks + demand deposits (under full reserve `M1 = M0 − coins that banks hold for themselves`); `M2 = M1` + term deposits + fund units at value. `V = GDP_nominal / mean(M1)`; Cambridge `k = 1 / V`. **Quantity check** `Δln M + Δln V = Δln P + Δln Y`, residual shown.
+- **S6 Real balances and real interest.** `m = M1 / P`; Fisher: `1 + r = (1 + i) / (1 + π)`, with `i` the loan rate and also the bond yield.
+
+### Prices
+- **S7 Index family.** Laspeyres (kept, the official one), Paasche `Σp₁q₁ / Σp₀q₁`, Fisher `√(L·P)`, and the Jevons geometric mean inside one good across outlets. Published inflation stays on the money index; the basket indices are shown beside it with the gap `I_money − CPI`.
+- **S8 Dispersion.** Coefficient of variation of one good's price across outlets of a scope; the law-of-one-price gap of two markets against the carriage and tariff between them.
+
+### Labour and households
+- **S9 Labour.** Wage rate `W = wage bill / employed`; real wage `W / P`; labour share `wages / GDP`; productivity `GDP_real / employed`; unemployment `1 − employment rate`.
+- **S10 Households.** Saving rate `saved / income`; Engel share `necessity spending / spending`; needs met `met / wanted`; **Gini** from the five quintile shares `s_k`: `G = 1 − Σ_k s_k (2(5 − k) + 1) / 5`.
+
+### Firms and industries
+- **S11 Industry ledger.** Margin `(output − inputs − wages) / output`; return on assets, return on equity, debt to equity, interest cover `operating profit / interest`, current ratio, stock turnover `cost of goods sold / mean stock`, days of stock `52·7 / turnover` from the statements.
+- **S12 Supply and use, Leontief.** Input coefficients `a_ij = input_i^ref / output_j^ref` (H7). Viability by Hawkins–Simon (formula check L1). Inverse `L = (I − A)⁻¹` by the series `I + A + A² + …` stopped when the largest term is under 1 permille. Output multiplier `Σ_i L_ij`; employment multiplier with labour coefficients; cost prices `p = (I − Aᵀ)⁻¹ v` (L2); demand push `Δx = L Δf` (L3).
+- **S13 Bottleneck log.** Utilisation `run weeks / capacity weeks`; idle shares by reason (H5).
+- **S14 Market power.** Herfindahl `HHI = Σ share_g²` over seller groups of a good in a scope; Lerner `(p − mc) / p` with `mc` the unit input and wage cost.
+
+### Government, banks, outside
+- **S15 State.** Balance and primary balance over GDP; debt over GDP; interest over receipts; tariff share of receipts; debt path `Δb = (r − g)·b − primary balance` (r real rate, g real growth).
+- **S16 Banks.** Full-reserve check `custody = deposits + claims`; loans over deposits; write-offs over loans; spread `loan rate − deposit rate`; capital over loans; custody share (4c, when built).
+- **S17 Outside.** Trade balance; openness `(X + M) / GDP`; terms of trade `export index / import index`; real exchange rate `e · P* / P`; purchasing-power gap `e − P / P*`.
+- **S18 Stock market.** Price to earnings, price to book, dividend yield, market value, the continent index as a chained value-weighted Laspeyres index of H2, premium, leverage, short interest (kept).
+
+## 7. Forecast formulas
+
+Each has an **information use** (shown to the player and printed in the paper; class D) and a possible **decision use** (class G). Decision uses change how NPCs behave; none is switched on by this document (open question Q2).
+
+- **F1 Expected price, adaptive.** In logs: `E_{t+1} = E_t + λ·(ln p_t − E_t)` with H1's mean as the weekly drift; forecast `h` weeks ahead `ln p_t + h·m`, clamped to a band of `±2σ√h`.
+- **F2 Volatility.** `v_t = λ·v_{t−1} + (1 − λ)·(Δln p_t)²`, `σ = √v` (H1); yearly `σ√52`.
+- **F3 Demand elasticity.** `ε = cov(ln q, ln p) / var(ln p)` from H6; revenue rises with price when `|ε| < 1`.
+- **F4 Inflation outlook, monetarist.** `π^e = (μ − g) + Δv^e`, with `μ` money growth over the last year, `g` the trend of real GDP growth (exponential mean) and `Δv^e` the exponential mean of velocity change; shown beside the adaptive `π^e_{y+1} = π^e_y + λ(π_y − π^e_y)`. Under the fixed `k` rule `μ = k`, so the outlook is `k − g + Δv^e`.
+- **F5 Permanent income (Friedman).** `Y^p_t = Y^p_{t−1} + θ·(Y_t − Y^p_{t−1})`; planned consumption `= c·Y^p`; transitory income `Y − Y^p` is saved.
+- **F6 Money demand (Cagan).** `ln(M / P) = α − β·π^e`: flight from money as expected inflation rises; the base for hoarding and for the fall of coin credibility in 4c.
+- **F7 Bonds.** Price `B = Σ_{k=1..n} c / (1 + y)^k + F / (1 + y)^n`; yield to maturity by bisection in `Fx`; duration `D = Σ k·PV_k / B`; spread over the best issuer of the continent; expected loss `PD × (1 − recovery)`.
+- **F8 Default distance (Merton, formula check M1).** `z = (ln(A / D) + (μ_A − σ_A²/2)·T) / (σ_A·√T)`, `PD = N(−z)`, with assets and debt from the statements and `σ_A` from H2.
+- **F9 Shares.** Gordon `P = D₁ / (r − g)` when `r > g`; earnings yield; **beta** `cov(r_i, r_m) / var(r_m)` on quarterly returns (H2); required return `r = r_f + β·(r_m − r_f)`. Shown against the engine's fundamental × premium.
+- **F10 Cost of carry and forward price.** `F = S·exp((r + s − y)·T)`: interest, storage and spoilage `s`, convenience `y`. The fair price of a delivery request or a forward contract of `T` weeks.
+- **F11 Option value (Black–Scholes, Black-76).** `C = S·N(d₁) − K·e^{−rT}·N(d₂)`, `d₁ = (ln(S/K) + (r + σ²/2)T) / (σ√T)`, `d₂ = d₁ − σ√T`; on a forward `C = e^{−rT}(F·N(d₁) − K·N(d₂))`. The game has no option contract today. Uses that exist: the fair fee of a bank guarantee, the fair premium of cargo insurance (a put on the cargo), the value of a pre-emption right. Shown as a reference price only.
+- **F12 Stock keeping.** Order quantity `Q = √(2·D·S / H)` (D demand per year, S cost of one order or trip, H cost of holding one unit a year); safety stock `z·σ_d·√L`; reorder point `d·L + safety stock`.
+- **F13 Produce or stop.** Produce while `p ≥ mc`; stop while `p < average variable cost` (the engine's guard `input_cost >= output_value` is this rule); break-even quantity `fixed cost / (p − variable cost per unit)`.
+- **F14 Trade under risk.** Expected trip profit `(E[p_dest] − p_src − carriage − tariff)·q − expected raid loss`; certainty equivalent `μ − ½·A·σ²` with `σ` from F2 at the destination.
+- **F15 Exchange rate.** Purchasing power `e^e = P / P*` (with trust in 4c); interest parity `Δe^e = i − i*`.
+- **F16 Activity gap.** Gap `ln Y − trend` with the exponential trend; Okun: unemployment change against the gap, coefficient estimated like F3.
+- **F17 Carried over from the formula checks of 12-12.** F1 shortage premium, F2 glut floor `κ / (κ + m)`, F5 adjustment half-life, F6 break-even price ratio, F7 to F9 aid. **F3 (price path under metal minting) and F4 (liquidity ceiling `M / I = M₀`) predate the money redesign and are re-derived under the fixed `k` rule before use.**
+
+## 8. Where each result is used
+
+| Place | Formulas |
+|---|---|
+| Statistics office tables (quarterly, yearly, lag 2 weeks) | S1 to S6, S9, S10, S12, S13, S15 to S17 |
+| Newspaper | inflation outlook F4, the gap `I_money − CPI`, S18, S13 headline reasons |
+| Player's analysis screen (Steam UI stage) | S7, S8, S11, S14, F1 to F3, F7 to F14 |
+| Company filings | S11 ratios, F8 |
+| NPC decisions | none new until Q2 is answered |
+
+## 9. Checks (mechanical only)
+
+- Identities: GDP three ways agree at world scope (residual 0); the quantity check residual is within rounding; SFC residual 0 (kept); Fisher index lies between Laspeyres and Paasche; shares of idle reasons sum to 1000 permille; `HHI ≤ 1000000`.
+- Helpers: section 5 bounds.
+- Determinism: every class G value is equal after save and load and across two runs with one seed. No class D value appears in a save.
+- No recorded number is pinned.
+
+## 10. Build order (later package, after this document is approved)
+
+1. `fxmath` helpers and their tests.
+2. H1 to H7 recording and the save step.
+3. S1 to S6 (closes the gap of the statistics office design), then S7 to S18 as views.
+4. F1 to F17 as views.
+5. Decision uses, one by one, each with its own approval.
+
+## 11. Open questions for the user
+
+- **Q1 Unit of account.** The user recalls a decision that prices under one coin are counted in silver at 1:100. No document or code records it; the engine counts whole coins. Confirm it, and choose: the engine counts in the minor unit (prices 100 times finer, a large data move), or only the display shows the fraction.
+- **Q2 Decision uses.** Which forecasts may steer NPCs. Candidates in order of expected benefit: F14 for merchants (replaces the plain expected profit), F12 for dealers and facilities (stock targets), F5 for households (smoother consumption), F4 and F6 for hoarding and credibility in 4c, F7 and F8 for bond buyers. Default: none, information only.
+- **Q3 History length.** 20 quarters for H2 and H3 (matches the finance records). Longer costs save size.
+- **Q4 Black–Scholes.** Reference price only (as written), or new contracts (options, forwards) as a later design.

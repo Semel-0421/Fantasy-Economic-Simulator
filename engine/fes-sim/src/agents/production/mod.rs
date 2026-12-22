@@ -128,7 +128,11 @@ fn open_aid_week(w: &mut WorldState, db: &GameDatabase, seed: u64) {
     let floats = w.get::<DevelopmentState>().subsidy_left.len();
     let development = w.get_mut::<DevelopmentState>();
     let size = floats * db.base_good_count();
-    for counts in [&mut development.aid_runs, &mut development.aid_aided] {
+    for counts in [
+        &mut development.aid_runs,
+        &mut development.aid_aided,
+        &mut development.aid_lined,
+    ] {
         counts.clear();
         counts.resize(size, 0);
     }
@@ -262,6 +266,7 @@ struct TakenColumns {
     left: Vec<i64>,
     aid_runs: Vec<i32>,
     aid_aided: Vec<i32>,
+    aid_lined: Vec<i32>,
     store: InputStore,
     production: crate::stats::production_accounts::ProductionPeriod,
 }
@@ -287,6 +292,7 @@ impl TakenColumns {
         let left = std::mem::take(&mut development.subsidy_left);
         let aid_runs = std::mem::take(&mut development.aid_runs);
         let aid_aided = std::mem::take(&mut development.aid_aided);
+        let aid_lined = std::mem::take(&mut development.aid_lined);
         let store = std::mem::take(w.get_mut::<InputStore>());
         let production = std::mem::take(&mut w.production_evidence.current);
         Self {
@@ -305,6 +311,7 @@ impl TakenColumns {
             left,
             aid_runs,
             aid_aided,
+            aid_lined,
             store,
             production,
         }
@@ -326,6 +333,7 @@ impl TakenColumns {
         development.subsidy_left = self.left;
         development.aid_runs = self.aid_runs;
         development.aid_aided = self.aid_aided;
+        development.aid_lined = self.aid_lined;
         *w.get_mut::<InputStore>() = self.store;
         w.journal = self.journal;
     }
@@ -406,6 +414,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         subsidy_left: &mut taken.left,
         aid_runs: &mut taken.aid_runs,
         aid_aided: &mut taken.aid_aided,
+        aid_lined: &mut taken.aid_lined,
         store: &mut taken.store,
         cargo: &mut taken.cargo,
         warehouse: warehouse_capacity(&ctx.services.database.config),

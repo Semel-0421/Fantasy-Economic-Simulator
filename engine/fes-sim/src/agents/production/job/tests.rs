@@ -141,6 +141,7 @@ fn run_recipe(
         subsidy_left: &mut [0],
         aid_runs: &mut [],
         aid_aided: &mut [],
+        aid_lined: &mut [],
         store: &mut store,
         cargo: &mut CargoTable::default(),
         warehouse: CargoCapacity::default(),
@@ -574,6 +575,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
         subsidy_left: &mut [case.room],
         aid_runs: &mut runs,
         aid_aided: &mut aided,
+        aid_lined: &mut vec![0; key + 1],
         store: &mut store,
         cargo: &mut CargoTable::default(),
         warehouse: CargoCapacity {

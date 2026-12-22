@@ -124,9 +124,10 @@ pub struct ProductionJob<'a> {
     pub bank_reserve: &'a mut [i64],
     pub sovereign: &'a mut SovereignPurses,
     pub subsidy_left: &'a mut [i64],
-    /// `DevelopmentState::aid_runs` and `aid_aided`, counted this week.
+    /// `DevelopmentState::aid_runs`, `aid_aided` and `aid_lined`, counted this week.
     pub aid_runs: &'a mut [i32],
     pub aid_aided: &'a mut [i32],
+    pub aid_lined: &'a mut [i32],
     pub store: &'a mut InputStore,
     pub cargo: &'a mut CargoTable,
     pub warehouse: CargoCapacity,

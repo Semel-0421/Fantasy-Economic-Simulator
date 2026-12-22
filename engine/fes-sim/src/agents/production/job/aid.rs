@@ -140,12 +140,14 @@ impl ProductionJob<'_> {
         }
     }
 
-    /// Counts a facility that runs this week, and whether aided, for its float and good.
+    /// Counts a facility that runs this week, whether aided and whether its recipe has an aid line,
+    /// for its float and good.
     pub(super) fn count_run(&mut self, f: usize, aided: bool) {
         let Ok(key) = usize::try_from(self.aid.key[f]) else {
             return;
         };
         self.aid_runs[key] += 1;
         self.aid_aided[key] += i32::from(aided);
+        self.aid_lined[key] += i32::from(self.aid_line(f).is_some());
     }
 }

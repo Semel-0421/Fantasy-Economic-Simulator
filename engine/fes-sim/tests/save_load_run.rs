@@ -135,10 +135,58 @@ fn aid_policies_survive_a_save() {
             d.aid_policies.clone(),
             d.aid_runs.clone(),
             d.aid_aided.clone(),
+            d.aid_lined.clone(),
         )
     };
     assert_eq!(aid(&loaded), aid(&sim));
     sim.step().expect("a week");
     loaded.step().expect("a week after loading");
     assert_eq!(loaded.world_hash(), sim.world_hash());
+}
+
+/// Era 1 of `data/free`, after one week with every good dear and every nation rich: each aid
+/// policy the review enacts names a good that a recipe with an aid line makes (user 2026-12-22).
+#[test]
+fn era_one_aid_policies_name_goods_with_an_aid() {
+    use fes_sim::agents::subsidies::SubsidySystem;
+    use fes_sim::agents::{BankState, DevelopmentState};
+    use fes_sim::economy::MarketStore;
+    use fes_sim::System;
+    // No product subsidy, which would rule out the aid subsidy.
+    let (mut db, map) = definitions();
+    db.config.subsidy_max_per_nation = 0;
+    let mut sim = SimulationBuilder::new(db, map, 1)
+        .with_default_modules()
+        .and_then(SimulationBuilder::build)
+        .expect("build");
+    sim.step().expect("a week");
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<fes_sim::SimClock>().turn = 52;
+    let markets = world.get_mut::<MarketStore>();
+    for c in 0..markets.cell_count() {
+        markets.price[c] = markets.good_base_price[markets.cell_good[c] as usize] * 2;
+    }
+    for reserve in &mut world.get_mut::<BankState>().reserve {
+        *reserve += 10_000_000;
+    }
+    world.get_mut::<DevelopmentState>().aid_policies.clear();
+    SubsidySystem::default()
+        .execute(sim.context_mut())
+        .expect("review");
+    let db = &sim.context().services.database;
+    let aided = |good: i32| {
+        db.facilities.iter().any(|def| {
+            let recipe = &db.recipes[def.recipe];
+            !recipe.aids.is_empty()
+                && recipe
+                    .outputs
+                    .first()
+                    .is_some_and(|out| out.good.base_index() == good)
+        })
+    };
+    let policies = &sim.world().get::<DevelopmentState>().aid_policies;
+    assert!(!policies.is_empty(), "the review enacts aid policies");
+    for p in policies {
+        assert!(aided(p.good), "policy {p:?} names a good without an aid");
+    }
 }

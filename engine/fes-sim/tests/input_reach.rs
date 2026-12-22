@@ -162,6 +162,7 @@ fn run_with_lots(
         subsidy_left: &mut left,
         aid_runs: &mut [],
         aid_aided: &mut [],
+        aid_lined: &mut [],
         store: &mut store,
         cargo: &mut fes_sim::agents::CargoTable::default(),
         warehouse: fes_sim::agents::cargo::CargoCapacity {

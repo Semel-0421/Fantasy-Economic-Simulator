@@ -797,15 +797,29 @@ fn price_at(sim: &mut Simulation, base: i32, permille: i32) {
     markets.price[cell] = permille;
 }
 
-/// Last week's runs and aided runs of nation 0's `base`.
+/// Last week's runs and aided runs of nation 0's `base`, every run with an aid line.
 fn ran(sim: &mut Simulation, base: i32, runs: i32, aided: i32) {
+    ran_lined(sim, base, runs, aided, runs);
+}
+
+/// Last week's runs, aided runs and runs with an aid line of nation 0's `base`.
+fn ran_lined(sim: &mut Simulation, base: i32, runs: i32, aided: i32, lined: i32) {
     let bases = sim.context().services.database.base_good_count();
     let floats = sim.world().get::<DevelopmentState>().subsidy_left.len();
     let development = sim.context_mut().world.get_mut::<DevelopmentState>();
-    development.aid_runs.resize(floats * bases, 0);
-    development.aid_aided.resize(floats * bases, 0);
-    development.aid_runs[base as usize] = runs;
-    development.aid_aided[base as usize] = aided;
+    for (counts, n) in [
+        (&mut development.aid_runs, runs),
+        (&mut development.aid_aided, aided),
+        (&mut development.aid_lined, lined),
+    ] {
+        counts.resize(floats * bases, 0);
+        counts[base as usize] = n;
+    }
+}
+
+/// A facility with an aid line made `base` last week; no run counts for the aid subsidy.
+fn has_aid(sim: &mut Simulation, base: i32) {
+    ran_lined(sim, base, 0, 0, 1);
 }
 
 /// Nation 0's aid policies as (kind, good, end year), and its aid events as (kind, good).
@@ -842,6 +856,7 @@ fn a_dear_necessity_gets_a_mandate() {
     let mut sim = aid_ready(&[]);
     let good = necessities(&sim, 1)[0];
     price_at(&mut sim, good, 1300);
+    has_aid(&mut sim, good);
     let (policies, events) = review(&mut sim);
     assert_eq!(policies, [(AID_MANDATE, good, 1 + 3)]);
     assert_eq!(events, [(AID_MANDATE, good)]);
@@ -863,6 +878,7 @@ fn a_mandate_needs_a_price_strictly_above_the_threshold() {
         let mut sim = aid_ready(&[]);
         let good = necessities(&sim, 1)[0];
         price_at(&mut sim, good, permille);
+        has_aid(&mut sim, good);
         let (policies, _) = review(&mut sim);
         let want = if mandated {
             vec![(AID_MANDATE, good, 1 + 3)]
@@ -881,6 +897,9 @@ fn one_new_mandate_a_year() {
     price_at(&mut sim, goods[0], 1300);
     price_at(&mut sim, goods[1], 1400);
     price_at(&mut sim, goods[2], 1400);
+    for &good in &goods {
+        has_aid(&mut sim, good);
+    }
     // The dearest; of two as dear, the lower index.
     let (policies, _) = review(&mut sim);
     assert_eq!(policies, [(AID_MANDATE, goods[1], 4)]);
@@ -907,6 +926,41 @@ fn spare_money_subsidises_the_least_aided_necessity() {
     setup(&mut poor);
     poor.context_mut().world.get_mut::<BankState>().reserve[0] = 0;
     assert_eq!(review(&mut poor).0, []);
+}
+
+/// Only a necessity with an aid is a candidate (user 2026-12-22): one without, at share 0, loses to
+/// one with a higher share; with none that has an aid, no subsidy.
+#[test]
+fn an_aid_subsidy_goes_only_to_a_necessity_with_an_aid() {
+    use fes_sim::agents::development::AID_SUBSIDY;
+    let mut sim = aid_ready(&[]);
+    let goods = necessities(&sim, 2);
+    ran_lined(&mut sim, goods[0], 4, 0, 0);
+    ran(&mut sim, goods[1], 4, 2);
+    assert_eq!(review(&mut sim).0, [(AID_SUBSIDY, goods[1], 4)]);
+
+    let mut none = aid_ready(&[]);
+    ran_lined(&mut none, goods[0], 4, 0, 0);
+    ran_lined(&mut none, goods[1], 2, 0, 0);
+    assert_eq!(review(&mut none), (vec![], vec![]));
+}
+
+/// Only a necessity with an aid is a candidate (user 2026-12-22): past the dearest without one,
+/// the next above the limit gets the mandate; with only ones without an aid dear, none.
+#[test]
+fn an_aid_mandate_goes_only_to_a_necessity_with_an_aid() {
+    use fes_sim::agents::development::AID_MANDATE;
+    let mut sim = aid_ready(&[]);
+    let goods = necessities(&sim, 2);
+    price_at(&mut sim, goods[0], 1400);
+    price_at(&mut sim, goods[1], 1300);
+    has_aid(&mut sim, goods[1]);
+    assert_eq!(review(&mut sim).0, [(AID_MANDATE, goods[1], 4)]);
+
+    let mut none = aid_ready(&[]);
+    price_at(&mut none, goods[0], 1400);
+    price_at(&mut none, goods[1], 1300);
+    assert_eq!(review(&mut none), (vec![], vec![]));
 }
 
 #[test]

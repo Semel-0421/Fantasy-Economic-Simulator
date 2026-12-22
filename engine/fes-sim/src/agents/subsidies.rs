@@ -168,6 +168,7 @@ impl Opener<'_> {
     /// The year's aid policies, after the product subsidies (aid redesign 5.3): a nation puts a
     /// mandate on its dearest necessity at the capital, and with money above its reserve target
     /// and no product subsidy `enacted` this year subsidises the aid of its least aided necessity.
+    /// Both look only at necessities with an aid (user 2026-12-22).
     fn review_aid(&mut self, enacted: &[bool], year: i32) -> Vec<AidPolicy> {
         let db = self.db;
         let config = &db.config;
@@ -206,6 +207,14 @@ impl Opener<'_> {
         })
     }
 
+    /// Whether a facility of the nation that ran last week makes `base` first with a recipe that
+    /// has an aid line (user 2026-12-22).
+    fn has_aid(&self, nation: i32, base: i32) -> bool {
+        let key = nation as usize * self.db.base_good_count() + base as usize;
+        let lined = &self.world.get::<DevelopmentState>().aid_lined;
+        lined.get(key).is_some_and(|&n| n > 0)
+    }
+
     fn has_aid_policy(&self, kind: u8, nation: i32, good: i32) -> bool {
         self.world
             .get::<DevelopmentState>()
@@ -215,7 +224,7 @@ impl Opener<'_> {
     }
 
     /// The necessity whose mid grade at the capital is dearest over its anchor, past
-    /// `aid.mandate_price_permille`; the lower index on a tie.
+    /// `aid.mandate_price_permille`, among those with an aid; the lower index on a tie.
     fn dearest_necessity(&self, nation: i32) -> Option<i32> {
         let markets = self.world.get::<MarketStore>();
         let capital = self.nodes.core[self.banks.nation_node(self.nodes, nation) as usize];
@@ -231,6 +240,7 @@ impl Opener<'_> {
             if anchor <= 0
                 || price * 1000 <= anchor * limit
                 || self.has_aid_policy(AID_MANDATE, nation, base)
+                || !self.has_aid(nation, base)
             {
                 continue;
             }
@@ -243,7 +253,7 @@ impl Opener<'_> {
     }
 
     /// The necessity with the lowest share of last week's runs that ran aided, among those that
-    /// ran; the lower index on a tie.
+    /// ran and have an aid; the lower index on a tie.
     fn least_aided_necessity(&self, nation: i32) -> Option<i32> {
         let development = self.world.get::<DevelopmentState>();
         let bases = self.db.base_good_count();
@@ -252,7 +262,10 @@ impl Opener<'_> {
             let key = nation as usize * bases + base as usize;
             let runs = i64::from(development.aid_runs.get(key).copied().unwrap_or(0));
             let aided = i64::from(development.aid_aided.get(key).copied().unwrap_or(0));
-            if runs <= 0 || self.has_aid_policy(AID_SUBSIDY, nation, base) {
+            if runs <= 0
+                || self.has_aid_policy(AID_SUBSIDY, nation, base)
+                || !self.has_aid(nation, base)
+            {
                 continue;
             }
             if best.is_none_or(|(_, a, r)| aided * r < a * runs) {

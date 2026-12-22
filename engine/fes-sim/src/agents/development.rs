@@ -60,9 +60,11 @@ pub struct DevelopmentState {
     pub subsidy_left: Vec<i64>,
     pub aid_policies: Vec<AidPolicy>,
     /// Indexed float * base goods + base good, for the last production week: the facilities whose
-    /// first output is that good that ran (with or without an aid line), and those that ran aided.
+    /// first output is that good that ran (with or without an aid line), those that ran aided, and
+    /// those that ran with a recipe that has an aid line (aid eligibility, user 2026-12-22).
     pub aid_runs: Vec<i32>,
     pub aid_aided: Vec<i32>,
+    pub aid_lined: Vec<i32>,
 }
 
 impl DevelopmentState {
@@ -82,6 +84,7 @@ impl DevelopmentState {
             aid_policies: Vec::new(),
             aid_runs: Vec::new(),
             aid_aided: Vec::new(),
+            aid_lined: Vec::new(),
         }
     }
 }
@@ -127,6 +130,7 @@ impl Component for DevelopmentState {
         }
         write_col(w, &self.aid_runs);
         write_col(w, &self.aid_aided);
+        write_col(w, &self.aid_lined);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
@@ -159,6 +163,7 @@ impl Component for DevelopmentState {
         self.aid_policies.clear();
         self.aid_runs.clear();
         self.aid_aided.clear();
+        self.aid_lined.clear();
         if version < 2 {
             return Ok(());
         }
@@ -172,7 +177,9 @@ impl Component for DevelopmentState {
         }
         read_list(r, &mut self.aid_runs)?;
         read_list(r, &mut self.aid_aided)?;
-        if self.aid_runs.len() != self.aid_aided.len() {
+        read_list(r, &mut self.aid_lined)?;
+        let len = self.aid_runs.len();
+        if self.aid_aided.len() != len || self.aid_lined.len() != len {
             return Err(IoError::InvalidLength);
         }
         Ok(())

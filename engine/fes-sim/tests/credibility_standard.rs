@@ -433,6 +433,20 @@ fn hoarded_coins_are_saved_only_when_held_and_checked_at_load() {
         3,
         "no hoard: version 3"
     );
+    // Version 4 is written only with a hoard: one whose hoards are all 0 is refused.
+    use fes_core::io::{DotNetReader, DotNetWriter};
+    let plain = sim.world().get::<Coinage>().clone();
+    let mut w = DotNetWriter::new(Vec::new());
+    plain.write(&mut w);
+    let _ = w.write_i32(plain.ledger_hoarded.len() as i32);
+    for _ in &plain.ledger_hoarded {
+        let _ = w.write_i64(0);
+    }
+    let bytes = w.into_inner();
+    assert!(plain
+        .clone()
+        .read(&mut DotNetReader::new(&bytes), 4)
+        .is_err());
     let coinage = sim.context_mut().world.get_mut::<Coinage>();
     coinage.ledger_hoarded[0] = coinage.ledger_coins[0];
     assert_eq!(coinage.version(), 4);

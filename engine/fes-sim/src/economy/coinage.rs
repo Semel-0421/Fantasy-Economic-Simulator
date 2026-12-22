@@ -512,6 +512,10 @@ impl Component for Coinage {
         self.ledger_hoarded = vec![0; self.ledger_coins.len()];
         if version == 4 {
             read_i64s(r, &mut self.ledger_hoarded)?;
+            // Version 4 is written only while a hoarded coin exists.
+            if self.ledger_hoarded.iter().all(|&coins| coins == 0) {
+                return Err(IoError::InvalidLength);
+            }
         }
         let hoards_fit = (0..self.ledger_coins.len())
             .all(|i| (0..=self.ledger_coins[i]).contains(&self.ledger_hoarded[i]));

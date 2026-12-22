@@ -75,14 +75,29 @@ pub(crate) fn change_deposit(world: &mut WorldState, nation: i32, delta: i64) {
     crate::stats::bond_evidence::record_deposit(world, nation, delta);
 }
 
-/// Keeps the claim columns at the group table's length, so every state the game can save loads
-/// (Plan 4c 5.1b): after the opening assignment, each turn's opening and each turn's end.
+/// The one invariant of the claim columns (Plan 4c 5.1b): both have exactly the group table's
+/// length, so every state the game can save loads. Kept here after the opening assignment, at each
+/// turn's opening and end and after a section is restored, whatever the order of the sections.
 pub(crate) fn sync_group_claims(world: &mut WorldState) {
     let Some(groups) = world.try_get::<super::GroupTable>().map(|g| g.count()) else {
         return;
     };
     if let Some(bank) = world.try_get_mut::<BankState>() {
-        bank.sync_claims(groups);
+        bank.fit_claims(groups);
+    }
+}
+
+/// Whether the invariant of `sync_group_claims` holds; true in a world without banks or groups.
+pub(crate) fn claims_fit(world: &WorldState) -> bool {
+    match (
+        world.try_get::<super::GroupTable>(),
+        world.try_get::<BankState>(),
+    ) {
+        (Some(groups), Some(bank)) => {
+            bank.group_custody.len() == groups.count()
+                && bank.group_custody_nation.len() == groups.count()
+        }
+        _ => true,
     }
 }
 
@@ -140,6 +155,20 @@ impl BankState {
         if self.group_custody.len() < groups {
             self.group_custody.resize(groups, 0);
             self.group_custody_nation.resize(groups, -1);
+        }
+    }
+
+    /// Brings the claim columns to exactly the group table's length: a new group holds no claim,
+    /// and a row past the table goes only while it holds none (a claim is never dropped; the
+    /// custody check refuses such a state instead).
+    pub fn fit_claims(&mut self, groups: usize) {
+        self.sync_claims(groups);
+        while self.group_custody.len() > groups
+            && self.group_custody.last() == Some(&0)
+            && self.group_custody_nation.last() == Some(&-1)
+        {
+            self.group_custody.pop();
+            self.group_custody_nation.pop();
         }
     }
 

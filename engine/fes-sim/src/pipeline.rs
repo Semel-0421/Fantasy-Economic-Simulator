@@ -260,6 +260,7 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     }
     // `open_quarter` may form a company: the claim columns follow for a save in the open week.
     crate::agents::banks::sync_group_claims(&mut ctx.world);
+    debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
     Ok(())
 }
 
@@ -324,6 +325,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         crate::economy::fiscal_year::snapshot_year_end,
     );
     crate::agents::banks::sync_group_claims(&mut ctx.world);
+    debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
     crate::turn_opening::reset(ctx);
     ctx.clock_mut().advance();
     Ok(())

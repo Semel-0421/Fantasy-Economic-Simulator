@@ -78,7 +78,6 @@ struct Recorder {
     deficit_years: Vec<i32>,
 }
 
-/// Face of the nation's state bonds over its limit, permille; 0 when the limit is 0 (spec V2).
 /// A nation's wallet, excess, debt ratio and deficit years of a year row; counts the deficit years
 /// in a row from the year-end excess.
 fn fiscal_columns(sim: &Simulation, nation: i32, deficits: &mut i32) -> String {
@@ -101,6 +100,7 @@ fn fiscal_columns(sim: &Simulation, nation: i32, deficits: &mut i32) -> String {
     )
 }
 
+/// Face of the nation's state bonds over its limit, permille; 0 when the limit is 0 (spec V2).
 fn debt_ratio(debt: i64, limit: i64) -> i64 {
     if limit <= 0 {
         0

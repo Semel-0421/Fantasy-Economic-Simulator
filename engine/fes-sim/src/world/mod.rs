@@ -546,7 +546,9 @@ impl WorldState {
             self.restore_open_budget()?;
         }
         if s.key == "agents.banks" || s.key == "agents.groups" {
-            self.restore_claim_columns();
+            // Sections come one at a time in any order: the claim columns follow the group table
+            // as it stands after each of the two.
+            crate::agents::banks::sync_group_claims(self);
         }
         if s.key == "agents.contracts" {
             self.restore_cargo_titles()?;

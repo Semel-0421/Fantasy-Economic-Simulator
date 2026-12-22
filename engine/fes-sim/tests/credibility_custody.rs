@@ -7,7 +7,8 @@ use common::credibility::{
     state_interest_to_player,
 };
 use common::{assert_conserved, build_sample, sample_config};
-use fes_core::Fx;
+use fes_core::{Fx, GuidanceAxis};
+use fes_save::RawSection;
 use fes_sim::agents::bank_npc::merchant_borrower;
 use fes_sim::agents::credit_system::weekly_accrual;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
@@ -15,7 +16,8 @@ use fes_sim::agents::groups::KIND_CLOSED_COMPANY;
 use fes_sim::agents::private_banks::system::PrivateBankSystem;
 use fes_sim::agents::private_banks::term::{self, TermBuckets};
 use fes_sim::agents::private_banks::PrivateBanks;
-use fes_sim::agents::{AgentTable, BankState, GroupTable, LoanTable, NpcLoanTable};
+use fes_sim::agents::{AgentTable, BankState, GroupTable, LoanTable, NpcLoanTable, PlayerState};
+use fes_sim::commands::facility::FoundCompany;
 use fes_sim::economy::credibility::{update_credibility, Credibility};
 use fes_sim::economy::credibility_math::{bond_spread, relieved_spread, weekly_spread};
 use fes_sim::economy::national_credibility::{
@@ -672,9 +674,18 @@ fn claims_are_saved_and_loaded() {
     assert!(back.group_custody.is_empty() && back.group_custody_nation.is_empty());
     assert_eq!(back.claims_at(NATION), Some(0));
     // Version 7 is written only while a claim exists: one with empty claim columns is refused.
+    let mut w = DotNetWriter::new(bytes.clone());
+    let _ = w.write_i32(0);
+    let _ = w.write_i32(0);
+    assert!(back
+        .read(&mut DotNetReader::new(&w.into_inner()), 7)
+        .is_err());
+    // So is one whose claims are all 0.
     let mut w = DotNetWriter::new(bytes);
-    let _ = w.write_i32(0);
-    let _ = w.write_i32(0);
+    let _ = w.write_i32(2);
+    let _ = (w.write_i64(0), w.write_i64(0));
+    let _ = w.write_i32(2);
+    let _ = (w.write_i32(-1), w.write_i32(-1));
     assert!(back
         .read(&mut DotNetReader::new(&w.into_inner()), 7)
         .is_err());
@@ -694,7 +705,7 @@ fn claims_are_saved_and_loaded() {
 #[test]
 fn claim_columns_follow_the_group_table_from_turn_0() {
     // A new world holds its claim columns at the group table's length, as a loaded one does.
-    let mut sim = build_sample(&[]);
+    let sim = build_sample(&[]);
     assert_eq!(sim.turn(), 0);
     let groups = sim.world().get::<GroupTable>().count();
     let bank = sim.world().get::<BankState>().clone();
@@ -705,20 +716,91 @@ fn claim_columns_follow_the_group_table_from_turn_0() {
         Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save()).expect("load");
     assert_eq!(loaded.world().get::<BankState>(), &bank);
     assert_eq!(loaded.world_hash(), sim.world_hash());
-    // A section loaded alone (a replay) gets its columns back too.
-    for key in ["agents.banks", "agents.groups"] {
-        let section = sim
-            .world()
-            .sections()
-            .into_iter()
-            .find(|s| s.key == key)
-            .expect("the section");
-        sim.context_mut()
-            .world
-            .load_section(&section)
-            .expect("one section");
-        assert_eq!(sim.world().get::<BankState>(), &bank, "{key}");
+}
+
+#[test]
+fn a_previewed_company_leaves_the_claim_columns_alone() {
+    // A preview restores `agents.banks` before `agents.groups`: the columns must not keep the
+    // previewed group's row, or the first save with a claim (year 2) does not load.
+    let mut sim = build_sample(&[]);
+    sim.step().expect("step");
+    let found = FoundCompany {
+        headquarters: sim.world().get::<PlayerState>().node,
+        focus: GuidanceAxis::Trade as u8,
+        cost: 0,
+    };
+    let (bytes, bank) = (sim.save(), sim.world().get::<BankState>().clone());
+    let groups = sim.world().get::<GroupTable>().count();
+    assert_eq!(sim.preview_queued(&found).error, None);
+    assert_eq!(sim.world().get::<GroupTable>().count(), groups);
+    assert_eq!(sim.world().get::<BankState>(), &bank, "nothing changes");
+    assert_eq!(sim.save(), bytes, "nothing changes");
+    let held = |sim: &Simulation| {
+        let bank = sim.world().get::<BankState>();
+        bank.group_custody.iter().any(|&coins| coins > 0)
+    };
+    while !held(&sim) {
+        assert!(sim.turn() < 60, "a group entrusts early in year 2");
+        sim.step().expect("step");
     }
+    assert!(sim.turn() > 52);
+    let s = &sim.context().services;
+    let loaded = Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save())
+        .expect("a save with a claim loads after a preview");
+    assert_eq!(loaded.world_hash(), sim.world_hash());
+}
+
+/// The `agents.banks` and `agents.groups` sections, the bank and the group count of a world with
+/// or without one more group and with or without a claim.
+fn claim_state(grown: bool, held: bool) -> (Simulation, [RawSection; 2], BankState, usize) {
+    let mut sim = build_sample(&[]);
+    if held {
+        group_with(&mut sim, 0, 500);
+    }
+    if grown {
+        let world = &mut sim.context_mut().world;
+        let node = world.get::<GroupTable>().node[0];
+        world
+            .get_mut::<GroupTable>()
+            .add(KIND_CLOSED_COMPANY, node, -1, 0, false);
+        let groups = world.get::<GroupTable>().count();
+        world.get_mut::<BankState>().sync_claims(groups);
+    }
+    let section = |key: &str| {
+        let all = sim.world().sections();
+        all.into_iter().find(|s| s.key == key).expect("the section")
+    };
+    let sections = [section("agents.banks"), section("agents.groups")];
+    let bank = sim.world().get::<BankState>().clone();
+    let groups = sim.world().get::<GroupTable>().count();
+    (sim, sections, bank, groups)
+}
+
+#[test]
+fn claim_columns_fit_the_group_table_after_any_section_restore() {
+    // From every state to every state, in both orders of the two sections: the columns end at
+    // exactly the restored group table's length, with the restored claims.
+    let states = [(false, false), (false, true), (true, false), (true, true)];
+    for from in states {
+        for to in states {
+            restore_and_check(from, to, [0, 1]);
+            restore_and_check(from, to, [1, 0]);
+        }
+    }
+}
+
+fn restore_and_check(from: (bool, bool), to: (bool, bool), order: [usize; 2]) {
+    let (mut sim, ..) = claim_state(from.0, from.1);
+    let (_, sections, bank, groups) = claim_state(to.0, to.1);
+    let what = format!("{from:?} to {to:?} in order {order:?}");
+    for i in order {
+        let world = &mut sim.context_mut().world;
+        world.load_section(&sections[i]).expect("one section");
+    }
+    assert_eq!(sim.world().get::<GroupTable>().count(), groups, "{what}");
+    assert_eq!(sim.world().get::<BankState>(), &bank, "{what}");
+    assert_eq!(bank.group_custody.len(), groups, "{what}");
+    assert_eq!(bank.group_custody_nation.len(), groups, "{what}");
 }
 
 #[test]

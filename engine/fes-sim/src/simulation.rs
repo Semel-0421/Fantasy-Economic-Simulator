@@ -285,6 +285,7 @@ impl Simulation {
         }
         validate_cargo(&sim.ctx)?;
         crate::agents::credit::validate_secured_bills(&sim.ctx)?;
+        debug_assert!(crate::agents::banks::claims_fit(&sim.ctx.world));
         crate::stats::load_section(&mut sim.ctx.world, &stats)?;
         crate::agents::start::history::restore_roads(&mut sim.ctx)?;
         sim.pipeline.notify_loaded(&mut sim.ctx)?;

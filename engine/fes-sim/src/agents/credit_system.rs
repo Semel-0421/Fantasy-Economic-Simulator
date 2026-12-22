@@ -44,7 +44,8 @@ pub struct BondDefaulted {
     pub turn: i32,
 }
 
-/// A nation's state debt limit: its even share of the continent's coin supply times the debt share.
+/// A nation's state debt limit: its even share of the continent's path target (T1 of Plan 4c; the
+/// coin supply in a world without coinage) times the debt share.
 pub fn state_debt_limit(
     world: &WorldState,
     db: &GameDatabase,

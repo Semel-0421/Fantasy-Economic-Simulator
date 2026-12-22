@@ -768,6 +768,17 @@ fn share_income_is_taxed_at_the_year_end() {
         sim.step().expect("step");
     }
     sim.step().expect("the year's tax");
+    let player = [
+        Account::Player(continent as i32),
+        Account::BankVault(sim.world().get::<PrivateBanks>().of_nation(nation)[0]),
+    ];
+    let records = sim.world().journal.records().iter();
+    let landed: i64 = records
+        .filter(|t| t.kind == TransferKind::Tax && t.payee == Account::BankReserve(nation))
+        .filter(|t| player.contains(&t.payer))
+        .map(|t| t.amount)
+        .sum();
+    assert!(landed > 0, "the tax reached the treasury");
     assert_eq!(
         sim.world().get::<ShareIncome>().year_income[nation as usize],
         0

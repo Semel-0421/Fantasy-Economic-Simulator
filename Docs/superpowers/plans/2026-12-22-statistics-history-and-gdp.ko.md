@@ -2,9 +2,9 @@
 
 > 영문 원본: `2026-12-22-statistics-history-and-gdp.md`. 빌더는 영문본을 따릅니다. 이 문서는 사용자 검토용 한국어판이며, 두 문서가 다르면 영문본을 고친 뒤 이 문서를 맞춥니다.
 
-날짜: 2026-12-22. 상태: **두 번째 초안입니다. 독립 검토(차단 사항 7개, 수정 권고 12개)를 모두 코드에서 확인하고 다시 썼습니다 ("검토로 바뀐 것" 절). 사용자 승인 전입니다.** 영문 원본: `2026-12-22-statistics-history-and-gdp.md`.
+날짜: 2026-12-22. 상태: **두 번째 초안입니다. 독립 검토(차단 사항 7개, 수정 권고 12개)를 모두 코드에서 확인하고 다시 썼습니다 ("검토로 바뀐 것" 절). 그 초안의 질문에 대한 리드와 사용자의 답도 반영했습니다. 사용자 승인 전이며, 다음은 두 번째 코드 검토입니다.** 영문 원본: `2026-12-22-statistics-history-and-gdp.md`.
 
-**목표:** 새 이력 H1~H9를 저장 단계 하나로 기록하고, 생산 기준과 소득 기준 GDP, 실질 GDP와 디플레이터, M1, M2, 유통속도와 수량 방정식 점검, 실질 잔액과 실질 이자를 정수 수치로 발표합니다. NPC와 플레이어는 같은 곳에서 읽습니다. 지출 기준 GDP(S3)는 **여기서 만들지 않습니다**. 엔진이 지금 기록하는 것만으로는 맞추기용 줄 없이 만들 수 없습니다 (열린 질문 1).
+**목표:** 새 이력 H1~H9를 저장 단계 하나로 기록하고, 생산 기준과 소득 기준 GDP, 실질 GDP와 디플레이터, M1, M2, 유통속도와 수량 방정식 점검, 실질 잔액과 실질 이자를 정수 수치로 발표합니다. NPC와 플레이어는 같은 곳에서 읽습니다. 지출 기준 GDP(S3)는 **여기서 만들지 않습니다**. 엔진이 지금 기록하는 것만으로는 맞추기용 줄 없이 만들 수 없습니다. 뒤의 패키지로 이름만 적어 둡니다 ("이 패키지에 없는 것").
 
 **구조:** 새 이력은 통계 섹션의 기존 증거 옆(`WorldState`, 월드 해시 밖)에 `StatsSeries` 하나로 묶어 둡니다. 기존 기록에 이미 있는 자료는 그 기록의 필드나 읽기 함수로 처리하고 사본을 만들지 않습니다. 한 기간의 거시 수치는 그 기간을 마감하는 턴에, 그 순간 완성된 증거로 한 번 계산해 저장합니다. 읽기 함수 하나가 통계청 시차를 적용하며, 통계청 표, 뷰, NPC가 모두 이 함수를 거칩니다.
 
@@ -47,7 +47,7 @@
 | # | 지적 | 코드 | 이제 이 계획은 |
 |---|---|---|---|
 | B1 | 위탁 산출을 두 번 셈 | 맞습니다. `consign_to_market`이 같은 수량에 `FacilityOutput`과 `ConsignedOutput`을 함께 기록합니다 (`src/agents/production/job/output.rs:592-617`). 엔진 자신의 생산자 합계는 `FacilityOutput`만 씁니다 (`src/stats/office_tests.rs:155-157`) | `ConsignedOutput`은 GDP에서도 H7의 가중치에서도 비교용입니다. 경계 표, 작업 6과 10 |
-| B2 | 부패와 매매 차익의 부호가 반대 | 맞습니다 (10개 생산, 3개 부패, 7개 판매이면 생산은 지출에 부패 3을 **더한** 값입니다) | 평가 줄을 만들지 않습니다. 올바른 부호는 열린 질문 1에 있습니다 |
+| B2 | 부패와 매매 차익의 부호가 반대 | 맞습니다 (10개 생산, 3개 부패, 7개 판매이면 생산은 지출에 부패 3을 **더한** 값입니다) | 평가 줄을 만들지 않습니다. 올바른 부호는 "이 패키지에 없는 것"에 있습니다 |
 | B3 | 평가 줄에 출처가 없음 | 맞습니다. 분기 마감 때 분개장이 보관소로 넘어갑니다 (`src/stats/aggregate.rs:1112`). `market_inventory`는 (집단, 대륙) 키이고, 집단이 없는 로트를 건너뛰며 (`src/stats/inventory.rs:123-143`), 국가나 지역이 없습니다 | 지출은 만들지 않습니다. 모든 수치는 마감 턴에, 그 순간 완성된 증거로 계산합니다 (S9 참조) |
 | B4 | 세 방식의 경계가 다름 | 맞습니다. `Construction`은 생산 행 없이 가계에 바로 지급됩니다 (`src/agents/investment.rs:338-345`, `895-901`, `src/commands/facility.rs:374-380`). 국가는 준비금에서 임금을 줍니다 (`src/agents/state_spending.rs:39-62`). 가정 잉여는 위탁되어 팔립니다 (`src/agents/purses_systems.rs:299-318`). 상인이 낸 운임은 `TransportOutput`에 있습니다 (`src/stats/production_accounts/carriage.rs:31-43`) | 경계 표가 먼저 나옵니다. 정부 산출과 건설은 비용으로, 가정 산출은 생산에서 한 번 셉니다 (리드의 결정 3). 작업 9가 레인으로 구분할 수 없는 줄을 기록합니다 |
 | B5 | 세금과 보조금을 두 번 셈. 레인으로 `Tax`를 나눌 수 없음 | 맞습니다. 레인은 (지급 부문, 수취 부문, 종류)입니다 (`src/stats/aggregate.rs:55`). 상인의 통행료도 `Tax`이고 (`src/agents/merchants/job_trip.rs:179`) 상인의 퇴직금세도 `Tax`입니다 (`src/agents/income_tax.rs:273`). 사치세는 판매 금액에서 떼어 냅니다 (`purses_systems.rs:177-199`, `src/economy/pricing/foreign.rs:436-444`). 보조금은 표시 가격 위에 더 줍니다 (`output.rs:619-638`) | GDP는 기장된 시장 가격 그대로 `O − I`이며 세금과 보조금 조정이 없습니다. 세금과 보조금은 구분할 수 있는 만큼 종류와 지급 계정별 참고 줄로 보입니다 (리드의 결정 2). 작업 9와 10 |
@@ -84,15 +84,15 @@
 | C7 | H7: 연간 투입 행렬을 10년 보관 | 연간 생산 계정이 이미 (지역, 업종, 재화, 분류)별 투입·산출 수량을 10년 보관합니다 (`src/stats/production_accounts.rs:288-292`) | **새 상태 없음.** 읽기 함수가 행렬을 만듭니다 (작업 6) |
 | C8 | S5: 금융 기록에서 `V = GDP / mean(M1)` | 금융 기록은 분기 말 시점 값이고, `nation_deposits`는 요구불·정기·펀드 동전을 합칩니다 (`src/agents/finance_system.rs:125`). M1의 평균은 없습니다 | 범위별 통화 지표를 주마다 새로 기록합니다. 보유 동전 기록 옆에 둡니다 (작업 4) |
 | C9 | S5: `M0` = 동전 공급량, 범위별 | 발행 동전은 대륙과 세계에만 있습니다 (`src/stats/regional.rs:17,121-128`) | 검토 초점 4 |
-| C10 | S1: `GDP = Σ(O − I) + 생산물세 − 보조금` | 산출은 시장의 표시 가격으로 기장됩니다. 사치세는 그 판매 금액에서 떼므로 이미 `O` 안에 있고, 보조금은 그 위에 주므로 들어 있지 않습니다 (B5). `TransferKind::Tax` 하나가 모든 세금을 담습니다 | 기장된 시장 가격 그대로 `GDP = O − I`입니다. 세금과 보조금은 참고 줄입니다 (리드의 결정 2) |
+| C10 | S1: `GDP = Σ(O − I) + 생산물세 − 보조금` | 산출은 시장의 표시 가격으로 기장됩니다. 사치세는 그 판매 금액에서 떼므로 이미 `O` 안에 있고, 보조금은 그 위에 주므로 들어 있지 않습니다 (B5). `TransferKind::Tax` 하나가 기업세와 회사 화물의 통행세를 뺀 모든 세금을 담습니다 | 기장된 시장 가격 그대로 `GDP = O − I`입니다. 세금과 보조금은 참고 줄입니다 (리드의 결정 2) |
 | C11 | 2절: 발표 인플레이션은 `finance_system.rs`의 `publish` | 확인했습니다 (`src/agents/finance_system.rs:302-314`). 새해에 **시차 없이** 발표되고, 통계청 표는 2주 늦습니다 | 여기서 바꾸지 않습니다 ("이 패키지에 없는 것") |
 | C12 | H3: 발행자별 분기 말 만기수익률 | 모든 채권은 두 설정 이율 가운데 하나로 이자가 붙습니다 (B6). 채권 가격도 발행자별 이율도 없습니다 | H3은 발행자 종류의 적용 이율입니다. **시장 수익률이 아닙니다.** 가산금리는 C1 뒤의 작업 15입니다 |
 | C13 | 4절: "모두 통계 저장 섹션에 추가" | 맞는 자리임을 확인했습니다. 이 섹션은 월드 해시 밖이므로 (`src/world/mod.rs:69`, `src/stats/aggregate.rs:1004`) 픽스처가 움직이지 않습니다 | 유지합니다 |
 | C14 | S5: `M1 = M0 −` 은행이 자기 몫으로 가진 동전 | 보유 동전은 어느 동전이든 액면으로 계정의 **자리**에서 세고 (`regional.rs:79-81`), 발행 동전은 **통화**별로 셉니다. 해외의 상인은 외국 자리에서 본국 동전을 가집니다. 둘은 대륙별로 맞지 않으며, 보유 합계에는 음수 잔액도 있습니다 | M1과 M2는 그 범위에 자리한 잔액의 합입니다. `M0 ≥ M1`은 단언하지 않습니다. 잔액을 나눈 합계는 단언합니다 (작업 4) |
 | C15 | S1: 생산자 산출에 위탁 재화가 들어감 | `ConsignedOutput`은 이미 `FacilityOutput`에 있는 수량을 되풀이합니다 (B1) | 비교용 |
-| C16 | S3: 재화 레인으로 지출 기준 GDP | 레인은 분류별 금액만 있습니다. 최종 사용 수량, 판매 재화의 원가, 국가·지역별 재고, 가정 잉여 중 먹은 것과 상한 것의 구분이 없습니다 (B3, B4) | 만들지 않습니다. 열린 질문 1 |
-| C17 | S1이 모든 업종을 덮음 | 매매, 중개, 보관, 보험에는 산출 행이 없습니다. 상인이 낸 운임은 사용자 행이 없는 운송 산출입니다 | 경계 표에 적었습니다. 열린 질문 2 |
-| C18 | S4: 소득이 기록된 계열로 맞음 | 임금과 배당은 기록됩니다. **유보 이익은 기록되지 않습니다**. 제출된 재무제표에는 잔액, 종류별 기장, 현금 흐름이 있고 이익 줄이 없습니다 (`src/stats/disclosure.rs:58-86`). 순자산은 재평가, 대출, 자본금으로도 움직입니다 | 맞추는 줄 하나 "유보 이익과 유통 마진"을 둡니다. DEC-142와 사용자 워크북에는 두 줄입니다. 보고하고 한계를 두지만 항등식으로 테스트하지 않습니다. 열린 질문 4 |
+| C16 | S3: 재화 레인으로 지출 기준 GDP | 레인은 분류별 금액만 있습니다. 최종 사용 수량, 판매 재화의 원가, 국가·지역별 재고, 가정 잉여 중 먹은 것과 상한 것의 구분이 없습니다 (B3, B4) | 여기서 만들지 않습니다. 뒤의 별도 패키지입니다 [User 12-23] |
+| C17 | S1이 모든 업종을 덮음 | 매매, 중개, 보관, 보험에는 산출 행이 없습니다. 상인이 낸 운임은 사용자 행이 없는 운송 산출입니다 | 지금은 받아들입니다 (리드 2026-12-22). 경계 표 아래 주석에 적었습니다 |
+| C18 | S4: 소득이 기록된 계열로 맞음 | 임금과 배당은 기록됩니다. **유보 이익은 기록되지 않습니다**. 제출된 재무제표에는 잔액, 종류별 기장, 현금 흐름이 있고 이익 줄이 없습니다 (`src/stats/disclosure.rs:58-86`). 순자산은 재평가, 대출, 자본금으로도 움직입니다 | 맞추는 줄 하나 "유보 이익과 유통 마진"을 둡니다. DEC-142와 사용자 워크북에는 두 줄입니다. 보고하고 한계를 두지만 항등식으로 테스트하지 않습니다. 리드가 받아들였습니다 |
 
 설계대로임을 확인한 것: `QUARTER_HISTORY` 4와 `YEAR_HISTORY` 10 (`src/stats/aggregate.rs:12-13`), 생산 분류 18개 (`production_accounts.rs:15-41`), (판매처, 재화·등급)별 호가 합과 체결 수요 (`src/stats/prices.rs:14-28`), 기준 10000의 라스파이레스 지수 (`src/stats/price_index.rs:97-128`), 범위별 보유 동전·인구·고용 인·분기 (`regional.rs:13-24`), 화폐 지수와 환율 (`src/economy/currency.rs:116-131`), 금융 기록 20개 (`fes-data/src/config/defaults.rs:351`), 시장 셀의 가격과 직전 가격 (`src/economy/markets.rs:54-55`), 주가 = 기본가치 × 프리미엄 (`src/agents/asset_prices.rs:227-243`), 통계청 시차 (`src/stats/office.rs:28-53`, `statistics.publish_lag_weeks`, 기본 2). `log2`와 `sqrt`는 5절이 적은 대로 `src/economy/pricing/demand.rs:250,349`에 비공개로 있습니다.
 
@@ -124,13 +124,13 @@
 |---|---|---|---|---|
 | `Wage`, `WeeklyWage`, `Upkeep`, `SurplusLevy` (통계청의 임금 종류) | `Account::BankReserve` | **+ 정부 산출, 비용 기준** | **+ 공공 임금**, 같은 숫자 | 정부 소비 |
 | 같은 넷 | 회사 계정 (S11, S12, S15, 또는 준비금이 아닌 S13) | 다시 넣지 않음: 부가가치 안에 있음 | **+ 임금**, 현금 기준: 못 준 임금은 지급할 때 들어감 | - |
-| 같은 넷 | `Account::Noble`, `Account::Player` (S14: `src/agents/nobles.rs:313-328`, `src/agents/roads.rs:138-153`) | 없음: 산출 행이 없음 | 참고, "가사 서비스 임금" (열린 질문 2) | - |
+| 같은 넷 | `Account::Noble`, `Account::Player` (S14: `src/agents/nobles.rs:313-328`, `src/agents/roads.rs:138-153`) | 없음: 산출 행이 없음 | 참고, "가사 서비스 임금" (리드 2026-12-22) | - |
 | `Construction` | 모두 | **+ 자가 자본 형성, 비용 기준** (엔진이 종자와 시작 현금을 뺀 뒤 지급한 동전) | **+ 건설 임금**, 같은 숫자 | 투자 |
 | `Dividend` | 모두, 받는 쪽이 S14나 S13 | - | **+ 배당** | - |
 | `Dividend` | 모두, 받는 쪽이 회사나 은행의 펀드 (`src/agents/ventures.rs:72-81`) | - | 참고: 받은 쪽이 다시 배당하면 같은 이익을 두 번 세게 됩니다 | - |
 | `Purchase`, `MetalPurchase` | 모두 | 다시 넣지 않음: 산출은 만들 때 셈 | - | 구매자 부문별 최종 사용 |
-| `Subsidy`, `ShipperToll`, `CompanyTax`, `CompanyTaxRefund` | 모두 | 참고 | 참고 | - |
-| `Tax` | 가계, 상인, 그 밖 | 참고, **지급 계정별 세 줄**. 더 나눌 수 없습니다. 상인의 `Tax`는 통행료이거나 퇴직금세입니다 | 참고 | - |
+| `Subsidy`, `ShipperToll`, `RoadToll`(신규, 작업 8b), `CompanyTax`, `CompanyTaxRefund` | 모두 | 참고 | 참고 | - |
+| `Tax` | 가계, 상인, 그 밖 | 참고, **지급 계정별 세 줄**. 작업 8b 뒤에는 상인의 `Tax`가 퇴직금세뿐입니다. 플레이어가 여행 때 내는 통행세는 `Tax`로 남아 (`src/commands/travel.rs:411-417`) "그 밖"에 들어갑니다 | 참고 | - |
 | `Rent`, `Interest`, `Fee`, `RouteFee`, `EscortFee`, `StorageFee`, `MarketCommission`, `FxFee`, `AgencyCommission`, `AgencyPenalty`, `Premium`, `Claim`, `LobbyFee`, `CarriageFreight`, `CarriageDamages`, `DelayPenalty`, `StorageReimbursement`, `MiningRight`, `CompanyTaxDistribution` | 모두 | **없음**: 이 서비스에는 산출 행이 없음 (C17) | 맞추는 줄 안 | - |
 | `ShareIssue`, `BondIssue`, `BondRedeem`, `Loan`, `Repay`, `Deposit`, `Withdraw`, `Transfer`, `InternalFunding`, `Seeding`, `Mint`, `WriteOff`, `Seizure`, `CollateralSeizure`, `StolenCash` | 모두 | 없음 (금융) | 없음 | 없음 |
 
@@ -138,7 +138,7 @@
 
 - `생산 기준 GDP = 시장 산출 + 자가 산출 + 정부 산출 + 건설 − 중간투입`.
 - `소득 기준 GDP = 임금 + 공공 임금 + 건설 임금 + 자가 소득 + 배당 + 유보 이익과 유통 마진`. 공공 임금, 건설 임금, 자가 소득은 만드는 방법상 생산 쪽 줄과 같습니다. 마지막 줄이 맞추는 줄입니다. 임금에도 최종 배당에도 닿지 않은 시장 부가가치(유보 이익, 임대료, 이자, 세금, 수수료)입니다. 음수일 수 있습니다. 상인의 임금은 임금에 있는데 매매에는 산출 행이 없기 때문입니다.
-- 이 기준 커밋에서 생산에 **없는 것**: 매매의 부가가치(상인의 마진에서 상인이 낸 운임을 뺀 것), 그리고 중개, 보관, 보험의 부가가치. 상인이 낸 운임은 운송 산출에 남으므로, GDP는 그 운임만큼 높고 매매 마진만큼 낮습니다. 열린 질문 2.
+- **주석: 지금 받아들인 경계 (리드 2026-12-22).** 매매, 중개, 보관, 보험에는 산출 행이 없으므로 그 부가가치는 생산에 없습니다. 상인이 낸 운임은 엔진 자신의 생산자 합계처럼 운송 산출에 남습니다 (`office_tests.rs:150-156`). 그래서 GDP는 매매 마진만큼 낮고 그 운임만큼 높습니다. 귀족과 플레이어가 주는 임금은 참고 줄이며 GDP의 어느 쪽에도 들어가지 않습니다.
 
 ---
 
@@ -156,6 +156,7 @@
 | `src/stats/aggregate.rs`, `src/stats/save.rs`, `src/stats/series/inputs.rs` (신규) | 집계 안의 H8, H7 읽기 함수 | 6 |
 | `src/stats/series/price_moments.rs` (신규), `src/stats/series/demand_moments.rs` (신규) | H1, H6 | 7 |
 | `src/stats/series/rates.rs` (신규) | H3 | 8, 15 |
+| `src/stats/journal.rs`, `src/stats/save.rs`, `src/stats/cash_tables.rs`, `src/stats/aggregate/reconciliation.rs`, `src/agents/merchants/{job_trip,flow_requests}.rs`, `src/agents/intermediation/arrears.rs` | 종류 `RoadToll` | 8b |
 | `src/stats/macro_accounts.rs` (신규), `src/stats/macro_accounts/lines.rs` (신규) | 경계 역할과 주간 경계 기록 | 9 |
 | `src/stats/macro_accounts/{gdp,real,money}.rs` (신규) | 생산, 소득, 실질 GDP, 화폐 | 10~12, 14 |
 | `src/stats/office.rs`, `src/views/statistics.rs` (신규), `src/views.rs` | 저장소, 읽기 함수, 표, 뷰 | 13 |
@@ -165,7 +166,7 @@
 
 ## 순서와 `claude/fxmath` 의존
 
-이 계획을 쓸 때(2026-12-22) `claude/fxmath`는 원격에 없었습니다. 이 계획은 설계 5절의 이름을 가정합니다: `Fx::ln(self) -> Fx`, `Fx::powi(self, n: u32) -> Fx`, `fes_core::fxmath::ew_update(mean: Fx, var: Fx, x: Fx, lambda: Fx) -> (Fx, Fx)`. 빌더는 그 브랜치의 실제 이름을 따르고 (리드 2026-12-22), 다르면 보고서에 적습니다.
+`origin/claude/fxmath`는 원격에 있고 아직 기준에 합류하지 않았습니다 (`fb92870e`에서 읽음. 그 브랜치 자체의 검토가 아직 막고 있습니다). `Fx::ln(self) -> Fx`, `Fx::powi(self, n: i32) -> Fx`, `fes_core::fxmath::ew_update(mean: Fx, var: Fx, x: Fx, lambda: Fx) -> (Fx, Fx)`가 있습니다. `ew_update`는 설계의 F2처럼 **새** 평균에서 잰 편차를 쓰며, 작업 7과 14의 식도 이를 따릅니다. 빌더는 합류할 때 그 브랜치에 있는 이름을 따르고 (리드 2026-12-22), 다르면 보고서에 적습니다.
 
 작업은 자기보다 위에 있는 작업의 타입만 씁니다.
 
@@ -179,7 +180,8 @@
 | 6 H8 판매자별 수량, H7 투입 행렬 | - | 예 |
 | 7 H1과 H6 적률 | 1, 6, **`fxmath`** | 아니오 |
 | 8 H3 적용 이율 | 1, 2 (`Ring`) | 예 |
-| 9 경계 역할과 기록 | 1 | 예 |
+| 8b 통행료의 자체 종류 | 1 (저장 단계) | 예 |
+| 9 경계 역할과 기록 | 1, 8b | 예 |
 | 10 생산과 소득 | 9 | 예 |
 | 11 실질 GDP와 디플레이터 | 10 | 예 |
 | 12 화폐, 유통속도, 실질 이율 | 4, 8, 10, 11 | 예 |
@@ -458,11 +460,11 @@ pub(crate) fn observe_week(book: &mut DemandBook, units: &BTreeMap<(Scope, i32),
 pub(crate) fn close_quarter(book: &mut DemandBook, stats: &QuarterStats, lambda_quarter: Fx);
 ```
 
-H1 규칙 **[Planner]** (C4). 셀의 단계가 도래한 주에, 그 주기를 `n`주라 하고 `price > 0`, `prev_price > 0`이면: `d = ln(price) − ln(prev_price)`, 주간 관측 `x = d / n`, `mean ← λⁿ·mean + (1 − λⁿ)·x`, `var ← λⁿ·var + (1 − λⁿ)·(d − n·mean_old)² / n`, `weeks ← min(52, weeks + n)`. `λⁿ`은 `lambda_week.powi(n)`이며 단계마다 한 번 계산합니다. `n = 1`이면 `ew_update`와 같습니다. 가격이 없는 셀은 그대로 둡니다. 셀은 `price_cells`의 셀이고 순서도 같습니다.
+H1 규칙 **[Planner]** (C4). 셀의 단계가 도래한 주에, 그 주기를 `n`주라 하고 `price > 0`, `prev_price > 0`이면: `d = ln(price) − ln(prev_price)`, 주간 관측 `x = d / n`, `mean ← λⁿ·mean + (1 − λⁿ)·x`, `var ← λⁿ·var + (1 − λⁿ)·(d − n·mean_new)² / n`, `weeks ← min(52, weeks + n)`. `λⁿ`은 `lambda_week.powi(n)`이며 단계마다 한 번 계산합니다. `n = 1`이면 `ew_update`와 같습니다. 첫 관측은 평균을 그 값으로, 분산을 0으로 둡니다. 가격이 없는 셀은 그대로 둡니다. 셀은 `price_cells`의 셀이고 순서도 같습니다.
 
-H6 주간. `week_units`는 `turn == week`인 동안 `journal.goods()`의 끝에서부터 거슬러 갑니다 (`record_carriage_week`가 기록을 도는 방식, `carriage.rs:45-50`). 판매자의 범위를 찾는 데 집계는 필요 없습니다. `node = seller.node(world)`에서 `Scope::Region(nodes.ancestor_at(node, Region))`, `Scope::Nation(nodes.ancestor_at(node, Nation))`, `Scope::Continent(nodes.continent[node])`, `Scope::World`를 얻고, 노드보다 아래 단계는 뺍니다. 이어서 `ew_update(mean_units, var_units, units, λ_week)`를 합니다. 항목이 생긴 재화는 판매가 없는 주에 0을 관측합니다. H6 분기: 마감한 분기의 `seller_units`에서 `q = Σ units`, `p = Σ value / Σ units`를 얻고, `a = ln q`, `b = ln p`로 두 평균은 `λ_quarter`, `cov ← λ·cov + (1 − λ)·(a − mean_a_old)·(b − mean_b_old)`, `var_ln_p`는 `ew_update`로 갱신합니다. `q = 0`인 분기는 건너뜁니다.
+H6 주간. `week_units`는 `turn == week`인 동안 `journal.goods()`의 끝에서부터 거슬러 갑니다 (`record_carriage_week`가 기록을 도는 방식, `carriage.rs:45-50`). 판매자의 범위를 찾는 데 집계는 필요 없습니다. `node = seller.node(world)`에서 `Scope::Region(nodes.ancestor_at(node, Region))`, `Scope::Nation(nodes.ancestor_at(node, Nation))`, `Scope::Continent(nodes.continent[node])`, `Scope::World`를 얻고, 노드보다 아래 단계는 뺍니다. 이어서 `ew_update(mean_units, var_units, units, λ_week)`를 합니다. 항목이 생긴 재화는 판매가 없는 주에 0을 관측합니다. H6 분기: 마감한 분기의 `seller_units`에서 `q = Σ units`, `p = Σ value / Σ units`를 얻고, `a = ln q`, `b = ln p`로 두 평균은 `λ_quarter`, `cov ← λ·cov + (1 − λ)·(a − mean_a_new)·(b − mean_b_new)`, `var_ln_p`는 `ew_update`로 갱신합니다. `ew_update`가 새 평균을 쓰므로 두 편차도 새 평균에서 잽니다. `cov`에만 옛 평균을 쓰면 탄력성 `cov / var`(F3)가 `1 / λ²`배, 841퍼밀에서 1.41배로 커집니다. 첫 분기는 평균만 정하고 `cov`와 `var_ln_p`는 0으로 둡니다. `q = 0`인 분기는 건너뜁니다.
 
-- [ ] **1단계: 실패하는 테스트** (U): `a_steady_price_has_zero_mean_and_variance`, `a_price_that_doubles_every_step_has_mean_ln2_per_period`(주기 1과 4: `mean·n`이 `ln 2`에서 2⁻¹⁰ 이내, 분산은 2⁻¹⁰ 미만), `a_four_week_cell_moves_only_on_its_step`(도래하지 않은 세 주 동안 세 벡터가 그대로), `weeks_stop_at_52`, `no_figure_under_13_weeks`, `an_alternating_price_has_positive_variance_and_near_zero_mean`(가격 ×2와 ÷2를 번갈아 40걸음: `var > 0`, `|mean| < 2⁻⁸`), `the_demand_variance_of_constant_sales_is_zero`, `the_weekly_units_of_a_quarter_sum_to_its_seller_units`(`Scope::World`에서 한 재화의 `week_units` 13주 합이 그 분기의 `seller_units`와 같음. 주간 순회와 집계는 서로 다른 경로입니다), `a_falling_price_with_rising_sales_gives_a_negative_cov`(손으로 만든 8분기), `moments_do_not_overflow_at_the_price_limits`(가격 1과 `i32::MAX`를 번갈아: 패닉 없음, `var`는 유한하고 음수가 아님).
+- [ ] **1단계: 실패하는 테스트** (U): `a_steady_price_has_zero_mean_and_variance`, `a_price_that_doubles_every_step_has_mean_ln2_per_period`(주기 1과 4: `mean·n`이 `ln 2`에서 2⁻¹⁰ 이내, 분산은 2⁻¹⁰ 미만), `a_four_week_cell_moves_only_on_its_step`(도래하지 않은 세 주 동안 세 벡터가 그대로), `weeks_stop_at_52`, `no_figure_under_13_weeks`, `an_alternating_price_has_positive_variance_and_near_zero_mean`(가격 ×2와 ÷2를 번갈아 40걸음: `var > 0`, `|mean| < 2⁻⁸`), `the_demand_variance_of_constant_sales_is_zero`, `the_weekly_units_of_a_quarter_sum_to_its_seller_units`(`Scope::World`에서 한 재화의 `week_units` 13주 합이 그 분기의 `seller_units`와 같음. 주간 순회와 집계는 서로 다른 경로입니다), `a_falling_price_with_rising_sales_gives_a_negative_cov`(손으로 만든 8분기), `a_constant_elasticity_is_recovered`(`q = 10¹⁰ / p²`이고 `p`가 1000, 1250, 800, 1100을 도는 손으로 만든 12분기: `cov / var_ln_p`가 −2에서 1/50 이내. `cov`에 옛 평균을 쓰면 −2.83이 됩니다), `moments_do_not_overflow_at_the_price_limits`(가격 1과 `i32::MAX`를 번갈아: 패닉 없음, `var`는 유한하고 음수가 아님).
 - [ ] **2~4단계:** 실패를 봅니다. `finish_week_evidence`에서 `prices.observe_week` 뒤에 `PriceMoments::observe_week`(이름 `stats/series/prices`)와 수요 순회(이름 `stats/series/demand`)를 부르도록 구현합니다. 작업 1의 두 테스트와 함께 통과를 봅니다. 전체 규모 월드의 가격 셀 수를 보고서에 적습니다 (빌드만, 실행 없음). 커밋합니다.
 
 ### 작업 8: H3, 발행자 종류의 적용 이율
@@ -489,6 +491,48 @@ pub(crate) fn accrual_rate(config: &SimulationConfig, issuer: i32) -> Fx; // the
 - [ ] **1단계: 실패하는 테스트** (U): `a_state_issuer_carries_the_state_rate_and_a_company_the_company_rate`, `an_issuer_without_bonds_has_no_point`, `the_spread_is_the_rate_less_the_continents_lowest`(국가 발행자와 회사 발행자가 있는 대륙: 가산금리 0과 `company − state`. 회사만 있는 대륙: 모두 0), `the_series_is_the_rate_the_bond_really_accrued`(채권 하나, 한 주: `interest`가 `accrual_rate(..).mul_int(face) / 52`만큼 늘어남).
 - [ ] **2~4단계:** 실패, 구현, 통과. 커밋합니다.
 
+### 작업 8b: 통행료의 자체 종류
+
+**파일:** 수정 `src/stats/journal.rs`(enum), `src/stats/save.rs`(번호), `src/stats/cash_tables.rs`, `src/stats/aggregate/reconciliation.rs`, `src/agents/merchants/job_trip.rs`, `src/agents/merchants/flow_requests.rs`, `src/agents/intermediation/arrears.rs`, 그리고 옛 종류를 적은 테스트.
+
+**인터페이스 (제공):** `TransferKind::RoadToll`. 마지막 변형이므로 앞선 종류들의 순서는 바뀌지 않습니다. 저장 번호는 이 패키지가 합류할 때 46 다음의 빈 번호입니다. 국채 계획이 `CrownGrant`에 47을 씁니다. 나중에 합류하는 쪽이 다음 번호를 쓰고 상대의 번호를 다시 쓰지 않습니다.
+
+이름표만 바꿉니다 (리드 2026-12-22). 지급자, 수취자, 금액, 시점, 순서가 같고 동작은 바뀌지 않습니다. `stats.history`는 월드 해시 밖이므로 골든 비교가 움직이면 안 됩니다.
+
+**기장 지점.** 다음 세 곳이 `Tax`에서 `RoadToll`로 바뀝니다.
+
+| 지점 | 지급자 | 내용 |
+|---|---|---|
+| `agents/merchants/job_trip.rs:179` (`transport_kind`에 주는 첫째 종류) | `Merchant` | 상인이 자기 여행에서 내는 통행료. 못 낸 부분의 발생 기록도 `accrue_job_debt`를 거쳐 같은 종류를 씁니다 (`job_coins.rs:404-407`) |
+| `agents/intermediation/arrears.rs:124` (상인의 `DebtKind::Toll`) | `Merchant` | 늦게 낸 같은 통행료 |
+| `agents/merchants/flow_requests.rs:453` | `RequestEscrow` | 상인 흐름이 의뢰에 재화를 가져올 때의 통행료 |
+
+다음은 그대로 둡니다: 모든 `ShipperToll`(회사 화물이나 운송 계약의 화물), 상인의 것이 아닌 플레이어의 통행세(`commands/travel.rs:416`), 소득세, 사치세, 주식 소득세, 퇴직금세.
+
+**`Tax`를 읽는 곳.** `engine/`에서 `Tax`를 이름으로 다루는 모든 곳입니다.
+
+| 읽는 곳 | `RoadToll`도 읽어야 하는지 | 이유 |
+|---|---|---|
+| `stats/aggregate/reconciliation.rs:77` (`leg_issue`) | **예** | 통화 경계를 넘는 통행료의 두 기장은 짝이 맞지 않습니다. `Tax`, `FxFee` 옆에 새 종류를 넣지 않으면 시설 의뢰의 통행료가 거짓 대사 문제로 잡힙니다 |
+| `stats/cash_tables.rs:42` (`LINES`) | **예**, `ShipperToll` 뒤에 자체 행 `(RoadToll, "상인 통행세", Ordinary)` | 행이 없는 종류는 정부, 대외, 자금 흐름 표에서 빠집니다. "조세"는 통행료만큼 줄고 합계는 그대로입니다 |
+| `stats/save.rs:911` (`wire_enum!`) | **예**, 새 번호 | 없으면 컴파일되지 않습니다 |
+| `agents/intermediation/tax_books/postings.rs:500-521` (`deduction`) | 아니오 | `Tax`는 `_` 갈래(공제 없음)이고 `RoadToll`도 같습니다. `ShipperToll` 옆에 넣으면 기업세가 바뀝니다 |
+| `stats/disclosure.rs:528-535` (`add_native_cash`) | 아니오 | 둘 다 영업 갈래입니다 |
+| `agents/income_tax.rs:316` | 아니오 | 방금 낸 퇴직금세만 읽습니다 |
+| `stats/save/intermediation.rs:38` | 아니오 | 가계가 외국에서 산 재화의 부과금(사치세)입니다 |
+| `views/receipt.rs:79` | 아니오 | 플레이어 자신의 기장입니다. 플레이어의 통행세는 `Tax`로 남습니다 |
+
+이 패키지 밖은 "다른 작업선" 절에 있습니다.
+
+- [ ] **1단계: 실패하는 테스트** (U):
+  - `agents/merchants/system/payment_tests.rs`에서 상인 통행료의 기대 종류를 `RoadToll`로 바꿉니다 (174, 185, 245, 404, 411, 527, 528행). **그 단언의 다른 부분은 바꾸지 않습니다**: 지급자, 수취자, 금액, 순서는 그대로입니다. 이것이 이름표만 바뀌었다는 증거입니다.
+  - `a_request_toll_is_a_road_toll` (`flow_job/aggregate_tests.rs`, 통행료가 있는 길): 채워진 의뢰 하나에서 지급자가 `RequestEscrow`이고 수취자가 국고인 기록은 `RoadToll`이며, 그 합은 `Σ per_unit × qty`입니다.
+  - `a_merchants_severance_tax_stays_tax`: `hiring/lifecycle_tests.rs`와 `hiring/succession_tests.rs`의 퇴직금 테스트가 고치지 않고 통과합니다.
+  - `every_transfer_kind_has_one_cash_line` (`cash_tables_tests.rs`): 저장 표가 종류로 읽는 0~255의 모든 번호에 대해 `LINES`에 그 종류가 정확히 한 번 있습니다. 두 계획 때문에 빈 번호가 생길 수 있어 모든 번호를 시도합니다.
+  - `a_road_toll_leg_is_no_reconciliation_issue`: 수취자가 다른 통화에 있는 시설 의뢰의 통행료: `leg_issue`가 `None`입니다.
+  - `a_road_toll_is_no_company_deduction`: `deduction(TransferKind::RoadToll)`이 `None`입니다.
+- [ ] **2단계:** 실행해 실패를 봅니다. **3단계:** 구현합니다. **4단계:** 통과를 보고, 규칙 13대로 `fes-golden check`를 돌려 마지막 해시가 기준과 같은지 봅니다. 해시가 움직이면 **멈추고** 보고합니다. 이름표만 바꾼 것이 아니라는 뜻입니다. 커밋합니다.
+
 ### 작업 9: 코드의 경계와 주간 경계 기록
 
 **파일:** 신규 `src/stats/macro_accounts.rs`(`src/stats/mod.rs`에 `pub mod`), `src/stats/macro_accounts/lines.rs`, `src/stats/macro_accounts_tests.rs`. 수정 `src/stats/series.rs`, `src/stats/aggregate.rs`, `src/stats/save/series.rs`, `src/stats/production_accounts.rs`(`ProductionClass::ALL`을 `pub(crate)`로).
@@ -506,7 +550,7 @@ pub fn production_role(class: ProductionClass) -> ProductionRole;
 pub enum BoundaryLine {
     PublicWages, PrivateWages, Construction, Dividends,                      // in GDP
     ServiceWages, CompanyDividends,                                          // memo
-    Subsidy, ShipperToll, CompanyTax, TaxHouseholds, TaxMerchants, TaxOther, // memo
+    Subsidy, ShipperToll, RoadToll, CompanyTax, TaxHouseholds, TaxMerchants, TaxOther, // memo
 }
 pub fn boundary_line(record: &Record, groups: &GroupTable) -> Option<BoundaryLine>;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -521,7 +565,7 @@ pub fn line_total(rows: &PeriodRows<(i32, u8), BoundaryTotals>, nodes: &NodeTabl
 
 `record_week`는 `turn == week`인 동안 그 주의 분개 기록을 끝에서부터 돕니다. `PrivateWages`, `Dividends`, `CompanyDividends`, 세금 줄의 지역은 **지급자**의 노드에서 정합니다 (산출을 세는 생산자의 자리입니다. 시설은 임금의 일부를 다른 곳의 가계에 줍니다, `src/agents/production/upkeep.rs:189-212`). `PublicWages`, `ServiceWages`, `Construction`, `Subsidy`의 지역은 **수취자**의 노드에서 정합니다 (지급자는 본거지에 있고, 일은 돈이 도착하는 곳에서 이루어집니다). 지역은 `nodes.ancestor_at(node, Region)`이고, 지역이 없으면 노드 자체입니다 (`production_accounts.rs:262-263`과 같음). 기장의 통화와 환율은 `Fold::write_local_posting`과 똑같이 얻습니다 (`aggregate.rs:526-545`). 그 조회를 `pub(super)` 함수 하나로 옮겨 두 곳에서 쓰므로 두 경로의 세계 합계를 비교할 수 있습니다. `finish_week_evidence`에서 `record_carriage_week` 옆(`aggregate.rs:1022`)에 이름 `stats/series/boundary`로 부르고, 이어서 `finish_week`를 부릅니다.
 
-- [ ] **1단계: 조사, 보고서에.** 임금 종류, `Construction`, `Dividend`, `Tax`, `ShipperToll`, `Subsidy`를 기장하는 모든 호출 지점의 표: 지급 계정의 종류와 무엇에 대한 지급인지. 리드를 위한 기록이며 (열린 질문 3), 작업을 멈추게 하지 않습니다.
+- [ ] **1단계: 조사, 보고서에.** 임금 종류, `Construction`, `Dividend`, `Tax`, `ShipperToll`, `RoadToll`, `Subsidy`를 기장하는 모든 호출 지점의 표: 지급 계정의 종류와 무엇에 대한 지급인지. 리드를 위한 기록이며 작업을 멈추게 하지 않습니다.
 - [ ] **2단계: 실패하는 테스트** (U):
   - `every_production_class_has_the_role_of_the_boundary_table`: 18개 모두의 (분류, 역할) 목록을 직접 적어 `production_role`과 비교합니다.
   - `a_reserve_wage_is_public_and_a_facility_wage_is_private` (부문이 같은 S13 → S14 기록 둘을 손으로 만듦: `BankReserve`는 `PublicWages`, 국영 기업의 `Facility`는 `PrivateWages`).
@@ -529,6 +573,7 @@ pub fn line_total(rows: &PeriodRows<(i32, u8), BoundaryTotals>, nodes: &NodeTabl
   - `a_dividend_to_a_company_is_not_final` (`Venture → BankFund`는 `CompanyDividends`, `Venture → Households`는 `Dividends`).
   - `a_wage_paid_to_another_region_stays_with_the_payer` (지역 A의 시설이 지역 B의 가계에 지급: 행은 A의 것).
   - `a_refund_lowers_company_tax`.
+  - `a_road_toll_is_no_tax_line` (같은 `Merchant`의 `RoadToll` 기록과 `Tax` 기록: `RoadToll`에 한 행, `TaxMerchants`에 한 행).
   - `wages_agree_with_the_quarter_fold`: `journal_tests::fixture()`를 한 분기 마감한 뒤 `Scope::World`에서 `PublicWages`, `PrivateWages`, `ServiceWages`의 `line_total`을 합한 값이, `stats_history.quarters`의 `cash` 레인 가운데 `is_wage`인 종류의 합에 2¹⁶을 곱한 것과 같습니다. 주간 기록과 분기 집계는 따로 계산됩니다.
   - `dividends_agree_with_the_quarter_fold`: `Dividend`도 같은 방식으로, `Dividends`와 `CompanyDividends`를 합쳐 확인합니다.
   - `construction_agrees_with_the_quarter_fold`: `Construction`도 같은 방식으로 확인합니다.
@@ -557,7 +602,7 @@ pub struct Income {
 impl Income { pub fn gdp(&self) -> i128 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Memo {
-    pub product_subsidy: i128, pub aid_subsidy: i128, pub subsidy_paid: i128, pub shipper_toll: i128,
+    pub product_subsidy: i128, pub aid_subsidy: i128, pub subsidy_paid: i128, pub shipper_toll: i128, pub road_toll: i128,
     pub company_tax: i128, pub tax_households: i128, pub tax_merchants: i128, pub tax_other: i128,
     pub service_wages: i128, pub company_dividends: i128, pub transport_bought_in: i128, pub unpriced_units: i64,
 }
@@ -570,7 +615,7 @@ pub fn memo(period: &ProductionPeriod, boundary: &Boundary, nodes: &NodeTable, s
 
 생산은 경계 표를 따릅니다. `market_output`과 `intermediate`는 역할별 생산 행에서 얻습니다 (범위별 `value_q16`을 주는 `ProductionPeriod::by_industry`를 거침). `own_account`는 `HomeOutput`, `government`는 `line_total(PublicWages)`, `construction`은 `line_total(Construction)`입니다. `by_industry_value_added`는 업종별 시장 산출과 자가 산출 행입니다 (업종 −1에 가정 산출과 운송이 있습니다, `production_accounts.rs:371`).
 
-소득: `wages`는 `line_total(PrivateWages)`, `dividends`는 `line_total(Dividends)`입니다. `public_wages`, `construction_pay`, `own_account`는 생산 쪽의 세 숫자를 그대로 씁니다. `retained_and_margin = production.gdp() − (위의 다섯 줄)`입니다. 그래서 `income.gdp() == production.gdp()`는 만드는 방법상 늘 참입니다. 통계청 표의 행 이름("유보 이익과 유통 마진 (맞춤 줄)")에 그렇게 적으며, **테스트가 아닙니다** (S1). 테스트가 확인하는 것은 기록된 줄 하나하나가 맞는 줄인지, 그리고 맞추는 줄이 얼마나 큰지입니다.
+소득: `wages`는 `line_total(PrivateWages)`, `dividends`는 `line_total(Dividends)`입니다. `public_wages`, `construction_pay`, `own_account`는 생산 쪽의 세 숫자를 그대로 씁니다. `retained_and_margin = production.gdp() − (위의 다섯 줄)`입니다. 그래서 `income.gdp() == production.gdp()`는 만드는 방법상 늘 참입니다. 통계청 표의 행 이름("유보 이익과 유통 마진 (맞춤 줄)")에 그렇게 적으며, **구조체에서는 테스트가 아닙니다** (S1). 테스트는 발표된 표에서 줄을 다시 읽으므로, 빠지거나 반올림된 줄이 있으면 어긋납니다. 테스트가 확인하는 것은 기록된 줄 하나하나가 맞는 줄인지, 그리고 맞추는 줄이 얼마나 큰지입니다.
 
 `memo.transport_bought_in`은 `TransportIntermediate` 행입니다 (빼지 않음, 경계 표). `unpriced_units`는 산출과 투입 행의 `unpriced_quantity` 합이며, 가격이 없는 수량이 얼마나 되는지 보여 줍니다.
 
@@ -584,9 +629,9 @@ pub fn memo(period: &ProductionPeriod, boundary: &Boundary, nodes: &NodeTable, s
   - `a_facility_wage_moves_income_only`: `Facility`가 준 `Wage` 50: `gdp()`는 같고 `income.wages`가 `50 << 16`만큼 오르고 `income.retained_and_margin`이 같은 만큼 내립니다.
   - `world_gdp_is_the_sum_of_continent_gdp_at_reference_rates`: `Production`의 각 줄을 행 자신의 `reference_q16`으로 환산해 대륙별로 더하면 세계의 줄과 같습니다.
   - `a_dividend_passed_through_a_company_is_counted_once`: `Venture → BankFund` 10과 `BankFund → Households` 10, 둘 다 `Dividend`: `income.dividends == 10 << 16`, `memo.company_dividends == 10 << 16`.
-  - `the_closing_line_is_within_gdp` **[Draft]**: 해마다 `Scope::World`에서 `income.retained_and_margin.abs() <= production.gdp()`. 한계는 일부러 넓게 잡았습니다. 4단계 보고 뒤 리드가 좁힙니다.
+  - `the_closing_line_is_within_gdp`: 해마다 `Scope::World`에서 `income.retained_and_margin.abs() <= production.gdp()`. 기계적인 한계이며, 기록된 실행에서 한계를 가져오지 않습니다 (리드 2026-12-22).
 - [ ] **2단계:** 실행해 실패를 봅니다. **3단계:** 구현합니다.
-- [ ] **4단계: 보고.** 3년 프리 실행의 `Scope::World`에 대해 (긴 게이트, 사용자의 승인 필요): 해마다 `Production`, `Income`, `Memo`의 각 줄과, 맞추는 줄의 GDP 대비 퍼밀.
+- [ ] **4단계: 보고.** 3년 프리 실행의 `Scope::World`에 대해 (긴 게이트, 사용자의 승인 필요): 해마다 `Production`, `Income`, `Memo`의 각 줄과, 맞추는 줄의 GDP 대비 퍼밀. 참고용이며 어떤 테스트도 여기서 숫자를 가져오지 않습니다.
 - [ ] **5단계:** 통과. 커밋합니다.
 
 ### 작업 11: 실질 GDP와 디플레이터
@@ -725,6 +770,7 @@ pub fn macro_release(ctx: &SimContext, scope: Scope, period: Period) -> Option<M
   - `the_figures_are_in_the_save`: 읽을 수 있는 턴에 `저장 → 불러오기`를 한 뒤, 한 턴도 진행하지 않고 `published`가 같은 수치를 줍니다.
   - `lag_zero_is_readable_from_the_turn_after_the_close`.
   - `the_year_is_the_sum_of_its_quarters_for_flow_lines`: `market_output`, `own_account`, `government`, `construction`, `intermediate`, `wages`, `dividends`에서 그해의 수치가 네 분기의 합과 같습니다 (둘 다 저장됨. 연간은 연간 고리에서, 분기는 분기 고리에서 계산함).
+  - `the_published_income_lines_close_on_gdp_exactly`: 저장하고 불러온 뒤 `office_table(.., Table::Gdp)`에서 소득 여섯 행의 합이 생산 기준 GDP 행과 나머지 없이 같습니다. 읽을 수 있는 모든 기간과 범위에서 확인합니다. 그래서 표는 반올림한 동전이 아니라 원시 Q16 합계를 보여 줍니다.
   - `the_figures_carry_the_rates_of_the_close`: 마감 다음 턴에 한 국가의 `loan_rate`를 바꿈: 마감한 기간에 저장된 `rates`는 움직이지 않습니다 (S10).
 - [ ] **2~4단계:** 실패, 구현, 작업 1의 두 테스트와 함께 통과. 커밋합니다.
 
@@ -753,7 +799,7 @@ pub type OkunBook = BTreeMap<Scope, OkunMoments>;
 
 수량 방정식 점검: `dln_m = ln M1 − ln M1_before` 등이며, `V = GDP_nominal / M1`, `P = GDP_nominal / Y`이고 `ln`은 저장된 수치에 대해 구합니다. 두 기간 가운데 하나라도 실질 수치, 화폐, 양의 GDP가 없으면 `None`입니다. 로그로 보면 `V`와 `P`의 정의 때문에 `M·V = P·Y`가 성립하므로, 디플레이터 잔차는 반올림만 잽니다. 이것이 설계의 점검(9절)이며, 코드가 다른 기간이나 범위의 수치를 쓰면 실패합니다. CPI 잔차는 두 물가 지표의 차이이며, 보고할 뿐 단언하지 않습니다. `close_period`가 같은 고리의 앞 기간으로 `money.check`를 채웁니다.
 
-H9, 연 마감 때 실질 GDP가 있는 범위마다: `u = 1 − employment_bps / 10000`(그해의 지역 합계), `gap = ln Y − trend_old`, `trend ← λ·trend + (1 − λ)·ln Y`(첫해에는 `trend = ln Y`, `gap = 0`). 둘째 해부터 `du = u − last_unemployment`를 구하고, 평균, 공분산, `var_gap`을 H6처럼 갱신합니다.
+H9, 연 마감 때 실질 GDP가 있는 범위마다: `u = 1 − employment_bps / 10000`(그해의 지역 합계), `gap = ln Y − trend_old`, `trend ← λ·trend + (1 − λ)·ln Y`(첫해에는 `trend = ln Y`, `gap = 0`). 둘째 해부터 `du = u − last_unemployment`를 구하고, 평균, 공분산, `var_gap`을 H6처럼 새 평균에서 잰 편차로 갱신합니다.
 
 - [ ] **1단계: 실패하는 테스트** (U):
   - `the_quantity_check_closes_with_the_deflator`: 점검 값이 있는 모든 범위와 기간에서 `residual_deflator.abs() <= 256`(원시값, 2⁻⁸: `ln` 여덟 번이 각각 2⁻¹², 그리고 `V`와 `P`의 버림).
@@ -786,7 +832,7 @@ H9, 연 마감 때 실질 GDP가 있는 범위마다: `u = 1 − employment_bps 
 
 | 설계의 점검 | 테스트 | 작업 |
 |---|---|---|
-| 세계 범위에서 GDP 세 방식 일치 | **설계대로는 아닙니다.** 생산과 소득은 만드는 방법상 같으므로 (맞추는 줄 하나) 테스트가 아닙니다. 임금, 배당, 건설은 분기 집계와, 생산자 경계는 엔진 자신의 합계와 대조합니다. 지출은 만들지 않습니다 (열린 질문 1) | 9, 10 |
+| 세계 범위에서 GDP 세 방식 일치 | **설계대로는 아닙니다.** 생산과 소득은 만드는 방법상 같으므로 (맞추는 줄 하나) 테스트가 아닙니다. 임금, 배당, 건설은 분기 집계와, 생산자 경계는 엔진 자신의 합계와 대조합니다. 발표된 소득 줄은 정확히 맞습니다 (작업 13). 지출은 만들지 않습니다 | 9, 10, 13 |
 | 수량 방정식 잔차가 반올림 이내 | `the_quantity_check_closes_with_the_deflator`, `a_check_built_from_the_wrong_period_does_not_close` | 14 |
 | 유휴 사유 합이 1000퍼밀 | `idle_shares_sum_to_1000`, `every_capacity_week_ran_or_has_one_reason` | 5 |
 | `HHI ≤ 1000000` | `one_seller_has_hhi_one_million`, `four_equal_sellers_have_hhi_250000` | 6 |
@@ -799,42 +845,52 @@ H9, 연 마감 때 실질 GDP가 있는 범위마다: `u = 1 − employment_bps 
 
 ## 이 패키지에 없는 것
 
-**지출 기준 GDP (S3)** 와 그에 따른 세 방식 대조: 열린 질문 1. S7~S18, F1~F17, 모든 의사결정 사용 (설계 구현 단계 3의 후반, 4, 5), `fxmath` 자체 (단계 1, 브랜치 `claude/fxmath`), 은화 전환 (설계 12절), 클라이언트의 통계 창. **발표 시점 둘은 그대로 둡니다** (리드 2026-12-22): `finance_system::publish`는 연간 금융 수치를 새해에 시차 없이 계속 발표하고, 이 패키지의 수치는 통계청 시차 2주를 따릅니다. **채권 시장 없음**: H3은 적용 이율이며 시장 수익률이 아닙니다.
+**지출 기준 GDP (S3)** 와 그에 따른 세 방식 대조: 아래의 뒤 패키지. S7~S18, F1~F17, 모든 의사결정 사용 (설계 구현 단계 3의 후반, 4, 5), `fxmath` 자체 (단계 1, 브랜치 `claude/fxmath`), 은화 전환 (설계 12절), 클라이언트의 통계 창. **발표 시점 둘은 그대로 둡니다** (리드 2026-12-22): `finance_system::publish`는 연간 금융 수치를 새해에 시차 없이 계속 발표하고, 이 패키지의 수치는 통계청 시차 2주를 따릅니다. **채권 시장 없음**: H3은 적용 이율이며 시장 수익률이 아닙니다.
+
+### 패키지: 지출 기준 GDP와 그 기록 [User 12-23]
+
+사용자는 지출 기준 GDP를 뒤의 별도 패키지로 원합니다. 여기의 어떤 작업도 이 GDP나 그 기록을 만들지 않으며, 아래 목록이 그 패키지의 시작점입니다. 항등식은 `생산 = 최종 판매 + 생산 가치로 본 재고 변화 + 산출의 부패 − 매매 차익`입니다 (부패는 양수, 매매 차익은 음수로 들어갑니다: B2). 맞추기용 줄 없이 만들려면 엔진이 지역과 기간별로 다음을 기록해야 합니다.
+
+- 구매자 부문별 최종 판매를 재화별 **수량**과 금액으로, 그리고 판매자가 그 재화를 만들었는지 샀는지 (재화 레인에는 분류별 금액만 있습니다, C1).
+- 상인이 판 재화의 **판매 수량에 대한 원가** (로트에는 원가가 있지만 기간 합계는 없고, 분개장은 마감 때 보관소로 넘어갑니다).
+- 모든 보유자의 분기 말 **생산 가치 기준 재고**: 집단이 있는 시장 로트와 없는 로트, 창고, 화물, 운송 중 재화를 국가와 지역별로 (`market_inventory`는 집단과 대륙별이고 집단이 없는 로트를 건너뜁니다).
+- 산출의 부패와 그 밖의 손실을 **만들 때의 가치**로 (손실 증거는 손실 시점의 기준 동전입니다).
+- 가정 잉여를 **먹은 것, 상한 것, 판 것**으로 나눈 기록 (지금은 위탁하지 않은 부분이 "먹었거나 상함"입니다, `purses_systems.rs:297-298`).
+- 범위의 경계를 넘는 재화를 경계에서의 가치로, 세계보다 작은 범위의 수출과 수입을 위해.
+
+## 다른 작업선
+
+- **국채 계획** (`origin/claude/state-bond-plan`, `2026-12-22-state-bond-tax-anticipation.md`, 규칙 A2). 그 세금 목록에 `RoadToll`이 있어야 합니다. `receipt_class`가 이 종류를 `Tax`로 분류하고, `every_kind_has_a_decided_class`의 집합에도 들어가야 합니다. 그러지 않으면 예상 수입과 그에 따른 담보와 여유가 통행료만큼 줄어듭니다. 그 계획의 "Other lanes"에도 이미 적혀 있습니다. `receipt_class`에는 `_` 갈래가 없으므로, 나중에 합류하는 쪽은 이 종류를 분류해야 컴파일됩니다.
+- **저장 번호.** 그 계획이 47(`CrownGrant`)을 씁니다. 나중에 합류하는 쪽이 다음 빈 번호를 씁니다. 빈 번호가 남으면 그 계획의 테스트 `every_kind_has_a_decided_class`는 처음 실패하는 번호에서 멈추지 말고 모든 번호를 시도해야 합니다.
+- **`STATS_VERSION`.** 그 계획도 25로 올릴 수 있습니다. 나중에 합류하는 쪽이 26을 씁니다.
 
 ## 자체 검토
 
-- 설계 반영: H1과 H6 작업 7, H2 작업 2, H3 작업 8과 15, H4 작업 3, H5 작업 5, H7과 H8 작업 6, H9 작업 14, 저장 단계 작업 1, S1과 S4 작업 9와 10, S2 작업 11, S5와 S6 작업 12와 14, 발표와 시차 작업 13. **S3은 다루지 않습니다** (열린 질문 1).
+- 설계 반영: H1과 H6 작업 7, H2 작업 2, H3 작업 8과 15, H4 작업 3, H5 작업 5, H7과 H8 작업 6, H9 작업 14, 저장 단계 작업 1, S1과 S4 작업 9와 10, S2 작업 11, S5와 S6 작업 12와 14, 발표와 시차 작업 13. **S3은 다루지 않습니다** (뒤의 패키지).
 - 검토 반영: B1~B7, S1~S12, 사소한 지적마다 "검토로 바뀐 것"에 작업을 적은 행이 있습니다.
 - H4와 H7은 상태를 더하지 않고, H8과 통화 지표는 이미 있는 기록 안에 둡니다 (C5, C7, C8). 설계 4절의 문구("모두 추가")와는 다르지만 그 취지를 따릅니다.
 - 타입 순서: `Ring`(2)이 `RateHistory`(8)보다 앞, `PeriodRows`(1)가 `BoundaryFlows`(9)보다 앞, `Production`, `Income`, `Memo`(10), `Real`(11), `Money`, `QuantityCheck`, `RealRates`(12)가 `MacroFigures`(13)보다 앞입니다. `Real`에 derive가 있습니다.
 - 다시 쓰면서 검토 밖에서 찾은 것: 제출된 재무제표에 이익 줄이 없어 유보 이익과 유통 마진이 맞추는 줄 하나입니다 (C18). 회사 사이의 배당은 두 번 세게 됩니다. 귀족과 플레이어가 주는 임금 뒤에는 산출이 없습니다. 시설의 임금은 시설의 지역에 남아야 합니다.
+- 이번 회차에 리드의 답과 별개로 찾은 것: H6의 공분산은 옛 평균에서, `ew_update`는 새 평균에서 편차를 재고 있어 모든 탄력성이 1.41배로 커질 뻔했습니다 (작업 7).
 - 이 계획이 확인하지 못한 것: 플랜 4c C1이 회사 발행자에게도 가산금리를 주는지 (작업 15가 먼저 읽습니다), 전체 규모에서 주당 분개 기록과 재화 기록의 수 (두 주간 순회), 임금·배당·건설 기장이 집계의 외국 기장에 해당하는 경우가 있는지 (그러면 작업 9의 5단계가 멈춥니다).
 
-## 리드가 정한 것, 2026-12-22
+## 리드와 사용자가 정한 것, 2026-12-22와 2026-12-23
 
 | # | 사항 | 결정 | 반영한 곳 |
 |---|---|---|---|
 | 1 | 경계 | GDP 부분은 경계 표로 시작하고 이후 모든 작업이 이를 기준으로 합니다 | "GDP의 경계" |
 | 2 | 세금과 보조금 | GDP는 기장된 시장 가격 그대로 `O − I`입니다. 세금과 보조금은 구분할 수 있는 곳에서 참고 줄로 보이고, 구분할 수 없는 곳은 계획에 적습니다 | 경계 표, 작업 9, 10 |
 | 3 | 정부, 건설, 가정 산출 | 정부 산출은 비용(공공 임금)으로, 건설은 비용 기준 자가 자본 형성으로, 가정 산출은 생산에서 한 번 세고 소비에는 먹은 부분만 넣습니다 | 경계 표, 작업 10 |
-| 4 | 지출 | 뭉뚱그린 줄이 필요하면 무엇을 기록해야 하는지와 함께 열린 질문으로 남깁니다. 생산, 소득, 실질 GDP, 화폐를 먼저 계획하고, 보유 손익이라는 이름의 맞추기 줄은 넣지 않습니다 | 열린 질문 1 |
+| 4 | 지출 | 뭉뚱그린 줄이 필요하면 무엇을 기록해야 하는지와 함께 열린 질문으로 남깁니다. 생산, 소득, 실질 GDP, 화폐를 먼저 계획하고, 보유 손익이라는 이름의 맞추기 줄은 넣지 않습니다 | "이 패키지에 없는 것" |
 | 5 | H3 | 지금은 발행자 종류별 설정 이율, 발행자별 가산금리는 플랜 4c C1과 함께 | 작업 8, 15 |
 | 6 | 합류 | 한 번, 저장 버전 단계 하나로 | 전체 제약 |
 | 7 | 테스트 | 모두 실패할 수 있어야 합니다 | 전체 제약, 모든 작업 |
+| 8 | 지출 기준 GDP (두 번째 회차) | 이 패키지는 생산, 소득, 실질 GDP, 디플레이터, 화폐만 만듭니다. 지출은 빠진 기록의 목록에서 시작하는 뒤의 별도 패키지로 만듭니다 [User 12-23] | "이 패키지에 없는 것" |
+| 9 | 산출 행이 없는 서비스 | 지금은 이 경계를 받아들이고 주석에 적습니다. 상인이 낸 운임은 운송 산출에 남고, 귀족과 플레이어가 주는 임금은 참고 줄입니다 | "GDP의 경계" |
+| 10 | 통행료 | 자체 종류를 두되 이름표만 바꿉니다 | 작업 8b, "다른 작업선" |
+| 11 | 소득의 맞추는 줄 | 합친 줄 하나. 테스트는 기계적인 한계만 단언합니다 (GDP 이내, 정확히 맞음) | 작업 10, 13 |
 | - | 첫 회차에서 | `publish`는 그대로 둡니다. H6과 H8은 지역까지 범위별이며 크기 보고 뒤 리드의 승인이 있을 때만 줄입니다. `λ` 셋은 Draft 설정 키입니다. `fxmath` 이름은 그 브랜치를 따릅니다. "노동 없음"은 뺍니다 | 작업 1, 5, 7, 16 |
 
 ## 리드에게 남기는 열린 질문
 
-1. **이 기준 커밋에서는 지출 기준 GDP를 기장으로 만들 수 없습니다.** 항등식은 `생산 = 최종 판매 + 생산 가치로 본 재고 변화 + 산출의 부패 − 매매 차익`입니다 (부패는 양수, 매매 차익은 음수로 들어갑니다: B2). 맞추기용 줄 없이 만들려면 엔진이 지역과 기간별로 다음을 기록해야 합니다.
-   - 구매자 부문별 최종 판매를 재화별 **수량**과 금액으로, 그리고 판매자가 그 재화를 만들었는지 샀는지 (재화 레인에는 분류별 금액만 있습니다, C1).
-   - 상인이 판 재화의 **판매 수량에 대한 원가** (로트에는 원가가 있지만 기간 합계는 없고, 분개장은 마감 때 보관소로 넘어갑니다).
-   - 모든 보유자의 분기 말 **생산 가치 기준 재고**: 집단이 있는 시장 로트와 없는 로트, 창고, 화물, 운송 중 재화를 국가와 지역별로 (`market_inventory`는 집단과 대륙별이고 집단이 없는 로트를 건너뜁니다).
-   - 산출의 부패와 그 밖의 손실을 **만들 때의 가치**로 (손실 증거는 손실 시점의 기준 동전입니다).
-   - 가정 잉여를 **먹은 것, 상한 것, 판 것**으로 나눈 기록 (지금은 위탁하지 않은 부분이 "먹었거나 상함"입니다, `purses_systems.rs:297-298`).
-   - 범위의 경계를 넘는 재화를 경계에서의 가치로, 세계보다 작은 범위의 수출과 수입을 위해.
-
-   뒤의 패키지가 이 기록을 넣어야 합니까, 아니면 설계 7절과 8절의 용도에는 생산과 소득으로 충분합니까?
-2. **산출 행이 없는 서비스 (C17).** 매매, 중개, 보관, 보험은 생산에 없고, 상인이 낸 운임은 사용자 없는 운송 산출로 셉니다. 그래서 GDP는 매매 마진만큼 낮고 그 운임만큼 높습니다. 지금은 이 경계를 받아들입니까? 매매에 산출 행이 생길 때까지 상인이 낸 운임을 운송 산출에서 빼야 합니까? 이 계획은 엔진 자신의 생산자 합계처럼 그대로 둡니다. 귀족과 플레이어가 가계에 주는 임금도 산출 행이 없는 서비스입니다. 공공 임금처럼 양쪽에 비용으로 세어야 합니까? 이 계획은 참고 줄로 둡니다.
-3. **`Tax`를 나눌 수 없습니다.** 상인의 통행료와 퇴직금세는 종류와 지급자가 같습니다. "생산물세"를 한 줄로 보이려면 통행료에 자체 종류가 필요합니다 (운송의 `ShipperToll`처럼). 작업 9의 1단계가 호출 지점을 적습니다. 새 종류를 원합니까?
-4. **소득의 맞추는 줄.** DEC-142와 워크북은 유보 이익과 유통 마진을 두 줄로 보이지만, 재무제표에 이익 줄이 없어 (C18) 이 계획에는 합친 줄 하나가 있습니다. 이대로 받아들입니까, 아니면 재무제표에 이익 줄을 먼저 넣어야 합니까? 그리고 작업 10은 이 줄이 GDP 이내라는 것만 단언합니다. 3년 보고 뒤 테스트의 한계를 얼마로 해야 합니까?
-5. **M0와 M1을 세는 방식이 다릅니다 (C14).** M1은 계정의 자리에서 액면으로, M0는 통화별로 셉니다. M1과 M2에 자리 규칙을 받아들입니까, 아니면 통화별로 세어야 합니까 (그러려면 잔액마다 어느 동전인지가 필요한데 지금은 계정별로 보관하지 않습니다)?
+1. **M0와 M1을 세는 방식이 다릅니다 (C14).** M1은 계정의 자리에서 액면으로, M0는 통화별로 셉니다. M1과 M2에 자리 규칙을 받아들입니까, 아니면 통화별로 세어야 합니까 (그러려면 잔액마다 어느 동전인지가 필요한데 지금은 계정별로 보관하지 않습니다)? 답이 있을 때까지 이 계획은 자리 규칙을 쓰며, 기다리는 작업은 없습니다.

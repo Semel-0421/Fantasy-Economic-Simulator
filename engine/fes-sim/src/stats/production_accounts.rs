@@ -40,7 +40,7 @@ pub enum ProductionClass {
 }
 
 impl ProductionClass {
-    const ALL: [Self; 18] = [
+    pub(crate) const ALL: [Self; 18] = [
         Self::FacilityOutput,
         Self::FacilityListOutput,
         Self::PurchasedInput,

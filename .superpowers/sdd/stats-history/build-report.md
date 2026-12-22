@@ -145,3 +145,51 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
 - Tests: `-E 'test(/payment_tests|aggregate_tests|cash_tables|reconciliation|postings|series|merchant_ownership|severance|lifecycle_tests|succession_tests|toll|arrears|request|disclosure|company_filings|office/) - test(fullscale)'`
   -> `192 tests run: 192 passed, 1858 skipped`. In `payment_tests.rs` only the kind changed, seven times.
 - Scratch comparison: 53 / 54 match, world hash included: a pure relabel.
+
+## Task 9: the boundary tables in code
+
+- Built: `stats/macro_accounts.rs`, `macro_accounts/lines.rs` (`production_role`, `boundary_line`), both exhaustive;
+  `ProductionClass::ALL` is `pub(crate)`.
+- Tests: `-E 'test(/macro_accounts/)'` -> `4 tests run: 4 passed`.
+- Scratch comparison: 53 / 54 match.
+
+Survey of the posting sites (at Task 8b; payer's account and purpose):
+
+| Kind | Site (under `fes-sim/src/`) | Payer | Purpose |
+|---|---|---|---|
+| `Wage` | `agents/state_spending.rs:39,54` | `BankReserve` | excess to all households; to towns |
+| `Wage` | `agents/credit_system.rs:559` | `BankReserve` | a state bond issue passed on to towns |
+| `Wage` | `commands/bonds.rs:155` | the payee of the purchase, `BankReserve` for a state | the same for the player's purchase |
+| `Wage` | `agents/roads.rs:130` | `BankReserve` | upkeep of a nation's road |
+| `Wage` | `agents/roads.rs:146,153` | `Player` | upkeep of the player's road |
+| `Wage` | `agents/nobles.rs:312,323` | `Noble` | household service |
+| `Wage` | `agents/production/upkeep.rs:201` (unpaid: accrual at 203) | `Facility` | production wages, a part to other nodes |
+| `Wage` | `agents/merchants/job.rs:755` | `Merchant` | upkeep of a merchant of its own |
+| `Wage` | `agents/merchants/flow_job.rs:705` | flow job's payer | freight wage |
+| `Wage` | `agents/merchants/flow_requests.rs:471` | `RequestEscrow` | freight wage of a request |
+| `WeeklyWage` | `agents/intermediation/hiring.rs:234,261,356`, `custody/payment.rs:203` | `Merchant`, `Group` | payroll, its arrears and carriage wages |
+| `Upkeep` | `agents/merchants/job.rs:752`, `job_freight/payments.rs:185`, `merchants/aggregate/carriage.rs:319`, `intermediation/arrears.rs` (`operating_cost_kind`), `intermediation/relocation/schedule.rs:409` | `Merchant`, `Group` | vehicle upkeep |
+| `SurplusLevy` | `agents/labor_market.rs:133,215` | `Merchant` | levy to households |
+| `Construction` | `agents/investment.rs:339,898` | `Group` or the founder | expansion and founding |
+| `Construction` | `commands/facility.rs:374,443` | the player's account | expansion and change of use |
+| `Dividend` | `agents/production/upkeep.rs:106` | `Facility` | to its group, or to households |
+| `Dividend` | `agents/production/upkeep.rs:309` | `Group`, or `Households` for an ungrouped facility | to outside holders |
+| `Dividend` | `agents/production/upkeep.rs:347` | `Group` | to households or the state |
+| `Dividend` | `agents/ventures.rs:76,84,85` | `Venture` | to bank funds, households, the player |
+| `Dividend` | `agents/private_banks/shares.rs:638` | `Group` (the bank) | to the bank's holders |
+| `Dividend` | `scenario/script.rs:529,537` | `Facility`, `Group` | to the player |
+| `Tax` | `agents/nobles.rs:201,211,233,241` (called by the income and share taxes) | the caller's payer | state and noble shares |
+| `Tax` | `agents/purses_systems.rs:94`, `economy/pricing/foreign.rs:442` | `Households` | luxury tax |
+| `Tax` | `agents/share_income.rs:160` | `NationalCustody`, `BankVault`, `Player` | the player's share income |
+| `Tax` | `agents/income_tax.rs:273,312` | `Merchant` | severance tax |
+| `Tax` | `commands/travel.rs:411` | `Player` | customs |
+| `ShipperToll` | `agents/merchants/job_trip.rs:179`, `job_freight/payments.rs:226,259,267,300,308`, `flow_job.rs:740`, `intermediation/arrears.rs:122` | `Merchant`, `Group`, `Facility` and the flow job's payer | cargo toll |
+| `RoadToll` | the three sites of Task 8b | `Merchant`, `RequestEscrow` | |
+| `Subsidy` | `agents/strategic_subsidy.rs:84`, `subsidies.rs:378,408`, `state_projects.rs:553,579`, `production/job/{output.rs:625,aid.rs:127}` | `BankReserve` | grants, start cash, product and aid subsidies |
+| `Subsidy` | `agents/merchant_membership.rs:163` | `Group` (an association) | support of a member |
+| `Subsidy` | `commands/trade/resale.rs:315` | the bid's sponsor | premium |
+
+- No dividend is posted through the exchange.
+- For the lead: a state project pays its builders with `Purchase` (`agents/state_projects.rs:156`), and a facility the
+  state founds for a subsidy pays its plot with `Purchase` (`agents/subsidies.rs:390`). By the boundary table
+  `Purchase` never enters production, so what the state builds is in neither side of GDP. Built as the table says.

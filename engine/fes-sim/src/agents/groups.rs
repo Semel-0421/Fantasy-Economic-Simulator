@@ -394,14 +394,6 @@ impl crate::pipeline::System for GroupSystem {
         ctx: &mut crate::context::SimContext,
     ) -> Result<(), crate::error::SimError> {
         let turn = ctx.turn();
-        // 5.1b: the custody claim columns follow the group table at every turn's end, so a save
-        // between turns holds one claim per group.
-        let groups = ctx.world.get::<GroupTable>().count();
-        if let Some(bank) = ctx.world.try_get_mut::<super::BankState>() {
-            if !bank.group_custody.is_empty() {
-                bank.sync_claims(groups);
-            }
-        }
         let mut expired = Vec::new();
         let memberships = ctx.world.get_mut::<GuildMembershipTable>();
         for r in (0..memberships.count()).rev() {

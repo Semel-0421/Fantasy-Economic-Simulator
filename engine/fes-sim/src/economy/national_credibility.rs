@@ -6,6 +6,7 @@ use super::credibility_math::{
     counted, custody_move, custody_share, custody_target, entrusted_share, loss_rate, player_part,
     yearly_average,
 };
+use crate::agents::banks::change_group_claim;
 use crate::agents::bond_desk::group_buys;
 use crate::agents::groups::{
     group_start_cash, GroupTable, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK,
@@ -124,8 +125,15 @@ fn placeable(world: &WorldState, config: &SimulationConfig, group: usize, nation
     claim + term_held(world, group, nation) + spare_and_short(world, config, group).0
 }
 
+/// Takes `coins` of the group's claim out to its cash. Refused (0) when the group now stands on
+/// another continent than the nation holding the claim: coins never cross currencies here.
 fn take_out(world: &mut WorldState, group: usize, coins: i64) -> i64 {
     let at = world.get::<BankState>().group_custody_nation[group];
+    let purses = world.get::<PurseState>();
+    let node = world.get::<GroupTable>().node[group] as usize;
+    if purses.continent_of(purses.node_float[node] as usize) != purses.continent_of(at as usize) {
+        return 0;
+    }
     let paid = transfer(
         world,
         Account::NationalCustody(at),
@@ -133,7 +141,7 @@ fn take_out(world: &mut WorldState, group: usize, coins: i64) -> i64 {
         coins,
         TransferKind::Withdraw,
     );
-    world.get_mut::<BankState>().change_claim(group, at, -paid);
+    change_group_claim(world, group, at, -paid);
     paid
 }
 
@@ -197,7 +205,7 @@ pub fn move_custody(
                 step,
                 TransferKind::Deposit,
             );
-            world.get_mut::<BankState>().change_claim(g, nation, paid);
+            change_group_claim(world, g, nation, paid);
             paid_in[g] = paid;
         }
     }

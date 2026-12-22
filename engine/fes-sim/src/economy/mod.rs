@@ -141,7 +141,6 @@ impl Module for EconomyModule {
         b.add_system(Box::<PricingSystem>::default())?;
         b.add_system(Box::new(CurrencySystem))?;
         b.add_system(Box::new(CoinageSystem))?;
-        b.add_system(Box::new(fiscal_year::FiscalYearEndSystem))?;
         b.add_system(Box::new(MiningRightsSystem))?;
         b.add_system(Box::new(MintBidSystem))?;
         b.add_system(Box::new(sovereign_sales::SovereignSalesSystem::markets()))?;

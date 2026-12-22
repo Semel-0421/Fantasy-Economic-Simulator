@@ -71,9 +71,10 @@ pub fn refresh_standard(
             .any(|&(i, f, coins)| (i, f) == current && eligible(coins));
         let next = match best {
             Some((issuer, fineness, v)) if (issuer, fineness) != current => {
+                // S2: higher by more than the margin, in permille of value (additive).
                 let margin = i128::from(value(current.0, current.1))
-                    * i128::from(1000 + k.standard_margin_permille);
-                if !current_held || i128::from(v) * 1000 > margin {
+                    + i128::from(k.standard_margin_permille);
+                if !current_held || i128::from(v) > margin {
                     (issuer, fineness)
                 } else {
                     current

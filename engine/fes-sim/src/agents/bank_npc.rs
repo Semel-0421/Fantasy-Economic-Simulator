@@ -250,9 +250,7 @@ impl Bank<'_> {
             TransferKind::CollateralSeizure,
         );
         assert_eq!(moved, part.balance, "custody holds the claim");
-        self.world
-            .get_mut::<super::BankState>()
-            .change_claim(group as usize, nation, -moved);
+        super::banks::change_group_claim(self.world, group as usize, nation, -moved);
         repaid.add(self.world, nation, moved);
         reduce_loan::<NpcLoanTable>(self.world, &self.r.db.config, l, part);
         let loans = self.world.get_mut::<NpcLoanTable>();

@@ -244,7 +244,8 @@ fn observe(world: &WorldState, period: &mut BondPeriod, opening: bool) {
     if let Some(bank) = world.try_get::<BankState>() {
         for (nation, &deposit) in bank.player_deposit.iter().enumerate() {
             // 5.1b: the group claims held at the nation are deposits in custody too.
-            let balance = deposit + bank.claims_at(nation);
+            let claims = bank.claims_at(nation).expect("claims fit: checked at load");
+            let balance = deposit + claims;
             let node = Account::BankReserve(nation as i32).node(world);
             add(node, DEPOSITS, balance);
             add(node, CUSTODY, balance);

@@ -585,8 +585,25 @@ impl WorldState {
                 self.validate_contract_accounts()?;
                 self.restore_cargo_titles()?;
                 self.restore_open_budget()?;
+                self.restore_claim_columns();
                 self.validate_mining_cells()?;
                 self.validate_hq_relocations()
+            }
+        }
+    }
+
+    /// Plan 4c 5.1b: a `banks` section saved with no group claim loads with both claim columns at
+    /// the group table's length, 0 and −1 (`validate_custody` refuses any other length).
+    fn restore_claim_columns(&mut self) {
+        let Some(groups) = self
+            .try_get::<crate::agents::GroupTable>()
+            .map(|g| g.count())
+        else {
+            return;
+        };
+        if let Some(bank) = self.try_get_mut::<crate::agents::BankState>() {
+            if bank.group_custody.is_empty() && bank.group_custody_nation.is_empty() {
+                bank.sync_claims(groups);
             }
         }
     }

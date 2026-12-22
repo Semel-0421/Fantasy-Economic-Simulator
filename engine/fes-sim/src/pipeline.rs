@@ -315,6 +315,21 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     if contracts {
         ctx.timed("finish:utilisation_quarter", utilisation::finish_quarter);
     }
+    // Plan 4c V0: the year-end snapshot after the last wallet movement of week 51, before the
+    // new year's mint; the claim columns follow the group table for a save between turns.
+    ctx.timed(
+        "finish:fiscal_year_end",
+        crate::economy::fiscal_year::snapshot_year_end,
+    );
+    if let Some(groups) = ctx
+        .world
+        .try_get::<crate::agents::GroupTable>()
+        .map(|g| g.count())
+    {
+        if let Some(bank) = ctx.world.try_get_mut::<crate::agents::BankState>() {
+            bank.sync_claims(groups);
+        }
+    }
     crate::turn_opening::reset(ctx);
     ctx.clock_mut().advance();
     Ok(())

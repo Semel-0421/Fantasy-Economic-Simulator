@@ -282,7 +282,8 @@ impl Credibility {
         ]
     }
 
-    /// Ratios within their ranges, counts not negative, the standard issuer a nation or −1.
+    /// Ratios within their ranges, trust 1..=1000, quality and finenesses above 0, sums and counts
+    /// not negative, the standard issuer a nation or −1.
     fn valid(&self) -> bool {
         let nations = self.nation_count() as i32;
         let permille = |v: &[i64]| v.iter().all(|x| (0..=1000).contains(x));
@@ -297,6 +298,29 @@ impl Credibility {
             && permille(&self.national)
             && permille(&self.custody_share)
             && self.fineness.iter().all(|&f| f > 0)
+            && self.standard_fineness.iter().all(|&f| f > 0)
+            && self.trust.iter().all(|t| (1..=1000).contains(t))
+            && self.quality.iter().all(|&q| q > 0)
+            && permille(&self.year_end_debt_ratio)
+            && [
+                &self.entrusted_sum,
+                &self.term_written_off,
+                &self.term_principal_sum,
+                &self.group_custody_sum,
+                &self.player_custody_sum,
+                &self.placeable_sum,
+                &self.player_cut_sum,
+                &self.debt_netted_sum,
+                &self.last_net_yield,
+                &self.last_loss_rate,
+                &self.last_group_custody,
+                &self.last_player_custody,
+                &self.last_placeable,
+                &self.last_player_cut,
+                &self.last_debt_netted,
+            ]
+            .iter()
+            .all(|c| c.iter().all(|&v| v >= 0))
             && flags
             && self
                 .standard_issuer

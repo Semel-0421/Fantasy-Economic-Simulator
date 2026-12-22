@@ -20,7 +20,7 @@
 - 산술: 신뢰도, 재정 신용도, 점수, 부채 비율, 품질, 통화 신뢰, 웃돈, 주화 가치는 상태와 `credibility_math.rs`에서 정수 천분율(`i64`, 1000 = 1.0)이다. 공식은 `i128`로 곱하고 한 번만 나누며, 달리 적지 않으면 내림한다. 이들은 뷰에서, 그리고 가격이나 금리를 곱하는 곳에서만 `Fx`가 되며, 그 뒤에 내림하지 않는다. 테스트 주석에 0.9나 0.945로 적은 비율은 코드에서 900과 945다. 주화의 금액(비축의 가치, 수수료, 지급액, 발생액)은 정수로 계산한 뒤에만 표시한다. 뷰용으로 만든 `Fx`를 공식에 되먹이지 않는다(`Fx::from_permille(900)`에 1000을 곱해 내림하면 899가 된다).
 - 국가가 내놓은 귀금속(4m `Coinage::offered`)은 비축 금속이 아니다: 조폐, 재주조, 모든 `metal_for` 호출은 `bullion`만 읽는다.
 - 4b나 4m의 테스트 가운데 여기의 어떤 작업이 끝내는 전제를 가정한 것은 그 작업에서 범위를 좁히거나 다시 쓰고 보고서에 적는다: 4b의 인자 둘짜리 `coin_value` 테스트(작업 1, 인자 넷의 천분율 함수에 맞춰 다시 쓴다); 모든 행이 표준 순도라거나 공급이 경로를 넘지 않는다고 가정한 테스트(작업 3); 4m의 `nothing_is_offered_in_this_plan`(작업 2A). 범위를 좁힌다는 것은 두 문을 모두 닫는다는 뜻이다: `emergency.chance_permille` 0, 그리고 `coinage.debase_deficit_years`를 테스트가 도는 햇수보다 크게 두어 일반 규칙 D1도 발동하지 못하게 한다. 확률만 0으로 두면 부채 900‰에 적자 2년인 국가는 여전히 순도를 낮추고, 순도 900에서 5,000 주화를 다시 찍으면 경로 위로 555개가 더해진다.
-- 한 주 안의 순서. 주가 시작될 때 생산보다 먼저 국가마다 `in_emergency_this_week`를 `emergency_weeks_left > 0`으로 둔다. `purchases_suspended`는 그 표시를 돌려주고, 비상 청구서는 그 표시가 선 주에만 낸다. 그 주의 뒤쪽에서는 어느 쪽도 `emergency_weeks_left`를 읽지 않는다. 그다음 Production(4m의 선매), Agents, Markets(로트가 팔리고 4m의 `settle_sovereign_sales`가 마지막에 돈다), 그다음 Finance가 이 순서로 돈다: 환율; 그 해 첫 주에는 D0의 연간 단계를 포함한 주화 시스템; 비상 단계(팔리지 않은 매물을 거두고, 청구서를 내고, 다음 청구서를 위한 매물을 내놓는다); 조폐국의 입찰과 왕실의 구매; 일반 국가 지출(`LATE + 5`); 신용 시스템(`LATE + 28`, 국채는 한 번만 상환 처리하고 `behind_now`를 적는다); `FiscalYearEndSystem`. 그래서 청구서와 구매 중단에 관해서는 추첨(주 0 → 156)이 그 주에 아무것도 바꾸지 않는다. 추첨은 첫 매물을 내놓는데, 이 매물은 그 해의 주조보다 먼저 따로 떼어지므로 주조되지 않으며, 추첨은 그 새해의 순도 결정을 D1a로 바꾸지도 않는다 **[사용자 12-13e]**. 그 뒤 첫 청구서는 그다음 주에 내며, 마지막 청구서(주 1 → 0)는 구매가 아직 중단된 주에 내고, 구매는 그다음 주에 다시 시작한다. 마지막 청구서가 한 해의 첫 주에 걸린 비상사태는 그 새해에 진행 중인 것으로 센다: 거기서는 새 비상사태를 추첨하지 않는다.
+- 한 주 안의 순서. 주가 시작될 때 생산보다 먼저 국가마다 `in_emergency_this_week`를 `emergency_weeks_left > 0`으로 둔다. `purchases_suspended`는 그 표시를 돌려주고, 비상 청구서는 그 표시가 선 주에만 낸다. 그 주의 뒤쪽에서는 어느 쪽도 `emergency_weeks_left`를 읽지 않는다. 그다음 Production(4m의 선매), Agents, Markets(로트가 팔리고 4m의 `settle_sovereign_sales`가 마지막에 돈다), 그다음 Finance가 이 순서로 돈다: 환율; 그 해 첫 주에는 D0의 연간 단계를 포함한 주화 시스템; 비상 단계(팔리지 않은 매물을 거두고, 청구서를 내고, 다음 청구서를 위한 매물을 내놓는다); 조폐국의 입찰과 왕실의 구매; 일반 국가 지출(`LATE + 5`); 신용 시스템(`LATE + 28`, 국채는 한 번만 상환 처리하고 `behind_now`를 적는다). 연말 기록(`snapshot_year_end`)은 `finish_turn`의 끝에서, 그 주의 기업세·환급·체납이 정산된 뒤에 남긴다. 곧 51주의 마지막 지갑 이동 뒤, 새해 주조 전이다 **[리드, C1 재작업 1, V0에서]**. 그래서 청구서와 구매 중단에 관해서는 추첨(주 0 → 156)이 그 주에 아무것도 바꾸지 않는다. 추첨은 첫 매물을 내놓는데, 이 매물은 그 해의 주조보다 먼저 따로 떼어지므로 주조되지 않으며, 추첨은 그 새해의 순도 결정을 D1a로 바꾸지도 않는다 **[사용자 12-13e]**. 그 뒤 첫 청구서는 그다음 주에 내며, 마지막 청구서(주 1 → 0)는 구매가 아직 중단된 주에 내고, 구매는 그다음 주에 다시 시작한다. 마지막 청구서가 한 해의 첫 주에 걸린 비상사태는 그 새해에 진행 중인 것으로 센다: 거기서는 새 비상사태를 추첨하지 않는다.
 - 아래 함수 가운데 노드 표, 은행 표, 국채 매물, 이벤트, 설정이 필요한 것은 시그니처에 `world`와 `config`라고 적힌 자리에 컨텍스트(`&mut SimContext`)를 받는다. 플랜 4m에서처럼 그것들은 서비스다.
 - **[사용자 12-13d]** 국가가 금속과 세공품을 팔아 받은 주화는 일반 지갑 돈이다. 따로 표시하지 않으며 금속이라는 청구서 재원도 없다: 지갑 여유분에 들어 있고, 일반 지출과 채무 상환이 쓸 수 있다. 받은 금액은 통계로 보인다(4m `sale_proceeds`).
 - **[사용자 12-13e]** Codex의 4차 검토 뒤 2026-12-13에 내린 두 결정. 청구서를 위한 매물의 값은 다음 청구서에서 부호를 살린 지갑 초과분을 뺀 것이므로, 목표에 못 미치는 지갑은 그 부족분도 함께 내놓는다(X3a). 순도 인하의 비상 규칙(D1a)은 새해의 주가 시작될 때 이미 비상사태가 진행 중이던 국가(`in_emergency_this_week`)에만 적용하며, 추첨된 새해에는 국가가 D1로 결정한다.
@@ -56,7 +56,7 @@
 |---|---|
 | `engine/fes-sim/src/economy/credibility.rs` (신규) | `Credibility` 컴포넌트와 그 저장 섹션 |
 | `engine/fes-sim/src/economy/credibility_math.rs` (신규) | 작업 1과 이후 작업에 나열한 순수 공식 |
-| `engine/fes-sim/src/economy/fiscal_year.rs` (신규) | `FiscalYearEndSystem`: 연말 기록 (V0, V2) |
+| `engine/fes-sim/src/economy/fiscal_year.rs` (신규) | `snapshot_year_end`: 연말 기록 (V0, V2), `finish_turn`이 부른다 |
 | `engine/fes-sim/src/economy/emergency.rs` (신규) | 비상사태: 시작, 주간 비상 지출, 지급 재원 (X1–X6) |
 | `engine/fes-sim/src/economy/debasement.rs` (신규) | 결정 (D1), 낮은 순도로 주조 (D2), 다시 찍기 (D3) |
 | `engine/fes-sim/src/economy/standard_coin.rs` (신규) | 표준 주화, 주화 품질, 웃돈 (S1–S5) |
@@ -193,14 +193,14 @@ pub fn bond_spread(fiscal: i64, spread: i64) -> i64;                         // 
 pub fn weekly_spread(face: i64, spread: i64) -> i64;                           // V5: face × spread / 52_000, i128로 곱하고 한 번 내림한다
 // coinage.rs — 4b의 상수를 대체한다
 pub fn coin_value(credibility: &Credibility, issuer: i32, fineness: i32, standard: i32) -> i64; // 천분율: fineness × (1000 + 발행국의 가산점) / standard; 발행국 −1 → fineness × 1000 / standard. 기본값은 들어가지 않는다. 4b의 호출부는 천분율 값을 받는다.
-// fiscal_year.rs — id "economy.fiscal_year_end", SimPhase::Finance, 지갑에서 지급하는 모든 시스템 뒤; 해의 마지막 주에 실행
-pub struct FiscalYearEndSystem;
+// fiscal_year.rs — 해의 마지막 주에 `finish_turn`의 끝에서 부른다. 그 주의 마지막 지갑 이동 뒤
+pub(crate) fn snapshot_year_end(ctx: &mut SimContext);
 // credibility.rs
 pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   // V3, V4; 연간 순서 D0에서 비상사태 추첨 다음 단계
 ```
 
 - 연말 기록은 지갑의 초과분과 목표, 부채 비율(그 국가 국채의 액면 ÷ 한도, 한도가 0이면 0)을 저장한다. `update_credibility`는 `year_end_excess < 0`이면 `deficit_years`를 올리고, 아니면 0으로 되돌리고 `sound_years`를 올린다.
-- T1: `state_excess`(지갑 목표), `state_room`(부채 한도), 지출 하한은 지금 `coin_supply[continent]`를 읽는 곳에서 `Coinage::path_target[continent]`를 읽는다. `state_behind`는 지금 신용 시스템의 내부 임시값이며 매주 다시 만든다. 신용 시스템은 이제 국채를 상환 처리한 뒤 이를 `Credibility::behind_now`에도 적는다. `FiscalYearEndSystem`은 신용 시스템 뒤에 돌며 이를 `behind_at_year_end`로 복사한다. V2a는 재정 점수를 0으로 만들고 주화 신뢰도와 가산점은 건드리지 않는다.
+- T1: `state_excess`(지갑 목표), `state_room`(부채 한도), 지출 하한은 지금 `coin_supply[continent]`를 읽는 곳에서 `Coinage::path_target[continent]`를 읽는다. `state_behind`는 지금 신용 시스템의 내부 임시값이며 매주 다시 만든다. 신용 시스템은 이제 국채를 상환 처리한 뒤 이를 `Credibility::behind_now`에도 적는다. `snapshot_year_end`는 신용 시스템 뒤에 돌며 이를 `behind_at_year_end`로 복사한다. V2a는 재정 점수를 0으로 만들고 주화 신뢰도와 가산점은 건드리지 않는다.
 - 주화 신뢰도 기본값의 하한은 `credibility.coin_floor_permille`(400)이며 독립된 수치다(명세 V2). `update_credibility`는 `debased_this_year`가 0일 때만 기본값을 올린 뒤 그 표시를 지운다. `decide`(작업 3)가 표시를 세우고 하락을 적용한다. 이 표시는 이 작업의 상태다. 작업 3이 생기기 전에는 테스트가 손으로 세운다.
 - `service_bond`는 모든 행에 오늘의 발생 계산을 그대로 두고, 국채 행에는 가산 금리를 따로 더한다: + `weekly_spread(face, bond_spread(발행국의 재정 신용도, ..))`. 작업 1A가 이 가산 금리에 E7의 경감을 얹는다.
 
@@ -537,7 +537,7 @@ pub fn remint(world: &mut WorldState, config: &SimulationConfig, year: i32);    
 pub struct Debased { pub nation: i32, pub old_fineness: i32, pub new_fineness: i32, pub year: i32 }
 // tests/common/credibility.rs
 pub fn assert_supply_accounts(sim: &Simulation, what: &str);  // D4: 대륙별로 공급량 == 시작 + standard_minted + extra_pieces
-pub fn press_nation(sim: &mut Simulation, nation: usize);     // 새해 직전 마지막 주를 위한 테스트 준비. 시스템은 여기서 추가하지 않는다: `testing` 기능 아래의 모듈이 시뮬레이션을 만들 때 Finance 시스템 하나를 신용 시스템(`LATE + 28`) 뒤, `FiscalYearEndSystem` 앞에 넣으므로, 그 주의 스냅숏은 이것이 남긴 상태를 본다(파이프라인은 `pub(crate)`이고, 두 번 등록한 시스템 id는 거절된다). `press_nation`은 그것을 무장시킬 뿐이다: `context_mut`으로 테스트 서비스에 대기 국가를 두고, 시스템은 같은 주에 그것을 한 번 가져간다. 다음 턴의 명령은 넣지 않는다. 그 시스템 안에서: 비상사태가 없으면 3년짜리를 시작한다(그 주의 표시는 이미 고정되었으므로 새해의 주는 표시가 선 채 156주를 남기고 시작한다). 비상사태가 돌고 있으면 건드리지 않고, 마지막 청구서 뒤에는 지금 주를 다시 고정하지 않고 재무장한다. 그 국가의 팔리지 않은 매물을 거두고, 주간 상한이 없는 4m 자체의 호출로 bullion 전부와 왕실 세공품을 시장에 내놓은 뒤, 자금·수레 공간·시장 공간이 있는 현지 테스트 구매자가 0보다 큰 가격으로 곧바로 사게 한다. 그 셀에 다른 로트는 없고, 공간이 모자라면 여러 번에 나눠 산다. 대기열을 정산하고, 판매 대금과 지갑의 나머지를 분개장 이체로 내보내 기말 초과분을 0 아래로 만들며, 국가 부채를 한도의 600‰로 둔다. 카운터는 두지 않는다: `update_credibility`가 스스로 `deficit_years`를 올린다. D1a가 읽을 것을 단언한다: 0보다 큰 주간 청구서, 0 아래의 기말 초과분, 부채 비율 600, bullion + offered의 가치 0, 그리고 4m의 두 항등식. 한 번의 호출은 한 번의 새해에 D1a를 참으로 만든다. 여러 번이 필요한 테스트는 매번 앞서 부른다
+pub fn press_nation(sim: &mut Simulation, nation: usize);     // 새해 직전 마지막 주를 위한 테스트 준비. 시스템은 여기서 추가하지 않는다: `testing` 기능 아래의 모듈이 시뮬레이션을 만들 때 Finance 시스템 하나를 신용 시스템(`LATE + 28`) 뒤에 넣으므로, 그 주의 스냅숏(`finish_turn`에서 남긴다)은 이것이 남긴 상태를 본다(파이프라인은 `pub(crate)`이고, 두 번 등록한 시스템 id는 거절된다). `press_nation`은 그것을 무장시킬 뿐이다: `context_mut`으로 테스트 서비스에 대기 국가를 두고, 시스템은 같은 주에 그것을 한 번 가져간다. 다음 턴의 명령은 넣지 않는다. 그 시스템 안에서: 비상사태가 없으면 3년짜리를 시작한다(그 주의 표시는 이미 고정되었으므로 새해의 주는 표시가 선 채 156주를 남기고 시작한다). 비상사태가 돌고 있으면 건드리지 않고, 마지막 청구서 뒤에는 지금 주를 다시 고정하지 않고 재무장한다. 그 국가의 팔리지 않은 매물을 거두고, 주간 상한이 없는 4m 자체의 호출로 bullion 전부와 왕실 세공품을 시장에 내놓은 뒤, 자금·수레 공간·시장 공간이 있는 현지 테스트 구매자가 0보다 큰 가격으로 곧바로 사게 한다. 그 셀에 다른 로트는 없고, 공간이 모자라면 여러 번에 나눠 산다. 대기열을 정산하고, 판매 대금과 지갑의 나머지를 분개장 이체로 내보내 기말 초과분을 0 아래로 만들며, 국가 부채를 한도의 600‰로 둔다. 카운터는 두지 않는다: `update_credibility`가 스스로 `deficit_years`를 올린다. D1a가 읽을 것을 단언한다: 0보다 큰 주간 청구서, 0 아래의 기말 초과분, 부채 비율 600, bullion + offered의 가치 0, 그리고 4m의 두 항등식. 한 번의 호출은 한 번의 새해에 D1a를 참으로 만든다. 여러 번이 필요한 테스트는 매번 앞서 부른다
 ```
 
 - `CoinageSystem`은 D0의 순서로 매년 단계를 실행한다. 4b의 주조는 `standard_minted`에 더한다. 표준 순도보다 낮은 국가는 `metal_for(metal_budget(share, fineness, standard), ..)`로 금속을 고르고 `coins_for_metal(고른 단위들의 액면(par) 값, fineness, standard)`만큼 주조하며, 자기 몫을 넘지 않는다(D2). 긴 테스트에서 4b의 `assert_on_or_under_path`는 `assert_supply_accounts`와 "표준 주조는 여유분 안에서만"으로 대체한다. 긴 테스트는 주조마다, 대륙별로, 따로 다음도 단언한다: Δ standard_minted <= max(단계 뒤의 경로 목표 − 주조 전 공급, 0), 그리고 Δ 공급 == Δ standard_minted + Δ extra_pieces. 누적 항등식만으로는 경로를 넘는 표준 주조를 받아들이게 된다.

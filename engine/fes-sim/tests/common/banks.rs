@@ -65,7 +65,7 @@ fn assert_company_shares(sim: &Simulation, what: &str) {
 pub fn assert_full_reserve(sim: &Simulation, what: &str) {
     let bank = sim.world().get::<BankState>();
     let held: Vec<i64> = (0..bank.player_deposit.len())
-        .map(|n| bank.player_deposit[n] + bank.claims_at(n))
+        .map(|n| bank.player_deposit[n] + bank.claims_at(n).expect("claims fit"))
         .collect();
     assert_eq!(
         bank.national_custody, held,
@@ -136,10 +136,11 @@ pub fn assert_term_reserve(sim: &Simulation, what: &str) {
     assert_eq!(buckets.coins, coins, "{what}: time-deposit coins");
 }
 
-/// Gives the player a deposit of `coins` with the same coins in custody.
+/// Gives the player a deposit of `coins`, custody changed by the same; the group claims held there
+/// stay in custody.
 pub fn set_deposit(bank: &mut BankState, nation: usize, coins: i64) {
+    bank.national_custody[nation] += coins - bank.player_deposit[nation];
     bank.player_deposit[nation] = coins;
-    bank.national_custody[nation] = coins;
 }
 
 /// Founds the player's company where the player stands, without a stake.

@@ -1,4 +1,5 @@
 //! Credibility test helpers for Plan 4c (`tests/credibility_*.rs`).
+use fes_data::{DataError, DataSource};
 use fes_sim::agents::{BankState, GroupTable};
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::Simulation;
@@ -40,4 +41,121 @@ pub fn entrusting_group(sim: &Simulation, nation: usize) -> usize {
         })
         .max_by_key(|&g| (groups.cash[g], std::cmp::Reverse(g)))
         .expect("a group that may entrust")
+}
+
+/// The journal records of this turn from `start` on, as (payer, payee, amount, kind).
+pub fn records_since(sim: &Simulation, start: usize) -> Vec<(Account, Account, i64, TransferKind)> {
+    sim.world().journal.records()[start..]
+        .iter()
+        .map(|e| (e.payer, e.payee, e.amount, e.kind))
+        .collect()
+}
+
+/// The sample map with a second nation on the first continent (Aurelia), one city and its
+/// village, joined to the first nation's capital by road.
+pub struct TwoNations(pub crate::common::Sample);
+
+impl DataSource for TwoNations {
+    fn exists(&self, name: &str) -> bool {
+        self.0.exists(name)
+    }
+
+    fn read_text(&self, name: &str) -> Result<String, DataError> {
+        let text = self.0.read_text(name)?;
+        Ok(match name {
+            "map_nodes.csv" => format!(
+                "{}\n{}\n",
+                text.trim_end(),
+                [
+                    "aur_n2,Aurelia March,Nation,aur,,,,,,,aur_n2_r1_c1",
+                    "aur_n2_r1,Aurelia March Region,Region,aur_n2,,,,,,,aur_n2_r1_c1",
+                    "aur_n2_r1_c1,Aurelia March City,City,aur_n2_r1,,50,100,,,,",
+                    "aur_n2_r1_c1_v1,Aurelia March Village,Village,aur_n2_r1_c1,plains|hills,,,,,,",
+                ]
+                .join("\n")
+            ),
+            "map_routes.csv" => format!(
+                "{}\n{}\n",
+                text.trim_end(),
+                [
+                    "aur_n2_r1_c1,aur_n1_r1_c1,2,1,2,,",
+                    "aur_n1_r1_c1,aur_n2_r1_c1,2,1,2,,",
+                    "aur_n2_r1_c1_v1,aur_n2_r1_c1,1,1,2,,",
+                    "aur_n2_r1_c1,aur_n2_r1_c1_v1,1,1,2,,",
+                ]
+                .join("\n")
+            ),
+            _ => text,
+        })
+    }
+}
+
+/// The sample with two nations on its first continent.
+pub fn build_two_nations(lines: &[&str]) -> Simulation {
+    crate::common::build(&TwoNations(crate::common::sample_config(lines)), 42)
+}
+
+/// Adds a bond of `issuer` (a state bond `!nation` or a group's) held by the player.
+pub fn add_player_bond(sim: &mut Simulation, issuer: i32, face: i64) -> usize {
+    use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
+    let bonds = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::agents::BondTable>();
+    bonds.issuer.push(issuer);
+    bonds.holder.push(BOND_PLAYER_HOLDER);
+    bonds.face.push(face);
+    bonds.interest.push(0);
+    bonds.behind_weeks.push(0);
+    bonds.count() - 1
+}
+
+/// Runs the credit system alone on a new player-held bond of `issuer`, its issuer's only bond;
+/// the interest the issuer paid in that pass.
+pub fn served_interest(sim: &mut Simulation, issuer: i32, face: i64) -> i64 {
+    use fes_sim::pipeline::System;
+    add_player_bond(sim, issuer, face);
+    let bonds = sim.world().get::<fes_sim::agents::BondTable>();
+    let rows = bonds.issuer.iter().filter(|&&i| i == issuer).count();
+    assert_eq!(rows, 1, "the only bond of its issuer");
+    let start = sim.world().journal.records().len();
+    fes_sim::agents::credit_system::CreditSystem::default()
+        .execute(sim.context_mut())
+        .expect("the credit week");
+    let payer = if issuer < 0 {
+        Account::BankReserve(!issuer)
+    } else {
+        Account::Group(issuer)
+    };
+    records_since(sim, start)
+        .iter()
+        .filter(|r| r.0 == payer && r.3 == TransferKind::Interest)
+        .map(|r| r.2)
+        .sum()
+}
+
+/// Adds a player-held state bond of `nation`, runs `run`, and returns the interest the nation's
+/// wallet paid the player (no other holder: not households, groups or funds).
+pub fn state_interest_to_player(
+    sim: &mut Simulation,
+    nation: i32,
+    face: i64,
+    run: impl FnOnce(&mut Simulation),
+) -> i64 {
+    add_player_bond(sim, !nation, face);
+    run(sim);
+    sim.world()
+        .journal
+        .records()
+        .iter()
+        .filter(|e| {
+            e.payer == Account::BankReserve(nation)
+                && e.kind == TransferKind::Interest
+                && !matches!(
+                    e.payee,
+                    Account::Households(_) | Account::Group(_) | Account::BankFund(_)
+                )
+        })
+        .map(|e| e.amount)
+        .sum()
 }

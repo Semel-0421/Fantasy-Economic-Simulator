@@ -2,18 +2,32 @@
 use crate::common;
 
 use common::banks::{assert_full_reserve, set_deposit};
-use common::credibility::{claim, entrusting_group, give_claim};
+use common::credibility::{
+    build_two_nations, claim, entrusting_group, give_claim, records_since, served_interest,
+    state_interest_to_player,
+};
 use common::{assert_conserved, build_sample, sample_config};
+use fes_core::Fx;
+use fes_sim::agents::bank_npc::merchant_borrower;
 use fes_sim::agents::credit_system::weekly_accrual;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use fes_sim::agents::groups::KIND_CLOSED_COMPANY;
-use fes_sim::agents::{BankState, GroupTable, LoanTable, NpcLoanTable};
+use fes_sim::agents::private_banks::system::PrivateBankSystem;
+use fes_sim::agents::private_banks::term::{self, TermBuckets};
+use fes_sim::agents::private_banks::PrivateBanks;
+use fes_sim::agents::{AgentTable, BankState, GroupTable, LoanTable, NpcLoanTable};
 use fes_sim::economy::credibility::{update_credibility, Credibility};
-use fes_sim::economy::credibility_math::{bond_spread, weekly_spread};
+use fes_sim::economy::credibility_math::{bond_spread, relieved_spread, weekly_spread};
 use fes_sim::economy::national_credibility::{
-    count_entrusted, entrusts_at, keep_level, move_custody, update_national_credibility,
+    count_entrusted, entrusts_at, group_debt, keep_level, move_custody, player_debt,
+    update_national_credibility,
 };
+use fes_sim::pipeline::System;
+use fes_sim::stats::aggregate::Scope;
+use fes_sim::stats::office::{office_table, Period, Table};
+use fes_sim::stats::visibility::EconomicActor;
 use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Simulation, SimulationBuilder};
 
 const NATION: usize = 1;
@@ -132,22 +146,54 @@ fn custody_is_the_sum_of_its_holders_claims() {
     assert!(seen > 0, "some group entrusted coins");
 }
 
+/// The bank week alone (`PrivateBankSystem`, so `npc_deposits`): what group `g` paid into custody
+/// and into time deposits.
+fn bank_week(sim: &mut Simulation, g: usize) -> (i64, i64) {
+    let start = sim.world().journal.records().len();
+    PrivateBankSystem
+        .execute(sim.context_mut())
+        .expect("the banks' week");
+    let me = Account::Group(g as i32);
+    let records = records_since(sim, start);
+    let paid = |to: &dyn Fn(Account) -> bool| -> i64 {
+        records
+            .iter()
+            .filter(|r| r.0 == me && to(r.1) && r.3 == TransferKind::Deposit)
+            .map(|r| r.2)
+            .sum()
+    };
+    (
+        paid(&|a| a == Account::NationalCustody(NATION as i32)),
+        paid(&|a| matches!(a, Account::BankTerm(_))),
+    )
+}
+
 #[test]
 fn group_pays_in_at_the_pace_of_its_placing() {
-    let mut sim = build_sample(&[]);
-    cred_mut(&mut sim).custody_share.fill(500);
-    let g = group_with(&mut sim, 1000, 0);
-    assert_eq!(weekly_move(&mut sim, g, 100)[g], 100);
-    assert_eq!(claim(&sim, g), (100, NATION as i32));
-    let mut sim = build_sample(&[]);
-    cred_mut(&mut sim).custody_share.fill(500);
-    let g = group_with(&mut sim, 550, 450);
-    assert_eq!(
-        weekly_move(&mut sim, g, 100)[g],
-        50,
-        "the rest goes to time deposits"
-    );
-    assert_eq!(claim(&sim, g).0, 500);
+    // Through `npc_deposits`: the week's placing is split between custody and the time deposit.
+    for (spare, held, custody) in [(1000, 0, None), (550, 450, Some(50))] {
+        let mut sim = build_sample(&[]);
+        cred_mut(&mut sim).custody_share.fill(500);
+        let g = group_with(&mut sim, spare, held);
+        let placing = config(&sim).config.bond_buy_share.mul_int(spare);
+        assert!(placing > 0, "the group places something");
+        let (paid, term) = bank_week(&mut sim, g);
+        assert!(paid > 0, "spare {spare}: custody is paid first");
+        if let Some(custody) = custody {
+            assert_eq!(
+                paid,
+                custody.min(placing),
+                "spare {spare}: up to the target"
+            );
+        }
+        assert_eq!(
+            paid + term,
+            placing,
+            "spare {spare}: the rest goes to time deposits"
+        );
+        assert_eq!(claim(&sim, g), (held + paid, NATION as i32));
+        assert_full_reserve(&sim, "after the bank week");
+    }
 }
 
 #[test]
@@ -172,19 +218,46 @@ fn a_short_group_takes_custody_back_first() {
     }
 }
 
+/// A bucket at `NATION`'s banks with idle coins, after a week of deposits.
+fn bucket_at_nation(sim: &Simulation) -> usize {
+    let (buckets, banks) = (
+        sim.world().get::<TermBuckets>(),
+        sim.world().get::<PrivateBanks>(),
+    );
+    (0..buckets.count())
+        .find(|&b| banks.nation_of(buckets.bank[b]) == NATION as i32 && buckets.idle[b] > 0)
+        .expect("a bucket at the nation")
+}
+
 #[test]
 fn loss_raises_the_custody_share_next_year() {
-    let shares: Vec<i64> = [0, 1_000_000_000]
+    let shares: Vec<i64> = [false, true]
         .into_iter()
-        .map(|lost| {
+        .map(|lose| {
             let mut sim = build_sample(&[]);
+            sim.step().expect("a week of deposits");
+            if lose {
+                // A loss of lent principal, booked by `term::lose` as the bank books it.
+                let b = bucket_at_nation(&sim);
+                let world = &mut sim.context_mut().world;
+                let buckets = world.get_mut::<TermBuckets>();
+                let amount = buckets.idle[b].min(10);
+                buckets.idle[b] -= amount;
+                buckets.lent[b] += amount;
+                let before = world.get::<Credibility>().term_written_off[NATION];
+                term::lose(world, b as i32, amount);
+                assert_eq!(
+                    world.get::<Credibility>().term_written_off[NATION],
+                    before + amount
+                );
+            }
+            // An average principal of 1 a week: any loss outweighs the best rate.
             let c = cred_mut(&mut sim);
             c.entrusted_weeks.fill(52);
-            c.term_principal_sum.fill(52 * 1000);
-            c.term_written_off.fill(lost);
+            c.term_principal_sum.fill(52);
             new_year(&mut sim);
             let share = cred(&sim).custody_share[NATION];
-            if lost > 0 {
+            if lose {
                 // Coins move into custody in year 2.
                 let g = group_with(&mut sim, 1000, 0);
                 assert!(weekly_move(&mut sim, g, 100)[g] > 0);
@@ -264,6 +337,7 @@ fn borrowed_custody_adds_nothing() {
         .get_mut::<LoanTable>()
         .add(NATION as i32, 300, 10);
     set_deposit(sim.context_mut().world.get_mut::<BankState>(), NATION, 300);
+    assert_full_reserve(&sim, "the player's deposit beside the claims");
     assert_eq!(
         weeks_share(&mut sim, NATION),
         before,
@@ -272,27 +346,83 @@ fn borrowed_custody_adds_nothing() {
 }
 
 #[test]
+fn debt_is_netted_at_its_principal() {
+    // E5, E6: a loan's interest is not debt netted from custody; a merchant row counts for its group.
+    let mut sim = build_sample(&[]);
+    let g = group_with(&mut sim, 1000, 0);
+    let f = facility_of(&sim, g).expect("a facility of the group");
+    let a = (0..sim.world().get::<AgentTable>().count())
+        .next()
+        .expect("a merchant row");
+    sim.context_mut().world.get_mut::<AgentTable>().group[a] = g as i32;
+    let lender = NATION as i32;
+    let world = &mut sim.context_mut().world;
+    let loans = world.get_mut::<NpcLoanTable>();
+    loans.add(f as i32, lender, 300, 10);
+    loans.add(merchant_borrower(a as i32), lender, 200, 10);
+    let n = loans.count();
+    for (l, interest) in [(n - 2, 60), (n - 1, 20)] {
+        loans.interest[l] = interest;
+        loans.capital_part[l] -= interest;
+    }
+    assert_eq!(group_debt(sim.world(), g, lender), 240 + 180);
+    let loans = sim.context_mut().world.get_mut::<LoanTable>();
+    loans.add(lender, 300, 10);
+    let l = loans.count() - 1;
+    loans.interest[l] = 45;
+    loans.capital_part[l] -= 45;
+    assert_eq!(player_debt(sim.world(), lender), 255);
+    // A claim under its principal debt counts nothing; one over it counts the rest.
+    let before = weeks_share(&mut sim, NATION);
+    give_claim(&mut sim, g, NATION, 420);
+    assert_eq!(weeks_share(&mut sim, NATION), before);
+    let netted = cred(&sim).debt_netted_sum[NATION];
+    give_claim(&mut sim, g, NATION, 100);
+    assert!(weeks_share(&mut sim, NATION) > before);
+    assert_eq!(cred(&sim).debt_netted_sum[NATION] - netted, 420);
+}
+
+const SPIKE: i64 = 1_000_000_000_000;
+
+#[test]
 fn a_player_spike_moves_the_year_by_one_capped_week() {
+    // The player pays in a huge sum in the year's last week and takes it out in week 1.
     let figure = |spike: bool| {
         let mut sim = build_sample(&[]);
-        let g = group_with(&mut sim, 600, 400);
-        let mut week_share = (0, 0);
+        group_with(&mut sim, 600, 400);
+        let mut last = (0, 0, 0);
         for week in 0..52 {
-            let deposit = if spike && week == 51 { 10 * 1000 } else { 0 };
+            let deposit = if spike && week == 51 { SPIKE } else { 0 };
             set_deposit(
                 sim.context_mut().world.get_mut::<BankState>(),
                 NATION,
                 deposit,
             );
+            assert_full_reserve(&sim, &format!("week {week}"));
+            let (cut, counted) = (
+                cred(&sim).player_cut_sum[NATION],
+                cred(&sim).player_custody_sum[NATION],
+            );
             let share = weeks_share(&mut sim, NATION);
             if week == 51 {
-                week_share = (share, claim(&sim, g).0);
+                let c = cred(&sim);
+                last = (
+                    share,
+                    c.player_cut_sum[NATION] - cut,
+                    c.player_custody_sum[NATION] - counted,
+                );
             }
         }
         new_year(&mut sim);
-        (cred(&sim).national[NATION], week_share.0)
+        set_deposit(sim.context_mut().world.get_mut::<BankState>(), NATION, 0);
+        assert_full_reserve(&sim, "withdrawn in week 1");
+        (cred(&sim).national[NATION], last)
     };
-    let ((with, spiked), (without, plain)) = (figure(true), figure(false));
+    let ((with, (spiked, cut, counted)), (without, (plain, _, _))) = (figure(true), figure(false));
+    // The cap holds the counted part to the largest group's placeable money.
+    assert!(counted > 0 && cut > 0, "the cap cut the spike");
+    assert_eq!(counted + cut, SPIKE);
+    assert!(spiked < 1000, "a capped week is not a full week");
     assert!(with >= without);
     assert!(with - without <= (spiked - plain + 51) / 52);
 }
@@ -302,8 +432,26 @@ fn the_player_never_lowers_the_figure() {
     let mut sim = build_sample(&[]);
     group_with(&mut sim, 600, 400);
     let groups_alone = weeks_share(&mut sim, NATION);
-    // A player with no custody adds nothing to custody or to the placeable money.
-    assert_eq!(sim.world().get::<BankState>().player_deposit[NATION], 0);
+    assert!((1..1000).contains(&groups_alone));
+    for deposit in [0, 1, 100, 400, 5000, SPIKE] {
+        set_deposit(
+            sim.context_mut().world.get_mut::<BankState>(),
+            NATION,
+            deposit,
+        );
+        assert_full_reserve(&sim, &format!("deposit {deposit}"));
+        let share = weeks_share(&mut sim, NATION);
+        assert!(share >= groups_alone, "deposit {deposit}: {share}");
+        if deposit == SPIKE {
+            assert!(share > groups_alone, "a capped deposit raises the share");
+        }
+    }
+    // Debt at the national bank as large as the deposit leaves the groups' figure.
+    sim.context_mut()
+        .world
+        .get_mut::<LoanTable>()
+        .add(NATION as i32, 5000, 10);
+    set_deposit(sim.context_mut().world.get_mut::<BankState>(), NATION, 5000);
     assert_eq!(weeks_share(&mut sim, NATION), groups_alone);
 }
 
@@ -318,20 +466,23 @@ fn player_alone_adds_nothing() {
         }
     }
     set_deposit(sim.context_mut().world.get_mut::<BankState>(), NATION, 5000);
+    assert_full_reserve(&sim, "the player's deposit alone");
     assert_eq!(weeks_share(&mut sim, NATION), 0);
     assert_eq!(cred(&sim).player_cut_sum[NATION], 5000);
 }
 
 #[test]
 fn full_national_credibility_halves_the_spread() {
-    let mut sim = build_sample(&[]);
-    let db = config(&sim);
-    let c = cred_mut(&mut sim);
-    c.fiscal[0] = 500;
-    c.national[0] = 1000;
-    assert_eq!(weekly_accrual(sim.world(), &db.config, !0, 5200), 6);
-    cred_mut(&mut sim).national[0] = 0;
-    assert_eq!(weekly_accrual(sim.world(), &db.config, !0, 5200), 9);
+    // Served by the credit system: the interest it pays on a state bond of face 5200.
+    let paid = |national: i64| {
+        let mut sim = build_sample(&[]);
+        let c = cred_mut(&mut sim);
+        c.fiscal[0] = 500;
+        c.national[0] = national;
+        served_interest(&mut sim, !0, 5200)
+    };
+    assert_eq!(paid(1000), 6);
+    assert_eq!(paid(0), 9);
 }
 
 #[test]
@@ -405,29 +556,41 @@ fn an_overdue_national_loan_takes_the_groups_claim_first() {
 
 #[test]
 fn a_claim_at_another_nation_goes_home() {
-    // Review Focus 7.
-    let mut sim = build_sample(&[]);
+    // Review Focus 7, on a continent with two nations: the claim comes home whole in one week.
+    let mut sim = build_two_nations(&[]);
+    let s = &sim.context().services;
+    let (nodes, seats) = (s.get::<NodeTable>(), s.get::<NodeBanks>());
+    let continent = |n: i32| nodes.continent[seats.nation_node(nodes, n) as usize];
+    let nations = seats.nation_count(nodes);
+    let (home, away) = (0..nations)
+        .flat_map(|a| (0..nations).map(move |b| (a, b)))
+        .find(|&(a, b)| {
+            a != b
+                && continent(a) == continent(b)
+                && (0..sim.world().get::<GroupTable>().count())
+                    .any(|g| entrusts_at(sim.world(), g) == Some(a))
+        })
+        .expect("two nations on one continent");
     cred_mut(&mut sim).custody_share.fill(1000);
-    let g = entrusting_group(&sim, NATION);
+    let g = entrusting_group(&sim, home as usize);
     set_spare(&mut sim, g, 2000);
-    give_claim(&mut sim, g, 0, 500);
-    assert_eq!(
-        weekly_move(&mut sim, g, 100)[g],
-        0,
-        "nothing is paid in at home"
-    );
+    give_claim(&mut sim, g, away as usize, 500);
+    let db = config(&sim);
+    let move_week = |sim: &mut Simulation| {
+        let placing = vec![(Account::Group(g as i32), home, 100)];
+        move_custody(&mut sim.context_mut().world, &db.config, &placing)[g]
+    };
+    assert_eq!(move_week(&mut sim), 0, "nothing is paid in at home");
     assert_eq!(claim(&sim, g), (0, -1));
-    assert_eq!(
-        weekly_move(&mut sim, g, 100)[g],
-        100,
-        "paid in once it is empty"
-    );
-    assert_eq!(claim(&sim, g), (100, NATION as i32));
+    assert_eq!(move_week(&mut sim), 100, "paid in once it is empty");
+    assert_eq!(claim(&sim, g), (100, home));
     assert_full_reserve(&sim, "after going home");
+    assert_conserved(&sim, "after going home");
 }
 
 #[test]
 fn the_spread_uses_the_new_figure_from_week_one() {
+    // The new year's turn: the mint fixes the figure, then the credit system serves the bond.
     let mut sim = build_sample(&[]);
     while sim.turn() < 52 {
         sim.step().expect("step");
@@ -436,16 +599,22 @@ fn the_spread_uses_the_new_figure_from_week_one() {
     c.entrusted_sum.fill(52 * 1000);
     c.entrusted_weeks.fill(52);
     c.fiscal.fill(500);
-    sim.step().expect("new year");
+    let paid = state_interest_to_player(&mut sim, 0, 5200, |sim| {
+        sim.step().expect("new year");
+    });
     assert_eq!(cred(&sim).national[0], 1000);
     let db = config(&sim);
     let fiscal = cred(&sim).fiscal[0];
-    let spread = bond_spread(fiscal, db.config.credibility.bond_spread_permille) / 2;
-    let plain = db.config.state_bond_interest.mul_int(5200) / 52;
-    assert_eq!(
-        weekly_accrual(sim.world(), &db.config, !0, 5200),
-        plain + weekly_spread(5200, spread)
+    let spread = bond_spread(fiscal, db.config.credibility.bond_spread_permille);
+    assert!(spread > 0, "the fiscal credit is not full");
+    let relieved = relieved_spread(
+        spread,
+        1000,
+        db.config.credibility.custody_spread_relief_permille,
     );
+    let plain = db.config.state_bond_interest.mul_int(5200) / 52;
+    assert_eq!(paid, plain + weekly_spread(5200, relieved));
+    assert!(weekly_spread(5200, relieved) < weekly_spread(5200, spread));
 }
 
 #[test]
@@ -476,7 +645,18 @@ fn claims_are_saved_and_loaded() {
     back.read(&mut DotNetReader::new(&w.into_inner()), 6)
         .expect("version 6");
     assert!(back.group_custody.is_empty() && back.group_custody_nation.is_empty());
-    assert_eq!(back.claims_at(NATION), 0);
+    assert_eq!(back.claims_at(NATION), Some(0));
+    // A whole save with no claim loads with both columns at the group table's length.
+    let mut sim = build_sample(&[]);
+    sim.step().expect("step");
+    let s = &sim.context().services;
+    let loaded =
+        Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save()).expect("load");
+    let groups = loaded.world().get::<GroupTable>().count();
+    let bank = loaded.world().get::<BankState>();
+    assert_eq!(bank.group_custody, vec![0; groups]);
+    assert_eq!(bank.group_custody_nation, vec![-1; groups]);
+    assert_eq!(bank, sim.world().get::<BankState>());
 }
 
 #[test]
@@ -511,7 +691,7 @@ fn a_save_with_a_bad_claim_is_refused() {
         let s = &sim.context().services;
         Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save())
     };
-    let spoil: [fn(&mut BankState, usize); 4] = [
+    let spoil: [fn(&mut BankState, usize); 9] = [
         |b, g| {
             b.group_custody[g] = -1;
         },
@@ -525,6 +705,29 @@ fn a_save_with_a_bad_claim_is_refused() {
             b.group_custody.pop();
             b.group_custody_nation.pop();
         },
+        // No coins held at a nation, or coins at no nation.
+        |b, g| {
+            b.group_custody_nation[g + 1] = NATION as i32;
+        },
+        |b, g| {
+            b.group_custody_nation[g] = -2;
+        },
+        // Longer than the group table.
+        |b, _| {
+            b.group_custody.push(0);
+            b.group_custody_nation.push(-1);
+        },
+        // Two claims whose sum does not fit: refused, not wrapped.
+        |b, g| {
+            b.group_custody[g] = i64::MAX;
+            b.group_custody[g + 1] = i64::MAX;
+            b.group_custody_nation[g + 1] = NATION as i32;
+            b.national_custody[NATION] = i64::MAX;
+        },
+        // Custody short of the claims.
+        |b, _| {
+            b.national_custody[NATION] -= 1;
+        },
     ];
     for (i, spoil) in spoil.into_iter().enumerate() {
         let mut sim = build_sample(&[]);
@@ -535,6 +738,164 @@ fn a_save_with_a_bad_claim_is_refused() {
         spoil(sim.context_mut().world.get_mut::<BankState>(), g);
         assert!(load(&sim).is_err(), "spoil {i}");
     }
+}
+
+#[test]
+fn deposit_evidence_reconciles_with_group_claims() {
+    // Blocker 1 of the review: the group claims move through the deposit evidence. Two years with
+    // a custody share forced up; every quarter of year 1 and the first of year 2, each nation.
+    let mut sim = build_sample(&[]);
+    let mut custody_at_close = Vec::new();
+    let mut paid_in = 0;
+    while sim.turn() <= 64 {
+        cred_mut(&mut sim).custody_share.fill(500);
+        let turn = sim.turn();
+        sim.step().expect("step");
+        if turn % 13 == 12 {
+            let bank = sim.world().get::<BankState>();
+            custody_at_close.push((turn, bank.national_custody.clone()));
+        }
+        paid_in = paid_in.max(
+            sim.world()
+                .get::<BankState>()
+                .group_custody
+                .iter()
+                .sum::<i64>(),
+        );
+    }
+    assert!(paid_in > 0, "groups entrusted coins");
+    let lag = config(&sim).config.statistics_publish_lag_weeks;
+    for _ in 0..lag {
+        sim.step().expect("step");
+    }
+    let nations = cred(&sim).nation_count() as i32;
+    // The office keeps the last four quarters.
+    let kept = custody_at_close.len().saturating_sub(4);
+    for (turn, custody) in custody_at_close.into_iter().skip(kept) {
+        let period = Period::Quarter(turn / 52 + 1, (turn % 52 / 13 + 1) as u8);
+        for nation in 0..nations {
+            let what = format!("turn {turn}, nation {nation}");
+            let deposits = evidence(&sim, nation, period, Table::PlayerDeposits);
+            assert_eq!(deposits[7], 0, "{what}: unreconciled deposits");
+            assert_eq!(
+                deposits[6],
+                deposits[0] + deposits[1] - deposits[3],
+                "{what}: closing = opening + issued - redeemed"
+            );
+            let held = evidence(&sim, nation, period, Table::CustodyDeposits)[6];
+            assert_eq!(held, custody[nation as usize], "{what}: custody closing");
+        }
+    }
+}
+
+/// The rows of an evidence table of `nation` in coins.
+fn evidence(sim: &Simulation, nation: i32, period: Period, table: Table) -> Vec<i64> {
+    let s = &sim.context().services;
+    let node = s
+        .get::<NodeBanks>()
+        .nation_node(s.get::<NodeTable>(), nation);
+    let shown = office_table(
+        sim.context(),
+        EconomicActor::Bank(nation),
+        Scope::Nation(node),
+        period,
+        table,
+    )
+    .unwrap_or_else(|| panic!("{table:?} is published"));
+    shown
+        .rows
+        .iter()
+        .map(|row| (row.1[0] / i128::from(Fx::ONE_RAW)) as i64)
+        .collect()
+}
+
+#[test]
+fn a_claim_on_another_continent_stays_put() {
+    // Finding 6: coins never cross currencies; the claim waits where it is.
+    let mut sim = build_sample(&[]);
+    cred_mut(&mut sim).custody_share.fill(1000);
+    let g = entrusting_group(&sim, NATION);
+    set_spare(&mut sim, g, 2000);
+    let other = 0;
+    let s = &sim.context().services;
+    let continent = |n: i32| {
+        let nodes = s.get::<NodeTable>();
+        nodes.continent[s.get::<NodeBanks>().nation_node(nodes, n) as usize]
+    };
+    assert_ne!(continent(other), continent(NATION as i32));
+    give_claim(&mut sim, g, other as usize, 500);
+    assert_eq!(weekly_move(&mut sim, g, 100)[g], 0);
+    assert_eq!(claim(&sim, g), (500, other));
+    assert_full_reserve(&sim, "the claim stays");
+}
+
+/// Loan `l`'s borrower overdue past its grace, with no cash to pay.
+fn overdue(sim: &mut Simulation, l: usize) {
+    let grace = config(sim).config.loan_grace_weeks;
+    let loans = sim.context_mut().world.get_mut::<NpcLoanTable>();
+    loans.overdue_weeks[l] = grace + 5;
+    loans.due[l] = loans.balance[l];
+}
+
+#[test]
+fn set_off_covers_merchant_rows_and_interest() {
+    // E8a: a merchant row of the group, and a loan whose balance carries interest.
+    for (merchant, interest) in [(true, 0), (false, 60), (true, 40)] {
+        let mut sim = build_sample(&[]);
+        cred_mut(&mut sim).custody_share.fill(1000);
+        let g = group_with(&mut sim, 1000, 500);
+        let borrower = if merchant {
+            let a = (0..sim.world().get::<AgentTable>().count())
+                .next()
+                .expect("a merchant row");
+            let agents = sim.context_mut().world.get_mut::<AgentTable>();
+            agents.group[a] = g as i32;
+            agents.cash[a] = 0;
+            merchant_borrower(a as i32)
+        } else {
+            let f = facility_of(&sim, g).expect("a facility of the group");
+            sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 0;
+            f as i32
+        };
+        let loans = sim.context_mut().world.get_mut::<NpcLoanTable>();
+        loans.add(borrower, NATION as i32, 300, 300);
+        let l = loans.count() - 1;
+        loans.interest[l] = interest;
+        loans.capital_part[l] -= interest;
+        overdue(&mut sim, l);
+        sim.step().expect("step");
+        let what = format!("merchant {merchant}, interest {interest}");
+        assert_eq!(set_off(&sim), 300, "{what}");
+        let loans = sim.world().get::<NpcLoanTable>();
+        assert!(
+            !(0..loans.count())
+                .any(|r| loans.borrower[r] == borrower && loans.lender[r] == NATION as i32),
+            "{what}: the loan is paid off"
+        );
+        assert_full_reserve(&sim, &what);
+    }
+}
+
+#[test]
+fn set_off_leaves_a_claim_at_another_nation() {
+    let mut sim = build_sample(&[]);
+    let g = group_with(&mut sim, 1000, 0);
+    give_claim(&mut sim, g, 0, 500);
+    let f = facility_of(&sim, g).expect("a facility of the group");
+    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 0;
+    let loans = sim.context_mut().world.get_mut::<NpcLoanTable>();
+    loans.add(f as i32, NATION as i32, 300, 300);
+    let l = loans.count() - 1;
+    overdue(&mut sim, l);
+    sim.step().expect("step");
+    assert_eq!(set_off(&sim), 0);
+    assert_eq!(claim(&sim, g), (500, 0));
+    assert_eq!(
+        sim.world().get::<FacilityTable>().owner[f],
+        OWNER_BANK,
+        "the facility is seized instead"
+    );
+    assert_full_reserve(&sim, "after the seizure");
 }
 
 #[test]

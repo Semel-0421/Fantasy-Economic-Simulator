@@ -24,7 +24,7 @@ pub struct BankState {
     pub international_reserve: Vec<i64>,
     /// Per group index: the group's custody claim (5.1b E2) and the nation it is held at, −1 with
     /// none. They follow the group table's length (`sync_claims`); a save with no claim leaves them
-    /// out and they are filled at load.
+    /// out and the load fills them at the group table's length (`WorldState::read_sections`).
     pub group_custody: Vec<i64>,
     pub group_custody_nation: Vec<i32>,
 }
@@ -72,6 +72,15 @@ impl LoanTable {
 /// Changes the player's claim alone; the caller moves the same coins in or out of custody.
 pub(crate) fn change_deposit(world: &mut WorldState, nation: i32, delta: i64) {
     world.get_mut::<BankState>().player_deposit[nation as usize] += delta;
+    crate::stats::bond_evidence::record_deposit(world, nation, delta);
+}
+
+/// Changes group `group`'s custody claim at `nation` alone, posted to the deposit evidence like the
+/// player's deposit (5.1b); the caller moves the same coins in or out of custody.
+pub(crate) fn change_group_claim(world: &mut WorldState, group: usize, nation: i32, delta: i64) {
+    world
+        .get_mut::<BankState>()
+        .change_claim(group, nation, delta);
     crate::stats::bond_evidence::record_deposit(world, nation, delta);
 }
 
@@ -123,18 +132,17 @@ impl BankState {
         }
     }
 
-    /// The group claims held at `nation`.
-    pub fn claims_at(&self, nation: usize) -> i64 {
+    /// The group claims held at `nation`; `None` when their sum does not fit (a corrupt save).
+    pub fn claims_at(&self, nation: usize) -> Option<i64> {
         self.group_custody
             .iter()
             .zip(&self.group_custody_nation)
             .filter(|&(_, &at)| at == nation as i32)
-            .map(|(&coins, _)| coins)
-            .sum()
+            .try_fold(0i64, |sum, (&coins, _)| sum.checked_add(coins))
     }
 
-    /// Changes a group's claim alone; the caller moves the same coins in or out of custody.
-    pub(crate) fn change_claim(&mut self, group: usize, nation: i32, delta: i64) {
+    /// Changes a group's claim alone; `change_group_claim` is the way in from the world.
+    fn change_claim(&mut self, group: usize, nation: i32, delta: i64) {
         self.sync_claims(group + 1);
         self.group_custody[group] += delta;
         self.group_custody_nation[group] = if self.group_custody[group] > 0 {
@@ -145,12 +153,11 @@ impl BankState {
     }
 
     /// Whether the claim columns are whole: not negative, a claim above 0 held at a nation and a
-    /// claim of 0 at −1, and the length of the group table (empty: no claim saved).
+    /// claim of 0 at −1, and the length of the group table (the load fills columns not saved).
     fn claims_are_sound(&self, groups: usize) -> bool {
         let nations = self.reserve.len() as i32;
-        let empty = self.group_custody.is_empty() && self.group_custody_nation.is_empty();
-        let whole = self.group_custody.len() == groups && self.group_custody_nation.len() == groups;
-        (empty || whole)
+        self.group_custody.len() == groups
+            && self.group_custody_nation.len() == groups
             && self
                 .group_custody
                 .iter()
@@ -203,8 +210,12 @@ impl BankState {
         let negative = self.national_custody.iter().any(|&coins| coins < 0)
             || self.player_deposit.iter().any(|&coins| coins < 0);
         let groups = ctx.world.get::<super::GroupTable>().count();
-        let held = (0..self.national_custody.len())
-            .all(|n| self.national_custody[n] == self.player_deposit[n] + self.claims_at(n));
+        let held = (0..self.national_custody.len()).all(|n| {
+            let owed = self
+                .claims_at(n)
+                .and_then(|c| c.checked_add(self.player_deposit[n]));
+            owed == Some(self.national_custody[n])
+        });
         if negative || !held || !self.claims_are_sound(groups) {
             return Err(crate::SimError::Invalid(
                 "The coins in national custody are not the deposits and the group claims.".into(),

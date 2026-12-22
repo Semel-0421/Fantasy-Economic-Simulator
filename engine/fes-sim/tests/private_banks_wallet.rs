@@ -166,7 +166,8 @@ fn a_save_whose_custody_is_not_the_deposit_is_refused() {
     set_deposit(sim.context_mut().world.get_mut::<BankState>(), NATION, -10);
     assert!(load(&sim).is_err());
     // Plan 4c Task 1A: custody that is not the deposit and the group claims is refused too.
-    set_deposit(sim.context_mut().world.get_mut::<BankState>(), NATION, 500);
+    let bank = sim.context_mut().world.get_mut::<BankState>();
+    (bank.player_deposit[NATION], bank.national_custody[NATION]) = (500, 500);
     let g = entrusting_group(&sim, NATION);
     give_claim(&mut sim, g, NATION, 300);
     assert_full_reserve(

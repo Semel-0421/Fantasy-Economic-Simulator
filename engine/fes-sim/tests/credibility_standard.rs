@@ -2,6 +2,7 @@
 use crate::common;
 
 use common::coinage::nations_of;
+use common::credibility::build_two_nations;
 use common::{build, build_sample, sample_config};
 use fes_core::Fx;
 use fes_data::{DataError, DataSource};
@@ -9,9 +10,11 @@ use fes_sim::economy::coinage::{Coinage, NO_ISSUER};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::credibility_math::{premium, quality, trust};
 use fes_sim::economy::currency::GoldStandardCurrencyModel;
+use fes_sim::economy::currency_system::CurrencySystem;
 use fes_sim::economy::standard_coin::{refresh_standard, StandardCoinChanged};
 use fes_sim::economy::CurrencyState;
-use fes_sim::Simulation;
+use fes_sim::pipeline::System;
+use fes_sim::{SimEventRecord, Simulation};
 
 fn refresh(sim: &mut Simulation) -> Vec<StandardCoinChanged> {
     let db = std::sync::Arc::clone(&sim.context().services.database);
@@ -131,6 +134,140 @@ fn standard_changes_only_past_the_margin() {
         }]
     );
     assert_eq!(cred(&sim).standard_fineness[c], 1060);
+}
+
+#[test]
+fn the_margin_is_added_to_the_current_value() {
+    // S2: higher by more than the margin in permille of value, not by a share of the current value.
+    // The current standard is worth 900; a rival at 946 is 46 over (a 5% share would be 45).
+    for (rival, changes) in [(946, false), (950, false), (951, true)] {
+        let mut sim = build_sample(&[]);
+        let (c, nations) = shared_continent(&sim);
+        let n = nations[0] as i32;
+        // Every coin of the continent moves to the two rows, half each.
+        let coinage = sim.context_mut().world.get_mut::<Coinage>();
+        let rows: Vec<(i32, i32, i64)> = coinage.rows(c as i32).collect();
+        let total: i64 = rows.iter().map(|r| r.2).sum();
+        for (issuer, fineness, coins) in rows {
+            coinage.book(c as i32, issuer, fineness, -coins);
+        }
+        coinage.book(c as i32, n, 900, total / 2);
+        coinage.book(c as i32, n, rival, total - total / 2);
+        let held_now = cred_mut(&mut sim);
+        held_now.standard_issuer[c] = n;
+        held_now.standard_fineness[c] = 900;
+        let changed = refresh(&mut sim);
+        assert_eq!(!changed.is_empty(), changes, "rival {rival}");
+        let held = if changes { rival } else { 900 };
+        assert_eq!(cred(&sim).standard_fineness[c], held, "rival {rival}");
+    }
+}
+
+#[test]
+fn a_standard_under_the_minimum_share_is_replaced_even_by_a_lower_row() {
+    let mut sim = build_sample(&[]);
+    let (c, nations) = shared_continent(&sim);
+    let n = nations[0] as i32;
+    let total = sim.world().get::<Coinage>().issued(c as i32);
+    let min = sim
+        .context()
+        .services
+        .database
+        .config
+        .credibility
+        .standard_min_share_permille;
+    // The current row keeps under the minimum share; a row worth 0.9 holds the rest.
+    let kept = total * (min - 1).max(0) / 1000;
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    coinage.book(c as i32, n, 1000, kept - total);
+    coinage.book(c as i32, n, 900, total - kept);
+    let changed = refresh(&mut sim);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(
+        (
+            cred(&sim).standard_issuer[c],
+            cred(&sim).standard_fineness[c]
+        ),
+        (n, 900)
+    );
+}
+
+#[test]
+fn a_tie_goes_to_the_lowest_issuer() {
+    // A continent with two nations: equal rows of both, the current standard held by neither.
+    let mut sim = build_two_nations(&[]);
+    let c = (0..cred(&sim).standard_issuer.len())
+        .find(|&c| nations_of(&sim, c).len() == 2)
+        .expect("a continent with two nations");
+    let nations = nations_of(&sim, c);
+    let (low, high) = (nations[0] as i32, nations[1] as i32);
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    let rows: Vec<(i32, i32, i64)> = coinage.rows(c as i32).collect();
+    for (issuer, fineness, coins) in rows {
+        coinage.book(c as i32, issuer, fineness, -coins);
+    }
+    coinage.book(c as i32, high, 1000, 5000);
+    coinage.book(c as i32, low, 1000, 5000);
+    let held_now = cred_mut(&mut sim);
+    held_now.standard_issuer[c] = high;
+    held_now.standard_fineness[c] = 900;
+    let changed = refresh(&mut sim);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(cred(&sim).standard_issuer[c], low);
+    assert_eq!(cred(&sim).standard_fineness[c], 1000);
+}
+
+#[test]
+fn the_mint_publishes_a_change_of_standard() {
+    let mut sim = build_sample(&[]);
+    while sim.turn() < 52 {
+        sim.step().expect("step");
+    }
+    let (c, nations) = shared_continent(&sim);
+    let n = nations[0] as i32;
+    let coins = sim.world().get::<Coinage>().issued(c as i32) / 4;
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    coinage.book(c as i32, n, 1000, -coins);
+    coinage.book(c as i32, n, 1060, coins);
+    let events = sim.step().expect("new year").events;
+    let published: Vec<StandardCoinChanged> = events
+        .iter()
+        .filter_map(|e| match e {
+            SimEventRecord::StandardCoinChanged(change) => Some(*change),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(published.len(), 1, "{published:?}");
+    assert_eq!(
+        (
+            published[0].continent,
+            published[0].issuer,
+            published[0].fineness
+        ),
+        (c as i32, n, 1060)
+    );
+    assert_eq!(cred(&sim).standard_fineness[c], 1060);
+}
+
+#[test]
+fn the_currency_system_reads_the_years_trust() {
+    let week = |trust: Option<i64>| {
+        let mut sim = build_sample(&[]);
+        if let Some(t) = trust {
+            cred_mut(&mut sim).trust[1] = t;
+        }
+        let before = sim.world().get::<CurrencyState>().clone();
+        let trust = cred(&sim).trust.clone();
+        CurrencySystem
+            .execute(sim.context_mut())
+            .expect("the rates' week");
+        let mut expected = before;
+        GoldStandardCurrencyModel::update_rates(&mut expected, &trust);
+        let after = sim.world().get::<CurrencyState>();
+        assert_eq!(raw(after), raw(&expected));
+        raw(after)
+    };
+    assert_ne!(week(Some(800)), week(None), "lost trust moves the rates");
 }
 
 #[test]
@@ -281,4 +418,33 @@ fn standard_and_quality_hold_for_the_year() {
         before
     );
     common::assert_saved_and_loaded(&sim);
+}
+
+#[test]
+fn hoarded_coins_are_saved_only_when_held_and_checked_at_load() {
+    use fes_sim::world::Component;
+    let load = |sim: &Simulation| {
+        let s = &sim.context().services;
+        Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save())
+    };
+    let mut sim = build_sample(&[]);
+    assert_eq!(
+        sim.world().get::<Coinage>().version(),
+        3,
+        "no hoard: version 3"
+    );
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    coinage.ledger_hoarded[0] = coinage.ledger_coins[0];
+    assert_eq!(coinage.version(), 4);
+    assert!(load(&sim).is_ok(), "a whole hoard loads");
+    for spoil in [1, -1] {
+        let mut sim = build_sample(&[]);
+        let coinage = sim.context_mut().world.get_mut::<Coinage>();
+        coinage.ledger_hoarded[0] = if spoil > 0 {
+            coinage.ledger_coins[0] + 1
+        } else {
+            -1
+        };
+        assert!(load(&sim).is_err(), "hoard spoiled by {spoil}");
+    }
 }

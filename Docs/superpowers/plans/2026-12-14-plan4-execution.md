@@ -89,7 +89,7 @@ A3 and A4 may be built at the same time by two builders after A2. Two tests then
 
 | Package | Tasks | Why together |
 |---|---|---|
-| C1 | Tasks 0, 1, 2 | all write `credibility_math.rs`, `coinage.rs`, `coinage_system.rs` and the rates. The pure functions are on `claude/plan4-prep` |
+| C1 | Tasks 0, 1, 1A, 2 | all write `credibility_math.rs`, `coinage.rs`, `coinage_system.rs` and the rates. The pure functions are on `claude/plan4-prep`. Task 1A (4c spec 5.1b, user 12-22) also changes built 4a code: `agents/banks.rs`, `private_banks/term.rs`, `agents/bank_npc.rs` |
 | C2 | Tasks 2A, 3 | the emergency is what makes a nation debase (D1a); both write the yearly order in `coinage_system.rs` |
 | C3 **bench** | Tasks 4, 5 | the recoinage moves the hoards; Task 4 may split as it says |
 | C4 | Task 6, the `credibility` bridge (UI Task 7, engine part), Task 7 Steps 2, 3, 5 | as A6; Task 7 Steps 4, 6, 7 are milestone M3 |
@@ -260,3 +260,5 @@ This section, the agent rules and `AGENTS.md` first said the opposite (Codex the
 | M3 | after C4 | every package above joined | — |
 
 Two packages that touch a shared file of section 6 do not run at the same time. Pushes, joins, benches and long runs still need the user's yes each time.
+
+**Era change** **[User 12-22]**. The era is fixed when the data is loaded (`load_at_era`, default 1); nothing moves a running game to the next era. In era 1, 15 of the 17 necessities exist (soap comes in era 2, canned food in era 3) and 12 of them are made only by recipes without an aid line, so until era 2 aid mandates and aid subsidies reach only produce, salt and meat (meat through the hunting lodge; the butchery has no aid). A first draft is in `specs/2026-12-22-era-change-research-draft.md`, with its research in `reports/` and `research_notes/`; nothing in it is approved. Research on era change during play is done on top of the joined M3 work, not before it; it is no package of Plan 4.

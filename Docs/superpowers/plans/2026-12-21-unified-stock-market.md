@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Date: 2026-12-21. On 2026-12-22 the K1 audit was checked against the two reports, the user's decisions of that day were written in (Changes A to C, the private capital market, the tax on share income), and the whole plan was read again after them; later that day it was revised after a review by Antigravity (section "Review by Antigravity"). Status: **draft for the user's review; nothing is built before the user's yes**. Korean copy: `2026-12-21-unified-stock-market.ko.md`.
+Date: 2026-12-21. On 2026-12-22 the K1 audit was checked against the two reports, the user's decisions of that day were written in (Changes A to C, the private capital market, the tax on share income), and the whole plan was read again after them; later that day it was revised after a review by Antigravity (section "Review by Antigravity"). Status: **approved by the user on 2026-12-22** (in the planning session; the user told the lead session the same day to dispatch the build). Korean copy: `2026-12-21-unified-stock-market.ko.md`.
 
 **Goal:** One stock market per continent, with its trade places, its short-selling licence, short sales by the public funds, asset credit that is private and creates no money, the player's choice of a dealing account and a yearly income tax on share income (the last two: user 2026-12-22).
 

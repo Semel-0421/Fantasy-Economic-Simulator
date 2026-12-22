@@ -54,4 +54,10 @@ Example criteria **[Proposal]:** no type above 25% share in normal years, all ni
 - The engine has no rule that picks a small or interventionist state; it is a test condition only.
 
 ## 5. Stage 3 simulation results
-In progress; to be added here.
+**[Rough]** A reduced model, not the engine (20 seeds, 40 years per condition). Reference only; read the order, not the amounts.
+- k 1/2/3%: inflation 0.8/1.7/2.8% a year, real GDP 93/100/100 (k 3% = 100), idle 19/14/13%. No crunch in normal runs.
+- Forced 10 pp debasement (k 3%, hoarding 50%): nominal GDP -12% with one nation (below the crunch line), -24% with two, -45% with five. Every run with two or more crunched. With five, -17% even without hoarding.
+- Runs with a crunch under metal shortage: 5/45/50% at k 1/2/3% without state purchases, 0% with them.
+- Merchant shares (years 30-40): aggressive-peddler 21.8%, ordinary-peddler 20.2%, cautious-peddler 16.4%, the other six 6.4-7.3%. This differs from the individual model in section 3.
+- Government: real GDP against current, small 95%, interventionist 102%. Lobbying, favours and waste are not modelled, so this does not rank them.
+- Limits: the wage deduction (model 0.7M, measured 4.3M) and median merchant cash (962, measured about 650) do not match the engine. Debasement and hoarding are unbuilt 4c draft rules. The bond amendment and stock markets are left out.

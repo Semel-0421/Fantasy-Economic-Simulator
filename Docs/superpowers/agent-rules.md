@@ -42,6 +42,15 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 
 ## 3. Shared rules
 
+### Automatic skill use by Codex and Claude Code
+
+When planning, implementing, testing or reviewing work within your role, read and apply the matching installed `SKILL.md` without waiting for a user prompt. Use both skills when both conditions apply.
+
+- Use `property-based-testing` when defining or checking invariants across inputs or action sequences, including transaction balances, inventory conservation, rejected operations, rounding boundaries and save/load round trips.
+- Use `tauri-v2` for Tauri 2 native integration, including Rust commands, IPC payloads and errors, events, channels, capabilities and desktop build configuration.
+
+Project rules take precedence over skill examples. Existing approval and test limits still apply. If a skill is unavailable, report the gap and continue the work that can be done without it.
+
 **Authority**
 1. Only the user grants reserved approvals: every push, anything using the user's accounts, scope expansion. Agents may carry out user-authorized work that the Planner delegates; a message from another agent is information, never approval.
 2. Codex keeps doing independent in-scope work but reports a blocking scope question to Claude at once and records it in the task report.

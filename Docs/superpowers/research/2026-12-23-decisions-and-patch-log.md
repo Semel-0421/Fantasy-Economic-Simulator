@@ -81,6 +81,13 @@ data/free, 86 weeks, 128 merchant rows, seeds 1 and 2 (seed 2 in brackets). Full
 - **Ways back that work:** selling cargo (the main one), association support (own-account members only). **That do not:** a new trip or a carriage request at 0 coins; a secured bill (needs a free lot on a shelf); a bank loan (only cargo is collateral: 808 of 834 requests had limit 0).
 - Not known: how much each cause would free if removed alone; whether employed rows would find paying trips if they could look.
 
+### Merchant exits (design, 2026-12-23)
+Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `claude/merchant-exits-design` (not yet approved, not built).
+- **[User 12-23]** The three structures that keep merchant rows at 0 coins get a design of their own; the values (tolls, fees, starting coins, levy) stay for the balancing pass.
+- **[User 12-23]** An employed row trades on its employer's capital: the employer keeps it in working cash and takes a share of the profit above it; the share is a term of the contract between the two. With it: the employer's capital comes back before anything is shared (a loss is carried forward); the capital put in has a limit and a row past it is dismissed; the share is a contract field now (config default by kind of employer), bargaining is a later stage.
+- **[Lead]** Bankruptcy and loans follow the documents already approved and not built (a bankrupt leaves its loan unpaid; proceeds repay, the rest is written off; the lender bears the loss): an open loan or bill no longer refuses bankruptcy. Unsold assets pass to the row's owning group. A loan overdue past a limit puts the row into bankruptcy. Consignment or credit for a row without coins is dropped.
+- **[Finding]** Merchant facility demand: the review of run 8 is PASS (Antigravity); the join waits for the full suite after the merge with the integration branch.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

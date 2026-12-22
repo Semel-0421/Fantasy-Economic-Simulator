@@ -108,7 +108,13 @@ Class D unless marked G. `P` is the CPI of the scope (year-2 basket) unless a fo
 
 ## 7. Forecast formulas
 
-Each has an **information use** (shown to the player and printed in the paper; class D) and a possible **decision use** (class G). Decision uses change how NPCs behave; none is switched on by this document (open question Q2).
+**[User 2026-12-22] The purpose of the statistics office:** its official figures are public. NPCs use them for their decisions, the player sees the same figures at the same time, and so the player can foresee how NPCs will move and use it. From this follow three rules.
+
+1. **One source.** An NPC decision that uses a statistic or a forecast reads the figure the office has published (with the office's lag of 2 weeks), never a hidden current value. What the engine already lets an agent know directly (its own books, the prices of the market it stands in, its known quotes) stays as it is.
+2. **Same figure, same time.** Every published figure and every forecast built from published figures is on the player's screens in the turn it is published. A forecast an NPC uses is therefore class G: computed in the engine from published figures, saved, and shown unchanged.
+3. **Stated rules.** For each decision use this document names the figure, the rule and the agents that follow it, so that the screen can say "merchants weigh a trip by F14". The numbers of the rule are balancing values.
+
+Each forecast below is published (information use). Its **decision use**, where one is proposed, is listed in section 8a; each decision use changes how NPCs behave and is built and reviewed as its own step.
 
 - **F1 Expected price, adaptive.** In logs: the expected weekly drift is H1's mean, `m_t = λ·m_{t−1} + (1 − λ)·Δln p_t`; the forecast `h` weeks ahead is `ln p_t + h·m_t`, shown with a band of `±2σ√h`.
 - **F2 Volatility.** `v_t = λ·v_{t−1} + (1 − λ)·(Δln p_t − m_t)²`, `σ = √v` (H1); yearly `σ√52`.
@@ -136,7 +142,21 @@ Each has an **information use** (shown to the player and printed in the paper; c
 | Newspaper | inflation outlook F4, the gap `I_money − CPI`, S18, S13 headline reasons |
 | Player's analysis screen (Steam UI stage) | S7, S8, S11, S14, F1 to F3, F7 to F14 |
 | Company filings | S11 ratios, F8 |
-| NPC decisions | none new until Q2 is answered |
+| NPC decisions | section 8a |
+
+### 8a. Decision uses (class G, from published figures)
+
+| Agents | Figure | Rule (replaces or adds to) |
+|---|---|---|
+| Merchants | F1, F2, F14 | A trip is weighed by its certainty equivalent instead of the plain expected profit of one quarter; the destination price is the published forecast where the merchant holds no fresher quote of its own |
+| Wholesale dealers, facilities | F12, F3 | Stock target = reorder point; order size = `Q`; a dealer's bid falls as the published elasticity says a glut is near |
+| Facilities, investors | S13, S11, S12 | A new facility or a change of use prefers the industry whose published idle reason is "no demand" least and whose margin is highest; input shortage named by the bottleneck log raises the bid for that input |
+| Households | F5, F4 | Planned spending follows permanent income; expected inflation from the published outlook moves the split between coin and goods (with F6, the base of hoarding in 4c) |
+| Bond and bill buyers, banks | F7, F8, section 13 | Yield asked = base rate + expected loss + the option spread of section 13; discount and advance on a secured bill from the volatility of the pledged good |
+| Share buyers | S18, F9 | The fundamental stays the engine's; the published earnings yield against the bond yield moves the money put into shares (it adds to the premium rule, it does not replace it) |
+| The state, the mint | S5, F4 | Unchanged: the fixed `k` rule needs no forecast. The figures are published so the player can check the rule is kept |
+
+Order of building: merchants, then dealers and facilities, then finance, then households (the widest effect, last).
 
 ## 9. Checks (mechanical only)
 
@@ -156,9 +176,9 @@ Each has an **information use** (shown to the player and printed in the paper; c
 ## 11. Open questions for the user
 
 - **Q1 Unit of account: decided.** **[User 2026-12-22]** The engine counts in silver pieces at 1:100 (section 1 rule 3, section 12). What stays open is only the timing and the coin names of section 12.
-- **Q2 Decision uses.** Which forecasts may steer NPCs. Candidates in order of expected benefit: F14 for merchants (replaces the plain expected profit), F12 for dealers and facilities (stock targets), F5 for households (smoother consumption), F4 and F6 for hoarding and credibility in 4c, F7 and F8 for bond buyers. Default: none, information only.
+- **Q2 Decision uses: decided in principle.** **[User 2026-12-22]** NPCs use the office's published figures and the player sees the same (section 7 rules, section 8a). Open: the user's word on the table of 8a, row by row, when each step is built.
 - **Q3 History length.** 20 quarters for H2 and H3 (matches the finance records). Longer costs save size.
-- **Q4 Black–Scholes.** Reference price only (as written), or new contracts (options, forwards) as a later design.
+- **Q4 Black–Scholes: checked for bills, bonds and shares in section 13** **[User 2026-12-22 asked for the check]**. Open: approval of the uses proposed there; new option or forward contracts remain a later design.
 
 ## 12. The move to silver pieces (its own package)
 
@@ -169,3 +189,29 @@ Decided by the user on 2026-12-22; the details below are the lead's proposal.
 - **Saves.** A save version step multiplies stored money by 100 on load, or old saves are refused. Proposal: refuse, since fixtures are re-recorded at M3 anyway.
 - **Relation to coinage.** The coin metals solith and argen stay two metals that strike the same unit of account (4b, 4m); "gold piece" and "silver piece" are the names of the major and minor unit of account, not of the two metals. The names shown to the player are an open point.
 - **Timing (proposal).** Designed now, built once at the M3 join before the balancing pass, in the same step that re-records the fixtures: every recorded number changes anyway, and doing it earlier would collide with lane C and the trails work. Until then this document's formulas are unit-free.
+
+## 13. Black–Scholes on the instruments the game already has
+
+The user asked (2026-12-22) whether the option formula can serve the existing bill trade, bonds and shares. It can, in the structural form of Merton (1974): each of the three is an option on an asset whose value and volatility the engine can state. No new contract is needed.
+
+Notation: `C(S, K, σ, T, r)` and `P(S, K, σ, T, r)` are the call and put of F11; `T` in years, `σ` yearly.
+
+| Instrument | Option reading | Inputs | What it gives | Fit |
+|---|---|---|---|---|
+| **Secured bill** (discounted against pledged goods; wholesaler design section 4, banking L4) | The lender holds the face and is short a put on the pledged goods: if they are worth less than the face at the due date, it bears the gap | `S` = pledged quantity × price, `K` = face, `σ` of the good from H1, `T` = weeks to due / 52 | Fair discount = time value + `P(S, K)`. Advance limit: the largest face with `P / K` under a set loss share, in place of the flat 50% cap. A grain bill and a jewellery bill then get different terms | **Good.** One asset, a short term, volatility is recorded per cell |
+| **Guaranteed bill** (banking G6) | The guarantor is short the same put | as above with the borrower's goods or assets | Fair guarantee fee = `P` | Good |
+| **Price cover** (a product of the private banks, 4a) | It is a put on a good sold to its holder | `S` price now, `K` covered price, `σ` from H1 | Fair premium = `P(S, K)` | **Good**, the most direct use |
+| **Cargo insurance** | A put on the load, plus the raid risk, which is not a price risk | `σ` from H1, raid loss from the engine's own expected raid loss | Premium = `P` + expected raid loss | Fair; the raid part stays the engine's rule |
+| **Company bond, bank loan to a group** | Risky debt = safe debt − put on the group's assets | `A` assets, `D` face of all debt, `σ_A` as in F8, `T` to maturity | Value `B = D·e^{−rT} − P(A, D)`; spread `= −ln(B / D) / T − r`; default chance `N(−d₂)` | **Fair.** Needs listed shares or an industry `σ_A`; statements are quarterly |
+| **State bond** | The state has no balance of assets to put in `A` | — | Not by this formula. Its spread stays the fiscal credit and custody rules of 4c | **No** |
+| **Share** | A call on the group's assets with strike = its debt | `A`, `D`, `σ_A`, `T` = mean maturity of the debt | `E = C(A, D)`: never below zero, and worth more than `A − D` for a group near its debt. Shown beside the engine's fundamental; proposed as a floor of the fundamental for indebted groups | **Fair.** For a group with little debt it equals the fundamental |
+| **Margin loan on shares, short position** | The lender is short a put on the shares pledged (a call for a short) | `S` shares × price, `K` loan, `σ_E` from H2 | The advance a private lender can give at a set loss share; the call level of a margin loan. The state still sets no ratio (stock market K2): this is each lender's own sum | Good |
+| **Pre-emption right** (mine and mint, 4m) | A call on the metal at the agreed price | `σ` of the metal from H1 | Fair value of the right | Fair |
+
+**Limits, stated on the screen where a figure is shown.**
+- The formula assumes prices move in small steps with a steady volatility. Game prices are reset weekly and can jump (crop failure, a debasement). The result is a fair-value guide, not a price the market enforces: there is no arbitrage in the game that would pull prices to it.
+- It needs the recorded volatility (H1, H2). A cell with fewer than 13 observed weeks shows no figure.
+- `r` is the lender's own rate for the term. Under full reserve there is no risk-free lending by the state, so the best issuer's yield of the continent stands in.
+- As a class G input (the bond and bill row of 8a) it is computed with the integer helpers of section 5 once a quarter per instrument, from published figures.
+
+**Proposed uses, in order.** (1) Price cover premium and secured-bill discount and advance: they replace flat numbers with a rule the player can read and beat. (2) Guarantee fee and margin advance. (3) Bond spread and the share floor, after H2 has four quarters of history. State bonds are left out.

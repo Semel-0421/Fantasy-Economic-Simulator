@@ -1,0 +1,243 @@
+# Plan 4c package C1: report
+
+Builder: Claude Opus 5.5. Worktree `plan4c-c1`, branch `claude/plan4c-c1`, base `49ee4eed`. Not pushed.
+Plan: `Docs/superpowers/plans/2026-12-13-finance-4c-credibility.md`, Tasks 0, 1, 1A, 2.
+Test rules: the brief as replaced by `D:/FES-work/briefs/test-place-order.md` (lead, 2026-12-22): on this
+PC only `cargo fmt --all --check`, `cargo check` and my own new or rewritten tests by exact nextest
+filter. No workspace clippy, no neighbouring test files, no default suite were run here.
+
+## Commits
+
+| Commit | Task |
+|---|---|
+| `d447c25c` | Task 0: baseline, debt ratio and deficit years in the coinage report |
+| `194f4162` | Task 1: coin credibility, fiscal credit, the value function and the bond spread |
+| `36b4c80a` | Task 1A: national credibility from national custody |
+| `4eabff57` | Task 2: standard coin, quality, trust and the exchange rate |
+
+## What each task does
+
+- **Task 0.** `state_room` is split into `state_debt_limit` and `state_debt` (credit_system.rs).
+  `examples/coinage_report.rs` prints the debt ratio, the deficit years and two empty columns
+  (standard coin, quality). `tests/common/credibility.rs` created. Baseline note in
+  `.superpowers/sdd/plan4c/baseline.md`. Step 3 (the 30-year report) was not run (brief).
+- **Task 1.** New component `economy.credibility` (version 1): per nation coin base, bonus,
+  fiscal credit, fineness, the year-end snapshot, the 1A sums; per continent standard coin,
+  quality, trust. `FiscalYearEndSystem` (Finance, `LATE + 90`, week 51) takes the snapshot after
+  every wallet payment of the year. The mint calls `update_credibility` at the new year before
+  minting (V3, V4, D0). `coin_value(cred, issuer, fineness, standard)` (V5) replaces the
+  unit value; 4b's `every_coin_is_worth_one_unit` is rewritten. State bonds carry the fiscal
+  spread (new `weekly_accrual`, used by `service_bond`); the credit system writes `behind_now`.
+  The wallet target, the debt limit and with them the bill floor read `path_target` (T1).
+  Config keys `credibility.*`, `coinage.standard_*`, `custody.*` with their range checks.
+- **Task 1A.** `BankState` keeps per-group claims (`group_custody`, `group_custody_nation`),
+  section version 7 written only while a claim exists; `validate_custody` refuses custody that is
+  not the player deposit plus the claims, negative claims or deposits, bad nations, bad lengths.
+  `national_credibility.rs`: `entrusts_at`, `keep_level`, `move_custody`, `count_entrusted`,
+  `update_national_credibility`, `group_debt`, `player_debt`. The move runs at the head of
+  `npc_deposits` (before its 52-week early return); a depositor's time deposit is its amount less
+  what it paid in. `lose` books write-offs per nation. The D0 step runs right after
+  `update_credibility`. The relief (E7) is in `state_spread`. The set-off (E8a) is
+  `set_off_claim` in `bank_npc.rs`, before cargo or facility seizure. Bond evidence adds the
+  claims to DEPOSITS and CUSTODY. `assert_full_reserve` checks deposit + claims per nation; the
+  three 4a tests are rewritten. `group_buys` is `pub(crate)`.
+- **Task 2.** `quality`, `premium`, `trust` in credibility_math. `standard_coin.rs`:
+  `refresh_standard` (S1, S2, S3, S3b, S5), called as the last step of the yearly mint (S3a);
+  `StandardCoinChanged` is published and registered in `event_record.rs`. Coinage gains the
+  `ledger_hoarded` column (all 0) and `circulating(continent)`; its section is version 4 only
+  while a hoarded coin exists, else still 3. `update_rates(state, trust)`: effective index =
+  price index × 1000 / trust in i128, rate = average / effective; the trait and the currency
+  system pass the trust fixed at the last new year.
+
+## Test summaries (nextest, this PC, under the build lock)
+
+- Task 1 (credibility_state, credibility_math, coinage_ledger), after the fixes:
+  `Summary [   6.757s] 19 tests run: 18 passed, 1 failed, 1247 skipped` (the snapshot test, then
+  fixed) and `Summary [   8.689s] 1 test run: 1 passed, 1265 skipped`.
+- Task 1A with the three rewritten 4a tests:
+  `Summary [  28.020s] 76 tests run: 76 passed, 1223 skipped`
+- Task 2: `Summary [   1.154s] 17 tests run: 12 passed, 5 failed, 1296 skipped` (the sample has one
+  nation per continent; tests adapted), then `Summary [   1.063s] 14 tests run: 14 passed, 1299 skipped`
+- All of my tests together at the end (credibility_custody, credibility_math, credibility_state, credibility_standard, the four coinage_ledger tests, the three rewritten private_banks_wallet tests):
+  `Summary [  27.631s] 93 tests run: 93 passed, 1220 skipped`
+
+`cargo fmt --all --check`: clean. `cargo check -p fes-sim --all-features --tests --examples`: no
+error, no warning.
+
+## Review Focus 5, 6, 7
+
+- **5** (a continent with no nation has quality 1.0, trust 1.0, the −1 row as standard):
+  `credibility_standard::nationless_continent_has_quality_one` (the sample map plus a continent
+  with no nation, as `private_banks_founding` builds it; quality and trust spoiled to 1 first).
+- **6** (the player alone adds nothing, the cap is 0): `credibility_custody::player_alone_adds_nothing`
+  (every group of the nation made unable to entrust; a deposit of 5000 gives a week's share of 0
+  and is booked as cut by the cap).
+- **7** (a claim at another nation goes home): `credibility_custody::a_claim_at_another_nation_goes_home`
+  (the whole claim comes out in one week, nothing is paid in that week; the next week it pays in at home).
+
+## Departures from the plan
+
+1. Task 1 `snapshot_is_taken_before_the_new_years_mint`: the plan sets the wallet 10 under its
+   target; in the sample the last week's receipts lift it above the target again, so the fixture
+   empties the wallet. The rule tested is the same (the snapshot of week 51 is what the new year
+   reads).
+2. Task 1 bond tests read one week's accrual from `weekly_accrual` (factored out of
+   `service_bond`, which uses it) instead of stepping a week: a stepped week pays the bond and
+   clears its interest. Values are the plan's (9 and 4; 6 and 9 for Task 1A).
+3. Task 1A: a `banks` section of version 6 or older loads with **empty** claim columns, not
+   columns filled at the group table's length: the section reader cannot see the group table. Empty
+   means no claim; the columns grow at the first move (`sync_claims`) and `GroupSystem` (Cleanup)
+   keeps them at the group table's length at each turn's end once they exist. `validate_custody`
+   accepts empty columns or columns of the group table's length.
+4. Task 1A set-off: the plan names `reduce_loan(world, config, l, take)`; the code passes
+   `owed(l).part(world, take)` (the function takes an `Owed`), which is the split the plan
+   describes. The facility's or merchant's capital is not moved (the coins come from the group's
+   custody, not the borrower's capital); the plan is silent on it.
+5. Task 1A tests drive `move_custody`, `count_entrusted` and `update_national_credibility`
+   directly on a built world with cash set by journal transfers, rather than through stepped
+   years, where the plan's numbers need a controlled world. `loss_raises_the_custody_share_next_year`
+   compares a large loss (share 1000) with no loss (share below 1000) instead of the exact 500,
+   because the sample's best 52-week rate is not fixed at 40‰. `a_player_spike_...` spikes in
+   week 51 only. `borrowed_custody_adds_nothing` pushes loan rows by hand without coins (the
+   count reads the tables only).
+6. Task 2: `refresh_standard(world, config, year)` returns the changes and the mint publishes
+   them: a world function has no event bus.
+7. Task 2: the H5 risk mark-up flag (`risk_markup`) stays 0: its `hoard.*` keys belong to Task 4
+   and do not exist yet.
+8. Task 2: `GoldStandardCurrencyModel::initialize` keeps its signature and passes full trust;
+   at world start every trust is 1000.
+9. Task 2: the sample has one nation per continent, so the margin and minimum-share tests use
+   the same nation's coin at another fineness as the rival row; `trust_never_reaches_zero`
+   checks trust 400 and 405 on one continent and the rates part on a built `CurrencyState`.
+10. TDD order: for Task 1A and Task 2 the tests were written after the code, in the same
+    working step, not run red first.
+
+## Own decisions and why
+
+- Claim columns, version 7 only with a claim, and empty columns on load (departure 3): keeps
+  every save without claims byte-equal to today and needs no group table in the section reader.
+- Coinage section version 4 only while a hoarded coin exists: same reason; today every
+  hoarded count is 0, so saves stay version 3.
+- Tie-break of the standard: highest value, then lowest issuer, then lowest fineness (the plan
+  says lowest issuer on a tie; fineness is the rows' own order).
+- `custody_move` returns 0 while behind with no custody (target is 0 while behind anyway).
+- `entrusts_at` also requires the node's nation to be a nation index.
+- `FiscalYearEndSystem` at Finance `LATE + 90`, after the credit system (`LATE + 28`) and the
+  policy (`LATE + 30`), so the snapshot sees every payment of week 51.
+
+## Questions for the user
+
+1. Set-off (E8a): should the paid-down loan also lower the borrower's booked capital, as an
+   ordinary repayment does (`move_facility_capital`)? Built: no.
+2. Should a version 6 `banks` section really get claim columns at the group table's length on
+   load (the plan's wording), or is "empty = no claim" acceptable? Built: empty.
+
+## What was not checked
+
+- Workspace clippy, the default suite, neighbouring systems' test files (see FOR THE CLOUD).
+- The set-off for a merchant row of the group and for a claim held at another nation (the
+  plan's test names both; only the national and private-lender facility cases are tested).
+- The 52-week `data/free` check of seed-founding is not mine.
+- No 10- or 30-year run, no bench.
+- A group added in the Cleanup phase after `GroupSystem` in a turn while claims exist would make
+  the claim columns one short at a save between turns and that save would be refused at load.
+  Not seen in tests; `move_custody` grows the columns again the next week.
+
+## FOR THE CLOUD
+
+Tests and files my change touches that I did not run:
+
+- `cargo clippy --workspace --all-features --all-targets -- -D warnings`.
+- The package gate filter of the execution plan section 1 and the default suite, in particular:
+  `private_banks*` (custody, term deposits, wallet beyond the three rewritten tests, founding,
+  guarantee, views), `systems_credit`, `systems_banks`, `systems_finance_c`, `bank_commands`,
+  `money_commands`, `coinage*` (`coinage_mint` is long), `metals*`, `coin_conservation`,
+  `serde_roundtrip`, `old_save`, `save_load_run`, `replay`, `world_module`, `world_state`,
+  `agents_society`, `web_fixtures`, `build`, `start_money`, `input_store`, `deferred_settlement`.
+- Source files touched: `agents/{bank_npc,banks,bond_desk,credit_system,groups,module,money_ledger}.rs`,
+  `agents/private_banks/term.rs`, `economy/{coinage,coinage_system,credibility,credibility_math,currency,currency_system,fiscal_year,mod,national_credibility,standard_coin}.rs`,
+  `event_record.rs`, `lib.rs`, `stats/bond_evidence.rs`, `fes-data/src/config/{credibility,defaults,fields,mod}.rs`,
+  `examples/coinage_report.rs`.
+
+Recorded-fixture tests I expect to fail, with the reason:
+
+- `build::build_matches_turn0_world_hash` (turn0.json world hash): a new world component,
+  `economy.credibility`, is added at build. `TURN0_KEYS` in `lib.rs` is updated in code.
+- Any test pinning world hashes or saved bytes after year 1 (e.g. replay or golden fixtures,
+  `fes-golden`): from the second year NPC groups move coins into national custody (the custody
+  share is 0 in year 1), state bond interest carries the fiscal spread when fiscal credit is
+  under 1.0, and trust below 1.0 moves the exchange rates.
+- `web_fixtures` or any test listing the event types: `StandardCoinChanged` is a new event in
+  `event_record.rs`.
+- Tests that pinned the section list or versions of `agents.banks` / `economy.coinage`: both
+  write their old versions unless a claim or a hoarded coin exists, so I expect none, but they
+  were not run.
+
+END OF REPORT
+
+## Hand-over
+
+Stopped on the lead's order of 2026-12-22 (Claude-only work moves to cloud sessions). Rework 1 code
+and tests are committed as `fe7323a7 WIP C1: hand-over to cloud` on `claude/plan4c-c1`.
+
+### Done (per rework-1.md)
+
+- Blocker 1: `agents::banks::change_group_claim(world, group, nation, delta)` changes the claim and
+  calls `bond_evidence::record_deposit`; pay-in, take-out (`national_credibility.rs`) and set-off
+  (`bank_npc.rs`) all use it; `BankState::change_claim` is private. Test
+  `credibility_custody::deposit_evidence_reconciles_with_group_claims` steps into year 2 and checks
+  DEPOSITS closing = opening + issued - redeemed with row 7 = 0, and CUSTODY closing = national
+  custody (last four quarters, the office keeps four).
+- Finding 2: `FiscalYearEndSystem` removed; `fiscal_year::snapshot_year_end(ctx)` is called at the
+  end of `pipeline::finish_turn` (after company tax, refunds, arrears; before `turn_opening::reset`),
+  so still before the new year's mint. Group claim columns are synced there too (the GroupSystem
+  sync block is gone). Plan EN/KO updated (lead decision mark). Tests
+  `credibility_state::a_week_51_refund_that_empties_the_wallet_is_a_deficit_year` and
+  `week_51_arrears_that_refill_the_wallet_make_a_sound_year` compare the wallet with a twin run
+  (the journal of a quarter's last week is archived at turn end, so records cannot be read there).
+- Finding 3: tests rewritten to drive `CreditSystem` (`served_interest`), `term::lose`,
+  `PrivateBankSystem`, `CurrencySystem` and the mint's `StandardCoinChanged`; `set_deposit` keeps
+  `national_custody` whole; `assert_full_reserve` added in the custody tests.
+- Finding 4: `claims_at` returns `Option<i64>` (checked sum); `validate_custody` uses it;
+  `Credibility::valid` checks standard fineness, trust 1..=1000, quality > 0, debt ratio permille
+  and all non-negative fields; `WorldState::read_sections` fills empty claim columns
+  (`restore_claim_columns`), and any other length is refused.
+- Finding 5: `standard_coin` replaces when `value > value(current) + margin`. Value 50 stays draft.
+- Finding 6: take-out refuses a group whose node is on another continent than the nation; test
+  `a_claim_on_another_continent_stays_put`.
+- Question 1: no capital move on set-off. Reason: set-off coins leave NationalCustody, not the
+  Facility/Merchant purse; moving `facility_start` without cash would make phantom taxable profit;
+  this matches `close_npc_loan` and `seize_merchant_cargo`.
+- Item 7: set-off (merchant row + interest; claim at another nation untouched), netting at
+  principal, S2 minimum-share and lowest-issuer tie on a two-nation continent (`TwoNations` test
+  map in `tests/common/credibility.rs`), margin, config range refusals, save refusals (bank 9
+  spoils, credibility 12 spoils, hoard).
+- Item 8: `tests/credibility_properties.rs` with `fes_core::DetRandom`: full reserve, conservation
+  and claim soundness each turn with random shares; custody move bounds; entrusted share and
+  player cap; spread and relief monotone; quality/trust/premium ranges; `update_rates` never
+  panics; save/load round trip with claims, drained and hoarded.
+
+### Test state
+
+`cargo check -p fes-sim --all-features --tests -j 4`: no warnings. `cargo fmt --all --check`: clean.
+Last local run:
+`cargo nextest run -p fes-sim --all-features --test integration --build-jobs 4 --no-fail-fast -E "test(/^credibility_/) | test(/coinage_ledger::/) | test(/private_banks_wallet::/)"`
+→ `Summary [  30.212s] 120 tests run: 120 passed, 1215 skipped`.
+All under `CARGO_TARGET_DIR=D:/FES-work/plan4c-target` and the lock script
+`D:/FES-work/plan4c-c1-scripts/locked.sh`.
+
+### Left
+
+- Mutation checks for finding 3 (remove each covered production line, the named test must fail):
+  not done. One was started (blank `record_deposit` in `change_group_claim` →
+  `deposit_evidence_reconciles_with_group_claims`) and stopped before it ran; the source is restored.
+- The `## Rework 1` section with commit hashes and the line `END OF REPORT R1` (this hand-over
+  section covers its content; hashes: `fe7323a7`).
+- FOR THE CLOUD (not run here): workspace clippy `-D warnings`; the default suite; neighbours of
+  touched files: `private_banks*`, `systems_*` (the system list lost `economy.fiscal_year_end`:
+  any test listing system ids may change), `pipeline`/`world_*`, `old_save`, `serde_roundtrip`,
+  `save_load_run`, `replay`, `web_fixtures`, `build`, `coin_conservation`, `coinage*`. Recorded
+  hashes after year 1 may move (claims now post to deposit evidence; snapshot moved to
+  `finish_turn`).
+
+HANDED OVER

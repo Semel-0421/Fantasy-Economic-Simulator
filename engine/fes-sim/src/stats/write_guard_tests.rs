@@ -12,6 +12,8 @@ const CASH_FIELDS: &[&str] = &[
     "facility_cash",
     "group_cash",
     "bank_reserve",
+    "fund",
+    "crown",
 ];
 
 fn after_index(text: &str) -> Option<&str> {
@@ -113,6 +115,10 @@ fn allowed(path: &str, line: &str) -> bool {
                 | "balance.cash += convert(amount, rates.continent(merchants.home[a]), group);"
                 | "out[bank as usize].cash += coins;"
         ),
+        // Not coins: the fund a holding of units belongs to, and the crown's stock of pieces.
+        "agents/private_banks/fund.rs" => line == "units.fund.push(fund as i32);",
+        "agents/share_capital/companies.rs" => line == "held.fund.push(fund as i32);",
+        "economy/treasure.rs" => line == "t.crown = vec![0; k * nations];",
         _ => false,
     }
 }

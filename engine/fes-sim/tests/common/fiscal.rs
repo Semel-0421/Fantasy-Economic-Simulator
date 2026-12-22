@@ -1,0 +1,141 @@
+//! Fiscal test helpers for Plan 4c package C1b (`tests/fiscal_*.rs`). The test's own account is
+//! the player's purse on the nation's continent: what a set-up puts into a wallet or takes out
+//! of it goes through journal transfers with that account.
+use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
+use fes_sim::agents::{BankState, BondTable, PurseState};
+use fes_sim::economy::fiscal::Fiscal;
+use fes_sim::economy::HouseholdCash;
+use fes_sim::stats::{transfer, Account, Record, TransferKind};
+use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::Simulation;
+
+pub fn fiscal(sim: &Simulation) -> &Fiscal {
+    sim.world().get::<Fiscal>()
+}
+
+pub fn fiscal_mut(sim: &mut Simulation) -> &mut Fiscal {
+    sim.context_mut().world.get_mut::<Fiscal>()
+}
+
+pub fn wallet(nation: usize) -> Account {
+    Account::BankReserve(nation as i32)
+}
+
+/// The test's own account for `nation`.
+pub fn own_account(sim: &Simulation, nation: usize) -> Account {
+    Account::Player(sim.world().get::<PurseState>().continent_of(nation))
+}
+
+/// Moves `coins` from the households of `nation` to the test's own account.
+pub fn fund_own_account(sim: &mut Simulation, nation: usize, coins: i64) {
+    let own = own_account(sim, nation);
+    let nodes = sim.world().get::<PurseState>().nation_nodes[nation].clone();
+    let mut left = coins;
+    for node in nodes {
+        let world = &mut sim.context_mut().world;
+        let held = world.get::<HouseholdCash>().cash[node as usize].max(0);
+        left -= transfer(
+            world,
+            Account::Households(node),
+            own,
+            left.min(held),
+            TransferKind::Transfer,
+        );
+    }
+    assert_eq!(left, 0, "the households of nation {nation} hold {coins}");
+}
+
+/// Sets `Fiscal::expected` of `nation`.
+pub fn give_expected(sim: &mut Simulation, nation: usize, expected: i64) {
+    fiscal_mut(sim).expected[nation] = expected;
+}
+
+pub fn fund_of(sim: &Simulation, nation: usize) -> i64 {
+    fiscal(sim).fund[nation]
+}
+
+pub fn crown_of(sim: &Simulation, nation: usize) -> i64 {
+    fiscal(sim).crown[nation]
+}
+
+pub fn wallet_of(sim: &Simulation, nation: usize) -> i64 {
+    sim.world().get::<BankState>().reserve[nation]
+}
+
+/// Moves the whole wallet to the test's own account; the coins moved.
+pub fn drain_wallet(sim: &mut Simulation, nation: usize) -> i64 {
+    let held = wallet_of(sim, nation).max(0);
+    take_from_wallet(sim, nation, held)
+}
+
+/// Moves `coins` of the wallet to the test's own account.
+pub fn take_from_wallet(sim: &mut Simulation, nation: usize, coins: i64) -> i64 {
+    let own = own_account(sim, nation);
+    let world = &mut sim.context_mut().world;
+    let moved = transfer(world, wallet(nation), own, coins, TransferKind::Transfer);
+    assert_eq!(moved, coins, "the wallet holds {coins}");
+    moved
+}
+
+/// Pays `coins` into the wallet from the test's own account under `kind`, funding the account
+/// from the nation's households when it is short.
+pub fn pay_wallet(sim: &mut Simulation, nation: usize, coins: i64, kind: TransferKind) {
+    let own = own_account(sim, nation);
+    let held = own.spendable(sim.world()).unwrap_or(0);
+    if held < coins {
+        fund_own_account(sim, nation, coins - held);
+    }
+    let world = &mut sim.context_mut().world;
+    assert_eq!(transfer(world, own, wallet(nation), coins, kind), coins);
+}
+
+/// A journal transfer from the test's own account to the wallet, `TransferKind::Tax`.
+pub fn pay_tax(sim: &mut Simulation, nation: usize, coins: i64) {
+    pay_wallet(sim, nation, coins, TransferKind::Tax);
+}
+
+/// `BondTable::add(!nation, holder, face)`.
+pub fn add_state_bond(sim: &mut Simulation, nation: usize, holder: i32, face: i64) {
+    let bonds = sim.context_mut().world.get_mut::<BondTable>();
+    bonds.add(!(nation as i32), holder, face);
+}
+
+/// A state bond of `nation` held by the player, who sells nothing by himself.
+pub fn add_player_state_bond(sim: &mut Simulation, nation: usize, face: i64) {
+    add_state_bond(sim, nation, BOND_PLAYER_HOLDER, face);
+}
+
+/// The nation's state rows in row order.
+pub fn state_row_indices(sim: &Simulation, nation: usize) -> Vec<usize> {
+    let bonds = sim.world().get::<BondTable>();
+    (0..bonds.count())
+        .filter(|&r| bonds.issuer[r] == !(nation as i32))
+        .collect()
+}
+
+/// The nation's wallet above its target, as the world stands.
+pub fn excess_of(sim: &Simulation, nation: usize) -> i64 {
+    let s = &sim.context().services;
+    fes_sim::agents::money_ledger::state_excess(
+        sim.world(),
+        s.get::<NodeTable>(),
+        s.get::<NodeBanks>(),
+        &s.database.config,
+        nation as i32,
+    )
+}
+
+/// The records of the turn just run: from the live journal, or at a quarter's end from the
+/// archived period.
+pub fn turn_records(sim: &Simulation) -> Vec<Record> {
+    let turn = sim.turn() - 1;
+    let of_turn = |records: &[Record]| -> Vec<Record> {
+        records.iter().filter(|r| r.turn == turn).copied().collect()
+    };
+    if turn % 13 != 12 {
+        return of_turn(sim.world().journal.records());
+    }
+    let period = sim.world().journal_archive.read_period(turn);
+    let period = period.expect("readable").expect("a closed quarter");
+    of_turn(period.journal.records())
+}

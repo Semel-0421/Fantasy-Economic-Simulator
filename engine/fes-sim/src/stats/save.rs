@@ -904,6 +904,8 @@ wire_enum!(Account {
     12 => ContractEscrow(id), 13 => CompanyTaxHold(id), 14 => RelocationCash(id),
     15 => NationalCustody(id), 16 => BankVault(id), 17 => BankTerm(id), 18 => BankFund(id),
     19 => BankGuarantee(id), 20 => PostalTransit(id),
+    // 21 and 22 are kept for the hoards of Plan 4c.
+    23 => DebtFund(id), 24 => CrownPurse(id),
 });
 wire_enum!(Scope { 0 => World, 1 => Continent(id), 2 => Nation(id), 3 => Region(id) });
 wire_enum!(Sector { 0 => S2, 1 => S11, 2 => S12, 3 => S13, 4 => S14, 5 => S15 });

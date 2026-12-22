@@ -7,6 +7,7 @@ use crate::agents::{
     AgentTable, BankState, BillRoom, ContractTable, CustodyTable, FacilityTable, GroupTable,
     MoneyOrders, NobleState, PlayerState, PrivateBanks, PurseState, RequestBoard, VentureTable,
 };
+use crate::economy::fiscal::Fiscal;
 use crate::economy::HouseholdCash;
 use crate::world::WorldState;
 
@@ -42,6 +43,10 @@ pub enum Account {
     BankGuarantee(i32),
     /// Money orders on their way.
     PostalTransit(i32),
+    /// Coins a nation has set aside for bond service (Plan 4c package C1b, A4).
+    DebtFund(i32),
+    /// Income of the crown's assets: the privy purse beside the state's wallet (8a).
+    CrownPurse(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -99,7 +104,11 @@ impl Account {
             | Self::BankFund(_)
             | Self::BankGuarantee(_)
             | Self::PostalTransit(_) => Sector::S12,
-            Self::BankReserve(_) | Self::Genesis | Self::CompanyTaxHold(_) => Sector::S13,
+            Self::BankReserve(_)
+            | Self::Genesis
+            | Self::CompanyTaxHold(_)
+            | Self::DebtFund(_)
+            | Self::CrownPurse(_) => Sector::S13,
             Self::Households(_) | Self::Noble(_) | Self::Player(_) => Sector::S14,
             Self::Float(_) => Sector::S11,
         }
@@ -122,9 +131,10 @@ impl Account {
             Self::Venture(id) => world.get::<VentureTable>().port[id as usize],
             Self::Player(continent) => world.account_continent_node(continent),
             Self::InternationalReserve(continent) => world.account_international_bank(continent),
-            Self::BankReserve(nation) | Self::NationalCustody(nation) => {
-                world.account_nation_node(nation)
-            }
+            Self::BankReserve(nation)
+            | Self::NationalCustody(nation)
+            | Self::DebtFund(nation)
+            | Self::CrownPurse(nation) => world.account_nation_node(nation),
             Self::CompanyTaxHold(_) => {
                 let (_, nation) = self
                     .company_tax_hold_owner(world)
@@ -236,6 +246,16 @@ impl Account {
             .filter(|&(_, coins)| coins != 0)
     }
 
+    /// The debt service funds and the crown purses that are not 0.
+    pub(crate) fn fiscal_balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
+        let fiscal = world.try_get::<Fiscal>();
+        let fund = fiscal.map_or(&[][..], |f| &f.fund);
+        let crown = fiscal.map_or(&[][..], |f| &f.crown);
+        indexed(fund, Self::DebtFund)
+            .chain(indexed(crown, Self::CrownPurse))
+            .filter(|&(_, coins)| coins != 0)
+    }
+
     /// Enumerate real currency holders, including household cash awaiting settlement.
     pub fn balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
         let households = world.get::<HouseholdCash>();
@@ -272,6 +292,7 @@ impl Account {
             .chain(crate::agents::order_system::reserved_balances(world))
             .chain(indexed(&bank.reserve, Self::BankReserve))
             .chain(indexed(&bank.national_custody, Self::NationalCustody))
+            .chain(Self::fiscal_balances(world))
             .chain(
                 indexed(
                     world.try_get::<CustodyTable>().map_or(&[], |t| &t.vault),

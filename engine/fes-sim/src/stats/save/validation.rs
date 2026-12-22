@@ -2,6 +2,7 @@ use super::*;
 use crate::agents::requests::{poster_for_request_id, request_id, Poster};
 use crate::agents::{AgentTable, BankState, ContractTable, PrivateBanks, PurseState, VentureTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
+use crate::economy::fiscal::Fiscal;
 use crate::economy::HouseholdCash;
 
 pub(super) fn in_range(id: i32, count: usize) -> bool {
@@ -42,6 +43,9 @@ pub(super) fn validate(
         Account::Player(id) | Account::InternationalReserve(id) => in_range(id, currencies),
         Account::Float(id) => in_range(id, purses),
         Account::BankReserve(id) | Account::NationalCustody(id) => in_range(id, banks),
+        Account::DebtFund(id) | Account::CrownPurse(id) => world
+            .try_get::<Fiscal>()
+            .is_some_and(|fiscal| in_range(id, fiscal.nation_count())),
         Account::BankVault(id) | Account::BankTerm(id) | Account::BankFund(id) => world
             .try_get::<PrivateBanks>()
             .is_some_and(|banks| banks.nation_of(id) >= 0),

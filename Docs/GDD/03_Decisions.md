@@ -372,6 +372,11 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-152 Public game title and introduction
+- Date: 2026-12-22
+- Decision: [Confirmed, user] **Why Save the World When You Can Buy It?** / **세상을 살 수 있는데 굳이 구해야 할까?**. Internal name stays Fantasy Economic Simulator (FES).
+- Use the [English pitch](09_Title_and_Pitch.md) and [Korean pitch](09_Title_and_Pitch.ko.md) for the exact subtitles, introductions and review criteria. Preserve the choice to remain a traveling merchant (DEC-063).
+
 ### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
 - Date: 2026-12-08
 - Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).

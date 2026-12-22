@@ -14,6 +14,7 @@ updated: 2026-11-01
 ## At a glance
 | Item | Value |
 |---|---|
+| Public title (DEC-152) | [Why Save the World When You Can Buy It?](09_Title_and_Pitch.md) · [세상을 살 수 있는데 굳이 구해야 할까?](09_Title_and_Pitch.ko.md) |
 | Pitch | A peddler in one kingdom grows into a five-continent trading power; lower tiers automate as the business scales |
 | Genre | Turn-based economic simulation |
 | Visual style | 2D pixel art |

@@ -51,6 +51,8 @@ When planning, implementing, testing or reviewing work within your role, read an
 
 Project rules take precedence over skill examples. Existing approval and test limits still apply. If a skill is unavailable, report the gap and continue the work that can be done without it.
 
+For work affecting the public title, introduction or gameplay described there, use [DEC-152](../GDD/09_Title_and_Pitch.md) to plan and review the change. Keep FES as the internal name. Report any gap between the copy and the target build.
+
 ### FES promotion on X and YouTube
 
 Codex and Claude Code automatically read and apply the relevant installed skills for FES promotion. Combine them when tasks overlap. Keep user reviews in Korean and public material in natural English for English-speaking players.

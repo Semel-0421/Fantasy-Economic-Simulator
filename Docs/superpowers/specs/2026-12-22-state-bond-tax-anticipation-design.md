@@ -77,3 +77,11 @@ The user chose the privy-purse form, after the historical cases (the Ottoman inn
 - **Until the rules of character exist (lead's proposal):** each week the purse gives the wallet, as a recorded free grant, what the wallet is short of its target, as far as the purse reaches.
 - Coins from metal and treasure sold stay plain wallet money (**[User 12-13d]**, unchanged; the user did not reopen it).
 - To check when the plan is built: whether new coins reach the economy through the metal's seller (then only the mint's profit is crown income) or enter the wallet whole; the purse must not hold back the money growth of the fixed rule.
+
+### 8b. Mining right to the state, minting right to the crown **[User 12-23]**
+
+"The mining right belongs to the state, the minting right to the crown. This fits the modern age, when capitalism is at its height, better; and it is a fantasy world." History is a reference here, not a binding model.
+
+- **State:** the fee of a mining right is tax (A2). The wallet pre-empts coin metal from the mines, holds the bullion and sells it in an emergency (4m P1, 4c X3a: unchanged). Coins from metal sold are wallet money (**[User 12-13d]**, unchanged).
+- **Crown:** the mint. The wallet hands bullion to the mint; the new coins pay the wallet the metal's cost, and the mint's profit (new coins less that cost) goes to the privy purse.
+- **Lead's calls, to be corrected by the user if wrong:** the court's treasure is bought from the purse, so coins from treasure sold return to the purse (money returns to the account that paid). While a nation is behind on its debt, the purse's grant covers the wallet's shortfall to its target plus the arrears. The court's budget is a share of the purse, and the court buys nothing while the wallet is under its target.

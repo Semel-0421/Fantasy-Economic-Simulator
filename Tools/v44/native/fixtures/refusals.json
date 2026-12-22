@@ -1,0 +1,33 @@
+{
+  "envelope": {"id":20,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":10,"ok":false,
+    "error":{"code":"no_demand","args":{"room":0},"text":"No funded buyer is bidding for this good here."}},
+  "errors": {
+    "not_arrived":          {"code":"not_arrived","args":{},"text":"The player has not arrived."},
+    "invalid_quantity":     {"code":"invalid_quantity","args":{},"text":"Quantity must be positive."},
+    "not_traded_here":      {"code":"not_traded_here","args":{},"text":"This market does not trade that good."},
+    "travelling":           {"code":"travelling","args":{},"text":"Cannot trade while travelling."},
+    "no_licence":           {"code":"no_licence","args":{},"text":"Selling this good here needs this nation's license."},
+    "cart_full":            {"code":"cart_full","args":{},"text":"Nothing can be bought: no stock, room or cash."},
+    "no_funds":             {"code":"no_funds","args":{},"text":"Not enough cash."},
+    "no_stock":             {"code":"no_stock","args":{},"text":"The cart holds none of this good."},
+    "no_bidder":            {"code":"no_bidder","args":{},"text":"No funded buyer is bidding for this good here."},
+    "no_demand":            {"code":"no_demand","args":{"room":0},"text":"No funded buyer is bidding for this good here."},
+    "cancel_instead":       {"code":"cancel_instead","args":{},"text":"This cargo was bought this turn: cancel the purchase instead."},
+    "scenario_unsupported": {"code":"scenario_unsupported","args":{},"text":"Scenarios trade through the weekly queue."},
+    "week_not_open":        {"code":"week_not_open","args":{},"text":"The week is not open for trading."},
+    "queue_not_empty":      {"code":"queue_not_empty","args":{},"text":"Queued commands must run with the week first."},
+    "not_immediate":        {"code":"not_immediate","args":{},"text":"This command runs with the week, not immediately."},
+    "request_conflict":     {"code":"request_conflict","args":{},"text":"This request id was used for another command."},
+    "receipt_not_found":    {"code":"receipt_not_found","args":{},"text":"Unknown receipt."},
+    "receipt_expired":      {"code":"receipt_expired","args":{},"text":"This purchase can no longer be cancelled."},
+    "receipt_not_in_cart":  {"code":"receipt_not_in_cart","args":{},"text":"The whole purchase must be in the cart."},
+    "remote_node":          {"code":"remote_node","args":{},"text":"The purchase was made elsewhere."},
+    "not_travelling":       {"code":"not_travelling","args":{},"text":"The player is not on the road."},
+    "carrying_goods":       {"code":"carrying_goods","args":{},"text":"A trip with goods to sell does not wait."},
+    "week_spent":           {"code":"week_spent","args":{},"text":"This week's travel is already decided."},
+    "needs_company":        {"code":"needs_company","args":{},"text":"The national bank serves only a company."},
+    "not_offered":          {"code":"not_offered","args":{},"text":"The banks do not offer this service."},
+    "other":                {"code":"other","args":{},"text":"Unknown good."},
+    "old_save":             {"code":"old_save","args":{},"text":"This save was made by an older version and cannot be opened."}
+  }
+}

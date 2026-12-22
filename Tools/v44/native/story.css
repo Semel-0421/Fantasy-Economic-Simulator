@@ -1,0 +1,20 @@
+#desk .storyDesk {
+  position:absolute;inset:0;display:grid;padding:38px 54px;
+  background:linear-gradient(#24162c66,#24162c88),url(art/shop.png) center/cover
+}
+#desk .storyDesk > section.paper {
+  position:static;width:auto;height:auto;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+  gap:18px;padding:28px 40px;word-break:keep-all;font:23px/1.32 pixel;min-height:0
+}
+#desk .storyDesk :is(h2,h3,p) {margin:0 0 12px}
+#desk .storyDesk :is(h3,strong,small) {color:#18574e}
+#desk .storyCards,#desk .storyPages {display:grid;grid-template-columns:repeat(3,1fr);gap:25px;min-height:0}
+#desk .storyCards article {display:flex;flex-direction:column;border-block:2px solid #ad8059;padding:25px 12px}
+#desk .storyCards p:first-of-type {flex:1}
+#desk .storyPages {grid-template-columns:1fr 1fr}
+#desk .storyPages > div {overflow:auto;padding:12px 20px 0 0;border-top:2px solid #ad8059}
+#desk .storyPages article {padding:15px;background:#9b63321c;margin-block:15px}
+#desk .storyPages dl {display:grid;grid-template-columns:1fr 1fr;margin:0 0 18px}
+#desk .storyPages dd {text-align:right;margin:0}
+#desk .storyPages :is(dt,dd):nth-last-child(-n+2) {color:#18574e;border-top:2px solid #ad8059}
+#desk .storyDesk .storyActions {display:flex;justify-content:space-between}

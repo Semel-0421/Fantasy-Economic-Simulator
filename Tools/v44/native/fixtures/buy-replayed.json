@@ -1,0 +1,5 @@
+{"id":11,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":9,"ok":true,"value":{
+  "outcome":{"receipt":17,"replayed":true,"eventsExpired":true,"events":[]},
+  "view":{"week":27,"balance":440,"node":4,"city":"Aurelia Village 1-1-1",
+    "goods":[{"good":5,"name":"produce_mid","price":6,"stock":40,"holding":13}]}
+}}

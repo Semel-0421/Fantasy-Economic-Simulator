@@ -1,0 +1,160 @@
+use fes_sim::{
+    SimContext,
+    agents::{
+        asset_prices::land_price,
+        banks::AuctionTable,
+        facilities::FacilityTable,
+        groups::GroupTable,
+        land::LandState,
+        licenses::{TRADE_LICENSE_INTERCONTINENTAL, TRADE_LICENSE_INTERNATIONAL},
+        ship::PlayerShip,
+    },
+    commands::{
+        facility::player_company,
+        licenses::license_player_price,
+        support::{needs_license, nodes, player, player_nation_node, port_check},
+        travel::find_route,
+    },
+    views,
+    world::{NodeBanks, RoadState, RouteTable, roads::MAX_CONDITION},
+};
+use serde_json::{Value, json};
+
+fn option(label: impl Into<String>, args: Value) -> Value {
+    json!({"label":label.into(),"args":args})
+}
+fn single(enabled: bool, label: String) -> Vec<Value> {
+    enabled
+        .then(|| option(label, json!({})))
+        .into_iter()
+        .collect()
+}
+
+pub fn actions(ctx: &SimContext) -> Vec<Value> {
+    let db = &ctx.services.database;
+    let config = &db.config;
+    let n = nodes(ctx);
+    let banks = ctx.services.get::<NodeBanks>();
+    let here = player(ctx).node;
+    let nation = player_nation_node(ctx);
+    let company = player_company(ctx.world.get::<GroupTable>());
+    let land = ctx.world.get::<LandState>();
+    let price = land_price(&ctx.world, n, config, here as usize);
+    let held = land.player_plots[here as usize];
+    let free = land.free(here as usize);
+    let plot = format!("한 필지 {price} 코인 · 보유 {held}필지 · 잔여 {free}필지");
+    let ship = ctx.world.get::<PlayerShip>();
+    let port = port_check(ctx).is_none();
+    let resale = config.ship_resale_share.mul_int(config.ship_price);
+    let issue = nation >= 0
+        && (!n.absorbed()
+            || n.is_seat(here)
+            || fes_sim::scenario::rules::licences_anywhere(&ctx.services));
+    let mut trade = Vec::new();
+    if issue {
+        for (kind, name, cost) in [
+            (
+                TRADE_LICENSE_INTERNATIONAL,
+                "국가 간",
+                config.international_license_price,
+            ),
+            (
+                TRADE_LICENSE_INTERCONTINENTAL,
+                "대륙 간",
+                config.intercontinental_license_price,
+            ),
+        ] {
+            trade.push(option(
+                format!("{name} · {cost} 코인"),
+                json!({"kind":kind}),
+            ));
+        }
+    }
+    let mut licenses = Vec::new();
+    let mut lobby = Vec::new();
+    let mut policy_options = |policy: i32, base_good: i32, name: &str| {
+        if company >= 0 && nation >= 0 {
+            for direction in [1, -1] {
+                let change = match (policy, direction) {
+                    (2, 1) => "추가",
+                    (2, _) => "해제",
+                    (_, 1) => "확대",
+                    _ => "축소",
+                };
+                lobby.push(option(format!("{name} {change}"),json!({"nation":nation,"policy":policy,"direction":direction,"base_good":base_good})));
+            }
+        }
+    };
+    for (policy, name) in [(0, "통행료"), (1, "면허 가격"), (3, "화폐 발행량")] {
+        policy_options(policy, -1, name);
+    }
+    for base in 0..db.base_good_count() as i32 {
+        let good = base * 4;
+        let key = db.goods[good as usize].key();
+        let name = key.split('@').next().unwrap_or_default();
+        policy_options(2, base, &format!("면허 대상 {name}"));
+        if issue && needs_license(&ctx.world, n, banks, good, here) {
+            let cost = license_player_price(&ctx.world, db, n, banks, base, nation, ctx.turn());
+            licenses.push(option(
+                format!("품목 {name} · {cost} 코인"),
+                json!({"good":good}),
+            ));
+        }
+    }
+    let mut roads = Vec::new();
+    let routes = ctx.services.get::<RouteTable>();
+    let state = ctx.world.get::<RoadState>();
+    for r in views::map(ctx)
+        .routes
+        .iter()
+        .filter(|r| r.from == here && r.terrain < 2)
+    {
+        let Ok(i) = usize::try_from(find_route(routes, here, r.to)) else {
+            continue;
+        };
+        if state.build_done_turn[i] < 0 && state.condition[i] != MAX_CONDITION {
+            let cost = config.road_build_cost_per_turn * i64::from(routes.travel_turns[i]);
+            roads.push(option(
+                format!("{} 방면 · {cost} 코인", n.name_of(r.to)),
+                json!({"destination":r.to}),
+            ));
+        }
+    }
+    let auctions = ctx.world.get::<AuctionTable>();
+    let sites = ctx.world.get::<FacilityTable>();
+    let mut bids = Vec::new();
+    for i in 0..auctions.count() {
+        let facility = auctions.facility[i];
+        if sites.node[facility as usize] == here {
+            let minimum = auctions.reserve_price[i].max(auctions.player_bid[i].saturating_add(1));
+            bids.push(option(
+                format!(
+                    "시설 #{facility} · 최소 {minimum} 코인 · 내 입찰 {} 코인",
+                    auctions.player_bid[i].max(0)
+                ),
+                json!({"facility":facility}),
+            ));
+        }
+    }
+    let mut disclosure = Vec::new();
+    if company >= 0 {
+        for (method, label) in [
+            ("FinancingAsOperating", "재무 활동을 영업 활동으로"),
+            ("InsuranceReserve", "보험 준비금"),
+        ] {
+            disclosure.push(option(label, json!({"group":company,"method":method})));
+        }
+    }
+    vec![
+        json!({"op":"BuyPlot","title":"토지 매입","note":plot,"options":single(free>0,format!("한 필지 매입 · {price} 코인"))}),
+        json!({"op":"SellPlot","title":"토지 매각","note":plot,"options":single(held>0,format!("한 필지 매각 · {price} 코인"))}),
+        json!({"op":"BuyLicense","title":"품목 면허 구입","note":"면허 발급지에서 현지 규제 품목의 면허를 1년간 취득하거나 갱신합니다.","options":licenses}),
+        json!({"op":"BuyTradeLicense","title":"무역 면허 구입","note":"면허 발급지에서 국외 운송 면허를 1년간 취득하거나 갱신합니다.","options":trade}),
+        json!({"op":"BuyShip","title":"선박 구입","note":"항구에서 한 척만 보유할 수 있습니다. 압류선은 가격이 다를 수 있습니다.","options":single(port&&!ship.owned,format!("선박 정가 · {} 코인",config.ship_price))}),
+        json!({"op":"SellShip","title":"선박 매각","note":"선박이 정박한 항구에서 매각합니다.","options":single(port&&ship.available_at(here),format!("선박 매각 · {resale} 코인"))}),
+        json!({"op":"Lobby","title":"정책 로비","note":"회사 설립 후 현지 정부에 정책 변경을 요청합니다. 비용을 지불해도 변경이 보장되지 않습니다.","options":lobby,"input":{"key":"amount","label":"로비 비용(코인)","min":1}}),
+        json!({"op":"BuildRoad","title":"도로 포장","note":format!("인접한 육로를 포장합니다. 공사 기간은 {}주입니다.",config.road_build_weeks),"options":roads}),
+        json!({"op":"Bid","title":"경매 입찰","note":"현지 압류 시설에 입찰합니다. 기존 입찰액보다 높은 금액을 입력하세요.","options":bids,"input":{"key":"amount","label":"입찰액(코인)","min":1}}),
+        json!({"op":"SetDisclosure","title":"공시 조정","note":"회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0을 입력하면 해제합니다.","options":disclosure,"input":{"key":"amount","label":"조정액(코인)","min":0}}),
+    ]
+}

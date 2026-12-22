@@ -1,0 +1,39 @@
+#personBadge[data-place=shop]{display:none}
+:is(#stage,.stageCopy)[data-view=shop]::before{
+ content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+ padding:0 500px;image-rendering:pixelated;
+ background:var(--sample34,none) 610px 170px/82px 82px no-repeat,
+ var(--counter34,url(art/shop.png)) center -37px/1200px 400px no-repeat padding-box content-box,
+ var(--counter34,url(art/shop.png)) left -37px/2000px 400px no-repeat padding-box padding-box,
+ repeating-linear-gradient(0deg,#482026,#653627 45px,#2b1820 48px,#865037 50px);
+}
+:is(#stage,.stageCopy)[data-view=shop]::after{
+ content:"";position:absolute;inset:0 0 0 auto;width:500px;z-index:1;pointer-events:none;
+ background:var(--counter34,url(art/shop.png)) right -37px/2000px 400px no-repeat;box-shadow:none;
+}
+body:has(:is(#stage,.stageCopy)[data-view=shop]) #pagesLimit25{left:calc(50% - min(20.8vw,37vh))}
+:is(#stage,.stageCopy)[data-view=shop] .marketBook{
+ top:auto;bottom:50px;padding:0 20px;height:auto;min-height:354px;
+ grid-template-columns:555px 1fr;gap:24px
+}
+:is(#stage,.stageCopy) .marketBook>section{padding:0 8px;min-width:0}
+:is(#stage,.stageCopy) .marketBook>section+section{padding-left:26px}
+:is(#stage,.stageCopy) .marketBook h2{height:41px;font-size:27px}
+:is(#stage,.stageCopy) .marketBook h2 img{width:39px;height:39px}
+:is(#stage,.stageCopy) .marketBook .tabs{margin:3px 0 5px}
+:is(#stage,.stageCopy) .marketBook .tabs small{margin:0 0 0 auto;font-size:18px;white-space:nowrap}
+:is(#stage,.stageCopy) .marketBook .items{margin:0;height:auto}
+:is(#stage,.stageCopy) .marketBook .items .entry{height:70px}
+:is(#stage,.stageCopy) .marketBook .ticket{margin:2px 0;height:65px}
+:is(#stage,.stageCopy) .marketBook .ticket img{width:57px;height:57px}
+:is(#stage,.stageCopy) .marketBook .detail{height:34px;min-height:0;margin:0}
+:is(#stage,.stageCopy)[data-view=shop] .marketBook .detail:has(button){min-height:46px}
+:is(#stage,.stageCopy) .marketBook .detail.gain{height:41px}
+:is(#stage,.stageCopy) .marketBook .bottom{position:static;margin:6px 0 0;justify-content:center}
+:is(#stage,.stageCopy) .marketBook .tabs button{padding-inline:3px;white-space:nowrap;flex:none;width:70px}
+
+
+
+
+
+.consign34{--counter34:url(art/consign.png)}

@@ -1,0 +1,4 @@
+{"id":18,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":10,"ok":true,"value":{"knownQuotes":[
+  {"node":3,"currency":0,"seenWeek":24,"weeksAgo":3,"prices":[{"good":1,"price":11},{"good":5,"price":7},{"good":21,"price":13}]},
+  {"node":4,"currency":0,"seenWeek":27,"weeksAgo":0,"prices":[{"good":1,"price":10},{"good":5,"price":6}]}
+]}}

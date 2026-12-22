@@ -1,0 +1,28 @@
+[package]
+name = "fes-v44-shell"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = "2"
+fes-sim = { path = "../../../engine/fes-sim", features = ["scenario"] }
+fes-data = { path = "../../../engine/fes-data" }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+
+[profile.dev.package.fes-sim]
+opt-level = 2
+
+[profile.dev.package.fes-core]
+opt-level = 2
+
+[build-dependencies]
+tauri-build = "2"

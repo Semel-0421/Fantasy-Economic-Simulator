@@ -1,0 +1,80 @@
+function createJourney({stage,atlas,button,icon,label,number,byId}){
+  let page=0, chosen=null
+  const site=(v,id)=>atlas.place(v.atlas.nodes.find(n=>n.id===id)?.name ?? '위치 미확인')
+  const line=(title,value)=>`<dt>${title}</dt><dd>${value}</dd>`
+  const grade=['하급','중급','상급','최상급']
+  function deadline(v,r){
+    if(r.deadline<v.week) return '<p class="urgent">기한 경과 · 계약 정산 대기 중</p>'
+    if(r.deadline===v.week) return '<p class="urgent">이번 주 마감 · 납품하지 못하면 보증금을 잃을 수 있습니다.</p>'
+    return ''
+  }
+  function contract(v,r){
+    return `<h3>${label(r)} · ${number(r.qty)}개</h3><dl>
+      ${line('납품처',atlas.place(r.city))}${line('개당 보수',number(r.reward)+' 코인')}
+      ${line('보증금',number(r.bond)+' 코인')}${line('납품 기한',r.deadline+'주차까지')}</dl>
+      ${deadline(v,r)}
+      <p>기한 안에 납품처에서 계약 수량을 모두 갖추면 주간 처리 때 자동 납품을 시도합니다.</p>`
+  }
+  function board(v,focus){
+    const {lot,requests}=v.board
+    const last=Math.max(0,Math.ceil(requests.length/5)-1)
+    page=Math.max(0,Math.min(last,page))
+    const rows=requests.slice(page*5,page*5+5)
+    const r=rows.find(x=>x.id===chosen)??rows[0]
+    chosen=r?.id
+    const locked=lot || v.journey.active
+    stage.innerHTML=`<section class="paper listings"><h2>${icon('ledger')} 납품 의뢰</h2>
+      <div class="columns"><span>상품</span><span>잔여량</span><span>개당 보수</span><span>마감</span></div>
+      <div class="goodsList">${rows.map(q=>`<button class="columns" id="rq${q.id}" data-request="${q.id}" aria-pressed="${r===q}">
+      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${number(q.reward)}</span><span>${q.deadline}주</span></button>`).join('')||'<p>현재 조회할 수 있는 의뢰가 없습니다.</p>'}</div>
+      <div class="pagination">${button('boardPrev','이전',!page)} ${page+1} / ${last+1} ${button('boardNext','다음',page===last)}</div></section>
+      <section class="paper orderDesk"><h2>${lot?'진행 중인 계약':'의뢰 조건'}</h2>
+      ${lot?contract(v,lot)+`<p>수레 보유량 · ${v.goods.find(g=>g.good===lot.good)?.holding??'미확인'}</p>
+        <p>이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.</p>`:
+        r?`<h3>${label(r)} · 의뢰 ${r.id}</h3><dl>
+        ${line('의뢰인',r.posterKind?'정착지':'시설')}${line('납품처',atlas.place(r.city))}
+        ${line('거리',r.turnsAway+'주')}${line('최소 등급',grade[r.minGrade]??'미확인')}
+        ${line('개당 보수',number(r.reward)+' 코인')}${line('마감',r.deadline+'주차')}</dl>
+        ${deadline(v,r)}${locked?'<p>이동 중에는 수락할 수 없습니다.</p>':`<form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','조건 확인')}</form>`}`:'수락 가능한 의뢰가 없습니다.'}
+      <hr>${r||lot?button('destination','납품처 지도'):''}</section>`
+    ;(byId(focus)??byId(lot?'destination':'rq'+chosen)??byId('map')).focus()
+  }
+  function fare(v,q){
+    const wallet=i=>atlas.wallet(v,i)
+    const coins=x=>number(x)+' 코인'
+    const cost=[q.fee,q.passage,q.guards,q.insurance].reduce((sum,x)=>sum+BigInt(x),0n)
+    const payment=new Map([[q.feeCurrency,cost]])
+    if(BigInt(q.toll))payment.set(q.tollCurrency,(payment.get(q.tollCurrency)??0n)+BigInt(q.toll))
+    const totals=[...payment].map(([i,debit])=>{
+      const left=BigInt(v.journey.wallets[i])-debit
+      return line(wallet(i)+' 지불 합계',coins(debit)+'<br>'+(left<0n?'부족 '+coins(-left):'예상 잔액 '+coins(left)))
+    }).join('')
+    const reason=q.refusal?.code==='no_licence'?'화물을 반출하려면 교역 면허가 필요합니다.':
+      !q.affordable?'이동 비용을 낼 잔액이 부족합니다.':q.refusal?'적재량과 출발 조건을 확인하세요.':''
+    return `<h3>첫 구간 · ${site(v,v.node)} → ${site(v,q.to)} · ${q.weeks}주</h3><dl>
+      ${line('기본 소요 시간',q.baseWeeks+'주')}${line('도착 처리',q.arrivalWeek+'주차')}
+      ${line('수수료',coins(q.fee))}${line('뱃삯',coins(q.passage))}
+      ${line('호위',coins(q.guards))}${line('보험',coins(q.insurance))}
+      ${line('출발 비용 소계',wallet(q.feeCurrency)+' '+coins(cost))}
+      ${line('통행료 (통행증)',wallet(q.tollCurrency)+' '+coins(q.toll))}${totals}</dl>
+      <p>출발지 지갑 · ${coins(v.journey.wallets[q.feeCurrency])}${q.tollCurrency!==q.feeCurrency?' / 통행증 지갑 · '+coins(v.journey.wallets[q.tollCurrency]):''}</p>
+      <p>지불 합계에 통행료가 포함됩니다. 구매한 통행증은 환불되지 않습니다.</p>
+      ${reason?'<p class="urgent">'+reason+'</p>':'<p>출발하면 한 주가 진행됩니다.</p>'}`
+  }
+  function summary(v,r){
+    let text=r.action==='take'?label(r)+' '+number(r.qty)+'개 계약 · 보증금 '+number(r.bond):
+      r.action==='travel'?'출발 · '+site(v,r.destination)+' · 출발 비용 '+number(r.departureCost)+' · 통행증 '+number(r.toll):
+      r.action==='wait'?'이동 중 한 주 대기':r.action==='advance'?'한 주 진행':(r.side==='sell'?'매도':'매입')
+    for(const event of r.events??[]){
+      if(event.kind==='arrival') text='도착 · '+site(v,event.destination)
+      if(event.kind==='encounter') text+=' · '+({cash:'현금 손실',cargo:'화물 손실',none:'손실 없음'})[event.loss]+' '+number(event.lossValue)+' · 보상 '+number(event.refund)
+    }
+    return text+(r.closedLot!=null?' · 계약 종료 #'+r.closedLot:'')
+  }
+  return {board,contract,fare,summary,site,
+    select(id){chosen=id},
+    page(delta){page+=delta},
+    target(v){return v.board.lot?.node??v.board.requests.find(q=>q.id===chosen)?.node},
+    payload(){return {request:chosen,qty:byId('qty').value}}
+  }
+}

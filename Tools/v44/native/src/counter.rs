@@ -1,0 +1,712 @@
+//! Only selections from the server-owned, versioned snapshot reach the engine.
+use fes_sim::{
+    PlayerCommand, SimContext, SimEventRecord, Simulation, commands::support::local_coins,
+    stats::fraud::FraudMethod, views,
+};
+use serde_json::{Value, json};
+const INVALID: &str = "목록을 다시 열고 대상과 수량을 확인하세요.";
+
+fn command(op: &str, a: &Value, amount: i64) -> Result<PlayerCommand, &'static str> {
+    use PlayerCommand::*;
+    let id = |key: &str| {
+        a[key]
+            .as_i64()
+            .and_then(|x| i32::try_from(x).ok())
+            .ok_or(INVALID)
+    };
+    let byte = |key: &str| u8::try_from(id(key)?).map_err(|_| INVALID);
+    let flag = |key: &str| a[key].as_bool().ok_or(INVALID);
+    let units = || i32::try_from(amount).map_err(|_| INVALID);
+    Ok(match op {
+        "ConsignGoods" => ConsignGoods {
+            good: id("good")?,
+            quantity: units()?,
+        },
+        "WithdrawConsignment" => WithdrawConsignment {
+            good: id("good")?,
+            quantity: units()?,
+        },
+        "JoinGuild" => JoinGuild {
+            guild: id("guild")?,
+        },
+        "MoveGuildHallCargo" => MoveGuildHallCargo {
+            guild: id("guild")?,
+            good: id("good")?,
+            quantity: units()?,
+            to_hall: flag("to_hall")?,
+        },
+        "BankTransfer" => BankTransfer { amount },
+        "Exchange" => Exchange {
+            from_continent: id("from_continent")?,
+            to_continent: id("to_continent")?,
+            amount,
+        },
+        "TakeLoan" => TakeLoan {
+            lender: id("lender")?,
+            amount,
+        },
+        "RepayLoan" => RepayLoan {
+            lender: id("lender")?,
+            amount,
+        },
+        "BuyPlot" => BuyPlot,
+        "SellPlot" => SellPlot,
+        "BuyShip" => BuyShip,
+        "SellShip" => SellShip,
+        "BuyLicense" => BuyLicense { good: id("good")? },
+        "BuyTradeLicense" => BuyTradeLicense { kind: id("kind")? },
+        "Bid" => Bid {
+            facility: id("facility")?,
+            amount,
+        },
+        "BuildRoad" => BuildRoad {
+            destination: id("destination")?,
+        },
+        "SetDisclosure" => SetDisclosure {
+            group: id("group")?,
+            method: match a["method"].as_str() {
+                Some("FinancingAsOperating") => FraudMethod::FinancingAsOperating,
+                Some("InsuranceReserve") => FraudMethod::InsuranceReserve,
+                _ => return Err(INVALID),
+            },
+            amount,
+        },
+        "Lobby" => Lobby {
+            nation: id("nation")?,
+            policy: byte("policy")?,
+            direction: id("direction")?,
+            base_good: id("base_good")?,
+            amount,
+        },
+        "BuyBond" => BuyBond {
+            issuer: id("issuer")?,
+            amount,
+        },
+        "SellBond" => SellBond {
+            issuer: id("issuer")?,
+            amount,
+        },
+        "BuyShare" => BuyShare {
+            facility: id("facility")?,
+            count: units()?,
+        },
+        "SellShare" => SellShare {
+            facility: id("facility")?,
+            count: units()?,
+        },
+        "BuyVentureShare" => BuyVentureShare {
+            venture: id("venture")?,
+            count: units()?,
+        },
+        "SellVentureShare" => SellVentureShare {
+            venture: id("venture")?,
+            count: units()?,
+        },
+        "BuyShortLicence" => BuyShortLicence {
+            kind: byte("kind")?,
+        },
+        "SellShort" => SellShort {
+            venture: flag("venture")?,
+            asset: id("asset")?,
+            count: units()?,
+        },
+        "CoverShort" => CoverShort {
+            venture: flag("venture")?,
+            asset: id("asset")?,
+            count: units()?,
+        },
+        _ => return Err(INVALID),
+    })
+}
+
+fn selection<'a>(
+    actions: &'a Value,
+    p: &Value,
+) -> Result<(&'a Value, &'a Value, i64), &'static str> {
+    let op = p["op"].as_str().ok_or(INVALID)?;
+    let action = actions
+        .as_array()
+        .ok_or(INVALID)?
+        .iter()
+        .find(|x| x["op"] == op)
+        .ok_or(INVALID)?;
+    let index = p["index"]
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or(INVALID)?;
+    let option = action["options"].get(index).ok_or(INVALID)?;
+    let has_input = !action["input"].is_null();
+    if p.as_object().ok_or(INVALID)?.len() != if has_input { 3 } else { 2 } {
+        return Err(INVALID);
+    }
+    let mut amount = 0;
+    if has_input {
+        let raw = p["value"]
+            .as_str()
+            .filter(|s| s.len() <= 19 && s.bytes().all(|c| c.is_ascii_digit()))
+            .ok_or(INVALID)?;
+        amount = raw.parse::<i64>().map_err(|_| INVALID)?;
+        if amount < action["input"]["min"].as_i64().unwrap_or(1) {
+            return Err(INVALID);
+        }
+        if option["negative"] == true {
+            amount = -amount
+        }
+    }
+    Ok((action, option, amount))
+}
+
+pub(crate) fn selected_command(actions: &Value, p: &Value) -> Result<PlayerCommand, &'static str> {
+    let (action, option, amount) = selection(actions, p)?;
+    command(
+        action["op"].as_str().ok_or(INVALID)?,
+        &option["args"],
+        amount,
+    )
+}
+
+pub(crate) fn run_week(
+    game: &mut Simulation,
+    requested: PlayerCommand,
+) -> Result<fes_sim::TurnReport, crate::session::Refusal> {
+    let turn = game.turn();
+    game.queue(requested.clone().into_command());
+    let report = game.step().map_err(|_| "주간 처리에 실패했습니다.")?;
+    crate::session::check_report(&report)?;
+    if report.turn!=turn || game.turn()!=turn+1 || !report.events.iter().any(|event|
+        matches!(event,SimEventRecord::CommandApplied{command:Some(c),turn:t} if c==&requested && *t==turn)){
+        return Err("처리 결과가 일치하지 않아 변경을 취소했습니다.".into())
+    }
+    Ok(report)
+}
+
+pub fn execute(
+    game: &mut Simulation,
+    actions: &Value,
+    p: &Value,
+    commit: bool,
+) -> Result<Value, crate::session::Refusal> {
+    let (action, option, amount) = selection(actions, p)?;
+    let op = action["op"].as_str().ok_or(INVALID)?;
+    let requested = command(op, &option["args"], amount)?;
+    if let Some(reason) = game.preview(requested.clone().into_command().as_ref()).reject() {
+        return Err(reason.into());
+    }
+    let mut row = json!({"kind":op,"title":action["title"],"target":option["label"],"field":action["input"]["label"],
+        "value":p["value"],"before":local_coins(game.context()).to_string(),"args":option["args"]});
+    if !commit {
+        return Ok(row);
+    }
+    let short_position = |game: &Simulation| {
+        let args = &option["args"];
+        views::shares(game.context())
+            .shorts
+            .iter()
+            .find(|(h, _)| args["asset"] == h.asset && args["venture"] == h.venture)
+            .map_or(0, |(h, _)| h.count)
+    };
+    let before_short = matches!(op, "SellShort" | "CoverShort").then(|| short_position(game));
+    let report = run_week(game, requested)?;
+    if let Some(before) = before_short {
+        let after = short_position(game);
+        row["detail"] = json!(format!("미상환 수량 {before}주 → {after}주"));
+    }
+    row["messages"] = crate::story::messages(&report);
+    for event in report.events {
+        let detail = match event {
+            SimEventRecord::ConsignmentChanged(x)
+                if matches!(op, "ConsignGoods" | "WithdrawConsignment") =>
+            {
+                format!("변동 {}개 · 처리 직후 위탁 {}개", x.change, x.pending)
+            }
+            SimEventRecord::CoinsExchanged(x) if op == "Exchange" => {
+                format!("지불 {} · 수령 {} · 수수료 {}", x.paid, x.received, x.fee)
+            }
+            SimEventRecord::LoanTaken(x) if op == "TakeLoan" => {
+                format!("대출 잔액 {} · 주당 상환 {}", x.balance, x.weekly_payment)
+            }
+            SimEventRecord::GuildJoined(x) if op == "JoinGuild" => {
+                format!("회비 {} · 만료 {}주차", x.fee, x.expires_turn + 1)
+            }
+            SimEventRecord::BondTraded(x) if matches!(op, "BuyBond" | "SellBond") => {
+                format!("거래 액면 {}", x.face)
+            }
+            _ => continue,
+        };
+        row["detail"] = json!(detail);
+    }
+    Ok(row)
+}
+
+pub fn private_banks(ctx: &SimContext) -> Value {
+    use fes_sim::agents::groups::KIND_POSTAL_BANK;
+    let view = views::private_banks(ctx);
+    let here = view.here;
+    let mut banks = Vec::new();
+    let loans = views::purse(ctx).loans;
+    let main = &ctx.world.get::<fes_sim::agents::private_banks::PrivateBanks>().player_main_bank;
+    for b in view.banks {
+        let p = &b.player;
+        let local = b.nation == here.nation;
+        let branch = (b.bank == here.postal && here.postal_branch)
+            || (b.bank == here.trade && here.trade_branch);
+        let terms: Vec<_> = p
+            .term_deposits
+            .iter()
+            .map(|(end, principal)| json!([end, principal.to_string()]))
+            .collect();
+        let rights: Vec<_> = p
+            .rights
+            .iter()
+            .map(|(count, price, end)| {
+                json!([end, count.to_string(), price.mul_int(10_000).to_string()])
+            })
+            .collect();
+        let debt = loans.iter().find(|l| l.lender == b.lender).map_or(0, |l| l.balance);
+        let is_main = main.get(b.nation as usize) == Some(&b.bank);
+        let orders = crate::bank::orders(ctx, &here, &b, branch, is_main, debt);
+        let transfers: Vec<_> = p.orders.iter()
+            .map(|(node, amount)| json!([node, amount.to_string()]))
+            .collect();
+        banks.push(json!({
+            "orders":orders, "debt":debt.to_string(),
+            "bank":b.bank, "nation":b.nation, "lender":b.lender,
+            "postal":b.kind == KIND_POSTAL_BANK, "local":local, "branch":branch,
+            "main":is_main, "transfers":transfers, "deposit":p.deposit.to_string(),
+            "terms":terms, "loanRoom":b.loan_room.to_string(), "refused":b.loan_refused,
+            "fundValue":b.fund_value.to_string(), "feePermille":b.fund_fee_permille,
+            "units":p.units.to_string(), "unitsValue":p.units_value.to_string(),
+            "shares":p.shares.to_string(), "dividend":p.last_dividend.to_string(),
+            "sharePriceE4":b.share_price.mul_int(10_000).to_string(), "rights":rights
+        }));
+    }
+    Value::Array(banks)
+}
+
+pub fn accounts(ctx: &SimContext, include_lender: bool) -> Vec<Value> {
+    let mut rows = vec![];
+    let purse = views::purse(ctx);
+    for (i, cash) in purse.coins.iter().enumerate() {
+        rows.push(json!(["현금", format!("대륙 {i}"), cash.to_string()]))
+    }
+    for (i, deposit) in purse.deposits.iter().enumerate() {
+        rows.push(json!(["예금", format!("국가 {i}"), deposit.to_string()]))
+    }
+    for l in purse.loans {
+        let mut loan = vec![
+            json!("대출"),
+            format!(
+                "국가 {} · 주당 {} · 연체 {}주",
+                l.nation, l.weekly_payment, l.overdue_weeks
+            )
+            .into(),
+            l.balance.to_string().into(),
+        ];
+        if include_lender {
+            loan.push(json!(l.lender));
+        }
+        rows.push(Value::Array(loan));
+    }
+    for (issuer, face) in purse.bonds {
+        rows.push(json!([
+            "채권",
+            if issuer < 0 {
+                format!("국채 #{}", !issuer)
+            } else {
+                format!("회사채 #{issuer}")
+            },
+            face.to_string()
+        ]))
+    }
+    let shares = views::shares(ctx);
+    for h in shares.shares.into_iter().chain(shares.ventures) {
+        rows.push(json!([
+            "주식",
+            format!(
+                "{} #{} · 주당 {}",
+                if h.venture { "선단" } else { "시설" },
+                h.asset,
+                h.price
+            ),
+            format!("{}주", h.count)
+        ]))
+    }
+    for (h, bank) in shares.shorts {
+        rows.push(json!([
+            "공매도",
+            format!(
+                "{} #{} · 은행 {bank}",
+                if h.venture { "선단" } else { "시설" },
+                h.asset
+            ),
+            format!("{}주", h.count)
+        ]))
+    }
+    for c in views::consignments(ctx) {
+        rows.push(json!([
+            "위탁",
+            format!(
+                "거점 {} · {} · 담보 {}개",
+                c.market,
+                ctx.services.database.goods[c.good as usize].key(),
+                c.pledged
+            ),
+            format!("{}개", c.quantity)
+        ]))
+    }
+    for b in views::player_bills(ctx) {
+        rows.push(json!([
+            "어음",
+            format!(
+                "거점 {} · 담보 {}개 · 만기 {}주차",
+                b.market,
+                b.pledged,
+                b.due + 1
+            ),
+            b.outstanding.to_string()
+        ]))
+    }
+    for l in views::licences(ctx) {
+        rows.push(json!([
+            "면허",
+            format!(
+                "국가 {} · {} #{}",
+                l.nation,
+                if l.base_good < 0 { "교역" } else { "판매" },
+                l.base_good
+            ),
+            format!("{}주차 만료", l.expires_turn + 1)
+        ]))
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::trade::{Game, Side};
+    use fes_sim::CommandResult;
+    #[test]
+    fn branch_and_asset_operations_with_test_capital() -> Result<(), String> {
+        use fes_sim::{
+            agents::{
+                player::PlayerState,
+                private_banks::fund::FundVentureShares,
+                securities::{AssetMarkets, VentureTable},
+                ventures::household_shares,
+            },
+            commands::support::{branch, local_continent, nodes},
+            world::NodeBanks,
+        };
+        #[derive(Debug)]
+        struct VisitBank;
+        impl fes_sim::commands::Command for VisitBank {
+            fn validate(&self, _: &SimContext) -> CommandResult {
+                CommandResult::Ok
+            }
+            fn apply(&self, ctx: &mut SimContext) {
+                let banks = ctx.services.get::<NodeBanks>();
+                let markets = ctx.world.get::<AssetMarkets>();
+                let ventures = ctx.world.get::<VentureTable>();
+                let node = (0..ventures.count())
+                    .filter(|&i| household_shares(&ctx.world, &ctx.services.database.config, i) > 0)
+                    .map(|i| markets.exchange_node(nodes(ctx), banks, ventures.continent[i]))
+                    .find(|&id| id >= 0 && banks.is_branch(nodes(ctx), id))
+                    .expect("bank at an exchange with venture shares");
+                ctx.world.get_mut::<PlayerState>().node = node;
+                let local = local_continent(ctx);
+                ctx.world.get_mut::<PlayerState>().coins[local] = 100_000;
+            }
+        }
+        let mut game = Game::new()?;
+        game.0.queue(Box::new(VisitBank));
+        game.0.step().map_err(|e| e.to_string())?;
+        let home = game.view()?["node"].clone();
+        crate::business::operate(
+            &mut game.0,
+            &json!({"kind":"FoundCompany","headquarters":home,"focus":0,"cost":"100"}),
+            true,
+        )?;
+        let bank = branch(game.0.context())?;
+        let before = views::purse(game.0.context()).deposits[bank];
+        let v = game.view()?;
+        let p = json!({"op":"BankTransfer","index":0,"value":"10"});
+        execute(&mut game.0, &v["actions"], &p, true)?;
+        assert!(views::purse(game.0.context()).deposits[bank] >= before + 10);
+        let v = game.view()?;
+        let p = json!({"op":"BankTransfer","index":1,"value":"1"});
+        let deposited_state = game.bytes()?;
+        let deposit = views::purse(game.0.context()).deposits[bank];
+        let excess = json!({"op":"BankTransfer","index":1,"value":(deposit+1).to_string()});
+        for commit in [false, true] {
+            assert!(execute(&mut game.0, &v["actions"], &excess, commit).is_err());
+            assert_eq!(game.bytes()?, deposited_state);
+        }
+        let quote = execute(&mut game.0, &v["actions"], &p, false)?;
+        assert_eq!(quote["kind"], "BankTransfer");
+        assert_eq!(game.bytes()?, deposited_state);
+        let turn = game.0.turn();
+        execute(&mut game.0, &v["actions"], &p, true)?;
+        assert_eq!(game.0.turn(), turn + 1);
+        assert_eq!(views::purse(game.0.context()).deposits[bank], deposit - 1);
+        // Fund collateral separately so weekly interest cannot obscure the small withdrawal.
+        let v = game.view()?;
+        execute(
+            &mut game.0,
+            &v["actions"],
+            &json!({"op":"BankTransfer","index":0,"value":"5000"}),
+            true,
+        )?;
+        let state = game.bytes()?;
+        let mut seasoned = Game::from_bytes(&state)?;
+        assert!(settle_available(&mut seasoned, "BuyVentureShare")?);
+        assert!(!settle_available(&mut seasoned, "BuyShortLicence")?);
+        let weeks = seasoned
+            .0
+            .context()
+            .services
+            .database
+            .config
+            .short_licence_weeks;
+        for _ in 0..weeks {
+            crate::journey::advance(&mut seasoned.0)?;
+        }
+        if std::env::var_os("V44_REPORT_FIXTURE").is_some() {
+            std::fs::write("target/mature.json", seasoned.view()?.to_string())
+                .map_err(|e| e.to_string())?;
+        }
+        assert!(settle_available(&mut seasoned, "BuyShortLicence")?);
+        #[derive(Debug)]
+        struct FundBuyers;
+        impl fes_sim::commands::Command for FundBuyers {
+            fn validate(&self, _: &SimContext) -> CommandResult {
+                CommandResult::Ok
+            }
+            fn apply(&self, ctx: &mut SimContext) {
+                // Households own the residual shares. Give them stock to lend after the licence year.
+                let venture = ctx
+                    .world
+                    .get::<VentureTable>()
+                    .player_shares
+                    .iter()
+                    .position(|&held| held > 0)
+                    .expect("purchased venture");
+                let funds = ctx.world.get_mut::<FundVentureShares>();
+                for (id, shares) in funds.venture.iter().zip(&mut funds.shares) {
+                    if *id == venture as i32 {
+                        *shares = 0;
+                    }
+                }
+                let cash = ctx.world.get_mut::<fes_sim::economy::HouseholdCash>();
+                for balance in &mut cash.cash {
+                    if *balance > 0 {
+                        *balance += 1_000_000;
+                    }
+                }
+            }
+        }
+        seasoned.0.queue(Box::new(FundBuyers));
+        seasoned.0.step().map_err(|e| e.to_string())?;
+        assert!(settle_available(&mut seasoned, "SellShort")?);
+        let mut resumed = Game::from_bytes(&seasoned.bytes()?)?;
+        assert_eq!(views::shares(resumed.0.context()).shorts.len(), 1);
+        assert!(settle_available(&mut resumed, "CoverShort")?);
+        assert!(views::shares(resumed.0.context()).shorts.is_empty());
+        #[derive(Debug)]
+        struct FundBank;
+        impl fes_sim::commands::Command for FundBank {
+            fn validate(&self, _: &SimContext) -> CommandResult {
+                CommandResult::Ok
+            }
+            fn apply(&self, ctx: &mut SimContext) {
+                let local = local_continent(ctx);
+                // A deposit supplies collateral but does not fund the national bank's policy loans.
+                let nation = branch(ctx).expect("bank branch");
+                let bank = ctx.world.get_mut::<fes_sim::agents::BankState>();
+                bank.reserve[nation] += 1_000_000;
+                ctx.world
+                    .get_mut::<fes_sim::economy::CurrencyState>()
+                    .coin_supply[local] += 1_000_000;
+            }
+        }
+        let mut completed = vec![];
+        for op in [
+            "BuyBond",
+            "BuyShare",
+            "BuyPlot",
+            "BuyShortLicence",
+            "BuyTradeLicense",
+            "JoinGuild",
+            "BuildRoad",
+            "BuyVentureShare",
+            "TakeLoan",
+            "Exchange",
+        ] {
+            let mut test = Game::from_bytes(&state)?;
+            if op == "TakeLoan" {
+                test.0.queue(Box::new(FundBank));
+                test.0.step().map_err(|e| e.to_string())?;
+                assert_eq!(
+                    test.0.preview(&fes_sim::commands::bank::TakeLoan {
+                        lender: bank as i32,
+                        amount: 100
+                    }),
+                    CommandResult::Ok
+                );
+            }
+            let v = test.view()?;
+            let action = v["actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["op"] == op)
+                .unwrap();
+            for index in 0..action["options"].as_array().unwrap().len().min(8) {
+                let mut payload = json!({"op":op,"index":index});
+                if !action["input"].is_null() {
+                    payload["value"] = json!(if matches!(op, "Exchange" | "TakeLoan" | "BuyBond") {
+                        "100"
+                    } else {
+                        "1"
+                    })
+                }
+                if execute(&mut test.0, &v["actions"], &payload, false).is_err() {
+                    continue;
+                }
+                let receipt = execute(&mut test.0, &v["actions"], &payload, true)?;
+                assert_eq!(receipt["kind"], op);
+                assert_eq!(Game::from_bytes(&test.bytes()?)?.view()?, test.view()?);
+                completed.push(op);
+                let follow_up = match op {
+                    "BuyBond" => Some("SellBond"),
+                    "BuyShare" => Some("SellShare"),
+                    "BuyVentureShare" => Some("SellVentureShare"),
+                    "TakeLoan" => Some("RepayLoan"),
+                    "BuyShortLicence" => Some("SellShort"),
+                    _ => None,
+                };
+                if let Some(next) = follow_up
+                    && settle_available(&mut test, next)?
+                {
+                    completed.push(next);
+                    if next == "SellShort" && settle_available(&mut test, "CoverShort")? {
+                        completed.push("CoverShort");
+                    }
+                }
+                break;
+            }
+        }
+        println!("Bank fixture applied {completed:?}");
+        assert!(completed.contains(&"BuyShare"));
+        assert!(completed.contains(&"RepayLoan"));
+        assert!(completed.contains(&"SellBond"));
+        assert!(completed.contains(&"SellShare"));
+        assert!(completed.contains(&"SellVentureShare"));
+        Ok(())
+    }
+    #[test]
+    fn catalog_round_trip_and_input_boundaries() -> Result<(), String> {
+        let mut game = Game::new()?;
+        let v = game.view()?;
+        let actions = &v["actions"];
+        let names: std::collections::BTreeSet<_> = actions
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["op"].as_str().unwrap())
+            .collect();
+        assert_eq!(names.len(), 27);
+        let args = json!({"guild":0,"good":1,"to_hall":true,"issuer":-1,"facility":1,"kind":0,"group":1,"method":"InsuranceReserve","nation":0,"lender":0,"direction":1,"policy":0,"base_good":-1,"from_continent":0,"to_continent":1,"destination":1,"asset":0});
+        for action in actions.as_array().unwrap() {
+            let op = action["op"].as_str().unwrap();
+            let mut sample = args.clone();
+            sample["venture"] = if op.ends_with("Short") {
+                json!(false)
+            } else {
+                json!(1)
+            };
+            command(op, &sample, 1)?;
+            for choice in action["options"].as_array().unwrap() {
+                command(op, &choice["args"], 1)?;
+            }
+        }
+        let fake = json!([{"op":"BankTransfer","options":[{"args":{},"negative":true}],"input":{"min":1}}]);
+        let mut p = json!({"op":"BankTransfer","index":0,"value":"9007199254740993"});
+        assert_eq!(selection(&fake, &p)?.2, -9_007_199_254_740_993);
+        for bad in [
+            json!("-1"),
+            json!("0"),
+            json!("1e3"),
+            json!(4),
+            json!("9223372036854775808"),
+        ] {
+            p["value"] = bad;
+            assert!(selection(&fake, &p).is_err());
+        }
+        assert!(selection(&fake, &json!({"op":"BankTransfer","index":1,"value":"1"})).is_err());
+        assert!(
+            selection(
+                &fake,
+                &json!({"op":"BankTransfer","index":0,"value":"1","negative":false})
+            )
+            .is_err()
+        );
+        assert!(command("BuyShare", &args, 2147483648).is_err());
+        game.trade(Side::Buy, true, 4, 1)?;
+        let before = game.view()?;
+        let actions = &before["actions"];
+        let p = json!({"op":"ConsignGoods","index":0,"value":"1"});
+        execute(&mut game.0, actions, &p, false)?;
+        assert_eq!(game.view()?, before);
+        let row = execute(&mut game.0, actions, &p, true)?;
+        assert!(row["detail"].is_string());
+        let after = game.view()?;
+        assert_eq!(
+            after["week"].as_i64(),
+            Some(before["week"].as_i64().unwrap() + 1)
+        );
+        assert_eq!(Game::from_bytes(&game.bytes()?)?.view()?, after);
+        assert!(settle_available(&mut game, "WithdrawConsignment")?);
+        Ok(())
+    }
+
+    fn settle_available(game: &mut Game, op: &str) -> Result<bool, String> {
+        let before = game.view()?;
+        let actions = &before["actions"];
+        let action = actions
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["op"] == op)
+            .unwrap();
+        for index in 0..action["options"].as_array().unwrap().len() {
+            let mut payload = json!({"op":op,"index":index});
+            if !action["input"].is_null() {
+                payload["value"] = json!(match op {
+                    "SellBond" => "50".to_owned(),
+                    "SellShort" => "5".to_owned(),
+                    "CoverShort" => views::shares(game.0.context()).shorts[0]
+                        .0
+                        .count
+                        .to_string(),
+                    _ => "1".to_owned(),
+                })
+            }
+            let preview = execute(&mut game.0, actions, &payload, false);
+            assert_eq!(game.view()?, before);
+            if preview.is_err() {
+                continue;
+            }
+            let row = execute(&mut game.0, actions, &payload, true)?;
+            assert_eq!(row["kind"], op);
+            let after = game.view()?;
+            assert_eq!(
+                after["week"].as_i64().unwrap(),
+                before["week"].as_i64().unwrap() + 1
+            );
+            assert_eq!(Game::from_bytes(&game.bytes()?)?.view()?, after);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+}

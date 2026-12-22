@@ -53,6 +53,9 @@ pub struct OpeningBuyerHold {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct StartingStock {
+    /// Co-suppliers must be on the same market as the primary facility.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub additional_facilities: Vec<i32>,
     pub facility: i32,
     pub source_node: String,
     pub good: String,
@@ -203,11 +206,11 @@ impl ScenarioDef {
                 self.id
             ));
         }
-        if self
-            .starting_stock
-            .as_ref()
-            .is_some_and(|stock| stock.facility < 0 || stock.units <= 0)
-        {
+        if self.starting_stock.as_ref().is_some_and(|stock| {
+            stock.facility < 0
+                || stock.additional_facilities.iter().any(|&id| id < 0)
+                || stock.units <= 0
+        }) {
             return Err(format!(
                 "Scenario '{}' needs a valid facility and positive starting stock.",
                 self.id

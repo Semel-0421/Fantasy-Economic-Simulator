@@ -1,0 +1,341 @@
+//! Native business commands. Only the engine decides whether a transaction is allowed.
+#[cfg(test)]
+use fes_sim::CommandResult;
+use fes_sim::{
+    PlayerCommand, SimContext, SimEventRecord, Simulation,
+    agents::{
+        FacilityTable,
+        investment::{expansion_cost, repurpose_cost},
+    },
+    commands::support::local_coins,
+};
+use serde_json::{Value, json};
+
+const INVALID: &str = "사업 명령의 입력값을 확인하세요.";
+
+pub(crate) fn parse(p: &Value) -> Result<PlayerCommand, &'static str> {
+    use PlayerCommand::*;
+    let number = |key: &str| {
+        p[key]
+            .as_u64()
+            .and_then(|n| i32::try_from(n).ok())
+            .ok_or(INVALID)
+    };
+    let code = |key: &str| u8::try_from(number(key)?).map_err(|_| INVALID);
+    let flag = |key: &str| p[key].as_bool().ok_or(INVALID);
+    let decimal = |key: &str| {
+        let s = p[key].as_str().ok_or(INVALID)?;
+        if s.len() > 20
+            || !s
+                .strip_prefix('-')
+                .unwrap_or(s)
+                .bytes()
+                .all(|b| b.is_ascii_digit())
+        {
+            return Err(INVALID);
+        }
+        s.parse::<i64>().map_err(|_| INVALID)
+    };
+    let facility = || number("facility");
+    let (cmd, count) = match p["kind"].as_str().ok_or(INVALID)? {
+        "FoundCompany" => (
+            FoundCompany {
+                headquarters: number("headquarters")?,
+                focus: code("focus")?,
+                cost: decimal("cost")?,
+            },
+            4,
+        ),
+        "BuyFacility" => (
+            BuyFacility {
+                facility: facility()?,
+                price: decimal("price")?,
+                axis: code("axis")?,
+            },
+            4,
+        ),
+        "MoveFacilityCash" => (
+            MoveFacilityCash {
+                facility: facility()?,
+                amount: decimal("amount")?,
+            },
+            3,
+        ),
+        "SetFacilityControl" => (
+            SetFacilityControl {
+                facility: facility()?,
+                mode: code("mode")?,
+            },
+            3,
+        ),
+        "SetFacilityRequests" => (
+            SetFacilityRequests {
+                facility: facility()?,
+                on: flag("on")?,
+            },
+            3,
+        ),
+        "ExpandFacility" => (
+            ExpandFacility {
+                facility: facility()?,
+            },
+            2,
+        ),
+        "RepurposeFacility" => (
+            RepurposeFacility {
+                facility: facility()?,
+                def_key: p["def_key"].as_str().ok_or(INVALID)?.to_owned(),
+            },
+            3,
+        ),
+        "MoveCargo" => (
+            MoveCargo {
+                facility: facility()?,
+                good: number("good")?,
+                quantity: i32::try_from(decimal("quantity")?).map_err(|_| INVALID)?,
+                to_warehouse: flag("to_warehouse")?,
+            },
+            5,
+        ),
+        _ => return Err(INVALID),
+    };
+    // All required keys were read. Reject extra fields before copying into the journal.
+    if p.as_object().ok_or(INVALID)?.len() != count {
+        return Err(INVALID);
+    }
+    Ok(cmd)
+}
+
+// Called only after engine validation, which checks facility indices and allowed uses.
+fn debit(ctx: &SimContext, cmd: &PlayerCommand) -> Result<i64, &'static str> {
+    use PlayerCommand::*;
+    let db = &ctx.services.database;
+    Ok(match cmd {
+        FoundCompany { cost, .. } => *cost,
+        BuyFacility { price, .. } => *price,
+        MoveFacilityCash { amount, .. } => *amount,
+        ExpandFacility { facility } => {
+            let table = ctx.world.get::<FacilityTable>();
+            let f = *facility as usize;
+            expansion_cost(
+                &db.facilities[table.def_index[f] as usize],
+                table.level[f],
+                &db.config,
+            )
+        }
+        RepurposeFacility { def_key, .. } => {
+            let def = db
+                .facilities
+                .iter()
+                .find(|d| &d.key == def_key)
+                .ok_or(INVALID)?;
+            repurpose_cost(def, &db.config)
+        }
+        SetFacilityControl { .. } | SetFacilityRequests { .. } | MoveCargo { .. } => 0,
+        _ => return Err(INVALID),
+    })
+}
+
+pub fn operate(
+    game: &mut Simulation,
+    p: &Value,
+    commit: bool,
+) -> Result<Value, crate::session::Refusal> {
+    let requested = parse(p)?;
+    let cmd = requested.clone().into_command();
+    if let Some(reason) = game.preview(cmd.as_ref()).reject() {
+        return Err(reason.into());
+    }
+    let cost = debit(game.context(), &requested)?;
+    let before = local_coins(game.context());
+    let balance = before.checked_sub(cost).ok_or(INVALID)?;
+    // This is the requested quantity for cargo. The engine may move a partial load.
+    let mut row = p.clone();
+    row["action"] = json!("business");
+    row["committed"] = json!(commit);
+    row["cost"] = json!(cost.to_string());
+    row["before"] = json!(before.to_string());
+    row["balance"] = json!(balance.to_string());
+    if let PlayerCommand::MoveCargo { good, .. } = &requested {
+        row["name"] = json!(game.context().services.database.goods[*good as usize].key());
+    }
+    if commit {
+        let turn = game.turn();
+        game.queue(cmd);
+        let report = game
+            .step()
+            .map_err(|_| "사업 명령 처리 중 오류가 발생했습니다.")?;
+        crate::session::check_report(&report)?;
+        row["messages"] = crate::story::messages(&report);
+        let applied=report.events.iter().any(|event|matches!(event,SimEventRecord::CommandApplied{command:Some(command),turn:t} if command==&requested && *t==turn));
+        if let PlayerCommand::MoveCargo {
+            facility,
+            good,
+            quantity,
+            to_warehouse,
+        } = &requested
+        {
+            let moved = report
+                .events
+                .iter()
+                .find_map(|event| match event {
+                    SimEventRecord::CargoMoved(m)
+                        if (m.facility, m.good, m.requested, m.to_warehouse)
+                            == (*facility, *good, *quantity, *to_warehouse) =>
+                    {
+                        Some(m.moved)
+                    }
+                    _ => None,
+                })
+                .filter(|n| *n > 0 && *n <= *quantity)
+                .ok_or("창고 이동량을 확인할 수 없습니다.")?;
+            row["moved"] = json!(moved);
+        }
+        if !applied || report.turn != turn || game.turn() != turn + 1 {
+            return Err("사업 명령 처리 결과를 확인할 수 없습니다.".into());
+        }
+    }
+    Ok(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::trade::Game;
+
+    #[test]
+    fn strict_business_fields() {
+        for p in [
+            json!({"kind":"MoveFacilityCash","facility":1,"amount":123}),
+            json!({"kind":"ExpandFacility","facility":4294967296_i64}),
+            json!({"kind":"SetFacilityRequests","facility":0,"on":1}),
+            json!({"kind":"SetFacilityControl","facility":0,"mode":256}),
+            json!({"kind":"BuyFacility","facility":0,"price":"1e3","axis":0}),
+            json!({"kind":"MoveCargo","facility":1,"good":0,"quantity":"2147483648","to_warehouse":true}),
+            json!({"kind":"RepurposeFacility","facility":0,"def_key":"test","cost":"0"}),
+            json!({"kind":"BankTransfer","amount":"100"}),
+        ] {
+            assert!(parse(&p).is_err(), "{p}");
+        }
+        assert_eq!(
+            parse(&json!({"kind":"MoveFacilityCash","facility":1,"amount":"-9007199254740993"})),
+            Ok(PlayerCommand::MoveFacilityCash {
+                facility: 1,
+                amount: -9_007_199_254_740_993
+            })
+        );
+    }
+
+    #[test]
+    fn warehouse_round_trip_with_funded_player() -> Result<(), String> {
+        // Seed 1 starts with 500 coins. Only this test funds a facility purchase.
+        #[derive(Debug)]
+        struct Capital;
+        impl fes_sim::commands::Command for Capital {
+            fn validate(&self, _: &SimContext) -> CommandResult {
+                CommandResult::Ok
+            }
+            fn apply(&self, ctx: &mut SimContext) {
+                let local = fes_sim::commands::support::local_continent(ctx);
+                ctx.world
+                    .get_mut::<fes_sim::agents::player::PlayerState>()
+                    .coins[local] = 100_000;
+            }
+        }
+        let mut game = Game::new()?;
+        game.trade(crate::trade::Side::Buy, true, 4, 1)?;
+        game.0.queue(Box::new(Capital));
+        game.0.step().map_err(|e| e.to_string())?;
+        let view = game.view()?;
+        let sites = view["holdings"]["facilities"].as_array().unwrap();
+        let buy = sites
+            .iter()
+            .filter(|s| s["owned"] == false)
+            .map(|s| json!({"kind":"BuyFacility","facility":s["id"],"price":s["ask"],"axis":0}))
+            .find(|p| operate(&mut game.0, p, false).is_ok())
+            .expect("one eligible local facility");
+        operate(&mut game.0, &buy, true)?;
+        let id = &buy["facility"];
+        for p in [
+            json!({"kind":"MoveFacilityCash","facility":id,"amount":"50"}),
+            json!({"kind":"SetFacilityControl","facility":id,"mode":1}),
+            json!({"kind":"SetFacilityRequests","facility":id,"on":true}),
+        ] {
+            operate(&mut game.0, &p, true)?;
+        }
+        // Exercise immediate moves on an independent candidate, then the weekly path below.
+        let mut candidate = Game::from_bytes(&game.bytes()?)?;
+        crate::immediate::open(&mut candidate.0)?;
+        let week = candidate.0.turn();
+        for (id, deposit) in [(1, true), (2, false)] {
+            let p = json!({"kind":"MoveCargo","facility":buy["facility"],"good":4,"quantity":"2","to_warehouse":deposit});
+            let quote = operate(&mut candidate.0, &p, false)?;
+            let (row, out) = crate::immediate::apply(&mut candidate.0, parse(&p)?, id, quote)?;
+            assert_eq!(candidate.0.turn(), week);
+            assert_eq!(row["moved"], 1);
+            assert_eq!(out["events"][0]["kind"], "cargoMoved");
+            assert_eq!(out["events"][0]["toWarehouse"], deposit);
+        }
+        for deposit in [true, false] {
+            let p = json!({"kind":"MoveCargo","facility":buy["facility"],"good":4,"quantity":"2","to_warehouse":deposit});
+            let before = game.bytes()?;
+            let turn = game.0.turn();
+            let quote = operate(&mut game.0, &p, false)?;
+            assert_eq!(quote["committed"], false);
+            assert_eq!(quote["quantity"], "2");
+            assert!(quote.get("moved").is_none());
+            assert_eq!(game.bytes()?, before);
+            let receipt = operate(&mut game.0, &p, true)?;
+            assert_eq!(receipt["moved"], 1);
+            assert_eq!(game.0.turn(), turn + 1);
+            let committed = game.bytes()?;
+            assert!(operate(&mut game.0, &p, true).is_err());
+            assert_eq!(game.bytes()?, committed);
+            let after = game.view()?;
+            let site = after["holdings"]["facilities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["id"] == buy["facility"])
+                .unwrap();
+            assert_eq!(site["owned"], true);
+            assert_eq!(
+                site["stock"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|g| g["good"] == 4 && g["qty"] == "1"),
+                deposit
+            );
+            game = Game::from_bytes(&game.bytes()?)?;
+            assert_eq!(game.view()?, after);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn founding_previews_then_applies_once() -> Result<(), String> {
+        let mut game = Game::new()?;
+        let node = fes_sim::views::purse(game.0.context()).node;
+        let payload = json!({"kind":"FoundCompany","headquarters":node,"focus":0,"cost":"1"});
+        let turn = game.0.turn();
+        let before = game.bytes()?;
+        let cash = local_coins(game.0.context());
+        let quote = operate(&mut game.0, &payload, false)?;
+        assert_eq!(quote["balance"], (cash - 1).to_string());
+        assert_eq!(game.bytes()?, before);
+        let row = operate(&mut game.0, &payload, true)?;
+        assert_eq!(row["committed"], true);
+        assert_eq!(row["action"], "business");
+        assert_eq!(row["kind"], "FoundCompany");
+        let after = game.bytes()?;
+        assert!(operate(&mut game.0, &payload, true).is_err());
+        assert_eq!(game.0.turn(), turn + 1);
+        assert_eq!(game.bytes()?, after);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "asset_tests.rs"]
+mod asset_tests;

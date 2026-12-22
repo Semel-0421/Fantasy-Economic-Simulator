@@ -1,0 +1,10 @@
+{"id":25,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":12,"ok":true,"value":{"purse":{
+  "node":3,"localContinent":0,
+  "coins":[1240,35],
+  "deposits":[800,0],
+  "loans":[
+    {"lender":0,"nation":0,"balance":1500,"weeklyPayment":40,"due":40,"overdueWeeks":0},
+    {"lender":-3,"nation":0,"balance":300,"weeklyPayment":12,"due":24,"overdueWeeks":1}
+  ],
+  "bonds":[{"issuer":-1,"face":200}]
+}}}

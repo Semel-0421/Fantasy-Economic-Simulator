@@ -1,0 +1,146 @@
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const vm=require('node:vm')
+const fs=require('node:fs')
+const context={window:{},setTimeout,clearTimeout}
+vm.runInNewContext(fs.readFileSync(__dirname+'/adapter.js','utf8'),context)
+test('disabled actions and refusals share Korean reasons for every M2 code',()=>{
+  const {reasonText}=context.window.gamePort
+  const codes=`not_arrived invalid_quantity not_traded_here travelling no_licence cart_full
+    no_funds no_stock no_bidder no_demand cancel_instead scenario_unsupported week_not_open
+    queue_not_empty not_immediate request_conflict receipt_not_found receipt_expired
+    receipt_not_in_cart remote_node not_travelling carrying_goods week_spent needs_company
+    not_offered old_save`.split(/\s+/)
+  const fallback=reasonText('other')
+  for(const code of codes){
+    const message=reasonText({code,text:'Internal detail',args:{unknown:999}})
+    assert.equal(message,reasonText(code))
+    assert.notEqual(message,fallback,code)
+    assert.match(message,/[가-힣]/)
+    assert.doesNotMatch(message,/[a-z]|999/i)
+  }
+  for(const room of [0,'0']) assert.match(reasonText({code:'no_demand',args:{room}}),/0개/)
+  assert.equal(reasonText({code:'other',text:'오류 Internal detail'}),fallback)
+  assert.equal(reasonText('constructor'),fallback)
+})
+test('unconnected desktop denies every operation including save',async()=>{
+  const port=context.window.gamePort
+  assert.equal(port.available,false)
+  assert.equal(await port.read(),null)
+  for (const op of ['view','next','queue','preview','accept','load','saveSlot'])
+    await assert.rejects(port.rpc(op),/엔진 연결/)
+  await assert.rejects(port.start(0,1),/엔진 연결/)
+  await assert.rejects(port.save({}),/엔진 연결/)
+})
+test('Tauri global alone, wrong protocol and wrong request id stay locked', async()=>{
+  for (const reply of [null,{ok:true,value:3,id:2,session:'a',version:0},{ok:true,value:2,id:1,session:'a',version:0}]) {
+    const port=context.desktopAdapter(async()=>reply)
+    assert.equal(await port.connect(),false)
+    await assert.rejects(port.rpc('buy'),/엔진 연결/)
+  }
+})
+test('a pending purchase blocks a second charge and save',async()=>{
+  let finish
+  const port=context.desktopAdapter(async (_, {req})=>{
+    if(req.op==='buy') await new Promise(resolve=>{finish=resolve})
+    return {session:'a',id:req.id,version:0,ok:true,value:3}
+  })
+  await port.connect()
+  const first=port.rpc('buy')
+  await assert.rejects(port.rpc('buy'),/처리/)
+  await assert.rejects(port.save(),/처리/)
+  finish()
+  await first
+})
+test('native handshake and receipt recovery never replay a purchase',async()=>{
+  const seen=[]
+  const port=context.desktopAdapter(async (_, {req})=>{
+    seen.push(req.op)
+    if(req.op==='buy') throw Error('lost')
+    return {session:'a',id:req.id,version:req.op==='lastReply'?1:0,ok:true,value:req.op==='hello'?3:{week:2}}
+  })
+  assert.equal(port.available,false)
+  assert(await port.connect())
+  assert.equal((await port.rpc('buy',{good:1,qty:1})).week,2)
+  assert.deepEqual(seen,['hello','buy','lastReply'])
+})
+test('a silent transport times out into receipt lookup, never a second buy',async()=>{
+  const seen=[]
+  const port=context.desktopAdapter(async (_, {req})=>{
+    seen.push(req.op)
+    if(req.op==='buy') return new Promise(()=>{})
+    return {session:'a',id:req.id,version:req.op==='lastReply'?1:0,ok:true,value:req.op==='hello'?3:{week:2}}
+  },10)
+  assert(await port.connect())
+  const result=await Promise.race([port.rpc('buy'),new Promise(resolve=>setTimeout(()=>resolve(null),150))])
+  assert.equal(result?.week,2)
+  assert.deepEqual(seen,['hello','buy','lastReply'])
+})
+test('sale recovery looks up a receipt after a lost acknowledgement',async()=>{
+  const seen=[]
+  const port=context.desktopAdapter(async (_, {req})=>{
+    seen.push(req.op)
+    if(req.op==='sell') throw Error('lost')
+    return {session:'b',id:req.id,version:0,ok:true,value:req.op==='hello'?3:{week:3}}
+  })
+  await port.connect()
+  assert.equal((await port.rpc('sell')).week,3)
+  assert.deepEqual(seen,['hello','sell','lastReply'])
+})
+for(const op of ['wait','cancelPurchase','travel','take','advance','business','counter','storyStart','storyResume','contract']){
+  test(op+' never replays a lost response',async()=>{
+    const calls=[]
+    const port=context.desktopAdapter(async (_, {req})=>{
+      calls.push(req.op)
+      if(req.op===op) throw Error('lost')
+      if(req.op==='lastReply') assert.equal(req.payload.target,2)
+      return {session:'b',id:req.id,version:0,ok:true,value:req.op==='hello'?3:{week:3}}
+    })
+    await port.connect()
+    assert.equal((await port.rpc(op)).week,3)
+    assert.deepEqual(calls,['hello',op,'lastReply'])
+  })
+}
+
+test('a recovered refusal retains the wire fields and a readable notice',async()=>{
+  const error={code:'no_demand',args:{room:0},text:'No funded buyer is bidding for this good here.'}
+  const port=context.desktopAdapter(async (_, {req})=>{
+    if(req.op==='sell') throw Error('lost')
+    if(req.op==='hello') return {session:'a',id:req.id,version:0,ok:true,value:3}
+    return {session:'a',id:req.id,version:0,ok:false,error}
+  })
+  assert(await port.connect())
+  await assert.rejects(port.rpc('sell'),e=>{
+    assert.equal(e.code,error.code)
+    assert.equal(e.text,error.text)
+    assert.deepEqual(e.args,error.args)
+    assert.match(e.message,/매입/)
+    return true
+  })
+})
+
+test('uncoded shell notices remain readable and unknown engine text stays off screen',async()=>{
+  let error={code:'other',args:{},text:'시장 정보가 변경되었습니다.'}
+  const port=context.desktopAdapter(async (_, {req})=>({
+    session:'a',id:req.id,version:0,ok:req.op==='hello',value:3,error
+  }))
+  assert(await port.connect())
+  await assert.rejects(port.rpc('preview'),/시장 정보가 변경되었습니다/)
+  error={code:'old_save',args:{},text:'Old save'}
+  for(const op of ['load','storyResume']) await assert.rejects(port.rpc(op),/이전 버전.*열 수 없습니다/)
+  error={code:'future',args:{price:'9007199254740993'},text:'Future refusal'}
+  await assert.rejects(port.rpc('view'),e=>{
+    assert.equal(e.message,'요청이 거절되었습니다.')
+    assert.equal(e.args.price,'9007199254740993')
+    return true
+  })
+})
+
+test('only unknown trade receipts may return null',async()=>{
+  const port=context.desktopAdapter(async (_, {req})=>({
+    session:'a',id:req.id,version:0,ok:true,value:req.op==='hello'?3:null
+  }))
+  assert(await port.connect())
+  assert.equal(await port.rpc('receipt',{receipt:99}),null)
+  await assert.rejects(port.rpc('view'),/응답/)
+})

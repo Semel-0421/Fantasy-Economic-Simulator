@@ -1,0 +1,217 @@
+#land {
+  background:radial-gradient(ellipse,#408e99,#183847);
+  box-shadow:inset 0 0 50px #162638;
+}
+#chart .landTiles img {
+  background:url(assets/map/overlays/grid.png) center/contain no-repeat;
+}
+#chart .landTiles {filter:saturate(.88) brightness(.95)}
+#chart svg {filter:drop-shadow(0 1px 1px #fff6c1)}
+#chart :is(line,polyline) {
+  fill:none;
+  stroke:#713d27;
+  stroke-width:5;
+  stroke-linecap:round;
+  stroke-dasharray:8 9;
+}
+#chart .road1 {stroke:#482b41}
+#chart .road2,#chart .road3 {stroke:#123f62;stroke-dasharray:2 10}
+#chart .chosen {
+  stroke:#ffea71;
+  stroke-width:9;
+  stroke-dasharray:16 10;
+  filter:drop-shadow(0 0 3px #6c290d) drop-shadow(0 2px 1px #582223);
+}
+#chart .site span {border:1px solid #edcf90;border-radius:5px}
+#chart .site.here span {background:#842f32;color:#fff4cf;border-color:#ffce75}
+#chart .site[aria-pressed=true]:not(.here) span {box-shadow:0 0 0 3px #663723,0 5px 8px #301827}
+#chart .site[aria-pressed=true]:not(.here)::after {
+  content:"";
+  position:absolute;
+  top:-17px;
+  border:12px solid transparent;
+  border-top:18px solid #ffde62;
+  filter:drop-shadow(0 2px 2px #421520);
+}
+#desk #routeBook .legs {counter-reset:leg;background:#bf844122;padding:0 8px}
+#desk #routeBook .legs p {gap:8px;min-height:54px}
+#desk #routeBook .legs p::before {
+  counter-increment:leg;
+  content:counter(leg);
+  background:#624232;
+  color:#fff2ba;
+  padding:3px 7px;
+  border-radius:4px;
+}
+#desk #routeBook .legs b {margin-left:auto;color:#125750}
+#desk .townSign {
+  position:absolute;
+  bottom:48px;
+  right:52px;
+  display:flex;
+  gap:18px;
+  align-items:center;
+  padding:12px 32px 12px 18px;
+  background:linear-gradient(110deg,#492638f5,#302333f2);
+  border:3px solid #efc77c;
+  outline:5px solid #34222c;
+  box-shadow:0 9px 18px #27151fc9;
+  color:#fff3cf;
+}
+#desk .townSign.coast {background:linear-gradient(110deg,#14505c,#142739f5)}
+#desk .townSign.village {background:linear-gradient(110deg,#41542d,#243530f5)}
+.townSign img {width:96px;height:96px;object-fit:contain}
+.townSign small {font:21px pixel;color:#ffdb85}
+.townSign strong {display:block;font:36px pixel;margin-top:6px}
+#desk .cityPanel .businessList div:nth-child(odd) {background:#af773518}
+#desk .cityPanel .businessList small {color:#734334}
+#desk #atlasIndex {
+  position:absolute;
+  inset:38px auto 38px 38px;
+  width:410px;
+  height:auto;
+  color:#452435;
+}
+#siteSearch,#siteResults button,.indexNav button,.ringNav button {
+  background:#fff1ca;
+  border:2px solid #996436;
+  color:#422334;
+  font:22px pixel;
+  padding:9px;
+}
+#siteSearch,#siteResults button {width:100%;text-align:left}
+#siteResults {margin:12px 0;height:412px}
+#siteResults button {display:block;margin-bottom:6px;height:76px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#siteResults small {display:block;color:#165754;font:18px pixel}
+.indexNav,.ringNav {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#desk .ringNav {position:absolute;top:12px;left:810px;padding:8px 20px;background:#26394b;color:#ffecb6;border:2px solid #d5ac68}
+#desk :is(#atlasIndex,.ringNav) button:enabled:hover {background:#ffda78}
+#land.localMap #chart .site span {font-size:25px;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+#land.localMap #chart .site img {width:96px;height:96px;top:-24px}
+#land.localMap #chart .here::before {top:-62px}
+#desk #routeBook .legs p {overflow-wrap:anywhere}
+#atlasIndex {max-width:calc(100% - 76px);overflow:auto;overscroll-behavior:contain}
+#siteSearch:focus-visible,#siteResults button:focus-visible,.indexNav button:focus-visible,.ringNav button:focus-visible,#chart .site:focus-visible {outline:4px solid #ffdc67;outline-offset:3px}
+#siteResults button small {white-space:normal}
+#desk #routeBook .legs {max-height:44vh;overflow:auto;overscroll-behavior:contain}
+#chart {touch-action:none;user-select:none}
+#siteSearch {user-select:text;touch-action:auto}
+@media (max-width:900px) {
+  #desk #atlasIndex {inset:12px auto 12px 12px;width:min(38vw,410px)}
+  #siteResults {height:min(412px,48vh);overflow:auto}
+  #desk .ringNav {left:auto;right:12px;max-width:55%;flex-wrap:wrap}
+  #desk #routeBook {max-height:70vh;overflow:auto}
+}
+@media (prefers-reduced-motion:reduce) {#chart {scroll-behavior:auto}}
+
+#land.generated {bottom:56px}
+#land.generated .landTiles canvas {width:100%;height:100%;image-rendering:pixelated}
+#land.generated .landTiles,#land.generated #chart svg {filter:none}
+/* One location per 108 x 93 pitch. Keep the icon, label and flags in its cell. */
+#land.generated #chart .site {width:100px;min-width:0;height:84px;box-sizing:border-box}
+#land.generated #chart .site img {width:56px;height:56px;top:1px;margin:0;image-rendering:pixelated;pointer-events:none}
+#land.generated #chart .site.village img {width:46px;height:46px;top:8px}
+#land.generated #chart .site span {
+  box-sizing:border-box;max-width:100px;min-width:0;line-height:22px;font-size:18px;
+  padding:2px 5px;text-overflow:ellipsis;overflow:hidden;pointer-events:none
+}
+#land.generated #chart .site.here::before {top:1px;left:0;width:26px;height:26px}
+#land.generated #chart .site[aria-pressed=true]:not(.here)::after {top:3px;left:4px;border-width:9px;border-top-width:14px}
+#land.generated #chart .site.port::after {
+  content:"";position:absolute;top:23px;right:0;width:27px;height:27px;
+  background:#124561 url(assets/map/caravans/boat.png) center/contain no-repeat;
+  border:2px solid #f8e6a6;border-radius:50%;image-rendering:pixelated
+}
+#land.generated #chart .site.port[aria-pressed=true]:not(.here)::after {left:auto;top:23px;border:2px solid #ffde62}
+#land.generated #chart .site:is(:hover,:focus-visible,.here,[aria-pressed=true]) {z-index:3}
+#land.generated #chart .site:focus-visible {outline:2px solid #fff1ad;outline-offset:0}
+#land.generated #chart.overview .site span {display:none}
+#land.generated #chart.overview .site img {top:12px}
+#land.generated #chart.overview .site.village img {top:20px;width:38px;height:38px}
+#land.generated #chart svg image,#routeBook .legs img,.mapKey img {image-rendering:pixelated}
+#land.generated #chart polyline {filter:none;stroke-width:5;stroke-dasharray:none}
+#land.generated #chart .road0 {stroke:#f6cc91}
+#land.generated #chart .road1 {stroke:#f8dac6;stroke-dasharray:5 8}
+#land.generated #chart .road2 {stroke:#84e5dd;stroke-dasharray:12 7}
+#land.generated #chart .road3 {stroke:#c9f7ff;stroke-width:6;stroke-dasharray:2 15}
+#land.generated #chart .chosen {stroke:#ffdd55;stroke-width:8;stroke-dasharray:none}
+#land.generated #chart .chosen.road3 {stroke-dasharray:13 10}
+#land.generated #chart .track {stroke:#633c33;stroke-width:9;stroke-dasharray:none}
+#land.generated #chart .track.road2,#land.generated #chart .track.road3 {stroke:#164768}
+#land.generated #chart .track.chosen {stroke:#a73b19;stroke-width:14;stroke-dasharray:none}
+#land.generated #chart .track.chosen.road3 {stroke:#075074}
+#land.generated #chart :is(.regionLine,.nationLine) {fill:none;vector-effect:non-scaling-stroke}
+#land.generated #chart.overview .regionLine {stroke:#59334e;stroke-width:1.3;stroke-dasharray:3 3}
+#land.generated #chart.overview .nationLine {stroke:#a53f45;stroke-width:2.5}
+#land.generated #chart.overview polyline:not(.chosen) {opacity:.68}
+#land.generated #chart.overview .chosen {vector-effect:non-scaling-stroke;stroke-width:3}
+#land.generated #chart.overview .track.chosen {stroke-width:6}
+#desk #routeBook .legs img {width:28px;height:28px;flex:none}
+#desk .mapKey {
+  position:absolute;bottom:0;left:0;right:0;z-index:4;height:56px;box-sizing:border-box;
+  background:#322939;color:#fff0ce;border-top:3px solid #d4a56b;
+  display:flex;align-items:center;gap:20px;padding:0 16px;font:19px pixel
+}
+#desk .mapKey.inset {left:446px}
+#siteCaption {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mapKey span {display:flex;gap:6px;align-items:center;white-space:nowrap}
+.mapKey span::before {content:"";width:29px;border-top:4px solid #e28a80}
+.mapKey .regionKey::before {border-top:3px dashed #d3adc6}
+.mapKey .roadKey::before {border-color:#f6cc91}
+.mapKey .seaKey::before {border-top:4px dotted #c9f7ff}
+.mapKey .chosenKey::before {border-color:#ffdd55}
+.mapKey img {width:27px;height:27px}
+#desk .mapFallback {position:absolute;right:16px;bottom:12px;background:#26394b;color:#ffecb6;padding:6px 12px;pointer-events:none}
+
+#desk #routeBook,#desk .cityPanel {overflow:auto;overscroll-behavior:contain}
+#desk #routeBook > p {margin:8px 0;font-size:20px}
+#desk #routeBook .routeSummary {color:#135950;line-height:1.25}
+#desk #routeBook .legs {height:146px}
+#desk #routeBook .legs span {min-width:0}
+#desk #routeBook .legs img {flex-shrink:0}
+#desk #routeBook .legs b {flex:none;text-align:right;font-size:18px}
+#desk .siteLinks {display:flex;align-items:center;gap:8px;margin:8px 0}
+#desk .siteLinks .btn {width:auto;min-height:48px;padding:0 6px;font-size:20px;white-space:nowrap}
+#desk dialog:has(.siteDetails) {width:min(790px,95vw)}
+#desk .siteDetails {overflow:auto;max-height:58vh;overscroll-behavior:contain;padding-right:12px;overflow-wrap:anywhere}
+#desk .siteDetails h3 {border-top:2px solid #93542666;padding-top:8px}
+#desk .sitePeople {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:8px}
+#desk .sitePeople div {display:flex;align-items:center;gap:10px;background:#bf844122;font-size:20px}
+#desk .sitePeople img {image-rendering:pixelated}
+#desk .siteDetails table {width:100%;border-collapse:collapse;font:inherit}
+#desk .siteDetails th {text-align:left;font-weight:normal}
+#desk .siteDetails td {text-align:right;white-space:nowrap;color:#125750}
+#desk .siteDetails tr:nth-child(odd) {background:#bf844122}
+#desk .siteDetails .goodsMark {width:28px;height:28px;vertical-align:middle;image-rendering:pixelated}
+
+#desk .siteFilters {display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:6px 0}
+#desk .siteFilters input,#desk .siteFilters button,#desk .routeChoices button {
+  min-width:0;background:#fff1ca;border:2px solid #996436;color:#422334;font:19px pixel;padding:6px
+}
+#desk .siteFilters input {user-select:text;touch-action:auto}
+#desk #siteResults {height:310px;margin:6px 0;overflow:auto}
+#desk #siteResults button {height:56px;padding:4px 8px}
+#desk #siteResults small {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#desk .routeChoices {display:grid;gap:4px;margin-top:6px}
+#desk .routeChoices button {display:flex;justify-content:space-between;gap:5px;text-align:right;overflow-wrap:anywhere}
+#desk .routeChoices strong {white-space:nowrap}
+#desk .routeChoices button:hover {background:#ffda78}
+#desk .routeChoices [aria-pressed=true] {color:#fff5ce;background:#14564f;border-color:#093630}
+#desk .routeChoices [aria-pressed=true] strong::before {content:'✓ '}
+#desk :is(.routeChoices button,.siteFilters input,.siteFilters button):focus-visible {outline:3px solid #b74620;outline-offset:1px}
+#desk #routeBook:has(.routeChoices) .legs {height:112px}
+#desk #routeBook:has(.routeChoices) > p {font-size:18px;margin:5px 0}
+#desk #routeBook:has(.routeChoices) :is(h2,h3) {font-size:24px;margin:3px 0}
+
+#desk #routeBook .nextStop {
+  background:#15534e;color:#fff0c7;border-left:5px solid #e6ab49;
+  padding:6px 9px;font:19px/1.18 pixel;overflow-wrap:anywhere
+}
+#desk #routeBook .tripControls {display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#desk #routeBook .tripControls .btn,#desk #resumeRoute {
+  font:19px pixel;white-space:normal;overflow-wrap:anywhere;
+  min-height:44px;height:auto;padding:1px 4px;border-width:10px
+}
+#desk #resumeRoute {width:100%;margin-bottom:6px}
+#desk #routeBook .tripControls #depart {grid-column:2}
+#desk #routeBook .tripControls .btn:focus-visible,#desk #resumeRoute:focus-visible {outline:3px solid #b74620}

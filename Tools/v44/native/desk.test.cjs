@@ -1,0 +1,405 @@
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const fs = require('node:fs')
+const {chromium} = require('playwright-core')
+
+async function test(){
+  const browser = await chromium.launch(process.env.V44_CHROMIUM ? {executablePath:process.env.V44_CHROMIUM} : {channel:'msedge'})
+  try {
+    const page = await browser.newPage({viewport:{width:1280,height:720},offline:true})
+    page.setDefaultTimeout(15000)
+    page.on('pageerror',error=>{throw error})
+    const shell = fs.readFileSync(path.join(__dirname,'../index.html'),'utf8')
+    await page.setContent(shell.slice(shell.indexOf('<main>'),shell.indexOf('</main>')+7))
+    for (const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g))
+      await page.addStyleTag({path:path.join(__dirname,'..',file)})
+    for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css'])await page.addStyleTag({path:path.join(__dirname,file)})
+    await page.evaluate(()=>document.fonts.ready)
+    const checkLayout = async()=>{
+      const clipped = await page.evaluate(()=>[...document.querySelectorAll('main button,main input,main section,main dialog')].filter(el=>{
+        const box = el.getBoundingClientRect()
+        return box.top<0 || box.left<0 || box.bottom>innerHeight || box.right>innerWidth ||
+          el.scrollWidth>el.clientWidth+1 || el.scrollHeight>el.clientHeight+1
+      }).map(el=>[el.id||el.className,el.scrollHeight,el.clientHeight,el.scrollWidth,el.clientWidth]))
+      assert.deepEqual(clipped,[])
+    }
+    const boards=['tradeBoard','tradeBoard-limited'].map(name=>require('./fixtures/'+name+'.json').value)
+    await page.evaluate(boards=>{
+      window.boards=boards
+      const goods = Array.from({length:6},(_,good)=>({good,name:'상품 '+good,price:10,stock:5,holding:0}))
+      const atlas={nodes:[{id:0,name:'수도',kind:'city',x:10,y:35},{id:1,name:'항구',kind:'village',x:25,y:20}],
+        routes:[{from:0,to:1,turns:2,terrain:0}],localListings:[]}
+      const requests=goods.map(g=>({...g,id:g.good,node:1,city:'항구',open:'3',deadline:5,turnsAway:1,reward:'11',minGrade:0,posterKind:1}))
+      window.mapFixture=atlas
+      const view = {node:0,atlas,board:{requests,lot:null},journey:{active:false,wallets:[100],localContinent:0},week:1,balance:100,city:'수도',goods,ledger:[]}
+      view.holdings={company:null,companyCash:null,uses:['mill'],cart:[{good:1,name:'곡물',qty:'4'}],
+        facilities:goods.map(g=>({id:g.good,node:0,key:'mill',level:1,owned:true,cash:'10',mode:0,requests:true,stock:[{good:2,name:'목재',qty:'3'}]}))}
+      view.holdings.facilities.push({id:6,node:0,key:'mill',level:1,owned:false,claim:true,ask:null,stock:[{good:1,name:'곡물',qty:'3'}]},
+        {id:7,node:0,key:'mill',level:2,owned:false,ask:'9007199254740993'})
+      view.insights={reports:[],news:[],economy:[],history:[],routes:[]}
+      view.actions=['ConsignGoods','WithdrawConsignment','JoinGuild','MoveGuildHallCargo'].map((op,i)=>({
+        op,title:'업무 '+i,note:'수레 보유량을 확인하세요.',options:i?[]:goods.map(g=>({label:g.name})),
+        input:{key:'quantity',label:'수량',min:1}}))
+      view.knownQuotes=[{node:1,currency:0,weeksAgo:3,prices:[{good:1,price:149}]}]
+      view.settlement={nodeKey:'capital',market:true,places:[{kind:'market',key:'market',actions:[]}]}
+      view.accounts=[['예금','국가 1','9007199254740993']]
+      window.testView=view
+      window.orders = []
+      window.gamePort = {connect:async()=>true, rpc:async(op,payload)=>{
+        if(op==='geography')return {nodes:[{id:0,parent:-1,continent:0,key:'k0n0r0c0',specialties:[]},
+          {id:1,parent:-1,continent:0,key:'k0n1r0c0',specialties:['비단']}],baseFees:[3,3],goods:[]}
+        if(op==='mapRoutes')return [0,1,2].map(()=>({edges:[0],cost:'8'}))
+        if(op==='readLarge') return !!window.largeSave
+        if(op==='startLarge') return {...view,large:true,settlement:{nodeKey:'k0n0r0c0'},
+          atlas:{...atlas,nodes:[atlas.nodes[0],{...atlas.nodes[1],name:'여울',internationalBank:true}],routes:[{from:0,to:1,terrain:3,turns:2},{from:1,to:0,terrain:3,turns:2}]}}
+        if(op==='save') return window.largeSave={...view,large:true}
+        if(op==='loadLarge') return window.largeSave
+        if(op==='readSlot'||op==='readStory') return !!window.oldSlots
+        if(op==='load'||op==='storyResume') throw Error('이전 버전의 저장 기록은 열 수 없습니다. 파일은 그대로 보관됩니다.')
+        if(op==='start') return view
+        if(op==='receipt'){
+          if(window.missingReceipt)return null
+          const buy=payload.receipt===17
+          return {id:payload.receipt,good:5,week:buy?2:3,side:buy?'buy':'sell',
+            status:buy?(window.receiptClosed?'closed':'open'):'closed',requested:2,filled:2,
+            fills:[{units:2,unitPrice:10}],gross:'20',buyerCosts:buy?'1':'0',
+            sellerCharges:buy?'0':'1',tax:buy?'0':'3',net:buy?'-21':'16',deposit:'0'}
+        }
+        if(op==='tradeBoard'){
+          window.lastBoard=payload
+          return {...boards[window.limited?1:0],good:payload.good,cancellable:[{receipt:17,units:2,refund:'21'}]}
+        }
+        if(op==='previewCounter'){
+          window.draft=payload
+          return {title:'위탁',target:'상품 5',value:payload.value,field:'수량',before:'100'}
+        }
+        if(op==='previewBusiness'){window.draft=payload;return {...payload,cost:'0',balance:'100'}}
+        if(op==='previewTravel') return {to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
+        if(op==='previewTake') return {...requests[payload.request],qty:payload.qty,bond:'2'}
+        const {good,qty} = payload
+        const selling=payload.side==='sell'
+        const row = selling ? {side:'sell',good,qty,name:goods[good].name,price:null,fills:[{qty:1,price:8},{qty:1,price:9}],fee:1,total:16,balance:95,holding:0,week:3} : {good,qty,name:goods[good].name,price:10,fee:1,total:21,balance:79,holding:2,week:2}
+        if(op==='preview'){window.lastQuote=payload;return row}
+        if(op==='buy' || op==='sell'){
+          window.orders.push(payload)
+          goods[good].holding=row.holding
+          row.side=selling?'sell':'buy'
+          row.receipt=selling?18:17
+          row.tax=selling?'3':'0'
+          row.fee=selling?'4':'1'
+          view.ledger.push(row)
+          return {...view,week:row.week,balance:row.balance}
+        }
+        throw Error(op)
+      }}
+    },boards)
+    for(const file of ['preferences.js','story.js','insights.js','counter.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+    await page.addScriptTag({path:path.join(__dirname,'company.js')})
+    await page.addScriptTag({path:path.join(__dirname,'journey.js')})
+    await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
+    await page.addScriptTag({path:path.join(__dirname,'world-people.js')})
+    // Keep the exact suffix when today's three recommendations all bypass it.
+    assert.deepEqual(await page.evaluate(async()=>{
+      const a=createAtlas({})
+      const v={node:0,journey:{active:false},atlas:{routes:[
+        {from:0,to:1},{from:1,to:2},{from:2,to:3},{from:1,to:3}]}}
+      a.select(3,[{edges:[0,1,2]}],{guards:true})
+      a.pin(v)
+      const port={rpc:async(op,p)=>{
+        if(op!=='mapRoutes'||!p.guards||p.stops.join()!=='1,2,3')throw Error('route')
+        return [{edges:[3]},{edges:[3]},{edges:[3]},{edges:[1,2],cost:'9',nextCost:'4'}]
+      }}
+      v.journey={active:true,destination:1}
+      await a.follow(v,port,false)
+      const saved=structuredClone(a.itinerary())
+      a.clearTrip()
+      await a.follow({...v,itinerary:saved},port,true)
+      const restored=a.firstLeg(v)
+      v.journey.active=false
+      v.node=1
+      const notice=await a.follow(v,port,false)
+      const first=a.firstLeg(v)
+      a.choose(0)
+      const alternative=a.firstLeg(v)
+      a.resume(v)
+      const original=a.firstLeg(v)
+      a.choose(0)
+      a.pin(v)
+      v.node=3
+      const end=await a.follow(v,port,false)
+      return [saved.stops,restored,notice,first,alternative,original,end,a.itinerary()]
+    }),[[0,1,2,3],1,'경유지 도착',2,3,2,'최종 목적지에 도착했습니다.',null])
+    await page.addScriptTag({path:path.join(__dirname,'desk.js')})
+    await checkLayout()
+    for(const [width,height] of [[1600,900],[1920,1080],[1366,768],[1280,720]]){
+      await page.setViewportSize({width,height})
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+      await checkLayout()
+    }
+    await page.keyboard.press('F3')
+    await page.waitForSelector('#guideNext',{timeout:2500})
+    await checkLayout()
+    for(let i=0;i<4;i++){
+      await page.click('#guideNext')
+      await checkLayout()
+    }
+    assert(await page.isDisabled('#guideNext'))
+    await page.keyboard.press('Escape')
+    await page.click('#stories')
+    assert.equal(await page.locator('[data-story]').count(),3)
+    assert(await page.isVisible('#storyResume'))
+    assert(await page.isDisabled('#storyResume'))
+    await page.evaluate(()=>{window.oldSlots=true})
+    await page.click('#storyBack')
+    for(const id of ['load','storyResume']){
+      if(id==='storyResume') await page.click('#stories')
+      await page.click('#'+id)
+      await page.locator('#notice').filter({hasText:'이전 버전'}).waitFor()
+      assert(await page.isVisible('#'+id+':focus'))
+      await checkLayout()
+    }
+    await page.evaluate(()=>{window.oldSlots=false})
+    await page.click('#storyBack')
+    assert(await page.isDisabled('#loadLarge'))
+    await page.click('#startLarge')
+    await page.fill('#filter-sites','국제은행')
+    assert.equal(await page.locator('#siteResults button').count(),1)
+    await page.fill('#filter-products','비단')
+    await page.fill('#filter-people','메이브')
+    assert.equal(await page.locator('#siteResults button').count(),1)
+    await page.fill('#filter-people','존재하지않는인물')
+    assert.equal(await page.locator('#siteResults button').count(),0)
+    await page.click('#clearFilters')
+    await page.fill('#siteSearch','국제은행')
+    assert.equal(await page.locator('#siteResults button').count(),1)
+    await page.fill('#siteSearch','항구')
+    await page.click('#siteResults [data-node="1"]')
+    await page.click('#plan2')
+    assert.equal(await page.getAttribute('#plan2','aria-pressed'),'true')
+    await page.click('#pinRoute')
+    await page.click('#closeRoute')
+    await page.click('#resumeRoute')
+    assert.match(await page.innerText('.nextStop'),/다음 구간/)
+    await page.click('#reprice')
+    await page.click('#depart')
+    assert.match(await page.innerText('dialog'),/대륙 0/)
+    await page.click('#cancel')
+    await page.click('#city')
+    await page.click('#locals')
+    assert(await page.isVisible('[data-resident="001"]'))
+    await page.click('#cancel')
+    await page.click('#save')
+    await page.click('#home')
+    await page.click('#confirmedHome')
+    assert(await page.isDisabled('#load'))
+    await page.click('#loadLarge')
+    await page.waitForSelector('#siteSearch')
+    await page.click('#home')
+    await page.click('#confirmedHome')
+    await page.click('#start')
+    await page.waitForSelector('#city')
+    await page.evaluate(()=>{for(let i=2;i<=102;i++)window.mapFixture.nodes.push({id:i,name:'마을'+i,kind:'village'})})
+    await page.click('#locate')
+    const search=page.locator('#siteSearch')
+    await search.focus()
+    await search.dispatchEvent('compositionstart')
+    await search.evaluate(el=>{
+      el.value='항구'.normalize('NFD')
+      el.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}))
+    })
+    await search.dispatchEvent('keydown',{key:'Enter',isComposing:true})
+    assert.equal(await page.locator('#routeBook').count(),0)
+    await search.dispatchEvent('compositionend')
+    assert.equal(await page.locator('#siteResults button').count(),1)
+    await search.press('Enter')
+    assert(await page.isVisible('#routeBook'),await page.evaluate(()=>[document.activeElement.id,document.querySelector('#siteResults')?.innerText,document.querySelector('#stage').innerText.slice(-150)].join(' / ')))
+    await page.keyboard.press('Escape')
+    assert(await search.isVisible())
+    await page.evaluate(()=>window.mapFixture.nodes.splice(2))
+    await page.click('#locate')
+    if(process.env.V44_REPORT_FIXTURE){
+      const sample=JSON.parse(fs.readFileSync(process.env.V44_REPORT_FIXTURE,'utf8'))
+      assert(sample.week>52 && sample.insights.reports.length>5 && sample.insights.news.length>5 && sample.insights.economy.length>5)
+      await page.evaluate(s=>{window.testView.insights=s.insights},sample)
+    }
+    await page.keyboard.press('F2')
+    for(let i=0;i<10;i++){
+      await page.click('#reportTab'+i)
+      if(process.env.V44_REPORT_FIXTURE && [5,6,7,9].includes(i)){await page.click('#reportNext');await checkLayout();await page.click('#reportPrev')}
+      await checkLayout()
+    }
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'insights')
+    await page.click('#services')
+    await page.click('#town')
+    await page.waitForSelector('#place')
+    await checkLayout()
+    await page.click('#services')
+    await page.click('#doMoveGuildHallCargo')
+    assert.match(await page.innerText('.counterForm'),/길드에 가입/)
+    await page.click('#doConsignGoods')
+    await page.click('#choiceNext')
+    await page.fill('#units','2')
+    await page.click('#previewCounter')
+    assert.deepEqual(await page.evaluate(()=>window.draft),{op:'ConsignGoods',index:5,value:'2'})
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    await page.click('#accounts')
+    assert.match(await page.innerText('#stage'),/9,007,199,254,740,993/)
+    await page.keyboard.press('Escape')
+    await page.click('#company')
+    await checkLayout()
+    const preview=async expected=>{
+      await page.click('#previewBusiness')
+      await page.waitForSelector('#business')
+      assert.deepEqual(await page.evaluate(()=>window.draft),expected)
+      await checkLayout()
+      await page.keyboard.press('Escape')
+    }
+    await page.click('#offers')
+    await preview({kind:'BuyFacility',facility:7,axis:0,price:'9007199254740993'})
+    await page.click('#claims')
+    assert.equal(await page.locator('#direction').count(),0)
+    await preview({kind:'MoveCargo',facility:6,good:1,to_warehouse:false,quantity:'1'})
+    await page.click('#owned')
+    for(const [kind,fields] of Object.entries({
+      SetFacilityControl:{mode:0},SetFacilityRequests:{on:true},ExpandFacility:{},RepurposeFacility:{def_key:'mill'},
+      MoveFacilityCash:{amount:'-12'},MoveCargo:{good:1,to_warehouse:true,quantity:'1'}
+    })){
+      await page.selectOption('#operation',kind)
+      if(kind==='MoveFacilityCash'){
+        await page.selectOption('#cashFlow','out')
+        await page.fill('#amount','12')
+      }
+      await preview({kind,facility:0,...fields})
+    }
+    await checkLayout()
+    await page.click('#facNext')
+    assert.equal(await page.locator('[data-facility]').count(),1)
+    await page.selectOption('#operation','MoveCargo')
+    await page.selectOption('#direction','out')
+    await page.fill('#quantity','2')
+    await checkLayout()
+    await page.click('#previewBusiness')
+    assert.deepEqual(await page.evaluate(()=>window.draft),{kind:'MoveCargo',facility:5,good:2,quantity:'2',to_warehouse:false})
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'previewBusiness')
+    await page.keyboard.press('Escape')
+    await page.click('#larger')
+    await page.click('#smaller')
+    await checkLayout()
+    await page.click('[data-node="1"]')
+    assert.match(await page.innerText('#routeBook'),/항구/)
+    await page.click('#siteInfo')
+    assert.match(await page.innerText('.siteDetails'),/3주 전/)
+    assert.match(await page.innerText('.siteDetails'),/149 코인/)
+    await page.click('#cancel')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'siteInfo')
+    await page.click('#routePrices')
+    assert.match(await page.innerText('#stage'),/3주 전/)
+    assert.match(await page.innerText('#stage'),/149 코인/)
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'routePrices')
+    assert.equal(await page.isEnabled('#depart'),true)
+    await page.check('#guards')
+    await page.click('#depart')
+    await page.waitForSelector('#travel')
+    assert.match(await page.innerText('dialog'),/통행증/)
+    assert.match(await page.innerText('dialog'),/지불 합계\s*8 코인/)
+    assert.doesNotMatch(await page.innerText('dialog'),/조우 확률|undefined|NaN/)
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    await page.evaluate(()=>{window.blockTrip=true})
+    await page.click('#depart')
+    await page.waitForSelector('#travel:disabled')
+    assert.match(await page.innerText('dialog'),/부족/)
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'depart')
+    await page.keyboard.press('Escape')
+    await page.click('#board')
+    assert.equal(await page.locator('[data-request]').count(),5)
+    await page.click('#boardNext')
+    assert.equal(await page.locator('[data-request]').count(),1)
+    await page.click('#previewTake')
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'previewTake')
+    await page.keyboard.press('Escape')
+    await page.click('#city')
+    await checkLayout()
+    await page.click('#market')
+    assert.deepEqual(await page.evaluate(()=>window.orders),[])
+    await checkLayout()
+    assert.equal(await page.locator('[data-good]').count(),5)
+    await page.check('#useDeposit')
+    assert.equal(await page.evaluate(()=>window.lastBoard.payFromDeposit),true)
+    await page.click('#preview')
+    assert.equal(await page.evaluate(()=>window.lastQuote.payFromDeposit),true)
+    await page.click('#cancel')
+    await page.click('#next')
+    assert.equal(await page.locator('[data-good]').count(),1)
+    await page.evaluate(()=>{window.limited=true})
+    await page.click('[data-good="5"]')
+    assert.match(await page.innerText('#tradeBoard'),/수레.*가득/)
+    assert(await page.isDisabled('#preview'))
+    await page.evaluate(()=>{window.limited=false})
+    await page.click('[data-good="5"]')
+    assert.match(await page.innerText('#tradeBoard'),/매입 한도 20개/)
+    assert.match(await page.innerText('#tradeBoard'),/매도 가능 3개/)
+    assert.match(await page.innerText('#tradeBoard'),/5코인 × 2개.*4코인 × 1개/)
+    await page.fill('#qty','2')
+    await page.press('#qty','Enter')
+    await page.waitForSelector('#buy')
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'preview')
+    assert.deepEqual(await page.evaluate(()=>window.orders),[])
+    await page.click('#preview')
+    await page.evaluate(()=>{const buy=document.querySelector('#buy');buy.click();buy.click()})
+    await checkLayout()
+    await page.click('#ledger')
+    assert.match(await page.innerText('#stage'),/79/)
+    await page.click('#receiptRow17')
+    await page.waitForSelector('#cancelPurchase')
+    assert.match(await page.innerText('dialog'),/-21 코인/)
+    assert.match(await page.innerText('dialog'),/21코인을 돌려/)
+    await checkLayout()
+    await page.click('#cancel')
+    await page.evaluate(()=>{window.missingReceipt=true})
+    await page.click('#undoBuy17')
+    assert.match(await page.innerText('#notice'),/확인할 수 없/)
+    assert.equal(await page.locator('dialog').count(),0)
+    await page.evaluate(()=>{window.missingReceipt=false;window.receiptClosed=true})
+    await page.click('#undoBuy17')
+    assert.match(await page.innerText('dialog'),/마감/)
+    assert.equal(await page.locator('#cancelPurchase').count(),0)
+    await page.click('#cancel')
+    assert.deepEqual(await page.evaluate(()=>window.orders),[{good:5,qty:2}])
+    await page.keyboard.press('Escape')
+    await page.click('#sellMode')
+    assert.equal(await page.locator('[data-good]').count(),1)
+    await page.evaluate(()=>{window.limited=true})
+    await page.click('#sellMode')
+    assert(await page.isDisabled('#preview'))
+    assert.match(await page.innerText('#tradeBoard'),/매입을 취소/)
+    assert.doesNotMatch(await page.innerText('#notice'),/미리보기/)
+    await page.evaluate(()=>{window.limited=false})
+    await page.click('#sellMode')
+    await page.fill('#qty','2')
+    await page.click('#preview')
+    await checkLayout()
+    assert.match(await page.innerText('dialog'),/1개 × 8 · 1개 × 9/)
+    await page.click('#sell')
+    assert.equal(await page.locator('[data-good]').count(),0)
+    await page.click('#ledger')
+    await page.click('#receiptRow18')
+    assert.match(await page.innerText('dialog'),/세금\s+3/)
+    assert.equal(await page.locator('#cancelPurchase').count(),0)
+    await page.click('#cancel')
+    assert.deepEqual(await page.locator('tbody td:nth-child(3)').allTextContents(),['매도','매입'])
+    await checkLayout()
+  } finally {await browser.close()}
+}
+test().then(()=>console.log('Native desk interaction PASS'))

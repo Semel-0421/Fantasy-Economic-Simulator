@@ -1,0 +1,96 @@
+const assert=require('node:assert/strict')
+const test=require('node:test')
+const vm=require('node:vm')
+const fs=require('node:fs')
+const createCounter=vm.runInNewContext(fs.readFileSync(__dirname+'/counter.js','utf8')+'\ncreateCounter',{
+  window:{gamePort:{reasonText:code=>'사유 '+code}}
+})
+function setup(company){
+  const stage={},fields={privateBank:{focus(){}},group:{focus(){}},place:{value:'0',focus(){}},placeActions:{}}
+  const counter=createCounter({stage,button:()=>'',byId:id=>fields[id],safe:String,number:String})
+  const view={journey:{active:false},balance:'1',holdings:{company,facilities:[]},
+    settlement:{market:true,bankBranch:0,places:[{kind:'bank',key:'bank:0',actions:[
+      {action:'deposit',code:'needs_company'},{action:'withdraw',code:null}]}]},
+    actions:['BankTransfer','Exchange','TakeLoan','RepayLoan'].map(op=>({op,title:op,note:'',options:[
+      {label:'입금',args:{lender:0}},{label:'출금',negative:true,args:{lender:0}}]})),
+    accounts:[['대출','국가 0 · 주당 3','100',0],['대출','국가 1','998',-2]]}
+  const open=id=>{counter.click({id,dataset:{}});counter.render(view);return stage.innerHTML}
+  return {counter,view,fields,open,stage}
+}
+test('town renders refusal and targets withdrawal by original option index',()=>{
+  const {fields,open}=setup(0)
+  open('town')
+  assert.match(fields.placeActions.innerHTML,/disabled/)
+  assert.match(fields.placeActions.innerHTML,/needs_company/)
+  assert.match(fields.placeActions.innerHTML,/data-task="BankTransfer" data-index="1"/)
+})
+test('company gate excludes exchange and accepts company zero',()=>{
+  for(const company of [null,0]){
+    const {counter,view,open}=setup(company)
+    counter.reset(1)
+    counter.render(view)
+    const html=open('')
+    assert.equal(html.includes('needs_company'),company===null)
+    assert.doesNotMatch(html,/<button id="doExchange"[^>]*disabled/)
+    assert.match(html,/국립은행 #0/)
+    const accounts=open('accounts')
+    assert.match(accounts,/국립은행 #0/)
+    assert.match(accounts,/민간은행 #1/)
+    assert.match(accounts,/998/)
+  }
+})
+
+test('town uses exact facility and guild IDs and clears its actions in transit',()=>{
+  const {fields,view,open}=setup(0)
+  view.holdings.facilities.push({id:0,key:'mill',ask:'9'})
+  view.actions.push({op:'JoinGuild',options:[{args:{guild:9}},{args:{guild:3}}]})
+  view.settlement.places=[
+    {key:'facility:0',kind:'facility',actions:[{action:'buyFacility',code:null}]},
+    {key:'guild:3',kind:'guild',actions:[{action:'joinGuild',code:null}]}]
+  open('town')
+  assert.match(fields.placeActions.innerHTML,/data-facility="0"/)
+  fields.place.value='1'
+  fields.place.onchange()
+  assert.match(fields.placeActions.innerHTML,/data-task="JoinGuild" data-index="1"/)
+  view.settlement=null
+  assert.doesNotMatch(open('town'),/id="placeActions"/)
+})
+
+test('private bank details follow the local branch and keep lender IDs distinct',()=>{
+  const {fields,view,open,stage,counter}=setup(0)
+  assert.doesNotMatch(open('accounts'),/민간은행<\/option>/)
+  const bank={bank:1,lender:-2,nation:1,postal:true,terms:[[6,'90']],rights:[[12,'3','15000']],sharePriceE4:'20775',
+    deposit:'9007199254740993',loanRoom:'0',fundValue:'300',feePermille:4,
+    units:'1',unitsValue:'120',shares:'3',dividend:'8'}
+  view.privateBanks=[bank,{...bank,bank:7,lender:-8,postal:false,local:true,branch:true}]
+  assert.match(open('accounts'),/우편은행 #1/)
+  fields.group.onchange({target:{value:'9'}})
+  assert.match(stage.innerHTML,/selected>국가 1 · 무역은행 #7/)
+  assert.match(stage.innerHTML,/9007199254740993 코인/)
+  assert.match(stage.innerHTML,/7주차 · 90 코인/)
+  assert.match(stage.innerHTML,/13주차 · 3주 · 주당 1\.5000 코인/)
+  assert.match(stage.innerHTML,/2\.0775 코인/)
+  bank.orders=[{op:'OpenTermDeposit',title:'정기예금 가입 · 6주 · 공시 연 2.35%',field:'예치액'}]
+  fields.bankOrder={value:'0'}
+  fields.bankInput={}
+  fields.privateBank.onchange({target:{value:'0'}})
+  assert.match(stage.innerHTML,/selected>국가 1 · 우편은행 #1/)
+  assert.match(stage.innerHTML,/공시 연 2\.35%/)
+  assert.match(fields.bankInput.innerHTML,/실제 이자/)
+  const quote={...bank.orders[0],kind:'OpenTermDeposit',bank:1,target:'우편은행',before:'1',projection:[]}
+  assert.match(counter.receipt(quote,false),/공시 연 2\.35%/)
+})
+
+test('bank orders send only the selected bank, option and exact input',()=>{
+  const {fields,counter}=setup(0)
+  fields.bankOrder={dataset:{bank:'0'},value:'3'}
+  fields.units={value:'9007199254740993'}
+  assert.deepEqual({...counter.payload()},{bank:0,index:3,value:'9007199254740993'})
+  delete fields.units
+  assert.deepEqual({...counter.payload()},{bank:0,index:3})
+  const row={bank:0,title:'환매',kind:'RedeemFundUnits',target:'무역은행 #0',before:'9',
+    projection:['대륙 0 현금 9 → 12'],week:8,balance:'10',detail:'4좌 중 2좌 환매',position:'펀드 좌수 4 → 2'}
+  assert.match(counter.receipt(row,false),/9 → 12/)
+  assert.match(counter.bankResult(row),/정산 후 현금.*10 코인/)
+  assert.match(counter.summary(row),/4좌 중 2좌 환매.*펀드 좌수 4 → 2/)
+})

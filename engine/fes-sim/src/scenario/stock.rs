@@ -19,15 +19,15 @@ pub(super) fn place(
     let source = keys.node(&stock.source_node)?;
     let good = keys.good(&stock.good)?;
     let facilities = ctx.world.get::<FacilityTable>();
-    let facility_node = facilities
-        .node
-        .get(stock.facility as usize)
-        .ok_or_else(|| format!("Unknown starting stock facility {}.", stock.facility))?;
-    if *facility_node != source {
-        return Err(format!(
-            "Starting stock facility {} is absent from '{}'.",
-            stock.facility, stock.source_node
-        ));
+    let mut owners = Vec::new();
+    for &id in std::iter::once(&stock.facility).chain(&stock.additional_facilities) {
+        if facilities.node.get(id as usize) != Some(&source) {
+            return Err(format!(
+                "Starting stock facility {id} is absent from '{}'.",
+                stock.source_node
+            ));
+        }
+        owners.push(Account::Facility(id));
     }
     let nodes = ctx.services.get::<NodeTable>();
     if source == destination
@@ -49,17 +49,10 @@ pub(super) fn place(
     };
     let source_cell = find_cell(source)?;
     let destination_cell = find_cell(destination)?;
-    place_on_shelf(
-        markets,
-        source_cell,
-        destination_cell,
-        Account::Facility(stock.facility),
-        stock.units,
-    )
-    .map_err(|reason| {
+    place_on_shelf(markets, source_cell, destination_cell, &owners, stock.units).map_err(|reason| {
         format!(
-            "Starting stock from Facility({}) at '{}' for '{}': {reason}",
-            stock.facility, stock.source_node, stock.good
+            "Starting stock from {owners:?} at '{}' for '{}': {reason}",
+            stock.source_node, stock.good
         )
     })
 }
@@ -68,11 +61,12 @@ fn place_on_shelf(
     markets: &mut MarketStore,
     source: usize,
     destination: usize,
-    owner: Account,
+    owners: &[Account],
     units: i32,
 ) -> Result<(), String> {
-    let fills =
-        markets.quote_owned_where(source, Account::Genesis, units, |seller| seller == owner);
+    let fills = markets.quote_owned_where(source, Account::Genesis, units, |seller| {
+        owners.contains(&seller)
+    });
     let available: i32 = fills.iter().map(|lot| lot.units).sum();
     if available != units {
         return Err(format!(
@@ -125,7 +119,7 @@ mod tests {
         let deposited = markets.deposited_owned.clone();
         let sold = markets.sold_owned.clone();
 
-        place_on_shelf(&mut markets, SOURCE, DESTINATION, FACILITY, 3).unwrap();
+        place_on_shelf(&mut markets, SOURCE, DESTINATION, &[FACILITY], 3).unwrap();
 
         let bought = markets.quote_owned(DESTINATION, Account::Player(0), 12);
         assert_eq!(bought.iter().map(|lot| lot.units).sum::<i32>(), 12);
@@ -148,6 +142,29 @@ mod tests {
     }
 
     #[test]
+    fn joint_supply_moves_only_the_named_lots_or_nothing() {
+        let mut markets = MarketStore::new(2, 2, 1);
+        let owners = [Account::Facility(762), Account::Facility(763)];
+        for owner in owners {
+            assert!(markets.consign_owned(SOURCE, owner, 6));
+        }
+        assert!(markets.consign_owned(SOURCE, FACILITY, 1));
+        let before = markets.clone();
+        assert!(place_on_shelf(&mut markets, SOURCE, DESTINATION, &owners, 13).is_err());
+        assert_eq!(markets, before);
+        place_on_shelf(&mut markets, SOURCE, DESTINATION, &owners, 12).unwrap();
+        for owner in owners {
+            let fills =
+                markets.quote_owned_where(DESTINATION, Account::Genesis, 12, |id| id == owner);
+            assert_eq!(fills.iter().map(|lot| lot.units).sum::<i32>(), 6);
+        }
+        assert_eq!(
+            markets.quote_owned(SOURCE, Account::Genesis, 12)[0].owner,
+            FACILITY
+        );
+    }
+
+    #[test]
     fn starting_stock_shortfall_leaves_source_and_destination_untouched() {
         let mut markets = MarketStore::new(2, 2, 1);
         markets.price = vec![20, 25];
@@ -165,7 +182,7 @@ mod tests {
             .is_some());
         let before = markets.clone();
 
-        let error = place_on_shelf(&mut markets, SOURCE, DESTINATION, FACILITY, 3).unwrap_err();
+        let error = place_on_shelf(&mut markets, SOURCE, DESTINATION, &[FACILITY], 3).unwrap_err();
 
         assert!(error.contains("2 saleable units"), "{error}");
         assert_eq!(markets, before);

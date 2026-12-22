@@ -1,0 +1,48 @@
+#desk > footer {gap:9px;padding:0 18px}
+#desk > footer .btn {padding-inline:10px;font-size:22px;white-space:nowrap}
+#desk > header {padding-inline:20px;font-size:23px;white-space:nowrap}
+#desk > header .btn {font-size:22px}
+#desk #notice {flex:1;max-height:60px;overflow:auto;text-align:center}
+#desk .welcome section.paper {height:auto;top:130px}
+#desk #stage[data-view=stories],#desk #stage[data-view=story] {background:url(assets/scenes/gate-pixel.png) center/cover}
+#desk .storyDesk .storyActions {position:static;width:auto;inset:auto;height:auto;background:none;box-shadow:none;border:0;padding:0}
+#desk .storyDesk .storyActions .btn {color:#422334}
+#desk .storyDesk h2 {font-size:33px}
+#desk .storyDesk > section.paper {overflow:hidden}
+#desk .storyPages p {margin:9px 0 16px}
+#desk .storyCards article {min-width:0}
+#desk .storyCards small {font-size:22px}
+#desk .storyCards article::before {content:"";display:block;height:145px;background:center/cover;border:3px solid #a37440;margin-bottom:14px}
+#desk .storyCards article:nth-child(1)::before {background-image:url(assets/scenes/stall-pixel.png)}
+#desk .storyCards article:nth-child(2)::before {background-image:url(assets/scenes/finance-pixel.png)}
+#desk .storyCards article:nth-child(3)::before {background-image:url(assets/scenes/gate-pixel.png)}
+#desk .storyCards article {padding-block:12px}
+#desk .storyCards article p {font-size:22px}
+#desk .storyDesk .storyPages {overflow:hidden}
+#desk dialog.extras {height:auto;min-height:0;max-height:84vh;width:760px;max-width:94vw}
+#desk .extras label {display:flex;align-items:center;justify-content:space-between;margin:14px 0;gap:22px}
+#desk .extras label :is(select,input) {font:22px pixel;accent-color:#155950;min-height:30px}
+#desk .extras label input {width:240px;margin-left:auto}
+#desk .extras label input[type=checkbox]{width:32px}
+#desk .extras label output {width:70px;text-align:right}
+#desk .extras .pagination {margin-top:18px;justify-content:flex-end}
+#desk .advice {display:grid;grid-template-columns:224px 1fr;align-items:center;gap:26px;line-height:1.45;word-break:keep-all}
+#desk .advice img {width:224px;height:280px;object-fit:cover;border:3px solid #915838;background:#ae8962}
+#desk .advice small {font-size:19px;color:#175953}
+#desk .advice h2 {margin:8px 0}
+#desk #stage[data-view=services] {background:linear-gradient(#321c3180,#25193090),url(assets/scenes/finance-pixel.png) center/cover}
+#desk #stage[data-view=company] {background:linear-gradient(#321c3180,#25193090),url(assets/scenes/workshops.png) center/cover}
+#desk #stage[data-view=ledger] {background:url(assets/scenes/ledger-pixel.png) center/cover}
+#desk #stage[data-view=board] {background:linear-gradient(#24152d88,#24152d88),url(assets/scenes/guild-pixel.png) center/cover}
+@keyframes unfoldDesk {from{opacity:.75;transform:translateY(4px)}to{opacity:1;transform:none}}
+body:not(.still) #desk #stage > section.paper:not(.cityPanel):not(#routeBook) {animation:unfoldDesk .15s ease-out}
+#desk :focus-visible {outline:4px solid #d58836;outline-offset:2px}
+#desk #stage:after {pointer-events:none}
+#desk .extras small[role=status]{display:block}
+
+#desk .goodsMark {width:34px;height:34px;object-fit:contain;margin-right:8px;vertical-align:middle}
+
+#desk .welcome #guide {position:absolute;left:55px;bottom:48px;width:auto;height:auto;padding:12px 24px;background:#342037;color:#fff2ce;border:2px solid #cfad72;box-shadow:0 4px 0 #211321;font:25px pixel}
+#desk #guideBody p {font-size:22px;line-height:1.38}
+#desk #guideBody + .pagination {justify-content:center}
+#desk #guideBody img {object-position:top}

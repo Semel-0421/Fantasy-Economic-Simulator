@@ -1,0 +1,165 @@
+// Only a successful protocol handshake unlocks the desktop controls.
+function desktopAdapter(invoke, timeout = 600000) {
+  const reason = '엔진 연결 대기 중'
+  let session, version = 0, id = 0, pending = false, uncertain
+  const writes = new Set(['greet','buy','sell','cancelPurchase','travel','wait','advance','take','storyStart','storyResume','contract','business','counter','start','load','startLarge','loadLarge','save'])
+
+  async function send(op, payload) {
+    const req = {session, version, id:++id, op, payload}
+    let timer, reply
+    try {
+      reply = await Promise.race([
+        invoke('desktop', {req}),
+        new Promise((_,reject)=>{
+          timer=setTimeout(()=>reject(Error('응답 대기 시간이 지났습니다.')),timeout)
+        })
+      ])
+    } finally { clearTimeout(timer) }
+    if (!reply || reply.id !== req.id || !reply.session ||
+        (session && reply.session !== session) || !Number.isSafeInteger(reply.version) ||
+        reply.version < version || typeof reply.ok !== 'boolean' ||
+        (reply.ok && reply.value == null && !(op==='receipt' && reply.value===null))) throw Error('응답을 확인할 수 없습니다.')
+    return reply
+  }
+
+  async function connect() {
+    if (session) return true
+    if (!invoke || pending) return false
+    pending = true
+    try {
+      const reply = await send('hello', {})
+      if (!reply.ok || reply.value !== 3) return false
+      session = reply.session
+      version = reply.version
+      return true
+    } catch { return false }
+    finally { pending = false }
+  }
+
+  const notices = {
+    not_arrived: '아직 도착하지 않았습니다.',
+    invalid_quantity: '수량을 1개 이상 입력하세요.',
+    not_traded_here: '이 시장에서는 해당 상품을 거래하지 않습니다.',
+    travelling: '이동 중에는 이용할 수 없습니다.',
+    no_licence: '이 나라에서 해당 상품을 판매하려면 허가가 필요합니다.',
+    cart_full: '수레에 적재 공간이 부족합니다.',
+    no_funds: '사용 가능한 자금이 부족합니다.',
+    no_stock: '이용 가능한 재고가 없습니다.',
+    no_bidder: '이 상품을 매입하려는 사람이 없습니다.',
+    no_demand: '현지 매입 한도에 도달했습니다.',
+    cancel_instead: '이번 주 매입품은 거래 장부에서 매입을 취소하세요.',
+    scenario_unsupported: '이 시나리오에서는 이용할 수 없습니다.',
+    week_not_open: '지금은 이번 주 명령을 입력할 수 없습니다.',
+    queue_not_empty: '대기 중인 명령이 있어 즉시 거래할 수 없습니다.',
+    not_immediate: '주간 정산 때 실행되는 명령입니다.',
+    request_conflict: '다른 명령에 이미 사용된 요청 번호입니다.',
+    receipt_not_found: '매입 영수증을 찾을 수 없습니다.',
+    receipt_expired: '취소 기간이 지났거나 이미 취소된 매입입니다.',
+    receipt_not_in_cart: '매입한 수량이 모두 수레에 있어야 취소할 수 있습니다.',
+    remote_node: '해당 마을에서만 이용할 수 있습니다.',
+    not_travelling: '이동 중에만 기다릴 수 있습니다.',
+    carrying_goods: '수레에 상품이 있으면 이동 중에 기다릴 수 없습니다.',
+    week_spent: '이번 주에는 이미 이동하거나 기다렸습니다.',
+    needs_company: '국립은행을 이용하려면 회사를 설립하세요.',
+    not_offered: '은행에서 제공하지 않는 서비스입니다.',
+    old_save: '이전 버전의 저장 기록은 열 수 없습니다. 파일은 그대로 보관됩니다.'
+  }
+
+  function reasonText(error, op, payload) {
+    const {code, args, text} = typeof error === 'string' ? {code:error} : error ?? {}
+    let notice = '요청이 거절되었습니다.'
+    if (code !== 'other') {
+      if (!Object.hasOwn(notices, code)) return notice
+      if (code === 'no_demand' && (args?.room === 0 || args?.room === '0'))
+        return notices[code] + ' 남은 매입 가능 수량은 0개입니다.'
+      return notices[code]
+    }
+    if (typeof text === 'string' && /[가-힣]/.test(text) && !/[a-z]/i.test(text)) notice = text
+    else if (op === 'previewTravel' || op === 'travel')
+      notice = '출발할 수 없습니다. 직행 경로, 적재량, 허가와 통화별 잔액을 확인하세요.'
+    else if (op === 'previewTake' || op === 'take') {
+      switch (text) {
+        case 'Cannot take a request while travelling.': notice = '이동 중에는 의뢰를 받을 수 없습니다.'; break
+        case 'You already hold a lot.': notice = '이미 진행 중인 계약이 있습니다.'; break
+        case 'The request does not have that many units open.': notice = '남은 의뢰 수량을 초과했습니다.'; break
+        default: notice = '의뢰를 수락할 수 없습니다. 보증금과 현금을 확인하세요.'
+      }
+    } else if (op === 'preview' || op === 'buy' || op === 'sell') {
+      notice = op === 'sell' || payload?.side === 'sell'
+        ? '보유량과 판매 허가, 현지 매입 수요를 확인하세요.'
+        : '재고와 보유금, 적재량을 확인하세요.'
+    } else if (['business','previewBusiness','counter','previewCounter'].includes(op)) {
+      const business = op === 'business' || op === 'previewBusiness'
+      const messages = new Map([
+        ['Not enough cash.', '보유 현금이 부족합니다.'],
+        ['Not enough coins.', '보유 현금이 부족합니다.'],
+        ['That does not buy a whole unit.', '펀드 1좌를 매수하기에 부족한 금액입니다.'],
+        ['Those units are worth no coin.', '신청한 좌수로는 환매 대금이 발생하지 않습니다.'],
+        ['The households do not hold that many shares.', '현지 가계가 보유한 은행주 수량을 초과했습니다.'],
+        ['No one may hold more than half of the postal bank.', '우편은행 주식은 절반까지만 보유할 수 있습니다.'],
+        ['No one here buys the shares this week.', '이번 주에는 이곳에서 은행주를 매도할 수 없습니다.'],
+        ['The bank has no coins left to lend.', '은행의 대출 여력이 부족합니다.'],
+        ['Not enough collateral.', '담보가 부족합니다.'],
+        ['The account does not hold that much.', '예금 잔액이 부족합니다.'],
+        ['The deposit holds the margin on short sales.', '공매도 증거금은 인출할 수 없습니다.'],
+        ['Nothing to move, or no room.', business ? '옮길 화물이 없거나 적재 공간이 부족합니다.' : '재고와 적재 공간을 확인하세요.'],
+        ['The amount is too small to exchange.', '환전 금액이 너무 작습니다.'],
+        ['Disclosure adjustments are disabled.', '현재 공시 조정이 비활성화되어 있습니다.'],
+        ['The facility cannot grow further.', '더 이상 확장할 수 없는 시설입니다.'],
+        ['The facility may not change its use.', '업종을 전환할 수 없는 시설입니다.'],
+        ['That use is not possible here.', '이곳에는 해당 업종을 설치할 수 없습니다.'],
+        ['The seller has no eligible local settlement account.', '판매자가 현지에서 대금을 받을 수 없습니다.'],
+        ['The current operator must settle its bills, reserved deliveries and storage fees first.', '기존 운영자의 미정산 내역으로 매입할 수 없습니다.'],
+        ['The company is already founded.', '이미 회사를 설립했습니다.'],
+        ['Facility is not owned by the player.', '소유한 시설이 아닙니다.'],
+        ['The seller asks more.', '매입 제안액이 판매 희망가보다 낮습니다.'],
+        ["The facility does not hold that much, less this year's tax.", '세금을 제외한 시설의 인출 가능액을 초과했습니다.']
+      ])
+      notice = messages.get(text) ?? (business
+        ? '사업 명령을 실행할 수 없습니다. 현재 위치와 시설 상태, 입력값을 확인하세요.'
+        : '금액과 이용 조건을 확인하세요.')
+    }
+    return notice
+  }
+
+  async function rpc(op, payload = {}) {
+    if (!session) throw Error(reason)
+    if (pending) throw Error('이전 요청을 처리하고 있습니다.')
+    pending = true
+    try {
+      let reply
+      if (!uncertain) {
+        if (writes.has(op)) uncertain = {target:id+1, op}
+        try { reply = await send(op, payload) }
+        catch (error) {
+          if (!uncertain) throw Error(reasonText({code:'other',text:error?.message}))
+        }
+      }
+      if (!reply) {
+        try { reply = await send('lastReply', uncertain) }
+        catch { throw Error('결과 확인 중입니다. 다시 누르면 영수증만 조회합니다.') }
+        if (reply.missing) throw Error('영수증을 확인할 수 없어 변경을 중단했습니다.')
+        if (uncertain.op !== op) {
+          uncertain = undefined
+          version = reply.version
+          throw Error('이전 요청을 확인했습니다. 상태를 다시 조회하세요.')
+        }
+      }
+      uncertain = undefined
+      version = reply.version
+      if (!reply.ok) {
+        const {code, args, text} = reply.error ?? {}
+        throw Object.assign(Error(reasonText(reply.error, op, payload)), {code, args, text})
+      }
+      return reply.value
+    } finally { pending = false }
+  }
+  return Object.freeze({
+    get available(){ return Boolean(session) },
+    reason, reasonText, connect, rpc,
+    read: async () => session ? rpc('readSlot') : null,
+    save: () => rpc('save'),
+    start: (id, seed, record) => id ? rpc(record?'storyResume':'storyStart',{id}) : rpc(record?'load':'start')
+  })
+}
+window.gamePort = desktopAdapter(window.__TAURI__?.core?.invoke)

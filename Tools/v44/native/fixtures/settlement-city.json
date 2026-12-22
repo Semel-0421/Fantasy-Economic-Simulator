@@ -1,0 +1,9 @@
+{"id":24,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":12,"ok":true,"value":{"settlement":{
+  "nodeKey":"aur_n1_r1_c1","market":true,"bankBranch":0,
+  "places":[
+    {"key":"bank:0","kind":"bank","ownedByPlayer":false,"actions":[{"action":"deposit","code":"needs_company"},{"action":"withdraw","code":"needs_company"}]},
+    {"key":"facility:7","kind":"facility","ownedByPlayer":true,"actions":[]},
+    {"key":"guild:2","kind":"guild","ownedByPlayer":false,"actions":[{"action":"joinGuild","code":null}]},
+    {"key":"land","kind":"land","ownedByPlayer":true,"actions":[{"action":"buyPlot","code":"no_funds"},{"action":"sellPlot","code":null}]}
+  ]
+}}}

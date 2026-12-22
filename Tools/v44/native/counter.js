@@ -1,0 +1,259 @@
+function createCounter({stage,button,byId,safe,number,label}){
+  const groups=[
+    ['위탁·길드','ConsignGoods','WithdrawConsignment','JoinGuild','MoveGuildHallCargo'],
+    ['은행·환전','BankTransfer','Exchange','TakeLoan','RepayLoan'],
+    ['토지·선박','BuyPlot','SellPlot','BuyShip','SellShip'],
+    ['면허·정책','BuyLicense','BuyTradeLicense','Lobby','BuildRoad'],
+    ['경매·공시','Bid','SetDisclosure'],
+    ['채권·주식','BuyBond','SellBond','BuyShare','SellShare'],
+    ['선단·공매도','BuyVentureShare','SellVentureShare','BuyShortLicence','SellShort','CoverShort'],
+    ['자산·부채'],['마을 안내']
+  ]
+  const text=s=>safe(s).replace(/[a-z_]+@(low|mid|high|best)\b/g,name=>label({name}))
+    .replace(/(품목 |면허 대상 )([a-z_]+)/g,(_,prefix,key)=>prefix+safe(window.names43?.goodName(key)??key))
+  let group,op,page,choice
+  function reset(index=0){group=index;op=groups[group]?.[1];page=0;choice=0}
+  const reason=code=>safe(window.gamePort.reasonText?.(code)??'현재 이용할 수 없습니다.')
+  const bankName=b=>(b.postal?'우편은행':'무역은행')+' #'+number(b.bank)
+  function lender(id,banks=[]){
+    if(id>=0)return '국립은행 #'+number(id)
+    const bank=banks.find(b=>b.lender===id)
+    return bank?bankName(bank):'민간은행 #'+number(-id-1)
+  }
+  const bankNotes={
+    SetMainBank:'회사가 없을 때 이 국가에서 발생하는 수입을 받을 은행입니다.',
+    SendMoneyOrder:'수수료가 함께 차감됩니다. 다음 주부터 목적지 우체국에서 수령할 수 있습니다.',
+    OpenTermDeposit:'만기 전에는 인출할 수 없습니다. 실제 이자는 은행의 대출 운용 실적에 따라 달라집니다.',
+    BuyFundUnits:'한도 내에서 매수할 수 있는 정수 좌수만 매수합니다.',
+    RedeemFundUnits:'펀드의 지급 여력에 따라 일부만 환매되거나 전액이 남을 수 있습니다.',
+    SellBankShare:'현지 매수 자금이 부족하면 남은 주식은 계속 보유합니다.',
+    TakeUpRight:'먼저 만료되는 권리부터 행사합니다. 발행 대륙의 현금과 보유 한도에 따라 수량이 줄어들 수 있습니다.',
+    SetBankPolicy:'선택한 항목만 변경합니다. 천분율(‰) 단위로 입력하세요.'
+  }
+  function orderForm(v,b){
+    if(v.journey.active)return '<p>이동이 끝난 뒤 주문할 수 있습니다.</p>'
+    if(!b.orders?.length)return '<p>이 은행에서 지금 신청할 수 있는 업무가 없습니다.</p>'
+    const choices=b.orders.map((item,i)=>`<option value="${i}">${safe(item.title)}</option>`).join('')
+    return `<form><label>은행 업무<select id="bankOrder" data-bank="${b.bank}">${choices}</select></label>
+      <div id="bankInput"></div>${button('previewCounter','주문 미리보기')}</form>`
+  }
+  function orderInput(item){
+    const hint=bankNotes[item.op]
+    const policy=item.op==='SetBankPolicy'
+    const range=policy?' · '+item.min+'~'+item.max:''
+    const input=item.field?`<label>${safe(item.field+range)}
+      <input id="units" type="text" inputmode="${policy?'text':'numeric'}" maxlength="19"
+      pattern="${policy?'-?[0-9]+':'[1-9][0-9]*'}" required></label>`:''
+    byId('bankInput').innerHTML=input+(hint?'<p>'+safe(hint)+'</p>':'')
+  }
+  function bankDetails(v,menu){
+    const banks=v.privateBanks
+    if(!banks[choice])choice=0
+    const b=banks[choice]
+    const options=banks.map((x,i)=>`<option value="${i}" ${i===choice?'selected':''}>국가 ${number(x.nation)} · ${bankName(x)}${x.main?' (주거래)':''}</option>`).join('')
+    // Display the engine quote in ten-thousandths. The order preview owns rounding.
+    const unitPrice=raw=>{
+      const value=BigInt(raw)
+      return number(value/10000n)+'.'+String(value%10000n).padStart(4,'0')+' 코인'
+    }
+    const list=(rows,unit)=>rows.map(([end,n,price])=>`${number(Number(end)+1)}주차 · ${number(n)}${unit}${price==null?'':' · 주당 '+unitPrice(price)}`).join('<br>')||'없음'
+    const refusal={
+      "This bank's loan is not repaid yet.":'이 은행에서 받은 대출을 먼저 상환하세요.',
+      'A credit crunch: the bank makes no new loans.':'신용 경색으로 신규 대출을 중단했습니다.'
+    }[b.refused]??'현재 이 은행에서 대출을 받을 수 없습니다.'
+    const branch=v.journey.active?'이동 중':b.branch?'현지 지점 있음':b.local?'현지 지점 없음':'다른 국가'
+    stage.innerHTML=`<section class="paper counterList bankDetails">${menu}
+      <h2>민간은행</h2><label>은행 선택 <select id="privateBank">${options}</select></label>
+      <p>${branch}</p><dl><dt>보통예금</dt><dd>${number(b.deposit)} 코인</dd>
+      <dt>대출 잔액</dt><dd>${number(b.debt??'0')} 코인</dd>
+      <dt>대출 가능액</dt><dd>${number(b.loanRoom)} 코인</dd>
+      <dt>정기예금 만기</dt><dd>${list(b.terms,' 코인')}</dd>
+      ${b.transfers?.length?'<dt>수령 대기 우편환</dt><dd>'+b.transfers.map(([id,n])=>'목적지 #'+number(id)+' · '+number(n)+' 코인').join('<br>')+'</dd>':''}</dl>
+      ${b.branch&&b.refused?'<p>'+safe(refusal)+'</p>':''}</section>
+      <section class="paper counterForm bankDetails">${orderForm(v,b)}<h2>펀드 · 은행주</h2>
+      <dl><dt>펀드 총액</dt><dd>${number(b.fundValue)} 코인</dd>
+      <dt>수수료율</dt><dd>${number(b.feePermille)}‰</dd>
+      <dt>보유 좌수</dt><dd>${number(b.units)}좌</dd>
+      <dt>평가액</dt><dd>${number(b.unitsValue)} 코인</dd>
+      ${b.sharePriceE4==null?'':'<dt>은행주 기준가</dt><dd>'+unitPrice(b.sharePriceE4)+'</dd>'}
+      <dt>보유 은행주</dt><dd>${number(b.shares)}주</dd>
+      <dt>최근 수령 배당</dt><dd>${number(b.dividend)} 코인</dd>
+      <dt>신주인수권 만료</dt><dd>${list(b.rights,'주')}</dd></dl></section>`
+    const order=byId('bankOrder')
+    if(order){
+      order.onchange=()=>orderInput(b.orders[Number(order.value)])
+      order.onchange()
+    }
+    byId('privateBank').onchange=e=>{
+      choice=Number(e.target.value)
+      render(v,'privateBank')
+    }
+  }
+  function town(v,menu){
+    const places=v.settlement?.places??[]
+    const options=places.map(({key,kind,ownedByPlayer},i)=>{
+      const id=Number(key.split(':')[1])
+      const facility=kind==='facility'&&v.holdings.facilities.find(f=>f.id===id)
+      const name=facility?(window.names43?.facilityName(facility.key)??facility.key):{bank:'국립은행',guild:'길드',land:'토지',facility:'시설'}[kind]
+      return `<option value="${i}">${safe(name)}${kind==='land'?'':' #'+number(id)}${ownedByPlayer?' · 보유 중':''}</option>`
+    }).join('')
+    stage.innerHTML=`<section class="paper counterList">${menu}<h2>마을 안내</h2>
+      <p>${!v.settlement?'이동을 마친 뒤 마을을 확인하세요.':v.settlement.market?'시장 있음':'시장 없음'}</p></section>
+      <section class="paper counterForm">${options?`<label>장소 선택<select id="place">${options}</select></label>
+      <div id="placeActions"></div>`:'이용할 장소가 없습니다.'}</section>`
+    if(!places.length) return byId('group').focus()
+    const select=byId('place')
+    select.onchange=()=>{
+      const place=places[Number(select.value)]
+      const id=Number(place.key.split(':')[1])
+      byId('placeActions').innerHTML=place.actions.map(({action,code})=>{
+        const [task,title]={deposit:['BankTransfer','입금'],withdraw:['BankTransfer','출금'],buyFacility:['BuyFacility','시설 매입'],
+          joinGuild:['JoinGuild','길드 가입·갱신'],buyPlot:['BuyPlot','토지 매입'],sellPlot:['SellPlot','토지 매각']}[action]
+        const index=v.actions.find(a=>a.op===task)?.options.findIndex(x=>task==='BankTransfer'?!!x.negative===(action==='withdraw'):
+          task!=='JoinGuild'||x.args.guild===id)??-1
+        const target=task==='BuyFacility'?(v.holdings.facilities.some(f=>f.id===id&&f.ask!=null)?`data-facility="${id}"`:''):
+          index<0?'':`data-task="${task}" data-index="${index}"`
+        const why=code?reason(code):target?'':'현재 창구에서 신청할 수 없습니다.'
+        return `<p><button class="btn" ${why?'disabled':target}>${title}</button> ${why}</p>`
+      }).join('')||'<p>이곳에서 신청할 업무가 없습니다.</p>'
+    }
+    select.onchange()
+    select.focus()
+  }
+  function summary(row){
+    return [safe(row.title),text(row.target),row.value!=null?safe(row.field)+' '+number(row.value):'',
+      row.detail?safe(row.detail):'',row.position?safe(row.position):'',row.closedLot!=null?'계약 종료 #'+row.closedLot:''].filter(Boolean).join(' · ')
+  }
+  function receipt(row,instant){
+    return `<h3>${safe(row.title)}</h3><p>${text(row.target)}</p>
+      <dl>${row.value==null?'':'<dt>'+safe(row.field)+'</dt><dd>'+number(row.value)+'</dd>'}
+      <dt>현재 현금</dt><dd>${number(row.before)} 코인</dd></dl>
+      ${row.bank!=null?`<p>주문 직후 예상 · ${row.projection.map(safe).join(' · ')||'현금 변동 없음'}</p>
+      <p>${safe(bankNotes[row.kind]??'')}</p>`:''}
+      <p>${instant?'이번 주에 바로 처리합니다.':'확정하면 한 주가 진행됩니다. 처리 결과와 정산 후 잔액은 장부에 기록됩니다.'}</p>`
+  }
+  function bankResult(row){
+    return `<h3>${safe(row.title)}</h3><p>${text(row.target)} · ${number(row.week)}주차</p>
+      <dl>${row.value==null?'':'<dt>'+safe(row.field)+'</dt><dd>'+number(row.value)+'</dd>'}
+      <dt>주문 전 현금</dt><dd>${number(row.before)} 코인</dd>
+      <dt>정산 후 현금</dt><dd>${number(row.balance)} 코인</dd></dl>
+      ${row.closedLot!=null?'<p>계약 종료 #'+number(row.closedLot)+'</p>':''}
+      ${[row.detail,row.position].filter(Boolean).map(line=>'<p>'+safe(line)+'</p>').join('')}
+      <p>정산 후 잔액에는 이번 주의 다른 수입과 지출도 포함됩니다.</p>`
+  }
+  function payload(){
+    const order=byId('bankOrder')
+    const p=order?{bank:Number(order.dataset.bank),index:Number(order.value)}:{op,index:Number(byId('choice').value)}
+    if(byId('units')) p.value=byId('units').value
+    return p
+  }
+  const conditions={
+    ConsignGoods:'판매할 상품을 수레에 싣고 현지 시장을 확인하세요.',
+    WithdrawConsignment:'위탁 판매 중인 상품과 수레의 빈 공간을 확인하세요.',
+    JoinGuild:'가입을 받는 길드가 있는 도시에서 회비를 준비하세요.',
+    MoveGuildHallCargo:'현지 길드에 가입하고 수레 또는 길드 창고의 재고를 확인하세요.',
+    BankTransfer:'은행 지점에서 입출금할 수 있어요. 인출할 때는 증거금을 제외한 잔액을 확인하세요.',
+    TakeLoan:'은행 지점에서 기존 대출을 상환하고 담보 여력을 확인하세요.',
+    RepayLoan:'대출받은 은행의 지점에서 남은 대출금과 현지 현금을 확인하세요.',
+    Exchange:'환전할 통화의 잔액과 현지 환전소를 확인하세요.',
+    BuyPlot:'여유 토지가 있는 지역에서 매입비를 준비하세요.',
+    SellPlot:'현재 지역에 소유한 토지가 있는지 확인하세요.',
+    BuyShip:'선박이 없다면 항구에서 구입할 수 있어요.',
+    SellShip:'보유 선박이 정박한 항구로 이동하세요.',
+    BuyLicense:'면허 발급지로 이동해 현지 규제 품목을 확인하세요.',
+    BuyTradeLicense:'교역 면허 발급지와 이미 보유한 면허를 확인하세요.',
+    Lobby:'상회를 설립한 뒤 현지 국가의 정책을 선택하세요.',
+    BuildRoad:'공사 중이 아닌 인접 도로의 상태를 확인하세요.',
+    Bid:'압류 시설이 경매에 나온 지역으로 이동하세요.',
+    SetDisclosure:'상회를 설립해야 합니다. 공시 조정이 허용된 게임에서만 이용할 수 있어요.',
+    BuyBond:'현지 은행에서 발행 가능한 채권을 확인하세요.',
+    SellBond:'보유 채권을 취급하는 은행 지점을 방문하세요.',
+    BuyShare:'시설 주식 거래소에서 매물이 있는 시설을 확인하세요.',
+    SellShare:'보유한 시설 주식의 거래소로 이동하세요.',
+    BuyVentureShare:'대륙 거래소에서 선단 주식 매물을 확인하세요.',
+    SellVentureShare:'선단 주식을 보유한 대륙의 거래소를 방문하세요.',
+    BuyShortLicence:'해당 거래소의 첫 거래 시점과 예금, 면허 비용을 확인하세요.',
+    SellShort:'면허를 취득한 뒤 대여 수량과 증거금 한도를 확인하세요.',
+    CoverShort:'미상환 수량이 있는 거래소에서 매물과 결제 가능한 예금을 확인하세요.'
+  }
+  function render(v,focus){
+    const action=id=>v.actions.find(x=>x.op===id)
+    const available=v.privateBanks?.length?[...groups,['민간은행']]:groups
+    const menu=`<div class="counterMenu"><label>업무 분야<select id="group">${available.map(([name],i)=>
+      `<option value="${i}" ${group===i?'selected':''}>${name}</option>`).join('')}</select></label>
+      ${button('town','마을 안내')}${button('accounts','자산·부채')}</div>`
+    const changeGroup=e=>{
+      reset(Number(e.target.value))
+      if(group===groups.length){
+        const local=v.privateBanks.findIndex(b=>b.local)
+        const branch=v.privateBanks.findIndex(b=>b.branch)
+        choice=branch>=0?branch:Math.max(0,local)
+      }
+      render(v,'group')
+    }
+    if(group===groups.length && v.privateBanks?.length){
+      bankDetails(v,menu)
+      byId('group').onchange=changeGroup
+      byId(focus==='privateBank'?'privateBank':'group').focus()
+      return
+    }
+    if(group===groups.length-1){
+      town(v,menu)
+      byId('group').onchange=changeGroup
+      return
+    }
+    const branch=v.settlement?.bankBranch
+    const restricted=id=>branch!=null&&v.holdings.company==null&&['BankTransfer','TakeLoan','RepayLoan'].includes(id)
+    const a=action(op)
+    const entries=a?a.options:v.accounts
+    const last=Math.max(0,Math.ceil(entries.length/5)-1)
+    page=Math.min(last,Math.max(0,page))
+    const start=5*page
+    const rows=entries.slice(start,start+5)
+    const pages=last?`<div class="pagination">${button('choicePrev','이전',!page)}${page+1} / ${last+1}${button('choiceNext','다음',page===last)}</div>`:''
+    const options=groups[group].slice(1).map(id=>{
+      const x=action(id)
+      if(restricted(id)) return `<button id="do${id}" data-task="${id}" disabled><span>${safe(x.title)}</span><small>상회 필요</small></button>`
+      return `<button id="do${id}" data-task="${id}" aria-pressed="${id===op}"><span>${safe(x.title)}</span>
+        <small>${x.locked?'사용 불가':x.options.length?'대상 '+number(x.options.length)+'건':'조건 확인'}</small></button>`
+    }).join('')
+    const accounts=a?'':rows.map(([type,name,value,id])=>`<div class="assetRow"><b>${safe(type)}</b><span>${type==='대출'&&id!=null?lender(id,v.privateBanks)+' · ':''}${text(name)}</span>
+      <strong>${/^-?\d+$/.test(value)?number(value):safe(value)}</strong></div>`).join('')
+    const input=a?.input
+    const form=!a?'':restricted(op)?`<p role="status">${reason('needs_company')}</p>`:a.locked?'<p role="status">현재 게임에서는 공시 조정을 사용할 수 없습니다. 자료실에서 공개된 기업 공시를 열람할 수 있습니다.</p>':v.journey.active?'<p>이동을 마친 뒤 신청할 수 있습니다.</p>':!rows.length?
+      '<p role="status">현재 선택할 대상이 없습니다.</p><p>'+safe(conditions[op]??a.note)+'</p>':`<form>
+      <label>대상 선택<select id="choice">${rows.map((x,i)=>`<option value="${start+i}" ${start+i===choice?'selected':''}>${text(x.label)}</option>`).join('')}</select></label>
+      <div id="selection"></div>
+      ${input?`<label>${safe(input.label)}<input required id="units" inputmode="numeric" maxlength="19"
+        pattern="${input.min===0?'0|':''}[1-9][0-9]*" value="1"></label>`:''}
+      ${button('previewCounter','조건 확인')}</form>${pages}`
+    stage.innerHTML=`<section class="paper counterList">${menu}
+      ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}</section>
+      <section class="paper counterForm">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>${form}`:
+      `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${number(v.balance)} 코인</dd>
+      <dt>상회 자금</dt><dd>${v.holdings.companyCash==null?'미설립':number(v.holdings.companyCash)+' 코인'}</dd></dl>
+      <p>지갑과 예금은 통화와 국가별로 표시합니다. 공매도 증거금 등 인출이 제한된 금액도 예금에 포함됩니다.</p>
+      <p>주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.</p>`}</section>`
+    byId('group').onchange=changeGroup
+    if(byId('choice')){
+      const update=()=>{byId('selection').innerHTML=text(a.options[Number(byId('choice').value)].label)}
+      byId('choice').onchange=update
+      update()
+    }
+    ;(byId(focus)??byId('group')).focus()
+  }
+  function click(target){
+    if(target.id==='accounts') reset(groups.length-2)
+    else if(target.id==='town') reset(groups.length-1)
+    else if(target.dataset.task){
+      op=target.dataset.task
+      group=groups.findIndex(g=>g.includes(op))
+      choice=Number(target.dataset.index??0)
+      page=Math.floor(choice/5)
+    }
+    else if(target.id==='choicePrev'||target.id==='choiceNext') page+=target.id==='choiceNext'?1:-1
+    else return false
+    return true
+  }
+  return {reset,render,summary,receipt,bankResult,payload,click}
+}

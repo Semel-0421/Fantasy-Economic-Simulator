@@ -1,0 +1,7 @@
+{"id":19,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":10,"ok":true,"value":{"settlement":{
+  "nodeKey":"aur_n1_r1_c1_v1","market":true,"bankBranch":null,
+  "places":[
+    {"key":"facility:12","kind":"facility","ownedByPlayer":false,"actions":[{"action":"buyFacility","code":"no_funds"}]},
+    {"key":"land","kind":"land","ownedByPlayer":false,"actions":[{"action":"buyPlot","code":"no_funds"}]}
+  ]
+}}}

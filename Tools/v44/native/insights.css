@@ -1,0 +1,16 @@
+#desk #stage[data-view=insights] {display:grid;padding:22px 46px;background:linear-gradient(#31182166,#31182199),url(art/shop.png) center/cover}
+#desk .insights {display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto;padding:26px 38px;gap:12px;font:21px pixel;color:#462634}
+#desk .insights nav {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+#desk .insights nav button {min-width:0;padding:0 6px;font:20px pixel;height:48px;white-space:nowrap;border-image:none;border:2px solid #a96d3c;background:#f6dbab;box-shadow:0 3px #a96d3c}
+#desk .insights nav button[aria-current] {background:#633046;color:#fff1c5}
+#desk .insights :is(h2,p) {margin:0}
+#desk .insights h2 {font:33px pixel;color:#71343a}
+#desk .insights small {font:22px pixel}
+#desk .reportRows {display:grid;grid-template-rows:repeat(5,minmax(0,1fr));border-block:3px double #936141;min-height:0}
+#desk .reportRows>div {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr);align-items:center;padding:5px 16px;gap:14px;font:20px pixel}
+#desk .reportRows>div:nth-child(odd) {background:#a16b3920}
+#desk .reportRows span {overflow-wrap:anywhere}
+#desk .reportRows span:nth-child(2),#desk .reportRows span:nth-child(3) {color:#63434a}
+#desk .reportRows span:last-child {text-align:right;color:#215950}
+#desk .reportRows p {grid-row:1/6;place-self:center}
+#desk .reportPages {display:flex;justify-content:center;align-items:center;gap:28px}

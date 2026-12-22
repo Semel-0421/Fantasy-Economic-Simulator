@@ -82,3 +82,25 @@ Departures:
 - The resale test sells 900 as 300 and 600 to three buyers with equal offers. The desk rounds each share down, so a last coin can never be sold to three equal buyers (old behaviour of `share` in `bond_desk.rs`); the plan's 1,000 cannot be sold in full.
 - The resale test rebuilds `BondOffers` and calls `SellBond::prepare` before each command: the week's offers are a cache by turn, and the test funds its buyers after the world was built.
 - `resell` caps the amount at the face of the row it is given.
+
+## Task 5b: debt service first, and arrears
+
+Built: `agents/debt_service.rs` (`DebtServiceSystem`, id `agents.debt_service`, Environment phase, order `i32::MIN`), registered in `agents/module.rs`; `credit_system::pay_bond_holder` as a free function that takes the payer; `CreditSystem::service_bonds` serves company rows only and reads who is behind from `Credibility::behind_now`; `money_ledger::raw_state_excess`; `fiscal::validate` also compares `Fiscal::arrears` with the rows.
+
+Tests: `cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/^(systems_credit|credibility\w*|private_banks\w*|build|save_load_run|old_save|fiscal\w*|player_commands_b)::/) | test(/write_guard|bond_desk/)'` → 346 tests run: 345 passed, 1 failed. The failure is the open question below.
+
+Repairs of the table: `systems_credit::state_bonds_pay_interest_and_a_part…` (runs the debt service before the credit system; new assertions on `overdue` and arrears), `common/credibility.rs` `served_interest` and `state_interest_to_player`, `private_banks_wallet::state_spending_cannot_touch_custody`, `build::step_without_state_changing_systems…`. In `fiscal_state::a_nation_over_the_cap…` the debt of nation 0 is now asserted unchanged, as the plan wrote it.
+
+**STOPPED, for the lead to decide: `credibility_custody::the_spread_uses_the_new_figure_from_week_one` (`tests/credibility_custody.rs:617`) fails, 9 coins of interest against 6, for a reason the table does not list.** The table expects its number not to change. The test's own comment says: "The new year's turn: the mint fixes the figure, then the credit system serves the bond." The debt service now runs first in the week (Environment phase, order `i32::MIN`, as A5 and the plan say); `update_credibility` runs later in the same turn (`economy/coinage_system.rs:82`, Finance phase). So in week 0 of a year the state's spread is still last year's, and the new figure is used from week 1 on. Either the new year's credibility is fixed before the debt service, or the rule of that test becomes "from the second week". Both change an approved rule or its order; the test is left as it is and fails. Nothing later in this package depends on the answer.
+
+Departures:
+- `arrears_end_by_themselves_when_tax_returns` pays twice the arrears plus 1,000, not twice the arrears: the service of that week needs the arrears and the week's own interest and part, one coin more than twice the arrears in this set-up.
+- `service_draws_the_fund_before_the_wallet` uses a face of 14,560, which is owed exactly 25 in its first week.
+- `holders_share_a_shortfall_in_proportion` uses three groups as holders: a household holder is paid into its household account node, which is another node for a village.
+- `no_payment_is_skipped…`, `coins_are_conserved_through_arrears` and `the_arrears_figure_matches_the_bond_table` share one world (free data, seed 1, `agents.debt_service` removed and run by hand before each turn, so the test can look right after the step). The bond's face is 1,156 times the weekly tax of the first 13 weeks, and the wallet is emptied once so that the arrears come within the 60 turns.
+- `company_bonds_are_served_as_before` does not assert the position `LATE + 28`; it asserts that the debt service leaves the row alone and that the credit system serves it and defaults it.
+- `CreditSystem` keeps its scratch `state_behind` (it feeds the live value, which has no world to read); it is copied from `Credibility::behind_now` at the start of the pass.
+
+False statements of the plan:
+- The table says `credibility_custody.rs:276` and `:288` break because the service step writes `behind_now`. They do not break: both run single systems (`weekly_move`, `weeks_share`), never a whole turn, so the service step does not run in them. They are left unchanged.
+- The table says the number of `credibility_custody.rs:617` does not change. It does, see above.

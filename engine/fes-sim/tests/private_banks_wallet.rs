@@ -76,8 +76,11 @@ fn state_spending_cannot_touch_custody() {
     StateSpendingSystem.execute(sim.context_mut()).unwrap();
     let wallet = Account::BankReserve(NATION as i32);
     let custody = Account::NationalCustody(NATION as i32);
+    // Package C1b: the debt service fund and the crown purse pay no wages either.
+    let fund = Account::DebtFund(NATION as i32);
+    let crown = Account::CrownPurse(NATION as i32);
     let wages = sim.world().journal.records().iter().filter(|entry| {
-        entry.kind == TransferKind::Wage && [wallet, custody].contains(&entry.payer)
+        entry.kind == TransferKind::Wage && [wallet, custody, fund, crown].contains(&entry.payer)
     });
     assert_eq!(wages.count(), 0);
     assert_eq!(sim.world().get::<BankState>().national_custody[NATION], 800);

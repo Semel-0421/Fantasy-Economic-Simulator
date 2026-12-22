@@ -591,7 +591,7 @@ fn a_nation_over_the_cap_sells_nothing_and_does_not_panic() {
     let (rows, owed) = (state_row_indices(&sim, 0).len(), debt(&sim, 0));
     credit_week(&mut sim);
     assert_eq!(state_row_indices(&sim, 0).len(), rows);
-    assert!(debt(&sim, 0) <= owed, "only the week's part was repaid");
+    assert_eq!(debt(&sim, 0), owed);
     assert!(debt(&sim, 1) > 0, "the nation with room sold");
 }
 

@@ -454,7 +454,8 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     }
 }
 
-/// At load: a state row's overdue principal is a part of its face, and a company row has none.
+/// At load: a state row's overdue principal is a part of its face, a company row has none, and
+/// each nation's arrears are what its rows say.
 pub(crate) fn validate(world: &WorldState) -> Result<(), SimError> {
     let Some(bonds) = world.try_get::<BondTable>() else {
         return Ok(());
@@ -469,6 +470,17 @@ pub(crate) fn validate(world: &WorldState) -> Result<(), SimError> {
         if !sound {
             return Err(SimError::Invalid(format!(
                 "Bond row {r} has overdue principal {overdue} on a face of {face}."
+            )));
+        }
+    }
+    let Some(fiscal) = world.try_get::<Fiscal>() else {
+        return Ok(());
+    };
+    for (n, &arrears) in fiscal.arrears.iter().enumerate() {
+        let owed = crate::agents::credit_system::state_arrears(world, n as i32);
+        if arrears != owed {
+            return Err(SimError::Invalid(format!(
+                "Nation {n} has arrears of {arrears}, its bond rows say {owed}."
             )));
         }
     }

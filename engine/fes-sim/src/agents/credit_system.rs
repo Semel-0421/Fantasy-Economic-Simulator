@@ -1,6 +1,5 @@
-//! Services company and state bonds and funds eligible facilities.
+//! Services company bonds, sells state bonds and funds eligible facilities.
 use super::asset_prices::{facility_upkeep, Refs};
-use super::banks::BankState;
 use super::bond_desk::{allotment, offers_of, raise, CompanyRooms};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
@@ -305,6 +304,48 @@ impl System for CreditSystem {
     }
 }
 
+/// Pays the holder of a bond its interest and its principal from `payer`; what was paid of
+/// each. The player is paid into the account his income in that nation belongs in.
+pub(crate) fn pay_bond_holder(
+    world: &mut WorldState,
+    holder: i32,
+    issuer: i32,
+    payer: Account,
+    (interest, face): (i64, i64),
+) -> (i64, i64) {
+    if holder == BOND_PLAYER_HOLDER {
+        let nation = if issuer < 0 {
+            !issuer
+        } else {
+            let node = world.get::<GroupTable>().node[issuer as usize];
+            world.get::<PurseState>().node_float[node as usize]
+        };
+        return (
+            pay_player(world, nation, payer, interest, TransferKind::Interest),
+            pay_player(world, nation, payer, face, TransferKind::BondRedeem),
+        );
+    }
+    let payee = if let Some(bank) = fund_bank(holder) {
+        Account::BankFund(bank)
+    } else if holder < 0 {
+        Account::Group(!holder)
+    } else {
+        Account::Households(holder)
+    };
+    let paid = if payer == payee {
+        (interest, face)
+    } else {
+        (
+            transfer(world, payer, payee, interest, TransferKind::Interest),
+            transfer(world, payer, payee, face, TransferKind::BondRedeem),
+        )
+    };
+    if holder >= 0 {
+        world.get_mut::<HouseholdCash>().saved_year[holder as usize] -= paid.1;
+    }
+    paid
+}
+
 struct Credit<'a> {
     sys: &'a mut CreditSystem,
     world: &'a mut WorldState,
@@ -325,19 +366,22 @@ impl Credit<'_> {
         self.world.probe().stop(label, mark);
     }
 
-    /// C# `ServiceBonds`: a default restarts the scan.
+    /// C# `ServiceBonds` for company rows: a default restarts the scan. State rows are served by
+    /// `DebtServiceSystem` at the week's start, which also says who is behind.
     fn service_bonds(&mut self) {
         let nations = self.banks.nation_count(self.nodes) as usize;
         self.sys.state_behind.clear();
         self.sys.state_behind.resize(nations, false);
+        if let Some(cred) = self.world.try_get::<Credibility>() {
+            for (behind, &now) in self.sys.state_behind.iter_mut().zip(&cred.behind_now) {
+                *behind = now != 0;
+            }
+        }
         let mut r = self.world.get::<BondTable>().count();
         while r > 0 {
             r -= 1;
-            self.service_bond(r);
-        }
-        if let Some(cred) = self.world.try_get_mut::<Credibility>() {
-            for (n, &behind) in self.sys.state_behind.iter().enumerate() {
-                cred.behind_now[n] = u8::from(behind);
+            if self.world.get::<BondTable>().issuer[r] >= 0 {
+                self.service_bond(r);
             }
         }
         let mut r = self.world.get::<BondTable>().count() as i64 - 1;
@@ -357,12 +401,6 @@ impl Credit<'_> {
         let config = &self.db.config;
         let bonds = self.world.get_mut::<BondTable>();
         let issuer = bonds.issuer[r];
-        let state = issuer < 0;
-        let weeks = if state {
-            config.state_bond_weeks
-        } else {
-            config.company_bond_weeks
-        };
         let face = bonds.face[r];
         let accrued = weekly_accrual(self.world, config, issuer, face);
         let bonds = self.world.get_mut::<BondTable>();
@@ -370,19 +408,16 @@ impl Credit<'_> {
         let principal = if bonds.face[r] <= 0 {
             0
         } else {
-            (bonds.face[r] / i64::from(weeks)).max(1)
+            (bonds.face[r] / i64::from(config.company_bond_weeks)).max(1)
         };
         let due = bonds.interest[r] + principal;
-        let funds = if state {
-            self.world.get::<BankState>().spendable(!issuer as usize)
-        } else {
-            self.world.get::<GroupTable>().cash[issuer as usize].max(0)
-        };
+        let funds = self.world.get::<GroupTable>().cash[issuer as usize].max(0);
         let want = due.min(funds);
         let interest = want.min(self.world.get::<BondTable>().interest[r]);
         let holder = self.world.get::<BondTable>().holder[r];
+        let wants = (interest, want - interest);
         let (to_interest, to_face) =
-            self.pay_bond_holder(holder, issuer, interest, want - interest);
+            pay_bond_holder(self.world, holder, issuer, Account::Group(issuer), wants);
         let paid = to_interest + to_face;
         let bonds = self.world.get_mut::<BondTable>();
         bonds.interest[r] -= to_interest;
@@ -392,9 +427,6 @@ impl Credit<'_> {
             bonds.behind_weeks[r] = 0;
         } else {
             bonds.behind_weeks[r] += 1;
-            if state {
-                self.sys.state_behind[!issuer as usize] = true;
-            }
         }
         if bonds.face[r] <= 0 && bonds.interest[r] <= 0 {
             bonds.remove_row_swap_back(r);
@@ -434,51 +466,6 @@ impl Credit<'_> {
             group,
             turn: self.turn,
         });
-    }
-
-    fn pay_bond_holder(
-        &mut self,
-        holder: i32,
-        issuer: i32,
-        interest: i64,
-        face: i64,
-    ) -> (i64, i64) {
-        let payer = if issuer < 0 {
-            Account::BankReserve(!issuer)
-        } else {
-            Account::Group(issuer)
-        };
-        if holder == BOND_PLAYER_HOLDER {
-            let nation = if issuer < 0 {
-                !issuer
-            } else {
-                let node = self.world.get::<GroupTable>().node[issuer as usize];
-                self.world.get::<PurseState>().node_float[node as usize]
-            };
-            return (
-                pay_player(self.world, nation, payer, interest, TransferKind::Interest),
-                pay_player(self.world, nation, payer, face, TransferKind::BondRedeem),
-            );
-        }
-        let payee = if let Some(bank) = fund_bank(holder) {
-            Account::BankFund(bank)
-        } else if holder < 0 {
-            Account::Group(!holder)
-        } else {
-            Account::Households(holder)
-        };
-        let paid = if payer == payee {
-            (interest, face)
-        } else {
-            (
-                transfer(self.world, payer, payee, interest, TransferKind::Interest),
-                transfer(self.world, payer, payee, face, TransferKind::BondRedeem),
-            )
-        };
-        if holder >= 0 {
-            self.world.get_mut::<HouseholdCash>().saved_year[holder as usize] -= paid.1;
-        }
-        paid
     }
 
     /// C# `KeepFacilitiesInCash`.

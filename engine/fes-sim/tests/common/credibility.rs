@@ -111,8 +111,9 @@ pub fn add_player_bond(sim: &mut Simulation, issuer: i32, face: i64) -> usize {
     bonds.count() - 1
 }
 
-/// Runs the credit system alone on a new player-held bond of `issuer`, its issuer's only bond;
-/// the interest the issuer paid in that pass.
+/// Runs the system that serves it alone on a new player-held bond of `issuer`, its issuer's only
+/// bond: the debt service for a state, the credit system for a company. The interest the issuer
+/// paid in that pass, a state from its wallet and its debt service fund.
 pub fn served_interest(sim: &mut Simulation, issuer: i32, face: i64) -> i64 {
     use fes_sim::pipeline::System;
     add_player_bond(sim, issuer, face);
@@ -120,23 +121,26 @@ pub fn served_interest(sim: &mut Simulation, issuer: i32, face: i64) -> i64 {
     let rows = bonds.issuer.iter().filter(|&&i| i == issuer).count();
     assert_eq!(rows, 1, "the only bond of its issuer");
     let start = sim.world().journal.records().len();
-    fes_sim::agents::credit_system::CreditSystem::default()
-        .execute(sim.context_mut())
-        .expect("the credit week");
-    let payer = if issuer < 0 {
-        Account::BankReserve(!issuer)
+    let payers = if issuer < 0 {
+        fes_sim::agents::debt_service::DebtServiceSystem
+            .execute(sim.context_mut())
+            .expect("the debt service");
+        vec![Account::BankReserve(!issuer), Account::DebtFund(!issuer)]
     } else {
-        Account::Group(issuer)
+        fes_sim::agents::credit_system::CreditSystem::default()
+            .execute(sim.context_mut())
+            .expect("the credit week");
+        vec![Account::Group(issuer)]
     };
     records_since(sim, start)
         .iter()
-        .filter(|r| r.0 == payer && r.3 == TransferKind::Interest)
+        .filter(|r| payers.contains(&r.0) && r.3 == TransferKind::Interest)
         .map(|r| r.2)
         .sum()
 }
 
 /// Adds a player-held state bond of `nation`, runs `run`, and returns the interest the nation's
-/// wallet paid the player (no other holder: not households, groups or funds).
+/// wallet and its debt service fund paid the player (no other holder: not households, groups or funds).
 pub fn state_interest_to_player(
     sim: &mut Simulation,
     nation: i32,
@@ -150,7 +154,7 @@ pub fn state_interest_to_player(
         .records()
         .iter()
         .filter(|e| {
-            e.payer == Account::BankReserve(nation)
+            matches!(e.payer, Account::BankReserve(n) | Account::DebtFund(n) if n == nation)
                 && e.kind == TransferKind::Interest
                 && !matches!(
                     e.payee,

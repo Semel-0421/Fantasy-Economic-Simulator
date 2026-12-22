@@ -143,6 +143,7 @@ fn step_without_state_changing_systems_only_advances_the_clock() {
     let mut sim = SimulationBuilder::from_data(&overridden_source(&run.dir), run.seed)
         .expect("builder")
         .remove_system("agents.production")
+        .remove_system("agents.debt_service")
         .remove_system("economy.pricing")
         .remove_system("economy.currency")
         .remove_system("economy.mining_rights")

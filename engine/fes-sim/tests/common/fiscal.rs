@@ -121,6 +121,52 @@ pub fn state_row_indices(sim: &Simulation, nation: usize) -> Vec<usize> {
         .collect()
 }
 
+/// One pass of the debt service step alone; the journal records it wrote.
+pub fn serve(sim: &mut Simulation) -> Vec<Record> {
+    use fes_sim::System;
+    let start = sim.world().journal.records().len();
+    fes_sim::agents::debt_service::DebtServiceSystem
+        .execute(sim.context_mut())
+        .expect("the debt service");
+    sim.world().journal.records()[start..].to_vec()
+}
+
+/// The state rows of `nation` as (face, interest, overdue), in row order.
+pub fn state_rows(sim: &Simulation, nation: usize) -> Vec<(i64, i64, i64)> {
+    let bonds = sim.world().get::<BondTable>();
+    state_row_indices(sim, nation)
+        .into_iter()
+        .map(|r| (bonds.face[r], bonds.interest[r], bonds.overdue[r]))
+        .collect()
+}
+
+/// What `records` paid on state bonds of `nation`: from its fund and from its wallet.
+pub fn service_paid(records: &[Record], nation: usize) -> (i64, i64) {
+    let from = |payer: Account| -> i64 {
+        records
+            .iter()
+            .filter(|r| {
+                r.payer == payer
+                    && matches!(r.kind, TransferKind::Interest | TransferKind::BondRedeem)
+            })
+            .map(|r| r.amount)
+            .sum()
+    };
+    (from(Account::DebtFund(nation as i32)), from(wallet(nation)))
+}
+
+/// The wallet above its target, whatever the hold says.
+pub fn raw_excess_of(sim: &Simulation, nation: usize) -> i64 {
+    let s = &sim.context().services;
+    fes_sim::agents::money_ledger::raw_state_excess(
+        sim.world(),
+        s.get::<NodeTable>(),
+        s.get::<NodeBanks>(),
+        &s.database.config,
+        nation as i32,
+    )
+}
+
 /// The nation's wallet above its target, as the world stands.
 pub fn excess_of(sim: &Simulation, nation: usize) -> i64 {
     let s = &sim.context().services;

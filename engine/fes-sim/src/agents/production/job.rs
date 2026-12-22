@@ -634,6 +634,19 @@ impl ProductionJob<'_> {
             .filter(|&k| self.lines.is_input[k] == 0 && self.lines.cell[k] >= 0)
             .map(|k| self.worth(k, output))
             .sum();
+        // Seasons base line (scratch): what the facility wants, before the guard.
+        #[cfg(feature = "testing")]
+        for k in self.input_range(f) {
+            let cell = self.lines.cell[k];
+            if cell < 0 || self.lines.is_input[k] == AID_LINE {
+                continue;
+            }
+            let need = self.market_need(f, k, output);
+            if need > 0 && self.reach_short(f, k, need) {
+                let cells = self.markets.price.len();
+                crate::seasons_baseline::add_bid(cells, cell as usize, need);
+            }
+        }
         if input_cost >= output_value || input_cost > self.facility_cash[f] {
             return;
         }

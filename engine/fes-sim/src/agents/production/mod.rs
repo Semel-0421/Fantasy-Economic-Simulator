@@ -277,6 +277,8 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let take = w.probe().timer();
     let nodes = ctx.services.get::<NodeTable>();
     let mut taken = TakenColumns::take(w, nodes);
+    #[cfg(feature = "testing")]
+    crate::seasons_baseline::zero_bid(taken.markets.price.len());
     let mut week = Week::new(taken.cash.len());
     let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();

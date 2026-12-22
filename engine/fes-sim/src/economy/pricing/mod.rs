@@ -94,6 +94,8 @@ impl System for PricingSystem {
             ctx.world.get_mut::<MarketStore>(),
             MarketStore::new(0, 0, 0),
         );
+        #[cfg(feature = "testing")]
+        crate::seasons_baseline::zero_unmet(markets.price.len());
         let mut cash = std::mem::replace(
             ctx.world.get_mut::<HouseholdCash>(),
             HouseholdCash::new(0, 0),

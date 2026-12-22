@@ -91,6 +91,11 @@ priority = 100
 filter = "binary_id(=fes-sim::integration) & test(=coinage_policy::ten_years_bring_no_minting_policy_and_account_for_every_metal_unit)"
 slow-timeout = { period = "120s", terminate-after = 10 }
 
+# Scratch (claude/seasons-baseline, never merged): the seasons base line stops itself by 500 s.
+[[profile.default.overrides]]
+filter = "binary_id(=fes-sim::integration) & test(/^seasons_baseline::/)"
+slow-timeout = { period = "60s", terminate-after = 9 }
+
 [profile.quick]
 # Every default test that took under 10 s (12-21 timings): the default exclusions plus each slower
 # test by name. Add a test here when it grows past 10 s.

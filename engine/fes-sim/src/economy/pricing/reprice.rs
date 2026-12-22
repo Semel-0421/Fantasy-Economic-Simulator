@@ -329,6 +329,12 @@ impl Reprice {
         b.necessity_met[short.market] += bought.min(short.necessities);
         // Unfilled wishes influence the price but cannot remove goods from either inventory.
         b.markets.cleared_demand[short.cell] = (short.units - bought) as i32;
+        #[cfg(feature = "testing")]
+        crate::seasons_baseline::set_unmet(
+            b.markets.price.len(),
+            short.cell,
+            short.units - bought,
+        );
     }
 
     /// Price the observed supply and demand after reserving the actual purchases.

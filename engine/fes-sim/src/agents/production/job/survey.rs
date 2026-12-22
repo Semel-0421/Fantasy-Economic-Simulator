@@ -347,6 +347,18 @@ impl ProductionJob<'_> {
 
     /// `bid_for_inputs` from a current reading.
     fn bid_from_plan(&mut self, f: usize, plan: &Plan) {
+        // Seasons base line (scratch): what the facility wants, before the guard.
+        #[cfg(feature = "testing")]
+        for line in &plan.lines {
+            let cell = self.lines.cell[line.k];
+            if cell < 0 || self.lines.is_input[line.k] == AID_LINE {
+                continue;
+            }
+            if line.need > 0 && line.spend.is_none() {
+                let cells = self.markets.price.len();
+                crate::seasons_baseline::add_bid(cells, cell as usize, line.need);
+            }
+        }
         if plan.input_cost >= plan.output_worth || plan.input_cost > self.facility_cash[f] {
             return;
         }

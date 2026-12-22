@@ -323,6 +323,10 @@ struct AidCase {
     room: i64,
     /// Facilities of this recipe at the node, run in turn.
     copies: usize,
+    /// The last copy's recipe has no aid line.
+    aidless_last: bool,
+    /// Every facility's float and base good, as `aid_week` keys them.
+    key: i32,
 }
 
 const AID_CASE: AidCase = AidCase {
@@ -347,6 +351,8 @@ const AID_CASE: AidCase = AidCase {
     aid_subsidy: 0,
     room: 0,
     copies: 1,
+    aidless_last: false,
+    key: 0,
 };
 
 /// What one week left: the facility's units in cells 0 and 1, the aid on offer, its bid.
@@ -457,9 +463,13 @@ fn aid_store(case: AidCase) -> InputStore {
 
 /// `aid_lines` once for each of the case's facilities.
 fn copied_lines(case: AidCase) -> Lines {
-    let one = aid_lines(case);
-    let mut lines = one.clone();
-    for _ in 1..case.copies {
+    let mut lines = aid_lines(case);
+    for copy in 1..case.copies {
+        let one = if case.aidless_last && copy + 1 == case.copies {
+            aid_lines(AidCase { kind: 0, ..case })
+        } else {
+            aid_lines(case)
+        };
         let end = *lines.start.last().expect("a facility");
         lines.start.push(end + one.start[1]);
         lines.cell.extend_from_slice(&one.cell);
@@ -508,7 +518,7 @@ fn aid_terms(case: AidCase) -> AidTerms {
     AidTerms {
         habit: vec![habit; case.copies],
         subsidy: vec![Fx::from_permille(case.aid_subsidy).raw(); case.copies],
-        key: vec![0; case.copies],
+        key: vec![case.key; case.copies],
     }
 }
 
@@ -526,7 +536,8 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     }
     let mut cash = vec![case.cash; n];
     let mut wallet = vec![case.wallet];
-    let (mut runs, mut aided) = ([0], [0]);
+    let key = case.key as usize;
+    let (mut runs, mut aided) = (vec![0; key + 1], vec![0; key + 1]);
     let mut job = ProductionJob {
         p,
         lines: &lines,
@@ -589,7 +600,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
         observed: Vec::new(),
         cash: cash[0],
         wallet: wallet[0],
-        runs: [runs[0], aided[0]],
+        runs: [runs[key], aided[key]],
     }
 }
 
@@ -991,6 +1002,36 @@ fn a_subsidy_room_that_runs_short_leaves_the_rest_at_full_price() {
         ..SUBSIDISED
     });
     assert_eq!(run.wallet, 1_000 - 84);
+    assert_eq!(run.runs, [2, 1]);
+}
+
+#[test]
+fn a_run_without_an_aid_line_counts_under_its_float_and_base_good() {
+    // A real facility whose first output has no aid line, keyed by `aid_week` itself.
+    let (db, map) = crate::survey_definitions();
+    let sim = crate::SimulationBuilder::new(db, map, 42)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (w, db) = (sim.world(), &sim.context().services.database);
+    let facilities = w.get::<crate::agents::FacilityTable>();
+    let float = &w.get::<crate::agents::PurseState>().node_float;
+    let recipe = |f: usize| &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let f = (0..facilities.count())
+        .find(|&f| recipe(f).aids.is_empty() && float[facilities.node[f] as usize] >= 0)
+        .expect("a facility without an aid line");
+    let nation = float[facilities.node[f] as usize];
+    let base = recipe(f).outputs[0].good.base_index();
+    let key = nation * db.base_good_count() as i32 + base;
+    assert_eq!(crate::agents::production::aid_week(w, db).key[f], key);
+    // One aided run and one without an aid line under that key: two runs, one aided.
+    let run = run_aid_full(AidCase {
+        copies: 2,
+        aidless_last: true,
+        key,
+        ..AID_CASE
+    });
     assert_eq!(run.runs, [2, 1]);
 }
 

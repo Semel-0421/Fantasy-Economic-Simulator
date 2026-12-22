@@ -268,6 +268,15 @@ commands are in `commands/private_bank.rs`; the screens read `views/private_bank
 commands and views are listed in `02_Data_Formats.md`. `tests/private_banks_long.rs` checks full reserve, the
 coins of each continent and the share counts every turn for thirty years on three seeds.
 
+DEC-152 (one stock market per continent): `agents/trade_place.rs` says where the player may trade a continent's
+shares (any branch of it, or a nation's unified exchange at its capital, the price brought across through the
+international reserves). The player's short margin, proceeds and licence deposit sit in a private bank's demand
+vault; a forced buy-back or a dividend owed on a short is lent from that bank's capital (`shorts::lend_to_player`).
+`private_banks/fund_shorts.rs` has the funds sell short while their market is heated, with no loan.
+`agents/share_income.rs` keeps the player's share income for the year's tax. `tests/common/banks.rs`
+`assert_asset_credit_is_private` (K1) is part of the long gate: no loan from a customer account, and a bank's
+asset credit within its capital and time deposits.
+
 ## Unity implementation notes
 P9 built the player's banking; P9b added NPC loans, money totals, records, statistics and financial events.
 - `NodeBanks` (world component): branches are the core towns (DEC-104); the international

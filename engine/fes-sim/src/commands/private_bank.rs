@@ -10,9 +10,6 @@ use crate::agents::credit::BondOffers;
 use crate::agents::private_banks::deposits::{
     deposit, free_in, pay_player, withdraw, MAIN_NATIONAL,
 };
-use crate::agents::securities::AssetMarkets;
-use crate::agents::trade_place::{bring_across, far_purchase_check, trade_place, TradePlace};
-use crate::stats::TransferKind;
 use crate::agents::private_banks::fund::{
     fund_holder, raise_coins, redeem_counted, subscribe, units_for, units_held, worth_of, FundTable,
 };
@@ -23,10 +20,14 @@ use crate::agents::private_banks::shares::{
 };
 use crate::agents::private_banks::term::open_deposit;
 use crate::agents::private_banks::{BankPolicy, PrivateBanks};
+use crate::agents::securities::AssetMarkets;
 use crate::agents::share_capital::with_desk;
+use crate::agents::share_income::{with_income, Holding};
+use crate::agents::trade_place::{bring_across, far_purchase_check, trade_place, TradePlace};
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::stats::Account;
+use crate::stats::TransferKind;
 use crate::world::{NodeBanks, NodeTable};
 use std::sync::Arc;
 
@@ -378,6 +379,8 @@ impl Command for BuyBankShare {
         };
         let bought = buy_from_households(&mut ctx.world, r, self.bank, self.count, purse);
         if bought > 0 {
+            let bank = self.bank;
+            with_income(&mut ctx.world, |s| s.opened(Holding::Bank(bank), bought));
             trade_started(ctx, purse_continent(purse));
         }
     }
@@ -426,17 +429,34 @@ impl Command for SellBankShare {
             return;
         };
         let before = purse.spendable(&ctx.world).unwrap_or(0);
-        with_desk(ctx, |desk| {
+        let held = ctx
+            .world
+            .get::<BankShareTable>()
+            .held(self.bank, PLAYER_HOLDER);
+        let sold = with_desk(ctx, |desk| {
             desk.sell_to_households(self.bank, self.count, purse)
         });
         // M4: at a unified exchange the proceeds go on to the player's account in the bank's nation.
         let proceeds = purse.spendable(&ctx.world).unwrap_or(0) - before;
         if proceeds > 0 {
             trade_started(ctx, purse_continent(purse));
+            let (bank, nation) = (
+                self.bank,
+                ctx.world.get::<PrivateBanks>().nation_of(self.bank),
+            );
+            with_income(&mut ctx.world, |s| {
+                s.closed(Holding::Bank(bank), sold, held, proceeds, nation);
+            });
         }
         if matches!(place, TradePlace::Unified { .. }) && proceeds > 0 {
             let nation = ctx.world.get::<PrivateBanks>().nation_of(self.bank);
-            pay_player(&mut ctx.world, nation, purse, proceeds, TransferKind::Transfer);
+            pay_player(
+                &mut ctx.world,
+                nation,
+                purse,
+                proceeds,
+                TransferKind::Transfer,
+            );
         }
     }
 }

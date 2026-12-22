@@ -54,13 +54,7 @@ pub fn household_shares(world: &WorldState, config: &SimulationConfig, v: usize)
 }
 
 /// Pays `amount` of venture `v`'s coins to its holders by shares held over shares outstanding.
-pub fn pay_out_venture(
-    world: &mut WorldState,
-    r: Refs,
-    nation: i32,
-    v: usize,
-    amount: i64,
-) {
+pub fn pay_out_venture(world: &mut WorldState, r: Refs, nation: i32, v: usize, amount: i64) {
     let config = &r.db.config;
     let shares = outstanding(world, config, ShareIssuer::Venture(v as i32)).max(1);
     let part = |held: i32| amount * i64::from(held) / shares;
@@ -83,14 +77,16 @@ pub fn pay_out_venture(
     }
     transfer_to_nation_households(world, nation, payer, to_households, TransferKind::Dividend);
     pay_player(world, nation, payer, to_player, TransferKind::Dividend);
-    let short = {
+    let short: Vec<(i32, i32, i32)> = {
         let shorts = world.get::<ShortTable>();
         shorts
-            .find(true, v as i32)
-            .map(|r| (shorts.bank[r], shorts.shares[r]))
+            .rows_of(true, v as i32)
+            .into_iter()
+            .map(|r| (shorts.seller[r], shorts.bank[r], shorts.shares[r]))
+            .collect()
     };
-    if let Some((bank, sold)) = short {
-        pay_for_short(world, r, (bank, nation), part(sold), true);
+    for (seller, bank, sold) in short {
+        pay_for_short(world, r, seller, (bank, nation), part(sold), true);
     }
 }
 

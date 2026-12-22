@@ -257,8 +257,8 @@ pub fn short_required(world: &WorldState, r: Refs, bank: i32, share: Fx) -> i64 
     let shorts = world.get::<ShortTable>();
     let mut value = 0i64;
     for s in 0..shorts.count() {
-        if shorts.bank[s] != bank {
-            continue;
+        if shorts.bank[s] != bank || shorts.seller[s] != PLAYER_HOLDER {
+            continue; // a fund's short never raises the player's margin
         }
         let asset = shorts.asset[s] as usize;
         let price = if shorts.venture[s] != 0 {

@@ -121,6 +121,8 @@ pub struct BankView {
     pub policy_min: BankPolicy,
     pub policy_max: BankPolicy,
     pub player: PlayerAtBank,
+    /// Its terms for margin credit (K2: the bank's terms, not law).
+    pub margin_terms: super::MarginTerms,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -208,7 +210,8 @@ fn loan_room(ctx: &SimContext, lender: LenderId) -> (i64, String) {
     let (world, r) = (&ctx.world, refs(ctx));
     let last_week = Some(ctx.turn() + r.db.config.loan_term_weeks);
     let continent = local_continent(ctx) as i32;
-    let room = credit_limit_at(world, r, continent, lender).min(lendable(world, r, lender, last_week));
+    let room =
+        credit_limit_at(world, r, continent, lender).min(lendable(world, r, lender, last_week));
     (room, String::new())
 }
 
@@ -312,6 +315,7 @@ fn bank_view(ctx: &SimContext, bank: i32, lent: &[i64]) -> BankView {
         fund_fee_permille: config.bank_fund_fee_permille,
         guarantee_reserve: Account::BankGuarantee(bank).spendable(world).unwrap_or(0),
         guaranteed_face: guaranteed_face(world, bank),
+        margin_terms: super::MarginTerms::of(config),
         policy: policy(world, config, bank),
         policy_min: POLICY_MIN,
         policy_max: POLICY_MAX,

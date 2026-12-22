@@ -163,6 +163,12 @@ impl System for IncomeTaxSystem {
             turn,
         };
         let (households, companies, spent) = t.collect();
+        // DEC-152: the year's tax on the player's share income, nation by nation.
+        let nations = ctx.world.get::<super::BankState>().reserve.len() as i32;
+        let config = Arc::clone(&ctx.services.database);
+        for nation in 0..nations {
+            super::share_income::collect_share_income(&mut ctx.world, &config.config, nation);
+        }
         ctx.services.get_mut::<MerchantTripStats>().spent_tax += spent;
         ctx.events.publish(IncomeTaxCollected {
             year,

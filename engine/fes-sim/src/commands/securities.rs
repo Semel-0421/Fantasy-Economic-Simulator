@@ -7,12 +7,13 @@ use crate::agents::asset_prices::{
     PLAYER_HOLDER,
 };
 use crate::agents::balance_sheet::nation_continent;
-use crate::agents::PlayerState;
 use crate::agents::bond_desk::take_from_households;
 use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::groups::GroupTable;
 use crate::agents::money_ledger::transfer_to_nation_households;
+use crate::agents::private_banks::deposits::pay_player;
+use crate::agents::private_banks::deposits::{deposit, free_in};
 use crate::agents::private_banks::shares::take_up_room;
 use crate::agents::private_banks::PrivateBanks;
 use crate::agents::securities::{
@@ -21,13 +22,13 @@ use crate::agents::securities::{
 use crate::agents::share_capital::{
     lent_share_limit, outside_cap, outstanding, with_desk, IssueRight, ShareCapital, ShareIssuer,
 };
-use crate::agents::private_banks::deposits::{deposit, free_in};
+use crate::agents::share_income::{with_income, Holding};
 use crate::agents::shorts::{
     buy_back, record_short, short_continent, short_households, short_price, short_value,
 };
 use crate::agents::trade_place::{bring_across, far_purchase_check, trade_place, TradePlace};
-use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::ventures::household_shares;
+use crate::agents::PlayerState;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::stats::{transfer, Account, TransferKind};
@@ -175,6 +176,9 @@ impl Command for BuyShare {
         ctx.world
             .get_mut::<ShareTable>()
             .add(self.facility, PLAYER_HOLDER, self.count);
+        with_income(&mut ctx.world, |s| {
+            s.opened(Holding::Facility(self.facility), cost)
+        });
         traded(ctx, false, self.facility);
     }
 }
@@ -217,6 +221,10 @@ impl Command for SellShare {
             return;
         };
         let value = share_cost(ctx, self.facility, self.count);
+        let held = ctx
+            .world
+            .get::<ShareTable>()
+            .held(self.facility, PLAYER_HOLDER);
         let payee = Account::Player(share_continent(ctx, false, self.facility));
         let group = ctx.world.get::<FacilityTable>().group[self.facility as usize];
         let paid = transfer(
@@ -234,6 +242,11 @@ impl Command for SellShare {
             let node = ctx.world.get::<FacilityTable>().node[self.facility as usize];
             ctx.services.get::<NodeBanks>().nation_of(nodes(ctx), node)
         };
+        let (part, whole) = (i64::from(self.count), i64::from(held));
+        let held = Holding::Facility(self.facility);
+        with_income(&mut ctx.world, |s| {
+            s.closed(held, part, whole, paid, nation);
+        });
         pay_far_proceeds(ctx, place, nation, paid);
     }
 }
@@ -301,6 +314,9 @@ impl Command for BuyVentureShare {
             return;
         }
         ctx.world.get_mut::<VentureTable>().player_shares[self.venture as usize] += self.count;
+        with_income(&mut ctx.world, |s| {
+            s.opened(Holding::Venture(self.venture), cost)
+        });
         traded(ctx, true, self.venture);
     }
 }
@@ -334,6 +350,7 @@ impl Command for SellVentureShare {
         };
         let far = Account::Player(share_continent(ctx, true, self.venture));
         let before = far.spendable(&ctx.world).unwrap_or(0);
+        let held = ctx.world.get::<VentureTable>().player_shares[self.venture as usize];
         let turn = ctx.turn();
         let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
         {
@@ -355,6 +372,12 @@ impl Command for SellVentureShare {
         traded(ctx, true, self.venture);
         let proceeds = far.spendable(&ctx.world).unwrap_or(0) - before;
         let nation = short_households(&ctx.world, refs(ctx), true, self.venture);
+        let sold = held - ctx.world.get::<VentureTable>().player_shares[self.venture as usize];
+        let (part, whole) = (i64::from(sold), i64::from(held));
+        let venture = Holding::Venture(self.venture);
+        with_income(&mut ctx.world, |s| {
+            s.closed(venture, part, whole, proceeds, nation);
+        });
         pay_far_proceeds(ctx, place, nation, proceeds);
     }
 }
@@ -450,7 +473,9 @@ fn place_check(ctx: &SimContext, venture: bool, asset: i32) -> Result<TradePlace
 /// The private bank that holds the margin of a short of the asset, -1 for none.
 fn row_bank(world: &WorldState, venture: bool, asset: i32) -> i32 {
     let shorts = world.get::<ShortTable>();
-    shorts.find(venture, asset).map_or(-1, |row| shorts.bank[row])
+    shorts
+        .find(PLAYER_HOLDER, venture, asset)
+        .map_or(-1, |row| shorts.bank[row])
 }
 
 /// C# `ShortDesk.Check`: where the share trades, the continent's licence, and `bank` a private
@@ -463,7 +488,13 @@ fn short_desk_check(
     place_check(ctx, venture, asset)?;
     let r = refs(ctx);
     let nation = short_households(&ctx.world, r, venture, asset);
-    if nation < 0 || !ctx.world.get::<PrivateBanks>().of_nation(nation).contains(&bank) {
+    if nation < 0
+        || !ctx
+            .world
+            .get::<PrivateBanks>()
+            .of_nation(nation)
+            .contains(&bank)
+    {
         return Err(fail("That bank is not of the share's nation."));
     }
     let held = row_bank(&ctx.world, venture, asset);
@@ -498,7 +529,7 @@ impl Command for SellShort {
         }
         let config = &ctx.services.database.config;
         let shorts = ctx.world.get::<ShortTable>();
-        let lent = i64::from(shorts.held(self.venture, self.asset) + self.count);
+        let lent = shorts.total_held(self.venture, self.asset) + i64::from(self.count);
         let issuer = if self.venture {
             ShareIssuer::Venture(self.asset)
         } else {
@@ -510,7 +541,7 @@ impl Command for SellShort {
             outstanding(&ctx.world, config, issuer)
                 - 1
                 - i64::from(ctx.world.get::<ShareTable>().outside(self.asset))
-                + i64::from(shorts.held(false, self.asset))
+                + shorts.total_held(false, self.asset)
         };
         if lent > lent_share_limit(&ctx.world, config, issuer) || lent > room {
             return fail("No one lends so many shares.");
@@ -562,8 +593,14 @@ impl Command for SellShort {
                 .add(self.asset, households_holder(households), sold);
         }
         let shorts = ctx.world.get_mut::<ShortTable>();
-        shorts.add(self.venture, self.asset, bank, sold);
-        shorts.add_proceeds(self.venture, self.asset, taken);
+        shorts.add(PLAYER_HOLDER, self.venture, self.asset, bank, sold);
+        shorts.add_proceeds(PLAYER_HOLDER, self.venture, self.asset, taken);
+        let held = if self.venture {
+            Holding::ShortVenture(self.asset)
+        } else {
+            Holding::ShortFacility(self.asset)
+        };
+        with_income(&mut ctx.world, |s| s.opened(held, taken));
         traded(ctx, self.venture, self.asset);
     }
 }
@@ -584,7 +621,8 @@ impl Command for CoverShort {
         if let Err(e) = place_check(ctx, self.venture, self.asset) {
             return e;
         }
-        if ctx.world.get::<ShortTable>().held(self.venture, self.asset) < self.count {
+        let shorts = ctx.world.get::<ShortTable>();
+        if shorts.held(PLAYER_HOLDER, self.venture, self.asset) < self.count {
             return fail("The player has sold fewer short.");
         }
         let r = refs(ctx);
@@ -687,9 +725,19 @@ impl Command for TakeUpRight {
         };
         let payer = Self::payer(ctx, issuer);
         let count = self.count;
+        let before = payer.spendable(&ctx.world).unwrap_or(0);
         with_desk(ctx, |desk| match issuer {
             ShareIssuer::Bank(bank) => desk.take_up_bank_right(bank, count, payer),
             _ => desk.take_up_company_right(right, count, payer),
         });
+        let cost = before - payer.spendable(&ctx.world).unwrap_or(0);
+        let held = match issuer {
+            ShareIssuer::Facility(f) => Holding::Facility(f),
+            ShareIssuer::Venture(v) => Holding::Venture(v),
+            ShareIssuer::Bank(b) => Holding::Bank(b),
+        };
+        if cost > 0 {
+            with_income(&mut ctx.world, |s| s.opened(held, cost));
+        }
     }
 }

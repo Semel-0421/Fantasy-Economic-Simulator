@@ -175,7 +175,8 @@ pub fn fund_bank(holder: i32) -> Option<i32> {
 }
 
 /// What fund row `fund` holds: coins, bonds at remaining face, shares at their price (with the
-/// exchange premium) and venture shares at the venture price.
+/// exchange premium) and venture shares at the venture price, less what buying back its open
+/// shorts costs (DEC-152 S3); never below 0.
 pub fn fund_value(world: &WorldState, r: Refs, fund: usize) -> i64 {
     let funds = world.get::<FundTable>();
     let bank = funds.bank[fund];
@@ -198,7 +199,8 @@ pub fn fund_value(world: &WorldState, r: Refs, fund: usize) -> i64 {
             i64::from(ventures.shares[v]) * price
         })
         .sum();
-    funds.coins[bank as usize] + bond_value + share_value + venture_value
+    let shorts = super::fund_shorts::open_short_cost(world, r, fund);
+    (funds.coins[bank as usize] + bond_value + share_value + venture_value - shorts).max(0)
 }
 
 /// A unit's worth: the fund's value over its units, 1.0 with none out.
@@ -449,6 +451,9 @@ pub(super) fn step(ctx: &mut SimContext) {
     }
     for fund in 0..count {
         take_fee(world, r, fund);
+    }
+    for fund in 0..count {
+        super::fund_shorts::short_step(world, &mut offers, (r, turn), fund);
     }
     let keep = i64::from(db.config.bond_keep_weeks);
     let mut redeemed = vec![Redeemed::default(); count];

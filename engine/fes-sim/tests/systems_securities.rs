@@ -814,17 +814,43 @@ fn group_facility(sim: &Simulation) -> (usize, usize) {
     (f, nation_of(sim, facilities.node[f]) as usize)
 }
 
-/// `count` shares of `f` sold short, as `SellShortCommand.Apply` leaves them, with `deposit` at
-/// the nation's bank.
+/// The private bank that holds the margin of the player's shorts in these tests.
+fn margin_bank(sim: &Simulation, nation: usize) -> i32 {
+    sim.world()
+        .get::<fes_sim::agents::private_banks::PrivateBanks>()
+        .of_nation(nation as i32)[0]
+}
+
+/// The player's demand deposit at the margin bank.
+fn vault(sim: &Simulation, nation: usize) -> i64 {
+    let account = fes_sim::stats::Account::BankVault(margin_bank(sim, nation));
+    fes_sim::agents::private_banks::deposits::player_deposit_in(sim.world(), account)
+}
+
+/// `count` shares of `f` sold short, as `SellShort` leaves them, with `deposit` at the margin
+/// bank (new coins of the player's, booked as issued).
 fn sell_short(sim: &mut Simulation, f: usize, nation: usize, count: i32, deposit: i64) {
+    use fes_sim::agents::private_banks::deposits::{deposit as pay_in, withdraw};
+    let bank = margin_bank(sim, nation);
+    let had = vault(sim, nation);
+    let continent = sim.world().get::<AssetMarkets>().nation_continent[nation];
+    let purse = fes_sim::stats::Account::Player(continent);
     let world = &mut sim.context_mut().world;
     let holder = fes_sim::agents::asset_prices::households_holder(nation as i32);
     world.get_mut::<ShareTable>().add(f as i32, holder, count);
+    let seller = fes_sim::agents::asset_prices::PLAYER_HOLDER;
     world
         .get_mut::<ShortTable>()
-        .add(false, f as i32, nation as i32, count);
-    let bank = world.get_mut::<BankState>();
-    common::banks::set_deposit(bank, nation, deposit);
+        .add(seller, false, f as i32, bank, count);
+    if deposit > had {
+        world.get_mut::<PlayerState>().coins[continent as usize] += deposit - had;
+        world
+            .get_mut::<fes_sim::economy::CurrencyState>()
+            .coin_supply[continent as usize] += deposit - had;
+        pay_in(world, purse, bank, deposit - had);
+    } else {
+        withdraw(world, purse, bank, had - deposit);
+    }
 }
 
 #[test]
@@ -855,10 +881,8 @@ fn the_lender_is_paid_a_fee_each_week() {
     let cash = sim.world().get::<GroupTable>().cash[group];
     let reserve = sim.world().get::<BankState>().reserve[nation];
     run_alone(&mut sim, &mut ShortSystem);
-    let bank = sim.world().get::<BankState>();
-    assert_eq!(bank.player_deposit[nation], 100_000 - fee);
-    assert_eq!(bank.national_custody[nation], 100_000 - fee);
-    assert_eq!(bank.reserve[nation], reserve);
+    assert_eq!(vault(&sim, nation), 100_000 - fee);
+    assert_eq!(sim.world().get::<BankState>().reserve[nation], reserve);
     assert_eq!(sim.world().get::<GroupTable>().cash[group], cash + fee);
 }
 
@@ -892,6 +916,11 @@ fn a_rising_price_calls_for_margin_then_the_bank_buys_back() {
     let loans = sim.world().get::<LoanTable>();
     assert_eq!(loans.count(), 1);
     assert_eq!(loans.balance[0], covered[0].lent);
+    assert_eq!(
+        loans.lender[0],
+        fes_sim::agents::private_banks::lender::LenderId::bank(margin_bank(&sim, nation)).0,
+        "the margin bank lent it"
+    );
     let shares = sim.world().get::<ShareTable>();
     assert_eq!(
         shares.held(f as i32, holder),

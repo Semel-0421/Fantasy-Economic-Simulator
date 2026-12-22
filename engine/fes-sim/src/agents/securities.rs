@@ -18,7 +18,8 @@ native_table! {
 }
 
 /// Short positions (C# `ShortTable`, `agents.shorts`). Version 3 (DEC-152): `bank` is the private
-/// bank (its group) that holds the short's margin; older sections are refused.
+/// bank (its group) that holds the short's margin, `seller` the player (`PLAYER_HOLDER`) or a fund
+/// (`fund::fund_holder(bank)`); older sections are refused.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShortTable {
     pub asset: Vec<i32>,
@@ -28,6 +29,7 @@ pub struct ShortTable {
     pub bank: Vec<i32>,
     /// What the sales brought.
     pub proceeds: Vec<i64>,
+    pub seller: Vec<i32>,
 }
 
 const SHORTS_VERSION: i32 = 3;
@@ -45,6 +47,7 @@ impl ShortTable {
         self.shares.swap_remove(row);
         self.bank.swap_remove(row);
         self.proceeds.swap_remove(row);
+        self.seller.swap_remove(row);
     }
 }
 
@@ -67,6 +70,7 @@ impl Component for ShortTable {
         write_col(w, &self.shares);
         write_col(w, &self.bank);
         write_col(w, &self.proceeds);
+        write_col(w, &self.seller);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
@@ -75,10 +79,17 @@ impl Component for ShortTable {
         read_list(r, &mut self.shares)?;
         read_list(r, &mut self.bank)?;
         read_list(r, &mut self.proceeds)?;
+        read_list(r, &mut self.seller)?;
         let count = self.count();
-        if [self.venture.len(), self.shares.len(), self.bank.len(), self.proceeds.len()]
-            .iter()
-            .any(|&n| n != count)
+        if [
+            self.venture.len(),
+            self.shares.len(),
+            self.bank.len(),
+            self.proceeds.len(),
+            self.seller.len(),
+        ]
+        .iter()
+        .any(|&n| n != count)
         {
             return Err(IoError::InvalidLength);
         }

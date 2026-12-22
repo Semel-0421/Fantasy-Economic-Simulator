@@ -2,7 +2,7 @@
 use crate::common;
 
 use common::bank_kit::*;
-use common::banks::{assert_shares_identity, player_at_branch, set_deposit};
+use common::banks::{assert_shares_identity, player_at_branch};
 use common::{assert_conserved, build_sample};
 use fes_core::Fx;
 use fes_data::FileDataSource;
@@ -25,8 +25,8 @@ use fes_sim::agents::share_capital::{
 };
 use fes_sim::agents::ventures::pay_out_venture;
 use fes_sim::agents::{
-    AssetMarkets, BankState, FacilityTable, GroupTable, IncomeTaxState, LoanTable, ShareTable,
-    ShortTable, VentureTable,
+    AssetMarkets, FacilityTable, GroupTable, IncomeTaxState, LoanTable, ShareTable, ShortTable,
+    VentureTable,
 };
 use fes_sim::commands::securities::TakeUpRight;
 use fes_sim::pipeline::System;
@@ -87,7 +87,7 @@ fn own(sim: &Simulation, f: usize) -> i64 {
 }
 
 fn shorted(sim: &Simulation, f: usize) -> i64 {
-    i64::from(sim.world().get::<ShortTable>().held(false, f as i32))
+    sim.world().get::<ShortTable>().total_held(false, f as i32)
 }
 
 /// Moves `n` of the group's own shares of `f` to `holder`.
@@ -119,23 +119,37 @@ fn group_cash(sim: &mut Simulation, g: i32, coins: i64) {
     issue(sim, coins - had);
 }
 
-/// The player's deposit at the nation's exchange bank, the change counted as issued.
+/// The player's demand deposit at the margin bank (the nation's postal bank).
+fn margin_deposit(sim: &Simulation) -> i64 {
+    let vault = Account::BankVault(banks(sim)[0]);
+    fes_sim::agents::private_banks::deposits::player_deposit_in(sim.world(), vault)
+}
+
+/// Sets the player's demand deposit at the margin bank, the change counted as issued.
 fn give_deposit(sim: &mut Simulation, coins: i64) {
-    let had = sim.world().get::<BankState>().player_deposit[NATION];
-    set_deposit(
-        sim.context_mut().world.get_mut::<BankState>(),
-        NATION,
-        coins,
-    );
-    issue(sim, coins - had);
+    use fes_sim::agents::private_banks::deposits::{deposit, withdraw};
+    let had = margin_deposit(sim);
+    let (bank, c) = (banks(sim)[0], continent(sim));
+    let purse = Account::Player(c as i32);
+    if coins > had {
+        sim.context_mut()
+            .world
+            .get_mut::<fes_sim::agents::PlayerState>()
+            .coins[c] += coins - had;
+        issue(sim, coins - had);
+        deposit(&mut sim.context_mut().world, purse, bank, coins - had);
+    } else {
+        withdraw(&mut sim.context_mut().world, purse, bank, had - coins);
+    }
 }
 
 /// The player sold `n` shares of `f` short for `proceeds`; the households hold them.
 fn short(sim: &mut Simulation, f: usize, n: i32, proceeds: i64) {
     hand(sim, f, households(), n);
+    let bank = banks(sim)[0];
     let shorts = sim.context_mut().world.get_mut::<ShortTable>();
-    shorts.add(false, f as i32, NATION as i32, n);
-    let r = shorts.find(false, f as i32).unwrap();
+    shorts.add(PLAYER_HOLDER, false, f as i32, bank, n);
+    let r = shorts.find(PLAYER_HOLDER, false, f as i32).unwrap();
     shorts.proceeds[r] = proceeds;
 }
 
@@ -352,7 +366,7 @@ fn short_positions_follow_a_bonus_issue_and_a_consolidation() {
     assert_eq!(shorted(&sim, f), 15);
     let shorts = sim.world().get::<ShortTable>();
     assert_eq!(
-        shorts.proceeds[shorts.find(false, f as i32).unwrap()],
+        shorts.proceeds[shorts.find(PLAYER_HOLDER, false, f as i32).unwrap()],
         1_500
     );
     settled(&sim, "after the regrouping");
@@ -634,10 +648,7 @@ fn short_closes_at_the_residual_and_gains_what_its_holders_lose() {
     let homes = nation_households(&sim);
     let (f, record) = short_write_off(&mut sim, 800);
     assert_eq!(shorted(&sim, f), 0);
-    assert_eq!(
-        sim.world().get::<BankState>().player_deposit[NATION],
-        10_000 - 120
-    );
+    assert_eq!(margin_deposit(&sim), 10_000 - 120);
     assert_eq!(nation_households(&sim) - homes, 120);
     assert_eq!(record.short_shares, 10);
     assert_eq!(record.short_gain, 680);
@@ -696,27 +707,28 @@ fn dividend_on_shares_sold_short_is_paid_by_the_short_seller() {
         group,
         "the owner pays nothing on them"
     );
-    assert_eq!(
-        sim.world().get::<BankState>().player_deposit[NATION],
-        10_000 - 100
-    );
+    assert_eq!(margin_deposit(&sim), 10_000 - 100);
     assert_conserved(&sim, "after the dividend");
 }
 
 #[test]
 fn dividend_the_deposit_lacks_is_lent_to_the_player() {
     let mut sim = world();
-    let bank = NATION as i32;
-    let reserve = cash(&sim, Account::BankReserve(bank));
-    let loan = player_loan(&sim, bank);
+    let bank = banks(&sim)[0];
+    let lender = LenderId::bank(bank).0;
+    let reserve = cash(&sim, Account::BankReserve(NATION as i32));
+    let capital = cash(&sim, Account::Group(bank));
+    let loan = player_loan(&sim, lender);
     let homes = nation_households(&sim);
     short_dividend(&mut sim, 0);
-    let lent = player_loan(&sim, bank) - loan;
+    let lent = player_loan(&sim, lender) - loan;
     assert_eq!(
         lent, 100,
         "the player owes the dividend on 10 of 100 shares"
     );
-    assert_eq!(reserve - cash(&sim, Account::BankReserve(bank)), lent);
+    // Change B: the margin bank lends it from its capital, the state nothing.
+    assert_eq!(capital - cash(&sim, Account::Group(bank)), lent);
+    assert_eq!(cash(&sim, Account::BankReserve(NATION as i32)), reserve);
     assert!(
         nation_households(&sim) - homes >= lent,
         "the households are paid"

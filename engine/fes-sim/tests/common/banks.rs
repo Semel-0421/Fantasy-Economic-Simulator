@@ -36,7 +36,7 @@ fn assert_company_shares(sim: &Simulation, what: &str) {
     let config = &sim.context().services.database.config;
     let (shares, shorts) = (world.get::<ShareTable>(), world.get::<ShortTable>());
     for f in 0..world.get::<FacilityTable>().count() as i32 {
-        let held = i64::from(shares.outside(f)) - i64::from(shorts.held(false, f));
+        let held = i64::from(shares.outside(f)) - shorts.total_held(false, f);
         let out = outstanding(world, config, ShareIssuer::Facility(f));
         assert!(
             (0..=out).contains(&held),
@@ -187,4 +187,63 @@ pub fn player_deposits(sim: &Simulation, nation: i32) -> i64 {
     let world = sim.world();
     let held = player_accounts(world, nation).map(|account| player_deposit_in(world, account));
     held.iter().sum()
+}
+
+/// K1 (DEC-152), every week: no loan was paid from a customer account (`BankVault`,
+/// `NationalCustody`, `BankFund`, `BankGuarantee`, `PostalTransit`); and for every private bank its
+/// margin debt on all books plus the principal the player still owes it (`balance - interest`) is
+/// no more than its book capital plus its time deposits (idle and lent).
+pub fn assert_asset_credit_is_private(sim: &Simulation, what: &str) {
+    use fes_sim::agents::asset_prices::Refs;
+    use fes_sim::agents::private_banks::lender::LenderId;
+    use fes_sim::agents::private_banks::shares::book_capital;
+    use fes_sim::agents::{AssetMarkets, LoanTable};
+    use fes_sim::stats::{Account, TransferKind};
+    let world = sim.world();
+    for t in world.journal.records() {
+        let customer = matches!(
+            t.payer,
+            Account::BankVault(_)
+                | Account::NationalCustody(_)
+                | Account::BankFund(_)
+                | Account::BankGuarantee(_)
+                | Account::PostalTransit(_)
+        );
+        assert!(
+            !(customer && t.kind == TransferKind::Loan),
+            "{what}: a loan paid from a customer account: {t:?}"
+        );
+    }
+    let ctx = sim.context();
+    let nodes = ctx.services.get::<NodeTable>();
+    let seats = ctx.services.get::<NodeBanks>();
+    let r = Refs {
+        db: &ctx.services.database,
+        nodes,
+        banks: seats,
+    };
+    let markets = world.get::<AssetMarkets>();
+    let banks = world.get::<PrivateBanks>();
+    let loans = world.get::<LoanTable>();
+    let buckets = world.get::<TermBuckets>();
+    for nation in 0..seats.nation_count(nodes) {
+        let debt = markets.nation_debt_by_bank(nation, nodes, seats);
+        for (slot, bank) in banks.of_nation(nation).into_iter().enumerate() {
+            let owed: i64 = (0..loans.count())
+                .filter(|&l| loans.lender[l] == LenderId::bank(bank).0)
+                .map(|l| loans.balance[l] - loans.interest[l])
+                .sum();
+            let term: i64 = (0..buckets.bank.len())
+                .filter(|&b| buckets.bank[b] == bank)
+                .map(|b| buckets.idle[b] + buckets.lent[b])
+                .sum();
+            let capital = book_capital(world, r, bank);
+            assert!(
+                debt[slot] + owed <= capital + term,
+                "{what}: bank {bank} lends on assets {} beyond its capital {capital} and time \
+                 deposits {term}",
+                debt[slot] + owed
+            );
+        }
+    }
 }

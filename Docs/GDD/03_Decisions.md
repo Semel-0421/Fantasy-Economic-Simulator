@@ -391,6 +391,20 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - [Draft] `facility.aided_grade_up_permille` 200 (share of a necessity's output an aid moves one grade up) is a placeholder. Without its aid a volume recipe still makes 70% (DEC-081), a quality recipe makes all of its output at the plain grade.
 - Impact: SYS-PRODUCTION, 02_Data_Formats
 
+### DEC-152 One stock market per continent; asset credit is private
+- Date: 2026-12-22 (the user's decisions of 2026-12-20 and 2026-12-22; built on `claude/stock-market`)
+- Context: spec `Docs/superpowers/specs/2026-12-20-unified-stock-market-design.md`, plan `Docs/superpowers/plans/2026-12-21-unified-stock-market.md`. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-20]
+  - U1 Each continent has one stock market; the nations' stock exchanges and the continental venture exchange become it. U2 Facility, venture and private-bank shares of a continent are on it, priced as fundamental value times the market's one premium. U3 One premium, so one heating and one burst for the continent.
+  - U4 The player trades the shares of the continent they stand on at any bank branch of it. U5 Shares of another continent trade only at a unified exchange; every nation has one (the branch at its capital), and the price is brought across through the international reserves.
+  - U6 Private credit on assets stays (margin credit, loans against shares and land). The state lends nothing on assets and sets no terms for such credit; the margin figures are each bank's terms (K2). U7 Short selling stays, as the brake. U8 Overheating is allowed. U9 Credit creates no money: what is lent on an asset is coin that exists and that its lender puts at risk.
+  - [Confirmed, user 2026-12-22] A half-national enterprise (the postal bank) is outside U6 and K3. Shares, funds, short selling and company bonds are the private capital market: the state may take part in it and is not its keeper.
+  - Change A: the national bank lends to a company without counting shares or land as collateral; national and private loans share one credit limit. Change B: a forced buy-back of a short, and a dividend owed on one, is lent by the bank that holds the margin, from its own capital, up to its room. Change C (4a D4): the player's dealing account in a nation is a private bank's demand vault, one of its funds, or (for a company) the national bank; income paid to a fund is subscribed as units.
+  - The funds sell short (S3): while their continent's market is heated a bank's public fund sells short facility shares of its nation up to `fund.short_permille` of its value, margined in its own coins at the opening and call shares, and buys back once the market cools. A fund gets no loan and no call weeks. The fund's value counts its open shorts at their buy-back cost.
+  - The player's share income is taxed (DEC-107): gains on shares closed (sales, write-offs, short buy-backs) and dividends received, less dividends paid on shorts, are summed per nation through the year and taxed at the household rate at the year's income tax. Nothing reaches the state at the trade itself.
+- Amendments: DEC-129 (trade at any branch of the continent, far shares at a unified exchange); DEC-131 (one stock market per continent, continental indicators; property markets unchanged); DEC-132 (no exchange of its own: ventures are on the continent's market); DEC-133 (licence per continent; the margin, the proceeds and the licence's deposit are at a private bank's demand vault, the licence fee goes to that bank and the weekly fee to the shares' lender; short selling needs no company; the funds sell short); DEC-134 (the groups read the continent's premium); DEC-130 unchanged; DEC-145 (L3 stays, read against K1; E2 is per continent market; 4a 5.1 custody credibility).
+- Impact: [SYS-BANKING](systems/SYS_BANKING.md), 02_Data_Formats
+
 ### DEC-151 A trip is a commitment: the toll is a travel pass, a trade trip never waits
 - Date: 2026-12-19
 - Decision: [Confirmed, user 2026-12-18 and 2026-12-19] Once the player sets off there is no turning back; a trip with goods in the cart goes straight to the end. Only a plain move with an empty cart may wait a week on the road. The toll is paid at departure, as a travel pass bought in advance, and is never refunded. Waiting costs nothing and rolls no second encounter (DEC-017, DEC-026).
@@ -398,6 +412,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md); details DEC-014
 
 ### DEC-145 Banking under full reserve: the national bank, two private banks a nation, share counts
+- Amended by DEC-152 (2026-12-22): L3 read against K1; E2 per continent market; Change C dealing account (D4).
 - Date: 2026-12-20 (the user's decisions of 2026-12-13 and 2026-12-14; built as Plan 4a)
 - Context: the first part of project 4 (DEC-144). The spec is `Docs/superpowers/specs/2026-12-13-finance-4a-banking-design.md`; its rule numbers (F, D, T, L, I, P, C, O, B, E, N, G, K) are used below. The values are in `02_Data_Formats.md`.
 - Decision: [Confirmed, user 2026-12-13] for the rules marked so; every number and every rule not marked is the Planner's and is [Draft].
@@ -555,6 +570,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-STATE-ECONOMY, SYS-PRODUCTION, 02_Data_Formats
 
 ### DEC-134 What the bubble steps left out: rent, crunches that lift rates, groups trading their shares
+- Amended by DEC-152 (2026-12-22): the groups read the continent's premium.
 - Date: 2026-11-03
 - Decision: [Confirmed] The parts of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history) that steps 1 to 6 left out, built before balancing, which the owner set for the very end.
   - [Draft] Rent (proposal section 1): a plot not under a facility, under houses, earns 30 parts per million of its node's households' yearly income (`land.rent_ppm`), split over those plots, so rent per plot rises as facilities take land and as the town earns more. A plot's fundamental value is its scarcity price (DEC-128) plus ten years of rent (`land.rent_years`). The households pay rent on the player's plots each week, as far as their coins go, into the player's deposit at the nation's bank; on their own plots they pay themselves, and a facility's plot belongs to its owner, so no rent moves there.
@@ -565,6 +581,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-BANKING, SYS-MARKETS, SYS-PRODUCTION, 02_Data_Formats
 
 ### DEC-133 The player sells short under a licence; the markets' screens
+- Amended by DEC-152 (2026-12-22): licence per continent; margin, proceeds and licence deposit at a private bank's demand vault, licence fee to that bank; no company needed; the funds sell short.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 6 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history), with the owner's condition for short selling: a licence per exchange (a nation's stock exchange, or a continent's), bought at the exchange for a fee once the player has traded there for a year and holds a deposit at its bank.
   - [Draft] The licence costs 1,000 (`short.licence_fee`), paid to the bank; it needs 52 weeks since the player's first trade on that exchange (`short.licence_weeks`) and a deposit of 5,000 at its bank (`short.licence_deposit`). Buying, selling, selling short and buying back all count as trading.
@@ -577,6 +594,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-BANKING, SYS-MARKETS, 02_Data_Formats
 
 ### DEC-132 Trading ventures and the continental exchange
+- Amended by DEC-152 (2026-12-22): ventures are on the continent's stock market.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 5 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history). A venture is a company with no facility, based at a port with a sea route to another continent; the sample has one on each continent.
   - [Draft] Up to 3 per continent, at its ports in route order (`venture.per_continent`), 100 shares each (`venture.shares`) held by the households of the port's nation and the player. In port a venture raises its capital, 20,000 (`venture.capital`), from those households' idle money; from half of it, it buys the far port's good that sells at home for the most over its price there, by at least 20% (`venture.min_margin_permille`), as many as the far market holds and the stake buys. It pays the far traders, in their coin through the international banks, and sails for 26 weeks (`venture.voyage_weeks`); a tenth of voyages are lost (`venture.loss_permille`, a deterministic draw at departure). Home, it sells the cargo at its port as far as the traders there can pay, and once all is sold pays the profit to its holders by share (the player's part into their deposit at the port's nation's bank).
@@ -589,6 +607,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-BANKING, SYS-MARKETS, SYS-MERCHANTS, 02_Data_Formats
 
 ### DEC-131 Asset markets: a price over the fundamental, published indicators, bursts
+- Amended by DEC-152 (2026-12-22): one stock market per continent with one premium.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 4 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history). Each nation has a stock exchange for its facilities' shares, and each node whose households live there a property market for its land (a class's land trades at its core, DEC-104). Each market has a premium: its price over the fundamental value (a share's DEC-129 price, a plot's DEC-128 price by scarcity). Shares and plots trade at the fundamental times the premium, for the player, for groups listing shares and for groups buying a plot to build.
   - [Draft] Credit: each week the market's households pay interest at their nation's loan rate and a fifth of their margin debt a year (`market.repay_permille` 200), from their idle money; on a market not expected to fall and outside a credit crunch they borrow 0.5% a week (`market.credit_share_permille` 5) of their room under the loan-to-value of what they hold at its price (DEC-037), from the bank's spendable reserve. Above the call share (DEC-130) they pay back to the loan-to-value from their idle money, and what they cannot pay is written off.
@@ -608,6 +627,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-BANKING, 02_Data_Formats
 
 ### DEC-129 Facilities are split into shares
+- Amended by DEC-152 (2026-12-22): shares trade at any branch of their continent, far shares at a unified exchange.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 2 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history). A facility is split into shares; its group holds those no one else does. [Draft] 100 shares (`facility.shares`); the group lets others hold at most 49, so it keeps control (`facility.max_listed_shares`). A share's price is the facility's asking price (DEC-114) over its shares; no market price yet. A group feeding a facility short of working cash (DEC-097) uses its own money, then lists shares to the nation's households' idle money (the same offers as bonds), then sells bonds; state facilities list none. Each week the holders get their part of the facility's dividends, by share, taken from what its group received: the nation's households by population, the player into their deposit at the nation's bank, a group into its cash. The player buys shares from the group and sells them back at any branch of the facility's nation's bank (DEC-032), which is where the nation's exchange is for now, rather than only at the capital; the group pays only as far as its cash goes. Shares stay with a facility through bankruptcy, auction and a change of use.
 - Amended 2026-12-20 (DEC-145, user 2026-12-13):
@@ -769,6 +789,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: 05_Refactoring_Standards, 01_Extension_Guide, 04_Roadmap
 
 ### DEC-107 Fixes from the code review: what counts as income, and who pays
+- Amended by DEC-152 (2026-12-22): the player's share income (gains on closing, dividends) is taxed at the year's income tax.
 - Date: 2026-11-02
 - Decision: [Draft] A company's taxed profit leaves out loans and their repayment, interest included (so interest is not deducted), and what its owner or association puts in or takes out. The player cannot withdraw the tax on a facility's profit so far. Savings migrants carry are no income of the households on either end. A family set up to take over an asset (an auction with no winning bid, a player's lost facility) starts with the coins of the households around. A subsidised workshop's family and guild are placed where it stands. A group abroad counts in its home continent's money total. Seizures and winning bids draw only on the deposit coins the bank still holds, and a nation keeps its roads from its reserve less the player's deposits. Only auctions for the player's own loan count against seizing more of its facilities. Buying an NPC facility costs at least its value plus the cash it holds. Forced trips (DEC-106) go by the trip's full fee and tolls, a group that cannot pay them stays where it is, and groups remember the markets they have been to, so the "market it does not know" rule works with rumors off. A save without a section for every component loads only into a newly built simulation, and a section not read to its end is refused.
 - Reason: findings of the code review, fixed at the user's request.

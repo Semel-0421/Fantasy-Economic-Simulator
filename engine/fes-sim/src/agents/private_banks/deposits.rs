@@ -188,7 +188,7 @@ pub(crate) fn pay_player(
     amount: i64,
     kind: TransferKind,
 ) -> i64 {
-    match player_account_in(world, nation) {
+    let paid = match player_account_in(world, nation) {
         Account::BankVault(bank) => {
             let holder = purse_in(world, nation);
             pay_in(world, holder, bank, (payer, amount, kind))
@@ -202,7 +202,11 @@ pub(crate) fn pay_player(
             }
             paid
         }
+    };
+    if kind == TransferKind::Dividend {
+        crate::agents::share_income::with_income(world, |s| s.add_income(nation, paid));
     }
+    paid
 }
 
 /// Pays `payee` from the player's deposit in `account`; returns what was paid.

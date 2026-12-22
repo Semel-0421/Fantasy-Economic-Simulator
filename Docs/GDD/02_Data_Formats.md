@@ -190,7 +190,8 @@ changing a default in code does.
 | state.max_per_node | 24 | the most facilities standing at a node where the state opens one, a subsidised producer or a land project's (DEC-135) |
 | land.rent_ppm, land.rent_years, finance.crunch_lifts_rates, share.group_list_premium_permille, share.group_buyback_premium_permille | 30, 10, 1, 1300, 800 | land rent as parts per million of the node's yearly income and its years in a plot's value; a crunch lifts rates; the premiums at which groups list their shares and buy them back (DEC-134) |
 | short.licence_fee, short.licence_deposit, short.licence_weeks, short.open_permille, short.call_permille, short.fee_permille, short.max_lent_shares | 1000, 5000, 52, 1500, 1300, 50, 20 | short selling: the licence's fee, deposit and weeks of trading; the deposit's share of the shorts' value on opening and its call line; the lender's yearly fee; the most shares lent on one asset (DEC-133) |
-| venture.per_continent, venture.shares, venture.capital, venture.voyage_weeks, venture.loss_permille, venture.min_margin_permille, venture.value_years, market.venture_idle_weight_permille | 3, 100, 20000, 26, 100, 200, 2, 30 | trading ventures: per continent, shares, capital, a voyage's weeks, the share lost, the least margin, years of profit in the value; new idle money's weight on the continental exchange (DEC-132) |
+| venture.per_continent, venture.shares, venture.capital, venture.voyage_weeks, venture.loss_permille, venture.min_margin_permille, venture.value_years | 3, 100, 20000, 26, 100, 200, 2 | trading ventures: per continent, shares, capital, a voyage's weeks, the share lost, the least margin, years of profit in the value (DEC-132); `market.venture_idle_weight_permille` is deleted (DEC-152) |
+| fund.short_permille | 50 | the most a bank's fund sells short while its continent's market is heated, per mille of the fund's value (DEC-152 S3) |
 | market.heated_permille, market.burst_permille, market.leverage_limit_permille, market.burst_drop_permille | 1500, 2500, 600, 300 | published lines: heated and burst on price over fundamental, the leverage limit, the fall at a burst (DEC-131) |
 | bank.margin_call_permille, bank.margin_call_weeks | 750, 2 | the debt's share of the collateral that calls for margin, and the weeks before shares and land are sold (DEC-130) |
 | land.<level>.plots, land.<level>.value | 10/10/10/40/12, 2000/2000/2000/1500/500 | plots per node and a plot's value when all are free (DEC-128) |
@@ -340,3 +341,18 @@ command's reason. `last_dividend` is the coins the bank's last dividend paid, as
 statement gains, per nation, the loans by lender, the time deposits, the fund value and the bank capital, as
 published each year. The player's shares view gives, for each holding, the shares outstanding, the latest change
 of the year and a right of first refusal with its price.
+
+## Stock market per continent (DEC-152)
+
+A save from before this package does not load: the three sections below changed and no converter is written.
+
+| section | holds |
+|---|---|
+| `agents.asset_markets` (version 4) | the markets, one stock market per continent then one property market per node; the books, nations then nodes; each nation's continent; per stock market the week's short flow and the published short interest. |
+| `agents.shorts` (version 3) | each short: its seller (the player, or a bank's fund), share or venture, asset, count, proceeds, and the private bank whose vault holds the margin (the share's nation's bank). |
+| `agents.short_licences` (version 2) | per continent: the turn of its first trade and whether the player holds its licence; per bank slot the turn of a margin call. |
+| `agents.share_income` (version 1, new) | the cost of each of the player's holdings (for a short, what its sales brought) and, per nation, the year's share income: gains on closing and dividends, less dividends paid on shorts. Taxed at the year's income tax and cleared. |
+
+Commands: `BuyShortLicence { continent, bank }` (fee to that bank, a deposit at it required); `SellShort { venture, asset, count, bank }` (the bank of the share's nation that holds the margin); `SetMainBank` also accepts the national bank (-2) for a company and a bank's fund.
+
+Views: `exchange` and `exchange_of(continent)` give each listing's continent and nation, empty where the player cannot trade that continent's shares; `stock_markets` one row a continent (premium, leverage, credit growth, short interest, phase, licence, where it trades); `unified_exchanges` the node of each nation's unified exchange; `share_income` per nation the year's income and its tax so far; a bank's view gains `margin_terms` (K2); each holding gains its continent.

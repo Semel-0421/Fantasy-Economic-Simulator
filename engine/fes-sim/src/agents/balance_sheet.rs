@@ -76,8 +76,8 @@ pub fn collateral_without_assets(world: &WorldState, r: Refs, continent: i32) ->
     let deposits = world.get::<BankState>().player_deposit.clone();
     for (n, deposit) in deposits.iter().enumerate() {
         let from = nation_continent(r, n as i32);
-        let free = deposit
-            - super::receipts::reserved_deposit(world, Account::NationalCustody(n as i32));
+        let free =
+            deposit - super::receipts::reserved_deposit(world, Account::NationalCustody(n as i32));
         value += convert(world, free.max(0), from, continent);
         let private = world.get::<PrivateBanks>().of_nation(n as i32);
         let share = r.db.config.short_open_share;
@@ -199,10 +199,9 @@ pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: Lend
             convert(world, loans.balance[l], from, continent)
         })
         .sum();
-    let pool = r
-        .db
-        .config
-        .loan_to_value
-        .mul_int(collateral_without_assets(world, r, continent));
+    let pool =
+        r.db.config
+            .loan_to_value
+            .mul_int(collateral_without_assets(world, r, continent));
     (pool - national).clamp(0, limit)
 }

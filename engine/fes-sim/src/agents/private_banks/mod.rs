@@ -2,6 +2,7 @@
 //! interest group whose cash is its own capital; its customers' coins are in accounts of their own.
 pub mod deposits;
 pub mod fund;
+pub mod fund_shorts;
 pub mod guarantee;
 pub mod invest;
 pub mod lender;

@@ -20,9 +20,9 @@ use fes_sim::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
 };
 use fes_sim::agents::LoanTable;
-use fes_sim::commands::private_bank::PrivateBankTransfer;
 use fes_sim::commands::bonds::{BuyBond, SellBond, BOND_PLAYER_HOLDER};
 use fes_sim::commands::places::BuildRoad;
+use fes_sim::commands::private_bank::PrivateBankTransfer;
 use fes_sim::commands::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
 };
@@ -303,7 +303,6 @@ fn listed_facilities(sim: &Simulation) -> Vec<usize> {
         .collect::<Vec<_>>()
 }
 
-
 /// Buys one unit of some good here from the deposit alone, in an open week.
 fn open_purchase(sim: &mut Simulation, nation: i32) -> ReceiptId {
     sim.open_week().unwrap().unwrap();
@@ -420,7 +419,10 @@ fn the_licence_needs_a_year_of_trading_and_a_deposit() {
         cash + config.short_licence_fee,
         sim.world().get::<GroupTable>().cash[bank as usize]
     );
-    assert_eq!(reserve, sim.world().get::<BankState>().reserve[nation as usize]);
+    assert_eq!(
+        reserve,
+        sim.world().get::<BankState>().reserve[nation as usize]
+    );
 }
 
 #[test]
@@ -481,7 +483,7 @@ fn an_open_purchase_holds_back_its_part_of_the_margin() {
     assert_needs_the_whole_deposit(&mut sim, nation, &short, refusal);
 
     run(&mut sim, &short);
-    let count = sim.world().get::<ShortTable>().held(venture, asset);
+    let count = sim.world().get::<ShortTable>().total_held(venture, asset) as i32;
     let cover = CoverShort {
         venture,
         asset,
@@ -516,7 +518,7 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
             bank,
         },
     );
-    let sold = sim.world().get::<ShortTable>().held(false, f as i32);
+    let sold = sim.world().get::<ShortTable>().total_held(false, f as i32) as i32;
     assert!(sold > 0);
     assert_eq!(
         households + sold,
@@ -537,7 +539,10 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
             count: sold,
         },
     );
-    assert_eq!(0, sim.world().get::<ShortTable>().held(false, f as i32));
+    assert_eq!(
+        0,
+        sim.world().get::<ShortTable>().total_held(false, f as i32) as i32
+    );
     assert_eq!(
         households,
         sim.world().get::<ShareTable>().held(f as i32, holder)
@@ -574,7 +579,7 @@ fn the_lender_is_paid_a_fee_each_week() {
     let deposit = vault(&sim, nation);
     let config = sim.context().services.database.config.clone();
     // The lender may lend fewer than 20 shares: the fee follows the shares actually shorted.
-    let shorted = i64::from(sim.world().get::<ShortTable>().held(false, f as i32));
+    let shorted = sim.world().get::<ShortTable>().total_held(false, f as i32);
     let fee = config.short_fee.mul_int(shorted * share_price_of(&sim, f)) / 52;
     assert!(fee > 0, "price {} fee {fee}", share_price_of(&sim, f));
     sim.step().expect("step");

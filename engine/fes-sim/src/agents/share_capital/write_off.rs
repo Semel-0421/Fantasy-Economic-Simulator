@@ -8,9 +8,10 @@ use crate::stats::{Account, TransferKind};
 use crate::world::WorldState;
 
 /// The short position on a facility being written off: its bank, shares and sale proceeds.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Short {
-    bank: i32,
+    /// Every seller's row: (seller, bank, shares).
+    rows: Vec<(i32, i32, i64)>,
     shares: i64,
     proceeds: i64,
 }
@@ -29,15 +30,15 @@ pub(crate) fn note_bankruptcy_price(world: &mut WorldState, r: Refs, f: usize) {
 impl Desk<'_> {
     fn take_short(&mut self, f: usize) -> Short {
         let shorts = self.world.get_mut::<ShortTable>();
-        let Some(r) = shorts.find(false, f as i32) else {
-            return Short::default();
-        };
-        let short = Short {
-            bank: shorts.bank[r],
-            shares: i64::from(shorts.shares[r]),
-            proceeds: shorts.proceeds[r],
-        };
-        shorts.remove_row_swap_back(r);
+        let mut short = Short::default();
+        // Closes the rows of every seller, the player's and the funds' (DEC-152 S3).
+        while let Some(&r) = shorts.rows_of(false, f as i32).first() {
+            let shares = i64::from(shorts.shares[r]);
+            short.rows.push((shorts.seller[r], shorts.bank[r], shares));
+            short.shares += shares;
+            short.proceeds += shorts.proceeds[r];
+            shorts.remove_row_swap_back(r);
+        }
         short
     }
 
@@ -76,9 +77,24 @@ impl Desk<'_> {
             let paid = self.pay_residual(nation, (payer, own), holder, count * per + rest);
             if holder == Some(crate::agents::asset_prices::PLAYER_HOLDER) {
                 player_coins += paid;
+                let held = crate::agents::share_income::Holding::Facility(f as i32);
+                crate::agents::share_income::with_income(self.world, |s| {
+                    s.closed(held, count, count, paid, nation);
+                });
             }
         }
-        let cost = pay_for_short(self.world, self.r, (short.bank, nation), short.shares * per, false);
+        let mut cost = 0;
+        for &(seller, bank, shares) in &short.rows {
+            let owed = shares * per;
+            let paid = pay_for_short(self.world, self.r, seller, (bank, nation), owed, false);
+            cost += paid;
+            if seller == crate::agents::asset_prices::PLAYER_HOLDER {
+                let held = crate::agents::share_income::Holding::ShortFacility(f as i32);
+                crate::agents::share_income::with_income(self.world, |s| {
+                    s.closed(held, shares, shares, paid, nation);
+                });
+            }
+        }
         let capital = self.world.get_mut::<ShareCapital>();
         capital
             .rights

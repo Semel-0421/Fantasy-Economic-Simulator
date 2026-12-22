@@ -61,14 +61,15 @@ pub mod roads;
 pub mod securities;
 pub mod seeding;
 pub mod share_capital;
+pub mod share_income;
 pub mod ship;
 pub mod shorts;
-pub mod trade_place;
 pub mod start;
 pub mod state_projects;
 pub mod state_spending;
 pub mod strategic_subsidy;
 pub mod subsidies;
+pub mod trade_place;
 pub mod travel;
 pub mod travel_costs;
 pub mod ventures;
@@ -212,7 +213,8 @@ pub fn add_securities_tables(b: &mut SimBuilder, facility_nodes: &[i32]) -> Resu
     b.world.add(ShareTable::default())?;
     b.world.add(ShortTable::default())?;
     b.world.add(licences)?;
-    b.world.add(ventures)
+    b.world.add(ventures)?;
+    b.world.add(share_income::ShareIncome::new(nations))
 }
 
 /// The policy and guidance tables and the unsaved LOD state, which C# adds after the merchants,

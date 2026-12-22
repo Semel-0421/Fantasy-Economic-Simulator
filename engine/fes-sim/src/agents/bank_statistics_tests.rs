@@ -205,11 +205,17 @@ fn forced_short_cover_leaves_unfunded_shares_open() {
         .of_nation(0)[0];
     world.get_mut::<PlayerState>().coins.fill(0);
     world.get_mut::<crate::agents::GroupTable>().cash[bank as usize] = 0;
-    world.get_mut::<ShortTable>().add(false, f, bank, 2);
+    world.get_mut::<ShortTable>().add(
+        crate::agents::asset_prices::PLAYER_HOLDER,
+        false,
+        f,
+        bank,
+        2,
+    );
     world.journal.clear();
 
     assert_eq!(buy_back(world, r, false, f, 2, true), (0, 0));
-    assert_eq!(world.get::<ShortTable>().held(false, f), 2);
+    assert_eq!(world.get::<ShortTable>().total_held(false, f), 2);
     assert!(world.journal.records().is_empty());
 }
 

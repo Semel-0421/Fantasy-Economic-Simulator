@@ -2,7 +2,9 @@
 //! turn every custody account is covered in full (F2), every continent keeps its coins and every
 //! bank's share rows add up to its shares outstanding.
 use crate::common;
-use crate::common::banks::{assert_full_reserve, assert_shares_identity};
+use crate::common::banks::{
+    assert_asset_credit_is_private, assert_full_reserve, assert_shares_identity,
+};
 use fes_core::testing::free_data_dir;
 use fes_data::FileDataSource;
 
@@ -13,6 +15,7 @@ fn play(seed: u64, weeks: i32) {
         assert_full_reserve(sim, &what);
         common::assert_conserved(sim, &what);
         assert_shares_identity(sim, &what);
+        assert_asset_credit_is_private(sim, &what);
     };
     check(&sim);
     while sim.turn() < weeks {

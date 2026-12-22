@@ -3,9 +3,9 @@
 //! the demand deposit at the private bank that holds the short; under the call share that bank
 //! calls for margin, and after the call's weeks it buys them all back, from the deposit, then the
 //! coins of its continent, and lends the rest from its own capital (Change B).
-use super::asset_prices::{households_holder, share_price, venture_price, Refs};
-use super::money_ledger::transfer_to_nation_households;
+use super::asset_prices::{households_holder, share_price, venture_price, Refs, PLAYER_HOLDER};
 use super::groups::GroupTable;
+use super::money_ledger::transfer_to_nation_households;
 use super::private_banks::deposits::{free_in, pay_from, take_claim};
 use super::private_banks::invest::liquidity_floor;
 use super::private_banks::lender::LenderId;
@@ -50,20 +50,38 @@ pub struct ShortsCovered {
 }
 
 impl ShortTable {
-    /// C# `Find`.
-    pub fn find(&self, venture: bool, asset: i32) -> Option<usize> {
-        (0..self.count()).find(|&r| self.asset[r] == asset && (self.venture[r] != 0) == venture)
+    /// C# `Find`: `seller`'s row of the asset.
+    pub fn find(&self, seller: i32, venture: bool, asset: i32) -> Option<usize> {
+        self.rows_of(venture, asset)
+            .into_iter()
+            .find(|&r| self.seller[r] == seller)
     }
 
-    /// C# `Held`.
-    pub fn held(&self, venture: bool, asset: i32) -> i32 {
-        self.find(venture, asset).map_or(0, |r| self.shares[r])
+    /// C# `Held`: the shares `seller` sold short of the asset.
+    pub fn held(&self, seller: i32, venture: bool, asset: i32) -> i32 {
+        self.find(seller, venture, asset)
+            .map_or(0, |r| self.shares[r])
+    }
+
+    /// Every seller's row of the asset.
+    pub fn rows_of(&self, venture: bool, asset: i32) -> Vec<usize> {
+        (0..self.count())
+            .filter(|&r| self.asset[r] == asset && (self.venture[r] != 0) == venture)
+            .collect()
+    }
+
+    /// The shares sold short of the asset by all sellers.
+    pub fn total_held(&self, venture: bool, asset: i32) -> i64 {
+        self.rows_of(venture, asset)
+            .into_iter()
+            .map(|r| i64::from(self.shares[r]))
+            .sum()
     }
 
     /// C# `Add`: a row reaching zero or less is removed by swap-back; shares bought back take
     /// their part of the proceeds with them.
-    pub fn add(&mut self, venture: bool, asset: i32, bank: i32, count: i32) {
-        if let Some(r) = self.find(venture, asset) {
+    pub fn add(&mut self, seller: i32, venture: bool, asset: i32, bank: i32, count: i32) {
+        if let Some(r) = self.find(seller, venture, asset) {
             if count < 0 {
                 let before = i64::from(self.shares[r]).max(1);
                 self.proceeds[r] -= self.proceeds[r] * i64::from(-count).min(before) / before;
@@ -82,11 +100,12 @@ impl ShortTable {
         self.shares.push(count);
         self.bank.push(bank);
         self.proceeds.push(0);
+        self.seller.push(seller);
     }
 
     /// Adds what a short sale brought to its row.
-    pub fn add_proceeds(&mut self, venture: bool, asset: i32, amount: i64) {
-        if let Some(r) = self.find(venture, asset) {
+    pub fn add_proceeds(&mut self, seller: i32, venture: bool, asset: i32, amount: i64) {
+        if let Some(r) = self.find(seller, venture, asset) {
             self.proceeds[r] += amount;
         }
     }
@@ -149,7 +168,7 @@ pub fn short_households(world: &WorldState, r: Refs, venture: bool, asset: i32) 
 pub fn short_value(world: &WorldState, r: Refs, bank: i32) -> i64 {
     let shorts = world.get::<ShortTable>();
     (0..shorts.count())
-        .filter(|&s| shorts.bank[s] == bank)
+        .filter(|&s| shorts.bank[s] == bank && shorts.seller[s] == PLAYER_HOLDER)
         .map(|s| {
             let price = short_price(world, r, shorts.venture[s] != 0, shorts.asset[s]);
             i64::from(shorts.shares[s]) * price
@@ -167,7 +186,9 @@ pub(crate) fn buy_back(
     allow_financing: bool,
 ) -> (i64, i64) {
     let shorts = world.get::<ShortTable>();
-    let bank = shorts.find(venture, asset).map_or(-1, |row| shorts.bank[row]);
+    let bank = shorts
+        .find(PLAYER_HOLDER, venture, asset)
+        .map_or(-1, |row| shorts.bank[row]);
     let households = short_households(world, r, venture, asset);
     if bank < 0
         || households < 0
@@ -200,7 +221,13 @@ pub(crate) fn buy_back(
     let drawn = cost.min(deposit);
     let withdrawn = pay_from(world, vault, player, drawn, TransferKind::Withdraw);
     let borrowed = (cost - withdrawn - coins).max(0);
-    let lent = transfer(world, Account::Group(bank), player, borrowed, TransferKind::Loan);
+    let lent = transfer(
+        world,
+        Account::Group(bank),
+        player,
+        borrowed,
+        TransferKind::Loan,
+    );
     let paid =
         transfer_to_nation_households(world, households, player, cost, TransferKind::Transfer);
     debug_assert_eq!(paid, cost);
@@ -210,9 +237,22 @@ pub(crate) fn buy_back(
         let back = count.min(shares.held(asset, holder));
         shares.add(asset, holder, -back); // returned to the group
     }
+    let whole = i64::from(
+        world
+            .get::<ShortTable>()
+            .held(PLAYER_HOLDER, venture, asset),
+    );
     world
         .get_mut::<ShortTable>()
-        .add(venture, asset, bank, -count);
+        .add(PLAYER_HOLDER, venture, asset, bank, -count);
+    let held = if venture {
+        crate::agents::share_income::Holding::ShortVenture(asset)
+    } else {
+        crate::agents::share_income::Holding::ShortFacility(asset)
+    };
+    crate::agents::share_income::with_income(world, |s| {
+        s.closed(held, i64::from(count), whole, paid, households);
+    });
     record_short(world, short_continent(world, r, venture, asset), paid);
     (paid, lent)
 }
@@ -270,6 +310,9 @@ struct Desk<'a> {
 impl Desk<'_> {
     fn pay_fee(&mut self, row: usize) {
         let shorts = self.world.get::<ShortTable>();
+        if shorts.seller[row] != PLAYER_HOLDER {
+            return; // a fund pays its own fee (fund::short_step)
+        }
         let (venture, asset, bank) = (
             shorts.venture[row] != 0,
             shorts.asset[row],
@@ -307,7 +350,10 @@ impl Desk<'_> {
     /// `i`-th bank in the order of `PrivateBanks`.
     fn margin(&mut self, slot: usize) {
         let config = &self.r.db.config;
-        let bank = self.world.get::<PrivateBanks>().of_nation((slot / 2) as i32)[slot % 2];
+        let bank = self
+            .world
+            .get::<PrivateBanks>()
+            .of_nation((slot / 2) as i32)[slot % 2];
         let value = short_value(self.world, self.r, bank);
         let line = config.short_call_share.mul_int(value);
         let deposit = free_in(self.world, Account::BankVault(bank));
@@ -334,7 +380,7 @@ impl Desk<'_> {
         let mut lent = 0;
         for row in (0..self.world.get::<ShortTable>().count()).rev() {
             let shorts = self.world.get::<ShortTable>();
-            if shorts.bank[row] != bank {
+            if shorts.bank[row] != bank || shorts.seller[row] != PLAYER_HOLDER {
                 continue;
             }
             let (venture, asset, shares) = (

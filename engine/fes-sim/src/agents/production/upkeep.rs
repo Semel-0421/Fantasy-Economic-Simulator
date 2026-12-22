@@ -278,19 +278,30 @@ fn pay_facility_holders(
     };
     let out = outstanding(world, &db.config, ShareIssuer::Facility(f as i32)).max(1);
     let part = |count: i64| week * count / out;
-    let short = {
+    // Every seller's short: the player's and the funds' (DEC-152 S3).
+    let short: Vec<(i32, i32, i64)> = {
         let shorts = world.get::<ShortTable>();
         shorts
-            .find(false, f as i32)
-            .map(|r| (shorts.bank[r], i64::from(shorts.shares[r])))
+            .rows_of(false, f as i32)
+            .into_iter()
+            .map(|r| {
+                (
+                    shorts.seller[r],
+                    shorts.bank[r],
+                    i64::from(shorts.shares[r]),
+                )
+            })
+            .collect()
     };
     for (holder, count) in rows {
         let mut count = i64::from(count);
-        if let Some((bank, sold)) = short.filter(|_| holder == -1 - nation) {
-            let sold = sold.min(count);
+        if holder == -1 - nation {
             let r = crate::agents::asset_prices::Refs { db, nodes, banks };
-            pay_for_short(world, r, (bank, nation), part(sold), true);
-            count -= sold;
+            for &(seller, bank, sold) in &short {
+                let sold = sold.min(count);
+                pay_for_short(world, r, seller, (bank, nation), part(sold), true);
+                count -= sold;
+            }
         }
         pay_share_holder(
             world,

@@ -329,9 +329,7 @@ impl PlayerCommand {
             P::BuildRoad { destination } => Box::new(BuildRoad { destination }),
             P::BuyShare { facility, count } => Box::new(BuyShare { facility, count }),
             P::SellShare { facility, count } => Box::new(SellShare { facility, count }),
-            P::BuyShortLicence { continent, bank } => {
-                Box::new(BuyShortLicence { continent, bank })
-            }
+            P::BuyShortLicence { continent, bank } => Box::new(BuyShortLicence { continent, bank }),
             P::SellShort {
                 venture,
                 asset,

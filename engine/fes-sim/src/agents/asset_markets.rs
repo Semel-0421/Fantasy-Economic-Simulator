@@ -393,8 +393,9 @@ impl Run<'_> {
             if nation < 0 {
                 continue;
             }
-            self.value[markets.nation_book(nation)] += i64::from(household_shares(self.world, config, v))
-                * venture_fundamental(self.world, config, v);
+            self.value[markets.nation_book(nation)] +=
+                i64::from(household_shares(self.world, config, v))
+                    * venture_fundamental(self.world, config, v);
         }
         let count = markets.count();
         if self.market_value.len() != count {
@@ -741,7 +742,9 @@ impl Run<'_> {
             } else {
                 Fx::ZERO
             };
-            self.world.get_mut::<AssetMarkets>().published_short_interest[m] = interest.raw();
+            self.world
+                .get_mut::<AssetMarkets>()
+                .published_short_interest[m] = interest.raw();
         }
         (leverage, growth)
     }
@@ -808,10 +811,7 @@ impl Run<'_> {
 
     fn kind_and_node(&self, m: usize) -> (AssetMarketKind, i32) {
         let markets = self.markets();
-        (
-            markets.kind_of(m),
-            markets.node_of(m, self.r.nodes),
-        )
+        (markets.kind_of(m), markets.node_of(m, self.r.nodes))
     }
 
     /// A burst drops the price at once and turns what buyers expect. A stock market stops the
@@ -820,7 +820,8 @@ impl Run<'_> {
     fn burst(&mut self, m: usize, premium: Fx) {
         let config = self.config;
         let markets = self.markets();
-        let book = (!markets.is_stock(m)).then(|| markets.nation_count + m - markets.continent_count);
+        let book =
+            (!markets.is_stock(m)).then(|| markets.nation_count + m - markets.continent_count);
         let nation = book.map(|b| self.lender[b] as usize);
         let lent = nation.and_then(|nation| {
             self.world
@@ -837,8 +838,9 @@ impl Run<'_> {
         markets.bursts[m] += 1;
         match (book, nation) {
             (Some(book), Some(nation)) => {
-                let reaches = lent
-                    .is_none_or(|lent| markets.debt[book] >= config.market_crunch_share.mul_int(lent));
+                let reaches = lent.is_none_or(|lent| {
+                    markets.debt[book] >= config.market_crunch_share.mul_int(lent)
+                });
                 if reaches {
                     markets.burst_nation[nation] = true;
                 }
@@ -866,7 +868,9 @@ fn short_cost(world: &WorldState, r: Refs, continent: i32) -> i64 {
     use super::shorts::{short_continent, short_price};
     let shorts = world.get::<super::securities::ShortTable>();
     (0..shorts.count())
-        .filter(|&s| short_continent(world, r, shorts.venture[s] != 0, shorts.asset[s]) == continent)
+        .filter(|&s| {
+            short_continent(world, r, shorts.venture[s] != 0, shorts.asset[s]) == continent
+        })
         .map(|s| {
             let (venture, asset) = (shorts.venture[s] != 0, shorts.asset[s]);
             i64::from(shorts.shares[s]) * short_price(world, r, venture, asset)

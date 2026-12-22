@@ -11,6 +11,7 @@ use fes_data::defs::GoodTags;
 use fes_data::FileDataSource;
 use fes_sim::agents::production::job::{JobParams, ProductionJob};
 use fes_sim::agents::production::lines::{build_lines, Lines, AID_LINE, AID_QUANTITY, INPUT_LINE};
+use fes_sim::agents::production::AidWeek;
 use fes_sim::agents::requests::post::{economics, units};
 use fes_sim::agents::requests::{Poster, RequestBoard};
 use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore};
@@ -133,6 +134,11 @@ fn run_with_lots(
         facility_base_wage: &[0; 2],
         facility_level: &[1, 0],
         facility_efficiency: &[one, one],
+        aid: &AidWeek {
+            habit: vec![0; 2],
+            subsidy: vec![0; 2],
+            key: vec![-1; 2],
+        },
         node_float: &[0],
         household_account_node: &[0],
         subsidy_rate: &[0; 5],
@@ -154,6 +160,9 @@ fn run_with_lots(
         bank_reserve: &mut [0],
         sovereign: &mut SovereignPurses::default(),
         subsidy_left: &mut left,
+        aid_runs: &mut [],
+        aid_aided: &mut [],
+        aid_lined: &mut [],
         store: &mut store,
         cargo: &mut fes_sim::agents::CargoTable::default(),
         warehouse: fes_sim::agents::cargo::CargoCapacity {

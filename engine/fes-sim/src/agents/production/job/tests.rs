@@ -1,4 +1,6 @@
 use super::*;
+use crate::agents::groups::{HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_FRUGAL};
+use crate::agents::production::AidWeek as AidTerms;
 use crate::economy::metal_purchases::{MetalGood, PreemptBudget};
 use fes_core::Fx;
 
@@ -63,14 +65,8 @@ fn recipe_lines(with_input: bool, with_second_output: bool) -> Lines {
     lines
 }
 
-fn run_recipe(
-    detailed: bool,
-    mut store: InputStore,
-    second_output_price: Option<i32>,
-) -> RunResult {
-    let lines = recipe_lines(store.held(0, 4) > 0, second_output_price.is_some());
-    let good_count = if second_output_price.is_some() { 3 } else { 2 };
-    let p = JobParams {
+fn recipe_params(good_count: usize) -> JobParams {
+    JobParams {
         seed: 1,
         turn: 0,
         stream: 7,
@@ -83,7 +79,17 @@ fn run_recipe(
         aided_grade_up_raw: 0,
         output_wage_raw: Fx::ONE_RAW / 2,
         store_cap_weeks: 8,
-    };
+    }
+}
+
+fn run_recipe(
+    detailed: bool,
+    mut store: InputStore,
+    second_output_price: Option<i32>,
+) -> RunResult {
+    let lines = recipe_lines(store.held(0, 4) > 0, second_output_price.is_some());
+    let good_count = if second_output_price.is_some() { 3 } else { 2 };
+    let p = recipe_params(good_count);
     let (mut produced, mut wage, mut input_cost, mut cash) =
         (vec![0; good_count], vec![0], vec![0], vec![0]);
     let mut markets = MarketStore::new(1, good_count, good_count);
@@ -105,6 +111,11 @@ fn run_recipe(
         facility_base_wage: &[11],
         facility_level: &[1],
         facility_efficiency: &[Fx::ONE_RAW],
+        aid: &AidTerms {
+            habit: vec![HABIT_CALCULATING],
+            subsidy: vec![0],
+            key: vec![-1],
+        },
         node_float: &[0],
         household_account_node: &[0],
         subsidy_rate: &[0; 3],
@@ -128,6 +139,9 @@ fn run_recipe(
         group_node: &[],
         group_cash: &mut [],
         subsidy_left: &mut [0],
+        aid_runs: &mut [],
+        aid_aided: &mut [],
+        aid_lined: &mut [],
         store: &mut store,
         cargo: &mut CargoTable::default(),
         warehouse: CargoCapacity::default(),
@@ -302,6 +316,20 @@ struct AidCase {
     output_mul: i64,
     /// A required input of this good, one week of it in the store.
     input: Option<i32>,
+    /// The owner's habit; the player's facility is customary whatever this says.
+    habit: u8,
+    /// Permille of the aid's cost the state pays (a live aid subsidy).
+    aid_subsidy: i64,
+    /// What this week's subsidies may still pay.
+    room: i64,
+    /// Facilities of this recipe at the node, run in turn.
+    copies: usize,
+    /// The last copy's recipe has no aid line.
+    aidless_last: bool,
+    /// Every facility's float and base good, as `aid_week` keys them.
+    key: i32,
+    /// Every facility's level; 0 is closed.
+    level: i32,
 }
 
 const AID_CASE: AidCase = AidCase {
@@ -322,6 +350,13 @@ const AID_CASE: AidCase = AidCase {
     owner: -1,
     output_mul: Fx::ONE_RAW,
     input: None,
+    habit: HABIT_CALCULATING,
+    aid_subsidy: 0,
+    room: 0,
+    copies: 1,
+    aidless_last: false,
+    key: 0,
+    level: 1,
 };
 
 /// What one week left: the facility's units in cells 0 and 1, the aid on offer, its bid.
@@ -398,7 +433,27 @@ fn aid_lines(case: AidCase) -> Lines {
 }
 
 fn run_aid(case: AidCase) -> AidWeek {
-    run_aid_job(case, |job| job.execute())
+    run_aid_full(case).week
+}
+
+/// The week, what was observed, the facility's cash and the nation's coins afterwards, and the
+/// week's runs and aided runs.
+struct AidRun {
+    week: AidWeek,
+    observed: Vec<Observation>,
+    cash: i64,
+    wallet: i64,
+    runs: [i32; 2],
+    lined: i32,
+}
+
+fn run_aid_full(case: AidCase) -> AidRun {
+    let mut observed = Vec::new();
+    let mut run = run_aid_job(case, |job| {
+        job.execute_observed(|_| true, |_, _| false, |_, event| observed.push(event))
+    });
+    run.observed = observed;
+    run
 }
 
 /// One week of the case's required input in the store.
@@ -411,10 +466,38 @@ fn aid_store(case: AidCase) -> InputStore {
     store
 }
 
-fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidWeek {
-    let lines = aid_lines(case);
-    let mut store = aid_store(case);
-    let p = JobParams {
+/// `aid_lines` once for each of the case's facilities.
+fn copied_lines(case: AidCase) -> Lines {
+    let mut lines = aid_lines(case);
+    for copy in 1..case.copies {
+        let one = if case.aidless_last && copy + 1 == case.copies {
+            aid_lines(AidCase { kind: 0, ..case })
+        } else {
+            aid_lines(case)
+        };
+        let end = *lines.start.last().expect("a facility");
+        lines.start.push(end + one.start[1]);
+        lines.cell.extend_from_slice(&one.cell);
+        lines.good.extend_from_slice(&one.good);
+        lines.modifier.extend_from_slice(&one.modifier);
+        lines.quantity.extend_from_slice(&one.quantity);
+        lines.is_input.extend_from_slice(&one.is_input);
+        lines.output_mul.extend_from_slice(&one.output_mul);
+        lines.up_good.extend_from_slice(&one.up_good);
+        lines.up_cell.extend_from_slice(&one.up_cell);
+        lines.up_modifier.extend_from_slice(&one.up_modifier);
+        lines.haul.extend_from_slice(&one.haul);
+        lines.up_haul.extend_from_slice(&one.up_haul);
+        lines.input_cells.extend_from_slice(&one.input_cells);
+        lines.output_grades.extend_from_slice(&one.output_grades);
+        lines.specialty.extend_from_slice(&one.specialty);
+        lines.aid_kind.extend_from_slice(&one.aid_kind);
+    }
+    lines
+}
+
+fn aid_params(case: AidCase) -> JobParams {
+    JobParams {
         seed: 1,
         turn: case.turn,
         stream: 7,
@@ -427,7 +510,28 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidWeek {
         aided_grade_up_raw: Fx::from_permille(200).raw(),
         output_wage_raw: 0,
         store_cap_weeks: 8,
+    }
+}
+
+/// The case's aid terms for each of its facilities; the player's are customary.
+fn aid_terms(case: AidCase) -> AidTerms {
+    let habit = if case.owner == OWNER_PLAYER {
+        HABIT_CUSTOMARY
+    } else {
+        case.habit
     };
+    AidTerms {
+        habit: vec![habit; case.copies],
+        subsidy: vec![Fx::from_permille(case.aid_subsidy).raw(); case.copies],
+        key: vec![case.key; case.copies],
+    }
+}
+
+fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
+    let n = case.copies;
+    let lines = copied_lines(case);
+    let mut store = aid_store(case);
+    let p = aid_params(case);
     let mut markets = MarketStore::new(1, 3, 12);
     markets.price = case.prices.to_vec();
     // Weighed goods: the player's empty warehouse holds none of the output.
@@ -435,30 +539,34 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidWeek {
     if case.aid_stock > 0 {
         assert!(markets.consign_owned(2, Account::Households(0), case.aid_stock));
     }
-    let mut cash = vec![case.cash];
+    let mut cash = vec![case.cash; n];
+    let mut wallet = vec![case.wallet];
+    let key = case.key as usize;
+    let [mut runs, mut aided, mut lined] = [0; 3].map(|_| vec![0; key + 1]);
     let mut job = ProductionJob {
         p,
         lines: &lines,
         cell_plan: &[Fx::from_permille(case.plan).raw(); 3],
-        facility_node: &[0],
-        facility_owner: &[case.owner],
-        facility_group: &[-1],
-        facility_base_wage: &[0],
-        facility_level: &[1],
-        facility_efficiency: &[Fx::ONE_RAW],
+        facility_node: &vec![0; n],
+        facility_owner: &vec![case.owner; n],
+        facility_group: &vec![-1; n],
+        facility_base_wage: &vec![0; n],
+        facility_level: &vec![case.level; n],
+        facility_efficiency: &vec![Fx::ONE_RAW; n],
+        aid: &aid_terms(case),
         node_float: &[0],
         household_account_node: &[0],
         subsidy_rate: &[0; 12],
         node_detail: &[u8::from(case.detailed)],
         modifier_mul: &[Fx::ONE_RAW; 2],
         cell_produced: &mut [0; 3],
-        facility_output_wage: &mut [0],
-        facility_output_capacity: &mut [0],
-        facility_handed: &mut [0],
-        facility_input_cost: &mut [0],
+        facility_output_wage: &mut vec![0; n],
+        facility_output_capacity: &mut vec![0; n],
+        facility_handed: &mut vec![0; n],
+        facility_input_cost: &mut vec![0; n],
         facility_cash: &mut cash,
         household_cash: &mut [0],
-        bank_reserve: &mut [case.wallet],
+        bank_reserve: &mut wallet,
         sovereign: &mut SovereignPurses::default(),
         markets: &mut markets,
         continent: &[0],
@@ -468,7 +576,10 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidWeek {
         player_cash: &mut [0],
         group_node: &[],
         group_cash: &mut [],
-        subsidy_left: &mut [0],
+        subsidy_left: &mut [case.room],
+        aid_runs: &mut runs,
+        aid_aided: &mut aided,
+        aid_lined: &mut lined,
         store: &mut store,
         cargo: &mut CargoTable::default(),
         warehouse: CargoCapacity {
@@ -486,10 +597,17 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidWeek {
     };
     act(&mut job);
     let facility = Account::Facility(0);
-    AidWeek {
-        made: [0, 1].map(|c| markets.owned_by(c, facility)),
-        aid_left: markets.owned_by(2, Account::Households(0)),
-        aid_bid: markets.input_bid[2],
+    AidRun {
+        week: AidWeek {
+            made: [0, 1].map(|c| markets.owned_by(c, facility)),
+            aid_left: markets.owned_by(2, Account::Households(0)),
+            aid_bid: markets.input_bid[2],
+        },
+        observed: Vec::new(),
+        cash: cash[0],
+        wallet: wallet[0],
+        runs: [runs[key], aided[key]],
+        lined: lined[key],
     }
 }
 
@@ -792,4 +910,171 @@ fn a_mine_digs_the_crowns_share_over_the_market_plan() {
         assert_eq!(week.made, [dug, 0], "{case:?}");
         assert_eq!(week.aid_left, 10 - aids, "{case:?}");
     }
+}
+
+/// A quantity recipe whose aid at 100 pays and at 168 does not.
+fn quantity_week(aid: i32, habit: u8) -> (AidWeek, i32) {
+    bought_and_bid(AidCase {
+        habit,
+        prices: [4, 0, aid],
+        ..QUANTITY_CASE
+    })
+}
+
+const UNAIDED: AidWeek = AidWeek {
+    made: [70, 0],
+    aid_left: 5,
+    aid_bid: 0,
+};
+
+const AIDED: AidWeek = AidWeek {
+    made: [100, 0],
+    aid_left: 4,
+    aid_bid: 0,
+};
+
+#[test]
+fn a_frugal_owner_never_buys_or_bids_even_when_the_aid_pays() {
+    assert_eq!(quantity_week(100, HABIT_FRUGAL), (UNAIDED, 0));
+}
+
+#[test]
+fn a_customary_owner_buys_a_losing_aid() {
+    assert_eq!(quantity_week(168, HABIT_CUSTOMARY), (AIDED, 1));
+}
+
+#[test]
+fn a_calculating_owner_follows_the_profit_test() {
+    assert_eq!(quantity_week(100, HABIT_CALCULATING), (AIDED, 1));
+    assert_eq!(quantity_week(168, HABIT_CALCULATING), (UNAIDED, 0));
+}
+
+#[test]
+fn a_mandate_on_a_recipe_without_an_aid_does_nothing() {
+    // A mandate reads as a customary habit; with no aid line there is nothing to buy.
+    let run = run_aid_full(AidCase {
+        kind: 0,
+        habit: HABIT_CUSTOMARY,
+        ..AID_CASE
+    });
+    assert_eq!(run.week.made, [100, 0]);
+    assert_eq!((run.week.aid_left, run.week.aid_bid), (5, 0));
+    assert_eq!(run.runs, [1, 0], "a run without an aid counts, unaided");
+}
+
+/// The close call: gain 120, aid 168, the state pays half while the room lasts.
+const SUBSIDISED: AidCase = AidCase {
+    aid_subsidy: 500,
+    room: 1_000,
+    wallet: 1_000,
+    ..QUANTITY_CASE
+};
+
+#[test]
+fn a_subsidy_tips_a_close_call() {
+    let run = run_aid_full(SUBSIDISED);
+    assert_eq!(run.week, AIDED);
+    assert_eq!((run.cash, run.wallet), (1_000 - 84, 1_000 - 84));
+    let grants: Vec<_> = run
+        .observed
+        .iter()
+        .filter(|o| o.class == ProductionClass::AidSubsidy)
+        .collect();
+    assert_eq!(
+        grants,
+        [&Observation::coins(ProductionClass::AidSubsidy, 84)]
+    );
+    assert!(run
+        .observed
+        .iter()
+        .all(|o| o.class != ProductionClass::ProductSubsidy));
+}
+
+#[test]
+fn an_empty_subsidy_room_means_full_price() {
+    let run = run_aid_full(AidCase {
+        room: 0,
+        ..SUBSIDISED
+    });
+    assert_eq!(run.week, UNAIDED);
+    assert_eq!((run.cash, run.wallet), (1_000, 1_000));
+}
+
+#[test]
+fn a_subsidy_room_that_runs_short_leaves_the_rest_at_full_price() {
+    // Room for one grant of 84: the second facility sees the full 168 and runs unaided.
+    let run = run_aid_full(AidCase {
+        room: 84,
+        copies: 2,
+        ..SUBSIDISED
+    });
+    assert_eq!(run.wallet, 1_000 - 84);
+    assert_eq!(run.runs, [2, 1]);
+}
+
+#[test]
+fn a_run_without_an_aid_line_counts_under_its_float_and_base_good() {
+    // A real facility whose first output has no aid line, keyed by `aid_week` itself.
+    let (db, map) = crate::survey_definitions();
+    let sim = crate::SimulationBuilder::new(db, map, 42)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (w, db) = (sim.world(), &sim.context().services.database);
+    let facilities = w.get::<crate::agents::FacilityTable>();
+    let float = &w.get::<crate::agents::PurseState>().node_float;
+    let recipe = |f: usize| &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let f = (0..facilities.count())
+        .find(|&f| recipe(f).aids.is_empty() && float[facilities.node[f] as usize] >= 0)
+        .expect("a facility without an aid line");
+    let nation = float[facilities.node[f] as usize];
+    let base = recipe(f).outputs[0].good.base_index();
+    let key = nation * db.base_good_count() as i32 + base;
+    assert_eq!(crate::agents::production::aid_week(w, db).key[f], key);
+    // One aided run and one without an aid line under that key: two runs, one aided.
+    let run = run_aid_full(AidCase {
+        copies: 2,
+        aidless_last: true,
+        key,
+        ..AID_CASE
+    });
+    assert_eq!(run.runs, [2, 1]);
+}
+
+#[test]
+fn aided_share_counts_last_week() {
+    // Two aids in stock for three facilities: two run aided, the third unaided.
+    let run = run_aid_full(AidCase {
+        aid_stock: 2,
+        copies: 3,
+        ..AID_CASE
+    });
+    assert_eq!(run.runs, [3, 2]);
+}
+
+#[test]
+fn a_subsidy_above_two_to_the_31_pays_exactly_its_share() {
+    let full = 1_i64 << 40;
+    let mut cost = (0, 0);
+    let case = AidCase {
+        room: i64::MAX / 2,
+        wallet: i64::MAX / 2,
+        ..SUBSIDISED
+    };
+    run_aid_job(case, |job| cost = job.aid_cost(0, full));
+    let (own, grant) = cost;
+    assert_eq!(grant, full / 2);
+    assert!(own >= 0);
+    assert_eq!(own + grant, full);
+}
+
+#[test]
+fn a_closed_facility_is_no_run() {
+    let run = run_aid_full(AidCase {
+        level: 0,
+        habit: HABIT_CUSTOMARY,
+        ..AID_CASE
+    });
+    assert_eq!((run.runs, run.lined), ([0, 0], 0));
 }

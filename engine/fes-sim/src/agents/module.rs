@@ -85,6 +85,9 @@ impl Module for AgentsModule {
         crate::economy::coinage::set_up_coinage(&mut b.world, &db.config, seed);
         crate::economy::mining_rights::set_up_rights(&mut b.world, &b.services);
         crate::economy::metal_flows::set_up_metal_flows(&mut b.world, &db.config, seed);
+        b.world
+            .get_mut::<GroupTable>()
+            .draw_habits(seed, &db.config);
         register_systems(b)
     }
 }

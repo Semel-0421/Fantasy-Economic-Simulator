@@ -883,3 +883,38 @@ fn an_aid_reward_rises_only_while_the_aid_pays() {
     post(&mut sim);
     assert_eq!(request_of(&sim, f, good).expect("open").reward, reward);
 }
+
+#[test]
+fn a_frugal_owner_asks_for_no_aid_unless_mandated() {
+    use fes_sim::agents::development::{AidPolicy, AID_MANDATE};
+    use fes_sim::agents::groups::HABIT_FRUGAL;
+    use fes_sim::agents::{GroupTable, PurseState};
+    let (mut sim, f, good) = aid_short(&[NO_DIVIDENDS]);
+    price_grades(&mut sim, f, 2_000_000);
+    let group = sim.world().get::<FacilityTable>().group[f];
+    assert!(group >= 0, "the facility has an owner group");
+    sim.context_mut().world.get_mut::<GroupTable>().aid_habit[group as usize] = HABIT_FRUGAL;
+    post(&mut sim);
+    assert!(request_of(&sim, f, good).is_none(), "frugal posts none");
+    let node = sim.world().get::<FacilityTable>().node[f] as usize;
+    let nation = sim.world().get::<PurseState>().node_float[node];
+    let db = &sim.context().services.database;
+    let def = &db.facilities[sim.world().get::<FacilityTable>().def_index[f] as usize];
+    let base = db.recipes[def.recipe].outputs[0].good.base_index();
+    let policy = AidPolicy {
+        kind: AID_MANDATE,
+        nation,
+        good: base,
+        end_year: i32::MAX,
+    };
+    let world = &mut sim.context_mut().world;
+    world
+        .get_mut::<DevelopmentState>()
+        .aid_policies
+        .push(policy);
+    post(&mut sim);
+    assert!(
+        request_of(&sim, f, good).is_some(),
+        "under a mandate it does"
+    );
+}

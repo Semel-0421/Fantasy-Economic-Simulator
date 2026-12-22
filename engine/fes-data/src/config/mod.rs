@@ -3,6 +3,7 @@
 //! Every key has a code default, so the file only needs the values that differ; unknown keys are load
 //! errors. The `apply` order follows the C# `SimulationConfigReader` topic by topic.
 
+mod aid;
 mod asset_markets;
 mod bank_rates_and_finance;
 mod contracts_and_associations;
@@ -125,6 +126,7 @@ impl SimulationConfig {
         }
         statistics::omit_defaults(&mut config);
         news::omit_defaults(&mut config);
+        aid::omit_defaults(&mut config);
         Ok(config)
     }
 
@@ -140,6 +142,7 @@ impl SimulationConfig {
         demand_and_households::apply(self, r)?;
         traders_and_nobles::apply(self, r)?;
         migration_and_investment::apply(self, r)?;
+        aid::apply(self, r)?;
         labor_tax_and_defense::apply(self, r)?;
         state_projects::apply(self, r)?;
         bank_rates_and_finance::apply(self, r)?;

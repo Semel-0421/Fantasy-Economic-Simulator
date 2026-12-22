@@ -91,6 +91,7 @@ macro_rules! event_records {
 }
 
 event_records! {
+    AidPolicyEnacted => crate::agents::subsidies::AidPolicyEnacted,
     AuctionClosed => crate::agents::bank_system::AuctionClosed,
     BankRecapitalised => crate::agents::private_banks::resolution::BankRecapitalised,
     BondDefaulted => crate::agents::credit_system::BondDefaulted,

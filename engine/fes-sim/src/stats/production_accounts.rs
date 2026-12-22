@@ -35,10 +35,12 @@ pub enum ProductionClass {
     ConsignedOutput,
     /// Services consumed in providing contract transport. Wages are compensation.
     TransportIntermediate,
+    /// The state's part of a facility's aid under an aid subsidy (DEC-150).
+    AidSubsidy,
 }
 
 impl ProductionClass {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 18] = [
         Self::FacilityOutput,
         Self::FacilityListOutput,
         Self::PurchasedInput,
@@ -56,6 +58,7 @@ impl ProductionClass {
         Self::DeliveryBillFace,
         Self::ConsignedOutput,
         Self::TransportIntermediate,
+        Self::AidSubsidy,
     ];
 
     pub(crate) fn input(aid: bool, stored: bool) -> Self {

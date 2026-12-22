@@ -5,7 +5,8 @@ use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use super::merchants::AgentTable;
 use crate::stats::{inventory::owner_group, Account};
 use crate::world::{NodeTable, WorldState};
-use fes_core::{IndustryTier, WorldLevel};
+use fes_core::det::det_hash;
+use fes_core::{DetRandom, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
 use fes_data::SimulationConfig;
@@ -61,9 +62,42 @@ pub fn group_start_cash(config: &SimulationConfig, kind: u8) -> i64 {
     }
 }
 
+/// An owner's habit toward aids (aid redesign 5.3): buys when the profit test passes.
+pub const HABIT_CALCULATING: u8 = 0;
+/// Buys whenever the aid is in stock and affordable.
+pub const HABIT_CUSTOMARY: u8 = 1;
+/// Never buys an aid.
+pub const HABIT_FRUGAL: u8 = 2;
+/// A row whose habit is not drawn yet; `GroupTable::draw_habits` draws it.
+pub const HABIT_UNDRAWN: u8 = u8::MAX;
+
+/// A group's habit from the world seed and its row, by the configured shares in the order
+/// calculating, customary, frugal.
+pub fn draw_habit(seed: u64, group: i32, config: &SimulationConfig) -> u8 {
+    let stream = det_hash::of("agents.groups.aid_habit");
+    let roll = DetRandom::for_key(seed, 0, stream, group, 0).next_fx01();
+    if roll < config.aid_habit_calculating {
+        HABIT_CALCULATING
+    } else if roll < config.aid_habit_calculating + config.aid_habit_customary {
+        HABIT_CUSTOMARY
+    } else {
+        HABIT_FRUGAL
+    }
+}
+
+/// State enterprises, guilds and the player keep custom; every other kind is drawn.
+fn habit_on_add(kind: u8, player: bool) -> u8 {
+    if player || matches!(kind, KIND_STATE_ENTERPRISE | KIND_GUILD) {
+        HABIT_CUSTOMARY
+    } else {
+        HABIT_UNDRAWN
+    }
+}
+
 native_table! {
-    /// Economic interest groups (C# `GroupTable`, version 1). Rows are never removed.
-    GroupTable, "agents.groups", 1,
+    /// Economic interest groups (C# `GroupTable`, version 1; version 2 adds the aid habit, and an
+    /// older save reads every group as customary). Rows are never removed.
+    GroupTable, "agents.groups", 2,
     {
         kind: u8,
         node: i32,
@@ -71,6 +105,7 @@ native_table! {
         cash: i64,
         is_player: u8,
     }
+    since 2 { aid_habit: u8 = HABIT_CUSTOMARY }
 }
 
 native_table! {
@@ -114,7 +149,18 @@ impl GroupTable {
         self.category.push(category);
         self.cash.push(cash);
         self.is_player.push(u8::from(player));
+        self.aid_habit.push(habit_on_add(kind, player));
         self.count() as i32 - 1
+    }
+
+    /// Draws the habit of every row added since the last call. A habit depends only on the seed
+    /// and the row, so drawing it here equals drawing it when the row was added.
+    pub fn draw_habits(&mut self, seed: u64, config: &SimulationConfig) {
+        for (g, habit) in self.aid_habit.iter_mut().enumerate() {
+            if *habit == HABIT_UNDRAWN {
+                *habit = draw_habit(seed, g as i32, config);
+            }
+        }
     }
 
     /// C# `GroupSetup.Found`: each nation's state enterprise and companies, then one guild per city

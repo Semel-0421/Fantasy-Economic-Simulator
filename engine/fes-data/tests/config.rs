@@ -308,6 +308,10 @@ const FAILURES: &[(&str, &str)] = &[
     ("market.burst_drop_permille,1000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("specialty.grade_up_permille,1001", "specialty.grade_up_permille must be within 0..1000."),
     ("facility.aided_grade_up_permille,1001", "facility.aided_grade_up_permille must be within 0..1000."),
+    ("aid.habit_frugal_permille,199", "aid.habit_*_permille must sum to 1000."),
+    ("aid.subsidy_share_permille,1001", "aid.subsidy_share_permille must be within 0..1000."),
+    ("aid.policy_years,0", "aid.policy_years must be >= 1."),
+    ("aid.mandate_price_permille,0", "aid.mandate_price_permille must be >= 1."),
     ("merchants.judge_hops,0", "merchants.judge_hops needs 1 to 8."),
     ("merchants.judge_hops,9", "merchants.judge_hops needs 1 to 8."),
     ("credit.bill_weeks,0", "credit weeks must be >= 1."),
@@ -436,6 +440,48 @@ fn fund_short_permille_out_of_range_is_refused() {
 }
 
 #[test]
+fn aid_habit_shares_default_to_half_three_tenths_and_a_fifth() {
+    let p = fes_core::Fx::from_permille;
+    for c in [SimulationConfig::defaults(), shipped_config()] {
+        let shares = (
+            c.aid_habit_calculating,
+            c.aid_habit_customary,
+            c.aid_habit_frugal,
+        );
+        assert_eq!(shares, (p(500), p(300), p(200)));
+        assert_eq!((c.aid_subsidy_share, c.aid_policy_years), (p(500), 3));
+        assert_eq!(c.aid_mandate_price_permille, 1200);
+    }
+}
+
+#[test]
 fn venture_idle_weight_key_is_unknown() {
     assert!(load_rows("market.venture_idle_weight_permille,30\n").is_err());
+}
+
+#[test]
+fn default_aid_values_leave_the_hash_as_before_owner_habits() {
+    let absent = load_rows("").unwrap();
+    let restated = load_rows(concat!(
+        "aid.habit_calculating_permille,500\naid.habit_customary_permille,300\n",
+        "aid.habit_frugal_permille,200\naid.subsidy_share_permille,500\n",
+        "aid.policy_years,3\naid.mandate_price_permille,1200\n"
+    ))
+    .unwrap();
+    assert_eq!(restated.compute_hash(), absent.compute_hash());
+    assert!(!shipped_config()
+        .effective_values()
+        .keys()
+        .any(|k| k.starts_with("aid.")));
+    for row in [
+        "aid.subsidy_share_permille,400\n",
+        "aid.policy_years,4\n",
+        "aid.mandate_price_permille,1300\n",
+        "aid.habit_calculating_permille,400\naid.habit_frugal_permille,300\n",
+    ] {
+        assert_ne!(
+            load_rows(row).unwrap().compute_hash(),
+            absent.compute_hash()
+        );
+    }
 }

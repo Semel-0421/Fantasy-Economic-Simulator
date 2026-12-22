@@ -50,6 +50,15 @@ households.urban_penalty_permille,0
 facility.expansion_bonus_permille,250
 # Share of a necessity's output an aid moves one grade up (aid redesign; placeholder).
 facility.aided_grade_up_permille,200
+# Owner habits toward aids: calculating owners buy when it pays, customary ones whenever they can, frugal ones never; the shares sum to 1000 (aid redesign; placeholder).
+aid.habit_calculating_permille,500
+aid.habit_customary_permille,300
+aid.habit_frugal_permille,200
+# A state aid subsidy pays this share of an aid's cost; an aid policy lasts this many years (aid redesign; placeholders).
+aid.subsidy_share_permille,500
+aid.policy_years,3
+# A necessity whose mid grade costs more than this share of its anchor at the capital gets an aid mandate (aid redesign; placeholder).
+aid.mandate_price_permille,1200
 # investment.max_per_node (default 24) caps the non-primary facilities at a node; primaries are limited by free plots (DEC-139).
 investment.payback_years,8
 # Nobody builds to make a good whose makers already run below this share of capacity (DEC-091).

@@ -8,14 +8,14 @@
 
 **Tech Stack:** Rust (`engine/fes-sim`, `engine/fes-data`), whole permille in `i64`, the journal in `stats/journal.rs`. No new dependency.
 
-**Spec:** `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` (rules A1 to A10; section 8, first bullet, and section 8a). It amends `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` sections 5.1, 5.1a. Korean copies beside both. Section "Spec corrections needed" below lists where the amendment cannot be built as written; **The lead accepted SC1 to SC7 and SC9 on 2026-12-22 and corrects the amendment from them; the user answered SC8 on 2026-12-23 (section 8a, the privy purse), and Task 7 is written from it. SC10 is new and open.**
+**Spec:** `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` (rules A1 to A10; section 8, first bullet, and sections 8a and 8b). It amends `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` sections 5.1, 5.1a. Korean copies beside both. Section "Spec corrections needed" below lists where the amendment cannot be built as written; **The lead accepted SC1 to SC7 and SC9 on 2026-12-22 and corrects the amendment from them; the user answered SC8 on 2026-12-23 (section 8a, the privy purse), and Task 7 is written from it and from section 8b, the user's decision on the mining and minting rights. SC10 is accepted; SC11 is open and belongs to package C2.**
 
-**Code read for this plan:** `origin/claude/plan4c-c1` at `d1cba20e`; `84f805ab`, read for Task 7, changes no engine source after it. Every `file:line` below is of that tree, under `engine/fes-sim/src/` unless a path says otherwise.
+**Code read for this plan:** `origin/claude/plan4c-c1` at `d1cba20e`; `84f805ab`, read for Task 7, changes no engine source after it. The branch has moved on since (`49b9842d` touches `economy/coinage.rs`); Task 0 checks the lines on the joined tree. Every `file:line` below is of that tree, under `engine/fes-sim/src/` unless a path says otherwise.
 
 ## Global Constraints
 
 - **[User 12-22]** A state bond is part of expected tax receipts drawn forward. The state cannot break the fiscal credit rule. Bond service is paid first of all. Default and a declared moratorium do not exist. The state's own businesses and the mint are crown assets: their income is not tax and widens no limit. Crown money and tax money sit in separate accounts.
-- **[User 12-23]** The crown has a purse of its own beside the wallet. Into it go the mint's profit and what the state's own businesses earn; it pays the court's costs and otherwise accumulates. Coins from metal and treasure sold stay plain wallet money (**[User 12-13d]**).
+- **[User 12-23]** The crown has a purse of its own beside the wallet. Into it go the mint's profit and what the state's own businesses earn; it pays the court's costs and otherwise accumulates. The mining right belongs to the state and the minting right to the crown (8b): the wallet buys, holds and sells the metal, and coins from metal sold stay wallet money (**[User 12-13d]**). Coins from the court's treasure sold return to the purse (lead's call).
 - Base: the C1 branch (Plan 4c Tasks 0 to 2) after it has joined `origin/claude/plan4a-impl`. C1 was in its fourth rework (the claim columns) when this plan was written, so every `file:line` here is checked again on the joined tree in Task 0. This package is built before C2. `2026-12-14-plan4-execution.md` governs gates and packages; this plan is one package, **C1b**.
 - Section 8 of the amendment from its second bullet on (loans of royals and nobles, voice, priorities, asking) is not built here. Of 8a the royal house's character is not built: the weekly grant stands in for it (lead's proposal).
 - No coin is created or destroyed. Every move into or out of the fund and the crown purse is a journal transfer. Only the mint creates coins (DEC-061).
@@ -84,9 +84,9 @@ The wallet is credited by six posting functions, not one (`stats/journal.rs`: `t
 
 ## Spec corrections needed
 
-**Lead, 2026-12-22:** SC1 to SC7 and SC9 are accepted as proposed, and the lead corrects the amendment from them. SC8 was answered by the user on 2026-12-23. SC10 is not yet answered. The proposed wording is what the tasks build.
+**Lead, 2026-12-22:** SC1 to SC7 and SC9 are accepted as proposed, and the lead corrects the amendment from them. SC8 was answered by the user on 2026-12-23. SC10 was accepted by the lead on 2026-12-23. SC11 is open. The proposed wording is what the tasks build.
 
-- **SC1 (A2, the list of kinds).** As written the list names `SurplusLevy` and `RouteFee`, which never reach the state, names a tariff kind that does not exist, misses `Fee` (the player's licences and lobbying, `commands/licenses.rs`), misses `MiningRight`, and names `CompanyTax` less `CompanyTaxRefund` although company tax reaches the wallet in four moves through a hold. *Proposed:* "Tax is every coin that enters the wallet under `Tax`, `ShipperToll` (tolls and tariffs), `Fee` and `LobbyFee` (licences and lobbying), `MiningRight`, `CompanyTax`, `CompanyTaxDistribution`, and `Transfer` from a company tax hold; less every coin that leaves it under `CompanyTaxRefund` or as `Transfer` into a company tax hold. Not tax: `Mint`, `Purchase` and `MetalPurchase` (metal and treasure sold), `Dividend` (state enterprises, the postal bank), `Interest` (loans of the national bank), all of which are crown income; `BondIssue`; and money that only comes back (`Repay`, `Seizure`, `CollateralSeizure`, other `Transfer`)."
+- **SC1 (A2, the list of kinds).** As written the list names `SurplusLevy` and `RouteFee`, which never reach the state, names a tariff kind that does not exist, misses `Fee` (the player's licences and lobbying, `commands/licenses.rs`), misses `MiningRight`, and names `CompanyTax` less `CompanyTaxRefund` although company tax reaches the wallet in four moves through a hold. *Proposed:* "Tax is every coin that enters the wallet under `Tax`, `ShipperToll` (tolls and tariffs), `Fee` and `LobbyFee` (licences and lobbying), `MiningRight`, `CompanyTax`, `CompanyTaxDistribution`, and `Transfer` from a company tax hold; less every coin that leaves it under `CompanyTaxRefund` or as `Transfer` into a company tax hold. Not tax: `Mint`, `Purchase` and `MetalPurchase` (metal and treasure sold), `Dividend` (state enterprises, the postal bank), `Interest` (loans of the national bank), all of which are crown income; `BondIssue`; and money that only comes back (`Repay`, `Seizure`, `CollateralSeizure`, other `Transfer`)." *After 8b (2026-12-23):* "crown income" in this list means `Dividend`, `Interest` and the mint's profit only. Metal sold is the state's, treasure sold is the crown's; neither is tax, so no limit changes.
 - **SC2 (A4, "taken at the source").** A split at the instant of receipt needs a hook in six posting functions and in the wallet slots of the parallel jobs. *Proposed:* "Of the tax received in a week, net of refunds, `fiscal.pledge_permille` goes into the debt service fund at the close of that week, before any payment of the next week." The fund then gets the same coins, at most a week later; a week's net tax that is negative is carried against later tax.
 - **SC3 (A3, A7, "every coming year", "the peak year").** A state bond has no dates: each week it owes its interest and one part in `credit.state_bond_weeks` (1040) of its face. On that schedule the coming 52 weeks are always the year with the largest service. *Proposed addition to A3:* "With today's bonds the year taken is the coming 52 weeks; the rule is written for any schedule." A test proves that a later year is never larger (Task 1).
 - **SC4 (A6, the unpaid amount).** Today unpaid principal is not recorded: a week later the row owes one part again and counts as paid up. A6 needs the amount. *Proposed addition:* "Principal that fell due and was not paid is kept per holding (`overdue`) and is owed in full every week until paid. Interest that was not paid bears interest at the bond's rate like the face. A nation is behind exactly while unpaid interest or overdue principal stands after the week's service." And for "every tax coin goes to it first, whole": "While a nation is behind it spends nothing (its wallet reads as empty to every rule of spending and lending), and the week's service, the first act of the next week, takes everything it holds. Money of other parties that only passes through the wallet (the company tax hold, a tax refund, the surplus of a seizure) is not spending."
@@ -95,7 +95,8 @@ The wallet is credited by six posting functions, not one (`stats/journal.rs`: `t
 - **SC7 (A1, the first year).** *Proposed additions:* "`E` is 0 until the close of week 13, so the room is 0 for every sale, the player's purchase of a new bond included. The debt ratio of a year's end uses the `E` fixed at that year's end."
 - **SC8 (section 8, first bullet).** As first written it gave no rule by which crown money is spent. **[User 12-23]** answered it with the privy purse, section 8a of the amendment. Task 7 builds 8a. The check 8a asks for ("whether new coins reach the economy through the metal's seller") is answered at the head of Task 7: new coins enter the wallet whole, and only the mint's gain moves to the purse.
 - **SC9 (A4, a fund above its need).** *Proposed addition:* "What the fund holds above the service due in the next 52 weeks returns to the wallet at the week's close; so does all of it when the debt is gone."
-- **SC10 (4m Y2 and W2a against 8a; open).** 4m Y2 (and 4b C5) says "New coins go into the nation's wallet"; W2a says a nation at its bullion target spends `treasure.crown_permille` "of its wallet's weekly excess" on pieces. *Proposed for Y2:* "New coins go into the nation's wallet, less the mint's gain, which goes into the crown purse. A loss at the mint is the wallet's." *Proposed for W2a:* "A nation at its bullion target whose wallet is not under its target spends `treasure.crown_permille` of its crown purse each week on pieces." With the wallet's excess kept as the base, the court's spending would follow tax and not the crown's own income. The value 50 is not changed.
+- **SC10 (4m Y2 and W2a against 8a; accepted 2026-12-23).** 4m Y2 (and 4b C5) says "New coins go into the nation's wallet"; W2a says a nation at its bullion target spends `treasure.crown_permille` "of its wallet's weekly excess" on pieces. *Proposed for Y2:* "New coins go into the nation's wallet, less the mint's gain, which goes into the crown purse. A loss at the mint is the wallet's." *Proposed for W2a:* "A nation at its bullion target whose wallet is not under its target spends `treasure.crown_permille` of its crown purse each week on pieces." With the wallet's excess kept as the base, the court's spending would follow tax and not the crown's own income. The value 50 is not changed.
+- **SC11 (4c X3a against 8b; open, for package C2).** X3a offers the crown's pieces when the capped bullion does not cover the next emergency bill, so that the nation sells before it borrows. Under 8b those coins go to the purse, and the purse gives only what the wallet is short of its target plus arrears: a wallet at its target would get nothing for the bill and would borrow although pieces were sold for it. *Proposed for X3a:* "In an emergency the purse gives the week's bill what the wallet's excess does not cover, as a `CrownGrant`, before bonds are sold." No code of this package depends on it: today no rule offers the crown's treasure (`treasure::offer` is called for households and nobles only, `treasure.rs:271`).
 
 Not built because nothing is to build: A10's price ("coupons and face discounted at its rate") — bonds are bought and sold at face in the engine, and no price series is in scope (amendment section 5).
 
@@ -113,7 +114,7 @@ Not built because nothing is to build: A10's price ("coupons and face discounted
 | A8 | X3 is not built yet. This plan gives Task 2A its inputs: `state_room`, `raw_state_excess`, and the order of SC5. |
 | A9 | `sell_state_bonds` unchanged but for the room. |
 | A10 | `FiscalView` per nation, fixed at each year's close. |
-| Section 8a | `Account::CrownPurse(n)`, balance `Fiscal::crown[n]`. In: the mint's gain, the state enterprises' and the postal bank's dividends, the interest of the national bank's loans. Out: the court's pieces (W2a) and the weekly grant, `TransferKind::CrownGrant`, `min(wallet's shortfall to its target, purse)`, at the week's close. |
+| Section 8a | `Account::CrownPurse(n)`, balance `Fiscal::crown[n]`. In: the mint's gain, the state enterprises' and the postal bank's dividends, the interest of the national bank's loans, coins from the court's treasure sold. Out: the court's pieces (W2a) and the weekly grant, `TransferKind::CrownGrant`, `min(wallet's shortfall to its target plus arrears, purse)`, at the week's close. |
 
 Config keys (all [Draft]), in a new `FiscalConfig` (`SimulationConfig::fiscal`):
 
@@ -272,10 +273,11 @@ pub struct Fiscal {
     pub crown_received: Vec<i64>,    // credits of CrownPurse
     pub crown_granted: Vec<i64>,     // CrownGrant to the wallet
     pub crown_spent: Vec<i64>,       // the court's costs
+    pub treasure_due: Vec<i64>,      // coins from the crown's treasure sold, still in the wallet (Task 7)
     pub published: Vec<FiscalYear>,  // one per nation, fixed at the year's close (Task 8)
 }
 impl Fiscal { pub fn new(nations: usize) -> Self; pub fn nation_count(&self) -> usize; }
-// read refuses: any version but 1; a negative fund, crown, expected, arrears, paid_* or crown_*; a remainder outside 0..=999
+// read refuses: any version but 1; a negative fund, crown, expected, arrears, paid_*, crown_* or treasure_due; a remainder outside 0..=999
 
 // tests/common/fiscal.rs
 pub fn give_expected(sim: &mut Simulation, nation: usize, expected: i64);              // sets Fiscal::expected
@@ -321,7 +323,7 @@ Spec: A1, A2 (as SC1, SC7).
 
 ```rust
 // economy/fiscal.rs
-pub enum ReceiptClass { Tax, Crown, Debt, Return, Opening, Unexpected }
+pub enum ReceiptClass { Tax, Crown, Sale, Debt, Return, Opening, Unexpected }
 /// The class of a coin entering a nation's wallet. `match kind` has NO wildcard arm.
 pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass;
 /// A coin leaving the wallet that is tax going back or being held.
@@ -332,7 +334,7 @@ pub fn week_net_tax(world: &WorldState) -> Vec<i64>;
 pub(crate) fn close_week(ctx: &mut SimContext);
 ```
 
-`receipt_class`, by kind (SC1): `Tax`, `ShipperToll`, `Fee`, `LobbyFee`, `MiningRight`, `CompanyTax`, `CompanyTaxDistribution` → `Tax`. `Transfer` → `Tax` when the payer is a `CompanyTaxHold`, else `Return`. `Mint`, `Purchase`, `MetalPurchase`, `Dividend`, `Interest` → `Crown`. `BondIssue` → `Debt`. `Repay`, `Seizure`, `CollateralSeizure`, `InternalFunding` → `Return`. `Seeding` → `Opening`. Every other kind → `Unexpected`, each named in the `match`.
+`receipt_class`, by kind (SC1): `Tax`, `ShipperToll`, `Fee`, `LobbyFee`, `MiningRight`, `CompanyTax`, `CompanyTaxDistribution` → `Tax`. `Transfer` → `Tax` when the payer is a `CompanyTaxHold`, else `Return`. `Dividend`, `Interest` → `Crown`. `Purchase`, `MetalPurchase` → `Sale` (metal is the state's, 8b). `Mint` → `Return`: what reaches the wallet is the metal's cost (Task 7). `BondIssue` → `Debt`. `Repay`, `Seizure`, `CollateralSeizure`, `InternalFunding` → `Return`. `Seeding` → `Opening`. Every other kind → `Unexpected`, each named in the `match`.
 
 `close_week` in this task: `net = week_net_tax`; `receipts_year[n] += net[n]`. At the close of turn `FIRST_ESTIMATE_WEEKS − 1` (turn 12): `expected[n] = first_estimate(receipts_year[n])`. At the close of every week 51: `last_receipts[n] = receipts_year[n]`; `expected[n] = expected_receipts(expected[n], last_receipts[n], keep)`; `receipts_year[n] = 0`. Tasks 6 and 8 add to it.
 
@@ -342,7 +344,7 @@ pub(crate) fn close_week(ctx: &mut SimContext);
 #[test] fn every_kind_has_a_decided_class() {
     // For every TransferKind the save table knows (decode tags 0.. until it fails, stats/save.rs:910-921):
     // the set classed Tax with a Group payer is exactly {Tax, ShipperToll, Fee, LobbyFee, MiningRight, CompanyTax, CompanyTaxDistribution};
-    // the set classed Crown is exactly {Mint, Purchase, MetalPurchase, Dividend, Interest}.
+    // the set classed Crown is exactly {Dividend, Interest}; the set classed Sale exactly {Purchase, MetalPurchase}.
     // receipt_class(Transfer, CompanyTaxHold(0)) == Tax; receipt_class(Transfer, Group(0)) == Return.
 }
 #[test] fn no_undecided_kind_reaches_a_wallet() {
@@ -595,18 +597,19 @@ The transfer in step 3 is made through the journal function directly, not throug
 
 **Goal:** The mint's profit and what the crown's assets earn go into the crown's own purse; the purse pays the court's costs, fills a wallet that is under its target by a recorded grant, and keeps the rest.
 
-Spec: section 8 first bullet, section 8a **[User 12-23]**; SC8, SC10. **The rule of the grant is the lead's proposal, in force until the rules of character exist.** The part on W2a's budget waits for question 2 below; everything else can be built.
+Spec: section 8 first bullet, sections 8a and 8b **[User 12-23]**; SC8, SC10. **Lead's calls, to be corrected by the user if wrong:** the rule of the grant (in force until the rules of character exist), the arrears in it, the court's budget, and the return of coins from treasure sold. Nothing in this task waits.
 
 **How it is today (read at `84f805ab`):**
 
 - **New coins enter the wallet whole, once a year.** `coinage_system::mint` (`economy/coinage_system.rs:30-52`) posts `Mint`, `Genesis` → `BankReserve(n)`, for all coins struck. The metal's seller gets no new coin: he was paid earlier, in coins that already existed, from the wallet (`MetalPurchase`, `agents/production/job/output.rs:205`, `economy/metal_purchases.rs:530`).
 - **"The mint's profit" is `Coinage::mint_gain[n]`** (`economy/coinage.rs:343`, 4m Y2): the coins struck less what their metal cost at its average. One mint a year; the figure is cleared as the new year's first week opens (`metal_purchases.rs:211`), before the mint. It can be negative.
+- **The metal's cost is recorded, so there is no question to stop at.** `Coinage::cost[metal][n]` (`economy/coinage.rs:70`) holds the coins paid for all metal the nation holds or offers, per metal. It grows by what was really paid: the pre-emption price at the mine, the price on the market, the coins paid for pieces melted (`add_fine`, `:135-157`). It is read as a running average, not per lot: `take_cost` (`:184`) gives `cost × units / units held`, rounded down, and all of it when no metal is left. Only start bullion has no price paid; it is entered at par (`:284-285`). `strike` takes this cost out and books `coins − cost`. So "the metal's cost" of 8b is `coins − mint_gain`, and nothing new is recorded.
 - **So the purse gets the gain, not the coin.** In numbers, per 1,000,000 coins of a continent's path: the year's new coins are 30,000 (`currency.k_permille` 30). Metal taken at a mine, or offered to a nation at its target, costs 800‰ of par (`mint.preempt_permille`), so its gain is about 200‰: 6,000 to the purse and 24,000 to the wallet. Metal the mint bids for while short costs the market's price, at most 950‰ of par (`mint.market_bid_permille`): the gain is at least 50‰, and passes 200‰ only where the market is cheaper than the pre-emption price. Start bullion, one and a half years of coinage, is carried at par and gives no gain. The whole new coin never lands in the purse, so this is no stop under 8a's check.
-- **What the purse can hold back is small and leaves again.** While a wallet is under its target the purse gives all it has. The wallets of a continent together have a target of 200,000 per 1,000,000 (`bank.state_reserve_target_permille`, default 2 × `bank_initial_reserve_share` 100‰), far above a year's gain. Above the target the court spends 50‰ of the purse a week, so with pieces on offer the purse comes to rest near 20 weeks of its income. With none on offer it accumulates, as 8a says. Coins in the purse stay in the coin supply, so the path and the room do not change.
+- **What the purse can hold back is small and leaves again.** While a wallet is under its target the purse gives all it has. The wallets of a continent together have a target of 200,000 per 1,000,000 (`bank.state_reserve_target_permille`, default 2 × `bank_initial_reserve_share` 100‰), far above a year's gain. Above the target the court spends 50‰ of the purse a week, so with pieces on offer (and none sold back) the purse comes to rest near 20 weeks of its income. With none on offer it accumulates, as 8a says. Coins in the purse stay in the coin supply, so the path and the room do not change.
 - **The court's costs.** One is paid from the wallet: the crown's jewellery and plate, W2a (`economy/treasure_demand.rs:22` `crown_purchases`, payer by `treasure.rs:164`). Nothing else the state buys is for the court (arms, roads, projects, subsidies, metal, wages are the state's). The royal house's household costs are paid from `Account::Noble` of the nation's node, its own share of income and company tax (`agents/nobles.rs:61`, `:182`); that is tax money, so it stays apart from the purse and is not touched. No new cost is added.
 
 **Files:**
-- Modify: `economy/coinage_system.rs` (`:30-52`), `agents/production/upkeep.rs` (`:340-352`), `agents/private_banks/shares.rs` (`:379`, for `Dividend` only; other kinds to the treasury stay wallet money), `agents/private_banks/lender.rs` (`:373`, the `Interest` leg), `economy/treasure_demand.rs` (`crown_purchases`, `buy`), `economy/fiscal.rs` (`close_week`, `receipt_class`), `stats/journal.rs` (`TransferKind::CrownGrant`), `stats/save.rs` (`wire_enum!(TransferKind)`: 47), `stats/cash_tables.rs` (`LINES`: `(CrownGrant, "왕실 교부금", Adjustment)`)
+- Modify: `economy/sovereign_sales.rs` (`nation_sale_paid`, `SovereignPurses::paid`, `SovereignSalesSystem`) with its callers `economy/settlement/charges.rs:93`, `agents/merchants/flow_requests.rs:357`, `agents/merchants/flow_job.rs:350`, `agents/purses_systems.rs:237`, `agents/production/job/purchase.rs:234`; `economy/coinage_system.rs` (`:30-52`), `agents/production/upkeep.rs` (`:340-352`), `agents/private_banks/shares.rs` (`:379`, for `Dividend` only; other kinds to the treasury stay wallet money), `agents/private_banks/lender.rs` (`:373`, the `Interest` leg), `economy/treasure_demand.rs` (`crown_purchases`, `buy`), `economy/fiscal.rs` (`close_week`, `receipt_class`), `stats/journal.rs` (`TransferKind::CrownGrant`), `stats/save.rs` (`wire_enum!(TransferKind)`: 47), `stats/cash_tables.rs` (`LINES`: `(CrownGrant, "왕실 교부금", Adjustment)`)
 - Test: `tests/fiscal_service.rs`, `tests/fiscal_state.rs`
 
 **Interfaces:**
@@ -621,8 +624,14 @@ TransferKind::CrownGrant,   // tag 47: what the crown's purse gives the wallet, 
 impl LenderId { pub fn interest_account(self) -> Account; }   // a private bank: Group(g), as capital_account; the national bank: CrownPurse(nation)
 
 // economy/fiscal.rs
-/// 8a, lead's proposal: gives the wallet what it is short of its target, as far as the purse reaches. Returns the coins.
+/// 8a, 8b, lead's calls: gives the wallet what it is short of its target plus the arrears, as far as the purse reaches. Returns the coins.
 pub(crate) fn grant_from_purse(ctx: &mut SimContext, nation: i32) -> i64;
+/// 8b: moves `treasure_due` of every nation from the wallet to the purse, as far as the wallet reaches; the rest stays due.
+pub(crate) fn return_treasure_takings(world: &mut WorldState);
+
+// economy/sovereign_sales.rs: both now name the good
+pub fn nation_sale_paid(world: &mut WorldState, nation: usize, good: i32, coins: i64);
+pub fn paid(&mut self, seller: Account, good: i32, coins: i64);        // SovereignPurses
 ```
 
 The rules:
@@ -630,10 +639,11 @@ The rules:
 1. **Mint.** `mint` reads `mint_gain[n]` before and after `strike`; `gain = (after − before).max(0)`. Two `Mint` transfers from `Genesis`: `coins − gain` to `BankReserve(n)`, `gain` to `CrownPurse(n)`; a part of 0 makes no record. A loss is the wallet's, which paid for the metal. The extra pieces of a remint (4c D3, not built yet) are no part of this: they answer an emergency and stay wallet money as the 4c plan has them.
 2. **Dividends.** `pass_on_dividends` pays a state enterprise's part to `CrownPurse(n)` where `state_account` gives `BankReserve(n)`; outside a nation it stays `InternationalReserve`. The postal bank's dividend to the treasury goes to `CrownPurse`.
 3. **Interest.** `take_repayment` pays interest to `lender.interest_account()`; principal goes back to `capital_account()`. Losses stay the wallet's.
-4. **The court.** `crown_purchases` keeps its two conditions (not suspended, bullion target met) and gains one: `raw_state_excess >= 0`, the state comes first. Budget = `permille_of(crown[n], treasure.crown_permille)` (SC10). In `buy` the lots are quoted for the **wallet** account, which owns the nation's own lots, so the crown never buys what its nation offers; the payer in the `GoodsRecord` is `CrownPurse(n)`. The pieces go into the crown's stock as today; when sold, their coins go to the wallet as today. `crown_spent[n]` grows by what was paid.
-5. **The grant.** In `close_week`, per nation, after the pledge (Task 6) and before `E` and the year-end snapshot: `short = (−raw_state_excess).max(0)`; `transfer(CrownPurse(n) → BankReserve(n), min(short, crown[n]), CrownGrant)`; nothing is posted for 0. Added to `crown_granted[n]`. The snapshot of week 51 so sees the wallet with the grant in it.
-6. **Class.** `receipt_class(CrownGrant)` = `Crown`: not tax, so not in `E`, the pledge or the room. The set in `every_kind_has_a_decided_class` gains it.
-7. **Figures.** `close_week` adds the week's credits of `CrownPurse(n)` to `crown_received[n]`.
+4. **The court.** `crown_purchases` keeps its two conditions (not suspended, bullion target met) and gains one: `raw_state_excess >= 0`, the state comes first. Budget = `permille_of(crown[n], treasure.crown_permille)` (SC10). In `buy` the lots are quoted for the **wallet** account, which owns the nation's own lots, so the crown never buys what its nation offers; the payer in the `GoodsRecord` is `CrownPurse(n)`. The pieces go into the crown's stock as today. `crown_spent[n]` grows by what was paid.
+5. **The grant.** In `close_week`, per nation, after the pledge (Task 6) and before `E` and the year-end snapshot: `short = (arrears[n] − raw_state_excess).max(0)`, which is the shortfall to the target when nothing is in arrears; `transfer(CrownPurse(n) → BankReserve(n), min(short, crown[n]), CrownGrant)`; nothing is posted for 0. Added to `crown_granted[n]`. The snapshot of week 51 so sees the wallet with the grant in it.
+6. **Class.** `receipt_class(CrownGrant)` = `Crown`: not tax, so not in `E`, the pledge or the room. The set classed `Crown` in `every_kind_has_a_decided_class` gains it.
+7. **Treasure sold.** The nation's metal lots and the court's pieces stand on the shelf under one owner, `BankReserve(n)`, and are told apart by the good. Buyers pay the wallet as today, in every posting path; no lot changes its owner and no job gets a new cash slot. `nation_sale_paid` adds the coins received to `sale_proceeds` as today and, when `is_piece(good)`, also to `treasure_due[n]`. `return_treasure_takings` then posts `BankReserve(n)` → `CrownPurse(n)`, `InternalFunding`: in `SovereignSalesSystem`, as the last act of Markets and of Cleanup, so before the state spends in Finance, and in `close_week` before the grant. Raw solith and argen are no pieces: their coins stay in the wallet. Without `Fiscal` it does nothing.
+8. **Figures.** `close_week` adds the week's credits of `CrownPurse(n)`, returned treasure included, to `crown_received[n]`.
 
 A grant is wallet money once given: the next week's service takes it in A5's order, and a nation behind spends none of it (the hold).
 
@@ -653,7 +663,16 @@ A grant is wallet money once given: the next week's service takes it in A5's ord
     // wallet at target − 500 at the close. Purse 800: one CrownGrant of 500, purse 300, raw_state_excess == 0.
     // Purse 200: one CrownGrant of 200, purse 0. The set-up asserts the shortfall just before the close.
 }
-#[test] fn a_full_wallet_receives_nothing()              // raw_state_excess >= 0, purse 800: no CrownGrant record, purse still 800
+#[test] fn a_nation_behind_is_given_its_arrears_too() {
+    // arrears 300 after the service, wallet at target − 500 at the close. Purse 2_000: one CrownGrant of 800; the next service pays all that is owed
+    // and arrears == 0. Purse 600: one CrownGrant of 600, purse 0. So after every close: arrears > 0 and crown > 0 imply raw_state_excess >= arrears.
+}
+#[test] fn coins_from_treasure_return_and_coins_from_metal_stay() {
+    // the nation offers one piece at 100 and one unit of raw argen at 80; both are sold in one week, once through the market sale and once through a facility's
+    // input purchase or a merchant's flow job: the purse rose by the piece's net proceeds, treasure_due == 0, the argen's stayed in the wallet;
+    // sale_proceeds rose by both. With the wallet emptied before the return: the unpaid part stays in treasure_due, is saved, and is paid at the next return.
+}
+#[test] fn a_full_wallet_receives_nothing()              // arrears 0, raw_state_excess >= 0, purse 800: no CrownGrant record, purse still 800
 #[test] fn the_grant_never_counts_in_e() {
     // two worlds, same seed; in one the purse holds coins and the wallet is under target, so CrownGrant > 0 (asserted):
     // week_net_tax of that week, receipts_year and pending are equal in both; expected == expected_receipts(E0, R, 500) at the year's end with R from tax records only
@@ -769,9 +788,9 @@ Found by reading; a full run of the default suite at the join may find more, and
 | `tests/private_banks_wallet.rs:65` `state_spending_cannot_touch_custody` | Its list of payers of wages | The fund and the crown purse join custody on the forbidden side: no `Wage` record has either as payer | 5 |
 | `tests/coinage_mint.rs:120` `new_coins_land_in_the_minting_nations_wallet` | The mint's gain now has payee `CrownPurse` | Per nation: `Mint` records to `BankReserve` + to `CrownPurse` == `m.coins`, and the part to `CrownPurse` == `max(mint_gain, 0)`; no other payee | 7 |
 | `tests/private_banks_ownership.rs:373` `treasury_dividend_goes_to_the_wallet`; `tests/bank_commands.rs:334`, `tests/consignment_bills.rs:215`, `:298` where the lender is the national bank | Payee is now `CrownPurse` | The dividend test reads the purse in place of the wallet, same exact amount, and asserts that the wallet did not move. In the others only the payee of the `Interest` leg changes, and only for the national bank | 7 |
-| `tests/metals_pieces.rs:124` `noble_and_crown_buy_each_others_pieces_only_once`, `:157` `crown_buys_pieces_only_at_its_bullion_target` | The crown's payer is the purse, the budget a part of the purse | The set-up moves 2,000 coins into the purse by a journal transfer (budget 100, as before). The same exact amounts, read from the purse where the crown pays and from the wallet where the crown sells | 7 |
+| `tests/metals_pieces.rs:124` `noble_and_crown_buy_each_others_pieces_only_once`, `:157` `crown_buys_pieces_only_at_its_bullion_target` | The crown's payer is the purse, the budget a part of the purse | The set-up moves 2,000 coins into the purse by a journal transfer (budget 100, as before). The same exact amounts, read from the purse where the crown pays. Where the crown sells a piece the test reads the wallet right after the sale, as before, and then asserts that `return_treasure_takings` moves the same 100 to the purse | 7 |
 | `tests/coinage_mint.rs:303-307`, `tests/coinage_policy.rs:106` | None: the refill reads wallets, and metal is still paid from the wallet | No change | – |
-| Sovereign sale tests (`economy/sovereign_sales/tests.rs:41`, `tests/metals_*.rs`, `tests/common/sovereign_lots.rs`) | None: sale proceeds stay wallet money (8a, **[User 12-13d]**) | No change | – |
+| Sovereign sale tests (`economy/sovereign_sales/tests.rs:41`, `:81`, `tests/metals_*.rs`, `tests/common/sovereign_lots.rs`, `tests/requests_aggregate.rs:264`, `flow_job/aggregate_tests/sovereign_flow_tests.rs:68`) | `nation_sale_paid` and `paid` take the good; coins from pieces leave the wallet at the phase's end | `sale_proceeds` keeps its meaning and its exact values. Raw metal: no change. A test that sells a piece and reads the wallet after a whole step reads wallet + purse, and asserts the purse's part | 7 |
 | `tests/private_banks_founding.rs` two-year run (`issued_to_funds > 0`, `:182`) | State issues start at week 14 | Run it; if it fails, the set-up gives `E` as in the first row. The assertion is not changed | 4 |
 | `tests/coin_conservation.rs`, `tests/credibility_properties.rs:61`, `tests/money_long.rs`, `tests/private_banks_long.rs` | The two accounts must be in every sum | Task 2 puts them in `Account::balances`, `seeding.rs` and `ledger.rs`; no test changes | 2 |
 | `tests/replay.rs`, `fes-golden check`, `fes-data/tests/config.rs:36-61`, `database.rs` hash tests | Recorded bytes | Outside the default profile; re-recorded at M3 with the reasons of Task 9 Step 2 | M3 |
@@ -788,11 +807,14 @@ Written into the tasks above.
 - **Bench.** None for this package; benches run only at the M3 join. The work added per turn is stated in the Global Constraints.
 - **Web type.** Not here. The views' web types move to C4 as one change (Task 8).
 
-## Answer of the user on SC8, 2026-12-23
+## Answers of the user and the lead, 2026-12-23
 
-The privy purse, section 8a of the amendment. Task 7 is written from it. What changed in this plan: the purse no longer hands on its whole balance, only what the wallet is short of its target; it receives the mint's gain and not the whole new coin; it is no longer a source of debt service in Task 5; the court's pieces are paid from it.
+- **SC8 (user).** The privy purse, section 8a. The purse receives the mint's profit and not the whole new coin; it is no source of debt service in Task 5; it pays the court's pieces and fills a wallet that is short.
+- **Mining and minting (user).** Section 8b: the mining right is the state's (`MiningRight` stays tax; the wallet pre-empts, holds and sells the metal; 4m P1 and 4c X3a stay), the minting right is the crown's (the mint's profit only).
+- **Treasure sold (lead's call).** Its coins return to the purse, the account that paid. Rule 7 of Task 7.
+- **A nation behind (lead's call).** The grant covers the shortfall to the target plus the arrears. Rule 5.
+- **The court's budget (lead's call).** A share of the purse; the court buys nothing while the wallet is under its target. Rule 4, SC10.
 
 ## Open questions for the lead
 
-1. **A nation behind by more than its wallet's target.** The grant reaches only to the target (8a). If the arrears are larger, the purse can keep coins for some weeks while bond holders wait and the year counts as behind (V2a). It needs arrears above the target, so it is rare. *Proposed:* while a nation is behind, the wallet's shortfall is its shortfall to the target plus the arrears, since the royal house puts the state first. The plan builds 8a's wording until this is answered; the change is one term in `grant_from_purse`.
-2. **SC10, the court's budget.** 4m W2a takes 50‰ of the wallet's excess. Is the base now the purse, and does the court wait while the wallet is under its target? The plan is written so (rule 4 of Task 7). The other way keeps the wallet's excess as the base and caps it by the purse.
+1. **SC11, treasure sold for an emergency bill (package C2, not this one).** Shall the purse give the week's bill what the wallet's excess does not cover, before bonds are sold? *Proposed:* yes. Without it, pieces sold under X3a no longer pay for the emergency they were sold for.

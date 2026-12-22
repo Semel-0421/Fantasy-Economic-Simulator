@@ -11,6 +11,7 @@ use fes_sim::agents::{BankState, BondTable, ContractTable, GroupTable};
 use fes_sim::economy::coinage::{coin_value, Coinage};
 use fes_sim::economy::credibility::{update_credibility, Credibility};
 use fes_sim::economy::credibility_math::step_coin_base;
+use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::CurrencyState;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, TransferKind};
@@ -163,11 +164,11 @@ fn every_nation_starts_fully_credible() {
 fn snapshot_is_taken_before_the_new_years_mint() {
     let mut sim = build_sample(&[]);
     run_to(&mut sim, 51);
-    // The plan sets the wallet 10 under its target, but the week's receipts lift that above it in
-    // the sample; the fixture goes 1000 under, which the receipts do not cover and the mint does.
+    // 40,000 under the target: more than the week's receipts and the grant of the crown's purse at
+    // the close of the week give, so the year ends short, and less than the new year's mint gives.
     let over = excess(&sim, 0);
     assert!(over >= 0);
-    take_from_wallet(&mut sim, 0, over + 1000);
+    take_from_wallet(&mut sim, 0, over + 40_000);
     sim.step().expect("week 51");
     let snapshot = cred(&sim).year_end_excess[0];
     assert!(snapshot < 0, "the snapshot reads a deficit: {snapshot}");
@@ -200,13 +201,16 @@ fn a_week_51_refund_that_empties_the_wallet_is_a_deficit_year() {
     let g = (0..plain.world().get::<GroupTable>().count())
         .find(|&g| plain.world().get::<GroupTable>().is_player[g] == 0)
         .expect("a group") as i32;
-    let refund = over + 1;
+    // 100,000 over the excess: a shortfall the crown's purse can fill would be no deficit.
+    let refund = over + 100_000;
     let company = Account::Group(g);
     let sim = year_end_with(rich, Some((wallet, company, DebtKind::TaxRefund, refund)));
-    // The debt is touched by `finish_turn` alone, so the runs differ by the refund only.
+    // The debt is touched by `finish_turn` alone, so the runs differ by the refund and by what the
+    // crown's purse grants the shorter wallet.
+    let granted = |sim: &Simulation| sim.world().get::<Fiscal>().crown_granted[0];
     assert_eq!(
         wallet_of(&plain) - wallet_of(&sim),
-        refund,
+        refund - (granted(&sim) - granted(&plain)),
         "the refund is paid in week 51"
     );
     let end = excess(&sim, 0);

@@ -93,7 +93,10 @@ Repairs of the table: `systems_credit::state_bonds_pay_interest_and_a_part…` (
 
 **STOPPED, for the lead to decide: `credibility_custody::the_spread_uses_the_new_figure_from_week_one` (`tests/credibility_custody.rs:617`) fails, 9 coins of interest against 6, for a reason the table does not list.** The table expects its number not to change. The test's own comment says: "The new year's turn: the mint fixes the figure, then the credit system serves the bond." The debt service now runs first in the week (Environment phase, order `i32::MIN`, as A5 and the plan say); `update_credibility` runs later in the same turn (`economy/coinage_system.rs:82`, Finance phase). So in week 0 of a year the state's spread is still last year's, and the new figure is used from week 1 on. Either the new year's credibility is fixed before the debt service, or the rule of that test becomes "from the second week". Both change an approved rule or its order; the test is left as it is and fails. Nothing later in this package depends on the answer.
 
+**DECIDED by the lead (after `dce1ffb7`):** the order stays. The figure fixed at the new year's turn applies from the next debt service, the second week of the year; in the turn of the fixing the service still uses last year's spread. The test is now `the_spread_uses_the_new_figure_from_the_second_week`: it asserts the old spread in the turn of the fixing and the new one in the following turn. It passes.
+
 Departures:
+- The credibility spread of a state bond changes one week later than before this package, in the second week of a year (the lead's decision above).
 - `arrears_end_by_themselves_when_tax_returns` pays twice the arrears plus 1,000, not twice the arrears: the service of that week needs the arrears and the week's own interest and part, one coin more than twice the arrears in this set-up.
 - `service_draws_the_fund_before_the_wallet` uses a face of 14,560, which is owed exactly 25 in its first week.
 - `holders_share_a_shortfall_in_proportion` uses three groups as holders: a household holder is paid into its household account node, which is another node for a village.
@@ -103,7 +106,7 @@ Departures:
 
 False statements of the plan:
 - The table says `credibility_custody.rs:276` and `:288` break because the service step writes `behind_now`. They do not break: both run single systems (`weekly_move`, `weeks_share`), never a whole turn, so the service step does not run in them. They are left unchanged.
-- The table says the number of `credibility_custody.rs:617` does not change. It does, see above.
+- The table says the number of `credibility_custody.rs:617` does not change. It does, see above: the test asked for the new spread in the new year's own turn, which "service first" rules out.
 
 ## Task 5c: the hold and its spenders
 
@@ -152,6 +155,8 @@ Proof of the tests: the code was written before them. With the grant switched of
 - `credibility_state::a_week_51_refund_that_empties_the_wallet_is_a_deficit_year` (`:189`): the refund leaves the wallet 1 coin short; the wallets then differ by 1,617,462 and not by the refund, 1,617,463.
 
 Cause: the grant at the close of week 51 fills the shortfall before the snapshot, which is what `the_year_end_sees_the_grant` asks for. With the grant switched off both pass. Proposed repair, tried and taken back: (1) 40,000 short in place of 1,000 (1,000 is covered by the grant; 100,000 is not covered by the new year's mint): passes. (2) a refund of `over + 100_000`, and the wallets differ by the refund less what the grants of the two runs differ by: passes.
+
+**DECIDED by the lead (after `dce1ffb7`):** both repairs are taken as proposed, with a comment in each test on its amount; the assertions on the deficit year are unchanged. Both pass.
 
 For information, the 104 turns of `coins_are_conserved_across_purse_wallet_and_fund` (sample world, seed 42, each nation with a bond):
 

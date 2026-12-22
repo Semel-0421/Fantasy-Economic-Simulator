@@ -149,6 +149,11 @@ pub fn state_interest_to_player(
 ) -> i64 {
     add_player_bond(sim, !nation, face);
     run(sim);
+    interest_to_player(sim, nation)
+}
+
+/// The interest of the state's bonds in the quarter's journal that went to the player.
+pub fn interest_to_player(sim: &Simulation, nation: i32) -> i64 {
     sim.world()
         .journal
         .records()

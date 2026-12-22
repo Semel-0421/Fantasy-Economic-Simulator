@@ -8,9 +8,9 @@
 
 **Tech Stack:** Rust (`engine/fes-sim`, `engine/fes-data`), whole permille in `i64`, the journal in `stats/journal.rs`. No new dependency.
 
-**Spec:** `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` (rules A1 to A10; section 8, first bullet, and sections 8a and 8b). It amends `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` sections 5.1, 5.1a. Korean copies beside both. Section "Spec corrections needed" below lists where the amendment cannot be built as written; **The lead accepted SC1 to SC7 and SC9 on 2026-12-22 and corrects the amendment from them; the user answered SC8 on 2026-12-23 (section 8a, the privy purse), and Task 7 is written from it and from section 8b, the user's decision on the mining and minting rights. SC10 is accepted; SC11 is answered (lead's call) and belongs to package C2.**
+**Spec:** `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` (rules A1 to A10; section 8, first bullet, and sections 8a and 8b). It amends `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` sections 5.1, 5.1a. Korean copies beside both. Section "Spec corrections needed" below lists where the amendment cannot be built as written; **The lead accepted SC1 to SC7 and SC9 on 2026-12-22 and corrects the amendment from them; the user answered SC8 on 2026-12-23 (section 8a, the privy purse), and Tasks 7a and 7b are written from it and from section 8b, the user's decision on the mining and minting rights. SC10 is accepted; SC11 is answered (lead's call) and belongs to package C2.**
 
-**Code read for this plan:** `origin/claude/plan4c-c1` at `d1cba20e`; `84f805ab`, read for Task 7, changes no engine source after it. The branch has moved on since (`49b9842d` touches `economy/coinage.rs`); Task 0 checks the lines on the joined tree. Every `file:line` below is of that tree, under `engine/fes-sim/src/` unless a path says otherwise.
+**Code read for this plan:** `origin/claude/plan4c-c1` at `d1cba20e`; `84f805ab`, read for Tasks 7a and 7b, changes no engine source after it. The branch has moved on since (`49b9842d` touches `economy/coinage.rs`); Task 0 checks the lines on the joined tree. For the corrections of review 1 the code was read again at `fecc7ff2`. Every `file:line` below is of that tree, under `engine/fes-sim/src/` unless a path says otherwise.
 
 ## Global Constraints
 
@@ -27,7 +27,7 @@
 - Code reached from a tax or toll path uses `try_get::<Fiscal>()`: many inline tests build a world without `BondTable`, `Credibility` or `PurseState`.
 - Fixtures are re-recorded only at milestone M3. Golden-hash equality is no gate. Saves from before this package do not load.
 - Gates: the package gate of the execution file, section 1, before the package's commit. The filter gains `fiscal\w*`. Long integration tests wait for the join. **No bench for this package** (lead, 2026-12-22): benches run only at the M3 join.
-- Work this package adds to every turn: one more pass over the turn's journal records at the close (it looks only at records whose payer or payee is a wallet); per nation with a state bond, one 52-step schedule at the service step and one at the close; per nation that sells in a week, one binary search of at most 64 such schedules; per nation one comparison of the wallet with its target at the close. Nothing is added per node, per group or per bond row beyond the service of the rows themselves, which moves from the credit system and is not new work.
+- Work this package adds to every turn: one more pass over the turn's own journal records at the close (through `Journal::week_start`, and it looks only at records whose payer or payee is a wallet or a crown purse); per state bond row one 52-step schedule at the close; per nation that sells in a week, one binary search of at most 64 steps, each with the schedules of the rows the sale would touch (the other rows are summed once); per nation one comparison of the wallet with its target at the close. Nothing is added per node or per group. The service of the rows moves from the credit system and is not new work.
 - One commit per task, by path, with the co-author trailer. No push without Antigravity's review and the user's yes.
 - Reports: `.superpowers/sdd/plan4c/task-C1b-N-report.md`. A question for the user goes to the Planner first.
 - The repository is public: no personal data in code, tests, reports or commit messages.
@@ -93,7 +93,7 @@ The wallet is credited by six posting functions, not one (`stats/journal.rs`: `t
 - **SC5 (A5 against the 4c plan's order).** The 4c plan (Global Constraints, "Order within a week") serves bonds in the credit system at `LATE + 28`, after the emergency step and ordinary spending, and Task 1A reads "last week's `behind_now`". A5 puts service first. *Proposed for the 4c plan:* "State bond service is the first system of the week (`agents.debt_service`). `behind_now` is the flag of that service, so every later step of the week, the custody moves of E4 and the bond sale of X3 included, reads this week's flag." The 4c plan's order line, Task 1A's note and Task 2A are edited to that (list in Task 9).
 - **SC6 (A3 against 4c 5.7, V2, D1 and the 4c plan).** 4c says the share that sets the limit is unchanged and that `credit.state_debt_permille` (300) is not changed; V2 gives a ratio of 0 "when the limit is 0"; D1 speaks of "a configuration with a debt limit of 0". *Proposed:* "`credit.state_debt_permille` no longer sets a limit. It stays as the switch of state bonds: 0 means no state bond is sold (the code default, and what many tests set), any other value means on. Where 4c says 'a debt limit of 0' it means that switch at 0." The shipped value 300 stays in the data files.
 - **SC7 (A1, the first year).** *Proposed additions:* "`E` is 0 until the close of week 13, so the room is 0 for every sale, the player's purchase of a new bond included. The debt ratio of a year's end uses the `E` fixed at that year's end."
-- **SC8 (section 8, first bullet).** As first written it gave no rule by which crown money is spent. **[User 12-23]** answered it with the privy purse, section 8a of the amendment. Task 7 builds 8a. The check 8a asks for ("whether new coins reach the economy through the metal's seller") is answered at the head of Task 7: new coins enter the wallet whole, and only the mint's gain moves to the purse.
+- **SC8 (section 8, first bullet).** As first written it gave no rule by which crown money is spent. **[User 12-23]** answered it with the privy purse, section 8a of the amendment. Tasks 7a and 7b build 8a. The check 8a asks for ("whether new coins reach the economy through the metal's seller") is answered at the head of Task 7a: new coins enter the wallet whole, and only the mint's gain moves to the purse.
 - **SC9 (A4, a fund above its need).** *Proposed addition:* "What the fund holds above the service due in the next 52 weeks returns to the wallet at the week's close; so does all of it when the debt is gone."
 - **SC10 (4m Y2 and W2a against 8a; accepted 2026-12-23).** 4m Y2 (and 4b C5) says "New coins go into the nation's wallet"; W2a says a nation at its bullion target spends `treasure.crown_permille` "of its wallet's weekly excess" on pieces. *Proposed for Y2:* "New coins go into the nation's wallet, less the mint's gain, which goes into the crown purse. A loss at the mint is the wallet's." *Proposed for W2a:* "A nation at its bullion target whose wallet is not under its target spends `treasure.crown_permille` of its crown purse each week on pieces." With the wallet's excess kept as the base, the court's spending would follow tax and not the crown's own income. The value 50 is not changed.
 - **SC11 (4c X3a against 8b; accepted 2026-12-23 as a lead's call, for package C2, not built here).** X3a offers the crown's pieces when the capped bullion does not cover the next emergency bill, so that the nation sells before it borrows. Under 8b those coins go to the purse, and the purse gives only what the wallet is short of its target plus arrears: a wallet at its target would get nothing for the bill and would borrow although pieces were sold for it. *Proposed for X3a:* "In an emergency the purse gives the week's bill what the wallet's excess does not cover, as a `CrownGrant`, before bonds are sold." No code of this package depends on it: today no rule offers the crown's treasure (`treasure::offer` is called for households and nobles only, `treasure.rs:271`).
@@ -106,10 +106,10 @@ Not built because nothing is to build: A10's price ("coupons and face discounted
 |---|---|
 | A1 | `Fiscal::expected[n]`. 0 until the close of turn 12, then `receipts_year × 4`. At the close of every week 51: `expected_receipts(E, R, keep)`, `R` = the year's net tax, then the year's counter is cleared. Published by the fiscal view. |
 | A2 | `receipt_class(kind, payer)` with a `match` on `TransferKind` that has no wildcard arm: a new kind does not compile until it is given a class. A run test fails when a kind classed `Unexpected` reaches a wallet. |
-| A3 | `state_service_due(world, config, nation, extra_face)`: arrears plus 52 simulated weeks on the nation's total face, with the engine's own `weekly_accrual`. `state_room` = the largest extra face whose service stays within `pledge_cap(E, pledge)`; 0 while behind, in a credit crunch for sales as today, and with the switch at 0. |
-| A4 | Fund = `Account::DebtFund(n)`, balance `Fiscal::fund[n]`. At the week's close the pledge share of the week's net tax moves wallet → fund, up to the fund's target (`state_service_due(.., 0)`). |
+| A3 | `state_service_due(world, config, nation, extra)`: arrears plus, for each of the nation's rows, 52 simulated weeks on what is not overdue of its face, as the engine charges that row, with its own `weekly_accrual`; `extra` is the face a sale would add, by holder. `state_room` = the largest extra face whose service, split over its buyers as the desk splits it, stays within `pledge_cap(E, pledge)`; 0 while behind, in a credit crunch for sales as today, and with the switch at 0. |
+| A4 | Fund = `Account::DebtFund(n)`, balance `Fiscal::fund[n]`. At the week's close the pledge share of the week's net tax moves wallet → fund, up to the fund's target (`state_service_due(.., &[])`). The close runs before the journal of a quarter is archived (`finish:stats`). |
 | A5 | `DebtServiceSystem`, `SimPhase::Environment`, order `i32::MIN`: before production, markets, the emergency step and all spending. Sources in order: fund; wallet above target; wallet down to 0. The crown purse is no source: its coins serve debt after they were given to the wallet (8a). When all of them together are short, the holders share what there is in proportion to what each is owed that week (lead, 2026-12-22: a contract is equal among holders). |
-| A6 | `BondTable` gains `overdue`. Arrears of a nation = Σ `interest + overdue` of its rows after service. While arrears stand: `behind_now` = 1 and `BankState::debt_hold[n]` makes `spendable` 0 and `state_excess` ≤ 0. |
+| A6 | `BondTable` gains `overdue`. Arrears of a nation = Σ `interest + overdue` of its rows after service. While arrears stand: `behind_now` = 1 and `BankState::debt_hold[n]` makes `spendable` 0 and `state_excess` ≤ 0; every rule that spends from the wallet reads one of the two. Overdue principal moves with the face when a bond is resold. |
 | A7 | `debt_ratio(service_due, expected, pledge)` replaces face ÷ limit in the year-end snapshot. |
 | A8 | X3 is not built yet. This plan gives Task 2A its inputs: `state_room`, `raw_state_excess`, and the order of SC5. |
 | A9 | `sell_state_bonds` unchanged but for the room. |
@@ -136,11 +136,13 @@ Save: new section `economy.fiscal` version 1; `agents.bonds` version 2 (`overdue
 | `engine/fes-sim/src/economy/fiscal.rs` (new) | `Fiscal` component and save section; `receipt_class`; `close_week` |
 | `engine/fes-sim/src/agents/debt_service.rs` (new) | `DebtServiceSystem`: state bond service, arrears, the hold |
 | `agents/credit_system.rs` | State rows leave `service_bonds`; `state_service_due`, `state_room`; `state_debt_limit` removed |
-| `agents/credit.rs`, `agents/bond_desk.rs` | `BondTable::overdue`, version 2 |
+| `agents/credit.rs`, `agents/bond_desk.rs`, `commands/bonds.rs`, `agents/private_banks/invest.rs`, `simulation.rs` | `BondTable::overdue`, version 2; the split of a sale (`allotment`); the resale that moves face and overdue together (`move_holding`); the check at load |
+| `agents/state_projects.rs`, `economy/metal_purchases.rs` | Two spenders that read the raw wallet today go through the hold |
 | `agents/banks.rs`, `agents/money_ledger.rs` | `debt_hold`, `spendable`; `state_excess`, `raw_state_excess` |
 | `stats/account.rs`, `stats/journal.rs`, `stats/save.rs`, `stats/save/validation.rs`, `agents/intermediation/state.rs`, `agents/seeding.rs`, `agents/ledger.rs`, `agents/finance_system.rs`, `stats/write_guard_tests.rs` | The two account kinds |
-| `economy/fiscal_year.rs`, `pipeline.rs` | The close of the week before the year-end snapshot; the new ratio |
-| `economy/coinage_system.rs`, `agents/production/upkeep.rs`, `agents/private_banks/shares.rs`, `agents/private_banks/lender.rs`, `economy/treasure_demand.rs`, `stats/cash_tables.rs` | Crown income paid into the crown purse, the court's pieces paid out of it, the grant's kind (Task 7) |
+| `economy/fiscal_year.rs`, `pipeline.rs` | The close of the week before `finish:stats`; the new ratio in the year-end snapshot |
+| `economy/coinage_system.rs`, `agents/production/upkeep.rs`, `agents/private_banks/shares.rs`, `agents/private_banks/lender.rs`, `economy/treasure_demand.rs`, `stats/cash_tables.rs` | Crown income paid into the crown purse and the grant's kind (Task 7a); the court's pieces paid out of it (Task 7b) |
+| `economy/sovereign_sales.rs` and its callers | Coins from treasure sold return to the purse (Task 7b) |
 | `views/fiscal.rs` (new), `views.rs`, `views/publications.rs` | `FiscalView` (engine only; the web type and sample are made in package C4 with the other 4c views) |
 | `engine/fes-sim/tests/fiscal_math.rs`, `fiscal_state.rs`, `fiscal_service.rs`, `fiscal_views.rs`, `tests/common/fiscal.rs` (new), `tests/main.rs`, `tests/money_long.rs` | Tests named per task |
 | `engine/fes-sim/examples/coinage_report.rs` | Reads the new ratio in place of `state_debt_limit` |
@@ -152,8 +154,8 @@ Save: new section `economy.fiscal` version 1; `agents.bonds` version 2 (`overdue
 **Goal:** Start from the right tree and confirm the four facts the design rests on.
 
 - [ ] **Step 1:** Branch from the joined tree: `origin/claude/plan4a-impl` once C1 has joined it. Record the commit in the report. This plan was written against `d1cba20e`, before C1's fourth rework (the claim columns): read this Task again against the joined tree before any code is written.
-- [ ] **Step 2:** Confirm, with file and line in the report: (a) the journal still holds every `Record` of the turn when `finish_turn` runs `finish:fiscal_year_end` (`pipeline.rs:324`; the only runtime `clear` is `stats/journal/week.rs:163`); (b) no system of `SimPhase::Commands` or `SimPhase::Lod` and no system of `SimPhase::Environment` pays from `Account::BankReserve`; (c) every posting function listed above writes a `Record` for a credit of the wallet; (d) every `file:line` of this plan against the joined tree: list each that moved or whose code changed, with the new place; a change in `agents/banks.rs`, `agents/credit_system.rs`, `economy/credibility.rs`, `economy/fiscal_year.rs` or `tests/common/credibility.rs` that touches what a task here builds on goes to the Planner before that task starts.
-- [ ] **Step 3:** If (a), (b) or (c) does not hold, stop and report to the Planner: Tasks 3, 5 and 6 depend on them.
+- [ ] **Step 2:** Confirm, with file and line in the report: (a) the journal still holds every `Record` of the turn after `finish:operating_arrears` and before `finish:stats` (`pipeline.rs:313`), where `close_week` goes: at a quarter's end (`turn % 13 == 12`) `finish:stats` archives the journal and clears it (`stats/aggregate.rs:1093-1112`, `stats/save/journal_archive.rs:326`); and nothing from `finish:stats` on (`finish:dispatch`, `finish:news`, `finish:utilisation_quarter`, the snapshot, `sync_group_claims`, `turn_opening::reset`) moves a coin of a wallet; (b) before the first system of `SimPhase::Environment` the wallet pays only these: bond proceeds passed on as wages (`BuyBond::apply`, `commands/bonds.rs:153-162`), the surplus of a repossessed ship (`commands/licenses.rs:331`), a policy loan the player takes from the national bank (`commands/bank.rs:275`, gated by `state_excess`), a scripted coupon (`scenario/script.rs:561`, gated by `spendable`); `CommandSystem` is of `SimPhase::Commands` (`commands/mod.rs:157`), and `begin_turn` runs before every system; (c) every posting function listed above writes a `Record` for a credit of the wallet; (d) every `file:line` of this plan against the joined tree: list each that moved or whose code changed, with the new place; a change in `agents/banks.rs`, `agents/credit_system.rs`, `economy/credibility.rs`, `economy/fiscal_year.rs` or `tests/common/credibility.rs` that touches what a task here builds on goes to the Planner before that task starts.
+- [ ] **Step 3:** If (a) or (c) does not hold, or (b) shows a payment that is not on its list, stop and report to the Planner: Tasks 3, 5, 6, 7a and 7b depend on them.
 
 ### Task 1: Config keys and the pure formulas
 
@@ -196,6 +198,7 @@ pub fn share_shortfall(owed: &[i64], available: i64) -> Vec<i64>;
 ```
 
 - `pledge_part`: `pool = pending + net`. If `pool <= 0` → `(0, pool, remainder)`. Else `raw = pool × pledge + remainder`; `want = raw / 1000`; coins = `min(want, max(fund_need, 0))`; the new remainder is `raw % 1000` when the full `want` was taken and 0 otherwise; pending carried on is 0.
+- `share_shortfall` multiplies in `i128`: `available × owed[i]` can pass `i64`.
 
 - [ ] **Step 1: Write the failing pure tests** (`tests/fiscal_math.rs`)
 
@@ -273,7 +276,7 @@ pub struct Fiscal {
     pub crown_received: Vec<i64>,    // credits of CrownPurse
     pub crown_granted: Vec<i64>,     // CrownGrant to the wallet
     pub crown_spent: Vec<i64>,       // the court's costs
-    pub treasure_due: Vec<i64>,      // coins from the crown's treasure sold, still in the wallet (Task 7)
+    pub treasure_due: Vec<i64>,      // coins from the crown's treasure sold, still in the wallet (Task 7b)
     pub published: Vec<FiscalYear>,  // one per nation, fixed at the year's close (Task 8)
 }
 impl Fiscal { pub fn new(nations: usize) -> Self; pub fn nation_count(&self) -> usize; }
@@ -314,7 +317,7 @@ pub fn state_rows(sim: &Simulation, nation: usize) -> Vec<(i64, i64, i64)>;     
 Spec: A1, A2 (as SC1, SC7).
 
 **Files:**
-- Modify: `economy/fiscal.rs`, `pipeline.rs` (`:322`: `fiscal::close_week` runs just before `snapshot_year_end`)
+- Modify: `economy/fiscal.rs`, `pipeline.rs` (`fiscal::close_week` as a step of its own, `finish:fiscal_week`, after the block that ends with `finish:operating_arrears` and outside its `if let Some(nodes)`, before `finish:stats` `:313`; `snapshot_year_end` stays where it is)
 - Test: `tests/fiscal_state.rs`
 
 **Interfaces:**
@@ -328,15 +331,18 @@ pub enum ReceiptClass { Tax, Crown, Sale, Debt, Return, Opening, Unexpected }
 pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass;
 /// A coin leaving the wallet that is tax going back or being held.
 pub fn is_tax_outflow(kind: TransferKind, payee: Account) -> bool;   // CompanyTaxRefund; Transfer to a CompanyTaxHold
-/// Net tax per nation in the turn's journal records: Σ Tax-class credits of the wallet − Σ tax outflows.
-pub fn week_net_tax(world: &WorldState) -> Vec<i64>;
-/// The close of the week, called in finish_turn before the year-end snapshot. Returns at once without `Fiscal`.
+/// Per nation, from the records of this turn only: net tax = Σ Tax-class credits of the wallet − Σ tax outflows,
+/// and the credits of the crown purse (0 until Task 7a).
+pub struct WeekReceipts { pub net_tax: Vec<i64>, pub crown: Vec<i64> }
+pub fn week_receipts(world: &mut WorldState) -> WeekReceipts;
+pub fn week_net_tax(world: &mut WorldState) -> Vec<i64>;   // week_receipts(world).net_tax
+/// The close of the week, called in finish_turn before the statistics archive the journal. Returns at once without `Fiscal`.
 pub(crate) fn close_week(ctx: &mut SimContext);
 ```
 
-`receipt_class`, by kind (SC1): `Tax`, `ShipperToll`, `Fee`, `LobbyFee`, `MiningRight`, `CompanyTax`, `CompanyTaxDistribution` → `Tax`. `Transfer` → `Tax` when the payer is a `CompanyTaxHold`, else `Return`. `Dividend`, `Interest` → `Crown`. `Purchase`, `MetalPurchase` → `Sale` (metal is the state's, 8b). `Mint` → `Return`: what reaches the wallet is the metal's cost (Task 7). `BondIssue` → `Debt`. `Repay`, `Seizure`, `CollateralSeizure`, `InternalFunding` → `Return`. `Seeding` → `Opening`. Every other kind → `Unexpected`, each named in the `match`.
+`receipt_class`, by kind (SC1): `Tax`, `ShipperToll`, `Fee`, `LobbyFee`, `MiningRight`, `CompanyTax`, `CompanyTaxDistribution` → `Tax`. `Transfer` → `Tax` when the payer is a `CompanyTaxHold`, else `Return`. `Dividend`, `Interest` → `Crown`. `Purchase`, `MetalPurchase` → `Sale` (metal is the state's, 8b). `Mint` → `Return`: what reaches the wallet is the metal's cost (Task 7a). `BondIssue` → `Debt`. `Repay`, `Seizure`, `CollateralSeizure`, `InternalFunding` → `Return`. `Seeding` → `Opening`. Every other kind → `Unexpected`, each named in the `match`.
 
-`close_week` in this task: `net = week_net_tax`; `receipts_year[n] += net[n]`. At the close of turn `FIRST_ESTIMATE_WEEKS − 1` (turn 12): `expected[n] = first_estimate(receipts_year[n])`. At the close of every week 51: `last_receipts[n] = receipts_year[n]`; `expected[n] = expected_receipts(expected[n], last_receipts[n], keep)`; `receipts_year[n] = 0`. Tasks 6 and 8 add to it.
+`close_week` in this task: `net = week_receipts(world).net_tax`; `receipts_year[n] += net[n]`. At the close of turn `FIRST_ESTIMATE_WEEKS − 1` (turn 12): `expected[n] = first_estimate(receipts_year[n])`. At the close of every week 51: `last_receipts[n] = receipts_year[n]`; `expected[n] = expected_receipts(expected[n], last_receipts[n], keep)`; `receipts_year[n] = 0`. Tasks 6, 7a, 7b and 8 add to it. It posts nothing after `finish:stats`, so no record lands in the next quarter's journal with this turn's number.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -348,13 +354,22 @@ pub(crate) fn close_week(ctx: &mut SimContext);
     // receipt_class(Transfer, CompanyTaxHold(0)) == Tax; receipt_class(Transfer, Group(0)) == Return.
 }
 #[test] fn no_undecided_kind_reaches_a_wallet() {
-    // free data, seed 1, 104 turns: at the end of every turn, for every journal record whose payee is a BankReserve:
+    // free data, seed 1, 104 turns: after every turn, for every record of turn_records(sim) whose payee is a BankReserve:
     // assert!(receipt_class(kind, payer) != ReceiptClass::Unexpected, "{kind:?} from {payer:?}");
+    // and turn_records was not empty in turns 12, 25, 38, 51, 64, 77, 90 and 103.
 }
 #[test] fn receipts_are_tax_net_of_refunds() {
     // pay_tax(0, 100); a Mint-kind credit cannot be scripted, so: transfer(group → wallet, 40, Dividend);
     // transfer(wallet → group, 30, CompanyTaxRefund); run close_week through one quiet step.
     // receipts_year[0] rose by exactly 70 over the same step without the three transfers (two worlds, same seed).
+}
+#[test] fn two_weeks_of_one_quarter_are_each_counted_once() {
+    // pay_tax(0, 100) in one week and pay_tax(0, 60) in the next, same quarter, against a twin world without them:
+    // receipts_year[0] is higher by 100 after the first and by 160 after the second.
+}
+#[test] fn the_week_that_closes_a_quarter_is_counted() {
+    // pay_tax(0, 100) in turn 12, against a twin world: expected[0] is higher by exactly 400 (both receipts_year > 0, asserted);
+    // the same in turn 51: last_receipts[0] is higher by exactly 100. After each, no record with that turn is in the live journal.
 }
 #[test] fn the_first_estimate_is_thirteen_weeks_times_four() {
     // run 12 turns: expected == 0 for every nation. Run the 13th: expected[n] == max(receipts_year[n], 0) * 4.
@@ -367,7 +382,7 @@ pub(crate) fn close_week(ctx: &mut SimContext);
 ```
 
 - [ ] **Step 2:** Run; expected: do not compile, then fail.
-- [ ] **Step 3:** Implement. `week_net_tax` is one pass over `world.journal.records()` that looks only at records whose payer or payee is a `BankReserve`.
+- [ ] **Step 3:** Implement. The journal holds the whole quarter, so `week_receipts` reads this turn only: `let start = world.journal.week_start(turn)` (`stats/journal/week.rs:98`, as `agents/intermediation/tax_books/postings.rs:94-96` does), then `start.records.rows(world.journal.records())`, and it still skips a record with `r.turn != turn`. One pass gives both figures. In `tests/common/fiscal.rs` add `turn_records(&Simulation) -> Vec<Record>`: the records of the turn just run, from the live journal, or at a quarter's end from `journal_archive.read_period(turn)` (as `tests/coinage_policy.rs:102`), and it panics if a quarter's end has no archived period. Every test of this package that reads the journal after a whole step uses it.
 - [ ] **Step 4:** Run the tests of Step 1. Expected: pass. If `no_undecided_kind_reaches_a_wallet` names a kind, **do not** move it out of `Unexpected` by judgement: report the kind and its site to the Planner (it is a decision of A2).
 - [ ] **Step 5:** Commit.
 
@@ -378,7 +393,7 @@ pub(crate) fn close_week(ctx: &mut SimContext);
 Spec: A3, A7, A9, A10 (room), SC3, SC6, SC7.
 
 **Files:**
-- Modify: `agents/credit_system.rs` (`:48-82`, `:493-540`), `commands/bonds.rs` (`:100-128`), `economy/fiscal_year.rs`, `examples/coinage_report.rs` (`:11`, `:94-113`)
+- Modify: `agents/credit_system.rs` (`:48-82`, `:493-540`), `agents/bond_desk.rs` (`raise_as`, `:445-530`), `commands/bonds.rs` (`:100-128`), `economy/fiscal_year.rs`, `examples/coinage_report.rs` (`:11`, `:94-113`)
 - Test: `tests/fiscal_state.rs`
 
 **Interfaces:**
@@ -389,20 +404,28 @@ Spec: A3, A7, A9, A10 (room), SC3, SC6, SC7.
 // agents/credit_system.rs
 /// Whether state bonds are sold at all: credit.state_debt_permille > 0 (SC6).
 pub fn state_bonds_on(config: &SimulationConfig) -> bool;
-/// A3: the nation's arrears plus the service of the coming 52 weeks on its total face plus `extra_face`,
-/// by service_year with the engine's weekly_accrual for the issuer !nation (rate and today's spread).
-pub fn state_service_due(world: &WorldState, config: &SimulationConfig, nation: i32, extra_face: i64) -> i64;
-/// A3: the largest face that still fits; 0 with state bonds off, while the nation has arrears, and without Fiscal.
-pub fn state_room(world: &WorldState, config: &SimulationConfig, nation: i32) -> i64;
+/// A3: the nation's arrears plus Σ over its rows of the service of the coming 52 weeks, by service_year with the
+/// engine's weekly_accrual for the issuer !nation (rate and today's spread). `extra` = (holder, face) a sale would add:
+/// onto the holder's last row, or as a new row, as `add_issued` does.
+pub fn state_service_due(world: &WorldState, config: &SimulationConfig, nation: i32, extra: &[(i32, i64)]) -> i64;
+/// A3: the largest face x for which the service with `split(x)` still fits; 0 with state bonds off, while the nation has
+/// arrears, and without Fiscal. No holder's part in `split(x)` may fall as x grows.
+pub fn state_room(world: &WorldState, config: &SimulationConfig, nation: i32, split: impl Fn(i64) -> Vec<(i32, i64)>) -> i64;
 // removed: state_debt_limit. state_debt stays.
 
+// agents/bond_desk.rs
+/// Who would take how much of an issue of `amount`, as (holder, coins): the split `raise_as` pays by, taken out of it.
+/// The caller has built the week's offers (`offers_of`).
+pub fn allotment(world: &WorldState, offers: &BondOffers, config: &SimulationConfig, nation: i32, issuer: i32, amount: i64) -> Vec<(i32, i64)>;
+
 // economy/fiscal_year.rs — the snapshot stores
-// year_end_debt_ratio[n] = fiscal_math::debt_ratio(state_service_due(.., n, 0), expected[n], pledge)
+// year_end_debt_ratio[n] = fiscal_math::debt_ratio(state_service_due(.., n, &[]), expected[n], pledge)
 // the free function fiscal_year::debt_ratio(debt, limit) is removed.
 ```
 
-- The total face is Σ `face` of the nation's rows; arrears are read from `Fiscal::arrears` (0 until Task 5 writes them). The schedule is computed on the nation's total, not row by row: rows pay `max(face / weeks, 1)` each, so the true service of many small rows can be above the figure by at most one coin a row a week; A5 pays that from the wallet.
-- `state_room` calls `largest_face(pledge_cap(E, pledge), cap × state_bond_weeks, |x| state_service_due(.., x))`. `state_room` no longer takes the node table and the bank table: every caller is changed (`credit_system.rs:505`, `commands/bonds.rs:113`, `tests/credibility_state.rs:40`).
+- The figure is summed row by row, because each row is charged by itself: `max(face / weeks, 1)`, and interest rounded down per row. Arrears are read from `Fiscal::arrears` (0 until Task 5 writes them; Task 5 also takes `overdue` off the face that is scheduled).
+- What a sale adds is exact as well: `allotment` gives the rows it would make. The split of `raise_as` (the postal bank first, up to `Buyer::available`, then the shares of the offers) moves into it, and `raise_as` pays by it, so there is one rule. A buyer can only pay less than its part. A row's service does not fall as its face grows (Task 1), so the service after the sale is at most what the room was computed for. A resale later may split a row and raise the figure by at most one coin of principal and one of interest a week per row; A3 binds the sale, and A5 pays the rest from the wallet.
+- `state_room` calls `largest_face(pledge_cap(E, pledge), cap × state_bond_weeks, |x| state_service_due(.., &split(x)))`. `sell_state_bonds` passes `allotment` as the split; `BuyBond` and the view pass one holder, `|x| vec![(BOND_PLAYER_HOLDER, x)]`. Both sale sites end with `debug_assert!(state_service_due(.., &[]) <= pledge_cap(E, pledge))`, which the test profile keeps on. `state_room` no longer takes the node table and the bank table: every caller is changed (`credit_system.rs:505`, `commands/bonds.rs:113`, `tests/credibility_state.rs:40`).
 - `sell_state_bonds`: `config.state_debt_share.raw() <= 0` becomes `!state_bonds_on(config)`; the rest is unchanged (A9). `BuyBond::validate` keeps its message with the new room.
 - `snapshot_year_end` runs after `close_week` of week 51, so it reads the `E` fixed at that year's end (SC7).
 
@@ -420,22 +443,27 @@ pub fn state_room(world: &WorldState, config: &SimulationConfig, nation: i32) ->
 }
 #[test] fn service_never_exceeds_the_pledge_when_a_bond_is_sold() {
     // give_expected(0, 40_000); town shortfall far above the room; buyers funded through the journal.
-    // Run sell_state_bonds for 30 turns. After every turn in which state_debt(0) rose:
-    // assert!(state_service_due(world, config, 0, 0) <= pledge_cap(expected[0], 250));
-    // and assert that at least one sale happened.
+    // At least 20 buyers, some with offers so small that they take fewer than 1,040 coins each. In each of 30 turns run CreditSystem
+    // alone; right after every pass in which state_debt(0) rose: Σ over the rows, by hand, of service_year(face, 1040, weekly_accrual).0
+    // <= pledge_cap(expected[0], 250). Assert that a sale happened and that a row under 1,040 exists.
 }
 #[test] fn one_more_coin_would_not_fit() {
-    // give_expected(0, 40_000), add_state_bond(0, holder, 7_000): let r = state_room(0);
-    // state_service_due(.., 0, r) <= cap && state_service_due(.., 0, r + 1) > cap.
+    // give_expected(0, 40_000), add_state_bond(0, holder, 7_000): let r = state_room(0) for one new holder h;
+    // state_service_due(.., 0, &[(h, r)]) <= cap && state_service_due(.., 0, &[(h, r + 1)]) > cap.
 }
 #[test] fn the_schedule_matches_what_the_engine_charges() {
-    // one state row of 104_000, wallet funded far above need, spread 0 and then fiscal credit 500:
-    // d = state_service_due(.., 0, 0) before; run 52 turns; the Interest + BondRedeem paid to the holder == d.
+    // state rows of 104_000, 700, 30 and 1 pushed for the player (duplicate holdings are legal, and the player sells nothing), wallet funded
+    // far above need, spread 0 and then fiscal credit 500: d = state_service_due(.., 0, &[]) before turn 0; run 52 turns;
+    // the Interest + BondRedeem of turn_records paid to the player == d.
+}
+#[test] fn many_small_rows_cost_more_than_one_large_one() {
+    // 100 rows of 10 against one row of 1_000: state_service_due is 1_000 + the interest of each row by itself, and above the one row's;
+    // state_room is smaller for the nation with the 100 rows.
 }
 #[test] fn the_switch_at_zero_sells_nothing()     // credit.state_debt_permille 0, give_expected(0, 1_000_000): state_room(0) == 0
 #[test] fn the_year_end_ratio_is_service_over_pledge() {
     // set-up at week 51: give_expected so that E after the close is known (keep 1000 in this test's config), a bond of known face:
-    // year_end_debt_ratio[0] == debt_ratio(state_service_due(.., 0, 0), expected[0], 250), and it is in 1..=1000.
+    // year_end_debt_ratio[0] == debt_ratio(state_service_due(.., 0, &[]), expected[0], 250), and it is in 1..=1000.
     // No debt: 0. Debt and expected 0: 1000.
 }
 ```
@@ -453,7 +481,7 @@ Spec: A5, A6 (as SC4, SC5).
 
 **Files:**
 - Create: `agents/debt_service.rs`, `tests/fiscal_service.rs`
-- Modify: `agents/credit.rs` (`:37-47`: `overdue: i64`, version 2), `agents/bond_desk.rs` (`:321` `push_holding`: `overdue` 0), `agents/credit_system.rs` (`service_bonds` skips state rows; `state_behind` scratch and its live value at `:194` are read from `Credibility::behind_now`; `pay_bond_holder` `:338` takes the payer account and moves to a place both systems can call), `agents/banks.rs` (`debt_hold: Vec<bool>`, not saved; `spendable` `:250`), `agents/money_ledger.rs` (`:19`), `economy/fiscal_year.rs` (`:33`: `raw_state_excess`), `agents/mod.rs` (registration), `tests/build.rs` (`:138`: the list of state-changing systems)
+- Modify: `agents/credit.rs` (`:37-47`: `overdue: i64`, version 2), `agents/bond_desk.rs` (`:321` `push_holding`: `overdue` 0; `move_holding`; `raise_as` for a resale), `commands/bonds.rs` (`:248-251`) and `agents/private_banks/invest.rs` (`:67-72`) (no `face -= sold` of their own), `agents/state_projects.rs` (`:139-156` `start_next`, `finish`), `economy/metal_purchases.rs` (`:118` `need`), `simulation.rs` (`:285`: the check at load), `agents/credit_system.rs` (`state_service_due` on `face − overdue`; `service_bonds` skips state rows; `state_behind` scratch and its live value at `:194` are read from `Credibility::behind_now`; `pay_bond_holder` `:338` takes the payer account and moves to a place both systems can call), `agents/banks.rs` (`debt_hold: Vec<bool>`, not saved; `spendable` `:250`), `agents/money_ledger.rs` (`:19`), `economy/fiscal_year.rs` (`:33`: `raw_state_excess`), `agents/mod.rs` (registration), `tests/build.rs` (`:138`: the list of state-changing systems)
 
 **Interfaces:**
 - Consumes: `Fiscal` (Task 2), `state_service_due` (Task 4), `weekly_accrual` (`credit_system.rs:100`).
@@ -466,30 +494,55 @@ pub struct DebtServiceSystem;
 pub fn state_arrears(world: &WorldState, nation: i32) -> i64;
 
 // agents/banks.rs
-pub debt_hold: Vec<bool>,                 // per nation; set by the service step, rebuilt in on_loaded from Fiscal::arrears > 0
-pub fn spendable(&self, nation: usize) -> i64;   // 0 while debt_hold[nation]; else reserve.max(0)
+pub debt_hold: Vec<bool>,                 // per nation, not saved; set by the service step, filled in initialize and on_loaded from Fiscal::arrears > 0
+pub fn held(&self, nation: usize) -> bool;       // debt_hold.get(nation).copied().unwrap_or(false)
+pub fn spendable(&self, nation: usize) -> i64;   // 0 while held(nation); else reserve.max(0)
 
 // agents/money_ledger.rs
 pub fn raw_state_excess(world, nodes, banks, config, nation) -> i64;   // today's state_excess
-pub fn state_excess(world, nodes, banks, config, nation) -> i64;       // raw.min(0) while debt_hold[nation]; else raw
+pub fn state_excess(world, nodes, banks, config, nation) -> i64;       // raw.min(0) while held(nation); else raw
+
+// agents/bond_desk.rs
+impl BondTable {
+    /// Moves `face` of row `from` to `buyer` (its last row of the issuer, or a new one) with its part of the overdue principal:
+    /// overdue × face / face of the row, in i128, rounded up. Unpaid interest stays with the seller, as today.
+    pub(crate) fn move_holding(&mut self, from: usize, buyer: i32, face: i64, rows: &mut BTreeMap<i32, usize>);
+}
+
+// economy/fiscal.rs
+/// At load: every state row has 0 <= overdue <= face, every company row overdue 0, and Fiscal::arrears[n] == state_arrears(n).
+pub(crate) fn validate(world: &WorldState) -> Result<(), SimError>;
 ```
 
 The step, per nation, in nation order (this is the algorithm; the signature does not fix it):
 
 1. `debt_hold[n] = false`.
-2. For each state row of the nation, in row order: `interest += weekly_accrual(world, config, issuer, face + interest)`; `part = min(max(face / state_bond_weeks, 1), face − overdue)` (0 when `face − overdue` is 0); `overdue += part`. The row is owed `interest + overdue`.
-3. `available` = the fund + the wallet (not below 0). Each row's part = `share_shortfall(owed of the rows in row order, available)`: every row in full when there is enough, else in proportion to what each is owed this week, the left-over coins by the largest remainder, ties to the lower row. Pay each row its part, interest before principal, from these payers in order, each until it is empty: `Account::DebtFund(n)`; `Account::BankReserve(n)` down to its target (`raw_state_excess`, not below 0); `Account::BankReserve(n)` down to 0. Kinds as today: `Interest` and `BondRedeem`. What is paid on principal lowers `face` and `overdue` together. Add the amounts to `paid_from_fund`, `paid_from_excess`, `paid_under_target`. Call `bond_evidence::record(.., Change::Redemption, to_face)` as `service_bond` does (`credit_system.rs:301`).
+2. For each state row of the nation, in row order: `interest += weekly_accrual(world, config, issuer, face + interest)`; `part = min(max(face / state_bond_weeks, 1), face − overdue).max(0)`; `overdue += part`. The row is owed `interest + overdue`.
+3. `available` = the fund + the wallet (not below 0). Each row's part = `share_shortfall(owed of the rows in row order, available)`: every row in full when there is enough, else in proportion to what each is owed this week, the left-over coins by the largest remainder, ties to the lower row. Pay each row its part, interest before principal, from these payers in order, each until it is empty: `Account::DebtFund(n)`; `Account::BankReserve(n)` down to its target (`raw_state_excess`, not below 0); `Account::BankReserve(n)` down to 0. Kinds as today: `Interest` and `BondRedeem`. What is paid on principal lowers `face` and `overdue` together. Add the amounts to `paid_from_fund`, `paid_from_excess`, `paid_under_target`. Call `bond_evidence::record(.., Change::Redemption, to_face)` as `service_bond` does (`credit_system.rs:301`), and raise `CreditStats::bonds_paid` as it does (`:290`).
 4. `behind_weeks` of a row is 0 when it was paid in full, else + 1. A row with `face`, `interest` and `overdue` all 0 is removed.
 5. `Fiscal::arrears[n] = state_arrears(n)`; `Credibility::behind_now[n] = (arrears > 0)`; `debt_hold[n] = arrears > 0`.
 
 `on_loaded` sets `debt_hold` from `Fiscal::arrears`. The snapshot of the year's end reads `raw_state_excess` (V0 measures the wallet as it is). Not held, because they are other parties' money passing through: `tax/allotment.rs:256` (into the hold), `tax/weekly.rs:669`, `:695` (refunds), the seizure surpluses (`bank_seizure.rs:227-300`, `:584`, `commands/licenses.rs:331`). These sites do not read `spendable` or `state_excess` today and are not changed.
 
+**The hold reaches every spender.** Two sites read the raw wallet today and are changed:
+
+- **State projects** (`agents/state_projects.rs`). `start_next` tests `bank.spendable(n) < cost` in place of `bank.reserve[n]`. `finish` leaves a farmland or mine project whose `done_turn` has come in the list while its nation is held: opening it costs a family's stake and the facility's starting cash (`open_facility`). It opens in the first Finance phase after the hold ends. Roads and harbours cost nothing at the end and finish as today.
+- **Metal** (`economy/metal_purchases.rs:118` `need`). While `held(nation)` it returns 0 for `gap_value`, `spendable`, `excess` and `floor`. That stops the pre-emption, the crown's shares of the mines, the bids on the market and the court's purchases, which all read `need`. Otherwise it is unchanged.
+
+Already gated by `state_excess`: subsidies and aid, `state_spending`, the planning of projects, policy loans, the treasury's share purchases. Already gated by `spendable`: roads, defence, the refill of the international bank, the scripted coupon. `Account::spendable(BankReserve)` (`stats/account.rs:189`) keeps reading the raw balance: it answers what the account can pay, not what the state may spend.
+
+**A resale moves overdue principal with the face.** Today the buyer's row grows in `raise_as` and the two callers lower the seller's `face` afterwards. In a resale `raise_as` instead calls `move_holding` once per buyer with what that buyer paid, from the seller's row (the row the caller reads today: the first of the player, the last of a bank or fund). After each call `0 <= overdue <= face` holds on both rows, a full sale moves all of it, and Σ `overdue` and Σ `interest` of the nation do not change, so `Fiscal::arrears` stays right between two services.
+
+**Schedule.** `state_service_due` now runs each row's schedule on `face − overdue` and adds `Fiscal::arrears` once: overdue principal is in the arrears, not in both. A week's interest on the arrears themselves is not in the figure; the room is 0 then anyway.
+
+**Save.** `agents.bonds` is version 2 and `reads_version` accepts 2 only (it accepts every version by default, `world/mod.rs:53`; pattern `securities.rs:63`). The macro's `since` form is not used: it would fill `overdue` with 0 for an old save. `native_table!` checks only the lengths of columns, so `fiscal::validate` runs in the load beside `validate_secured_bills` (`simulation.rs:285`), before `notify_loaded`. `debt_hold` stays in the derived `PartialEq` of `BankState`: `initialize` and `on_loaded` both fill it to the nation count, so a loaded world equals the saved one.
+
 - [ ] **Step 1: Write the failing tests** (`tests/fiscal_service.rs`)
 
 ```rust
 #[test] fn service_is_the_first_payment_of_the_week() {
-    // a nation with a bond and a wallet above target: in the turn's journal the first record whose payer is
-    // BankReserve(0) or DebtFund(0) has kind Interest or BondRedeem.
+    // the first payment by a system after the Commands phase. A nation with a bond and a wallet above target, no command queued:
+    // in turn_records the first record whose payer is BankReserve(0) or DebtFund(0) has kind Interest or BondRedeem.
 }
 #[test] fn service_draws_the_fund_before_the_wallet() {
     // fund set to 10 by a journal transfer from the wallet, a row owed 25 this week: the holder gets 25;
@@ -509,10 +562,36 @@ The step, per nation, in nation order (this is the algorithm; the signature does
     // After every DebtServiceSystem step: if Fiscal::arrears[n] > 0 then fund_of(n) == 0 && wallet_of(n) == 0.
 }
 #[test] fn a_behind_state_spends_nothing() {
-    // same world. Over every turn that began with arrears[n] > 0: every journal record whose payer is BankReserve(n)
-    // has kind Interest or BondRedeem, or is one of the pass-through moves (CompanyTaxRefund; Transfer to a CompanyTaxHold
-    // or back to the owner of a seized good). Assert that the set of such turns is not empty.
+    // same world. Over every turn that began with arrears[n] > 0: every record of turn_records whose payer is BankReserve(n),
+    // from the service step on, is one of these and no other:
+    //   Interest, BondRedeem: to a holder;
+    //   CompanyTaxRefund; Transfer to a CompanyTaxHold;
+    //   Transfer to the former owner of a seized good (Player, the vault or custody that keeps the player's deposit, or a Group);
+    //   MarketCommission, StorageFee: the charges on the nation's own sale, taken from its proceeds;
+    //   InternalFunding to DebtFund(n) (the pledge, Task 6) and to CrownPurse(n) (treasure returned, Task 7b).
+    // Only turns whose service left arrears count. Assert that they are not none and that one of them closes a quarter.
 }
+#[test] fn a_behind_state_starts_no_project() {
+    // a reserved project, arrears > 0 after the service step, then pay_tax(0, twice the project's cost) in the same week: StateProjectSystem alone
+    // posts no record from the wallet and done_turn stays −1. The same world without arrears starts it.
+}
+#[test] fn a_finished_project_waits_while_the_state_is_behind() {
+    // a mine project whose done_turn has come, wallet refilled, held: no facility and no family is added, no Subsidy record, the project stays;
+    // the hold lifted: the next pass opens it with its full starting cash.
+}
+#[test] fn a_behind_state_buys_no_metal() {
+    // bullion under its target, metal on the shelf under the bid price and a mine with output, wallet refilled after the service, held:
+    // no MetalPurchase record through the production job and none through the market bid, crown_shares is all 0. Without arrears: both happen.
+}
+#[test] fn overdue_moves_with_the_face_sold() {
+    // a player row of 1_000 with overdue 7 and interest 3. Through SellBond, partial to three buyers and then the rest: Σ overdue == 7 and Σ interest == 3
+    // after each, 0 <= overdue <= face on every row, Fiscal::arrears == state_arrears; after the full sale the seller's face and overdue are 0.
+    // The same through sell_holdings for a bank short of cash.
+}
+#[test] fn overdue_principal_is_counted_once() {
+    // one row of 104_000 with overdue 300 and interest 40, arrears set to match: state_service_due(.., 0, &[]) == 340 + service_year(103_700, 1040, accrual).0
+}
+#[test] fn a_save_with_bad_overdue_is_refused()   // overdue −1, overdue == face + 1, overdue 1 on a company row, Fiscal::arrears off by 1: each refused; the unspoiled save loads
 #[test] fn holders_share_a_shortfall_in_proportion() {
     // three holders with rows of 60_000, 30_000 and 10_000; the wallet holds half of what the three are owed this week, fund 0, crown 0:
     // what each holder received == share_shortfall(&[owed0, owed1, owed2], wallet) in row order; wallet_of(0) == 0 after;
@@ -535,7 +614,7 @@ The step, per nation, in nation order (this is the algorithm; the signature does
 ```
 
 - [ ] **Step 2:** Run; expected: do not compile, then fail.
-- [ ] **Step 3:** Implement. Search the sites that pay from the wallet for an assertion that the amount paid equals an amount computed before (`assert_eq!(paid,` near a `BankReserve` payer); each such site must compute its amount from `spendable` or `state_excess`, which the hold already makes 0. List what was found in the report.
+- [ ] **Step 3:** Implement. Search the sites that pay from the wallet for an assertion that the amount paid equals an amount computed before (`assert_eq!(paid,` near a `BankReserve` payer). Search as well every read of `reserve[` and `bank_reserve[` that decides on a payment: each must take its amount from `spendable` or `state_excess`, or be on the list of moves that are not held. List what was found in the report; a spender that is on neither list goes to the Planner.
 - [ ] **Step 4:** Repair the tests the table below gives to Task 5. Run the tests of Step 1 and `-E 'test(/^(systems_credit|credibility\w*|private_banks\w*|build|save_load_run|old_save)::/)'`. Expected: pass.
 - [ ] **Step 5:** Commit.
 
@@ -553,9 +632,9 @@ Spec: A4 (as SC2, SC9).
 - Consumes: `pledge_part` (Task 1); `week_net_tax`, `close_week` (Task 3); `state_service_due` (Task 4).
 - Produces: `close_week`, after the receipts and before `E` is fixed, per nation:
 
-1. `target = state_service_due(world, config, n, 0)` when the nation has a state row, else 0.
+1. `target = state_service_due(world, config, n, &[])` when the nation has a state row, else 0.
 2. `(coins, pending, remainder) = pledge_part(pending[n], net[n], pledge, remainder[n], target − fund[n])`.
-3. `transfer(BankReserve(n) → DebtFund(n), coins, InternalFunding)`. What the wallet could not pay stays in `pending` (add the unpaid part back: `pending += unpaid × 1000 / pledge`, 0 when the pledge is 0), so no pledged coin is lost.
+3. `transfer(BankReserve(n) → DebtFund(n), coins, InternalFunding)`. What the wallet could not pay stays in `pending` (add the unpaid part back: `pending += unpaid × 1000 / pledge`, multiplied in `i128`, 0 when the pledge is 0), so no pledged coin is lost.
 4. If `fund[n] > target`: `transfer(DebtFund(n) → BankReserve(n), fund[n] − target, InternalFunding)`.
 
 The transfer in step 3 is made through the journal function directly, not through `spendable`: the hold does not stop the pledge.
@@ -573,7 +652,7 @@ The transfer in step 3 is made through the journal function directly, not throug
     // the fund rose by 250 at the close and the wallet by 750.
 }
 #[test] fn the_fund_stops_at_a_years_service() {
-    // pay_tax far above the need for several weeks: every close fund_of(0) <= state_service_due(.., 0, 0);
+    // pay_tax far above the need for several weeks: every close fund_of(0) <= state_service_due(.., 0, &[]);
     // at the last, equality.
 }
 #[test] fn a_refund_week_pledges_nothing() {
@@ -582,7 +661,7 @@ The transfer in step 3 is made through the journal function directly, not throug
 }
 #[test] fn coins_are_conserved_through_the_fund() {
     // free data seed 1 with state bonds on and give_expected for every nation, 104 turns: assert_conserved every turn,
-    // and Σ over the run of (credits of DebtFund − debits of DebtFund) in the journal == fund_of(n) for every nation.
+    // and Σ over the run of (credits of DebtFund − debits of DebtFund) in turn_records, quarter-end turns included, == fund_of(n) for every nation.
 }
 #[test] fn two_runs_are_equal()                    // the same world built twice, 104 turns: equal world hash every turn
 #[test] fn a_run_is_the_same_after_a_load()        // save at turn 30 and at turn 60 (one with a fund > 0): the loaded run matches the unsaved run to turn 104
@@ -590,16 +669,16 @@ The transfer in step 3 is made through the journal function directly, not throug
 
 - [ ] **Step 2:** Run; expected: fail.
 - [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Add to `tests/money_long.rs`, every turn, for every nation: `fund >= 0`; `arrears == state_arrears`; `arrears > 0 ⇒ debt_hold`; and after every sale `state_service_due <= pledge_cap`. Do not run the long file (it runs at the join). Show once that the new assertion on arrears fails when step 5 of Task 5 is commented out, and say so in the report.
+- [ ] **Step 4:** Add to `tests/money_long.rs`, every turn, for every nation: `fund >= 0`; `arrears == state_arrears`; `arrears > 0 ⇒ debt_hold`; `0 <= overdue <= face` on every state row. The bound on a sale is the `debug_assert!` of Task 4. Do not run the long file (it runs at the join). Show once that the new assertion on arrears fails when step 5 of Task 5 is commented out, and say so in the report.
 - [ ] **Step 5:** Run the tests of Step 1 and the package gate. Commit.
 
-### Task 7: The crown purse
+### Task 7a: Crown income and the grant
 
-**Goal:** The mint's profit and what the crown's assets earn go into the crown's own purse; the purse pays the court's costs, fills a wallet that is under its target by a recorded grant, and keeps the rest.
+**Goal:** The mint's profit and what the crown's assets earn go into the crown's own purse; the purse fills a wallet that is under its target by a recorded grant and keeps the rest. Task 7b adds what the court buys and sells.
 
-Spec: section 8 first bullet, sections 8a and 8b **[User 12-23]**; SC8, SC10. **Lead's calls, to be corrected by the user if wrong:** the rule of the grant (in force until the rules of character exist), the arrears in it, the court's budget, and the return of coins from treasure sold. Nothing in this task waits.
+Spec: section 8 first bullet, sections 8a and 8b **[User 12-23]**; SC8. **Lead's calls, to be corrected by the user if wrong:** the rule of the grant (in force until the rules of character exist), the arrears in it and, in Task 7b, the court's budget and the return of coins from treasure sold. Nothing in the two tasks waits.
 
-**How it is today (read at `84f805ab`):**
+**How it is today (read at `84f805ab`; for Tasks 7a and 7b):**
 
 - **New coins enter the wallet whole, once a year.** `coinage_system::mint` (`economy/coinage_system.rs:30-52`) posts `Mint`, `Genesis` → `BankReserve(n)`, for all coins struck. The metal's seller gets no new coin: he was paid earlier, in coins that already existed, from the wallet (`MetalPurchase`, `agents/production/job/output.rs:205`, `economy/metal_purchases.rs:530`).
 - **"The mint's profit" is `Coinage::mint_gain[n]`** (`economy/coinage.rs:343`, 4m Y2): the coins struck less what their metal cost at its average. One mint a year; the figure is cleared as the new year's first week opens (`metal_purchases.rs:211`), before the mint. It can be negative.
@@ -609,11 +688,11 @@ Spec: section 8 first bullet, sections 8a and 8b **[User 12-23]**; SC8, SC10. **
 - **The court's costs.** One is paid from the wallet: the crown's jewellery and plate, W2a (`economy/treasure_demand.rs:22` `crown_purchases`, payer by `treasure.rs:164`). Nothing else the state buys is for the court (arms, roads, projects, subsidies, metal, wages are the state's). The royal house's household costs are paid from `Account::Noble` of the nation's node, its own share of income and company tax (`agents/nobles.rs:61`, `:182`); that is tax money, so it stays apart from the purse and is not touched. No new cost is added.
 
 **Files:**
-- Modify: `economy/sovereign_sales.rs` (`nation_sale_paid`, `SovereignPurses::paid`, `SovereignSalesSystem`) with its callers `economy/settlement/charges.rs:93`, `agents/merchants/flow_requests.rs:357`, `agents/merchants/flow_job.rs:350`, `agents/purses_systems.rs:237`, `agents/production/job/purchase.rs:234`; `economy/coinage_system.rs` (`:30-52`), `agents/production/upkeep.rs` (`:340-352`), `agents/private_banks/shares.rs` (`:379`, for `Dividend` only; other kinds to the treasury stay wallet money), `agents/private_banks/lender.rs` (`:373`, the `Interest` leg), `economy/treasure_demand.rs` (`crown_purchases`, `buy`), `economy/fiscal.rs` (`close_week`, `receipt_class`), `stats/journal.rs` (`TransferKind::CrownGrant`), `stats/save.rs` (`wire_enum!(TransferKind)`: 47), `stats/cash_tables.rs` (`LINES`: `(CrownGrant, "왕실 교부금", Adjustment)`)
+- Modify: `economy/coinage_system.rs` (`:30-52`), `agents/production/upkeep.rs` (`:340-352`), `agents/private_banks/shares.rs` (`:379`, for `Dividend` only; other kinds to the treasury stay wallet money), `agents/private_banks/lender.rs` (`:373`, the `Interest` leg), `economy/fiscal.rs` (`close_week`, `receipt_class`), `stats/journal.rs` (`TransferKind::CrownGrant`), `stats/save.rs` (`wire_enum!(TransferKind)`: 47), `stats/cash_tables.rs` (`LINES`: `(CrownGrant, "왕실 교부금", Adjustment)`)
 - Test: `tests/fiscal_service.rs`, `tests/fiscal_state.rs`
 
 **Interfaces:**
-- Consumes: `Account::CrownPurse`, `Fiscal::crown`, `crown_received`, `crown_granted`, `crown_spent` (Task 2); `close_week` (Tasks 3, 6); `raw_state_excess` (Task 5).
+- Consumes: `Account::CrownPurse`, `Fiscal::crown`, `crown_received`, `crown_granted` (Task 2); `week_receipts`, `close_week` (Tasks 3, 6); `raw_state_excess` (Task 5).
 - Produces:
 
 ```rust
@@ -626,12 +705,6 @@ impl LenderId { pub fn interest_account(self) -> Account; }   // a private bank:
 // economy/fiscal.rs
 /// 8a, 8b, lead's calls: gives the wallet what it is short of its target plus the arrears, as far as the purse reaches. Returns the coins.
 pub(crate) fn grant_from_purse(ctx: &mut SimContext, nation: i32) -> i64;
-/// 8b: moves `treasure_due` of every nation from the wallet to the purse, as far as the wallet reaches; the rest stays due.
-pub(crate) fn return_treasure_takings(world: &mut WorldState);
-
-// economy/sovereign_sales.rs: both now name the good
-pub fn nation_sale_paid(world: &mut WorldState, nation: usize, good: i32, coins: i64);
-pub fn paid(&mut self, seller: Account, good: i32, coins: i64);        // SovereignPurses
 ```
 
 The rules:
@@ -639,11 +712,9 @@ The rules:
 1. **Mint.** `mint` reads `mint_gain[n]` before and after `strike`; `gain = (after − before).max(0)`. Two `Mint` transfers from `Genesis`: `coins − gain` to `BankReserve(n)`, `gain` to `CrownPurse(n)`; a part of 0 makes no record. A loss is the wallet's, which paid for the metal. The extra pieces of a remint (4c D3, not built yet) are no part of this: they answer an emergency and stay wallet money as the 4c plan has them.
 2. **Dividends.** `pass_on_dividends` pays a state enterprise's part to `CrownPurse(n)` where `state_account` gives `BankReserve(n)`; outside a nation it stays `InternationalReserve`. The postal bank's dividend to the treasury goes to `CrownPurse`.
 3. **Interest.** `take_repayment` pays interest to `lender.interest_account()`; principal goes back to `capital_account()`. Losses stay the wallet's.
-4. **The court.** `crown_purchases` keeps its two conditions (not suspended, bullion target met) and gains one: `raw_state_excess >= 0`, the state comes first. Budget = `permille_of(crown[n], treasure.crown_permille)` (SC10). In `buy` the lots are quoted for the **wallet** account, which owns the nation's own lots, so the crown never buys what its nation offers; the payer in the `GoodsRecord` is `CrownPurse(n)`. The pieces go into the crown's stock as today. `crown_spent[n]` grows by what was paid.
-5. **The grant.** In `close_week`, per nation, after the pledge (Task 6) and before `E` and the year-end snapshot: `short = (arrears[n] − raw_state_excess).max(0)`, which is the shortfall to the target when nothing is in arrears; `transfer(CrownPurse(n) → BankReserve(n), min(short, crown[n]), CrownGrant)`; nothing is posted for 0. Added to `crown_granted[n]`. The snapshot of week 51 so sees the wallet with the grant in it.
-6. **Class.** `receipt_class(CrownGrant)` = `Crown`: not tax, so not in `E`, the pledge or the room. The set classed `Crown` in `every_kind_has_a_decided_class` gains it.
-7. **Treasure sold.** The nation's metal lots and the court's pieces stand on the shelf under one owner, `BankReserve(n)`, and are told apart by the good. Buyers pay the wallet as today, in every posting path; no lot changes its owner and no job gets a new cash slot. `nation_sale_paid` adds the coins received to `sale_proceeds` as today and, when `is_piece(good)`, also to `treasure_due[n]`. `return_treasure_takings` then posts `BankReserve(n)` → `CrownPurse(n)`, `InternalFunding`: in `SovereignSalesSystem`, as the last act of Markets and of Cleanup, so before the state spends in Finance, and in `close_week` before the grant. Raw solith and argen are no pieces: their coins stay in the wallet. Without `Fiscal` it does nothing.
-8. **Figures.** `close_week` adds the week's credits of `CrownPurse(n)`, returned treasure included, to `crown_received[n]`.
+4. **The grant.** In `close_week`, per nation, after the pledge (Task 6) and before `E` and the year-end snapshot: `short = (arrears[n] − raw_state_excess).max(0)`, which is the shortfall to the target when nothing is in arrears; `transfer(CrownPurse(n) → BankReserve(n), min(short, crown[n]), CrownGrant)`; nothing is posted for 0. Added to `crown_granted[n]`. The snapshot of week 51 so sees the wallet with the grant in it.
+5. **Class.** `receipt_class(CrownGrant)` = `Crown`: not tax, so not in `E`, the pledge or the room. The set classed `Crown` in `every_kind_has_a_decided_class` gains it.
+6. **Figures.** `close_week` adds `week_receipts(world).crown`, the credits of `CrownPurse(n)` of this turn, to `crown_received[n]`.
 
 A grant is wallet money once given: the next week's service takes it in A5's order, and a nation behind spends none of it (the hold).
 
@@ -657,7 +728,7 @@ A grant is wallet money once given: the next week's service takes it in A5's ord
 #[test] fn a_loss_at_the_mint_leaves_the_purse_alone()   // cost above par: mint_gain < 0, all coins to the wallet, no Mint record to CrownPurse
 #[test] fn the_crowns_assets_pay_the_purse() {
     // one dividend of a state enterprise and one repayment to the national bank: Dividend and Interest have payee CrownPurse(n), Repay has BankReserve(n);
-    // then free data, 104 turns: no Dividend or Interest record has a BankReserve payee, and no Tax-class record a CrownPurse payee
+    // then free data, 104 turns: in turn_records no Dividend or Interest has a BankReserve payee, and no Tax-class record a CrownPurse payee
 }
 #[test] fn the_purse_gives_what_the_wallet_is_short() {
     // wallet at target − 500 at the close. Purse 800: one CrownGrant of 500, purse 300, raw_state_excess == 0.
@@ -667,32 +738,75 @@ A grant is wallet money once given: the next week's service takes it in A5's ord
     // arrears 300 after the service, wallet at target − 500 at the close. Purse 2_000: one CrownGrant of 800; the next service pays all that is owed
     // and arrears == 0. Purse 600: one CrownGrant of 600, purse 0. So after every close: arrears > 0 and crown > 0 imply raw_state_excess >= arrears.
 }
-#[test] fn coins_from_treasure_return_and_coins_from_metal_stay() {
-    // the nation offers one piece at 100 and one unit of raw argen at 80; both are sold in one week, once through the market sale and once through a facility's
-    // input purchase or a merchant's flow job: the purse rose by the piece's net proceeds, treasure_due == 0, the argen's stayed in the wallet;
-    // sale_proceeds rose by both. With the wallet emptied before the return: the unpaid part stays in treasure_due, is saved, and is paid at the next return.
-}
 #[test] fn a_full_wallet_receives_nothing()              // arrears 0, raw_state_excess >= 0, purse 800: no CrownGrant record, purse still 800
 #[test] fn the_grant_never_counts_in_e() {
     // two worlds, same seed; in one the purse holds coins and the wallet is under target, so CrownGrant > 0 (asserted):
     // week_net_tax of that week, receipts_year and pending are equal in both; expected == expected_receipts(E0, R, 500) at the year's end with R from tax records only
 }
 #[test] fn a_grant_serves_the_debt_next_week()           // a behind nation with a purse: grant at the close, next week paid_from_excess + paid_under_target rises by it, and no other payment leaves the wallet first
-#[test] fn the_court_is_paid_from_the_purse() {
-    // at the bullion target, purse 2_000, a piece of a noble at 100: Purchase with payer CrownPurse(n), wallet unchanged, crown_spent == 100;
-    // the nation's own piece on the same shelf is not bought; with the wallet one coin under target nothing is bought
-}
 #[test] fn coins_are_conserved_across_purse_wallet_and_fund() {
-    // free data, seed 1, state bonds on, 104 turns: assert_conserved every turn, and for every nation the journal's credits − debits
+    // free data, seed 1, state bonds on, 104 turns: assert_conserved every turn, and for every nation Σ credits − debits in turn_records, quarter-end turns included,
     // of CrownPurse == crown[n], of DebtFund == fund[n]
 }
 #[test] fn the_purse_is_saved_and_loaded()               // save in a week with crown > 0 and a CrownGrant in the journal: assert_saved_and_loaded; the next 5 turns equal the unsaved run
 ```
 
 - [ ] **Step 2:** Run; expected: do not compile, then fail.
-- [ ] **Step 3:** Implement. Search every reader of `GoodsRecord::buyer` that matches `BankReserve` and give `CrownPurse` its arm where the record can now carry it; list them in the report. Tests of Tasks 5 and 6 that assert an exact wallet balance across a close first assert `Fiscal::crown == 0`. Repair the tests the table below gives to Task 7.
-- [ ] **Step 4:** Run the tests of Step 1 and `-E 'test(/^(coinage\w*|metals\w*|private_banks\w*|bank_commands|consignment_bills|coin_conservation)::/) | test(/identity_tests/)'`. Expected: pass.
+- [ ] **Step 3:** Implement. Tests of Tasks 5 and 6 that assert an exact wallet balance across a close first assert `Fiscal::crown == 0`. Repair the tests the table below gives to Task 7a.
+- [ ] **Step 4:** Run the tests of Step 1 and `-E 'test(/^(coinage\w*|private_banks\w*|bank_commands|consignment_bills|coin_conservation)::/) | test(/identity_tests/)'`. Expected: pass.
 - [ ] **Step 5:** Report, as information and with no assertion on it, the purse and the wallet of each nation over the path at the end of years 1 and 2 of the 104-turn run. Commit.
+
+### Task 7b: What the court buys and sells
+
+**Goal:** The court's pieces are paid from the purse, and coins from the court's treasure sold return to it.
+
+Spec: sections 8a and 8b; SC10. How it is today: the head of Task 7a.
+
+**Files:**
+- Modify: `economy/sovereign_sales.rs` (`nation_sale_paid`, `SovereignPurses::paid`, `SovereignSalesSystem`) with its callers `economy/settlement/charges.rs:93`, `agents/merchants/flow_requests.rs:357`, `agents/merchants/flow_job.rs:350`, `agents/purses_systems.rs:237`, `agents/production/job/purchase.rs:234`; `economy/treasure_demand.rs` (`crown_purchases`, `buy`), `economy/fiscal.rs` (`close_week`)
+- Test: `tests/fiscal_service.rs`
+
+**Interfaces:**
+- Consumes: `Fiscal::crown_spent`, `treasure_due` (Task 2); `raw_state_excess`, `BankState::held` (Task 5); `grant_from_purse` (Task 7a).
+- Produces:
+
+```rust
+// economy/fiscal.rs
+/// 8b: moves `treasure_due` of every nation from the wallet to the purse, as far as the wallet reaches; the rest stays due.
+pub(crate) fn return_treasure_takings(world: &mut WorldState);
+
+// economy/sovereign_sales.rs: both now name the good
+pub fn nation_sale_paid(world: &mut WorldState, nation: usize, good: i32, coins: i64);
+pub fn paid(&mut self, seller: Account, good: i32, coins: i64);        // SovereignPurses
+```
+
+The rules:
+
+1. **The court.** `crown_purchases` keeps its two conditions (not suspended, bullion target met) and gains two: `!held(n)` and `raw_state_excess >= 0`, the state comes first. A wallet refilled during the week can be above its target while arrears stand; the purse then keeps its coins for the grant. Budget = `permille_of(crown[n], treasure.crown_permille)` (SC10). In `buy` the lots are quoted for the **wallet** account, which owns the nation's own lots, so the crown never buys what its nation offers; the payer in the `GoodsRecord` is `CrownPurse(n)`. The pieces go into the crown's stock as today. `crown_spent[n]` grows by what was paid.
+2. **Treasure sold.** The nation's metal lots and the court's pieces stand on the shelf under one owner, `BankReserve(n)`, and are told apart by the good. Buyers pay the wallet as today, in every posting path; no lot changes its owner and no job gets a new cash slot. `nation_sale_paid` adds the coins received to `sale_proceeds` as today and, when `is_piece(good)`, also to `treasure_due[n]`. `return_treasure_takings` then posts `BankReserve(n)` → `CrownPurse(n)`, `InternalFunding`: in `SovereignSalesSystem`, as the last act of Markets and of Cleanup, so before the state spends in Finance, and as the first act of `close_week`, before `week_receipts` is read, so `crown_received` takes it in. Raw solith and argen are no pieces: their coins stay in the wallet. Without `Fiscal` it does nothing.
+
+- [ ] **Step 1: Write the failing tests**
+
+```rust
+#[test] fn coins_from_treasure_return_and_coins_from_metal_stay() {
+    // the nation offers one piece at 100 and one unit of raw argen at 80; both are sold in one week, once through the market sale and once through a facility's
+    // input purchase or a merchant's flow job: the purse rose by the piece's net proceeds, treasure_due == 0, the argen's stayed in the wallet;
+    // sale_proceeds rose by both. With the wallet emptied before the return: the unpaid part stays in treasure_due, is saved, and is paid at the next return.
+}
+#[test] fn the_court_is_paid_from_the_purse() {
+    // at the bullion target, purse 2_000, a piece of a noble at 100: Purchase with payer CrownPurse(n), wallet unchanged, crown_spent == 100;
+    // the nation's own piece on the same shelf is not bought; with the wallet one coin under target nothing is bought
+}
+#[test] fn the_court_buys_nothing_while_the_nation_is_behind() {
+    // arrears > 0 after the service, then pay_tax lifts the wallet above its target in the same week (raw_state_excess >= 0 asserted), bullion target met,
+    // purse 2_000, a piece on offer: no Purchase with payer CrownPurse(n), crown_spent == 0. The same world without arrears buys it.
+}
+```
+
+- [ ] **Step 2:** Run; expected: do not compile, then fail.
+- [ ] **Step 3:** Implement. Search every reader of `GoodsRecord::buyer` that matches `BankReserve` and give `CrownPurse` its arm where the record can now carry it; list them in the report. Repair the tests the table below gives to Task 7b.
+- [ ] **Step 4:** Run the tests of Step 1, those of Task 7a again, and `-E 'test(/^(coinage\w*|metals\w*|requests_aggregate|coin_conservation)::/) | test(/sovereign/) | test(/identity_tests/)'`. Expected: pass.
+- [ ] **Step 5:** Commit.
 
 ### Task 8: The published figures and the view
 
@@ -715,7 +829,7 @@ pub struct FiscalYear {
     pub year: i32,                 // the year the figures were fixed for; −1 before the first publication
     pub expected: i64,             // E
     pub receipts: i64,             // tax received in the year just ended (the first 13 weeks at the first publication)
-    pub service_due: i64,          // state_service_due(.., 0): arrears and the coming 52 weeks
+    pub service_due: i64,          // state_service_due(.., &[]): arrears and the coming 52 weeks
     pub pledge_cap: i64,
     pub fund: i64,
     pub tax_cover: Option<i64>,    // permille; None without debt
@@ -733,19 +847,19 @@ pub struct NationFiscal { pub nation: i32, pub published: FiscalYear, pub fund_n
 pub fn fiscal(ctx: &SimContext) -> FiscalView;
 ```
 
-`close_week` fixes `published[n]` at the close of turn 12 and of every week 51, after `E`, then clears the six yearly counters. `tax_cover` and `debt_ratio` come from `fiscal_math` with the same `service_due`, `expected` and pledge, so `debt_ratio × tax_cover ≤ 1_000_000` whenever both are shown.
+`close_week` fixes `published[n]` at the close of turn 12 and of every week 51, after `E`. The six yearly counters are cleared at the close of week 51 only, not at turn 12, so the first year-end figures cover the whole of year 0. `tax_cover` and `debt_ratio` come from `fiscal_math` with the same `service_due`, `expected` and pledge, so `debt_ratio × tax_cover ≤ 1_000_000` whenever both are shown.
 
 - [ ] **Step 1: Write the failing tests** (`tests/fiscal_views.rs`)
 
 ```rust
 #[test] fn a_nation_without_debt_shows_no_tax_cover()  // published.tax_cover == None, service_due == 0, debt_ratio == 0
 #[test] fn the_view_shows_what_the_state_uses() {      // after a year's close, with a bond: published.expected == Fiscal::expected;
-    // published.room == state_room(..); published.service_due == state_service_due(.., 0);
+    // published.room == state_room(..) for one new holder, what BuyBond admits; published.service_due == state_service_due(.., &[]);
     // published.tax_cover == tax_cover(service_due, expected, 250); published.fund == fund_of(n)
 }
 #[test] fn the_figures_do_not_move_inside_a_year()     // turns of weeks 1..50: `published` unchanged; fund_now follows the account
-#[test] fn the_sources_of_service_sum_to_what_was_paid() { // a year with service: paid_from_fund + paid_from_excess + paid_under_target
-    // == Σ Interest + BondRedeem records of that year paid to holders of the nation's bonds
+#[test] fn the_sources_of_service_sum_to_what_was_paid() { // year 0 and year 1, both with service: paid_from_fund + paid_from_excess + paid_under_target
+    // == Σ Interest + BondRedeem of turn_records over that year paid to holders of the nation's bonds
 }
 #[test] fn closed_figures_survive_a_save()             // as coinage_views.rs:46
 #[test] fn the_fiscal_view_round_trips()               // serde, in views_of_a_running_world_round_trip
@@ -760,7 +874,7 @@ pub fn fiscal(ctx: &SimContext) -> FiscalView;
 
 - [ ] **Step 1:** Run the package gate (execution file, section 1) with `fiscal\w*` added to the filter. Every failure is either in the table below and repaired, or on the known list of `Docs/superpowers/testing.md`, or a blocker.
 - [ ] **Step 2:** Write `.superpowers/sdd/plan4c/task-C1b-report.md`: commits, gate output, every repaired test with its old and new assertion, the answers of Task 0, what Step 3 of Task 5 found, and the fixtures that will differ at M3 (`fixtures/build/systems.json` gains `agents.debt_service`; `fixtures/runs/*`; `fixtures/data/config_*.json` gain the two keys; turn-0 keys gain `economy.fiscal`). No fixture is re-recorded here.
-- [ ] **Step 3 (Planner, not the builder):** Edit `2026-12-13-finance-4c-credibility.md` and its Korean copy: the order line of the Global Constraints (SC5); the line "State bond rules change only by spec T1 and X3" (now also this amendment); Task 1A's "read last week's `behind_now`"; Task 2A (the bill is paid after debt service, its bond sale uses `state_room` of this plan and `raw_state_excess`, account tags); Task 3's D1 wording (SC6); Task 6's figures (the engine's `FiscalView` exists; its web type and sample are added there, in C4). Add package C1b to section 4 of the execution file.
+- [ ] **Step 3 (Planner, not the builder):** Edit `2026-12-13-finance-4c-credibility.md` and its Korean copy: the order line of the Global Constraints (SC5); the line "State bond rules change only by spec T1 and X3" (now also this amendment); Task 1A's "read last week's `behind_now`"; Task 2A (A8's test, which this package cannot run: the emergency bill sells no bond beyond `state_room`; the bill is paid after debt service, its bond sale uses `state_room` of this plan and `raw_state_excess`, account tags); Task 3's D1 wording (SC6); Task 6's figures (the engine's `FiscalView` exists; its web type and sample are added there, in C4). Add package C1b to section 4 of the execution file.
 
 ---
 
@@ -778,7 +892,8 @@ Found by reading; a full run of the default suite at the join may find more, and
 | `tests/systems_credit.rs:117` `state_bonds_pay_interest_and_a_part_and_stop_while_the_state_is_behind` | With the wallet at 0 the row now also gains `overdue` | Old assertions kept (face stays 9,000, interest > 0, no new bond; the fund is 0 so the wallet still pays in the first half). Added: `overdue` > 0 and `Fiscal::arrears == interest + overdue` | 5 |
 | `tests/credibility_custody.rs:273` `arrears_drain_custody_at_the_flight_pace`, `:285` `arrears_lower_the_years_figure` | They set `behind_now` by hand; the service step now writes it at the week's start | The nation is put behind for real: `add_state_bond` with a large face and `drain_wallet` each week; the test first asserts `behind_now == 1` after the service step, then its old assertions | 5 |
 | `tests/credibility_state.rs:356`, `:369` (missed payment, copy at the year's end) | `:369` relies on a bond of 1e12 making the nation behind: still true. `:356` sets `behind_at_year_end` by hand after the snapshot: still read | Run them; change only if they fail, by the rule of the row above | 5 |
-| `tests/common/credibility.rs:115` `served_interest`, `:139` `state_interest_to_player` | They count `Interest` whose payer is `BankReserve(!issuer)` | Count payers `BankReserve` and `DebtFund` of that nation. This repairs `credibility_state.rs:307`, `:446`, `credibility_custody.rs:499`, `:616` at once; their expected numbers do not change | 5 |
+| `tests/common/credibility.rs:115` `served_interest`, `:139` `state_interest_to_player` | They count `Interest` whose payer is `BankReserve(!issuer)` | For a state issuer run `DebtServiceSystem` in place of `CreditSystem`, and count payers `BankReserve` and `DebtFund` of that nation. This repairs `credibility_state.rs:307`, `:446`, `credibility_custody.rs:499`, `:616` at once; their expected numbers do not change | 5 |
+| Bond rows pushed column by column: `tests/common/credibility.rs:101` `add_player_bond`, `tests/credibility_state.rs:90` `add_bond`, `agents/bond_desk.rs:750` (inline) | The table has one column more | They also push `overdue` 0; nothing else changes | 5 |
 | `tests/build.rs:138` `step_without_state_changing_systems_only_advances_the_clock` | A new state-changing system | `agents.debt_service` added to its list | 5 |
 | `lib.rs:56` `TURN0_KEYS`, `tests/build.rs:106`, `:129` | A new section | Key added in Task 2; the two hash tests are outside the default profile until fixtures are re-recorded at M3 | 2 |
 | `tests/old_save.rs:19-148` | `agents.bonds` is version 2 | A save with `agents.bonds` version 1 is refused; add that case beside the existing ones. Existing cases unchanged | 5 |
@@ -786,11 +901,11 @@ Found by reading; a full run of the default suite at the join may find more, and
 | Inline tests that assert an exact wallet balance after a tax, toll or fee (`agents/intermediation/tax/weekly/tests.rs:67-516`, `arrears.rs:328`, `merchants/system/payment_tests.rs:371-483`, `hiring/succession_tests.rs:210`, `stats/account.rs:378`, `tests/systems_finance_b.rs:272`, `tests/policy_commands.rs:98`) | None expected: the split is at the week's close, makes no second record of a tax kind, and these worlds have no state debt or no `Fiscal` | Run them; a failure means `close_week` ran without debt or without `try_get` and is a bug of this package, not of the test | 6 |
 | `tests/systems_securities.rs:529` `money_totals_count_cash_where_it_is_and_deposits_only_once` | The nation's total must take in the fund and the purse | Its identity gains the two balances; Task 2's test proves a move changes no total | 2 |
 | `tests/private_banks_wallet.rs:65` `state_spending_cannot_touch_custody` | Its list of payers of wages | The fund and the crown purse join custody on the forbidden side: no `Wage` record has either as payer | 5 |
-| `tests/coinage_mint.rs:120` `new_coins_land_in_the_minting_nations_wallet` | The mint's gain now has payee `CrownPurse` | Per nation: `Mint` records to `BankReserve` + to `CrownPurse` == `m.coins`, and the part to `CrownPurse` == `max(mint_gain, 0)`; no other payee | 7 |
-| `tests/private_banks_ownership.rs:373` `treasury_dividend_goes_to_the_wallet`; `tests/bank_commands.rs:334`, `tests/consignment_bills.rs:215`, `:298` where the lender is the national bank | Payee is now `CrownPurse` | The dividend test reads the purse in place of the wallet, same exact amount, and asserts that the wallet did not move. In the others only the payee of the `Interest` leg changes, and only for the national bank | 7 |
-| `tests/metals_pieces.rs:124` `noble_and_crown_buy_each_others_pieces_only_once`, `:157` `crown_buys_pieces_only_at_its_bullion_target` | The crown's payer is the purse, the budget a part of the purse | The set-up moves 2,000 coins into the purse by a journal transfer (budget 100, as before). The same exact amounts, read from the purse where the crown pays. Where the crown sells a piece the test reads the wallet right after the sale, as before, and then asserts that `return_treasure_takings` moves the same 100 to the purse | 7 |
+| `tests/coinage_mint.rs:120` `new_coins_land_in_the_minting_nations_wallet` | The mint's gain now has payee `CrownPurse` | Per nation: `Mint` records to `BankReserve` + to `CrownPurse` == `m.coins`, and the part to `CrownPurse` == `max(mint_gain, 0)`; no other payee | 7a |
+| `tests/private_banks_ownership.rs:373` `treasury_dividend_goes_to_the_wallet`; `tests/bank_commands.rs:334`, `tests/consignment_bills.rs:215`, `:298` where the lender is the national bank | Payee is now `CrownPurse` | The dividend test reads the purse in place of the wallet, same exact amount, and asserts that the wallet did not move. In the others only the payee of the `Interest` leg changes, and only for the national bank | 7a |
+| `tests/metals_pieces.rs:124` `noble_and_crown_buy_each_others_pieces_only_once`, `:157` `crown_buys_pieces_only_at_its_bullion_target` | The crown's payer is the purse, the budget a part of the purse | The set-up moves 2,000 coins into the purse by a journal transfer (budget 100, as before). The same exact amounts, read from the purse where the crown pays. Where the crown sells a piece the test reads the wallet right after the sale, as before, and then asserts that `return_treasure_takings` moves the same 100 to the purse | 7b |
 | `tests/coinage_mint.rs:303-307`, `tests/coinage_policy.rs:106` | None: the refill reads wallets, and metal is still paid from the wallet | No change | – |
-| Sovereign sale tests (`economy/sovereign_sales/tests.rs:41`, `:81`, `tests/metals_*.rs`, `tests/common/sovereign_lots.rs`, `tests/requests_aggregate.rs:264`, `flow_job/aggregate_tests/sovereign_flow_tests.rs:68`) | `nation_sale_paid` and `paid` take the good; coins from pieces leave the wallet at the phase's end | `sale_proceeds` keeps its meaning and its exact values. Raw metal: no change. A test that sells a piece and reads the wallet after a whole step reads wallet + purse, and asserts the purse's part | 7 |
+| Sovereign sale tests (`economy/sovereign_sales/tests.rs:41`, `:81`, `tests/metals_*.rs`, `tests/common/sovereign_lots.rs`, `tests/requests_aggregate.rs:264`, `flow_job/aggregate_tests/sovereign_flow_tests.rs:68`) | `nation_sale_paid` and `paid` take the good; coins from pieces leave the wallet at the phase's end | `sale_proceeds` keeps its meaning and its exact values. Raw metal: no change. A test that sells a piece and reads the wallet after a whole step reads wallet + purse, and asserts the purse's part | 7b |
 | `tests/private_banks_founding.rs` two-year run (`issued_to_funds > 0`, `:182`) | State issues start at week 14 | Run it; if it fails, the set-up gives `E` as in the first row. The assertion is not changed | 4 |
 | `tests/coin_conservation.rs`, `tests/credibility_properties.rs:61`, `tests/money_long.rs`, `tests/private_banks_long.rs` | The two accounts must be in every sum | Task 2 puts them in `Account::balances`, `seeding.rs` and `ledger.rs`; no test changes | 2 |
 | `tests/replay.rs`, `fes-golden check`, `fes-data/tests/config.rs:36-61`, `database.rs` hash tests | Recorded bytes | Outside the default profile; re-recorded at M3 with the reasons of Task 9 Step 2 | M3 |
@@ -811,11 +926,33 @@ Written into the tasks above.
 
 - **SC8 (user).** The privy purse, section 8a. The purse receives the mint's profit and not the whole new coin; it is no source of debt service in Task 5; it pays the court's pieces and fills a wallet that is short.
 - **Mining and minting (user).** Section 8b: the mining right is the state's (`MiningRight` stays tax; the wallet pre-empts, holds and sells the metal; 4m P1 and 4c X3a stay), the minting right is the crown's (the mint's profit only).
-- **Treasure sold (lead's call).** Its coins return to the purse, the account that paid. Rule 7 of Task 7.
-- **A nation behind (lead's call).** The grant covers the shortfall to the target plus the arrears. Rule 5.
-- **The court's budget (lead's call).** A share of the purse; the court buys nothing while the wallet is under its target. Rule 4, SC10.
+- **Treasure sold (lead's call).** Its coins return to the purse, the account that paid. Rule 2 of Task 7b.
+- **A nation behind (lead's call).** The grant covers the shortfall to the target plus the arrears. Rule 4 of Task 7a.
+- **The court's budget (lead's call).** A share of the purse; the court buys nothing while the wallet is under its target. Rule 1 of Task 7b, SC10.
 
 - **Treasure sold for an emergency (lead's call, SC11).** The purse gives the week's emergency bill what the wallet's excess does not cover, before bonds are sold. Package C2 builds it, not this one.
+
+## Review 1: answers
+
+`.superpowers/sdd/state-bond/plan-review-1.md` (verdict REVISE), checked against the C1 branch at `fecc7ff2`. Every item holds; none is refused, and no rule of the amendment changes.
+
+| Item | What the plan now says |
+|---|---|
+| B1 | `close_week` runs before `finish:stats`. Nothing of this package posts later. Tasks 0, 3 |
+| B2 | `week_receipts` reads this turn only; test over two weeks of one quarter. Task 3 |
+| B3 | `start_next` and `need` go through the hold, with a test each. One more site was found: a finished project pays a stake and starting cash in `open_facility`; it now waits. Task 5 |
+| B4 | `move_holding` is the one way face changes hands; overdue goes along, rounded up; a bad `overdue` is refused at load. Task 5 |
+| B5 | The payments allowed before the service are listed; two more were found, both already gated (a policy loan taken by the player, the scripted coupon). Task 0 |
+| S1 | Exceptions named by kind and payee. They are in the test from Task 5 on, so Tasks 6 and 7b repair nothing. Task 5 |
+| S2 | Service is summed per row. For new rows no bound is needed: the split of the sale is known before it, so the figure is exact. Task 4 |
+| S3 | Schedule on `face − overdue`, arrears added once. Task 5, which adds the column |
+| S4 | The court also needs `!held(n)`. Task 7b |
+| S5 | `turn_records` reads the archived period at a quarter's end. Tasks 3 to 8 |
+| S6 | The yearly counters are not cleared at turn 12. Task 8 |
+| S7 | `held` defaults to false; `debt_hold` stays in `PartialEq` and is filled at start and at load. Task 5 |
+| S8 | `agents.bonds` version 1 is refused; `since` is not used. Task 5 |
+| S9 | Task 7 is split into 7a and 7b |
+| Notes | `i128` in `share_shortfall` and in the add-back; `bonds_paid` still counts state bonds; A8's test goes to C2 |
 
 ## Other lanes
 

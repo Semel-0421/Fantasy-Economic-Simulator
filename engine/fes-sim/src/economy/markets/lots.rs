@@ -66,6 +66,7 @@ mod succession;
 #[cfg(test)]
 mod tests;
 pub use basis::{InventoryBasis, LotTax};
+pub use pledges::HeldLien;
 use pledges::Pledge;
 use queries::Holds;
 use reservations::Reservation;
@@ -570,7 +571,7 @@ impl MarketStore {
 
     /// Commit a funded quote, checking its complete allocation before changing any lot.
     pub fn consume_owned(&mut self, cell: usize, fills: &[LotFill]) -> bool {
-        if !self.hold_owned(cell, fills) {
+        if !self.lots.take(cell, fills) {
             return false;
         }
         self.settle_held(cell, fills);
@@ -578,20 +579,30 @@ impl MarketStore {
     }
 
     /// Takes a quote's goods for a purchase that settles at the window's close; nothing counts
-    /// as sold until then.
-    pub(crate) fn hold_owned(&mut self, cell: usize, fills: &[LotFill]) -> bool {
-        self.lots.take(cell, fills)
+    /// as sold until then. The liens on what it took stay with the purchase; `None` when the
+    /// goods are not there.
+    pub(crate) fn hold_owned(&mut self, cell: usize, fills: &[LotFill]) -> Option<Vec<HeldLien>> {
+        self.lots.hold(cell, fills)
     }
 
-    /// Undoes `hold_owned` for one fill.
-    pub(crate) fn restore_held(&mut self, cell: usize, fill: LotFill) {
-        let restored = self.lots.restore(cell, fill);
-        restored.expect("a held lot fits back on its shelf");
+    /// Undoes `hold_owned`.
+    pub(crate) fn restore_held(&mut self, cell: usize, fills: &[LotFill], liens: &[HeldLien]) {
+        for &fill in fills {
+            let restored = self.lots.restore(cell, fill);
+            restored.expect("a held lot fits back on its shelf");
+        }
+        let repledged = self.lots.repledge(liens);
+        repledged.expect("held pledged units fit back under their bill");
+    }
+
+    /// Hands the liens of a held purchase to the payment that follows.
+    pub(crate) fn sell_held_liens(&mut self, liens: &[HeldLien]) {
+        self.lots.sell_pledged(liens);
     }
 
     /// Whether `restore_held` takes every one of these fills of open purchases (a loaded save).
-    pub(crate) fn can_restore(&self, bought: &[(usize, LotFill)]) -> bool {
-        self.lots.can_restore(bought)
+    pub(crate) fn can_restore(&self, bought: &[(usize, LotFill)], liens: &[HeldLien]) -> bool {
+        self.lots.can_restore(bought, liens)
     }
 
     pub(crate) fn note_sold(&mut self, cell: usize, fills: &[LotFill]) {
@@ -965,6 +976,15 @@ impl LotBook {
     /// Removes a quote's units, refusing reserved ones; no sale is recorded. Pledged units go
     /// after their lot's free ones and wait for `claim_liens`.
     pub(crate) fn take(&mut self, cell: usize, fills: &[LotFill]) -> bool {
+        let liens = self.hold(cell, fills);
+        if let Some(liens) = &liens {
+            self.sell_pledged(liens);
+        }
+        liens.is_some()
+    }
+
+    /// `take` for a purchase paid later, which keeps the liens on its pledged units.
+    fn hold(&mut self, cell: usize, fills: &[LotFill]) -> Option<Vec<HeldLien>> {
         let offered = self.reservations.is_empty()
             || fills.iter().all(|fill| {
                 self.lot(cell, fill.sequence).is_some_and(|lot| {
@@ -972,14 +992,12 @@ impl LotBook {
                 })
             });
         if !offered {
-            return false;
+            return None;
         }
         let liens = self.liens_on(cell, fills);
-        let taken = self.remove(cell, fills).is_some();
-        if taken {
-            self.sell_pledged(&liens);
-        }
-        taken
+        self.remove(cell, fills)?;
+        self.unpledge(&liens);
+        Some(liens)
     }
 
     /// The lots a buyer may take from.
@@ -1140,7 +1158,6 @@ impl LotBook {
         if is_sovereign(fill.owner) {
             self.sovereign_cells.insert(cell);
         }
-        self.repledge(cell, fill);
         Some(())
     }
 
@@ -1209,7 +1226,7 @@ impl LotBook {
             book.read_reservations(r, cell_count)?;
         }
         if version >= 7 {
-            book.read_pledges(r, cell_count, version)?;
+            book.read_pledges(r, cell_count)?;
         }
         if version >= 14 {
             book.read_sovereign_fills(r, cell_count)?;
@@ -1243,10 +1260,8 @@ mod restore_tests {
         let before = market.clone();
         for units in [2, 7, 9, 12, 15] {
             let quote = market.quote_owned(0, Account::Player(0), units);
-            assert!(market.hold_owned(0, &quote));
-            for &fill in &quote {
-                market.restore_held(0, fill);
-            }
+            let liens = market.hold_owned(0, &quote).unwrap();
+            market.restore_held(0, &quote, &liens);
             assert_eq!(market, before, "{units} units");
         }
         assert!(!market.consign_owned(0, b, 1), "no sequence was free");

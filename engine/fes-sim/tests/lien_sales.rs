@@ -151,6 +151,37 @@ fn a_half_sold_pledge_goes_on_the_same_after_a_reload() {
     assert_eq!(s.sim.save(), loaded.save());
 }
 
+/// Of the face of 100 the bank advanced 98; the discount of two coins is paid last.
+#[test]
+fn a_sale_pays_the_principal_before_the_discount() {
+    let (mut s, _) = pledged_shelf(20, 10, 100, true);
+    assert_eq!(s.sim.world().get::<BillRoom>().secured[0].advance, 98);
+    buy(&mut s.sim, s.buyer, s.cell, 4);
+    buy(&mut s.sim, s.buyer, s.cell, 1);
+    let legs = s.sim.world().journal.records().iter();
+    let paid: Vec<_> = legs
+        .filter(|r| r.payer == s.borrower && r.payee == s.bank)
+        .map(|r| (r.amount, r.kind))
+        .collect();
+    let (repay, discount) = (TransferKind::Repay, TransferKind::Interest);
+    assert_eq!(paid, [(80, repay), (18, repay), (2, discount)]);
+}
+
+#[test]
+fn weeks_with_an_open_lien_are_the_same_for_any_worker_count() {
+    let run = |workers| {
+        let (mut s, _) = pledged_shelf(20, 10, 100, true);
+        s.sim.set_workers(workers);
+        for _ in 0..3 {
+            buy(&mut s.sim, s.buyer, s.cell, 1);
+            assert!(balance(&s).is_some(), "the lien is open");
+            s.sim.step().unwrap();
+        }
+        s.sim.save()
+    };
+    assert!(run(1) == run(4), "4 workers");
+}
+
 #[test]
 fn a_mixed_run_of_weeks_keeps_every_coin() {
     let (mut s, _) = pledged_shelf(20, 6, 60, true);

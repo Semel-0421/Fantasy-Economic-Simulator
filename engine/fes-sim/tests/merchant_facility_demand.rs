@@ -323,6 +323,42 @@ impl Scene {
             .sum()
     }
 
+    /// Pledges `units` of the owner's grain at `node` for each face, all due now, with a guild made
+    /// for it, and leaves the owner without a coin.
+    fn pledge_grain(&mut self, owner: Account, node: i32, units: i32, faces: &[i64]) -> Account {
+        let mid = self.grain[QualityGrade::Mid as usize];
+        let ctx = self.sim.context_mut();
+        let banks = ctx.services.get::<NodeBanks>();
+        let nation = banks.nation_of(ctx.services.get::<NodeTable>(), node);
+        ctx.world.get_mut::<BillRoom>().room[nation as usize] = 1_000;
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let guild = groups.add(KIND_GUILD, node, -1, 1_000, false);
+        let Account::Merchant(row) = owner else {
+            unreachable!()
+        };
+        ctx.world.get_mut::<AgentTable>().group[row as usize] = guild;
+        let lender = Account::Group(guild);
+        let markets = ctx.world.get::<MarketStore>();
+        let cell = markets.try_find_cell(node as usize, mid).unwrap();
+        for &face in faces {
+            assert!(issue_bill(ctx, cell, owner, lender, units, face, true).is_some());
+        }
+        let turn = ctx.turn();
+        for bill in &mut ctx.world.get_mut::<BillRoom>().secured {
+            bill.due = turn;
+        }
+        ctx.world.get_mut::<AgentTable>().cash[row as usize] = 0;
+        lender
+    }
+
+    fn paid_on_bills(&self, borrower: Account, lender: Account) -> i64 {
+        let legs = self.sim.world().journal.records().iter();
+        legs.filter(|r| (r.payer, r.payee) == (borrower, lender))
+            .filter(|r| matches!(r.kind, TransferKind::Repay | TransferKind::Interest))
+            .map(|r| r.amount)
+            .sum()
+    }
+
     fn dealer_there(&self) -> Option<Account> {
         let groups = self.sim.world().get::<GroupTable>();
         (0..groups.count())
@@ -490,33 +526,7 @@ fn a_facility_buys_pledged_grain_and_the_bills_of_a_penniless_carrier_close() {
         ..PAYING
     });
     let carrier = scene.other_merchant();
-    let there = scene.there;
-    let mid = scene.grain[QualityGrade::Mid as usize];
-    let ctx = scene.sim.context_mut();
-    let nation = ctx
-        .services
-        .get::<NodeBanks>()
-        .nation_of(ctx.services.get::<NodeTable>(), there);
-    ctx.world.get_mut::<BillRoom>().room[nation as usize] = 1_000;
-    let guild = ctx
-        .world
-        .get_mut::<GroupTable>()
-        .add(KIND_GUILD, there, -1, 1_000, false);
-    let Account::Merchant(row) = carrier else {
-        unreachable!()
-    };
-    ctx.world.get_mut::<AgentTable>().group[row as usize] = guild;
-    let lender = Account::Group(guild);
-    let markets = ctx.world.get::<MarketStore>();
-    let cell = markets.try_find_cell(there as usize, mid).unwrap();
-    for face in [40, 30] {
-        assert!(issue_bill(ctx, cell, carrier, lender, 10, face, true).is_some());
-    }
-    let turn = ctx.turn();
-    for bill in &mut ctx.world.get_mut::<BillRoom>().secured {
-        bill.due = turn;
-    }
-    ctx.world.get_mut::<AgentTable>().cash[row as usize] = 0;
+    let lender = scene.pledge_grain(carrier, scene.there, 10, &[40, 30]);
     let gap = coin_gap(&scene.sim);
     // The mill buys once the shelf, with the other merchant's grain, covers a whole batch.
     for turn in 0..4 {
@@ -533,15 +543,42 @@ fn a_facility_buys_pledged_grain_and_the_bills_of_a_penniless_carrier_close() {
         .map(|g| g.qty)
         .sum();
     assert_eq!(units, 20, "the facilities took the pledged lot");
-    let paid: i64 = world
-        .journal
-        .records()
-        .iter()
-        .filter(|r| (r.payer, r.payee) == (carrier, lender))
-        .filter(|r| matches!(r.kind, TransferKind::Repay | TransferKind::Interest))
-        .map(|r| r.amount)
-        .sum();
+    let paid = scene.paid_on_bills(carrier, lender);
     assert_eq!(paid, 70, "the faces, to the coin");
     let bills = &world.get::<BillRoom>().secured;
     assert!(bills.iter().all(|bill| bill.borrower != carrier));
+}
+
+#[test]
+fn a_merchant_that_loads_pledged_grain_pays_the_bill_on_it() {
+    let mut scene = Scene::new(PAYING);
+    let (here, mid) = (scene.here, scene.grain[QualityGrade::Mid as usize]);
+    let owner = scene.other_merchant();
+    let Account::Merchant(row) = owner else {
+        unreachable!()
+    };
+    let world = &mut scene.sim.context_mut().world;
+    world.get_mut::<AgentTable>().home[row as usize] = here;
+    let markets = world.get_mut::<MarketStore>();
+    let cell = markets.try_find_cell(here as usize, mid).unwrap();
+    empty_cell(markets, cell);
+    assert!(markets.consign_owned(cell, owner, 400));
+    let lender = scene.pledge_grain(owner, here, 400, &[500]);
+    let gap = coin_gap(&scene.sim);
+    scene.sim.step().unwrap();
+    assert_eq!(coin_gap(&scene.sim), gap, "coins kept");
+    let world = scene.sim.world();
+    let loaded = |g: &&GoodsRecord| {
+        (g.seller, g.buyer, g.good) == (owner, Account::Merchant(scene.a as i32), mid)
+    };
+    let price: i64 = world
+        .journal
+        .goods()
+        .iter()
+        .filter(loaded)
+        .map(|g| g.value)
+        .sum();
+    assert!(price > 0, "the merchant loaded the pledged grain");
+    let paid = scene.paid_on_bills(owner, lender);
+    assert!(paid >= price.min(500), "{paid} of {price} reached the bill");
 }

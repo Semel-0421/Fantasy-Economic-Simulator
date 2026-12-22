@@ -5,8 +5,9 @@ use crate::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::player::PlayerState;
 use crate::agents::private_banks::deposits::{custody_accounts, player_deposit_in};
+use crate::agents::BillRoom;
 use crate::context::SimContext;
-use crate::economy::markets::{admits_fill, lot_owner_currency, LotFill};
+use crate::economy::markets::{admits_fill, lot_owner_currency, HeldLien, LotFill};
 use crate::economy::settlement::market_operator;
 use crate::economy::MarketStore;
 use crate::error::SimError;
@@ -33,13 +34,14 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
             .flat_map(|r| &r.fills)
             .filter_map(|fill| Some((fill.cell, fill.source?)))
             .collect();
+        let liens: Vec<_> = book.held_liens().collect();
         if !bought
             .iter()
             .all(|(cell, lot)| admits_fill(ctx, *cell, lot))
         {
             return refuse("Invalid sovereign lot of an open purchase.");
         }
-        if !ctx.world.get::<MarketStore>().can_restore(&bought) {
+        if !ctx.world.get::<MarketStore>().can_restore(&bought, &liens) {
             return refuse("Invalid lots of an open purchase.");
         }
         // `bought_in` reads the book from its end.
@@ -64,6 +66,7 @@ fn can_settle(ctx: &SimContext, receipt: &TradeReceipt) -> bool {
         quote,
         coins,
         deposit,
+        liens,
     } = escrow;
     let nodes = ctx.services.get::<NodeTable>();
     let markets = ctx.world.get::<MarketStore>();
@@ -95,10 +98,33 @@ fn can_settle(ctx: &SimContext, receipt: &TradeReceipt) -> bool {
         && coins.iter().all(|&(of, _)| of == currency)
         && deposit.is_none_or(|(account, _)| branch(account))
         && quote.fills.iter().all(sold)
+        && liens_fit(ctx, escrow, liens)
         && quote.unit_price > 0
         && units.checked_mul(i64::from(quote.unit_price)) == Some(quote.gross)
         && quote.gross == quote.buyer_debit
         && escrow.parked() == Some(quote.buyer_debit)
+}
+
+/// Each lien is on units this purchase took, and its bill is still pledged in the cell or closed.
+fn liens_fit(ctx: &SimContext, escrow: &Escrow, liens: &[HeldLien]) -> bool {
+    let markets = ctx.world.get::<MarketStore>();
+    let bills = ctx.world.try_get::<BillRoom>();
+    let known = |lien: &HeldLien| {
+        bills.is_some_and(|room| room.was_issued(lien.bill))
+            && markets
+                .pledge_cell(lien.bill)
+                .is_none_or(|cell| cell == escrow.order.cell)
+    };
+    let mut taken = BTreeMap::<u64, i64>::new();
+    for lien in liens {
+        *taken.entry(lien.sequence).or_default() += i64::from(lien.units);
+    }
+    let fills = &escrow.quote.fills;
+    let within = |(&sequence, &units): (&u64, &i64)| {
+        let fill = fills.iter().find(|fill| fill.sequence == sequence);
+        fill.is_some_and(|fill| units <= i64::from(fill.units))
+    };
+    liens.iter().all(known) && taken.iter().all(within)
 }
 
 /// `CancelPurchase` puts back the receipt's fills, `settle` pays for the quote's.

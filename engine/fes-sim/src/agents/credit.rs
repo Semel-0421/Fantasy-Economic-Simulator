@@ -68,6 +68,11 @@ impl BillRoom {
         self.secured.iter().any(|bill| bill.borrower == account)
     }
 
+    /// Whether a bill of this id was ever drawn, closed since or not.
+    pub(crate) fn was_issued(&self, id: u64) -> bool {
+        (1..self.next_id).contains(&id)
+    }
+
     pub fn new(jurisdictions: usize) -> Self {
         Self {
             secured: Vec::new(),

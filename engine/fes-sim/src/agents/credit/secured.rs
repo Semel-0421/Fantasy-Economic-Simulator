@@ -7,6 +7,7 @@ use crate::agents::groups::KIND_GUILD;
 use crate::agents::private_banks::lender::{lendable_bill_coins, LenderId};
 use crate::agents::private_banks::resolution::resting;
 use crate::agents::private_banks::{guarantee, postal, PrivateBanks};
+use crate::agents::receipts::ReceiptBook;
 use crate::agents::{AgentTable, FacilityTable, FinanceState, GroupTable};
 use crate::context::SimContext;
 use crate::economy::settlement::{charges_seller, record_shelf_sale};
@@ -629,7 +630,19 @@ fn settle_collateral(ctx: &mut SimContext, row: usize) {
 }
 
 /// Mature paper has recourse to the original debtor until the deficiency is actually paid.
+/// Whether the price of a sold pledged unit is still to come: a sale in the making or an open
+/// purchase of the player.
+fn has_unpaid_sales(world: &WorldState) -> bool {
+    let receipts = world.try_get::<ReceiptBook>();
+    world.get::<MarketStore>().lots.has_unpaid_liens()
+        || receipts.is_some_and(|book| book.held_liens().next().is_some())
+}
+
 pub(crate) fn service_bills(ctx: &mut SimContext) {
+    assert!(
+        !has_unpaid_sales(&ctx.world),
+        "sold pledged units are paid before the bills are serviced"
+    );
     for row in (0..ctx.world.get::<BillRoom>().secured.len()).rev() {
         let bill = ctx.world.get::<BillRoom>().secured[row];
         if bill.recourse && ctx.turn() >= bill.due {

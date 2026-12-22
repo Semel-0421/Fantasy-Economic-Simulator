@@ -38,7 +38,7 @@ fn custody_survives_partial_loss_and_reload_and_is_removed_with_stock() {
         market.consign_agency(0, (seller, 4, None, None), custody),
         Some(1)
     );
-    assert_eq!(market.version(), 15);
+    assert_eq!(market.version(), 14);
     assert_eq!(market.owned_units(0), 2);
 
     let (_, losses) = market.spoil_with_owners(0, 3);
@@ -52,14 +52,14 @@ fn custody_survives_partial_loss_and_reload_and_is_removed_with_stock() {
     );
     assert!(!loaded.has_agency_stock(0));
     assert_eq!(loaded.owned_units(0), 1);
-    assert_eq!(loaded.version(), 15);
+    assert_eq!(loaded.version(), 14);
 
     let stale = market.quote_shelf(0, buyer, 2, |lot| lot.agency.is_some());
     market.release_agency(0, custody.contract);
     assert!(!market.consume_owned(0, &stale));
     assert!(!market.has_agency_stock(0));
     assert_eq!(market.owned_units(0), 3);
-    assert_eq!(market.version(), 15);
+    assert_eq!(market.version(), 14);
 }
 
 #[test]
@@ -230,56 +230,83 @@ fn one_reading_of_a_cell_matches_the_owner_filter_and_the_two_unit_sums() {
     assert_eq!(market.buyable_units(3, maker, |_| true), (0, 0));
 }
 
-/// Eight of a lot's ten units sold and not yet paid for, three of the ten pledged for bill 1 and
-/// four for bill 2.
-fn sold_from_a_pledged_lot() -> (MarketStore, LotFill) {
+/// Ten units of one lot, three pledged for bill 1 and four for bill 2.
+fn twice_pledged_lot() -> MarketStore {
     let mut market = MarketStore::new(1, 1, 1);
     let owner = Account::Merchant(0);
     market.price[0] = 10;
     assert!(market.consign_owned(0, owner, 10));
     assert!(market.pledge(0, owner, 3, 1));
     assert!(market.pledge(0, owner, 4, 2));
-    let bought = market.quote_owned(0, Account::Facility(0), 8);
-    assert!(market.consume_owned(0, &bought));
-    (market, bought[0])
+    market
 }
 
 fn pledged(market: &MarketStore) -> (i32, i32) {
     (market.pledged_units(1), market.pledged_units(2))
 }
 
+/// The review's case, on the lot book: whichever purchase is cancelled, its own units go back.
 #[test]
-fn a_cancelled_purchase_goes_back_under_its_bills() {
-    let (market, bought) = sold_from_a_pledged_lot();
-    // Three free units go first, then the older bill's.
-    assert_eq!(pledged(&market), (0, 2));
-    assert!(market.lots.has_unpaid_liens());
-    let mut writer = DotNetWriter::new(Vec::new());
-    market.write(&mut writer);
-    let mut loaded = MarketStore::new(1, 1, 1);
-    let bytes = writer.into_inner();
-    loaded
-        .read(&mut DotNetReader::new(&bytes), market.version())
-        .unwrap();
-    assert_eq!(loaded, market);
-    assert!(!loaded.can_restore(&[]), "a sale nobody pays for");
-    assert!(loaded.can_restore(&[(0, bought)]));
+fn each_open_purchase_keeps_the_liens_on_its_own_units() {
+    for cancelled in [0, 1] {
+        let mut market = twice_pledged_lot();
+        let mut hold = |units| {
+            let fills = market.quote_owned(0, Account::Facility(0), units);
+            let liens = market.hold_owned(0, &fills).unwrap();
+            (fills, liens)
+        };
+        // Three free units go first, then the older bill's.
+        let mut held = vec![hold(4), hold(3)];
+        assert_eq!(pledged(&market), (0, 3));
+        let (fills, liens) = held.remove(cancelled);
+        market.restore_held(0, &fills, &liens);
+        assert_eq!(pledged(&market), [(1, 3), (2, 4)][cancelled]);
+        assert!(!market.lots.has_unpaid_liens());
 
-    // Cancelled in two parts, the last sold unit first.
-    loaded.lots.restore(0, bought.allocate(3)).unwrap();
-    assert_eq!(pledged(&loaded), (1, 4));
-    loaded.lots.restore(0, bought.allocate(5)).unwrap();
-    assert_eq!(pledged(&loaded), (3, 4));
-    assert!(!loaded.lots.has_unpaid_liens());
+        let (fills, liens) = &held[0];
+        market.sell_held_liens(liens);
+        let claims = market
+            .lots
+            .claim_liens(0, fills[0].sequence, fills[0].units);
+        assert_eq!(claims, [vec![(1, 2), (2, 1)], vec![(1, 1)]][cancelled]);
+        assert!(!market.lots.has_unpaid_liens());
+    }
 }
 
 #[test]
-fn each_sold_pledged_unit_is_claimed_once_when_it_is_paid() {
-    let (mut market, bought) = sold_from_a_pledged_lot();
-    let sequence = bought.sequence;
-    assert_eq!(market.lots.claim_liens(0, sequence, 4), [(1, 3), (2, 1)]);
-    assert_eq!(market.lots.claim_liens(0, sequence, 4), [(2, 1)]);
-    assert!(!market.lots.has_unpaid_liens());
+fn a_bill_closed_under_an_open_purchase_neither_claims_nor_takes_units_back() {
+    let mut market = twice_pledged_lot();
+    let fills = market.quote_owned(0, Account::Facility(0), 8);
+    let liens = market.hold_owned(0, &fills).unwrap();
+    market.release_pledge(1);
+    let mut settled = market.clone();
+    settled.sell_held_liens(&liens);
+    let claims = settled.lots.claim_liens(0, fills[0].sequence, 8);
+    assert_eq!(claims, [(2, 2)]);
+    market.restore_held(0, &fills, &liens);
+    assert_eq!(pledged(&market), (0, 4));
+}
+
+/// The pledges section is the one of versions 7 to 14 (the writer goes back to 8): a save with
+/// pledges of before the lien loads whole.
+#[test]
+fn a_save_of_an_older_version_with_pledges_loads() {
+    for version in 8..=14 {
+        let market = twice_pledged_lot();
+        let mut writer = DotNetWriter::new(Vec::new());
+        market.lots.write(&mut writer, version);
+        market.lots.write_reservations(&mut writer);
+        market.lots.write_pledges(&mut writer);
+        if version >= 14 {
+            market.lots.write_sovereign_fills(&mut writer);
+        }
+        let bytes = writer.into_inner();
+        let lots = LotBook::read(&mut DotNetReader::new(&bytes), 1, version).unwrap();
+        let mut loaded = twice_pledged_lot();
+        loaded.lots = lots;
+        assert_eq!(pledged(&loaded), (3, 4), "version {version}");
+        assert_eq!(loaded.owned_units(0), 10, "version {version}");
+    }
 }
 
 #[test]

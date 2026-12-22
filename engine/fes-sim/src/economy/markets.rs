@@ -26,8 +26,8 @@ pub(crate) use lots::{
     ShelfView,
 };
 pub use lots::{
-    consign_sovereign, is_sovereign, sovereign_seat, InventoryBasis, LotBook, LotFill, LotTax,
-    ShelfCustody, SovereignFill,
+    consign_sovereign, is_sovereign, sovereign_seat, HeldLien, InventoryBasis, LotBook, LotFill,
+    LotTax, ShelfCustody, SovereignFill,
 };
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,
@@ -792,9 +792,9 @@ impl Component for MarketStore {
     }
 
     /// 12 adds agency custody, 13 the receipt tags of an open input window, 14 the queue of
-    /// sovereign fills, 15 the pledged units sold in an open input window.
+    /// sovereign fills.
     fn version(&self) -> i32 {
-        15
+        14
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -819,7 +819,7 @@ impl Component for MarketStore {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=15).contains(&version) {
+        if !(1..=14).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         read_i32s(r, &mut self.price)?;

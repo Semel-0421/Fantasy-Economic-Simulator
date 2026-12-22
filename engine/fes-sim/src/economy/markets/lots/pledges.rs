@@ -9,8 +9,18 @@ pub(super) struct Pledge {
     pub(super) cell: usize,
     owner: Account,
     pub(super) fills: Vec<LotFill>,
-    /// Units by lot that a buyer took and whose proceeds have not reached the bill yet.
+    /// Units by lot of the sale being paid: from `take`, or the settlement of an open purchase,
+    /// to `claim_liens`. Never saved.
     sold: BTreeMap<u64, i32>,
+}
+
+/// The units of one lot a purchase took from a bill's pledge. An open purchase of the player
+/// keeps its own until it settles or is cancelled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldLien {
+    pub bill: u64,
+    pub sequence: u64,
+    pub units: i32,
 }
 
 impl MarketStore {
@@ -96,6 +106,10 @@ impl MarketStore {
             .pledges
             .iter()
             .map(|(&id, p)| (id, p.cell, p.owner))
+    }
+
+    pub(crate) fn pledge_cell(&self, bill_id: u64) -> Option<usize> {
+        self.lots.pledges.get(&bill_id).map(|pledge| pledge.cell)
     }
 
     pub fn pledged_units(&self, bill_id: u64) -> i32 {
@@ -206,9 +220,6 @@ impl Pledge {
     }
 }
 
-/// The pledged units among a quote's fills: bill, lot, units.
-type Liens = Vec<(u64, u64, i32)>;
-
 impl LotBook {
     fn pledged_offer(&self, cell: usize, fill: &LotFill) -> i32 {
         let lot = self.lot(cell, fill.sequence).map_or(0, |lot| lot.units);
@@ -217,7 +228,7 @@ impl LotBook {
 
     /// What of `fills` is pledged, the oldest bill first: a lot's free units are sold before its
     /// pledged ones.
-    pub(super) fn liens_on(&self, cell: usize, fills: &[LotFill]) -> Liens {
+    pub(super) fn liens_on(&self, cell: usize, fills: &[LotFill]) -> Vec<HeldLien> {
         let Some(ids) = self.pledges_by_cell.get(&cell) else {
             return Vec::new();
         };
@@ -227,20 +238,35 @@ impl LotBook {
                 continue;
             };
             let mut left = fill.units - self.free_units(cell, &lot);
-            liens.extend(ids.iter().filter_map(|&id| {
-                let pledged = self.pledges[&id].units_of(fill.sequence).min(left).max(0);
-                left -= pledged;
-                (pledged > 0).then_some((id, fill.sequence, pledged))
+            liens.extend(ids.iter().filter_map(|&bill| {
+                let sequence = fill.sequence;
+                let units = self.pledges[&bill].units_of(sequence).min(left).max(0);
+                left -= units;
+                (units > 0).then_some(HeldLien {
+                    bill,
+                    sequence,
+                    units,
+                })
             }));
         }
         liens
     }
 
-    pub(super) fn sell_pledged(&mut self, liens: &[(u64, u64, i32)]) {
-        for &(id, sequence, units) in liens {
-            let pledge = self.pledges.get_mut(&id).expect("a pledge just read");
-            pledge.release(sequence, units);
-            *pledge.sold.entry(sequence).or_default() += units;
+    /// Takes the units of a purchase out of their pledges.
+    pub(super) fn unpledge(&mut self, liens: &[HeldLien]) {
+        for lien in liens {
+            let pledge = self.pledges.get_mut(&lien.bill);
+            let pledge = pledge.expect("a pledge just read");
+            pledge.release(lien.sequence, lien.units);
+        }
+    }
+
+    /// The liens of a purchase that is paid next. A bill closed since then claims nothing.
+    pub(super) fn sell_pledged(&mut self, liens: &[HeldLien]) {
+        for lien in liens {
+            if let Some(pledge) = self.pledges.get_mut(&lien.bill) {
+                *pledge.sold.entry(lien.sequence).or_default() += lien.units;
+            }
         }
     }
 
@@ -265,20 +291,29 @@ impl LotBook {
         claims
     }
 
-    /// Puts units a cancelled purchase returns under their pledges again, the last sold first.
-    pub(super) fn repledge(&mut self, cell: usize, lot: LotFill) {
-        let mut left = lot.units;
-        for id in self.pledges_by_cell.get(&cell).into_iter().flatten().rev() {
-            let pledge = self.pledges.get_mut(id).unwrap();
-            let units = pledge.settle_sold(lot.sequence, left);
-            if units > 0 {
-                pledge.restore(LotFill { units, ..lot });
-                left -= units;
+    /// Puts exactly a cancelled purchase's pledged units, back on their lots, under their
+    /// pledges again. A bill closed since then holds nothing.
+    pub(super) fn repledge(&mut self, liens: &[HeldLien]) -> Option<()> {
+        for &HeldLien {
+            bill,
+            sequence,
+            units,
+        } in liens
+        {
+            let Some(cell) = self.pledges.get(&bill).map(|pledge| pledge.cell) else {
+                continue;
+            };
+            let lot = self.lot(cell, sequence)?;
+            if lot.owner != self.pledges[&bill].owner || units > self.free_units(cell, &lot) {
+                return None;
             }
+            let pledge = self.pledges.get_mut(&bill).unwrap();
+            pledge.restore(LotFill { units, ..lot });
         }
+        Some(())
     }
 
-    /// Whether a sold pledged unit still waits for its proceeds: only in an open input window.
+    /// Whether a sale of pledged units is being paid.
     pub(crate) fn has_unpaid_liens(&self) -> bool {
         self.pledges.values().any(|pledge| !pledge.sold.is_empty())
     }
@@ -312,11 +347,6 @@ impl LotBook {
                 w.write_u64(f.sequence).unwrap();
                 w.write_i32(f.units).unwrap();
             }
-            w.write_u32(pledge.sold.len() as u32).unwrap();
-            for (&sequence, &units) in &pledge.sold {
-                w.write_u64(sequence).unwrap();
-                w.write_i32(units).unwrap();
-            }
         }
     }
 
@@ -324,7 +354,6 @@ impl LotBook {
         &mut self,
         r: &mut DotNetReader,
         cells: usize,
-        version: i32,
     ) -> Result<(), IoError> {
         let count = r.read_u32()? as usize;
         if count > r.remaining() / 21 {
@@ -352,11 +381,7 @@ impl LotBook {
                 return Err(IoError::InvalidLength);
             }
             let fills = self.read_pledged_units(r, cell, owner, n)?;
-            let mut pledge = Pledge::new(cell, owner, fills);
-            if version >= 15 {
-                pledge.sold = read_sold(r)?;
-            }
-            self.insert_pledge(id, pledge);
+            self.insert_pledge(id, Pledge::new(cell, owner, fills));
         }
         Ok(())
     }
@@ -390,19 +415,4 @@ impl LotBook {
         }
         Ok(fills)
     }
-}
-
-fn read_sold(r: &mut DotNetReader) -> Result<BTreeMap<u64, i32>, IoError> {
-    let count = r.read_u32()? as usize;
-    if count > r.remaining() / 12 {
-        return Err(IoError::InvalidLength);
-    }
-    let mut sold = BTreeMap::new();
-    for _ in 0..count {
-        let (sequence, units) = (r.read_u64()?, r.read_i32()?);
-        if units <= 0 || sold.insert(sequence, units).is_some() {
-            return Err(IoError::InvalidLength);
-        }
-    }
-    Ok(sold)
 }

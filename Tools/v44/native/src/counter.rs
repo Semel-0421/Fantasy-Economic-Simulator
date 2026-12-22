@@ -1,7 +1,7 @@
 //! Only selections from the server-owned, versioned snapshot reach the engine.
 use fes_sim::{
-    PlayerCommand, SimContext, SimEventRecord, Simulation, commands::support::local_coins,
-    stats::fraud::FraudMethod, views,
+    PlayerCommand, SimContext, SimEventRecord, Simulation, agents::securities::VentureTable,
+    commands::support::local_coins, stats::fraud::FraudMethod, views,
 };
 use serde_json::{Value, json};
 const INVALID: &str = "목록을 다시 열고 대상과 수량을 확인하세요.";
@@ -194,22 +194,28 @@ pub fn execute(
     let (action, option, amount) = selection(actions, p)?;
     let op = action["op"].as_str().ok_or(INVALID)?;
     let requested = command(op, &option["args"], amount)?;
-    let short_position = |game: &Simulation| {
+    // Short trades and venture sales can settle in part. No engine event names their size.
+    let position = |game: &Simulation| {
         let args = &option["args"];
+        if let PlayerCommand::SellVentureShare { venture, .. } = &requested {
+            return game.context().world.get::<VentureTable>().player_shares[*venture as usize];
+        }
         views::shares(game.context())
             .shorts
             .iter()
             .find(|(h, _)| args["asset"] == h.asset && args["venture"] == h.venture)
             .map_or(0, |(h, _)| h.count)
     };
-    let before_short = matches!(op, "SellShort" | "CoverShort").then(|| short_position(game));
     // The engine adds the existing position and order as i32 before checking the lending limit.
-    if let (PlayerCommand::SellShort { count, .. }, Some(held)) = (&requested, before_short)
-        && held.checked_add(*count).is_none()
+    if let PlayerCommand::SellShort { count, .. } = &requested
+        && position(game).checked_add(*count).is_none()
     {
         return Err(INVALID.into());
     }
-    if let Some(reason) = game.preview(requested.clone().into_command().as_ref()).reject() {
+    if let Some(reason) = game
+        .preview(requested.clone().into_command().as_ref())
+        .reject()
+    {
         return Err(reason.into());
     }
     let mut row = json!({"kind":op,"title":action["title"],"target":option["label"],"field":action["input"]["label"],
@@ -217,10 +223,17 @@ pub fn execute(
     if !commit {
         return Ok(row);
     }
-    let report = run_week(game, requested)?;
-    if let Some(before) = before_short {
-        let after = short_position(game);
-        row["detail"] = json!(format!("미상환 수량 {before}주 → {after}주"));
+    let label = match op {
+        "SellShort" | "CoverShort" => Some("미상환 수량"),
+        "SellVentureShare" => Some("보유 수량"),
+        _ => None,
+    };
+    let before = label.map(|_| position(game));
+    let report = run_week(game, requested.clone())?;
+    if let (Some(label), Some(before)) = (label, before) {
+        let after = position(game);
+        row["filled"] = json!((after - before).abs());
+        row["detail"] = json!(format!("{label} {before}주 → {after}주"));
     }
     row["messages"] = crate::story::messages(&report);
     for event in report.events {
@@ -265,7 +278,10 @@ pub fn private_banks(ctx: &SimContext) -> Value {
     let here = view.here;
     let mut banks = Vec::new();
     let loans = views::purse(ctx).loans;
-    let main = &ctx.world.get::<fes_sim::agents::private_banks::PrivateBanks>().player_main_bank;
+    let main = &ctx
+        .world
+        .get::<fes_sim::agents::private_banks::PrivateBanks>()
+        .player_main_bank;
     for b in view.banks {
         let p = &b.player;
         let local = b.nation == here.nation;
@@ -283,10 +299,15 @@ pub fn private_banks(ctx: &SimContext) -> Value {
                 json!([end, count.to_string(), price.mul_int(10_000).to_string()])
             })
             .collect();
-        let debt = loans.iter().find(|l| l.lender == b.lender).map_or(0, |l| l.balance);
+        let debt = loans
+            .iter()
+            .find(|l| l.lender == b.lender)
+            .map_or(0, |l| l.balance);
         let is_main = main.get(b.nation as usize) == Some(&b.bank);
         let orders = crate::bank::orders(ctx, &here, &b, branch, is_main, debt);
-        let transfers: Vec<_> = p.orders.iter()
+        let transfers: Vec<_> = p
+            .orders
+            .iter()
             .map(|(node, amount)| json!([node, amount.to_string()]))
             .collect();
         banks.push(json!({

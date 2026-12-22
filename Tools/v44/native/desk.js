@@ -368,7 +368,7 @@
         }
         const last=view.ledger.at(-1)
         if(op==='business') firm.after(view,last)
-        const status=op==='counter'&&last.bank!=null?'은행 주문 처리 결과를 장부에 기록했습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?firm.summary(last):last && (['take','travel','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last):''
+        const status=op==='counter'&&last.bank!=null?'은행 주문 처리 결과를 장부에 기록했습니다.':op==='counter'&&last.filled===0?last.title+' 미체결 · 이번 주에 거래된 수량이 없습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?firm.summary(last):last && (['take','travel','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last):''
         if(op==='save'){
           if(view.story)hasStory=true
           else if(view.large)hasLarge=true

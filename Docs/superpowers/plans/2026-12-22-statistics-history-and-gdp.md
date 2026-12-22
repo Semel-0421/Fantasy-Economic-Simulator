@@ -71,7 +71,7 @@ An independent reader checked the first draft (`4585b157`) against the base. Eac
 
 ## Spec corrections needed
 
-What the spec says exists, checked in the code at the base. Where it is wrong, this plan follows the code and says so here. C1 to C13 were accepted by the lead on 2026-12-22; C14 to C18 are new.
+What the spec says exists, checked in the code at the base. Where it is wrong, this plan follows the code and says so here. C1 to C13 were accepted by the lead on 2026-12-22; C14, with its seat rule, was accepted on 2026-12-23; C15 to C18 are new.
 
 | # | Spec says | Code | This plan |
 |---|---|---|---|
@@ -88,11 +88,13 @@ What the spec says exists, checked in the code at the base. Where it is wrong, t
 | C11 | Section 2: published inflation in `finance_system.rs` `publish` | Confirmed (`src/agents/finance_system.rs:302-314`). It is published at the new year **with no lag**, while office tables lag 2 weeks | Not changed here ("Not in this package") |
 | C12 | H3: quarter-end yield to maturity per issuer | Every bond accrues at one of two config rates (B6). There is no bond price and no per-issuer rate | H3 is the accrual rate of the issuer's class. **It is not a market yield.** The spread is Task 15, after C1 |
 | C13 | Section 4: "all are added to the statistics save section" | Confirmed as the right place: the section is outside the world hash (`src/world/mod.rs:69`, `src/stats/aggregate.rs:1004`), so fixtures do not move | Kept |
-| C14 | S5: `M1 = M0 −` the coins banks hold for themselves | Coins held are counted at the **seat** of the account, at face, whatever their coin (`regional.rs:79-81`); issued coins are counted by **currency**. A merchant abroad holds home coins at a foreign seat. The two do not add up per continent, and negative balances are in the held total | M1 and M2 are sums of balances seated in the scope. `M0 ≥ M1` is not asserted. The partition of balances is (Task 4) |
+| C14 | S5: `M1 = M0 −` the coins banks hold for themselves | Coins held are counted at the **seat** of the account, at face (`regional.rs:79-81`); issued coins are counted by **currency**. A merchant's seat is their home, also while they are abroad (`src/stats/account.rs:108-114`), so a coin is always seated on the continent that issued it, and on a continent and in the world `held = issued` (`src/stats/journal_tests.rs:26-38`, `tests/common/mod.rs:115-124`). The held total also contains negative balances (debts), which are no money | M1 and M2 are sums of balances by the seat of the account, at face; M0 stays by currency (lead 2026-12-23). On continents and the world `M0 − M1 = bank_own + overdrawn` is asserted; below a continent there is no M0. See the note below (Tasks 4, 12) |
 | C15 | S1: output of producers includes consigned goods | `ConsignedOutput` repeats units already in `FacilityOutput` (B1) | Comparator |
 | C16 | S3: GDP by expenditure from the goods lanes | The lanes hold value by category; no final-use quantity, no cost of goods sold, no stock by nation or region, no split of the home surplus between eaten and spoiled (B3, B4) | Not built here: a later package of its own [User 12-23] |
 | C17 | S1 covers every industry | Trade, commission, storage and insurance have no output row. Freight a merchant pays is transport output with no user row | Accepted for now (lead 2026-12-22); said in the note under the boundary tables |
 | C18 | S4: income closes from recorded series | Wages and dividends are recorded. **Retained profit is not**: a filed statement holds a balance, postings by kind and a cash flow, and no profit line (`src/stats/disclosure.rs:58-86`); its net assets also move with revaluation, loans and capital | One closing line, "retained profit and distribution margin", where DEC-142 and the user's workbook have two. It is reported and bounded, not tested as an identity. Accepted by the lead |
+
+**Note to C14: M0 and M1.** The two are counted by different rules: M0 by currency, from the issuer's record; M1 and M2 by the seat of the account, at face. No coin record per account is added. They cover the same coins in two scopes only: **each continent** and **the world** (converted week by week at the same continental rates). There the check is the exact form of `M0 ≥ M1`: `M0 − M1 = bank_own + overdrawn`, with `bank_own ≥ 0 ≥ overdrawn`. The plain `M0 ≥ M1` holds as long as debts are no larger than the banks' own coins, and is not asserted by itself. For **nations and regions** nothing is asserted against M0: they have none. An earlier version of this row said that a merchant abroad breaks the sum per continent; that was wrong, since it is true only of `MoneyTotals::recompute`, which places cash where its owner stands.
 
 Confirmed as the spec says: `QUARTER_HISTORY` 4 and `YEAR_HISTORY` 10 (`src/stats/aggregate.rs:12-13`); 18 production classes (`production_accounts.rs:15-41`); price evidence with quote sums and settled demand per (outlet, good-grade) (`src/stats/prices.rs:14-28`); the Laspeyres index, base 10000 (`src/stats/price_index.rs:97-128`); coins held, population and employed person-quarters per scope (`regional.rs:13-24`); the money index and exchange rate (`src/economy/currency.rs:116-131`); 20 finance records (`fes-data/src/config/defaults.rs:351`); market cell price and previous price (`src/economy/markets.rs:54-55`); share price = fundamental × premium (`src/agents/asset_prices.rs:227-243`); the office's lag (`src/stats/office.rs:28-53`, `statistics.publish_lag_weeks`, default 2). `log2` and `sqrt` are private in `src/economy/pricing/demand.rs:250,349`, as section 5 says.
 
@@ -353,6 +355,7 @@ impl Account { pub(crate) fn money_class(self, groups: &GroupTable) -> MoneyClas
 
 - [ ] **Step 1: Failing tests** (U) in `regional_tests.rs`, on `journal_tests::fixture()` stepped 26 weeks:
   - `the_four_classes_are_all_the_coins_held`: every week, every scope: `held_close == outside_close + demand_close + bank_own_close + overdrawn_close`. `held` is summed by the existing code and the four classes by the new code.
+  - `issued_coins_are_money_plus_bank_coins_plus_debts` (C14): every week, every continent and the world, for the closing value and the sum: `issued == outside + demand + bank_own + overdrawn`. `issued` comes from the issuer's record, the four classes from the accounts. Nations and regions are left out: `issued` is 0 there.
   - `a_scope_is_the_sum_of_its_children`: nation = Σ regions, continent = Σ nations plus the continent's own seats, for each new field.
   - `overdrawn_is_never_positive_and_outside_never_negative`.
   - `m2_is_at_least_m1`.
@@ -715,7 +718,7 @@ pub fn money(totals: &RegionalTotals, weeks: u32, gdp_nominal: i128, cpi: Option
 pub fn real_rates(inflation: Fx, loan: Fx, bond: Option<Fx>) -> RealRates; // (1 + i) / (1 + π) − 1
 ```
 
-Sources, all read in the closing turn (S10): the money means are Task 4's; the CPI is the year-2 basket index of `price_index`; inflation is `FinanceState::published_inflation` of the continent as it stands at the close (`src/agents/finance.rs:126`: the figure of the last new year, C11); the loan rate is the nation's `FinanceState::loan_rate` (`finance.rs:111`; a continent and the world take the mean of their nations weighted by `m1_mean_q16`); the bond rate is `RateHistory::lowest` of the continent (Task 8). `RealRates` is made for nations, continents and the world. The quarter's velocity is quarterly (a quarter's GDP over the quarter's mean M1); the year's is yearly. M1 and M2 are sums of balances seated in the scope (C14); `M0 ≥ M1` is not claimed.
+Sources, all read in the closing turn (S10): the money means are Task 4's; the CPI is the year-2 basket index of `price_index`; inflation is `FinanceState::published_inflation` of the continent as it stands at the close (`src/agents/finance.rs:126`: the figure of the last new year, C11); the loan rate is the nation's `FinanceState::loan_rate` (`finance.rs:111`; a continent and the world take the mean of their nations weighted by `m1_mean_q16`); the bond rate is `RateHistory::lowest` of the continent (Task 8). `RealRates` is made for nations, continents and the world. The quarter's velocity is quarterly (a quarter's GDP over the quarter's mean M1); the year's is yearly. M1 and M2 are sums of balances seated in the scope (C14); M0 is by currency. The two are checked against each other on continents and the world only, in Task 4.
 
 Tolerances, derived: `velocity` is truncated to 2⁻¹⁶, so `velocity × M1` is below GDP by less than `M1 × 2⁻¹⁶`; `k × V` is below 1 by less than `(k + V) × 2⁻¹⁶`.
 
@@ -872,6 +875,7 @@ The user wants GDP by expenditure as a later package of its own. No task here bu
 - Type order: `Ring` (2) before `RateHistory` (8); `PeriodRows` (1) before `BoundaryFlows` (9); `Production`, `Income`, `Memo` (10), `Real` (11), `Money`, `QuantityCheck`, `RealRates` (12) before `MacroFigures` (13). `Real` has its derives.
 - Found while rewriting, beyond the review: a filed statement has no profit line, so retained profit and the distribution margin are one closing line (C18); a dividend between companies would be counted twice; wages paid by nobles and the player have no output behind them; a facility's wages must stay in the facility's region.
 - Found in this round, beyond the lead's answers: H6's covariance took its deviations from the old means while `ew_update` takes them from the new, which would have made every elasticity 1.41 times too large (Task 7).
+- Found when C14 was settled: the reason first given for not comparing M0 and M1 was wrong; on continents and the world they cover the same coins, so an exact check replaces "not asserted" (Task 4).
 - Not verified by this plan: whether Plan 4c C1 gives a company issuer a spread (Task 15 reads it first); the count of journal and goods records per week at full scale (the two weekly passes); whether a wage, dividend or construction posting is ever one of the fold's foreign postings (Task 9 step 5 stops if so).
 
 ## Settled by the lead and the user, 2026-12-22 and 2026-12-23
@@ -889,8 +893,9 @@ The user wants GDP by expenditure as a later package of its own. No task here bu
 | 9 | Services with no output row | The boundary is accepted for now and stated in the note; freight a merchant pays stays in transport output; wages paid by nobles and the player are a memo line | "The boundary of GDP" |
 | 10 | The road toll | A kind of its own, as a pure relabel | Task 8b, "Other lanes" |
 | 11 | The closing line of income | One joined line; the test asserts mechanical bounds only (within GDP, closes exactly) | Tasks 10, 13 |
+| 12 | M0 and M1 (C14) | M1 and M2 by the seat of the account, at face; M0 by currency; no coin record per account; the check only where both cover the same coins: continents and the world | Note to C14, Tasks 4, 12 |
 | - | From the first round | `publish` stays as it is; H6 and H8 per scope down to the region, cut only with the lead's yes after the size report; the three `λ` are Draft config keys; `fxmath` names follow the branch; "no labour" is dropped | Tasks 1, 5, 7, 16 |
 
 ## Open questions for the lead
 
-1. **M0 and M1 are counted differently (C14).** M1 is by the seat of the account at face; M0 is by currency. Is the seat rule accepted for M1 and M2, or should money be counted by currency (which needs each balance's coin, not kept per account today)? This plan uses the seat rule until it is answered; no task waits for it.
+None.

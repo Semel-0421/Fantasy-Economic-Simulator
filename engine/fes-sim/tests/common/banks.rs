@@ -64,9 +64,12 @@ fn assert_company_shares(sim: &Simulation, what: &str) {
 /// F2: the coins in every custody account equal what its holders may claim.
 pub fn assert_full_reserve(sim: &Simulation, what: &str) {
     let bank = sim.world().get::<BankState>();
+    let held: Vec<i64> = (0..bank.player_deposit.len())
+        .map(|n| bank.player_deposit[n] + bank.claims_at(n))
+        .collect();
     assert_eq!(
-        bank.national_custody, bank.player_deposit,
-        "{what}: national custody against the deposits"
+        bank.national_custody, held,
+        "{what}: national custody against the deposits and the group claims"
     );
     let custody = sim.world().get::<CustodyTable>();
     let mut owed = vec![0; custody.vault.len()];

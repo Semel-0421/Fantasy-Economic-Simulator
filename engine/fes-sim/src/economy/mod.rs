@@ -17,6 +17,7 @@ pub mod metals_math;
 pub mod mining_rights;
 pub mod modifier_fold;
 pub mod modifiers;
+pub mod national_credibility;
 pub mod pricing;
 pub(crate) mod settlement;
 pub mod sovereign_sales;

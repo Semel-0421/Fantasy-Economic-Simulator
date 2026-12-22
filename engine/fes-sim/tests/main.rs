@@ -26,6 +26,7 @@ mod coinage_split;
 mod coinage_views;
 mod consignment;
 mod consignment_bills;
+mod credibility_custody;
 mod credibility_math;
 mod credibility_state;
 mod deferred_settlement;

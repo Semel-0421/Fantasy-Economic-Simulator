@@ -3,12 +3,14 @@
 use crate::common;
 
 use common::banks::{assert_full_reserve, found_player_company, player_at_branch, set_deposit};
+use common::credibility::{entrusting_group, give_claim};
 use common::{assert_conserved, build_sample};
 use fes_sim::agents::finance::event_kind::{CREDIT_CRUNCH, RATE_SPIKE};
 use fes_sim::agents::finance_system::{FinanceSystem, FinancialEventStarted};
 use fes_sim::agents::state_spending::StateSpendingSystem;
 use fes_sim::agents::{BankState, PlayerState};
 use fes_sim::commands::bank::{BankTransfer, RepayLoan, TakeLoan};
+use fes_sim::economy::credibility::Credibility;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::{Command, CommandResult, RejectCode, Simulation, System};
 
@@ -45,7 +47,13 @@ fn code(sim: &Simulation, command: &dyn Command) -> Option<RejectCode> {
 
 #[test]
 fn custody_coins_equal_deposit_every_turn() {
+    // Plan 4c Task 1A: custody is the deposit and the group claims; a share set by hand moves them.
     let mut sim = depositor(&[]);
+    sim.context_mut()
+        .world
+        .get_mut::<Credibility>()
+        .custody_share
+        .fill(500);
     for turn in 0..104 {
         sim.step().expect("step");
         assert_full_reserve(&sim, &format!("turn {turn}"));
@@ -62,6 +70,9 @@ fn state_spending_cannot_touch_custody() {
     let bank = sim.context_mut().world.get_mut::<BankState>();
     bank.reserve[NATION] = 0;
     set_deposit(bank, NATION, 500);
+    // Plan 4c Task 1A: a group's claim is kept as the deposit is.
+    let g = entrusting_group(&sim, NATION);
+    give_claim(&mut sim, g, NATION, 300);
     StateSpendingSystem.execute(sim.context_mut()).unwrap();
     let wallet = Account::BankReserve(NATION as i32);
     let custody = Account::NationalCustody(NATION as i32);
@@ -69,7 +80,7 @@ fn state_spending_cannot_touch_custody() {
         entry.kind == TransferKind::Wage && [wallet, custody].contains(&entry.payer)
     });
     assert_eq!(wages.count(), 0);
-    assert_eq!(sim.world().get::<BankState>().national_custody[NATION], 500);
+    assert_eq!(sim.world().get::<BankState>().national_custody[NATION], 800);
     assert_full_reserve(&sim, "after the state's wages");
 }
 
@@ -153,5 +164,15 @@ fn a_save_whose_custody_is_not_the_deposit_is_refused() {
     bank.national_custody[NATION] = 499;
     assert!(load(&sim).is_err());
     set_deposit(sim.context_mut().world.get_mut::<BankState>(), NATION, -10);
+    assert!(load(&sim).is_err());
+    // Plan 4c Task 1A: custody that is not the deposit and the group claims is refused too.
+    set_deposit(sim.context_mut().world.get_mut::<BankState>(), NATION, 500);
+    let g = entrusting_group(&sim, NATION);
+    give_claim(&mut sim, g, NATION, 300);
+    assert_full_reserve(
+        &load(&sim).expect("custody of deposit and claims loads"),
+        "claims",
+    );
+    sim.context_mut().world.get_mut::<BankState>().group_custody[g] = 299;
     assert!(load(&sim).is_err());
 }

@@ -1,6 +1,6 @@
 //! State banks and the player's loans and auctions (C# `BankTables.cs`; sections `agents.banks`,
 //! `agents.margin`, `agents.loans`, `agents.auctions`). Turn-0 state; `BankSystem` comes later.
-use super::columns::{native_table, read_col, write_col};
+use super::columns::{native_table, read_col, read_list, write_col};
 use super::private_banks::lender::LenderId;
 use crate::economy::CurrencyState;
 use crate::stats::{transfer, Account, TransferKind};
@@ -10,7 +10,7 @@ use fes_core::Fx;
 
 /// Money held by the state banks (C# `BankState`, section `agents.banks`): versions 4, 5 and 6
 /// are the old 1 (columns), 2 (seized ships) and 3 (coins in custody) without the distributed
-/// supply (Plan 4b).
+/// supply (Plan 4b); version 7 adds the groups' custody claims (Plan 4c, spec 5.1b E2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BankState {
     pub seized_ships: Vec<SeizedShip>,
@@ -22,6 +22,11 @@ pub struct BankState {
     pub national_custody: Vec<i64>,
     /// Per continent: coins the international bank holds.
     pub international_reserve: Vec<i64>,
+    /// Per group index: the group's custody claim (5.1b E2) and the nation it is held at, −1 with
+    /// none. They follow the group table's length (`sync_claims`); a save with no claim leaves them
+    /// out and they are filled at load.
+    pub group_custody: Vec<i64>,
+    pub group_custody_nation: Vec<i32>,
 }
 
 /// Bank custody of a ship, with its original title and any live debt kept separate.
@@ -105,7 +110,54 @@ impl BankState {
             player_deposit: vec![0; nation_count],
             national_custody: vec![0; nation_count],
             international_reserve: vec![0; continent_count],
+            group_custody: Vec::new(),
+            group_custody_nation: Vec::new(),
         }
+    }
+
+    /// Grows the claim columns to the group table's length; a new group holds no claim.
+    pub fn sync_claims(&mut self, groups: usize) {
+        if self.group_custody.len() < groups {
+            self.group_custody.resize(groups, 0);
+            self.group_custody_nation.resize(groups, -1);
+        }
+    }
+
+    /// The group claims held at `nation`.
+    pub fn claims_at(&self, nation: usize) -> i64 {
+        self.group_custody
+            .iter()
+            .zip(&self.group_custody_nation)
+            .filter(|&(_, &at)| at == nation as i32)
+            .map(|(&coins, _)| coins)
+            .sum()
+    }
+
+    /// Changes a group's claim alone; the caller moves the same coins in or out of custody.
+    pub(crate) fn change_claim(&mut self, group: usize, nation: i32, delta: i64) {
+        self.sync_claims(group + 1);
+        self.group_custody[group] += delta;
+        self.group_custody_nation[group] = if self.group_custody[group] > 0 {
+            nation
+        } else {
+            -1
+        };
+    }
+
+    /// Whether the claim columns are whole: not negative, a claim above 0 held at a nation and a
+    /// claim of 0 at −1, and the length of the group table (empty: no claim saved).
+    fn claims_are_sound(&self, groups: usize) -> bool {
+        let nations = self.reserve.len() as i32;
+        let empty = self.group_custody.is_empty() && self.group_custody_nation.is_empty();
+        let whole = self.group_custody.len() == groups && self.group_custody_nation.len() == groups;
+        (empty || whole)
+            && self
+                .group_custody
+                .iter()
+                .zip(&self.group_custody_nation)
+                .all(|(&coins, &at)| {
+                    (coins > 0 && (0..nations).contains(&at)) || (coins == 0 && at == -1)
+                })
     }
 
     /// C# `BankSystem.SetUpReserves`: each continent's initial share of the coin supply goes to its
@@ -148,10 +200,14 @@ impl BankState {
 
     pub(crate) fn validate_custody(&self, ctx: &crate::SimContext) -> Result<(), crate::SimError> {
         let ports = ctx.services.get::<crate::world::NodePorts>();
-        let negative = self.national_custody.iter().any(|&coins| coins < 0);
-        if negative || self.national_custody != self.player_deposit {
+        let negative = self.national_custody.iter().any(|&coins| coins < 0)
+            || self.player_deposit.iter().any(|&coins| coins < 0);
+        let groups = ctx.world.get::<super::GroupTable>().count();
+        let held = (0..self.national_custody.len())
+            .all(|n| self.national_custody[n] == self.player_deposit[n] + self.claims_at(n));
+        if negative || !held || !self.claims_are_sound(groups) {
             return Err(crate::SimError::Invalid(
-                "The coins in national custody are not the deposits.".into(),
+                "The coins in national custody are not the deposits and the group claims.".into(),
             ));
         }
         let loans = ctx.world.get::<LoanTable>();
@@ -180,7 +236,9 @@ impl Component for BankState {
     }
 
     fn version(&self) -> i32 {
-        if self.national_custody.iter().any(|&coins| coins != 0) {
+        if self.group_custody.iter().any(|&coins| coins != 0) {
+            7
+        } else if self.national_custody.iter().any(|&coins| coins != 0) {
             6
         } else if self.seized_ships.is_empty() {
             4
@@ -194,7 +252,7 @@ impl Component for BankState {
         write_col(w, &self.player_deposit);
         write_col(w, &self.international_reserve);
         let version = self.version();
-        if version == 6 {
+        if version >= 6 {
             write_col(w, &self.national_custody);
         }
         if version > 4 {
@@ -206,6 +264,10 @@ impl Component for BankState {
                 let _ = w.write_bool(ship.attached);
             }
         }
+        if version == 7 {
+            write_col(w, &self.group_custody);
+            write_col(w, &self.group_custody_nation);
+        }
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
@@ -214,10 +276,12 @@ impl Component for BankState {
         read_col(r, &mut self.international_reserve)?;
         self.seized_ships.clear();
         self.national_custody.fill(0);
+        self.group_custody.clear();
+        self.group_custody_nation.clear();
         match version {
             4 => return Ok(()),
             5 => (),
-            6 => read_col(r, &mut self.national_custody)?,
+            6 | 7 => read_col(r, &mut self.national_custody)?,
             _ => return Err(IoError::InvalidLength),
         }
         let count = r.read_i32()?;
@@ -246,6 +310,13 @@ impl Component for BankState {
                 return Err(IoError::InvalidLength);
             }
             self.seized_ships.push(ship);
+        }
+        if version == 7 {
+            read_list(r, &mut self.group_custody)?;
+            read_list(r, &mut self.group_custody_nation)?;
+            if self.group_custody.len() != self.group_custody_nation.len() {
+                return Err(IoError::InvalidLength);
+            }
         }
         Ok(())
     }

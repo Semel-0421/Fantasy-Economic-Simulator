@@ -46,3 +46,86 @@ pub fn bond_spread(fiscal: i64, spread: i64) -> i64 {
 pub fn weekly_spread(face: i64, spread: i64) -> i64 {
     to_i64(i128::from(face) * i128::from(spread) / 52_000)
 }
+
+/// E3: principal written off over the average principal held, permille; 0 when none was held.
+pub fn loss_rate(written_off: i64, average_principal: i64) -> i64 {
+    if average_principal <= 0 {
+        return 0;
+    }
+    to_i64(i128::from(written_off) * 1000 / i128::from(average_principal))
+}
+
+/// E3: net = (best_rate − loss_rate) clamped to 0..=full_yield; (full_yield − net) × 1000 / full_yield.
+pub fn custody_share(best_rate: i64, loss_rate: i64, full_yield: i64) -> i64 {
+    let full = i128::from(full_yield.max(1));
+    let net = (i128::from(best_rate) - i128::from(loss_rate)).clamp(0, full);
+    to_i64((full - net) * 1000 / full)
+}
+
+/// E4: share × placeable / 1000.
+pub fn custody_target(share: i64, placeable: i64) -> i64 {
+    to_i64(i128::from(share) * i128::from(placeable) / 1000)
+}
+
+/// E4: what a group moves this week; > 0 pays in, < 0 takes out.
+pub fn custody_move(
+    custody: i64,
+    target: i64,
+    placing: i64,
+    short: i64,
+    behind: bool,
+    flight: i64,
+) -> i64 {
+    let mut out = if behind {
+        let share = to_i64(i128::from(custody) * i128::from(flight) / 1000);
+        if custody > 0 {
+            share.max(1)
+        } else {
+            0
+        }
+    } else {
+        (custody - target).max(0)
+    };
+    if short > 0 {
+        out = out.max(short.min(custody));
+    }
+    if out > 0 {
+        -out
+    } else if short > 0 || behind {
+        0
+    } else {
+        (target - custody).max(0).min(placing.max(0))
+    }
+}
+
+/// E5: the custody counted net of debt to the national bank, and the placeable money in full.
+pub fn counted(custody: i64, placeable: i64, debt: i64) -> (i64, i64) {
+    ((custody - debt).max(0), placeable)
+}
+
+/// E6: the player's custody net of debt, at most the cap.
+pub fn player_part(custody: i64, debt: i64, cap: i64) -> i64 {
+    (custody - debt).max(0).min(cap.max(0))
+}
+
+/// E5: custody × 1000 / placeable, at most 1000; 0 when placeable <= 0.
+pub fn entrusted_share(custody: i64, placeable: i64) -> i64 {
+    if placeable <= 0 {
+        return 0;
+    }
+    to_i64(i128::from(custody.max(0)) * 1000 / i128::from(placeable)).min(1000)
+}
+
+/// sum / weeks; 0 when weeks <= 0.
+pub fn yearly_average(sum: i64, weeks: i32) -> i64 {
+    if weeks <= 0 {
+        return 0;
+    }
+    sum / i64::from(weeks)
+}
+
+/// E7: spread × (1_000_000 − national × relief) / 1_000_000.
+pub fn relieved_spread(spread: i64, national: i64, relief: i64) -> i64 {
+    let keep = 1_000_000 - i128::from(national) * i128::from(relief);
+    to_i64(i128::from(spread) * keep.max(0) / 1_000_000)
+}

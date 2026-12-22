@@ -15,7 +15,7 @@ use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::private_banks::fund::fund_bank;
 use crate::context::SimContext;
 use crate::economy::credibility::Credibility;
-use crate::economy::credibility_math::{bond_spread, weekly_spread};
+use crate::economy::credibility_math::{bond_spread, relieved_spread, weekly_spread};
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
@@ -81,10 +81,17 @@ pub fn state_room(
     (state_debt_limit(world, db, nodes, banks, nation) - state_debt(world, nation)).max(0)
 }
 
-/// V5: the spread a nation's state bonds carry, permille of yearly rate; 0 without credibility.
+/// V5 with E7: the spread a nation's state bonds carry, permille of yearly rate; 0 without credibility.
 pub fn state_spread(world: &WorldState, config: &fes_data::SimulationConfig, nation: usize) -> i64 {
+    let k = &config.credibility;
     world.try_get::<Credibility>().map_or(0, |cred| {
-        bond_spread(cred.fiscal[nation], config.credibility.bond_spread_permille)
+        let spread = bond_spread(cred.fiscal[nation], k.bond_spread_permille);
+        // E7: national credibility relieves it; at 0 it is the spread of V5.
+        relieved_spread(
+            spread,
+            cred.national[nation],
+            k.custody_spread_relief_permille,
+        )
     })
 }
 

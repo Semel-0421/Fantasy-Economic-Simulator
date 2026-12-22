@@ -6,6 +6,8 @@ use crate::agents::bond_desk::depositors;
 use crate::agents::columns::{read_list, write_col};
 use crate::clock::SimClock;
 use crate::context::SimContext;
+use crate::economy::credibility::Credibility;
+use crate::economy::national_credibility::{count_entrusted, move_custody};
 use crate::economy::HouseholdCash;
 use crate::stats::{
     read_account_code, transfer, write_account_code, Account, Accrual, TransferKind,
@@ -443,6 +445,13 @@ pub fn lose(world: &mut WorldState, bucket: i32, amount: i64) {
     }
     let (bank, week) = (world.get::<TermBuckets>().bank[b], turn(world));
     world.get_mut::<TermBuckets>().lent[b] -= amount;
+    let nation = world.get::<PrivateBanks>().nation_of(bank);
+    if let Some(cred) = world.try_get_mut::<Credibility>() {
+        // 5.1b E3: the year's write-offs at the nation's banks.
+        if let Some(lost) = cred.term_written_off.get_mut(nation as usize) {
+            *lost += amount;
+        }
+    }
     world.journal.accrue(Accrual {
         week,
         payer: Account::BankTerm(bank),
@@ -636,13 +645,34 @@ pub fn best_bank(
 
 /// Households and groups put their spare money into the better-paying bank's 52-week deposits
 /// (rule T8).
+/// Before that, groups move their national custody (Plan 4c, spec 5.1b E4) and the week's
+/// entrusted share is counted (E5); a group's time deposit is its amount less what it paid in.
 fn npc_deposits(world: &mut WorldState, config: &SimulationConfig) {
+    let placing = depositors(world, config);
+    let paid_in = if world.try_get::<Credibility>().is_some() {
+        let paid = move_custody(world, config, &placing);
+        count_entrusted(world, config);
+        paid
+    } else {
+        Vec::new()
+    };
     if !config.bank_term_weeks.contains(&NPC_TERM_WEEKS) {
         return;
     }
-    for (holder, nation, amount) in depositors(world, config) {
+    for (holder, nation, amount) in placing {
+        let custody = match holder {
+            Account::Group(g) => paid_in.get(g as usize).copied().unwrap_or(0),
+            _ => 0,
+        };
         let bank = best_bank(world, config, nation, NPC_TERM_WEEKS);
-        open_deposit(world, config, holder, bank, NPC_TERM_WEEKS, amount);
+        open_deposit(
+            world,
+            config,
+            holder,
+            bank,
+            NPC_TERM_WEEKS,
+            amount - custody,
+        );
     }
 }
 

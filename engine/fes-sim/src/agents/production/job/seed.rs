@@ -39,34 +39,45 @@ impl ProductionJob<'_> {
         in_company_tax: &dyn Fn(Account, i32) -> bool,
     ) -> i64 {
         self.set_store_caps(f);
-        let owner = Account::Facility(f as i32);
         let before = self.facility_cash[f];
         for (k, need) in self.seed_needs(f) {
-            let mut left = need;
-            for (good, c, haul) in self.lines.inputs(k) {
-                if left == 0 {
-                    break;
-                }
-                let price = i64::from(self.markets.price[c]);
-                let own = self
-                    .markets
-                    .withdraw_owned_with_basis(c, owner, clamp(left));
-                let own_units: i64 = own.iter().map(|fill| i64::from(fill.units)).sum();
-                let fills = self.owned_inputs(f, c, clamp(left - own_units));
-                assert!(self.markets.consume_owned(c, &fills));
-                let place = (k, good, c, haul);
-                for fill in own {
-                    left -= self.stock_seed(f, place, fill, None, in_company_tax);
-                }
-                for fill in fills {
-                    self.buy_input(f, c, fill, good, price, in_company_tax);
-                    let paid = i64::from(fill.units) * price;
-                    left -= self.stock_seed(f, place, fill, Some(paid), in_company_tax);
-                }
-            }
-            assert_eq!(left, 0, "the seed was in reach");
+            self.buy_seed_line(f, k, need, in_company_tax);
         }
         before - self.facility_cash[f]
+    }
+
+    /// Buys `need` units of seed line `k` into facility `f`'s store, nearest market first.
+    fn buy_seed_line(
+        &mut self,
+        f: usize,
+        k: usize,
+        need: i64,
+        in_company_tax: &dyn Fn(Account, i32) -> bool,
+    ) {
+        let owner = Account::Facility(f as i32);
+        let mut left = need;
+        for (good, c, haul) in self.lines.inputs(k) {
+            if left == 0 {
+                break;
+            }
+            let price = i64::from(self.markets.price[c]);
+            let own = self
+                .markets
+                .withdraw_owned_with_basis(c, owner, clamp(left));
+            let own_units: i64 = own.iter().map(|fill| i64::from(fill.units)).sum();
+            let fills = self.owned_inputs(f, c, clamp(left - own_units));
+            assert!(self.markets.consume_owned(c, &fills));
+            let place = (k, good, c, haul);
+            for fill in own {
+                left -= self.stock_seed(f, place, fill, None, in_company_tax);
+            }
+            for fill in fills {
+                self.buy_input(f, c, fill, good, price, in_company_tax);
+                let paid = i64::from(fill.units) * price;
+                left -= self.stock_seed(f, place, fill, Some(paid), in_company_tax);
+            }
+        }
+        assert_eq!(left, 0, "the seed was in reach");
     }
 
     /// Pays the road for one lot of line `k` from `cell` and stores it at its cost; its units.

@@ -105,15 +105,10 @@ fn boom_sites(
         if seeded {
             // As many as the lots in reach left by the batch's earlier places can seed.
             let site = SeedSite::new_at(&ctx.world, node, def.index);
-            let mut held = 0;
-            while held < slots {
-                let services = &ctx.services;
-                let Some(quote) = seed_cost(&ctx.world, services, db, site, &mut taken) else {
-                    break;
-                };
-                cost += quote;
-                held += 1;
-            }
+            let quotes = (0..slots)
+                .map_while(|_| seed_cost(&ctx.world, &ctx.services, db, site, &mut taken));
+            let (held, seed) = quotes.fold((0, 0), |(held, sum), quote| (held + 1, sum + quote));
+            cost += seed;
             slots = held;
         }
         if slots <= 0 {

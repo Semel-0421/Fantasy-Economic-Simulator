@@ -126,11 +126,9 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
     let facilities = ctx.world.get::<FacilityTable>();
     let f = (0..facilities.count())
         .find(|&f| facilities.node[f] == node && facilities.def_index[f] != def)
-        .unwrap_or_else(|| {
-            // No other facility stands at the village: convert the first one anywhere, with its
-            // seed on sale in its own reach.
-            0
-        });
+        // No other facility stands at the village: convert the first one anywhere, with its
+        // seed on sale in its own reach.
+        .unwrap_or(0);
     let f_node = ctx.world.get::<FacilityTable>().node[f];
     if f_node != node {
         let cell = crate::agents::production::seed::tests::reach(ctx, f_node, def)[0].0;

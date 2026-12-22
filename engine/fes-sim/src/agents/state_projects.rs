@@ -325,12 +325,12 @@ impl Planner<'_> {
             if !fits || !allowed(def, self.nodes, project.node) {
                 continue;
             }
-            if needs_seed(db, def.index) {
-                let site = SeedSite::new_at(self.world, project.node, def.index);
-                let mut taken = SeedTaken::new();
-                if seed_cost(self.world, self.services, db, site, &mut taken).is_none() {
-                    continue;
-                }
+            let site = SeedSite::new_at(self.world, project.node, def.index);
+            let mut taken = SeedTaken::new();
+            if needs_seed(db, def.index)
+                && seed_cost(self.world, self.services, db, site, &mut taken).is_none()
+            {
+                continue;
             }
             let ratio = self.output_dearness(project.node, def);
             if ratio <= best_ratio {

@@ -545,44 +545,66 @@ impl Investor<'_> {
     /// reach; only for the projects whose other costs `cash` covers.
     fn seed_costs(&self, node: i32, group: i32, cash: i64) -> SeedCosts {
         let mut seeds = SeedCosts::default();
-        let (db, services) = (self.db, self.services);
-        let config = &db.config;
-        if cash <= 0 {
-            return seeds;
-        }
-        if self.world.get::<LandState>().free(node as usize) > 0 {
-            let plot = land_price(self.world, self.nodes, config, node as usize);
-            for def in self.new_types(node, false) {
-                let tier = def.tier as usize;
-                let cost = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
-                if cost <= cash && needs_seed(db, def.index) {
-                    let site = SeedSite::new_at(self.world, node, def.index);
-                    let quote = seed_cost(self.world, services, db, site, &mut SeedTaken::new());
-                    seeds.new.insert(def.index, quote);
-                }
-            }
-        }
-        let facilities = self.world.get::<FacilityTable>();
-        for &f in &self.sys.facilities_at[node as usize] {
-            let f = f as usize;
-            if facilities.repurposable[f] == 0
-                || facilities.level[f] == 0
-                || facilities.group[f] != group
-                || facilities.owner[f] != OWNER_NPC
-            {
-                continue;
-            }
-            for def in self.uses_of(node, f, false) {
-                if repurpose_cost(def, config) <= cash && needs_seed(db, def.index) {
-                    let site = SeedSite::of(self.world, f, def.index);
-                    let quote = seed_cost(self.world, services, db, site, &mut SeedTaken::new());
-                    // Seed coins on a negative cash (a loaded save) would not buy it: out.
-                    let quote = quote.filter(|&q| q == 0 || facilities.cash[f] >= 0);
-                    seeds.uses.insert((f, def.index), quote);
-                }
-            }
+        if cash > 0 {
+            self.new_seed_costs(node, cash, &mut seeds);
+            self.use_seed_costs(node, group, cash, &mut seeds);
         }
         seeds
+    }
+
+    /// The seed quote of every new seed type at the node whose other costs `cash` covers.
+    fn new_seed_costs(&self, node: i32, cash: i64, seeds: &mut SeedCosts) {
+        let (db, config) = (self.db, &self.db.config);
+        if self.world.get::<LandState>().free(node as usize) <= 0 {
+            return;
+        }
+        let plot = land_price(self.world, self.nodes, config, node as usize);
+        for def in self.new_types(node, false) {
+            let tier = def.tier as usize;
+            let cost = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
+            if cost <= cash && needs_seed(db, def.index) {
+                let site = SeedSite::new_at(self.world, node, def.index);
+                seeds.new.insert(def.index, self.seed_quote(site));
+            }
+        }
+    }
+
+    /// The seed quote of every change of use of the group's facilities at the node to a seed
+    /// type, where `cash` covers the conversion.
+    fn use_seed_costs(&self, node: i32, group: i32, cash: i64, seeds: &mut SeedCosts) {
+        let (db, config) = (self.db, &self.db.config);
+        let facilities = self.world.get::<FacilityTable>();
+        let own = self.sys.facilities_at[node as usize]
+            .iter()
+            .map(|&f| f as usize)
+            .filter(|&f| {
+                facilities.repurposable[f] != 0
+                    && facilities.level[f] != 0
+                    && facilities.group[f] == group
+                    && facilities.owner[f] == OWNER_NPC
+            });
+        for f in own {
+            let seeded = self
+                .uses_of(node, f, false)
+                .filter(|def| repurpose_cost(def, config) <= cash && needs_seed(db, def.index));
+            for def in seeded {
+                let quote = self.seed_quote(SeedSite::of(self.world, f, def.index));
+                // Seed coins on a negative cash (a loaded save) would not buy it: out.
+                let quote = quote.filter(|&q| q == 0 || facilities.cash[f] >= 0);
+                seeds.uses.insert((f, def.index), quote);
+            }
+        }
+    }
+
+    /// One site's seed quote on the shelves as they stand.
+    fn seed_quote(&self, site: SeedSite) -> Option<i64> {
+        seed_cost(
+            self.world,
+            self.services,
+            self.db,
+            site,
+            &mut SeedTaken::new(),
+        )
     }
 
     /// Whether the chosen project's seed still costs what it was weighed at and will be paid,

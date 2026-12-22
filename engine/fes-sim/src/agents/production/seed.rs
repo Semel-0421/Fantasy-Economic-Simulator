@@ -188,6 +188,25 @@ pub fn buy_seed(
     Some(spent)
 }
 
+/// The parameters of a job that only buys: no draw, no variance.
+fn seed_params(world: &WorldState, db: &GameDatabase) -> JobParams {
+    let c = &db.config;
+    JobParams {
+        seed: 0,
+        turn: world.get::<crate::SimClock>().turn,
+        stream: 0,
+        grade_stream: 0,
+        variance_permille: 0,
+        good_count: world.get::<MarketStore>().good_base_price.len(),
+        grade_up_chance_raw: 0,
+        expansion_bonus_raw: c.facility_expansion_bonus.raw(),
+        unaided_output_raw: c.facility_unaided_output.raw(),
+        aided_grade_up_raw: c.facility_aided_grade_up.raw(),
+        output_wage_raw: c.facility_output_wage.raw(),
+        store_cap_weeks: i64::from(c.request_store_cap_weeks),
+    }
+}
+
 /// Runs `act` on a production job over the world's columns whose only lines are facility `f`'s.
 fn with_job<R>(
     world: &mut WorldState,
@@ -209,20 +228,7 @@ fn with_job<R>(
         (f, facilities.node[f], facilities.def_index[f]),
     );
     let c = &db.config;
-    let p = JobParams {
-        seed: 0,
-        turn: world.get::<crate::SimClock>().turn,
-        stream: 0,
-        grade_stream: 0,
-        variance_permille: 0,
-        good_count: world.get::<MarketStore>().good_base_price.len(),
-        grade_up_chance_raw: 0,
-        expansion_bonus_raw: c.facility_expansion_bonus.raw(),
-        unaided_output_raw: c.facility_unaided_output.raw(),
-        aided_grade_up_raw: c.facility_aided_grade_up.raw(),
-        output_wage_raw: c.facility_output_wage.raw(),
-        store_cap_weeks: i64::from(c.request_store_cap_weeks),
-    };
+    let p = seed_params(world, db);
     let mut taken = TakenColumns::take(world, nodes);
     let w = &*world;
     let facilities = w.get::<FacilityTable>();

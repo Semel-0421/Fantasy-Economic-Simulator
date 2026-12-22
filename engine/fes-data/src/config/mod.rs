@@ -15,6 +15,7 @@ mod defaults;
 mod demand_and_households;
 mod dividends_and_cargo;
 mod fields;
+mod fiscal;
 mod grades_vehicles_and_food;
 mod groups_and_banks;
 mod guidance;
@@ -160,6 +161,7 @@ impl SimulationConfig {
         market_decay::apply(self, r)?;
         private_banks::apply(self, r)?;
         credibility::apply(self, r)?;
+        fiscal::apply(self, r)?;
         self.market_commission_permille = r.int(MARKET_COMMISSION_KEY, 0)?;
         if !(0..=1000).contains(&self.market_commission_permille) {
             return Err(DataError::Format(format!(

@@ -1038,3 +1038,27 @@ goods stay on sale). It was missed because no earlier run used the full suite.
 2. The rounding: should a fund with room for one share be able to sell it? That is a rule, so it is only noted here.
 
 END OF CLOUD RUN 9
+
+## Cloud run 10
+
+Run on Claude Opus. Commit **78f5c0b**. **The full default suite is green.**
+
+`stock_market::funds_sell_short_while_heated_and_cover_after` now gives the fund 1,000 issued coins before the market heats, booked in
+`coin_supply` as `short_world` does for the towns, with one comment line on why. No assertion, rule or other file changed;
+`bond_desk.rs`, `fund_shorts.rs` and `asset_prices.rs` are untouched.
+
+```
+cargo fmt --all --check                                                clean
+cargo clippy --workspace --all-features --all-targets -- -D warnings   clean (exit 0)
+stock_market tests
+     Summary [ 187.831s] 27 tests run: 27 passed (4 slow), 1992 skipped
+cargo nextest run --workspace --all-features --no-fail-fast
+     Summary [ 498.218s] 2043 tests run: 2043 passed (4 slow), 112 skipped
+```
+Failures: none. GitHub CI on 78f5c0b still fails in the four known C# parity tests, which the default profile leaves out,
+and stops there. Long gate, replay, golden and benches: not run.
+
+Left open, as ordered: the rounding in `bond_desk.rs` (a sale of one share can come to 0), and why the fund holds fewer coins since
+order 4 (for the balancing pass).
+
+END OF CLOUD RUN 10

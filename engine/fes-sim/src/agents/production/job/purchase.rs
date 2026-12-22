@@ -139,7 +139,7 @@ impl ProductionJob<'_> {
         lowest
     }
 
-    fn input_basis(
+    pub(super) fn input_basis(
         &self,
         f: usize,
         fill: LotFill,
@@ -203,7 +203,7 @@ impl ProductionJob<'_> {
         self.journal.transfer_buffered(record, payer, payee)
     }
 
-    fn buy_input(
+    pub(super) fn buy_input(
         &mut self,
         f: usize,
         cell: usize,

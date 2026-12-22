@@ -4,6 +4,7 @@ pub mod bankruptcy;
 pub mod job;
 pub mod lines;
 pub(crate) mod lines_cache;
+pub mod seed;
 #[cfg(feature = "testing")]
 mod staging;
 pub mod upkeep;

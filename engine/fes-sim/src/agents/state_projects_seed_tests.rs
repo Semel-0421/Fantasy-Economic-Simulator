@@ -1,0 +1,248 @@
+//! A state farm's type is weighed with its seed in reach; the farm buys it from the reserve's coins
+//! when it opens (user rule 2026-12-22).
+use super::*;
+use crate::agents::production::seed::needs_seed;
+use crate::agents::production::seed::tests::{
+    clear_shelves, coins, goods, held_seed, offer, seed_good, stage, Stage,
+};
+use crate::context::SimContext;
+use crate::economy::MarketStore;
+
+fn planner<T>(ctx: &mut SimContext, act: impl FnOnce(&mut Planner) -> T) -> T {
+    planner_at(ctx, 0, act)
+}
+
+fn planner_at<T>(ctx: &mut SimContext, turn: i32, act: impl FnOnce(&mut Planner) -> T) -> T {
+    let s = &ctx.services;
+    let mut count = Vec::new();
+    let mut p = Planner {
+        world: &mut ctx.world,
+        events: &mut ctx.events,
+        db: &s.database,
+        services: s,
+        nodes: s.get::<NodeTable>(),
+        banks: s.get::<NodeBanks>(),
+        routes: s.get::<RouteTable>(),
+        ports: s.get::<NodePorts>(),
+        specialties: s.get::<NodeSpecialties>(),
+        count: &mut count,
+        turn,
+    };
+    p.count_facilities();
+    act(&mut p)
+}
+
+/// With grain dear everywhere, a nation whose neediest land fits the grain farm takes it while its
+/// seed is on sale in reach, and another type once the seed is off every shelf.
+#[test]
+fn farmland_without_seed_in_reach_takes_no_farm_needing_it() {
+    let Stage {
+        mut sim, def, good, ..
+    } = stage(1000);
+    let ctx = sim.context_mut();
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    for c in 0..markets.cell_good.len() {
+        if fes_core::GoodId(markets.cell_good[c]).base_index()
+            == fes_core::GoodId(good).base_index()
+        {
+            markets.price[c] = markets.good_base_price[markets.cell_good[c] as usize] * 20;
+        }
+    }
+    let nations = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_count(ctx.services.get::<NodeTable>());
+    let fits = (0..nations).find_map(|n| {
+        let project = planner(ctx, |p| p.site(kind::FARMLAND, n));
+        (project.def_index == def).then_some((n, project.node))
+    });
+    let (nation, node) = fits.expect("a nation takes the grain farm with seed in reach");
+    clear_shelves(ctx, good);
+    let project = planner(ctx, |p| p.site(kind::FARMLAND, nation));
+    assert_eq!(project.node, node, "the same neediest land");
+    let other = project.def_index;
+    assert!(
+        other != def && (other < 0 || !needs_seed(&db, other) || seed_good(&db, other) != good)
+    );
+}
+
+#[test]
+fn a_state_farm_buys_its_seed_as_it_opens() {
+    let Stage {
+        mut sim,
+        def,
+        good,
+        node,
+        need,
+        ..
+    } = stage(1000);
+    let ctx = sim.context_mut();
+    let nation = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_of(ctx.services.get::<NodeTable>(), node);
+    ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000;
+    let (coins_before, goods_before) = (coins(ctx), goods(ctx, good));
+    let f = ctx.world.get::<FacilityTable>().count();
+    let project = StateProject {
+        kind: kind::FARMLAND,
+        nation,
+        node,
+        route: -1,
+        def_index: def,
+        done_turn: 0,
+    };
+    planner(ctx, |p| {
+        let seed = p
+            .opening_seed(&project)
+            .expect("seed in reach, reserve rich");
+        p.open_facility(&project, seed)
+    });
+    assert_eq!(held_seed(ctx, f, good), need);
+    assert_eq!(coins(ctx), coins_before);
+    assert_eq!(goods(ctx, good), goods_before);
+}
+
+/// Lead's rule (rework 1): a finished farm project whose seed is off sale does not open seedless;
+/// it waits, changing nothing, and opens with its seed the week the seed is on sale again.
+#[test]
+fn a_state_farm_waits_for_its_seed() {
+    let Stage {
+        mut sim,
+        def,
+        good,
+        node,
+        cell,
+        need,
+        ..
+    } = stage(1000);
+    let ctx = sim.context_mut();
+    let nation = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_of(ctx.services.get::<NodeTable>(), node);
+    ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000;
+    clear_shelves(ctx, good);
+    // Only this project, finished this week.
+    ctx.world.get_mut::<DevelopmentState>().projects = vec![StateProject {
+        kind: kind::FARMLAND,
+        nation,
+        node,
+        route: -1,
+        def_index: def,
+        done_turn: 0,
+    }];
+    let f = ctx.world.get::<FacilityTable>().count();
+    let before = sim.save();
+    planner(sim.context_mut(), |p| p.finish());
+    assert_eq!(sim.save(), before, "waiting changes nothing");
+    // Seed on sale but a reserve that cannot pay: it still waits.
+    let ctx = sim.context_mut();
+    offer(ctx, node, cell, 1000);
+    let reserve = ctx.world.get::<BankState>().reserve[nation as usize];
+    ctx.world.get_mut::<BankState>().reserve[nation as usize] = 0;
+    planner(ctx, |p| p.finish());
+    assert_eq!(
+        ctx.world.get::<FacilityTable>().count(),
+        f,
+        "no money: it waits"
+    );
+    ctx.world.get_mut::<BankState>().reserve[nation as usize] = reserve;
+    planner(ctx, |p| p.finish());
+    assert_eq!(ctx.world.get::<FacilityTable>().count(), f + 1, "it opens");
+    assert_eq!(held_seed(ctx, f, good), need);
+    assert!(ctx.world.get::<DevelopmentState>().projects.is_empty());
+}
+
+/// A finished farm waiting for its seed holds back none of the nation's other projects.
+#[test]
+fn a_waiting_farm_lets_the_nations_next_project_start() {
+    let Stage {
+        mut sim,
+        def,
+        good,
+        node,
+        ..
+    } = stage(1000);
+    let ctx = sim.context_mut();
+    let nation = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_of(ctx.services.get::<NodeTable>(), node);
+    ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000_000;
+    clear_shelves(ctx, good);
+    let farm = |done_turn| StateProject {
+        kind: kind::FARMLAND,
+        nation,
+        node,
+        route: -1,
+        def_index: def,
+        done_turn,
+    };
+    ctx.world.get_mut::<DevelopmentState>().projects = vec![farm(0), farm(-1)];
+    planner(ctx, |p| {
+        p.finish();
+        assert_eq!(
+            p.next_to_start(nation),
+            Some(1),
+            "the waiting farm holds nothing back"
+        );
+        p.start_next(nation + 1);
+    });
+    let projects = &ctx.world.get::<DevelopmentState>().projects;
+    assert_eq!(projects.len(), 2);
+    assert!(projects[1].done_turn > 0, "the next project started");
+}
+
+/// At the next new year's planning a farm that waited gives up: its land and room are free.
+#[test]
+fn a_waiting_farm_gives_up_at_the_new_year() {
+    let Stage {
+        mut sim,
+        def,
+        good,
+        node,
+        ..
+    } = stage(1000);
+    let ctx = sim.context_mut();
+    let nation = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_of(ctx.services.get::<NodeTable>(), node);
+    clear_shelves(ctx, good);
+    let waiting = StateProject {
+        kind: kind::FARMLAND,
+        nation,
+        node,
+        route: -1,
+        def_index: def,
+        done_turn: 10,
+    };
+    ctx.world.get_mut::<DevelopmentState>().projects = vec![waiting];
+    assert_eq!(
+        ctx.world.get::<DevelopmentState>().land_projects_at(node),
+        1
+    );
+    let plots = ctx.world.get::<crate::agents::LandState>().plots[node as usize];
+    planner_at(ctx, 52, |p| p.plan(nation));
+    let development = ctx.world.get::<DevelopmentState>();
+    assert!(
+        !development.projects.iter().any(|p| p.done_turn >= 0),
+        "the waiting farm is dropped"
+    );
+    let planned = development
+        .projects
+        .iter()
+        .filter(|p| p.node == node && matches!(p.kind, kind::FARMLAND | kind::MINE))
+        .count() as i32;
+    assert_eq!(
+        development.land_projects_at(node),
+        planned,
+        "its room is free"
+    );
+    assert_eq!(
+        ctx.world.get::<crate::agents::LandState>().plots[node as usize],
+        plots
+    );
+}

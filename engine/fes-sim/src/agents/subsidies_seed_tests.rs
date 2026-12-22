@@ -57,3 +57,33 @@ fn a_subsidised_farm_stands_only_with_seed_and_buys_it() {
     let (site, _) = opener(ctx, |o| o.site(nation, def, 0));
     assert_eq!(site, -1, "no seed in reach: no site");
 }
+
+/// The money test counts the seed: a site stands when the state's excess is exactly the cost,
+/// the plot and the seed, and not one coin short of it.
+#[test]
+fn a_subsidised_site_needs_the_money_for_its_seed_to_the_coin() {
+    let Stage {
+        mut sim,
+        good,
+        node,
+        ..
+    } = stage(1000);
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let nation = banks.nation_of(nodes, node);
+    ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000_000;
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let def = Opener::producer_of(&db, good).expect("a producer of the seed's good");
+    let excess = state_excess(&ctx.world, nodes, banks, &db.config, nation);
+    let (site, seed) = opener(ctx, |o| o.site(nation, def, 0));
+    assert!(site >= 0 && seed > 0);
+    let nodes = ctx.services.get::<NodeTable>();
+    let plot = land_price(&ctx.world, nodes, &db.config, site as usize);
+    let cost = excess - plot - seed;
+    assert_eq!(opener(ctx, |o| o.site(nation, def, cost)), (site, seed));
+    let (short, _) = opener(ctx, |o| o.site(nation, def, cost + 1));
+    assert_ne!(short, site, "one coin short of the seed: not this site");
+    let (unseeded, _) = opener(ctx, |o| o.site(nation, def, cost + seed));
+    assert_ne!(unseeded, site, "the cost and the plot alone are not enough");
+}

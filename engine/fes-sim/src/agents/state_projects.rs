@@ -275,7 +275,7 @@ impl Planner<'_> {
         self.development().imports[nation as usize] * 1000 / spent.max(1)
     }
 
-    fn site(&mut self, kind: u8, nation: i32) -> StateProject {
+    fn site(&self, kind: u8, nation: i32) -> StateProject {
         let mut project = StateProject {
             kind,
             nation: 0,
@@ -309,7 +309,7 @@ impl Planner<'_> {
     /// The undeveloped node whose households went shortest of necessities, for a type whose
     /// output is dearest there, preferring land with a specialty in it. A type whose seed is not
     /// in reach of the node drops out (user rule 2026-12-22).
-    fn site_on_land(&mut self, project: &mut StateProject, nation: i32) {
+    fn site_on_land(&self, project: &mut StateProject, nation: i32) {
         project.node = self.neediest_land(project.kind, nation);
         if project.node < 0 {
             return;

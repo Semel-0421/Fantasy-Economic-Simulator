@@ -110,6 +110,8 @@ pub fn seed_cost(
     let bonus = db.config.facility_expansion_bonus.raw();
     let capacity = capacity_output(site.efficiency.raw(), site.level, bonus);
     let (mut cost, mut took) = (0, SeedTaken::new());
+    // The site's own lots an earlier seed line of the same good took, by cell.
+    let mut own_took = SeedTaken::new();
     for line in recipe.inputs.iter().filter(|line| is_seed(recipe, line)) {
         let held: i64 = input_grades(line.good.0)
             .iter()
@@ -124,12 +126,14 @@ pub fn seed_cost(
                 markets.buyable_units(cell, buyer, |owner| sells_to(world, nodes, home, owner));
             let promised = taken.get(&cell).copied().unwrap_or(0) + took.get(&cell).unwrap_or(&0);
             let others = (i64::from(others) - promised).max(0);
-            let own = i64::from(own);
+            let own = (i64::from(own) - own_took.get(&cell).copied().unwrap_or(0)).max(0);
             let units = left.min(others + own);
             if units > 0 {
-                cost += (units - own.min(units)) * i64::from(markets.price[cell])
-                    + units * i64::from(haul);
-                *took.entry(cell).or_default() += units - own.min(units);
+                let from_own = own.min(units);
+                cost +=
+                    (units - from_own) * i64::from(markets.price[cell]) + units * i64::from(haul);
+                *took.entry(cell).or_default() += units - from_own;
+                *own_took.entry(cell).or_default() += from_own;
                 left -= units;
             }
         }
@@ -178,7 +182,8 @@ pub fn buy_seed(
     }
     let site = SeedSite::standing(world, f);
     let quote = seed_cost(world, services, db, site, &mut SeedTaken::new())?;
-    if world.get::<FacilityTable>().cash[f] < quote {
+    // A quote of nothing moves no coins: a cash below nothing (a loaded save) does not stop it.
+    if quote > 0 && world.get::<FacilityTable>().cash[f] < quote {
         return None;
     }
     let spent = with_job(world, services, db, f, |job, taxpayer| {

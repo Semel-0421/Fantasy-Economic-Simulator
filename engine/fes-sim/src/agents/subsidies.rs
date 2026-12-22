@@ -451,13 +451,13 @@ impl Opener<'_> {
     /// DEC-135: the node shortest of necessities where the good can be made, with a free plot,
     /// room under the cap, its seed in reach and the money for it all; -1 for none. Also what
     /// the seed there costs.
-    fn site(&mut self, nation: i32, def: &FacilityDef, cost: i64) -> (i32, i64) {
+    fn site(&self, nation: i32, def: &FacilityDef, cost: i64) -> (i32, i64) {
         let db = self.db;
         let config = &db.config;
         let mut site = (-1, 0);
         let mut lowest = i64::MAX;
-        let towns = self.world.get::<PurseState>().nation_nodes[nation as usize].clone();
-        for node in towns {
+        let towns = &self.world.get::<PurseState>().nation_nodes[nation as usize];
+        for &node in towns {
             let development = self.world.get::<DevelopmentState>();
             let population = self.world.get::<HouseholdState>();
             let n = node as usize;

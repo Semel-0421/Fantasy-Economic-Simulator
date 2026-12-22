@@ -512,3 +512,198 @@ fn free_seed1_year_leaves_no_new_farm_without_seed() {
     );
     assert!(bare.is_empty(), "new farms without seed: {bare:?}");
 }
+
+/// One run's seed of facility `f` once it stands as `def` at level one, at its own efficiency.
+pub(crate) fn run_need(ctx: &SimContext, f: usize, def: i32) -> i64 {
+    let db = &ctx.services.database;
+    let recipe = &db.recipes[db.facilities[def as usize].recipe];
+    let line = recipe.inputs.iter().find(|l| is_seed(recipe, l)).unwrap();
+    let site = SeedSite::of(&ctx.world, f, def);
+    let bonus = db.config.facility_expansion_bonus.raw();
+    Fx::mul_int_raw(
+        i64::from(line.quantity),
+        capacity_output(site.efficiency.raw(), 1, bonus).raw(),
+    )
+}
+
+/// A standing facility of another type at the stage's village.
+pub(crate) fn other_at(ctx: &SimContext, node: i32, def: i32) -> usize {
+    let facilities = ctx.world.get::<FacilityTable>();
+    (0..facilities.count())
+        .find(|&f| {
+            facilities.node[f] == node && facilities.level[f] > 0 && facilities.def_index[f] != def
+        })
+        .expect("another facility at the village")
+}
+
+/// Seed on sale only over a road: the quote and the purchase pay the seller the price and the
+/// road its charge, and the lot in the store carries both as its cost.
+#[test]
+fn seed_over_a_road_pays_the_road_and_carries_it_in_its_cost() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let def = seed_type(&db);
+    let good = seed_good(&db, def);
+    let need = seed_need(&db, def);
+    let nodes = ctx.services.get::<NodeTable>();
+    let land = ctx.world.get::<LandState>();
+    let (node, cell, haul) = (0..nodes.count() as i32)
+        .filter(|&n| may_stand(&db.facilities[def as usize], nodes, n) && land.free(n as usize) > 0)
+        .find_map(|n| {
+            let far = reach(ctx, n, def).into_iter().find(|&(_, haul)| haul > 0);
+            far.map(|(cell, haul)| (n, cell, i64::from(haul)))
+        })
+        .expect("a village that buys over a road");
+    clear_shelves(ctx, good);
+    let seller = offer(ctx, node, cell, 1000);
+    let price = i64::from(ctx.world.get::<MarketStore>().price[cell]);
+    let (_, seed) = founding_cost(ctx, node, def).unwrap();
+    assert_eq!(seed, need * (price + haul), "the road is in the quote");
+    let households = |ctx: &SimContext| -> i64 {
+        Account::balances(&ctx.world)
+            .filter(|(a, _)| matches!(a, Account::Households(_)))
+            .map(|(_, c)| c)
+            .sum()
+    };
+    let (coins_before, goods_before) = (coins(ctx), goods(ctx, good));
+    let households_before = households(ctx);
+    let (f, cost) = found(ctx, node, def);
+    assert_eq!(held_seed(ctx, f, good), need);
+    let paid = Account::balances(&ctx.world).find(|&(a, _)| a == seller);
+    assert_eq!(paid.map(|(_, c)| c), Some(need * price), "the seller");
+    let tier = db.facilities[def as usize].tier as usize;
+    assert_eq!(
+        ctx.world.get::<FacilityTable>().cash[f],
+        db.config.facility_start_cash[tier],
+        "the seed money paid the seller and the road, no more"
+    );
+    assert_eq!(coins(ctx), coins_before + i128::from(cost));
+    assert_eq!(goods(ctx, good), goods_before);
+    let store = ctx.world.get::<InputStore>();
+    let lots: Vec<_> = input_grades(good)
+        .iter()
+        .flat_map(|&g| store.lots(f, g).to_vec())
+        .collect();
+    let book: i64 = lots.iter().map(|lot| lot.basis.expect("a cost").book).sum();
+    assert_eq!(book, need * (price + haul), "the lot's cost holds the road");
+    let group = ctx.world.get::<FacilityTable>().group[f];
+    for lot in &lots {
+        let basis = lot.basis.unwrap();
+        assert_eq!(basis.group, Some((group, basis.book)), "the group's cost");
+        assert_eq!(basis.tax, None, "its tax cost is its cost");
+    }
+    // The same founding with the seed on a cell without a road pays the households less by
+    // exactly the road's charge: the road is paid to them, once.
+    let with_road = households(ctx) - households_before;
+    let mut twin = fixture();
+    let t = twin.context_mut();
+    clear_shelves(t, good);
+    let near = reach(t, node, def)
+        .into_iter()
+        .find(|&(_, haul)| haul == 0)
+        .expect("a cell without a road");
+    offer(t, node, near.0, 1000);
+    let twin_before = households(t);
+    found(t, node, def);
+    assert_eq!(with_road - (households(t) - twin_before), need * haul);
+}
+
+/// A recipe with two seed lines of one good: the second line's quote does not count the
+/// facility's own lots the first line took.
+#[test]
+fn two_seed_lines_of_one_good_count_own_lots_once() {
+    let mut s = stage(1000);
+    let ctx = s.sim.context_mut();
+    let mut db = (*ctx.services.database).clone();
+    let recipe = db.facilities[s.def as usize].recipe;
+    let line = *db.recipes[recipe]
+        .inputs
+        .iter()
+        .find(|l| l.good.0 == s.good)
+        .unwrap();
+    db.recipes[recipe].inputs.push(line);
+    let f = other_at(ctx, s.node, s.def);
+    let need = run_need(ctx, f, s.def);
+    let own = Account::Facility(f as i32);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert!(markets.consign_owned(s.cell, own, need as i32));
+    let price = i64::from(markets.price[s.cell]);
+    let site = SeedSite::of(&ctx.world, f, s.def);
+    let quote = seed_cost(&ctx.world, &ctx.services, &db, site, &mut SeedTaken::new());
+    assert_eq!(
+        quote,
+        Some(need * price),
+        "one line from its own lots, one bought"
+    );
+}
+
+/// The player's farm (user rule 2026-12-22): no seed comes with a change of use. The player
+/// consigns grain at the farm's market and pays cash into the farm, and the farm's week buys the
+/// player's lot as any seller's.
+#[test]
+fn a_players_farm_buys_the_seed_the_player_put_on_sale() {
+    use crate::agents::cargo::{CargoTable, PLAYER_CART};
+    use crate::agents::facilities::OWNER_PLAYER;
+    use crate::agents::player::PlayerState;
+    use crate::commands::facility::{MoveFacilityCash, RepurposeFacility};
+    use crate::commands::trade::ConsignGoods;
+    use crate::commands::{Command, CommandResult};
+    let mut s = stage(1);
+    let ctx = s.sim.context_mut();
+    clear_shelves(ctx, s.good);
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let f = other_at(ctx, s.node, s.def);
+    let need = run_need(ctx, f, s.def);
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    facilities.owner[f] = OWNER_PLAYER;
+    facilities.repurposable[f] = 1;
+    let continent = ctx.services.get::<NodeTable>().continent[s.node as usize];
+    let market = ctx.world.get::<MarketStore>();
+    assert_eq!(
+        market.try_find_cell(s.node as usize, s.good),
+        Some(s.cell),
+        "the village trades the seed on the farm's first cell"
+    );
+    let player = ctx.world.get_mut::<PlayerState>();
+    player.node = s.node;
+    player.coins[continent as usize] = 1_000_000;
+    let units = 4 * need as i32;
+    ctx.world
+        .get_mut::<CargoTable>()
+        .change(PLAYER_CART, s.good, units);
+    let run = |ctx: &mut SimContext, command: &dyn Command| {
+        assert_eq!(command.validate(ctx), CommandResult::Ok, "{command:?}");
+        command.apply(ctx);
+    };
+    let change = RepurposeFacility {
+        facility: f as i32,
+        def_key: db.facilities[s.def as usize].key.clone(),
+    };
+    run(ctx, &change);
+    assert_eq!(
+        held_seed(ctx, f, s.good),
+        0,
+        "no seed comes with the change"
+    );
+    run(
+        ctx,
+        &ConsignGoods {
+            good: s.good,
+            quantity: units,
+        },
+    );
+    let seller = Account::Player(continent);
+    let on_sale = ctx.world.get::<MarketStore>().owned_by(s.cell, seller);
+    assert_eq!(on_sale, units);
+    let cash = MoveFacilityCash {
+        facility: f as i32,
+        amount: 100_000,
+    };
+    run(ctx, &cash);
+    s.sim.step().unwrap();
+    let ctx = s.sim.context();
+    let left = ctx.world.get::<MarketStore>().owned_by(s.cell, seller);
+    assert!(left < units, "the farm bought the player's grain");
+    assert!(held_seed(ctx, f, s.good) > 0, "and holds seed again");
+}

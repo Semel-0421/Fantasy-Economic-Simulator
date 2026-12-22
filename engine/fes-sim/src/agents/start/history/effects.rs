@@ -64,21 +64,24 @@ fn boom(ctx: &SimContext, region: &Region, count: i32, seed: bool) -> Option<(i3
         })
         .collect();
     investors.sort_by_key(|&g| (std::cmp::Reverse(groups.cash[g]), g));
+    // A type's places and cost are the same for every investor: priced once, when first asked.
+    let mut sites: Vec<Option<BoomSites>> = vec![None; db.facilities.len()];
     for g in investors {
-        for def in &db.facilities {
+        for (def, site) in db.facilities.iter().zip(&mut sites) {
             if def.state_owned {
                 continue;
             }
-            let Some((cost, places)) = boom_sites(ctx, region, def, count, seed) else {
-                continue;
-            };
-            if cost <= groups.cash[g] {
-                return Some((g as i32, def.index, places));
+            let site = site.get_or_insert_with(|| boom_sites(ctx, region, def, count, seed));
+            if let Some((_, places)) = site.as_ref().filter(|(cost, _)| *cost <= groups.cash[g]) {
+                return Some((g as i32, def.index, places.clone()));
             }
         }
     }
     None
 }
+
+/// A type's batch in a region: its cost and its places, or none where it does not fit.
+type BoomSites = Option<(i64, Vec<i32>)>;
 
 fn boom_sites(
     ctx: &SimContext,
@@ -86,7 +89,7 @@ fn boom_sites(
     def: &fes_data::defs::FacilityDef,
     count: i32,
     seed: bool,
-) -> Option<(i64, Vec<i32>)> {
+) -> BoomSites {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
     let groups = ctx.world.get::<GroupTable>();

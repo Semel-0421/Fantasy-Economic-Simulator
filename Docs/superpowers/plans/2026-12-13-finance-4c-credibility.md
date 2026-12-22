@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Read `AGENTS.md` and `Docs/superpowers/agent-rules.md` first.
 
-**Goal:** Give each nation a coin credibility and a separate fiscal credit, press nations with emergencies they must pay for, let a pressed nation debase and remint its coin for real gain at real cost, let households and the player hoard good coin, let a sound nation recoin, and report all of it in the newspaper.
+**Goal:** Give each nation a coin credibility and a separate fiscal credit, press nations with emergencies they must pay for, let a pressed nation debase and remint its coin for real gain at real cost, let households and the player hoard good coin, let a sound nation recoin, read a third figure, national credibility, from what private actors entrust to the national bank, and report all of it in the newspaper.
 
 **Architecture:** A new component `Credibility` holds per-nation coin credibility, fiscal credit, fineness and fiscal history and per-continent standard coin, quality, trust and counters. The yearly steps run inside 4b's `CoinageSystem` in the fixed order of spec D0; a small year-end system takes the fiscal snapshot in the last week. Formulas are pure functions in one file, tested without a world. Hoards are two new account kinds plus a hoarded column in 4b's coin ledger.
 
 **Tech Stack:** Rust (`engine/fes-sim`, `engine/fes-data`), fixed-point `Fx`, the journal in `stats/journal.rs`. No new dependency.
 
-**Spec:** `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` (Korean: `.ko.md`). Rule ids below (V3, D3, H5 ...) are the spec's. Amended by `Docs/superpowers/specs/2026-12-13-finance-4m-precious-metals-design.md` (rules C1–C4), which is built before this plan.
+**Spec:** `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` (Korean: `.ko.md`). Rule ids below (V3, D3, H5 ...) are the spec's. Amended by `Docs/superpowers/specs/2026-12-13-finance-4m-precious-metals-design.md` (rules C1–C4), which is built before this plan. Amended 2026-12-22 by the spec's section 5.1b (national credibility, rules E1–E9, approved by the user that day), built by Task 1A.
 
 ## Global Constraints
 
@@ -32,6 +32,7 @@
 - Golden-hash equality is not a gate. Fixtures are re-recorded only at the milestones of the execution file. Byte-pinned tests are updated in the task that changes the bytes and listed in its report.
 - Behaviour changes start from a failing focused test (agent rule 15). The bench is run only when the user asks (agent rule 16), also where a step below says "bench".
 - Every config value below is [Draft]: it changes only in Task 7, with the user's approval.
+- **[User 12-22]** National custody (spec 5.1b). The state never spends, lends or takes custody coins, and X3 has no custody source (4a F2, D1). Custody moves only by journal transfers its holder's rule asks for; no coin is created. Coin credibility and fiscal credit read nothing of custody. Debt to the national bank is netted for the count only (E5). The groups' custody moves and the week's count run inside 4a's `npc_deposits`, before it places time deposits, and read last week's `behind_now`.
 - One commit per package, by path (`git commit -- <paths>`), with the co-author trailer. No push without Antigravity's review and the user's yes.
 - Reports: `.superpowers/sdd/plan4c/task-N-report.md`. A question for the user goes to the Planner first.
 
@@ -42,6 +43,8 @@
 3. **The bank cannot pay.** A hoard purchase or sale the trade bank cannot fund is refused whole: no coin moves either way. Test in Task 4 (`refused_trade_moves_nothing`).
 4. **A nation at the lowest fineness, still pressed.** It does not debase again and nothing panics. Test in Task 3 (`no_debasement_below_the_floor`).
 5. **A continent with no nation.** Quality 1.0, standard row issuer −1, no credibility rows read, no division by zero. Test in Task 2 (`nationless_continent_has_quality_one`).
+6. **A nation with nothing counted.** No group may entrust there and the player holds no custody: entrusted share 0, national credibility 0, no division by zero, the spread as Task 1 gives it. Test in Task 1A (`player_alone_adds_nothing`).
+7. **A claim left at another nation.** A group's node changes nation: the whole claim goes home and each nation's custody stays the sum of the claims held there. Test in Task 1A (`a_claim_at_another_nation_goes_home`).
 
 ---
 
@@ -62,6 +65,8 @@
 | `economy/currency.rs` | `update_rates` takes trust (S3b, S4) |
 | `agents/credit_system.rs`, `agents/money_ledger.rs` | Bond spread (V5); targets and limits on the path target (T1); the emergency bond sale (X3) |
 | `agents/finance_system.rs` | Hoards left out of the published money total (H1) |
+| `engine/fes-sim/src/economy/national_credibility.rs` (new) | Groups' custody moves, the weekly count, the yearly figure (E2–E8) |
+| `agents/banks.rs`, `agents/private_banks/term.rs`, `agents/bond_desk.rs`, `agents/bank_npc.rs`, `stats/bond_evidence.rs`, `tests/common/banks.rs` | Custody claims per holder and their check; the moves before T8; losses counted per nation (5.1b); the relief of the spread is in `agents/credit_system.rs` (E7) |
 | `stats/account.rs`, `stats/save.rs`, `stats/save/validation.rs` | Two account kinds |
 | `stats/news.rs`, `news_hook.rs`, `news_save.rs`, `web/src/sim/types.ts` | Six article kinds (N1, N2) |
 | `views.rs`, `views/publications.rs` | Figures of spec section 6 |
@@ -99,6 +104,9 @@ Config keys (all [Draft]):
 | `coinage.debase_emergency_debt_permille` | 500 | D1a |
 | `coinage.remint_first_permille` | 500 | D3 |
 | `credibility.coin_floor_permille` | 400 | V2 |
+| `custody.full_yield_permille` | 80 | E3 |
+| `custody.flight_permille` | 250 | E4 |
+| `custody.spread_relief_permille` | 500 | E7 |
 
 Shared names:
 
@@ -117,6 +125,9 @@ pub struct Credibility {
     pub debased_this_year: Vec<u8>,    // set by `decide` at a new year, read and cleared by `update_credibility` at the next (V2)
     pub year_end_excess: Vec<i64>, pub year_end_target: Vec<i64>, pub year_end_debt_ratio: Vec<i64>, // the snapshot
     pub remint_gain: Vec<i64>, pub recoin_metal: Vec<i64>,   // cumulative, for statistics
+    pub national: Vec<i64>, pub custody_share: Vec<i64>,     // 5.1b, Task 1A: national credibility (E5) and the year's custody share (E3)
+    pub last_net_yield: Vec<i64>, pub last_loss_rate: Vec<i64>,   // what that custody share was fixed from (E3); Task 6 shows them
+    pub entrusted_sum: Vec<i64>, pub entrusted_weeks: Vec<i32>, pub term_written_off: Vec<i64>, pub term_principal_sum: Vec<i64>,   // the year's sums, cleared at the new year; Task 1A adds the section 6 sums beside them
     // per continent
     pub standard_issuer: Vec<i32>, pub standard_fineness: Vec<i32>,
     pub quality: Vec<i64>,
@@ -140,6 +151,8 @@ pub ledger_hoarded: Vec<i64>   // per ledger row; circulating = ledger_coins −
 ### Task 0: Fix the base and record the baseline
 
 > **[User 12-14]** Package C1, with Tasks 1 and 2. Step 3 extends the example but runs nothing: the report run of milestone M2, on the merged tree, is the baseline.
+>
+> **[Planner 12-22; approved by the user 12-22]** Task 1A is built in this package too, after Task 1 (execution file, C1).
 
 **Goal:** Know the exact commit this plan starts from and how each nation's money and budget stand there. Done when the base commit, the baseline failure list and the baseline report (with zero columns for what 4c adds) are written down.
 
@@ -151,7 +164,7 @@ pub ledger_hoarded: Vec<i64>   // per ledger row; circulating = ledger_coins −
 - Produces: `coinage_report` gains, per nation and year: wallet excess at the year's end, state bonds ÷ limit, deficit years in a row (computed in the example from existing state). Columns added in Task 6 print 0 for now.
 
 - [ ] **Step 1:** Confirm with the Planner the commit where Plan 4m is finished. Create branch `claude/plan4c-impl` (`codex/` if Codex builds); write the commit id at the top of `baseline.md`.
-- [ ] **Step 2:** Check against that commit and write into `baseline.md`: `state_room` and `service_bond` in `agents/credit_system.rs`; `state_excess` in `agents/money_ledger.rs`; `update_rates` in `economy/currency.rs`; `MoneyTotals::recompute` in `agents/finance_system.rs`; the households' keep-weeks rule (`bond_keep_weeks`); `Article` and `ArticleKind` in `stats/news.rs`; 4b's `Coinage`, `CoinageSystem`, `coin_value`; 4m's `offer_bullion_lots`, `withdraw_bullion_lots`, `consign_sovereign`, `Coinage::sale_proceeds`, `treasure::offer`, `treasure::take_back` and `purchases_suspended`. If one is gone, stop and report to the Planner. Also 4m's `quote_open_where`, `settle_sovereign_sales`, `nation_sale_paid`, `pin_production`, `stage_output` and the mirror rule of `Coinage::offered`. 4m's offer and withdrawal take the context (`&mut SimContext`), and its queue of sovereign fills is empty between turns and not saved.
+- [ ] **Step 2:** Check against that commit and write into `baseline.md`: `state_room` and `service_bond` in `agents/credit_system.rs`; `state_excess` in `agents/money_ledger.rs`; `update_rates` in `economy/currency.rs`; `MoneyTotals::recompute` in `agents/finance_system.rs`; the households' keep-weeks rule (`bond_keep_weeks`); `Article` and `ArticleKind` in `stats/news.rs`; 4b's `Coinage`, `CoinageSystem`, `coin_value`; 4m's `offer_bullion_lots`, `withdraw_bullion_lots`, `consign_sovereign`, `Coinage::sale_proceeds`, `treasure::offer`, `treasure::take_back` and `purchases_suspended`. If one is gone, stop and report to the Planner. Also 4m's `quote_open_where`, `settle_sovereign_sales`, `nation_sale_paid`, `pin_production`, `stage_output` and the mirror rule of `Coinage::offered`. 4m's offer and withdrawal take the context (`&mut SimContext`), and its queue of sovereign fills is empty between turns and not saved. For Task 1A also: `BankState::validate_custody` and the section version of `BankState`; `depositors` and `group_buys` in `agents/bond_desk.rs`; `npc_deposits`, `lose`, `advertised_rate`, `best_bank` and `TermDeposits::held` in `agents/private_banks/term.rs`; `LoanTable` and `NpcLoanTable`; and how the stock market package left the player's custody (`MAIN_NATIONAL`). For Task 1A also: `group_buys` (private today) in `agents/bond_desk.rs`; the early return of `npc_deposits`; `validate_custody` and the version test of `write` in `agents/banks.rs`; `service_npc_into` in `agents/bank_npc.rs`; the deposit and custody evidence in `stats/bond_evidence.rs`; `assert_full_reserve` in `tests/common/banks.rs`.
 - [ ] **Step 3:** Extend the example; run it on seeds 1, 2, 3 for 30 years and the gates; paste the tables into `baseline.md`. State how many nation-years are deficit years and how many meet D1's condition before any 4c rule exists.
 - [ ] **Step 4:** Commit.
 
@@ -187,7 +200,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 - The snapshot stores the wallet's excess and target and the debt ratio (face of the nation's state bonds ÷ its limit, 0 when the limit is 0). `update_credibility` raises `deficit_years` when `year_end_excess < 0`, else sets it to 0 and raises `sound_years`.
 - T1: `state_excess` (wallet target), `state_room` (debt limit) and the bill floor read `Coinage::path_target[continent]` where they read `coin_supply[continent]` today. `state_behind` is private scratch of the credit system today, rebuilt every week: the credit system now also writes it to `Credibility::behind_now` when it has served the bonds. `FiscalYearEndSystem` runs after the credit system and copies it to `behind_at_year_end`. V2a sets the fiscal score to 0 and leaves coin credibility and the bonus alone.
 - The coin base's floor is `credibility.coin_floor_permille` (400), a number of its own (spec V2). `update_credibility` raises the base only when `debased_this_year` is 0, then clears the flag; `decide` (Task 3) sets it and applies the fall. The flag is state of this task: until Task 3 exists the tests set it by hand.
-- `service_bond` keeps today's accrual for every row and adds the spread on its own for state bond rows: + `weekly_spread(face, bond_spread(fiscal credit of the issuer, ..))`.
+- `service_bond` keeps today's accrual for every row and adds the spread on its own for state bond rows: + `weekly_spread(face, bond_spread(fiscal credit of the issuer, ..))`. Task 1A puts the relief of E7 on that spread.
 
 - [ ] **Step 1: Write the failing pure tests** (`tests/credibility_math.rs`)
 
@@ -235,6 +248,131 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 ```
 
 - [ ] **Step 4:** Run; fail. Implement the component, the year-end system, `update_credibility`, the spread. Gates, bench, report. Commit.
+
+### Task 1A: National credibility from national custody
+
+> **[Planner 12-22; approved by the user 12-22]** Package C1, after Task 1 and before Task 2 (spec section 8, step 1a). It changes built 4a code (4a D3, the custody check) and builds on the stock market package, which comes before C1 (execution file section 12) and gives the player's company a dealing account at the national bank (`MAIN_NATIONAL`). Where the execution file places this task otherwise, that file holds.
+>
+> **[Review 12-22]** Revised after the Antigravity review of 2026-12-22 (its findings 11 to 13, 21 to 25, 32 and 33; the report is `.superpowers/sdd/unified-stock-market/agy-plan-review.md`, not tracked). Two of the changes are rules, both the Planner's: debt is taken off the custody counted only, the placeable money being counted in full (spec E5; approved by the user later on 12-22), and a group that is short takes out the larger of what it is short and what the other rules take out (spec E4; approved by the user later on 12-22). The user approved the Planner's other items of this task that day as well; they are marked **[Approved 12-22]** below.
+
+**Goal:** Let private collective actors entrust coins to their national bank, and read the nation's credibility from what they entrust. Done when NPC groups move custody toward a yearly custody share, the weekly entrusted share is counted with debt to the national bank netted and the player capped, its yearly average is national credibility, and that figure lowers the bond spread.
+
+Spec: 5.1b (E1–E9), D0, V5.
+
+**Files:**
+- Create: `economy/national_credibility.rs`
+- Modify: `agents/banks.rs` (`BankState` claims, `validate_custody`, save), `agents/private_banks/term.rs` (`npc_deposits`, `lose`), `agents/bond_desk.rs` (`group_buys` becomes `pub(crate)`), `agents/bank_npc.rs` (the set-off of E8a), `stats/bond_evidence.rs` (group claims in the evidence), `economy/credibility.rs`, `economy/credibility_math.rs`, `economy/coinage_system.rs` (the D0 step), `agents/credit_system.rs` (the relief), config files, `tests/common/banks.rs` (`assert_full_reserve`), the three 4a tests named below
+- Test: `tests/credibility_math.rs`, `tests/credibility_custody.rs`
+
+**Interfaces:**
+- Consumes: Task 1's `bond_spread`, `weekly_spread`, `Credibility::behind_now`, `update_credibility`; 4a's `depositors` and `group_buys` (`agents/bond_desk.rs`), `npc_deposits`, `lose`, `advertised_rate`, `best_bank`, `TermDeposits::held` (`agents/private_banks/term.rs`), `LoanTable`, `NpcLoanTable`, `LenderId::national`; `service_npc_into`, `reduce_loan` and `NpcRepaid` (`agents/bank_npc.rs`).
+- Produces:
+
+```rust
+// credibility_math.rs: whole permille, one division each, rounded down
+pub fn loss_rate(written_off: i64, average_principal: i64) -> i64;      // written_off × 1000 / average_principal; 0 when average_principal <= 0
+pub fn custody_share(best_rate: i64, loss_rate: i64, full_yield: i64) -> i64; // E3: net = (best_rate − loss_rate) clamped to 0..=full_yield; (full_yield − net) × 1000 / full_yield
+pub fn custody_target(share: i64, placeable: i64) -> i64;                // E4: share × placeable / 1000
+pub fn custody_move(custody: i64, target: i64, placing: i64, short: i64, behind: bool, flight: i64) -> i64;
+//   E4; > 0 pays in, < 0 takes out. out = custody × flight / 1000 when behind, at least 1 while custody > 0 [Approved 12-22];
+//   else (custody − target).max(0). With short > 0, out = max(out, min(short, custody)) [Approved 12-22]. out > 0 → −out;
+//   else 0 when short > 0 (a short group pays nothing in); else min(target − custody, placing)
+pub fn counted(custody: i64, placeable: i64, debt: i64) -> (i64, i64);   // E5: ((custody − debt).max(0), placeable); the placeable money is counted in full
+pub fn player_part(custody: i64, debt: i64, cap: i64) -> i64;           // E6: min((custody − debt).max(0), cap.max(0)); added to custody and placeable alike
+pub fn entrusted_share(custody: i64, placeable: i64) -> i64;             // E5: custody × 1000 / placeable, at most 1000; 0 when placeable <= 0
+pub fn yearly_average(sum: i64, weeks: i32) -> i64;                      // sum / weeks; 0 when weeks <= 0
+pub fn relieved_spread(spread: i64, national: i64, relief: i64) -> i64;  // E7: spread × (1_000_000 − national × relief) / 1_000_000
+// national_credibility.rs
+pub fn move_custody(world: &mut WorldState, config: &SimulationConfig, placing: &[(Account, i32, i64)]) -> Vec<i64>;
+//   E2, E4, weekly, for every group that may entrust or holds a claim; `placing` is what `depositors` gave before the move (0 for a group it left out); returns what each group paid in, by group index
+pub fn count_entrusted(world: &mut WorldState, config: &SimulationConfig);   // E5, E6, weekly after the moves: each nation's entrusted share and the sums of spec section 6
+pub fn update_national_credibility(world: &mut WorldState, config: &SimulationConfig);   // E5, E3, E8: the D0 step right after `update_credibility`
+pub fn group_debt(world: &WorldState, group: usize, nation: i32) -> i64;   // E5 [Approved 12-22]: Σ (balance − interest) of the `NpcLoanTable` rows lent by `LenderId::national(nation)` to the group's facilities and merchant rows
+pub fn player_debt(world: &WorldState, nation: i32) -> i64;               // Σ (balance − interest) of the `LoanTable` rows lent by that national bank
+// tests/common/banks.rs (existing; it asserted national_custody == player_deposit)
+pub fn assert_full_reserve(sim: &Simulation, what: &str);     // per nation now: national_custody == player_deposit + Σ the group claims held there
+```
+
+- Claims (E2, spec section 9): `BankState` gains, per group index, `group_custody: Vec<i64>` and `group_custody_nation: Vec<i32>` (−1 with no claim), saved as section version 7. A save of version 6 or older loads with no group claim: both columns are filled at the group table's length, with 0 and −1. A state with no custody of any kind still writes the version it writes today; the custody column is written for `version >= 6` (today `== 6`, `banks.rs:196`) and the claim columns for version 7. The columns follow the group table's length; a group added later starts with no claim. `validate_custody` refuses: a negative claim or a negative `player_deposit`; claim columns whose length is not the group table's; a claim above 0 whose nation is not a nation index, or a claim of 0 whose nation is not −1; and a nation whose custody is not `player_deposit` plus the group claims held there **[Review 12-22]**. `stats/bond_evidence.rs:244-248` adds the group claims held at a nation to both of its figures, DEPOSITS and CUSTODY, so the two stay equal as today **[Approved 12-22]**.
+- Who may entrust (E2): a group for which `group_buys` holds and whose kind is not `KIND_STATE_ENTERPRISE`, `KIND_POSTAL_BANK` or `KIND_TRADE_BANK`. Its nation is the one `depositors` gives it (`node_float` of its node). **[Approved 12-22]** A group whose claim is at another nation takes the whole claim out that week and pays in nowhere until it is empty. A group that holds a claim and may no longer entrust (it blocks new business, or its kind changed) takes the whole claim out that week **[Approved 12-22]**.
+- The weekly move runs at the head of `npc_deposits`, before its early return for a config without 52-week deposits (`term.rs:640`): `depositors` first, then `move_custody`, then `count_entrusted`; only then, where 52-week deposits exist, each depositor's time deposit is its amount less what it paid in. `move_custody` visits every group that may entrust or holds a claim, not only those `depositors` lists: it leaves out a group with no spare money, and such a group may still have to take custody out; a group it does not list has placing 0 **[Review 12-22]**. For a group: placing = its amount from `depositors`; spare = (cash − `bond_group_keep_times` × start cash).max(0); short = (keep − cash).max(0); placeable = claim + `TermDeposits::held` at both of the nation's banks + spare; target = `custody_target(custody_share, placeable)`, 0 while behind; behind = last week's `Credibility::behind_now`, as Task 2A's room reads it. Each move is a journal transfer between `Account::Group(g)` and `Account::NationalCustody(nation)` with the transfer kinds of the player's custody deposit and withdrawal. Coins a group takes out reach its cash after `depositors` has run, so they are placed from the next week on **[Approved 12-22]**.
+- The count (E5, E6): per nation, over the groups that may entrust, `counted(claim, placeable, group_debt(..))`; the player's company adds `player_part(player_deposit, player_debt(..), cap)` to both sums, where cap = the largest placeable money of a group of that nation that may entrust, 0 with none. The week's `entrusted_share` is added to `entrusted_sum` and `entrusted_weeks` rises by 1.
+- Losses (E3): `lose` adds the principal written off to its nation's `term_written_off`; `count_entrusted` adds the principal held at the nation's two banks to `term_principal_sum`, so the year's average principal is `yearly_average(term_principal_sum, entrusted_weeks)`.
+- The new year (E8): `update_national_credibility` sets `national = yearly_average(entrusted_sum, entrusted_weeks)`, then `custody_share = custody_share(best, loss_rate(..), full_yield)` with best = `advertised_rate(best_bank(nation, 52), 52)` as whole permille by `mul_int(1000)`, which rounds: a floor reads an advertised 40‰ as 39 and gives a share of 512 for 500 **[Review 12-22]**; it keeps the net yield and the loss rate it used in `last_net_yield` and `last_loss_rate`, then clears the year's sums. National credibility starts at 0 (E5). **[Approved 12-22]** The custody share of the first year is 0: nothing has been measured yet.
+- The spread (E7): `service_bond` adds for state bond rows `weekly_spread(face, relieved_spread(bond_spread(fiscal, ..), national, ..))`; with national credibility 0 this is Task 1's figure.
+- `Credibility` gains, per nation: `national`, `custody_share`, `entrusted_sum`, `entrusted_weeks`, `term_written_off`, `term_principal_sum`, `last_net_yield`, `last_loss_rate`, and the weekly sums spec section 6 shows (group custody counted, player custody counted, placeable money counted, player custody cut by the cap, debt netted, weeks behind) with last year's figures. The section version stays 1 (Task 6).
+- The config loader refuses `custody.full_yield_permille` under 1, `custody.flight_permille` outside 1 to 1000 and `custody.spread_relief_permille` outside 0 to 1000: a negative relief would raise a spread, against E7 **[Review 12-22]**.
+- Set-off (E8a) **[Approved 12-22]**: in `service_npc_into` (`bank_npc.rs:163-206`), where a row lent by `LenderId::national(nation)` has passed `loan_grace_weeks` and before the cargo or the facility is seized. With g the group of the borrowing facility or merchant row: if `g >= 0` and `group_custody_nation[g] == nation`, take = min(`group_custody[g]`, the balance owed). `take` moves from `Account::NationalCustody(nation)` to `Account::BankReserve(nation)` with `TransferKind::CollateralSeizure`; the claim falls by it and its nation goes back to −1 at 0; the loan is paid down as by a payment of that week, with `repaid.add(world, nation, take)` and `reduce_loan::<NpcLoanTable>(world, config, l, take)`, which splits interest and principal by `owed(l).part` as any payment; a row paid off is removed with `remove_row_swap_back` and nothing is seized. Today's seizure follows only if a balance is left. A private lender's loan takes no claim, and a claim held at another nation is not taken **[Review 12-22]**.
+- 4a tests rewritten here and listed in the report: `custody_coins_equal_deposit_every_turn` (the sum of the claims), `a_save_whose_custody_is_not_the_deposit_is_refused` (not the claims), `state_spending_cannot_touch_custody` (a group's claim too). `assert_full_reserve` in `tests/common/banks.rs` changes with them (the helper above), so every test that calls it checks the claims too; no second helper is added **[Review 12-22]**.
+
+- [ ] **Step 1: Write the failing pure tests** (`tests/credibility_math.rs`)
+
+```rust
+#[test] fn custody_share_examples() {
+    assert_eq!(custody_share(40, 0, 80), 500);   assert_eq!(custody_share(30, 0, 80), 625);
+    assert_eq!(custody_share(80, 0, 80), 0);     assert_eq!(custody_share(120, 0, 80), 0);
+    assert_eq!(custody_share(40, 40, 80), 1000); assert_eq!(custody_share(40, 90, 80), 1000);
+    assert_eq!(custody_share(1, 0, 80), 987);
+}
+#[test] fn loss_rate_examples()       { assert_eq!(loss_rate(50, 1000), 50); assert_eq!(loss_rate(2, 3000), 0); assert_eq!(loss_rate(10, 0), 0); }
+#[test] fn custody_target_examples()  { assert_eq!(custody_target(500, 1001), 500); assert_eq!(custody_target(0, 1000), 0); }
+#[test] fn custody_move_examples() {
+    assert_eq!(custody_move(0, 500, 100, 0, false, 250), 100);     // pays in at the pace of T8
+    assert_eq!(custody_move(450, 500, 100, 0, false, 250), 50);    // the rest of the 100 goes to time deposits
+    assert_eq!(custody_move(700, 500, 100, 0, false, 250), -200);  // over the target: out at once
+    assert_eq!(custody_move(1000, 0, 100, 0, true, 250), -250);    // behind: flight
+    assert_eq!(custody_move(3, 0, 0, 0, true, 250), -1);           // at least 1 while custody is left
+    assert_eq!(custody_move(700, 900, 100, 30, false, 250), -30);  // short of its keep level: out first
+    assert_eq!(custody_move(20, 900, 0, 30, false, 250), -20);
+    assert_eq!(custody_move(1000, 0, 0, 1, true, 250), -250);      // short by 1 while behind: the flight still runs
+    assert_eq!(custody_move(700, 500, 0, 30, false, 250), -200);   // short and over the target: the larger comes out
+    assert_eq!(custody_move(0, 0, 0, 0, true, 250), 0);
+}
+#[test] fn netting_examples()         { assert_eq!(counted(300, 1000, 100), (200, 1000)); assert_eq!(counted(300, 1000, 500), (0, 1000)); assert_eq!(counted(300, 1000, 0), (300, 1000)); }
+#[test] fn player_part_examples()     { assert_eq!(player_part(5000, 0, 800), 800); assert_eq!(player_part(5000, 4500, 800), 500); assert_eq!(player_part(300, 0, 0), 0); assert_eq!(player_part(100, 300, 800), 0); }
+#[test] fn entrusted_share_examples() { assert_eq!(entrusted_share(250, 1000), 250); assert_eq!(entrusted_share(1, 3), 333); assert_eq!(entrusted_share(0, 0), 0); }
+#[test] fn one_week_is_a_52nd()       { assert_eq!(yearly_average(1000, 52), 19); assert_eq!(yearly_average(0, 0), 0); }
+#[test] fn large_sums_do_not_overflow() {
+    assert_eq!(custody_target(1000, i64::MAX / 2), i64::MAX / 2);  assert_eq!(entrusted_share(i64::MAX / 2, i64::MAX / 2), 1000);
+    assert_eq!(relieved_spread(i64::MAX / 2, 1000, 500), i64::MAX / 4);
+}
+#[test] fn relief_examples() {
+    assert_eq!(relieved_spread(50, 400, 500), 40);  assert_eq!(relieved_spread(50, 1000, 500), 25);
+    assert_eq!(relieved_spread(50, 0, 500), 50);    assert_eq!(relieved_spread(0, 1000, 500), 0);
+    assert_eq!(relieved_spread(50, 1000, 1000), 0);
+}
+```
+
+- [ ] **Step 2:** Run `cargo test -p fes-sim --all-features --test integration credibility_math::`; it fails to compile. Add the nine functions; it passes.
+- [ ] **Step 3: Write the failing world tests** (`tests/credibility_custody.rs`)
+
+```rust
+#[test] fn custody_starts_empty_and_the_figure_at_zero()      // turn 0: no group claim, national 0, custody share 0 through the first year; every spread is Task 1's
+#[test] fn custody_is_the_sum_of_its_holders_claims()        // 2 years with custody shares set by hand: assert_full_reserve every turn
+#[test] fn group_pays_in_at_the_pace_of_its_placing()         // share 500 set by hand, a group placing 100 a week with no claim and no time deposit: +100 to custody and 0 to time deposits that week; in the week it reaches the target the rest of the 100 goes to time deposits
+#[test] fn group_over_its_target_takes_out_at_once()           // claim 700, target 500: −200 in one week
+#[test] fn a_short_group_takes_custody_back_first()            // cash 30 under its keep level, a claim of 700 under its target: 30 comes out and nothing else moves that week; with the claim 200 over its target, 200 comes out
+#[test] fn loss_raises_the_custody_share_next_year()           // best 52-week rate 40‰; a write-off of 5% of the average principal in year 1: share 1000 in year 2 against 500 with no loss, and coins move into custody in year 2
+#[test] fn arrears_drain_custody_at_the_flight_pace()          // behind_now set from one week on: a claim of 1000 is 750, 563, 423 in the next three weeks; nothing is paid in while it stays set
+#[test] fn arrears_lower_the_years_figure()                    // the same world with and without a missed payment in week 10: the next year's national credibility is lower with it
+#[test] fn debasement_leaves_the_custody_share_alone()         // fineness 900 set at the new year, rates and losses unchanged: the same custody share as without
+#[test] fn borrowed_custody_adds_nothing()                     // a group's facility owes the national bank a principal of 300 and the group pays 300 of its spare money into custody, in a nation where another group holds custody: the week's entrusted share is unchanged (the placeable money is counted in full); the same for the player's company with a loan of 300 from that national bank
+#[test] fn a_player_spike_moves_the_year_by_one_capped_week()  // ten times the largest group's placeable money paid in in week 51 and taken out in week 1: the next year's figure exceeds the one without it by at most (that week's share with the cap − without) / 52, rounded up
+#[test] fn the_player_never_lowers_the_figure()                // a player's company with large placeable money and no custody: the figure equals the groups' alone
+#[test] fn player_alone_adds_nothing()                         // a nation with no group that may entrust: entrusted share 0 whatever the player holds (the cap is 0)
+#[test] fn full_national_credibility_halves_the_spread()       // face 5200, fiscal credit 0.5, national 1.0: weekly accrual 6 (4 + weekly_spread(5200, 25) = 2) against 9 at national 0
+#[test] fn coin_and_fiscal_credibility_read_no_custody()       // two worlds that differ only in claims moved by hand: coin credibility, bonus, fiscal score and fiscal credit equal at the next new year
+#[test] fn an_overdue_national_loan_takes_the_groups_claim_first() // a facility owes the national bank 300 past its grace and its group holds a claim of 500: the claim is 200, the wallet rose by 300, the loan row is gone and the facility is not seized; with a claim of 100: the claim is 0, the loan is 200 and the facility is seized as today; a private bank's overdue loan leaves the claim alone; the same for a merchant row of the group, whose cargo is not seized; a claim the group holds at another nation is left alone
+#[test] fn a_claim_at_another_nation_goes_home()               // the group's node changes nation: the whole claim comes out that week; nothing is paid in at the new nation until it is empty
+#[test] fn the_spread_uses_the_new_figure_from_week_one()      // D0: the first week's bond interest uses the figure taken at that new year
+#[test] fn claims_are_saved_and_loaded()                       // a run resumed from a save between turns equals the unbroken one; a version 6 save loads with no group claim
+#[test] fn every_group_is_visited_each_week()                  // a group with a claim over its target and no spare money, which `depositors` leaves out: the difference comes out that week; the same in a config without 52-week deposits
+#[test] fn a_group_that_may_no_longer_entrust_takes_its_claim_out() // `blocks_new_business` set on a group with a claim: the whole claim comes out that week
+#[test] fn a_save_with_a_bad_claim_is_refused()                // a negative claim, a claim at a nation index out of range, a negative player deposit, claim columns shorter than the group table: each fails to load
+#[test] fn custody_config_out_of_range_is_refused()            // full yield 0, flight 0 and 1001, relief −1 and 1001: each fails to load
+```
+
+- [ ] **Step 4:** Run; fail. Implement the claims, the move, the count, the yearly step, the relief and the set-off; rewrite the three 4a tests. Gates, report. Commit with the package.
 
 ### Task 2: Standard coin, quality and the exchange rate
 
@@ -337,6 +475,7 @@ pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32);       /
     assert_eq!(split_bill(300, 0, 0, 0), (0, 0, 0, 300));
 }
 #[test] fn rich_nation_pays_from_excess_and_sells_no_bond()
+#[test] fn the_state_never_spends_a_groups_claim()             // Task 1A's claims in custody and an emergency bill with the wallet empty: every claim and the coins in custody are unchanged (moved here from Task 1A, which has no emergency bill yet)
 #[test] fn bonds_are_sold_before_the_wallet_goes_under_target()   // bullion and crown treasure 0
 #[test] fn nation_sells_bullion_before_it_sells_bonds()       // a weekly bill of 300, the wallet at its target, bullion worth 100 bills, the capital's price set to par, market charges 0, a funded buyer that takes every lot in the next week's Markets phase: the draw offers 3 solith; in each of the first 8 weeks of bills the wallet's excess is 300 before the bill, the bill is (300, 0, 0, 0), a new offer of 3 follows it and no state bond is sold; `sold` is 24 and `sale_proceeds` 2,400 after the eighth The fixture pins what could move the excess: solith only, the wallet target fixed, taxes and other receipts 0, no room on the path (nothing is minted), no remint, no other borrowing and no service due. Stocks are read at named instants: after the eighth bill and its offer, bullion is 273 and offered 3.
 #[test] fn receipts_are_plain_wallet_money()                  // target and wallet 100, 60 received for a sale, and a bill of 40 put in by the fixture (at this target `weekly_bill` would be 0): the bill is (40, 0, 0, 0) and the wallet stands at 120; the week's ordinary state spending then starts from an excess of 20, as it would for any other 20 coins; no figure of the bill names metal and the year's receipts read 60
@@ -566,7 +705,9 @@ pub struct NationCredibility {
     pub coin: Fx,   // coin credibility (base + bonus)
     pub bonus: Fx,
     pub fiscal: Fx, pub fiscal_score: Fx,
-    pub bond_spread: Fx,
+    pub bond_spread: Fx,                 // after the relief of E7
+    pub national: Fx, pub custody_share: Fx, pub net_yield: Fx, pub loss_rate: Fx, pub spread_before_relief: Fx,   // 5.1b, last year's
+    pub behind_weeks: i32, pub group_custody: i64, pub player_custody: i64, pub placeable: i64, pub player_cut: i64, pub debt_netted: i64,   // 5.1b: last year's weekly averages of the count (E5, E6); behind_weeks is a count
     pub fineness: i32,
     pub deficit_years: i32, pub clean_years: i32,
     pub debased_this_year: bool,
@@ -595,7 +736,7 @@ pub fn credibility(ctx: ViewContext) -> CredibilityView;   // the context type t
   - Published each year: the per-nation and per-continent figures of spec section 6.
   - `coinage_report` fills its Task 0 zero columns: coin credibility, fiscal credit, fineness, extra pieces, hoards, standard coin, quality.
 
-- [ ] **Step 1:** Failing tests: `each_money_event_makes_one_article_of_its_kind`, `article_names_the_nation`, `old_article_kinds_keep_their_numbers`, `view_matches_the_state`, `bill_parts_sum_to_the_bills_due`, `hoard_value_uses_the_years_premium`, `emergency_year_counts_from_one`, `over_path_is_zero_on_or_under_the_path`, `view_round_trips_through_serde`.
+- [ ] **Step 1:** Failing tests: `each_money_event_makes_one_article_of_its_kind`, `article_names_the_nation`, `old_article_kinds_keep_their_numbers`, `view_matches_the_state`, `bill_parts_sum_to_the_bills_due`, `hoard_value_uses_the_years_premium`, `emergency_year_counts_from_one`, `over_path_is_zero_on_or_under_the_path`, `view_round_trips_through_serde`, `national_figures_match_the_count`.
 - [ ] **Step 2–4:** Fail, implement, gates including the web type check (`npm run typecheck` in `web/`), report. Commit.
 
 Web screens are not in this plan; they go into the UI plan shared with 4a and 4b.
@@ -604,7 +745,7 @@ Web screens are not in this plan; they go into the UI plan shared with 4a and 4b
 
 > **[User 12-14]** Part of package C4. `credibility_long.rs` is not created: its assertions are in `tests/money_long.rs`. Steps 4, 6 and 7 are milestone M3.
 
-**Goal:** Prove that 4c holds over long runs, show that a sound nation is not punished and a pressed one is, and give the user the numbers the 28 [Draft] values need. Done when the long test and the scripted case pass, the measurement report is with the user, approved values are applied, fixtures are re-recorded and the documents are updated.
+**Goal:** Prove that 4c holds over long runs, show that a sound nation is not punished and a pressed one is, and give the user the numbers the 31 [Draft] values need. Done when the long test and the scripted case pass, the measurement report is with the user, approved values are applied, fixtures are re-recorded and the documents are updated.
 
 Spec: 7.
 
@@ -612,10 +753,10 @@ Spec: 7.
 - Modify: `Docs/GDD/03_Decisions.md`, `Docs/GDD/systems/SYS_BANKING.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`, fixtures under `engine/fixtures`
 - Create: `.superpowers/sdd/plan4c/measurement.md` (+ `.ko.md` for the user), `engine/fes-sim/tests/credibility_long.rs`
 
-- [ ] **Step 1:** `tests/credibility_long.rs`: 30 years, seeds 1, 2, 3; every turn `assert_conserved`, 4b's `assert_ledger_matches_supply`, `assert_hoard_identity`; every new year `assert_supply_accounts`, `assert_metal_identity` and 4m's `assert_physical_balance`. It must pass before the rest of this task.
-- [ ] **Step 2:** Run `coinage_report` and 4a's `finance_report` on the three seeds, unscripted. Write `measurement.md` beside the Task 0 baseline: emergencies, debasements and recoinages per seed and nation, and emergencies that ended without a debasement; the fall in households' time-deposit and fund placing while they hoard; inflation, quality and exchange rates around each; years a continent's standard minting stood still; households' hoards; trade banks' gain or loss on hoard trades; state bond spreads paid. Observations, not pass marks. Add the metal and pieces sold in emergencies and the bill they paid, and how many emergencies a nation got through on metal alone.
+- [ ] **Step 1:** `tests/credibility_long.rs`: 30 years, seeds 1, 2, 3; every turn `assert_conserved`, 4b's `assert_ledger_matches_supply`, `assert_hoard_identity`, `assert_full_reserve` (with the claims of Task 1A); every new year `assert_supply_accounts`, `assert_metal_identity` and 4m's `assert_physical_balance`. It must pass before the rest of this task.
+- [ ] **Step 2:** Run `coinage_report` and 4a's `finance_report` on the three seeds, unscripted. Write `measurement.md` beside the Task 0 baseline: emergencies, debasements and recoinages per seed and nation, and emergencies that ended without a debasement; the fall in households' time-deposit and fund placing while they hoard; inflation, quality and exchange rates around each; years a continent's standard minting stood still; households' hoards; trade banks' gain or loss on hoard trades; state bond spreads paid. Observations, not pass marks. Add the metal and pieces sold in emergencies and the bill they paid, and how many emergencies a nation got through on metal alone. For 5.1b, the items of spec section 7: each nation's national credibility and custody share by year; how much lending falls while groups hold custody; how often a custody share is 0 or 1; how far a capped player's deposit and a controlled trade bank's rate each move the figure; how much of the groups' spare money the line of 80‰ takes from time deposits at the rates the banks really advertise; what coins lying idle in custody do to prices under the fixed minting rule.
 - [ ] **Step 3: User gate.** The Planner takes the measurement to the user with any proposed change of a [Draft] value or of `credit.state_debt_permille`. Apply only what the user approves; re-run Steps 1 and 2 after a change.
 - [ ] **Step 4:** Re-record fixtures (`fes-golden record`); list every file and the reason.
-- [ ] **Step 5:** Write the new decision for 4c (DEC number after 4m's) with [Draft] on every value; note in it that 4b's "never over the path" now holds for standard minting only; update the system document, the data formats (new sections, two account kinds, six article kinds, twenty-eight keys) and the CHANGELOG.
+- [ ] **Step 5:** Write the new decision for 4c (DEC number after 4m's) with [Draft] on every value; note in it that 4b's "never over the path" now holds for standard minting only; update the system document, the data formats (new sections, two account kinds, six article kinds, thirty-one keys) and the CHANGELOG.
 - [ ] **Step 6:** Full gates of agent rules section 4, Antigravity's pre-push review. The Planner writes `.superpowers/sdd/plan4c/review.md` against the spec. Plan 4 is then complete: the Planner raises the Known failures list of `Docs/superpowers/testing.md` with the user.
 - [ ] **Step 7:** Commit. Push only with the user's yes.

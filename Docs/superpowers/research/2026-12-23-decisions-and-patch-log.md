@@ -1,0 +1,78 @@
+# Decisions and patch log (from 2026-12-22)
+
+Reference for the balancing research. Kept by the lead session; a new entry is added and pushed whenever a decision is made or a patch joins. Not reviewed (reference document, user 2026-12-23). Korean copy: `2026-12-23-decisions-and-patch-log.ko.md`.
+
+Marks: **[User]** decided by the user. **[Lead]** decided by the lead session and reported to the user; stands unless the user objects. **[Finding]** measured or read from code, not a decision.
+
+## 1. State of the branches
+
+| Item | Branch | State on 2026-12-23 |
+|---|---|---|
+| Integration | `claude/plan4a-impl` | `6e50253c` |
+| Seed founding fix | joined | in `64f948b9` |
+| Plan 4c C1 (Tasks 0-2) | joined | `50378375`; full default suite 1970 passed on `a2f8606e` |
+| Integer math (`fxmath`) | joined | `6e50253c`; full default suite 1911 passed on the branch |
+| Merchant facility demand | `claude/merchant-facility-demand` | not joined; review BLOCK twice, fixes ordered |
+| State bonds C1b | `claude/state-bond-c1b` | plan approved, build started in a cloud session |
+| Statistics history and GDP | `claude/stats-history-build` | plan approved, build started in a cloud session |
+| Hex trails | `claude/hex-trails-design` | design and plan; build after the merchant join |
+
+Plans and designs: `claude/state-bond-plan`, `claude/stats-history-plan`, `claude/stats-formulas-design` (formulas design and the bond amendment, sections 8a and 8b).
+
+## 2. Decisions
+
+### Money unit and statistics
+- **[User 12-22]** The engine counts in silver pieces, 1 gold = 100 silver, for accuracy. **[Lead]** The data move is proposed for the M3 join; the timing is not confirmed.
+- **[User 12-22]** Purpose of the statistics office: NPCs decide from the published figures, and the player sees the same figures at the same time and can foresee and use the NPCs' moves.
+- **[User 12-22]** The formulas design is approved; the user checks the arithmetic later.
+- **[User 12-23]** GDP by expenditure is a later package of its own. The first package builds GDP by production and by income, real GDP, the deflator and the money figures, with no plug line.
+- **[User 12-23]** Every wage the national wallet pays to households is government output, also the share of the wallet's excess and the wages paid out of a bond issue. No transfer reclassification. A memo line splits government output by source. (The accounts balance either way: the bond is a financial transaction, the wage is the income flow.)
+- **[Lead]** The road toll gets a transfer kind of its own (a relabel; no coin moves differently). M1 and M2 by seat, M0 by currency. Dividends by account. A linked foreign flow is counted once, on the payer's leg.
+
+### State bonds (package C1b)
+- **[User 12-22]** A state bond is expected tax receipts drawn forward: the limit follows the expected tax. Debt service comes first. Default and moratorium do not exist in this game.
+- **[User 12-22]** Crown businesses and the mint are crown assets, not tax.
+- **[User 12-22]** Crown and noble funds stay in separate accounts. Nobles and royals may grant or lend to the treasury according to character; the royal house puts the state first, nobles their manor first. This raises or lowers their say in policy.
+- **[User 12-23]** Privy purse: a crown purse beside the wallet. Mint profit and crown business income go in; it pays the court; it grants or lends to the wallet when the wallet is short.
+- **[User 12-23]** Mining right to the state, minting right to the crown. History is a reference, not a binding model (it is a fantasy world).
+- **[User 12-23]** Sale coins go to the account of whoever sells. Pieces the court bought from the purse are the crown's and their sale pays the purse; metal and pieces the state holds are the state's and their sale is plain wallet money (the decision of 12-13 stands for state sales). No coin carries a tag. So the stock of pieces is kept per holder.
+- **[Lead]** `MiningRight`, `Fee`, `LobbyFee` are tax; interest on national-bank loans is crown income. Unpaid interest bears interest. A shortfall is shared among holders in proportion (largest remainder). Until character rules exist, the purse grants the wallet's shortfall to target every week, and while the state is behind the grant also covers arrears. The court's budget is a share of the purse and the court buys nothing while the wallet is under its target. A finished project of a held nation is kept across a new year and opens after the hold.
+
+### Markets and merchants
+- **[User 12-22]** A price above every facility's cap in a near-empty market is a balancing matter, handled in the last balancing pass.
+- **[Lead 12-22]** A pledge is a lien, not a lock: goods pledged for a secured bill stay on sale, the proceeds pay the bill first (principal before discount, never above the balance), the rest goes to the owner. Face cap (50%), recourse, maturity and the price rule are unchanged.
+- **[User 12-23]** Why merchant groups have no coins is traced first (measurement only); consignment or credit for such groups is not decided until the cause is known.
+
+### Process
+- **[User 12-23]** Decisions and patch history of this session and its sub-sessions are written down and pushed (this document). Balancing values are set in the last balancing pass.
+
+## 3. Patches
+
+### Joined
+- **Seed founding** (`64f948b9`): the seed purchase of a founding.
+- **Plan 4c C1** (`50378375`): Tasks 0-2 of the credibility plan. After the fourth review: claim columns follow the group table after every pipeline step. Four low points left for C2 (`finish:dispatch` is a bare call; the replay test does not exercise `run_system`; a weak `is_err()` in the no-drop test; test helpers bypass `run_step`).
+- **`fxmath`** (`6e50253c`): `isqrt`, `sqrt`, `ln`, `log2`, `exp`, `pow`, `powi`, `normal_cdf`, `ew_update` in fes-core. `demand.rs` uses `Fx::sqrt`. The old `log2` in `demand.rs` is left in place (it differs by one raw step); the switch waits for M3 with the fixtures.
+
+### In work: merchant facility demand
+- Part A: each facility records the input units it could not buy within its price cap (`LackBook`, published as `FacilityDemand`); merchants count that demand when choosing a load. A shelf unit is counted for one facility only. The seed purchase has its own book.
+- Part B: the lien rule above. Run 6: each open purchase of the player owns its liens; market store back at version 14, receipts at version 3.
+- Reviews: run 5 BLOCK (cancelling the earlier of two held purchases paid the owner; fixed in run 6). Run 6 BLOCK (`repledge` bounded by free units, so a cancel on a lot that is both reserved and pledged panics; `funds_cover` does not cover the lender). Fixes ordered as run 8.
+
+## 4. Findings for balancing
+
+All from one run (data/free, seed 1) and one town unless stated; columns of different runs are separate runs, not isolated effects.
+
+- **Merchant groups without coins.** In 44 of 56 weeks with a grain lack at the probed town, the groups at the neighbouring town had a budget below one unit (mostly 0). The grain was there (about 2,200 units at price 3), the lack was known and the trip paid (a unit worth 12-68 there against a cost of 5-9). Across the map 16-34 merchant rows a week (28 on average) stood at a trip choice with 0 coins. The cause is being traced (run 7).
+- **Load capped at the lack.** A merchant's load for facility demand is cut to the week's lack (`merchants/job_search.rs`), so a trip carries tens of units. It bound in 4 of 6 loads and made the grain trip lose against another trip in at least 4 weeks.
+- **Price above every cap.** 31 of 57 weeks with a lack at the probed town. It stops the facilities' buying, not the merchants' trip.
+- **After the lien rule** the shelf of the probed town was nearly empty (1-24 units; before, 73-150 units of which most were pledged and off sale). Facilities bought 396 units against 468 before; weeks with a bill open on the cell fell from 69 to 7. The published lack is smaller where pledged goods are on the shelf, because they now count as on offer.
+- **Bond arrears.** Arrears arise at the service of a week, the purse's grant comes at the week's close and payment a week later. In week 51 this sets the year's "behind" flag and the fiscal score is 0 although the purse could pay. Recorded as a known effect in the bond plan.
+- **Government output.** A bond issue that pays wages raises nominal GDP by the same amount on both sides; the memo line by source shows the part.
+- **`powi` drift.** Within its stated bound; up to about 3.5e-14 relative for a base very near one with a long exponent.
+- **History volatility series.** Weekly moves under about 0.4% would have stored as 0 or 1 at the first scale; the plan stores the moments at a finer scale.
+
+## 5. Open
+- Timing of the silver unit move (M3 proposed).
+- Noble loans and character rules (manor and patronage design).
+- Consignment or credit for a merchant group without coins: after run 7.
+- At M3: benches, 10- and 30-year runs, fixtures re-recorded, the `log2` switch, the balancing pass.

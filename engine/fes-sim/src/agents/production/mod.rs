@@ -349,6 +349,8 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         },
     );
     w.probe().stop("production/job", mark);
+    #[cfg(feature = "testing")]
+    crate::seasons_baseline::set_ran(&week.output_wage);
     close_production(w, &ctx.services.database, taken, metal);
     week
 }

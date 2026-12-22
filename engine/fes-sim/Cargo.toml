@@ -47,3 +47,11 @@ test = false
 name = "integration"
 path = "tests/main.rs"
 required-features = ["testing"]
+
+# Scratch (claude/seasons-baseline, never merged): the seasons base line alone, so it builds
+# without the whole integration binary.
+[[test]]
+name = "seasons"
+path = "tests/seasons_only.rs"
+required-features = ["testing"]
+test = false

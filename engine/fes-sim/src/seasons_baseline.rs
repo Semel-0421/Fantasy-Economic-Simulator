@@ -11,8 +11,15 @@ use std::sync::Mutex;
 pub struct WeekDemand {
     /// Units short input lines needed (aids excluded), counted before `bid_for_inputs`' guard.
     pub bid: Vec<i64>,
+    /// The same need where the bid was really placed: after the guard (output worth the inputs,
+    /// cash covers them).
+    pub placed: Vec<i64>,
     /// Household demand still unmet after the ancestors' shelves (`buy_up_chain`).
     pub unmet: Vec<i64>,
+    /// Per facility, whether it made goods in the last production run (`output_wage > 0`).
+    pub ran: Vec<bool>,
+    /// `(facility, cell, placed)` per bid of this week; a bid's cell may be in another node's market.
+    pub bidders: Vec<(usize, usize, bool)>,
 }
 
 static RECORD: Mutex<Option<WeekDemand>> = Mutex::new(None);
@@ -48,18 +55,40 @@ pub fn snapshot() -> Option<WeekDemand> {
 pub fn clear(cells: usize) {
     with(|w| {
         sized(&mut w.bid, cells);
+        sized(&mut w.placed, cells);
         sized(&mut w.unmet, cells);
     });
 }
 
 /// Start of `run_production`.
 pub(crate) fn zero_bid(cells: usize) {
-    with(|w| sized(&mut w.bid, cells));
+    with(|w| {
+        sized(&mut w.bid, cells);
+        sized(&mut w.placed, cells);
+        w.bidders.clear();
+    });
+}
+
+/// `bid_for_inputs` (and its survey twin): a short input line's need, after the guard.
+pub(crate) fn add_placed(cells: usize, f: usize, cell: usize, need: i64) {
+    with(|w| {
+        w.bidders.push((f, cell, true));
+        if w.placed.len() != cells {
+            sized(&mut w.placed, cells);
+        }
+        w.placed[cell] = w.placed[cell].saturating_add(need);
+    });
+}
+
+/// End of `run_production`: which facilities made goods.
+pub(crate) fn set_ran(output_wage: &[i64]) {
+    with(|w| w.ran = output_wage.iter().map(|&x| x > 0).collect());
 }
 
 /// `bid_for_inputs` (and its survey twin): a short input line's need, before the guard.
-pub(crate) fn add_bid(cells: usize, cell: usize, need: i64) {
+pub(crate) fn add_bid(cells: usize, f: usize, cell: usize, need: i64) {
     with(|w| {
+        w.bidders.push((f, cell, false));
         if w.bid.len() != cells {
             sized(&mut w.bid, cells);
         }
@@ -96,4 +125,3 @@ pub fn longest_sold_out(weeks: &[bool]) -> usize {
     }
     best
 }
-

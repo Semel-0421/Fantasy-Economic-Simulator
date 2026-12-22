@@ -356,7 +356,7 @@ impl ProductionJob<'_> {
             }
             if line.need > 0 && line.spend.is_none() {
                 let cells = self.markets.price.len();
-                crate::seasons_baseline::add_bid(cells, cell as usize, line.need);
+                crate::seasons_baseline::add_bid(cells, f, cell as usize, line.need);
             }
         }
         if plan.input_cost >= plan.output_worth || plan.input_cost > self.facility_cash[f] {
@@ -368,6 +368,13 @@ impl ProductionJob<'_> {
                 continue;
             }
             if line.need > 0 && line.spend.is_none() {
+                #[cfg(feature = "testing")]
+                crate::seasons_baseline::add_placed(
+                    self.markets.price.len(),
+                    f,
+                    cell as usize,
+                    line.need,
+                );
                 self.bid_read(cell as usize, line.need, line.bid_available);
             }
         }

@@ -644,7 +644,7 @@ impl ProductionJob<'_> {
             let need = self.market_need(f, k, output);
             if need > 0 && self.reach_short(f, k, need) {
                 let cells = self.markets.price.len();
-                crate::seasons_baseline::add_bid(cells, cell as usize, need);
+                crate::seasons_baseline::add_bid(cells, f, cell as usize, need);
             }
         }
         if input_cost >= output_value || input_cost > self.facility_cash[f] {
@@ -657,6 +657,13 @@ impl ProductionJob<'_> {
             }
             let need = self.market_need(f, k, output);
             if need > 0 && self.reach_short(f, k, need) {
+                #[cfg(feature = "testing")]
+                crate::seasons_baseline::add_placed(
+                    self.markets.price.len(),
+                    f,
+                    cell as usize,
+                    need,
+                );
                 self.bid(f, cell as usize, need);
             }
         }

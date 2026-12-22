@@ -6,7 +6,7 @@
 
 The com.fes.v44.plan4 app keeps free, large and story slots and its lock under plan4-v1 in app-local data. Continue legacy games in the old app. Do not copy old slots into this profile. Species and preferences are separate. FES_V44_TEST_DIR overrides the parent directory in debug builds only.
 
-[한국어](README.ko.md) · [Historical command audit](commands.csv)
+[한국어](README.ko.md) · [Current UI routes for 52 commands](command-links.ko.tsv) · [Historical evidence for 39 commands](commands.csv)
 
 Isolated M2 480d61a4 and V44 b8052246 integration. The last column of commands.csv gives free-mode timing. Earlier columns are historical. Purchase cancellation and waiting on the road are separate commands.
 
@@ -50,7 +50,7 @@ Open 업무·금융 to browse consignments, guild services, banking, land and sh
 
 The session resolves a selection against its own versioned list. The preview validates the command without advancing time. Confirmation advances one week and checks the command event before replacing the live snapshot. A displayed price is indicative. Current trading and settlement timing still follows the existing engine. The ledger shows submitted terms, available event details and cash after weekly processing. A submitted bid or lobbying payment does not guarantee the outcome.
 
-All 39 historical command types have native routes. This is a coverage count, not a claim that all economic prerequisites were reached in normal play. Run node smoke.cjs target/debug/fes-v44-shell.exe services to check the 27 new controls and restart after consignment. The Rust bank fixture sets location and funds only inside a test.
+The M2 source audit covers 52 commands. The service catalog has 28 actions in free play and 27 in scenarios. This is a coverage count, not a claim that all economic prerequisites were reached in normal play. Run node smoke.cjs target/debug/fes-v44-shell.exe services to check the 28 free-play controls and restart after consignment. The Rust bank fixture sets location and funds only inside a test.
 
 ## Phase 5 scenarios
 
@@ -87,7 +87,7 @@ Use target/package/FES-V44-Plan4-Setup.exe to install under the current user's l
 
 F3 opens five illustrated guide pages. Unavailable services show prerequisites. Disclosure adjustments stay disabled under the default free-mode rules. Short orders report the outstanding position before and after processing. A second process using the same profile exits. Reopen the last manual save after an interrupted session.
 
-The native_status column in commands.csv records the evidence and staged prerequisites. Invalid input tests cover all 39 command names. Dismissing a preview submits no command. Individual cancel clicks were sampled. Delivery tests stage the request and cargo. The disclosure fixture alone enables the rule and provides eligible financing.
+The native_status column in commands.csv records the evidence and staged prerequisites. The invalid-selection fixture now lists 41 trade, business and counter commands. Road waiting, cancellation and nine bank-specific commands are outside that fixture. Cloud execution is pending. Dismissing a preview submits no command. Individual cancel clicks were sampled. Delivery tests stage the request and cargo. The disclosure fixture alone enables the rule and provides eligible financing.
 
 Set V44_REPORT_FIXTURE to target/mature.json and run cargo test --locked branch_and_asset, then node desk.test.cjs in this directory. The UI test exercises the public reports of a funded player company after the short-licence waiting period. The optional upgrade mode of smoke.cjs requires the C4 debug binary at target/baseline-24f0a4fe/fes-v44-shell.exe.
 

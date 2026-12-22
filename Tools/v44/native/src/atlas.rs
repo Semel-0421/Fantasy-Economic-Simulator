@@ -15,6 +15,12 @@ pub fn geography(ctx: &SimContext) -> Value {
     for g in &db.goods {
         bases[g.id.base_index() as usize] = g.base_key.as_str();
     }
+    let mines: Vec<_> = db
+        .facilities
+        .iter()
+        .filter(|def| fes_sim::economy::mining_rights::mined_metal(db, def.index).is_some())
+        .map(|def| &def.key)
+        .collect();
     let goods: Vec<_> = db.goods.iter().map(|g| g.key()).collect();
     let nodes: Vec<_> = views::map(ctx)
         .nodes
@@ -34,7 +40,7 @@ pub fn geography(ctx: &SimContext) -> Value {
         })
         .collect();
     // Same directed edge order as views::map. Variable charges require a live trip quote.
-    json!({"nodes":nodes,"goods":goods,"baseFees":routes.base_fee,
+    json!({"nodes":nodes,"goods":goods,"baseFees":routes.base_fee,"mines":mines,
         "seed":ctx.world.get::<fes_sim::SimClock>().seed.to_string()})
 }
 

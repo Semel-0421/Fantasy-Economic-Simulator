@@ -5,7 +5,7 @@ function createCounter({stage,button,byId,safe,number,label}){
     ['토지·선박','BuyPlot','SellPlot','BuyShip','SellShip'],
     ['면허·정책','BuyLicense','BuyTradeLicense','Lobby','BuildRoad'],
     ['경매·공시','Bid','SetDisclosure'],
-    ['채권·주식','BuyBond','SellBond','BuyShare','SellShare'],
+    ['채권·주식','BuyBond','SellBond','BuyShare','SellShare','TakeUpRight'],
     ['선단·공매도','BuyVentureShare','SellVentureShare','BuyShortLicence','SellShort','CoverShort'],
     ['자산·부채'],['마을 안내']
   ]
@@ -127,7 +127,8 @@ function createCounter({stage,button,byId,safe,number,label}){
   function receipt(row,instant){
     return `<h3>${safe(row.title)}</h3><p>${text(row.target)}</p>
       <dl>${row.value==null?'':'<dt>'+safe(row.field)+'</dt><dd>'+number(row.value)+'</dd>'}
-      <dt>현재 현금</dt><dd>${number(row.before)} 코인</dd></dl>
+      <dt>현재 거점 현금</dt><dd>${number(row.before)} 코인</dd></dl>
+      ${row.kind==='TakeUpRight'&&row.bank==null?'<p>발행 대륙 지갑에서 납입합니다. 실제 인수량은 잔액과 보유 한도에 따라 달라집니다.</p>':''}
       ${row.bank!=null?`<p>주문 직후 예상 · ${row.projection.map(safe).join(' · ')||'현금 변동 없음'}</p>
       <p>${safe(bankNotes[row.kind]??'')}</p>`:''}
       <p>${instant?'이번 주에 바로 처리합니다.':'확정하면 한 주가 진행됩니다. 처리 결과와 정산 후 잔액은 장부에 기록됩니다.'}</p>`
@@ -169,6 +170,7 @@ function createCounter({stage,button,byId,safe,number,label}){
     BuyBond:'현지 은행에서 발행 가능한 채권을 확인하세요.',
     SellBond:'보유 채권을 취급하는 은행 지점을 방문하세요.',
     BuyShare:'시설 주식 거래소에서 매물이 있는 시설을 확인하세요.',
+    TakeUpRight:'시설·선단이 발행한 미행사 권리가 필요합니다.',
     SellShare:'보유한 시설 주식의 거래소로 이동하세요.',
     BuyVentureShare:'대륙 거래소에서 선단 주식 매물을 확인하세요.',
     SellVentureShare:'선단 주식을 보유한 대륙의 거래소를 방문하세요.',
@@ -213,6 +215,7 @@ function createCounter({stage,button,byId,safe,number,label}){
     const pages=last?`<div class="pagination">${button('choicePrev','이전',!page)}${page+1} / ${last+1}${button('choiceNext','다음',page===last)}</div>`:''
     const options=groups[group].slice(1).map(id=>{
       const x=action(id)
+      if(!x&&id==='TakeUpRight')return ''
       if(restricted(id)) return `<button id="do${id}" data-task="${id}" disabled><span>${safe(x.title)}</span><small>상회 필요</small></button>`
       return `<button id="do${id}" data-task="${id}" aria-pressed="${id===op}"><span>${safe(x.title)}</span>
         <small>${x.locked?'사용 불가':x.options.length?'대상 '+number(x.options.length)+'건':'조건 확인'}</small></button>`

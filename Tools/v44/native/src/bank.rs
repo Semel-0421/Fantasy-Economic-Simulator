@@ -5,6 +5,7 @@ use fes_sim::{
     agents::{
         groups::KIND_POSTAL_BANK,
         private_banks::{BankPolicy, fund::FundTable, shares::controller_is_player},
+        share_capital::ShareCapital,
     },
     commands::support::local_coins,
     views::{self, BankHere, BankView},
@@ -13,6 +14,39 @@ use fes_sim::{
 use serde_json::{Value, json};
 
 const INVALID: &str = "은행과 거래 조건을 다시 선택하세요.";
+
+pub fn company_rights(ctx: &SimContext) -> Value {
+    let mut options = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    // Rights can outlive a holding. The command exercises the first right per issuer.
+    if let Some(capital) = ctx.world.try_get::<ShareCapital>() {
+        for right in &capital.rights {
+            let kind = match right.issuer_kind {
+                1 => "시설",
+                2 => "선단",
+                _ => continue,
+            };
+            if !seen.insert((right.issuer_kind, right.issuer)) {
+                continue;
+            }
+            let price = right.price.mul_int(10_000);
+            let label = format!(
+                "{kind} #{} · {}주 · 주당 약 {}.{:04} 코인 · {}주차 만료",
+                right.issuer,
+                right.count,
+                price / 10_000,
+                price % 10_000,
+                right.lapses_turn + 1
+            );
+            options.push(json!({"label":label,"args":{
+                "issuer_kind":right.issuer_kind,"issuer":right.issuer
+            }}));
+        }
+    }
+    json!({"op":"TakeUpRight","title":"시설·선단 신주인수권 행사",
+        "note":"발행사별 첫 권리부터 행사합니다. 발행 대륙의 현금과 권리 수량에 따라 일부만 인수할 수 있습니다.",
+        "options":options,"input":{"key":"quantity","label":"청약 수량","min":1}})
+}
 
 fn policy_values(p: BankPolicy) -> [i32; 4] {
     [
@@ -52,7 +86,12 @@ pub fn orders(
         }
         if b.loan_room > 0 {
             let rate = percent(b.loan_rate.mul_int(10_000));
-            add("TakeLoan", &format!("신규 대출 · 연 {rate}"), "대출액", b.lender);
+            add(
+                "TakeLoan",
+                &format!("신규 대출 · 연 {rate}"),
+                "대출액",
+                b.lender,
+            );
         }
         if debt > 0 {
             add("RepayLoan", "대출 상환", "상환액", b.lender);

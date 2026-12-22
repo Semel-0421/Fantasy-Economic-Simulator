@@ -794,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn all_native_commands_reject_bad_selection_without_mutation() -> Result<(), String> {
+    fn trade_business_and_counter_reject_bad_selection_without_mutation() -> Result<(), String> {
         use std::collections::BTreeSet;
         let mut game = Game::new()?;
         let snap = Snapshot::capture(&game, json!([]))?;
@@ -821,6 +821,7 @@ mod tests {
             "SetFacilityRequests",
             "ExpandFacility",
             "RepurposeFacility",
+            "BuyMiningRight",
             "MoveCargo",
         ] {
             cases.push((kind, "business", json!({"kind":kind,"facility":-1})));
@@ -837,8 +838,9 @@ mod tests {
             .lines()
             .skip(1)
             .map(|line| line.split(',').next().unwrap().trim_matches('"'))
+            .chain(["BuyMiningRight", "TakeUpRight"])
             .collect::<BTreeSet<_>>();
-        assert_eq!(cases.len(), 39);
+        assert_eq!(cases.len(), 41);
         assert_eq!(
             cases.iter().map(|item| item.0).collect::<BTreeSet<_>>(),
             listed

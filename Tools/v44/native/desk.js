@@ -37,7 +37,7 @@
   const atlas=createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encounterType,
     portrait:id=>extras.portrait('button',id)})
   const trips=createJourney({stage,atlas,button,icon,label,number,byId})
-  const firm=createCompany({stage,button,label,number,byId,safe,trips})
+  const firm=createCompany({stage,button,label,number,byId,safe,trips,isMine:atlas.isMine})
   const counter=createCounter({stage,button,byId,safe,number,label})
   const reports=createInsights({stage,button,byId,safe,number,label,trips})
   const story=createStory({stage,button,byId,safe,number,label,trips})
@@ -200,7 +200,7 @@
           r.tax==null?'—':number(r.tax),number(r.total),number(r.balance),number(r.holding),
           Number.isSafeInteger(r.receipt)?button('receiptRow'+r.receipt,cancelled.has(r.receipt)?'취소됨':'#'+r.receipt):'—'].join('</td><td>')+'</td></tr>').join('')}</tbody></table>
         ${trades.length?'':'<p>거래 내역이 없습니다.</p>'}
-        ${history.length?`<hr><h2>이동 · 계약 · 상회 · 금융</h2><table><thead><tr><th>처리 주</th><th>내역</th><th>처리 후 현금</th></tr></thead>
+        ${history.length?`<hr><h2>이동 · 계약 · 상회 · 금융</h2><table><thead><tr><th>처리 주</th><th>내역</th><th>처리 후 현지 현금</th></tr></thead>
         <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+number(r.refund)+' 코인':r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?counter.summary(r):r.action==='business'?firm.summary(r):trips.summary(view,r)}</td><td>${number(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
       byId('back').focus()
       return

@@ -75,6 +75,12 @@ pub(crate) fn parse(p: &Value) -> Result<PlayerCommand, &'static str> {
             },
             3,
         ),
+        "BuyMiningRight" => (
+            BuyMiningRight {
+                facility: facility()?,
+            },
+            2,
+        ),
         "ExpandFacility" => (
             ExpandFacility {
                 facility: facility()?,
@@ -114,6 +120,11 @@ fn debit(ctx: &SimContext, cmd: &PlayerCommand) -> Result<i64, &'static str> {
         FoundCompany { cost, .. } => *cost,
         BuyFacility { price, .. } => *price,
         MoveFacilityCash { amount, .. } => *amount,
+        BuyMiningRight { facility } => {
+            fes_sim::economy::mining_rights::offer(&ctx.world, &ctx.services, *facility as usize)
+                .map_err(|_| INVALID)?
+                .fee
+        }
         ExpandFacility { facility } => {
             let table = ctx.world.get::<FacilityTable>();
             let f = *facility as usize;
@@ -156,6 +167,14 @@ pub fn operate(
     row["cost"] = json!(cost.to_string());
     row["before"] = json!(before.to_string());
     row["balance"] = json!(balance.to_string());
+    if let PlayerCommand::BuyMiningRight { facility } = &requested {
+        let rights = game.context().world.get::<fes_sim::economy::MiningRights>();
+        row["renewal"] = json!(
+            rights
+                .row(*facility as usize)
+                .is_some_and(|i| game.turn() <= rights.expires_turn[i])
+        );
+    }
     if let PlayerCommand::MoveCargo { good, .. } = &requested {
         row["name"] = json!(game.context().services.database.goods[*good as usize].key());
     }
@@ -168,6 +187,22 @@ pub fn operate(
         crate::session::check_report(&report)?;
         row["messages"] = crate::story::messages(&report);
         let applied=report.events.iter().any(|event|matches!(event,SimEventRecord::CommandApplied{command:Some(command),turn:t} if command==&requested && *t==turn));
+        if let PlayerCommand::BuyMiningRight { facility } = &requested {
+            let end = report
+                .events
+                .iter()
+                .find_map(|event| match event {
+                    SimEventRecord::MiningRightGranted(right)
+                        if right.facility == *facility && right.fee == cost =>
+                    {
+                        Some(right.expires_turn)
+                    }
+                    _ => None,
+                })
+                .ok_or("광업권 발급 내역을 확인할 수 없습니다.")?;
+            // Turns start at zero. The expiry is exclusive, so this is the last displayed week.
+            row["validThrough"] = json!(end);
+        }
         if let PlayerCommand::MoveCargo {
             facility,
             good,
@@ -205,6 +240,10 @@ mod tests {
 
     #[test]
     fn strict_business_fields() {
+        assert!(matches!(
+            parse(&json!({"kind":"BuyMiningRight","facility":1})),
+            Ok(PlayerCommand::BuyMiningRight { facility: 1 })
+        ));
         for p in [
             json!({"kind":"MoveFacilityCash","facility":1,"amount":123}),
             json!({"kind":"ExpandFacility","facility":4294967296_i64}),
@@ -214,6 +253,7 @@ mod tests {
             json!({"kind":"MoveCargo","facility":1,"good":0,"quantity":"2147483648","to_warehouse":true}),
             json!({"kind":"RepurposeFacility","facility":0,"def_key":"test","cost":"0"}),
             json!({"kind":"BankTransfer","amount":"100"}),
+            json!({"kind":"BuyMiningRight","facility":0,"fee":"0"}),
         ] {
             assert!(parse(&p).is_err(), "{p}");
         }

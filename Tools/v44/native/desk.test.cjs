@@ -261,9 +261,10 @@ async function test(){
     await page.click('#claims')
     assert.equal(await page.locator('#direction').count(),0)
     await preview({kind:'MoveCargo',facility:6,good:1,to_warehouse:false,quantity:'1'})
+    await page.evaluate(()=>{window.testView.holdings.facilities[0].key='solith_mine'})
     await page.click('#owned')
     for(const [kind,fields] of Object.entries({
-      SetFacilityControl:{mode:0},SetFacilityRequests:{on:true},ExpandFacility:{},RepurposeFacility:{def_key:'mill'},
+      SetFacilityControl:{mode:0},SetFacilityRequests:{on:true},BuyMiningRight:{},ExpandFacility:{},RepurposeFacility:{def_key:'mill'},
       MoveFacilityCash:{amount:'-12'},MoveCargo:{good:1,to_warehouse:true,quantity:'1'}
     })){
       await page.selectOption('#operation',kind)

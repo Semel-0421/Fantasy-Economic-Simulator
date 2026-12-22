@@ -78,6 +78,11 @@ fn command(op: &str, a: &Value, amount: i64) -> Result<PlayerCommand, &'static s
             base_good: id("base_good")?,
             amount,
         },
+        "TakeUpRight" => TakeUpRight {
+            issuer_kind: byte("issuer_kind")?,
+            issuer: id("issuer")?,
+            count: amount,
+        },
         "BuyBond" => BuyBond {
             issuer: id("issuer")?,
             amount,
@@ -189,14 +194,6 @@ pub fn execute(
     let (action, option, amount) = selection(actions, p)?;
     let op = action["op"].as_str().ok_or(INVALID)?;
     let requested = command(op, &option["args"], amount)?;
-    if let Some(reason) = game.preview(requested.clone().into_command().as_ref()).reject() {
-        return Err(reason.into());
-    }
-    let mut row = json!({"kind":op,"title":action["title"],"target":option["label"],"field":action["input"]["label"],
-        "value":p["value"],"before":local_coins(game.context()).to_string(),"args":option["args"]});
-    if !commit {
-        return Ok(row);
-    }
     let short_position = |game: &Simulation| {
         let args = &option["args"];
         views::shares(game.context())
@@ -206,6 +203,20 @@ pub fn execute(
             .map_or(0, |(h, _)| h.count)
     };
     let before_short = matches!(op, "SellShort" | "CoverShort").then(|| short_position(game));
+    // The engine adds the existing position and order as i32 before checking the lending limit.
+    if let (PlayerCommand::SellShort { count, .. }, Some(held)) = (&requested, before_short)
+        && held.checked_add(*count).is_none()
+    {
+        return Err(INVALID.into());
+    }
+    if let Some(reason) = game.preview(requested.clone().into_command().as_ref()).reject() {
+        return Err(reason.into());
+    }
+    let mut row = json!({"kind":op,"title":action["title"],"target":option["label"],"field":action["input"]["label"],
+        "value":p["value"],"before":local_coins(game.context()).to_string(),"args":option["args"]});
+    if !commit {
+        return Ok(row);
+    }
     let report = run_week(game, requested)?;
     if let Some(before) = before_short {
         let after = short_position(game);
@@ -227,6 +238,16 @@ pub fn execute(
             }
             SimEventRecord::GuildJoined(x) if op == "JoinGuild" => {
                 format!("회비 {} · 만료 {}주차", x.fee, x.expires_turn + 1)
+            }
+            SimEventRecord::ShareCountChanged(x)
+                if op == "TakeUpRight"
+                    && option["args"]["issuer_kind"] == x.issuer_kind
+                    && option["args"]["issuer"] == x.issuer
+                    && x.turn == report.turn
+                    && x.change == 1
+                    && x.player_coins < 0 =>
+            {
+                format!("{}주 인수 · {} 코인 지불", x.count, -x.player_coins)
             }
             SimEventRecord::BondTraded(x) if matches!(op, "BuyBond" | "SellBond") => {
                 format!("거래 액면 {}", x.face)
@@ -615,8 +636,9 @@ mod tests {
             .iter()
             .map(|a| a["op"].as_str().unwrap())
             .collect();
-        assert_eq!(names.len(), 27);
-        let args = json!({"guild":0,"good":1,"to_hall":true,"issuer":-1,"facility":1,"kind":0,"group":1,"method":"InsuranceReserve","nation":0,"lender":0,"direction":1,"policy":0,"base_good":-1,"from_continent":0,"to_continent":1,"destination":1,"asset":0});
+        assert_eq!(names.len(), 28);
+        assert!(names.contains("TakeUpRight"));
+        let args = json!({"guild":0,"good":1,"to_hall":true,"issuer":-1,"issuer_kind":1,"facility":1,"kind":0,"group":1,"method":"InsuranceReserve","nation":0,"lender":0,"direction":1,"policy":0,"base_good":-1,"from_continent":0,"to_continent":1,"destination":1,"asset":0});
         for action in actions.as_array().unwrap() {
             let op = action["op"].as_str().unwrap();
             let mut sample = args.clone();

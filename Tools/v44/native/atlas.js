@@ -480,6 +480,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
   }
   return {place,map,city,prepare,details,wallet,refresh,select,
     pin,resume,follow,clearTrip,
+    isMine:key=>(geography?.mines??['solith_mine','argen_mine']).includes(key),
     itinerary:()=>itinerary,
     repriceOptions(){
       const options={destination,guards,insurance}

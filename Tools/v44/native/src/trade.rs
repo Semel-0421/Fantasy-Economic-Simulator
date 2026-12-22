@@ -179,6 +179,9 @@ impl Game {
             .chain(crate::region::actions(ctx))
             .chain(crate::invest::actions(ctx))
             .collect::<Vec<_>>();
+        if !self.0.is_scenario() {
+            actions.push(crate::bank::company_rights(ctx));
+        }
         // Keep scenario replay views byte-compatible with existing progress files.
         if !self.0.is_scenario()
             && !ctx.services.database.config.statistics_fraud_enabled

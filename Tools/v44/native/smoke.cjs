@@ -451,7 +451,7 @@ async function run(saved,mode='trade'){
           console.log('Restored consignment',JSON.stringify(start.ledger.at(-1)))
           return
         }
-        assert.equal(start.actions.length,27)
+        assert.equal(start.actions.length,28)
         await page.click('#city')
         await page.click('#market')
         await page.click('#item4')
@@ -469,8 +469,12 @@ async function run(saved,mode='trade'){
           const buttons=await page.locator('[data-task]').evaluateAll(items=>items.map(x=>x.dataset.task))
           assert(buttons.length<=5)
           for(const op of buttons){
-            await page.click('#do'+op)
             observed.add(op)
+            if(await page.isDisabled('#do'+op)){
+              assert(['BankTransfer','TakeLoan','RepayLoan'].includes(op)&&purchased.holdings.company==null)
+              continue
+            }
+            await page.click('#do'+op)
             const def=purchased.actions.find(x=>x.op===op)
             assert.equal(await page.locator('#choice option').count(),def.locked?0:Math.min(5,def.options.length))
             assert.equal(await page.locator('#previewCounter').count(),Number(!def.locked&&def.options.length>0))
@@ -480,7 +484,7 @@ async function run(saved,mode='trade'){
             assert.deepEqual(clipped,[],op+' layout')
           }
         }
-        assert.equal(observed.size,27)
+        assert.equal(observed.size,28)
         await page.click('#accounts')
         assert(await page.locator('.assetRow').count()>0)
         await snapshot('accounts')

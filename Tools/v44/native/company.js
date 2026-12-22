@@ -1,7 +1,7 @@
-function createCompany({stage,button,label,number,byId,safe,trips}){
+function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
   const names={FoundCompany:'상회 설립',BuyFacility:'시설 매입',MoveFacilityCash:'운영 자금',
     SetFacilityControl:'운영 방식',SetFacilityRequests:'납품 의뢰 게시',ExpandFacility:'시설 확장',
-    RepurposeFacility:'업종 전환',MoveCargo:'창고 입출고'}
+    BuyMiningRight:'광업권 구매·갱신',RepurposeFacility:'업종 전환',MoveCargo:'창고 입출고'}
   const axes=['교역','농업','공업','금융','길드']
   const facilityName=key=>safe(window.names43?.facilityName(key)??key)
   const modes=['직접 관리','자동 관리']
@@ -68,6 +68,7 @@ function createCompany({stage,button,label,number,byId,safe,trips}){
     if(reclaim) out=true
     const actions=reclaim?(local?['MoveCargo']:[]):overview?(h.company==null?['FoundCompany']:[]):!f?[]:!f.owned?['BuyFacility']:
       ['SetFacilityControl','SetFacilityRequests',...(local?['MoveFacilityCash','MoveCargo','ExpandFacility','RepurposeFacility']:[])]
+    if(local && f?.owned && f.level>0 && isMine(f.key)) actions.push('BuyMiningRight')
     if(!actions.includes(kind)) kind=actions[0]
     let fields='',hint='',blocked=false
     if(kind==='FoundCompany'||kind==='BuyFacility'){
@@ -79,6 +80,7 @@ function createCompany({stage,button,label,number,byId,safe,trips}){
       hint='납부할 세금을 제외한 금액만 인출할 수 있습니다.'
     } else if(kind==='SetFacilityControl') fields=select('mode','변경할 방식',Object.entries(modes))
     else if(kind==='SetFacilityRequests') fields=select('posting','게시 여부',[[1,'허용'],[0,'중단']])
+    else if(kind==='BuyMiningRight') hint='유효 기간이 1년 이하로 남으면 갱신할 수 있습니다. 수수료는 현지 개인 지갑에서 지불합니다.'
     else if(kind==='ExpandFacility') hint='한 단계 확장합니다. 필요한 비용을 확인하세요.'
     else if(kind==='RepurposeFacility'){
       fields=select('use','새 업종',h.uses.map((key,i)=>[i,facilityName(key)]))
@@ -121,6 +123,7 @@ function createCompany({stage,button,label,number,byId,safe,trips}){
       case 'SetFacilityRequests': return {...p,on:val('posting')==='1'}
       case 'RepurposeFacility': return {...p,def_key:h.uses[Number(val('use'))]}
       case 'MoveCargo': return {...p,good:Number(val('cargo')),quantity:val('quantity'),to_warehouse:!out}
+      case 'BuyMiningRight':
       case 'ExpandFacility': return p
       default: throw Error('업무를 선택하세요.')
     }
@@ -133,6 +136,7 @@ function createCompany({stage,button,label,number,byId,safe,trips}){
         case 'MoveFacilityCash': return (r.amount.startsWith('-')?'인출 ':'입금 ')+coins(r.amount.replace('-',''))
         case 'SetFacilityControl': return modes[r.mode]
         case 'SetFacilityRequests': return r.on?'허용':'중단'
+        case 'BuyMiningRight': return (r.renewal?'갱신':'신규')+' · 수수료 '+coins(r.cost)+(r.validThrough!=null?' · '+number(r.validThrough)+'주차까지 유효':'')
         case 'RepurposeFacility': return facilityName(r.def_key)
         case 'MoveCargo': return (r.to_warehouse?'입고 ':'출고 ')+(r.name?label(r):'상품 #'+r.good)+' · 요청 '+number(r.quantity)+'개'+(r.moved==null?'':' · 실제 '+number(r.moved)+'개')
         default: return coins(r.cost)

@@ -17,6 +17,25 @@ function setup(company){
   const open=id=>{counter.click({id,dataset:{}});counter.render(view);return stage.innerHTML}
   return {counter,view,fields,open,stage}
 }
+test('company rights submit only the snapshot choice and decimal count',()=>{
+  const {counter,view,fields,stage}=setup(null)
+  view.actions.push({op:'BuyBond',title:'채권',note:'',options:[]},
+    ...['SellBond','BuyShare','SellShare'].map(op=>({op,title:op,note:'',options:[]})))
+  counter.reset(5)
+  counter.render(view)
+  assert.doesNotMatch(stage.innerHTML,/doTakeUpRight/)
+  view.actions.push({op:'TakeUpRight',title:'신주인수권 행사',note:'',input:{label:'청약 수량',min:1},
+    options:[{label:'시설 #1'},{label:'선단 #2'}]})
+  counter.click({dataset:{task:'TakeUpRight',index:'1'}})
+  fields.choice={value:'1',focus(){}}
+  fields.selection={}
+  fields.units={value:'3'}
+  counter.render(view)
+  assert.match(stage.innerHTML,/doTakeUpRight/)
+  assert.equal(fields.selection.innerHTML,'선단 #2')
+  assert.deepEqual({...counter.payload()},{op:'TakeUpRight',index:1,value:'3'})
+})
+
 test('town renders refusal and targets withdrawal by original option index',()=>{
   const {fields,open}=setup(0)
   open('town')

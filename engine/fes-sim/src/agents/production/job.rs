@@ -157,6 +157,7 @@ mod aid;
 mod output;
 mod purchase;
 mod reach;
+mod seed;
 pub(crate) mod survey;
 
 use aid::AidChoice;

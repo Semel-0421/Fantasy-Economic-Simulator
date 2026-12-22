@@ -343,6 +343,38 @@ impl Builder<'_> {
         self.out.output_grades.push(outputs);
     }
 
+    /// One facility's lines: inputs, aids, then outputs.
+    fn add_facility(&mut self, node: i32, def_index: i32, development: &DevelopmentState) {
+        let db = self.db;
+        let def = &db.facilities[def_index as usize];
+        let recipe = &db.recipes[def.recipe];
+        let kind = match recipe.aid_kind {
+            AidKind::None => AID_NONE,
+            AidKind::Quantity => AID_QUANTITY,
+            AidKind::Quality => AID_QUALITY,
+        };
+        self.add_lines(node, &recipe.inputs, true, kind);
+        let first_aid = self.out.is_input.len();
+        self.add_lines(node, &recipe.aids, true, kind);
+        for k in first_aid..self.out.is_input.len() {
+            self.out.is_input[k] = AID_LINE;
+        }
+        let first_output = self.out.output_mul.len();
+        self.add_lines(node, &recipe.outputs, false, kind);
+        // The state's land development raises primary output on that land (DEC-072).
+        let land = if def.tier == IndustryTier::Primary {
+            development.land_level[node as usize]
+        } else {
+            0
+        };
+        if land != 0 {
+            let bonus = Fx::ONE + db.config.state_land_bonus * Fx::from_int(i64::from(land));
+            for k in first_output..self.out.output_mul.len() {
+                self.out.output_mul[k] = (Fx::from_raw(self.out.output_mul[k]) * bonus).raw();
+            }
+        }
+    }
+
     /// Appends a copy of the lines `[from, to)` of an earlier facility.
     fn copy_lines(&mut self, from: usize, to: usize) {
         let o = &mut self.out;
@@ -417,38 +449,44 @@ pub fn build_lines(
             continue;
         }
         let first_line = b.out.cell.len();
-        let def = &db.facilities[facilities.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
-        let kind = match recipe.aid_kind {
-            AidKind::None => AID_NONE,
-            AidKind::Quantity => AID_QUANTITY,
-            AidKind::Quality => AID_QUALITY,
-        };
-        b.add_lines(node, &recipe.inputs, true, kind);
-        let first_aid = b.out.is_input.len();
-        b.add_lines(node, &recipe.aids, true, kind);
-        for k in first_aid..b.out.is_input.len() {
-            b.out.is_input[k] = AID_LINE;
-        }
-        let first_output = b.out.output_mul.len();
-        b.add_lines(node, &recipe.outputs, false, kind);
-        // The state's land development raises primary output on that land (DEC-072).
-        let land = if def.tier == IndustryTier::Primary {
-            development.land_level[node as usize]
-        } else {
-            0
-        };
-        if land != 0 {
-            let bonus = Fx::ONE + db.config.state_land_bonus * Fx::from_int(i64::from(land));
-            for k in first_output..b.out.output_mul.len() {
-                b.out.output_mul[k] = (Fx::from_raw(b.out.output_mul[k]) * bonus).raw();
-            }
-        }
+        b.add_facility(node, facilities.def_index[f], development);
         b.first_of.insert(
             (node, facilities.def_index[f]),
             (first_line, b.out.cell.len()),
         );
     }
+    b.out.start.push(b.out.cell.len());
+    b.out
+}
+
+/// The lines of one facility of type `def_index` at `node`, as `build_lines` gives them, under
+/// index `at`: every facility before it has none.
+#[allow(clippy::too_many_arguments)]
+pub fn lines_of_one(
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    flows: &MarketFlows,
+    specialties: &NodeSpecialties,
+    roads: &RoadDistances,
+    facilities: &FacilityTable,
+    development: &DevelopmentState,
+    (at, node, def_index): (usize, i32, i32),
+) -> Lines {
+    let mut b = Builder {
+        db,
+        nodes,
+        markets,
+        flows,
+        specialties,
+        roads,
+        used: facility_uses(db, facilities),
+        out: Lines::default(),
+        output_memo: Default::default(),
+        first_of: Default::default(),
+    };
+    b.out.start = vec![0; at + 1];
+    b.add_facility(node, def_index, development);
     b.out.start.push(b.out.cell.len());
     b.out
 }

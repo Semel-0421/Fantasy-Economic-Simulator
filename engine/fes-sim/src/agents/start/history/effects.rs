@@ -1,5 +1,6 @@
 //! History effects reuse closing and paid investment; routes retain their stable ids.
 use super::{AppliedHistoryEvent, HistoryEvent, HistoryKind, RoadChange};
+use crate::agents::production::seed::{needs_seed, seed_cost, SeedSite};
 use crate::agents::start::demand::Region;
 use crate::agents::{
     asset_prices::land_price, facilities::OWNER_NPC, groups::*, investment, AssetMarkets,
@@ -8,6 +9,11 @@ use crate::agents::{
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodeTable, RoadDistances, RouteTable};
 use fes_core::det::det_hash;
+use std::collections::BTreeMap;
+
+/// Per (node, type with seed), what `n` new facilities there pay for their first seed, at `n - 1`;
+/// `None` where the reach does not hold it (user rule 2026-12-22).
+type BoomSeeds = BTreeMap<(i32, i32), Vec<Option<i64>>>;
 use fes_core::{DetRandom, IndustryTier};
 
 fn sources(ctx: &SimContext, region: &Region) -> Vec<usize> {
@@ -39,7 +45,13 @@ fn roads(ctx: &SimContext, region: &Region) -> Vec<usize> {
         .collect()
 }
 /// A feasible paid batch, all of the same trade and group, without borrowing or minting.
-fn boom(ctx: &SimContext, region: &Region, count: i32) -> Option<(i32, i32, Vec<i32>)> {
+/// With `seeds`, a type with seed stands only where its seed is in reach, and pays for it.
+fn boom(
+    ctx: &SimContext,
+    region: &Region,
+    count: i32,
+    seeds: Option<&BoomSeeds>,
+) -> Option<(i32, i32, Vec<i32>)> {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
     let nation = ctx
@@ -66,7 +78,7 @@ fn boom(ctx: &SimContext, region: &Region, count: i32) -> Option<(i32, i32, Vec<
             if def.state_owned {
                 continue;
             }
-            let Some((cost, places)) = boom_sites(ctx, region, def, count) else {
+            let Some((cost, places)) = boom_sites(ctx, region, def, count, seeds) else {
                 continue;
             };
             if cost <= groups.cash[g] {
@@ -82,6 +94,7 @@ fn boom_sites(
     region: &Region,
     def: &fes_data::defs::FacilityDef,
     count: i32,
+    seeds: Option<&BoomSeeds>,
 ) -> Option<(i64, Vec<i32>)> {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
@@ -95,7 +108,17 @@ fn boom_sites(
         if !investment::may_stand(def, nodes, node) {
             continue;
         }
-        let slots = land.free(node as usize).min(count - places.len() as i32);
+        let mut slots = land.free(node as usize).min(count - places.len() as i32);
+        if let Some(quotes) = seeds.and_then(|s| s.get(&(node, def.index))) {
+            // The most facilities whose seed the node's reach holds.
+            let held = (1..=slots)
+                .rev()
+                .find(|&n| quotes[n as usize - 1].is_some());
+            slots = held.unwrap_or(0);
+            if slots > 0 {
+                cost += quotes[slots as usize - 1].unwrap_or(0);
+            }
+        }
         if slots <= 0 {
             continue;
         }
@@ -132,7 +155,7 @@ pub(super) fn can_apply(ctx: &SimContext, kind: HistoryKind, region: &Region) ->
         HistoryKind::CropFailure => true,
         HistoryKind::WorkedOutMine => !sources(ctx, region).is_empty(),
         HistoryKind::NewRoad => !roads(ctx, region).is_empty(),
-        HistoryKind::Boom => boom(ctx, region, 2).is_some(),
+        HistoryKind::Boom => boom(ctx, region, 2, None).is_some(),
     }
 }
 pub(super) fn apply(
@@ -212,26 +235,60 @@ fn apply_boom(
     let db = std::sync::Arc::clone(&ctx.services.database);
     let mut facilities = Vec::new();
     let count = rng.next_int_range(def.facilities_min, def.facilities_max + 1);
-    let (group, def_index, places) =
-        boom(ctx, region, count).or_else(|| boom(ctx, region, def.facilities_min))?;
+    let seeds = boom_seeds(ctx, region, count.max(def.facilities_min));
+    let (group, def_index, places) = boom(ctx, region, count, Some(&seeds))
+        .or_else(|| boom(ctx, region, def.facilities_min, Some(&seeds)))?;
     for node in places {
+        // Each buys its own seed in turn; one whose seed a neighbour took first is not founded.
+        let site = SeedSite::new_at(&ctx.world, node, def_index);
+        let Some(seed) = seed_cost(&mut ctx.world, &ctx.services, &db, site, 1) else {
+            continue;
+        };
         let nodes = ctx.services.get::<NodeTable>();
         let tier = db.facilities[def_index as usize].tier as usize;
         let cost = db.config.facility_value[tier]
             + db.config.facility_start_cash[tier]
-            + land_price(&ctx.world, nodes, &db.config, node as usize);
+            + land_price(&ctx.world, nodes, &db.config, node as usize)
+            + seed;
         let f = investment::found_facility(
-            &mut ctx.world,
-            &mut ctx.events,
-            &db,
+            (&mut ctx.world, &mut ctx.events),
+            (&db, &ctx.services),
             investment::Founding {
                 node,
                 group,
                 def_index,
                 cost,
+                seed,
             },
         );
         facilities.push(f as i32);
     }
-    Some(facilities)
+    (!facilities.is_empty()).then_some(facilities)
 }
+
+/// `BoomSeeds` for every type with seed that may stand on the region's nodes, up to `count` each.
+fn boom_seeds(ctx: &mut SimContext, region: &Region, count: i32) -> BoomSeeds {
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let mut seeds = BoomSeeds::new();
+    for def in db
+        .facilities
+        .iter()
+        .filter(|d| !d.state_owned && needs_seed(&db, d.index))
+    {
+        for &node in &region.nodes {
+            if !investment::may_stand(def, ctx.services.get::<NodeTable>(), node) {
+                continue;
+            }
+            let site = SeedSite::new_at(&ctx.world, node, def.index);
+            let quotes = (1..=i64::from(count))
+                .map(|n| seed_cost(&mut ctx.world, &ctx.services, &db, site, n))
+                .collect();
+            seeds.insert((node, def.index), quotes);
+        }
+    }
+    seeds
+}
+
+#[cfg(test)]
+#[path = "effects_seed_tests.rs"]
+mod seed_tests;

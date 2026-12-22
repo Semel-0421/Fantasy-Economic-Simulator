@@ -10,8 +10,9 @@ use super::money_ledger::{family_at_node, state_excess};
 use super::places::{
     add_prices, allowed, find_route, is_land, is_water, project_kind as kind, state_enterprise_of,
 };
+use super::production::seed::{buy_seed, needs_seed, seed_cost, SeedSite};
 use super::purses::PurseState;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
@@ -73,6 +74,7 @@ impl System for StateProjectSystem {
             world: &mut ctx.world,
             events: &mut ctx.events,
             db: &s.database,
+            services: s,
             nodes: s.get::<NodeTable>(),
             banks: s.get::<NodeBanks>(),
             routes: s.get::<RouteTable>(),
@@ -109,6 +111,7 @@ struct Planner<'a> {
     world: &'a mut WorldState,
     events: &'a mut EventBus,
     db: &'a GameDatabase,
+    services: &'a Services,
     nodes: &'a NodeTable,
     banks: &'a NodeBanks,
     routes: &'a RouteTable,
@@ -265,7 +268,7 @@ impl Planner<'_> {
         self.development().imports[nation as usize] * 1000 / spent.max(1)
     }
 
-    fn site(&self, kind: u8, nation: i32) -> StateProject {
+    fn site(&mut self, kind: u8, nation: i32) -> StateProject {
         let mut project = StateProject {
             kind,
             nation: 0,
@@ -297,14 +300,16 @@ impl Planner<'_> {
     }
 
     /// The undeveloped node whose households went shortest of necessities, for a type whose
-    /// output is dearest there, preferring land with a specialty in it.
-    fn site_on_land(&self, project: &mut StateProject, nation: i32) {
+    /// output is dearest there, preferring land with a specialty in it. A type whose seed is not
+    /// in reach of the node drops out (user rule 2026-12-22).
+    fn site_on_land(&mut self, project: &mut StateProject, nation: i32) {
         project.node = self.neediest_land(project.kind, nation);
         if project.node < 0 {
             return;
         }
+        let db = self.db;
         let mut best_ratio = i64::MIN;
-        for def in &self.db.facilities {
+        for def in &db.facilities {
             let fits = if project.kind == kind::FARMLAND {
                 is_farm(def)
             } else {
@@ -312,6 +317,12 @@ impl Planner<'_> {
             };
             if !fits || !allowed(def, self.nodes, project.node) {
                 continue;
+            }
+            if needs_seed(db, def.index) {
+                let site = SeedSite::new_at(self.world, project.node, def.index);
+                if seed_cost(self.world, self.services, db, site, 1).is_none() {
+                    continue;
+                }
             }
             let ratio = self.output_dearness(project.node, def);
             if ratio <= best_ratio {
@@ -514,6 +525,13 @@ impl Planner<'_> {
                 TransferKind::Subsidy,
             );
         }
+        // Seed is bought as the farm opens; the reserve pays for it. Gone from reach since the
+        // project was planned, the farm opens without it as before (open question to the user).
+        let site = SeedSite::new_at(self.world, p.node, p.def_index);
+        let seed = seed_cost(self.world, self.services, self.db, site, 1).filter(|&seed| {
+            let start = config.facility_start_cash[def.tier as usize];
+            self.world.get::<BankState>().reserve[nation] >= start + seed
+        });
         let groups = self.world.get::<GroupTable>();
         let state = state_enterprise_of(groups, self.banks.nation_node(self.nodes, p.nation));
         let facilities = self.world.get_mut::<FacilityTable>();
@@ -531,9 +549,12 @@ impl Planner<'_> {
             self.world,
             payer,
             Account::Facility(id as i32),
-            config.facility_start_cash[def.tier as usize],
+            config.facility_start_cash[def.tier as usize] + seed.unwrap_or(0),
             TransferKind::Subsidy,
         );
+        if seed.is_some() {
+            buy_seed(self.world, self.services, self.db, id);
+        }
     }
 
     fn pave(&mut self, p: &StateProject, grade: i32) {
@@ -562,3 +583,7 @@ fn best_score(scores: &[i64; 5]) -> Option<usize> {
     }
     best
 }
+
+#[cfg(test)]
+#[path = "state_projects_seed_tests.rs"]
+mod seed_tests;

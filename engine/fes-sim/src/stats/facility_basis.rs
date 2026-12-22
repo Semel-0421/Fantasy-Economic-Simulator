@@ -98,14 +98,14 @@ mod construction_tests {
             .get_mut::<GroupTable>()
             .add(0, node, 0, cost * 100, false);
         let f = found_facility(
-            &mut ctx.world,
-            &mut ctx.events,
-            &ctx.services.database,
+            (&mut ctx.world, &mut ctx.events),
+            (&ctx.services.database, &ctx.services),
             Founding {
                 node,
                 group,
                 def_index,
                 cost,
+                seed: 0,
             },
         );
         assert_eq!(

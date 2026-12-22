@@ -180,3 +180,120 @@ cargo nextest run -p fes-sim --lib --all-features --run-ignored only --no-captur
 ```
 
 HANDED OVER
+
+## Cloud run 1
+
+Cloud session, 2026-12-22, on `claude/merchant-facility-demand` (head before: ffbb3f22). Code commit: `e3506fe`; this
+report is the commit after it. Scope was narrowed by the lead during the run: fmt, clippy, the tests of the change and the
+neighbouring merchants/production tests, and the one 60-week probe. **The full default suite (step 6) was not run**, nor
+replay/golden, the long gate, or any bench. So the three failure lists of step 6 are empty for lack of a run, not because
+nothing fails.
+
+### 1. Committed tests rerun as they were (ffbb3f22)
+- 5 lib tests: `5 tests run: 5 passed, 602 skipped`.
+- Integration: `2 tests run: 1 passed, 1 failed, 1250 skipped`.
+  `no_trip_for_a_facility_that_cannot_pay` failed: `left: (0, 15) right: (0, 0)`. Fault of the scene: only the chosen
+  facility got cash 0; two other grain users at the node could pay and 15 units were consigned for them.
+
+### 2. Red without the change
+The carrying test as committed did **not** go red with `fill_consign_rooms` skipped: it passed (`1 passed`). The sample
+world's request board carried the grain (facility request, 180 units delivered straight to facility 226 at 11 a unit), so
+the test never proved the consign path. The scene now posts no facility request
+(`request.facility_upkeep_floor_weeks,1000000`) and asserts that grain was consigned. With that, and
+`fill_consign_rooms` commented out: `4 tests run: 2 passed, 2 failed` (`a_merchant_consigns_grain_for_a_facility_without_a_dealer`:
+"grain was consigned"; `with_a_dealer_there_...`: the dealer half alone sold 122 of a lack of 122 to the dealer, nothing
+consigned). Restored: `4 tests run: 4 passed, 1250 skipped`.
+
+### 3. End-to-end tests added (`tests/merchant_facility_demand.rs`)
+`Scene::play` now checks every turn: coins kept; grain the merchant loaded <= the facilities' lack at their market that
+week; grain it consigned plus grain it sold to the dealer there <= that lack.
+- `a_merchant_consigns_grain_for_a_facility_without_a_dealer` (10 turns): consigned > 0, facilities bought, no grain made.
+- `with_a_dealer_there_the_facilities_still_get_no_more_than_they_lack`: a funded dealer at the facilities' market, the
+  merchant arrives with 300 grain: turn 0 lack 122, consigned 122, 0 to the dealer; facilities bought 114 the next week.
+  (A merchant sent from the grain market did not work as a scene: the funded dealer drew it into other goods.)
+- `no_trip_for_facilities_that_cannot_pay`: every grain user at cash 0: no lack counted, nothing loaded.
+- `a_merchant_adds_nothing_to_grain_lying_unsold_there`: 300 grain there under another merchant's title: nothing loaded.
+- Unit: `units_consigned_for_facilities_come_off_the_dealers_facility_bands` (exact case and 500 seeded cases:
+  units to the dealer for facilities = lack less consigned).
+`FacilityDemand::lacked(cell)` is public for these tests.
+
+### 4. Open points
+1. **Shelf price against the caps: measured, not changed; question below.**
+2. **Explained and fixed.** `carry_worth` (a load already on board) valued the next market by `local_sale_value`, which
+   knew households and the dealer only, so a consign-only market was worth 0 and the merchant stood still. It now counts
+   the consign room as `value_here` does (trace after the fix: with 178 aboard the merchant goes back and consigns 91).
+3. **Fixed.** `WholesaleBids` remembers where its facility bands begin. Units consigned shrink those bands
+   (`yield_facility`); units the dealer takes in them come off the consign room (`facility_part`). `value_here` and
+   `carry_worth` value the dealer's part after the consigned units.
+4. Not done (was not in the order): grain on the road with other merchants is not counted against a lack. Two merchants
+   that weigh the same lack in the same week both load for it.
+
+Found on the way and fixed, as a fault of the change against the brief ("never more than the lack"):
+- The trip search bought as much as fit (400 for a lack of 45) because it prices one unit. A load whose unit value rests
+  on consigning is now capped at the units lacked in the destination cell (`units_worth_there`, in `weigh_route` and
+  `weigh_bid`).
+
+Decisions taken on my own (cloud):
+- The value of a **further hop** (`beyond`, `node_value`) no longer counts consigning: the units could not be bounded
+  through a second hop. A facility's lack is seen from the neighbouring market and by a load already on board. The bid
+  bound (`consign_top` in `most_paid_nearby`) is unchanged.
+- The load cap applies when the unit value equals the direct consign value; units past the lack that the dealer or a
+  further market would also pay for are left out (smaller loads, never larger).
+
+### 5. Probe, data/free seed 1, turns 26-86 (probe deleted afterwards)
+`cargo nextest run -p fes-sim --lib --all-features --run-ignored only --no-capture -E 'test(probe_c1_grain)'`:
+`1 test run: 1 passed` (8 s). The hand-over's probe compiled as it was; a weekly line was added for the second run.
+
+| turn | c1 Mid grain price (before: section 1) | c1 shelf (before) | of it merchants' consigned | c1 facility lacks (units, cap) | c2 price / shelf |
+|---|---|---|---|---|---|
+| 26 | 16 (29) | 110 (0) | 5 | - | 3 / 1,845 |
+| 36 | 11 (49) | 105 (0) | 0 | (12, 13), (3, 9), (9, 8) | 3 / 2,186 |
+| 46 | 16 (53) | 105 (0) | 0 | (24, 16), (26, 11), (25, 8) | 3 / 2,258 |
+| 56 | 18 (68) | 9 (0) | 9 | (13, 16), (15, 8) | 3 / 2,319 |
+| 66 | 22 (68) | 24 (0) | 24 | (8, 24), (16, 8) | 3 / 2,403 |
+| 76 | 25 (67) | 5 (0) | 5 | (21, 29), (6, 18), (17, 4) | 3 / 2,403 |
+| 86 | 43 (67) | 1 (0) | 1 | (23, 40), (8, 23), (24, 8) | 3 / 2,338 |
+
+- **Grain reaches c1.** Merchants 2, 26 and 123 consigned there; the mill (219), malthouse (221) and porridge kitchen
+  (227) bought grain in 25 of the 61 weeks, 657 units in all (shelf lots and filled requests together).
+- **The three facilities run:** weeks with an output change, t27-86: flour 23 (before 1), malt 5 (before 1), porridge 11
+  (before 0).
+- Still no dealer at c1 or c2. About 105 units lay on c1's shelf through t26-t49 under a title the facilities did not
+  buy from (not a merchant's; the lacks stayed open beside them); not looked into.
+- The price is rising again at the end (25 -> 43 over t76-86) with the shelf nearly empty.
+
+### 6. Gates
+```
+cargo fmt --all --check                                                    clean
+cargo clippy --workspace --all-features --all-targets -- -D warnings      clean (exit 0)
+cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/merchant/) | test(/production/) | test(/input_reach/) | test(/wholesale/) | test(/consign/) | test(/markets::/) | test(/requests/) | test(/facility/) | test(/input_/) | test(/dealer/) | test(/lack::/)'
+     Summary [  41.559s] 445 tests run: 445 passed, 1417 skipped
+```
+Clippy first failed on the WIP commit (9 findings: nesting in two tests, `filter_map` with `bool::then`, three functions
+one line over the limit after the new job field); all fixed without `allow`.
+- Technical errors of the change: none left in what was run.
+- Recorded values changed by the rule change: not measured (default suite, replay and golden not run). Expected to
+  differ wherever facilities lack inputs: merchants now consign, dealers bid for facilities, loads are capped.
+- Failing already on base 49ee4eed: not measured.
+
+### Open questions for the lead
+1. **Price rule of a near-empty cell (answer 1, item 3).** In the probe the shelf price was above every facility's cap in
+   22 of the 59 weeks with a lack (t28, 30, 35, 37, 38, 42-44, 47, 49, 53, 55, 56, 69, 73, 75, 80, 81, 83-86), for
+   example t84 price 33 against the best cap 19, t86 43 against 40. Merchant lots lay unsold beside an open lack in 45
+   weeks; in 15 of them the price was above every cap (9 units of merchant 123 through t53-65, 5 units of merchant 26
+   through t67-82). Large lots did sell (t50: 105 consigned at price 15, 80 bought the next week). So the rule does not
+   stop the supply, but it leaves small remainders unsold and lets the price climb again when the shelf is nearly empty.
+   Should a consigned lot be offered at no more than the cap it was brought for, or should the price of a cell stop
+   following bids above what its buyers can pay? Not changed here.
+2. In 30 of those 45 weeks the price was at or below the best cap and the lot still did not sell while a lack was
+   recorded (for example t58: 9 units at price 16, mill lack 10 at cap 19). Not explained; it may be a facility that
+   buys only a full run, or a lack that counts units it then cannot buy. Wanted: a look at the production side?
+3. With loads capped at the lack, a lack of 10-25 units may not pay a trip (fee, upkeep for 2 turns). No trip was made
+   in t56-65 and t74-86 although lacks stayed open. Is "never more than the lack" meant per trip, or may a merchant
+   bring several weeks of a standing lack?
+4. Open point 4 above (grain on the road is not counted): leave, or reserve the room when a merchant loads for it
+   (needs state that is saved)?
+5. Option C (request `spendable` priced at the inflated own-cell price) is still only noted. In the sample world the
+   request board already carries this demand, which is why the first carrying test could not go red.
+
+END OF CLOUD RUN 1

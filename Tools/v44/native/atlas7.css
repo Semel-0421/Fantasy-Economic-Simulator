@@ -171,7 +171,7 @@
 #desk #routeBook .legs img {flex-shrink:0}
 #desk #routeBook .legs b {flex:none;text-align:right;font-size:18px}
 #desk .siteLinks {display:flex;align-items:center;gap:8px;margin:8px 0}
-#desk .siteLinks .btn {width:auto;min-height:48px;padding:0 6px;font-size:20px;white-space:nowrap}
+#desk .siteLinks .btn {width:auto;min-height:48px;border-width:12px;padding:0 6px;font-size:20px;white-space:nowrap}
 #desk dialog:has(.siteDetails) {width:min(790px,95vw)}
 #desk .siteDetails {overflow:auto;max-height:58vh;overscroll-behavior:contain;padding-right:12px;overflow-wrap:anywhere}
 #desk .siteDetails h3 {border-top:2px solid #93542666;padding-top:8px}

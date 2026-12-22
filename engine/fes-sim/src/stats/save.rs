@@ -922,6 +922,13 @@ wire_enum!(TransferKind {
     44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase,
 });
 
+/// Every transfer kind the save table knows, in tag order.
+pub fn transfer_kinds() -> Vec<TransferKind> {
+    (0u8..=u8::MAX)
+        .map_while(|tag| TransferKind::read(&mut Reader::new(&[tag])).ok())
+        .collect()
+}
+
 #[cfg(feature = "testing")]
 impl Account {
     pub(crate) fn write_snapshot(self, w: &mut Writer) {

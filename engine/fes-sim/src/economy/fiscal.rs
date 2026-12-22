@@ -1,8 +1,13 @@
 //! A nation's fiscal state (Plan 4c package C1b; section `economy.fiscal`, version 1): expected
 //! tax receipts, the debt service fund, the crown purse and the figures published each year.
 //! The formulas are in `fiscal_math`.
+use super::fiscal_math::{expected_receipts, first_estimate, FIRST_ESTIMATE_WEEKS};
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
-use crate::world::Component;
+use crate::agents::BankState;
+use crate::clock::SimClock;
+use crate::context::SimContext;
+use crate::stats::{Account, TransferKind};
+use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 /// A nation's fiscal figures as fixed at a year's close (spec A10).
@@ -284,5 +289,166 @@ impl Component for Fiscal {
 
     fn reads_version(&self, version: i32) -> bool {
         version == 1
+    }
+}
+
+/// What a coin entering a nation's wallet is (spec A2 as SC1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReceiptClass {
+    /// Taken by taxing power: it counts in `E`, the pledge and the room.
+    Tax,
+    /// Income of the crown's assets.
+    Crown,
+    /// Metal and pieces sold: plain wallet money, no tax.
+    Sale,
+    /// Bond proceeds.
+    Debt,
+    /// Money that only comes back.
+    Return,
+    /// The opening.
+    Opening,
+    /// No rule sends this kind to a wallet.
+    Unexpected,
+}
+
+/// The class of a coin entering a nation's wallet. Every kind is named: a new kind does not
+/// compile until it is given a class.
+pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
+    use TransferKind as K;
+    match kind {
+        K::Tax
+        | K::ShipperToll
+        | K::Fee
+        | K::LobbyFee
+        | K::MiningRight
+        | K::CompanyTax
+        | K::CompanyTaxDistribution => ReceiptClass::Tax,
+        K::Transfer if matches!(payer, Account::CompanyTaxHold(_)) => ReceiptClass::Tax,
+        K::Dividend | K::Interest => ReceiptClass::Crown,
+        K::Purchase | K::MetalPurchase => ReceiptClass::Sale,
+        K::BondIssue => ReceiptClass::Debt,
+        // `Mint`: what reaches the wallet is the metal's cost, paid earlier from it.
+        K::Mint
+        | K::Transfer
+        | K::Repay
+        | K::Seizure
+        | K::CollateralSeizure
+        | K::InternalFunding => ReceiptClass::Return,
+        K::Seeding => ReceiptClass::Opening,
+        K::Wage
+        | K::Rent
+        | K::Subsidy
+        | K::ShareIssue
+        | K::BondRedeem
+        | K::Loan
+        | K::Deposit
+        | K::Withdraw
+        | K::Premium
+        | K::Claim
+        | K::WriteOff
+        | K::Construction
+        | K::StorageFee
+        | K::MarketCommission
+        | K::FxFee
+        | K::RouteFee
+        | K::EscortFee
+        | K::Upkeep
+        | K::SurplusLevy
+        | K::WeeklyWage
+        | K::StolenCash
+        | K::CarriageFreight
+        | K::CarriageDamages
+        | K::DelayPenalty
+        | K::CompanyTaxRefund
+        | K::AgencyCommission
+        | K::AgencyPenalty
+        | K::StorageReimbursement => ReceiptClass::Unexpected,
+    }
+}
+
+/// A coin leaving the wallet that is tax going back or being held.
+pub fn is_tax_outflow(kind: TransferKind, payee: Account) -> bool {
+    match kind {
+        TransferKind::CompanyTaxRefund => true,
+        TransferKind::Transfer => matches!(payee, Account::CompanyTaxHold(_)),
+        _ => false,
+    }
+}
+
+/// Per nation, from the records of this turn only: the net tax and the credits of the crown
+/// purse.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WeekReceipts {
+    pub net_tax: Vec<i64>,
+    pub crown: Vec<i64>,
+}
+
+/// One pass over this turn's journal records.
+pub fn week_receipts(world: &mut WorldState) -> WeekReceipts {
+    let nations = world.try_get::<Fiscal>().map_or(0, Fiscal::nation_count);
+    let mut week = WeekReceipts {
+        net_tax: vec![0; nations],
+        crown: vec![0; nations],
+    };
+    let turn = world.get::<SimClock>().turn;
+    let start = world.journal.week_start(turn);
+    let slot = |nation: i32| usize::try_from(nation).ok().filter(|&n| n < nations);
+    for (_, r) in start.records.rows(world.journal.records()) {
+        if r.turn != turn || r.payer == r.payee {
+            continue;
+        }
+        match r.payee {
+            Account::BankReserve(n) if receipt_class(r.kind, r.payer) == ReceiptClass::Tax => {
+                if let Some(n) = slot(n) {
+                    week.net_tax[n] += r.amount;
+                }
+            }
+            Account::CrownPurse(n) => {
+                if let Some(n) = slot(n) {
+                    week.crown[n] += r.amount;
+                }
+            }
+            _ => {}
+        }
+        if let Account::BankReserve(n) = r.payer {
+            if let Some(n) = slot(n).filter(|_| is_tax_outflow(r.kind, r.payee)) {
+                week.net_tax[n] -= r.amount;
+            }
+        }
+    }
+    week
+}
+
+/// The week's net tax per nation.
+pub fn week_net_tax(world: &mut WorldState) -> Vec<i64> {
+    week_receipts(world).net_tax
+}
+
+/// The close of the week (A1): called in `finish_turn` before the statistics archive the
+/// journal. Returns at once without the fiscal state or the node tables.
+pub(crate) fn close_week(ctx: &mut SimContext) {
+    let s = &ctx.services;
+    if ctx.world.try_get::<Fiscal>().is_none()
+        || ctx.world.try_get::<BankState>().is_none()
+        || s.try_get::<NodeTable>().is_none()
+        || s.try_get::<NodeBanks>().is_none()
+    {
+        return;
+    }
+    let keep = s.database.config.fiscal.expect_keep_permille;
+    let (turn, week) = (ctx.clock().turn, ctx.clock().week());
+    let receipts = week_receipts(&mut ctx.world);
+    let fiscal = ctx.world.get_mut::<Fiscal>();
+    for n in 0..fiscal.nation_count() {
+        fiscal.receipts_year[n] += receipts.net_tax[n];
+        if turn == FIRST_ESTIMATE_WEEKS - 1 {
+            fiscal.expected[n] = first_estimate(fiscal.receipts_year[n]);
+        }
+        if week == 51 {
+            fiscal.last_receipts[n] = fiscal.receipts_year[n];
+            fiscal.expected[n] =
+                expected_receipts(fiscal.expected[n], fiscal.last_receipts[n], keep);
+            fiscal.receipts_year[n] = 0;
+        }
     }
 }

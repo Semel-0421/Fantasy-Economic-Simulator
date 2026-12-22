@@ -1,4 +1,6 @@
-# Balancing analysis (2026-12-23)
+# Balancing analysis (2026-12-23) — reference only
+
+> **Research for reference. Neither settled values nor work orders.** The user decides the game systems; balancing happens after the systems are complete (user, 2026-12-23). Do not change rules or settings on the strength of this document. Only items marked **[User]** are decisions.
 
 Korean copy: `2026-12-23-balancing-analysis.ko.md`. Reference document, not reviewed. Base: `claude/plan4a-impl` `6e50253c` and `2026-12-23-decisions-and-patch-log.md`.
 Marks: **[User]** decided by the user. **[Proposal]** not tested yet. **[Rough]** a simplified calculation, not an engine run. No engine setting was changed.
@@ -9,7 +11,7 @@ Marks: **[User]** decided by the user. **[Proposal]** not tested yet. **[Rough]*
 - **[User]** DEC-152 re-agreed: one pan-continental stock market (lists all issues) and several markets each covering only its continent. Not built; until then the current continent market stands in for the pan-continental one and the banks assist share business.
 
 ## 2. Monetary balancing values
-| Item | Engine now or 4c draft | Proposal | Range to compare |
+| Item | Engine now or 4c draft | Suggestion for reference | Range one could compare |
 |---|---|---|---|
 | `currency.k_permille` | 30 | 10 | 10, 20, 30 |
 | `mint.preempt_permille` / `mint.market_bid_permille` | 800 / 950 | keep | cap 80, 95, 100% |
@@ -23,7 +25,7 @@ Marks: **[User]** decided by the user. **[Proposal]** not tested yet. **[Rough]*
 
 Debasement, hoarding and recoinage of 4c are designed, not built.
 
-- **Credit-crunch test [Proposal]:** nominal GDP falls 15% or more in a year and the proceeds cut rate (+3 pp) or the cash-short idle rate (+6 pp) also worsens. Based on the 2026-12-08 measurements; to be recalibrated.
+- **Credit-crunch test [Proposal]:** nominal GDP falls 15% or more in a year and the proceeds cut rate (+3 pp) or the cash-short idle rate (+6 pp) also worsens. Based on the 2026-12-08 measurements; so indicative only.
 - V (nominal GDP ÷ M) and the statistics design's V (nominal GDP ÷ mean M1) have different denominators.
 
 ## 3. Game theory results **[Rough]**
@@ -35,14 +37,14 @@ An individual model without price response; read only the order of types and its
 - Debasement is a prisoner's dilemma between nations: with five, the debaser +1.8%, each other -0.4%.
 - Hoarding: at coin quality 90% about 93% of household spare money can leave circulation within a year (4c draft values).
 
-| Balancing candidate **[Proposal]** | Now | Range |
+| Point to consider **[Proposal]** | Now | Range |
 |---|---|---|
 | Cautious cash limit | 50% | 50-75% |
 | Cautious minimum margin | 20% | 5-20% |
 | Peddler load | 50% | 40-60% |
 | Expedition upkeep discount on trips of 2+ weeks (new rule) | none | 10-30% |
 
-Pass criteria **[Proposal]:** no type above 25% share in normal years, all nine at 5% or more, and after a crunch the order returns to range within 5 years.
+Example criteria **[Proposal]:** no type above 25% share in normal years, all nine at 5% or more, and after a crunch the order returns to range within 5 years.
 
 ## 4. Differences from the decision log
 - The DEC-152 re-agreement is not in the log yet.

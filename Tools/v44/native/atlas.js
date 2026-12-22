@@ -434,14 +434,15 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     const position=p=>pan((1600+left)/2-p.x*scale,viewport/2-p.y*scale)
     const centre=local&&!world?points.get(node):points.get(moving?view.journey.destination:destination)??points.get(node)
     position(world && camera && ['larger','smaller'].includes(focus)?camera:centre)
+    // Moving the map under a mouse press would lose the click.
+    let pressed=false
+    chart.addEventListener('pointerdown',()=>{pressed=true;setTimeout(()=>{pressed=false})})
     // No onfocusin property exists: only a listener receives this event.
     chart.addEventListener('focusin',e=>{
       const p=points.get(Number(e.target.dataset.node))
-      if(!p || !draggable)return
+      if(!p || !draggable || pressed)return
       const px=x+p.x*scale,py=y+p.y*scale
-      // A site still in view must not move under a mouse press, or the click is lost.
-      const out=50*scale
-      if(e.target.matches(':focus-visible') || px<left-out || px>1600+out || py<-out || py>viewport+out)position(p)
+      if(e.target.matches(':focus-visible') || px<left+50 || px>1550 || py<50 || py>viewport-50)position(p)
     })
     chart.onpointerdown=e=>{
       if(!draggable || e.target.closest('button') || e.button!==0) return

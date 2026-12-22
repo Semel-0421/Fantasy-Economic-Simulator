@@ -261,7 +261,13 @@ async function test(){
     await page.click('#claims')
     assert.equal(await page.locator('#direction').count(),0)
     await preview({kind:'MoveCargo',facility:6,good:1,to_warehouse:false,quantity:'1'})
-    await page.evaluate(()=>{window.testView.holdings.facilities[0].key='solith_mine'})
+    // The last valid week is stored, so a right lapses in the week after it.
+    for(const [rightThrough,text] of [[0,'1주차에 만료'],[1,'1주차까지 유효']]){
+      await page.evaluate(rightThrough=>Object.assign(window.testView.holdings.facilities[0],{key:'solith_mine',rightThrough}),rightThrough)
+      await page.click('#owned')
+      assert((await page.innerText('.firmDesk')).includes('광업권 '+text),await page.innerText('.firmDesk'))
+      await page.click('#claims')
+    }
     await page.click('#owned')
     for(const [kind,fields] of Object.entries({
       SetFacilityControl:{mode:0},SetFacilityRequests:{on:true},BuyMiningRight:{},ExpandFacility:{},RepurposeFacility:{def_key:'mill'},
@@ -293,7 +299,26 @@ async function test(){
     await page.keyboard.press('Escape')
     assert.equal(await page.evaluate(()=>document.activeElement.id),'previewBusiness')
     await page.keyboard.press('Escape')
-    await page.click('#larger')
+    await page.focus('#larger')
+    await page.keyboard.press('Enter')
+    await page.evaluate(()=>{
+      const chart=document.querySelector('#chart')
+      chart.setPointerCapture=()=>{}
+      for(const [type,x] of [['pointerdown',900],['pointermove',600]])chart.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:x/2,button:0}))
+      chart.dispatchEvent(new Event('lostpointercapture'))
+    })
+    // Keyboard focus brings a site to the centre. A mouse press must leave the map still.
+    const [still,pressed,focused]=await page.evaluate(()=>{
+      const site=document.querySelector('#site1'), at=()=>document.querySelector('#chart').style.transform
+      const seen=[at()]
+      site.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
+      site.focus()
+      seen.push(at())
+      site.blur()
+      return new Promise(done=>setTimeout(()=>{site.focus();done([...seen,at()])},50))
+    })
+    assert.equal(pressed,still)
+    assert.notEqual(focused,still)
     await page.click('#smaller')
     await checkLayout()
     await page.click('[data-node="1"]')

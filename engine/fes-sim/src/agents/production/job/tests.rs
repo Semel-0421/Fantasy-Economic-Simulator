@@ -1,4 +1,5 @@
 use super::*;
+use crate::agents::credit::Liens;
 use crate::agents::groups::{HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_FRUGAL};
 use crate::agents::production::AidWeek as AidTerms;
 use crate::economy::metal_purchases::{MetalGood, PreemptBudget};
@@ -139,6 +140,7 @@ fn run_recipe(
         player_cash: &mut [],
         group_node: &[],
         group_cash: &mut [],
+        liens: &mut Liens::default(),
         subsidy_left: &mut [0],
         aid_runs: &mut [],
         aid_aided: &mut [],
@@ -532,7 +534,6 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     let n = case.copies;
     let lines = copied_lines(case);
     let mut store = aid_store(case);
-    let p = aid_params(case);
     let mut markets = MarketStore::new(1, 3, 12);
     markets.price = case.prices.to_vec();
     // Weighed goods: the player's empty warehouse holds none of the output.
@@ -544,7 +545,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     let key = case.key as usize;
     let [mut runs, mut aided, mut lined] = [0; 3].map(|_| vec![0; key + 1]);
     let mut job = ProductionJob {
-        p,
+        p: aid_params(case),
         lines: &lines,
         cell_plan: &[Fx::from_permille(case.plan).raw(); 3],
         facility_node: &vec![0; n],
@@ -577,6 +578,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
         player_cash: &mut [0],
         group_node: &[],
         group_cash: &mut [],
+        liens: &mut Liens::default(),
         subsidy_left: &mut [case.room],
         aid_runs: &mut runs,
         aid_aided: &mut aided,

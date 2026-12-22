@@ -7,17 +7,18 @@
 //! to stock that already lies there unsold.
 use crate::common;
 
-use common::{build_sample, continent_money};
+use common::{build_sample, coin_gap};
 use fes_core::{GoodId, QualityGrade};
+use fes_sim::agents::credit::issue_bill;
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
-use fes_sim::agents::groups::{KIND_COMPANY, KIND_WHOLESALER};
+use fes_sim::agents::groups::{KIND_COMPANY, KIND_GUILD, KIND_WHOLESALER};
 use fes_sim::agents::production::demand::FacilityDemand;
 use fes_sim::agents::{
-    AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, InputStore,
+    AgentTable, BillRoom, CargoTable, ContractTable, FacilityTable, GroupTable, InputStore,
 };
-use fes_sim::economy::{CurrencyState, MarketStore};
-use fes_sim::stats::{Account, GoodsRecord};
-use fes_sim::world::{NodeTable, RouteTable};
+use fes_sim::economy::MarketStore;
+use fes_sim::stats::{Account, GoodsRecord, TransferKind};
+use fes_sim::world::{NodeBanks, NodeTable, RouteTable};
 use fes_sim::Simulation;
 
 const PLENTY: i64 = 1_000_000;
@@ -113,13 +114,6 @@ fn empty_cell(markets: &mut MarketStore, cell: usize) {
     for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
         markets.withdraw_owned(cell, lot.owner, lot.units);
     }
-}
-
-/// Per continent, money less coin supply: the coins the staging handed out, which play must keep.
-fn coin_gap(sim: &Simulation) -> Vec<i64> {
-    let supply = &sim.world().get::<CurrencyState>().coin_supply;
-    let gap = |(c, coins): (usize, &i64)| continent_money(sim, c) - coins;
-    supply.iter().enumerate().map(gap).collect()
 }
 
 impl Scene {
@@ -310,7 +304,7 @@ impl Scene {
             let cell = markets
                 .try_find_cell(there as usize, mid)
                 .expect("grain at there");
-            let other = Account::Merchant(if a == 0 { 1 } else { 0 });
+            let other = Account::Merchant(i32::from(a == 0));
             assert!(markets.consign_owned(cell, other, setup.unsold_there));
         }
     }
@@ -334,6 +328,11 @@ impl Scene {
         (0..groups.count())
             .find(|&g| groups.kind[g] == KIND_WHOLESALER && groups.node[g] == self.there)
             .map(|g| Account::Group(g as i32))
+    }
+
+    /// The owner of the scene's unsold grain.
+    fn other_merchant(&self) -> Account {
+        Account::Merchant(i32::from(self.a == 0))
     }
 
     fn merchant_units_there(&self) -> i64 {
@@ -480,4 +479,69 @@ fn a_unit_on_the_shelf_covers_the_lack_of_one_facility_only() {
         "the facilities lack more than the shelf holds: {bare}"
     );
     assert_eq!(bare - some, 9, "nine units on offer take nine off the lack");
+}
+
+/// The review's scene in small: a carrier without a coin whose grain lies pledged behind two bills
+/// that are due, no dealer there, and a facility short of grain.
+#[test]
+fn a_facility_buys_pledged_grain_and_the_bills_of_a_penniless_carrier_close() {
+    let mut scene = Scene::new(Setup {
+        unsold_there: 20,
+        ..PAYING
+    });
+    let carrier = scene.other_merchant();
+    let there = scene.there;
+    let mid = scene.grain[QualityGrade::Mid as usize];
+    let ctx = scene.sim.context_mut();
+    let nation = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_of(ctx.services.get::<NodeTable>(), there);
+    ctx.world.get_mut::<BillRoom>().room[nation as usize] = 1_000;
+    let guild = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(KIND_GUILD, there, -1, 1_000, false);
+    let Account::Merchant(row) = carrier else {
+        unreachable!()
+    };
+    ctx.world.get_mut::<AgentTable>().group[row as usize] = guild;
+    let lender = Account::Group(guild);
+    let markets = ctx.world.get::<MarketStore>();
+    let cell = markets.try_find_cell(there as usize, mid).unwrap();
+    for face in [40, 30] {
+        assert!(issue_bill(ctx, cell, carrier, lender, 10, face, true).is_some());
+    }
+    let turn = ctx.turn();
+    for bill in &mut ctx.world.get_mut::<BillRoom>().secured {
+        bill.due = turn;
+    }
+    ctx.world.get_mut::<AgentTable>().cash[row as usize] = 0;
+    let gap = coin_gap(&scene.sim);
+    // The mill buys once the shelf, with the other merchant's grain, covers a whole batch.
+    for turn in 0..4 {
+        scene.sim.step().unwrap();
+        assert_eq!(coin_gap(&scene.sim), gap, "coins kept, turn {turn}");
+    }
+    let world = scene.sim.world();
+    let sold = |g: &&GoodsRecord| g.seller == carrier && matches!(g.buyer, Account::Facility(_));
+    let units: i64 = world
+        .journal
+        .goods()
+        .iter()
+        .filter(sold)
+        .map(|g| g.qty)
+        .sum();
+    assert_eq!(units, 20, "the facilities took the pledged lot");
+    let paid: i64 = world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| (r.payer, r.payee) == (carrier, lender))
+        .filter(|r| matches!(r.kind, TransferKind::Repay | TransferKind::Interest))
+        .map(|r| r.amount)
+        .sum();
+    assert_eq!(paid, 70, "the faces, to the coin");
+    let bills = &world.get::<BillRoom>().secured;
+    assert!(bills.iter().all(|bill| bill.borrower != carrier));
 }

@@ -110,7 +110,13 @@ impl LotBook {
             !self.receipts.contains_key(&lot.sequence)
                 && *cells.entry(lot.sequence).or_insert(cell) == cell
         };
-        bought.is_empty() || bought.iter().all(single) && self.with_returned(bought).is_some()
+        if bought.is_empty() {
+            return !self.has_unpaid_liens();
+        }
+        bought.iter().all(single)
+            && self
+                .with_returned(bought)
+                .is_some_and(|book| !book.has_unpaid_liens())
     }
 
     fn copy_untagged(&self, cell: usize, into: &mut Self) {

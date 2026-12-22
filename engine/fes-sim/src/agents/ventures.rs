@@ -4,7 +4,7 @@
 use super::asset_prices::Refs;
 use super::bank_seizure::dealer_bid;
 use super::banks::BankState;
-use super::credit::BondOffers;
+use super::credit::{settle_liens, BondOffers, PaidLot};
 use super::money_ledger::transfer_to_nation_households;
 use super::private_banks::fund::{FundTable, FundVentureShares};
 use super::production::lines::find_nearest_market;
@@ -421,7 +421,13 @@ impl Voyages<'_> {
             .get_mut::<MarketStore>()
             .consume_owned(cell, &fills));
         for fill in fills {
-            self.book_fill(fill, (payer, buyer), (price, good), (market, far_continent));
+            self.book_fill(
+                fill,
+                (payer, buyer),
+                (price, good),
+                (market, far_continent),
+                cell,
+            );
         }
         if home != far_continent {
             self.world.journal.link_foreign(home, far_continent, first);
@@ -445,12 +451,14 @@ impl Voyages<'_> {
         (payer, buyer): (Account, Account),
         (price, good): (i64, i32),
         (market, far_continent): (i32, i32),
+        cell: usize,
     ) {
         let value = i64::from(fill.units) * price;
         assert_eq!(
             transfer(self.world, payer, fill.owner, value, TransferKind::Purchase),
             value
         );
+        settle_liens(self.world, fill.owner, PaidLot::whole(cell, &fill, value));
         let sale = GoodsRecord {
             seller: fill.owner,
             buyer,

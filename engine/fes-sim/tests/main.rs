@@ -42,6 +42,7 @@ mod input_store;
 mod investment_cap;
 mod js_safe_integers;
 mod known_quotes;
+mod lien_sales;
 mod living_start;
 mod map_view_tags;
 mod merchant_facility_demand;

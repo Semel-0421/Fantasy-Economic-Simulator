@@ -287,6 +287,7 @@ fn with_job<R>(
             warehouse: warehouse_capacity(c),
             group_node: &w.get::<GroupTable>().node,
             group_cash: &mut taken.group_cash,
+            liens: &mut taken.liens,
             journal: &mut taken.journal,
             metal_allowance: &BTreeMap::new(),
             metal: &mut metal,

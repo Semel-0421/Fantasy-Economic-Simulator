@@ -1,4 +1,5 @@
-//! Existing coins advanced against identified, separately reserved consignment units.
+//! Existing coins advanced against identified consignment units, which stay on sale (`liens`).
+use super::liens::Liens;
 use super::{BillRoom, CreditStats};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::finance::event_kind::CREDIT_CRUNCH;
@@ -368,7 +369,7 @@ pub fn draw_bill(
     Some(id)
 }
 
-fn principal_due(bill: SecuredBill, amount: i64) -> i64 {
+pub(super) fn principal_due(bill: SecuredBill, amount: i64) -> i64 {
     (bill.balance - (bill.face - bill.advance))
         .max(0)
         .min(amount)
@@ -391,7 +392,7 @@ pub(crate) fn pay_bill(
     )
 }
 
-fn move_capital(world: &mut WorldState, borrower: Account, delta: i64) {
+pub(super) fn move_capital(world: &mut WorldState, borrower: Account, delta: i64) {
     let books = world.get_mut::<crate::agents::IncomeTaxState>();
     match borrower {
         Account::Facility(f) => books.move_facility_capital(f as usize, delta),
@@ -480,20 +481,16 @@ fn market_operator(
         .filter(|&operator| charges_agreed || charges_seller(&ctx.world, operator, borrower))
 }
 
-fn sale_legs(
-    bill: SecuredBill,
+fn operator_legs(
     operator: Option<Account>,
     (commission, storage): (i64, i64),
-    (principal, debt): (i64, i64),
 ) -> Vec<(Account, i64, TransferKind)> {
-    let mut legs = Vec::with_capacity(4);
-    if let Some(operator) = operator {
-        legs.push((operator, commission, TransferKind::MarketCommission));
-        legs.push((operator, storage, TransferKind::StorageFee));
-    }
-    legs.push((bill.lender, principal, TransferKind::Repay));
-    legs.push((bill.lender, debt - principal, TransferKind::Interest));
-    legs
+    operator.map_or_else(Vec::new, |operator| {
+        vec![
+            (operator, commission, TransferKind::MarketCommission),
+            (operator, storage, TransferKind::StorageFee),
+        ]
+    })
 }
 
 /// The commission and storage charges on a collateral sale and their sum, or `None` when they
@@ -529,16 +526,10 @@ fn fill_collateral(
     bid: DealerBid,
     agreed_charges: Option<(i64, i64)>,
 ) -> bool {
-    let Some(row) = ctx
-        .world
-        .get::<BillRoom>()
-        .secured
-        .iter()
-        .position(|bill| bill.id == id)
-    else {
+    let bills = &ctx.world.get::<BillRoom>().secured;
+    let Some(bill) = bills.iter().find(|bill| bill.id == id).copied() else {
         return false;
     };
-    let bill = ctx.world.get::<BillRoom>().secured[row];
     let markets = ctx.world.get::<MarketStore>();
     let market = market_of(markets, bill.cell).expect("valid secured market") as i32;
     let Some(gross) = bid.price.checked_mul(i64::from(bid.units)) else {
@@ -546,7 +537,7 @@ fn fill_collateral(
     };
     if bid.price <= 0
         || bid.units <= 0
-        || markets.pledged_units(id) < bid.units
+        || markets.pledged_on_offer(id) < bid.units
         || bid.buyer == bill.borrower
         || bid.buyer == bill.lender
         || !funded_local_buyer(ctx, bid.buyer, gross, market)
@@ -559,15 +550,15 @@ fn fill_collateral(
     else {
         return false;
     };
-    let debt = (gross - charges).min(bill.balance);
     let good = markets.cell_good[bill.cell];
     let turn = ctx.turn();
     let markets = ctx.world.get_mut::<MarketStore>();
     let Some(lots) = markets.consume_pledge_with_basis(bill.id, bid.units) else {
         return false;
     };
-    let principal = principal_due(bill, debt);
-    let legs = sale_legs(bill, operator, (commission, storage), (principal, debt));
+    let mut liens = Liens::take(&mut ctx.world);
+    let mut legs = operator_legs(operator, (commission, storage));
+    legs.extend(liens.pay(bill.id, gross - charges));
     let sale = GoodsRecord {
         seller: bill.borrower,
         buyer: bid.buyer,
@@ -598,10 +589,7 @@ fn fill_collateral(
             lot,
         );
     }
-    record_payment(ctx, row, debt);
-    if ctx.world.get::<BillRoom>().secured[row].balance == 0 {
-        close_bill(&mut ctx.world, row);
-    }
+    liens.restore(&mut ctx.world);
     true
 }
 
@@ -617,7 +605,7 @@ fn miss_payment(world: &mut WorldState, row: usize, turn: i32) {
 }
 
 /// Takes a bill off the books: its collateral and what was set aside for it are free again.
-fn close_bill(world: &mut WorldState, row: usize) {
+pub(super) fn close_bill(world: &mut WorldState, row: usize) {
     let bill = world.get_mut::<BillRoom>().secured.remove(row);
     world.get_mut::<MarketStore>().release_pledge(bill.id);
     guarantee::release(world, bill, bill.face);
@@ -627,7 +615,7 @@ fn settle_collateral(ctx: &mut SimContext, row: usize) {
     let bill = ctx.world.get::<BillRoom>().secured[row];
     let markets = ctx.world.get::<MarketStore>();
     let market = market_of(markets, bill.cell).expect("valid secured market") as i32;
-    let quantity = markets.pledged_units(bill.id);
+    let quantity = markets.pledged_on_offer(bill.id);
     if let Some(bid) = dealer_bid(
         &ctx.world,
         &ctx.services,
@@ -681,6 +669,8 @@ pub(crate) fn service_bills(ctx: &mut SimContext) {
             close_bill(&mut ctx.world, row);
         }
     }
+    let by_sales = std::mem::take(&mut ctx.world.get_mut::<BillRoom>().paid_by_sales);
+    ctx.services.get_mut::<CreditStats>().bills_paid += by_sales;
 }
 
 fn cash_short_consignors(

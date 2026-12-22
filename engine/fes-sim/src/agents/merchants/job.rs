@@ -184,6 +184,7 @@ pub struct JobState {
     pub household_cash: Vec<i64>,
     pub home_grown: Vec<i32>,
     pub group_cash: Vec<i64>,
+    pub(crate) liens: crate::agents::credit::Liens,
     pub player_cash: Vec<i64>,
     pub cargo_holder: Vec<i32>,
     pub cargo_good: Vec<i32>,

@@ -3,6 +3,7 @@
 use super::lines::{input_grades, AidTerms, Lines, AID_LINE, INPUT_LINE};
 use super::upkeep::wages_due;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity};
+use crate::agents::credit::Liens;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::{CargoTable, InputStore};
 use crate::economy::markets::{InventoryBasis, LotFill};
@@ -109,6 +110,7 @@ pub struct ProductionJob<'a> {
     pub player_cash: &'a mut [i64],
     pub group_node: &'a [i32],
     pub group_cash: &'a mut [i64],
+    pub liens: &'a mut Liens,
     pub household_account_node: &'a [i32],
     pub subsidy_rate: &'a [i64],
     pub node_detail: &'a [u8],

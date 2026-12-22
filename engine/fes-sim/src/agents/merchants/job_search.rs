@@ -4,6 +4,7 @@ use super::job::{may_buy_for_own_trade, u, DetailedJob};
 use super::job_beyond::NodeValues;
 use super::job_coins::GroupReach;
 use crate::agents::cargo::CargoLot;
+use crate::agents::credit::PaidLot;
 use crate::economy::markets::{InventoryBasis, LotFill};
 use crate::probe::{Counter, Sampled};
 use crate::stats::{Account, TransferKind};
@@ -50,6 +51,7 @@ pub(super) struct UnitOnRoute {
 
 /// The running state of paying for the fills of one purchase.
 struct PurchaseRun {
+    cell: usize,
     merchant: Account,
     payer: Account,
     price: i64,
@@ -521,6 +523,7 @@ impl DetailedJob<'_> {
             payer,
             price,
             good: self.p.cell_good[c],
+            cell: c,
             here,
             home,
             remaining_units: quantity,
@@ -573,6 +576,7 @@ impl DetailedJob<'_> {
             good,
             here,
             home,
+            cell,
             ..
         } = *run;
         let units = i64::from(fill.units);
@@ -582,6 +586,9 @@ impl DetailedJob<'_> {
             self.pay(payer, seller, value, TransferKind::Purchase),
             value
         );
+        let turn = self.r.turn;
+        self.s
+            .settle_liens(seller, PaidLot::whole(cell, &fill, value), turn);
         let goods = crate::stats::GoodsRecord {
             seller,
             buyer: merchant,

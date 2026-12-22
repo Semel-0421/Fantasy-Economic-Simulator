@@ -25,7 +25,6 @@ pub fn refresh_standard(
     year: i32,
 ) -> Vec<StandardCoinChanged> {
     let standard = config.currency_standard_fineness_permille;
-    let k = &config.credibility;
     let purses = world.get::<PurseState>();
     let nation_continent: Vec<i32> = (0..purses.nation_count)
         .map(|n| purses.continent_of(n))
@@ -48,59 +47,9 @@ pub fn refresh_standard(
             cred.trust[c] = 1000;
             continue;
         }
-        let total: i64 = rows.iter().map(|&(_, _, coins)| coins).sum();
-        let value = |issuer: i32, fineness: i32| coin_value(cred, issuer, fineness, standard);
-        let eligible = |coins: i64| {
-            i128::from(coins) * 1000
-                >= i128::from(total) * i128::from(k.standard_min_share_permille)
-        };
-        // Highest value; on a tie the lowest issuer, then the lowest fineness (rows are sorted).
-        let best = rows.iter().filter(|&&(_, _, coins)| eligible(coins)).fold(
-            None::<(i32, i32, i64)>,
-            |best, &(issuer, fineness, _)| {
-                let v = value(issuer, fineness);
-                match best {
-                    Some((_, _, b)) if b >= v => best,
-                    _ => Some((issuer, fineness, v)),
-                }
-            },
-        );
         let current = (cred.standard_issuer[c], cred.standard_fineness[c]);
-        let current_held = rows
-            .iter()
-            .any(|&(i, f, coins)| (i, f) == current && eligible(coins));
-        let next = match best {
-            Some((issuer, fineness, v)) if (issuer, fineness) != current => {
-                // S2: higher by more than the margin, in permille of value (additive).
-                let margin = i128::from(value(current.0, current.1))
-                    + i128::from(k.standard_margin_permille);
-                if !current_held || i128::from(v) > margin {
-                    (issuer, fineness)
-                } else {
-                    current
-                }
-            }
-            _ => current,
-        };
-        let q = quality(
-            &rows
-                .iter()
-                .map(|&(_, f, coins)| (coins, i64::from(f) * 1000 / i64::from(standard.max(1))))
-                .collect::<Vec<_>>(),
-        );
-        let t = trust(
-            &rows
-                .iter()
-                .map(|&(i, _, coins)| {
-                    let credibility = if i == NO_ISSUER {
-                        1000
-                    } else {
-                        cred.coin(i as usize)
-                    };
-                    (coins, credibility)
-                })
-                .collect::<Vec<_>>(),
-        );
+        let next = choose_standard(cred, config, &rows, current);
+        let (q, t) = quality_and_trust(cred, standard, &rows);
         let cred = world.get_mut::<Credibility>();
         if next != current {
             changed.push(StandardCoinChanged {
@@ -116,4 +65,72 @@ pub fn refresh_standard(
         cred.trust[c] = t;
     }
     changed
+}
+
+/// S1, S2: the row that is the standard after this year's choice. Rows are `(issuer, fineness,
+/// coins)` in the ledger's order.
+fn choose_standard(
+    cred: &Credibility,
+    config: &SimulationConfig,
+    rows: &[(i32, i32, i64)],
+    current: (i32, i32),
+) -> (i32, i32) {
+    let standard = config.currency_standard_fineness_permille;
+    let k = &config.credibility;
+    let total: i64 = rows.iter().map(|&(_, _, coins)| coins).sum();
+    let value = |issuer: i32, fineness: i32| coin_value(cred, issuer, fineness, standard);
+    let eligible = |coins: i64| {
+        i128::from(coins) * 1000 >= i128::from(total) * i128::from(k.standard_min_share_permille)
+    };
+    // Highest value; on a tie the lowest issuer, then the lowest fineness (rows are sorted).
+    let best = rows.iter().filter(|&&(_, _, coins)| eligible(coins)).fold(
+        None::<(i32, i32, i64)>,
+        |best, &(issuer, fineness, _)| {
+            let v = value(issuer, fineness);
+            match best {
+                Some((_, _, b)) if b >= v => best,
+                _ => Some((issuer, fineness, v)),
+            }
+        },
+    );
+    let current_held = rows
+        .iter()
+        .any(|&(i, f, coins)| (i, f) == current && eligible(coins));
+    match best {
+        Some((issuer, fineness, v)) if (issuer, fineness) != current => {
+            // S2: higher by more than the margin, in permille of value (additive).
+            let margin =
+                i128::from(value(current.0, current.1)) + i128::from(k.standard_margin_permille);
+            if !current_held || i128::from(v) > margin {
+                (issuer, fineness)
+            } else {
+                current
+            }
+        }
+        _ => current,
+    }
+}
+
+/// S3, S3b: the continent's quality and trust from its circulating rows.
+fn quality_and_trust(cred: &Credibility, standard: i32, rows: &[(i32, i32, i64)]) -> (i64, i64) {
+    let q = quality(
+        &rows
+            .iter()
+            .map(|&(_, f, coins)| (coins, i64::from(f) * 1000 / i64::from(standard.max(1))))
+            .collect::<Vec<_>>(),
+    );
+    let t = trust(
+        &rows
+            .iter()
+            .map(|&(i, _, coins)| {
+                let credibility = if i == NO_ISSUER {
+                    1000
+                } else {
+                    cred.coin(i as usize)
+                };
+                (coins, credibility)
+            })
+            .collect::<Vec<_>>(),
+    );
+    (q, t)
 }

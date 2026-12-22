@@ -79,6 +79,28 @@ struct Recorder {
 }
 
 /// Face of the nation's state bonds over its limit, permille; 0 when the limit is 0 (spec V2).
+/// A nation's wallet, excess, debt ratio and deficit years of a year row; counts the deficit years
+/// in a row from the year-end excess.
+fn fiscal_columns(sim: &Simulation, nation: i32, deficits: &mut i32) -> String {
+    let world = sim.world();
+    let services = &sim.context().services;
+    let (nodes, banks, db) = (
+        services.get::<NodeTable>(),
+        services.get::<NodeBanks>(),
+        &services.database,
+    );
+    let excess = state_excess(world, nodes, banks, &db.config, nation);
+    *deficits = if excess < 0 { *deficits + 1 } else { 0 };
+    let limit = state_debt_limit(world, db, nodes, banks, nation);
+    format!(
+        "{}/{}/{}/{}",
+        world.get::<BankState>().reserve[nation as usize],
+        excess,
+        debt_ratio(state_debt(world, nation), limit),
+        deficits
+    )
+}
+
 fn debt_ratio(debt: i64, limit: i64) -> i64 {
     if limit <= 0 {
         0
@@ -164,7 +186,6 @@ impl Recorder {
             return Ok(());
         }
         let view = views::coinage(sim.context());
-        let banks = services.get::<NodeBanks>();
         let k = CoinageRules::of(&db.config).k_permille;
         let output = self.real_output(sim, report.turn);
         let bank = world.get::<BankState>();
@@ -203,22 +224,16 @@ impl Recorder {
                 nations: nations
                     .iter()
                     .map(|n| {
-                        let excess = state_excess(world, nodes, banks, &db.config, n.nation);
                         let deficits = &mut self.deficit_years[n.nation as usize];
-                        *deficits = if excess < 0 { *deficits + 1 } else { 0 };
-                        let limit = state_debt_limit(world, db, nodes, banks, n.nation);
-                        // Columns of Plan 4c Task 6 print 0 until it fills them: coin credibility,
-                        // fiscal credit, fineness, extra pieces, hoards.
+                        // Columns of Plan 4c Task 6 print 0 until it fills them: coin
+                        // credibility, fiscal credit, fineness, extra pieces, hoards.
                         format!(
-                            "{}: {}/{}/{}/{}/{}/{}/{} 0/0/0/0/0",
+                            "{}: {}/{}/{}/{} 0/0/0/0/0",
                             n.nation,
                             n.bullion_solith,
                             n.bullion_argen,
                             n.bullion_target,
-                            bank.reserve[n.nation as usize],
-                            excess,
-                            debt_ratio(state_debt(world, n.nation), limit),
-                            deficits
+                            fiscal_columns(sim, n.nation, deficits)
                         )
                     })
                     .collect::<Vec<_>>()

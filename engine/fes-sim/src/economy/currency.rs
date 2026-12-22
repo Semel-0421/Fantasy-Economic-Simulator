@@ -118,22 +118,23 @@ impl GoldStandardCurrencyModel {
     /// under the coin floor), normalised to the average; with equal trust these are the plain rates.
     pub fn update_rates(state: &mut CurrencyState, trust: &[i64]) {
         let n = state.continent_count();
-        let mut effective = vec![0i64; n];
+        let mut effective = Vec::with_capacity(n);
         for c in 0..n {
             state.price_index[c] =
                 Fx::from_ratio(state.money_total[c], state.baseline_money_total[c]);
             let t = trust.get(c).copied().unwrap_or(1000).max(1);
-            effective[c] = (i128::from(state.price_index[c].raw()) * 1000 / i128::from(t))
-                .clamp(i128::from(i64::MIN), i128::from(i64::MAX))
-                as i64;
+            effective.push(
+                (i128::from(state.price_index[c].raw()) * 1000 / i128::from(t))
+                    .clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64,
+            );
         }
         if n == 0 {
             return;
         }
         let sum: i128 = effective.iter().map(|&e| i128::from(e)).sum();
         let average = Fx::from_raw((sum / n as i128) as i64);
-        for c in 0..n {
-            state.exchange_rate[c] = average / Fx::from_raw(effective[c]);
+        for (rate, &e) in state.exchange_rate.iter_mut().zip(&effective) {
+            *rate = average / Fx::from_raw(e);
         }
     }
 }

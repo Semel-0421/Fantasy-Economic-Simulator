@@ -671,7 +671,7 @@ pub fn paid(&mut self, seller: Account, good: i32, coins: i64);        // Sovere
 }
 #[test] fn coins_from_treasure_return_and_coins_from_metal_stay() {
     // 국가가 세공품 하나를 100에, 가공하지 않은 argen 한 단위를 80에 내놓습니다. 둘 다 한 주에 팔립니다. 한 번은 시장 판매로, 한 번은 시설의
-    // 원료 구매나 상인의 흐름 작업으로: 금고가 세공품의 비용을 뺀 대금만큼 올랐고, treasure_due == 0, argen 의 대금은 지갑에 남았습니다;
+    // 원료 구매나 상인의 흐름 작업으로: 금고가 세공품을 팔아 지갑이 실제로 받은 금액만큼 올랐고, treasure_due == 0, argen 의 대금은 지갑에 남았습니다;
     // sale_proceeds 는 둘 다만큼 올랐습니다. 반환 전에 지갑을 비우면: 못 치른 부분은 treasure_due 에 남고, 저장되며, 다음 반환 때 치릅니다.
 }
 #[test] fn a_full_wallet_receives_nothing()              // 연체금 0, raw_state_excess >= 0, 금고 800: CrownGrant 레코드 없음, 금고는 그대로 800

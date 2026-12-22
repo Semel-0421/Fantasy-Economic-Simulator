@@ -341,28 +341,7 @@ fn exp2(y_raw: i64) -> i64 {
 /// C# `DemandCurve.QuintileSensitivity`: the square root of one fifth over the quintile's income
 /// share, so the poor give up necessities first.
 pub fn quintile_sensitivity(income_share: Fx) -> Fx {
-    sqrt(Fx::from_raw(
-        Fx::from_permille(200).raw() * Fx::ONE_RAW / income_share.raw().max(1),
-    ))
-}
-
-fn sqrt(value: Fx) -> Fx {
-    let mut target = (value.raw().max(0) as u64) << FB;
-    let mut root = 0u64;
-    let mut bit = 1u64 << 62;
-    while bit > target {
-        bit >>= 2;
-    }
-    while bit != 0 {
-        if target >= root + bit {
-            target -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    Fx::from_raw(root as i64)
+    Fx::from_raw(Fx::from_permille(200).raw() * Fx::ONE_RAW / income_share.raw().max(1)).sqrt()
 }
 
 #[cfg(test)]
@@ -415,6 +394,48 @@ mod tests {
         }
         for v in 1..300_000i64 {
             assert_eq!(log2(v), log2_reference(v), "log2({v})");
+        }
+    }
+
+    /// The bit loop as first ported, which `Fx::sqrt` replaced.
+    fn sqrt_reference(value: Fx) -> Fx {
+        let mut target = (value.raw().max(0) as u64) << FB;
+        let mut root = 0u64;
+        let mut bit = 1u64 << 62;
+        while bit > target {
+            bit >>= 2;
+        }
+        while bit != 0 {
+            if target >= root + bit {
+                target -= root + bit;
+                root = (root >> 1) + bit;
+            } else {
+                root >>= 1;
+            }
+            bit >>= 2;
+        }
+        Fx::from_raw(root as i64)
+    }
+
+    /// Every argument `quintile_sensitivity` can pass is below one fifth times 2^32.
+    fn sqrt_inputs() -> impl Iterator<Item = i64> {
+        let mut rng = fes_core::DetRandom::new(20261222);
+        let seeded = (0..200_000).map(move |_| {
+            let v = rng.next_u64();
+            (v >> (16 + v % 48)) as i64
+        });
+        let shares = (0..=Fx::ONE_RAW)
+            .map(|share| Fx::from_permille(200).raw() * Fx::ONE_RAW / share.max(1));
+        seeded
+            .chain(shares)
+            .chain([-1, i64::MIN, 0, 1, (1 << 48) - 1])
+    }
+
+    #[test]
+    fn fx_sqrt_matches_the_reference_loop() {
+        for raw in sqrt_inputs() {
+            let v = Fx::from_raw(raw);
+            assert_eq!(v.sqrt(), sqrt_reference(v), "sqrt raw {raw}");
         }
     }
 

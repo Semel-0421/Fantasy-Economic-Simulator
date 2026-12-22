@@ -1,0 +1,16 @@
+# C1 rework 1 (from the lead)
+
+The opposite-side review (Antigravity, `agy-review.md` beside this file) BLOCKS the four C1 commits. Read it whole, check each finding against the code (it may be wrong: say so with evidence), and fix what holds. Same branch, new commits, same test rules (`D:/FES-work/briefs/test-place-order.md`; build lock; `--test integration` or `--lib`, `-j 4`).
+
+Must fix:
+1. Blocker 1: every change of a group claim (pay in, take out, set-off) posts to the deposit evidence like the player's deposit does, through one world-level helper. Add a test that steps into year 2 and shows `DEPOSITS` reconciles (closing = opening + issued - redeemed, no difference) and `CUSTODY` closing = national custody.
+2. Finding 2, decided by the lead from spec V0 ("a year whose last week ends with the national wallet under its target"): the year-end snapshot is taken after the last wallet movement of week 51, so after `settle_weekly_company_tax` in `finish_turn`, not in the Finance phase. It must still be before the new year's mint. Test both directions (a refund that pushes the wallet under, arrears that lift it over).
+3. Finding 3: every test named there must fail when the production code it claims to cover is removed. Drive them through the real systems (`CreditSystem::service_bond`, `term::lose`, `npc_deposits`, `CurrencySystem`, the mint publishing `StandardCoinChanged`). Fix the test helper of finding 7 and assert full reserve in those tests.
+4. Finding 4: checked sums in `claims_at` / `validate_custody` (error, not panic or wrap); `Credibility::valid` checks trust, quality, standard fineness and the non-negative fields; claim columns are filled at the group table's length on load, as the plan says (the lead's answer to your question 2: follow the plan; do the fix-up where `read_sections` does its other cross-component fix-ups), and `validate_custody` then refuses any other length.
+5. Finding 5, decided by the lead from spec S2 ("higher by more than `coinage.standard_margin_permille`"): the margin is additive in permille of value (`rival > current + margin`), not multiplicative. The value 50 stays a draft.
+6. Your question 1 (set-off and booked capital): the built behaviour is right, no capital move. Record the reason in the report.
+7. The untested rules listed at the end of the review: add the tests for set-off (merchant row, claim at another nation untouched, a loan with interest), debt netting with interest, S2 minimum share and the lowest-issuer tie-break on a continent with two nations, config range refusals, save validation refusals.
+8. Property-style tests with the engine's own seeded RNG (no new dependency) for the properties the review lists: full reserve every turn, custody move bounds, entrusted share and player cap, spread and relief monotonicity, quality/trust/premium ranges, save and load round trip with and without claims.
+Finding 6 (a group moving continents): add a guard that refuses the move rather than moving coins across currencies, with one test.
+
+Append to `c1-report.md` a section `## Rework 1` (what changed per finding, tests with their nextest summary lines, FOR THE CLOUD list). Commit everything first, then write the last line `END OF REPORT R1` only when the commit hashes and summaries are filled in.

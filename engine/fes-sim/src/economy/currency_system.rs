@@ -10,7 +10,8 @@ use fes_data::SimulationConfig;
 /// Monetary rules. Replace the service to change how inflation and exchange rates work.
 pub trait CurrencyModel: Send + Sync {
     fn initialize(&self, state: &mut CurrencyState, config: &SimulationConfig, seed: u64);
-    fn update_rates(&self, state: &mut CurrencyState);
+    /// `trust`: each continent's trust in permille (Plan 4c S3b, S4).
+    fn update_rates(&self, state: &mut CurrencyState, trust: &[i64]);
 }
 
 /// The registered `ICurrencyModel` service.
@@ -21,8 +22,8 @@ impl CurrencyModel for GoldStandardCurrencyModel {
         GoldStandardCurrencyModel::initialize(state, config, seed);
     }
 
-    fn update_rates(&self, state: &mut CurrencyState) {
-        GoldStandardCurrencyModel::update_rates(state);
+    fn update_rates(&self, state: &mut CurrencyState, trust: &[i64]) {
+        GoldStandardCurrencyModel::update_rates(state, trust);
     }
 }
 
@@ -55,8 +56,13 @@ impl System for CurrencySystem {
         let mut state =
             std::mem::replace(ctx.world.get_mut::<CurrencyState>(), CurrencyState::new(0));
         ctx.world.journal.close_rate_span(&state.exchange_rate);
+        // S3a: the trust fixed at the last new year; full trust without credibility.
+        let trust = ctx
+            .world
+            .try_get::<super::credibility::Credibility>()
+            .map_or_else(|| vec![1000; state.continent_count()], |c| c.trust.clone());
         let model = &ctx.services.get::<CurrencyModelService>().0;
-        model.update_rates(&mut state);
+        model.update_rates(&mut state, &trust);
         *ctx.world.get_mut::<CurrencyState>() = state;
         Ok(())
     }

@@ -3,9 +3,9 @@ use crate::common;
 
 use common::build_sample;
 use common::coinage::{assert_ledger_matches_supply, nations_of};
-use fes_core::Fx;
 use fes_sim::economy::coinage::{coin_value, Coinage, CoinageRules, NO_ISSUER};
 use fes_sim::economy::coinage_system::NationMinted;
+use fes_sim::economy::credibility::Credibility;
 use fes_sim::Simulation;
 
 const FIRST_MINT: i32 = 52;
@@ -104,13 +104,21 @@ fn every_row_has_the_standard_fineness(sim: &Simulation) {
     }
 }
 
+/// Rewritten by Plan 4c Task 1: a coin is worth its metal times 1 + its issuer's bonus, so a row
+/// at the standard fineness whose issuer has no bonus is worth exactly one unit (1000 permille).
 fn every_coin_is_worth_one_unit(sim: &Simulation) {
     let c = sim.world().get::<Coinage>();
+    let cred = sim.world().get::<Credibility>();
     for continent in 0..c.path_target.len() as i32 {
         for (issuer, fineness, _) in c.rows(continent) {
+            let bonus = if issuer == NO_ISSUER {
+                0
+            } else {
+                cred.bonus[issuer as usize]
+            };
             assert_eq!(
-                coin_value(issuer, fineness),
-                Fx::ONE,
+                coin_value(cred, issuer, fineness, 1000),
+                i64::from(fineness) * (1000 + bonus) / 1000,
                 "every_coin_is_worth_one_unit: continent {continent}, issuer {issuer}"
             );
         }

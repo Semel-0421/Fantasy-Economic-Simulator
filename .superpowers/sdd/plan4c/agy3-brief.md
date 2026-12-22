@@ -1,0 +1,7 @@
+Read-only adversarial re-review. Use only file view and search tools: no shell commands, no file changes. You are the opposite side of the builder (Claude Opus).
+Change: `.superpowers/sdd/plan4c/agy3.diff` (Plan 4c Tasks 0-2 with two reworks, on 49ee4eed). Your second review that blocked it: `agy2-review.md`. The builder's answer: sections `## Cloud run 1` and `## Cloud run 2` of `c1-report.md`. Spec: `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md`; plan: `Docs/superpowers/plans/` (the 4c credibility plan).
+1. For the blocker and each medium finding of your second review: really fixed (file:line), or only claimed.
+2. Any defect left that can happen in normal play or on a loaded save, with a concrete sequence: coins made, lost or counted twice; a save that does not load; a panic; non-determinism; a figure (coin credibility, fiscal credit, national credibility, standard coin, exchange rate) that departs from the spec's rule. Check that the clippy refactor (commit 433db638: `update_rates`, `refresh_standard` split) did not change behaviour.
+3. Tests that pass without the change; rules without a test.
+Known and not a finding: two tests `metals_pieces::crown_buys_pieces_only_at_its_bullion_target` and `metals_pieces::mint_buys_and_melts_a_cheap_piece` fail in their fixture because the wallet target now follows the path target (rule T1); the fixture is being changed.
+BLOCK only for a defect that can happen in normal play. Print PASS or BLOCK first, then findings by severity. Last line: END OF REVIEW

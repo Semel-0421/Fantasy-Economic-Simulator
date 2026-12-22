@@ -14,7 +14,9 @@ use super::share_capital::Desk;
 use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::private_banks::fund::fund_bank;
 use crate::context::SimContext;
-use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
+use crate::economy::credibility::Credibility;
+use crate::economy::credibility_math::{bond_spread, relieved_spread, weekly_spread};
+use crate::economy::{HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::parallel::ForkJoin;
@@ -42,8 +44,9 @@ pub struct BondDefaulted {
     pub turn: i32,
 }
 
-/// C# `BondDesk.StateRoom`: how much more a nation may owe.
-pub fn state_room(
+/// A nation's state debt limit: its even share of the continent's path target (T1 of Plan 4c; the
+/// coin supply in a world without coinage) times the debt share.
+pub fn state_debt_limit(
     world: &WorldState,
     db: &GameDatabase,
     nodes: &NodeTable,
@@ -54,15 +57,59 @@ pub fn state_room(
     let nations = (0..banks.nation_count(nodes))
         .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent)
         .count() as i64;
-    let supply = world.get::<CurrencyState>().coin_supply[continent as usize];
-    let limit = db.config.state_debt_share.mul_int(supply / nations.max(1));
+    let supply = super::money_ledger::path_target(world, continent);
+    db.config.state_debt_share.mul_int(supply / nations.max(1))
+}
+
+/// The face of a nation's outstanding state bonds.
+pub fn state_debt(world: &WorldState, nation: i32) -> i64 {
     let state = !nation;
     let bonds = world.get::<BondTable>();
-    let debt: i64 = (0..bonds.count())
+    (0..bonds.count())
         .filter(|&r| bonds.issuer[r] == state)
         .map(|r| bonds.face[r])
-        .sum();
-    (limit - debt).max(0)
+        .sum()
+}
+
+/// C# `BondDesk.StateRoom`: how much more a nation may owe.
+pub fn state_room(
+    world: &WorldState,
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    nation: i32,
+) -> i64 {
+    (state_debt_limit(world, db, nodes, banks, nation) - state_debt(world, nation)).max(0)
+}
+
+/// V5 with E7: the spread a nation's state bonds carry, permille of yearly rate; 0 without credibility.
+pub fn state_spread(world: &WorldState, config: &fes_data::SimulationConfig, nation: usize) -> i64 {
+    let k = &config.credibility;
+    world.try_get::<Credibility>().map_or(0, |cred| {
+        let spread = bond_spread(cred.fiscal[nation], k.bond_spread_permille);
+        // E7: national credibility relieves it; at 0 it is the spread of V5.
+        relieved_spread(
+            spread,
+            cred.national[nation],
+            k.custody_spread_relief_permille,
+        )
+    })
+}
+
+/// A bond's interest of one week: the config rate for every row, and for a state bond the spread
+/// of V5 on its own, each rounded down once.
+pub fn weekly_accrual(
+    world: &WorldState,
+    config: &fes_data::SimulationConfig,
+    issuer: i32,
+    face: i64,
+) -> i64 {
+    if issuer < 0 {
+        let spread = state_spread(world, config, !issuer as usize);
+        config.state_bond_interest.mul_int(face) / WEEKS_PER_YEAR + weekly_spread(face, spread)
+    } else {
+        config.company_bond_interest.mul_int(face) / WEEKS_PER_YEAR
+    }
 }
 
 /// `agents.credit`. The scratch fields are refreshed at the start of the step that uses them.
@@ -188,6 +235,11 @@ impl Credit<'_> {
             r -= 1;
             self.service_bond(r);
         }
+        if let Some(cred) = self.world.try_get_mut::<Credibility>() {
+            for (n, &behind) in self.sys.state_behind.iter().enumerate() {
+                cred.behind_now[n] = u8::from(behind);
+            }
+        }
         let mut r = self.world.get::<BondTable>().count() as i64 - 1;
         while r >= 0 {
             let bonds = self.world.get::<BondTable>();
@@ -206,12 +258,15 @@ impl Credit<'_> {
         let bonds = self.world.get_mut::<BondTable>();
         let issuer = bonds.issuer[r];
         let state = issuer < 0;
-        let (rate, weeks) = if state {
-            (config.state_bond_interest, config.state_bond_weeks)
+        let weeks = if state {
+            config.state_bond_weeks
         } else {
-            (config.company_bond_interest, config.company_bond_weeks)
+            config.company_bond_weeks
         };
-        bonds.interest[r] += rate.mul_int(bonds.face[r]) / WEEKS_PER_YEAR;
+        let face = bonds.face[r];
+        let accrued = weekly_accrual(self.world, config, issuer, face);
+        let bonds = self.world.get_mut::<BondTable>();
+        bonds.interest[r] += accrued;
         let principal = if bonds.face[r] <= 0 {
             0
         } else {

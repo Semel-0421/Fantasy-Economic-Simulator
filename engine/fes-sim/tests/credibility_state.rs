@@ -1,0 +1,542 @@
+//! Plan 4c Task 1: coin credibility, fiscal credit, the value function, the bond spread and the
+//! targets on the path (spec V0–V6, V2a, T1).
+use crate::common;
+
+use common::credibility::served_interest;
+use common::{build_sample, sample_config};
+use fes_sim::agents::credit_system::{state_room, BOND_PLAYER_HOLDER};
+use fes_sim::agents::intermediation::{Debt, DebtKind};
+use fes_sim::agents::money_ledger::state_excess;
+use fes_sim::agents::{BankState, BondTable, ContractTable, GroupTable};
+use fes_sim::economy::coinage::{coin_value, Coinage};
+use fes_sim::economy::credibility::{update_credibility, Credibility};
+use fes_sim::economy::credibility_math::step_coin_base;
+use fes_sim::economy::CurrencyState;
+use fes_sim::economy::HouseholdCash;
+use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::Simulation;
+use fes_sim::SimulationBuilder;
+
+fn cred(sim: &Simulation) -> &Credibility {
+    sim.world().get::<Credibility>()
+}
+
+fn cred_mut(sim: &mut Simulation) -> &mut Credibility {
+    sim.context_mut().world.get_mut::<Credibility>()
+}
+
+fn excess(sim: &Simulation, nation: i32) -> i64 {
+    let s = &sim.context().services;
+    state_excess(
+        sim.world(),
+        s.get::<NodeTable>(),
+        s.get::<NodeBanks>(),
+        &s.database.config,
+        nation,
+    )
+}
+
+fn room(sim: &Simulation, nation: i32) -> i64 {
+    let s = &sim.context().services;
+    state_room(
+        sim.world(),
+        &s.database,
+        s.get::<NodeTable>(),
+        s.get::<NodeBanks>(),
+        nation,
+    )
+}
+
+/// Steps until the next turn to run is `turn`.
+fn run_to(sim: &mut Simulation, turn: i32) {
+    while sim.turn() < turn {
+        sim.step().expect("step");
+    }
+}
+
+/// The yearly step alone, as the mint calls it at a new year.
+fn new_year(sim: &mut Simulation) {
+    let db = std::sync::Arc::clone(&sim.context().services.database);
+    update_credibility(&mut sim.context_mut().world, &db.config);
+}
+
+/// A sound snapshot for every nation: no deficit, no debt, not behind.
+fn sound_snapshot(sim: &mut Simulation) {
+    let c = cred_mut(sim);
+    c.year_end_excess.fill(0);
+    c.year_end_debt_ratio.fill(0);
+    c.behind_at_year_end.fill(0);
+}
+
+/// Moves `coins` of the nation's wallet to the households of its capital, by a journal transfer.
+fn take_from_wallet(sim: &mut Simulation, nation: i32, coins: i64) {
+    let node = {
+        let s = &sim.context().services;
+        s.get::<NodeBanks>()
+            .nation_node(s.get::<NodeTable>(), nation)
+    };
+    let moved = transfer(
+        &mut sim.context_mut().world,
+        Account::BankReserve(nation),
+        Account::Households(node),
+        coins,
+        TransferKind::Wage,
+    );
+    assert_eq!(moved, coins);
+}
+
+/// A state bond of `nation` (issuer `!nation`) or a company bond of group `g` (issuer `g`).
+fn add_bond(sim: &mut Simulation, issuer: i32, face: i64) -> usize {
+    let bonds = sim.context_mut().world.get_mut::<BondTable>();
+    bonds.issuer.push(issuer);
+    bonds.holder.push(BOND_PLAYER_HOLDER);
+    bonds.face.push(face);
+    bonds.interest.push(0);
+    bonds.behind_weeks.push(0);
+    bonds.count() - 1
+}
+
+/// One week's interest of a new player-held bond, as the credit system serves and pays it.
+fn one_week_of_interest(sim: &mut Simulation, issuer: i32, face: i64) -> i64 {
+    served_interest(sim, issuer, face)
+}
+
+/// The nation's capital node and its continent.
+fn capital(sim: &Simulation, nation: i32) -> (i32, i32) {
+    let s = &sim.context().services;
+    let nodes = s.get::<NodeTable>();
+    let node = s.get::<NodeBanks>().nation_node(nodes, nation);
+    (node, nodes.continent[node as usize])
+}
+
+/// New coins for `account` (the wallet or a node's households), with the continent's supply.
+fn new_coins(sim: &mut Simulation, account: Account, coins: i64) {
+    let (_, continent) = capital(sim, 0);
+    let world = &mut sim.context_mut().world;
+    match account {
+        Account::BankReserve(n) => world.get_mut::<BankState>().reserve[n as usize] += coins,
+        Account::Households(node) => world.get_mut::<HouseholdCash>().cash[node as usize] += coins,
+        _ => unreachable!("new coins for a wallet or households"),
+    }
+    world.get_mut::<CurrencyState>().coin_supply[continent as usize] += coins;
+}
+
+/// Runs to week 51 with `prepare` (same in every run), then queues `debt` for nation 0, to be
+/// settled in `finish_turn` after every system of the week, and steps week 51.
+fn year_end_with(
+    prepare: impl Fn(&mut Simulation),
+    debt: Option<(Account, Account, DebtKind, i64)>,
+) -> Simulation {
+    let mut sim = build_sample(&[]);
+    run_to(&mut sim, 51);
+    prepare(&mut sim);
+    if let Some((debtor, creditor, kind, outstanding)) = debt {
+        let (_, currency) = capital(&sim, 0);
+        let table = sim.context_mut().world.get_mut::<ContractTable>();
+        table.intermediation.debts.push(Debt {
+            debtor,
+            creditor,
+            currency,
+            kind,
+            accrual_turn: 50,
+            row: None,
+            outstanding,
+        });
+    }
+    sim.step().expect("week 51");
+    sim
+}
+
+/// Nation 0's wallet. (The journal of a quarter's last week is archived as the turn ends.)
+fn wallet_of(sim: &Simulation) -> i64 {
+    sim.world().get::<BankState>().reserve[0]
+}
+
+#[test]
+fn every_nation_starts_fully_credible() {
+    let sim = build_sample(&[]);
+    let c = cred(&sim);
+    assert!(c.nation_count() > 0);
+    for n in 0..c.nation_count() {
+        assert_eq!((c.base[n], c.bonus[n], c.fiscal[n]), (1000, 0, 1000));
+        assert_eq!(c.fineness[n], 1000);
+        assert_eq!(c.coin(n), 1000);
+    }
+}
+
+#[test]
+fn snapshot_is_taken_before_the_new_years_mint() {
+    let mut sim = build_sample(&[]);
+    run_to(&mut sim, 51);
+    // The plan sets the wallet 10 under its target, but the week's receipts lift that above it in
+    // the sample; the fixture goes 1000 under, which the receipts do not cover and the mint does.
+    let over = excess(&sim, 0);
+    assert!(over >= 0);
+    take_from_wallet(&mut sim, 0, over + 1000);
+    sim.step().expect("week 51");
+    let snapshot = cred(&sim).year_end_excess[0];
+    assert!(snapshot < 0, "the snapshot reads a deficit: {snapshot}");
+    assert_eq!(
+        cred(&sim).year_end_target[0],
+        sim.world().get::<BankState>().reserve[0] - excess(&sim, 0)
+    );
+    sim.step().expect("new year");
+    assert_eq!(cred(&sim).deficit_years[0], 1);
+    // The new year's mint refills the wallet: a read after it would have seen no deficit.
+    let after = excess(&sim, 0);
+    assert!(
+        after >= 0,
+        "the mint lifted the wallet over its target: {after}"
+    );
+}
+
+#[test]
+fn a_week_51_refund_that_empties_the_wallet_is_a_deficit_year() {
+    // Finding 2: the snapshot is taken after `finish_turn` pays the week's tax refunds.
+    let wallet = Account::BankReserve(0);
+    let rich = |sim: &mut Simulation| {
+        let target = sim.world().get::<BankState>().reserve[0] - excess(sim, 0);
+        new_coins(sim, wallet, target.max(0) * 2 + 1_000_000);
+    };
+    let plain = year_end_with(rich, None);
+    let over = excess(&plain, 0);
+    assert!(over >= 0, "the wallet ends the year over its target");
+    assert_eq!(cred(&plain).year_end_excess[0], over);
+    let g = (0..plain.world().get::<GroupTable>().count())
+        .find(|&g| plain.world().get::<GroupTable>().is_player[g] == 0)
+        .expect("a group") as i32;
+    let refund = over + 1;
+    let company = Account::Group(g);
+    let sim = year_end_with(rich, Some((wallet, company, DebtKind::TaxRefund, refund)));
+    // The debt is touched by `finish_turn` alone, so the runs differ by the refund only.
+    assert_eq!(
+        wallet_of(&plain) - wallet_of(&sim),
+        refund,
+        "the refund is paid in week 51"
+    );
+    let end = excess(&sim, 0);
+    assert!(
+        end < 0,
+        "the refund leaves the wallet under its target: {end}"
+    );
+    assert_eq!(cred(&sim).year_end_excess[0], end);
+    let mut sim = sim;
+    sim.step().expect("new year");
+    assert_eq!(cred(&sim).deficit_years[0], 1);
+}
+
+#[test]
+fn week_51_arrears_that_refill_the_wallet_make_a_sound_year() {
+    // Finding 2: tax arrears collected in `finish_turn` count for the year they are paid in.
+    let wallet = Account::BankReserve(0);
+    let poor = |sim: &mut Simulation| {
+        let (node, _) = capital(sim, 0);
+        let coins = sim.world().get::<BankState>().reserve[0].max(0);
+        let moved = transfer(
+            &mut sim.context_mut().world,
+            wallet,
+            Account::Households(node),
+            coins,
+            TransferKind::Wage,
+        );
+        assert_eq!(moved, coins);
+        let target = coins - excess(sim, 0);
+        new_coins(
+            sim,
+            Account::Households(node),
+            target.max(0) * 2 + 1_000_000,
+        );
+    };
+    let plain = year_end_with(poor, None);
+    let under = excess(&plain, 0);
+    assert!(under < 0, "the wallet ends the year under its target");
+    assert_eq!(cred(&plain).year_end_excess[0], under);
+    let (node, _) = capital(&plain, 0);
+    let payer = Account::Households(node);
+    let sim = year_end_with(poor, Some((payer, wallet, DebtKind::Toll, -under)));
+    assert_eq!(
+        wallet_of(&sim) - wallet_of(&plain),
+        -under,
+        "the arrears are paid in week 51"
+    );
+    let end = excess(&sim, 0);
+    assert!(end >= 0, "the arrears lift the wallet to its target: {end}");
+    assert_eq!(cred(&sim).year_end_excess[0], end);
+    let mut sim = sim;
+    sim.step().expect("new year");
+    assert_eq!(cred(&sim).deficit_years[0], 0);
+}
+
+#[test]
+fn deficit_run_resets_on_a_sound_year() {
+    let mut sim = build_sample(&[]);
+    cred_mut(&mut sim).year_end_excess[0] = -1;
+    new_year(&mut sim);
+    new_year(&mut sim);
+    assert_eq!(cred(&sim).deficit_years[0], 2);
+    assert_eq!(cred(&sim).sound_years[0], 0);
+    cred_mut(&mut sim).year_end_excess[0] = 0;
+    new_year(&mut sim);
+    assert_eq!(cred(&sim).deficit_years[0], 0);
+    assert_eq!(cred(&sim).sound_years[0], 1);
+}
+
+#[test]
+fn clean_years_earn_the_bonus_up_to_a_tenth() {
+    let mut sim = build_sample(&[]);
+    sound_snapshot(&mut sim);
+    for year in 1..=30 {
+        new_year(&mut sim);
+        assert_eq!(cred(&sim).bonus[0], (year * 5).min(100), "year {year}");
+    }
+    assert_eq!(cred(&sim).clean_years[0], 30);
+}
+
+#[test]
+fn coin_value_is_its_metal_with_the_clean_bonus() {
+    let mut sim = build_sample(&[]);
+    cred_mut(&mut sim).bonus[0] = 50;
+    assert_eq!(coin_value(cred(&sim), 0, 900, 1000), 945);
+    cred_mut(&mut sim).base[0] = 500;
+    assert_eq!(coin_value(cred(&sim), 0, 900, 1000), 945);
+    assert_eq!(coin_value(cred(&sim), -1, 900, 1000), 900);
+}
+
+#[test]
+fn bond_interest_carries_the_spread() {
+    let mut sim = build_sample(&[]);
+    cred_mut(&mut sim).fiscal[0] = 500;
+    let rate = sim.context().services.database.config.state_bond_interest;
+    let plain = rate.mul_int(5200) / 52;
+    let accrued = one_week_of_interest(&mut sim, !0, 5200);
+    // 4% + 5 points: the plain part as the credit system computes it, and weekly_spread(5200, 50).
+    assert_eq!(accrued, plain + 5);
+    assert_eq!(accrued, 9);
+}
+
+#[test]
+fn company_bonds_carry_no_spread() {
+    let mut sim = build_sample(&[]);
+    cred_mut(&mut sim).fiscal.fill(0);
+    let groups = sim.world().get::<GroupTable>();
+    let g = (0..groups.count())
+        .filter(|&g| groups.is_player[g] == 0)
+        .max_by_key(|&g| groups.cash[g])
+        .expect("a group") as i32;
+    let rate = sim.context().services.database.config.company_bond_interest;
+    let accrued = one_week_of_interest(&mut sim, g, 5200);
+    assert_eq!(accrued, rate.mul_int(5200) / 52);
+}
+
+#[test]
+fn targets_follow_the_path_not_the_supply() {
+    let mut sim = build_sample(&[]);
+    let nations = cred(&sim).nation_count() as i32;
+    let before: Vec<(i64, i64)> = (0..nations)
+        .map(|n| (excess(&sim, n), room(&sim, n)))
+        .collect();
+    let path = sim.world().get::<Coinage>().path_target.clone();
+    for supply in &mut sim
+        .context_mut()
+        .world
+        .get_mut::<CurrencyState>()
+        .coin_supply
+    {
+        *supply += *supply / 10;
+    }
+    assert_eq!(sim.world().get::<Coinage>().path_target, path);
+    let after: Vec<(i64, i64)> = (0..nations)
+        .map(|n| (excess(&sim, n), room(&sim, n)))
+        .collect();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn missed_payment_zeroes_the_fiscal_score() {
+    let mut sim = build_sample(&[]);
+    sound_snapshot(&mut sim);
+    cred_mut(&mut sim).bonus[0] = 50;
+    cred_mut(&mut sim).behind_at_year_end[0] = 1;
+    new_year(&mut sim);
+    let c = cred(&sim);
+    assert_eq!(c.fiscal[0], 800);
+    assert_eq!(c.base[0], 1000);
+    assert_eq!(c.bonus[0], 55);
+}
+
+#[test]
+fn behind_now_is_copied_at_the_year_end() {
+    let mut sim = build_sample(&[]);
+    // A bond whose weekly principal no wallet of the sample can pay.
+    add_bond(&mut sim, !0, 1_000_000_000_000);
+    run_to(&mut sim, 52);
+    let c = cred(&sim);
+    assert_eq!(c.behind_now[0], 1, "an empty wallet misses the payment");
+    assert_eq!(c.behind_at_year_end[0], 1);
+}
+
+#[test]
+fn coin_base_does_not_rise_in_a_year_that_began_with_a_debasement() {
+    let mut sim = build_sample(&[]);
+    sound_snapshot(&mut sim);
+    cred_mut(&mut sim).base[0] = 800;
+    cred_mut(&mut sim).debased_this_year[0] = 1;
+    new_year(&mut sim);
+    assert_eq!(cred(&sim).base[0], 800);
+    assert_eq!(cred(&sim).debased_this_year[0], 0);
+    new_year(&mut sim);
+    assert_eq!(cred(&sim).base[0], 820);
+}
+
+#[test]
+fn coin_base_never_goes_under_its_floor() {
+    for (floor, expected) in [
+        (400, [800, 600, 400, 400, 400]),
+        (300, [800, 600, 400, 300, 300]),
+    ] {
+        let mut base = 1000;
+        let seen: Vec<i64> = (0..5)
+            .map(|_| {
+                base = step_coin_base(base, true, 20, 200, floor);
+                base
+            })
+            .collect();
+        assert_eq!(seen, expected, "floor {floor}");
+        // The same years with the keys of a world built with that floor (the debasement that
+        // applies the fall is Task 3; C1 reads the keys).
+        let line = format!("credibility.coin_floor_permille,{floor}");
+        let sim = build_sample(&[line.as_str(), "credibility.debase_fall_permille,200"]);
+        let k = &sim.context().services.database.config.credibility;
+        assert_eq!(k.coin_floor_permille, floor);
+        let mut base = 1000;
+        let seen: Vec<i64> = (0..5)
+            .map(|_| {
+                base = step_coin_base(
+                    base,
+                    true,
+                    k.rise_permille,
+                    k.debase_fall_permille,
+                    k.coin_floor_permille,
+                );
+                base
+            })
+            .collect();
+        assert_eq!(seen, expected, "world with floor {floor}");
+    }
+}
+
+#[test]
+fn debt_alone_leaves_the_coin_at_full_value() {
+    let mut sim = build_sample(&["credibility.bonus_step_permille,0"]);
+    sound_snapshot(&mut sim);
+    let c = cred_mut(&mut sim);
+    c.year_end_debt_ratio[0] = 1000;
+    c.year_end_excess[0] = -1;
+    c.deficit_years[0] = 3;
+    new_year(&mut sim);
+    let c = cred(&sim);
+    assert_eq!(c.deficit_years[0], 4);
+    assert_eq!(c.coin(0), 1000);
+    assert_eq!(coin_value(c, 0, 1000, 1000), 1000);
+    assert!(c.fiscal[0] < 1000);
+}
+
+#[test]
+fn debasement_alone_leaves_the_spread_at_zero() {
+    let mut sim = build_sample(&[]);
+    sound_snapshot(&mut sim);
+    cred_mut(&mut sim).fineness[0] = 900;
+    new_year(&mut sim);
+    assert_eq!(cred(&sim).fiscal[0], 1000);
+    let rate = sim.context().services.database.config.state_bond_interest;
+    let accrued = one_week_of_interest(&mut sim, !0, 5200);
+    assert_eq!(accrued, rate.mul_int(5200) / 52);
+    assert_eq!(accrued, 4);
+}
+
+#[test]
+fn coin_value_test_of_4b_is_rewritten() {
+    let sim = build_sample(&[]);
+    let c = cred(&sim);
+    for issuer in -1..c.nation_count() as i32 {
+        assert_eq!(coin_value(c, issuer, 1000, 1000), 1000, "issuer {issuer}");
+    }
+}
+
+#[test]
+fn credibility_config_out_of_range_is_refused() {
+    for line in [
+        "credibility.rise_permille,-1",
+        "credibility.fall_permille,1001",
+        "credibility.bonus_step_permille,-1",
+        "credibility.bond_spread_permille,1001",
+        "credibility.debase_fall_permille,-1",
+        "credibility.coin_floor_permille,0",
+        "credibility.coin_floor_permille,1001",
+        "coinage.standard_min_share_permille,-1",
+        "coinage.standard_min_share_permille,1001",
+        "coinage.standard_margin_permille,-1",
+        "coinage.standard_margin_permille,1001",
+    ] {
+        assert!(
+            SimulationBuilder::from_data(&sample_config(&[line]), 42).is_err(),
+            "{line}"
+        );
+    }
+    assert!(SimulationBuilder::from_data(
+        &sample_config(&["credibility.coin_floor_permille,1"]),
+        42
+    )
+    .is_ok());
+}
+
+#[test]
+fn a_save_with_bad_credibility_is_refused() {
+    let spoil: [fn(&mut Credibility); 17] = [
+        |c| c.remint_gain[0] = -1,
+        |c| c.recoin_metal[0] = -1,
+        |c| c.start_supply[0] = -1,
+        |c| c.standard_minted[0] = -1,
+        |c| c.extra_pieces[0] = -1,
+        |c| c.trust[0] = 0,
+        |c| c.trust[0] = 1001,
+        |c| c.quality[0] = 0,
+        |c| c.standard_fineness[0] = 0,
+        |c| c.year_end_debt_ratio[0] = -1,
+        |c| c.entrusted_sum[0] = -1,
+        |c| c.term_written_off[0] = -1,
+        |c| c.term_principal_sum[0] = -1,
+        |c| c.player_cut_sum[0] = -1,
+        |c| c.debt_netted_sum[0] = -1,
+        |c| c.last_placeable[0] = -1,
+        |c| c.base[0] = 1001,
+    ];
+    let load = |sim: &Simulation| {
+        let s = &sim.context().services;
+        Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save())
+    };
+    for (i, spoil) in spoil.into_iter().enumerate() {
+        let mut sim = build_sample(&[]);
+        assert!(load(&sim).is_ok(), "the unspoiled save loads");
+        spoil(cred_mut(&mut sim));
+        assert!(load(&sim).is_err(), "spoil {i}");
+    }
+}
+
+#[test]
+fn credibility_is_saved_and_loaded() {
+    let mut sim = build_sample(&[]);
+    let c = cred_mut(&mut sim);
+    c.base[0] = 640;
+    c.bonus[0] = 35;
+    c.fiscal[0] = 410;
+    c.deficit_years[0] = 2;
+    c.debased_this_year[0] = 1;
+    c.year_end_excess[0] = -7;
+    let before = cred(&sim).clone();
+    let bytes = sim.save();
+    let s = &sim.context().services;
+    let loaded = Simulation::load((*s.database).clone(), (*s.map).clone(), &bytes).expect("load");
+    assert_eq!(loaded.world().get::<Credibility>(), &before);
+}

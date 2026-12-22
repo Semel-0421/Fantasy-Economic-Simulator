@@ -8,6 +8,7 @@ mod asset_markets;
 mod bank_rates_and_finance;
 mod contracts_and_associations;
 mod cores_hedges_and_forecast;
+mod credibility;
 mod credit;
 mod danger_travel_and_roads;
 mod defaults;
@@ -158,6 +159,7 @@ impl SimulationConfig {
         request::apply(self, r)?;
         market_decay::apply(self, r)?;
         private_banks::apply(self, r)?;
+        credibility::apply(self, r)?;
         self.market_commission_permille = r.int(MARKET_COMMISSION_KEY, 0)?;
         if !(0..=1000).contains(&self.market_commission_permille) {
             return Err(DataError::Format(format!(

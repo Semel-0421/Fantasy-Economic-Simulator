@@ -134,3 +134,82 @@ fn weekly_spread_clamps_an_out_of_range_result() {
     assert_eq!(weekly_spread(i64::MAX, i64::MAX), i64::MAX);
     assert_eq!(weekly_spread(i64::MIN, i64::MAX), i64::MIN);
 }
+
+// Task 1A (spec 5.1b, E3-E7).
+use fes_sim::economy::credibility_math::{
+    counted, custody_move, custody_share, custody_target, entrusted_share, loss_rate, player_part,
+    relieved_spread, yearly_average,
+};
+
+#[test]
+fn custody_share_examples() {
+    assert_eq!(custody_share(40, 0, 80), 500);
+    assert_eq!(custody_share(30, 0, 80), 625);
+    assert_eq!(custody_share(80, 0, 80), 0);
+    assert_eq!(custody_share(120, 0, 80), 0);
+    assert_eq!(custody_share(40, 40, 80), 1000);
+    assert_eq!(custody_share(40, 90, 80), 1000);
+    assert_eq!(custody_share(1, 0, 80), 987);
+}
+#[test]
+fn loss_rate_examples() {
+    assert_eq!(loss_rate(50, 1000), 50);
+    assert_eq!(loss_rate(2, 3000), 0);
+    assert_eq!(loss_rate(10, 0), 0);
+}
+#[test]
+fn custody_target_examples() {
+    assert_eq!(custody_target(500, 1001), 500);
+    assert_eq!(custody_target(0, 1000), 0);
+}
+#[test]
+fn custody_move_examples() {
+    assert_eq!(custody_move(0, 500, 100, 0, false, 250), 100);
+    assert_eq!(custody_move(450, 500, 100, 0, false, 250), 50);
+    assert_eq!(custody_move(700, 500, 100, 0, false, 250), -200);
+    assert_eq!(custody_move(1000, 0, 100, 0, true, 250), -250);
+    assert_eq!(custody_move(3, 0, 0, 0, true, 250), -1);
+    assert_eq!(custody_move(700, 900, 100, 30, false, 250), -30);
+    assert_eq!(custody_move(20, 900, 0, 30, false, 250), -20);
+    assert_eq!(custody_move(1000, 0, 0, 1, true, 250), -250);
+    assert_eq!(custody_move(700, 500, 0, 30, false, 250), -200);
+    assert_eq!(custody_move(0, 0, 0, 0, true, 250), 0);
+}
+#[test]
+fn netting_examples() {
+    assert_eq!(counted(300, 1000, 100), (200, 1000));
+    assert_eq!(counted(300, 1000, 500), (0, 1000));
+    assert_eq!(counted(300, 1000, 0), (300, 1000));
+}
+#[test]
+fn player_part_examples() {
+    assert_eq!(player_part(5000, 0, 800), 800);
+    assert_eq!(player_part(5000, 4500, 800), 500);
+    assert_eq!(player_part(300, 0, 0), 0);
+    assert_eq!(player_part(100, 300, 800), 0);
+}
+#[test]
+fn entrusted_share_examples() {
+    assert_eq!(entrusted_share(250, 1000), 250);
+    assert_eq!(entrusted_share(1, 3), 333);
+    assert_eq!(entrusted_share(0, 0), 0);
+}
+#[test]
+fn one_week_is_a_52nd() {
+    assert_eq!(yearly_average(1000, 52), 19);
+    assert_eq!(yearly_average(0, 0), 0);
+}
+#[test]
+fn large_sums_do_not_overflow() {
+    assert_eq!(custody_target(1000, i64::MAX / 2), i64::MAX / 2);
+    assert_eq!(entrusted_share(i64::MAX / 2, i64::MAX / 2), 1000);
+    assert_eq!(relieved_spread(i64::MAX / 2, 1000, 500), i64::MAX / 4);
+}
+#[test]
+fn relief_examples() {
+    assert_eq!(relieved_spread(50, 400, 500), 40);
+    assert_eq!(relieved_spread(50, 1000, 500), 25);
+    assert_eq!(relieved_spread(50, 0, 500), 50);
+    assert_eq!(relieved_spread(0, 1000, 500), 0);
+    assert_eq!(relieved_spread(50, 1000, 1000), 0);
+}

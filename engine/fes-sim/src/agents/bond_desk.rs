@@ -58,7 +58,7 @@ pub fn offers_of(
 
 /// Whether group `g` buys bonds by the groups' rule: no player's group, no wholesaler, trading
 /// company or carrier, nothing that blocks new business.
-fn group_buys(groups: &GroupTable, g: usize) -> bool {
+pub(crate) fn group_buys(groups: &GroupTable, g: usize) -> bool {
     groups.is_player[g] == 0
         && !groups.blocks_new_business(g as i32)
         && !matches!(

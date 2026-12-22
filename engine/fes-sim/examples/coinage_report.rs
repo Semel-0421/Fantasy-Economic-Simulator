@@ -8,6 +8,7 @@
 //! ```
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
+use fes_sim::agents::credit_system::{state_debt, state_debt_limit};
 use fes_sim::agents::{money_ledger::state_excess, BankState, FinanceState};
 use fes_sim::economy::CurrencyState;
 use fes_sim::economy::{coinage::CoinageRules, MarketStore};
@@ -73,6 +74,45 @@ struct Recorder {
     tables: Vec<Vec<YearRow>>,
     last_supply: Vec<i64>,
     quotes: Vec<Vec<(i128, i128)>>,
+    /// Per nation: year-ends in a row whose wallet excess was below 0 (spec V0, read before the mint).
+    deficit_years: Vec<i32>,
+}
+
+/// A nation's wallet, excess, debt ratio and deficit years of a year row; counts the deficit years
+/// in a row from the year-end excess.
+fn fiscal_columns(sim: &Simulation, nation: i32, deficits: &mut i32) -> String {
+    let world = sim.world();
+    let services = &sim.context().services;
+    let (nodes, banks, db) = (
+        services.get::<NodeTable>(),
+        services.get::<NodeBanks>(),
+        &services.database,
+    );
+    let excess = state_excess(world, nodes, banks, &db.config, nation);
+    *deficits = if excess < 0 { *deficits + 1 } else { 0 };
+    let limit = state_debt_limit(world, db, nodes, banks, nation);
+    format!(
+        "{}/{}/{}/{}",
+        world.get::<BankState>().reserve[nation as usize],
+        excess,
+        debt_ratio(state_debt(world, nation), limit),
+        deficits
+    )
+}
+
+/// Face of the nation's state bonds over its limit, permille; 0 when the limit is 0 (spec V2).
+fn debt_ratio(debt: i64, limit: i64) -> i64 {
+    if limit <= 0 {
+        0
+    } else {
+        (i128::from(debt) * 1000 / i128::from(limit)) as i64
+    }
+}
+
+#[test]
+fn debt_ratio_is_zero_without_a_limit() {
+    assert_eq!(debt_ratio(50, 0), 0);
+    assert_eq!(debt_ratio(450, 500), 900);
 }
 
 fn growth_rate(current: i128, previous: i128) -> Option<i128> {
@@ -146,11 +186,13 @@ impl Recorder {
             return Ok(());
         }
         let view = views::coinage(sim.context());
-        let banks = services.get::<NodeBanks>();
         let k = CoinageRules::of(&db.config).k_permille;
         let output = self.real_output(sim, report.turn);
         let bank = world.get::<BankState>();
         let finance = world.get::<FinanceState>();
+        if self.deficit_years.is_empty() {
+            self.deficit_years = vec![0; bank.reserve.len()];
+        }
         for (c, table) in self.tables.iter_mut().enumerate() {
             let row = &view.continents[c];
             let supply = row.coin_supply;
@@ -182,14 +224,16 @@ impl Recorder {
                 nations: nations
                     .iter()
                     .map(|n| {
+                        let deficits = &mut self.deficit_years[n.nation as usize];
+                        // Columns of Plan 4c Task 6 print 0 until it fills them: coin
+                        // credibility, fiscal credit, fineness, extra pieces, hoards.
                         format!(
-                            "{}: {}/{}/{}/{}/{}",
+                            "{}: {}/{}/{}/{} 0/0/0/0/0",
                             n.nation,
                             n.bullion_solith,
                             n.bullion_argen,
                             n.bullion_target,
-                            bank.reserve[n.nation as usize],
-                            state_excess(world, nodes, banks, &db.config, n.nation)
+                            fiscal_columns(sim, n.nation, deficits)
                         )
                     })
                     .collect::<Vec<_>>()
@@ -229,12 +273,12 @@ fn print_tables(seed: u64, tables: &[Vec<YearRow>]) {
             .map_or_else(|| "none".into(), |r| r.year.to_string());
         println!("First year under path: {first}\n");
         println!(
-            "| year | coin supply | growth | growth ‰ | inflation ‰ | path target | gap | bullion solith | bullion argen | issuer@fineness: coins | nation: solith/argen/target/wallet/excess | real output × 1000 | output growth ‰ | k ‰ |"
+            "| year | coin supply | growth | growth ‰ | inflation ‰ | path target | gap | bullion solith | bullion argen | issuer@fineness: coins | nation: solith/argen/target/wallet/excess/debt ‰/deficit years credibility/fiscal/fineness/extra/hoards | standard coin | quality | real output × 1000 | output growth ‰ | k ‰ |"
         );
-        println!("|{}", "---|".repeat(14));
+        println!("|{}", "---|".repeat(16));
         for r in rows {
             println!(
-                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | 0 | 0 | {} | {} | {} |",
                 r.year,
                 r.coin_supply,
                 r.growth,

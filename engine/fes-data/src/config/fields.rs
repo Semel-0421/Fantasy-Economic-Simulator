@@ -35,6 +35,34 @@ pub struct TreasureConfig {
     pub noble_keep_weeks: i64,
 }
 
+/// Plan 4c (credibility): coin credibility, fiscal credit, the standard coin and national custody.
+/// Every value is [Draft] (4c plan, File map).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CredibilityConfig {
+    /// V3: fiscal credit's yearly rise, and the coin base's yearly rise (V2).
+    pub rise_permille: i64,
+    /// V3: fiscal credit's largest yearly fall.
+    pub fall_permille: i64,
+    /// V4: the clean-record bonus per year.
+    pub bonus_step_permille: i64,
+    /// V5: points of yearly rate at fiscal credit 0.
+    pub bond_spread_permille: i64,
+    /// V2: the coin base's fall at a debasement.
+    pub debase_fall_permille: i64,
+    /// V2: the coin base never falls below it.
+    pub coin_floor_permille: i64,
+    /// S1: the least share of circulating coins a standard row needs.
+    pub standard_min_share_permille: i64,
+    /// S2: the lead in value another row needs to replace the standard.
+    pub standard_margin_permille: i64,
+    /// E3: the net private yield at which groups place everything with the private banks.
+    pub custody_full_yield_permille: i64,
+    /// E4: the share of custody a group takes out a week while the nation is behind.
+    pub custody_flight_permille: i64,
+    /// E7: how much full national credibility takes off the spread.
+    pub custody_spread_relief_permille: i64,
+}
+
 config_fields! {
     tier_cadences: [TierCadence; 5],
     grade_price_multiplier: [Fx; 4],
@@ -396,6 +424,7 @@ config_fields! {
     mint_bullion_years_permille: i64,
     mint_preempt_permille: i64,
     treasure: TreasureConfig,
+    credibility: CredibilityConfig,
     mint_wallet_floor_permille: i64,
     mint_market_bid_permille: i64,
     mining_right_fee_permille: i64,

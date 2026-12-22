@@ -203,6 +203,9 @@ impl Bank<'_> {
         if loans.overdue_weeks[l] <= self.r.db.config.loan_grace_weeks {
             return;
         }
+        if lender.group().is_none() && self.set_off_claim(l, borrower, nation, repaid) {
+            return;
+        }
         if merchant {
             self.seize_merchant_cargo(l, a, lender);
         } else {
@@ -214,6 +217,48 @@ impl Bank<'_> {
                 borrower as usize,
             );
         }
+    }
+
+    /// 5.1b E8a: a national bank's overdue loan first takes the borrowing group's custody claim held
+    /// at that bank, booked as a payment of the week. True when that pays the loan off.
+    fn set_off_claim(
+        &mut self,
+        l: usize,
+        borrower: i32,
+        nation: i32,
+        repaid: &mut NpcRepaid,
+    ) -> bool {
+        let group = if borrower >= MERCHANT_BASE {
+            let a = (borrower - MERCHANT_BASE) as usize;
+            self.world.get::<AgentTable>().group[a]
+        } else {
+            self.world.get::<FacilityTable>().group[borrower as usize]
+        };
+        let bank = self.world.get::<super::BankState>();
+        if group < 0 || bank.group_custody_nation.get(group as usize) != Some(&nation) {
+            return false;
+        }
+        let claim = bank.group_custody[group as usize];
+        let owed = self.world.get::<NpcLoanTable>().owed(l);
+        let take = claim.min(owed.balance);
+        let part = owed.part(self.world, take);
+        let moved = crate::stats::transfer(
+            self.world,
+            Account::NationalCustody(nation),
+            Account::BankReserve(nation),
+            part.balance,
+            TransferKind::CollateralSeizure,
+        );
+        assert_eq!(moved, part.balance, "custody holds the claim");
+        super::banks::change_group_claim(self.world, group as usize, nation, -moved);
+        repaid.add(self.world, nation, moved);
+        reduce_loan::<NpcLoanTable>(self.world, &self.r.db.config, l, part);
+        let loans = self.world.get_mut::<NpcLoanTable>();
+        if loans.balance[l] == 0 {
+            loans.remove_row_swap_back(l);
+            return true;
+        }
+        false
     }
 
     /// The merchant keeps unsold goods and the bank keeps its corresponding claim.

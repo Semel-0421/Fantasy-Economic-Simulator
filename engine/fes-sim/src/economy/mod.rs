@@ -2,9 +2,11 @@
 pub mod coinage;
 pub mod coinage_split;
 pub mod coinage_system;
+pub mod credibility;
 pub mod credibility_math;
 pub mod currency;
 pub mod currency_system;
+pub mod fiscal_year;
 pub mod household_cash;
 pub mod households;
 pub mod layout;
@@ -15,9 +17,11 @@ pub mod metals_math;
 pub mod mining_rights;
 pub mod modifier_fold;
 pub mod modifiers;
+pub mod national_credibility;
 pub mod pricing;
 pub(crate) mod settlement;
 pub mod sovereign_sales;
+pub mod standard_coin;
 pub mod treasure;
 pub mod treasure_demand;
 pub mod world_events;
@@ -120,6 +124,11 @@ impl Module for EconomyModule {
         b.world.add(MarketModifierTable::default())?;
         b.world.add(currency)?;
         b.world.add(Coinage::new(nations, continents))?;
+        b.world.add(credibility::Credibility::new(
+            nations,
+            continents,
+            db.config.currency_standard_fineness_permille,
+        ))?;
         b.world.add(MiningRights::new(nations))?;
         b.world
             .add(treasure::Treasure::new(&db, b.services.get(), nations))?;

@@ -196,6 +196,7 @@ impl Simulation {
                 .load_section(s)
                 .expect("a world reads back its own sections");
         }
+        debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
         if columns_only {
             self.preview_scratch.put_back(ctx);
         }

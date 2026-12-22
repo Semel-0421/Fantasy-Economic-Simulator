@@ -99,7 +99,7 @@ impl TurnPipeline {
     /// Runs the system with this id once, outside a turn (used by the step-replay harness).
     pub fn run_system(&mut self, id: &str, ctx: &mut SimContext) -> Result<(), SimError> {
         match self.systems.iter_mut().find(|s| s.id() == id) {
-            Some(s) => s.execute(ctx),
+            Some(s) => run_step(s.as_mut(), ctx),
             None => Err(SimError::Invalid(format!(
                 "no system '{id}' in the pipeline"
             ))),
@@ -151,12 +151,12 @@ impl TurnPipeline {
             let phase = self.systems[i].phase();
             while i < self.systems.len() && self.systems[i].phase() == phase {
                 let start = now();
-                self.systems[i].execute(ctx)?;
+                run_step(self.systems[i].as_mut(), ctx)?;
                 times.push((self.systems[i].id(), now() - start));
                 i += 1;
             }
             let start = now();
-            ctx.dispatch_events()?;
+            dispatch_phase(ctx)?;
             times.push(("dispatch", now() - start));
         }
         finish_turn(ctx)?;
@@ -185,11 +185,11 @@ impl TurnPipeline {
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
             while i < self.systems.len() && self.systems[i].phase() == phase {
-                self.systems[i].execute(ctx)?;
+                run_step(self.systems[i].as_mut(), ctx)?;
                 observe(&format!("system:{}", self.systems[i].id()), ctx)?;
                 i += 1;
             }
-            ctx.dispatch_events()?;
+            dispatch_phase(ctx)?;
             observe(&format!("dispatch:{phase:?}"), ctx)?;
         }
         finish_turn(ctx)?;
@@ -202,10 +202,10 @@ impl TurnPipeline {
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
             while i < self.systems.len() && self.systems[i].phase() == phase {
-                self.systems[i].execute(ctx)?;
+                run_step(self.systems[i].as_mut(), ctx)?;
                 i += 1;
             }
-            ctx.dispatch_events()?;
+            dispatch_phase(ctx)?;
         }
         finish_turn(ctx)?;
         Ok(())
@@ -258,6 +258,23 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
             ctx.timed(label, MarketStore::refresh_sale_currencies);
         }
     }
+    // `open_quarter` may form a company: the claim columns follow for a save in the open week.
+    crate::agents::banks::sync_group_claims(&mut ctx.world);
+    debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
+    Ok(())
+}
+
+/// Runs one system. It may add a group: the claim columns follow before the next step sees them.
+fn run_step(system: &mut dyn System, ctx: &mut SimContext) -> Result<(), SimError> {
+    system.execute(ctx)?;
+    crate::agents::banks::sync_group_claims(&mut ctx.world);
+    Ok(())
+}
+
+/// Dispatches a phase's events, whose handlers may add a group as a system may.
+pub(crate) fn dispatch_phase(ctx: &mut SimContext) -> Result<(), SimError> {
+    ctx.dispatch_events()?;
+    crate::agents::banks::sync_group_claims(&mut ctx.world);
     Ok(())
 }
 
@@ -315,6 +332,14 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     if contracts {
         ctx.timed("finish:utilisation_quarter", utilisation::finish_quarter);
     }
+    // Plan 4c V0: the year-end snapshot after the last wallet movement of week 51, before the
+    // new year's mint; the claim columns follow the group table for a save between turns.
+    ctx.timed(
+        "finish:fiscal_year_end",
+        crate::economy::fiscal_year::snapshot_year_end,
+    );
+    crate::agents::banks::sync_group_claims(&mut ctx.world);
+    debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
     crate::turn_opening::reset(ctx);
     ctx.clock_mut().advance();
     Ok(())

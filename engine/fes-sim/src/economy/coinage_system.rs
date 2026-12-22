@@ -1,8 +1,11 @@
 //! `economy.coinage` (Plan 4b, spec K2–K4, C1–C7): once a year, right after the currency system,
 //! each continent's path steps and its nations mint into the room from their bullion.
 use super::coinage::{nations_of, Coinage, CoinageRules};
+use super::credibility::{update_credibility, Credibility};
 use super::currency_system::CurrencyMinted;
+use super::national_credibility::update_national_credibility;
 use super::sovereign_sales::settle_sovereign_sales;
+use super::standard_coin::refresh_standard;
 use super::CurrencyState;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -73,6 +76,12 @@ impl System for CoinageSystem {
         let nation_continent: Vec<i32> = (0..banks.nation_count(nodes))
             .map(|n| nodes.continent[banks.nation_node(nodes, n) as usize])
             .collect();
+        // D0: the emergency draw comes first (Task 2A), then coin credibility and fiscal credit.
+        if ctx.world.try_get::<Credibility>().is_some() {
+            let config = &ctx.services.database.config;
+            update_credibility(&mut ctx.world, config);
+            update_national_credibility(&mut ctx.world, config);
+        }
         ctx.world.get_mut::<Coinage>().start_year();
         for c in 0..ctx.world.get::<CurrencyState>().continent_count() {
             let supply = ctx.world.get::<CurrencyState>().coin_supply[c];
@@ -99,6 +108,13 @@ impl System for CoinageSystem {
                 year,
                 coins: total,
             });
+        }
+        // S3a: the standard coin, quality and trust, last of the year's minting steps (D0).
+        if ctx.world.try_get::<Credibility>().is_some() {
+            let config = &ctx.services.database.config;
+            for change in refresh_standard(&mut ctx.world, config, year) {
+                ctx.events.publish(change);
+            }
         }
         Ok(())
     }

@@ -1,0 +1,49 @@
+# State bonds as tax receipts drawn forward · design (amends Plan 4c)
+
+Status: **draft for the user's review** (2026-12-22). It amends `2026-12-13-finance-4c-credibility-design.md` sections 5.1 and 5.1a. Lines marked **[User 12-22]** are the user's; everything else is the lead's proposal. Values are drafts for the balancing pass.
+
+## 1. Intent
+
+**[User 12-22]** A state bond is not priced as a bet on default. The design goes the other way: the state is built so that it cannot break the fiscal credit rule. A nation's taxes are its income, so a state bond is read as **part of the expected tax receipts, drawn forward**.
+
+Why it fits the policy line: in the Chicago tradition (Simons, Friedman 1948) the budget is bound by rules and debt is no source of money. Under the fixed `k` rule a state cannot print for its debt, so the only thing behind a bond is future tax. Reading the bond as an advance on tax says exactly that, and it gives the player a figure to read: how much of next year's tax is already spent.
+
+## 2. What the engine does today
+
+- Limit: a nation may owe up to `credit.state_debt_permille` (300) of its share of the continent's path target (4c T1). The limit has nothing to do with what the nation collects.
+- It sells bonds for two reasons: its towns are short of wage money (`sell_state_bonds`), and an emergency bill (X3).
+- Interest: config rate plus the spread of V5 (fiscal credit, national credibility). The wallet pays.
+- A nation that cannot pay is marked behind (`state_behind`): no new bond, fiscal score 0 for the year (V2a). Nothing sets tax aside for the debt, and what an emergency bill cannot be paid from is dropped.
+
+## 3. Rules
+
+- **A1 Expected tax receipts.** Per nation, fixed at each new year: `E = λ·E_prev + (1 − λ)·R`, with `R` the tax actually received in the year just ended and `λ` = `fiscal.expect_keep_permille` (500 **[Draft]**). Adaptive, as every expectation of this design. In the first year `E` is the receipts of the first 13 weeks × 4, and no bond is sold before week 14. `E` is a figure of the statistics office: published, and the same one the state uses.
+- **A2 What counts as tax.** Coins the state receives by its taxing power: income tax, company tax net of refunds, tariffs, tolls, levies and licence fees (journal kinds `Tax`, `CompanyTax` less `CompanyTaxRefund`, tariff, `ShipperToll`, `SurplusLevy`, `LobbyFee`, `RouteFee`). Not tax: the mint's share, coins from metal or treasure sold, bond proceeds, aid returned.
+- **A3 The limit is on service, not on face.** The debt service due in any one coming year (interest and redemptions) may not exceed `fiscal.pledge_permille` (250 **[Draft]**) of `E`. A bond is sold only for the amount that keeps every coming year inside that bound, at the rate the buyer gets, spread included. This replaces the limit of 4c T1 for state debt; T1 stays for the wallet target and the bill floor. **Room** = the largest face that still fits.
+- **A4 The pledge is taken at the source.** Of every tax coin received, `fiscal.pledge_permille` goes into the nation's **debt service fund** until the fund holds the service due in the next 52 weeks; the rest goes to the wallet as today. The fund is not part of the wallet's excess, is spent on nothing but service, and is shown as a figure of its own. A nation without debt sets nothing aside.
+- **A5 The state cannot choose to miss.** Service is paid on its date without a decision, in this order: the fund; the wallet's excess; the wallet under its target down to 0. It comes before the emergency bill and before ordinary spending.
+- **A6 A shortfall is carried, not dropped.** If all three are empty (tax fell far under `E`), the unpaid amount stays owed to the holders with interest at the bond's rate, and every tax coin received goes to it first, whole, until it is paid. While it stands the nation is behind: no new bond (as today) and fiscal score 0 (V2a). So being behind is never a choice of the state, and it ends by itself as tax comes in.
+- **A7 Debt ratio.** V2's debt ratio becomes yearly service due ÷ (pledge share × `E`), at most 1. Fiscal credit, its yearly steps, the spread and national credibility (V1 to V6, E1 to E9) are unchanged. Fiscal credit now says how much of the pledged tax is used up.
+- **A8 Emergencies.** X3's order stays (excess, bond up to the room, wallet under target), with A3's room and after A5's service. A nation with a small tax base can borrow little and reaches debasement sooner; a nation with a broad one can carry a war on its tax. X6's chain is unchanged in form.
+- **A9 The wage-shortfall sale** stays, inside A3's room.
+- **A10 Price and screen.** A state bond is worth its coupons and face discounted at its rate; no option formula (formulas design section 13). Published per nation each year: `E`, receipts, service due, the fund, **tax cover** = pledge share × `E` ÷ service due, and the room.
+
+## 4. What changes for play
+
+- A nation's borrowing power follows its economy: trade, tariffs and company profits raise `E` and with it the room. A player who moves trade away from a nation lowers what it can borrow next year.
+- The holder of a state bond is paid before the state spends. The risk left is a fall of tax itself, and it shows early in the published tax cover.
+- A debasement comes when the room is used up and the wallet is under target (D1, unchanged), which now means: the tax is already spent.
+
+## 5. Not in this amendment
+
+A change of tax rates by the state to meet its debt; a bond market price series; state borrowing from the national bank's custody (forbidden, 4c); new kinds of bonds.
+
+## 6. Order of work
+
+It belongs to the first step of 4c (V1 to V6, T1), which is being built now as C1. Proposal: C1 is finished as reviewed; this amendment is a small package of its own right after it (the limit, the fund, the order of payment, the figures), before C2.
+
+## 7. Open questions for the user
+
+- **Q1 The reading.** "Cannot break the rule" is read as two things: the limit follows expected tax (A3), and service is paid first without a decision (A5, A6). Is that the meaning?
+- **Q2 What counts as tax (A2).** Proposal: everything taken by taxing power, tariffs and tolls included; the mint's share and sales excluded.
+- **Q3 Service before the emergency bill (A5).** Proposal: yes. The other order lets a war push a nation behind on its debt, which is the breach this amendment removes.

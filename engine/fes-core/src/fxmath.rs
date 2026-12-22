@@ -8,6 +8,7 @@ const FB: u32 = Fx::FRACTION_BITS;
 const ONE: i128 = Fx::ONE_RAW as i128;
 const Q32: u32 = 32;
 const ONE_Q32: u128 = 1 << Q32;
+const Q56: u32 = 56;
 /// ln 2 and log2 e in Q32.
 const LN2_Q32: i128 = 2_977_044_472;
 const LOG2E_Q32: i128 = 6_196_328_019;
@@ -22,22 +23,36 @@ const CDF_STEP_BITS: u32 = FB - SLOT_BITS;
 /// A deviation from which its square cannot fit Q47.16 at any non-zero weight.
 const DEVIATION_LIMIT: u128 = 1 << 55;
 
-/// log2(1 + i/64) in Q32 for i = 0..=65: one entry per slot, one for the end of the last slot
-/// and one more for its second difference.
+/// log2(1 + i/64) in Q56 for i = 0..=64: one entry per slot and one for the end of the last.
 #[rustfmt::skip]
-const LOG2_TABLE: [i128; 66] = [
-             0,   96069025,  190671291,  283850912,  375650043,  466108993,
-     555266330,  643158981,  729822324,  815290272,  899595355,  982768792,
-    1064840562, 1145839467, 1225793196, 1304728379, 1382670639, 1459644648,
-    1535674166, 1610782092, 1684990500, 1758320682, 1830793181, 1902427829,
-    1973243777, 2043259528, 2112492963, 2180961373, 2248681479, 2315669461,
-    2381940981, 2447511201, 2512394810, 2576606038, 2640158677, 2703066101,
-    2765341278, 2826996792, 2888044853, 2948497313, 3008365682, 3067661140,
-    3126394546, 3184576458, 3242217134, 3299326552, 3355914416, 3411990165,
-    3467562987, 3522641820, 3577235372, 3631352118, 3685000315, 3738188006,
-    3790923031, 3843213029, 3895065449, 3946487554, 3997486426, 4048068976,
-    4098241947, 4148011918, 4197385310, 4246368396, 4294967296, 4343187991,
+const LOG2_TABLE: [i128; 65] = [
+    0, 1611770790720650, 3198933430402756, 4762228056301467, 6302361908220694,
+    7820011249707962, 9315823151018951, 10790417145617460, 12244386770824463, 13678301002205030,
+    15092705590368552, 16488124308042464, 17865060114550804, 19223996244176343, 20565397224299750,
+    21889709828683699, 23197363970797100, 24488773541648926, 25764337196217209, 27024439092212049,
+    28269449584598051, 29499725879017794, 30715612647000707, 31917442605608282, 33105537063954492,
+    34280206438847304, 35441750741621563, 36590460038073338, 37726614883259699, 38850486732794397,
+    39962338332147823, 41062424085347904, 42150990404376200, 43228276040459574, 44294512398371638,
+    45349923834778955, 46394727941594200, 47429135815231431, 48453352312596894, 49467576294591862,
+    50472000857851486, 51466813555395151, 52452196606818974, 53428327098619680, 54395377175200663,
+    55353514221075546, 56302901034751592, 57243695994744751, 58176053218149787, 59100122712162551,
+    60016050518927004, 60923978854056799, 61824046239160018, 62716387628675950, 63601134531314346,
+    64478415126370482, 65348354375173300, 66211074127908984, 67066693226048355, 67915327600593409,
+    68757090366346133, 69592091912391300, 70420439988974250, 71242239790944667, 72057594037927936,
 ];
+
+/// The series of log2(1 + r): log2 e / n in Q63 for n = 6 down to 1, the signs left out.
+const LOG2_SERIES: [u64; 6] = {
+    const LOG2E_Q63: u64 = 13_306_513_097_844_322_492;
+    [
+        LOG2E_Q63 / 6,
+        LOG2E_Q63 / 5,
+        LOG2E_Q63 / 4,
+        LOG2E_Q63 / 3,
+        LOG2E_Q63 / 2,
+        LOG2E_Q63,
+    ]
+};
 
 /// 2^(i/64) in Q32 for i = 0..64.
 #[rustfmt::skip]
@@ -123,21 +138,25 @@ pub fn isqrt(n: u128) -> u64 {
     }
 }
 
-/// log2 of a positive raw Fx in Q32: the whole part from the top bit, the fraction from the
-/// table by a linear step corrected with the second difference. One floor of a rising
-/// polynomial per slot, so it never falls as the argument rises.
-fn log2_q32(raw: i64) -> i128 {
+/// log2 of a positive raw Fx in Q56, within 2^-44: the whole part from the top bit, the table
+/// at the slot's start `c`, and six terms of the series in `r = x/c - 1 < 1/64`. It never falls
+/// as the argument rises: one step of `r` moves the result far more than the series' rounding
+/// does, and a slot is held to the start of the next one. Powers of two are exact.
+fn log2_q56(raw: i64) -> i128 {
     debug_assert!(raw > 0);
+    const REST_BITS: u32 = 63 - SLOT_BITS;
     let zeros = raw.leading_zeros();
     let top = i128::from(63 - zeros) - i128::from(FB);
     let mantissa = (raw as u64) << zeros;
-    let slot = ((mantissa >> (63 - SLOT_BITS)) & ((1 << SLOT_BITS) - 1)) as usize;
-    let t = i128::from((mantissa >> (63 - SLOT_BITS - Q32)) & (ONE_Q32 as u64 - 1));
-    let (a, b, c) = (LOG2_TABLE[slot], LOG2_TABLE[slot + 1], LOG2_TABLE[slot + 2]);
-    let slope = b - a;
-    let bend = 2 * b - a - c;
-    let step = ((t * slope) << (Q32 + 1)) + t * (ONE_Q32 as i128 - t) * bend;
-    (top << Q32) + a + (step >> (2 * Q32 + 1))
+    let slot = (mantissa >> REST_BITS) & ((1 << SLOT_BITS) - 1);
+    let rest = mantissa & ((1 << REST_BITS) - 1);
+    let r = u128::from(rest / (2 * ((1 << SLOT_BITS) + slot)));
+    let series = LOG2_SERIES
+        .iter()
+        .fold(0, |tail, &term| u128::from(term) - ((r * tail) >> Q56));
+    let step = ((r * series) >> 63) as i128;
+    let slot = slot as usize;
+    (top << Q56) + (LOG2_TABLE[slot] + step).min(LOG2_TABLE[slot + 1])
 }
 
 /// 2 to a Q48 power as a raw Fx, rounded to nearest; `None` when it does not fit. The whole
@@ -225,16 +244,20 @@ impl Scaled {
         result
     }
 
-    /// The raw Fx magnitude rounded to nearest; `None` when it does not fit.
-    fn to_raw(self) -> Option<i64> {
+    /// The number with its sign as an Fx, rounded to nearest; `None` when it does not fit. The
+    /// sign comes in here because the lowest Fx has no positive twin.
+    fn to_fx(self, negative: bool) -> Option<Fx> {
         let shift = -(self.exponent + i64::from(FB));
-        if shift <= 0 {
+        if shift < 0 {
             return None;
         }
         if shift > 64 {
-            return Some(0);
+            return Some(Fx::ZERO);
         }
-        i64::try_from((u128::from(self.mantissa) + (1 << (shift - 1))) >> shift).ok()
+        let half = (1u128 << shift) >> 1;
+        let magnitude = ((u128::from(self.mantissa) + half) >> shift) as i128;
+        let signed = if negative { -magnitude } else { magnitude };
+        i64::try_from(signed).ok().map(Fx::from_raw)
     }
 }
 
@@ -254,7 +277,7 @@ impl Fx {
 
     /// log2, within 2^-12. Zero or a negative value reads as the smallest positive one.
     pub fn log2(self) -> Fx {
-        Fx::from_raw(round_shift(log2_q32(self.raw().max(1)), Q32 - FB) as i64)
+        Fx::from_raw(round_shift(log2_q56(self.raw().max(1)), Q56 - FB) as i64)
     }
 
     /// The natural logarithm, within 2^-12; `None` for zero or a negative value.
@@ -265,8 +288,8 @@ impl Fx {
     /// The natural logarithm, within 2^-12. Zero or a negative value reads as the smallest
     /// positive one.
     pub fn ln(self) -> Fx {
-        let product = log2_q32(self.raw().max(1)) * LN2_Q32;
-        Fx::from_raw(round_shift(product, 2 * Q32 - FB) as i64)
+        let product = log2_q56(self.raw().max(1)) * LN2_Q32;
+        Fx::from_raw(round_shift(product, Q56 + Q32 - FB) as i64)
     }
 
     /// e to this power, within 2^-12 of the result and half a raw step; `None` when it does
@@ -282,13 +305,17 @@ impl Fx {
 
     /// `self^y = exp(y ln self)`. `None` for a negative base, for zero to a negative power and
     /// when the result does not fit; zero to the power zero is one. Within 2^-12 of the result
-    /// and half a raw step for `|y| <= 256`; beyond that the error grows with `|y|`.
+    /// and half a raw step for every base and exponent: an exponent whose result neither
+    /// overflows nor rounds to zero is below 2^21.1, and the logarithm is that much finer.
     pub fn checked_pow(self, y: Fx) -> Option<Fx> {
         match (self.raw().signum(), y.raw().signum()) {
             (-1, _) | (0, -1) => None,
             (0, 0) => Some(Fx::ONE),
             (0, _) => Some(Fx::ZERO),
-            _ => exp2_q48(i128::from(y.raw()) * log2_q32(self.raw())).map(Fx::from_raw),
+            _ => {
+                let power = i128::from(y.raw()) * log2_q56(self.raw());
+                exp2_q48(power >> (FB + Q56 - 48)).map(Fx::from_raw)
+            }
         }
     }
 
@@ -309,9 +336,8 @@ impl Fx {
             return (n > 0).then_some(Fx::ZERO);
         }
         let power = Scaled::from_raw(self.raw().unsigned_abs()).powi(n.unsigned_abs());
-        let magnitude = if n < 0 { power.reciprocal() } else { power }.to_raw()?;
         let negative = self.raw() < 0 && n % 2 != 0;
-        Some(Fx::from_raw(if negative { -magnitude } else { magnitude }))
+        if n < 0 { power.reciprocal() } else { power }.to_fx(negative)
     }
 
     /// `checked_powi`, the largest value of the result's sign in place of `None`.
@@ -364,4 +390,38 @@ pub fn ew_update(mean: Fx, var: Fx, x: Fx, lambda: Fx) -> (Fx, Fx) {
     let wide = kept + take as u128 * deviation * deviation;
     let v = (wide + (1 << (2 * FB - 1))) >> (2 * FB);
     (saturate(m), saturate(v.min(i64::MAX as u128) as i128))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DetRandom;
+
+    fn assert_rises(raw: i64) {
+        let (low, high) = (log2_q56(raw), log2_q56(raw + 1));
+        assert!(low <= high, "log2 falls after raw {raw}: {low} {high}");
+    }
+
+    #[test]
+    fn log2_never_falls_between_neighbours_across_every_slot() {
+        for start in (0..63 * 64u128).map(|i| (((64 + i % 64) << (i / 64)) >> 6) as i64) {
+            (-3..=3)
+                .map(|d| start.saturating_add(d).clamp(1, i64::MAX - 1))
+                .for_each(assert_rises);
+        }
+        let mut rng = DetRandom::new(17);
+        for _ in 0..200_000 {
+            let v = rng.next_u64();
+            assert_rises(((v >> (1 + v % 63)) as i64).clamp(1, i64::MAX - 1));
+        }
+        (1..1 << 19).for_each(assert_rises);
+        assert_rises(i64::MAX - 1);
+    }
+
+    #[test]
+    fn log2_is_exact_on_every_power_of_two() {
+        for bit in 0..63 {
+            assert_eq!(log2_q56(1 << bit), (i128::from(bit) - 16) << Q56);
+        }
+    }
 }

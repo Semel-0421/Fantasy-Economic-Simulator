@@ -3,9 +3,13 @@ use fes_core::fxmath::{ew_update, isqrt, normal_cdf};
 use fes_core::{DetRandom, Fx};
 
 const ONE: f64 = 65536.0;
+/// 2^47, the first value past the range of `Fx`.
+const LIMIT: f64 = 140_737_488_355_328.0;
 /// The spec's bound for ln, log2, exp and pow.
 const BOUND: f64 = 1.0 / 4096.0;
 const STEP: f64 = 1.0 / ONE;
+/// The largest raw whose exponential fits: `ln(2^47)` is 2_135_026.4 raw steps.
+const EXP_LAST_RAW: i64 = 2_135_026;
 const SAMPLES: usize = 200_000;
 const EDGES: [i64; 9] = [
     i64::MIN,
@@ -173,9 +177,9 @@ fn ln_and_log2_of_a_non_positive_value_do_not_panic() {
     );
 }
 
-/// `|got - want| <= want * 2^-12`, plus one raw step where the result itself is only a few steps.
+/// The relative error left after the half raw step that rounding to nearest may cost.
 fn relative_excess(got: Fx, want: f64) -> f64 {
-    ((f(got) - want).abs() - STEP).max(0.0) / want
+    ((f(got) - want).abs() - 0.5 * STEP).max(0.0) / want.abs()
 }
 
 #[test]
@@ -183,7 +187,7 @@ fn exp_stays_within_the_relative_bound() {
     let mut rng = DetRandom::new(5);
     let (mut worst, mut worst_large) = (0f64, 0f64);
     for _ in 0..SAMPLES {
-        let x = Fx::from_raw(raw_between(&mut rng, -12, 32));
+        let x = Fx::from_raw(raw_between(&mut rng, -12, 33).min(EXP_LAST_RAW));
         let got = x.exp();
         worst = worst.max(relative_excess(got, f(x).exp()));
         if got.raw() >= 1 << 20 {
@@ -194,7 +198,7 @@ fn exp_stays_within_the_relative_bound() {
     assert!(worst <= BOUND, "{worst}");
     assert!(worst_large <= BOUND, "{worst_large}");
     assert_eq!(Fx::ZERO.exp(), Fx::ONE);
-    report("exp relative beyond one raw step", worst);
+    report("exp relative beyond half a raw step", worst);
     report("exp relative, results >= 16", worst_large);
 }
 
@@ -208,15 +212,26 @@ fn exp_saturates_and_never_panics() {
         let x = Fx::from_raw(raw);
         let got = x.exp();
         assert!(got >= Fx::ZERO, "exp raw {raw}");
-        if raw >= 33 * Fx::ONE_RAW {
+        if raw > EXP_LAST_RAW {
             assert_eq!((x.checked_exp(), got.raw()), (None, i64::MAX));
-        } else if raw <= 32 * Fx::ONE_RAW {
+        } else {
             assert_eq!(x.checked_exp(), Some(got));
         }
         if raw <= -12 * Fx::ONE_RAW {
             assert_eq!(got, Fx::ZERO);
         }
     }
+}
+
+#[test]
+fn exp_overflows_exactly_past_the_last_representable_result() {
+    let last = Fx::from_raw(EXP_LAST_RAW);
+    let past = Fx::from_raw(EXP_LAST_RAW + 1);
+    assert!(f(last).exp() < LIMIT && f(past).exp() > LIMIT);
+    assert_eq!(last.checked_exp(), Some(last.exp()));
+    assert!(relative_excess(last.exp(), f(last).exp()) <= BOUND);
+    assert_eq!(past.checked_exp(), None);
+    assert_eq!(past.exp().raw(), i64::MAX);
 }
 
 #[test]
@@ -275,7 +290,80 @@ fn pow_stays_within_the_relative_bound() {
         assert_eq!(x.checked_pow(y), Some(got));
     }
     assert!(worst <= BOUND, "{worst}");
-    report("pow relative beyond one raw step", worst);
+    report("pow relative beyond half a raw step", worst);
+}
+
+/// Any base of the whole range with the exponent that brings the result to a chosen power of two,
+/// from below the raw step to past the overflow; every second base lies next to one.
+#[test]
+fn pow_meets_the_bound_for_every_representable_result() {
+    let mut rng = DetRandom::new(15);
+    let (mut worst, mut worst_small, mut longest) = (0f64, 0f64, 0f64);
+    for i in 0..SAMPLES {
+        let x = Fx::from_raw(if i % 2 == 0 {
+            positive_raw(&mut rng, 63)
+        } else {
+            let away = positive_raw(&mut rng, 13);
+            Fx::ONE_RAW + if i % 4 == 1 { away } else { -away }
+        });
+        if x == Fx::ONE {
+            continue;
+        }
+        let target = f(Fx::from_raw(raw_between(&mut rng, -19, 48)));
+        let y = Fx::from_raw((target / f(x).log2() * ONE) as i64);
+        let want = f(x).powf(f(y));
+        if want > LIMIT * (1.0 + BOUND) {
+            assert_eq!(x.checked_pow(y), None, "{x:?}^{y:?}");
+        } else if want < LIMIT * (1.0 - BOUND) {
+            let got = x.checked_pow(y).expect("representable");
+            let error = relative_excess(got, want);
+            assert!(error <= BOUND, "{x:?}^{y:?}: {error}");
+            longest = longest.max(f(y).abs());
+            if want >= 1.0 {
+                worst = worst.max(error);
+            } else {
+                worst_small = worst_small.max(error);
+            }
+        }
+    }
+    assert!(longest > 1e6, "{longest}");
+    report("pow relative beyond half a raw step, results >= 1", worst);
+    report(
+        "pow relative beyond half a raw step, results < 1",
+        worst_small,
+    );
+}
+
+#[test]
+fn pow_meets_the_bound_next_to_one() {
+    for (raw, y) in [
+        (65_969, 600),
+        (65_537, 2_000_000),
+        (65_537, 2_135_000),
+        (65_535, -2_135_000),
+        (65_535, 700_000),
+    ] {
+        let x = Fx::from_raw(raw);
+        let error = relative_excess(x.pow(Fx::from_int(y)), f(x).powf(y as f64));
+        assert!(error <= BOUND, "{raw}^{y}: {error}");
+    }
+}
+
+#[test]
+fn pow_of_a_base_below_one_reaches_the_overflow_boundary() {
+    let half = Fx::from_raw(Fx::ONE_RAW / 2);
+    let last = Fx::from_raw(-47 * Fx::ONE_RAW + 1);
+    assert_eq!(
+        half.checked_pow(Fx::from_int(-46)),
+        Some(Fx::from_int(1 << 46))
+    );
+    assert_eq!(half.checked_pow(Fx::from_int(-47)), None);
+    assert!(relative_excess(half.checked_pow(last).unwrap(), 0.5f64.powf(f(last))) <= BOUND);
+    assert_eq!(
+        Fx::from_raw(1).checked_pow(Fx::from_int(-2)),
+        Some(Fx::from_int(1 << 32))
+    );
+    assert_eq!(Fx::from_raw(1).checked_pow(Fx::from_int(-3)), None);
 }
 
 #[test]
@@ -321,11 +409,11 @@ fn powi_matches_the_reference() {
         let n = (rng.next_u64() % 91) as i32 - 45;
         let want = f(x).powi(n);
         let got = x.powi(n);
-        worst = worst.max(((f(got) - want).abs() - STEP).max(0.0) / want.abs());
+        worst = worst.max(relative_excess(got, want));
         assert_eq!(x.checked_powi(n), Some(got));
     }
     assert!(worst <= BOUND, "{worst}");
-    report("powi relative beyond one raw step", worst);
+    report("powi relative beyond half a raw step", worst);
 }
 
 #[test]
@@ -345,6 +433,51 @@ fn powi_handles_the_edges_without_panic() {
 }
 
 #[test]
+fn powi_is_exactly_some_or_none_at_the_edges_of_the_range() {
+    let (min, max) = (i64::MIN, i64::MAX);
+    let half = Fx::ONE_RAW / 2;
+    let two = 2 * Fx::ONE_RAW;
+    for (raw, n, want) in [
+        // The lowest value is representable, its positive twin is not.
+        (min, 1, Some(min)),
+        (-two, 47, Some(min)),
+        (-half, -47, Some(min)),
+        (two, 47, None),
+        (half, -47, None),
+        (-two - 1, 47, None),
+        (-two, 48, None),
+        (-two, 49, None),
+        (max, 1, Some(max)),
+        (max, 2, None),
+        (min, 2, None),
+        (min, 3, None),
+        (min, -1, Some(0)),
+        (max, -1, Some(0)),
+        (min, 0, Some(Fx::ONE_RAW)),
+        (1, -2, Some(1 << 48)),
+        (1, -3, None),
+        (-1, -1, Some(-(1 << 32))),
+        (-1, -3, None),
+        (1, 2, Some(0)),
+        (0, i32::MIN, None),
+        (0, i32::MAX, Some(0)),
+        (two, i32::MAX, None),
+        (two, i32::MIN, Some(0)),
+    ] {
+        let got = Fx::from_raw(raw).checked_powi(n).map(Fx::raw);
+        assert_eq!(got, want, "raw {raw} to the {n}");
+    }
+    let mut rng = DetRandom::new(16);
+    for raw in EDGES
+        .into_iter()
+        .chain((0..SAMPLES).map(|_| any_raw(&mut rng)))
+    {
+        let x = Fx::from_raw(raw);
+        assert_eq!(x.checked_powi(1), Some(x));
+    }
+}
+
+#[test]
 fn powi_is_total_on_the_whole_range() {
     let one = Fx::ONE;
     for n in [i32::MIN, i32::MIN + 1, -1, 0, 1, i32::MAX - 1, i32::MAX] {
@@ -352,7 +485,12 @@ fn powi_is_total_on_the_whole_range() {
         assert_eq!((-one).powi(n), if n % 2 == 0 { one } else { -one });
         for raw in EDGES {
             let x = Fx::from_raw(raw);
-            assert_eq!(x.checked_powi(n).unwrap_or(x.powi(n)), x.powi(n));
+            let limit = if raw < 0 && n % 2 != 0 {
+                i64::MIN
+            } else {
+                i64::MAX
+            };
+            assert_eq!(x.powi(n), x.checked_powi(n).unwrap_or(Fx::from_raw(limit)));
         }
     }
     assert_eq!(Fx::from_raw(Fx::ONE_RAW + 1).powi(i32::MIN), Fx::ZERO);

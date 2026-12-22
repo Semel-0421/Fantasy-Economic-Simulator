@@ -77,8 +77,12 @@ pub(crate) fn change_deposit(world: &mut WorldState, nation: i32, delta: i64) {
 
 /// The one invariant of the claim columns (Plan 4c 5.1b): both have exactly the group table's
 /// length, so every state the game can save loads. Kept here after the opening assignment, at each
-/// turn's opening and end and after a section is restored, whatever the order of the sections.
+/// turn's opening and end, after each system and event dispatch, and after a section is restored,
+/// whatever the order of the sections. Writes nothing while the columns already fit.
 pub(crate) fn sync_group_claims(world: &mut WorldState) {
+    if claims_fit(world) {
+        return;
+    }
     let Some(groups) = world.try_get::<super::GroupTable>().map(|g| g.count()) else {
         return;
     };

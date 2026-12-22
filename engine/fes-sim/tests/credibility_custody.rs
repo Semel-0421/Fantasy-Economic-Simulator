@@ -25,6 +25,7 @@ use fes_sim::economy::national_credibility::{
     update_national_credibility,
 };
 use fes_sim::pipeline::System;
+use fes_sim::replay::{replay_turn, StepFile};
 use fes_sim::stats::aggregate::Scope;
 use fes_sim::stats::office::{office_table, Period, Table};
 use fes_sim::stats::visibility::EconomicActor;
@@ -365,14 +366,12 @@ fn debt_is_netted_at_its_principal() {
     let n = loans.count();
     for (l, interest) in [(n - 2, 60), (n - 1, 20)] {
         loans.interest[l] = interest;
-        loans.capital_part[l] -= interest;
     }
     assert_eq!(group_debt(sim.world(), g, lender), 240 + 180);
     let loans = sim.context_mut().world.get_mut::<LoanTable>();
     loans.add(lender, 300, 10);
     let l = loans.count() - 1;
     loans.interest[l] = 45;
-    loans.capital_part[l] -= 45;
     assert_eq!(player_debt(sim.world(), lender), 255);
     // A claim under its principal debt counts nothing; one over it counts the rest.
     let before = weeks_share(&mut sim, NATION);
@@ -718,32 +717,41 @@ fn claim_columns_follow_the_group_table_from_turn_0() {
     assert_eq!(loaded.world_hash(), sim.world_hash());
 }
 
+fn company_at_the_player(sim: &Simulation) -> FoundCompany {
+    FoundCompany {
+        headquarters: sim.world().get::<PlayerState>().node,
+        focus: GuidanceAxis::Trade as u8,
+        cost: 0,
+    }
+}
+
+/// Plays into year 2 until some group holds a custody claim.
+fn step_to_the_first_claim(sim: &mut Simulation) {
+    let held = |sim: &Simulation| {
+        let bank = sim.world().get::<BankState>();
+        bank.group_custody.iter().any(|&coins| coins > 0)
+    };
+    while !held(sim) {
+        assert!(sim.turn() < 60, "a group entrusts early in year 2");
+        sim.step().expect("step");
+    }
+    assert!(sim.turn() > 52);
+}
+
 #[test]
 fn a_previewed_company_leaves_the_claim_columns_alone() {
     // A preview restores `agents.banks` before `agents.groups`: the columns must not keep the
     // previewed group's row, or the first save with a claim (year 2) does not load.
     let mut sim = build_sample(&[]);
     sim.step().expect("step");
-    let found = FoundCompany {
-        headquarters: sim.world().get::<PlayerState>().node,
-        focus: GuidanceAxis::Trade as u8,
-        cost: 0,
-    };
+    let found = company_at_the_player(&sim);
     let (bytes, bank) = (sim.save(), sim.world().get::<BankState>().clone());
     let groups = sim.world().get::<GroupTable>().count();
     assert_eq!(sim.preview_queued(&found).error, None);
     assert_eq!(sim.world().get::<GroupTable>().count(), groups);
     assert_eq!(sim.world().get::<BankState>(), &bank, "nothing changes");
     assert_eq!(sim.save(), bytes, "nothing changes");
-    let held = |sim: &Simulation| {
-        let bank = sim.world().get::<BankState>();
-        bank.group_custody.iter().any(|&coins| coins > 0)
-    };
-    while !held(&sim) {
-        assert!(sim.turn() < 60, "a group entrusts early in year 2");
-        sim.step().expect("step");
-    }
-    assert!(sim.turn() > 52);
+    step_to_the_first_claim(&mut sim);
     let s = &sim.context().services;
     let loaded = Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save())
         .expect("a save with a claim loads after a preview");
@@ -801,6 +809,41 @@ fn restore_and_check(from: (bool, bool), to: (bool, bool), order: [usize; 2]) {
     assert_eq!(sim.world().get::<BankState>(), &bank, "{what}");
     assert_eq!(bank.group_custody.len(), groups, "{what}");
     assert_eq!(bank.group_custody_nation.len(), groups, "{what}");
+}
+
+#[test]
+fn a_claim_past_the_group_table_is_kept_and_refused() {
+    // A claim is never dropped with its row: the custody check refuses the state instead.
+    let (_, [_, fewer_groups], _, groups) = claim_state(false, false);
+    let (mut sim, ..) = claim_state(true, false);
+    let bank = sim.context_mut().world.get_mut::<BankState>();
+    bank.group_custody[groups] = 500;
+    bank.group_custody_nation[groups] = NATION as i32;
+    let before = bank.clone();
+    let world = &mut sim.context_mut().world;
+    world.load_section(&fewer_groups).expect("one section");
+    assert_eq!(sim.world().get::<GroupTable>().count(), groups);
+    assert_eq!(sim.world().get::<BankState>(), &before);
+    let s = &sim.context().services;
+    assert!(Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save()).is_err());
+}
+
+#[test]
+fn a_turn_that_adds_a_group_beside_a_claim_replays() {
+    // The claim columns follow the group table at every recorded step, not only at the turn's end.
+    let mut sim = build_sample(&[]);
+    step_to_the_first_claim(&mut sim);
+    let groups = sim.world().get::<GroupTable>().count();
+    sim.queue(Box::new(company_at_the_player(&sim)));
+    let step = StepFile::record(&mut sim).expect("record");
+    let added = step.records.iter().find(|r| {
+        r.label == "system:core.commands" && r.sections.iter().any(|s| s.key == "agents.groups")
+    });
+    assert!(added.is_some(), "the company is founded mid-turn");
+    assert!(sim.world().get::<GroupTable>().count() > groups);
+    let s = &sim.context().services;
+    let report = replay_turn(&step, &s.database, &s.map, &[]).expect("replay");
+    assert_eq!(report.first_difference(), None);
 }
 
 #[test]
@@ -1005,7 +1048,6 @@ fn set_off_covers_merchant_rows_and_interest() {
         loans.add(borrower, NATION as i32, 300, 300);
         let l = loans.count() - 1;
         loans.interest[l] = interest;
-        loans.capital_part[l] -= interest;
         overdue(&mut sim, l);
         sim.step().expect("step");
         let what = format!("merchant {merchant}, interest {interest}");

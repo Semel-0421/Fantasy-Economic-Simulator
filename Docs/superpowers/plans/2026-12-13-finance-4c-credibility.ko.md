@@ -154,7 +154,7 @@ pub ledger_hoarded: Vec<i64>   // 원장 행별; 유통 = ledger_coins − ledge
 
 > **[사용자 12-14]** 패키지 C1. 작업 1, 2와 함께 한다. 3단계는 예제를 넓히되 아무것도 돌리지 않는다. 마일스톤 M2가 병합한 트리에서 돌린 보고서가 기준선이다.
 >
-> **[기획자 12-22]** 작업 1A도 이 패키지에서, 작업 1 다음에 만든다 (실행 파일, C1).
+> **[기획자 12-22. 사용자가 12-22에 승인함]** 작업 1A도 이 패키지에서, 작업 1 다음에 만든다 (실행 파일, C1).
 
 **목표:** 이 계획이 시작하는 정확한 커밋과 그 시점의 각 국가의 화폐와 예산 상태를 알아 둔다. 기준 커밋, 기준선 실패 목록, 기준선 보고서(4c가 더하는 항목의 열은 0으로 둔다)가 기록되면 끝난다.
 
@@ -253,9 +253,9 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 ### 작업 1A: 국립은행 보관 예금에서 읽는 국가 신뢰도
 
-> **[기획자 12-22]** 패키지 C1, 작업 1 다음, 작업 2 앞(명세 8절, 1a단계). 이미 만든 4a 코드(4a D3, 보관 예금 검사)를 바꾸며, C1보다 먼저 오는 주식시장 패키지(실행 파일 12절) 위에 만든다. 그 패키지가 플레이어 회사에게 국립은행 거래 계좌(`MAIN_NATIONAL`)를 준다. 실행 파일이 이 작업을 다른 자리에 두면 그 파일을 따른다.
+> **[기획자 12-22. 사용자가 12-22에 승인함]** 패키지 C1, 작업 1 다음, 작업 2 앞(명세 8절, 1a단계). 이미 만든 4a 코드(4a D3, 보관 예금 검사)를 바꾸며, C1보다 먼저 오는 주식시장 패키지(실행 파일 12절) 위에 만든다. 그 패키지가 플레이어 회사에게 국립은행 거래 계좌(`MAIN_NATIONAL`)를 준다. 실행 파일이 이 작업을 다른 자리에 두면 그 파일을 따른다.
 >
-> **[Review 12-22]** 2026-12-22 Antigravity 검증을 반영해 고쳤다 (지적 11~13, 21~25, 32, 33번. 보고서는 `.superpowers/sdd/unified-stock-market/agy-plan-review.md`, 추적하지 않음). 바뀐 것 가운데 둘은 규칙이며 둘 다 기획자가 정했다: 빚은 센 보관 예금에서만 빼고 맡길 수 있는 돈은 전부 센다(명세 E5. 사용자가 12-22에 이어서 승인함). 현금이 모자란 집단은 모자라는 금액과 다른 규칙이 빼는 금액 가운데 큰 쪽을 뺀다(명세 E4. 사용자가 12-22에 이어서 승인함).
+> **[Review 12-22]** 2026-12-22 Antigravity 검증을 반영해 고쳤다 (지적 11~13, 21~25, 32, 33번. 보고서는 `.superpowers/sdd/unified-stock-market/agy-plan-review.md`, 추적하지 않음). 바뀐 것 가운데 둘은 규칙이며 둘 다 기획자가 정했다: 빚은 센 보관 예금에서만 빼고 맡길 수 있는 돈은 전부 센다(명세 E5. 사용자가 12-22에 이어서 승인함). 현금이 모자란 집단은 모자라는 금액과 다른 규칙이 빼는 금액 가운데 큰 쪽을 뺀다(명세 E4. 사용자가 12-22에 이어서 승인함). 이 작업에서 기획자가 정한 나머지 항목도 사용자가 그날 승인했으며 아래에 **[승인 12-22]**로 표시했다.
 
 **목표:** 민간의 집단 행위자가 자기 국립은행에 주화를 맡기게 하고, 맡긴 것에서 그 국가의 신뢰도를 읽는다. NPC 집단이 해마다 정한 보관 비중 쪽으로 보관 예금을 옮기고, 매주의 맡긴 몫을 국립은행에 진 빚을 빼고 플레이어를 상한으로 묶어 세며, 그 연평균이 국가 신뢰도가 되고, 그 수치가 국채 가산 금리를 낮추면 끝난다.
 
@@ -276,7 +276,7 @@ pub fn loss_rate(written_off: i64, average_principal: i64) -> i64;      // writt
 pub fn custody_share(best_rate: i64, loss_rate: i64, full_yield: i64) -> i64; // E3: net = (best_rate − loss_rate)를 0..=full_yield로 자른다; (full_yield − net) × 1000 / full_yield
 pub fn custody_target(share: i64, placeable: i64) -> i64;                // E4: share × placeable / 1000
 pub fn custody_move(custody: i64, target: i64, placing: i64, short: i64, behind: bool, flight: i64) -> i64;
-//   E4; > 0은 넣기, < 0은 빼기. 연체 중이면 out = custody × flight / 1000, 보관 예금이 남아 있는 동안 최소 1 [기획자];
+//   E4; > 0은 넣기, < 0은 빼기. 연체 중이면 out = custody × flight / 1000, 보관 예금이 남아 있는 동안 최소 1 [승인 12-22];
 //   아니면 (custody − target).max(0). short > 0이면 out = max(out, min(short, custody)) [승인 12-22]. out > 0 → −out;
 //   아니고 short > 0이면 0 (현금이 모자란 집단은 넣지 않는다); 그 밖에는 min(target − custody, placing)
 pub fn counted(custody: i64, placeable: i64, debt: i64) -> (i64, i64);   // E5: ((custody − debt).max(0), placeable); 맡길 수 있는 돈은 전부 센다
@@ -289,22 +289,22 @@ pub fn move_custody(world: &mut WorldState, config: &SimulationConfig, placing: 
 //   E2, E4, 매주, 맡길 수 있거나 청구권이 있는 모든 집단에 대해; `placing`은 옮기기 전에 `depositors`가 준 것(거기 없는 집단은 0); 집단마다 넣은 금액을 집단 번호 순으로 돌려준다
 pub fn count_entrusted(world: &mut WorldState, config: &SimulationConfig);   // E5, E6, 매주 옮긴 뒤: 국가별 맡긴 몫과 명세 6절의 합계
 pub fn update_national_credibility(world: &mut WorldState, config: &SimulationConfig);   // E5, E3, E8: `update_credibility` 바로 다음의 D0 단계
-pub fn group_debt(world: &WorldState, group: usize, nation: i32) -> i64;   // E5 [기획자]: `LenderId::national(nation)`이 그 집단의 시설과 상인 행에 빌려준 `NpcLoanTable` 행의 Σ (balance − interest)
+pub fn group_debt(world: &WorldState, group: usize, nation: i32) -> i64;   // E5 [승인 12-22]: `LenderId::national(nation)`이 그 집단의 시설과 상인 행에 빌려준 `NpcLoanTable` 행의 Σ (balance − interest)
 pub fn player_debt(world: &WorldState, nation: i32) -> i64;               // 그 국립은행이 빌려준 `LoanTable` 행의 Σ (balance − interest)
 // tests/common/banks.rs (이미 있음; 지금은 national_custody == player_deposit를 단언한다)
 pub fn assert_full_reserve(sim: &Simulation, what: &str);     // 이제 국가별: national_custody == player_deposit + 그곳에 둔 집단 청구권의 합
 ```
 
-- 청구권(E2, 명세 9절): `BankState`가 집단 번호별로 `group_custody: Vec<i64>`와 `group_custody_nation: Vec<i32>`(청구권이 없으면 −1)를 얻고, 섹션 버전 7로 저장한다. 버전 6 이하의 저장은 집단 청구권 없이 읽는다: 두 열을 집단 표의 길이만큼 0과 −1로 채운다. 어떤 보관 예금도 없는 상태는 지금 쓰는 버전을 그대로 쓴다. 보관 예금 열은 `version >= 6`일 때 쓰고(지금은 `== 6`, `banks.rs:196`) 청구권 열은 버전 7에서 쓴다. 이 열은 집단 표의 길이를 따르며, 나중에 생긴 집단은 청구권 없이 시작한다. `validate_custody`가 거부하는 것: 음수인 청구권이나 음수인 `player_deposit`; 길이가 집단 표와 다른 청구권 열; 0보다 큰 청구권의 국가가 국가 번호가 아닌 것, 0인 청구권의 국가가 −1이 아닌 것; 보관 예금이 `player_deposit`에 그곳 집단 청구권을 더한 값과 다른 국가 **[Review 12-22]**. `stats/bond_evidence.rs:244-248`은 한 국가에 둔 집단 청구권을 그 국가의 두 수치 DEPOSITS와 CUSTODY에 모두 더한다. 그래서 둘은 지금처럼 같다 **[기획자]**.
-- 누가 맡길 수 있나(E2): `group_buys`가 참이고 종류가 `KIND_STATE_ENTERPRISE`, `KIND_POSTAL_BANK`, `KIND_TRADE_BANK`가 아닌 집단. 그 국가는 `depositors`가 주는 국가(자기 노드의 `node_float`)다. **[기획자]** 청구권이 다른 국가에 있는 집단은 그 주에 청구권 전부를 빼고, 그것이 빌 때까지 어디에도 넣지 않는다. 청구권이 있는데 더는 맡길 수 없게 된 집단(신규 거래가 막혔거나 종류가 바뀜)은 그 주에 청구권 전부를 뺀다 **[기획자]**.
-- 매주 옮기기는 `npc_deposits`의 맨 앞에서, 52주 정기예금이 없는 설정에서의 이른 반환(`term.rs:640`)보다 먼저 한다: 먼저 `depositors`, 다음 `move_custody`, 다음 `count_entrusted`. 그 뒤에야, 52주 정기예금이 있는 곳에서, 각 예치자의 정기예금은 자기 금액에서 넣은 만큼을 뺀 것이다. `move_custody`는 `depositors`가 준 집단만이 아니라 맡길 수 있거나 청구권이 있는 모든 집단을 돈다. `depositors`는 남는 돈이 없는 집단을 빼는데, 그런 집단도 보관 예금을 빼야 할 수 있다. 거기 없는 집단의 placing은 0이다 **[Review 12-22]**. 집단마다: placing = `depositors`가 준 그 금액; 남는 돈 = (현금 − `bond_group_keep_times` × 시작 현금).max(0); short = (보유 기준 − 현금).max(0); 맡길 수 있는 돈 = 청구권 + 그 국가의 두 은행에 둔 `TermDeposits::held` + 남는 돈; 목표 = `custody_target(custody_share, placeable)`, 연체 중에는 0; 연체 = 지난주의 `Credibility::behind_now`, 작업 2A의 여력이 읽는 것과 같다. 옮길 때마다 `Account::Group(g)`와 `Account::NationalCustody(nation)` 사이의 장부 이체이며, 이체 종류는 플레이어의 보관 예금 입금·출금의 것을 쓴다. 집단이 뺀 주화는 `depositors`가 돈 뒤에 현금으로 들어오므로 다음 주부터 넣는다 **[기획자]**.
+- 청구권(E2, 명세 9절): `BankState`가 집단 번호별로 `group_custody: Vec<i64>`와 `group_custody_nation: Vec<i32>`(청구권이 없으면 −1)를 얻고, 섹션 버전 7로 저장한다. 버전 6 이하의 저장은 집단 청구권 없이 읽는다: 두 열을 집단 표의 길이만큼 0과 −1로 채운다. 어떤 보관 예금도 없는 상태는 지금 쓰는 버전을 그대로 쓴다. 보관 예금 열은 `version >= 6`일 때 쓰고(지금은 `== 6`, `banks.rs:196`) 청구권 열은 버전 7에서 쓴다. 이 열은 집단 표의 길이를 따르며, 나중에 생긴 집단은 청구권 없이 시작한다. `validate_custody`가 거부하는 것: 음수인 청구권이나 음수인 `player_deposit`; 길이가 집단 표와 다른 청구권 열; 0보다 큰 청구권의 국가가 국가 번호가 아닌 것, 0인 청구권의 국가가 −1이 아닌 것; 보관 예금이 `player_deposit`에 그곳 집단 청구권을 더한 값과 다른 국가 **[Review 12-22]**. `stats/bond_evidence.rs:244-248`은 한 국가에 둔 집단 청구권을 그 국가의 두 수치 DEPOSITS와 CUSTODY에 모두 더한다. 그래서 둘은 지금처럼 같다 **[승인 12-22]**.
+- 누가 맡길 수 있나(E2): `group_buys`가 참이고 종류가 `KIND_STATE_ENTERPRISE`, `KIND_POSTAL_BANK`, `KIND_TRADE_BANK`가 아닌 집단. 그 국가는 `depositors`가 주는 국가(자기 노드의 `node_float`)다. **[승인 12-22]** 청구권이 다른 국가에 있는 집단은 그 주에 청구권 전부를 빼고, 그것이 빌 때까지 어디에도 넣지 않는다. 청구권이 있는데 더는 맡길 수 없게 된 집단(신규 거래가 막혔거나 종류가 바뀜)은 그 주에 청구권 전부를 뺀다 **[승인 12-22]**.
+- 매주 옮기기는 `npc_deposits`의 맨 앞에서, 52주 정기예금이 없는 설정에서의 이른 반환(`term.rs:640`)보다 먼저 한다: 먼저 `depositors`, 다음 `move_custody`, 다음 `count_entrusted`. 그 뒤에야, 52주 정기예금이 있는 곳에서, 각 예치자의 정기예금은 자기 금액에서 넣은 만큼을 뺀 것이다. `move_custody`는 `depositors`가 준 집단만이 아니라 맡길 수 있거나 청구권이 있는 모든 집단을 돈다. `depositors`는 남는 돈이 없는 집단을 빼는데, 그런 집단도 보관 예금을 빼야 할 수 있다. 거기 없는 집단의 placing은 0이다 **[Review 12-22]**. 집단마다: placing = `depositors`가 준 그 금액; 남는 돈 = (현금 − `bond_group_keep_times` × 시작 현금).max(0); short = (보유 기준 − 현금).max(0); 맡길 수 있는 돈 = 청구권 + 그 국가의 두 은행에 둔 `TermDeposits::held` + 남는 돈; 목표 = `custody_target(custody_share, placeable)`, 연체 중에는 0; 연체 = 지난주의 `Credibility::behind_now`, 작업 2A의 여력이 읽는 것과 같다. 옮길 때마다 `Account::Group(g)`와 `Account::NationalCustody(nation)` 사이의 장부 이체이며, 이체 종류는 플레이어의 보관 예금 입금·출금의 것을 쓴다. 집단이 뺀 주화는 `depositors`가 돈 뒤에 현금으로 들어오므로 다음 주부터 넣는다 **[승인 12-22]**.
 - 집계(E5, E6): 국가마다 맡길 수 있는 집단에 대해 `counted(청구권, 맡길 수 있는 돈, group_debt(..))`; 플레이어 회사는 `player_part(player_deposit, player_debt(..), cap)`을 두 합계에 더하며, cap = 그 국가의 맡길 수 있는 집단 가운데 가장 큰 맡길 수 있는 돈, 없으면 0. 그 주의 `entrusted_share`를 `entrusted_sum`에 더하고 `entrusted_weeks`를 1 올린다.
 - 손실(E3): `lose`는 손실 처리한 원금을 그 국가의 `term_written_off`에 더하고, `count_entrusted`는 그 국가 두 은행에 있는 원금을 `term_principal_sum`에 더한다. 그래서 그해 평균 원금은 `yearly_average(term_principal_sum, entrusted_weeks)`다.
-- 새해(E8): `update_national_credibility`는 `national = yearly_average(entrusted_sum, entrusted_weeks)`로 두고, 이어서 `custody_share = custody_share(best, loss_rate(..), full_yield)`로 둔다. best = `advertised_rate(best_bank(nation, 52), 52)`에 `mul_int(1000)`을 한 정수 천분율. 반올림이다: 내림하면 공시 40‰가 39로 읽혀 비중이 500이 아니라 512가 된다 **[Review 12-22]**. 이때 쓴 순수익률과 손실률은 `last_net_yield`와 `last_loss_rate`에 남긴다. 그다음 그해 합계를 지운다. 국가 신뢰도는 0에서 시작한다(E5). **[기획자]** 첫해의 보관 비중은 0이다: 아직 잰 것이 없다.
+- 새해(E8): `update_national_credibility`는 `national = yearly_average(entrusted_sum, entrusted_weeks)`로 두고, 이어서 `custody_share = custody_share(best, loss_rate(..), full_yield)`로 둔다. best = `advertised_rate(best_bank(nation, 52), 52)`에 `mul_int(1000)`을 한 정수 천분율. 반올림이다: 내림하면 공시 40‰가 39로 읽혀 비중이 500이 아니라 512가 된다 **[Review 12-22]**. 이때 쓴 순수익률과 손실률은 `last_net_yield`와 `last_loss_rate`에 남긴다. 그다음 그해 합계를 지운다. 국가 신뢰도는 0에서 시작한다(E5). **[승인 12-22]** 첫해의 보관 비중은 0이다: 아직 잰 것이 없다.
 - 가산 금리(E7): `service_bond`는 국채 행에 `weekly_spread(face, relieved_spread(bond_spread(fiscal, ..), national, ..))`를 더한다. 국가 신뢰도가 0이면 작업 1의 값과 같다.
 - `Credibility`는 국가별로 `national`, `custody_share`, `entrusted_sum`, `entrusted_weeks`, `term_written_off`, `term_principal_sum`, `last_net_yield`, `last_loss_rate`, 그리고 명세 6절이 보여 주는 주별 합계(센 집단 보관 예금, 센 플레이어 보관 예금, 센 맡길 수 있는 돈, 상한으로 잘린 플레이어 보관 예금, 뺀 빚, 연체 주 수)와 그 지난해 값을 얻는다. 섹션 버전은 1 그대로다(작업 6).
 - 설정 로더는 `custody.full_yield_permille`이 1 미만, `custody.flight_permille`이 1–1000 밖, `custody.spread_relief_permille`이 0–1000 밖이면 거부한다. 경감이 음수이면 가산 금리가 올라가 E7에 어긋난다 **[Review 12-22]**.
-- 상계 (E8a) **[기획자]**: `service_npc_into`(`bank_npc.rs:163-206`)에서 `LenderId::national(nation)`이 빌려준 행이 `loan_grace_weeks`를 넘겼을 때, 화물이나 시설을 압류하기 전에 한다. g를 빌린 시설이나 상인 행의 집단이라 하면, `g >= 0`이고 `group_custody_nation[g] == nation`일 때 take = min(`group_custody[g]`, 갚을 잔액). `take`가 `Account::NationalCustody(nation)`에서 `Account::BankReserve(nation)`으로 `TransferKind::CollateralSeizure`로 옮겨진다. 청구권이 그만큼 줄고 0이 되면 그 국가는 −1로 돌아간다. 대출은 그 주의 상환처럼 줄인다: `repaid.add(world, nation, take)`와 `reduce_loan::<NpcLoanTable>(world, config, l, take)`. 이자와 원금은 다른 상환과 같이 `owed(l).part`로 나뉜다. 다 갚은 행은 `remove_row_swap_back`으로 지우고 아무것도 압류하지 않는다. 잔액이 남을 때만 지금의 압류가 이어진다. 민간 대부자의 대출은 청구권을 가져가지 않고, 다른 국가에 둔 청구권도 가져가지 않는다 **[Review 12-22]**.
+- 상계 (E8a) **[승인 12-22]**: `service_npc_into`(`bank_npc.rs:163-206`)에서 `LenderId::national(nation)`이 빌려준 행이 `loan_grace_weeks`를 넘겼을 때, 화물이나 시설을 압류하기 전에 한다. g를 빌린 시설이나 상인 행의 집단이라 하면, `g >= 0`이고 `group_custody_nation[g] == nation`일 때 take = min(`group_custody[g]`, 갚을 잔액). `take`가 `Account::NationalCustody(nation)`에서 `Account::BankReserve(nation)`으로 `TransferKind::CollateralSeizure`로 옮겨진다. 청구권이 그만큼 줄고 0이 되면 그 국가는 −1로 돌아간다. 대출은 그 주의 상환처럼 줄인다: `repaid.add(world, nation, take)`와 `reduce_loan::<NpcLoanTable>(world, config, l, take)`. 이자와 원금은 다른 상환과 같이 `owed(l).part`로 나뉜다. 다 갚은 행은 `remove_row_swap_back`으로 지우고 아무것도 압류하지 않는다. 잔액이 남을 때만 지금의 압류가 이어진다. 민간 대부자의 대출은 청구권을 가져가지 않고, 다른 국가에 둔 청구권도 가져가지 않는다 **[Review 12-22]**.
 - 여기서 고쳐 쓰고 보고서에 적는 4a 테스트: `custody_coins_equal_deposit_every_turn`(청구권의 합), `a_save_whose_custody_is_not_the_deposit_is_refused`(청구권과 다름), `state_spending_cannot_touch_custody`(집단의 청구권도). `tests/common/banks.rs`의 `assert_full_reserve`도 함께 바뀐다(위의 헬퍼). 그래서 그것을 부르는 모든 테스트가 청구권까지 검사하며, 헬퍼를 따로 더하지 않는다 **[Review 12-22]**.
 
 - [ ] **1단계: 실패하는 순수 테스트를 쓴다** (`tests/credibility_math.rs`)

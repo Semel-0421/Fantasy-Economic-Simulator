@@ -14,7 +14,7 @@ Date: 2026-12-21. On 2026-12-22 the K1 audit was checked against the two reports
 
 **Base:** `claude/plan4a-impl` at `03e9d9ca` (lanes A and B joined). Every path below is under `engine/fes-sim/` unless it starts with another folder. Line numbers were read at the base.
 
-**Marks:** **[Planner]** is a choice of this plan where the spec is silent; the user may correct it. **[For the user]** needs the user's yes before it is built.
+**Marks:** **[Planner]** is a choice of this plan where the spec is silent; the user may correct it; on 2026-12-22 the user approved every one of them as written ("나머지 기획자 항목도 승인"). **[For the user]** needs the user's yes before it is built.
 
 ## Global Constraints
 
@@ -597,7 +597,7 @@ A test here that takes more than 10 minutes alone is listed in `[profile.long]` 
 
 ## Planner's choices, reviewed 2026-12-22
 
-Each was checked against the design, earlier decisions, the reports and the code. Five were settled without the user; the user settled items 4 and 6 on 2026-12-22.
+Each was checked against the design, earlier decisions, the reports and the code. Five were settled without the user; the user settled items 4 and 6 on 2026-12-22. Later that day, after the review, the user approved the rest as written, item 8 included.
 
 1. **Settled (P5, 4a E2).** A stock burst brings the credit crunch to every nation of the continent. P5 says the crunch is "for the continent's market", and E2 says it "still follows a stock burst", without a condition; the debt-share test belonged to the venture exchange, which is gone.
 2. **Settled, and changed (M2 with 3.2, T1).** The market's value is the sum over its nations of today's values (what households hold), not every share outstanding. See Task 2. The first draft of this plan read M2 the other way.

@@ -232,7 +232,7 @@ impl DetailedJob<'_> {
         }
         let cell = self.find_cell(node, good);
         let here = if cell >= 0 {
-            self.earn(a, node, self.sale_unit_price(a, node, cell))
+            self.earn(a, node, self.plain_unit_price(a, node, cell))
         } else {
             0
         };

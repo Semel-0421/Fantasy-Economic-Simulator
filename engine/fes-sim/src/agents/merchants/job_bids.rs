@@ -312,9 +312,15 @@ impl DetailedJob<'_> {
             let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search, memo) else {
                 continue;
             };
+            let lacked = if unit.sell == there {
+                self.units_worth_there(a, to, to_cell, there, i64::MAX)
+            } else {
+                i64::MAX
+            };
             let units = offer
                 .fit
-                .min((search.budget - unit.base_fee) / unit.unit_cost);
+                .min((search.budget - unit.base_fee) / unit.unit_cost)
+                .min(lacked);
             if units <= 0 {
                 continue;
             }

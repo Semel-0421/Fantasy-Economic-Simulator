@@ -95,17 +95,14 @@ impl DetailedJob<'_> {
                 .iter()
                 .find(|&&(at, _)| at == c)
                 .map_or(0, |&(_, n)| n);
-            let left = if self.consign_value(a, node, cell) > self.offer_at(cell) {
-                (qty - home).min(self.x.consign.units(c) - ahead).max(0)
-            } else {
-                0
-            };
+            let left = self.consign_units(a, node, cell, qty - home, ahead);
             value += self.x.consign.value(c, ahead, left);
             match consigned.iter_mut().find(|(at, _)| *at == c) {
                 Some((_, n)) => *n += left,
                 None => consigned.push((c, left)),
             }
-            let offered = self.wholesale_value(cell, home, qty - home - left, dealer_cash);
+            let rest = (home, qty - home - left);
+            let offered = self.dealer_value(cell, rest, dealer_cash, ahead + left);
             dealer_cash -= offered;
             value += offered;
         }
@@ -264,6 +261,10 @@ impl DetailedJob<'_> {
         }
         self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
         self.x.consign.take(c, units);
+        // The dealer no longer bids for the units the facilities find on the shelf.
+        if let Some(bids) = self.x.wholesale_bids.get_mut(&c) {
+            bids.yield_facility(units);
+        }
         self.x.node_values.invalidate_stop(c);
         let cost = self.s.load_cost[a] * units / *carried;
         self.s.load_cost[a] -= cost;
@@ -379,7 +380,10 @@ impl DetailedJob<'_> {
         let buyer = Account::Group(dealer);
         self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
         if let Some(bids) = self.x.wholesale_bids.get_mut(&c) {
+            // Units the dealer takes for the facilities are no longer lacked on the shelf.
+            let for_facilities = bids.facility_part(units);
             bids.record_fill(units);
+            self.x.consign.take(c, for_facilities);
             self.x.node_values.invalidate_stop(c);
         } else if let Some(room) = self.x.resale_room.get_mut(&c) {
             *room -= units as i32;

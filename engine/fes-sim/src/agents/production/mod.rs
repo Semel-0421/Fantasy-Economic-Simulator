@@ -389,9 +389,8 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
     let mut metal = open_metal_week(&mut ctx.world, &ctx.services, &metal_allowance);
-    let w = &mut ctx.world;
+    let (w, nodes) = (&mut ctx.world, ctx.services.get::<NodeTable>());
     let take = w.probe().timer();
-    let nodes = ctx.services.get::<NodeTable>();
     let mut taken = TakenColumns::take(w, nodes);
     let mut week = Week::new(taken.cash.len());
     let rates = &w.get::<CurrencyState>().exchange_rate;

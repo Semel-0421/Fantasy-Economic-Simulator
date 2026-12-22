@@ -110,6 +110,8 @@ pub(crate) struct WholesaleBids {
     room: i32,
     bands: Vec<WholesaleBand>,
     filled: i64,
+    /// Cumulative units at which the facilities' bands begin (`with_facility_lacks`).
+    facility_from: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,8 +260,10 @@ impl WholesaleBids {
             room: 0,
             bands: Vec::new(),
             filled: 0,
+            facility_from: i64::MAX,
         });
         let end = bids.bands.last().map_or(0, |band| band.end);
+        bids.facility_from = end;
         let capacity = i64::from(markets.consign_room(cell));
         let own_shelf = (0..groups.count())
             .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
@@ -290,6 +294,26 @@ impl WholesaleBids {
 
     pub(crate) fn record_fill(&mut self, units: i64) {
         self.filled += units;
+    }
+
+    /// How many of the next `units` filled fall in the facilities' bands.
+    pub(crate) fn facility_part(&self, units: i64) -> i64 {
+        let from = self.facility_from.max(self.filled);
+        (self.filled.saturating_add(units) - from).clamp(0, units)
+    }
+
+    /// The facilities got `units` another way (consigned on the shelf for them), so the dealer
+    /// bids for that many fewer: they come off its open facility bands, dearest first.
+    pub(crate) fn yield_facility(&mut self, mut units: i64) {
+        let start = self.facility_from.max(self.filled);
+        let (mut prev, mut shift) = (start, 0);
+        for band in self.bands.iter_mut().filter(|band| band.end > start) {
+            let take = units.min(band.end - prev);
+            units -= take;
+            shift += take;
+            prev = band.end;
+            band.end -= shift;
+        }
     }
 
     pub(crate) fn quote(&self, units: i64, cash: i64) -> WholesaleFill {
@@ -384,6 +408,7 @@ impl<'a> WholesaleProjection<'a> {
             },
             bands,
             filled: 0,
+            facility_from: i64::MAX,
         }
     }
 
@@ -576,31 +601,77 @@ mod wholesale_tests {
                 "no more units than the facilities lack"
             );
             assert!(end <= capacity.max(start), "within the shelf room");
-            // Each band is below the cap of the lack it serves.
-            let mut served = start;
-            let mut bands = bands.iter();
-            for lack in &lacks {
-                let units = lack.units.min(capacity - served);
-                if units <= 0 {
-                    break;
-                }
-                let bid = marginal_bid(
-                    WholesaleMargin {
-                        revenue: TaxAmount::from_coins(lack.cap),
-                        operating_costs: TaxAmount::from_raw(storage),
-                        rate_permille: rate,
-                    },
-                    lack.cap,
-                    1,
-                    &[],
-                );
-                if bid <= 0 {
-                    continue;
-                }
-                served += units;
-                let band = bands.next().expect("a band per paying lack");
-                assert!(band.price <= lack.cap && band.end == served);
+            assert_bands_serve(&bands, &lacks, (start, capacity), (storage, rate));
+        }
+    }
+
+    /// Each band is below the cap of the lack it serves and ends where that lack is covered.
+    fn assert_bands_serve(
+        bands: &[WholesaleBand],
+        lacks: &[crate::agents::production::job::FacilityLack],
+        (mut served, capacity): (i64, i64),
+        (storage, rate): (i128, i32),
+    ) {
+        let mut bands = bands.iter();
+        for lack in lacks {
+            let units = lack.units.min(capacity - served);
+            if units <= 0 {
+                break;
             }
+            let margin = WholesaleMargin {
+                revenue: TaxAmount::from_coins(lack.cap),
+                operating_costs: TaxAmount::from_raw(storage),
+                rate_permille: rate,
+            };
+            if marginal_bid(margin, lack.cap, 1, &[]) <= 0 {
+                continue;
+            }
+            served += units;
+            let band = bands.next().expect("a band per paying lack");
+            assert!(band.price <= lack.cap && band.end == served);
+        }
+    }
+
+    #[test]
+    fn units_consigned_for_facilities_come_off_the_dealers_facility_bands() {
+        let band = |end, price| WholesaleBand { end, price };
+        let mut bids = WholesaleBids {
+            dealer: 0,
+            room: 0,
+            bands: vec![band(10, 20), band(40, 9), band(60, 5)],
+            filled: 0,
+            facility_from: 10,
+        };
+        // Households' units are not the facilities'.
+        assert_eq!(bids.facility_part(10), 0);
+        assert_eq!(bids.facility_part(25), 15);
+        bids.yield_facility(35);
+        // 30 at 9 and 5 at 5 are gone: 15 units at 5 stay after the households' 10.
+        assert_eq!(bids.proceeds(0, 100, 10_000), 10 * 20 + 15 * 5);
+        bids.record_fill(12);
+        assert_eq!(bids.facility_part(100), 100);
+        bids.yield_facility(100);
+        assert_eq!(bids.proceeds(0, 100, 10_000), 0);
+        let mut rng = fes_core::DetRandom::new(3);
+        for _ in 0..500 {
+            let households = i64::from(rng.next_int(30));
+            let lacked = i64::from(rng.next_int(200));
+            let mut bids = WholesaleBids {
+                dealer: 0,
+                room: 0,
+                bands: vec![band(households, 9), band(households + lacked, 4)],
+                filled: 0,
+                facility_from: households,
+            };
+            // Consigned units and units the dealer takes for the facilities stay within the lack.
+            let consigned = i64::from(rng.next_int(250));
+            bids.yield_facility(consigned);
+            let fill = bids.quote_after(0, i64::MAX, i64::MAX);
+            let first = fill.units;
+            bids.record_fill(first);
+            let second = bids.quote_after(0, i64::MAX, i64::MAX).units;
+            let to_dealer = first + second - households;
+            assert_eq!(to_dealer, (lacked - consigned).max(0));
         }
     }
 

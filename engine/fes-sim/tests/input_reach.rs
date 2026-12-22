@@ -119,8 +119,7 @@ fn run_with_lots(
     let p = job_params();
     let (mut produced, mut wage, mut input_cost, mut cash) =
         (vec![0; 5], vec![0; 2], vec![0; 2], vec![10_000, 0]);
-    let mut haul = vec![0];
-    let (mut wholesaler_cash, mut left) = (vec![1_000_000], vec![0]);
+    let (mut wholesaler_cash, mut left, mut haul) = (vec![1_000_000], vec![0], vec![0]);
     let mut markets = stocked_market([own_a, own_b, city_b, 0, city_a], lots);
     let mut journal = Journal::default();
     let mut store = InputStore::default();

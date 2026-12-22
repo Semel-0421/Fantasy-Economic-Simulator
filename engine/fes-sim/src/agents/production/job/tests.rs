@@ -540,8 +540,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     if case.aid_stock > 0 {
         assert!(markets.consign_owned(2, Account::Households(0), case.aid_stock));
     }
-    let mut cash = vec![case.cash; n];
-    let mut wallet = vec![case.wallet];
+    let (mut cash, mut wallet) = (vec![case.cash; n], vec![case.wallet]);
     let key = case.key as usize;
     let [mut runs, mut aided, mut lined] = [0; 3].map(|_| vec![0; key + 1]);
     let mut job = ProductionJob {

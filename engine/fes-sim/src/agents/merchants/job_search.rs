@@ -360,17 +360,24 @@ impl DetailedJob<'_> {
             return;
         }
         let stop = self.stop_value(memo, a, to, to_cell);
-        let mut direct = stop.sale;
+        let (mut direct, mut plain_cap) = (stop.sale, i64::MAX);
         if self.r.rumors && !search.memory.knows(to) && self.p.core_strength[u(to)] == 0 {
             let base = i64::from(self.p.good_base_price[u(offer.good)]);
-            direct = direct.min(Fx::round_shift(base.wrapping_mul(search.index_raw)));
+            plain_cap = Fx::round_shift(base.wrapping_mul(search.index_raw));
+            direct = direct.min(plain_cap);
         }
         let there = self.earn(a, to, direct.max(stop.bid));
         let there = if stop.pays { there } else { 0 };
         let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search, memo) else {
             return;
         };
-        let affordable = (search.budget - unit.base_fee) / unit.unit_cost;
+        // A load valued by what facilities lack is no larger than the lack.
+        let lacked = if unit.sell == there {
+            self.units_worth_there(a, to, to_cell, there, plain_cap)
+        } else {
+            i64::MAX
+        };
+        let affordable = ((search.budget - unit.base_fee) / unit.unit_cost).min(lacked);
         let quantity = offer.cap.min(affordable);
         if quantity <= 0 {
             return;
@@ -672,7 +679,7 @@ impl DetailedJob<'_> {
             }
             let cell = self.find_cell(next, good);
             let here = if cell >= 0 {
-                self.earn(a, next, self.sale_unit_price(a, next, cell))
+                self.earn(a, next, self.plain_unit_price(a, next, cell))
             } else {
                 0
             };
@@ -708,7 +715,7 @@ impl DetailedJob<'_> {
     ) -> i64 {
         let sells = cell >= 0
             && (reach.licensed || !self.needs_license(node, good))
-            && self.traders_pay(a, node, cell, i64::from(self.p.price[u(cell)]));
+            && self.buyers_pay(a, node, cell, i64::from(self.p.price[u(cell)]));
         if sells {
             worth
         } else {

@@ -2,18 +2,21 @@
 //! one market, a facility short of grain in the next one with only its own demand for it and no
 //! dealer that can buy. A merchant carries the grain, consigns it on the shelf under its title
 //! (lead's answer 1), and the facility buys it there in its weekly run, paying the merchant;
-//! coins stay conserved and no grain is made on the way.
+//! coins stay conserved and no grain is made on the way. The merchant never loads or leaves more
+//! than the facilities lack, with or without a dealer at the facilities' market, and adds nothing
+//! to stock that already lies there unsold.
 use crate::common;
 
 use common::{build_sample, continent_money};
 use fes_core::{GoodId, QualityGrade};
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use fes_sim::agents::groups::{KIND_COMPANY, KIND_WHOLESALER};
+use fes_sim::agents::production::demand::FacilityDemand;
 use fes_sim::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, InputStore,
 };
 use fes_sim::economy::{CurrencyState, MarketStore};
-use fes_sim::stats::Account;
+use fes_sim::stats::{Account, GoodsRecord};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::Simulation;
 
@@ -21,11 +24,64 @@ const PLENTY: i64 = 1_000_000;
 const MODE_MANUAL: u8 = 0;
 const MERCHANT_HOLDER_BASE: i32 = 2 << 28;
 
+/// What a scene differs in.
+#[derive(Clone, Copy)]
+struct Setup {
+    /// The cash of every grain-using facility.
+    facility_cash: i64,
+    /// A funded dealer at the facilities' market.
+    dealer_there: bool,
+    /// Mid grain lying unsold at the facilities' market under another merchant's title.
+    unsold_there: i32,
+    /// The merchant starts at the facilities' market with this much Mid grain aboard.
+    aboard_there: i32,
+}
+
+const PAYING: Setup = Setup {
+    facility_cash: PLENTY,
+    dealer_there: false,
+    unsold_there: 0,
+    aboard_there: 0,
+};
+
+/// Grain units of one turn.
+#[derive(Clone, Copy, Debug, Default)]
+struct Turn {
+    /// The merchant bought.
+    bought: i64,
+    /// Facilities bought from the merchant.
+    used: i64,
+    /// The merchant sold to anyone else.
+    sold: i64,
+    /// The merchant left on the shelf of the facilities' market.
+    consigned: i64,
+    /// The facilities lacked at their market when the merchants weighed the week.
+    lacked: i64,
+    /// The merchant sold to the dealer of the facilities' market.
+    to_dealer: i64,
+}
+
+impl Turn {
+    fn count(&mut self, g: &GoodsRecord, merchant: Account, dealer: Option<Account>) {
+        if g.buyer == merchant {
+            self.bought += g.qty;
+        }
+        if g.seller != merchant {
+            return;
+        }
+        if matches!(g.buyer, Account::Facility(_)) {
+            self.used += g.qty;
+        } else {
+            self.sold += g.qty;
+            self.to_dealer += i64::from(Some(g.buyer) == dealer) * g.qty;
+        }
+    }
+}
+
 struct Scene {
     sim: Simulation,
     /// Grain, every grade.
     grain: [i32; QualityGrade::COUNT],
-    facility: usize,
     a: usize,
     here: i32,
     there: i32,
@@ -41,6 +97,24 @@ fn grain_ids(sim: &Simulation) -> [i32; QualityGrade::COUNT] {
     std::array::from_fn(|g| base + g as i32)
 }
 
+/// `node` and the markets above it: where a facility at `node` may buy.
+fn reach_of(nodes: &NodeTable, node: i32) -> Vec<i32> {
+    let mut up = vec![node];
+    let mut n = nodes.parent[node as usize];
+    while n >= 0 {
+        up.push(n);
+        n = nodes.parent[n as usize];
+    }
+    up
+}
+
+/// Takes every lot off `cell`'s shelf.
+fn empty_cell(markets: &mut MarketStore, cell: usize) {
+    for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
+        markets.withdraw_owned(cell, lot.owner, lot.units);
+    }
+}
+
 /// Per continent, money less coin supply: the coins the staging handed out, which play must keep.
 fn coin_gap(sim: &Simulation) -> Vec<i64> {
     let supply = &sim.world().get::<CurrencyState>().coin_supply;
@@ -51,8 +125,13 @@ fn coin_gap(sim: &Simulation) -> Vec<i64> {
 impl Scene {
     /// A grain-using facility, a market one short road away that sells grain, and one merchant
     /// row there; every other row stands still.
-    fn new(facility_cash: i64) -> Self {
-        let mut sim = build_sample(&["lod.mode,1", "merchants.must_act,0"]);
+    fn new(setup: Setup) -> Self {
+        let mut sim = build_sample(&[
+            "lod.mode,1",
+            "merchants.must_act,0",
+            // No facility request is posted, so only the shelf carries the facility's demand.
+            "request.facility_upkeep_floor_weeks,1000000",
+        ]);
         sim.step().expect("step"); // LOD is set on the first turn
         let grain = grain_ids(&sim);
         let ctx = sim.context();
@@ -78,12 +157,8 @@ impl Scene {
                     .find(|&r| {
                         let from = routes.from[r] as usize;
                         // Facilities buy in their own node and the markets above it.
-                        let mut above = nodes.parent[there as usize];
-                        while above >= 0 && above != from as i32 {
-                            above = nodes.parent[above as usize];
-                        }
                         routes.to[r] == there
-                            && above < 0
+                            && !reach_of(nodes, there).contains(&(from as i32))
                             && nodes.continent[from] == nodes.continent[there as usize]
                             && routes.travel_turns[r] <= 2
                             && markets.carries(from, grain[QualityGrade::Mid as usize])
@@ -115,102 +190,150 @@ impl Scene {
                     && !contracts.buyer.contains(&row)
             })
             .expect("an unbooked NPC row trading on its own account");
+        let _ = facility;
         let mut scene = Self {
             sim,
             grain,
-            facility,
             a,
             here,
             there,
         };
-        scene.stage(facility_cash);
+        scene.stage(setup);
         scene
     }
 
-    fn stage(&mut self, facility_cash: i64) {
+    fn stage(&mut self, setup: Setup) {
         self.sim.context_mut().schedule = fes_sim::schedule::TierSchedule::every_turn();
-        let (a, here, there, f) = (self.a, self.here, self.there, self.facility);
-        let grain = self.grain;
-        let parents: Vec<i32> = {
-            let nodes = self.sim.context().services.get::<NodeTable>();
-            let mut up = vec![there];
-            let mut n = nodes.parent[there as usize];
-            while n >= 0 {
-                up.push(n);
-                n = nodes.parent[n as usize];
-            }
-            up
-        };
+        let there = self.there;
+        let parents = reach_of(self.sim.context().services.get::<NodeTable>(), there);
         assert!(
-            !parents.contains(&here),
+            !parents.contains(&self.here),
             "the grain market is outside the facility's reach"
         );
-        let farms: Vec<usize> = {
-            let ctx = self.sim.context();
-            let db = &ctx.services.database;
-            let facilities = ctx.world.get::<FacilityTable>();
-            let makes_grain = |i: &usize| {
-                let recipe = &db.recipes[db.facilities[facilities.def_index[*i] as usize].recipe];
-                recipe
-                    .outputs
-                    .iter()
-                    .any(|line| GoodId(line.good.0).base_index() == GoodId(grain[0]).base_index())
-            };
-            (0..facilities.count()).filter(makes_grain).collect()
+        self.stage_merchant(setup);
+        self.stage_facilities(setup);
+        self.stage_shelves(setup, &parents);
+        let groups = self.sim.context_mut().world.get_mut::<GroupTable>();
+        let dealer_at = |groups: &GroupTable, g: usize, node: i32| {
+            groups.kind[g] == KIND_WHOLESALER && groups.node[g] == node
         };
+        if setup.dealer_there && !(0..groups.count()).any(|g| dealer_at(groups, g, there)) {
+            groups.add_wholesaler(there);
+        }
+        for g in (0..groups.count()).filter(|&g| groups.kind[g] == KIND_WHOLESALER) {
+            // No dealer that can buy at the facilities' market, unless the scene asks for one.
+            let dealer = setup.dealer_there && groups.node[g] == there;
+            let funded = dealer || !parents.contains(&groups.node[g]);
+            groups.cash[g] = if funded { PLENTY } else { 0 };
+        }
+    }
+
+    /// Only row `a` acts: at `here` with coins and no cargo, or at `there` with grain aboard.
+    fn stage_merchant(&mut self, setup: Setup) {
+        let (a, here, there) = (self.a, self.here, self.there);
+        let mid = self.grain[QualityGrade::Mid as usize];
         let w = &mut self.sim.context_mut().world;
         let agents = w.get_mut::<AgentTable>();
-        for (i, mode) in agents.mode.iter_mut().enumerate() {
-            if i != a {
-                *mode = MODE_MANUAL;
-            }
-        }
+        agents.mode.fill(MODE_MANUAL);
         agents.mode[a] = MODE_AUTOMATED;
-        agents.node[a] = here;
+        agents.node[a] = if setup.aboard_there > 0 { there } else { here };
         agents.home[a] = here;
         agents.destination[a] = -1;
         agents.arrival_turn[a] = -1;
         agents.cash[a] = PLENTY;
         agents.negative_cash_weeks[a] = 0;
-        w.get_mut::<CargoTable>()
-            .clear(MERCHANT_HOLDER_BASE + a as i32);
-        for good in grain {
-            w.get_mut::<InputStore>().clear(f, good);
+        let cargo = w.get_mut::<CargoTable>();
+        cargo.clear(MERCHANT_HOLDER_BASE + a as i32);
+        if setup.aboard_there > 0 {
+            cargo.change(MERCHANT_HOLDER_BASE + a as i32, mid, setup.aboard_there);
         }
-        // No farm feeds the facility: every grain maker is closed.
+    }
+
+    /// No farm feeds the facilities (every grain maker is closed), and the grain users hold no
+    /// grain and the scene's cash.
+    fn stage_facilities(&mut self, setup: Setup) {
+        let grain = self.grain;
+        let (farms, users): (Vec<usize>, Vec<usize>) = {
+            let ctx = self.sim.context();
+            let db = &ctx.services.database;
+            let facilities = ctx.world.get::<FacilityTable>();
+            let is_grain = |good: i32| GoodId(good).base_index() == GoodId(grain[0]).base_index();
+            let recipe =
+                |i: usize| &db.recipes[db.facilities[facilities.def_index[i] as usize].recipe];
+            let makes = |i: &usize| recipe(*i).outputs.iter().any(|line| is_grain(line.good.0));
+            let uses = |i: &usize| recipe(*i).inputs.iter().any(|line| is_grain(line.good.0));
+            (
+                (0..facilities.count()).filter(makes).collect(),
+                (0..facilities.count()).filter(uses).collect(),
+            )
+        };
+        let w = &mut self.sim.context_mut().world;
+        let store = w.get_mut::<InputStore>();
+        for (&f, good) in users
+            .iter()
+            .flat_map(|f| grain.iter().map(move |&g| (f, g)))
+        {
+            store.clear(f, good);
+        }
         let facilities = w.get_mut::<FacilityTable>();
         for farm in farms {
             facilities.level[farm] = 0;
         }
-        facilities.cash[f] = facility_cash;
+        for f in users {
+            facilities.cash[f] = setup.facility_cash;
+        }
+    }
+
+    /// No grain anywhere the facilities may buy, but the scene's unsold lot; cheap grain at
+    /// `here`, sold by a dealer founded for the test.
+    fn stage_shelves(&mut self, setup: Setup, parents: &[i32]) {
+        let (a, here, there) = (self.a, self.here, self.there);
+        let (grain, mid) = (self.grain, self.grain[QualityGrade::Mid as usize]);
+        let w = &mut self.sim.context_mut().world;
+        let seller = Account::Group(w.get_mut::<GroupTable>().add_wholesaler(here));
         let markets = w.get_mut::<MarketStore>();
-        // No grain anywhere the facility may buy; cheap grain at `here`.
-        for &node in &parents {
-            for good in grain {
-                if let Some(cell) = markets.try_find_cell(node as usize, good) {
-                    for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
-                        markets.withdraw_owned(cell, lot.owner, lot.units);
-                    }
-                    markets.price[cell] = 10;
-                }
+        let cells = parents
+            .iter()
+            .flat_map(|&node| grain.map(|good| (node, good)));
+        for (node, good) in cells {
+            if let Some(cell) = markets.try_find_cell(node as usize, good) {
+                empty_cell(markets, cell);
+                markets.price[cell] = 10;
             }
         }
         let cell = markets
-            .try_find_cell(here as usize, grain[QualityGrade::Mid as usize])
+            .try_find_cell(here as usize, mid)
             .expect("grain at here");
         markets.price[cell] = 3;
-        // The seller is a dealer founded for the test; the facility's market gets none.
-        let seller = Account::Group(w.get_mut::<GroupTable>().add_wholesaler(here));
-        let markets = w.get_mut::<MarketStore>();
         assert!(markets.consign_owned(cell, seller, 400));
-        let groups = w.get_mut::<GroupTable>();
-        for g in 0..groups.count() {
-            if groups.kind[g] == KIND_WHOLESALER {
-                // No dealer that can buy at the facility's market.
-                let parent_of_there = parents.contains(&groups.node[g]);
-                groups.cash[g] = if parent_of_there { 0 } else { PLENTY };
-            }
+        if setup.unsold_there > 0 {
+            let cell = markets
+                .try_find_cell(there as usize, mid)
+                .expect("grain at there");
+            let other = Account::Merchant(if a == 0 { 1 } else { 0 });
+            assert!(markets.consign_owned(cell, other, setup.unsold_there));
         }
+    }
+
+    /// Units the facilities lack of grain in the cells of their market this week.
+    fn lacked_there(&self) -> i64 {
+        let ctx = self.sim.context();
+        let markets = ctx.world.get::<MarketStore>();
+        let Some(demand) = ctx.services.try_get::<FacilityDemand>() else {
+            return 0;
+        };
+        self.grain
+            .iter()
+            .filter_map(|&good| markets.try_find_cell(self.there as usize, good))
+            .map(|cell| demand.lacked(cell))
+            .sum()
+    }
+
+    fn dealer_there(&self) -> Option<Account> {
+        let groups = self.sim.world().get::<GroupTable>();
+        (0..groups.count())
+            .find(|&g| groups.kind[g] == KIND_WHOLESALER && groups.node[g] == self.there)
+            .map(|g| Account::Group(g as i32))
     }
 
     fn merchant_units_there(&self) -> i64 {
@@ -236,41 +359,56 @@ impl Scene {
         self.grain.contains(&good)
     }
 
-    /// Plays `turns` turns; returns grain units (merchant bought, facility bought from the
-    /// merchant, merchant sold to anyone else), checking coins every turn.
-    fn play(&mut self, turns: i32) -> (i64, i64, i64) {
+    /// Plays `turns` turns and returns each one's grain units, checking every turn that coins are
+    /// kept and that the merchant neither loads nor leaves at the facilities' market more than
+    /// the facilities lack.
+    fn play(&mut self, turns: i32) -> Vec<Turn> {
         let merchant = Account::Merchant(self.a as i32);
-        let facility = Account::Facility(self.facility as i32);
-        let (mut bought, mut used, mut sold) = (0, 0, 0);
+        let dealer = self.dealer_there();
         let gap = coin_gap(&self.sim);
+        let mut out = Vec::new();
         for t in 0..turns {
             let start = self.sim.world().journal.goods().len();
+            let shelf = self.merchant_units_there();
             self.sim.step().expect("step");
             assert_eq!(coin_gap(&self.sim), gap, "coins kept, turn {t}");
-            for g in &self.sim.world().journal.goods()[start..] {
-                if !self.is_grain(g.good) {
-                    continue;
-                }
-                if g.buyer == merchant {
-                    bought += g.qty;
-                }
-                if g.seller == merchant && g.buyer == facility {
-                    used += g.qty;
-                } else if g.seller == merchant {
-                    sold += g.qty;
-                }
+            let mut turn = Turn {
+                lacked: self.lacked_there(),
+                ..Turn::default()
+            };
+            let goods = &self.sim.world().journal.goods()[start..];
+            for g in goods.iter().filter(|g| self.is_grain(g.good)) {
+                turn.count(g, merchant, dealer);
             }
+            // Facilities buy before the merchants act, so what left the shelf was there before.
+            turn.consigned = (self.merchant_units_there() - (shelf - turn.used)).max(0);
+            assert!(
+                turn.bought <= turn.lacked,
+                "turn {t}: loaded no more than the lack: {turn:?}"
+            );
+            assert!(
+                turn.consigned + turn.to_dealer <= turn.lacked,
+                "turn {t}: left no more than the lack: {turn:?}"
+            );
+            out.push(turn);
         }
-        (bought, used, sold)
+        out
     }
+}
+
+fn total(turns: &[Turn], of: impl Fn(&Turn) -> i64) -> i64 {
+    turns.iter().map(of).sum()
 }
 
 #[test]
 fn a_merchant_consigns_grain_for_a_facility_without_a_dealer() {
-    let mut scene = Scene::new(PLENTY);
-    let (bought, used, sold) = scene.play(10);
-    assert!(used > 0, "the facility bought the consigned grain and ran");
+    let mut scene = Scene::new(PAYING);
+    let turns = scene.play(10);
+    let (bought, used) = (total(&turns, |t| t.bought), total(&turns, |t| t.used));
+    assert!(total(&turns, |t| t.consigned) > 0, "grain was consigned");
+    assert!(used > 0, "the facilities bought the consigned grain");
     let left = scene.merchant_units_there() + scene.carried();
+    let sold = total(&turns, |t| t.sold);
     assert!(
         used + sold + left <= bought,
         "no grain is made on the way: {used} + {sold} + {left} > {bought}"
@@ -278,8 +416,51 @@ fn a_merchant_consigns_grain_for_a_facility_without_a_dealer() {
 }
 
 #[test]
-fn no_trip_for_a_facility_that_cannot_pay() {
-    let mut scene = Scene::new(0);
-    let (_, used, _) = scene.play(10);
-    assert_eq!((used, scene.merchant_units_there()), (0, 0));
+fn with_a_dealer_there_the_facilities_still_get_no_more_than_they_lack() {
+    let mut scene = Scene::new(Setup {
+        dealer_there: true,
+        aboard_there: 300,
+        ..PAYING
+    });
+    assert!(scene.dealer_there().is_some());
+    // `play` holds consigned units plus units sold to the dealer within the lack every turn.
+    let turns = scene.play(3);
+    let delivered = total(&turns, |t| t.consigned + t.sold);
+    assert!(delivered > 0, "the merchant left grain there: {turns:?}");
+    assert!(
+        total(&turns, |t| t.used) > 0 || scene.merchant_units_there() > 0,
+        "the facilities find the grain on the shelf: {turns:?}"
+    );
+}
+
+#[test]
+fn no_trip_for_facilities_that_cannot_pay() {
+    let mut scene = Scene::new(Setup {
+        facility_cash: 0,
+        ..PAYING
+    });
+    let turns = scene.play(1);
+    assert_eq!(
+        (
+            turns[0].lacked,
+            turns[0].bought,
+            scene.merchant_units_there()
+        ),
+        (0, 0, 0),
+        "no lack is counted without the cash to pay, and nothing is carried"
+    );
+}
+
+#[test]
+fn a_merchant_adds_nothing_to_grain_lying_unsold_there() {
+    let mut scene = Scene::new(Setup {
+        unsold_there: 300,
+        ..PAYING
+    });
+    let turns = scene.play(2);
+    assert_eq!(
+        (total(&turns, |t| t.bought), scene.merchant_units_there()),
+        (0, 0),
+        "the unsold grain covers the facilities' need: {turns:?}"
+    );
 }

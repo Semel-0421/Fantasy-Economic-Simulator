@@ -29,14 +29,15 @@ impl FacilityDemand {
         &self.lacks[start..end]
     }
 
+    /// Units the facilities lack in `cell` this week.
+    pub fn lacked(&self, cell: usize) -> i64 {
+        self.at(cell).iter().map(|lack| lack.units).sum()
+    }
+
     /// The cells with any lack, ascending.
     pub(crate) fn cells(&self) -> impl Iterator<Item = usize> + '_ {
-        let mut last = -1;
-        self.lacks.iter().filter_map(move |lack| {
-            (lack.cell != last).then(|| {
-                last = lack.cell;
-                lack.cell as usize
-            })
-        })
+        self.lacks
+            .chunk_by(|a, b| a.cell == b.cell)
+            .map(|run| run[0].cell as usize)
     }
 }

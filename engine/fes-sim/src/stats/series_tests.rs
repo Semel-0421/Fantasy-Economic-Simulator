@@ -262,7 +262,7 @@ mod inputs {
     use crate::stats::production_accounts::{
         ProductionAmount, ProductionClass, ProductionPeriod, ProductionTotals,
     };
-    use crate::stats::series::inputs::{input_matrix, InputMatrix, OUTSIDE};
+    use crate::stats::series::inputs::{input_matrix, InputMatrix, HOUSEHOLDS, IMPORTS};
     use crate::world::NodeTable;
     use fes_core::Fx;
     use ProductionClass::*;
@@ -311,7 +311,7 @@ mod inputs {
             (3, 10, StoredInput, 5),
             (3, 12, PurchasedAid, 4),
             (1, 11, StoredAid, 9),
-            (OUTSIDE, 11, HomeOutput, 7),
+            (HOUSEHOLDS, 11, HomeOutput, 7),
         ]);
         let mut sim = crate::stats::journal_tests::fixture();
         for _ in 0..52 {
@@ -353,7 +353,7 @@ mod inputs {
             (2, 12, StoredInput, 5),
         ]);
         let matrix = with_nodes(|nodes| input_matrix(&period, nodes, Scope::World, worth));
-        assert_eq!(matrix.industries, [OUTSIDE, 1, 2]);
+        assert_eq!(matrix.industries, [IMPORTS, 1, 2]);
         let used = |i: usize| matrix.use_q16[i * 3 + 2];
         assert_eq!(
             [used(0), used(1), used(2)],
@@ -362,6 +362,20 @@ mod inputs {
         assert_eq!(matrix.output_q16, [0, worth(0, 1), worth(0, 3)]);
         assert_eq!(matrix.coefficient(2, 2), Some(Fx::from_int(2)));
         assert_eq!(matrix.coefficient(1, 0), None);
+    }
+
+    #[test]
+    fn home_output_and_imports_have_rows_of_their_own() {
+        let period = year(&[
+            (HOUSEHOLDS, 10, HomeOutput, 4),
+            (3, 10, PurchasedInput, 2),
+            (3, 12, PurchasedInput, 5),
+        ]);
+        let matrix = with_nodes(|nodes| input_matrix(&period, nodes, Scope::World, worth));
+        assert_eq!(matrix.industries, [IMPORTS, HOUSEHOLDS, 3]);
+        let used = [matrix.use_q16[2], matrix.use_q16[5], matrix.use_q16[8]];
+        assert_eq!(used, [worth(12, 5), worth(10, 2), 0]);
+        assert_eq!(matrix.output_q16, [0, worth(10, 4), 0]);
     }
 
     #[test]

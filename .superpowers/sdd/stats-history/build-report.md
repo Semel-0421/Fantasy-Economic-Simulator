@@ -115,7 +115,7 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
 - Not covered by a rule: the step of a first observation of a cell whose level has a period above 1 stores `d / n`
   cut toward zero to a raw Q32 step.
 
-## Task 8: H3, the accrual rate and the spread of the issuer
+## Task 8: H3, the accrual rate and the spread of the issuer (`0bdf137`)
 
 - Built: `BondRate` in `credit_system.rs`; `series/rates.rs` (`RateHistory`), closed with the quarter
   (label `stats/series/rates`); `Ring::closing_quarter` shared with the share series.
@@ -127,3 +127,11 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
   C1b changes `weekly_accrual`'s surroundings, so expect a small textual conflict there.
 - Reading of the plan: a ring has no gaps, so an issuer without a bond at a quarter end leaves the table and starts a
   new ring when it borrows again.
+
+## Lead's answers to Tasks 6 and 7
+
+- Task 6: goods from outside the scope have the row `IMPORTS` (-2), the households keep `HOUSEHOLDS` (-1); test
+  `home_output_and_imports_have_rows_of_their_own`. The matrix is computed on demand, so no saved layout changes.
+- Task 7: the swing bound is confirmed and derived in the test's comment; the cut toward zero of `d / n` is in the doc
+  comment of `PriceMoments::observe`.
+- Merges left for the end of the build: `plan4a-impl` (merchant facility demand, e8eda355), then C1b when it has joined.

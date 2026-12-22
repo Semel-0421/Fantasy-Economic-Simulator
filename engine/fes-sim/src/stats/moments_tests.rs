@@ -122,7 +122,8 @@ fn an_alternating_price_has_positive_variance_and_near_zero_mean() {
     rig.alternate(100, 200, 40);
     let (mean, var) = rig.figures();
     assert!(var > 0.0);
-    // A mean of alternating moves swings between plus and minus this limit.
+    // The mean m of moves of +-ln 2 settles where m = (1 - l) ln 2 - l m, so it swings between
+    // plus and minus (1 - l) / (1 + l) ln 2.
     let taken = 1.0 - LAMBDA_WEEK as f64 / 1000.0;
     let swing = taken / (2.0 - taken) * std::f64::consts::LN_2;
     assert!(mean.abs() < 1.2 * swing && swing < 0.02, "{mean}");

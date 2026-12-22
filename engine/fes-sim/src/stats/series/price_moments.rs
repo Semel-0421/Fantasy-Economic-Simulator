@@ -46,7 +46,8 @@ impl PriceMoments {
         }
     }
 
-    /// A cell without a price is left as it is.
+    /// A cell without a price is left as it is. The change of one week is the period's change over
+    /// its weeks, cut toward zero to a Q32 step, the first observation's too.
     fn observe(&mut self, cell: usize, (before, now): (i32, i32), period: i64, kept: Fx) {
         if before <= 0 || now <= 0 {
             return;

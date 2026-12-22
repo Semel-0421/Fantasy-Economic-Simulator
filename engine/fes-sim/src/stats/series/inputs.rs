@@ -6,9 +6,10 @@ use crate::world::NodeTable;
 use fes_core::Fx;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The row of goods nobody in the scope made; the households' own making has it too, as the
-/// production accounts give them this industry.
-pub const OUTSIDE: i32 = -1;
+/// The households' own making, the industry the production accounts give them.
+pub const HOUSEHOLDS: i32 = -1;
+/// The import row of the scope: goods nobody in it made.
+pub const IMPORTS: i32 = -2;
 
 /// Row `i` supplies column `j`: `use_q16[i * n + j]` with `n` industries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -37,7 +38,7 @@ type Units = BTreeMap<(i32, i32), i64>;
 fn split(used: i128, makers: &[(i32, i64)], mut book: impl FnMut(i32, i128)) {
     let total: i128 = makers.iter().map(|&(_, units)| i128::from(units)).sum();
     if total == 0 {
-        book(OUTSIDE, used);
+        book(IMPORTS, used);
         return;
     }
     let (mut made, mut booked) = (0, 0);

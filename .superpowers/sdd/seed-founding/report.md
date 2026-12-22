@@ -460,3 +460,42 @@ The lead's order 2 (local re-review of `0b78497c`). Commit `febf171a`.
   fullscale.
 
 END OF CLOUD RUN 2
+
+## Cloud run 3
+
+The lead's order 3 (fourth review of `59022b20`: PASS). Commit `3103a18c`, test only.
+
+### 1. The negative-cash refusal test
+- Holds: in `a_change_of_use_on_negative_cash_is_not_taken` the project carried `seed: 1` while
+  the live quote is about 3000, so `seed_still_quoted` refused it on the quote alone and the
+  guard on the facility's cash was not exercised.
+- The test now takes the live quote (`seed_quote` of the facility as the farm) as `project.seed`,
+  with the cost a weighed project would carry. No production code changed.
+- Red with the guard removed (`investment.rs`, `project.seed > 0 && cash[f] < 0`):
+  `panicked at fes-sim/src/agents/investment/seed_tests.rs:255:9: and refused before anything moves`,
+  `Summary [   0.262s] 1 test run: 0 passed, 1 failed, 635 skipped`.
+- Green with it: `Summary [   0.352s] 1 test run: 1 passed, 635 skipped`.
+
+### 2. Full default suite, once, on `3103a18c`
+- `cargo fmt --all --check`: OK.
+- `cargo clippy --workspace --all-features --all-targets -- -D warnings`: OK.
+- `cargo nextest run --workspace --all-features --no-fail-fast`:
+  `Summary [ 447.564s] 1879 tests run: 1879 passed (4 slow), 112 skipped`
+- Failures: none, so nothing was fixed or left. Not run: the long gate, fullscale, benches.
+  No fixture was re-recorded.
+
+### 3. CI on PR 21 (reported, not fixed)
+- The `engine` job fails at `cargo test --all-features` on `59022b20` and `3103a18c`:
+  `fes-data --test config`, 4 tests (`effective_values_match_csharp`, `fields_match_csharp`,
+  `hash_matches_csharp`, `missing_key_takes_default`; first message: effective value of
+  `bank.deposit_interest_permille`, left `None`, right `Some("fx:1311")`). The later steps
+  (fes-golden checks) were skipped.
+- Not this change's: the branch does not touch `engine/fes-data` or `data`; the same 4 tests fail
+  on base `49ee4eed` (`cargo test -p fes-data --all-features --test config`:
+  `test result: FAILED. 20 passed; 4 failed`). They are the C# reference parity tests that
+  `engine/.config/nextest.toml` leaves out of the default profile as known-red; CI runs
+  `cargo test`, which does not read that filter.
+
+PR 21 stays a draft; not merged.
+
+END OF CLOUD RUN 3

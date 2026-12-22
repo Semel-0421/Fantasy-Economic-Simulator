@@ -71,6 +71,16 @@ All from one run (data/free, seed 1) and one town unless stated; columns of diff
 - **`powi` drift.** Within its stated bound; up to about 3.5e-14 relative for a base very near one with a long exponent.
 - **History volatility series.** Weekly moves under about 0.4% would have stored as 0 or 1 at the first scale; the plan stores the moments at a finer scale.
 
+### Why merchant groups stand at 0 coins (run 7, 2026-12-23) [Finding]
+data/free, 86 weeks, 128 merchant rows, seeds 1 and 2 (seed 2 in brackets). Full tables: `.superpowers/sdd/merchant-demand/report.md`, "Cloud run 7", on `claude/merchant-facility-demand`.
+- **How wide.** Rows at 0 coins: 24 at week 4, 59 at week 13, 90 at week 86 of 128 (19, 57, 76). It starts in the first weeks; the growth is mostly employed rows.
+- **Structure 1: employed rows.** About 90 of 128 rows are employed. They pay upkeep from their own coins first; after that the employer pays upkeep, tolls and fees and nothing refills the row. `try_start_trip` returns at `cash <= 0` (`merchants/job_search.rs:95`) before any trip or carriage request is weighed, so the row stands idle while its employer has coins (median 489-2,647). 1,301 of 2,129 trip choices at 0 coins are of this kind.
+- **Structure 2: bankruptcy blocks itself.** The first attempt lists the row's cart on a shelf; the week's unpaid wages are then financed by a bill on that cart; nobody buys carts (no demand in 1,219 of 1,234 lot-weeks); the bill has recourse and is never written off; an open bill refuses bankruptcy. Bankruptcy was tried 923 times on 45 rows and completed 0 times (723, 41, 2).
+- **Structure 3: a loan on cargo with no bid.** The bank takes cargo only at home's continent and only what has a bid there; the rest stays with the row and so does the loan; a row with a loan gets no second one and cannot go bankrupt. 23 of 26 loans lasted 13 weeks or more.
+- **Values: why coins reach 0 at all.** Rows on their own account paid out 228,145 and took in 178,106 (203,726 / 193,566). Tolls and route fees are 101,534 of the outflow (87,274), more than the goods bought (56,554). In weeks 1-26 the road cost more than all goods sold. A start of 100 coins lasts 2-10 weeks of upkeep (10-50 a week): 40 of 43 such rows reach 0. Some rows load nearly all coins into one cargo (7,840 of 9,500 before a first sale). Surplus levy 15,851 (31,263).
+- **Ways back that work:** selling cargo (the main one), association support (own-account members only). **That do not:** a new trip or a carriage request at 0 coins; a secured bill (needs a free lot on a shelf); a bank loan (only cargo is collateral: 808 of 834 requests had limit 0).
+- Not known: how much each cause would free if removed alone; whether employed rows would find paying trips if they could look.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

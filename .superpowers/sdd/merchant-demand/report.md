@@ -834,3 +834,164 @@ large package filter of run 6, after the last code edit
 Full default suite, replay, golden, long runs: not run.
 
 END OF CLOUD RUN 8
+
+## Cloud run 7
+
+Why merchant groups stand at a trip choice with 0 coins. Diagnosis only: no rule, value or fixture changed, and the
+probe is deleted. data/free, 86 weeks, whole map (128 merchant rows), seed 1; seed 2 for comparison. "Row" is one
+merchant group. Goods are valued at the market price where they are.
+
+### Answer
+There are three separate causes. Only the first loss of coins is about values; staying at 0 is mostly structure.
+
+1. **Employed rows (about 90 of 128) end at 0 coins as their normal state.** They pay upkeep from their own
+   coins first; once these are gone the employer pays upkeep, tolls and fees, and nothing refills the row. But `try_start_trip` returns at `cash <= 0` (`merchants/job_search.rs:95`) before it weighs a trip or a carriage
+   request, so they stand idle.
+2. **Bankruptcy blocks itself with a cart.** The first attempt puts the row's cart on the shelf. The next unpaid
+   wages are financed by a bill on that cart. Nobody buys the cart, the bill stays open, and an open bill refuses bankruptcy.
+3. **A bank loan on cargo nobody here buys.** The row cannot sell where it stands, often cannot leave, gets no second loan, and the
+   open loan refuses bankruptcy.
+
+### 1. The life of the coins
+By the start rule (`capital_start`) a row has 100 (43 rows), 500 (32), 1,800 (42) or 9,500 (11) coins. Seed 2: 47, 27, 39,
+15. Rows on their own account hold exactly that at t0; some employed rows hold less (from 72 in seed 1, 69 in seed 2).
+
+| Start rule | Rows that reach 0 (seed 1) | Seed 2 |
+|---|---|---|
+| 100 | 40 of 43 | 42 of 47 |
+| 500 | 29 of 32 | 23 of 27 |
+| 1,800 | 25 of 42 | 19 of 39 |
+| 9,500 | 8 of 11 | 6 of 15 |
+
+Most reach 0 between t2 and t11. 26 rows never do (38 in seed 2).
+
+Rows on their own account, all 86 weeks:
+
+| Out | Seed 1 | Seed 2 |
+|---|---|---|
+| goods bought | 56,554 | 40,003 |
+| tolls (`Tax`) | 55,406 | 39,003 |
+| route fees (`Fee`) | 46,128 | 48,271 |
+| upkeep (`Wage`) | 32,630 | 27,786 |
+| surplus levy | 15,851 | 31,263 |
+| cover premiums | 11,518 | 11,690 |
+| loan repayment | 4,981 | 1,739 |
+| stolen (`Seizure`) | 4,593 | 1,036 |
+| **all out / all in** | **228,145 / 178,106** | **203,726 / 193,566** |
+
+- Income in seed 1: households 99,571, facilities 50,163, association support 13,298, loans 6,538, cover claims 4,271.
+- In weeks 1-26 of seed 1 they bought goods for 41,842 and sold for 30,194, and paid 43,967 in fees and tolls. The road cost more than
+  all the goods sold.
+- Dividends and storage charges are not listed apart; they were not among the large items.
+
+**The 13 rows that stood at a trip choice at c2 with no coins (seed 1).** The last column covers the ten weeks up to the first 0.
+
+| Row | Start | First 0 | Weeks at 0 of 87 | Spent on |
+|---|---|---|---|---|
+| 2 | 1,800 | t26 | 39 | tolls 531, upkeep 450, goods 415, fees 370, stolen 278; sold 1,094 |
+| 3 | 100 | t2 | 83 | upkeep 96 |
+| 25 | 9,500 | t6 | 79 | goods 7,840, fees 913, tolls 884 (1,390 more unpaid); sold nothing |
+| 26 | 9,500 | t15 | 32 | goods 1,901, fees 1,769, tolls 1,481; sold 551 |
+| 27 | 100 | t37 | 50 | upkeep 38 (226 more unpaid) |
+| 28 | 1,800 | t11 | 22 | fees 1,542, goods 987, tolls 582; sold 434 |
+| 30 | 1,800 | t9 | 72 | fees 881, goods 702, tolls 252; sold nothing |
+| 31 | 1,800 | t8 | 47 | goods 1,200, fees 347, tolls 292; sold nothing |
+| 7, 24, 36, 75, 80 (employed from t0) | 500-1,800 by the rule; 221-395 in fact | t10-t31 | 43-76 | nearly all upkeep (54-300), week by week until it is gone |
+
+### 2. Where the wealth is at 0 coins
+**Employed rows** (4,900 row-weeks at 0; seed 2 4,664): 4,216 of them (3,761) hold no goods at all. Their employer has coins:
+the median was 489-2,647 over the run, although a few employers were also at 0 at t86.
+
+**Rows on their own account:**
+
+| What the row has | Seed 1, row-weeks | Seed 2 | At t86 (seed 1 / 2) |
+|---|---|---|---|
+| a bank loan and cargo on board | 538 | 207 | 6 / 3 |
+| a cart on the shelf, pledged to a bill | 352 | 313 | 12 / 4 |
+| nothing | 221 | 118 | 3 / 0 |
+| a cart on the shelf, no bill | 0 | 67 | 0 / 2 |
+| other | 20 | 8 | 0 / 0 |
+| **all** | **1,131** | **713** | **21 / 9** |
+
+- Goods less debts are worth 300 coins or more in 470 of 1,131 row-weeks (204 of 713), less than 300 in 383 (334), and
+  nothing or negative in 278 (175). So about 40% (29%) are rich in goods and the rest are poor.
+- The cargo is on board, not on a shelf: median 1,344 coins (1,404). Free shelf goods are negligible.
+- 292 trip choices at 0 coins had cargo and stayed (66 in seed 2). After its sales here the rest was worth 0 at that
+  place: no household need, dealer offer or consigning room was left. I did not separate these three.
+  - 245 (62) had no route with a gain.
+  - 42 (3) had a paying route, but `lasts_the_trip` (`job_sales.rs:198`) refused it: no coins for the cost, and too many
+    weeks below zero.
+- The rest of the own-account choices at 0 were empty rows: 534 (411).
+
+### 3. Is there a way back?
+| Way | At 0 coins |
+|---|---|
+| Selling the cargo | Works, and is the main way: 42,408 (15,678) coins came in from purchases in the week after a week at 0 |
+| Consigned goods | Same path; needs a facility that lacks the good |
+| Carriage requests, a new trip | Refused before they are weighed (`job_search.rs:95`), employed or not |
+| Upkeep and route fee | The unpaid part is only noted, never collected later |
+| Tolls | The unpaid part is a debt and takes later coins first (`intermediation/arrears.rs:37`) |
+| Association support | Own-account members only; 1,797 (245) coins after a week at 0 |
+| Secured bill | Only for this week's unpaid wages and only on a free lot on a shelf. 1,025 row-weeks short: 964 had no lot, 61 drew, none was refused. Seed 2: 615, 575, 40 |
+| Bank loan | 834 requests: 808 had limit 0, because only cargo is collateral (`bank_npc.rs:427-428`); 26 lent. Seed 2: 816, 797, 19. A row with a loan gets no second (`:422`) |
+| Bankruptcy | Tried 923 times on 45 rows, completed 0 times. Seed 2: 723 times on 41 rows, completed 2 |
+
+Why bankruptcy did not complete (`merchants/bankrupt.rs`):
+
+| Reason | Seed 1 | Seed 2 |
+|---|---|---|
+| open bill (`:210`) | 309 | 252 |
+| open bank loan (`:205`) | 307 | 85 |
+| both | 51 | 11 |
+| the owner group lacks the starting coins (`:129`) | 96 | 9 |
+| goods, a vehicle or a shelf lot left (`:99`, `:219`) | 160 | 364 |
+
+**The cart (cause 2), step by step.** Rows 1 and 3 in seed 1 show it at t6, rows 16, 18 and 33 at t8:
+1. After five weeks below zero, `list_remaining_assets` puts the cart on the nearest shelf (`:249`) and that attempt ends.
+2. By the end of that week the lot is already pledged to a bill for its unpaid wages (25 of 26 lots; 26 of 27 in seed 2). The row
+   then has at most 49 coins, and is soon at 0 again.
+3. Those markets had no weekly demand for carts in 1,219 of 1,234 lot-weeks (1,373 of 1,405), and no facility ever lacked one, while
+   1-17 carts stood there.
+4. The bill has recourse, so it is never written off (`credit/secured.rs:666`). It blocks every later attempt.
+
+26 rows got such a cart lot in seed 1 and 23 still have it at t86 (27 and 23 in seed 2).
+
+**The loan (cause 3).** After the grace period the bank takes cargo only while the row stands at home's continent, and only what has a
+bid there (`bank_npc.rs:220-246`). What has no bid stays with the row, and so does the loan. 23 of 26 loans lasted 13
+weeks or more (17 of 19), the longest 80 (82). Row 126 owed 15-19 coins on cargo worth 36 for 60 weeks, 55 of them at 0.
+
+### 4. How wide
+| Turn | 4 | 13 | 26 | 39 | 52 | 65 | 78 | 86 |
+|---|---|---|---|---|---|---|---|---|
+| Seed 1, all rows at 0 (of 128) | 24 | 59 | 69 | 80 | 79 | 77 | 84 | 90 |
+| of them on own account | 5 | 15 | 16 | 15 | 12 | 11 | 15 | 21 |
+| Seed 2, all rows at 0 | 19 | 57 | 63 | 69 | 72 | 69 | 74 | 76 |
+| of them on own account | 8 | 14 | 11 | 7 | 10 | 11 | 7 | 9 |
+
+- It starts in the first weeks and grows to 70% (59%) of all rows. The growth is mostly in employed rows.
+- There were 153 (131) spells at 0, and 90 (76) are still open at t86. Of those, 56 + 21 (45 + 25) have lasted 13 weeks or more
+  (employed + own account at their start).
+- Of the trip choices at 0 coins, 1,301 of 2,129 (1,298 of about 1,778) are employed rows without cargo that stay. In
+  number this is the largest cause.
+
+### 5. Reading
+**Structure with no exit (or almost none):**
+- The `cash <= 0` return for employed rows, whose costs somebody else pays.
+- A cart listed by bankruptcy, then pledged: the attempt creates its own obstacle.
+- A loan whose cargo has no bid here, together with `lasts_the_trip`.
+- Bankruptcy needs every debt closed first, and nothing closes a recourse bill or a merchant loan of a row without coins.
+
+**Values to balance (why coins reach 0 in the first place):**
+- Fees and tolls against the margin: over the run they are 101,534 of 228,145 coins paid out (87,274 of 203,726).
+- 100 starting coins against 10-50 upkeep a week, which last 2-10 weeks.
+- Loading nearly all coins into one cargo (row 25: 7,840 of 9,500 before its first sale).
+- The surplus levy (15,851 and 31,263).
+
+**Not known:** how much each cause would free if it were removed alone; which of need, dealer and consigning room fails
+for the unsold cargo; whether employed rows would find paying trips if they were allowed to look. Two seeds, 86 weeks.
+
+**On the question of run 6** (goods on consignment or credit for a group without coins): it would not reach employed
+rows, which return before any purchase is weighed. For rows of causes 2 and 3 it would add a claim to those
+that already block them.
+
+END OF CLOUD RUN 7

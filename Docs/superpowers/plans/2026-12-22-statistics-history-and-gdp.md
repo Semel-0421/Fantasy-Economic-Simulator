@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Date: 2026-12-22. Status: **third draft. Two independent reviews (the second: 4 blockers, 10 should-fix) were checked in the code and written in; sections "What the review changed" and "Review 2: answers". The answers of the lead and the user are written in; not approved by the user, a third code review comes next.** Korean copy: `2026-12-22-statistics-history-and-gdp.ko.md`.
+Date: 2026-12-22. Status: **for the user's approval. Three independent code reviews were checked in the code and written in (sections "What the review changed", "Review 2: answers", "Review 3: answers"), with the answers of the lead and the user. Not yet approved by the user.** Korean copy: `2026-12-22-statistics-history-and-gdp.ko.md`.
 
 **Goal:** Record the new history H1 to H9 with one save step, and publish GDP by production and by income, real GDP and the deflator, M1, M2, velocity and the quantity check, real balances and real interest as integer figures that NPCs and the player read from the same place. GDP by expenditure (S3) is **not built here**: it cannot be built from what the engine records without a balancing line. It is named as a later package ("Not in this package").
 
@@ -21,7 +21,11 @@ Date: 2026-12-22. Status: **third draft. Two independent reviews (the second: 4 
 - **Purpose rule (spec section 7).** A figure an NPC may use is the published one, and the player sees the same figure in the same turn. This package publishes; it adds no decision use. No agent code reads `StatsSeries` here, and the stored macro figures are private to `macro_accounts`: `published` is the only way out.
 - **Class G only in the new code.** Everything this package stores is `i64`, `i128` or raw `Fx` (Q47.16). No `f32` or `f64` in `src/stats/series/` or `src/stats/macro_accounts/`. Display-only values are made in `src/views/statistics.rs` or the client and are never read back.
 - **Unit-free.** No constant assumes gold or silver. The move to silver pieces is spec section 12 and is not in this package.
-- **No behaviour change.** No coin moves, no price changes, no RNG draw. `fes-golden check` must pass with the recorded fixtures unchanged after every task. If a task changes a fixture, stop and report.
+- **No behaviour change.** No coin moves, no price changes, no RNG draw. The proof is the scratch comparison of the next rule: if a hash moves, stop and report.
+- **The scratch comparison, in place of the committed golden gate.** Hash equality against the committed fixtures is no gate (user, 2026-12-08), and they are already red at the base, so this plan does not use rule 13. Before Task 1 the builder records the runs of the base commit into a scratch folder outside the repository, which is never committed. After each task that names the gate (1, 5, 8b, 16), the world hash and every section hash of every turn equal that record; `stats.history` is in neither. **Runs and length:** `Default_Seed1_Living` (seed 1, the shipped start) and `Default_Seed2` (seed 2, the flat start), 53 turns each: 52 turns hold four quarter ends and one year end, and the 53rd is the first turn after the year's close.
+  - Record, in `engine/` of a worktree of the base commit, with its own data: `cargo run --release -p fes-golden -- record --fixtures <scratch> --runs --run <name> --until 53 --data ../data/free`.
+  - Compare, in `engine/` of the branch: `cargo run --release -p fes-golden -- check --fixtures <scratch> --runs --run <name> --until 53 --data ../data/free`; expected: no divergence, `54 comparisons match (stopped early)` for `Default_Seed2` (turn 0 included) and `53` for `Default_Seed1_Living`. `--until` must be given: without it the tool also compares the hash of the whole save, which holds `stats.history` and must differ.
+- **Committed fixtures are not touched.** The files under `engine/fixtures/` that hold `stats.history` 24 (saves, step files), and `data/*.json`, which the three new config keys change, are re-recorded once, at the M3 join. Until then the report lists by name the fixture failures present at the base and those caused only by version 25 or the new keys. Any other failure stops the task.
 - **One join, one save step (lead 2026-12-22).** The package is built on one branch and joins once. `stats.history` goes from version 24 to 25 in Task 1 and every later task adds to the wire under the same number; this is allowed only because no save of an unfinished branch leaves the builder's machine. Older sections are refused, as today (`src/stats/save.rs:226`, user 2026-12-16: no migration). Other lanes that write the same files (`src/agents/production/job.rs`, `job/survey.rs`, `src/stats/save.rs`, `src/stats/aggregate.rs`, the config files, both `config.csv`) are ordered by the lead around that one join.
 - **All computation is done.** No sampling, no skipped scope, no figure left out to save time (design of 12-08, anti-goals).
 - **Tests must be able to fail (lead 2026-12-22).** A test asserts something the code could get wrong: an identity between two paths that are computed apart, a bound that a bug would break, or a hand-made case with a known answer. A relation that is true by construction (`income.gdp() == production.gdp()` when one line closes it) is stated in the text and is not a test. No recorded number is pinned.
@@ -94,6 +98,22 @@ The second reader checked `a0fffdfb` (`.superpowers/sdd/stats-history/plan-revie
 
 ---
 
+## Review 3: answers
+
+The third reader checked `076836ed` (`.superpowers/sdd/stats-history/plan-review-3.md`): review 2 is resolved, one blocker is left. All items hold in the code.
+
+| Item | This plan now |
+|---|---|
+| Blocker: the golden gate cannot pass, at the base or after version 25 | The scratch comparison of the Global Constraints, in Tasks 1, 5, 8b and 16; C13 corrected. Found while checking: the three new config keys also change `fixtures/data/*.json` (`fes-data/tests/config.rs:35-57`), so they are listed and re-recorded with the saves |
+| A nation is more than its regions | "plus the nation's own seats". Task 4 |
+| View against table | The view is compared with the rounded figure, the table with the raw one; column label "Q16 주화". Task 13 |
+| `InternationalReserve` as payee of a dividend | Final when the record is unlinked. Boundary section, Task 9 |
+| Tests that pin version 24 | Listed in Task 1 |
+| `valid_for` and the sign of `overdrawn` | Task 4 |
+| The wire of `MacroStore` | Beside the type. Task 13 |
+
+---
+
 ## Spec corrections needed
 
 What the spec says exists, checked in the code at the base. Where it is wrong, this plan follows the code and says so here. C1 to C13 were accepted by the lead on 2026-12-22; C14, with its seat rule, was accepted on 2026-12-23; C15 to C18 are new.
@@ -112,7 +132,7 @@ What the spec says exists, checked in the code at the base. Where it is wrong, t
 | C10 | S1: `GDP = Σ(O − I) + taxes on products − subsidies` | Output is posted at the market's list price. The luxury tax is taken out of that sale value, so it is already inside `O`; the subsidy is paid on top, so it is not (B5). One `TransferKind::Tax` carries every tax but company tax and the toll on a company's cargo | `GDP = O − I` at market prices as posted. Taxes and subsidies are memo lines (lead's decision 2) |
 | C11 | Section 2: published inflation in `finance_system.rs` `publish` | Confirmed (`src/agents/finance_system.rs:302-314`). It is published at the new year **with no lag**, while office tables lag 2 weeks | Not changed here ("Not in this package") |
 | C12 | H3: quarter-end yield to maturity per issuer | Every bond accrues at one of two config rates (B6). There is no bond price and no per-issuer rate | H3 is the accrual rate of the issuer's class. **It is not a market yield.** The spread is Task 15, after C1 |
-| C13 | Section 4: "all are added to the statistics save section" | Confirmed as the right place: the section is outside the world hash (`src/world/mod.rs:69`, `src/stats/aggregate.rs:1004`), so fixtures do not move | Kept |
+| C13 | Section 4: "all are added to the statistics save section" | Confirmed as the right place: the section is outside the world hash (`src/world/mod.rs:69`, `src/stats/aggregate.rs:1004`), so no hash moves. **Saves must still load**: a save or step file holding version 24 is refused (`src/stats/save.rs:226`), so those committed fixtures fail until they are re-recorded at the M3 join | Kept; the gate is the scratch comparison |
 | C14 | S5: `M1 = M0 −` the coins banks hold for themselves | Coins held are counted at the **seat** of the account, at face (`regional.rs:79-81`); issued coins are counted by **currency**. A merchant's seat is their home, also while they are abroad (`src/stats/account.rs:108-114`), so a coin is always seated on the continent that issued it, and on a continent and in the world `held = issued` (`src/stats/journal_tests.rs:26-38`, `tests/common/mod.rs:115-124`). The held total also contains negative balances (debts), which are no money | M1 and M2 are sums of balances by the seat of the account, at face; M0 stays by currency (lead 2026-12-23). On continents and the world `M0 − M1 = bank_own + overdrawn` is asserted; below a continent there is no M0. See the note below (Tasks 4, 12) |
 | C15 | S1: output of producers includes consigned goods | `ConsignedOutput` repeats units already in `FacilityOutput` (B1) | Comparator |
 | C16 | S3: GDP by expenditure from the goods lanes | The lanes hold value by category; no final-use quantity, no cost of goods sold, no stock by nation or region, no split of the home surplus between eaten and spoiled (B3, B4) | Not built here: a later package of its own [User 12-23] |
@@ -155,7 +175,7 @@ Every task from 9 on refers to this section. It says, for each production class 
 | the same four | a company account (S11, S12, S15, or S13 other than the reserve) | not again: it is inside value added | **+ wages**, on a cash basis: an unpaid wage enters when it is paid | - |
 | the same four | `Account::Noble`, `Account::Player` (S14: `src/agents/nobles.rs:313-328`, `src/agents/roads.rs:138-153`) | none: no output row | memo, "household service wages" (lead 2026-12-22) | - |
 | `Construction` | any | **+ own-account capital formation at cost** (the coins paid, after the seed and start cash the engine takes off) | **+ construction pay**, the same number | investment |
-| `Dividend` | any but `Households`, to `Households`, `Player`, `Noble`, `BankReserve`, `BankVault` or `NationalCustody` (the last two hold the player's deposit) | - | **+ dividends** | - |
+| `Dividend` | any but `Households`, to `Households`, `Player`, `Noble`, `BankReserve`, `BankVault` or `NationalCustody` (the last two hold the player's deposit), or to an `InternationalReserve` in an unlinked record (the state's account at a node without a nation, `src/agents/money_ledger.rs:62-69`) | - | **+ dividends** | - |
 | `Dividend` | any but `Households`, to any other account: every `Group`, a state enterprise's too, and `BankFund` (`src/agents/ventures.rs:72-81`) | - | memo, "company dividends": the same profit would be counted twice when the holder pays it on | - |
 | `Dividend` | `Households`, to anyone: households hand the outside holders of an ungrouped facility their part (`src/agents/production/upkeep.rs:262-320`) | - | memo, "dividends passed on": it was final when the households received it (lead 2026-12-23) | - |
 | `Purchase`, `MetalPurchase` | any | not again: output is counted when made | - | final use by the buyer's sector |
@@ -309,11 +329,12 @@ Config **[Draft]**: three config keys left for the balancing pass (lead 2026-12-
 
 Each is refused outside 1..=999.
 
+- [ ] **Step 0: The base record.** Make the scratch record of the Global Constraints. In the same worktree run the tests and `fes-golden check --fixtures fixtures`, plain and with `--steps`, once, and write the names of the failures in the report.
 - [ ] **Step 1: Failing tests.** (U) in `src/stats/save.rs`: add 24 to the versions of `pre_metal_year_sections_are_refused` (rename it `sections_before_the_series_are_refused`); it asserts `assert_refused(world, 24, &saved.bytes)`. (U) in `series_tests.rs`: `a_year_is_the_sum_of_its_four_quarters` (52 `finish_week` calls with one row added each week: `yearly[0].rows[k] == Σ quarters[i].rows[k]`, `yearly[0].weeks == 52`, `quarters.len() == 4`); `the_rings_keep_four_quarters_and_ten_years` (11 years of weeks: lengths 4 and 10); `a_memory_key_outside_1_to_999_is_refused` (0 and 1000 each give a config error).
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim series sections_before`; expected: fail to compile.
-- [ ] **Step 3:** Implement the types, set `STATS_VERSION` to 25 with the comment "The statistics series after the metal years.", add the field, the accessor, the wire and the config keys.
+- [ ] **Step 3:** Implement the types, set `STATS_VERSION` to 25 with the comment "The statistics series after the metal years.", add the field, the accessor, the wire and the config keys. Move the tests that pin 24 to 25: `tests/old_save.rs:111`, `src/stats/aggregate/merchant_ownership.rs:198,205,241`, `src/stats/production_accounts_tests.rs:196`, `src/stats/save/journal_archive.rs:524,543,563,604,626`.
 - [ ] **Step 4:** (I) in `tests/stats_series.rs`: `the_section_is_the_same_after_save_and_load` (free world, seed 1, 30 turns; `Simulation::save` → load → `save` gives equal bytes) and `two_runs_of_one_seed_give_one_section` (two builds of seed 1, 30 turns each; the `stats.history` sections from `fes_save::read_save` are byte-equal). Both stay through every later task and must keep passing; each later task that adds a field makes them cover it.
-- [ ] **Step 5:** Run the test files and `fes-golden check` as rule 13; expected: pass, fixtures unchanged. Commit.
+- [ ] **Step 5:** Run the test files and the scratch comparison; expected: pass, every hash equal. List the fixture failures caused only by version 25 or the new keys. Commit.
 
 ### Task 2: H2, share prices and the continent index
 
@@ -382,11 +403,14 @@ impl Account { pub(crate) fn money_class(self, groups: &GroupTable) -> MoneyClas
 
 `MoneyTotals::recompute` (`finance_system.rs:86-121`) holds the same list of bank accounts inline; it takes the class from `money_class` so the two cannot drift. Its **placement** stays its own (S2): it is not compared with this record. Every balance is counted at the seat of its account, at face, as `held` is (`regional.rs:79-81`); a balance below zero goes to `overdrawn` and is no money. Term deposits owed and fund value come from `views::bank_figures` per private bank, booked at the bank's seat node; they are claims on the bank and are no part of `held`.
 
+`RegionalEvidence::valid_for` (`regional.rs:163`) checks the new fields: `outside`, `demand`, `bank_own`, `term` and `fund` as `held` is checked (sum in `0..=max_stock_sum`, close in `0..=sum`); `overdrawn` with the opposite sign (sum in `-max_stock_sum..=0`, close in `sum..=0`).
+
 - [ ] **Step 1: Failing tests** (U) in `regional_tests.rs`, on `journal_tests::fixture()` stepped 26 weeks:
   - `the_four_classes_are_all_the_coins_held`: every week, every scope: `held_close == outside_close + demand_close + bank_own_close + overdrawn_close`. `held` is summed by the existing code and the four classes by the new code.
   - `issued_coins_are_money_plus_bank_coins_plus_debts` (C14): every week, every continent and the world, for the closing value and the sum: `issued == outside + demand + bank_own + overdrawn`. `issued` comes from the issuer's record, the four classes from the accounts. Nations and regions are left out: `issued` is 0 there.
-  - `a_scope_is_the_sum_of_its_children`: nation = Σ regions, continent = Σ nations plus the continent's own seats, for each new field.
+  - `a_scope_is_the_sum_of_its_children`: nation = Σ regions plus the nation's own seats (`BankReserve` and `NationalCustody` sit at the nation node, `src/stats/account.rs:125`), continent = Σ nations plus the continent's own seats, for each new field.
   - `overdrawn_is_never_positive_and_outside_never_negative`.
+  - `a_save_with_an_overdrawn_account_loads`, and a positive `overdrawn` sum is refused.
   - `m2_is_at_least_m1`.
   - `a_banks_own_cash_is_in_no_money` (move 100 coins from a household to a bank group's cash: `m1_mean` of the scope falls, `bank_own` rises by the same).
 - [ ] **Steps 2 to 4:** fail; implement in the existing loop of `finish_week` (`regional.rs:79-93`), under the label `stats/series/money`; pass, with Task 1's two tests. Commit.
@@ -437,7 +461,7 @@ pub type IdleLog = PeriodSeries<(i32, i32), IdleTotals>; // (region, facility de
   - (U) `a_blocked_facility_has_its_capacity_and_the_same_wages`: `capacity_units` of the blocked week equals that of the same facility running, and `facility_output_capacity` of the week is 0 as before.
   - (U) `a_blocked_facility_at_level_zero_has_no_capacity_week`.
   - (U) `a_blocked_facility_is_logged_blocked_on_both_paths`.
-- [ ] **Steps 2 to 4:** fail; implement; pass. `fes-golden check` unchanged (the job writes three more columns and decides nothing from them). Commit.
+- [ ] **Steps 2 to 4:** fail; implement; pass. the scratch comparison is equal (the job writes three more columns and decides nothing from them). Commit.
 
 ### Task 6: H8 in the fold, H7 as a read function
 
@@ -539,7 +563,7 @@ At this base every bond accrues at `state_bond_interest` (issuer below zero) or 
 
 **Interfaces (produces):** `TransferKind::RoadToll`, the last variant, so the order of the kinds before it does not change. Save tag: the next free one after 46 when this package joins. The state bond plan takes 47 for `CrownGrant`; whichever lands second takes the next and does not reuse the other's.
 
-A pure relabel (lead 2026-12-22): the same payer, payee, amount and time, in the same order; no behaviour changes. `stats.history` is outside the world hash, so the golden comparison must not move.
+A pure relabel (lead 2026-12-22): the same payer, payee, amount and time, in the same order; no behaviour changes. `stats.history` is outside the world hash, so the scratch comparison must not move.
 
 **Posting sites.** These three change from `Tax` to `RoadToll`:
 
@@ -573,7 +597,7 @@ Outside this package: "Other lanes".
   - `every_transfer_kind_has_one_cash_line` (`cash_tables_tests.rs`): for every tag 0 to 255 that the save table reads as a kind, `LINES` holds that kind exactly once. It tries all tags, because the two plans may leave a gap.
   - `a_road_toll_leg_is_no_reconciliation_issue`: a facility's request toll with its payee in another currency: `leg_issue` gives `None`.
   - `a_road_toll_is_no_company_deduction`: `deduction(TransferKind::RoadToll)` is `None`.
-- [ ] **Step 2:** Run; fail. **Step 3:** Implement. **Step 4:** Pass, and `fes-golden check` as rule 13 with the final hash equal to the base's. If the hash moves, **stop** and report: the change is not a pure relabel. Commit.
+- [ ] **Step 2:** Run; fail. **Step 3:** Implement. **Step 4:** Pass, and the scratch comparison with every hash equal to the base's. If a hash moves, **stop** and report: the change is not a pure relabel. Commit.
 
 ### Task 9: The boundary in code, and the weekly boundary record
 
@@ -603,7 +627,7 @@ pub(crate) fn record_week(flows: &mut BoundaryFlows, world: &WorldState, nodes: 
 pub fn line_total(rows: &PeriodRows<(i32, u8), BoundaryTotals>, nodes: &NodeTable, scope: Scope, line: BoundaryLine) -> i128;
 ```
 
-`production_role` and `boundary_line` are the two tables of "The boundary of GDP", as exhaustive matches with no wildcard arm. `boundary_line` reads the kind and the **accounts**: a wage kind (`office::is_wage`) from `Account::BankReserve` is `PublicWages`, from `Account::Noble` or `Account::Player` `ServiceWages`, from any other account `PrivateWages`; a `Dividend` from `Account::Households` is `PassedOnDividends`; from any other account to `Households`, `Player`, `Noble`, `BankReserve`, `BankVault` or `NationalCustody` it is `Dividends`, to any other account `CompanyDividends`; `CompanyTax` is positive and `CompanyTaxRefund` negative in one line; `Tax` goes to one of three lines by payer (`Account::Households`, `Account::Merchant`, other).
+`production_role` and `boundary_line` are the two tables of "The boundary of GDP", as exhaustive matches with no wildcard arm. `boundary_line` reads the kind and the **accounts**: a wage kind (`office::is_wage`) from `Account::BankReserve` is `PublicWages`, from `Account::Noble` or `Account::Player` `ServiceWages`, from any other account `PrivateWages`; a `Dividend` from `Account::Households` is `PassedOnDividends`; from any other account to `Households`, `Player`, `Noble`, `BankReserve`, `BankVault`, `NationalCustody` or `InternationalReserve` it is `Dividends` (no dividend is posted through the exchange at the base, so such a record is unlinked; Step 1 reports a site that breaks this), to any other account `CompanyDividends`; `CompanyTax` is positive and `CompanyTaxRefund` negative in one line; `Tax` goes to one of three lines by payer (`Account::Households`, `Account::Merchant`, other).
 
 `record_week` walks the week's journal records from the tail while `turn == week`. It first collects the `received` indices of the week's `foreign_flows()` (from the tail, while a flow has an index in the week) and skips those records on every line. The row's region is that of the **payer's** node for `PrivateWages`, the three dividend lines and the tax and toll lines (the producer's place, where its output is counted; a facility pays part of its wages to households elsewhere, `src/agents/production/upkeep.rs:189-212`), and of the **payee's** node for `PublicWages`, `ServiceWages`, `Construction`, `Subsidy` and `CompanyTaxRefund` (the payer sits at a seat, the work is done where the pay arrives; a refund goes back to where the tax was booked). For the paid leg of a linked flow it is always the payer's node, because the payee of that leg is a reserve and the amount is in the payer's coins; `nodes.ancestor_at(node, Region)`, or the node itself when it has no region, as `production_accounts.rs:262-263`. The currency and the rate of a posting are taken exactly as `Fold::write_local_posting` takes them (`aggregate.rs:526-545`); that lookup moves into one `pub(super)` function used by both, so the world totals of the two paths can be compared. The reference figure is `i128::from(reference_value(..)) << 16`: whole reference coins per posting, as the fold has them (`aggregate.rs:905`), and not the exact Q16 product `production_accounts.rs:281` keeps. It is called in `finish_week_evidence` beside `record_carriage_week` (`aggregate.rs:1022`), under the label `stats/series/boundary`, then `finish_week`.
 
@@ -612,7 +636,7 @@ pub fn line_total(rows: &PeriodRows<(i32, u8), BoundaryTotals>, nodes: &NodeTabl
   - `every_production_class_has_the_role_of_the_boundary_table`: a literal list of (class, role) for all 18, compared with `production_role`.
   - `a_reserve_wage_is_public_and_a_facility_wage_is_private` (two hand-made records with the same sectors S13 → S14: `BankReserve` gives `PublicWages`, a state enterprise's `Facility` gives `PrivateWages`).
   - `a_nobles_wage_is_no_company_wage` (`Noble → Households` gives `ServiceWages`).
-  - `every_dividend_has_the_line_of_its_accounts`: hand-made records: `Venture → BankFund`, `Facility → Group` for a company and for a state enterprise give `CompanyDividends`; `Venture → Households`, `Group → BankReserve`, `Group → Player`, `Group → BankVault`, `Group → NationalCustody` give `Dividends`; `Households → Player` and `Households → Group` give `PassedOnDividends`.
+  - `every_dividend_has_the_line_of_its_accounts`: hand-made records: `Venture → BankFund`, `Facility → Group` for a company and for a state enterprise give `CompanyDividends`; `Venture → Households`, `Group → BankReserve`, `Group → Player`, `Group → BankVault`, `Group → NationalCustody`, `Group → InternationalReserve` (unlinked) give `Dividends`; `Households → Player` and `Households → Group` give `PassedOnDividends`.
   - `a_foreign_wage_is_counted_once`: a merchant of continent A pays 60 to `InternationalReserve(A)`, `InternationalReserve(B)` pays 40 to households of B, linked by `link_foreign`: one `PrivateWages` row, in the region of the merchant's home, `local == 60`. The same pair without the link gives two rows, so the link is what is read.
   - `a_foreign_toll_is_counted_once` (the same with `RoadToll`).
   - `a_refund_is_booked_where_the_tax_was` (a company in region A pays `CompanyTax` 30 and gets `CompanyTaxRefund` 10 from the treasury's hold at the nation's seat: one row, A's, of 20).
@@ -780,7 +804,7 @@ Tolerances, derived: `velocity` is truncated to 2⁻¹⁶, so `velocity × M1` i
 
 ### Task 13: The store, the one read function, the office tables and the view
 
-**Files:** Modify `src/stats/macro_accounts.rs`, `src/stats/aggregate.rs`, `src/stats/office.rs`, `src/stats/series.rs`, `src/stats/save/series.rs`, `src/views.rs`. Create `src/views/statistics.rs`.
+**Files:** Modify `src/stats/macro_accounts.rs`, `src/stats/aggregate.rs`, `src/stats/office.rs`, `src/stats/series.rs`, `src/stats/save.rs`, `src/stats/save/series.rs`, `src/views.rs`. Create `src/views/statistics.rs`.
 
 **Interfaces (produces):**
 
@@ -810,11 +834,13 @@ pub fn macro_release(ctx: &SimContext, scope: Scope, period: Period) -> Option<M
 
 `close_period` is called once in the quarter block of `finish_turn`, after `stats_history.push` and `statement_history::close` (`aggregate.rs:1113-1114`), under the label `quarter_close/macro`. In order: H2 and H3 points and H6's quarter (Tasks 2, 7, 8 move their calls here); the reference prices at the close of year 2; the figures of the closed quarter for every scope of `regional_evidence`, from the last entries of `production_evidence.quarters`, `stats_series.boundary.quarters` and `regional_evidence.quarters`; after quarter 4, the year's figures from the three `yearly` rings.
 
-`published` computes the release week as `Period::published` does (`office.rs:44-49`; that arithmetic moves into one `fn released(period, completed_weeks, lag) -> bool` used by both) and returns the stored figures or `None`. `office_table` keeps its `can_receive_scope` check for the player. `Table::Gdp` and `Table::MoneyVelocity` are built from `published` only; `TableView` is unchanged (rows of `i128`): an absent figure is a row left out, and the closing line is named in its label. `macro_release` formats the figures of `published` and adds nothing computed: a value is a decimal string of whole coins (Q16 rounded half up), following `tests/js_safe_integers.rs`. The client's type in `web/src/sim/types.ts` is written by Claude after this task, not by the builder.
+**The wire of `MacroStore`** is an `impl Wire for MacroStore` in `src/stats/macro_accounts.rs`, beside the type, because its fields are private to that module; `trait Wire` (`save.rs:573`) becomes `pub(in crate::stats)` for it. The types inside it have open fields and keep their wire in `save/series.rs`.
+
+`published` computes the release week as `Period::published` does (`office.rs:44-49`; that arithmetic moves into one `fn released(period, completed_weeks, lag) -> bool` used by both) and returns the stored figures or `None`. `office_table` keeps its `can_receive_scope` check for the player. `Table::Gdp` and `Table::MoneyVelocity` are built from `published` only; `TableView` is unchanged (rows of `i128`): an absent figure is a row left out, and the closing line is named in its label. The tables hold raw Q16, so the column of `Table::Gdp` is "Q16 주화", as `office.rs:289` has it; a row that is no coin amount (velocity, `k`) names its unit in the row label. `macro_release` formats the figures of `published` and adds nothing computed: a value is a decimal string of whole coins (Q16 rounded half up), following `tests/js_safe_integers.rs`. The client's type in `web/src/sim/types.ts` is written by Claude after this task, not by the builder.
 
 - [ ] **Step 1: Failing tests** (I) in `tests/stats_series.rs`, free world, seed 1, `statistics.publish_lag_weeks` 2 unless said:
   - `a_period_is_not_readable_before_the_lag`: with `E` the closing turn of quarter 1, `published` is `None` after turns `E`, `E + 1`, and `Some` from the turn `Period::published` first returns the quarter's `QuarterStats`; the two change in the same turn.
-  - `the_view_and_the_table_show_what_was_published`: for every scope and readable period, each line of `macro_release` parses back to the figure in `published`, and `office_table(.., Table::Gdp)` holds the same numbers.
+  - `the_view_and_the_table_show_what_was_published`: for every scope and readable period, each coin line of `macro_release` parses back to the figure in `published` rounded half up to whole coins, `(v + 32768) >> 16`, and each row of `office_table(.., Table::Gdp)` equals the raw Q16 figure, unrounded.
   - `a_save_between_close_and_release_changes_nothing` (Review Focus 2): save after turn `E`, load: `published` is still `None`; step to the release turn: the figures equal those of the run without the save.
   - `the_figures_are_in_the_save`: after `save → load` on a release turn, `published` returns equal figures without any step.
   - `lag_zero_is_readable_from_the_turn_after_the_close`.
@@ -870,7 +896,7 @@ H9, at a year's close, per scope with a real GDP: `u = 1 − employment_bps / 10
 ### Task 16: Gate and documents
 
 - [ ] **Step 1:** (I) `no_float_in_the_new_statistics_code`: reads every `.rs` file under `src/stats/series/` and `src/stats/macro_accounts/` and `src/stats/series.rs`, `src/stats/macro_accounts.rs`, and fails on the tokens `f32` or `f64`. (The older files of `src/stats/` use `f64` for timing and in tests, `save/deferred.rs:133-134`; they are not scanned.) (I) `two_runs_of_one_seed_publish_the_same` (two builds, 5 quarters: every `published` figure equal) and `figures_are_equal_with_one_and_four_workers`.
-- [ ] **Step 2:** Run the pre-push gate of `agent-rules.md` section 4, with `fes-golden check` as rule 13. Record `all 1561 comparisons match; final hash match`.
+- [ ] **Step 2:** Run the pre-push gate of `agent-rules.md` section 4 without the commands of rule 13; in their place run the scratch comparison for both runs. Every hash is equal; record the output and the list of fixture failures (present at the base; caused only by version 25 or the new keys). The committed gate runs after the re-record at the M3 join, not here.
 - [ ] **Step 3:** Report the size of the `stats.history` section of the free world after 3 years before and after this package, by part (H1, H8, the rest), and the market-cell count and section size of the full-scale world at turn 0 (a build, no run). The lead decides from this whether H6 and H8 keep the region scope.
 - [ ] **Step 4:** `Docs/GDD/02_Data_Formats.md`: `stats.history` version 25 and its new parts. `Docs/GDD/systems/SYS_BANKING.md`: the two new office tables and the boundary tables of this plan.
 - [ ] **Step 5 (only with the user's yes):** one instrumented full-scale year for the probe labels of "Expected cost per turn".
@@ -916,13 +942,13 @@ The user wants GDP by expenditure as a later package of its own. No task here bu
 ## Self-review
 
 - Spec coverage: H1 and H6 Task 7; H2 Task 2; H3 Tasks 8 and 15; H4 Task 3; H5 Task 5; H7 and H8 Task 6; H9 Task 14; the save step Task 1; S1 and S4 Tasks 9 and 10; S2 Task 11; S5 and S6 Tasks 12 and 14; publication and lag Task 13. **S3 is not covered** (a later package).
-- Review coverage: B1 to B7, S1 to S12 and the minor points each have a row in "What the review changed" that names the task.
+- Review coverage: B1 to B7, S1 to S12 and the minor points each have a row in "What the review changed" that names the task; reviews 2 and 3 have theirs in "Review 2: answers" and "Review 3: answers".
 - H4 and H7 add no state, and H8 and the money aggregates live in records that exist (C5, C7, C8). This departs from the letter of spec section 4 ("all are added") and follows its aim.
 - Type order: `Ring` (2) before `RateHistory` (8); `PeriodRows` (1) before `BoundaryFlows` (9); `Production`, `Income`, `Memo` (10), `Real` (11), `Money`, `QuantityCheck`, `RealRates` (12) before `MacroFigures` (13). `Real` has its derives. `OwnerChange.goods` and the lane of `group_row` come in Task 6, before `seller_units` is read in Task 7.
 - Found while rewriting, beyond the review: a filed statement has no profit line, so retained profit and the distribution margin are one closing line (C18); a dividend between companies would be counted twice; wages paid by nobles and the player have no output behind them; a facility's wages must stay in the facility's region.
 - Found in this round, beyond the lead's answers: H6's covariance took its deviations from the old means while `ew_update` takes them from the new, which would have made every elasticity 1.41 times too large (Task 7).
 - Found when C14 was settled: the reason first given for not comparing M0 and M1 was wrong; on continents and the world they cover the same coins, so an exact check replaces "not asserted" (Task 4).
-- Not verified by this plan: whether Plan 4c C1 gives a company issuer a spread (Task 15 reads it first); the count of journal and goods records per week at full scale (the two weekly passes); whether the test fixture holds a foreign wage or an ungrouped facility with outside holders (the hand-made tests do not depend on it); how often households hand a dividend to a company that pays it on (such a profit is final twice under the account rule; the memo line "dividends passed on" shows its upper bound).
+- Not verified by this plan: the scratch comparison ends before the close of year 2, where the reference prices are first set (Task 11); that code writes to `stats_series` only; whether Plan 4c C1 gives a company issuer a spread (Task 15 reads it first); the count of journal and goods records per week at full scale (the two weekly passes); whether the test fixture holds a foreign wage or an ungrouped facility with outside holders (the hand-made tests do not depend on it); how often households hand a dividend to a company that pays it on (such a profit is final twice under the account rule; the memo line "dividends passed on" shows its upper bound).
 
 ## Settled by the lead and the user, 2026-12-22 and 2026-12-23
 
@@ -944,6 +970,7 @@ The user wants GDP by expenditure as a later package of its own. No task here bu
 | 14 | Dividends | Classified by account, not sector; one paid by `Households` is passed on and a memo line | "The boundary of GDP", Tasks 9, 10 |
 | 15 | Real figures below the world | In local coins throughout, no final conversion | Task 11 |
 | 16 | Ownership and goods | `OwnerChange` gets a goods position under the same version 25; `group_row` takes a lane | Task 6 |
+| 17 | The golden gate | Replaced by a comparison with a scratch record of the base; committed fixtures are re-recorded once at the M3 join | Global Constraints, C13, Tasks 1, 5, 8b, 16 |
 | - | From the first round | `publish` stays as it is; H6 and H8 per scope down to the region, cut only with the lead's yes after the size report; the three `λ` are Draft config keys; `fxmath` names follow the branch; "no labour" is dropped | Tasks 1, 5, 7, 16 |
 
 ## Open questions for the lead

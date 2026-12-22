@@ -2,7 +2,7 @@
 
 > 영문 원본: `2026-12-22-statistics-history-and-gdp.md`. 빌더는 영문본을 따릅니다. 이 문서는 사용자 검토용 한국어판이며, 두 문서가 다르면 영문본을 고친 뒤 이 문서를 맞춥니다.
 
-날짜: 2026-12-22. 상태: **세 번째 초안입니다. 독립 검토 두 번(두 번째: 차단 사항 4개, 수정 권고 10개)을 코드에서 확인하고 반영했습니다 ("검토로 바뀐 것"과 "2차 검토: 답" 절). 리드와 사용자의 답도 반영했습니다. 사용자 승인 전이며, 다음은 세 번째 코드 검토입니다.** 영문 원본: `2026-12-22-statistics-history-and-gdp.md`.
+날짜: 2026-12-22. 상태: **사용자 승인을 기다립니다. 독립 코드 검토 세 번을 코드에서 확인하고 반영했으며 ("검토로 바뀐 것", "2차 검토: 답", "3차 검토: 답" 절), 리드와 사용자의 답도 반영했습니다. 아직 사용자가 승인하지 않았습니다.** 영문 원본: `2026-12-22-statistics-history-and-gdp.md`.
 
 **목표:** 새 이력 H1~H9를 저장 단계 하나로 기록하고, 생산 기준과 소득 기준 GDP, 실질 GDP와 디플레이터, M1, M2, 유통속도와 수량 방정식 점검, 실질 잔액과 실질 이자를 정수 수치로 발표합니다. NPC와 플레이어는 같은 곳에서 읽습니다. 지출 기준 GDP(S3)는 **여기서 만들지 않습니다**. 엔진이 지금 기록하는 것만으로는 맞추기용 줄 없이 만들 수 없습니다. 뒤의 패키지로 이름만 적어 둡니다 ("이 패키지에 없는 것").
 
@@ -21,7 +21,11 @@
 - **목적 규칙 (설계 7절).** NPC가 쓸 수 있는 수치는 발표된 수치이고, 플레이어는 같은 턴에 같은 수치를 봅니다. 이 패키지는 발표만 하고, 의사결정 사용은 넣지 않습니다. 여기서는 어떤 에이전트 코드도 `StatsSeries`를 읽지 않으며, 저장된 거시 수치는 `macro_accounts` 안에서만 보입니다. 밖으로 나가는 길은 `published` 하나입니다.
 - **새 코드에는 G 등급만.** 이 패키지가 저장하는 값은 모두 `i64`, `i128`, 원시 `Fx`(Q47.16)입니다. `src/stats/series/`와 `src/stats/macro_accounts/`에는 `f32`와 `f64`가 없습니다. 표시 전용 값은 `src/views/statistics.rs`나 클라이언트에서 만들고 다시 읽히지 않습니다.
 - **단위와 무관.** 어떤 상수도 금화나 은화를 가정하지 않습니다. 은화 전환은 설계 12절이며 이 패키지에 없습니다.
-- **동작 변화 없음.** 동전이 움직이지 않고, 가격이 바뀌지 않고, 난수를 뽑지 않습니다. 작업마다 `fes-golden check`가 기록된 픽스처 그대로 통과해야 합니다. 어떤 작업이 픽스처를 바꾸면 멈추고 보고합니다.
+- **동작 변화 없음.** 동전이 움직이지 않고, 가격이 바뀌지 않고, 난수를 뽑지 않습니다. 다음 규칙의 임시 기록 비교로 증명합니다. 해시가 움직이면 멈추고 보고합니다.
+- **커밋된 골든 게이트를 대신하는 임시 기록 비교.** 커밋된 픽스처와의 해시 일치는 게이트가 아니며 (사용자, 2026-12-08) 기준 커밋에서 이미 실패합니다. 그래서 이 계획은 규칙 13을 쓰지 않습니다. 빌더는 작업 1 전에 기준 커밋의 실행을 저장소 밖의 임시 폴더에 기록하며, 이 기록은 커밋하지 않습니다. 이 게이트를 적은 작업(1, 5, 8b, 16)마다, 모든 턴의 월드 해시와 모든 섹션 해시가 그 기록과 같아야 합니다. `stats.history`는 둘 다에 들어 있지 않습니다. **실행과 길이:** `Default_Seed1_Living`(시드 1, 출시 설정의 시작)과 `Default_Seed2`(시드 2, 평평한 시작)를 각각 53턴. 52턴에 분기 말 네 번과 연말 한 번이 들어가고, 53번째 턴은 연 마감 뒤의 첫 턴입니다.
+  - 기록은 기준 커밋 작업 트리의 `engine/`에서, 그 커밋의 데이터로: `cargo run --release -p fes-golden -- record --fixtures <scratch> --runs --run <name> --until 53 --data ../data/free`.
+  - 비교는 브랜치의 `engine/`에서: `cargo run --release -p fes-golden -- check --fixtures <scratch> --runs --run <name> --until 53 --data ../data/free`. 기대: 어긋남 없음, `Default_Seed2`는 `54 comparisons match (stopped early)`(0턴 포함), `Default_Seed1_Living`은 `53`. `--until`은 꼭 줍니다. 없으면 도구가 저장 전체의 해시도 비교하는데, 저장에는 `stats.history`가 있어 반드시 달라집니다.
+- **커밋된 픽스처는 건드리지 않습니다.** `engine/fixtures/` 아래에서 `stats.history` 24를 담은 파일(저장, 단계 파일)과 새 설정 키 셋 때문에 바뀌는 `data/*.json`은 M3 합류 때 한 번 다시 기록합니다. 그때까지 보고서에는 기준 커밋에서 이미 실패하는 픽스처와 버전 25나 새 키 때문에만 실패하는 픽스처를 이름으로 적습니다. 그 밖의 실패가 있으면 작업을 멈춥니다.
 - **합류 한 번, 저장 단계 하나 (리드 2026-12-22).** 이 패키지는 브랜치 하나에서 만들고 한 번에 합칩니다. `stats.history`는 작업 1에서 24에서 25로 올라가고, 이후 작업은 같은 번호 아래 직렬화를 늘립니다. 끝나지 않은 브랜치의 저장 파일이 빌더의 기기 밖으로 나가지 않기 때문에만 가능한 방식입니다. 이전 섹션은 지금처럼 거부합니다 (`src/stats/save.rs:226`, 사용자 2026-12-16: 이전 변환 없음). 같은 파일을 쓰는 다른 작업선(`src/agents/production/job.rs`, `job/survey.rs`, `src/stats/save.rs`, `src/stats/aggregate.rs`, 설정 파일, 두 `config.csv`)의 순서는 그 한 번의 합류를 중심으로 리드가 정합니다.
 - **계산은 모두 합니다.** 표본 추출, 범위 생략, 시간을 아끼려고 수치를 빼는 일은 없습니다 (12-08 설계의 금지 목표).
 - **테스트는 실패할 수 있어야 합니다 (리드 2026-12-22).** 테스트는 코드가 틀릴 수 있는 것을 확인합니다: 따로 계산한 두 경로의 일치, 버그가 있으면 깨질 한계, 답을 아는 손으로 만든 사례. 만드는 방법 때문에 늘 참인 관계(한 줄로 맞출 때의 `income.gdp() == production.gdp()`)는 본문에 적을 뿐 테스트가 아닙니다. 기록된 숫자를 고정하지 않습니다.
@@ -94,6 +98,22 @@
 
 ---
 
+## 3차 검토: 답
+
+세 번째 검토자는 `076836ed`를 확인했습니다 (`.superpowers/sdd/stats-history/plan-review-3.md`). 2차 검토의 항목은 모두 해결되었고 차단 사항 하나가 남았습니다. 모든 항목이 코드에서 맞습니다.
+
+| 항목 | 이제 이 계획은 |
+|---|---|
+| 차단: 골든 게이트는 기준 커밋에서도, 버전 25 뒤에도 통과할 수 없음 | 전체 제약의 임시 기록 비교를 작업 1, 5, 8b, 16에서 씁니다. C13을 고쳤습니다. 확인하다가 찾은 것: 새 설정 키 셋은 `fixtures/data/*.json`도 바꿉니다 (`fes-data/tests/config.rs:35-57`). 그래서 저장과 함께 목록에 적고 다시 기록합니다 |
+| 국가는 지역의 합보다 큼 | "국가 자체의 자리"를 더합니다. 작업 4 |
+| 뷰와 표의 비교 | 뷰는 반올림한 수치와, 표는 원시 수치와 비교합니다. 열 이름은 "Q16 주화"입니다. 작업 13 |
+| 배당을 받는 `InternationalReserve` | 연결되지 않은 기록이면 최종입니다. 경계 절, 작업 9 |
+| 버전 24를 고정한 테스트 | 작업 1에 목록을 적었습니다 |
+| `valid_for`와 `overdrawn`의 부호 | 작업 4 |
+| `MacroStore`의 직렬화 | 타입 옆에 둡니다. 작업 13 |
+
+---
+
 ## 설계 문서 수정 필요 사항
 
 설계가 "있다"고 적은 것을 기준 커밋의 코드에서 확인했습니다. 설계가 코드와 다른 곳에서는 이 계획이 코드를 따르고, 그 내용을 여기에 적습니다. 리드는 C1~C13을 2026-12-22에, C14를 자리 규칙과 함께 2026-12-23에 받아들였습니다. C15~C18은 새로 넣었습니다.
@@ -112,7 +132,7 @@
 | C10 | S1: `GDP = Σ(O − I) + 생산물세 − 보조금` | 산출은 시장의 표시 가격으로 기장됩니다. 사치세는 그 판매 금액에서 떼므로 이미 `O` 안에 있고, 보조금은 그 위에 주므로 들어 있지 않습니다 (B5). `TransferKind::Tax` 하나가 기업세와 회사 화물의 통행세를 뺀 모든 세금을 담습니다 | 기장된 시장 가격 그대로 `GDP = O − I`입니다. 세금과 보조금은 참고 줄입니다 (리드의 결정 2) |
 | C11 | 2절: 발표 인플레이션은 `finance_system.rs`의 `publish` | 확인했습니다 (`src/agents/finance_system.rs:302-314`). 새해에 **시차 없이** 발표되고, 통계청 표는 2주 늦습니다 | 여기서 바꾸지 않습니다 ("이 패키지에 없는 것") |
 | C12 | H3: 발행자별 분기 말 만기수익률 | 모든 채권은 두 설정 이율 가운데 하나로 이자가 붙습니다 (B6). 채권 가격도 발행자별 이율도 없습니다 | H3은 발행자 종류의 적용 이율입니다. **시장 수익률이 아닙니다.** 가산금리는 C1 뒤의 작업 15입니다 |
-| C13 | 4절: "모두 통계 저장 섹션에 추가" | 맞는 자리임을 확인했습니다. 이 섹션은 월드 해시 밖이므로 (`src/world/mod.rs:69`, `src/stats/aggregate.rs:1004`) 픽스처가 움직이지 않습니다 | 유지합니다 |
+| C13 | 4절: "모두 통계 저장 섹션에 추가" | 맞는 자리임을 확인했습니다. 이 섹션은 월드 해시 밖이므로 (`src/world/mod.rs:69`, `src/stats/aggregate.rs:1004`) 해시는 움직이지 않습니다. **다만 저장은 불러올 수 있어야 합니다.** 버전 24를 담은 저장이나 단계 파일은 거절되므로 (`src/stats/save.rs:226`) 그 커밋된 픽스처는 M3 합류 때 다시 기록할 때까지 실패합니다 | 유지합니다. 게이트는 임시 기록 비교입니다 |
 | C14 | S5: `M1 = M0 −` 은행이 자기 몫으로 가진 동전 | 보유 동전은 액면으로 계정의 **자리**에서 세고 (`regional.rs:79-81`), 발행 동전은 **통화**별로 셉니다. 상인의 자리는 해외에 있는 동안에도 본거지입니다 (`src/stats/account.rs:108-114`). 그래서 동전은 늘 자기를 발행한 대륙에 자리하고, 대륙과 세계에서는 `held = issued`입니다 (`src/stats/journal_tests.rs:26-38`, `tests/common/mod.rs:115-124`). 보유 합계에는 화폐가 아닌 음수 잔액(빚)도 있습니다 | M1과 M2는 계정의 자리에서 액면으로 센 잔액의 합이고, M0는 통화별 그대로입니다 (리드 2026-12-23). 대륙과 세계에서 `M0 − M1 = bank_own + overdrawn`을 단언합니다. 대륙보다 아래에는 M0가 없습니다. 아래 주석을 보십시오 (작업 4, 12) |
 | C15 | S1: 생산자 산출에 위탁 재화가 들어감 | `ConsignedOutput`은 이미 `FacilityOutput`에 있는 수량을 되풀이합니다 (B1) | 비교용 |
 | C16 | S3: 재화 레인으로 지출 기준 GDP | 레인은 분류별 금액만 있습니다. 최종 사용 수량, 판매 재화의 원가, 국가·지역별 재고, 가정 잉여 중 먹은 것과 상한 것의 구분이 없습니다 (B3, B4) | 여기서 만들지 않습니다. 뒤의 별도 패키지입니다 [User 12-23] |
@@ -155,7 +175,7 @@
 | 같은 넷 | 회사 계정 (S11, S12, S15, 또는 준비금이 아닌 S13) | 다시 넣지 않음: 부가가치 안에 있음 | **+ 임금**, 현금 기준: 못 준 임금은 지급할 때 들어감 | - |
 | 같은 넷 | `Account::Noble`, `Account::Player` (S14: `src/agents/nobles.rs:313-328`, `src/agents/roads.rs:138-153`) | 없음: 산출 행이 없음 | 참고, "가사 서비스 임금" (리드 2026-12-22) | - |
 | `Construction` | 모두 | **+ 자가 자본 형성, 비용 기준** (엔진이 종자와 시작 현금을 뺀 뒤 지급한 동전) | **+ 건설 임금**, 같은 숫자 | 투자 |
-| `Dividend` | `Households`가 아닌 모두. 받는 쪽이 `Households`, `Player`, `Noble`, `BankReserve`, `BankVault`, `NationalCustody` (뒤의 둘은 플레이어의 예금을 맡습니다) | - | **+ 배당** | - |
+| `Dividend` | `Households`가 아닌 모두. 받는 쪽이 `Households`, `Player`, `Noble`, `BankReserve`, `BankVault`, `NationalCustody` (뒤의 둘은 플레이어의 예금을 맡습니다), 또는 연결되지 않은 기록의 `InternationalReserve` (국가가 없는 노드에서 국가를 대신하는 계정, `src/agents/money_ledger.rs:62-69`) | - | **+ 배당** | - |
 | `Dividend` | `Households`가 아닌 모두. 받는 쪽이 그 밖의 계정: 국영 기업을 포함한 모든 `Group`과 `BankFund` (`src/agents/ventures.rs:72-81`) | - | 참고, "회사 배당": 받은 쪽이 다시 배당하면 같은 이익을 두 번 세게 됩니다 | - |
 | `Dividend` | `Households`. 받는 쪽은 누구든: 집단이 없는 시설의 외부 주주 몫을 가계가 건넵니다 (`src/agents/production/upkeep.rs:262-320`) | - | 참고, "넘겨준 배당": 가계가 받을 때 이미 최종으로 셌습니다 (리드 2026-12-23) | - |
 | `Purchase`, `MetalPurchase` | 모두 | 다시 넣지 않음: 산출은 만들 때 셈 | - | 구매자 부문별 최종 사용 |
@@ -309,11 +329,12 @@ pub fn stats_series(&self) -> &crate::stats::series::StatsSeries;
 
 각 키는 1..=999 밖이면 거절합니다.
 
+- [ ] **0단계: 기준 기록.** 전체 제약의 임시 기록을 만듭니다. 같은 작업 트리에서 테스트와 `fes-golden check --fixtures fixtures`(그대로, 그리고 `--steps`로)를 한 번 돌리고, 실패한 것의 이름을 보고서에 적습니다.
 - [ ] **1단계: 실패하는 테스트.** (U) `src/stats/save.rs`에서 `pre_metal_year_sections_are_refused`의 버전 목록에 24를 넣고 이름을 `sections_before_the_series_are_refused`로 바꿉니다. `assert_refused(world, 24, &saved.bytes)`를 확인합니다. (U) `series_tests.rs`에 `a_year_is_the_sum_of_its_four_quarters`(`finish_week` 52번, 매주 한 행 추가: `yearly[0].rows[k] == Σ quarters[i].rows[k]`, `yearly[0].weeks == 52`, `quarters.len() == 4`), `the_rings_keep_four_quarters_and_ten_years`(11년치 주: 길이 4와 10), `a_memory_key_outside_1_to_999_is_refused`(0과 1000은 각각 설정 오류)를 씁니다.
 - [ ] **2단계:** `cargo nextest run -p fes-sim series sections_before`를 실행합니다. 기대: 컴파일 실패.
-- [ ] **3단계:** 타입을 구현하고, `STATS_VERSION`을 25로 올리고 주석 "The statistics series after the metal years."를 답니다. 필드, 접근 함수, 직렬화, 설정 키를 넣습니다.
+- [ ] **3단계:** 타입을 구현하고, `STATS_VERSION`을 25로 올리고 주석 "The statistics series after the metal years."를 답니다. 필드, 접근 함수, 직렬화, 설정 키를 넣습니다. 24를 고정한 테스트를 25로 옮깁니다: `tests/old_save.rs:111`, `src/stats/aggregate/merchant_ownership.rs:198,205,241`, `src/stats/production_accounts_tests.rs:196`, `src/stats/save/journal_archive.rs:524,543,563,604,626`.
 - [ ] **4단계:** (I) `tests/stats_series.rs`에 `the_section_is_the_same_after_save_and_load`(프리 월드, 시드 1, 30턴. `Simulation::save` → 불러오기 → `save`의 바이트가 같음)와 `two_runs_of_one_seed_give_one_section`(시드 1로 두 번 만들어 각각 30턴. `fes_save::read_save`로 읽은 `stats.history` 섹션이 바이트 단위로 같음)을 씁니다. 두 테스트는 이후 모든 작업에서 유지하고 계속 통과해야 합니다. 필드를 넣는 작업은 이 테스트가 그 필드도 덮게 합니다.
-- [ ] **5단계:** 테스트 파일들과 규칙 13의 `fes-golden check`를 실행합니다. 기대: 통과, 픽스처 변화 없음. 커밋합니다.
+- [ ] **5단계:** 테스트 파일들과 임시 기록 비교를 실행합니다. 기대: 통과, 모든 해시가 같음. 버전 25나 새 키 때문에만 실패하는 픽스처를 적습니다. 커밋합니다.
 
 ### 작업 2: H2, 주가와 대륙 지수
 
@@ -382,11 +403,14 @@ impl Account { pub(crate) fn money_class(self, groups: &GroupTable) -> MoneyClas
 
 `MoneyTotals::recompute`(`finance_system.rs:86-121`)는 같은 은행 계정 목록을 안에 직접 적어 두었습니다. 둘이 어긋나지 않도록 분류를 `money_class`에서 얻게 합니다. 돈을 두는 **자리**는 그 함수의 방식 그대로입니다 (S2). 그래서 이 기록과 비교하지 않습니다. 모든 잔액은 `held`처럼 계정의 자리에서 액면으로 셉니다 (`regional.rs:79-81`). 0보다 작은 잔액은 `overdrawn`에 넣고 화폐로 보지 않습니다. 정기예금 잔액과 펀드 가치는 민간 은행별 `views::bank_figures`에서 얻어 은행이 자리한 노드에 넣습니다. 이 둘은 은행에 대한 청구권이며 `held`의 일부가 아닙니다.
 
+`RegionalEvidence::valid_for`(`regional.rs:163`)는 새 필드를 확인합니다. `outside`, `demand`, `bank_own`, `term`, `fund`는 `held`와 같이 (합계는 `0..=max_stock_sum`, 마감 값은 `0..=합계`), `overdrawn`은 반대 부호로 (합계는 `-max_stock_sum..=0`, 마감 값은 `합계..=0`) 확인합니다.
+
 - [ ] **1단계: 실패하는 테스트** (U) `regional_tests.rs`, `journal_tests::fixture()`를 26주 진행:
   - `the_four_classes_are_all_the_coins_held`: 매주, 모든 범위에서 `held_close == outside_close + demand_close + bank_own_close + overdrawn_close`. `held`는 기존 코드가, 네 분류는 새 코드가 더합니다.
   - `issued_coins_are_money_plus_bank_coins_plus_debts` (C14): 매주, 모든 대륙과 세계에서, 마감 값과 합계 모두 `issued == outside + demand + bank_own + overdrawn`입니다. `issued`는 발행 주체의 기록에서, 네 가지 분류는 계정에서 옵니다. 국가와 지역은 뺍니다. 그곳의 `issued`는 0입니다.
-  - `a_scope_is_the_sum_of_its_children`: 새 필드마다 국가 = Σ 지역, 대륙 = Σ 국가 + 대륙 자체의 자리.
+  - `a_scope_is_the_sum_of_its_children`: 새 필드마다 국가 = Σ 지역 + 국가 자체의 자리 (`BankReserve`와 `NationalCustody`는 국가 노드에 있습니다, `src/stats/account.rs:125`), 대륙 = Σ 국가 + 대륙 자체의 자리.
   - `overdrawn_is_never_positive_and_outside_never_negative`.
+  - `a_save_with_an_overdrawn_account_loads`. `overdrawn` 합계가 양수이면 거절됩니다.
   - `m2_is_at_least_m1`.
   - `a_banks_own_cash_is_in_no_money` (동전 100개를 가계에서 은행 집단의 현금으로 옮김: 그 범위의 `m1_mean`이 줄고 `bank_own`이 같은 만큼 늘어남).
 - [ ] **2~4단계:** 실패를 봅니다. `finish_week`의 기존 순회(`regional.rs:79-93`) 안에 이름 `stats/series/money`로 구현합니다. 작업 1의 두 테스트와 함께 통과를 봅니다. 커밋합니다.
@@ -437,7 +461,7 @@ pub type IdleLog = PeriodSeries<(i32, i32), IdleTotals>; // (region, facility de
   - (U) `a_blocked_facility_has_its_capacity_and_the_same_wages`: 차단된 주의 `capacity_units`가 같은 시설이 가동할 때와 같고, 그 주의 `facility_output_capacity`는 지금처럼 0입니다.
   - (U) `a_blocked_facility_at_level_zero_has_no_capacity_week`.
   - (U) `a_blocked_facility_is_logged_blocked_on_both_paths`.
-- [ ] **2~4단계:** 실패, 구현, 통과. `fes-golden check`는 변화가 없어야 합니다 (작업은 열 셋을 더 쓸 뿐 그 값으로 아무것도 정하지 않습니다). 커밋합니다.
+- [ ] **2~4단계:** 실패, 구현, 통과. 임시 기록 비교가 같아야 합니다 (작업은 열 셋을 더 쓸 뿐 그 값으로 아무것도 정하지 않습니다). 커밋합니다.
 
 ### 작업 6: 집계 안의 H8, 읽기 함수 H7
 
@@ -539,7 +563,7 @@ pub(crate) fn accrual_rate(config: &SimulationConfig, issuer: i32) -> Fx; // the
 
 **인터페이스 (제공):** `TransferKind::RoadToll`. 마지막 변형이므로 앞선 종류들의 순서는 바뀌지 않습니다. 저장 번호는 이 패키지가 합류할 때 46 다음의 빈 번호입니다. 국채 계획이 `CrownGrant`에 47을 씁니다. 나중에 합류하는 쪽이 다음 번호를 쓰고 상대의 번호를 다시 쓰지 않습니다.
 
-이름표만 바꿉니다 (리드 2026-12-22). 지급자, 수취자, 금액, 시점, 순서가 같고 동작은 바뀌지 않습니다. `stats.history`는 월드 해시 밖이므로 골든 비교가 움직이면 안 됩니다.
+이름표만 바꿉니다 (리드 2026-12-22). 지급자, 수취자, 금액, 시점, 순서가 같고 동작은 바뀌지 않습니다. `stats.history`는 월드 해시 밖이므로 임시 기록 비교가 움직이면 안 됩니다.
 
 **기장 지점.** 다음 세 곳이 `Tax`에서 `RoadToll`로 바뀝니다.
 
@@ -573,7 +597,7 @@ pub(crate) fn accrual_rate(config: &SimulationConfig, issuer: i32) -> Fx; // the
   - `every_transfer_kind_has_one_cash_line` (`cash_tables_tests.rs`): 저장 표가 종류로 읽는 0~255의 모든 번호에 대해 `LINES`에 그 종류가 정확히 한 번 있습니다. 두 계획 때문에 빈 번호가 생길 수 있어 모든 번호를 시도합니다.
   - `a_road_toll_leg_is_no_reconciliation_issue`: 수취자가 다른 통화에 있는 시설 의뢰의 통행료: `leg_issue`가 `None`입니다.
   - `a_road_toll_is_no_company_deduction`: `deduction(TransferKind::RoadToll)`이 `None`입니다.
-- [ ] **2단계:** 실행해 실패를 봅니다. **3단계:** 구현합니다. **4단계:** 통과를 보고, 규칙 13대로 `fes-golden check`를 돌려 마지막 해시가 기준과 같은지 봅니다. 해시가 움직이면 **멈추고** 보고합니다. 이름표만 바꾼 것이 아니라는 뜻입니다. 커밋합니다.
+- [ ] **2단계:** 실행해 실패를 봅니다. **3단계:** 구현합니다. **4단계:** 통과를 보고, 임시 기록 비교를 돌려 모든 해시가 기준과 같은지 봅니다. 해시가 움직이면 **멈추고** 보고합니다. 이름표만 바꾼 것이 아니라는 뜻입니다. 커밋합니다.
 
 ### 작업 9: 코드의 경계와 주간 경계 기록
 
@@ -603,7 +627,7 @@ pub(crate) fn record_week(flows: &mut BoundaryFlows, world: &WorldState, nodes: 
 pub fn line_total(rows: &PeriodRows<(i32, u8), BoundaryTotals>, nodes: &NodeTable, scope: Scope, line: BoundaryLine) -> i128;
 ```
 
-`production_role`과 `boundary_line`은 "GDP의 경계"의 두 표이며, 와일드카드 갈래가 없는 완전한 match입니다. `boundary_line`은 종류와 **계정**을 읽습니다. 임금 종류(`office::is_wage`)는 `Account::BankReserve`가 주면 `PublicWages`, `Account::Noble`이나 `Account::Player`가 주면 `ServiceWages`, 다른 계정이 주면 `PrivateWages`입니다. `Dividend`는 `Account::Households`가 주면 `PassedOnDividends`입니다. 다른 계정이 주면, 받는 쪽이 `Households`, `Player`, `Noble`, `BankReserve`, `BankVault`, `NationalCustody`일 때 `Dividends`, 그 밖의 계정일 때 `CompanyDividends`입니다. `CompanyTax`는 양수, `CompanyTaxRefund`는 음수로 한 줄에 넣습니다. `Tax`는 지급자에 따라 세 줄 가운데 하나로 갑니다 (`Account::Households`, `Account::Merchant`, 그 밖).
+`production_role`과 `boundary_line`은 "GDP의 경계"의 두 표이며, 와일드카드 갈래가 없는 완전한 match입니다. `boundary_line`은 종류와 **계정**을 읽습니다. 임금 종류(`office::is_wage`)는 `Account::BankReserve`가 주면 `PublicWages`, `Account::Noble`이나 `Account::Player`가 주면 `ServiceWages`, 다른 계정이 주면 `PrivateWages`입니다. `Dividend`는 `Account::Households`가 주면 `PassedOnDividends`입니다. 다른 계정이 주면, 받는 쪽이 `Households`, `Player`, `Noble`, `BankReserve`, `BankVault`, `NationalCustody`, `InternationalReserve`일 때 `Dividends`(기준 커밋에서는 배당이 환전을 거쳐 기장되지 않으므로 그런 기록은 연결되지 않은 것입니다. 여기에 어긋나는 지점이 있으면 1단계에서 보고합니다), 그 밖의 계정일 때 `CompanyDividends`입니다. `CompanyTax`는 양수, `CompanyTaxRefund`는 음수로 한 줄에 넣습니다. `Tax`는 지급자에 따라 세 줄 가운데 하나로 갑니다 (`Account::Households`, `Account::Merchant`, 그 밖).
 
 `record_week`는 `turn == week`인 동안 그 주의 분개 기록을 끝에서부터 돕니다. 먼저 그 주의 `foreign_flows()`에서 `received` 번호를 모으고 (끝에서부터, 흐름에 그 주의 번호가 있는 동안), 모든 줄에서 그 기록을 건너뜁니다. `PrivateWages`, 배당의 세 줄, 세금과 통행료 줄의 지역은 **지급자**의 노드에서 정합니다 (산출을 세는 생산자의 자리입니다. 시설은 임금의 일부를 다른 곳의 가계에 줍니다, `src/agents/production/upkeep.rs:189-212`). `PublicWages`, `ServiceWages`, `Construction`, `Subsidy`, `CompanyTaxRefund`의 지역은 **수취자**의 노드에서 정합니다 (지급자는 본거지에 있고, 일은 돈이 도착하는 곳에서 이루어집니다. 환급은 세금을 적었던 곳으로 돌아갑니다). 연결된 흐름의 지급 쪽 기록이면 언제나 지급자의 노드입니다. 그 기록의 수취자는 준비금이고 금액은 지급자의 동전이기 때문입니다. 지역은 `nodes.ancestor_at(node, Region)`이고, 지역이 없으면 노드 자체입니다 (`production_accounts.rs:262-263`과 같음). 기장의 통화와 환율은 `Fold::write_local_posting`과 똑같이 얻습니다 (`aggregate.rs:526-545`). 그 조회를 `pub(super)` 함수 하나로 옮겨 두 곳에서 쓰므로 두 경로의 세계 합계를 비교할 수 있습니다. 기준 동전 금액은 `i128::from(reference_value(..)) << 16`입니다. 집계와 같이 기장마다 동전 정수이며 (`aggregate.rs:905`), `production_accounts.rs:281`이 두는 정확한 Q16 곱이 아닙니다. `finish_week_evidence`에서 `record_carriage_week` 옆(`aggregate.rs:1022`)에 이름 `stats/series/boundary`로 부르고, 이어서 `finish_week`를 부릅니다.
 
@@ -612,7 +636,7 @@ pub fn line_total(rows: &PeriodRows<(i32, u8), BoundaryTotals>, nodes: &NodeTabl
   - `every_production_class_has_the_role_of_the_boundary_table`: 18개 모두의 (분류, 역할) 목록을 직접 적어 `production_role`과 비교합니다.
   - `a_reserve_wage_is_public_and_a_facility_wage_is_private` (부문이 같은 S13 → S14 기록 둘을 손으로 만듦: `BankReserve`는 `PublicWages`, 국영 기업의 `Facility`는 `PrivateWages`).
   - `a_nobles_wage_is_no_company_wage` (`Noble → Households`는 `ServiceWages`).
-  - `every_dividend_has_the_line_of_its_accounts`: 손으로 만든 기록: `Venture → BankFund`, 회사와 국영 기업의 `Facility → Group`은 `CompanyDividends`. `Venture → Households`, `Group → BankReserve`, `Group → Player`, `Group → BankVault`, `Group → NationalCustody`는 `Dividends`. `Households → Player`와 `Households → Group`은 `PassedOnDividends`.
+  - `every_dividend_has_the_line_of_its_accounts`: 손으로 만든 기록: `Venture → BankFund`, 회사와 국영 기업의 `Facility → Group`은 `CompanyDividends`. `Venture → Households`, `Group → BankReserve`, `Group → Player`, `Group → BankVault`, `Group → NationalCustody`, `Group → InternationalReserve`(연결 없음)는 `Dividends`. `Households → Player`와 `Households → Group`은 `PassedOnDividends`.
   - `a_foreign_wage_is_counted_once`: 대륙 A의 상인이 `InternationalReserve(A)`에 60을 내고, `InternationalReserve(B)`가 B의 가계에 40을 주며, `link_foreign`으로 이어져 있습니다: `PrivateWages` 한 행, 상인의 본거지 지역, `local == 60`. 연결이 없는 같은 두 기록은 두 행이 되므로, 읽는 것이 연결임을 보입니다.
   - `a_foreign_toll_is_counted_once` (`RoadToll`로 같은 확인).
   - `a_refund_is_booked_where_the_tax_was` (지역 A의 회사가 `CompanyTax` 30을 내고 국가 본거지에 있는 국고 보관분에서 `CompanyTaxRefund` 10을 받음: A의 한 행, 20).
@@ -780,7 +804,7 @@ pub fn real_rates(inflation: Option<Fx>, loan: Fx, bond: Option<Fx>) -> Option<R
 
 ### 작업 13: 저장소, 하나뿐인 읽기 함수, 통계청 표, 뷰
 
-**파일:** 수정 `src/stats/macro_accounts.rs`, `src/stats/aggregate.rs`, `src/stats/office.rs`, `src/stats/series.rs`, `src/stats/save/series.rs`, `src/views.rs`. 신규 `src/views/statistics.rs`.
+**파일:** 수정 `src/stats/macro_accounts.rs`, `src/stats/aggregate.rs`, `src/stats/office.rs`, `src/stats/series.rs`, `src/stats/save.rs`, `src/stats/save/series.rs`, `src/views.rs`. 신규 `src/views/statistics.rs`.
 
 **인터페이스 (제공):**
 
@@ -810,11 +834,13 @@ pub fn macro_release(ctx: &SimContext, scope: Scope, period: Period) -> Option<M
 
 `close_period`는 `finish_turn`의 분기 구간에서 `stats_history.push`와 `statement_history::close` 뒤에(`aggregate.rs:1113-1114`) 이름 `quarter_close/macro`로 한 번 부릅니다. 순서: H2와 H3의 점과 H6의 분기 (작업 2, 7, 8의 호출을 여기로 옮김). 2년 차 마감에는 기준 가격. `production_evidence.quarters`, `stats_series.boundary.quarters`, `regional_evidence.quarters`의 마지막 항목에서, `regional_evidence`의 모든 범위에 대한 그 분기의 수치. 4분기 뒤에는 세 `yearly` 고리에서 그해의 수치.
 
-`published`는 읽을 수 있는 주를 `Period::published`와 같이 계산하고 (`office.rs:44-49`. 그 계산을 `fn released(period, completed_weeks, lag) -> bool` 하나로 옮겨 두 곳에서 씀), 저장된 수치나 `None`을 줍니다. `office_table`은 플레이어에 대한 `can_receive_scope` 확인을 유지합니다. `Table::Gdp`와 `Table::MoneyVelocity`는 `published`로만 만듭니다. `TableView`는 바꾸지 않습니다 (`i128` 행). 없는 수치는 행을 빼고, 맞추는 줄은 행 이름에 적습니다. `macro_release`는 `published`의 수치를 글자로 바꿀 뿐 아무것도 계산해 넣지 않습니다. 값은 정수 동전의 십진 문자열이며(Q16 반올림) `tests/js_safe_integers.rs`를 따릅니다. `web/src/sim/types.ts`의 클라이언트 타입은 이 작업 뒤 빌더가 아니라 Claude가 씁니다.
+**`MacroStore`의 직렬화**는 `src/stats/macro_accounts.rs`에서 타입 옆에 `impl Wire for MacroStore`로 둡니다. 필드가 그 모듈에만 보이기 때문입니다. 그러려고 `trait Wire`(`save.rs:573`)를 `pub(in crate::stats)`로 바꿉니다. 그 안의 타입들은 필드가 열려 있으므로 직렬화를 `save/series.rs`에 둡니다.
+
+`published`는 읽을 수 있는 주를 `Period::published`와 같이 계산하고 (`office.rs:44-49`. 그 계산을 `fn released(period, completed_weeks, lag) -> bool` 하나로 옮겨 두 곳에서 씀), 저장된 수치나 `None`을 줍니다. `office_table`은 플레이어에 대한 `can_receive_scope` 확인을 유지합니다. `Table::Gdp`와 `Table::MoneyVelocity`는 `published`로만 만듭니다. `TableView`는 바꾸지 않습니다 (`i128` 행). 없는 수치는 행을 빼고, 맞추는 줄은 행 이름에 적습니다. 표는 원시 Q16을 담으므로 `Table::Gdp`의 열 이름은 `office.rs:289`처럼 "Q16 주화"입니다. 동전 금액이 아닌 행(유통속도, `k`)은 행 이름에 단위를 적습니다. `macro_release`는 `published`의 수치를 글자로 바꿀 뿐 아무것도 계산해 넣지 않습니다. 값은 정수 동전의 십진 문자열이며(Q16 반올림) `tests/js_safe_integers.rs`를 따릅니다. `web/src/sim/types.ts`의 클라이언트 타입은 이 작업 뒤 빌더가 아니라 Claude가 씁니다.
 
 - [ ] **1단계: 실패하는 테스트** (I) `tests/stats_series.rs`, 따로 적지 않으면 프리 월드, 시드 1, `statistics.publish_lag_weeks` 2:
   - `a_period_is_not_readable_before_the_lag`: `E`가 1분기의 마감 턴일 때, `published`는 턴 `E`와 `E + 1` 뒤에는 `None`이고, `Period::published`가 그 분기의 `QuarterStats`를 처음 주는 턴부터 `Some`입니다. 둘은 같은 턴에 바뀝니다.
-  - `the_view_and_the_table_show_what_was_published`: 모든 범위와 읽을 수 있는 기간에서 `macro_release`의 각 줄을 다시 숫자로 읽으면 `published`의 수치와 같고, `office_table(.., Table::Gdp)`도 같은 숫자를 담습니다.
+  - `the_view_and_the_table_show_what_was_published`: 모든 범위와 읽을 수 있는 기간에서 `macro_release`의 동전 줄을 다시 숫자로 읽으면 `published`의 수치를 동전 정수로 반올림한 값 `(v + 32768) >> 16`과 같고, `office_table(.., Table::Gdp)`의 각 행은 반올림하지 않은 원시 Q16 수치와 같습니다.
   - `a_save_between_close_and_release_changes_nothing` (검토 초점 2): 턴 `E` 뒤에 저장하고 불러옴: `published`는 여전히 `None`. 읽을 수 있는 턴까지 진행하면 저장하지 않은 실행의 수치와 같습니다.
   - `the_figures_are_in_the_save`: 읽을 수 있는 턴에 `저장 → 불러오기`를 한 뒤, 한 턴도 진행하지 않고 `published`가 같은 수치를 줍니다.
   - `lag_zero_is_readable_from_the_turn_after_the_close`.
@@ -870,7 +896,7 @@ H9, 연 마감 때 실질 GDP가 있는 범위마다: `u = 1 − employment_bps 
 ### 작업 16: 게이트와 문서
 
 - [ ] **1단계:** (I) `no_float_in_the_new_statistics_code`: `src/stats/series/`와 `src/stats/macro_accounts/` 아래 모든 `.rs` 파일, 그리고 `src/stats/series.rs`와 `src/stats/macro_accounts.rs`를 읽고 `f32`나 `f64`가 있으면 실패합니다. (`src/stats/`의 기존 파일은 시간 측정과 테스트에 `f64`를 쓰므로 검사하지 않습니다, `save/deferred.rs:133-134`.) (I) `two_runs_of_one_seed_publish_the_same`(두 번 만들어 5분기: 모든 `published` 수치가 같음)과 `figures_are_equal_with_one_and_four_workers`.
-- [ ] **2단계:** `agent-rules.md` 4절의 푸시 전 게이트를 규칙 13의 `fes-golden check`와 함께 실행합니다. `all 1561 comparisons match; final hash match`를 기록합니다.
+- [ ] **2단계:** `agent-rules.md` 4절의 푸시 전 게이트를 규칙 13의 명령 없이 실행하고, 그 대신 두 실행의 임시 기록 비교를 돌립니다. 모든 해시가 같아야 합니다. 출력과 픽스처 실패 목록(기준 커밋에서 이미 실패, 버전 25나 새 키 때문에만 실패)을 적습니다. 커밋된 게이트는 여기가 아니라 M3 합류에서 다시 기록한 뒤에 돌립니다.
 - [ ] **3단계:** 프리 월드 3년 뒤 `stats.history` 섹션 크기를 이 패키지 전후로, 부분별(H1, H8, 나머지)로 보고하고, 전체 규모 월드의 0턴 시장 셀 수와 섹션 크기를 보고합니다 (빌드만, 실행 없음). 리드가 이것을 보고 H6과 H8이 지역 범위를 유지할지 정합니다.
 - [ ] **4단계:** `Docs/GDD/02_Data_Formats.md`에 `stats.history` 버전 25와 새 부분을 적습니다. `Docs/GDD/systems/SYS_BANKING.md`에 새 통계청 표 둘과 이 계획의 경계 표를 적습니다.
 - [ ] **5단계 (사용자 승인이 있을 때만):** "턴당 예상 비용"의 프로브 이름을 보기 위한 전체 규모 1년 계측 실행 한 번.
@@ -916,13 +942,13 @@ H9, 연 마감 때 실질 GDP가 있는 범위마다: `u = 1 − employment_bps 
 ## 자체 검토
 
 - 설계 반영: H1과 H6 작업 7, H2 작업 2, H3 작업 8과 15, H4 작업 3, H5 작업 5, H7과 H8 작업 6, H9 작업 14, 저장 단계 작업 1, S1과 S4 작업 9와 10, S2 작업 11, S5와 S6 작업 12와 14, 발표와 시차 작업 13. **S3은 다루지 않습니다** (뒤의 패키지).
-- 검토 반영: B1~B7, S1~S12, 사소한 지적마다 "검토로 바뀐 것"에 작업을 적은 행이 있습니다.
+- 검토 반영: B1~B7, S1~S12, 사소한 지적마다 "검토로 바뀐 것"에 작업을 적은 행이 있습니다. 2차와 3차 검토의 항목은 "2차 검토: 답"과 "3차 검토: 답"에 있습니다.
 - H4와 H7은 상태를 더하지 않고, H8과 통화 지표는 이미 있는 기록 안에 둡니다 (C5, C7, C8). 설계 4절의 문구("모두 추가")와는 다르지만 그 취지를 따릅니다.
 - 타입 순서: `Ring`(2)이 `RateHistory`(8)보다 앞, `PeriodRows`(1)가 `BoundaryFlows`(9)보다 앞, `Production`, `Income`, `Memo`(10), `Real`(11), `Money`, `QuantityCheck`, `RealRates`(12)가 `MacroFigures`(13)보다 앞입니다. `Real`에 derive가 있습니다. `OwnerChange.goods`와 `group_row`의 레인은 작업 6에서, 작업 7이 `seller_units`를 읽기 전에 생깁니다.
 - 다시 쓰면서 검토 밖에서 찾은 것: 제출된 재무제표에 이익 줄이 없어 유보 이익과 유통 마진이 맞추는 줄 하나입니다 (C18). 회사 사이의 배당은 두 번 세게 됩니다. 귀족과 플레이어가 주는 임금 뒤에는 산출이 없습니다. 시설의 임금은 시설의 지역에 남아야 합니다.
 - 이번 회차에 리드의 답과 별개로 찾은 것: H6의 공분산은 옛 평균에서, `ew_update`는 새 평균에서 편차를 재고 있어 모든 탄력성이 1.41배로 커질 뻔했습니다 (작업 7).
 - C14를 정할 때 찾은 것: M0와 M1을 비교하지 않는 이유로 처음에 적은 내용이 틀렸습니다. 대륙과 세계에서는 둘이 같은 동전을 세므로, "단언하지 않음" 대신 정확한 확인을 넣었습니다 (작업 4).
-- 이 계획이 확인하지 못한 것: 플랜 4c C1이 회사 발행자에게도 가산금리를 주는지 (작업 15가 먼저 읽습니다), 전체 규모에서 주당 분개 기록과 재화 기록의 수 (두 주간 순회), 테스트 픽스처에 외국 임금이나 외부 주주가 있는 무집단 시설이 있는지 (손으로 만든 테스트는 여기에 기대지 않습니다), 가계가 건넨 배당을 받은 회사가 다시 배당하는 일이 얼마나 있는지 (계정 규칙에서는 그런 이익을 최종으로 두 번 셉니다. 참고 줄 "넘겨준 배당"이 그 상한을 보여 줍니다).
+- 이 계획이 확인하지 못한 것: 임시 기록 비교는 기준 가격을 처음 정하는 2년 차 마감(작업 11) 전에 끝납니다. 그 코드는 `stats_series`에만 씁니다. 그 밖에 플랜 4c C1이 회사 발행자에게도 가산금리를 주는지 (작업 15가 먼저 읽습니다), 전체 규모에서 주당 분개 기록과 재화 기록의 수 (두 주간 순회), 테스트 픽스처에 외국 임금이나 외부 주주가 있는 무집단 시설이 있는지 (손으로 만든 테스트는 여기에 기대지 않습니다), 가계가 건넨 배당을 받은 회사가 다시 배당하는 일이 얼마나 있는지 (계정 규칙에서는 그런 이익을 최종으로 두 번 셉니다. 참고 줄 "넘겨준 배당"이 그 상한을 보여 줍니다).
 
 ## 리드와 사용자가 정한 것, 2026-12-22와 2026-12-23
 
@@ -944,6 +970,7 @@ H9, 연 마감 때 실질 GDP가 있는 범위마다: `u = 1 − employment_bps 
 | 14 | 배당 | 부문이 아니라 계정으로 분류. `Households`가 지급한 배당은 넘겨준 것이며 참고 줄 | "GDP의 경계", 작업 9, 10 |
 | 15 | 세계보다 아래의 실질 수치 | 처음부터 끝까지 현지 동전, 마지막 환산 없음 | 작업 11 |
 | 16 | 소유 변경과 재화 | 같은 버전 25 아래에서 `OwnerChange`에 재화 위치를 넣고, `group_row`가 레인을 받음 | 작업 6 |
+| 17 | 골든 게이트 | 기준 커밋의 임시 기록과 비교하는 것으로 바꿈. 커밋된 픽스처는 M3 합류 때 한 번 다시 기록 | 전체 제약, C13, 작업 1, 5, 8b, 16 |
 | - | 첫 회차에서 | `publish`는 그대로 둡니다. H6과 H8은 지역까지 범위별이며 크기 보고 뒤 리드의 승인이 있을 때만 줄입니다. `λ` 셋은 Draft 설정 키입니다. `fxmath` 이름은 그 브랜치를 따릅니다. "노동 없음"은 뺍니다 | 작업 1, 5, 7, 16 |
 
 ## 리드에게 남기는 열린 질문

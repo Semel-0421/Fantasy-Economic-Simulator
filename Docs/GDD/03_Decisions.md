@@ -391,6 +391,13 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - [Draft] `facility.aided_grade_up_permille` 200 (share of a necessity's output an aid moves one grade up) is a placeholder. Without its aid a volume recipe still makes 70% (DEC-081), a quality recipe makes all of its output at the plain grade.
 - Impact: SYS-PRODUCTION, 02_Data_Formats
 
+### DEC-150 Owner habits and state aid policy
+- Date: 2026-12-14 (built 2026-12-22)
+- Decision: every owner group has a habit toward aids, drawn once from the world seed: a calculating owner buys an aid when the profit test of DEC-149 passes, a customary one whenever it is in stock and the cash covers it, a frugal one never. State enterprises, guilds and the player are customary; a facility with no owner group is calculating. A nation may enact two aid policies per base good, each for a number of years: an aid mandate, under which every facility of the nation whose first output is that good buys as a customary owner does (no fine), and an aid subsidy, under which the state pays a share of the aid's cost from the week's product-subsidy room and the profit test sees the lower cost. In the yearly review, after the product subsidies, a nation puts one mandate a year on the necessity whose mid grade at its capital is dearest over its anchor past the trigger, and, with money above its reserve target and no product subsidy enacted that year, subsidises the aid of the necessity with the lowest aided share of last week's runs.
+- Reason: spec `Docs/superpowers/specs/2026-12-14-aid-redesign-design.md`, stage 3
+- [Draft] Placeholders: habit shares `aid.habit_calculating_permille` 500, `aid.habit_customary_permille` 300, `aid.habit_frugal_permille` 200; `aid.subsidy_share_permille` 500; `aid.policy_years` 3; `aid.mandate_price_permille` 1200 (the mandate trigger). Tuned from the formula checks' part B, not before.
+- Impact: SYS-PRODUCTION, SYS-INTEREST-GROUPS, 02_Data_Formats
+
 ### DEC-151 A trip is a commitment: the toll is a travel pass, a trade trip never waits
 - Date: 2026-12-19
 - Decision: [Confirmed, user 2026-12-18 and 2026-12-19] Once the player sets off there is no turning back; a trip with goods in the cart goes straight to the end. Only a plain move with an empty cart may wait a week on the road. The toll is paid at departure, as a travel pass bought in advance, and is never refunded. Waiting costs nothing and rolls no second encounter (DEC-017, DEC-026).

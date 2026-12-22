@@ -113,6 +113,15 @@ The `sp_solith` and `sp_argen` sites remain exclusive to their respective primar
 
 DEC-146 removes `currency.mint_permille`, `currency.gold_reserve`, `currency.silver_reserve`, `currency.coins_per_gold`, `currency.coins_per_silver`, `currency.endowment_spread_permille` and `policy.inflation_opposition_permille`.
 
+## Owner habits and aid policies (DEC-150)
+
+| Section | Version | Contents |
+|---|---|---|
+| `agents.groups` | 2 | Adds `aid_habit` after `is_player`, one byte a group: 0 calculating, 1 customary, 2 frugal, 255 for a group added since the last production week, drawn then. A version-1 section loads with every group customary. |
+| `agents.development` | 2 | After `projects`: the aid policies (kind 0 mandate or 1 subsidy, nation, base good, end year), then `aid_runs` and `aid_aided` (per float and base good: last production week's facilities with an aid that ran, and those that ran aided). A version-1 section loads with no policies and no counts. |
+
+The event `AidPolicyEnacted` (kind, nation node, base good, turn) is published when a nation enacts an aid policy; it is not yet listed in `event_record.rs`. Production observes the state's part of an aid as `ProductionClass::AidSubsidy`.
+
 ## config.csv
 
 `key,value` pairs; every key has a code default (`SimulationConfig`). Unknown keys are load errors
@@ -143,6 +152,9 @@ changing a default in code does.
 | migration.vacancy_permille, migration.emancipation_lead_years, migration.freed_per_year_permille, migration.redemption_years, migration.redemption_permille, households.urban_penalty_permille | 200, 3, 100, 49, 50, 0 | emancipation, redemption and the urban penalty (DEC-079) |
 | facility.expansion_bonus_permille, facility.max_level, facility.unaided_output_permille | 0, 5, 700 | expansion and output without tools (DEC-080, DEC-081) |
 | facility.aided_grade_up_permille | 200 | share of a necessity's output its aid moves one grade up, 0..1000 ([Draft], DEC-149) |
+| aid.habit_calculating_permille, aid.habit_customary_permille, aid.habit_frugal_permille | 500, 300, 200 | shares of owner groups by habit toward aids; must sum to 1000 ([Draft], DEC-150) |
+| aid.subsidy_share_permille, aid.policy_years | 500, 3 | share of an aid's cost an aid subsidy pays (0..1000), and the years an aid policy lasts (at least 1) ([Draft], DEC-150) |
+| aid.mandate_price_permille | 1200 | a necessity whose mid grade at the capital costs more than this share of its anchor gets an aid mandate ([Draft], DEC-150) |
 | facility.output_wage_permille, state.public_wage_permille | 0, 0 | wages by output and public town wages (DEC-082) |
 | merchants.vehicle{0,1,2}.capacity_permille, merchants.vehicle_cash_times, merchants.vehicle_wear_permille | 1000, 3, 100 | merchant vehicles (DEC-084) |
 | merchants.sell_to_households | 1 | an arriving group sells necessities to the households first, at the price (DEC-124) |

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-22
+- DEC-150: owner habits and state aid policy. Groups are calculating, customary or frugal toward aids; a nation may mandate a dear necessity's aid or subsidise its least-aided necessity's aid. Values are placeholders.
+
 ## 2026-12-21
 - DEC-146 moves minting to national wallets under a continental ceiling and removes minting from policy.
 - DEC-147 adds mining rights, bullion purchases, lasting treasure and transmutation. Tuning and recipe quantities remain [Draft].

@@ -11,6 +11,7 @@ use crate::economy::sovereign_sales::SovereignPurses;
 use crate::economy::MarketStore;
 use crate::probe::{Counter, Probe, Sampled};
 use crate::stats::production_accounts::{Observation, ProductionClass};
+use crate::stats::series::idle::{IdleWeek, Outcome};
 use crate::stats::{Account, Accrual, Journal, Record, TransferKind};
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade, SimDetail};
 use std::collections::BTreeMap;
@@ -118,6 +119,7 @@ pub struct ProductionJob<'a> {
     pub facility_output_wage: &'a mut [i64],
     pub facility_output_capacity: &'a mut [i64],
     pub facility_handed: &'a mut [i64],
+    pub idle: &'a mut IdleWeek,
     pub facility_input_cost: &'a mut [i64],
     pub facility_cash: &'a mut [i64],
     pub household_cash: &'a mut [i64],
@@ -308,11 +310,29 @@ impl ProductionJob<'_> {
             let total = sampled.timer();
             let allowed = may_produce(f);
             sampled.stop("production/job/facility_sampled/may_produce", total);
+            let capacity = self.output_capacity(f);
+            self.idle.open(f, capacity);
             if allowed {
                 let on_event = &mut |event| observe(f, event);
                 self.run_facility(f, &in_company_tax, on_event, &sampled, &mut marks);
             }
             sampled.stop("production/job/facility_sampled/total", total);
+        }
+    }
+
+    /// Why a facility that found an input short stands idle. Without an output in a market the
+    /// bid's guard says nothing about profit.
+    fn short_outcome(&self, f: usize, input_cost: i64, output_worth: i64) -> Outcome {
+        let sells = || {
+            self.range(f)
+                .any(|k| self.lines.is_input[k] == 0 && self.lines.cell[k] >= 0)
+        };
+        if input_cost > self.facility_cash[f] {
+            Outcome::NoCash
+        } else if input_cost >= output_worth && sells() {
+            Outcome::Unprofitable
+        } else {
+            Outcome::MissingInput
         }
     }
 
@@ -339,7 +359,7 @@ impl ProductionJob<'_> {
         marks: &mut CellMarks,
     ) {
         let mark = sampled.timer();
-        self.facility_output_capacity[f] = self.output_capacity(f);
+        self.facility_output_capacity[f] = self.idle.capacity[f];
         self.facility_handed[f] = 0;
         self.facility_output_wage[f] = 0;
         let node = self.facility_node[f] as usize;
@@ -351,20 +371,33 @@ impl ProductionJob<'_> {
         sampled.stop("production/job/facility_sampled/plan", mark);
         let mark = sampled.timer();
         let Some(spend) = self.inputs_in_stock(f, output) else {
-            self.bid_for_inputs(f, output, input_cost);
+            let worth = self.output_worth(f, output);
+            let outcome = self.short_outcome(f, input_cost, worth);
+            self.idle.close(f, outcome);
+            self.bid_for_inputs(f, output, input_cost, worth);
             sampled.stop("production/job/facility_sampled/bid_for_inputs", mark);
             return;
         };
         if spend.total() > self.facility_cash[f] {
+            self.idle.close(f, Outcome::NoCash);
             return;
         }
         let aid = self.try_aids(f, output, spend);
         let week = self.week_with_room(f, output, aid);
         sampled.stop("production/job/facility_sampled/inputs_aids_room", mark);
+        self.idle.close(f, Self::room_outcome(&week));
         if let Some(week) = week {
             let mark = sampled.timer();
             self.make_goods(f, week, in_company_tax, observe, marks);
             sampled.stop("production/job/facility_sampled/make_goods", mark);
+        }
+    }
+
+    /// A week with room and a plan above zero runs; any other waits for demand.
+    fn room_outcome(week: &Option<WeekPlan>) -> Outcome {
+        match week {
+            Some(week) if week.output > Fx::ZERO => Outcome::Ran,
+            _ => Outcome::NoDemand,
         }
     }
 
@@ -641,12 +674,7 @@ impl ProductionJob<'_> {
 
     /// What it could not buy still bids the price up, while it could pay and the output is worth
     /// the inputs (DEC-078).
-    fn bid_for_inputs(&mut self, f: usize, output: Fx, input_cost: i64) {
-        let output_value: i64 = self
-            .range(f)
-            .filter(|&k| self.lines.is_input[k] == 0 && self.lines.cell[k] >= 0)
-            .map(|k| self.worth(k, output))
-            .sum();
+    fn bid_for_inputs(&mut self, f: usize, output: Fx, input_cost: i64, output_value: i64) {
         if input_cost >= output_value || input_cost > self.facility_cash[f] {
             return;
         }
@@ -723,6 +751,7 @@ impl ProductionJob<'_> {
         let (mut outputs, joint) = week
             .metal
             .unwrap_or_else(|| self.plan_outputs(f, week.output, week.aided, lowest, used));
+        self.idle.made[f] = outputs.iter().map(|out| i64::from(out.units)).sum();
         self.record_metal(f, &outputs, used);
         // The crown pays before anything else of the batch moves.
         self.sell_to_crown(f, &mut outputs, observe);

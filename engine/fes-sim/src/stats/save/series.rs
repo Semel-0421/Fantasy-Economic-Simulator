@@ -1,6 +1,7 @@
 //! The wire of the statistics series (section version 25).
 use super::{invalid, io, read_count, BTreeMap, Reader, SimError, VecDeque, Wire, Writer};
 use crate::stats::aggregate::{QUARTER_HISTORY, YEAR_HISTORY};
+use crate::stats::series::idle::{IdleLog, IdleTotals};
 use crate::stats::series::shares::{Ring, ShareHistory, RING};
 use crate::stats::series::{PeriodRows, PeriodSeries, StatsSeries};
 
@@ -74,6 +75,14 @@ wire_struct!(ShareHistory {
     shares: BTreeMap<i32, i64>,
     index: Vec<Ring>,
 });
+wire_struct!(IdleTotals {
+    capacity_weeks: i64,
+    run_weeks: i64,
+    idle_weeks: [i64; 5],
+    capacity_units: i64,
+    made_units: i64,
+});
 wire_struct!(StatsSeries {
+    idle: IdleLog,
     shares: ShareHistory
 });

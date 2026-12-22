@@ -24,8 +24,6 @@ impl<K: Ord + Copy, V: Copy + Default> Default for PeriodRows<K, V> {
     }
 }
 
-// The first series arrives with the idle log.
-#[allow(dead_code)]
 impl<K: Ord + Copy, V: Copy + Default> PeriodRows<K, V> {
     fn valid(&self, annual: bool) -> bool {
         let (weeks, quarters) = if annual {
@@ -56,7 +54,6 @@ impl<K: Ord + Copy, V: Copy + Default> Default for PeriodSeries<K, V> {
     }
 }
 
-#[allow(dead_code)]
 impl<K: Ord + Copy, V: Copy + Default> PeriodSeries<K, V> {
     /// Counts the week into the running quarter and closes the quarter and the year at their ends.
     pub(crate) fn finish_week(&mut self, clock: &SimClock, add: fn(&mut V, V)) {

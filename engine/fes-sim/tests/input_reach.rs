@@ -116,7 +116,6 @@ fn run_with_lots(
 ) -> Week {
     let one = Fx::ONE_RAW;
     let lines = lines();
-    let p = job_params();
     let (mut produced, mut wage, mut input_cost, mut cash) =
         (vec![0; 5], vec![0; 2], vec![0; 2], vec![10_000, 0]);
     let mut haul = vec![0];
@@ -125,7 +124,7 @@ fn run_with_lots(
     let mut journal = Journal::default();
     let mut store = InputStore::default();
     ProductionJob {
-        p,
+        p: job_params(),
         lines: &lines,
         cell_plan: &[one; 5],
         facility_node: &[0, 0],
@@ -154,6 +153,7 @@ fn run_with_lots(
         facility_output_wage: &mut wage,
         facility_output_capacity: &mut [0; 2],
         facility_handed: &mut [0; 2],
+        idle: &mut fes_sim::stats::series::idle::IdleWeek::new(2),
         facility_input_cost: &mut input_cost,
         facility_cash: &mut cash,
         household_cash: &mut haul,

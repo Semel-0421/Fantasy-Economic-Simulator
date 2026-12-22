@@ -189,3 +189,70 @@ mod labour {
         assert!(wage_rate(&history, &regional, Scope::World, Period::Year(1)).is_none());
     }
 }
+
+mod idle {
+    use crate::stats::production_accounts::ProductionClass;
+    use crate::stats::series::idle::IdleTotals;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn idle_shares_sum_to_1000() {
+        for (idle_weeks, shares) in [
+            ([1, 1, 1, 0, 0], [333, 333, 334, 0, 0]),
+            ([7, 0, 0, 0, 3], [700, 0, 0, 0, 300]),
+            ([0, 3, 0, 3, 1], [0, 428, 0, 428, 144]),
+        ] {
+            let row = IdleTotals {
+                idle_weeks,
+                ..Default::default()
+            };
+            assert_eq!(row.idle_permille(), Some(shares));
+            assert_eq!(shares.iter().sum::<i64>(), 1000);
+        }
+        assert_eq!(IdleTotals::default().idle_permille(), None);
+        assert_eq!(IdleTotals::default().utilisation_permille(), None);
+        let half = IdleTotals {
+            capacity_weeks: 4,
+            run_weeks: 2,
+            ..Default::default()
+        };
+        assert_eq!(half.utilisation_permille(), Some(500));
+    }
+
+    #[test]
+    fn made_units_are_the_units_the_production_record_holds() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for _ in 0..26 {
+            sim.step().unwrap();
+        }
+        let world = sim.world();
+        let quarters = &world.stats_series.idle.quarters;
+        assert!(!quarters.is_empty());
+        let mut made_any = false;
+        for quarter in quarters {
+            let record = world
+                .production_evidence
+                .quarters
+                .iter()
+                .find(|p| (p.year, p.quarter) == (quarter.year, quarter.quarter))
+                .unwrap();
+            let mut listed = BTreeMap::new();
+            let outputs = record
+                .totals
+                .iter()
+                .filter(|(key, _)| key.3 == ProductionClass::FacilityListOutput as u8);
+            for (&(place, industry, _, _), row) in outputs {
+                *listed.entry((place, industry)).or_insert(0) += row.quantity;
+            }
+            for (key, row) in &quarter.rows {
+                assert_eq!(
+                    row.made_units,
+                    listed.get(key).copied().unwrap_or(0),
+                    "{key:?}"
+                );
+                made_any |= row.made_units > 0;
+            }
+        }
+        assert!(made_any);
+    }
+}

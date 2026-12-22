@@ -155,6 +155,14 @@ fn rollback_leaves_the_series_as_they_are() {
             shares: 3,
         }],
     );
+    let idle = world
+        .stats_series
+        .idle
+        .current
+        .rows
+        .entry((0, 0))
+        .or_default();
+    idle.record(crate::stats::series::idle::Outcome::Ran as u8, 5, 4);
     let series = world.stats_series.clone();
     assert!(!series.shares.price.is_empty());
     let saved = super::save_section(world);

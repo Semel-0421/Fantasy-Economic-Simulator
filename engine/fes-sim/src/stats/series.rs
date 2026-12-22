@@ -2,6 +2,7 @@
 //! outside the world hash, and read by no agent (the published figures are the way out).
 use crate::world::WorldState;
 
+pub mod idle;
 pub mod labour;
 pub mod period;
 pub mod shares;
@@ -9,6 +10,8 @@ pub use period::{PeriodRows, PeriodSeries};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatsSeries {
+    /// H5: what the facilities did with their weeks.
+    pub idle: idle::IdleLog,
     /// H2: quarter-end share prices and the continents' share indices.
     pub shares: shares::ShareHistory,
 }
@@ -21,7 +24,15 @@ impl StatsSeries {
         let continents = world
             .try_get::<crate::economy::CurrencyState>()
             .map_or(0, |currency| currency.continent_count());
-        self.shares.valid_for(facilities, continents)
+        let nodes = world
+            .try_get::<crate::agents::PurseState>()
+            .map_or(0, |purses| purses.node_float.len());
+        self.shares.valid_for(facilities, continents) && idle::valid_for(&self.idle, nodes)
+    }
+
+    /// Counts the week into the period series.
+    pub(crate) fn finish_week(&mut self, clock: &crate::clock::SimClock) {
+        self.idle.finish_week(clock, idle::IdleTotals::add);
     }
 
     /// The quarter-end points, taken once the quarter's flows are folded.

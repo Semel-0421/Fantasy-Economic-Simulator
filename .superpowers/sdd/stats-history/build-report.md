@@ -1,0 +1,78 @@
+# Statistics history and GDP: build report
+
+Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/25.
+
+## Base and method
+
+- Started from `origin/claude/plan4a-impl` at `50378375`. On the lead's message the branch was merged with
+  `origin/claude/plan4a-impl` at `6e50253c` (fxmath) after Task 1, commit `31338bb`; from then on Tasks 7 and 14 are built.
+- Scratch comparison (in place of the golden gate): a record of the base written with `fes-golden record` outside the
+  repository, then `fes-golden check --fixtures <record> --runs --run <name> --until 53` on the branch for
+  `Default_Seed1_Living` and `Default_Seed2`. The records of `50378375` and `6e50253c` are byte-identical (`diff -rq`).
+  Expected and found after every task unless a section says otherwise:
+  `53 comparisons match (stopped early)` and `54 comparisons match (stopped early)`.
+- After every task: `cargo fmt --all --check`, `cargo clippy --workspace --all-features --all-targets -- -D warnings`
+  (both clean unless noted) and the focused `cargo nextest run` named in the section.
+- Not run, by the order: the full default suite, the long gate, replay and committed golden runs, 10/30-year runs, benches.
+  So the plan's Task 1 Step 0 (list the base's failing tests and committed fixture checks) was **not** run, and the
+  committed fixtures that fail on `STATS_VERSION` 25 are not listed.
+- Tests of Tasks 1 to 4 were written together with the code; a separate failing run before the code was not recorded.
+
+## Task 1: container, period ring, save version 25 (`19db82c`)
+
+- Built: `StatsSeries` on `WorldState.stats_series`, `PeriodSeries<K, V>` (4 quarters, 10 years), the section after the
+  metal years, `STATS_VERSION` 24 -> 25, memory keys `statistics_memory_week/quarter/year` (948/841/794, 1..=999).
+- Tests: `cargo nextest run -p fes-sim --all-features -E 'test(/series|sections_before|rollback_leaves|rollback_keeps|old_save|merchant_ownership|production_accounts|journal_archive/)'`
+  -> `31 tests run: 31 passed, 1954 skipped`.
+- Scratch comparison: 53 / 54 match.
+- Departures: `fes-data/src/config/defaults.rs` not touched (the statistics keys take their defaults in `read`, as the
+  existing ones do). Version pins 24 -> 25 followed in `tests/old_save.rs`, `aggregate/merchant_ownership.rs`,
+  `production_accounts_tests.rs`, `save/journal_archive.rs`.
+
+## Task 2: share price rings and the share index (`14752ad`)
+
+- Built: `series/shares.rs` (`Ring`, `ShareHistory`, 20 quarters, index base 10000), closed in `finish_turn` after the
+  statement history under the label `stats/series/shares`; `views::is_listed` made crate-visible and reused.
+- Tests: `-E 'test(/series|shares::|rollback_leaves|rollback_keeps|stock_market/)'` -> `42 tests run: 42 passed (4 slow), 1948 skipped`.
+- Scratch comparison: 53 / 54 match.
+- Departure: the four unit tests of the ring stand inline in `series/shares.rs`, not in a `*_tests.rs` file.
+
+## Task 3: wage rate as a read function (`ef4fb4e`)
+
+- Built: `series/labour.rs` (`WageRate`, `wage_rate`), `office::is_wage` shared with the employment table.
+- Tests: `-E 'test(/labour/)'` -> `3 tests run: 3 passed`; with the office tests 7 passed.
+- Scratch comparison: 53 / 54 match.
+- Departure: the equality with the employment table is checked for the world and every nation; regions and continents
+  have no reader the office lets through (`can_receive_scope`), so they are not compared.
+
+## Task 4: money aggregates per scope (`cd2f564`)
+
+- Built: `MoneyClass` and `Account::money_class`; `MoneyTotals::recompute` takes its skip list from it; twelve new
+  fields of `RegionalTotals` with `m1_mean_q16`/`m2_mean_q16`; `finish_week` classes every entry of
+  `Account::balances`; term and fund claims come from `views::bank_figures` per private bank (`regional::bank_claims`,
+  label `stats/series/money`) and are handed to `finish_week`; `valid_for` checks the new fields.
+- Tests: `-E 'test(/regional::|money::|series|office_tests|rollback_leaves/) - test(fullscale)'`
+  -> `47 tests run: 47 passed, 1955 skipped` (the nine tests the plan names are in `regional_tests.rs`, `mod money`).
+- Scratch comparison: 53 / 54 match.
+- Shared files: `agents/finance_system.rs` (the inline list replaced by `money_class`); `credit_system.rs` not touched.
+- Statements of the plan that are not so:
+  - "the `RegionalTotals` wire in `src/stats/save.rs`": the wire is in `src/stats/price_save.rs`.
+  - `finish_week(world, nodes)` has no services, and `bank_figures` needs `Refs`; the claims are therefore computed by
+    the caller (`aggregate.rs`) and passed in as a third argument.
+- Note: a household's seat is below the region level in the fixture, so the debt test reads the region above it.
+
+## Task 5: the idle log
+
+- Built: `series/idle.rs` (`Outcome`, `IdleTotals`, `IdleWeek`, `IdleLog`); the single and the surveyed job log every
+  facility; `close_production` folds the week by (region or node, facility definition); `StatsSeries::finish_week`
+  closes the periods in the weekly evidence step.
+- Tests: `-E 'test(/production::|input_reach|metal_year|old_save|stats::save::|idle|series|every_capacity/) - test(fullscale)'`
+  -> `149 tests run: 149 passed, 1862 skipped`.
+- Scratch comparison: 53 / 54 match.
+- Departures:
+  - The three columns of the job are one struct, `ProductionJob::idle: &mut IdleWeek { outcome, capacity, made }`, not
+    three fields: with three the job builders pass clippy's 80-line limit.
+  - The generic array wire (`[T; 2]` in `save/metal_year.rs`) became `[T; N]`; its bytes for two items are the same.
+  - `ProductionJob::output_worth` existed already in `job/aid.rs`; both paths now use it.
+- `idle_permille`: "the last share takes the rounding" is read as the last reason that has idle weeks, so a reason
+  without a week is never shown with a share.

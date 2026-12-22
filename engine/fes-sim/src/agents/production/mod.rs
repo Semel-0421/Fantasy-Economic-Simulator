@@ -33,6 +33,7 @@ use crate::economy::sovereign_sales::SovereignPurses;
 use crate::economy::{CurrencyState, HouseholdCash, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::series::idle::IdleWeek;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::det::det_hash;
@@ -224,6 +225,7 @@ struct Week {
     output_wage: Vec<i64>,
     output_capacity: Vec<i64>,
     handed: Vec<i64>,
+    idle: IdleWeek,
 }
 
 impl Week {
@@ -233,6 +235,7 @@ impl Week {
             output_wage: vec![0; count],
             output_capacity: vec![0; count],
             handed: vec![0; count],
+            idle: IdleWeek::new(count),
         }
     }
 }
@@ -391,7 +394,6 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let nodes = ctx.services.get::<NodeTable>();
     let mut taken = TakenColumns::take(w, nodes);
     let mut week = Week::new(taken.cash.len());
-    let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();
     let base_wages = facility_base_wages(w, &ctx.services.database);
     w.probe().stop("production/take_columns", take);
@@ -422,6 +424,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         facility_output_wage: &mut week.output_wage,
         facility_output_capacity: &mut week.output_capacity,
         facility_handed: &mut week.handed,
+        idle: &mut week.idle,
         facility_input_cost: &mut week.input_cost,
         facility_cash: &mut taken.cash,
         household_cash: &mut taken.household_cash,
@@ -454,13 +457,13 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         record_observations(
             &mut taken.production,
             nodes,
-            rates,
+            &w.get::<CurrencyState>().exchange_rate,
             facilities,
             &taken.household_account_node,
         ),
     );
     w.probe().stop("production/job", mark);
-    close_production(w, &ctx.services.database, taken, metal);
+    close_production(w, &ctx.services.database, nodes, (taken, metal), &week);
     week
 }
 
@@ -485,8 +488,31 @@ fn record_observations<'a>(
     }
 }
 
+/// Folds the week of every facility into the idle log of its region and definition.
+fn log_idle(w: &mut WorldState, nodes: &NodeTable, week: &IdleWeek) {
+    let mark = w.probe().timer();
+    let mut log = std::mem::take(&mut w.stats_series.idle);
+    let facilities = w.get::<FacilityTable>();
+    for f in 0..week.outcome.len() {
+        let node = facilities.node[f];
+        let region = nodes.ancestor_at(node, WorldLevel::Region);
+        let place = if region >= 0 { region } else { node };
+        let row = log.current.rows.entry((place, facilities.def_index[f]));
+        row.or_default()
+            .record(week.outcome[f], week.capacity[f], week.made[f]);
+    }
+    w.stats_series.idle = log;
+    w.probe().stop("stats/series/idle", mark);
+}
+
 /// Gives the world its columns back and books what the mines dug and sold to the crown.
-fn close_production(w: &mut WorldState, db: &GameDatabase, taken: TakenColumns, metal: MetalWeek) {
+fn close_production(
+    w: &mut WorldState,
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    (taken, metal): (TakenColumns, MetalWeek),
+    week: &Week,
+) {
     let mark = w.probe().timer();
     taken.restore(w);
     let flows = w.get_mut::<crate::economy::metal_flows::MetalFlows>();
@@ -498,6 +524,7 @@ fn close_production(w: &mut WorldState, db: &GameDatabase, taken: TakenColumns, 
     }
     close_metal_week(w, db, metal);
     w.probe().stop("production/restore_columns", mark);
+    log_idle(w, nodes, &week.idle);
 }
 
 /// Per node, raw Fx: the share of wages that leaves a village for its nation's towns.

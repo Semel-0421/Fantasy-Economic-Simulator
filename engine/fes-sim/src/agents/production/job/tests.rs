@@ -125,6 +125,7 @@ fn run_recipe(
         facility_output_wage: &mut wage,
         facility_output_capacity: &mut [0],
         facility_handed: &mut [0],
+        idle: &mut IdleWeek::new(1),
         facility_input_cost: &mut input_cost,
         facility_cash: &mut cash,
         household_cash: &mut [0],
@@ -330,6 +331,8 @@ struct AidCase {
     key: i32,
     /// Every facility's level; 0 is closed.
     level: i32,
+    /// No output of the recipe has a market.
+    unsold: bool,
 }
 
 const AID_CASE: AidCase = AidCase {
@@ -357,6 +360,7 @@ const AID_CASE: AidCase = AidCase {
     aidless_last: false,
     key: 0,
     level: 1,
+    unsold: false,
 };
 
 /// What one week left: the facility's units in cells 0 and 1, the aid on offer, its bid.
@@ -429,6 +433,11 @@ fn aid_lines(case: AidCase) -> Lines {
         _ => (g, -1, -1, 0),
     };
     lines.output_grades = vec![[0, 1, 2, 3].map(market); lines.good.len()];
+    if case.unsold {
+        let output = lines.good.len() - 1;
+        lines.cell[output] = -1;
+        lines.output_grades[output] = [0, 1, 2, 3].map(|g| (g, -1, -1, 0));
+    }
     lines
 }
 
@@ -539,8 +548,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     if case.aid_stock > 0 {
         assert!(markets.consign_owned(2, Account::Households(0), case.aid_stock));
     }
-    let mut cash = vec![case.cash; n];
-    let mut wallet = vec![case.wallet];
+    let (mut cash, mut wallet) = (vec![case.cash; n], vec![case.wallet]);
     let key = case.key as usize;
     let [mut runs, mut aided, mut lined] = [0; 3].map(|_| vec![0; key + 1]);
     let mut job = ProductionJob {
@@ -563,6 +571,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
         facility_output_wage: &mut vec![0; n],
         facility_output_capacity: &mut vec![0; n],
         facility_handed: &mut vec![0; n],
+        idle: &mut IdleWeek::new(n),
         facility_input_cost: &mut vec![0; n],
         facility_cash: &mut cash,
         household_cash: &mut [0],
@@ -1077,4 +1086,109 @@ fn a_closed_facility_is_no_run() {
         ..AID_CASE
     });
     assert_eq!((run.runs, run.lined), ([0, 0], 0));
+}
+
+mod idle_log {
+    use super::*;
+    use crate::agents::production::job::survey::Batching;
+    use crate::parallel::ForkJoin;
+    use crate::stats::series::idle::{IdleTotals, Outcome};
+
+    /// One output line, all multipliers 1, no variance, no aid, cash and room in plenty.
+    const PLAIN: AidCase = AidCase {
+        kind: 0,
+        up: false,
+        copies: 3,
+        ..AID_CASE
+    };
+
+    /// The week's log and the capacity column the wages are computed from.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Logged {
+        outcome: Vec<u8>,
+        capacity: Vec<i64>,
+        made: Vec<i64>,
+        wage_capacity: Vec<i64>,
+    }
+
+    const SMALL: Batching = Batching {
+        batch: 2,
+        chunk: 1,
+        min_forked: 0,
+    };
+
+    /// One job of the case, surveyed with more than one worker; facility 0 is `allowed` or blocked, the others run.
+    fn logged(case: AidCase, allowed: bool, workers: usize) -> Logged {
+        let mut log = None;
+        let may = |f: usize| allowed || f > 0;
+        run_aid_job(case, |job| {
+            let (fork, probe) = (ForkJoin::new(workers), Probe::default());
+            job.execute_forked(fork, SMALL, &probe, may, |_, _| false, |_, _| {});
+            log = Some(Logged {
+                outcome: job.idle.outcome.clone(),
+                capacity: job.idle.capacity.clone(),
+                made: job.idle.made.clone(),
+                wage_capacity: job.facility_output_capacity.to_vec(),
+            });
+        });
+        log.unwrap()
+    }
+
+    /// The log of both paths, which must agree.
+    fn on_both_paths(case: AidCase, allowed: bool) -> Logged {
+        let single = logged(case, allowed, 1);
+        assert_eq!(logged(case, allowed, 4), single);
+        single
+    }
+
+    #[test]
+    fn a_plain_run_makes_its_capacity() {
+        let log = on_both_paths(PLAIN, true);
+        assert_eq!(log.outcome, [Outcome::Ran as u8; 3]);
+        assert_eq!(log.capacity, [100; 3]);
+        assert_eq!(log.made, log.capacity);
+    }
+
+    #[test]
+    fn a_blocked_facility_has_its_capacity_and_the_same_wages() {
+        let (ran, blocked) = (on_both_paths(PLAIN, true), on_both_paths(PLAIN, false));
+        assert_eq!(blocked.capacity, ran.capacity);
+        assert_eq!(blocked.wage_capacity, [0, 100, 100]);
+        assert_eq!(blocked.made, [0, 100, 100]);
+    }
+
+    #[test]
+    fn a_blocked_facility_is_logged_blocked_on_both_paths() {
+        let log = on_both_paths(PLAIN, false);
+        let ran = Outcome::Ran as u8;
+        assert_eq!(log.outcome, [Outcome::Blocked as u8, ran, ran]);
+    }
+
+    #[test]
+    fn a_blocked_facility_at_level_zero_has_no_capacity_week() {
+        let closed = AidCase { level: 0, ..PLAIN };
+        for allowed in [false, true] {
+            let log = on_both_paths(closed, allowed);
+            assert_eq!(log.outcome, [Outcome::NoCapacity as u8; 3]);
+            let mut row = IdleTotals::default();
+            row.record(log.outcome[0], log.capacity[0], log.made[0]);
+            assert_eq!(row, IdleTotals::default());
+        }
+    }
+
+    #[test]
+    fn a_facility_without_a_market_that_lacks_an_input_is_missing_input() {
+        // Level 2 needs two of the input and the store holds one; the input has no market.
+        let short = AidCase {
+            input: Some(7),
+            level: 2,
+            ..PLAIN
+        };
+        for unsold in [false, true] {
+            let log = on_both_paths(AidCase { unsold, ..short }, true);
+            assert_eq!(log.outcome, [Outcome::MissingInput as u8; 3], "{unsold}");
+            assert_eq!(log.made, [0; 3]);
+            assert_eq!(log.capacity, [200; 3]);
+        }
+    }
 }

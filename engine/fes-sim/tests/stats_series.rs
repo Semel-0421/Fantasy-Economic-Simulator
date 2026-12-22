@@ -44,6 +44,8 @@ fn covers_every_series(sim: &Simulation) {
         .iter()
         .all(|ring| ring.values.len() == 2));
     assert!(!series.shares.index.is_empty());
+    assert_eq!(series.idle.quarters.len(), 2);
+    assert!(!series.idle.current.rows.is_empty());
 }
 
 #[test]
@@ -62,4 +64,20 @@ fn two_runs_of_one_seed_give_one_section() {
     let (a, b) = (stepped(1, 30), stepped(1, 30));
     assert!(statistics_section(&a.save()) == statistics_section(&b.save()));
     assert_eq!(a.world().stats_series(), b.world().stats_series());
+}
+
+#[test]
+fn every_capacity_week_ran_or_has_one_reason() {
+    let sim = stepped(1, 26);
+    let quarters = &sim.world().stats_series().idle.quarters;
+    assert_eq!(quarters.len(), 2);
+    let (mut ran, mut idle) = (0, 0);
+    for row in quarters.iter().flat_map(|quarter| quarter.rows.values()) {
+        let idle_weeks: i64 = row.idle_weeks.iter().sum();
+        assert_eq!(row.capacity_weeks, row.run_weeks + idle_weeks);
+        assert!(row.made_units <= row.capacity_units || row.run_weeks > 0);
+        ran += row.run_weeks;
+        idle += idle_weeks;
+    }
+    assert!(ran > 0 && idle > 0, "{ran} run weeks, {idle} idle weeks");
 }

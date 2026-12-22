@@ -8,7 +8,8 @@
 use super::{player, settle, town};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
-use crate::agents::groups::business_blocked;
+use crate::agents::groups::{business_blocked, HABIT_FRUGAL};
+use crate::agents::production::aid_habit;
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::{AidTerms, Lines, AID_LINE};
 use crate::agents::production::lines_cache::shared_lines;
@@ -210,16 +211,21 @@ pub fn spendable(db: &GameDatabase, cash: i64, e: &Economics) -> i64 {
 }
 
 /// The most an NPC facility pays a unit of line `k`: below its aid's gain over `need` units for an
-/// aid (the production job's profit test), unbounded for an input or a player's facility.
+/// aid (the production job's profit test), unbounded for an input or a player's facility. A frugal
+/// owner never asks for its aid (design 5.3), so a request it has open just expires.
 fn aid_reward_limit(
-    db: &GameDatabase,
-    (facilities, markets): (&FacilityTable, &MarketStore),
+    (db, world): (&GameDatabase, &WorldState),
     (lines, k): (&Lines, usize),
     (f, output, need): (usize, Fx, i64),
 ) -> i64 {
+    let (facilities, markets) = (world.get::<FacilityTable>(), world.get::<MarketStore>());
     if lines.is_input[k] != AID_LINE || facilities.owner[f] == OWNER_PLAYER {
         return i64::MAX;
     }
+    if aid_habit(world, db, f) == HABIT_FRUGAL {
+        return i64::MIN;
+    }
+    // Customary and mandated owners keep the profit limit: "whenever in stock" is market stock.
     let terms = AidTerms::of(&db.config);
     let gain = lines.aid_gain(f, output, &markets.price, terms, lines.recipe_cap(f));
     (gain - 1).div_euclid(need.max(1))
@@ -275,7 +281,7 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, memo: &
         ctx.world.probe().count(Counter::RequestsFacilityPriced, 1);
         let e = memo.get(db, facilities, markets, lines, f);
         let need = units(lines, k, e.output);
-        let limit = aid_reward_limit(db, (facilities, markets), (lines, k), (f, e.output, need));
+        let limit = aid_reward_limit((db, &ctx.world), (lines, k), (f, e.output, need));
         let cap = reward_cap(db, markets, lines, &e, k).min(limit);
         let mut next = (q.reward + ((q.reward * rise + 999) / 1000).max(1)).min(cap);
         let room = spendable(db, facilities.cash[f], &e) / q.outstanding();
@@ -444,7 +450,7 @@ fn post_for_line(
     let held = ctx.world.get::<InputStore>().held(f, good);
     let want = i64::from(db.config.request_store_weeks) * need - held - asked;
     let reward = existing.map_or_else(|| start_reward(db, price), |r| board.requests()[r].reward);
-    if reward > aid_reward_limit(db, (facilities, markets), (lines, k), (f, output, need)) {
+    if reward > aid_reward_limit((db, &ctx.world), (lines, k), (f, output, need)) {
         return; // an aid that would not pay at the reward
     }
     let cash = facilities.cash[f];

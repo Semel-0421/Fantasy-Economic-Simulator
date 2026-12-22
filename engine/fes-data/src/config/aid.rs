@@ -33,6 +33,9 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     // Whole permille, so that a price of exactly this share is compared exactly (not above).
     c.aid_mandate_price_permille =
         r.int("aid.mandate_price_permille", c.aid_mandate_price_permille)?;
+    if c.aid_mandate_price_permille < 1 {
+        return Err(bad("config.csv: aid.mandate_price_permille must be >= 1."));
+    }
     Ok(())
 }
 

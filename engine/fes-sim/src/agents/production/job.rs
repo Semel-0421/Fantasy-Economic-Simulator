@@ -692,7 +692,10 @@ impl ProductionJob<'_> {
         let mut lowest = QualityGrade::Best;
         let mut cost = ProductionCost::external(0);
         let mut used = [0; 2];
-        self.count_run(f, week.aided);
+        // A run that makes nothing (closed, level 0, no plan) is no run for the aided share.
+        if week.output > Fx::ZERO {
+            self.count_run(f, week.aided);
+        }
         if week.aided {
             self.pay_aid_grant(f, week.grant, observe);
         }

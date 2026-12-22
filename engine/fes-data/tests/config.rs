@@ -311,6 +311,7 @@ const FAILURES: &[(&str, &str)] = &[
     ("aid.habit_frugal_permille,199", "aid.habit_*_permille must sum to 1000."),
     ("aid.subsidy_share_permille,1001", "aid.subsidy_share_permille must be within 0..1000."),
     ("aid.policy_years,0", "aid.policy_years must be >= 1."),
+    ("aid.mandate_price_permille,0", "aid.mandate_price_permille must be >= 1."),
     ("merchants.judge_hops,0", "merchants.judge_hops needs 1 to 8."),
     ("merchants.judge_hops,9", "merchants.judge_hops needs 1 to 8."),
     ("credit.bill_weeks,0", "credit weeks must be >= 1."),

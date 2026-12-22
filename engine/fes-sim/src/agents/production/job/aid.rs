@@ -88,7 +88,7 @@ impl ProductionJob<'_> {
             (Some(&left), Some(&reserve)) => left.min(reserve).max(0),
             _ => 0,
         };
-        let grant = Fx::mul_int_raw(full, share).min(room);
+        let grant = Fx::from_raw(share).mul_int(full).min(room);
         (full - grant, grant)
     }
 

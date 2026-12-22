@@ -860,6 +860,19 @@ fn a_dear_necessity_gets_a_mandate() {
     let (policies, events) = review(&mut sim);
     assert_eq!(policies, [(AID_MANDATE, good, 1 + 3)]);
     assert_eq!(events, [(AID_MANDATE, good)]);
+    let enacted = fes_sim::agents::subsidies::AidPolicyEnacted {
+        kind: AID_MANDATE,
+        nation: 0,
+        good,
+        turn: 0,
+    };
+    let record = fes_sim::SimEventRecord::of(&enacted);
+    assert_eq!(
+        record.name(),
+        "AidPolicyEnacted",
+        "a turn report keeps the event"
+    );
+    assert!(!matches!(record, fes_sim::SimEventRecord::Other { .. }));
 }
 
 #[test]

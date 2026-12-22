@@ -14,7 +14,7 @@ use self::job::{JobParams, ProductionJob};
 use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
-use super::development::{SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
+use super::development::{AidPolicy, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::facilities::OWNER_PLAYER;
 use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
 use super::intermediation::tax_books::company_period;
@@ -79,8 +79,6 @@ pub struct AidWeek {
 /// The aid terms of every facility this week.
 pub fn aid_week(w: &WorldState, db: &GameDatabase) -> AidWeek {
     let facilities = w.get::<FacilityTable>();
-    let groups = w.get::<GroupTable>();
-    let float = &w.get::<PurseState>().node_float;
     let policies = &w.get::<DevelopmentState>().aid_policies;
     let bases = db.base_good_count() as i32;
     let mut week = AidWeek {
@@ -89,37 +87,54 @@ pub fn aid_week(w: &WorldState, db: &GameDatabase) -> AidWeek {
         key: Vec::with_capacity(facilities.count()),
     };
     for f in 0..facilities.count() {
-        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
-        let nation = float[facilities.node[f] as usize];
-        let base = recipe
-            .outputs
-            .first()
-            .map_or(-1, |out| out.good.base_index());
-        let live = |kind| {
-            policies
-                .iter()
-                .any(|p| p.kind == kind && p.nation == nation && p.good == base)
-        };
-        let group = facilities.group[f];
-        let habit = if facilities.owner[f] == OWNER_PLAYER || live(AID_MANDATE) {
-            HABIT_CUSTOMARY
-        } else if group < 0 {
-            HABIT_CALCULATING
-        } else {
-            groups.aid_habit[group as usize]
-        };
-        week.habit.push(habit);
-        week.subsidy.push(if live(AID_SUBSIDY) {
-            db.config.aid_subsidy_share.raw()
-        } else {
-            0
-        });
+        let (nation, base) = aid_place(w, db, f);
+        week.habit.push(aid_habit(w, db, f));
+        week.subsidy
+            .push(if live(policies, AID_SUBSIDY, nation, base) {
+                db.config.aid_subsidy_share.raw()
+            } else {
+                0
+            });
         // Every facility that runs counts, with an aid line or not (design 5.3: "its facilities").
         let counted = nation >= 0 && base >= 0;
         week.key
             .push(if counted { nation * bases + base } else { -1 });
     }
     week
+}
+
+/// Facility `f`'s nation (its float) and the base good of its first output (-1 without one).
+fn aid_place(w: &WorldState, db: &GameDatabase, f: usize) -> (i32, i32) {
+    let facilities = w.get::<FacilityTable>();
+    let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let nation = w.get::<PurseState>().node_float[facilities.node[f] as usize];
+    let base = recipe
+        .outputs
+        .first()
+        .map_or(-1, |out| out.good.base_index());
+    (nation, base)
+}
+
+fn live(policies: &[AidPolicy], kind: u8, nation: i32, base: i32) -> bool {
+    policies
+        .iter()
+        .any(|p| p.kind == kind && p.nation == nation && p.good == base)
+}
+
+/// The habit facility `f`'s owner buys its aid by: the player's and any under a live aid mandate
+/// are customary, an ownerless one calculating, any other its group's.
+pub fn aid_habit(w: &WorldState, db: &GameDatabase, f: usize) -> u8 {
+    let facilities = w.get::<FacilityTable>();
+    let (nation, base) = aid_place(w, db, f);
+    let policies = &w.get::<DevelopmentState>().aid_policies;
+    let group = facilities.group[f];
+    if facilities.owner[f] == OWNER_PLAYER || live(policies, AID_MANDATE, nation, base) {
+        HABIT_CUSTOMARY
+    } else if group < 0 {
+        HABIT_CALCULATING
+    } else {
+        w.get::<GroupTable>().aid_habit[group as usize]
+    }
 }
 
 /// Draws the habits of groups added since last week and starts this week's count of aided runs.

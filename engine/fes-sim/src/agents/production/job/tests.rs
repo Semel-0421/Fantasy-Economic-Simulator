@@ -328,6 +328,8 @@ struct AidCase {
     aidless_last: bool,
     /// Every facility's float and base good, as `aid_week` keys them.
     key: i32,
+    /// Every facility's level; 0 is closed.
+    level: i32,
 }
 
 const AID_CASE: AidCase = AidCase {
@@ -354,6 +356,7 @@ const AID_CASE: AidCase = AidCase {
     copies: 1,
     aidless_last: false,
     key: 0,
+    level: 1,
 };
 
 /// What one week left: the facility's units in cells 0 and 1, the aid on offer, its bid.
@@ -441,6 +444,7 @@ struct AidRun {
     cash: i64,
     wallet: i64,
     runs: [i32; 2],
+    lined: i32,
 }
 
 fn run_aid_full(case: AidCase) -> AidRun {
@@ -538,7 +542,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     let mut cash = vec![case.cash; n];
     let mut wallet = vec![case.wallet];
     let key = case.key as usize;
-    let (mut runs, mut aided) = (vec![0; key + 1], vec![0; key + 1]);
+    let [mut runs, mut aided, mut lined] = [0; 3].map(|_| vec![0; key + 1]);
     let mut job = ProductionJob {
         p,
         lines: &lines,
@@ -547,7 +551,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
         facility_owner: &vec![case.owner; n],
         facility_group: &vec![-1; n],
         facility_base_wage: &vec![0; n],
-        facility_level: &vec![1; n],
+        facility_level: &vec![case.level; n],
         facility_efficiency: &vec![Fx::ONE_RAW; n],
         aid: &aid_terms(case),
         node_float: &[0],
@@ -575,7 +579,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
         subsidy_left: &mut [case.room],
         aid_runs: &mut runs,
         aid_aided: &mut aided,
-        aid_lined: &mut vec![0; key + 1],
+        aid_lined: &mut lined,
         store: &mut store,
         cargo: &mut CargoTable::default(),
         warehouse: CargoCapacity {
@@ -603,6 +607,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
         cash: cash[0],
         wallet: wallet[0],
         runs: [runs[key], aided[key]],
+        lined: lined[key],
     }
 }
 
@@ -1046,4 +1051,30 @@ fn aided_share_counts_last_week() {
         ..AID_CASE
     });
     assert_eq!(run.runs, [3, 2]);
+}
+
+#[test]
+fn a_subsidy_above_two_to_the_31_pays_exactly_its_share() {
+    let full = 1_i64 << 40;
+    let mut cost = (0, 0);
+    let case = AidCase {
+        room: i64::MAX / 2,
+        wallet: i64::MAX / 2,
+        ..SUBSIDISED
+    };
+    run_aid_job(case, |job| cost = job.aid_cost(0, full));
+    let (own, grant) = cost;
+    assert_eq!(grant, full / 2);
+    assert!(own >= 0);
+    assert_eq!(own + grant, full);
+}
+
+#[test]
+fn a_closed_facility_is_no_run() {
+    let run = run_aid_full(AidCase {
+        level: 0,
+        habit: HABIT_CUSTOMARY,
+        ..AID_CASE
+    });
+    assert_eq!((run.runs, run.lined), ([0, 0], 0));
 }

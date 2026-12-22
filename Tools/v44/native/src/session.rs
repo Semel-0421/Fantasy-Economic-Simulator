@@ -478,9 +478,13 @@ impl Session {
             }
             "save" => {
                 let snap = self.current.as_mut().ok_or("게임을 먼저 시작하세요.")?;
-                let route: Option<crate::slot::Itinerary> = serde_json::from_value(r.payload["itinerary"].clone())
-                    .map_err(|_| "경로 정보를 확인하세요.")?;
-                if route.as_ref().is_some_and(|trip| !trip.valid_for(&snap.view)) {
+                let route: Option<crate::slot::Itinerary> =
+                    serde_json::from_value(r.payload["itinerary"].clone())
+                        .map_err(|_| "경로 정보를 확인하세요.")?;
+                if route
+                    .as_ref()
+                    .is_some_and(|trip| !trip.valid_for(&snap.view))
+                {
                     return Err("현재 위치와 경로가 맞지 않습니다.".into());
                 }
                 if let Some(log) = &mut self.progress {
@@ -555,13 +559,19 @@ impl Session {
                         None => snap.game()?,
                     },
                 };
+                // Rebuilding a large world from its bytes takes seconds. Reads keep the live one.
+                let large = snap.view["large"] == true;
                 let result = if self.progress.is_none() {
-                    match r.op.as_str() {
-                        "tradeBoard" => return immediate::board(&game.0, &r.payload),
-                        "receipt" => {
-                            return Ok(immediate::receipt(&game.0, immediate::id(&r.payload)?));
-                        }
-                        _ => {}
+                    let read = match r.op.as_str() {
+                        "tradeBoard" => Some(immediate::board(&game.0, &r.payload)),
+                        "receipt" => Some(
+                            immediate::id(&r.payload).map(|id| immediate::receipt(&game.0, id)),
+                        ),
+                        _ => None,
+                    };
+                    if let Some(read) = read {
+                        self.live = large.then_some(game);
+                        return read;
                     }
                     if let Some((mut row, applied)) = Self::immediate(snap, r, &mut game)? {
                         if r.op == "preview" {
@@ -584,7 +594,8 @@ impl Session {
                     Self::action(snap, r, &mut game)
                 };
                 if r.op.starts_with("preview") {
-                    if self.progress.is_some() {
+                    // Only an order preview applies its command to the candidate.
+                    if self.progress.is_some() || (large && r.op != "preview") {
                         self.live = Some(game)
                     }
                     return result;
@@ -972,11 +983,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut s = Session::new(dir.path().join("manual.slot"));
         let start = call(&mut s, "start", json!({}));
-        let (id, index) = start["privateBanks"].as_array().unwrap().iter()
+        let (id, index) = start["privateBanks"]
+            .as_array()
+            .unwrap()
+            .iter()
             .find_map(|b| {
-                let index = b["orders"].as_array()?.iter().position(|o| o["op"] == "SetMainBank")?;
+                let index = b["orders"]
+                    .as_array()?
+                    .iter()
+                    .position(|o| o["op"] == "SetMainBank")?;
                 Some((b["bank"].as_i64()?, index))
-            }).unwrap();
+            })
+            .unwrap();
         let payload = json!({"bank":id,"index":index});
         let quote = call(&mut s, "previewCounter", payload.clone());
         assert_eq!(quote["kind"], "SetMainBank");
@@ -984,8 +1002,13 @@ mod tests {
         let end = call(&mut s, "counter", payload);
         assert_eq!(end["week"], start["week"].as_i64().unwrap() + 1);
         assert_eq!(end["ledger"][0]["bank"], id);
-        assert!(end["privateBanks"].as_array().unwrap().iter()
-            .any(|b| b["bank"] == id && b["main"] == true));
+        assert!(
+            end["privateBanks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["bank"] == id && b["main"] == true)
+        );
     }
 
     #[test]

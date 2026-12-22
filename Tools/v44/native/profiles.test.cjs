@@ -1,4 +1,4 @@
-// Run with node profiles.test.cjs against the two debug builds in the V44 labs.
+// Run with node profiles.test.cjs against two debug builds. V44_OLD_EXE names the old one outside the V44 labs.
 const {chromium} = require('playwright-core')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -11,7 +11,7 @@ const target = path.join(__dirname,'target')
 const temp = fs.mkdtempSync(path.join(target,'profiles-'))
 const root = path.join(temp,'saves')
 const old = {
-  exe:path.resolve(lab,'../v44-p4-lab1/preserved/v44-debug.exe'),
+  exe:process.env.V44_OLD_EXE || path.resolve(lab,'../v44-p4-lab1/preserved/v44-debug.exe'),
   dir:root, slot:'free-v1.slot', key:'v44-options', species:'elf'
 }
 const current = {

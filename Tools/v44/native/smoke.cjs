@@ -659,7 +659,8 @@ async function run(saved,mode='trade'){
         for (const [i,row] of [...saved.ledger].reverse().entries()){
           const cells=await rows.nth(i).locator('td').allTextContents()
           assert.equal(cells[2],row.side==='sell'?'매도':'매입')
-          assert.deepEqual(cells.slice(4).map(Number),[row.requested,row.qty,row.price,row.fee,row.total,row.balance,row.holding])
+          assert.deepEqual(cells.slice(4,12).map(Number),[row.requested,row.qty,row.price,row.fee-row.tax,row.tax,row.total,row.balance,row.holding])
+          assert.equal(cells[12],'#'+row.receipt)
         }
         await snapshot('ledger')
         const row=start.ledger[0]
@@ -710,7 +711,7 @@ async function run(saved,mode='trade'){
         return
       }
       assert.equal(start.ledger.length,0)
-      assert.equal(await page.locator('[data-node]').count(),28)
+      assert.equal(await page.locator('#chart [data-node]').count(),28)
       assert.equal(await page.locator('#routeBook').count(),0)
       await checkWorldLayers(page)
       assert.equal(await page.locator('#chart .site').count(),start.atlas.nodes.length)
@@ -730,6 +731,8 @@ async function run(saved,mode='trade'){
       assert(await page.locator('#routeBook .legs img[src$="boat.png"]').count()>0)
       await snapshot('route')
       await press('Escape')
+      await page.locator('#siteSearch:focus').waitFor()
+      await page.click('#locate')
       await page.locator('#site'+start.node+':focus').waitFor()
       await press('Enter')
       await page.locator('#market:focus').waitFor()

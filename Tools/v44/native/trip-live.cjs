@@ -116,7 +116,7 @@ async function run(saved){
     await verifyPrice()
     const old=await page.locator('#reprice').elementHandle()
     await page.click('#reprice')
-    await page.waitForFunction(button=>!button.isConnected,old)
+    await old.waitForElementState('hidden') // waitForFunction needs eval, which the page's CSP blocks
     await verifyPrice()
     await depart(destination)
     await arrive(destination)

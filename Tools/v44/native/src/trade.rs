@@ -38,8 +38,15 @@ macro_rules! data_set {
         )
     };
 }
+#[cfg(not(test))]
 fn definitions() -> InMemoryDataSource {
     data_set!("free")
+}
+#[cfg(test)]
+fn definitions() -> InMemoryDataSource {
+    let mut data = data_set!("free");
+    crate::bridge_tests::rules(&mut data);
+    data
 }
 pub(crate) fn scenario_definitions() -> InMemoryDataSource {
     data_set!("fullscale")

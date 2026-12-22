@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod atlas;
 mod bank;
+#[cfg(test)]
+mod bridge_tests;
 mod business;
 #[cfg(test)]
 mod campaigns;

@@ -52,7 +52,7 @@ Missing against the approved statistics office design: **GDP and velocity.** The
 | H3 | Per bond issuer: quarter-end yield to maturity and spread | 20 quarters | Credit view, yield curve |
 | H4 | Per node: wage bill and employed person-quarters (already recorded) joined as a wage rate | 4 q + 10 y | Real wage, labour share |
 | H5 | Per (node, industry): capacity weeks, run weeks, and idle weeks by reason (missing input, no cash, no demand, no labour, guard `input_cost >= output_value`) | 4 q + 10 y | The workbook's bottleneck log; utilisation |
-| H6 | Per (scope, good), quarterly: exponential means of log quantity sold and of log price, their covariance and the variance of log price (four `Fx`); the standard deviation of weekly quantity sold comes from a fifth value, the exponential variance of weekly sales | running | Demand elasticity, safety stock |
+| H6 | Per (scope, good), quarterly: exponential means of log quantity sold and of log price, their covariance and the variance of log price (four `Fx`); plus the exponential mean and variance of weekly units sold (two more), which give F12's weekly demand `d` and its standard deviation `σ_d` | running | Demand elasticity, safety stock |
 | H8 | Per (scope, good): units sold by seller group in the period | 4 q + 10 y | Market shares |
 | H9 | Per scope: exponential means, covariance and variance of the yearly change of unemployment and of the activity gap | running | Okun coefficient |
 | H7 | Per scope: yearly input coefficient matrix by industry | 10 y | Leontief tables |
@@ -168,7 +168,7 @@ Order of building: merchants, then dealers and facilities, then finance, then ho
 ## 10. Build order (later package, after this document is approved)
 
 1. `fxmath` helpers and their tests.
-2. H1 to H7 recording and the save step.
+2. H1 to H9 recording and the save step.
 3. S1 to S6 (closes the gap of the statistics office design), then S7 to S18 as views.
 4. F1 to F17 as views.
 5. Decision uses, one by one, each with its own approval.

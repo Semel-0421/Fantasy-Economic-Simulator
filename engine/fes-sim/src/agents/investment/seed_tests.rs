@@ -238,13 +238,19 @@ fn a_change_of_use_on_negative_cash_is_not_taken() {
     with_investor(&mut sim, &db, |i| {
         let seeds = i.seed_costs(node, group, i64::MAX / 4);
         assert_eq!(seeds.uses.get(&(f, def)), Some(&None), "out while weighed");
+        // The project as weighed on a cash of nothing or more: its seed at the live quote, so
+        // only the cash below nothing can refuse it.
+        let seed = i
+            .seed_quote(SeedSite::of(i.world, f, def))
+            .expect("seed in reach");
+        assert!(seed > 0);
         let project = Project {
             facility: f as i32,
             def,
-            cost: 1,
+            cost: repurpose_cost(&db.facilities[def as usize], &db.config) + seed,
             gain: 1,
             repurpose: true,
-            seed: 1,
+            seed,
         };
         assert!(
             !i.seed_still_quoted(node, &project),

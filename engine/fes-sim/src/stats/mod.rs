@@ -25,7 +25,7 @@ pub mod visibility;
 #[cfg(test)]
 mod visibility_tests;
 
-pub use account::{Account, Sector};
+pub use account::{Account, MoneyClass, Sector};
 pub use aggregate::fold_quarter;
 mod save;
 pub(crate) use journal::{

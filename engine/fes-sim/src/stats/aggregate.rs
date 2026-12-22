@@ -1013,7 +1013,10 @@ fn finish_week_evidence(ctx: &mut SimContext) {
     ctx.world.probe().stop("stats/prices", mark);
     let mark = ctx.world.probe().timer();
     let mut regional = std::mem::take(&mut ctx.world.regional_evidence);
-    regional.finish_week(&ctx.world, nodes);
+    let money = ctx.world.probe().timer();
+    let claims = super::regional::bank_claims(ctx);
+    ctx.world.probe().stop("stats/series/money", money);
+    regional.finish_week(&ctx.world, nodes, &claims);
     ctx.world.regional_evidence = regional;
     ctx.world.probe().stop("stats/regional", mark);
     let mark = ctx.world.probe().timer();

@@ -40,6 +40,18 @@ wire_struct!(RegionalTotals {
     issued_close_q16: i128,
     population_sum: i128,
     employed_sum_q16: i128,
+    outside_sum_q16: i128,
+    outside_close_q16: i128,
+    demand_sum_q16: i128,
+    demand_close_q16: i128,
+    bank_own_sum_q16: i128,
+    bank_own_close_q16: i128,
+    overdrawn_sum_q16: i128,
+    overdrawn_close_q16: i128,
+    term_sum_q16: i128,
+    term_close_q16: i128,
+    fund_sum_q16: i128,
+    fund_close_q16: i128,
 });
 wire_struct!(RegionalPeriod {year:i32, quarter:u8, weeks:u32, by_scope:BTreeMap<Scope,RegionalTotals>});
 

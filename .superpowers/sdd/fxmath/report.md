@@ -19,14 +19,12 @@ Branch `claude/fxmath`, from `origin/claude/plan4a-impl` at 64f948b9.
 - Values outside a domain: `sqrt` of a negative is 0; `ln` and `log2` of zero or a negative read as the
   smallest positive raw (log2 = -16); `pow` of a negative base is 0; zero to a negative power is the
   largest value; `0^0 = 1`.
-- `log2` and `ln` add a second-difference term to the linear step, computed from the same 64-slot
-  table. By estimate, the linear step alone meets 2^-12 for `ln` and `log2` (about 4.4e-5), but `pow`
-  multiplies that error by `y`.
-- `pow` is within 2^-12 relative for `|y| <= 256` (tested). Beyond that the error grows with `|y|`:
-  by estimate up to 7e-7 * |y| * ln 2, so the spec's "as above" does not hold for every `y`. `powi`
-  has no such limit; use it for whole exponents.
-- Relative bounds of `exp`, `pow` and `powi` are tested after allowing one raw step (2^-16), because a
-  small result has only a few raw steps.
+- `log2` and `ln`: 64-slot table in Q56 and six terms of the series inside a slot (since Order 2; the
+  first version had a linear step with a second-difference term). The spec's linear step alone meets
+  2^-12 for `ln` and `log2`, but not for `pow`.
+- `pow` is within 2^-12 relative, beyond half a raw step, for every representable result (Order 2).
+- Relative bounds of `exp`, `pow` and `powi` are tested after allowing half a raw step (2^-17), which is
+  what rounding to nearest costs.
 - `powi` keeps a 64-bit mantissa through the squarings and rounds once at the end.
 - `normal_cdf` holds its value at 4 for every larger argument, so it never reaches exactly 0 or 1.
 - `ew_update` holds `lambda` to [0, 1], reads a negative old variance as 0, takes the deviation from the
@@ -39,28 +37,28 @@ Branch `claude/fxmath`, from `origin/claude/plan4a-impl` at 64f948b9.
   comparison stays as `fx_sqrt_matches_the_reference_loop`. The old loop lost high bits for raw
   values of 2^48 and above; `quintile_sensitivity` cannot pass one (its maximum is below 2^30).
 - `log2`: **not** identical, so the old `log2` and `log_of_ratio` are untouched. On 200,000 seeded
-  inputs 94,201 results differed, each by 1 raw step. The old loop truncates and the new one rounds to
+  inputs 96,161 results differ (94,201 before Order 2), each by 1 raw step. The old loop truncates and the new one rounds to
   nearest. The temporary comparison that measured this was removed. Section 5 of the spec says both
   functions move; moving `log2` would change demand results and need a fixture re-record.
 - The old `exp2` in the same file was not in the task and is untouched.
 
-## Measured maximum errors
+## Measured maximum errors (after Order 2)
 
 | Helper | Maximum error | Bound |
 |---|---|---|
 | `isqrt` | exact floor | exact |
 | `Fx::sqrt` | exact floor (1.526e-5 to the real root, one raw step) | exact |
-| `Fx::ln` | 8.088e-6 | 2.441e-4 |
-| `Fx::log2` | 8.253e-6 | 2.441e-4 |
-| `Fx::exp`, relative, beyond one raw step | 1.418e-9 | 2.441e-4 |
-| `Fx::exp`, relative, results >= 16 | 4.705e-7 | 2.441e-4 |
-| `Fx::pow`, relative, beyond one raw step, `\|y\| <= 256` | 1.167e-4 | 2.441e-4 |
-| `Fx::powi`, relative, beyond one raw step, `\|n\| <= 45` | 1.613e-15 | 2.441e-4 |
-| `exp(ln x)`, relative, beyond two raw steps | 8.034e-6 | 2.441e-4 |
+| `Fx::ln` | 7.631e-6 | 2.441e-4 |
+| `Fx::log2` | 7.629e-6 | 2.441e-4 |
+| `Fx::exp`, relative, beyond half a raw step | 1.419e-9 | 2.441e-4 |
+| `Fx::exp`, relative, results >= 16 | 4.661e-7 | 2.441e-4 |
+| `Fx::pow`, relative, beyond half a raw step, whole range | 1.417e-9 | 2.441e-4 |
+| `Fx::powi`, relative, beyond half a raw step, `\|n\| <= 45` | 1.697e-15 | 2.441e-4 |
+| `exp(ln x)`, relative, beyond two raw steps | 7.632e-6 | 2.441e-4 |
 | `normal_cdf` | 3.052e-5 | 1e-4 |
 | `ew_update` mean, variance | 7.629e-6 each (half a raw step) | half a raw step |
 
-## Gates
+## Gates (first round; Order 2 has its own)
 
 - `cargo fmt --all --check`: clean.
 - `cargo clippy --workspace --all-features --all-targets -- -D warnings`: exit 0.
@@ -77,3 +75,61 @@ Branch `claude/fxmath`, from `origin/claude/plan4a-impl` at 64f948b9.
 - No merge and no pull request, as the task says.
 
 END OF REPORT
+
+## Order 2
+
+Answer to `agy-review.md` (BLOCK). All three findings hold in the code and are fixed.
+
+1. **Blocker, `checked_powi` at the lowest value.** `Scaled::to_raw` is now `to_fx(negative)`: the sign
+   goes in before the range check, so a magnitude of 2^63 is `Some(i64::MIN)` when negative and `None`
+   when positive. The other helpers do not have this fault: `checked_exp` and `checked_pow` never give
+   a negative result (a negative base is `None`), `to_fx` has the one caller, and `round_shift` negates
+   in `i128`.
+2. **Major, `pow` beyond `|y|` 256.** `log2_q56` replaces `log2_q32`: the slot table in Q56 and six terms
+   of the series of `log2(1 + r)`, `r < 1/64`.
+   - Bound of the logarithm: the first dropped term is below `log2 e * 2^-42 / 7 = 2^-44.3`; the three
+     roundings add about 2^-54. So it is within 2^-44.
+   - Bound of `pow`: the base nearest to one is 1 +- 2^-16, so an exponent whose result is below 2^47
+     is below `47 / log2(1 + 2^-16)`, about 2^21.1. The logarithm then costs at most
+     `2^21.1 * 2^-44 * ln 2 = 2^-23.4` relative, and the cubic in `exp2` about 2^-30. The sum is far
+     under 2^-12 for every result of at least 1.
+   - Results below 1: the same relative bound holds before the final rounding to nearest, so
+     `|got - exact| <= exact * 2^-12 + 2^-17`. A result below half a raw step reads as 0.
+   - At the overflow itself, `Some` or `None` can differ from the exact answer only where the exact
+     result lies within that error of 2^47.
+   - Monotone: `r` is cut to Q56 and the series keeps 63 bits, so one step of `r` outweighs the series'
+     rounding, and each slot is held to the start of the next. Powers of two stay exact.
+   - Cost: one `u64` division by a small number and seven multiplications. Not benchmarked.
+   - `Fx::sqrt` is unchanged; its comparison with the old loop still passes. `ln` and `log2` can differ
+     by a raw step from the first version; nothing outside the tests calls them yet.
+3. **Tests.** All four gaps are closed:
+   - exact `Some`/`None` table for `checked_powi`, `checked_powi(1) == Some(x)` on the whole range, and
+     the tautological assertion replaced;
+   - half a raw step of slack for `exp`, `pow` and `powi`;
+   - `exp` at raw 2_135_026 (`Some`) and 2_135_027 (`None`), and accuracy up to that point;
+   - `pow` over bases of every magnitude and next to one, exponents up to the representable limit,
+     results from below the raw step to past the overflow, and a base below one with a negative
+     exponent at the boundary;
+   - unit tests in the module: `log2_q56` does not fall between neighbours at every slot boundary of
+     every power of two, and is exact on powers of two.
+
+   On the old code three tests failed, as the findings say:
+   `powi_is_exactly_some_or_none_at_the_edges_of_the_range`,
+   `pow_meets_the_bound_for_every_representable_result` and `pow_meets_the_bound_next_to_one`. The `exp`
+   boundary and the base-below-one boundary were untested but correct, so their tests passed there. The
+   half-step slack was checked by mutation: truncating instead of rounding fails four tests in `exp2`
+   and one in `powi`.
+
+Measured `pow` error beyond half a raw step: 1.406e-9 for results >= 1 and 0 for results < 1 in the
+whole-range test (exponents beyond 10^6 in size), 1.417e-9 in the ordinary-range test.
+
+Gates:
+
+- `cargo fmt --all --check`: clean.
+- `cargo clippy --workspace --all-features --all-targets -- -D warnings`: exit 0.
+- `cargo nextest run -p fes-core --all-features`:
+  `Summary [   0.189s] 38 tests run: 38 passed, 0 skipped`
+- `cargo nextest run -p fes-sim --all-features --lib pricing`:
+  `Summary [   3.172s] 17 tests run: 17 passed, 620 skipped`
+
+END OF ORDER 2

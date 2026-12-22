@@ -64,6 +64,17 @@ fn resize_window(window: tauri::WebviewWindow, width: u32) -> Result<(), String>
 }
 
 #[cfg(not(test))]
+#[tauri::command]
+fn title_window(window: tauri::WebviewWindow, english: bool) -> Result<(), String> {
+    let title = if english {
+        "Why Save the World When You Can Buy It?"
+    } else {
+        "세상을 살 수 있는데 굳이 구해야 할까?"
+    };
+    window.set_title(title).map_err(|e| e.to_string())
+}
+
+#[cfg(not(test))]
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -83,7 +94,7 @@ fn main() {
             ))));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![desktop, resize_window])
+        .invoke_handler(tauri::generate_handler![desktop, resize_window, title_window])
         .run(tauri::generate_context!())
         .expect("V44 desktop startup failed");
 }

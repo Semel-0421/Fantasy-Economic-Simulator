@@ -1,0 +1,131 @@
+// English for the trade-loop screens. Korean stays the source text; this only rewrites what is drawn.
+// '#' stands for a number '{}' for any text without a ' · ' joint and
+// '{*}' for any text at all; both are translated in turn.
+;(function(){
+  try{ window.english=JSON.parse(localStorage.getItem('v44-plan4-options')||'{}').language==='en' }catch{}
+  if(!window.english)return
+  document.documentElement.lang='en'
+  const table={
+    // Title and settings
+    '세상을 살 수 있는데 굳이 구해야 할까?':'Why Save the World When You Can Buy It?','판타지 경제 샌드박스':'A Fantasy Economic Sandbox',
+    '자유 모드':'Free Mode','새 게임':'New game','이어하기':'Continue','수동 저장':'Manual save','대형 자유 모드':'Large World','5대륙 · 새 게임':'5 continents',
+    '대형 이어하기':'Continue Large','별도 수동 저장':'Own save','시나리오':'Scenarios','세 가지 여정':'Three journeys',
+    '환경 설정':'Settings','화면':'Display','소리':'Sound','조작':'Controls','저장 기록 확인 중…':'Checking saves…',
+    '상단 길잡이':'Guide','일부 저장 칸을 확인할 수 없습니다.':'Some save slots could not be checked.',
+    '저장 기록이 있습니다.':'Saved game found.','저장 기록이 없습니다.':'No saved games.','배경 음악':'Music','효과음':'Sound effects',
+    '화면 전환 효과':'Screen transitions','인물 외형':'Character look','인간':'Human','엘프':'Elf','퍼리':'Furry','화면 크기':'Window size',
+    '선택하세요':'Choose','전체 화면':'Full screen','언어':'Language','영어 · 교역 화면만':'English · trade screens only','한국어':'Korean',
+    'Tab 이동':'Tab move','Enter 선택':'Enter select','Esc 복귀':'Esc back',
+    'F1 상담':'F1 Advice','F2 자료실':'F2 Library','F3 길잡이':'F3 Guide','F10 설정':'F10 Settings',
+    '화면 크기를 적용했습니다.':'Window size applied.','화면 크기를 적용하지 못했습니다.':'The window size could not be applied.',
+    '다음에 게임을 켤 때 적용됩니다.':'Applies the next time you start the game.',
+    '닫기':'Close','취소':'Cancel','이전':'Prev','다음':'Next','돌아가기':'Back',
+    // Bars
+    '목표':'Goals','출발지':'From','#주차':'Week #','세계 #주차':'World week #','현금 # 코인':'Cash # coins','새로고침':'Refresh','업무·금융':'Services',
+    '상회':'Company','진행 계약':'Contract','납품 의뢰':'Requests','한 주 진행':'Next week','저장':'Save','이동 중':'On the road',
+    '현재지 들어가기':'Enter town','축소':'Zoom out','확대':'Zoom in','현 위치':'Here','월드맵':'World map','마을·도시':'Town',
+    '거래 장부':'Ledger','자료실':'Library','상담':'Advice','설정':'Settings','처음으로':'Title',
+    '업무·금융에서 국제은행 환전':'Exchange money under Services','항구 선박 매매':'buy ships in ports','교역로 약도 · 목적지 선택으로 항로 확인':'Pick a destination',
+    '경로를 유지합니다.':'Route kept.','경로 안내를 종료했습니다.':'Route guidance ended.',
+    // Market and receipts
+    '매도':'Sell','매입':'Buy','시장 시세':'Market prices','코인':'coins','보유품':'your goods','상품':'Goods','시장가':'Price','재고':'Stock','보유량':'Held','품절':'Sold out',
+    '하급':'Low','중급':'Medium','상급':'High','최상급':'Finest','수레에 보유한 상품이 없습니다.':'There are no goods in your cart.',
+    '매도 주문':'Sell order','매입 주문':'Buy order','현금 부족분은 예금으로 결제':'Pay any shortfall from my deposit','거래 조건 확인 중…':'Checking the market…',
+    '수량':'Quantity','미리보기':'Preview','거래할 상품이 없습니다.':'Nothing to trade.','최근 주문':'Latest order','아직 주문한 상품이 없습니다.':'No orders yet.',
+    '매입 한도 #개':'You can buy up to #','매도 가능 #개':'You can sell #','현지 매입 수요':'Local buyers','#코인 × #개':'# units at # coins','없음':'none',
+    '수레가 가득 찼습니다.':'Your cart is full.','보유금이 부족합니다.':'You do not have enough cash.','거래 면허가 필요합니다.':'You need a trade licence.',
+    '시장 재고가 없습니다.':'The market has no stock.','수레에 이 상품이 없습니다.':'This is not in your cart.',
+    '이번 주 매입품은 거래 장부에서 매입을 취소하세요.':'Bought this week: cancel the purchase in the ledger instead.',
+    '현재 현지 매입 수요가 없습니다.':'Nobody here is buying this now.','현재 거래할 수 없습니다.':'You cannot trade this now.',
+    '실제 매도 단가는 미리보기에서 확인하세요.':'Preview the order to see the actual price.','시세를 확인하지 못했습니다.':'Prices could not be checked.',
+    '매도 미리보기':'Sell preview','매입 미리보기':'Buy preview','주문 수량':'Ordered','예상 체결 수량':'Expected','체결 수량':'Traded','단가':'Unit price','#개 × #':'# at #',
+    '수수료·세금':'Fees and tax','받을 금액':'You receive','지불액':'You pay','# 코인':'# coins','거래 전 잔액':'Cash before','거래 후 잔액':'Cash after','거래 전 보유량':'Held before','거래 후 보유량':'Held after',
+    '현금 부족분은 예금에서 지불합니다.':'Your deposit covers any shortfall.','주문하면 다음 주로 넘어갑니다.':'Ordering moves on to next week.','이번 주에 바로 거래합니다.':'The trade happens at once, this week.',
+    '주문 후 다음 주로':'Order and go to next week','주문 확정':'Confirm order',
+    '매도 결과를 장부에서 확인하세요.':'Sold. See the ledger for details.','장부에서 주문 결과를 확인하세요.':'Bought. See the ledger for details.',
+    '매입을 취소했습니다.':'Purchase cancelled.','저장했습니다.':'Game saved.','저장 기록을 불러왔습니다.':'Game loaded.','대형 저장 기록을 불러왔습니다.':'Large game loaded.',
+    '이번 주 거래':'this week','마감':'Closed','취소 완료':'Cancelled','확인 필요':'Check','주문 / 체결':'Ordered / traded','#개 / #개':'# / #','체결 내역':'Trades','거래 금액':'Amount','수수료':'Fee','세금':'Tax',
+    '순액':'Net','예금 변동':'Deposit change','취득 원가':'Cost basis','영수증 ##':'Receipt ##','전체 매입 취소':'Cancel whole purchase',
+    '이번 주에 매입한 #개 전체 취소 시 #코인을 돌려받습니다.':'Cancel all # units bought this week and get # coins back.',
+    '이 영수증을 확인할 수 없습니다. 거래 장부의 기록은 유지됩니다.':'This receipt is not available. The ledger entry remains.','영수증 조회에 실패했습니다. 다시 시도해 주세요.':'The receipt could not be read. Try again.',
+    '## {*} #개 매입 취소':'Cancel ## {*} ×#','주문 주':'Order week','결과 주':'Result week','구분':'Type','주문량':'Ordered','체결량':'Traded','거래액':'Amount','잔액':'Cash','영수증':'Receipt','취소됨':'Cancelled','# (세금 포함)':'# (with tax)',
+    '거래 내역이 없습니다.':'No trades yet.','이동 · 계약 · 상회 · 금융':'Travel, contracts, company and finance','처리 주':'Week','내역':'Details','처리 후 현지 현금':'Local cash after',
+    '매입 취소 ##':'Purchase cancelled ##','환불 # 코인':'refund # coins',
+    // Weeks and saving
+    '이번 주에는 이동하지 않습니다. 도착 예정일이 #주차로 늦춰집니다.':'You stay put this week. Arrival moves to week #.','한 주 대기':'Wait a week','대기 확정':'Wait',
+    '#주차를 마칩니다. 이동과 납품, 계약 기한이 처리됩니다.':'Week # ends. Travel, deliveries and deadlines are settled.','진행 확정':'End week',
+    '처음으로 돌아갈까요?':'Return to the title?','저장하지 않은 진행 내역은 사라집니다.':'Unsaved progress will be lost.',
+    '저장 기록을 덮어쓸까요?':'Overwrite the saved game?','덮어쓰기':'Overwrite','통합판 일반 자유 기록이 교체됩니다.':'Your Free Mode save will be replaced.',
+    '통합판 대형 자유 기록이 교체됩니다.':'Your Large World save will be replaced.','통합판 시나리오 기록이 교체됩니다.':'Your scenario save will be replaced.',
+    '저장 칸을 확인할 수 없어 저장하지 않았습니다.':'Not saved: the save slot could not be checked.','처리 중…':'Working…','요청을 처리하지 못했습니다.':'The request failed.',
+    '5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':'Preparing five continents. Please wait…','저장한 진행 내역을 복원하고 있습니다…':'Restoring your game…','지형과 교역로를 배치하고 있습니다…':'Laying out land and trade routes…',
+    // Travel
+    '이동 경로':'Your route','출발':'Start','경유지 도착':'Stop reached','최종 목적지 · {}':'To {}','최종 목적지에 도착했습니다.':'You have arrived.','현재 위치와 맞지 않아 경로 안내를 종료했습니다.':'Route guidance ended: you left the route.',
+    '이동 중 → {}':'On the road → {}','다음 구간 → {}':'Next leg → {}','첫 구간 → {}':'First leg → {}','첫 구간':'First leg','다음 #':'Next #','남은 전체 # 코인':'total # coins','예상액 미확인':'cost unknown',
+    '최소 구간':'Fewest legs','최단 시간':'Fastest','최저 비용':'Cheapest','기존 경로':'Kept route','#구간':'# legs','#주':'# weeks','{} 환산':'In {} coins','현재 화물·선박·환율 기준':'for your current cargo and ship','기본 운임':'Base fare',
+    '기존 경로 유지':'Route kept','비용 재조회 필요':'check costs again','경로 비교 불가':'No comparison','최소 구간 표시 중':'showing the fewest legs','경로 비교':'Compare routes','이동 구간':'Legs',
+    '기본 # 코인':'Base # coins','{} # 코인':'{} # coins','도로':'Road','산길':'Mountain path','강':'River','바다':'Sea','경로 없음':'No route',
+    '정착지 정보':'Town info','시세':'Prices','시세 미확인':'Prices unknown','실시간':'live','#주 전':'# weeks ago','#주차 관측':'seen in week #',
+    '#주 남음':'# weeks left','#주차 처리 후 도착':'Arrives after week #','한 주 이동':'Travel on','호위':'Guards','보험':'Insurance',
+    '뱃삯·통행료·선택 비용 포함':'Includes passage, tolls and options','한 구간씩 출발합니다.':'you travel one leg at a time.','비용 재계산':'Recalculate','경로 변경 적용':'Use this route','경로 유지':'Keep route','안내 종료':'End guidance','목적지 찾기':'Find a town','장부 닫기':'Close','출발 견적':'Quote',
+    '화물을 실은 상태에서는 대기할 수 없습니다.':'You cannot wait with cargo on board.','이번 주에는 이미 이동 또는 대기를 선택했습니다.':'You already moved or waited this week.',
+    '이동 견적':'Travel quote','{} → {}':'{} → {}','기본 소요 시간':'Travel time','도착 처리':'Arrival','뱃삯':'Passage','출발 비용 소계':'Departure cost','통행료 (통행증)':'Toll (travel pass)','{} 지불 합계':'Total in {}','예상 잔액 # 코인':'Leaves # coins','부족 # 코인':'Short by # coins',
+    '출발지 지갑':'Cash here','통행증 지갑':'Cash for the pass','지불 합계에 통행료가 포함됩니다. 구매한 통행증은 환불되지 않습니다.':'The total includes the toll. Travel passes are not refunded.','출발하면 한 주가 진행됩니다.':'Setting out takes one week.','출발 확정':'Set out',
+    '화물을 반출하려면 교역 면허가 필요합니다.':'You need a trade licence to take cargo out.','이동 비용을 낼 잔액이 부족합니다.':'You cannot afford this trip.','적재량과 출발 조건을 확인하세요.':'Check your cargo and the departure rules.',
+    '출발 비용 #':'cost #','통행증 #':'pass #','이동 중 한 주 대기':'Waited a week on the road','도착':'Arrived','현금 손실 #':'cash lost #','화물 손실 #':'cargo lost #','손실 없음 #':'no loss','보상 #':'compensation #','계약 종료 ##':'contract ended ##',
+    // Map
+    '도시':'City','마을':'Village','지방':'Region','국가':'Nation','대륙':'Continent','{} ##':'{} ##','항구':'Port','국제은행':'Intl. bank','국립은행':'National bank','시장':'Market','길드':'Guild','토지':'Land','목적지':'To','의뢰':'Request','납품처':'Delivery',
+    '아우렐리아':'Aurelia','보레알리스':'Borealis','{} 왕국':'{} Kingdom','국경':'Border','지역 경계':'Region','육로':'Land','해로':'Sea','선택 경로':'Route','시장 들어가기':'Enter market','현지 인물':'People','현지 상장 시설':'Listed businesses','상장된 시설이 없습니다.':'No listed businesses.','제#호':'No. #',
+    '바닷길 연결':'sea routes','직행 목적지 #곳':'# direct destinations','경로 개략도':'route sketch','지형 생성 실패':'Terrain failed','경로 개략도 표시 중':'showing the route sketch','경로 계속 · {}':'Continue to {}','목적지 검색':'Search towns','지명 · 번호 · 특산품 · 시설 · 인물':'Name, goods, person','특산품':'Specialities','시설':'Business',
+    '공개 시설':'Public places','담당 NPC':'Person','직업':'job','초기화':'Clear','모든 조건 일치':'all filters match','상장 조회 실패':'listing unavailable','#곳':'# found','검색 결과가 없습니다.':'No results.',
+    '해안':'Coast','숲':'Forest','구릉':'Hills','산악':'Mountains','목초지':'Pasture','평원':'Plains','에테르 광맥':'Aether vein','담당 인물':'People in charge','지정된 특산품 없음':'No specialities','{} (보유)':'{} (yours)','{} (회수 대상)':'{} (reclaimable)','{} (매물)':'{} (for sale)','상장':'listed','상장 목록 조회 실패':'Listing unavailable','시설 정보 미확인':'No known places','관측 상품 가격':'Seen prices','소속 미확인':'Unknown nation','지형 미확인':'Unknown terrain','특산품 미확인':'Unknown specialities','인물 배치 미확인':'Unknown people','확인한 시세가 없습니다.':'No prices seen yet.','그 밖의 시설은 현지에서 확인하세요.':'Visit to see other places.','배치된 지역 대표 없음':'No local representative','지역 대표':'Local representative','주민':'Resident','구직자':'Job seeker','관할 기록':'Records',
+    // Refusals
+    '아직 도착하지 않았습니다.':'You have not arrived yet.','수량을 1개 이상 입력하세요.':'Enter a quantity of 1 or more.','이 시장에서는 해당 상품을 거래하지 않습니다.':'This market does not trade that.','이동 중에는 이용할 수 없습니다.':'Not available on the road.',
+    '이 나라에서 해당 상품을 판매하려면 허가가 필요합니다.':'You need a permit to sell that here.','수레에 적재 공간이 부족합니다.':'There is no room in your cart.','사용 가능한 자금이 부족합니다.':'You do not have enough money.','이용 가능한 재고가 없습니다.':'There is no stock.',
+    '이 상품을 매입하려는 사람이 없습니다.':'Nobody wants to buy this.','현지 매입 한도에 도달했습니다.':'Local buyers want no more.','현지 매입 한도에 도달했습니다. 남은 매입 가능 수량은 0개입니다.':'Local buyers want no more.','요청이 거절되었습니다.':'The request was refused.',
+    '출발할 수 없습니다. 직행 경로, 적재량, 허가와 통화별 잔액을 확인하세요.':'You cannot set out. Check the route, cargo, permits and cash.','보유량과 판매 허가, 현지 매입 수요를 확인하세요.':'Check your goods, permits and local buyers.','재고와 보유금, 적재량을 확인하세요.':'Check the stock, your cash and your cart.',
+    '응답 대기 시간이 지났습니다.':'The game did not answer in time.','응답을 확인할 수 없습니다.':'The answer could not be read.','이전 요청을 처리하고 있습니다.':'Still working on the last request.','이전 버전의 저장 기록은 열 수 없습니다. 파일은 그대로 보관됩니다.':'Saves from older versions cannot be opened. The file is kept.'
+  }
+  // '# units at # coins' reads the other way round in Korean.
+  const swapped=new Set(['#코인 × #개'])
+  const patterns=Object.keys(table).filter(k=>/#|\{\*?\}/.test(k))
+    .sort((a,b)=>b.replace(/#|\{\*?\}/g,'').length-a.replace(/#|\{\*?\}/g,'').length)
+    .map(k=>[k,RegExp('^'+k.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replaceAll('##','(#\\d+)').replace(/(?<!\()#/g,'(-?[\\d,]+)').replaceAll('{\\*}','(.+?)').replaceAll('{}','((?:(?! · ).)+?)')+'$')])
+  const korean=/[가-힣]/
+  function translate(text){
+    if(!korean.test(text))return text
+    if(Object.hasOwn(table,text))return table[text]
+    for(const [key,pattern] of patterns){
+      const found=pattern.exec(text)?.slice(1)
+      if(!found)continue
+      if(swapped.has(key))found.reverse()
+      return table[key].replace(/##|#|\{\*?\}/g,()=>translate(found.shift())).replace(/(?<![\d,.])1 (coin|unit|week|leg|place|direct destination)s\b/g,'1 $1')
+    }
+    for(const mark of [' · ',' / '])
+      if(text.includes(mark))return text.split(mark).map(translate).join(mark)
+    return text
+  }
+  function whole(raw){
+    const text=raw.replace(/\s+/g,' ').trim()
+    // Keep the joints: ' · ' may start or end a piece that sits beside an element.
+    const [,start,body,end]=/^((?:[·/✓] )?)(.*?)((?: [·/])?)$/.exec(text)
+    return /^\s*/.exec(raw)[0]+start+translate(body)+end+/\s*$/.exec(raw)[0]
+  }
+  window.translateEnglish=whole
+  function draw(node){
+    if(node.nodeType===3){
+      if(korean.test(node.data)){const next=whole(node.data);if(next!==node.data)node.data=next}
+      return
+    }
+    if(node.nodeType!==1)return
+    for(const name of ['placeholder','aria-label','title']){
+      const value=node.getAttribute(name)
+      if(value&&korean.test(value)){const next=whole(value);if(next!==value)node.setAttribute(name,next)}
+    }
+    node.childNodes.forEach(draw)
+  }
+  // Runs before the browser paints, so Korean never flashes.
+  new MutationObserver(list=>{for(const m of list)m.type==='childList'?m.addedNodes.forEach(draw):draw(m.target)})
+    .observe(document.documentElement,{subtree:true,childList:true,characterData:true})
+  draw(document.body)
+})()

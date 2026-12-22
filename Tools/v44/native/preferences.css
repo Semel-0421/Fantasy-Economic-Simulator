@@ -46,3 +46,11 @@ body:not(.still) #desk #stage > section.paper:not(.cityPanel):not(#routeBook) {a
 #desk #guideBody p {font-size:22px;line-height:1.38}
 #desk #guideBody + .pagination {justify-content:center}
 #desk #guideBody img {object-position:top}
+#desk .title43 {left:60px;top:170px;width:880px;font-size:76px;line-height:1.15;text-align:center;word-break:keep-all;text-wrap:balance}
+#desk .title43 small {margin-top:22px;font-size:38px}
+/* English button labels are longer; leave room for the message beside them. */
+html[lang=en] #desk footer .btn {padding-inline:6px}
+html[lang=en] #desk .indexNav button {padding-inline:6px}
+html[lang=en] #desk .mapKey {gap:9px;padding:0 10px}
+html[lang=en] #desk #routeBook .legs p {font-size:17px;letter-spacing:-.5px;gap:5px}
+html[lang=en] #desk #routeBook .legs b {font-size:15px}

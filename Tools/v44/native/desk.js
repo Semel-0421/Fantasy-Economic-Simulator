@@ -52,9 +52,9 @@
   screen='start'
   view=null
   foot.innerHTML=''
-  head.innerHTML = '<b>나루 상단</b>교역의 계절'
+  head.innerHTML = '<b>세상을 살 수 있는데 굳이 구해야 할까?</b>판타지 경제 샌드박스'
   document.body.dataset.scene = stage.dataset.view = 'start'
-  stage.innerHTML = `<div class="welcome"><div class="title43">나루 상단<small>교역의 계절</small></div>
+  stage.innerHTML = `<div class="welcome"><div class="title43">세상을 살 수 있는데 굳이 구해야 할까?<small>판타지 경제 샌드박스</small></div>
     <section class="paper"><button id="start" disabled>${icon('compass')}자유 모드<small>새 게임</small></button>
     <button id="load" disabled>${icon('save')}이어하기<small>수동 저장</small></button>
     <button id="startLarge" disabled>${icon('compass')}대형 자유 모드<small>5대륙 · 새 게임</small></button>
@@ -170,7 +170,7 @@
     page=Math.max(0,Math.min(page,Math.ceil(goods.length/5)-1))
     const rows=goods.slice(page*5,page*5+5)
     selected=rows.find(item=>item.good===selected?.good) ?? rows[0]
-    head.innerHTML = `${view.story?button('objectives','목표'):'<b>나루 상단</b>'}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
+    head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
       <span>${icon('calendar')}${view.story?'세계 ':''}${number(view.week)}주차</span>
       <span>${icon('coin')}현금 ${number(view.balance)} 코인</span>
       ${market?button('view','새로고침'):''}

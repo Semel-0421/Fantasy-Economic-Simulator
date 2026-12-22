@@ -1,9 +1,17 @@
 // Travel uses engine edges, including when the recovery diagram is active.
 function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encounterType,portrait}) {
-  const place = name=>safe(window.names43?.places.get(name) ?? name
+  // The small world numbers its towns; borrow written names from the large world's table.
+  function townKey(name){
+    const [,land,kind,digits]=/^(Aurelia|Borealis) (Region|City|Village|Hamlet) ([\d-]+)$/.exec(name)??[]
+    if(!land)return name
+    const [r,c,v]=digits.split('-').map(n=>n-1)
+    const region=(land==='Aurelia'?'k0n0r':'k3n0r')+r
+    return region+({Region:'',City:'c'+c,Village:'c'+c+'v'+v,Hamlet:'c0v4'})[kind]
+  }
+  const place = name=>safe(window.names43?.places.get(townKey(name)) ?? (window.english?name:name
     .replace('Aurelia','아우렐리아').replace('Borealis','보레알리스')
     .replace(' City ',' 도시 ').replace(' Village ',' 마을 ').replace(' Hamlet ',' 촌락 ')
-    .replace(' Region ',' 지방 ').replace(' Kingdom',' 왕국'))
+    .replace(' Region ',' 지방 ').replace(' Kingdom',' 왕국')))
   const short = name=>place(name).replace(/^(아우렐리아|보레알리스) /,'')
   let destination=null, zoom=1, directory=0
   let query='', resultPage=0, ringPage=0
@@ -359,7 +367,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
         const input=stage.querySelector('#siteSearch')
         input.value=query
         const prev=stage.querySelector('#indexPrev'), next=stage.querySelector('#indexNext')
-        const normalize=value=>String(value).normalize('NFC').toLowerCase().trim()
+        const normalize=value=>(window.translateEnglish??String)(String(value)).normalize('NFC').toLowerCase().trim()
         const sorted=atlas.nodes.slice().sort((a,b)=>Number(targets.has(b.id))-Number(targets.has(a.id)))
         const index=sorted.map(n=>{
           const geo=geography?.nodes[n.id]
@@ -384,7 +392,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
           resultPage=Math.min(resultPage,count-1)
           stage.querySelector('#siteResults').innerHTML=matches.slice(resultPage*5,resultPage*5+5).map(({n,fields})=>{
             const hit=active.map(([k,v])=>fields[k].find(t=>normalize(t).includes(v)))
-            const hint=hit.join(' / ')||(key&&Object.values(fields).flat().find(t=>normalize(t).includes(key)))||fields.sites.slice(0,2).join(' · ')
+            const hint=hit.join(' / ')||(key&&Object.values(fields).flat().find(t=>normalize(t).includes(key)))||fields.sites[0]
             return `<button data-node="${n.id}"><small>${view.board.lot?.node===n.id?'납품처 · ':targets.has(n.id)?'의뢰 · ':''}${kindLabel[n.kind]} #${n.id}${hint?' · '+hint:''}</small>${place(n.name)}</button>`}).join('') || '검색 결과가 없습니다.'
           prev.disabled=resultPage===0
           next.disabled=resultPage===count-1

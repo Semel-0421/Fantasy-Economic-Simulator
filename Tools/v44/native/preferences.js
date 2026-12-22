@@ -12,13 +12,14 @@ function createPreferences({stage,button,byId}){
     chloe:['클로에','길드 접수원','의뢰를 수락하면 한 주가 흘러요. 마감 주와 이동 시간을 확인하고 보증금을 준비하세요.']
   }
   const advisorIds={beatrice:'090',jena:'093',rina:'026',monica:'084',betty:'080',bonnie:'052',greta:'105',noah:'056',karin:'081',chloe:'075'}
-  const state={species:'human',music:0,effects:20,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
+  const state={species:'human',music:0,effects:20,language:'ko',motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
   try{
     const saved=JSON.parse(localStorage.getItem('v44-plan4-options')||'{}')
     for(const key of ['effects','music']){
       if(Number.isFinite(saved[key]))state[key]=Math.max(0,Math.min(100,saved[key]))
     }
     if(['human','elf','furry'].includes(saved.species))state.species=saved.species
+    if(saved.language==='en')state.language='en'
     if(typeof saved.motion==='boolean')state.motion=saved.motion
   }catch{}
   function persist(){
@@ -26,6 +27,7 @@ function createPreferences({stage,button,byId}){
     try{localStorage.setItem('v44-plan4-options',JSON.stringify(state))}catch{}
   }
   persist()
+  window.__TAURI__?.core.invoke('title_window',{english:!!window.english}).catch(()=>{})
   let audio,timer,tick=0
   function tone(hz,length,level){
     if(!level||!window.AudioContext)return
@@ -122,6 +124,7 @@ function createPreferences({stage,button,byId}){
     const d=popup(`<h2 id="extraTitle">환경 설정</h2>${slider('music','배경 음악')}${slider('effects','효과음')}
       <label>화면 전환 효과<input id="animation" type="checkbox" ${state.motion?'checked':''}></label>
       <label>인물 외형<select id="species"><option value="human">인간</option><option value="elf">엘프</option><option value="furry">퍼리</option></select></label>
+      <label>언어<select id="language"><option value="ko">한국어</option><option value="en">영어 · 교역 화면만</option></select></label>
       <label>화면 크기<select id="display"><option value="">선택하세요</option><option value="1280">1280 × 720</option>
       <option value="1600">1600 × 900</option><option value="1920">1920 × 1080</option><option value="0">전체 화면</option></select></label>
       <p>Tab 이동 · Enter 선택 · Esc 복귀<br>F1 상담 · F2 자료실 · F3 길잡이 · F10 설정</p><small role="status"></small>`)
@@ -134,6 +137,14 @@ function createPreferences({stage,button,byId}){
     }
     byId('species').value=state.species
     byId('species').onchange=e=>{state.species=e.target.value;persist()}
+    byId('language').value=state.language
+    byId('language').onchange=e=>{
+      state.language=e.target.value
+      persist()
+      // Reloading in play would drop unsaved progress.
+      if(stage.dataset.view==='start')location.reload()
+      else d.querySelector('small').textContent='다음에 게임을 켤 때 적용됩니다.'
+    }
     byId('animation').onchange=e=>{state.motion=e.target.checked;persist()}
     byId('display').onchange=async e=>{
       if(!e.target.value)return

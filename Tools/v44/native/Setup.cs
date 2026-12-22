@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 internal static class Setup {
     const string Game = "fes-v44-shell.exe";
-    const string Title = "나루 상단 · V44 Plan 4";
+    const string Title = "세상을 살 수 있는데 굳이 구해야 할까?";
     static string Digest(Stream stream) {
         using (var sha = SHA256.Create())
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");

@@ -500,3 +500,60 @@ benches.
 Commit: `6b48013d`, pushed to `origin claude/plan4c-c1`; this report follows in its own commit.
 
 END OF CLOUD RUN 4
+
+## Cloud run 5
+
+Order 5, after the fourth review (`agy4-review.md`, PASS).
+
+**1. Medium, step replay (holds).** Test first:
+`credibility_custody::a_turn_that_adds_a_group_beside_a_claim_replays` plays into year 2 until a claim
+exists, queues `FoundCompany`, records the turn and replays it with nothing ported. Before the fix it
+failed with `system:core.commands: world hash .. differs from recorded .. after resync`.
+
+Fix: the invariant now holds at every step boundary, in one place. `pipeline::run_step` (one system,
+then `sync_group_claims`) and `pipeline::dispatch_phase` (one phase's events, then the same) are used
+by all three turn loops, `run_system` and the replay. No special case in the replay, no change at the
+`GroupTable::add` callers. `sync_group_claims` returns at once, without a write, when the columns fit.
+The group table can still be one row ahead inside a system that adds a group.
+
+No test that runs in the default suite changed its result or hash. The recorded step files
+(`replay::*`, `systems_finance_a`, `fes-golden` runner) are known-red and outside the default filter,
+so they could not show a move. No fixture was re-recorded.
+
+The sync after event dispatch has no test of its own; the test above covers the one after a system.
+
+**2. Low 2.** `credibility_custody::a_claim_past_the_group_table_is_kept_and_refused`: a claim on the
+row past the restored, shorter group table stays, and a save of that state is refused at load. With
+the claim guard removed from `fit_claims` (unconditional shrink) it fails; the other four claim-column
+tests run with it pass.
+
+**3. Low 3 (holds).** `pay_out_loan` gives a national loan `capital_part` = the whole balance (no time
+deposits behind it). The three subtractions in `credibility_custody.rs` are removed; no assertion
+changed and the tests pass.
+
+**4. Merge of `origin/claude/plan4a-impl` (`64f948b9`).** No conflict, and no file was changed on both
+sides since `49ee4eed`, so both lanes' rules stand as written.
+
+- `cargo fmt --all -- --check`: clean.
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`: clean.
+- Package filter of cloud run 2 before the merge: `Summary [ 156.092s] 741 tests run: 741 passed, 1202 skipped`
+- The same filter plus the library tests of the seed lane
+  (`seed|investment|state_projects|subsidies|facility_basis|input_store`) on the merged tree:
+  `Summary [ 174.445s] 791 tests run: 791 passed, 1186 skipped`
+
+**5. Full default suite, once, on the merge commit `a2f8606e`** (`cargo nextest run --workspace --all-features`):
+
+`Summary [ 482.135s] 1970 tests run: 1970 passed (4 slow), 112 skipped`
+
+Failing tests: none. The two `metals_pieces` tests that failed in cloud run 1 pass. The C# parity
+tests of `fes-data --test config` are among the skipped (default filter in `nextest.toml`).
+
+CI of pull request 23 on `a2f8606e`: red from the same four C# parity tests only (`cargo test` does not
+read that filter, and stops there).
+
+Not run: the long gate, 10- or 30-year runs, benches.
+
+Commits, pushed to `origin claude/plan4c-c1`: `e85b6aa0` (items 1 to 3), `a2f8606e` (merge); this report
+follows in its own commit. Not joined into `claude/plan4a-impl`.
+
+END OF CLOUD RUN 5

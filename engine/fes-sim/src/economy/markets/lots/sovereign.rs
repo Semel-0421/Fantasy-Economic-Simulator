@@ -250,7 +250,7 @@ impl LotBook {
                     && self.local_sale(cell, lot.owner)
                     && eligible(lot.owner)
             })
-            .map(|lot| lot.units - super::queries::held_of(&holds, lot.sequence))
+            .map(|lot| holds.on_offer(lot.sequence, lot.units))
             .sum()
     }
 

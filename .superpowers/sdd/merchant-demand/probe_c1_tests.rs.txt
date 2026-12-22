@@ -1,0 +1,129 @@
+//! TEMPORARY probe (merchant facility demand brief, step 1); deleted before the commit.
+use crate::agents::requests::{Poster, RequestBoard};
+use crate::agents::{FacilityTable, GroupTable};
+use crate::economy::markets::WholesaleBids;
+use crate::economy::MarketStore;
+use crate::world::NodeTable;
+use crate::SimulationBuilder;
+use fes_core::testing::flat_free_data_dir;
+use fes_core::QualityGrade;
+use fes_data::{database::GameDatabase, FileDataSource, MapDef};
+
+fn report(sim: &crate::Simulation) {
+    let ctx = sim.context();
+    let db = &ctx.services.database;
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let groups = ctx.world.get::<GroupTable>();
+    let facilities = ctx.world.get::<FacilityTable>();
+    let detail = &ctx.services.get::<crate::agents::lod::LodState>().detail;
+    let grain = db.try_get_good("grain", QualityGrade::Mid).unwrap().0 / QualityGrade::COUNT as i32;
+    println!("== turn {}", sim.turn());
+    for key in ["bor_n1_r1_c1", "bor_n1_r1_c2"] {
+        let node = nodes.try_find(key).unwrap().0;
+        let dealer = (0..groups.count()).find(|&g| {
+            groups.kind[g] == crate::agents::groups::KIND_WHOLESALER && groups.node[g] == node
+        });
+        let dcash = dealer.map_or(-1, |g| groups.cash[g]);
+        print!("{key} node {node} detail {} dealer {dealer:?} cash {dcash}", detail[node as usize]);
+        println!();
+        for grade in 0..QualityGrade::COUNT as i32 {
+            let good = grain * QualityGrade::COUNT as i32 + grade;
+            let Some(cell) = markets.try_find_cell(node as usize, good) else {
+                continue;
+            };
+            let bid = dealer.and_then(|d| WholesaleBids::at(ctx, node, cell, d as i32));
+            let quote = bid.as_ref().map(|b| b.quote(1, dcash));
+            let lacks = ctx
+                .services
+                .try_get::<crate::agents::production::demand::FacilityDemand>()
+                .map(|d| d.at(cell).iter().map(|l| (l.units, l.cap)).collect::<Vec<_>>());
+            println!("    facility lacks (units, cap): {lacks:?}");
+            println!(
+                "  grade {grade} cell {cell} price {} shelf {} input_bid {} weekly_demand {} \
+                 wholesale {:?}",
+                markets.price[cell],
+                markets.shelf_units(cell),
+                markets.input_bid[cell],
+                markets.weekly_demand[cell],
+                quote.map(|q| (q.units, q.price))
+            );
+        }
+        for f in 0..facilities.count() {
+            if facilities.node[f] != node {
+                continue;
+            }
+            let def = &db.facilities[facilities.def_index[f] as usize];
+            if !def.key.contains("mill")
+                && !def.key.contains("malt")
+                && !def.key.contains("porridge")
+            {
+                continue;
+            }
+            println!(
+                "  facility {f} {} level {} cash {}",
+                def.key, facilities.level[f], facilities.cash[f]
+            );
+        }
+    }
+    let board = ctx.world.get::<RequestBoard>();
+    for r in board.requests() {
+        if r.good / QualityGrade::COUNT as i32 == grain {
+            if let Poster::Facility(f) = r.poster {
+                println!(
+                    "  request f{f} node {} open {} reward {} closed {}",
+                    r.node, r.open, r.reward, r.closed
+                );
+            }
+        }
+    }
+}
+
+fn produced_c1(sim: &crate::Simulation) -> Vec<(String, i64)> {
+    let ctx = sim.context();
+    let db = &ctx.services.database;
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let made = &ctx.world.get::<crate::agents::orders::DemandForecast>().produced;
+    let node = nodes.try_find("bor_n1_r1_c1").unwrap().0 as usize;
+    let start = markets.market_cell_start[node] as usize;
+    (start..start + markets.market_cell_count[node] as usize)
+        .filter_map(|c| {
+            let key = &db.goods[markets.cell_good[c] as usize].key();
+            (key.contains("flour") || key.contains("malt") || key.contains("porridge"))
+                .then(|| (format!("{key}/{}", markets.cell_good[c] as usize % QualityGrade::COUNT), made[c]))
+        })
+        .collect()
+}
+
+fn run() {
+    let source = FileDataSource::new(flat_free_data_dir());
+    let db = GameDatabase::load(&source).unwrap();
+    let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let mut before = Vec::new();
+    let mut ran: std::collections::BTreeMap<String, i32> = Default::default();
+    while sim.turn() < 86 {
+        sim.step().unwrap();
+        let now = produced_c1(&sim);
+        if sim.turn() > 26 {
+            for ((key, n), (_, b)) in now.iter().zip(&before) {
+                *ran.entry(key.clone()).or_default() += i32::from(n != b);
+            }
+        }
+        before = now;
+        if sim.turn() >= 26 && (sim.turn() - 26) % 10 == 0 {
+            report(&sim);
+        }
+    }
+    println!("weeks with output change, t27-86: {ran:?}");
+}
+
+#[test]
+#[ignore = "temporary probe"]
+fn probe_c1_grain() {
+    run();
+}

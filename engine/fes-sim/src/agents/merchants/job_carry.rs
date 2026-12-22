@@ -53,6 +53,8 @@ impl DetailedJob<'_> {
         let vehicle = self.vehicle_cost(a);
         let mut cost = Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(r)]), vehicle);
         let (mut units, mut value, mut further) = (0i64, 0i64, 0i64);
+        // The cell the last row consigned in and its units: rows come sorted by good.
+        let mut consigned = (-1, 0i64);
         for &row in &self.x.rows {
             let good = self.s.cargo_good[u(row)];
             let quantity = i64::from(self.s.cargo_quantity[u(row)]);
@@ -67,7 +69,11 @@ impl DetailedJob<'_> {
             if cell < 0 {
                 continue;
             }
-            let item_value = self.local_sale_value(a, to, cell, quantity);
+            if consigned.0 != cell {
+                consigned = (cell, 0);
+            }
+            let (item_value, left) = self.local_sale_value(a, to, cell, quantity, consigned.1);
+            consigned.1 += left;
             value += item_value;
             cost += self.spend(a, to, Fx::mul_int_raw(item_value, self.toll_rate(to, good)));
         }

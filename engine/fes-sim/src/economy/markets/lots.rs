@@ -66,7 +66,9 @@ mod succession;
 #[cfg(test)]
 mod tests;
 pub use basis::{InventoryBasis, LotTax};
+pub use pledges::HeldLien;
 use pledges::Pledge;
+use queries::Holds;
 use reservations::Reservation;
 pub(crate) use shelf_view::{player_consign_room, ShelfView};
 pub(crate) use sovereign::admits_fill;
@@ -506,9 +508,18 @@ impl MarketStore {
         units: i32,
     ) -> Option<LotFill> {
         let lot = self.lots.lot(cell, sequence)?;
-        let available = lot.units - self.lots.held_units(cell, sequence);
-        let units = units.min(available);
+        let units = units.min(self.lots.free_units(cell, &lot));
         (lot.owner == owner && lot.agency.is_none() && units > 0).then(|| lot.allocate(units))
+    }
+
+    /// What `taker` may have of a lot a buyer's quote names: its owner may not take back what it
+    /// pledged.
+    pub(crate) fn units_for(&self, cell: usize, taker: Account, lot: &LotFill) -> i32 {
+        if lot.owner != taker {
+            return lot.units;
+        }
+        self.quote_named_lot(cell, taker, lot.sequence, lot.units)
+            .map_or(0, |own| own.units)
     }
 
     pub(crate) fn withdraw_named_lot(&mut self, cell: usize, fill: LotFill) -> bool {
@@ -560,7 +571,7 @@ impl MarketStore {
 
     /// Commit a funded quote, checking its complete allocation before changing any lot.
     pub fn consume_owned(&mut self, cell: usize, fills: &[LotFill]) -> bool {
-        if !self.hold_owned(cell, fills) {
+        if !self.lots.take(cell, fills) {
             return false;
         }
         self.settle_held(cell, fills);
@@ -568,20 +579,30 @@ impl MarketStore {
     }
 
     /// Takes a quote's goods for a purchase that settles at the window's close; nothing counts
-    /// as sold until then.
-    pub(crate) fn hold_owned(&mut self, cell: usize, fills: &[LotFill]) -> bool {
-        self.lots.take(cell, fills)
+    /// as sold until then. The liens on what it took stay with the purchase; `None` when the
+    /// goods are not there.
+    pub(crate) fn hold_owned(&mut self, cell: usize, fills: &[LotFill]) -> Option<Vec<HeldLien>> {
+        self.lots.hold(cell, fills)
     }
 
-    /// Undoes `hold_owned` for one fill.
-    pub(crate) fn restore_held(&mut self, cell: usize, fill: LotFill) {
-        let restored = self.lots.restore(cell, fill);
-        restored.expect("a held lot fits back on its shelf");
+    /// Undoes `hold_owned`.
+    pub(crate) fn restore_held(&mut self, cell: usize, fills: &[LotFill], liens: &[HeldLien]) {
+        for &fill in fills {
+            let restored = self.lots.restore(cell, fill);
+            restored.expect("a held lot fits back on its shelf");
+        }
+        let repledged = self.lots.repledge(liens);
+        repledged.expect("held pledged units fit back under their bill");
+    }
+
+    /// Hands the liens of a held purchase to the payment that follows.
+    pub(crate) fn sell_held_liens(&mut self, liens: &[HeldLien]) {
+        self.lots.sell_pledged(liens);
     }
 
     /// Whether `restore_held` takes every one of these fills of open purchases (a loaded save).
-    pub(crate) fn can_restore(&self, bought: &[(usize, LotFill)]) -> bool {
-        self.lots.can_restore(bought)
+    pub(crate) fn can_restore(&self, bought: &[(usize, LotFill)], liens: &[HeldLien]) -> bool {
+        self.lots.can_restore(bought, liens)
     }
 
     pub(crate) fn note_sold(&mut self, cell: usize, fills: &[LotFill]) {
@@ -605,13 +626,16 @@ impl MarketStore {
         owner: Account,
         units: i32,
     ) -> Vec<LotFill> {
-        let fills = self
-            .lots
-            .select(cell, units, self.lots.next_sequence, |lot| {
-                lot.owner == owner && lot.agency.is_none()
-            });
+        let fills = self.quote_own(cell, owner, units);
         self.lots.remove(cell, &fills).expect("fresh withdrawal");
         fills
+    }
+
+    /// The owner's own lots it may take back, neither reserved nor pledged, up to `units`.
+    pub(crate) fn quote_own(&self, cell: usize, owner: Account, units: i32) -> Vec<LotFill> {
+        self.lots.select_free(cell, units, |lot| {
+            lot.owner == owner && lot.agency.is_none()
+        })
     }
 
     /// `withdraw_owned_with_basis` as cart lots, with the receipt tags they were consigned with.
@@ -949,22 +973,60 @@ impl LotBook {
         taken
     }
 
-    /// Removes a quote's units, refusing held ones; no sale is recorded.
+    /// Removes a quote's units, refusing reserved ones; no sale is recorded. Pledged units go
+    /// after their lot's free ones and wait for `claim_liens`.
     pub(crate) fn take(&mut self, cell: usize, fills: &[LotFill]) -> bool {
-        ((self.reservations.is_empty() && self.pledges.is_empty())
-            || fills.iter().all(|fill| {
-                self.lot(cell, fill.sequence).is_some_and(|lot| {
-                    fill.units <= lot.units - self.held_units(cell, fill.sequence)
-                })
-            }))
-            && self.remove(cell, fills).is_some()
+        let liens = self.hold(cell, fills);
+        if let Some(liens) = &liens {
+            self.sell_pledged(liens);
+        }
+        liens.is_some()
     }
 
+    /// `take` for a purchase paid later, which keeps the liens on its pledged units.
+    fn hold(&mut self, cell: usize, fills: &[LotFill]) -> Option<Vec<HeldLien>> {
+        let offered = self.reservations.is_empty()
+            || fills.iter().all(|fill| {
+                self.lot(cell, fill.sequence).is_some_and(|lot| {
+                    fill.units <= lot.units - self.reserved_units(cell, fill.sequence)
+                })
+            });
+        if !offered {
+            return None;
+        }
+        let liens = self.liens_on(cell, fills);
+        self.remove(cell, fills)?;
+        self.unpledge(&liens);
+        Some(liens)
+    }
+
+    /// The lots a buyer may take from.
     fn select(
+        &self,
+        cell: usize,
+        units: i32,
+        cutoff: u64,
+        eligible: impl Fn(&LotFill) -> bool,
+    ) -> Vec<LotFill> {
+        self.pick(cell, units, cutoff, Holds::on_offer, eligible)
+    }
+
+    /// The lots their owner may take from.
+    fn select_free(
+        &self,
+        cell: usize,
+        units: i32,
+        eligible: impl Fn(&LotFill) -> bool,
+    ) -> Vec<LotFill> {
+        self.pick(cell, units, self.next_sequence, Holds::free, eligible)
+    }
+
+    fn pick(
         &self,
         cell: usize,
         mut units: i32,
         cutoff: u64,
+        left: impl Fn(&Holds, u64, i32) -> i32,
         eligible: impl Fn(&LotFill) -> bool,
     ) -> Vec<LotFill> {
         let mut fills = Vec::new();
@@ -984,10 +1046,7 @@ impl LotBook {
             if !eligible(&lot) {
                 continue;
             }
-            let held = queries::held_of(&holds, lot.sequence);
-            #[cfg(feature = "testing")]
-            assert_eq!(held, self.held_units(cell, lot.sequence));
-            let take = (lot.units - held).min(units);
+            let take = left(&holds, lot.sequence, lot.units).min(units);
             if take > 0 {
                 fills.push(lot.allocate(take));
                 units -= take;
@@ -1201,10 +1260,8 @@ mod restore_tests {
         let before = market.clone();
         for units in [2, 7, 9, 12, 15] {
             let quote = market.quote_owned(0, Account::Player(0), units);
-            assert!(market.hold_owned(0, &quote));
-            for &fill in &quote {
-                market.restore_held(0, fill);
-            }
+            let liens = market.hold_owned(0, &quote).unwrap();
+            market.restore_held(0, &quote, &liens);
             assert_eq!(market, before, "{units} units");
         }
         assert!(!market.consign_owned(0, b, 1), "no sequence was free");

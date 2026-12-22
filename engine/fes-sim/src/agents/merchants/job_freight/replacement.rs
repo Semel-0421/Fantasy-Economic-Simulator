@@ -1,5 +1,6 @@
 use super::{u, DetailedJob};
 use crate::agents::cargo::{CargoCapacity, CargoLot};
+use crate::agents::credit::PaidLot;
 use crate::agents::intermediation::carriage::settlement::{
     choose_replacement, freight_share, ReplacementQuote, ReplacementTerms,
 };
@@ -302,6 +303,8 @@ impl DetailedJob<'_> {
             value,
             (id, self.progress(id).replacement_dispatch),
         );
+        let paid = PaidLot::whole(quote.cell, &fill, value);
+        self.s.settle_liens(fill.owner, paid, self.r.turn);
         let goods = GoodsRecord {
             seller: fill.owner,
             buyer: owner,

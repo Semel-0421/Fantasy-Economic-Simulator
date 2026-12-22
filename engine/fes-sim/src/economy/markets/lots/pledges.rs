@@ -1,12 +1,26 @@
 use super::{LotBook, LotFill, MarketStore};
 use crate::stats::Account;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use std::collections::BTreeMap;
 
+/// A lien, not a lock: the units stay on sale, and what they sell for pays the bill first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Pledge {
     pub(super) cell: usize,
     owner: Account,
     pub(super) fills: Vec<LotFill>,
+    /// Units by lot of the sale being paid: from `take`, or the settlement of an open purchase,
+    /// to `claim_liens`. Never saved.
+    sold: BTreeMap<u64, i32>,
+}
+
+/// The units of one lot a purchase took from a bill's pledge. An open purchase of the player
+/// keeps its own until it settles or is cancelled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldLien {
+    pub bill: u64,
+    pub sequence: u64,
+    pub units: i32,
 }
 
 impl MarketStore {
@@ -34,12 +48,8 @@ impl MarketStore {
                     && eligible(lot.owner)
                     && lot.intake_price > 0
             });
-            let free_units = eligible_lots.map(|lot| {
-                let held = super::queries::held_of(&holds, lot.sequence);
-                #[cfg(feature = "testing")]
-                assert_eq!(held, self.lots.held_units(cell, lot.sequence));
-                (lot.owner, lot.units - held)
-            });
+            let free_units =
+                eligible_lots.map(|lot| (lot.owner, holds.free(lot.sequence, lot.units)));
             for (owner, free) in free_units.filter(|&(_, free)| free > 0) {
                 let (_, units) = owners
                     .entry(super::owner_key(owner).unwrap())
@@ -60,7 +70,7 @@ impl MarketStore {
             return 0;
         }
         self.lots
-            .select(cell, units, self.lots.next_sequence, |lot| {
+            .select_free(cell, units, |lot| {
                 lot.owner == owner && lot.agency.is_none()
             })
             .iter()
@@ -76,11 +86,9 @@ impl MarketStore {
         {
             return false;
         }
-        let mut fills = self
-            .lots
-            .select(cell, units, self.lots.next_sequence, |lot| {
-                lot.owner == owner && lot.agency.is_none()
-            });
+        let mut fills = self.lots.select_free(cell, units, |lot| {
+            lot.owner == owner && lot.agency.is_none()
+        });
         if fills.iter().map(|f| f.units).sum::<i32>() != units {
             return false;
         }
@@ -89,7 +97,7 @@ impl MarketStore {
             fill.basis_currency = None;
         }
         self.lots
-            .insert_pledge(bill_id, Pledge { cell, owner, fills });
+            .insert_pledge(bill_id, Pledge::new(cell, owner, fills));
         true
     }
 
@@ -100,11 +108,23 @@ impl MarketStore {
             .map(|(&id, p)| (id, p.cell, p.owner))
     }
 
+    pub(crate) fn pledge_cell(&self, bill_id: u64) -> Option<usize> {
+        self.lots.pledges.get(&bill_id).map(|pledge| pledge.cell)
+    }
+
     pub fn pledged_units(&self, bill_id: u64) -> i32 {
         self.lots
             .pledges
             .get(&bill_id)
             .map_or(0, |p| p.fills.iter().map(|f| f.units).sum())
+    }
+
+    /// The bill's units no order holds, which a sale of the collateral may take.
+    pub fn pledged_on_offer(&self, bill_id: u64) -> i32 {
+        self.lots.pledges.get(&bill_id).map_or(0, |pledge| {
+            let offered = |fill: &LotFill| self.lots.pledged_offer(pledge.cell, fill);
+            pledge.fills.iter().map(offered).sum()
+        })
     }
 
     pub fn release_pledge(&mut self, bill_id: u64) {
@@ -125,31 +145,182 @@ impl MarketStore {
     pub fn consume_pledge_with_basis(&mut self, bill_id: u64, units: i32) -> Option<Vec<LotFill>> {
         let pledge = self.lots.pledges.get(&bill_id)?;
         let cell = pledge.cell;
-        if units <= 0 || units > self.pledged_units(bill_id) {
+        if units <= 0 || units > self.pledged_on_offer(bill_id) {
             return None;
         }
         let mut left = units;
         let mut fills = Vec::new();
         for &f in &pledge.fills {
-            let take = f.units.min(left);
-            fills.push(self.lots.lot(cell, f.sequence)?.allocate(take));
-            left -= take;
-            if left == 0 {
-                break;
+            let take = self.lots.pledged_offer(cell, &f).min(left);
+            if take > 0 {
+                fills.push(self.lots.lot(cell, f.sequence)?.allocate(take));
+                left -= take;
             }
         }
         self.lots.remove(cell, &fills)?;
-        let pledged = &mut self.lots.pledges.get_mut(&bill_id).unwrap().fills;
-        for (f, sold) in pledged.iter_mut().zip(&fills) {
-            f.units -= sold.units;
+        let pledge = self.lots.pledges.get_mut(&bill_id).unwrap();
+        for sold in &fills {
+            pledge.release(sold.sequence, sold.units);
         }
-        pledged.retain(|f| f.units > 0);
         self.sold_owned[cell] = self.sold_owned[cell].saturating_add(units);
         Some(fills)
     }
 }
 
+impl Pledge {
+    fn new(cell: usize, owner: Account, fills: Vec<LotFill>) -> Self {
+        Self {
+            cell,
+            owner,
+            fills,
+            sold: BTreeMap::new(),
+        }
+    }
+
+    fn units_of(&self, sequence: u64) -> i32 {
+        let fill = self.fills.iter().find(|f| f.sequence == sequence);
+        fill.map_or(0, |f| f.units)
+    }
+
+    fn release(&mut self, sequence: u64, units: i32) {
+        if let Some(fill) = self.fills.iter_mut().find(|f| f.sequence == sequence) {
+            fill.units -= units;
+        }
+        self.fills.retain(|f| f.units > 0);
+    }
+
+    /// Takes up to `units` off the sold units of a lot; how many.
+    fn settle_sold(&mut self, sequence: u64, units: i32) -> i32 {
+        let Some(sold) = self.sold.get_mut(&sequence) else {
+            return 0;
+        };
+        let settled = units.min(*sold);
+        *sold -= settled;
+        if *sold == 0 {
+            self.sold.remove(&sequence);
+        }
+        settled
+    }
+
+    fn restore(&mut self, lot: LotFill) {
+        match self
+            .fills
+            .binary_search_by_key(&lot.sequence, |f| f.sequence)
+        {
+            Ok(at) => self.fills[at].units += lot.units,
+            Err(at) => self.fills.insert(
+                at,
+                LotFill {
+                    basis: None,
+                    basis_currency: None,
+                    ..lot
+                },
+            ),
+        }
+    }
+}
+
 impl LotBook {
+    fn pledged_offer(&self, cell: usize, fill: &LotFill) -> i32 {
+        let lot = self.lot(cell, fill.sequence).map_or(0, |lot| lot.units);
+        (lot - self.reserved_units(cell, fill.sequence)).clamp(0, fill.units)
+    }
+
+    /// What of `fills` is pledged, the oldest bill first: a lot's free units are sold before its
+    /// pledged ones.
+    pub(super) fn liens_on(&self, cell: usize, fills: &[LotFill]) -> Vec<HeldLien> {
+        let Some(ids) = self.pledges_by_cell.get(&cell) else {
+            return Vec::new();
+        };
+        let mut liens = Vec::new();
+        for fill in fills {
+            let Some(lot) = self.lot(cell, fill.sequence) else {
+                continue;
+            };
+            let mut left = fill.units - self.free_units(cell, &lot);
+            liens.extend(ids.iter().filter_map(|&bill| {
+                let sequence = fill.sequence;
+                let units = self.pledges[&bill].units_of(sequence).min(left).max(0);
+                left -= units;
+                (units > 0).then_some(HeldLien {
+                    bill,
+                    sequence,
+                    units,
+                })
+            }));
+        }
+        liens
+    }
+
+    /// Takes the units of a purchase out of their pledges.
+    pub(super) fn unpledge(&mut self, liens: &[HeldLien]) {
+        for lien in liens {
+            let pledge = self.pledges.get_mut(&lien.bill);
+            let pledge = pledge.expect("a pledge just read");
+            pledge.release(lien.sequence, lien.units);
+        }
+    }
+
+    /// The liens of a purchase that is paid next. A bill closed since then claims nothing.
+    pub(super) fn sell_pledged(&mut self, liens: &[HeldLien]) {
+        for lien in liens {
+            if let Some(pledge) = self.pledges.get_mut(&lien.bill) {
+                *pledge.sold.entry(lien.sequence).or_default() += lien.units;
+            }
+        }
+    }
+
+    /// The bills behind `units` sold of a lot, with the units each has a claim on. Each sold unit
+    /// is claimed once, when its seller is paid.
+    pub(crate) fn claim_liens(
+        &mut self,
+        cell: usize,
+        sequence: u64,
+        units: i32,
+    ) -> Vec<(u64, i32)> {
+        let mut claims = Vec::new();
+        let mut left = units;
+        for id in self.pledges_by_cell.get(&cell).into_iter().flatten() {
+            let pledge = self.pledges.get_mut(id).unwrap();
+            let claimed = pledge.settle_sold(sequence, left);
+            if claimed > 0 {
+                claims.push((*id, claimed));
+                left -= claimed;
+            }
+        }
+        claims
+    }
+
+    /// Puts exactly a cancelled purchase's pledged units, back on their lots, under their
+    /// pledges again, whatever orders reserve there. A bill closed since then holds nothing.
+    pub(super) fn repledge(&mut self, liens: &[HeldLien]) -> Option<()> {
+        for &HeldLien {
+            bill,
+            sequence,
+            units,
+        } in liens
+        {
+            let Some(cell) = self.pledges.get(&bill).map(|pledge| pledge.cell) else {
+                continue;
+            };
+            let lot = self.lot(cell, sequence)?;
+            if lot.owner != self.pledges[&bill].owner
+                || lot.agency.is_some()
+                || units > lot.units - self.pledged_in(cell, sequence)
+            {
+                return None;
+            }
+            let pledge = self.pledges.get_mut(&bill).unwrap();
+            pledge.restore(LotFill { units, ..lot });
+        }
+        Some(())
+    }
+
+    /// Whether a sale of pledged units is being paid.
+    pub(crate) fn has_unpaid_liens(&self) -> bool {
+        self.pledges.values().any(|pledge| !pledge.sold.is_empty())
+    }
+
     fn insert_pledge(&mut self, id: u64, pledge: Pledge) {
         self.pledges_by_cell
             .entry(pledge.cell)
@@ -213,7 +384,7 @@ impl LotBook {
                 return Err(IoError::InvalidLength);
             }
             let fills = self.read_pledged_units(r, cell, owner, n)?;
-            self.insert_pledge(id, Pledge { cell, owner, fills });
+            self.insert_pledge(id, Pledge::new(cell, owner, fills));
         }
         Ok(())
     }
@@ -234,7 +405,7 @@ impl LotBook {
                 || fills
                     .last()
                     .is_some_and(|last: &LotFill| last.sequence >= sequence)
-                || !(1..=f.units - self.held_units(cell, sequence)).contains(&units)
+                || !(1..=f.units - self.pledged_in(cell, sequence)).contains(&units)
             {
                 return Err(IoError::InvalidLength);
             }

@@ -674,7 +674,13 @@ fn fund_shorts_of(sim: &Simulation, nation: i32) -> Vec<(usize, i64, i64)> {
 /// when it cools they buy every short back; the coins hold throughout.
 #[test]
 fn funds_sell_short_while_heated_and_cover_after() {
-    let (mut sim, _, nation, continent, _) = short_world(0);
+    let (mut sim, _, nation, continent, bank) = short_world(0);
+    // Issued coins, so the margin does not hang on what the fund holds after 30 real weeks.
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<FundTable>().coins[bank as usize] += 1_000;
+    world
+        .get_mut::<fes_sim::economy::CurrencyState>()
+        .coin_supply[continent] += 1_000;
     let fund_rows = |sim: &Simulation| {
         let shorts = sim.world().get::<ShortTable>();
         (0..shorts.count())

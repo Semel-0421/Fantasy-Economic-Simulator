@@ -1007,6 +1007,28 @@ pub(crate) fn distribute_proceeds_as(
     credit(balance_mut(world, seller), proceeds);
 }
 
+/// Pays `legs` out of the proceeds `seller` has just received, and out of nothing else it holds.
+pub(crate) fn pay_from_proceeds(
+    world: &mut WorldState,
+    seller: Account,
+    mut proceeds: i64,
+    legs: &[(Account, i64, TransferKind)],
+) {
+    let turn = world.get::<SimClock>().turn;
+    *balance_mut(world, seller) -= proceeds;
+    for &(payee, amount, kind) in legs {
+        let leg = Record {
+            payer: seller,
+            payee,
+            amount,
+            kind,
+            turn,
+        };
+        assert_eq!(transfer_from_buffer(world, leg, &mut proceeds), amount);
+    }
+    credit(balance_mut(world, seller), proceeds);
+}
+
 pub fn record_goods(world: &mut WorldState, mut record: GoodsRecord) {
     if record.qty > 0 {
         record.seller = record.seller.canonical(world);

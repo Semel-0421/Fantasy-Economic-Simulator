@@ -15,6 +15,8 @@ pub const NEVER_OFFERED: i32 = -1_000_000;
 /// A priced sale waiting for household spending to settle it this turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ConsumptionSale {
+    /// The arrival sequence of the lot it was sold from.
+    pub sequence: u64,
     pub agency: Option<super::markets::ShelfCustody>,
     pub basis: Option<super::markets::InventoryBasis>,
     pub basis_currency: Option<i32>,

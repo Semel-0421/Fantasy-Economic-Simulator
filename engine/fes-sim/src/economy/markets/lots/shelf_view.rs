@@ -1,6 +1,6 @@
 //! The market as the player's sales see it (V44 Plan A, U1): as if every open purchase of this
 //! week's input window were cancelled. Buying stock and every NPC query read the live lots.
-use super::{LotBook, LotFill};
+use super::{HeldLien, LotBook, LotFill};
 use crate::agents::receipts::ReceiptBook;
 use crate::economy::MarketStore;
 use crate::stats::Account;
@@ -24,6 +24,11 @@ impl<'a> ShelfView<'a> {
     /// The live market outside the input window, where no receipt is open.
     pub(crate) fn after_cancel(world: &'a WorldState) -> Self {
         let markets = world.get::<MarketStore>();
+        let liens: Vec<HeldLien> = world
+            .try_get::<ReceiptBook>()
+            .into_iter()
+            .flat_map(ReceiptBook::held_liens)
+            .collect();
         let bought: Vec<(usize, LotFill)> = world
             .try_get::<ReceiptBook>()
             .into_iter()
@@ -34,7 +39,7 @@ impl<'a> ShelfView<'a> {
         Self {
             markets,
             changed: (!bought.is_empty()).then(|| {
-                let returned = markets.lots.with_returned(&bought);
+                let returned = markets.lots.with_returned(&bought, &liens);
                 returned.expect("held lots fit back on their shelf")
             }),
         }
@@ -79,7 +84,7 @@ pub(crate) fn player_consign_room(world: &WorldState, cell: usize) -> i32 {
 impl LotBook {
     /// The cells of `bought` with those units back in their lots, without the units the player
     /// consigned from the same purchases (a purchase can only be consigned in its own cell).
-    fn with_returned(&self, bought: &[(usize, LotFill)]) -> Option<Self> {
+    fn with_returned(&self, bought: &[(usize, LotFill)], liens: &[HeldLien]) -> Option<Self> {
         let mut book = Self {
             pending_intake: self.pending_intake.clone(),
             foreign_sales: self.foreign_sales.clone(),
@@ -95,12 +100,13 @@ impl LotBook {
             }
             book.restore(cell, lot)?;
         }
+        book.repledge(liens)?;
         Some(book)
     }
 
     /// Whether the open purchases of a loaded save fit back: each lot at its own place, in one
     /// cell only and clear of the player's own consignments.
-    pub(super) fn can_restore(&self, bought: &[(usize, LotFill)]) -> bool {
+    pub(super) fn can_restore(&self, bought: &[(usize, LotFill)], liens: &[HeldLien]) -> bool {
         let mut cells: BTreeMap<u64, usize> = self
             .cells
             .iter()
@@ -110,7 +116,8 @@ impl LotBook {
             !self.receipts.contains_key(&lot.sequence)
                 && *cells.entry(lot.sequence).or_insert(cell) == cell
         };
-        bought.is_empty() || bought.iter().all(single) && self.with_returned(bought).is_some()
+        bought.is_empty()
+            || bought.iter().all(single) && self.with_returned(bought, liens).is_some()
     }
 
     fn copy_untagged(&self, cell: usize, into: &mut Self) {

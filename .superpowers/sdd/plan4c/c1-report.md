@@ -374,3 +374,37 @@ Commits: `433db63` (clippy fixes), `a0267a5` (order 2), both pushed to `origin c
 this report follows in its own commit.
 
 END OF CLOUD RUN 2
+
+## Cloud run 3
+
+Order 3 of the lead, on head `d1cba20`.
+
+1. The two `metals_pieces` tests. Only the fixture changed: `tests/metals_pieces.rs` `market(short
+   = true, ..)` sets the continent's path target to the coin supply plus a tenth
+   (`supply + supply / 10`) instead of 1,000,000,000. That is "short" by the rule itself
+   (`metal_purchases::need`: the bullion target of the path is over the bullion held, so
+   `gap_value > 0`), and the wallet target of T1 stays within the coins the households hold. The
+   assertions of both tests are unchanged; no production code and nothing in
+   `tests/common/metals.rs` was touched.
+   `cargo nextest run -p fes-sim --all-features --test integration --no-fail-fast -E "test(/^metals_pieces::/)"`
+   → `Summary [   0.855s] 4 tests run: 4 passed, 1332 skipped`
+2. The two questions: closed as answered (set-off moves no capital; claim columns at the group
+   table's length on load, built in order 2).
+3. `cargo fmt --all --check`: clean. `cargo clippy --workspace --all-features --all-targets -- -D
+   warnings`: clean. The package filter of cloud run 2 (same command):
+   → `Summary [ 141.727s] 737 tests run: 737 passed, 1202 skipped`
+
+Failures: none in any of the three lists.
+
+Not run: the full default suite (waits for the review's PASS), the long gate, 10- or 30-year runs,
+benches.
+
+Questions for the user asked in the session and not in the report: none. One thing the lead
+should know: this cloud session cannot send messages to the lead's local session (refused: the
+session is not allowed to reach its owner's other sessions), so results reach the lead only through
+this report, the pushed branch and the user. A draft pull request, number 23 against
+`claude/plan4a-impl`, was opened for the branch in cloud run 2.
+
+Commit: `d44228f` (fixture), pushed to `origin claude/plan4c-c1`; this report follows in its own commit.
+
+END OF CLOUD RUN 3

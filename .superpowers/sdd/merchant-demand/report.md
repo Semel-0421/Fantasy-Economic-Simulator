@@ -995,3 +995,46 @@ rows, which return before any purchase is weighed. For rows of causes 2 and 3 it
 that already block them.
 
 END OF CLOUD RUN 7
+
+## Cloud run 9
+
+`origin/claude/plan4a-impl` (14e4a1d) is merged: merge commit **a9b69a2**. **No conflicts**; git joined
+`tests/common/mod.rs` and `tests/main.rs` by itself. No rule, value, test or fixture was changed.
+
+```
+cargo fmt --all --check                                                clean
+cargo clippy --workspace --all-features --all-targets -- -D warnings   clean (exit 0)
+cargo nextest run --workspace --all-features --no-fail-fast
+     Summary [ 465.784s] 2043 tests run: 2042 passed (4 slow), 1 failed, 112 skipped
+```
+**The suite is not green.** GitHub CI on a9b69a2 fails only in the four known C# parity tests, and stops there. Long gate,
+replay, golden and benches: not run.
+
+### The failure
+`stock_market::funds_sell_short_while_heated_and_cover_after`, line 686: "the funds sold short".
+
+**It does not come from the merge.** It comes from this branch, since order 4 (a bisect of the branch names dbc39ba, pledged
+goods stay on sale). It was missed because no earlier run used the full suite.
+
+| Commit | Result |
+|---|---|
+| `origin/claude/plan4a-impl` | passes |
+| cd5f632 (this branch before the merge) | fails |
+| parent of dbc39ba / dbc39ba | passes / fails |
+
+**Cause: the test's starting state, as far as I can see, and not the short-selling rule.**
+- The branch does not touch `fund_shorts.rs` or this test. The test runs a real world for 30 weeks and then relies on
+  the coins the fund happens to hold. Those are 24 coins on dbc39ba and 53 on its parent.
+- With 53 coins the margin allows 2 shares of the first facility. With 24 it allows 1 share at most of any.
+- A sale of 1 share never succeeds here: `take_for_security_above` (`bond_desk.rs:260-268`) rounds each town's part down, so the
+  parts add up to less than one share price and the sale is 0. That rounding is older than this branch.
+- Tried in a throwaway copy: with 300 or 1,000 more coins in the fund (booked in `coin_supply`), the whole test passes on the merged
+  code, including the buy-back and coin conservation.
+- Not traced: why pledged goods on sale leave this fund with 29 fewer coins after 30 weeks.
+
+### For the lead to decide
+1. The test: may I give the fund 1,000 issued coins before the market heats, as `short_world` already does for the towns? No
+   assertion changes. I left it alone because order 9 allows a fix only for a failure the merge caused.
+2. The rounding: should a fund with room for one share be able to sell it? That is a rule, so it is only noted here.
+
+END OF CLOUD RUN 9

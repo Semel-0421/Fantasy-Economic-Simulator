@@ -12,7 +12,7 @@ Marks: **[User]** decided by the user. **[Lead]** decided by the lead session an
 | Seed founding fix | joined | in `64f948b9` |
 | Plan 4c C1 (Tasks 0-2) | joined | `50378375`; full default suite 1970 passed on `a2f8606e` |
 | Integer math (`fxmath`) | joined | `6e50253c`; full default suite 1911 passed on the branch |
-| Merchant facility demand | `claude/merchant-facility-demand` | not joined; review BLOCK twice, fixes ordered |
+| Merchant facility demand | joined | Joined 12-23. Three reviews found defects, the fourth passed (Antigravity); full default suite 2043 passed on `78f5c0b9`, and the joined tree has the same engine code |
 | State bonds C1b | `claude/state-bond-c1b` | plan approved, build started in a cloud session |
 | Statistics history and GDP | `claude/stats-history-build` | plan approved, build started in a cloud session |
 | Hex trails | `claude/hex-trails-design` | design and plan; build after the merchant join |
@@ -96,6 +96,8 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Finding]** Merchant facility demand: the review of run 8 is PASS (Antigravity); the join waits for the full suite after the merge with the integration branch.
 
 - **[Finding]** Merchant facility demand, full suite after the merge (run 9): 2043 run, 2042 passed, 1 failed: `stock_market::funds_sell_short_while_heated_and_cover_after`. Not from the merge; it fails since "pledged goods stay on sale". After 30 weeks the fund holds 24 coins and not 53, enough margin for one share only, and a sale of one share never succeeds because `take_for_security_above` (`bond_desk.rs`) rounds each town's part down, so the parts add up to less than one share price. **[Lead]** The test gets its own issued coins (a gate checks the mechanism, not an incidental number); the rounding is fixed as its own small change after the state bond build is joined, since that build rewrites the same file. That pledged goods on sale leave funds with fewer coins is a changed flow, noted for balancing.
+- **[Finding]** Merchant facility demand is joined (12-23). Run 10: the short-selling test gets its own issued coins; full default suite 2043 run, 2043 passed. Open after the join: the rounding in `take_for_security_above`, after the state bond build.
+- **[Finding]** A decision of 2026-12-06 (merchant algorithm plan, decision 3: travelling merchants and traders pay no wage levy, only the yearly income tax) was never built: `labor_market.rs` still takes the levy from merchants. Found while the merchant exits design was reworked; put to the user.
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

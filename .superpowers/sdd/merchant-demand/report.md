@@ -512,14 +512,12 @@ code commit 9c5907a.
   book of its own it cannot count a unit against the week's book either. The week's book lives in
   `ProductionSystem`'s `Week` and is moved out at `FacilityDemand::publish`; nothing outside the weekly job can reach
   it.
-- Where the two changes meet: the same shelf, at different times in the turn. Order of the systems
-  (`agents/module.rs`): Merchants (97) -> Production (98, publishes the demand) -> ... -> Subsidies (119) ->
-  Investment (121) -> state projects; all three call `buy_seed`. So merchants read the demand production published
-  the turn before, and a seed purchase made after that publish takes units `LackBook::claim` had counted for a
-  weekly buyer. Effect: for that one week the published lack of the cell is too small by at most the seed units
-  bought there (one run's seed at level one); the next weekly job sees the smaller shelf and records the full lack.
-  The same one-week staleness already holds for every other buyer after production (households). Smaller, never
-  larger; left as it is, no state added.
+- Where the two changes meet: the same shelf, at different times in the turn. The pipeline sorts by (phase, order):
+  production (phase Production, publishes the demand) -> merchants (phase Agents) -> subsidies, investment and state
+  projects (phase Finance); the last three call `buy_seed`. **Merchants read the demand published in the same turn,
+  not last week's.** (Corrected in run 6, finding 5: the first version took the registration order for the run order.)
+  A seed purchase comes after the merchants have read the week's demand, so it changes no lack they read; the next
+  weekly job sees the smaller shelf and records the full lack. Left as it is, no state added.
 - A standing founded facility's seed line is an ordinary input line in the weekly job and records a lack like any
   other; that is wanted (merchants bring its seed good).
 
@@ -711,3 +709,92 @@ Reading:
 - One seed and one cell; the runs part before t26, so the columns show separate runs, not isolated effects.
 
 END OF CLOUD RUN 5
+
+## Cloud run 6
+
+Order 6, on 4f03db8a. The question of run 5 is answered: every payment on a bill goes to the principal (`Repay`) before
+the discount (`Interest`); kept, now tested.
+
+### 1. Finding 1 (blocker): fixed
+- Test first: `receipts::lien_tests::cancelling_the_earlier_of_two_purchases_leaves_the_later_ones_lien` plays the
+  review's sequence with player commands. Red on 4f03db8a: 7 units pledged after the cancel, 4 expected.
+- Cause: `Pledge.sold` was shared by all purchases of a lot.
+- Fix: an open purchase owns its liens. `hold_owned` returns them (`HeldLien { bill, sequence, units }`), the escrow of
+  the receipt keeps them, `cancel_receipt` puts back exactly those (`repledge`), and the settlement hands exactly
+  those to `claim_liens` (`sell_held_liens`). `Pledge.sold` now lives only from the taking or settlement of a sale to
+  its payment.
+- A bill closed while a purchase is open claims nothing from it and takes no unit back.
+- Save: `agents.receipts` version 3 holds the liens; a version 2 receipt loads without any (a pledged unit was not for
+  sale then). `Pledge.sold` is no longer saved, so `economy.markets` is back at version 14, the version of the
+  base. **A save made by this branch at version 15 (runs 5 to 6) does not load any more**; none is in the repository.
+- Refused at load: liens above the units the purchase took, on a lot it did not take, on a bill never drawn or in
+  another cell, without units, or that do not fit back under the bill. Not detectable: a save from which a lien was
+  left out (the pledge is then only smaller).
+
+### 2. Tests added
+| Asked for | Test |
+|---|---|
+| charges above the bill's part, with and without recourse | `receipts::lien_tests::charges_above_the_bills_part_...`: rent 180 of 200, the bill gets 20, 0 units pledged, 80 left; at due it stays (recourse) or is written off |
+| a facility buys pledged units inside a job | there since run 5: `merchant_facility_demand::a_facility_buys_pledged_grain_...` (the review lists the file as unread) |
+| a merchant buys pledged units inside a job | `merchant_facility_demand::a_merchant_that_loads_pledged_grain_pays_the_bill_on_it` |
+| old save with pledges | `lots::tests::a_save_of_an_older_version_with_pledges_loads`: the lot book, versions 8-14. Not version 7 (the writer cannot write it), not a whole save; versions 1-6 have no pledges |
+| principal before discount on a sale | `lien_sales::a_sale_pays_the_principal_before_the_discount`: 80 + 18 `Repay`, then 2 `Interest` |
+| 1 against 4 workers | `lien_sales::weeks_with_an_open_lien_are_the_same_for_any_worker_count`: 3 weeks, equal saves |
+| finding 1, both orders | `lien_tests` (also with a reload before and after the cancel) and `lots::tests::each_open_purchase_keeps_...` |
+| unexplained liens | `lien_tests::a_save_with_liens_no_purchase_explains_is_refused` (five cases) |
+
+Finding 4: `service_bills` asserts that no sale of pledged units is unpaid and no open purchase holds a lien.
+Three lot-book tests of run 5 that split one purchase into partial cancels or claims were replaced by tests on whole
+purchases, because the record they checked is gone. Not added: a foreign buyer of a pledged lot, the 50% face cap.
+
+### 3. Finding 5
+Corrected in "Cloud run 4", section 1.
+
+### 4. Diagnosis: why merchants bring no more grain (nothing changed; probe deleted)
+Same run as before (data/free seed 1), t27-86, cell 849 (c1). Logged every trip choice at a neighbour of c1. All 72
+weighings of grain for c1 were at c2 (node 13), at buying price 3.
+
+**Cause 6, the budget, binds in 44 of the 56 weeks with a lack.** The group's coins less two weeks of upkeep are 0 or a
+few coins.
+
+| Weeks | What happened at c2 |
+|---|---|
+| 34 | the groups that weighed grain for c1 had a budget below one unit (nearly always 0) |
+| 8 | every group that chose there had 0 coins, so it weighed nothing |
+| 2 | budget 26 and 23: 3 units, profit -40 and -13 |
+| 6 | a group could load grain and took a better trip |
+| 6 | a group loaded grain: 45, 54, 61, 48, 51, 51 units |
+| 4 | no lack (not among the 56) |
+
+The six causes of the review:
+1. Load capped at the lack: 4 of the 6 loads (t33, 73, 74, 82). In the 6 weeks of a better trip the cap made the
+   grain trip smaller in at least t31, 67, 69 and 77 (12-48 units, budget 338-3,002), so it helped the other trip win.
+2. Small load does not pay: 2 weeks, and there the budget made it small, not the lack.
+3. Value 0 because of the cap: 0 weeks; with a lack the unit was always worth 12-68 against a cost of 5-9 (buying, toll, road). (The price
+   above the caps stops the facilities' buying, not the trip.)
+4. Lack smaller after Part B: not the limit; 12-82 units were lacking in every week with a lack. Not measured apart.
+5. Consigning refused or a dealer paying as much: 0 weeks (never abroad, dealer's offer always 0).
+6. Budget: 44 weeks.
+
+- Across the whole map 16-34 merchant rows a week (28 on average) stood at a trip choice with 0 coins, so the
+  shortage of coins is not special to c2.
+- One seed, one cell. I did not trace why the groups are without coins.
+
+**For the lead to decide:** the grain is there, the lack is known and the trip pays (a unit is worth 12-68 there for a cost of 5-9), but the
+groups at c2 have no coins to buy with. Raising the load above the lack would not help in those 44 weeks. Should a
+group without coins get a way to load (for instance the c2 owner's grain on consignment or credit), or is its poverty to
+be looked at first? No rule was changed.
+
+### 5. Gates
+```
+cargo fmt --all --check                                                  clean
+cargo clippy --workspace --all-features --all-targets -- -D warnings    clean (exit 0)
+package filter of run 5 | test(/receipt/) | test(/purchase_cancel/) | test(/trade/)
+     Summary [ 271.450s] 714 tests run: 713 passed (3 slow), 1 failed, 1204 skipped
+```
+The one failure was the new test for old saves, which asked the writer for a format it cannot write (version 7). After
+it only test code changed (that test and a clippy fix in `lien_tests.rs`); then
+`test(/lien/) | test(/receipts/) | test(/lots::/) | test(/merchant_facility_demand/) | test(/purchase_cancel/) | test(/secured/)`:
+`129 tests run: 129 passed`. The large filter was not run again. Full default suite, replay, golden, long runs: not run.
+
+END OF CLOUD RUN 6

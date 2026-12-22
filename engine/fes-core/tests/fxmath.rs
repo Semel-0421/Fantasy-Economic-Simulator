@@ -366,6 +366,32 @@ fn pow_of_a_base_below_one_reaches_the_overflow_boundary() {
     assert_eq!(Fx::from_raw(1).checked_pow(Fx::from_int(-3)), None);
 }
 
+fn assert_pow_follows_the_base(low: i64, high: i64, y: Fx) {
+    let (a, b) = (Fx::from_raw(low).pow(y), Fx::from_raw(high).pow(y));
+    let ordered = if y >= Fx::ZERO { a <= b } else { a >= b };
+    assert!(ordered, "raw {low}..{high} to the {y:?}: {a:?} {b:?}");
+}
+
+#[test]
+fn pow_is_monotone_in_the_base() {
+    let exponents = [12_345, Fx::ONE_RAW, 12 * Fx::ONE_RAW, 2_000_000 << 16];
+    for y in exponents.into_iter().flat_map(|y| [y, -y]) {
+        for raw in 1..(3 * Fx::ONE_RAW) {
+            assert_pow_follows_the_base(raw, raw + 1, Fx::from_raw(y));
+        }
+    }
+    // Large bases, whose result crosses from one slot of the exponential's table to the next.
+    let two = Fx::from_int(2);
+    for slot in 0..(6 * 64) {
+        let base = two.pow(Fx::from_raw((40 << 16) + slot * 1024)).raw();
+        for away in (0..=34).map(|bit| 1i64 << bit) {
+            for y in [Fx::ONE, -Fx::from_permille(100)] {
+                assert_pow_follows_the_base(base - away, base + away, y);
+            }
+        }
+    }
+}
+
 #[test]
 fn pow_handles_the_edges_without_panic() {
     let (zero, one, two) = (Fx::ZERO, Fx::ONE, Fx::from_int(2));

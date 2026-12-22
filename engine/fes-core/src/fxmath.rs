@@ -188,7 +188,7 @@ fn exp2_q48(power: i128) -> Option<i64> {
 }
 
 /// A positive number as `mantissa * 2^exponent` with the mantissa's top bit set, so a long
-/// product keeps 63 bits at every step.
+/// product keeps 64 bits at every step.
 #[derive(Clone, Copy)]
 struct Scaled {
     mantissa: u64,
@@ -307,6 +307,8 @@ impl Fx {
     /// when the result does not fit; zero to the power zero is one. Within 2^-12 of the result
     /// and half a raw step for every base and exponent: an exponent whose result neither
     /// overflows nor rounds to zero is below 2^21.1, and the logarithm is that much finer.
+    /// `None` is no exact overflow test: within about 2^-23 of 2^47, relative, either answer
+    /// can come out.
     pub fn checked_pow(self, y: Fx) -> Option<Fx> {
         match (self.raw().signum(), y.raw().signum()) {
             (-1, _) | (0, -1) => None,
@@ -326,8 +328,10 @@ impl Fx {
         self.checked_pow(y).unwrap_or(fallback)
     }
 
-    /// A whole power by squaring, rounded once at the end. `None` for zero to a negative power
-    /// and when the result does not fit.
+    /// A whole power by squaring; `None` for zero to a negative power and when the result does
+    /// not fit. Every product is cut to 64 bits and the last step rounds to nearest, so the
+    /// result is within `(|n| + 1) * 2^-63` of its value and half a raw step, not always the
+    /// nearest raw: a large result can be a few steps off, more under a long exponent.
     pub fn checked_powi(self, n: i32) -> Option<Fx> {
         if n == 0 {
             return Some(Fx::ONE);
@@ -416,6 +420,32 @@ mod tests {
         }
         (1..1 << 19).for_each(assert_rises);
         assert_rises(i64::MAX - 1);
+    }
+
+    /// The true values in Q56, held to the stated 2^-44. The series' last terms only show at the
+    /// end of the first slot, its first terms next to one.
+    #[test]
+    fn log2_near_one_keeps_every_term_of_its_series() {
+        for (raw, want) in [(65_537, 1_586_247_870_712), (66_559, 1_610_208_923_014_630)] {
+            let off = log2_q56(raw) - want;
+            assert!(
+                off.abs() <= 1 << (Q56 - 44),
+                "log2 of raw {raw} is off by {off}"
+            );
+        }
+    }
+
+    /// The end of each slot stays just under the start of the next, or `exp` would fall there.
+    #[test]
+    fn exp2_slots_end_a_few_units_below_the_next_start() {
+        // From 2^45 up a raw is the Q32 mantissa shifted left, so no rounding hides a unit.
+        const SHIFT: u32 = 45 + FB - Q32;
+        for slot in 1..=64 {
+            let start = (45 << 48) + (slot << (48 - SLOT_BITS));
+            let [end, next] = [start - 1, start].map(|p| exp2_q48(p).unwrap() >> SHIFT);
+            let margin = next - end;
+            assert!((4..=9).contains(&margin), "slot {slot}: margin {margin}");
+        }
     }
 
     #[test]

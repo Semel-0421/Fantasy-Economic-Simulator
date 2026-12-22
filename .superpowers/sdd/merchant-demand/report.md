@@ -597,3 +597,117 @@ on this seed and cell.
 | output-change weeks: flour / malt / porridge | 16 / 5 / 10 | 16 / 5 / 10 | 13 / 4 / 12 | 23 / 5 / 11 |
 
 END OF CLOUD RUN 4
+
+## Cloud run 5
+
+Order 5 of the lead. Base 0ad3ea11, code commit dbc39ba. A pledge is a lien, not a lock.
+
+### 1. What was built
+- **Lot book** (`economy/markets/lots`). Two readings of a lot: *on offer* (units less reservations) for buyers, *free*
+  (units less reservations and pledges, at least 0) for the owner. `Pledge` has a new `sold`: pledged units a buyer took
+  whose proceeds have not reached the bill yet. `take` moves them there; the payment of the seller claims them once;
+  a cancelled purchase of the player's input window puts them back under the pledge.
+- **Money** (`agents/credit/liens.rs`). `Liens` holds the bills while a job has the columns, takes the bill's part out of
+  the seller's proceeds and gives the bills back; bills at balance 0 then go through `close_bill` as before.
+  `fill_pledged` / `fill_collateral` use the same `Liens::pay`; there is no second waterfall.
+- **Payment sites**, each right after the seller is credited: the shared cash sale (`settlement/charges.rs`: spot and
+  standing orders, supply, treasure, metal, defence, the player's window and trade), household consumption, facility
+  inputs and seed, merchants' purchases and replacements, the aggregate flow and imports, facility requests, ventures.
+  Household consumption had its own copy of the cash sale for markets without charges; it now takes the shared one.
+
+### 2. Checked and stated
+- **Which units go first.** Lots keep today's order. Inside a lot the free units go first, then the pledged ones, the
+  oldest bill first. While free units go, the bill's cover (units and balance) is unchanged and the owner keeps those
+  proceeds. An older lot that is pledged is still sold before a younger free one.
+- **How much a bill gets.** The price of its own units, capped by the balance and by what the seller received. In a sale
+  that mixes free and pledged units of one lot, market charges fall on the free part first.
+- **Never more than the balance**; the rest goes to the owner. A seller with negative cash still pays: the bill is paid
+  out of the proceeds, not out of the wallet.
+- **Order of the two legs.** The order says "interest, then balance". The existing path books principal (`Repay`)
+  first and the discount (`Interest`) last, and `check_sale_journal` asserts it. I kept it, so all payments of a bill
+  book alike. The coins per sale are the same either way; only the split of a *partial* payment differs.
+  **Question: keep it, or turn it round for every bill payment?**
+- **50% face cap** and all drawing rules: unchanged. An owner cannot draw a second bill on pledged units, nor withdraw them.
+- **`settle_collateral` at maturity** sells what is left. It skips pledged units that an order has reserved.
+- **Without recourse:** sales pay it the same way; at maturity only the balance still open is written off (test).
+- **Save and load.** Market store version 15 writes `sold`; versions 1-14 still load. A save with sold units that no open
+  purchase explains is refused.
+- **Statistics.** `CreditStats.bills_paid` counts sale payments at the next credit pass; until then the sum is not saved.
+
+### 3. Who sees what now
+Buyer readings, pledged units now **in**:
+- Lack book and reach of the facilities (`production/job.rs` `buyable_units`, others' part), seed (`production/seed.rs`).
+  The published lack is therefore smaller by the pledged units on the shelf.
+- Price rule's stock (`pricing/mod.rs` `owned_units`), the pricing surveys and shelf offers, `stats/prices.rs`. The rule
+  itself is unchanged; it reads a larger stock than before where goods are pledged.
+- Merchants' reading of a cell: `available_to` (search, bids, requests), `needs.rs`, aggregate flow, imports,
+  `flow_requests.rs`.
+- `contract_system.rs`, `supply_week.rs` spot stock, `merchant_vehicles.rs`, `order_system.rs`, `ventures.rs`,
+  `defense.rs`, `metal_purchases.rs`, `investment.rs`, `requests/post.rs`, `agency/offer.rs`, `opportunities.rs`, the
+  forecasts (`bid_pass.rs`, `demand_forecast.rs`) and `settlement.rs` quotes and shelf stock.
+
+Owner readings, pledged units still **out**: `owned_by`, `buyable_units` own part, `withdraw_owned*`, named lots,
+`finance_candidates`, `collateral_value`, `pledge`, title transfer.
+
+Two owner paths read the shelf through a buyer's quote and would have taken pledged units; both now read free units:
+`scenario/stock.rs` (starting shelf, with a test) and `remote_sale/opening.rs` (a firm's own shelf input, no test of its own).
+
+### 4. Tests
+Red on the old rule, green now (7 of 7; run with the old `src` and the new tests):
+- `lien_sales`: a sale pays the bill to the coin; a sale larger than the balance; free units first; a seller in debt;
+  without recourse; half-sold pledge after a reload.
+- `merchant_facility_demand`: the review's scene (carrier with cash 0, two bills due, no dealer): the facility buys
+  the 20 pledged units, the lender gets 70 = both faces, both bills close, coins kept every turn.
+
+Not red before: `lien_sales::a_mixed_run_of_weeks_keeps_every_coin`. It passed on the old rule in its first form, which sold
+no pledged unit; it now sells some every week and asserts that. The new lot-book unit tests (cancel, claim once, overlap
+with a reservation) were not run on the old code.
+
+Changed because the rule changed (no recorded fixture among them, none re-recorded):
+- `owned_lots::pledged_units_keep_their_owner_and_intake_price_through_loss_and_reload`: a buyer's quote finds the 8
+  pledged units (was: none).
+- `lots::tests::one_reading_of_a_cell_...`: 14 buyable units, one of them pledged (was 13).
+- `lots::tests::custody_survives_...`: store version 15 (was 14).
+
+### 5. Gates
+```
+cargo fmt --all --check                                                    clean
+cargo clippy --workspace --all-features --all-targets -- -D warnings      clean (exit 0)
+cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/merchant/) | test(/production/) | test(/input_reach/) | test(/wholesale/) | test(/consign/) | test(/markets::/) | test(/requests/) | test(/facility/) | test(/input_/) | test(/dealer/) | test(/lack::/) | test(/seed/) | test(/secured/) | test(/bill/) | test(/credit/) | test(/lien/) | test(/scenario/) | test(/opening/)'
+     Summary [ 285.039s] 611 tests run: 611 passed (2 slow), 1299 skipped
+```
+Full default suite, replay, golden, long runs: not run.
+
+### 6. Probe, fifth column (data/free seed 1, t26-86; probe deleted again)
+`1 test run: 1 passed`.
+
+| turn | c1 price: run 5 / 4 / 2 / 1 | c1 shelf (of it pledged): run 5 / 4 / 2 / 1 | run 5 lacks (units, cap) | c2 price / shelf, run 5 |
+|---|---|---|---|---|
+| 26 | 10 / 10 / 15 / 16 | 9 (0) / 150 (144) / 228 (205) / 110 (105) | (30, 9), (14, 8) | 3 / 2,019 |
+| 36 | 19 / 16 / 17 / 11 | 15 (0) / 90 (80) / 227 (205) / 105 (105) | (14, 16) | 3 / 2,066 |
+| 46 | 17 / 17 / 33 / 16 | 2 (0) / 81 (74) / 227 (205) / 105 (105) | (25, 18), (27, 18), (25, 8) | 3 / 2,193 |
+| 56 | 38 / 42 / 39 / 18 | 1 (0) / 76 (73) / 164 (0) / 9 | (22, 41), (21, 25), (24, 6) | 3 / 2,292 |
+| 66 | 64 / 31 / 43 / 22 | 1 (0) / 90 (73) / 16 (0) / 24 | (20, 62), (9, 43), (25, 8) | 3 / 2,452 |
+| 76 | 58 / 54 / 46 / 25 | 24 (0) / 73 (73) / 16 (0) / 5 | none | 3 / 2,307 |
+| 86 | 39 / 61 / 51 / 43 | 2 (0) / 73 (73) / 59 (0) / 1 | (10, 17), (22, 13) | 3 / 2,184 |
+
+(Run 3 is left out: it equals run 4.)
+
+| over t26-86 | run 5 | run 4 | run 2 | run 1 |
+|---|---|---|---|---|
+| weeks with a lack | 57 | 60 | 54 | 59 |
+| of them, price above every cap | 31 | 34 | 36 | 22 |
+| weeks facilities bought from the shelf / units | 16 / 396 | 18 / 468 | 12 / 419 | 25 / 657 |
+| output-change weeks: flour / malt / porridge | 14 / 6 / 10 | 16 / 5 / 10 | 13 / 4 / 12 | 23 / 5 / 11 |
+| weeks (whole run) with a bill open on the cell at the week's end | 7 | 69 | - | - |
+
+Reading:
+- The defect is gone on this cell: five bills were seen at a week's end (all Merchant 26), all closed, the last by t36, each
+  before its due week. No lot stays off sale; at the probed weeks nothing is pledged.
+- **The facilities did not get more grain: 396 units against 468, flour 14 weeks against 16.** The shelf is now nearly
+  empty (1-24 units), so in this run the cell is short of deliveries, not of released stock, while c2 still holds
+  about 2,200 units at price 3. The price still passes every cap in 31 of 57 weeks. I did not trace why merchants do
+  not bring more; it is the matter of Q1 and the trip rules, not of the bills.
+- One seed and one cell; the runs part before t26, so the columns show separate runs, not isolated effects.
+
+END OF CLOUD RUN 5

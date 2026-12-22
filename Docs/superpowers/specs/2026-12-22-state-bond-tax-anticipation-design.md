@@ -66,3 +66,14 @@ Lead's proposals for the open points (not decided):
 - A loan with interest is a contract like a bond: it is served in A5's order and counts in A3's service limit. A free loan has no date: it is repaid from the wallet's excess only, the lender may ask for it back, and it counts in no limit.
 - The weight of an NPC's voice follows the amount placed and the time it has stood (coin-weeks), so a short large loan does not outweigh a long steady one.
 - The rules of character (who gives freely, who lends, who refuses), the asking between higher and lower parties and the form of "opinion on policy" belong to the manor and patronage design, which is a draft; this section is carried there.
+
+### 8a. The privy purse **[User 12-23]**
+
+The user chose the privy-purse form, after the historical cases (the Ottoman inner and outer treasury, Joseon's royal purse beside the state's board of revenue, Rome's fiscus beside the aerarium).
+
+- The crown has a purse of its own beside the state's wallet. Into it go the mint's profit and what the state's own businesses earn.
+- The purse pays the court's costs and otherwise accumulates.
+- When the wallet is short, the royal house, by its character, gives freely or lends from the purse to the wallet (section 8). The royal house puts the state first.
+- **Until the rules of character exist (lead's proposal):** each week the purse gives the wallet, as a recorded free grant, what the wallet is short of its target, as far as the purse reaches.
+- Coins from metal and treasure sold stay plain wallet money (**[User 12-13d]**, unchanged; the user did not reopen it).
+- To check when the plan is built: whether new coins reach the economy through the metal's seller (then only the mint's profit is crown income) or enter the wallet whole; the purse must not hold back the money growth of the fixed rule.

@@ -328,3 +328,51 @@ fn a_reserved_pledged_unit_is_neither_on_offer_nor_collateral_for_a_forced_sale(
     let loaded = reload_with_same_titles(&market);
     assert_eq!(loaded, market, "the overlap survives a save");
 }
+
+/// The review's case: four units on offer of a lot with eight pledged and six reserved.
+#[test]
+fn a_held_purchase_of_reserved_pledged_units_goes_back_under_its_pledge() {
+    let mut market = MarketStore::new(1, 1, 1);
+    let owner = Account::Merchant(0);
+    let buyer = Account::Facility(0);
+    market.price[0] = 10;
+    assert!(market.consign_owned(0, owner, 10));
+    assert!(market.pledge(0, owner, 8, 1));
+    let order = market.quote_owned(0, buyer, 6);
+    market.lots.reserve_order(0, 0, 0, order);
+    let before = market.clone();
+    let fills = market.quote_owned(0, buyer, 4);
+    let liens = market.hold_owned(0, &fills).unwrap();
+    assert_eq!(market.pledged_units(1), 4);
+    assert!(market.can_restore(&[(0, fills[0])], &liens));
+    market.restore_held(0, &fills, &liens);
+    assert_eq!(market, before);
+}
+
+#[test]
+fn liens_go_back_only_on_the_bills_own_lots_within_their_units() {
+    let owner = Account::Merchant(0);
+    let custody = ShelfCustody {
+        contract: 1,
+        custodian: Account::Merchant(1),
+    };
+    let mut market = twice_pledged_lot();
+    let agency = (owner, 4, None, None);
+    assert!(market.consign_agency(0, agency, custody).is_some());
+    assert!(market.consign_owned(0, Account::Merchant(2), 4));
+    let bought = market.quote_owned(0, Account::Facility(0), 1);
+    let lots: Vec<u64> = market.titled_lots().map(|(_, l)| l.sequence).collect();
+    assert!(market.hold_owned(0, &bought).is_some());
+    for (lot, units, fits) in [(0, 3, true), (0, 4, false), (1, 1, false), (2, 1, false)] {
+        let lien = HeldLien {
+            bill: 1,
+            sequence: lots[lot],
+            units,
+        };
+        assert_eq!(
+            market.can_restore(&[(0, bought[0])], &[lien]),
+            fits,
+            "{lot}"
+        );
+    }
+}

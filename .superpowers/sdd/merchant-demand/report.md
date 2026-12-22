@@ -798,3 +798,39 @@ it only test code changed (that test and a clippy fix in `lien_tests.rs`); then
 `129 tests run: 129 passed`. The large filter was not run again. Full default suite, replay, golden, long runs: not run.
 
 END OF CLOUD RUN 6
+
+## Cloud run 8
+
+The Antigravity review of run 6 (`agy2-review.md`). All four findings are correct. For each, a test failed first for the
+stated reason and passes now.
+
+| Finding | Fix | Test that failed first |
+|---|---|---|
+| 1. A cancel after a purchase of units both reserved and pledged | `repledge` (`lots/pledges.rs`) bounds by the lot's units less what is pledged, and no longer by `free_units` | `lien_tests::a_purchase_of_reserved_and_pledged_stock_goes_back` (8 pledged, 6 reserved by the order system, 4 bought: preview, cancel, with and without save and load); `lots::tests::a_held_purchase_of_reserved_pledged_units_...` |
+| 2. The lender and guarantor could overflow | `funds_cover` (`receipts/validation.rs`) also checks the lender and guarantor of every bill with a held lien | `lien_tests::a_save_whose_lender_or_guarantor_has_no_room_is_refused` |
+| 3. `repledge` took an agency lot | It refuses one | `lots::tests::liens_go_back_only_on_the_bills_own_lots_within_their_units` |
+| 4. Unknown receipt versions were read | `read_book` accepts versions 2 and 3 only | `lien_tests::a_book_is_read_in_its_known_versions_only` |
+
+- Finding 2: every payee must have room for all open purchases together **plus** the faces of the guaranteed bills they
+  name. This is a little stricter than needed, so accounts that coincide are safe. It matters only within a few
+  coins of `i64::MAX`.
+- Finding 4: version 1 is refused too. It saved a deposit's bank as a nation, and the reader has taken that number as an
+  account code since version 2, so it was misread. No test or fixture in the filter below used version 1.
+
+**Rule, stated by a test:** when two open purchases hold liens of one bill and the first closes it, the second pays the
+owner in full (`a_purchase_that_settles_after_its_bill_closed_pays_the_owner`).
+
+Other tests added (they passed at once): cancel both purchases in either order; one purchase over two lots and two
+bills, cancelled and settled; an open escrow in a version 2 book (written without liens); the `can_restore` refusal, in
+the lot book and at load (`a_lien_on_a_lot_its_bill_cannot_hold_is_refused`).
+
+### Gates
+```
+cargo fmt --all --check                                                clean
+cargo clippy --workspace --all-features --all-targets -- -D warnings   clean (exit 0)
+large package filter of run 6, after the last code edit
+     Summary [ 271.167s] 723 tests run: 723 passed (2 slow), 1204 skipped
+```
+Full default suite, replay, golden, long runs: not run.
+
+END OF CLOUD RUN 8

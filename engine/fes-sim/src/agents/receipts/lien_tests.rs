@@ -1,11 +1,14 @@
 //! Open purchases of pledged units: what a cancel puts back and what the window's close pays.
 use super::*;
-use crate::agents::credit::issue_bill;
+use crate::agents::credit::{draw_bill, issue_bill, BillTerms};
 use crate::agents::credit_system::CreditSystem;
 use crate::agents::groups::KIND_GUILD;
-use crate::agents::{BillRoom, FacilityTable, GroupTable, PlayerState};
+use crate::agents::order_system::OrderSystem;
+use crate::agents::{BillRoom, FacilityTable, GroupTable, OrderTable, PlayerState, PrivateBanks};
+use crate::economy::markets::player_consign_room;
 use crate::economy::settlement::accrue_storage;
-use crate::economy::MarketStore;
+use crate::economy::{HouseholdCash, MarketStore};
+use crate::error::SimError;
 use crate::stats::TransferKind;
 use crate::world::NodeBanks;
 use crate::{PlayerCommand, Simulation, SimulationBuilder, System};
@@ -20,6 +23,7 @@ struct Pledged {
     cell: usize,
     facility: usize,
     guild: i32,
+    nation: usize,
     bill: u64,
 }
 
@@ -78,6 +82,7 @@ fn pledged((commission, storage): (i32, i32), units: i32, face: i64, recourse: b
         cell,
         facility,
         guild,
+        nation,
         bill,
     }
 }
@@ -98,10 +103,70 @@ impl Pledged {
         self.sim.apply_now(cancel, None).unwrap().result.unwrap();
     }
 
-    fn reload(&mut self) {
+    fn load(&self) -> Result<Simulation, SimError> {
         let services = &self.sim.context().services;
         let (db, map) = ((*services.database).clone(), (*services.map).clone());
-        self.sim = Simulation::load(db, map, &self.sim.save()).unwrap();
+        Simulation::load(db, map, &self.sim.save())
+    }
+
+    fn reload(&mut self) {
+        self.sim = self.load().unwrap();
+    }
+
+    fn assert_refused(&self, text: &str, name: &str) {
+        match self.load() {
+            Err(SimError::Invalid(found)) => assert_eq!(found, text, "{name}"),
+            Err(other) => panic!("{name}: {other}"),
+            Ok(_) => panic!("{name}: loaded"),
+        }
+    }
+
+    fn owner(&self) -> Account {
+        Account::Facility(self.facility as i32)
+    }
+
+    fn markets(&mut self) -> &mut MarketStore {
+        self.sim.context_mut().world.get_mut()
+    }
+
+    fn consign(&mut self, owner: Account, units: i32) {
+        let cell = self.cell;
+        assert!(self.markets().consign_owned(cell, owner, units));
+    }
+
+    /// Another bill of the facility from the guild, on what is free; it keeps no cash.
+    fn draw(&mut self, units: i32, face: i64, guarantor: i32) -> u64 {
+        let (cell, owner, lender) = (self.cell, self.owner(), Account::Group(self.guild));
+        let terms = BillTerms {
+            units,
+            face,
+            recourse: true,
+            guarantor,
+            payable_at: -1,
+        };
+        let ctx = self.sim.context_mut();
+        let bill = draw_bill(ctx, cell, owner, lender, terms).unwrap();
+        ctx.world.get_mut::<FacilityTable>().cash[self.facility] = 0;
+        bill
+    }
+
+    /// Households order `units` made here, and the order system reserves them on the shelf.
+    fn reserve(&mut self, units: i32) {
+        let (cell, ctx) = (self.cell, self.sim.context_mut());
+        let (node, turn) = (ctx.world.get::<PlayerState>().node, ctx.turn());
+        let purse = ctx.world.household_account_node(node) as usize;
+        ctx.world.get_mut::<HouseholdCash>().cash[purse] = 1_000;
+        let orders = ctx.world.get_mut::<OrderTable>();
+        orders.add(-1, node, cell as i32, units, turn, 0);
+        OrderSystem.execute(ctx).unwrap();
+        let ready = &ctx.world.get::<OrderTable>().ready_turn;
+        assert!(ready.last().is_some_and(|&turn| turn >= 0), "reserved");
+    }
+
+    fn liens(&mut self, receipt: ReceiptId) -> &mut Vec<HeldLien> {
+        let book = self.sim.context_mut().world.get_mut::<ReceiptBook>();
+        let receipt = book.receipts.get_mut(&receipt.0).unwrap();
+        &mut receipt.escrow.as_mut().unwrap().liens
     }
 
     fn close_window(&mut self) {
@@ -214,11 +279,148 @@ fn a_save_with_liens_no_purchase_explains_is_refused() {
         let mut s = pledged((0, 0), 7, 70, true);
         let id = s.hold(6);
         s.reload();
-        let book = s.sim.context_mut().world.get_mut::<ReceiptBook>();
-        let receipt = book.receipts.get_mut(&id.0).unwrap();
-        apply(&mut receipt.escrow.as_mut().unwrap().liens);
-        let services = &s.sim.context().services;
-        let (db, map) = ((*services.database).clone(), (*services.map).clone());
-        assert!(Simulation::load(db, map, &s.sim.save()).is_err(), "{name}");
+        apply(s.liens(id));
+        assert!(s.load().is_err(), "{name}");
     }
+}
+
+/// Eight of ten units are pledged and six reserved, so four on offer are all pledged ones.
+#[test]
+fn a_purchase_of_reserved_and_pledged_stock_goes_back() {
+    for reload in [false, true] {
+        let mut s = pledged((0, 0), 8, 80, true);
+        s.reserve(6);
+        let id = s.hold(4);
+        assert_eq!(s.pledged_units(), 4);
+        if reload {
+            s.reload();
+        }
+        let room = i32::MAX - 10;
+        let world = s.sim.world();
+        assert_eq!(player_consign_room(world, s.cell), room, "the preview");
+        s.cancel(id);
+        assert_eq!(s.pledged_units(), 8);
+        s.reload();
+        assert_eq!(s.pledged_units(), 8);
+    }
+}
+
+/// The rule: a bill claims nothing after it is paid, so the later purchase pays the owner alone.
+#[test]
+fn a_purchase_that_settles_after_its_bill_closed_pays_the_owner() {
+    let mut s = pledged((0, 0), 10, 40, true);
+    s.hold(5);
+    s.hold(5);
+    s.reload();
+    s.close_window();
+    assert_eq!((s.balance(), s.pledged_units()), (None, 0));
+    assert_eq!(s.owner_cash(), 200 - 40);
+    let paid: i64 = s.paid().iter().map(|leg| leg.0).sum();
+    assert_eq!(paid, 40);
+}
+
+#[test]
+fn cancelling_both_purchases_restores_the_whole_pledge() {
+    for order in [[0, 1], [1, 0]] {
+        let mut s = pledged((0, 0), 7, 70, true);
+        let held = [s.hold(5), s.hold(3)];
+        order.into_iter().for_each(|i| s.cancel(held[i]));
+        assert_eq!((s.pledged_units(), s.balance()), (7, Some(70)));
+        s.close_window();
+        assert_eq!(s.owner_cash(), 0);
+        s.reload();
+    }
+}
+
+/// Ten units of the first lot (eight for one bill, two for the other) and three of the second
+/// (two free, one for the other bill).
+#[test]
+fn one_purchase_over_two_lots_keeps_and_pays_the_liens_of_both() {
+    for cancel in [true, false] {
+        let mut s = pledged((0, 0), 8, 80, true);
+        let owner = s.owner();
+        s.consign(owner, 5);
+        let other = s.draw(5, 50, -1);
+        let id = s.hold(13);
+        assert_eq!(s.pledged_units(), 0);
+        assert_eq!(s.markets().pledged_units(other), 2);
+        s.reload();
+        if cancel {
+            s.cancel(id);
+            assert_eq!(s.pledged_units(), 8);
+            assert_eq!(s.markets().pledged_units(other), 5);
+        } else {
+            s.close_window();
+            assert!(s.sim.world().get::<BillRoom>().secured.is_empty());
+            assert_eq!(s.owner_cash(), 260 - 130);
+        }
+    }
+}
+
+const FUNDS: &str = "Invalid purchase escrow: the funds do not cover it.";
+
+/// The window's close also credits the lender, and the guarantor whose reserve a paid bill frees.
+#[test]
+fn a_save_whose_lender_or_guarantor_has_no_room_is_refused() {
+    let mut s = pledged((0, 0), 5, 50, true);
+    let nation = s.nation;
+    let trade = s.sim.world().get::<PrivateBanks>().trade[nation];
+    let set = |s: &mut Pledged, group: i32, coins: i64| {
+        let groups = s.sim.context_mut().world.get_mut::<GroupTable>();
+        groups.cash[group as usize] = coins;
+    };
+    set(&mut s, trade, 1_000);
+    s.draw(5, 60, trade);
+    s.hold(10);
+    let guild = s.guild;
+    // Two hundred coins of the purchase and the sixty set aside.
+    let most = i64::MAX - 200 - 60;
+    for (group, name) in [(guild, "the lender"), (trade, "the guarantor")] {
+        set(&mut s, group, most);
+        s.load().expect(name);
+        set(&mut s, group, i64::MAX);
+        s.assert_refused(FUNDS, name);
+        set(&mut s, group, most + 1);
+        s.assert_refused(FUNDS, name);
+        set(&mut s, group, most);
+        s.load().expect(name);
+        set(&mut s, group, 1_000);
+    }
+    set(&mut s, trade, most);
+    s.close_window();
+}
+
+#[test]
+fn a_lien_on_a_lot_its_bill_cannot_hold_is_refused() {
+    let mut s = pledged((0, 0), 7, 70, true);
+    let guild = Account::Group(s.guild);
+    s.consign(guild, 5);
+    let id = s.hold(12);
+    s.reload();
+    let liens = s.liens(id);
+    liens[0].sequence += 1;
+    liens[0].units = 1;
+    s.assert_refused("Invalid lots of an open purchase.", "another owner's lot");
+}
+
+#[test]
+fn a_book_is_read_in_its_known_versions_only() {
+    let mut s = pledged((0, 0), 7, 70, true);
+    s.hold(3); // the free units: no lien
+    let book = s.sim.world().get::<ReceiptBook>().clone();
+    let mut w = DotNetWriter::new(Vec::new());
+    book.write(&mut w);
+    let bytes = w.into_inner();
+    let read = |bytes: &[u8], version| {
+        let mut book = ReceiptBook::default();
+        book.read(&mut DotNetReader::new(bytes), version)
+            .map(|()| book)
+    };
+    assert_eq!(read(&bytes, 3).unwrap(), book);
+    assert!(read(&bytes, 4).is_err());
+    // Version 2 has no liens: their count stands before the status and the count of requests.
+    let count = bytes.len() - 9;
+    let old = [&bytes[..count], &bytes[count + 4..]].concat();
+    assert_eq!(read(&old, 2).unwrap(), book, "an open escrow of version 2");
+    assert!(read(&old, 1).is_err());
 }

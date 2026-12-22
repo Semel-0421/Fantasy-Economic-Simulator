@@ -2,6 +2,7 @@
 //! trust open purchases and receipt tags, so a save that breaks them is refused here.
 use super::{Escrow, ReceiptBook, ReceiptStatus, ReceiptTag, Side, TradeReceipt};
 use crate::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
+use crate::agents::credit::SecuredBill;
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::player::PlayerState;
 use crate::agents::private_banks::deposits::{custody_accounts, player_deposit_in};
@@ -14,7 +15,7 @@ use crate::error::SimError;
 use crate::stats::Account;
 use crate::turn_opening::{window_closed, window_open};
 use crate::world::{node_currency, NodeBanks, NodeTable};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Refuses a save whose open purchases could not settle or be cancelled, or whose receipt tags
 /// name no purchase of this input window.
@@ -139,7 +140,8 @@ fn same_fills(receipt: &TradeReceipt, Escrow { order, quote, .. }: &Escrow) -> b
 }
 
 /// `None` unless each bank can pay out what the open purchases reserved there, the purse owes
-/// nothing, and the purse and every payee have room for all of them together.
+/// nothing, and the purse, every payee and who stands behind a payee's bill have room for all of
+/// them together.
 fn funds_cover(ctx: &SimContext, book: &ReceiptBook) -> Option<()> {
     let world = &ctx.world;
     let mut total = 0i64;
@@ -156,6 +158,21 @@ fn funds_cover(ctx: &SimContext, book: &ReceiptBook) -> Option<()> {
         |(&account, &amount): (&Account, &i64)| amount <= player_deposit_in(world, account);
     reserved.iter().all(covered).then_some(())?;
     let markets = world.get::<MarketStore>();
+    let secured = world.try_get::<BillRoom>().map(|room| &room.secured);
+    let named: BTreeSet<u64> = book.held_liens().map(|lien| lien.bill).collect();
+    let bills = || {
+        let bills = secured.into_iter().flatten();
+        bills.filter(|bill| named.contains(&bill.id))
+    };
+    // A bill paid in full frees its face from the guarantor's reserve.
+    for bill in bills().filter(|bill| bill.guarantor >= 0) {
+        total = total.checked_add(bill.face)?;
+    }
+    let guarantor = |bill: &SecuredBill| (bill.guarantor >= 0).then_some(bill.guarantor);
+    let holders = bills().flat_map(|bill| [Some(bill.lender), guarantor(bill).map(Account::Group)]);
+    for account in holders.flatten() {
+        account.spendable(world)?.checked_add(total)?;
+    }
     for receipt in book.open() {
         let buyer = receipt.escrow.as_ref()?.order.buyer;
         (buyer.spendable(world)? >= 0).then_some(())?;

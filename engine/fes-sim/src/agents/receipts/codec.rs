@@ -355,6 +355,10 @@ pub(super) fn write_book(book: &ReceiptBook, w: &mut W) {
 }
 
 pub(super) fn read_book(r: &mut DotNetReader, version: i32) -> Result<ReceiptBook, IoError> {
+    // Version 1 names a deposit's bank by its nation.
+    if !(2..=3).contains(&version) {
+        return bad();
+    }
     let next = r.read_u64()?;
     let mut book = ReceiptBook {
         next,

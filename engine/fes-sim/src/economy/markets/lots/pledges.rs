@@ -292,7 +292,7 @@ impl LotBook {
     }
 
     /// Puts exactly a cancelled purchase's pledged units, back on their lots, under their
-    /// pledges again. A bill closed since then holds nothing.
+    /// pledges again, whatever orders reserve there. A bill closed since then holds nothing.
     pub(super) fn repledge(&mut self, liens: &[HeldLien]) -> Option<()> {
         for &HeldLien {
             bill,
@@ -304,7 +304,10 @@ impl LotBook {
                 continue;
             };
             let lot = self.lot(cell, sequence)?;
-            if lot.owner != self.pledges[&bill].owner || units > self.free_units(cell, &lot) {
+            if lot.owner != self.pledges[&bill].owner
+                || lot.agency.is_some()
+                || units > lot.units - self.pledged_in(cell, sequence)
+            {
                 return None;
             }
             let pledge = self.pledges.get_mut(&bill).unwrap();

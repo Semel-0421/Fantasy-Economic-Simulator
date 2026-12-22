@@ -98,3 +98,94 @@ fn a_memory_key_at_its_default_does_not_move_the_config_hash() {
         [948, 841, 794].map(fes_core::Fx::from_permille)
     );
 }
+
+mod labour {
+    use crate::stats::aggregate::Scope;
+    use crate::stats::office::{office_table, Period, Table};
+    use crate::stats::regional::{RegionalEvidence, RegionalPeriod, RegionalTotals};
+    use crate::stats::series::labour::{wage_rate, WageRate};
+    use crate::stats::visibility::EconomicActor;
+    use crate::world::NodeTable;
+    use fes_core::{Fx, WorldLevel};
+
+    fn employed(ctx: &crate::SimContext, scope: Scope, period: Period) -> Option<i128> {
+        let quarters = ctx.world.regional_evidence.quarters.iter();
+        let mut matching = quarters.filter(|p| Period::Quarter(p.year, p.quarter) == period);
+        Some(matching.next()?.by_scope[&scope].employed_sum_q16)
+    }
+
+    #[test]
+    fn the_wage_bill_is_the_employment_tables_wage_line() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for _ in 0..29 {
+            sim.step().unwrap();
+        }
+        let ctx = sim.context();
+        let nodes = ctx.services.get::<NodeTable>();
+        let first = nodes.level_start(WorldLevel::Nation);
+        let mut readers = vec![(EconomicActor::InternationalBank(0), Scope::World)];
+        for nation in 0..nodes.level_count(WorldLevel::Nation) {
+            readers.push((
+                EconomicActor::Government(nation),
+                Scope::Nation(first + nation),
+            ));
+        }
+        let mut paid = 0;
+        for (actor, scope) in readers {
+            for period in [Period::Quarter(1, 1), Period::Quarter(1, 2)] {
+                let table = office_table(ctx, actor, scope, period, Table::Employment).unwrap();
+                let line = table
+                    .rows
+                    .iter()
+                    .find(|(label, _)| label == "관측 임금 지급액(주화)")
+                    .map_or(0, |(_, values)| values[0]);
+                let rate = wage_rate(
+                    &ctx.world.stats_history,
+                    &ctx.world.regional_evidence,
+                    scope,
+                    period,
+                )
+                .unwrap();
+                assert_eq!(rate.wage_bill, line, "{scope:?} {period:?}");
+                assert_eq!(Some(rate.employed_q16), employed(ctx, scope, period));
+                assert!(rate.per_person_quarter().is_some());
+                paid += line;
+            }
+        }
+        assert!(paid > 0, "the fixture pays wages");
+    }
+
+    #[test]
+    fn no_rate_without_employment() {
+        let idle = WageRate {
+            wage_bill: 50,
+            employed_q16: 0,
+        };
+        assert_eq!(idle.per_person_quarter(), None);
+        let rate = WageRate {
+            wage_bill: 50,
+            employed_q16: 4 << 16,
+        };
+        assert_eq!(rate.per_person_quarter(), Some(Fx::from_ratio(25, 2)));
+        let huge = WageRate {
+            wage_bill: i128::from(i64::MAX),
+            employed_q16: 1,
+        };
+        assert_eq!(huge.per_person_quarter(), None);
+    }
+
+    #[test]
+    fn no_rate_for_a_period_the_evidence_does_not_hold() {
+        let history = crate::stats::aggregate::StatsHistory::default();
+        let mut regional = RegionalEvidence::default();
+        regional.quarters.push_back(RegionalPeriod {
+            year: 1,
+            quarter: 1,
+            weeks: 13,
+            by_scope: [(Scope::World, RegionalTotals::default())].into(),
+        });
+        // Employment alone is no wage rate: the flows of the quarter are missing.
+        assert!(wage_rate(&history, &regional, Scope::World, Period::Quarter(1, 1)).is_none());
+        assert!(wage_rate(&history, &regional, Scope::World, Period::Year(1)).is_none());
+    }
+}

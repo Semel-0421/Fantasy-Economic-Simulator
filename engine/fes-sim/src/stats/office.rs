@@ -53,6 +53,17 @@ impl Period {
     }
 }
 
+/// The kinds the office counts as compensation of labour.
+pub fn is_wage(kind: super::TransferKind) -> bool {
+    matches!(
+        kind,
+        super::TransferKind::Wage
+            | super::TransferKind::WeeklyWage
+            | super::TransferKind::Upkeep
+            | super::TransferKind::SurplusLevy
+    )
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CashTurnover {
     pub received: i128,
@@ -248,15 +259,7 @@ fn regional_table(
         let wage = |lanes: &BTreeMap<_, i64>| {
             lanes
                 .iter()
-                .filter(|((_, _, kind), _)| {
-                    matches!(
-                        kind,
-                        super::TransferKind::Wage
-                            | super::TransferKind::WeeklyWage
-                            | super::TransferKind::Upkeep
-                            | super::TransferKind::SurplusLevy
-                    )
-                })
+                .filter(|((_, _, kind), _)| is_wage(*kind))
                 .map(|(_, value)| i128::from(*value))
                 .sum()
         };

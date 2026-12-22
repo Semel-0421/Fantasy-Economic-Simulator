@@ -2,6 +2,7 @@
 //! outside the world hash, and read by no agent (the published figures are the way out).
 use crate::world::WorldState;
 
+pub mod labour;
 pub mod period;
 pub mod shares;
 pub use period::{PeriodRows, PeriodSeries};

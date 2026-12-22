@@ -19,6 +19,8 @@
 - Every number in the spec's tables is a placeholder config default, never a constant in code.
 - No recorded hash or recorded number is a gate (user, 2026-12-08 and 2026-12-22). Fixtures that change are listed in the report under `FOR THE CLOUD`, not re-recorded here.
 - Files stay under the repository's published size limits (refactoring standards); split a file rather than grow one past them.
+- Precondition (spec section 8): start only after the seed-founding fix and the merchant facility-demand fix have joined `claude/plan4a-impl`; branch from that head.
+- From Task 1 on, `data/free` and `data/fullscale` carry a tile file, and from Task 4 on their worlds have trails. Existing tests on those data sets that pin a route count, a hash or a merchant outcome may fail: fix a test that pins a route count or a data or config hash in the task that breaks it when it is in the files you run; list every other expected failure under `FOR THE CLOUD` with the reason. Never loosen a test of a rule.
 - Each task ends with a report section in `.superpowers/sdd/hex-trails/report.md`: what changed, tests with output, own decisions with why, what is not checked.
 
 ## Review Focus
@@ -40,7 +42,7 @@
 **Interfaces:**
 - Produces: `map_tiles.csv`. First line `# cols=<n> rows=<n> wrap=1 seed=free-1`. Then a header `q,r,terrain,river,node` and one row per tile of the grid, sorted by `r` then `q`. `terrain` is one of `plains, pasture, forest, hills, mountain, coast, water`; `river` is `1` or empty; `node` is a key of `map_nodes.csv` or empty.
 
-- [ ] **Step 1:** Write `export_tiles.mjs`: it reads `map_nodes.csv` and `map_routes.csv` of a data folder given as argument, builds the generator's input in the engine's node order (the order of rows in `map_nodes.csv`), runs the existing generator (`web/src/map/hex_layout.ts`, entry `layoutOnce` or the exported layout function; the same code is in `Tools/v44/native/mapgen/` on `origin/codex/v44-m2-cloud`) with seed `free-1`, and writes the file above. The road flag is not written. Use the repository's existing way to run TypeScript (check `web/package.json`); add no dependency.
+- [ ] **Step 1:** Write `export_tiles.mjs`: it reads `map_nodes.csv` and `map_routes.csv` of a data folder given as argument, builds the generator's input with nodes in the engine's node order (`engine/fes-sim/src/world/nodes.rs:260-264`: level, then parent index, then key; not the CSV row order), runs the existing generator through its exported entry `layoutHexMap` (`web/src/map/hex_layout.ts`; the same code is in `Tools/v44/native/mapgen/` on `origin/codex/v44-m2-cloud`) with seed `free-1`, and writes the file above. The road flag is not written. The generator is TypeScript with extensionless imports and `layout.ts` imports `../i18n`, so plain Node cannot run it: run `npm ci` in `web/` and bundle the entry with the esbuild that Vite already brings (stub the i18n import if the bundle needs it). Add no dependency to `web/package.json`. Node ids are written nowhere in the file (keys only), so the order matters only for what the generator places where.
 - [ ] **Step 2:** Run it for `data/free` and `data/fullscale`. Run it twice for each and compare: the two outputs must be byte-equal.
 - [ ] **Step 3:** Size report in the report file, for both maps: grid size, land tiles, tiles per terrain, places with a tile, and (by a throwaway script, hex distance only) the distance from each village to its city and to its nearest other place: least, median, most.
 - [ ] **Step 4:** Commit the tool, the README (how to run, when to rerun) and the two files.
@@ -51,13 +53,13 @@ If the generator cannot be run outside the client, stop with `BLOCKED` and what 
 
 **Files:**
 - Create: `engine/fes-data/src/tiles.rs`
-- Modify: `engine/fes-data/src/map.rs` (`MapDef`), `engine/fes-data/src/lib.rs`, `engine/fes-data/src/database.rs` (file name constant beside the others)
+- Modify: `engine/fes-data/src/map.rs` (`MapDef`), `engine/fes-data/src/lib.rs`
 - Test: `engine/fes-data/tests/tiles.rs`
 
 **Interfaces:**
 - Produces:
   ```rust
-  pub const MAP_TILES_FILE: &str = "map_tiles.csv";
+  pub const MAP_TILES_FILE: &str = "map_tiles.csv"; // in tiles.rs; presence is asked with `DataSource::exists` (source.rs:8)
   #[repr(u8)] pub enum TileTerrain { Plains = 0, Pasture = 1, Forest = 2, Hills = 3, Mountain = 4, Coast = 5, Water = 6 }
   pub struct TileMap {
       pub cols: i32, pub rows: i32, pub wrap: bool,
@@ -108,7 +110,7 @@ If the generator cannot be run outside the client, stop with `BLOCKED` and what 
 - [ ] **Step 1: Failing tests:** `defaults_match_the_spec` (the values above); `keys_override_defaults`; one refusal per range check; `trail_danger_is_above_every_other_terrain` on the defaults; `map_routes_refuses_trail_as_a_terrain` (a `map_routes.csv` row with terrain `Trail` gives `DataError::Format`).
 - [ ] **Step 2:** Run `cargo nextest run -p fes-data --all-features --test config_trail -j 4`; expect failure.
 - [ ] **Step 3:** Implement. `cargo check --workspace --all-features --tests` must be clean: every `match` on `RouteTerrain` and every `[_; 4]` terrain array in the workspace is found by the compiler or by `grep -rn "terrain_danger\|terrain_extra_turns\|terrain_cost_multiplier\|RouteTerrain::" engine`; list each site in the report with what it now does for Trail. `is_water` stays false for Trail.
-- [ ] **Step 4:** Run the test file and the existing `-p fes-data --test config`; expect pass (the fixture updated).
+- [ ] **Step 4:** Run the test file and the existing `-p fes-data --test config`. The new keys change the config hash and the effective values, so `hash_matches_csharp` and the `effective_values` / `missing_key` tests (`tests/config.rs:35-70`) and `config/parity.rs` are touched: C# parity is no longer a goal (golden hashes paused), so update the recorded fixture values for the new keys and say so in the report; do not delete a test. The data hashes of `database.rs:88` and `:299` change too: list the tests that pin them.
 - [ ] **Step 5:** Commit.
 
 ### Task 3: Computing trails
@@ -123,11 +125,11 @@ If the generator cannot be run outside the client, stop with `BLOCKED` and what 
   ```rust
   pub struct Trail { pub a: i32, pub b: i32, pub travel_turns: i32, pub cost_per_unit: i32, pub tiles: Vec<u32> } // a < b, tiles from a's tile to b's tile
   /// `direct` answers "is there a route of the map data between these two nodes, either way".
-  /// `cheapest_road_charge_per_turn` is over routes of terrain Road in the map data, as loaded; None when there is none.
+  /// `cheapest_road` is the Road-terrain route of the map data with the lowest cost per turn, as `(cost_per_unit, travel_turns)`; None when there is none.
   pub fn compute_trails(tiles: &TileMap, nodes: &NodeTable, config: &SimulationConfig,
-      direct: &dyn Fn(i32, i32) -> bool, cheapest_road_charge_per_turn: Option<i32>) -> Vec<Trail>; // sorted by (a, b)
+      direct: &dyn Fn(i32, i32) -> bool, cheapest_road: Option<(i32, i32)>) -> Vec<Trail>; // sorted by (a, b)
   ```
-- Rules, all from spec 5.2 to 5.4: step cost = mean of the two tiles (work in doubled units); river time added to the tile's value first; order (time, charge, lower node index); land of a place by one multi-source search; neighbours = places whose land touches; path = true cheapest between the two node tiles over passable tiles (it may cross a third place's land); then the limits in the spec's order: no direct route, same continent, `max_turns`, each end's `max_per_place` cheapest by (turns, charge, other node index) and both ends must list it. `travel_turns = max(1, ceil(time / 1000))`. `cost_per_unit = max(ceil(charge), ceil(floor_permille * cheapest_road_charge_per_turn * turns / 1000))`; with no Road route the floor is 0.
+- Rules, all from spec 5.2 to 5.4: step cost = mean of the two tiles (work in doubled units); river time added to the tile's value first; order (time, charge, lower node index); land of a place by one multi-source search; neighbours = places whose land touches; path = true cheapest between the two node tiles over passable tiles (it may cross a third place's land); then the limits in the spec's order: no direct route, same continent, `max_turns`, each end's `max_per_place` cheapest by (turns, charge, other node index) and both ends must list it. `travel_turns = max(1, ceil(time / 1000))`. `cost_per_unit = max(ceil(charge), ceil(floor_permille * road_cost * turns / (1000 * road_turns)))`, one division, rounded up once in i64; with no Road route the floor is 0.
 
 - [ ] **Step 1: Failing tests** in `trails/tests.rs` on hand-built tile maps (a helper `grid(rows: &[&str])` where a letter is a terrain and digits mark places):
   - `two_villages_on_plains_three_tiles_apart`: three steps of 250 = time 750, so turns 1; charge 3 (above the floor of 2, so 3); `tiles.len() == 4`.
@@ -138,6 +140,7 @@ If the generator cannot be run outside the client, stop with `BLOCKED` and what 
   - `region_nodes_are_not_trail_ends`.
   - `the_floor_makes_a_trail_dearer_than_the_cheapest_road` with the spec's numbers: road charge 1 a turn, floor 1500: one turn -> at least 2, two turns -> at least 3.
   - Review Focus 2: `the_path_may_cross_a_third_places_tile`.
+  - `the_land_of_a_place_is_connected` (also in the property set below).
   - Property tests, 200 random maps of at most 8 x 6 tiles from the engine's seeded RNG: `a_trail_equals_the_brute_force_cheapest_path` (plain Dijkstra per pair as the oracle); `trails_are_the_same_on_a_second_run`; `no_place_exceeds_the_cap`; `every_tile_of_a_path_is_passable_and_adjacent_to_the_next`.
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim --lib --all-features -j 4 -E 'test(/world::trails::/)'`; expect failure.
 - [ ] **Step 3:** Implement `compute_trails`.
@@ -160,7 +163,7 @@ If the generator cannot be run outside the client, stop with `BLOCKED` and what 
   ```
   The routes of the map data keep their ids; trail routes follow in the order of `compute_trails`, each as two directed routes, terrain `Trail`, `base_fee` 0, with the Trail entries of the terrain arrays applied like any terrain.
 
-- [ ] **Step 1: Failing tests** on a sample built from `data/free` plus a small tile file, and on `data/free` itself:
+- [ ] **Step 1: Failing tests** on a small in-memory map (a handful of cities and villages with a tile for each, built by a test helper `tests/common/trails.rs`), and on `data/free` itself:
   - `data_routes_keep_their_ids_and_trails_follow`.
   - `both_directions_exist_with_equal_turns_and_charge`.
   - `a_data_set_without_tiles_has_no_trail_and_the_old_route_count`.
@@ -183,8 +186,9 @@ If the generator cannot be run outside the client, stop with `BLOCKED` and what 
 **Interfaces:**
 - Consumes: `RouteTable::is_trail`.
 - Produces: no new public type. One helper where it removes repetition: `pub fn arrival_levies_apply(routes: &RouteTable, route: usize) -> bool` (false for a trail), used by every tariff site.
+- Decided here: `trade_license_needed`, `cargo_may_leave(ctx, from, to)` and `may_go` keep their signatures and find the route with `find_route` (there is one route per ordered pair, since a trail never doubles a road). Only the trade licence between nations changes (`may_go`, `cargo_may_leave`); the `license_row` uses in `job.rs:816`, `flow_job.rs:787` and `flow_requests.rs:273` are the goods licence and stay as they are. Insurance on a trail: the `Travel` command is refused in its validation with `RejectCode::Other` and the text "No insurance on a trail."; the preview `quote` shows an insurance premium of 0. Merchants: `buy_protection` (`merchants/job_trip.rs:259`) gets the route and buys no insurance on a trail.
 
-- [ ] **Step 1: Inventory first.** `grep -rn "tolls.tariff\|\.tariff\[\|specialty_surcharge\|license_row\|trade_license_needed\|insurance" engine/fes-sim/src --include=*.rs`. For each hit write one line in the report: charges or checks per route (changed here), or not tied to a route (unchanged, with why). A site that prices a journey over several routes applies the rule per route of arrival (spec 5.5, last paragraph). If a site cannot know the route of arrival, stop with `BLOCKED` and the site.
+- [ ] **Step 1: Inventory first.** `grep -rn "tolls.tariff\|\.tariff\[\|toll_rate\|specialty_surcharge\|license_row\|trade_license_needed\|insurance\|buy_protection" engine/fes-sim/src --include=*.rs`. Known tariff sites beyond the Files list: `merchants/flow_job/imports.rs:63`, `merchants/aggregate/carriage.rs:423`, `job_requests.rs:255`, `job_search.rs:424` and `:693`, `job_beyond.rs:235` (its memo is per node: the value must be taken per route of arrival and the memo key extended), `job_carry.rs:72`, `job_facility.rs:197`, `job_freight/payments.rs:222`. `world/extras.rs` and `merchants/system.rs` only hold the rates. For each hit write one line in the report: charges or checks per route (changed here), or not tied to a route (unchanged, with why). A site that prices a journey over several routes applies the rule per route of arrival (spec 5.5, last paragraph). If a site cannot know the route of arrival, stop with `BLOCKED` and the site.
 - [ ] **Step 2: Failing tests:**
   - `player_pays_no_tariff_by_trail_and_pays_it_by_road`: same cargo, same destination node reached by a trail and by a road in two samples; `TripQuote.toll == 0` on the trail, `> 0` on the road.
   - `no_specialty_surcharge_by_trail`.
@@ -192,11 +196,13 @@ If the generator cannot be run outside the client, stop with `BLOCKED` and what 
   - `insurance_on_a_trail_is_refused`: the `Travel` command with insurance on a trail is rejected with a `RejectCode` and nothing moves; guards are accepted.
   - `trail_danger_is_the_highest`: the encounter chance of the same cargo is higher on a trail than on a mountain route to the same region.
   - `merchant_without_a_licence_crosses_a_border_by_trail_only` (`may_go`), and `a_merchant_out_of_range_still_may_not_go` (the `in_range` part is unchanged).
-  - `merchant_trip_charges_carry_no_tariff_on_a_trail`.
+  - `merchant_trip_charges_carry_no_tariff_on_a_trail`; `a_merchant_buys_no_insurance_on_a_trail`.
+  - One test each that a trail arrival carries no tariff in flow trade (`flow_job/imports.rs`), in a request delivery (`job_requests.rs`) and in a carriage quote (`aggregate/carriage.rs`).
+  - `a_trail_is_not_water`: no passage fare, no ship needed, no port needed at either end.
   - Review Focus 4: `tariff_is_skipped_on_the_trail_leg_only` (trail then road, two arrivals).
   - Review Focus 5: `a_trail_trip_survives_save_and_load` (same arrival turn, same coins).
   - Conservation: over ten weeks on a sample where merchants use a trail, total coins and total goods (with production and consumption accounted as the existing conservation tests do) are unchanged by the trips.
-  - Property: on random cargos, `toll` by a trail is 0 and every other charge equals the same trip's charge computed with the levy helper returning true, less the levies.
+  - Property: on random cargos, `toll` by a trail is 0, and fee and guards equal those of the same trip on a twin sample whose route has the same turns and charge with terrain Road and the Trail danger.
 - [ ] **Step 3:** Run `cargo nextest run -p fes-sim --test integration --all-features -j 4 -E 'test(/trails_back_way::/)'`; expect failure.
 - [ ] **Step 4:** Implement at the sites of the inventory.
 - [ ] **Step 5:** Run again; expect pass. Commit.
@@ -208,7 +214,7 @@ If the generator cannot be run outside the client, stop with `BLOCKED` and what 
 - Test: `engine/fes-sim/tests/trails_consumers.rs` (add to `tests/main.rs`)
 
 **Interfaces:**
-- Produces in the map view, per route: `trail: bool`, and for a trail `tiles: Vec<[i32; 2]>` (axial `q, r` along the path). Plus one view of the tile grid for the client: `cols`, `rows`, `wrap`, and per tile `terrain`, `river`, `node` (index or -1). The Tauri and web type lists that mirror engine views are updated where they exist in this branch.
+- Produces in the map view, per route: `trail: bool`, and for a trail `tiles: Vec<[i32; 2]>` (axial `q, r` along the path). Plus one view of the tile grid for the client: `cols`, `rows`, `wrap`, and per tile `terrain`, `river`, `node` (index or -1). `MapRouteView` is `Copy` today (`views.rs:498`): drop `Copy` and fix its users. Update `web/src/sim/schema.ts:379` and the four-entry `TERRAIN_NAMES` there. `views.rs` and `world/mod.rs` are near 700 lines: put new view code in a new file `views/trails.rs`.
 
 - [ ] **Step 1:** Go through the spec's section 7 list one consumer at a time. For each: read the code, write in the report "works unchanged", "skips trails" or "changed", with file and line and the reason. A consumer that must change and is not in Tasks 4 and 5 is changed here with one test.
 - [ ] **Step 2: Failing tests:** `a_merchant_carries_goods_over_a_trail` (two villages of different cities, a price gap larger than the trail's charge, no road between them: goods arrive within the trail's turns); `the_request_board_sees_a_neighbour_over_a_trail` (within `request.reach_turns`); `ways_home_use_trails` (accepted behaviour, pinned so a change is seen); `the_map_view_lists_trails_with_their_tiles`; `the_tile_view_matches_the_file`.

@@ -3,9 +3,10 @@
 //! The formulas are in `fiscal_math`.
 use super::fiscal_math::{expected_receipts, first_estimate, FIRST_ESTIMATE_WEEKS};
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
-use crate::agents::BankState;
+use crate::agents::{BankState, BondTable};
 use crate::clock::SimClock;
 use crate::context::SimContext;
+use crate::error::SimError;
 use crate::stats::{Account, TransferKind};
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -451,4 +452,25 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
             fiscal.receipts_year[n] = 0;
         }
     }
+}
+
+/// At load: a state row's overdue principal is a part of its face, and a company row has none.
+pub(crate) fn validate(world: &WorldState) -> Result<(), SimError> {
+    let Some(bonds) = world.try_get::<BondTable>() else {
+        return Ok(());
+    };
+    for r in 0..bonds.count() {
+        let (face, overdue) = (bonds.face[r], bonds.overdue[r]);
+        let sound = if bonds.issuer[r] < 0 {
+            0 <= overdue && overdue <= face
+        } else {
+            overdue == 0
+        };
+        if !sound {
+            return Err(SimError::Invalid(format!(
+                "Bond row {r} has overdue principal {overdue} on a face of {face}."
+            )));
+        }
+    }
+    Ok(())
 }

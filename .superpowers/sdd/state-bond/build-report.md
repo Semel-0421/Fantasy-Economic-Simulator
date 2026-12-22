@@ -67,3 +67,18 @@ Departures:
 False statements of the plan:
 - Task 4, test 6 assumes that a nation with room and a short town sells in a pass of the credit system at turn 0. It does not in the sample: company bonds are sold earlier in the same pass and take the whole weekly offer of the nation's funds (`agents/credit_system.rs`, the company sale runs before `sell_state_bonds`), so `raise` returns 0.
 - Task 4, test 7 says the rows are "pushed"; `BondTable::add` (`agents/bond_desk.rs:315`) merges onto the holder's last row, and `push_holding` was private.
+
+## Task 5a: overdue principal in the bond table
+
+Built: `BondTable::overdue`, `agents.bonds` version 2 read only as version 2 (the macro `native_table!` gained the optional line `only_this_version true,`); `BondTable::move_holding`; `raise` for new issues only, `resell` and `raise_as` with the seller's row; `SellBond` and `sell_holdings` pass the row; `state_arrears`; `state_service_due` on `face − overdue`; `fiscal::validate` in the load.
+
+Tests: `cargo nextest run -p fes-sim --all-features -E 'test(/^(fiscal_state|systems_credit|credibility_state|player_commands_b|private_banks\w*|save_load_run|old_save)::/) | test(/bond_desk|write_guard/)'` → 224 tests run: 223 passed, 1 failed (the new resale test, for its own set-up); after the repair `fiscal_state`, `old_save` and the write guard pass.
+
+Repairs of the table: the two helpers that push bond rows column by column, the inline `issue_index…` seed, the two direct callers of `resell`, and the new case `old_save::a_bond_section_before_overdue_principal_is_refused`.
+
+Departures:
+- The red run was watched as a compile failure only (no field `overdue`, no `state_arrears`).
+- The second half of the plan's `overdue_moves_with_the_face_sold` is a test of its own, `a_forced_sale_takes_each_rows_own_face`: it needs the bank kit and nation 1. It drives `sell_for_liquidity`, the public caller of `sell_holdings`.
+- The resale test sells 900 as 300 and 600 to three buyers with equal offers. The desk rounds each share down, so a last coin can never be sold to three equal buyers (old behaviour of `share` in `bond_desk.rs`); the plan's 1,000 cannot be sold in full.
+- The resale test rebuilds `BondOffers` and calls `SellBond::prepare` before each command: the week's offers are a cache by turn, and the test funds its buyers after the world was built.
+- `resell` caps the amount at the face of the row it is given.

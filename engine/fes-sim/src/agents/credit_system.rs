@@ -57,6 +57,17 @@ pub fn state_debt(world: &WorldState, nation: i32) -> i64 {
         .sum()
 }
 
+/// What a nation owes and has not paid: the unpaid interest and the overdue principal of its
+/// state rows.
+pub fn state_arrears(world: &WorldState, nation: i32) -> i64 {
+    let state = !nation;
+    let bonds = world.get::<BondTable>();
+    (0..bonds.count())
+        .filter(|&r| bonds.issuer[r] == state)
+        .map(|r| bonds.interest[r] + bonds.overdue[r])
+        .sum()
+}
+
 /// Whether state bonds are sold at all: `credit.state_debt_permille` is the switch, no limit
 /// (package C1b, SC6).
 pub fn state_bonds_on(config: &SimulationConfig) -> bool {
@@ -90,10 +101,10 @@ impl<'a> StateSchedule<'a> {
         };
         let bonds = world.get::<BondTable>();
         for r in (0..bonds.count()).filter(|&r| bonds.issuer[r] == issuer) {
-            let service = schedule.year(bonds.face[r]);
-            schedule
-                .rows
-                .push((bonds.holder[r], bonds.face[r], service));
+            // Overdue principal is in the arrears, not in the schedule as well.
+            let face = bonds.face[r] - bonds.overdue[r];
+            let service = schedule.year(face);
+            schedule.rows.push((bonds.holder[r], face, service));
             schedule.total = schedule.total.saturating_add(service);
         }
         schedule

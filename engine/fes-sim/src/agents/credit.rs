@@ -35,14 +35,18 @@ native_table! {
 }
 
 native_table! {
-    /// Bonds by issuer and holder (C# `BondTable`, `agents.bonds`, version 1).
-    BondTable, "agents.bonds", 1,
+    /// Bonds by issuer and holder (C# `BondTable`, `agents.bonds`). Version 2 (package C1b):
+    /// `overdue`, and no older version is read.
+    BondTable, "agents.bonds", 2,
+    only_this_version true,
     {
         issuer: i32,
         holder: i32,
         face: i64,
         interest: i64,
         behind_weeks: i32,
+        /// Principal that fell due and was not paid; a part of `face` (state rows only).
+        overdue: i64,
     }
 }
 

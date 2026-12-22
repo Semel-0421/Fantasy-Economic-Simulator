@@ -1,7 +1,7 @@
 //! The player's bond trades (C# `BondCommands.cs`, DEC-102).
 use super::support::{branch, fail, local_coins, local_continent};
 use crate::agents::asset_prices::facility_value;
-use crate::agents::bond_desk::{company_room, offers_of, raise, resale_offered};
+use crate::agents::bond_desk::{company_room, offers_of, resale_offered, resell};
 use crate::agents::credit::{BondOffers, BondTable, CreditStats};
 use crate::agents::credit_system::{state_room, state_service_fits};
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
@@ -236,21 +236,23 @@ impl Command for SellBond {
         let nation = nation_of(ctx, self.issuer);
         let turn = ctx.turn();
         let payee = Account::Player(local_continent(ctx) as i32);
-        let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
-        let sold = raise(
-            &mut ctx.world,
-            &mut offers,
-            &ctx.services.database.config,
-            turn,
+        let row = bond_row(
+            ctx.world.get::<BondTable>(),
             self.issuer,
-            nation,
-            (payee, self.amount),
+            BOND_PLAYER_HOLDER,
         );
+        let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
+        let sold = row.map_or(0, |from| {
+            resell(
+                &mut ctx.world,
+                &mut offers,
+                &ctx.services.database.config,
+                (turn, self.issuer, nation),
+                (payee, self.amount),
+                from,
+            )
+        });
         *ctx.services.get_mut::<BondOffers>() = offers;
-        let bonds = ctx.world.get_mut::<BondTable>();
-        if let Some(r) = bond_row(bonds, self.issuer, BOND_PLAYER_HOLDER) {
-            bonds.face[r] -= sold;
-        }
         ctx.events.publish(BondTraded {
             issuer: self.issuer,
             face: -sold,

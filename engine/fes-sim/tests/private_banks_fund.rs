@@ -188,7 +188,15 @@ fn a_selling_fund_buys_none_of_its_own_bonds() {
         let all = resale_offered(&mut offers, w, c, at.0, at.2, issuer);
         let (own, rival_offer) = (offers.funds[seller], offers.funds[rival]);
         let payment = (Account::BankFund(postal), all - own);
-        (resell(w, &mut offers, c, at, payment), own, rival_offer)
+        let bonds = w.get::<BondTable>();
+        let from = (0..bonds.count())
+            .rposition(|r| bonds.holder[r] == fund_holder(postal) && bonds.issuer[r] == issuer)
+            .expect("the postal fund's row");
+        (
+            resell(w, &mut offers, c, at, payment, from),
+            own,
+            rival_offer,
+        )
     });
     assert_eq!(own, 1000);
     assert_eq!(offered_to_rival, 1000);
@@ -199,7 +207,7 @@ fn a_selling_fund_buys_none_of_its_own_bonds() {
         .filter(|&r| bonds.holder[r] == fund_holder(postal) && bonds.issuer[r] == issuer)
         .map(|r| bonds.face[r])
         .sum::<i64>();
-    assert_eq!(own_rows, 5000, "no bond bought back by the seller");
+    assert_eq!(own_rows, 5000 - sold, "no bond bought back by the seller");
 }
 
 #[test]

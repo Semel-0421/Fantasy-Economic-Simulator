@@ -95,6 +95,34 @@ fn a_private_banks_section_before_the_dividend_total_is_refused() {
     }
 }
 
+/// `agents.bonds` version 1 has no overdue principal (package C1b): refused, not filled with 0.
+#[test]
+fn a_bond_section_before_overdue_principal_is_refused() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let section = sections
+        .iter_mut()
+        .find(|s| s.key == "agents.bonds")
+        .expect("the section");
+    assert_eq!(section.version, 2, "bond rows carry overdue principal");
+    section.version = 1;
+    match Simulation::load(db, map, &write_save(&header, &sections)) {
+        Err(SimError::Invalid(message)) => {
+            assert!(
+                message.contains("agents.bonds section version 1"),
+                "{message}"
+            );
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("a version-1 bond section loaded with the new layout"),
+    }
+}
+
 #[test]
 fn a_statistics_section_from_before_the_outside_equity_line_is_refused() {
     let (db, map) = definitions();

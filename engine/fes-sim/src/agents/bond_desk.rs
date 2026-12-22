@@ -330,7 +330,40 @@ impl BondTable {
         self.face.push(face);
         self.interest.push(0);
         self.behind_weeks.push(0);
+        self.overdue.push(0);
         r
+    }
+
+    /// Moves `face` of row `from` (at most what it holds) to `buyer`: onto its last row of the
+    /// issuer, or a new one. The overdue principal goes along in proportion, rounded up; unpaid
+    /// interest stays with the seller.
+    pub(crate) fn move_holding(
+        &mut self,
+        from: usize,
+        buyer: i32,
+        face: i64,
+        rows: &mut BTreeMap<i32, usize>,
+    ) {
+        let held = self.face[from];
+        let face = face.clamp(0, held.max(0));
+        if face == 0 {
+            return;
+        }
+        let part = i128::from(self.overdue[from]) * i128::from(face);
+        let overdue = ((part + i128::from(held) - 1) / i128::from(held)) as i64;
+        self.face[from] -= face;
+        self.overdue[from] -= overdue;
+        let issuer = self.issuer[from];
+        let to = match rows.get(&buyer) {
+            Some(&r) => r,
+            None => {
+                let r = self.push_holding(issuer, buyer, 0);
+                rows.insert(buyer, r);
+                r
+            }
+        };
+        self.face[to] += face;
+        self.overdue[to] += overdue;
     }
 
     fn issue_rows(&self, issuer: i32) -> BTreeMap<i32, usize> {
@@ -430,9 +463,9 @@ fn group_subscribers(world: &WorldState, nation: i32, issuer: i32, issue: bool) 
         .collect()
 }
 
-/// C# `BondDesk.Raise`: sells up to `amount` of bonds, in proportion to what holders offer.
-/// Returns the coins transferred to the payee. The player's payee resells a holding to the
-/// households and groups; any other is a new issue, taken by the funds, groups and banks.
+/// C# `BondDesk.Raise`: sells up to `amount` of new bonds, in proportion to what holders offer.
+/// Returns the coins transferred to the payee. A new issue is taken by the funds, groups and
+/// banks; a holding is resold by `resell`.
 pub fn raise(
     world: &mut WorldState,
     offers: &mut BondOffers,
@@ -442,26 +475,23 @@ pub fn raise(
     nation: i32,
     payment: (Account, i64),
 ) -> i64 {
-    let resale = matches!(payment.0, Account::Player(_));
-    raise_as(
-        world,
-        offers,
-        config,
-        (turn, issuer, nation),
-        payment,
-        resale,
-    )
+    raise_as(world, offers, config, (turn, issuer, nation), payment, None)
 }
 
-/// Resells `amount` of `issuer`'s bonds held by the payee, by the player's path (rule I2a).
+/// Resells `amount` of `issuer`'s bonds out of the payee's row `from`, by the player's path
+/// (rule I2a). The row loses what was sold, with its part of the overdue principal.
 pub fn resell(
     world: &mut WorldState,
     offers: &mut BondOffers,
     config: &SimulationConfig,
     (turn, issuer, nation): (i32, i32, i32),
     payment: (Account, i64),
+    from: usize,
 ) -> i64 {
-    raise_as(world, offers, config, (turn, issuer, nation), payment, true)
+    let held = world.get::<BondTable>().face[from];
+    let payment = (payment.0, payment.1.min(held));
+    let at = (turn, issuer, nation);
+    raise_as(world, offers, config, at, payment, Some(from))
 }
 
 /// Who would take how much of a sale of `amount`, in the order they pay: the postal bank first
@@ -549,8 +579,9 @@ fn raise_as(
     config: &SimulationConfig,
     (turn, issuer, nation): (i32, i32, i32),
     (payee, amount): (Account, i64),
-    resale: bool,
+    from: Option<usize>,
 ) -> i64 {
+    let resale = from.is_some();
     let kind = if resale {
         TransferKind::Transfer
     } else {
@@ -575,9 +606,11 @@ fn raise_as(
         if part <= 0 {
             continue;
         }
-        world
-            .get_mut::<BondTable>()
-            .add_issued(issuer, buyer.bond_holder(), part, &mut rows);
+        let (bonds, holder) = (world.get_mut::<BondTable>(), buyer.bond_holder());
+        match from {
+            Some(from) => bonds.move_holding(from, holder, part, &mut rows),
+            None => bonds.add_issued(issuer, holder, part, &mut rows),
+        }
         raised += part;
     }
     if kind == TransferKind::BondIssue {
@@ -778,13 +811,17 @@ mod tests {
             },
         );
         assert_eq!(resale_offered(&mut offers, world, config, 0, nation, 0), 50);
+        let bonds = world.get_mut::<BondTable>();
+        bonds.add(0, group_holder(0), 100);
+        let from = bonds.count() - 1;
         assert_eq!(
             resell(
                 world,
                 &mut offers,
                 config,
                 (0, 0, nation),
-                (Account::Group(0), 50)
+                (Account::Group(0), 50),
+                from
             ),
             50
         );
@@ -814,6 +851,7 @@ mod tests {
             seed.face.push(10);
             seed.interest.push(2);
             seed.behind_weeks.push(1);
+            seed.overdue.push(0);
         }
         for issuer in [0, 1, -1, 7] {
             let (mut indexed, mut scanned) = (seed.clone(), seed.clone());

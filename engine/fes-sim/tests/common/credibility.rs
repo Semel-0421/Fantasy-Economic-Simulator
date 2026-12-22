@@ -107,6 +107,7 @@ pub fn add_player_bond(sim: &mut Simulation, issuer: i32, face: i64) -> usize {
     bonds.face.push(face);
     bonds.interest.push(0);
     bonds.behind_weeks.push(0);
+    bonds.overdue.push(0);
     bonds.count() - 1
 }
 

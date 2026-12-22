@@ -2,14 +2,17 @@
 use crate::common::fiscal::*;
 use crate::common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::WorldLevel;
+use fes_sim::agents::bond_desk::group_holder;
+use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::credit_system::{
-    state_debt, weekly_accrual, CreditSystem, BOND_PLAYER_HOLDER,
+    state_arrears, state_debt, weekly_accrual, CreditSystem, BOND_PLAYER_HOLDER,
 };
 use fes_sim::agents::finance::MoneyTotals;
 use fes_sim::agents::groups::group_start_cash;
 use fes_sim::agents::player::PlayerState;
+use fes_sim::agents::private_banks::invest::{liquidity_floor, sell_for_liquidity};
 use fes_sim::agents::{BondTable, GroupTable, PurseState};
-use fes_sim::commands::bonds::BuyBond;
+use fes_sim::commands::bonds::{BuyBond, SellBond};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal::{
     is_tax_outflow, receipt_class, week_net_tax, Fiscal, FiscalYear, ReceiptClass,
@@ -447,6 +450,18 @@ fn fund_groups(sim: &mut Simulation, nation: usize, count: usize, offer: impl Fn
     }
 }
 
+/// Puts the player at a branch of `nation`'s bank.
+fn player_at_branch(sim: &mut Simulation, nation: i32) {
+    let branch = {
+        let s = &sim.context().services;
+        let (nodes, banks) = (s.get::<NodeTable>(), s.get::<NodeBanks>());
+        (0..nodes.count() as i32)
+            .find(|&x| banks.branch_nation(nodes, x) == nation)
+            .expect("a branch of the nation")
+    };
+    sim.context_mut().world.get_mut::<PlayerState>().node = branch;
+}
+
 fn refusal(sim: &Simulation, cmd: &dyn Command) -> Option<String> {
     match cmd.validate(sim.context()) {
         CommandResult::Ok => None,
@@ -458,14 +473,7 @@ fn refusal(sim: &Simulation, cmd: &dyn Command) -> Option<String> {
 #[test]
 fn no_bond_before_week_14() {
     let mut sim = build_sample(&["credit.state_debt_permille,300"]);
-    let branch = {
-        let s = &sim.context().services;
-        let (nodes, banks) = (s.get::<NodeTable>(), s.get::<NodeBanks>());
-        (0..nodes.count() as i32)
-            .find(|&x| banks.branch_nation(nodes, x) == 0)
-            .expect("a branch of nation 0")
-    };
-    sim.context_mut().world.get_mut::<PlayerState>().node = branch;
+    player_at_branch(&mut sim, 0);
     fund_own_account(&mut sim, 0, 10);
     let buy = BuyBond {
         issuer: !0,
@@ -676,4 +684,168 @@ fn the_year_end_ratio_is_service_over_pledge() {
     sim.step().unwrap();
     assert!(debt(&sim, 0) > 0);
     assert_eq!(ratio(&sim, 0), 1000, "debt and no expected tax");
+}
+
+/// Sets the overdue principal and the unpaid interest of row `row`.
+fn owe(sim: &mut Simulation, row: usize, overdue: i64, interest: i64) {
+    let bonds = sim.context_mut().world.get_mut::<BondTable>();
+    bonds.overdue[row] = overdue;
+    bonds.interest[row] = interest;
+}
+
+/// Σ overdue and Σ interest of the nation's state rows; every row is sound.
+fn owed_sums(sim: &Simulation, nation: usize) -> (i64, i64) {
+    let bonds = sim.world().get::<BondTable>();
+    let rows = state_row_indices(sim, nation);
+    for &r in &rows {
+        let (face, overdue) = (bonds.face[r], bonds.overdue[r]);
+        assert!(
+            0 <= overdue && overdue <= face,
+            "row {r}: {overdue} of {face}"
+        );
+    }
+    assert_eq!(
+        fiscal(sim).arrears[nation],
+        state_arrears(sim.world(), nation as i32)
+    );
+    (
+        rows.iter().map(|&r| bonds.overdue[r]).sum(),
+        rows.iter().map(|&r| bonds.interest[r]).sum(),
+    )
+}
+
+#[test]
+fn overdue_moves_with_the_face_sold() {
+    let mut sim = build_sample(&[BONDS_OFF]);
+    player_at_branch(&mut sim, 0);
+    // Three buyers with equal offers: the desk rounds shares down, so the faces sold divide by 3.
+    fund_groups(&mut sim, 0, 3, |_| 400);
+    push_player_state_bond(&mut sim, 0, 900);
+    let row = state_row_indices(&sim, 0)[0];
+    owe(&mut sim, row, 7, 3);
+    fiscal_mut(&mut sim).arrears[0] = 10;
+    let sell = |sim: &mut Simulation, amount: i64| {
+        let cmd = SellBond { issuer: !0, amount };
+        // The week's offers are a cache by turn: built anew, as at the start of a turn.
+        *sim.context_mut().services.get_mut::<BondOffers>() = BondOffers::default();
+        cmd.prepare(sim.context_mut());
+        assert_eq!(refusal(sim, &cmd), None);
+        cmd.apply(sim.context_mut());
+    };
+    sell(&mut sim, 300);
+    assert!(state_row_indices(&sim, 0).len() >= 4, "three buyers");
+    assert_eq!(owed_sums(&sim, 0), (7, 3));
+    let held = |sim: &Simulation| sim.world().get::<BondTable>().face[row];
+    assert_eq!(held(&sim), 600);
+    for _ in 0..20 {
+        if held(&sim) == 0 {
+            break;
+        }
+        let rest = held(&sim);
+        sell(&mut sim, rest);
+        assert_eq!(owed_sums(&sim, 0), (7, 3));
+    }
+    let bonds = sim.world().get::<BondTable>();
+    assert_eq!((bonds.face[row], bonds.overdue[row]), (0, 0));
+    assert_eq!(
+        bonds.interest[row], 3,
+        "unpaid interest stays with the seller"
+    );
+    assert_eq!(debt(&sim, 0), 900);
+    assert_conserved(&sim, "after the resales");
+}
+
+#[test]
+fn a_forced_sale_takes_each_rows_own_face() {
+    use crate::common::bank_kit::{banks, refs, savers, set_capital, with, NATION};
+    use fes_sim::agents::private_banks::fund::{subscribe, FundTable};
+    let mut sim = build_sample(&[BONDS_OFF]);
+    let [postal, trade] = banks(&sim);
+    let fund = sim
+        .world()
+        .get::<FundTable>()
+        .of_bank(trade)
+        .expect("a fund");
+    let saver = savers(&mut sim, 1, 100_000)[0];
+    with(&mut sim, |w, _| subscribe(w, fund, saver, 100_000));
+    let issuer = !(NATION as i32);
+    let rows: Vec<usize> = [1_000, 50]
+        .into_iter()
+        .map(|face| {
+            let bonds = sim.context_mut().world.get_mut::<BondTable>();
+            bonds.push_holding(issuer, group_holder(postal), face)
+        })
+        .collect();
+    owe(&mut sim, rows[0], 7, 0);
+    fiscal_mut(&mut sim).arrears[NATION] = 7;
+    let config = sim.context().services.database.config.clone();
+    let floor = liquidity_floor(sim.world(), &config, postal);
+    for short in [30, 500, 5_000] {
+        set_capital(&mut sim, postal, floor - short);
+        let before: Vec<i64> = {
+            let bonds = sim.world().get::<BondTable>();
+            rows.iter().map(|&r| bonds.face[r]).collect()
+        };
+        let turn = sim.context().turn();
+        let mut offers = BondOffers::default();
+        let r = refs(&sim);
+        let (db, nodes, node_banks) = (r.db.clone(), r.nodes.clone(), r.banks.clone());
+        let r = fes_sim::agents::asset_prices::Refs {
+            db: &db,
+            nodes: &nodes,
+            banks: &node_banks,
+        };
+        sell_for_liquidity(&mut sim.context_mut().world, &mut offers, (r, turn), postal);
+        let bonds = sim.world().get::<BondTable>();
+        let sold: i64 = rows
+            .iter()
+            .zip(&before)
+            .map(|(&r, &was)| {
+                assert!(bonds.face[r] >= 0 && bonds.face[r] <= was, "row {r}");
+                was - bonds.face[r]
+            })
+            .sum();
+        assert!(sold > 0 && sold <= short, "short {short}: sold {sold}");
+        assert_eq!(owed_sums(&sim, NATION), (7, 0));
+    }
+    let bonds = sim.world().get::<BondTable>();
+    assert_eq!((bonds.face[rows[0]], bonds.overdue[rows[0]]), (0, 0));
+    assert_eq!((bonds.face[rows[1]], bonds.overdue[rows[1]]), (0, 0));
+    assert_eq!(debt(&sim, NATION), 1_050);
+}
+
+#[test]
+fn overdue_principal_is_counted_once() {
+    let mut sim = build_sample(&[]);
+    push_player_state_bond(&mut sim, 0, 104_000);
+    let row = state_row_indices(&sim, 0)[0];
+    owe(&mut sim, row, 300, 40);
+    fiscal_mut(&mut sim).arrears[0] = 340;
+    let config = sim.context().services.database.config.clone();
+    let scheduled = service_year(103_700, i64::from(config.state_bond_weeks), |face| {
+        weekly_accrual(sim.world(), &config, !0, face)
+    })
+    .0;
+    assert_eq!(service_due(&sim, 0, &[]), 340 + scheduled);
+}
+
+#[test]
+fn a_save_with_bad_overdue_is_refused() {
+    let mut sim = build_sample(&[]);
+    push_player_state_bond(&mut sim, 0, 1_000);
+    let state_row = state_row_indices(&sim, 0)[0];
+    let company_row = {
+        let bonds = sim.context_mut().world.get_mut::<BondTable>();
+        bonds.push_holding(0, BOND_PLAYER_HOLDER, 1_000)
+    };
+    assert!(load(&sim).is_ok(), "the unspoiled save loads");
+    for (row, overdue) in [(state_row, -1), (state_row, 1_001), (company_row, 1)] {
+        let mut bad = load(&sim).unwrap();
+        let bonds = bad.context_mut().world.get_mut::<BondTable>();
+        bonds.overdue[row] = overdue;
+        // The arrears follow, so that only the row's own bound refuses the save.
+        let arrears = state_arrears(bad.world(), 0);
+        fiscal_mut(&mut bad).arrears[0] = arrears;
+        assert!(load(&bad).is_err(), "row {row} with overdue {overdue}");
+    }
 }

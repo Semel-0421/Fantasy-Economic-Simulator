@@ -28,6 +28,15 @@ pub struct ListingView {
     pub nation: i32,
 }
 
+/// Whether the shares of facility `f` are listed on its continent's stock market.
+pub(crate) fn is_listed(t: &FacilityTable, r: Refs, f: usize) -> bool {
+    t.owner[f] == OWNER_NPC
+        && t.group[f] >= 0
+        && t.level[f] > 0
+        && !r.db.facilities[t.def_index[f] as usize].state_owned
+        && r.banks.nation_of(r.nodes, t.node[f]) >= 0
+}
+
 /// The listed facilities of `continent`, empty where the player cannot trade them.
 pub fn exchange_of(ctx: &SimContext, continent: i32) -> Vec<ListingView> {
     if trade_place(ctx, continent).is_err() {
@@ -43,14 +52,7 @@ pub fn exchange_of(ctx: &SimContext, continent: i32) -> Vec<ListingView> {
     let t = ctx.world.get::<FacilityTable>();
     let shares = ctx.world.get::<ShareTable>();
     (0..t.count())
-        .filter(|&f| {
-            t.owner[f] == OWNER_NPC
-                && t.group[f] >= 0
-                && t.level[f] > 0
-                && !r.db.facilities[t.def_index[f] as usize].state_owned
-                && banks.nation_of(nodes, t.node[f]) >= 0
-                && nodes.continent[t.node[f] as usize] == continent
-        })
+        .filter(|&f| is_listed(t, r, f) && nodes.continent[t.node[f] as usize] == continent)
         .map(|f| ListingView {
             facility: f as i32,
             name: r.db.facilities[t.def_index[f] as usize].key.clone(),

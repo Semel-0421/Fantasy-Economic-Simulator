@@ -35,6 +35,17 @@ fn statistics_section(save: &[u8]) -> Vec<u8> {
     section.bytes.to_vec()
 }
 
+/// Each series holds something after the run, so the two tests below compare more than defaults.
+fn covers_every_series(sim: &Simulation) {
+    let series = sim.world().stats_series();
+    assert!(series
+        .shares
+        .index
+        .iter()
+        .all(|ring| ring.values.len() == 2));
+    assert!(!series.shares.index.is_empty());
+}
+
 #[test]
 fn the_section_is_the_same_after_save_and_load() {
     let sim = stepped(1, 30);
@@ -42,6 +53,7 @@ fn the_section_is_the_same_after_save_and_load() {
     let (db, map) = definitions();
     let loaded = Simulation::load(db, map, &saved).expect("load");
     assert_eq!(loaded.world().stats_series(), sim.world().stats_series());
+    covers_every_series(&sim);
     assert!(loaded.save() == saved, "the save changed after a load");
 }
 

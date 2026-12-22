@@ -12,6 +12,7 @@ mod publications;
 mod receipt;
 mod settlement;
 mod stock_market;
+pub(crate) use stock_market::is_listed;
 mod trade_board;
 mod trip_quote;
 pub use known_quotes::{known_quotes, KnownMarket};

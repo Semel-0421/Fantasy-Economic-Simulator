@@ -1,6 +1,7 @@
 //! The wire of the statistics series (section version 25).
 use super::{invalid, io, read_count, BTreeMap, Reader, SimError, VecDeque, Wire, Writer};
 use crate::stats::aggregate::{QUARTER_HISTORY, YEAR_HISTORY};
+use crate::stats::series::shares::{Ring, ShareHistory, RING};
 use crate::stats::series::{PeriodRows, PeriodSeries, StatsSeries};
 
 impl<K: Wire + Ord + Copy, V: Wire + Copy + Default> Wire for PeriodRows<K, V> {
@@ -54,14 +55,25 @@ impl<K: Wire + Ord + Copy, V: Wire + Copy + Default> Wire for PeriodSeries<K, V>
     }
 }
 
-impl Wire for StatsSeries {
-    const MIN_BYTES: usize = 0;
+impl Wire for VecDeque<i64> {
+    const MIN_BYTES: usize = usize::MIN_BYTES;
 
-    fn write(&self, _w: &mut Writer) -> io::Result<()> {
-        Ok(())
+    fn write(&self, w: &mut Writer) -> io::Result<()> {
+        self.len().write(w)?;
+        self.iter().try_for_each(|value| value.write(w))
     }
 
-    fn read(_r: &mut Reader) -> Result<Self, SimError> {
-        Ok(Self {})
+    fn read(r: &mut Reader) -> Result<Self, SimError> {
+        read_ring(r, RING)
     }
 }
+
+wire_struct!(Ring { first_quarter: i32, values: VecDeque<i64> });
+wire_struct!(ShareHistory {
+    price: BTreeMap<i32, Ring>,
+    shares: BTreeMap<i32, i64>,
+    index: Vec<Ring>,
+});
+wire_struct!(StatsSeries {
+    shares: ShareHistory
+});

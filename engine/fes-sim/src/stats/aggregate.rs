@@ -1112,5 +1112,6 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
         crate::stats::JournalArchive::close(ctx, reconciliation);
         ctx.world.stats_history.push(stats);
         super::statement_history::close(ctx, &closing_sales);
+        super::series::StatsSeries::close_quarter(ctx);
     }
 }

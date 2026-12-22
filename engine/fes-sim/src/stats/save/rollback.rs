@@ -145,7 +145,18 @@ fn rollback_leaves_the_series_as_they_are() {
         sim.step().unwrap();
     }
     let world = &mut sim.context_mut().world;
+    world.stats_series.shares.observe(
+        1,
+        1,
+        &[crate::stats::series::shares::Listed {
+            facility: 0,
+            continent: 0,
+            price: 7,
+            shares: 3,
+        }],
+    );
     let series = world.stats_series.clone();
+    assert!(!series.shares.price.is_empty());
     let saved = super::save_section(world);
     let rollback = StatsRollback::capture(world);
 

@@ -4,7 +4,7 @@
 use crate::agents::asset_prices::{share_price, Refs, PLAYER_HOLDER};
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::securities::{AssetMarkets, ShareTable, ShortLicences};
-use crate::agents::share_capital::outside_cap;
+use crate::agents::share_capital::listing_room;
 use crate::agents::share_income::{share_income_tax, ShareIncome};
 use crate::agents::trade_place::{trade_place, unified_exchange, TradePlace};
 use crate::context::SimContext;
@@ -57,8 +57,7 @@ pub fn exchange_of(ctx: &SimContext, continent: i32) -> Vec<ListingView> {
             node: t.node[f],
             price: share_price(&ctx.world, r, f),
             held: shares.held(f as i32, PLAYER_HOLDER),
-            room: (outside_cap(&ctx.world, &r.db.config, f) as i32 - shares.outside(f as i32))
-                .max(0),
+            room: listing_room(&ctx.world, &r.db.config, f) as i32,
             continent,
             nation: banks.nation_of(nodes, t.node[f]),
         })

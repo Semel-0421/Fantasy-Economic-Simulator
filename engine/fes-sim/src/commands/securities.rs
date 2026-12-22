@@ -20,7 +20,7 @@ use crate::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
 };
 use crate::agents::share_capital::{
-    lent_share_limit, outside_cap, outstanding, with_desk, IssueRight, ShareCapital, ShareIssuer,
+    lent_share_limit, listing_room, outstanding, with_desk, IssueRight, ShareCapital, ShareIssuer,
 };
 use crate::agents::share_income::{with_income, Holding};
 use crate::agents::shorts::{
@@ -140,9 +140,7 @@ impl Command for BuyShare {
             Err(e) => return e,
         };
         let config = &ctx.services.database.config;
-        let outside = i64::from(ctx.world.get::<ShareTable>().outside(self.facility));
-        if outside + i64::from(self.count) > outside_cap(&ctx.world, config, self.facility as usize)
-        {
+        if i64::from(self.count) > listing_room(&ctx.world, config, self.facility as usize) {
             return fail("The group keeps control of it.");
         }
         let cost = share_cost(ctx, self.facility, self.count);

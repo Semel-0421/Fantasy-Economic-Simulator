@@ -784,3 +784,44 @@ fn paying_down_lifts_the_call() {
     }
     assert_eq!(PLOTS, sim.world().get::<LandState>().player_plots[n]);
 }
+
+/// Rework 2, item 2: a winning bid is voluntary and never spends the margin a deposit holds on
+/// short sales.
+#[test]
+fn a_winning_bid_leaves_the_short_margin() {
+    use fes_sim::agents::asset_prices::short_required;
+    use fes_sim::agents::private_banks::deposits::{deposit, player_deposit_in};
+    use fes_sim::agents::securities::ShortTable;
+    use fes_sim::stats::Account;
+    let mut sim = build_sample(QUIET);
+    let node = sim.world().get::<FacilityTable>().node[0];
+    let r = refs(&sim);
+    let nation = r.banks.nation_of(r.nodes, node);
+    let continent = continent_of(&sim, node) as usize;
+    let bank = sim.world().get::<PrivateBanks>().of_nation(nation)[0];
+    let listed = {
+        let t = sim.world().get::<FacilityTable>();
+        (1..t.count())
+            .find(|&f| t.owner[f] == OWNER_NPC && t.group[f] >= 0 && t.level[f] > 0)
+            .expect("a company") as i32
+    };
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<FacilityTable>().owner[0] = OWNER_BANK;
+    world
+        .get_mut::<ShortTable>()
+        .add(PLAYER_HOLDER, false, listed, bank, 10);
+    let share = sim.context().services.database.config.short_open_share;
+    let margin = short_required(sim.world(), refs(&sim), bank, share);
+    assert!(margin > 0);
+    let turn = sim.turn();
+    add_auction(&mut sim, 0, nation as usize, turn, 1, true);
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<PlayerState>().coins.fill(0);
+    world.get_mut::<PlayerState>().coins[continent] = margin;
+    deposit(world, Account::Player(continent as i32), bank, margin);
+    world.get_mut::<AuctionTable>().player_bid[0] = margin;
+    run(&mut sim);
+    assert_ne!(OWNER_PLAYER, sim.world().get::<FacilityTable>().owner[0]);
+    let vault = Account::BankVault(bank);
+    assert_eq!(player_deposit_in(sim.world(), vault), margin);
+}

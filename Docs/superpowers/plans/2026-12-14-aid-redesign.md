@@ -34,6 +34,7 @@
 3. A facility with cash for its inputs but not for the aid: it runs unaided and does not bid. Test in Task 1 part E.
 4. The week's subsidy room runs out part-way through the facilities: later ones pay full price and the profit test uses the full price. Test in Task 2 part C.
 5. A save written before stage 3: loads with customary groups and no policies, and a year runs. Test in Task 2 part A.
+   Since the stock market package old saves are refused whole; the test reads the two old sections on their own and checks the refusal.
 
 ---
 

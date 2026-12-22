@@ -75,27 +75,31 @@ fn shorted(world: &WorldState, venture: bool, asset: i32) -> i64 {
     world.get::<ShortTable>().total_held(venture, asset)
 }
 
-/// The group's own shares of `f`: those outstanding no row holds; the households' row holds the
-/// shares sold short as well.
-pub fn own_shares(world: &WorldState, config: &SimulationConfig, f: usize) -> i64 {
+/// The shares of `f` holders outside its group really own: the rows less the shares sold short,
+/// which the households' row holds as well.
+fn real_outside(world: &WorldState, f: usize) -> i64 {
     let fi = f as i32;
-    outstanding(world, config, ShareIssuer::Facility(fi))
-        - i64::from(world.get::<ShareTable>().outside(fi))
-        + shorted(world, false, fi)
+    i64::from(world.get::<ShareTable>().outside(fi)) - shorted(world, false, fi)
+}
+
+/// The shares of `f` the group may still let go before the outside cap (K4), the shares sold
+/// short not counted.
+pub fn listing_room(world: &WorldState, config: &SimulationConfig, f: usize) -> i64 {
+    (outside_cap(world, config, f) - real_outside(world, f)).max(0)
+}
+
+/// The group's own shares of `f`: those outstanding no row really holds.
+pub fn own_shares(world: &WorldState, config: &SimulationConfig, f: usize) -> i64 {
+    outstanding(world, config, ShareIssuer::Facility(f as i32)) - real_outside(world, f)
 }
 
 /// The part of `group`'s facilities that holders outside it own, at the price without the
 /// premium, the shares sold short left out (K11).
 pub fn outside_equity(world: &WorldState, r: Refs, group: i32) -> i64 {
     let facilities = world.get::<FacilityTable>();
-    let shares = world.get::<ShareTable>();
     (0..facilities.count())
         .filter(|&f| facilities.group[f] == group)
-        .map(|f| {
-            let fi = f as i32;
-            let held = i64::from(shares.outside(fi)) - shorted(world, false, fi);
-            held.max(0) * share_fundamental(world, r, f)
-        })
+        .map(|f| real_outside(world, f).max(0) * share_fundamental(world, r, f))
         .sum()
 }
 
@@ -164,8 +168,9 @@ pub(crate) fn pay_for_short(
     use crate::agents::private_banks::deposits::{player_deposit_in, take_claim};
     use crate::agents::private_banks::fund::raise_bank_fund_coins;
     use crate::agents::private_banks::lender::LenderId;
-    use crate::agents::shorts::{lend_to_player, purse_of_bank, short_loan_room};
-    if amount <= 0 || bank < 0 || households < 0 {
+    use crate::agents::shorts::{has_households, lend_to_player, purse_of_bank, short_loan_room};
+    // With no one to pay, nothing is paid: no loan is made and no fund holding is sold.
+    if amount <= 0 || bank < 0 || !has_households(world, households) {
         return 0;
     }
     if seller != PLAYER_HOLDER {
@@ -314,8 +319,7 @@ impl<'a> Desk<'a> {
         let price = share_price(self.world, self.r, f);
         let issuer = ShareIssuer::Facility(f as i32);
         let out = self.count(issuer);
-        let outside = i64::from(self.world.get::<ShareTable>().outside(f as i32))
-            - shorted(self.world, false, f as i32);
+        let outside = real_outside(self.world, f);
         let permille = i64::from(self.config().facility_max_outside_permille);
         let room = (permille * out - 1000 * outside) / (1000 - permille).max(1);
         let wanted = room.min(amount / price + i64::from(amount % price > 0));
@@ -538,16 +542,22 @@ impl Desk<'_> {
     /// deposit. Waits, returning false, when a remainder cannot be paid.
     pub fn consolidate(&mut self, issuer: ShareIssuer, ratio: i64) -> bool {
         self.fit();
-        let Some(plan) = self.consolidation_plan(issuer, ratio) else {
+        let Some(first) = self.consolidation_plan(issuer, ratio) else {
             return false;
         };
-        // A fund sells holdings for its remainder before the plan is judged payable.
-        for &(seller, bank, cost, _) in &plan.short {
-            if seller != PLAYER_HOLDER && bank >= 0 {
+        // A fund sells holdings for its remainder first; the plan carried out is taken after the
+        // sales, and no sale falls between it and the holdings it sets (one fund buying another's
+        // bonds shows in the final check).
+        let paid_to = crate::agents::shorts::has_households(self.world, first.nation);
+        for &(seller, bank, cost, _) in &first.short {
+            if seller != PLAYER_HOLDER && bank >= 0 && paid_to {
                 let r_turn = (self.r, self.turn);
                 raise_bank_fund_coins(self.world, self.offers, r_turn, bank, cost);
             }
         }
+        let Some(plan) = self.consolidation_plan(issuer, ratio) else {
+            return false;
+        };
         if !plan.payable(self.world) {
             return false;
         }

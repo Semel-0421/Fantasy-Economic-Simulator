@@ -141,39 +141,57 @@ impl fes_data::DataSource for RunConfig {
 }
 
 /// A real save from before the aid habits (outer format 2, `agents.groups` and
-/// `agents.development` at version 1) loads with every group customary and no aid policy, a year
-/// runs, and the next save loads and saves again byte for byte (aid redesign, Review Focus 5).
+/// `agents.development` at version 1): those two sections, read on their own, give every group
+/// customary and no aid policy or count (aid redesign, Review Focus 5). The whole save is refused
+/// since the stock market package (`agents.asset_markets` below version 4, no converter).
 #[test]
-fn a_save_from_before_aid_habits_loads_and_runs_a_year() {
+fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
+    use fes_core::io::DotNetReader;
     use fes_core::testing::fixtures_dir;
     use fes_sim::agents::groups::HABIT_CUSTOMARY;
     use fes_sim::agents::{DevelopmentState, GroupTable};
+    use fes_sim::Component;
     let path = fixtures_dir().join("runs/Default_Seed1_ThirtyYears/start.save");
     let bytes = std::fs::read(path).expect("start.save");
-    let (_, sections) = read_save(&bytes).unwrap();
-    for key in ["agents.groups", "agents.development"] {
+    let (mut header, sections) = read_save(&bytes).unwrap();
+    let section = |key: &str| {
         let section = sections.iter().find(|s| s.key == key).expect("section");
         assert_eq!(section.version, 1, "{key} is from before the aid habits");
-    }
+        section
+    };
+    let old = section("agents.groups");
+    let mut groups = GroupTable::default();
+    groups
+        .read(&mut DotNetReader::new(&old.bytes), old.version)
+        .expect("version 1 groups read");
+    assert!(groups.count() > 0);
+    assert!(groups.aid_habit.iter().all(|&h| h == HABIT_CUSTOMARY));
+    let old = section("agents.development");
+    let mut development = DevelopmentState::new(0, 0, 0, 0, 0);
+    development
+        .read(&mut DotNetReader::new(&old.bytes), old.version)
+        .expect("version 1 development reads");
+    assert!(development.aid_policies.is_empty());
+    assert!(development.aid_runs.is_empty());
+    assert!(development.aid_aided.is_empty());
+    assert!(development.aid_lined.is_empty());
     let source = RunConfig(FileDataSource::new(free_data_dir()));
     let db = GameDatabase::load(&source).expect("database");
     let map = MapDef::load(&source).expect("map");
-    let mut sim = Simulation::load(db.clone(), map.clone(), &bytes).expect("old save loads");
-    let groups = sim.world().get::<GroupTable>();
-    assert!(groups.count() > 0);
-    assert!(groups.aid_habit.iter().all(|&h| h == HABIT_CUSTOMARY));
-    assert!(sim
-        .world()
-        .get::<DevelopmentState>()
-        .aid_policies
-        .is_empty());
-    for _ in 0..52 {
-        sim.step().expect("a week runs");
+    // The definitions changed since the save was recorded: it takes their hash, so the section
+    // versions are what refuses it.
+    let current = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    header.data_hash = read_save(&current.save()).unwrap().0.data_hash;
+    match Simulation::load(db, map, &write_save(&header, &sections)) {
+        Err(SimError::Invalid(message)) => assert!(
+            message.contains("unsupported agents.asset_markets section version"),
+            "{message}"
+        ),
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("a save from before the stock market loaded"),
     }
-    let saved = sim.save();
-    let reloaded = Simulation::load(db, map, &saved).expect("the new save loads");
-    assert!(
-        reloaded.save() == saved,
-        "save, load, save is byte-identical"
-    );
 }

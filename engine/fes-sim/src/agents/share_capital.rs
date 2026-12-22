@@ -10,8 +10,8 @@ use crate::context::SimContext;
 use crate::events::EventBus;
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 pub use companies::{
-    facility_debt, lent_share_limit, outside_cap, outside_equity, outstanding, own_shares,
-    quarterly_share_changes, wrote_off_lately,
+    facility_debt, lent_share_limit, listing_room, outside_cap, outside_equity, outstanding,
+    own_shares, quarterly_share_changes, wrote_off_lately,
 };
 pub(crate) use companies::{pay_for_short, pay_share_holder};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};

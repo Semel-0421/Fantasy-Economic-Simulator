@@ -144,6 +144,7 @@ Each enactment raises an event like `SubsidyEnacted`.
   hash-map iteration order.
 - Save: new columns follow the existing versioned readers. An older save loads with every group
   customary and no policies.
+  Since the stock market package old saves are refused whole (`agents.asset_markets` below 4); the two old sections still read as above.
 - Golden hashes change at every stage and are re-recorded; hash equality is not a gate
   (money-flow redesign, 2026-12-08).
 - Each stage adds a decision entry after DEC-144 and a line in `Docs/GDD/CHANGELOG.md`; stage 1

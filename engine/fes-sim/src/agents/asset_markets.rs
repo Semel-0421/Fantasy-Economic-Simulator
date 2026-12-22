@@ -14,7 +14,7 @@ use super::land::LandState;
 use super::money_ledger::transfer_to_nation_households;
 use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, VentureTable};
-use super::share_capital::outside_cap;
+use super::share_capital::listing_room;
 use super::ventures::{household_shares, venture_fundamental};
 use super::FinanceState;
 use crate::agents::private_banks::deposits::pay_player;
@@ -629,12 +629,11 @@ impl Run<'_> {
     }
 
     fn list(&mut self, f: usize, group: usize, nation: i32) {
-        let room = outside_cap(self.world, self.config, f) as i32
-            - self.world.get::<ShareTable>().outside(f as i32);
+        let room = listing_room(self.world, self.config, f);
         if room <= 0 {
             return;
         }
-        let amount = i64::from(room) * share_price(self.world, self.r, f);
+        let amount = room * share_price(self.world, self.r, f);
         list_shares(
             self.world,
             self.offers,

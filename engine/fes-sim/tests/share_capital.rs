@@ -1189,3 +1189,81 @@ fn a_later_issue_keeps_the_earlier_right_for_its_term() {
     assert_eq!(left[0], open[1]);
     settled(&sim, "after taking the first right up");
 }
+
+/// A fund holding `long` shares of `f` and short of `short` of them, with no coins.
+fn fund_long_and_short(sim: &mut Simulation, f: usize, long: i32, short: i32) -> (i32, i32) {
+    let bank = banks(sim)[1];
+    let fund = fund_holder(bank);
+    hand(sim, f, fund, long);
+    hand(sim, f, households(), short);
+    let shorts = sim.context_mut().world.get_mut::<ShortTable>();
+    shorts.add(fund, false, f as i32, bank, short);
+    let had = cash(sim, Account::BankFund(bank));
+    sim.context_mut().world.get_mut::<FundTable>().coins[bank as usize] = 0;
+    issue(sim, -had);
+    (bank, fund)
+}
+
+/// Rework 2, item 1: a fund long and short in one facility sells for its remainder before the
+/// plan is taken; no share is made or lost and the coins hold.
+#[test]
+fn a_fund_long_and_short_in_one_facility_consolidates_whole() {
+    let mut sim = world();
+    let f = company(&sim);
+    let (_, fund) = fund_long_and_short(&mut sim, f, 15, 5);
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    assert!(held(&sim, f, fund) <= 1, "the fund sold for its remainder");
+    settled(&sim, "after the consolidation");
+}
+
+/// Rework 2, item 3: where the nation has no populated households nothing is paid on a short:
+/// the player gets no loan and the fund sells nothing.
+#[test]
+fn nothing_is_paid_on_a_short_where_no_households_live() {
+    use fes_sim::economy::HouseholdState;
+    let mut sim = world();
+    let f = company(&sim);
+    let other = (0..)
+        .map(|n| facility(&sim, n) as usize)
+        .find(|&x| x != f && group_of(&sim, x) >= 0 && group_of(&sim, x) != group_of(&sim, f))
+        .expect("another company");
+    let (_, fund) = fund_long_and_short(&mut sim, f, 0, 10);
+    hand(&mut sim, other, fund, 20);
+    short(&mut sim, f, 10, 800);
+    give_deposit(&mut sim, 0);
+    let towns = sim
+        .world()
+        .get::<fes_sim::agents::PurseState>()
+        .nation_nodes[NATION]
+        .clone();
+    for node in towns {
+        sim.context_mut()
+            .world
+            .get_mut::<HouseholdState>()
+            .population[node as usize] = 0;
+    }
+    let lender = LenderId::bank(banks(&sim)[0]).0;
+    let loan = player_loan(&sim, lender);
+    pay_dividend(&mut sim, f);
+    assert_eq!(player_loan(&sim, lender), loan, "no loan to the player");
+    assert_eq!(held(&sim, other, fund), 20, "the fund sold nothing");
+    settled(&sim, "after a dividend no one could take");
+}
+
+/// Rework 2, item 4: shares sold short take no listing room; shares really held outside do.
+#[test]
+fn shares_sold_short_take_no_listing_room() {
+    use fes_sim::agents::share_capital::listing_room;
+    let mut sim = world();
+    let f = company(&sim);
+    let config = Arc::clone(&sim.context().services.database);
+    let room = |sim: &Simulation| listing_room(sim.world(), &config.config, f);
+    let before = room(&sim);
+    assert!(before > 10);
+    fund_long_and_short(&mut sim, f, 0, 10);
+    assert_eq!(room(&sim), before, "the shorted shares are not outside");
+    hand(&mut sim, f, households(), 5);
+    assert_eq!(room(&sim), before - 5);
+}

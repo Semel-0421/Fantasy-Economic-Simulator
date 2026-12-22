@@ -8,7 +8,7 @@ use super::groups::GroupTable;
 use super::land::LandState;
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
-use super::share_capital::{facility_debt, outside_cap, outstanding, ShareIssuer};
+use super::share_capital::{facility_debt, listing_room, outstanding, ShareIssuer};
 use super::share_income::{with_income, Holding};
 use crate::agents::production::lines::find_nearest_market;
 use crate::clock::WEEKS_PER_YEAR;
@@ -461,10 +461,10 @@ pub fn list_shares(
 ) -> i64 {
     let (payee, amount) = payment;
     let fi = f as i32;
-    let room = outside_cap(world, &r.db.config, f) as i32 - world.get::<ShareTable>().outside(fi);
+    let room = listing_room(world, &r.db.config, f);
     let price = share_price(world, r, f);
     let whole = amount / price + i64::from(amount % price > 0);
-    let wanted = i64::from(room).min(whole) as i32;
+    let wanted = room.min(whole) as i32;
     if wanted <= 0 {
         return 0;
     }

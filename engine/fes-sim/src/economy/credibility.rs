@@ -318,6 +318,11 @@ impl Credibility {
                 &self.last_placeable,
                 &self.last_player_cut,
                 &self.last_debt_netted,
+                &self.remint_gain,
+                &self.recoin_metal,
+                &self.start_supply,
+                &self.standard_minted,
+                &self.extra_pieces,
             ]
             .iter()
             .all(|c| c.iter().all(|&v| v >= 0))

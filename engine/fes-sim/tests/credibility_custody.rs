@@ -1,7 +1,7 @@
 //! Plan 4c Task 1A: national credibility from national custody (spec 5.1b, E2–E8).
 use crate::common;
 
-use common::banks::{assert_full_reserve, set_deposit};
+use common::banks::{assert_full_reserve, found_player_company, player_at_branch, set_deposit};
 use common::credibility::{
     build_two_nations, claim, entrusting_group, give_claim, records_since, served_interest,
     state_interest_to_player,
@@ -433,6 +433,30 @@ fn the_player_never_lowers_the_figure() {
     group_with(&mut sim, 600, 400);
     let groups_alone = weeks_share(&mut sim, NATION);
     assert!((1..1000).contains(&groups_alone));
+    // A player company with spare cash and nothing in custody is no group that may entrust: its
+    // idle cash is not placeable money.
+    player_at_branch(&mut sim, NATION);
+    found_player_company(&mut sim);
+    let company = {
+        let groups = sim.world().get::<GroupTable>();
+        (0..groups.count())
+            .find(|&g| groups.is_player[g] != 0)
+            .expect("the player's company")
+    };
+    let db = config(&sim);
+    let world = &mut sim.context_mut().world;
+    let cash = keep_level(world, &db.config, company) + 5000;
+    let (wallet, purse) = (
+        Account::BankReserve(NATION as i32),
+        Account::Group(company as i32),
+    );
+    let short = cash - world.get::<GroupTable>().cash[company];
+    assert_eq!(
+        transfer(world, wallet, purse, short, TransferKind::Transfer),
+        short
+    );
+    assert_eq!(entrusts_at(sim.world(), company), None);
+    assert_eq!(weeks_share(&mut sim, NATION), groups_alone);
     for deposit in [0, 1, 100, 400, 5000, SPIKE] {
         set_deposit(
             sim.context_mut().world.get_mut::<BankState>(),
@@ -642,10 +666,18 @@ fn claims_are_saved_and_loaded() {
     let mut w = DotNetWriter::new(Vec::new());
     bank.write(&mut w);
     let mut back = sim.world().get::<BankState>().clone();
-    back.read(&mut DotNetReader::new(&w.into_inner()), 6)
+    let bytes = w.into_inner();
+    back.read(&mut DotNetReader::new(&bytes), 6)
         .expect("version 6");
     assert!(back.group_custody.is_empty() && back.group_custody_nation.is_empty());
     assert_eq!(back.claims_at(NATION), Some(0));
+    // Version 7 is written only while a claim exists: one with empty claim columns is refused.
+    let mut w = DotNetWriter::new(bytes);
+    let _ = w.write_i32(0);
+    let _ = w.write_i32(0);
+    assert!(back
+        .read(&mut DotNetReader::new(&w.into_inner()), 7)
+        .is_err());
     // A whole save with no claim loads with both columns at the group table's length.
     let mut sim = build_sample(&[]);
     sim.step().expect("step");
@@ -657,6 +689,36 @@ fn claims_are_saved_and_loaded() {
     assert_eq!(bank.group_custody, vec![0; groups]);
     assert_eq!(bank.group_custody_nation, vec![-1; groups]);
     assert_eq!(bank, sim.world().get::<BankState>());
+}
+
+#[test]
+fn claim_columns_follow_the_group_table_from_turn_0() {
+    // A new world holds its claim columns at the group table's length, as a loaded one does.
+    let mut sim = build_sample(&[]);
+    assert_eq!(sim.turn(), 0);
+    let groups = sim.world().get::<GroupTable>().count();
+    let bank = sim.world().get::<BankState>().clone();
+    assert_eq!(bank.group_custody, vec![0; groups]);
+    assert_eq!(bank.group_custody_nation, vec![-1; groups]);
+    let s = &sim.context().services;
+    let loaded =
+        Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save()).expect("load");
+    assert_eq!(loaded.world().get::<BankState>(), &bank);
+    assert_eq!(loaded.world_hash(), sim.world_hash());
+    // A section loaded alone (a replay) gets its columns back too.
+    for key in ["agents.banks", "agents.groups"] {
+        let section = sim
+            .world()
+            .sections()
+            .into_iter()
+            .find(|s| s.key == key)
+            .expect("the section");
+        sim.context_mut()
+            .world
+            .load_section(&section)
+            .expect("one section");
+        assert_eq!(sim.world().get::<BankState>(), &bank, "{key}");
+    }
 }
 
 #[test]

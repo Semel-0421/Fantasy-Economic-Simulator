@@ -170,9 +170,10 @@ fn snapshot_is_taken_before_the_new_years_mint() {
     let mut sim = build_sample(&[]);
     run_to(&mut sim, 51);
     // The plan sets the wallet 10 under its target, but the week's receipts lift that above it in
-    // the sample; the fixture empties the wallet instead, and the snapshot is read before the outcome.
-    let wallet = sim.world().get::<BankState>().reserve[0];
-    take_from_wallet(&mut sim, 0, wallet.max(0));
+    // the sample; the fixture goes 1000 under, which the receipts do not cover and the mint does.
+    let over = excess(&sim, 0);
+    assert!(over >= 0);
+    take_from_wallet(&mut sim, 0, over + 1000);
     sim.step().expect("week 51");
     let snapshot = cred(&sim).year_end_excess[0];
     assert!(snapshot < 0, "the snapshot reads a deficit: {snapshot}");
@@ -183,7 +184,11 @@ fn snapshot_is_taken_before_the_new_years_mint() {
     sim.step().expect("new year");
     assert_eq!(cred(&sim).deficit_years[0], 1);
     // The new year's mint refills the wallet: a read after it would have seen no deficit.
-    assert!(excess(&sim, 0) > snapshot, "the mint raised the excess");
+    let after = excess(&sim, 0);
+    assert!(
+        after >= 0,
+        "the mint lifted the wallet over its target: {after}"
+    );
 }
 
 #[test]
@@ -488,7 +493,12 @@ fn credibility_config_out_of_range_is_refused() {
 
 #[test]
 fn a_save_with_bad_credibility_is_refused() {
-    let spoil: [fn(&mut Credibility); 12] = [
+    let spoil: [fn(&mut Credibility); 17] = [
+        |c| c.remint_gain[0] = -1,
+        |c| c.recoin_metal[0] = -1,
+        |c| c.start_supply[0] = -1,
+        |c| c.standard_minted[0] = -1,
+        |c| c.extra_pieces[0] = -1,
         |c| c.trust[0] = 0,
         |c| c.trust[0] = 1001,
         |c| c.quality[0] = 0,

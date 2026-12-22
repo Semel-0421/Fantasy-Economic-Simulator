@@ -545,6 +545,9 @@ impl WorldState {
         if s.key == "core.turn_opening" {
             self.restore_open_budget()?;
         }
+        if s.key == "agents.banks" || s.key == "agents.groups" {
+            self.restore_claim_columns();
+        }
         if s.key == "agents.contracts" {
             self.restore_cargo_titles()?;
         } else if let Some(titles) = previous_titles {

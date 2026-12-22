@@ -75,6 +75,17 @@ pub(crate) fn change_deposit(world: &mut WorldState, nation: i32, delta: i64) {
     crate::stats::bond_evidence::record_deposit(world, nation, delta);
 }
 
+/// Keeps the claim columns at the group table's length, so every state the game can save loads
+/// (Plan 4c 5.1b): after the opening assignment, each turn's opening and each turn's end.
+pub(crate) fn sync_group_claims(world: &mut WorldState) {
+    let Some(groups) = world.try_get::<super::GroupTable>().map(|g| g.count()) else {
+        return;
+    };
+    if let Some(bank) = world.try_get_mut::<BankState>() {
+        bank.sync_claims(groups);
+    }
+}
+
 /// Changes group `group`'s custody claim at `nation` alone, posted to the deposit evidence like the
 /// player's deposit (5.1b); the caller moves the same coins in or out of custody.
 pub(crate) fn change_group_claim(world: &mut WorldState, group: usize, nation: i32, delta: i64) {
@@ -325,7 +336,10 @@ impl Component for BankState {
         if version == 7 {
             read_list(r, &mut self.group_custody)?;
             read_list(r, &mut self.group_custody_nation)?;
-            if self.group_custody.len() != self.group_custody_nation.len() {
+            // Version 7 is written only while a claim exists.
+            if self.group_custody.len() != self.group_custody_nation.len()
+                || self.group_custody.iter().all(|&coins| coins == 0)
+            {
                 return Err(IoError::InvalidLength);
             }
         }

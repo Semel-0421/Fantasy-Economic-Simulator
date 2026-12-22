@@ -566,6 +566,58 @@ fn assert_pre_entry_booking_dispatches(
     );
 }
 
+/// A merchant row of week 26 queued to form a company by `formation`: annual tax due, a cart, a
+/// loan and a live supply contract. Returns the tax due, the contract and its terms.
+fn queue_formation(
+    ctx: &mut SimContext,
+    formation: Formation,
+) -> (i64, i32, crate::agents::intermediation::SupplyTerms) {
+    at(ctx, 26);
+    let home = ctx.world.get::<AgentTable>().home[0];
+    let old = ctx.world.get::<AgentTable>().group[0];
+    let annual_due = ctx.services.database.config.tax_company.mul_int(100);
+    member(ctx, old, 40 + annual_due);
+    {
+        let count = ctx.world.get::<AgentTable>().count();
+        let annual = ctx.world.get_mut::<IncomeTaxState>();
+        annual.merchant_start.resize(count, 0);
+        annual.opened = true;
+        annual.restart_merchant(0, 40 + annual_due - 100);
+    }
+    ctx.world.get_mut::<AgentTable>().vehicle[0] = CART;
+    let vehicle = vehicle_good(&ctx.services.database, CART).unwrap();
+    let (_, vehicle_cell) = find_nearest_market(
+        ctx.services.get::<NodeTable>(),
+        ctx.world.get::<MarketStore>(),
+        home,
+        vehicle,
+    )
+    .unwrap();
+    let (from, cell) = stock(
+        ctx,
+        home,
+        2,
+        10,
+        InventoryBasis {
+            book: 60,
+            group: None,
+            tax: None,
+        },
+    );
+    assert_ne!(cell, vehicle_cell);
+    ctx.world.get_mut::<MarketStore>().price[vehicle_cell] = 60;
+    ctx.world.get_mut::<NpcLoanTable>().add(
+        crate::agents::bank_npc::merchant_borrower(0),
+        0,
+        15,
+        0,
+    );
+    let contract = sign_supply(ctx, from, cell);
+    let terms = ctx.world.get::<ContractTable>().intermediation.supply[&contract].clone();
+    role(ctx, false, Some(formation));
+    (annual_due, contract, terms)
+}
+
 #[test]
 fn v10_both_formations_close_annual_tax_and_preserve_debt_and_live_supply() {
     for mode in [1, 2] {
@@ -575,49 +627,7 @@ fn v10_both_formations_close_annual_tax_and_preserve_debt_and_live_supply() {
         ] {
             let mut sim = seeded_fixture(mode);
             let ctx = sim.context_mut();
-            at(ctx, 26);
-            let home = ctx.world.get::<AgentTable>().home[0];
-            let old = ctx.world.get::<AgentTable>().group[0];
-            let annual_due = ctx.services.database.config.tax_company.mul_int(100);
-            member(ctx, old, 40 + annual_due);
-            {
-                let count = ctx.world.get::<AgentTable>().count();
-                let annual = ctx.world.get_mut::<IncomeTaxState>();
-                annual.merchant_start.resize(count, 0);
-                annual.opened = true;
-                annual.restart_merchant(0, 40 + annual_due - 100);
-            }
-            ctx.world.get_mut::<AgentTable>().vehicle[0] = CART;
-            let vehicle = vehicle_good(&ctx.services.database, CART).unwrap();
-            let (_, vehicle_cell) = find_nearest_market(
-                ctx.services.get::<NodeTable>(),
-                ctx.world.get::<MarketStore>(),
-                home,
-                vehicle,
-            )
-            .unwrap();
-            let (from, cell) = stock(
-                ctx,
-                home,
-                2,
-                10,
-                InventoryBasis {
-                    book: 60,
-                    group: None,
-                    tax: None,
-                },
-            );
-            assert_ne!(cell, vehicle_cell);
-            ctx.world.get_mut::<MarketStore>().price[vehicle_cell] = 60;
-            ctx.world.get_mut::<NpcLoanTable>().add(
-                crate::agents::bank_npc::merchant_borrower(0),
-                0,
-                15,
-                0,
-            );
-            let contract = sign_supply(ctx, from, cell);
-            let terms = ctx.world.get::<ContractTable>().intermediation.supply[&contract].clone();
-            role(ctx, false, Some(formation));
+            let (annual_due, contract, terms) = queue_formation(ctx, formation);
             crate::pipeline::begin_turn(ctx).unwrap();
             let company = assert_formation_closed(ctx, principal, annual_due, (contract, &terms));
             let mut sim = reload(&sim);
@@ -633,4 +643,35 @@ fn v10_both_formations_close_annual_tax_and_preserve_debt_and_live_supply() {
             assert_pre_entry_booking_dispatches(&sim, contract, &terms);
         }
     }
+}
+
+#[test]
+fn a_company_formed_at_the_opening_keeps_a_claim_save_loadable() {
+    // Plan 4c 5.1b: `open_quarter` adds a group while a claim exists; the claim columns follow, so
+    // a save made in the open input week loads.
+    let mut sim = seeded_fixture(1);
+    let ctx = sim.context_mut();
+    queue_formation(ctx, Formation::OwnerSpinOff);
+    let old = ctx.world.get::<AgentTable>().group[0];
+    let home = ctx.world.get::<GroupTable>().node[old as usize];
+    let nation = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_of(ctx.services.get::<NodeTable>(), home);
+    assert!(nation >= 0);
+    let (group, custody) = (Account::Group(old), Account::NationalCustody(nation));
+    ctx.world.get_mut::<GroupTable>().cash[old as usize] += 50;
+    let paid = crate::stats::transfer(&mut ctx.world, group, custody, 50, TransferKind::Deposit);
+    assert_eq!(paid, 50);
+    crate::agents::banks::change_group_claim(&mut ctx.world, old as usize, nation, paid);
+    let before = ctx.world.get::<GroupTable>().count();
+    sim.open_week().unwrap().unwrap();
+    let groups = sim.world().get::<GroupTable>().count();
+    assert!(groups > before, "the opening formed a company");
+    let bank = sim.world().get::<BankState>();
+    assert_eq!(bank.group_custody.len(), groups);
+    assert_eq!(bank.group_custody[old as usize], 50);
+    let loaded = reload(&sim);
+    assert_eq!(loaded.world_hash(), sim.world_hash());
+    assert_eq!(loaded.world().get::<BankState>(), bank);
 }

@@ -188,6 +188,7 @@ impl SimulationBuilder {
             paused.sim.ctx.world.probe().close();
             assigned?;
         }
+        crate::agents::banks::sync_group_claims(&mut paused.sim.ctx.world);
         Ok(paused)
     }
 

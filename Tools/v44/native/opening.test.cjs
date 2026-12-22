@@ -1,0 +1,119 @@
+// The title entrance and the loading screen, against a stand-in engine.
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const path=require('node:path')
+const {chromium}=require('playwright-core')
+
+async function test(){
+  const browser=await chromium.launch(process.env.V44_CHROMIUM?{executablePath:process.env.V44_CHROMIUM}:{channel:'msedge'})
+  const local=file=>({path:path.join(__dirname,file)})
+  const shell=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8')
+  const open=async(options={},still=false)=>{
+    const page=await browser.newPage({viewport:{width:1280,height:720},offline:true,...options})
+    page.setDefaultTimeout(8000)
+    page.on('pageerror',error=>{throw error})
+    await page.setContent(shell.slice(shell.indexOf('<main>'),shell.indexOf('</main>')+7))
+    for(const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g))await page.addStyleTag(local('../'+file))
+    for(const file of ['desk.css','preferences.css'])await page.addStyleTag(local(file))
+    await page.evaluate(()=>{
+      window.calls=[]
+      window.gamePort={connect:async()=>true,rpc:async op=>{
+        if(op.startsWith('read'))return true
+        calls.push(op)
+        await new Promise(resolve=>setTimeout(resolve,op==='load'?550:100))
+        throw Error('열 수 없습니다.')
+      }}
+    })
+    // A stored "Screen transitions: off"; this blank page has no storage of its own.
+    if(still)await page.evaluate(()=>Object.defineProperty(window,'localStorage',{value:{getItem:()=>'{"motion":false}',setItem(){}}}))
+    for(const file of ['preferences.js','story.js','insights.js','counter.js','company.js','journey.js','atlas.js','world-people.js','desk.js'])await page.addScriptTag(local(file))
+    return page
+  }
+  const entering=page=>page.locator('#desk.entering').count()
+  try {
+    let page=await open()
+    assert.equal(await entering(page),1)
+    const delays=await page.evaluate(()=>['.title43>span','.title43>span+span','.title43>small','.welcome>section',...[1,2,3,4,5,6].map(i=>'.welcome>section>:nth-child('+i+')'),'#guide']
+      .map(part=>parseFloat(getComputedStyle(document.querySelector(part)).animationDelay)))
+    assert(delays[0]>0 && delays.every((delay,i)=>!i||delay>delays[i-1]),'one after another: '+delays)
+    await page.waitForSelector('#load:focus')
+    await page.keyboard.press('Enter')
+    assert.equal(await entering(page),0)
+    assert.deepEqual(await page.evaluate(()=>calls),[],'the skipping key must not press a row')
+    assert.equal(await page.locator('.welcome section').evaluate(el=>getComputedStyle(el).opacity),'1')
+    // The same key works at once afterwards. A slow failure shows the screen, blocks input, then clears.
+    await page.evaluate(()=>{
+      window.spans=[]
+      let from
+      new MutationObserver(()=>{
+        const box=document.querySelector('#loading')
+        if(box && from==null)from=performance.now()
+        if(!box && from!=null){spans.push(performance.now()-from);from=null}
+      }).observe(document.querySelector('#desk'),{childList:true})
+    })
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('#loading')
+    assert.equal(await page.evaluate(()=>document.querySelector('#desk').inert),true)
+    assert(!await page.isVisible('.welcome section'))
+    assert(await page.isVisible('.title43'))
+    assert.match(await page.innerText('#loading'),/불러오는 중/)
+    assert.doesNotMatch(await page.innerText('#loading'),/%/)
+    assert.equal(await page.locator('#loading img').evaluate(el=>getComputedStyle(el).animationName),'driveCart')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('#loading',{state:'detached'})
+    const spans=await page.evaluate(()=>window.spans)
+    assert(spans.length===1 && spans[0]>=590,'shown for '+spans)
+    assert.deepEqual(await page.evaluate(()=>calls),['load'])
+    assert.match(await page.innerText('#notice'),/열 수 없습니다/)
+    assert(await page.isVisible('#load:focus'))
+    assert.equal(await page.evaluate(()=>document.querySelector('#desk').inert),false)
+    // A quick answer never shows it.
+    await page.click('#start')
+    await page.locator('#start:focus').waitFor()
+    await page.waitForTimeout(600)
+    assert.equal(await page.evaluate(()=>window.spans.length),1)
+    assert.equal(await page.locator('#loading').count(),0)
+    await page.close()
+
+    page=await open()
+    await page.waitForSelector('#start:enabled')
+    const box=await page.locator('#start').boundingBox()
+    const middle=[box.x+box.width/2,box.y+box.height/2]
+    await page.mouse.click(...middle)
+    assert.equal(await entering(page),0)
+    assert.deepEqual(await page.evaluate(()=>calls),[],'the skipping click must not press a row')
+    await page.mouse.click(...middle)
+    assert.deepEqual(await page.evaluate(()=>calls),['start'])
+    await page.close()
+
+    // A press that never becomes a click must not cost the next one.
+    page=await open()
+    await page.waitForSelector('#start:enabled')
+    await page.mouse.move(...middle)
+    await page.mouse.down({button:'right'})
+    assert.equal(await entering(page),0)
+    await page.mouse.up({button:'right'})
+    await page.mouse.click(...middle)
+    assert.deepEqual(await page.evaluate(()=>calls),['start'])
+    await page.close()
+
+    page=await open()
+    const from=Date.now()
+    await page.waitForSelector('#desk:not(.entering)')
+    assert(Date.now()-from<3200)
+    await page.close()
+
+    for(const [options,still] of [[{reducedMotion:'reduce'},false],[{},true]]){
+      page=await open(options,still)
+      assert.equal(await entering(page),0,'motion off starts finished')
+      await page.click('#load')
+      await page.waitForSelector('#loading')
+      const cart=page.locator('#loading img')
+      assert.equal(await cart.evaluate(el=>getComputedStyle(el).animationName),'none')
+      assert.match(await page.innerText('#loading'),/불러오는 중/)
+      await page.waitForSelector('#loading',{state:'detached'})
+      await page.close()
+    }
+  } finally {await browser.close()}
+}
+test().then(()=>console.log('Opening and loading PASS'))

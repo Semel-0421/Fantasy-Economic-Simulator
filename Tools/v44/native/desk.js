@@ -33,7 +33,64 @@
     return window.files?.[key]?'<img alt="" class="goodsMark" src="'+key+'">':''
   }
   const button = (id,title,disabled=false)=>'<button class="btn" id="'+id+'" '+(disabled?'disabled':'')+'>'+title+'</button>'
-  const notice = text=>{ byId('notice').textContent = text }
+  const notice = text=>{
+    byId('notice').textContent = text
+    const detail=byId('loadingDetail')
+    if(detail)detail.textContent=text
+  }
+  const loadOps=['start','load','startLarge','loadLarge','storyStart','storyResume']
+  const weekOps=['advance','travel','wait','take','business','counter','contract']
+  // Short waits never flash the screen; once shown it stays long enough to read.
+  function loadingScreen(op){
+    const load=loadOps.includes(op)
+    if(!load && op!=='save' && !weekOps.includes(op))return {settle:async()=>{},clear(){}}
+    let box,shown
+    const timer=setTimeout(()=>{
+      box=document.createElement('div')
+      box.id='loading'
+      box.setAttribute('role','status')
+      box.innerHTML='<div class="road"><img alt="" src="assets/map/caravans/cart.png"></div><b>'+(load?'불러오는 중…':op==='save'?'저장하는 중…':'한 주가 지나갑니다…')+'</b>'+(load?'<small id="loadingDetail"></small>':'')
+      if(load)box.lastChild.textContent=byId('notice').textContent
+      root.append(box)
+      root.classList.add('waiting')
+      shown=performance.now()
+    },400)
+    return {
+      async settle(){
+        clearTimeout(timer)
+        if(box)await new Promise(resolve=>setTimeout(resolve,Math.max(0,600-(performance.now()-shown))))
+      },
+      clear(){
+        clearTimeout(timer)
+        box?.remove()
+        root.classList.remove('waiting')
+      }
+    }
+  }
+  let entered=false
+  // Plays once per launch. Any key or press jumps to the finished title.
+  function enterTitle(){
+    if(entered)return
+    entered=true
+    if(document.body.classList.contains('still')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+    root.classList.add('entering')
+    const swallow=event=>{event.preventDefault();event.stopImmediatePropagation()}
+    const finish=event=>{
+      // The key or press that skips must not also use a menu row that was still hidden.
+      if(event?.type==='keydown')swallow(event)
+      if(event?.type==='pointerdown'){
+        window.addEventListener('click',swallow,{capture:true,once:true})
+        // The next press or key is a new action, even if this one never became a click.
+        for(const next of ['pointerdown','keydown'])window.addEventListener(next,()=>window.removeEventListener('click',swallow,true),{capture:true,once:true})
+      }
+      root.classList.remove('entering')
+      window.removeEventListener('keydown',finish,true)
+      window.removeEventListener('pointerdown',finish,true)
+    }
+    window.addEventListener('keydown',finish,true)
+    window.addEventListener('pointerdown',finish,true)
+    Promise.allSettled(root.getAnimations({subtree:true}).map(a=>a.finished)).then(()=>finish())
+  }
   const atlas=createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encounterType,
     portrait:id=>extras.portrait('button',id)})
   const trips=createJourney({stage,atlas,button,icon,label,number,byId})
@@ -54,7 +111,7 @@
   foot.innerHTML=''
   head.innerHTML = '<b>세상을 살 수 있는데 굳이 구해야 할까?</b>판타지 경제 샌드박스'
   document.body.dataset.scene = stage.dataset.view = 'start'
-  stage.innerHTML = `<div class="welcome"><div class="title43">세상을 살 수 있는데 굳이 구해야 할까?<small>판타지 경제 샌드박스</small></div>
+  stage.innerHTML = `<div class="welcome"><div class="title43"><span>세상을 살 수 있는데</span> <span>굳이 구해야 할까?</span><small>판타지 경제 샌드박스</small></div>
     <section class="paper"><button id="start" disabled>${icon('compass')}자유 모드<small>새 게임</small></button>
     <button id="load" disabled>${icon('save')}이어하기<small>수동 저장</small></button>
     <button id="startLarge" disabled>${icon('compass')}대형 자유 모드<small>5대륙 · 새 게임</small></button>
@@ -62,6 +119,7 @@
     <button id="stories" disabled>시나리오<small>세 가지 여정</small></button>
     <button id="settings">환경 설정<small>화면 · 소리 · 조작</small></button>
     <small id="notice" role="status">저장 기록 확인 중…</small></section><button class="btn" id="guide">F3 · 상단 길잡이</button></div>`
+  enterTitle()
   try {
     hasSlot = await port.rpc('readSlot')
     byId('load').disabled = !hasSlot
@@ -291,6 +349,7 @@
     if (busy || (op==='preview' && byId('preview').disabled)) return
     busy = true
     root.inert = true
+    const loadingView=loadingScreen(op)
     notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':'처리 중…')
     try {
       if(op==='mapRoutes'){
@@ -349,7 +408,7 @@
         // Commit a different course only after the engine accepts departure.
         if(op==='travel')atlas.pin(view)
         view = reply.outcome ? reply.view : reply
-        const loading=['start','load','startLarge','loadLarge','storyStart','storyResume'].includes(op)
+        const loading=loadOps.includes(op)
         if(loading){
           notice('지형과 교역로를 배치하고 있습니다…')
           await atlas.prepare(view,port)
@@ -377,6 +436,8 @@
         }
         if(view.story && (view.story.ended || op==='storyStart'||op==='storyResume'||op==='contract'||view.story.events.length>previousEvents))screen='story'
         quote = null
+        await loadingView.settle()
+        loadingView.clear()
         root.inert = false
         await render([arrival,status].filter(Boolean).join(' · ') || ({cancelPurchase:'매입을 취소했습니다.',sell:'매도 결과를 장부에서 확인하세요.',buy:'장부에서 주문 결과를 확인하세요.',save:'저장했습니다.',load:'저장 기록을 불러왔습니다.',loadLarge:'대형 저장 기록을 불러왔습니다.'})[op])
         if(op==='counter' && last.bank!=null){
@@ -384,6 +445,8 @@
         }
       }
     } catch(error){
+      await loadingView.settle()
+      loadingView.clear()
       busy = false
       root.inert = false
       if(op==='mapRoutes'){
@@ -394,6 +457,7 @@
       notice(error?.message || '요청을 처리하지 못했습니다.')
       byId(({previewTake:'qty',previewTravel:'depart',wait:'waitRoad',previewCounter:'previewCounter',counter:'previewCounter',preview:'qty',buy:'preview',sell:'preview'})[op] ?? op)?.focus()
     } finally {
+      loadingView.clear()
       busy = false
       root.inert = false
     }

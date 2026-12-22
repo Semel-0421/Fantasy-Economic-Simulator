@@ -94,7 +94,11 @@ fn main() {
             ))));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![desktop, resize_window, title_window])
+        .invoke_handler(tauri::generate_handler![
+            desktop,
+            resize_window,
+            title_window
+        ])
         .run(tauri::generate_context!())
         .expect("V44 desktop startup failed");
 }

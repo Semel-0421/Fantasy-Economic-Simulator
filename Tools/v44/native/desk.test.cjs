@@ -56,7 +56,10 @@ async function test(){
         if(op==='loadLarge') return window.largeSave
         if(op==='readSlot'||op==='readStory') return !!window.oldSlots
         if(op==='load'||op==='storyResume') throw Error('이전 버전의 저장 기록은 열 수 없습니다. 파일은 그대로 보관됩니다.')
-        if(op==='start') return view
+        if(op==='start'){
+          await new Promise(resolve=>setTimeout(resolve,600))
+          return view
+        }
         if(op==='receipt'){
           if(window.missingReceipt)return null
           const buy=payload.receipt===17
@@ -130,6 +133,7 @@ async function test(){
       return [saved.stops,restored,notice,first,alternative,original,end,a.itinerary()]
     }),[[0,1,2,3],1,'경유지 도착',2,3,2,'최종 목적지에 도착했습니다.',null])
     await page.addScriptTag({path:path.join(__dirname,'desk.js')})
+    await page.keyboard.press('Shift')
     await checkLayout()
     for(const [width,height] of [[1600,900],[1920,1080],[1366,768],[1280,720]]){
       await page.setViewportSize({width,height})
@@ -199,6 +203,9 @@ async function test(){
     await page.click('#home')
     await page.click('#confirmedHome')
     await page.click('#start')
+    await page.waitForSelector('#loading')
+    await page.waitForSelector('#loading',{state:'detached'})
+    assert(await page.evaluate(()=>!document.querySelector('#desk').inert && !document.querySelector('#desk.waiting')))
     await page.waitForSelector('#city')
     await page.evaluate(()=>{for(let i=2;i<=102;i++)window.mapFixture.nodes.push({id:i,name:'마을'+i,kind:'village'})})
     await page.click('#locate')

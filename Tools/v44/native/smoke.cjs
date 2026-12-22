@@ -59,7 +59,7 @@ async function run(saved,mode='trade'){
     page.on('pageerror', e=>console.error(e.message))
     page.on('console',m=>{if(m.type()==='error') console.error(m.text().slice(0,200))})
     try {
-      await page.waitForSelector('#start:enabled, .help43')
+      await page.waitForSelector('#desk:not(.entering) #start:enabled, .help43')
       assert.equal(new URL(page.url()).hostname,'tauri.localhost')
       assert(await page.locator('#start').isEnabled({timeout:2000}))
       const read=async()=>{

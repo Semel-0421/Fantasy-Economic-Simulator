@@ -42,7 +42,7 @@ async function withApp(app,run){
     const context = browser.contexts()[0]
     const page = context.pages()[0] || await context.waitForEvent('page')
     page.setDefaultTimeout(120000)
-    await page.waitForSelector('#start:enabled')
+    await page.waitForSelector('#desk:not(.entering) #start:enabled')
     assert.equal(new URL(page.url()).hostname,'tauri.localhost')
     assert(fs.existsSync(path.join(app.dir,'profile.lock')),app.dir)
     await run(page)

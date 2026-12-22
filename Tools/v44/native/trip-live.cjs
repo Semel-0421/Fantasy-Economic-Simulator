@@ -38,7 +38,7 @@ async function run(saved){
 
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
-    await page.waitForSelector('#start:enabled')
+    await page.waitForSelector('#desk:not(.entering) #start:enabled')
     assert.equal(new URL(page.url()).hostname,'tauri.localhost')
     assert(fs.existsSync(path.join(profile,mode,'plan4-v1','profile.lock')))
     await page.click(saved?'#load':'#start')

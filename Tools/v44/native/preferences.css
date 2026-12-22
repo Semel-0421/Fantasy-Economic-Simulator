@@ -46,8 +46,38 @@ body:not(.still) #desk #stage > section.paper:not(.cityPanel):not(#routeBook) {a
 #desk #guideBody p {font-size:22px;line-height:1.38}
 #desk #guideBody + .pagination {justify-content:center}
 #desk #guideBody img {object-position:top}
-#desk .title43 {left:60px;top:170px;width:880px;font-size:76px;line-height:1.15;text-align:center;word-break:keep-all;text-wrap:balance}
-#desk .title43 small {margin-top:22px;font-size:38px}
+/* The title sits on the empty pavement, clear of the dome and the figures. */
+#desk .title43 {left:0;right:0;top:688px;font-size:64px;line-height:1;text-align:center;white-space:nowrap}
+#desk .title43 span {display:inline-block}
+#desk .title43 small {margin-top:12px;font-size:32px}
+#desk .welcome #guide {left:auto;right:104px;top:8px;bottom:auto;padding:9px 22px}
+/* Title entrance, once per launch. Only 'from' frames: every part ends in its normal state. */
+@keyframes settleScene {from{opacity:0;scale:1.05}50%{opacity:1}}
+@keyframes enterPart {from{opacity:0;translate:0 14px}}
+#desk.entering #stage {background:#140b18}
+#desk.entering #stage::before {content:"";position:absolute;inset:0;background:url(art/town.png) center/cover;animation:settleScene 2.7s ease-out backwards}
+#desk.entering :where(header>*,.title43>*,.welcome>section,.welcome>section>*,.welcome>.btn) {animation:enterPart .4s ease-out backwards}
+#desk.entering :is(header>*,.title43>span:first-child) {animation-delay:.5s}
+#desk.entering .title43>span+span {animation-delay:.8s}
+#desk.entering .title43>small {animation-delay:1.1s}
+#desk.entering .welcome>section {animation-delay:1.45s}
+#desk.entering .welcome>section>* {animation-delay:1.65s}
+#desk.entering .welcome>section>:nth-child(2) {animation-delay:1.75s}
+#desk.entering .welcome>section>:nth-child(3) {animation-delay:1.85s}
+#desk.entering .welcome>section>:nth-child(4) {animation-delay:1.95s}
+#desk.entering .welcome>section>:nth-child(5) {animation-delay:2.05s}
+#desk.entering .welcome>section>:nth-child(6) {animation-delay:2.15s}
+#desk.entering :is(.welcome>section>:nth-child(7),.welcome>.btn) {animation-delay:2.25s}
+/* Loading: the scene stays, dimmed; the engine reports no progress, so the cart just keeps going. */
+@keyframes driveCart {from{translate:-110px}to{translate:720px}}
+#desk #loading {position:absolute;inset:0;z-index:20;background:#180d1ea8;color:#fff2ce;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-shadow:3px 3px #2a1527;cursor:progress}
+#desk #loading .road {position:relative;width:720px;height:132px;overflow:hidden}
+#desk #loading .road::before {content:"";position:absolute;left:0;right:0;bottom:0;height:32px;border:8px solid transparent;border-image:url(assets/ui/controls/meter-empty.png) 8 fill stretch}
+#desk #loading img {position:absolute;left:0;bottom:6px;width:112px;height:112px;translate:304px}
+body:not(.still) #desk #loading img {animation:driveCart 3.2s linear infinite}
+#desk #loading b {font-size:38px}
+#desk #loading small {font-size:23px}
+#desk.waiting .welcome>:not(.title43),#desk.waiting #stage[data-view=stories]>*,#desk.waiting #stage dialog {display:none}
 /* English button labels are longer; leave room for the message beside them. */
 html[lang=en] #desk footer .btn {padding-inline:6px}
 html[lang=en] #desk .indexNav button {padding-inline:6px}

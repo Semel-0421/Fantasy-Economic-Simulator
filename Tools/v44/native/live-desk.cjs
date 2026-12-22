@@ -79,7 +79,7 @@ class Desk {
   }
   async title(){
     await this.page.goto('http://v44.test/index.html')
-    await this.page.waitForSelector('#start:enabled')
+    await this.page.waitForSelector('#desk:not(.entering) #start:enabled')
   }
   async idle(){ await this.page.locator('main:not([inert])').waitFor() }
   async view(){

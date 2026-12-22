@@ -9,6 +9,7 @@ Policy goal: the Friedman monetarist line. Money, velocity and prices are the ce
 1. **Only series the engine records.** Section 3 lists what exists and section 4 what must be recorded anew. No formula may read a value that is not in one of the two.
 2. **Class G or class D.**
    - **G (game):** the result feeds a decision of an NPC, a price, a rate or a saved value. It is computed in the engine with integers and the fixed-point type `Fx` (Q47.16), i128 for sums, and gives the same bits on every machine.
+   - A statistic of section 6 that section 8a gives to NPCs is class G for that use: the published figure is computed in the engine and saved with the publication. The rest of section 6 is class D.
    - **D (display):** the result is only shown (statistics office tables, newspaper, charts, the player's analysis screen). It may be computed with `f64` in the view layer or the client. A D value is never read back by a system and never saved.
    Logarithms, roots, exponentials and the normal distribution are allowed in both classes. In class G they come from the integer helpers of section 5.
 3. **One unit of account, the silver piece.** **[User 2026-12-22]** The engine counts money in the minor unit: 1 gold piece = 100 silver pieces, and every price, wage, balance and rate base is a whole number of silver pieces. The purpose is accuracy: a cheap good no longer jumps by a third when its price moves by one. Every money value in this document is in silver pieces, written `u`; the screen shows gold and silver. The move itself is section 12.
@@ -47,7 +48,7 @@ Missing against the approved statistics office design: **GDP and velocity.** The
 
 | Id | Series | Kept | Why |
 |---|---|---|---|
-| H1 | Per market cell: exponential mean `m` and exponential variance `v` (around `m`) of the weekly log price change (two `Fx`) | running | Volatility and trend without a 52-week ring per cell |
+| H1 | Per market cell: exponential mean `m` and exponential variance `v` (around `m`) of the weekly log price change (two `Fx`), and the count of observed weeks, capped at 52 | running | Volatility and trend without a 52-week ring per cell |
 | H2 | Per listing: quarter-end share price; per continent: share index | 20 quarters | Returns, beta, P/E history |
 | H3 | Per bond issuer: quarter-end yield to maturity and spread | 20 quarters | Credit view, yield curve |
 | H4 | Per node: wage bill and employed person-quarters (already recorded) joined as a wage rate | 4 q + 10 y | Real wage, labour share |
@@ -76,7 +77,7 @@ Tests are mechanical: each helper against an `f64` reference on seeded random in
 
 ## 6. Statistics formulas
 
-Class D unless marked G. `P` is the CPI of the scope (year-2 basket) unless a formula names the GDP deflator; `ref` is the reference price.
+Class D, except the figures section 8a hands to NPCs (S5, S11, S12, S13, S18 and the forecasts built on them), which are class G as published. `P` is the CPI of the scope (year-2 basket) unless a formula names the GDP deflator; `ref` is the reference price.
 
 ### Output and income
 - **S1 GDP by production.** `GVA_j = output_j − intermediate_j` per industry from the production accounts (facilities and transport, as in the workbook); `GDP_prod = Σ_j GVA_j + taxes on products − subsidies`.
@@ -123,7 +124,7 @@ Each forecast below is published (information use). Its **decision use**, where 
 - **F5 Permanent income (Friedman).** `Y^p_t = Y^p_{t−1} + θ·(Y_t − Y^p_{t−1})`; planned consumption `= c·Y^p`; transitory income `Y − Y^p` is saved.
 - **F6 Money demand (Cagan).** `ln(M / P) = α − β·π^e`: flight from money as expected inflation rises; the base for hoarding and for the fall of coin credibility in 4c.
 - **F7 Bonds.** Price `B = Σ_{k=1..n} c / (1 + y)^k + F / (1 + y)^n`; yield to maturity by bisection in `Fx`; duration `D = Σ k·PV_k / B`; spread over the best issuer of the continent; expected loss `PD × (1 − recovery)`.
-- **F8 Default distance (Merton, formula check M1).** `z = (ln(A / D) + (μ_A − σ_A²/2)·T) / (σ_A·√T)`, `PD = N(−z)`, with assets `A` and debt `D` from the statements, `μ_A` the return on assets of S11, and `σ_A ≈ σ_E · E / (E + D)` where `σ_E` is the volatility of the share's quarterly returns (H2) and `E` its market value. An issuer without listed shares takes the `σ_A` of its industry's listed groups, or has no figure.
+- **F8 Default distance (Merton, formula check M1).** `z = (ln(A / D) + (μ_A − σ_A²/2)·T) / (σ_A·√T)`, `PD = N(−z)`, with assets `A` and debt `D` from the statements, `μ_A` the return on assets of S11, and `σ_A ≈ σ_E · E / (E + D)` where `σ_E` is the yearly volatility of the share (the standard deviation of quarterly returns from H2, times 2) and `E` its market value. An issuer without listed shares takes the `σ_A` of its industry's listed groups, or has no figure.
 - **F9 Shares.** Gordon `P = D₁ / (r − g)` when `r > g`; earnings yield; **beta** `cov(r_i, r_m) / var(r_m)` on quarterly returns (H2); required return `r = r_f + β·(r_m − r_f)`. Shown against the engine's fundamental × premium.
 - **F10 Cost of carry and forward price.** `F = S·exp((r + s − y)·T)`: interest `r`, storage and spoilage `s`, convenience `y`, all per week, `T` in weeks (a yearly rate is divided by 52). The fair price of a delivery request or a forward contract of `T` weeks.
 - **F11 Option value (Black–Scholes, Black-76).** `C = S·N(d₁) − K·e^{−rT}·N(d₂)`, `d₁ = (ln(S/K) + (r + σ²/2)T) / (σ√T)`, `d₂ = d₁ − σ√T`; on a forward `C = e^{−rT}(F·N(d₁') − K·N(d₂'))` with `d₁' = (ln(F/K) + σ²T/2) / (σ√T)`, `d₂' = d₁' − σ√T`. Rates and `σ` on one time basis. The game has no option contract today. Uses that exist: the fair fee of a bank guarantee, the fair premium of cargo insurance (a put on the cargo), the value of a pre-emption right. Shown as a reference price only.
@@ -152,7 +153,7 @@ Each forecast below is published (information use). Its **decision use**, where 
 | Wholesale dealers, facilities | F12, F3 | Stock target = reorder point; order size = `Q`; a dealer's bid falls as the published elasticity says a glut is near |
 | Facilities, investors | S13, S11, S12 | A new facility or a change of use prefers the industry whose published idle reason is "no demand" least and whose margin is highest; input shortage named by the bottleneck log raises the bid for that input |
 | Households | F5, F4 | Planned spending follows permanent income; expected inflation from the published outlook moves the split between coin and goods (with F6, the base of hoarding in 4c) |
-| Bond and bill buyers, banks | F7, F8, section 13 | Yield asked = base rate + expected loss + the option spread of section 13; discount and advance on a secured bill from the volatility of the pledged good |
+| Bond and bill buyers, banks | F7, F8, section 13 | Yield asked = base rate + the option spread of section 13 (which already holds the expected loss; where no option figure exists, base rate + F7's expected loss instead); discount and advance on a secured bill from the volatility of the pledged good |
 | Share buyers | S18, F9 | The fundamental stays the engine's; the published earnings yield against the bond yield moves the money put into shares (it adds to the premium rule, it does not replace it) |
 | The state, the mint | S5, F4 | Unchanged: the fixed `k` rule needs no forecast. The figures are published so the player can check the rule is kept |
 
@@ -194,17 +195,17 @@ Decided by the user on 2026-12-22; the details below are the lead's proposal.
 
 The user asked (2026-12-22) whether the option formula can serve the existing bill trade, bonds and shares. It can, in the structural form of Merton (1974): each of the three is an option on an asset whose value and volatility the engine can state. No new contract is needed.
 
-Notation: `C(S, K, σ, T, r)` and `P(S, K, σ, T, r)` are the call and put of F11; `T` in years, `σ` yearly.
+Notation: `C(S, K, σ, T, r)` and `P(S, K, σ, T, r)` are the call and put of F11; `T` in years, `σ` yearly (weekly `σ` of H1 times `√52`, quarterly `σ` of H2 times 2). For goods that spoil or cost storage the put is taken on the forward of F10 (Black-76), not on the spot price, or it comes out too small.
 
 | Instrument | Option reading | Inputs | What it gives | Fit |
 |---|---|---|---|---|
-| **Secured bill** (discounted against pledged goods; wholesaler design section 4, banking L4) | The lender holds the face and is short a put on the pledged goods: if they are worth less than the face at the due date, it bears the gap | `S` = pledged quantity × price, `K` = face, `σ` of the good from H1, `T` = weeks to due / 52 | Fair discount = time value + `P(S, K)`. Advance limit: the largest face with `P / K` under a set loss share, in place of the flat 50% cap. A grain bill and a jewellery bill then get different terms | **Good.** One asset, a short term, volatility is recorded per cell |
+| **Secured bill** (discounted against pledged goods; wholesaler design section 4, banking L4) | The lender holds the face and is short a put on the pledged goods: if they are worth less than the face at the due date, it bears the gap | `S` = pledged quantity × price, `K` = face, `σ` of the good from H1, `T` = weeks to due / 52 | Upper bound of the fair discount = time value + `P(S, K)`: exact when the lender can claim only the pledge. Where the borrower stays liable beyond the pledge (the usual bill), the loss needs both a default and a shortfall, so the charge is `PD × P(S, K)` with `PD` from F8 or the lender's own write-off rate. Advance limit: the largest face with `P / K` under a set loss share, in place of the flat 50% cap. A grain bill and a jewellery bill then get different terms | **Good.** One asset, a short term, volatility is recorded per cell |
 | **Guaranteed bill** (banking G6) | The guarantor is short the same put | as above with the borrower's goods or assets | Fair guarantee fee = `P` | Good |
 | **Price cover** (a product of the private banks, 4a) | It is a put on a good sold to its holder | `S` price now, `K` covered price, `σ` from H1 | Fair premium = `P(S, K)` | **Good**, the most direct use |
 | **Cargo insurance** | A put on the load, plus the raid risk, which is not a price risk | `σ` from H1, raid loss from the engine's own expected raid loss | Premium = `P` + expected raid loss | Fair; the raid part stays the engine's rule |
 | **Company bond, bank loan to a group** | Risky debt = safe debt − put on the group's assets | `A` assets, `D` face of all debt, `σ_A` as in F8, `T` to maturity | Value `B = D·e^{−rT} − P(A, D)`; spread `= −ln(B / D) / T − r`; default chance `N(−d₂)` | **Fair.** Needs listed shares or an industry `σ_A`; statements are quarterly |
 | **State bond** | The state has no balance of assets to put in `A` | — | Not by this formula. Its spread stays the fiscal credit and custody rules of 4c | **No** |
-| **Share** | A call on the group's assets with strike = its debt | `A`, `D`, `σ_A`, `T` = mean maturity of the debt | `E = C(A, D)`: never below zero, and worth more than `A − D` for a group near its debt. Shown beside the engine's fundamental; proposed as a floor of the fundamental for indebted groups | **Fair.** For a group with little debt it equals the fundamental |
+| **Share** | A call on the group's assets with strike = its debt | `A`, `D`, `σ_A`, `T` = mean maturity of the debt | `E = C(A, D)`: never below zero and never below net assets `A − D·e^{−rT}`; the gap over net assets is large only for a group near its debt. Shown beside the engine's fundamental (facility value + years of earnings + money − loans), which is a different measure. **Not used as a price floor:** `σ_A` is itself taken from the share price, so that would be circular | **Display only** |
 | **Margin loan on shares, short position** | The lender is short a put on the shares pledged (a call for a short) | `S` shares × price, `K` loan, `σ_E` from H2 | The advance a private lender can give at a set loss share; the call level of a margin loan. The state still sets no ratio (stock market K2): this is each lender's own sum | Good |
 | **Pre-emption right** (mine and mint, 4m) | A call on the metal at the agreed price | `σ` of the metal from H1 | Fair value of the right | Fair |
 
@@ -214,4 +215,4 @@ Notation: `C(S, K, σ, T, r)` and `P(S, K, σ, T, r)` are the call and put of F1
 - `r` is the lender's own rate for the term. Under full reserve there is no risk-free lending by the state, so the best issuer's yield of the continent stands in.
 - As a class G input (the bond and bill row of 8a) it is computed with the integer helpers of section 5 once a quarter per instrument, from published figures.
 
-**Proposed uses, in order.** (1) Price cover premium and secured-bill discount and advance: they replace flat numbers with a rule the player can read and beat. (2) Guarantee fee and margin advance. (3) Bond spread and the share floor, after H2 has four quarters of history. State bonds are left out.
+**Proposed uses, in order.** (1) Price cover premium and secured-bill discount and advance: they replace flat numbers with a rule the player can read and beat. (2) Guarantee fee and margin advance. (3) Bond spread, after H2 has four quarters of history; the share figure is shown only. State bonds are left out.

@@ -105,7 +105,11 @@ fn aid_fields(c: &SimulationConfig, m: &mut Fields) {
     put(m, "AidHabitFrugal", fx_str(c.aid_habit_frugal));
     put(m, "AidSubsidyShare", fx_str(c.aid_subsidy_share));
     put(m, "AidPolicyYears", json!(c.aid_policy_years));
-    put(m, "AidMandatePrice", fx_str(c.aid_mandate_price));
+    put(
+        m,
+        "AidMandatePricePermille",
+        json!(c.aid_mandate_price_permille),
+    );
 }
 
 fn part2(c: &SimulationConfig, m: &mut Fields) {

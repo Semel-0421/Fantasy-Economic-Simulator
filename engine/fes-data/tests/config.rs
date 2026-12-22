@@ -439,7 +439,7 @@ fn aid_habit_shares_default_to_half_three_tenths_and_a_fifth() {
         );
         assert_eq!(shares, (p(500), p(300), p(200)));
         assert_eq!((c.aid_subsidy_share, c.aid_policy_years), (p(500), 3));
-        assert_eq!(c.aid_mandate_price, p(1200));
+        assert_eq!(c.aid_mandate_price_permille, 1200);
     }
 }
 

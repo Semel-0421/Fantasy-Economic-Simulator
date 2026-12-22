@@ -117,7 +117,7 @@ fn part2(c: &mut SimulationConfig) {
     c.aid_habit_frugal = Fx::from_permille(200);
     c.aid_subsidy_share = Fx::from_permille(500);
     c.aid_policy_years = 3;
-    c.aid_mandate_price = Fx::from_permille(1200);
+    c.aid_mandate_price_permille = 1200;
     c.investment_payback_years = 0;
     c.investment_max_per_node = 24;
     c.investment_projects_per_node = 2;

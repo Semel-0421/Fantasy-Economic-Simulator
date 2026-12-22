@@ -88,7 +88,7 @@ config_fields! {
     aid_habit_frugal: Fx,
     aid_subsidy_share: Fx,
     aid_policy_years: i32,
-    aid_mandate_price: Fx,
+    aid_mandate_price_permille: i32,
     investment_payback_years: i32,
     investment_max_per_node: i32,
     investment_projects_per_node: i32,

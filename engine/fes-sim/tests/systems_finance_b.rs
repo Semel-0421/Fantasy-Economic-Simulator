@@ -855,6 +855,24 @@ fn a_necessity_at_1_1_gets_none() {
     assert_eq!(review(&mut sim), (vec![], vec![]));
 }
 
+/// Strictly above 1.2 of the anchor: 1.199 and exactly 1.2 get none, 1.201 gets one.
+#[test]
+fn a_mandate_needs_a_price_strictly_above_the_threshold() {
+    use fes_sim::agents::development::AID_MANDATE;
+    for (permille, mandated) in [(1199, false), (1200, false), (1201, true)] {
+        let mut sim = aid_ready(&[]);
+        let good = necessities(&sim, 1)[0];
+        price_at(&mut sim, good, permille);
+        let (policies, _) = review(&mut sim);
+        let want = if mandated {
+            vec![(AID_MANDATE, good, 1 + 3)]
+        } else {
+            vec![]
+        };
+        assert_eq!(policies, want, "price at {permille} permille");
+    }
+}
+
 #[test]
 fn one_new_mandate_a_year() {
     use fes_sim::agents::development::AID_MANDATE;

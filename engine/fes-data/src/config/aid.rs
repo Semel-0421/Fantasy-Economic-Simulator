@@ -30,7 +30,9 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     if c.aid_policy_years < 1 {
         return Err(bad("config.csv: aid.policy_years must be >= 1."));
     }
-    c.aid_mandate_price = r.permille("aid.mandate_price_permille", c.aid_mandate_price)?;
+    // Whole permille, so that a price of exactly this share is compared exactly (not above).
+    c.aid_mandate_price_permille =
+        r.int("aid.mandate_price_permille", c.aid_mandate_price_permille)?;
     Ok(())
 }
 
@@ -49,7 +51,10 @@ pub(super) fn omit_defaults(c: &mut SimulationConfig) {
         ("aid.habit_frugal_permille", c.aid_habit_frugal == p(200)),
         ("aid.subsidy_share_permille", c.aid_subsidy_share == p(500)),
         ("aid.policy_years", c.aid_policy_years == 3),
-        ("aid.mandate_price_permille", c.aid_mandate_price == p(1200)),
+        (
+            "aid.mandate_price_permille",
+            c.aid_mandate_price_permille == 1200,
+        ),
     ] {
         if is_default {
             c.effective.remove(key);

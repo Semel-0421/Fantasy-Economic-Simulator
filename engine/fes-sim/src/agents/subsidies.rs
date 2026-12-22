@@ -219,7 +219,7 @@ impl Opener<'_> {
     fn dearest_necessity(&self, nation: i32) -> Option<i32> {
         let markets = self.world.get::<MarketStore>();
         let capital = self.nodes.core[self.banks.nation_node(self.nodes, nation) as usize];
-        let limit = i128::from(self.db.config.aid_mandate_price.raw());
+        let limit = i128::from(self.db.config.aid_mandate_price_permille);
         let mut best: Option<(i32, i128, i128)> = None;
         for base in self.necessities() {
             let good = GoodId::from(base, QualityGrade::Mid).0;
@@ -229,7 +229,7 @@ impl Opener<'_> {
             let price = i128::from(markets.price[cell]);
             let anchor = i128::from(markets.good_base_price[good as usize]);
             if anchor <= 0
-                || price * i128::from(Fx::ONE_RAW) <= anchor * limit
+                || price * 1000 <= anchor * limit
                 || self.has_aid_policy(AID_MANDATE, nation, base)
             {
                 continue;

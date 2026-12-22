@@ -118,7 +118,7 @@ DEC-146 removes `currency.mint_permille`, `currency.gold_reserve`, `currency.sil
 | Section | Version | Contents |
 |---|---|---|
 | `agents.groups` | 2 | Adds `aid_habit` after `is_player`, one byte a group: 0 calculating, 1 customary, 2 frugal, 255 for a group added since the last production week, drawn then. A version-1 section loads with every group customary. |
-| `agents.development` | 2 | After `projects`: the aid policies (kind 0 mandate or 1 subsidy, nation, base good, end year), then `aid_runs` and `aid_aided` (per float and base good: last production week's facilities whose first output is that good that ran, with or without an aid line, and those that ran aided). A version-1 section loads with no policies and no counts. |
+| `agents.development` | 2 | After `projects`: the aid policies (kind 0 mandate or 1 subsidy, nation, base good, end year), then `aid_runs`, `aid_aided` and `aid_lined` (per float and base good: last production week's facilities whose first output is that good that ran, with or without an aid line; those that ran aided; and those that ran with a recipe that has an aid line, which makes the good a candidate for both aid policies, user 2026-12-22). A version-1 section loads with no policies and no counts. |
 
 The event `AidPolicyEnacted` (kind, nation node, base good, turn) is published when a nation enacts an aid policy; it is not yet listed in `event_record.rs`. Production observes the state's part of an aid as `ProductionClass::AidSubsidy`.
 

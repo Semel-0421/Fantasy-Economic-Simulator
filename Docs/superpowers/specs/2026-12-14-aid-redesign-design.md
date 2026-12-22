@@ -130,6 +130,11 @@ beside `subsidies`.
   an aid subsidy for the necessity with the lowest aided share, for the same number of years.
   Aided share of a good in a nation: of its facilities whose first output is that good and that
   ran last week, the part that ran aided.
+- **Candidates (user 2026-12-22).** For both policies a necessity is a candidate only when at least
+  one facility of the nation that ran last week makes it as first output with a recipe that has an
+  aid line. The aided share still counts every facility that ran, with an aid line or not; only
+  eligibility changes. Eligibility follows the recipes in use, so it widens when a later era's
+  recipes are loaded.
 
 Each enactment raises an event like `SubsidyEnacted`.
 

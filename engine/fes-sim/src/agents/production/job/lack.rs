@@ -2,7 +2,7 @@
 //! facility's run to pass its guard (`input_cost < output_value`, `input_cost <= cash`). The
 //! merchants' dealers bid for these units (user, 2026-12-22: merchants count the input demand of
 //! every production facility at a destination).
-use super::{input_grades, ProductionJob};
+use super::ProductionJob;
 use crate::agents::production::lines::AID_LINE;
 use fes_core::Fx;
 
@@ -12,9 +12,6 @@ pub struct FacilityLack {
     pub cell: i32,
     /// Units missing for this week's run.
     pub units: i64,
-    /// Units the facility can still take: its input store's cap less what it holds and less the
-    /// units on offer already counted for it. Never under `units`.
-    pub room: i64,
     /// The highest unit price of this input at which the run still passes the guard, the other
     /// inputs at their prices now.
     pub cap: i64,
@@ -81,29 +78,14 @@ impl ProductionJob<'_> {
         if cap <= 0 {
             return;
         }
-        // What the facility can take: this week's need, or its store's room when that is more.
-        let good = self.lines.good[k];
-        let held: i64 = input_grades(good)
-            .iter()
-            .map(|&g| self.store.held(f, g))
-            .sum();
-        let store = self.units(k, self.capacity_output(f)) * self.p.store_cap_weeks;
-        let want = need.max(store - held);
         let offers: Vec<(usize, i64)> = self
             .lines
             .inputs(k)
             .map(|(_, c, _)| (c, self.available(f, c)))
             .collect();
-        let counted = self.facility_lack.claim(offers.into_iter(), want);
-        let units = need - counted.min(need);
+        let units = need - self.facility_lack.claim(offers.into_iter(), need);
         if units > 0 {
-            let room = want - counted;
-            let lack = FacilityLack {
-                cell,
-                units,
-                room,
-                cap,
-            };
+            let lack = FacilityLack { cell, units, cap };
             self.facility_lack.lacks.push(lack);
         }
     }

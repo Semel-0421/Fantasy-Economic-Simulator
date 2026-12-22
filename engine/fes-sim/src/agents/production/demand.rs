@@ -34,11 +34,6 @@ impl FacilityDemand {
         self.at(cell).iter().map(|lack| lack.units).sum()
     }
 
-    /// Units the facilities that lack an input in `cell` can still take (`FacilityLack::room`).
-    pub fn room(&self, cell: usize) -> i64 {
-        self.at(cell).iter().map(|lack| lack.room).sum()
-    }
-
     /// The cells with any lack, ascending.
     pub(crate) fn cells(&self) -> impl Iterator<Item = usize> + '_ {
         self.lacks

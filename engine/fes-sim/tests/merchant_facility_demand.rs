@@ -57,8 +57,6 @@ struct Turn {
     consigned: i64,
     /// The facilities lacked at their market when the merchants weighed the week.
     lacked: i64,
-    /// The facilities that lack can still take there: their stores' room less the units on offer.
-    room: i64,
     /// The merchant sold to the dealer of the facilities' market.
     to_dealer: i64,
 }
@@ -317,19 +315,18 @@ impl Scene {
         }
     }
 
-    /// Units of grain the facilities lack in the cells of their market this week, and the room
-    /// they have for it.
-    fn lacked_there(&self) -> (i64, i64) {
+    /// Units the facilities lack of grain in the cells of their market this week.
+    fn lacked_there(&self) -> i64 {
         let ctx = self.sim.context();
         let markets = ctx.world.get::<MarketStore>();
         let Some(demand) = ctx.services.try_get::<FacilityDemand>() else {
-            return (0, 0);
+            return 0;
         };
         self.grain
             .iter()
             .filter_map(|&good| markets.try_find_cell(self.there as usize, good))
-            .map(|cell| (demand.lacked(cell), demand.room(cell)))
-            .fold((0, 0), |sum, at| (sum.0 + at.0, sum.1 + at.1))
+            .map(|cell| demand.lacked(cell))
+            .sum()
     }
 
     fn dealer_there(&self) -> Option<Account> {
@@ -363,8 +360,8 @@ impl Scene {
     }
 
     /// Plays `turns` turns and returns each one's grain units, checking every turn that coins are
-    /// kept, that the merchant neither loads nor leaves at the facilities' market more than the
-    /// facilities have room for, and that the dealer gets no more for them than the week's lack.
+    /// kept and that the merchant neither loads nor leaves at the facilities' market more than
+    /// the facilities lack.
     fn play(&mut self, turns: i32) -> Vec<Turn> {
         let merchant = Account::Merchant(self.a as i32);
         let dealer = self.dealer_there();
@@ -375,16 +372,10 @@ impl Scene {
             let shelf = self.merchant_units_there();
             self.sim.step().expect("step");
             assert_eq!(coin_gap(&self.sim), gap, "coins kept, turn {t}");
-            let (lacked, room) = self.lacked_there();
             let mut turn = Turn {
-                lacked,
-                room,
+                lacked: self.lacked_there(),
                 ..Turn::default()
             };
-            assert!(
-                lacked <= room,
-                "turn {t}: the lack is part of the room: {turn:?}"
-            );
             let goods = &self.sim.world().journal.goods()[start..];
             for g in goods.iter().filter(|g| self.is_grain(g.good)) {
                 turn.count(g, merchant, dealer);
@@ -392,12 +383,12 @@ impl Scene {
             // Facilities buy before the merchants act, so what left the shelf was there before.
             turn.consigned = (self.merchant_units_there() - (shelf - turn.used)).max(0);
             assert!(
-                turn.bought <= turn.room,
-                "turn {t}: loaded no more than the room: {turn:?}"
+                turn.bought <= turn.lacked,
+                "turn {t}: loaded no more than the lack: {turn:?}"
             );
             assert!(
-                turn.consigned + turn.to_dealer <= turn.room && turn.to_dealer <= turn.lacked,
-                "turn {t}: left no more than the room: {turn:?}"
+                turn.consigned + turn.to_dealer <= turn.lacked,
+                "turn {t}: left no more than the lack: {turn:?}"
             );
             out.push(turn);
         }

@@ -5,6 +5,7 @@ use crate::common::{
 };
 use fes_core::QualityGrade::Mid;
 use fes_sim::agents::{money_ledger::state_excess, BankState, NobleState};
+use fes_sim::economy::CurrencyState;
 use fes_sim::economy::{
     coinage::{Coinage, ARGEN, SOLITH},
     markets::consign_sovereign,
@@ -48,8 +49,12 @@ fn market(short: bool, price: i32) -> Market {
     }
     let cell = markets.try_find_cell(core, plate).unwrap();
     markets.price[cell] = price;
+    // Short: the path a tenth over the coin supply, so the bullion target is over the bullion held
+    // while the wallet target (T1 of Plan 4c reads the path) stays within the households' coins.
+    let continent = nodes.continent[node] as usize;
+    let supply = ctx.world.get::<CurrencyState>().coin_supply[continent];
     let c = ctx.world.get_mut::<Coinage>();
-    c.path_target[nodes.continent[node] as usize] = if short { 1_000_000_000 } else { 0 };
+    c.path_target[continent] = if short { supply + supply / 10 } else { 0 };
     let excess = state_excess(&ctx.world, nodes, banks, &db.config, nation as i32);
     move_coins(&mut sim, Account::Noble(node as i32), mine, 100);
     move_coins(

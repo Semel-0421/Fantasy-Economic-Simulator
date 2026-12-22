@@ -61,3 +61,12 @@ Example criteria **[Proposal]:** no type above 25% share in normal years, all ni
 - Merchant shares (years 30-40): aggressive-peddler 21.8%, ordinary-peddler 20.2%, cautious-peddler 16.4%, the other six 6.4-7.3%. This differs from the individual model in section 3.
 - Government: real GDP against current, small 95%, interventionist 102%. Lobbying, favours and waste are not modelled, so this does not rank them.
 - Limits: the wage deduction (model 0.7M, measured 4.3M) and median merchant cash (962, measured about 650) do not match the engine. Debasement and hoarding are unbuilt 4c draft rules. The bond amendment and stock markets are left out.
+
+## 6. Stage 4 historical event checks
+**[Rough]** The stage 3 reduced model, k 3%, medians of 20 runs per condition. Reference only, not a request to change rules.
+- Great Depression: nominal GDP -24% with the money fall only, -23% with the velocity fall only, -38% with both. Actual nominal GDP -45% (BEA); Friedman-Schwartz money income -53%. Real: model (both) -33%, BEA -26%, F&S real income -36%. The velocity fall is fed in from history, not produced by the model.
+- English recoinage of 1696: recalling everything with 15% new money ready gives nominal GDP -31% and a crunch in 100% of runs; with 50% ready, -8% and 0%.
+- Debasement (Ottoman 1585-86 type, year 4): without hoarding prices x2.3 (history: x2 within 3 years). With the 4c draft hoarding rule (10% a week) prices x1.1 and output x0.4, which does not match history.
+- 4c draft recoinage condition (computed): with the k 3% target reserve (4.5% of money), recoinage cannot start when average fineness is below about 82%.
+- Crunch test: the one-year -15% line caught 0% of the money-only Depression case, a cumulative 5-year-peak line caught 100%. Both 0% in normal runs.
+- Limits: Rome and Byzantium compared by direction only; cases with prices up tens of times are outside the model.

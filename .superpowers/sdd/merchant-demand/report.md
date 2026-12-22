@@ -427,3 +427,74 @@ Full default suite, replay, golden, long runs: not run (lead's order). No fixtur
    facilities buy it week by week. Is that wanted?
 
 END OF CLOUD RUN 2
+
+## Cloud run 3
+
+Order 3 of the lead: option D. Base 1c682279. Code commit 45210ad.
+
+### 1. What changed
+- The room is out again: `FacilityLack` is `{cell, units, cap}`, `FacilityDemand::room` is gone, `ConsignRooms`,
+  `markets.rs` and `demand.rs` are as at 96ae619b. The load cap (`units_worth_there`) and what a merchant may
+  consign are the week's lack. No field or helper that only served the room is left.
+- Kept: `LackBook` (a unit on offer counted for one facility only, in the order the facilities run) and its two
+  tests (`lack::tests::a_unit_on_offer_is_counted_for_one_facility_only`,
+  `merchant_facility_demand::a_unit_on_the_shelf_covers_the_lack_of_one_facility_only`).
+- `tests/merchant_facility_demand.rs` `play` asserts per turn, as in run 1: coins kept, `bought <= lacked`,
+  `consigned + to_dealer <= lacked` (which holds `to_dealer <= lacked`). Against 96ae619b the file differs only by
+  the new test.
+- The request-board tests were not edited and are green.
+- Price rule, all-or-nothing run, pledged lots: untouched.
+
+### 2. Gates
+```
+cargo fmt --all --check                                                    clean
+cargo clippy --workspace --all-features --all-targets -- -D warnings      clean (exit 0)
+cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/merchant/) | test(/production/) | test(/input_reach/) | test(/wholesale/) | test(/consign/) | test(/markets::/) | test(/requests/) | test(/facility/) | test(/input_/) | test(/dealer/) | test(/lack::/)'
+     Summary [  42.846s] 447 tests run: 447 passed, 1417 skipped
+```
+Full default suite, replay, golden, long runs: not run. No fixture re-recorded.
+
+### 3. Probe (data/free seed 1, t26-86; probe deleted again)
+`cargo nextest run -p fes-sim --lib --all-features --run-ignored only --no-capture -E 'test(probe_c1_grain)'`:
+`1 test run: 1 passed`.
+
+| turn | c1 price: run 3 / run 2 / run 1 | c1 shelf (of it pledged): run 3 / run 2 / run 1 | run 3 lacks (units, cap) | c2 price / shelf, run 3 |
+|---|---|---|---|---|
+| 26 | 10 / 15 / 16 | 150 (144) / 228 (205) / 110 (105) | (20, 11), (17, 8) | 3 / 1,819 |
+| 36 | 16 / 17 / 11 | 90 (80) / 227 (205) / 105 (105) | (13, 15), (29, 12), (24, 8) | 3 / 2,188 |
+| 46 | 17 / 33 / 16 | 81 (74) / 227 (205) / 105 (105) | (11, 16), (25, 16), (25, 8) | 3 / 2,297 |
+| 56 | 42 / 39 / 18 | 76 (73) / 164 (0) / 9 | (5, 37), (21, 17), (24, 8) | 3 / 2,333 |
+| 66 | 31 / 43 / 22 | 90 (73) / 16 (0) / 24 | (20, 26), (8, 8) | 3 / 2,374 |
+| 76 | 54 / 46 / 25 | 73 (73) / 16 (0) / 5 | (15, 54), (3, 41), (22, 4) | 3 / 2,226 |
+| 86 | 61 / 51 / 43 | 73 (73) / 59 (0) / 1 | (12, 61), (16, 42), (25, 8) | 3 / 2,188 |
+
+(Run 1's pledged column: 105 for t26-46 as found in run 2, section 3; not measured for its later rows.)
+
+| over t26-86 | run 3 | run 2 | run 1 |
+|---|---|---|---|
+| weeks with a lack | 60 | 54 | 59 |
+| of them, price above every cap | 34 | 36 | 22 |
+| weeks facilities bought from the shelf / units | 18 / 468 | 12 / 419 | 25 / 657 |
+| output-change weeks: flour / malt / porridge | 16 / 5 / 10 | 13 / 4 / 12 | 23 / 5 / 11 |
+
+Reading: run 3 lies between run 2 and run 1, and is still below run 1 on purchases and flour although the only
+difference to run 1 is the Q2 fix. Seen in the run-3 lines:
+- 73 units of Merchant 123 (five lots) were pledged for the whole run, 144 units of the shelf at t26; the shelf that
+  facilities could buy was 0-17 units in most weeks.
+- The price is above every cap in 34 weeks (run 1: 22) and climbs to 61 at t86 (run 1: 43): with the Q2 fix the
+  recorded lacks are larger (the true shortfall), and the price of the near-empty cell rises faster. This is the
+  Q1 matter, left as ordered.
+- One seed and one cell; the runs differ from before t26, so the columns show three runs, not isolated effects.
+
+### 4. CI of PR 22 (not fixed here, lead's call)
+- On head 1c682279 the `engine` job fails to compile the merge with the base: the base `claude/plan4a-impl` (now
+  64f948b, 10 commits ahead of this branch's base 49ee4eed) has a new `agents/production/seed.rs` that builds a
+  `ProductionJob` without `facility_lack`. The fix is one line there (`facility_lack: &mut Default::default()`)
+  after merging the base into this branch. I did not merge the base unasked: it would move the review head by ten
+  foreign commits.
+- On head 96ae619b the job failed in `fes-data/tests/config.rs` (recorded C# config values); this branch changes
+  nothing under `fes-data` or `data`.
+
+Question: shall I merge `claude/plan4a-impl` into this branch and add the field in `seed.rs`?
+
+END OF CLOUD RUN 3

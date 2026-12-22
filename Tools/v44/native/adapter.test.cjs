@@ -23,6 +23,14 @@ test('disabled actions and refusals share Korean reasons for every M2 code',()=>
   assert.equal(reasonText({code:'other',text:'오류 Internal detail'}),fallback)
   assert.equal(reasonText('constructor'),fallback)
 })
+test('a shared code names what is really missing',()=>{
+  const {reasonText}=context.window.gamePort
+  assert.match(reasonText({code:'cart_full'},'previewBusiness',{to_warehouse:true}),/^창고/)
+  assert.match(reasonText({code:'cart_full'},'previewBusiness',{to_warehouse:false}),/^수레/)
+  assert.match(reasonText({code:'no_funds',text:'You do not hold that many shares.'}),/은행주/)
+  assert.match(reasonText({code:'no_funds',text:'You do not hold that many units.'}),/좌수/)
+  assert.match(reasonText({code:'no_funds',text:'Not enough cash.'}),/자금/)
+})
 test('unconnected desktop denies every operation including save',async()=>{
   const port=context.window.gamePort
   assert.equal(port.available,false)

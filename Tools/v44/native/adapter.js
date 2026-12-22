@@ -70,6 +70,10 @@ function desktopAdapter(invoke, timeout = 600000) {
     let notice = '요청이 거절되었습니다.'
     if (code !== 'other') {
       if (!Object.hasOwn(notices, code)) return notice
+      // The engine reports missing units and shares as missing funds.
+      if (code === 'no_funds' && text === 'You do not hold that many shares.') return '보유한 은행주 수량을 초과했습니다.'
+      if (code === 'no_funds' && text === 'You do not hold that many units.') return '보유한 펀드 좌수를 초과했습니다.'
+      if (code === 'cart_full' && payload?.to_warehouse) return '창고에 적재 공간이 부족합니다.'
       if (code === 'no_demand' && (args?.room === 0 || args?.room === '0'))
         return notices[code] + ' 남은 매입 가능 수량은 0개입니다.'
       return notices[code]

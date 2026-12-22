@@ -9,7 +9,7 @@ use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::Simulation;
+use fes_sim::{Simulation, SimulationBuilder};
 
 pub fn fiscal(sim: &Simulation) -> &Fiscal {
     sim.world().get::<Fiscal>()
@@ -259,4 +259,56 @@ pub fn cap_of(sim: &Simulation, nation: usize) -> i64 {
         .fiscal
         .pledge_permille;
     fes_sim::economy::fiscal_math::pledge_cap(fiscal(sim).expected[nation], pledge)
+}
+
+/// The sample world in which only the debt service step runs: no other system moves a coin, so the
+/// week's tax is what the test pays.
+pub fn quiet_world() -> Simulation {
+    let ids = super::build_sample(&[]).system_infos();
+    let source = super::sample_config(&[]);
+    let builder = SimulationBuilder::from_data(&source, 42).expect("builder");
+    let others = ids.into_iter().map(|(id, _, _)| id);
+    others
+        .filter(|&id| id != "agents.debt_service")
+        .fold(builder, |b, id| b.remove_system(id))
+        .build()
+        .expect("build")
+}
+
+/// The free data under seed 1; every nation expects tax and owes the player a bond.
+pub fn indebted_world() -> Simulation {
+    let source = fes_data::FileDataSource::new(fes_core::testing::free_data_dir());
+    let mut sim = super::build(&source, 1);
+    for n in 0..fiscal(&sim).nation_count() {
+        give_expected(&mut sim, n, 1_000_000);
+        push_player_state_bond(&mut sim, n, 10_400);
+    }
+    sim
+}
+
+/// Credits less debits of each account of `of` in `records`.
+pub fn net_flow(records: &[Record], of: Account) -> i64 {
+    records
+        .iter()
+        .map(|r| i64::from(r.payee == of) * r.amount - i64::from(r.payer == of) * r.amount)
+        .sum()
+}
+
+/// What holds after every turn of every run: the fund is no debt, the arrears are what the rows
+/// say, a nation in arrears is held, and overdue principal is a part of the face.
+pub fn assert_fiscal_state(sim: &Simulation, what: &str) {
+    let bank = sim.world().get::<BankState>();
+    for n in 0..fiscal(sim).nation_count() {
+        assert!(fund_of(sim, n) >= 0, "{what}, nation {n}: the fund");
+        let owed = fes_sim::agents::credit_system::state_arrears(sim.world(), n as i32);
+        let arrears = fiscal(sim).arrears[n];
+        assert_eq!(arrears, owed, "{what}, nation {n}: the arrears");
+        assert!(arrears <= 0 || bank.held(n), "{what}, nation {n}: the hold");
+        for (face, _, overdue) in state_rows(sim, n) {
+            assert!(
+                0 <= overdue && overdue <= face,
+                "{what}, nation {n}: {overdue} of {face} overdue"
+            );
+        }
+    }
 }

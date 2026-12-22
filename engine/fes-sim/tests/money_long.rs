@@ -28,6 +28,7 @@ fn thirty_years(seed: u64) {
         common::assert_conserved(&sim, &what);
         assert_ledger_matches_supply(&sim, &what);
         assert_on_or_under_path(&sim, &what);
+        common::fiscal::assert_fiscal_state(&sim, &what);
         if report.turn % WEEKS_PER_YEAR == 0 {
             assert_metal_identity(&sim, &what);
             common::metals::assert_physical_balance(&sim, &what);

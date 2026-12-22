@@ -182,7 +182,10 @@ fn no_payment_is_skipped_while_the_state_holds_a_coin() {
 
 #[test]
 fn coins_are_conserved_through_arrears() {
-    overburdened(|sim| assert_conserved(sim, "after the service"));
+    overburdened(|sim| {
+        assert_conserved(sim, "after the service");
+        assert_fiscal_state(sim, "after the service");
+    });
 }
 
 #[test]

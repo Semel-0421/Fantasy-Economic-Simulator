@@ -609,14 +609,8 @@ fn the_schedule_matches_what_the_engine_charges() {
         let mut paid = 0;
         for _ in 0..52 {
             sim.step().unwrap();
-            paid += turn_records(&sim)
-                .iter()
-                .filter(|r| {
-                    r.payer == wallet(0)
-                        && matches!(r.kind, TransferKind::Interest | TransferKind::BondRedeem)
-                })
-                .map(|r| r.amount)
-                .sum::<i64>();
+            let (from_fund, from_wallet) = service_paid(&turn_records(&sim), 0);
+            paid += from_fund + from_wallet;
         }
         assert_eq!(paid, due, "fiscal credit {fiscal_credit}");
     }
@@ -848,4 +842,156 @@ fn a_save_with_bad_overdue_is_refused() {
         fiscal_mut(&mut bad).arrears[0] = arrears;
         assert!(load(&bad).is_err(), "row {row} with overdue {overdue}");
     }
+}
+
+// Task 6: the pledge into the fund.
+
+/// One quiet week of nation 0; what the service paid from its wallet.
+fn quiet_week(sim: &mut Simulation, net_tax: i64) -> i64 {
+    assert_eq!(week_net_tax(&mut sim.context_mut().world)[0], net_tax);
+    sim.step().unwrap();
+    service_paid(&turn_records(sim), 0).1
+}
+
+#[test]
+fn a_nation_without_debt_sets_nothing_aside() {
+    let mut sim = crate::common::build(&crate::common::sample_config(&[BONDS_OFF]), 1);
+    for turn in 0..60 {
+        sim.step().unwrap();
+        assert!(fiscal(&sim).fund.iter().all(|&f| f == 0), "turn {turn}");
+        assert!(turn_records(&sim)
+            .iter()
+            .all(|r| !matches!(r.payee, Account::DebtFund(_))));
+    }
+    assert!(fiscal(&sim).receipts_year.iter().any(|&r| r > 0));
+
+    let mut sim = quiet_world();
+    push_player_state_bond(&mut sim, 0, 1_000);
+    let own = own_account(&sim, 0);
+    let row = state_row_indices(&sim, 0)[0];
+    let world = &mut sim.context_mut().world;
+    let kind = TransferKind::InternalFunding;
+    assert_eq!(
+        transfer(world, wallet(0), Account::DebtFund(0), 500, kind),
+        500
+    );
+    let kind = TransferKind::BondRedeem;
+    assert_eq!(transfer(world, wallet(0), own, 1_000, kind), 1_000);
+    world.get_mut::<BondTable>().remove_row_swap_back(row);
+    let before = wallet_of(&sim, 0);
+    sim.step().unwrap();
+    assert_eq!(fund_of(&sim, 0), 0);
+    assert_eq!(wallet_of(&sim, 0), before + 500);
+}
+
+#[test]
+fn a_quarter_of_the_weeks_tax_goes_to_the_fund() {
+    let mut sim = quiet_world();
+    push_player_state_bond(&mut sim, 0, 104_000);
+    assert!(service_due(&sim, 0, &[]) > 5_000);
+    let before = wallet_of(&sim, 0);
+    pay_tax(&mut sim, 0, 1_000);
+    let served = quiet_week(&mut sim, 1_000);
+    assert_eq!(fiscal(&sim).receipts_year[0], 1_000, "no other tax");
+    assert_eq!(fund_of(&sim, 0), 250);
+    assert_eq!(wallet_of(&sim, 0), before + 750 - served);
+    assert_eq!((fiscal(&sim).pending[0], fiscal(&sim).remainder[0]), (0, 0));
+    assert_conserved(&sim, "after the pledge");
+}
+
+#[test]
+fn the_fund_stops_at_a_years_service() {
+    let mut sim = quiet_world();
+    push_player_state_bond(&mut sim, 0, 104_000);
+    let mut funds = Vec::new();
+    for _ in 0..4 {
+        pay_tax(&mut sim, 0, 20_000);
+        quiet_week(&mut sim, 20_000);
+        assert!(fund_of(&sim, 0) <= service_due(&sim, 0, &[]));
+        funds.push(fund_of(&sim, 0));
+    }
+    assert_eq!(funds[0], 5_000, "the first week is not enough");
+    assert_eq!(funds[3], service_due(&sim, 0, &[]));
+}
+
+#[test]
+fn a_refund_week_pledges_nothing() {
+    let mut sim = quiet_world();
+    push_player_state_bond(&mut sim, 0, 104_000);
+    let own = own_account(&sim, 0);
+    pay_tax(&mut sim, 0, 100);
+    let world = &mut sim.context_mut().world;
+    let kind = TransferKind::CompanyTaxRefund;
+    assert_eq!(transfer(world, wallet(0), own, 140, kind), 140);
+    quiet_week(&mut sim, -40);
+    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (0, -40));
+    pay_tax(&mut sim, 0, 100);
+    quiet_week(&mut sim, 100);
+    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (15, 0));
+}
+
+#[test]
+fn a_pledge_the_wallet_cannot_pay_is_not_lost() {
+    let mut sim = quiet_world();
+    push_player_state_bond(&mut sim, 0, 104_000);
+    assert_eq!((fund_of(&sim, 0), crown_of(&sim, 0)), (0, 0));
+    pay_tax(&mut sim, 0, 1_000);
+    drain_wallet(&mut sim, 0);
+    quiet_week(&mut sim, 1_000);
+    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (0, 1_000));
+    let owed = fiscal(&sim).arrears[0];
+    assert!(owed > 0);
+    pay_wallet(&mut sim, 0, 3 * owed + 1_000, TransferKind::InternalFunding);
+    quiet_week(&mut sim, 0);
+    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (250, 0));
+}
+
+#[test]
+fn coins_are_conserved_through_the_fund() {
+    let mut sim = indebted_world();
+    let nations = fiscal(&sim).nation_count();
+    let mut flow = vec![0; nations];
+    let mut most = 0;
+    for turn in 0..104 {
+        sim.step().unwrap();
+        let what = format!("turn {turn}");
+        assert_conserved(&sim, &what);
+        assert_fiscal_state(&sim, &what);
+        let records = turn_records(&sim);
+        for (n, flow) in flow.iter_mut().enumerate() {
+            *flow += net_flow(&records, Account::DebtFund(n as i32));
+            assert_eq!(*flow, fund_of(&sim, n), "{what}, nation {n}");
+            most = most.max(*flow);
+        }
+    }
+    assert!(most > 0, "no fund ever held a coin");
+}
+
+#[test]
+fn two_runs_are_equal() {
+    let (mut a, mut b) = (indebted_world(), indebted_world());
+    for turn in 0..104 {
+        a.step().unwrap();
+        b.step().unwrap();
+        assert_eq!(a.world_hash(), b.world_hash(), "turn {turn}");
+    }
+}
+
+#[test]
+fn a_run_is_the_same_after_a_load() {
+    let mut sim = indebted_world();
+    let mut loaded: Vec<Simulation> = Vec::new();
+    let mut funded = false;
+    for turn in 0..104 {
+        if turn == 30 || turn == 60 {
+            funded |= fiscal(&sim).fund.iter().any(|&f| f > 0);
+            loaded.push(load(&sim).expect("loads"));
+        }
+        sim.step().unwrap();
+        for other in &mut loaded {
+            other.step().unwrap();
+            assert_eq!(other.world_hash(), sim.world_hash(), "turn {turn}");
+        }
+    }
+    assert!(funded, "one save has a fund");
 }

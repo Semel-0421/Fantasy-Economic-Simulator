@@ -3,8 +3,8 @@
 use crate::common;
 
 use common::credibility::served_interest;
-use common::{build_sample, sample_config};
-use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
+use common::{build_sample, fiscal, sample_config};
+use fes_sim::agents::credit_system::{state_debt, BOND_PLAYER_HOLDER};
 use fes_sim::agents::intermediation::{Debt, DebtKind};
 use fes_sim::agents::money_ledger::state_excess;
 use fes_sim::agents::{BankState, BondTable, ContractTable, GroupTable};
@@ -220,27 +220,33 @@ fn a_week_51_refund_that_empties_the_wallet_is_a_deficit_year() {
     assert_eq!(cred(&sim).deficit_years[0], 1);
 }
 
+/// Empties nation 0's wallet into its capital's households and makes those rich.
+fn make_poor(sim: &mut Simulation) {
+    let (node, _) = capital(sim, 0);
+    let coins = sim.world().get::<BankState>().reserve[0].max(0);
+    let moved = transfer(
+        &mut sim.context_mut().world,
+        Account::BankReserve(0),
+        Account::Households(node),
+        coins,
+        TransferKind::Wage,
+    );
+    assert_eq!(moved, coins);
+    let target = coins - excess(sim, 0);
+    new_coins(
+        sim,
+        Account::Households(node),
+        target.max(0) * 2 + 1_000_000,
+    );
+}
+
 #[test]
 fn week_51_arrears_that_refill_the_wallet_make_a_sound_year() {
     // Finding 2: tax arrears collected in `finish_turn` count for the year they are paid in.
     let wallet = Account::BankReserve(0);
     let poor = |sim: &mut Simulation| {
-        let (node, _) = capital(sim, 0);
-        let coins = sim.world().get::<BankState>().reserve[0].max(0);
-        let moved = transfer(
-            &mut sim.context_mut().world,
-            wallet,
-            Account::Households(node),
-            coins,
-            TransferKind::Wage,
-        );
-        assert_eq!(moved, coins);
-        let target = coins - excess(sim, 0);
-        new_coins(
-            sim,
-            Account::Households(node),
-            target.max(0) * 2 + 1_000_000,
-        );
+        assert_eq!(state_debt(sim.world(), 0), 0, "no pledge takes a part");
+        make_poor(sim);
     };
     let plain = year_end_with(poor, None);
     let under = excess(&plain, 0);
@@ -260,6 +266,25 @@ fn week_51_arrears_that_refill_the_wallet_make_a_sound_year() {
     let mut sim = sim;
     sim.step().expect("new year");
     assert_eq!(cred(&sim).deficit_years[0], 0);
+}
+
+/// Package C1b, A4: with a bond, a part of the same arrears goes on into the debt fund at the close.
+#[test]
+fn week_51_arrears_of_an_indebted_nation_are_split_with_its_fund() {
+    let wallet = Account::BankReserve(0);
+    let poor = |sim: &mut Simulation| {
+        fiscal::push_player_state_bond(sim, 0, 104_000);
+        make_poor(sim);
+    };
+    let plain = year_end_with(poor, None);
+    let (node, _) = capital(&plain, 0);
+    let payer = Account::Households(node);
+    let toll = 10_000;
+    let sim = year_end_with(poor, Some((payer, wallet, DebtKind::Toll, toll)));
+    let to_wallet = wallet_of(&sim) - wallet_of(&plain);
+    let to_fund = fiscal::fund_of(&sim, 0) - fiscal::fund_of(&plain, 0);
+    assert_eq!(to_wallet + to_fund, toll);
+    assert_eq!(to_fund, toll / 4, "a quarter is pledged");
 }
 
 #[test]

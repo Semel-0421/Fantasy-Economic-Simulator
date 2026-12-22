@@ -1,15 +1,18 @@
 //! A nation's fiscal state (Plan 4c package C1b; section `economy.fiscal`, version 1): expected
 //! tax receipts, the debt service fund, the crown purse and the figures published each year.
 //! The formulas are in `fiscal_math`.
-use super::fiscal_math::{expected_receipts, first_estimate, FIRST_ESTIMATE_WEEKS};
+use super::fiscal_math::{expected_receipts, first_estimate, pledge_part, FIRST_ESTIMATE_WEEKS};
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
+use crate::agents::credit_system::state_service_due;
 use crate::agents::{BankState, BondTable};
 use crate::clock::SimClock;
 use crate::context::SimContext;
 use crate::error::SimError;
-use crate::stats::{Account, TransferKind};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_data::SimulationConfig;
+use std::sync::Arc;
 
 /// A nation's fiscal figures as fixed at a year's close (spec A10).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -425,6 +428,40 @@ pub fn week_net_tax(world: &mut WorldState) -> Vec<i64> {
     week_receipts(world).net_tax
 }
 
+/// A4: the pledged share of the week's net tax goes from the wallet to the debt fund until the fund
+/// holds the service of the coming 52 weeks; what it holds above that goes back. The hold does not
+/// stop it.
+fn pledge_week(world: &mut WorldState, config: &SimulationConfig, nation: usize, net: i64) {
+    let n = nation as i32;
+    let has_debt = world
+        .try_get::<BondTable>()
+        .is_some_and(|bonds| bonds.issuer.contains(&!n));
+    let target = if has_debt {
+        state_service_due(world, config, n, &[])
+    } else {
+        0
+    };
+    let (wallet, fund) = (Account::BankReserve(n), Account::DebtFund(n));
+    let pledge = config.fiscal.pledge_permille;
+    let f = world.get::<Fiscal>();
+    let need = target.saturating_sub(f.fund[nation]);
+    let (coins, mut pending, remainder) =
+        pledge_part(f.pending[nation], net, pledge, f.remainder[nation], need);
+    let paid = transfer(world, wallet, fund, coins, TransferKind::InternalFunding);
+    if paid < coins {
+        // What the wallet could not pay is pledged again next week.
+        let unpaid = i128::from(coins - paid) * 1000 / i128::from(pledge);
+        pending = pending.saturating_add(i64::try_from(unpaid).unwrap_or(i64::MAX));
+    }
+    let f = world.get_mut::<Fiscal>();
+    f.pending[nation] = pending;
+    f.remainder[nation] = remainder;
+    let above = f.fund[nation] - target;
+    if above > 0 {
+        transfer(world, fund, wallet, above, TransferKind::InternalFunding);
+    }
+}
+
 /// The close of the week (A1): called in `finish_turn` before the statistics archive the
 /// journal. Returns at once without the fiscal state or the node tables.
 pub(crate) fn close_week(ctx: &mut SimContext) {
@@ -436,9 +473,13 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     {
         return;
     }
-    let keep = s.database.config.fiscal.expect_keep_permille;
+    let db = Arc::clone(&s.database);
+    let keep = db.config.fiscal.expect_keep_permille;
     let (turn, week) = (ctx.clock().turn, ctx.clock().week());
     let receipts = week_receipts(&mut ctx.world);
+    for (n, &net) in receipts.net_tax.iter().enumerate() {
+        pledge_week(&mut ctx.world, &db.config, n, net);
+    }
     let fiscal = ctx.world.get_mut::<Fiscal>();
     for n in 0..fiscal.nation_count() {
         fiscal.receipts_year[n] += receipts.net_tax[n];

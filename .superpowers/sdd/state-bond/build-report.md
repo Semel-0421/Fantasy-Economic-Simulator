@@ -126,3 +126,15 @@ Departures:
 - `a_behind_state_buys_no_metal` is in `tests/metals_purchases.rs` and `a_finished_project_is_kept_across_a_new_year_while_held` in `agents/state_projects_seed_tests.rs`, not in `tests/fiscal_service.rs`: the set-ups they need (`Crown`, `Stage`) are private to those files.
 - The new-year test sets `debt_hold` directly; the metal test and the others reach it through the service step.
 - `a_behind_state_spends_nothing` also asserts that in some of the weeks behind the wallet held coins at the close, so the rule had something to stop.
+
+## Task 6: the pledge into the fund
+
+Built: `economy/fiscal.rs` `pledge_week`, called per nation in `close_week` before `E` is fixed. `tests/common/fiscal.rs` gained `quiet_world` (only the debt service step runs), `indebted_world`, `net_flow` and `assert_fiscal_state`; the last is also called every turn in `tests/money_long.rs` (not run).
+
+Tests: `cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/^(systems_credit|credibility\w*|private_banks\w*|metals\w*|coinage\w*|save_load_run|fiscal\w*|systems_finance\w*|build|coin_conservation|player_commands_b|old_save)::/) | test(/state_projects|write_guard|identity_tests/)'` → 610 tests run: 608 passed, 2 failed: the open test of Task 5b, and `fiscal_state::the_schedule_matches_what_the_engine_charges`, repaired (below). After the repair: `-E 'test(/^(credibility_state|fiscal\w*|systems_finance_b|policy_commands)::/) | test(/intermediation::(tax|arrears|hiring)|payment_tests|stats::account|write_guard/)'` → 203 tests run: 203 passed. Clippy and fmt clean.
+
+Proof of the tests: the code was written before them. With the pledge switched off, 7 of `fiscal_state` fail (34 run: 27 passed, 7 failed): the five rule tests, `coins_are_conserved_through_the_fund` and `a_run_is_the_same_after_a_load`, which both ask that a fund held coins at some time. `two_runs_are_equal` passes either way and proves no rule.
+
+The new assertion on arrears: with `fiscal.arrears[n] = arrears` (step 4 of the service) taken out, `assert_fiscal_state` fails in `fiscal_service::coins_are_conserved_through_arrears`: "nation 0: the arrears, left: 0, right: 4237". It was shown there and not in `money_long`, which is not to be run.
+
+Repairs: `credibility_state::week_51_arrears_that_refill_the_wallet_make_a_sound_year` asserts that its nation has no debt; its twin with a bond is `week_51_arrears_of_an_indebted_nation_are_split_with_its_fund`. `the_schedule_matches_what_the_engine_charges` (Task 4's own test, not in the table) counted the service paid from the wallet only; it now counts the fund as well, with the same exact total.

@@ -3,6 +3,7 @@
 //! facility index, so an owner change, seizure or closing leaves the store with the facility.
 use super::facilities::FacilityTable;
 use super::production::lines::{find_nearest_market, input_grades};
+use super::production::seed::is_seed;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
 use crate::stats::Account;
@@ -13,7 +14,7 @@ use crate::world::{
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::GoodId;
 use fes_data::database::GameDatabase;
-use fes_data::defs::{RecipeDef, RecipeLine};
+use fes_data::defs::RecipeDef;
 
 /// One good held by one facility, with the most it may hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,11 +259,7 @@ impl InputStore {
     }
 
     fn stock_recipe(&mut self, f: usize, recipe: &RecipeDef, weeks: i64, cap_weeks: i64) {
-        let seed = |line: &RecipeLine| {
-            let base = line.good.base_index();
-            recipe.outputs.iter().any(|o| o.good.base_index() == base)
-        };
-        let lines = recipe.inputs.iter().map(|l| (l, seed(l)));
+        let lines = recipe.inputs.iter().map(|l| (l, is_seed(recipe, l)));
         for (line, seed) in lines.chain(recipe.aids.iter().map(|l| (l, false))) {
             let need = i64::from(line.quantity);
             self.set_cap(f, line.good.0, need * cap_weeks);

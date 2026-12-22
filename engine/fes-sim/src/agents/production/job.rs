@@ -160,6 +160,7 @@ pub(crate) mod lack;
 mod output;
 mod purchase;
 mod reach;
+mod seed;
 pub(crate) mod survey;
 
 use aid::AidChoice;

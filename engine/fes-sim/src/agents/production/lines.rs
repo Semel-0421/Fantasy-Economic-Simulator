@@ -29,6 +29,33 @@ pub fn input_grades(good: i32) -> [i32; QualityGrade::COUNT] {
     grades.map(|g| base + g)
 }
 
+/// Where an input line of `good` at `node` buys, in market order, then grade preference:
+/// `(good, cell, haul)` (`Lines::input_cells`).
+pub fn input_sources(
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    roads: &RoadDistances,
+    node: i32,
+    good: GoodId,
+) -> Vec<(i32, usize, i32)> {
+    let mut sources = Vec::new();
+    let own = find_nearest_market(nodes, markets, node, good.0).map(|(m, _)| m as i32);
+    let mut market = node;
+    let grades = input_grades(good.0);
+    while market >= 0 {
+        let at = market;
+        market = nodes.parent[at as usize];
+        let haul = (Some(at) == own).then_some(0).or(roads.cost(node, at));
+        let cells = markets.grade_cells(at as usize, good.0 - good.0 % QualityGrade::COUNT as i32);
+        sources.extend(grades.into_iter().filter_map(|g| {
+            let c = cells[(g % QualityGrade::COUNT as i32) as usize]?;
+            // Only the recipe's own market is free; every other market needs a road.
+            Some((g, c, haul?))
+        }));
+    }
+    sources
+}
+
 /// Where an output is sold: market, cell and road charge, if any.
 type MarketHop = Option<(usize, usize, i32)>;
 
@@ -309,24 +336,11 @@ impl Builder<'_> {
     }
 
     fn add_grade_markets(&mut self, node: i32, good: GoodId, input: bool) {
-        let mut sources = Vec::new();
-        let own =
-            find_nearest_market(self.nodes, self.markets, node, good.0).map(|(m, _)| m as i32);
-        let mut market = if input { node } else { -1 };
-        let grades = input_grades(good.0);
-        while market >= 0 {
-            let at = market;
-            market = self.nodes.parent[at as usize];
-            let haul = (Some(at) == own).then_some(0).or(self.roads.cost(node, at));
-            let cells = self
-                .markets
-                .grade_cells(at as usize, good.0 - good.0 % QualityGrade::COUNT as i32);
-            sources.extend(grades.into_iter().filter_map(|g| {
-                let c = cells[(g % QualityGrade::COUNT as i32) as usize]?;
-                // Only the recipe's own market is free; every other market needs a road.
-                Some((g, c, haul?))
-            }));
-        }
+        let sources = if input {
+            input_sources(self.nodes, self.markets, self.roads, node, good)
+        } else {
+            Vec::new()
+        };
         self.out.input_cells.push(sources);
         let outputs = std::array::from_fn(|grade| {
             let g = GoodId::from(
@@ -341,6 +355,38 @@ impl Builder<'_> {
             })
         });
         self.out.output_grades.push(outputs);
+    }
+
+    /// One facility's lines: inputs, aids, then outputs.
+    fn add_facility(&mut self, node: i32, def_index: i32, development: &DevelopmentState) {
+        let db = self.db;
+        let def = &db.facilities[def_index as usize];
+        let recipe = &db.recipes[def.recipe];
+        let kind = match recipe.aid_kind {
+            AidKind::None => AID_NONE,
+            AidKind::Quantity => AID_QUANTITY,
+            AidKind::Quality => AID_QUALITY,
+        };
+        self.add_lines(node, &recipe.inputs, true, kind);
+        let first_aid = self.out.is_input.len();
+        self.add_lines(node, &recipe.aids, true, kind);
+        for k in first_aid..self.out.is_input.len() {
+            self.out.is_input[k] = AID_LINE;
+        }
+        let first_output = self.out.output_mul.len();
+        self.add_lines(node, &recipe.outputs, false, kind);
+        // The state's land development raises primary output on that land (DEC-072).
+        let land = if def.tier == IndustryTier::Primary {
+            development.land_level[node as usize]
+        } else {
+            0
+        };
+        if land != 0 {
+            let bonus = Fx::ONE + db.config.state_land_bonus * Fx::from_int(i64::from(land));
+            for k in first_output..self.out.output_mul.len() {
+                self.out.output_mul[k] = (Fx::from_raw(self.out.output_mul[k]) * bonus).raw();
+            }
+        }
     }
 
     /// Appends a copy of the lines `[from, to)` of an earlier facility.
@@ -417,38 +463,44 @@ pub fn build_lines(
             continue;
         }
         let first_line = b.out.cell.len();
-        let def = &db.facilities[facilities.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
-        let kind = match recipe.aid_kind {
-            AidKind::None => AID_NONE,
-            AidKind::Quantity => AID_QUANTITY,
-            AidKind::Quality => AID_QUALITY,
-        };
-        b.add_lines(node, &recipe.inputs, true, kind);
-        let first_aid = b.out.is_input.len();
-        b.add_lines(node, &recipe.aids, true, kind);
-        for k in first_aid..b.out.is_input.len() {
-            b.out.is_input[k] = AID_LINE;
-        }
-        let first_output = b.out.output_mul.len();
-        b.add_lines(node, &recipe.outputs, false, kind);
-        // The state's land development raises primary output on that land (DEC-072).
-        let land = if def.tier == IndustryTier::Primary {
-            development.land_level[node as usize]
-        } else {
-            0
-        };
-        if land != 0 {
-            let bonus = Fx::ONE + db.config.state_land_bonus * Fx::from_int(i64::from(land));
-            for k in first_output..b.out.output_mul.len() {
-                b.out.output_mul[k] = (Fx::from_raw(b.out.output_mul[k]) * bonus).raw();
-            }
-        }
+        b.add_facility(node, facilities.def_index[f], development);
         b.first_of.insert(
             (node, facilities.def_index[f]),
             (first_line, b.out.cell.len()),
         );
     }
+    b.out.start.push(b.out.cell.len());
+    b.out
+}
+
+/// The lines of one facility of type `def_index` at `node`, under index `at`: every facility
+/// before it has none. Its input lines are those `build_lines` gives; its outputs may sell
+/// elsewhere, as other facilities' uses are not read (a seed purchase reads no output market).
+#[allow(clippy::too_many_arguments)]
+pub fn lines_of_one(
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    flows: &MarketFlows,
+    specialties: &NodeSpecialties,
+    roads: &RoadDistances,
+    development: &DevelopmentState,
+    (at, node, def_index): (usize, i32, i32),
+) -> Lines {
+    let mut b = Builder {
+        db,
+        nodes,
+        markets,
+        flows,
+        specialties,
+        roads,
+        used: IntSet::default(),
+        out: Lines::default(),
+        output_memo: Default::default(),
+        first_of: Default::default(),
+    };
+    b.out.start = vec![0; at + 1];
+    b.add_facility(node, def_index, development);
     b.out.start.push(b.out.cell.len());
     b.out
 }

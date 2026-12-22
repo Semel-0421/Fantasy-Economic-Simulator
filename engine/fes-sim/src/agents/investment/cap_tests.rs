@@ -48,6 +48,7 @@ pub(super) fn with_investor<T>(
         events: &mut ctx.events,
         offers: &mut offers,
         db,
+        services: &ctx.services,
         nodes,
         turn,
         raised: 0,
@@ -303,7 +304,13 @@ fn use_change_cannot_pass_the_cap(c: &Case) {
                 def: -1,
                 ..Project::default()
             };
-            i.weigh_new_uses(c.node, group, i64::MAX / 4, &mut best);
+            i.weigh_new_uses(
+                c.node,
+                group,
+                i64::MAX / 4,
+                &i.seed_costs(c.node, group, i64::MAX / 4),
+                &mut best,
+            );
             (best.def >= 0).then(|| db.facilities[best.def as usize].tier)
         })
     };
@@ -331,7 +338,8 @@ fn full_node_still_founds_primaries_only(c: &Case) {
             def: -1,
             ..Project::default()
         };
-        i.weigh_new_facilities(node, i64::MAX / 4, full, &mut best);
+        let seeds = i.seed_costs(node, -1, i64::MAX / 4);
+        i.weigh_new_facilities(node, i64::MAX / 4, full, &seeds, &mut best);
         (best.def >= 0).then(|| c.db.facilities[best.def as usize].tier)
     };
     let found = with_investor(&mut sim, &rules, |i| {

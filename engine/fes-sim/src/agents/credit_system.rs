@@ -42,8 +42,8 @@ pub struct BondDefaulted {
     pub turn: i32,
 }
 
-/// C# `BondDesk.StateRoom`: how much more a nation may owe.
-pub fn state_room(
+/// A nation's state debt limit: its even share of the continent's coin supply times the debt share.
+pub fn state_debt_limit(
     world: &WorldState,
     db: &GameDatabase,
     nodes: &NodeTable,
@@ -55,14 +55,28 @@ pub fn state_room(
         .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent)
         .count() as i64;
     let supply = world.get::<CurrencyState>().coin_supply[continent as usize];
-    let limit = db.config.state_debt_share.mul_int(supply / nations.max(1));
+    db.config.state_debt_share.mul_int(supply / nations.max(1))
+}
+
+/// The face of a nation's outstanding state bonds.
+pub fn state_debt(world: &WorldState, nation: i32) -> i64 {
     let state = !nation;
     let bonds = world.get::<BondTable>();
-    let debt: i64 = (0..bonds.count())
+    (0..bonds.count())
         .filter(|&r| bonds.issuer[r] == state)
         .map(|r| bonds.face[r])
-        .sum();
-    (limit - debt).max(0)
+        .sum()
+}
+
+/// C# `BondDesk.StateRoom`: how much more a nation may owe.
+pub fn state_room(
+    world: &WorldState,
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    nation: i32,
+) -> i64 {
+    (state_debt_limit(world, db, nodes, banks, nation) - state_debt(world, nation)).max(0)
 }
 
 /// `agents.credit`. The scratch fields are refreshed at the start of the step that uses them.

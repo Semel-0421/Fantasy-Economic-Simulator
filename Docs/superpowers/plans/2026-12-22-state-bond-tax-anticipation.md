@@ -8,14 +8,14 @@
 
 **Tech Stack:** Rust (`engine/fes-sim`, `engine/fes-data`), whole permille in `i64`, the journal in `stats/journal.rs`. No new dependency.
 
-**Spec:** `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` (rules A1 to A10; section 8, first bullet only). It amends `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` sections 5.1, 5.1a. Korean copies beside both. Section "Spec corrections needed" below lists where the amendment cannot be built as written; **Tasks 3 to 7 follow the proposed wordings there, so the lead answers them before the builder starts.**
+**Spec:** `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` (rules A1 to A10; section 8, first bullet only). It amends `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` sections 5.1, 5.1a. Korean copies beside both. Section "Spec corrections needed" below lists where the amendment cannot be built as written; **The lead accepted SC1 to SC7 and SC9 on 2026-12-22 and corrects the amendment from them; SC8 (the crown purse) is with the user, and Task 7 waits for it.**
 
 **Code read for this plan:** `origin/claude/plan4c-c1` at `d1cba20e`. Every `file:line` below is of that tree, under `engine/fes-sim/src/` unless a path says otherwise.
 
 ## Global Constraints
 
 - **[User 12-22]** A state bond is part of expected tax receipts drawn forward. The state cannot break the fiscal credit rule. Bond service is paid first of all. Default and a declared moratorium do not exist. The state's own businesses and the mint are crown assets: their income is not tax and widens no limit. Crown money and tax money sit in separate accounts.
-- Base: `origin/claude/plan4a-impl` after package C1 (Plan 4c Tasks 0 to 2) has joined it. This package is built before C2. `2026-12-14-plan4-execution.md` governs gates and packages; this plan is one package, **C1b**.
+- Base: the C1 branch (Plan 4c Tasks 0 to 2) after it has joined `origin/claude/plan4a-impl`. C1 was in its fourth rework (the claim columns) when this plan was written, so every `file:line` here is checked again on the joined tree in Task 0. This package is built before C2. `2026-12-14-plan4-execution.md` governs gates and packages; this plan is one package, **C1b**.
 - Section 8 of the amendment from its second bullet on (loans of royals and nobles, voice, priorities, asking) is not built here.
 - No coin is created or destroyed. Every move into or out of the fund and the crown purse is a journal transfer. Only the mint creates coins (DEC-061).
 - Arithmetic: `E`, receipts, service, room and balances are whole coins (`i64`); shares and ratios are whole permille; a formula multiplies in `i128` and divides once, rounding down, unless it says otherwise.
@@ -25,7 +25,8 @@
 - A test of C1 or earlier that this package breaks is repaired as the table "Tests and fixtures this package breaks" says, in the task named there, and is listed in that task's report. No repair removes an assertion without putting a stronger or equal one in its place.
 - Code reached from a tax or toll path uses `try_get::<Fiscal>()`: many inline tests build a world without `BondTable`, `Credibility` or `PurseState`.
 - Fixtures are re-recorded only at milestone M3. Golden-hash equality is no gate. Saves from before this package do not load.
-- Gates: the package gate of the execution file, section 1, before the package's commit. The filter gains `fiscal\w*`. Long integration tests wait for the join. The bench is run only when the user asks.
+- Gates: the package gate of the execution file, section 1, before the package's commit. The filter gains `fiscal\w*`. Long integration tests wait for the join. **No bench for this package** (lead, 2026-12-22): benches run only at the M3 join.
+- Work this package adds to every turn: one more pass over the turn's journal records at the close (it looks only at records whose payer or payee is a wallet); per nation with a state bond, one 52-step schedule at the service step and one at the close; per nation that sells in a week, one binary search of at most 64 such schedules. Nothing is added per node, per group or per bond row beyond the service of the rows themselves, which moves from the credit system and is not new work.
 - One commit per task, by path, with the co-author trailer. No push without Antigravity's review and the user's yes.
 - Reports: `.superpowers/sdd/plan4c/task-C1b-N-report.md`. A question for the user goes to the Planner first.
 - The repository is public: no personal data in code, tests, reports or commit messages.
@@ -82,7 +83,7 @@ The wallet is credited by six posting functions, not one (`stats/journal.rs`: `t
 
 ## Spec corrections needed
 
-The lead decides each; the proposed wording is what the tasks build.
+**Lead, 2026-12-22:** SC1 to SC7 and SC9 are accepted as proposed, and the lead corrects the amendment from them. SC8 is with the user. The proposed wording is what the tasks build.
 
 - **SC1 (A2, the list of kinds).** As written the list names `SurplusLevy` and `RouteFee`, which never reach the state, names a tariff kind that does not exist, misses `Fee` (the player's licences and lobbying, `commands/licenses.rs`), misses `MiningRight`, and names `CompanyTax` less `CompanyTaxRefund` although company tax reaches the wallet in four moves through a hold. *Proposed:* "Tax is every coin that enters the wallet under `Tax`, `ShipperToll` (tolls and tariffs), `Fee` and `LobbyFee` (licences and lobbying), `MiningRight`, `CompanyTax`, `CompanyTaxDistribution`, and `Transfer` from a company tax hold; less every coin that leaves it under `CompanyTaxRefund` or as `Transfer` into a company tax hold. Not tax: `Mint`, `Purchase` and `MetalPurchase` (metal and treasure sold), `Dividend` (state enterprises, the postal bank), `Interest` (loans of the national bank), all of which are crown income; `BondIssue`; and money that only comes back (`Repay`, `Seizure`, `CollateralSeizure`, other `Transfer`)."
 - **SC2 (A4, "taken at the source").** A split at the instant of receipt needs a hook in six posting functions and in the wallet slots of the parallel jobs. *Proposed:* "Of the tax received in a week, net of refunds, `fiscal.pledge_permille` goes into the debt service fund at the close of that week, before any payment of the next week." The fund then gets the same coins, at most a week later; a week's net tax that is negative is carried against later tax.
@@ -104,7 +105,7 @@ Not built because nothing is to build: A10's price ("coupons and face discounted
 | A2 | `receipt_class(kind, payer)` with a `match` on `TransferKind` that has no wildcard arm: a new kind does not compile until it is given a class. A run test fails when a kind classed `Unexpected` reaches a wallet. |
 | A3 | `state_service_due(world, config, nation, extra_face)`: arrears plus 52 simulated weeks on the nation's total face, with the engine's own `weekly_accrual`. `state_room` = the largest extra face whose service stays within `pledge_cap(E, pledge)`; 0 while behind, in a credit crunch for sales as today, and with the switch at 0. |
 | A4 | Fund = `Account::DebtFund(n)`, balance `Fiscal::fund[n]`. At the week's close the pledge share of the week's net tax moves wallet → fund, up to the fund's target (`state_service_due(.., 0)`). |
-| A5 | `DebtServiceSystem`, `SimPhase::Environment`, order `i32::MIN`: before production, markets, the emergency step and all spending. Sources in order: fund; wallet above target; wallet down to 0; crown purse. |
+| A5 | `DebtServiceSystem`, `SimPhase::Environment`, order `i32::MIN`: before production, markets, the emergency step and all spending. Sources in order: fund; wallet above target; wallet down to 0; crown purse. When all of them together are short, the holders share what there is in proportion to what each is owed that week (lead, 2026-12-22: a contract is equal among holders). |
 | A6 | `BondTable` gains `overdue`. Arrears of a nation = Σ `interest + overdue` of its rows after service. While arrears stand: `behind_now` = 1 and `BankState::debt_hold[n]` makes `spendable` 0 and `state_excess` ≤ 0. |
 | A7 | `debt_ratio(service_due, expected, pledge)` replaces face ÷ limit in the year-end snapshot. |
 | A8 | X3 is not built yet. This plan gives Task 2A its inputs: `state_room`, `raw_state_excess`, and the order of SC5. |
@@ -137,7 +138,7 @@ Save: new section `economy.fiscal` version 1; `agents.bonds` version 2 (`overdue
 | `stats/account.rs`, `stats/journal.rs`, `stats/save.rs`, `stats/save/validation.rs`, `agents/intermediation/state.rs`, `agents/seeding.rs`, `agents/ledger.rs`, `agents/finance_system.rs`, `stats/write_guard_tests.rs` | The two account kinds |
 | `economy/fiscal_year.rs`, `pipeline.rs` | The close of the week before the year-end snapshot; the new ratio |
 | `economy/coinage_system.rs`, `agents/production/upkeep.rs`, `agents/private_banks/shares.rs`, `agents/private_banks/lender.rs` | Crown income paid into the crown purse (Task 7) |
-| `views/fiscal.rs` (new), `views.rs`, `views/publications.rs`, `web/src/sim/types.ts`, `tests/web_fixtures.rs` | `FiscalView` |
+| `views/fiscal.rs` (new), `views.rs`, `views/publications.rs` | `FiscalView` (engine only; the web type and sample are made in package C4 with the other 4c views) |
 | `engine/fes-sim/tests/fiscal_math.rs`, `fiscal_state.rs`, `fiscal_service.rs`, `fiscal_views.rs`, `tests/common/fiscal.rs` (new), `tests/main.rs`, `tests/money_long.rs` | Tests named per task |
 | `engine/fes-sim/examples/coinage_report.rs` | Reads the new ratio in place of `state_debt_limit` |
 
@@ -147,8 +148,8 @@ Save: new section `economy.fiscal` version 1; `agents.bonds` version 2 (`overdue
 
 **Goal:** Start from the right tree and confirm the four facts the design rests on.
 
-- [ ] **Step 1:** Branch from `origin/claude/plan4a-impl` once C1 has joined it. Record the commit in the report.
-- [ ] **Step 2:** Confirm, with file and line in the report: (a) the journal still holds every `Record` of the turn when `finish_turn` runs `finish:fiscal_year_end` (`pipeline.rs:324`; the only runtime `clear` is `stats/journal/week.rs:163`); (b) no system of `SimPhase::Commands` or `SimPhase::Lod` and no system of `SimPhase::Environment` pays from `Account::BankReserve`; (c) every posting function listed above writes a `Record` for a credit of the wallet; (d) the lines of the tables above still hold after the join.
+- [ ] **Step 1:** Branch from the joined tree: `origin/claude/plan4a-impl` once C1 has joined it. Record the commit in the report. This plan was written against `d1cba20e`, before C1's fourth rework (the claim columns): read this Task again against the joined tree before any code is written.
+- [ ] **Step 2:** Confirm, with file and line in the report: (a) the journal still holds every `Record` of the turn when `finish_turn` runs `finish:fiscal_year_end` (`pipeline.rs:324`; the only runtime `clear` is `stats/journal/week.rs:163`); (b) no system of `SimPhase::Commands` or `SimPhase::Lod` and no system of `SimPhase::Environment` pays from `Account::BankReserve`; (c) every posting function listed above writes a `Record` for a credit of the wallet; (d) every `file:line` of this plan against the joined tree: list each that moved or whose code changed, with the new place; a change in `agents/banks.rs`, `agents/credit_system.rs`, `economy/credibility.rs`, `economy/fiscal_year.rs` or `tests/common/credibility.rs` that touches what a task here builds on goes to the Planner before that task starts.
 - [ ] **Step 3:** If (a), (b) or (c) does not hold, stop and report to the Planner: Tasks 3, 5 and 6 depend on them.
 
 ### Task 1: Config keys and the pure formulas
@@ -185,6 +186,10 @@ pub fn tax_cover(service_due: i64, expected: i64, pledge: i64) -> Option<i64>;  
 /// The week's pledge: `pending` is the unpledged net tax carried so far (it may be negative), `net` the week's.
 /// Returns (coins for the fund, pending carried on, permille remainder carried on).
 pub fn pledge_part(pending: i64, net: i64, pledge: i64, remainder: i64, fund_need: i64) -> (i64, i64, i64);
+/// What each holding gets when `available` coins meet `owed`: everything when there is enough; else
+/// `available × owed[i] / Σ owed` rounded down, and the coins left over go one each to the holdings with the
+/// largest remainder of that division, ties to the lower index. The parts sum to min(available, Σ owed).
+pub fn share_shortfall(owed: &[i64], available: i64) -> Vec<i64>;
 ```
 
 - `pledge_part`: `pool = pending + net`. If `pool <= 0` → `(0, pool, remainder)`. Else `raw = pool × pledge + remainder`; `want = raw / 1000`; coins = `min(want, max(fund_need, 0))`; the new remainder is `raw % 1000` when the full `want` was taken and 0 otherwise; pending carried on is 0.
@@ -214,6 +219,16 @@ pub fn pledge_part(pending: i64, net: i64, pledge: i64, remainder: i64, fund_nee
     assert_eq!(pledge_part(0, -40, 250, 7, 1_000), (0, -40, 7));  // a refund week
     assert_eq!(pledge_part(-40, 100, 250, 0, 1_000), (15, 0, 0)); // the refund is netted first
 }
+#[test] fn a_shortfall_is_shared_in_proportion() {
+    assert_eq!(share_shortfall(&[30, 20, 10], 30), vec![15, 10, 5]);
+    assert_eq!(share_shortfall(&[5, 3], 100), vec![5, 3]);          // enough: each is paid in full
+    assert_eq!(share_shortfall(&[1, 1, 1], 2), vec![1, 1, 0]);      // equal remainders: the lower rows first
+    assert_eq!(share_shortfall(&[10, 10, 1], 2), vec![1, 1, 0]);    // 20/21 and 20/21 beat 2/21
+    assert_eq!(share_shortfall(&[0, 7], 3), vec![0, 3]);
+    assert_eq!(share_shortfall(&[4, 4], 0), vec![0, 0]);
+    assert!(share_shortfall(&[], 5).is_empty());
+}
+#[test] fn shares_never_exceed_what_is_owed_and_use_every_coin()   // a grid of 3 to 6 holdings and available 0..=Σ owed + 3: part[i] <= owed[i]; Σ part == min(available, Σ owed)
 ```
 
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim --all-features -E 'test(/^fiscal_math::/)'`. Expected: does not compile (`fiscal_math` missing).
@@ -458,8 +473,8 @@ pub fn state_excess(world, nodes, banks, config, nation) -> i64;       // raw.mi
 The step, per nation, in nation order (this is the algorithm; the signature does not fix it):
 
 1. `debt_hold[n] = false`.
-2. For each state row of the nation, last row first as today: `interest += weekly_accrual(world, config, issuer, face + interest)`; `part = min(max(face / state_bond_weeks, 1), face − overdue)` (0 when `face − overdue` is 0); `overdue += part`. The row is owed `interest + overdue`.
-3. Pay each row what it is owed, interest before principal, from these payers in order, each until it is empty: `Account::DebtFund(n)`; `Account::BankReserve(n)` down to its target (`raw_state_excess`, not below 0); `Account::BankReserve(n)` down to 0; `Account::CrownPurse(n)`. Kinds as today: `Interest` and `BondRedeem`. What is paid on principal lowers `face` and `overdue` together. Add the amounts to `paid_from_fund`, `paid_from_excess`, `paid_under_target`, `paid_from_crown`. Call `bond_evidence::record(.., Change::Redemption, to_face)` as `service_bond` does (`credit_system.rs:301`).
+2. For each state row of the nation, in row order: `interest += weekly_accrual(world, config, issuer, face + interest)`; `part = min(max(face / state_bond_weeks, 1), face − overdue)` (0 when `face − overdue` is 0); `overdue += part`. The row is owed `interest + overdue`.
+3. `available` = the fund + the wallet (not below 0) + the crown purse. Each row's part = `share_shortfall(owed of the rows in row order, available)`: every row in full when there is enough, else in proportion to what each is owed this week, the left-over coins by the largest remainder, ties to the lower row. Pay each row its part, interest before principal, from these payers in order, each until it is empty: `Account::DebtFund(n)`; `Account::BankReserve(n)` down to its target (`raw_state_excess`, not below 0); `Account::BankReserve(n)` down to 0; `Account::CrownPurse(n)`. Kinds as today: `Interest` and `BondRedeem`. What is paid on principal lowers `face` and `overdue` together. Add the amounts to `paid_from_fund`, `paid_from_excess`, `paid_under_target`, `paid_from_crown`. Call `bond_evidence::record(.., Change::Redemption, to_face)` as `service_bond` does (`credit_system.rs:301`).
 4. `behind_weeks` of a row is 0 when it was paid in full, else + 1. A row with `face`, `interest` and `overdue` all 0 is removed.
 5. `Fiscal::arrears[n] = state_arrears(n)`; `Credibility::behind_now[n] = (arrears > 0)`; `debt_hold[n] = arrears > 0`.
 6. (Task 7 adds the crown's grant here.)
@@ -494,6 +509,11 @@ The step, per nation, in nation order (this is the algorithm; the signature does
     // same world. Over every turn that began with arrears[n] > 0: every journal record whose payer is BankReserve(n)
     // has kind Interest or BondRedeem, or is one of the pass-through moves (CompanyTaxRefund; Transfer to a CompanyTaxHold
     // or back to the owner of a seized good). Assert that the set of such turns is not empty.
+}
+#[test] fn holders_share_a_shortfall_in_proportion() {
+    // three holders with rows of 60_000, 30_000 and 10_000; the wallet holds half of what the three are owed this week, fund 0, crown 0:
+    // what each holder received == share_shortfall(&[owed0, owed1, owed2], wallet) in row order; wallet_of(0) == 0 after;
+    // interest + overdue left on each row == owed − received.
 }
 #[test] fn arrears_end_by_themselves_when_tax_returns() {
     // a_shortfall_is_carried_with_interest, then pay_tax(0, twice the arrears) in a later turn: at the next service
@@ -611,7 +631,8 @@ Spec: A10, A4 ("shown as a figure of its own"), section 8 ("each is shown").
 
 **Files:**
 - Create: `views/fiscal.rs`, `tests/fiscal_views.rs`
-- Modify: `economy/fiscal.rs` (`close_week`, week 51 and turn 12), `views.rs`, `views/publications.rs` (beside `coinage`, `:200`), `tests/serde_roundtrip.rs` (`:231`), `tests/web_fixtures.rs` (`:724`), `web/src/sim/types.ts`
+- Modify: `economy/fiscal.rs` (`close_week`, week 51 and turn 12), `views.rs`, `views/publications.rs` (beside `coinage`, `:200`), `tests/serde_roundtrip.rs` (`:231`)
+- Not here (lead, 2026-12-22): `web/src/sim/types.ts` and the sample in `tests/web_fixtures.rs`. Package C4 adds them with the other 4c views as one web change.
 
 **Interfaces:**
 - Produces:
@@ -660,15 +681,15 @@ pub fn fiscal(ctx: &SimContext) -> FiscalView;
 ```
 
 - [ ] **Step 2:** Run; expected: fail.
-- [ ] **Step 3:** Implement the view. Add the `FiscalView` schema to `web/src/sim/types.ts` and its sample to `write_web_fixtures`, as `CoinageView` has them (execution file, section 3 item 6).
-- [ ] **Step 4:** Run the tests of Step 1; in `web/`: `npm run lint`, `npm run typecheck`, `npm test`. Expected: pass.
+- [ ] **Step 3:** Implement the view with its serde derives (`#[cfg_attr(feature = "serde", ..)]`, as `CoinageView`). No file under `web/` changes.
+- [ ] **Step 4:** Run the tests of Step 1. Expected: pass.
 - [ ] **Step 5:** Commit.
 
 ### Task 9: The package gate, the report and the 4c plan
 
 - [ ] **Step 1:** Run the package gate (execution file, section 1) with `fiscal\w*` added to the filter. Every failure is either in the table below and repaired, or on the known list of `Docs/superpowers/testing.md`, or a blocker.
 - [ ] **Step 2:** Write `.superpowers/sdd/plan4c/task-C1b-report.md`: commits, gate output, every repaired test with its old and new assertion, the answers of Task 0, what Step 3 of Task 5 found, and the fixtures that will differ at M3 (`fixtures/build/systems.json` gains `agents.debt_service`; `fixtures/runs/*`; `fixtures/data/config_*.json` gain the two keys; turn-0 keys gain `economy.fiscal`). No fixture is re-recorded here.
-- [ ] **Step 3 (Planner, not the builder):** Edit `2026-12-13-finance-4c-credibility.md` and its Korean copy: the order line of the Global Constraints (SC5); the line "State bond rules change only by spec T1 and X3" (now also this amendment); Task 1A's "read last week's `behind_now`"; Task 2A (the bill is paid after debt service, its bond sale uses `state_room` of this plan and `raw_state_excess`, account tags); Task 3's D1 wording (SC6); Task 6's figures (the fiscal view exists). Add package C1b to section 4 of the execution file.
+- [ ] **Step 3 (Planner, not the builder):** Edit `2026-12-13-finance-4c-credibility.md` and its Korean copy: the order line of the Global Constraints (SC5); the line "State bond rules change only by spec T1 and X3" (now also this amendment); Task 1A's "read last week's `behind_now`"; Task 2A (the bill is paid after debt service, its bond sale uses `state_room` of this plan and `raw_state_excess`, account tags); Task 3's D1 wording (SC6); Task 6's figures (the engine's `FiscalView` exists; its web type and sample are added there, in C4). Add package C1b to section 4 of the execution file.
 
 ---
 
@@ -700,12 +721,18 @@ Found by reading; a full run of the default suite at the join may find more, and
 | `tests/coin_conservation.rs`, `tests/credibility_properties.rs:61`, `tests/money_long.rs`, `tests/private_banks_long.rs` | The two accounts must be in every sum | Task 2 puts them in `Account::balances`, `seeding.rs` and `ledger.rs`; no test changes | 2 |
 | `tests/replay.rs`, `fes-golden check`, `fes-data/tests/config.rs:36-61`, `database.rs` hash tests | Recorded bytes | Outside the default profile; re-recorded at M3 with the reasons of Task 9 Step 2 | M3 |
 
+## Answers of the lead, 2026-12-22
+
+Written into the tasks above.
+
+- **Spec corrections.** SC1 to SC7 and SC9 accepted as proposed. SC5: state bond service is the first system of the week and `behind_now` is this week's flag.
+- **Classes (SC1).** `MiningRight` is tax. The player's `Fee` and `LobbyFee` are tax. Interest on the national bank's loans is crown income, not tax.
+- **Interest on unpaid interest (SC4).** Unpaid interest bears interest at the bond's rate: the holder is made whole; default does not exist, and a delay has its price.
+- **`credit.state_debt_permille` (SC6).** Kept as the on and off switch with its shipped value. No test is edited for it.
+- **Order among holders.** A shortfall is shared in proportion to what each holder is owed that week, in integers, the left-over coins by the largest remainder and ties by row order (`share_shortfall`, Tasks 1 and 5). "Last row first" was an accident of the code.
+- **Bench.** None for this package; benches run only at the M3 join. The work added per turn is stated in the Global Constraints.
+- **Web type.** Not here. The views' web types move to C4 as one change (Task 8).
+
 ## Open questions for the lead
 
-1. **SC8, the crown purse.** Is the weekly grant (a) the rule until the manor and patronage design exists, or (b), or (c)? And do proceeds of metal and treasure stay wallet money as decided on 12-13d, or move to the crown purse as well (they arrive through the buffered postings, so they would be moved at the week's close)? Task 7 waits for this.
-2. **SC1, three classes the amendment does not name.** `MiningRight` is planned as tax (a licence by the state's right); interest on the national bank's loans as crown income; the player's `Fee` for licences and lobbying as tax. Confirm or change each.
-3. **SC4, interest on unpaid interest.** The plan lets unpaid interest bear interest at the bond's rate (weekly compounding while behind). The other reading charges interest on overdue principal only. Which?
-4. **SC6, `credit.state_debt_permille`.** The plan keeps the key as an on and off switch with its shipped value 300. Should it instead be replaced by `fiscal.pledge_permille` = 0 meaning off, at the cost of editing every test that sets the old key to 0?
-5. **Order among holders when the state is short.** The plan keeps today's order (the last row first, each paid in full until the money ends). Should a shortfall be shared among holders in proportion to what each is owed?
-6. **SC2 and the bench.** The close of the week reads the turn's journal once more (one pass). It adds work to every turn; should the user be asked for a bench run on this package?
-7. **The web type.** Task 8 adds `FiscalView` to `web/src/sim/types.ts` now, by the execution file's rule. If the lead prefers one web change for all 4c views, that step moves to package C4.
+1. **SC8, the crown purse (with the user).** Is the weekly grant (a) the rule until the manor and patronage design exists, or (b), or (c)? And do proceeds of metal and treasure stay wallet money as decided on 12-13d, or move to the crown purse as well (they arrive through the buffered postings, so they would be moved at the week's close)? **Task 7 waits for this answer.**

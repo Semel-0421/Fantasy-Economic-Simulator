@@ -106,6 +106,8 @@ pub(super) struct StopValue {
     abroad: bool,
     household: i64,
     dealer: i64,
+    /// Units the facilities of the cell still lack (consigned units come off it).
+    consign: i64,
     pub(super) bid: i64,
     pub(super) sale: i64,
     pub(super) pays: bool,
@@ -145,8 +147,13 @@ impl DetailedJob<'_> {
         } else {
             self.s.group_cash[u(dealer)]
         };
+        let consign = self.x.consign.units(c);
         if let Some(Some(value)) = memo.stops.get(c).copied() {
-            if value.abroad == abroad && value.household == household && value.dealer == cash {
+            if value.abroad == abroad
+                && value.household == household
+                && value.dealer == cash
+                && value.consign == consign
+            {
                 memo.hits += 1;
                 #[cfg(feature = "testing")]
                 self.assert_memo_fresh(value, a, node, cell);
@@ -161,12 +168,13 @@ impl DetailedJob<'_> {
         let sale = if self.household_units(a, node, cell, 1) > 0 {
             price
         } else {
-            bid
+            bid.max(self.consign_value(a, node, cell))
         };
         let value = StopValue {
             abroad,
             household,
             dealer: cash,
+            consign,
             bid,
             sale,
             pays: self.traders_pay(a, node, cell, price),

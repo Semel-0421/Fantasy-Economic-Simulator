@@ -253,6 +253,10 @@ pub struct Scratch {
     pub household_need: Vec<i64>,
     pub resale_room: std::collections::BTreeMap<usize, i32>,
     pub(crate) wholesale_bids: super::cell_bids::CellBids,
+    /// Where facilities lack inputs this week, what a consigned unit is still worth (`consign`).
+    pub(crate) consign: super::consign::ConsignRooms,
+    /// Per node, the dearest `consign` unit value of its cells, set by `prepare_bid_bounds`.
+    pub consign_top: Vec<i64>,
     /// What nodes pay for the good a trip search is weighing (see `job_beyond`).
     pub(crate) node_values: super::job_beyond::NodeValues,
     /// The route slots a trip search may take from its node (reused buffer).

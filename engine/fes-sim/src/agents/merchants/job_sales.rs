@@ -69,6 +69,8 @@ impl DetailedJob<'_> {
         };
         let mut dealer_cash = self.trader_cash(node);
         let mut value = 0;
+        // Units this valuation already consigns per cell, so two rows of a good share the room.
+        let mut consigned: Vec<(usize, i64)> = Vec::new();
         for &row in &self.x.rows {
             let good = self.s.cargo_good[u(row)];
             if !licensed && self.needs_license(node, good) {
@@ -89,7 +91,21 @@ impl DetailedJob<'_> {
                 .min(household_cash / price);
             household_cash -= home * price;
             value += home * price;
-            let offered = self.wholesale_value(cell, home, qty - home, dealer_cash);
+            let ahead = consigned
+                .iter()
+                .find(|&&(at, _)| at == c)
+                .map_or(0, |&(_, n)| n);
+            let left = if self.consign_value(a, node, cell) > self.offer_at(cell) {
+                (qty - home).min(self.x.consign.units(c) - ahead).max(0)
+            } else {
+                0
+            };
+            value += self.x.consign.value(c, ahead, left);
+            match consigned.iter_mut().find(|(at, _)| *at == c) {
+                Some((_, n)) => *n += left,
+                None => consigned.push((c, left)),
+            }
+            let offered = self.wholesale_value(cell, home, qty - home - left, dealer_cash);
             dealer_cash -= offered;
             value += offered;
         }
@@ -207,8 +223,51 @@ impl DetailedJob<'_> {
                 continue;
             }
             self.sell_to_households(a, node, row, cell, &mut carried);
+            self.consign_for_facilities(a, node, row, cell, &mut carried);
             self.sell_to_dealer(a, node, row, cell, &mut carried);
         }
+    }
+
+    /// Leaves units on the shelf under the group's title for the facilities that lack them, when
+    /// a consigned unit is worth more than the dealer offers. Not a sale: the lots keep their
+    /// cost, and a facility that buys them pays the group in its own weekly run.
+    fn consign_for_facilities(
+        &mut self,
+        a: usize,
+        node: i32,
+        row: i32,
+        cell: i32,
+        carried: &mut i64,
+    ) {
+        let c = u(cell);
+        if self.consign_value(a, node, cell) <= self.offer_at(cell) {
+            return;
+        }
+        let units = i64::from(self.s.cargo_quantity[u(row)])
+            .min(self.x.consign.units(c))
+            .min(i64::from(self.s.lots.consign_room(c)));
+        if units <= 0 || *carried <= 0 {
+            return;
+        }
+        let merchant = Self::merchant(a);
+        let good = self.s.cargo_good[u(row)];
+        for lot in self.take_cargo_at(u(row), units as i32) {
+            assert!(self.s.lots.deposit(
+                c,
+                merchant,
+                lot.units,
+                self.p.price[c],
+                lot.basis,
+                lot.basis_currency
+            ));
+            self.observe_unload(node, good, lot);
+        }
+        self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
+        self.x.consign.take(c, units);
+        self.x.node_values.invalidate_stop(c);
+        let cost = self.s.load_cost[a] * units / *carried;
+        self.s.load_cost[a] -= cost;
+        *carried -= units;
     }
 
     fn sell_to_dealer(&mut self, a: usize, node: i32, row: i32, cell: i32, carried: &mut i64) {

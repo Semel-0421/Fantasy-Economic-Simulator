@@ -44,6 +44,7 @@ mod js_safe_integers;
 mod known_quotes;
 mod living_start;
 mod map_view_tags;
+mod merchant_facility_demand;
 mod merchant_sales;
 mod merchant_wage_levy;
 mod metals_lots;

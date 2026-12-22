@@ -155,6 +155,7 @@ fn run_with_lots(
         facility_output_capacity: &mut [0; 2],
         facility_handed: &mut [0; 2],
         facility_input_cost: &mut input_cost,
+        facility_lack: &mut Vec::new(),
         facility_cash: &mut cash,
         household_cash: &mut haul,
         bank_reserve: &mut [0],

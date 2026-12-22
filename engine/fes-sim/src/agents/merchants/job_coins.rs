@@ -62,7 +62,17 @@ impl DetailedJob<'_> {
         if self.household_units(a, node, cell, 1) > 0 {
             i64::from(self.p.price[u(cell)])
         } else {
-            self.offer_at(cell)
+            self.offer_at(cell).max(self.consign_value(a, node, cell))
+        }
+    }
+
+    /// What the next unit the group consigns in `cell` for its facilities is worth, 0 without
+    /// room; only at home on its continent, as facilities buy only from owners of their own.
+    pub(super) fn consign_value(&self, a: usize, node: i32, cell: i32) -> i64 {
+        if self.abroad(a, node) {
+            0
+        } else {
+            self.x.consign.unit_value(u(cell))
         }
     }
 
@@ -447,7 +457,7 @@ impl DetailedJob<'_> {
             return true;
         }
         let lot = units * price;
-        if self.trader_cash(node) >= lot {
+        if self.trader_cash(node) >= lot || self.consign_value(a, node, cell) > 0 {
             return true;
         }
         let Account::Households(owner) = self.household(node) else {

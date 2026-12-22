@@ -152,6 +152,7 @@ impl DetailedJob<'_> {
             let held = self.trader_cash(next);
             let price = (held / i64::from(self.r.judge_coin_units)).min(self.x.bid_top_price);
             best = best.max(self.earn(a, next, price));
+            best = best.max(self.consign_top_at(a, next));
             if hops > 1 {
                 best = best.max(self.most_paid_nearby(memo, a, next, at, reach, hops - 1));
             }
@@ -177,11 +178,21 @@ impl DetailedJob<'_> {
             let held = self.trader_cash(next);
             let price = (held / i64::from(self.r.judge_coin_units)).min(self.x.bid_top_price);
             best = best.max(self.earn(a, next, price));
+            best = best.max(self.consign_top_at(a, next));
             if hops > 1 {
                 best = best.max(self.most_paid_nearby_unmemoized(a, next, at, reach, hops - 1));
             }
         }
         best
+    }
+
+    /// The most a unit consigned for the facilities at `node` is worth to the group: only at home.
+    fn consign_top_at(&self, a: usize, node: i32) -> i64 {
+        if self.abroad(a, node) {
+            0
+        } else {
+            self.x.consign_top[u(node)]
+        }
     }
 
     /// Prices hold still during the job, so this bounds every sale a group could weigh.
@@ -191,6 +202,8 @@ impl DetailedJob<'_> {
         self.x.bid_best.fill(0);
         self.x.bid_linked.fill(false);
         self.x.bid_top_price = 0;
+        self.x.consign_top.clear();
+        self.x.consign_top.resize(self.p.continent.len(), 0);
         for node in 0..self.p.continent.len() {
             let continent = u(self.p.continent[node]);
             let start = u(self.p.cell_start[node]);
@@ -198,7 +211,10 @@ impl DetailedJob<'_> {
                 let i = continent * goods + u(self.p.cell_good[c]);
                 let needed = self.x.household_need.get(c).copied().unwrap_or(0);
                 let direct = i64::from(needed > 0) * i64::from(self.p.price[c]);
-                self.x.bid_best[i] = self.x.bid_best[i].max(self.offer_at(c as i32).max(direct));
+                let consign = self.x.consign.unit_value(c);
+                self.x.consign_top[node] = self.x.consign_top[node].max(consign);
+                let best = self.offer_at(c as i32).max(direct).max(consign);
+                self.x.bid_best[i] = self.x.bid_best[i].max(best);
                 self.x.bid_top_price = self.x.bid_top_price.max(i64::from(self.p.price[c]));
             }
             if self.r.cross_level >= 0 {

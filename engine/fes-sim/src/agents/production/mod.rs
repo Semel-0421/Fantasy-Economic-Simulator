@@ -1,6 +1,7 @@
 //! `agents.production` (C# `ProductionSystem`): facilities turn recipe inputs into outputs every
 //! week, consign or store them, pay upkeep and dividends, and go bankrupt after weeks of unpaid wages.
 pub mod bankruptcy;
+pub mod demand;
 pub mod job;
 pub mod lines;
 pub(crate) mod lines_cache;
@@ -9,6 +10,7 @@ mod staging;
 pub mod upkeep;
 
 use self::bankruptcy::expire_warehouse_claims;
+use self::demand::FacilityDemand;
 use self::job::survey::Batching;
 use self::job::{JobParams, ProductionJob};
 use self::lines::{build_lines, Lines};
@@ -223,6 +225,7 @@ struct Week {
     output_wage: Vec<i64>,
     output_capacity: Vec<i64>,
     handed: Vec<i64>,
+    lack: Vec<job::FacilityLack>,
 }
 
 impl Week {
@@ -232,6 +235,7 @@ impl Week {
             output_wage: vec![0; count],
             output_capacity: vec![0; count],
             handed: vec![0; count],
+            lack: Vec::new(),
         }
     }
 }
@@ -422,6 +426,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         facility_output_capacity: &mut week.output_capacity,
         facility_handed: &mut week.handed,
         facility_input_cost: &mut week.input_cost,
+        facility_lack: &mut week.lack,
         facility_cash: &mut taken.cash,
         household_cash: &mut taken.household_cash,
         bank_reserve: &mut taken.bank_reserve,
@@ -546,7 +551,8 @@ impl System for ProductionSystem {
         ctx.world.probe().stop("production/prepare", mark);
 
         ctx.timed("production/open_subsidies", open_subsidies);
-        let week = run_production(ctx, Batching::RELEASE);
+        let mut week = run_production(ctx, Batching::RELEASE);
+        FacilityDemand::publish(&mut ctx.services, std::mem::take(&mut week.lack));
         let mark = ctx.world.probe().timer();
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);

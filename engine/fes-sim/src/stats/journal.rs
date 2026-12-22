@@ -171,6 +171,14 @@ pub(super) struct RateSpan {
     pub rates: Vec<Fx>,
 }
 
+/// One of the journal's three lists of postings, each with its own indices.
+#[derive(Clone, Copy)]
+pub(crate) enum Lane {
+    Cash,
+    Goods,
+    Accrual,
+}
+
 /// The prior owning group for records before this facility changed hands.
 pub(super) struct OwnerChange {
     pub facility: i32,

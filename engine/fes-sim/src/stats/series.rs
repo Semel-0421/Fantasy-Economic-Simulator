@@ -1,16 +1,24 @@
 //! History the statistics office keeps beside its other evidence: saved in the statistics section,
 //! outside the world hash, and read by no agent (the published figures are the way out).
 use crate::world::WorldState;
+use fes_core::{GoodId, QualityGrade, WorldLevel};
 
+pub mod demand_moments;
 pub mod idle;
 pub mod inputs;
 pub mod labour;
+mod moments;
 pub mod period;
+pub mod price_moments;
 pub mod shares;
 pub use period::{PeriodRows, PeriodSeries};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatsSeries {
+    /// H1: weekly log price changes of every market cell.
+    pub prices: price_moments::PriceMoments,
+    /// H6: sales and price of every good by scope.
+    pub demand: demand_moments::DemandBook,
     /// H5: what the facilities did with their weeks.
     pub idle: idle::IdleLog,
     /// H2: quarter-end share prices and the continents' share indices.
@@ -28,7 +36,38 @@ impl StatsSeries {
         let nodes = world
             .try_get::<crate::agents::PurseState>()
             .map_or(0, |purses| purses.node_float.len());
-        self.shares.valid_for(facilities, continents) && idle::valid_for(&self.idle, nodes)
+        let (cells, goods) = world
+            .try_get::<crate::economy::MarketStore>()
+            .map_or((0, 0), |m| (m.cell_count(), m.good_category.len() as i32));
+        self.prices.valid_for(cells)
+            && self.demand.iter().all(|(&(scope, good), row)| {
+                scope.exists(nodes, continents)
+                    && (0..goods).contains(&GoodId::from(good, QualityGrade::ALL[0]).0)
+                    && row.valid()
+            })
+            && self.shares.valid_for(facilities, continents)
+            && idle::valid_for(&self.idle, nodes)
+    }
+
+    /// The week's prices and sales, read before the quarter's journal is folded away.
+    pub(crate) fn observe_week(ctx: &mut crate::SimContext) {
+        let mark = ctx.world.probe().timer();
+        let mut series = std::mem::take(&mut ctx.world.stats_series);
+        let nodes = ctx.services.get::<crate::world::NodeTable>();
+        let lambda = ctx.services.database.config.statistics_memory_week;
+        let markets = ctx.world.get::<crate::economy::MarketStore>();
+        let due = std::array::from_fn(|i| ctx.is_due(WorldLevel::ALL[i]));
+        let periods =
+            std::array::from_fn(|i| ctx.schedule.cadence(WorldLevel::ALL[i]).period as u32);
+        series
+            .prices
+            .observe_week(nodes, markets, due, periods, lambda);
+        ctx.world.probe().stop("stats/series/prices", mark);
+        let mark = ctx.world.probe().timer();
+        let units = demand_moments::week_units(&ctx.world, nodes, ctx.turn());
+        demand_moments::observe_week(&mut series.demand, &units, lambda);
+        ctx.world.probe().stop("stats/series/demand", mark);
+        ctx.world.stats_series = series;
     }
 
     /// Counts the week into the period series.
@@ -52,7 +91,13 @@ impl StatsSeries {
         {
             series.shares.close_quarter(ctx);
         }
-        ctx.world.stats_series = series;
         ctx.world.probe().stop("stats/series/shares", mark);
+        let mark = ctx.world.probe().timer();
+        if let Some(quarter) = ctx.world.stats_history.quarters.back() {
+            let lambda = ctx.services.database.config.statistics_memory_quarter;
+            demand_moments::close_quarter(&mut series.demand, quarter, lambda);
+        }
+        ctx.world.probe().stop("stats/series/demand", mark);
+        ctx.world.stats_series = series;
     }
 }

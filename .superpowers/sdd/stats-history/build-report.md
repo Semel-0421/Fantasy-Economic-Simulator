@@ -16,7 +16,7 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
 - Not run, by the order: the full default suite, the long gate, replay and committed golden runs, 10/30-year runs, benches.
   So the plan's Task 1 Step 0 (list the base's failing tests and committed fixture checks) was **not** run, and the
   committed fixtures that fail on `STATS_VERSION` 25 are not listed.
-- Tests of Tasks 1 to 4 were written together with the code; a separate failing run before the code was not recorded.
+- Tests of the tasks were written together with the code; a separate failing run before the code was not recorded.
 
 ## Task 1: container, period ring, save version 25 (`19db82c`)
 
@@ -77,7 +77,7 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
 - `idle_permille`: "the last share takes the rounding" is read as the last reason that has idle weeks, so a reason
   without a week is never shown with a share.
 
-## Task 6: seller units in the fold, the input matrix
+## Task 6: seller units in the fold, the input matrix (`0a507d0`)
 
 - Built: `aggregate/sellers.rs` (`Sold`, `SellerUnits`, `hhi`, `Fold::add_seller`), `QuarterStats::seller_units` merged
   in `add_flows`; `OwnerChange::goods` with its wire and range check; `group_row` takes a `Lane`;
@@ -94,3 +94,23 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
 - For the lead: the production accounts give the households the industry -1 (`production_accounts.rs`, `HomeOutput`),
   and the plan gives -1 to goods nobody in the scope made. In the matrix these two share one row. A good is matched by
   its exact graded id.
+
+## Task 7: H1 price and H6 demand moments
+
+- Built: `series/moments.rs` (`step`, `product`, `ln` in Q32), `series/price_moments.rs`, `series/demand_moments.rs`;
+  `StatsSeries::observe_week` runs in the weekly evidence step after the price evidence, the quarterly demand close in
+  `close_quarter`; `Journal::recorded_node` taken out of the fold with `Lane` moved to `journal.rs`.
+- Tests: `-E 'test(/moments_tests|series|rollback|relocation::|merchant_ownership|sellers/) - test(fullscale)'`
+  -> `84 tests run: 84 passed, 1954 skipped`; `moments_tests` again after its last edit: `16 passed`.
+- Scratch comparison: 53 / 54 match.
+- Market cells of the full-scale world (seed 1, build only): 148,442. At 17 bytes a cell the price moments take
+  about 2.5 MB of memory and of the uncompressed section.
+- Departures:
+  - The pair wires `(i32, i32)`, `(i32, i64)`, `(i32, Paper)` became one generic `(A, B)` wire; the bytes are the same.
+  - `Scope::exists` is the scope check of `save/validation.rs`, now shared with the series.
+- Statement of the plan that is not so: `an_alternating_price_has_positive_variance_and_near_zero_mean` asks for
+  `|mean| < 2^-8` with a price that doubles and halves. The mean of moves of +-ln 2 swings for good between
+  +-(1 - l)/(1 + l) x ln 2 = +-0.0185 (l = 0.948), and 2^-8 is 0.0039. The rule is built as written; the test starts
+  from a steady week and checks the mean against 1.2 times that swing. For the lead: confirm the bound.
+- Not covered by a rule: the step of a first observation of a cell whose level has a period above 1 stores `d / n`
+  cut toward zero to a raw Q32 step.

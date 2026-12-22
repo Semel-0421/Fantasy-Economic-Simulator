@@ -1,7 +1,9 @@
 //! The wire of the statistics series (section version 25).
 use super::{invalid, io, read_count, BTreeMap, Reader, SimError, VecDeque, Wire, Writer};
 use crate::stats::aggregate::{QUARTER_HISTORY, YEAR_HISTORY};
+use crate::stats::series::demand_moments::{DemandBook, DemandMoments};
 use crate::stats::series::idle::{IdleLog, IdleTotals};
+use crate::stats::series::price_moments::PriceMoments;
 use crate::stats::series::shares::{Ring, ShareHistory, RING};
 use crate::stats::series::{PeriodRows, PeriodSeries, StatsSeries};
 
@@ -82,7 +84,20 @@ wire_struct!(IdleTotals {
     capacity_units: i64,
     made_units: i64,
 });
+wire_struct!(PriceMoments { mean: Vec<i64>, var: Vec<i64>, weeks: Vec<u8> });
+wire_struct!(DemandMoments {
+    mean_ln_q: i64,
+    mean_ln_p: i64,
+    cov: i64,
+    var_ln_p: i64,
+    quarters: u8,
+    mean_units: i64,
+    var_units: i64,
+    weeks: u8,
+});
 wire_struct!(StatsSeries {
+    prices: PriceMoments,
+    demand: DemandBook,
     idle: IdleLog,
     shares: ShareHistory
 });

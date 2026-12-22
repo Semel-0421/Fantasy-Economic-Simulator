@@ -12,7 +12,7 @@ pub struct Sold {
 }
 
 impl Sold {
-    fn add(&mut self, other: Self) {
+    pub(crate) fn add(&mut self, other: Self) {
         self.units += other.units;
         self.value += other.value;
     }

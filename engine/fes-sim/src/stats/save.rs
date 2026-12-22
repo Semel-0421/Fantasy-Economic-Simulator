@@ -766,6 +766,19 @@ wire_struct!(Sold {
     value: i64
 });
 
+impl<A: Wire, B: Wire> Wire for (A, B) {
+    const MIN_BYTES: usize = A::MIN_BYTES + B::MIN_BYTES;
+
+    fn write(&self, w: &mut Writer) -> io::Result<()> {
+        self.0.write(w)?;
+        self.1.write(w)
+    }
+
+    fn read(r: &mut Reader) -> Result<Self, SimError> {
+        Ok((A::read(r)?, B::read(r)?))
+    }
+}
+
 impl<A: Wire, B: Wire, C: Wire> Wire for (A, B, C) {
     const MIN_BYTES: usize = A::MIN_BYTES + B::MIN_BYTES + C::MIN_BYTES;
 

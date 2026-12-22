@@ -11,6 +11,8 @@ mod journal;
 pub use journal::PlayerConsignmentSettled;
 pub mod freight;
 pub mod losses;
+#[cfg(test)]
+mod moments_tests;
 pub mod news;
 pub mod news_access;
 pub mod office;

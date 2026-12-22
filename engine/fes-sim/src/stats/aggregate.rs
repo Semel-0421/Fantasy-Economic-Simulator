@@ -54,6 +54,17 @@ pub enum Scope {
     Region(i32),
 }
 
+impl Scope {
+    pub(super) fn exists(self, nodes: usize, continents: usize) -> bool {
+        let (id, count) = match self {
+            Self::World => return true,
+            Self::Continent(id) => (id, continents),
+            Self::Nation(id) | Self::Region(id) => (id, nodes),
+        };
+        usize::try_from(id).is_ok_and(|id| id < count)
+    }
+}
+
 type CashLane = (Sector, Sector, TransferKind);
 type GoodsLane = (i32, Sector, Sector);
 
@@ -161,7 +172,7 @@ impl StatsHistory {
     }
 }
 
-use super::journal::{OwnerChange, RateSpan};
+use super::journal::{Lane, OwnerChange, RateSpan};
 use super::{Account, GoodsRecord, Journal};
 use crate::agents::requests::{poster_for_request_id, Poster};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
@@ -237,13 +248,6 @@ fn local_sectors(scope: Scope, payer: Party, payee: Party) -> (Sector, Sector) {
     } else {
         (Sector::S2, payee.sector)
     }
-}
-
-#[derive(Clone, Copy)]
-enum Lane {
-    Cash,
-    Goods,
-    Accrual,
 }
 
 impl Lane {
@@ -1016,6 +1020,8 @@ fn finish_week_evidence(ctx: &mut SimContext) {
     prices.observe_week(ctx.clock(), nodes, markets, rates, due, fork);
     ctx.world.price_evidence = prices;
     ctx.world.probe().stop("stats/prices", mark);
+    super::series::StatsSeries::observe_week(ctx);
+    let nodes = ctx.services.get::<NodeTable>();
     let mark = ctx.world.probe().timer();
     let mut regional = std::mem::take(&mut ctx.world.regional_evidence);
     let money = ctx.world.probe().timer();

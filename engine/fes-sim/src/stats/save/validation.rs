@@ -234,11 +234,7 @@ fn validate_history(
     goods: usize,
 ) -> Result<(), SimError> {
     for row in history.quarters.iter().chain(&history.yearly) {
-        let valid_scope = |scope| match scope {
-            Scope::World => true,
-            Scope::Continent(id) => in_range(id, currencies),
-            Scope::Nation(id) | Scope::Region(id) => in_range(id, nodes),
-        };
+        let valid_scope = |scope: Scope| scope.exists(nodes, currencies);
         if row.by_group.len() > groups || row.by_scope.keys().any(|&scope| !valid_scope(scope)) {
             return Err(invalid("invalid history scope or group"));
         }

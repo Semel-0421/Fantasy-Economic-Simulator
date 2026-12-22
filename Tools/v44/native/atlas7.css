@@ -190,8 +190,8 @@
 }
 #desk .siteFilters input {user-select:text;touch-action:auto}
 #desk #siteResults {height:310px;margin:6px 0;overflow:auto}
-#desk #siteResults button {height:56px;padding:4px 8px}
-#desk #siteResults small {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#desk #siteResults button {height:56px;padding:3px 8px;font-size:20px;line-height:1.15}
+#desk #siteResults small {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;line-height:1.15}
 #desk .routeChoices {display:grid;gap:4px;margin-top:6px}
 #desk .routeChoices button {display:flex;justify-content:space-between;gap:5px;text-align:right;overflow-wrap:anywhere}
 #desk .routeChoices strong {white-space:nowrap}

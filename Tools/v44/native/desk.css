@@ -110,6 +110,9 @@
 
 #desk .urgent {color:#962e32;font-weight:bold}
 #desk dialog p {margin-block:12px}
+#desk dialog:has(#travel) {width:min(720px,94vw)}
+#desk dialog:has(#travel) dl {grid-template-columns:auto 1fr;font-size:20px;margin-bottom:8px}
+#desk dialog:has(#travel) dl {grid-template-columns:auto 1fr}
 #desk #stage[data-view=board] .orderDesk {font-size:21px}
 #desk #stage[data-view=board] .orderDesk dl {grid-template-columns:1fr 1.7fr}
 #desk #stage[data-view=company] {

@@ -21,6 +21,7 @@ pub mod national_credibility;
 pub mod pricing;
 pub(crate) mod settlement;
 pub mod sovereign_sales;
+pub mod standard_coin;
 pub mod treasure;
 pub mod treasure_demand;
 pub mod world_events;

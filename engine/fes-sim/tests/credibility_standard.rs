@@ -1,0 +1,284 @@
+//! Plan 4c Task 2: the standard coin, quality, trust and the exchange rate (spec S1–S5, S3a, S3b).
+use crate::common;
+
+use common::coinage::nations_of;
+use common::{build, build_sample, sample_config};
+use fes_core::Fx;
+use fes_data::{DataError, DataSource};
+use fes_sim::economy::coinage::{Coinage, NO_ISSUER};
+use fes_sim::economy::credibility::Credibility;
+use fes_sim::economy::credibility_math::{premium, quality, trust};
+use fes_sim::economy::currency::GoldStandardCurrencyModel;
+use fes_sim::economy::standard_coin::{refresh_standard, StandardCoinChanged};
+use fes_sim::economy::CurrencyState;
+use fes_sim::Simulation;
+
+fn refresh(sim: &mut Simulation) -> Vec<StandardCoinChanged> {
+    let db = std::sync::Arc::clone(&sim.context().services.database);
+    refresh_standard(&mut sim.context_mut().world, &db.config, 1)
+}
+
+fn cred(sim: &Simulation) -> &Credibility {
+    sim.world().get::<Credibility>()
+}
+
+fn cred_mut(sim: &mut Simulation) -> &mut Credibility {
+    sim.context_mut().world.get_mut::<Credibility>()
+}
+
+/// A continent with a nation, and its nations. The sample has one nation per continent, so a
+/// rival row is the same nation's coin at another fineness.
+fn shared_continent(sim: &Simulation) -> (usize, Vec<usize>) {
+    let continents = cred(sim).standard_issuer.len();
+    (0..continents)
+        .map(|c| (c, nations_of(sim, c)))
+        .find(|(_, nations)| !nations.is_empty())
+        .expect("a continent with a nation")
+}
+
+/// A state with `indices` as price indices (permille) and full rates updated with `trust`.
+fn rates(indices: &[i64], trust: &[i64]) -> CurrencyState {
+    let mut state = CurrencyState::new(indices.len());
+    for (c, &index) in indices.iter().enumerate() {
+        state.baseline_money_total[c] = 1000;
+        state.money_total[c] = index;
+    }
+    GoldStandardCurrencyModel::update_rates(&mut state, trust);
+    state
+}
+
+fn raw(state: &CurrencyState) -> Vec<i64> {
+    state.exchange_rate.iter().map(|r| r.raw()).collect()
+}
+
+/// `Fx` division of raw values: (a << 16) / b.
+fn quotient(a: i64, b: i64) -> i64 {
+    (a << 16) / b
+}
+
+#[test]
+fn quality_is_the_weighted_value() {
+    assert_eq!(quality(&[(600, 1000), (400, 720)]), 888);
+}
+
+#[test]
+fn empty_circulation_has_quality_one() {
+    assert_eq!(quality(&[]), 1000);
+    assert_eq!(quality(&[(0, 500)]), 1000);
+}
+
+#[test]
+fn quality_leaves_the_bonus_out() {
+    let mut sim = build_sample(&[]);
+    cred_mut(&mut sim).bonus.fill(100);
+    refresh(&mut sim);
+    assert!(cred(&sim).quality.iter().all(|&q| q == 1000));
+}
+
+#[test]
+fn premium_never_under_one() {
+    assert_eq!(premium(720, 888), 1000);
+    assert_eq!(premium(1000, 900), 1111);
+}
+
+#[test]
+fn standard_starts_at_the_lowest_numbered_nation() {
+    let sim = build_sample(&[]);
+    for c in 0..cred(&sim).standard_issuer.len() {
+        let lowest = nations_of(&sim, c).first().map_or(NO_ISSUER, |&n| n as i32);
+        assert_eq!(cred(&sim).standard_issuer[c], lowest, "continent {c}");
+    }
+}
+
+#[test]
+fn standard_needs_a_minimum_share() {
+    let mut sim = build_sample(&[]);
+    let (c, nations) = shared_continent(&sim);
+    let total = sim.world().get::<Coinage>().issued(c as i32);
+    // A row worth 1.1 with 4% of the circulating coins.
+    let rival = nations[0] as i32;
+    let coins = total * 4 / 96;
+    sim.context_mut()
+        .world
+        .get_mut::<Coinage>()
+        .book(c as i32, rival, 1100, coins);
+    assert!(refresh(&mut sim).is_empty());
+    assert_eq!(cred(&sim).standard_issuer[c], nations[0] as i32);
+}
+
+#[test]
+fn standard_changes_only_past_the_margin() {
+    let mut sim = build_sample(&[]);
+    let (c, nations) = shared_continent(&sim);
+    let n = nations[0] as i32;
+    let coins = sim.world().get::<Coinage>().issued(c as i32) / 4;
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    coinage.book(c as i32, n, 1000, -2 * coins);
+    coinage.book(c as i32, n, 1040, coins);
+    assert!(refresh(&mut sim).is_empty(), "40‰ is inside the margin");
+    sim.context_mut()
+        .world
+        .get_mut::<Coinage>()
+        .book(c as i32, n, 1060, coins);
+    let changed = refresh(&mut sim);
+    assert_eq!(
+        changed,
+        vec![StandardCoinChanged {
+            continent: c as i32,
+            issuer: n,
+            fineness: 1060,
+            year: 1
+        }]
+    );
+    assert_eq!(cred(&sim).standard_fineness[c], 1060);
+}
+
+#[test]
+fn trust_is_the_weighted_credibility() {
+    assert_eq!(trust(&[(600, 1000), (400, 500)]), 800);
+    assert_eq!(trust(&[(100, 1100)]), 1000);
+}
+
+#[test]
+fn lost_trust_weakens_the_exchange_rate() {
+    let state = rates(&[1000, 1000], &[1000, 800]);
+    let effective = [65536, 81920];
+    let average = (effective[0] + effective[1]) / 2;
+    assert_eq!(
+        raw(&state),
+        vec![
+            quotient(average, effective[0]),
+            quotient(average, effective[1])
+        ]
+    );
+    assert_eq!(state.exchange_rate[0], Fx::from_permille(1125));
+    assert_eq!(state.exchange_rate[1].raw(), 58982);
+}
+
+#[test]
+fn fineness_alone_does_not_move_the_rate() {
+    let mut sim = build_sample(&[]);
+    let (c, nations) = shared_continent(&sim);
+    let coins = sim.world().get::<Coinage>().issued(c as i32) / 4;
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    coinage.book(c as i32, nations[0] as i32, 1000, -coins);
+    coinage.book(c as i32, nations[0] as i32, 900, coins);
+    refresh(&mut sim);
+    assert_eq!(cred(&sim).trust[c], 1000);
+    assert!(cred(&sim).quality[c] < 1000);
+    let trust = cred(&sim).trust.clone();
+    assert_eq!(
+        raw(&rates(&[1000, 2000], &trust[..2])),
+        raw(&rates(&[1000, 2000], &[1000, 1000]))
+    );
+}
+
+#[test]
+fn full_trust_leaves_rates_as_before() {
+    assert_eq!(
+        raw(&rates(&[1000, 2000], &[1000, 1000])),
+        vec![98304, 49152]
+    );
+    let effective = [65536 * 1000 / 700, 131072 * 1000 / 700];
+    let average = (effective[0] + effective[1]) / 2;
+    let expected = vec![
+        quotient(average, effective[0]),
+        quotient(average, effective[1]),
+    ];
+    assert_eq!(raw(&rates(&[1000, 2000], &[700, 700])), expected);
+    assert_eq!(expected, vec![98304, 49151]);
+}
+
+/// The sample map with a continent that has no nation.
+struct EmptyContinent(common::Sample);
+
+impl DataSource for EmptyContinent {
+    fn exists(&self, name: &str) -> bool {
+        self.0.exists(name)
+    }
+
+    fn read_text(&self, name: &str) -> Result<String, DataError> {
+        let text = self.0.read_text(name)?;
+        Ok(match name {
+            "map_nodes.csv" => format!("{}\ncor,Coralia,Continent,,,,,,,,\n", text.trim_end()),
+            _ => text,
+        })
+    }
+}
+
+#[test]
+fn nationless_continent_has_quality_one() {
+    // Review Focus 5.
+    let mut sim = build(&EmptyContinent(sample_config(&[])), 42);
+    let c = (0..cred(&sim).standard_issuer.len())
+        .find(|&c| nations_of(&sim, c).is_empty())
+        .expect("a continent with no nation");
+    let credibility = cred_mut(&mut sim);
+    credibility.quality[c] = 1;
+    credibility.trust[c] = 1;
+    refresh(&mut sim);
+    let credibility = cred(&sim);
+    assert_eq!((credibility.quality[c], credibility.trust[c]), (1000, 1000));
+    assert_eq!(credibility.standard_issuer[c], NO_ISSUER);
+    let standard = sim
+        .context()
+        .services
+        .database
+        .config
+        .currency_standard_fineness_permille;
+    assert_eq!(credibility.standard_fineness[c], standard);
+}
+
+#[test]
+fn trust_never_reaches_zero() {
+    let mut sim = build_sample(&["credibility.coin_floor_permille,400"]);
+    cred_mut(&mut sim).base.fill(400);
+    refresh(&mut sim);
+    let (c, nations) = shared_continent(&sim);
+    assert_eq!(cred(&sim).trust[c], 400);
+    for n in nations {
+        cred_mut(&mut sim).bonus[n] = 5;
+    }
+    refresh(&mut sim);
+    assert_eq!(cred(&sim).trust[c], 405);
+    let state = rates(&[1000, 3000], &[400, 400]);
+    let effective = [163840, 491520];
+    let average = 327680;
+    assert_eq!((effective[0] + effective[1]) / 2, average);
+    assert_eq!(
+        raw(&state),
+        vec![
+            quotient(average, effective[0]),
+            quotient(average, effective[1])
+        ]
+    );
+    assert_eq!(raw(&state), vec![131072, 43690]);
+    let zero = rates(&[0, 1000], &[400, 400]);
+    assert_eq!(zero.exchange_rate[0], Fx::ZERO);
+}
+
+#[test]
+fn standard_and_quality_hold_for_the_year() {
+    let mut sim = build_sample(&[]);
+    let (c, _) = shared_continent(&sim);
+    let before = (
+        cred(&sim).standard_issuer.clone(),
+        cred(&sim).quality.clone(),
+    );
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    let row = (0..coinage.ledger_coins.len())
+        .find(|&i| coinage.ledger_continent[i] == c as i32)
+        .expect("a row");
+    coinage.ledger_hoarded[row] = coinage.ledger_coins[row] / 2;
+    for _ in 0..3 {
+        sim.step().expect("step");
+    }
+    assert_eq!(
+        (
+            cred(&sim).standard_issuer.clone(),
+            cred(&sim).quality.clone()
+        ),
+        before
+    );
+    common::assert_saved_and_loaded(&sim);
+}

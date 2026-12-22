@@ -83,6 +83,9 @@ pub struct Coinage {
     pub ledger_issuer: Vec<i32>,
     pub ledger_fineness: Vec<i32>,
     pub ledger_coins: Vec<i64>,
+    /// Per row: the coins held in hoards (Plan 4c S3; 0 until the hoards of Task 4). The row's
+    /// circulating coins are its coins less these.
+    pub ledger_hoarded: Vec<i64>,
 }
 
 /// L5 as amended by 4c V5 (4m C2): a coin's value in permille, its fineness over the standard
@@ -124,6 +127,7 @@ impl Coinage {
             ledger_issuer: Vec::new(),
             ledger_fineness: Vec::new(),
             ledger_coins: Vec::new(),
+            ledger_hoarded: Vec::new(),
         }
     }
 
@@ -220,6 +224,20 @@ impl Coinage {
         self.ledger_issuer.insert(i, issuer);
         self.ledger_fineness.insert(i, fineness);
         self.ledger_coins.insert(i, coins);
+        self.ledger_hoarded.insert(i, 0);
+    }
+
+    /// (issuer, fineness, circulating coins) of the continent's rows (S1, S3).
+    pub fn circulating(&self, continent: i32) -> impl Iterator<Item = (i32, i32, i64)> + '_ {
+        (0..self.ledger_coins.len())
+            .filter(move |&i| self.ledger_continent[i] == continent)
+            .map(|i| {
+                (
+                    self.ledger_issuer[i],
+                    self.ledger_fineness[i],
+                    self.ledger_coins[i] - self.ledger_hoarded[i],
+                )
+            })
     }
 
     /// Σ coins of the continent's rows.
@@ -417,8 +435,13 @@ impl Component for Coinage {
         "economy.coinage"
     }
 
+    /// 3, or 4 (Plan 4c) when a row holds hoarded coins: only then is the column written.
     fn version(&self) -> i32 {
-        3
+        if self.ledger_hoarded.iter().any(|&coins| coins != 0) {
+            4
+        } else {
+            3
+        }
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -446,10 +469,13 @@ impl Component for Coinage {
             let _ = w.write_i32(self.ledger_fineness[i]);
             let _ = w.write_i64(self.ledger_coins[i]);
         }
+        if self.version() == 4 {
+            write_i64s(w, &self.ledger_hoarded);
+        }
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 3 {
+        if !(3..=4).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         for metal in [SOLITH, ARGEN] {
@@ -483,7 +509,13 @@ impl Component for Coinage {
             self.ledger_fineness.push(r.read_i32()?);
             self.ledger_coins.push(r.read_i64()?);
         }
-        if !self.valid_ledger() || !self.valid_amounts() {
+        self.ledger_hoarded = vec![0; self.ledger_coins.len()];
+        if version == 4 {
+            read_i64s(r, &mut self.ledger_hoarded)?;
+        }
+        let hoards_fit = (0..self.ledger_coins.len())
+            .all(|i| (0..=self.ledger_coins[i]).contains(&self.ledger_hoarded[i]));
+        if !hoards_fit || !self.valid_ledger() || !self.valid_amounts() {
             return Err(IoError::InvalidLength);
         }
         Ok(())

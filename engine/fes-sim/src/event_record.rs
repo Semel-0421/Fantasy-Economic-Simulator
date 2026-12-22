@@ -131,6 +131,7 @@ event_records! {
     MiningRightGranted => crate::economy::mining_rights::MiningRightGranted,
     MiningRightLapsed => crate::economy::mining_rights::MiningRightLapsed,
     NationMinted => crate::economy::coinage_system::NationMinted,
+    StandardCoinChanged => crate::economy::standard_coin::StandardCoinChanged,
     NobleContractBroken => crate::agents::nobles::NobleContractBroken,
     NpcLoanDefaulted => crate::agents::production::NpcLoanDefaulted,
     PeopleMigrated => crate::agents::migration_system::PeopleMigrated,

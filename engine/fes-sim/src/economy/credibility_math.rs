@@ -129,3 +129,32 @@ pub fn relieved_spread(spread: i64, national: i64, relief: i64) -> i64 {
     let keep = 1_000_000 - i128::from(national) * i128::from(relief);
     to_i64(i128::from(spread) * keep.max(0) / 1_000_000)
 }
+
+/// Σ weight × figure / Σ weight over rows with weight > 0; `empty` when nothing is weighted.
+fn weighted(rows: &[(i64, i64)], empty: i64) -> i64 {
+    let (sum, weight) = rows
+        .iter()
+        .filter(|&&(w, _)| w > 0)
+        .fold((0i128, 0i128), |(s, t), &(w, f)| {
+            (s + i128::from(w) * i128::from(f), t + i128::from(w))
+        });
+    if weight == 0 {
+        return empty;
+    }
+    to_i64(sum / weight)
+}
+
+/// S3: the coin-weighted fineness ratio (bonus left out) of the circulating coins; 1000 with none.
+pub fn quality(rows: &[(i64, i64)]) -> i64 {
+    weighted(rows, 1000)
+}
+
+/// H5: a row's value over the continent's quality, never under 1000.
+pub fn premium(value: i64, quality: i64) -> i64 {
+    to_i64(i128::from(value) * 1000 / i128::from(quality.max(1))).max(1000)
+}
+
+/// S3b: the coin-weighted coin credibility of the issuers, at most 1000; 1000 with no coins.
+pub fn trust(rows: &[(i64, i64)]) -> i64 {
+    weighted(rows, 1000).min(1000)
+}

@@ -4,7 +4,7 @@ use crate::common;
 
 use common::credibility::served_interest;
 use common::{build_sample, sample_config};
-use fes_sim::agents::credit_system::{state_room, BOND_PLAYER_HOLDER};
+use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
 use fes_sim::agents::intermediation::{Debt, DebtKind};
 use fes_sim::agents::money_ledger::state_excess;
 use fes_sim::agents::{BankState, BondTable, ContractTable, GroupTable};
@@ -38,14 +38,7 @@ fn excess(sim: &Simulation, nation: i32) -> i64 {
 }
 
 fn room(sim: &Simulation, nation: i32) -> i64 {
-    let s = &sim.context().services;
-    state_room(
-        sim.world(),
-        &s.database,
-        s.get::<NodeTable>(),
-        s.get::<NodeBanks>(),
-        nation,
-    )
+    crate::common::fiscal::player_room(sim, nation as usize)
 }
 
 /// Steps until the next turn to run is `turn`.
@@ -333,9 +326,13 @@ fn company_bonds_carry_no_spread() {
 fn targets_follow_the_path_not_the_supply() {
     let mut sim = build_sample(&[]);
     let nations = cred(&sim).nation_count() as i32;
+    for n in 0..nations as usize {
+        crate::common::fiscal::give_expected(&mut sim, n, 40_000);
+    }
     let before: Vec<(i64, i64)> = (0..nations)
         .map(|n| (excess(&sim, n), room(&sim, n)))
         .collect();
+    assert!(before.iter().all(|b| b.1 > 0), "a room to compare");
     let path = sim.world().get::<Coinage>().path_target.clone();
     for supply in &mut sim
         .context_mut()
@@ -349,7 +346,14 @@ fn targets_follow_the_path_not_the_supply() {
     let after: Vec<(i64, i64)> = (0..nations)
         .map(|n| (excess(&sim, n), room(&sim, n)))
         .collect();
+    // The room is unchanged when the supply grows, and it rises when `E` is doubled (A3).
     assert_eq!(before, after);
+    for n in 0..nations as usize {
+        crate::common::fiscal::give_expected(&mut sim, n, 80_000);
+    }
+    for (n, wide) in before.iter().enumerate() {
+        assert!(room(&sim, n as i32) > wide.1, "nation {n}");
+    }
 }
 
 #[test]

@@ -103,6 +103,9 @@ fn state_bonds_move_idle_money_to_short_towns() {
     let cash = sim.context_mut().world.get_mut::<HouseholdCash>();
     cash.cash[rich] = 1_000_000;
     cash.desired_necessity[t] = 1_000;
+    // Package C1b: the room follows expected tax, which is 0 before week 14.
+    common::fiscal::give_expected(&mut sim, 0, 1_000_000);
+    assert!(common::fiscal::desk_room(&sim, 0) >= 1_000);
     run(&mut sim);
     assert_eq!(debt_of(&sim, !0), 1_000);
     let cash = sim.context().world.get::<HouseholdCash>();

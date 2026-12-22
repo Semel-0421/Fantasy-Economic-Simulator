@@ -380,7 +380,7 @@ pub fn is_tax_outflow(kind: TransferKind, payee: Account) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WeekReceipts {
     pub net_tax: Vec<i64>,
-    pub crown: Vec<i64>,
+    pub crown_income: Vec<i64>,
 }
 
 /// One pass over this turn's journal records.
@@ -388,7 +388,7 @@ pub fn week_receipts(world: &mut WorldState) -> WeekReceipts {
     let nations = world.try_get::<Fiscal>().map_or(0, Fiscal::nation_count);
     let mut week = WeekReceipts {
         net_tax: vec![0; nations],
-        crown: vec![0; nations],
+        crown_income: vec![0; nations],
     };
     let turn = world.get::<SimClock>().turn;
     let start = world.journal.week_start(turn);
@@ -405,7 +405,7 @@ pub fn week_receipts(world: &mut WorldState) -> WeekReceipts {
             }
             Account::CrownPurse(n) => {
                 if let Some(n) = slot(n) {
-                    week.crown[n] += r.amount;
+                    week.crown_income[n] += r.amount;
                 }
             }
             _ => {}

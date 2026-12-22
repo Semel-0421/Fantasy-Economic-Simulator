@@ -1,8 +1,10 @@
 //! Fiscal test helpers for Plan 4c package C1b (`tests/fiscal_*.rs`). The test's own account is
 //! the player's purse on the nation's continent: what a set-up puts into a wallet or takes out
 //! of it goes through journal transfers with that account.
+use fes_sim::agents::bond_desk::{allotment, offers_of};
 use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
-use fes_sim::agents::{BankState, BondTable, PurseState};
+use fes_sim::agents::credit_system::{state_room, state_service_due};
+use fes_sim::agents::{BankState, BondOffers, BondTable, PurseState};
 use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
@@ -105,6 +107,12 @@ pub fn add_player_state_bond(sim: &mut Simulation, nation: usize, face: i64) {
     add_state_bond(sim, nation, BOND_PLAYER_HOLDER, face);
 }
 
+/// A state bond of `nation` for the player as a row of its own: duplicate holdings are legal.
+pub fn push_player_state_bond(sim: &mut Simulation, nation: usize, face: i64) {
+    let bonds = sim.context_mut().world.get_mut::<BondTable>();
+    bonds.push_holding(!(nation as i32), BOND_PLAYER_HOLDER, face);
+}
+
 /// The nation's state rows in row order.
 pub fn state_row_indices(sim: &Simulation, nation: usize) -> Vec<usize> {
     let bonds = sim.world().get::<BondTable>();
@@ -138,4 +146,71 @@ pub fn turn_records(sim: &Simulation) -> Vec<Record> {
     let period = sim.world().journal_archive.read_period(turn);
     let period = period.expect("readable").expect("a closed quarter");
     of_turn(period.journal.records())
+}
+
+/// This week's bond offers, built on a copy: the world's cache is left alone.
+pub fn offers_now(sim: &Simulation) -> BondOffers {
+    let mut offers = BondOffers::default();
+    let config = &sim.context().services.database.config;
+    offers_of(&mut offers, sim.world(), config, sim.turn());
+    offers
+}
+
+/// Who would take how much of a new issue of `amount` by `nation`.
+pub fn desk_split(sim: &Simulation, nation: usize, amount: i64) -> Vec<(i32, i64)> {
+    let config = &sim.context().services.database.config;
+    let n = nation as i32;
+    allotment(
+        sim.world(),
+        &offers_now(sim),
+        config,
+        (!n, n),
+        (wallet(nation), amount),
+        false,
+    )
+}
+
+/// The room for a sale through the desk, split over this week's buyers.
+pub fn desk_room(sim: &Simulation, nation: usize) -> i64 {
+    let config = &sim.context().services.database.config;
+    let offers = offers_now(sim);
+    let n = nation as i32;
+    state_room(sim.world(), config, n, |x| {
+        allotment(
+            sim.world(),
+            &offers,
+            config,
+            (!n, n),
+            (wallet(nation), x),
+            false,
+        )
+    })
+}
+
+/// The room for one new holder: what `BuyBond` admits.
+pub fn room_for(sim: &Simulation, nation: usize, holder: i32) -> i64 {
+    let config = &sim.context().services.database.config;
+    state_room(sim.world(), config, nation as i32, |x| vec![(holder, x)])
+}
+
+pub fn player_room(sim: &Simulation, nation: usize) -> i64 {
+    room_for(sim, nation, BOND_PLAYER_HOLDER)
+}
+
+/// `state_service_due` with `extra` sold.
+pub fn service_due(sim: &Simulation, nation: usize, extra: &[(i32, i64)]) -> i64 {
+    let config = &sim.context().services.database.config;
+    state_service_due(sim.world(), config, nation as i32, extra)
+}
+
+/// The pledged part of the nation's expected tax.
+pub fn cap_of(sim: &Simulation, nation: usize) -> i64 {
+    let pledge = sim
+        .context()
+        .services
+        .database
+        .config
+        .fiscal
+        .pledge_permille;
+    fes_sim::economy::fiscal_math::pledge_cap(fiscal(sim).expected[nation], pledge)
 }

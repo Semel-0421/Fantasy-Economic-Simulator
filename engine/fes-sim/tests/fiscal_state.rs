@@ -1,14 +1,24 @@
 //! Package C1b: the fiscal state, the two accounts, receipts and `E`, the room and the pledge.
 use crate::common::fiscal::*;
 use crate::common::{assert_conserved, assert_saved_and_loaded, build_sample};
+use fes_core::WorldLevel;
+use fes_sim::agents::credit_system::{
+    state_debt, weekly_accrual, CreditSystem, BOND_PLAYER_HOLDER,
+};
 use fes_sim::agents::finance::MoneyTotals;
+use fes_sim::agents::groups::group_start_cash;
+use fes_sim::agents::player::PlayerState;
+use fes_sim::agents::{BondTable, GroupTable, PurseState};
+use fes_sim::commands::bonds::BuyBond;
+use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal::{
     is_tax_outflow, receipt_class, week_net_tax, Fiscal, FiscalYear, ReceiptClass,
 };
-use fes_sim::economy::fiscal_math::expected_receipts;
+use fes_sim::economy::fiscal_math::{debt_ratio, expected_receipts, service_year};
+use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::Simulation;
+use fes_sim::{Command, CommandResult, Simulation, System};
 
 fn load(sim: &Simulation) -> Result<Simulation, fes_sim::SimError> {
     let s = &sim.context().services;
@@ -358,4 +368,312 @@ fn e_follows_the_first_estimate_and_the_new_year() {
         );
         assert_eq!(after.receipts_year[n], 0);
     }
+}
+
+const BONDS_OFF: &str = "credit.state_debt_permille,0";
+
+fn debt(sim: &Simulation, nation: usize) -> i64 {
+    state_debt(sim.world(), nation as i32)
+}
+
+/// One pass of the credit system alone, then the next week begins.
+fn credit_week(sim: &mut Simulation) {
+    CreditSystem::default().execute(sim.context_mut()).unwrap();
+    sim.context_mut().clock_mut().advance();
+}
+
+/// The first town of `nation` wants `coins` of wage money it does not hold.
+fn short_town(sim: &mut Simulation, nation: usize, coins: i64) {
+    let town = {
+        let nodes = sim.context().services.get::<NodeTable>();
+        *sim.world().get::<PurseState>().nation_nodes[nation]
+            .iter()
+            .find(|&&n| nodes.level_of(n) != WorldLevel::Village)
+            .expect("a town")
+    };
+    let cash = sim.context_mut().world.get_mut::<HouseholdCash>();
+    cash.desired_necessity[town as usize] = coins;
+}
+
+/// The yearly service of the nation's rows, each scheduled by itself.
+fn service_by_hand(sim: &Simulation, nation: usize) -> i64 {
+    let config = &sim.context().services.database.config;
+    let weeks = i64::from(config.state_bond_weeks);
+    let issuer = !(nation as i32);
+    let bonds = sim.world().get::<BondTable>();
+    state_row_indices(sim, nation)
+        .into_iter()
+        .map(|r| {
+            service_year(bonds.face[r], weeks, |face| {
+                weekly_accrual(sim.world(), config, issuer, face)
+            })
+            .0
+        })
+        .sum()
+}
+
+/// Gives `count` buying groups of `nation` idle money through the journal, so that group `i`
+/// offers about `offer(i)` coins a week. The coins come out of the nation's wallet.
+fn fund_groups(sim: &mut Simulation, nation: usize, count: usize, offer: impl Fn(i64) -> i64) {
+    let config = sim.context().services.database.config.clone();
+    let chosen: Vec<(i32, i64)> = {
+        let groups = sim.world().get::<GroupTable>();
+        let float = &sim.world().get::<PurseState>().node_float;
+        (0..groups.count())
+            .filter(|&g| {
+                groups.is_player[g] == 0
+                    && group_start_cash(&config, groups.kind[g]) > 0
+                    && float[groups.node[g] as usize] == nation as i32
+            })
+            .take(count)
+            .map(|g| {
+                let keep = i64::from(config.bond_group_keep_times)
+                    * group_start_cash(&config, groups.kind[g]);
+                (g as i32, keep - groups.cash[g])
+            })
+            .collect()
+    };
+    assert_eq!(chosen.len(), count, "nation {nation} has {count} groups");
+    let own = own_account(sim, nation);
+    for (i, (group, to_keep)) in chosen.into_iter().enumerate() {
+        let coins = to_keep.max(0) + offer(i as i64) * 200;
+        take_from_wallet(sim, nation, coins);
+        let world = &mut sim.context_mut().world;
+        let kind = TransferKind::Transfer;
+        assert_eq!(
+            transfer(world, own, Account::Group(group), coins, kind),
+            coins
+        );
+    }
+}
+
+fn refusal(sim: &Simulation, cmd: &dyn Command) -> Option<String> {
+    match cmd.validate(sim.context()) {
+        CommandResult::Ok => None,
+        CommandResult::Error(text) => Some(text),
+        CommandResult::Rejected(reason) => Some(reason.text),
+    }
+}
+
+#[test]
+fn no_bond_before_week_14() {
+    let mut sim = build_sample(&["credit.state_debt_permille,300"]);
+    let branch = {
+        let s = &sim.context().services;
+        let (nodes, banks) = (s.get::<NodeTable>(), s.get::<NodeBanks>());
+        (0..nodes.count() as i32)
+            .find(|&x| banks.branch_nation(nodes, x) == 0)
+            .expect("a branch of nation 0")
+    };
+    sim.context_mut().world.get_mut::<PlayerState>().node = branch;
+    fund_own_account(&mut sim, 0, 10);
+    let buy = BuyBond {
+        issuer: !0,
+        amount: 1,
+    };
+    let nations = fiscal(&sim).nation_count();
+    for turn in 0..=12 {
+        short_town(&mut sim, 0, 1_000_000);
+        for n in 0..nations {
+            assert_eq!(player_room(&sim, n), 0, "turn {turn}, nation {n}");
+            assert_eq!(desk_room(&sim, n), 0, "turn {turn}, nation {n}");
+            assert_eq!(debt(&sim, n), 0, "turn {turn}, nation {n}");
+        }
+        assert_eq!(
+            refusal(&sim, &buy).as_deref(),
+            Some("The issuer may owe only 0 more."),
+            "turn {turn}"
+        );
+        sim.step().unwrap();
+    }
+    assert!(debt(&sim, 0) == 0, "nothing was sold in turn 12 itself");
+    assert!(fiscal(&sim).expected[0] > 0);
+    assert!(player_room(&sim, 0) > 0);
+}
+
+#[test]
+fn the_room_follows_expected_tax() {
+    let mut sim = build_sample(&[]);
+    give_expected(&mut sim, 0, 40_000);
+    let r1 = player_room(&sim, 0);
+    give_expected(&mut sim, 0, 80_000);
+    let r2 = player_room(&sim, 0);
+    assert!(r2 > r1 && r1 > 0, "{r1} then {r2}");
+    give_expected(&mut sim, 0, 0);
+    assert_eq!(player_room(&sim, 0), 0);
+    assert_eq!(desk_room(&sim, 0), 0);
+}
+
+#[test]
+fn service_never_exceeds_the_pledge_when_a_bond_is_sold() {
+    let mut sim = build_sample(&[]);
+    give_expected(&mut sim, 0, 40_000);
+    fund_groups(&mut sim, 0, 20, |i| 20 + 2 * i);
+    short_town(&mut sim, 0, 100_000_000);
+    let small = desk_split(&sim, 0, 100_000_000)
+        .iter()
+        .filter(|part| (1..1_040).contains(&part.1))
+        .count();
+    assert!(small >= 20, "{small} buyers take fewer than 1,040 coins");
+    let cap = cap_of(&sim, 0);
+    let (mut sales, mut small_row) = (0, false);
+    for week in 0..30 {
+        let before = debt(&sim, 0);
+        short_town(&mut sim, 0, 100_000_000);
+        credit_week(&mut sim);
+        if debt(&sim, 0) <= before {
+            continue;
+        }
+        sales += 1;
+        let service = service_by_hand(&sim, 0);
+        assert!(service <= cap, "week {week}: {service} above {cap}");
+        let bonds = sim.world().get::<BondTable>();
+        small_row |= state_row_indices(&sim, 0)
+            .iter()
+            .any(|&r| bonds.face[r] < 1_040);
+    }
+    assert!(sales > 0, "a bond was sold");
+    assert!(small_row, "a row under 1,040 coins exists after a sale");
+    assert_conserved(&sim, "after the sales");
+}
+
+#[test]
+fn one_more_coin_would_not_fit() {
+    let mut sim = build_sample(&[]);
+    give_expected(&mut sim, 0, 40_000);
+    add_state_bond(&mut sim, 0, 0, 7_000);
+    let cap = cap_of(&sim, 0);
+    for holder in [BOND_PLAYER_HOLDER, 0] {
+        let r = room_for(&sim, 0, holder);
+        assert!(r > 0);
+        assert!(service_due(&sim, 0, &[(holder, r)]) <= cap);
+        assert!(service_due(&sim, 0, &[(holder, r + 1)]) > cap);
+    }
+}
+
+#[test]
+fn one_more_coin_would_not_fit_with_the_desks_split() {
+    let mut sim = build_sample(&[]);
+    give_expected(&mut sim, 0, 800);
+    fund_groups(&mut sim, 0, 6, |i| 150 + 10 * i);
+    let cap = cap_of(&sim, 0);
+    let r = desk_room(&sim, 0);
+    let offered: i64 = desk_split(&sim, 0, i64::MAX / 4).iter().map(|p| p.1).sum();
+    assert!(r > 0 && offered > 2 * r, "room {r}, offered {offered}");
+    let (fits, over) = (desk_split(&sim, 0, r), desk_split(&sim, 0, r + 1));
+    assert!(fits.len() >= 3, "several buyers: {fits:?}");
+    // The desk rounds each share down, so the parts may sum to a little less than the issue.
+    let sum = |parts: &[(i32, i64)]| parts.iter().map(|p| p.1).sum::<i64>();
+    assert!(sum(&fits) > 0 && sum(&fits) <= r && sum(&over) <= r + 1);
+    assert!(service_due(&sim, 0, &fits) <= cap);
+    assert!(service_due(&sim, 0, &over) > cap);
+}
+
+#[test]
+fn a_nation_over_the_cap_sells_nothing_and_does_not_panic() {
+    // Company bonds are sold first and would take what the funds offer this week.
+    let mut sim = build_sample(&["credit.company_debt_permille,0"]);
+    add_player_state_bond(&mut sim, 0, 50_000);
+    give_expected(&mut sim, 0, 1_000);
+    give_expected(&mut sim, 1, 1_000_000);
+    assert!(service_due(&sim, 0, &[]) > cap_of(&sim, 0));
+    assert!(desk_room(&sim, 1) > 0);
+    short_town(&mut sim, 0, 1_000_000);
+    short_town(&mut sim, 1, 1_000_000);
+    let (rows, owed) = (state_row_indices(&sim, 0).len(), debt(&sim, 0));
+    credit_week(&mut sim);
+    assert_eq!(state_row_indices(&sim, 0).len(), rows);
+    assert!(debt(&sim, 0) <= owed, "only the week's part was repaid");
+    assert!(debt(&sim, 1) > 0, "the nation with room sold");
+}
+
+#[test]
+fn the_schedule_matches_what_the_engine_charges() {
+    for fiscal_credit in [1_000, 500] {
+        let mut sim = build_sample(&[BONDS_OFF]);
+        sim.context_mut().world.get_mut::<Credibility>().fiscal[0] = fiscal_credit;
+        for face in [104_000, 700, 30, 1] {
+            push_player_state_bond(&mut sim, 0, face);
+        }
+        assert_eq!(state_row_indices(&sim, 0).len(), 4);
+        let due = service_due(&sim, 0, &[]);
+        assert_eq!(due, service_by_hand(&sim, 0));
+        let mut paid = 0;
+        for _ in 0..52 {
+            sim.step().unwrap();
+            paid += turn_records(&sim)
+                .iter()
+                .filter(|r| {
+                    r.payer == wallet(0)
+                        && matches!(r.kind, TransferKind::Interest | TransferKind::BondRedeem)
+                })
+                .map(|r| r.amount)
+                .sum::<i64>();
+        }
+        assert_eq!(paid, due, "fiscal credit {fiscal_credit}");
+    }
+}
+
+#[test]
+fn many_small_rows_cost_more_than_one_large_one() {
+    let mut sim = build_sample(&[]);
+    for _ in 0..100 {
+        push_player_state_bond(&mut sim, 0, 10);
+    }
+    add_player_state_bond(&mut sim, 1, 1_000);
+    let config = sim.context().services.database.config.clone();
+    let weeks = i64::from(config.state_bond_weeks);
+    let interest_of_a_row = service_year(10, weeks, |face| {
+        weekly_accrual(sim.world(), &config, !0, face)
+    })
+    .0 - 10;
+    let (many, one) = (service_due(&sim, 0, &[]), service_due(&sim, 1, &[]));
+    assert_eq!(many, 1_000 + 100 * interest_of_a_row);
+    assert!(many > one, "{many} against {one}");
+    give_expected(&mut sim, 0, 40_000);
+    give_expected(&mut sim, 1, 40_000);
+    assert!(player_room(&sim, 0) < player_room(&sim, 1));
+}
+
+#[test]
+fn the_switch_at_zero_sells_nothing() {
+    let mut sim = build_sample(&[BONDS_OFF]);
+    give_expected(&mut sim, 0, 1_000_000);
+    assert_eq!(player_room(&sim, 0), 0);
+    assert_eq!(desk_room(&sim, 0), 0);
+    short_town(&mut sim, 0, 1_000_000);
+    credit_week(&mut sim);
+    assert_eq!(debt(&sim, 0), 0);
+}
+
+#[test]
+fn the_year_end_ratio_is_service_over_pledge() {
+    let mut sim = build_sample(&[BONDS_OFF, "fiscal.expect_keep_permille,1000"]);
+    add_player_state_bond(&mut sim, 0, 50_000);
+    let ratio =
+        |sim: &Simulation, n: usize| sim.world().get::<Credibility>().year_end_debt_ratio[n];
+    let pledge = sim
+        .context()
+        .services
+        .database
+        .config
+        .fiscal
+        .pledge_permille;
+    step_to(&mut sim, 51);
+    give_expected(&mut sim, 0, 40_000);
+    sim.step().unwrap();
+    assert_eq!(
+        fiscal(&sim).expected[0],
+        40_000,
+        "E is kept whole in this test"
+    );
+    let due = service_due(&sim, 0, &[]);
+    assert_eq!(ratio(&sim, 0), debt_ratio(due, 40_000, pledge));
+    assert!((1..=1000).contains(&ratio(&sim, 0)));
+    assert_eq!(ratio(&sim, 1), 0, "no debt");
+    step_to(&mut sim, 103);
+    give_expected(&mut sim, 0, 0);
+    sim.step().unwrap();
+    assert!(debt(&sim, 0) > 0);
+    assert_eq!(ratio(&sim, 0), 1000, "debt and no expected tax");
 }

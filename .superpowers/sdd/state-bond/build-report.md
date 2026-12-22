@@ -1,0 +1,69 @@
+# Package C1b build report
+
+Plan: `Docs/superpowers/plans/2026-12-22-state-bond-tax-anticipation.md`. Branch `claude/state-bond-c1b`, cut from `origin/claude/plan4a-impl` at `50378375`. Draft PR: https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/24
+
+Checks named below are run from `engine/`. `fmt` = `cargo fmt --all --check`; `clippy` = `cargo clippy --workspace --all-features --all-targets -- -D warnings`. The full default suite, the long gate, replay, golden runs and benches were not run (order of the lead). No fixture was re-recorded.
+
+Environment note: `cargo-nextest` was not in the container and was installed with `cargo install cargo-nextest --locked` (0.9.154).
+
+## Task 0: base and seams
+
+- Base `50378375` (the joined tree). Plan and design taken from `origin/claude/state-bond-plan` (`ef9a0e2e`) in commit `b826078`.
+- (d) `git diff --stat a2f8606e 50378375 -- engine` is empty: every `file:line` of the plan stands on the joined tree as on `a2f8606e`.
+- (a) Checked by reading: `finish:operating_arrears` is at `pipeline.rs:316`, `finish:stats` at `:327`; the journal is archived and cleared only inside `stats::finish_turn` at a quarter's end (`stats/aggregate.rs:1093-1112`). So the turn's records are all live between the two.
+- (c) Checked by reading: `post_transfer` (`stats/journal.rs:~944`), `transfer_buffered` (`:450`), and the deposit record (`:792`) push a `Record`; `ExchangeLedger::post` goes through `transfer`.
+- (b) Not re-derived site by site by the builder; the fresh review (plan-review-3, "What I verified", N1) covers it. The run test `no_undecided_kind_reaches_a_wallet` (Task 3) and `service_is_the_first_payment_of_the_week` (Task 5b) are the mechanical checks.
+
+## Task 1: config keys and pure formulas
+
+- Commit `c2aaf41`. `fes-data`: `FiscalConfig` (`fiscal.expect_keep_permille` 500, `fiscal.pledge_permille` 250, refused outside 0..=1000). `fes-sim/src/economy/fiscal_math.rs`: the ten functions of the plan.
+- Tests: `tests/fiscal_math.rs` (13), `fes-data/tests/config.rs` (2 new).
+- Departure: the tests and the code were written before `cargo-nextest` had finished installing, so the red run of Step 2 ("does not compile") was not watched; the first run was green.
+
+## Task 2: `Fiscal` and the two accounts
+
+- Commit `39c0d69`. `economy/fiscal.rs` (`Fiscal`, `FiscalYear`, section `economy.fiscal` v1), `Account::DebtFund` (tag 23), `Account::CrownPurse` (tag 24).
+- Tests: `tests/fiscal_state.rs` (6), helpers `tests/common/fiscal.rs`.
+- `cargo nextest run --workspace --all-features -E 'test(/^fiscal_(math|state)::/) | test(/fiscal/) | test(/^(coin_conservation|credibility_properties|start_money|world_state|serde_roundtrip|systems_securities)::/) | test(/write_guard_tests/) | test(/identity_tests/) | test(/every_test_file_is_listed/)'`: 81 run, 81 passed after the fix below. `fmt`, `clippy`: clean.
+- Departures and false statements of the plan:
+  - `agents/ledger.rs:60-80` was **not** changed. Its `continent_money` adds `inputs.other_money`, and `seeding::other_money` now takes in the fund and the purse (`Account::fiscal_balances`); adding them in `ledger.rs` too would count them twice.
+  - `CASH_FIELDS` gains `fund` and `crown` as the plan says, but the guard then flags three lines that are not coins: `agents/private_banks/fund.rs:221` (`units.fund.push`), `agents/share_capital/companies.rs:481` (`held.fund.push`), `economy/treasure.rs:82` (`t.crown = vec![..]`). Each got an exact-line exception in `allowed`.
+  - `stats/save/validation.rs`: the range of the two accounts is checked against `Fiscal::nation_count()` (an absent `Fiscal` refuses them), not "as `BankReserve`", because `Account::spendable` is `None` for them by the plan.
+  - The test's own account (`tests/common/fiscal.rs`) is the player's purse on the nation's continent, funded from the nation's households by journal transfers; the plan says "the test's own group".
+  - `tests/systems_securities.rs:545` `own_money` gains the two balances (table row).
+
+## Task 3: what counts as tax, the year's receipts and `E`
+
+Built: `ReceiptClass`, `receipt_class` (every kind named, no wildcard arm), `is_tax_outflow`, `WeekReceipts`, `week_receipts`, `week_net_tax`, `close_week` in `economy/fiscal.rs`; the step `finish:fiscal_week` before `finish:stats` in `pipeline.rs`; `stats::transfer_kinds()`.
+
+Commit: `c8fcd36`.
+
+Tests: `cargo nextest run -p fes-sim --all-features -E 'test(/^fiscal_state::/)'` → 12 tests run: 12 passed.
+
+Departures:
+- The plan's three tests of `E` (first estimate, kept until the year's end, the new year) are one test, `e_follows_the_first_estimate_and_the_new_year`: they need the same 104-turn run.
+- `stats::transfer_kinds()` was added (in `stats/save.rs`, beside the wire tags) so that the test can walk every kind; the plan names no such function.
+- The twin worlds of the receipt tests differ only in the *kind* of the scripted transfer (Tax against InternalFunding), not in balances, so the two runs stay coin for coin alike.
+- The red run was not watched for Tasks 1 to 3: tests and code were written together.
+- Found in Task 4's run: the weekly counter `WeekReceipts::crown` tripped `cash_fields_have_no_direct_runtime_writes` (the guard matches the field name `crown`). It is renamed `crown_income` in the Task 4 commit. Task 3's own check did not run the write guard.
+
+## Task 4: the limit on service, the room and the debt ratio
+
+Built: `state_bonds_on`, `state_service_due`, `state_room` (new signature), `state_service_fits` in `agents/credit_system.rs`, `state_debt_limit` removed; `allotment` and the private `subscription` in `agents/bond_desk.rs`, by which `raise_as` now pays; `BuyBond` on the new room; the year-end ratio by `fiscal_math::debt_ratio`; `examples/coinage_report.rs`.
+
+Tests: `cargo nextest run -p fes-sim --all-features -E 'test(/^(fiscal_state|fiscal_math|systems_credit|credibility_state|credibility_math|player_commands_b|private_banks_invest|private_banks_founding)::/) | test(/write_guard|debt_ratio_is_zero/)'` → 132 tests run: 131 passed, 1 failed (the write guard, see Task 3); after the rename the guard passes.
+
+Repairs of the table: `credibility_state::targets_follow_the_path_not_the_supply`, `systems_credit::state_bonds_move_idle_money_to_short_towns`, `player_commands_b::the_player_buys_a_state_bond_and_earns_in_the_account` (each gets `give_expected`).
+
+Departures:
+- The code was written before the tests (the buyers of the desk had to be explored first); the tests then failed four times for reasons of their own set-up, not of the engine.
+- `a_nation_over_the_cap_sells_nothing_and_does_not_panic` asserts that nation 0's debt did not rise and that it has no new row, not that it is unchanged: the same pass of the credit system repays the week's part. It runs with `credit.company_debt_permille,0`, see the false statement below.
+- `one_more_coin_would_not_fit_with_the_desks_split` asserts that the parts sum to at most the issue, not exactly to it: the desk rounds each share down.
+- `the_schedule_matches_what_the_engine_charges` and `the_year_end_ratio_is_service_over_pledge` run with `credit.state_debt_permille,0`, so that only the scripted rows exist. `state_service_due` does not read the switch.
+- `BondTable::push_holding` is now `pub` (it was private): the tests need duplicate rows of one holder, and `BondTable::add` merges them.
+- `state_service_fits` is one more public function than the plan lists; the two `debug_assert!` use it.
+- The "town made short of wage money" is made by writing `HouseholdCash::desired_necessity` (a wish, not coins), as `systems_credit` does.
+
+False statements of the plan:
+- Task 4, test 6 assumes that a nation with room and a short town sells in a pass of the credit system at turn 0. It does not in the sample: company bonds are sold earlier in the same pass and take the whole weekly offer of the nation's funds (`agents/credit_system.rs`, the company sale runs before `sell_state_bonds`), so `raise` returns 0.
+- Task 4, test 7 says the rows are "pushed"; `BondTable::add` (`agents/bond_desk.rs:315`) merges onto the holder's last row, and `push_holding` was private.

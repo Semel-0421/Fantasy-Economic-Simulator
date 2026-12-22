@@ -8,8 +8,10 @@
 //! ```
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
-use fes_sim::agents::credit_system::{state_debt, state_debt_limit};
+use fes_sim::agents::credit_system::state_service_due;
 use fes_sim::agents::{money_ledger::state_excess, BankState, FinanceState};
+use fes_sim::economy::fiscal::Fiscal;
+use fes_sim::economy::fiscal_math::{debt_ratio, pledge_cap};
 use fes_sim::economy::CurrencyState;
 use fes_sim::economy::{coinage::CoinageRules, MarketStore};
 use fes_sim::stats::production_accounts::ProductionClass;
@@ -78,7 +80,7 @@ struct Recorder {
     deficit_years: Vec<i32>,
 }
 
-/// A nation's wallet, excess, debt ratio and deficit years of a year row; counts the deficit years
+/// A nation's wallet, excess, service due, pledge cap, debt ratio and deficit years of a year row; counts the deficit years
 /// in a row from the year-end excess.
 fn fiscal_columns(sim: &Simulation, nation: i32, deficits: &mut i32) -> String {
     let world = sim.world();
@@ -90,29 +92,25 @@ fn fiscal_columns(sim: &Simulation, nation: i32, deficits: &mut i32) -> String {
     );
     let excess = state_excess(world, nodes, banks, &db.config, nation);
     *deficits = if excess < 0 { *deficits + 1 } else { 0 };
-    let limit = state_debt_limit(world, db, nodes, banks, nation);
+    // Package C1b (A7): yearly service over the pledged part of expected tax.
+    let due = state_service_due(world, &db.config, nation, &[]);
+    let expected = world.get::<Fiscal>().expected[nation as usize];
+    let pledge = db.config.fiscal.pledge_permille;
     format!(
-        "{}/{}/{}/{}",
+        "{}/{}/{}/{}/{}/{}",
         world.get::<BankState>().reserve[nation as usize],
         excess,
-        debt_ratio(state_debt(world, nation), limit),
+        due,
+        pledge_cap(expected, pledge),
+        debt_ratio(due, expected, pledge),
         deficits
     )
 }
 
-/// Face of the nation's state bonds over its limit, permille; 0 when the limit is 0 (spec V2).
-fn debt_ratio(debt: i64, limit: i64) -> i64 {
-    if limit <= 0 {
-        0
-    } else {
-        (i128::from(debt) * 1000 / i128::from(limit)) as i64
-    }
-}
-
 #[test]
-fn debt_ratio_is_zero_without_a_limit() {
-    assert_eq!(debt_ratio(50, 0), 0);
-    assert_eq!(debt_ratio(450, 500), 900);
+fn debt_ratio_is_zero_without_debt() {
+    assert_eq!(debt_ratio(0, 4000, 250), 0);
+    assert_eq!(debt_ratio(450, 2000, 250), 900);
 }
 
 fn growth_rate(current: i128, previous: i128) -> Option<i128> {
@@ -273,7 +271,7 @@ fn print_tables(seed: u64, tables: &[Vec<YearRow>]) {
             .map_or_else(|| "none".into(), |r| r.year.to_string());
         println!("First year under path: {first}\n");
         println!(
-            "| year | coin supply | growth | growth ‰ | inflation ‰ | path target | gap | bullion solith | bullion argen | issuer@fineness: coins | nation: solith/argen/target/wallet/excess/debt ‰/deficit years credibility/fiscal/fineness/extra/hoards | standard coin | quality | real output × 1000 | output growth ‰ | k ‰ |"
+            "| year | coin supply | growth | growth ‰ | inflation ‰ | path target | gap | bullion solith | bullion argen | issuer@fineness: coins | nation: solith/argen/target/wallet/excess/service due/pledge cap/debt ‰/deficit years credibility/fiscal/fineness/extra/hoards | standard coin | quality | real output × 1000 | output growth ‰ | k ‰ |"
         );
         println!("|{}", "---|".repeat(16));
         for r in rows {

@@ -135,13 +135,16 @@ impl Buyer {
         }
     }
 
-    /// Its offer, as far as its coins still go.
-    pub(crate) fn available(self, world: &WorldState, offers: &BondOffers) -> i64 {
-        let coins = match self {
+    fn coins(self, world: &WorldState) -> i64 {
+        match self {
             Buyer::Group(g) => world.get::<GroupTable>().cash[g as usize],
             Buyer::Fund(_, bank) => world.get::<FundTable>().coins[bank as usize],
-        };
-        self.offer(offers).min(coins.max(0))
+        }
+    }
+
+    /// Its offer, as far as its coins still go.
+    pub(crate) fn available(self, world: &WorldState, offers: &BondOffers) -> i64 {
+        self.offer(offers).min(self.coins(world).max(0))
     }
 
     pub(crate) fn offer(self, offers: &BondOffers) -> i64 {
@@ -319,7 +322,8 @@ impl BondTable {
         self.push_holding(issuer, holder, face);
     }
 
-    fn push_holding(&mut self, issuer: i32, holder: i32, face: i64) -> usize {
+    /// A new row, also where the holder has one already.
+    pub fn push_holding(&mut self, issuer: i32, holder: i32, face: i64) -> usize {
         let r = self.count();
         self.issuer.push(issuer);
         self.holder.push(holder);
@@ -460,6 +464,85 @@ pub fn resell(
     raise_as(world, offers, config, (turn, issuer, nation), payment, true)
 }
 
+/// Who would take how much of a sale of `amount`, in the order they pay: the postal bank first
+/// for a new issue of its own state (rule N6), up to what it can pay, then every buyer by the
+/// share of its offer. The week's offers are built (`offers_of`). No part falls as `amount`
+/// grows.
+fn subscription(
+    world: &WorldState,
+    offers: &BondOffers,
+    config: &SimulationConfig,
+    (issuer, nation): (i32, i32),
+    (payee, amount): (Account, i64),
+    resale: bool,
+) -> Vec<(Buyer, i64)> {
+    if !resale && world.get::<GroupTable>().blocks_new_business(issuer) {
+        return Vec::new();
+    }
+    let mut buyers = bond_buyers(world, offers, nation, issuer, resale);
+    buyers.retain(|b| b.payer() != payee);
+    let mut offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
+    let sentiment = if issuer >= 0 {
+        buyer_sentiment(world, config, nation, Some(issuer))
+    } else {
+        0
+    };
+    let mut want = amount.min(willing(offered, sentiment));
+    if want <= 0 {
+        return Vec::new();
+    }
+    let mut parts = Vec::new();
+    // What the postal bank took first comes off its offer and its coins for its later share.
+    let mut first: Option<(i32, i64)> = None;
+    let postal = world
+        .try_get::<PrivateBanks>()
+        .and_then(|b| b.postal.get(nation as usize).copied());
+    if let Some(postal) = postal.filter(|&p| !resale && issuer < 0 && p >= 0) {
+        let buyer = Buyer::Group(postal);
+        let part = want.min(buyer.available(world, offers)).max(0);
+        parts.push((buyer, part));
+        (want, offered) = (want - part, offered - buyer.offer(offers));
+        first = Some((postal, part));
+    }
+    if want > 0 && offered > 0 {
+        let share = |offer: i64| want / offered * offer + want % offered * offer / offered;
+        for buyer in buyers {
+            let taken = match (buyer, first) {
+                (Buyer::Group(g), Some((postal, part))) if g == postal => part,
+                _ => 0,
+            };
+            let coins = (buyer.coins(world) - taken).max(0);
+            parts.push((buyer, share(buyer.offer(offers) - taken).min(coins)));
+        }
+    }
+    parts.retain(|part| part.1 > 0);
+    parts
+}
+
+/// Who would take how much of an issue of `amount`, as (holder, coins): the split `raise_as`
+/// pays by. `resale` and `payee` choose the buyers as there. The caller has built the week's
+/// offers (`offers_of`).
+pub fn allotment(
+    world: &WorldState,
+    offers: &BondOffers,
+    config: &SimulationConfig,
+    (issuer, nation): (i32, i32),
+    (payee, amount): (Account, i64),
+    resale: bool,
+) -> Vec<(i32, i64)> {
+    subscription(
+        world,
+        offers,
+        config,
+        (issuer, nation),
+        (payee, amount),
+        resale,
+    )
+    .into_iter()
+    .map(|(buyer, coins)| (buyer.bond_holder(), coins))
+    .collect()
+}
+
 fn raise_as(
     world: &mut WorldState,
     offers: &mut BondOffers,
@@ -477,47 +560,25 @@ fn raise_as(
         return 0;
     }
     offers_of(offers, world, config, turn);
-    let mut buyers = bond_buyers(world, offers, nation, issuer, resale);
-    buyers.retain(|b| b.payer() != payee);
-    let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
-    let sentiment = if issuer >= 0 {
-        buyer_sentiment(world, config, nation, Some(issuer))
-    } else {
-        0
-    };
-    let mut want = amount.min(willing(offered, sentiment));
-    if want <= 0 {
-        return 0;
-    }
     // One issue only appends holdings; no row can move until this local index is dropped.
     let mut rows = world.get::<BondTable>().issue_rows(issuer);
     let mut raised = 0;
-    let mut offered = offered;
-    let postal = world
-        .try_get::<PrivateBanks>()
-        .and_then(|b| b.postal.get(nation as usize).copied());
-    if let Some(postal) = postal.filter(|&p| !resale && issuer < 0 && p >= 0) {
-        // The postal bank takes its own state's bonds first (rule N6).
-        let postal = Buyer::Group(postal);
-        let offer = postal.offer(offers);
-        let part = postal.pay(world, offers, (payee, want), kind);
+    for (buyer, want) in subscription(
+        world,
+        offers,
+        config,
+        (issuer, nation),
+        (payee, amount),
+        resale,
+    ) {
+        let part = buyer.pay(world, offers, (payee, want), kind);
+        if part <= 0 {
+            continue;
+        }
         world
             .get_mut::<BondTable>()
-            .add_issued(issuer, postal.bond_holder(), part, &mut rows);
-        (raised, want, offered) = (part, want - part, offered - offer);
-    }
-    if want > 0 && offered > 0 {
-        let share = |offer: i64| want / offered * offer + want % offered * offer / offered;
-        for buyer in buyers {
-            let part = buyer.pay(world, offers, (payee, share(buyer.offer(offers))), kind);
-            if part <= 0 {
-                continue;
-            }
-            world
-                .get_mut::<BondTable>()
-                .add_issued(issuer, buyer.bond_holder(), part, &mut rows);
-            raised += part;
-        }
+            .add_issued(issuer, buyer.bond_holder(), part, &mut rows);
+        raised += part;
     }
     if kind == TransferKind::BondIssue {
         crate::stats::bond_evidence::record(

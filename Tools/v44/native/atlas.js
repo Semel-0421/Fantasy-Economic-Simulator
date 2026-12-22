@@ -92,7 +92,14 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
   }
   const kindLabel={city:'도시',village:'마을',region:'지방',nation:'국가',continent:'대륙'}
   const infoButton=id=>`<button class="btn" id="siteInfo" data-site="${id}">정착지 정보</button>`
-  const wallet=(v,i)=>v.large||v.story?'대륙 '+i:['아우렐리아','보레알리스'][i]??'지갑 '+i
+  // Continents and nations are numbered in node order within their own level.
+  // Without a level, i is a node id.
+  function area(level,i){
+    const nodes=level==null?geography?.nodes:geography?.nodes.filter(n=>n.level===level)
+    const name=nodes?.[i]?.name
+    return name?place(name):kindLabel[level===0?'continent':'nation']+' '+i
+  }
+  const wallet=(v,i)=>area(0,i)
 
   let listings=[], listingError=false
   async function refresh(v,port){
@@ -271,11 +278,12 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     const selectedPlan=plans[criterion]
     const comparison=plans.map((plan,i)=>{
       if(plan.cost==null)return ''
-      const same=matching(plans,plan.edges)
+      if(matching(plans,plan.edges)!==i)return ''
+      const titles=plans.flatMap((p,j)=>p.cost!=null&&samePath(p.edges,plan.edges)?[['최소 구간','최단 시간','최저 비용','기존 경로'][j]]:[])
       const weeks=plan.edges.reduce((sum,index)=>sum+atlas.routes[index].turns,0)
-      return `<button id="plan${i}" data-plan="${i}" aria-pressed="${criterion===i}">
-        <strong>${i+1} ${['최소 구간','최단 시간','최저 비용','기존 경로'][i]}</strong>
-        <span>${same<i?'= '+(same+1)+'안 · ':''}${plan.edges.length}구간 · ${weeks}주 · ${number(plan.cost)} 코인</span></button>`
+      return `<button id="plan${i}" data-plan="${i}" aria-pressed="${samePath(plan.edges,selectedPlan?.edges??[])}">
+        <strong>${titles.join(' · ')}</strong>
+        <span>${plan.edges.length}구간 · ${weeks}주 · ${number(plan.cost)} 코인</span></button>`
     }).join('')
     const book=selected?`<aside id="routeBook" class="paper">
       <h2>${icon('compass')} 이동 경로</h2>
@@ -296,7 +304,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
         ${following&&guards===itinerary.guards&&insurance===itinerary.insurance?
           button('reprice','비용 재계산'):button('pinRoute',itinerary?'경로 변경 적용':'경로 유지',!legs.length)}
         ${itinerary?button('endRoute','안내 종료'):''}
-        ${button('closeRoute',itinerary?'목적지 찾기':'장부 닫기')} ${button('depart','견적 확인',!legs.length||!!view.story?.ended)}
+        ${button('closeRoute',itinerary?'목적지 찾기':'장부 닫기')} ${button('depart','출발 견적',!legs.length||!!view.story?.ended)}
       </div>`}</aside>`:`<aside class="paper" id="atlasIndex">
       <h2>목적지 찾기</h2>
       ${itinerary?button('resumeRoute','경로 계속 · '+place(all.get(itinerary.stops.at(-1)).name)):''}
@@ -483,7 +491,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
       ${last?`<div class="pagination">${button('older','이전',!directory)} ${directory+1} / ${last+1} ${button('more','다음',directory===last)}</div>`:''}</div>`
     document.getElementById(focus ?? 'market')?.focus()
   }
-  return {place,map,city,prepare,details,wallet,refresh,select,
+  return {place,area,map,city,prepare,details,wallet,refresh,select,
     pin,resume,follow,clearTrip,
     isMine:key=>(geography?.mines??['solith_mine','argen_mine']).includes(key),
     itinerary:()=>itinerary,

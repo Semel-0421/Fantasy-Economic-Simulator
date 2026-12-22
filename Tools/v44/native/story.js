@@ -14,7 +14,7 @@ function createStory({stage,button,byId,safe,number}){
         <small>제${i+1}장 · ${weeks}주</small><h3>${name}</h3>
         <p>${pitch}</p><p>시작 자금 ${number(funds)}코인</p>
         <button class="btn" data-story="${i+1}">${name} 시작</button></article>`).join('')}
-      </div><div class="storyActions">${button('storyBack','처음으로')}<span id="notice" role="status">구판 기록은 구판에서 이어 주세요.</span>${button('storyResume','최근 시나리오 이어하기')}</div>
+      </div><div class="storyActions">${button('storyBack','처음으로')}<span id="notice" role="status"></span>${button('storyResume','최근 시나리오 이어하기')}</div>
       </section></div>`
     stage.querySelector('[data-story]').focus()
   }

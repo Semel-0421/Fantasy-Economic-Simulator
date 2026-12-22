@@ -46,7 +46,7 @@ async function test(){
       window.testView=view
       window.orders = []
       window.gamePort = {connect:async()=>true, rpc:async(op,payload)=>{
-        if(op==='geography')return {nodes:[{id:0,parent:-1,continent:0,key:'k0n0r0c0',specialties:[]},
+        if(op==='geography')return {nodes:[{id:0,parent:-1,level:0,name:'알더미어',continent:0,key:'k0n0r0c0',specialties:[]},
           {id:1,parent:-1,continent:0,key:'k0n1r0c0',specialties:['비단']}],baseFees:[3,3],goods:[]}
         if(op==='mapRoutes')return [0,1,2].map(()=>({edges:[0],cost:'8'}))
         if(op==='readLarge') return !!window.largeSave
@@ -174,15 +174,17 @@ async function test(){
     assert.equal(await page.locator('#siteResults button').count(),1)
     await page.fill('#siteSearch','항구')
     await page.click('#siteResults [data-node="1"]')
-    await page.click('#plan2')
-    assert.equal(await page.getAttribute('#plan2','aria-pressed'),'true')
+    assert.equal(await page.locator('[data-plan]').count(),1)
+    assert.match(await page.innerText('#plan0'),/최소 구간 · 최단 시간 · 최저 비용/)
+    await page.click('#plan0')
+    assert.equal(await page.getAttribute('#plan0','aria-pressed'),'true')
     await page.click('#pinRoute')
     await page.click('#closeRoute')
     await page.click('#resumeRoute')
     assert.match(await page.innerText('.nextStop'),/다음 구간/)
     await page.click('#reprice')
     await page.click('#depart')
-    assert.match(await page.innerText('dialog'),/대륙 0/)
+    assert.match(await page.innerText('dialog'),/알더미어/)
     await page.click('#cancel')
     await page.click('#city')
     await page.click('#locals')
@@ -367,6 +369,9 @@ async function test(){
     assert.equal(await page.locator('[data-request]').count(),1)
     assert.match(await page.innerText('#rq2'),/기한 부족/)
     assert.match(await page.innerText('.orderDesk'),/빨라도 6주차에 납품/)
+    await page.click('#previewTake')
+    assert.equal(await page.innerText('#take'),'그래도 수락')
+    await page.click('#cancel')
     await page.evaluate(()=>{const {board}=window.testView;board.lot={...board.requests[0],qty:'1',bond:'2'}})
     await page.click('#services')
     assert.match(await page.innerText('#doWithdrawConsignment.noTarget'),/대상 없음/)
@@ -400,8 +405,7 @@ async function test(){
     await page.evaluate(()=>{window.limited=false})
     await page.click('[data-good="5"]')
     assert.match(await page.innerText('#tradeBoard'),/매입 한도 20개/)
-    assert.match(await page.innerText('#tradeBoard'),/매도 가능 3개/)
-    assert.match(await page.innerText('#tradeBoard'),/5코인 × 2개.*4코인 × 1개/)
+    assert.doesNotMatch(await page.innerText('#tradeBoard'),/매도 가능/)
     await page.fill('#qty','2')
     await page.press('#qty','Enter')
     await page.waitForSelector('#buy')
@@ -440,6 +444,8 @@ async function test(){
     assert.doesNotMatch(await page.innerText('#notice'),/미리보기/)
     await page.evaluate(()=>{window.limited=false})
     await page.click('#sellMode')
+    assert.match(await page.innerText('#tradeBoard'),/매도 가능 3개.*5코인 × 2개.*4코인 × 1개/s)
+    assert.doesNotMatch(await page.innerText('#tradeBoard'),/매입 한도/)
     await page.fill('#qty','2')
     await page.click('#preview')
     await checkLayout()

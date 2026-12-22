@@ -7,7 +7,8 @@ const createCounter=vm.runInNewContext(fs.readFileSync(__dirname+'/counter.js','
 })
 function setup(company){
   const stage={},fields={privateBank:{focus(){}},group:{focus(){}},place:{value:'0',focus(){}},placeActions:{}}
-  const counter=createCounter({stage,button:()=>'',byId:id=>fields[id],safe:String,number:String})
+  const counter=createCounter({stage,button:()=>'',byId:id=>fields[id],safe:String,number:String,
+    atlas:{place:n=>n.replace('Aurelia City','아우렐리아 도시'),area:(level,i)=>(level==null?'노드':['대륙','나라'][level])+'명'+i}})
   const view={journey:{active:false},balance:'1',holdings:{company,facilities:[]},
     settlement:{market:true,bankBranch:0,places:[{kind:'bank',key:'bank:0',actions:[
       {action:'deposit',code:'needs_company'},{action:'withdraw',code:null}]}]},
@@ -84,7 +85,7 @@ test('private bank details follow the local branch and keep lender IDs distinct'
   view.privateBanks=[bank,{...bank,bank:7,lender:-8,postal:false,local:true,branch:true}]
   assert.match(open('accounts'),/우편은행 #1/)
   fields.group.onchange({target:{value:'9'}})
-  assert.match(stage.innerHTML,/selected>국가 1 · 무역은행 #7/)
+  assert.match(stage.innerHTML,/selected>나라명1 · 무역은행 #7/)
   assert.match(stage.innerHTML,/9007199254740993 코인/)
   assert.match(stage.innerHTML,/7주차 · 90 코인/)
   assert.match(stage.innerHTML,/13주차 · 3주 · 주당 1\.5000 코인/)
@@ -93,7 +94,7 @@ test('private bank details follow the local branch and keep lender IDs distinct'
   fields.bankOrder={value:'0'}
   fields.bankInput={}
   fields.privateBank.onchange({target:{value:'0'}})
-  assert.match(stage.innerHTML,/selected>국가 1 · 우편은행 #1/)
+  assert.match(stage.innerHTML,/selected>나라명1 · 우편은행 #1/)
   assert.match(stage.innerHTML,/공시 연 2\.35%/)
   assert.match(fields.bankInput.innerHTML,/실제 이자/)
   const quote={...bank.orders[0],kind:'OpenTermDeposit',bank:1,target:'우편은행',before:'1',projection:[]}
@@ -109,7 +110,9 @@ test('bank orders send only the selected bank, option and exact input',()=>{
   assert.deepEqual({...counter.payload()},{bank:0,index:3})
   const row={bank:0,title:'환매',kind:'RedeemFundUnits',target:'무역은행 #0',before:'9',
     projection:['대륙 0 현금 9 → 12'],week:8,balance:'10',detail:'4좌 중 2좌 환매',position:'펀드 좌수 4 → 2'}
-  assert.match(counter.receipt(row,false),/9 → 12/)
+  assert.match(counter.receipt(row,false),/대륙명0 현금 9 → 12/)
+  assert.match(counter.summary({title:'우편환 · Aurelia City 1-1 #8 · 수수료 10‰',target:'국가 0 · 교역 #-1'}),
+    /우편환 · 아우렐리아 도시 1-1 #8 · 수수료 10‰ · 노드명0 · 교역$/)
   assert.match(counter.bankResult(row),/정산 후 현금.*10 코인/)
   assert.match(counter.summary(row),/4좌 중 2좌 환매.*펀드 좌수 4 → 2/)
 })

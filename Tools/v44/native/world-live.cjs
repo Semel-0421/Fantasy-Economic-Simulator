@@ -124,7 +124,11 @@ class Atlas {
       for(const e of p.edges){ assert.equal(view.atlas.routes[e].from,at); at = view.atlas.routes[e].to }
       assert.equal(at,goal)
     }
-    const shown = await this.page.locator('.routeChoices [data-plan]').allInnerTexts()
+    // Objectives with one route share one button.
+    const first = p=>plans.findIndex(q=>String(q.edges)===String(p.edges))
+    assert.equal(await this.page.locator('.routeChoices [data-plan]').count(),new Set(plans.map(first)).size)
+    const shown = []
+    for(const p of plans) shown.push(await this.page.innerText('#plan'+first(p)))
     for(const [i,c] of [legs,weeks,coins].entries())
       assert(shown[i].replace(/[,\s]/g,'').includes(c.legs+'구간·'+c.weeks+'주·'+c.coins+'코인'),shown[i])
     return {legs,weeks,coins,plans}

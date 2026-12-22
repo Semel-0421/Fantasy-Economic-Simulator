@@ -100,7 +100,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       ${isMine(f.key)&&!v.story?`<p>광업권 ${f.rightThrough==null?'없음':(f.rightThrough<v.week?number(f.rightThrough+1)+'주차에 만료':number(f.rightThrough)+'주차까지 유효')}</p>`:''}
       ${local?'':'<p>입출고와 자금 이동은 현지에서 가능합니다.</p>'}`:''}
       ${kind?`<form>${actions.length===1?'<h3>'+names[kind]+'</h3>':select('operation','업무',actions.map(k=>[k,names[k]]))}
-      ${fields}${hint?'<small>'+hint+'</small>':''}${button('previewBusiness','조건 확인',blocked)}</form>`:
+      ${fields}${hint?'<small>'+hint+'</small>':''}${button('previewBusiness','미리보기',blocked)}</form>`:
       reclaim?'<p>창고가 있는 거점으로 이동하세요.</p>':'<p>보유 시설이나 현지 매물을 선택하세요.</p>'}</section>`
     if(byId('operation')){
       byId('operation').value=kind

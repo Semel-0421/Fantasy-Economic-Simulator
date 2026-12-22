@@ -50,7 +50,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
         ${line('의뢰인',r.posterKind?'정착지':'시설')}${line('납품처',atlas.place(r.city))}
         ${line('거리',r.turnsAway+'주')}${line('최소 등급',grade[r.minGrade]??'미확인')}
         ${line('개당 보수',number(r.reward)+' 코인')}${line('마감',r.deadline+'주차')}</dl>
-        ${deadline(v,r)}${locked?'<p>이동 중에는 수락할 수 없습니다.</p>':`<form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','조건 확인')}</form>`}`:'수락 가능한 의뢰가 없습니다.'}
+        ${deadline(v,r)}${locked?'<p>이동 중에는 수락할 수 없습니다.</p>':`<form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`}`:'수락 가능한 의뢰가 없습니다.'}
       <hr>${r||lot?button('destination','납품처 지도'):''}</section>`
     ;(byId(focus)??byId(lot?'destination':'rq'+chosen)??byId('map')).focus()
   }
@@ -86,7 +86,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     }
     return text+(r.closedLot!=null?' · 계약 종료 #'+r.closedLot:'')
   }
-  return {board,contract,fare,summary,site,
+  return {board,contract,late:(v,r)=>late(v,r,earliest(v)),fare,summary,site,
     select(id){chosen=id},
     page(delta){page+=delta},
     target(v){return v.board.lot?.node??v.board.requests.find(q=>q.id===chosen)?.node},

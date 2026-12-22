@@ -193,8 +193,8 @@
 #desk #siteResults button {height:56px;padding:3px 8px;font-size:20px;line-height:1.15}
 #desk #siteResults small {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;line-height:1.15}
 #desk .routeChoices {display:grid;gap:4px;margin-top:6px}
-#desk .routeChoices button {display:flex;justify-content:space-between;gap:5px;text-align:right;overflow-wrap:anywhere}
-#desk .routeChoices strong {white-space:nowrap}
+#desk .routeChoices button {display:grid;gap:2px;text-align:left;padding:6px 10px}
+#desk .routeChoices strong {font-size:18px}
 #desk .routeChoices button:hover {background:#ffda78}
 #desk .routeChoices [aria-pressed=true] {color:#fff5ce;background:#14564f;border-color:#093630}
 #desk .routeChoices [aria-pressed=true] strong::before {content:'✓ '}
@@ -221,3 +221,8 @@
 #desk #resumeRoute {width:100%;margin-bottom:6px}
 #desk #routeBook .tripControls #depart {grid-column:2}
 #desk #routeBook .tripControls .btn:focus-visible,#desk #resumeRoute:focus-visible {outline:3px solid #b74620}
+
+#desk #routeBook {word-break:keep-all}
+#desk #useDeposit {width:32px;height:32px;margin:0 8px 0 0;vertical-align:middle}
+/* A dialog that can only be closed keeps its button where the others confirm. */
+#desk dialog > .pagination:has(#cancel:only-child) {justify-content:flex-end}

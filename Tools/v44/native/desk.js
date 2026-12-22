@@ -38,8 +38,8 @@
     portrait:id=>extras.portrait('button',id)})
   const trips=createJourney({stage,atlas,button,icon,label,number,byId})
   const firm=createCompany({stage,button,label,number,byId,safe,trips,isMine:atlas.isMine})
-  const counter=createCounter({stage,button,byId,safe,number,label})
-  const reports=createInsights({stage,button,byId,safe,number,label,trips})
+  const counter=createCounter({stage,button,byId,safe,number,label,atlas})
+  const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
   const story=createStory({stage,button,byId,safe,number,label,trips})
   const extras=createPreferences({stage,button,byId})
   let hasLarge=false,hasStory=false,reportOrigin='map',reportFocus='insights'
@@ -54,7 +54,7 @@
   foot.innerHTML=''
   head.innerHTML = '<b>나루 상단</b>교역의 계절'
   document.body.dataset.scene = stage.dataset.view = 'start'
-  stage.innerHTML = `<div class="welcome"><div class="title43">나루 상단<small>교역의 계절 · Plan 4</small></div>
+  stage.innerHTML = `<div class="welcome"><div class="title43">나루 상단<small>교역의 계절</small></div>
     <section class="paper"><button id="start" disabled>${icon('compass')}자유 모드<small>새 게임</small></button>
     <button id="load" disabled>${icon('save')}이어하기<small>수동 저장</small></button>
     <button id="startLarge" disabled>${icon('compass')}대형 자유 모드<small>5대륙 · 새 게임</small></button>
@@ -72,7 +72,7 @@
   } catch { hasLarge=null }
   try {hasStory=await port.rpc('readStory')}catch{hasStory=null}
   notice([hasSlot,hasLarge,hasStory].includes(null)?'일부 저장 칸을 확인할 수 없습니다.':
-    hasSlot||hasLarge||hasStory?'통합판 저장 기록이 있습니다.':'구판 저장은 여기서 열 수 없습니다. 구판에서 이어 주세요.')
+    hasSlot||hasLarge||hasStory?'저장 기록이 있습니다.':'저장 기록이 없습니다.')
   byId('stories').disabled=false
   byId('start').disabled = false
   byId('startLarge').disabled=false
@@ -145,8 +145,8 @@
       const limit=side==='buy'?board.buyMax:board.saleable
       const code=side==='buy'?board.buyLimit:board.sellLimit?.code
       const bids=board.bids.map(b=>number(b.price)+'코인 × '+number(b.units)+'개')
-      panel.innerHTML=`<b>매입 한도 ${number(board.buyMax)}개 · 매도 가능 ${number(board.saleable)}개</b>
-        <div>매입 수요 · ${bids.join(' / ')||'없음'}</div>`
+      panel.innerHTML=side==='buy'?`<b>매입 한도 ${number(board.buyMax)}개</b>`:
+        `<b>매도 가능 ${number(board.saleable)}개</b><div>현지 매입 수요 · ${bids.join(' / ')||'없음'}</div>`
       if(!limit) panel.append(reasons[code]||'현재 거래할 수 없습니다.')
       byId('preview').disabled=!limit
       if(side==='sell' && limit && focus.id==='sellMode') notice('실제 매도 단가는 미리보기에서 확인하세요.')
@@ -206,12 +206,13 @@
       return
     }
     const latest = trades.at(-1)
+    const soldOut=r=>side==='buy' && Number(r.stock)===0
     stage.innerHTML = `<section class="paper listings"><div class="marketTabs"><h2>${icon('market')} 시장 시세 · 코인</h2>
       <button id="buyMode" aria-pressed="${side==='buy'}">매입</button>
       <button id="sellMode" aria-pressed="${side==='sell'}">매도 · 보유품</button></div>
       <div class="columns"><span>상품</span><span>시장가</span><span>재고</span><span>보유량</span></div>
-      <div class="goodsList">${rows.length?rows.map(r=>`<button class="columns" data-good="${r.good}" id="item${r.good}" aria-pressed="${r===selected}">
-      <span>${goodsIcon(r)}${label(r)}</span><span>${number(r.price)}</span><span>${number(r.stock)}</span><span>${number(r.holding)}</span></button>`).join(''):'<p>수레에 보유한 상품이 없습니다.</p>'}</div>
+      <div class="goodsList">${rows.length?rows.map(r=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${r===selected}" ${soldOut(r)?'class="columns noTarget"':'class="columns"'}>
+      <span>${goodsIcon(r)}${label(r)}</span><span>${number(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`).join(''):'<p>수레에 보유한 상품이 없습니다.</p>'}</div>
       <div class="pagination">${button('prev','이전',!page)} ${page+1} / ${Math.max(1,Math.ceil(goods.length/5))}
       ${button('next','다음',page*5+5>=goods.length)}</div></section>
       <section class="paper orderDesk"><h2>${icon('cart')} ${side==='sell'?'매도':'매입'} 주문</h2>
@@ -332,7 +333,7 @@
         notice('')
         root.inert=false
         if(travel) confirmAction('이동 견적',trips.fare(view,result),button('travel','출발 확정',!!result.refusal || !result.affordable),'depart')
-        else confirmAction('계약 조건',trips.contract(view,result)+'<p>수락하면 한 주가 진행되며 임의 취소할 수 없습니다.</p>',button('take','계약 수락'),'previewTake')
+        else confirmAction('계약 조건',trips.contract(view,result)+'<p><b>수락하면 한 주가 진행되며 임의 취소할 수 없습니다.</b></p>',button('take',trips.late(view,result)?'그래도 수락':'계약 수락'),'previewTake')
       } else if (op==='preview') {
         const order = {good:selected.good,qty:Number(byId('qty').value)}
         if(side==='sell') order.side='sell'

@@ -1,4 +1,4 @@
-function createCounter({stage,button,byId,safe,number,label}){
+function createCounter({stage,button,byId,safe,number,label,atlas}){
   const groups=[
     ['위탁·길드','ConsignGoods','WithdrawConsignment','JoinGuild','MoveGuildHallCargo'],
     ['은행·환전','BankTransfer','Exchange','TakeLoan','RepayLoan'],
@@ -9,7 +9,14 @@ function createCounter({stage,button,byId,safe,number,label}){
     ['선단·공매도','BuyVentureShare','SellVentureShare','BuyShortLicence','SellShort','CoverShort'],
     ['자산·부채'],['마을 안내']
   ]
-  const text=s=>safe(s).replace(/[a-z_]+@(low|mid|high|best)\b/g,name=>label({name}))
+  const nation=i=>atlas.area(1,Number(i))
+  const text=s=>safe(s)
+    // A licence names its nation by node id, every other row by nation order.
+    .replace(/국가 (\d+)(?= · (교역|판매) #)/,(_,id)=>atlas.area(null,Number(id)))
+    .replace(/(대륙|국가) (\d+)/g,(_,kind,i)=>atlas.area(kind==='국가'?1:0,Number(i)))
+    .replace(/(우편환 · )(.+?)( #\d+)/,(_,a,name,id)=>a+atlas.place(name.replaceAll('&lt;','<').replaceAll('&amp;','&'))+id)
+    .replace(' · 교역 #-1',' · 교역').replace(' · 교역 #-2',' · 대륙 간 교역')
+    .replace(/[a-z_]+@(low|mid|high|best)\b/g,name=>label({name}))
     .replace(/(품목 |면허 대상 )([a-z_]+)/g,(_,prefix,key)=>prefix+safe(window.names43?.goodName(key)??key))
   let group,op,page,choice
   function reset(index=0){group=index;op=groups[group]?.[1];page=0;choice=0}
@@ -33,9 +40,9 @@ function createCounter({stage,button,byId,safe,number,label}){
   function orderForm(v,b){
     if(v.journey.active)return '<p>이동이 끝난 뒤 주문할 수 있습니다.</p>'
     if(!b.orders?.length)return '<p>이 은행에서 지금 신청할 수 있는 업무가 없습니다.</p>'
-    const choices=b.orders.map((item,i)=>`<option value="${i}">${safe(item.title)}</option>`).join('')
+    const choices=b.orders.map((item,i)=>`<option value="${i}">${text(item.title)}</option>`).join('')
     return `<form><label>은행 업무<select id="bankOrder" data-bank="${b.bank}">${choices}</select></label>
-      <div id="bankInput"></div>${button('previewCounter','주문 미리보기')}</form>`
+      <div id="bankInput"></div>${button('previewCounter','미리보기')}</form>`
   }
   function orderInput(item){
     const hint=bankNotes[item.op]
@@ -50,7 +57,7 @@ function createCounter({stage,button,byId,safe,number,label}){
     const banks=v.privateBanks
     if(!banks[choice])choice=0
     const b=banks[choice]
-    const options=banks.map((x,i)=>`<option value="${i}" ${i===choice?'selected':''}>국가 ${number(x.nation)} · ${bankName(x)}${x.main?' (주거래)':''}</option>`).join('')
+    const options=banks.map((x,i)=>`<option value="${i}" ${i===choice?'selected':''}>${nation(x.nation)} · ${bankName(x)}${x.main?' (주거래)':''}</option>`).join('')
     // Display the engine quote in ten-thousandths. The order preview owns rounding.
     const unitPrice=raw=>{
       const value=BigInt(raw)
@@ -121,20 +128,20 @@ function createCounter({stage,button,byId,safe,number,label}){
     select.focus()
   }
   function summary(row){
-    return [safe(row.title),text(row.target),row.value!=null?safe(row.field)+' '+number(row.value):'',
+    return [text(row.title),text(row.target),row.value!=null?safe(row.field)+' '+number(row.value):'',
       row.detail?safe(row.detail):'',row.position?safe(row.position):'',row.closedLot!=null?'계약 종료 #'+row.closedLot:''].filter(Boolean).join(' · ')
   }
   function receipt(row,instant){
-    return `<h3>${safe(row.title)}</h3><p>${text(row.target)}</p>
+    return `<h3>${text(row.title)}</h3><p>${text(row.target)}</p>
       <dl>${row.value==null?'':'<dt>'+safe(row.field)+'</dt><dd>'+number(row.value)+'</dd>'}
       <dt>현재 거점 현금</dt><dd>${number(row.before)} 코인</dd></dl>
       ${row.kind==='TakeUpRight'&&row.bank==null?'<p>발행 대륙 지갑에서 납입합니다. 실제 인수량은 잔액과 보유 한도에 따라 달라집니다.</p>':''}
-      ${row.bank!=null?`<p>주문 직후 예상 · ${row.projection.map(safe).join(' · ')||'현금 변동 없음'}</p>
+      ${row.bank!=null?`<p>주문 직후 예상 · ${row.projection.map(text).join(' · ')||'현금 변동 없음'}</p>
       <p>${safe(bankNotes[row.kind]??'')}</p>`:''}
       <p>${instant?'이번 주에 바로 처리합니다.':'확정하면 한 주가 진행됩니다. 처리 결과와 정산 후 잔액은 장부에 기록됩니다.'}</p>`
   }
   function bankResult(row){
-    return `<h3>${safe(row.title)}</h3><p>${text(row.target)} · ${number(row.week)}주차</p>
+    return `<h3>${text(row.title)}</h3><p>${text(row.target)} · ${number(row.week)}주차</p>
       <dl>${row.value==null?'':'<dt>'+safe(row.field)+'</dt><dd>'+number(row.value)+'</dd>'}
       <dt>주문 전 현금</dt><dd>${number(row.before)} 코인</dd>
       <dt>정산 후 현금</dt><dd>${number(row.balance)} 코인</dd></dl>
@@ -229,7 +236,7 @@ function createCounter({stage,button,byId,safe,number,label}){
       <div id="selection"></div>
       ${input?`<label>${safe(input.label)}<input required id="units" inputmode="numeric" maxlength="19"
         pattern="${input.min===0?'0|':''}[1-9][0-9]*" value="1"></label>`:''}
-      ${button('previewCounter','조건 확인')}</form>${pages}`
+      ${button('previewCounter','미리보기')}</form>${pages}`
     stage.innerHTML=`<section class="paper counterList">${menu}
       ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}</section>
       <section class="paper counterForm">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>${form}`:

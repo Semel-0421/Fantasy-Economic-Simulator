@@ -25,7 +25,8 @@ Branch `claude/fxmath`, from `origin/claude/plan4a-impl` at 64f948b9.
 - `pow` is within 2^-12 relative, beyond half a raw step, for every representable result (Order 2).
 - Relative bounds of `exp`, `pow` and `powi` are tested after allowing half a raw step (2^-17), which is
   what rounding to nearest costs.
-- `powi` keeps a 64-bit mantissa through the squarings and rounds once at the end.
+- `powi` keeps a 64-bit mantissa, cuts every product to it and rounds to nearest at the end; its drift is
+  in Order 3.
 - `normal_cdf` holds its value at 4 for every larger argument, so it never reaches exactly 0 or 1.
 - `ew_update` holds `lambda` to [0, 1], reads a negative old variance as 0, takes the deviation from the
   new, rounded mean, and saturates the variance.
@@ -133,3 +134,48 @@ Gates:
   `Summary [   3.172s] 17 tests run: 17 passed, 620 skipped`
 
 END OF ORDER 2
+
+## Order 3
+
+Answer to `fable2-review.md` (PASS, three minor points). No arithmetic changed.
+
+1. **M1, `powi`.** The doc comment now states what the code guarantees: within `(|n| + 1) * 2^-63` relative
+   and half a raw step, not always the nearest raw. The bound follows from each product being cut by less
+   than 2^-63 relative. Round-to-nearest in `times` was not taken: it needs a carry case when the mantissa
+   rounds up to 2^64, and the result would still not be rounded once.
+   Drift against the exactly rounded value, measured on a Python port with 70-digit decimals (the port
+   gives the review's 588643899467861570 for raw 25804, n = -32):
+
+   | Cases | Differ | Largest gap | Largest relative error | Share of the bound |
+   |---|---|---|---|---|
+   | 99,967 with `\|n\| <= 60` | 3,795 | 9 raw steps | 1.19e-18 | 0.29 |
+   | 30,000 with a base within 400 raw of one and a long exponent | 5,391 | 202,138 raw steps | 3.45e-14 | 0.33 |
+
+   The review's "at most 7 raw steps" holds only for its short exponents. `Some`/`None` was never wrong.
+2. **M2, tests.** Each fails under its mutation, run on the Rust code:
+   - `log2_near_one_keeps_every_term_of_its_series`: the true Q56 values at raw 65,537 and 66,559, held to
+     2^-44. Fails with the sixth series term dropped; no other test does. The review proposed raw 65,537
+     alone, but there `r` is 2^-16 and the sixth term is far below one Q56 unit, so it would have passed;
+     66,559 is the end of the first slot, where the term shows.
+   - `exp2_slots_end_a_few_units_below_the_next_start`: margin 4 to 9 units at all 64 slots. Fails when the
+     slot ends overshoot.
+   - `pow_is_monotone_in_the_base`: public API, every neighbouring base up to raw 196,608 at eight
+     exponents, and large bases beside every slot start of the exponential. Fails with the same overshoot
+     and when odd bases read low.
+3. **M3, `checked_pow`.** The doc comment says that `None` is no exact overflow test within about 2^-23
+   relative of 2^47.
+
+Gates, on the code of 2613ce45:
+
+- `cargo fmt --all --check`: clean.
+- `cargo clippy --workspace --all-features --all-targets -- -D warnings`: exit 0.
+- `cargo nextest run -p fes-core --all-features`:
+  `Summary [   0.217s] 41 tests run: 41 passed, 0 skipped`
+- `cargo nextest run --workspace --all-features` (once, exit 0):
+  `Summary [ 402.663s] 1911 tests run: 1911 passed (4 slow), 112 skipped`
+
+Failing tests: none. The known-red C# parity tests of `fes-data --test config` did not run: the default
+profile in `engine/.config/nextest.toml` filters them out, so they are among the skipped. Not run: long
+gate, benches, `fes-golden check` as a command. No fixture was re-recorded.
+
+END OF ORDER 3

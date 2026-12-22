@@ -5,15 +5,21 @@ use fes_core::testing::free_data_dir;
 use fes_data::FileDataSource;
 use fes_sim::agents::credit_system::{state_arrears, state_debt, weekly_accrual, CreditSystem};
 use fes_sim::agents::development::StateProject;
+use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
 use fes_sim::agents::places::project_kind;
+use fes_sim::agents::private_banks::lender::{take_repayment, LenderId, Owed};
+use fes_sim::agents::production::upkeep::pass_on_dividends;
 use fes_sim::agents::state_projects::{is_mine, StateProjectSystem};
 use fes_sim::agents::{
     BankState, BondTable, CreditStats, DevelopmentState, FacilityTable, GroupTable, PurseState,
 };
+use fes_sim::economy::coinage::{Coinage, CoinageRules, ARGEN, SOLITH};
+use fes_sim::economy::coinage_system::CoinageSystem;
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal_math::share_shortfall;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
+use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Simulation, SimulationBuilder, System};
 
 const BONDS_OFF: &str = "credit.state_debt_permille,0";
@@ -541,4 +547,183 @@ fn the_hold_is_set_again_after_a_load() {
         back.world().get::<BankState>(),
         sim.world().get::<BankState>()
     );
+}
+
+// Task 7a: the crown's income and its grant.
+
+/// Nation 0 mints 100 units of solith that cost `permille` of par; its `Mint` coins to
+/// (wallet, purse).
+fn mint_at(permille: i64) -> (Simulation, i64, i64) {
+    let mut sim = build_sample(&[]);
+    let par = CoinageRules::of(&sim.context().services.database.config).par[SOLITH];
+    let c = sim.context_mut().world.get_mut::<Coinage>();
+    for metal in [SOLITH, ARGEN] {
+        for column in [&mut c.start, &mut c.bullion, &mut c.cost] {
+            column[metal].fill(0);
+        }
+    }
+    c.start[SOLITH][0] = 100;
+    c.bullion[SOLITH][0] = 100;
+    c.cost[SOLITH][0] = 100 * par * permille / 1000;
+    crate::common::metals::set_turn(&mut sim, 52);
+    CoinageSystem.execute(sim.context_mut()).unwrap();
+    let to = |payee| -> i64 {
+        let records = sim.world().journal.records().iter();
+        records
+            .filter(|r| r.kind == TransferKind::Mint && r.payee == payee)
+            .inspect(|r| assert!(r.payer == Account::Genesis && r.amount > 0))
+            .map(|r| r.amount)
+            .sum()
+    };
+    let (state, crown) = (to(wallet(0)), to(Account::CrownPurse(0)));
+    (sim, state, crown)
+}
+
+#[test]
+fn the_mints_gain_goes_to_the_purse_and_the_rest_to_the_wallet() {
+    let (sim, state, crown) = mint_at(800);
+    let c = sim.world().get::<Coinage>();
+    assert!(c.mint_gain[0] > 0);
+    assert_eq!(crown, c.mint_gain[0]);
+    assert_eq!(state + crown, c.minted_last_year[0]);
+    assert!(state > 0);
+    assert_eq!(crown_of(&sim, 0), crown);
+    assert_conserved(&sim, "after the mint");
+}
+
+#[test]
+fn a_loss_at_the_mint_leaves_the_purse_alone() {
+    let (sim, state, crown) = mint_at(1_200);
+    let c = sim.world().get::<Coinage>();
+    assert!(c.mint_gain[0] < 0);
+    assert_eq!((state, crown), (c.minted_last_year[0], 0));
+    assert_eq!(crown_of(&sim, 0), 0);
+}
+
+#[test]
+fn the_crowns_assets_pay_the_purse() {
+    let mut sim = build_sample(&[]);
+    let ctx = sim.context_mut();
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let (nodes, banks) = (
+        ctx.services.get::<NodeTable>(),
+        ctx.services.get::<NodeBanks>(),
+    );
+    let groups = ctx.world.get::<GroupTable>();
+    let state = (0..groups.count())
+        .find(|&g| {
+            groups.kind[g] == KIND_STATE_ENTERPRISE
+                && banks.nation_of(nodes, groups.node[g]) == 0
+                && groups.cash[g] >= 100
+        })
+        .expect("a rich state enterprise");
+    let mut dividends = vec![0; groups.count()];
+    dividends[state] = 100;
+    pass_on_dividends(&mut ctx.world, nodes, banks, &db, &dividends);
+    let levy = db.config.state_facility_levy.mul_int(100);
+    assert!(levy > 0);
+    let owed = Owed {
+        lender: LenderId(0),
+        borrower: 0,
+        balance: 110,
+        capital_part: 110,
+        interest: 10,
+    };
+    let payer = Account::Group(state as i32);
+    ctx.world.journal.clear();
+    let before = ctx.world.get::<BankState>().reserve[0];
+    take_repayment(&mut ctx.world, owed, payer, 110);
+    let legs = ctx.world.journal.records().to_vec();
+    let leg = |kind| {
+        let found = legs.iter().find(|r| r.kind == kind).expect("a leg");
+        (found.payee, found.amount)
+    };
+    assert_eq!(leg(TransferKind::Interest), (Account::CrownPurse(0), 10));
+    assert_eq!(leg(TransferKind::Repay), (wallet(0), 100));
+    assert_eq!(wallet_of(&sim, 0), before + 100);
+    assert_eq!(crown_of(&sim, 0), levy + 10);
+}
+
+#[test]
+fn the_purse_gives_what_the_wallet_is_short() {
+    for (purse, given) in [(800, 500), (200, 200)] {
+        let mut sim = quiet_world();
+        fill_purse(&mut sim, 0, purse);
+        set_short(&mut sim, 0, 500);
+        sim.step().unwrap();
+        assert_eq!(grants(&turn_records(&sim), 0), [given]);
+        assert_eq!(crown_of(&sim, 0), purse - given);
+        assert_eq!(raw_excess_of(&sim, 0), given - 500);
+        assert_eq!(fiscal(&sim).crown_granted[0], given);
+        assert_eq!(fiscal(&sim).crown_received[0], purse);
+    }
+}
+
+#[test]
+fn a_nation_behind_is_given_its_arrears_too() {
+    for (purse, given) in [(2_000, 800), (600, 600)] {
+        // No service runs in this world but the one by hand.
+        let mut sim = world_of_systems(&[]);
+        push_player_state_bond(&mut sim, 0, 104_000);
+        let row = state_row_indices(&sim, 0)[0];
+        sim.context_mut().world.get_mut::<BondTable>().overdue[row] = 300;
+        fiscal_mut(&mut sim).arrears[0] = 300;
+        fill_purse(&mut sim, 0, purse);
+        set_short(&mut sim, 0, 500);
+        sim.step().unwrap();
+        assert_eq!(grants(&turn_records(&sim), 0), [given]);
+        assert_eq!(crown_of(&sim, 0), purse - given);
+        if crown_of(&sim, 0) > 0 {
+            assert!(raw_excess_of(&sim, 0) >= fiscal(&sim).arrears[0]);
+        }
+        serve(&mut sim);
+        assert_eq!(fiscal(&sim).arrears[0], 0);
+    }
+}
+
+#[test]
+fn a_full_wallet_receives_nothing() {
+    let mut sim = quiet_world();
+    fill_purse(&mut sim, 0, 800);
+    assert!(raw_excess_of(&sim, 0) >= 0);
+    assert_eq!(fiscal(&sim).arrears[0], 0);
+    sim.step().unwrap();
+    assert!(grants(&turn_records(&sim), 0).is_empty());
+    assert_eq!(crown_of(&sim, 0), 800);
+}
+
+#[test]
+fn a_grant_serves_the_debt_next_week() {
+    let paid = |purse: i64| {
+        let mut sim = quiet_world();
+        push_player_state_bond(&mut sim, 0, 104_000);
+        if purse > 0 {
+            fill_purse(&mut sim, 0, purse);
+        }
+        drain_wallet(&mut sim, 0);
+        sim.step().unwrap();
+        let given: i64 = grants(&turn_records(&sim), 0).iter().sum();
+        assert_eq!(given, purse, "the grant at the close");
+        assert!(fiscal(&sim).arrears[0] > purse);
+        sim.step().unwrap();
+        fiscal(&sim).paid_from_excess[0] + fiscal(&sim).paid_under_target[0]
+    };
+    assert_eq!(paid(100), paid(0) + 100);
+
+    // Here the week's own crown income is given with the 100 coins.
+    let mut sim = behind_world();
+    let before = fiscal(&sim).crown_received[0] + crown_of(&sim, 0);
+    fill_purse(&mut sim, 0, 100);
+    sim.step().unwrap();
+    let given = fiscal(&sim).crown_received[0] - before;
+    assert!(given >= 100);
+    assert_eq!(grants(&turn_records(&sim), 0), [given]);
+    sim.step().unwrap();
+    let records = turn_records(&sim);
+    let first = records.iter().find(|r| r.payer == wallet(0));
+    let kind = first.expect("the wallet paid").kind;
+    assert!(matches!(
+        kind,
+        TransferKind::Interest | TransferKind::BondRedeem
+    ));
 }

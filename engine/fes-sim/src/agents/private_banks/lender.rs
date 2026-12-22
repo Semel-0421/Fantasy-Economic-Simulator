@@ -51,6 +51,14 @@ impl LenderId {
         }
     }
 
+    /// Where the interest on its loans goes: a private bank's own money, or the crown's purse.
+    pub fn interest_account(self) -> Account {
+        match self.group() {
+            Some(group) => Account::Group(group),
+            None => Account::CrownPurse(self.0),
+        }
+    }
+
     /// Where the lender keeps its customers' coins.
     pub fn custody_account(self) -> Account {
         match self.group() {
@@ -370,7 +378,8 @@ pub fn take_repayment(world: &mut WorldState, owed: Owed, payer: Account, amount
     let can = payer.spendable(world).unwrap_or(0).max(0);
     let due = owed.part(world, amount.clamp(0, owed.balance).min(can));
     let lender = owed.lender.capital_account();
-    let interest = transfer(world, payer, lender, due.interest, TransferKind::Interest);
+    let income = owed.lender.interest_account();
+    let interest = transfer(world, payer, income, due.interest, TransferKind::Interest);
     let principal = transfer(
         world,
         payer,

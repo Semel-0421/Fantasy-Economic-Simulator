@@ -115,16 +115,22 @@ fn new_coins_land_in_the_minting_nations_wallet() {
         .collect();
     for m in &mints {
         assert!(m.coins > 0);
-        let paid: i64 = from_genesis
-            .iter()
-            .filter(|r| r.payee == Account::BankReserve(m.nation) && r.kind == TransferKind::Mint)
-            .map(|r| r.amount)
-            .sum();
-        assert_eq!(paid, m.coins, "nation {}", m.nation);
+        let to = |payee: Account| -> i64 {
+            from_genesis
+                .iter()
+                .filter(|r| r.payee == payee && r.kind == TransferKind::Mint)
+                .map(|r| r.amount)
+                .sum()
+        };
+        let state = to(Account::BankReserve(m.nation));
+        let crown = to(Account::CrownPurse(m.nation));
+        assert_eq!(state + crown, m.coins, "nation {}", m.nation);
+        let gain = sim.world().get::<Coinage>().mint_gain[m.nation as usize];
+        assert_eq!(crown, gain.max(0), "nation {}", m.nation);
     }
-    assert!(!from_genesis
+    assert!(from_genesis
         .iter()
-        .any(|r| matches!(r.payee, Account::InternationalReserve(_))));
+        .all(|r| matches!(r.payee, Account::BankReserve(_) | Account::CrownPurse(_))));
 }
 
 #[test]

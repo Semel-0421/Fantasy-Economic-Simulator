@@ -60,6 +60,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (CollateralSeizure, "담보 압류 대금", Ordinary),
     (StolenCash, "도난 현금", Ordinary),
     (InternalFunding, "내부 자금 이전", Adjustment),
+    (CrownGrant, "왕실 교부금", Adjustment),
     (CarriageFreight, "운송 운임", Ordinary),
     (CarriageDamages, "운송 손해배상", Ordinary),
     (DelayPenalty, "운송 지연 위약금", Ordinary),

@@ -4,6 +4,7 @@
 use super::fiscal_math::{expected_receipts, first_estimate, pledge_part, FIRST_ESTIMATE_WEEKS};
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::credit_system::state_service_due;
+use crate::agents::money_ledger::raw_state_excess;
 use crate::agents::{BankState, BondTable};
 use crate::clock::SimClock;
 use crate::context::SimContext;
@@ -328,7 +329,7 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::CompanyTax
         | K::CompanyTaxDistribution => ReceiptClass::Tax,
         K::Transfer if matches!(payer, Account::CompanyTaxHold(_)) => ReceiptClass::Tax,
-        K::Dividend | K::Interest => ReceiptClass::Crown,
+        K::Dividend | K::Interest | K::CrownGrant => ReceiptClass::Crown,
         K::Purchase | K::MetalPurchase => ReceiptClass::Sale,
         K::BondIssue => ReceiptClass::Debt,
         // `Mint`: what reaches the wallet is the metal's cost, paid earlier from it.
@@ -462,6 +463,28 @@ fn pledge_week(world: &mut WorldState, config: &SimulationConfig, nation: usize,
     }
 }
 
+/// 8a, 8b, lead's calls: gives the wallet what it is short of its target plus the arrears, as far
+/// as the purse reaches. Returns the coins.
+pub(crate) fn grant_from_purse(ctx: &mut SimContext, nation: i32) -> i64 {
+    let s = &ctx.services;
+    let (nodes, banks) = (s.get::<NodeTable>(), s.get::<NodeBanks>());
+    let excess = raw_state_excess(&ctx.world, nodes, banks, &s.database.config, nation);
+    let n = nation as usize;
+    let f = ctx.world.get::<Fiscal>();
+    let coins = f.arrears[n]
+        .saturating_sub(excess)
+        .clamp(0, f.crown[n].max(0));
+    let given = transfer(
+        &mut ctx.world,
+        Account::CrownPurse(nation),
+        Account::BankReserve(nation),
+        coins,
+        TransferKind::CrownGrant,
+    );
+    ctx.world.get_mut::<Fiscal>().crown_granted[n] += given;
+    given
+}
+
 /// The close of the week (A1): called in `finish_turn` before the statistics archive the
 /// journal. Returns at once without the fiscal state or the node tables.
 pub(crate) fn close_week(ctx: &mut SimContext) {
@@ -479,6 +502,8 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     let receipts = week_receipts(&mut ctx.world);
     for (n, &net) in receipts.net_tax.iter().enumerate() {
         pledge_week(&mut ctx.world, &db.config, n, net);
+        ctx.world.get_mut::<Fiscal>().crown_received[n] += receipts.crown_income[n];
+        grant_from_purse(ctx, n as i32);
     }
     let fiscal = ctx.world.get_mut::<Fiscal>();
     for n in 0..fiscal.nation_count() {

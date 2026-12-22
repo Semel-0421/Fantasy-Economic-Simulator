@@ -330,8 +330,12 @@ fn loans_are_limited_by_collateral_and_the_reserve() {
         .filter(|entry| {
             entry.turn == report.turn
                 && entry.payer == player
-                && entry.payee == Account::BankReserve(nation as i32)
-                && [TransferKind::Repay, TransferKind::Interest].contains(&entry.kind)
+                && matches!(
+                    (entry.kind, entry.payee),
+                    (TransferKind::Repay, Account::BankReserve(n))
+                        | (TransferKind::Interest, Account::CrownPurse(n))
+                        if n == nation as i32
+                )
         })
         .map(|entry| entry.amount)
         .sum();

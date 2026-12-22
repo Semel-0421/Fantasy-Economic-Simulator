@@ -138,3 +138,38 @@ Proof of the tests: the code was written before them. With the pledge switched o
 The new assertion on arrears: with `fiscal.arrears[n] = arrears` (step 4 of the service) taken out, `assert_fiscal_state` fails in `fiscal_service::coins_are_conserved_through_arrears`: "nation 0: the arrears, left: 0, right: 4237". It was shown there and not in `money_long`, which is not to be run.
 
 Repairs: `credibility_state::week_51_arrears_that_refill_the_wallet_make_a_sound_year` asserts that its nation has no debt; its twin with a bond is `week_51_arrears_of_an_indebted_nation_are_split_with_its_fund`. `the_schedule_matches_what_the_engine_charges` (Task 4's own test, not in the table) counted the service paid from the wallet only; it now counts the fund as well, with the same exact total.
+
+## Task 7a: crown income and the grant
+
+Built: the mint pays its gain to `CrownPurse` and the rest to the wallet (`economy/coinage_system.rs` `mint`); the state enterprises' levy, a national bank's interest (`LenderId::interest_account`) and the dividends of the crown's bank shares go to the purse; `fiscal::grant_from_purse` in `close_week` after the pledge and before `E`; `TransferKind::CrownGrant` (code 47, class `Crown`, cash line "왕실 교부금"); `crown_received` and `crown_granted` are counted.
+
+Tests: `cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/^(fiscal\w*|coinage\w*|private_banks\w*|bank_commands|consignment_bills|coin_conservation|credibility_state|metals\w*|save_load_run|systems_finance\w*|systems_securities|views\w*|office\w*)::/) | test(/identity_tests|write_guard|cash_tables|stats::/)'` → 641 tests run: 638 passed, 3 failed: the two tests of the open question below, and `fiscal_service::a_grant_serves_the_debt_next_week`, whose expected figure was wrong (it left out the crown income of that week) and which was repaired. After the repair: `-E 'test(/^(fiscal\w*|private_banks_ownership|coinage_mint|bank_commands)::/) | test(/write_guard/)'` → 123 tests run: 123 passed. Clippy and fmt clean.
+
+Proof of the tests: the code was written before them. With the grant switched off, 6 of the new tests fail (97 run: 91 passed, 6 failed). With the four income sites put back to the old payee, 6 fail (122 run: 116 passed, 6 failed): `the_mints_gain…`, `the_crowns_assets…`, `coins_are_conserved_across_purse_wallet_and_fund` and the three repaired tests of the table. `a_loss_at_the_mint_leaves_the_purse_alone`, `a_full_wallet_receives_nothing` and `the_purse_is_saved_and_loaded` pass in both runs: they guard against a wrong extra payment and prove no rule by themselves.
+
+**STOPPED, for the lead to decide: two tests of package 4a break for a reason the table does not list.** The table has no row for them under this task. They are left unchanged and fail.
+- `credibility_state::snapshot_is_taken_before_the_new_years_mint` (`tests/credibility_state.rs:163`): it leaves the wallet 1,000 short in week 51 and asks for a negative `year_end_excess`; it is 0.
+- `credibility_state::a_week_51_refund_that_empties_the_wallet_is_a_deficit_year` (`:189`): the refund leaves the wallet 1 coin short; the wallets then differ by 1,617,462 and not by the refund, 1,617,463.
+
+Cause: the grant at the close of week 51 fills the shortfall before the snapshot, which is what `the_year_end_sees_the_grant` asks for. With the grant switched off both pass. Proposed repair, tried and taken back: (1) 40,000 short in place of 1,000 (1,000 is covered by the grant; 100,000 is not covered by the new year's mint): passes. (2) a refund of `over + 100_000`, and the wallets differ by the refund less what the grants of the two runs differ by: passes.
+
+For information, the 104 turns of `coins_are_conserved_across_purse_wallet_and_fund` (sample world, seed 42, each nation with a bond):
+
+| End of year | Nation | Purse | Wallet | Path | Granted in the year |
+|---|---|---|---|---|---|
+| 1 | 0 | 0 | 723,204 | 4,501,449 | 23,799 |
+| 1 | 1 | 0 | 645,294 | 4,557,959 | 18,001 |
+| 2 | 0 | 0 | 821,757 | 4,636,492 | 92,771 |
+| 2 | 1 | 0 | 748,196 | 4,694,697 | 45,731 |
+
+At both year ends the purse is empty: the grant had taken all of it.
+
+Repairs of the table: `coinage_mint::new_coins_land_in_the_minting_nations_wallet` (wallet + purse = the coins, purse = the gain, no other payee); `private_banks_ownership::treasury_dividend_goes_to_the_wallet`, now `…_goes_to_the_purse` (same exact amount, the wallet did not move); `bank_commands::loans_are_limited_by_collateral_and_the_reserve` (the interest leg's payee).
+
+Departures:
+- `the_crowns_assets_pay_the_purse` covers the levy and the interest; the dividend of the crown's bank shares is covered by the repaired `private_banks_ownership` test, which has the bank set-up.
+- `pay_bank_holder` pays the purse for `Dividend` only. The coins for the remainder of a share consolidation come through the same function as `Transfer` and stay the wallet's.
+- The mint tests put one metal and its cost into `Coinage` by hand and run `CoinageSystem` alone.
+
+False statement of the plan:
+- The table gives `tests/consignment_bills.rs:215` and `:298` to this task. Both pass unchanged.

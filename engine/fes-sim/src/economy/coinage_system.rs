@@ -34,18 +34,20 @@ pub(crate) fn mint(
     metal: (i64, i64),
     rules: &CoinageRules,
 ) -> i64 {
-    let coins = world
-        .get_mut::<Coinage>()
-        .strike(nation, continent, metal.0, metal.1, rules);
+    let coinage = world.get_mut::<Coinage>();
+    let before = coinage.mint_gain[nation];
+    let coins = coinage.strike(nation, continent, metal.0, metal.1, rules);
+    // 8b: the coins over the metal's cost are the crown's; a loss is the wallet's.
+    let gain = (coinage.mint_gain[nation] - before).max(0);
     world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
-    let paid = transfer(
-        world,
-        Account::Genesis,
-        Account::BankReserve(nation as i32),
-        coins,
-        TransferKind::Mint,
-    );
-    assert_eq!(paid, coins);
+    let n = nation as i32;
+    for (payee, part) in [
+        (Account::BankReserve(n), coins - gain),
+        (Account::CrownPurse(n), gain),
+    ] {
+        let paid = transfer(world, Account::Genesis, payee, part, TransferKind::Mint);
+        assert_eq!(paid, part);
+    }
     coins
 }
 

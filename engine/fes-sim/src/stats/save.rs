@@ -919,7 +919,7 @@ wire_enum!(TransferKind {
     36 => CarriageFreight, 37 => CarriageDamages, 38 => DelayPenalty,
     39 => CompanyTax, 40 => CompanyTaxRefund,
     41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
-    44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase,
+    44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase, 47 => CrownGrant,
 });
 
 /// Every transfer kind the save table knows, in tag order.

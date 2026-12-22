@@ -13,13 +13,14 @@ use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::private_banks::invest::{liquidity_floor, sell_for_liquidity};
 use fes_sim::agents::{BondTable, GroupTable, PurseState};
 use fes_sim::commands::bonds::{BuyBond, SellBond};
+use fes_sim::economy::coinage::Coinage;
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal::{
     is_tax_outflow, receipt_class, week_net_tax, Fiscal, FiscalYear, ReceiptClass,
 };
 use fes_sim::economy::fiscal_math::{debt_ratio, expected_receipts, service_year};
 use fes_sim::economy::HouseholdCash;
-use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::stats::{transfer, Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, CommandResult, Simulation, System};
 
@@ -206,7 +207,7 @@ fn every_kind_has_a_decided_class() {
     );
     assert_eq!(
         kinds_classed(ReceiptClass::Crown, group),
-        [Interest, Dividend]
+        [Interest, Dividend, CrownGrant]
     );
     assert_eq!(
         kinds_classed(ReceiptClass::Sale, group),
@@ -994,4 +995,148 @@ fn a_run_is_the_same_after_a_load() {
         }
     }
     assert!(funded, "one save has a fund");
+}
+
+// Task 7a: the crown's income and its grant.
+
+/// The nation's net tax in `records`, by class.
+fn tax_of(records: &[Record], nation: usize) -> i64 {
+    records
+        .iter()
+        .map(|r| {
+            let into = r.payee == wallet(nation) && r.payer != r.payee;
+            let tax = into && receipt_class(r.kind, r.payer) == ReceiptClass::Tax;
+            let back = r.payer == wallet(nation) && is_tax_outflow(r.kind, r.payee);
+            (i64::from(tax) - i64::from(back)) * r.amount
+        })
+        .sum()
+}
+
+#[test]
+fn the_grant_never_counts_in_e() {
+    let (mut a, mut b) = (build_sample(&[]), build_sample(&[]));
+    for sim in [&mut a, &mut b] {
+        step_to(sim, 51);
+        fund_own_account(sim, 0, 5_000);
+        set_short(sim, 0, 100_000);
+    }
+    fill_purse(&mut a, 0, 5_000);
+    fund_own_account(&mut b, 0, 5_000);
+    let (e, before) = (fiscal(&a).expected[0], fiscal(&a).receipts_year[0]);
+    a.step().unwrap();
+    b.step().unwrap();
+    let records = turn_records(&a);
+    let more = grants(&records, 0).iter().sum::<i64>();
+    let base = grants(&turn_records(&b), 0).iter().sum::<i64>();
+    assert_eq!(more, base + 5_000, "the purse gave its coins");
+    let tax = tax_of(&records, 0);
+    assert_eq!(tax, tax_of(&turn_records(&b), 0));
+    let (fa, fb) = (fiscal(&a), fiscal(&b));
+    assert_eq!(fa.last_receipts[0], before + tax);
+    assert_eq!(fa.last_receipts, fb.last_receipts);
+    assert_eq!(fa.pending, fb.pending);
+    assert_eq!(fa.expected, fb.expected);
+    assert_eq!(
+        fa.expected[0],
+        expected_receipts(e, fa.last_receipts[0], 500)
+    );
+}
+
+#[test]
+fn the_year_end_sees_the_grant() {
+    for purse in [800, 0] {
+        let mut sim = quiet_world();
+        crate::common::metals::set_turn(&mut sim, 51);
+        fund_own_account(&mut sim, 0, 1_000);
+        if purse > 0 {
+            fill_purse(&mut sim, 0, purse);
+        }
+        set_short(&mut sim, 0, 500);
+        assert_eq!(fiscal(&sim).arrears[0], 0);
+        sim.step().unwrap();
+        let given = grants(&turn_records(&sim), 0);
+        let c = sim.world().get::<Credibility>();
+        if purse > 0 {
+            assert_eq!(given, [500]);
+            assert_eq!(c.year_end_excess[0], 0);
+            assert_eq!(c.year_end_target[0], wallet_of(&sim, 0));
+        } else {
+            assert!(given.is_empty());
+            assert_eq!(c.year_end_excess[0], -500);
+        }
+    }
+}
+
+#[test]
+fn coins_are_conserved_across_purse_wallet_and_fund() {
+    let mut sim = indebted_world();
+    let nations = fiscal(&sim).nation_count();
+    let mut flows = vec![(0, 0); nations];
+    let mut received = 0;
+    for turn in 0..104 {
+        sim.step().unwrap();
+        let what = format!("turn {turn}");
+        assert_conserved(&sim, &what);
+        let records = turn_records(&sim);
+        for (n, (purse, fund)) in flows.iter_mut().enumerate() {
+            let id = n as i32;
+            *purse += net_flow(&records, Account::CrownPurse(id));
+            *fund += net_flow(&records, Account::DebtFund(id));
+            assert_eq!(*purse, crown_of(&sim, n), "{what}, nation {n}: the purse");
+            assert_eq!(*fund, fund_of(&sim, n), "{what}, nation {n}: the fund");
+        }
+        for r in &records {
+            let asset = matches!(r.kind, TransferKind::Dividend | TransferKind::Interest);
+            let to_wallet = matches!(r.payee, Account::BankReserve(_));
+            assert!(!(asset && to_wallet), "{what}: {r:?}");
+            if matches!(r.payee, Account::CrownPurse(_)) {
+                received += r.amount;
+                let class = receipt_class(r.kind, r.payer);
+                assert_ne!(class, ReceiptClass::Tax, "{what}: {r:?}");
+            }
+        }
+        if turn % 52 == 51 {
+            let purses = sim.world().get::<PurseState>();
+            for n in 0..nations {
+                let path =
+                    sim.world().get::<Coinage>().path_target[purses.continent_of(n) as usize];
+                println!(
+                    "year {}, nation {n}: purse {}, wallet {}, path {path}, given {}",
+                    turn / 52,
+                    crown_of(&sim, n),
+                    wallet_of(&sim, n),
+                    fiscal(&sim).crown_granted[n],
+                );
+            }
+        }
+    }
+    assert!(received > 0, "no purse ever received a coin");
+}
+
+#[test]
+fn the_purse_is_saved_and_loaded() {
+    let mut sim = build_sample(&[]);
+    fill_purse(&mut sim, 0, 10_000);
+    sim.step().unwrap();
+    set_short(&mut sim, 0, 5_000);
+    let nodes = &sim.world().get::<PurseState>().nation_nodes[0];
+    assert!(!nodes.is_empty());
+    let world = &mut sim.context_mut().world;
+    let kind = TransferKind::CrownGrant;
+    assert_eq!(
+        transfer(world, Account::CrownPurse(0), wallet(0), 1_000, kind),
+        1_000
+    );
+    assert!(crown_of(&sim, 0) > 0);
+    assert_eq!(
+        grants(sim.world().journal.records(), 0).last(),
+        Some(&1_000)
+    );
+    assert_saved_and_loaded(&sim);
+    let mut back = load(&sim).expect("loads");
+    for turn in 0..5 {
+        sim.step().unwrap();
+        back.step().unwrap();
+        assert_eq!(sim.world_hash(), back.world_hash(), "turn {turn}");
+    }
 }

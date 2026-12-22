@@ -264,12 +264,17 @@ pub fn cap_of(sim: &Simulation, nation: usize) -> i64 {
 /// The sample world in which only the debt service step runs: no other system moves a coin, so the
 /// week's tax is what the test pays.
 pub fn quiet_world() -> Simulation {
+    world_of_systems(&["agents.debt_service"])
+}
+
+/// The sample world with no system but those of `kept`.
+pub fn world_of_systems(kept: &[&str]) -> Simulation {
     let ids = super::build_sample(&[]).system_infos();
     let source = super::sample_config(&[]);
     let builder = SimulationBuilder::from_data(&source, 42).expect("builder");
     let others = ids.into_iter().map(|(id, _, _)| id);
     others
-        .filter(|&id| id != "agents.debt_service")
+        .filter(|id| !kept.contains(id))
         .fold(builder, |b, id| b.remove_system(id))
         .build()
         .expect("build")
@@ -311,4 +316,36 @@ pub fn assert_fiscal_state(sim: &Simulation, what: &str) {
             );
         }
     }
+}
+
+/// Moves `coins` from the test's own account into the nation's crown purse.
+pub fn fill_purse(sim: &mut Simulation, nation: usize, coins: i64) {
+    let own = own_account(sim, nation);
+    fund_own_account(sim, nation, coins);
+    let world = &mut sim.context_mut().world;
+    let purse = Account::CrownPurse(nation as i32);
+    let kind = TransferKind::InternalFunding;
+    assert_eq!(transfer(world, own, purse, coins, kind), coins);
+}
+
+/// Leaves the wallet `coins` under its target.
+pub fn set_short(sim: &mut Simulation, nation: usize, coins: i64) {
+    let over = raw_excess_of(sim, nation) + coins;
+    if over > 0 {
+        take_from_wallet(sim, nation, over);
+    } else {
+        pay_wallet(sim, nation, -over, TransferKind::InternalFunding);
+    }
+    assert_eq!(raw_excess_of(sim, nation), -coins);
+}
+
+/// The crown's grants to `nation` in `records`.
+pub fn grants(records: &[Record], nation: usize) -> Vec<i64> {
+    let purse = Account::CrownPurse(nation as i32);
+    records
+        .iter()
+        .filter(|r| r.kind == TransferKind::CrownGrant && r.payer == purse)
+        .inspect(|r| assert_eq!(r.payee, wallet(nation)))
+        .map(|r| r.amount)
+        .collect()
 }

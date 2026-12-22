@@ -104,6 +104,8 @@ pub enum TransferKind {
     MiningRight,
     /// Coin metal a nation pre-empted at a mine or its mint bought on a market.
     MetalPurchase,
+    /// What the crown's purse gives the state's wallet, free (Plan 4c package C1b, 8a).
+    CrownGrant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

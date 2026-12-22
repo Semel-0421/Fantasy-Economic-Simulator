@@ -23,7 +23,13 @@ pub fn state_excess(
     config: &SimulationConfig,
     nation: i32,
 ) -> i64 {
-    raw_state_excess(world, nodes, banks, config, nation)
+    let raw = raw_state_excess(world, nodes, banks, config, nation);
+    // A6: a state behind on its bonds has nothing above its target to spend.
+    if world.get::<BankState>().held(nation as usize) {
+        raw.min(0)
+    } else {
+        raw
+    }
 }
 
 /// A nation's own coins above its target, whatever it owes.

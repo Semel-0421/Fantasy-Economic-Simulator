@@ -27,6 +27,9 @@ pub struct BankState {
     /// out and the load fills them at the group table's length (`WorldState::read_sections`).
     pub group_custody: Vec<i64>,
     pub group_custody_nation: Vec<i32>,
+    /// Per nation index, not saved: the state is behind on its bonds and spends nothing
+    /// (package C1b, A6). Written by the debt service step, and by its hooks at build and load.
+    pub debt_hold: Vec<bool>,
 }
 
 /// Bank custody of a ship, with its original title and any live debt kept separate.
@@ -151,7 +154,13 @@ impl BankState {
             international_reserve: vec![0; continent_count],
             group_custody: Vec::new(),
             group_custody_nation: Vec::new(),
+            debt_hold: vec![false; nation_count],
         }
+    }
+
+    /// Whether the nation's spending is held while it is behind on its bonds.
+    pub fn held(&self, nation: usize) -> bool {
+        self.debt_hold.get(nation).copied().unwrap_or(false)
     }
 
     /// Grows the claim columns to the group table's length; a new group holds no claim.
@@ -279,9 +288,13 @@ impl BankState {
         Ok(())
     }
 
-    /// What the state may spend or lend: its own coins.
+    /// What the state may spend or lend: its own coins, and nothing while it is held.
     pub fn spendable(&self, nation: usize) -> i64 {
-        self.reserve[nation].max(0)
+        if self.held(nation) {
+            0
+        } else {
+            self.reserve[nation].max(0)
+        }
     }
 }
 

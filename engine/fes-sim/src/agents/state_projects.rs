@@ -140,7 +140,7 @@ impl Planner<'_> {
             let project = self.development().projects[next];
             let cost = self.cost_of(&project);
             let bank = self.world.get::<BankState>();
-            if bank.reserve[n] < cost {
+            if bank.spendable(n) < cost {
                 continue;
             }
             let site = if project.route >= 0 {
@@ -187,10 +187,12 @@ impl Planner<'_> {
         // Unstarted projects make way for this year's; a farm that waited for its seed since an
         // earlier week gives up, freeing its land and room (lead, rework 2: pending the user).
         let turn = self.turn;
+        // A6: a held nation keeps what it finished; it opens when the hold ends.
+        let held = self.world.get::<BankState>().held(nation as usize);
         self.world
             .get_mut::<DevelopmentState>()
             .projects
-            .retain(|p| !(p.nation == nation && (p.done_turn < 0 || p.done_turn < turn)));
+            .retain(|p| !(p.nation == nation && (p.done_turn < 0 || p.done_turn < turn && !held)));
         let excess = state_excess(self.world, self.nodes, self.banks, config, nation);
         let mut budget = config.state_project_share.mul_int(excess.max(0));
         let mut scores = [0i64; 5];
@@ -476,6 +478,12 @@ impl Planner<'_> {
         while i < self.development().projects.len() {
             let p = self.development().projects[i];
             if p.done_turn < 0 || self.turn < p.done_turn {
+                i += 1;
+                continue;
+            }
+            let opens_facility = matches!(p.kind, kind::FARMLAND | kind::MINE);
+            // A6: opening costs a stake and the starting cash; a held nation waits.
+            if opens_facility && self.world.get::<BankState>().held(p.nation as usize) {
                 i += 1;
                 continue;
             }

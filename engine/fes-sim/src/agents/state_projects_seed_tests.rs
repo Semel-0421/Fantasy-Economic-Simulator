@@ -246,3 +246,80 @@ fn a_waiting_farm_gives_up_at_the_new_year() {
         plots
     );
 }
+
+/// Package C1b, A6: a nation behind on its bonds keeps a finished farm across the new year and
+/// opens it once the hold ends; another nation's waiting farm gives up as before.
+#[test]
+fn a_finished_project_is_kept_across_a_new_year_while_held() {
+    let Stage {
+        mut sim,
+        def,
+        good,
+        node,
+        cell,
+        ..
+    } = stage(1000);
+    let ctx = sim.context_mut();
+    let nation_of = |ctx: &SimContext, node| {
+        let nodes = ctx.services.get::<NodeTable>();
+        ctx.services.get::<NodeBanks>().nation_of(nodes, node)
+    };
+    let nation = nation_of(ctx, node);
+    let nodes = ctx.services.get::<NodeTable>().count() as i32;
+    let other = (0..nodes)
+        .find(|&n| nation_of(ctx, n) >= 0 && nation_of(ctx, n) != nation)
+        .expect("a node of another nation");
+    clear_shelves(ctx, good);
+    let farm = |ctx: &SimContext, node, done_turn| StateProject {
+        kind: kind::FARMLAND,
+        nation: nation_of(ctx, node),
+        node,
+        route: -1,
+        def_index: def,
+        done_turn,
+    };
+    let kept = farm(ctx, node, 50);
+    let projects = vec![
+        kept,
+        farm(ctx, node, -1),
+        farm(ctx, other, 50),
+        farm(ctx, other, -1),
+    ];
+    ctx.world.get_mut::<DevelopmentState>().projects = projects;
+    let bank = ctx.world.get_mut::<BankState>();
+    bank.debt_hold[nation as usize] = true;
+    bank.reserve[nation as usize] += 1_000_000;
+    let plots = ctx.world.get::<LandState>().plots.clone();
+    while ctx.turn() < 52 {
+        ctx.clock_mut().advance();
+    }
+    StateProjectSystem::default().execute(ctx).expect("a pass");
+    let old = |p: &&StateProject| p.done_turn >= 0 && p.done_turn < 52;
+    let left: Vec<StateProject> = {
+        let development = ctx.world.get::<DevelopmentState>();
+        development.projects.iter().filter(old).copied().collect()
+    };
+    assert_eq!(
+        left,
+        [kept],
+        "the held nation keeps its farm, the other loses it"
+    );
+    let development = ctx.world.get::<DevelopmentState>();
+    assert!(
+        !development
+            .projects
+            .iter()
+            .any(|p| p.nation == nation && p.done_turn < 0),
+        "a project not begun is dropped, and a held nation plans none"
+    );
+    assert_eq!(development.land_projects_at(node), 1, "its room is kept");
+    assert_eq!(ctx.world.get::<LandState>().plots, plots);
+
+    offer(ctx, node, cell, 1000);
+    ctx.world.get_mut::<BankState>().debt_hold[nation as usize] = false;
+    let f = ctx.world.get::<FacilityTable>().count();
+    ctx.clock_mut().advance();
+    StateProjectSystem::default().execute(ctx).expect("a pass");
+    assert_eq!(ctx.world.get::<FacilityTable>().count(), f + 1, "it opens");
+    assert!(!ctx.world.get::<DevelopmentState>().projects.contains(&kept));
+}

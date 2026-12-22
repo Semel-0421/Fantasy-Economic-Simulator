@@ -5,7 +5,7 @@ use super::credibility::Credibility;
 use super::fiscal::Fiscal;
 use super::fiscal_math::debt_ratio;
 use crate::agents::credit_system::state_service_due;
-use crate::agents::money_ledger::state_excess;
+use crate::agents::money_ledger::raw_state_excess;
 use crate::agents::BankState;
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodeTable};
@@ -24,7 +24,8 @@ pub(crate) fn snapshot_year_end(ctx: &mut SimContext) {
     let nations = ctx.world.get::<Credibility>().nation_count();
     for n in 0..nations {
         let nation = n as i32;
-        let excess = state_excess(&ctx.world, nodes, banks, &db.config, nation);
+        // V0 measures the wallet as it is, held or not.
+        let excess = raw_state_excess(&ctx.world, nodes, banks, &db.config, nation);
         let wallet = ctx.world.get::<BankState>().reserve[n];
         // A7: yearly service over the pledged part of the `E` fixed at this year's end.
         let ratio = ctx.world.try_get::<Fiscal>().map_or(0, |fiscal| {

@@ -33,6 +33,17 @@ impl System for DebtServiceSystem {
         i32::MIN
     }
 
+    fn initialize(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        set_holds(&mut ctx.world);
+        Ok(())
+    }
+
+    /// The hold is not saved: it follows the arrears, which are.
+    fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        set_holds(&mut ctx.world);
+        Ok(())
+    }
+
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let s = &ctx.services;
         let (Some(nodes), Some(banks)) = (s.try_get::<NodeTable>(), s.try_get::<NodeBanks>())
@@ -48,11 +59,34 @@ impl System for DebtServiceSystem {
         let db = Arc::clone(&s.database);
         let mut paid = 0;
         for n in 0..nations {
+            // The target is read with the hold off: this step alone pays while it stands.
+            hold(&mut ctx.world, n, false);
             let excess = raw_state_excess(&ctx.world, nodes, banks, &db.config, n as i32);
             paid += NationService::new(&mut ctx.world, &db.config, n, excess).run();
         }
         ctx.services.get_mut::<CreditStats>().bonds_paid += paid;
         Ok(())
+    }
+}
+
+fn hold(world: &mut WorldState, nation: usize, held: bool) {
+    let Some(bank) = world.try_get_mut::<BankState>() else {
+        return;
+    };
+    if bank.debt_hold.len() <= nation {
+        bank.debt_hold.resize(nation + 1, false);
+    }
+    bank.debt_hold[nation] = held;
+}
+
+/// Every nation's hold from its arrears.
+fn set_holds(world: &mut WorldState) {
+    let Some(fiscal) = world.try_get::<Fiscal>() else {
+        return;
+    };
+    let behind: Vec<bool> = fiscal.arrears.iter().map(|&owed| owed > 0).collect();
+    for (nation, held) in behind.into_iter().enumerate() {
+        hold(world, nation, held);
     }
 }
 
@@ -186,6 +220,7 @@ impl<'a> NationService<'a> {
         if let Some(cred) = self.world.try_get_mut::<Credibility>() {
             cred.behind_now[self.nation] = u8::from(arrears > 0);
         }
+        hold(self.world, self.nation, arrears > 0);
         self.paid.iter().sum()
     }
 }

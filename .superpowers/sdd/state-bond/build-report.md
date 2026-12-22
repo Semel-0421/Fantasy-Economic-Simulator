@@ -104,3 +104,25 @@ Departures:
 False statements of the plan:
 - The table says `credibility_custody.rs:276` and `:288` break because the service step writes `behind_now`. They do not break: both run single systems (`weekly_move`, `weeks_share`), never a whole turn, so the service step does not run in them. They are left unchanged.
 - The table says the number of `credibility_custody.rs:617` does not change. It does, see above.
+
+## Task 5c: the hold and its spenders
+
+Built: `BankState::debt_hold`, `held`, and `spendable` = 0 while held; `state_excess` = `raw.min(0)` while held; the service step clears and sets the hold, `DebtServiceSystem::initialize` and `on_loaded` fill it; the year-end snapshot reads `raw_state_excess`; `state_projects` (`start_next`, `plan`, `finish`) and `metal_purchases::need` obey it.
+
+Tests: `cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/^(systems_credit|credibility\w*|private_banks\w*|metals\w*|coinage\w*|save_load_run|fiscal\w*|systems_finance\w*)::/) | test(/state_projects/) | test(write_guard)'` → 568 tests run: 567 passed, 1 failed (the open test of Task 5b). Clippy and fmt clean.
+
+Proof of the tests: the code was written before them. With `held` made to answer `false`, the seven new tests all fail (20 run: 13 passed, 7 failed); restored, all pass.
+
+Search for spenders (Step 3). Every site in `src` with a `BankReserve` payer, and every read of `reserve[` / `bank_reserve[` that decides a payment:
+- by `state_excess`: `strategic_subsidy.rs:80`, `subsidies.rs:100`, `:182`, `:435` (the stake of a producer), `production/mod.rs:194` (the week's subsidies and aid, paid in `production/job/output.rs:627` and `job/aid.rs:128`), `state_spending.rs:35`, `:49`, `state_projects.rs` `plan`, `private_banks/lender.rs:203` (policy loans), `private_banks/shares.rs:418` (with `assert_eq!(paid, coins)`; the excess is 0 while held, so 0 shares are bought and 0 paid);
+- by `spendable`: `roads.rs:127`, `defense.rs:70`, `:84`, `bank_system.rs:259`, `scenario/script.rs:561`, `state_projects.rs` `start_next`;
+- by `need`: `production/job/output.rs:170-214` (with `assert_eq!(paid, coins)`; the gap is 0 while held, so nothing is taken), `metal_purchases.rs:421`, `:484`, `:526`, `treasure_demand.rs`;
+- by the hold itself: `state_projects.rs` `finish`;
+- `credit_system.rs` `sell_state_bonds` pays the wages of a town out of what the bond just raised, and a nation behind sells none;
+- not held, on the plan's list: `tax/allotment.rs`, `tax/weekly.rs`, the seizure surpluses.
+No spender was found on neither list.
+
+Departures:
+- `a_behind_state_buys_no_metal` is in `tests/metals_purchases.rs` and `a_finished_project_is_kept_across_a_new_year_while_held` in `agents/state_projects_seed_tests.rs`, not in `tests/fiscal_service.rs`: the set-ups they need (`Crown`, `Stage`) are private to those files.
+- The new-year test sets `debt_hold` directly; the metal test and the others reach it through the service step.
+- `a_behind_state_spends_nothing` also asserts that in some of the weeks behind the wallet held coins at the close, so the rule had something to stop.

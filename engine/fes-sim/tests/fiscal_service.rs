@@ -4,11 +4,16 @@ use crate::common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::testing::free_data_dir;
 use fes_data::FileDataSource;
 use fes_sim::agents::credit_system::{state_arrears, state_debt, weekly_accrual, CreditSystem};
-use fes_sim::agents::{BondTable, CreditStats, GroupTable, PurseState};
+use fes_sim::agents::development::StateProject;
+use fes_sim::agents::places::project_kind;
+use fes_sim::agents::state_projects::{is_mine, StateProjectSystem};
+use fes_sim::agents::{
+    BankState, BondTable, CreditStats, DevelopmentState, FacilityTable, GroupTable, PurseState,
+};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal_math::share_shortfall;
 use fes_sim::economy::HouseholdCash;
-use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::stats::{transfer, Account, Record, TransferKind};
 use fes_sim::{Simulation, SimulationBuilder, System};
 
 const BONDS_OFF: &str = "credit.state_debt_permille,0";
@@ -127,7 +132,16 @@ fn a_shortfall_is_carried_with_interest() {
 /// Free data, seed 1, with the service step run by hand before each turn: nation 0 gets a bond
 /// whose weekly service is about twice its weekly tax, and its wallet is emptied once.
 /// `check` runs right after each service step.
-fn overburdened(mut check: impl FnMut(&Simulation)) {
+fn overburdened(check: impl FnMut(&Simulation)) {
+    overburdened_weeks(check, |_, _| {});
+}
+
+/// As `overburdened`; `week` runs after each whole turn with the turn's records from the service
+/// step on.
+fn overburdened_weeks(
+    mut check: impl FnMut(&Simulation),
+    mut week: impl FnMut(&Simulation, &[Record]),
+) {
     let source = FileDataSource::new(free_data_dir());
     let mut sim = SimulationBuilder::from_data(&source, 1)
         .expect("builder")
@@ -149,6 +163,7 @@ fn overburdened(mut check: impl FnMut(&Simulation)) {
         behind += i32::from(fiscal(&sim).arrears[0] > 0);
         check(&sim);
         sim.step().unwrap();
+        week(&sim, &turn_records(&sim));
     }
     assert!(behind > 0, "the nation fell behind");
     assert!(paid > 0, "and it paid what it had");
@@ -339,4 +354,188 @@ fn a_save_with_wrong_arrears_is_refused() {
         fiscal_mut(&mut bad).arrears[0] += off;
         assert!(load(&bad).is_err(), "arrears off by {off}");
     }
+}
+
+fn held(sim: &Simulation, nation: usize) -> bool {
+    sim.world().get::<BankState>().held(nation)
+}
+
+fn spendable(sim: &Simulation, nation: usize) -> i64 {
+    sim.world().get::<BankState>().spendable(nation)
+}
+
+/// A payment a state behind on its bonds still makes: its bonds, and other parties' money.
+fn passes_the_hold(r: &Record) -> bool {
+    match r.kind {
+        TransferKind::Interest | TransferKind::BondRedeem => true,
+        TransferKind::CompanyTaxRefund => true,
+        TransferKind::MarketCommission | TransferKind::StorageFee => true,
+        TransferKind::InternalFunding => matches!(r.payee, Account::DebtFund(_)),
+        TransferKind::Transfer => matches!(
+            r.payee,
+            Account::CompanyTaxHold(_)
+                | Account::Player(_)
+                | Account::NationalCustody(_)
+                | Account::BankVault(_)
+                | Account::Group(_)
+                | Account::Households(_)
+                | Account::BankFund(_)
+        ),
+        _ => false,
+    }
+}
+
+#[test]
+fn a_behind_state_spends_nothing() {
+    let (mut weeks, mut closes, mut refilled) = (0, 0, 0);
+    overburdened_weeks(
+        |_| {},
+        |sim, records| {
+            // The service of the turn just run left these arrears: nothing serves within a turn.
+            for n in (0..fiscal(sim).nation_count()).filter(|&n| fiscal(sim).arrears[n] > 0) {
+                weeks += 1;
+                closes += i32::from((sim.turn() - 1) % 13 == 12);
+                refilled += i32::from(wallet_of(sim, n) > 0);
+                for r in records.iter().filter(|r| r.payer == wallet(n)) {
+                    assert!(passes_the_hold(r), "turn {}: {r:?}", r.turn);
+                }
+            }
+        },
+    );
+    assert!(weeks > 0, "no week began behind");
+    assert!(closes > 0, "none of them closed a quarter");
+    assert!(
+        refilled > 0,
+        "the state never held a coin it could have spent"
+    );
+}
+
+/// A reserved mine project of nation 0 on one of its nodes that holds a mine, with `done_turn`.
+fn mine_project(sim: &mut Simulation, done_turn: i32) -> StateProject {
+    let ctx = sim.context();
+    let db = &ctx.services.database;
+    let facilities = ctx.world.get::<FacilityTable>();
+    let purses = ctx.world.get::<PurseState>();
+    let f = (0..facilities.count())
+        .find(|&f| {
+            purses.node_float[facilities.node[f] as usize] == 0
+                && is_mine(&db.facilities[facilities.def_index[f] as usize])
+        })
+        .expect("a mine of nation 0");
+    let project = StateProject {
+        kind: project_kind::MINE,
+        nation: 0,
+        node: facilities.node[f],
+        route: -1,
+        def_index: facilities.def_index[f],
+        done_turn,
+    };
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<DevelopmentState>().projects = vec![project];
+    project
+}
+
+/// One pass of the state projects alone; the journal records it wrote.
+fn run_projects(sim: &mut Simulation) -> Vec<Record> {
+    let start = sim.world().journal.records().len();
+    StateProjectSystem::default()
+        .execute(sim.context_mut())
+        .unwrap();
+    sim.world().journal.records()[start..].to_vec()
+}
+
+fn projects(sim: &Simulation) -> &[StateProject] {
+    &sim.world().get::<DevelopmentState>().projects
+}
+
+fn sizes(sim: &Simulation) -> (usize, usize) {
+    let world = sim.world();
+    (
+        world.get::<FacilityTable>().count(),
+        world.get::<GroupTable>().count(),
+    )
+}
+
+#[test]
+fn a_behind_state_starts_no_project() {
+    for behind in [true, false] {
+        let mut sim = if behind {
+            behind_world()
+        } else {
+            build_sample(&[])
+        };
+        mine_project(&mut sim, -1);
+        let cost = sim.context().services.database.config.state_mine_cost;
+        pay_tax(&mut sim, 0, 2 * cost);
+        assert_eq!(held(&sim, 0), behind);
+        let records = run_projects(&mut sim);
+        let paid: i64 = records
+            .iter()
+            .filter(|r| r.payer == wallet(0))
+            .map(|r| r.amount)
+            .sum();
+        assert_eq!(paid, if behind { 0 } else { cost });
+        assert_eq!(projects(&sim)[0].done_turn < 0, behind);
+    }
+}
+
+#[test]
+fn a_finished_project_waits_while_the_state_is_behind() {
+    let mut sim = behind_world();
+    let project = mine_project(&mut sim, 0);
+    pay_tax(&mut sim, 0, 200_000);
+    let (facilities, groups) = sizes(&sim);
+    assert!(run_projects(&mut sim).is_empty());
+    assert_eq!(sizes(&sim), (facilities, groups));
+    assert_eq!(projects(&sim), [project]);
+
+    serve(&mut sim);
+    assert!(!held(&sim, 0), "the tax paid the arrears");
+    let records = run_projects(&mut sim);
+    let db = std::sync::Arc::clone(&sim.context().services.database);
+    let tier = db.facilities[project.def_index as usize].tier as usize;
+    let opened = Account::Facility(facilities as i32);
+    let start: i64 = records
+        .iter()
+        .filter(|r| r.payee == opened && r.kind == TransferKind::Subsidy)
+        .map(|r| r.amount)
+        .sum();
+    assert_eq!(sizes(&sim).0, facilities + 1);
+    assert_eq!(start, db.config.facility_start_cash[tier]);
+    assert!(projects(&sim).is_empty());
+    assert_conserved(&sim, "after the opening");
+}
+
+#[test]
+fn the_hold_ends_in_the_week_the_arrears_are_paid() {
+    let mut sim = behind_world();
+    assert!(fiscal(&sim).arrears[0] > 0);
+    assert_eq!(spendable(&sim, 0), 0);
+    let target = -raw_excess_of(&sim, 0);
+    let arrears = fiscal(&sim).arrears[0];
+    pay_tax(&mut sim, 0, target + 2 * arrears + 10_000);
+    assert_eq!(spendable(&sim, 0), 0, "held until the service");
+    assert_eq!(excess_of(&sim, 0), 0);
+    serve(&mut sim);
+    assert_eq!(fiscal(&sim).arrears[0], 0);
+    assert!(wallet_of(&sim, 0) > 0);
+    assert_eq!(spendable(&sim, 0), wallet_of(&sim, 0));
+    assert!(raw_excess_of(&sim, 0) > 0);
+    assert_eq!(excess_of(&sim, 0), raw_excess_of(&sim, 0));
+}
+
+#[test]
+fn the_hold_is_set_again_after_a_load() {
+    let mut sim = behind_world();
+    pay_tax(&mut sim, 0, 5_000);
+    let back = load(&sim).expect("loads");
+    assert!(held(&back, 0));
+    assert_eq!(spendable(&back, 0), 0);
+    assert_eq!(wallet_of(&back, 0), 5_000);
+    assert!(!held(&back, 1));
+    assert_eq!(spendable(&back, 1), wallet_of(&back, 1));
+    assert_eq!(
+        back.world().get::<BankState>(),
+        sim.world().get::<BankState>()
+    );
 }

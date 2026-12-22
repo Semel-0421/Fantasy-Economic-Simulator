@@ -629,6 +629,10 @@ async function run(saved,mode='trade'){
         await page.click('#board')
         await page.waitForSelector('#previewTake')
         await snapshot('requests')
+        // The page lists reachable requests first. Take the board's first one, late or not.
+        const wanted=current.board.requests[0].id
+        while(!await page.locator('#rq'+wanted).count()) await page.click('#boardNext')
+        await page.click('#rq'+wanted)
         assert(await page.locator('[data-request]').count()<=5)
         await page.fill('#qty','9999999999999999999')
         await page.click('#previewTake')
@@ -646,7 +650,7 @@ async function run(saved,mode='trade'){
         await page.locator('dialog').waitFor({state:'detached'})
         const contracted=await read()
         const lot=contracted.board.lot
-        assert.equal(lot.id,current.board.requests[0].id)
+        assert.equal(lot.id,wanted)
         assert.equal(lot.qty,'1')
         assert.equal(contracted.balance,current.balance-Number(lot.bond))
         return await save()

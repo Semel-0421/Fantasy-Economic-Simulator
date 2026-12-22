@@ -217,8 +217,8 @@ function createCounter({stage,button,byId,safe,number,label}){
       const x=action(id)
       if(!x&&id==='TakeUpRight')return ''
       if(restricted(id)) return `<button id="do${id}" data-task="${id}" disabled><span>${safe(x.title)}</span><small>상회 필요</small></button>`
-      return `<button id="do${id}" data-task="${id}" aria-pressed="${id===op}"><span>${safe(x.title)}</span>
-        <small>${x.locked?'사용 불가':x.options.length?'대상 '+number(x.options.length)+'건':'조건 확인'}</small></button>`
+      return `<button id="do${id}" data-task="${id}" aria-pressed="${id===op}" ${x.locked||!x.options.length?'class="noTarget"':''}><span>${safe(x.title)}</span>
+        <small>${x.locked?'사용 불가':x.options.length?'대상 '+number(x.options.length)+'건':'대상 없음'}</small></button>`
     }).join('')
     const accounts=a?'':rows.map(([type,name,value,id])=>`<div class="assetRow"><b>${safe(type)}</b><span>${type==='대출'&&id!=null?lender(id,v.privateBanks)+' · ':''}${text(name)}</span>
       <strong>${/^-?\d+$/.test(value)?number(value):safe(value)}</strong></div>`).join('')

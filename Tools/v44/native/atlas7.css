@@ -108,12 +108,12 @@
 #land.generated .landTiles canvas {width:100%;height:100%;image-rendering:pixelated}
 #land.generated .landTiles,#land.generated #chart svg {filter:none}
 /* One location per 108 x 93 pitch. Keep the icon, label and flags in its cell. */
-#land.generated #chart .site {width:100px;min-width:0;height:84px;box-sizing:border-box}
+#land.generated #chart .site {width:106px;min-width:0;height:84px;box-sizing:border-box}
 #land.generated #chart .site img {width:56px;height:56px;top:1px;margin:0;image-rendering:pixelated;pointer-events:none}
 #land.generated #chart .site.village img {width:46px;height:46px;top:8px}
 #land.generated #chart .site span {
-  box-sizing:border-box;max-width:100px;min-width:0;line-height:22px;font-size:18px;
-  padding:2px 5px;text-overflow:ellipsis;overflow:hidden;pointer-events:none
+  box-sizing:border-box;max-width:106px;min-width:0;line-height:22px;font-size:18px;
+  padding:2px;text-overflow:ellipsis;overflow:hidden;pointer-events:none
 }
 #land.generated #chart .site.here::before {top:1px;left:0;width:26px;height:26px}
 #land.generated #chart .site[aria-pressed=true]:not(.here)::after {top:3px;left:4px;border-width:9px;border-top-width:14px}
@@ -207,7 +207,13 @@
   background:#15534e;color:#fff0c7;border-left:5px solid #e6ab49;
   padding:6px 9px;font:19px/1.18 pixel;overflow-wrap:anywhere
 }
-#desk #routeBook .tripControls {display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#desk .goodsList .noTarget:not([aria-pressed=true],:hover) {color:#75503f;background:#fdeac4}
+#desk .goodsList button:is([aria-pressed=true],:hover) .urgent {color:#ffd98f}
+#desk .indexNav {font-size:19px;gap:6px;white-space:nowrap}
+#desk .indexNav button {flex:none}
+/* The panel scrolls, but its next step stays in sight. */
+#desk #routeBook {scroll-padding-bottom:126px}
+#desk #routeBook .tripControls {display:grid;grid-template-columns:1fr 1fr;gap:4px;position:sticky;bottom:0;z-index:1;background:#ffecc5;padding-top:6px;border-top:2px solid #c78955;box-shadow:0 30px #ffecc5}
 #desk #routeBook .tripControls .btn,#desk #resumeRoute {
   font:19px pixel;white-space:normal;overflow-wrap:anywhere;
   min-height:44px;height:auto;padding:1px 4px;border-width:10px

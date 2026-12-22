@@ -3,7 +3,20 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
   const site=(v,id)=>atlas.place(v.atlas.nodes.find(n=>n.id===id)?.name ?? '위치 미확인')
   const line=(title,value)=>`<dt>${title}</dt><dd>${value}</dd>`
   const grade=['하급','중급','상급','최상급']
+  // Accepting takes a week, and so does the stop at each town on the way: a leg costs its turns plus one.
+  function earliest(v){
+    const best=new Map([[v.node,v.week]]), queue=[v.node]
+    const limit=v.week+2*Math.max(0,...v.board.requests.map(q=>q.turnsAway))
+    for(const at of queue) for(const {from,to,turns} of v.atlas.routes){
+      const week=best.get(at)+turns+1
+      if(from===at && week<=limit && week<(best.get(to)??Infinity)){best.set(to,week);queue.push(to)}
+    }
+    return best
+  }
+  const late=(v,r,weeks)=>!v.journey.active && weeks.get(r.node)>r.deadline
   function deadline(v,r){
+    const weeks=earliest(v)
+    if(!v.board.lot && r.deadline>=v.week && late(v,r,weeks)) return `<p class="urgent">기한 부족 · 지금 수락하면 빨라도 ${weeks.get(r.node)}주차에 납품합니다. 보증금을 잃을 수 있습니다.</p>`
     if(r.deadline<v.week) return '<p class="urgent">기한 경과 · 계약 정산 대기 중</p>'
     if(r.deadline===v.week) return '<p class="urgent">이번 주 마감 · 납품하지 못하면 보증금을 잃을 수 있습니다.</p>'
     return ''
@@ -16,7 +29,9 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
       <p>기한 안에 납품처에서 계약 수량을 모두 갖추면 주간 처리 때 자동 납품을 시도합니다.</p>`
   }
   function board(v,focus){
-    const {lot,requests}=v.board
+    const {lot}=v.board
+    const weeks=earliest(v)
+    const requests=[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks))
     const last=Math.max(0,Math.ceil(requests.length/5)-1)
     page=Math.max(0,Math.min(last,page))
     const rows=requests.slice(page*5,page*5+5)
@@ -26,7 +41,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     stage.innerHTML=`<section class="paper listings"><h2>${icon('ledger')} 납품 의뢰</h2>
       <div class="columns"><span>상품</span><span>잔여량</span><span>개당 보수</span><span>마감</span></div>
       <div class="goodsList">${rows.map(q=>`<button class="columns" id="rq${q.id}" data-request="${q.id}" aria-pressed="${r===q}">
-      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${number(q.reward)}</span><span>${q.deadline}주</span></button>`).join('')||'<p>현재 조회할 수 있는 의뢰가 없습니다.</p>'}</div>
+      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${number(q.reward)}</span><span>${q.deadline}주${late(v,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`).join('')||'<p>현재 조회할 수 있는 의뢰가 없습니다.</p>'}</div>
       <div class="pagination">${button('boardPrev','이전',!page)} ${page+1} / ${last+1} ${button('boardNext','다음',page===last)}</div></section>
       <section class="paper orderDesk"><h2>${lot?'진행 중인 계약':'의뢰 조건'}</h2>
       ${lot?contract(v,lot)+`<p>수레 보유량 · ${v.goods.find(g=>g.good===lot.good)?.holding??'미확인'}</p>

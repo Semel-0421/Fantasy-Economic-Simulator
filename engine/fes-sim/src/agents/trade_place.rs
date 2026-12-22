@@ -88,13 +88,17 @@ pub fn cost_across(
 
 /// The exchange before a far payment: `cost_across` from the player's home coins to the home
 /// international reserve, and `amount` from the far reserve to the player's far coins, linked in
-/// the journal. False, and nothing moved, when either side is short.
+/// the journal. False, and nothing moved, when either side is short. Nothing to pay is no exchange
+/// and succeeds, as `far_purchase_check` lets it through.
 pub fn bring_across(
     world: &mut WorldState,
     config: &SimulationConfig,
     (home, far): (i32, i32),
     amount: i64,
 ) -> bool {
+    if amount == 0 {
+        return true;
+    }
     let cost = cost_across(world, config, amount, far, home);
     if amount <= 0
         || world.get::<PlayerState>().coins[home as usize] < cost

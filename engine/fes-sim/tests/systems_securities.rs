@@ -957,3 +957,29 @@ fn a_call_buys_back_every_short_at_the_bank_by_swap_back() {
     }
     assert_eq!(sim.world().get::<ShortTable>().count(), 0);
 }
+
+/// A2 (rework 1): on a cheap exchange a group buys back only real shares of the households,
+/// never those sold short.
+#[test]
+fn a_group_buys_back_only_real_shares() {
+    let mut sim = build_sample(&[]);
+    let (f, nation) = group_facility(&sim);
+    let holder = fes_sim::agents::asset_prices::households_holder(nation as i32);
+    let had = sim.world().get::<ShareTable>().held(f as i32, holder);
+    // The households hold no real share of `f`, only the ten sold short.
+    sim.context_mut()
+        .world
+        .get_mut::<ShareTable>()
+        .add(f as i32, holder, -had);
+    sell_short(&mut sim, f, nation, 10, 10_000_000);
+    let group = sim.world().get::<FacilityTable>().group[f] as usize;
+    let continent = sim.world().get::<AssetMarkets>().nation_continent[nation] as usize;
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<GroupTable>().cash[group] += 1_000_000_000;
+    world.get_mut::<CurrencyState>().coin_supply[continent] += 1_000_000_000;
+    let m = stock_of_nation(&sim, nation);
+    hold_until_quarter_end(&mut sim, m, Fx::from_permille(500));
+    let held = i64::from(sim.world().get::<ShareTable>().held(f as i32, holder));
+    let shorted = sim.world().get::<ShortTable>().total_held(false, f as i32);
+    assert!(held >= shorted, "held {held}, shorted {shorted}");
+}

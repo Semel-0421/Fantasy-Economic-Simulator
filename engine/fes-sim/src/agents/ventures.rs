@@ -54,7 +54,13 @@ pub fn household_shares(world: &WorldState, config: &SimulationConfig, v: usize)
 }
 
 /// Pays `amount` of venture `v`'s coins to its holders by shares held over shares outstanding.
-pub fn pay_out_venture(world: &mut WorldState, r: Refs, nation: i32, v: usize, amount: i64) {
+pub fn pay_out_venture(
+    world: &mut WorldState,
+    (offers, r, turn): (&mut BondOffers, Refs, i32),
+    nation: i32,
+    v: usize,
+    amount: i64,
+) {
     let config = &r.db.config;
     let shares = outstanding(world, config, ShareIssuer::Venture(v as i32)).max(1);
     let part = |held: i32| amount * i64::from(held) / shares;
@@ -86,7 +92,14 @@ pub fn pay_out_venture(world: &mut WorldState, r: Refs, nation: i32, v: usize, a
             .collect()
     };
     for (seller, bank, sold) in short {
-        pay_for_short(world, r, seller, (bank, nation), part(sold), true);
+        pay_for_short(
+            world,
+            offers,
+            (r, turn),
+            (seller, bank, nation),
+            part(sold),
+            true,
+        );
     }
 }
 
@@ -304,7 +317,7 @@ impl Voyages<'_> {
             nodes: self.nodes,
             banks: self.banks,
         };
-        pay_out_venture(self.world, r, nation, v, amount);
+        pay_out_venture(self.world, (self.offers, r, self.turn), nation, v, amount);
     }
 
     /// The venture's capital comes from a paid issue to the nation's funds (K5, P3b).

@@ -82,7 +82,8 @@ impl ShareIncome {
             return 0;
         }
         let r = self.row(held);
-        let share = self.cost[r] * part.min(whole) / whole;
+        let share =
+            (i128::from(self.cost[r]) * i128::from(part.min(whole)) / i128::from(whole)) as i64;
         self.cost[r] -= share;
         if part >= whole {
             self.kind.swap_remove(r);

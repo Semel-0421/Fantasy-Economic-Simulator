@@ -13,10 +13,11 @@ use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::securities::{AssetMarkets, ShareTable, ShortTable};
 use crate::agents::share_capital::{lent_share_limit, outstanding, ShareIssuer};
-use crate::agents::shorts::record_short;
+use crate::agents::shorts::{has_households, record_short};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
+use fes_core::Fx;
 
 /// What buying back every short of fund row `fund` costs now.
 pub fn open_short_cost(world: &WorldState, r: Refs, fund: usize) -> i64 {
@@ -127,7 +128,7 @@ impl FundDesk<'_> {
     /// Buys back every short of the fund as far as its coins go, raising coins first.
     fn buy_back(&self, world: &mut WorldState, offers: &mut BondOffers) {
         let all = open_short_cost(world, self.r, self.fund);
-        if all <= 0 {
+        if all <= 0 || !has_households(world, self.nation) {
             return;
         }
         raise_coins(world, offers, (self.r, self.turn), self.fund, all);
@@ -141,6 +142,7 @@ impl FundDesk<'_> {
             let cost = i64::from(count) * price;
             let kind = TransferKind::Transfer;
             let paid = transfer_to_nation_households(world, self.nation, payer, cost, kind);
+            let count = (paid / price) as i32; // only the shares really paid for
             let holder = households_holder(self.nation);
             let table = world.get_mut::<ShareTable>();
             let back = count.min(table.held(f, holder));
@@ -229,14 +231,21 @@ impl FundDesk<'_> {
     /// its open shorts after the sale: coins + n·p ≥ s·(cost + n·p).
     fn margin_room(&self, world: &WorldState, cost: i64, price: i64) -> i64 {
         let open = self.r.db.config.short_open_share;
-        let spare = coins(world, self.bank) - open.mul_int(cost);
-        let per_share = (open - fes_core::Fx::ONE).mul_int(price);
-        if spare <= 0 {
-            0
-        } else if per_share <= 0 {
-            i64::MAX
-        } else {
-            spare / per_share
-        }
+        short_margin_room(coins(world, self.bank), cost, price, open)
+    }
+}
+
+/// The most shares at `price` that `coins` margin at `open` with `cost` already short:
+/// coins + n·p ≥ open·(cost + n·p), worked on the total so that no per-share rounding lets it run.
+pub fn short_margin_room(coins: i64, cost: i64, price: i64, open: Fx) -> i64 {
+    let spare = coins - open.mul_int(cost);
+    let excess = (open - Fx::ONE).raw();
+    if spare <= 0 || price <= 0 {
+        0
+    } else if excess <= 0 {
+        i64::MAX
+    } else {
+        let room = i128::from(spare) * i128::from(Fx::ONE_RAW) / i128::from(excess);
+        (room / i128::from(price)).min(i128::from(i64::MAX)) as i64
     }
 }

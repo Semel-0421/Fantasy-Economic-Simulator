@@ -344,7 +344,7 @@ fn here(ctx: &SimContext) -> BankHere {
     let post_office = has_post_office(world, node);
     let places = 0..r.nodes.count() as i32;
     let destinations = places.filter(|&to| to != node && office_nation(world, to) == nation);
-    let pays = paying_account(world, r.nodes, r.banks, node).map(|account| match account {
+    let pays = paying_account(world, r, node).map(|account| match account {
         Account::BankVault(bank) => LenderId::bank(bank).0,
         _ => national.0,
     });

@@ -98,7 +98,8 @@ impl Command for PrivateBankTransfer {
     }
 }
 
-/// Picks the private bank that takes the player's income in a nation while they have no company.
+/// Picks the player's dealing account in a nation (Change C): a private bank's vault or fund, or
+/// the national custody with a company.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetMainBank {
     pub nation: i32,
@@ -377,12 +378,10 @@ impl Command for BuyBankShare {
             nodes: ctx.services.get::<NodeTable>(),
             banks: ctx.services.get::<NodeBanks>(),
         };
-        let bought = buy_from_households(&mut ctx.world, r, self.bank, self.count, purse);
-        if bought > 0 {
-            let bank = self.bank;
-            with_income(&mut ctx.world, |s| s.opened(Holding::Bank(bank), bought));
-            trade_started(ctx, purse_continent(purse));
-        }
+        let cost = buy_from_households(&mut ctx.world, r, self.bank, self.count, purse);
+        let bank = self.bank;
+        with_income(&mut ctx.world, |s| s.opened(Holding::Bank(bank), cost));
+        trade_started(ctx, purse_continent(purse));
     }
 }
 
@@ -438,7 +437,8 @@ impl Command for SellBankShare {
         });
         // M4: at a unified exchange the proceeds go on to the player's account in the bank's nation.
         let proceeds = purse.spendable(&ctx.world).unwrap_or(0) - before;
-        if proceeds > 0 {
+        // A share sold below one coin is still a trade (tax basis, licence clock).
+        if sold > 0 {
             trade_started(ctx, purse_continent(purse));
             let (bank, nation) = (
                 self.bank,

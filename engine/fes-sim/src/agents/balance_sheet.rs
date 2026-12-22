@@ -1,7 +1,7 @@
 //! The player's collateral and debt, converted into one continent's coin (C# `PlayerBalanceSheet`,
 //! DEC-037, DEC-038, DEC-130, DEC-132).
 use super::asset_prices::{
-    facility_value, land_price, share_price, short_required, venture_price, Refs, PLAYER_HOLDER,
+    facility_value, land_price, share_price, venture_price, Refs, PLAYER_HOLDER,
 };
 use super::bank_npc::merchant_borrower;
 use super::banks::{BankState, LoanTable};
@@ -11,7 +11,7 @@ use super::groups::GroupTable;
 use super::land::LandState;
 use super::loans::NpcLoanTable;
 use super::player::PlayerState;
-use super::private_banks::deposits::free_in;
+use super::private_banks::deposits::spendable_in;
 use super::private_banks::lender::LenderId;
 use super::private_banks::PrivateBanks;
 use super::production::lines::find_nearest_market;
@@ -80,11 +80,8 @@ pub fn collateral_without_assets(world: &WorldState, r: Refs, continent: i32) ->
             deposit - super::receipts::reserved_deposit(world, Account::NationalCustody(n as i32));
         value += convert(world, free.max(0), from, continent);
         let private = world.get::<PrivateBanks>().of_nation(n as i32);
-        let share = r.db.config.short_open_share;
         let free: i64 = private
-            .map(|b| {
-                (free_in(world, Account::BankVault(b)) - short_required(world, r, b, share)).max(0)
-            })
+            .map(|b| spendable_in(world, r, Account::BankVault(b)))
             .iter()
             .sum();
         value += convert(world, free, from, continent);

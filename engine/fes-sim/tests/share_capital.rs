@@ -14,7 +14,7 @@ use fes_sim::agents::banks::AuctionTable;
 use fes_sim::agents::credit_system::working_cash_need;
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::loans::NpcLoanTable;
-use fes_sim::agents::private_banks::fund::{fund_holder, FundVentureShares};
+use fes_sim::agents::private_banks::fund::{fund_holder, FundTable, FundVentureShares};
 use fes_sim::agents::private_banks::lender::LenderId;
 use fes_sim::agents::private_banks::shares::BankShareTable;
 use fes_sim::agents::production::bankruptcy::go_bankrupt;
@@ -301,7 +301,8 @@ fn venture_payout_goes_by_shares_outstanding() {
         nodes: ctx.services.get::<fes_sim::world::NodeTable>(),
         banks: ctx.services.get::<fes_sim::world::NodeBanks>(),
     };
-    pay_out_venture(&mut ctx.world, r, nation, v, 2_000);
+    let offers = &mut fes_sim::agents::credit::BondOffers::default();
+    pay_out_venture(&mut ctx.world, (offers, r, 0), nation, v, 2_000);
     assert_eq!(player_income(&sim) - coins, 200);
     assert_conserved(&sim, "after the payout");
 }
@@ -378,6 +379,28 @@ fn short_positions_follow_a_bonus_issue_and_a_consolidation() {
         1_500
     );
     settled(&sim, "after the regrouping");
+}
+
+/// C5: the paid remainder leaves with its part of the proceeds; a short at zero leaves no row.
+#[test]
+fn consolidation_closes_the_short_remainder_with_its_proceeds() {
+    let mut sim = world();
+    let f = company(&sim);
+    give_deposit(&mut sim, 1_000_000);
+    short(&mut sim, f, 15, 1_500);
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    let row = |sim: &Simulation| {
+        let shorts = sim.world().get::<ShortTable>();
+        shorts
+            .find(PLAYER_HOLDER, false, f as i32)
+            .map(|r| (shorts.shares[r], shorts.proceeds[r]))
+    };
+    assert_eq!(row(&sim), Some((1, 1_000)));
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    assert_eq!(row(&sim), None, "no row at zero");
+    settled(&sim, "after the regroupings");
 }
 
 /// DEC-152 S3 (Review Focus 5): the player and a fund are short of one share. A regrouping moves
@@ -707,6 +730,11 @@ fn short_dividend(sim: &mut Simulation, deposit: i64) -> (i32, i64) {
     let f = company(sim);
     short(sim, f, 10, 800);
     give_deposit(sim, deposit);
+    pay_dividend(sim, f)
+}
+
+/// A dividend of 1,000 a week on `f`, the group's cash at 1,000,000.
+fn pay_dividend(sim: &mut Simulation, f: usize) -> (i32, i64) {
     let g = group_of(sim, f);
     group_cash(sim, g, 1_000_000);
     let week = 1_000;
@@ -724,7 +752,8 @@ fn short_dividend(sim: &mut Simulation, deposit: i64) -> (i32, i64) {
     let db = Arc::clone(&ctx.services.database);
     let nodes = ctx.services.get::<NodeTable>().clone();
     let banks = ctx.services.get::<NodeBanks>().clone();
-    pay_holders(&mut ctx.world, &nodes, &banks, &db, &before);
+    let offers = (&mut fes_sim::agents::credit::BondOffers::default(), 0);
+    pay_holders(&mut ctx.world, &nodes, &banks, &db, &before, offers);
     (g, group)
 }
 
@@ -734,6 +763,38 @@ fn player_loan(sim: &Simulation, bank: i32) -> i64 {
         .filter(|&l| loans.lender[l] == bank)
         .map(|l| loans.balance[l])
         .sum()
+}
+
+/// C3: a fund short of coins sells its holdings before it pays the dividend on its short.
+#[test]
+fn a_fund_sells_holdings_to_pay_the_dividend_on_its_short() {
+    let mut sim = world();
+    let f = company(&sim);
+    let other = (0..)
+        .map(|n| facility(&sim, n) as usize)
+        .find(|&x| x != f && group_of(&sim, x) >= 0 && group_of(&sim, x) != group_of(&sim, f))
+        .expect("another company");
+    let bank = banks(&sim)[1];
+    let fund = fund_holder(bank);
+    hand(&mut sim, f, households(), 10);
+    let shorts = sim.context_mut().world.get_mut::<ShortTable>();
+    shorts.add(fund, false, f as i32, bank, 10);
+    hand(&mut sim, other, fund, 20);
+    let g = group_of(&sim, other);
+    group_cash(&mut sim, g, 1_000_000);
+    let had = cash(&sim, Account::BankFund(bank));
+    sim.context_mut().world.get_mut::<FundTable>().coins[bank as usize] = 0;
+    issue(&mut sim, -had);
+    let mark = sim.world().journal.records().len();
+    pay_dividend(&mut sim, f);
+    assert!(held(&sim, other, fund) < 20, "the fund sold shares");
+    let paid: i64 = sim.world().journal.records()[mark..]
+        .iter()
+        .filter(|t| t.payer == Account::BankFund(bank) && matches!(t.payee, Account::Households(_)))
+        .map(|t| t.amount)
+        .sum();
+    assert_eq!(paid, 100, "the dividend on 10 of 100 shares");
+    settled(&sim, "after the fund's dividend");
 }
 
 #[test]

@@ -90,7 +90,9 @@ impl Desk<'_> {
         let mut cost = 0;
         for &(seller, bank, shares) in &short.rows {
             let owed = shares * per;
-            let paid = pay_for_short(self.world, self.r, seller, (bank, nation), owed, false);
+            let payment = (seller, bank, nation);
+            let r_turn = (self.r, self.turn);
+            let paid = pay_for_short(self.world, self.offers, r_turn, payment, owed, false);
             cost += paid;
             if seller == crate::agents::asset_prices::PLAYER_HOLDER {
                 close(

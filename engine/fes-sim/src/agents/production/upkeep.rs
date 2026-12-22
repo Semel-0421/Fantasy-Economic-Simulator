@@ -1,6 +1,7 @@
 //! Weekly upkeep and dividends of every facility (C# `FacilityUpkeepJob`), the holders' part of the
 //! dividends (C# `ShareBook.Snapshot`/`PayHolders`), wages leaving villages and the groups passing
 //! dividends on (C# `ProductionSystem.PayWagesAway`, `PassOnDividends`).
+use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
 use crate::agents::money_ledger::{nation_wage_weights, state_account};
@@ -244,20 +245,21 @@ pub fn pay_holders(
     banks: &NodeBanks,
     db: &GameDatabase,
     before: &[(usize, i64)],
+    week_offers: (&mut BondOffers, i32),
 ) {
+    let (offers, turn) = week_offers;
     for &(f, was) in before {
         let week = world.get::<IncomeTaxState>().facility_dividends[f] - was;
         if week > 0 {
-            pay_facility_holders(world, nodes, banks, db, (f, week));
+            pay_facility_holders(world, (nodes, banks, db), (offers, turn), (f, week));
         }
     }
 }
 
 fn pay_facility_holders(
     world: &mut WorldState,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    db: &GameDatabase,
+    (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
+    (offers, turn): (&mut BondOffers, i32),
     (f, week): (usize, i64),
 ) {
     let rows: Vec<(i32, i32)> = {
@@ -299,7 +301,8 @@ fn pay_facility_holders(
             let r = crate::agents::asset_prices::Refs { db, nodes, banks };
             for &(seller, bank, sold) in &short {
                 let sold = sold.min(count);
-                pay_for_short(world, r, seller, (bank, nation), part(sold), true);
+                let payment = (seller, bank, nation);
+                pay_for_short(world, offers, (r, turn), payment, part(sold), true);
                 count -= sold;
             }
         }

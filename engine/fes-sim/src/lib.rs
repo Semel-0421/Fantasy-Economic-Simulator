@@ -96,6 +96,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.receipts",
     "agents.requests",
     "agents.share_capital",
+    "agents.share_income",
     "agents.shares",
     "agents.ship",
     "agents.short_licences",

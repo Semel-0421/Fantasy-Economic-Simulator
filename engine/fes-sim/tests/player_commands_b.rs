@@ -491,8 +491,16 @@ fn an_open_purchase_holds_back_its_part_of_the_margin() {
     };
     let cost = i64::from(count) * share_price_of(&sim, f);
     set_deposit(&mut sim, cost);
-    let refusal = "The deposit at this bank cannot pay for them.";
-    assert_needs_the_whole_deposit(&mut sim, nation, &cover, refusal);
+    // C1 (rework 1): the deposit holds the margin, so no purchase may reserve any of it; the
+    // cover keeps full access.
+    let at = Account::BankVault(margin_bank(&sim, nation));
+    let spendable = fes_sim::agents::private_banks::deposits::spendable_in(
+        sim.world(),
+        common::bank_kit::refs(&sim),
+        at,
+    );
+    assert_eq!(spendable, 0);
+    assert_eq!(error(&cover, &sim), None);
 }
 
 #[test]

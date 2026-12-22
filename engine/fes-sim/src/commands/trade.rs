@@ -1,11 +1,11 @@
 //! Buying and selling at the player's market and moving cargo (C# `TradeCommands.cs`).
 use super::support::{
     fail_code, known_good, load_capacity, local_coins, local_continent, needs_license, nodes,
-    player, site_check,
+    player, refs, site_check,
 };
 use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::licenses::LicenseTable;
-use crate::agents::private_banks::deposits::{free_in, pay_from, paying_account};
+use crate::agents::private_banks::deposits::{pay_from, paying_account, spendable_in};
 use crate::agents::receipts::{
     park, record_receipt, Escrow, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side,
     TradeReceipt,
@@ -99,13 +99,14 @@ impl BuyGoods {
 
     /// The deposit that pays what the purse cannot.
     fn account(&self, ctx: &SimContext) -> Option<Account> {
-        let seats = ctx.services.get::<NodeBanks>();
         self.pay_from_deposit
-            .then(|| paying_account(&ctx.world, nodes(ctx), seats, player(ctx).node))?
+            .then(|| paying_account(&ctx.world, refs(ctx), player(ctx).node))?
     }
 
     fn funds(&self, ctx: &SimContext) -> i64 {
-        let deposit = self.account(ctx).map_or(0, |a| free_in(&ctx.world, a));
+        let deposit = self
+            .account(ctx)
+            .map_or(0, |a| spendable_in(&ctx.world, refs(ctx), a));
         local_coins(ctx) + deposit
     }
 

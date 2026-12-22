@@ -280,7 +280,7 @@ impl HoldingView {
 pub struct SharesView {
     pub shares: Vec<HoldingView>,
     pub ventures: Vec<HoldingView>,
-    /// Shorts, with the nation index of the bank holding the margin in `bank`.
+    /// Shorts, with the group id of the private bank holding the margin.
     pub shorts: Vec<(HoldingView, i32)>,
 }
 

@@ -1,6 +1,7 @@
 //! Demand deposits at the private banks, and the one account that takes or pays the player's
 //! money in a nation, at a private bank or at the national bank.
 use super::PrivateBanks;
+use crate::agents::asset_prices::{short_required, Refs};
 use crate::agents::banks::{change_deposit, pay_from_deposit, pay_into_deposit, BankState};
 use crate::agents::columns::{read_list, write_col};
 use crate::agents::purses::PurseState;
@@ -195,7 +196,12 @@ pub(crate) fn pay_player(
         }
         Account::NationalCustody(_) => pay_into_deposit(world, nation, payer, amount, kind),
         purse => {
-            let paid = transfer(world, payer, purse, amount, kind);
+            // A far sale settles into this very purse: the coins are there already.
+            let paid = if payer == purse {
+                amount
+            } else {
+                transfer(world, payer, purse, amount, kind)
+            };
             if let Some(fund) = main_fund(world, nation) {
                 // Coins that buy no whole unit stay in the purse (`subscribe`'s own rule).
                 super::fund::subscribe(world, fund, purse, paid);
@@ -267,6 +273,16 @@ pub fn free_in(world: &WorldState, account: Account) -> i64 {
     (player_deposit_in(world, account) - reserved_deposit(world, account)).max(0)
 }
 
+/// What the player may spend from `account` at will: the free deposit less the margin it holds
+/// on short sales. Covering a short and margin calls draw on `free_in`.
+pub fn spendable_in(world: &WorldState, r: Refs, account: Account) -> i64 {
+    let margin = match account {
+        Account::BankVault(bank) => short_required(world, r, bank, r.db.config.short_open_share),
+        _ => 0,
+    };
+    (free_in(world, account) - margin).max(0)
+}
+
 /// The custody accounts of the banks with a branch at `node`, the national bank's last.
 pub(crate) fn custody_accounts(
     world: &WorldState,
@@ -288,14 +304,9 @@ pub(crate) fn custody_accounts(
 
 /// The deposit that pays for goods at `node` (rule D5): the one with the most free coins; on a
 /// tie the national bank's, then the postal bank's.
-pub fn paying_account(
-    world: &WorldState,
-    nodes: &NodeTable,
-    seats: &NodeBanks,
-    node: i32,
-) -> Option<Account> {
-    custody_accounts(world, nodes, seats, node)
+pub fn paying_account(world: &WorldState, r: Refs, node: i32) -> Option<Account> {
+    custody_accounts(world, r.nodes, r.banks, node)
         .into_iter()
-        .filter(|&account| free_in(world, account) > 0)
-        .max_by_key(|&account| free_in(world, account))
+        .filter(|&account| spendable_in(world, r, account) > 0)
+        .max_by_key(|&account| spendable_in(world, r, account))
 }

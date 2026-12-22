@@ -415,6 +415,7 @@ impl System for ProductionSystem {
         let mark = ctx.world.probe().timer();
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
+        let mut offers = std::mem::take(ctx.services.get_mut::<super::credit::BondOffers>());
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
         let mut bankrupt = Vec::new();
@@ -436,8 +437,16 @@ impl System for ProductionSystem {
         let mark = ctx.world.probe().timer();
         let turn = ctx.turn();
         settle::announce_refunds(&mut ctx.events, turn, refunds);
-        pay_holders(&mut ctx.world, nodes, banks, &db, &before);
+        pay_holders(
+            &mut ctx.world,
+            nodes,
+            banks,
+            &db,
+            &before,
+            (&mut offers, turn),
+        );
         pass_on_dividends(&mut ctx.world, nodes, banks, &db, &group_dividend);
+        *ctx.services.get_mut::<super::credit::BondOffers>() = offers;
         ctx.world.probe().stop("production/dividends", mark);
 
         let mark = ctx.world.probe().timer();

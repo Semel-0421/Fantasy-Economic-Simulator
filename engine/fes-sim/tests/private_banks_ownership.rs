@@ -311,6 +311,45 @@ fn one_share_sells_at_a_fractional_price() {
     assert_conserved(&sim, "after the sale");
 }
 
+/// C6: a share sold for less than a coin is still a trade: its cost leaves the basis as a loss
+/// and the licence clock starts.
+#[test]
+fn a_share_sold_below_a_coin_closes_its_basis() {
+    use fes_sim::agents::securities::ShortLicences;
+    use fes_sim::agents::share_income::{Holding, ShareIncome};
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    give_player(&mut sim, trade, 1);
+    player_at_branch(&mut sim, NATION);
+    let income = sim.context_mut().world.get_mut::<ShareIncome>();
+    income.opened(Holding::Bank(trade), 100);
+    let fundamental = fundamental_price(sim.world(), refs(&sim), trade);
+    let half = Fx::from_permille(500) / fundamental;
+    let markets = sim.context_mut().world.get_mut::<AssetMarkets>();
+    let m = markets.stock(markets.nation_continent[NATION]);
+    markets.premium[m] = half.raw();
+    let price = share_price(sim.world(), refs(&sim), trade);
+    assert!(price.raw() > 0 && price < Fx::ONE, "a price below a coin");
+    idle_households(&mut sim, 1_000);
+    let c = continent(&sim);
+    sim.context_mut()
+        .world
+        .get_mut::<ShortLicences>()
+        .first_trade[c] = -1;
+    let sale = SellBankShare {
+        bank: trade,
+        count: 1,
+    };
+    assert_eq!(sale.validate(sim.context()), CommandResult::Ok);
+    sale.apply(sim.context_mut());
+    assert_eq!(held(&sim, trade, PLAYER_HOLDER), 0);
+    let income = sim.world().get::<ShareIncome>();
+    assert_eq!(income.year_income[NATION], -100, "the cost is a loss");
+    let turn = sim.context().turn();
+    assert_eq!(sim.world().get::<ShortLicences>().first_trade[c], turn);
+    assert_conserved(&sim, "after the sale");
+}
+
 fn right_of(sim: &Simulation, bank: i32) -> i64 {
     let rights = &sim.world().get::<ShareCapital>().rights;
     rights

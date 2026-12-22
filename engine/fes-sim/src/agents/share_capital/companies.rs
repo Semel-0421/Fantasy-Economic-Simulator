@@ -5,11 +5,14 @@ use crate::agents::asset_prices::{
     Refs, PLAYER_HOLDER,
 };
 use crate::agents::bond_desk::{fund_buyers, offers_of, Buyer};
+use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::working_cash_need;
 use crate::agents::loans::find_npc_loan;
 use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::private_banks::deposits::pay_player;
-use crate::agents::private_banks::fund::{fund_bank, fund_holder, FundTable, FundVentureShares};
+use crate::agents::private_banks::fund::{
+    fund_bank, fund_holder, raise_bank_fund_coins, FundTable, FundVentureShares,
+};
 use crate::agents::share_income::{with_income, Holding};
 use crate::agents::ventures::venture_fundamental;
 use crate::agents::{FacilityTable, NpcLoanTable, ShareTable, ShortTable, VentureTable};
@@ -148,23 +151,25 @@ pub(crate) fn pay_share_holder(
 /// Takes `amount` owed on `seller`'s short for the nation's households (K7, K9a): the player's
 /// from their demand deposit at private bank `bank`, the bank lending what the deposit lacks from
 /// its own capital as far as it can (Change B); a fund's from its own coins as far as they go,
-/// with no loan (DEC-152 S3). `dividend` marks a dividend owed on the shares, as against a
-/// residual or a remainder. Returns what was paid.
+/// after selling its holdings for coins, with no loan (DEC-152 S3). `dividend` marks a dividend
+/// owed on the shares, as against a residual or a remainder. Returns what was paid.
 pub(crate) fn pay_for_short(
     world: &mut WorldState,
-    r: Refs,
-    seller: i32,
-    (bank, households): (i32, i32),
+    offers: &mut BondOffers,
+    (r, turn): (Refs, i32),
+    (seller, bank, households): (i32, i32, i32),
     amount: i64,
     dividend: bool,
 ) -> i64 {
     use crate::agents::private_banks::deposits::{player_deposit_in, take_claim};
+    use crate::agents::private_banks::fund::raise_bank_fund_coins;
     use crate::agents::private_banks::lender::LenderId;
-    use crate::agents::shorts::{lend_to_player, short_loan_room};
+    use crate::agents::shorts::{lend_to_player, purse_of_bank, short_loan_room};
     if amount <= 0 || bank < 0 || households < 0 {
         return 0;
     }
     if seller != PLAYER_HOLDER {
+        raise_bank_fund_coins(world, offers, (r, turn), bank, amount);
         let fund = Account::BankFund(bank);
         let coins = amount.min(fund.spendable(world).unwrap_or(0).max(0));
         let kind = TransferKind::Transfer;
@@ -176,20 +181,23 @@ pub(crate) fn pay_for_short(
     let paid = transfer_to_nation_households(world, households, vault, from_deposit, kind);
     take_claim(world, vault, paid);
     let loan = (amount - paid).min(short_loan_room(world, r, bank));
-    let lent = transfer_to_nation_households(
+    // The bank lends to the player, who pays the households (as `shorts::buy_back`).
+    let player = purse_of_bank(world, bank);
+    let lent = transfer(
         world,
-        households,
         Account::Group(bank),
+        player,
         loan,
         TransferKind::Loan,
     );
     lend_to_player(world, &r.db.config, LenderId::bank(bank), lent);
+    let passed = transfer_to_nation_households(world, households, player, lent, kind);
     if dividend {
         // A dividend paid on a short lowers the player's share income (DEC-152).
         let nation = households;
-        with_income(world, |s| s.add_income(nation, -(paid + lent)));
+        with_income(world, |s| s.add_income(nation, -(paid + passed)));
     }
-    paid + lent
+    paid + passed
 }
 
 impl ShareCapital {
@@ -530,12 +538,21 @@ impl Desk<'_> {
     /// deposit. Waits, returning false, when a remainder cannot be paid.
     pub fn consolidate(&mut self, issuer: ShareIssuer, ratio: i64) -> bool {
         self.fit();
-        let plan = self.consolidation_plan(issuer, ratio);
-        let Some(plan) = plan.filter(|p| p.payable(self.world)) else {
+        let Some(plan) = self.consolidation_plan(issuer, ratio) else {
             return false;
         };
+        // A fund sells holdings for its remainder before the plan is judged payable.
+        for &(seller, bank, cost, _) in &plan.short {
+            if seller != PLAYER_HOLDER && bank >= 0 {
+                let r_turn = (self.r, self.turn);
+                raise_bank_fund_coins(self.world, self.offers, r_turn, bank, cost);
+            }
+        }
+        if !plan.payable(self.world) {
+            return false;
+        }
         let before = self.count(issuer);
-        let player_coins = plan.pay(self.world, self.r);
+        let player_coins = plan.pay(self.world, self.offers, (self.r, self.turn));
         self.close_remainders(issuer, &plan, player_coins);
         self.set_holdings(issuer, &plan);
         self.scale_rights(issuer, false, ratio);
@@ -652,7 +669,12 @@ impl Desk<'_> {
             ShareIssuer::Bank(_) => return,
         };
         let shorts = self.world.get_mut::<ShortTable>();
-        for &(seller, _, _, kept) in &plan.short {
+        for &(seller, bank, _, kept) in &plan.short {
+            if let Some(r) = shorts.find(seller, venture, asset) {
+                // The paid remainder leaves with its part of the proceeds; a row at zero goes.
+                let rest = split(i64::from(shorts.shares[r]), plan.ratio).1;
+                shorts.add(seller, venture, asset, bank, -(rest as i32));
+            }
             if let Some(r) = shorts.find(seller, venture, asset) {
                 shorts.shares[r] = kept as i32;
             }
@@ -894,7 +916,7 @@ impl Consolidation {
     }
 
     /// Pays every remainder; returns what the player was paid.
-    fn pay(&self, world: &mut WorldState, r: Refs) -> i64 {
+    fn pay(&self, world: &mut WorldState, offers: &mut BondOffers, r_turn: (Refs, i32)) -> i64 {
         let mut player = 0;
         for &(holder, amount) in &self.payments {
             let payment = (self.payer, holder);
@@ -905,7 +927,8 @@ impl Consolidation {
             }
         }
         for &(seller, bank, cost, _) in &self.short {
-            pay_for_short(world, r, seller, (bank, self.nation), cost, false);
+            let payment = (seller, bank, self.nation);
+            pay_for_short(world, offers, r_turn, payment, cost, false);
         }
         player
     }

@@ -84,7 +84,9 @@ impl ShortTable {
         if let Some(r) = self.find(seller, venture, asset) {
             if count < 0 {
                 let before = i64::from(self.shares[r]).max(1);
-                self.proceeds[r] -= self.proceeds[r] * i64::from(-count).min(before) / before;
+                let part = i128::from(-count).min(i128::from(before));
+                self.proceeds[r] -=
+                    (i128::from(self.proceeds[r]) * part / i128::from(before)) as i64;
             }
             self.shares[r] += count;
             if self.shares[r] <= 0 {
@@ -148,8 +150,16 @@ pub(crate) fn short_loan_room(world: &WorldState, r: Refs, bank: i32) -> i64 {
     (cash - liquidity_floor(world, &r.db.config, bank)).max(0)
 }
 
+/// Whether `nation` has households to buy shares back from.
+pub(crate) fn has_households(world: &WorldState, nation: i32) -> bool {
+    nation >= 0
+        && world.get::<PurseState>().nation_nodes[nation as usize]
+            .iter()
+            .any(|&n| world.get::<HouseholdState>().population[n as usize] > 0)
+}
+
 /// The player's purse in the coin of a private bank's nation.
-fn purse_of_bank(world: &WorldState, bank: i32) -> Account {
+pub(crate) fn purse_of_bank(world: &WorldState, bank: i32) -> Account {
     let nation = world.get::<PrivateBanks>().nation_of(bank);
     Account::Player(world.get::<PurseState>().continent_of(nation as usize))
 }
@@ -190,12 +200,7 @@ pub(crate) fn buy_back(
         .find(PLAYER_HOLDER, venture, asset)
         .map_or(-1, |row| shorts.bank[row]);
     let households = short_households(world, r, venture, asset);
-    if bank < 0
-        || households < 0
-        || !world.get::<PurseState>().nation_nodes[households as usize]
-            .iter()
-            .any(|&n| world.get::<HouseholdState>().population[n as usize] > 0)
-    {
+    if bank < 0 || !has_households(world, households) {
         return (0, 0);
     }
     let player = purse_of_bank(world, bank);

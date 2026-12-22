@@ -428,6 +428,19 @@ pub(crate) fn raise_coins(
     }
 }
 
+/// `raise_coins` for the fund of private bank `bank`, if it has one.
+pub(crate) fn raise_bank_fund_coins(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    r_turn: (Refs, i32),
+    bank: i32,
+    need: i64,
+) {
+    if let Some(fund) = world.get::<FundTable>().of_bank(bank) {
+        raise_coins(world, offers, r_turn, fund, need);
+    }
+}
+
 /// Each week: the unit prices, then the fee, then the households' subscriptions from idle money
 /// and their redemptions when short (rules P1–P6).
 pub(super) fn step(ctx: &mut SimContext) {

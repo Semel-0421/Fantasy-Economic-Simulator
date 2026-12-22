@@ -625,7 +625,8 @@ fn income_lands_in_fund_units_and_every_dealing_account_is_saved() {
         nodes: ctx.services.get::<NodeTable>(),
         banks: ctx.services.get::<NodeBanks>(),
     };
-    pay_out_venture(&mut ctx.world, r, nation, v, 200_000);
+    let offers = &mut fes_sim::agents::credit::BondOffers::default();
+    pay_out_venture(&mut ctx.world, (offers, r, 0), nation, v, 200_000);
     assert!(
         units_held(sim.world(), fund, purse) > units,
         "the dividend bought units"
@@ -922,4 +923,145 @@ fn burst_wipes_a_bank_and_no_coin_is_lost() {
     assert_eq!(code_of(&withdraw, &sim), None);
     withdraw.apply(sim.context_mut());
     assert_eq!(player_deposit_in(sim.world(), Account::BankVault(trade)), 0);
+}
+
+// ---- Rework 1 ----
+
+use common::bank_kit::{banks as kit_banks, fill_funds, NATION};
+use fes_sim::agents::asset_prices::households_holder;
+use fes_sim::agents::private_banks::deposits::{paying_account, spendable_in};
+use fes_sim::agents::private_banks::fund_shorts::short_margin_room;
+use fes_sim::agents::private_banks::system::PrivateBankSystem;
+use fes_sim::agents::share_income::Holding;
+use fes_sim::agents::trade_place::bring_across;
+use fes_sim::economy::HouseholdState;
+use fes_sim::System;
+
+/// C1: a goods purchase never spends the margin the deposit holds for short sales.
+#[test]
+fn goods_purchase_leaves_the_short_margin() {
+    let mut sim = build_sample(&[]);
+    let f = listed_in(&sim, 0);
+    let bank = sim.world().get::<PrivateBanks>().of_nation(0)[0];
+    let continent = sim.world().get::<AssetMarkets>().nation_continent[0];
+    sim.context_mut()
+        .world
+        .get_mut::<ShortTable>()
+        .add(PLAYER_HOLDER, false, f, bank, 10);
+    let share = sim.context().services.database.config.short_open_share;
+    let margin = short_required(sim.world(), refs(&sim), bank, share);
+    assert!(margin > 0);
+    give_player(&mut sim, continent as usize, 0, margin + 30);
+    let world = &mut sim.context_mut().world;
+    deposit(world, Account::Player(continent), bank, margin + 30);
+    let vault = Account::BankVault(bank);
+    assert_eq!(spendable_in(sim.world(), refs(&sim), vault), 30);
+    let world = &mut sim.context_mut().world;
+    fes_sim::agents::private_banks::deposits::withdraw(world, Account::Player(continent), bank, 30);
+    assert_eq!(spendable_in(sim.world(), refs(&sim), vault), 0);
+    let (nodes, banks) = node_tables(&sim);
+    let branch = (0..nodes.count() as i32)
+        .find(|&x| banks.branch_nation(&nodes, x) == 0)
+        .expect("a branch");
+    assert_ne!(paying_account(sim.world(), refs(&sim), branch), Some(vault));
+}
+
+/// C2: a far sale with a fund as the dealing account buys units with the proceeds, once.
+#[test]
+fn far_sale_into_a_fund_buys_units() {
+    let mut sim = fullscale_arrival();
+    let p = places(&sim);
+    let (nodes, banks) = node_tables(&sim);
+    let g = listed_in(&sim, p.far_nation);
+    let far = sim.world().get::<AssetMarkets>().nation_continent[p.far_nation as usize];
+    give_player(&mut sim, p.continent, p.b, 1_000_000_000);
+    stand_at(&mut sim, unified_exchange(&nodes, &banks, p.b));
+    buy(g, 20).apply(sim.context_mut());
+    let bank = sim.world().get::<PrivateBanks>().of_nation(p.far_nation)[0];
+    let fund = sim
+        .world()
+        .get::<FundTable>()
+        .of_bank(bank)
+        .expect("a fund");
+    sim.context_mut()
+        .world
+        .get_mut::<PrivateBanks>()
+        .player_main_bank[p.far_nation as usize] = fund_holder(bank);
+    let purse = Account::Player(far);
+    let units = units_held(sim.world(), fund, purse);
+    let sell = SellShare {
+        facility: g,
+        count: 20,
+    };
+    assert_eq!(code_of(&sell, &sim), None);
+    sell.apply(sim.context_mut());
+    assert!(units_held(sim.world(), fund, purse) > units, "units bought");
+    assert_conserved(&sim, "after a far sale into a fund");
+}
+
+/// C4: a fund whose nation has no households to buy from keeps its short and its coins.
+#[test]
+fn a_fund_covers_nothing_where_no_one_sells() {
+    let mut sim = build_sample(&[]);
+    fill_funds(&mut sim, 1_000_000);
+    let nation = NATION as i32;
+    let f = listed_in(&sim, nation);
+    let bank = kit_banks(&sim)[0];
+    let world = &mut sim.context_mut().world;
+    world
+        .get_mut::<ShareTable>()
+        .add(f, households_holder(nation), 10);
+    world
+        .get_mut::<ShortTable>()
+        .add(fund_holder(bank), false, f, bank, 10);
+    let towns = world
+        .get::<fes_sim::agents::purses::PurseState>()
+        .nation_nodes[NATION]
+        .clone();
+    for node in towns {
+        world.get_mut::<HouseholdState>().population[node as usize] = 0;
+    }
+    PrivateBankSystem
+        .execute(sim.context_mut())
+        .expect("the banks' week");
+    let shorts = sim.world().get::<ShortTable>();
+    assert_eq!(shorts.held(fund_holder(bank), false, f), 10);
+}
+
+/// A8: the fund's margin room is worked on the total, not on a per-share sum rounded to 0.
+#[test]
+fn margin_room_is_worked_on_the_total() {
+    assert_eq!(short_margin_room(10, 0, 1, Fx::from_permille(1400)), 25);
+    assert_eq!(short_margin_room(10, 0, 3, Fx::from_permille(1500)), 6);
+    assert_eq!(short_margin_room(10, 10, 3, Fx::from_permille(1500)), 0);
+}
+
+/// C7: nothing to pay across continents is no exchange and succeeds.
+#[test]
+fn nothing_to_bring_across_succeeds() {
+    let mut sim = build_sample(&[]);
+    let config = sim.context().services.database.config.clone();
+    let records = sim.world().journal.records().len();
+    assert!(bring_across(
+        &mut sim.context_mut().world,
+        &config,
+        (0, 1),
+        0
+    ));
+    assert_eq!(sim.world().journal.records().len(), records);
+}
+
+/// C10: a large basis and large short proceeds are split in a wide sum.
+#[test]
+fn large_bases_split_without_overflow() {
+    let mut income = ShareIncome::new(1);
+    let held = Holding::Bank(0);
+    income.opened(held, 100_000_000_000);
+    let gain = income.closed(held, 100_000_000, 100_000_000, 100_000_000_000, 0);
+    assert_eq!(gain, 0);
+    let mut shorts = ShortTable::default();
+    shorts.add(PLAYER_HOLDER, false, 0, 0, 100_000_000);
+    shorts.add_proceeds(PLAYER_HOLDER, false, 0, 100_000_000_000);
+    shorts.add(PLAYER_HOLDER, false, 0, 0, -50_000_000);
+    assert_eq!(shorts.proceeds[0], 50_000_000_000);
 }

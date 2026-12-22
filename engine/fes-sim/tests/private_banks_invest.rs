@@ -173,6 +173,7 @@ fn coupons_and_dividends_reach_the_banks_capital() {
             seats,
             &services.database,
             &[(f, was)],
+            (&mut BondOffers::default(), 0),
         );
     }
     let config = &sim.context().services.database.config;

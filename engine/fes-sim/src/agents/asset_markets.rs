@@ -649,7 +649,12 @@ impl Run<'_> {
     fn buy_back(&mut self, f: usize, group: usize, nation: i32) {
         let config = self.config;
         let holder = households_holder(nation);
-        let held = self.world.get::<ShareTable>().held(f as i32, holder);
+        // Only real shares: the households' row also holds the shares sold short.
+        let held = i64::from(self.world.get::<ShareTable>().held(f as i32, holder))
+            - self
+                .world
+                .get::<super::securities::ShortTable>()
+                .total_held(false, f as i32);
         let groups = self.world.get::<GroupTable>();
         if groups.blocks_new_business(group as i32) {
             return;
@@ -661,7 +666,7 @@ impl Run<'_> {
             return;
         }
         let price = share_price(self.world, self.r, f);
-        let count = i64::from(held).min(spare / 2 / price) as i32;
+        let count = held.min(spare / 2 / price) as i32;
         if count <= 0 {
             return;
         }

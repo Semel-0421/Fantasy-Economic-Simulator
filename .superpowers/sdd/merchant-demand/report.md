@@ -498,3 +498,102 @@ difference to run 1 is the Q2 fix. Seen in the run-3 lines:
 Question: shall I merge `claude/plan4a-impl` into this branch and add the field in `seed.rs`?
 
 END OF CLOUD RUN 3
+
+## Cloud run 4
+
+Order 4 of the lead. Base c640df0e. Merge commit 0e0330c (`origin/claude/plan4a-impl` at 64f948b9, no conflict),
+code commit 9c5907a.
+
+### 1. Merge and the seed purchase
+- `agents/production/seed.rs::with_job` builds a `ProductionJob` over one facility's lines to run `buy_seed`. It now
+  gets `facility_lack: &mut LackBook::default()`, a book of its own that is dropped with the job.
+- Why: `buy_seed` -> `buy_seed_line` -> `owned_inputs` / `buy_input` never reaches `note_lacks` (only
+  `bid_for_inputs` and `bid_from_plan` call it, in the weekly run), so a seed purchase records no lack; and with a
+  book of its own it cannot count a unit against the week's book either. The week's book lives in
+  `ProductionSystem`'s `Week` and is moved out at `FacilityDemand::publish`; nothing outside the weekly job can reach
+  it.
+- Where the two changes meet: the same shelf, at different times in the turn. Order of the systems
+  (`agents/module.rs`): Merchants (97) -> Production (98, publishes the demand) -> ... -> Subsidies (119) ->
+  Investment (121) -> state projects; all three call `buy_seed`. So merchants read the demand production published
+  the turn before, and a seed purchase made after that publish takes units `LackBook::claim` had counted for a
+  weekly buyer. Effect: for that one week the published lack of the cell is too small by at most the seed units
+  bought there (one run's seed at level one); the next weekly job sees the smaller shelf and records the full lack.
+  The same one-week staleness already holds for every other buyer after production (households). Smaller, never
+  larger; left as it is, no state added.
+- A standing founded facility's seed line is an ordinary input line in the weekly job and records a lack like any
+  other; that is wanted (merchants bring its seed good).
+
+### 2. Pledged lots (read-only; nothing changed)
+Code path:
+1. `credit::secured::finance_consignments` (weekly): every NPC merchant with a working-cash shortfall
+   (`cash_short_consignors`) tenders "its own available domestic lots" (`finance_candidates`), whatever they were
+   brought for; `finance_lot` -> `draw_bill` pledges the units (`MarketStore::pledge`) for a bill due in
+   `credit.bill_weeks` (8).
+2. Pledged units are off sale: `buyable_units` leaves them out, so a facility cannot buy them and its lack rightly
+   stays open.
+3. `service_bills` (weekly): at the due date a recourse bill takes what the borrower's cash holds (`pay_bill`);
+   while a balance is left, `settle_collateral` sells the pledge **only to a dealer's bid** (`dealer_bid`); then
+   `miss_payment`. `close_bill` (the only caller of `release_pledge`) runs when the balance is 0, or, without
+   recourse only, when the pledge is gone. There is no rollover and no new bill: a mature recourse bill with a
+   balance simply stays, with its pledge.
+4. So in a market without a dealer, a pledge is released only when the borrower has the coins.
+
+Numbers (probe line of the bills on cell 849, c1 Mid grain; run 3 and run 4 are identical):
+
+| bill | borrower | lender | face | pledged units | first seen | due | end |
+|---|---|---|---|---|---|---|---|
+| 17 | Merchant 26 | Group 91 | 54 | 71 | t18 | t25 | balance 18 at t33, closed t34 (9 weeks late) |
+| 18 | Merchant 123 | Group 91 | 6 | 5 | t19 | t26 | open at t86, balance 6 |
+| 19 | Merchant 123 | Group 91 | 4 | 5 | t20 | t27 | open at t86, balance 4 |
+| 20 | Merchant 123 | Group 91 | 6 | 38 | t21 | t28 | open at t86, balance 6 |
+| 21 | Merchant 123 | Group 91 | 4 | 25 | t22 | t29 | open at t86, balance 4 |
+| 26 | Merchant 2 | Group 91, then 92 | 50 | 7 | t34 | t41 | closed t46 |
+| 34 | Merchant 26 | Group 91 | 4 | 1 | t45 | t52 | closed t53 |
+
+- Merchant 123: cash 0 from t23 to t86. Its 73 units are held for 20 coins of debt, 57 to 60 weeks past due at t86;
+  at the shelf price (10 at t26, 61 at t86) they are worth 730 to 4,453 coins, and the facilities beside them had
+  an open lack in 60 of the 61 weeks with caps up to 61. One sale of two units at the end would pay all four bills.
+- At t26 the pledged 144 of 150 units are bills 17-21 (71 + 73).
+- The lots are merchants' own-title lots on a shelf without a dealer. Before the fix that shelf held 0 units in
+  every probed week (section 1 of this report), so they are lots consigned for the facilities' lack; the probe does
+  not record a lot's purpose, so this is inferred, not read from the lot.
+
+**Question for the lead.** A lot consigned for a facility's lack can be pledged by its carrier the week it runs
+short of cash, and in a market without a dealer it then stays off sale until the carrier has coins, which it cannot
+earn from that lot. Here: 73 units, 20 coins, the whole run. The secured-bill rules were not touched. Possible
+directions, none chosen: (a) a pledged unit stays buyable by a facility and the sale pays the bill first
+(`fill_pledged` already does this for a collateral order); (b) units consigned for a lack are not finance
+candidates; (c) `settle_collateral` may sell a mature bill's pledge to a facility with a lack, not only to a dealer.
+
+### 3. Gates
+```
+cargo fmt --all --check                                                    clean
+cargo clippy --workspace --all-features --all-targets -- -D warnings      clean (exit 0)
+cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/merchant/) | test(/production/) | test(/input_reach/) | test(/wholesale/) | test(/consign/) | test(/markets::/) | test(/requests/) | test(/facility/) | test(/input_/) | test(/dealer/) | test(/lack::/) | test(/seed/)'
+     Summary [  52.108s] 493 tests run: 493 passed, 1405 skipped
+```
+Full default suite, replay, golden, long runs: not run. No fixture re-recorded. The known red
+`fes-data/tests/config.rs` of the base was left.
+
+### 4. Probe, fourth column (data/free seed 1, t26-86; probe deleted again)
+`1 test run: 1 passed`. Run 4 gave the same lines as run 3 in every probed week: the merged base changes nothing
+on this seed and cell.
+
+| turn | c1 price: run 4 / 3 / 2 / 1 | c1 shelf (of it pledged): run 4 / 3 / 2 / 1 | run 4 lacks (units, cap) | c2 price / shelf, run 4 |
+|---|---|---|---|---|
+| 26 | 10 / 10 / 15 / 16 | 150 (144) / 150 (144) / 228 (205) / 110 (105) | (20, 11), (17, 8) | 3 / 1,819 |
+| 36 | 16 / 16 / 17 / 11 | 90 (80) / 90 (80) / 227 (205) / 105 (105) | (13, 15), (29, 12), (24, 8) | 3 / 2,188 |
+| 46 | 17 / 17 / 33 / 16 | 81 (74) / 81 (74) / 227 (205) / 105 (105) | (11, 16), (25, 16), (25, 8) | 3 / 2,297 |
+| 56 | 42 / 42 / 39 / 18 | 76 (73) / 76 (73) / 164 (0) / 9 | (5, 37), (21, 17), (24, 8) | 3 / 2,333 |
+| 66 | 31 / 31 / 43 / 22 | 90 (73) / 90 (73) / 16 (0) / 24 | (20, 26), (8, 8) | 3 / 2,374 |
+| 76 | 54 / 54 / 46 / 25 | 73 (73) / 73 (73) / 16 (0) / 5 | (15, 54), (3, 41), (22, 4) | 3 / 2,226 |
+| 86 | 61 / 61 / 51 / 43 | 73 (73) / 73 (73) / 59 (0) / 1 | (12, 61), (16, 42), (25, 8) | 3 / 2,188 |
+
+| over t26-86 | run 4 | run 3 | run 2 | run 1 |
+|---|---|---|---|---|
+| weeks with a lack | 60 | 60 | 54 | 59 |
+| of them, price above every cap | 34 | 34 | 36 | 22 |
+| weeks facilities bought from the shelf / units | 18 / 468 | 18 / 468 | 12 / 419 | 25 / 657 |
+| output-change weeks: flour / malt / porridge | 16 / 5 / 10 | 16 / 5 / 10 | 13 / 4 / 12 | 23 / 5 / 11 |
+
+END OF CLOUD RUN 4

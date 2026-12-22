@@ -260,3 +260,5 @@ This section, the agent rules and `AGENTS.md` first said the opposite (Codex the
 | M3 | after C4 | every package above joined | — |
 
 Two packages that touch a shared file of section 6 do not run at the same time. Pushes, joins, benches and long runs still need the user's yes each time.
+
+**Era change** **[User 12-22]**. The era is fixed when the data is loaded (`load_at_era`, default 1); nothing moves a running game to the next era. In era 1, 12 of the 17 necessities have no aid line in their recipe, so aid mandates and aid subsidies reach only the other five until era 2. Research on era change during play is done on top of the joined M3 work, not before it; it is no package of Plan 4.

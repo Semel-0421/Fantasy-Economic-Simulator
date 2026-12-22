@@ -353,3 +353,110 @@ By the user's order (2026-12-22, via the lead): Claude-only work moves to cloud 
   - the nextest command above.
 
 HANDED OVER
+
+## Cloud run 1
+
+Cloud session, branch `claude/seed-founding` from head `0b78497c`. Toolchain 1.99.1 (the pinned one),
+cargo-nextest 0.9.154, 4 cores, every command from `engine/`.
+
+### 1. fmt and clippy
+- `cargo fmt --all --check`: OK on `0b78497c`.
+- `cargo clippy --workspace --all-features --all-targets -- -D warnings`: 9 errors on `0b78497c`,
+  all in this change: 7 `excessive_nesting` (`investment.rs` `seed_costs` twice,
+  `production/job/seed.rs` `buy_seed` three times, `start/history/effects.rs` `boom_sites`,
+  `state_projects.rs` `site_on_land`), 1 `too_many_lines` (`production/seed.rs` `with_job`,
+  90/80), 1 `unnecessary_lazy_evaluations` (`investment/seed_tests.rs`).
+- Fixed in `86554805` without a change of behaviour: `seed_costs` split into `new_seed_costs`,
+  `use_seed_costs` and `seed_quote`; `buy_seed` hands each line to `buy_seed_line`; the boom's
+  quotes are a `map_while`; `with_job` takes its parameters from `seed_params`.
+- After the fix both commands pass with no output.
+
+### 2. Tests
+- Seed tests, with the one-year test:
+  `cargo nextest run -p fes-sim --lib --all-features -E 'test(/seed_tests::|production::seed::tests::|construction_tests::|investment::cap_tests::/)' --no-fail-fast`
+  `Summary [  12.133s] 29 tests run: 29 passed, 599 skipped`
+  `agents::production::seed::tests::free_seed1_year_leaves_no_new_farm_without_seed` passed
+  (about 11 s here).
+- Default suite on `86554805`:
+  `cargo nextest run --workspace --all-features --no-fail-fast`
+  `Summary [ 416.866s] 1871 tests run: 1871 passed (5 slow), 112 skipped`
+  It was started before the lead's correction (no full suite before the review passes) arrived
+  and was left to finish, as the correction says. It was not run again: the commit after it
+  (`febf171a`) had only the focused run under Cloud run 2.
+- Failures caused by the change and a technical error: none.
+- Recorded values that change because the rules changed: none failed. The default profile leaves
+  out the recorded step files, the recorded start and the fes-golden runner checks (see
+  `engine/.config/nextest.toml`), so the fixtures the earlier reports expect to differ were not
+  compared. Nothing was re-recorded.
+- Failing already on base `49ee4eed`: none to list (nothing failed, so the base was not run).
+
+### 3. Tests the report listed as missing (Rework 2, point 5), in `febf171a`
+- End to end `invest()`: `invest_founds_the_seeded_farm_or_falls_back` (cash for exactly the farm
+  and its seed: founded and seeded, group left with its start cash; one coin short: no farm; no
+  seed on sale: no type with seed) and `invest_raises_the_seed_in_bonds` (500 coins short: raised
+  in bonds from another group of the nation, farm seeded). Coins and goods conserved in each.
+  **Not reached through `invest()`:** the drop by the quote alone. With no seed on the nearest
+  cell `wanted()` already drops the farm, so the quote's `None` only decides when the shelf holds
+  seed the farm may not buy; `weighing_prices_a_farms_seed_and_drops_it_without_seed` covers that
+  step at `weigh_new_facilities`.
+- Haul above 0: `seed_over_a_road_pays_the_road_and_carries_it_in_its_cost` (quote = units ×
+  (price + road); seller paid the price; the lot's book and group cost hold the road; no separate
+  tax cost; the households get exactly the road's charge more than in the same founding without a
+  road). The company-tax books of a taxpaying group are not asserted beyond `basis.tax == None`.
+- Subsidy money test: `a_subsidised_site_needs_the_money_for_its_seed_to_the_coin` (excess equal
+  to cost + plot + seed: the site; one coin less: not that site).
+- Player path: `a_players_farm_buys_the_seed_the_player_put_on_sale` (`RepurposeFacility`,
+  `ConsignGoods`, `MoveFacilityCash`, one `step()`: no seed with the change of use; the farm's
+  week buys the player's lot and holds seed).
+
+### 4. Fullscale quote count
+Not measured: the lead's correction drops it until the join. No counter was added.
+
+### 5. Commits
+- `86554805` clippy.
+- `febf171a` the missing tests (and the Cloud run 2 changes, which touch the same files).
+
+END OF CLOUD RUN 1
+
+## Cloud run 2
+
+The lead's order 2 (local re-review of `0b78497c`). Commit `febf171a`.
+
+### Blocker: change of use on negative cash with a seed quote of 0 — holds; fixed
+- Checked: `production/seed.rs` `buy_seed` returned `None` whenever `cash[f] < quote`; with a
+  cash of -100 and a quote of 0 that is true, and `repurpose`'s `debug_assert_eq!` fails.
+- Fix at the root: the cash check applies only when `quote > 0`. Rework 2's guards in
+  `seed_costs` and `seed_still_quoted` (`quote > 0` on a negative cash is out) stay as they are.
+- The zero-quote path: `job.buy_seed` sets the store caps first, then takes the facility's own
+  lots off the shelf into the store; with the seed already held it buys nothing. Both tested.
+- Tests (red first: with the fix removed both fail on `left: None, right: Some(0)` at the
+  `debug_assert_eq!` in `repurpose`):
+  - `negative_cash_with_seed_held_converts_and_keeps_its_seed`;
+  - `negative_cash_with_own_lots_on_the_shelf_converts_and_stores_them`.
+  Each goes through `seed_costs` (weighed at `Some(0)`), `seed_still_quoted` and `repurpose`, and
+  ends with exactly one run of seed in the store, a store cap that holds it, cash still -100, the
+  other seller's lots untouched, coins and goods conserved.
+
+### Low findings
+- `Opener::site` (`subsidies.rs`): holds. Now `&self`; the `nation_nodes.clone()` is gone.
+- `Planner::site` and `site_on_land` (`state_projects.rs`): hold. Now `&self`. There was no
+  `nation_nodes.clone()` in that file (`state_projects.rs:129` already returns a slice).
+- `boom` (`effects.rs`): holds. A type's `boom_sites` is computed at most once, when first asked,
+  and reused for each poorer investor. Same order, same result, no draw.
+- Several seed lines of one base good: holds. `seed_cost` now keeps the own lots an earlier line
+  took and takes them off the next line's own units. Test
+  `two_seed_lines_of_one_good_count_own_lots_once` (a recipe with the seed line twice; red first:
+  `left: Some(0), right: Some(120)`). Only the quote is tested; no shipped recipe has two seed
+  lines, and the purchase with such a recipe was not run.
+
+### Commands and output
+- `cargo fmt --all --check`: OK.
+- `cargo clippy --workspace --all-features --all-targets -- -D warnings`: OK (two findings in the
+  new code fixed before the commit: a type alias `BoomSites`, a `clone` on a `Copy` line).
+- Seed tests, the one-year test and the neighbouring tests of the files touched:
+  `cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/seed_tests::|production::seed::tests::|construction_tests::|agents::investment::|agents::production::|agents::input_store|agents::start::history|agents::state_projects|agents::subsidies|stats::facility_basis/) | (binary_id(=fes-sim::integration) & test(/^(history_events|prehistory|input_store|systems_finance_b|systems_finance_c|terrain|player_commands)::/))'`
+  `Summary [  54.729s] 190 tests run: 190 passed, 1696 skipped`
+- Not run on `febf171a`: the full default suite (waits for the lead's word), the long gate,
+  fullscale.
+
+END OF CLOUD RUN 2

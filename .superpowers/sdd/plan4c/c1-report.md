@@ -408,3 +408,95 @@ this report, the pushed branch and the user. A draft pull request, number 23 aga
 Commit: `d44228f` (fixture), pushed to `origin claude/plan4c-c1`; this report follows in its own commit.
 
 END OF CLOUD RUN 3
+
+## Cloud run 4
+
+Order 4 of the lead (third review, `agy3-review.md`), on head `84f805ab`. Each finding was checked
+against the code first; all hold.
+
+**Blocker (holds).** Reproduced before the fix: after `preview_queued(FoundCompany)` in a year-1
+world the `BankState` differs from the one before.
+
+- Fix of the kind: `agents::banks::sync_group_claims` is the one place that states the invariant
+  (both claim columns have exactly the group table's length) and keeps it. It now calls the new
+  `BankState::fit_claims`, which grows, or drops rows past the table while they hold no claim. A row
+  that holds a claim is never dropped; such a state keeps its length and the custody check refuses
+  it at load.
+- `WorldState::load_section` calls it after `agents.banks` and after `agents.groups`, so the columns
+  are right after the second of the two in either order. This covers the preview's restore loop and
+  the single-section loads of a replay.
+- The full load keeps `restore_claim_columns` (fills empty columns only, once, after all sections),
+  so a version 7 save with a wrong length is still refused, not repaired.
+- The invariant is asserted (`debug_assert!(claims_fit(..))`) at the end of `begin_turn`,
+  `finish_turn`, after the restore in `preview_queued`, and in the load after the custody check.
+- Not chosen: one step after the whole restore. `load_section` has no "last section" for its
+  callers, so every caller would have to remember the step.
+
+Tests, both seen failing before the fix:
+
+1. `credibility_custody::a_previewed_company_leaves_the_claim_columns_alone`: year-1 world, preview
+   of `FoundCompany`, equal `BankState` and equal save bytes before and after, steps into year 2
+   until a claim exists, save, load, equal hash.
+2. `credibility_custody::claim_columns_fit_the_group_table_after_any_section_restore`: every pair of
+   states (group table plain or one longer, claim or no claim; 4 x 4) in both orders of the two
+   sections; the restored bank must equal the source's, columns at the table's length. It is
+   exhaustive over these cases, not random.
+
+Other preview commands: `FoundCompany` is the only player command that adds a group (searched
+`src/commands`; the `add_wholesaler` in `trade/resale.rs` is in its test module). None removes one,
+rows of the group table are never removed. So no further command is covered by test 1; test 2 does
+not depend on the command.
+
+**Medium (holds).** The section loop of `claim_columns_follow_the_group_table_from_turn_0` is
+removed; test 2 replaces it and fails without either hook:
+
+| Changed | Tests that failed (of 112 `credibility_` tests) |
+|---|---|
+| no `agents.groups` hook | `a_previewed_company_..`, `claim_columns_fit_..` |
+| no `agents.banks` hook | `claim_columns_fit_..` |
+| `fit_claims` never shrinks | `a_previewed_company_..`, `claim_columns_fit_..` |
+
+**Low, taken.**
+
+- `Coinage::read` refuses a version 4 section whose hoards are all 0 (tested in
+  `hoarded_coins_are_saved_only_when_held_and_checked_at_load`).
+- Version 7 `banks` section with non-empty claims that are all 0: refusal now tested
+  (`claims_are_saved_and_loaded`).
+- Doc comments: `state_debt_limit` names the path target; the stray line in
+  `examples/coinage_report.rs` is back on `debt_ratio`.
+- The save and load round trip over the turn of the year is partly covered by test 1 (save in year 2
+  with a claim), not at the week 51 / 52 boundary itself.
+
+**Low, left (for the lead).**
+
+- `coinage_report::debt_ratio` does not clamp to 1000 (the simulation's does); report output only.
+- No test yet for: a save exactly at the week 51 / turn 52 boundary; `bond_evidence` reconciliation at
+  `Scope::World`, for `Period::Year`, and in a quarter with set-off and player deposits together;
+  partial set-off with the interest split left on the loan, and merchant cargo not seized on a full
+  set-off.
+
+Commands (final tree):
+
+- `cargo fmt --all --check`: clean.
+- `cargo clippy --workspace --all-features --all-targets -- -D warnings`: clean.
+- The package filter of cloud runs 2 and 3 (same command):
+  → `Summary [ 153.536s] 739 tests run: 739 passed, 1202 skipped`
+- Extra, before a last clean-up of test 2 that changed no check:
+  `cargo nextest run -p fes-sim --all-features --no-fail-fast -E "test(/preview|player_commands|money_commands|metals_lots/)"`
+  → `Summary [  20.413s] 81 tests run: 81 passed, 1860 skipped`
+
+Failures: none in any of the three lists.
+
+CI of pull request 23, not in the report before: the `engine` check is red on `d1cba20` and
+`6696f08` from four C# parity tests in `fes-data/tests/config.rs` (`effective_values_match_csharp`,
+`fields_match_csharp`, `hash_matches_csharp`, `missing_key_takes_default`). The same four fail on the
+base `claude/plan4a-impl` (`64f948b9`), and `nextest.toml` lists them as known-red; CI uses
+`cargo test`, which does not read that filter and stops there. Said once on the pull request; no
+change made.
+
+Not run: the full default suite (waits for the lead's word), the long gate, 10- or 30-year runs,
+benches.
+
+Commit: `6b48013d`, pushed to `origin claude/plan4c-c1`; this report follows in its own commit.
+
+END OF CLOUD RUN 4

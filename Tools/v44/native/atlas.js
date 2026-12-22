@@ -218,7 +218,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     }
     const edges=new Set(atlas.routes.map(r=>r.from+':'+r.to))
     const chosen=new Set(legs.map(l=>l.from+':'+l.to))
-    const ports=new Set(atlas.routes.filter(r=>r.terrain===3).flatMap(r=>[r.from,r.to]))
+    const ports=new Set([...atlas.routes.filter(r=>r.terrain===3).flatMap(r=>[r.from,r.to]),...(geography?.nodes??[]).filter(n=>n.port).map(n=>n.id)])
     const lines=[],highlight=[]
     for(const r of atlas.routes){
       if(!points.has(r.from)||!points.has(r.to))continue

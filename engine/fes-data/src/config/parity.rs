@@ -98,6 +98,16 @@ fn part1(c: &SimulationConfig, m: &mut Fields) {
     put(m, "VillageWageAwayShare", fx_str(c.village_wage_away_share));
 }
 
+/// The owner habits and aid policy keys (DEC-150), in declaration order.
+fn aid_fields(c: &SimulationConfig, m: &mut Fields) {
+    put(m, "AidHabitCalculating", fx_str(c.aid_habit_calculating));
+    put(m, "AidHabitCustomary", fx_str(c.aid_habit_customary));
+    put(m, "AidHabitFrugal", fx_str(c.aid_habit_frugal));
+    put(m, "AidSubsidyShare", fx_str(c.aid_subsidy_share));
+    put(m, "AidPolicyYears", json!(c.aid_policy_years));
+    put(m, "AidMandatePrice", fx_str(c.aid_mandate_price));
+}
+
 fn part2(c: &SimulationConfig, m: &mut Fields) {
     put(m, "MigrationMaxShare", fx_str(c.migration_max_share));
     put(
@@ -114,6 +124,7 @@ fn part2(c: &SimulationConfig, m: &mut Fields) {
         fx_str(c.facility_unaided_output),
     );
     put(m, "FacilityAidedGradeUp", fx_str(c.facility_aided_grade_up));
+    aid_fields(c, m);
     put(
         m,
         "InvestmentPaybackYears",

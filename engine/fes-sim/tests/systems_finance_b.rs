@@ -735,3 +735,231 @@ fn a_rich_group_on_pack_animals_orders_a_cart_once() {
         .unwrap();
     assert_eq!(orders(&sim).len(), before + 1, "one order at a time");
 }
+
+// ---- aid policies (aid redesign 5.3, DEC-150) ----
+
+/// The sample world at the first new year with every price at its anchor, nation 0 rich, and no
+/// product subsidy unless `lines` allow one.
+fn aid_ready(lines: &[&str]) -> Simulation {
+    let mut lines = lines.to_vec();
+    if !lines
+        .iter()
+        .any(|l| l.starts_with("state.subsidy_max_per_nation"))
+    {
+        lines.push("state.subsidy_max_per_nation,0");
+    }
+    let mut sim = build_sample(&lines);
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<fes_sim::SimClock>().turn = WEEKS_PER_YEAR;
+    let markets = world.get_mut::<fes_sim::economy::MarketStore>();
+    for c in 0..markets.cell_count() {
+        markets.price[c] = markets.good_base_price[markets.cell_good[c] as usize];
+    }
+    world.get_mut::<BankState>().reserve[0] += 10_000_000;
+    sim
+}
+
+/// Nation 0's capital market.
+fn capital(sim: &Simulation) -> usize {
+    let nodes = sim.context().services.get::<NodeTable>();
+    let banks = sim.context().services.get::<NodeBanks>();
+    nodes.core[banks.nation_node(nodes, 0) as usize] as usize
+}
+
+/// The first `n` necessities (base goods) with a mid-grade cell at nation 0's capital.
+fn necessities(sim: &Simulation, n: usize) -> Vec<i32> {
+    use fes_core::{GoodId, QualityGrade};
+    let db = &sim.context().services.database;
+    let markets = sim.world().get::<fes_sim::economy::MarketStore>();
+    let capital = capital(sim);
+    let found: Vec<i32> = (0..db.base_good_count() as i32)
+        .filter(|&base| {
+            let good = GoodId::from(base, QualityGrade::Mid);
+            db.good(good).traits.is_necessity && markets.carries(capital, good.0)
+        })
+        .take(n)
+        .collect();
+    assert_eq!(found.len(), n, "necessities at the capital");
+    found
+}
+
+/// Sets the capital's mid-grade price of `base` to `permille` of its anchor, the anchor set to
+/// 1,000 so that the ratio is exact.
+fn price_at(sim: &mut Simulation, base: i32, permille: i32) {
+    let good = fes_core::GoodId::from(base, fes_core::QualityGrade::Mid).0;
+    let capital = capital(sim);
+    let markets = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::economy::MarketStore>();
+    let cell = markets.try_find_cell(capital, good).expect("cell");
+    markets.good_base_price[good as usize] = 1_000;
+    markets.price[cell] = permille;
+}
+
+/// Last week's runs and aided runs of nation 0's `base`.
+fn ran(sim: &mut Simulation, base: i32, runs: i32, aided: i32) {
+    let bases = sim.context().services.database.base_good_count();
+    let floats = sim.world().get::<DevelopmentState>().subsidy_left.len();
+    let development = sim.context_mut().world.get_mut::<DevelopmentState>();
+    development.aid_runs.resize(floats * bases, 0);
+    development.aid_aided.resize(floats * bases, 0);
+    development.aid_runs[base as usize] = runs;
+    development.aid_aided[base as usize] = aided;
+}
+
+/// Nation 0's aid policies as (kind, good, end year), and its aid events as (kind, good).
+type Reviewed = (Vec<(u8, i32, i32)>, Vec<(u8, i32)>);
+
+/// Runs the yearly review.
+fn review(sim: &mut Simulation) -> Reviewed {
+    use fes_sim::agents::subsidies::AidPolicyEnacted;
+    SubsidySystem::default().execute(sim.context_mut()).unwrap();
+    sim.context_mut().dispatch_events().unwrap();
+    let nodes = sim.context().services.get::<NodeTable>();
+    let node = sim
+        .context()
+        .services
+        .get::<NodeBanks>()
+        .nation_node(nodes, 0);
+    let events = of::<AidPolicyEnacted>(sim.context().events.turn_log())
+        .into_iter()
+        .filter(|e| e.nation == node)
+        .inspect(|e| assert_eq!(e.turn, WEEKS_PER_YEAR))
+        .map(|e| (e.kind, e.good))
+        .collect();
+    let policies = sim.world().get::<DevelopmentState>().aid_policies.iter();
+    let policies = policies
+        .filter(|p| p.nation == 0)
+        .map(|p| (p.kind, p.good, p.end_year))
+        .collect();
+    (policies, events)
+}
+
+#[test]
+fn a_dear_necessity_gets_a_mandate() {
+    use fes_sim::agents::development::AID_MANDATE;
+    let mut sim = aid_ready(&[]);
+    let good = necessities(&sim, 1)[0];
+    price_at(&mut sim, good, 1300);
+    let (policies, events) = review(&mut sim);
+    assert_eq!(policies, [(AID_MANDATE, good, 1 + 3)]);
+    assert_eq!(events, [(AID_MANDATE, good)]);
+}
+
+#[test]
+fn a_necessity_at_1_1_gets_none() {
+    let mut sim = aid_ready(&[]);
+    let good = necessities(&sim, 1)[0];
+    price_at(&mut sim, good, 1100);
+    assert_eq!(review(&mut sim), (vec![], vec![]));
+}
+
+#[test]
+fn one_new_mandate_a_year() {
+    use fes_sim::agents::development::AID_MANDATE;
+    let mut sim = aid_ready(&[]);
+    let goods = necessities(&sim, 3);
+    price_at(&mut sim, goods[0], 1300);
+    price_at(&mut sim, goods[1], 1400);
+    price_at(&mut sim, goods[2], 1400);
+    // The dearest; of two as dear, the lower index.
+    let (policies, _) = review(&mut sim);
+    assert_eq!(policies, [(AID_MANDATE, goods[1], 4)]);
+}
+
+#[test]
+fn spare_money_subsidises_the_least_aided_necessity() {
+    use fes_sim::agents::development::AID_SUBSIDY;
+    let setup = |sim: &mut Simulation| {
+        let goods = necessities(sim, 3);
+        ran(sim, goods[0], 4, 3);
+        ran(sim, goods[1], 2, 1);
+        ran(sim, goods[2], 4, 2);
+        goods
+    };
+    // Half aided twice: the lower index; three quarters is passed over.
+    let mut sim = aid_ready(&[]);
+    let goods = setup(&mut sim);
+    let (policies, events) = review(&mut sim);
+    assert_eq!(policies, [(AID_SUBSIDY, goods[1], 4)]);
+    assert_eq!(events, [(AID_SUBSIDY, goods[1])]);
+
+    let mut poor = aid_ready(&[]);
+    setup(&mut poor);
+    poor.context_mut().world.get_mut::<BankState>().reserve[0] = 0;
+    assert_eq!(review(&mut poor).0, []);
+}
+
+#[test]
+fn a_product_subsidy_this_year_means_no_aid_subsidy() {
+    let mut sim = aid_ready(&["state.subsidy_max_per_nation,1"]);
+    let goods = necessities(&sim, 1);
+    ran(&mut sim, goods[0], 2, 0);
+    // Every good of nation 0 twice its anchor: a product subsidy is enacted for one of them.
+    let nodes = sim.world().get::<PurseState>().nation_nodes[0].clone();
+    let markets = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::economy::MarketStore>();
+    for node in nodes {
+        for good in 0..markets.good_base_price.len() as i32 {
+            if let Some(cell) = markets.try_find_cell(node as usize, good) {
+                markets.price[cell] = markets.good_base_price[good as usize] * 2;
+            }
+        }
+    }
+    let (policies, _) = review(&mut sim);
+    let subsidies = sim.world().get::<DevelopmentState>().subsidies.iter();
+    assert!(subsidies.filter(|p| p.nation == 0).count() == 1);
+    assert!(policies
+        .iter()
+        .all(|&(kind, _, _)| kind != fes_sim::agents::development::AID_SUBSIDY));
+}
+
+#[test]
+fn expired_aid_policies_are_dropped() {
+    use fes_sim::agents::development::{AidPolicy, AID_MANDATE};
+    let mut sim = aid_ready(&[]);
+    let goods = necessities(&sim, 2);
+    let policies = &mut sim
+        .context_mut()
+        .world
+        .get_mut::<DevelopmentState>()
+        .aid_policies;
+    for (good, end_year) in [(goods[0], 1), (goods[1], 2)] {
+        policies.push(AidPolicy {
+            kind: AID_MANDATE,
+            nation: 0,
+            good,
+            end_year,
+        });
+    }
+    assert_eq!(review(&mut sim).0, [(AID_MANDATE, goods[1], 2)]);
+}
+
+#[test]
+fn a_good_with_a_live_policy_of_that_kind_is_skipped() {
+    use fes_sim::agents::development::{AidPolicy, AID_MANDATE, AID_SUBSIDY};
+    let mut sim = aid_ready(&[]);
+    let goods = necessities(&sim, 2);
+    price_at(&mut sim, goods[0], 1400);
+    price_at(&mut sim, goods[1], 1300);
+    ran(&mut sim, goods[0], 2, 0);
+    ran(&mut sim, goods[1], 2, 1);
+    let policies = &mut sim
+        .context_mut()
+        .world
+        .get_mut::<DevelopmentState>()
+        .aid_policies;
+    for kind in [AID_MANDATE, AID_SUBSIDY] {
+        policies.push(AidPolicy {
+            kind,
+            nation: 0,
+            good: goods[0],
+            end_year: 9,
+        });
+    }
+    let (_, events) = review(&mut sim);
+    assert_eq!(events, [(AID_MANDATE, goods[1]), (AID_SUBSIDY, goods[1])]);
+}

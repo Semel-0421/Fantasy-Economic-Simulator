@@ -135,3 +135,59 @@ fn unknown_start_node_is_rejected_with_the_c_message() {
         "player.start_node 'nowhere' is not on the map."
     );
 }
+
+/// 1,000 private enterprises with their habits drawn from `seed`.
+fn drawn_habits(seed: u64) -> Vec<u8> {
+    use fes_sim::agents::groups::KIND_PRIVATE_ENTERPRISE;
+    let config = fes_data::SimulationConfig::defaults();
+    let mut groups = fes_sim::agents::GroupTable::default();
+    for node in 0..1_000 {
+        groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false);
+    }
+    groups.draw_habits(seed, &config);
+    groups.aid_habit
+}
+
+#[test]
+fn habits_follow_the_configured_shares() {
+    use fes_sim::agents::groups::{HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_FRUGAL};
+    // The default world's seed. The draw is unbiased (502, 298 and 200 permille over 100,000
+    // groups), but one seed's 1,000 may stray past 30 permille by chance.
+    let habits = drawn_habits(1);
+    for (habit, permille) in [
+        (HABIT_CALCULATING, 500),
+        (HABIT_CUSTOMARY, 300),
+        (HABIT_FRUGAL, 200),
+    ] {
+        let share = habits.iter().filter(|&&h| h == habit).count() as i64;
+        assert!((share - permille).abs() <= 30, "habit {habit}: {share}‰");
+    }
+}
+
+#[test]
+fn the_same_seed_gives_the_same_habits() {
+    assert_eq!(drawn_habits(11), drawn_habits(11));
+    assert_ne!(drawn_habits(11), drawn_habits(12));
+}
+
+#[test]
+fn state_groups_and_the_player_are_customary() {
+    use fes_sim::agents::groups::{
+        HABIT_CUSTOMARY, KIND_COMPANY, KIND_GUILD, KIND_STATE_ENTERPRISE,
+    };
+    let source = FileDataSource::new(data_dir());
+    let builder = registered(&source, 1);
+    let groups = builder.world.get::<fes_sim::agents::GroupTable>();
+    let mut player = groups.clone();
+    let row = player.add(KIND_COMPANY, 0, -1, 0, true) as usize;
+    assert_eq!(player.aid_habit[row], HABIT_CUSTOMARY);
+    let customary = (0..groups.count())
+        .filter(|&g| matches!(groups.kind[g], KIND_STATE_ENTERPRISE | KIND_GUILD))
+        .inspect(|&g| assert_eq!(groups.aid_habit[g], HABIT_CUSTOMARY, "group {g}"))
+        .count();
+    assert!(customary > 0);
+    assert!(
+        groups.aid_habit.iter().all(|&h| h <= 2),
+        "every habit drawn"
+    );
+}

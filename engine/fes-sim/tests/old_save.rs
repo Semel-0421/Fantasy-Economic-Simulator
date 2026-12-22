@@ -119,3 +119,35 @@ fn a_statistics_section_from_before_the_outside_equity_line_is_refused() {
         Ok(_) => panic!("an older statistics section loaded with the new layout"),
     }
 }
+
+/// A save from before the aid habits (group table version 1) loads with every group customary,
+/// and a year runs (aid redesign, Review Focus 5).
+#[test]
+fn an_old_save_loads_with_customary_groups() {
+    use fes_sim::agents::groups::HABIT_CUSTOMARY;
+    use fes_sim::agents::GroupTable;
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let groups = sim.world().get::<GroupTable>().count();
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let section = sections
+        .iter_mut()
+        .find(|s| s.key == "agents.groups")
+        .expect("the section");
+    assert_eq!(section.version, 2, "the habit column");
+    // Version 1 ends before the habit column: its length and one byte a group.
+    section.version = 1;
+    let cut = section.bytes.len() - 4 - groups;
+    section.bytes.truncate(cut);
+    let mut old = Simulation::load(db, map, &write_save(&header, &sections)).expect("loads");
+    let habits = &old.world().get::<GroupTable>().aid_habit;
+    assert_eq!(habits.len(), groups);
+    assert!(habits.iter().all(|&h| h == HABIT_CUSTOMARY));
+    for _ in 0..52 {
+        old.step().expect("a week runs");
+    }
+}

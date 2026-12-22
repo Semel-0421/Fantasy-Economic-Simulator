@@ -1,6 +1,6 @@
 //! What the states have built and the projects under way (C# `DevelopmentState.cs`,
-//! `agents.development`, version 1).
-use super::columns::{read_col, read_items, write_col, write_items};
+//! `agents.development`; version 2 adds the aid policies and last week's aided runs).
+use super::columns::{read_col, read_items, read_list, write_col, write_items};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
@@ -25,6 +25,21 @@ pub struct SubsidyPolicy {
     pub end_year: i32,
 }
 
+/// `AidPolicy::kind`: every facility of the good buys its aid as a customary owner does.
+pub const AID_MANDATE: u8 = 0;
+/// `AidPolicy::kind`: the state pays `aid.subsidy_share_permille` of the aid's cost.
+pub const AID_SUBSIDY: u8 = 1;
+
+/// A nation's aid policy for the facilities whose first output is `good` (a base good index),
+/// until `end_year` (aid redesign 5.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AidPolicy {
+    pub kind: u8,
+    pub nation: i32,
+    pub good: i32,
+    pub end_year: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DevelopmentState {
     pub land_level: Vec<i32>,
@@ -43,6 +58,11 @@ pub struct DevelopmentState {
     pub subsidy_rate: Vec<i64>,
     /// Per float: what this week's subsidies may still pay. Not saved.
     pub subsidy_left: Vec<i64>,
+    pub aid_policies: Vec<AidPolicy>,
+    /// Indexed float * base goods + base good, for the last production week: the facilities with
+    /// an aid whose first output is that good that ran, and those of them that ran aided.
+    pub aid_runs: Vec<i32>,
+    pub aid_aided: Vec<i32>,
 }
 
 impl DevelopmentState {
@@ -59,6 +79,9 @@ impl DevelopmentState {
             subsidies: Vec::new(),
             subsidy_rate: vec![0; floats * goods],
             subsidy_left: vec![0; floats],
+            aid_policies: Vec::new(),
+            aid_runs: Vec::new(),
+            aid_aided: Vec::new(),
         }
     }
 }
@@ -69,7 +92,7 @@ impl Component for DevelopmentState {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -95,9 +118,18 @@ impl Component for DevelopmentState {
             let _ = w.write_i32(p.def_index);
             let _ = w.write_i32(p.done_turn);
         }
+        let _ = w.write_i32(self.aid_policies.len() as i32);
+        for p in &self.aid_policies {
+            let _ = w.write_u8(p.kind);
+            let _ = w.write_i32(p.nation);
+            let _ = w.write_i32(p.good);
+            let _ = w.write_i32(p.end_year);
+        }
+        write_col(w, &self.aid_runs);
+        write_col(w, &self.aid_aided);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         read_items(r, &mut self.land_level)?;
         read_items(r, &mut self.harbor_level)?;
         read_items(r, &mut self.route_grade)?;
@@ -123,6 +155,25 @@ impl Component for DevelopmentState {
                 def_index: r.read_i32()?,
                 done_turn: r.read_i32()?,
             });
+        }
+        self.aid_policies.clear();
+        self.aid_runs.clear();
+        self.aid_aided.clear();
+        if version < 2 {
+            return Ok(());
+        }
+        for _ in 0..checked_count(r, 13)? {
+            self.aid_policies.push(AidPolicy {
+                kind: r.read_u8()?,
+                nation: r.read_i32()?,
+                good: r.read_i32()?,
+                end_year: r.read_i32()?,
+            });
+        }
+        read_list(r, &mut self.aid_runs)?;
+        read_list(r, &mut self.aid_aided)?;
+        if self.aid_runs.len() != self.aid_aided.len() {
+            return Err(IoError::InvalidLength);
         }
         Ok(())
     }

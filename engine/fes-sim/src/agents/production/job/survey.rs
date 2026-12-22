@@ -7,7 +7,7 @@
 //! itself changes) and tables the job never writes, and cash is compared at the time of applying,
 //! so every facility acts on exactly what the serial job would read. Testing builds compare every
 //! refreshed reading with a fresh one.
-use super::{clamp, Observe, ProductionJob, Spend, FACILITY_SAMPLE_EVERY};
+use super::{clamp, AidChoice, Observe, ProductionJob, Spend, FACILITY_SAMPLE_EVERY};
 use crate::agents::production::lines::AID_LINE;
 use crate::parallel::{ranges, ForkJoin};
 use crate::probe::{Counter, Probe};
@@ -331,16 +331,16 @@ impl ProductionJob<'_> {
             return;
         }
         // `try_aids`.
-        let mut aided = false;
+        let mut aid = None;
         if let Some(line) = plan.lines.iter().find(is_aid) {
             let cell = lines.cell[line.k];
-            if let Some(cost) = line.spend {
-                aided = self.aid_pays(f, plan.output, spend, cost.total());
-            } else if self.may_bid_for_aid(f, line.k, plan.output, spend, line.need) {
-                self.bid_read(cell as usize, line.need, line.bid_available);
+            match self.choose_aid(f, line.k, plan.output, spend, line.spend, line.need) {
+                AidChoice::Buy { grant } => aid = Some(grant),
+                AidChoice::Bid => self.bid_read(cell as usize, line.need, line.bid_available),
+                AidChoice::Skip => {}
             }
         }
-        if let Some(week) = self.week_with_room(f, plan.output, aided) {
+        if let Some(week) = self.week_with_room(f, plan.output, aid) {
             self.make_goods(f, week, in_company_tax, observe, marks);
         }
     }

@@ -308,6 +308,9 @@ const FAILURES: &[(&str, &str)] = &[
     ("market.burst_drop_permille,1000", "market lines must keep floor <= 1 <= heated <= burst <= cap, and a drop below 1."),
     ("specialty.grade_up_permille,1001", "specialty.grade_up_permille must be within 0..1000."),
     ("facility.aided_grade_up_permille,1001", "facility.aided_grade_up_permille must be within 0..1000."),
+    ("aid.habit_frugal_permille,199", "aid.habit_*_permille must sum to 1000."),
+    ("aid.subsidy_share_permille,1001", "aid.subsidy_share_permille must be within 0..1000."),
+    ("aid.policy_years,0", "aid.policy_years must be >= 1."),
     ("merchants.judge_hops,0", "merchants.judge_hops needs 1 to 8."),
     ("merchants.judge_hops,9", "merchants.judge_hops needs 1 to 8."),
     ("credit.bill_weeks,0", "credit weeks must be >= 1."),
@@ -423,4 +426,19 @@ fn aided_grade_up_defaults_to_a_fifth() {
         shipped_config().facility_aided_grade_up,
         fes_core::Fx::from_permille(200)
     );
+}
+
+#[test]
+fn aid_habit_shares_default_to_half_three_tenths_and_a_fifth() {
+    let p = fes_core::Fx::from_permille;
+    for c in [SimulationConfig::defaults(), shipped_config()] {
+        let shares = (
+            c.aid_habit_calculating,
+            c.aid_habit_customary,
+            c.aid_habit_frugal,
+        );
+        assert_eq!(shares, (p(500), p(300), p(200)));
+        assert_eq!((c.aid_subsidy_share, c.aid_policy_years), (p(500), 3));
+        assert_eq!(c.aid_mandate_price, p(1200));
+    }
 }

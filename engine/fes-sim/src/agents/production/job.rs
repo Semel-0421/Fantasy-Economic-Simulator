@@ -98,6 +98,8 @@ pub struct ProductionJob<'a> {
     pub facility_base_wage: &'a [i64],
     pub facility_level: &'a [i32],
     pub facility_efficiency: &'a [i64],
+    /// Each facility's habit, aid subsidy share and aid key this week.
+    pub aid: &'a super::AidWeek,
     pub node_float: &'a [i32],
     pub markets: &'a mut MarketStore,
     pub continent: &'a [i32],
@@ -122,6 +124,9 @@ pub struct ProductionJob<'a> {
     pub bank_reserve: &'a mut [i64],
     pub sovereign: &'a mut SovereignPurses,
     pub subsidy_left: &'a mut [i64],
+    /// `DevelopmentState::aid_runs` and `aid_aided`, counted this week.
+    pub aid_runs: &'a mut [i32],
+    pub aid_aided: &'a mut [i32],
     pub store: &'a mut InputStore,
     pub cargo: &'a mut CargoTable,
     pub warehouse: CargoCapacity,
@@ -147,11 +152,13 @@ fn clamp(value: i64) -> i32 {
     MarketStore::clamp_to_non_negative_int(value)
 }
 
+mod aid;
 mod output;
 mod purchase;
 mod reach;
 pub(crate) mod survey;
 
+use aid::AidChoice;
 use survey::CellMarks;
 
 /// Finished outputs, and whether several output lines share the batch's cost.
@@ -161,6 +168,8 @@ type Batch = (Vec<output::Output>, bool);
 struct WeekPlan {
     output: Fx,
     aided: bool,
+    /// The state's part of the aid's cost (an aid subsidy), paid before the facility buys.
+    grant: i64,
     /// A coin-metal mine's finished outputs, planned before the room check.
     metal: Option<Batch>,
 }
@@ -347,8 +356,8 @@ impl ProductionJob<'_> {
         if spend.total() > self.facility_cash[f] {
             return;
         }
-        let aided = self.try_aids(f, output, spend);
-        let week = self.week_with_room(f, output, aided);
+        let aid = self.try_aids(f, output, spend);
+        let week = self.week_with_room(f, output, aid);
         sampled.stop("production/job/facility_sampled/inputs_aids_room", mark);
         if let Some(week) = week {
             let mark = sampled.timer();
@@ -381,7 +390,8 @@ impl ProductionJob<'_> {
     /// The week's work, or `None` when a full destination must delay it before the recipe uses its
     /// inputs. A mine's batch is known by then: it is planned whole, and only what the crown and
     /// the store leave of it needs room (Plan 4m P1).
-    fn week_with_room(&self, f: usize, output: Fx, aided: bool) -> Option<WeekPlan> {
+    fn week_with_room(&self, f: usize, output: Fx, aid: Option<i64>) -> Option<WeekPlan> {
+        let aided = aid.is_some();
         let metal = self
             .metal_allowance
             .contains_key(&f)
@@ -393,6 +403,7 @@ impl ProductionJob<'_> {
         room.then_some(WeekPlan {
             output,
             aided,
+            grant: aid.unwrap_or(0),
             metal,
         })
     }
@@ -649,62 +660,24 @@ impl ProductionJob<'_> {
         }
     }
 
-    /// Whether the facility buys its aid this week; a short aid is bid for when buying it would
-    /// pay (aid redesign 5.2).
-    fn try_aids(&mut self, f: usize, output: Fx, spend: Spend) -> bool {
-        let Some(k) = self
-            .input_range(f)
-            .find(|&k| self.lines.is_input[k] == AID_LINE)
-        else {
-            return false;
-        };
+    /// Whether the facility buys its aid this week, and the state's part of its cost; a short aid
+    /// may be bid for (aid redesign 5.2 and 5.3).
+    fn try_aids(&mut self, f: usize, output: Fx, spend: Spend) -> Option<i64> {
+        let k = self.aid_line(f)?;
         let need = self.market_need(f, k, output);
         let cost = if need > 0 {
             self.spend_in_reach(f, k, need)
         } else {
             Some(Spend::default())
         };
-        if let Some(cost) = cost {
-            return self.aid_pays(f, output, spend, cost.total());
+        match self.choose_aid(f, k, output, spend, cost, need) {
+            AidChoice::Buy { grant } => Some(grant),
+            AidChoice::Bid => {
+                self.bid(f, self.lines.cell[k] as usize, need);
+                None
+            }
+            AidChoice::Skip => None,
         }
-        if self.may_bid_for_aid(f, k, output, spend, need) {
-            self.bid(f, self.lines.cell[k] as usize, need);
-        }
-        false
-    }
-
-    /// A short aid is bid for when it would pay at its own cell's price; the player's facilities
-    /// keep the earlier limit of an aid worth less than their output.
-    fn may_bid_for_aid(&self, f: usize, k: usize, output: Fx, spend: Spend, need: i64) -> bool {
-        let cell = self.lines.cell[k];
-        if cell < 0 {
-            return false;
-        }
-        let cost = need.saturating_mul(i64::from(self.markets.price[cell as usize]));
-        self.aid_pays(f, output, spend, cost)
-            && (self.facility_owner[f] != OWNER_PLAYER
-                || self.worth(k, output) < self.output_worth(f, output))
-    }
-
-    fn output_worth(&self, f: usize, output: Fx) -> i64 {
-        self.range(f)
-            .filter(|&k| self.lines.is_input[k] == 0 && self.lines.cell[k] >= 0)
-            .map(|k| self.worth(k, output))
-            .sum()
-    }
-
-    /// The aid is bought when what it adds under the inputs' grade cap is worth more than its
-    /// `cost` this week and the cash covers the inputs' `spend` and the aid. The player's
-    /// facilities buy whenever they can.
-    fn aid_pays(&self, f: usize, output: Fx, spend: Spend, cost: i64) -> bool {
-        let affordable = spend
-            .total()
-            .checked_add(cost)
-            .is_some_and(|total| total <= self.facility_cash[f]);
-        let (price, terms) = (&self.markets.price, self.p.aid_terms());
-        affordable
-            && (self.facility_owner[f] == OWNER_PLAYER
-                || self.lines.aid_gain(f, output, price, terms, spend.lowest) > cost)
     }
 
     fn make_goods(
@@ -718,6 +691,10 @@ impl ProductionJob<'_> {
         let mut lowest = QualityGrade::Best;
         let mut cost = ProductionCost::external(0);
         let mut used = [0; 2];
+        self.count_run(f, week.aided);
+        if week.aided {
+            self.pay_aid_grant(f, week.grant, observe);
+        }
         for k in self.range(f) {
             let quantity = self.units(k, week.output);
             let kind = self.lines.is_input[k];

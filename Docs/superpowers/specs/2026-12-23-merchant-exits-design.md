@@ -1,6 +1,6 @@
 # Merchant exits: partnerships and working capital, bankruptcy that completes, loans that end
 
-Status: rework 1 (2026-12-23) after the first independent review (REVISE); waits for the lead's review. Korean copy: `2026-12-23-merchant-exits-design.ko.md`. Answers to each finding: `.superpowers/sdd/merchant-exits/rework-1.md`.
+Status: rework 2 (2026-12-23) after the second independent review (REVISE); waits for the lead's review. Korean copy: `2026-12-23-merchant-exits-design.ko.md`. Answers to each finding: `.superpowers/sdd/merchant-exits/rework-2.md` (second review), `rework-1.md` (first).
 
 Marks: **[User]** decided by the user. **[Lead]** decided by the lead. **[Design]** chosen here because it follows from those decisions, the approved documents or the code. Code paths are under `engine/fes-sim/src/agents/`. "Plan 12-11" is the intermediation and transport plan, "plan 12-06" the merchant algorithm plan, "spec 12-09" the wholesaler design, "4a" the banking design of 2026-12-13.
 
@@ -25,7 +25,10 @@ Measured on data/free, 86 weeks (`.superpowers/sdd/merchant-demand/report.md`, "
 - **[User 12-23]** An employed row trades on its employer's capital. The employer keeps it in working cash and takes a share of the profit above it; the share is a term of their contract. The employer's capital comes back before anything is shared and a loss is carried forward. The capital has a limit, and a row past it is dismissed. The share is a contract field now, with a config default by kind of employer; bargaining is a later stage.
 - **[User 12-23, second decision, passed on by the lead]** Companies are told apart by liability and by the form of the stake. Today's trading companies and carriers are general partnerships. The coins a member puts in are its stake, and the company's profit is paid out by stake. The draw of a member's coins for the company's wages, tax and arrears is unlimited liability: it stays, for the company's debts only, in a stated order, and is booked to the stake. Only the general partnership is built now. This replaces the lead's rule that the employer may not take the row's own capital (review M4).
 - **[User 12-23]** Bankruptcy ends the debts. A merchant loan overdue past a limit causes bankruptcy. Proceeds and assets go to the creditors; what is still unpaid ends as their loss. A recourse bill also ends in bankruptcy; until then recourse stands as today.
+- **[User 12-23, third decision, passed on by the lead]** The surplus levy reaches a member's own capital (5.9). The rate stays for the balancing pass.
 - **[Lead]** The opening sweep stays, and coins left with the row are the company's capital. One function moves coins between group and row. Direct hires are outside Part E. The limit measures loss. Unsold assets do not pass to the owner. Restart is funded by the owning group only.
+- **[Lead]** A call must not raise the payer's part of a later loss. A partner that does not work still draws by stake, but idleness leads to dismissal.
+- **Reach.** Part E has only NPC parties (D5). Parts B and C apply to rows the player owns as well **[Lead]**. Today no code creates such a row: every merchant is spawned as an NPC (`merchants/mod.rs:161-163`).
 
 ## 4. Amendments to approved documents
 
@@ -37,9 +40,9 @@ This is the complete list. Where two older documents differ, the later one holds
 | A2 | Plan 12-11, R3 | "Preserve legacy unsettled-business deferrals." | Only the deferrals in 6.2 remain, each with an end. The rest of R3 (client goods first, only the debtor's own stock is liquidated) stands. | [User 12-23] |
 | A3 | Spec 12-09, section 4 | "Settlement at maturity uses available borrower cash, realised collateral sales, then a residual claim." | The residual claim lasts until bankruptcy and ends there as the holder's loss. Until bankruptcy the text stands. | [User 12-23] |
 | A4 | Spec 12-09, Q3 | "Attribute any deficiency as a remaining claim or non-recourse loss according to the instrument's terms." | The same end as A3 for a recourse bill of a merchant row. Bills of facilities are unchanged. | [User 12-23] |
-| A5 | Plan 12-11, V44 | "Exhaust row then group cash at each payable rank before advancing." and "transfer row funds internally to the employer group before paying its debt" | For an own-account row V44 stands at ranks ① to ⑤. For a company's debts the order is company coins, company capital in the rows, own coins of the unlimited partners (5.4). The last step is booked to the stake; a member without a stake is not called. | [User 12-23] |
-| A6 | Plan 12-11, V44 | ranks "① escrow … ⑤ spin-off claim" | Ranks ⑥ and ⑦ are added for the row's own debts (6.4). | [Lead] M12; [User 12-23] |
-| A7 | Plan 12-11, V52 | "Until company closure or final employer liquidation, wages and taxes remain owed even after forced dismissal. At that event write off their unpaid balances once" and "Neither the leaving row nor the receiver inherits those balances." | Until closure the first sentence stands. A partnership's unpaid debts pass to the leaving partner by its part of the deficit, and at closure all of them pass to the last partner (5.8). They are written off once, at that row's bankruptcy. The receiver still inherits nothing. | [User 12-23]: unlimited liability |
+| A5 | Plan 12-11, V44 and step 1a | "Exhaust row then group cash at each payable rank before advancing."; "transfer row funds internally to the employer group before paying its debt"; "use group cash first, then internal transfers by stable row ID within the payer's tax unit only" | A debt the row itself owes, taken-over debts included, is paid from the row only. For the client claims of V34 and for a debt of the group, the order of V44 (row, then group) stands for an own-account row. A company's debts are paid from company coins, company capital in the rows, unshared coins of the rows, own coins of the unlimited partners (5.4). The last step is booked to the stake; a member without a stake is not called for its own coins. | [User 12-23]; [Lead] M1 |
+| A6 | Plan 12-11, V44 | ranks "① escrow … ⑤ spin-off claim" | Ranks ⑥, ⑦ and ⑧ are added for the row's own debts (6.4). | [Lead] M12, M4; [User 12-23] |
+| A7 | Plan 12-11, V52 | "Until company closure or final employer liquidation, wages and taxes remain owed even after forced dismissal. At that event write off their unpaid balances once"; "Apply V34 to unpaid shipper and consignor balances"; "Neither the leaving row nor the receiver inherits those balances." | Until closure the first sentence stands. A partnership's unpaid debts (wages, client claims, taxes, operating debts) pass to the leaving partner by its part of the deficit, and at closure all of them pass to the last partner (5.8). They are written off once, at that row's bankruptcy. The receiver still inherits nothing. | [User 12-23]: unlimited liability |
 | A8 | Plan 12-11, V52 | "Row debts including P5 loans stay with the row." | Stands until the row's bankruptcy, which ends them, its severance tax included. | [User 12-23] |
 | A9 | Plan 12-06, 4c | "The proceeds go to that loan's own `nation` reserve and reduce the loan balance. … With no loan, the proceeds go to the households of the home node" | Vehicle proceeds are free coins of the bankrupt and follow 6.4. The vehicle is not the loan's collateral (the limit counts cargo only, `bank_npc.rs:473-475`), and V44 is later. | V44; [User 12-23] |
 | A10 | Plan 12-06, 4b and 4c | "the trader float of that cell's node pays" | The local wholesaler pays from its own coins, at the dealer price. | Spec 12-09 replaced the float |
@@ -50,8 +53,22 @@ This is the complete list. Where two older documents differ, the later one holds
 | A15 | Plan 12-11, R7 (V48) | "later shelf-sale receipts are disposal proceeds with zero remaining deductible cost" | The receipts are the estate's. Only a surplus paid to the owner is the owner's disposal proceeds. | [Lead] M9 |
 | A16 | `SYS_BANKING.md:131-132` | "the starting cash comes from the owning group, then those households" | The owning group only (plan 12-11 R2, later). | [Lead] M10 |
 | A17 | `SYS_BANKING.md:138` | "the rest stays where it was" | Stands for a seizure. At bankruptcy the rest goes to the estate. | [Lead] M9 |
+| A18 | Plan 12-11, P5 | "keep each debt and collateral attached to its original legal debtor and security" | Stands for the row's own debts and their collateral. A debt of the company may change its debtor to a leaving partner, who was liable for it already (5.8). | [User 12-23]: unlimited liability |
+| A19 | Plan 12-11, V06 | "When the wage stays unpaid for more than a configured number of weeks, the row is dismissed by force." | Stands, and four causes are added for members: loss limit, stall, idleness, overdue loan or bill (5.8). They count as forced. | [User 12-23]; [Lead] |
+| A20 | Plan 12-11, V04 and step 9; `SYS_STATE_ECONOMY.md:34`; DEC-070; `02_Data_Formats.md:147` | "Exclude these rows from the existing surplus-cash levy above the configured buffer times starting capital"; "exclude the existing levy"; "Wages are 10% a week of cash above starting cash"; "weekly wage share of a group's cash above the buffer" | A member pays the levy on its own capital above the buffer (5.9). Direct hires stay excluded. For own-account rows the base stands. | [User 12-23] |
+| A21 | Plan 12-11, step 1a, quarter order | "④ Execute prior-quarter forced dismissals with V44 and severance. ⑤ Process other exits including dismissals, returns with set-off and V50–V52 closings. ⑥ Process hires, conversions, spin-offs and new companies, then choose quarterly roles." | The order stands. Members settle before all of it, and continuing companies pay out profit between ⑤ and ⑥ (section 8). | [User 12-23] |
+| A22 | Plan 12-11, section 4 | "collect each debtor's unpaid shipper tolls (1b), company tax (6) and annual receivers' severance tax (9) together by oldest accrual turn" | Stands for groups and facilities. The debts of an own-account row are collected right after it acts (section 8). | [Lead] M5 |
+| A23 | `SYS_MERCHANTS.md:28` and `:86`, DEC-011 | "goes bankrupt and is replaced by a new group" | The same row starts again when its group can pay the start, else it is dormant until then (6.6). | [Lead] |
+| A24 | `SYS_MERCHANTS.md:51-52` and `:85`, `02_Data_Formats.md:215`; plan 12-06, 4b; DEC-093 | "goes bankrupt after 5 weeks below zero"; "cash exhausted"; "weeks below zero before bankruptcy"; "After `bankrupt_weeks − 2` negative weeks"; "its weeks below zero plus the route's turns reach merchants.bankrupt_weeks" | The age of the oldest unpaid debt decides, for bankruptcy, for the step down and for the test whether a row would last a trip (6.1). The key keeps its name. | [Lead] M12 |
+| A25 | `SYS_MERCHANTS.md:64`, `SYS_BANKING.md:231` | "a group going bankrupt leaves its loan unpaid"; "a merchant group going bankrupt leaves its loan unpaid" | The loan is paid from its cargo and by 6.4; the rest is written off, and what the estate later earns is recovered. | [User 12-23] |
+| A26 | `SYS_BANKING.md:228-230` | "After the grace period"; "a merchant group's cargo is sold at the nearest market and the rest is written off" | The cargo is sold after the grace period, as today. The rest is written off at bankruptcy, not before (7.2). | [User 12-23] |
+| A27 | 4a L1; `SYS_BANKING.md:223` | "Collateral, loan-to-value, term, grace, seizure and auction rules are today's."; "NPC facilities and merchant groups whose cash ended a week below zero borrow the shortfall" | For merchant rows: seizure also on another continent (7.1), an end to the overdue loan (7.2), no loan on the list of bankrupts, while dormant or in the wait after a write-off (6.1, 6.6, 7.3). The rest stands. | [User 12-23]; [Lead] |
+| A28 | Plan 12-06, Task 3 and its user decision 3 | "Travelling merchants and traders pay no wage levy and are taxed only (the yearly income tax)." | The levy stays and reaches members (A20). The old decision was never built: `labor_market.rs:82-125` still takes the levy and the planned key does not exist. | [User 12-22] and [User 12-23] are later and take the levy as given. **To confirm**, section 14. |
+| A29 | Plan 12-11, step 5 | "Failed recapitalization leaves the row insolvent-pending without reset." | The debts end all the same, and the row is dormant until its group can pay the start (6.6). | [User 12-23]; [Lead] |
 
-Not amended: V05, V11, V34 (one write-off of client claims), V51, P5, P6, 4a L1, L7, T4 and G4 ("What it cannot recover is a loss of its capital").
+Not amended: V05, V11, V34 for claims nobody takes over, V51, P6, P7, 4a L7, T4 and G4 ("What it cannot recover is a loss of its capital"). DEC-121 stands (a restart is on a pack animal), although its reason, "the old group's vehicle was sold", may now be true only later.
+
+**How the list was checked.** For each rule this design changes, its words (bankrupt, insolvent, replaced, dismiss, write off, unpaid, levy, surplus, sweep, row cash, group cash, internal transfer, quarter boundary, recourse, residual, seize, borrow) were searched in plan 12-11, plan 12-06, spec 12-09, 4a, `SYS_BANKING`, `SYS_MERCHANTS`, `SYS_STATE_ECONOMY`, `02_Data_Formats` and `03_Decisions`, and the hits were read against the design; in `03_Decisions` those that also name merchants, traders, carriers or groups. A script checked that each quote above stands in its document.
 
 ## 5. Part E: the company, its members and their working coins
 
@@ -83,7 +100,7 @@ A member of a partnership is two things at once. As a **partner** it has a stake
 
 ### 5.3 The figures
 
-**Per partner**, in the company's currency: the **stake S** and its liability.
+**Per partner**, in the company's currency: the **stake S**, its liability, and **S0**, the stake without calls. S0 is S at entry and a call never changes it. Profit is paid by S. A deficit and a call are shared by S0, so whoever paid a call does not bear more of the next loss **[Lead, M3]**.
 
 S at entry is the book value of what the row brings: its coins (those swept and those left with it), own lots at tax cost and vehicle at tax book value, less its debts and less the spin-off claim created for it; at least 0. `row_transfer_values().book` computes this value (`valuation.rs:128-200`). Goods held at the opening have no tax cost (V48), so there S is the row's coins.
 
@@ -92,45 +109,66 @@ S at entry is the book value of what the row brings: its coins (those swept and 
 | Figure | Meaning |
 |---|---|
 | A | The company's capital in the row's coins and lots |
-| K | The row's own capital: working shares and distributions it has kept |
-| F | Contract freight the company received for loads this row carried, not yet settled |
+| K | The row's own capital: working shares and distributions it has kept. After a loss it is a claim to be earned back first; what is left of it is K*. |
+| F | Money the company holds from this row, not yet settled: contract freight for loads it carried, unshared coins taken by a call (5.4), the part of a vehicle's price above A |
 | `share` | The company's part of the row's profit, in permille. The rest is the working share. |
 
 **Computed, not saved:**
 
 - **D** = all open debts of the row, whenever made (bank loan, bills, own tolls and upkeep), plus the company's open operating debts tagged with the row (upkeep, route fees, tolls, carriage damages and penalties).
+- **Z** = coins set aside but not spent, at face: deposits paid on a contract, bonds of requests, reserves of orders, freight in escrow. The company and a row can each have some.
+- **Lots** count at cost in L. In E, K* and every set-off they count at the lower of cost and home-market value (`home_market_value`, `valuation.rs`), so dead stock buys nothing **[Lead, S3]**.
+- **K\*** = `min(K, max(0, coins + F + Z + lots − A − D))`, the own capital that is still there. A trading loss falls on K first **[Lead, M2]**.
 - **W** (working cash) = weekly upkeep × (`reserve_upkeep_weeks` + trade weeks of the kind of company). The purchase budget is coins above the reserve weeks (`merchants/job_search.rs:214-218`), so W leaves the trade weeks to buy, bond and travel with. Loading refuses a trade-weeks key below 1.
-- **E** (the partners' equity) = company coins and lots at cost + for each row (coins + lots at cost + vehicle at book − its own debts − K) − all debts of the company, tax accrued so far included − its open spin-off claim.
+- **E** (the partners' equity) = company coins, lots and Z + for each row (coins + lots + Z + vehicle at book − its own debts − K*) − all debts of the company − its open spin-off claim − deposits it received and has not yet earned − tax of the closed quarter not yet assessed.
+  - *Deposits received.* A trading company is the contract party (`contract_system/signing.rs:78-85`). The buyer's deposit is in its coins and only `prepaid` records it; it falls with each delivery (`supply_week.rs:539`), and becomes a debt only when the refund at the close is short (`:584-619`).
+  - *Tax not yet assessed.* A continuing company is assessed after the exits (`hiring/lifecycle.rs:342-344`). Until then E deducts what that assessment would give: the same `assessment` on the pending profits, less the advances paid (`tax/weekly.rs:515-528`) **[Lead, S2]**.
 
-The vehicle belongs to the company's capital but not to A: when a member buys one, A falls by the price, as far as A goes, and when it sells one, A rises. Its wear lowers E. The weekly wage is the company's own cost and enters neither A nor D.
+**The vehicle** belongs to the company's capital but not to A. An order reserves the row's coins (Z); the price counts when the vehicle is **delivered**. Then A falls by the price as far as A goes, and the rest is added to F: the company owes the row what its own coins paid. When the row sells a vehicle, A rises by the proceeds. Wear lowers E. The weekly wage is the company's own cost and enters neither A nor D.
 
 **At entry:**
 
-| Entry | S | A | K |
+| Entry | S = S0 | A | K |
 |---|---|---|---|
 | Partner, at the opening or in a company formed later | As above | coins left with it + own lots at cost − its debts, at least 0 | 0 |
-| Partner that joins an existing company | As above | The same | 0 |
 | Paid hire: the price went to its former owner **[Lead]** | None: it is no partner | coins + own lots at cost − its debts, at least 0 | 0 |
 
-A member without a stake gets a working share, no distribution, and has no liability.
+- A row whose debts exceed what it brings at book is refused, as a partner and as a hire. It would lower the equity of the others **[Lead, S6]**.
+- No path is built for a partner to join an existing company. None exists today; it would need a price for the stake.
+- A member without a stake gets a working share, no distribution, and has no liability.
 
 ### 5.4 One function moves coins
 
-Every movement between a company and a member goes through one function that also changes the account. Callers today: the opening sweep, `pay_funded_outlay` (`merchants/job_coins.rs:258-295`), `fund_group_cash_from` (`hiring.rs:74-124`), the wage-currency helpers (`hiring.rs:219-243`, `328-404`), estate wage funding (`custody/payment.rs:287-307`), carriage outlays, and the steps below.
+Every movement between a company and a member goes through one function that takes the **purpose** and changes the account by it.
 
-- Company to row raises A. When the company pays an operating debt tagged with the row, A also rises, and D falls by the same amount.
-- Row to company lowers A, up to `min(A, max(0, coins − K))`.
+| Purpose | Coins | Account |
+|---|---|---|
+| Capital: top-up, `pay_funded_outlay`, carriage outlays | Company to row | A rises |
+| The company pays an operating debt tagged with the row | Company to creditor | A rises, D falls |
+| Return of capital; step 2 of a call | Row to company | A falls, by at most `min(A, max(0, coins − K*))` |
+| Unshared coins; step 3 of a call | Row to company | F rises |
+| Contract freight (`merchants/job_freight/settle.rs:482-489`, `custody/freight.rs:237-251`) | Shipper to company | F of the carrying row rises |
+| Settlement (5.6 step 3) | Either way | F falls or ends; A is not touched |
+| Own coins of a partner; step 4 of a call | Row to company | K falls, S rises |
+| Distribution | Company to row | K rises |
+| Protection of the company's own cargo (`merchants/job_trip.rs:392-413`) | Company to row, then spent | None: a cost of the company, with no freight against it |
+| Surplus levy (5.9) | Row to households | K falls |
+
+**Callers today**, all to be moved to it: the opening sweep (`seeding/opening.rs:114-121`); `pay_funded_outlay` (`merchants/job_coins.rs:258-295`); `fund_group_cash_from` (`hiring.rs:74-124`), and through `pay_from_unit` and `pay_from_unit_with` (`:130-215`) the payroll, company tax (`tax/weekly.rs:194`), tolls and arrears (`arrears.rs:127`, `:169`), severance tax (`income_tax.rs:273`, `:312`), upkeep during a relocation (`relocation/schedule.rs:404`) and spin-off service (`succession.rs:506`); the wage-currency helpers (`hiring.rs:219-243`, `328-404`); estate wage funding (`custody/payment.rs:287-307`); carriage outlays (`merchants/job_freight/payments.rs:104-122`, `:166-173`); protection funding; the closing sweep (`succession.rs:867-896`).
+
 - Row to row (`gather_carriage_wage_shortfall`) is two movements through the company. A helper that pays households straight from a row's coins counts as a movement to the company.
-- Contract freight goes to the company (`merchants/job_freight/settle.rs:482-489`, `custody/freight.rs:237-251`). F of the carrying row then rises.
 - Across currencies the account records the row's side. The company bears the exchange fee, outside the account. Amounts round down; the rest stays with the payer.
 
 **The call on partners [User 12-23].** The company's own debts (wages, client claims, taxes, tolls, operating arrears) are paid in this order:
 
 1. The company's coins.
-2. The company's capital in its rows' coins, `min(A, coins − K)` each, in row order. This lowers A.
-3. The own coins of its unlimited partners, `min(K, coins)` each: first each partner's part by stake, then what is still missing from partners that have coins left, in row order. This lowers K **and raises S by the same amount**, so the stake shows who paid.
+2. The company's capital in its rows' coins, `min(A, max(0, coins − K*))` each, in row order. This lowers A.
+3. The unshared coins of its rows, `max(0, coins − A − K*)` each, measured after step 2, in row order. They are added to F **[Lead, M1]**. P does not change, and 5.6 settles them. Members without a stake are included: these coins are not yet theirs.
+4. The own coins of its unlimited partners, `min(K*, coins)` each: first each partner's part by S0, then what is still missing from partners that have coins left, in row order. This lowers K **and raises S by the same amount**, so the stake shows who paid. S0 does not change.
 
-A call pays debts of the company only. It never pays a top-up, a distribution or the spin-off claim. In step 3 a member without a stake or with limited liability is skipped. In a currency the company does not hold, the same order holds among the rows that hold it.
+A call changes neither P nor `E − ΣS`. After it, either the debt is paid or no coins are left with the company and its partners. So a call pays no less than today, when the draw takes all coins of the rows (`hiring.rs:106-112`), except the own coins of a member without a stake.
+
+A call pays debts of the company only. It never pays a top-up, a distribution, a capital debt or the spin-off claim: spin-off service now counts and uses company coins only, while today it also counts and draws the rows' coins (`succession.rs:552-561`, `:506`). In step 4 a member without a stake or with limited liability is skipped. When all S0 are 0, the parts are equal. In a currency the company does not hold, the same order holds among the rows that hold it.
 
 ### 5.5 Every week: the top-up
 
@@ -138,9 +176,10 @@ Last step of the week, after payroll, tolls, taxes and operating arrears (sectio
 
 `min(W − coins, capital ceiling − A, free coins of the company)`
 
-- Free coins = company coins − one week of wages for all its rows − all open debts of the company, at least 0. So a top-up never takes the coins of the next payroll **[Lead, S5]**.
+- Free coins = company coins − one week of wages for all its rows − all open debts of the company except capital debts (5.8) and the spin-off claim, at least 0. So a top-up never takes the coins of the next payroll **[Lead, S5]**. A deposit received may fund a top-up, because it is paid in advance to buy the goods; it is never paid out (5.7) **[Design]**.
 - The capital ceiling is a multiple of W. It stops further capital; by itself it is not a reason to dismiss.
 - On the road the row pays from its coins and `pay_funded_outlay` covers the shortfall as today, which raises A.
+- **Aggregate mode.** A member at an aggregate node, without a trip or a request, neither acts nor pays upkeep (`merchants/job.rs:372-386`, `:421-438`). It gets no top-up, and its weeks count for neither stall nor idleness. It keeps its account and settles each quarter. The top-up starts in the week it is stepped again.
 
 Carriers get the same top-up. Their members need coins for a request: the budget returns at 0 (`merchants/job_requests.rs:96`) and the bond must be in hand (`:266-267`).
 
@@ -148,54 +187,72 @@ Carriers get the same top-up. Their members need coins for a request: the budget
 
 First step of the opening, for all members, before exits are priced and before company tax and spin-off service.
 
-1. Profit `P = coins + F − A − K − D`. Lots count nothing until sold, so unsold or travelling goods only delay sharing.
+1. Profit `P = coins + F − A − K − D`. Lots and Z count nothing until they are coins again, so unsold goods, goods on the road and bonds only delay sharing.
 2. If `P > 0`: the company's part is `e = floor(share × P)`, and K grows by the working share `P − e`. If `P <= 0` nothing is shared and K does not change: the loss is carried.
-3. The company already holds F, so F first returns capital: `A −= min(A, F)`. Of the freight left over (F'), `e − F'` moves from the row to the company (with `e = 0` when `P <= 0`), or from the company to the row when negative. F becomes 0, or what the company could not pay from its free coins; that part is settled at the next opening.
-4. Capital the row does not need returns: `min(A, max(0, coins − max(W, K)))`, and A falls.
+3. The company already holds F, so F first returns capital: `A −= min(A, F)`. Of what is left over (F'), `e − F'` moves from the row to the company (with `e = 0` when `P <= 0`), or from the company to the row when negative. This is a settlement, not capital, so A does not rise. F becomes 0, or what the company could not pay from its free coins; that part is settled at the next opening.
+4. Capital the row does not need returns: `min(A, max(0, coins − max(W, K*)))`, and A falls.
 
 After a positive P, `coins + F = A + K + D`, so nothing is shared twice. As K grows past W the company still takes its part of profit it did not finance: the share is the price of the contract, not interest on A.
 
 ### 5.7 Then the company pays out its profit
 
-**[User 12-23]** The company's profit goes to the partners by stake. After company tax and spin-off service, a continuing company pays
+**[User 12-23]** The company's profit goes to the partners by stake. After company tax and spin-off service, a continuing company with **distributable coins** (free coins of 5.5 − deposits received − what its rows lack to W − `partner reserve weeks` of wages, at least 0) pays:
 
-`B = min(max(0, E − ΣS), distributable coins)`
+1. **Open capital debts to former partners (5.8), oldest first**, whether or not it has a surplus **[Lead, M4]**. They are debts, so paying them changes coins and debts alike and leaves E as it was.
+2. **The profit** `B = min(max(0, E − ΣS), distributable coins that are left)`, to the partners: `floor(B × S / ΣS)` each, equal parts when ΣS is 0. What rounding leaves stays in the company.
 
 - `E − ΣS` is what the company has earned and not yet paid out, after wages, taxes, losses and wear. If the company has lost capital, nothing is paid until it is earned back.
-- Distributable coins = free coins of 5.5 − what its rows lack to W − `partner reserve weeks` of wages, at least 0.
-- First, open capital debts to former partners (5.8) are paid. The rest goes to the partners: `floor(B × S / ΣS)` each, equal parts when ΣS is 0. What rounding leaves stays in the company.
 - The coins go to the partner's row and raise its K. They are not an expense of the company and are not taxed again (as plan 12-11 P1 treats dividends).
+- A partner that does not work draws by its stake like any other: the stake earns, not the work. Its idleness is a matter for 5.8 **[Lead]**.
 
 ### 5.8 The limit, dismissal and leaving
 
-**Loss** `L = A + D − F − coins − lots at cost`. Capital that stands in cargo is not a loss **[Lead]**. A member is marked for dismissal when
+**Loss** `L = A + D − F − coins − Z − lots at cost`. Capital that stands in cargo or in a bond is not a loss **[Lead]**. A member is marked for dismissal when
 
 - `L >= loss limit × W`; or
 - the top-up could not fill it to W, because A is at the ceiling or the company has no free coins, and it stood without a trip, for `stall weeks` in a row; or
+- it started no trip and took no request or load for `idle weeks` in a row, whatever coins it has **[Lead]**. Weeks on the road, in a wait of 6.2 or in aggregate mode do not count. Without this mark a partner whose distributions cover its upkeep would cost the company a wage for ever; or
 - its bank loan or bill is overdue past the limit of 7.2. A member does not go bankrupt, so it must first leave.
 
 The mark is the existing `Dismissal` record with a trigger week and a new cause. As today it is carried out at the next quarter opening, and once set it stays (`hiring.rs:589-601`).
 
-**When a member leaves**, for any reason:
+**When a member leaves**, for any reason, the idle partner included:
 
-1. It settles as in 5.6. Then the rest of A comes back first: `min(A, coins)`. A trading loss therefore falls on the row's K before it falls on the company.
+1. It settles as in 5.6. Then the rest of A comes back first: `min(A, coins)`.
 2. The company pays its debts in the order of V44 and 5.4.
-3. **A partner takes its part of the equity**, `C = floor(E × S / ΣS)`; C can be negative. It keeps its vehicle, lots and own debts, worth `a` at book (vehicle + lots − own debts).
-   - If `C > a`, the company pays it `C − a` from free coins. What it cannot pay is a saved **capital debt** to the former partner, junior to all other debts.
-   - If `C < a`, the partner owes `a − C`. It pays from its own coins; then with unpledged lots at cost, none while it owes a bank loan, whose collateral they are; then it **takes over debts of the company** of that amount, in the order of V44, each with its creditor, currency and age.
+3. **A partner takes its part of the equity.** With `G = E − ΣS`:
+
+   `C = S + G × S / ΣS` when G is positive or 0 (this is `E × S / ΣS`); `C = S + G × S0 / ΣS0` when G is negative.
+
+   C can be negative. Equal parts of G when the sum below the line is 0. The parts of all partners add up to E. The partner is entitled to `C + K*` and holds `h` = its coins, lots, Z and vehicle at book less its own debts, which it keeps.
+   - If `C + K* > h`, the company pays it the difference from free coins. What it cannot pay is a saved **capital debt** to the former partner, junior to all other debts of the company. It is the row's property: it is no part of a later stake, and at the row's bankruptcy it passes to its estate.
+   - If `C + K* < h`, the partner owes the difference. It pays from its own coins; then with unpledged lots at the lower of cost and home-market value, none while it owes a bank loan, whose collateral they are; then it **takes over debts of the company** of that amount, in the order of V44 and then capital debts, each with its creditor, currency and age.
    - If the company has no debts left to take over, the rest is priced and paid by the receiving group, or becomes severance, as today (V07, V08).
-4. **A member without a stake** returns lots at cost up to the rest of A. What it still holds is priced without its coins, and V07 and V08 apply as today.
-5. A that is still open is closed. The loss is already in E, so the partners bear it by stake.
+4. **A member without a stake** returns lots, at the same lower value, up to the rest of A. What it still holds is priced without its K*, and V07 and V08 apply as today. F still open is a debt of the company to it, of the same rank as a capital debt.
+5. A that is still open is closed. The loss is already in E, so the partners bear it.
 
 The row keeps its coins, vehicle and own debts and is on its own account. A partner that has settled this way is free of the company's other debts; those that remain stay liable.
 
-**The last partner.** Its part is all of E. The company closes as today (`succession.rs:650-688`, else `retain_estate`): tax, V44 ranks, V51, then the coins go to the last partner. **Debts still unpaid pass to it under step 3 and are not written off.** On its own account they fall under Part B: its assets are sold for the creditors, and only what is still unpaid is written off. This is how creditors reach the members. The spin-off claim is the exception: it is the former owner's capital, so its rest is written off as today (V11).
+**When the last partner leaves and members without a stake remain**, its part is all of E, so what stays is a company whose assets equal its debts. The member with the longest service (then the lowest row) becomes its partner with S = S0 = 0 and unlimited liability from that week **[Design, S5]**. It gets nothing for free and takes over no loss. From then on it draws the profit. So a company always has a partner, and no coins are left without an owner.
 
-Exits at one opening run in group and row order. A company whose last member is dismissed closes; this is accepted, because it has nobody to work.
+**The last member** is therefore a partner, and its part is all of E. The company closes as today (`succession.rs:650-688`, else `retain_estate`): tax, V44 ranks, V51, then the coins go to it. **Debts still unpaid pass to it under step 3 and are not written off.** On its own account they fall under Part B: its assets are sold for the creditors, and only what is still unpaid is written off. This is how creditors reach the members. The spin-off claim is the exception: it is the former owner's capital, so its rest is written off as today (V11).
 
-### 5.9 Worked examples
+Exits at one opening run in group and row order. The order decides which creditor meets which partner (example 8), not how much a partner bears; this is accepted. A company whose last member is dismissed closes; this is accepted too, because it has nobody to work.
 
-Company's part 50%, W = 100, no wages, taxes or vehicles unless stated.
+### 5.9 The surplus levy
+
+**[User 12-23, passed on by the lead]** The levy takes a part of a merchant's coins above a buffer each week and pays it to households (`labor_market.rs:82-125`). V04 exempts employed rows, because their coins were the employer's. K is the member's own, so the exemption ends for it:
+
+- Base: `min(K*, coins)` above the buffer. K* and not K, because after a loss a part of the coins up to K is the company's capital. So the levy never reaches A or F.
+- It lowers K. S and S0 do not change.
+- It runs after the collection of debts, in step 7 of the week. Today it runs right after payroll (`labor_market.rs:62`), before taxes and arrears, and would take coins that creditors can still call. The whole levy moves there; for an own-account row the base stays as it is.
+- Buffer and rate are today's keys (`labor.merchant_buffer_permille`, `labor.merchant_wage_permille`) and are set in the balancing pass. Direct hires stay exempt.
+
+*Example:* A = 100, K = 400, coins 500, buffer 300, rate 10% (full employment): base 400 − 300 = 100, levy 10. K = 390, coins 490, A = 100. After a loss of 200 instead: coins 300, K* = 200, below the buffer: no levy.
+
+### 5.10 Worked examples
+
+Company's part 50%, W = 100, S0 = S unless stated, lots worth at least their cost, no wages, taxes or vehicles unless stated.
 
 **1. Profitable quarter, two partners.** R1 brings 300, R2 100: S = 300 and 100. The opening leaves each 100 (A = 100) and sweeps 200. E = 400 = ΣS. R1 earns 80, R2 nothing. R1: P = 180 − 100 = 80; e = 40, K = 40, coins 140; return min(100, 40) = 40: A = 60, coins 100. Company: 200 + 40 + 40 = 280. E = 280 + (100 − 40) + 100 = 440; 40 is paid out: R1 30, R2 10. End: company 240, R1 130 (K = 70), R2 110 (K = 10). Check: 480 = 400 + 80. R1 earned 40 for its work and 30 on its stake.
 
@@ -204,20 +261,28 @@ Company's part 50%, W = 100, no wages, taxes or vehicles unless stated.
 **3. Enters with cargo** (the row's account only). Coins 10, own lots that cost 90, no debt: S = 100, A = 100, K = 0. Top-up 90: A = 190, coins 100. The cargo sells for 110: coins 210. P = 210 − 190 = 20, the true profit. e = 10, K = 10, coins 200; return 100: A = 90, coins 100.
 *With an old loan instead:* coins 100, loan 60: S = 40, A = 40, D = 60, P = 100 − 40 − 60 = 0. Repaying 60 leaves coins 40, D = 0, P = 0. If D left out the old loan, the entry would show a false profit of 60.
 
-**4. Payroll draw.** The company has 0 coins and owes wages of 260. R1: S = 300, A = 100, K = 50, coins 150. R2: S = 100, A = 100, K = 30, coins 130. Step 2 takes 100 from each. The missing 60 is called by stake: 45 from R1, 15 from R2. Wages are paid in full. R1: coins 5, K = 5, S = 345. R2: coins 15, K = 15, S = 115.
-*With wages of 300:* 100 is missing after step 2. By stake 75 and 25; R1 has only 50; R2 gives 25 and then its last 5. 80 is paid and 20 stays the company's wage debt.
+**4. Payroll draw.** The company has 0 coins and owes wages of 260. R1: S = 300, A = 100, K = 50, coins 150. R2: S = 100, A = 100, K = 30, coins 130. Step 2 takes 100 from each; step 3 finds nothing unshared. The missing 60 is called by S0: 45 from R1, 15 from R2. Wages are paid in full. R1: coins 5, K = 5, S = 345. R2: coins 15, K = 15, S = 115. S0 stays 300 and 100. Check: 280 = 260 + 20.
+*With wages of 300:* 100 is missing after step 2. By S0 75 and 25; R1 has only 50; R2 gives 25 and then its last 5. 80 is paid and 20 stays the company's wage debt.
 
 **5. A cost left as a debt of the company.** A = 100, K = 0, coins 160, unpaid upkeep 30: D = 30, P = 30, not 60. e = 15, K = 15, coins 145; return 45: A = 55, coins 100 = A + K + D. When the company pays the 30: A = 85, D = 0, still 100.
 
-**6. Dismissal below capital.** Loss limit 1 × W. S = 165 each, company 0 coins, no debts. R1: A = 230, K = 40, coins 30, lots at cost 70. R2: A = 100, coins 100. L of R1 = 230 − 30 − 70 = 130 ≥ 100: marked. At the opening P < 0. Its 30 coins return, so its K of 40 is lost. E = 30 + 70 + 100 = 200, so C = 100. R1 keeps its lots (70) and gets 30 coins. The company goes on with R2: E = 100. Check: R1 lost 40 alone; the other 130 is shared 65 and 65 (165 − 100).
+**6. Dismissal below capital.** Loss limit 1 × W. S = 165 each, company 0 coins, no debts. R1: A = 230, K = 40, coins 30, lots at cost 70. R2: A = 100, coins 100. L of R1 = 230 − 30 − 70 = 130 ≥ 100: marked. At the opening P < 0 and K* = min(40, max(0, 100 − 230)) = 0: its own 40 is lost. Its 30 coins return. E = 30 + 70 + 100 = 200, G = −130, so C = 165 − 65 = 100. R1 holds h = 70 in lots and gets 30 coins. The company goes on with R2: E = 100. Check: R1 lost 40 alone; the other 130 is shared 65 and 65.
 *Not marked:* A = 300, coins 60, cargo at cost 250: L = −10.
 
 **7. Carrier row.** One partner, S = 300: company 200, A = 100, coins 100. In the quarter it spends 130 on upkeep and tolls and is topped up by 130: company 70, A = 230. The company receives contract freight of 300 for its loads: company 370, F = 300. P = 100 + 300 − 230 = 170; e = 85, K = 85. F repays A in full (230), F' = 70, and 15 moves from row to company: coins 85, company 385. E = 385: 85 is paid out. End: company 300, coins 170. Check: 470 = 300 − 130 + 300. The next top-up is 0, as coins are above W.
 
-**8. The company cannot pay and creditors reach the members.** Two partners, S = 300 and 100, no coins anywhere: the weekly calls took them. The company owes wages 200 and tax 40. R1 has a cart at book 50, R2 one at 30. After 13 unpaid weeks both are dismissed. E = 80 − 240 = −160.
-R1: C = −120, a = 50: it owes 170, has no coins, and takes over wages of 170. The company has wages 30 and tax 40 left.
-R2, the last: E = 30 − 70 = −40 = C, a = 30: it takes over 70, that is wages 30 and tax 40. The company closes and nothing is written off.
+**8. The company cannot pay and creditors reach the members.** Two partners, S = 300 and 100, no coins anywhere: the weekly draws took the company's capital. The company owes wages 200 and tax 40. R1 has a cart at book 50, R2 one at 30. After 13 unpaid weeks both are dismissed. E = 80 − 240 = −160, G = −560.
+R1: C = 300 − 420 = −120, h = 50: it owes 170, has no coins, and takes over wages of 170. The company has wages 30 and tax 40 left.
+R2, the last: E = 30 − 70 = −40 = C, h = 30: it takes over 70, that is wages 30 and tax 40. The company closes and nothing is written off.
 The debts are older than `bankrupt_weeks`, so both rows go bankrupt the next week. R1's cart brings 35, all to the households. R2's brings 20, also to them. Written off: wages 135 and 10, tax 40. The creditors got 55 of 240. Today they get 0 at the closure and both rows keep their carts.
+
+**9. A call reaches unshared coins (M1).** One partner, S = 100, A = 100, K = 0, coins 160. The company has 0 and owes wages of 160. Step 2 takes 100: A = 0. Step 3 takes 60: F = 60. All 160 is paid, as today; without step 3, 60 would stay unpaid. P was 160 − 100 = 60 and is 0 + 60 = 60. At the opening e = 30, K = 30. A is 0, so F' = 60 and the company owes the row 60 − 30 = 30; it has no coins, so F = 30 until the next opening. Check: coins 0 + F 30 = A 0 + K 30. E = −30, that is S 100 − wages 160 + the company's part 30.
+
+**10. A row loses its own capital (M2).** S = 100 each, company 100. R1: A = 0, K = 300, coins 300. R2: A = 100, coins 100. E = 100 + 0 + 100 = 200. R1 loses 200 of its own coins: coins 100, K* = min(300, 100) = 100. E = 100 + (100 − 100) + 100 = 200, unchanged. R2 leaves: its 100 returns, C = 100, h = 0, and it is paid 100. End: company 100, R1 100, R2 100. Check: 300 = 500 − 200, and R1 bore the 200 alone. Its next 200 of profit restores K before anything is shared.
+
+**11. A call does not raise the payer's loss (M3).** S = S0 = 100 each, debts 200, no assets but R1's own 80 (K = 80). The call takes 80: S = 180 and 100, S0 = 100 and 100, debts 120, E = −120, G = −400. C1 = 180 − 200 = −20, C2 = 100 − 200 = −100. R1 takes over 20 of the debts, R2 100. Each bears 100: R1 80 + 20, R2 100; sum 200. By S instead of S0, R1 would owe 77 and bear 157.
+
+**12. A vehicle dearer than A (S8).** A = 60, K = 100, coins 160: P = 0. A cart of 100 is ordered: coins 60, Z = 100, K* = 100. On delivery Z = 0, A = 0 and F = 40: P = 60 + 40 − 0 − 100 = 0. The company pays the 40 at the opening. Without F, P would be −40 and the row's next 40 of profit would pay for the company's cart.
 
 ## 6. Part B: bankruptcy completes
 
@@ -225,8 +290,10 @@ The debts are older than `bankrupt_weeks`, so both rows go bankrupt the next wee
 
 Rows on their own account. The week's list of bankrupts is every such row for which one of these holds:
 
-- its oldest unpaid upkeep, toll, wage or tax debt is at least `bankrupt_weeks` old. Wages and taxes are those it took over from its company (5.8). Today unpaid upkeep of an own-account row is only a journal note (`merchants/job.rs:753-757`) and one paid week resets the count (`:764-768`). It becomes a saved debt of the row, collected weekly, oldest first. The age of the oldest debt replaces the count of weeks, so one paid week no longer resets it;
+- **its oldest unpaid own debt is at least `bankrupt_weeks` old.** Own debts here are upkeep and route fees, tolls, taxes, and what it took over from its company (5.8): wages, client claims, taxes, operating debts and capital debts. A capital debt counts from the week it was taken over, because it was not due before; the others keep their age. Today unpaid upkeep of an own-account row is only a journal note (`merchants/job.rs:753-757`) and one paid week resets the count (`:764-768`). It becomes a saved debt of the row. The age of the oldest debt replaces the count of weeks, so one paid week no longer resets it. The test whether a row would last a trip reads the same count today (`merchants/job_sales.rs:187`) and takes the age too;
 - its bank loan is overdue past the loan limit, or its recourse bill is unpaid past the bill limit (7.2).
+
+**A row that can pay is not bankrupt [Lead, M5].** Directly after the row has acted, and before the test, its own debts are collected from its coins: oldest first, at the same age in the order of 6.4. This one pass serves every kind of debt named above, whoever the creditor is; loans and bills keep their own service (steps 3 and 5 of the week). The test then looks at what is still open. The payroll scans wage debts by debtor group (V03) and does not find a debt whose debtor is a row, so the pass is needed for them too.
 
 **Before it (plan 12-06 4b):** when the oldest debt is `bankrupt_weeks − 2` old, a cart or wagon goes one step down if the local wholesaler bids for it. The coins are the row's. Without a bid nothing happens. A task of its own.
 
@@ -236,10 +303,11 @@ Rows on their own account. The week's list of bankrupts is every such row for wh
 
 | Wait | Ends |
 |---|---|
-| Travelling | At the arrival week. Already finite. |
+| Travelling | At the arrival week. |
+| Arrived, but held because the shelf has no room for the load: today without an end (`merchants/job.rs:551-555`) | When it fits; at the latest after `exit wait weeks` from the first held week. Then the row has arrived, and the estate holds the load that does not fit as custodian in the owner's name. |
 | Client goods or a facility-direct load on the row | When returned or delivered; at the latest after `exit wait weeks`. Then the estate holds them as custodian in the owner's name. They are never liquidated, and the claim for the delay enters rank ③. |
 | Custody opened this turn | Next week, as today. |
-| Dismissal pending because custody or movement blocks release | As the two rows above; then the release runs. |
+| Dismissal pending because custody or movement blocks release | As the rows above; the release then runs at the next quarter opening. |
 
 These no longer refuse bankruptcy: an open loan, an owed bill, a held bill (an asset, passes to the estate), a supply contract as buyer or seller (closed; undelivered prepayment is a claim at rank ③), another continent (settled where the row stands, proceeds converted to the home currency, the fee paid from the proceeds), assets without a bid (6.3), and a group short of coins (6.6).
 
@@ -250,9 +318,10 @@ Own cargo, own shelf lots and the vehicle are offered to the wholesaler at the d
 - The estate is a saved group of its own kind, following `KIND_COMPANY_ESTATE` and `CompanyEstate` (`succession.rs:690-697`). One per row, used again at a later bankruptcy with a new batch of claims, so their number is bounded by the number of rows.
 - A group can own shelf lots but not cargo. Goods without a market or shelf room stay in the estate's record at the node where they lie and go on the shelf when there is room.
 - Lots are for sale to everyone. They pay storage and commission as any lot. The owner may buy like any other buyer, at the shelf price.
+- **Storage.** The balance is kept per market and seller (`../economy/markets/storage.rs:20-36`). What the row still owes at a market moves to the estate with its lots there. It is taken from sale proceeds, at most the proceeds (`../economy/settlement/charges.rs:54-60`), before the creditors, as a market charge. What is left when the estate ends is written off, borne by the operator of that market **[Lead]**.
 - The estate carries the claims that were written off, each with rank, creditor, amount and, for a secured claim, its lot. A pledge must match a merchant or facility borrower (`credit/secured.rs:98-103`, `:156`), so the bill is closed and its lien continues here as a claim on that lot. No bill has an estate as borrower.
 - Receipts are paid out every week in the order of 6.4. Only when all claims of a batch are paid does a surplus go to the owning group.
-- The estate pays no upkeep and no wage, takes no credit and makes no trips. It ends when it holds nothing. It has no time limit, because no row waits for it and its creditors have already booked their loss.
+- The estate pays no upkeep and no wage, takes no credit and makes no trips. It holds the bankrupt's bills and capital claims and collects them. It ends when it holds nothing. It has no time limit, because no row waits for it and its creditors have already booked their loss.
 
 ### 6.4 The complete order of payment
 
@@ -261,20 +330,21 @@ Own cargo, own shelf lots and the vehicle are offered to the wholesaler at the d
 | Lien | A bill, from its pledged lot; a bank loan, from cargo aboard. After market charges. | Proceeds of that asset | Continues at ⑦ |
 | ① | Client escrow by delivered share (V44) | The escrow, not the row's coins | Nobody |
 | ② | Wages the row took over from its company; wages a group owes for this row (V44) | Taken-over wages: row only. Others: row, then group | The households for taken-over wages. A group's own debt stays owed (V52). |
-| ③ | Shipper and consignor claims (V34); prepayments of closed supply contracts | Row, then group | The client; written off once |
+| ③ | Shipper and consignor claims (V34), those taken over included; prepayments of closed supply contracts | Taken-over claims: row only. Others: row, then group | The client; written off once |
 | ④ | Tax: the row's severance tax and taxes it took over; the group's company tax | The row's: row only. The group's: row, then group | The treasury for the row's own tax. A group's own debt stays owed (V52). |
 | ⑤ | Spin-off claim | Nothing in insolvency (V44) | Stays with the company |
-| ⑥ | The row's upkeep and tolls and operating debts it took over, oldest first | Row only | Households for upkeep, the treasury for tolls |
+| ⑥ | The row's upkeep, route fees and tolls and operating debts it took over, oldest first | Row only | Households for upkeep and fees, the treasury for tolls, the client for damages |
 | ⑦ | The rest of the bank loan and of bills, a claim taken over by a guarantor included; pro rata | Row only | The lender: a national bank's reserve, a private bank's capital, its time depositors in proportion (4a T4), a guild, the lending group or the guarantor |
-| ⑧ | Surplus | Row | Goes to the owning group |
+| ⑧ | Capital debts to former partners the row took over (5.8), pro rata | Row only | The former partner. Its claim was capital, so it comes after every lender **[Lead, M4]**. |
+| ⑨ | Surplus | Row | Goes to the owning group |
 
 - For a debt of the row itself the group's coins are not called: the owner of a merchant put in its start and no more **[Design]**.
 - Bankruptcy makes every debt of the row due. A guarantor pays the holder at once and takes the holder's place at ⑦ (`private_banks/guarantee.rs:44-59`).
-- Pro rata at ⑦: floor for each, then one coin each by the largest remainder, then the lower claim number. No lender has a better right than another once its collateral is spent **[Design]**.
+- Pro rata at ⑦ and ⑧: floor for each, then one coin each by the largest remainder, then the lower claim number. No lender has a better right than another once its collateral is spent **[Design]**.
 
 ### 6.5 The write-off
 
-What is unpaid after ⑦ is written off in the same week, once, by creditor and currency, and the debt ends. No coin moves. Loans use `close_npc_loan` and `book_loss` (`bank_npc.rs:106-121`, `private_banks/lender.rs:387-398`), which already split the loss between capital and term depositors. Bills use the write-off of `service_bills`, count as a default of the group and release pledge and reserve. Later receipts of the estate are booked as recoveries to the bearers of the loss, in proportion.
+What is unpaid after ⑧ is written off in the same week, once, by creditor and currency, and the debt ends. No coin moves. Loans use `close_npc_loan` and `book_loss` (`bank_npc.rs:106-121`, `private_banks/lender.rs:387-398`), which already split the loss between capital and term depositors. Bills use the write-off of `service_bills`, count as a default of the group and release pledge and reserve. Later receipts of the estate are booked as recoveries to the bearers of the loss, in proportion.
 
 Transfers are capped at the payer's coins and a write-off moves none, so no account can go below 0.
 
@@ -286,9 +356,9 @@ The debts have now ended, whatever the group holds. Then:
 - Otherwise, or while an earlier bankruptcy of the row lies less than `restart wait weeks` back, the row is **dormant** **[Lead]**: at home, no upkeep, no trips, no credit, no bankruptcy attempts, not counted in the scores of merchant traits. This is the cooldown against a row that drains its group again and again. A first bankruptcy may restart at once.
 - Dormancy ends when the group can pay the start (checked weekly in row order, after the wait), when the row is transferred to a group that can, or when it is hired: a company takes it with nothing in its account and tops it up. A dormant row stands at home with 0 or more coins, so it remains a candidate at quarter openings (`seeding/opening/opportunities.rs:153-161`).
 
-### 6.7 Worked example
+### 6.7 Worked examples
 
-An own-account row has 5 coins, a cart, cargo, and one pledged lot. It owes upkeep 30 and toll 10, a bank loan of 200 and a recourse bill of 40. Its group has 50; a start costs 100.
+**A bankruptcy.** An own-account row has 5 coins, a cart, cargo, and one pledged lot. It owes upkeep 30 and toll 10, a bank loan of 200 and a recourse bill of 40. Its group has 50; a start costs 100.
 
 - The dealer pays 60 for the cargo. The loan has the lien: 140 left. No bid for the cart or the pledged lot.
 - The 5 coins go to ⑥, to the oldest upkeep: 25 of upkeep and 10 of toll remain.
@@ -296,15 +366,18 @@ An own-account row has 5 coins, a cart, cargo, and one pledged lot. It owes upke
 - Later the cart sells for 45. It has no lien: 35 to ⑥ in full, 10 to ⑦ pro rata 140 : 40 = 8 and 2.
 - Later the lot sells for 50: 38 to the bill in full, 12 to the bank, whose open claim is now 120. Its owner gets nothing.
 
+**A row that can pay (M5).** `bankrupt_weeks` is 5. An own-account row travels five weeks without coins and owes 50 of upkeep, 10 for each week, the oldest five weeks old. It arrives and sells for 500. The pass after it acts pays the 50: 450 coins, no debt. The test finds nothing, and the row keeps its cart. Had it sold for 30, the three oldest weeks would be paid; the 20 still open are younger than five weeks, so it is not bankrupt either.
+
 ## 7. Part C: a merchant's loan or bill ends
 
 ### 7.1 Seizure
 
-The bank seizes cargo wherever the row stands when it does not travel. Today it returns when the row is on another continent (`bank_npc.rs:270-272`). It still sells only what a dealer bids for, and coins are converted as in other foreign sales. Cargo reserved for a request stays excluded. Limit and collateral rules do not change (4a L1).
+The bank seizes cargo wherever the row stands when it does not travel. Today it returns when the row is on another continent (`bank_npc.rs:270-272`). It still sells only what a dealer bids for, and coins are converted as in other foreign sales. Cargo reserved for a request stays excluded. Limit and collateral do not change (4a L1, A27).
 
 ### 7.2 The end
 
-- A bank loan overdue for more than `loan default weeks` leads to bankruptcy, or for a member to the mark of 5.8. The key must exceed `loan_grace_weeks`, so seizure always comes first. That the remainder is then lost is already in `SYS_BANKING.md:229-230`: "a merchant group's cargo is sold at the nearest market and the rest is written off."
+- A bank loan overdue for more than `loan default weeks` leads to bankruptcy, or for a member to the mark of 5.8. The key must exceed `loan_grace_weeks`, so seizure always comes first. That the remainder is then lost is already in `SYS_BANKING.md:229-230`: "a merchant group's cargo is sold at the nearest market and the rest is written off." Only its week is new (A26).
+- Merchant loans go to NPC rows only (`bank_npc.rs:455`). For a row the player owns, this part therefore works on its bills; the loan rule applies if it ever has one.
 - A recourse bill unpaid for more than `bill default weeks` after its due week does the same. Until then recourse works as today: payment each week, then the collateral, and the guarantor pays the holder on the due week.
 - A non-recourse bill ends as today.
 
@@ -318,13 +391,13 @@ A row whose loan or bill was written off gets no new bank loan and draws no new 
 
 | # | When | Step |
 |---|---|---|
-| 1 | `MerchantSystem` (phase Agents) | Rows act; upkeep and tolls are paid or become debts. Dormant rows are skipped. |
-| 2 | Same, after the job | Estates pay out receipts. Then dormant rows are checked for funding, then this week's bankruptcies run, all in row order. |
+| 1 | `MerchantSystem` (phase Agents) | Rows act; upkeep, fees and tolls are paid or become debts. Dormant rows are skipped. |
+| 2 | Same, after the job | First the own debts of own-account rows are collected (6.1). Estates pay out receipts. Then dormant rows are checked for funding, then this week's bankruptcies run. All in row order. |
 | 3 | `BankSystem` (Finance, +0) | Instalments, seizure, overdue weeks, then new loans, which exclude the rows of 6.1 and 7.3. |
 | 4 | `LaborMarketSystem` (+6) | Old wage debts, then current wages. Draws and calls on members by 5.4. |
 | 5 | `CreditSystem` (+28) | Bills are serviced; new bills with the same exclusions. |
-| 6 | End of the week (`pipeline.rs`, `finish_turn`) | Tolls and taxes, then operating arrears, with the own-account upkeep debt and taken-over debts included. Calls by 5.4. |
-| 7 | New, directly after 6 and before the statistics | Marks for dismissal (5.8), then the top-up (5.5). |
+| 6 | End of the week (`pipeline.rs`, `finish_turn`) | Tolls and taxes of groups and facilities, then operating arrears of companies. Calls by 5.4. Own-account rows were served in step 2. |
+| 7 | New, directly after 6 and before the statistics | The surplus levy (5.9), then marks for dismissal (5.8), then the top-up (5.5). |
 
 A limit passed in step 3 or 5 leads to bankruptcy in step 2 of the next week. That lag of one week is accepted.
 
@@ -332,10 +405,10 @@ A limit passed in step 3 or 5 leads to bankruptcy in step 2 of the next week. Th
 
 1. New: settle every member (5.6), inside the checkpoint, so that a repeated opening repeats it.
 2. Close the annual windows of entering rows, as today.
-3. Forced dismissals: custody and V44, the leaving rules of 5.8, then release.
+3. Forced dismissals: custody and V44, the leaving rules of 5.8, then release. E deducts the closed quarter's tax although it is assessed only in step 5 (5.3), so a leaver bears its part.
 4. Other exits: 5.8, then release or closure.
-5. Company tax and spin-off service of continuing companies, now with the settled coins.
-6. New: continuing companies pay out their profit (5.7).
+5. Company tax and spin-off service of continuing companies, now with the settled coins. What the exits themselves change in the tax (severance) stays with the partners that remain.
+6. New: continuing companies pay capital debts, then their profit (5.7).
 7. Hires, then new and changed roles, with the figures of 5.3 at entry.
 
 ## 9. How a row leaves each state
@@ -346,16 +419,20 @@ A limit passed in step 3 or 5 leads to bankruptcy in step 2 of the next week. Th
 | Member at 0 coins, group has no free coins | The group earns and tops it up; else the stall mark or the wage rule dismisses it | `stall weeks` and the next opening |
 | Member at the ceiling with goods nobody buys | Stall mark, dismissal | `stall weeks` and the next opening |
 | Member past the loss limit | Dismissal | Next opening |
+| Member with coins that does not work | Idle mark, dismissal; it leaves as a partner with its part of E | `idle weeks` and the next opening |
 | Company that cannot pay | Calls on partners each week; then wages stay unpaid, its members are dismissed and it closes; the debts go to the partners | `labor_forced_dismissal_weeks` and the next opening |
-| Former partner with taken-over debts | Pays; or goes bankrupt | `bankrupt_weeks`, counted from the first unpaid week |
+| Company without a partner | The longest-serving member becomes its partner (5.8) | The same opening |
+| Capital debt of a company | Paid from distributable coins at each opening, before profit; at closure it passes to the last member | No time limit while the company lives: it is capital, and no profit is paid before it |
+| Former partner with taken-over debts, a capital debt included | Pays; or goes bankrupt, and the rest is written off at ② to ⑧ | `bankrupt_weeks`, counted from the first unpaid week; for a capital debt from the takeover |
 | Coins left in a company | Paid out by stake | Each opening |
 | Member with an old loan or bill overdue | Mark, dismissal, then bankruptcy | Limit, next opening, one week |
 | Direct hire at 0 coins | Works on the company's coins; the wage rule dismisses it | As today |
-| Dismissal pending on custody or movement | The wait of 6.2 ends | `exit wait weeks` |
+| Member marked, arrival held at a full shelf | 6.2, then release | `exit wait weeks` and the next opening |
+| Dismissal pending on custody or movement | The wait of 6.2 ends, then release | `exit wait weeks` and the next opening |
 | Own account at 0 coins, unpaid upkeep or toll | Pays; or goes bankrupt | `bankrupt_weeks` |
 | Own account, pays only now and then | The age of the oldest debt decides, so also bankrupt | `bankrupt_weeks` for that debt |
 | Own account, loan or bill overdue | Bankruptcy | The limit of 7.2 |
-| Bankrupt, travelling or with client goods | 6.2 | Arrival or `exit wait weeks` |
+| Bankrupt, travelling, held at a full shelf or with client goods | 6.2 | Arrival, then `exit wait weeks` |
 | Bankrupt, assets without bid, market or room | Goods go to the estate; the row goes on | The same week |
 | Bankrupt, group short, or in the wait | Dormant | The same week |
 | Dormant | Funded, transferred or hired | No time limit, because nobody is made to pay for it. It costs nothing and owes nothing; its length is measured (section 11). |
@@ -367,28 +444,28 @@ A limit passed in step 3 or 5 leads to bankruptcy in step 2 of the next week. Th
 | Record | Fields |
 |---|---|
 | Company (`agents.contracts`) | form of the stake (closed or traded) |
-| Stake, per partner | company, S, currency, liability (unlimited or limited), week of entry |
-| Working account, per member | company, A, K, F, share, currency, weeks stalled |
+| Stake, per partner | company, S, S0, currency, liability (unlimited or limited) |
+| Working account, per member | company, A, K, F, share, currency, week of entry, weeks stalled, weeks idle |
 | `Dismissal` | plus cause |
 | Exit record, per row | dormant since, week of the last bankruptcy, earliest restart, week of the last credit write-off, week the exit wait began |
-| Estate, per row that has one | group, batches: owner, week, lots with lien, goods without a shelf, claims (rank, creditor, lot, open amount, currency), client goods held |
-| Debt kinds | upkeep of an own-account row; capital debt of a company to a former partner |
+| Estate, per row that has one | group, batches: owner, week, lots with lien, goods without a shelf, claims (rank, creditor, lot, open amount, currency), claims it owns, client goods held |
+| Debt kinds | upkeep and route fees of an own-account row; capital debt of a company to a former partner, with the week it was taken over |
 
-An old save makes every member of a trading company or carrier an unlimited partner in a closed company: A = coins + own lots at cost − its debts (at least 0), K = F = 0, the default share, and S = its row's part of E plus an equal part of the rest of E, at least 0. Who put in what was never saved. Unpaid upkeep before the change is not invented.
+An old save makes every member of a trading company or carrier an unlimited partner in a closed company: A = coins + own lots at cost − its debts (at least 0), K = F = 0, the default share, and S = S0 = its row's part of E plus an equal part of the rest of E, at least 0. Who put in what was never saved. When every S is 0, the equal parts of 5.4, 5.7 and 5.8 apply. Unpaid upkeep before the change is not invented.
 
-**When the account changes hands:** relocation converts A, K and F, and S when the company's currency changes, at the rate used for the coins; the fee lowers A. A generation change alters only trait and memory. Closure and transfer settle by 5.8. A company that changes between trading and carriage keeps its stakes and accounts.
+**When the account changes hands:** relocation converts A, K and F, and S and S0 when the company's currency changes, at the rate used for the coins; the fee lowers A. A generation change alters only trait and memory. Closure and transfer settle by 5.8. A company that changes between trading and carriage keeps its stakes and accounts.
 
-**Transfers.** Capital in and out, and calls: `InternalFunding`, as today. New kinds: `ProfitShare` (row to company), `PartnerDistribution` (company to partner) and `EstateRecovery` (estate to creditor). Surplus to the owner: `Transfer`. Losses: accrual `WriteOff`, with the creditor named.
+**Transfers.** Capital in and out, and calls: `InternalFunding`, as today. New kinds: `ProfitShare` (row to company, and back when F is settled), `PartnerDistribution` (company to partner) and `EstateRecovery` (estate to creditor). A capital debt is paid as `PartnerDistribution`, because it returns equity. The levy keeps its kind. Surplus to the owner: `Transfer`. Losses: accrual `WriteOff`, with the creditor named.
 
 **Statistics.** Members belong to the company's tax unit (`intermediation/tax/scope.rs:18-34`), so `InternalFunding`, `ProfitShare` and `PartnerDistribution` are internal and eliminated on consolidation (plan 12-11 D1). They are neither income nor property income, and the profit is taxed once, at the company. `Dividend` stays for shares. A debt that passes to a partner changes its debtor and moves no coin. New counters: bankruptcies completed by cause; write-offs by bearer and rank; recoveries; dormant rows and weeks; estates and their lots; dismissals by cause; stakes, calls and distributions; A, K and working shares by kind of company.
 
 ## 11. Acceptance
 
 - Coins are conserved in every test and in a scratch run, and no rule here takes an account below 0.
-- `coins + F = A + K + D` after each settlement with a positive profit; A, K and F are never negative. No distribution leaves E below ΣS. Examples 1 to 8 and 6.7 are tests with these numbers.
-- Tests: payroll draw with and without a stake; a call that raises the stake; a leaving partner with a surplus, with a deficit and with an unpaid capital debt; a limited stake that is loaded and not called; a pledged lot through bankruptcy, save and load; foreign liquidation; an unfunded restart; a member with an old loan; closure through the last member; a repeated quarter opening settles once; two bankruptcies in a row; a stalled member.
+- `coins + F = A + K + D` after each settlement with a positive profit; A, K and F are never negative. No distribution leaves E below ΣS. A call changes neither P nor `E − ΣS`; if a debt stays unpaid after it, the company and its partners have no coins in that currency. The parts C of all partners add up to E. Examples 1 to 12, 5.9 and 6.7 are tests with these numbers.
+- Tests: payroll draw with and without a stake; a call that raises the stake, and a loss after it; a call on unshared coins; a leaving partner with a surplus, with a deficit, with an unpaid capital debt and with own capital in lots; a capital debt paid by a company without a surplus, and one taken over and written off; a deposit received that is not paid out; a partner that leaves in a quarter with tax due; dead stock in a set-off; an entrant with negative net worth; the last partner leaves and a hire remains; every S at 0; a limited stake that is loaded and not called; a vehicle dearer than A; an idle partner; an arrival held past the wait; a levy after a loss; a pledged lot through bankruptcy, save and load; storage owed at a market when the lots move; foreign liquidation; an unfunded restart; a member with an old loan; closure through the last member; a repeated quarter opening settles once; two bankruptcies in a row; a stalled member; Parts B and C for a row the player owns.
 - Save and load at every point the game can save, with accounts, estates and dormant rows.
-- The probe of run 7 on the same two seeds, before and after. Must hold: no bankruptcy waits longer than its limit; no merchant loan or recourse bill is older than its limit plus the waits of section 9; no member stands at a market below W while its company has free coins and its ceiling has room; no company holds distributable coins above ΣS after an opening. Reported without a target: rows at 0 coins, dormant rows and weeks, estate lots, write-offs by bearer.
+- The probe of run 7 on the same two seeds, before and after. Must hold: no bankruptcy waits longer than its limit; no merchant loan or recourse bill is older than its limit plus the waits of section 9; no member that is stepped stands at a market below W while its company has free coins and its ceiling has room; no company holds distributable coins above ΣS, or an open capital debt beside distributable coins, after an opening. Reported without a target: rows at 0 coins, dormant rows and weeks, estate lots, write-offs by bearer, dismissals by cause.
 
 ## 12. Config keys
 
@@ -402,12 +479,13 @@ All values are placeholders for the balancing pass. The plan fixes the final nam
 | `merchants.loss_limit` | L that dismisses, × W | 3 |
 | `merchants.partner_reserve_weeks` | Weeks of wages a company keeps before it pays out | 13 |
 | `merchants.stall_weeks` | Weeks below W, unfunded and without a trip, that dismiss | 13 |
+| `merchants.idle_weeks` | Weeks in a row without a trip, request or load that dismiss a member | 26 |
 | `merchants.loan_default_weeks`, `bill_default_weeks` | Overdue weeks that cause bankruptcy | 26, 13 |
-| `merchants.exit_wait_weeks` | Longest wait for custody | 13 |
+| `merchants.exit_wait_weeks` | Longest wait for custody and for a held arrival | 13 |
 | `merchants.restart_wait_weeks` | Least weeks from one bankruptcy to the restart after the following one | 52 |
 | `merchants.loan_wait_weeks` | Weeks without new credit after a write-off | 52 |
 
-Existing keys used: `merchants.bankrupt_weeks`, `reserve_upkeep_weeks`, `loan_grace_weeks`, `labor_forced_dismissal_weeks`.
+Existing keys used: `merchants.bankrupt_weeks`, `reserve_upkeep_weeks`, `loan_grace_weeks`, `labor_forced_dismissal_weeks`, `labor.merchant_buffer_permille`, `labor.merchant_wage_permille`.
 
 ## 13. Approaches considered
 
@@ -419,20 +497,25 @@ For unsold assets, giving pledged lots to the bill holder was considered. It han
 
 ## 14. Open questions for the lead
 
-1. **Does the surplus levy reach a member's own capital?** The levy takes a part of a merchant's coins above a buffer and pays it to households (`labor_market.rs:82-125`). V04 exempts employed rows, because their coins were the employer's. Now K is the member's own, and working shares and distributions collect there. Without the levy those coins do not return to households, and a merchant pays less as a partner than on its own account. *Recommended:* levy K above the buffer, never A, and amend V04. The rate stays for the balancing pass. This design leaves V04 as it is until the lead decides.
+No question of this design is open. The user decided on 12-23 that the surplus levy reaches a member's own capital (5.9).
+
+**One point to confirm with the user (A28).** On 2026-12-06 the user decided that merchants pay no wage levy at all (plan 12-06, decision 3). That was never built, and the decisions of 12-22 and 12-23 take the levy as given, so this design follows them. If the user meant the older decision to hold, 5.9, its row in 5.4 and the levy in step 7 of the week fall away; nothing else depends on them.
 
 ## 15. Left to the plan
 
 - Key names, validation and section versions; the table of tests that change; which fixtures are recorded again.
 - How the estate names its lots on a shared shelf cell, and how goods without a shelf enter the count of goods.
-- How a taken-over wage or tax debt is collected: today wage debts are scanned by debtor group (V03).
-- The rounding of a negative C and the split of one debt between two debtors.
-- The split of F when several rows carry one contract (by units delivered) and for aggregate carriage.
-- Rows in aggregate mode: they keep an account; which step tops them up.
+- The rounding of C when G is negative and the split of one debt between two debtors. *Check:* `Debt` has one debtor and one amount, so a split makes two records; wage debts are read by accrual week and row (`hiring.rs:424-509`), and the sum must not change.
+- The split of F when several rows carry one contract (by units delivered) and for aggregate carriage. *Check:* which row the settlement names (`merchants/job_freight/settle.rs:482-489`, `custody/freight.rs:237-251`).
+- The tax not yet assessed (5.3) must be computed without posting. *Check:* `assess_pending` changes the ledger as it goes (`tax/weekly.rs:479-545`); the sum over periods has to be separated from it.
+- The function of 5.4 inside the merchant job. *Check:* the job works on its own copy of the balances (`merchants/job_coins.rs`), so the accounts must be part of that state and be restored with it.
+- The levy at the end of the week. *Check:* it pays through the pooled wages of `LaborMarketSystem` (`labor_market.rs:125-147`), and its transfers must fall before the week's statistics close.
+- The end of a held arrival (6.2). *Check:* `unload_own_group_cargo` decides what fits (`merchants/job.rs:557-575`); the first held week is not saved today.
 - Tax treatment of recoveries and of debts that end. This design takes a debt ended by bankruptcy as no taxable income of the row.
 - How the client's goods held by an estate reach their owner again.
 - The later kinds of company (5.2) and bargaining over the share.
-- Player-owned rows: outside Part E. Whether Parts B and C reach them today is to be checked before the task is fixed.
+- The severance tax in the pass of 6.1. *Check:* its payment also moves the row's opening-cash reference (V40, `pay_severance_tax_arrears`), which the pass must keep.
+- Player-owned rows in Part B. *Check:* the restart takes the start from `GroupTable` cash (`merchants/bankrupt.rs:129-132`), while the player's coins may be elsewhere; and no code creates such a row today (section 3), so the test must build one.
 - A mark for dismissal must also set the record's last week: `update_dismissals` starts the record again, and drops the mark, when a missed wage finds a gap (`hiring.rs:612-614`).
 - The safety span of time deposits counts grace and auction weeks only (`private_banks/term.rs`); check it against the later end of a merchant loan.
 - The order of tasks. Parts B and C can be built without Part E.

@@ -145,7 +145,7 @@
       const limit=side==='buy'?board.buyMax:board.saleable
       const code=side==='buy'?board.buyLimit:board.sellLimit?.code
       const bids=board.bids.map(b=>number(b.price)+'코인 × '+number(b.units)+'개')
-      panel.innerHTML=side==='buy'?`<b>매입 한도 ${number(board.buyMax)}개</b>`:
+      panel.innerHTML=side==='buy'?`<div><b>매입 한도 ${number(board.buyMax)}개</b></div>`:
         `<b>매도 가능 ${number(board.saleable)}개</b><div>현지 매입 수요 · ${bids.join(' / ')||'없음'}</div>`
       if(!limit) panel.append(reasons[code]||'현재 거래할 수 없습니다.')
       byId('preview').disabled=!limit

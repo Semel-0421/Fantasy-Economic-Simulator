@@ -400,7 +400,7 @@ async function test(){
     assert.equal(await page.locator('[data-good]').count(),1)
     await page.evaluate(()=>{window.limited=true})
     await page.click('[data-good="5"]')
-    assert.match(await page.innerText('#tradeBoard'),/수레.*가득/)
+    assert.match(await page.innerText('#tradeBoard'),/매입 한도 \d+개\n수레.*가득/)
     assert(await page.isDisabled('#preview'))
     await page.evaluate(()=>{window.limited=false})
     await page.click('[data-good="5"]')

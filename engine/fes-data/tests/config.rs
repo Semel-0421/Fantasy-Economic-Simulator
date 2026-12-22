@@ -442,3 +442,30 @@ fn aid_habit_shares_default_to_half_three_tenths_and_a_fifth() {
         assert_eq!(c.aid_mandate_price, p(1200));
     }
 }
+
+#[test]
+fn default_aid_values_leave_the_hash_as_before_owner_habits() {
+    let absent = load_rows("").unwrap();
+    let restated = load_rows(concat!(
+        "aid.habit_calculating_permille,500\naid.habit_customary_permille,300\n",
+        "aid.habit_frugal_permille,200\naid.subsidy_share_permille,500\n",
+        "aid.policy_years,3\naid.mandate_price_permille,1200\n"
+    ))
+    .unwrap();
+    assert_eq!(restated.compute_hash(), absent.compute_hash());
+    assert!(!shipped_config()
+        .effective_values()
+        .keys()
+        .any(|k| k.starts_with("aid.")));
+    for row in [
+        "aid.subsidy_share_permille,400\n",
+        "aid.policy_years,4\n",
+        "aid.mandate_price_permille,1300\n",
+        "aid.habit_calculating_permille,400\naid.habit_frugal_permille,300\n",
+    ] {
+        assert_ne!(
+            load_rows(row).unwrap().compute_hash(),
+            absent.compute_hash()
+        );
+    }
+}

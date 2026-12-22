@@ -120,34 +120,60 @@ fn a_statistics_section_from_before_the_outside_equity_line_is_refused() {
     }
 }
 
-/// A save from before the aid habits (group table version 1) loads with every group customary,
-/// and a year runs (aid redesign, Review Focus 5).
-#[test]
-fn an_old_save_loads_with_customary_groups() {
-    use fes_sim::agents::groups::HABIT_CUSTOMARY;
-    use fes_sim::agents::GroupTable;
-    let (db, map) = definitions();
-    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
-        .with_default_modules()
-        .unwrap()
-        .build()
-        .unwrap();
-    let groups = sim.world().get::<GroupTable>().count();
-    let (header, mut sections) = read_save(&sim.save()).unwrap();
-    let section = sections
-        .iter_mut()
-        .find(|s| s.key == "agents.groups")
-        .expect("the section");
-    assert_eq!(section.version, 2, "the habit column");
-    // Version 1 ends before the habit column: its length and one byte a group.
-    section.version = 1;
-    let cut = section.bytes.len() - 4 - groups;
-    section.bytes.truncate(cut);
-    let mut old = Simulation::load(db, map, &write_save(&header, &sections)).expect("loads");
-    let habits = &old.world().get::<GroupTable>().aid_habit;
-    assert_eq!(habits.len(), groups);
-    assert!(habits.iter().all(|&h| h == HABIT_CUSTOMARY));
-    for _ in 0..52 {
-        old.step().expect("a week runs");
+/// The shipped data with the run fixture's config rows appended (a repeated key takes the last).
+struct RunConfig(FileDataSource);
+
+impl fes_data::DataSource for RunConfig {
+    fn exists(&self, name: &str) -> bool {
+        self.0.exists(name)
     }
+
+    fn read_text(&self, name: &str) -> Result<String, fes_data::DataError> {
+        let text = self.0.read_text(name)?;
+        if name != fes_data::database::CONFIG_FILE {
+            return Ok(text);
+        }
+        Ok(format!(
+            "{}\nworld.sized_start,0\nworld.prehistory_weeks,0\n",
+            text.trim_end()
+        ))
+    }
+}
+
+/// A real save from before the aid habits (outer format 2, `agents.groups` and
+/// `agents.development` at version 1) loads with every group customary and no aid policy, a year
+/// runs, and the next save loads and saves again byte for byte (aid redesign, Review Focus 5).
+#[test]
+fn a_save_from_before_aid_habits_loads_and_runs_a_year() {
+    use fes_core::testing::fixtures_dir;
+    use fes_sim::agents::groups::HABIT_CUSTOMARY;
+    use fes_sim::agents::{DevelopmentState, GroupTable};
+    let path = fixtures_dir().join("runs/Default_Seed1_ThirtyYears/start.save");
+    let bytes = std::fs::read(path).expect("start.save");
+    let (_, sections) = read_save(&bytes).unwrap();
+    for key in ["agents.groups", "agents.development"] {
+        let section = sections.iter().find(|s| s.key == key).expect("section");
+        assert_eq!(section.version, 1, "{key} is from before the aid habits");
+    }
+    let source = RunConfig(FileDataSource::new(free_data_dir()));
+    let db = GameDatabase::load(&source).expect("database");
+    let map = MapDef::load(&source).expect("map");
+    let mut sim = Simulation::load(db.clone(), map.clone(), &bytes).expect("old save loads");
+    let groups = sim.world().get::<GroupTable>();
+    assert!(groups.count() > 0);
+    assert!(groups.aid_habit.iter().all(|&h| h == HABIT_CUSTOMARY));
+    assert!(sim
+        .world()
+        .get::<DevelopmentState>()
+        .aid_policies
+        .is_empty());
+    for _ in 0..52 {
+        sim.step().expect("a week runs");
+    }
+    let saved = sim.save();
+    let reloaded = Simulation::load(db, map, &saved).expect("the new save loads");
+    assert!(
+        reloaded.save() == saved,
+        "save, load, save is byte-identical"
+    );
 }

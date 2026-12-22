@@ -33,3 +33,26 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.aid_mandate_price = r.permille("aid.mandate_price_permille", c.aid_mandate_price)?;
     Ok(())
 }
+
+/// Default aid values stay out of the data hash, so worlds saved before owner habits still load.
+pub(super) fn omit_defaults(c: &mut SimulationConfig) {
+    let p = Fx::from_permille;
+    for (key, is_default) in [
+        (
+            "aid.habit_calculating_permille",
+            c.aid_habit_calculating == p(500),
+        ),
+        (
+            "aid.habit_customary_permille",
+            c.aid_habit_customary == p(300),
+        ),
+        ("aid.habit_frugal_permille", c.aid_habit_frugal == p(200)),
+        ("aid.subsidy_share_permille", c.aid_subsidy_share == p(500)),
+        ("aid.policy_years", c.aid_policy_years == 3),
+        ("aid.mandate_price_permille", c.aid_mandate_price == p(1200)),
+    ] {
+        if is_default {
+            c.effective.remove(key);
+        }
+    }
+}

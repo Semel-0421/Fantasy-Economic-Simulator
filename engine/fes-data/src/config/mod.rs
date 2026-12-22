@@ -126,6 +126,7 @@ impl SimulationConfig {
         }
         statistics::omit_defaults(&mut config);
         news::omit_defaults(&mut config);
+        aid::omit_defaults(&mut config);
         Ok(config)
     }
 

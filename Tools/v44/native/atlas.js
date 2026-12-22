@@ -339,7 +339,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
       }
       chart.addEventListener('pointerover',update)
       chart.addEventListener('focusin',update)
-      chart.onpointerleave=chart.onfocusout=()=>update()
+      chart.onpointerleave=()=>update()
+      chart.addEventListener('focusout',()=>update())
       update()
     }else if(fallback){
       stage.insertAdjacentHTML('beforeend','<div class="mapFallback" role="status">지형 생성 실패 · 경로 개략도 표시 중</div>')
@@ -433,12 +434,15 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     const position=p=>pan((1600+left)/2-p.x*scale,viewport/2-p.y*scale)
     const centre=local&&!world?points.get(node):points.get(moving?view.journey.destination:destination)??points.get(node)
     position(world && camera && ['larger','smaller'].includes(focus)?camera:centre)
-    chart.onfocusin=e=>{
+    // No onfocusin property exists: only a listener receives this event.
+    chart.addEventListener('focusin',e=>{
       const p=points.get(Number(e.target.dataset.node))
       if(!p || !draggable)return
       const px=x+p.x*scale,py=y+p.y*scale
-      if(e.target.matches(':focus-visible') || px<left+50 || px>1550 || py<50 || py>viewport-50)position(p)
-    }
+      // A site still in view must not move under a mouse press, or the click is lost.
+      const out=50*scale
+      if(e.target.matches(':focus-visible') || px<left-out || px>1600+out || py<-out || py>viewport+out)position(p)
+    })
     chart.onpointerdown=e=>{
       if(!draggable || e.target.closest('button') || e.button!==0) return
       e.preventDefault()

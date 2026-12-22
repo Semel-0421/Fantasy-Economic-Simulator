@@ -4,6 +4,7 @@
 pub mod det;
 pub mod enums;
 pub mod fx;
+pub mod fxmath;
 pub mod ids;
 pub mod io;
 #[cfg(feature = "testing")]

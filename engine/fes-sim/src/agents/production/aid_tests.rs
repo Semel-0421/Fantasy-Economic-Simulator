@@ -51,8 +51,11 @@ fn aided_goods(sim: &Simulation) -> Vec<(i32, i32, i32)> {
     let mut out: Vec<(i32, i32, i32)> = Vec::new();
     for (f, &key) in aid_week(w, db).key.iter().enumerate() {
         let (nation, base) = (key / bases, key % bases);
-        if key >= 0 && !out.iter().any(|&(n, b, _)| (n, b) == (nation, base)) {
-            let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+        if key >= 0
+            && !recipe.aids.is_empty()
+            && !out.iter().any(|&(n, b, _)| (n, b) == (nation, base))
+        {
             out.push((nation, base, recipe.outputs[0].good.0));
         }
     }

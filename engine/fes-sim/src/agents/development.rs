@@ -59,8 +59,8 @@ pub struct DevelopmentState {
     /// Per float: what this week's subsidies may still pay. Not saved.
     pub subsidy_left: Vec<i64>,
     pub aid_policies: Vec<AidPolicy>,
-    /// Indexed float * base goods + base good, for the last production week: the facilities with
-    /// an aid whose first output is that good that ran, and those of them that ran aided.
+    /// Indexed float * base goods + base good, for the last production week: the facilities whose
+    /// first output is that good that ran (with or without an aid line), and those that ran aided.
     pub aid_runs: Vec<i32>,
     pub aid_aided: Vec<i32>,
 }

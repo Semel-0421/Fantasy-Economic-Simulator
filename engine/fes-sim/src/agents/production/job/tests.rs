@@ -508,7 +508,7 @@ fn aid_terms(case: AidCase) -> AidTerms {
     AidTerms {
         habit: vec![habit; case.copies],
         subsidy: vec![Fx::from_permille(case.aid_subsidy).raw(); case.copies],
-        key: vec![if case.kind == 0 { -1 } else { 0 }; case.copies],
+        key: vec![0; case.copies],
     }
 }
 
@@ -941,7 +941,7 @@ fn a_mandate_on_a_recipe_without_an_aid_does_nothing() {
     });
     assert_eq!(run.week.made, [100, 0]);
     assert_eq!((run.week.aid_left, run.week.aid_bid), (5, 0));
-    assert_eq!(run.runs, [0, 0], "no aid, not counted");
+    assert_eq!(run.runs, [1, 0], "a run without an aid counts, unaided");
 }
 
 /// The close call: gain 120, aid 168, the state pays half while the room lasts.

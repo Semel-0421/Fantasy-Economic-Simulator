@@ -72,7 +72,7 @@ pub struct AidWeek {
     pub habit: Vec<u8>,
     /// Raw Fx share of the aid's cost the state pays under a live aid subsidy, else 0.
     pub subsidy: Vec<i64>,
-    /// `float * base goods + base good` of the first output where the recipe has an aid, else -1.
+    /// `float * base goods + base good` of the first output, else -1 (no float or no output).
     pub key: Vec<i32>,
 }
 
@@ -114,9 +114,10 @@ pub fn aid_week(w: &WorldState, db: &GameDatabase) -> AidWeek {
         } else {
             0
         });
-        let aided = !recipe.aids.is_empty() && nation >= 0 && base >= 0;
+        // Every facility that runs counts, with an aid line or not (design 5.3: "its facilities").
+        let counted = nation >= 0 && base >= 0;
         week.key
-            .push(if aided { nation * bases + base } else { -1 });
+            .push(if counted { nation * bases + base } else { -1 });
     }
     week
 }

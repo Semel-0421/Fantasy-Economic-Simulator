@@ -241,3 +241,136 @@ All under `CARGO_TARGET_DIR=D:/FES-work/plan4c-target` and the lock script
   `finish_turn`).
 
 HANDED OVER
+
+## Rework 1
+
+What changed per finding, the tests and the decisions are in `## Hand-over` above (section "Done");
+the code is `fe7323a7`. What was left there is closed in the cloud:
+
+- Mutation checks for finding 3 and the other reworked rules: each production line was removed in
+  turn and the C1 filter run (`test(/^credibility_/) | test(/coinage_ledger::/) |
+  test(/private_banks_wallet::/)`, 121 tests). Every named test failed with its line removed; the
+  source was restored after each.
+
+| Removed | Tests that failed |
+|---|---|
+| `record_deposit` in `change_group_claim` | `deposit_evidence_reconciles_with_group_claims` |
+| the spread in `weekly_accrual` | `bond_interest_carries_the_spread`, `full_national_credibility_halves_the_spread`, `the_spread_uses_the_new_figure_from_week_one` |
+| the write-off in `term::lose` | `loss_raises_the_custody_share_next_year` |
+| `amount - custody` in `npc_deposits` | `group_pays_in_at_the_pace_of_its_placing` |
+| the trust passed by `CurrencySystem` (always 1000) | `the_currency_system_reads_the_years_trust` |
+| the mint publishing `StandardCoinChanged` | `the_mint_publishes_a_change_of_standard` |
+| the cap in `player_part` | `a_player_spike_moves_the_year_by_one_capped_week`, `player_alone_adds_nothing`, `entrusted_share_and_the_player_cap`, `player_part_examples` |
+| `is_player == 0` in `group_buys` | `the_player_never_lowers_the_figure` (as rewritten in cloud run 2) |
+| `snapshot_year_end` in `finish_turn` | `a_week_51_refund_that_empties_the_wallet_is_a_deficit_year`, `week_51_arrears_that_refill_the_wallet_make_a_sound_year`, `snapshot_is_taken_before_the_new_years_mint`, `behind_now_is_copied_at_the_year_end` |
+| the additive margin (multiplicative again) | `the_margin_is_added_to_the_current_value` |
+| the continent guard in `take_out` | `a_claim_on_another_continent_stays_put`, `set_off_leaves_a_claim_at_another_nation` |
+
+- Not covered by a mutation: `coin_base_never_goes_under_its_floor`. In C1 `update_credibility`
+  calls `step_coin_base` only in a year without a debasement, where the base rises; the falling
+  branch that reads the floor is reached by Task 3's debasement, so no C1 production line can be
+  removed to fail it. The test still covers the pure function.
+- Commits of rework 1: `fe7323a7` (code and tests), `82fec220` (report, order and review files).
+- FOR THE CLOUD: done in `## Cloud run 1`.
+
+END OF REPORT R1
+
+## Cloud run 1
+
+Cloud session, Linux, rustc 1.99.1, cargo-nextest 0.9.154, in `engine/`, on head `82fec220`.
+
+Commands:
+
+1. `cargo fmt --all --check`: clean.
+2. `cargo clippy --workspace --all-features --all-targets -- -D warnings`: three kinds of error, all
+   from the C1 change, fixed in `433db63` with no change of behaviour:
+   - `needless_range_loop` twice in `economy/currency.rs` `update_rates` (iterators instead).
+   - `too_many_lines` on `economy/standard_coin.rs` `refresh_standard` (split into
+     `choose_standard` and `quality_and_trust`).
+   - `too_many_lines` and two `excessive_nesting` in `examples/coinage_report.rs` (`fiscal_columns`
+     helper).
+   Clean after the fix.
+3. `cargo nextest run -p fes-sim --all-features --test integration --no-fail-fast -E "test(/^credibility_/) | test(/coinage_ledger::/) | test(/private_banks_wallet::/)"`
+   → `Summary [  30.403s] 120 tests run: 120 passed, 1215 skipped`
+4. `cargo nextest run --workspace --all-features --no-fail-fast` (on `82fec220` plus the clippy fix)
+   → `Summary [ 539.390s] 1930 tests run: 1928 passed (5 slow), 2 failed, 112 skipped`
+   Started before the lead's correction on test scope arrived; let run to its end as ordered, not
+   started again.
+
+Failures:
+
+- Caused by C1, technical error: none.
+- Changed because the rules changed (not re-recorded, not edited):
+  - `metals_pieces::crown_buys_pieces_only_at_its_bullion_target`
+  - `metals_pieces::mint_buys_and_melts_a_cheap_piece`
+  Both panic in the fixture, `tests/common/metals.rs:103` "the households have enough coins"
+  (199,275,390 short). `metals_pieces.rs` `market(short = true, ..)` sets the continent's
+  `path_target` to 1,000,000,000 to make the mint short and then lifts the wallet to 2000 over its
+  target. Under T1 (`money_ledger::state_excess` reads `path_target`) the wallet target follows the
+  path target, so the fixture now asks the households for about 199 million coins. The rule is the
+  plan's; the 4m fixture needs another way to be "short" (a path target a little over the supply,
+  or coins made for the wallet). Left for the lead to decide; the cause is read from the code, the
+  tests were not run on the base.
+  - The recorded fixtures the report expected to move (`build_matches_turn0_world_hash`,
+    `web_fixtures`, replay) all passed in this run.
+- Failing already on base `49ee4eed`: none seen (the base itself was not run here).
+
+Commit: `433db63` (clippy fixes). Pushed with cloud run 2.
+
+END OF CLOUD RUN 1
+
+## Cloud run 2
+
+Order 2 of the lead (local Antigravity re-review of `82fec220`). Each finding was checked against
+the code first; all hold.
+
+- BLOCKER (holds: `pipeline.rs` `begin_turn` → `open_quarter` → `succession::apply_roles` →
+  `form_company` → `GroupTable::add`, while the columns were synced only in `finish_turn`).
+  `agents::banks::sync_group_claims(world)` is the one helper; it runs after the opening assignment
+  (`builder.rs` `pause_before_prehistory`), at the end of `begin_turn` and at the end of
+  `finish_turn`. Test (crate unit test, where the formation fixture lives):
+  `succession_tests::a_company_formed_at_the_opening_keeps_a_claim_save_loadable`: a group claim of
+  50, a formation queued for week 26, `open_week()`, the group table grew, `save()` + `load()`
+  succeeds, same world hash, same `BankState`. With the `begin_turn` sync removed it fails (the
+  columns keep length 2 against 145 groups). The v10 formation test now shares its set-up with it
+  (`queue_formation`), unchanged in what it asserts.
+- MEDIUM (a): `snapshot_is_taken_before_the_new_years_mint` takes the wallet 1000 under its target
+  (measured in the sample: week 51 receipts +114, the new year's mint lifts the excess by about
+  35,000) and asserts the excess is >= 0 after the mint.
+- MEDIUM (b): `the_player_never_lowers_the_figure` founds the player's company at the nation with
+  5000 over its keep level and no custody, and asserts the week's share is unchanged. Fails when
+  `group_buys` counts the player's group (mutation table above).
+- MEDIUM (c): `BankState::read` refuses a version 7 section whose claims are all 0 (empty columns
+  included; `version()` writes 7 only with a claim). `WorldState::load_section` calls
+  `restore_claim_columns()` after `agents.banks` or `agents.groups`. `Credibility::valid` also
+  checks `remint_gain`, `recoin_metal`, `start_supply`, `standard_minted`, `extra_pieces`
+  non-negative (five more spoils in `a_save_with_bad_credibility_is_refused`).
+- MEDIUM (d): new test `claim_columns_follow_the_group_table_from_turn_0`: a new world's columns
+  are at the group table's length, a save and load of turn 0 gives an equal `BankState` and world
+  hash, and each of the two sections loaded alone leaves it equal.
+- Mutations of this order (same method as rework 1): no sync after the opening assignment and no
+  restore in `load_section` each fail `claim_columns_follow_the_group_table_from_turn_0`; a version
+  7 section without a claim read again fails `claims_are_saved_and_loaded`.
+
+Commands (final tree, `a0267a5`):
+
+- `cargo fmt --all --check`: clean.
+- `cargo clippy --workspace --all-features --all-targets -- -D warnings`: clean.
+- Package tests and neighbours of the touched files (no full suite, by the lead's correction):
+  `cargo nextest run -p fes-sim --all-features --no-fail-fast -E "binary(integration) & (test(/^(credibility_|coinage|private_banks|systems_|pipeline|world_|old_save|serde_roundtrip|save_load_run|replay|web_fixtures|build|coin_conservation|metals|bank_commands|money_commands|start_money|input_store|deferred_settlement|agents_society)/)) | (kind(lib) & test(/hiring|banks|world::|pipeline|turn_opening|builder|credibility|currency|standard_coin|bond_evidence/))"`
+  → `Summary [ 150.561s] 737 tests run: 735 passed, 2 failed, 1202 skipped`
+- The C1 filter of cloud run 1 now runs 121 tests (one new), all passing on the unmutated tree.
+
+Failures:
+
+- Caused by C1, technical error: none.
+- Changed because the rules changed: the same two `metals_pieces` tests as in cloud run 1.
+- Baseline: none seen.
+
+Not run: the full default suite on the final tree (waits for the lead's word), the long gate, any
+10- or 30-year run, benches.
+
+Commits: `433db63` (clippy fixes), `a0267a5` (order 2), both pushed to `origin claude/plan4c-c1`;
+this report follows in its own commit.
+
+END OF CLOUD RUN 2

@@ -3,11 +3,11 @@
 //! leaves only by striking (M4) or by a sale of what the nation put on offer (Plan 4m Y4). The world-free rules of the year are `plan_mint` and `strike`;
 //! `coinage_system::mint` applies a strike to the world.
 use super::coinage_split::{bullion_target, metal_for, split_room, start_bullion};
+use super::credibility::Credibility;
 use super::{read_i64s, write_i64s, CurrencyState};
 use crate::agents::PurseState;
 use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
-use fes_core::Fx;
 use fes_data::SimulationConfig;
 
 pub const NO_ISSUER: i32 = -1;
@@ -85,9 +85,16 @@ pub struct Coinage {
     pub ledger_coins: Vec<i64>,
 }
 
-/// L5: value of one coin in the unit of account. Returns `Fx::ONE` for every row in 4b.
-pub fn coin_value(_issuer: i32, _fineness: i32) -> Fx {
-    Fx::ONE
+/// L5 as amended by 4c V5 (4m C2): a coin's value in permille, its fineness over the standard
+/// times 1 + its issuer's clean-record bonus; the issuer −1 has no bonus. The base is not in it.
+pub fn coin_value(credibility: &Credibility, issuer: i32, fineness: i32, standard: i32) -> i64 {
+    let bonus = if issuer == NO_ISSUER {
+        0
+    } else {
+        credibility.bonus[issuer as usize]
+    };
+    let value = i128::from(fineness) * (1000 + i128::from(bonus)) / i128::from(standard.max(1));
+    value as i64
 }
 
 fn per_metal(nations: usize) -> [Vec<i64>; 2] {

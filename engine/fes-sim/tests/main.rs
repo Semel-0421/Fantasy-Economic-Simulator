@@ -27,6 +27,7 @@ mod coinage_views;
 mod consignment;
 mod consignment_bills;
 mod credibility_math;
+mod credibility_state;
 mod deferred_settlement;
 mod economy_health;
 mod era_start_vehicle;

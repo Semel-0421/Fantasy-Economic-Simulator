@@ -553,8 +553,25 @@ impl SimulationConfig {
         c.start_history_events_min = 2;
         c.start_history_events_max = 4;
         private_banks(&mut c);
+        credibility(&mut c);
         c
     }
+}
+
+/// Plan 4c, all [Draft].
+fn credibility(c: &mut SimulationConfig) {
+    let k = &mut c.credibility;
+    k.rise_permille = 20;
+    k.fall_permille = 200;
+    k.bonus_step_permille = 5;
+    k.bond_spread_permille = 100;
+    k.debase_fall_permille = 200;
+    k.coin_floor_permille = 400;
+    k.standard_min_share_permille = 50;
+    k.standard_margin_permille = 50;
+    k.custody_full_yield_permille = 80;
+    k.custody_flight_permille = 250;
+    k.custody_spread_relief_permille = 500;
 }
 
 fn private_banks(c: &mut SimulationConfig) {

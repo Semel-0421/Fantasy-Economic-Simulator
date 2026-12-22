@@ -1,0 +1,57 @@
+//! Plan 4c: coin credibility, fiscal credit, the standard coin and national custody.
+
+use super::reader::{bad, Reader};
+use super::SimulationConfig;
+use crate::DataError;
+
+pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
+    let k = &mut c.credibility;
+    k.rise_permille = r.long("credibility.rise_permille", k.rise_permille)?;
+    k.fall_permille = r.long("credibility.fall_permille", k.fall_permille)?;
+    k.bonus_step_permille = r.long("credibility.bonus_step_permille", k.bonus_step_permille)?;
+    k.bond_spread_permille = r.long("credibility.bond_spread_permille", k.bond_spread_permille)?;
+    k.debase_fall_permille = r.long("credibility.debase_fall_permille", k.debase_fall_permille)?;
+    k.coin_floor_permille = r.long("credibility.coin_floor_permille", k.coin_floor_permille)?;
+    k.standard_min_share_permille = r.long(
+        "coinage.standard_min_share_permille",
+        k.standard_min_share_permille,
+    )?;
+    k.standard_margin_permille = r.long(
+        "coinage.standard_margin_permille",
+        k.standard_margin_permille,
+    )?;
+    k.custody_full_yield_permille =
+        r.long("custody.full_yield_permille", k.custody_full_yield_permille)?;
+    k.custody_flight_permille = r.long("custody.flight_permille", k.custody_flight_permille)?;
+    k.custody_spread_relief_permille = r.long(
+        "custody.spread_relief_permille",
+        k.custody_spread_relief_permille,
+    )?;
+    let shares = [
+        k.rise_permille,
+        k.fall_permille,
+        k.bonus_step_permille,
+        k.bond_spread_permille,
+        k.debase_fall_permille,
+        k.standard_min_share_permille,
+        k.standard_margin_permille,
+    ];
+    if shares.iter().any(|share| !(0..=1000).contains(share)) {
+        return Err(bad(
+            "config.csv: credibility and standard coin shares must be 0..=1000 permille.",
+        ));
+    }
+    // Trust is never under the floor, so the floor keeps the rates' division off 0 (S3b).
+    if !(1..=1000).contains(&k.coin_floor_permille) {
+        return Err(bad(
+            "config.csv: credibility.coin_floor_permille must be 1..=1000.",
+        ));
+    }
+    if k.custody_full_yield_permille < 1
+        || !(1..=1000).contains(&k.custody_flight_permille)
+        || !(0..=1000).contains(&k.custody_spread_relief_permille)
+    {
+        return Err(bad("config.csv: custody.full_yield_permille must be >= 1, custody.flight_permille 1..=1000 and custody.spread_relief_permille 0..=1000."));
+    }
+    Ok(())
+}

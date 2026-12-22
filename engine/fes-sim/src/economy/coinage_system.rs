@@ -1,6 +1,7 @@
 //! `economy.coinage` (Plan 4b, spec K2–K4, C1–C7): once a year, right after the currency system,
 //! each continent's path steps and its nations mint into the room from their bullion.
 use super::coinage::{nations_of, Coinage, CoinageRules};
+use super::credibility::{update_credibility, Credibility};
 use super::currency_system::CurrencyMinted;
 use super::sovereign_sales::settle_sovereign_sales;
 use super::CurrencyState;
@@ -73,6 +74,10 @@ impl System for CoinageSystem {
         let nation_continent: Vec<i32> = (0..banks.nation_count(nodes))
             .map(|n| nodes.continent[banks.nation_node(nodes, n) as usize])
             .collect();
+        // D0: the emergency draw comes first (Task 2A), then coin credibility and fiscal credit.
+        if ctx.world.try_get::<Credibility>().is_some() {
+            update_credibility(&mut ctx.world, &ctx.services.database.config);
+        }
         ctx.world.get_mut::<Coinage>().start_year();
         for c in 0..ctx.world.get::<CurrencyState>().continent_count() {
             let supply = ctx.world.get::<CurrencyState>().coin_supply[c];

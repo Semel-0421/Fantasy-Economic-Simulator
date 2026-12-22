@@ -17,6 +17,9 @@ pub mod office;
 pub mod prices;
 pub mod production_accounts;
 pub mod regional;
+pub mod series;
+#[cfg(test)]
+mod series_tests;
 pub mod statement_history;
 pub mod visibility;
 #[cfg(test)]

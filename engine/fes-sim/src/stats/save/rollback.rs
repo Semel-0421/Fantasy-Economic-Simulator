@@ -135,3 +135,22 @@ fn rollback_keeps_archived_periods_and_matches_the_saved_section() {
     assert_eq!(restored.bytes, saved.bytes);
     assert_eq!(world.journal_archive.closing_turns().count(), periods);
 }
+
+/// The series are in the live section a restore writes and reads back, and not in the copy.
+#[cfg(test)]
+#[test]
+fn rollback_leaves_the_series_as_they_are() {
+    let mut sim = crate::stats::journal_tests::seeded_fixture();
+    for _ in 0..15 {
+        sim.step().unwrap();
+    }
+    let world = &mut sim.context_mut().world;
+    let series = world.stats_series.clone();
+    let saved = super::save_section(world);
+    let rollback = StatsRollback::capture(world);
+
+    world.journal.clear();
+    rollback.restore(world).unwrap();
+    assert_eq!(world.stats_series, series);
+    assert_eq!(super::save_section(world).bytes, saved.bytes);
+}

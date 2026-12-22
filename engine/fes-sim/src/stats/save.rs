@@ -31,8 +31,8 @@ const CARRIAGE_LINKS_VERSION: i32 = 19;
 const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
-/// Outside equity in filings and annual metal accounts after the journal.
-const STATS_VERSION: i32 = 24;
+/// The statistics series after the metal years.
+const STATS_VERSION: i32 = 25;
 type Reader<'a> = DotNetReader<'a>;
 type Writer = DotNetWriter<Vec<u8>>;
 
@@ -158,6 +158,7 @@ fn write_section(
         .expect("writing to Vec");
     journal_part(&mut w, 5);
     world.metal_years.write(&mut w).expect("writing to Vec");
+    world.stats_series.write(&mut w).expect("writing to Vec");
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
         version,
@@ -211,6 +212,7 @@ struct SectionParts {
 /// The parts of a section that only later versions carry.
 struct SectionTail {
     metals: super::office::MetalYears,
+    series: super::series::StatsSeries,
     inventory_notes: super::inventory::InventoryNotes,
     freight: super::freight::FreightEvidence,
     merchant_freight: super::freight::FreightEvidence,
@@ -299,6 +301,7 @@ fn read_tail(
     read_active_journal_links(r, journal, world)?;
     Ok(SectionTail {
         metals: super::office::MetalYears::read(r)?,
+        series: Wire::read(r)?,
         inventory_notes,
         freight,
         merchant_freight,
@@ -358,6 +361,9 @@ impl SectionParts {
         if !self.production.valid_for(world) {
             return Err(invalid("invalid production observations"));
         }
+        if !self.tail.series.valid_for(world) {
+            return Err(invalid("invalid statistics series"));
+        }
         Ok(())
     }
 
@@ -368,6 +374,7 @@ impl SectionParts {
         world.merchant_freight = tail.merchant_freight;
         world.venture_freight = tail.venture_freight;
         world.metal_years = tail.metals;
+        world.stats_series = tail.series;
         world.newspapers = self.newspapers;
         world.fraud = self.fraud;
         world.facility_basis = self.basis;
@@ -494,11 +501,11 @@ fn assert_refused(world: &mut WorldState, version: i32, bytes: &[u8]) {
 
 #[cfg(test)]
 #[test]
-fn pre_metal_year_sections_are_refused() {
+fn sections_before_the_series_are_refused() {
     let mut sim = super::journal_tests::fixture();
     let world = &mut sim.context_mut().world;
     let saved = save_section(world);
-    for version in [22, 23] {
+    for version in [22, 23, 24] {
         assert_refused(world, version, &saved.bytes);
     }
 }
@@ -655,6 +662,7 @@ macro_rules! wire_struct {
 }
 
 mod metal_year;
+mod series;
 
 wire_struct!(Record {
     payer: Account,

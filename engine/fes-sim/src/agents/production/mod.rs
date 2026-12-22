@@ -150,13 +150,22 @@ fn ensure_rows(world: &mut WorldState) {
     books.merchant_start.extend_from_slice(&merchant_tail);
 }
 
-/// What each nation with a subsidy may pay this week (DEC-074); also sets `subsidy_left`.
+/// What each nation with a product or aid subsidy may pay this week (DEC-074, DEC-150): one cap
+/// per nation, shared by both; also sets `subsidy_left`.
 fn open_subsidies(ctx: &mut SimContext) {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
     let mut budget = vec![0i64; ctx.world.get::<BankState>().reserve.len()];
-    for p in &ctx.world.get::<DevelopmentState>().subsidies {
+    let development = ctx.world.get::<DevelopmentState>();
+    for p in &development.subsidies {
+        budget[p.nation as usize] = 1;
+    }
+    for p in development
+        .aid_policies
+        .iter()
+        .filter(|p| p.kind == AID_SUBSIDY)
+    {
         budget[p.nation as usize] = 1;
     }
     for (n, b) in budget.iter_mut().enumerate() {
@@ -550,3 +559,7 @@ impl System for ProductionSystem {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "aid_tests.rs"]
+mod aid_tests;

@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Date: 2026-12-22. Status: **draft; the lead answered its eight open questions on 2026-12-22 and they are written in (section "Settled by the lead"); not approved by the user.** Korean copy: `2026-12-22-statistics-history-and-gdp.ko.md`.
+Date: 2026-12-22. Status: **second draft, rewritten after an independent review (7 blockers, 12 should-fix, all checked in the code and written in; section "What the review changed"); not approved by the user.** Korean copy: `2026-12-22-statistics-history-and-gdp.ko.md`.
 
-**Goal:** Record the new history H1 to H9 with one save step, and publish S1 to S6 (GDP by production, expenditure and income; real GDP and the deflator; M0, M1, M2, velocity and the quantity check; real balances and real interest) as integer figures that NPCs and the player read from the same place.
+**Goal:** Record the new history H1 to H9 with one save step, and publish GDP by production and by income, real GDP and the deflator, M1, M2, velocity and the quantity check, real balances and real interest as integer figures that NPCs and the player read from the same place. GDP by expenditure (S3) is **not built here**: it cannot be built from what the engine records without a balancing line (Open question 1).
 
-**Architecture:** New history is kept beside the existing evidence of the statistics section (`WorldState`, outside the world hash) in one container, `StatsSeries`. Where an existing record already carries the data, the series is a field or a read function on that record and no second copy is made. S1 to S6 are computed once per period by one function, on the turn the office releases the period, into a saved `MacroRelease`; the office table, the view and any NPC reader all go through one read function.
+**Architecture:** New history is kept beside the existing evidence of the statistics section (`WorldState`, outside the world hash) in one container, `StatsSeries`. Where an existing record already carries the data, the series is a field or a read function on that record and no second copy is made. The macro figures of a period are computed once, in the turn that closes the period, from evidence that is complete at that moment, and stored; one read function applies the office's lag, and the office table, the view and any NPC reader all go through it.
 
 **Tech Stack:** Rust; crates `fes-core`, `fes-data`, `fes-sim`; `cargo nextest`.
 
@@ -18,49 +18,127 @@ Date: 2026-12-22. Status: **draft; the lead answered its eight open questions on
 
 ## Global Constraints
 
-- **Purpose rule (spec section 7).** A figure an NPC may use is the published one, and the player sees the same figure in the same turn. This package publishes; it adds no decision use. No agent code reads `StatsSeries` or `MacroRelease` here.
-- **Class G only in the engine.** Everything this package stores is `i64`, `i128` or raw `Fx` (Q47.16). No `f32` or `f64` in `src/stats/` or in a save. Display-only values (percent changes, formatted text) are made in `src/views/statistics.rs` or the client and are never read back.
+- **Purpose rule (spec section 7).** A figure an NPC may use is the published one, and the player sees the same figure in the same turn. This package publishes; it adds no decision use. No agent code reads `StatsSeries` here, and the stored macro figures are private to `macro_accounts`: `published` is the only way out.
+- **Class G only in the new code.** Everything this package stores is `i64`, `i128` or raw `Fx` (Q47.16). No `f32` or `f64` in `src/stats/series/` or `src/stats/macro_accounts/`. Display-only values are made in `src/views/statistics.rs` or the client and are never read back.
 - **Unit-free.** No constant assumes gold or silver. The move to silver pieces is spec section 12 and is not in this package.
 - **No behaviour change.** No coin moves, no price changes, no RNG draw. `fes-golden check` must pass with the recorded fixtures unchanged after every task. If a task changes a fixture, stop and report.
-- **Save.** `stats.history` goes from version 24 to 25 once (Task 1). Older sections are refused, as today (`src/stats/save.rs:226`, user 2026-12-16: no migration).
+- **One join, one save step (lead 2026-12-22).** The package is built on one branch and joins once. `stats.history` goes from version 24 to 25 in Task 1 and every later task adds to the wire under the same number; this is allowed only because no save of an unfinished branch leaves the builder's machine. Older sections are refused, as today (`src/stats/save.rs:226`, user 2026-12-16: no migration). Other lanes that write the same files (`src/agents/production/job.rs`, `job/survey.rs`, `src/stats/save.rs`, `src/stats/aggregate.rs`, the config files, both `config.csv`) are ordered by the lead around that one join.
 - **All computation is done.** No sampling, no skipped scope, no figure left out to save time (design of 12-08, anti-goals).
-- **Tests are mechanical.** Identities, bounds, determinism. No recorded number is pinned. A new test file needs its `mod` line in `tests/main.rs` (`Docs/superpowers/testing.md`).
-- **Shared files.** `src/agents/production/job.rs`, `src/agents/production/job/survey.rs`, `src/stats/save.rs`, `src/stats/aggregate.rs`, the config field and default files and both `config.csv` are written by other lanes too (seasons, seed founding). Tasks 1, 4 and 5 are committed and joined before a lane that writes the same file starts, or go to that lane as a patch.
+- **Tests must be able to fail (lead 2026-12-22).** A test asserts something the code could get wrong: an identity between two paths that are computed apart, a bound that a bug would break, or a hand-made case with a known answer. A relation that is true by construction (`income.gdp() == production.gdp()` when one line closes it) is stated in the text and is not a test. No recorded number is pinned.
+- **Where a test lives.** The crate's `tests/` folder sees `pub` items only. A test marked **(U)** is a unit test in a `*_tests.rs` file beside the code, registered with `#[cfg(test)] mod` in `src/stats/mod.rs`, as `office_tests.rs` is. A test marked **(I)** is in `tests/stats_series.rs` and uses only `pub` items; a new test file needs its `mod` line in `tests/main.rs` (`Docs/superpowers/testing.md`).
 - Gates and long tests follow `2026-12-14-plan4-execution.md` sections 1 and 2. Benchmarks, long runs, joins and pushes need the user's yes each time. One commit per task; report in `.superpowers/sdd/stats-history/task-N-report.md`.
 
 ## Review Focus
 
 Inputs the spec implies and its section 9 does not test. Each has its test in the task named.
 
-1. **A market that reprices every 4 weeks.** Three of the five levels do not reprice weekly (`fes-data/src/config/defaults.rs:7-27`: periods 4, 4, 2, 1, 1). A "weekly" price change read every week would be zero three weeks in four and the variance would be wrong. H1 is updated only on a cell's own price step and scaled to weeks. Task 6.
-2. **A save made between the close of a quarter and its release.** The release is computed from saved evidence two weeks after the close; a save and load in between must give the same release. Task 10.
-3. **Years 1 and 2, before the reference year exists.** Real GDP, the deflator and every line that needs them are absent (not zero) until the year-2 basket exists (`src/stats/price_index.rs:71`). Task 9.
-4. **A scope without an issuer.** Nations and regions have no coin supply of their own (`src/stats/regional.rs:17,121-128`); M0 is absent there and M1, M2 and velocity are still published. Task 11.
-5. **A period with zero money or zero output in a scope** (an empty region): velocity, `k`, the deflator and every ratio are absent, never a division by zero or a saturated number. Tasks 9 and 11.
+1. **A market that reprices every 4 weeks.** Three of the five levels do not reprice weekly (`fes-data/src/config/defaults.rs:7-27`: periods 4, 4, 2, 1, 1). H1 is updated only on a cell's own price step and scaled to weeks. Task 7.
+2. **A save made between the close of a quarter and the turn it may be read.** The figures are in the save from the close; the read function hides them until the lag has passed. A save and load in between must change neither. Task 13.
+3. **Periods before the reference prices exist.** Real GDP, the deflator and every line that needs them are absent (not zero) for year 1 and for quarters 1 to 3 of year 2. Task 11.
+4. **A scope without an issuer.** Nations and regions have no coin supply of their own (`src/stats/regional.rs:17,121-128`); M0 is absent there and M1, M2 and velocity are still published. Task 12.
+5. **A period with zero money or zero output in a scope** (an empty region): velocity, `k`, the deflator and every ratio are absent, never a division by zero or a saturated number. Tasks 11 and 12.
+
+---
+
+## What the review changed
+
+An independent reader checked the first draft (`4585b157`) against the base. Each finding was read again in the code for this rewrite. All seven blockers hold.
+
+| # | Finding | In the code | This plan now |
+|---|---|---|---|
+| B1 | Consigned output counted twice | Holds. `consign_to_market` posts `FacilityOutput` and `ConsignedOutput` for the same units (`src/agents/production/job/output.rs:592-617`); the engine's own producer sum uses `FacilityOutput` only (`src/stats/office_tests.rs:155-157`) | `ConsignedOutput` is a comparator, in GDP and in H7's weights. Boundary table, Tasks 6 and 10 |
+| B2 | Signs of spoilage and trade margin reversed | Holds (make 10, spoil 3, sell 7: production is expenditure **plus** the spoiled 3) | No valuation line is built. The right signs are in Open question 1 |
+| B3 | The valuation line had no sources | Holds. The journal is archived at the quarter close (`src/stats/aggregate.rs:1112`); `market_inventory` is keyed (group, continent), skips lots without a group (`src/stats/inventory.rs:123-143`) and has no nation or region | Expenditure is not built. Every figure is computed in the closing turn, from evidence complete at that moment (see S9) |
+| B4 | Boundaries of the three sides differ | Holds. `Construction` is paid straight to households with no production row (`src/agents/investment.rs:338-345`, `895-901`, `src/commands/facility.rs:374-380`); the state pays wages from its reserve (`src/agents/state_spending.rs:39-62`); the home surplus is consigned and sold (`src/agents/purses_systems.rs:299-318`); freight a merchant pays is in `TransportOutput` (`src/stats/production_accounts/carriage.rs:31-43`) | The boundary table comes first. Government output and construction are counted at cost; home output once, at production (lead's decision 3). Task 9 records the lines the lanes cannot tell apart |
+| B5 | Taxes and subsidies counted twice; the lane cannot split `Tax` | Holds. A lane is (payer sector, payee sector, kind) (`src/stats/aggregate.rs:55`); a merchant's toll is `Tax` (`src/agents/merchants/job_trip.rs:179`) and so is the merchant's severance tax (`src/agents/income_tax.rs:273`). The luxury tax is withheld out of the sale value (`purses_systems.rs:177-199`, `src/economy/pricing/foreign.rs:436-444`); the subsidy is paid on top of the list value (`output.rs:619-638`) | GDP is at market prices as posted, `O − I`, with no tax or subsidy adjustment. Taxes and subsidies are memo lines, by kind and payer account where that can be told (lead's decision 2). Tasks 9 and 10 |
+| B6 | No per-issuer rate exists | Holds. `service_bond` accrues at `state_bond_interest` or `company_bond_interest` (`src/agents/credit_system.rs:204-214`) | H3 is the config rate by issuer class now. The per-issuer spread is Task 15, after Plan 4c C1 joins (lead's decision 5) |
+| B7 | Order and types | Holds. `TableView` has columns and rows only (`src/stats/office.rs:92-95`) | Tasks are in dependence order; every type is defined before its first use; no table note is needed; each test is marked (U) or (I) |
+| S1 | The income identity is true by construction | Holds | It is no longer a test. Wages and dividends are checked against the quarter fold, a path computed apart; the closing line is reported and bounded. Task 10 |
+| S2 | Agreement with the finance record cannot pass | Holds. `recompute` places merchant and player cash by where they stand, in the home coin (`src/agents/finance_system.rs:101-110`); `regional` seats by `Account::node` and keeps negative balances (`regional.rs:79-81`) | Test dropped. Replaced by a partition of the same balances. Task 4, C14 |
+| S3 | Output can exceed capacity | Holds. `full_output` draws a spread of `variance_permille` around capacity (`src/agents/production/job.rs:501-509`, `fes-core/src/det.rs:91-96`) | The bound carries the spread. Task 5 |
+| S4 | The forked idle test is vacuous; `Blocked` missing in `apply_plans` | Holds. `Batching::RELEASE` never forks (`job/survey.rs:37-41`); a facility that may not produce has no plan (`src/agents/production/job/survey.rs:161`, `200`) | The test passes explicit batch sizes; `Blocked` is set where the plan is `None`. Task 5 |
+| S5 | `no_real_figure_before_the_reference_year` contradicted the rule | Holds | One rule: a period has real figures if and only if the reference prices exist when it closes. Task 11 |
+| S6 | Reference prices lacked a rate series; net demand can be negative | The price evidence has no mean rate (`src/stats/prices.rs:14-28`) | Reference prices and the year's rate are taken from the year-2 production evidence, which carries both coins per row. No price evidence, no demand weight. Task 11 |
+| S7 | Net or gross deflator | Was unsaid | Gross: the deflator of the scope's goods **output** rows. Task 11 |
+| S8 | One version, several layouts | Holds | "One join, one save step" in Global Constraints |
+| S9 | `finish_turn` returns early off a quarter end | Holds (`aggregate.rs:1093-1098`) | Nothing runs at `E + lag`. The figures are computed in the closing turn and the lag is applied when reading, as `Period::published` does for every other table (`office.rs:28-53`) |
+| S10 | Inflation and the loan rate must be taken at the close | Holds | Follows from S9. Task 12 |
+| S11 | The float scan fails on existing code | Holds (`src/stats/save/deferred.rs:133-134`, `office_tests.rs:190-193`) | The scan covers the two new folders only. Task 16 |
+| S12 | Carrier `Upkeep` is both an intermediate and a wage | Holds (`carriage.rs:54-59`, `office.rs:254-257`) | `TransportIntermediate` is not subtracted; `Upkeep` is a wage. This is the engine's own producer boundary (`office_tests.rs:150-156`). Boundary table |
+| Minor | Tolerances; the HHI test; the weekly scope lookup | Hold | Tolerances are derived in Task 12; the HHI test is replaced by hand-made cases in Task 6; the weekly pass reads the seller's node and its ancestors, with no fold (Task 7) |
 
 ---
 
 ## Spec corrections needed
 
-What the spec says exists, checked in the code at the base. Where it is wrong, this plan follows the code and says so here.
+What the spec says exists, checked in the code at the base. Where it is wrong, this plan follows the code and says so here. C1 to C13 were accepted by the lead on 2026-12-22; C14 to C18 are new.
 
 | # | Spec says | Code | This plan |
 |---|---|---|---|
-| C1 | Section 3: goods flows by (good, sector, sector) | The lane key is the good's **category**, and it holds value only, no quantity (`src/stats/aggregate.rs:558,586`) | H6 and H8 need quantity and value by good. Task 5 adds them to the quarter fold |
-| C2 | Section 3, S2: production accounts hold a "reference value", read as value at the reference price | `reference_q16` is the value **converted at the exchange rate** to reference coins (`src/stats/production_accounts.rs:283`). It is not a constant-price value | Real values are `quantity × reference price of the good`. Task 9 saves the reference prices of year 2 |
+| C1 | Section 3: goods flows by (good, sector, sector) | The lane key is the good's **category**, and it holds value only, no quantity (`src/stats/aggregate.rs:558,586`) | H6 and H8 need quantity and value by good. Task 6 adds them to the quarter fold |
+| C2 | Section 3, S2: production accounts hold a "reference value", read as value at the reference price | `reference_q16` is the value **converted at the exchange rate** to reference coins (`src/stats/production_accounts.rs:283`). It is not a constant-price value | Real values are `quantity × reference price of the good`. Task 11 |
 | C3 | Section 3: production accounts by (node, industry, good-grade) | Keyed by the posting **region** (or a higher node), `src/stats/production_accounts.rs:262-263` | Region is the finest scope everywhere in this plan |
-| C4 | H1: weekly log price change per cell | A cell reprices on its level's cadence, every 1, 2 or 4 weeks | Review Focus 1, Task 6 |
+| C4 | H1: weekly log price change per cell | A cell reprices on its level's cadence, every 1, 2 or 4 weeks | Review Focus 1, Task 7 |
 | C5 | H4: per node, a new series | The wage bill (kinds `Wage`, `WeeklyWage`, `Upkeep`, `SurplusLevy`, `src/stats/office.rs:254-257`) and employed person-quarters (`src/stats/regional.rs:23`) both exist per scope for 4 quarters and 10 years | **No new state.** A read function joins them (Task 3). Region is the finest scope |
-| C6 | H5 reasons: missing input, no cash, no demand, no labour, guard `input_cost >= output_value` | Production has **no labour input**: employment is a modelled rate per purse (`src/agents/labor.rs:8`). The guard does not stop a run by itself: it stops the **bid** for a missing input (`src/agents/production/job.rs:650`, `job/survey.rs:350`). A full destination stops a run (`job.rs:395-411`), and so does a block on the business or an empty mine (`production/mod.rs:449`) | Reasons recorded: `MissingInput`, `Unprofitable` (input missing and the guard withheld the bid), `NoCash`, `NoDemand` (no room, or a plan of zero), `Blocked`. "No labour" has no source and is dropped as an idle reason (lead 2026-12-22) |
-| C7 | H7: a yearly input matrix kept 10 years | The yearly production accounts already keep input and output quantities by (region, industry, good, class) for 10 years (`src/stats/production_accounts.rs:288-292`) | **No new state.** A read function builds the matrix (Task 5) |
-| C8 | S5: `V = GDP / mean(M1)` from the finance records | Finance records are quarter-end points, and `nation_deposits` adds demand, term and fund coins together (`src/agents/finance_system.rs:125`). No mean of M1 exists | A new weekly record of the money aggregates per scope, beside coins held (Task 4). It is the tenth series; the spec's table has no id for it |
+| C6 | H5 reasons: missing input, no cash, no demand, no labour, guard `input_cost >= output_value` | Production has **no labour input**: employment is a modelled rate per purse (`src/agents/labor.rs:8`). The guard does not stop a run by itself: it stops the **bid** for a missing input (`src/agents/production/job.rs:650`, `job/survey.rs:350`). A full destination stops a run (`job.rs:395-411`), and so does a block on the business or an empty mine (`production/mod.rs:449`) | Reasons recorded: `MissingInput`, `Unprofitable` (input missing and the guard withheld the bid), `NoCash`, `NoDemand` (no room, or a plan of zero), `Blocked`. "No labour" is dropped (lead 2026-12-22) |
+| C7 | H7: a yearly input matrix kept 10 years | The yearly production accounts already keep input and output quantities by (region, industry, good, class) for 10 years (`src/stats/production_accounts.rs:288-292`) | **No new state.** A read function builds the matrix (Task 6) |
+| C8 | S5: `V = GDP / mean(M1)` from the finance records | Finance records are quarter-end points, and `nation_deposits` adds demand, term and fund coins together (`src/agents/finance_system.rs:125`). No mean of M1 exists | A new weekly record of the money aggregates per scope, beside coins held (Task 4) |
 | C9 | S5: `M0` = coin supply, per scope | Issued coins exist only per continent and the world (`src/stats/regional.rs:17,121-128`) | Review Focus 4 |
-| C10 | S1: taxes on products | One `TransferKind::Tax` carries every tax (`src/stats/journal.rs:32`); `ShipperToll` is separate | Task 8 step 1 surveys the `Tax` call sites first; a mixed call site stops the task (lead's answer 2) |
-| C11 | Section 2: published inflation in `finance_system.rs` `publish` | Confirmed (`src/agents/finance_system.rs:302-314`). It is published at the new year **with no lag**, while office tables lag 2 weeks | Not changed here; a later step ("Not in this package", lead's answer 4) |
-| C12 | H3: quarter-end yield to maturity per issuer | **The bond rows were not read to the end.** I found the issue and redemption evidence (`src/stats/bond_evidence.rs`) and the offer tables (`src/agents/credit.rs:155`) but no secondary price of a bond, and no bond market is planned here | H3 is the rate the bond accrues now: the rate at issue plus the issuer's current spread. It is **not a market yield** (lead's answer 3). Task 7 step 1 reads the bond rows first |
-| C13 | Section 4: "all are added to the statistics save section" | Confirmed as the right place: the section is outside the world hash (`src/world/mod.rs:69`, `src/stats/aggregate.rs:1004`), so fixtures do not move | Kept. The series are not in the world hash; Task 12's tests compare the section's bytes instead |
+| C10 | S1: `GDP = Σ(O − I) + taxes on products − subsidies` | Output is posted at the market's list price. The luxury tax is taken out of that sale value, so it is already inside `O`; the subsidy is paid on top, so it is not (B5). One `TransferKind::Tax` carries every tax | `GDP = O − I` at market prices as posted. Taxes and subsidies are memo lines (lead's decision 2) |
+| C11 | Section 2: published inflation in `finance_system.rs` `publish` | Confirmed (`src/agents/finance_system.rs:302-314`). It is published at the new year **with no lag**, while office tables lag 2 weeks | Not changed here ("Not in this package") |
+| C12 | H3: quarter-end yield to maturity per issuer | Every bond accrues at one of two config rates (B6). There is no bond price and no per-issuer rate | H3 is the accrual rate of the issuer's class. **It is not a market yield.** The spread is Task 15, after C1 |
+| C13 | Section 4: "all are added to the statistics save section" | Confirmed as the right place: the section is outside the world hash (`src/world/mod.rs:69`, `src/stats/aggregate.rs:1004`), so fixtures do not move | Kept |
+| C14 | S5: `M1 = M0 −` the coins banks hold for themselves | Coins held are counted at the **seat** of the account, at face, whatever their coin (`regional.rs:79-81`); issued coins are counted by **currency**. A merchant abroad holds home coins at a foreign seat. The two do not add up per continent, and negative balances are in the held total | M1 and M2 are sums of balances seated in the scope. `M0 ≥ M1` is not asserted. The partition of balances is (Task 4) |
+| C15 | S1: output of producers includes consigned goods | `ConsignedOutput` repeats units already in `FacilityOutput` (B1) | Comparator |
+| C16 | S3: GDP by expenditure from the goods lanes | The lanes hold value by category; no final-use quantity, no cost of goods sold, no stock by nation or region, no split of the home surplus between eaten and spoiled (B3, B4) | Not built. Open question 1 |
+| C17 | S1 covers every industry | Trade, commission, storage and insurance have no output row. Freight a merchant pays is transport output with no user row | Said in the boundary table. Open question 2 |
+| C18 | S4: income closes from recorded series | Wages and dividends are recorded. **Retained profit is not**: a filed statement holds a balance, postings by kind and a cash flow, and no profit line (`src/stats/disclosure.rs:58-86`); its net assets also move with revaluation, loans and capital | One closing line, "retained profit and distribution margin", where DEC-142 and the user's workbook have two. It is reported and bounded, not tested as an identity. Open question 4 |
 
-Confirmed as the spec says: `QUARTER_HISTORY` 4 and `YEAR_HISTORY` 10 (`src/stats/aggregate.rs:12-13`); 18 production classes (`production_accounts.rs:15-41`); price evidence with quote sums and settled demand per (outlet, good-grade) and the first-quarter and year-2 bases (`src/stats/prices.rs:14-28,131-137`); the Laspeyres index, base 10000 (`src/stats/price_index.rs:97-128`); coins held, population and employed person-quarters per scope (`regional.rs:13-24`); the money index and exchange rate (`src/economy/currency.rs:116-131`); 20 finance records (`fes-data/src/config/defaults.rs:351`); market cell price and previous price (`src/economy/markets.rs:54-55`); share price = fundamental × premium (`src/agents/asset_prices.rs:227-243`); the office's lag (`src/stats/office.rs:28-53`, `statistics.publish_lag_weeks`, default 2). `log2` and `sqrt` are private in `src/economy/pricing/demand.rs:250,349`, as section 5 says.
+Confirmed as the spec says: `QUARTER_HISTORY` 4 and `YEAR_HISTORY` 10 (`src/stats/aggregate.rs:12-13`); 18 production classes (`production_accounts.rs:15-41`); price evidence with quote sums and settled demand per (outlet, good-grade) (`src/stats/prices.rs:14-28`); the Laspeyres index, base 10000 (`src/stats/price_index.rs:97-128`); coins held, population and employed person-quarters per scope (`regional.rs:13-24`); the money index and exchange rate (`src/economy/currency.rs:116-131`); 20 finance records (`fes-data/src/config/defaults.rs:351`); market cell price and previous price (`src/economy/markets.rs:54-55`); share price = fundamental × premium (`src/agents/asset_prices.rs:227-243`); the office's lag (`src/stats/office.rs:28-53`, `statistics.publish_lag_weeks`, default 2). `log2` and `sqrt` are private in `src/economy/pricing/demand.rs:250,349`, as section 5 says.
+
+---
+
+## The boundary of GDP
+
+Every task from 9 on refers to this section. It says, for each production class and each journal kind, which side it enters and at what price. "Market price as posted" is the market cell's price at the moment of the posting: the luxury tax is inside it, the product subsidy is not.
+
+### Production classes (`ProductionClass`, 18)
+
+| Class | What the engine posts, and at what price | Production | Income | Expenditure (when it is built) |
+|---|---|---|---|---|
+| `FacilityOutput` | Units handed to the market, at the list price at handover (`output.rs:592-600`); kept seed and the whole output of a player's or a marketless facility, at the price at production (`output.rs:552-563`); metal the crown takes, at the coins paid (`output.rs:225-231`). Units put in a warehouse are not output until handed over | **+ market output** | inside the margin and the lines below | sold or in stock |
+| `HomeOutput` | Units grown at home, at the market's price that week (`src/economy/pricing/mod.rs:388-400`) | **+ own-account output**, once | **+ own-account income**, the same number | the part eaten, once it can be told from the part spoiled or sold |
+| `TransportOutput` | The haul charge of a facility's delivery, and freight accrued under a carriage contract, whoever pays it (`carriage.rs:31-43`) | **+ market output** | inside the margin | bought by households only as part of a price |
+| `PurchasedInput`, `StoredInput`, `PurchasedAid`, `StoredAid` | Inputs and aids used, at their full price (the state's part of an aid is `AidSubsidy`) | **− intermediate** | - | - |
+| `FacilityHaul` | The same haul charge as the `TransportOutput` row beside it (`production_accounts.rs:129-131`) | **− intermediate** | - | - |
+| `TransportIntermediate` | Route fees, upkeep, escort, storage, premium and exchange fees a carrier pays under a contract (`carriage.rs:54-59`) | **not subtracted**: the sellers of these services have no output row, and `Upkeep` is a wage. The engine's producer sum does not subtract it either (`office_tests.rs:150-156`) | `Upkeep` is in wages | - |
+| `ProductSubsidy`, `AidSubsidy` | Coins the state adds (`output.rs:619-638`) | memo | memo | memo |
+| `ConsignedOutput` | The same units as `FacilityOutput`, at the intake quote (B1) | comparator | - | - |
+| `FacilityListOutput`, `TransportPaid`, `StoredDeliveryQuote`, `DeliveredOffer`, `DeliveryFloatCoins`, `DeliveryBillFace` | List-price and cash-only lanes (`production_accounts.rs:1-2`) | comparator | - | - |
+
+### Journal kinds (`TransferKind`)
+
+The payer's **account**, not its sector alone, decides the wage rows: a state enterprise's facility and the state's reserve are both sector S13 (`src/stats/account.rs:85,102`), and only the reserve's wages are government output.
+
+| Kinds | Payer | Production | Income | Expenditure (when it is built) |
+|---|---|---|---|---|
+| `Wage`, `WeeklyWage`, `Upkeep`, `SurplusLevy` (the office's wage kinds) | `Account::BankReserve` | **+ government output at cost** | **+ public wages**, the same number | government consumption |
+| the same four | a company account (S11, S12, S15, or S13 other than the reserve) | not again: it is inside value added | **+ wages**, on a cash basis: an unpaid wage enters when it is paid | - |
+| the same four | `Account::Noble`, `Account::Player` (S14: `src/agents/nobles.rs:313-328`, `src/agents/roads.rs:138-153`) | none: no output row | memo, "household service wages" (Open question 2) | - |
+| `Construction` | any | **+ own-account capital formation at cost** (the coins paid, after the seed and start cash the engine takes off) | **+ construction pay**, the same number | investment |
+| `Dividend` | any, to a payee in S14 or S13 | - | **+ dividends** | - |
+| `Dividend` | any, to a company or a bank's fund (`src/agents/ventures.rs:72-81`) | - | memo: the same profit would be counted twice when the holder pays it on | - |
+| `Purchase`, `MetalPurchase` | any | not again: output is counted when made | - | final use by the buyer's sector |
+| `Subsidy`, `ShipperToll`, `CompanyTax`, `CompanyTaxRefund` | any | memo | memo | - |
+| `Tax` | households, a merchant, any other | memo, **three lines by payer account**. They cannot be split further: a merchant's `Tax` is a road toll or a severance tax | memo | - |
+| `Rent`, `Interest`, `Fee`, `RouteFee`, `EscortFee`, `StorageFee`, `MarketCommission`, `FxFee`, `AgencyCommission`, `AgencyPenalty`, `Premium`, `Claim`, `LobbyFee`, `CarriageFreight`, `CarriageDamages`, `DelayPenalty`, `StorageReimbursement`, `MiningRight`, `CompanyTaxDistribution` | any | **none**: these services have no output row (C17) | inside the closing line | - |
+| `ShareIssue`, `BondIssue`, `BondRedeem`, `Loan`, `Repay`, `Deposit`, `Withdraw`, `Transfer`, `InternalFunding`, `Seeding`, `Mint`, `WriteOff`, `Seizure`, `CollateralSeizure`, `StolenCash` | any | none (financial) | none | none |
+
+So, in every scope and period:
+
+- `GDP by production = market output + own-account output + government output + construction − intermediate`.
+- `GDP by income = wages + public wages + construction pay + own-account income + dividends + retained profit and distribution margin`. Public wages, construction pay and own-account income equal their production lines by construction. The last line is the closing line: the market value added that reached neither wages nor final dividends (retained profit, rent, interest, taxes, fees). It can be negative: a merchant's wages are in wages while trade has no output row.
+- What is **absent** from production at this base: the value added of trade (a merchant's margin less the freight the merchant pays), of commission, storage and insurance. Freight a merchant pays stays in transport output, so GDP is too high by that freight and too low by the trade margin. Open question 2.
 
 ---
 
@@ -70,67 +148,70 @@ Confirmed as the spec says: `QUARTER_HISTORY` 4 and `YEAR_HISTORY` 10 (`src/stat
 |---|---|---|
 | `fes-data/src/config/{fields,defaults,statistics,parity}.rs`, `data/free/config.csv`, `data/fullscale/config.csv` | three memory keys | 1 |
 | `src/stats/series.rs` (new), `src/stats/series/period.rs` (new) | `StatsSeries`, `PeriodSeries` | 1 |
-| `src/stats/save.rs`, `src/stats/save/series.rs` (new), `src/stats/mod.rs`, `src/world/mod.rs` | version 25, wire, field | 1 |
+| `src/stats/save.rs`, `src/stats/save/series.rs` (new), `src/stats/mod.rs`, `src/world/mod.rs` | version 25, wire, field, `pub fn stats_series` | 1 |
 | `src/stats/series/shares.rs` (new) | H2 | 2 |
 | `src/stats/series/labour.rs` (new) | H4 read function | 3 |
-| `src/stats/regional.rs`, `src/stats/regional_tests.rs` | money aggregates | 4 |
-| `src/stats/series/idle.rs` (new), `src/agents/production/{mod.rs,job.rs,job/survey.rs}` | H5 | 4b |
-| `src/stats/aggregate.rs`, `src/stats/save.rs`, `src/stats/series/inputs.rs` (new) | H8 in the fold; H7 read function | 5 |
-| `src/stats/series/price_moments.rs` (new), `src/stats/series/demand_moments.rs` (new) | H1, H6 | 6 |
-| `src/stats/series/yields.rs` (new) | H3 | 7 |
-| `src/stats/macro_accounts.rs` (new), `src/stats/macro_accounts/{lines,gdp,real,money}.rs` (new) | S1 to S6 | 8 to 11 |
-| `src/stats/series/okun.rs` (new) | H9 | 11b |
-| `src/stats/office.rs`, `src/views/statistics.rs` (new), `src/views.rs` | tables and view | 10 |
-| `tests/stats_series.rs` (new), `tests/macro_accounts.rs` (new), `tests/main.rs` | tests | all |
-| `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/systems/SYS_BANKING.md` | section version, tables | 12 |
+| `src/stats/regional.rs`, `src/stats/regional_tests.rs`, `src/stats/account.rs` | money aggregates | 4 |
+| `src/stats/series/idle.rs` (new), `src/agents/production/{mod.rs,job.rs,job/survey.rs}` | H5 | 5 |
+| `src/stats/aggregate.rs`, `src/stats/save.rs`, `src/stats/series/inputs.rs` (new) | H8 in the fold; H7 read function | 6 |
+| `src/stats/series/price_moments.rs` (new), `src/stats/series/demand_moments.rs` (new) | H1, H6 | 7 |
+| `src/stats/series/rates.rs` (new) | H3 | 8, 15 |
+| `src/stats/macro_accounts.rs` (new), `src/stats/macro_accounts/lines.rs` (new) | boundary roles and the weekly boundary record | 9 |
+| `src/stats/macro_accounts/{gdp,real,money}.rs` (new) | production, income, real GDP, money | 10 to 12, 14 |
+| `src/stats/office.rs`, `src/views/statistics.rs` (new), `src/views.rs` | store, read function, tables, view | 13 |
+| `src/stats/series/okun.rs` (new) | H9 | 14 |
+| `src/stats/series_tests.rs`, `src/stats/macro_accounts_tests.rs` (new), `tests/stats_series.rs` (new), `tests/main.rs` | tests | all |
+| `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/systems/SYS_BANKING.md` | section version, tables | 16 |
 
 ## Order and the dependence on `claude/fxmath`
 
-`claude/fxmath` was not on the remote when this plan was written (2026-12-22). This plan assumes the names of spec section 5: `Fx::ln(self) -> Fx`, `Fx::powi(self, n: u32) -> Fx`, `fes_core::fxmath::ew_update(mean: Fx, var: Fx, x: Fx, lambda: Fx) -> (Fx, Fx)`. The builder uses the names that branch really has and notes any difference in the report.
+`claude/fxmath` was not on the remote when this plan was written (2026-12-22). This plan assumes the names of spec section 5: `Fx::ln(self) -> Fx`, `Fx::powi(self, n: u32) -> Fx`, `fes_core::fxmath::ew_update(mean: Fx, var: Fx, x: Fx, lambda: Fx) -> (Fx, Fx)`. The builder follows the names that branch really has (lead 2026-12-22) and notes any difference in the report.
 
-| Task | Needs `fxmath` | May start before it |
+A task uses only types of tasks above it.
+
+| Task | Needs | May start before `fxmath` |
 |---|---|---|
-| 1 Container, save step, config | no | yes |
-| 2 H2 share history | no | yes |
-| 3 H4 wage rate | no | yes |
-| 4 Money aggregates | no | yes |
-| 4b H5 idle log | no | yes |
-| 5 H8 seller units, H7 input matrix | no | yes |
-| 6 H1 and H6 moments | **yes** (`ln`, `powi`, `ew_update`) | no |
-| 7 H3 accrual rates | no | yes |
-| 8 S1, S4: lines, production, income | no | yes |
-| 9 S2: real GDP, deflator; S3 expenditure | no | yes |
-| 10 Release, office tables, view | no | yes |
-| 11 S5, S6 | levels no; the quantity check lines **yes** (`ln`) | levels yes |
-| 11b H9 | **yes** (`ln`, `ew_update`) | no |
-| 12 Gate and documents | - | last |
+| 1 Container, save step, config | - | yes |
+| 2 H2 share history | 1 | yes |
+| 3 H4 wage rate | - | yes |
+| 4 Money aggregates | - | yes |
+| 5 H5 idle log | 1 | yes |
+| 6 H8 seller units, H7 input matrix | - | yes |
+| 7 H1 and H6 moments | 1, 6, **`fxmath`** | no |
+| 8 H3 accrual rate | 1, 2 (`Ring`) | yes |
+| 9 Boundary roles and record | 1 | yes |
+| 10 Production and income | 9 | yes |
+| 11 Real GDP and deflator | 10 | yes |
+| 12 Money, velocity, real rates | 4, 8, 10, 11 | yes |
+| 13 Store, read function, tables, view | 10, 11, 12 | yes |
+| 14 Quantity check and H9 | 13, **`fxmath`** | no |
+| 15 H3 spread | 8, **Plan 4c C1 joined** | - |
+| 16 Gate and documents | all | last |
 
-Tasks 1 to 5 and 7 to 10 can be built and joined before `fxmath` lands. Tasks 6, 11 (second half) and 11b wait for it.
+Tasks 1 to 6 and 8 to 13 can be built before `fxmath` lands. Task 15 is built only after `origin/claude/plan4c-c1` has joined the base; if the package is ready to join before that, Task 15 goes to the lead as a follow-up and the package joins without it.
 
 ## Where each thing happens in the turn
 
-All of it is in `stats::finish_turn` (`src/stats/aggregate.rs:1086`, called at `src/pipeline.rs:310`, after the last dispatch and before the clock advances), except H5.
+All of it is in `stats::finish_turn` (`src/stats/aggregate.rs:1086`, called at `src/pipeline.rs:310`, after the last dispatch and before the clock advances), except H5. `finish_turn` returns early when the turn is no quarter end (`aggregate.rs:1093-1098`); everything quarterly is inside the block after that return, and nothing in this package needs a turn of its own.
 
 | When | What | Where |
 |---|---|---|
-| Production phase, every week | H5 outcome of each facility | `production/job.rs` `run_facility`, folded in `close_production` (`production/mod.rs:489`) |
-| Every week, `finish_week_evidence` | H1 on cells whose level is due; H6 weekly units; money aggregates | after `prices.observe_week` and inside `regional.finish_week` (`aggregate.rs:1011,1016`) |
+| Production phase, every week | H5 outcome of each facility | `production/job.rs`, `job/survey.rs`, folded in `close_production` (`production/mod.rs:489`) |
+| Every week, `finish_week_evidence` (`aggregate.rs:1002-1027`) | H1 on cells whose level is due; H6 weekly units; money aggregates; the boundary record | after `prices.observe_week`, inside `regional.finish_week`, and beside `record_carriage_week` |
 | Quarter end, in the fold | H8 units and value by seller group | `Fold::add_goods` (`aggregate.rs:553`) |
-| Quarter end, after `stats_history.push` | H2, H3 points; H6 quarterly moments | `aggregate.rs:1113` |
-| Close of year 2 | reference prices | with `prices.second_year` |
-| **Release turn**: the turn `t` with `(t − lag)` a quarter end | `MacroRelease` of that quarter (and of the year, after quarter 4); H9 at a year's release | `macro_accounts::release_due`, last in `finish_turn` |
+| Quarter end, after `stats_history.push` (`aggregate.rs:1113`) | H2 and H3 points; H6 quarterly moments; at the close of year 2, the reference prices; then **the macro figures of the quarter, and after quarter 4 of the year**; H9 at a year's close | one function, `macro_accounts::close_period` |
 
-A period closed at turn `E` is readable from turn `E + 1 + lag` (`Period::published`, `office.rs:44-49`). The release is computed in the finish of turn `E + lag`, so it is in the save before the first turn that may read it, and the cost does not fall on the quarter-close turn, which is already the slowest. With `lag = 0` it is computed in the close itself.
+A period closed at turn `E` is readable from turn `E + 1 + lag` (`Period::published`, `office.rs:28-53`). The figures are stored at `E`; `macro_accounts::published` returns nothing before the lag has passed. So the published inflation and the loan rate inside a figure are those standing at the period's close.
 
 ## Memory
 
 | Series | Per cell | Cells |
 |---|---|---|
-| H1 | 17 bytes: `mean` and `var` (raw `Fx`, 8 + 8) and `weeks` (`u8`), three parallel `Vec`s | one per priced cell, the cells of `price_cells` (`src/stats/prices.rs:52`). Upper bound at full scale: 1,580 nodes × 99 goods × 4 grades = 625,680 cells = 10.6 MB; the builder records the real count in Task 6 |
+| H1 | 17 bytes: `mean` and `var` (raw `Fx`, 8 + 8) and `weeks` (`u8`), three parallel `Vec`s | one per priced cell, the cells of `price_cells` (`src/stats/prices.rs:52`). Upper bound at full scale: 1,580 nodes × 99 goods × 4 grades = 625,680 cells = 10.6 MB; the builder records the real count in Task 7 |
 | H6 | 50 bytes: six raw `Fx` and two `u8` counts; about 40 more in the map | one per (scope, base good) that had a sale |
 | H9 | 57 bytes: seven raw `Fx` and one `u8` | one per scope |
 
-None of the three grows with time. H2 and H3 are rings of 20 `i64` (160 bytes per listing or issuer). H5, H8 and the money aggregates follow the 4 quarters + 10 years rule.
+None of the three grows with time. H2 and H3 are rings of 20 `i64` (160 bytes per listing or issuer). H5, H8, the money aggregates, the boundary record and the macro figures follow the 4 quarters + 10 years rule.
 
 ## Expected cost per turn
 
@@ -138,20 +219,21 @@ No benchmark is run without the user's yes (rule 16). Each new block gets a prob
 
 | Block | Work | Turn | Risk |
 |---|---|---|---|
-| H1 | one `ln` and one `ew_update` per due cell | weekly | low: the same pass as the price reading, which is already forked (`stats/prices`). Label `stats/series/prices` |
+| H1 | one `ln` and one `ew_update` per due cell | weekly | low: the same pass as the price reading. Label `stats/series/prices` |
 | H5 | one byte per facility in the job; one map add per facility after | weekly | low |
-| Money aggregates | three more columns in the balance pass that `regional.finish_week` already makes; term deposits and fund value per bank | weekly | **fund value**: it prices each fund's holdings. Label `stats/series/money`. If it is over 5 ms at full scale, report; the fallback (quarter-end fund value) needs the lead's yes |
-| H6 weekly | one pass over the week's goods records | weekly | **medium**: the count of goods records per week at full scale is not known to this plan. Label `stats/series/demand` |
-| H8 | one map add per goods record inside the fold that already visits it | quarter close | **medium**: the map can be large (scope × good × group). It adds to the slowest turn. Label `quarter_close/seller_units` |
+| Money aggregates | four more sums in the balance pass that `regional.finish_week` already makes; term deposits and fund value per bank | weekly | **fund value**: it prices each fund's holdings. Label `stats/series/money`. If it is over 5 ms at full scale, report; the fallback (quarter-end fund value) needs the lead's yes |
+| Boundary record | one pass over the week's journal records, as `record_carriage_week` already makes one (`carriage.rs:45-50`) | weekly | low to medium: the count of records per week at full scale is not known to this plan. Label `stats/series/boundary` |
+| H6 weekly | one pass over the week's goods records; the seller's scopes come from its node and the node table | weekly | **medium**, for the same unknown count. Label `stats/series/demand` |
+| H8 | one map add per goods record inside the fold that already visits it | quarter close | **medium**: the map can be large (scope × good × group). Label `quarter_close/seller_units` |
 | H2, H3 | one share price per listing, one rate per issuer | quarter close | low to medium: `share_price` reads earnings per facility. Label `stats/series/shares` |
-| S1 to S6 | sums over the period's production rows and lanes, per scope | release turn (2 weeks after a close) | low; off the close turn by design |
-| Save size | H1 up to 10.6 MB, H8 by its map | - | reported in Task 12 |
+| Macro figures | sums over the period's production rows, boundary rows and regional totals, per scope | quarter close | **medium**: it is on the slowest turn now (S9 left no other honest place). The work is one pass over rows that are already in memory. Label `quarter_close/macro` |
+| Save size | H1 up to 10.6 MB, H8 by its map | - | reported in Task 16 |
 
 ---
 
 ### Task 1: Container, save step and config
 
-**Files:** Create `src/stats/series.rs`, `src/stats/series/period.rs`, `src/stats/save/series.rs`. Modify `src/stats/mod.rs`, `src/stats/save.rs`, `src/world/mod.rs`, `fes-data/src/config/{fields,defaults,statistics,parity}.rs`, both `config.csv`. Test: in `src/stats/save.rs` and `tests/stats_series.rs`.
+**Files:** Create `src/stats/series.rs`, `src/stats/series/period.rs`, `src/stats/save/series.rs`, `src/stats/series_tests.rs`, `tests/stats_series.rs`. Modify `src/stats/mod.rs` (`pub mod series;`), `src/stats/save.rs`, `src/world/mod.rs`, `tests/main.rs`, `fes-data/src/config/{fields,defaults,statistics,parity}.rs`, both `config.csv`.
 
 **Interfaces (produces):**
 
@@ -177,11 +259,14 @@ impl<K: Ord + Copy, V: Copy + Default> PeriodSeries<K, V> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatsSeries { /* one field per later task; empty here */ }
 impl StatsSeries { pub(crate) fn valid_for(&self, world: &WorldState) -> bool; }
+
+// src/world/mod.rs, beside `production_evidence()` (line 394)
+pub fn stats_series(&self) -> &crate::stats::series::StatsSeries;
 ```
 
 `PeriodSeries::finish_week` is the body of `ProductionEvidence::finish_week` (`production_accounts.rs:296-322`) made generic, using `aggregate::add_totals` and `push_year`. `WorldState` gets `pub(crate) stats_series: StatsSeries` beside `production_evidence`. The section writes `stats_series` last, after `metal_years` (`save.rs:160`); `SectionTail` reads it and `validate_evidence` checks `valid_for`.
 
-Config **[Draft]**: the three values are config keys left for the balancing pass (lead's answer 7). Read in `fes-data/src/config/statistics.rs` and left out of the file when at their default, as that file's other keys are:
+Config **[Draft]**: three config keys left for the balancing pass (lead 2026-12-22). Read in `fes-data/src/config/statistics.rs` and left out of the file when at their default, as that file's other keys are:
 
 | Key | Default | Field | Meaning |
 |---|---|---|---|
@@ -191,15 +276,15 @@ Config **[Draft]**: the three values are config keys left for the balancing pass
 
 Each is refused outside 1..=999.
 
-- [ ] **Step 1: Failing tests.** In `src/stats/save.rs`: add 24 to the versions of `pre_metal_year_sections_are_refused` (rename it `sections_before_the_series_are_refused`); it asserts `assert_refused(world, 24, &saved.bytes)`. In `src/stats/series/period.rs`: `a_year_is_the_sum_of_its_four_quarters` (52 `finish_week` calls with one row added each week: `yearly[0].rows[k] == Σ quarters[i].rows[k]`, `yearly[0].weeks == 52`, `quarters.len() == 4`); `the_rings_keep_four_quarters_and_ten_years` (11 years of weeks: lengths 4 and 10).
+- [ ] **Step 1: Failing tests.** (U) in `src/stats/save.rs`: add 24 to the versions of `pre_metal_year_sections_are_refused` (rename it `sections_before_the_series_are_refused`); it asserts `assert_refused(world, 24, &saved.bytes)`. (U) in `series_tests.rs`: `a_year_is_the_sum_of_its_four_quarters` (52 `finish_week` calls with one row added each week: `yearly[0].rows[k] == Σ quarters[i].rows[k]`, `yearly[0].weeks == 52`, `quarters.len() == 4`); `the_rings_keep_four_quarters_and_ten_years` (11 years of weeks: lengths 4 and 10); `a_memory_key_outside_1_to_999_is_refused` (0 and 1000 each give a config error).
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim series sections_before`; expected: fail to compile.
-- [ ] **Step 3:** Implement the types, set `STATS_VERSION` to 25 with the comment "The statistics series after the metal years.", add the field, the wire and the config keys.
-- [ ] **Step 4:** In `tests/stats_series.rs`: `the_section_is_the_same_after_save_and_load` (free world, seed 1, 30 turns; `save → load → save` gives equal bytes) and `two_runs_of_one_seed_give_one_section` (two builds of seed 1, 30 turns each; the `stats.history` sections from `fes_save::read_save` are byte-equal). Both stay through every later task and must keep passing.
-- [ ] **Step 5:** Run the two test files and `fes-golden check` as rule 13; expected: pass, fixtures unchanged. Commit.
+- [ ] **Step 3:** Implement the types, set `STATS_VERSION` to 25 with the comment "The statistics series after the metal years.", add the field, the accessor, the wire and the config keys.
+- [ ] **Step 4:** (I) in `tests/stats_series.rs`: `the_section_is_the_same_after_save_and_load` (free world, seed 1, 30 turns; `Simulation::save` → load → `save` gives equal bytes) and `two_runs_of_one_seed_give_one_section` (two builds of seed 1, 30 turns each; the `stats.history` sections from `fes_save::read_save` are byte-equal). Both stay through every later task and must keep passing; each later task that adds a field makes them cover it.
+- [ ] **Step 5:** Run the test files and `fes-golden check` as rule 13; expected: pass, fixtures unchanged. Commit.
 
 ### Task 2: H2, share prices and the continent index
 
-**Files:** Create `src/stats/series/shares.rs`. Modify `src/stats/series.rs`, `src/stats/aggregate.rs` (quarter block), `src/stats/save/series.rs`.
+**Files:** Create `src/stats/series/shares.rs`. Modify `src/stats/series.rs`, `src/stats/aggregate.rs` (quarter block), `src/stats/save/series.rs`, `src/views/stock_market.rs`.
 
 **Interfaces (produces):**
 
@@ -218,12 +303,12 @@ impl ShareHistory { pub(crate) fn close_quarter(&mut self, ctx: &SimContext); }
 
 A listing is what `views::stock_market::exchange_of` lists (`src/views/stock_market.rs:46-53`), without its check of the player's trade place; move that filter into one `pub(crate) fn is_listed(..)` and use it in both. The price is `asset_prices::share_price`. Index **[Planner]**: `index_q = index_{q−1} × Σ p_q·n_{q−1} / Σ p_{q−1}·n_{q−1}` over listings present at both quarter ends, in `i128`; unchanged when the sum is empty. A listing that is no longer listed loses its ring.
 
-- [ ] **Step 1: Failing tests** in `shares.rs`: `the_ring_keeps_twenty_quarters`; `the_index_does_not_move_when_a_listing_joins_or_leaves` (two closes with equal prices and one listing added: index equal); `the_index_follows_a_uniform_price_change` (every price doubled: index doubled).
+- [ ] **Step 1: Failing tests** (U): `the_ring_keeps_twenty_quarters`; `the_index_does_not_move_when_a_listing_joins_or_leaves` (two closes with equal prices and one listing added: index equal); `the_index_follows_a_uniform_price_change` (every price doubled: index doubled); `a_delisted_facility_has_no_ring`.
 - [ ] **Step 2:** Run; fail. **Step 3:** Implement; call `close_quarter` after `stats_history.push` (`aggregate.rs:1113`) inside a probe label `stats/series/shares`. **Step 4:** Run the task's tests and Task 1's two; pass. Commit.
 
 ### Task 3: H4, the wage rate (read function, no state)
 
-**Files:** Create `src/stats/series/labour.rs`.
+**Files:** Create `src/stats/series/labour.rs`. Modify `src/stats/office.rs`.
 
 **Interfaces (produces):**
 
@@ -231,43 +316,48 @@ A listing is what `views::stock_market::exchange_of` lists (`src/views/stock_mar
 pub struct WageRate { pub wage_bill: i128, pub employed_q16: i128 } // local coins; Q16 person-quarters
 pub fn wage_rate(history: &StatsHistory, regional: &RegionalEvidence, scope: Scope, period: Period) -> Option<WageRate>;
 impl WageRate { pub fn per_person_quarter(&self) -> Option<Fx>; } // None when employed is 0
+// src/stats/office.rs
+pub fn is_wage(kind: TransferKind) -> bool; // Wage, WeeklyWage, Upkeep, SurplusLevy
 ```
 
-The wage kinds are those of `office.rs:254-257`; move that match into one `pub(super) fn is_wage(kind) -> bool` and use it in both.
+The wage kinds are those of `office.rs:254-257`; that match moves into `is_wage` and both use it.
 
-- [ ] **Step 1: Failing test** `the_wage_bill_is_the_employment_tables_wage_line`: on the stats fixture after 2 quarters with lag 0, for every scope with an employment table, `wage_rate(..).wage_bill` equals the cash row "관측 임금 지급액" of `office_table(.., Table::Employment)`. **Steps 2 to 4:** fail, implement, pass. Commit.
+- [ ] **Step 1: Failing tests** (U): `the_wage_bill_is_the_employment_tables_wage_line` (on `journal_tests::fixture()` after 2 quarters with lag 0, for every scope with an employment table, `wage_rate(..).wage_bill` equals the cash row "관측 임금 지급액" of `office_table(.., Table::Employment)`); `no_rate_without_employment` (a scope with `employed_q16 == 0`: `per_person_quarter()` is `None`). **Steps 2 to 4:** fail, implement, pass. Commit.
 
-### Task 4: Money aggregates per scope (C8)
+### Task 4: Money aggregates per scope (C8, C14)
 
-**Files:** Modify `src/stats/regional.rs`, `src/stats/regional_tests.rs`, the `RegionalTotals` wire in `src/stats/save.rs`.
+**Files:** Modify `src/stats/regional.rs`, `src/stats/regional_tests.rs`, `src/stats/account.rs`, the `RegionalTotals` wire in `src/stats/save.rs`, `src/agents/finance_system.rs`.
 
 **Interfaces (produces):** new fields of `RegionalTotals`, each a weekly sum and a closing value in Q16 as `held_*`:
 
 ```rust
-pub outside_sum_q16: i128, pub outside_close_q16: i128, // coins not in a bank's account
-pub demand_sum_q16: i128,  pub demand_close_q16: i128,  // NationalCustody + BankVault + PostalTransit
-pub term_sum_q16: i128,    pub term_close_q16: i128,    // what time depositors are owed
-pub fund_sum_q16: i128,    pub fund_close_q16: i128,    // fund units at value
+pub outside_sum_q16: i128,   pub outside_close_q16: i128,   // positive balances of accounts that are no bank's
+pub demand_sum_q16: i128,    pub demand_close_q16: i128,    // NationalCustody + BankVault + PostalTransit
+pub bank_own_sum_q16: i128,  pub bank_own_close_q16: i128,  // a bank's own coins
+pub overdrawn_sum_q16: i128, pub overdrawn_close_q16: i128, // negative balances, <= 0
+pub term_sum_q16: i128,      pub term_close_q16: i128,      // what time depositors are owed
+pub fund_sum_q16: i128,      pub fund_close_q16: i128,      // fund units at value
 impl RegionalTotals {
     pub fn m1_mean_q16(&self, weeks: u32) -> i128; // (outside_sum + demand_sum) / weeks
     pub fn m2_mean_q16(&self, weeks: u32) -> i128; // m1 + (term_sum + fund_sum) / weeks
 }
-```
 
-One classifier, shared with `MoneyTotals::recompute` (`finance_system.rs:86-121`), which today holds the same split inline:
-
-```rust
 // src/stats/account.rs
 pub enum MoneyClass { Outside, Demand, BankOwn } // BankOwn: BankReserve, InternationalReserve, BankGuarantee, BankTerm, BankFund, a bank group's cash
 impl Account { pub(crate) fn money_class(self, groups: &GroupTable) -> MoneyClass; }
 ```
 
-Term deposits owed and fund value come from `views::bank_figures` per private bank, booked at the bank's seat node. Negative cash is no money (`finance_system.rs:144-147`).
+`MoneyTotals::recompute` (`finance_system.rs:86-121`) holds the same list of bank accounts inline; it takes the class from `money_class` so the two cannot drift. Its **placement** stays its own (S2): it is not compared with this record. Every balance is counted at the seat of its account, at face, as `held` is (`regional.rs:79-81`); a balance below zero goes to `overdrawn` and is no money. Term deposits owed and fund value come from `views::bank_figures` per private bank, booked at the bank's seat node; they are claims on the bank and are no part of `held`.
 
-- [ ] **Step 1: Failing tests** in `regional_tests.rs`: `every_coin_is_outside_on_demand_or_a_banks_own` (each week of 26, for each continent: `issued_close == outside_close + demand_close + own`, where `own` is summed in the test from `Account::balances` with `MoneyClass::BankOwn`; this is the spec's `M1 = M0 − coins that banks hold for themselves`); `the_classes_agree_with_the_finance_record` (at a quarter end, per nation: outside equals `FinanceRecord::nation_cash`); `a_scope_is_the_sum_of_its_children` (nation = Σ regions, continent = Σ nations plus the continent's own seats, for each new field).
-- [ ] **Steps 2 to 4:** fail; implement in the existing loop of `finish_week` (`regional.rs:91-93`), under the label `stats/series/money`; pass, with Task 1's two tests. Commit.
+- [ ] **Step 1: Failing tests** (U) in `regional_tests.rs`, on `journal_tests::fixture()` stepped 26 weeks:
+  - `the_four_classes_are_all_the_coins_held`: every week, every scope: `held_close == outside_close + demand_close + bank_own_close + overdrawn_close`. `held` is summed by the existing code and the four classes by the new code.
+  - `a_scope_is_the_sum_of_its_children`: nation = Σ regions, continent = Σ nations plus the continent's own seats, for each new field.
+  - `overdrawn_is_never_positive_and_outside_never_negative`.
+  - `m2_is_at_least_m1`.
+  - `a_banks_own_cash_is_in_no_money` (move 100 coins from a household to a bank group's cash: `m1_mean` of the scope falls, `bank_own` rises by the same).
+- [ ] **Steps 2 to 4:** fail; implement in the existing loop of `finish_week` (`regional.rs:79-93`), under the label `stats/series/money`; pass, with Task 1's two tests. Commit.
 
-### Task 4b: H5, the idle log
+### Task 5: H5, the idle log
 
 **Files:** Create `src/stats/series/idle.rs`. Modify `src/agents/production/job.rs`, `job/survey.rs`, `production/mod.rs`, `src/stats/series.rs`, `src/stats/save/series.rs`.
 
@@ -289,25 +379,30 @@ impl IdleTotals {
 pub type IdleLog = PeriodSeries<(i32, i32), IdleTotals>; // (region, facility definition)
 ```
 
-`ProductionJob` gets `pub facility_outcome: &'a mut [u8]`, set at each exit of `run_facility` (`job.rs:333-368`) and of its twin in `job/survey.rs` (near line 330):
+`ProductionJob` gets `pub facility_outcome: &'a mut [u8]`. It is set on both paths:
 
-| Exit | Outcome |
-|---|---|
-| `may_produce(f)` false (`job.rs:309`) | `Blocked` |
-| capacity output is zero (level 0, closed) | `NoCapacity` (not a capacity week) |
-| `inputs_in_stock` is `None` and `input_cost > cash` | `NoCash` |
-| `inputs_in_stock` is `None` and `input_cost >= output_value` | `Unprofitable` |
-| `inputs_in_stock` is `None`, otherwise (it bid) | `MissingInput` |
-| `spend.total() > cash` | `NoCash` |
-| `week_with_room` is `None`, or the planned output is zero with capacity above zero | `NoDemand` |
-| `make_goods` ran with `week.output > 0` | `Ran` |
+| Exit | Outcome | Single path (`job.rs`) | Surveyed path (`job/survey.rs`) |
+|---|---|---|---|
+| `may_produce(f)` false | `Blocked` | at `job.rs:309`, where `allowed` is read | in `apply_plans`, where the plan is `None` (`job/survey.rs:200`) |
+| capacity output is zero (level 0, closed) | `NoCapacity` (not a capacity week) | `run_facility` (`job.rs:333-368`) | `apply` |
+| `inputs_in_stock` is `None` and `input_cost > cash` | `NoCash` | same | same |
+| `inputs_in_stock` is `None` and `input_cost >= output_value` | `Unprofitable` | same | same |
+| `inputs_in_stock` is `None`, otherwise (it bid) | `MissingInput` | same | same |
+| `spend.total() > cash` | `NoCash` | same | same |
+| `week_with_room` is `None`, or the planned output is zero with capacity above zero | `NoDemand` | same | same |
+| `make_goods` ran with `week.output > 0` | `Ran` | same | same |
 
-`close_production` folds the column into `stats_series.idle.current` by (region of the node, `def_index`), with `capacity_units` from `facility_output_capacity` and `made_units` from the units handed over.
+`close_production` folds the column into `stats_series.idle.current` by (region of the node, `def_index`), with `capacity_units` from `facility_output_capacity` and `made_units` from the units made.
 
-- [ ] **Step 1: Failing tests** in `idle.rs` and `tests/stats_series.rs`: `every_capacity_week_ran_or_has_one_reason` (free world, 26 turns: for every row of every closed quarter, `capacity_weeks == run_weeks + Σ idle_weeks`); `idle_shares_sum_to_1000` (for every row with an idle week, `idle_permille().iter().sum() == 1000`; spec section 9); `the_single_and_the_forked_job_log_the_same` (one world stepped with 1 and with 4 workers: the idle logs are equal); `made_units_never_exceed_capacity_units`.
+- [ ] **Step 1: Failing tests.**
+  - (I) `every_capacity_week_ran_or_has_one_reason` (free world, 26 turns: for every row of every closed quarter, `capacity_weeks == run_weeks + Σ idle_weeks`).
+  - (U) `idle_shares_sum_to_1000` (hand-made `IdleTotals` with idle weeks 1, 1, 1, 0, 0 and with 7, 0, 0, 0, 3: the five shares sum to 1000; spec section 9).
+  - (U) in `src/agents/production/job/survey_tests.rs`, `the_single_and_the_surveyed_job_log_the_same`: with that file's `produced(..)`, from one save in which the test has blocked one facility, one serial run (`Batching::RELEASE` never forks, `survey.rs:37-41`) and one with `Batching { batch: 4, chunk: 1, min_forked: 0 }` and 4 workers: the `idle.current` rows are equal, and at least one facility is `Blocked` and one `Ran`.
+  - (U) `made_units_stay_within_the_variance_of_capacity`: for every row, `made_units * 1000 <= capacity_units * (1000 + production_variance_permille) + 1000 * run_weeks` (the spread of `full_output`, `job.rs:501-509`, and one unit of rounding per run).
+  - (U) `a_blocked_facility_is_logged_blocked_on_both_paths`.
 - [ ] **Steps 2 to 4:** fail; implement; pass. `fes-golden check` unchanged (the job writes one more column and decides nothing from it). Commit.
 
-### Task 5: H8 in the fold, H7 as a read function
+### Task 6: H8 in the fold, H7 as a read function
 
 **Files:** Modify `src/stats/aggregate.rs`, `src/stats/save.rs` (`QuarterStats` wire). Create `src/stats/series/inputs.rs`.
 
@@ -318,6 +413,7 @@ pub type IdleLog = PeriodSeries<(i32, i32), IdleTotals>; // (region, facility de
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sold { pub units: i64, pub value: i64 }      // value in the scope's coins; world in reference coins
 pub seller_units: BTreeMap<(Scope, i32, i32), Sold>,    // (scope of the seller, base good, group row or -1)
+pub fn hhi(sellers: impl Iterator<Item = i64>) -> Option<i64>; // Σ (1000·u / Σu)², None when Σu is 0
 
 // src/stats/series/inputs.rs
 pub struct InputMatrix { pub industries: Vec<i32>, pub use_q16: Vec<i128>, pub output_q16: Vec<i128> } // row i, column j: use[i*n + j]
@@ -325,12 +421,18 @@ pub fn input_matrix(year: &ProductionPeriod, nodes: &NodeTable, scope: Scope, va
 impl InputMatrix { pub fn coefficient(&self, i: usize, j: usize) -> Option<Fx>; } // use_ij / output_j
 ```
 
-`Fold::add_goods` (`aggregate.rs:553`) already has the seller, the scopes and the value; it adds `Sold` under `GoodId(entry.good).base_index()` and `group_row(entry.seller, index, false)` (−1 for a seller outside every group). `add_flows` merges it, so the year and the two rings come for free. `input_matrix` reads the input classes (`PurchasedInput`, `StoredInput`, `PurchasedAid`, `StoredAid`) of industry `j` and shares each good's use among the industries that made it in the same scope and year, by their output units of that good (`FacilityOutput`, `ConsignedOutput`); a good nobody in the scope made goes to row −1. `value` is the valuation (Task 9 passes the reference price).
+`Fold::add_goods` (`aggregate.rs:553`) already has the seller, the scopes and the value; for each scope the seller is inside it adds `Sold` under `GoodId(entry.good).base_index()` and `group_row(entry.seller, index, false)` (−1 for a seller outside every group). `add_flows` merges it, so the year and the two rings come for free. `input_matrix` reads the input classes (`PurchasedInput`, `StoredInput`, `PurchasedAid`, `StoredAid`) of industry `j` and shares each good's use among the industries that made it in the same scope and year, by their `FacilityOutput` and `HomeOutput` units of that good (the boundary table; `ConsignedOutput` is not a weight, B1); a good nobody in the scope made goes to row −1. `value` is the valuation (Task 11 passes the reference price).
 
-- [ ] **Step 1: Failing tests**: `seller_units_of_a_year_are_the_sum_of_its_quarters`; `world_units_are_the_sum_of_continent_units` (per base good); `hhi_is_at_most_one_million` (for every (scope, good) of a 2-quarter run, `Σ (1000·units_g / Σ units)² ≤ 1_000_000`; spec section 9); `the_matrix_uses_every_input_once` (`Σ_i use_ij` equals industry `j`'s input value in `by_industry`).
+- [ ] **Step 1: Failing tests** (U):
+  - `seller_units_of_a_year_are_the_sum_of_its_quarters`.
+  - `world_units_are_the_sum_of_continent_units` (per base good).
+  - `seller_units_equal_the_goods_records` (one quarter of the fixture: Σ units over groups at `Scope::World` for a good equals Σ `qty` of that quarter's `journal.goods()` for it, summed in the test before the close).
+  - `one_seller_has_hhi_one_million`, `four_equal_sellers_have_hhi_250000`, `no_sales_have_no_hhi` (hand-made; spec section 9's bound follows from the first).
+  - `the_matrix_uses_every_input_once` (`Σ_i use_ij` equals industry `j`'s input value in `by_industry`).
+  - `consigned_output_is_no_weight` (a hand-made period with `ConsignedOutput` rows only for an industry: that industry gets no row).
 - [ ] **Steps 2 to 4:** fail; implement under the label `quarter_close/seller_units`; pass. Commit.
 
-### Task 6: H1 and H6, the moments (needs `fxmath`)
+### Task 7: H1 and H6, the moments (needs `fxmath`)
 
 **Files:** Create `src/stats/series/price_moments.rs`, `src/stats/series/demand_moments.rs`. Modify `src/stats/series.rs`, `src/stats/aggregate.rs`, `src/stats/save/series.rs`.
 
@@ -351,139 +453,238 @@ pub struct DemandMoments {
     pub mean_units: i64, pub var_units: i64, pub weeks: u8,   // raw Fx
 }
 pub type DemandBook = BTreeMap<(Scope, i32), DemandMoments>; // (scope, base good)
+pub(crate) fn week_units(world: &WorldState, nodes: &NodeTable, week: i32) -> BTreeMap<(Scope, i32), i64>;
 pub(crate) fn observe_week(book: &mut DemandBook, units: &BTreeMap<(Scope, i32), i64>, lambda_week: Fx);
 pub(crate) fn close_quarter(book: &mut DemandBook, stats: &QuarterStats, lambda_quarter: Fx);
 ```
 
 H1 rule **[Planner]** (C4). On a week when the cell's level is due, with `n` its period in weeks, `price > 0` and `prev_price > 0`: `d = ln(price) − ln(prev_price)`; weekly observation `x = d / n`; `mean ← λⁿ·mean + (1 − λⁿ)·x`; `var ← λⁿ·var + (1 − λⁿ)·(d − n·mean_old)² / n`; `weeks ← min(52, weeks + n)`. `λⁿ` is `lambda_week.powi(n)`, computed once per level. With `n = 1` this is `ew_update`. A cell without a price is left as it is. The cells are those of `price_cells`, in its order.
 
-H6 weekly: the units of the week per (scope of the seller, base good), counted from the goods records of this turn (the tail of `journal.goods()`, as `closing_sales` reads the tail of the records, `aggregate.rs:1031-1044`); `ew_update(mean_units, var_units, units, λ_week)`; a good with no sale in the week observes 0 once it has an entry. H6 quarterly: from `seller_units` of the closed quarter, `q = Σ units`, `p = Σ value / Σ units`; with `a = ln q`, `b = ln p`: the two means by `λ_quarter`, `cov ← λ·cov + (1 − λ)·(a − mean_a_old)·(b − mean_b_old)`, `var_ln_p` by `ew_update`. A quarter with `q = 0` is skipped.
+H6 weekly. `week_units` walks the tail of `journal.goods()` back while `turn == week` (as `record_carriage_week` walks the records, `carriage.rs:45-50`). The seller's scopes need no fold: `node = seller.node(world)`, then `Scope::Region(nodes.ancestor_at(node, Region))`, `Scope::Nation(nodes.ancestor_at(node, Nation))`, `Scope::Continent(nodes.continent[node])` and `Scope::World`, leaving out a level the node is above. Then `ew_update(mean_units, var_units, units, λ_week)`; a good with no sale in the week observes 0 once it has an entry. H6 quarterly: from `seller_units` of the closed quarter, `q = Σ units`, `p = Σ value / Σ units`; with `a = ln q`, `b = ln p`: the two means by `λ_quarter`, `cov ← λ·cov + (1 − λ)·(a − mean_a_old)·(b − mean_b_old)`, `var_ln_p` by `ew_update`. A quarter with `q = 0` is skipped.
 
-- [ ] **Step 1: Failing tests**: `a_steady_price_has_zero_mean_and_variance`; `a_price_that_doubles_every_step_has_mean_ln2_per_period` (periods 1 and 4: `mean·n` within 2⁻¹⁰ of `ln 2`, the variance under 2⁻¹⁰); `a_four_week_cell_moves_only_on_its_step` (three non-due weeks leave the three vectors equal); `weeks_stop_at_52`; `no_figure_under_13_weeks`; `variances_are_never_negative` (seeded random prices, 500 steps); `the_demand_variance_of_constant_sales_is_zero`; `elasticity_inputs_have_var_at_least_zero`; `moments_do_not_overflow_at_the_price_limits` (prices 1 and `i32::MAX` alternating: no panic).
-- [ ] **Steps 2 to 4:** fail; implement, calling `observe_week` in `finish_week_evidence` after `prices.observe_week` (label `stats/series/prices`) and the demand pass after it (label `stats/series/demand`); pass with Task 1's two tests. Record the priced-cell count of the full-scale world in the report (build only, no run). Commit.
+- [ ] **Step 1: Failing tests** (U): `a_steady_price_has_zero_mean_and_variance`; `a_price_that_doubles_every_step_has_mean_ln2_per_period` (periods 1 and 4: `mean·n` within 2⁻¹⁰ of `ln 2`, the variance under 2⁻¹⁰); `a_four_week_cell_moves_only_on_its_step` (three non-due weeks leave the three vectors equal); `weeks_stop_at_52`; `no_figure_under_13_weeks`; `an_alternating_price_has_positive_variance_and_near_zero_mean` (price ×2 then ÷2, 40 steps: `var > 0`, `|mean| < 2⁻⁸`); `the_demand_variance_of_constant_sales_is_zero`; `the_weekly_units_of_a_quarter_sum_to_its_seller_units` (13 weeks of `week_units` at `Scope::World` for a good equal the quarter's `seller_units` for it: the weekly pass and the fold are two paths); `a_falling_price_with_rising_sales_gives_a_negative_cov` (hand-made, 8 quarters); `moments_do_not_overflow_at_the_price_limits` (prices 1 and `i32::MAX` alternating: no panic, `var` finite and not negative).
+- [ ] **Steps 2 to 4:** fail; implement, calling `PriceMoments::observe_week` in `finish_week_evidence` after `prices.observe_week` (label `stats/series/prices`) and the demand pass after it (label `stats/series/demand`); pass with Task 1's two tests. Record the priced-cell count of the full-scale world in the report (build only, no run). Commit.
 
-### Task 7: H3, the rate a bond accrues now
+### Task 8: H3, the accrual rate of the issuer's class
 
-**Files:** Create `src/stats/series/yields.rs`. Modify `src/stats/series.rs`, `src/stats/aggregate.rs`, `src/stats/save/series.rs`.
+**Files:** Create `src/stats/series/rates.rs`. Modify `src/stats/series.rs`, `src/stats/aggregate.rs`, `src/stats/save/series.rs`.
 
 **Interfaces (produces):**
 
 ```rust
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct YieldHistory {
+pub struct RateHistory {
     pub rate: BTreeMap<i32, Ring>,    // by issuer (a group row, or !nation for a state, as bond_evidence::seat): raw Fx per year
     pub spread: BTreeMap<i32, Ring>,  // over the lowest rate of the issuer's continent that quarter
 }
-impl YieldHistory { pub(crate) fn close_quarter(&mut self, ctx: &SimContext); }
+impl RateHistory {
+    pub(crate) fn close_quarter(&mut self, ctx: &SimContext);
+    pub fn lowest(&self, continent: i32, nodes: &NodeTable, world: &WorldState) -> Option<Fx>; // of the last point
+}
+pub(crate) fn accrual_rate(config: &SimulationConfig, issuer: i32) -> Fx; // the one place the rate is read
 ```
 
-H3 is the rate the issuer's bonds accrue now: the rate at issue of its bonds outstanding, weighted by face, plus the issuer's current spread, so it moves when the spread moves. **It is not a market yield**: no bond market is planned in this package, and the office table and the view name the line "accrual rate", not "yield" (lead's answer 3).
+At this base every bond accrues at `state_bond_interest` (issuer below zero) or `company_bond_interest` (`credit_system.rs:204-214`); `accrual_rate` returns that and `service_bond` calls it, so the series and the accrual cannot drift. An issuer has a point in a quarter when it has a bond with face above zero at the quarter end. **This is not a market yield**: there is no bond price and no bond market in this package. The office table and the view name the line "accrual rate". Until Task 15 the spread is the gap between the two classes.
 
-- [ ] **Step 1: Read first.** Read the bond rows (`src/agents/bond_desk.rs`, `src/agents/credit.rs`, `src/agents/credit_system.rs`) and write in the report: the fields of a bond, where its rate at issue is kept, and where the issuer's current spread is computed (the risk premium a new issue of that issuer would pay today). If the engine has no current spread per issuer, stop and report.
-- [ ] **Step 2: Failing tests**: `the_best_issuer_has_spread_zero`; `spreads_are_never_negative`; `an_issuer_without_bonds_has_no_point`; `the_rate_moves_when_the_issuers_spread_moves` (no new issue between two quarter ends, the spread raised: the second point is higher by the same amount).
-- [ ] **Steps 3 to 4:** implement; pass. Commit.
+- [ ] **Step 1: Failing tests** (U): `a_state_issuer_carries_the_state_rate_and_a_company_the_company_rate`; `an_issuer_without_bonds_has_no_point`; `the_spread_is_the_rate_less_the_continents_lowest` (a continent with a state and a company issuer: spreads 0 and `company − state`; a continent with companies only: all 0); `the_series_is_the_rate_the_bond_really_accrued` (one bond, one week: `interest` rose by `accrual_rate(..).mul_int(face) / 52`).
+- [ ] **Steps 2 to 4:** fail; implement; pass. Commit.
 
-### Task 8: S1 and S4, the lines, GDP by production and by income
+### Task 9: The boundary in code, and the weekly boundary record
 
-**Files:** Create `src/stats/macro_accounts.rs`, `src/stats/macro_accounts/lines.rs`, `src/stats/macro_accounts/gdp.rs`. Test: `tests/macro_accounts.rs`.
+**Files:** Create `src/stats/macro_accounts.rs` (`pub mod` in `src/stats/mod.rs`), `src/stats/macro_accounts/lines.rs`, `src/stats/macro_accounts_tests.rs`. Modify `src/stats/series.rs`, `src/stats/aggregate.rs`, `src/stats/save/series.rs`, `src/stats/production_accounts.rs` (`ProductionClass::ALL` becomes `pub(crate)`).
 
 **Interfaces (produces):**
 
 ```rust
 // lines.rs
-pub enum ProductionRole { Output, OwnAccount, Intermediate, ProductSubsidy, Comparator }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProductionRole { MarketOutput, OwnAccountOutput, Intermediate, Memo, Comparator }
 pub fn production_role(class: ProductionClass) -> ProductionRole;
-pub enum CashRole { Wages, Dividends, ProductTax, OtherTax, Subsidy, FinalHousehold, FinalState, Capital, Intermediate, Financial, Other }
-pub fn cash_role(kind: TransferKind, payer: Sector, payee: Sector) -> CashRole;
 
-// gdp.rs: every value in Q16 of the scope's coins (the world in reference coins)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum BoundaryLine {
+    PublicWages, PrivateWages, Construction, Dividends,                      // in GDP
+    ServiceWages, CompanyDividends,                                          // memo
+    Subsidy, ShipperToll, CompanyTax, TaxHouseholds, TaxMerchants, TaxOther, // memo
+}
+pub fn boundary_line(record: &Record, groups: &GroupTable) -> Option<BoundaryLine>;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Production { pub output: i128, pub own_account: i128, pub intermediate: i128, pub product_taxes: i128, pub subsidies: i128 }
-impl Production { pub fn gdp(&self) -> i128 } // output + own_account − intermediate + product_taxes − subsidies
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Income { pub wages: i128, pub dividends: i128, pub retained: i128, pub distribution: i128, pub net_taxes: i128 }
-impl Income { pub fn gdp(&self) -> i128 }
-pub fn production(period: &ProductionPeriod, flows: &Flows, nodes: &NodeTable, scope: Scope) -> Production;
-pub fn by_industry_gva(period: &ProductionPeriod, nodes: &NodeTable, scope: Scope) -> BTreeMap<i32, i128>;
-pub fn income(production: &Production, flows: &Flows, statements: &GroupStatements, scope: Scope, period: Period) -> Income;
+pub struct BoundaryTotals { pub local: i128, pub reference_q16: i128 }
+pub type BoundaryFlows = PeriodSeries<(i32, u8), BoundaryTotals>; // (region, line)
+pub(crate) fn record_week(flows: &mut BoundaryFlows, world: &WorldState, nodes: &NodeTable, week: i32);
+/// Q16 of the scope's coins; the world in reference coins.
+pub fn line_total(rows: &PeriodRows<(i32, u8), BoundaryTotals>, nodes: &NodeTable, scope: Scope, line: BoundaryLine) -> i128;
 ```
 
-Production roles **[Planner]**, from the header of `production_accounts.rs` ("list-price and cash-only lanes are workbook comparators and never extra production"):
+`production_role` and `boundary_line` are the two tables of "The boundary of GDP", as exhaustive matches with no wildcard arm. `boundary_line` reads the kind and the **accounts**: a wage kind (`office::is_wage`) from `Account::BankReserve` is `PublicWages`, from `Account::Noble` or `Account::Player` `ServiceWages`, from any other account `PrivateWages`; a `Dividend` to a payee of sector S14 or S13 is `Dividends`, to any other `CompanyDividends`; `CompanyTax` is positive and `CompanyTaxRefund` negative in one line; `Tax` goes to one of three lines by payer (`Account::Households`, `Account::Merchant`, other).
 
-| Role | Classes |
-|---|---|
-| Output | `FacilityOutput`, `ConsignedOutput`, `TransportOutput` |
-| OwnAccount | `HomeOutput`: households' own-account production, as in the SNA. A line of its own in production and in consumption, at one value (lead's answer 5) |
-| Intermediate | `PurchasedInput`, `StoredInput`, `PurchasedAid`, `StoredAid`, `FacilityHaul`, `TransportIntermediate` |
-| ProductSubsidy | `ProductSubsidy`, `AidSubsidy` |
-| Comparator (not in GDP) | `FacilityListOutput`, `TransportPaid`, `StoredDeliveryQuote`, `DeliveredOffer`, `DeliveryFloatCoins`, `DeliveryBillFace` |
+`record_week` walks the week's journal records from the tail while `turn == week`. The row's region is that of the **payer's** node for `PrivateWages`, `Dividends`, `CompanyDividends` and the tax lines (the producer's place, where its output is counted; a facility pays part of its wages to households elsewhere, `src/agents/production/upkeep.rs:189-212`), and of the **payee's** node for `PublicWages`, `ServiceWages`, `Construction` and `Subsidy` (the payer sits at a seat, the work is done where the pay arrives); `nodes.ancestor_at(node, Region)`, or the node itself when it has no region, as `production_accounts.rs:262-263`. The currency and the rate of a posting are taken exactly as `Fold::write_local_posting` takes them (`aggregate.rs:526-545`); that lookup moves into one `pub(super)` function used by both, so the world totals of the two paths can be compared. It is called in `finish_week_evidence` beside `record_carriage_week` (`aggregate.rs:1022`), under the label `stats/series/boundary`, then `finish_week`.
 
-Income **[Planner]**: `wages` and `dividends` are the lanes with `CashRole::Wages` and `Dividends`; `net_taxes = product_taxes − subsidies`, the same two numbers as in `Production`; `retained` is the profit of the scope's disclosing groups after dividends, from their statements; `distribution` is the value added that reached neither wages, dividends, the state nor a disclosing group: `distribution = GDP_prod − wages − dividends − retained − net_taxes`. This is the identity of DEC-142 and of the user's workbook ("output − intermediate use = pay + dividends + retained + distribution margin"): income closes on the distribution margin (lead's answer 1a). The income test therefore **proves the postings, not the margin**: it shows that wages, dividends, retained profit and net taxes are read from the right lanes and add up with the margin to production; it cannot show that the margin itself is right. The office table's note says the margin is the closing line.
+- [ ] **Step 1: Survey, in the report.** A table of every call site that posts a wage kind, `Construction`, `Dividend`, `Tax`, `ShipperToll`, `Subsidy`, with the payer's account variant and what the payment is for. This is a record for the lead (Open question 3); it stops nothing.
+- [ ] **Step 2: Failing tests** (U):
+  - `every_production_class_has_the_role_of_the_boundary_table`: a literal list of (class, role) for all 18, compared with `production_role`.
+  - `a_reserve_wage_is_public_and_a_facility_wage_is_private` (two hand-made records with the same sectors S13 → S14: `BankReserve` gives `PublicWages`, a state enterprise's `Facility` gives `PrivateWages`).
+  - `a_nobles_wage_is_no_company_wage` (`Noble → Households` gives `ServiceWages`).
+  - `a_dividend_to_a_company_is_not_final` (`Venture → BankFund` gives `CompanyDividends`, `Venture → Households` gives `Dividends`).
+  - `a_wage_paid_to_another_region_stays_with_the_payer` (a facility in region A pays a household in region B: the row is A's).
+  - `a_refund_lowers_company_tax`.
+  - `wages_agree_with_the_quarter_fold`: on `journal_tests::fixture()` after one closed quarter, at `Scope::World`: `line_total` of `PublicWages`, `PrivateWages` and `ServiceWages` together equals the sum of the `cash` lanes of `stats_history.quarters` whose kind `is_wage`, times 2¹⁶. The weekly record and the quarter fold are computed apart.
+  - `dividends_agree_with_the_quarter_fold`: the same for `Dividend`, with `Dividends` and `CompanyDividends` together.
+  - `construction_agrees_with_the_quarter_fold`: the same for `Construction`.
+  - `a_year_of_boundary_rows_is_the_sum_of_its_quarters`.
+- [ ] **Step 3:** Run; fail. **Step 4:** Implement. **Step 5:** Pass. If one of the three agreement tests fails by a posting the fold changes (`Fold::foreign_postings`), write the posting and the amount in the report and **stop**: do not loosen the assertion. Commit.
 
-- [ ] **Step 1: Survey, in the report.** A table of every `TransferKind` × payer sector × payee sector that occurs in a 2-year free run, with its `CashRole`; and every call site that posts `TransferKind::Tax`, with what the tax is on (C10). A tax on a sale, a purchase, a load or an import is `ProductTax`; a tax on income, profit or wealth is `OtherTax`. If one call site carries both, stop this task and report: no new `TransferKind` is added without the lead (lead's answer 2).
-- [ ] **Step 2: Failing tests**: `every_production_class_has_one_role` (over `ProductionClass::ALL`, made `pub(crate)`); `every_transfer_kind_has_a_role_for_every_sector_pair` (no panic, exhaustive match without a wildcard arm in `cash_role`); `gdp_is_the_sum_of_industry_value_added_plus_net_taxes` (`production(..).gdp() == Σ by_industry_gva + product_taxes − subsidies`, every scope, 4 quarters); `world_output_is_the_sum_of_continent_output_at_reference_rates` (as `production_accounts_tests.rs:119-134` does for one class); `a_comparator_class_never_changes_gdp` (add a `FacilityListOutput` observation: `gdp()` equal).
-- [ ] **Steps 3 to 5:** fail; implement; pass. Commit.
+### Task 10: GDP by production and by income
 
-### Task 9: S2 and S3, real GDP, the deflator and GDP by expenditure
-
-**Files:** Create `src/stats/macro_accounts/real.rs`. Modify `src/stats/macro_accounts/gdp.rs`, `src/stats/series.rs`, `src/stats/save/series.rs`, `src/stats/aggregate.rs`.
+**Files:** Create `src/stats/macro_accounts/gdp.rs`. Test: `src/stats/macro_accounts_tests.rs`.
 
 **Interfaces (produces):**
 
 ```rust
-// real.rs
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ReferencePrices { pub good_q16: Vec<i64>, pub continent_rate: Vec<i64> } // per good-grade, reference coins; raw Fx
-impl ReferencePrices {
-    pub(crate) fn from_second_year(base: &PricePeriod, markets: &MarketStore, nodes: &NodeTable) -> Self;
-    pub fn is_set(&self) -> bool;
+// every value in Q16 of the scope's coins (the world in reference coins)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Production { pub market_output: i128, pub own_account: i128, pub government: i128, pub construction: i128, pub intermediate: i128 }
+impl Production {
+    pub fn market_value_added(&self) -> i128; // market_output − intermediate
+    pub fn gdp(&self) -> i128;                // market_output + own_account + government + construction − intermediate
 }
-pub struct Real { pub gdp: i128, pub deflator: Fx } // Q16 of the scope's reference-year coins; nominal / real
-pub fn real(period: &ProductionPeriod, nominal: &Production, prices: &ReferencePrices, nodes: &NodeTable, scope: Scope) -> Option<Real>;
-
-// gdp.rs
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Expenditure { pub households: i128, pub own_account: i128, pub state: i128, pub investment: i128, pub stocks: i128, pub exports: i128, pub imports: i128 }
-impl Expenditure { pub fn gdp(&self) -> i128 } // without the valuation line
-/// "Valuation and holding gains, spoilage and trade margin not in production".
+pub struct Income {
+    pub wages: i128, pub public_wages: i128, pub construction_pay: i128, pub own_account: i128,
+    pub dividends: i128, pub retained_and_margin: i128, // the closing line
+}
+impl Income { pub fn gdp(&self) -> i128 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Valuation { pub spoilage: i128, pub trade_margin: i128, pub holding: i128, pub holding_is_difference: bool }
-impl Valuation { pub fn total(&self) -> i128 }
-pub fn expenditure(flows: &Flows, production: &ProductionPeriod, stocks: StockChange, scope: Scope) -> Expenditure;
-pub fn valuation(production: &Production, expenditure: &Expenditure, losses: &LossPeriod, flows: &Flows, nodes: &NodeTable, scope: Scope) -> Valuation;
+pub struct Memo {
+    pub product_subsidy: i128, pub aid_subsidy: i128, pub subsidy_paid: i128, pub shipper_toll: i128,
+    pub company_tax: i128, pub tax_households: i128, pub tax_merchants: i128, pub tax_other: i128,
+    pub service_wages: i128, pub company_dividends: i128, pub transport_bought_in: i128, pub unpriced_units: i64,
+}
+type Boundary = PeriodRows<(i32, u8), BoundaryTotals>;
+pub fn production(period: &ProductionPeriod, boundary: &Boundary, nodes: &NodeTable, scope: Scope) -> Production;
+pub fn by_industry_value_added(period: &ProductionPeriod, nodes: &NodeTable, scope: Scope) -> BTreeMap<i32, i128>;
+pub fn income(production: &Production, boundary: &Boundary, nodes: &NodeTable, scope: Scope) -> Income;
+pub fn memo(period: &ProductionPeriod, boundary: &Boundary, nodes: &NodeTable, scope: Scope) -> Memo;
 ```
 
-Reference prices **[Planner]** (C2): the reference year is year 2, the year of the CPI's market basket. For each good-grade, the mean reference-coin quote of year 2 over its cells, weighted by `net_market_demand` (unweighted when no cell has demand; the good's base price at the year's mean rate when no cell was quoted). `continent_rate` is the continent's mean rate of year 2. Set once, when `prices.second_year` is set; saved in `StatsSeries`.
+Production follows the boundary table: `market_output` and `intermediate` from the production rows by role (through `ProductionPeriod::by_industry`, which gives `value_q16` per scope); `own_account` from `HomeOutput`; `government` is `line_total(PublicWages)`; `construction` is `line_total(Construction)`. `by_industry_value_added` is the market and own-account rows per industry (industry −1 holds home output and transport, `production_accounts.rs:371`).
 
-Real GDP: `output^ref − intermediate^ref` with each goods row valued at `(quantity − unpriced_quantity) × reference price`; the nominal value of the same rows gives the goods deflator of the scope and period; rows without a quantity (haul, transport, subsidies) and product taxes are divided by that goods deflator ("at the rates of the reference year"). A scope's real value is in its own reference-year coins (`/ continent_rate`). `deflator = nominal / real`, both over the same rows. `None` before the prices are set, or when real GDP is not above zero.
+Income: `wages` is `line_total(PrivateWages)`, `dividends` is `line_total(Dividends)`; `public_wages`, `construction_pay` and `own_account` are the three production numbers again; `retained_and_margin = production.gdp() − (the five lines above)`. So `income.gdp() == production.gdp()` by construction; it is said in the office table's row label ("유보 이익과 유통 마진 (맞춤 줄)") and is **not a test** (S1). What the tests check is that each recorded line is the right one, and how large the closing line is.
 
-Expenditure: `households` = lanes with `FinalHousehold`; `own_account` = `HomeOutput`, the same number as `Production::own_account`; `state` = `FinalState` plus the wages the state pays; `investment` = `Capital` (`Construction`); `exports`, `imports` = the scope's lanes against `Sector::S2` with a goods role (zero at world scope); `stocks` = the change of stocks at cost over the period. `StockChange` is the closing less the opening `legal_cost` of `stats::inventory::market_inventory` plus the facilities' input stores, taken at the quarter end; it needs the opening value saved, one `i128` per scope in `StatsSeries` **[Planner]**.
+`memo.transport_bought_in` is the `TransportIntermediate` rows (not subtracted, boundary table); `unpriced_units` is the sum of `unpriced_quantity` over the output and input rows, so a reader sees how much quantity had no price.
 
-The valuation line (lead's answer 1b). Expenditure is **not forced to zero**. Output is valued at the market price when it is made; a sale may come later at another price, at another node, or never. The office table shows one named line, "valuation and holding gains, spoilage and trade margin not in production", with its parts, built from recorded postings wherever they exist:
-
-| Part | Source |
-|---|---|
-| `spoilage` | the period's losses at their value when they happened, `loss_evidence` (`LossPeriod::by_good`, the four classes of `office.rs` `loss_table`), negative |
-| `trade_margin` | for goods sold by an account that is no producer of them (merchants, dealers, the wholesaler): sale value less purchase value of the units sold, from the goods records and the lots' book cost (`MarketInventory::legal_cost`, `evidenced_cost_of_sales` in `stats/inventory.rs`) |
-| `holding` | the gain or loss between the value of a producer's output when made and when sold. Built from postings where a lot carries its value at production; **where it does not, it is the difference** `production.gdp() − expenditure.gdp() − spoilage − trade_margin`, `holding_is_difference` is true, and the table's note says "holding gains: taken as a difference" |
-
-The builder reports in Step 4 which parts came from postings and how large the part taken as a difference is against GDP.
-
-- [ ] **Step 1: Failing tests** in `tests/macro_accounts.rs`, on one free world built once and stepped 3 years, loaded from its save bytes per case (if the run is over 60 s, the tests go to the long gate as `testing.md` says and wait for the user's yes):
-  - `gdp_three_ways_agree_at_world_scope`: for every released quarter and year at `Scope::World`, `production.gdp() == income.gdp()` exactly, and `production.gdp() == expenditure.gdp() + valuation.total()` exactly.
-  - `the_valuation_line_is_built_from_postings`: `valuation.spoilage` equals the negated sum of the period's `loss_evidence` values, and `valuation.trade_margin` equals the sum computed in the test from the goods records of non-producers; neither is derived from `production.gdp()`.
-  - `a_part_taken_as_a_difference_is_marked`: when `holding_is_difference` is true the office table's note holds the text "taken as a difference"; when false, `holding` equals the sum over the lots.
-  - `own_account_is_one_value_on_both_sides`: `production.own_account == expenditure.own_account` for every scope.
-  - `no_real_figure_before_the_reference_year` (Review Focus 3): every release of years 1 and 2 has `real == None`.
-  - `real_gdp_is_the_sum_of_real_industry_value_added_plus_real_net_taxes`: the same identity as Task 8's, in reference prices.
-  - `real_gdp_does_not_move_with_the_price_level`: two production periods with equal quantities and every value doubled give equal `real.gdp` and a doubled deflator.
-  - `an_empty_scope_has_no_deflator` (Review Focus 5).
-- [ ] **Step 2:** Run; fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4: Report the valuation line.** For the 3-year run: each part per year, which parts came from postings, and the part taken as a difference as permille of GDP. If `the_valuation_line_is_built_from_postings` cannot be made to pass (a part has no posting to read), write which posting is missing and **stop**: do not move that part into the difference without the lead.
+- [ ] **Step 1: Failing tests** (U), on `journal_tests::fixture()` stepped 4 quarters unless said:
+  - `market_output_is_the_engines_producer_boundary`: at `Scope::World`, `market_output + own_account − intermediate` equals `sum(FacilityOutput) + sum(HomeOutput) + sum(TransportOutput) − inputs`, written in the test class by class as `office_tests.rs:150-156` writes it.
+  - `gdp_is_the_sum_of_industry_value_added_plus_the_two_cost_lines`: `production.gdp() == Σ by_industry_value_added + government + construction`, every scope, each quarter.
+  - `a_comparator_or_memo_class_never_changes_gdp`: adding an observation of each of `ConsignedOutput`, `FacilityListOutput`, `TransportPaid`, `TransportIntermediate`, `ProductSubsidy` to a hand-made period leaves `gdp()` equal; adding one `FacilityOutput` raises it by its value.
+  - `consigned_units_are_counted_once`: a hand-made period with one `FacilityOutput` row of value 100 and the `ConsignedOutput` row of the same units: `market_output == 100 << 16`.
+  - `a_subsidy_changes_no_gdp_line`: a `Subsidy` record and a `ProductSubsidy` observation added: `gdp()` equal, `memo.subsidy_paid` and `memo.product_subsidy` up by the amount.
+  - `public_wages_raise_gdp_by_their_cost`: a `Wage` record from `BankReserve` of 50 added to a period: `gdp()` up by `50 << 16`, `income.public_wages` up by the same, `income.retained_and_margin` unchanged.
+  - `a_facility_wage_moves_income_only`: a `Wage` record from a `Facility` of 50: `gdp()` equal, `income.wages` up by `50 << 16`, `income.retained_and_margin` down by the same.
+  - `world_gdp_is_the_sum_of_continent_gdp_at_reference_rates`: `Σ` over continents of each `Production` line converted with the rows' own `reference_q16` equals the world's line.
+  - `a_dividend_passed_through_a_company_is_counted_once`: `Venture → BankFund` 10 and `BankFund → Households` 10, both `Dividend`: `income.dividends == 10 << 16`, `memo.company_dividends == 10 << 16`.
+  - `the_closing_line_is_within_gdp` **[Draft]**: for each year at `Scope::World`, `income.retained_and_margin.abs() <= production.gdp()`. The bound is wide on purpose; the lead tightens it after Step 4's report.
+- [ ] **Step 2:** Run; fail. **Step 3:** Implement.
+- [ ] **Step 4: Report**, for a 3-year free run at `Scope::World` (long gate, with the user's yes): each line of `Production`, `Income` and `Memo` per year, and the closing line as permille of GDP.
 - [ ] **Step 5:** Pass. Commit.
 
-### Task 10: The release, the office tables and the view
+### Task 11: Real GDP and the deflator
+
+**Files:** Create `src/stats/macro_accounts/real.rs`. Modify `src/stats/series.rs`, `src/stats/save/series.rs`.
+
+**Interfaces (produces):**
+
+```rust
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReferencePrices {
+    pub good_q16: BTreeMap<i32, i64>, // good-grade -> reference coins per unit, raw Fx
+    pub rate: Vec<i64>,               // by continent: reference coins per local coin in year 2, raw Fx
+}
+impl ReferencePrices {
+    pub(crate) fn from_reference_year(year: &ProductionPeriod, nodes: &NodeTable) -> Self;
+    pub fn is_set(&self) -> bool;
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Real {
+    pub gdp: i128,            // Q16 of the scope's reference-year coins
+    pub goods_deflator: Fx,   // nominal goods output / real goods output (gross)
+    pub deflator: Fx,         // nominal GDP / real GDP
+}
+pub fn real(period: &ProductionPeriod, nominal: &Production, prices: &ReferencePrices, nodes: &NodeTable, scope: Scope) -> Option<Real>;
+pub fn real_goods_output(period: &ProductionPeriod, prices: &ReferencePrices, nodes: &NodeTable, scope: Scope) -> Option<(i128, i128)>; // (nominal, real), reference coins
+```
+
+Reference prices **[Planner]** (C2, S6). The reference year is year 2, the year of the CPI's market basket. They are taken from the yearly production period of year 2, which holds each row in local coins and in reference coins (`production_accounts.rs:271-284`), so no price evidence and no rate series is needed:
+
+- `good_q16[g]` = `Σ reference_q16 / Σ (quantity − unpriced_quantity)` over the world's `FacilityOutput` and `HomeOutput` rows of the good in year 2; when the good had no priced output, the same over its four input classes; when it had neither, the good has no reference price.
+- `rate[c]` = `Σ reference_q16 / Σ local_value` over the continent's goods output rows of year 2: the year's rate weighted by output value. A continent without output in year 2 has no rate and its scopes have no real figure.
+
+They are set once, in `close_period` at the close of year 2, before that close's figures are computed, and saved in `StatsSeries`. **Rule (S5):** a period has real figures if and only if `is_set()` when it closes. So year 1 and quarters 1 to 3 of year 2 have none and are never filled later; quarter 4 of year 2, year 2 and everything after have them.
+
+Real GDP, double deflation:
+
+1. Goods rows with a reference price (`FacilityOutput`, `HomeOutput`; the four input classes): `(quantity − unpriced_quantity) × good_q16`.
+2. `goods_deflator` = nominal over real of the scope's goods **output** rows of step 1. It is the gross output deflator, not the deflator of value added (S7): value added can be near zero and its deflator would be unbounded.
+3. Every other line (`TransportOutput`, `FacilityHaul`, government, construction, and goods rows without a reference price or without a price) is divided by `goods_deflator`.
+4. `real.gdp` = real output lines − real intermediate lines, converted to the scope's reference-year coins with `rate` of its continent (the world stays in reference coins). `deflator = nominal.gdp() / real.gdp`.
+
+`None` when the prices are not set, when the scope's real goods output is zero, or when `real.gdp` is not above zero.
+
+- [ ] **Step 1: Failing tests** (U):
+  - `the_reference_year_revalues_to_itself`: for year 2 at `Scope::World`, real goods output equals nominal goods output of the priced rows within one raw unit per row (each good's rounding), so `goods_deflator` is within 2⁻¹² of 1.
+  - `real_gdp_does_not_move_with_the_price_level`: two hand-made periods with equal quantities and every value doubled give equal `real.gdp` and deflators doubled within one raw unit.
+  - `twice_the_quantities_double_real_gdp`: every quantity and value doubled against the reference year: `real.gdp` doubled, `deflator` unchanged.
+  - `real_figures_begin_exactly_when_the_prices_are_set` (Review Focus 3): 3 years of the fixture: `None` for year 1 and quarters 1 to 3 of year 2; `Some` for quarter 4 of year 2, year 2 and each later period of the world.
+  - `world_real_goods_output_is_the_sum_of_the_continents`: in reference coins, every period with real figures.
+  - `a_service_line_is_deflated_by_the_gross_goods_deflator`: a hand-made period with goods output 200 at reference value 100 and `TransportOutput` 50: real transport is 25.
+  - `an_empty_scope_and_a_scope_without_a_rate_have_no_real_figure` (Review Focus 5).
+  - `a_good_without_a_reference_price_is_deflated_not_dropped`: its nominal value over `goods_deflator` is in `real.gdp`.
+- [ ] **Steps 2 to 4:** fail; implement; pass. Commit.
+
+### Task 12: Money, velocity, real balances and real interest
+
+**Files:** Create `src/stats/macro_accounts/money.rs`. Modify `src/stats/price_index.rs` (a `pub(super) fn` that returns the year-2 basket index as a number).
+
+**Interfaces (produces):**
+
+```rust
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QuantityCheck {                  // raw Fx; change on the period before. Filled by Task 14
+    pub dln_m: i64, pub dln_v: i64, pub dln_y: i64,
+    pub dln_p_deflator: i64, pub residual_deflator: i64,          // dln_m + dln_v − dln_p − dln_y
+    pub dln_p_cpi: Option<i64>, pub residual_cpi: Option<i64>,    // the gap of the two price measures
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Money {
+    pub m0_mean_q16: Option<i128>,          // continents and the world only
+    pub m1_mean_q16: i128, pub m2_mean_q16: i128,
+    pub velocity: Option<Fx>,               // GDP_nominal / mean(M1); None when M1 is not above 0
+    pub cambridge_k: Option<Fx>,            // mean(M1) / GDP_nominal; None when GDP is not above 0
+    pub real_balances_q16: Option<i128>,    // mean(M1) × 10000 / CPI (year-2 basket)
+    pub check: Option<QuantityCheck>,       // None until Task 14
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RealRates { pub inflation: Fx, pub loan_nominal: Fx, pub loan_real: Fx, pub bond_nominal: Option<Fx>, pub bond_real: Option<Fx> }
+pub fn money(totals: &RegionalTotals, weeks: u32, gdp_nominal: i128, cpi: Option<i128>, has_issuer: bool) -> Money;
+pub fn real_rates(inflation: Fx, loan: Fx, bond: Option<Fx>) -> RealRates; // (1 + i) / (1 + π) − 1
+```
+
+Sources, all read in the closing turn (S10): the money means are Task 4's; the CPI is the year-2 basket index of `price_index`; inflation is `FinanceState::published_inflation` of the continent as it stands at the close (`src/agents/finance.rs:126`: the figure of the last new year, C11); the loan rate is the nation's `FinanceState::loan_rate` (`finance.rs:111`; a continent and the world take the mean of their nations weighted by `m1_mean_q16`); the bond rate is `RateHistory::lowest` of the continent (Task 8). `RealRates` is made for nations, continents and the world. The quarter's velocity is quarterly (a quarter's GDP over the quarter's mean M1); the year's is yearly. M1 and M2 are sums of balances seated in the scope (C14); `M0 ≥ M1` is not claimed.
+
+Tolerances, derived: `velocity` is truncated to 2⁻¹⁶, so `velocity × M1` is below GDP by less than `M1 × 2⁻¹⁶`; `k × V` is below 1 by less than `(k + V) × 2⁻¹⁶`.
+
+- [ ] **Step 1: Failing tests** (U):
+  - `velocity_times_money_is_nominal_gdp`: `0 <= gdp − velocity.mul_q16(m1_mean_q16) <= (m1_mean_q16 >> 16) + 1`, for hand-made pairs (3, 7), (10⁹, 3), (1, 10¹²) and every scope of the fixture.
+  - `k_is_the_inverse_of_velocity`: `(ONE − k × V).raw()` is between 0 and `((k.raw() + V.raw()) >> 16) + 2`.
+  - `m2_is_at_least_m1`.
+  - `no_m0_below_a_continent` (`has_issuer` false: `m0_mean_q16` is `None`, M1 and velocity are `Some`; Review Focus 4).
+  - `velocity_is_absent_when_money_is_zero_and_k_when_gdp_is_zero` (Review Focus 5).
+  - `real_balances_halve_when_the_index_doubles`.
+  - `fisher_is_exact_at_zero_inflation` (`loan_real == loan_nominal`); `the_real_rate_is_negative_when_inflation_exceeds_the_rate`; `the_real_rate_falls_as_inflation_rises` (three inflations, strictly falling).
+- [ ] **Steps 2 to 4:** fail; implement; pass. Commit.
+
+### Task 13: The store, the one read function, the office tables and the view
 
 **Files:** Modify `src/stats/macro_accounts.rs`, `src/stats/aggregate.rs`, `src/stats/office.rs`, `src/stats/series.rs`, `src/stats/save/series.rs`, `src/views.rs`. Create `src/views/statistics.rs`.
 
@@ -493,14 +694,14 @@ The builder reports in Step 4 which parts came from postings and how large the p
 // macro_accounts.rs
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MacroFigures {
-    pub production: Production, pub expenditure: Expenditure, pub valuation: Valuation, pub income: Income,
-    pub real: Option<Real>, pub money: Option<Money>, pub rates: Option<RealRates>, // Task 11
+    pub production: Production, pub income: Income, pub memo: Memo,
+    pub real: Option<Real>, pub money: Money, pub rates: Option<RealRates>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MacroRelease { pub year: i32, pub quarter: u8, pub by_scope: BTreeMap<Scope, MacroFigures> }
+pub(crate) struct MacroPeriod { pub year: i32, pub quarter: u8, pub by_scope: BTreeMap<Scope, MacroFigures> }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MacroReleases { pub quarters: VecDeque<MacroRelease>, pub yearly: VecDeque<MacroRelease> } // 4 and 10
-pub(crate) fn release_due(ctx: &mut SimContext);
+pub struct MacroStore { quarters: VecDeque<MacroPeriod>, yearly: VecDeque<MacroPeriod> } // 4 and 10; fields private
+pub(crate) fn close_period(ctx: &mut SimContext);
 /// The one read path: the office table, the view and every later NPC reader.
 pub fn published(ctx: &SimContext, scope: Scope, period: Period) -> Option<&MacroFigures>;
 
@@ -508,69 +709,36 @@ pub fn published(ctx: &SimContext, scope: Scope, period: Period) -> Option<&Macr
 // views/statistics.rs
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MacroView { pub year: i32, pub quarter: u8, pub lines: Vec<MacroLineView> }
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MacroLineView { pub key: &'static str, pub value: String, pub unit: &'static str } // coins | permille | ratio_q16
 pub fn macro_release(ctx: &SimContext, scope: Scope, period: Period) -> Option<MacroView>;
 ```
 
-`release_due` runs last in `finish_turn`. On a turn `t` with `t − lag` a quarter end it computes the release of that quarter for every scope of `stats_history`, and after a fourth quarter the year's, from the yearly evidence. `published` applies `Period::published` (the lag) and nothing else; `office_table` keeps its `can_receive_scope` check for the player. `macro_release` formats the figures of `published` and adds nothing computed: a value is a decimal string of whole coins (Q16 rounded half up), following `tests/js_safe_integers.rs`. The client's type in `web/src/sim/types.ts` is written by Claude after this task, not by the builder.
+`close_period` is called once in the quarter block of `finish_turn`, after `stats_history.push` and `statement_history::close` (`aggregate.rs:1113-1114`), under the label `quarter_close/macro`. In order: H2 and H3 points and H6's quarter (Tasks 2, 7, 8 move their calls here); the reference prices at the close of year 2; the figures of the closed quarter for every scope of `regional_evidence`, from the last entries of `production_evidence.quarters`, `stats_series.boundary.quarters` and `regional_evidence.quarters`; after quarter 4, the year's figures from the three `yearly` rings.
 
-- [ ] **Step 1: Failing tests** in `tests/macro_accounts.rs`:
-  - `a_release_is_not_readable_before_the_lag` (lag 2: `published` is `None` on turns `E + 1` and `E + 2`, `Some` on `E + 3`).
-  - `the_view_shows_what_was_published`: for every scope and released period, each line of `macro_release` parses back to the figure in `published`, and `office_table(.., Table::Gdp)` holds the same numbers.
-  - `a_release_is_the_same_after_a_save_between_close_and_release` (Review Focus 2): save at `E + 1`, load, step to `E + 3`; the release equals that of the run without the save.
-  - `the_release_is_in_the_save`: after `save → load`, `published` returns equal figures without any step.
-  - `lag_zero_releases_in_the_closing_turn`.
+`published` computes the release week as `Period::published` does (`office.rs:44-49`; that arithmetic moves into one `fn released(period, completed_weeks, lag) -> bool` used by both) and returns the stored figures or `None`. `office_table` keeps its `can_receive_scope` check for the player. `Table::Gdp` and `Table::MoneyVelocity` are built from `published` only; `TableView` is unchanged (rows of `i128`): an absent figure is a row left out, and the closing line is named in its label. `macro_release` formats the figures of `published` and adds nothing computed: a value is a decimal string of whole coins (Q16 rounded half up), following `tests/js_safe_integers.rs`. The client's type in `web/src/sim/types.ts` is written by Claude after this task, not by the builder.
+
+- [ ] **Step 1: Failing tests** (I) in `tests/stats_series.rs`, free world, seed 1, `statistics.publish_lag_weeks` 2 unless said:
+  - `a_period_is_not_readable_before_the_lag`: with `E` the closing turn of quarter 1, `published` is `None` after turns `E`, `E + 1`, and `Some` from the turn `Period::published` first returns the quarter's `QuarterStats`; the two change in the same turn.
+  - `the_view_and_the_table_show_what_was_published`: for every scope and readable period, each line of `macro_release` parses back to the figure in `published`, and `office_table(.., Table::Gdp)` holds the same numbers.
+  - `a_save_between_close_and_release_changes_nothing` (Review Focus 2): save after turn `E`, load: `published` is still `None`; step to the release turn: the figures equal those of the run without the save.
+  - `the_figures_are_in_the_save`: after `save → load` on a release turn, `published` returns equal figures without any step.
+  - `lag_zero_is_readable_from_the_turn_after_the_close`.
+  - `the_year_is_the_sum_of_its_quarters_for_flow_lines`: for `market_output`, `own_account`, `government`, `construction`, `intermediate`, `wages`, `dividends`: the year's figure equals the sum of its four quarters' (both stored; the year is computed from the yearly rings, the quarters from the quarterly).
+  - `the_figures_carry_the_rates_of_the_close`: change `loan_rate` of a nation in the turn after the close: the stored `rates` of the closed period do not move (S10).
 - [ ] **Steps 2 to 4:** fail; implement; pass with Task 1's two tests. Commit.
 
-### Task 11: S5 and S6, money, velocity, the quantity check, real balances and real interest
+### Task 14: The quantity check and H9, the Okun moments (needs `fxmath`)
 
-**Files:** Create `src/stats/macro_accounts/money.rs`. Modify `src/stats/macro_accounts.rs`, `src/stats/office.rs`, `src/views/statistics.rs`.
-
-**Interfaces (produces):**
-
-```rust
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Money {
-    pub m0_mean_q16: Option<i128>,          // continents and the world only
-    pub m1_mean_q16: i128, pub m2_mean_q16: i128,
-    pub velocity: Option<Fx>,               // GDP_nominal / mean(M1); None when M1 is 0
-    pub cambridge_k: Option<Fx>,            // mean(M1) / GDP_nominal; None when GDP is 0
-    pub real_balances_q16: Option<i128>,    // mean(M1) × 10000 / CPI (year-2 basket)
-    pub check: Option<QuantityCheck>,
-}
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct QuantityCheck {                  // raw Fx; change on the period before
-    pub dln_m: i64, pub dln_v: i64, pub dln_y: i64,
-    pub dln_p_deflator: i64, pub residual_deflator: i64,          // dln_m + dln_v − dln_p − dln_y
-    pub dln_p_cpi: Option<i64>, pub residual_cpi: Option<i64>,    // the gap of the two price measures
-}
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RealRates { pub inflation: Fx, pub loan_nominal: Fx, pub loan_real: Fx, pub bond_nominal: Option<Fx>, pub bond_real: Option<Fx> }
-pub fn money(totals: &RegionalTotals, weeks: u32, gdp_nominal: i128, cpi: Option<i128>) -> Money;
-pub fn quantity_check(now: (&Money, &Real), before: (&Money, &Real), cpi: Option<(i128, i128)>) -> Option<QuantityCheck>;
-pub fn real_rates(inflation: Fx, loan: Fx, bond: Option<Fx>) -> RealRates; // (1 + i) / (1 + π) − 1
-```
-
-Sources: the money means are Task 4's; the CPI is the year-2 basket row of `price_index::table`, through a `pub(super) fn` that returns the number instead of a table row; inflation is the published `π` of the continent (`FinanceState::published_inflation`); the loan rate is the nation's `FinanceState::loan_rate` (a continent and the world take the mean of their nations weighted by `nation_total`); the bond yield is Task 7's lowest of the continent. `RealRates` is published for nations, continents and the world. The quarter's velocity is quarterly (a quarter's GDP over the quarter's mean M1); the year's is yearly.
-
-The first half (levels, `real_rates`) needs no `fxmath`. `quantity_check` needs `Fx::ln` and is built when it has landed; until then `check` is `None`.
-
-- [ ] **Step 1: Failing tests**:
-  - `velocity_times_money_is_nominal_gdp` (`velocity.mul` of `m1_mean` is within one coin per 2¹⁶ of GDP; integer rounding only).
-  - `k_is_the_inverse_of_velocity` (`k × V` within 2⁻¹² of 1).
-  - `m2_is_at_least_m1`, and `m0_is_at_least_m1` at continent and world scope (`M1 = M0 −` the banks' own coins).
-  - `no_m0_below_a_continent` and `velocity_is_absent_when_money_is_zero` (Review Focus 4 and 5).
-  - `the_quantity_check_closes_with_the_deflator`: for every scope and period with a check, `residual_deflator.abs() <= 256` raw (2⁻⁸: eight `ln` calls at 2⁻¹² each and the rounding of `V` and `P`). It is not asserted for the CPI line: that residual is the gap of the two price measures (spec S5).
-  - `fisher_is_exact_at_zero_inflation` (`loan_real == loan_nominal`) and `the_real_rate_falls_as_inflation_rises`.
-- [ ] **Steps 2 to 4:** fail; implement; pass. Commit.
-
-### Task 11b: H9, the Okun moments (needs `fxmath`)
-
-**Files:** Create `src/stats/series/okun.rs`. Modify `src/stats/series.rs`, `src/stats/macro_accounts.rs`, `src/stats/save/series.rs`.
+**Files:** Create `src/stats/series/okun.rs`. Modify `src/stats/macro_accounts/money.rs`, `src/stats/macro_accounts.rs`, `src/stats/series.rs`, `src/stats/save/series.rs`.
 
 **Interfaces (produces):**
 
 ```rust
+// money.rs
+pub fn quantity_check(now: (&Money, &Real, i128), before: (&Money, &Real, i128), cpi: Option<(i128, i128)>) -> Option<QuantityCheck>; // (.., nominal GDP)
+
+// okun.rs
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OkunMoments {            // raw Fx
     pub mean_du: i64, pub mean_gap: i64, pub cov: i64, pub var_gap: i64,
@@ -583,17 +751,33 @@ impl OkunMoments {
 pub type OkunBook = BTreeMap<Scope, OkunMoments>;
 ```
 
-At a year's release, per scope with a real GDP: `u = 1 − employment_bps / 10000` (the year's regional totals); `gap = ln Y − trend_old`; `trend ← λ·trend + (1 − λ)·ln Y` (the first year sets `trend = ln Y`, `gap = 0`); from the second year `du = u − last_unemployment`, and the means, the covariance and `var_gap` are updated as H6's.
+Quantity check: `dln_m = ln M1 − ln M1_before` and so on, with `V = GDP_nominal / M1` and `P = GDP_nominal / Y`, each `ln` taken of the stored figure; `None` when either period lacks a real figure, money or a positive GDP. In logs `M·V = P·Y` holds by the definitions of `V` and `P`, so the deflator residual measures rounding only; that is the spec's check (section 9) and it fails if the code takes a figure of the wrong period or scope. The CPI residual is the gap of the two price measures and is reported, not asserted. `close_period` fills `money.check` from the period before in the same ring.
 
-- [ ] **Step 1: Failing tests**: `a_steady_economy_has_zero_gap_and_no_coefficient`; `unemployment_that_rises_as_output_falls_gives_a_negative_coefficient` (a hand-made series of 6 years); `no_coefficient_under_three_years`.
+H9, at a year's close, per scope with a real GDP: `u = 1 − employment_bps / 10000` (the year's regional totals); `gap = ln Y − trend_old`; `trend ← λ·trend + (1 − λ)·ln Y` (the first year sets `trend = ln Y`, `gap = 0`); from the second year `du = u − last_unemployment`, and the means, the covariance and `var_gap` are updated as H6's.
+
+- [ ] **Step 1: Failing tests** (U):
+  - `the_quantity_check_closes_with_the_deflator`: for every scope and period with a check, `residual_deflator.abs() <= 256` raw (2⁻⁸: eight `ln` calls at 2⁻¹² each and the truncation of `V` and `P`).
+  - `a_check_built_from_the_wrong_period_does_not_close`: `quantity_check` given `before` twice has all changes zero; given `now` of another scope with a different GDP, the test asserts the residual of the mixed call is above the tolerance (so the assertion above can fail).
+  - `no_check_in_the_first_period_with_real_figures`.
+  - `a_steady_economy_has_zero_gap_and_no_coefficient`; `unemployment_that_rises_as_output_falls_gives_a_negative_coefficient` (a hand-made series of 6 years); `no_coefficient_under_three_years`.
 - [ ] **Steps 2 to 4:** fail; implement; pass. Commit.
 
-### Task 12: Gate and documents
+### Task 15: H3, the per-issuer spread (after Plan 4c C1 joins)
 
-- [ ] **Step 1:** `tests/stats_series.rs`: `no_float_in_the_statistics_engine`: reads every `.rs` file under `src/stats/` and fails on the tokens `f32` or `f64` outside a `#[cfg(test)]` item. This is the check that no display-only value can reach a save. `tests/macro_accounts.rs`: `two_runs_of_one_seed_publish_the_same` (two builds, 3 years: `MacroReleases` equal) and `releases_are_equal_with_one_and_four_workers`.
+**Not started before `origin/claude/plan4c-c1` is in the base.** That branch adds the bond spread (its rule V5, config `credibility.bond_spread_permille`, `weekly_spread`). No wire changes: `RateHistory` already keeps a rate and a spread per issuer.
+
+**Files:** Modify `src/stats/series/rates.rs`.
+
+- [ ] **Step 1: Read first.** Read how C1 accrues the spread (at `84f805ab`: `bond_spread(cred.fiscal[nation], k.bond_spread_permille)` in its `credit_system.rs`, by nation) and write in the report whether a company issuer has one; an issuer without a spread keeps its class rate. `accrual_rate` becomes the class rate plus that issuer's spread, read from the same place the accrual reads it.
+- [ ] **Step 2: Failing tests** (U): `the_rate_moves_when_the_issuers_spread_moves` (no new issue between two quarter ends, a state's spread raised through C1's own state: the second point is higher by the same amount); `two_state_issuers_can_differ`; Task 8's `the_series_is_the_rate_the_bond_really_accrued` still passes with a spread above zero.
+- [ ] **Steps 3 to 4:** implement; pass. Commit.
+
+### Task 16: Gate and documents
+
+- [ ] **Step 1:** (I) `no_float_in_the_new_statistics_code`: reads every `.rs` file under `src/stats/series/` and `src/stats/macro_accounts/` and `src/stats/series.rs`, `src/stats/macro_accounts.rs`, and fails on the tokens `f32` or `f64`. (The older files of `src/stats/` use `f64` for timing and in tests, `save/deferred.rs:133-134`; they are not scanned.) (I) `two_runs_of_one_seed_publish_the_same` (two builds, 5 quarters: every `published` figure equal) and `figures_are_equal_with_one_and_four_workers`.
 - [ ] **Step 2:** Run the pre-push gate of `agent-rules.md` section 4, with `fes-golden check` as rule 13. Record `all 1561 comparisons match; final hash match`.
-- [ ] **Step 3:** Report the size of the `stats.history` section of the free world after 3 years before and after this package, and the priced-cell count and section size of the full-scale world at turn 0 (a build, no run).
-- [ ] **Step 4:** `Docs/GDD/02_Data_Formats.md`: `stats.history` version 25 and its new parts. `Docs/GDD/systems/SYS_BANKING.md`: the two new office tables and the lines of S1 to S6, with the roles of Task 8.
+- [ ] **Step 3:** Report the size of the `stats.history` section of the free world after 3 years before and after this package, by part (H1, H8, the rest), and the priced-cell count and section size of the full-scale world at turn 0 (a build, no run). The lead decides from this whether H6 and H8 keep the region scope.
+- [ ] **Step 4:** `Docs/GDD/02_Data_Formats.md`: `stats.history` version 25 and its new parts. `Docs/GDD/systems/SYS_BANKING.md`: the two new office tables and the boundary tables of this plan.
 - [ ] **Step 5 (only with the user's yes):** one instrumented full-scale year for the probe labels of "Expected cost per turn".
 
 ---
@@ -602,43 +786,55 @@ At a year's release, per scope with a real GDP: `u = 1 − employment_bps / 1000
 
 | Spec check | Test | Task |
 |---|---|---|
-| GDP three ways agree at world scope (income exactly; expenditure with the named valuation line) | `gdp_three_ways_agree_at_world_scope`, `the_valuation_line_is_built_from_postings` | 9 |
-| Quantity check residual within rounding | `the_quantity_check_closes_with_the_deflator` | 11 |
-| Idle reasons sum to 1000 permille | `idle_shares_sum_to_1000` | 4b |
-| `HHI ≤ 1000000` | `hhi_is_at_most_one_million` | 5 |
-| Equal after save and load | `the_section_is_the_same_after_save_and_load`, `the_release_is_in_the_save` | 1, 10 |
-| Two runs of one seed equal | `two_runs_of_one_seed_give_one_section`, `two_runs_of_one_seed_publish_the_same` | 1, 12 |
-| No class D value in a save | `no_float_in_the_statistics_engine` | 12 |
-| Publication equals what a view shows | `the_view_shows_what_was_published` | 10 |
+| GDP three ways agree at world scope | **Not as the spec has it.** Production and income agree by construction (one closing line), so that is not a test; wages, dividends and construction are checked against the quarter fold, and the producer boundary against the engine's own sum. Expenditure is not built (Open question 1) | 9, 10 |
+| Quantity check residual within rounding | `the_quantity_check_closes_with_the_deflator`, `a_check_built_from_the_wrong_period_does_not_close` | 14 |
+| Idle reasons sum to 1000 permille | `idle_shares_sum_to_1000`, `every_capacity_week_ran_or_has_one_reason` | 5 |
+| `HHI ≤ 1000000` | `one_seller_has_hhi_one_million`, `four_equal_sellers_have_hhi_250000` | 6 |
+| Equal after save and load | `the_section_is_the_same_after_save_and_load`, `the_figures_are_in_the_save` | 1, 13 |
+| Two runs of one seed equal | `two_runs_of_one_seed_give_one_section`, `two_runs_of_one_seed_publish_the_same` | 1, 16 |
+| No class D value in a save | `no_float_in_the_new_statistics_code` | 16 |
+| Publication equals what a view shows | `the_view_and_the_table_show_what_was_published` | 13 |
 | SFC residual 0 | kept, not touched | - |
 | Fisher index between Laspeyres and Paasche | S7, not in this package | - |
 
 ## Not in this package
 
-S7 to S18, F1 to F17 and every decision use (spec build steps 3 second half, 4 and 5); `fxmath` itself (step 1, branch `claude/fxmath`); the move to silver pieces (spec section 12); the client's statistics window. **The two publication times stay** (lead's answer 4): `finance_system::publish` keeps publishing the yearly finance figures at the new year with no lag, while this package's releases follow the office's lag of 2 weeks; bringing `publish` under the office's lag is a later step. **No bond market**: H3 is an accrual rate, not a market yield.
+**GDP by expenditure (S3)** and with it the three-way check: Open question 1. S7 to S18, F1 to F17 and every decision use (spec build steps 3 second half, 4 and 5); `fxmath` itself (step 1, branch `claude/fxmath`); the move to silver pieces (spec section 12); the client's statistics window. **The two publication times stay** (lead 2026-12-22): `finance_system::publish` keeps publishing the yearly finance figures at the new year with no lag, while this package's figures follow the office's lag of 2 weeks. **No bond market**: H3 is an accrual rate, not a market yield.
 
 ## Self-review
 
-- Spec coverage: H1 Task 6; H2 Task 2; H3 Task 7; H4 Task 3; H5 Task 4b; H6 Task 6; H7 and H8 Task 5; H9 Task 11b; the save step Task 1; S1 and S4 Task 8; S2 and S3 Task 9; S5 and S6 Task 11; publication and lag Task 10; section 9 in the table above.
+- Spec coverage: H1 and H6 Task 7; H2 Task 2; H3 Tasks 8 and 15; H4 Task 3; H5 Task 5; H7 and H8 Task 6; H9 Task 14; the save step Task 1; S1 and S4 Tasks 9 and 10; S2 Task 11; S5 and S6 Tasks 12 and 14; publication and lag Task 13. **S3 is not covered** (Open question 1).
+- Review coverage: B1 to B7, S1 to S12 and the minor points each have a row in "What the review changed" that names the task.
 - H4 and H7 add no state, and H8 and the money aggregates live in records that exist (C5, C7, C8). This departs from the letter of spec section 4 ("all are added") and follows its aim.
-- Not verified by this plan: the bond rows (C12), and how much of the valuation line can be built from postings (lead's answer 1b). Both have a read-first or stop-and-report step.
+- Type order: `Ring` (2) before `RateHistory` (8); `PeriodRows` (1) before `BoundaryFlows` (9); `Production`, `Income`, `Memo` (10), `Real` (11), `Money`, `QuantityCheck`, `RealRates` (12) before `MacroFigures` (13). `Real` has its derives.
+- Found while rewriting, beyond the review: a filed statement has no profit line, so retained profit and the distribution margin are one closing line (C18); a dividend between companies would be counted twice; wages paid by nobles and the player have no output behind them; a facility's wages must stay in the facility's region.
+- Not verified by this plan: whether Plan 4c C1 gives a company issuer a spread (Task 15 reads it first); the count of journal and goods records per week at full scale (the two weekly passes); whether a wage, dividend or construction posting is ever one of the fold's foreign postings (Task 9 step 5 stops if so).
 
 ## Settled by the lead, 2026-12-22
 
-The eight open questions of the first draft (`ced8138a`), with the lead's answers as written into the plan. Spec corrections C1 to C13 are accepted; the lead corrects the spec from them.
-
-| # | Question | Answer | Where |
+| # | Matter | Decision | Where |
 |---|---|---|---|
-| 1a | Does income close from recorded series? | It closes on the distribution margin, as DEC-142 and the user's workbook do. The income test proves the postings, not the margin | Task 8 |
-| 1b | Does expenditure close? | Not forced to zero. One named line, "valuation and holding gains, spoilage and trade margin not in production", shown in the table; production = income exactly and production = expenditure + the line exactly at world scope; the line is built from postings wherever they exist, and a part that must be a difference is named so in the table's note | Task 9 |
-| 2 | Taxes on products | The survey runs first. A call site that mixes a product tax with another tax stops the task; no new `TransferKind` without the lead | Task 8 step 1 |
-| 3 | Bond yields | No bond market is planned here. H3 is the rate the bond accrues now (rate at issue plus the issuer's current spread). It is not a market yield | Task 7 |
-| 4 | Two publication times | `publish` stays as it is; a later step | Not in this package |
-| 5 | `HomeOutput` | In production and in consumption at one value, as a line of its own (own-account production, as in the SNA) | Tasks 8, 9 |
-| 6 | Scope of H6 and H8 | Per scope down to the region. Regions are cut only with the lead's yes after Task 12's size report | Tasks 5, 6, 12 |
-| 7 | The three `λ` | Config keys marked Draft for the balancing pass | Task 1 |
-| 8 | `fxmath` names | Follow the names of `claude/fxmath` once it is pushed | Tasks 6, 11, 11b |
+| 1 | Boundary | The GDP part starts with a boundary table; every later task refers to it | "The boundary of GDP" |
+| 2 | Taxes and subsidies | GDP at market prices as posted, `O − I`; taxes and subsidies are memo lines where they can be told, and the plan says where they cannot | Boundary table, Tasks 9, 10 |
+| 3 | Government, construction, home output | Government output at cost (public wages); construction as own-account capital formation at cost; home output once, at production, with only the consumed part in consumption | Boundary table, Task 10 |
+| 4 | Expenditure | If it needs a catch-all line it is an open question with what would have to be recorded; production, income, real GDP and money are planned first; no plug called holding gains | Open question 1 |
+| 5 | H3 | The config rate by issuer class now; the per-issuer spread with Plan 4c C1 | Tasks 8, 15 |
+| 6 | Joining | Once, with one save version step | Global Constraints |
+| 7 | Tests | Each must be able to fail | Global Constraints; every task |
+| - | From the first round | `publish` stays as it is; H6 and H8 per scope down to the region, cut only with the lead's yes after the size report; the three `λ` are Draft config keys; `fxmath` names follow the branch; "no labour" is dropped | Tasks 1, 5, 7, 16 |
 
 ## Open questions for the lead
 
-None.
+1. **GDP by expenditure cannot be built from postings at this base.** The identity is `production = final sales + change of stocks at production value + spoilage of output − trade margin` (spoilage positive, trade margin negative: B2). To build it without a balancing line the engine would have to record, per region and period:
+   - final sales by buyer sector with **quantity** and value per good, and whether the seller made the good or bought it (the goods lane has value by category only, C1);
+   - for goods a trader sold, the **cost of the units sold** (the lots carry a basis, but no period total is kept and the journal is archived at the close);
+   - **stock at production value** at each quarter end for every holder: market lots with and without a group, warehouses, cargo and flights, by nation and region (`market_inventory` is by group and continent and skips lots without a group);
+   - spoilage and other losses of output **at their value when made** (the loss evidence is in reference coins at the time of loss);
+   - the home surplus split into **eaten, spoiled and sold** (today the part not consigned is "eaten or spoiled", `purses_systems.rs:297-298`);
+   - goods crossing a scope's border, valued at the border, for exports and imports below the world.
+
+   Should a later package add these records, or is production and income enough for the uses of spec sections 7 and 8?
+2. **Services with no output row (C17).** Trade, commission, storage and insurance are absent from production, and freight a merchant pays is counted as transport output with no user. GDP is therefore too low by the trade margin and too high by that freight. Is this boundary accepted for now, and should the freight a merchant pays be taken out of transport output until trade has an output row? This plan leaves it in, as the engine's own producer sum does. Wages that nobles and the player pay to households are services without an output row too: should they be counted at cost on both sides, like public wages? This plan keeps them as a memo line.
+3. **`Tax` cannot be split.** A merchant's road toll and severance tax share one kind and one payer. Showing "taxes on products" as one line needs a kind of its own for the toll (as `ShipperToll` has for carriage). Task 9 step 1 lists the call sites. Is a new kind wanted?
+4. **The closing line of income.** DEC-142 and the workbook show retained profit and the distribution margin as two lines, but no statement has a profit line (C18), so this plan has one joined line. Is that accepted, or should a filing carry a profit line first? And Task 10 asserts only that the line is within GDP: which bound should the test carry after the 3-year report?
+5. **M0 and M1 are counted differently (C14).** M1 is by the seat of the account at face; M0 is by currency. Is the seat rule accepted for M1 and M2, or should money be counted by currency (which needs each balance's coin, not kept per account today)?

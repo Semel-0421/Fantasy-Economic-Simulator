@@ -297,3 +297,133 @@ one line over the limit after the new job field); all fixed without `allow`.
    request board already carries this demand, which is why the first carrying test could not go red.
 
 END OF CLOUD RUN 1
+
+## Cloud run 2
+
+Order 2 of the lead (answers to the five open questions of Cloud run 1). Base 96ae619b. Code commit ec5f135.
+**Four neighbouring tests are red on this head** (section 4): they are a consequence of the Q3 decision and were
+not edited. Read section 4 first.
+
+### 1. Q2: why a lot at or below the best cap lay unsold beside an open lack
+Concrete week (temporary log in `note_lack`, job turn 57 = printed week t58 of the run-1 probe; c1 cell 849, shelf
+9 units of Merchant 123, price 14):
+
+| facility | week's need | held | on offer in reach | run guard at price 14 | recorded lack (units, cap) |
+|---|---|---|---|---|---|
+| mill 219 | 23 (25 less 2 held) | 2 | 9 | cost 350 >= value 348: fails | (14, 13) |
+| malthouse 221 | 25 | 0 | 9 | fails, cash 596 | (16, 8) |
+| porridge kitchen 227 | 19 | 0 | 9 | cost 266 < value 370: passes | (10, 19) |
+
+Two causes, both in production:
+1. **A run is all or nothing** (`inputs_in_stock`): a facility buys nothing unless every input line's whole need
+   is in reach. The kitchen could pay 19 for the 9 units at 14 but needed 19 units, so it bought none. This is the
+   rule of a run, not changed.
+2. **Defect: the same shelf unit was netted from the lack of every facility in reach.** The three lacks were
+   10 + 14 + 16 = 40, the real shortfall 67 - 9 = 58. A merchant that delivered the recorded lack in full still left
+   a facility short of its run, and the lot then lay unsold: the 30 "at or below the best cap" weeks.
+
+Fix (shared code, `production/job/lack.rs`): `LackBook` holds the week's lacks and, per cell, the units already
+counted for a facility; `claim` counts a unit on offer for one facility only, in the order the facilities run (the
+order they buy). A recorded lack is now what the facility still needs for its run after the units it can really
+take. `ProductionJob::facility_lack` is a `&mut LackBook`.
+
+Red before (claim switched off, then restored):
+`cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/merchant_facility_demand/) | test(/lack::/)'`
+-> `8 tests run: 6 passed, 2 failed`: unit test `lack::tests::a_unit_on_offer_is_counted_for_one_facility_only`
+(left 9, right 0) and integration test `a_unit_on_the_shelf_covers_the_lack_of_one_facility_only` (two scenes, 0 and
+9 units unsold there: the lacks differed by 27, three facilities, instead of 9). Green with the fix: `8 passed`.
+
+Not covered by the fix, left as they are: the price side (a lack whose cap is below the shelf price is still
+recorded; the lot is then unsold because of Q1), and the all-or-nothing run.
+
+### 2. Q3: the load cap is the facilities' room
+`FacilityLack` got `room`: `max(week's need, input store cap - held) - units on offer counted for this facility`,
+store cap = `units(k, capacity_output(f)) * store_cap_weeks`, all grades of the input. Only facilities that lack
+this week and can pay (cap > 0) have a lack, hence a room. `FacilityDemand::room(cell)` sums it.
+- `ConsignRooms::add` takes `lack.room` as a band's units: what a merchant may consign in a cell and
+  `units_worth_there` (the load cap of `weigh_route`/`weigh_bid`) are now the room, never above it.
+- Everything else stays "smaller, never larger": the dealer's facility bands (`with_facility_lacks`) keep the
+  week's lack (`units`), the cap of a unit is unchanged.
+- `tests/merchant_facility_demand.rs`: `play` now asserts every turn `lacked <= room`, `bought <= room`,
+  `consigned + to_dealer <= room` and `to_dealer <= lacked`.
+
+### 3. The 105 units on c1's shelf t26-t49
+Five lots of Merchant(26) (9 + 40 + 12 + 13 + 31), all **pledged** (`pledged_by` 105, `owned_by` 0): collateral
+of a secured bill (`agents/credit/secured.rs`, released after `bill_weeks`). Pledged units are not for sale, and
+`buyable_units` does not count them, so the lacks rightly stayed open. Released at t50, 80 bought at t51. Not the Q2
+defect; nothing changed.
+
+### 4. RED: four request-board tests, consequence of Q3 (not edited, question for the lead)
+`requests_merchants::{delivery_pays_escrow_and_returns_bond, late_delivery_forfeits_bond_to_poster,
+bankrupt_merchant_releases_its_lot, save_mid_delivery_resumes_identically}` fail at "took a lot": the merchant no
+longer takes the request. Scene numbers (temporary log): facility 0 needs 40 a week, store cap 320, holds 0, nothing
+on offer, cap 31, source price 18; the request is 20 units at 4 x price. Before, the consign trip was worth 40 units;
+with the room it is worth 320 units at up to 31, and it outscores the 20-unit request. The tests assert the
+mechanics of a taken lot (escrow, bond, bankruptcy, save); their premise is that the request is the best deal.
+I did not touch them (a test of a rule, and the request-board lane's). Options, lead's call:
+- A. keep Q3, the request lane adapts the scenes (larger reward or a facility without store room);
+- B. value only the week's lack at the cap and the rest of the room lower (each later week of waiting bears
+  another week's commission, storage and spoilage); with these numbers the trip still beats the request;
+- C. cap the load at the room but score the trip on the week's lack only (the rest is carried only when the hold
+  is free);
+- D. back to the week's lack as the cap (Cloud run 1 behaviour, request tests green).
+
+### 5. Probe after the change (data/free seed 1, t26-86, same table; probe deleted again)
+`cargo nextest run -p fes-sim --lib --all-features --run-ignored only --no-capture -E 'test(probe_c1_grain)'`:
+`1 test run: 1 passed`. Run 1 in brackets.
+
+| turn | c1 Mid grain price | c1 shelf | c1 facility lacks (units, cap) | c2 price / shelf |
+|---|---|---|---|---|
+| 26 | 15 (16) | 228, 205 of it pledged (110) | (29, 16), (11, 14), (23, 10) | 3 / 1,898 |
+| 36 | 17 (11) | 227 (105) | (21, 16), (17, 15), (24, 14) | 3 / 2,267 |
+| 46 | 33 (16) | 227 (105) | (14, 31), (25, 13), (23, 12) | 3 / 2,395 |
+| 56 | 39 (18) | 164 (9) | - | 3 / 2,515 |
+| 66 | 43 (22) | 16 (24) | (7, 41), (21, 15), (26, 13) | 3 / 2,654 |
+| 76 | 46 (25) | 16 (5) | (15, 46), (10, 45), (23, 16) | 3 / 2,605 |
+| 86 | 51 (43) | 59 (1) | - | 3 / 2,416 |
+
+| over t26-86 | run 2 | run 1 |
+|---|---|---|
+| weeks with a lack | 54 | 59 |
+| of them, price above every cap | 36 | 22 |
+| weeks facilities bought from the shelf / units | 12 / 419 | 25 / 657 |
+| output-change weeks: flour / malt / porridge | 13 / 4 / 12 | 23 / 5 / 11 |
+
+**This seed is not better with the change; flour is worse.** What the trace of `weigh_route` towards cell 849
+showed (temporary, removed):
+- The room of the cell is 580-950 units. Before t26 Merchant 26 loaded 205 units in one trip (run 1: 105) and
+  consigned them; all 205 were then pledged for a secured bill and off sale until t55. When they were released the
+  three facilities bought every week (t56-60).
+- From t26 to t82 almost no group at c2 could load: the groups that weighed the trip had budget 0 (Merchants 27, 2,
+  30, 71, 74: `budget 0 q 0` week after week) while the trip was worth 14-62 a unit against a cost of 6-9. The next
+  load came at t83 (Merchant 2, 132 units). So the limit in this run is merchants' coins and the pledge, not the cap.
+- Lots of Merchant 123 (9) and Merchant 30 (6) lay the whole run; the mill bought around them (t60: 6 units of
+  Merchant 28 behind them) and they are not netted from the lacks either (t61: lack 22 of a need of about 23), so
+  count and purchase agree; why these two owners' lots are not buyable was not established.
+- One seed, one cell: the starting state at t26 already differs from run 1, so the table shows the two runs, not
+  the effect of one change.
+
+### 6. Answers kept as ordered
+- **Q1** price rule: not changed. Numbers above (price above every cap in 36 of 54 lack weeks; run 1: 22 of 59).
+- **Q4** known limit: grain on the road is not counted against a lack or a room (no new saved state); two groups
+  can load for the same room in the same weeks, and the second finds less room on arrival and carries the rest on.
+- **Q5** option C: nothing here.
+
+### 7. Gates
+```
+cargo fmt --all --check                                                    clean
+cargo clippy --workspace --all-features --all-targets -- -D warnings      clean (exit 0)
+cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/merchant/) | test(/production/) | test(/input_reach/) | test(/wholesale/) | test(/consign/) | test(/markets::/) | test(/requests/) | test(/facility/) | test(/input_/) | test(/dealer/) | test(/lack::/)'
+     Summary [  43.081s] 447 tests run: 443 passed, 4 failed, 1417 skipped     (the four of section 4)
+```
+Full default suite, replay, golden, long runs: not run (lead's order). No fixture re-recorded.
+
+### New questions for the lead
+1. Section 4: which of A-D for the request tests?
+2. A consigned load can be pledged by its owner for a secured bill and is then off sale for the bill's term while
+   the facilities it was carried for go without (205 units, 30 weeks here). Should units consigned for facilities be
+   barred from pledging, or is that the owner's right?
+3. With the room as the cap a group can sink its whole budget into one cell's shelf and sit at budget 0 until the
+   facilities buy it week by week. Is that wanted?
+
+END OF CLOUD RUN 2

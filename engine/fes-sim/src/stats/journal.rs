@@ -103,6 +103,8 @@ pub enum TransferKind {
     MiningRight,
     /// Coin metal a nation pre-empted at a mine or its mint bought on a market.
     MetalPurchase,
+    /// A merchant's toll at a road's end, and that of a request's goods.
+    RoadToll,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

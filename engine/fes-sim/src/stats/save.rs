@@ -946,6 +946,8 @@ wire_enum!(TransferKind {
     39 => CompanyTax, 40 => CompanyTaxRefund,
     41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
     44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase,
+    // 47 is the state bond package's.
+    48 => RoadToll,
 });
 
 #[cfg(feature = "testing")]

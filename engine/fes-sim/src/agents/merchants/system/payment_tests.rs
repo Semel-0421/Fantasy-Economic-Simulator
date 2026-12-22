@@ -171,7 +171,7 @@ fn assert_toll_receipt_survives_reload(
     let nodes = loaded.context().services.get::<NodeTable>();
     assert_eq!(coins_by_currency(loaded.world(), nodes), opening);
     let stats = current_quarter(loaded.world(), nodes);
-    let tax_lane = (Sector::S11, Sector::S12, TransferKind::Tax);
+    let tax_lane = (Sector::S11, Sector::S12, TransferKind::RoadToll);
     let fee_lane = (Sector::S11, Sector::S12, TransferKind::FxFee);
     let cash = &stats.by_scope[&Scope::Continent(trip.from)].cash;
     assert_eq!(cash.get(&tax_lane), Some(&principal));
@@ -182,7 +182,7 @@ fn assert_toll_receipt_survives_reload(
         .is_none_or(|scope| scope
             .cash
             .keys()
-            .all(|(_, _, kind)| *kind != TransferKind::Tax)));
+            .all(|(_, _, kind)| *kind != TransferKind::RoadToll)));
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn reserve_system_toll_reports_only_the_actual_source_receipt() {
             kind,
             turn,
         };
-        let mut records = vec![receipt(TransferKind::Tax, principal)];
+        let mut records = vec![receipt(TransferKind::RoadToll, principal)];
         if fee_coins > 0 {
             records.push(receipt(TransferKind::FxFee, fee_coins));
         }
@@ -401,14 +401,14 @@ fn partially_funded_toll_leaves_exactly_the_unpaid_part_as_the_shippers_debt() {
         .collect();
     assert_eq!(
         accrued,
-        [(Account::Merchant(a), treasury, 6, TransferKind::Tax)]
+        [(Account::Merchant(a), treasury, 6, TransferKind::RoadToll)]
     );
     let paid: i64 = ctx
         .world
         .journal
         .records()
         .iter()
-        .filter(|record| record.kind == TransferKind::Tax)
+        .filter(|record| record.kind == TransferKind::RoadToll)
         .map(|record| record.amount)
         .sum();
     assert_eq!(paid, 8, "4 debited at home and 4 credited to the treasury");
@@ -524,8 +524,8 @@ fn collector_pays_the_oldest_toll_first_then_by_creditor_treasury() {
     assert_eq!(
         paid,
         [
-            (Account::BankReserve(0), 3, TransferKind::Tax),
-            (Account::BankReserve(1), 2, TransferKind::Tax),
+            (Account::BankReserve(0), 3, TransferKind::RoadToll),
+            (Account::BankReserve(1), 2, TransferKind::RoadToll),
         ]
     );
     let left: Vec<_> = toll_debts(ctx)

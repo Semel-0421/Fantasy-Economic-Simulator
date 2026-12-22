@@ -336,6 +336,47 @@ fn aggregate_carrier_can_fill_funded_procurement() {
 }
 
 #[test]
+fn a_request_toll_is_a_road_toll() {
+    use crate::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+
+    let mut sim = flow_simulation();
+    let ctx = sim.context_mut();
+    let (route, from, to, source, dest) = isolate_route(ctx, false);
+    enroll_merchant(ctx, 0, KIND_CARRIER, from as i32);
+    let good = stock_markets(ctx, from, to, source, dest);
+    ctx.services.get_mut::<LodState>().detail[to] = SimDetail::Aggregate as u8;
+    let turn = ctx.turn();
+    let request = Request::new(NewRequest {
+        poster: Poster::Town(to as i32),
+        node: to as i32,
+        good,
+        min_grade: fes_core::QualityGrade::Low,
+        quantity: 2,
+        reward: 100,
+        posted: turn,
+        deadline: turn + 60,
+    })
+    .paid_by(to as i32);
+    ctx.world.get_mut::<RequestBoard>().push(request);
+    run_single_route(ctx, route, from, to, Fx::ONE);
+    let filled = ctx.world.get::<RequestBoard>().requests()[0].reserved;
+    let tolls: Vec<_> = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| {
+            matches!(r.payer, Account::RequestEscrow(_))
+                && matches!(r.payee, Account::BankReserve(_))
+        })
+        .collect();
+    assert!(filled > 0 && !tolls.is_empty());
+    assert!(tolls.iter().all(|r| r.kind == TransferKind::RoadToll));
+    // A tenth of the price of 10, for each unit.
+    assert_eq!(tolls.iter().map(|r| r.amount).sum::<i64>(), filled);
+}
+
+#[test]
 fn same_group_import_preserves_tax_cost_without_a_book_basis() {
     let mut sim = flow_simulation();
     let ctx = sim.context_mut();

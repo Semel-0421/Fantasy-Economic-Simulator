@@ -121,7 +121,7 @@ fn pay_claim(
         {
             TransferKind::ShipperToll
         }
-        DebtKind::Toll => TransferKind::Tax,
+        DebtKind::Toll => TransferKind::RoadToll,
         _ => unreachable!("claim outside the weekly collector"),
     };
     pay_from_unit_with(world, nodes, Some(conversion), debt, kind, rows)

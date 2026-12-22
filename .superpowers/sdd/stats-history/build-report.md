@@ -135,3 +135,13 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
 - Task 7: the swing bound is confirmed and derived in the test's comment; the cut toward zero of `d / n` is in the doc
   comment of `PriceMoments::observe`.
 - Merges left for the end of the build: `plan4a-impl` (merchant facility demand, e8eda355), then C1b when it has joined.
+
+## Task 8b: the road toll has a kind of its own
+
+- Built: `TransferKind::RoadToll`, the last variant, **save tag 48**. 47 stays free for the state bond package's
+  `CrownGrant` (its branch had not used it yet when this was written). The three posting sites, `leg_issue` and the cash table line
+  `상인 통행세` as the plan lists them.
+- Failing run first: `a_road_toll_leg_is_no_reconciliation_issue` failed (1 for 0) before `leg_issue` knew the kind.
+- Tests: `-E 'test(/payment_tests|aggregate_tests|cash_tables|reconciliation|postings|series|merchant_ownership|severance|lifecycle_tests|succession_tests|toll|arrears|request|disclosure|company_filings|office/) - test(fullscale)'`
+  -> `192 tests run: 192 passed, 1858 skipped`. In `payment_tests.rs` only the kind changed, seven times.
+- Scratch comparison: 53 / 54 match, world hash included: a pure relabel.

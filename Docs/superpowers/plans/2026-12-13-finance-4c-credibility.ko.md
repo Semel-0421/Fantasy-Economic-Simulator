@@ -255,7 +255,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 > **[기획자 12-22]** 패키지 C1, 작업 1 다음, 작업 2 앞(명세 8절, 1a단계). 이미 만든 4a 코드(4a D3, 보관 예금 검사)를 바꾸며, C1보다 먼저 오는 주식시장 패키지(실행 파일 12절) 위에 만든다. 그 패키지가 플레이어 회사에게 국립은행 거래 계좌(`MAIN_NATIONAL`)를 준다. 실행 파일이 이 작업을 다른 자리에 두면 그 파일을 따른다.
 >
-> **[Review 12-22]** 2026-12-22 Antigravity 검증을 반영해 고쳤다 (지적 11~13, 21~25, 32, 33번. 보고서는 `.superpowers/sdd/unified-stock-market/agy-plan-review.md`, 추적하지 않음). 바뀐 것 가운데 둘은 규칙이며 둘 다 기획자가 정했다: 빚은 센 보관 예금에서만 빼고 맡길 수 있는 돈은 전부 센다(명세 E5. 사용자가 12-22에 이어서 승인함). 현금이 모자란 집단은 모자라는 금액과 다른 규칙이 빼는 금액 가운데 큰 쪽을 뺀다(명세 E4. 사용자가 아직 판단하지 않음).
+> **[Review 12-22]** 2026-12-22 Antigravity 검증을 반영해 고쳤다 (지적 11~13, 21~25, 32, 33번. 보고서는 `.superpowers/sdd/unified-stock-market/agy-plan-review.md`, 추적하지 않음). 바뀐 것 가운데 둘은 규칙이며 둘 다 기획자가 정했다: 빚은 센 보관 예금에서만 빼고 맡길 수 있는 돈은 전부 센다(명세 E5. 사용자가 12-22에 이어서 승인함). 현금이 모자란 집단은 모자라는 금액과 다른 규칙이 빼는 금액 가운데 큰 쪽을 뺀다(명세 E4. 사용자가 12-22에 이어서 승인함).
 
 **목표:** 민간의 집단 행위자가 자기 국립은행에 주화를 맡기게 하고, 맡긴 것에서 그 국가의 신뢰도를 읽는다. NPC 집단이 해마다 정한 보관 비중 쪽으로 보관 예금을 옮기고, 매주의 맡긴 몫을 국립은행에 진 빚을 빼고 플레이어를 상한으로 묶어 세며, 그 연평균이 국가 신뢰도가 되고, 그 수치가 국채 가산 금리를 낮추면 끝난다.
 
@@ -277,7 +277,7 @@ pub fn custody_share(best_rate: i64, loss_rate: i64, full_yield: i64) -> i64; //
 pub fn custody_target(share: i64, placeable: i64) -> i64;                // E4: share × placeable / 1000
 pub fn custody_move(custody: i64, target: i64, placing: i64, short: i64, behind: bool, flight: i64) -> i64;
 //   E4; > 0은 넣기, < 0은 빼기. 연체 중이면 out = custody × flight / 1000, 보관 예금이 남아 있는 동안 최소 1 [기획자];
-//   아니면 (custody − target).max(0). short > 0이면 out = max(out, min(short, custody)) [기획자 12-22]. out > 0 → −out;
+//   아니면 (custody − target).max(0). short > 0이면 out = max(out, min(short, custody)) [승인 12-22]. out > 0 → −out;
 //   아니고 short > 0이면 0 (현금이 모자란 집단은 넣지 않는다); 그 밖에는 min(target − custody, placing)
 pub fn counted(custody: i64, placeable: i64, debt: i64) -> (i64, i64);   // E5: ((custody − debt).max(0), placeable); 맡길 수 있는 돈은 전부 센다
 pub fn player_part(custody: i64, debt: i64, cap: i64) -> i64;           // E6: min((custody − debt).max(0), cap.max(0)); 보관 예금과 맡길 수 있는 돈 양쪽에 똑같이 더한다

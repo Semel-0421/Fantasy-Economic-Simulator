@@ -253,7 +253,7 @@ pub fn update_credibility(world: &mut WorldState, config: &SimulationConfig);   
 
 > **[Planner 12-22]** Package C1, after Task 1 and before Task 2 (spec section 8, step 1a). It changes built 4a code (4a D3, the custody check) and builds on the stock market package, which comes before C1 (execution file section 12) and gives the player's company a dealing account at the national bank (`MAIN_NATIONAL`). Where the execution file places this task otherwise, that file holds.
 >
-> **[Review 12-22]** Revised after the Antigravity review of 2026-12-22 (its findings 11 to 13, 21 to 25, 32 and 33; the report is `.superpowers/sdd/unified-stock-market/agy-plan-review.md`, not tracked). Two of the changes are rules, both the Planner's: debt is taken off the custody counted only, the placeable money being counted in full (spec E5; approved by the user later on 12-22), and a group that is short takes out the larger of what it is short and what the other rules take out (spec E4; not yet ruled on by the user).
+> **[Review 12-22]** Revised after the Antigravity review of 2026-12-22 (its findings 11 to 13, 21 to 25, 32 and 33; the report is `.superpowers/sdd/unified-stock-market/agy-plan-review.md`, not tracked). Two of the changes are rules, both the Planner's: debt is taken off the custody counted only, the placeable money being counted in full (spec E5; approved by the user later on 12-22), and a group that is short takes out the larger of what it is short and what the other rules take out (spec E4; approved by the user later on 12-22).
 
 **Goal:** Let private collective actors entrust coins to their national bank, and read the nation's credibility from what they entrust. Done when NPC groups move custody toward a yearly custody share, the weekly entrusted share is counted with debt to the national bank netted and the player capped, its yearly average is national credibility, and that figure lowers the bond spread.
 
@@ -275,7 +275,7 @@ pub fn custody_share(best_rate: i64, loss_rate: i64, full_yield: i64) -> i64; //
 pub fn custody_target(share: i64, placeable: i64) -> i64;                // E4: share × placeable / 1000
 pub fn custody_move(custody: i64, target: i64, placing: i64, short: i64, behind: bool, flight: i64) -> i64;
 //   E4; > 0 pays in, < 0 takes out. out = custody × flight / 1000 when behind, at least 1 while custody > 0 [Planner];
-//   else (custody − target).max(0). With short > 0, out = max(out, min(short, custody)) [Planner 12-22]. out > 0 → −out;
+//   else (custody − target).max(0). With short > 0, out = max(out, min(short, custody)) [Approved 12-22]. out > 0 → −out;
 //   else 0 when short > 0 (a short group pays nothing in); else min(target − custody, placing)
 pub fn counted(custody: i64, placeable: i64, debt: i64) -> (i64, i64);   // E5: ((custody − debt).max(0), placeable); the placeable money is counted in full
 pub fn player_part(custody: i64, debt: i64, cap: i64) -> i64;           // E6: min((custody − debt).max(0), cap.max(0)); added to custody and placeable alike

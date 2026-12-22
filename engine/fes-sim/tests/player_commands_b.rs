@@ -20,12 +20,11 @@ use fes_sim::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
 };
 use fes_sim::agents::LoanTable;
-use fes_sim::commands::bank::BankTransfer;
+use fes_sim::commands::private_bank::PrivateBankTransfer;
 use fes_sim::commands::bonds::{BuyBond, SellBond, BOND_PLAYER_HOLDER};
 use fes_sim::commands::places::BuildRoad;
 use fes_sim::commands::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
-    MARKET_STOCK,
 };
 use fes_sim::commands::travel::find_route;
 use fes_sim::economy::HouseholdCash;
@@ -55,6 +54,10 @@ fn error(cmd: &dyn Command, sim: &Simulation) -> Option<String> {
         CommandResult::Error(e) => Some(e),
         CommandResult::Rejected(r) => Some(r.text),
     }
+}
+
+fn code(cmd: &dyn Command, sim: &Simulation) -> Option<fes_sim::commands::RejectCode> {
+    cmd.validate(sim.context()).reject().map(|r| r.code)
 }
 
 fn run(sim: &mut Simulation, cmd: &dyn Command) {
@@ -210,26 +213,26 @@ fn the_group_keeps_control() {
 }
 
 #[test]
-fn shares_are_traded_only_at_the_nations_bank() {
+fn shares_are_traded_only_at_a_branch_of_their_continent() {
     let mut sim = build_sample(&[]);
     let f = group_facility(&sim);
     let n = nodes(&sim);
     let b = banks(&sim);
+    let continent = n.continent[sim.world().get::<FacilityTable>().node[f] as usize];
     let away = (0..n.count() as i32)
-        .find(|&x| b.branch_nation(&n, x) < 0)
+        .find(|&x| b.branch_nation(&n, x) < 0 && n.continent[x as usize] == continent)
         .expect("no branch");
     sim.context_mut().world.get_mut::<PlayerState>().node = away;
     *coins_at(&mut sim, away) = PLENTY;
     assert_eq!(
-        Some("Shares of this facility trade at its nation's bank."),
-        error(
+        Some(fes_sim::commands::RejectCode::TradeOnContinent),
+        code(
             &BuyShare {
                 facility: f as i32,
                 count: 1
             },
             &sim
         )
-        .as_deref()
     );
 }
 
@@ -300,14 +303,6 @@ fn listed_facilities(sim: &Simulation) -> Vec<usize> {
         .collect::<Vec<_>>()
 }
 
-/// Coins moved from the player's purse into the deposit.
-fn deposit(sim: &mut Simulation, nation: i32, amount: i64) {
-    let node = sim.world().get::<PlayerState>().node;
-    *coins_at(sim, node) -= amount;
-    let bank = sim.context_mut().world.get_mut::<BankState>();
-    let coins = bank.player_deposit[nation as usize] + amount;
-    common::banks::set_deposit(bank, nation as usize, coins);
-}
 
 /// Buys one unit of some good here from the deposit alone, in an open week.
 fn open_purchase(sim: &mut Simulation, nation: i32) -> ReceiptId {
@@ -343,8 +338,39 @@ fn assert_needs_the_whole_deposit(
     sim.apply_now(cancel, None).unwrap().result.unwrap();
 }
 
+/// The continent of `nation`, whose stock market its shares trade on.
+fn continent_of(sim: &Simulation, nation: i32) -> i32 {
+    sim.world().get::<AssetMarkets>().nation_continent[nation as usize]
+}
+
 fn licence(sim: &mut Simulation, nation: i32) {
-    sim.context_mut().world.get_mut::<ShortLicences>().licensed[nation as usize] = 1;
+    let c = continent_of(sim, nation) as usize;
+    sim.context_mut().world.get_mut::<ShortLicences>().licensed[c] = 1;
+}
+
+/// The postal bank of `nation`, which holds the margin of the player's shorts in these tests.
+fn margin_bank(sim: &Simulation, nation: i32) -> i32 {
+    sim.world().get::<PrivateBanks>().of_nation(nation)[0]
+}
+
+/// The player's demand deposit at `nation`'s postal bank.
+fn vault(sim: &Simulation, nation: i32) -> i64 {
+    let bank = Account::BankVault(margin_bank(sim, nation));
+    fes_sim::agents::private_banks::deposits::player_deposit_in(sim.world(), bank)
+}
+
+/// Sets the player's demand deposit at `nation`'s postal bank, through their purse there.
+fn set_vault(sim: &mut Simulation, nation: i32, amount: i64) {
+    use fes_sim::agents::private_banks::deposits::{deposit, withdraw};
+    let bank = margin_bank(sim, nation);
+    let purse = Account::Player(continent_of(sim, nation));
+    let now = vault(sim, nation);
+    let world = &mut sim.context_mut().world;
+    if amount > now {
+        deposit(world, purse, bank, amount - now);
+    } else {
+        withdraw(world, purse, bank, now - amount);
+    }
 }
 
 #[test]
@@ -353,7 +379,8 @@ fn the_licence_needs_a_year_of_trading_and_a_deposit() {
     let f = listed_facility(&sim);
     let nation = nation(&sim, f);
     let branch = at_the_exchange(&mut sim, f);
-    let buy = BuyShortLicence { kind: MARKET_STOCK };
+    let (continent, bank) = (continent_of(&sim, nation), margin_bank(&sim, nation));
+    let buy = BuyShortLicence { continent, bank };
     assert_eq!(
         Some("The licence needs a year of trading on this exchange."),
         error(&buy, &sim).as_deref()
@@ -370,27 +397,30 @@ fn the_licence_needs_a_year_of_trading_and_a_deposit() {
         sim.step().expect("step");
     }
     assert_eq!(
-        Some("The licence needs a deposit at this exchange's bank."),
+        Some("The licence needs a deposit at this bank."),
         error(&buy, &sim).as_deref()
     );
-    deposit(&mut sim, nation, config.short_licence_deposit);
-    let refusal = "The licence needs a deposit at this exchange's bank.";
+    set_vault(&mut sim, nation, config.short_licence_deposit);
+    let refusal = "The licence needs a deposit at this bank.";
     assert_needs_the_whole_deposit(&mut sim, nation, &buy, refusal);
     let reserve = sim.world().get::<BankState>().reserve[nation as usize];
+    let cash = sim.world().get::<GroupTable>().cash[bank as usize];
     let coins = *coins_at(&mut sim, branch);
     run(&mut sim, &buy);
     assert_eq!(
         1,
-        sim.world().get::<ShortLicences>().licensed[nation as usize]
+        sim.world().get::<ShortLicences>().licensed[continent as usize]
     );
     assert_eq!(
         coins - config.short_licence_fee,
         *coins_at(&mut sim, branch)
     );
+    // The fee goes to the bank's own account; the state's reserve is not touched.
     assert_eq!(
-        reserve + config.short_licence_fee,
-        sim.world().get::<BankState>().reserve[nation as usize]
+        cash + config.short_licence_fee,
+        sim.world().get::<GroupTable>().cash[bank as usize]
     );
+    assert_eq!(reserve, sim.world().get::<BankState>().reserve[nation as usize]);
 }
 
 #[test]
@@ -399,20 +429,21 @@ fn selling_short_needs_the_licence_and_the_margin() {
     let f = listed_facility(&sim);
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);
+    let bank = margin_bank(&sim, nation);
     let short = |count| SellShort {
         venture: false,
         asset: f as i32,
         count,
+        bank,
     };
     assert_eq!(
         Some("Short selling needs this exchange's licence."),
         error(&short(5), &sim).as_deref()
     );
     licence(&mut sim, nation);
-    let bank = sim.context_mut().world.get_mut::<BankState>();
-    common::banks::set_deposit(bank, nation as usize, 0);
+    set_vault(&mut sim, nation, 0);
     assert_eq!(
-        Some("The deposit at the exchange's bank does not cover the margin."),
+        Some("The deposit at this bank does not cover the margin."),
         error(&short(5), &sim).as_deref()
     );
     // Spec K7: the limit is a part of the starting count, read against the shares outstanding.
@@ -434,21 +465,19 @@ fn an_open_purchase_holds_back_its_part_of_the_margin() {
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);
     licence(&mut sim, nation);
-    let set_deposit = |sim: &mut Simulation, amount| {
-        let bank = sim.context_mut().world.get_mut::<BankState>();
-        common::banks::set_deposit(bank, nation as usize, amount);
-    };
+    let set_deposit = |sim: &mut Simulation, amount| set_vault(sim, nation, amount);
     let (venture, asset) = (false, f as i32);
     let count = 5;
     let short = SellShort {
         venture,
         asset,
         count,
+        bank: margin_bank(&sim, nation),
     };
     let proceeds = i64::from(count) * share_price_of(&sim, f);
     let open_share = sim.context().services.database.config.short_open_share;
     set_deposit(&mut sim, open_share.mul_int(proceeds) - proceeds);
-    let refusal = "The deposit at the exchange's bank does not cover the margin.";
+    let refusal = "The deposit at this bank does not cover the margin.";
     assert_needs_the_whole_deposit(&mut sim, nation, &short, refusal);
 
     run(&mut sim, &short);
@@ -460,7 +489,7 @@ fn an_open_purchase_holds_back_its_part_of_the_margin() {
     };
     let cost = i64::from(count) * share_price_of(&sim, f);
     set_deposit(&mut sim, cost);
-    let refusal = "The deposit at the exchange's bank cannot pay for them.";
+    let refusal = "The deposit at this bank cannot pay for them.";
     assert_needs_the_whole_deposit(&mut sim, nation, &cover, refusal);
 }
 
@@ -472,17 +501,19 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
     at_the_exchange(&mut sim, f);
     common::banks::found_player_company(&mut sim);
     licence(&mut sim, nation);
-    deposit(&mut sim, nation, 100_000);
+    set_vault(&mut sim, nation, 100_000);
+    let bank = margin_bank(&sim, nation);
     let holder = households_holder(nation);
     let households = sim.world().get::<ShareTable>().held(f as i32, holder);
     let price = share_price_of(&sim, f);
-    let before = sim.world().get::<BankState>().player_deposit[nation as usize];
+    let before = vault(&sim, nation);
     run(
         &mut sim,
         &SellShort {
             venture: false,
             asset: f as i32,
             count: 5,
+            bank,
         },
     );
     let sold = sim.world().get::<ShortTable>().held(false, f as i32);
@@ -491,11 +522,12 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
         households + sold,
         sim.world().get::<ShareTable>().held(f as i32, holder)
     );
-    let now = sim.world().get::<BankState>().player_deposit[nation as usize];
+    let now = vault(&sim, nation);
     assert_eq!(before + i64::from(sold) * price, now);
+    let withdraw = PrivateBankTransfer { bank, amount: -now };
     assert_eq!(
         Some("The deposit holds the margin on short sales."),
-        error(&BankTransfer { amount: -now }, &sim).as_deref()
+        error(&withdraw, &sim).as_deref()
     );
     run(
         &mut sim,
@@ -510,10 +542,7 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
         households,
         sim.world().get::<ShareTable>().held(f as i32, holder)
     );
-    assert_eq!(
-        before,
-        sim.world().get::<BankState>().player_deposit[nation as usize]
-    );
+    assert_eq!(before, vault(&sim, nation));
 }
 
 #[test]
@@ -525,29 +554,31 @@ fn the_lender_is_paid_a_fee_each_week() {
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);
     licence(&mut sim, nation);
-    deposit(&mut sim, nation, 100_000);
+    set_vault(&mut sim, nation, 100_000);
     // Plan 4a K6 can consolidate the shares into few dear ones: the households need the coins.
     let nodes = sim.world().get::<PurseState>().nation_nodes[nation as usize].clone();
     let world = &mut sim.context_mut().world;
     for node in nodes {
         world.get_mut::<HouseholdCash>().cash[node as usize] += 1_000_000;
     }
+    let bank = margin_bank(&sim, nation);
     run(
         &mut sim,
         &SellShort {
             venture: false,
             asset: f as i32,
             count: 20,
+            bank,
         },
     );
-    let deposit = sim.world().get::<BankState>().player_deposit[nation as usize];
+    let deposit = vault(&sim, nation);
     let config = sim.context().services.database.config.clone();
     // The lender may lend fewer than 20 shares: the fee follows the shares actually shorted.
     let shorted = i64::from(sim.world().get::<ShortTable>().held(false, f as i32));
     let fee = config.short_fee.mul_int(shorted * share_price_of(&sim, f)) / 52;
     assert!(fee > 0, "price {} fee {fee}", share_price_of(&sim, f));
     sim.step().expect("step");
-    let paid = deposit - sim.world().get::<BankState>().player_deposit[nation as usize];
+    let paid = deposit - vault(&sim, nation);
     assert!(
         paid >= fee / 2,
         "a week's fee left the deposit: paid {paid}, fee {fee}"
@@ -564,15 +595,18 @@ fn a_rising_price_calls_for_margin_then_the_bank_buys_back() {
     licence(&mut sim, nation);
     let price = share_price_of(&sim, f);
     let open = sim.context().services.database.config.short_open_share;
-    deposit(&mut sim, nation, open.mul_int(10 * price) - 10 * price + 1);
+    set_vault(&mut sim, nation, open.mul_int(10 * price) - 10 * price + 1);
+    let bank = margin_bank(&sim, nation);
     run(
         &mut sim,
         &SellShort {
             venture: false,
             asset: f as i32,
             count: 10,
+            bank,
         },
     );
+    let market = continent_of(&sim, nation) as usize;
     sim.context_mut()
         .world
         .get_mut::<PlayerState>()
@@ -581,7 +615,7 @@ fn a_rising_price_calls_for_margin_then_the_bank_buys_back() {
     let weeks = sim.context().services.database.config.margin_call_weeks;
     let (mut called, mut covered) = (0, Vec::new());
     for _ in 0..=weeks + 1 {
-        sim.context_mut().world.get_mut::<AssetMarkets>().premium[nation as usize] =
+        sim.context_mut().world.get_mut::<AssetMarkets>().premium[market] =
             fes_core::Fx::from_int(4).raw();
         let report = sim.step().expect("step");
         called += count_of(&report, "ShortCalled");
@@ -608,17 +642,20 @@ fn shorts_keep_the_coins_and_are_saved() {
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);
     licence(&mut sim, nation);
-    deposit(&mut sim, nation, 100_000);
+    set_vault(&mut sim, nation, 100_000);
+    let market = continent_of(&sim, nation) as usize;
     let counts = common::continent_count(&sim);
     let supply: Vec<i64> = (0..counts)
         .map(|c| common::continent_money(&sim, c))
         .collect();
+    let bank = margin_bank(&sim, nation);
     run(
         &mut sim,
         &SellShort {
             venture: false,
             asset: f as i32,
             count: 10,
+            bank,
         },
     );
     let check = |sim: &Simulation, what: &str| {
@@ -628,7 +665,7 @@ fn shorts_keep_the_coins_and_are_saved() {
     };
     check(&sim, "after the sale");
     for t in 0..10 {
-        sim.context_mut().world.get_mut::<AssetMarkets>().premium[nation as usize] =
+        sim.context_mut().world.get_mut::<AssetMarkets>().premium[market] =
             fes_core::Fx::from_int(5).raw();
         sim.step().expect("step");
         check(&sim, &format!("turn {t}"));
@@ -642,23 +679,23 @@ fn the_player_trades_venture_shares_at_the_continental_exchange() {
     let n = nodes(&sim);
     let b = banks(&sim);
     let continent = sim.world().get::<VentureTable>().continent[0];
-    let exchange = sim
-        .world()
-        .get::<AssetMarkets>()
-        .exchange_node(&n, &b, continent);
-    assert!(exchange >= 0);
-    sim.context_mut().world.get_mut::<PlayerState>().node = if exchange == 0 { 1 } else { 0 };
+    let exchange = (0..n.count() as i32)
+        .find(|&x| b.is_branch(&n, x) && n.continent[x as usize] == continent)
+        .expect("a branch on the venture's continent");
+    let away = (0..n.count() as i32)
+        .find(|&x| !b.is_branch(&n, x) && n.continent[x as usize] == continent)
+        .expect("a node without a branch");
+    sim.context_mut().world.get_mut::<PlayerState>().node = away;
     *coins_at(&mut sim, exchange) = PLENTY;
     assert_eq!(
-        Some("Venture shares trade at the continent's exchange."),
-        error(
+        Some(fes_sim::commands::RejectCode::TradeOnContinent),
+        code(
             &BuyVentureShare {
                 venture: 0,
                 count: 1
             },
             &sim
         )
-        .as_deref()
     );
     sim.context_mut().world.get_mut::<PlayerState>().node = exchange;
     sim.context_mut().world.get_mut::<VentureTable>().cash[0] = 50_000;

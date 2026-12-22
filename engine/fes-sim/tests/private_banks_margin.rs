@@ -26,8 +26,9 @@ fn received(sim: &Simulation, payee: Account, kind: TransferKind) -> i64 {
         .sum()
 }
 
-/// The property market of the nation's most populous node, with every other market's debt gone.
-fn only_market(sim: &mut Simulation, debt: [i64; 2]) -> (usize, i32) {
+/// The land book and the property market of the nation's most populous node, with every other
+/// book's debt gone.
+fn only_market(sim: &mut Simulation, debt: [i64; 2]) -> (usize, usize, i32) {
     let r = refs(sim);
     let population = &sim
         .world()
@@ -37,18 +38,20 @@ fn only_market(sim: &mut Simulation, debt: [i64; 2]) -> (usize, i32) {
         .filter(|&n| r.banks.nation_of(r.nodes, n) == NATION as i32)
         .max_by_key(|&n| (population[n as usize], -n))
         .expect("a node in the nation");
-    let m = {
+    let (book, m) = {
         let nodes = sim.context().services.get::<NodeTable>();
-        sim.world()
-            .get::<AssetMarkets>()
-            .property(nodes, node as usize)
+        let markets = sim.world().get::<AssetMarkets>();
+        (
+            markets.land_book(nodes, node as usize),
+            markets.property(nodes, node as usize),
+        )
     };
     let markets = sim.context_mut().world.get_mut::<AssetMarkets>();
     markets.debt.fill(0);
     markets.debt_by_bank.fill([0; 2]);
-    markets.debt[m] = debt[0] + debt[1];
-    markets.debt_by_bank[m] = debt;
-    (m, node)
+    markets.debt[book] = debt[0] + debt[1];
+    markets.debt_by_bank[book] = debt;
+    (book, m, node)
 }
 
 fn market_step(sim: &mut Simulation) {
@@ -59,9 +62,9 @@ fn market_step(sim: &mut Simulation) {
 
 fn assert_debt_adds_up(sim: &Simulation) {
     let markets = sim.world().get::<AssetMarkets>();
-    for m in 0..markets.count() {
-        let [postal, trade] = markets.debt_by_bank[m];
-        assert_eq!(markets.debt[m], postal + trade, "market {m}");
+    for b in 0..markets.books() {
+        let [postal, trade] = markets.debt_by_bank[b];
+        assert_eq!(markets.debt[b], postal + trade, "book {b}");
     }
 }
 
@@ -148,7 +151,7 @@ fn margin_debt_is_split_by_what_each_bank_lent() {
     assert_eq!(t, 0);
     // Repayments go to each bank by what it lent.
     let mut sim = build_sample(&[]);
-    let (m, node) = only_market(&mut sim, [30_000, 10_000]);
+    let (book, _, node) = only_market(&mut sim, [30_000, 10_000]);
     // Households with idle money pay what is due out of it.
     sim.context_mut().world.get_mut::<HouseholdCash>().cash[node as usize] += 100_000_000;
     issue(&mut sim, 100_000_000);
@@ -168,7 +171,7 @@ fn margin_debt_is_split_by_what_each_bank_lent() {
         ],
         expected
     );
-    let debt = sim.world().get::<AssetMarkets>().debt_by_bank[m];
+    let debt = sim.world().get::<AssetMarkets>().debt_by_bank[book];
     assert!(
         debt[0] < 30_000 + expected[0] && debt[1] <= 10_000,
         "{debt:?}"
@@ -180,7 +183,7 @@ fn margin_debt_is_split_by_what_each_bank_lent() {
 #[test]
 fn margin_write_off_hits_each_bank_by_its_share() {
     let mut sim = build_sample(&[]);
-    let (m, node) = only_market(&mut sim, [750_000, 250_000]);
+    let (book, m, node) = only_market(&mut sim, [750_000, 250_000]);
     // The market is all but worthless and its households have no coins: the call is lost.
     sim.context_mut().world.get_mut::<AssetMarkets>().premium[m] = 1;
     let coins = sim.world().get::<HouseholdCash>().cash[node as usize];
@@ -189,7 +192,7 @@ fn margin_write_off_hits_each_bank_by_its_share() {
     let written_off = sim.world().get::<AssetMarkets>().written_off[NATION];
     sim.step().expect("step");
     let markets = sim.world().get::<AssetMarkets>();
-    let [p, t] = markets.debt_by_bank[m];
+    let [p, t] = markets.debt_by_bank[book];
     let lost = [750_000 - p, 250_000 - t];
     assert!(lost[0] > 0 && lost[1] > 0, "{lost:?}");
     let share = lost[0] * 1000 / (lost[0] + lost[1]);

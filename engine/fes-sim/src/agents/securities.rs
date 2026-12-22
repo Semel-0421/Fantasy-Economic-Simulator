@@ -1,7 +1,7 @@
 //! Shares, shorts, asset-market state and ventures (C# `Shares.cs`, `Shorts.cs`, `AssetMarkets.cs`,
 //! `Ventures.cs`; sections `agents.shares`, `agents.shorts`, `agents.short_licences`,
 //! `agents.asset_markets`, `agents.ventures`). Turn-0 state; the market systems come later.
-use super::columns::{native_table, read_items, read_len, write_items};
+use super::columns::{native_table, read_items, read_len, read_list, write_col, write_items};
 use crate::world::{Component, NodeBanks, NodeTable, RouteTable};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
@@ -17,17 +17,73 @@ native_table! {
     }
 }
 
-native_table! {
-    /// Short positions (C# `ShortTable`, `agents.shorts`); version 2 keeps what the sales brought.
-    ShortTable, "agents.shorts", 2,
-    {
-        asset: i32,
-        /// 1 for a venture share, 0 for a facility.
-        venture: u8,
-        shares: i32,
-        bank: i32,
+/// Short positions (C# `ShortTable`, `agents.shorts`). Version 3 (DEC-152): `bank` is the private
+/// bank (its group) that holds the short's margin; older sections are refused.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShortTable {
+    pub asset: Vec<i32>,
+    /// 1 for a venture share, 0 for a facility.
+    pub venture: Vec<u8>,
+    pub shares: Vec<i32>,
+    pub bank: Vec<i32>,
+    /// What the sales brought.
+    pub proceeds: Vec<i64>,
+}
+
+const SHORTS_VERSION: i32 = 3;
+
+impl ShortTable {
+    /// Number of rows.
+    pub fn count(&self) -> usize {
+        self.asset.len()
     }
-    since 2 { proceeds: i64 }
+
+    /// Moves the last row into `row`.
+    pub fn remove_row_swap_back(&mut self, row: usize) {
+        self.asset.swap_remove(row);
+        self.venture.swap_remove(row);
+        self.shares.swap_remove(row);
+        self.bank.swap_remove(row);
+        self.proceeds.swap_remove(row);
+    }
+}
+
+impl Component for ShortTable {
+    fn key(&self) -> &'static str {
+        "agents.shorts"
+    }
+
+    fn version(&self) -> i32 {
+        SHORTS_VERSION
+    }
+
+    fn reads_version(&self, version: i32) -> bool {
+        version == SHORTS_VERSION
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_col(w, &self.asset);
+        write_col(w, &self.venture);
+        write_col(w, &self.shares);
+        write_col(w, &self.bank);
+        write_col(w, &self.proceeds);
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        read_list(r, &mut self.asset)?;
+        read_list(r, &mut self.venture)?;
+        read_list(r, &mut self.shares)?;
+        read_list(r, &mut self.bank)?;
+        read_list(r, &mut self.proceeds)?;
+        let count = self.count();
+        if [self.venture.len(), self.shares.len(), self.bank.len(), self.proceeds.len()]
+            .iter()
+            .any(|&n| n != count)
+        {
+            return Err(IoError::InvalidLength);
+        }
+        Ok(())
+    }
 }
 
 native_table! {
@@ -95,8 +151,8 @@ impl VentureTable {
     }
 }
 
-/// Short-selling licences per market and the nations' margin calls (C# `ShortLicences`,
-/// `agents.short_licences`, version 1).
+/// Short-selling licences per continent's stock market (S1) and the margin call of each private
+/// bank, two a nation in the order of `PrivateBanks` (`agents.short_licences`, version 2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShortLicences {
     pub first_trade: Vec<i32>,
@@ -105,11 +161,11 @@ pub struct ShortLicences {
 }
 
 impl ShortLicences {
-    pub fn new(markets: usize, nations: usize) -> Self {
+    pub fn new(continents: usize, nations: usize) -> Self {
         Self {
-            first_trade: vec![-1; markets],
-            licensed: vec![0; markets],
-            called_turn: vec![-1; nations],
+            first_trade: vec![-1; continents],
+            licensed: vec![0; continents],
+            called_turn: vec![-1; 2 * nations],
         }
     }
 }
@@ -120,7 +176,11 @@ impl Component for ShortLicences {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
+    }
+
+    fn reads_version(&self, version: i32) -> bool {
+        version == 2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -147,21 +207,20 @@ impl Component for ShortLicences {
 /// How many saved turns of debt an asset market keeps (C# `AssetMarkets.History`).
 pub const HISTORY: usize = 4;
 
-/// DEC-131: each market's price over its fundamental, debt and phase. Markets run nations (stocks),
-/// then nodes (property), then continents (ventures) (C# `AssetMarkets`, `agents.asset_markets`,
-/// version 2).
+/// DEC-131 as amended by DEC-152: each market's price over its fundamental and phase, and each
+/// margin book's debt. Markets run continents (stock), then nodes (property); books run nations
+/// (the shares their households hold), then nodes (land) (`agents.asset_markets`, version 4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AssetMarkets {
     pub nation_count: usize,
     pub node_count: usize,
     pub continent_count: usize,
+    /// Per nation, the continent of its node; set at construction, not saved.
+    pub nation_continent: Vec<i32>,
+    /// Per market.
     pub premium: Vec<i64>,
     pub expectation: Vec<i64>,
     pub quarter_premium: Vec<i64>,
-    pub debt: Vec<i64>,
-    /// Per market, what the postal and the trade bank of its lending nation lent; `debt` is their
-    /// sum (Plan 4a L3).
-    pub debt_by_bank: Vec<[i64; 2]>,
     pub debt_history: Vec<i64>,
     pub history_index: i32,
     pub phase: Vec<u8>,
@@ -169,7 +228,15 @@ pub struct AssetMarkets {
     pub published_premium: Vec<i64>,
     pub published_leverage: Vec<i64>,
     pub published_credit_growth: Vec<i64>,
+    pub published_short_interest: Vec<i64>,
     pub idle: Vec<i64>,
+    /// Per stock market: the coins of the week's new short sales (negative) and buy-backs.
+    pub short_flow: Vec<i64>,
+    /// Per book.
+    pub debt: Vec<i64>,
+    /// Per book, what the postal and the trade bank of its nation lent; `debt` is their sum
+    /// (Plan 4a L3).
+    pub debt_by_bank: Vec<[i64; 2]>,
     /// Per nation.
     pub written_off: Vec<i64>,
     /// Per nation; not saved.
@@ -177,19 +244,29 @@ pub struct AssetMarkets {
 }
 
 impl AssetMarkets {
-    pub fn new(nodes: &NodeTable, nation_count: usize) -> Self {
+    pub fn new(nodes: &NodeTable, banks: &NodeBanks, nation_count: usize) -> Self {
         let node_count = nodes.count();
         let continent_count = nodes.continent_count() as usize;
-        let count = nation_count + node_count + continent_count;
+        let count = continent_count + node_count;
+        let books = nation_count + node_count;
+        let nation_continent = (0..nation_count as i32)
+            .map(|n| {
+                let node = banks.nation_node(nodes, n);
+                if node < 0 {
+                    -1
+                } else {
+                    nodes.continent[node as usize]
+                }
+            })
+            .collect();
         Self {
             nation_count,
             node_count,
             continent_count,
+            nation_continent,
             premium: vec![Fx::ONE_RAW; count],
             expectation: vec![0; count],
             quarter_premium: vec![Fx::ONE_RAW; count],
-            debt: vec![0; count],
-            debt_by_bank: vec![[0; 2]; count],
             debt_history: vec![0; count * HISTORY],
             history_index: 0,
             phase: vec![0; count],
@@ -197,18 +274,27 @@ impl AssetMarkets {
             published_premium: vec![Fx::ONE_RAW; count],
             published_leverage: vec![0; count],
             published_credit_growth: vec![0; count],
+            published_short_interest: vec![0; count],
             idle: vec![0; count],
+            short_flow: vec![0; continent_count],
+            debt: vec![0; books],
+            debt_by_bank: vec![[0; 2]; books],
             written_off: vec![0; nation_count],
             burst_nation: vec![false; nation_count],
         }
     }
 
-    /// Number of markets.
+    /// Number of markets: continents, then nodes.
     pub fn count(&self) -> usize {
         self.premium.len()
     }
 
-    /// Whether each market's margin debt is what its two banks lent, none of it negative.
+    /// Number of margin books: nations, then nodes.
+    pub fn books(&self) -> usize {
+        self.debt.len()
+    }
+
+    /// Whether each book's margin debt is what its two banks lent, none of it negative.
     pub(crate) fn margin_debt_is_sound(&self) -> bool {
         self.debt_by_bank.len() == self.debt.len()
             && self
@@ -220,19 +306,15 @@ impl AssetMarkets {
                 })
     }
 
-    fn main(&self) -> usize {
-        self.nation_count + self.node_count
-    }
-
     fn longs(&self) -> [&Vec<i64>; 8] {
         [
             &self.premium,
             &self.expectation,
             &self.quarter_premium,
-            &self.debt,
             &self.published_premium,
             &self.published_leverage,
             &self.published_credit_growth,
+            &self.published_short_interest,
             &self.idle,
         ]
     }
@@ -242,43 +324,17 @@ impl AssetMarkets {
             &mut self.premium,
             &mut self.expectation,
             &mut self.quarter_premium,
-            &mut self.debt,
             &mut self.published_premium,
             &mut self.published_leverage,
             &mut self.published_credit_growth,
+            &mut self.published_short_interest,
             &mut self.idle,
         ]
     }
-
-    fn write_range(&self, w: &mut DotNetWriter<Vec<u8>>, from: usize, to: usize) {
-        for values in self.longs() {
-            write_items(w, &values[from..to]);
-        }
-        write_items(w, &self.debt_history[from * HISTORY..to * HISTORY]);
-    }
-
-    fn read_range(&mut self, r: &mut DotNetReader, from: usize, to: usize) -> Result<(), IoError> {
-        for values in self.longs_mut() {
-            read_items(r, &mut values[from..to])?;
-        }
-        read_items(r, &mut self.debt_history[from * HISTORY..to * HISTORY])
-    }
-
-    fn write_phases(&self, w: &mut DotNetWriter<Vec<u8>>, from: usize, to: usize) {
-        for m in from..to {
-            let _ = w.write_u8(self.phase[m]);
-            let _ = w.write_i32(self.bursts[m]);
-        }
-    }
-
-    fn read_phases(&mut self, r: &mut DotNetReader, from: usize, to: usize) -> Result<(), IoError> {
-        for m in from..to {
-            self.phase[m] = r.read_u8()?;
-            self.bursts[m] = r.read_i32()?;
-        }
-        Ok(())
-    }
 }
+
+/// The section version of `AssetMarkets`; older layouts are refused (no converter).
+const ASSET_MARKETS_VERSION: i32 = 4;
 
 impl Component for AssetMarkets {
     fn key(&self) -> &'static str {
@@ -286,39 +342,53 @@ impl Component for AssetMarkets {
     }
 
     fn version(&self) -> i32 {
-        3
+        ASSET_MARKETS_VERSION
+    }
+
+    fn reads_version(&self, version: i32) -> bool {
+        version == ASSET_MARKETS_VERSION
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
-        let main = self.main();
-        let _ = w.write_i32(main as i32);
-        let _ = w.write_i32(self.history_index);
-        self.write_range(w, 0, main);
-        write_items(w, &self.written_off);
-        write_items(w, self.debt_by_bank.as_flattened());
-        self.write_phases(w, 0, main);
+        let _ = w.write_i32(self.count() as i32);
         let _ = w.write_i32(self.continent_count as i32);
-        self.write_range(w, main, self.count());
-        self.write_phases(w, main, self.count());
+        let _ = w.write_i32(self.books() as i32);
+        let _ = w.write_i32(self.history_index);
+        for values in self.longs() {
+            write_items(w, values);
+        }
+        write_items(w, &self.debt_history);
+        for m in 0..self.count() {
+            let _ = w.write_u8(self.phase[m]);
+            let _ = w.write_i32(self.bursts[m]);
+        }
+        write_items(w, &self.short_flow);
+        write_items(w, &self.debt);
+        write_items(w, self.debt_by_bank.as_flattened());
+        let _ = w.write_i32(self.written_off.len() as i32);
+        write_items(w, &self.written_off);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
-        let main = self.main();
-        read_len(r, main)?;
+        read_len(r, self.count())?;
+        read_len(r, self.continent_count)?;
+        read_len(r, self.books())?;
         self.history_index = r.read_i32()?;
-        self.read_range(r, 0, main)?;
-        read_items(r, &mut self.written_off)?;
-        read_items(r, self.debt_by_bank.as_flattened_mut())?;
-        self.read_phases(r, 0, main)?;
-        let continents = r.read_i32()?;
-        if continents == 0 {
-            return Ok(()); // saved before the continental exchanges: they start fresh
-        }
-        if continents < 0 || continents as usize != self.continent_count {
+        if !(0..HISTORY as i32).contains(&self.history_index) {
             return Err(IoError::InvalidLength);
         }
-        let count = self.count();
-        self.read_range(r, main, count)?;
-        self.read_phases(r, main, count)
+        for values in self.longs_mut() {
+            read_items(r, values)?;
+        }
+        read_items(r, &mut self.debt_history)?;
+        for m in 0..self.count() {
+            self.phase[m] = r.read_u8()?;
+            self.bursts[m] = r.read_i32()?;
+        }
+        read_items(r, &mut self.short_flow)?;
+        read_items(r, &mut self.debt)?;
+        read_items(r, self.debt_by_bank.as_flattened_mut())?;
+        read_len(r, self.written_off.len())?;
+        read_items(r, &mut self.written_off)
     }
 }

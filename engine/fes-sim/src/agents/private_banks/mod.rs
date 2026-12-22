@@ -37,7 +37,8 @@ pub struct PrivateBanks {
     pub trade: Vec<i32>,
     /// Per group there was at the start: a bank's start capital, else 0.
     pub start_capital: Vec<i64>,
-    /// Per nation: the bank that takes the player's income there while they have no company.
+    /// Per nation: the player's dealing account there (Change C): a private bank's group (its
+    /// vault), `fund::fund_holder` of one (its fund), `deposits::MAIN_NATIONAL`, or -1 for none.
     pub player_main_bank: Vec<i32>,
     /// Per group: a bank's shares outstanding, else 0.
     pub shares_outstanding: Vec<i64>,
@@ -271,7 +272,15 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
             let [postal, trade] = banks.of_nation(nation);
             seated(nation, postal, KIND_POSTAL_BANK)
                 && seated(nation, trade, KIND_TRADE_BANK)
-                && [postal, trade].contains(&banks.player_main_bank[nation as usize])
+                && [
+                    postal,
+                    trade,
+                    fund::fund_holder(postal),
+                    fund::fund_holder(trade),
+                    deposits::MAIN_NATIONAL,
+                    -1,
+                ]
+                .contains(&banks.player_main_bank[nation as usize])
         })
         && groups.kind.iter().filter(|&&k| is_bank(k)).count() == 2 * nations as usize;
     let purse = |bank: i32| {

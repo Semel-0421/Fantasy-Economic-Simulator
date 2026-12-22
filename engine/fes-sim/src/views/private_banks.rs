@@ -5,7 +5,7 @@
 //! phase, before the turn's last steps, so a record and the view after the same turn may differ by
 //! what those steps move: bank capital, and fund value where share prices move (choice 7, accepted).
 use crate::agents::asset_prices::{Refs, PLAYER_HOLDER};
-use crate::agents::balance_sheet::credit_limit;
+use crate::agents::balance_sheet::credit_limit_at;
 use crate::agents::banks::BankState;
 use crate::agents::finance::{event_kind::CREDIT_CRUNCH, FinanceState};
 use crate::agents::groups::KIND_POSTAL_BANK;
@@ -208,7 +208,7 @@ fn loan_room(ctx: &SimContext, lender: LenderId) -> (i64, String) {
     let (world, r) = (&ctx.world, refs(ctx));
     let last_week = Some(ctx.turn() + r.db.config.loan_term_weeks);
     let continent = local_continent(ctx) as i32;
-    let room = credit_limit(world, r, continent).min(lendable(world, r, lender, last_week));
+    let room = credit_limit_at(world, r, continent, lender).min(lendable(world, r, lender, last_week));
     (room, String::new())
 }
 

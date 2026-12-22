@@ -1,9 +1,9 @@
 //! The player's banking (C# `BankCommands.cs`).
 use super::support::{
     branch, fail, fail_code, free_deposit, is_at, local_coins, local_continent, nodes, player,
-    player_has_company, refs, short_margin,
+    player_has_company, refs,
 };
-use crate::agents::balance_sheet::credit_limit;
+use crate::agents::balance_sheet::credit_limit_at;
 use crate::agents::bank_system::{interest, LoanRepaid};
 use crate::agents::banks::{
     pay_from_deposit, pay_into_deposit, AuctionTable, BankState, LoanTable,
@@ -112,10 +112,6 @@ impl Command for BankTransfer {
         let deposit = free_deposit(ctx, nation);
         if deposit < -self.amount {
             return fail_code(Code::NoFunds, &[], "The account does not hold that much.");
-        }
-        let share = ctx.services.database.config.short_open_share;
-        if deposit + self.amount < short_margin(ctx, nation, share) {
-            return fail("The deposit holds the margin on short sales.");
         }
         CommandResult::Ok
     }
@@ -257,7 +253,8 @@ impl Command for TakeLoan {
         if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {
             return fail("The bank has no coins left to lend.");
         }
-        if credit_limit(&ctx.world, refs(ctx), local_continent(ctx) as i32) >= self.amount {
+        let continent = local_continent(ctx) as i32;
+        if credit_limit_at(&ctx.world, refs(ctx), continent, lender) >= self.amount {
             CommandResult::Ok
         } else {
             fail("Not enough collateral.")

@@ -251,10 +251,10 @@ pub fn fundamental_price(world: &WorldState, r: Refs, bank: i32) -> Fx {
     Fx::from_ratio(book_capital(world, r, bank).max(0), count)
 }
 
-/// The fundamental price times the nation's stock-exchange premium.
+/// The fundamental price times the premium of its continent's stock market (U2).
 pub fn share_price(world: &WorldState, r: Refs, bank: i32) -> Fx {
     let nation = world.get::<PrivateBanks>().nation_of(bank);
-    fundamental_price(world, r, bank) * world.get::<AssetMarkets>().stock_premium(nation)
+    fundamental_price(world, r, bank) * world.get::<AssetMarkets>().nation_premium(nation)
 }
 
 /// What one share was worth when the bank was founded.

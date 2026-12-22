@@ -78,8 +78,7 @@ impl Desk<'_> {
                 player_coins += paid;
             }
         }
-        let config = self.config();
-        let cost = pay_for_short(self.world, config, (short.bank, nation), short.shares * per);
+        let cost = pay_for_short(self.world, self.r, (short.bank, nation), short.shares * per, false);
         let capital = self.world.get_mut::<ShareCapital>();
         capital
             .rights

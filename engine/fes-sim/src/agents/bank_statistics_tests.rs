@@ -3,7 +3,7 @@ use crate::agents::asset_prices::{land_price, share_price, venture_price, PLAYER
 use crate::agents::bond_desk::take_from_households;
 use crate::agents::cargo::{warehouse_holder, CargoLot};
 use crate::agents::facilities::OWNER_BANK;
-use crate::agents::shorts::{buy_back, short_bank};
+use crate::agents::shorts::{buy_back, short_households};
 use crate::agents::{CargoTable, LandState, ShareTable, VentureTable};
 use crate::agents::{PlayerShip, PurseState, ShortTable};
 use crate::economy::markets::InventoryBasis;
@@ -198,16 +198,18 @@ fn forced_short_cover_leaves_unfunded_shares_open() {
     };
     let world = &mut ctx.world;
     let f = (0..world.get::<FacilityTable>().count() as i32)
-        .find(|&f| short_bank(world, r, false, f) == 0)
+        .find(|&f| short_households(world, r, false, f) == 0)
         .unwrap();
+    let bank = world
+        .get::<crate::agents::private_banks::PrivateBanks>()
+        .of_nation(0)[0];
     world.get_mut::<PlayerState>().coins.fill(0);
-    world.get_mut::<BankState>().reserve[0] = 0;
-    world.get_mut::<ShortTable>().add(false, f, 0, 2);
+    world.get_mut::<crate::agents::GroupTable>().cash[bank as usize] = 0;
+    world.get_mut::<ShortTable>().add(false, f, bank, 2);
     world.journal.clear();
 
     assert_eq!(buy_back(world, r, false, f, 2, true), (0, 0));
     assert_eq!(world.get::<ShortTable>().held(false, f), 2);
-    assert_eq!(world.get::<BankState>().reserve[0], 0);
     assert!(world.journal.records().is_empty());
 }
 

@@ -7,7 +7,8 @@ use common::{assert_conserved, build_sample};
 use fes_core::Fx;
 use fes_data::FileDataSource;
 use fes_sim::agents::asset_prices::{
-    asking_price, households_holder, list_shares, share_fundamental, share_price, PLAYER_HOLDER,
+    asking_price, households_holder, list_shares, share_fundamental, share_price, Refs,
+    PLAYER_HOLDER,
 };
 use fes_sim::agents::banks::AuctionTable;
 use fes_sim::agents::credit_system::working_cash_need;
@@ -279,9 +280,13 @@ fn venture_payout_goes_by_shares_outstanding() {
     issue(&mut sim, 2_000);
     let coins = player_income(&sim);
     let nation = NATION as i32;
-    with(&mut sim, |w, config| {
-        pay_out_venture(w, config, nation, v, 2_000)
-    });
+    let ctx = sim.context_mut();
+    let r = Refs {
+        db: &ctx.services.database,
+        nodes: ctx.services.get::<fes_sim::world::NodeTable>(),
+        banks: ctx.services.get::<fes_sim::world::NodeBanks>(),
+    };
+    pay_out_venture(&mut ctx.world, r, nation, v, 2_000);
     assert_eq!(player_income(&sim) - coins, 200);
     assert_conserved(&sim, "after the payout");
 }

@@ -12,6 +12,7 @@ use super::land::LandState;
 use super::loans::NpcLoanTable;
 use super::player::PlayerState;
 use super::private_banks::deposits::free_in;
+use super::private_banks::lender::LenderId;
 use super::private_banks::PrivateBanks;
 use super::production::lines::find_nearest_market;
 use super::securities::{ShareTable, VentureTable};
@@ -62,21 +63,28 @@ pub(crate) fn merchant_loan(
     Some((node_currency(nodes, bank_node), loans.balance[loan]))
 }
 
-/// C# `CollateralValue`: national deposits beyond the short margin, private ones, player facilities and their warehouses,
-/// the cart, the ship, guild-hall goods, shares, land and venture shares.
+/// C# `CollateralValue`: national deposits, private ones beyond their bank's short margin, player
+/// facilities and their warehouses, the cart, the ship, guild-hall goods, shares, land and venture
+/// shares.
 pub fn collateral_value(world: &WorldState, r: Refs, continent: i32) -> i64 {
+    collateral_without_assets(world, r, continent) + asset_value(world, r, continent)
+}
+
+/// `collateral_value` without shares, land and venture shares (Change A).
+pub fn collateral_without_assets(world: &WorldState, r: Refs, continent: i32) -> i64 {
     let mut value = 0;
     let deposits = world.get::<BankState>().player_deposit.clone();
     for (n, deposit) in deposits.iter().enumerate() {
-        let required = short_required(world, r, n as i32, r.db.config.short_open_share);
         let from = nation_continent(r, n as i32);
         let free = deposit
-            - required
             - super::receipts::reserved_deposit(world, Account::NationalCustody(n as i32));
         value += convert(world, free.max(0), from, continent);
         let private = world.get::<PrivateBanks>().of_nation(n as i32);
+        let share = r.db.config.short_open_share;
         let free: i64 = private
-            .map(|b| free_in(world, Account::BankVault(b)))
+            .map(|b| {
+                (free_in(world, Account::BankVault(b)) - short_required(world, r, b, share)).max(0)
+            })
             .iter()
             .sum();
         value += convert(world, free, from, continent);
@@ -114,7 +122,7 @@ pub fn collateral_value(world: &WorldState, r: Refs, continent: i32) -> i64 {
         let goods = cargo_value(world, r, holder, city);
         value += convert(world, goods, r.nodes.continent[city as usize], continent);
     }
-    value + asset_value(world, r, continent)
+    value
 }
 
 fn asset_value(world: &WorldState, r: Refs, continent: i32) -> i64 {
@@ -172,4 +180,29 @@ pub fn margin_shortfall(world: &WorldState, r: Refs, continent: i32) -> i64 {
 /// C# `CreditLimit`: how much more the player may borrow.
 pub fn credit_limit(world: &WorldState, r: Refs, continent: i32) -> i64 {
     (-margin_shortfall(world, r, continent)).max(0)
+}
+
+/// How much more the player may borrow from `lender`: the full pool for a private bank; for a
+/// national bank the pool without assets less the debt to national lenders, and never more than
+/// `credit_limit` (the whole pool less all debt), so that no collateral is pledged twice
+/// (Change A).
+pub fn credit_limit_at(world: &WorldState, r: Refs, continent: i32, lender: LenderId) -> i64 {
+    let limit = credit_limit(world, r, continent);
+    if lender.group().is_some() {
+        return limit;
+    }
+    let loans = world.get::<LoanTable>();
+    let national: i64 = (0..loans.count())
+        .filter(|&l| loans.owed(l).lender.group().is_none())
+        .map(|l| {
+            let from = nation_continent(r, loans.owed(l).lender.nation(world));
+            convert(world, loans.balance[l], from, continent)
+        })
+        .sum();
+    let pool = r
+        .db
+        .config
+        .loan_to_value
+        .mul_int(collateral_without_assets(world, r, continent));
+    (pool - national).clamp(0, limit)
 }

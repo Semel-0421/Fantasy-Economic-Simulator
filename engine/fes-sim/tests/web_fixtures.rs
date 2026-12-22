@@ -159,11 +159,15 @@ fn commands_b() -> Vec<P> {
             facility: 3,
             count: 10,
         },
-        P::BuyShortLicence { kind: 1 },
+        P::BuyShortLicence {
+            continent: 1,
+            bank: 2,
+        },
         P::SellShort {
             venture: false,
             asset: 3,
             count: 2,
+            bank: 2,
         },
         P::CoverShort {
             venture: true,
@@ -451,7 +455,7 @@ fn events_e() -> Vec<E> {
             turn: 15,
         }),
         E::MarketHeated(MarketHeated {
-            kind: AssetMarketKind::Venture,
+            kind: AssetMarketKind::Stock,
             node: 1,
             premium: Fx::from_raw(32768),
             turn: 15,

@@ -128,12 +128,14 @@ pub enum PlayerCommand {
         count: i32,
     },
     BuyShortLicence {
-        kind: u8,
+        continent: i32,
+        bank: i32,
     },
     SellShort {
         venture: bool,
         asset: i32,
         count: i32,
+        bank: i32,
     },
     CoverShort {
         venture: bool,
@@ -327,15 +329,19 @@ impl PlayerCommand {
             P::BuildRoad { destination } => Box::new(BuildRoad { destination }),
             P::BuyShare { facility, count } => Box::new(BuyShare { facility, count }),
             P::SellShare { facility, count } => Box::new(SellShare { facility, count }),
-            P::BuyShortLicence { kind } => Box::new(BuyShortLicence { kind }),
+            P::BuyShortLicence { continent, bank } => {
+                Box::new(BuyShortLicence { continent, bank })
+            }
             P::SellShort {
                 venture,
                 asset,
                 count,
+                bank,
             } => Box::new(SellShort {
                 venture,
                 asset,
                 count,
+                bank,
             }),
             P::CoverShort {
                 venture,
@@ -504,11 +510,12 @@ from_command! {
     BuildRoad { destination },
     BuyShare { facility, count },
     SellShare { facility, count },
-    BuyShortLicence { kind },
+    BuyShortLicence { continent, bank },
     SellShort {
                 venture,
                 asset,
-                count
+                count,
+                bank
             },
     CoverShort {
                 venture,

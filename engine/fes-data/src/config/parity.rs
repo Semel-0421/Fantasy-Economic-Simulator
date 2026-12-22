@@ -574,11 +574,6 @@ fn part12(c: &SimulationConfig, m: &mut Fields) {
         "MarketPropertyIdleWeight",
         fx_str(c.market_property_idle_weight),
     );
-    put(
-        m,
-        "MarketVentureIdleWeight",
-        fx_str(c.market_venture_idle_weight),
-    );
     put(m, "MarketRepayShare", fx_str(c.market_repay_share));
     put(m, "MarketCrunchShare", fx_str(c.market_crunch_share));
     put(m, "MarketHeatedPremium", fx_str(c.market_heated_premium));

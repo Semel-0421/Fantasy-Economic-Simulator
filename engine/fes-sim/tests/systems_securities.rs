@@ -76,6 +76,12 @@ fn hold_until_quarter_end(sim: &mut Simulation, m: usize, premium: Fx) -> Vec<Ar
     events
 }
 
+/// The stock market of a nation's continent (DEC-152).
+fn stock_of_nation(sim: &Simulation, nation: usize) -> usize {
+    let markets = sim.world().get::<AssetMarkets>();
+    markets.stock(markets.nation_continent[nation])
+}
+
 fn nation_of(sim: &Simulation, node: i32) -> i32 {
     let r = refs(sim);
     r.banks.nation_of(r.nodes, node)
@@ -317,7 +323,7 @@ fn a_share_is_the_ventures_value_over_its_shares_times_the_exchange_premium() {
         / i64::from(config.venture_shares);
     assert_eq!(venture_fundamental(world, &config, 0), fundamental);
     let markets = world.get_mut::<AssetMarkets>();
-    let m = markets.nation_count + markets.node_count + continent as usize;
+    let m = markets.stock(continent);
     markets.premium[m] = Fx::from_int(3).raw();
     assert_eq!(venture_price(world, &config, 0), 3 * fundamental);
 }
@@ -338,7 +344,8 @@ fn a_share_price_is_its_fundamental_times_the_exchange_premium() {
     let nation = nation_of(&sim, sim.world().get::<FacilityTable>().node[f]) as usize;
     let fundamental = share_fundamental(sim.world(), refs(&sim), f);
     assert_eq!(share_price(sim.world(), refs(&sim), f), fundamental);
-    markets(&mut sim).premium[nation] = Fx::from_int(2).raw();
+    let m = stock_of_nation(&sim, nation);
+    markets(&mut sim).premium[m] = Fx::from_int(2).raw();
     assert_eq!(share_price(sim.world(), refs(&sim), f), 2 * fundamental);
 }
 
@@ -418,18 +425,19 @@ fn a_fall_calls_the_households_margin() {
     let mut sim = build_sample(&[]);
     let n = populated_node(&sim);
     let nation = nation_of(&sim, n as i32) as usize;
-    let m = {
+    let (book, m) = {
         let nodes = sim.context().services.get::<NodeTable>();
-        sim.world().get::<AssetMarkets>().property(nodes, n)
+        let markets = sim.world().get::<AssetMarkets>();
+        (markets.land_book(nodes, n), markets.property(nodes, n))
     };
     let debt = 1_000_000;
-    markets(&mut sim).debt[m] = debt;
-    markets(&mut sim).debt_by_bank[m] = [debt, 0];
+    markets(&mut sim).debt[book] = debt;
+    markets(&mut sim).debt_by_bank[book] = [debt, 0];
     markets(&mut sim).premium[m] = 1;
     let written_off = sim.world().get::<AssetMarkets>().written_off[nation];
     sim.step().expect("step");
     let markets = sim.world().get::<AssetMarkets>();
-    assert!(markets.debt[m] < debt / 2, "{}", markets.debt[m]);
+    assert!(markets.debt[book] < debt / 2, "{}", markets.debt[book]);
     assert!(markets.written_off[nation] >= written_off);
 }
 
@@ -700,25 +708,29 @@ fn financial_events_start_at_random_and_end_once_reserves_recover() {
     assert_ne!(sim.world().get::<FinanceState>().event_of(n), NONE);
 }
 
-/// C# `AMarket_BurstsAboveTheSecondLine_AndItsNationsCreditStops`.
+/// C# `AMarket_BurstsAboveTheSecondLine_AndItsNationsCreditStops`, on nation 0's continent.
 #[test]
 fn a_market_bursts_above_the_second_line_and_its_nations_credit_stops() {
     let mut sim = build_sample(&[]);
-    let events = hold_until_quarter_end(&mut sim, 0, Fx::from_int(3));
+    let m = stock_of_nation(&sim, 0);
+    let events = hold_until_quarter_end(&mut sim, m, Fx::from_int(3));
     let burst = of::<MarketBurst>(&events);
     assert_eq!(burst.len(), 1);
-    let nation_node = {
+    let (nation_node, continent_node) = {
         let r = refs(&sim);
-        r.banks.nation_node(r.nodes, 0)
+        (
+            r.banks.nation_node(r.nodes, 0),
+            r.nodes.level_start(WorldLevel::Continent) + m as i32,
+        )
     };
-    assert_eq!(burst[0].node, nation_node);
+    assert_eq!(burst[0].node, continent_node);
     let markets = sim.world().get::<AssetMarkets>();
-    assert_eq!(markets.phase[0], BUST);
+    assert_eq!(markets.phase[m], BUST);
     assert!(
-        markets.premium[0] < Fx::from_int(3).raw(),
+        markets.premium[m] < Fx::from_int(3).raw(),
         "the price falls at once"
     );
-    assert!(markets.expectation[0] < 0, "and buyers expect it to fall");
+    assert!(markets.expectation[m] < 0, "and buyers expect it to fall");
     let started = of::<FinancialEventStarted>(&events);
     let crunch = started.iter().find(|e| e.nation == nation_node);
     assert_eq!(crunch.expect("an event").kind, CREDIT_CRUNCH);
@@ -746,17 +758,18 @@ fn a_burst_on_a_property_market_stops_its_nations_credit() {
     assert_eq!(event, CREDIT_CRUNCH);
 }
 
-/// C# `VentureTests.AContinentalBurst_StopsCreditInEveryNationOfTheContinent`: the unsaved
-/// `AssetMarkets.burst_nation`, written by asset_markets at the quarter's end, read by finance.
+/// C# `VentureTests.AContinentalBurst_StopsCreditInEveryNationOfTheContinent`, on the one stock
+/// market of the continent (DEC-152): the unsaved `AssetMarkets.burst_nation`, written by
+/// asset_markets at the quarter's end, read by finance.
 #[test]
 fn a_continental_burst_stops_credit_in_every_nation_of_the_continent() {
     let mut sim = build_sample(&[]);
     let continent = ventures(&sim).continent[0];
-    let m = sim.world().get::<AssetMarkets>().venture(continent);
+    let m = sim.world().get::<AssetMarkets>().stock(continent);
     let events = hold_until_quarter_end(&mut sim, m, Fx::from_int(3));
     let burst = of::<MarketBurst>(&events);
     assert_eq!(burst.len(), 1);
-    assert_eq!(burst[0].kind, AssetMarketKind::Venture);
+    assert_eq!(burst[0].kind, AssetMarketKind::Stock);
     let r = refs(&sim);
     let finance = sim.world().get::<FinanceState>();
     let markets = sim.world().get::<AssetMarkets>();
@@ -864,7 +877,8 @@ fn a_rising_price_calls_for_margin_then_the_bank_buys_back() {
     let holder = fes_sim::agents::asset_prices::households_holder(nation as i32);
     let mut events = Vec::new();
     for _ in 0..=weeks + 1 {
-        markets(&mut sim).premium[nation] = Fx::from_int(4).raw();
+        let m = stock_of_nation(&sim, nation);
+        markets(&mut sim).premium[m] = Fx::from_int(4).raw();
         events.extend(run_alone(&mut sim, &mut ShortSystem));
     }
     assert_eq!(of::<ShortCalled>(&events).len(), 1);
@@ -908,7 +922,8 @@ fn a_call_buys_back_every_short_at_the_bank_by_swap_back() {
     assert_eq!(shorts.asset, [f as i32, other as i32]);
     let weeks = sim.context().services.database.config.margin_call_weeks;
     for _ in 0..=weeks + 1 {
-        markets(&mut sim).premium[nation] = Fx::from_int(4).raw();
+        let m = stock_of_nation(&sim, nation);
+        markets(&mut sim).premium[m] = Fx::from_int(4).raw();
         run_alone(&mut sim, &mut ShortSystem);
     }
     assert_eq!(sim.world().get::<ShortTable>().count(), 0);

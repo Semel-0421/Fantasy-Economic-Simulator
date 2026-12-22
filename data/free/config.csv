@@ -208,7 +208,6 @@ market.burst_permille,2500
 market.leverage_limit_permille,600
 market.burst_drop_permille,300
 market.crunch_debt_share_permille,100
-market.venture_idle_weight_permille,30
 # Trading ventures at ports with a route across the sea: they raise capital from the port's nation, buy the far port's good dearest at home, sail half a year, a tenth are lost, and pay their profit by share; their shares trade on the continental exchange (DEC-132).
 venture.per_continent,3
 venture.shares,100
@@ -225,6 +224,7 @@ short.open_permille,1500
 short.call_permille,1300
 short.fee_permille,50
 short.max_lent_shares,20
+fund.short_permille,50
 # What the bubble steps left out (DEC-134): land under houses earns rent, 30 parts per million of the node's income a year, ten years of it in a plot's value; a crunch lifts loan rates; groups list their shares on a dear exchange and buy them back on a cheap one.
 land.rent_ppm,30
 land.rent_years,10

@@ -43,13 +43,12 @@ pub const CALM: u8 = 0;
 pub const HEATED: u8 = 1;
 pub const BUST: u8 = 2;
 
-/// C# `AssetMarketKind`.
+/// C# `AssetMarketKind`. The value 2 (the continental venture exchange) is not used again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum AssetMarketKind {
     Stock = 0,
     Property = 1,
-    Venture = 2,
 }
 
 /// A market's price rose past the heated line (C# `MarketHeated`).
@@ -82,71 +81,89 @@ impl AssetMarkets {
         }
     }
 
-    /// C# `Property`.
-    pub fn property(&self, nodes: &NodeTable, node: usize) -> usize {
-        self.nation_count + self.households(nodes, node)
+    /// The stock market of a continent (DEC-152, U1).
+    pub fn stock(&self, continent: i32) -> usize {
+        continent as usize
     }
 
-    /// C# `Venture`.
-    pub fn venture(&self, continent: i32) -> usize {
-        self.nation_count + self.node_count + continent as usize
+    /// C# `Property`: the land market of the node's households.
+    pub fn property(&self, nodes: &NodeTable, node: usize) -> usize {
+        self.continent_count + self.households(nodes, node)
     }
 
     pub fn is_stock(&self, m: usize) -> bool {
-        m < self.nation_count
+        m < self.continent_count
     }
 
-    pub fn is_venture(&self, m: usize) -> bool {
-        m >= self.nation_count + self.node_count
+    /// The margin book of what a nation's households hold in shares.
+    pub fn nation_book(&self, nation: i32) -> usize {
+        nation as usize
     }
 
-    /// C# `NationBorrows`: a nation's households borrow on an exchange, one node's on land.
-    pub fn nation_borrows(&self, m: usize) -> bool {
-        self.is_stock(m) || self.is_venture(m)
+    /// The margin book of a node's land.
+    pub fn land_book(&self, nodes: &NodeTable, node: usize) -> usize {
+        self.nation_count + self.households(nodes, node)
+    }
+
+    /// The market whose premium a book borrows on: its nation's continent, or its node's land.
+    pub fn market_of_book(&self, book: usize) -> usize {
+        if book < self.nation_count {
+            self.stock(self.nation_continent[book])
+        } else {
+            self.continent_count + book - self.nation_count
+        }
+    }
+
+    /// The nations of a continent, whose books make its stock market.
+    pub fn nations_of(&self, continent: usize) -> impl Iterator<Item = usize> + '_ {
+        (0..self.nation_count).filter(move |&n| self.nation_continent[n] == continent as i32)
+    }
+
+    /// M2: a market's margin debt, the sum of its books'.
+    pub fn market_debt(&self, m: usize) -> i64 {
+        if self.is_stock(m) {
+            self.nations_of(m).map(|n| self.debt[n]).sum()
+        } else {
+            self.debt[self.nation_count + m - self.continent_count]
+        }
+    }
+
+    /// The premium of a continent's stock market; one outside any continent.
+    pub fn stock_premium(&self, continent: i32) -> Fx {
+        if continent < 0 || continent as usize >= self.continent_count {
+            Fx::ONE
+        } else {
+            Fx::from_raw(self.premium[self.stock(continent)])
+        }
+    }
+
+    /// The stock premium a nation's shares trade at; one outside any nation.
+    pub fn nation_premium(&self, nation: i32) -> Fx {
+        if nation < 0 {
+            Fx::ONE
+        } else {
+            self.stock_premium(self.nation_continent[nation as usize])
+        }
     }
 
     pub fn kind_of(&self, m: usize) -> AssetMarketKind {
         if self.is_stock(m) {
             AssetMarketKind::Stock
-        } else if self.is_venture(m) {
-            AssetMarketKind::Venture
         } else {
             AssetMarketKind::Property
         }
     }
 
-    /// C# `NodeOf`: the nation's node, the market's own, or the continental exchange's.
-    pub fn node_of(&self, m: usize, nodes: &NodeTable, banks: &NodeBanks) -> i32 {
+    /// C# `NodeOf`: the continent's node for a stock market, the market's own for land.
+    pub fn node_of(&self, m: usize, nodes: &NodeTable) -> i32 {
         if self.is_stock(m) {
-            banks.nation_node(nodes, m as i32)
-        } else if self.is_venture(m) {
-            self.exchange_node(nodes, banks, (m - self.venture(0)) as i32)
+            nodes.level_start(WorldLevel::Continent) + m as i32
         } else {
-            (m - self.nation_count) as i32
+            (m - self.continent_count) as i32
         }
     }
 
-    /// C# `ExchangeNode`: the continent's international bank, else its seat.
-    pub fn exchange_node(&self, nodes: &NodeTable, banks: &NodeBanks, continent: i32) -> i32 {
-        let exchange = banks.international_bank_of(continent);
-        if exchange >= 0 {
-            return exchange;
-        }
-        nodes.core[(nodes.level_start(WorldLevel::Continent) + continent) as usize]
-    }
-
-    /// C# `VentureLender`: the nation of the continent's exchange.
-    pub fn venture_lender(&self, nodes: &NodeTable, banks: &NodeBanks, continent: i32) -> i32 {
-        let exchange = self.exchange_node(nodes, banks, continent);
-        if exchange < 0 {
-            -1
-        } else {
-            banks.nation_of(nodes, exchange)
-        }
-    }
-
-    /// C# `NationDebt`: margin debt on the nation's exchange, its towns' land and a continental
-    /// exchange it lends to.
+    /// C# `NationDebt`: margin debt on the nation's book and its towns' land.
     pub fn nation_debt(&self, nation: i32, nodes: &NodeTable, banks: &NodeBanks) -> i64 {
         let [postal, trade] = self.nation_debt_by_bank(nation, nodes, banks);
         postal + trade
@@ -162,16 +179,10 @@ impl AssetMarkets {
         let towns = (0..self.node_count)
             .filter(|&n| banks.nation_of(nodes, n as i32) == nation)
             .map(|n| self.nation_count + n);
-        let ventures = (0..self.continent_count as i32)
-            .filter(|&c| self.venture_lender(nodes, banks, c) == nation)
-            .map(|c| self.venture(c));
         let mut debt = [0; 2];
-        for m in std::iter::once(nation as usize)
-            .chain(towns)
-            .chain(ventures)
-        {
-            debt[0] += self.debt_by_bank[m][0];
-            debt[1] += self.debt_by_bank[m][1];
+        for b in std::iter::once(self.nation_book(nation)).chain(towns) {
+            debt[0] += self.debt_by_bank[b][0];
+            debt[1] += self.debt_by_bank[b][1];
         }
         debt
     }
@@ -180,8 +191,12 @@ impl AssetMarkets {
 /// `agents.asset_markets`. The scratch columns are rewritten by `Fundamentals` each run.
 #[derive(Default)]
 pub struct AssetMarketSystem {
+    /// Per book: the fundamental value of its collateral.
     value: Vec<i64>,
+    /// Per market: the sum of its books' collateral (M2).
+    market_value: Vec<i64>,
     idle: Vec<i64>,
+    /// Per book: the nation whose banks lend on it, -1 for none.
     lender: Vec<i32>,
 }
 
@@ -214,6 +229,7 @@ impl System for AssetMarketSystem {
             config: &db.config,
             turn,
             value: &mut self.value,
+            market_value: &mut self.market_value,
             idle: &mut self.idle,
             lender: &mut self.lender,
         };
@@ -231,6 +247,11 @@ impl System for AssetMarketSystem {
                 "AssetMarketSystem.value",
                 Written::EveryTurn,
                 self.value.clone(),
+            ),
+            LiveValue::new(
+                "AssetMarketSystem.market_value",
+                Written::EveryTurn,
+                self.market_value.clone(),
             ),
             LiveValue::new(
                 "AssetMarketSystem.lender",
@@ -254,6 +275,7 @@ struct Run<'a> {
     config: &'a SimulationConfig,
     turn: i32,
     value: &'a mut Vec<i64>,
+    market_value: &'a mut Vec<i64>,
     idle: &'a mut Vec<i64>,
     lender: &'a mut Vec<i32>,
 }
@@ -265,16 +287,29 @@ impl Run<'_> {
 
     fn week(&mut self, quarter_end: bool) {
         self.pay_rent();
+        // P1, S4: the week's short trades move the stock market once, then the flow starts over.
+        let flow = std::mem::take(&mut self.world.get_mut::<AssetMarkets>().short_flow);
+        self.world.get_mut::<AssetMarkets>().short_flow = vec![0; flow.len()];
         if self.config.market_credit_share.raw() <= 0 && self.config.market_momentum.raw() <= 0 {
             return;
         }
         self.fundamentals();
-        for m in 0..self.markets().count() {
-            if self.lender[m] < 0 || (self.value[m] <= 0 && self.markets().debt[m] == 0) {
+        // Credit runs per book; each market is repriced once with what its books drew.
+        let mut net = vec![0; self.markets().count()];
+        for b in 0..self.markets().books() {
+            if self.lender[b] < 0 || (self.value[b] <= 0 && self.markets().debt[b] == 0) {
                 continue;
             }
-            let net = self.credit(m);
-            self.reprice(m, net);
+            let m = self.markets().market_of_book(b);
+            net[m] += self.credit(b);
+        }
+        for (m, coins) in flow.into_iter().enumerate() {
+            net[m] += coins;
+        }
+        for (m, &net) in net.iter().enumerate() {
+            if self.live(m) && (self.market_value[m] > 0 || self.markets().market_debt(m) != 0) {
+                self.reprice(m, net);
+            }
         }
         if quarter_end {
             self.close_quarter();
@@ -313,15 +348,15 @@ impl Run<'_> {
         }
     }
 
-    /// The fundamental value of what each market's households hold, and the bank each market
-    /// borrows from.
+    /// The fundamental value of what each book's households hold, the bank each book borrows
+    /// from, and each market's value as the sum of its books (M1, M2).
     fn fundamentals(&mut self) {
         let (nodes, banks, config) = (self.r.nodes, self.r.banks, self.config);
         let markets = self.world.get::<AssetMarkets>();
-        let count = markets.count();
-        if self.value.len() != count {
-            *self.value = vec![0; count];
-            *self.lender = vec![0; count];
+        let books = markets.books();
+        if self.value.len() != books {
+            *self.value = vec![0; books];
+            *self.lender = vec![0; books];
         }
         self.value.fill(0);
         for n in 0..markets.nation_count {
@@ -342,28 +377,51 @@ impl Run<'_> {
         let land = self.world.get::<LandState>();
         let households = self.world.get::<HouseholdState>();
         for n in 0..nodes.count() {
-            let m = markets.property(nodes, n);
+            let b = markets.land_book(nodes, n);
             let nation = banks.nation_of(nodes, n as i32);
             if nation < 0 {
                 continue;
             }
-            self.lender[m] = nation;
-            self.value[m] +=
+            self.lender[b] = nation;
+            self.value[b] +=
                 i64::from(land.free(n)) * land.fundamental(nodes, households, config, n);
         }
-        for c in 0..markets.continent_count as i32 {
-            self.lender[markets.venture(c)] = markets.venture_lender(nodes, banks, c);
-        }
+        // A venture's household shares are collateral of its port's nation (M1).
         let ventures = self.world.get::<VentureTable>();
         for v in 0..ventures.count() {
-            let m = markets.venture(ventures.continent[v]);
-            self.value[m] += i64::from(household_shares(self.world, config, v))
+            let nation = banks.nation_of(nodes, ventures.port[v]);
+            if nation < 0 {
+                continue;
+            }
+            self.value[markets.nation_book(nation)] += i64::from(household_shares(self.world, config, v))
                 * venture_fundamental(self.world, config, v);
+        }
+        let count = markets.count();
+        if self.market_value.len() != count {
+            *self.market_value = vec![0; count];
+        }
+        self.market_value.fill(0);
+        for b in 0..books {
+            if self.lender[b] >= 0 {
+                self.market_value[markets.market_of_book(b)] += self.value[b];
+            }
         }
     }
 
-    /// The week's interest, then a call or new borrowing, each bank of the lending nation by its
-    /// own part (Plan 4a L3). Returns the credit that came into the market (less what left it).
+    /// Whether a market has a book that borrows on it: a continent with a nation, or land of a
+    /// nation's node. Any other market stays calm at one.
+    fn live(&self, m: usize) -> bool {
+        let markets = self.markets();
+        if markets.is_stock(m) {
+            markets.nations_of(m).next().is_some()
+        } else {
+            self.lender[markets.nation_count + m - markets.continent_count] >= 0
+        }
+    }
+
+    /// The week's interest, then a call or new borrowing on book `m`, each bank of the lending
+    /// nation by its own part (Plan 4a L3). Returns the credit that came into its market (less
+    /// what left it).
     fn credit(&mut self, m: usize) -> i64 {
         let config = self.config;
         let nation = self.lender[m] as usize;
@@ -381,7 +439,8 @@ impl Run<'_> {
             }
         }
         let markets = self.markets();
-        let value = Fx::from_raw(markets.premium[m]).mul_int(self.value[m]);
+        let market = markets.market_of_book(m);
+        let value = Fx::from_raw(markets.premium[market]).mul_int(self.value[m]);
         let allowed = config.loan_to_value.mul_int(value);
         let debt = markets.debt[m];
         if debt > config.margin_call_share.mul_int(value) {
@@ -395,8 +454,8 @@ impl Run<'_> {
             }
             return -excess;
         }
-        if markets.phase[m] == BUST
-            || markets.expectation[m] < 0
+        if markets.phase[market] == BUST
+            || markets.expectation[market] < 0
             || self.world.get::<FinanceState>().event_of(nation) == CREDIT_CRUNCH
         {
             return 0;
@@ -445,7 +504,7 @@ impl Run<'_> {
         }
         let markets = self.markets();
         let payer = Account::Group(bank);
-        if markets.nation_borrows(m) {
+        if m < markets.nation_count {
             let nation = self.lender[m];
             transfer_to_nation_households(self.world, nation, payer, amount, TransferKind::Loan)
         } else {
@@ -469,7 +528,7 @@ impl Run<'_> {
         let markets = self.markets();
         let nation = self.lender[m];
         let payee = Account::Group(bank);
-        if markets.nation_borrows(m) {
+        if m < markets.nation_count {
             take_from_households(
                 self.world,
                 self.offers,
@@ -497,7 +556,7 @@ impl Run<'_> {
     /// fundamental value, and the premium is pulled back toward one.
     fn reprice(&mut self, m: usize, net: i64) {
         let config = self.config;
-        let value = self.value[m];
+        let value = self.market_value[m];
         let markets = self.world.get_mut::<AssetMarkets>();
         let mut premium = Fx::from_raw(markets.premium[m]);
         let mut change = premium * config.market_momentum * Fx::from_raw(markets.expectation[m])
@@ -525,18 +584,18 @@ impl Run<'_> {
         markets.history_index = (markets.history_index + 1) % HISTORY as i32;
         self.idle_money();
         for m in 0..self.markets().count() {
-            if self.lender[m] < 0 {
+            if !self.live(m) {
                 continue;
             }
             let premium = Fx::from_raw(self.markets().premium[m]);
-            let value = premium.mul_int(self.value[m]);
+            let value = premium.mul_int(self.market_value[m]);
             self.expect(m, premium, value);
             let (leverage, growth) = self.publish(m, premium, value);
             self.judge(m, premium, leverage, growth);
         }
     }
 
-    /// DEC-134: on a dear exchange groups list what they may of their facilities' shares; on a
+    /// DEC-134 (M6): on a dear continental market groups list what they may of their facilities' shares; on a
     /// cheap one groups with spare cash buy back the households' shares.
     fn groups_trade(&mut self) {
         let config = self.config;
@@ -557,7 +616,7 @@ impl Run<'_> {
             {
                 continue;
             }
-            let premium = Fx::from_raw(self.markets().premium[nation as usize]);
+            let premium = self.markets().nation_premium(nation);
             if config.group_list_premium.raw() > 0 && premium >= config.group_list_premium {
                 self.list(f, group as usize, nation);
             } else if config.group_buyback_premium.raw() > 0
@@ -643,8 +702,6 @@ impl Run<'_> {
         let markets = self.markets();
         if markets.is_stock(m) {
             self.config.market_idle_weight
-        } else if markets.is_venture(m) {
-            self.config.market_venture_idle_weight
         } else {
             self.config.market_property_idle_weight
         }
@@ -657,7 +714,7 @@ impl Run<'_> {
         let markets = self.world.get_mut::<AssetMarkets>();
         let slot = m * HISTORY + markets.history_index as usize;
         let year_ago = markets.debt_history[slot]; // the oldest, about to be replaced
-        let debt = markets.debt[m];
+        let debt = markets.market_debt(m);
         markets.debt_history[slot] = debt;
         let leverage = if value > 0 {
             Fx::from_ratio(debt, value)
@@ -676,11 +733,21 @@ impl Run<'_> {
         markets.published_premium[m] = premium.raw();
         markets.published_leverage[m] = leverage.raw();
         markets.published_credit_growth[m] = growth.raw();
+        if m < markets.continent_count {
+            // P4: what buying back every open short of the continent costs, over its value.
+            let cost = short_cost(self.world, self.r, m as i32);
+            let interest = if value > 0 {
+                Fx::from_ratio(cost, value)
+            } else {
+                Fx::ZERO
+            };
+            self.world.get_mut::<AssetMarkets>().published_short_interest[m] = interest.raw();
+        }
         (leverage, growth)
     }
 
-    /// What households hold above the weeks of spending they keep: a nation's for its exchange,
-    /// a node's for its land, a continent's for its exchange.
+    /// What households hold above the weeks of spending they keep: a node's for its land, and
+    /// the sum over the nodes of a continent's nations for its stock market (M2).
     fn idle_money(&mut self) {
         let config = self.config;
         let nodes = self.r.nodes;
@@ -697,11 +764,13 @@ impl Run<'_> {
             }
             let idle = (cash.cash[n] - i64::from(config.bond_keep_weeks) * cash.desired[n]).max(0);
             self.idle[markets.property(nodes, n)] = idle;
-            let nation = purses.node_float[n] as usize;
-            if nation < markets.nation_count {
-                self.idle[nation] += idle;
+            let nation = purses.node_float[n];
+            if nation >= 0 && (nation as usize) < markets.nation_count {
+                let continent = markets.nation_continent[nation as usize];
+                if continent >= 0 {
+                    self.idle[markets.stock(continent)] += idle;
+                }
             }
-            self.idle[markets.venture(nodes.continent[n])] += idle;
         }
     }
 
@@ -741,22 +810,24 @@ impl Run<'_> {
         let markets = self.markets();
         (
             markets.kind_of(m),
-            markets.node_of(m, self.r.nodes, self.r.banks),
+            markets.node_of(m, self.r.nodes),
         )
     }
 
-    /// A burst drops the price at once and turns what buyers expect. A stock exchange stops its
-    /// nation's credit; land its nation's, and a continental exchange every nation's of its
-    /// continent, only when the bank has lent enough on it.
+    /// A burst drops the price at once and turns what buyers expect. A stock market stops the
+    /// credit of every nation of its continent (P5); land its nation's, only when the bank has
+    /// lent enough on it.
     fn burst(&mut self, m: usize, premium: Fx) {
         let config = self.config;
-        let (nodes, banks) = (self.r.nodes, self.r.banks);
-        let nation = self.lender[m] as usize;
-        let lent = self
-            .world
-            .get::<FinanceState>()
-            .latest()
-            .map(|latest| latest.nation_lent[nation]);
+        let markets = self.markets();
+        let book = (!markets.is_stock(m)).then(|| markets.nation_count + m - markets.continent_count);
+        let nation = book.map(|b| self.lender[b] as usize);
+        let lent = nation.and_then(|nation| {
+            self.world
+                .get::<FinanceState>()
+                .latest()
+                .map(|latest| latest.nation_lent[nation])
+        });
         let fallen = premium - config.market_burst_drop * premium;
         let markets = self.world.get_mut::<AssetMarkets>();
         markets.premium[m] = fallen.raw();
@@ -764,19 +835,20 @@ impl Run<'_> {
         markets.expectation[m] = (-config.market_burst_drop).raw();
         markets.phase[m] = BUST;
         markets.bursts[m] += 1;
-        let reaches = markets.is_stock(m)
-            || lent.is_none_or(|lent| markets.debt[m] >= config.market_crunch_share.mul_int(lent));
-        if reaches && markets.is_venture(m) {
-            let continent = (m - markets.venture(0)) as i32;
-            let on_continent = |n: usize| {
-                let node = banks.nation_node(nodes, n as i32);
-                nodes.continent[node as usize] == continent
-            };
-            for n in (0..markets.nation_count).filter(|&n| on_continent(n)) {
-                markets.burst_nation[n] = true;
+        match (book, nation) {
+            (Some(book), Some(nation)) => {
+                let reaches = lent
+                    .is_none_or(|lent| markets.debt[book] >= config.market_crunch_share.mul_int(lent));
+                if reaches {
+                    markets.burst_nation[nation] = true;
+                }
             }
-        } else if reaches {
-            markets.burst_nation[nation] = true;
+            _ => {
+                let nations: Vec<usize> = markets.nations_of(m).collect();
+                for n in nations {
+                    markets.burst_nation[n] = true;
+                }
+            }
         }
         let (kind, node) = self.kind_and_node(m);
         let turn = self.turn;
@@ -787,4 +859,17 @@ impl Run<'_> {
             turn,
         });
     }
+}
+
+/// What buying back every open short of `continent`'s shares costs now.
+fn short_cost(world: &WorldState, r: Refs, continent: i32) -> i64 {
+    use super::shorts::{short_continent, short_price};
+    let shorts = world.get::<super::securities::ShortTable>();
+    (0..shorts.count())
+        .filter(|&s| short_continent(world, r, shorts.venture[s] != 0, shorts.asset[s]) == continent)
+        .map(|s| {
+            let (venture, asset) = (shorts.venture[s] != 0, shorts.asset[s]);
+            i64::from(shorts.shares[s]) * short_price(world, r, venture, asset)
+        })
+        .sum()
 }

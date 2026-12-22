@@ -357,7 +357,6 @@ fn part11(c: &mut SimulationConfig) {
 fn part12(c: &mut SimulationConfig) {
     c.market_idle_weight = Fx::from_permille(400);
     c.market_property_idle_weight = Fx::from_permille(20);
-    c.market_venture_idle_weight = Fx::from_permille(30);
     c.market_repay_share = Fx::from_permille(200);
     c.market_crunch_share = Fx::from_permille(100);
     c.market_heated_premium = Fx::from_permille(1500);
@@ -381,6 +380,7 @@ fn part13(c: &mut SimulationConfig) {
     c.short_call_share = Fx::from_permille(1300);
     c.short_fee = Fx::from_permille(50);
     c.short_max_lent_shares = 20;
+    c.fund_short_permille = 50;
     c.state_max_per_node = 24;
     c.land_rent_ppm = 30;
     c.land_rent_years = 10;

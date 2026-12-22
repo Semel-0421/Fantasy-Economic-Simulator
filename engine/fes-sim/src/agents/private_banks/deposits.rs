@@ -156,13 +156,25 @@ fn purse_at(world: &WorldState, bank: i32) -> Account {
     purse_in(world, world.get::<PrivateBanks>().nation_of(bank))
 }
 
-/// Where the player's income in `nation` goes (rule D4): national custody with a company, else
-/// their main bank there, else their purse.
+/// In `player_main_bank`: the player's dealing bank in this nation is the national bank's custody.
+pub const MAIN_NATIONAL: i32 = -2;
+
+/// The fund the player's income in `nation` buys units of, when their dealing account is one.
+fn main_fund(world: &WorldState, nation: i32) -> Option<usize> {
+    let main = world.get::<PrivateBanks>().player_main_bank[nation as usize];
+    let bank = super::fund::fund_bank(main)?;
+    let funds = world.get::<super::fund::FundTable>();
+    (0..funds.count()).find(|&f| funds.bank[f] == bank)
+}
+
+/// Where the player's income in `nation` goes (Change C): their dealing account there, a private
+/// bank's vault with or without a company; the national custody (`MAIN_NATIONAL`) with a company,
+/// else the postal bank's vault; their purse for a fund (the units are bought from it) or none.
 pub fn player_account_in(world: &WorldState, nation: i32) -> Account {
-    if player_has_company(world) {
-        return Account::NationalCustody(nation);
-    }
-    match world.get::<PrivateBanks>().player_main_bank[nation as usize] {
+    let banks = world.get::<PrivateBanks>();
+    match banks.player_main_bank[nation as usize] {
+        MAIN_NATIONAL if player_has_company(world) => Account::NationalCustody(nation),
+        MAIN_NATIONAL => Account::BankVault(banks.of_nation(nation)[0]),
         bank if bank >= 0 => Account::BankVault(bank),
         _ => purse_in(world, nation),
     }
@@ -182,7 +194,14 @@ pub(crate) fn pay_player(
             pay_in(world, holder, bank, (payer, amount, kind))
         }
         Account::NationalCustody(_) => pay_into_deposit(world, nation, payer, amount, kind),
-        purse => transfer(world, payer, purse, amount, kind),
+        purse => {
+            let paid = transfer(world, payer, purse, amount, kind);
+            if let Some(fund) = main_fund(world, nation) {
+                // Coins that buy no whole unit stay in the purse (`subscribe`'s own rule).
+                super::fund::subscribe(world, fund, purse, paid);
+            }
+            paid
+        }
     }
 }
 

@@ -1,14 +1,19 @@
-//! `agents.shorts` (C# `ShortSystem`, `ShortRules`, `ShortBuyBack`, `Agents/Shorts.cs`, DEC-133):
-//! each week the player pays the lenders a fee on their short sales from the deposit at the
-//! exchange's bank; under the call share the bank calls for margin, and after the call's weeks it
-//! buys them all back, from the deposit, then the coins of its continent, and lends the rest.
+//! `agents.shorts` (C# `ShortSystem`, `ShortRules`, `ShortBuyBack`, `Agents/Shorts.cs`, DEC-133
+//! as amended by DEC-152): each week the player pays the lenders a fee on their short sales from
+//! the demand deposit at the private bank that holds the short; under the call share that bank
+//! calls for margin, and after the call's weeks it buys them all back, from the deposit, then the
+//! coins of its continent, and lends the rest from its own capital (Change B).
 use super::asset_prices::{households_holder, share_price, venture_price, Refs};
 use super::money_ledger::transfer_to_nation_households;
-use super::private_banks::deposits::free_in;
+use super::groups::GroupTable;
+use super::private_banks::deposits::{free_in, pay_from, take_claim};
+use super::private_banks::invest::liquidity_floor;
+use super::private_banks::lender::LenderId;
+use super::private_banks::resolution::{resting, under_floor};
+use super::private_banks::PrivateBanks;
 use super::purses::PurseState;
 use super::securities::{AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable};
-use super::{BankState, FacilityTable, LoanTable, PlayerState};
-use crate::agents::banks::{change_deposit, pay_from_deposit};
+use super::{FacilityTable, LoanTable, PlayerState};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::HouseholdState;
@@ -96,17 +101,38 @@ pub fn short_price(world: &WorldState, r: Refs, venture: bool, asset: i32) -> i6
     }
 }
 
-/// C# `ShortRules.Bank`: the nation whose bank holds a short's margin.
-pub fn short_bank(world: &WorldState, r: Refs, venture: bool, asset: i32) -> i32 {
-    if venture {
-        let continent = world.get::<VentureTable>().continent[asset as usize];
-        world
-            .get::<AssetMarkets>()
-            .venture_lender(r.nodes, r.banks, continent)
-    } else {
-        let node = world.get::<FacilityTable>().node[asset as usize];
-        r.banks.nation_of(r.nodes, node)
+/// P1, S4: books the coins of a short trade on the share's continent for the week's repricing;
+/// a sale is negative, a buy-back positive.
+pub(crate) fn record_short(world: &mut WorldState, continent: i32, coins: i64) {
+    let markets = world.get_mut::<AssetMarkets>();
+    if continent >= 0 && (continent as usize) < markets.short_flow.len() {
+        markets.short_flow[continent as usize] += coins;
     }
+}
+
+/// The continent whose stock market a short's asset trades on.
+pub fn short_continent(world: &WorldState, r: Refs, venture: bool, asset: i32) -> i32 {
+    if venture {
+        world.get::<VentureTable>().continent[asset as usize]
+    } else {
+        r.nodes.continent[world.get::<FacilityTable>().node[asset as usize] as usize]
+    }
+}
+
+/// What the bank that holds a short seller's margin can lend them from its capital: nothing while
+/// it is under its capital floor or resting, else its coins above its liquidity floor (Change B).
+pub(crate) fn short_loan_room(world: &WorldState, r: Refs, bank: i32) -> i64 {
+    if bank < 0 || under_floor(world, r, bank) || resting(world, bank) {
+        return 0;
+    }
+    let cash = world.get::<GroupTable>().cash[bank as usize];
+    (cash - liquidity_floor(world, &r.db.config, bank)).max(0)
+}
+
+/// The player's purse in the coin of a private bank's nation.
+fn purse_of_bank(world: &WorldState, bank: i32) -> Account {
+    let nation = world.get::<PrivateBanks>().nation_of(bank);
+    Account::Player(world.get::<PurseState>().continent_of(nation as usize))
 }
 
 /// C# `ShortRules.Households`: the nation whose households buy and lend the asset.
@@ -140,7 +166,8 @@ pub(crate) fn buy_back(
     count: i32,
     allow_financing: bool,
 ) -> (i64, i64) {
-    let bank = short_bank(world, r, venture, asset);
+    let shorts = world.get::<ShortTable>();
+    let bank = shorts.find(venture, asset).map_or(-1, |row| shorts.bank[row]);
     let households = short_households(world, r, venture, asset);
     if bank < 0
         || households < 0
@@ -150,15 +177,17 @@ pub(crate) fn buy_back(
     {
         return (0, 0);
     }
-    let nation = r.banks.nation_node(r.nodes, bank);
-    let continent = r.nodes.continent[nation as usize];
-    let state = world.get::<BankState>();
+    let player = purse_of_bank(world, bank);
+    let Account::Player(continent) = player else {
+        return (0, 0);
+    };
+    let vault = Account::BankVault(bank);
     // A preview in the input window comes before open purchases draw their part.
-    let deposit = free_in(world, Account::NationalCustody(bank));
+    let deposit = free_in(world, vault);
     let coins = world.get::<PlayerState>().coins[continent as usize].max(0);
     let available = if allow_financing {
-        let wallet = state.spendable(bank as usize);
-        deposit.saturating_add(wallet).saturating_add(coins)
+        let room = short_loan_room(world, r, bank);
+        deposit.saturating_add(room).saturating_add(coins)
     } else {
         deposit
     };
@@ -168,12 +197,10 @@ pub(crate) fn buy_back(
         return (0, 0);
     }
     let cost = i64::from(count) * price;
-    let player = Account::Player(continent);
     let drawn = cost.min(deposit);
-    let withdrawn = pay_from_deposit(world, bank, player, drawn, TransferKind::Withdraw);
+    let withdrawn = pay_from(world, vault, player, drawn, TransferKind::Withdraw);
     let borrowed = (cost - withdrawn - coins).max(0);
-    let wallet = Account::BankReserve(bank);
-    let lent = transfer(world, wallet, player, borrowed, TransferKind::Loan);
+    let lent = transfer(world, Account::Group(bank), player, borrowed, TransferKind::Loan);
     let paid =
         transfer_to_nation_households(world, households, player, cost, TransferKind::Transfer);
     debug_assert_eq!(paid, cost);
@@ -186,6 +213,7 @@ pub(crate) fn buy_back(
     world
         .get_mut::<ShortTable>()
         .add(venture, asset, bank, -count);
+    record_short(world, short_continent(world, r, venture, asset), paid);
     (paid, lent)
 }
 
@@ -225,8 +253,8 @@ impl System for ShortSystem {
         for row in 0..desk.world.get::<ShortTable>().count() {
             desk.pay_fee(row);
         }
-        for bank in 0..desk.world.get::<ShortLicences>().called_turn.len() {
-            desk.margin(bank);
+        for slot in 0..desk.world.get::<ShortLicences>().called_turn.len() {
+            desk.margin(slot);
         }
         Ok(())
     }
@@ -249,12 +277,12 @@ impl Desk<'_> {
         );
         let worth = i64::from(shorts.shares[row]) * short_price(self.world, self.r, venture, asset);
         let fee = self.r.db.config.short_fee.mul_int(worth) / i64::from(WEEKS_PER_YEAR);
-        let state = self.world.get::<BankState>();
-        let fee = fee.min(state.player_deposit[bank as usize]);
+        let payer = Account::BankVault(bank);
+        let fee = fee.min(free_in(self.world, payer));
         if fee <= 0 {
             return;
         }
-        let payer = Account::NationalCustody(bank);
+        let nation = self.world.get::<PrivateBanks>().nation_of(bank);
         let paid = if venture {
             let households = short_households(self.world, self.r, true, asset);
             transfer_to_nation_households(self.world, households, payer, fee, TransferKind::Fee)
@@ -269,25 +297,28 @@ impl Desk<'_> {
                     TransferKind::Fee,
                 )
             } else {
-                transfer_to_nation_households(self.world, bank, payer, fee, TransferKind::Fee)
+                transfer_to_nation_households(self.world, nation, payer, fee, TransferKind::Fee)
             }
         };
-        change_deposit(self.world, bank, -paid);
+        take_claim(self.world, payer, paid);
     }
 
-    fn margin(&mut self, bank: usize) {
+    /// The margin of the private bank in call slot `slot`: slot `2 * nation + i` is the nation's
+    /// `i`-th bank in the order of `PrivateBanks`.
+    fn margin(&mut self, slot: usize) {
         let config = &self.r.db.config;
-        let value = short_value(self.world, self.r, bank as i32);
+        let bank = self.world.get::<PrivateBanks>().of_nation((slot / 2) as i32)[slot % 2];
+        let value = short_value(self.world, self.r, bank);
         let line = config.short_call_share.mul_int(value);
-        let deposit = self.world.get::<BankState>().player_deposit[bank];
+        let deposit = free_in(self.world, Account::BankVault(bank));
         let licences = self.world.get_mut::<ShortLicences>();
         if value <= 0 || deposit >= line {
-            licences.called_turn[bank] = -1;
+            licences.called_turn[slot] = -1;
             return;
         }
-        let nation = self.r.banks.nation_node(self.r.nodes, bank as i32);
-        if licences.called_turn[bank] < 0 {
-            licences.called_turn[bank] = self.turn;
+        let nation = self.r.banks.nation_node(self.r.nodes, (slot / 2) as i32);
+        if licences.called_turn[slot] < 0 {
+            licences.called_turn[slot] = self.turn;
             self.events.publish(ShortCalled {
                 nation,
                 shortfall: line - deposit,
@@ -295,15 +326,15 @@ impl Desk<'_> {
             });
             return;
         }
-        if self.turn - licences.called_turn[bank] < config.margin_call_weeks {
+        if self.turn - licences.called_turn[slot] < config.margin_call_weeks {
             return;
         }
-        licences.called_turn[bank] = -1;
+        licences.called_turn[slot] = -1;
         let mut cost = 0;
         let mut lent = 0;
         for row in (0..self.world.get::<ShortTable>().count()).rev() {
             let shorts = self.world.get::<ShortTable>();
-            if shorts.bank[row] != bank as i32 {
+            if shorts.bank[row] != bank {
                 continue;
             }
             let (venture, asset, shares) = (
@@ -318,12 +349,13 @@ impl Desk<'_> {
         self.settle(bank, cost, lent);
     }
 
-    fn settle(&mut self, bank: usize, cost: i64, lent: i64) {
+    fn settle(&mut self, bank: i32, cost: i64, lent: i64) {
         if cost == 0 {
             return;
         }
-        let nation = self.r.banks.nation_node(self.r.nodes, bank as i32);
-        lend_to_player(self.world, &self.r.db.config, bank as i32, lent);
+        let nation = self.world.get::<PrivateBanks>().nation_of(bank);
+        let nation = self.r.banks.nation_node(self.r.nodes, nation);
+        lend_to_player(self.world, &self.r.db.config, LenderId::bank(bank), lent);
         let turn = self.turn;
         self.events.publish(ShortsCovered {
             nation,
@@ -334,12 +366,12 @@ impl Desk<'_> {
     }
 }
 
-/// Adds `lent` to the player's loan at `bank`, a new row with the loan term if there is none
+/// Adds `lent` to the player's loan at `lender`, a new row with the loan term if there is none
 /// (K9a).
 pub(crate) fn lend_to_player(
     world: &mut WorldState,
     config: &SimulationConfig,
-    bank: i32,
+    lender: LenderId,
     lent: i64,
 ) {
     if lent <= 0 {
@@ -347,12 +379,13 @@ pub(crate) fn lend_to_player(
     }
     let term = i64::from(config.loan_term_weeks);
     let loans = world.get_mut::<LoanTable>();
-    match (0..loans.count()).find(|&l| loans.lender[l] == bank) {
+    match (0..loans.count()).find(|&l| loans.lender[l] == lender.0) {
         Some(l) => {
             loans.balance[l] += lent;
             loans.capital_part[l] += lent;
         }
-        None => loans.add(bank, lent, (lent + term - 1) / term),
+        None => loans.add(lender.0, lent, (lent + term - 1) / term),
     }
-    crate::stats::bond_evidence::record_player_loan(world, bank, lent, 0, 0, 0);
+    let nation = lender.nation(world);
+    crate::stats::bond_evidence::record_player_loan(world, nation, lent, 0, 0, 0);
 }

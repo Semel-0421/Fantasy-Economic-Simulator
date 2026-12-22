@@ -74,28 +74,9 @@ impl ShareTable {
 }
 
 impl AssetMarkets {
-    /// C# `StockPremium`: one outside any nation.
-    pub fn stock_premium(&self, nation: i32) -> Fx {
-        if nation < 0 {
-            Fx::ONE
-        } else {
-            Fx::from_raw(self.premium[nation as usize])
-        }
-    }
-
     /// C# `PropertyPremium`: the market of the node's households.
     pub fn property_premium(&self, nodes: &NodeTable, node: i32) -> Fx {
-        let households = if nodes.absorbed() {
-            nodes.core[node as usize]
-        } else {
-            node
-        };
-        Fx::from_raw(self.premium[self.nation_count + households as usize])
-    }
-
-    /// C# `VenturePremium`.
-    pub fn venture_premium(&self, continent: i32) -> Fx {
-        Fx::from_raw(self.premium[self.nation_count + self.node_count + continent as usize])
+        Fx::from_raw(self.premium[self.property(nodes, node as usize)])
     }
 }
 
@@ -248,14 +229,14 @@ pub fn share_fundamental(world: &WorldState, r: Refs, f: usize) -> i64 {
     (held / shares.max(1)).max(1)
 }
 
-/// C# `ShareBook.Price`: the fundamental times the nation's stock premium.
+/// C# `ShareBook.Price`: the fundamental times the premium of its continent's market (U2).
 pub fn share_price(world: &WorldState, r: Refs, f: usize) -> i64 {
     let fundamental = share_fundamental(world, r, f);
     let node = world.get::<FacilityTable>().node[f];
     let nation = r.banks.nation_of(r.nodes, node);
     world
         .get::<AssetMarkets>()
-        .stock_premium(nation)
+        .nation_premium(nation)
         .mul_int(fundamental)
         .max(1)
 }
@@ -266,7 +247,7 @@ pub fn venture_price(world: &WorldState, config: &SimulationConfig, v: usize) ->
     let fundamental = crate::agents::ventures::venture_fundamental(world, config, v);
     world
         .get::<AssetMarkets>()
-        .venture_premium(ventures.continent[v])
+        .stock_premium(ventures.continent[v])
         .mul_int(fundamental)
         .max(1)
 }

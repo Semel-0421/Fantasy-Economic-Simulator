@@ -144,32 +144,37 @@ pub(crate) fn pay_share_holder(
     }
 }
 
-/// Takes `amount` from the player's deposit at bank `bank` for the nation's households, the bank
-/// lending what the deposit lacks to the player (K7, K9a). Returns what was paid.
+/// Takes `amount` from the player's demand deposit at private bank `bank` for the nation's
+/// households, the bank lending what the deposit lacks from its own capital as far as it can
+/// (K7, K9a, Change B). `dividend` marks a dividend owed on the shares, as against a residual or
+/// a remainder. Returns what was paid.
 pub(crate) fn pay_for_short(
     world: &mut WorldState,
-    config: &SimulationConfig,
+    r: Refs,
     (bank, households): (i32, i32),
     amount: i64,
+    _dividend: bool,
 ) -> i64 {
-    use crate::agents::banks::change_deposit;
+    use crate::agents::private_banks::deposits::{player_deposit_in, take_claim};
+    use crate::agents::private_banks::lender::LenderId;
+    use crate::agents::shorts::{lend_to_player, short_loan_room};
     if amount <= 0 || bank < 0 || households < 0 {
         return 0;
     }
-    let deposit = world.get::<crate::agents::BankState>().player_deposit[bank as usize];
-    let from_deposit = amount.min(deposit.max(0));
-    let custody = Account::NationalCustody(bank);
+    let vault = Account::BankVault(bank);
+    let from_deposit = amount.min(player_deposit_in(world, vault).max(0));
     let kind = TransferKind::Transfer;
-    let paid = transfer_to_nation_households(world, households, custody, from_deposit, kind);
-    change_deposit(world, bank, -paid);
+    let paid = transfer_to_nation_households(world, households, vault, from_deposit, kind);
+    take_claim(world, vault, paid);
+    let loan = (amount - paid).min(short_loan_room(world, r, bank));
     let lent = transfer_to_nation_households(
         world,
         households,
-        Account::BankReserve(bank),
-        amount - paid,
+        Account::Group(bank),
+        loan,
         TransferKind::Loan,
     );
-    crate::agents::shorts::lend_to_player(world, config, bank, lent);
+    lend_to_player(world, &r.db.config, LenderId::bank(bank), lent);
     paid + lent
 }
 
@@ -516,7 +521,7 @@ impl Desk<'_> {
             return false;
         };
         let before = self.count(issuer);
-        let player_coins = plan.pay(self.world, self.config());
+        let player_coins = plan.pay(self.world, self.r);
         self.set_holdings(issuer, &plan);
         self.scale_rights(issuer, false, ratio);
         let coins = (-plan.total(), player_coins);
@@ -819,7 +824,7 @@ impl Consolidation {
     fn payable(&self, world: &WorldState) -> bool {
         let (bank, cost, _) = self.short;
         let deposit = if bank >= 0 {
-            world.get::<crate::agents::BankState>().player_deposit[bank as usize]
+            crate::agents::private_banks::deposits::free_in(world, Account::BankVault(bank))
         } else {
             0
         };
@@ -827,7 +832,7 @@ impl Consolidation {
     }
 
     /// Pays every remainder; returns what the player was paid.
-    fn pay(&self, world: &mut WorldState, config: &SimulationConfig) -> i64 {
+    fn pay(&self, world: &mut WorldState, r: Refs) -> i64 {
         let mut player = 0;
         for &(holder, amount) in &self.payments {
             let payment = (self.payer, holder);
@@ -837,7 +842,7 @@ impl Consolidation {
                 player += paid;
             }
         }
-        pay_for_short(world, config, (self.short.0, self.nation), self.short.1);
+        pay_for_short(world, r, (self.short.0, self.nation), self.short.1, false);
         player
     }
 }

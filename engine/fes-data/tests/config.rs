@@ -424,3 +424,15 @@ fn aided_grade_up_defaults_to_a_fifth() {
         fes_core::Fx::from_permille(200)
     );
 }
+
+#[test]
+fn fund_short_permille_out_of_range_is_refused() {
+    for invalid in ["1001", "-1"] {
+        assert!(load_rows(&format!("fund.short_permille,{invalid}\n")).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn venture_idle_weight_key_is_unknown() {
+    assert!(load_rows("market.venture_idle_weight_permille,30\n").is_err());
+}

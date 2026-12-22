@@ -1,6 +1,6 @@
 # Hex trails: crossing tiles beside the road network (design)
 
-Status: draft for the user's approval. Approach chosen by the user on 2026-12-22 ("샛길 방식"). Korean copy: `2026-12-22-hex-trails-design.ko.md`.
+Status: draft for the user's approval. Section 5.5 holds the user's decision of 2026-12-22 that a trail avoids tariffs and licence checks. Approach chosen by the user on 2026-12-22 ("샛길 방식"). Korean copy: `2026-12-22-hex-trails-design.ko.md`.
 
 ## 1. Intent
 
@@ -13,7 +13,7 @@ The user's request: the routes between places stay as they are and stand for the
 Goals
 - A place has a way to each place whose land touches its own, over the tiles between them: a **trail**.
 - A trail's time and charge come from the tiles it crosses. A road is never made worse by this design.
-- Merchants, carriers, the request board, remote sales and the player use trails by the rules they use for roads, with no trail-only code path in them.
+- Merchants, carriers, the request board, remote sales and the player use trails through the route code they already have. A trail differs from a road only by the rules of section 5.5.
 - The engine and the screen read the same tile map.
 
 Non-goals (not built here)
@@ -106,21 +106,29 @@ A trail is a pair of directed routes (one each way) in `RouteTable` with a new t
 - `travel_turns` = total time of the path, divided by 1000 and rounded up, at least 1.
 - `cost_per_unit` = total charge of the path, rounded up, and at least `trail.min_cost_per_unit_permille` (placeholder 1500) of the cheapest road charge per turn times the trail's turns, rounded up. The cheapest road charge per turn is taken over the routes of terrain Road in the map data, with their values as loaded, before prehistory. On both shipped maps it is 1, so a trail of one turn costs at least 2 and one of two turns at least 3. This floor is the guard of the third anti-goal: per turn, a trail never carries cheaper than the cheapest road.
 - `base_fee` = 0. Nobody keeps a trail.
-- The terrain arrays get a fifth entry for Trail: extra turns 0, cost multiplier 1 (the tile costs already hold the terrain), danger as Mountain (placeholder). A fifth kind touches `RouteTerrain` (`fes-core/src/enums.rs:41`), `TERRAINS` (`fes-data/src/config/reader.rs:14`), the `[_; 4]` arrays (`config/fields.rs:228-230`, `defaults.rs:273-285`) and the config fixture `fixtures/data/config_fields.json`. `map_routes.csv` must refuse `Trail` as a terrain name: trails are never written by hand.
+- The terrain arrays get a fifth entry for Trail: extra turns 0, cost multiplier 1 (the tile costs already hold the terrain), danger above every other terrain (5.5). A fifth kind touches `RouteTerrain` (`fes-core/src/enums.rs:41`), `TERRAINS` (`fes-data/src/config/reader.rs:14`), the `[_; 4]` arrays (`config/fields.rs:228-230`, `defaults.rs:273-285`) and the config fixture `fixtures/data/config_fields.json`. `map_routes.csv` must refuse `Trail` as a terrain name: trails are never written by hand.
 - Trails are made inside `build_routes`, from the tiles held in the map definition (`MapDef`), so the table built at the start and the one built again on load are the same. They follow the routes of the map data, in order of (from index, to index). Routes of the data keep their ids.
 - Prehistory `NewRoad` never picks a Trail route.
 - The trail's tile path is kept in a table beside the routes (`TrailPaths`: per trail route, the list of tile indices) for the screen and for later tile rules. It is derived, not saved.
 - Not a water route: no port is needed, no ship, no passage fare.
 - Cannot be paved or upgraded: `BuildRoad` refuses a Trail route; state highway and road sites (`agents/state_projects.rs`, about lines 385-411) and the defence count (`agents/defense.rs:155`) skip them; region adjacency for history events (`start/history/planning.rs:20`) skips them so event placement does not move. Road upkeep needs no change: a trail is never paved.
 
-Because a trail is a route, `RoadDistances`, the merchant search, carriage, the request board, remote sales, the demand forecast, the player's `Travel` and `WaitOnRoad`, tolls at arrival, tariffs, guards, insurance, encounters and trade licences are meant to work on it with no change of their own. Known exception: the trip quote view reads the route from the map data by index (`views/trip_quote.rs:54`) and must read the route table instead. `ways_toward` counts hops (`merchants/statics.rs:106`), so a way home may prefer one long trail to several short roads; accepted. The builder checks each consumer in the list of section 7 and records the answer.
+Because a trail is a route, `RoadDistances`, the merchant search, carriage, the request board, remote sales, the demand forecast, the player's `Travel` and `WaitOnRoad`, guards and encounters are meant to work on it with no change of their own. Tariffs, specialty tolls, licences and insurance change as section 5.5 says. Known exception: the trip quote view reads the route from the map data by index (`views/trip_quote.rs:54`) and must read the route table instead. `ways_toward` counts hops (`merchants/statics.rs:106`), so a way home may prefer one long trail to several short roads; accepted. The builder checks each consumer in the list of section 7 and records the answer.
 
-### 5.5 Rules that stay as they are on a trail
+### 5.5 A trail is a back way (user, 2026-12-22)
 
-- Node tolls, tariffs and specialty tolls are charged at the place of arrival, as on a road.
-- Permission to enter (`may_go`, trade licences by nation and continent) is checked per route, as on a road.
-- Danger is route terrain times the region of arrival, with the Trail value.
-- The player may take a trail with `Travel` like any direct route.
+The user's direction: a trail is a backdoor to a neighbour that has no direct connection, and what the traveller bears for it should feel like smuggling. A trail has no gate and no keeper, so:
+
+- **No tariff and no specialty toll.** Goods that arrive at a place by a Trail route pay neither the node's tariff nor its specialty surcharge. Every other charge of arrival and departure stays.
+- **No licence check.** The check of the trade licence between nations (`license_row` in `may_go`, and the same check for the player) is skipped for a Trail route. The range limits of a group (`in_range`, the anchor) stay. Continents are never crossed by a trail (5.3).
+- **Most dangerous way.** The Trail entry of `terrain_danger` is above every other terrain (placeholder: twice the Mountain value).
+- **No insurance.** Insurance cannot be bought for a trip over a Trail route. Guards can.
+- **Dear to carry.** The charge floor of 5.4 stays.
+- The player may take a trail with `Travel` like any direct route, on these terms.
+- NPC merchants and carriers weigh a trail by the same numbers, so trade leaks onto trails where tariffs are high. This lowers the tariff income of states and is intended.
+- Not built here: being caught, fines, confiscation, patrols, a state closing a trail. A later package if wanted.
+
+Where a journey is priced over several routes at once (carriage quotes over `AggregateRoute`, requests, remote sales), the tariff rule is applied by the route of arrival at each place where a tariff is charged today; the builder lists each such place in the section 7 check.
 
 ### 5.6 Saves and determinism
 
@@ -136,6 +144,7 @@ Checks (mechanical, short; no recorded numbers as gates):
 - Loader: a good file loads; each kind of bad file is refused with its error.
 - Trails: both directions exist with equal turns and charge; no path crosses water; turns >= 1; no place has more than `trail.max_per_place`; no trail longer than `trail.max_turns`; no trail when the file is absent; same result on a second build.
 - Property tests with the engine's seeded generator on random small tile maps: a trail's cost equals a brute-force cheapest path; the land of a place is connected; a trail's time is never above the time of any other passable path between its two tiles; both directions are equal.
+- Back way: goods arriving by a trail pay no tariff and no specialty toll, the same goods by a road pay both; a group with no licence may cross a nation border by a trail and not by a road; insurance on a trail trip is refused; the Trail danger is the highest of the terrains.
 - Consumers: a merchant on a two-village sample with only a trail between the villages carries goods over it; the player travels it; `BuildRoad` on it is refused; coins and goods are conserved over a trail trip.
 - Size: the builder reports, for both shipped maps, the number of trails, the ways out per place (mean and most), the tile length of trails, and the time of the trail build at load.
 - Cost: the time of the merchant step on `data/fullscale` before and after. This is a timed run, so it is taken at the M3 join with the other benches, or earlier only with the user's yes.
@@ -162,7 +171,7 @@ Hop by hop: merchant trip search and `beyond`, most-paid-nearby, flow and aggreg
 2. Water is impassable; mountains are passable at a high cost.
 3. Trail ends are cities and villages, not region, nation or continent nodes.
 4. A place keeps at most 4 trails and a trail is at most 3 turns (placeholders).
-5. A trail has no base fee, cannot be paved, and is as dangerous as a mountain route (placeholder).
+5. A trail has no base fee, cannot be paved, is the most dangerous kind of way (placeholder: twice a mountain route) and cannot be insured.
 6. Per turn a trail never carries cheaper than 1.5 times the cheapest road (placeholder floor).
 7. The tile file is made once by a tool from the existing generator and checked in; the engine does not generate maps.
 8. Built after the seed fix and the merchant fix join, beside lane C; the merchant timing is taken at the M3 join.

@@ -2,7 +2,7 @@
 //! facility's run to pass its guard (`input_cost < output_value`, `input_cost <= cash`). The
 //! merchants' dealers bid for these units (user, 2026-12-22: merchants count the input demand of
 //! every production facility at a destination).
-use super::ProductionJob;
+use super::{input_grades, ProductionJob};
 use crate::agents::production::lines::AID_LINE;
 use fes_core::Fx;
 
@@ -10,7 +10,11 @@ use fes_core::Fx;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FacilityLack {
     pub cell: i32,
+    /// Units missing for this week's run.
     pub units: i64,
+    /// Units the facility can still take: its input store's cap less what it holds and less the
+    /// units on offer already counted for it. Never under `units`.
+    pub room: i64,
     /// The highest unit price of this input at which the run still passes the guard, the other
     /// inputs at their prices now.
     pub cap: i64,
@@ -27,6 +31,37 @@ pub(crate) fn guard_cap(rest: i64, units: i64, output_value: i64, cash: i64) -> 
     by_value.min(by_cash).max(0)
 }
 
+/// The week's lacks, and per cell the units on offer already counted for a facility: several
+/// facilities buy from one shelf, and a unit there covers the need of one of them only.
+#[derive(Debug, Default, PartialEq)]
+pub struct LackBook {
+    lacks: Vec<FacilityLack>,
+    claimed: std::collections::BTreeMap<usize, i64>,
+}
+
+impl LackBook {
+    pub fn lacks(&self) -> &[FacilityLack] {
+        &self.lacks
+    }
+
+    pub(crate) fn into_lacks(self) -> Vec<FacilityLack> {
+        self.lacks
+    }
+
+    /// Counts for one facility up to `want` of the units `offers` holds (cell, units on offer to
+    /// it) that no earlier facility counted, and returns how many.
+    pub(crate) fn claim(&mut self, offers: impl Iterator<Item = (usize, i64)>, want: i64) -> i64 {
+        let mut left = want.max(0);
+        for (cell, offered) in offers {
+            let claimed = self.claimed.entry(cell).or_default();
+            let take = (offered - *claimed).clamp(0, left);
+            *claimed += take;
+            left -= take;
+        }
+        want.max(0) - left
+    }
+}
+
 impl ProductionJob<'_> {
     /// Notes line `k`'s lack when it is short in reach and some price lets the run pass.
     pub(super) fn note_lack(
@@ -40,20 +75,36 @@ impl ProductionJob<'_> {
         if cell < 0 || need <= 0 || self.lines.is_input[k] == AID_LINE {
             return;
         }
-        let in_reach: i64 = self
-            .lines
-            .inputs(k)
-            .map(|(_, c, _)| self.available(f, c))
-            .sum();
-        let units = need - in_reach;
-        if units <= 0 {
-            return;
-        }
         let line_units = self.units(k, output);
         let rest = input_cost - line_units * i64::from(self.markets.price[cell as usize]);
         let cap = guard_cap(rest, line_units, output_value, self.facility_cash[f]);
-        if cap > 0 {
-            self.facility_lack.push(FacilityLack { cell, units, cap });
+        if cap <= 0 {
+            return;
+        }
+        // What the facility can take: this week's need, or its store's room when that is more.
+        let good = self.lines.good[k];
+        let held: i64 = input_grades(good)
+            .iter()
+            .map(|&g| self.store.held(f, g))
+            .sum();
+        let store = self.units(k, self.capacity_output(f)) * self.p.store_cap_weeks;
+        let want = need.max(store - held);
+        let offers: Vec<(usize, i64)> = self
+            .lines
+            .inputs(k)
+            .map(|(_, c, _)| (c, self.available(f, c)))
+            .collect();
+        let counted = self.facility_lack.claim(offers.into_iter(), want);
+        let units = need - counted.min(need);
+        if units > 0 {
+            let room = want - counted;
+            let lack = FacilityLack {
+                cell,
+                units,
+                room,
+                cap,
+            };
+            self.facility_lack.lacks.push(lack);
         }
     }
 
@@ -68,7 +119,7 @@ impl ProductionJob<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::guard_cap;
+    use super::{guard_cap, LackBook};
 
     #[test]
     fn the_cap_passes_the_guard_and_one_more_coin_does_not() {
@@ -78,6 +129,27 @@ mod tests {
         assert_eq!(guard_cap(40, 10, 200, 120), 8);
         assert_eq!(guard_cap(200, 10, 200, 1_000), 0);
         assert_eq!(guard_cap(0, 0, 200, 1_000), 0);
+    }
+
+    #[test]
+    fn a_unit_on_offer_is_counted_for_one_facility_only() {
+        let mut book = LackBook::default();
+        // Nine units on the shelf of cell 4; two facilities need 19 and 23.
+        assert_eq!(book.claim([(4, 9)].into_iter(), 19), 9);
+        assert_eq!(book.claim([(4, 9)].into_iter(), 23), 0);
+        // A second cell in reach still has its units; a claim stops at what is wanted.
+        assert_eq!(book.claim([(4, 9), (7, 30)].into_iter(), 12), 12);
+        assert_eq!(book.claim([(7, 30)].into_iter(), 100), 18);
+        let mut rng = fes_core::DetRandom::new(5);
+        for _ in 0..500 {
+            let mut book = LackBook::default();
+            let offered = i64::from(rng.next_int(200));
+            let mut counted = 0;
+            for _ in 0..rng.next_int(6) {
+                counted += book.claim([(0, offered)].into_iter(), i64::from(rng.next_int(90)));
+                assert!(counted <= offered, "no unit is counted twice");
+            }
+        }
     }
 
     #[test]

@@ -4,17 +4,17 @@
 //! detailed merchant may leave its own units on the cell's shelf under its title; a facility buys
 //! them in its weekly run at the shelf price and pays the merchant through its ordinary purchase.
 //!
-//! A cell's room is the facilities' lack (`FacilityDemand`), which already nets every unit on
-//! offer to them in reach, merchants' unsold consigned units included; units consigned during
-//! this job come off it as they are left. A unit is worth at most the cap of the lack it fills,
-//! less what a consigned unit bears for a week: the operator's commission and storage, and
-//! spoilage of a raw good.
+//! A cell's room is what its lacking facilities can still take (`FacilityLack::room`: the input
+//! store's cap less what the facility holds and less the units on offer to it in reach, merchants'
+//! unsold consigned units included); units consigned during this job come off it as they are left.
+//! A unit is worth at most the cap of the lack it fills, less what a consigned unit bears for a
+//! week: the operator's commission and storage, and spoilage of a raw good.
 use crate::agents::production::job::FacilityLack;
 
 /// No room for this cell.
 const NONE: u32 = u32::MAX;
 
-/// One lack: units still open and what a unit consigned for it is worth to the merchant.
+/// One lack: the facility's room and what a unit consigned for it is worth to the merchant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Band {
     pub units: i64,
@@ -42,7 +42,7 @@ impl ConsignRooms {
         let mut bands: Vec<Band> = lacks
             .iter()
             .map(|lack| Band {
-                units: lack.units,
+                units: lack.room,
                 value: value(lack.cap),
             })
             .filter(|band| band.units > 0 && band.value > 0)
@@ -65,7 +65,7 @@ impl ConsignRooms {
         }
     }
 
-    /// Units the facilities of `cell` still lack.
+    /// Units the facilities of `cell` still have room for.
     pub(crate) fn units(&self, cell: usize) -> i64 {
         self.bands(cell).iter().map(|band| band.units).sum()
     }
@@ -113,6 +113,7 @@ mod tests {
         FacilityLack {
             cell: 3,
             units,
+            room: units,
             cap,
         }
     }

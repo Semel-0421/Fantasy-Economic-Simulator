@@ -120,7 +120,7 @@ pub struct ProductionJob<'a> {
     pub facility_handed: &'a mut [i64],
     pub facility_input_cost: &'a mut [i64],
     /// What facilities lack of their inputs this week (`lack`), in facility order.
-    pub facility_lack: &'a mut Vec<FacilityLack>,
+    pub facility_lack: &'a mut LackBook,
     pub facility_cash: &'a mut [i64],
     pub household_cash: &'a mut [i64],
     pub bank_reserve: &'a mut [i64],
@@ -163,7 +163,7 @@ mod reach;
 pub(crate) mod survey;
 
 use aid::AidChoice;
-pub use lack::FacilityLack;
+pub use lack::{FacilityLack, LackBook};
 use survey::CellMarks;
 
 /// Finished outputs, and whether several output lines share the batch's cost.

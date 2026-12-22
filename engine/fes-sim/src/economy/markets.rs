@@ -573,10 +573,12 @@ mod wholesale_tests {
         for _ in 0..500 {
             let count = rng.next_int(6) as usize;
             let mut lacks: Vec<FacilityLack> = (0..count)
-                .map(|_| FacilityLack {
+                .map(|_| (i64::from(rng.next_int(300)), i64::from(rng.next_int(80))))
+                .map(|(units, cap)| FacilityLack {
                     cell: 0,
-                    units: i64::from(rng.next_int(300)),
-                    cap: i64::from(rng.next_int(80)),
+                    units,
+                    room: units,
+                    cap,
                 })
                 .collect();
             lacks.sort_by_key(|lack| std::cmp::Reverse(lack.cap));

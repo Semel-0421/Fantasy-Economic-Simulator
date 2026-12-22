@@ -225,7 +225,7 @@ struct Week {
     output_wage: Vec<i64>,
     output_capacity: Vec<i64>,
     handed: Vec<i64>,
-    lack: Vec<job::FacilityLack>,
+    lack: job::LackBook,
 }
 
 impl Week {
@@ -235,7 +235,7 @@ impl Week {
             output_wage: vec![0; count],
             output_capacity: vec![0; count],
             handed: vec![0; count],
-            lack: Vec::new(),
+            lack: job::LackBook::default(),
         }
     }
 }
@@ -551,7 +551,10 @@ impl System for ProductionSystem {
 
         ctx.timed("production/open_subsidies", open_subsidies);
         let mut week = run_production(ctx, Batching::RELEASE);
-        FacilityDemand::publish(&mut ctx.services, std::mem::take(&mut week.lack));
+        FacilityDemand::publish(
+            &mut ctx.services,
+            std::mem::take(&mut week.lack).into_lacks(),
+        );
         let mark = ctx.world.probe().timer();
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);

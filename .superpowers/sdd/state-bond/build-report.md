@@ -178,3 +178,20 @@ Departures:
 
 False statement of the plan:
 - The table gives `tests/consignment_bills.rs:215` and `:298` to this task. Both pass unchanged.
+
+## Task 7b: what the court buys, and whose it is
+
+Built: `Holder::State` and `Treasure::state` (nation × item) beside `crown`; `economy.treasure` version 2, version 1 refused, both columns refuse a negative figure and raw metal; `Holder::Crown` is located at `CrownPurse(n)` and offers nothing; `crown_purchases` pays a part of the purse, only when the nation is not held and its wallet is at its target or over; it never buys the nation's own lots; `crown_spent` is counted. `state` is taken into `metal_flows`, `views/metals.rs` (`holder_kind` 3), the bound in `metal_year.rs`, `examples/metals_report.rs` and `tests/common/metals.rs`.
+
+Tests: `cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/^(coinage\w*|metals\w*|coin_conservation|fiscal\w*|credibility\w*|old_save|save_load_run|office\w*|views\w*)::/) | test(/sovereign|identity_tests|write_guard|treasure/)'` → 439 tests run: 439 passed. This includes the two decided points of Tasks 5b and 7a. Clippy and fmt clean.
+
+Proof of the tests: the code was written before them. In `metals_pieces` and `metals_treasure` (30 run): without the hold 1 fails (`the_court_buys_nothing_while_the_nation_is_behind`), without the condition on the wallet 1 fails (`the_court_is_paid_from_the_purse`), with the lots quoted for the purse's account 2 fail (that one and `crown_buys_pieces_only_at_its_bullion_target`).
+
+Readers of `GoodsRecord::buyer` (Step 3): the only one that matches `BankReserve` is `economy/metal_purchases.rs:264` (`close_metal_week`, metal the mint took from mines). The court never appears there, so it needs no arm. The others go through `Account` in general (`stats/aggregate.rs`, `stats/journal.rs`, `stats/save/validation.rs`, `economy/settlement.rs`), which knows `CrownPurse` since Task 2.
+
+Repairs of the table: the two tests of `metals_pieces.rs`, `metals_treasure::crown_treasure_excludes_bullion`, `common/metals.rs`.
+
+Departures:
+- The three tests of the court are in `tests/metals_pieces.rs`, not `tests/fiscal_service.rs`: their set-up (`Market`) is private to that file.
+
+For the lead: `web/src/sim/types.ts` reads `holder_kind` as a number, so the new value 3 is accepted there; nothing in the web client was changed.

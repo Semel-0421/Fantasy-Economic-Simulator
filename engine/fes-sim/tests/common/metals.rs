@@ -21,6 +21,7 @@ pub fn assert_physical_balance(sim: &Simulation, what: &str) {
             .iter()
             .chain(&t.noble)
             .chain(&t.crown)
+            .chain(&t.state)
             .all(|&units| units >= 0),
         "{what}: negative treasure stock"
     );

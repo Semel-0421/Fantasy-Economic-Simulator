@@ -65,7 +65,7 @@ pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64 {
         count(good, i64::from(units));
     }
     let t = world.get::<Treasure>();
-    for stock in [&t.household, &t.noble, &t.crown] {
+    for stock in [&t.household, &t.noble, &t.crown, &t.state] {
         for (&item, &units) in t.items.iter().cycle().zip(stock) {
             count(item, units);
         }

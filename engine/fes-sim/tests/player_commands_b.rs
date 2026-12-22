@@ -318,8 +318,8 @@ fn open_purchase(sim: &mut Simulation, nation: i32) -> ReceiptId {
         sim.apply_now(buy, None).unwrap().result.ok()
     });
     *coins_at(sim, node) = coins;
-    let custody = fes_sim::stats::Account::NationalCustody(nation);
-    assert!(sim.world().get::<ReceiptBook>().reserved_deposit(custody) > 0);
+    let at = Account::BankVault(margin_bank(sim, nation));
+    assert!(sim.world().get::<ReceiptBook>().reserved_deposit(at) > 0);
     bought.expect("a good for sale").unwrap()
 }
 

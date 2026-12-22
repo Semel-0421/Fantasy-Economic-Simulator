@@ -5,6 +5,7 @@ use crate::common;
 use common::bank_kit::*;
 use common::banks::player_at_branch;
 use common::{assert_conserved, build_sample};
+use fes_sim::agents::asset_prices::{households_holder, PLAYER_HOLDER};
 use fes_sim::agents::private_banks::fund::{
     fund_holder, subscribe, units_held, FundRedemptionShort, FundTable,
 };
@@ -13,8 +14,10 @@ use fes_sim::agents::private_banks::lender::{
     BEARER_DEPOSITORS, BEARER_NATIONAL,
 };
 use fes_sim::agents::private_banks::resolution::BankRecapitalised;
+use fes_sim::agents::private_banks::shares::BankShareTable;
 use fes_sim::agents::private_banks::term::open_deposit;
 use fes_sim::agents::share_capital::{ShareChange, ShareCountChanged};
+use fes_sim::agents::share_income::{Holding, ShareIncome};
 use fes_sim::agents::{BondTable, PlayerState};
 use fes_sim::commands::private_bank::RedeemFundUnits;
 use fes_sim::economy::HouseholdCash;
@@ -50,8 +53,17 @@ fn a_recapitalisation_is_an_event_of_its_own() {
     assert_eq!(issues, 1);
 
     set_capital(&mut sim, trade, 0);
+    let world = &mut sim.context_mut().world;
+    let shares = world.get_mut::<BankShareTable>();
+    shares.add(trade, households_holder(NATION as i32), -5);
+    shares.add(trade, PLAYER_HOLDER, 5);
+    world
+        .get_mut::<ShareIncome>()
+        .opened(Holding::Bank(trade), 300);
     let before = capital(&sim, trade);
     desk(&mut sim, |d| d.recapitalise(trade));
+    // The player's cancelled shares are a loss of the year (DEC-152).
+    assert_eq!(sim.world().get::<ShareIncome>().year_income[NATION], -300);
     let events = published::<BankRecapitalised>(&mut sim);
     assert_eq!(events.len(), 1);
     let e = events[0];

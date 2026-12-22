@@ -428,7 +428,10 @@ fn aided_grade_up_defaults_to_a_fifth() {
 #[test]
 fn fund_short_permille_out_of_range_is_refused() {
     for invalid in ["1001", "-1"] {
-        assert!(load_rows(&format!("fund.short_permille,{invalid}\n")).is_err(), "{invalid}");
+        assert!(
+            load_rows(&format!("fund.short_permille,{invalid}\n")).is_err(),
+            "{invalid}"
+        );
     }
 }
 

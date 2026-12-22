@@ -3,6 +3,7 @@
 use super::companies::{own_shares, pay_for_short, pay_share_holder};
 use super::{Desk, ShareCapital, ShareChange, ShareChangeRecord, ShareIssuer};
 use crate::agents::asset_prices::{households_holder, share_fundamental, share_price, Refs};
+use crate::agents::share_income::{close, Holding};
 use crate::agents::{FacilityTable, ShareTable, ShortTable, VentureTable};
 use crate::stats::{Account, TransferKind};
 use crate::world::WorldState;
@@ -77,10 +78,13 @@ impl Desk<'_> {
             let paid = self.pay_residual(nation, (payer, own), holder, count * per + rest);
             if holder == Some(crate::agents::asset_prices::PLAYER_HOLDER) {
                 player_coins += paid;
-                let held = crate::agents::share_income::Holding::Facility(f as i32);
-                crate::agents::share_income::with_income(self.world, |s| {
-                    s.closed(held, count, count, paid, nation);
-                });
+                close(
+                    self.world,
+                    Holding::Facility(f as i32),
+                    (count, count),
+                    paid,
+                    nation,
+                );
             }
         }
         let mut cost = 0;
@@ -89,10 +93,13 @@ impl Desk<'_> {
             let paid = pay_for_short(self.world, self.r, seller, (bank, nation), owed, false);
             cost += paid;
             if seller == crate::agents::asset_prices::PLAYER_HOLDER {
-                let held = crate::agents::share_income::Holding::ShortFacility(f as i32);
-                crate::agents::share_income::with_income(self.world, |s| {
-                    s.closed(held, shares, shares, paid, nation);
-                });
+                close(
+                    self.world,
+                    Holding::ShortFacility(f as i32),
+                    (shares, shares),
+                    paid,
+                    nation,
+                );
             }
         }
         let capital = self.world.get_mut::<ShareCapital>();

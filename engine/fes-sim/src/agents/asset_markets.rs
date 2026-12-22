@@ -767,12 +767,11 @@ impl Run<'_> {
             }
             let idle = (cash.cash[n] - i64::from(config.bond_keep_weeks) * cash.desired[n]).max(0);
             self.idle[markets.property(nodes, n)] = idle;
-            let nation = purses.node_float[n];
-            if nation >= 0 && (nation as usize) < markets.nation_count {
-                let continent = markets.nation_continent[nation as usize];
-                if continent >= 0 {
-                    self.idle[markets.stock(continent)] += idle;
-                }
+            let continent = usize::try_from(purses.node_float[n])
+                .ok()
+                .and_then(|nation| markets.nation_continent.get(nation).copied());
+            if let Some(continent) = continent.filter(|&c| c >= 0) {
+                self.idle[markets.stock(continent)] += idle;
             }
         }
     }

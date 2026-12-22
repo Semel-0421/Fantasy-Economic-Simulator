@@ -23,6 +23,7 @@ use fes_sim::agents::share_capital::{
     facility_debt, lent_share_limit, outside_equity, outstanding, quarterly_share_changes,
     IssueRight, ShareCapital, ShareChange, ShareChangeRecord, ShareCountChanged, ShareIssuer,
 };
+use fes_sim::agents::share_income::{Holding, ShareIncome};
 use fes_sim::agents::ventures::pay_out_venture;
 use fes_sim::agents::{
     AssetMarkets, FacilityTable, GroupTable, IncomeTaxState, LoanTable, ShareTable, ShortTable,
@@ -333,7 +334,14 @@ fn consolidation_keeps_every_part_and_pays_remainders() {
     group_cash(&mut sim, g, 1_000_000);
     let paid = 5 * fundamental(&sim, f);
     let coins = player_income(&sim);
+    let owned = Holding::Facility(f as i32);
+    let income = sim.context_mut().world.get_mut::<ShareIncome>();
+    income.opened(owned, 2_500);
     assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    // The five shares settled in coins are closed at their cost; the rest keeps its own.
+    let income = sim.world().get::<ShareIncome>();
+    assert_eq!(income.year_income[NATION], paid - 500);
+    assert_eq!(income.cost, [2_000]);
     assert_eq!(held(&sim, f, PLAYER_HOLDER), 2);
     assert_eq!(player_income(&sim) - coins, paid);
     assert_eq!(count(&sim, fac(f)), 9);
@@ -370,6 +378,36 @@ fn short_positions_follow_a_bonus_issue_and_a_consolidation() {
         1_500
     );
     settled(&sim, "after the regrouping");
+}
+
+/// DEC-152 S3 (Review Focus 5): the player and a fund are short of one share. A regrouping moves
+/// each row by the same ratio, and a write-off closes both.
+#[test]
+fn the_players_and_a_funds_short_follow_every_change_of_the_count() {
+    let mut sim = world();
+    let f = company(&sim);
+    let bank = banks(&sim)[1];
+    let fund = fund_holder(bank);
+    fill_funds(&mut sim, 1_000_000);
+    give_deposit(&mut sim, 1_000_000);
+    short(&mut sim, f, 10, 1_000);
+    hand(&mut sim, f, households(), 20);
+    let shorts = sim.context_mut().world.get_mut::<ShortTable>();
+    shorts.add(fund, false, f as i32, bank, 20);
+    let rows = |sim: &Simulation| {
+        let shorts = sim.world().get::<ShortTable>();
+        [PLAYER_HOLDER, fund].map(|seller| shorts.held(seller, false, f as i32))
+    };
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    desk(&mut sim, |d| d.bonus_issue(fac(f), 10));
+    assert_eq!(rows(&sim), [100, 200]);
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    assert_eq!(rows(&sim), [10, 20]);
+    settled(&sim, "after the regrouping");
+    write_off(&mut sim, f, 0);
+    assert_eq!(rows(&sim), [0, 0]);
+    settled(&sim, "after the write-off");
 }
 
 #[test]

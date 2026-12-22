@@ -2,8 +2,9 @@
 //! B1, B2, N8).
 use super::shares::{all_banks, book_capital, founding_price, fundamental_price, shares_for};
 use super::PrivateBanks;
-use crate::agents::asset_prices::Refs;
+use crate::agents::asset_prices::{Refs, PLAYER_HOLDER};
 use crate::agents::share_capital::{with_desk, Desk, ShareCapital, ShareChange, ShareIssuer};
+use crate::agents::share_income::{close, Holding};
 use crate::agents::GroupTable;
 use crate::context::SimContext;
 use crate::world::WorldState;
@@ -82,6 +83,11 @@ impl Desk<'_> {
             .holders(bank);
         let mut cancelled = 0;
         for (holder, count) in holders {
+            if holder == PLAYER_HOLDER {
+                // Cancelled for no coins: what they cost is a loss of the year (DEC-152).
+                let nation = self.world.get::<PrivateBanks>().nation_of(bank);
+                close(self.world, Holding::Bank(bank), (count, count), 0, nation);
+            }
             self.cancel_shares(bank, holder, count);
             cancelled += count;
         }

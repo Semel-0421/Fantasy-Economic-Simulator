@@ -10,6 +10,7 @@ use crate::agents::loans::find_npc_loan;
 use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::private_banks::fund::{fund_bank, fund_holder, FundTable, FundVentureShares};
+use crate::agents::share_income::{with_income, Holding};
 use crate::agents::ventures::venture_fundamental;
 use crate::agents::{FacilityTable, NpcLoanTable, ShareTable, ShortTable, VentureTable};
 use crate::clock::WEEKS_PER_QUARTER;
@@ -186,7 +187,7 @@ pub(crate) fn pay_for_short(
     if dividend {
         // A dividend paid on a short lowers the player's share income (DEC-152).
         let nation = households;
-        crate::agents::share_income::with_income(world, |s| s.add_income(nation, -(paid + lent)));
+        with_income(world, |s| s.add_income(nation, -(paid + lent)));
     }
     paid + lent
 }
@@ -535,6 +536,7 @@ impl Desk<'_> {
         };
         let before = self.count(issuer);
         let player_coins = plan.pay(self.world, self.r);
+        self.close_remainders(issuer, &plan, player_coins);
         self.set_holdings(issuer, &plan);
         self.scale_rights(issuer, false, ratio);
         let coins = (-plan.total(), player_coins);
@@ -545,6 +547,28 @@ impl Desk<'_> {
             coins,
         );
         true
+    }
+
+    /// The remainders of the player's holding and short are closed for the coins they were settled
+    /// for (DEC-152); called before the holdings change.
+    fn close_remainders(&mut self, issuer: ShareIssuer, plan: &Consolidation, coins: i64) {
+        let (venture, asset, held, short) = match issuer {
+            ShareIssuer::Facility(f) => (false, f, Holding::Facility(f), Holding::ShortFacility(f)),
+            ShareIssuer::Venture(v) => (true, v, Holding::Venture(v), Holding::ShortVenture(v)),
+            ShareIssuer::Bank(_) => return,
+        };
+        let holders = self.holders(issuer);
+        let whole = holders.iter().find(|h| h.0 == PLAYER_HOLDER);
+        let whole = whole.map_or(0, |h| h.1);
+        let sold = self.world.get::<ShortTable>();
+        let sold = i64::from(sold.held(PLAYER_HOLDER, venture, asset));
+        let owed = plan.short.iter().find(|e| e.0 == PLAYER_HOLDER);
+        let owed = owed.map_or(0, |e| e.2);
+        let (ratio, nation) = (plan.ratio, plan.nation);
+        with_income(self.world, |s| {
+            s.closed(held, split(whole, ratio).1, whole, coins, nation);
+            s.closed(short, split(sold, ratio).1, sold, owed, nation);
+        });
     }
 
     fn consolidation_plan(&self, issuer: ShareIssuer, ratio: i64) -> Option<Consolidation> {
@@ -581,6 +605,7 @@ impl Desk<'_> {
             .collect();
         let short_kept: i64 = entries.iter().map(|e| e.3).sum();
         let mut plan = Consolidation {
+            ratio,
             payer,
             nation,
             payments: Vec::new(),
@@ -834,6 +859,8 @@ type ShortEntry = (i32, i32, i64, i64);
 
 /// The coins a consolidation pays and the holdings it keeps, worked out before anything moves.
 struct Consolidation {
+    /// Shares that become one.
+    ratio: i64,
     payer: Account,
     nation: i32,
     payments: Vec<(i32, i64)>,

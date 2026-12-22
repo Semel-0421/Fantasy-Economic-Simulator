@@ -15,7 +15,9 @@ use fes_sim::agents::bank_system::{
 };
 use fes_sim::agents::cargo::merchant_holder;
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
+use fes_sim::agents::private_banks::lender::LenderId;
 use fes_sim::agents::private_banks::PrivateBanks;
+use fes_sim::agents::share_income::ShareIncome;
 use fes_sim::agents::{
     AgentTable, AuctionTable, BankState, CargoTable, FacilityTable, GroupTable, IncomeTaxState,
     LandState, LoanTable, NpcLoanTable, PlayerState, ShareTable,
@@ -101,6 +103,27 @@ fn borrow(sim: &mut Simulation, amount: i64) {
     found_player_company(sim);
     common::banks::fund_national_bank(sim, 1_000_000);
     let lender = common::banks::national_lender(sim);
+    let cmd = TakeLoan { lender, amount };
+    assert_eq!(CommandResult::Ok, cmd.validate(sim.context()));
+    cmd.apply(sim.context_mut());
+}
+
+/// The postal bank of the nation whose branch the player is at: it takes shares and land, which
+/// the national bank does not (Change A, DEC-152).
+fn private_lender(sim: &Simulation) -> LenderId {
+    let nation = common::banks::national_lender(sim);
+    LenderId::bank(sim.world().get::<PrivateBanks>().of_nation(nation)[0])
+}
+
+/// A `TakeLoan` from `private_lender`, given new coins enough to lend.
+fn borrow_on_assets(sim: &mut Simulation, amount: i64) {
+    let lender = private_lender(sim);
+    let bank = lender.group().expect("a private bank") as usize;
+    let c = continent_of(sim, sim.world().get::<PlayerState>().node) as usize;
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<GroupTable>().cash[bank] += 1_000_000;
+    world.get_mut::<CurrencyState>().coin_supply[c] += 1_000_000;
+    let lender = lender.0;
     let cmd = TakeLoan { lender, amount };
     assert_eq!(CommandResult::Ok, cmd.validate(sim.context()));
     cmd.apply(sim.context_mut());
@@ -612,7 +635,7 @@ fn with_land_loan(sim: &mut Simulation, n: usize, share: i64) -> i32 {
     sim.context_mut().world.get_mut::<PlayerState>().node = n as i32;
     sim.context_mut().world.get_mut::<LandState>().player_plots[n] = PLOTS;
     let limit = credit_limit(sim.world(), refs(sim), c);
-    borrow(sim, limit / share);
+    borrow_on_assets(sim, limit / share);
     c
 }
 
@@ -682,7 +705,7 @@ fn falling_shares_are_sold_to_the_group() {
         .add(f as i32, PLAYER_HOLDER, 40);
     world.get_mut::<FacilityTable>().level[f] += 4; // dearer for the loan, then back
     let limit = credit_limit(sim.world(), refs(&sim), c);
-    borrow(&mut sim, limit);
+    borrow_on_assets(&mut sim, limit);
     let world = &mut sim.context_mut().world;
     world.get_mut::<FacilityTable>().level[f] -= 4;
     let group = world.get::<FacilityTable>().group[f] as usize;
@@ -702,6 +725,9 @@ fn falling_shares_are_sold_to_the_group() {
     assert!(seized
         .iter()
         .any(|e| e.kind == CollateralKind::Shares && e.facility == f as i32));
+    // The forced sale is share income of the year (DEC-152); these shares had cost nothing.
+    let income = sim.world().get::<ShareIncome>().year_income[nation as usize];
+    assert!(income > 0, "the lender's sale is taxed as any sale");
 }
 
 #[test]
@@ -747,7 +773,7 @@ fn paying_down_lifts_the_call() {
     let continent = continent_of(&sim, n as i32) as usize;
     sim.context_mut().world.get_mut::<PlayerState>().coins[continent] += balance;
     let repay = RepayLoan {
-        lender: common::banks::national_lender(&sim),
+        lender: private_lender(&sim).0,
         amount: balance / 2,
     };
     assert_eq!(CommandResult::Ok, repay.validate(sim.context()));

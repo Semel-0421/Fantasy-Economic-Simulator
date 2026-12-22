@@ -14,6 +14,7 @@ use crate::agents::money_ledger::{state_excess, transfer_to_nation_households};
 use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::purses::PurseState;
 use crate::agents::share_capital::{Desk, ShareCapital, ShareChange, ShareIssuer};
+use crate::agents::share_income::{close, Holding};
 use crate::agents::{AssetMarkets, BillRoom, GroupTable, ShareTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
@@ -571,6 +572,8 @@ impl Desk<'_> {
             );
             if holder == PLAYER_HOLDER {
                 player_coins = paid;
+                let nation = self.bank_nation(bank);
+                close(self.world, Holding::Bank(bank), (rest, count), paid, nation);
             }
             self.world
                 .get_mut::<BankShareTable>()

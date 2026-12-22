@@ -613,9 +613,14 @@ fn a_loan_is_taken_up_to_the_credit_limit_and_repaid() {
         credit_limit(&ctx.world, r, n.continent[branch as usize])
     };
     assert!(limit > 0);
-    common::banks::found_player_company(&mut sim);
-    common::banks::fund_national_bank(&mut sim, 1_000_000);
-    let lender = common::banks::national_lender(&sim);
+    // Land is collateral at a private bank only (Change A, DEC-152).
+    let bank = {
+        let banks = sim.world().get::<fes_sim::agents::PrivateBanks>();
+        banks.of_nation(common::banks::national_lender(&sim))[0]
+    };
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<GroupTable>().cash[bank as usize] += 1_000_000;
+    let lender = fes_sim::agents::private_banks::lender::LenderId::bank(bank).0;
     let borrow = |amount| TakeLoan { lender, amount };
     assert_eq!(
         Some("Not enough collateral."),

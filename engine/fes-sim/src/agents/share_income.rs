@@ -113,6 +113,19 @@ pub(crate) fn with_income(world: &mut WorldState, f: impl FnOnce(&mut ShareIncom
     }
 }
 
+/// `ShareIncome::closed` on the world's share income: (part, whole) of `held` for `coins`.
+pub(crate) fn close(
+    world: &mut WorldState,
+    held: Holding,
+    (part, whole): (i64, i64),
+    coins: i64,
+    nation: i32,
+) {
+    with_income(world, |s| {
+        s.closed(held, part, whole, coins, nation);
+    });
+}
+
 /// What `collect_share_income` would take now from `nation`.
 pub fn share_income_tax(world: &WorldState, config: &SimulationConfig, nation: i32) -> i64 {
     let income = world

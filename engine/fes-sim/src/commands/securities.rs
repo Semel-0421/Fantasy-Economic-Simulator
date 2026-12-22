@@ -350,7 +350,6 @@ impl Command for SellVentureShare {
         };
         let far = Account::Player(share_continent(ctx, true, self.venture));
         let before = far.spendable(&ctx.world).unwrap_or(0);
-        let held = ctx.world.get::<VentureTable>().player_shares[self.venture as usize];
         let turn = ctx.turn();
         let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
         {
@@ -372,12 +371,6 @@ impl Command for SellVentureShare {
         traded(ctx, true, self.venture);
         let proceeds = far.spendable(&ctx.world).unwrap_or(0) - before;
         let nation = short_households(&ctx.world, refs(ctx), true, self.venture);
-        let sold = held - ctx.world.get::<VentureTable>().player_shares[self.venture as usize];
-        let (part, whole) = (i64::from(sold), i64::from(held));
-        let venture = Holding::Venture(self.venture);
-        with_income(&mut ctx.world, |s| {
-            s.closed(venture, part, whole, proceeds, nation);
-        });
         pay_far_proceeds(ctx, place, nation, proceeds);
     }
 }

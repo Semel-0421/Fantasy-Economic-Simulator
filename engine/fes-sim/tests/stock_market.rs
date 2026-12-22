@@ -526,11 +526,10 @@ fn forced_buy_back_is_lent_by_the_margin_bank() {
     );
     sell_short(f, bank).apply(sim.context_mut());
     assert!(sim.world().get::<ShortTable>().total_held(false, f) > 0);
-    sim.context_mut()
-        .world
-        .get_mut::<fes_sim::agents::PlayerState>()
-        .coins
-        .fill(0);
+    // The purse is emptied, its coins booked as withdrawn from the supply.
+    let world = &mut sim.context_mut().world;
+    let purse = std::mem::take(&mut world.get_mut::<PlayerState>().coins[continent]);
+    world.get_mut::<CurrencyState>().coin_supply[continent] -= purse;
     let weeks = sim.context().services.database.config.margin_call_weeks;
     let mut covered = Vec::new();
     for _ in 0..=weeks + 1 {
@@ -613,7 +612,12 @@ fn income_lands_in_fund_units_and_every_dealing_account_is_saved() {
     world.get_mut::<PrivateBanks>().player_main_bank[nation as usize] = fund_holder(bank);
     world.get_mut::<VentureTable>().player_shares[v] = 20;
     world.get_mut::<ShareCapital>().venture_shares[v] = 200;
+    // New coins in the venture, booked as issued.
     world.get_mut::<VentureTable>().cash[v] += 200_000;
+    let Account::Player(home) = purse else {
+        unreachable!()
+    };
+    world.get_mut::<CurrencyState>().coin_supply[home as usize] += 200_000;
     let units = units_held(sim.world(), fund, purse);
     let ctx = sim.context_mut();
     let r = fes_sim::agents::asset_prices::Refs {

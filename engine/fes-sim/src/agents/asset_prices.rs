@@ -9,6 +9,7 @@ use super::land::LandState;
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
 use super::share_capital::{facility_debt, outside_cap, outstanding, ShareIssuer};
+use super::share_income::{with_income, Holding};
 use crate::agents::production::lines::find_nearest_market;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
@@ -295,7 +296,9 @@ pub(super) fn sell_shares_above(
 ) -> i64 {
     let node = world.get::<FacilityTable>().node[f];
     let payee = Account::Player(r.nodes.continent[node as usize]);
-    sell_shares_of(
+    let held = |world: &WorldState| world.get::<ShareTable>().held(f as i32, PLAYER_HOLDER);
+    let whole = held(world);
+    let raised = sell_shares_of(
         world,
         offers,
         r,
@@ -304,7 +307,19 @@ pub(super) fn sell_shares_above(
         (PLAYER_HOLDER, payee),
         count,
         minimum,
-    )
+    );
+    let sold = i64::from(whole - held(world));
+    let nation = r.banks.nation_of(r.nodes, node);
+    with_income(world, |s| {
+        s.closed(
+            Holding::Facility(f as i32),
+            sold,
+            i64::from(whole),
+            raised,
+            nation,
+        );
+    });
+    raised
 }
 
 /// Sells `holder`'s shares of facility `f` by the forced-sale path, `payee` taking the coins.
@@ -417,8 +432,20 @@ pub(super) fn sell_venture_shares_above(
         minimum,
     );
     let sold = (taken / price) as i32;
-    world.get_mut::<VentureTable>().player_shares[v] -= sold;
-    i64::from(sold) * price
+    let held = &mut world.get_mut::<VentureTable>().player_shares[v];
+    let whole = i64::from(*held);
+    *held -= sold;
+    let raised = i64::from(sold) * price;
+    with_income(world, |s| {
+        s.closed(
+            Holding::Venture(v as i32),
+            i64::from(sold),
+            whole,
+            raised,
+            nation,
+        );
+    });
+    raised
 }
 
 /// C# `ShareBook.List`: a group raises up to `amount` by selling its own shares to the nation's

@@ -20,6 +20,11 @@ pub struct Ring {
 }
 
 impl Ring {
+    /// The quarter the closing turn ends.
+    pub(crate) fn closing_quarter(turn: i32) -> i32 {
+        (turn + 1) / WEEKS_PER_QUARTER - 1
+    }
+
     pub(crate) fn push(&mut self, quarter: i32, value: i64) {
         if self.values.is_empty() {
             self.first_quarter = quarter;
@@ -91,7 +96,7 @@ impl ShareHistory {
                 shares: i64::from(capital.facility_shares[f]),
             })
             .collect();
-        let quarter = (ctx.turn() + 1) / WEEKS_PER_QUARTER - 1;
+        let quarter = Ring::closing_quarter(ctx.turn());
         self.observe(quarter, nodes.continent_count() as usize, &listed);
     }
 

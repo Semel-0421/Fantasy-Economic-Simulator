@@ -95,7 +95,7 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
   and the plan gives -1 to goods nobody in the scope made. In the matrix these two share one row. A good is matched by
   its exact graded id.
 
-## Task 7: H1 price and H6 demand moments
+## Task 7: H1 price and H6 demand moments (`254f8a3`)
 
 - Built: `series/moments.rs` (`step`, `product`, `ln` in Q32), `series/price_moments.rs`, `series/demand_moments.rs`;
   `StatsSeries::observe_week` runs in the weekly evidence step after the price evidence, the quarterly demand close in
@@ -114,3 +114,16 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
   from a steady week and checks the mean against 1.2 times that swing. For the lead: confirm the bound.
 - Not covered by a rule: the step of a first observation of a cell whose level has a period above 1 stores `d / n`
   cut toward zero to a raw Q32 step.
+
+## Task 8: H3, the accrual rate and the spread of the issuer
+
+- Built: `BondRate` in `credit_system.rs`; `series/rates.rs` (`RateHistory`), closed with the quarter
+  (label `stats/series/rates`); `Ring::closing_quarter` shared with the share series.
+- Tests: `-E 'test(/rates_tests|series|rollback|bond|systems_credit|credit_system|credibility_/) - test(fullscale)'`
+  -> `185 tests run: 185 passed, 1860 skipped`.
+- Scratch comparison: 53 / 54 match.
+- Shared file `credit_system.rs`: `BondRate` added; `weekly_accrual` stays as a one-line function over it, because
+  C1b's branch calls it from new places (`debt_service.rs`, `fiscal_service.rs`). `service_bond` is unchanged.
+  C1b changes `weekly_accrual`'s surroundings, so expect a small textual conflict there.
+- Reading of the plan: a ring has no gaps, so an issuer without a bond at a quarter end leaves the table and starts a
+  new ring when it borrows again.

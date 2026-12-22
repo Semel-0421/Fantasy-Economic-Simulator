@@ -10,11 +10,14 @@ pub mod labour;
 mod moments;
 pub mod period;
 pub mod price_moments;
+pub mod rates;
 pub mod shares;
 pub use period::{PeriodRows, PeriodSeries};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatsSeries {
+    /// H3: the rate every issuer's bonds accrue at.
+    pub rates: rates::RateHistory,
     /// H1: weekly log price changes of every market cell.
     pub prices: price_moments::PriceMoments,
     /// H6: sales and price of every good by scope.
@@ -45,6 +48,7 @@ impl StatsSeries {
                     && (0..goods).contains(&GoodId::from(good, QualityGrade::ALL[0]).0)
                     && row.valid()
             })
+            && self.rates.valid_for(world)
             && self.shares.valid_for(facilities, continents)
             && idle::valid_for(&self.idle, nodes)
     }
@@ -92,6 +96,9 @@ impl StatsSeries {
             series.shares.close_quarter(ctx);
         }
         ctx.world.probe().stop("stats/series/shares", mark);
+        let mark = ctx.world.probe().timer();
+        series.rates.close_quarter(ctx);
+        ctx.world.probe().stop("stats/series/rates", mark);
         let mark = ctx.world.probe().timer();
         if let Some(quarter) = ctx.world.stats_history.quarters.back() {
             let lambda = ctx.services.database.config.statistics_memory_quarter;

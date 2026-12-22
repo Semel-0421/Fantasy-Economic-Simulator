@@ -18,6 +18,8 @@ pub mod news_access;
 pub mod office;
 pub mod prices;
 pub mod production_accounts;
+#[cfg(test)]
+mod rates_tests;
 pub mod regional;
 pub mod series;
 #[cfg(test)]

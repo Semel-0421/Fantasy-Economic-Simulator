@@ -4,6 +4,7 @@ use crate::stats::aggregate::{QUARTER_HISTORY, YEAR_HISTORY};
 use crate::stats::series::demand_moments::{DemandBook, DemandMoments};
 use crate::stats::series::idle::{IdleLog, IdleTotals};
 use crate::stats::series::price_moments::PriceMoments;
+use crate::stats::series::rates::RateHistory;
 use crate::stats::series::shares::{Ring, ShareHistory, RING};
 use crate::stats::series::{PeriodRows, PeriodSeries, StatsSeries};
 
@@ -95,7 +96,9 @@ wire_struct!(DemandMoments {
     var_units: i64,
     weeks: u8,
 });
+wire_struct!(RateHistory { rate: BTreeMap<i32, Ring>, spread: BTreeMap<i32, Ring> });
 wire_struct!(StatsSeries {
+    rates: RateHistory,
     prices: PriceMoments,
     demand: DemandBook,
     idle: IdleLog,

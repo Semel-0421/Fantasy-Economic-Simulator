@@ -10,7 +10,7 @@
 
 **기술 스택:** Rust (`engine/fes-sim`, `engine/fes-data`), `i64` 정수 천분율, `stats/journal.rs` 의 분개장. 새 의존성은 없습니다.
 
-**명세:** `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` (규칙 A1부터 A10까지, 그리고 8절의 첫째 항목과 8a절, 8b절). 이 문서는 `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` 의 5.1절과 5.1a절을 개정합니다. 두 문서 모두 옆에 한국어 사본이 있습니다. 아래 "명세 수정이 필요한 곳" 절에는 개정안을 적힌 그대로는 만들 수 없는 곳을 적었습니다. **리드는 2026-12-22에 SC1부터 SC7까지와 SC9를 받아들였고, 그에 따라 개정안을 고칩니다. SC8은 사용자가 2026-12-23에 답했고(8a절, 왕실 내탕금), Task 7a와 7b는 그 답과, 채굴권과 주조권에 대한 사용자의 결정인 8b절에 따라 썼습니다. SC10은 받아들여졌습니다. SC11(리드의 판단, 패키지 C2의 일)은 이제 열린 질문 1에 달려 있습니다.**
+**명세:** `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` (규칙 A1부터 A10까지, 그리고 8절의 첫째 항목과 8a절, 8b절). 이 문서는 `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md` 의 5.1절과 5.1a절을 개정합니다. 두 문서 모두 옆에 한국어 사본이 있습니다. 아래 "명세 수정이 필요한 곳" 절에는 개정안을 적힌 그대로는 만들 수 없는 곳을 적었습니다. **리드는 2026-12-22에 SC1부터 SC7까지와 SC9를 받아들였고, 그에 따라 개정안을 고칩니다. SC8은 사용자가 2026-12-23에 답했고(8a절, 왕실 내탕금), Task 7a와 7b는 그 답과, 채굴권과 주조권에 대한 사용자의 결정인 8b절에 따라 썼습니다. SC10은 받아들여졌습니다. SC11(리드의 판단)은 패키지 C2의 일이며, 파는 쪽이 정한다는 사용자의 규칙(8b절)과 함께 읽습니다.**
 
 **이 계획을 쓰려고 읽은 코드:** 씨앗 창업까지 합쳐진 C1 브랜치, 곧 `origin/claude/plan4c-c1` 의 `a2f8606e`. 아래의 모든 `file:line` 은 그 트리 기준입니다. 경로가 따로 적혀 있지 않으면 `engine/fes-sim/src/` 아래입니다. 처음에는 `d1cba20e` 를 기준으로 썼고, 리뷰 2 뒤에 줄 번호를 `a2f8606e` 로 옮겼습니다. Task 0에서 합쳐진 트리로 다시 확인합니다.
 
@@ -18,7 +18,8 @@
 
 - **[User 12-22]** 국채는 기대 세수의 일부를 앞당겨 쓰는 것입니다. 국가는 재정 신용 규칙을 어길 수 없습니다. 국채 원리금 지급을 가장 먼저 합니다. 채무 불이행과 선언된 지급 유예는 없습니다. 국가가 직접 하는 사업과 조폐소는 왕실 자산입니다. 그 수입은 세금이 아니며 어떤 한도도 넓히지 않습니다. 왕실 돈과 세금 돈은 서로 다른 계정에 둡니다.
 - **[User 12-23]** 왕실은 국고 지갑 옆에 자기 금고를 가집니다. 조폐소의 이익과 국가가 직접 하는 사업의 수입이 거기에 들어갑니다. 금고는 궁정 비용을 치르고, 나머지는 쌓아 둡니다. 채굴권은 국가에, 주조권은 왕실에 속합니다(8b절). 금속은 국고 지갑이 사고, 보유하고, 팝니다.
-- **[User 12-13d]** 국가가 금속**과 세공품**을 팔아 받은 주화는 보통의 지갑 돈입니다. 꼬리표를 달지 않고, 금속이라는 이름의 비용 출처도 두지 않습니다. 이 주화는 지갑의 초과분에 들어 있으며, 일반 지출과 원리금 지급에 쓸 수 있습니다. 받은 금액은 통계로 보여 줍니다(4m `sale_proceeds`). 이 패키지는 여기서 아무것도 바꾸지 않습니다(열린 질문 1).
+- **[User 12-13d]** 국가가 금속**과 세공품**을 팔아 받은 주화는 보통의 지갑 돈입니다. 꼬리표를 달지 않고, 금속이라는 이름의 비용 출처도 두지 않습니다. 이 주화는 지갑의 초과분에 들어 있으며, 일반 지출과 원리금 지급에 쓸 수 있습니다. 받은 금액은 통계로 보여 줍니다(4m `sale_proceeds`). 국가만 팔던 때에 정한 것이며, 국가의 판매에 그대로 적용됩니다.
+- **[User 12-23]** 주화가 어디로 갈지는 파는 쪽이 정합니다(8b절). 판매 대금은 파는 쪽의 계정으로 갑니다. 국가의 금속과 세공품이면 국고 지갑으로, 왕실 금고로 산 왕실의 세공품이면 왕실 금고로 갑니다. 주화에 꼬리표를 달지 않습니다. 그래서 세공품의 보유분을 보유자별로, 왕실과 국가를 갈라서 둡니다. 이 패키지는 두 보유분을 갈라 두기만 하고(Task 7b) 판매는 만들지 않습니다. 왕실의 첫 판매는 C2에 있습니다.
 - 기준: C1 브랜치(Plan 4c의 Task 0부터 Task 2)가 `origin/claude/plan4a-impl` 에 합쳐진 뒤의 트리입니다. 이 계획을 쓸 때 C1은 네 번째 재작업(청구 열) 중이었습니다. 그래서 여기에 적은 모든 `file:line` 은 Task 0에서 합쳐진 트리를 기준으로 다시 확인합니다. 이 패키지는 C2보다 먼저 만듭니다. 게이트와 패키지는 `2026-12-14-plan4-execution.md` 가 정합니다. 이 계획은 패키지 하나, **C1b** 입니다.
 - 개정안 8절의 둘째 항목부터(왕족과 귀족의 대부, 발언권, 우선순위, 요청)는 여기서 만들지 않습니다. 8a절에서 왕가의 성격은 만들지 않습니다. 주간 교부가 그 자리를 대신합니다(리드의 제안).
 - 주화는 새로 생기지도 없어지지도 않습니다. 기금과 왕실 금고로 들어가거나 나오는 모든 이동은 분개장 이체입니다. 주화를 만드는 것은 조폐소뿐입니다(DEC-061).
@@ -87,9 +88,9 @@
 
 ## 명세 수정이 필요한 곳
 
-**리드, 2026-12-22:** SC1부터 SC7까지와 SC9는 제안대로 받아들였고, 리드가 그에 따라 개정안을 고칩니다. SC8은 사용자가 2026-12-23에 답했습니다. SC10은 리드가 2026-12-23에 받아들였습니다. SC11도 같은 날 리드의 판단으로 "그렇게 한다"는 답을 받았습니다. 패키지 C2의 일이며 여기서는 만들지 않습니다. 리뷰 3 뒤로는 열린 질문 1에 달려 있습니다. 제안 문구가 곧 Task들이 만드는 내용입니다.
+**리드, 2026-12-22:** SC1부터 SC7까지와 SC9는 제안대로 받아들였고, 리드가 그에 따라 개정안을 고칩니다. SC8은 사용자가 2026-12-23에 답했습니다. SC10은 리드가 2026-12-23에 받아들였습니다. SC11도 같은 날 리드의 판단으로 "그렇게 한다"는 답을 받았습니다. 패키지 C2의 일이며 여기서는 만들지 않습니다. SC12는 새로 더한 것이며 문구만의 문제입니다. 제안 문구가 곧 Task들이 만드는 내용입니다.
 
-- **SC1 (A2, 종류 목록).** 적힌 그대로의 목록에는 국가에 닿지 않는 `SurplusLevy` 와 `RouteFee` 가 들어 있고, 없는 관세 종류가 들어 있으며, `Fee` (플레이어의 면허와 로비, `commands/licenses.rs`)가 빠져 있고, `MiningRight` 가 빠져 있습니다. 또 법인세는 보관 계정을 거쳐 네 번의 이동으로 국고 지갑에 닿는데도 `CompanyTax` 에서 `CompanyTaxRefund` 를 뺀 것이라고만 적혀 있습니다. *제안:* "세금은 `Tax`, `ShipperToll` (통행료와 관세), `Fee` 와 `LobbyFee` (면허와 로비), `MiningRight`, `CompanyTax`, `CompanyTaxDistribution`, 그리고 법인세 보관 계정에서 오는 `Transfer` 로 국고 지갑에 들어오는 모든 주화입니다. 여기서 `CompanyTaxRefund` 로, 또는 법인세 보관 계정으로 가는 `Transfer` 로 국고 지갑에서 나가는 모든 주화를 뺍니다. 세금이 아닌 것: `Mint`, `Purchase` 와 `MetalPurchase` (금속과 보물 판매), `Dividend` (국영 기업, 우체국 은행), `Interest` (국립 은행의 대출). 이것들은 모두 왕실 수입입니다. 그리고 `BondIssue`, 또 되돌아오기만 하는 돈(`Repay`, `Seizure`, `CollateralSeizure`, 그 밖의 `Transfer`)도 세금이 아닙니다." *8b절 이후(2026-12-23):* 이 목록의 "왕실 수입"은 `Dividend`, `Interest`, 조폐소의 이익만 뜻합니다. 판 금속과 판 보물의 대금은 지갑 돈이고(**[User 12-13d]**) 세금이 아니므로 바뀌는 한도는 없습니다.
+- **SC1 (A2, 종류 목록).** 적힌 그대로의 목록에는 국가에 닿지 않는 `SurplusLevy` 와 `RouteFee` 가 들어 있고, 없는 관세 종류가 들어 있으며, `Fee` (플레이어의 면허와 로비, `commands/licenses.rs`)가 빠져 있고, `MiningRight` 가 빠져 있습니다. 또 법인세는 보관 계정을 거쳐 네 번의 이동으로 국고 지갑에 닿는데도 `CompanyTax` 에서 `CompanyTaxRefund` 를 뺀 것이라고만 적혀 있습니다. *제안:* "세금은 `Tax`, `ShipperToll` (통행료와 관세), `Fee` 와 `LobbyFee` (면허와 로비), `MiningRight`, `CompanyTax`, `CompanyTaxDistribution`, 그리고 법인세 보관 계정에서 오는 `Transfer` 로 국고 지갑에 들어오는 모든 주화입니다. 여기서 `CompanyTaxRefund` 로, 또는 법인세 보관 계정으로 가는 `Transfer` 로 국고 지갑에서 나가는 모든 주화를 뺍니다. 세금이 아닌 것: `Mint`, `Purchase` 와 `MetalPurchase` (금속과 보물 판매), `Dividend` (국영 기업, 우체국 은행), `Interest` (국립 은행의 대출). 이것들은 모두 왕실 수입입니다. 그리고 `BondIssue`, 또 되돌아오기만 하는 돈(`Repay`, `Seizure`, `CollateralSeizure`, 그 밖의 `Transfer`)도 세금이 아닙니다." *8b절 이후(2026-12-23):* 이 목록의 "왕실 수입"은 `Dividend`, `Interest`, 조폐소의 이익만 뜻합니다. 국가가 판 금속과 세공품의 대금은 지갑 돈이고(**[User 12-13d]**), 왕실이 판 세공품의 대금은 왕실 금고의 것입니다(8b절). 둘 다 세금이 아니므로 바뀌는 한도는 없습니다.
 - **SC2 (A4, "원천에서 뗀다").** 받는 순간에 나누려면 여섯 기장 함수와 병렬 작업의 지갑 칸에 갈고리를 달아야 합니다. *제안:* "한 주에 받은 세금에서 환급을 뺀 금액 가운데 `fiscal.pledge_permille` 만큼이, 그 주를 마감할 때, 다음 주의 어떤 지급보다 먼저 원리금 기금으로 들어갑니다." 그래서 담보 몫은 그 주의 지출이 끝난 뒤에 국고 지갑을 떠납니다. 지갑이 이미 그 주화를 썼다면, 치르지 못한 부분은 담보로 남아 있다가 뒤의 마감 때 지갑에서 가져갑니다(Task 6의 3단계). 그래서 한 주보다 더 늦을 수는 있어도 담보 몫을 잃지는 않습니다. 한 주의 순세금이 음수이면 뒤에 들어오는 세금에서 깎도록 이월합니다.
 - **SC3 (A3, A7, "다가오는 모든 해", "정점의 해").** 국채에는 날짜가 없습니다. 매주 이자와, 액면의 `credit.state_bond_weeks` (1040)분의 1을 치릅니다. 이 일정에서는 다가오는 52주가 언제나 원리금 지급이 가장 큰 해입니다. *A3에 더할 제안 문구:* "지금의 채권에서는 다가오는 52주를 그 해로 잡습니다. 규칙 자체는 어떤 일정에도 맞게 적혀 있습니다." 뒤의 해가 결코 더 크지 않다는 것은 테스트로 증명합니다(Task 1).
 - **SC4 (A6, 치르지 못한 금액).** 지금은 치르지 못한 원금을 기록하지 않습니다. 한 주 뒤에는 그 행이 다시 한 회분만 치르면 되고, 다 치른 것으로 칩니다. A6에는 그 금액이 필요합니다. *더할 제안 문구:* "기한이 왔는데 치르지 못한 원금은 보유분마다 기록해 두고(`overdue`), 다 치를 때까지 매주 전액을 치러야 합니다. 치르지 못한 이자에는 액면과 마찬가지로 그 채권의 이율로 이자가 붙습니다. 국가는 그 주의 원리금 지급 뒤에도 치르지 못한 이자나 밀린 원금이 남아 있는 바로 그 동안에만 연체 상태입니다." 그리고 "모든 세금 주화가 먼저, 통째로 거기에 간다"에 대해서는: "국가가 연체 상태인 동안에는 아무것도 지출하지 않습니다(지출과 대출의 모든 규칙에 국고 지갑이 빈 것으로 읽힙니다). 그리고 다음 주의 첫 행동인 그 주의 원리금 지급이 국가가 가진 것을 모두 가져갑니다. 국고 지갑을 거쳐 가기만 하는 남의 돈(법인세 보관분, 세금 환급, 압류 뒤 남은 돈)은 지출이 아닙니다."
@@ -99,7 +100,8 @@
 - **SC8 (8절, 첫째 항목).** 처음 적힌 그대로는 왕실 돈을 어떤 규칙으로 쓰는지가 없었습니다. **[User 12-23]** 이 개정안 8a절의 왕실 내탕금으로 답했습니다. Task 7a와 7b가 8a절을 만듭니다. 8a절이 요구한 확인("새 주화가 금속을 판 쪽을 거쳐 경제에 닿는지")의 답은 Task 7a 첫머리에 있습니다. 새 주화는 전부 국고 지갑으로 들어오며, 조폐소의 이익만 왕실 금고로 옮깁니다.
 - **SC9 (A4, 필요보다 많은 기금).** *더할 제안 문구:* "기금이 다음 52주에 치를 원리금보다 많이 가진 부분은 그 주를 마감할 때 국고 지갑으로 돌아갑니다. 부채가 없어지면 기금 전부가 돌아갑니다."
 - **SC10 (4m의 Y2와 W2a가 8a절과 부딪침; 2026-12-23에 받아들임).** 4m Y2(와 4b C5)는 "새 주화는 국가 지갑에 들어간다"고 하고, W2a는 비축 목표를 채운 국가가 "지갑의 주간 초과분"의 `treasure.crown_permille` 를 세공품에 쓴다고 합니다. *Y2 제안:* "새 주화는 조폐소의 이익을 뺀 만큼 국가 지갑에 들어가고, 그 이익은 왕실 금고에 들어갑니다. 조폐소의 손실은 지갑이 집니다." *W2a 제안:* "비축 목표를 채웠고 지갑이 목표액 아래가 아닌 국가는 매주 왕실 금고의 `treasure.crown_permille` 를 세공품에 씁니다." 지갑의 초과분을 그대로 기준으로 두면 궁정 지출이 왕실 자신의 수입이 아니라 세금을 따라가게 됩니다. 값 50은 바꾸지 않습니다.
-- **SC11 (4c X3a가 8b절과 부딪침; 2026-12-23에 리드의 판단으로 받아들임, 패키지 C2의 일이며 여기서는 만들지 않음).** X3a는 상한이 걸린 비축 금속으로 다음 긴급 비용을 다 대지 못할 때 왕실의 세공품을 내놓습니다. 국가가 빌리기 전에 먼저 팔게 하려는 규칙입니다. 리드가 처음 쓴 8b절에서는 그 주화가 왕실 금고로 가고, 금고는 지갑이 목표액에 모자란 금액에 연체금을 더한 만큼만 줍니다. 그래서 목표액을 채운 지갑은 그 비용에 쓸 돈을 받지 못하고, 비용을 위해 세공품을 팔았는데도 빌리게 됩니다. *X3a 제안:* "긴급 상황에서 왕실 금고는 그 주의 비용 가운데 지갑의 초과분이 대지 못하는 부분을, 국채를 팔기 전에 `CrownGrant` 로 줍니다." 이것은 그 주화가 왕실 금고로 간다는 데 기대는데, 지금의 **[User 12-13d]** 는 그것을 허락하지 않습니다(열린 질문 1). 답이 "아니요"이면 주화는 지갑의 초과분에 남고, X3a는 적힌 그대로 맞으며, SC11은 없어집니다. 이 패키지의 코드는 여기에 기대지 않습니다. 지금은 왕실의 보물을 내놓는 규칙이 없습니다(`treasure::offer` 는 가계와 귀족에 대해서만 부릅니다, `treasure.rs:271`).
+- **SC11 (4c X3a가 8b절과 부딪침; 2026-12-23에 리드의 판단으로 받아들임, 패키지 C2의 일이며 여기서는 만들지 않음).** X3a는 상한이 걸린 비축 금속으로 다음 긴급 비용을 다 대지 못할 때 왕실의 세공품을 내놓습니다. 국가가 빌리기 전에 먼저 팔게 하려는 규칙입니다. 8b절에서는 왕실의 세공품을 판 주화가 왕실 금고로 가고, 금고는 지갑이 목표액에 모자란 금액에 연체금을 더한 만큼만 줍니다. 그래서 목표액을 채운 지갑은 그 비용에 쓸 돈을 받지 못하고, 비용을 위해 세공품을 팔았는데도 빌리게 됩니다. *X3a 제안:* "긴급 상황에서 왕실 금고는 그 주의 비용 가운데 지갑의 초과분이 대지 못하는 부분을, 국채를 팔기 전에 `CrownGrant` 로 줍니다." 국가 자신의 금속과 세공품을 판 주화는 X3a가 말하는 대로 국고 지갑으로 가므로 교부가 필요 없습니다. 이 패키지의 코드는 여기에 기대지 않습니다. 지금은 왕실의 보물을 내놓는 규칙이 없습니다(`treasure::offer` 는 가계와 귀족에 대해서만 부릅니다, `treasure.rs:271`).
+- **SC12 (8a절이 8b절과 부딪침, 문구).** 8a절은 아직 "금속과 보물을 판 주화는 보통의 지갑 돈으로 남는다"고 하는데, 8b절은 왕실 자신의 세공품을 판 주화를 왕실 금고로 보냅니다. *8a절 제안:* "**국가가** 판 금속과 세공품의 주화는 보통의 지갑 돈으로 남습니다. 왕실이 파는 것은 8b절을 봅니다." 이 계획은 8b절에 따라 썼습니다.
 
 만들 것이 없어서 만들지 않는 것: A10의 가격("그 이율로 할인한 이자표와 액면"). 엔진에서 채권은 액면으로 사고팔며, 가격 시계열은 범위 밖입니다(개정안 5절).
 
@@ -118,6 +120,7 @@
 | A9 | `sell_state_bonds` 는 발행 여력 말고는 바뀌지 않습니다. |
 | A10 | 국가별 `FiscalView`, 매 해를 마감할 때 확정합니다. |
 | 8a절 | `Account::CrownPurse(n)`, 잔액 `Fiscal::crown[n]`. 들어오는 것: 조폐소의 이익, 국영 기업과 우체국 은행의 배당, 국립 은행 대출의 이자. 나가는 것: 궁정의 세공품(W2a)과 주간 교부 `TransferKind::CrownGrant`. 교부는 주를 마감할 때 `min(목표액까지 지갑에 모자란 금액 + 연체금, 금고)` 입니다. |
+| 8b절 | 국가마다 세공품의 보유분이 둘입니다. 궁정이 왕실 금고로 산 것은 `Treasure::crown` (`Holder::Crown`, 계정 `CrownPurse(n)`), 국가의 것은 새 `Treasure::state` (`Holder::State`, 계정 `BankReserve(n)`)입니다. 이 패키지에는 어느 쪽에서도 파는 규칙이 없습니다. |
 
 설정 키(모두 [Draft]), 새 `FiscalConfig` (`SimulationConfig::fiscal`) 안에 둡니다:
 
@@ -128,7 +131,7 @@
 
 둘 다 0..=1000 밖이면 거부합니다. `data/free/config.csv` 나 `data/fullscale/config.csv` 에는 적지 않습니다(`credibility.*` 키를 적지 않는 것과 같습니다). 그래서 데이터 해시는 움직이지 않습니다. 키가 아니라 상수인 것: `FIRST_ESTIMATE_WEEKS = 13`, `YEAR_WEEKS = 52`.
 
-저장: 새 섹션 `economy.fiscal` 버전 1; `agents.bonds` 버전 2 (`overdue`); 계정 태그 23 (`DebtFund`)과 24 (`CrownPurse`), 이체 종류 태그 47 (`CrownGrant`). 21과 22는 4c의 비축분을 위해 남겨 둡니다(`2026-12-14-plan4-execution.md:134`). `economy.credibility` 는 버전 1에 머뭅니다(열이 같고, `year_end_debt_ratio` 는 범위 0..=1000을 유지합니다). `agents.banks` 는 바뀌지 않습니다. `debt_hold` 는 저장하지 않습니다. `FORMAT_VERSION` (`fes-save/src/lib.rs:9`)과 `STATS_VERSION` (`stats/save.rs:35`)은 바꾸지 않습니다(`STATS_VERSION` 은 24 그대로). 계정과 종류의 태그는 통계 섹션에 기록되지만(`wire_enum!`, `stats/save.rs:900-921`), 새 태그는 더하기만 합니다. 옛 태그의 뜻도 바이트도 바뀌지 않으며, 이 패키지 이전의 저장은 `agents.bonds` 버전 2가 거부합니다.
+저장: 새 섹션 `economy.fiscal` 버전 1; `agents.bonds` 버전 2 (`overdue`); `economy.treasure` 버전 2 (`state`); 계정 태그 23 (`DebtFund`)과 24 (`CrownPurse`), 이체 종류 태그 47 (`CrownGrant`). 21과 22는 4c의 비축분을 위해 남겨 둡니다(`2026-12-14-plan4-execution.md:134`). `economy.credibility` 는 버전 1에 머뭅니다(열이 같고, `year_end_debt_ratio` 는 범위 0..=1000을 유지합니다). `agents.banks` 는 바뀌지 않습니다. `debt_hold` 는 저장하지 않습니다. `FORMAT_VERSION` (`fes-save/src/lib.rs:9`)과 `STATS_VERSION` (`stats/save.rs:35`)은 바꾸지 않습니다(`STATS_VERSION` 은 24 그대로). 계정과 종류의 태그는 통계 섹션에 기록되지만(`wire_enum!`, `stats/save.rs:900-921`), 새 태그는 더하기만 합니다. 옛 태그의 뜻도 바이트도 바뀌지 않으며, 이 패키지 이전의 저장은 `agents.bonds` 버전 2가 거부합니다.
 
 ## 파일 지도
 
@@ -145,6 +148,7 @@
 | `stats/account.rs`, `stats/journal.rs`, `stats/save.rs`, `stats/save/validation.rs`, `agents/intermediation/state.rs`, `agents/seeding.rs`, `agents/ledger.rs`, `agents/finance_system.rs`, `stats/write_guard_tests.rs` | 두 계정 종류 |
 | `economy/fiscal_year.rs`, `pipeline.rs` | `finish:stats` 앞의 주 마감; 연말 스냅샷의 새 비율 |
 | `economy/coinage_system.rs`, `agents/production/upkeep.rs`, `agents/private_banks/shares.rs`, `agents/private_banks/lender.rs`, `economy/treasure_demand.rs`, `stats/cash_tables.rs` | 왕실 수입을 왕실 금고에 넣고 교부의 종류를 둡니다(Task 7a). 궁정의 세공품 값을 거기서 치릅니다(Task 7b) |
+| `economy/treasure.rs`, `economy/metal_flows.rs`, `views/metals.rs`, `stats/office/metal_year.rs`, `examples/metals_report.rs` | 왕실의 보유분 옆에 두는 국가의 세공품 보유분(Task 7b) |
 | `views/fiscal.rs` (신규), `views.rs`, `views/publications.rs` | `FiscalView` (엔진만. 웹 타입과 샘플은 패키지 C4에서 4c의 다른 뷰와 함께 만듭니다) |
 | `engine/fes-sim/tests/fiscal_math.rs`, `fiscal_state.rs`, `fiscal_service.rs`, `fiscal_views.rs`, `tests/common/fiscal.rs` (신규), `tests/main.rs`, `tests/money_long.rs` | Task마다 이름을 적은 테스트 |
 | `engine/fes-sim/examples/coinage_report.rs` | `state_debt_limit` 대신 새 비율을 읽습니다 |
@@ -155,7 +159,7 @@
 
 **목표:** 올바른 트리에서 시작하고, 설계가 기대고 있는 네 가지 사실을 확인합니다.
 
-- [ ] **Step 1:** 합쳐진 트리에서 브랜치를 만듭니다: C1이 합쳐진 뒤의 `origin/claude/plan4a-impl` 입니다. 그 커밋을 보고서에 적습니다. 이 계획의 줄 번호는 `a2f8606e` 기준입니다. 코드를 쓰기 전에 이 Task를 합쳐진 트리에 대고 다시 읽습니다. 개정안은 C1 트리에 없습니다. 합쳐진 트리에 `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` 가 없으면, `origin/claude/stats-formulas-design` 에서 그 파일을 고친 마지막 커밋으로 읽고(`git log -1 origin/claude/stats-formulas-design -- <파일>`. 이 글을 쓸 때는 `0c395212` 이며, 리드가 개정안을 한 번 더 고칩니다), 그 커밋도 적습니다.
+- [ ] **Step 1:** 합쳐진 트리에서 브랜치를 만듭니다: C1이 합쳐진 뒤의 `origin/claude/plan4a-impl` 입니다. 그 커밋을 보고서에 적습니다. 이 계획의 줄 번호는 `a2f8606e` 기준입니다. 코드를 쓰기 전에 이 Task를 합쳐진 트리에 대고 다시 읽습니다. 개정안은 C1 트리에 없습니다. 합쳐진 트리에 `Docs/superpowers/specs/2026-12-22-state-bond-tax-anticipation-design.md` 가 없으면, `origin/claude/stats-formulas-design` 에서 그 파일을 고친 마지막 커밋으로 읽고(`git log -1 origin/claude/stats-formulas-design -- <파일>`. 이 글을 쓸 때는 `b799dd46` 입니다), 그 커밋도 적습니다.
 - [ ] **Step 2:** 다음을 확인하고, 파일과 줄을 보고서에 적습니다. (a) `finish:operating_arrears` 뒤, `finish:stats` (`pipeline.rs:327`) 앞에는 분개장에 그 턴의 모든 `Record` 가 아직 남아 있습니다. `close_week` 가 들어갈 자리입니다. 분기 말(`turn % 13 == 12`)에는 `finish:stats` 가 분개장을 보관소로 옮기고 비웁니다(`stats/aggregate.rs:1093-1112`, `stats/save/journal_archive.rs:326`). 그리고 `finish:stats` 부터 뒤에 도는 것(`finish:dispatch`, `finish:news`, `finish:utilisation_quarter`, 스냅샷, `sync_group_claims`, `turn_opening::reset`)은 국고 지갑의 주화를 옮기지 않습니다. (b) `SimPhase::Environment` 의 첫 시스템 앞에서 국고 지갑이 치르는 것은 다음뿐입니다: 국채를 판 돈을 임금으로 넘기는 것(`BuyBond::apply`, `commands/bonds.rs:153-162`), 압류한 배를 팔고 남은 돈(`commands/licenses.rs:331`), 플레이어가 국립 은행에서 받는 정책 대출(`commands/bank.rs:275`, `state_excess` 로 막힙니다), 각본의 이자 지급(`scenario/script.rs:561`, `spendable` 로 막힙니다), 플레이어가 산 국가 소유 물건에 붙는 시장 요금(`MarketCommission`, `StorageFee`. `turn_opening::start_systems` 가 열려 있는 구매를 정산합니다. `agents/receipts/window.rs:97`, `economy/settlement/charges.rs:104-125`). 이 요금은 바로 그 판매의 대금에서 뗍니다. `Environment` 보다 먼저 도는 시스템은 `SimPhase::Commands` (`commands/mod.rs:157`, `agents/travel.rs:25`)와 `SimPhase::Lod` (`agents/lod_system.rs:89`)의 것이고, 여기 적은 명령 말고는 어느 것도 국고 지갑에서 지급하지 않습니다. `begin_turn` 은 모든 시스템보다 먼저 돕니다. (c) 위에 적은 모든 기장 함수가 국고 지갑에 돈이 들어올 때 `Record` 를 씁니다. (d) 이 계획의 모든 `file:line` 을 합쳐진 트리에 대고 확인합니다. 자리가 옮겨졌거나 코드가 바뀐 것은 새 위치와 함께 모두 적습니다. `agents/banks.rs`, `agents/credit_system.rs`, `economy/credibility.rs`, `economy/fiscal_year.rs`, `tests/common/credibility.rs` 의 변경이 여기 Task가 딛고 서는 부분을 건드리면, 그 Task를 시작하기 전에 플래너에게 알립니다.
 - [ ] **Step 3:** (a)나 (c)가 맞지 않거나, (b)에서 목록에 없는 지급이 나오면 멈추고 플래너에게 보고합니다. Task 3, 5b, 5c, 6, 7a, 7b가 거기에 기대고 있습니다.
 
@@ -799,7 +803,7 @@ pub fn state_excess(world, nodes, banks, config, nation) -> i64;       // held(n
 
 **목표:** 조폐소의 이익과 왕실 자산의 수입이 왕실 자신의 금고에 들어갑니다. 금고는 목표액 아래로 내려간 국고 지갑을 기록된 교부로 채우고, 나머지는 가지고 있습니다. 궁정이 사는 것은 Task 7b가 더합니다.
 
-명세: 8절 첫째 항목, 8a절과 8b절 **[User 12-23]**; SC8. **리드의 판단이며, 틀렸으면 사용자가 고칩니다:** 교부의 규칙(성격의 규칙이 생길 때까지 씁니다), 거기에 더하는 연체금, 그리고 Task 7b의 궁정 예산. 두 Task에서 답을 기다리는 것은 없습니다. 보물을 판 주화는 지갑 돈으로 남습니다(열린 질문 1).
+명세: 8절 첫째 항목, 8a절과 8b절 **[User 12-23]**; SC8. **리드의 판단이며, 틀렸으면 사용자가 고칩니다:** 교부의 규칙(성격의 규칙이 생길 때까지 씁니다), 거기에 더하는 연체금, 그리고 Task 7b의 궁정 예산. 두 Task에서 답을 기다리는 것은 없습니다. 두 Task 어디에서도 세공품을 팔지 않습니다.
 
 **지금의 모습(Task 7a와 7b에 함께 해당):**
 
@@ -883,20 +887,35 @@ pub(crate) fn grant_from_purse(ctx: &mut SimContext, nation: i32) -> i64;
 - [ ] **Step 4:** Step 1의 테스트와 `-E 'test(/^(coinage\w*|private_banks\w*|bank_commands|consignment_bills|coin_conservation)::/) | test(/identity_tests/)'` 를 돌립니다. 기대 결과: 통과합니다.
 - [ ] **Step 5:** 104턴 실행에서 1년과 2년 끝에 각 국가의 금고와 지갑이 경로의 얼마인지를 참고 정보로 보고합니다. 이 값에 단언을 걸지 않습니다. 커밋합니다.
 
-### Task 7b: 궁정이 사는 것
+### Task 7b: 궁정이 사는 것과 그 주인
 
-**목표:** 궁정의 세공품 값은 왕실 금고에서 치릅니다. 국가가 금속과 세공품을 팔아 받은 것은 지금처럼 보통의 지갑 돈으로 남습니다(**[User 12-13d]**). 파는 쪽은 아무것도 바뀌지 않습니다.
+**목표:** 궁정의 세공품 값은 왕실 금고에서 치릅니다. 산 것은 국가의 보유분과 갈라진 왕실의 보유분에 들어갑니다. 그래서 C2가 저장 형식을 바꾸지 않고 저마다 자기 계정으로 팔 수 있습니다(**[User 12-23]**, 8b절). 여기서 판매는 만들지 않습니다.
 
 명세: 8a절과 8b절; SC10. 지금의 모습은 Task 7a 첫머리에 있습니다.
 
 **파일:**
-- 수정: `economy/treasure_demand.rs` (`crown_purchases`, `buy`)
-- 테스트: `tests/fiscal_service.rs`
+- 수정: `economy/treasure_demand.rs` (`crown_purchases`, `buy`), `economy/treasure.rs` (`Holder` `:23-27`, `Treasure` `:30-51`, `new` `:82`, `row`, `change`, `keep`, `location`, `offer`, `cells`, 섹션 `:275-318`), `economy/metal_flows.rs` (`:68`), `views/metals.rs` (`:64`, `:176-210`), `stats/office/metal_year.rs` (`:99`), `examples/metals_report.rs` (`:612`), `tests/common/metals.rs` (`:18-25`)
+- 테스트: `tests/fiscal_service.rs`, `tests/metals_treasure.rs`
 
 **인터페이스:**
-- 사용: `Fiscal::crown`, `crown_spent` (Task 2); `raw_state_excess` (Task 5b); `BankState::held` (Task 5c). 새 함수는 없습니다.
+- 사용: `Fiscal::crown`, `crown_spent` (Task 2); `raw_state_excess` (Task 5b); `BankState::held` (Task 5c).
+- 제공:
 
-규칙. `crown_purchases` 는 두 조건(중단되지 않음, 비축 목표를 채움)을 그대로 두고 둘을 더합니다. `!held(n)` 과 `raw_state_excess >= 0`, 곧 국가가 먼저입니다. 주중에 다시 채워진 지갑은 연체금이 남아 있어도 목표액 위일 수 있습니다. 그때 금고는 교부할 주화를 남겨 둡니다. 예산 = `permille_of(crown[n], treasure.crown_permille)` (SC10). `buy` 에서 매물은 그 국가의 매물을 소유한 **국고 지갑** 계정으로 조회합니다. 그래서 왕실은 자기 국가가 내놓은 것을 사지 않습니다. `GoodsRecord` 의 지급 계정은 `CrownPurse(n)` 입니다. 세공품은 지금처럼 왕실의 보유분에 들어갑니다. 치른 만큼 `crown_spent[n]` 이 늘어납니다.
+```rust
+// economy/treasure.rs
+pub enum Holder { Households(i32), Noble(i32), Crown(i32), State(i32) }   // Crown: 왕실 금고로 산 것; State: 국가 자신의 것
+pub struct Treasure { /* 지금과 같음 */ pub state: Vec<i64> }                // 국가 × 품목, `crown` 옆; 섹션 버전 2
+```
+
+**두 보유분.** 지금은 국가의 보유자가 `Holder::Crown` 하나뿐이고, 이것이 국고 지갑을 대신합니다. 보유분은 `Treasure::crown` 이고, `location` 은 `BankReserve(n)` 을 줍니다(`treasure.rs:164`).
+
+- `Holder::State` 가 지금 `Holder::Crown` 이 계정 `BankReserve(n)` 으로 하는 일을 모두 넘겨받습니다. `offer`, `take_back`, `wealth`, 세공품만 가진다는 것, 진열대의 가공하지 않은 금속은 비축 금속이라는 것입니다. 보유분은 새 열입니다.
+- `Holder::Crown` 은 열 `crown` 을 그대로 쓰고, `location` 은 같은 시장에서 `CrownPurse(n)` 을 줍니다. C2 전까지 `offer` 는 이 보유자에게 0을 돌려줍니다. `is_sovereign` (`markets/lots/sovereign.rs:16`)과 매물의 소유자 코드(`markets/lots.rs:210-240`)가 아직 `CrownPurse` 의 매물을 모르기 때문입니다. `State` 와 마찬가지로 세공품만 가집니다.
+- `state` 는 `crown` 처럼 0에서 시작합니다. 이 패키지에는 이것을 채우는 규칙이 없습니다. 이 Task부터 국가가 사는 세공품은 모두 왕실 금고가 치르기 때문입니다. 이 규칙 전에 지갑으로 산 세공품은 옛 저장에만 있을 수 있는데, 옛 저장은 거부합니다.
+- **저장.** `economy.treasure` 는 버전 2이고, `state` 는 `crown` 다음에 씁니다. 버전 1은 거부합니다. 두 열 모두 음수와 가공하지 않은 금속을 거부합니다.
+- 보유분을 더하는 모든 곳에 `state` 를 넣습니다. `metal_flows.rs:68`, `views/metals.rs:176` (`holder_kind` 3 = 국가, 2는 그대로 왕실. 진열대에 있는 국가의 안 팔린 세공품은 3에 셉니다), 그리고 연간 금속 수치의 범위 `holder_kind < 3` (`metal_year.rs:99`)은 `< 4` 가 됩니다.
+
+**구매.** `crown_purchases` 는 두 조건(중단되지 않음, 비축 목표를 채움)을 그대로 두고 둘을 더합니다. `!held(n)` 과 `raw_state_excess >= 0`, 곧 국가가 먼저입니다. 주중에 다시 채워진 지갑은 연체금이 남아 있어도 목표액 위일 수 있습니다. 그때 금고는 교부할 주화를 남겨 둡니다. 예산 = `permille_of(crown[n], treasure.crown_permille)` (SC10). `buy` 에서 매물은 그 국가의 매물을 소유한 **국고 지갑** 계정(`Holder::State(n)` 의 `location`)으로 조회합니다. 그래서 왕실은 자기 국가가 내놓은 것을 사지 않습니다. `GoodsRecord` 의 지급 계정은 `CrownPurse(n)` 입니다. 세공품은 `keep(Holder::Crown(n))` 으로 `Treasure::crown` 에 들어갑니다. 치른 만큼 `crown_spent[n]` 이 늘어납니다.
 
 - [ ] **Step 1: 실패하는 테스트를 씁니다**
 
@@ -904,6 +923,14 @@ pub(crate) fn grant_from_purse(ctx: &mut SimContext, nation: i32) -> i64;
 #[test] fn the_court_is_paid_from_the_purse() {
     // 비축 목표를 채움, 금고 2_000, 귀족의 세공품 하나가 100: 주는 쪽이 CrownPurse(n) 인 Purchase, 지갑 그대로, crown_spent == 100;
     // 같은 진열대에 있는 자기 국가의 세공품은 사지 않습니다; 지갑이 목표액보다 주화 하나라도 모자라면 아무것도 사지 않습니다
+}
+#[test] fn a_court_purchase_lands_in_the_crowns_stock() {
+    // keep 으로 State(n) 에 접시 3, Crown(n) 에는 없음; 궁정이 귀족의 접시 하나를 왕실 금고로 삽니다: 그 품목과 국가의 Treasure::crown 이 1 오르고,
+    // Treasure::state 는 3 그대로이며, 다른 행은 바뀌지 않습니다; fine_outside_coins 는 앞뒤가 같습니다.
+}
+#[test] fn the_two_stocks_are_saved_apart() {   // tests/metals_treasure.rs
+    // State(0) 에 접시 3, Crown(0) 에 5: 저장하고 불러온 뒤 두 수치와 금속 뷰 (종류 3: 3단위, 종류 2: 5단위)가 같습니다.
+    // 거부되는 것: 버전 1의 섹션, `state` 의 음수 단위, `state` 에 든 가공하지 않은 argen.
 }
 #[test] fn the_court_buys_nothing_while_the_nation_is_behind() {
     // 원리금 지급 뒤 arrears > 0, 같은 주에 pay_tax 로 지갑이 목표액 위로 올라감 (raw_state_excess >= 0 을 단언), 비축 목표를 채움,
@@ -998,7 +1025,9 @@ pub fn fiscal(ctx: &SimContext) -> FiscalView;
 | `tests/private_banks_wallet.rs:65` `state_spending_cannot_touch_custody` | 임금을 주는 쪽의 목록 | 기금과 왕실 금고가 보관 계정과 함께 금지된 쪽에 들어갑니다: 어떤 `Wage` 레코드도 둘 가운데 하나를 주는 쪽으로 갖지 않습니다 | 5b |
 | `tests/coinage_mint.rs:120` `new_coins_land_in_the_minting_nations_wallet` | 조폐소의 이익은 이제 받는 쪽이 `CrownPurse` 입니다 | 국가별로: `BankReserve` 로 간 `Mint` + `CrownPurse` 로 간 `Mint` == `m.coins`, 그리고 `CrownPurse` 로 간 몫 == `max(mint_gain, 0)`; 다른 받는 쪽은 없습니다 | 7a |
 | `tests/private_banks_ownership.rs:373` `treasury_dividend_goes_to_the_wallet`; 빌려주는 쪽이 국립 은행일 때의 `tests/bank_commands.rs:334`, `tests/consignment_bills.rs:215`, `:298` | 받는 쪽이 이제 `CrownPurse` 입니다 | 배당 테스트는 국고 지갑 대신 왕실 금고를 읽고, 정확한 금액은 그대로이며, 지갑이 움직이지 않았음을 단언합니다. 나머지는 `Interest` 부분의 받는 쪽만, 국립 은행일 때만 바뀝니다 | 7a |
-| `tests/metals_pieces.rs:124` `noble_and_crown_buy_each_others_pieces_only_once`, `:157` `crown_buys_pieces_only_at_its_bullion_target` | 왕실의 지급 계정이 왕실 금고이고, 예산이 금고의 일부입니다 | 준비 단계에서 분개장 이체로 금고에 주화 2,000을 넣습니다(예산은 전과 같이 100). 정확한 금액은 그대로이며, 왕실이 치르는 곳에서는 금고를 읽습니다. 왕실이 세공품을 파는 곳에서는 주화가 지갑 돈으로 남으므로, 테스트는 전과 같이 국고 지갑을 읽습니다 | 7b |
+| `tests/metals_pieces.rs:124` `noble_and_crown_buy_each_others_pieces_only_once`, `:157` `crown_buys_pieces_only_at_its_bullion_target` | 왕실의 지급 계정이 왕실 금고이고, 예산이 금고의 일부입니다 | 준비 단계에서 분개장 이체로 금고에 주화 2,000을 넣습니다(예산은 전과 같이 100). 정확한 금액은 그대로이며, 왕실이 치르는 곳에서는 금고를 읽습니다. 테스트가 `BankReserve(n)` 으로 내놓는 매물은 국가의 것이므로 그 주화는 그대로 국고 지갑에 들어가고, 테스트는 전과 같이 지갑을 읽습니다. 산 세공품은 그대로 `Treasure::crown` 에서 읽습니다 | 7b |
+| `tests/metals_treasure.rs:75` `crown_treasure_excludes_bullion` | 계정 `BankReserve(n)` 은 이제 `Holder::State` 의 것입니다 | `Holder::State` 를 씁니다. 수치는 모두 그대로입니다. 한 줄을 더합니다: `offer(Holder::Crown(n), ..) == 0` 이고 왕실의 보유분은 움직이지 않습니다 | 7b |
+| `tests/metals_treasure.rs:350`, `tests/metals_flows.rs:73`, `:106` (`Holder::Crown(0)` 에 둔 접시 30) | 없음: 열 `crown` 은 그대로입니다 | 바꾸지 않음. `tests/common/metals.rs:18` 이 `state` 도 읽습니다 | 7b |
 | `tests/coinage_mint.rs:303-307`, `tests/coinage_policy.rs:106` | 없음: 보충은 지갑을 읽고, 금속 값은 그대로 지갑이 치릅니다 | 바꾸지 않음 | - |
 | `tests/private_banks_founding.rs` 2년 실행(`issued_to_funds > 0`, `:182`) | 국가의 발행이 14주차에 시작합니다 | 돌려 봅니다. 실패하면 준비 단계에서 첫 줄처럼 `E` 를 줍니다. 단언은 바꾸지 않습니다 | 4 |
 | `tests/coin_conservation.rs`, `tests/credibility_properties.rs:61`, `tests/money_long.rs`, `tests/private_banks_long.rs` | 두 계정이 모든 합계에 들어가야 합니다 | Task 2가 두 계정을 `Account::balances`, `seeding.rs`, `ledger.rs` 에 넣습니다. 테스트는 바뀌지 않습니다 | 2 |
@@ -1020,11 +1049,11 @@ pub fn fiscal(ctx: &SimContext) -> FiscalView;
 
 - **SC8(사용자).** 8a절의 왕실 내탕금입니다. 금고는 새 주화 전부가 아니라 조폐소의 이익을 받습니다. Task 5b에서 원리금 지급의 출처가 아닙니다. 궁정의 세공품 값을 치르고, 모자란 국고 지갑을 채웁니다.
 - **채굴과 주조(사용자).** 8b절입니다. 채굴권은 국가의 것입니다(`MiningRight` 는 세금으로 남고, 국고 지갑이 금속을 선매하고 보유하고 팔며, 4m P1과 4c X3a는 그대로입니다). 주조권은 왕실의 것입니다(조폐소의 이익만).
-- **판 보물(리드의 판단, 리뷰 3 뒤에 거둬들임).** 그 주화를 왕실 금고로 돌려준다는 것은 **[User 12-13d]** 와 어긋나므로 이 패키지에서 뺐습니다. 주화는 국고 지갑에 남으며, 질문은 사용자에게 가 있습니다(열린 질문 1).
+- **판 보물(사용자).** 파는 쪽이 정합니다. 왕실의 세공품을 판 주화는 왕실 금고로, 국가의 금속과 세공품을 판 주화는 국고 지갑으로 가며, 주화에 꼬리표를 달지 않습니다(8b절). 리드의 이전 판단을 대신합니다. 이 패키지는 두 보유분을 갈라 둡니다(Task 7b). 판매는 C2의 일입니다.
 - **연체 상태인 국가(리드의 판단).** 교부는 목표액까지 모자란 금액에 연체금을 더한 만큼입니다. Task 7a의 규칙 4입니다.
 - **궁정의 예산(리드의 판단).** 금고의 일부입니다. 지갑이 목표액 아래인 동안 궁정은 아무것도 사지 않습니다. Task 7b, SC10입니다.
 
-- **긴급 비용을 위해 판 보물(리드의 판단, SC11).** 왕실 금고는 그 주의 긴급 비용 가운데 지갑의 초과분이 대지 못하는 부분을, 국채를 팔기 전에 줍니다. 열린 질문 1의 답이 "예"일 때만 해당하며, 그때 이 패키지가 아니라 패키지 C2가 만듭니다.
+- **긴급 비용을 위해 판 보물(리드의 판단, SC11).** 왕실 금고는 그 주의 긴급 비용 가운데 지갑의 초과분이 대지 못하는 부분을, 국채를 팔기 전에 줍니다. 이 패키지가 아니라 패키지 C2가 만듭니다.
 
 ## 리뷰 1에 대한 답
 
@@ -1068,7 +1097,7 @@ pub fn fiscal(ctx: &SimContext) -> FiscalView;
 
 | 항목 | 이제 계획이 말하는 것 |
 |---|---|
-| B1 | 세공품을 판 주화는 보통의 지갑 돈으로 남습니다. 왕실 금고로 돌려주는 것은 뺐습니다. 꼬리표도 없고, 파는 쪽이나 부르는 곳도 바뀌지 않습니다. 질문은 사용자에게 가 있습니다. Global Constraints, Task 7b, SC11 |
+| B1 | 꼬리표와 반환을 뺐습니다. 파는 쪽이나 부르는 곳은 바뀌지 않습니다. 그 뒤 사용자가 파는 쪽의 계정이 받는다고 정했으므로(8b절), Task 7b가 왕실의 세공품과 국가의 세공품을 갈라 둡니다. Global Constraints, Task 7b, SC11 |
 | S1 | `FiscalYear` 와 그 저장 형식이 Task 2에 있습니다 |
 | S2 | `STATS_VERSION` 은 24로 두며, 이유를 적었습니다. "이 계획의 결정" 절 |
 | S3 | 단언은 그 국가가 판 곳에만 있고, 상한 위에 있는 국가의 테스트를 더했습니다. Task 4 |
@@ -1095,6 +1124,8 @@ pub fn fiscal(ctx: &SimContext) -> FiscalView;
 
 - **상인의 도로 통행료(통계 계획).** 통계 계획은 지금 `Tax` 로 기록하는 상인의 도로 통행료(`agents/merchants/flow_requests.rs:453`, `agents/merchants/job_trip.rs:179`)를 별도의 종류로 나눌 수 있습니다. 그러면 A2의 목록에 새 종류가 들어가야 합니다. `receipt_class` 는 그것을 `Tax` 로 분류하고, `every_kind_has_a_decided_class` 의 집합에도 더합니다. 그러지 않으면 세금 수입이 통행료만큼 줄고, 담보 몫과 발행 여력도 함께 줄어듭니다. `receipt_class` 는 `_` 갈래 없이 모든 종류를 `match` 에 이름으로 적으므로, 새 종류는 분류하기 전에는 컴파일되지 않습니다. 두 계획 모두 태그를 하나 더합니다. 나중에 들어가는 쪽이 46 다음의 비어 있는 태그를 쓰고, 다른 쪽의 47을 다시 쓰지 않습니다.
 
+- **세공품과 금속의 판매(패키지 C2).** 왕실은 자기 보유분(`Holder::Crown`)에서 팔고, 사는 쪽은 `CrownPurse(n)` 에 치릅니다. 국가는 자기 금속과 자기 세공품(`Holder::State`)을 팔고, 사는 쪽은 국고 지갑에 치릅니다. C2가 `CrownPurse` 의 매물을 더합니다. `is_sovereign`, `markets/lots.rs:210-240` 의 새 소유자 코드(더하기만 하므로 이 패키지가 저장하는 것은 바뀌지 않습니다), 국가나 귀족 같은 판매자에게 치르는 모든 곳의 `CrownPurse` 갈래, `Holder::Crown` 의 `offer` 입니다. 이 판매의 주화는 세금이 아니며 `crown_received` 에 셉니다. X3a와 SC11은 이 규칙과 함께 읽습니다. 국가가 긴급 비용을 위해 판 것은 지갑의 초과분에 들어 있고, 왕실이 판 것은 왕실 금고의 `CrownGrant` 로만 그 비용에 닿습니다. 국가의 보유분은 비어서 시작하고 여기서 채우는 것이 없으므로, 긴급 상황에서 내놓을 수 있는 세공품은 왕실의 것입니다.
+
 ## 리드에게 묻는 열린 질문
 
-1. **사용자에게 가 있는 질문: 궁정의 보물을 판 주화가 왕실 금고로 돌아가도 됩니까?** 궁정의 세공품 값은 왕실 금고가 치르지만(Task 7b), **[User 12-13d]** 는 세공품을 판 주화를 보통의 지갑 돈으로 정했습니다. 이 패키지는 12-13d를 따르며 답을 기다리는 것이 없습니다. 지금은 왕실의 세공품을 내놓는 규칙이 없습니다(`treasure.rs:271`). 답이 "예"이면, 왕실이 처음으로 세공품을 파는 패키지 C2가 SC11과 함께 이 반환을 만듭니다. "아니요"이면 SC11은 없어집니다.
+없습니다. 보물에 대한 질문은 사용자가 2026-12-23에 답했습니다. 파는 쪽이 정합니다(8b절).

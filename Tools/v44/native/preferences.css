@@ -19,7 +19,7 @@
 #desk .storyCards article {padding-block:12px}
 #desk .storyCards article p {font-size:22px}
 #desk .storyDesk .storyPages {overflow:hidden}
-#desk dialog.extras {height:auto;min-height:0;max-height:84vh;width:760px;max-width:94vw}
+#desk dialog.extras {height:fit-content;min-height:0;max-height:84vh;width:760px;max-width:94vw}
 #desk .extras label {display:flex;align-items:center;justify-content:space-between;margin:14px 0;gap:22px}
 #desk .extras label :is(select,input) {font:22px pixel;accent-color:#155950;min-height:30px}
 #desk .extras label input {width:240px;margin-left:auto}

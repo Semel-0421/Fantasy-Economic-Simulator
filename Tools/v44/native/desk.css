@@ -37,7 +37,7 @@
 #desk hr {margin:26px 0;border:1px solid #b67c4f}
 #desk dl {display:grid;grid-template-columns:1fr 1fr;margin:0 0 16px;line-height:1.45}
 #desk dd {margin:0;text-align:right}
-#desk dialog.paper {width:610px;height:auto;max-height:96vh;color:#452435;font:22px pixel;overflow:auto}
+#desk dialog.paper {width:610px;height:fit-content;max-height:96vh;color:#452435;font:22px pixel;overflow:auto}
 #desk dialog::backdrop {background:#1b0b1ac4}
 #desk .bookDesk {grid-column:1/-1;min-height:0;overflow:auto}
 #desk table {border-collapse:collapse;width:100%;text-align:right}

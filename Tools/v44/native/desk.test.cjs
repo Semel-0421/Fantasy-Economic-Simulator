@@ -282,6 +282,12 @@ async function test(){
     await page.fill('#quantity','2')
     await checkLayout()
     await page.click('#previewBusiness')
+    await page.waitForSelector('dialog.paper')
+    const slack = await page.evaluate(()=>{
+      const box=document.querySelector('dialog.paper'), last=box.lastElementChild.getBoundingClientRect()
+      return box.getBoundingClientRect().bottom-last.bottom
+    })
+    assert(slack<80,'A short dialog stretches past its content: '+slack)
     assert.deepEqual(await page.evaluate(()=>window.draft),{kind:'MoveCargo',facility:5,good:2,quantity:'2',to_warehouse:false})
     await checkLayout()
     await page.keyboard.press('Escape')

@@ -30,21 +30,9 @@ impl ProductionJob<'_> {
             .collect()
     }
 
-    /// What `times` such seeds cost in coins and road charges, or `None` when the reach of a
-    /// line does not hold them: `spend_in_reach`, the week's own test.
-    pub(crate) fn seed_cost(&self, f: usize, times: i64) -> Option<i64> {
-        let mut cost = 0;
-        for (k, need) in self.seed_needs(f) {
-            if need > 0 {
-                cost += self.spend_in_reach(f, k, need * times)?.total();
-            }
-        }
-        Some(cost)
-    }
-
     /// Buys facility `f`'s seed into its store as `use_input` buys a line: its own lots first,
     /// then the sellers in reach, nearest market first, paying each seller and the road. Returns
-    /// the coins spent; the caller has checked `seed_cost`.
+    /// the coins spent; the caller has checked `seed::seed_cost` and the facility's cash.
     pub(crate) fn buy_seed(
         &mut self,
         f: usize,

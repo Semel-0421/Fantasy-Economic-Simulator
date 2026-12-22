@@ -3,7 +3,7 @@
 use super::cap_tests::with_investor;
 use super::*;
 use crate::agents::production::seed::tests::{coins, goods, held_seed, offer, stage, Stage};
-use crate::agents::production::seed::{seed_cost, SeedSite};
+use crate::agents::production::seed::{seed_cost, SeedSite, SeedTaken};
 
 /// The best new facility at the stage's village for unlimited money, with `seeds`.
 fn pick(i: &Investor, node: i32, cash: i64, seeds: &SeedCosts) -> Project {
@@ -37,9 +37,13 @@ fn weighing_prices_a_farms_seed_and_drops_it_without_seed() {
     let price = i64::from(base * 20);
     let db = sim.context().services.database.clone();
     with_investor(&mut sim, &db, |i| {
-        let seeds = i.seed_costs(node, -1);
-        assert_eq!(seeds.new_type(def), Some(need * price));
-        let free = pick(i, node, i64::MAX / 4, &SeedCosts::default());
+        let seeds = i.seed_costs(node, -1, i64::MAX / 4);
+        assert_eq!(seeds.new_type(&db, def), Some(need * price));
+        let unpriced = SeedCosts {
+            new: [(def, Some(0))].into(),
+            ..SeedCosts::default()
+        };
+        let free = pick(i, node, i64::MAX / 4, &unpriced);
         assert_eq!(free.def, def, "dear grain makes the farm the best project");
         let priced = pick(i, node, i64::MAX / 4, &seeds);
         assert_eq!((priced.def, priced.seed), (def, need * price));
@@ -50,23 +54,58 @@ fn weighing_prices_a_farms_seed_and_drops_it_without_seed() {
             "short: out"
         );
         let none = SeedCosts {
-            new: (0..db.facilities.len() as i32)
-                .map(|d| if d == def { None } else { Some(0) })
-                .collect(),
+            new: [(def, None)].into(),
             ..SeedCosts::default()
         };
         assert_ne!(pick(i, node, i64::MAX / 4, &none).def, def, "no seed: out");
+        let unquoted = SeedCosts::default();
+        assert_ne!(
+            pick(i, node, i64::MAX / 4, &unquoted).def,
+            def,
+            "not quoted: out"
+        );
+        assert!(
+            i.seed_costs(node, -1, 0).new.is_empty(),
+            "no cash: no quote"
+        );
     });
 }
 
+/// Quotes for new types and for changes of use of the group's facility read the world only.
 #[test]
 fn seed_costs_leave_the_world_unchanged() {
-    let Stage { mut sim, node, .. } = stage(1000);
+    let Stage {
+        mut sim,
+        def,
+        node,
+        cell,
+        ..
+    } = stage(1000);
     let db = sim.context().services.database.clone();
+    let ctx = sim.context_mut();
+    // Dear grain with planned demand: the farm is wanted, as a new type and as a new use.
+    let markets = ctx.world.get_mut::<MarketStore>();
+    markets.price[cell] = markets.good_base_price[markets.cell_good[cell] as usize] * 20;
+    markets.stock[cell] = 0;
+    ctx.world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE.raw();
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    let f = (0..facilities.count())
+        .find(|&f| {
+            facilities.node[f] == node && facilities.level[f] > 0 && facilities.def_index[f] != def
+        })
+        .expect("another facility at the village");
+    facilities.repurposable[f] = 1;
+    facilities.owner[f] = OWNER_NPC;
+    let group = facilities.group[f];
     let before = sim.save();
-    with_investor(&mut sim, &db, |i| {
-        i.seed_costs(node, -1);
+    let quoted = with_investor(&mut sim, &db, |i| {
+        let seeds = i.seed_costs(node, group, i64::MAX / 4);
+        (seeds.new.len(), seeds.uses.len())
     });
+    assert!(
+        quoted.0 > 0 && quoted.1 > 0,
+        "both kinds quoted: {quoted:?}"
+    );
     assert_eq!(sim.save(), before);
 }
 
@@ -98,7 +137,8 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
         offer(ctx, f_node, cell, 1000);
     }
     let site = SeedSite::of(&ctx.world, f, def);
-    let seed = seed_cost(&mut ctx.world, &ctx.services, &db, site, 1).expect("seed in reach");
+    let mut taken = SeedTaken::new();
+    let seed = seed_cost(&ctx.world, &ctx.services, &db, site, &mut taken).expect("seed in reach");
     let group = ctx
         .world
         .get_mut::<GroupTable>()

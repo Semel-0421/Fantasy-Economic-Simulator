@@ -9,7 +9,7 @@ use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, allowed_off_terrain, is_land};
 use super::production::refresh_subsidy_rates;
-use super::production::seed::{buy_seed, seed_cost, SeedSite};
+use super::production::seed::{buy_seed, seed_cost, SeedSite, SeedTaken};
 use super::purses::PurseState;
 use crate::context::{Services, SimContext};
 use crate::economy::{HouseholdState, MarketStore};
@@ -412,7 +412,9 @@ impl Opener<'_> {
             facility_cash + seed,
             TransferKind::Subsidy,
         );
-        buy_seed(self.world, self.services, db, id);
+        // `site` quoted it this turn and nothing has traded since.
+        let bought = buy_seed(self.world, self.services, db, id);
+        debug_assert_eq!(bought, Some(seed));
         self.count[site as usize] += 1;
     }
 
@@ -472,7 +474,8 @@ impl Opener<'_> {
             }
             let plot = land_price(self.world, self.nodes, config, n);
             let new = SeedSite::new_at(self.world, node, def.index);
-            let Some(seed) = seed_cost(self.world, self.services, db, new, 1) else {
+            let Some(seed) = seed_cost(self.world, self.services, db, new, &mut SeedTaken::new())
+            else {
                 continue; // its seed is not in reach
             };
             if !self.can_build(node, nation, cost + plot + seed) {

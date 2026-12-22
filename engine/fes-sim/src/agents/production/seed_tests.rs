@@ -3,13 +3,13 @@
 use super::*;
 use crate::agents::asset_prices::land_price;
 use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
-use crate::agents::investment::{found_facility, may_stand, Founding};
+use crate::agents::investment::{found_facility, founding_cost as group_cost, may_stand, Founding};
 use crate::agents::production::lines::input_grades;
 use crate::agents::{InputStore, LandState};
 use crate::context::SimContext;
 use crate::stats::journal_tests::fixture;
 use crate::Simulation;
-use fes_core::{GoodId, IndustryTier};
+use fes_core::{DetRandom, GoodId, IndustryTier};
 
 /// The first type a group may found that needs seed (a grain farm in the free data).
 pub(crate) fn seed_type(db: &GameDatabase) -> i32 {
@@ -36,24 +36,35 @@ pub(crate) fn seed_need(db: &GameDatabase, def: i32) -> i64 {
 
 /// The cells a new facility of `def` at `node` buys its seed from, nearest first.
 pub(crate) fn reach(ctx: &SimContext, node: i32, def: i32) -> Vec<(usize, i32)> {
-    let db = &ctx.services.database;
-    let facilities = ctx.world.get::<FacilityTable>();
-    let lines = lines_of_one(
-        db,
+    let good = GoodId(seed_good(&ctx.services.database, def));
+    let sources = input_sources(
         ctx.services.get::<NodeTable>(),
         ctx.world.get::<MarketStore>(),
-        ctx.services.get::<MarketFlows>(),
-        ctx.services.get::<NodeSpecialties>(),
         ctx.services.get::<RoadDistances>(),
-        facilities,
-        ctx.world.get::<DevelopmentState>(),
-        (facilities.count(), node, def),
+        node,
+        good,
     );
-    let good = seed_good(db, def);
-    let k = (lines.start[facilities.count()]..lines.cell.len())
-        .find(|&k| lines.good[k] == good && lines.is_input[k] != 0)
-        .expect("the seed line");
-    lines.inputs(k).map(|(_, c, haul)| (c, haul)).collect()
+    sources.into_iter().map(|(_, c, haul)| (c, haul)).collect()
+}
+
+/// Two places where the type may stand on a free plot whose reach shares a cell: the places
+/// and the cell.
+pub(crate) fn shared_reach(ctx: &SimContext, def: i32) -> (i32, i32, usize) {
+    let db = &ctx.services.database;
+    let nodes = ctx.services.get::<NodeTable>();
+    let land = ctx.world.get::<LandState>();
+    let fits: Vec<(i32, Vec<(usize, i32)>)> = (0..nodes.count() as i32)
+        .filter(|&n| may_stand(&db.facilities[def as usize], nodes, n) && land.free(n as usize) > 0)
+        .map(|n| (n, reach(ctx, n, def)))
+        .collect();
+    for (i, (a, ra)) in fits.iter().enumerate() {
+        for (b, rb) in &fits[i + 1..] {
+            if let Some(&(c, _)) = ra.iter().find(|(c, _)| rb.iter().any(|(d, _)| d == c)) {
+                return (*a, *b, c);
+            }
+        }
+    }
+    panic!("two places sharing a seed cell")
 }
 
 /// A village where the type may stand on a free plot and buys its seed from its own cell.
@@ -126,7 +137,7 @@ pub(crate) fn held_seed(ctx: &SimContext, f: usize, good: i32) -> i64 {
 pub(crate) fn founding_cost(ctx: &mut SimContext, node: i32, def: i32) -> Option<(i64, i64)> {
     let db = std::sync::Arc::clone(&ctx.services.database);
     let site = SeedSite::new_at(&ctx.world, node, def);
-    let seed = seed_cost(&mut ctx.world, &ctx.services, &db, site, 1)?;
+    let seed = seed_cost(&ctx.world, &ctx.services, &db, site, &mut SeedTaken::new())?;
     let tier = db.facilities[def as usize].tier as usize;
     let nodes = ctx.services.get::<NodeTable>();
     let plot = land_price(&ctx.world, nodes, &db.config, node as usize);
@@ -167,25 +178,50 @@ pub(crate) fn stage(units: i32) -> Stage {
     }
 }
 
-/// Founds the type at `node` for a new group given exactly its cost; the facility and the cost.
-fn found(ctx: &mut SimContext, node: i32, def: i32) -> (usize, i64) {
-    let (cost, seed) = founding_cost(ctx, node, def).expect("seed in reach");
-    let group =
-        ctx.world
-            .get_mut::<GroupTable>()
-            .add(KIND_PRIVATE_ENTERPRISE, node, -1, cost, false);
+/// The type at `node` for `group`: the building, the plot and the start cash, seed not included.
+fn project(ctx: &SimContext, node: i32, def: i32, group: i32) -> Founding {
+    let db = &ctx.services.database;
+    let tier = db.facilities[def as usize].tier as usize;
+    let nodes = ctx.services.get::<NodeTable>();
+    let plot = land_price(&ctx.world, nodes, &db.config, node as usize);
+    Founding {
+        node,
+        group,
+        def_index: def,
+        cost: db.config.facility_value[tier] + db.config.facility_start_cash[tier] + plot,
+    }
+}
+
+/// A new family group at `node` holding `cash`.
+fn group_at(ctx: &mut SimContext, node: i32, cash: i64) -> i32 {
+    ctx.world
+        .get_mut::<GroupTable>()
+        .add(KIND_PRIVATE_ENTERPRISE, node, -1, cash, false)
+}
+
+/// `found_facility` for `group`.
+fn found_for(ctx: &mut SimContext, node: i32, def: i32, group: i32) -> Option<usize> {
     let db = std::sync::Arc::clone(&ctx.services.database);
-    let f = found_facility(
+    let founding = project(ctx, node, def, group);
+    found_facility(
         (&mut ctx.world, &mut ctx.events),
         (&db, &ctx.services),
-        Founding {
-            node,
-            group,
-            def_index: def,
-            cost,
-            seed,
-        },
-    );
+        founding,
+    )
+}
+
+/// Founds the type at `node` for a new group given exactly its cost; the facility and the cost.
+fn found(ctx: &mut SimContext, node: i32, def: i32) -> (usize, i64) {
+    let group = group_at(ctx, node, 0);
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let (cost, _) = group_cost(
+        &ctx.world,
+        (&db, &ctx.services),
+        &project(ctx, node, def, group),
+    )
+    .expect("seed in reach");
+    ctx.world.get_mut::<GroupTable>().cash[group as usize] = cost;
+    let f = found_for(ctx, node, def, group).expect("the group pays for it");
     (f, cost)
 }
 
@@ -246,7 +282,7 @@ fn a_type_without_seed_quotes_nothing() {
         .expect("a type without seed");
     let site = SeedSite::new_at(&ctx.world, 0, def.index);
     assert_eq!(
-        seed_cost(&mut ctx.world, &ctx.services, &db, site, 1),
+        seed_cost(&ctx.world, &ctx.services, &db, site, &mut SeedTaken::new()),
         Some(0)
     );
 }
@@ -263,6 +299,142 @@ fn bought_seed_survives_save_and_load() {
     let store = |sim: &Simulation| sim.context().world.get::<InputStore>().clone();
     assert_eq!(store(&loaded), store(&s.sim));
     assert_eq!(held_seed(loaded.context(), f, s.good), s.need);
+}
+
+#[test]
+fn a_founding_without_seed_or_money_changes_nothing() {
+    let mut s = stage(1);
+    let ctx = s.sim.context_mut();
+    let rich = group_at(ctx, s.node, i64::MAX / 4);
+    let before = s.sim.save();
+    let ctx = s.sim.context_mut();
+    assert_eq!(
+        found_for(ctx, s.node, s.def, rich),
+        None,
+        "no seed in reach"
+    );
+    assert_eq!(s.sim.save(), before);
+    let mut s = stage(1000);
+    let ctx = s.sim.context_mut();
+    let group = group_at(ctx, s.node, 0);
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let (cost, _) = group_cost(
+        &ctx.world,
+        (&db, &ctx.services),
+        &project(ctx, s.node, s.def, group),
+    )
+    .unwrap();
+    ctx.world.get_mut::<GroupTable>().cash[group as usize] = cost - 1;
+    let before = s.sim.save();
+    let ctx = s.sim.context_mut();
+    assert_eq!(found_for(ctx, s.node, s.def, group), None, "one coin short");
+    assert_eq!(s.sim.save(), before);
+}
+
+/// Random shelves in reach and random money around the cost: a founding either buys exactly one
+/// run's seed for exactly its quote, moving coins and goods and making none, or changes nothing.
+#[test]
+fn a_founding_moves_its_quote_or_nothing_on_random_shelves() {
+    for case in 0..8 {
+        let mut rng = DetRandom::new(case);
+        let mut sim = fixture();
+        let ctx = sim.context_mut();
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        let def = seed_type(&db);
+        let good = seed_good(&db, def);
+        let need = seed_need(&db, def);
+        let node = farm_site(ctx, def);
+        let cells = reach(ctx, node, def);
+        clear_shelves(ctx, good);
+        for _ in 0..rng.next_int_range(1, 4) {
+            let (cell, _) = cells[rng.next_int(cells.len() as i32) as usize];
+            offer(ctx, node, cell, rng.next_int_range(1, need as i32));
+        }
+        let group = group_at(ctx, node, 0);
+        let founding = project(ctx, node, def, group);
+        let quote = group_cost(&ctx.world, (&db, &ctx.services), &founding);
+        let cash = quote.map_or(i64::MAX / 4, |(total, _)| {
+            total + i64::from(rng.next_int_range(-2, 3))
+        });
+        ctx.world.get_mut::<GroupTable>().cash[group as usize] = cash;
+        let (coins_before, goods_before, before) = (coins(ctx), goods(ctx, good), sim.save());
+        let ctx = sim.context_mut();
+        let f = found_for(ctx, node, def, group);
+        match (quote, f) {
+            (Some((total, _)), Some(f)) => {
+                assert!(cash >= total, "case {case}");
+                assert_eq!(held_seed(ctx, f, good), need, "case {case}: one run");
+                let groups = ctx.world.get::<GroupTable>();
+                assert_eq!(
+                    groups.cash[group as usize],
+                    cash - total,
+                    "case {case}: the quote"
+                );
+                let tier = db.facilities[def as usize].tier as usize;
+                let start = db.config.facility_start_cash[tier];
+                assert_eq!(
+                    ctx.world.get::<FacilityTable>().cash[f],
+                    start,
+                    "case {case}"
+                );
+                assert_eq!(coins(ctx), coins_before, "case {case}: coins");
+                assert_eq!(goods(ctx, good), goods_before, "case {case}: goods");
+            }
+            (quote, None) => {
+                assert!(quote.is_none_or(|(total, _)| cash < total), "case {case}");
+                assert_eq!(sim.save(), before, "case {case}: nothing changes");
+            }
+            (None, Some(_)) => panic!("case {case}: founded without seed in reach"),
+        }
+    }
+}
+
+/// Two places sharing a seed cell with random units on it: the batch quote counts each lot once,
+/// and the two foundings buy no unit twice.
+#[test]
+fn two_foundings_on_one_market_never_buy_the_same_lot() {
+    for case in 0..6 {
+        let mut rng = DetRandom::new(100 + case);
+        let mut sim = fixture();
+        let ctx = sim.context_mut();
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        let def = seed_type(&db);
+        let good = seed_good(&db, def);
+        let need = seed_need(&db, def);
+        let (a, b, cell) = shared_reach(ctx, def);
+        clear_shelves(ctx, good);
+        let units = rng.next_int_range(need as i32, 2 * need as i32 + 2);
+        let seller = offer(ctx, a, cell, units);
+        let mut taken = SeedTaken::new();
+        let mut quote = |node| {
+            let site = SeedSite::new_at(&ctx.world, node, def);
+            seed_cost(&ctx.world, &ctx.services, &db, site, &mut taken)
+        };
+        let (qa, qb) = (quote(a), quote(b));
+        let both = i64::from(units) >= 2 * need;
+        assert!(qa.is_some(), "case {case}");
+        assert_eq!(
+            qb.is_some(),
+            both,
+            "case {case}: the batch counts the lots once"
+        );
+        let goods_before = goods(ctx, good);
+        let ga = group_at(ctx, a, i64::MAX / 4);
+        let gb = group_at(ctx, b, i64::MAX / 4);
+        let fa = found_for(ctx, a, def, ga).expect("the first stands");
+        let fb = found_for(ctx, b, def, gb);
+        assert_eq!(fb.is_some(), both, "case {case}");
+        let founded = 1 + i64::from(fb.is_some());
+        let held = held_seed(ctx, fa, good) + fb.map_or(0, |f| held_seed(ctx, f, good));
+        assert_eq!(held, founded * need, "case {case}");
+        let left = i64::from(ctx.world.get::<MarketStore>().owned_by(cell, seller));
+        assert_eq!(
+            left,
+            i64::from(units) - held,
+            "case {case}: each unit sold once"
+        );
+        assert_eq!(goods(ctx, good), goods_before, "case {case}");
+    }
 }
 
 /// `data/free`, seed 1, prehistory and one year: every facility with a seed recipe added after the

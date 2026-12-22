@@ -3,7 +3,7 @@
 use super::*;
 use crate::agents::production::seed::needs_seed;
 use crate::agents::production::seed::tests::{
-    clear_shelves, coins, goods, held_seed, seed_good, stage, Stage,
+    clear_shelves, coins, goods, held_seed, offer, seed_good, stage, Stage,
 };
 use crate::context::SimContext;
 
@@ -73,8 +73,54 @@ fn a_state_farm_buys_its_seed_as_it_opens() {
         def_index: def,
         done_turn: 0,
     };
-    planner(ctx, |p| p.open_facility(&project));
+    planner(ctx, |p| {
+        let seed = p
+            .opening_seed(&project)
+            .expect("seed in reach, reserve rich");
+        p.open_facility(&project, seed)
+    });
     assert_eq!(held_seed(ctx, f, good), need);
     assert_eq!(coins(ctx), coins_before);
     assert_eq!(goods(ctx, good), goods_before);
+}
+
+/// Lead's rule (rework 1): a finished farm project whose seed is off sale does not open seedless;
+/// it waits, changing nothing, and opens with its seed the week the seed is on sale again.
+#[test]
+fn a_state_farm_waits_for_its_seed() {
+    let Stage {
+        mut sim,
+        def,
+        good,
+        node,
+        cell,
+        need,
+        ..
+    } = stage(1000);
+    let ctx = sim.context_mut();
+    let nation = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_of(ctx.services.get::<NodeTable>(), node);
+    ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000;
+    clear_shelves(ctx, good);
+    // Only this project, finished this week.
+    ctx.world.get_mut::<DevelopmentState>().projects = vec![StateProject {
+        kind: kind::FARMLAND,
+        nation,
+        node,
+        route: -1,
+        def_index: def,
+        done_turn: 0,
+    }];
+    let f = ctx.world.get::<FacilityTable>().count();
+    let before = sim.save();
+    planner(sim.context_mut(), |p| p.finish());
+    assert_eq!(sim.save(), before, "waiting changes nothing");
+    let ctx = sim.context_mut();
+    offer(ctx, node, cell, 1000);
+    planner(ctx, |p| p.finish());
+    assert_eq!(ctx.world.get::<FacilityTable>().count(), f + 1, "it opens");
+    assert_eq!(held_seed(ctx, f, good), need);
+    assert!(ctx.world.get::<DevelopmentState>().projects.is_empty());
 }

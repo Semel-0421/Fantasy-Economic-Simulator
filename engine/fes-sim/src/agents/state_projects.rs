@@ -10,7 +10,7 @@ use super::money_ledger::{family_at_node, state_excess};
 use super::places::{
     add_prices, allowed, find_route, is_land, is_water, project_kind as kind, state_enterprise_of,
 };
-use super::production::seed::{buy_seed, needs_seed, seed_cost, SeedSite};
+use super::production::seed::{buy_seed, needs_seed, seed_cost, SeedSite, SeedTaken};
 use super::purses::PurseState;
 use crate::context::{Services, SimContext};
 use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
@@ -320,7 +320,8 @@ impl Planner<'_> {
             }
             if needs_seed(db, def.index) {
                 let site = SeedSite::new_at(self.world, project.node, def.index);
-                if seed_cost(self.world, self.services, db, site, 1).is_none() {
+                let mut taken = SeedTaken::new();
+                if seed_cost(self.world, self.services, db, site, &mut taken).is_none() {
                     continue;
                 }
             }
@@ -471,9 +472,18 @@ impl Planner<'_> {
                 i += 1;
                 continue;
             }
+            let seed = match p.kind {
+                kind::FARMLAND | kind::MINE => self.opening_seed(&p),
+                _ => Some(0),
+            };
+            // A farm whose seed is not on sale, or not paid for, waits and tries again next week.
+            let Some(seed) = seed else {
+                i += 1;
+                continue;
+            };
             self.world.get_mut::<DevelopmentState>().projects.remove(i);
             match p.kind {
-                kind::FARMLAND | kind::MINE => self.open_facility(&p),
+                kind::FARMLAND | kind::MINE => self.open_facility(&p, seed),
                 kind::HARBOR => {
                     self.world.get_mut::<DevelopmentState>().harbor_level[p.node as usize] += 1;
                 }
@@ -493,8 +503,29 @@ impl Planner<'_> {
         }
     }
 
-    /// The state enterprise opens it, with its starting cash from the reserve.
-    fn open_facility(&mut self, p: &StateProject) {
+    /// What the project's facility pays for its first seed as it opens: 0 without seed; `None`
+    /// while its seed is not in reach or the reserve cannot pay it with the start cash and the
+    /// family's stake (user rule 2026-12-22; waiting decided by the lead, rework 1).
+    fn opening_seed(&self, p: &StateProject) -> Option<i64> {
+        let db = self.db;
+        if !needs_seed(db, p.def_index) {
+            return Some(0);
+        }
+        let site = SeedSite::new_at(self.world, p.node, p.def_index);
+        let seed = seed_cost(self.world, self.services, db, site, &mut SeedTaken::new())?;
+        let config = &db.config;
+        let stake = if family_at_node(self.world, p.node) < 0 {
+            config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
+        } else {
+            0
+        };
+        let start = config.facility_start_cash[db.facilities[p.def_index as usize].tier as usize];
+        let reserve = self.world.get::<BankState>().reserve[p.nation as usize];
+        (reserve >= start + seed + stake).then_some(seed)
+    }
+
+    /// The state enterprise opens it, with its starting cash and its `seed` from the reserve.
+    fn open_facility(&mut self, p: &StateProject, seed: i64) {
         let (node, nation) = (p.node as usize, p.nation as usize);
         self.world.get_mut::<DevelopmentState>().land_level[node] += 1;
         let land = self.world.get_mut::<LandState>();
@@ -525,13 +556,6 @@ impl Planner<'_> {
                 TransferKind::Subsidy,
             );
         }
-        // Seed is bought as the farm opens; the reserve pays for it. Gone from reach since the
-        // project was planned, the farm opens without it as before (open question to the user).
-        let site = SeedSite::new_at(self.world, p.node, p.def_index);
-        let seed = seed_cost(self.world, self.services, self.db, site, 1).filter(|&seed| {
-            let start = config.facility_start_cash[def.tier as usize];
-            self.world.get::<BankState>().reserve[nation] >= start + seed
-        });
         let groups = self.world.get::<GroupTable>();
         let state = state_enterprise_of(groups, self.banks.nation_node(self.nodes, p.nation));
         let facilities = self.world.get_mut::<FacilityTable>();
@@ -549,12 +573,12 @@ impl Planner<'_> {
             self.world,
             payer,
             Account::Facility(id as i32),
-            config.facility_start_cash[def.tier as usize] + seed.unwrap_or(0),
+            config.facility_start_cash[def.tier as usize] + seed,
             TransferKind::Subsidy,
         );
-        if seed.is_some() {
-            buy_seed(self.world, self.services, self.db, id);
-        }
+        // `opening_seed` quoted it this turn and nothing has traded since.
+        let bought = buy_seed(self.world, self.services, self.db, id);
+        debug_assert_eq!(bought, Some(seed));
     }
 
     fn pave(&mut self, p: &StateProject, grade: i32) {

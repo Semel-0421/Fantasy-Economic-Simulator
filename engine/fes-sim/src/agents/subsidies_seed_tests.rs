@@ -39,9 +39,8 @@ fn a_subsidised_farm_stands_only_with_seed_and_buys_it() {
     let db = std::sync::Arc::clone(&ctx.services.database);
     let def = Opener::producer_of(&db, good).expect("a producer of the seed's good");
     let (site, seed) = opener(ctx, |o| o.site(nation, def, 0));
-    if site >= 0 {
-        assert!(seed > 0, "the site's seed is priced");
-    }
+    assert!(site >= 0, "the village with seed on sale is a site");
+    assert!(seed > 0, "the site's seed is priced");
     let (coins_before, goods_before) = (coins(ctx), goods(ctx, good));
     let f = ctx.world.get::<FacilityTable>().count();
     let policy = SubsidyPolicy {
@@ -50,12 +49,10 @@ fn a_subsidised_farm_stands_only_with_seed_and_buys_it() {
         end_year: 99,
     };
     opener(ctx, |o| o.open_producer(&policy));
-    if site >= 0 {
-        assert!(ctx.world.get::<FacilityTable>().count() > f);
-        assert_eq!(held_seed(ctx, f, good), need);
-        assert_eq!(coins(ctx), coins_before);
-        assert_eq!(goods(ctx, good), goods_before);
-    }
+    assert!(ctx.world.get::<FacilityTable>().count() > f);
+    assert_eq!(held_seed(ctx, f, good), need);
+    assert_eq!(coins(ctx), coins_before);
+    assert_eq!(goods(ctx, good), goods_before);
     clear_shelves(ctx, good);
     let (site, _) = opener(ctx, |o| o.site(nation, def, 0));
     assert_eq!(site, -1, "no seed in reach: no site");

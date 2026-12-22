@@ -1,13 +1,14 @@
 //! A founder buys a new facility's first seed (user rule 2026-12-22, "사서 채우기") through the
 //! production job's own purchase path and reach, outside the week's run.
-use super::job::{JobParams, ProductionJob};
-use super::lines::lines_of_one;
+use super::job::{capacity_output, JobParams, ProductionJob};
+use super::lines::{input_grades, input_sources, lines_of_one};
 use super::{company_taxpayer, warehouse_capacity, AidWeek, TakenColumns};
 use crate::agents::{AgentTable, DemandForecast, DevelopmentState, FacilityTable, GroupTable};
-use crate::agents::{LodState, PurseState};
+use crate::agents::{InputStore, LodState, PurseState};
 use crate::context::Services;
+use crate::economy::markets::sovereign_seat;
 use crate::economy::metal_purchases::MetalWeek;
-use crate::economy::{MarketFlows, MarketStore};
+use crate::economy::{HouseholdCash, MarketFlows, MarketStore};
 use crate::stats::Account;
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::Fx;
@@ -60,46 +61,129 @@ impl SeedSite {
     }
 }
 
-/// What `times` such facilities pay for one run's seed each, bought from the sellers in reach now;
-/// `None` when the reach does not hold it. Nothing in the world changes. A type without seed costs 0.
+/// Seed units already promised to earlier sites of one batch, by cell: a later quote does not
+/// count them again.
+pub type SeedTaken = BTreeMap<usize, i64>;
+
+/// What `site` pays for one run's seed, bought from the sellers in reach now as `buy_seed` buys
+/// it, less the units `taken` promised before; `None` when the reach does not hold it. On `Some`
+/// the units are added to `taken`. A read of the world, no more: a type without seed costs 0.
 pub fn seed_cost(
-    world: &mut WorldState,
+    world: &WorldState,
     services: &Services,
     db: &GameDatabase,
     site: SeedSite,
-    times: i64,
+    taken: &mut SeedTaken,
 ) -> Option<i64> {
+    let recipe = &db.recipes[db.facilities[site.def as usize].recipe];
     if !needs_seed(db, site.def) {
         return Some(0);
     }
-    with_job(world, services, db, site, |job, _| {
-        job.seed_cost(site.facility, times)
-    })
+    // A store that may hold no seed cannot be seeded.
+    if db.config.request_store_cap_weeks < 1 {
+        return None;
+    }
+    let nodes = services.get::<NodeTable>();
+    let roads = services.get::<RoadDistances>();
+    let markets = world.get::<MarketStore>();
+    let store = world.get::<InputStore>();
+    let home = nodes.continent[site.node as usize];
+    let buyer = Account::Facility(site.facility as i32);
+    let bonus = db.config.facility_expansion_bonus.raw();
+    let capacity = capacity_output(site.efficiency.raw(), 1, bonus);
+    let (mut cost, mut took) = (0, Vec::new());
+    for line in recipe.inputs.iter().filter(|line| is_seed(recipe, line)) {
+        let held: i64 = input_grades(line.good.0)
+            .iter()
+            .map(|&g| store.held(site.facility, g))
+            .sum();
+        let mut left = (Fx::mul_int_raw(i64::from(line.quantity), capacity.raw()) - held).max(0);
+        for (_, cell, haul) in input_sources(nodes, markets, roads, site.node, line.good) {
+            if left == 0 {
+                break;
+            }
+            let (others, own) =
+                markets.buyable_units(cell, buyer, |owner| sells_to(world, nodes, home, owner));
+            let others = (i64::from(others) - taken.get(&cell).copied().unwrap_or(0)).max(0);
+            let own = i64::from(own);
+            let units = left.min(others + own);
+            if units > 0 {
+                cost += (units - own.min(units)) * i64::from(markets.price[cell])
+                    + units * i64::from(haul);
+                took.push((cell, units - own.min(units)));
+                left -= units;
+            }
+        }
+        if left > 0 {
+            return None;
+        }
+    }
+    for (cell, units) in took {
+        *taken.entry(cell).or_default() += units;
+    }
+    Some(cost)
 }
 
-/// Buys facility `f`'s seed for its current type into its store; the coins spent. The caller has
-/// checked `seed_cost` and put the coins in the facility's purse.
-pub fn buy_seed(world: &mut WorldState, services: &Services, db: &GameDatabase, f: usize) -> i64 {
+/// The job's `eligible_owner` read from the world: whether `owner` sells to a facility on
+/// continent `home`.
+fn sells_to(world: &WorldState, nodes: &NodeTable, home: i32, owner: Account) -> bool {
+    if let Account::Player(coin) = owner {
+        return coin == home;
+    }
+    if let Some((_, seat)) = sovereign_seat(world, nodes, owner) {
+        return seat == home;
+    }
+    let node = match owner {
+        Account::Facility(id) => world.get::<FacilityTable>().node.get(id as usize).copied(),
+        Account::Merchant(id) => world.get::<AgentTable>().home.get(id as usize).copied(),
+        Account::Group(id) => world.get::<GroupTable>().node.get(id as usize).copied(),
+        Account::Households(node) if (node as usize) < world.get::<HouseholdCash>().cash.len() => {
+            Some(node)
+        }
+        _ => None,
+    };
+    node.and_then(|n| nodes.continent.get(n as usize)) == Some(&home)
+}
+
+/// Buys facility `f`'s seed for its current type into its store from its own cash; the coins
+/// spent. `None` when the reach does not hold it or `f` cannot pay it: then nothing changes.
+pub fn buy_seed(
+    world: &mut WorldState,
+    services: &Services,
+    db: &GameDatabase,
+    f: usize,
+) -> Option<i64> {
     let def = world.get::<FacilityTable>().def_index[f];
     if !needs_seed(db, def) {
-        return 0;
+        return Some(0);
     }
-    let site = SeedSite::of(world, f, def);
-    with_job(world, services, db, site, |job, taxpayer| {
+    let quote = seed_cost(
+        world,
+        services,
+        db,
+        SeedSite::of(world, f, def),
+        &mut SeedTaken::new(),
+    )?;
+    if world.get::<FacilityTable>().cash[f] < quote {
+        return None;
+    }
+    let spent = with_job(world, services, db, f, |job, taxpayer| {
         job.buy_seed(f, taxpayer)
-    })
+    });
+    debug_assert_eq!(spent, quote, "the seed costs what it was quoted");
+    Some(spent)
 }
 
-/// Runs `act` on a production job over the world's columns whose only lines are `site`'s. A site
-/// past the table's end gets level one, its node and no cash or group.
+/// Runs `act` on a production job over the world's columns whose only lines are facility `f`'s.
 fn with_job<R>(
     world: &mut WorldState,
     services: &Services,
     db: &GameDatabase,
-    site: SeedSite,
+    f: usize,
     act: impl FnOnce(&mut ProductionJob, &dyn Fn(Account, i32) -> bool) -> R,
 ) -> R {
     let nodes = services.get::<NodeTable>();
+    let facilities = world.get::<FacilityTable>();
     let lines = lines_of_one(
         db,
         nodes,
@@ -107,9 +191,8 @@ fn with_job<R>(
         services.get::<MarketFlows>(),
         services.get::<NodeSpecialties>(),
         services.get::<RoadDistances>(),
-        world.get::<FacilityTable>(),
         world.get::<DevelopmentState>(),
-        (site.facility, site.node, site.def),
+        (f, facilities.node[f], facilities.def_index[f]),
     );
     let c = &db.config;
     let p = JobParams {
@@ -129,23 +212,7 @@ fn with_job<R>(
     let mut taken = TakenColumns::take(world, nodes);
     let w = &*world;
     let facilities = w.get::<FacilityTable>();
-    let count = facilities.count();
-    let rows = count.max(site.facility + 1);
-    // The site as it will stand: level one at its node and efficiency, its group as it is.
-    let mut node = facilities.node.clone();
-    let mut owner = facilities.owner.clone();
-    let mut group = facilities.group.clone();
-    let mut level = facilities.level.clone();
-    let mut efficiency = facilities.efficiency.clone();
-    node.resize(rows, site.node);
-    owner.resize(rows, crate::agents::facilities::OWNER_NPC);
-    group.resize(rows, -1);
-    level.resize(rows, 1);
-    efficiency.resize(rows, site.efficiency.raw());
-    level[site.facility] = 1;
-    efficiency[site.facility] = site.efficiency.raw();
-    taken.cash.resize(rows, 0);
-    let mut scratch = vec![vec![0i64; rows]; 4];
+    let mut scratch = vec![vec![0i64; f + 1]; 4];
     let [output_wage, capacity, handed, input_cost] = &mut scratch[..] else {
         unreachable!("four scratch columns")
     };
@@ -155,12 +222,12 @@ fn with_job<R>(
             p,
             lines: &lines,
             cell_plan: &w.get::<DemandForecast>().plan,
-            facility_node: &node,
-            facility_owner: &owner,
-            facility_group: &group,
+            facility_node: &facilities.node,
+            facility_owner: &facilities.owner,
+            facility_group: &facilities.group,
             facility_base_wage: &[],
-            facility_level: &level,
-            facility_efficiency: &efficiency,
+            facility_level: &facilities.level,
+            facility_efficiency: &facilities.efficiency,
             aid: &AidWeek {
                 habit: Vec::new(),
                 subsidy: Vec::new(),
@@ -203,7 +270,6 @@ fn with_job<R>(
         },
         &company_taxpayer(w, p.turn),
     );
-    taken.cash.truncate(count);
     taken.restore(world);
     result
 }

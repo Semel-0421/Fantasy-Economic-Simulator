@@ -1,6 +1,6 @@
 //! History effects reuse closing and paid investment; routes retain their stable ids.
 use super::{AppliedHistoryEvent, HistoryEvent, HistoryKind, RoadChange};
-use crate::agents::production::seed::{needs_seed, seed_cost, SeedSite};
+use crate::agents::production::seed::{needs_seed, seed_cost, SeedSite, SeedTaken};
 use crate::agents::start::demand::Region;
 use crate::agents::{
     asset_prices::land_price, facilities::OWNER_NPC, groups::*, investment, AssetMarkets,
@@ -9,11 +9,6 @@ use crate::agents::{
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodeTable, RoadDistances, RouteTable};
 use fes_core::det::det_hash;
-use std::collections::BTreeMap;
-
-/// Per (node, type with seed), what `n` new facilities there pay for their first seed, at `n - 1`;
-/// `None` where the reach does not hold it (user rule 2026-12-22).
-type BoomSeeds = BTreeMap<(i32, i32), Vec<Option<i64>>>;
 use fes_core::{DetRandom, IndustryTier};
 
 fn sources(ctx: &SimContext, region: &Region) -> Vec<usize> {
@@ -45,13 +40,9 @@ fn roads(ctx: &SimContext, region: &Region) -> Vec<usize> {
         .collect()
 }
 /// A feasible paid batch, all of the same trade and group, without borrowing or minting.
-/// With `seeds`, a type with seed stands only where its seed is in reach, and pays for it.
-fn boom(
-    ctx: &SimContext,
-    region: &Region,
-    count: i32,
-    seeds: Option<&BoomSeeds>,
-) -> Option<(i32, i32, Vec<i32>)> {
+/// With `seed`, a type with seed stands only where its seed is in reach, and pays for it; the
+/// batch's places are quoted together, so two never count the same lots (user rule 2026-12-22).
+fn boom(ctx: &SimContext, region: &Region, count: i32, seed: bool) -> Option<(i32, i32, Vec<i32>)> {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
     let nation = ctx
@@ -78,7 +69,7 @@ fn boom(
             if def.state_owned {
                 continue;
             }
-            let Some((cost, places)) = boom_sites(ctx, region, def, count, seeds) else {
+            let Some((cost, places)) = boom_sites(ctx, region, def, count, seed) else {
                 continue;
             };
             if cost <= groups.cash[g] {
@@ -94,7 +85,7 @@ fn boom_sites(
     region: &Region,
     def: &fes_data::defs::FacilityDef,
     count: i32,
-    seeds: Option<&BoomSeeds>,
+    seed: bool,
 ) -> Option<(i64, Vec<i32>)> {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
@@ -104,20 +95,26 @@ fn boom_sites(
     let mut places = Vec::new();
     let mut cost = 0;
     let mut projected_land = land.clone();
+    let mut taken = SeedTaken::new();
+    let seeded = seed && needs_seed(db, def.index);
     for &node in &region.nodes {
         if !investment::may_stand(def, nodes, node) {
             continue;
         }
         let mut slots = land.free(node as usize).min(count - places.len() as i32);
-        if let Some(quotes) = seeds.and_then(|s| s.get(&(node, def.index))) {
-            // The most facilities whose seed the node's reach holds.
-            let held = (1..=slots)
-                .rev()
-                .find(|&n| quotes[n as usize - 1].is_some());
-            slots = held.unwrap_or(0);
-            if slots > 0 {
-                cost += quotes[slots as usize - 1].unwrap_or(0);
+        if seeded {
+            // As many as the lots in reach left by the batch's earlier places can seed.
+            let site = SeedSite::new_at(&ctx.world, node, def.index);
+            let mut held = 0;
+            while held < slots {
+                let services = &ctx.services;
+                let Some(quote) = seed_cost(&ctx.world, services, db, site, &mut taken) else {
+                    break;
+                };
+                cost += quote;
+                held += 1;
             }
+            slots = held;
         }
         if slots <= 0 {
             continue;
@@ -155,7 +152,7 @@ pub(super) fn can_apply(ctx: &SimContext, kind: HistoryKind, region: &Region) ->
         HistoryKind::CropFailure => true,
         HistoryKind::WorkedOutMine => !sources(ctx, region).is_empty(),
         HistoryKind::NewRoad => !roads(ctx, region).is_empty(),
-        HistoryKind::Boom => boom(ctx, region, 2, None).is_some(),
+        HistoryKind::Boom => boom(ctx, region, 2, false).is_some(),
     }
 }
 pub(super) fn apply(
@@ -235,58 +232,37 @@ fn apply_boom(
     let db = std::sync::Arc::clone(&ctx.services.database);
     let mut facilities = Vec::new();
     let count = rng.next_int_range(def.facilities_min, def.facilities_max + 1);
-    let seeds = boom_seeds(ctx, region, count.max(def.facilities_min));
-    let (group, def_index, places) = boom(ctx, region, count, Some(&seeds))
-        .or_else(|| boom(ctx, region, def.facilities_min, Some(&seeds)))?;
-    for node in places {
-        // Each buys its own seed in turn; one whose seed a neighbour took first is not founded.
-        let site = SeedSite::new_at(&ctx.world, node, def_index);
-        let Some(seed) = seed_cost(&mut ctx.world, &ctx.services, &db, site, 1) else {
-            continue;
-        };
-        let nodes = ctx.services.get::<NodeTable>();
-        let tier = db.facilities[def_index as usize].tier as usize;
-        let cost = db.config.facility_value[tier]
-            + db.config.facility_start_cash[tier]
-            + land_price(&ctx.world, nodes, &db.config, node as usize)
-            + seed;
-        let f = investment::found_facility(
-            (&mut ctx.world, &mut ctx.events),
-            (&db, &ctx.services),
-            investment::Founding {
+    let mut plan =
+        boom(ctx, region, count, true).or_else(|| boom(ctx, region, def.facilities_min, true));
+    let target = plan.as_ref()?.2.len();
+    while let Some((group, def_index, places)) = plan.take() {
+        let before = facilities.len();
+        for node in places {
+            let nodes = ctx.services.get::<NodeTable>();
+            let tier = db.facilities[def_index as usize].tier as usize;
+            let cost = db.config.facility_value[tier]
+                + db.config.facility_start_cash[tier]
+                + land_price(&ctx.world, nodes, &db.config, node as usize);
+            let founding = investment::Founding {
                 node,
                 group,
                 def_index,
                 cost,
-                seed,
-            },
-        );
-        facilities.push(f as i32);
-    }
-    (!facilities.is_empty()).then_some(facilities)
-}
-
-/// `BoomSeeds` for every type with seed that may stand on the region's nodes, up to `count` each.
-fn boom_seeds(ctx: &mut SimContext, region: &Region, count: i32) -> BoomSeeds {
-    let db = std::sync::Arc::clone(&ctx.services.database);
-    let mut seeds = BoomSeeds::new();
-    for def in db
-        .facilities
-        .iter()
-        .filter(|d| !d.state_owned && needs_seed(&db, d.index))
-    {
-        for &node in &region.nodes {
-            if !investment::may_stand(def, ctx.services.get::<NodeTable>(), node) {
-                continue;
-            }
-            let site = SeedSite::new_at(&ctx.world, node, def.index);
-            let quotes = (1..=i64::from(count))
-                .map(|n| seed_cost(&mut ctx.world, &ctx.services, &db, site, n))
-                .collect();
-            seeds.insert((node, def.index), quotes);
+            };
+            // Checks the seed and the group's cash again before anything moves.
+            let world = (&mut ctx.world, &mut ctx.events);
+            let Some(f) = investment::found_facility(world, (&db, &ctx.services), founding) else {
+                break;
+            };
+            facilities.push(f as i32);
+        }
+        // A place that cannot be founded now: another place or type takes the rest, while the
+        // last plan founded something.
+        if facilities.len() < target && facilities.len() > before {
+            plan = boom(ctx, region, (target - facilities.len()) as i32, true);
         }
     }
-    seeds
+    (!facilities.is_empty()).then_some(facilities)
 }
 
 #[cfg(test)]

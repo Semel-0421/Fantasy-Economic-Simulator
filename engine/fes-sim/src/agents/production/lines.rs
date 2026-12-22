@@ -29,6 +29,33 @@ pub fn input_grades(good: i32) -> [i32; QualityGrade::COUNT] {
     grades.map(|g| base + g)
 }
 
+/// Where an input line of `good` at `node` buys, in market order, then grade preference:
+/// `(good, cell, haul)` (`Lines::input_cells`).
+pub fn input_sources(
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    roads: &RoadDistances,
+    node: i32,
+    good: GoodId,
+) -> Vec<(i32, usize, i32)> {
+    let mut sources = Vec::new();
+    let own = find_nearest_market(nodes, markets, node, good.0).map(|(m, _)| m as i32);
+    let mut market = node;
+    let grades = input_grades(good.0);
+    while market >= 0 {
+        let at = market;
+        market = nodes.parent[at as usize];
+        let haul = (Some(at) == own).then_some(0).or(roads.cost(node, at));
+        let cells = markets.grade_cells(at as usize, good.0 - good.0 % QualityGrade::COUNT as i32);
+        sources.extend(grades.into_iter().filter_map(|g| {
+            let c = cells[(g % QualityGrade::COUNT as i32) as usize]?;
+            // Only the recipe's own market is free; every other market needs a road.
+            Some((g, c, haul?))
+        }));
+    }
+    sources
+}
+
 /// Where an output is sold: market, cell and road charge, if any.
 type MarketHop = Option<(usize, usize, i32)>;
 
@@ -309,24 +336,11 @@ impl Builder<'_> {
     }
 
     fn add_grade_markets(&mut self, node: i32, good: GoodId, input: bool) {
-        let mut sources = Vec::new();
-        let own =
-            find_nearest_market(self.nodes, self.markets, node, good.0).map(|(m, _)| m as i32);
-        let mut market = if input { node } else { -1 };
-        let grades = input_grades(good.0);
-        while market >= 0 {
-            let at = market;
-            market = self.nodes.parent[at as usize];
-            let haul = (Some(at) == own).then_some(0).or(self.roads.cost(node, at));
-            let cells = self
-                .markets
-                .grade_cells(at as usize, good.0 - good.0 % QualityGrade::COUNT as i32);
-            sources.extend(grades.into_iter().filter_map(|g| {
-                let c = cells[(g % QualityGrade::COUNT as i32) as usize]?;
-                // Only the recipe's own market is free; every other market needs a road.
-                Some((g, c, haul?))
-            }));
-        }
+        let sources = if input {
+            input_sources(self.nodes, self.markets, self.roads, node, good)
+        } else {
+            Vec::new()
+        };
         self.out.input_cells.push(sources);
         let outputs = std::array::from_fn(|grade| {
             let g = GoodId::from(
@@ -459,8 +473,9 @@ pub fn build_lines(
     b.out
 }
 
-/// The lines of one facility of type `def_index` at `node`, as `build_lines` gives them, under
-/// index `at`: every facility before it has none.
+/// The lines of one facility of type `def_index` at `node`, under index `at`: every facility
+/// before it has none. Its input lines are those `build_lines` gives; its outputs may sell
+/// elsewhere, as other facilities' uses are not read (a seed purchase reads no output market).
 #[allow(clippy::too_many_arguments)]
 pub fn lines_of_one(
     db: &GameDatabase,
@@ -469,7 +484,6 @@ pub fn lines_of_one(
     flows: &MarketFlows,
     specialties: &NodeSpecialties,
     roads: &RoadDistances,
-    facilities: &FacilityTable,
     development: &DevelopmentState,
     (at, node, def_index): (usize, i32, i32),
 ) -> Lines {
@@ -480,7 +494,7 @@ pub fn lines_of_one(
         flows,
         specialties,
         roads,
-        used: facility_uses(db, facilities),
+        used: IntSet::default(),
         out: Lines::default(),
         output_memo: Default::default(),
         first_of: Default::default(),

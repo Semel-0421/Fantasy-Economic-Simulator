@@ -138,9 +138,14 @@ impl Fold<'_> {
             }
             Part::Goods => {
                 let goods = &self.journal.goods()[rows.clone()];
-                for (index, entry) in rows.zip(goods) {
+                for (index, entry) in rows.clone().zip(goods) {
                     self.add_goods(stats, index, entry);
                 }
+                let mark = self.world.probe().timer();
+                for (index, entry) in rows.zip(goods) {
+                    self.add_seller(stats, index, entry);
+                }
+                self.world.probe().stop("quarter_close/seller_units", mark);
             }
         }
     }

@@ -116,6 +116,7 @@ mod share_capital;
 mod start_demand;
 mod start_money;
 mod start_spawn;
+mod stats_series;
 mod stock_decay;
 mod stock_market;
 mod supply_dispatch;

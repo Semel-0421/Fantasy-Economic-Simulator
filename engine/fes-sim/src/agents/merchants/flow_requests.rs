@@ -452,7 +452,7 @@ fn pay_tolls(
             payer: escrow,
             payee,
             amount,
-            kind: TransferKind::Tax,
+            kind: TransferKind::RoadToll,
             turn,
         };
         assert_eq!(transfer_from_buffer(w, record, balance), amount);

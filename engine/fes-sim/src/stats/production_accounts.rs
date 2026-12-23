@@ -1,10 +1,10 @@
 //! Goods are observed when physically made or used. Fees record both industries' legs;
 //! list-price and cash-only lanes are workbook comparators and never extra production.
-use super::aggregate::{Scope, QUARTER_HISTORY, YEAR_HISTORY};
+use super::aggregate::{region_place, value_in, Scope, MAX_SUM_Q16, QUARTER_HISTORY, YEAR_HISTORY};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
 use crate::world::{NodeTable, WorldState};
-use fes_core::{Fx, WorldLevel};
+use fes_core::Fx;
 use std::collections::{BTreeMap, VecDeque};
 
 mod carriage;
@@ -40,7 +40,7 @@ pub enum ProductionClass {
 }
 
 impl ProductionClass {
-    const ALL: [Self; 18] = [
+    pub(crate) const ALL: [Self; 18] = [
         Self::FacilityOutput,
         Self::FacilityListOutput,
         Self::PurchasedInput,
@@ -147,6 +147,15 @@ pub struct ProductionTotals {
 }
 
 impl ProductionTotals {
+    /// In the scope's coins; the world's are reference coins.
+    pub(crate) fn value_q16(&self, scope: Scope) -> i128 {
+        if scope == Scope::World {
+            self.reference_q16
+        } else {
+            self.local_value * i128::from(Fx::ONE_RAW)
+        }
+    }
+
     fn add(&mut self, row: Self) {
         self.quantity += row.quantity;
         self.unpriced_quantity += row.unpriced_quantity;
@@ -189,32 +198,32 @@ impl ProductionPeriod {
             } as u32
     }
 
+    /// The rows posted inside the scope, their class decoded.
+    pub(crate) fn rows_in<'a>(
+        &'a self,
+        nodes: &'a NodeTable,
+        scope: Scope,
+    ) -> impl Iterator<Item = ((i32, i32, i32, ProductionClass), &'a ProductionTotals)> {
+        self.totals
+            .iter()
+            .filter(move |(&(node, ..), _)| scope.holds(nodes, node))
+            .map(|(&(node, industry, good, code), row)| {
+                let class = ProductionClass::ALL[usize::from(code)];
+                ((node, industry, good, class), row)
+            })
+    }
+
     pub fn by_industry(
         &self,
         nodes: &NodeTable,
         scope: Scope,
     ) -> BTreeMap<(i32, ProductionClass), ProductionAmount> {
         let mut result = BTreeMap::new();
-        for (&(node, industry, _, code), row) in &self.totals {
-            let included = match scope {
-                Scope::World => true,
-                Scope::Continent(c) => nodes.continent[node as usize] == c,
-                Scope::Nation(n) => n >= 0 && nodes.ancestor_at(node, WorldLevel::Nation) == n,
-                Scope::Region(r) => r >= 0 && r == node,
-            };
-            if !included {
-                continue;
-            }
-
-            let class = ProductionClass::ALL[usize::from(code)];
+        for ((_, industry, _, class), row) in self.rows_in(nodes, scope) {
             let sum: &mut ProductionAmount = result.entry((industry, class)).or_default();
             sum.quantity += row.quantity;
             sum.unpriced_quantity += row.unpriced_quantity;
-            sum.value_q16 += if scope == Scope::World {
-                row.reference_q16
-            } else {
-                row.local_value * i128::from(Fx::ONE_RAW)
-            };
+            sum.value_q16 += row.value_q16(scope);
         }
         result
     }
@@ -259,16 +268,11 @@ impl ProductionPeriod {
         if event.quantity == 0 && event.value.unwrap_or(0) == 0 {
             return;
         }
-        let region = nodes.ancestor_at(node, WorldLevel::Region);
-        let place = if region >= 0 { region } else { node };
+        let place = region_place(nodes, node);
         let value = event.value.unwrap_or(0);
         let local_currency = nodes.continent[node as usize];
         let value_rate = rates[currency as usize];
-        let local = if currency == local_currency {
-            value
-        } else {
-            (value_rate / rates[local_currency as usize]).mul_int(value)
-        };
+        let local = value_in(rates, currency, local_currency, value);
         self.totals
             .entry((place, industry, event.good, event.class as u8))
             .or_default()
@@ -389,8 +393,8 @@ fn valid_rows(p: &ProductionPeriod, markets: &MarketStore) -> bool {
             && row.local_value >= 0
             && row.reference_q16 >= 0
             && quantity <= i64::MAX / i64::from(WEEKS_PER_YEAR)
-            && local <= i128::MAX / i128::from(Fx::ONE_RAW) / i128::from(WEEKS_PER_YEAR)
-            && reference <= i128::MAX / i128::from(WEEKS_PER_YEAR)
+            && local <= MAX_SUM_Q16 / i128::from(Fx::ONE_RAW) / i128::from(WEEKS_PER_YEAR)
+            && reference <= MAX_SUM_Q16 / i128::from(WEEKS_PER_YEAR)
     })
 }
 

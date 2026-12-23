@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, VecDeque};
 mod collect;
 mod merchant_ownership;
 mod reconciliation;
+mod sellers;
+pub use sellers::{hhi, SellerUnits, Sold};
 mod relocation;
 #[cfg(test)]
 pub(crate) use merchant_ownership::fold_archived_quarter;
@@ -29,6 +31,13 @@ pub(super) fn push_year<T>(yearly: &mut VecDeque<T>, annual: T) {
     }
 }
 
+/// No stored Q16 sum of the engine comes near it, and a few of them add up within `i128`. A sum
+/// of whole coins has it over again, as it is shifted to Q16 for display.
+pub(super) const MAX_SUM_Q16: i128 = i128::MAX >> 16;
+
+/// Holds a figure made of a few such sums.
+pub(super) const MAX_FIGURE_Q16: i128 = MAX_SUM_Q16 << 4;
+
 pub(super) fn valid_history<T>(
     quarters: &VecDeque<T>,
     yearly: &VecDeque<T>,
@@ -50,6 +59,46 @@ pub enum Scope {
     Continent(i32),
     Nation(i32),
     Region(i32),
+}
+
+/// Where a row of the region tables stands: the node's region, or the node itself without one.
+pub(super) fn region_place(nodes: &NodeTable, node: i32) -> i32 {
+    let region = nodes.ancestor_at(node, WorldLevel::Region);
+    if region >= 0 {
+        region
+    } else {
+        node
+    }
+}
+
+impl Scope {
+    /// The currency area it lies in; none for the world.
+    pub(super) fn continent(self, nodes: &NodeTable) -> Option<i32> {
+        match self {
+            Self::World => None,
+            Self::Continent(id) => Some(id),
+            Self::Nation(node) | Self::Region(node) => Some(nodes.continent[node as usize]),
+        }
+    }
+
+    /// Whether a row at `place` (see `region_place`) is inside.
+    pub(super) fn holds(self, nodes: &NodeTable, place: i32) -> bool {
+        match self {
+            Self::World => true,
+            Self::Continent(c) => nodes.continent[place as usize] == c,
+            Self::Nation(n) => n >= 0 && nodes.ancestor_at(place, WorldLevel::Nation) == n,
+            Self::Region(r) => r >= 0 && r == place,
+        }
+    }
+
+    pub(super) fn exists(self, nodes: usize, continents: usize) -> bool {
+        let (id, count) = match self {
+            Self::World => return true,
+            Self::Continent(id) => (id, continents),
+            Self::Nation(id) | Self::Region(id) => (id, nodes),
+        };
+        usize::try_from(id).is_ok_and(|id| id < count)
+    }
 }
 
 type CashLane = (Sector, Sector, TransferKind);
@@ -96,6 +145,7 @@ pub struct QuarterStats {
     pub by_scope: BTreeMap<Scope, Flows>,
     /// Indexed by the stable group row.
     pub by_group: Vec<GroupFlows>,
+    pub seller_units: SellerUnits,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -118,6 +168,7 @@ impl QuarterStats {
             merge(&mut into.accruals, &from.accruals);
             merge(&mut into.goods, &from.goods);
         }
+        sellers::merge(&mut self.seller_units, &other.seller_units);
         if self.by_group.len() < other.by_group.len() {
             self.by_group
                 .resize_with(other.by_group.len(), GroupFlows::default);
@@ -157,7 +208,7 @@ impl StatsHistory {
     }
 }
 
-use super::journal::{OwnerChange, RateSpan};
+use super::journal::{Lane, OwnerChange};
 use super::{Account, GoodsRecord, Journal};
 use crate::agents::requests::{poster_for_request_id, Poster};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
@@ -235,19 +286,13 @@ fn local_sectors(scope: Scope, payer: Party, payee: Party) -> (Sector, Sector) {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Lane {
-    Cash,
-    Goods,
-    Accrual,
-}
-
 impl Lane {
-    fn end(self, span: &RateSpan) -> usize {
+    /// The first posting after a facility changed hands.
+    fn cut(self, change: &OwnerChange) -> usize {
         match self {
-            Self::Cash => span.cash,
-            Self::Goods => span.goods,
-            Self::Accrual => span.accruals,
+            Self::Cash => change.cash,
+            Self::Goods => change.goods,
+            Self::Accrual => change.accruals,
         }
     }
 }
@@ -365,13 +410,10 @@ impl<'a> Fold<'a> {
     }
 
     fn rates(&self, lane: Lane, index: usize) -> &[Fx] {
-        let spans = &self.journal.rate_spans;
-        spans
-            .get(spans.partition_point(|span| lane.end(span) <= index))
-            .map_or_else(|| self.closing_rates, |span| span.rates.as_slice())
+        self.journal.rates(lane, index, self.closing_rates)
     }
 
-    fn group_row(&self, account: Account, index: usize, accrued: bool) -> Option<usize> {
+    fn group_row(&self, account: Account, lane: Lane, index: usize) -> Option<usize> {
         let account = match account {
             Account::ContractEscrow(id) => {
                 self.world
@@ -387,13 +429,6 @@ impl<'a> Fold<'a> {
             },
             _ => account,
         };
-        let end = |change: &OwnerChange| {
-            if accrued {
-                change.accruals
-            } else {
-                change.cash
-            }
-        };
         let group = match account {
             // A guarantee reserve is the bank's own capital, set aside.
             Account::Group(group) | Account::BankGuarantee(group) => group,
@@ -402,14 +437,11 @@ impl<'a> Fold<'a> {
                 let current = *self.facility_groups.get(id as usize)?;
                 self.owners.get(&id).map_or(current, |changes| {
                     changes
-                        .get(changes.partition_point(|change| end(change) <= index))
+                        .get(changes.partition_point(|change| lane.cut(change) <= index))
                         .map_or(current, |change| change.previous)
                 })
             }
-            Account::Merchant(id) => {
-                let lane = if accrued { Lane::Accrual } else { Lane::Cash };
-                self.merchant_group(id, lane, index)?
-            }
+            Account::Merchant(id) => self.merchant_group(id, lane, index)?,
             _ => return None,
         };
         usize::try_from(group).ok()
@@ -454,7 +486,7 @@ impl<'a> Fold<'a> {
             }
             None => self.write_local_posting(payer, payee, &entry, write),
         }
-        let from = self.group_row(payer.account, entry.index, entry.accrued);
+        let from = self.group_row(payer.account, lane, entry.index);
         let to = match (self.opening_statement, &entry, payee.account) {
             (
                 true,
@@ -469,7 +501,7 @@ impl<'a> Fold<'a> {
                 .merchant_groups
                 .get(row as usize)
                 .and_then(|&group| usize::try_from(group).ok()),
-            _ => self.group_row(payee.account, entry.index, entry.accrued),
+            _ => self.group_row(payee.account, lane, entry.index),
         };
         self.adjust_foreign_group_cash(stats, &mut entry, payee, to);
         if entry.amount == 0 {
@@ -531,9 +563,7 @@ impl<'a> Fold<'a> {
                 payee
             };
             let amount = match (entry.currency, local.place.continent) {
-                (Some(from), Some(to)) if from != to => {
-                    (rates[from as usize] / rates[to as usize]).mul_int(entry.amount)
-                }
+                (Some(from), Some(to)) => value_in(rates, from, to, entry.amount),
                 _ => entry.amount,
             };
             write(scope, (from, to, entry.kind), amount);
@@ -573,9 +603,7 @@ impl<'a> Fold<'a> {
                 buyer
             };
             let value = match (currency, local.place.continent) {
-                (Some(from), Some(to)) if from != to => {
-                    (rates[from as usize] / rates[to as usize]).mul_int(entry.value)
-                }
+                (Some(from), Some(to)) => value_in(rates, from, to, entry.value),
                 _ => entry.value,
             };
             *stats
@@ -656,7 +684,7 @@ impl<'a> Fold<'a> {
             {
                 continue;
             }
-            let Some(group) = self.group_row(paid.payer, first, false) else {
+            let Some(group) = self.group_row(paid.payer, Lane::Cash, first) else {
                 continue;
             };
             self.eliminate_foreign(flow, first, Some(group), paid.kind, quoted, foreign);
@@ -672,7 +700,7 @@ impl<'a> Fold<'a> {
         let Some(&first) = flow.paid.first() else {
             return;
         };
-        let group = self.group_row(records[first].payer, first, false);
+        let group = self.group_row(records[first].payer, Lane::Cash, first);
         for kind in [TransferKind::Purchase, TransferKind::Fee] {
             if !flow.paid.iter().any(|&index| records[index].kind == kind) {
                 self.eliminate_foreign(flow, first, group, kind, true, foreign);
@@ -712,8 +740,8 @@ impl<'a> Fold<'a> {
             return;
         }
         postings[*received].as_mut().unwrap().withheld = fee;
-        let payer = self.group_row(debit.payer, *paid, false);
-        if payer.is_some() && payer == self.group_row(credit.payee, *received, false) {
+        let payer = self.group_row(debit.payer, Lane::Cash, *paid);
+        if payer.is_some() && payer == self.group_row(credit.payee, Lane::Cash, *received) {
             postings[*paid].as_mut().unwrap().eliminated = debit.amount;
             postings[*received].as_mut().unwrap().eliminated = gross;
         }
@@ -744,7 +772,7 @@ impl<'a> Fold<'a> {
         if credit == 0
             || paid
                 .iter()
-                .any(|&i| self.group_row(records[i].payer, i, false) != group)
+                .any(|&i| self.group_row(records[i].payer, Lane::Cash, i) != group)
         {
             return;
         }
@@ -818,7 +846,8 @@ impl<'a> Fold<'a> {
 
     fn apply_elimination(&self, done: Elimination, postings: &mut [Option<ForeignPosting>]) {
         let records = self.journal.records();
-        let internal = |i: usize| self.group_row(records[i].payee, i, false) == Some(done.group);
+        let internal =
+            |i: usize| self.group_row(records[i].payee, Lane::Cash, i) == Some(done.group);
         if done.received.iter().all(|&i| internal(i)) {
             for index in done.paid.into_iter().chain(done.received) {
                 postings[index].as_mut().unwrap().eliminated = records[index].amount;
@@ -841,7 +870,8 @@ impl<'a> Fold<'a> {
                 let total = i128::from(done.credit);
                 ((i128::from(done.debit) * i128::from(settled) + total / 2) / total) as i64
             };
-            let internal = self.group_row(records[index].payee, index, false) == Some(done.group);
+            let internal =
+                self.group_row(records[index].payee, Lane::Cash, index) == Some(done.group);
             if internal {
                 postings[index].as_mut().unwrap().eliminated = records[index].amount;
             }
@@ -902,7 +932,16 @@ fn is_priced_bundle(
     bundle() == Some(true)
 }
 
-fn reference_value(rates: &[Fx], currency: Option<i32>, amount: i64) -> i64 {
+/// An amount of currency `from` in currency `to`.
+pub(super) fn value_in(rates: &[Fx], from: i32, to: i32, amount: i64) -> i64 {
+    if from == to {
+        amount
+    } else {
+        (rates[from as usize] / rates[to as usize]).mul_int(amount)
+    }
+}
+
+pub(super) fn reference_value(rates: &[Fx], currency: Option<i32>, amount: i64) -> i64 {
     currency.map_or(amount, |index| rates[index as usize].mul_int(amount))
 }
 
@@ -971,7 +1010,7 @@ pub fn foreign_eliminations(
         let record = &journal.records()[index];
         let actor = if incoming { record.payee } else { record.payer };
         let group = fold
-            .group_row(actor, index, false)
+            .group_row(actor, Lane::Cash, index)
             .expect("eliminated group");
         let row = rows
             .entry((flow_index, group, record.kind))
@@ -1011,16 +1050,23 @@ fn finish_week_evidence(ctx: &mut SimContext) {
     prices.observe_week(ctx.clock(), nodes, markets, rates, due, fork);
     ctx.world.price_evidence = prices;
     ctx.world.probe().stop("stats/prices", mark);
+    super::series::StatsSeries::observe_week(ctx);
+    let nodes = ctx.services.get::<NodeTable>();
     let mark = ctx.world.probe().timer();
     let mut regional = std::mem::take(&mut ctx.world.regional_evidence);
-    regional.finish_week(&ctx.world, nodes);
+    let money = ctx.world.probe().timer();
+    let claims = super::regional::bank_claims(ctx);
+    ctx.world.probe().stop("stats/series/money", money);
+    regional.finish_week(&ctx.world, nodes, &claims);
     ctx.world.regional_evidence = regional;
     ctx.world.probe().stop("stats/regional", mark);
     let mark = ctx.world.probe().timer();
     let clock = ctx.clock().clone();
     ctx.world.loss_evidence.finish_week(&clock);
     super::production_accounts::record_carriage_week(&mut ctx.world, nodes, clock.turn);
+    super::series::StatsSeries::record_boundary(&mut ctx.world, nodes, clock.turn);
     ctx.world.production_evidence.finish_week(&clock);
+    ctx.world.stats_series.finish_week(&clock);
     super::office::close_metal_year(ctx);
     ctx.world.probe().stop("stats/losses_and_carriage", mark);
     ctx.world.get_mut::<MarketStore>().cleared_demand.fill(0);
@@ -1050,8 +1096,8 @@ fn closing_sales(
             continue;
         }
         if let Some(g) = fold
-            .group_row(record.payee, index, false)
-            .filter(|&g| Some(g) != fold.group_row(record.payer, index, false))
+            .group_row(record.payee, Lane::Cash, index)
+            .filter(|&g| Some(g) != fold.group_row(record.payer, Lane::Cash, index))
         {
             closing_sales[g] +=
                 record.amount + foreign[index].map_or(0, |p| p.withheld - p.eliminated);
@@ -1073,8 +1119,8 @@ fn closing_sales(
             continue;
         }
         if let Some(g) = fold
-            .group_row(record.payee, index, true)
-            .filter(|&g| Some(g) != fold.group_row(record.payer, index, true))
+            .group_row(record.payee, Lane::Accrual, index)
+            .filter(|&g| Some(g) != fold.group_row(record.payer, Lane::Accrual, index))
         {
             closing_sales[g] += record.amount;
         }
@@ -1112,5 +1158,6 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) {
         crate::stats::JournalArchive::close(ctx, reconciliation);
         ctx.world.stats_history.push(stats);
         super::statement_history::close(ctx, &closing_sales);
+        super::macro_accounts::close_period(ctx);
     }
 }

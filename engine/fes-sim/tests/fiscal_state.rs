@@ -204,7 +204,8 @@ fn every_kind_has_a_decided_class() {
             LobbyFee,
             CompanyTax,
             CompanyTaxDistribution,
-            MiningRight
+            MiningRight,
+            RoadToll
         ]
     );
     assert_eq!(

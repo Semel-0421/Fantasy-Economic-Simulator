@@ -277,6 +277,51 @@ vault; a forced buy-back or a dividend owed on a short is lent from that bank's 
 `assert_asset_credit_is_private` (K1) is part of the long gate: no loan from a customer account, and a bank's
 asset credit within its capital and time deposits.
 
+## National accounts (statistics office)
+
+The office closes GDP, money and interest figures for every quarter and year, for the world, each continent, each
+nation and each region (`stats/macro_accounts/`). They are readable `statistics.publish_lag_weeks` after the close, by
+those who may read the scope's other tables. No rule of the game reads them.
+
+- `Table::Gdp`: GDP by production and by income, real GDP and the deflators, then the memo lines. Below the world the
+  figures are in local coins, and the deflator also holds the scope's relative price level.
+- `Table::MoneyVelocity`: mean M0, M1 and M2, velocity, Cambridge k, real balances, the loan and state bond rates with their real
+  values, and the quantity check (the changes of M, V, Y and P in logarithms, and what they leave over). Velocity and
+  k have no figure when nominal GDP is below zero, and the rates have none when a real rate does not fit.
+- The view `macro_release` shows the same lines as both tables.
+- Real figures begin at the close of year 2, whose mean prices are the reference.
+
+What counts as GDP, by production record (at the market price when posted):
+
+| Record | Production | Income |
+|---|---|---|
+| Facility output, transport output | + market output | in the lines below |
+| Output of households at home | + own-account output | + own-account income, the same number |
+| Inputs and aids used, haul of a facility's delivery | − intermediate input | - |
+| Services a carrier buys under a contract | not subtracted (the sellers have no output record); memo | - |
+| Product and aid subsidies | memo | memo |
+| Consigned output, list-price and cash-only lanes | not counted (the same units again) | - |
+
+By payment (the payer's account decides; a payment across a currency border counts once, on the payer's side):
+
+| Payment | Production | Income |
+|---|---|---|
+| Wages paid by the national wallet, whatever paid for them (excess reserves, towns, a bond issue, roads) | + government output at cost | + public wages, with a memo line for each source |
+| Wages paid by a company, a state enterprise included | in market output | + wages |
+| Wages paid by nobles and the player | none | memo |
+| Construction | + construction at cost | + construction pay |
+| Dividends to households, nobles, the player and the state | - | + dividends |
+| Dividends to a company; dividends households pass on | - | memo |
+| Taxes, tolls and paid subsidies | memo | memo |
+| Rent, interest, fees, freight and claims | none | in the closing line |
+| Loans, deposits, shares, bonds, minting and seizures | none | none |
+
+`GDP by income` closes on `GDP by production` through one line, retained profit and distribution margin. That line is a
+remainder and can be negative. Trade, commission, storage and insurance have no output record, so GDP is too low by the
+trade margin and too high by the freight that merchants pay. State building and plot costs paid as a purchase are not
+construction output: the goods bought are already the output of their producers, and land is no output. GDP by
+expenditure is not built.
+
 ## Unity implementation notes
 P9 built the player's banking; P9b added NPC loans, money totals, records, statistics and financial events.
 - `NodeBanks` (world component): branches are the core towns (DEC-104); the international

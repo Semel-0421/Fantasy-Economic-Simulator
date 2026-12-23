@@ -5,7 +5,6 @@
 use super::asset_prices::Refs;
 use super::finance::event_kind::{CREDIT_CRUNCH, NONE, RATE_SPIKE};
 use super::finance::reserve_ratio;
-use super::groups::is_bank;
 use super::merchants::AgentTable;
 use super::private_banks::deposits::CustodyTable;
 use super::private_banks::fund::FundTable;
@@ -22,7 +21,7 @@ use crate::context::SimContext;
 use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::Account;
+use crate::stats::{Account, MoneyClass};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx};
@@ -91,16 +90,7 @@ impl MoneyTotals {
         let groups = world.get::<GroupTable>();
         for (account, coins) in Account::balances(world).filter(|(_, coins)| *coins > 0) {
             match account {
-                Account::BankReserve(_)
-                | Account::DebtFund(_)
-                | Account::CrownPurse(_)
-                | Account::NationalCustody(_)
-                | Account::BankVault(_)
-                | Account::BankGuarantee(_)
-                | Account::PostalTransit(_)
-                | Account::BankTerm(_)
-                | Account::BankFund(_)
-                | Account::InternationalReserve(_) => {}
+                _ if account.money_class(groups) != MoneyClass::Outside => {}
                 Account::Player(currency) => {
                     self.add_cash(nodes, banks, player.node, currency, coins)
                 }
@@ -111,7 +101,6 @@ impl MoneyTotals {
                     nodes.continent[agents.home[a as usize] as usize],
                     coins,
                 ),
-                Account::Group(g) if is_bank(groups.kind[g as usize]) => {}
                 _ => self.add_here(nodes, banks, account.node(world), coins),
             }
         }

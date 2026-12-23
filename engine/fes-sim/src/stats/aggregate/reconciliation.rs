@@ -1,4 +1,4 @@
-use super::{Account, BTreeMap, Fold, ForeignPosting, TransferKind};
+use super::{Account, BTreeMap, Fold, ForeignPosting, Lane, TransferKind};
 
 /// Unresolved foreign clearing items, counted once per group, link and transfer kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,7 +58,7 @@ impl Fold<'_> {
                 (payer, Account::InternationalReserve(_)) => payer,
                 _ => continue,
             };
-            if let Some(group) = self.group_row(actor, index, false) {
+            if let Some(group) = self.group_row(actor, Lane::Cash, index) {
                 summary.entry(group).or_default().unmatched += 1;
             }
         }
@@ -74,14 +74,16 @@ impl Fold<'_> {
         let records = self.journal.records();
         let record = records[index];
         let posting = postings[index].expect("foreign clearing leg");
-        if matches!(record.kind, TransferKind::FxFee | TransferKind::Tax)
-            || posting.eliminated > 0
+        if matches!(
+            record.kind,
+            TransferKind::FxFee | TransferKind::Tax | TransferKind::RoadToll
+        ) || posting.eliminated > 0
             || posting.rounded_zero_debit
         {
             return None;
         }
         let actor = if incoming { record.payee } else { record.payer };
-        let group = self.group_row(actor, index, false)?;
+        let group = self.group_row(actor, Lane::Cash, index)?;
         let mut counterparts = opposing
             .iter()
             .copied()
@@ -95,12 +97,48 @@ impl Fold<'_> {
             ReconciliationIssue::Unmatched
         } else if incoming
             && counterparts
-                .any(|other| self.group_row(records[other].payer, other, false) == Some(group))
+                .any(|other| self.group_row(records[other].payer, Lane::Cash, other) == Some(group))
         {
             ReconciliationIssue::MissingBasis
         } else {
             return None;
         };
         Some(((group, record.kind), issue))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Account, Fold, TransferKind};
+    use crate::agents::requests::{request_id, Poster};
+    use crate::stats::{set_facility_group, transfer_from_buffer, Record};
+    use crate::world::NodeTable;
+
+    /// Unmatched legs when the escrow of a facility's request pays 3 coins abroad.
+    fn unmatched(kind: TransferKind) -> usize {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let world = &mut ctx.world;
+        set_facility_group(world, 0, 0);
+        world.journal.clear();
+        let toll = Record {
+            payer: Account::RequestEscrow(request_id(Poster::Facility(0), 0)),
+            payee: Account::InternationalReserve(0),
+            amount: 3,
+            kind,
+            turn: 0,
+        };
+        assert_eq!(transfer_from_buffer(world, toll, &mut 3), 3);
+        world.journal.link_foreign(0, 1, 0);
+        let fold = Fold::new(world, ctx.services.get::<NodeTable>(), &world.journal);
+        let summary = fold.intragroup_reconciliation(&fold.foreign_postings());
+        summary.values().map(|row| row.unmatched).sum()
+    }
+
+    #[test]
+    fn a_road_toll_leg_is_no_reconciliation_issue() {
+        assert_eq!(unmatched(TransferKind::RoadToll), 0);
+        assert_eq!(unmatched(TransferKind::Tax), 0);
+        assert_eq!(unmatched(TransferKind::ShipperToll), 1);
     }
 }

@@ -5,14 +5,16 @@ use crate::views::{
     WorldMetal,
 };
 
-impl<T: Wire> Wire for [T; 2] {
-    const MIN_BYTES: usize = 2 * T::MIN_BYTES;
+impl<T: Wire, const N: usize> Wire for [T; N] {
+    const MIN_BYTES: usize = N * T::MIN_BYTES;
     fn write(&self, w: &mut Writer) -> io::Result<()> {
-        self[0].write(w)?;
-        self[1].write(w)
+        self.iter().try_for_each(|item| item.write(w))
     }
     fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Ok([T::read(r)?, T::read(r)?])
+        let items = (0..N).map(|_| T::read(r)).collect::<Result<Vec<_>, _>>()?;
+        Ok(items
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("N items were read")))
     }
 }
 wire_struct!(MetalYears {

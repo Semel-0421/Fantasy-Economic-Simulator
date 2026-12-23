@@ -292,7 +292,7 @@ One fresh reviewer read the whole branch (068af05 against 742ff2f). No critical 
 - Fixed: `retail_route` (`agents/seeding/opening/opportunities.rs:758`) drew the licence between nations for a trail too, so the forecasts of new and moving trading companies refused what the job allows. It reads the random stream directly, so the Task 5 search for `license_row` missed it. `a_forecast_crosses_a_border_by_trail_without_a_licence`: `1 test run: 0 passed, 1 failed` ([false, false] for road and trail), after the fix `1 test run: 1 passed`. No trail of `data/free` crosses a border; the reviewer counts 275 of 2175 on fullscale.
 - Corrected: the statement on `merchants.judge_hops` in Task 3.
 - To the lead, not changed, because a change would alter approved rules: open questions 4, 5 and 6.
-- Minor, left as they are: `terrain.trail.cost_permille` and `terrain.trail.extra_turns` act after the charge floor and the turn limit, so a config other than the default (1000 and 0) can undo them (`world/routes.rs`, `push`); no test runs an unlicensed merchant over a computed trail between nations (the merchant tests turn a road into a trail and move the border).
+- Minor: `terrain.trail.cost_permille` and `terrain.trail.extra_turns` acted after the charge floor and the turn limit (fixed later, Review 1, finding 3). Left as it is: no test runs an unlicensed merchant over a computed trail between nations (the merchant tests turn a road into a trail and move the border).
 
 ## Open questions for the lead (added to 0.5)
 
@@ -308,8 +308,8 @@ Question 4 (`share_capacity`, `M/flow_job.rs:450`) belongs here too: by the mean
 ## Cost of route finding, at the end
 
 - Precomputed at load or start: trails (26 to 33 ms on fullscale, test profile), then `RoadDistances` (one Dijkstra per node, cut at 8 turns). Both again after prehistory adds a road, never in a week.
-- Cached: per-route cost and danger, production lines (dropped when the generation of `RoadDistances` changes). The memo of the merchant search lives for one search. No cache was added and nothing new is saved. `TrailPaths` is derived like the route table.
-- Worst case per query: turns or cost, a binary search in one row; next hop, that for each way out (at most 10 on fullscale); `joined_by_trail`, a scan of the ways out of one place, asked only where a licence would be refused (`may_go`) or at a border (the forecast, cargo of the player); one look beyond, at most 10 x 9 x 9 walks at three hops.
+- Cached: per-route cost and danger, production lines (dropped when the generation of `RoadDistances` changes). The memo of the merchant search lives for one search; since Review 1 it also holds what lies beyond a place. Nothing new is saved. `TrailPaths` is derived like the route table.
+- Worst case per query: turns or cost, a binary search in one row; next hop, that for each way out (at most 10 on fullscale); `joined_by_trail`, a scan of the ways out of one place, asked only where a licence would be refused (`may_go`) or at a border (the forecast, cargo of the player); one look beyond, at most 10 x 9 x 9 walks at three hops without the memo of Review 1. With it, each way out of a place is weighed at most once per number of hops left, good and group.
 
 ## For the client, after M3
 
@@ -345,5 +345,71 @@ Wasm leftovers met on the way: none.
 1. On the lead's order: the default suite once, `cargo nextest run --all-features` in `engine/`, and clippy for the whole workspace.
 2. Recorded fixtures that change, to be recorded again at M3: `fixtures/data/config_fields.json` and the other config fixtures (new keys, five terrain entries); the data hashes of `data/free` and `data/fullscale` (tile file and config); everything that holds the route count or the world hash (28 pairs, 56 routes on free; 2175 pairs, 4350 routes on fullscale); merchant, price, trade and start fixtures of both maps (new trade); the web fixture `map.json` (new fields).
 3. Two measurements at the M3 join, before and after: the time of the merchant step on `data/fullscale` (open question 5); the share of trade that moves by trail, with the tariff income.
+
+## For M3: redesign
+
+Decision (user, through the lead): questions 4 and 6 are checked at M3 and designed anew. `share_capacity` and `walk` are not changed and have no new tests. The smallest change for each, from reading only:
+
+**Question 4, capacity (`M/flow_job.rs`, `share_capacity`).**
+
+- Example (reviewer): a node of capacity 100 with one 1-turn road and four idle trails leaves the road 20; without the trails it had 100.
+- Smallest change: count only the roads. A road gets capacity / (roads x its turns), as before trails. The trails share what is left, (capacity - the sum of the road budgets) / (trails x turns). Where every road takes one turn nothing is left for trails; the other choice is to give trails what the roads did not use, with a second pass in `move_cell`.
+- One file. No saved state, no config key.
+
+**Question 6, a request by road refused (`M/job_requests.rs`, `walk`).**
+
+- Example (reviewer): a merchant bound to its region has a request from A to B, both in region 1. The shortest way goes by trail through a village X of region 2, so the request is refused, though a road stays in region 1.
+- Smallest change: when the shortest way is refused, try the shortest way by roads only. `go_toward` in the same file must choose by the same rule, because it asks for the next hop again at every node and would leave by the trail.
+- Needs a second `RoadDistances` over the roads only: `world/road_distance.rs`, `world/mod.rs`, the rebuild after prehistory (`agents/start/history.rs`, `history/effects.rs`), and `M/job.rs` and `M/system.rs` to pass it on. The goods licence has the same case in `I/carriage/facility_direct.rs` and `carriage.rs`.
+- No saved state (derived), no config key. Cost: a second table in memory and one more build at load.
+
+## Review 1 (Gemini)
+
+Read at 8b2173be, verdict REVISE. Findings 1 and 2 are questions 4 and 6 above. The rest is done. This section also answers the lead's reading of the open questions: `web/` stays untouched, scenario worlds get trails, and the aggregate flow licence is noted and not part of this package.
+
+**3. Terrain values of trails.** `compute_trails` now applies `terrain.trail.extra_turns` and `terrain.trail.cost_permille` before the turn limit and the charge floor, and `push_trails` writes the result as it is. Chosen over "trails take neither" because the design gives Trail its own entry in the terrain arrays, so the keys keep their effect. The charge is rounded up once, after the multiplier. Data routes add with `saturating_add` and their charges stop at the largest `i32`; no `wrapping_add` is left there (no test of its own).
+
+Refused at reading, all five terrains: `cost_permille` outside 1 to 100000, `danger_permille` outside 0 to 10000, `extra_turns` outside 0 to 52. The bounds are mine, to be changed freely. Cost 0 is refused because free roads would take the floor from the trails. Both shipped configs pass.
+
+- Failed, then passed: `the_terrain_values_of_trails_count_before_the_limits`, `a_trail_equals_the_brute_force_cheapest_path`, `terrain_values_out_of_range_are_refused`.
+
+**4. Memo of the merchant search.** The key is right: `beyond_with` bars only the neighbour it came from, so its value depends on the place, the hops left and that neighbour, and on nothing earlier. What it reads: the ways out of the place; `may_go` (group, reach, map); price, need, buyers' cash and toll of the next place; route charge and vehicle. All of it is fixed while one good of one group is weighed. The memo lives as long as the node values: one good of one search.
+
+`Onward` keeps the best value, its neighbour and the best by any other neighbour. The first look leaves out the way back; that way is weighed only when a later look comes from elsewhere. So a search never walks more than before, which the test asserts for each search.
+
+Same choice and same value as the walk without the memo (a test-only twin), on 200 random small maps and on both shipped maps from every start place, with the group's own reach and with every licence:
+
+| map | searches | with a load | with a bid | walks before | walks after | less |
+|---|---|---|---|---|---|---|
+| random maps | 1332 | 766 | 36 | 1740393 | 969049 | 44% |
+| free | 72 | 56 | 56 | 124832 | 105738 | 15% |
+| fullscale | 3160 | 600 | 600 | 19737223 | 15911009 | 19% |
+
+- On fullscale the saving is modest: the memo does not bring the search back to its size before trails. Open question 5 stays for the M3 timing. Walks are counted, time is not measured.
+- The shipped maps are searched with prehistory and the world-sized start switched off and with random stock and prices, to keep the test short. The start of the world is therefore not the one of play.
+- Not covered by the memo: `carry_worth` (`M/job_carry.rs`) uses `beyond` without any memo, `most_paid_nearby` (`M/job_bids.rs`) walks on its own.
+
+**5. Quote with insurance on a trail.** The quote is refused with the code and text of the command; both ask `no_cover` in `commands/travel.rs`. Failed, then passed: `insurance_on_a_trail_is_refused`. The client must be ready for a refused quote there.
+
+**6. `wrap=1` with fewer than 3 columns** is refused. Failed, then passed: `a_wrap_needs_three_columns`.
+
+**7. Header of the tile file.** A leading BOM is skipped, for the header and the rows. A second `cols`, `rows` or `wrap` is refused. Failed, then passed: `a_leading_bom_changes_nothing`, `a_repeated_header_key_is_refused`.
+
+**8. Tests.** These passed at once and found no fault, except the first, which failed on finding 3:
+
+- The brute-force test takes the floor from the config and the real cheapest road, and varies both, the terrain values of trails and the order of a direct pair.
+- `ten_weeks_with_trail_trade_keep_the_coins_and_the_metal_goods`: goods are checked beside coins, but only the coin metals have a full balance of goods in the tests; other goods are not checked.
+- `a_save_of_other_tiles_is_refused`: other tiles, and a map without tiles, are refused by the data hash.
+- `with_three_hops_a_buyer_two_trails_past_the_next_place_draws_the_load`: `merchants.judge_hops` 1 and 2 choose nothing, 3 chooses the load. The shipped maps are searched with 3 too.
+
+**9. `trade_license_needed`** takes the route table and answers `None` on a trail; `cargo_may_leave` no longer asks twice. `a_trade_licence_is_needed_by_road_and_not_by_trail` fails when the rule is taken out and passes with it.
+
+**Checks.** fmt clean; clippy (four packages, `--lib --tests --all-features -D warnings`) clean.
+
+- fes-sim, filter `test(/trail|tile|merchant|trip_quote|travel|request|carriage|road|places|opportunit|known_quotes|metals_flows|world_module|history_events|map_view/)`: `369 tests run: 369 passed, 1837 skipped`. The test of finding 9 came after it; then `test(trails_)`: `28 tests run: 28 passed`.
+- fes-data and fes-core: `148 tests run: 148 passed, 7 skipped`. The default profile leaves out the four recorded-fixture tests that fail in CI until M3.
+- The full suite was not run.
+
+`origin/claude/plan4a-impl` has moved on to 2a1840d1 (statistics joined). It is not merged here; a trial merge shows no conflict, and the joined tree is not built or tested.
 
 END OF REPORT

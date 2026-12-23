@@ -33,7 +33,7 @@ pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
-pub use routes::{build_routes, RouteTable, TrailPaths};
+pub use routes::{arrival_levies_apply, build_routes, RouteTable, TrailPaths};
 pub use start_mark::StartMark;
 pub(crate) use undo_list::UndoList;
 

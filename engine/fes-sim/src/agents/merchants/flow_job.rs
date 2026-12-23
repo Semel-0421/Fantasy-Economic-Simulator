@@ -9,6 +9,7 @@ use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_co
 use crate::economy::sovereign_sales::SovereignPurses;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, GoodsRecord, Journal, Record, TransferKind};
+use crate::world::{arrival_levies_apply, RouteTable};
 use fes_core::{Fx, QualityGrade, SimDetail};
 
 pub(super) fn road_loss_raw(expected: i64, vehicle_danger: i64) -> i64 {
@@ -44,8 +45,7 @@ pub struct FlowJob<'a> {
     pub out_start: &'a [i32],
     pub out_count: &'a [i32],
     pub route_index: &'a [i32],
-    pub route_to: &'a [i32],
-    pub route_turns: &'a [i32],
+    pub routes: &'a RouteTable,
     pub route_cost_raw: &'a [i64],
     pub route_budget: &'a mut [i64],
     pub route_expected_loss: &'a [i64],
@@ -454,7 +454,8 @@ impl FlowJob<'_> {
         let routes = (first..last)
             .filter(|&k| {
                 self.cross_flow_raw > 0
-                    || self.continent[u(self.route_to[u(self.route_index[k])])] == self.continent[n]
+                    || self.continent[u(self.routes.to[u(self.route_index[k])])]
+                        == self.continent[n]
             })
             .count() as i64;
         if routes == 0 {
@@ -462,11 +463,11 @@ impl FlowJob<'_> {
         }
         for k in first..last {
             let r = u(self.route_index[k]);
-            let cross = self.continent[u(self.route_to[r])] != self.continent[n];
+            let cross = self.continent[u(self.routes.to[r])] != self.continent[n];
             self.route_budget[r] = if self.cross_flow_raw <= 0 && cross {
                 0
             } else {
-                self.capacity[n] / (routes * i64::from(self.route_turns[r].max(1)))
+                self.capacity[n] / (routes * i64::from(self.routes.travel_turns[r].max(1)))
             };
         }
         true
@@ -483,7 +484,7 @@ impl FlowJob<'_> {
             if self.route_budget[u(r)] <= 0 {
                 continue;
             }
-            let to_cell = self.find_cell(self.route_to[u(r)], self.cell_good[u(c)]);
+            let to_cell = self.find_cell(self.routes.to[u(r)], self.cell_good[u(c)]);
             if to_cell < 0 {
                 continue;
             }
@@ -521,7 +522,7 @@ impl FlowJob<'_> {
         budget: &mut i64,
         ledger: &mut Settlement,
     ) {
-        let to = self.route_to[u(r)];
+        let to = self.routes.to[u(r)];
         let good = self.cell_good[u(from_cell)];
         let cross = self.continent[u(from)] != self.continent[u(to)];
         let sell = self.in_origin_coin(from, to, i64::from(self.price[u(to_cell)]));
@@ -531,7 +532,7 @@ impl FlowJob<'_> {
         let buy = i64::from(self.price[u(from_cell)]);
         let vehicle = self.vehicle_unit_raw[u(from)];
         let per_unit_raw = Fx::round_shift(self.route_cost_raw[u(r)].wrapping_mul(vehicle));
-        let toll = Fx::mul_int_raw(sell, self.toll_rate(to, good));
+        let toll = Fx::mul_int_raw(sell, self.toll_rate_by(r, good));
         let margin_raw = ((sell - buy - toll) << Fx::FRACTION_BITS) - per_unit_raw;
         if margin_raw <= 0 || margin_raw < self.min_margin_raw[u(from)] * buy {
             return;
@@ -597,9 +598,9 @@ impl FlowJob<'_> {
         let destination = u(to_cell);
         let good = self.cell_good[source];
         let weight = i64::from(self.good_weight[u(good)]);
-        let to = self.route_to[u(route)];
-        let toll_per_unit =
-            Fx::mul_int_raw(i64::from(self.price[destination]), self.toll_rate(to, good)).max(0);
+        let to = self.routes.to[u(route)];
+        let there = i64::from(self.price[destination]);
+        let toll_per_unit = Fx::mul_int_raw(there, self.toll_rate_by(route, good)).max(0);
         let provider = ledger.household_core.map_or(from, |core| core[n]);
         let road_loss = self.route_expected_loss[u(route)];
         let danger = self.vehicle_danger_raw[n];
@@ -784,7 +785,12 @@ impl FlowJob<'_> {
         value - Fx::mul_int_raw(value, self.exchange_fee_raw)
     }
 
-    fn toll_rate(&self, to: i32, good: i32) -> i64 {
+    /// The toll rate at the end of a route, for goods arriving by it.
+    fn toll_rate_by(&self, route: i32, good: i32) -> i64 {
+        if !arrival_levies_apply(self.routes, u(route)) {
+            return 0;
+        }
+        let to = self.routes.to[u(route)];
         let mut rate = self.tariff[u(to)];
         let category = self.good_category[u(good)];
         if self.category_specialty[u(to * self.category_count + category)] != 0 {

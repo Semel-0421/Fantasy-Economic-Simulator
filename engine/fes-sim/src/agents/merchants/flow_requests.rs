@@ -24,7 +24,9 @@ use crate::stats::inventory::owner_group;
 use crate::stats::{
     record_goods, transfer_from_buffer, Account, GoodsRecord, Record, TransferKind,
 };
-use crate::world::{NodeBanks, NodeTable, NodeTolls, RoadDistances, RouteTable, WorldState};
+use crate::world::{
+    arrival_levies_apply, NodeBanks, NodeTable, NodeTolls, RoadDistances, RouteTable, WorldState,
+};
 use fes_core::{Fx, QualityGrade, SimDetail};
 use std::mem::take;
 
@@ -237,7 +239,7 @@ impl Fill<'_> {
                 return None;
             }
             let toll = Fx::mul_int_raw(price, self.toll_rate(at, q.good));
-            if toll > 0 {
+            if toll > 0 && arrival_levies_apply(routes, route) {
                 tolls.push((
                     crate::agents::money_ledger::state_account(nodes, banks, at),
                     toll,

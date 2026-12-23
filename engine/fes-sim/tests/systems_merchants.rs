@@ -25,7 +25,7 @@ use fes_sim::agents::{
 };
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::Account;
-use fes_sim::world::NodeTable;
+use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::{SimEventRecord, Simulation, SimulationBuilder, System};
 
 const MERCHANT_HOLDER_BASE: i32 = 2 << 28;
@@ -370,7 +370,10 @@ fn node_memory_keeps_the_last_four_nodes() {
 /// C# `Rumors_ConserveMoney_AndTeachGroupsNodes`, with the money of the merchant step alone.
 #[test]
 fn rumors_conserve_money_and_teach_groups_nodes() {
-    let mut sim = build(&sample_with_config("key,value\nmerchants.rumors,1\n"), 42);
+    // The extra merchant step marks freight of the week ahead, which a hire rolled back at a
+    // quarter's start refuses; without trails none is rolled back.
+    let config = "key,value\nmerchants.rumors,1\ntrail.max_per_place,0\n";
+    let mut sim = build(&sample_with_config(config), 42);
     let mut merchants = MerchantSystem::default();
     let money = |sim: &Simulation| -> Vec<_> {
         (0..continent_count(sim))
@@ -470,8 +473,12 @@ fn run_aggregate_flow(foreign: bool, reserve: i64, exchange_fee_raw: i64) -> Flo
         out_start: &[0, 1],
         out_count: &[1, 0],
         route_index: &[0],
-        route_to: &[1],
-        route_turns: &[1],
+        routes: &RouteTable {
+            to: vec![1],
+            travel_turns: vec![1],
+            terrain: vec![0],
+            ..RouteTable::default()
+        },
         route_cost_raw: &[one],
         route_budget: &mut [0],
         route_expected_loss: &[Fx::from_permille(100).raw()],

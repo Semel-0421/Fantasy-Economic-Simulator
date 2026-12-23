@@ -132,7 +132,7 @@ impl DetailedJob<'_> {
                 continue;
             }
             let item_value = quantity * i64::from(self.p.price[u(cell)]);
-            tolls += Fx::mul_int_raw(item_value, self.toll_rate(destination, good));
+            tolls += Fx::mul_int_raw(item_value, self.toll_rate_by(route, good));
         }
         Charges {
             fee: self.route_fee(a, route, units),
@@ -203,7 +203,7 @@ impl DetailedJob<'_> {
         let load = self.load_at(a, destination, facility);
         let mut chance = self.encounter_chance(a, route, load.total);
         self.x.trip_stats[0] += 1;
-        let insured = self.buy_protection(a, node, &load, &mut chance);
+        let insured = self.buy_protection(a, (node, route), &load, &mut chance);
         if facility.is_none() {
             self.buy_cover(a, destination, load.own, self.r.hedge_chance_raw);
         }
@@ -256,8 +256,14 @@ impl DetailedJob<'_> {
     }
 
     /// The policy first, then guards for what the group still fears, weighed by its loss aversion
-    /// (DEC-099). Returns whether it is insured.
-    fn buy_protection(&mut self, a: usize, node: i32, load: &Load, chance: &mut i64) -> bool {
+    /// (DEC-099). Nobody insures a trip over a trail. Returns whether it is insured.
+    fn buy_protection(
+        &mut self,
+        a: usize,
+        (node, route): (i32, i32),
+        load: &Load,
+        chance: &mut i64,
+    ) -> bool {
         let abroad = self.abroad(a, node);
         let r = self.r;
         let mut expected =
@@ -275,6 +281,7 @@ impl DetailedJob<'_> {
             premium = Fx::mul_int_raw(premium, r.member_premium_raw);
         }
         let insured = !abroad
+            && !self.p.routes.is_trail(u(route))
             && Fx::mul_int_raw(expected, r.insurance_refund_raw) * aversion > premium
             && self.fund_premium(a, load, premium);
         if insured {

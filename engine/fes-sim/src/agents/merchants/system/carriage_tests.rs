@@ -21,6 +21,8 @@ mod detailed_freight_tests;
 mod payment_tests;
 #[path = "sovereign_route_tests.rs"]
 pub(super) mod sovereign_route_tests;
+#[path = "trail_tests.rs"]
+mod trail_tests;
 #[path = "wholesale_fx_tests.rs"]
 mod wholesale_fx_tests;
 

@@ -43,13 +43,13 @@ pub(super) struct RequestPick {
 
 /// A stretch of road: its turns and what it charges the group, in the group's coins.
 #[derive(Default)]
-struct Leg {
-    turns: i32,
+pub(super) struct Leg {
+    pub turns: i32,
     /// Base fees of the hops.
     fixed: i64,
     /// Per-unit charges of the hops (raw Fx a unit) and the sum of the toll rates at their ends.
     unit_raw: i64,
-    toll_raw: i64,
+    pub toll_raw: i64,
     routes: Vec<i32>,
 }
 
@@ -238,7 +238,14 @@ impl DetailedJob<'_> {
 
     /// The shortest road path from `from` to `to`, hop by hop, with what each hop charges; `None`
     /// when the group may not go all the way.
-    fn walk(&self, a: usize, from: i32, to: i32, good: i32, reach: &GroupReach) -> Option<Leg> {
+    pub(super) fn walk(
+        &self,
+        a: usize,
+        from: i32,
+        to: i32,
+        good: i32,
+        reach: &GroupReach,
+    ) -> Option<Leg> {
         let vehicle = self.vehicle_cost(a);
         let unit = self.vehicle_unit_cost(a);
         let mut leg = Leg::default();
@@ -252,7 +259,7 @@ impl DetailedJob<'_> {
             leg.turns += self.p.route_turns[u(route)];
             leg.fixed += Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(route)]), vehicle);
             leg.unit_raw += Fx::round_shift(self.p.route_cost_raw[u(route)].wrapping_mul(unit));
-            leg.toll_raw += self.toll_rate(next, good);
+            leg.toll_raw += self.toll_rate_by(route, good);
             leg.routes.push(route);
             at = next;
         }

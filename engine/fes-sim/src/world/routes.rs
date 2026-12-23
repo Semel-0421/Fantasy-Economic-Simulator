@@ -22,6 +22,12 @@ pub struct RouteTable {
     pub route_index: Vec<i32>,
 }
 
+/// Whether goods that arrive by this route pay the tariff and the specialty surcharge of the place:
+/// a trail has no gate.
+pub fn arrival_levies_apply(routes: &RouteTable, route: usize) -> bool {
+    !routes.is_trail(route)
+}
+
 impl RouteTable {
     pub fn count(&self) -> usize {
         self.from.len()
@@ -30,6 +36,14 @@ impl RouteTable {
     /// A back way over the tiles, not a route of the map data.
     pub fn is_trail(&self, route: usize) -> bool {
         self.terrain[route] == RouteTerrain::Trail as u8
+    }
+
+    /// Whether the way out of one place to another is a trail.
+    pub fn joined_by_trail(&self, from: i32, to: i32) -> bool {
+        let start = self.out_start[from as usize] as usize;
+        let ways = &self.route_index[start..start + self.out_count[from as usize] as usize];
+        ways.iter()
+            .any(|&r| self.to[r as usize] == to && self.is_trail(r as usize))
     }
 
     /// The Road with the lowest cost per turn, as `(cost_per_unit, travel_turns)`; the first of equals.

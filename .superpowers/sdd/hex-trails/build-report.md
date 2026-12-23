@@ -203,3 +203,43 @@ Tests adapted: `world_module` compares the C# route list and the recorded start 
 
 Departures: the state site and defence tests are unit tests (`state_projects_seed_tests.rs`, `defense.rs`), since those functions are private. `BuildRoad`'s other refusals stay uncoded.
 
+## Task 5: the back-way rules
+
+Built: `world::arrival_levies_apply(routes, route)` is the one tariff rule; `RouteTable::joined_by_trail(from, to)` is the one licence rule. On a trail: no tariff and no specialty surcharge on arrival, no trade licence asked, no insurance (the `Travel` command is refused: `RejectCode::Other`, "No insurance on a trail."; the quote shows 0; merchants buy no policy). Guards, encounters, route charges, range limits and the goods licence are unchanged.
+
+Inventory (every hit of the plan's grep; M = `agents/merchants/`):
+
+| Site | Tied to a route | Result |
+|---|---|---|
+| `M/job.rs` `toll_rate` | no, a node's rate | unchanged; `toll_rate_by(route, good)` added beside it |
+| `M/job_search.rs` `weigh_unit`, `beyond` | yes | changed |
+| `M/job_beyond.rs` `beyond_with` | yes, the memo is per node | changed: the node's rate stays in the memo and the route decides at use |
+| `M/job_carry.rs` `carry_worth` | yes | changed |
+| `M/job_trip.rs` `trip_charges` | yes | changed |
+| `M/job_requests.rs` `walk` | yes, per leg | changed |
+| `M/job_facility.rs` `pay_facility_load_toll` | yes, per leg | changed, takes the road |
+| `M/job_freight/payments.rs` `pay_carriage_tolls` | yes | changed, takes the route |
+| `M/aggregate/carriage.rs` `charge_aggregate_tolls` | yes, per leg | changed |
+| `M/flow_job.rs` `flow`, `move_owned`; `M/flow_job/imports.rs` | yes | changed; `FlowJob` holds the route table instead of two of its columns |
+| `M/flow_requests.rs` `road` | yes, per leg | changed |
+| `agents/intermediation/carriage/quote.rs` `route_tolls` | yes, per leg | changed |
+| `commands/travel.rs` `quote` | yes | changed (toll and insurance) |
+| `M/job_coins.rs` `may_go` | yes, by its two ends | changed: only the licence between nations |
+| `commands/travel.rs` `cargo_may_leave` | yes, by its two ends | changed; `trade_license_needed` unchanged |
+| `M/job_trip.rs` `buy_protection` | yes | changed: no policy on a trail |
+| `world/extras.rs`, `M/system.rs`, `M/aggregate.rs`, `replay_services.rs`, `testing/services.rs` | no, hold or compare the rates | unchanged |
+| `license_row` in `M/job.rs`, `M/flow_job.rs`, `M/flow_requests.rs`, `M/statics.rs` | no, the goods licence of a nation | unchanged |
+| `views/trip_quote.rs`, `scenario/statement.rs`, `commands/player_command.rs` | pass a quote or the option on | unchanged |
+
+- Red (the calls routed through the helpers, the rule still "always"): `23 tests run: 4 passed, 19 failed`; the four that pass pin what does not change (no licence by road, out of range, danger, ten weeks of coins). Six merchant tests first failed on their own scene (no indexed market, no buyers, no border on the free map); the scene was fixed and four of the six seen failing on the rule itself. `a_load_is_weighed...` and `what_lies_beyond...` got their buyers only in the run after the rule was in, so these two were never seen failing on the rule.
+- Green with the neighbours, `test(/trails|trail_tests::|for_a_trail_arrival|merchant|trip_quote|travel|request|carriage|supply|facility|contract|flow|scenario|coin_conservation|wait_on_road|roads|places|agency/)`: `547 tests run: 547 passed, 1630 skipped`. clippy (fes-sim, fes-golden) and fmt clean.
+
+Tests adapted: `systems_merchants::rumors_conserve_money_and_teach_groups_nodes` runs without trails. It runs the merchants a second time each week, which marks freight of the week ahead; the statistics section refuses that when a hire is rolled back at a quarter's start, and trade over trails made one roll back. Shown by a backtrace. No assertion changed; the engine never runs that second step.
+
+Departures:
+- Private merchant code is tested beside itself (`merchants/system/trail_tests.rs`, `system/custody_transit_tests/trail_tests.rs`, `flow_job/aggregate_tests.rs`, `carriage/quote_tests.rs`), the player and whole worlds in `tests/trails_back_way.rs`. The merchant tests turn one route from Road to Trail, so everything else is equal.
+- The memo key of `NodeValues` is not extended: the rate is a node's, only its use depends on the route.
+- `flow_job/imports.rs` moves goods between continents only and trails stay inside one, so the rule cannot fire there today; it is applied and tested all the same.
+- Conservation of goods over ten weeks is not tested: the suite has no goods balance to reuse. Coins are checked each week, and hired carriage delivers all ten units by trail.
+- Price cover (`buy_cover`) is not insurance and stays available on a trail.
+

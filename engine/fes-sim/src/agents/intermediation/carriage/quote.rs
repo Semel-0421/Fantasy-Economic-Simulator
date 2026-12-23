@@ -17,7 +17,10 @@ use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{AgentTable, ContractTable, GroupTable, LodState, PolicyState};
 use crate::economy::{markets::LotFill, CurrencyState, MarketStore};
 use crate::stats::Account;
-use crate::world::{node_currency, NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RouteTable};
+use crate::world::{
+    arrival_levies_apply, node_currency, NodeBanks, NodeSpecialties, NodeTable, NodeTolls,
+    RouteTable,
+};
 use crate::{SimContext, SimError};
 use fes_core::{det::det_hash, DetRandom, Fx, QualityGrade, SimDetail};
 use fes_data::SimulationConfig;
@@ -641,6 +644,7 @@ fn route_tolls(
     route
         .roads
         .iter()
+        .filter(|&&road| arrival_levies_apply(routes, road as usize))
         .filter_map(|&road| {
             let node = routes.to[road as usize];
             let (_, cell) = find_nearest_market(nodes, markets, node, load.good)?;

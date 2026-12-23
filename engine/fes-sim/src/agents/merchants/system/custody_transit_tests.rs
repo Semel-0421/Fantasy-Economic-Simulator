@@ -974,3 +974,6 @@ fn an_unlicensed_aggregate_order_waits_with_title_and_pays_for_actual_delay() {
         (6, 6, 10)
     );
 }
+
+#[path = "custody_transit_tests/trail_tests.rs"]
+mod trail_tests;

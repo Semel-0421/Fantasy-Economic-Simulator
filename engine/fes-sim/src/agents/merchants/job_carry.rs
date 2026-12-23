@@ -75,7 +75,11 @@ impl DetailedJob<'_> {
             let (item_value, left) = self.local_sale_value(a, to, cell, quantity, consigned.1);
             consigned.1 += left;
             value += item_value;
-            cost += self.spend(a, to, Fx::mul_int_raw(item_value, self.toll_rate(to, good)));
+            cost += self.spend(
+                a,
+                to,
+                Fx::mul_int_raw(item_value, self.toll_rate_by(r, good)),
+            );
         }
         let value = self.earn(a, to, value);
         let per_unit_raw =

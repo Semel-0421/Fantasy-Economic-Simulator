@@ -10,6 +10,7 @@ use super::job::{u, DetailedJob};
 use super::job_coins::GroupReach;
 use crate::probe::Counter;
 use crate::stats::Account;
+use crate::world::arrival_levies_apply;
 use fes_core::Fx;
 
 /// What a node pays a group for a unit of one good, as `beyond` works it out per neighbour.
@@ -283,7 +284,11 @@ impl DetailedJob<'_> {
             );
             let toll = Fx::mul_int_raw(
                 if value.cell >= 0 { value.here } else { worth },
-                value.toll_rate,
+                if arrival_levies_apply(self.p.routes, u(r)) {
+                    value.toll_rate
+                } else {
+                    0
+                },
             );
             best = best.max(worth - toll - Fx::mul_int_raw(1, carriage));
         }

@@ -430,7 +430,7 @@ impl DetailedJob<'_> {
         let toll = self.spend(
             a,
             to,
-            Fx::mul_int_raw(price, self.toll_rate(to, offer.good)),
+            Fx::mul_int_raw(price, self.toll_rate_by(r, offer.good)),
         );
 
         let beyond = self.beyond_with(
@@ -704,7 +704,7 @@ impl DetailedJob<'_> {
             );
             let toll = Fx::mul_int_raw(
                 if cell >= 0 { here } else { worth },
-                self.toll_rate(next, good),
+                self.toll_rate_by(r, good),
             );
             best = best.max(worth - toll - Fx::mul_int_raw(1, carriage));
         }

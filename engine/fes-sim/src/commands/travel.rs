@@ -20,8 +20,8 @@ use crate::scenario::ScenarioRules;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
-    NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState, RouteHazards, RouteTable,
-    WorldState,
+    arrival_levies_apply, NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState,
+    RouteHazards, RouteTable, WorldState,
 };
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade, RouteTerrain, WorldLevel};
@@ -188,7 +188,9 @@ pub fn quote(
         if is_specialty_category(db, specialties, to, db.good(GoodId(good)).category_index) {
             rate += tolls.specialty_surcharge[to as usize];
         }
-        toll += Fx::from_raw(rate).mul_int(item_value);
+        if arrival_levies_apply(routes, route) {
+            toll += Fx::from_raw(rate).mul_int(item_value);
+        }
         value += item_value;
     }
     let c = costs(world, services);
@@ -207,7 +209,7 @@ pub fn quote(
     } else {
         0
     };
-    let mut insurance = if options.insurance {
+    let mut insurance = if options.insurance && !routes.is_trail(route) {
         config.insurance_premium.mul_int(value_here)
     } else {
         0
@@ -325,11 +327,14 @@ pub fn trade_license_needed(nodes: &NodeTable, from: i32, to: i32) -> Option<(i3
     (nation >= 0 && nation != nodes.ancestor_at(to, WorldLevel::Nation)).then_some((kind, nation))
 }
 
-/// C# `PlayerTrip.CargoMayLeave` (DEC-116).
+/// C# `PlayerTrip.CargoMayLeave` (DEC-116); a trail passes no border post.
 pub fn cargo_may_leave(ctx: &SimContext, from: i32, to: i32) -> bool {
     let Some((kind, nation)) = trade_license_needed(nodes(ctx), from, to) else {
         return true;
     };
+    if ctx.services.get::<RouteTable>().joined_by_trail(from, to) {
+        return true;
+    }
     let load = cart_load(&ctx.world);
     load.0 <= 0 && load.1 <= 0
         || ctx
@@ -358,6 +363,9 @@ impl Command for Travel {
         let Some(q) = try_quote(ctx, self.destination, self.guards, self.insurance) else {
             return fail_code(Code::Other, &[], "No route to destination.");
         };
+        if self.insurance && ctx.services.get::<RouteTable>().is_trail(q.route as usize) {
+            return fail_code(Code::Other, &[], "No insurance on a trail.");
+        }
         if !cargo_fits(ctx, q.route as usize) {
             return fail_code(
                 Code::Other,

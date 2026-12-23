@@ -7,7 +7,7 @@ use crate::DataError;
 const MOST_COST_PERMILLE: i64 = 100_000;
 const DANGER_PERMILLE: (i64, i64) = (0, 10_000);
 /// A year.
-const MOST_EXTRA_TURNS: i32 = 52;
+pub(super) const MOST_EXTRA_TURNS: i32 = 52;
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
     for (t, tier) in TIERS.iter().enumerate() {

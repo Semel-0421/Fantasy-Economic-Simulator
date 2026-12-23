@@ -77,6 +77,10 @@ pub fn records_since(sim: &Simulation, start: usize) -> Vec<(Account, Account, i
         .collect()
 }
 
+/// Land tiles of the sample map with no place on them.
+const FREE_CITY_TILE: &str = "\n31,6,plains,,\n";
+const FREE_VILLAGE_TILE: &str = "\n29,7,hills,,\n";
+
 /// The sample map with a second nation on the first continent (Aurelia), one city and its
 /// village, joined to the first nation's capital by road.
 pub struct TwoNations(pub crate::common::Sample);
@@ -111,6 +115,11 @@ impl DataSource for TwoNations {
                 ]
                 .join("\n")
             ),
+            "map_tiles.csv" => {
+                assert!(text.contains(FREE_CITY_TILE) && text.contains(FREE_VILLAGE_TILE));
+                text.replace(FREE_CITY_TILE, "\n31,6,plains,,aur_n2_r1_c1\n")
+                    .replace(FREE_VILLAGE_TILE, "\n29,7,hills,,aur_n2_r1_c1_v1\n")
+            }
             _ => text,
         })
     }

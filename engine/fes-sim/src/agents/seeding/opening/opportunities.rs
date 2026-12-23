@@ -506,21 +506,24 @@ impl<'a> Opportunities<'a> {
         let mut best = None;
         for &road in &routes.route_index[start..start + routes.out_count[origin as usize] as usize]
         {
-            if retail_route(self.ctx, buyer, road as usize) {
-                self.compare_route(road as usize, buyer, &mut best);
+            let destination = routes.to[road as usize];
+            if !retail_route(self.ctx, buyer, road as usize) {
+                continue;
             }
+            // The licence is asked of this direct route, but the price is that of the pair's shortest
+            // path. The two differ where a direct route is not the shortest way; the M3 redesign of
+            // roads and trails is to settle it.
+            self.compare_route((origin, destination), buyer, &mut best);
         }
         best.map(|(_, trade)| trade)
     }
 
     fn compare_route(
         &mut self,
-        route: usize,
+        (origin, destination): (i32, i32),
         buyer: TradeBuyer,
         best: &mut Option<(ExpectedProfit, Trade)>,
     ) {
-        let routes = self.ctx.services.get::<RouteTable>();
-        let (origin, destination) = (routes.from[route], routes.to[route]);
         let market = self.ctx.world.get::<MarketStore>();
         let first = market.market_cell_start[origin as usize] as usize;
         let count = market.market_cell_count[origin as usize] as usize;
@@ -529,7 +532,7 @@ impl<'a> Opportunities<'a> {
             else {
                 continue;
             };
-            let Some(trade) = self.trade(route, (cell, target), buyer) else {
+            let Some(trade) = self.trade((origin, destination), (cell, target), buyer) else {
                 continue;
             };
             let profit =
@@ -540,17 +543,13 @@ impl<'a> Opportunities<'a> {
         }
     }
 
-    /// A trade carried out by `route` itself, whose licence was asked, even where a path of other
-    /// routes is shorter; the empty way back takes the shortest path.
     fn trade(
         &mut self,
-        route: usize,
+        (origin, destination): (i32, i32),
         (source, target): (usize, usize),
         buyer: TradeBuyer,
     ) -> Option<Trade> {
         let ctx = self.ctx;
-        let routes = ctx.services.get::<RouteTable>();
-        let (origin, destination) = (routes.from[route], routes.to[route]);
         let market = ctx.world.get::<MarketStore>();
         let good = market.cell_good[source];
         let price = i64::from(market.price[source]);
@@ -582,7 +581,7 @@ impl<'a> Opportunities<'a> {
         }
         let retail = self.projection(destination, target);
         let distances = ctx.services.get::<crate::world::RoadDistances>();
-        let weeks = routes.travel_turns[route];
+        let weeks = distances.turns(origin, destination)?;
         let cycle = weeks + distances.turns(destination, origin)?;
         let clearings = (WEEKS_PER_QUARTER - weeks - retail.next_clearance).max(0) / retail.period;
         if let Some(reads) = &mut self.reads {
@@ -613,7 +612,7 @@ impl<'a> Opportunities<'a> {
         }
         let quote = |units| {
             self.price_trade(
-                route,
+                (origin, destination),
                 (source, target),
                 (price, units, capacity),
                 retail,
@@ -625,7 +624,7 @@ impl<'a> Opportunities<'a> {
 
     fn price_trade(
         &self,
-        route: usize,
+        (origin, destination): (i32, i32),
         (source, target): (usize, usize),
         (price, units, capacity): (i64, i32, i32),
         retail: RetailProjection,
@@ -635,8 +634,6 @@ impl<'a> Opportunities<'a> {
         let market = ctx.world.get::<MarketStore>();
         let config = &ctx.services.database.config;
         let nodes = ctx.services.get::<NodeTable>();
-        let routes = ctx.services.get::<RouteTable>();
-        let (origin, destination) = (routes.from[route], routes.to[route]);
         let from = node_currency(nodes, origin) as usize;
         let to = node_currency(nodes, destination) as usize;
         let fx = ctx.world.get::<CurrencyState>();
@@ -662,7 +659,7 @@ impl<'a> Opportunities<'a> {
             ctx,
             &self.carriage,
             buyer.row,
-            (load, route),
+            load,
             capacity,
             buyer.projected_home(),
         )?;

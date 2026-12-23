@@ -1,4 +1,4 @@
-use super::{quarterly_role_candidates, retail_route, Opportunities, RoleReservations, TradeBuyer};
+use super::{quarterly_role_candidates, retail_route, TradeBuyer};
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::carriage::CarriageMode;
@@ -6,10 +6,9 @@ use crate::agents::intermediation::expected_profit::SpecialistRole;
 use crate::agents::merchants::traits::{trait_of, AGGRESSIVE, EXPEDITION};
 use crate::agents::{AgentTable, GroupTable, LodState};
 use crate::clock::WEEKS_PER_QUARTER;
-use crate::commands::travel::find_route;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{NodeTable, NodeTolls, RouteHazards, RouteTable};
+use crate::world::{NodeTable, RouteHazards, RouteTable};
 use crate::{SimContext, Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
 use fes_core::{QualityGrade, RouteTerrain, SimDetail, WorldLevel};
@@ -234,61 +233,6 @@ fn competing_surveys_reserve_one_load_in_serial_order() {
             "no stale survey with {workers} workers"
         );
     }
-}
-
-/// No map gives one pair two routes, so one of other places is laid beside the village road, as
-/// long and as dear a unit, but with a fee and more weeks of its own.
-#[test]
-fn a_forecast_prices_the_route_it_asked_the_licence_of() {
-    let mut sim = SimulationBuilder::from_data(&FileDataSource::new(flat_free_data_dir()), 42)
-        .unwrap()
-        .build()
-        .unwrap();
-    let ctx = sim.context_mut();
-    set_detail(ctx, SimDetail::Detailed);
-    let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
-    config.merchant_upkeep.fill(0);
-    config.labor_weekly_wage = 1;
-    let tolls = ctx.services.get_mut::<NodeTolls>();
-    tolls.tariff.fill(0);
-    tolls.specialty_surcharge.fill(0);
-    let (row, group) = trade_fixture(ctx);
-    let origin = ctx.world.get::<AgentTable>().home[row];
-    let nodes = ctx.services.get::<NodeTable>();
-    let destination = nodes.try_find("aur_n1_r1_c1").unwrap().0;
-    let routes = ctx.services.get_mut::<RouteTable>();
-    let road = find_route(routes, origin, destination) as usize;
-    let apart = |r: &usize| ![routes.from[*r], routes.to[*r]].contains(&origin);
-    let beside = (road + 1..routes.count()).find(apart).unwrap();
-    (routes.from[beside], routes.to[beside]) = (origin, destination);
-    routes.terrain[beside] = routes.terrain[road];
-    routes.cost_per_unit[beside] = routes.cost_per_unit[road];
-    routes.travel_turns[beside] = routes.travel_turns[road];
-    routes.base_fee[beside] = routes.base_fee[road] + 20;
-    routes.rebuild_out_lists(routes.out_start.len());
-    let buyer = TradeBuyer {
-        row: row as i32,
-        company: Some(group),
-        cash: 1_000,
-        rate: 0,
-        position: None,
-    };
-    let working = |ctx: &SimContext, route: usize| {
-        let mut market = Opportunities::new(ctx, [], RoleReservations::default());
-        let mut best = None;
-        market.compare_route(route, buyer, &mut best);
-        let trade = best.expect("a trade").1;
-        (trade.units, trade.working)
-    };
-    let (by_road, by_other) = (working(ctx, road), working(ctx, beside));
-    assert_eq!(by_road.0, by_other.0);
-    assert!(by_other.1 > by_road.1, "{by_road:?} {by_other:?}");
-    let routes = ctx.services.get_mut::<RouteTable>();
-    routes.travel_turns[beside] = WEEKS_PER_QUARTER;
-    let mut market = Opportunities::new(ctx, [], RoleReservations::default());
-    let mut best = None;
-    market.compare_route(beside, buyer, &mut best);
-    assert!(best.is_none(), "no quarter is long enough for that route");
 }
 
 /// The forecast asks for the trade licence where the job does: at a border road, not on a trail.

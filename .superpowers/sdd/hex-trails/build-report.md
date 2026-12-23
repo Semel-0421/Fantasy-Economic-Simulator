@@ -363,6 +363,8 @@ Decision (user, through the lead): questions 4 and 6 are checked at M3 and desig
 - Needs a second `RoadDistances` over the roads only: `world/road_distance.rs`, `world/mod.rs`, the rebuild after prehistory (`agents/start/history.rs`, `history/effects.rs`), and `M/job.rs` and `M/system.rs` to pass it on. The goods licence has the same case in `I/carriage/facility_direct.rs` and `carriage.rs`.
 - No saved state (derived), no config key. Cost: a second table in memory and one more build at load.
 
+**The price of an opening forecast (`opportunities.rs`, `best_trade`).** The licence is asked of the direct route, but the price is that of the pair's shortest path. The two differ where a direct route is not the shortest way. To be settled with the roads and trails.
+
 ## Review 1 (Gemini)
 
 Read at 8b2173be, verdict REVISE. Findings 1 and 2 are questions 4 and 6 above. The rest is done. This section also answers the lead's reading of the open questions: `web/` stays untouched, scenario worlds get trails, and the aggregate flow licence is noted and not part of this package.
@@ -480,10 +482,25 @@ Checks, once on the merged tree: `cargo fmt --check` and clippy (`-D warnings`) 
 
 ## Closing (third review, PASS with three minor points)
 
-1. **Turns of a trail.** `trail.max_turns` was already refused outside 1 to 8 at the config read (`max_turns_is_one_to_eight`); a compile-time check now ties that 8 to `MOST_ROUTE_TURNS`. `compute_trails` asks `route_fault` for turns and charge, so a config made by hand is refused as well. Test: `turns_past_the_bound_are_refused_not_cut` (failed first: 1001 turns were taken).
-2. **The forecast prices the route it asked the licence of.** `compare_route` could pick another way: weeks, fees, risk and tolls came from the shortest path of the pair, which may be another route or several hops. That can happen on real maps, for one pair needs only a direct route longer than a way round. The route is now passed down to `trading_trip` (`AggregateRoute::direct`). The empty way back still takes the shortest path. This changes opening and quarterly role forecasts wherever a direct route is not the shortest way. Test: `a_forecast_prices_the_route_it_asked_the_licence_of` (failed first: both routes cost 85).
+1. **Turns of a trail.** `trail.max_turns` was already refused outside 1 to 8 at the config read (`max_turns_is_one_to_eight`); a compile-time check now proves that 8 plus the highest `terrain.trail.extra_turns` (52) stays inside `MOST_ROUTE_TURNS`. `compute_trails` asks `route_fault` for turns and charge, so a config made by hand is refused as well. Test: `turns_past_the_bound_are_refused_not_cut` (failed first: 1001 turns were taken).
+2. **The forecast's price: tried and taken back.** ece0e23c priced the direct route in `compare_route`. The review of that round (Gemini, BLOCKED) showed that this drops or underrates trips that carriage makes by a shorter way round, and that the way back could cross the border by another terrain. The four files under `fes-sim/src/agents` are as at 394b4bba again (`AggregateRoute::direct` and its test are gone), with one comment at the call; see "For M3: redesign".
 3. **Roads of charge 0** are back in `random_world`; the brute-force comparison holds with them (floor 1).
 
-Checks: fmt and clippy clean; fes-data and fes-core `154 passed, 7 skipped`; fes-sim, the filter of Review 2 with `seeding`, `intermediation`, `hiring` and `relocation` added, `838 passed, 1560 skipped`.
+## Merge of plan4a-impl (C2) and the full suite
+
+Merged 37908400 (a57be93b): no conflict.
+
+Repair of a scene, one: `TwoNations` (`tests/common/credibility.rs`) adds a city and a village to the sample map, and the map now refuses a place without a tile. They get two free land tiles, 31,6 (plains) and 29,7 (hills). No assertion was changed. This mends `credibility_custody::a_claim_at_another_nation_goes_home`, `credibility_debasement::a_negative_remint_gain_offset_by_a_neighbour_is_refused` and `credibility_standard::a_tie_goes_to_the_lowest_issuer`.
+
+fmt and clippy (workspace, all targets, `-D warnings`) clean. Full default suite, once on this tree:
+
+`Summary [ 721.965s] 2536 tests run: 2535 passed (5 slow), 1 failed, 116 skipped`
+
+One failure, **left red for the lead to decide**: `systems_finance_b::closure_follows_loss_years`. The base (37908400) passes it; only this test and the three above were run there.
+
+- What fails: one week after facility 0 closed, its cash is 642, not 0 ("no upkeep, wages or sales").
+- Cause: `close_facility` (`agents/income_tax.rs`) pays out the cash and sets the level to 0, but leaves the facility's unsold goods on the market in its name. Facility 244 bought 23 units for 713; 71 went to the owning group as a dividend, 642 stayed on the closed row.
+- The base has the same fault: there the closed facility still owns 816 units after that week, and nobody bought any. The trails change who trades where, so here a buyer came.
+- Not repaired: the test is right about what it says. Emptying the stock in its scene would hide the fault, and what becomes of the goods is a rule. Choices: hand unsold goods to the owning group at closing; write them off; or let them sell and pass the money on to the group or the households.
 
 END OF REPORT

@@ -38,7 +38,18 @@ fn apply_mining(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataErro
         r.long("mining.quota_low_permille", c.mining_quota_low_permille)?;
     c.mining_quota_min_permille =
         r.long("mining.quota_min_permille", c.mining_quota_min_permille)?;
+    let t = &mut c.treasure;
+    t.melt_permille = r.long("treasure.melt_permille", t.melt_permille)?;
+    t.noble_permille = r.long("treasure.noble_permille", t.noble_permille)?;
+    t.crown_permille = r.long("treasure.crown_permille", t.crown_permille)?;
+    t.noble_keep_weeks = r.long("treasure.noble_keep_weeks", t.noble_keep_weeks)?;
+    if t.noble_keep_weeks < 0 {
+        return Err(bad("config.csv: treasure.noble_keep_weeks must be >= 0."));
+    }
     let shares = [
+        t.melt_permille,
+        t.noble_permille,
+        t.crown_permille,
         c.mint_preempt_permille,
         c.mint_market_bid_permille,
         c.mining_right_fee_permille,
@@ -48,7 +59,7 @@ fn apply_mining(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataErro
     ];
     if shares.iter().any(|share| !(0..=1000).contains(share)) {
         return Err(bad(
-            "config.csv: mint and mining shares must be 0..=1000 permille.",
+            "config.csv: mint, mining and treasure shares must be 0..=1000 permille.",
         ));
     }
     // No upper limit: a floor above the wallet's target stops the mint's purchases.

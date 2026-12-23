@@ -128,7 +128,7 @@ pub fn right_fee(share: i64, par: i64, preempt: i64, fee: i64) -> i64 {
 }
 
 /// a × b / 1000 for values of 0 and more, rounded down.
-fn permille_of(a: i64, b: i64) -> i64 {
+pub(crate) fn permille_of(a: i64, b: i64) -> i64 {
     let value = i128::from(a.max(0)) * i128::from(b.max(0)) / 1000;
     value.min(i128::from(i64::MAX)) as i64
 }
@@ -213,4 +213,35 @@ pub fn crown_shares_of(gap_value: i64, spendable: i64, mines: &[MineTerms]) -> V
         shares[i] += 1;
     }
     shares
+}
+
+pub fn content_mils(metal_in: i64, pieces_out: i64, grade: i64) -> i64 {
+    i64::try_from(i128::from(metal_in) * i128::from(grade) / i128::from(pieces_out))
+        .expect("piece content")
+}
+pub fn melt_yield(pieces: i64, content: i64, melt: i64) -> i64 {
+    permille_of(fine_mils(pieces, content), melt)
+}
+pub fn piece_bid(content: i64, par: i64, melt: i64, bid: i64) -> i64 {
+    let value = i128::from(content) * i128::from(par) * i128::from(melt) * i128::from(bid);
+    i64::try_from(value / 1_000_000_000).unwrap_or(i64::MAX)
+}
+/// Cut the richest line first, breaking equal-content ties in reverse output order.
+pub fn cut_to_metal(used: i64, lines: &mut [(i64, i64)]) {
+    let mut excess = lines
+        .iter()
+        .map(|&(c, n)| i128::from(c) * i128::from(n))
+        .sum::<i128>()
+        - i128::from(used);
+    while excess > 0 {
+        let (content, count) = lines
+            .iter_mut()
+            .filter(|(c, n)| *c > 0 && *n > 0)
+            .max_by_key(|(c, _)| *c)
+            .expect("positive excess");
+        let c = i128::from(*content);
+        let cut = ((excess + c - 1) / c).min(i128::from(*count));
+        *count -= cut as i64;
+        excess -= cut * c;
+    }
 }

@@ -7,6 +7,36 @@ use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::NodeTable;
 use fes_sim::{SimClock, Simulation};
 
+/// Y5. Offered bullion is already counted among the market lots.
+pub fn assert_physical_balance(sim: &Simulation, what: &str) {
+    use fes_sim::economy::coinage::Coinage;
+    use fes_sim::economy::metal_flows::{fine_outside_coins, MetalFlows};
+    let world = sim.world();
+    let f = world.get::<MetalFlows>();
+    let t = world.get::<fes_sim::economy::treasure::Treasure>();
+    assert!(
+        t.household
+            .iter()
+            .chain(&t.noble)
+            .chain(&t.crown)
+            .all(|&units| units >= 0),
+        "{what}: negative treasure stock"
+    );
+    for m in 0..2 {
+        let struck = world.get::<Coinage>().struck[m].iter().sum::<i64>();
+        let expected = f.start[m] + f.dug[m] + f.made[m]
+            - (f.worked_in[m] - f.pieces_out[m])
+            - f.melt_loss[m]
+            - f.other_out[m]
+            - 1000 * struck;
+        assert_eq!(
+            fine_outside_coins(world, m),
+            expected,
+            "{what}, metal {m}: {f:?}"
+        );
+    }
+}
+
 /// The facilities that dig `metal`, by index.
 pub fn mines(sim: &Simulation, metal: usize) -> Vec<usize> {
     let db = &sim.context().services.database;

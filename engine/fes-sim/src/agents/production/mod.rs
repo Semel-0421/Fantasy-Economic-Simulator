@@ -266,6 +266,18 @@ fn facility_base_wages(w: &WorldState, db: &fes_data::database::GameDatabase) ->
         .collect()
 }
 
+fn load_piece_content(ctx: &SimContext, metal: &mut MetalWeek) {
+    for good in &ctx.services.database.goods {
+        let item = good.id.0;
+        if metal.goods.contains_key(&item) {
+            continue;
+        }
+        if let Some(content) = crate::economy::treasure::metal_content(&ctx.world, item) {
+            metal.pieces.insert(item, content);
+        }
+    }
+}
+
 /// Runs the production job over the world, moving the written columns out and back.
 fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let probe = ctx.world.probe();
@@ -273,6 +285,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
     let mut metal = open_metal_week(&mut ctx.world, &ctx.services, &metal_allowance);
+    load_piece_content(ctx, &mut metal);
     let w = &mut ctx.world;
     let take = w.probe().timer();
     let nodes = ctx.services.get::<NodeTable>();
@@ -355,6 +368,12 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
 fn close_production(w: &mut WorldState, db: &GameDatabase, taken: TakenColumns, metal: MetalWeek) {
     let mark = w.probe().timer();
     taken.restore(w);
+    let flows = w.get_mut::<crate::economy::metal_flows::MetalFlows>();
+    for m in 0..2 {
+        flows.dug[m] += metal.mined_fine[m];
+        flows.worked_in[m] += metal.worked_in[m];
+        flows.pieces_out[m] += metal.pieces_out[m];
+    }
     close_metal_week(w, db, metal);
     w.probe().stop("production/restore_columns", mark);
 }

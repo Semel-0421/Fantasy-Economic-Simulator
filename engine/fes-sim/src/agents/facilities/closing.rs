@@ -2,21 +2,22 @@
 //! its owner.
 use super::{FacilityTable, OWNER_NPC};
 use crate::agents::cargo::warehouse_holder;
-use crate::agents::income_tax::FacilityClosed;
+use crate::agents::income_tax::{close_annual_tax_window, FacilityClosed};
 use crate::agents::input_store::{consign_store, local_market};
-use crate::agents::intermediation::tax_books::record_carrying_loss;
+use crate::agents::intermediation::tax::quarterly_taxpayer;
 use crate::agents::intermediation::CarriageIntake;
+use crate::agents::investment::has_crop;
 use crate::agents::loans::find_npc_loan;
 use crate::agents::production::bankruptcy::has_other_claims;
 use crate::agents::production::upkeep::{pay_facility_holders, pay_owner};
 use crate::agents::requests::settle::leave_board;
-use crate::agents::share_capital::Desk;
+use crate::agents::share_capital::{with_desk, Desk};
 use crate::agents::{CargoTable, ContractTable, IncomeTaxState, InputStore, RequestBoard};
+use crate::context::SimContext;
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::MarketStore;
-use crate::seasons::crops::StandingCrops;
-use crate::stats::inventory::owner_group;
-use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
+use crate::events::EventBus;
+use crate::seasons::crops::{Closing, StandingCrops};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use std::collections::BTreeMap;
@@ -31,8 +32,8 @@ pub(crate) fn heir_of(world: &WorldState, f: usize) -> Account {
     }
 }
 
-/// Whether an NPC facility is free to close. It waits while anything is tied to its row: a loan,
-/// a bill, an open contract, an unpaid claim, goods on the way, a claim on its warehouse or goods
+/// Whether an NPC facility is free to close. It waits while anything is tied to its row: a crop, a
+/// loan, a bill, an open contract, an unpaid claim, goods on the way, a claim on its warehouse or goods
 /// of others in it. A market of its continent must take everything it stores, and its owner must
 /// be paid in its currency and able to pay what it lacks.
 pub(crate) fn can_close(world: &WorldState, nodes: &NodeTable, f: usize) -> bool {
@@ -40,6 +41,7 @@ pub(crate) fn can_close(world: &WorldState, nodes: &NodeTable, f: usize) -> bool
     let (row, heir) = (Account::Facility(f as i32), heir_of(world, f));
     facilities.owner[f] == OWNER_NPC
         && facilities.warehouse_claim_until[f] < 0
+        && !has_crop(world, f)
         && find_npc_loan(world, f as i32).is_none()
         && !has_other_claims(world, f as i32)
         && !has_open_contract(world, f as i32)
@@ -126,8 +128,8 @@ fn consign_warehouse(world: &mut WorldState, nodes: &NodeTable, f: usize) {
 }
 
 /// Permanent closing path of a facility that `can_close`: its requests are refunded, its stores go
-/// on sale and all its goods pass to its owner; its crop is lost; its cash is shared by its
-/// shareholders, and every share and short sale of it ends.
+/// on sale and all its goods pass to its owner; its cash is shared by its shareholders, and every
+/// share and short sale of it ends.
 pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
     let nodes = desk.r.nodes;
     debug_assert!(can_close(desk.world, nodes, f));
@@ -136,9 +138,11 @@ pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
     consign_store(desk.world, nodes, f, |_| true);
     consign_warehouse(desk.world, nodes, f);
     MarketStore::inherit_facility_title(desk.world, nodes, f as i32, heir);
-    abandon_crop(desk.world, nodes, f);
     settle_cash(desk, f);
     desk.world.get_mut::<FacilityTable>().level[f] = 0;
+    if let Some(crops) = desk.world.try_get_mut::<StandingCrops>() {
+        crops.set_closing(f, Closing::NotDue);
+    }
     // The cash is paid out: nothing is left for the write-off to share.
     desk.write_off_facility(f, heir, (0, 0), heir);
     desk.events.publish(FacilityClosed {
@@ -147,27 +151,40 @@ pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
     });
 }
 
-/// A crop is no stock and cannot pass to the owner: it is written off at its cost, which the owner
-/// deducts from company tax as for any lost lot.
-fn abandon_crop(world: &mut WorldState, nodes: &NodeTable, f: usize) {
-    let Some(crops) = world.try_get_mut::<StandingCrops>() else {
-        return;
-    };
-    let lost = crops.abandon(f);
-    let (node, owner) = (
-        world.get::<FacilityTable>().node[f],
-        Account::Facility(f as i32),
-    );
-    for (good, units, basis) in lost {
-        let key = CarryingLossKey {
-            group: owner_group(world, owner),
-            node,
-            good,
-            owner,
-            currency: nodes.continent[node as usize],
-            cause: CarryingLossCause::AbandonedCrop,
-        };
-        record_carrying_loss(world, key, units, Some(basis));
+/// A facility whose closing is due while it has a crop: from now on it sows and orders nothing.
+pub(crate) fn close_after_harvest(
+    world: &mut WorldState,
+    events: &mut EventBus,
+    turn: i32,
+    f: usize,
+) {
+    leave_board(world, events, turn, f);
+    world
+        .get_mut::<StandingCrops>()
+        .set_closing(f, Closing::AfterHarvest);
+}
+
+pub(crate) fn is_closing(world: &WorldState, f: usize) -> bool {
+    world
+        .try_get::<StandingCrops>()
+        .is_some_and(|crops| crops.is_closing(f))
+}
+
+/// Closes the facilities whose last crop came in this week; one not free to close waits for the
+/// year's end as any other.
+pub(crate) fn close_harvested(ctx: &mut SimContext) {
+    for f in ctx.world.get::<StandingCrops>().harvested() {
+        let free = can_close(&ctx.world, ctx.services.get::<NodeTable>(), f);
+        if free {
+            let row = Account::Facility(f as i32);
+            if quarterly_taxpayer(&ctx.world, row, ctx.turn()).is_none() {
+                close_annual_tax_window(ctx, row);
+            }
+            with_desk(ctx, |desk| close_facility(desk, f));
+        } else {
+            let crops = ctx.world.get_mut::<StandingCrops>();
+            crops.set_closing(f, Closing::AtYearEnd);
+        }
     }
 }
 

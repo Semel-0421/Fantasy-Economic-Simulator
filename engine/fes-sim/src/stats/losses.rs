@@ -123,8 +123,6 @@ pub enum CarryingLossCause {
     SeaWreck,
     WarehouseClaimExpiry,
     StoreSpoilage,
-    /// The crop in the field of a farm that closed.
-    AbandonedCrop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

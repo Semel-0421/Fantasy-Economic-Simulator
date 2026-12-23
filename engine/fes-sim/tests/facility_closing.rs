@@ -9,14 +9,14 @@ use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::private_banks::fund::{fund_holder, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::requests::{NewRequest, Poster, Request};
+use fes_sim::agents::share_capital::{outstanding, ShareIssuer};
 use fes_sim::agents::{
     BondTable, CargoTable, FacilityTable, GroupTable, IncomeTaxState, InputStore, NpcLoanTable,
     RequestBoard, ShareTable, ShortTable,
 };
 use fes_sim::economy::markets::{InventoryBasis, LotFill};
 use fes_sim::economy::{clear_market_order, MarketOrder, MarketStore};
-use fes_sim::seasons::crops::StandingCrops;
-use fes_sim::stats::losses::CarryingLossCause;
+use fes_sim::seasons::crops::{Closing, StandingCrops};
 use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Simulation, System};
@@ -38,7 +38,12 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
-        Self::of(|_, _| true)
+        Self::of(|sim, f| !sim.world().get::<StandingCrops>().is_standing(f))
+    }
+
+    /// The scene with a farm that has a crop.
+    fn farm() -> Self {
+        Self::of(|sim, f| sim.world().get::<StandingCrops>().is_standing(f))
     }
 
     /// The scene with a facility of the wanted kind.
@@ -78,8 +83,70 @@ impl Scene {
         let world = &mut self.sim.context_mut().world;
         let cash = world.get::<FacilityTable>().cash.clone();
         let books = world.get_mut::<IncomeTaxState>();
-        books.facility_start.copy_from_slice(&cash);
+        // Facilities founded this week have no row yet.
+        let rows = books.facility_start.len();
+        books.facility_start.copy_from_slice(&cash[..rows]);
         books.facility_start[self.f] += LOSS;
+    }
+
+    fn earn_money(&mut self) {
+        self.lose_money();
+        let books = self.sim.context_mut().world.get_mut::<IncomeTaxState>();
+        books.facility_start[self.f] -= 2 * LOSS;
+    }
+
+    fn crops(&self) -> &StandingCrops {
+        self.sim.world().get()
+    }
+
+    /// What grows, and what is still due of the harvest.
+    fn crop(&self) -> (i64, i64) {
+        let lines = self.crops().lines(self.f).iter();
+        lines.fold((0, 0), |(growing, due), l| {
+            (growing + l.growing, due + l.target - l.taken)
+        })
+    }
+
+    /// The farm is due to close, a week has passed, and its field is now empty.
+    fn harvested_farm() -> Self {
+        let mut scene = Self::farm();
+        scene.close();
+        scene.sim.step().unwrap();
+        let f = scene.f;
+        let crops = scene.sim.context_mut().world.get_mut::<StandingCrops>();
+        crops.begin(f, i32::MAX, 1_000);
+        for line in crops.lines(f).to_vec() {
+            crops.take(f, line.good, line.target - line.taken);
+        }
+        assert_eq!(scene.crop(), (0, 0));
+        scene
+    }
+
+    /// Runs a farm due to close until it does; the units brought in and the sales.
+    fn bring_in_the_last_harvest(&mut self) -> (i64, usize) {
+        let (row, mut brought_in, mut sold) = (self.row(), 0, 0);
+        // Two years hold a harvest of all that grew.
+        let due_since = self.sim.turn();
+        for _ in 0..110 {
+            let (growing, due) = self.crop();
+            self.sim.step().unwrap();
+            let (grows, left) = self.crop();
+            assert!(grows == growing || grows == 0, "it sows nothing");
+            if grows == growing {
+                brought_in += due - left;
+            }
+            let goods = self.sim.world().journal.goods().iter();
+            for sale in goods.filter(|sale| sale.turn > due_since) {
+                assert!(sale.buyer != row, "it buys nothing");
+                sold += usize::from(sale.seller == row);
+            }
+            if self.level() == 0 {
+                return (brought_in, sold);
+            }
+            assert_ne!(self.crop(), (0, 0), "it closes in the week the crop is in");
+            assert!(self.crops().is_closing(self.f));
+        }
+        panic!("it never closed");
     }
 
     fn close(&mut self) {
@@ -244,15 +311,19 @@ impl Scene {
         assert_eq!(shorts.total_held(false, f), 0, "no short sale");
         let crops = world.get::<StandingCrops>();
         assert_eq!(crops.lines(self.f), [], "nothing in the field");
+        assert_eq!(crops.closing(self.f), Closing::NotDue);
     }
 
     /// Weeks after the closing: the row stays empty and neither buys nor sells.
     fn run_closed(&mut self, weeks: usize) {
+        let closed = self.sim.turn();
         for _ in 0..weeks {
             let row = self.row();
             self.sim.step().unwrap();
             self.assert_row_is_empty();
-            let mut trades = self.sim.world().journal.goods().iter();
+            // The journal keeps the quarter's earlier weeks.
+            let goods = self.sim.world().journal.goods().iter();
+            let mut trades = goods.filter(|sale| sale.turn > closed);
             assert!(trades.all(|sale| sale.seller != row && sale.buyer != row));
         }
     }
@@ -512,39 +583,123 @@ fn the_input_store_passes_to_the_owner_with_its_cost() {
     scene.run_closed(4);
 }
 
-/// A crop is no stock: it cannot pass to the owner, and nobody brings it in.
 #[test]
-fn the_crop_of_a_closed_farm_is_lost_with_its_cost() {
-    let mut scene = Scene::of(|sim, f| sim.world().get::<StandingCrops>().is_standing(f));
-    let (f, row) = (scene.f, scene.row());
-    let crops = scene.sim.context_mut().world.get_mut::<StandingCrops>();
-    let good = crops.lines(f)[0].good;
-    crops.grow(f, good, 40, Some(COST));
-    crops.begin(f, i32::MAX, 1_000);
-    crops.grow(f, good, 60, Some(COST));
-    let lines = crops.lines(f).to_vec();
-    let units: i64 = lines.iter().map(|l| l.growing + l.target - l.taken).sum();
-    let cost: i64 = lines
-        .iter()
-        .map(|l| l.growing_cost.book + l.cost.book)
-        .sum();
+fn a_farm_with_a_crop_closes_after_its_harvest() {
+    let mut scene = Scene::farm();
+    let f = scene.f;
+    scene.set_cash(1_000_000, 1_000);
+    let (crop, cash) = (scene.crops().lines(f).to_vec(), scene.cash());
+
+    scene.close();
+
+    assert!(scene.level() > 0, "not this year");
+    assert_eq!(scene.crops().closing(f), Closing::AfterHarvest);
+    assert_eq!(scene.crops().lines(f), crop);
+    let mut requests = scene.sim.world().get::<RequestBoard>().requests().iter();
+    let poster = Poster::Facility(f as i32);
+    assert!(requests.all(|r| r.poster != poster || r.closed));
+    assert!(scene.cash().0 >= cash.0, "only its escrow comes back");
+    assert_saved_and_loaded(&scene.sim);
+    scene.earn_money();
+    scene.close();
+    assert!(scene.crops().is_closing(f), "a profit changes nothing");
+
+    let (brought_in, sold) = scene.bring_in_the_last_harvest();
+    assert!(brought_in > 0 && sold > 0);
+    scene.assert_row_is_empty();
+    assert_saved_and_loaded(&scene.sim);
+    scene.run_closed(4);
+}
+
+#[test]
+fn a_harvested_farm_is_settled_as_any_facility() {
+    let mut scene = Scene::harvested_farm();
+    let holders = scene.holders();
+    let config = &scene.sim.context().services.database.config;
+    let issuer = ShareIssuer::Facility(scene.f as i32);
+    let out = outstanding(scene.sim.world(), config, issuer) as i32;
+    let counts = [20, 17, 12].map(|percent| out * percent / 100);
+    scene.hold(&holders.into_iter().zip(counts).collect::<Vec<_>>());
+    scene.set_cash(1_000, 1_000);
+    assert!(!scene.sim.context().clock().is_new_year());
     let (money, goods) = (scene.money(), scene.goods());
+    let since = scene.sim.world().journal.records().len();
+
+    scene.earn_money();
+    scene.close();
+
+    scene.assert_row_is_empty();
+    assert_eq!((scene.money(), scene.goods()), (money, goods));
+    let parts = counts.map(|count| 1_000 * i64::from(count) / i64::from(out));
+    assert_eq!(scene.passed_on(since), parts);
+    scene.run_closed(4);
+}
+
+/// Without a group it pays its own tax by the year, and for the part of one in which it closes.
+#[test]
+fn a_harvested_farm_that_pays_its_own_tax_settles_it_first() {
+    let mut scene = Scene::harvested_farm();
+    scene.hold(&[]);
+    scene.set_cash(1_000, 1_000);
+    let world = &mut scene.sim.context_mut().world;
+    world.get_mut::<FacilityTable>().group[scene.f] = -1;
+    let books = world.get_mut::<IncomeTaxState>();
+    books.facility_start[scene.f] = 0;
+    let since = scene.sim.world().journal.records().len();
 
     scene.close();
 
     scene.assert_row_is_empty();
-    assert_eq!(scene.money(), money);
-    assert_eq!(scene.goods(), goods, "no crop became stock");
-    let losses = &scene.sim.world().inventory_write_offs().current;
-    let lost = losses
-        .iter()
-        .filter(|(key, _)| key.owner == row && key.cause == CarryingLossCause::AbandonedCrop);
-    let (n, book) = lost.fold((0, 0), |(n, book), (_, row)| {
-        (n + row.known_units, book + row.legal_cost)
-    });
-    assert_eq!((n, book), (units, i128::from(cost)));
+    let paid = scene.payments(since);
+    let tax = &scene.sim.context().services.database.config.tax_company;
+    let homes = |r: &&Record| matches!(r.payee, Account::Households(_));
+    let to_homes: i64 = paid.iter().filter(homes).map(|r| r.amount).sum();
+    assert!(tax.mul_int(1_000) > 0);
+    assert_eq!(to_homes, 1_000 - tax.mul_int(1_000));
+}
+
+#[test]
+fn a_harvested_farm_that_is_not_free_waits_for_the_years_end() {
+    let mut scene = Scene::harvested_farm();
+    let f = scene.f;
+    scene.set_cash(-300, 299);
+    scene.close();
+    assert_eq!(scene.crops().closing(f), Closing::AtYearEnd);
+    scene.set_cash(1_000_000, 1_000);
+    scene.close();
+    assert!(scene.level() > 0, "asked at the year's end only");
     assert_saved_and_loaded(&scene.sim);
-    scene.run_closed(4);
+
+    while !scene.sim.context().clock().is_new_year() {
+        scene.sim.step().unwrap();
+        assert_eq!(scene.crop(), (0, 0), "still sows nothing");
+        assert!(scene.level() > 0);
+    }
+    scene.earn_money();
+    scene.close();
+    scene.assert_row_is_empty();
+}
+
+#[test]
+fn a_farm_due_to_close_that_is_sold_goes_on() {
+    let mut scene = Scene::farm();
+    scene.close();
+    let f = scene.f;
+    assert!(scene.crops().is_closing(f));
+    let ctx = scene.sim.context_mut();
+    let sale = fes_sim::commands::facility::BuyFacility {
+        facility: f as i32,
+        price: 0,
+        axis: 0,
+    };
+    fes_sim::commands::Command::apply(&sale, ctx);
+    assert!(!scene.crops().is_closing(f));
+    let growing = scene.crop().0;
+    let grew = (0..8).any(|_| {
+        scene.sim.step().unwrap();
+        scene.crop().0 > growing
+    });
+    assert!(grew, "the new owner sows");
 }
 
 #[test]

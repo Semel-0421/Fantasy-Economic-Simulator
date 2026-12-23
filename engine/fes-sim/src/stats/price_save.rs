@@ -141,7 +141,6 @@ impl Wire for CarryingLossCause {
             Self::SeaWreck => 2u8,
             Self::WarehouseClaimExpiry => 3u8,
             Self::StoreSpoilage => 4u8,
-            Self::AbandonedCrop => 5u8,
         }
         .write(w)
     }
@@ -153,7 +152,6 @@ impl Wire for CarryingLossCause {
             2 => Ok(Self::SeaWreck),
             3 => Ok(Self::WarehouseClaimExpiry),
             4 => Ok(Self::StoreSpoilage),
-            5 => Ok(Self::AbandonedCrop),
             _ => Err(invalid("invalid carrying loss cause")),
         }
     }

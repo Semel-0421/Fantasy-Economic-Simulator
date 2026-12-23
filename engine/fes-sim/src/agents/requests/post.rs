@@ -7,6 +7,7 @@
 //! asked for.
 use super::{player, settle, town};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
+use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
 use crate::agents::groups::{business_blocked, HABIT_FRUGAL};
 use crate::agents::production::aid_habit;
@@ -325,6 +326,7 @@ fn post_requests(
         let board = ctx.world.get::<RequestBoard>();
         let facilities = ctx.world.get::<FacilityTable>();
         if !may_post(board, facilities, f)
+            || is_closing(&ctx.world, f)
             || (facilities.owner[f] == OWNER_PLAYER && !ctx.player_started())
             || business_blocked(&ctx.world, Account::Facility(f as i32))
         {

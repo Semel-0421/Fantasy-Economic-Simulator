@@ -325,3 +325,20 @@ fn an_emptied_warehouse_row_is_nothing_to_sell() {
     assert!(is_free(&sim, f));
     close(&mut sim, f);
 }
+
+#[test]
+fn a_farm_due_to_close_that_a_bank_seizes_is_due_no_more() {
+    let (mut sim, _) = scene(0);
+    let world = sim.world();
+    let f = (0..world.get::<FacilityTable>().count())
+        .find(|&f| has_crop(world, f) && world.get::<FacilityTable>().owner[f] == OWNER_NPC)
+        .unwrap();
+    assert!(!is_free(&sim, f), "a crop holds it back");
+    let ctx = sim.context_mut();
+    close_after_harvest(&mut ctx.world, &mut ctx.events, 3, f);
+    assert!(is_closing(&ctx.world, f));
+
+    crate::agents::production::bankruptcy::seize_facility(ctx, f);
+
+    assert!(!is_closing(&ctx.world, f));
+}

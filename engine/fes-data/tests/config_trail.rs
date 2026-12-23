@@ -170,7 +170,7 @@ fn map_routes_refuses_trail_as_a_terrain() {
         let mut source = InMemoryDataSource::new();
         source.add(
             NODES_FILE,
-            "key,level,parent\nw,Continent,\nc,City,w\nv,Village,c\n",
+            "key,level,parent,climate,hemisphere\nw,Continent,,temperate,north\nc,City,w\nv,Village,c\n",
         );
         source.add(
             ROUTES_FILE,

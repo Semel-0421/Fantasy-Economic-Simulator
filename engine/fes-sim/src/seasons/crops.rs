@@ -96,9 +96,25 @@ impl CropLine {
     }
 }
 
+/// Where a facility whose closing is due stands. It sows nothing from the day it is due.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Closing {
+    #[default]
+    NotDue,
+    /// Closes in the week its crop is in.
+    AfterHarvest,
+    /// The crop is in, but the facility was not free to close: asked again at the year's end.
+    AtYearEnd,
+}
+
+impl Closing {
+    const ALL: [Self; 3] = [Self::NotDue, Self::AfterHarvest, Self::AtYearEnd];
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Field {
     harvest: Option<i32>,
+    closing: Closing,
     /// Sorted by good.
     lines: Vec<CropLine>,
 }
@@ -125,6 +141,29 @@ impl StandingCrops {
         self.lines(facility)
             .iter()
             .any(|line| line.growing + line.left() > 0)
+    }
+
+    pub fn closing(&self, facility: usize) -> Closing {
+        self.fields
+            .get(facility)
+            .map_or(Closing::NotDue, |f| f.closing)
+    }
+
+    pub fn is_closing(&self, facility: usize) -> bool {
+        self.closing(facility) != Closing::NotDue
+    }
+
+    pub(crate) fn set_closing(&mut self, facility: usize, closing: Closing) {
+        if self.closing(facility) != closing {
+            self.field_mut(facility).closing = closing;
+        }
+    }
+
+    /// The facilities to close now that their crop is in.
+    pub(crate) fn harvested(&self) -> Vec<usize> {
+        (0..self.fields.len())
+            .filter(|&f| self.closing(f) == Closing::AfterHarvest && !self.is_standing(f))
+            .collect()
     }
 
     pub fn harvest_begun(&self, facility: usize) -> Option<i32> {
@@ -204,31 +243,16 @@ impl StandingCrops {
         Some(part)
     }
 
-    /// The facility has another owner: the crop goes over at its book cost.
+    /// The facility has another owner, who decides anew whether it closes: the crop goes over at
+    /// its book cost.
     pub(crate) fn hand_over(&mut self, facility: usize) {
+        self.set_closing(facility, Closing::NotDue);
         self.for_each_basis(facility, |basis| {
             *basis = InventoryBasis {
                 book: basis.book,
                 ..InventoryBasis::FREE
             };
         });
-    }
-
-    /// The field is given up: takes every part of its crop, with its good, units and cost.
-    pub(crate) fn abandon(&mut self, facility: usize) -> Vec<(i32, i64, InventoryBasis)> {
-        let lines = self.fields.get_mut(facility).map(|f| &mut f.lines);
-        lines
-            .map(std::mem::take)
-            .unwrap_or_default()
-            .into_iter()
-            .flat_map(|line| {
-                [
-                    (line.good, line.growing, line.growing_cost),
-                    (line.good, line.left(), line.cost),
-                ]
-            })
-            .filter(|&(_, units, _)| units > 0)
-            .collect()
     }
 
     pub(crate) fn for_each_basis(
@@ -257,7 +281,7 @@ impl Component for StandingCrops {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -269,10 +293,11 @@ impl Component for StandingCrops {
             for line in &field.lines {
                 line.write(w);
             }
+            let _ = w.write_i32(field.closing as i32);
         }
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         let count = |r: &mut DotNetReader| -> Result<i32, IoError> {
             Some(r.read_i32()?)
                 .filter(|&n| n >= 0)
@@ -287,6 +312,7 @@ impl Component for StandingCrops {
             };
             let mut field = Field {
                 harvest,
+                closing: Closing::NotDue,
                 lines: Vec::new(),
             };
             for _ in 0..count(r)? {
@@ -294,6 +320,13 @@ impl Component for StandingCrops {
             }
             if !field.lines.is_sorted_by(|a, b| a.good < b.good) {
                 return Err(IoError::InvalidLength);
+            }
+            // Version 1 knew no closing.
+            if version > 1 {
+                field.closing = *usize::try_from(r.read_i32()?)
+                    .ok()
+                    .and_then(|code| Closing::ALL.get(code))
+                    .ok_or(IoError::InvalidLength)?;
             }
             self.fields.push(field);
         }

@@ -2,6 +2,7 @@
 //! `production.forecast_enabled`, the share of capacity makers selling at each market plan to run
 //! at. Households' wants are carried up the chain through the inputs and aids of the makers they
 //! set running; makers serve their own market first, then what the nation's other markets lack.
+use super::facilities::closing::is_closing;
 use super::facilities::{FacilityTable, OWNER_PLAYER};
 use super::investment::output_scale;
 use super::order_system::QUARTER_WEEKS;
@@ -321,7 +322,7 @@ impl DemandForecastSystem {
         self.capacity.fill(0);
         let facilities = world.get::<FacilityTable>();
         let markets = world.get::<MarketStore>();
-        for f in 0..facilities.count() {
+        for f in (0..facilities.count()).filter(|&f| !is_closing(world, f)) {
             self.list_maker(facilities, markets, db, nodes, lines, f);
         }
         for m in &self.makers {

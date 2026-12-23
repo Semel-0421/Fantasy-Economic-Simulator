@@ -3,12 +3,15 @@
 //! money is split between the nobles and the state (DEC-076, DEC-107).
 use super::asset_prices::Refs;
 use super::credit::BondOffers;
-use super::facilities::closing::{can_close, close_facility};
+use super::facilities::closing::{
+    can_close, close_after_harvest, close_facility, close_harvested, is_closing,
+};
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use super::finance::IncomeTaxState;
 use super::intermediation::hiring::{pay_from_unit, Conversion};
 use super::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use super::intermediation::{Debt, DebtKind};
+use super::investment::has_crop;
 use super::merchants::AgentTable;
 use super::money_ledger::{merchant_settles_at, state_account};
 use super::nobles::{collect_allotted_tax, collect_tax};
@@ -152,6 +155,7 @@ impl System for IncomeTaxSystem {
             return Ok(());
         }
         if !ctx.clock().is_new_year() || ctx.turn() == 0 {
+            close_harvested(ctx);
             return Ok(());
         }
         let year = ctx.clock().year() - 1;
@@ -458,7 +462,8 @@ impl Taxer<'_> {
     }
 
     /// C# `CloseAfterLosses`: an NPC facility that lost money for too many years closes as soon as
-    /// the year finds it free to, and the row stays at level 0 (DEC-051).
+    /// the year finds it free to, and the row stays at level 0 (DEC-051). One with a crop closes
+    /// after its harvest, whatever it earns until then (DEC-120).
     fn close_after_losses(&mut self, offers: &mut BondOffers, f: usize, profit: i64) {
         let facilities = self.world.get_mut::<FacilityTable>();
         if facilities.level[f] == 0 {
@@ -470,9 +475,16 @@ impl Taxer<'_> {
             0
         };
         let def = facilities.def_index[f] as usize;
-        if facilities.loss_years[f] < self.db.config.facility_close_loss_years
-            || self.db.facilities[def].state_owned
-        {
+        let lost = facilities.loss_years[f] >= self.db.config.facility_close_loss_years
+            && !self.db.facilities[def].state_owned;
+        let closing = is_closing(self.world, f);
+        if !lost && !closing {
+            return;
+        }
+        if has_crop(self.world, f) {
+            if !closing {
+                close_after_harvest(self.world, self.events, self.turn, f);
+            }
             return;
         }
         if !can_close(self.world, self.nodes, f) {

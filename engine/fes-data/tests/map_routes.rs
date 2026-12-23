@@ -7,7 +7,7 @@ fn load(turns: i64, cost: i64, fee: i64) -> Result<MapDef, DataError> {
     let mut source = InMemoryDataSource::new();
     source.add(
         NODES_FILE,
-        "key,level,parent\nw,Continent,\nc,City,w\nv,Village,c\n",
+        "key,level,parent,climate,hemisphere\nw,Continent,,temperate,north\nc,City,w\nv,Village,c\n",
     );
     let header = "from,to,travel_turns,cost_per_unit,base_fee";
     source.add(

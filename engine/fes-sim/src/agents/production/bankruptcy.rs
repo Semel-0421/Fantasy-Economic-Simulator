@@ -14,6 +14,7 @@ use crate::economy::markets::OwnerCells;
 use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::probe::Counter;
+use crate::seasons::crops::{Closing, StandingCrops};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -257,6 +258,9 @@ pub fn seize_facility_in(
     let group = world.get::<FacilityTable>().group[f];
     crate::stats::statement_history::force_discovery(world, events, group);
     leave_board(world, events, turn, f);
+    if let Some(crops) = world.try_get_mut::<StandingCrops>() {
+        crops.set_closing(f, Closing::NotDue);
+    }
     let facilities = world.get_mut::<FacilityTable>();
     facilities.owner[f] = OWNER_BANK;
     facilities.mode[f] = MODE_AUTOMATED;

@@ -4,7 +4,8 @@ use fes_data::map::{NODES_FILE, ROUTES_FILE};
 use fes_data::tiles::{TileTerrain, MAP_TILES_FILE};
 use fes_data::{DataError, FileDataSource, InMemoryDataSource, MapDef};
 
-const NODES: &str = "key,level,parent\nw,Continent,\nc,City,w\nv,Village,c\n";
+const NODES: &str =
+    "key,level,parent,climate,hemisphere\nw,Continent,,temperate,north\nc,City,w\nv,Village,c\n";
 const FIRST: &str = "# cols=3 rows=2 wrap=1 seed=t";
 const ROWS: [&str; 6] = [
     "0,0,plains,,c",

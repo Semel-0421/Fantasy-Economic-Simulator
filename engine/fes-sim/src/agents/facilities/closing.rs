@@ -6,9 +6,11 @@ use crate::agents::income_tax::FacilityClosed;
 use crate::agents::input_store::{consign_store, local_market};
 use crate::agents::intermediation::CarriageIntake;
 use crate::agents::loans::find_npc_loan;
-use crate::agents::money_ledger::transfer_to_nation_households;
+use crate::agents::production::upkeep::pay_owner;
 use crate::agents::requests::settle::leave_board;
-use crate::agents::{BillRoom, CargoTable, ContractTable, InputStore, PurseState};
+use crate::agents::{
+    BillRoom, CargoTable, ContractTable, IncomeTaxState, InputStore, RequestBoard,
+};
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::MarketStore;
 use crate::events::EventBus;
@@ -16,8 +18,8 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use std::collections::BTreeMap;
 
-/// Who holds a facility's goods once it is closed: its group, or the households of its node
-/// where it has none (the payees of its dividend).
+/// Who owns a facility and what it leaves behind: its group, or the households of its node where
+/// it has none.
 pub(crate) fn heir_of(world: &WorldState, f: usize) -> Account {
     let facilities = world.get::<FacilityTable>();
     match facilities.group[f] {
@@ -27,18 +29,26 @@ pub(crate) fn heir_of(world: &WorldState, f: usize) -> Account {
 }
 
 /// Whether an NPC facility is free to close: it has no loan, bill or open contract, nobody holds
-/// a claim on its goods, and a market of its continent takes everything it stores.
+/// a claim on its goods, a market of its continent takes everything it stores, and its owner is
+/// paid in its currency and can pay what it lacks.
 pub(crate) fn can_close(world: &WorldState, nodes: &NodeTable, f: usize) -> bool {
     let facilities = world.get::<FacilityTable>();
-    let row = Account::Facility(f as i32);
+    let (row, heir) = (Account::Facility(f as i32), heir_of(world, f));
     facilities.owner[f] == OWNER_NPC
         && facilities.warehouse_claim_until[f] < 0
         && find_npc_loan(world, f as i32).is_none()
         && !world.get::<BillRoom>().owes(row)
         && !has_open_contract(world, f as i32)
-        && lot_owner_currency(world, nodes, heir_of(world, f)).is_some()
+        && lot_owner_currency(world, nodes, heir) == lot_owner_currency(world, nodes, row)
+        && shortfall(world, f) <= heir.spendable(world).unwrap_or(0).max(0)
         && world.get::<MarketStore>().has_free_lots(row)
         && stores_fit(world, nodes, f)
+}
+
+/// What a facility lacks once the board has paid its escrow back.
+fn shortfall(world: &WorldState, f: usize) -> i64 {
+    let escrow = world.get::<RequestBoard>().escrow_of(f as i32);
+    (-(world.get::<FacilityTable>().cash[f] + escrow)).max(0)
 }
 
 fn has_open_contract(world: &WorldState, f: i32) -> bool {
@@ -122,7 +132,7 @@ pub(crate) fn close_facility(
     consign_store(world, nodes, f, |_| true);
     consign_warehouse(world, nodes, f);
     MarketStore::inherit_facility_title(world, nodes, f as i32, heir_of(world, f));
-    pay_out_cash(world, f);
+    settle_cash(world, f);
     world.get_mut::<FacilityTable>().level[f] = 0;
     events.publish(FacilityClosed {
         facility: f as i32,
@@ -130,24 +140,18 @@ pub(crate) fn close_facility(
     });
 }
 
-fn pay_out_cash(world: &mut WorldState, f: usize) {
-    let facilities = world.get::<FacilityTable>();
-    let (node, cash) = (facilities.node[f], facilities.cash[f]);
-    let purses = world.get::<PurseState>();
-    let nation = purses.node_float[node as usize];
-    let payer = Account::Facility(f as i32);
-    let paid = if (nation as usize) < purses.nation_count {
-        transfer_to_nation_households(world, nation, payer, cash, TransferKind::Transfer)
+fn settle_cash(world: &mut WorldState, f: usize) {
+    let cash = world.get::<FacilityTable>().cash[f];
+    if cash < 0 {
+        let (heir, row) = (heir_of(world, f), Account::Facility(f as i32));
+        let paid_in = transfer(world, heir, row, -cash, TransferKind::Transfer);
+        world
+            .get_mut::<IncomeTaxState>()
+            .move_facility_capital(f, paid_in);
     } else {
-        0
-    };
-    transfer(
-        world,
-        payer,
-        Account::Households(node),
-        cash - paid,
-        TransferKind::Transfer,
-    );
+        pay_owner(world, f, cash);
+    }
+    assert_eq!(world.get::<FacilityTable>().cash[f], 0);
 }
 
 #[cfg(test)]

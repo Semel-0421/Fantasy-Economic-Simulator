@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-23
+- DEC-120 amended: the goods and the cash of a facility that closes go to its owner, no longer to the households.
+
 ## 2026-12-22
 - DEC-150: owner habits and state aid policy. Groups are calculating, customary or frugal toward aids; a nation may mandate a dear necessity's aid or subsidise its least-aided necessity's aid. Values are placeholders.
 

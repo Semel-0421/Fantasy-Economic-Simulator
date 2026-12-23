@@ -508,7 +508,19 @@ One failure, **left red for the lead to decide**: `systems_finance_b::closure_fo
 
 User decision (2026-12-23): the unsold goods of a facility that closes pass to its owner. Code: `agents/facilities/closing.rs` (new; `close_facility` moved there from `income_tax.rs`), `MarketStore::inherit_facility_title` beside the existing title transfers.
 
-**A fault in the order's premise.** It says "to its owner, like its cash". The cash does not go to the owner today: `close_facility` pays it to the households of the nation (the rest to those of the node), and DEC-120 says so ("its cash or debt to the households around"). The cash rule was not ordered changed, so it stands. First point under "Open" below. Closing after losses is also off in the shipped data (`facility.close_loss_years` 999, DEC-120); a worked-out mine of the prehistory does close.
+**The cash too** (user decision, 2026-12-23, amending DEC-120; own commit). The first order said "like its cash", but the cash went to the households then. Now:
+
+- **Payout.** One transfer from the facility to its group, kind `Dividend`, by the same function as the weekly dividend (`pay_owner` in `production/upkeep.rs`, used by both). No new kind. A facility without a group pays the households of its node.
+- **What statistics see:** what they see for a dividend to the owner today: the boundary line "company dividends"; the statement of the group with its facilities shows nothing, as payer and payee are both inside it.
+- **What tax sees:** the amount is booked in `facility_dividends`, so the payout is no loss of the facility's tax year. Under the company tax, facility and group are one taxpayer and the transfer is skipped.
+- **One difference to a weekly dividend:** it is not passed on. The group does not hand `group_payout_share` to the households, because the user's rule gives them nothing of it.
+- **Cash below zero** (lead's call; to be told to the user). The engine has no debt of a group to its own facility, so the second way was built: the group pays the shortfall in, in full, or the closing waits and nothing moves. Kind `Transfer`, booked as capital, as when a group tops up a facility's working cash (`credit_system::top_up`). Coins in the facility's requests come back first and count.
+- **Owner with its seat on another continent:** the closing waits. A plain transfer would turn one continent's coins into another's. This also settles the goods such an owner could not sell. None in the measured world.
+- **Older tests that asserted the household payout:** none; no older test was changed for the cash.
+- **Tests**, seen failing first: `facility_closing`: `the_cash_passes_to_the_owner_and_not_to_the_households`, `the_owner_pays_in_what_a_closing_facility_lacks`, `a_debt_the_owner_cannot_pay_holds_the_closing_back`; `facilities::closing`: `the_books_see_one_payout_to_the_owner_and_no_loss`, `an_owners_payment_into_the_closing_is_no_profit`, `the_households_of_its_node_are_the_heirs_of_a_facility_of_nobody`, `an_owner_seated_on_another_continent_holds_the_closing_back`.
+- DEC-120 in the GDD is rewritten for goods and cash (the decision log has no Korean page).
+
+Closing after losses is off in the shipped data (`facility.close_loss_years` 999, DEC-120); a worked-out mine of the prehistory does close.
 
 **1. Owners, and the path used.**
 
@@ -550,11 +562,8 @@ Measured in a temporary test (removed), free world, seed 7, 54 weeks, 348 to 372
 - **One assertion of an older test changed**: `history_events::worked_out_mine_closes_the_source` said that a closed mine keeps its input store. That is the old rule; it now says that the owner has those units.
 
 **Open for the user or the lead**
-1. The cash of a closed facility: leave it to the households (today), or give it to the owner like the goods?
+1. **Outside shareholders.** Holders outside the group can own up to 49 of 100 shares of a facility (DEC-129) and get their part of a weekly dividend. At a closing they get nothing, their shares stay on the closed row, and so does a short sale. It was so before; with the cash now going to the group, the group gains what they lose. A bankruptcy does pay them (`write_off_facility`). Should a closing do the same?
 2. The wait of point 2 lasts a year at a time, and a facility that shows a profit in between stays open. Is that right, or should it be asked every week?
-3. An owner with its seat on another continent holds the goods, but the market does not sell them to ordinary buyers (foreign currency). `BuyFacility` refuses such a seller. None in the measured world.
-4. Older than this change, found by reading, not repaired: a facility that closes with cash below zero keeps the debt on its row, because `transfer` moves no negative amount. DEC-120 gives the debt to the households.
-5. DEC-120 in the GDD does not say what becomes of the goods; the new rule is not written there yet.
 
 **6. Checks.** fmt and clippy (workspace, all targets, `-D warnings`) clean. Full default suite, once on this tree:
 

@@ -703,8 +703,9 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-MERCHANTS, 02_Data_Formats
 
 ### DEC-120 Losing facilities close, switched off for now
+- Amended by the user's two decisions of 2026-12-23: the unsold goods of a facility that closes go to its owner, and so does its cash.
 - Date: 2026-11-03
-- Decision: DEC-065's closure is built and off (`facility.close_loss_years` 999). [Draft] A group's facility with two losing tax years in a row closes: level 0, the row kept, its cash or debt to the households around, no reopening or sale. Player, bank-held and state facilities and those with a loan stay open.
+- Decision: DEC-065's closure is built and off (`facility.close_loss_years` 999). [Draft] A group's facility with two losing tax years in a row closes: level 0, the row kept, no reopening or sale. [Confirmed] What it holds goes to its owner, the group: its goods (on the market, in its stores) under the group's name, its cash as a dividend. A facility without a group leaves both to the households of its node. [Draft] The owner pays in what the facility lacks if its cash is below zero; if the owner cannot, or anything is still tied to the facility (a loan, a bill, an open contract), the closing waits for the next year's end. Player, bank-held and state facilities and those with a loan stay open.
 - Reason: at 2 years, about 90% of facilities close within 30 years (38 to 43 of about 450 to 510 left open, three seeds); at 3, 5 and 10 years 42 to 90 are left. With closure off, 278 of 348 private facilities had lost money ten years running at year 30 (seed 1), and few go bankrupt. The losses come first.
 - Limits: why facilities lose money has not been examined. A closed row stays in the table.
 - Impact: SYS-PRODUCTION, 02_Data_Formats

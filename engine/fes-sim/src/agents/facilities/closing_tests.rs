@@ -1,4 +1,7 @@
 use super::*;
+use crate::agents::{GroupTable, IncomeTaxState, RequestBoard};
+use crate::economy::HouseholdCash;
+use crate::stats::macro_accounts::lines::{boundary_line, BoundaryLine};
 use crate::{Simulation, SimulationBuilder};
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
@@ -95,4 +98,77 @@ fn goods_in_its_own_warehouse_go_on_sale_for_the_owner() {
     assert_eq!(world.get::<CargoTable>().quantity_of(holder, good), 0);
     let mut listed = world.get::<MarketStore>().lots_owned_by(heir, None);
     assert!(listed.any(|(_, lot)| lot.units == 4));
+}
+
+#[test]
+fn the_books_see_one_payout_to_the_owner_and_no_loss() {
+    let (mut sim, f) = scene(0);
+    let row = Account::Facility(f as i32);
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<FacilityTable>().cash[f] = 500;
+    let profit = |world: &WorldState| {
+        let money =
+            world.get::<FacilityTable>().cash[f] + world.get::<RequestBoard>().escrow_of(f as i32);
+        world.get::<IncomeTaxState>().facility_profit(f, money)
+    };
+    let (before, since) = (profit(world), world.journal.records().len());
+
+    close(&mut sim, f);
+
+    let world = sim.world();
+    assert_eq!(profit(world), before, "a payout is no loss of the tax year");
+    let lines: Vec<_> = world.journal.records()[since..]
+        .iter()
+        .filter(|r| r.payer == row)
+        .map(boundary_line)
+        .collect();
+    assert_eq!(lines, [Some(BoundaryLine::CompanyDividends)]);
+}
+
+#[test]
+fn an_owners_payment_into_the_closing_is_no_profit() {
+    let (mut sim, f) = scene(0);
+    let world = &mut sim.context_mut().world;
+    let group = world.get::<FacilityTable>().group[f] as usize;
+    let escrow = world.get::<RequestBoard>().escrow_of(f as i32);
+    world.get_mut::<FacilityTable>().cash[f] = -300 - escrow;
+    world.get_mut::<GroupTable>().cash[group] = 300;
+    let books = |world: &WorldState, money| world.get::<IncomeTaxState>().facility_profit(f, money);
+    let before = books(world, -300);
+
+    close(&mut sim, f);
+
+    assert_eq!(books(sim.world(), 0), before);
+}
+
+#[test]
+fn the_households_of_its_node_are_the_heirs_of_a_facility_of_nobody() {
+    let (mut sim, f) = scene(0);
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<FacilityTable>().group[f] = -1;
+    let escrow = world.get::<RequestBoard>().escrow_of(f as i32);
+    world.get_mut::<FacilityTable>().cash[f] = 500 - escrow;
+    let node = world.get::<FacilityTable>().node[f];
+    let home = world.household_account_node(node) as usize;
+    let before = world.get::<HouseholdCash>().cash.clone();
+
+    close(&mut sim, f);
+
+    let mut after = sim.world().get::<HouseholdCash>().cash.clone();
+    after[home] -= 500;
+    assert_eq!(after, before);
+}
+
+#[test]
+fn an_owner_seated_on_another_continent_holds_the_closing_back() {
+    let (mut sim, f) = scene(0);
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let facilities = ctx.world.get::<FacilityTable>();
+    let (group, node) = (facilities.group[f] as usize, facilities.node[f] as usize);
+    let abroad = (0..nodes.count())
+        .find(|&n| nodes.continent[n] != nodes.continent[node])
+        .unwrap();
+    ctx.world.get_mut::<GroupTable>().node[group] = abroad as i32;
+    assert!(!is_free(&sim, f));
 }

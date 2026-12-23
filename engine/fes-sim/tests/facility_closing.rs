@@ -6,11 +6,11 @@ use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::requests::{NewRequest, Poster, Request};
 use fes_sim::agents::{
-    CargoTable, FacilityTable, IncomeTaxState, InputStore, NpcLoanTable, RequestBoard,
+    CargoTable, FacilityTable, GroupTable, IncomeTaxState, InputStore, NpcLoanTable, RequestBoard,
 };
 use fes_sim::economy::markets::{InventoryBasis, LotFill};
 use fes_sim::economy::{clear_market_order, MarketOrder, MarketStore};
-use fes_sim::stats::Account;
+use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::{Simulation, System};
 use std::collections::BTreeMap;
 
@@ -88,6 +88,33 @@ impl Scene {
         markets
             .titled_lots()
             .filter(|(_, lot)| lot.owner == owner)
+            .collect()
+    }
+
+    /// Sets what the facility has in money, its escrow included, and what its owner has.
+    fn set_cash(&mut self, facility: i64, owner: i64) {
+        let world = &mut self.sim.context_mut().world;
+        let escrow = world.get::<RequestBoard>().escrow_of(self.f as i32);
+        world.get_mut::<FacilityTable>().cash[self.f] = facility - escrow;
+        world.get_mut::<GroupTable>().cash[self.group as usize] = owner;
+        self.lose_money();
+    }
+
+    fn cash(&self) -> (i64, i64) {
+        let world = self.sim.world();
+        (
+            world.get::<FacilityTable>().cash[self.f],
+            world.get::<GroupTable>().cash[self.group as usize],
+        )
+    }
+
+    /// The transfers of the closing that the facility pays or gets, its own escrow left out.
+    fn payments(&self, since: usize) -> Vec<Record> {
+        let row = self.row();
+        self.sim.world().journal.records()[since..]
+            .iter()
+            .filter(|r| r.kind != TransferKind::Withdraw && (r.payer == row || r.payee == row))
+            .copied()
             .collect()
     }
 
@@ -193,6 +220,65 @@ fn unsold_goods_pass_to_the_owner_who_is_paid_for_them() {
     let mut sales = ctx.world.journal.goods().iter();
     assert!(sales.any(|sale| sale.seller == owner && sale.buyer == buyer && sale.value > 0));
     scene.run_closed(4);
+}
+
+#[test]
+fn the_cash_passes_to_the_owner_and_not_to_the_households() {
+    let mut scene = Scene::new();
+    scene.set_cash(500, 1_000);
+    let (money, since) = (scene.money(), scene.sim.world().journal.records().len());
+
+    scene.close();
+
+    scene.assert_row_is_empty();
+    assert_eq!(scene.cash(), (0, 1_500));
+    assert_eq!(scene.money(), money);
+    let [payout] = scene.payments(since)[..] else {
+        panic!("one payout");
+    };
+    assert_eq!((payout.payer, payout.payee), (scene.row(), scene.owner()));
+    assert_eq!((payout.amount, payout.kind), (500, TransferKind::Dividend));
+    scene.run_closed(4);
+}
+
+#[test]
+fn the_owner_pays_in_what_a_closing_facility_lacks() {
+    let mut scene = Scene::new();
+    scene.set_cash(-300, 1_000);
+    let (money, since) = (scene.money(), scene.sim.world().journal.records().len());
+
+    scene.close();
+
+    scene.assert_row_is_empty();
+    assert_eq!(scene.cash(), (0, 700));
+    assert_eq!(scene.money(), money);
+    let [paid_in] = scene.payments(since)[..] else {
+        panic!("one payment");
+    };
+    assert_eq!((paid_in.payer, paid_in.payee), (scene.owner(), scene.row()));
+    assert_eq!(
+        (paid_in.amount, paid_in.kind),
+        (300, TransferKind::Transfer)
+    );
+    scene.run_closed(4);
+}
+
+#[test]
+fn a_debt_the_owner_cannot_pay_holds_the_closing_back() {
+    let mut scene = Scene::new();
+    scene.set_cash(-300, 299);
+    let (cash, since) = (scene.cash(), scene.sim.world().journal.records().len());
+
+    scene.close();
+
+    assert!(scene.level() > 0, "it waits");
+    assert_eq!(scene.cash(), cash);
+    assert_eq!(scene.payments(since), []);
+
+    scene.set_cash(-300, 300);
+    scene.close();
+    scene.assert_row_is_empty();
+    assert_eq!(scene.cash(), (0, 0));
 }
 
 #[test]

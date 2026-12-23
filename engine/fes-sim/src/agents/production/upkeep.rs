@@ -2,6 +2,7 @@
 //! dividends (C# `ShareBook.Snapshot`/`PayHolders`), wages leaving villages and the groups passing
 //! dividends on (C# `ProductionSystem.PayWagesAway`, `PassOnDividends`).
 use crate::agents::credit::BondOffers;
+use crate::agents::facilities::closing::heir_of;
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
 use crate::agents::money_ledger::{nation_wage_weights, state_account};
@@ -96,24 +97,12 @@ impl Upkeep<'_> {
         (recipients, *total)
     }
 
-    fn pay_dividend(&mut self, world: &mut WorldState, f: usize, node: i32, amount: i64) {
+    fn pay_dividend(&mut self, world: &mut WorldState, f: usize, amount: i64) {
         let group = world.get::<FacilityTable>().group[f];
-        let payee = if group >= 0 {
-            Account::Group(group)
-        } else {
-            Account::Households(node)
-        };
-        let paid = transfer(
-            world,
-            Account::Facility(f as i32),
-            payee,
-            amount,
-            TransferKind::Dividend,
-        );
+        let paid = pay_owner(world, f, amount);
         if group >= 0 {
             self.group_dividend[group as usize] += paid;
         }
-        world.get_mut::<IncomeTaxState>().facility_dividends[f] += paid;
     }
 
     pub fn run(&mut self, world: &mut WorldState) {
@@ -159,7 +148,7 @@ impl Upkeep<'_> {
             if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
                 let dividend =
                     Fx::mul_int_raw(facilities.cash[f] - buffer, config.dividend_share.raw());
-                self.pay_dividend(world, f, node, dividend);
+                self.pay_dividend(world, f, dividend);
             }
             let facilities = world.get_mut::<FacilityTable>();
             // Retain the persisted counter for legacy negative cash and incomplete payroll.
@@ -173,6 +162,21 @@ impl Upkeep<'_> {
             }
         }
     }
+}
+
+/// Pays `amount` of a facility's cash to its owner as a dividend, which its tax year does not
+/// count as a loss.
+pub(crate) fn pay_owner(world: &mut WorldState, f: usize, amount: i64) -> i64 {
+    let (payer, owner) = (Account::Facility(f as i32), heir_of(world, f));
+    let paid = transfer(world, payer, owner, amount, TransferKind::Dividend);
+    if let Some(year) = world
+        .get_mut::<IncomeTaxState>()
+        .facility_dividends
+        .get_mut(f)
+    {
+        *year += paid;
+    }
+    paid
 }
 
 fn settle_wages(

@@ -674,11 +674,15 @@ Fixed here on the lead's order. `MetalYears::valid_for` (`stats/office/metal_yea
 - **Food shares lag by a week.** `FreshGroups` is settled in the pricing pass, and dealers' bids and the player's sale read it until the next one. A change of demand in between is not seen. This is as built (Task 5); in play nothing changes `good_base_demand` in mid-week.
 - **The flat start** (`world.sized_start` 0, used by tests and the golden recorder; both shipped sets use 1) sells almost no grain or produce before the first harvest: none on the shelves of the one city and the one village looked at, over 9 weeks. The sized start stocks its shelves with grain.
 
-After the scene changes the six test files involved pass: `43 tests run: 43 passed, 1537 skipped`; fmt and clippy are clean. The full suite was not run a second time.
+After the scene changes the six test files involved pass: `43 tests run: 43 passed, 1537 skipped`; fmt and clippy are clean. The full suite ran again before the join, see below.
+
+## Full default suite before the join
+
+`origin/claude/plan4a-impl` (`d60069b4`, documents only since the last merge) is merged in as `562e696f`, without a conflict. On that tree, `cargo nextest run --workspace --all-features --no-fail-fast`: `2576 tests run: 2576 passed (5 slow), 118 skipped`.
 
 ## Not checked
 
-- The full default suite after the scene changes (only the six test files were run again), and the long profile.
+- The long profile, and the 118 tests the default profile skips.
 - The three-year run on the merged code with the fixes of both reviews: both runs are of the code before them.
 - The cause of the new flour fault, and why bread, porridge and flour are short in the base.
 - What seasons cost in time, the golden fixtures (recorded again at M3) and `engine/fixtures/data/`.

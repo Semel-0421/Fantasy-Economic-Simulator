@@ -573,11 +573,29 @@ fn one_more_coin_would_not_fit_with_the_desks_split() {
     assert!(r > 0 && offered > 2 * r, "room {r}, offered {offered}");
     let (fits, over) = (desk_split(&sim, 0, r), desk_split(&sim, 0, r + 1));
     assert!(fits.len() >= 3, "several buyers: {fits:?}");
-    // The desk rounds each share down, so the parts may sum to a little less than the issue.
     let sum = |parts: &[(i32, i64)]| parts.iter().map(|p| p.1).sum::<i64>();
-    assert!(sum(&fits) > 0 && sum(&fits) <= r && sum(&over) <= r + 1);
+    assert_eq!((sum(&fits), sum(&over)), (r, r + 1));
     assert!(service_due(&sim, 0, &fits) <= cap);
     assert!(service_due(&sim, 0, &over) > cap);
+}
+
+/// A3 at every size of a sale: a buyer's part can fall as the amount grows, so what fits at the
+/// room need not fit a few coins below it.
+#[test]
+fn a_sale_below_the_room_fits_the_pledge_too() {
+    let mut sim = build_sample(&[]);
+    fund_groups(&mut sim, 0, 6, |i| 90 + 13 * i);
+    give_expected(&mut sim, 0, 2_000);
+    let (cap, room) = (cap_of(&sim, 0), desk_room(&sim, 0));
+    let service = |amount| service_due(&sim, 0, &desk_split(&sim, 0, amount));
+    let below = room - 20..=room;
+    assert!(below.clone().any(|x| service(x) > cap), "the case is there");
+    let mut offers = offers_now(&sim);
+    for wanted in below {
+        let sold = desk_room_up_to(&sim, 0, &mut offers, wanted);
+        assert!(0 < sold && sold <= wanted, "{sold} of {wanted}");
+        assert!(service(sold) <= cap, "{sold} of {wanted}, room {room}");
+    }
 }
 
 #[test]

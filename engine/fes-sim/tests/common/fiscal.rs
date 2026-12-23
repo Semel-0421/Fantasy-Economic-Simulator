@@ -223,8 +223,25 @@ pub fn desk_room(sim: &Simulation, nation: usize) -> i64 {
 
 /// `desk_room` with the offers of the test.
 pub fn desk_room_of(sim: &Simulation, nation: usize, offers: &mut BondOffers) -> i64 {
+    desk_room_up_to(sim, nation, offers, i64::MAX)
+}
+
+/// The part of `wanted` the desk has room for.
+pub fn desk_room_up_to(
+    sim: &Simulation,
+    nation: usize,
+    offers: &mut BondOffers,
+    wanted: i64,
+) -> i64 {
     let config = &sim.context().services.database.config;
-    credit_system::desk_room(sim.world(), offers, config, sim.turn(), nation as i32)
+    credit_system::desk_room(
+        sim.world(),
+        offers,
+        config,
+        sim.turn(),
+        nation as i32,
+        wanted,
+    )
 }
 
 /// The room for one new holder: what `BuyBond` admits.

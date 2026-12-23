@@ -10,6 +10,7 @@ use super::groups::{
 use super::private_banks::fund::{fund_holder, FundTable};
 use super::private_banks::{invest, PrivateBanks};
 use super::purses::PurseState;
+use crate::economy::coinage_split::split_by_remainder;
 use crate::economy::HouseholdCash;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
@@ -260,27 +261,30 @@ pub(super) fn take_for_security_above(
     if want <= 0 {
         return 0;
     }
-    let part = |offer: i64| want / offered * offer + want % offered * offer / offered;
     let cash = &world.get::<HouseholdCash>().cash;
-    let total: i64 = nodes
+    let (weights, caps): (Vec<i64>, Vec<i64>) = nodes
         .iter()
-        .map(|&node| part(offers.houses[node as usize]).min(cash[node as usize].max(0)))
-        .sum();
-    let mut remaining = total - total % unit_price;
-    if remaining < minimum {
+        .map(|&node| offers.houses[node as usize])
+        .zip(nodes.iter().map(|&node| cash[node as usize]))
+        .map(|(offer, coins)| (offer, offer.min(coins)))
+        .unzip();
+    let total = want.min(caps.iter().map(|&cap| cap.max(0)).sum());
+    let whole = total - total % unit_price;
+    if whole < minimum {
         return 0;
     }
     let mut taken = 0;
-    for node in nodes {
-        if remaining == 0 {
-            break;
+    for (node, planned) in nodes
+        .into_iter()
+        .zip(split_by_remainder(whole, &weights, &caps))
+    {
+        if planned == 0 {
+            continue;
         }
         let n = node as usize;
-        let planned = part(offers.houses[n]).min(remaining);
         let part = transfer(world, Account::Households(node), payee, planned, kind);
         offers.houses[n] -= part;
         world.get_mut::<HouseholdCash>().saved_year[n] += part;
-        remaining -= part;
         taken += part;
     }
     taken
@@ -496,8 +500,8 @@ pub fn resell(
 
 /// Who would take how much of a sale of `amount`, in the order they pay: the postal bank first
 /// for a new issue of its own state (rule N6), up to what it can pay, then every buyer by the
-/// share of its offer. The week's offers are built (`offers_of`). No part falls as `amount`
-/// grows.
+/// share of its offer. The week's offers are built (`offers_of`). The parts sum to
+/// `amount` as far as offers and coins go; one part can fall by a coin as `amount` grows.
 fn subscription(
     world: &WorldState,
     offers: &BondOffers,
@@ -511,7 +515,7 @@ fn subscription(
     }
     let mut buyers = bond_buyers(world, offers, nation, issuer, resale);
     buyers.retain(|b| b.payer() != payee);
-    let mut offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
+    let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
     let sentiment = if issuer >= 0 {
         buyer_sentiment(world, config, nation, Some(issuer))
     } else {
@@ -531,20 +535,23 @@ fn subscription(
         let buyer = Buyer::Group(postal);
         let part = want.min(buyer.available(world, offers)).max(0);
         parts.push((buyer, part));
-        (want, offered) = (want - part, offered - buyer.offer(offers));
+        want -= part;
         first = Some((postal, part));
     }
-    if want > 0 && offered > 0 {
-        let share = |offer: i64| want / offered * offer + want % offered * offer / offered;
-        for buyer in buyers {
-            let taken = match (buyer, first) {
-                (Buyer::Group(g), Some((postal, part))) if g == postal => part,
-                _ => 0,
-            };
-            let coins = (buyer.coins(world) - taken).max(0);
-            let left = (buyer.offer(offers) - taken).max(0);
-            parts.push((buyer, share(left).min(left).min(coins)));
-        }
+    if want > 0 {
+        let (weights, caps): (Vec<i64>, Vec<i64>) = buyers
+            .iter()
+            .map(|&buyer| {
+                let taken = match (buyer, first) {
+                    (Buyer::Group(g), Some((postal, part))) if g == postal => part,
+                    _ => 0,
+                };
+                let left = buyer.offer(offers) - taken;
+                (left, left.min(buyer.coins(world) - taken))
+            })
+            .unzip();
+        let shares = split_by_remainder(want, &weights, &caps);
+        parts.extend(buyers.into_iter().zip(shares));
     }
     parts.retain(|part| part.1 > 0);
     parts
@@ -840,6 +847,67 @@ mod tests {
             50
         );
         assert_eq!(world.get::<HouseholdCash>().cash[node], 50);
+    }
+
+    /// The nation of the first group with 7 coins on offer from each of three towns.
+    fn three_towns(world: &mut WorldState) -> (i32, [usize; 3], BondOffers) {
+        let purses = world.get::<PurseState>();
+        let nation = purses.node_float[world.get::<GroupTable>().node[0] as usize];
+        let towns: Vec<usize> = purses.nation_nodes[nation as usize]
+            .iter()
+            .filter(|&&node| world.household_account_node(node) == node)
+            .map(|&node| node as usize)
+            .take(3)
+            .collect();
+        let towns: [usize; 3] = towns.try_into().expect("three towns");
+        let mut offers = BondOffers {
+            turn: 0,
+            houses: vec![0; world.get::<HouseholdCash>().cash.len()],
+            groups: vec![0; world.get::<GroupTable>().count()],
+            funds: vec![0; world.get::<FundTable>().count()],
+        };
+        for town in towns {
+            offers.houses[town] = 7;
+            world.get_mut::<HouseholdCash>().cash[town] = 7;
+        }
+        (nation, towns, offers)
+    }
+
+    #[test]
+    fn one_share_is_sold_where_the_towns_offer_enough_together() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let (nation, towns, mut offers) = three_towns(world);
+        let mut sell = |world: &mut WorldState, coins, price| {
+            let payment = (Account::Group(0), coins, price);
+            let decision = (TransferKind::ShareIssue, 0);
+            take_for_security(world, &mut offers, config, 0, nation, payment, decision)
+        };
+        assert_eq!(sell(world, 10, 10), 10, "one share of 10 coins");
+        let left = |world: &WorldState| towns.map(|t| world.get::<HouseholdCash>().cash[t]);
+        assert_eq!(left(world), [3, 4, 4]);
+        assert_eq!(
+            sell(world, 100, 10),
+            10,
+            "a second share, no part of a third"
+        );
+        assert_eq!(left(world).iter().sum::<i64>(), 1);
+        assert_eq!(sell(world, 100, 10), 0);
+    }
+
+    #[test]
+    fn a_town_short_of_coins_leaves_its_part_to_the_others() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let (nation, towns, mut offers) = three_towns(world);
+        world.get_mut::<HouseholdCash>().cash[towns[0]] = 1;
+        let payment = (Account::Group(0), 15, 5);
+        let decision = (TransferKind::ShareIssue, 0);
+        let taken = take_for_security(world, &mut offers, config, 0, nation, payment, decision);
+        assert_eq!(taken, 15);
+        assert_eq!(towns.map(|t| offers.houses[t]), [6, 0, 0]);
     }
 
     #[test]

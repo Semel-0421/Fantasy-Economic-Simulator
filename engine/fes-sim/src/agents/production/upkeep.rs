@@ -10,6 +10,7 @@ use crate::agents::share_capital::{outstanding, pay_for_short, pay_share_holder,
 use crate::agents::{
     FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable, ShortTable,
 };
+use crate::clock::WEEKS_PER_YEAR;
 use crate::stats::{transfer, transfer_from_buffer, Account, Accrual, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
@@ -33,6 +34,8 @@ pub struct Upkeep<'a> {
     pub output_wage: &'a [i64],
     pub output_capacity: &'a [i64],
     pub handed: &'a [i64],
+    /// A full week's costs of a seasonal facility, else 0.
+    pub seasonal_cost: &'a [i64],
     /// Per group: dividends received this week.
     pub group_dividend: &'a mut [i64],
     pub bankrupt: &'a mut Vec<usize>,
@@ -155,7 +158,10 @@ impl Upkeep<'_> {
             );
             let facilities = world.get::<FacilityTable>();
             let owner = facilities.owner[f];
-            let buffer = (upkeep + self.input_cost[f]) * i64::from(config.dividend_buffer_weeks);
+            let buffer = match self.seasonal_cost[f] {
+                0 => (upkeep + self.input_cost[f]) * i64::from(config.dividend_buffer_weeks),
+                week => week * i64::from(WEEKS_PER_YEAR),
+            };
             if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
                 let dividend =
                     Fx::mul_int_raw(facilities.cash[f] - buffer, config.dividend_share.raw());

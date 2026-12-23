@@ -54,6 +54,17 @@ pub struct WeeklyWish {
     pub met: i64,
 }
 
+impl WeeklyWish {
+    /// The wish with the units eaten at home put back, for a tally that takes them off again.
+    pub fn with_home(self, home: i64) -> Self {
+        Self {
+            units: self.units + home,
+            wanted: self.wanted + home,
+            met: self.met + home,
+        }
+    }
+}
+
 /// C# `HouseholdDemand.CellBase`: the base weekly demand of a cell and its anchor price.
 pub fn cell_base(
     base_demand: i32,
@@ -207,6 +218,29 @@ fn weekly_on(
         wanted: Fx::round_shift(weekly_at_anchor.wrapping_mul(necessity_at_anchor)),
         met: Fx::round_shift(weekly_at_anchor.wrapping_mul(necessity_part)),
         units: Fx::round_shift(weekly_at_anchor.wrapping_mul(necessity_part + luxury_part)),
+    }
+}
+
+/// The wish of a cell whose units at the anchor price are settled, `(necessity, luxury)`.
+pub fn weekly_settled(
+    p: &DemandParams,
+    memo: Option<&mut CurveMemo>,
+    (necessity, luxury): (i64, i64),
+    price: i32,
+    anchor: i64,
+) -> WeeklyWish {
+    let ratio = (i64::from(price) << FB) / anchor;
+    let excess = ((i64::from(price) - anchor) << FB) / anchor;
+    let curve = match memo {
+        Some(memo) => memo.factor(p, ratio),
+        None => necessity_factor(p, ratio),
+    };
+    let met = Fx::round_shift(necessity.wrapping_mul(curve));
+    let fine = factor(p.luxury_elasticity_raw, excess, p.max_cheap_raw);
+    WeeklyWish {
+        wanted: necessity,
+        met,
+        units: met + Fx::round_shift(luxury.wrapping_mul(fine)),
     }
 }
 

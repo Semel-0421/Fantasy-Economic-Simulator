@@ -22,6 +22,8 @@ pub struct GoodTraits {
     pub made_to_order: bool,
     pub home_output: i32,
     pub is_preserved: bool,
+    /// Share of a stored lot lost each week, in permille.
+    pub spoil_permille: i32,
 }
 
 /// Where a good sits in a production chain.

@@ -10,7 +10,7 @@ use crate::agents::groups::{GroupTable, KIND_COMPANY};
 use crate::agents::guidance::GuidanceSignal;
 use crate::agents::input_store::consign_unused_store;
 use crate::agents::investment::{
-    expansion_cost, expansion_possible, may_stand, repurpose_cost, FacilityExpanded,
+    expansion_cost, expansion_possible, has_crop, may_stand, repurpose_cost, FacilityExpanded,
     FacilityRepurposed,
 };
 use crate::agents::loans::NpcLoanTable;
@@ -417,6 +417,9 @@ impl Command for RepurposeFacility {
         let f = self.facility as usize;
         if facilities.repurposable[f] == 0 {
             return fail("The facility may not change its use.");
+        }
+        if has_crop(&ctx.world, f) {
+            return fail("The facility may not change its use before its harvest is in.");
         }
         let db = &ctx.services.database;
         let possible = self.target(ctx).map(|t| &db.facilities[t]).filter(|def| {

@@ -4,10 +4,14 @@
 use crate::common;
 
 use common::data_dir;
-use fes_data::FileDataSource;
+use fes_core::QualityGrade;
+use fes_data::database::GameDatabase;
+use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::FacilityTable;
+use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::GroupTable;
+use fes_sim::economy::pricing::fresh::FreshGroups;
 use fes_sim::economy::MarketStore;
 use fes_sim::pipeline::{SimPhase, System};
 use fes_sim::preview::{position, CommandPreview};
@@ -72,14 +76,34 @@ fn build(start: &str) -> Simulation {
     );
     let def = ScenarioDef::parse(&text).expect("scenario");
     let source = FileDataSource::new(data_dir());
-    let mut sim = SimulationBuilder::from_data(&source, 1)
+    // Nothing spoils: a dealer takes the expected loss off its bid, for produce down to no bid.
+    let mut db = GameDatabase::load(&source).expect("database");
+    fes_sim::testing::stop_spoilage(&mut db);
+    let map = MapDef::load(&source).expect("map");
+    let mut sim = SimulationBuilder::new(db, map, 1)
+        .with_default_modules()
         .and_then(|b| b.add_module(Box::new(ProbeModule)))
         .expect("builder")
         .scenario(def)
         .build()
         .expect("build");
     sim.step().expect("first week");
+    stock_produce(&mut sim);
     sim
+}
+
+/// The fields of a flat start release nothing before their harvest: a dealer lists a crop at the
+/// player's market. The week's food shares are dropped, since they do not know the demand a test sets.
+fn stock_produce(sim: &mut Simulation) {
+    let market = sim.world().get::<PlayerState>().node;
+    let db = &sim.context().services.database;
+    let good = db.try_get_good("produce", QualityGrade::Mid).unwrap().0;
+    let world = &mut sim.context_mut().world;
+    *world.get_mut::<FreshGroups>() = FreshGroups::default();
+    let dealer = Account::Group(world.get_mut::<GroupTable>().add_wholesaler(market));
+    let markets = world.get_mut::<MarketStore>();
+    let cell = markets.try_find_cell(market as usize, good).unwrap();
+    assert!(markets.consign_owned(cell, dealer, 80));
 }
 
 fn node(sim: &Simulation, key: &str) -> i32 {

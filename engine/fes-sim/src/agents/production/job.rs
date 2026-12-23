@@ -137,6 +137,7 @@ pub struct ProductionJob<'a> {
     pub store: &'a mut InputStore,
     pub cargo: &'a mut CargoTable,
     pub warehouse: CargoCapacity,
+    pub harvests: Harvests<'a>,
     pub journal: &'a mut Journal,
     /// Units each mine of a coin metal may dig this week, by facility (Plan 4m G5).
     pub metal_allowance: &'a BTreeMap<usize, i64>,
@@ -160,6 +161,7 @@ fn clamp(value: i64) -> i32 {
 }
 
 mod aid;
+mod crop;
 pub(crate) mod lack;
 mod output;
 mod purchase;
@@ -168,6 +170,7 @@ mod seed;
 pub(crate) mod survey;
 
 use aid::AidChoice;
+pub use crop::Harvests;
 pub use lack::{FacilityLack, LackBook};
 use survey::CellMarks;
 
@@ -281,7 +284,10 @@ impl ProductionCost {
         };
         let basis = InventoryBasis {
             book: financial.book,
-            group: group.map(|group| (group, financial.group)),
+            // A player without a company has no group, and no save takes a cost of group -1.
+            group: group
+                .filter(|&group| group >= 0)
+                .map(|group| (group, financial.group)),
             tax: None,
         };
         Some(tax_group.map_or(basis, |group| basis.with_tax(group, part(self.tax_raw))))
@@ -364,6 +370,7 @@ impl ProductionJob<'_> {
         sampled: &Sampled<'_>,
         marks: &mut CellMarks,
     ) {
+        self.release_harvest(f, in_company_tax, observe, marks);
         let mark = sampled.timer();
         self.facility_output_capacity[f] = self.idle.capacity[f];
         self.facility_handed[f] = 0;
@@ -439,7 +446,7 @@ impl ProductionJob<'_> {
             .then(|| self.plan_outputs(f, output, aided, QualityGrade::Best, [0; 2]));
         let room = match &metal {
             Some((outputs, _)) => self.outputs_fit(f, outputs),
-            None => self.has_output_room(f, output),
+            None => self.is_seasonal(f) || self.has_output_room(f, output),
         };
         room.then_some(WeekPlan {
             output,
@@ -762,9 +769,13 @@ impl ProductionJob<'_> {
         self.record_metal(f, &outputs, used);
         // The crown pays before anything else of the batch moves.
         self.sell_to_crown(f, &mut outputs, observe);
+        let seasonal = self.is_seasonal(f);
         let handed = outputs
             .iter()
-            .map(|out| i64::from(out.taken) + i64::from(out.sent()))
+            .map(|out| match seasonal {
+                true => i64::from(out.units),
+                false => i64::from(out.taken) + i64::from(out.sent()),
+            })
             .sum();
         self.facility_output_wage[f] = outputs
             .iter()
@@ -790,7 +801,12 @@ impl ProductionJob<'_> {
         let tax_group = self
             .group_of(owner)
             .filter(|&group| in_company_tax(owner, group));
-        self.emit_costed(f, outputs, joint, cost, tax_group, observe, marks);
+        if seasonal {
+            self.grow(f, &outputs, joint, cost, tax_group);
+            self.facility_handed[f] = handed;
+        } else {
+            self.emit_costed(f, outputs, joint, cost, tax_group, observe, marks);
+        }
     }
 
     fn group_of(&self, owner: Account) -> Option<i32> {

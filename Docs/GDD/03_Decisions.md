@@ -418,6 +418,46 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Amendments: DEC-129 (trade at any branch of the continent, far shares at a unified exchange); DEC-131 (one stock market per continent, continental indicators; property markets unchanged); DEC-132 (no exchange of its own: ventures are on the continent's market); DEC-133 (licence per continent; the margin, the proceeds and the licence's deposit are at a private bank's demand vault, the licence fee goes to that bank and the weekly fee to the shares' lender; short selling needs no company; the funds sell short); DEC-134 (the groups read the continent's premium); DEC-130 unchanged; DEC-145 (L3 stays, read against K1; E2 is per continent market; 4a 5.1 custody credibility).
 - Impact: [SYS-BANKING](systems/SYS_BANKING.md), 02_Data_Formats
 
+### DEC-153 Harvests follow a calendar, with a forecast
+- Date: 2026-12-23 (the user's decisions of 2026-12-15; built as stage 1 of the seasons plan)
+- Context: spec `Docs/superpowers/specs/2026-12-15-seasons-manor-patronage-design.md`, 5.1 and 5.2; plan `Docs/superpowers/plans/2026-12-15-seasons-manor-patronage.md`, Tasks 1, 2, 3 and 7. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-15] A node has a climate and a hemisphere, set in the map data. Farms work all year and yield only at harvest, and the harvest shifts a little by year. A forecast comes before it.
+  - [Draft] `harvest.csv` names the seasonal goods (`grain`, `produce`). A place's fixed offset and the year's shift are drawn from the world seed. The yield of a harvest is 810 to 1210 permille; `drought` and `bumper_harvest` are no longer events but names for a poor and a rich harvest.
+  - [Draft] What a farm makes goes to a standing crop, which is not stock: it cannot be sold, moved, seized or spoiled. At the start of the season the crop times the yield becomes the harvest, released over the weeks of the season; what finds no room stays due. A farm keeps 52 weeks of costs before it pays a dividend.
+  - [Draft] The start puts every farm where its calendar has it: a crop in the field, a harvest in progress, grain on the shelves to the next harvest.
+- Planner's decisions: a change of use is neither offered nor allowed while a crop stands. The opening crop has a known cost of 0, so it deducts nothing from company tax. A release that only fills the seed store is not counted as output on the market.
+- Departures: a crop's cost is the common inventory cost, not a type of its own; a release takes its share of the cost that is left.
+- Deferred: seasons for specialty crops and fibre; land quality; corvée and the manor (stage 2).
+- Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), 02_Data_Formats
+
+### DEC-154 Every good spoils at its own rate; `market.decay` ends
+- Date: 2026-12-23 (the user's decisions of 2026-12-15; built as stage 1 of the seasons plan)
+- Context: spec `Docs/superpowers/specs/2026-12-15-seasons-manor-patronage-design.md`, 5.3; plan `Docs/superpowers/plans/2026-12-15-seasons-manor-patronage.md`, Task 4.
+- Decision: [Confirmed, user 2026-12-15] Grain keeps, other fresh food spoils fast, and spoilage drives processing.
+  - [Draft] `goods.csv` gains `spoil_permille`, the share of a stored lot lost each week, whatever the cover. Shelves and facility input stores spoil every week, whether their market reprices or not. A loss is booked with its kind and its cost; a store's loss has a class of its own (`StoreSpoilage`).
+  - [Draft] An input that spoils faster than `seasons.keep_spoil_permille` is stored for one week only.
+  - `market.decay_permille` and `market.decay_cover_weeks` are removed.
+- Deferred: spoilage on the road, in the player's cart and in warehouses (until then a player's warehouse keeps fish for ever); warehouse capacity (R4).
+- Impact: [SYS-MARKETS](systems/SYS_MARKETS.md), [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), 02_Data_Formats
+
+### DEC-155 Fresh food first, in three food groups
+- Date: 2026-12-23 (the user's decisions of 2026-12-15; built as stage 1 of the seasons plan)
+- Context: spec `Docs/superpowers/specs/2026-12-15-seasons-manor-patronage-design.md`, 5.4; plan `Docs/superpowers/plans/2026-12-15-seasons-manor-patronage.md`, Task 5.
+- Decision: [Confirmed, user 2026-12-15] Households prefer fresh food, inside a premium over preserved food.
+  - [Draft] `food_groups.csv` has three groups: greens, meat and fish. A group's need is the sum of its members' needs and is met from home produce first. The rest is bought fresh while fresh costs no more than preserved (each against its anchor), not at all fresh from `households.fresh_premium_permille` on, and in a straight line between. Pricing, merchants, towns and forecasts read one rule.
+  - [Draft] `fish` gets a base demand of 4, so that the fish group has a fresh member households buy.
+- Departures: the split is made in whole units per cell, not by a demand multiplier.
+- Deferred: substitution between groups; a change of the necessity elasticity.
+- Impact: [SYS-MARKETS](systems/SYS_MARKETS.md), 02_Data_Formats
+
+### DEC-156 Kept grain is offered until the next harvest
+- Date: 2026-12-23 (built as stage 1 of the seasons plan)
+- Context: spec `Docs/superpowers/specs/2026-12-15-seasons-manor-patronage-design.md`, 5.5; plan `Docs/superpowers/plans/2026-12-15-seasons-manor-patronage.md`, Task 6. A price that reads a quarter of the stock as a week's supply crashes at harvest.
+- Decision: [Draft] A seasonal good that spoils at most `seasons.keep_spoil_permille` a week is kept: its market offers the shelf plus the harvest still due, divided by the weeks to the next season (at least `seasons.min_offer_weeks`). The production plan, the investment check and supply contracts leave the same stock out of what is spare.
+- Departures: a player's crop is not counted as due, because it goes to their warehouse.
+- Deferred: how a lord sells the harvest by temperament (stage 2).
+- Impact: [SYS-MARKETS](systems/SYS_MARKETS.md), [SYS-MERCHANTS](systems/SYS_MERCHANTS.md)
+
 ### DEC-145 Banking under full reserve: the national bank, two private banks a nation, share counts
 - Amended by DEC-152 (2026-12-22): L3 read against K1; E2 per continent market; Change C dealing account (D4).
 - Date: 2026-12-20 (the user's decisions of 2026-12-13 and 2026-12-14; built as Plan 4a)

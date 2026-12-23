@@ -1,6 +1,6 @@
 //! A founder buys a new facility's first seed (user rule 2026-12-22, "사서 채우기") through the
 //! production job's own purchase path and reach, outside the week's run.
-use super::job::{capacity_output, JobParams, LackBook, ProductionJob};
+use super::job::{capacity_output, Harvests, JobParams, LackBook, ProductionJob};
 use super::lines::{input_grades, input_sources, lines_of_one};
 use super::{company_taxpayer, warehouse_capacity, AidWeek, TakenColumns};
 use crate::agents::{AgentTable, DemandForecast, DevelopmentState, FacilityTable, GroupTable};
@@ -233,8 +233,7 @@ fn with_job<R>(
         world.get::<DevelopmentState>(),
         (f, facilities.node[f], facilities.def_index[f]),
     );
-    let c = &db.config;
-    let p = seed_params(world, db);
+    let (c, p) = (&db.config, seed_params(world, db));
     let mut taken = TakenColumns::take(world, nodes);
     let w = &*world;
     let facilities = w.get::<FacilityTable>();
@@ -290,6 +289,7 @@ fn with_job<R>(
             group_node: &w.get::<GroupTable>().node,
             group_cash: &mut taken.group_cash,
             liens: &mut taken.liens,
+            harvests: Harvests::new(&[], &mut taken.crops),
             journal: &mut taken.journal,
             metal_allowance: &BTreeMap::new(),
             metal: &mut metal,

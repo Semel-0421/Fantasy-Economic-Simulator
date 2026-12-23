@@ -211,6 +211,8 @@ pub struct JobState {
     pub journal: crate::stats::Journal,
     pub household_deliveries: Vec<(i32, i32, i64)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
+    /// Cell, the household's units there before, and the units a town request brought.
+    pub(super) town_deliveries: Vec<(usize, i64, i64)>,
     pub(super) cargo_losses: Vec<(crate::stats::losses::CarryingLossKey, CargoLot)>,
     pub(crate) agency_terms:
         std::collections::BTreeMap<i32, crate::agents::intermediation::AgencyTerms>,

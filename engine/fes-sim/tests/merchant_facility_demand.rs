@@ -60,6 +60,8 @@ struct Turn {
     lacked: i64,
     /// The merchant sold to the dealer of the facilities' market.
     to_dealer: i64,
+    /// Facilities bought from that dealer.
+    from_dealer: i64,
 }
 
 impl Turn {
@@ -67,10 +69,12 @@ impl Turn {
         if g.buyer == merchant {
             self.bought += g.qty;
         }
+        let by_facility = matches!(g.buyer, Account::Facility(_));
         if g.seller != merchant {
+            self.from_dealer += i64::from(by_facility && Some(g.seller) == dealer) * g.qty;
             return;
         }
-        if matches!(g.buyer, Account::Facility(_)) {
+        if by_facility {
             self.used += g.qty;
         } else {
             self.sold += g.qty;
@@ -463,7 +467,7 @@ fn with_a_dealer_there_the_facilities_still_get_no_more_than_they_lack() {
     let delivered = total(&turns, |t| t.consigned + t.sold);
     assert!(delivered > 0, "the merchant left grain there: {turns:?}");
     assert!(
-        total(&turns, |t| t.used) > 0 || scene.merchant_units_there() > 0,
+        total(&turns, |t| t.used + t.from_dealer) > 0 || scene.merchant_units_there() > 0,
         "the facilities find the grain on the shelf: {turns:?}"
     );
 }

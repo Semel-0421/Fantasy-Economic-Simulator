@@ -65,6 +65,13 @@ impl InventoryBasis {
         }
     }
 
+    /// Goods that cost nothing, which is not the same as goods of unknown cost.
+    pub const FREE: Self = Self {
+        book: 0,
+        group: None,
+        tax: None,
+    };
+
     /// A known company-tax basis without a financial book valuation.
     pub fn tax_only(group: i32, raw: i128) -> Self {
         Self {
@@ -171,6 +178,43 @@ impl InventoryBasis {
         }
         if let (Some(original), Some(part)) = (&mut self.tax, allocated.tax) {
             original.raw -= part.raw;
+        }
+    }
+
+    /// The cost, with an unknown book cost read as 0; what is known for tax stays.
+    pub(crate) fn or_free(basis: Option<Self>) -> Self {
+        basis.map_or(Self::FREE, |basis| Self {
+            book: basis.book_cost().unwrap_or(0),
+            ..basis
+        })
+    }
+
+    /// Two known costs as one, for the owner of the newer. What an earlier owner paid is handed
+    /// over at its book cost: neither its carried cost nor its tax line goes on, as an input lot's
+    /// does not (`tax_cost_raw`).
+    pub(crate) fn joined(self, newer: Self) -> Self {
+        if newer == Self::FREE {
+            return self;
+        }
+        let (both, book) = ([self, newer], self.book.saturating_add(newer.book));
+        let of_newer = newer.group.map(|(id, _)| id);
+        let Some(owner) = of_newer.or(newer.tax.map(|tax| tax.group)) else {
+            return Self { book, ..Self::FREE };
+        };
+        let carried = |c: Self| c.group.filter(|g| g.0 == owner).map_or(c.book, |g| g.1);
+        let has_group = both.iter().any(|c| c.group.is_some_and(|g| g.0 == owner));
+        let has_tax = both.iter().any(|c| c.tax.is_some_and(|t| t.group == owner));
+        let raw = || {
+            self.tax_cost_raw(owner)
+                .saturating_add(newer.tax_cost_raw(owner))
+        };
+        Self {
+            book,
+            group: has_group.then(|| (owner, carried(self).saturating_add(carried(newer)))),
+            tax: has_tax.then(|| LotTax {
+                group: owner,
+                raw: raw(),
+            }),
         }
     }
 

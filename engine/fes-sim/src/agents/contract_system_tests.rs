@@ -465,3 +465,52 @@ pub(super) fn supply_between(
         *table.intermediation.supply_ids.last().unwrap(),
     )
 }
+
+/// A grain contract delivers no more a week than the seller's stock holds out to the next
+/// harvest; without the rule it runs on the whole shelf.
+#[test]
+fn a_grain_contract_leaves_the_stock_until_the_next_harvest() {
+    let quantities = [5, 0].map(|keep| {
+        with_signer(1, |s| {
+            let db = std::sync::Arc::make_mut(&mut s.ctx.services.database);
+            db.config.seasons_keep_spoil_permille = keep;
+            let goods = db.goods.clone();
+            let stock_weeks = db.config.contract_stock_weeks;
+            let markets = s.markets();
+            let cells: Vec<usize> = (0..markets.cell_count())
+                .filter(|&c| goods[markets.cell_good[c] as usize].base_key == "grain")
+                .collect();
+            let nation = |c: usize| s.banks().nation_of(s.nodes(), markets.market_for_cell(c));
+            let from = cells[0];
+            let to = *cells[1..]
+                .iter()
+                .find(|&&c| {
+                    nation(c) == nation(from) && markets.cell_good[c] == markets.cell_good[from]
+                })
+                .expect("two grain markets of a nation");
+            let route = ContractRoute {
+                from_cell: from as i32,
+                to_cell: to as i32,
+                from_node: markets.market_for_cell(from),
+                to_node: markets.market_for_cell(to),
+            };
+            let base = goods[markets.cell_good[from] as usize].id.base_index();
+            let calendar = s.ctx.services.get::<crate::seasons::calendar::Calendar>();
+            let wait = calendar.weeks_to_next_start(route.from_node, base, s.ctx.turn());
+            let wait = wait.unwrap();
+            assert!(wait > stock_weeks, "a harvest too near to tell");
+            let (seller, buyer) = (0, 1);
+            let markets = s.ctx.world.get_mut::<MarketStore>();
+            let held = markets.owned_units(from);
+            let units = 100 * wait * stock_weeks - held;
+            assert!(markets.consign_owned(from, Account::Group(seller), units));
+            (markets.price[from], markets.price[to]) = (1, 100);
+            s.ctx.world.get_mut::<DemandForecast>().forecast[to] = 1 << 30;
+            s.ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 1 << 40;
+            let terms = s.agree_terms(route, buyer, seller).expect("terms");
+            (terms.quantity, 100 * stock_weeks, 100 * wait)
+        })
+    });
+    let [(kept, share, _), (whole, _, all)] = quantities;
+    assert_eq!((kept, whole), (share, all));
+}

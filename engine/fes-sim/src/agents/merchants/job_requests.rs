@@ -430,12 +430,11 @@ impl DetailedJob<'_> {
                 let c = u(cell);
                 let units = deliverable.min(i64::from(self.s.lots.consign_room(c))) as i32;
                 if units > 0 {
-                    assert!(self.s.lots.consign_at(
-                        c,
-                        self.household(node),
-                        units,
-                        self.p.price[c]
-                    ));
+                    let owner = self.household(node);
+                    let old = self.s.lots.titled_to(c, owner);
+                    let price = self.p.price[c];
+                    assert!(self.s.lots.consign_at(c, owner, units, price));
+                    self.s.town_deliveries.push((c, old, i64::from(units)));
                     self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units);
                 }
                 i64::from(units)

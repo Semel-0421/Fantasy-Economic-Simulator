@@ -501,7 +501,7 @@ impl ProductionJob<'_> {
         self.metal.sales.push((sale, basis));
     }
 
-    fn output_cost_weight(&self, f: usize, cell: i32, joint: bool) -> Option<i64> {
+    pub(super) fn output_cost_weight(&self, f: usize, cell: i32, joint: bool) -> Option<i64> {
         if !joint {
             return Some(1);
         }

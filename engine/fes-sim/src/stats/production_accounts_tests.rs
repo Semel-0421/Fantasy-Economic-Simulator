@@ -1,13 +1,37 @@
 use super::*;
+use crate::agents::production::seasons_now;
 use crate::agents::{FacilityTable, InputStore, ProductionSystem};
 use crate::economy::{HouseholdCash, HouseholdState, PricingSystem};
+use crate::seasons::crops::{SeasonNow, StandingCrops};
+use crate::world::WorldState;
 use crate::System;
 use fes_core::WorldLevel;
+
+/// Past its first week, so its harvest is begun and has units due.
+fn in_season(now: &SeasonNow) -> bool {
+    now.weeks_done > 1 && now.weeks_done < now.length
+}
+
+/// A farm's harvest fills its seed store, so a full one would keep nothing.
+fn empty_the_seed_stores(world: &mut WorldState) {
+    let world_facilities = world.get::<FacilityTable>().count();
+    let (crops, stores) = world.get2_mut::<StandingCrops, InputStore>();
+    for f in 0..world_facilities {
+        for line in crops.lines(f).iter().filter(|l| l.target > l.taken) {
+            stores.take(f, line.good, stores.held(f, line.good));
+        }
+    }
+}
 
 #[test]
 fn posted_production_keeps_store_withdrawals_separate_from_market_purchases() {
     let mut sim = super::super::journal_tests::fixture();
+    while !seasons_now(sim.context()).iter().flatten().any(in_season) {
+        sim.step().unwrap();
+    }
     let ctx = sim.context_mut();
+    empty_the_seed_stores(&mut ctx.world);
+    ctx.world.production_evidence.current = ProductionPeriod::default();
     let facilities = ctx.world.get::<FacilityTable>();
     let stores = ctx.world.get::<InputStore>();
     let held = |stores: &InputStore, count| -> i64 {

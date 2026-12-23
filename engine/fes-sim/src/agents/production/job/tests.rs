@@ -3,6 +3,7 @@ use crate::agents::credit::Liens;
 use crate::agents::groups::{HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_FRUGAL};
 use crate::agents::production::AidWeek as AidTerms;
 use crate::economy::metal_purchases::{MetalGood, PreemptBudget};
+use crate::seasons::crops::SeasonNow;
 use fes_core::Fx;
 
 type RunResult = (Vec<i32>, Vec<i64>, Vec<i64>, Vec<Observation>, Vec<LotFill>);
@@ -83,6 +84,8 @@ fn recipe_params(good_count: usize) -> JobParams {
     }
 }
 
+mod crop;
+
 fn run_recipe(
     detailed: bool,
     mut store: InputStore,
@@ -149,6 +152,7 @@ fn run_recipe(
         store: &mut store,
         cargo: &mut CargoTable::default(),
         warehouse: CargoCapacity::default(),
+        harvests: Harvests::new(&[], &mut Default::default()),
         journal: &mut Journal::default(),
         metal_allowance: &BTreeMap::new(),
         metal: &mut Default::default(),
@@ -338,6 +342,10 @@ struct AidCase {
     key: i32,
     /// Every facility's level; 0 is closed.
     level: i32,
+    /// The harvest the facilities are at; `None` for a trade without seasons.
+    season: Option<SeasonNow>,
+    /// The output's market cell and the haul to it.
+    outlet: (i32, i32),
     /// No output of the recipe has a market.
     unsold: bool,
 }
@@ -369,6 +377,8 @@ const AID_CASE: AidCase = AidCase {
     aidless_last: false,
     key: 0,
     level: 1,
+    season: None,
+    outlet: (0, 0),
     unsold: false,
 };
 
@@ -438,7 +448,7 @@ fn aid_lines(case: AidCase) -> Lines {
     }
     // The output's base by grade: only the output and its higher grade have a market.
     let market = |g: i32| match g - good {
-        0 => (g, 0, 0, 0),
+        0 => (g, case.outlet.0, 0, case.outlet.1),
         1 if case.up => (g, 1, 1, 0),
         _ => (g, -1, -1, 0),
     };
@@ -548,6 +558,7 @@ fn aid_terms(case: AidCase) -> AidTerms {
 
 fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     let n = case.copies;
+    let (season, mut crops) = (vec![case.season; n], Default::default());
     let lines = copied_lines(case);
     let (mut store, mut markets) = (aid_store(case), MarketStore::new(1, 3, 12));
     markets.price = case.prices.to_vec();
@@ -560,6 +571,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     let key = case.key as usize;
     let [mut runs, mut aided, mut lined] = [0; 3].map(|_| vec![0; key + 1]);
     let mut job = ProductionJob {
+        harvests: Harvests::new(&season, &mut crops),
         p: aid_params(case),
         lines: &lines,
         cell_plan: &[Fx::from_permille(case.plan).raw(); 3],
@@ -601,10 +613,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
         aid_lined: &mut lined,
         store: &mut store,
         cargo: &mut CargoTable::default(),
-        warehouse: CargoCapacity {
-            max_weight: 0,
-            max_size: 0,
-        },
+        warehouse: CargoCapacity::default(),
         journal: &mut Journal::default(),
         metal_allowance: &case.allowance.map(|units| (0, units)).into_iter().collect(),
         metal: &mut MetalWeek {

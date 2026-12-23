@@ -116,6 +116,7 @@ fn first_buyable(sim: &mut Simulation) -> i32 {
     db.goods
         .iter()
         .filter(|g| g.id.grade() == fes_core::QualityGrade::Mid && g.base_demand > 0)
+        .filter(|g| g.traits.spoil_permille == 0) // a dealer takes the expected loss off its bid
         .map(|g| g.id.0)
         .find(|&good| {
             let buy = BuyGoods {
@@ -140,6 +141,8 @@ fn funded_opening() -> Simulation {
 #[test]
 fn an_unfunded_fief_cannot_promise_a_resale_or_charge_another_wallet() {
     let mut sim = build(&scenario_with(5000, "protected_opening: true,", ""));
+    // The village's first good that waits for no harvest is on the shelf in week 2.
+    sim.step().unwrap();
     sim.step().unwrap();
     let node = sim.world().get::<PlayerState>().node;
     assert_eq!(sim.world().get::<NobleState>().cash[node as usize], 0);
@@ -147,7 +150,7 @@ fn an_unfunded_fief_cannot_promise_a_resale_or_charge_another_wallet() {
         .context()
         .services
         .database
-        .try_get_good("produce", fes_core::QualityGrade::Mid)
+        .try_get_good("saffra", fes_core::QualityGrade::Mid)
         .unwrap()
         .0;
     let sale = BuyGoods {

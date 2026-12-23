@@ -604,3 +604,26 @@ fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_onc
     assert_eq!(expense.to_jurisdiction_raw, Fx::ONE_RAW);
     assert_eq!(expense.amount, TaxAmount::from_coins(2));
 }
+
+#[test]
+fn a_passed_part_of_a_tax_debt_leaves_the_attribution() {
+    let (mut world, nodes) = fixture(12);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let period = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, period, home);
+    enter(&mut world, period, 12, 100);
+    settle(&mut world, &nodes);
+    world.get_mut::<SimClock>().turn = 13;
+    assess_closing(&mut world, &nodes, Fx::ZERO, true);
+    for (passed, left) in [(3, 5), (5, 0)] {
+        let debt = world.get::<ContractTable>().intermediation.debts[0].clone();
+        super::super::pass_company_tax_allotment(&mut world, &debt, passed);
+        let table = world.get_mut::<ContractTable>();
+        table.intermediation.debts[0].outstanding = left;
+        let debts = &mut table.intermediation.debts;
+        debts.retain(|debt| debt.outstanding > 0);
+        let table = world.get::<ContractTable>();
+        let debts = &table.intermediation.debts;
+        assert!(table.company_tax.valid_allotment_accounts(&world, debts));
+    }
+}

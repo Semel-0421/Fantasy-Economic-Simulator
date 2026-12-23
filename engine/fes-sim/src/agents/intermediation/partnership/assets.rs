@@ -23,11 +23,11 @@ use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
 /// One owned lot, wherever it lies.
-struct Good {
-    good: i32,
-    units: i32,
-    basis: Option<InventoryBasis>,
-    currency: Option<i32>,
+pub(crate) struct Good {
+    pub good: i32,
+    pub units: i32,
+    pub basis: Option<InventoryBasis>,
+    pub currency: Option<i32>,
 }
 
 /// Debts of a company before its capital debts and the spin-off claim, in its currency.
@@ -187,20 +187,41 @@ impl<'a> AssetReader<'a> {
 
     /// (lower of cost and home-market value, cost) of the owner's goods.
     fn goods_value(&self, owner: Account, home: i32, taxpayer: i32) -> (i64, i64) {
-        let turn = self.world.get::<crate::SimClock>().turn;
-        let quarterly = quarterly_taxpayer(self.world, Account::Group(taxpayer), turn).is_some();
-        let currency = self.currency_at(home);
-        let rates = self.world.get::<CurrencyState>();
+        let quarterly = self.quarterly(taxpayer);
         let (mut lower, mut at_cost) = (0, 0);
         for lot in &self.goods[&owner] {
-            let basis = lot_basis(lot.basis, quarterly, taxpayer);
-            let cost = revalue(rates, basis, lot.currency.unwrap_or(currency), currency);
-            let value =
-                home_market_value(self.world, self.nodes, home, lot.good, lot.units, currency);
+            let (cost, value) = self.good_value(lot, home, (taxpayer, quarterly));
             at_cost += cost;
             lower += cost.min(value);
         }
         (whole(lower), whole(at_cost))
+    }
+
+    fn quarterly(&self, taxpayer: i32) -> bool {
+        let turn = self.world.get::<crate::SimClock>().turn;
+        quarterly_taxpayer(self.world, Account::Group(taxpayer), turn).is_some()
+    }
+
+    /// Raw cost and home-market value of one lot, in the currency of `home`.
+    fn good_value(
+        &self,
+        lot: &Good,
+        home: i32,
+        (taxpayer, quarterly): (i32, bool),
+    ) -> (i128, i128) {
+        let currency = self.currency_at(home);
+        let rates = self.world.get::<CurrencyState>();
+        let basis = lot_basis(lot.basis, quarterly, taxpayer);
+        let cost = revalue(rates, basis, lot.currency.unwrap_or(currency), currency);
+        let value = home_market_value(self.world, self.nodes, home, lot.good, lot.units, currency);
+        (cost, value)
+    }
+
+    /// The lower of cost and home-market value of goods of a member, in whole coins rounded down.
+    pub(crate) fn lower_value(&self, row: i32, company: i32, lot: &Good) -> i64 {
+        let home = self.world.get::<AgentTable>().home[row as usize];
+        let (cost, value) = self.good_value(lot, home, (company, self.quarterly(company)));
+        (cost.min(value) / SCALE) as i64
     }
 
     pub(crate) fn row(&self, row: i32) -> RowAssets {

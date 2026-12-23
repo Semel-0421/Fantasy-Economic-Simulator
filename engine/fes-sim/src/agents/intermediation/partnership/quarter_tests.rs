@@ -5,7 +5,6 @@ use super::*;
 use crate::agents::intermediation::DebtKind;
 use crate::agents::{AgentTable, BankState};
 use crate::economy::CurrencyState;
-use fes_core::Fx;
 
 /// Settles, then pays out. Returns the coins the partners got for good.
 fn opening(firm: &mut Firm) -> i64 {
@@ -160,43 +159,12 @@ fn open_f_comes_before_profit() {
     assert_eq!((firm.account(0).held, paid, firm.cash(0)), (30, 0, 120));
 }
 
-/// A company with 400 coins and a member abroad, where a coin of the company buys two.
-fn abroad(coins: i64, s: i64, a: i64) -> (Firm, [usize; 2]) {
-    let mut firm = Firm::trading().partner(coins, s, a, 0).company_coins(400);
-    let (row, domestic) = (firm.rows[0], firm.currency());
-    let nodes = firm.nodes();
-    let node = (0..nodes.count())
-        .find(|&node| nodes.continent[node] != domestic)
-        .unwrap();
-    let foreign = nodes.continent[node];
-    let world = firm.world_mut();
-    world
-        .get_mut::<BankState>()
-        .international_reserve
-        .fill(1000);
-    let rates = &mut world.get_mut::<CurrencyState>().exchange_rate;
-    rates.fill(Fx::ONE);
-    rates[domestic as usize] = Fx::from_int(2);
-    let agents = world.get_mut::<AgentTable>();
-    agents.home[row as usize] = node as i32;
-    agents.node[row as usize] = node as i32;
-    set(&mut firm, 0, |account| account.currency = foreign);
-    (firm, [domestic as usize, foreign as usize])
-}
-
-/// The company's coins and the row's, each with the reserve of its currency.
-fn by_currency(firm: &Firm, [domestic, foreign]: [usize; 2]) -> (i64, i64) {
-    let reserve = &firm.world().get::<BankState>().international_reserve;
-    let home = firm.company_cash() + reserve[domestic];
-    (home, firm.cash(0) + reserve[foreign])
-}
-
 #[test]
 fn a_settlement_across_currencies_conserves_both() {
-    let (mut firm, currencies) = abroad(200, 300, 100);
-    let before = by_currency(&firm, currencies);
+    let (mut firm, currencies) = Firm::abroad(200, 300, 100);
+    let before = firm.by_currency(currencies);
     settle_members(firm.ctx_mut());
-    assert_eq!(by_currency(&firm, currencies), before);
+    assert_eq!(firm.by_currency(currencies), before);
     let rates = firm.world().get::<CurrencyState>();
     let convert = |coins| rates.convert(coins, currencies[1], currencies[0]);
     let returned = 100 - firm.account(0).capital;
@@ -208,11 +176,11 @@ fn a_settlement_across_currencies_conserves_both() {
 
 #[test]
 fn a_profit_reaches_a_partner_abroad() {
-    let (mut firm, currencies) = abroad(100, 300, 100);
-    let before = by_currency(&firm, currencies);
+    let (mut firm, currencies) = Firm::abroad(100, 300, 100);
+    let before = firm.by_currency(currencies);
     let gain = firm.figures().gain(&firm.stakes());
     let paid = paid_out(&mut firm);
-    assert_eq!(by_currency(&firm, currencies), before);
+    assert_eq!(firm.by_currency(currencies), before);
     assert!(gain > 0);
     assert_eq!(firm.company_cash(), 400 - gain);
     // The partner bears the fee of its exchange.
@@ -224,7 +192,7 @@ fn a_profit_reaches_a_partner_abroad() {
 
 #[test]
 fn without_an_exchange_the_companys_part_stays_as_its_capital() {
-    let (mut firm, _) = abroad(200, 300, 100);
+    let (mut firm, _) = Firm::abroad(200, 300, 100);
     let reserves = firm.world_mut().get_mut::<BankState>();
     reserves.international_reserve.fill(0);
     opening(&mut firm);

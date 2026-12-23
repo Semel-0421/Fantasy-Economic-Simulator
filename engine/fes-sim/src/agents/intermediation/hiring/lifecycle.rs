@@ -8,6 +8,7 @@ use crate::agents::intermediation::carriage::{
     direct_hire_cost, hire_row_upkeep, CarriageLoad, CarriageMode, CarriageQuote,
 };
 use crate::agents::intermediation::partnership::entry::{enter_hire, may_enter};
+use crate::agents::intermediation::partnership::leaving::settle_leaving;
 use crate::agents::intermediation::partnership::quarter::{pay_out, settle_members};
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax::{
@@ -850,7 +851,7 @@ fn pay_consideration(
 }
 
 /// A row whose receiver is a trading company or a carrier enters it as a paid hire.
-fn release(
+pub(crate) fn release(
     ctx: &mut SimContext,
     row: i32,
     employer: i32,
@@ -912,10 +913,10 @@ fn release_row(
         return Ok(true);
     }
 
-    let value = row_transfer_values(ctx, row, employer, currency(ctx, employer))
-        .ok_or_else(|| SimError::Invalid("missing valuation for departing row".into()))?;
     let final_row = succession::last_specialist_row(ctx, employer, row);
-    let guard = !forced && receiver.is_none();
+    let accounts = &ctx.world.get::<ContractTable>().partnership.accounts;
+    let settles = !final_row && accounts.contains_key(&row);
+    let guard = !forced && (receiver.is_none() || settles);
     let site = Counter::CaptureCompanyExit;
     OpeningCheckpoint::guarded(ctx, site, guard, |ctx, pre_receiver| {
         let receiver = receiver.unwrap_or_else(|| {
@@ -934,7 +935,10 @@ fn release_row(
                 return Ok(false);
             }
         }
-        let paid = succession::pay_exit_consideration(ctx, row, employer, receiver)?;
+        let leaving = settles.then(|| settle_leaving(ctx, employer, row));
+        let value = row_transfer_values(ctx, row, employer, currency(ctx, employer))
+            .ok_or_else(|| SimError::Invalid("missing valuation for departing row".into()))?;
+        let paid = succession::pay_exit_consideration(ctx, row, employer, receiver, leaving)?;
         if !paid && !forced && (purchase || value.book.raw() < 0) {
             if let Some(checkpoint) = pre_receiver {
                 checkpoint.restore(ctx, Counter::RestoreExitUnpaid)?;
@@ -943,8 +947,9 @@ fn release_row(
         }
         tax_books::transfer_row_tax_bases(&mut ctx.world, row, employer, receiver);
         succession::finish_exit(ctx, row, receiver, was_quarterly)?;
-        if !paid && value.book.raw() > 0 {
-            settle_severance(ctx, row, employer, receiver, value.book);
+        let book = leaving.map_or(value.book, |leaving| leaving.sold_book(value.book));
+        if !paid && book.raw() > 0 {
+            settle_severance(ctx, row, employer, receiver, book);
         }
         if final_row {
             succession::retain_estate(ctx, employer, row, receiver);

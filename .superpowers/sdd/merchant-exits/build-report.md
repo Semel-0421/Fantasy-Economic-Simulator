@@ -268,6 +268,22 @@ Readers of Step 4, none changed:
 - **Non-negativity (Task 2's table):** `stalled` and `idle` are set to 0 or raised by 1.
 - **Load rules:** none new. A mark sets `trigger` and `last_week` to the same week, which the rule `trigger <= last_week` allows; `weeks` may be 0 with a trigger, as after a paid week today.
 
+### Task 14: A member leaves
+
+- **Built:** `partnership/leaving.rs`: `settle_leaving` (return of A, the company's debts, C + K* against h), `take_over_debts`, `owe_capital`, `owe_shortfall`; `Leaving` prices the part the receiver pays for. `MarketStore::move_titled` and `free_lots` in `lots/succession.rs`; the owner index keeps a seller's cells where it still has a lot. `pass_company_tax_allotment` in `tax/allotment.rs`. `release` settles a member with an account before it asks the receiver to pay, always under the checkpoint when it is not forced.
+- **Tests:** failing first was a compile failure. The plan's 21 tests, plus `a_debt_of_the_company_to_the_leaver_is_set_off`, `a_capital_debt_taken_over_is_due_from_now` and `a_passed_part_of_a_tax_debt_leaves_the_attribution`. With the neighbours (partnership, hiring, exits, tax, custody, lots, rollback, stats) and the integration binary: 746 of 747; the one failure was the new severance test's fixture (no tax period), repaired and run again with `partnership::`: 128/128. clippy 0.
+- **Departures:**
+  - The last member of a company does not settle this way yet; Task 15 builds that path.
+  - Goods aboard stay with the leaver. Only free shelf lots are handed over, since `move_titled` names shelf cells. What cargo would have paid is taken over as debt or sold with the row.
+  - The delay penalty of a contract still open stays with the company: it is a term of the contract, not a debt that can change its debtor.
+  - Of a tax debt taken over, the part leaves the company's allotment record. What the row pays of it goes to the treasury alone, without the nobles' share.
+  - A row whose holding is below 0 has no price: nobody pays for it.
+  - `row_transfer_values` also deducts the capital debts a row owes, except to the company it leaves.
+  - The company's weekly payment passes have called the members before the opening; step 2 pays from the company's own coins only.
+- **Example 8 and the taking order:** by rank, then age, then creditor.
+- **Non-negativity (Task 2's table):** each part taken is at most what is open and is subtracted from it, a debt at 0 is removed; `passed` grows by at most `remaining()`; a new capital debt is written only above 0; A returns at most A.
+- **Load rules:** none new. The states of examples 8 and 17 are saved and loaded in their tests. The rule that a tax debt equals its recorded arrears holds because both fall by the same coins.
+
 ## Balancing list
 
 None yet.

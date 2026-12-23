@@ -18,6 +18,7 @@ use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::partnership::entry::{
     brings_something, brought, found_partner, is_partnership, leave_book,
 };
+use crate::agents::intermediation::partnership::leaving::Leaving;
 use crate::agents::intermediation::relocation::{group_is_relocating, row_is_committed};
 use crate::agents::intermediation::tax::{
     assess_closing_company_tax, assess_continuing_company_tax, pay_company_refund,
@@ -357,14 +358,20 @@ pub(super) fn return_receiver(ctx: &SimContext, row: i32, company: i32) -> Optio
         .filter(|&group| group_exists(ctx, group))
 }
 
+/// The receiver pays for the row, for a member only for the part that it owes its company.
 pub(super) fn pay_exit_consideration(
     ctx: &mut SimContext,
     row: i32,
     company: i32,
     receiver: i32,
+    leaving: Option<Leaving>,
 ) -> Result<bool, SimError> {
+    if leaving.is_some_and(|leaving| leaving.holding < 0) {
+        return Ok(false);
+    }
     settle_consideration(ctx, company, receiver, |ctx, currency| {
-        row_transfer_values(ctx, row, company, currency).map(|value| value.market)
+        let market = row_transfer_values(ctx, row, company, currency)?.market;
+        Some(leaving.map_or(market, |leaving| leaving.sold_price(market)))
     })
 }
 

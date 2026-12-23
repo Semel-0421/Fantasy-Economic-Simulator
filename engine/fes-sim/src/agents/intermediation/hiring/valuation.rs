@@ -189,7 +189,7 @@ fn transfer_values(
             book += to_book(vehicle.remaining_book_value().raw(), vehicle.currency);
         }
     }
-    for (currency, amount) in row_debts(ctx, row) {
+    for (currency, amount) in row_debts(ctx, row, payer_group) {
         let raw = TaxAmount::from_coins(amount).raw();
         market -= to_market(raw, currency);
         book -= to_book(raw, currency);
@@ -242,12 +242,22 @@ fn company_stock_market_raw(
     shelf.chain(cargo).sum()
 }
 
-fn row_debts(ctx: &SimContext, row: i32) -> impl Iterator<Item = (i32, i64)> + '_ {
+/// What the row owes others than the group it leaves, whose claim is no part of the price.
+fn row_debts(
+    ctx: &SimContext,
+    row: i32,
+    payer_group: i32,
+) -> impl Iterator<Item = (i32, i64)> + '_ {
     let world = &ctx.world;
     let loan = merchant_loan(world, ctx.services.get::<NodeTable>(), row);
     let debtor = Account::Merchant(row);
     let obligations = scans::debt_amounts(ctx, |debt| debt.debtor == debtor);
-    loan.into_iter().chain(obligations)
+    let capital = &world.get::<ContractTable>().partnership.capital_debts;
+    let capital = capital
+        .iter()
+        .filter(move |debt| debt.debtor == debtor && debt.creditor != Account::Group(payer_group))
+        .map(|debt| (debt.currency, debt.outstanding));
+    loan.into_iter().chain(obligations).chain(capital)
 }
 
 pub(in crate::agents::intermediation) fn revalue(

@@ -12,7 +12,9 @@ mod tests;
 mod undo;
 mod weekly;
 
-pub(crate) use allotment::{discard_company_tax_allotment, record_company_tax_payment};
+pub(crate) use allotment::{
+    discard_company_tax_allotment, pass_company_tax_allotment, record_company_tax_payment,
+};
 pub use records::*;
 pub(crate) use retirement::SettledAccruals;
 pub(crate) use retiring::RetiringAccruals;
@@ -79,7 +81,7 @@ pub struct CompanyTaxLedger {
     pub(crate) capitalized: super::tax_books::CapitalizedPostings,
     settled_week: Option<i32>,
     pending_fx_fees: Vec<PendingTaxFxFee>,
-    pending_quarter: Option<PendingTaxQuarter>,
+    pub(in crate::agents::intermediation) pending_quarter: Option<PendingTaxQuarter>,
     allotment: allotment::AllotmentLedger,
     /// Closings' accruals waiting for one retirement pass. Transient, never saved.
     retiring: RetiringAccruals,

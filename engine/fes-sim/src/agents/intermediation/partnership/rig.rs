@@ -5,11 +5,15 @@ use crate::agents::cargo::merchant_holder;
 use crate::agents::contract_system::{of_merchant, ContractRoute, NewContract};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+use crate::agents::intermediation::tax::{
+    PendingTaxQuarter, TaxAmount, TaxJurisdictionPeriod, TaxPeriodKey, TaxVehicleBook,
+};
 use crate::agents::intermediation::{Debt, DebtKind};
+use crate::agents::merchant_vehicles::{vehicle_good, CART};
 use crate::agents::orders::{Funding, OrderTable};
-use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
+use crate::agents::{AgentTable, BankState, CargoTable, ContractTable, GroupTable};
 use crate::economy::markets::InventoryBasis;
-use crate::economy::{HouseholdCash, MarketStore};
+use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::stats::{reserve_order_cash, Account};
 use crate::world::{node_currency, NodeTable};
 use crate::{SimClock, SimContext, Simulation, SimulationBuilder, WorldState};
@@ -86,6 +90,13 @@ impl Firm {
             rows: vec![],
             home,
         }
+    }
+
+    /// The simulation its save loads.
+    pub fn reload(&self) -> Simulation {
+        let services = &self.ctx().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        Simulation::load(db, map, &self.sim.save()).unwrap()
     }
 
     pub fn ctx(&self) -> &SimContext {
@@ -263,6 +274,114 @@ impl Firm {
             ..Funding::default()
         };
         orders.fund(orders.count() - 1, funding);
+    }
+
+    /// A company with 400 coins and a member abroad, where a coin of the company buys two.
+    pub fn abroad(coins: i64, s: i64, a: i64) -> (Self, [usize; 2]) {
+        let mut firm = Self::trading().partner(coins, s, a, 0).company_coins(400);
+        let (row, domestic) = (firm.rows[0], firm.currency());
+        let nodes = firm.nodes();
+        let node = (0..nodes.count())
+            .find(|&node| nodes.continent[node] != domestic)
+            .unwrap();
+        let foreign = nodes.continent[node];
+        let world = firm.world_mut();
+        let reserves = &mut world.get_mut::<BankState>().international_reserve;
+        reserves.fill(1000);
+        let rates = &mut world.get_mut::<CurrencyState>().exchange_rate;
+        rates.fill(Fx::ONE);
+        rates[domestic as usize] = Fx::from_int(2);
+        let agents = world.get_mut::<AgentTable>();
+        agents.home[row as usize] = node as i32;
+        agents.node[row as usize] = node as i32;
+        let accounts = &mut firm.table_mut().partnership.accounts;
+        accounts.get_mut(&row).unwrap().currency = foreign;
+        (firm, [domestic as usize, foreign as usize])
+    }
+
+    /// The company's coins and the first row's, each with the reserve of its currency.
+    pub fn by_currency(&self, [domestic, foreign]: [usize; 2]) -> (i64, i64) {
+        let reserve = &self.world().get::<BankState>().international_reserve;
+        let home = self.company_cash() + reserve[domestic];
+        (home, self.cash(0) + reserve[foreign])
+    }
+
+    /// A cart of the last row that stands in the books at `book` and sells at home for as much.
+    pub fn cart(mut self, book: i64) -> Self {
+        let row = *self.rows.last().unwrap();
+        let vehicle = TaxVehicleBook {
+            taxpayer: Account::Group(self.company),
+            currency: self.currency(),
+            purchase_turn: OPENING - 1,
+            life_weeks: None,
+            basis: TaxAmount::from_coins(book),
+            depreciated: TaxAmount::from_coins(0),
+        };
+        self.world_mut().get_mut::<AgentTable>().vehicle[row as usize] = CART;
+        let good = vehicle_good(&self.ctx().services.database, CART).unwrap();
+        let home = self.home as usize;
+        let markets = self.world_mut().get_mut::<MarketStore>();
+        let cell = markets.try_find_cell(home, good).expect("a cart market");
+        markets.price[cell] = book as i32;
+        let books = &mut self.table_mut().company_tax.vehicle_books;
+        books.insert(row, vehicle);
+        self
+    }
+
+    /// A shelf lot of the last row at home, which cost `cost` a unit and sells for `price`.
+    pub fn shelf(mut self, units: i32, cost: i64, price: i32) -> Self {
+        let (home, owner) = (self.home, Account::Merchant(*self.rows.last().unwrap()));
+        let markets = self.world_mut().get_mut::<MarketStore>();
+        let cell = (0..markets.cell_good.len())
+            .find(|&cell| {
+                markets.market_for_cell(cell) == home
+                    && markets.owned_units(cell) == 0
+                    && markets.consign_room(cell) >= units
+            })
+            .expect("an empty shelf");
+        markets.price[cell] = price;
+        let basis = InventoryBasis {
+            book: cost * i64::from(units),
+            group: None,
+            tax: None,
+        };
+        assert!(markets.consign_owned_with_basis(cell, owner, units, basis));
+        self
+    }
+
+    /// Units on shelves that belong to the account.
+    pub fn shelf_units(&self, owner: Account) -> i32 {
+        let lots = self.world().get::<MarketStore>().titled_lots();
+        let own = lots.filter(|(_, lot)| lot.owner == owner);
+        own.map(|(_, lot)| lot.units).sum()
+    }
+
+    /// Opens the books of the company tax.
+    pub fn tax_period(&mut self) -> TaxPeriodKey {
+        let period = TaxPeriodKey {
+            taxpayer: Account::Group(self.company),
+            start_turn: OPENING - 13,
+        };
+        let terms = TaxJurisdictionPeriod {
+            nation: 0,
+            currency: self.currency(),
+            rate_permille: 200,
+            end_turn: None,
+        };
+        assert!(self.table_mut().company_tax.open_period(period, terms));
+        period
+    }
+
+    /// Tax of the closed quarter that its assessment will ask for.
+    pub fn tax_due(&mut self, coins: i64) {
+        let period = self.tax_period();
+        let profit = TaxAmount::from_coins(coins * 5).raw();
+        let ledger = &mut self.table_mut().company_tax;
+        ledger.pending_quarter = Some(PendingTaxQuarter {
+            closing_week: OPENING - 1,
+            profits: [(period, profit * i128::from(Fx::ONE_RAW))].into(),
+        });
+        assert_eq!(self.figures().tax_due, coins);
     }
 
     pub fn table(&self) -> &ContractTable {

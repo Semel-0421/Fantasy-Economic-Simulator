@@ -123,6 +123,9 @@ pub fn boundary_line(record: &Record) -> Option<BoundaryLine> {
         | T::Withdraw
         | T::Transfer
         | T::InternalFunding
+        | T::ProfitShare
+        | T::PartnerDistribution
+        | T::EstateRecovery
         | T::CrownGrant
         | T::Seeding
         | T::Mint

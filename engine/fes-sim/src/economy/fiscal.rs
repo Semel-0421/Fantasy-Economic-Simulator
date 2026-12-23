@@ -358,7 +358,8 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::Repay
         | K::Seizure
         | K::CollateralSeizure
-        | K::InternalFunding => ReceiptClass::Return,
+        | K::InternalFunding
+        | K::EstateRecovery => ReceiptClass::Return,
         K::Seeding => ReceiptClass::Opening,
         K::Wage
         | K::Rent
@@ -387,7 +388,9 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::CompanyTaxRefund
         | K::AgencyCommission
         | K::AgencyPenalty
-        | K::StorageReimbursement => ReceiptClass::Unexpected,
+        | K::StorageReimbursement
+        | K::ProfitShare
+        | K::PartnerDistribution => ReceiptClass::Unexpected,
     }
 }
 

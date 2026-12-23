@@ -108,6 +108,12 @@ pub enum TransferKind {
     CrownGrant,
     /// A merchant's toll at a road's end, and that of a request's goods.
     RoadToll,
+    /// A settled working account: the company's part of a member's profit, or the member's back.
+    ProfitShare,
+    /// A company's profit or capital paid to a partner.
+    PartnerDistribution,
+    /// What the estate of a bankrupt merchant pays on a claim already written off.
+    EstateRecovery,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

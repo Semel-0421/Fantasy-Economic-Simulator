@@ -1,6 +1,6 @@
 //! The field list of `SimulationConfig`, in C# declaration order.
 
-use super::{TierCadence, WorldLevel};
+use super::{MerchantExits, TierCadence, WorldLevel};
 use fes_core::Fx;
 use std::collections::BTreeMap;
 
@@ -435,6 +435,7 @@ config_fields! {
     treasure: TreasureConfig,
     credibility: CredibilityConfig,
     fiscal: FiscalConfig,
+    merchant_exits: MerchantExits,
     mint_wallet_floor_permille: i64,
     mint_market_bid_permille: i64,
     mining_right_fee_permille: i64,

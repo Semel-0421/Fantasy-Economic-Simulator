@@ -24,6 +24,7 @@ mod levels;
 mod licenses_and_specialties;
 mod living_start;
 mod market_decay;
+mod merchant_exits;
 mod merchant_judgement;
 mod merchant_traits;
 mod migration_and_investment;
@@ -48,6 +49,7 @@ use std::collections::BTreeMap;
 
 pub use fes_core::{TierCadence, WorldLevel};
 pub use fields::SimulationConfig;
+pub use merchant_exits::MerchantExits;
 
 /// The name of the config file in a data source.
 pub const CONFIG_FILE: &str = "config.csv";
@@ -162,6 +164,7 @@ impl SimulationConfig {
         private_banks::apply(self, r)?;
         credibility::apply(self, r)?;
         fiscal::apply(self, r)?;
+        merchant_exits::apply(self, r)?;
         self.market_commission_permille = r.int(MARKET_COMMISSION_KEY, 0)?;
         if !(0..=1000).contains(&self.market_commission_permille) {
             return Err(DataError::Format(format!(

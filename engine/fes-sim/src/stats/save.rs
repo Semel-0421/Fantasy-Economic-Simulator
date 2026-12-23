@@ -960,7 +960,7 @@ wire_enum!(TransferKind {
     39 => CompanyTax, 40 => CompanyTaxRefund,
     41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
     44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase, 47 => CrownGrant,
-    48 => RoadToll,
+    48 => RoadToll, 49 => ProfitShare, 50 => PartnerDistribution, 51 => EstateRecovery,
 });
 
 /// Every transfer kind the save table knows, in tag order.

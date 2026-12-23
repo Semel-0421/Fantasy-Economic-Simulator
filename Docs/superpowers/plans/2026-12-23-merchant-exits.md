@@ -14,7 +14,7 @@
 
 ## Faults found in the design (for the lead)
 
-The model script and the text were compared rule by rule (appendix). The design is not changed. **Reading used** is what the tasks build unless the lead says otherwise.
+The model script and the text were compared rule by rule (appendix). The design is not changed. **Reading used** is what the tasks build. The lead confirmed the readings on 2026-12-23; **only F15 is open and waits for the user**.
 
 | # | Place | Fault | Reading used |
 |---|---|---|---|
@@ -29,13 +29,13 @@ The model script and the text were compared rule by rule (appendix). The design 
 | F9 | 6.3 | Silent on coins set aside (Z) of a bankrupt: order reserves, bonds, deposits. | Orders and requests are cancelled first, as today (`merchants/bankrupt.rs:46-114`), so Z returns to the row and is paid out by 6.4. |
 | F10 | 5.4 "Callers today" | The list misses four paths that move or count row coins of a company: `payable_without_reserve_limit` (`hiring.rs:511-563`), `pay_from_estate` (`custody/payment.rs:309-346`), the member coins inside a relocation (`relocation/cash.rs:12`, `:245-261`), and the sale of a vehicle (`merchant_vehicles.rs`, `order_system.rs:399-455`). | All four are in Tasks 8 and 9. Readers that only rank or forecast are listed in Task 8 as unchanged. |
 | F11 | 8 step 1 of the opening | "Before exits are priced": `prepare_hires` (`hiring/lifecycle.rs:315`) also prices hires before the exits. | Settlement is the first call of `apply_opening`, before `prepare_hires`. |
-| F12 | 10, old saves | After the two builds in flight join, statistics sections 22 to 24 and `agents.bonds` 1 are refused, so no save written before this package loads as a whole. | The migration is built and proved on the contracts section alone (Task 2). The lead may drop it. |
+| F12 | 10, old saves | After the two builds in flight join, statistics sections 22 to 24 and `agents.bonds` 1 are refused, so no save written before this package loads as a whole. | No migration (lead, 2026-12-23), which departs from the end of section 10. An older contracts section is refused with the version error. |
 | F13 | 6.1 | In the script the pass of 6.1 also pays loans, and a loan's age counts for `bankrupt_weeks`. | The text: loans and bills keep their own service and limits. |
 | F14 | 6.6 | The script does not let a company hire a dormant row; the text does. | The text. |
-| F15 | 5.8 step 3 | "What then remains is priced and paid by the receiving group, or becomes severance" does not close when the leaver owes more than it still holds. Example (script): two partners with S 100 each, company 0 coins, an unearned deposit of 80 spent: E −80, C −40, the leaver holds nothing, and a deposit is no debt it could take over. Tax not yet assessed has the same shape. | Priced and severance-bearing is at most what the row holds after the hand-over, `min(excess, h)`, nothing when h ≤ 0. The rest is borne by the partners who stay, in E. |
+| F15 | 5.8 step 3 | "What then remains is priced and paid by the receiving group, or becomes severance" does not close when the leaver owes more than it still holds. Example (script): two partners with S 100 each, company 0 coins, an unearned deposit of 80 spent: E −80, C −40, the leaver holds nothing, and a deposit is no debt it could take over. Tax not yet assessed has the same shape. | Priced and severance-bearing is at most what the row holds after the hand-over, `min(excess, h)`, nothing when h ≤ 0. The rest is borne by the partners who stay, in E. **Waits for the user:** the other answer is that the leaver owes it to the company as a debt of its own. |
 | F16 | 5.8 closure, V50 | V50 sets the transfer price of a returning row off against the spin-off claim. A last partner has no excess, so no price, so nothing is set off. The design says only that the claim's rest is written off (V11). | The company pays the claim from its coins after ranks ① to ④; the rest is written off. No set-off. |
 
-F3, F6, F7, F13 and F14 are places where only the script departs; the text is clear and is followed. F1, F2, F4, F5, F8, F15 and F16 choose between readings that give different people money, so the lead should confirm them. None changes an approved value.
+F3, F6, F7, F13 and F14 are places where only the script departs; the text is clear and is followed. F1, F2, F4, F5, F8, F15 and F16 choose between readings that give different people money; the lead confirmed all of them but F15. None changes an approved value.
 
 ## Global Constraints
 
@@ -45,7 +45,7 @@ F3, F6, F7, F13 and F14 are places where only the script departs; the text is cl
 - Formulas of 5.3 are used exactly. Amounts multiply in `i128`, divide once and round down; splits use the one split function.
 - A, K, F, X, P, L, W are in the currency of the row's home; S, S0, E, G, C in that of the company's home.
 - Config values are placeholders behind the keys below and are not written into `data/free/config.csv` or `data/fullscale/config.csv`, so the data hash does not move.
-- **Save version:** `agents.contracts` goes from 13 to **14**. Sections 11 to 13 still load at section level.
+- **Save version:** `agents.contracts` goes from 13 to **14**. **No migration:** a section below 14 is refused with the version error, as the other packages do. No whole save from before this package loads after the joins, and fixtures are re-recorded at the M3 join.
 - Tests check mechanisms and technical errors. No test pins a number recorded from a run. The design's worked examples are derived by hand and are pinned. A scripted test asserts the state its rule reads before the outcome.
 - No repair of an old test removes an assertion without an equal or stronger one.
 - Golden fixtures are re-recorded at a later join; hash equality is no gate. No long run and no bench belong to this package.
@@ -136,7 +136,7 @@ These answer section 15 of the design and what the code left open.
 | Safety span of time deposits | `term::safety_weeks` (`private_banks/term.rs:292-298`) stays. It covers the weeks until cargo is seized; what remains after that is unsecured and may now be lost later, not earlier. |
 | `split` in `private_banks/term.rs:267-290` | Not reused: it gives the rest to the largest weight and nothing for a zero total. |
 
-**Save.** Section `agents.contracts` 14 adds, after the relocations, `PartnershipBook` and `ExitBook`; `Dismissal` gains `cause` and `CustodyClaim` gains `passed`. `version()` (`contracts.rs:352`) then always answers 14; the test `version == RELOCATION_VERSION` (`:115`) becomes `>=`. Both new fields are extension fields of `saved_record!` (`intermediation/state.rs:191-216`: not written with the record, default on read), and their values follow in a list of their own after the books. A section below 14 gets causes `Wage`, `passed` 0, empty books and `PartnershipBook.unmigrated = true`. The books are part of `SettlementUndo` (`contracts/settlement_undo.rs:87-110`).
+**Save.** Section `agents.contracts` 14 adds, after the relocations, `PartnershipBook` and `ExitBook`; `Dismissal` gains `cause` and `CustodyClaim` gains `passed`. `version()` (`contracts.rs:352`) then always answers 14 and the layout is always that of 13 (tax flag and relocations, also when empty) plus the books. `reads_version` accepts 14 only, as `agents.private_banks` does (`private_banks/mod.rs:92`), so the branches of `read` for older layouts and `legacy_fixture` go. Both new fields are plain fields of their `saved_record!`. `SupplyTerms.pending_legacy_close` and its closing pass stay: they are not part of this package. The books are part of `SettlementUndo` (`contracts/settlement_undo.rs:87-110`).
 
 ## File map
 
@@ -149,7 +149,7 @@ These answer section 15 of the design and what the code left open.
 | Create `intermediation/partnership/figures.rs` | Every derived figure of 5.3; pure |
 | Create `intermediation/partnership/assets.rs` | Reads coins, goods, Z, debts of a row and a company from the world |
 | Create `intermediation/partnership/purse.rs` | `Purpose`, `MemberPurse`, `move_coins` |
-| Create `intermediation/partnership/entry.rs` | Stake and account at entry; migration |
+| Create `intermediation/partnership/entry.rs` | Stake and account at entry |
 | Create `intermediation/partnership/call.rs` | The call on partners |
 | Modify `../economy/markets/lots/succession.rs` | Move chosen lots, or part of one, between any two titles |
 | Create `intermediation/partnership/quarter.rs` | Settlement (5.6) and payout (5.7) |
@@ -172,7 +172,7 @@ These answer section 15 of the design and what the code left open.
 
 ## Order
 
-0 base · 1 keys and kinds · 2 records, figures, migration · **B/C:** 3 own debts · 4 estate · 5 bankruptcy completes · 6 waits, dormancy, restart · 7 loans and bills · **E:** 8 one mover · 9 the call · 10 stakes at entry · 11 settlement and payout · 12 top-up, vehicle, relocation · 13 marks · 14 leaving · 15 last partner, successor, retained company · 16 levy · 17 counters and property test · 18 measurement and gate.
+0 base · 1 keys and kinds · 2 records and figures · **B/C:** 3 own debts · 4 estate · 5 bankruptcy completes · 6 waits, dormancy, restart · 7 loans and bills · **E:** 8 one mover · 9 the call · 10 stakes at entry · 11 settlement and payout · 12 top-up, vehicle, relocation · 13 marks · 14 leaving · 15 last partner, successor, retained company · 16 levy · 17 counters and property test · 18 measurement and gate.
 
 It differs from the lead's suggested cut in two points. Parts B and C come first: a leaver's debts (14) need an owner who can go bankrupt, and today employed rows never reach bankruptcy through upkeep (`merchants/job.rs:770`), so B alone leaves members as they are. The call comes before any real account exists: a draw that knows only A would push A below 0 or leave a wage unpaid. Tasks 8 and 9 are therefore tested on accounts that `Firm` builds; real companies get them in Task 10.
 
@@ -224,11 +224,11 @@ impl MerchantExits {
 
 ---
 
-### Task 2: Saved records, figures, migration
+### Task 2: Saved records and figures
 
 **Goal:** The books exist, are saved in section 14, and every derived figure is one pure function. Nothing uses them yet. Spec 5.2, 5.3, 10.
 
-**Files:** Create `intermediation/partnership.rs`, `partnership/{records,split,figures,assets,entry,rig}.rs`, `merchants/exits.rs`. Modify `contracts.rs:16-24`, `:352-412`, `contracts/settlement_undo.rs:87-110`, `intermediation/state.rs:241-300`, `intermediation/custody.rs:44-60`, `intermediation/hiring/valuation.rs:202-210`, `intermediation/tax/weekly.rs:479-565`. Test: inline in `figures.rs`, `split.rs`; `contracts/contracts_tests.rs`.
+**Files:** Create `intermediation/partnership.rs`, `partnership/{records,split,figures,assets,rig}.rs`, `merchants/exits.rs`. Modify `contracts.rs:16-24`, `:352-412`, `contracts/settlement_undo.rs:87-110`, `intermediation/state.rs:241-300`, `intermediation/custody.rs:44-60`, `intermediation/hiring/valuation.rs:202-210`, `intermediation/tax/weekly.rs:479-565`. Test: inline in `figures.rs`, `split.rs`; `contracts/contracts_tests.rs`; `engine/fes-sim/tests/old_save.rs`.
 
 **Interfaces — Produces**
 
@@ -242,7 +242,7 @@ struct WorkingAccount { company: i32, capital: i64 /*A*/, own: i64 /*K*/, held: 
 struct CapitalDebt { debtor: Account, creditor: Account, currency: i32, made: i32, taken_over: Option<i32>,
     before_successor: bool, outstanding: i64 }
 struct PartnershipBook { forms: BTreeMap<i32, StakeForm>, stakes: BTreeMap<i32, Stake>,
-    accounts: BTreeMap<i32, WorkingAccount>, capital_debts: Vec<CapitalDebt>, unmigrated: bool }
+    accounts: BTreeMap<i32, WorkingAccount>, capital_debts: Vec<CapitalDebt> }
 impl PartnershipBook { fn partners(&self, company: i32) -> Vec<i32>;  /* row order */ fn members(&self, company: i32) -> Vec<i32>; fn valid(&self, world: &WorldState) -> bool; }
 
 // intermediation/state.rs
@@ -275,8 +275,6 @@ fn weekly_upkeep(world: &WorldState, config: &SimulationConfig, row: i32) -> i64
 
 // intermediation/tax/weekly.rs
 fn pending_assessment(world: &WorldState, group: i32) -> BTreeMap<(i32 /*nation*/, i32 /*currency*/), i64>; // tax less advances
-// partnership/entry.rs
-fn complete_migration(ctx: &mut SimContext);   // first call of a turn while `unmigrated`
 
 // partnership/rig.rs, cfg(test)
 struct Firm { ctx: SimContext, company: i32, rows: Vec<i32> }
@@ -294,7 +292,6 @@ Decisions the builder cannot make:
 - `tagged_debts`: open `EmployerUpkeep`, `EmployerRouteFee` and `Toll` with `debt.row == Some(row)` and the company as debtor, plus damages and penalties due and unpaid of contracts the row carries (`carriage_progress`). Wages are not tagged.
 - `deposits`: `prepaid` of contracts whose seller is the company, less `AdvanceRefund` debts already recorded.
 - `Firm` sets upkeep 5 a week, reserve 12, trade weeks 8, neutral trait and vehicle, wage 0, so **W = 100**; `Firm::trading` asserts it.
-- Migration (design, end of 10): A = coins + own lots at cost − debts, at least 0; K = F = X = 0; default share; S = S0 = the row's `h − K*` + an equal part of the rest of E, at least 0. It runs where the turn starts, before the first system.
 - The four new records enter `SettlementUndo::begin` and `apply` as clones of the two books.
 
 - [ ] **Step 1: Failing tests.**
@@ -311,8 +308,7 @@ Decisions the builder cannot make:
 #[test] fn pending_assessment_equals_what_the_assessment_posts() { let before = pending_assessment(&world, g); assess(&mut world); assert_eq!(before, posted_net_tax(&world, g)); }
 #[test] fn debts_held_by_a_payment_pass_still_count() { let taken = take_debts(&mut world); assert_eq!(row_assets(&world, nodes, &taken, row), before); }
 #[test] fn section_14_round_trips_both_books() { assert_eq!(reread(&table).partnership, table.partnership); assert_eq!(reread(&table).exits, table.exits); }
-#[test] fn sections_11_to_13_load_without_books() { /* bytes from a test-only writer of the old layout, as `legacy_fixture` does */ for v in 11..=13 { let t = read_as(v); assert!(t.partnership.unmigrated && t.partnership.accounts.is_empty()); } }
-#[test] fn an_old_company_becomes_a_partnership() { /* company 100, rows 100 and 60 coins */ complete_migration(&mut ctx); assert_eq!((acc(0).capital, acc(1).capital), (100, 60)); /* E 260: own part 100 and 60, half of the rest each */ assert_eq!((stake(0).stake, stake(1).stake), (150, 110)); assert_eq!(figures.gain(&stakes), 0); }
+#[test] fn a_contracts_section_before_the_books_is_refused() { /* tests/old_save.rs, as for `agents.private_banks` */ for v in 11..=13 { assert!(load_error(v).contains(&format!("agents.contracts section version {v}"))); } }
 #[test] fn the_settlement_undo_restores_both_books() { let bytes = section(&table); let undo = begin(&mut table); touch_books(&mut table); undo.apply(&mut table); assert_eq!(section(&table), bytes); }
 ```
 
@@ -598,7 +594,7 @@ Direction, kind and account by purpose are the table of 5.4; `ProfitShare` and `
 | Payments of a debt tagged with a member: `arrears.rs:104-128`, `:140-179`, `merchants/job_freight/settle.rs:198-255` (damages, penalties), `custody/payment.rs:174-285` | `tagged_debt_ended`, for the coins paid |
 | `succession.rs:867-896` `sweep_company` | Task 15 |
 | `payable_without_reserve_limit` `hiring.rs:511-563`, `cash_after_senior` `succession.rs:551-583` | read only; Task 9 |
-| `intermediation/relocation.rs:225-233`, `relocation/forecast.rs:135-258`, `contract_system/signing.rs:83`, `succession.rs:198`, `:246`, `opportunities.rs:158`, `:278`, `:416`, `:452`, `:877` | none: they rank, forecast or measure what a move carries, and draw nothing. Unchanged. |
+| `intermediation/relocation.rs:225-233`, `relocation/forecast.rs:135-258`, `contract_system/signing.rs:83`, `succession.rs:198`, `:246`, `opportunities.rs:158`, `:278`, `:416`, `:452`, `:877` | none: they rank, forecast or measure what a move carries, and draw nothing. Expected unchanged; Step 4 checks each. |
 
 - [ ] **Step 1: Failing tests** (`purse.rs`; `account` built by hand):
 
@@ -616,8 +612,9 @@ Direction, kind and account by purpose are the table of 5.4; `ProfitShare` and `
   `HeldPaid` with 20 coins moves at most F: 10.
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim --all-features -E 'test(purse)'`. Expected: FAIL.
 - [ ] **Step 3:** Implement and move the callers. No other file may post `InternalFunding` between a company and its member afterwards: check with the search of Task 0.
-- [ ] **Step 4:** Run `-E 'test(hiring) | test(custody) | test(payment) | test(carriage) | test(relocation) | test(arrears)'`. Expected: PASS after the repairs named below; no asserted coin sum changes.
-- [ ] **Step 5:** Commit: `merchant exits 8: one function moves coins between company and member`.
+- [ ] **Step 4:** Read each reader of the last table row, `relocation/forecast.rs`, `contract_system/signing.rs` and `opportunities.rs` first. Question: does it count a member's coins as the company's, although after Task 9 the company can no longer call them (K* of a member without a stake)? Either adapt it, or state in the task report, reader by reader, why its result cannot change.
+- [ ] **Step 5:** Run `-E 'test(hiring) | test(custody) | test(payment) | test(carriage) | test(relocation) | test(arrears)'`. Expected: PASS after the repairs named below; no asserted coin sum changes.
+- [ ] **Step 6:** Commit: `merchant exits 8: one function moves coins between company and member`.
 
 ---
 
@@ -666,7 +663,7 @@ fn callable(world: &WorldState, nodes: &NodeTable, taken: &[Debt], company: i32,
 
 **Goal:** Every member that enters gets an account, every founder a stake; company attributes are saved. Spec 5.2, 5.3 (entry), A11, A12.
 
-**Files:** Modify `partnership/entry.rs`, `seeding/opening.rs:98-142`, `intermediation/hiring/succession.rs:206-283`, `intermediation/hiring/lifecycle.rs:550-631`, `:653`, `:959-965`.
+**Files:** Create `partnership/entry.rs`. Modify `seeding/opening.rs:98-142`, `intermediation/hiring/succession.rs:206-283`, `intermediation/hiring/lifecycle.rs:550-631`, `:653`, `:959-965`.
 
 **Interfaces — Produces**
 
@@ -863,7 +860,7 @@ fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/,
 #[test] fn a_leaver_bears_tax_not_yet_assessed() { /* tax 20, two equal stakes */ assert_eq!(paid(r1), without_tax - 10); }
 #[test] fn a_split_debt_keeps_its_sum_week_and_row() { assert_eq!((sum, weeks, rows), before); }
 #[test] fn a_severance_is_owed_on_the_excess_only() { assert_eq!(severance_book, book * excess / holding); }
-#[test] fn a_leaver_that_holds_nothing_sells_nothing() { /* F15: S 100 each, company 0, deposit 80 spent */ assert_eq!((price, severance, debts_of(r1).len()), (0, 0, 0)); assert_eq!(equity, -80); }
+#[test] fn a_leaver_that_holds_nothing_sells_nothing() { /* waits for F15: S 100 each, company 0, deposit 80 spent */ assert_eq!((price, severance, debts_of(r1).len()), (0, 0, 0)); assert_eq!(equity, -80); }
 #[test] fn a_leaver_pays_with_part_of_a_lot() { /* owes 25, lot 10 units at 10 */ assert_eq!((units_given, taken), (2, 5)); }
 #[test] fn own_capital_in_lots_stays_with_the_leaver() { /* A 0, K 70, all in lots; C 0 */ assert_eq!((lots(r1), paid, taken), (70, 0, 0)); }
 #[test] fn a_declined_release_changes_nothing() { /* unforced, named receiver without coins, book below 0 */ assert_eq!(world_bytes, before); }
@@ -871,6 +868,7 @@ fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/,
 ```
 
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim --all-features -E 'test(leav)'`. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run `-E 'test(leav) | test(lifecycle) | test(severance) | test(custody)'`; repair as listed. Expected: PASS.
+  `a_leaver_that_holds_nothing_sells_nothing` **waits for F15**: do not write it or the rule it tests before the user has answered.
 - [ ] **Step 5:** Commit: `merchant exits 14: a member leaves with its part`.
 
 ---
@@ -1002,7 +1000,10 @@ Files under `engine/fes-sim/src/agents/` unless named. Unchanged on purpose: eve
 | Task | Test | Why | Repair |
 |---|---|---|---|
 | 1 | `../stats/cash_tables.rs` coverage tests | New kinds | Add the three lines |
-| 2 | `contracts/contracts_tests.rs` version assertions | Section 14 | New version; keep 11 to 13 as read tests |
+| 2 | `contracts/contracts_tests.rs:24`, `:236` | They read a version 3 section | Build the same supply row with `pending_legacy_close` in the current layout; keep the advance of 48, the refund of 12, the debt of 36 and the reload assertions |
+| 2 | `contracts/contracts_tests.rs:119` `version_ten_dismissals_load_without_succession_data` | Version 10 is refused | Round trip of the dismissal in section 14; the refusal is asserted by the new test in `tests/old_save.rs` |
+| 2 | `intermediation/tax/tests.rs:145`, `:167` | Part of each reads `legacy_fixture(4)` or `(6)` | Drop only that part's old bytes: round-trip an empty table and one without tax books in section 14, with the same assertions |
+| 2 | `intermediation/tax/weekly/tests.rs:50` `reload_contract_table` | Asserts and reads version 12 | `version()` in both places |
 | 2 | Every literal of `Dismissal {…}` and `CustodyClaim {…}` | New fields | `cause: Wage`, `passed: 0` |
 | 3 | `tests/systems_merchants.rs:183` `merchant_below_zero_cash_is_replaced_at_home` | Uses cash −1 and weeks below zero | An own debt of age `bankrupt_weeks`; assert the debt first, then one bankruptcy, start capital and no debt |
 | 3 | `tests/requests_merchants.rs:275` `bankrupt_merchant_releases_its_lot` | Sets `negative_cash_weeks` | An own debt of that age; assertion on the lot stays |
@@ -1034,7 +1035,7 @@ Files under `engine/fes-sim/src/agents/` unless named. Unchanged on purpose: eve
 | 16 | `tests/merchant_wage_levy.rs:67`, `:73` | Levy moves to the week's end | Unchanged expected: independent rows |
 | 17 | `intermediation/relocation/tests.rs:312`, `:360`, `:396`, `:464`, `:540` | Accounts convert (from Task 12) | Unchanged without accounts; run them in Task 12 |
 
-Fixtures: golden recordings and web fixtures move and are re-recorded at the later join. `tests/old_save.rs` refuses by section version and stays. Each task report lists every repaired test with the old and the new assertion.
+Fixtures: golden recordings and web fixtures move and are re-recorded at the later join. `tests/old_save.rs` refuses by section version and stays, with the contracts case of Task 2 added. A recorded save with an older contracts section does not load until that join. Each task report lists every repaired test with the old and the new assertion.
 
 ## What collides with the two builds in flight
 
@@ -1053,8 +1054,7 @@ Fixtures: golden recordings and web fixtures move and are re-recorded at the lat
 
 ## Open questions for the lead
 
-1. F1, F2, F4, F5, F8, F15 and F16 above: are the readings right? The tasks can be built with them; another answer changes one or two tests each (Tasks 3, 4, 15, 15, 14, 14, 15). F15 and F16 matter most: the design does not say who bears the sum.
-2. F12: is the migration of old saves still wanted, although no whole save can use it after the joins? If not, Task 2 loses `complete_migration`, its two tests and `unmigrated`.
+F15, with the user: who bears what a leaver owes beyond what it holds? The plan is written for the partners who stay (in E). The other answer is a debt of the leaver's own to the company; it changes `settle_leaving` and one test in Task 14. Everything else is answered (lead, 2026-12-23).
 
 ---
 

@@ -4,7 +4,7 @@ Plan: `Docs/superpowers/plans/2026-12-23-merchant-exits.md` and `.ko.md`. Branch
 
 ## Step 0
 
-The model script passes. It departs from the design in 14 places; they are in the plan's appendix. Faults of the design text itself, and readings that need the lead, are at the top of the plan (F1 to F16). **F15 and F16 matter most:** the design does not say who bears what a leaver owes beyond what it holds, nor what becomes of the V50 set-off when the last partner has no price to pay.
+The model script passes. It departs from the design in 14 places; they are in the plan's appendix. Faults of the design text itself, and readings that need the lead, are at the top of the plan (F1 to F16). The lead has answered all but F15 (last section). F15 and F16 matter most: the design does not say who bears what a leaver owes beyond what it holds, nor what becomes of the V50 set-off when the last partner has no price to pay.
 
 ## Review
 
@@ -41,7 +41,7 @@ Two fresh Opus reviewers without history read the first full draft (`bb7fe17`): 
 ### Not followed as proposed
 
 - The script-only departures F3, F6, F7, F13 and F14 stay in the fault list, because the task asks for every difference there. The plan now says that the text is clear and is followed.
-- The readers of company or row coins that rank or forecast (`relocation/forecast.rs`, `contract_system/signing.rs`, `opportunities.rs`) are marked "unchanged", not adapted. Only `relocation.rs:225-233` was read again for this. A relocation forecast may therefore count coins of a member without a stake that the company can no longer call; the builder of Task 8 should look at it.
+- The readers of company or row coins that rank or forecast (`relocation/forecast.rs`, `contract_system/signing.rs`, `opportunities.rs`) are marked "unchanged", not adapted. Only `relocation.rs:225-233` was read again for this. A forecast may therefore count coins of a member without a stake that the company can no longer call; Step 4 of Task 8 has the builder check each reader.
 
 ## Known limits
 
@@ -60,3 +60,11 @@ Two fresh Opus reviewers without history read the first full draft (`bb7fe17`): 
 ## CI
 
 The `engine` check of the draft pull request is red. Four tests of `fes-data/tests/config.rs` compare the config with recorded C# fixtures that no longer match. The same four fail on `claude/merchant-facility-demand` and `claude/stats-history-build`. This branch changes documents only.
+
+## The lead's answers (2026-12-23), applied after the review
+
+- Confirmed: F1, F2, F4, F5, F8, F9, F10, F11, F16. For F3, F6, F7, F13 and F14 the text is followed.
+- **F12: no migration.** `complete_migration`, its two tests and `unmigrated` are gone from Task 2. A contracts section below 14 is refused with the version error; one new test in `tests/old_save.rs` asserts it. Consequences found in the code: `read` loses its branches for older layouts, `legacy_fixture` goes, and five existing tests that read versions 3, 4, 6, 10 and 12 are new rows of the broken-test table. `pending_legacy_close` stays, although no old section can set it any more; removing it is not part of this package.
+- **F15 is open** and waits for the user. The reading stays in the text; the test in Task 14 is marked "waits for F15".
+- Task 8 has a new Step 4 for the readers that rank or forecast.
+- These edits were not reviewed, as the lead asked.

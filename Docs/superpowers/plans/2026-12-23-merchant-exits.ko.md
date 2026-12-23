@@ -16,7 +16,7 @@
 
 ## 설계에서 찾은 결함 (리드에게)
 
-모델 스크립트와 본문을 규칙별로 비교했습니다(부록). 설계는 바꾸지 않았습니다. 리드가 달리 정하지 않으면 Task는 **쓴 해석**대로 만듭니다.
+모델 스크립트와 본문을 규칙별로 비교했습니다(부록). 설계는 바꾸지 않았습니다. Task는 **쓴 해석**대로 만듭니다. 리드가 2026-12-23에 해석을 확인했습니다. **F15만 열려 있으며 사용자의 답을 기다립니다.**
 
 | # | 위치 | 결함 | 쓴 해석 |
 |---|---|---|---|
@@ -31,13 +31,13 @@
 | F9 | 6.3 | 파산자의 떼어 둔 주화(Z), 곧 주문 예약금, 보증금, 예치금에 대한 말이 없습니다. | 지금처럼(`merchants/bankrupt.rs:46-114`) 주문과 요청을 먼저 취소합니다. Z는 줄로 돌아와 6.4에 따라 쓰입니다. |
 | F10 | 5.4 "지금의 호출처" | 회사 소속 줄의 주화를 옮기거나 세는 경로 넷이 빠져 있습니다: `payable_without_reserve_limit`(`hiring.rs:511-563`), `pay_from_estate`(`custody/payment.rs:309-346`), 이전 중인 소속 상인의 주화(`relocation/cash.rs:12`, `:245-261`), 차량 매각(`merchant_vehicles.rs`, `order_system.rs:399-455`). | 넷 모두 Task 8과 9에 있습니다. 순위를 매기거나 예측만 하는 읽기는 Task 8에 "변경 없음"으로 적었습니다. |
 | F11 | 8절 개장 1단계 | "퇴사의 값을 매기기 전"인데, `prepare_hires`(`hiring/lifecycle.rs:315`)는 퇴사보다 먼저 고용의 값도 매깁니다. | 정산은 `apply_opening` 의 첫 호출이며 `prepare_hires` 보다 앞입니다. |
-| F12 | 10절 옛 저장 | 진행 중인 두 빌드가 합쳐지면 통계 섹션 22~24와 `agents.bonds` 1이 거부되므로, 이 패키지 이전의 저장은 어느 것도 통째로 불러오지 못합니다. | 이관은 계약 섹션 단위로만 만들고 증명합니다(Task 2). 리드가 뺄 수 있습니다. |
+| F12 | 10절 옛 저장 | 진행 중인 두 빌드가 합쳐지면 통계 섹션 22~24와 `agents.bonds` 1이 거부되므로, 이 패키지 이전의 저장은 어느 것도 통째로 불러오지 못합니다. | 이관은 없습니다(리드, 2026-12-23). 설계 10절 끝과 다릅니다. 더 오래된 계약 섹션은 버전 오류로 거부합니다. |
 | F13 | 6.1 | 스크립트에서는 6.1의 단계가 대출도 갚고 대출의 나이도 `bankrupt_weeks` 에 들어갑니다. | 본문: 대출과 어음은 자기 상환과 한도를 유지합니다. |
 | F14 | 6.6 | 스크립트는 휴면 줄을 회사가 고용하지 못하게 합니다. 본문은 허용합니다. | 본문. |
-| F15 | 5.8의 3단계 | "그래도 남는 것은 받는 집단이 값을 치르거나 퇴직 처리한다"는 떠나는 줄이 쥔 것보다 많이 빚지면 닫히지 않습니다. 예(스크립트): S가 100씩인 동업자 둘, 회사 0주화, 아직 벌지 않은 예치금 80을 이미 씀: E −80, C −40, 떠나는 줄은 가진 것이 없고, 예치금은 넘겨받을 수 있는 빚이 아닙니다. 아직 매기지 않은 세금도 같은 모양입니다. | 값을 매기고 퇴직 과세 대상이 되는 것은 넘겨준 뒤 줄이 쥔 것까지, 곧 `min(초과분, h)` 이고 h ≤ 0이면 없습니다. 나머지는 남는 동업자가 E로 집니다. |
+| F15 | 5.8의 3단계 | "그래도 남는 것은 받는 집단이 값을 치르거나 퇴직 처리한다"는 떠나는 줄이 쥔 것보다 많이 빚지면 닫히지 않습니다. 예(스크립트): S가 100씩인 동업자 둘, 회사 0주화, 아직 벌지 않은 예치금 80을 이미 씀: E −80, C −40, 떠나는 줄은 가진 것이 없고, 예치금은 넘겨받을 수 있는 빚이 아닙니다. 아직 매기지 않은 세금도 같은 모양입니다. | 값을 매기고 퇴직 과세 대상이 되는 것은 넘겨준 뒤 줄이 쥔 것까지, 곧 `min(초과분, h)` 이고 h ≤ 0이면 없습니다. 나머지는 남는 동업자가 E로 집니다. **사용자의 답을 기다림:** 다른 답은 떠나는 줄이 회사에 자기 빚으로 지는 것입니다. |
 | F16 | 5.8 폐업, V50 | V50은 돌아가는 줄의 이전 가격을 분사 청구권과 상계합니다. 마지막 동업자에게는 초과분이 없으므로 가격도 없고 상계할 것도 없습니다. 설계는 청구권의 나머지를 탕감한다고만 합니다(V11). | 회사가 순위 ①~④ 다음에 자기 주화로 청구권을 갚고 나머지는 탕감합니다. 상계는 없습니다. |
 
-F3, F6, F7, F13, F14는 스크립트만 벗어난 곳입니다. 본문이 분명하므로 본문을 따릅니다. F1, F2, F4, F5, F8, F15, F16은 해석에 따라 돈을 받는 사람이 달라지므로 리드의 확인이 필요합니다. 승인된 값을 바꾸는 것은 없습니다.
+F3, F6, F7, F13, F14는 스크립트만 벗어난 곳입니다. 본문이 분명하므로 본문을 따릅니다. F1, F2, F4, F5, F8, F15, F16은 해석에 따라 돈을 받는 사람이 달라지며, F15를 뺀 모두를 리드가 확인했습니다. 승인된 값을 바꾸는 것은 없습니다.
 
 ## Global Constraints
 
@@ -47,7 +47,7 @@ F3, F6, F7, F13, F14는 스크립트만 벗어난 곳입니다. 본문이 분명
 - 5.3의 공식을 그대로 씁니다. 금액은 `i128` 로 곱하고 한 번 나누며 내림합니다. 나누기는 분배 함수 하나만 씁니다.
 - A, K, F, X, P, L, W는 줄 본거지의 통화이고 S, S0, E, G, C는 회사 본거지의 통화입니다.
 - 설정 값은 아래 키 뒤의 임시값이며 `data/free/config.csv` 와 `data/fullscale/config.csv` 에 쓰지 않습니다. 그래서 데이터 해시는 움직이지 않습니다.
-- **저장 버전:** `agents.contracts` 가 13에서 **14**로 갑니다. 섹션 11~13은 섹션 단위로 계속 불러옵니다.
+- **저장 버전:** `agents.contracts` 가 13에서 **14**로 갑니다. **이관 없음:** 14 아래의 섹션은 다른 패키지처럼 버전 오류로 거부합니다. 합류 뒤에는 이 패키지 이전의 저장이 통째로 불러와지지 않으며, 픽스처는 M3 합류 때 다시 기록합니다.
 - 테스트는 메커니즘과 기술적 오류를 확인합니다. 실행에서 기록한 숫자를 고정하지 않습니다. 설계의 예제는 손으로 유도한 값이므로 고정합니다. 각본이 있는 테스트는 결과보다 먼저 규칙이 읽는 상태를 단언합니다.
 - 옛 테스트를 고칠 때, 같거나 더 강한 단언 없이 단언을 지우지 않습니다.
 - 골든 픽스처는 나중 합류 때 다시 기록합니다. 해시가 같은지는 게이트가 아닙니다. 긴 실행과 벤치는 이 패키지에 없습니다.
@@ -138,7 +138,7 @@ F3, F6, F7, F13, F14는 스크립트만 벗어난 곳입니다. 본문이 분명
 | 정기 예금의 안전 기간 | `term::safety_weeks`(`private_banks/term.rs:292-298`)는 그대로입니다. 화물을 압류할 때까지의 주를 덮습니다. 그 뒤에 남는 것은 무담보이고, 이제 더 일찍이 아니라 더 늦게 잃을 수 있습니다. |
 | `private_banks/term.rs:267-290` 의 `split` | 다시 쓰지 않습니다. 나머지를 가장 큰 가중치에 주고, 합이 0이면 아무것도 주지 않습니다. |
 
-**저장.** `agents.contracts` 14는 이전(relocation) 뒤에 `PartnershipBook` 과 `ExitBook` 을 더합니다. `Dismissal` 에 `cause`, `CustodyClaim` 에 `passed` 가 생깁니다. `version()`(`contracts.rs:352`)은 이제 언제나 14를 돌려주고, `version == RELOCATION_VERSION`(`:115`) 검사는 `>=` 가 됩니다. 두 새 필드는 `saved_record!` 의 확장 필드이고(`intermediation/state.rs:191-216`: 기록과 함께 쓰지 않고 읽을 때 기본값), 값은 장부 뒤의 자기 목록으로 따로 씁니다. 14 아래의 섹션은 사유 `Wage`, `passed` 0, 빈 장부, `PartnershipBook.unmigrated = true` 를 받습니다. 장부는 `SettlementUndo`(`contracts/settlement_undo.rs:87-110`)에 들어갑니다.
+**저장.** `agents.contracts` 14는 이전(relocation) 뒤에 `PartnershipBook` 과 `ExitBook` 을 더합니다. `Dismissal` 에 `cause`, `CustodyClaim` 에 `passed` 가 생깁니다. `version()`(`contracts.rs:352`)은 이제 언제나 14를 돌려주고, 형식은 언제나 13의 것(비어 있어도 세금 표시와 이전 포함)에 장부를 더한 것입니다. `reads_version` 은 `agents.private_banks`(`private_banks/mod.rs:92`)처럼 14만 받으므로 `read` 의 옛 형식 분기와 `legacy_fixture` 는 없앱니다. 두 새 필드는 각 `saved_record!` 의 보통 필드입니다. `SupplyTerms.pending_legacy_close` 와 그것을 닫는 단계는 이 패키지의 일이 아니므로 남깁니다. 장부는 `SettlementUndo`(`contracts/settlement_undo.rs:87-110`)에 들어갑니다.
 
 ## 파일 지도
 
@@ -151,7 +151,7 @@ F3, F6, F7, F13, F14는 스크립트만 벗어난 곳입니다. 본문이 분명
 | 생성 `intermediation/partnership/figures.rs` | 5.3의 파생 수치 전부, 순수 |
 | 생성 `intermediation/partnership/assets.rs` | 줄과 회사의 주화, 물건, Z, 빚을 월드에서 읽음 |
 | 생성 `intermediation/partnership/purse.rs` | `Purpose`, `MemberPurse`, `move_coins` |
-| 생성 `intermediation/partnership/entry.rs` | 가입 때의 지분과 계정, 이관 |
+| 생성 `intermediation/partnership/entry.rs` | 가입 때의 지분과 계정 |
 | 생성 `intermediation/partnership/call.rs` | 동업자에 대한 청구 |
 | 수정 `../economy/markets/lots/succession.rs` | 고른 재고나 그 일부를 두 명의 사이에서 옮김 |
 | 생성 `intermediation/partnership/quarter.rs` | 정산(5.6)과 배당(5.7) |
@@ -174,7 +174,7 @@ F3, F6, F7, F13, F14는 스크립트만 벗어난 곳입니다. 본문이 분명
 
 ## 순서
 
-0 기준 · 1 키와 종류 · 2 기록, 수치, 이관 · **B/C:** 3 자기 빚 · 4 재단 · 5 끝나는 파산 · 6 대기, 휴면, 재시작 · 7 대출과 어음 · **E:** 8 이동 함수 하나 · 9 청구 · 10 가입 때의 지분 · 11 정산과 배당 · 12 채우기, 차량, 이전 · 13 표시 · 14 퇴사 · 15 마지막 동업자, 후계자, 남겨 둔 회사 · 16 부과금 · 17 집계와 성질 테스트 · 18 측정과 게이트.
+0 기준 · 1 키와 종류 · 2 기록과 수치 · **B/C:** 3 자기 빚 · 4 재단 · 5 끝나는 파산 · 6 대기, 휴면, 재시작 · 7 대출과 어음 · **E:** 8 이동 함수 하나 · 9 청구 · 10 가입 때의 지분 · 11 정산과 배당 · 12 채우기, 차량, 이전 · 13 표시 · 14 퇴사 · 15 마지막 동업자, 후계자, 남겨 둔 회사 · 16 부과금 · 17 집계와 성질 테스트 · 18 측정과 게이트.
 
 리드가 제안한 나누기와 두 가지가 다릅니다. B부와 C부가 먼저입니다. 떠나는 줄의 빚(14)에는 파산할 수 있는 채무자가 필요하고, 지금 고용된 줄은 유지비로는 파산에 이르지 않으므로(`merchants/job.rs:770`) B부만으로는 소속 상인이 바뀌지 않습니다. 청구는 실제 계정이 생기기 전에 옵니다. A만 아는 인출은 A를 0 아래로 밀거나 임금을 못 내게 하기 때문입니다. 그래서 Task 8과 9는 `Firm` 이 만든 계정으로 시험하고, 실제 회사는 Task 10에서 계정을 받습니다.
 
@@ -226,11 +226,11 @@ impl MerchantExits {
 
 ---
 
-### Task 2: 저장 기록, 수치, 이관
+### Task 2: 저장 기록과 수치
 
 **목표:** 장부가 있고 섹션 14에 저장되며, 파생 수치마다 순수 함수 하나가 있습니다. 아직 아무도 쓰지 않습니다. 명세 5.2, 5.3, 10.
 
-**파일:** 생성 `intermediation/partnership.rs`, `partnership/{records,split,figures,assets,entry,rig}.rs`, `merchants/exits.rs`. 수정 `contracts.rs:16-24`, `:352-412`, `contracts/settlement_undo.rs:87-110`, `intermediation/state.rs:241-300`, `intermediation/custody.rs:44-60`, `intermediation/hiring/valuation.rs:202-210`, `intermediation/tax/weekly.rs:479-565`. 테스트: `figures.rs` 와 `split.rs` 안, `contracts/contracts_tests.rs`.
+**파일:** 생성 `intermediation/partnership.rs`, `partnership/{records,split,figures,assets,rig}.rs`, `merchants/exits.rs`. 수정 `contracts.rs:16-24`, `:352-412`, `contracts/settlement_undo.rs:87-110`, `intermediation/state.rs:241-300`, `intermediation/custody.rs:44-60`, `intermediation/hiring/valuation.rs:202-210`, `intermediation/tax/weekly.rs:479-565`. 테스트: `figures.rs` 와 `split.rs` 안, `contracts/contracts_tests.rs`, `engine/fes-sim/tests/old_save.rs`.
 
 **인터페이스: 제공**
 
@@ -244,7 +244,7 @@ struct WorkingAccount { company: i32, capital: i64 /*A*/, own: i64 /*K*/, held: 
 struct CapitalDebt { debtor: Account, creditor: Account, currency: i32, made: i32, taken_over: Option<i32>,
     before_successor: bool, outstanding: i64 }
 struct PartnershipBook { forms: BTreeMap<i32, StakeForm>, stakes: BTreeMap<i32, Stake>,
-    accounts: BTreeMap<i32, WorkingAccount>, capital_debts: Vec<CapitalDebt>, unmigrated: bool }
+    accounts: BTreeMap<i32, WorkingAccount>, capital_debts: Vec<CapitalDebt> }
 impl PartnershipBook { fn partners(&self, company: i32) -> Vec<i32>;  /* row order */ fn members(&self, company: i32) -> Vec<i32>; fn valid(&self, world: &WorldState) -> bool; }
 
 // intermediation/state.rs
@@ -277,8 +277,6 @@ fn weekly_upkeep(world: &WorldState, config: &SimulationConfig, row: i32) -> i64
 
 // intermediation/tax/weekly.rs
 fn pending_assessment(world: &WorldState, group: i32) -> BTreeMap<(i32 /*nation*/, i32 /*currency*/), i64>; // tax less advances
-// partnership/entry.rs
-fn complete_migration(ctx: &mut SimContext);   // first call of a turn while `unmigrated`
 
 // partnership/rig.rs, cfg(test)
 struct Firm { ctx: SimContext, company: i32, rows: Vec<i32> }
@@ -296,7 +294,6 @@ impl Firm { fn trading() -> Self; fn carrier() -> Self; fn company_coins(self, c
 - `tagged_debts`: `debt.row == Some(row)` 이고 채무자가 회사인 열린 `EmployerUpkeep`, `EmployerRouteFee`, `Toll`, 그리고 줄이 나르는 계약에서 갚을 때가 되었으나 못 낸 손해배상과 위약금(`carriage_progress`). 임금에는 꼬리표가 없습니다.
 - `deposits`: 판매자가 회사인 계약의 `prepaid` 에서 이미 적은 `AdvanceRefund` 빚을 뺀 것.
 - `Firm` 은 유지비를 주 5, 준비 12주, 장사 8주, 중립 성격과 차량, 임금 0으로 두어 **W = 100** 입니다. `Firm::trading` 이 그것을 단언합니다.
-- 이관(설계 10절 끝): A = 주화 + 자기 재고 원가 − 빚, 최소 0. K = F = X = 0. 기본 비율. S = S0 = 줄의 `h − K*` + E 나머지의 균등한 몫, 최소 0. 턴이 시작되는 곳에서 첫 시스템보다 먼저 돕니다.
 - 새 기록 넷은 두 장부의 복사본으로 `SettlementUndo::begin` 과 `apply` 에 들어갑니다.
 
 - [ ] **Step 1: 실패하는 테스트.**
@@ -313,8 +310,7 @@ impl Firm { fn trading() -> Self; fn carrier() -> Self; fn company_coins(self, c
 #[test] fn pending_assessment_equals_what_the_assessment_posts() { let before = pending_assessment(&world, g); assess(&mut world); assert_eq!(before, posted_net_tax(&world, g)); }
 #[test] fn debts_held_by_a_payment_pass_still_count() { let taken = take_debts(&mut world); assert_eq!(row_assets(&world, nodes, &taken, row), before); }
 #[test] fn section_14_round_trips_both_books() { assert_eq!(reread(&table).partnership, table.partnership); assert_eq!(reread(&table).exits, table.exits); }
-#[test] fn sections_11_to_13_load_without_books() { /* bytes from a test-only writer of the old layout, as `legacy_fixture` does */ for v in 11..=13 { let t = read_as(v); assert!(t.partnership.unmigrated && t.partnership.accounts.is_empty()); } }
-#[test] fn an_old_company_becomes_a_partnership() { /* company 100, rows 100 and 60 coins */ complete_migration(&mut ctx); assert_eq!((acc(0).capital, acc(1).capital), (100, 60)); /* E 260: own part 100 and 60, half of the rest each */ assert_eq!((stake(0).stake, stake(1).stake), (150, 110)); assert_eq!(figures.gain(&stakes), 0); }
+#[test] fn a_contracts_section_before_the_books_is_refused() { /* tests/old_save.rs, as for `agents.private_banks` */ for v in 11..=13 { assert!(load_error(v).contains(&format!("agents.contracts section version {v}"))); } }
 #[test] fn the_settlement_undo_restores_both_books() { let bytes = section(&table); let undo = begin(&mut table); touch_books(&mut table); undo.apply(&mut table); assert_eq!(section(&table), bytes); }
 ```
 
@@ -600,7 +596,7 @@ fn tagged_debt_ended(book: &mut PartnershipBook, company: i32, row: i32, coins: 
 | 소속 상인의 꼬리표가 붙은 빚의 지급: `arrears.rs:104-128`, `:140-179`, `merchants/job_freight/settle.rs:198-255`(손해배상, 위약금), `custody/payment.rs:174-285` | 낸 주화만큼 `tagged_debt_ended` |
 | `succession.rs:867-896` `sweep_company` | Task 15 |
 | `payable_without_reserve_limit` `hiring.rs:511-563`, `cash_after_senior` `succession.rs:551-583` | 읽기만 함, Task 9 |
-| `intermediation/relocation.rs:225-233`, `relocation/forecast.rs:135-258`, `contract_system/signing.rs:83`, `succession.rs:198`, `:246`, `opportunities.rs:158`, `:278`, `:416`, `:452`, `:877` | 없음: 순위를 매기거나 예측하거나 옮겨 갈 것을 잴 뿐 인출하지 않습니다. 변경 없음. |
+| `intermediation/relocation.rs:225-233`, `relocation/forecast.rs:135-258`, `contract_system/signing.rs:83`, `succession.rs:198`, `:246`, `opportunities.rs:158`, `:278`, `:416`, `:452`, `:877` | 없음: 순위를 매기거나 예측하거나 옮겨 갈 것을 잴 뿐 인출하지 않습니다. 바뀌지 않을 것으로 예상하며 Step 4가 하나씩 확인합니다. |
 
 - [ ] **Step 1: 실패하는 테스트** (`purse.rs`, `account` 는 손으로 만듦):
 
@@ -618,8 +614,9 @@ fn tagged_debt_ended(book: &mut PartnershipBook, company: i32, row: i32, coins: 
   `HeldPaid` 는 20주화를 주어도 F까지만, 곧 10만 옮깁니다.
 - [ ] **Step 2:** 실행: `cargo nextest run -p fes-sim --all-features -E 'test(purse)'`. 기대: FAIL.
 - [ ] **Step 3:** 구현하고 호출처를 옮깁니다. 그 뒤로는 다른 파일이 회사와 소속 상인 사이에 `InternalFunding` 을 적을 수 없습니다. Task 0의 검색으로 확인합니다.
-- [ ] **Step 4:** 실행: `-E 'test(hiring) | test(custody) | test(payment) | test(carriage) | test(relocation) | test(arrears)'`. 기대: 아래에 적은 수리 뒤 PASS. 단언된 주화 합은 바뀌지 않습니다.
-- [ ] **Step 5:** 커밋: `merchant exits 8: one function moves coins between company and member`.
+- [ ] **Step 4:** 표의 마지막 행에 있는 읽기를 하나씩 읽습니다. `relocation/forecast.rs`, `contract_system/signing.rs`, `opportunities.rs` 가 먼저입니다. 물음: Task 9 뒤에는 회사가 청구할 수 없는 소속 상인의 주화(지분 없는 소속 상인의 K*)를 회사의 것으로 세는가? 고치거나, 결과가 바뀔 수 없는 이유를 읽기마다 Task 보고서에 적습니다.
+- [ ] **Step 5:** 실행: `-E 'test(hiring) | test(custody) | test(payment) | test(carriage) | test(relocation) | test(arrears)'`. 기대: 아래에 적은 수리 뒤 PASS. 단언된 주화 합은 바뀌지 않습니다.
+- [ ] **Step 6:** 커밋: `merchant exits 8: one function moves coins between company and member`.
 
 ---
 
@@ -668,7 +665,7 @@ fn callable(world: &WorldState, nodes: &NodeTable, taken: &[Debt], company: i32,
 
 **목표:** 들어오는 소속 상인마다 계정을, 창립자마다 지분을 받습니다. 회사의 속성을 저장합니다. 명세 5.2, 5.3(가입), A11, A12.
 
-**파일:** 수정 `partnership/entry.rs`, `seeding/opening.rs:98-142`, `intermediation/hiring/succession.rs:206-283`, `intermediation/hiring/lifecycle.rs:550-631`, `:653`, `:959-965`.
+**파일:** 생성 `partnership/entry.rs`. 수정 `seeding/opening.rs:98-142`, `intermediation/hiring/succession.rs:206-283`, `intermediation/hiring/lifecycle.rs:550-631`, `:653`, `:959-965`.
 
 **인터페이스: 제공**
 
@@ -865,7 +862,7 @@ fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/,
 #[test] fn a_leaver_bears_tax_not_yet_assessed() { /* tax 20, two equal stakes */ assert_eq!(paid(r1), without_tax - 10); }
 #[test] fn a_split_debt_keeps_its_sum_week_and_row() { assert_eq!((sum, weeks, rows), before); }
 #[test] fn a_severance_is_owed_on_the_excess_only() { assert_eq!(severance_book, book * excess / holding); }
-#[test] fn a_leaver_that_holds_nothing_sells_nothing() { /* F15: S 100 each, company 0, deposit 80 spent */ assert_eq!((price, severance, debts_of(r1).len()), (0, 0, 0)); assert_eq!(equity, -80); }
+#[test] fn a_leaver_that_holds_nothing_sells_nothing() { /* waits for F15: S 100 each, company 0, deposit 80 spent */ assert_eq!((price, severance, debts_of(r1).len()), (0, 0, 0)); assert_eq!(equity, -80); }
 #[test] fn a_leaver_pays_with_part_of_a_lot() { /* owes 25, lot 10 units at 10 */ assert_eq!((units_given, taken), (2, 5)); }
 #[test] fn own_capital_in_lots_stays_with_the_leaver() { /* A 0, K 70, all in lots; C 0 */ assert_eq!((lots(r1), paid, taken), (70, 0, 0)); }
 #[test] fn a_declined_release_changes_nothing() { /* unforced, named receiver without coins, book below 0 */ assert_eq!(world_bytes, before); }
@@ -873,6 +870,7 @@ fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/,
 ```
 
 - [ ] **Step 2:** 실행: `cargo nextest run -p fes-sim --all-features -E 'test(leav)'`. 기대: FAIL. **Step 3:** 구현. **Step 4:** 실행: `-E 'test(leav) | test(lifecycle) | test(severance) | test(custody)'`. 표대로 고칩니다. 기대: PASS.
+  `a_leaver_that_holds_nothing_sells_nothing` 은 **F15를 기다립니다**. 사용자가 답하기 전에는 이 테스트와 그 규칙을 만들지 않습니다.
 - [ ] **Step 5:** 커밋: `merchant exits 14: a member leaves with its part`.
 
 ---
@@ -1004,7 +1002,10 @@ fn exit_snapshot(world: &WorldState) -> ExitSnapshot;
 | Task | 테스트 | 이유 | 수리 |
 |---|---|---|---|
 | 1 | `../stats/cash_tables.rs` 의 범위 테스트 | 새 종류 | 세 줄 추가 |
-| 2 | `contracts/contracts_tests.rs` 의 버전 단언 | 섹션 14 | 새 버전. 11~13은 읽기 테스트로 유지 |
+| 2 | `contracts/contracts_tests.rs:24`, `:236` | 버전 3 섹션을 읽음 | 같은 공급 줄을 `pending_legacy_close` 와 함께 지금 형식으로 만듦. 선금 48, 환급 12, 빚 36, 다시 불러오기의 단언은 유지 |
+| 2 | `contracts/contracts_tests.rs:119` `version_ten_dismissals_load_without_succession_data` | 버전 10은 거부됨 | 해고 기록을 섹션 14로 저장하고 다시 읽음. 거부는 `tests/old_save.rs` 의 새 테스트가 단언 |
+| 2 | `intermediation/tax/tests.rs:145`, `:167` | 각각 일부가 `legacy_fixture(4)` 나 `(6)` 을 읽음 | 그 부분의 옛 바이트만 없앰: 빈 표와 세무 장부 없는 표를 섹션 14로 저장하고 다시 읽음. 단언은 같음 |
+| 2 | `intermediation/tax/weekly/tests.rs:50` `reload_contract_table` | 버전 12를 단언하고 읽음 | 두 곳 모두 `version()` |
 | 2 | `Dismissal {…}` 과 `CustodyClaim {…}` 의 모든 리터럴 | 새 필드 | `cause: Wage`, `passed: 0` |
 | 3 | `tests/systems_merchants.rs:183` `merchant_below_zero_cash_is_replaced_at_home` | 현금 −1과 0 아래 주수를 씀 | 나이가 `bankrupt_weeks` 인 자기 빚. 빚을 먼저 단언하고, 파산 한 번, 시작 자본, 빚 없음 |
 | 3 | `tests/requests_merchants.rs:275` `bankrupt_merchant_releases_its_lot` | `negative_cash_weeks` 를 넣음 | 그 나이의 자기 빚. 물량에 대한 단언은 유지 |
@@ -1036,7 +1037,7 @@ fn exit_snapshot(world: &WorldState) -> ExitSnapshot;
 | 16 | `tests/merchant_wage_levy.rs:67`, `:73` | 부과금이 주말로 옮겨 감 | 독립한 줄이므로 그대로일 것 |
 | 17 | `intermediation/relocation/tests.rs:312`, `:360`, `:396`, `:464`, `:540` | 계정을 환산함(Task 12부터) | 계정이 없으면 그대로. Task 12에서 실행 |
 
-픽스처: 골든 기록과 웹 픽스처가 움직이며 나중 합류 때 다시 기록합니다. `tests/old_save.rs` 는 섹션 버전으로 거부하며 그대로입니다. Task 보고서마다 고친 테스트를 모두, 옛 단언과 새 단언과 함께 적습니다.
+픽스처: 골든 기록과 웹 픽스처가 움직이며 나중 합류 때 다시 기록합니다. `tests/old_save.rs` 는 섹션 버전으로 거부하며 그대로이고, Task 2의 계약 섹션 경우를 더합니다. 옛 계약 섹션이 든 기록된 저장은 그 합류 전까지 불러오지 못합니다. Task 보고서마다 고친 테스트를 모두, 옛 단언과 새 단언과 함께 적습니다.
 
 ## 진행 중인 두 빌드와 부딪치는 것
 
@@ -1055,8 +1056,7 @@ fn exit_snapshot(world: &WorldState) -> ExitSnapshot;
 
 ## 리드에게 묻는 것
 
-1. 위의 F1, F2, F4, F5, F8, F15, F16의 해석이 맞습니까? Task는 이대로 만들 수 있고, 답이 다르면 테스트가 하나나 둘씩 바뀝니다(차례로 Task 3, 4, 15, 15, 14, 14, 15). F15와 F16이 가장 중요합니다. 누가 그 금액을 지는지 설계에 없습니다.
-2. F12: 합류 뒤에는 어떤 저장도 통째로 불러오지 못하는데, 옛 저장의 이관이 여전히 필요합니까? 아니면 Task 2에서 `complete_migration`, 그 테스트 둘, `unmigrated` 를 뺍니다.
+F15, 사용자에게: 떠나는 줄이 쥔 것보다 많이 빚진 금액을 누가 집니까? 계획은 남는 동업자가 (E로) 지는 것으로 썼습니다. 다른 답은 떠나는 줄이 회사에 자기 빚으로 지는 것이며, Task 14의 `settle_leaving` 과 테스트 하나가 바뀝니다. 나머지는 모두 답을 받았습니다(리드, 2026-12-23).
 
 ---
 

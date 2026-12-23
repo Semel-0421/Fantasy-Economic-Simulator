@@ -77,6 +77,7 @@ const source=[...native.worldPeople,...native.localPeople]
 assert.equal(all.length,331)
 for(const [i,p] of all.entries()){
   for(const key of ['name','job','first','second','scene','reunion']) assert(!!p[key]===!!source[i][key]&&!/[가-힣]/.test(p[key]??''),p.id+' '+key)
+  // Only a record shows its hint and condition; this skips the people encounterType in desk.js never treats as one.
   if(p.role!=='채용'&&p.role!=='지역 대표'&&!p.second&&!['089','101','103','106','108'].includes(p.id)) for(const key of ['hint','condition']) if(p[key]) assert(!/[가-힣]/.test(t(p[key])),p.id+': '+t(p[key]))
 }
 assert.equal(native.worldPeople[0].name,'오틸라')

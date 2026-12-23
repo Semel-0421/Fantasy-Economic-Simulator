@@ -4,7 +4,7 @@
 use super::asset_prices::Refs;
 use super::credit::BondOffers;
 use super::facilities::closing::{
-    can_close, close_after_harvest, close_facility, close_harvested, is_closing,
+    can_close, close_after_harvest, close_facility, close_harvested, is_closing, wait_for_years_end,
 };
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use super::finance::IncomeTaxState;
@@ -488,6 +488,9 @@ impl Taxer<'_> {
             return;
         }
         if !can_close(self.world, self.nodes, f) {
+            if closing {
+                wait_for_years_end(self.world, f);
+            }
             return;
         }
         let mut desk = Desk {

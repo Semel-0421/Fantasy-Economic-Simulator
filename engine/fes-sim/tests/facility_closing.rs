@@ -4,7 +4,7 @@ use crate::common;
 use common::{assert_saved_and_loaded, build_sample, continent_count, continent_money};
 use fes_sim::agents::asset_prices::{households_holder, share_price, Refs};
 use fes_sim::agents::bond_desk::group_holder;
-use fes_sim::agents::facilities::OWNER_NPC;
+use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::private_banks::fund::{fund_holder, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
@@ -14,6 +14,8 @@ use fes_sim::agents::{
     BondTable, CargoTable, FacilityTable, GroupTable, IncomeTaxState, InputStore, NpcLoanTable,
     RequestBoard, ShareTable, ShortTable,
 };
+use fes_sim::commands::facility::BuyFacility;
+use fes_sim::commands::Command;
 use fes_sim::economy::markets::{InventoryBasis, LotFill};
 use fes_sim::economy::{clear_market_order, MarketOrder, MarketStore};
 use fes_sim::seasons::crops::{Closing, StandingCrops};
@@ -112,14 +114,18 @@ impl Scene {
         let mut scene = Self::farm();
         scene.close();
         scene.sim.step().unwrap();
-        let f = scene.f;
-        let crops = scene.sim.context_mut().world.get_mut::<StandingCrops>();
+        scene.empty_the_field();
+        scene
+    }
+
+    fn empty_the_field(&mut self) {
+        let f = self.f;
+        let crops = self.sim.context_mut().world.get_mut::<StandingCrops>();
         crops.begin(f, i32::MAX, 1_000);
         for line in crops.lines(f).to_vec() {
             crops.take(f, line.good, line.target - line.taken);
         }
-        assert_eq!(scene.crop(), (0, 0));
-        scene
+        assert_eq!(self.crop(), (0, 0));
     }
 
     /// Runs a farm due to close until it does; the units brought in and the sales.
@@ -681,18 +687,60 @@ fn a_harvested_farm_that_is_not_free_waits_for_the_years_end() {
 }
 
 #[test]
+fn a_farm_harvested_at_a_new_year_and_not_free_waits_for_the_next() {
+    let mut scene = Scene::farm();
+    scene.close();
+    scene.empty_the_field();
+    scene.set_cash(-LOSS, 0);
+    assert!(scene.sim.context().clock().is_new_year());
+    scene.close();
+    assert_eq!(scene.crops().closing(scene.f), Closing::AtYearEnd);
+
+    // The new year's own week asks once more.
+    scene.sim.step().unwrap();
+    assert!(!scene.sim.context().clock().is_new_year());
+    scene.set_cash(1_000_000, 1_000);
+    scene.close();
+    assert!(scene.level() > 0, "asked at the year's end only");
+    assert_eq!(scene.crops().closing(scene.f), Closing::AtYearEnd);
+}
+
+/// So no buyer can take a farm over without a change of its group.
+#[test]
+fn a_farm_without_a_group_is_not_for_sale() {
+    let mut scene = Scene::farm();
+    let offer = BuyFacility {
+        facility: scene.f as i32,
+        price: i64::MAX,
+        axis: 0,
+    };
+    let refusal = |scene: &Scene| {
+        let refused = offer.validate(scene.sim.context()).reject();
+        refused.map(|reason| reason.text)
+    };
+    let no_account = Some("The seller has no eligible local settlement account.".to_owned());
+    assert_ne!(refusal(&scene), no_account);
+    let facilities = scene.sim.context_mut().world.get_mut::<FacilityTable>();
+    facilities.group[scene.f] = -1;
+    assert_eq!(refusal(&scene), no_account);
+}
+
+#[test]
 fn a_farm_due_to_close_that_is_sold_goes_on() {
     let mut scene = Scene::farm();
     scene.close();
     let f = scene.f;
     assert!(scene.crops().is_closing(f));
     let ctx = scene.sim.context_mut();
-    let sale = fes_sim::commands::facility::BuyFacility {
+    let sale = BuyFacility {
         facility: f as i32,
         price: 0,
         axis: 0,
     };
-    fes_sim::commands::Command::apply(&sale, ctx);
+    sale.apply(ctx);
+    let facilities = scene.sim.world().get::<FacilityTable>();
+    let bought = (facilities.owner[f], facilities.group[f]);
+    assert_eq!(bought, (OWNER_PLAYER, -1), "a player without a company");
     assert!(!scene.crops().is_closing(f));
     let growing = scene.crop().0;
     let grew = (0..8).any(|_| {

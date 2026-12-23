@@ -170,10 +170,20 @@ pub(crate) fn is_closing(world: &WorldState, f: usize) -> bool {
         .is_some_and(|crops| crops.is_closing(f))
 }
 
+/// The crop is in, but the facility was not free to close.
+pub(crate) fn wait_for_years_end(world: &mut WorldState, f: usize) {
+    world
+        .get_mut::<StandingCrops>()
+        .set_closing(f, Closing::AtYearEnd);
+}
+
 /// Closes the facilities whose last crop came in this week; one not free to close waits for the
 /// year's end as any other.
 pub(crate) fn close_harvested(ctx: &mut SimContext) {
-    for f in ctx.world.get::<StandingCrops>().harvested() {
+    let Some(crops) = ctx.world.try_get::<StandingCrops>() else {
+        return;
+    };
+    for f in crops.harvested() {
         let free = can_close(&ctx.world, ctx.services.get::<NodeTable>(), f);
         if free {
             let row = Account::Facility(f as i32);
@@ -182,8 +192,7 @@ pub(crate) fn close_harvested(ctx: &mut SimContext) {
             }
             with_desk(ctx, |desk| close_facility(desk, f));
         } else {
-            let crops = ctx.world.get_mut::<StandingCrops>();
-            crops.set_closing(f, Closing::AtYearEnd);
+            wait_for_years_end(&mut ctx.world, f);
         }
     }
 }

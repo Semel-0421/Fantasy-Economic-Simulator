@@ -153,7 +153,7 @@ fn settle_cash(desk: &mut Desk, f: usize) {
         world
             .get_mut::<IncomeTaxState>()
             .move_facility_capital(f, paid_in);
-    } else {
+    } else if cash > 0 {
         let paid = pay_owner(world, f, cash);
         let tables = (desk.r.nodes, desk.r.banks, desk.r.db);
         pay_facility_holders(world, tables, (desk.offers, desk.turn), (f, paid));

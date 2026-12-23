@@ -534,6 +534,20 @@ User decision (2026-12-23): the unsold goods of a facility that closes pass to i
 
 **Review of `446c8187`** (Gemini, pull request 43: PASS). Its three small points are in the same commit: the doc comment of `close_facility`; a comment on `an_emptied_warehouse_row_is_nothing_to_sell`, which is a guard of the invariant and was never seen failing; and the owner's payment into a shortfall. That payment may spend the group's cash down to 0, where `credit_system::top_up` leaves `group_start_cash`. It stays so (lead's call): a closing is the last payment for that row.
 
+**Review of 4abaedf3** (Gemini, pull request 45: PASS, four points marked as guesses).
+
+| Point | Real? | What was done |
+| --- | --- | --- |
+| 1. The group's cash below zero takes the holders' part | no, not by a group's debt | Every debit of a group's cash is capped at what it has (`payable` in `stats/journal.rs`, used by `transfer` and `transfer_buffered`), or refused or asserted when it has less (`reserve_order_cash`, `reserve_opening_cash`), or takes only proceeds just received (`pay_from_proceeds`). So it never goes below 0. Measured in a temporary test (removed): 60 weeks of the sample, no group below 0. Loading a save does not check the sign |
+| 1b. Found while looking: the group spends the holders' part before they are paid | yes (test red: 26 of 36 paid) | A fund without coins pays for its short sale by selling its holdings, and the group buys back its own shares among them with the dividend it just received. `pay_facility_holders` pays the holders first now and collects from short sellers last. The function is shared, so this holds for the weekly dividend too; the amounts and the split are unchanged |
+| 2. `ctx.turn()` or `applied.turn` at a worked-out mine | no | `effects::apply` sets `applied.turn` from `ctx.turn()`, and `apply_due` takes only events of that turn. The two are the same number |
+| 3. `Households(node)` or `heir_of` | no difference | `transfer` turns a household account into its account node itself (`Account::canonical`). `heir_of` is used in both now, as asked, so the rule stands once |
+| 4. Nothing paid | no effect | every part is 0 then and nothing moves. A closing without cash skips the call now |
+
+New test: `a_buy_back_by_the_owner_leaves_the_holders_their_part`. No failing test is possible for 1, 2, 3 and 4. `origin/claude/plan4a-impl` is merged (documents only, no conflict). fmt, clippy and the package filter clean; the full default suite once on the merged tree:
+
+`Summary [ 873.081s] 2564 tests run: 2564 passed (6 slow), 116 skipped`
+
 Closing after losses is off in the shipped data (`facility.close_loss_years` 999, DEC-120); a worked-out mine of the prehistory does close.
 
 **1. Owners, and the path used.**

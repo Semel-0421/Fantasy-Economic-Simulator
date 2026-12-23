@@ -2,15 +2,16 @@
 use crate::common;
 
 use common::{assert_saved_and_loaded, build_sample, continent_count, continent_money};
-use fes_sim::agents::asset_prices::households_holder;
+use fes_sim::agents::asset_prices::{households_holder, share_price, Refs};
+use fes_sim::agents::bond_desk::group_holder;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::income_tax::IncomeTaxSystem;
-use fes_sim::agents::private_banks::fund::fund_holder;
+use fes_sim::agents::private_banks::fund::{fund_holder, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::requests::{NewRequest, Poster, Request};
 use fes_sim::agents::{
-    CargoTable, FacilityTable, GroupTable, IncomeTaxState, InputStore, NpcLoanTable, RequestBoard,
-    ShareTable, ShortTable,
+    BondTable, CargoTable, FacilityTable, GroupTable, IncomeTaxState, InputStore, NpcLoanTable,
+    RequestBoard, ShareTable, ShortTable,
 };
 use fes_sim::economy::markets::{InventoryBasis, LotFill};
 use fes_sim::economy::{clear_market_order, MarketOrder, MarketStore};
@@ -380,6 +381,49 @@ fn a_fund_pays_the_households_for_the_shares_it_sold_short() {
     assert_eq!(paid, 100);
     assert_eq!(scene.money(), money);
     scene.run_closed(4);
+}
+
+/// A fund without coins sells a share to pay for its short sale, and the owner buys it back.
+#[test]
+fn a_buy_back_by_the_owner_leaves_the_holders_their_part() {
+    let mut scene = Scene::new();
+    let ([_, bank, fund], [_, trade]) = (scene.holders(), scene.banks());
+    scene.sell_short(2);
+    let f = scene.f;
+    let ctx = scene.sim.context_mut();
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    let other = (0..facilities.count())
+        .find(|&o| o != f && facilities.node[o] == facilities.node[f] && facilities.level[o] > 0)
+        .expect("a neighbour");
+    facilities.group[other] = scene.group;
+    let shares = ctx.world.get_mut::<ShareTable>();
+    while let Some(r) = shares.holder.iter().position(|&h| h == fund) {
+        shares.remove_row_swap_back(r);
+    }
+    shares.add(f as i32, bank, 47);
+    shares.add(other as i32, fund, 1);
+    for holder in &mut ctx.world.get_mut::<BondTable>().holder {
+        if *holder == fund {
+            *holder = group_holder(bank);
+        }
+    }
+    ctx.world.get_mut::<FundTable>().coins[trade as usize] = 0;
+    let services = &ctx.services;
+    let refs = Refs {
+        db: &services.database,
+        nodes: services.get::<NodeTable>(),
+        banks: services.get::<NodeBanks>(),
+    };
+    // Enough for the share, not for the share and the bank's part.
+    let cash = share_price(&ctx.world, refs, other) * 3 / 2;
+    scene.set_cash(cash, 0);
+    let since = scene.sim.world().journal.records().len();
+
+    scene.close();
+
+    let shares = scene.sim.world().get::<ShareTable>();
+    assert_eq!(shares.held(other as i32, fund), 0, "the fund sold it");
+    assert_eq!(scene.passed_on(since), [0, cash * 47 / 100, 0]);
 }
 
 #[test]

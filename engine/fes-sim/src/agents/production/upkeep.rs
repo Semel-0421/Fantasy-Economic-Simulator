@@ -274,15 +274,8 @@ pub(crate) fn pay_facility_holders(
             .map(|r| (shares.holder[r], shares.count[r]))
             .collect()
     };
-    let facilities = world.get::<FacilityTable>();
-    let node = facilities.node[f];
-    let group = facilities.group[f];
-    let nation = banks.nation_of(nodes, node);
-    let payer = if group >= 0 {
-        Account::Group(group)
-    } else {
-        Account::Households(node)
-    };
+    let nation = banks.nation_of(nodes, world.get::<FacilityTable>().node[f]);
+    let payer = heir_of(world, f);
     let out = outstanding(world, &db.config, ShareIssuer::Facility(f as i32)).max(1);
     let part = |count: i64| week * count / out;
     // Every seller's short: the player's and the funds' (DEC-152 S3).
@@ -300,14 +293,13 @@ pub(crate) fn pay_facility_holders(
             })
             .collect()
     };
+    let mut owed = Vec::new();
     for (holder, count) in rows {
         let mut count = i64::from(count);
         if holder == -1 - nation {
-            let r = crate::agents::asset_prices::Refs { db, nodes, banks };
             for &(seller, bank, sold) in &short {
                 let sold = sold.min(count);
-                let payment = (seller, bank, nation);
-                pay_for_short(world, offers, (r, turn), payment, part(sold), true);
+                owed.push(((seller, bank, nation), part(sold)));
                 count -= sold;
             }
         }
@@ -318,6 +310,11 @@ pub(crate) fn pay_facility_holders(
             part(count),
             TransferKind::Dividend,
         );
+    }
+    // Last: a seller may have to sell shares, which the owner buys back with what it has left.
+    let r = crate::agents::asset_prices::Refs { db, nodes, banks };
+    for (payment, amount) in owed {
+        pay_for_short(world, offers, (r, turn), payment, amount, true);
     }
 }
 

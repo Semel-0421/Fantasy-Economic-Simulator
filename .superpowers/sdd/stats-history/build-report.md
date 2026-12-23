@@ -486,3 +486,57 @@ does not reach the odd states.
 
 **Checks.** After the merge: `cargo fmt --all --check` and clippy clean; package tests
 `494 tests run: 494 passed, 1823 skipped`. No full suite and no scratch comparison, as ordered.
+
+## Final review 3 and closing checks
+
+Code `5537eb0`, then the merge of `claude/plan4a-impl` at `00ddbdb` (`b334887`, the two decision logs only).
+
+| No | Done | What changed | Tests, and what they did before |
+|---|---|---|---|
+| 1 | yes | `labor.base_/min_/max_employment_permille` are refused outside 0 to 1000, and min above max; Okun unemployment is 0 to 1 again | `employment_settings_are_shares_of_the_people` (`fes-data/tests/config.rs`): failed at 1100, the first case; `okun_moments`: two cases loaded |
+| 2 | yes | `Since::read` gives `Cancelled` when the count after or before a change is 0; it still ends at a negative count | `shares_that_are_all_gone_make_a_new_listing`, with the case of the review: failed; `the_desk_consolidates_a_company_to_no_shares`, through the desk: fails with the new rule taken out |
+| 3 | yes | the two tests set last quarter's price to one coin and expect the index to follow today's price in full, with two points in the ring | they pass before and after, as the code was right; both fail when the facility is left out of the index |
+| 4 | yes | comment on `utilisation_permille` | - |
+
+**One setting more than ordered (1).** `labor.response_permille` is held to 0 to 1000 as well. The rate moves by
+`response * (target - rate)`; above 1 it steps past its target, so employment could still pass everyone with the other
+three in range, and the same rule would refuse the save. The helper for bounded permilles reads an `i32` and records the
+plain number, which would change the recorded value and so the config hash. `share` in `labor_tax_and_defense.rs`
+therefore reads with `Reader::permille` and checks the range after it.
+
+**Correction of the table in "Final review 2".** The rule `0 <= employed_sum_q16 <= population_sum * ONE` of
+`RegionalEvidence::valid_for` was missing there. Could the engine break it: yes, with employment settings above everyone.
+Now: kept, and true because the settings are bounded where they are read. The row "Okun: unemployment within 0 to 1" is
+back to the same answer: kept.
+
+**For the lead.**
+- *A company can be consolidated to 0 shares.* The weekly step calls `Desk::regroup_due`, which calls `regroup` for each
+  facility. When the holders outside have any value and the price times `share.regroup_ratio` (default 10) is not above
+  the reference price, it calls `consolidate`. `consolidation_plan` floors each holding on its own and adds up what is
+  kept; nothing asks for `plan.after > 0`. With 51 own and 49 household shares two consolidations give 9 and then 0. The
+  test drives `Desk::consolidate` directly with a company that has the coins; I did not play a world into that state
+  through `regroup_due`. The desk is not changed.
+- *Balancing list: utilisation of a facility whose capacity rounds to 0.* It is counted only in the weeks it makes
+  something, so it reads 1000 permille (in the test 47 run weeks of 180 facility weeks) and lifts a row it shares with
+  others.
+
+**Closing checks**, all on `b334887` (later commits change this report only).
+
+- a. `cargo fmt --all --check` and clippy clean; package tests `495 tests run: 495 passed, 1823 skipped`.
+- b. `origin/claude/plan4a-impl` at `00ddbdb` merged: decision logs only.
+- c. Scratch comparison, once, base recorded anew from a scratch checkout of `00ddbdb`, to week 53:
+  `Default_Seed1_Living` 53 comparisons match, `Default_Seed2` 54 comparisons match.
+- d. `cargo nextest run --workspace --all-features --no-fail-fast`, once, default profile:
+  `Summary [ 650.508s] 2344 tests run: 2343 passed (4 slow), 1 failed, 113 skipped`.
+
+The one failure:
+`fes-sim agents::bank_system::statistics_tests::foreign_foreclosure_requires_funded_exchange_for_each_sale`,
+`assertion left == right failed: Venture funding 1, left: 3, right: 2` (`bank_statistics_tests.rs:419`).
+
+It is not from this package and not a fixture hash. The same test fails with the same message on `00ddbdb` without this
+branch, and passes on `742ff2f`, `584eba0` and `5037837`. The only engine change between `742ff2f` and `00ddbdb` is the
+bond desk rounding (`5d17ab3`). It is not repaired here: it belongs to that package. Whether the rounding or the
+expectation of the test is wrong was not looked into.
+
+No fixture hash test failed in this run: the C# parity tests are outside the default profile. CI runs them without
+nextest, and `engine` fails there on the same four of `fes-data/tests/config.rs` as before.

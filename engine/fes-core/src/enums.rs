@@ -61,6 +61,15 @@ impl Default for WorldLevel {
 }
 
 named_enum! {
+    /// Climate zone of a place: which harvest calendar it follows.
+    Climate { Warm = 0, Temperate = 1, Cold = 2 }
+}
+
+named_enum! {
+    Hemisphere { North = 0, South = 1 }
+}
+
+named_enum! {
     QualityGrade { Low = 0, Mid = 1, High = 2, Best = 3 }
 }
 

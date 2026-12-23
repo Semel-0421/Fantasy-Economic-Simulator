@@ -300,3 +300,17 @@ bills.guarantee_required_face,1000
 post.postage_per_1000_people,2
 post.postage_per_unit,1
 post.order_fee_permille,10
+# [Draft] Seasons F2: fresh food's price over preserved food (permille of anchor ratios) at which households stop buying it fresh.
+households.fresh_premium_permille,1500
+# [Draft] Seasons C4: weeks a harvest year begins before its unshifted season start.
+seasons.harvest_year_lead_weeks,10
+# [Draft] Seasons G6: weeks before a place's earliest season that its forecast appears.
+seasons.forecast_lead_weeks,8
+# [Draft] Seasons G5: a harvest yield under this (permille) is a drought.
+seasons.drought_permille,880
+# [Draft] Seasons G5: a harvest yield over this (permille) is a bumper harvest.
+seasons.bumper_permille,1130
+# [Draft] Seasons R5: a seasonal good that spoils at most this much a week (permille) is kept and offered until the next harvest.
+seasons.keep_spoil_permille,5
+# [Draft] Seasons R5: the fewest weeks a kept stock is spread over.
+seasons.min_offer_weeks,4

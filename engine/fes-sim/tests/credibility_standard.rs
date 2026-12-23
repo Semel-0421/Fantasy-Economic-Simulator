@@ -337,7 +337,10 @@ impl DataSource for EmptyContinent {
     fn read_text(&self, name: &str) -> Result<String, DataError> {
         let text = self.0.read_text(name)?;
         Ok(match name {
-            "map_nodes.csv" => format!("{}\ncor,Coralia,Continent,,,,,,,,\n", text.trim_end()),
+            "map_nodes.csv" => format!(
+                "{}\ncor,Coralia,Continent,,,,,,,,,temperate,south\n",
+                text.trim_end()
+            ),
             _ => text,
         })
     }

@@ -8,7 +8,9 @@ pub mod defs;
 mod enum_names;
 mod era_scales;
 pub mod error;
+pub mod food_groups;
 mod goods_tags;
+pub mod harvest;
 pub mod history_events;
 pub mod map;
 #[cfg(feature = "parity")]

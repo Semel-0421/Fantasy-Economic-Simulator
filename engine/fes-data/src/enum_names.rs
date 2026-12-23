@@ -1,6 +1,6 @@
 //! `CsvEnum` for the shared enums, so CSV cells parse by name.
 use crate::csv::CsvEnum;
-use fes_core::{IndustryTier, QualityGrade, RouteTerrain, WorldLevel};
+use fes_core::{Climate, Hemisphere, IndustryTier, QualityGrade, RouteTerrain, WorldLevel};
 
 macro_rules! csv_enum {
     ($($t:ident),+) => {$(
@@ -14,4 +14,11 @@ macro_rules! csv_enum {
     )+};
 }
 
-csv_enum!(WorldLevel, QualityGrade, IndustryTier, RouteTerrain);
+csv_enum!(
+    WorldLevel,
+    QualityGrade,
+    IndustryTier,
+    RouteTerrain,
+    Climate,
+    Hemisphere
+);

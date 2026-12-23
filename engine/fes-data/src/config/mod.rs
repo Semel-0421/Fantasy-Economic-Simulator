@@ -35,6 +35,7 @@ mod prices_and_currency;
 mod private_banks;
 mod reader;
 mod request;
+mod seasons;
 mod start;
 mod state_projects;
 mod statistics;
@@ -159,6 +160,7 @@ impl SimulationConfig {
         start::apply(self, r)?;
         request::apply(self, r)?;
         market_decay::apply(self, r)?;
+        seasons::apply(self, r)?;
         private_banks::apply(self, r)?;
         credibility::apply(self, r)?;
         fiscal::apply(self, r)?;

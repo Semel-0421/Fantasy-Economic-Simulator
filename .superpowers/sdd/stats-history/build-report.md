@@ -237,7 +237,7 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
   - The lines that are deflated by the ratio are converted as two sums (output, intermediate), so each side is divided once.
   - A deflator below zero (nominal GDP below zero with a real one above) gives no real figure, as a deflator of zero does.
 
-## Task 12: money, velocity, real balances and real interest
+## Task 12: money, velocity, real balances and real interest (`654b5dd`)
 
 - Built: `stats/macro_accounts/money.rs` (`money`, `published_inflation`, `real_rates`);
   `price_index::second_year_index` gives the year-2 basket index as a number, and the price table reads it.
@@ -246,3 +246,23 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
 - Scratch comparison: 53 / 54 match.
 - Note: the identity checks run on the fixture's scopes with a GDP of 0 or more. A division cuts towards zero, so the
   plan's one-sided bound cannot hold for a negative GDP.
+
+## Task 13: the store, the read function, the office tables and the view
+
+- Built: `MacroStore`, `close_period` and `published` in `stats/macro_accounts.rs`; the close in `macro_accounts/close.rs`;
+  the lines of the tables and the view in `macro_accounts/release.rs`; `Table::Gdp`, `Table::MoneyVelocity`;
+  `views/statistics.rs` (`macro_release`). `Period::{key, released}` hold the release arithmetic for both read paths.
+- Tests: the eight of the plan in `tests/stats_series.rs`, the rollback test with a hand-made figure, and the office, price,
+  visibility and series tests -> `60 tests run: 59 passed, 1 failed`; the failure was the hand-made period of the rollback
+  test, dated before a period the fixture had closed. After the fix `-E 'test(rollback)'` -> `13 tests run: 13 passed`.
+- Scratch comparison: 53 / 54 match.
+- Choices and departures:
+  - The close splits the rows by scope once, and prices the basket for all scopes in one pass. Calling the per-scope
+    functions on the whole period would read every row once per scope.
+  - A period of which a part was not observed (a save of an older version, loaded in mid-period) gets no figures.
+  - The world's loan rate is the mean of all nations by M1 in reference coins at the closing exchange rates; the plan names
+    the reference coins only for inflation and the bond rate, and a sum of M1 in different coins has no meaning.
+  - `MacroLineView::unit` has a fourth value, `units`, for the two counts of units without a price: they are neither coins,
+    permille nor a ratio. **For the client's type in `web/src/sim/types.ts`.**
+  - No actor may read the tables of some continents (an actor must work in one continent only), so there the test compares
+    the view alone.

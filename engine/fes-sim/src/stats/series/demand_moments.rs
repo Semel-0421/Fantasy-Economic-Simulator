@@ -29,7 +29,7 @@ pub type DemandBook = BTreeMap<(Scope, i32), DemandMoments>;
 type Units = BTreeMap<(Scope, i32), i64>;
 
 /// The scopes the node stands in, the world last.
-fn scopes(nodes: &NodeTable, node: i32) -> impl Iterator<Item = Scope> {
+pub(in crate::stats) fn scopes(nodes: &NodeTable, node: i32) -> impl Iterator<Item = Scope> {
     let place = (node >= 0).then_some(node);
     let above = |level| {
         let node = nodes.ancestor_at(place?, level);

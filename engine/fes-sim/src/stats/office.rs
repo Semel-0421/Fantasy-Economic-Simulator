@@ -5,10 +5,11 @@
 mod metal_year;
 pub(crate) use metal_year::add_metal_evidence;
 #[path = "price_index.rs"]
-mod price_index;
+pub(super) mod price_index;
 pub use metal_year::{close_metal_year, MetalYears};
 
 use super::aggregate::{Flows, QuarterStats, Scope, StatsHistory};
+use super::macro_accounts::{self, release};
 use super::visibility::{can_receive_scope, EconomicActor};
 use super::Sector;
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
@@ -23,30 +24,45 @@ pub enum Period {
 }
 
 impl Period {
-    /// The clock counts completed weeks, including prehistory. A year and its fourth
-    /// quarter close together but correspond to different retained observations.
+    /// The year and the quarter, 0 for the year; none for a period that cannot exist.
+    pub(crate) fn key(self) -> Option<(i32, u8)> {
+        match self {
+            Self::Quarter(year, q @ 1..=4) if year > 0 => Some((year, q)),
+            Self::Year(year) if year > 0 => Some((year, 0)),
+            _ => None,
+        }
+    }
+
+    /// The clock counts completed weeks, including prehistory.
+    pub(crate) fn released(self, completed_weeks: i32, lag_weeks: u32) -> bool {
+        self.key().is_some_and(|(year, quarter)| {
+            let weeks = if quarter == 0 {
+                WEEKS_PER_YEAR
+            } else {
+                i32::from(quarter) * WEEKS_PER_QUARTER
+            };
+            let release = i64::from(year - 1) * i64::from(WEEKS_PER_YEAR)
+                + i64::from(weeks)
+                + i64::from(lag_weeks);
+            i64::from(completed_weeks) >= release
+        })
+    }
+
+    /// A year and its fourth quarter close together but correspond to different retained
+    /// observations.
     pub fn published(
         self,
         history: &StatsHistory,
         completed_weeks: i32,
         lag_weeks: u32,
     ) -> Option<&QuarterStats> {
-        let (year, quarter, observations) = match self {
-            Self::Quarter(year, q @ 1..=4) if year > 0 => (year, q, &history.quarters),
-            Self::Year(year) if year > 0 => (year, 0, &history.yearly),
-            _ => return None,
-        };
-        let weeks = if quarter == 0 {
-            WEEKS_PER_YEAR
+        let (year, quarter) = self.key()?;
+        let observations = if quarter == 0 {
+            &history.yearly
         } else {
-            i32::from(quarter) * WEEKS_PER_QUARTER
+            &history.quarters
         };
-        let release = i64::from(year - 1) * i64::from(WEEKS_PER_YEAR)
-            + i64::from(weeks)
-            + i64::from(lag_weeks);
-        if i64::from(completed_weeks) < release {
-            return None;
-        }
+        self.released(completed_weeks, lag_weeks).then_some(())?;
         observations
             .iter()
             .find(|stats| stats.year == year && stats.quarter == quarter)
@@ -97,6 +113,10 @@ pub enum Table {
     LoansByLender,
     /// The face of the bills the trade banks guarantee.
     Guarantees,
+    /// GDP by production and by income, its memo lines and the real figures.
+    Gdp,
+    /// Money, its velocity and the interest rates.
+    MoneyVelocity,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +149,8 @@ pub fn office_table(
         | Table::CustodyDeposits
         | Table::LoansByLender
         | Table::Guarantees => super::bond_evidence::table(ctx, nodes, scope, observation, table),
+        Table::Gdp | Table::MoneyVelocity => macro_accounts::published(ctx, scope, period)
+            .map(|figures| release::table(figures, scope, table)),
         Table::PriceIndices => price_index::table(ctx, nodes, scope, observation),
         Table::InventoryLosses => loss_table(ctx, nodes, scope, period, observation),
         Table::AggregateFreight | Table::MerchantFreight | Table::VentureFreight => {
@@ -327,6 +349,8 @@ fn cash_table(flows: &Flows, table: Table) -> Option<TableView> {
         | Table::AggregateFreight
         | Table::MerchantFreight
         | Table::VentureFreight
+        | Table::Gdp
+        | Table::MoneyVelocity
         | Table::PriceIndices
         | Table::PlayerDeposits
         | Table::PlayerBankLoans

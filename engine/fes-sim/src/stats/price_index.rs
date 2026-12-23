@@ -3,6 +3,7 @@ use super::{QuarterStats, Scope, TableView};
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
 use crate::stats::prices::{price_cells, PricePeriod};
+use crate::stats::series::demand_moments::scopes;
 use crate::world::NodeTable;
 use crate::SimContext;
 use fes_core::WorldLevel;
@@ -30,28 +31,63 @@ fn inside(nodes: &NodeTable, scope: Scope, node: i32) -> bool {
     }
 }
 
-/// The index of the year-2 market basket, base 10000, of a year (quarter 0) or a quarter. The
-/// base first exists at the close of that year.
-pub(in crate::stats) fn second_year_index(
+/// The year-2 basket and the period to price it in. The basket first exists at the close of that
+/// year.
+fn second_year(
     ctx: &SimContext,
-    nodes: &NodeTable,
-    scope: Scope,
     (year, quarter): (i32, u8),
-) -> Option<i128> {
+) -> Option<(&PricePeriod, &PricePeriod, &MarketStore)> {
     let current = complete_period(ctx, year, quarter)?;
     if year < 2 || year == 2 && (1..4).contains(&quarter) {
         return None;
     }
     let base = ctx.world.price_evidence.second_year.as_ref()?;
-    let markets = ctx.world.try_get::<MarketStore>()?;
-    let weights = price_cells(markets)
-        .enumerate()
-        .filter(|&(_, (outlet, _))| inside(nodes, scope, outlet as i32))
-        .map(|(i, _)| {
-            let demand = base.cells.get(i).and_then(|cell| cell.net_market_demand());
-            (i, demand.map(i128::from))
-        });
+    Some((base, current, ctx.world.try_get::<MarketStore>()?))
+}
+
+/// The units the cell's market asked for in the base period.
+fn demand(base: &PricePeriod, cell: usize) -> Option<i128> {
+    let demand = base
+        .cells
+        .get(cell)
+        .and_then(|cell| cell.net_market_demand());
+    demand.map(i128::from)
+}
+
+/// The index of the year-2 market basket, base 10000, of a year (quarter 0) or a quarter.
+fn second_year_index(
+    ctx: &SimContext,
+    nodes: &NodeTable,
+    scope: Scope,
+    period: (i32, u8),
+) -> Option<i128> {
+    let (base, current, markets) = second_year(ctx, period)?;
+    let cells = price_cells(markets).enumerate();
+    let cells = cells.filter(|&(_, (outlet, _))| inside(nodes, scope, outlet as i32));
+    let weights = cells.map(|(i, _)| (i, demand(base, i)));
     fixed_index(base, current, weights, scope == Scope::World)
+}
+
+/// The same for every scope with an index, in one pass over the markets.
+pub(in crate::stats) fn second_year_indices(
+    ctx: &SimContext,
+    nodes: &NodeTable,
+    period: (i32, u8),
+) -> BTreeMap<Scope, i128> {
+    let Some((base, current, markets)) = second_year(ctx, period) else {
+        return BTreeMap::new();
+    };
+    let mut weights = BTreeMap::<Scope, Vec<_>>::new();
+    for (i, (outlet, _)) in price_cells(markets).enumerate() {
+        for scope in scopes(nodes, outlet as i32) {
+            weights.entry(scope).or_default().push((i, demand(base, i)));
+        }
+    }
+    let index = |(scope, weights): (Scope, Vec<_>)| {
+        let index = fixed_index(base, current, weights.into_iter(), scope == Scope::World);
+        Some((scope, index?))
+    };
+    weights.into_iter().filter_map(index).collect()
 }
 
 pub(super) fn table(

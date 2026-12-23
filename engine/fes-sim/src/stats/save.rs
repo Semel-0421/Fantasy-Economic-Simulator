@@ -34,8 +34,8 @@ const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
 /// The statistics series after the metal years.
 const STATS_VERSION: i32 = 25;
-type Reader<'a> = DotNetReader<'a>;
-type Writer = DotNetWriter<Vec<u8>>;
+pub(super) type Reader<'a> = DotNetReader<'a>;
+pub(super) type Writer = DotNetWriter<Vec<u8>>;
 
 /// Where a section keeps the archived journal periods.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -580,7 +580,7 @@ fn a_version_6_section_is_refused() {
     assert_refused(world, 6, &bytes);
 }
 
-trait Wire: Sized {
+pub(in crate::stats) trait Wire: Sized {
     const MIN_BYTES: usize;
 
     fn write(&self, w: &mut Writer) -> io::Result<()>;
@@ -666,6 +666,7 @@ macro_rules! wire_struct {
 
 mod metal_year;
 mod series;
+pub(super) use series::{read_ring, write_ring};
 
 wire_struct!(Record {
     payer: Account,

@@ -66,10 +66,10 @@ Built:
 
 - `economy/emergency.rs`: the draw (X1) as the first step of D0, the weekly bill (X2), its sources (X3 with SC11), the offers (X3a), both events (X5). `economy.emergency` runs in Finance at `DEFAULT + 1`, by its id right after `economy.coinage`. `open_week` latches `in_emergency_this_week` in `begin_turn`; `purchases_suspended` returns it.
 - Order of a bill: the wallet's excess, the crown's grant, bonds within `desk_room`, the wallet under its target, dropped. Every part is booked from what the journal really moved; the parts sum to the bill.
-- `state_sale_room` and `issue_state_bonds` in `agents/credit_system.rs`: one path for the state's own sales, used by the bill and by `sell_state_bonds`. The credit system's own copy of `behind_now` is gone; it reads the column.
+- `state_sale_room` and `issue_state_bonds` (joined into `sell_for_state` in the review round) in `agents/credit_system.rs`: one path for the state's own sales, used by the bill and by `sell_state_bonds`. The credit system's own copy of `behind_now` is gone; it reads the column.
 - 8b: `Account::CrownPurse` may own a lot of pieces (never raw coin metal). All paying routes credit the purse; the sale is reported once and is no tax. The mint does not buy its own crown's pieces, nor the court what its nation or its own purse offers.
 - Statistics (cumulative, per nation) in `economy.credibility`: `bill_excess`, `bill_granted`, `bill_bonds`, `bill_wallet`, `bill_dropped`, `pieces_sold`, `crown_sales`. Coins for metal are `Coinage::sale_proceeds`, metal sold is `Coinage::sold`.
-- Save: section `economy.credibility` version 2; version 1 is refused. The validator refuses a kind without weeks, weeks without a kind, and a negative figure. Lot owner code 7 is the crown purse.
+- Save: section `economy.credibility` version 2 (3 since the review round); older versions are refused. The validator refuses a kind without weeks, weeks without a kind, and a negative figure. Lot owner code 7 is the crown purse.
 - Config: `emergency.chance_permille` 50, `emergency.years` 3, `emergency.cost_permille` 300, `emergency.bullion_sale_permille` 100, range-checked.
 - L1: `finish:dispatch` uses `dispatch_phase`. L2: `a_system_that_adds_a_group_replays_alone` and `a_group_an_event_handler_adds_has_a_claim_row_in_the_next_phase`. L3: the error is matched. L4: `testing::run_alone` and `dispatch_alone` go through the pipeline's own step; `served_interest`, `serve` and `systems_banks::run` use them.
 
@@ -142,6 +142,86 @@ The package filter:
 (binary_id(=fes-sim::integration) & test(/^(private_banks\w*|share_capital\w*|unpriced_inventory\w*|coinage\w*|metals\w*|credibility\w*|fiscal\w*|scenario_money|output_market|stock_market|household_reach|consignment_bills|policy_commands|systems_finance\w*|systems_merchants|merchant\w*|coin_conservation|serde_roundtrip|build|start_money|systems_banks|systems_credit|systems_securities|bank_commands|money_commands|player_commands|player_commands_b|preview_equals_applied|input_store|web_fixtures|agents_society|world_module|world_state|old_save|save_load_run|deferred_settlement|immediate_trade|purchase_cancel|trade_receipts|trade_board)::/)) | test(/identity_tests/) | test(/receipts::/) | (kind(lib) & test(/economy::|write_guard|credit|event_record|lots|pipeline|money_ledger/))
 ```
 
+## Review 1 (Gemini)
+
+One round for both reviews and the user's decision. "Before" is what the test did on the code of `6512395`, run with stubs that kept its behaviour: `116 tests run: 104 passed, 12 failed`.
+
+| No. | What changed | Test, and what it did before |
+|---|---|---|
+| 1 | A ledger row's fineness is above 0 (`Coinage` read) and at most the standard, and a continent's rows sum to its supply (`validate_supply`) | `ledger_rows_the_mints_could_not_strike_are_refused` (0, -900, 1001, 2,000,000,000, one coin too many, path over the ceiling): the first spoiled save loaded |
+| 2 | `COIN_LIMIT` = 2^50. The path stops there (i128 step), a remint row that would pass it stays as it is, world start asserts it, `book` adds with `checked_add`, and a save above it is refused | `the_supply_stops_at_its_ceiling`: the path stepped past the ceiling |
+| 3 | D1a: with no debt limit, a deep deficit stands in for the debt ratio | `emergency_rule_examples`, `without_a_debt_limit_a_deep_deficit_decides`: no debasement in an emergency |
+| 4 | `year_end_target` is refused below 0. The two config shares it is made of (`bank.initial_reserve_permille`, `bank.state_reserve_target_permille`) are refused below 0 at config read | `a_save_with_bad_credibility_is_refused`, `credibility_config_out_of_range_is_refused`: loaded and accepted |
+| 5 | `pay_bill` makes one payout of the whole bill. The parts are booked from what moved, in the order excess, grant, bonds, wallet; the rest is dropped | `the_towns_shares_do_not_depend_on_the_bills_sources` (bill of 307, 101 of it from excess): some towns were 1 to 2 coins off |
+| 6 | `decide` skips a nation in recoinage (R6) | `a_nation_in_recoinage_does_not_debase`: it debased |
+| 7 | Nothing, as ruled. By D0 the emergency draw sizes its first offer before `plan_mint` steps the path, so that offer is measured on the old target | none |
+| 8 | `mint` pays everything to the wallet in a world without `Fiscal` | `without_a_fiscal_state_the_whole_mint_is_the_wallets`: panicked on the missing component |
+| 9a | Test only | `a_debased_mint_books_its_coins_once_everywhere`: passed before |
+| 9b | Test only | `a_remint_too_small_for_an_extra_piece_moves_the_coins`: passed before |
+| 9c | See D below | |
+
+**The ceiling's arithmetic.** 2^50 is about 1.13e15 coins. Times 1000 it is 1.13e18, an eighth of what i64 holds. A supply of 1e7 growing 3 % a year reaches it after about 630 years, and money then stops growing. Wallets are still not bounded at load, as before.
+
+**No. 3 and the design text.** No sentence forbids the reading. D1 says: "Under a configuration with a debt limit of 0, the last deficit year must be deep (V0) instead." D1a does not mention that case, so this fills a gap and changes no rule. One deficit year stays enough in an emergency.
+
+**Can the running engine write a state that breaks the rule?**
+
+| Load rule | Answer |
+|---|---|
+| Row fineness in 1..=standard | No. Rows are booked at the standard (world start) or at the nation's fineness (`mint`, `remint`), which starts at the standard and only falls, to a configured minimum above 0 |
+| Rows sum to the supply | No. World start books the whole supply; `mint` and `remint` are the only later writers of either figure and add the same coins to both |
+| Supply and path at most `COIN_LIMIT` | No. The path is capped, standard minting never passes the path, a remint never passes the ceiling, and world start asserts it |
+| `remint_gain` at most `COIN_LIMIT` | No. It is part of the continent's extra pieces, which are part of its supply |
+| `year_end_target` not negative | No, now that both shares are checked. It is a product of the shares and the path, none of them negative |
+| `unsold_bonds` not negative | No. Only positive amounts are added, saturating |
+
+No rule was added for `mint_gain`, wallets, or a fineness below the configured minimum.
+
+`add_supply`, the test helper, now books its coins in the ledger too; `bank_kit` and `stock_market` no longer do it themselves.
+
+## Review 2 (Opus)
+
+- **A.** `need()` counts metal on offer. `a_draws_offer_is_not_bought_back_the_same_week`: the nation bought 1,050 coins of metal in the week of the draw; now none.
+- **B.** The case of 2,000,000,000 is in the test of No. 1. No minimum-fineness rule was added.
+- **C.** An expected tax whose pledged part is 0 at the year's end counts as no limit, in and out of an emergency. The form kept is `years >= 1 && (ratio >= need || (no limit && deep)) && metal < bill`. The form that reuses the whole of D1 would ask for two deficit years, against D1a. `without_a_debt_limit_a_deep_deficit_decides` covers both causes, both states, and a nation with a limit.
+- **D.** `pay_emergency_bills` acts only with weeks left. No load rule. `the_last_bills_flag_is_saved_and_bills_nothing_more`: a second call billed again and left -1 weeks. In normal play the week's opening clears the flag first, so only a direct call showed it.
+- **E.** Both `coinage.coins_per_*` must be at least 1. Before, 0 was accepted.
+- **F.** The debt ratio of the second snapshot is now asserted to be above the one at the start, as the plan says. It is **not** full debt: 20, then 31 permille. The test is renamed `poor_nation_reaches_deficit_years_and_a_rising_debt`; the plan still has the old name.
+- **G.** Is 9a, with the save and load.
+
+## User decisions
+
+- **2026-12-23, "악화 허용"** (relayed by the lead): room to borrow but no buyer for the bonds counts as unable to borrow further.
+
+What was built:
+
+- `Credibility::unsold_bonds`, per nation: coins asked for its bonds this year, within the pledge, that the buyers lacked. `decide` reads it and sets it to 0. Saved; section version 3, and version 2 is refused, as version 1 was. It is no tax and no income, and no other rule reads it.
+- One function, `sell_for_state`, makes both of the state's own sales (the emergency bill and the weekly sale for the towns) and counts there.
+- With the figure above 0, and the nation not behind at the year's end, it stands in for the debt ratio in D1 and D1a.
+
+**What is measured.** `state_sale_room` cannot tell "no buyers" from "no room": it is the smaller of the pledge's room and the offers, so it is 0 with no buyers. So:
+
+- where the offers end the sale, the room is taken as the pledge alone gives it to one new holder, and the unsold part is counted;
+- where the pledge ends the sale, nothing is counted;
+- nothing is counted in a credit crunch, with state bonds off, in arrears, or behind;
+- a gap smaller than one coin per buyer is the desk's rounding and is not counted.
+
+Tests: `only_a_lack_of_buyers_counts_as_unsold` (7 cases, each saved and loaded), `a_year_without_buyers_debases_in_an_emergency` (no buyers, buyers, behind), `unsold_bonds_stand_in_for_the_debt_limit` (outside an emergency), `a_town_sale_without_buyers_counts_as_unsold`. They were written after the code. To show that they can fail, they were run with the count and its use switched off: all four failed.
+
+## Open for the user or the lead
+
+- **In an emergency, must the deficit also be deep for this rule?** The order says "exactly as `limit_is_zero` does", which needs a deep deficit there. It also lists the conditions that still hold, and for an emergency names only metal below the bill. The list was followed: **not** required. Requiring it is a change of one line in `in_trouble`.
+- **Any amount above 0 counts, as ordered.** The towns' weekly sale counts too, and its buyers' coins may already be spent on company bonds that week. One bad week can so set the figure for the year; the deficit conditions are what hold it back. How often this happens over long runs was not measured.
+- **A credit crunch is not counted**, because the state makes no sale in one.
+
+### Checks of the round
+
+| Command (from `engine/`) | Result |
+|---|---|
+| `cargo nextest run -p fes-sim --all-features --no-fail-fast -E '<package filter>'` | `1166 tests run: 1166 passed (5 slow), 1042 skipped` |
+| `cargo nextest run -p fes-data --all-features` | `74 tests run: 74 passed, 7 skipped` |
+| `cargo fmt --all --check`, `cargo clippy --workspace --all-features --all-targets -- -D warnings` | clean |
+
 ## Skipped and not checked
 
 - Web: the schemas and fixtures for the new events (`Debased`, the two emergency events), the new config keys and the `CrownPurse` lot owner. The client is refitted after M3.
@@ -149,4 +229,4 @@ The package filter:
 - The benches, and `coinage_report` on a pressed nation (Task 3, step 2-4).
 - Golden fixtures: not recorded. The new yearly steps change world hashes, so the recorded ones are expected to differ until M3.
 - The full default suite: waits for the lead's order. The package filter leaves out 1042 tests of `fes-sim`.
-- No independent review of the code has been made.
+- The review round's own changes have not been reviewed.

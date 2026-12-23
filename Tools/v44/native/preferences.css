@@ -98,3 +98,39 @@ html[lang=en] #desk .townActions .btn {padding-inline:2px;white-space:nowrap}
 html[lang=en] #desk .mapKey {gap:9px;padding:0 10px}
 html[lang=en] #desk #routeBook .legs p {font-size:17px;letter-spacing:-.5px;gap:5px}
 html[lang=en] #desk #routeBook .legs b {font-size:15px}
+/* A trade: coins fly between the order desk and the cash, which then rolls (moments.js). */
+#desk #moments {position:absolute;inset:0;z-index:15;pointer-events:none;overflow:hidden}
+#desk #moments .coin {position:absolute;left:-24px;top:-24px;width:48px;height:48px}
+@keyframes floatDelta {from{opacity:0;transform:translate(-50%,24px)}20%{opacity:1;transform:translate(-50%,0)}70%{opacity:1}to{opacity:0;transform:translate(-50%,-12px)}}
+#desk #moments b {position:absolute;top:80px;font-size:52px;line-height:1;white-space:nowrap;text-shadow:3px 0 #2a1527,-3px 0 #2a1527,0 3px #2a1527,0 -3px #2a1527,3px 3px #2a1527;animation:floatDelta .9s steps(18) both}
+#desk #moments .gain {color:#ffe07a}
+#desk #moments .loss {color:#ff9d7a}
+@keyframes hop {40%{transform:translateY(-10px)}70%{transform:translateY(0)}85%{transform:translateY(-4px)}}
+#desk .bounce {display:inline-block;animation:hop .45s ease-out}
+/* A week on the road. The cart stays put; the land runs past it in whole pixels. */
+@keyframes passTile {to{transform:translateX(-336px)}}
+@keyframes jolt {50%{transform:translateY(-8px)}}
+@keyframes dust {from{opacity:.9;transform:none}to{opacity:0;transform:translate(-96px,-24px)}}
+#desk #trip,#desk #arrival {position:absolute;inset:0;z-index:20;overflow:hidden;color:#fff2ce;text-shadow:3px 3px #2a1527;cursor:pointer}
+#desk #trip {background:linear-gradient(#6fb7dd 0 160px,#8ccbe6 160px 290px,#aedcea 290px 400px,#d3ecec 400px)}
+#desk #trip i,#desk #trip img {position:absolute;display:block;image-rendering:pixelated}
+#desk #trip :is(.far,.ground,.way) {left:0;width:1936px;animation:passTile 1.4s steps(84) infinite}
+#desk #trip .far {top:350px;height:384px;background:url(assets/map/terrain/hills.png) 0 0/336px 384px repeat-x;animation-duration:8.4s}
+#desk #trip .ground {top:500px;height:400px;background:url(assets/map/terrain/plains.png) 0 -192px/336px 384px repeat-x,url(assets/map/terrain/plains.png) 168px 96px/336px 384px repeat-x,#b7dd98;animation-duration:2.8s}
+#desk #trip .way {top:640px;height:96px;background:repeating-linear-gradient(90deg,#0000 0 48px,#b98c64 48px 72px,#0000 72px 192px,#e2bd8f 192px 240px,#0000 240px 336px) 0 24px/336px 12px repeat-x,repeating-linear-gradient(90deg,#b98c64 0 36px,#0000 36px 168px,#e2bd8f 168px 192px,#0000 192px 336px) 0 60px/336px 12px repeat-x,#cfa277;border-block:12px solid #a97b56}
+#desk #trip .goal {left:1600px;top:252px;width:384px;height:384px}
+#desk #trip .ride {position:absolute;left:480px;top:400px;width:384px;height:384px}
+#desk #trip .ride img {width:384px;height:384px;animation:jolt .4s steps(1) infinite}
+#desk #trip .ride i {left:24px;top:264px;width:12px;height:12px;background:#f0d9b5;box-shadow:-24px -12px #e2c49b,-12px 12px #f0d9b5;animation:dust .6s steps(8) infinite}
+#desk #trip.sea .far {display:none}
+#desk #trip.sea .ground {background:url(assets/map/terrain/water.png) 0 -192px/336px 384px repeat-x,url(assets/map/terrain/water.png) 168px 96px/336px 384px repeat-x,#66a8bd}
+#desk #trip.sea .way {top:690px;height:36px;border:0;background:repeating-linear-gradient(90deg,#d8f2ec 0 48px,#0000 48px 132px,#8fd0d6 132px 204px,#0000 204px 336px) 0 12px/336px 12px repeat-x}
+#desk #trip.sea .ride img {animation-duration:1s}
+#desk #trip.sea .ride i {background:#e6fbf6;box-shadow:-24px -12px #a9e0df,-12px 12px #e6fbf6}
+#desk #trip p {position:absolute;left:0;right:0;bottom:0;margin:0;padding:18px;background:#2a1527d9;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:38px}
+#desk #trip small {font-size:26px}
+#desk #arrival {background:url(art/town.png) center/cover;image-rendering:pixelated;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;animation:fadeScene .25s ease-out}
+@keyframes fadeScene {from{opacity:0}}
+#desk #arrival > * {background:#2a1527d9;padding:10px 40px;animation:enterPart .4s .15s ease-out backwards}
+#desk #arrival b {font-size:84px;line-height:1.1}
+#desk #arrival small {font-size:36px;animation-delay:.35s}

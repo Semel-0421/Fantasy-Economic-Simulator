@@ -34,11 +34,17 @@ pub(crate) fn guard_cap(rest: i64, units: i64, output_value: i64, cash: i64) -> 
 pub struct LackBook {
     lacks: Vec<FacilityLack>,
     claimed: std::collections::BTreeMap<usize, i64>,
+    needs: Vec<(i32, i64)>,
 }
 
 impl LackBook {
     pub fn lacks(&self) -> &[FacilityLack] {
         &self.lacks
+    }
+
+    /// Each cell and the need of a line short in reach there, whatever its facility can pay.
+    pub(crate) fn needs(&self) -> &[(i32, i64)] {
+        &self.needs
     }
 
     pub(crate) fn into_lacks(self) -> Vec<FacilityLack> {
@@ -90,10 +96,19 @@ impl ProductionJob<'_> {
         }
     }
 
+    fn note_need(&mut self, f: usize, k: usize, need: i64) {
+        let cell = self.lines.cell[k];
+        let asks = cell >= 0 && need > 0 && self.lines.is_input[k] != AID_LINE;
+        if asks && self.reach_short(f, k, need) {
+            self.facility_lack.needs.push((cell, need));
+        }
+    }
+
     /// Every input line's lack (`bid_for_inputs` and `bid_from_plan` call it before their guard).
     pub(super) fn note_lacks(&mut self, f: usize, output: Fx, input_cost: i64, output_value: i64) {
         for k in self.input_range(f) {
             let need = self.market_need(f, k, output);
+            self.note_need(f, k, need);
             self.note_lack(f, k, (output, need), (input_cost, output_value));
         }
     }

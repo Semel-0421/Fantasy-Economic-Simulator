@@ -38,6 +38,7 @@ use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::seasons::calendar::Calendar;
 use crate::seasons::crops::{SeasonNow, StandingCrops};
+use crate::seasons::sold_out::WeekDemand;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::det::det_hash;
@@ -591,6 +592,8 @@ impl System for ProductionSystem {
 
         ctx.timed("production/open_subsidies", open_subsidies);
         let mut week = run_production(ctx, Batching::RELEASE);
+        let demand = ctx.world.get_mut::<WeekDemand>();
+        demand.set_bids(week.lack.needs());
         FacilityDemand::publish(
             &mut ctx.services,
             std::mem::take(&mut week.lack).into_lacks(),
@@ -634,6 +637,8 @@ impl System for ProductionSystem {
         ctx.world.probe().stop("production/dividends", mark);
 
         let mark = ctx.world.probe().timer();
+        #[cfg(feature = "testing")]
+        bankruptcy::Listed::record(&mut ctx.services, &bankrupt, turn);
         bankruptcy::go_bankrupt_all(ctx, &bankrupt);
         expire_warehouse_claims(ctx);
         ctx.world

@@ -322,6 +322,7 @@ impl Reprice {
             );
         }
         b.necessity_met[short.market] += bought.min(short.necessities);
+        b.unmet[short.cell] = short.units - bought;
         // Unfilled wishes influence the price but cannot remove goods from either inventory.
         b.markets.cleared_demand[short.cell] = (short.units - bought) as i32;
     }

@@ -61,6 +61,8 @@ pub struct Books<'a> {
     pub cash: &'a mut HouseholdCash,
     pub necessity_wanted: &'a mut [i64],
     pub necessity_met: &'a mut [i64],
+    /// `WeekDemand::unmet`: per cell, the wish no shelf in reach filled.
+    pub unmet: &'a mut [i64],
     /// `prepare`d with `Scratch::demand` before the first cell.
     pub curve: &'a mut CurveMemo,
 }

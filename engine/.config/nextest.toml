@@ -80,6 +80,7 @@ filter = '''
     | test(=agents::intermediation::agency::transport_tests::outside_fault_damages_use_consignor_currency_at_original_deadline)
     | test(=stats::office_tests::fullscale_price_windows_and_loss_classes)
   ))
+| (binary_id(=fes-sim::integration) & test(=seasons_three_years::three_years_of_seasons_hold_together_fullscale))
 '''
 test-group = "fullscale"
 
@@ -263,6 +264,7 @@ test(=full_run::turn0_matches_without_stepping)
 | test(/money_is_conserved_with_consignment$/)
 | test(/money_is_conserved_with_household_reach$/)
 | test(/fullscale_supply_covers_opening_balances$/)
+| test(/^seasons_three_years::three_years_of_seasons_hold_together_/)
 | test(/serialized_integers_stay_below_2_pow_53_over_thirty_years$/)
 | test(/living_start_free_mode$/)
 | test(/living_start_free_mode_thirty_years_seed_1$/)

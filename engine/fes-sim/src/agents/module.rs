@@ -67,6 +67,9 @@ impl Module for AgentsModule {
         b.world.add(super::InputStore::at_start(&facilities, &db))?;
         b.world
             .add(crate::seasons::crops::StandingCrops::default())?;
+        let cells = b.world.get::<crate::economy::MarketStore>().cell_count();
+        b.world
+            .add(crate::seasons::sold_out::WeekDemand::new(cells))?;
         b.world.add(super::RequestBoard::default())?;
         b.world.add(super::receipts::ReceiptBook::default())?;
         b.world.add(super::known_quotes::KnownQuotes::default())?;

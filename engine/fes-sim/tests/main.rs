@@ -114,6 +114,7 @@ mod scenario_script;
 mod seasons_harvest;
 mod seasons_offer;
 mod seasons_start;
+mod seasons_three_years;
 mod serde_roundtrip;
 mod settlement_view;
 mod share_capital;

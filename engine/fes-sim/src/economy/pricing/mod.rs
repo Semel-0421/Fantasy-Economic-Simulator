@@ -20,6 +20,7 @@ use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::seasons::offer::KeptShelf;
+use crate::seasons::sold_out::WeekDemand;
 use crate::stats::inventory::owner_group;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey, LossClass, Spoilage};
 use crate::stats::production_accounts::{Observation, ProductionClass, ProductionPeriod};
@@ -117,7 +118,11 @@ impl System for PricingSystem {
         );
         ctx.world.probe().stop("pricing/grow_at_home", mark);
         ctx.world.production_evidence.current = production;
-        let mut reservations = run(ctx, &mut markets, &mut cash, &mut wanted, &mut met, self);
+        let mut unmet = std::mem::take(&mut ctx.world.get_mut::<WeekDemand>().unmet);
+        unmet.fill(0);
+        let households = [&mut wanted[..], &mut met, &mut unmet];
+        let mut reservations = run(ctx, &mut markets, &mut cash, households, self);
+        ctx.world.get_mut::<WeekDemand>().unmet = unmet;
 
         let mark = ctx.world.probe().timer();
         crate::seasons::spoilage::spoil_shelves(ctx, &mut markets, &mut cash.spoilage);
@@ -196,8 +201,7 @@ fn run(
     ctx: &mut SimContext,
     markets: &mut MarketStore,
     cash: &mut HouseholdCash,
-    wanted: &mut [i64],
-    met: &mut [i64],
+    [wanted, met, unmet]: [&mut [i64]; 3],
     system: &mut PricingSystem,
 ) -> MarketReservations {
     let PricingSystem {
@@ -254,6 +258,7 @@ fn run(
         cash,
         necessity_wanted: wanted,
         necessity_met: met,
+        unmet,
         curve,
     };
     if slow_mask != 0 {

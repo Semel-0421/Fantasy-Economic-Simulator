@@ -77,9 +77,10 @@
     const swallow=event=>{event.preventDefault();event.stopImmediatePropagation()}
     const finish=event=>{
       // The key or press that skips must not also use a menu row that was still hidden. A row already shown acts.
-      if(event?.type==='keydown')swallow(event)
-      const hidden=part=>part.playState!=='finished' && !part.effect.pseudoElement && part.effect.target.contains(event.target)
-      if(event?.type==='pointerdown' && parts.some(hidden)){
+      const hidden=event && (event.target===document.body || parts.some(part=>
+        part.playState!=='finished' && !part.effect.pseudoElement && part.effect.target.contains(event.target)))
+      if(hidden && event.type==='keydown')swallow(event)
+      if(hidden && event.type==='pointerdown'){
         window.addEventListener('click',swallow,{capture:true,once:true})
         // The next press or key is a new action, even if this one never became a click.
         for(const next of ['pointerdown','keydown'])window.addEventListener(next,()=>window.removeEventListener('click',swallow,true),{capture:true,once:true})

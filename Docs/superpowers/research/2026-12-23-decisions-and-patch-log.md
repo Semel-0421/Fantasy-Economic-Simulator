@@ -178,6 +178,7 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **For balancing at M3:** food shares lag demand by a week (as built); the flat start (tests and the golden recorder) sells almost no grain or produce before the first harvest, the sized start of the shipped data stocks grain.
 - **Hex trails, closed facilities:** review of the closing rules PASS (pull request 43); outside shareholders paid by shares built at `4abaedf3`, full suite 2563 passed, review PASS (pull request 45) with four small points marked as guesses, sent back to be checked by test. Lead's call: the owner's payment into a shortfall may take the group's cash to 0. Not joined yet: it merges this join and runs the full suite again.
 - **Not checked:** the three-year run on the joined code (both runs are of the code before the review fixes); the long profile.
+- **User decision (12-24):** a farm that is due to close while a crop stands or grows stops sowing and closes after the harvest; the crop is not lost. Found at the merge of seasons into hex trails: a closed farm went on harvesting and selling in its own name. The builder's first reading (the crop is lost and written off) is replaced. **[Lead]** the mark stays when a profit shows in between, and falls when the facility changes owner. Also found there and fixed: outside shareholders are paid before a short seller's shares are bought back by the owner (14 of 16 were paid).
 
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).

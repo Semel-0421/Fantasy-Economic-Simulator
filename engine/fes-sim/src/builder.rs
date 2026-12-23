@@ -8,7 +8,7 @@ use crate::economy::EconomyModule;
 use crate::error::SimError;
 use crate::module::{module_order, Module, SimBuilder};
 use crate::pipeline::System;
-use crate::scenario::{ScenarioDef, ScenarioRules, ScenarioRun};
+use crate::scenario::{Opening, ScenarioDef, ScenarioRules, ScenarioRun};
 use crate::schedule::TierSchedule;
 use crate::simulation::Simulation;
 use crate::world::{NodeTable, StartMark, WorldModule, WorldState};
@@ -30,6 +30,16 @@ pub struct SimulationBuilder {
     scenario: Option<ScenarioRules>,
     scenario_def: Option<ScenarioDef>,
     for_load: bool,
+}
+
+/// A new simulation after opening assignment and before statement history and prehistory.
+pub struct PausedSimulation {
+    sim: Simulation,
+    database: Arc<GameDatabase>,
+    seed: u64,
+    rules_after_prehistory: Option<ScenarioRules>,
+    opening: Option<Opening>,
+    scenario_def: Option<ScenarioDef>,
 }
 
 impl SimulationBuilder {
@@ -109,7 +119,7 @@ impl SimulationBuilder {
         self.seed = def.seed;
         let mut rules = ScenarioRules::scenario();
         if def.protected_opening {
-            rules.opening = crate::scenario::Opening::Waiting;
+            rules.opening = Opening::Waiting;
         }
         rules.licences_anywhere = def.licences_anywhere;
         self.scenario = Some(rules);
@@ -123,20 +133,38 @@ impl SimulationBuilder {
         self
     }
 
-    /// C# `SimulationBuilder.Build`: clock, services, overrides, the command system, the modules in
-    /// dependency order, the pipeline, then `initialize`.
+    /// Builds the simulation and runs its startup through player placement.
     pub fn build(self) -> Result<Simulation, SimError> {
+        if !self.for_load {
+            return self.pause_before_prehistory()?.resume();
+        }
+        let PausedSimulation {
+            mut sim, database, ..
+        } = self.initialize_pipeline()?;
+        if database.config.world_prehistory_weeks > 0 {
+            sim.ctx
+                .world
+                .add(crate::agents::start::history::HistoryLog::default())?;
+        }
+        Ok(sim)
+    }
+
+    /// Initializes the pipeline and makes the new world's opening assignments before pausing.
+    pub fn pause_before_prehistory(self) -> Result<PausedSimulation, SimError> {
+        let mut paused = self.initialize_pipeline()?;
+        crate::agents::seeding::assign_opening(&mut paused.sim.ctx)?;
+        Ok(paused)
+    }
+
+    fn initialize_pipeline(self) -> Result<PausedSimulation, SimError> {
         let prehistory = self.database.config.world_prehistory_weeks;
         let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
         let mut services = Services::new(Arc::clone(&self.database), Arc::clone(&self.map));
-        let scenario = self.scenario.is_some();
         let mut rules = self.scenario;
-        let opening = rules
-            .as_ref()
-            .map_or(crate::scenario::Opening::Off, |r| r.opening);
+        let opening = rules.as_ref().map(|r| r.opening);
         if prehistory == 0 {
             if let Some(mut r) = rules.take() {
-                r.opening = crate::scenario::Opening::Off;
+                r.opening = Opening::Off;
                 services.add(r)?;
             }
         }
@@ -161,26 +189,51 @@ impl SimulationBuilder {
         let mut ctx = SimContext::new(builder.world, builder.services, schedule)?;
         pipeline.initialize(&mut ctx)?;
         let hash = data_hash(&self.database, &self.map);
-        let mut sim = Simulation::new(ctx, pipeline, hash);
-        if self.for_load {
-            if prehistory > 0 {
-                sim.ctx
-                    .world
-                    .add(crate::agents::start::history::HistoryLog::default())?;
-            }
-            return Ok(sim);
+        Ok(PausedSimulation {
+            sim: Simulation::new(ctx, pipeline, hash),
+            database: self.database,
+            seed: self.seed,
+            rules_after_prehistory: rules,
+            opening,
+            scenario_def: self.scenario_def,
+        })
+    }
+}
+
+impl PausedSimulation {
+    /// Reads the opening state before any prehistory turns have run.
+    pub fn context(&self) -> &SimContext {
+        self.sim.context()
+    }
+
+    fn initialize_history(&mut self) -> Result<(), SimError> {
+        crate::stats::statement_history::initialize(&mut self.sim.ctx);
+        if self.database.config.world_prehistory_weeks > 0 {
+            let history = crate::agents::start::history::plan(&self.sim.ctx)?;
+            self.sim.ctx.world.add(history)?;
         }
-        crate::stats::statement_history::initialize(&mut sim.ctx);
-        if prehistory > 0 {
-            let history = crate::agents::start::history::plan(&sim.ctx)?;
-            sim.ctx.world.add(history)?;
-        }
+        Ok(())
+    }
+
+    /// Starts history for measurements that observe the individual prehistory turns.
+    #[cfg(test)]
+    pub(crate) fn start_prehistory(mut self) -> Result<Simulation, SimError> {
+        self.initialize_history()?;
+        Ok(self.sim)
+    }
+
+    /// Initializes statement and world history, then runs prehistory, warm-up and player placement.
+    pub fn resume(mut self) -> Result<Simulation, SimError> {
+        self.initialize_history()?;
+        let prehistory = self.database.config.world_prehistory_weeks;
+        let warmup = self.scenario_def.as_ref().map_or(0, |d| d.warmup_weeks);
+        let mut sim = self.sim;
         for _ in 0..prehistory {
             crate::agents::start::history::apply_due(&mut sim.ctx)?;
             sim.pipeline.advance(&mut sim.ctx)?;
         }
-        if let Some(mut r) = rules {
-            r.opening = crate::scenario::Opening::Off;
+        if let Some(mut r) = self.rules_after_prehistory {
+            r.opening = Opening::Off;
             sim.ctx.services.add(r)?;
         }
         for _ in 0..warmup {
@@ -195,7 +248,7 @@ impl SimulationBuilder {
                 .map_err(SimError::Invalid)?;
         }
         sim.ctx.world.get_mut::<StartMark>().turn = sim.turn();
-        if scenario {
+        if let Some(opening) = self.opening {
             sim.ctx.services.get_mut::<ScenarioRules>().opening = opening;
             let run = ScenarioRun::start(&mut sim.ctx, self.scenario_def.as_ref())
                 .map_err(SimError::Invalid)?;

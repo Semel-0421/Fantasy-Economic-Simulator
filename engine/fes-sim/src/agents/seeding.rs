@@ -10,10 +10,17 @@ use super::player::PlayerState;
 use super::purses::PurseState;
 use super::requests::RequestBoard;
 use super::securities::VentureTable;
+use super::ContractTable;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use fes_data::SimulationConfig;
+
+mod opening;
+pub(crate) use opening::{assign_opening, quarterly_role_candidates, RoleReservations};
+
+#[cfg(test)]
+mod measure;
 
 /// Per continent: the player's coins, the cash of facilities, merchant groups (by home), interest
 /// groups and ventures on it, and its noble houses' cash.
@@ -44,6 +51,11 @@ pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
     }
     for (&node, &coins) in &world.contract_cash {
         money[continent_of(node)] += coins;
+    }
+    if let Some(contracts) = world.try_get::<ContractTable>() {
+        for escrow in contracts.intermediation.escrows.values() {
+            money[escrow.currency as usize] += escrow.balance;
+        }
     }
     for (buyer, amount) in super::order_system::reserved_balances(world) {
         money[continent_of(buyer.node(world))] += amount;

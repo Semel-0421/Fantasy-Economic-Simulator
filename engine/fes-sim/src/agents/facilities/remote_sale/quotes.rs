@@ -48,6 +48,11 @@ pub(super) struct HireLoad {
     pub outside: Option<CarriageQuote>,
 }
 
+pub(super) struct HiringComparison {
+    pub hire: Option<(i32, Option<HireLoad>)>,
+    pub travel_weeks: Option<i32>,
+}
+
 struct Comparison<'a> {
     ctx: &'a SimContext,
     retail: &'a FacilityRetailQuotes,
@@ -56,6 +61,7 @@ struct Comparison<'a> {
     at_source: Vec<i32>,
     service_rows: Vec<(i32, u8)>,
     before_markets: bool,
+    horizon: i32,
 }
 
 impl<'a> Comparison<'a> {
@@ -90,6 +96,7 @@ impl<'a> Comparison<'a> {
             at_source,
             service_rows,
             before_markets,
+            horizon: WEEKS_PER_QUARTER,
         })
     }
 
@@ -119,7 +126,7 @@ impl<'a> Comparison<'a> {
             good: self.lot.good,
             units,
             unit_value,
-            latest_deadline: self.ctx.turn() + WEEKS_PER_QUARTER - 1,
+            latest_deadline: self.ctx.turn() + self.horizon - 1,
         })
     }
 
@@ -131,14 +138,14 @@ impl<'a> Comparison<'a> {
                 && store.try_find_cell(node as usize, self.lot.good).is_some()
                 && roads
                     .turns(self.lot.origin, node)
-                    .is_some_and(|weeks| (1..WEEKS_PER_QUARTER - 1).contains(&weeks))
+                    .is_some_and(|weeks| (1..self.horizon - 1).contains(&weeks))
         })
     }
 
     fn retail(&self, units: i32, delivery: RetailDelivery) -> ExpectedProfit {
         let lot = self.lot;
         self.retail
-            .proceeds(self.ctx, lot.cell, lot.fill, units, delivery)
+            .proceeds_before(self.ctx, lot.cell, lot.fill, units, delivery, self.horizon)
     }
 
     fn local(&self, units: i32) -> ExpectedProfit {
@@ -255,6 +262,46 @@ impl<'a> Comparison<'a> {
         destination: i32,
         employed: bool,
     ) -> Option<(HireLoad, ExpectedProfit)> {
+        let (load, trip) = self.direct_trip(row, destination, employed)?;
+        self.compare_direct(load, trip)
+    }
+
+    fn compare_direct(
+        &self,
+        load: CarriageLoad,
+        trip: FacilityTrip,
+    ) -> Option<(HireLoad, ExpectedProfit)> {
+        let FacilityTrip {
+            delivery,
+            quarter_cost,
+            opening_cost,
+            ..
+        } = trip;
+        let outside = self.outside(load);
+        if outside
+            .as_ref()
+            .is_some_and(|q| quarter_cost.raw() > TaxAmount::from_coins(q.order().freight).raw())
+        {
+            return None;
+        }
+        let receipt = self.retail(load.units, delivery);
+        Some((
+            HireLoad {
+                load,
+                weeks: delivery.weeks,
+                trip_cost: opening_cost,
+                outside,
+            },
+            receipt,
+        ))
+    }
+
+    fn direct_trip(
+        &self,
+        row: i32,
+        destination: i32,
+        employed: bool,
+    ) -> Option<(CarriageLoad, FacilityTrip)> {
         let ctx = self.ctx;
         let lot = self.lot;
         let cap = if employed {
@@ -267,28 +314,8 @@ impl<'a> Comparison<'a> {
         if units <= 0 {
             return None;
         }
-        let FacilityTrip {
-            delivery,
-            quarter_cost,
-            opening_cost,
-        } = facility_direct_forecast(ctx, load, row, lot.group)?;
-        let outside = self.outside(load);
-        if outside
-            .as_ref()
-            .is_some_and(|q| quarter_cost.raw() > TaxAmount::from_coins(q.order().freight).raw())
-        {
-            return None;
-        }
-        let receipt = self.retail(units, delivery);
-        Some((
-            HireLoad {
-                load,
-                weeks: delivery.weeks,
-                trip_cost: opening_cost,
-                outside,
-            },
-            receipt,
-        ))
+        let trip = facility_direct_forecast(ctx, load, row, lot.group)?;
+        Some((load, trip))
     }
 
     fn consider(
@@ -314,6 +341,36 @@ impl<'a> Comparison<'a> {
             *best = Some(candidate);
         }
     }
+}
+
+/// Reprice real output of an already hired opening row against the remaining quarter.
+pub(super) fn opening_direct(
+    ctx: &SimContext,
+    lot: FacilityLot,
+    row: i32,
+    retail: &FacilityRetailQuotes,
+) -> Option<Choice> {
+    let mut comparison = Comparison::new(ctx, lot, false, retail)?;
+    comparison.horizon = WEEKS_PER_QUARTER - ctx.turn();
+    let mut best = None;
+    for destination in comparison.destinations() {
+        let Some((load, trip)) = comparison.direct_trip(row, destination, true) else {
+            continue;
+        };
+        if comparison.outside(load).is_some_and(|quote| {
+            trip.variable_cost.raw() > TaxAmount::from_coins(quote.order().freight).raw()
+        }) {
+            continue;
+        }
+        let receipt = comparison.retail(load.units, trip.variable_delivery());
+        comparison.consider(
+            &mut best,
+            Method::Direct { row, destination },
+            load.units,
+            receipt,
+        );
+    }
+    best
 }
 
 impl Choice {
@@ -363,7 +420,7 @@ pub(super) fn plan_direct(
     lot: FacilityLot,
     assigned: &BTreeSet<i32>,
     retail: &FacilityRetailQuotes,
-) -> Option<(i32, Option<HireLoad>)> {
+) -> Option<HiringComparison> {
     let comparison = Comparison::new(ctx, lot, true, retail)?;
     let mut incumbent = None;
     comparison.non_direct(&mut incumbent);
@@ -374,11 +431,11 @@ pub(super) fn plan_direct(
     let ties = incumbent
         .as_ref()
         .is_some_and(|c| matches!(c.method, Method::Outside(_)));
+    let mut compared: Option<(ExpectedProfit, i32)> = None;
     for &row in &comparison.at_source {
         let employer = payroll_employer(&ctx.world, row);
         let employed = employer == Some(lot.group);
-        if assigned.contains(&row)
-            || agents.owner[row as usize] != super::super::OWNER_NPC
+        if agents.owner[row as usize] != super::super::OWNER_NPC
             || (ctx.turn() == 0 && agents.group[row as usize] != lot.group)
             || employer.is_some_and(|id| id != lot.group)
         {
@@ -390,10 +447,25 @@ pub(super) fn plan_direct(
             &mut new_choice
         };
         for destination in comparison.destinations() {
-            let Some((hire, receipt)) = comparison.direct(row, destination, employed) else {
+            let Some((load, trip)) = comparison.direct_trip(row, destination, employed) else {
                 continue;
             };
-            let gain = receipt.net_of(comparison.local(hire.load.units));
+            let local = comparison.local(load.units);
+            let market_gain = comparison
+                .retail(load.units, trip.variable_delivery())
+                .net_of(local);
+            if market_gain > ExpectedProfit::ZERO
+                && compared.is_none_or(|(gain, _)| market_gain > gain)
+            {
+                compared = Some((market_gain, trip.delivery.weeks - 1));
+            }
+            if assigned.contains(&row) {
+                continue;
+            }
+            let Some((hire, receipt)) = comparison.compare_direct(load, trip) else {
+                continue;
+            };
+            let gain = receipt.net_of(local);
             if gain > ExpectedProfit::ZERO
                 && (gain > hurdle || ties && gain == hurdle)
                 && choice.as_ref().is_none_or(|&(value, _, _)| gain > value)
@@ -402,7 +474,25 @@ pub(super) fn plan_direct(
             }
         }
     }
-    employed_choice
-        .map(|(_, row, _)| (row, None))
-        .or_else(|| new_choice.map(|(_, row, hire)| (row, Some(hire))))
+    let choice = employed_choice.or(new_choice);
+    let travel_weeks =
+        choice
+            .as_ref()
+            .map(|(_, _, trip)| trip.weeks - 1)
+            .or_else(|| match incumbent.map(|choice| choice.method) {
+                Some(Method::Outside(quote)) => ctx
+                    .services
+                    .get::<RoadDistances>()
+                    .turns(lot.origin, quote.order().destination),
+                _ => compared.map(|(_, weeks)| weeks),
+            });
+    Some(HiringComparison {
+        hire: choice.map(|(_, row, hire)| {
+            (
+                row,
+                (payroll_employer(&ctx.world, row) != Some(lot.group)).then_some(hire),
+            )
+        }),
+        travel_weeks,
+    })
 }

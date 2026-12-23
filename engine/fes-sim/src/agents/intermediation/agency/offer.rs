@@ -718,6 +718,25 @@ impl FacilityRetailQuotes {
         units: i32,
         delivery: RetailDelivery,
     ) -> ExpectedProfit {
+        self.proceeds_before(
+            ctx,
+            source_cell,
+            lot,
+            units,
+            delivery,
+            crate::clock::WEEKS_PER_QUARTER,
+        )
+    }
+
+    pub(crate) fn proceeds_before(
+        &self,
+        ctx: &SimContext,
+        source_cell: usize,
+        lot: LotFill,
+        units: i32,
+        delivery: RetailDelivery,
+        weeks: i32,
+    ) -> ExpectedProfit {
         let markets = ctx.world.get::<MarketStore>();
         let good = markets.cell_good[source_cell];
         let terms = *self
@@ -734,7 +753,6 @@ impl FacilityRetailQuotes {
         if markets.try_find_cell(delivery.market as usize, good) == Some(source_cell) {
             market.retail.queue.ahead = self.ahead(ctx, source_cell, lot.sequence, &market);
         }
-        let weeks = crate::clock::WEEKS_PER_QUARTER;
         let sales = market.sales(
             delivery.weeks.min(weeks),
             weeks,

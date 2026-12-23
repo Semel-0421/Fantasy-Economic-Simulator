@@ -150,6 +150,20 @@ impl QuarterlyRoleForecasts {
 }
 
 impl CarrierRoleForecast {
+    pub(crate) fn profit(
+        &self,
+        ctx: &SimContext,
+        rows: &[i32],
+        group: Option<i32>,
+    ) -> Option<ExpectedProfit> {
+        let forecast = self.priced(ctx, rows, group)?;
+        Some(expected_profit(
+            forecast.economics,
+            forecast.rate_permille,
+            ExpectedProfit::ZERO,
+        ))
+    }
+
     fn priced(&self, ctx: &SimContext, rows: &[i32], group: Option<i32>) -> Option<RoleForecast> {
         let agents = ctx.world.get::<AgentTable>();
         let (headquarters, utilisation) = match group {

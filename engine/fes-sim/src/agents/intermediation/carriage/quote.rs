@@ -1,5 +1,7 @@
 //! Read-only carriage offers and the selection of a signed shipment.
-use super::dispatch::{agency_leg_room, screen_order, sign, DetailedOrder};
+use super::dispatch::{
+    agency_leg_room, screen_opening_facility_order, screen_order, sign, DetailedOrder,
+};
 use super::settlement::aggregate_fixed_cost;
 use super::utilisation::group_utilisation;
 use super::{encounter_chance_at, expected_raid_loss, route_fee, vehicle_upkeep, AggregateRoute};
@@ -22,6 +24,8 @@ use fes_core::{det::det_hash, DetRandom, Fx, QualityGrade, SimDetail};
 use fes_data::SimulationConfig;
 
 const FACILITY_MARKET_HOLDER: i32 = 4 << 28;
+
+pub(crate) mod role;
 
 /// Temporary quote stock at the actual shelf can be above the producer's own node.
 pub(crate) fn facility_market_holder(node: i32) -> i32 {
@@ -189,6 +193,44 @@ pub fn quote_carriage(
     row: i32,
     fault: CarriageFaultForecast,
 ) -> Option<CarriageQuote> {
+    quote_carriage_with(ctx, load, row, fault, |order, aggregate| {
+        screen_order(ctx, order, aggregate).ok()
+    })
+}
+
+/// Estimate opening freight without reserving or promising future factory output.
+pub(crate) fn quote_opening_facility_carriage(
+    ctx: &SimContext,
+    load: CarriageLoad,
+    row: i32,
+    departure: i32,
+    budget: i64,
+) -> Option<CarriageQuote> {
+    let quoted_load = CarriageLoad {
+        latest_deadline: load.latest_deadline.checked_sub(departure)?,
+        ..load
+    };
+    let mut quote = quote_carriage_with(
+        ctx,
+        quoted_load,
+        row,
+        CarriageFaultForecast::default(),
+        |order, aggregate| screen_opening_facility_order(ctx, order, aggregate),
+    )?;
+    if quote.order.freight > budget {
+        return None;
+    }
+    quote.load = load;
+    Some(quote)
+}
+
+fn quote_carriage_with(
+    ctx: &SimContext,
+    load: CarriageLoad,
+    row: i32,
+    fault: CarriageFaultForecast,
+    screen: impl FnOnce(&DetailedOrder, bool) -> Option<(i32, i32)>,
+) -> Option<CarriageQuote> {
     let mode = CarriageMode::for_row(ctx, row)?;
     let carrier = payroll_employer(&ctx.world, row)?;
     if ctx.world.get::<AgentTable>().node[row as usize] != load.origin
@@ -210,7 +252,7 @@ pub fn quote_carriage(
         freight: 0,
         risk: approved_terms(&ctx.services.database.config),
     };
-    let (deadline, currency) = screen_order(ctx, &order, mode.aggregate()).ok()?;
+    let (deadline, currency) = screen(&order, mode.aggregate())?;
     if deadline > load.latest_deadline || !licensed_for_load(ctx, row, load) {
         return None;
     }
@@ -253,6 +295,19 @@ pub(crate) struct FacilityTrip {
     pub delivery: RetailDelivery,
     pub quarter_cost: TaxAmount,
     pub opening_cost: TaxAmount,
+    pub variable_cost: TaxAmount,
+}
+
+impl FacilityTrip {
+    /// Estimate the volume worth comparing before charging the full quarter's payroll.
+    pub(crate) fn variable_delivery(&self) -> RetailDelivery {
+        RetailDelivery {
+            freight: TaxAmount::from_raw(
+                self.delivery.freight.raw() - self.quarter_cost.raw() + self.variable_cost.raw(),
+            ),
+            ..self.delivery
+        }
+    }
 }
 
 /// Compare direct hire using the route's actual costs plus the V45 quarter
@@ -315,6 +370,15 @@ pub(crate) fn facility_direct_forecast(
         },
         quarter_cost,
         opening_cost: money(route_cost, employer),
+        variable_cost: money(
+            route_cost
+                + if mode.aggregate() {
+                    vehicle.upkeep * i64::from(route.weeks)
+                } else {
+                    0
+                },
+            shipper,
+        ),
     })
 }
 

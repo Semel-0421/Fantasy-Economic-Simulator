@@ -57,8 +57,25 @@ pub(super) fn screen_order(
     order: &DetailedOrder,
     aggregate: bool,
 ) -> Result<(i32, i32), SimError> {
-    let signing = preflight(ctx, order, aggregate, order.shipper, false)?;
+    let signing = preflight(ctx, order, aggregate, order.shipper, false, true)?;
     Ok((signing.deadline, signing.currency))
+}
+
+/// Check a draft opening facility leg before its output exists. Signing always checks title.
+pub(super) fn screen_opening_facility_order(
+    ctx: &SimContext,
+    order: &DetailedOrder,
+    aggregate: bool,
+) -> Option<(i32, i32)> {
+    if ctx.turn() != 0
+        || !matches!(order.shipper, Account::Facility(_))
+        || order.intake != CarriageIntake::MarketShelf
+        || super::quote::facility_market_node(order.source_holder).is_none()
+    {
+        return None;
+    }
+    let signing = preflight(ctx, order, aggregate, order.shipper, false, false).ok()?;
+    Some((signing.deadline, signing.currency))
 }
 
 pub(crate) fn screen_agency_leg(
@@ -140,7 +157,7 @@ fn preflight_agency_leg(
     {
         return Err(invalid("invalid agency carrier or intake"));
     }
-    let signing = preflight(ctx, order, aggregate, owner, own_vehicle)?;
+    let signing = preflight(ctx, order, aggregate, owner, own_vehicle, true)?;
     let load = CarriageLoad {
         shipper: order.shipper,
         source_holder: order.source_holder,
@@ -168,7 +185,7 @@ pub(super) fn sign(
 ) -> Result<i32, SimError> {
     let owner = order.shipper;
     validate_market_fill(&order, owner, market_fill)?;
-    let signing = preflight(ctx, &order, aggregate, owner, false)?;
+    let signing = preflight(ctx, &order, aggregate, owner, false, true)?;
     Ok(stage(
         ctx,
         order,
@@ -342,6 +359,7 @@ fn preflight(
     aggregate: bool,
     owner: Account,
     own_vehicle: bool,
+    require_title: bool,
 ) -> Result<Signing, SimError> {
     let world = &ctx.world;
     validate_new_order(world, order, owner)?;
@@ -366,7 +384,8 @@ fn preflight(
     let cargo = world.get::<CargoTable>();
     if order.source_holder == merchant_holder(order.row)
         || holder_node(world, order.source_holder) != Some(source)
-        || cargo.available_title(order.source_holder, order.good, owner) < order.units
+        || require_title
+            && cargo.available_title(order.source_holder, order.good, owner) < order.units
     {
         return Err(invalid(
             "shipper does not have the available stock at the source",

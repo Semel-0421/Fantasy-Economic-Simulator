@@ -2,13 +2,14 @@
 use super::{FacilityTable, MODE_AUTOMATED};
 use crate::agents::cargo::{CargoLot, CargoTable};
 use crate::agents::intermediation::agency::FacilityRetailQuotes;
+use crate::agents::intermediation::carriage::utilisation::record_compared_load;
 use crate::agents::intermediation::carriage::{dispatch_facility_direct, facility_market_holder};
 use crate::agents::intermediation::hiring::lifecycle::{
     facility_hire_window_is_open, queue_facility_opening_hire,
 };
 use crate::agents::intermediation::{DatedHireLoad, HireRequest};
 use crate::agents::production::lines::build_lines;
-use crate::agents::AgentTable;
+use crate::agents::{AgentTable, ContractTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::markets::LotFill;
 use crate::economy::settlement::accept_facility_wholesale;
@@ -18,7 +19,10 @@ use crate::stats::Account;
 use crate::{SimContext, SimError};
 use std::collections::BTreeSet;
 
+mod opening;
 mod quotes;
+
+pub(crate) use opening::plan_opening;
 
 pub(crate) struct FacilityRemoteSale;
 
@@ -32,11 +36,19 @@ impl System for FacilityRemoteSale {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let planned = if (0..WEEKS_PER_QUARTER).contains(&ctx.turn()) {
+            sell_planned_loads(ctx)?
+        } else {
+            BTreeSet::new()
+        };
         if !quarter_opening(ctx) {
             return Ok(());
         }
         let mut retail = FacilityRetailQuotes::default();
         for lot in stock(ctx) {
+            if planned.contains(&(lot.facility, lot.good)) {
+                continue;
+            }
             if lot.sell(ctx, &retail)? {
                 retail = FacilityRetailQuotes::default();
             }
@@ -45,12 +57,84 @@ impl System for FacilityRemoteSale {
     }
 }
 
+/// A never-signed first-quarter workload, keyed by facility and grade across save/reload.
+pub(crate) fn planned_load_id(ctx: &SimContext, facility: i32, good: i32) -> Option<i32> {
+    let goods = i32::try_from(ctx.services.database.good_count()).ok()?;
+    if facility < 0 || !(0..goods).contains(&good) {
+        return None;
+    }
+    facility
+        .checked_mul(goods)?
+        .checked_add(good)?
+        .checked_add(2)?
+        .checked_neg()
+}
+
+fn planned_workload(ctx: &SimContext, id: i32) -> Option<(i32, i32)> {
+    let slot = id.checked_neg()?.checked_sub(2)?;
+    let goods = i32::try_from(ctx.services.database.good_count()).ok()?;
+    (slot >= 0 && goods > 0).then(|| (slot / goods, slot % goods))
+}
+
+/// Depart at most once per opening assignment, from its actual surviving shelf title.
+fn sell_planned_loads(ctx: &mut SimContext) -> Result<BTreeSet<(i32, i32)>, SimError> {
+    let Some(table) = ctx.world.try_get::<ContractTable>() else {
+        return Ok(BTreeSet::new());
+    };
+    let assignments: Vec<_> = table
+        .intermediation
+        .loads
+        .iter()
+        .filter_map(|(&row, assignment)| {
+            let workload = planned_workload(ctx, assignment.load)?;
+            Some((row, assignment.employer, workload))
+        })
+        .collect();
+    if assignments.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let planned = assignments
+        .iter()
+        .map(|&(_, _, workload)| workload)
+        .collect();
+    let mut retail = FacilityRetailQuotes::default();
+    let lots = stock(ctx);
+    for (row, employer, (facility, good)) in assignments {
+        for &lot in &lots {
+            if lot.facility != facility || lot.good != good || lot.group != employer {
+                continue;
+            }
+            let choice = lot.with_staged(ctx, lot.fill, |ctx| {
+                quotes::opening_direct(ctx, lot, row, &retail)
+            });
+            if lot.sell_choice(ctx, choice)? {
+                ctx.world
+                    .get_mut::<ContractTable>()
+                    .intermediation
+                    .loads
+                    .remove(&row);
+                retail = FacilityRetailQuotes::default();
+                break;
+            }
+        }
+    }
+    Ok(planned)
+}
+
 /// The work considered for employment is transient. Market orders can still
 /// consume every unit before the Finance phase evaluates the remaining stock.
 pub(crate) fn queue_facility_hires(ctx: &mut SimContext) -> Result<(), SimError> {
     if !quarter_opening(ctx)
         || ctx.world.try_get::<FacilityTable>().is_none()
         || !facility_hire_window_is_open(ctx)
+    {
+        return Ok(());
+    }
+    if ctx.turn() == 0
+        && ctx
+            .world
+            .try_get::<ContractTable>()
+            .is_some_and(|contracts| !contracts.intermediation.opening_utilisation.is_empty())
     {
         return Ok(());
     }
@@ -63,7 +147,16 @@ pub(crate) fn queue_facility_hires(ctx: &mut SimContext) -> Result<(), SimError>
         let candidate = lot.with_staged(ctx, lot.fill, |ctx| {
             quotes::plan_direct(ctx, lot, &assigned, &retail)
         });
-        let Some((row, hire)) = candidate else {
+        let Some(candidate) = candidate else {
+            continue;
+        };
+        if ctx.turn() > 0 {
+            if let Some(weeks) = candidate.travel_weeks {
+                let home = ctx.world.get::<FacilityTable>().node[lot.facility as usize];
+                record_compared_load(ctx, home, weeks);
+            }
+        }
+        let Some((row, hire)) = candidate.hire else {
             continue;
         };
         assigned.insert(row);
@@ -105,6 +198,14 @@ struct FacilityLot {
 impl FacilityLot {
     fn sell(self, ctx: &mut SimContext, retail: &FacilityRetailQuotes) -> Result<bool, SimError> {
         let choice = self.with_staged(ctx, self.fill, |ctx| quotes::best_sale(ctx, self, retail));
+        self.sell_choice(ctx, choice)
+    }
+
+    fn sell_choice(
+        self,
+        ctx: &mut SimContext,
+        choice: Option<quotes::Choice>,
+    ) -> Result<bool, SimError> {
         let Some(choice) = choice else {
             return Ok(false);
         };

@@ -3,6 +3,7 @@
 //! `MerchantFlowJob` moves goods along the routes. With `lod.mode = 1` every node is detailed and
 //! nothing happens here.
 use super::flow_job::{FlowJob, OwnedFlow};
+use super::job::may_buy_for_own_trade;
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
@@ -209,6 +210,12 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         &|buyer, group| {
             tax_books::company_period(&ctx.world, buyer, ctx.turn())
                 .is_some_and(|period| period.taxpayer == Account::Group(group))
+        },
+        &|row| {
+            may_buy_for_own_trade(
+                ctx.world.get::<AgentTable>().group[row],
+                &ctx.world.get::<GroupTable>().kind,
+            )
         },
         OwnedFlow {
             cutoff: lots.arrival_cutoff(),

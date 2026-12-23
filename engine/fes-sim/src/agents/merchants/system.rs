@@ -450,8 +450,10 @@ fn groups_of<'a>(
 ) -> JobGroups<'a> {
     let agents = ctx.world.get::<AgentTable>();
     let facilities = ctx.world.get::<crate::agents::FacilityTable>();
+    let groups = ctx.world.get::<GroupTable>();
     JobGroups {
-        group_nodes: &ctx.world.get::<GroupTable>().node,
+        group_nodes: &groups.node,
+        group_kinds: &groups.kind,
         facility_nodes: &facilities.node,
         facility_levels: &facilities.level,
         home: &agents.home,

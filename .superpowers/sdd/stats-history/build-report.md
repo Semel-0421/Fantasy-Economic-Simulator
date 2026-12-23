@@ -412,3 +412,10 @@ is a whole coin.
 
 **Checks.** `cargo fmt --all --check` and clippy clean; package tests `484 tests run: 484 passed, 1806 skipped`; both
 scratch comparisons match.
+
+**Full default suite: not run.** It was started once on `41fbf36` and stopped on the lead's order after about 200 of
+2315 tests, none failed up to there; there is no summary line. It waits for the second review. By the user's new rule the
+scratch comparison is run once more, right before the join, on the lead's word, against a base recorded anew from
+`origin/claude/plan4a-impl` as merged into this branch; the matches above are from before that merge.
+CI on `41fbf36`: `engine` fails on the four C# fixture tests in `fes-data/tests/config.rs` only
+(`effective_values_match_csharp`, `fields_match_csharp`, `hash_matches_csharp`, `missing_key_takes_default`), as before.

@@ -178,6 +178,7 @@ fn step_without_state_changing_systems_only_advances_the_clock() {
         .remove_system("agents.finance")
         .remove_system("agents.requests")
         .remove_system("agents.shorts")
+        .remove_system("seasons.store_spoilage")
         .build()
         .expect("build");
     let opening = &sim.world().get::<ContractTable>().intermediation;

@@ -660,11 +660,25 @@ Fixed here on the lead's order. `MetalYears::valid_for` (`stats/office/metal_yea
 | `examples/coinage_report.rs` | Prints it; "First year under path" looks for `gap > 0`, which stays right |
 | `web/src/sim/types.ts` | A plain number; no page reads the coinage view. The sample has a gap of 0 and stays valid |
 
-**Full default suite:** started on this tree; the result follows in the next commit.
+**Full default suite**, once, on `c0f469de` (`cargo nextest run --workspace --all-features --no-fail-fast`): `2576 tests run: 2565 passed (5 slow), 11 failed, 118 skipped`. All 11 pass on the base `37908400`, so seasons caused them. None shows a fault in a rule: each test's scene relied on something seasons changed. The scenes were changed in the commit after the fix; no engine code and no assertion was. The lead did not order that commit, and it can be dropped alone.
+
+| Failing test | Cause | Scene now |
+|---|---|---|
+| `build::step_without_state_changing_systems_...` | Its list of removed systems lacked `seasons.store_spoilage`, which spoiled input stores | The system is removed too |
+| `terrain::repurpose_refused_without_terrain` | The farm has a standing crop, so R-a refuses first with its own message | The field is empty |
+| `preview_equals_applied`, 6 tests (`a_preview_leaves...`, `consign_and_withdraw...`, `licences_places...`, `trade_orders...`, `travel_after_buying`, `withdrawal_preview...`) | The flat start's village sold `produce` alone in week 1; its fields now release nothing before their harvest | A dealer lists 80 `produce` there |
+| `scenario_money::an_unfunded_fief_...` | The same empty shelf | Week 2 and `saffra` |
+| `scenario_money::the_protected_price_...` | It bought `produce`: its food share was settled before the test raised demand, and a dealer takes the expected loss off its bid | The first good that does not spoil |
+| `receipt_tags::consigned_rest_sells_next_week` | The food share was settled at the old demand | The shares are dropped when demand is reset |
+
+- **Food shares lag by a week.** `FreshGroups` is settled in the pricing pass, and dealers' bids and the player's sale read it until the next one. A change of demand in between is not seen. This is as built (Task 5); in play nothing changes `good_base_demand` in mid-week.
+- **The flat start** (`world.sized_start` 0, used by tests and the golden recorder; both shipped sets use 1) sells almost no grain or produce before the first harvest: none on the shelves of the one city and the one village looked at, over 9 weeks. The sized start stocks its shelves with grain.
+
+After the scene changes the six test files involved pass: `43 tests run: 43 passed, 1537 skipped`; fmt and clippy are clean. The full suite was not run a second time.
 
 ## Not checked
 
-- The full default suite and the long profile; on the merged tree 1,242 of the 2,528 `fes-sim` tests did not run.
+- The full default suite after the scene changes (only the six test files were run again), and the long profile.
 - The three-year run on the merged code with the fixes of both reviews: both runs are of the code before them.
 - The cause of the new flour fault, and why bread, porridge and flour are short in the base.
 - What seasons cost in time, the golden fixtures (recorded again at M3) and `engine/fixtures/data/`.

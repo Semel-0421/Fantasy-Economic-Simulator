@@ -10,7 +10,7 @@ use fes_core::Fx;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::defense::DefenseSystem;
-use fes_sim::agents::labor_market::LaborMarketSystem;
+use fes_sim::agents::labor_market::levy_surplus;
 use fes_sim::agents::merchants::capital_start;
 use fes_sim::agents::roads::{RoadLost, RoadSystem};
 use fes_sim::agents::{AgentTable, BankState, LaborState, PurseState};
@@ -108,9 +108,7 @@ fn wage(employment_permille: i64) -> i64 {
     world.get_mut::<AgentTable>().cash[a] = start + 1_000_000;
     world.get_mut::<HouseholdCash>().cash[node] -= 1_000_000;
     world.get_mut::<LaborState>().employment[purse] = Fx::from_permille(employment_permille).raw();
-    LaborMarketSystem::default()
-        .execute(sim.context_mut())
-        .expect("labor");
+    levy_surplus(sim.context_mut());
     start + 1_000_000 - sim.world().get::<AgentTable>().cash[a]
 }
 

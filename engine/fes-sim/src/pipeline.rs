@@ -328,6 +328,12 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         }
         budget.put_back(&mut ctx.world);
         tax?;
+    }
+    ctx.timed(
+        "finish:surplus_levy",
+        crate::agents::labor_market::levy_surplus,
+    );
+    if contracts && ctx.services.try_get::<NodeTable>().is_some() {
         let close = crate::agents::intermediation::partnership::week::close_merchant_week;
         ctx.timed("finish:merchant_week", close)?;
     }

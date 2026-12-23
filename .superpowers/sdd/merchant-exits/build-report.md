@@ -306,6 +306,15 @@ Readers of Step 4, none changed:
 - **Non-negativity:** each passed part is at most what is open; a share of the limit is at most the debt; S and S0 of a successor are 0; a claim enters an estate only above 0.
 - **Load rules:** none new. States of examples 8, 15 (row and estate), 16, the taken-over debt, the F15 claim and the spin-off write-off are saved and loaded; a retained company closes the same after a load.
 
+### Task 16: The levy
+
+- **Built:** `labor_market::levy_surplus` in place of `LaborMarketSystem::pay_wages`: it lists what each row owes, pays it as before (nations pooled), and lowers K of a member by what left it (`Purpose::Levy`). `finish_turn` calls it between the operating arrears and `close_merchant_week`, also without contracts.
+- **Tests:** failing first was a compile failure. The plan's 5, plus `the_companys_capital_is_not_levied`. Neighbours 197/197; integration (levy, labor, conservation, fiscal, replay, save/load, pipeline) 163/163 after the levy's place no longer tied `close_merchant_week` to a world with no nodes. clippy 0.
+- **Repaired:** `systems_finance_a::rich_merchant_pays_wages_scaled_by_employment` calls the levy itself instead of the labor system; its figures are unchanged. For that the function is `pub`, not `pub(crate)`.
+- **Departure:** `book_move` and not `move_coins`: the pooled payment posts the coins, so only the book follows.
+- **Non-negativity:** the levy is at most min(K*, coins) and K* is at most K.
+- **Load rules:** none new.
+
 ## Balancing list
 
 None yet.

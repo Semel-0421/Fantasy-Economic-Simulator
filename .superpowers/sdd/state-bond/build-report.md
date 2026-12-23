@@ -215,3 +215,73 @@ Departures:
 `claude/plan4a-impl` (`895c8a7`) was merged after Task 8, without a conflict (`65ad62e`). Gate on the merged tree: `Summary [ 207.433s] 967 tests run: 967 passed, 1281 skipped`; clippy and fmt clean. The package report is `.superpowers/sdd/plan4c/task-C1b-report.md`. Step 3 is the Planner's.
 
 No point is open: both stopped points were decided by the lead.
+
+## Final review 1
+
+Review: `.superpowers/sdd/state-bond/final-review-1.md`. Fixes: `224604c`. Every finding was checked in the code first; all eight were right and all are taken. The new tests were run on the old code first: 11 failed there (one of them, the year-0 test, only because its set-up did not yet reach every counter; see 7).
+
+| # | Decision | What changed | Tests |
+|---|---|---|---|
+| 1 | taken | `fiscal_math::pledge_again` carries the unpaid pledge with its exact remainder; a pledge of 0 is guarded | `fiscal_state::short_weeks_lose_no_part_of_the_pledge` (300 and 600; seven short weeks, then the sum pledged equals the sum owed; checked every week to the permille) |
+| 2 | taken | `mid = high - (high - low) / 2`; saturating sums in `StateSchedule::with` | `fiscal_math::largest_face_searches_the_whole_range`, `fiscal_state::a_cap_past_the_range_of_coins_does_not_overflow` (the review's `expected`, and `i64::MAX` sold onto a held row) |
+| 3 | taken | `fiscal::validate` refuses a negative face or interest on every row | `fiscal_state::a_save_with_a_negative_bond_row_is_refused` (the three refusals; for the state row the arrears show 0, as in the review) |
+| 4 | taken, preferred fix | `agents.debt_service` is in `SimPhase::Commands`, order `i32::MIN` | `bank_commands::a_loan_cannot_take_the_weeks_debt_service` (a), `fiscal_service::a_bond_bought_in_a_week_without_coins_for_service_is_refused` (b) |
+| 5 | taken | `subscription` clamps by the buyer's remaining offer | `fiscal_state::a_buyer_short_of_coins_leaves_no_one_above_their_offer` (the review's input; the split equals the rows `raise` writes) |
+| 6 | taken | `pledge_week` without debt clears `pending` and `remainder`, returns the fund and stops | `fiscal_state::a_refund_before_the_first_bond_is_not_held_against_it` |
+| 7 | all three taken | tests only | `fiscal_views::the_first_years_figures_count_from_week_zero`; `the_fiscal_view_round_trips` steps to 52 and asserts `tax_cover.is_some()`; `no_undecided_kind_reaches_a_wallet` runs on `free_data_dir()` |
+| 8 | both taken | (a) new `credit_system::desk_room`: `state_room` for the desk's split, at most what the buyers offer, 0 when nothing is offered; (b) `try_get::<BondTable>()` in `StateSchedule::new` | `fiscal_state::the_desks_room_ends_at_what_is_offered`, `fiscal_state::a_world_without_bonds_has_no_service` |
+
+Notes:
+
+- **4, why the phase could move.** The step reads the fund, the wallet, the bond rows, the coin path, the credibility figures behind the spread and fixed config. No system of `Commands`, `Lod` or `Environment` writes any of them before it: LOD is not read, the clock's week is not read, and tax receipts and the pledge are written at the week's close (`finish:fiscal_week`), so the step uses last week's in either phase. The week's opening (`begin_turn`) still runs before it, as before. The one effect on the order: a bond the player buys is served for the first time in the next week, no longer in the week of the purchase. The recorded `fixtures/build/systems.json` will show the phase `Commands` at M3. The plan's Task 0 and its A5 row still say `Environment`; the plan was not edited.
+- **6, the design.** It does not say that a refund before a first bond counts against a later pledge. A4 only sets the pledge on tax received while the fund is short of the service due, and the plan's edge case 3 speaks of a refund week of a nation that pledges. Both still hold: `a_refund_week_pledges_nothing` is unchanged.
+- **7.** The review's mutation (counters also cleared at turn 12) passes every older test and fails the new one. All six counters and `weeks_behind` are above 0 for some nation before turn 12 in that test.
+- **8a, callers.** Only `sell_state_bonds` changes (it calls `desk_room`). `BuyBond` and `publish` keep `state_room`: the first is bounded by the amount asked, the second shows the room of one new holder. A later caller that sells through the desk should use `desk_room`.
+- Not touched: the rounding of `take_for_security_above` and `share`. Nothing was refused.
+
+Checks: `fmt` and `clippy` clean. Package gate (without `replay`, as before): `Summary [ 202.598s] 978 tests run: 978 passed, 1281 skipped`. `claude/plan4a-impl` had moved by one documentation commit and was merged without a conflict (`d8c8d7d`); no file under `engine/` changed.
+
+Full default suite, once, on the merged tree (`cargo nextest run --workspace --all-features --no-fail-fast`; the long gate, benches and 10- and 30-year runs were not run):
+
+`Summary [ 425.523s] 2147 tests run: 2145 passed (4 slow), 2 failed, 112 skipped`
+
+### The two failures: both come from this package
+
+Both are in `agents/facilities/remote_sale_tests.rs`, neither is in the plan's table, and neither was in the package gate. Neither is about coins. They are left red for the lead's decision (stop rule on tests of another package).
+
+1. `quarterly_facility_sales_registered` compares the systems with the committed `fixtures/build/systems.json`: 49 systems against 48. The 49th is `agents.debt_service`, added in Task 5b (`578599b`); the report of Task 9 named the fixture as one that will differ, but not this test. It stays red until the fixture is recorded again at M3, or until the default profile leaves it out as it does the other tests against stale fixtures. Re-recording is forbidden here, so nothing was changed.
+2. `facility_hire_is_replayed_before_commands_in_both_modes` expects `core.commands` to be the first system after the opening. Since finding 4 that is `agents.debt_service`. What the test is about, a hire replayed before the commands, still holds. The repair below was tried and the test passed with it; the file was then restored.
+
+```diff
+diff --git a/engine/fes-sim/src/agents/facilities/remote_sale_tests.rs b/engine/fes-sim/src/agents/facilities/remote_sale_tests.rs
+index c1b05e3..855d256 100644
+--- a/engine/fes-sim/src/agents/facilities/remote_sale_tests.rs
++++ b/engine/fes-sim/src/agents/facilities/remote_sale_tests.rs
+@@ -982,13 +982,20 @@ fn facility_hire_is_replayed_before_commands_in_both_modes() {
+             .sections
+             .iter()
+             .any(|section| section.key == "agents.contracts"));
+-        assert_eq!(step.records[1].label, "system:core.commands");
++        assert_eq!(step.records[1].label, "system:agents.debt_service");
++        assert_eq!(step.records[2].label, "system:core.commands");
+ 
+-        step.records.truncate(2);
+-        let report = replay_turn(&step, &db, &map, &["core.commands"]).unwrap();
++        step.records.truncate(3);
++        let systems = ["agents.debt_service", "core.commands"];
++        let report = replay_turn(&step, &db, &map, &systems).unwrap();
+         assert_eq!(
+             report.steps,
+-            ["opening", "system:core.commands"].map(|label| StepResult::Equal {
++            [
++                "opening",
++                "system:agents.debt_service",
++                "system:core.commands"
++            ]
++            .map(|label| StepResult::Equal {
+                 label: label.into(),
+             })
+         );
+```
+
+The five tests listed as known failures in `Docs/superpowers/testing.md` pass in this run.

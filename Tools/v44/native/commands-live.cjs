@@ -131,6 +131,8 @@ class Trial {
     await desk.click('#city')
     await desk.click('#market')
     if(side==='sell') await desk.click('#sellMode')
+    // Sold-out goods are listed only with the stock filter off.
+    if(await page.locator('#inStock').count()) await page.uncheck('#inStock')
     while(!await page.locator('#item'+good).count()) await desk.click('#next')
     await desk.click('#item'+good)
     await page.fill('#qty',String(qty))

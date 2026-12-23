@@ -213,6 +213,8 @@ class Chapter {
     await desk.click('#market')
     await desk.click('#'+side+'Mode')
     const {good} = (await desk.view()).goods.find(g=>g.name===name)
+    // Sold-out goods are listed only with the stock filter off.
+    if(await page.locator('#inStock').count()) await page.uncheck('#inStock')
     while(!await page.locator('#item'+good).count()){
       if(await page.locator('#next:disabled').count()) return null
       await desk.click('#next')

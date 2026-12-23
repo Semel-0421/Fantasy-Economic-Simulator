@@ -13,7 +13,7 @@
 #desk #notice {max-width:900px;overflow-wrap:anywhere}
 #desk h2 {font:bold 32px pixel;margin:0 0 16px}
 #desk h3 {font:26px pixel;margin:10px 0;color:#135950}
-#desk .listings {display:grid;grid-template-rows:auto auto 1fr auto}
+#desk .listings {display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto}
 #desk .columns {
   display:grid;
   grid-template-columns:2fr repeat(3,1fr);
@@ -49,6 +49,7 @@
 #desk #stage[data-view=city] {background:linear-gradient(90deg,#170c1c66,transparent),url(art/town.png) center/cover}
 #desk .cityPanel,#desk #routeBook {position:absolute;inset:38px auto 38px 38px;width:485px;height:auto;color:#452435}
 #desk .cityPanel .btn {width:100%}
+#desk .cityPanel .pagination {white-space:nowrap}
 #desk .cityPanel hr {margin:16px 0}
 #desk .businessList {margin-bottom:14px}
 #desk .businessList div,#desk .legs p {display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #c78955;min-height:52px;margin:0}
@@ -68,8 +69,8 @@
 #chart .village img {width:58px;height:58px}
 #chart .site span {position:relative;font:18px pixel;white-space:nowrap;padding:5px 8px;background:#433039ed;box-shadow:0 3px #291e24}
 #chart .city span {background:#0d4f52;font-size:21px}
-#chart .site:is(:focus-visible,:hover,[aria-pressed=true]) {background:url(assets/map/overlays/selection.png) center/contain no-repeat;z-index:2;outline:0}
-#chart .site:is(:focus-visible,:hover,[aria-pressed=true]) span {background:#ffdd77;color:#351b23}
+#chart .site:is(:focus-visible,:enabled:hover,[aria-pressed=true]) {background:url(assets/map/overlays/selection.png) center/contain no-repeat;z-index:2;outline:0}
+#chart .site:is(:focus-visible,:enabled:hover,[aria-pressed=true]) span {background:#ffdd77;color:#351b23}
 #chart .here:before {content:"";position:absolute;top:-32px;width:42px;height:42px;background:url(assets/map/markers/player.png) center/contain no-repeat;z-index:1}
 #chart .here span {background:#962e32}
 #desk #routeBook {width:410px;z-index:4}
@@ -84,7 +85,20 @@
 #desk footer small {margin-left:auto;white-space:nowrap}
 #desk #notice {font-size:20px}
 #desk #stage[data-view=map] + footer #notice {font-size:18px}
-#desk #stage .listings .goodsList button {height:72px}
+#desk .listTools {display:flex;align-items:center;gap:18px;font-size:22px}
+#desk #listSearch {flex:1;min-width:0;height:44px;background:#fff1ca;border:2px solid #996436;color:#422334;font:22px pixel;padding:0 12px;user-select:text}
+#desk .listTools label {display:flex;align-items:center;gap:8px;white-space:nowrap}
+#desk #inStock {width:26px;height:26px;margin:0;accent-color:#155950}
+#desk .listings [role=columnheader] button {background:none;padding:0;color:inherit;font:inherit}
+#desk .listings [role=columnheader] button:hover,#desk .listings [aria-sort$=ending] button {color:#175953;text-decoration:underline;text-underline-offset:5px}
+#desk .listings [aria-sort=ascending] button::after {content:"▲" / "";display:inline-block;margin-left:6px;font-size:.7em}
+#desk .listings [aria-sort=descending] button::after {content:"▼" / "";display:inline-block;margin-left:6px;font-size:.7em}
+/* As many equal rows as the list asks for, whatever the window height. */
+#desk .listings .goodsList {display:grid;grid-template-rows:repeat(var(--rows),minmax(0,1fr));gap:6px;min-height:0;padding-bottom:10px}
+#desk #stage .listings .goodsList button {height:auto;min-height:0;margin:0;padding-block:0;align-items:center;line-height:1}
+#desk #stage[data-view=board] .goodsList button {line-height:1.15}
+#desk #stage[data-view=market] .goodsList span:first-child {display:flex;align-items:center}
+#desk .listings .goodsMark {width:30px;height:30px}
 #chart .continents {position:absolute;top:26px;left:180px;right:188px;display:flex;justify-content:space-between;pointer-events:none}
 #chart .continents b {background:#27374ae8;color:#ffebad;border:2px solid #ebc47b;padding:7px 24px;letter-spacing:3px;box-shadow:0 4px #34212d77}
 #desk .legs p {font-size:19px}
@@ -95,7 +109,6 @@
 }
 #desk header {gap:15px}
 #desk header span {margin-right:8px}
-#desk #stage[data-view=board] .goodsList button {height:86px;line-height:1.2;align-items:center;padding-block:4px}
 #desk .goodsList small {display:block;font-size:19px}
 #desk #routeBook .legs {height:244px}
 #desk .tripOptions {display:flex;justify-content:space-around;margin:12px 0 18px}

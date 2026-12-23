@@ -104,6 +104,12 @@
   const trips=createJourney({stage,atlas,button,icon,label,number,byId})
   const firm=createCompany({stage,button,label,number,byId,safe,trips,isMine:atlas.isMine})
   const counter=createCounter({stage,button,byId,safe,number,label,atlas})
+  const soldOut=r=>side==='buy' && Number(r.stock)===0
+  const market=createListing({button,key:'good',rowId:'item',pageIds:['prev','next'],hint:'상품 이름 검색',text:label,
+    inStock:r=>!soldOut(r),empty:()=>side==='sell'?'수레에 보유한 상품이 없습니다.':'거래할 상품이 없습니다.',
+    columns:[['상품',r=>label(r).split(' · ')[0]],['시장가',r=>r.price],['재고',r=>r.stock],['보유량',r=>r.holding]],
+    row:(r,on)=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${on}" class="columns${soldOut(r)?' noTarget':''}">
+      <span>${goodsIcon(r)}${label(r)}</span><span>${number(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
   const story=createStory({stage,button,byId,safe,number,label,trips})
   const extras=createPreferences({stage,button,byId})
@@ -112,7 +118,7 @@
   let screen='map', side='buy', returnTo='market'
   const direction=row=>row.side==='sell'?'매도':'매입'
   const unit=row=>row.price==null?row.fills.map(f=>number(f.qty)+'개 × '+number(f.price)).join(' · '):number(row.price)
-  let view, selected, quote, page=0, busy=false, hasSlot=false
+  let view, selected, quote, quiet=Promise.resolve(), busy=false, hasSlot=false
   async function title(){
   screen='start'
   view=null
@@ -128,6 +134,7 @@
     <button id="settings">환경 설정<small>화면 · 소리 · 조작</small></button>
     <small id="notice" role="status">저장 기록 확인 중…</small></section><button class="btn" id="guide">F3 · 상단 길잡이</button></div>`
   enterTitle()
+  await quiet
   try {
     hasSlot = await port.rpc('readSlot')
     byId('load').disabled = !hasSlot
@@ -163,6 +170,7 @@
     busy=true
     root.inert=true
     try {
+      await quiet
       const r=await port.rpc('receipt',{receipt:id})
       if(!r || r.id!==id || r.good!==row.good || r.side!==row.side || r.week!==row.week){
         notice('이 영수증을 확인할 수 없습니다. 거래 장부의 기록은 유지됩니다.')
@@ -195,12 +203,10 @@
     }
   }
 
-  async function showBoard(good,focus){
-    const panel=byId('tradeBoard')
-    busy=true
-    root.inert=true
+  async function fillBoard(good){
+    const panel=byId('tradeBoard'),preview=byId('preview')
     try {
-      byId('preview').disabled=true
+      preview.disabled=true
       const board=await port.rpc('tradeBoard',byId('useDeposit')?.checked?{good,payFromDeposit:true}:{good})
       const reasons={
         cart_full:'수레가 가득 찼습니다.',no_funds:'보유금이 부족합니다.',no_licence:'거래 면허가 필요합니다.',
@@ -214,10 +220,19 @@
       panel.innerHTML=side==='buy'?`<div><b>매입 한도 ${number(board.buyMax)}개</b></div>`:
         `<b>매도 가능 ${number(board.saleable)}개</b><div>현지 매입 수요 · ${bids.join(' / ')||'없음'}</div>`
       if(!limit) panel.append(reasons[code]||'현재 거래할 수 없습니다.')
-      byId('preview').disabled=!limit
-      if(side==='sell' && limit && focus.id==='sellMode') notice('실제 매도 단가는 미리보기에서 확인하세요.')
+      preview.disabled=!limit
+      return limit
     } catch(error){
       panel.textContent=error.message||'시세를 확인하지 못했습니다.'
+    }
+  }
+  async function showBoard(good,focus){
+    busy=true
+    root.inert=true
+    try {
+      await quiet
+      const limit=await fillBoard(good)
+      if(side==='sell' && limit && focus.id==='sellMode') notice('실제 매도 단가는 미리보기에서 확인하세요.')
     } finally {
       busy=false
       root.inert=false
@@ -228,22 +243,18 @@
 
   function render(message='',focus){
     document.body.dataset.scene = stage.dataset.view = screen
-    const market=screen==='market'
+    const trading=screen==='market'
     const moving=view.journey.active
     const trades=view.ledger.filter(r=>!r.action)
     const history=view.ledger.filter(r=>r.action || r.closedLot!=null)
-    const goods=side==='sell'?view.goods.filter(g=>g.holding>0):view.goods
-    page=Math.max(0,Math.min(page,Math.ceil(goods.length/5)-1))
-    const rows=goods.slice(page*5,page*5+5)
-    selected=rows.find(item=>item.good===selected?.good) ?? rows[0]
     head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
       <span>${icon('calendar')}${view.story?'세계 ':''}${number(view.week)}주차</span>
       <span>${icon('coin')}현금 ${number(view.balance)} 코인</span>
-      ${market?button('view','새로고침'):''}
+      ${trading?button('view','새로고침'):''}
       ${button('services','업무·금융')}${button('company','상회',moving)}${button('board',view.board.lot?'진행 계약':'납품 의뢰')}${button('nextWeek','한 주 진행')}${button('save',icon('save')+'저장')}`
     const nav=screen==='story'?'':screen==='map'
       ? button('city',moving?'이동 중':'현재지 들어가기',moving)+button('smaller','축소')+button('larger','확대')+button('locate','현 위치')
-      : button('map',icon('compass')+'월드맵')+(market?button('city','마을·도시'):'')
+      : button('map',icon('compass')+'월드맵')+(trading?button('city','마을·도시'):'')
     foot.innerHTML = `${nav}${screen==='ledger'?button('back','돌아가기'):button('ledger',icon('ledger')+'거래 장부')}
       ${button('insights','자료실')}${button('ask','상담')}${button('settings','설정')}<span id="notice" role="status"></span>${screen==='story'?'':button('home','처음으로')}`
     notice(message || (screen==='map'?view.large?'업무·금융에서 국제은행 환전 · 항구 선박 매매':'교역로 약도 · 목적지 선택으로 항로 확인':''))
@@ -272,24 +283,36 @@
       return
     }
     const latest = trades.at(-1)
-    const soldOut=r=>side==='buy' && Number(r.stock)===0
-    stage.innerHTML = `<section class="paper listings"><div class="marketTabs"><h2>${icon('market')} 시장 시세 · 코인</h2>
-      <button id="buyMode" aria-pressed="${side==='buy'}">매입</button>
-      <button id="sellMode" aria-pressed="${side==='sell'}">매도 · 보유품</button></div>
-      <div class="columns"><span>상품</span><span>시장가</span><span>재고</span><span>보유량</span></div>
-      <div class="goodsList">${rows.length?rows.map(r=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${r===selected}" ${soldOut(r)?'class="columns noTarget"':'class="columns"'}>
-      <span>${goodsIcon(r)}${label(r)}</span><span>${number(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`).join(''):'<p>수레에 보유한 상품이 없습니다.</p>'}</div>
-      <div class="pagination">${button('prev','이전',!page)} ${page+1} / ${Math.max(1,Math.ceil(goods.length/5))}
-      ${button('next','다음',page*5+5>=goods.length)}</div></section>
-      <section class="paper orderDesk"><h2>${icon('cart')} ${side==='sell'?'매도':'매입'} 주문</h2>
+    const orderDesk=()=>`<h2>${icon('cart')} ${side==='sell'?'매도':'매입'} 주문</h2>
       ${selected?`<h3>${label(selected)}</h3>
       ${!view.story && side==='buy'?'<label><input id="useDeposit" type="checkbox"> 현금 부족분은 예금으로 결제</label>':''}
       ${view.story?'':'<div id="tradeBoard" role="status">거래 조건 확인 중…</div>'}<form><label for="qty">수량</label>
       <input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="10">
       ${button('preview','미리보기',!view.story)}</form>`:'거래할 상품이 없습니다.'}
       <hr><h2>${icon('receipt')} 최근 주문</h2>
-      ${latest?receipt(latest):'<p>아직 주문한 상품이 없습니다.</p>'}</section>`
-    if(byId('useDeposit'))byId('useDeposit').onchange=event=>showBoard(selected.good,event.target)
+      ${latest?receipt(latest):'<p>아직 주문한 상품이 없습니다.</p>'}`
+    const goods=market.html(side==='sell'?view.goods.filter(g=>g.holding>0):view.goods,side==='buy')
+    selected=market.chosen()
+    stage.innerHTML = `<section class="paper listings"><div class="marketTabs"><h2>${icon('market')} 시장 시세 · 코인</h2>
+      <button id="buyMode" aria-pressed="${side==='buy'}">매입</button>
+      <button id="sellMode" aria-pressed="${side==='sell'}">매도 · 보유품</button></div>
+      ${goods}</section>
+      <section class="paper orderDesk">${orderDesk()}</section>`
+    const bindDesk=()=>{
+      if(byId('useDeposit'))byId('useDeposit').onchange=event=>showBoard(selected.good,event.target)
+    }
+    bindDesk()
+    // The list picked another good while the player types or sorts: load its terms without taking the focus.
+    market.bind(stage.querySelector('.listings'),()=>{
+      selected=market.chosen()
+      stage.querySelector('.orderDesk').innerHTML=orderDesk()
+      bindDesk()
+      const panel=byId('tradeBoard')
+      if(!panel)return
+      const {good}=selected
+      byId('preview').disabled=true
+      quiet=quiet.then(()=>panel.isConnected?fillBoard(good):null)
+    })
     const target=byId(focus) ?? byId('item'+selected?.good) ?? byId('ledger')
     if(selected && !view.story) return showBoard(selected.good,target)
     target.focus()
@@ -360,6 +383,7 @@
     const loadingView=loadingScreen(op)
     notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':'처리 중…')
     try {
+      await quiet
       if(op==='mapRoutes'){
         const {focus,...options}=args
         const choices=await port.rpc(op,options)
@@ -424,9 +448,8 @@
         if(loading||['travel','wait','advance'].includes(op)){
           screen='map'
           atlas.reset()
-          page=0
           side='buy'
-          selected=null
+          market.reset()
         }
         let arrival=''
         if(op!=='save'){
@@ -574,9 +597,7 @@
     } else if(id==='depart') request('previewTravel')
     else if(id==='board'){
       screen='board'
-      render()
-    } else if(id==='boardPrev'||id==='boardNext'){
-      trips.page(id==='boardNext'?1:-1)
+      trips.reset()
       render()
     } else if(target.hasAttribute('data-request')){
       trips.select(Number(target.dataset.request))
@@ -596,6 +617,7 @@
     } else if(['map','city','market','ledger','back'].includes(id)){
       if(id==='ledger') returnTo=screen
       if(id!=='back') atlas.reset()
+      if(id==='market') market.reset()
       if(id==='map')atlas.resume(view)
       screen=id==='back'?returnTo:id
       render('',id==='back'?'ledger':undefined)
@@ -609,16 +631,12 @@
       render()
     } else if(id==='buyMode'||id==='sellMode'){
       side=id==='sellMode'?'sell':'buy'
-      page=0
-      selected=null
+      market.reset(false)
       render('',id)
     } else if (target.hasAttribute('data-good')) {
-      selected = view.goods.find(r=>r.good===Number(target.dataset.good))
+      market.choose(Number(target.dataset.good))
       render('','qty')
       byId('qty').select()
-    } else if (id==='prev' || id==='next') {
-      page += id==='next'?1:-1
-      render()
     } else if (id==='cancel') cancel()
     else if (id==='save' && (view.story?hasStory:view.large?hasLarge:hasSlot)===null) notice('저장 칸을 확인할 수 없어 저장하지 않았습니다.')
     else if (id==='save' && (view.story?hasStory:view.large?hasLarge:hasSlot)) confirmAction('저장 기록을 덮어쓸까요?','<p>통합판 '+(view.story?'시나리오':view.large?'대형 자유':'일반 자유')+' 기록이 교체됩니다.</p>',button('replace','덮어쓰기'))

@@ -1,5 +1,4 @@
 function createJourney({stage,atlas,button,icon,label,number,byId}){
-  let page=0, chosen=null
   const site=(v,id)=>atlas.place(v.atlas.nodes.find(n=>n.id===id)?.name ?? '위치 미확인')
   const line=(title,value)=>`<dt>${title}</dt><dd>${value}</dd>`
   const grade=['하급','중급','상급','최상급']
@@ -28,22 +27,21 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
       ${deadline(v,r)}
       <p>기한 안에 납품처에서 계약 수량을 모두 갖추면 주간 처리 때 자동 납품을 시도합니다.</p>`
   }
+  let weeks,shown
+  const requests=createListing({button,rowId:'rq',pageIds:['boardPrev','boardNext'],hint:'상품 · 납품처 검색',most:6,
+    text:q=>label(q)+' · '+atlas.place(q.city),empty:()=>'현재 조회할 수 있는 의뢰가 없습니다.',
+    columns:[['상품',q=>label(q).split(' · ')[0]],['잔여량',q=>q.open],['개당 보수',q=>q.reward],['마감',q=>q.deadline]],
+    row:(q,on)=>`<button class="columns" id="rq${q.id}" data-request="${q.id}" aria-pressed="${on}">
+      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${number(q.reward)}</span><span>${q.deadline}주${late(shown,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`})
   function board(v,focus){
     const {lot}=v.board
-    const weeks=earliest(v)
-    const requests=[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks))
-    const last=Math.max(0,Math.ceil(requests.length/5)-1)
-    page=Math.max(0,Math.min(last,page))
-    const rows=requests.slice(page*5,page*5+5)
-    const r=rows.find(x=>x.id===chosen)??rows[0]
-    chosen=r?.id
+    shown=v
+    weeks=earliest(v)
+    const list=requests.html([...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks)))
     const locked=lot || v.journey.active
-    stage.innerHTML=`<section class="paper listings"><h2>${icon('ledger')} 납품 의뢰</h2>
-      <div class="columns"><span>상품</span><span>잔여량</span><span>개당 보수</span><span>마감</span></div>
-      <div class="goodsList">${rows.map(q=>`<button class="columns" id="rq${q.id}" data-request="${q.id}" aria-pressed="${r===q}">
-      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${number(q.reward)}</span><span>${q.deadline}주${late(v,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`).join('')||'<p>현재 조회할 수 있는 의뢰가 없습니다.</p>'}</div>
-      <div class="pagination">${button('boardPrev','이전',!page)} ${page+1} / ${last+1} ${button('boardNext','다음',page===last)}</div></section>
-      <section class="paper orderDesk"><h2>${lot?'진행 중인 계약':'의뢰 조건'}</h2>
+    const terms=()=>{
+      const r=requests.chosen()
+      return `<h2>${lot?'진행 중인 계약':'의뢰 조건'}</h2>
       ${lot?contract(v,lot)+`<p>수레 보유량 · ${v.goods.find(g=>g.good===lot.good)?.holding??'미확인'}</p>
         <p>이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.</p>`:
         r?`<h3>${label(r)} · 의뢰 ${r.id}</h3><dl>
@@ -51,8 +49,13 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
         ${line('거리',r.turnsAway+'주')}${line('최소 등급',grade[r.minGrade]??'미확인')}
         ${line('개당 보수',number(r.reward)+' 코인')}${line('마감',r.deadline+'주차')}</dl>
         ${deadline(v,r)}${locked?'<p>이동 중에는 수락할 수 없습니다.</p>':`<form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`}`:'수락 가능한 의뢰가 없습니다.'}
-      <hr>${r||lot?button('destination','납품처 지도'):''}</section>`
-    ;(byId(focus)??byId(lot?'destination':'rq'+chosen)??byId('map')).focus()
+      <hr>${r||lot?button('destination','납품처 지도'):''}`
+    }
+    stage.innerHTML=`<section class="paper listings"><h2>${icon('ledger')} 납품 의뢰</h2>
+      ${list}</section>
+      <section class="paper orderDesk">${terms()}</section>`
+    requests.bind(stage.querySelector('.listings'),()=>{stage.querySelector('.orderDesk').innerHTML=terms()})
+    ;(byId(focus)??byId(lot?'destination':'rq'+requests.chosen()?.id)??byId('map')).focus()
   }
   function fare(v,q){
     const wallet=i=>atlas.wallet(v,i)
@@ -87,9 +90,9 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     return text+(r.closedLot!=null?' · 계약 종료 #'+r.closedLot:'')
   }
   return {board,contract,late:(v,r)=>late(v,r,earliest(v)),fare,summary,site,
-    select(id){chosen=id},
-    page(delta){page+=delta},
-    target(v){return v.board.lot?.node??v.board.requests.find(q=>q.id===chosen)?.node},
-    payload(){return {request:chosen,qty:byId('qty').value}}
+    select(id){requests.choose(id)},
+    reset(){requests.reset()},
+    target(v){return v.board.lot?.node??requests.chosen()?.node},
+    payload(){return {request:requests.chosen()?.id,qty:byId('qty').value}}
   }
 }

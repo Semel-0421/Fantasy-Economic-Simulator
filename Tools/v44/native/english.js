@@ -29,7 +29,7 @@
     '경로를 유지합니다.':'Route kept.','경로 안내를 종료했습니다.':'Route guidance ended.',
     // Market and receipts
     '매도':'Sell','매입':'Buy','시장 시세':'Market prices','코인':'coins','보유품':'your goods','상품':'Goods','시장가':'Price','재고':'Stock','보유량':'Held','품절':'Sold out',
-    '하급':'Low','중급':'Medium','상급':'High','최상급':'Finest','수레에 보유한 상품이 없습니다.':'There are no goods in your cart.',
+    '하급':'Low','중급':'Medium','상급':'High','최상급':'Finest','상품 이름 검색':'Search goods','상품 · 납품처 검색':'Search goods or towns','시설 · 위치 검색':'Search businesses or towns','재고 있는 상품만':'In stock only','정렬 기준':'Sort by','#건':'# found','조건에 맞는 항목이 없습니다.':'Nothing matches.','수레에 보유한 상품이 없습니다.':'There are no goods in your cart.',
     '매도 주문':'Sell order','매입 주문':'Buy order','현금 부족분은 예금으로 결제':'Pay any shortfall from my deposit','거래 조건 확인 중…':'Checking the market…',
     '수량':'Quantity','미리보기':'Preview','거래할 상품이 없습니다.':'Nothing to trade.','최근 주문':'Latest order','아직 주문한 상품이 없습니다.':'No orders yet.',
     '매입 한도 #개':'You can buy up to #','매도 가능 #개':'You can sell #','현지 매입 수요':'Local buyers','#코인 × #개':'# units at # coins','없음':'none',

@@ -11,19 +11,26 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     `<option value="${key}">${text}</option>`).join('')}</select></label>`
   const amount=(id,title,zero=false)=>`<label>${title}<input id="${id}" inputmode="numeric" required maxlength="19"
     pattern="${zero?'0|':''}[1-9][0-9]*" value="${zero?'0':'1'}"></label>`
-  let tab,page,chosen,kind,out
-  function reset(next='overview',id=null){
+  const title=x=>facilityName(x.key)+' #'+x.id
+  let tab,kind,out,shown
+  const list=createListing({button,rowId:'fac',pageIds:['facPrev','facNext'],hint:'시설 · 위치 검색',most:7,
+    text:x=>title(x)+' · '+trips.site(shown,x.node),
+    empty:()=>tab==='owned'?'보유한 시설이 없습니다.':'이곳에는 매입 후보가 없습니다.',
+    columns:[['시설',title],['위치',x=>trips.site(shown,x.node)],['단계',x=>x.level],
+      [()=>tab==='owned'?'운영비':tab==='claims'?'품목 수':'요구액',x=>x.owned?x.cash:tab==='claims'?x.stock.length:x.ask]],
+    row:(x,on)=>`<button class="columns" id="fac${x.id}" data-facility="${x.id}" aria-pressed="${on}">
+      <span>${title(x)}</span><span>${trips.site(shown,x.node)}</span><span>${x.level}</span><span>${number(x.owned?x.cash:tab==='claims'?x.stock.length:x.ask)}</span></button>`})
+  function reset(next='overview',id=null,whole=true){
     tab=next
-    page=id==null?0:null
-    chosen=id
+    list.reset(whole)
+    if(id!=null)list.choose(id,true)
     kind=null
     out=false
   }
   function click(target){
     const id=target.id
-    if(['overview','owned','offers','claims'].includes(id)) reset(id)
-    else if(id==='facPrev'||id==='facNext') page+=id==='facNext'?1:-1
-    else if(target.hasAttribute('data-facility')) chosen=Number(target.dataset.facility)
+    if(['overview','owned','offers','claims'].includes(id)) reset(id,null,false)
+    else if(target.hasAttribute('data-facility')) list.choose(Number(target.dataset.facility))
     else return false
     kind=null
     out=false
@@ -31,39 +38,37 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
   }
   function after(v,row){
     if(row.kind==='BuyFacility'){
-      reset('owned')
-      chosen=row.facility
-      page=Math.max(0,Math.floor(v.holdings.facilities.filter(f=>f.owned).findIndex(f=>f.id===chosen)/5))
+      reset('owned',row.facility)
     }
   }
   function render(v,focus){
+    shown=v
     const h=v.holdings
     const owned=h.facilities.filter(f=>f.owned)
     const claims=h.facilities.filter(f=>f.claim)
     const reclaim=tab==='claims'
     const offers=h.facilities.filter(f=>!f.owned&&f.ask!=null)
     const overview=tab==='overview'
-    const list=tab==='owned'?owned:reclaim?claims:offers
-    const last=Math.max(0,Math.ceil(list.length/5)-1)
-    if(page==null) page=Math.floor(list.findIndex(x=>x.id===chosen)/5)
-    page=Math.min(last,Math.max(0,page))
-    const rows=list.slice(page*5,page*5+5)
-    const f=overview?null:rows.find(x=>x.id===chosen)??rows[0]
-    chosen=f?.id
     const tabs=[['overview','상회 개요'],['owned','보유 시설 '+owned.length],['offers','현지 매물 '+offers.length]]
     if(claims.length) tabs.push(['claims','회수 '+claims.length])
     const info=h.company==null?`<h3>개인 상인</h3><p>현재 거점에 본사를 세우면 보유 시설이 상회에 편입됩니다.</p>`:
       `<h3>상회 #${h.company}</h3><dl><dt>본사</dt><dd>${trips.site(v,h.headquarters)}</dd>
       <dt>상회 자금</dt><dd>${coins(h.companyCash)}</dd></dl>`
-    const title=x=>facilityName(x.key)+' #'+x.id
     const details=overview?`<div>${info}<hr><dl><dt>개인 현금</dt><dd>${coins(v.balance)}</dd>
       <dt>보유 시설</dt><dd>${owned.length}곳</dd><dt>수레 화물</dt><dd>${h.cart.length}종</dd></dl>
       <p>시설을 선택하면 운영 자금과 창고 재고를 확인할 수 있습니다.</p></div>`:
-      `<div class="columns"><span>시설</span><span>위치</span><span>단계</span><span>${tab==='owned'?'운영비':reclaim?'품목 수':'요구액'}</span></div>
-      <div class="goodsList">${rows.map(x=>`<button class="columns" id="fac${x.id}" data-facility="${x.id}" aria-pressed="${x===f}">
-      <span>${title(x)}</span><span>${trips.site(v,x.node)}</span><span>${x.level}</span><span>${number(x.owned?x.cash:reclaim?x.stock.length:x.ask)}</span></button>`).join('')||
-      '<p>'+ (tab==='owned'?'보유한 시설이 없습니다.':'이곳에는 매입 후보가 없습니다.')+'</p>'}</div>
-      <div class="pagination">${button('facPrev','이전',!page)} ${page+1} / ${last+1} ${button('facNext','다음',page===last)}</div>`
+      list.html(tab==='owned'?owned:reclaim?claims:offers)
+    stage.innerHTML=`<section class="paper listings"><div class="marketTabs">${tabs.map(([id,text])=>
+      `<button id="${id}" aria-pressed="${tab===id}">${text}</button>`).join('')}</div>${details}</section>
+      <section class="paper firmDesk"></section>`
+    if(!overview) list.bind(stage.querySelector('.listings'),()=>{kind=null;out=false;work(v)})
+    work(v)
+    ;(byId(focus)??byId('fac'+(overview?'':list.chosen()?.id))??byId(tab)).focus()
+  }
+  function work(v){
+    const h=v.holdings
+    const overview=tab==='overview',reclaim=tab==='claims'
+    const f=overview?null:list.chosen()
     const local=f?.node===v.node
     if(reclaim) out=true
     const actions=reclaim?(local?['MoveCargo']:[]):overview?(h.company==null?['FoundCompany']:[]):!f?[]:!f.owned?['BuyFacility']:
@@ -93,32 +98,29 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       if(!blocked) fields+=select('cargo','보유 상품',stock.map(x=>[x.good,label(x)+' · '+number(x.qty)+'개']))+amount('quantity','요청 수량')
       hint=blocked?(out?'창고가 비어 있습니다.':'수레가 비어 있습니다.'):'재고와 적재 한도에 따라 일부만 옮겨질 수 있습니다.'
     }
-    stage.innerHTML=`<section class="paper listings"><div class="marketTabs">${tabs.map(([id,text])=>
-      `<button id="${id}" aria-pressed="${tab===id}">${text}</button>`).join('')}</div>${details}</section>
-      <section class="paper firmDesk"><h2>${f?title(f):overview?'상회 운영':'시설 관리'}</h2>
+    stage.querySelector('.firmDesk').innerHTML=`<h2>${f?title(f):overview?'상회 운영':'시설 관리'}</h2>
       ${f?.owned?`<p>${modes[f.mode]??'방식 미확인'} · 의뢰 ${f.requests?'허용':'중단'} · 창고 ${f.stock.length}종</p>
       ${isMine(f.key)&&!v.story?`<p>광업권 ${f.rightThrough==null?'없음':(f.rightThrough<v.week?number(f.rightThrough+1)+'주차에 만료':number(f.rightThrough)+'주차까지 유효')}</p>`:''}
       ${local?'':'<p>입출고와 자금 이동은 현지에서 가능합니다.</p>'}`:''}
       ${kind?`<form>${actions.length===1?'<h3>'+names[kind]+'</h3>':select('operation','업무',actions.map(k=>[k,names[k]]))}
       ${fields}${hint?'<small>'+hint+'</small>':''}${button('previewBusiness','미리보기',blocked)}</form>`:
-      reclaim?'<p>창고가 있는 거점으로 이동하세요.</p>':'<p>보유 시설이나 현지 매물을 선택하세요.</p>'}</section>`
+      reclaim?'<p>창고가 있는 거점으로 이동하세요.</p>':'<p>보유 시설이나 현지 매물을 선택하세요.</p>'}`
     if(byId('operation')){
       byId('operation').value=kind
-      byId('operation').onchange=e=>{kind=e.target.value;out=false;render(v,'operation')}
+      byId('operation').onchange=e=>{kind=e.target.value;out=false;work(v);byId('operation').focus()}
     }
     if(byId('direction')){
       byId('direction').value=out?'out':'in'
-      byId('direction').onchange=e=>{out=e.target.value==='out';render(v,'direction')}
+      byId('direction').onchange=e=>{out=e.target.value==='out';work(v);byId('direction').focus()}
     }
-    ;(byId(focus)??byId('fac'+chosen)??byId(tab)).focus()
   }
 
   function payload(v){
     if(kind==='FoundCompany') return {kind,headquarters:v.node,focus:Number(val('axis')),cost:val('cost')}
     const h=v.holdings
-    const p={kind,facility:chosen}
+    const p={kind,facility:list.chosen()?.id}
     switch(kind){
-      case 'BuyFacility': return {...p,price:h.facilities.find(f=>f.id===chosen).ask,axis:Number(val('axis'))}
+      case 'BuyFacility': return {...p,price:h.facilities.find(f=>f.id===p.facility).ask,axis:Number(val('axis'))}
       case 'MoveFacilityCash': return {...p,amount:(val('cashFlow')==='out'?'-':'')+val('amount')}
       case 'SetFacilityControl': return {...p,mode:Number(val('mode'))}
       case 'SetFacilityRequests': return {...p,on:val('posting')==='1'}

@@ -83,6 +83,7 @@ body:not(.still) #desk #loading img {animation:driveCart 3.2s linear infinite}
 /* English button labels are longer; leave room for the message beside them. */
 html[lang=en] #desk footer .btn {padding-inline:6px}
 html[lang=en] #desk .indexNav button {padding-inline:6px}
+html[lang=en] #desk .townActions .btn {padding-inline:2px;white-space:nowrap}
 html[lang=en] #desk .mapKey {gap:9px;padding:0 10px}
 html[lang=en] #desk #routeBook .legs p {font-size:17px;letter-spacing:-.5px;gap:5px}
 html[lang=en] #desk #routeBook .legs b {font-size:15px}

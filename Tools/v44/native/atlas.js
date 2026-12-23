@@ -441,8 +441,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     chart.classList.toggle('overview',!!world && scale<0.7)
     let x,y,drag
     function pan(dx,dy){
-      const min=1600-width*scale,bottom=viewport-height*scale
-      x=min>=left?(min+left)/2:Math.max(min,Math.min(left,dx))
+      // Every other tile row starts later or ends earlier: keep those gaps out of sight.
+      const min=1600-(width-(world?27:0))*scale,max=left-(world?81:0)*scale,bottom=viewport-height*scale
+      x=min>=max?(min+max)/2:Math.max(min,Math.min(max,dx))
       y=bottom>=0?bottom/2:Math.max(bottom,Math.min(0,dy))
       chart.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')'
       camera={x:((1600+left)/2-x)/scale,y:(viewport/2-y)/scale}

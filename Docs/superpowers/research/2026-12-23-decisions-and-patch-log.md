@@ -134,6 +134,11 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - Seasons stage 1: the lead confirmed the spike's answers (K1-K13). Lead's calls: no change of use while a crop stands; the opening crop has a known cost of 0; food groups are split in whole units, not by permille. Balancing list: home produce covers the whole need in 20 villages of the free set; grain is grown for capacity against sales of about 45 a week (price 14 to 3 after harvest).
 - All four cloud sessions stopped at about 09:50 UTC on the 5-hour usage limit and were resumed at 11:10 UTC.
 
+### Seasons: the two three-year runs are approved; C2 fix round (12-23)
+
+- User decision: the baseline re-measure and `three_years_of_seasons_hold_together` (156 turns, both data sets) run once each in the cloud when stage 1 is built, not at M3. Values are not tuned to pass; a failure is reported with its cause.
+- C2 fix round is on `claude/plan4c-c2` (8cf0556): unsold bonds counted in `sell_for_state` (towns' weekly sale included), `COIN_LIMIT` 2^50 on a continent's supply, `economy.credibility` version 3. Lead's call: in an emergency the unsold-bonds rule needs no deep deficit (one deficit year, metal under the bill, figure above 0). Balancing list: one week of unsold town bonds marks the whole year.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

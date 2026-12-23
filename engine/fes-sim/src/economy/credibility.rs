@@ -1,5 +1,5 @@
 //! Coin credibility, fiscal credit and national credibility per nation, and the standard coin per
-//! continent (Plan 4c; section `economy.credibility`, version 1). The formulas are in
+//! continent (Plan 4c; section `economy.credibility`, version 2). The formulas are in
 //! `credibility_math`; this file holds the state and the yearly step of V3 and V4.
 use super::coinage::{nations_of, NO_ISSUER};
 use super::credibility_math::{fiscal_score, step_base, step_coin_base};
@@ -42,6 +42,16 @@ pub struct Credibility {
     /// Cumulative, for statistics.
     pub remint_gain: Vec<i64>,
     pub recoin_metal: Vec<i64>,
+    /// Emergency bills by source (X3, SC11): the wallet's excess, the crown's grant, bonds, the
+    /// wallet under its target, and what was dropped.
+    pub bill_excess: Vec<i64>,
+    pub bill_granted: Vec<i64>,
+    pub bill_bonds: Vec<i64>,
+    pub bill_wallet: Vec<i64>,
+    pub bill_dropped: Vec<i64>,
+    /// Pieces the nation and its crown sold, and the coins the crown received for its own.
+    pub pieces_sold: Vec<i64>,
+    pub crown_sales: Vec<i64>,
     /// 5.1b: national credibility (E5) and the year's custody share (E3).
     pub national: Vec<i64>,
     pub custody_share: Vec<i64>,
@@ -107,6 +117,13 @@ impl Credibility {
             year_end_debt_ratio: n64(),
             remint_gain: n64(),
             recoin_metal: n64(),
+            bill_excess: n64(),
+            bill_granted: n64(),
+            bill_bonds: n64(),
+            bill_wallet: n64(),
+            bill_dropped: n64(),
+            pieces_sold: n64(),
+            crown_sales: n64(),
             national: n64(),
             custody_share: n64(),
             last_net_yield: n64(),
@@ -158,7 +175,7 @@ impl Credibility {
         }
     }
 
-    fn i64_columns(&self) -> [&Vec<i64>; 30] {
+    fn i64_columns(&self) -> [&Vec<i64>; 37] {
         [
             &self.base,
             &self.bonus,
@@ -168,6 +185,13 @@ impl Credibility {
             &self.year_end_debt_ratio,
             &self.remint_gain,
             &self.recoin_metal,
+            &self.bill_excess,
+            &self.bill_granted,
+            &self.bill_bonds,
+            &self.bill_wallet,
+            &self.bill_dropped,
+            &self.pieces_sold,
+            &self.crown_sales,
             &self.national,
             &self.custody_share,
             &self.last_net_yield,
@@ -193,7 +217,7 @@ impl Credibility {
         ]
     }
 
-    fn i64_columns_mut(&mut self) -> [&mut Vec<i64>; 30] {
+    fn i64_columns_mut(&mut self) -> [&mut Vec<i64>; 37] {
         [
             &mut self.base,
             &mut self.bonus,
@@ -203,6 +227,13 @@ impl Credibility {
             &mut self.year_end_debt_ratio,
             &mut self.remint_gain,
             &mut self.recoin_metal,
+            &mut self.bill_excess,
+            &mut self.bill_granted,
+            &mut self.bill_bonds,
+            &mut self.bill_wallet,
+            &mut self.bill_dropped,
+            &mut self.pieces_sold,
+            &mut self.crown_sales,
             &mut self.national,
             &mut self.custody_share,
             &mut self.last_net_yield,
@@ -320,6 +351,13 @@ impl Credibility {
                 &self.last_debt_netted,
                 &self.remint_gain,
                 &self.recoin_metal,
+                &self.bill_excess,
+                &self.bill_granted,
+                &self.bill_bonds,
+                &self.bill_wallet,
+                &self.bill_dropped,
+                &self.pieces_sold,
+                &self.crown_sales,
                 &self.start_supply,
                 &self.standard_minted,
                 &self.extra_pieces,
@@ -327,6 +365,14 @@ impl Credibility {
             .iter()
             .all(|c| c.iter().all(|&v| v >= 0))
             && flags
+            && self
+                .emergency_kind
+                .iter()
+                .zip(&self.emergency_weeks_left)
+                .all(
+                    // An emergency has a kind while it has weeks left.
+                    |(&kind, &weeks)| (kind != 0) == (weeks > 0),
+                )
             && self
                 .standard_issuer
                 .iter()
@@ -403,7 +449,7 @@ impl Component for Credibility {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -420,7 +466,7 @@ impl Component for Credibility {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 1 {
+        if version != 2 {
             return Err(IoError::InvalidLength);
         }
         for column in self.i64_columns_mut() {

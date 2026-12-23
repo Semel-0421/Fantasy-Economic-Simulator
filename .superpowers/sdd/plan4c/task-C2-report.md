@@ -59,3 +59,36 @@ None stops the build; each is built as said here.
 - **Q2.** The offer is measured on the wallet's excess alone, as X3a says. A purse that could cover the bill (SC11) does not reduce it, so metal is sold although the purse has coins.
 - **Q3.** At a debased mint the gain (coins less the metal's cost) includes what the lower fineness adds. By 8a all of it goes to the purse, while the extra pieces of a remint go to the wallet.
 - **Q4.** When pieces are needed, the state's own stock is offered before the crown's. The documents do not give the order; the state's stock is empty today.
+
+## Task 2A: emergency spending
+
+Built:
+
+- `economy/emergency.rs`: the draw (X1) as the first step of D0, the weekly bill (X2), its sources (X3 with SC11), the offers (X3a), both events (X5). `economy.emergency` runs in Finance at `DEFAULT + 1`, by its id right after `economy.coinage`. `open_week` latches `in_emergency_this_week` in `begin_turn`; `purchases_suspended` returns it.
+- Order of a bill: the wallet's excess, the crown's grant, bonds within `desk_room`, the wallet under its target, dropped. Every part is booked from what the journal really moved; the parts sum to the bill.
+- `state_sale_room` and `issue_state_bonds` in `agents/credit_system.rs`: one path for the state's own sales, used by the bill and by `sell_state_bonds`. The credit system's own copy of `behind_now` is gone; it reads the column.
+- 8b: `Account::CrownPurse` may own a lot of pieces (never raw coin metal). All paying routes credit the purse; the sale is reported once and is no tax. The mint does not buy its own crown's pieces, nor the court what its nation or its own purse offers.
+- Statistics (cumulative, per nation) in `economy.credibility`: `bill_excess`, `bill_granted`, `bill_bonds`, `bill_wallet`, `bill_dropped`, `pieces_sold`, `crown_sales`. Coins for metal are `Coinage::sale_proceeds`, metal sold is `Coinage::sold`.
+- Save: section `economy.credibility` version 2; version 1 is refused. The validator refuses a kind without weeks, weeks without a kind, and a negative figure. Lot owner code 7 is the crown purse.
+- Config: `emergency.chance_permille` 50, `emergency.years` 3, `emergency.cost_permille` 300, `emergency.bullion_sale_permille` 100, range-checked.
+- L1: `finish:dispatch` uses `dispatch_phase`. L2: `a_system_that_adds_a_group_replays_alone` and `a_group_an_event_handler_adds_has_a_claim_row_in_the_next_phase`. L3: the error is matched. L4: `testing::run_alone` and `dispatch_alone` go through the pipeline's own step; `served_interest`, `serve` and `systems_banks::run` use them.
+
+Tests first: with a stub module 30 of the first 34 `credibility_emergency` tests were seen failing (2 of them passed on the stub: the crown lot and the mint and court, whose code was already in; the log was read before the last 2 results).
+
+| Command (from `engine/`) | Result |
+|---|---|
+| `cargo nextest run -p fes-sim --all-features -E '<package filter>'` | `1077 tests run: 1075 passed, 2 failed, 1080 skipped` |
+| the three files of the 2 failures, after correcting the tests | `75 tests run: 75 passed, 1418 skipped` |
+| `cargo nextest run -p fes-data --all-features` | `74 tests run: 74 passed, 7 skipped` |
+| `cargo fmt --all --check`, `cargo clippy --workspace --all-features --all-targets -- -D warnings` | clean |
+
+The 2 failures were in new test code: a purse read that nobles do not support, and `agents.credit` in the list of replayed systems. That system cannot be replayed alone: its `BondOffers` service is spent by earlier systems of the turn and is not in a step record.
+
+Departures and notes:
+
+- The draw honours the scenario rule `random_events_off`, as the financial and world events do. The plan does not mention it.
+- A nation without a town that can be paid drops the bill before a grant or a bond, so no coin is raised for nobody.
+- Renamed or changed by C1b: `crown_pieces_sold_reach_the_purse_once`; arrears block the bill in the same week and drop it whole (`a_nation_behind_drops_its_bill_the_same_week`); a blocked sale is tested with a credit crunch.
+- `crown_pieces_are_offered_when_bullion_is_short` and `unsold_lots_return_when_the_emergency_ends` are covered by `pieces_cover_only_what_bullion_lacks` and `unsold_metal_returns_to_the_reserve`.
+- How often: read from the random stream alone, without a 30-year run, one emergency in 30 years on each of the seeds 1 (year 22), 2 (year 5) and 3 (year 28), with 2 nations.
+- The bench was not run (standing rule).

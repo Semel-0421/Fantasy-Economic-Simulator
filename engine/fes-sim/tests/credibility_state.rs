@@ -512,6 +512,10 @@ fn credibility_config_out_of_range_is_refused() {
         "coinage.standard_min_share_permille,1001",
         "coinage.standard_margin_permille,-1",
         "coinage.standard_margin_permille,1001",
+        "emergency.chance_permille,1001",
+        "emergency.years,0",
+        "emergency.cost_permille,-1",
+        "emergency.bullion_sale_permille,1001",
     ] {
         assert!(
             SimulationBuilder::from_data(&sample_config(&[line]), 42).is_err(),
@@ -527,7 +531,7 @@ fn credibility_config_out_of_range_is_refused() {
 
 #[test]
 fn a_save_with_bad_credibility_is_refused() {
-    let spoil: [fn(&mut Credibility); 17] = [
+    let spoil: [fn(&mut Credibility); 21] = [
         |c| c.remint_gain[0] = -1,
         |c| c.recoin_metal[0] = -1,
         |c| c.start_supply[0] = -1,
@@ -545,6 +549,10 @@ fn a_save_with_bad_credibility_is_refused() {
         |c| c.debt_netted_sum[0] = -1,
         |c| c.last_placeable[0] = -1,
         |c| c.base[0] = 1001,
+        |c| c.emergency_kind[0] = 1,
+        |c| c.emergency_weeks_left[0] = 1,
+        |c| c.bill_dropped[0] = -1,
+        |c| c.crown_sales[0] = -1,
     ];
     let load = |sim: &Simulation| {
         let s = &sim.context().services;

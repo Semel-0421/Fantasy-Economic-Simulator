@@ -3,6 +3,7 @@
 //! capital. The taking itself is a step of the production job.
 use super::coinage::{Coinage, CoinageRules, MetalSource};
 use super::coinage_split::bullion_target;
+use super::credibility::Credibility;
 use super::markets::{consign_sovereign, lot_owner_currency, InventoryBasis, MarketStore};
 use super::metal_flows::MetalFlows;
 use super::metals_math::{
@@ -59,9 +60,11 @@ pub fn metal_goods(db: &GameDatabase) -> BTreeMap<i32, MetalGood> {
     goods
 }
 
-/// P3b. Plan 4c makes it true during an emergency.
-pub fn purchases_suspended(_world: &WorldState, _nation: usize) -> bool {
-    false
+/// P3b, Plan 4c X3a: true in every week that began with an emergency running.
+pub fn purchases_suspended(world: &WorldState, nation: usize) -> bool {
+    world
+        .try_get::<Credibility>()
+        .is_some_and(|c| c.in_emergency_this_week[nation] != 0)
 }
 
 /// What limits each nation's pre-emption this week. The gap falls as metal is taken; the wallet may
@@ -416,8 +419,7 @@ fn bid(
         if price > cap {
             continue;
         }
-        let payable =
-            |owner| lot_owner_currency(world, nodes, owner) == Some(nodes.continent[capital]);
+        let payable = |owner| mint_may_pay(world, nodes, nation, owner);
         let buyer = Account::BankReserve(nation as i32);
         let on_offer = world
             .get::<MarketStore>()
@@ -492,7 +494,7 @@ fn bid_for_pieces(
         let available = world
             .get::<MarketStore>()
             .open_units_where(cell, buyer, |owner| {
-                lot_owner_currency(world, nodes, owner) == Some(nodes.continent[capital])
+                mint_may_pay(world, nodes, nation, owner)
             });
         let limit = i64::from(available).min(purse / pays);
         let units = pieces_within_gap(limit, gap, content, par[metal], melt);
@@ -512,6 +514,13 @@ fn bid_for_pieces(
     }
 }
 
+/// The mint pays owners of its own currency, but not its own crown.
+fn mint_may_pay(world: &WorldState, nodes: &NodeTable, nation: usize, owner: Account) -> bool {
+    owner != Account::CrownPurse(nation as i32)
+        && lot_owner_currency(world, nodes, owner)
+            == Some(world.get::<PurseState>().continent_of(nation))
+}
+
 /// Buys `units` at `pays` each and returns what left the wallet.
 fn buy(
     world: &mut WorldState,
@@ -521,8 +530,7 @@ fn buy(
     nation: usize,
     (units, pays): (i64, i64),
 ) -> i64 {
-    let currency = world.get::<PurseState>().continent_of(nation);
-    let payable = |owner| lot_owner_currency(world, nodes, owner) == Some(currency);
+    let payable = |owner| mint_may_pay(world, nodes, nation, owner);
     let buyer = Account::BankReserve(nation as i32);
     let lots = world
         .get::<MarketStore>()

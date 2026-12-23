@@ -63,6 +63,18 @@ pub struct CredibilityConfig {
     pub custody_spread_relief_permille: i64,
 }
 
+/// Plan 4c X1 to X3a: emergencies the state pays for. All values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EmergencyConfig {
+    /// X1: a nation's yearly chance.
+    pub chance_permille: i32,
+    pub years: i32,
+    /// X2: a year's bills, as a share of the wallet target.
+    pub cost_permille: i64,
+    /// X3a: the part of each metal's bullion a week's offer may take.
+    pub bullion_sale_permille: i64,
+}
+
 /// Plan 4c package C1b (state bonds as tax receipts drawn forward). Both values are [Draft].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FiscalConfig {
@@ -435,6 +447,7 @@ config_fields! {
     treasure: TreasureConfig,
     credibility: CredibilityConfig,
     fiscal: FiscalConfig,
+    emergency: EmergencyConfig,
     mint_wallet_floor_permille: i64,
     mint_market_bid_permille: i64,
     mining_right_fee_permille: i64,

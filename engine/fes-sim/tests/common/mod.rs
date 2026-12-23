@@ -14,6 +14,7 @@ pub mod bank_kit;
 pub mod banks;
 pub mod coinage;
 pub mod credibility;
+pub mod crisis;
 pub mod fiscal;
 pub mod future;
 pub mod metals;

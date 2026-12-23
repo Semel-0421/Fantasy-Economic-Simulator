@@ -3,6 +3,7 @@
 use super::coinage::{nations_of, Coinage, CoinageRules};
 use super::credibility::{update_credibility, Credibility};
 use super::currency_system::CurrencyMinted;
+use super::emergency::draw_emergencies;
 use super::national_credibility::update_national_credibility;
 use super::sovereign_sales::settle_sovereign_sales;
 use super::standard_coin::refresh_standard;
@@ -72,13 +73,14 @@ impl System for CoinageSystem {
         }
         settle_sovereign_sales(ctx);
         let year = ctx.clock().year();
+        // D0: the emergency draw comes first, then coin credibility and fiscal credit.
+        draw_emergencies(ctx, year);
         let rules = CoinageRules::of(&ctx.services.database.config);
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
         let nation_continent: Vec<i32> = (0..banks.nation_count(nodes))
             .map(|n| nodes.continent[banks.nation_node(nodes, n) as usize])
             .collect();
-        // D0: the emergency draw comes first (Task 2A), then coin credibility and fiscal credit.
         if ctx.world.try_get::<Credibility>().is_some() {
             let config = &ctx.services.database.config;
             update_credibility(&mut ctx.world, config);

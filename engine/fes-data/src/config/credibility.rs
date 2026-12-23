@@ -53,5 +53,21 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     {
         return Err(bad("config.csv: custody.full_yield_permille must be >= 1, custody.flight_permille 1..=1000 and custody.spread_relief_permille 0..=1000."));
     }
+    emergency(c, r)
+}
+
+fn emergency(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
+    let k = &mut c.emergency;
+    k.chance_permille = r.int("emergency.chance_permille", k.chance_permille)?;
+    k.years = r.int("emergency.years", k.years)?;
+    k.cost_permille = r.long("emergency.cost_permille", k.cost_permille)?;
+    k.bullion_sale_permille = r.long("emergency.bullion_sale_permille", k.bullion_sale_permille)?;
+    if !(0..=1000).contains(&k.chance_permille)
+        || !(1..=100).contains(&k.years)
+        || !(0..=1000).contains(&k.cost_permille)
+        || !(0..=1000).contains(&k.bullion_sale_permille)
+    {
+        return Err(bad("config.csv: emergency.years must be 1..=100; emergency.chance_permille, emergency.cost_permille and emergency.bullion_sale_permille 0..=1000."));
+    }
     Ok(())
 }

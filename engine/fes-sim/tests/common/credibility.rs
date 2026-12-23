@@ -4,6 +4,16 @@ use fes_sim::agents::{BankState, GroupTable};
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::Simulation;
 
+/// A war of `nation` with `weeks` bills to come; the next week begins with it.
+pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32) {
+    let cred = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::economy::credibility::Credibility>();
+    cred.emergency_kind[nation] = 1;
+    cred.emergency_weeks_left[nation] = weeks;
+}
+
 /// Group `g` pays `coins` of its cash into `nation`'s custody as a claim, by a journal transfer.
 pub fn give_claim(sim: &mut Simulation, g: usize, nation: usize, coins: i64) {
     let world = &mut sim.context_mut().world;
@@ -115,21 +125,19 @@ pub fn add_player_bond(sim: &mut Simulation, issuer: i32, face: i64) -> usize {
 /// bond: the debt service for a state, the credit system for a company. The interest the issuer
 /// paid in that pass, a state from its wallet and its debt service fund.
 pub fn served_interest(sim: &mut Simulation, issuer: i32, face: i64) -> i64 {
-    use fes_sim::pipeline::System;
+    use fes_sim::testing::run_alone;
     add_player_bond(sim, issuer, face);
     let bonds = sim.world().get::<fes_sim::agents::BondTable>();
     let rows = bonds.issuer.iter().filter(|&&i| i == issuer).count();
     assert_eq!(rows, 1, "the only bond of its issuer");
     let start = sim.world().journal.records().len();
     let payers = if issuer < 0 {
-        fes_sim::agents::debt_service::DebtServiceSystem
-            .execute(sim.context_mut())
-            .expect("the debt service");
+        let mut service = fes_sim::agents::debt_service::DebtServiceSystem;
+        run_alone(&mut service, sim.context_mut()).expect("the debt service");
         vec![Account::BankReserve(!issuer), Account::DebtFund(!issuer)]
     } else {
-        fes_sim::agents::credit_system::CreditSystem::default()
-            .execute(sim.context_mut())
-            .expect("the credit week");
+        let mut credit = fes_sim::agents::credit_system::CreditSystem::default();
+        run_alone(&mut credit, sim.context_mut()).expect("the credit week");
         vec![Account::Group(issuer)]
     };
     records_since(sim, start)

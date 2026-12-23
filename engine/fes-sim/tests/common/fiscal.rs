@@ -123,11 +123,9 @@ pub fn state_row_indices(sim: &Simulation, nation: usize) -> Vec<usize> {
 
 /// One pass of the debt service step alone; the journal records it wrote.
 pub fn serve(sim: &mut Simulation) -> Vec<Record> {
-    use fes_sim::System;
     let start = sim.world().journal.records().len();
-    fes_sim::agents::debt_service::DebtServiceSystem
-        .execute(sim.context_mut())
-        .expect("the debt service");
+    let mut service = fes_sim::agents::debt_service::DebtServiceSystem;
+    fes_sim::testing::run_alone(&mut service, sim.context_mut()).expect("the debt service");
     sim.world().journal.records()[start..].to_vec()
 }
 
@@ -347,4 +345,8 @@ pub fn grants(records: &[Record], nation: usize) -> Vec<i64> {
         .inspect(|r| assert_eq!(r.payee, wallet(nation)))
         .map(|r| r.amount)
         .collect()
+}
+
+pub fn continent_of(sim: &Simulation, nation: usize) -> usize {
+    sim.world().get::<PurseState>().continent_of(nation) as usize
 }

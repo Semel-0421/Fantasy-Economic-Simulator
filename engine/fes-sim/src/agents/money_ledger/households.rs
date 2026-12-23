@@ -48,10 +48,32 @@ pub fn transfer_to_nation_town_wages(
     amount: i64,
     kind: TransferKind,
 ) -> i64 {
+    let weights = town_wage_weights(world, nodes, config, nation);
+    transfer_weighted(world, payer, amount, kind, &weights)
+}
+
+/// Whether a town of the nation can be paid public wages.
+pub fn takes_town_wages(
+    world: &WorldState,
+    nodes: &NodeTable,
+    config: &SimulationConfig,
+    nation: i32,
+) -> bool {
+    town_wage_weights(world, nodes, config, nation)
+        .iter()
+        .any(|&(_, weight)| weight > 0)
+}
+
+fn town_wage_weights(
+    world: &WorldState,
+    nodes: &NodeTable,
+    config: &SimulationConfig,
+    nation: i32,
+) -> Vec<(i32, i64)> {
     let candidates = &world.get::<PurseState>().nation_nodes[nation as usize];
     let population = &world.get::<HouseholdState>().population;
     if !candidates.iter().any(|&node| population[node as usize] > 0) {
-        return 0;
+        return Vec::new();
     }
     let households = world.get::<HouseholdCash>();
     let weights: Vec<_> = candidates
@@ -62,9 +84,9 @@ pub fn transfer_to_nation_town_wages(
         })
         .collect();
     if weights.is_empty() {
-        transfer_to_nation_wages(world, nodes, config, nation, payer, amount, kind)
+        nation_wage_weights(world, nodes, config, nation)
     } else {
-        transfer_weighted(world, payer, amount, kind, &weights)
+        weights
     }
 }
 

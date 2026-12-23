@@ -68,7 +68,7 @@ fn buy(world: &mut WorldState, nodes: &NodeTable, holder: Holder, mut budget: i6
     }
     let whole = budget;
     let (market, buyer) = location(world, holder);
-    // The crown buys nothing its nation offers.
+    // The crown buys nothing its nation or its own purse offers.
     let own_lots = match holder {
         Holder::Crown(n) => Account::BankReserve(n),
         _ => buyer,
@@ -84,7 +84,8 @@ fn buy(world: &mut WorldState, nodes: &NodeTable, holder: Holder, mut budget: i6
         let lots = world
             .get::<MarketStore>()
             .quote_open_where(cell, own_lots, units, |owner| {
-                lot_owner_currency(world, nodes, owner) == Some(nodes.continent[market])
+                owner != buyer
+                    && lot_owner_currency(world, nodes, owner) == Some(nodes.continent[market])
             });
         if lots.is_empty() {
             continue;

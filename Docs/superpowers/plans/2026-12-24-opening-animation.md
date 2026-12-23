@@ -115,7 +115,7 @@ The manifest (frame size; `×n` = frames; all PNG with alpha except full-frame s
 
 | Cut | Keys |
 |---|---|
-| c1 (push-in, 1760×990) | `sky`, `sun`, `hills`, `houses`, `ground`, `handcart_empty`; `fog_a`, `fog_b` 2400×990 |
+| c1 (push-in, 1760×990) | `sky`, `sun`, `hills`, `houses`, `window_light`, `ground`, `handcart_empty`; `fog_a`, `fog_b` 2400×990 |
 | c2 (1600×900) | `desk`, `glow`; `candle` 160×320 ×4; `hand_quill` 900×700 ×4; `hand_push` 900×700 ×3; `signature` 400×120; `coin` 96×96; `sparkle` 64×64 ×4 |
 | c3 (pan) | `sky` 1680×900, `buildings` 1840×900, `stalls` 2080×900, `ground` 2080×900; `cart` 520×400 ×5; `hero_load` 260×360 ×4; `merchant` 220×340 |
 | c4 | `sky`, `wall`, `portcullis`, `ground` 1600×900; `field` 1760×990; `cart_back` 360×320; `luna_wave` 300×420 ×3 |
@@ -156,15 +156,15 @@ Cut 7 reuses `c5/handcart_loaded` and `c2/sparkle`; the sail that covers the fra
 - Produces: `blender/captions.json` (global frames; `box` = x, y, width, height): `[{"id": "begin", "from": 30, "to": 105, "box": [400, 240, 800, 80], "reveal": "fade"}, {"id": "end", "from": 1225, "to": 1349, "box": [520, 660, 560, 80], "reveal": "wipe", "revealUntil": 1290}]`. The client reads the same file in Task 8.
 - Produces: `blender/lines/<lang>.json` = `{"begin": str, "end": str}` (`ko`: "첫 시작은 겨자씨 같은 한 알.", "끝은 창대하리라").
 
-Per-cut numbers (cut-local frames; positions in pixels):
+Per-cut numbers (cut-local frames, counted from 0, so a cut of N frames ends on frame N − 1; ranges include both ends; positions in pixels):
 
 | Cut | Motion |
 |---|---|
-| 1 | All layers scale 0.909 → 1.0 over 120 frames (ease-out). `fog_a` drifts +120 px, `fog_b` −80 px. A dark blue overlay fades 35% → 0%. The window light toggles every 10 frames. Caption `begin` shows on frames 30–105. Last 8 frames: fade to black |
+| 1 | All layers scale 0.909 → 1.0 over 120 frames (ease-out). `fog_a` drifts +120 px, `fog_b` −80 px. A dark blue overlay fades 35% → 0%. `window_light` is shown and hidden every 10 frames. Caption `begin` shows on frames 30–105. Last 8 frames: fade to black |
 | 2 | Frames 0–9 black. `candle` lights at frame 10 (every 3); `glow` fades in over frames 10–30 and shows `desk`. `hand_quill` writes on frames 30–89 (every 4); `signature` is revealed left to right over frames 40–85; the hand leaves by frame 100. `hand_push` frames 0→2 over frames 100–135 slides the three coins 220 px toward the viewer; they glint (`sparkle`) at frames 125, 130, 135. Frames 138–149: a warm white overlay 0 → 100% |
 | 3 | Pan over 150 frames: `sky` −80, `buildings` −240, `stalls` and `ground` −480. `cart` frame advances at frames 30, 60, 90, 120; `hero_load` every 4 |
-| 4 | `portcullis` rises 300 px over frames 0–60. `luna_wave` every 5 from frame 30. `wall` scales 1 → 1.8 and `field` 0.909 → 1.0 over frames 60–180; `cart_back` scales 1 → 0.4. White overlay 0 → 100% over frames 160–180 |
-| 5 | `ground_*` scrolls 16 px a frame, `trees_*` 8, `far_*` 2, `sky_*` 0. Seasons change at frames 52, 105, 157 by a hard-edged wipe (`reveal`) whose edge travels with the tree layer. `hero_walk` and `wheel` every 3. `eyes` at frames 120–150. `snow` falls from frame 157; white overlay 0 → 100% over frames 195–210 |
+| 4 | `portcullis` rises 300 px over frames 0–60. `luna_wave` every 5 from frame 30. `wall` scales 1 → 1.8 and `field` 0.909 → 1.0 over frames 60–179; `cart_back` scales 1 → 0.4. White overlay 0 → 100% over frames 160–179 |
+| 5 | `ground_*` scrolls 16 px a frame, `trees_*` 8, `far_*` 2, `sky_*` 0. Seasons change at frames 52, 105, 157 by a hard-edged wipe (`reveal`) whose edge travels with the tree layer. `hero_walk` and `wheel` every 3. `eyes` at frames 120–150. `snow` falls from frame 157; white overlay 0 → 100% over frames 195–209 |
 | 6 | Frames 0–44: `city_buildings` tilts up 400 px. Frames 45–119: `counter`; `coin_fall` every 3, 12 coins staggered; `pile` stage at frames 60, 80, 100; 4 px shake at each stage; `scales` tips with the pile |
 | 7 | Beats at frames 0, 52, 105, 157: handcart, 3 wagons (each 30 frames apart, rolling in from the left), workshop (rises 40 px with `smoke`), ship (slides in from the right). `hero_back` frame = beat index, with `sparkle` at each change. All layers scale 1.0 → 0.952. Frames 195–209: `ship` scales to cover the frame |
 | 8 | Frames 0–74: `map` scales 1.0 → 0.769 (from its 2080 px width down to 1600); three `model_ship` slide 300 px outward from the middle continent and `routes` is revealed behind them. Frames 75–164: `hand_quill` enters from the lower right by frame 80 and writes on frames 85–150 (every 4), its tip moving from x 520 to x 1080 at y 700. Frames 165–209: the hand leaves by frame 175; hold |

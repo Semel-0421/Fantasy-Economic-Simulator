@@ -46,7 +46,7 @@ Paths of existing art are relative to `Tools/v44/` on branch `claude/v44-m2-veri
 | Sound | Birds and wind. Music starts quietly on one instrument |
 | Line | From 0:01 to 0:03.5 "첫 시작은 겨자씨 같은 한 알." fades in and out in the middle of the sky |
 | Into next cut | The frame darkens into the black background of cut 2 |
-| Art needed | sky, sun, far hills, village houses, ground and road, empty handcart, 2 mist layers |
+| Art needed | sky, sun, far hills, village houses, window light, ground and road, empty handcart, 2 mist layers |
 | Existing art | none |
 
 ### Cut 2 · A contract by candlelight (0:04–0:09, 5 s)
@@ -160,7 +160,7 @@ One 45-second piece; the cuts change on the beat. Chosen by the user on 2026-12-
 
 | Cut | Background layers | Moving art |
 |---|---|---|
-| 1 | 6 | 2 mist layers |
+| 1 | 6 | 2 mist layers, window light |
 | 2 | 2 | candle 4 frames, quill hand 4 frames, coin-pushing hand 3 frames, signature, 3 coins, sparkle |
 | 3 | 4 | loading 4 frames, cart in 5 states |
 | 4 | 5 | waving 3 frames, cart from behind |

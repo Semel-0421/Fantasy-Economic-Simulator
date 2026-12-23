@@ -273,7 +273,9 @@ fn seed_foreign_collateral(
             ventures.cash[v] = i64::from(r.db.config.venture_shares) * 10;
             crate::agents::bond_desk::offers_of(offers, world, &r.db.config, turn);
             offers.houses.fill(0);
-            let source = world.get::<PurseState>().nation_nodes[nation][0];
+            // One town offers; the nation's own node has no account and could not pay.
+            let first = world.get::<PurseState>().nation_nodes[nation][0];
+            let source = world.household_account_node(first);
             offers.houses[source as usize] = 1_000_000;
             venture_price(world, &r.db.config, v)
         }

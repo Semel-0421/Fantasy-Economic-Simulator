@@ -1,6 +1,6 @@
 # 상인의 출구: 합명회사와 운영 자본, 끝나는 파산, 끝나는 대출
 
-상태: 세 번째 독립 검토(REVISE) 뒤의 3차 재작성(2026-12-23). 리드의 관문을 기다립니다. 영문본: `2026-12-23-merchant-exits-design.md`. 모델 검사: `2026-12-23-merchant-exits-model.py`(11절). 지적별 답변: `.superpowers/sdd/merchant-exits/rework-3.md`(세 번째 검토), `rework-2.md`(두 번째), `rework-1.md`(첫 검토).
+상태: 2026-12-23 사용자 승인. 구현은 통계 작업이 `claude/plan4a-impl`에 합쳐진 뒤 시작합니다. 영문본: `2026-12-23-merchant-exits-design.md`. 모델 검사: `2026-12-23-merchant-exits-model.py`(11절). 지적별 답변: `.superpowers/sdd/merchant-exits/rework-3.md`(세 번째 검토), `rework-2.md`(두 번째), `rework-1.md`(첫 검토).
 
 표시: **[사용자]** 사용자가 정함. **[리드]** 리드가 정함. **[설계]** 위 결정, 승인된 문서, 코드에서 따라 나오므로 여기서 고름. 코드 경로는 `engine/fes-sim/src/agents/` 기준입니다. "계획 12-11"은 중개·운송 계획, "계획 12-06"은 상인 알고리즘 계획, "명세 12-09"는 도매상 설계, "4a"는 2026-12-13 은행 설계입니다.
 

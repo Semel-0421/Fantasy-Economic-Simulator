@@ -1,6 +1,6 @@
 # Merchant exits: partnerships and working capital, bankruptcy that completes, loans that end
 
-Status: rework 3 (2026-12-23) after the third independent review (REVISE); waits for the lead's gate. Korean copy: `2026-12-23-merchant-exits-design.ko.md`. Model check: `2026-12-23-merchant-exits-model.py` (section 11). Answers to each finding: `.superpowers/sdd/merchant-exits/rework-3.md` (third review), `rework-2.md` (second), `rework-1.md` (first).
+Status: approved by the user 2026-12-23; build starts after the statistics build joins `claude/plan4a-impl`. Korean copy: `2026-12-23-merchant-exits-design.ko.md`. Model check: `2026-12-23-merchant-exits-model.py` (section 11). Answers to each finding: `.superpowers/sdd/merchant-exits/rework-3.md` (third review), `rework-2.md` (second), `rework-1.md` (first).
 
 Marks: **[User]** decided by the user. **[Lead]** decided by the lead. **[Design]** chosen here because it follows from those decisions, the approved documents or the code. Code paths are under `engine/fes-sim/src/agents/`. "Plan 12-11" is the intermediation and transport plan, "plan 12-06" the merchant algorithm plan, "spec 12-09" the wholesaler design, "4a" the banking design of 2026-12-13.
 

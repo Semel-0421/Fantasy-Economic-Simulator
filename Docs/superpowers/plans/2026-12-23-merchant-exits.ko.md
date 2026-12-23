@@ -1,5 +1,7 @@
 # 상인의 출구: 구현 계획
 
+상태: 2026-12-23 사용자 승인. 구현은 통계 작업이 `claude/plan4a-impl`에 합쳐진 뒤 시작합니다.
+
 영문 원본: `2026-12-23-merchant-exits.md`. 두 문서가 다르면 영문 원본을 따릅니다. 코드 블록은 원본과 같습니다.
 
 > **에이전트 작업자에게:** 필수 하위 스킬: 이 계획을 Task 단위로 구현할 때 superpowers:subagent-driven-development 또는 superpowers:executing-plans 를 씁니다. 각 Step은 진행 상황을 적도록 체크박스(`- [ ]`) 문법을 씁니다. 먼저 `AGENTS.md` 와 `Docs/superpowers/agent-rules.md` 를 읽습니다.

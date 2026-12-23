@@ -1,5 +1,7 @@
 # Merchant Exits — Implementation Plan
 
+Status: approved by the user 2026-12-23; build starts after the statistics build joins `claude/plan4a-impl`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Read `AGENTS.md` and `Docs/superpowers/agent-rules.md` first.
 
 **Goal:** Every merchant row leaves the state "0 coins" by a rule: a member works on its company's capital and shares the profit, or is dismissed; a row on its own account pays, or goes bankrupt, and its debts end.

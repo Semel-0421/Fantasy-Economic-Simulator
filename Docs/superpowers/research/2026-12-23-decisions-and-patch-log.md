@@ -139,6 +139,15 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - User decision: the baseline re-measure and `three_years_of_seasons_hold_together` (156 turns, both data sets) run once each in the cloud when stage 1 is built, not at M3. Values are not tuned to pass; a failure is reported with its cause.
 - C2 fix round is on `claude/plan4c-c2` (8cf0556): unsold bonds counted in `sell_for_state` (towns' weekly sale included), `COIN_LIMIT` 2^50 on a continent's supply, `economy.credibility` version 3. Lead's call: in an emergency the unsold-bonds rule needs no deep deficit (one deficit year, metal under the bill, figure above 0). Balancing list: one week of unsold town bonds marks the whole year.
 
+### Statistics history and GDP joined (12-23)
+
+- Joined as fe77cc7a (branch `claude/stats-history-build` d47b1d3d). Three reviews (Antigravity twice, an Opus reviewer once), each with fixes. Closing checks: package tests 495 passed; scratch comparison to week 53 matches on both runs against a base recorded from the integration branch; full default suite 2343 passed, 1 failed, 113 skipped.
+- The one failure is not from this package: `bank_system ... foreign_foreclosure_requires_funded_exchange_for_each_sale` (venture funding 3 against 2) fails since the bond desk rounding join (5d17ab3), which had run its package filter only. Sent to that package's builder: say whether the rounding or the scene is wrong, repair that side. Lesson: a join runs the full default suite, also for a small package.
+- Found by review 3, not changed here: the share desk can consolidate a company to 0 shares (holders who all hold fewer than the ratio); the statistics treat it as a new listing. Whether the desk may do that is open for the stock market package.
+- New config limits: `labor.base_/min_/max_employment_permille` and `labor.response_permille` within 0 to 1000, min not above max.
+- Balancing list: a facility whose capacity rounds to 0 reads 1000 permille utilisation. Docs owed: spec corrections C1 to C18.
+- Next on this base: merchant exits (build), then C3.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

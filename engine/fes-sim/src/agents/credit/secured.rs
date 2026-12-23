@@ -4,6 +4,7 @@ use super::{BillRoom, CreditStats};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::finance::event_kind::CREDIT_CRUNCH;
 use crate::agents::groups::KIND_GUILD;
+use crate::agents::merchants::exits::credit::{may_take_credit, note_credit_loss, Refusals};
 use crate::agents::merchants::exits::estate::Lien;
 use crate::agents::private_banks::lender::{lendable_bill_coins, LenderId};
 use crate::agents::private_banks::resolution::resting;
@@ -18,6 +19,7 @@ use crate::probe::Counter;
 use crate::stats::{distribute_sale_proceeds, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_data::SimulationConfig;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SecuredBill {
@@ -326,6 +328,11 @@ pub fn draw_bill(
     let cash = available_lender_cash(ctx, cell, group, nation, lender)?;
     if cash < advance {
         return None;
+    }
+    if let Account::Merchant(row) = borrower {
+        if !may_take_credit(&ctx.world, config, row) {
+            return None;
+        }
     }
     let id = ctx.world.get::<BillRoom>().next_id;
     let next = id.checked_add(1)?;
@@ -679,6 +686,9 @@ pub(crate) fn write_off_bill(ctx: &mut SimContext, bill: SecuredBill) {
         kind: TransferKind::WriteOff,
     });
     ctx.services.get_mut::<CreditStats>().bills_lost += bill.balance;
+    if let Account::Merchant(row) = bill.borrower {
+        note_credit_loss(&mut ctx.world, row);
+    }
 }
 
 fn settle_collateral(ctx: &mut SimContext, row: usize) {
@@ -749,12 +759,13 @@ pub(crate) fn service_bills(ctx: &mut SimContext) {
 
 fn cash_short_consignors(
     world: &WorldState,
-    include_producers: bool,
+    config: &SimulationConfig,
     turn: i32,
 ) -> std::collections::BTreeMap<Account, i64> {
     let merchants = world.get::<AgentTable>();
     let facilities = world.get::<FacilityTable>();
     let wages = world.journal.wage_shortfalls(turn);
+    let refusals = Refusals::of(world, config);
     let shortfall = |account, cash| {
         let need = super::working_cash_shortfall(cash, account, &wages);
         (need > 0).then_some((account, need))
@@ -762,8 +773,12 @@ fn cash_short_consignors(
     let mut borrowers: std::collections::BTreeMap<Account, i64> = (0..merchants.count())
         .filter(|&a| merchants.owner[a] == crate::agents::facilities::OWNER_NPC)
         .filter_map(|a| shortfall(Account::Merchant(a as i32), merchants.cash[a]))
+        .filter(|&(account, _)| match account {
+            Account::Merchant(row) => !refusals.contain(world, row),
+            _ => true,
+        })
         .collect();
-    if include_producers {
+    if config.bill_producers {
         borrowers.extend(
             (0..facilities.count())
                 .filter(|&f| facilities.owner[f] == crate::agents::facilities::OWNER_NPC)
@@ -858,7 +873,7 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         return;
     }
     let world = &ctx.world;
-    let mut borrowers = cash_short_consignors(world, config.bill_producers, ctx.turn());
+    let mut borrowers = cash_short_consignors(world, config, ctx.turn());
     if borrowers.is_empty() {
         return;
     }

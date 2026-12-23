@@ -26,19 +26,19 @@ use DebtKind::{OwnUpkeep, Toll};
 const BID: i64 = 10;
 
 /// A row with a dealer where it stands, and no other goods on that shelf.
-struct Case {
-    solo: Solo,
+pub(in super::super) struct Case {
+    pub(in super::super) solo: Solo,
     dealer: i32,
-    cell: usize,
-    good: i32,
+    pub(in super::super) cell: usize,
+    pub(in super::super) good: i32,
 }
 
 impl Case {
-    fn new(coins: i64, dealer_cash: i64) -> Self {
+    pub(in super::super) fn new(coins: i64, dealer_cash: i64) -> Self {
         Self::of(Solo::with(coins, free_of_charges), dealer_cash)
     }
 
-    fn of(mut solo: Solo, dealer_cash: i64) -> Self {
+    pub(in super::super) fn of(mut solo: Solo, dealer_cash: i64) -> Self {
         let node = solo.world().get::<AgentTable>().node[0];
         let world = solo.world_mut();
         let payer = world.household_account_node(node) as usize;
@@ -72,34 +72,40 @@ impl Case {
         }
     }
 
-    fn row(&self) -> usize {
+    pub(in super::super) fn row(&self) -> usize {
         self.solo.row as usize
     }
 
-    fn account(&self) -> Account {
+    pub(in super::super) fn account(&self) -> Account {
         self.solo.debtor()
     }
 
-    fn group(&mut self) -> Account {
+    pub(in super::super) fn group(&mut self) -> Account {
         let home = self.solo.home;
         let groups = self.solo.world_mut().get_mut::<GroupTable>();
         Account::Group(groups.add(KIND_COMPANY, home, -1, 0, false))
     }
 
-    fn cargo(&mut self, units: i32) {
+    pub(in super::super) fn cargo(&mut self, units: i32) {
         let (row, good) = (self.solo.row, self.good);
         let cargo = self.solo.world_mut().get_mut::<CargoTable>();
         cargo.add_lot(merchant_holder(row), good, CargoLot::new(units, None));
     }
 
-    fn owes(&mut self, kind: DebtKind, age: i32, amount: i64, creditor: Account) {
+    pub(in super::super) fn owes(
+        &mut self,
+        kind: DebtKind,
+        age: i32,
+        amount: i64,
+        creditor: Account,
+    ) {
         let mut debt = self.solo.debt(kind, age, amount);
         debt.creditor = creditor;
         self.solo.table_mut().intermediation.debts.push(debt);
     }
 
     /// A loan of the national bank; its own money.
-    fn loan(&mut self, balance: i64) -> Account {
+    pub(in super::super) fn loan(&mut self, balance: i64) -> Account {
         let (row, home) = (self.solo.row, self.solo.home);
         let services = &self.solo.sim.context().services;
         let nodes = services.get::<NodeTable>();
@@ -110,7 +116,7 @@ impl Case {
     }
 
     /// A bill of `balance` on `units` put on the shelf for it; its holder.
-    fn bill(&mut self, units: i32, balance: i64) -> Account {
+    pub(in super::super) fn bill(&mut self, units: i32, balance: i64) -> Account {
         let (holder, borrower, cell) = (self.group(), self.account(), self.cell);
         let world = self.solo.world_mut();
         let id = world.get_mut::<BillRoom>().add(SecuredBill {
@@ -132,12 +138,12 @@ impl Case {
         holder
     }
 
-    fn settle(&mut self) {
+    pub(in super::super) fn settle(&mut self) {
         let row = self.row();
         go_bankrupt_all(self.solo.ctx(), [(row, BankruptcyCause::OwnDebt)]);
     }
 
-    fn next_week(&mut self) {
+    pub(in super::super) fn next_week(&mut self) {
         self.solo.world_mut().get_mut::<SimClock>().turn += 1;
     }
 
@@ -148,11 +154,11 @@ impl Case {
         budget.put_back(&mut ctx.world);
     }
 
-    fn world(&self) -> &WorldState {
+    pub(in super::super) fn world(&self) -> &WorldState {
         self.solo.world()
     }
 
-    fn write_offs(&self) -> Vec<(Account, Account, i64)> {
+    pub(in super::super) fn write_offs(&self) -> Vec<(Account, Account, i64)> {
         let accrued = self.world().journal.accruals().iter();
         let lost = accrued.filter(|entry| entry.kind == TransferKind::WriteOff);
         lost.map(|entry| (entry.payer, entry.payee, entry.amount))
@@ -169,7 +175,7 @@ impl Case {
         lost.filter(of).map(|(_, _, amount)| amount).sum()
     }
 
-    fn cash(&self, group: Account) -> i64 {
+    pub(in super::super) fn cash(&self, group: Account) -> i64 {
         group.spendable(self.world()).unwrap()
     }
 
@@ -220,12 +226,12 @@ impl Case {
     }
 }
 
-fn free_of_charges(config: &mut fes_data::SimulationConfig) {
+pub(in super::super) fn free_of_charges(config: &mut fes_data::SimulationConfig) {
     config.market_commission_permille = 0;
     config.market_storage_permille_per_week = 0;
 }
 
-fn set_group_cash(ctx: &mut SimContext, group: i32, coins: i64) {
+pub(in super::super) fn set_group_cash(ctx: &mut SimContext, group: i32, coins: i64) {
     ctx.world.get_mut::<GroupTable>().cash[group as usize] = coins;
 }
 
@@ -364,18 +370,27 @@ fn an_advance_of_a_closed_contract_is_paid_before_taxes() {
     assert_eq!(s.written_off(treasury), 2);
 }
 
+/// A row without coins at a foreign market.
+pub(in super::super) fn abroad(dealer_cash: i64) -> Case {
+    let mut solo = Solo::with(0, |config| {
+        free_of_charges(config);
+        config.international_balance = false;
+        config.npc_loan_max_reserve_share = fes_core::Fx::ZERO;
+    });
+    let (nodes, home) = (solo.nodes(), solo.currency());
+    let markets = solo.world().get::<MarketStore>();
+    let abroad = (0..markets.market_count()).find(|&node| {
+        markets.market_cell_count[node] > 0 && node_currency(nodes, node as i32) != home
+    });
+    let abroad = abroad.expect("a foreign market") as i32;
+    solo.world_mut().get_mut::<AgentTable>().node[0] = abroad;
+    Case::of(solo, dealer_cash)
+}
+
 #[test]
 fn foreign_goods_are_settled_where_the_row_stands() {
     for reserve in [100_000, 0] {
-        let mut solo = Solo::with(0, free_of_charges);
-        let (nodes, home) = (solo.nodes(), solo.currency());
-        let markets = solo.world().get::<MarketStore>();
-        let abroad = (0..markets.market_count()).find(|&node| {
-            markets.market_cell_count[node] > 0 && node_currency(nodes, node as i32) != home
-        });
-        let abroad = abroad.expect("a foreign market") as i32;
-        solo.world_mut().get_mut::<AgentTable>().node[0] = abroad;
-        let mut s = Case::of(solo, 1000);
+        let mut s = abroad(1000);
         let bank = s.solo.world_mut().get_mut::<BankState>();
         bank.international_reserve.fill(reserve);
         s.next_week();
@@ -393,7 +408,7 @@ fn foreign_goods_are_settled_where_the_row_stands() {
     }
 }
 
-fn coins_by_currency(s: &Case) -> Vec<i64> {
+pub(in super::super) fn coins_by_currency(s: &Case) -> Vec<i64> {
     let here = node_currency(
         s.solo.nodes(),
         s.world().get::<GroupTable>().node[s.dealer as usize],

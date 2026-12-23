@@ -151,6 +151,20 @@ Load rules: none new. Not added: "a dormant row stands at home" and "a dormant r
 
 The yearly trait score leaves dormant rows out: they would count as survivors of a trait without coins.
 
+### Task 7: loans and bills end
+
+Built: `exits/credit.rs` (`overdue_rows`, `Refusals`, `may_take_credit`, `note_credit_loss`), `exits/dealer_sale.rs` (the sale to the dealer where a row stands, moved out of `liquidation.rs`), `step_down_vehicle(s)`, `BankruptcyCause::{Loan, Bill}`, and the seizure abroad (`Bank::seize_abroad`).
+
+- Before: compile failure only. After: 343 of 343 (`exits::`, `bank`, `secured`, `credit`, `consignment`, `systems_banks`, `insolvency`, `systems_merchants`, `loan`, `vehicle`, without `stock_burst`), 100 of 100 again after a last clean-up of `bank_npc.rs`; clippy clean for all targets.
+- `credit_overdue(row)` of the plan is the map `overdue_rows`, because its callers ask for all rows of a week.
+- **Seizure abroad** sells to the dealer, converts into the row's currency through the exchange (the row bears its fee, as in the bankruptcy) and gives the bank no more than the loan. What one unit brings above the loan stays with the row. If the exchange cannot take the price of one unit, nothing is sold. The domestic seizure is unchanged.
+- **A wagon that steps down** is sold for the wagon's bid and the row then has a cart: one step, as the yearly wear does it. The step happens in the week the age is exactly `bankrupt_weeks - 2`.
+- The wait after a loss also starts when a bill without recourse is written off ("a row whose loan or bill was written off", design 7.3).
+- An employed row with a bad loan or bill is not listed; Task 13 marks it for dismissal.
+- The listed tests of the plan's table (`bank_npc` tests, `consignment_bills`) pass unchanged; none leaves a recourse bill open for more than 13 weeks.
+
+Load rules: none new. `credit_lost_week` has one writer, `note_credit_loss`, which sets the current week; the rule of Task 2 (a week from 0 to the current one) holds.
+
 ## Balancing list
 
 None yet.

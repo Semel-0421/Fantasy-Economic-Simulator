@@ -8,6 +8,7 @@ use super::exits::{
     estate::pay_estates,
     list_bankrupts,
     own_debts::collect_own_debts,
+    step_down_vehicles,
     waits::end_held_arrivals,
     BankruptcyCause,
 };
@@ -497,6 +498,7 @@ impl MerchantSystem {
         });
         let mark = ctx.world.probe().timer();
         revive_dormant(ctx);
+        step_down_vehicles(ctx);
         let mut bankrupt: BTreeMap<i32, BankruptcyCause> =
             list_bankrupts(ctx).into_iter().collect();
         for &row in &self.scratch.insolvent {

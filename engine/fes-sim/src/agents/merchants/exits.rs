@@ -1,4 +1,6 @@
 //! What is saved of merchants that fail, wait or start again (merchant exits, parts B and C).
+pub(crate) mod credit;
+pub(crate) mod dealer_sale;
 pub(crate) mod dormancy;
 pub(crate) mod estate;
 pub(crate) mod liquidation;
@@ -110,16 +112,31 @@ pub(crate) fn on_own_account(world: &WorldState, row: i32) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BankruptcyCause {
     OwnDebt,
+    Loan,
+    Bill,
 }
 
 /// The bankrupts of the week, in row order: rows on their own account whose oldest own debt has
-/// reached the limit.
+/// reached the limit, or whose loan or recourse bill is past its own.
 pub(crate) fn list_bankrupts(ctx: &SimContext) -> Vec<(i32, BankruptcyCause)> {
-    let limit = ctx.services.database.config.merchant_bankrupt_weeks;
-    let ages = own_debts::debt_ages(&ctx.world);
-    (0..)
-        .zip(ages)
-        .filter(|&(row, age)| age > 0 && age >= limit && !dormancy::is_dormant(&ctx.world, row))
-        .map(|(row, _)| (row, BankruptcyCause::OwnDebt))
-        .collect()
+    let config = &ctx.services.database.config;
+    let limit = config.merchant_bankrupt_weeks;
+    let mut causes = credit::overdue_rows(&ctx.world, config);
+    causes.retain(|&row, _| on_own_account(&ctx.world, row));
+    for (row, age) in (0..).zip(own_debts::debt_ages(&ctx.world)) {
+        if age > 0 && age >= limit {
+            causes.insert(row, BankruptcyCause::OwnDebt);
+        }
+    }
+    causes.retain(|&row, _| !dormancy::is_dormant(&ctx.world, row));
+    causes.into_iter().collect()
+}
+
+/// Two weeks before the limit a row gives up a step of its vehicle.
+pub(crate) fn step_down_vehicles(ctx: &mut SimContext) {
+    let warning = ctx.services.database.config.merchant_bankrupt_weeks - 2;
+    let ages = (0..).zip(own_debts::debt_ages(&ctx.world));
+    for (row, _) in ages.filter(|&(_, age)| age > 0 && age == warning) {
+        liquidation::step_down_vehicle(ctx, row);
+    }
 }

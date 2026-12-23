@@ -5,14 +5,11 @@ Paths below are under `engine/fes-sim/src/` unless they start with `engine/` or 
 
 ## Open questions for the lead
 
-**Q1. Tasks 3, 5 and 6 are marked "not buildable as written" by the plan itself** (plan lines 15 and 17; Task 6 also at line 477). The plan's order is: Tasks 1 and 2, a throwaway spike that answers K1 to K13, Task 4 and Task 7's calendar and forecast views, then *the Planner's rewrite* of Tasks 3, 5 and 6. The order to build all tasks of stage 1 does not say whether the spike and the rewrite have happened. No spike report and no rewrite is on `claude/seasons-stage1`, `claude/plan4a-impl` or in the decision log.
-- What does not wait: Tasks 1, 2, 4, Task 7 without `crop_view`, the spike.
-- What waits: Tasks 3, 5, 6, `crop_view`, Task 9.
-- **State now:** the first group is built and pushed and the spike has run; its answers and seven questions (R-a to R-f and Q3) are in "The spike" below. Tasks 3, 5, 6, `crop_view` and Task 9 wait for the lead's confirmation. The final merge of `claude/plan4a-impl` and the last test run wait with them.
-- Proposal: this session builds the first group, runs the spike on a local branch (never pushed, as the plan says), and writes its answers here as proposed interfaces. The lead then confirms or changes them, and that confirmation is the rewrite.
+**Q1 (order of Tasks 3, 5, 6) and Q2 (Task 9's run)** are answered by the lead's orders: R-a to R-f and Q3 confirmed, both runs ordered and done. Results in "The two runs".
 
-**Q2. Task 9's run.** `three_years_of_seasons_hold_together` steps 156 turns after the prehistory on both data sets. Standing orders forbid measurement runs without the lead's word, so it is read as waiting for the lead's order, as the baseline does. The test and its counter can be written without it.
-
+**Still open:**
+- **Task 9's limit** fails on both sets, almost as often in the base. Should it stay at 8 weeks, be compared with the base, or wait for the balance step?
+- **Hired carriers** (Task 5, finding 2): should the hire of a carrier follow `merchants.cross_level` too?
 - **R-a in practice.** A farm that works always has something growing: what it grows during a season waits for the next one. "No crop standing" is therefore true only for a farm that has stood idle through a whole harvest, so a working farm can never change its use, and one bought at an auction only after it lay idle that long. Built as ordered. If a change of use should stay possible, the rule needs another moment, for example "no harvest due", with the young crop booked as a loss.
 
 ## Step 0a. Anchors
@@ -67,7 +64,7 @@ Same = the name exists and does what the task says. "Moved" gives the present pl
 
 ## Step 0c. The baseline re-measure (Task 0 Step 5)
 
-**Waits for the lead's order.** It is a 156-turn run of both data sets with recording code that is thrown away.
+**Done on the lead's order;** results in "The two runs" at the end. What was written before it:
 - What the tasks need from it: only Task 9's limit (`longest_sold_out` at most 8 weeks) is compared with it, to tell a sell-out the seasons cause from one that was there before. The plan also wants the figures brought to the Planner before Task 1 if the base already exceeds 8.
 - Tasks 1 to 7 take no value from it and can be built without it. Every value they use is a placeholder of the spec behind a named key: `households.fresh_premium_permille`, `seasons.harvest_year_lead_weeks`, `seasons.forecast_lead_weeks`, `seasons.drought_permille`, `seasons.bumper_permille`, `seasons.keep_spoil_permille`, `seasons.min_offer_weeks`, and the columns of `harvest.csv`, `food_groups.csv` and `goods.csv`.
 - Without it, a failure of Task 9 cannot be laid to the seasons.
@@ -377,3 +374,250 @@ The tax cost of a joined lot (`i128`) now adds with saturation, as the book cost
 **Statistics.** The idle log needed no code: a farm grows all year, so a week that grows is `Ran` with the units grown, and a week that only brings in a harvest keeps the outcome of the job (for example `MissingInput`, 0 made). There is therefore no farm "out of season" in the log and no use for "no capacity week". The production accounts book output only when it is brought in, so each unit once. `a_release_is_output_but_no_run` holds both.
 
 **Commands on the merged tree** (from `engine/`): fmt and clippy (`--workspace --all-targets --all-features -D warnings`) clean. `cargo nextest run -p fes-data`: `97 tests run: 97 passed, 5 skipped`. `cargo nextest run -p fes-sim --all-features --lib --test integration -E '<seasons, spoilage, production, start, investment, upkeep, lots, tax_books, economy::pricing, stats, world, input_*, systems_production/pricing/purses/finance, living_start, coin_conservation, player_commands, save_*, aid*, reject_reasons, private_banks_invest, economy_health, js_safe, household_reach, views_*, metals_*, credibility_*, crisis, fiscal_*, opening*, stock_market, bank_kit>'`: `1286 tests run: 1286 passed (9 slow), 1242 skipped`. An earlier start of the same filter was stopped by hand at test 831, to give the processor to the baseline run; it had shown the one `series_tests` failure above. Not run: the other 1,242 tests, as ordered.
+
+## The two runs (156 turns, each once)
+
+**The seasons run fails Task 9's limit on both sets.** No other check of it failed: over 156 weeks no coin was off, no stock, crop or store was negative, and no farm year was broken. No value was tuned.
+
+| Set | Faults (staple × market over 8 weeks) | Same count in the base | Wall time base | Wall time seasons |
+|---|---|---|---|---|
+| free | 9 | 8 | 27.6 s | 25.5 s |
+| fullscale | 1,330 | 1,311 | 69 min 48 s | 58 min 36 s |
+
+**What was run.** Base: `742ff2f`, the commit this branch was cut from. Seasons: `1cc789b`, before the review fixes and before the merge (not repeated, as ordered). Both with the same throwaway recording code, which was never committed.
+
+**Read the full-scale wall times with care.** Builds and tests ran beside both runs, so they do not show what seasons cost. The base run would also have been cut off: the `long` profile ends a test at 3,600 s. I paused my own nextest process at 3,395 s and let it go on when the test had ended. The seasons run was started from the test binary, without a limit. At 58.6 minutes the full-scale test is close to that limit; the profile was not changed.
+
+### Staples: markets sold out for more than 8 weeks in a row
+
+| Set, good | Markets | Base | Seasons | In both | New | Gone | Mean weeks sold out, base → seasons |
+|---|---|---|---|---|---|---|---|
+| free, grain | 16 | 1 | 1 | 1 | 0 | 0 | 9.8 → 9.8 |
+| free, flour | 8 | 0 | 1 | 0 | 1 | 0 | 0.0 → 3.9 |
+| free, bread | 28 | 5 | 5 | 5 | 0 | 0 | 34.8 → 34.4 |
+| free, porridge | 28 | 2 | 2 | 2 | 0 | 0 | 47.4 → 47.9 |
+| fullscale, grain | 548 | 3 | 3 | 3 | 0 | 0 | 0.9 → 0.9 |
+| fullscale, flour | 250 | 150 | 150 | 150 | 0 | 0 | 88.5 → 87.8 |
+| fullscale, bread | 1,500 | 612 | 606 | 429 | 177 | 183 | 43.4 → 43.6 |
+| fullscale, porridge | 1,500 | 546 | 571 | 361 | 210 | 185 | 54.8 → 55.8 |
+
+**Free set, each fault:**
+
+| Good, market | Base | Seasons |
+|---|---|---|
+| grain, 12 (Borealis City 1-1) | 156 | 156 |
+| flour, 12 (Borealis City 1-1) | 0 | 30 |
+| bread, 16 (plains village, Aurelia 1-1-1) | 12 | 12 |
+| bread, 17 (Aurelia Village 1-1-2) | 12 | 12 |
+| bread, 18 (plains village, Aurelia 1-2-1) | 12 | 12 |
+| bread, 26 (Borealis Village 1-1-1) | 13 | 13 |
+| porridge, 26 (Borealis Village 1-1-1) | 13 | 14 |
+| bread, 27 (Borealis Village 1-1-2) | 13 | 13 |
+| porridge, 27 (Borealis Village 1-1-2) | 13 | 13 |
+
+**What I think causes it (not traced).**
+- Most of it is not the seasons: the same goods fail in the base by about the same amount. On fullscale the same 150 of 250 flour markets and the same 3 grain markets fail with and without seasons.
+- For bread and porridge on fullscale the *number* of markets hardly moves, but which ones they are does (177 new and 183 gone for bread). Their longest spells are 13 to 23 weeks in both runs. This looks like a food supply that is short everywhere, with chance deciding where, and not like a gap before each harvest. The two runs also differ from week 1 on, so a single market cannot be compared.
+- **The one new fault that is clear is flour in market 12 of the free set**, sold out in the last 30 weeks. Its market never has grain on the shelf in either run. In the base its flour never ran out. My guess is less flour from elsewhere: the set's flour shelf at the end is 1,570 against 1,731. This was not followed further.
+- The limit of 8 weeks therefore cannot pass on today's data, seasons or not.
+
+### Longest time sold out, by good
+
+Over 8 = number of markets; longest = weeks. Group is the good's category index. Several markets can share the longest time; one is named.
+
+**free**
+
+| Group | Good | Markets base / seasons | Over 8, base → seasons | Longest base (market) | Longest seasons (market) |
+|---|---|---|---|---|---|
+| 0 | grain | 16 / 16 | 1 → 1 | 156 (12) | 156 (12) |
+| 0 | produce | 28 / 28 | 2 → 2 | 156 (12) | 156 (12) |
+| 1 | livestock | 15 / 15 | 2 → 2 | 156 (12) | 156 (12) |
+| 2 | fish | 13 / 28 | 2 → 2 | 156 (12) | 156 (12) |
+| 3 | fibre | 22 / 22 | 1 → 1 | 41 (12) | 137 (12) |
+| 4 | timber | 14 / 14 | 2 → 2 | 28 (14) | 68 (8) |
+| 5 | stone | 15 / 15 | 1 → 1 | 45 (13) | 80 (13) |
+| 5 | clay | 15 / 15 | 2 → 2 | 104 (13) | 137 (13) |
+| 6 | ore | 13 / 13 | 3 → 4 | 79 (13) | 87 (13) |
+| 5 | salt | 28 / 28 | 6 → 7 | 150 (12) | 120 (12) |
+| 7 | flour | 8 / 8 | 0 → 1 | 0 (15) | 30 (12) |
+| 1 | meat | 28 / 28 | 2 → 1 | 13 (26) | 11 (26) |
+| 1 | leather | 8 / 8 | 6 → 5 | 106 (9) | 114 (9) |
+| 3 | yarn | 8 / 8 | 1 → 1 | 9 (12) | 12 (12) |
+| 3 | cloth | 8 / 8 | 0 → 1 | 0 (15) | 10 (12) |
+| 4 | lumber | 8 / 8 | 2 → 2 | 140 (8) | 151 (8) |
+| 4 | charcoal | 28 / 28 | 9 → 10 | 58 (8) | 51 (8) |
+| 5 | brick | 28 / 28 | 3 → 3 | 15 (8) | 14 (13) |
+| 6 | iron | 8 / 8 | 5 → 5 | 83 (13) | 86 (9) |
+| 7 | bread | 28 / 28 | 5 → 5 | 13 (27) | 13 (27) |
+| 7 | porridge | 28 / 28 | 2 → 2 | 13 (27) | 14 (26) |
+| 7 | cheese | 28 / 28 | 0 → 2 | 3 (15) | 17 (15) |
+| 7 | salt_fish | 28 / 28 | 2 → 0 | 15 (26) | 0 (35) |
+| 8 | ale | 28 / 28 | 7 → 8 | 51 (17) | 51 (31) |
+| 3 | clothes | 28 / 28 | 13 → 16 | 17 (11) | 18 (11) |
+| 3 | shoes | 28 / 28 | 14 → 15 | 19 (15) | 19 (15) |
+| 9 | pottery | 28 / 28 | 11 → 10 | 14 (29) | 16 (29) |
+| 9 | cookware | 28 / 28 | 17 → 15 | 22 (9) | 17 (8) |
+| 9 | candles | 28 / 28 | 2 → 4 | 16 (12) | 16 (10) |
+| 10 | barrels | 28 / 28 | 2 → 2 | 156 (12) | 156 (12) |
+| 12 | saffra | 28 / 28 | 4 → 3 | 156 (13) | 156 (13) |
+| 12 | luneth | 28 / 28 | 5 → 5 | 156 (13) | 156 (13) |
+| 12 | varn | 28 / 28 | 3 → 3 | 156 (14) | 156 (14) |
+| 12 | solith | 28 / 28 | 3 → 3 | 10 (15) | 10 (15) |
+| 12 | argen | 28 / 28 | 3 → 4 | 156 (13) | 156 (14) |
+| 12 | keshite | 28 / 28 | 5 → 5 | 156 (8) | 156 (13) |
+| 12 | mythar | 28 / 28 | 0 → 1 | 3 (15) | 10 (26) |
+| 12 | saffra_spice | 28 / 28 | 1 → 0 | 9 (9) | 7 (33) |
+
+15 other goods were never sold out for more than 8 weeks in either run.
+
+**fullscale**
+
+| Group | Good | Markets base / seasons | Over 8, base → seasons | Longest base (market) | Longest seasons (market) |
+|---|---|---|---|---|---|
+| 0 | grain | 548 / 548 | 3 → 3 | 156 (280) | 156 (280) |
+| 0 | produce | 1,500 / 1,500 | 172 → 51 | 156 (280) | 156 (280) |
+| 1 | livestock | 564 / 564 | 36 → 36 | 156 (329) | 156 (329) |
+| 2 | fish | 557 / 1,500 | 3 → 358 | 156 (260) | 20 (687) |
+| 4 | timber | 564 / 564 | 42 → 42 | 156 (329) | 156 (329) |
+| 5 | stone | 564 / 564 | 75 → 75 | 156 (318) | 156 (318) |
+| 5 | clay | 564 / 564 | 42 → 42 | 156 (315) | 156 (315) |
+| 6 | ore | 541 / 541 | 37 → 37 | 156 (315) | 156 (315) |
+| 5 | salt | 1,500 / 1,500 | 558 → 611 | 156 (321) | 156 (321) |
+| 7 | flour | 250 / 250 | 150 → 150 | 156 (328) | 156 (328) |
+| 1 | meat | 1,500 / 1,500 | 367 → 121 | 156 (329) | 156 (329) |
+| 1 | hides | 250 / 250 | 5 → 5 | 156 (121) | 127 (131) |
+| 1 | leather | 250 / 250 | 105 → 84 | 156 (329) | 156 (329) |
+| 4 | lumber | 250 / 250 | 33 → 34 | 156 (329) | 156 (170) |
+| 4 | charcoal | 1,500 / 1,500 | 418 → 474 | 156 (322) | 156 (300) |
+| 5 | cut_stone | 1,500 / 1,500 | 561 → 584 | 17 (244) | 18 (205) |
+| 5 | brick | 1,500 / 1,500 | 536 → 538 | 19 (90) | 20 (300) |
+| 6 | iron | 250 / 250 | 74 → 74 | 156 (288) | 156 (282) |
+| 7 | bread | 1,500 / 1,500 | 612 → 606 | 23 (1081) | 18 (1210) |
+| 7 | porridge | 1,500 / 1,500 | 546 → 571 | 14 (1432) | 18 (993) |
+| 7 | cheese | 1,500 / 1,500 | 215 → 203 | 14 (160) | 17 (181) |
+| 7 | salt_fish | 1,500 / 1,500 | 396 → 0 | 13 (1579) | 1 (784) |
+| 7 | sausage | 1,500 / 1,500 | 298 → 0 | 18 (392) | 1 (1566) |
+| 7 | pickles | 1,500 / 1,500 | 420 → 0 | 10 (1561) | 0 (1579) |
+| 8 | ale | 1,500 / 1,500 | 519 → 555 | 57 (1321) | 55 (1446) |
+| 3 | clothes | 1,500 / 1,500 | 435 → 328 | 21 (704) | 22 (231) |
+| 3 | shoes | 1,500 / 1,500 | 481 → 326 | 20 (589) | 20 (303) |
+| 9 | pottery | 1,500 / 1,500 | 412 → 385 | 21 (323) | 25 (447) |
+| 9 | cookware | 1,500 / 1,500 | 340 → 292 | 22 (1506) | 23 (780) |
+| 9 | candles | 1,500 / 1,500 | 124 → 140 | 19 (217) | 20 (148) |
+| 10 | barrels | 1,500 / 1,500 | 10 → 10 | 156 (300) | 156 (300) |
+| 12 | saffra | 1,500 / 1,500 | 52 → 53 | 156 (320) | 156 (325) |
+| 12 | mirel | 1,500 / 1,500 | 4 → 4 | 11 (1332) | 10 (1332) |
+| 12 | luneth | 1,500 / 1,500 | 61 → 56 | 156 (325) | 156 (325) |
+| 12 | varn | 1,500 / 1,500 | 53 → 53 | 156 (325) | 156 (325) |
+| 12 | elowen | 1,500 / 1,500 | 4 → 3 | 10 (559) | 11 (556) |
+| 12 | solith | 1,500 / 1,500 | 45 → 46 | 120 (315) | 120 (300) |
+| 12 | argen | 1,500 / 1,500 | 48 → 48 | 156 (290) | 156 (315) |
+| 12 | keshite | 1,500 / 1,500 | 55 → 52 | 119 (325) | 119 (325) |
+| 12 | dravine | 1,500 / 1,500 | 2 → 3 | 11 (1034) | 13 (1030) |
+| 12 | mythar | 1,500 / 1,500 | 6 → 2 | 13 (1131) | 13 (240) |
+| 12 | saffra_spice | 1,500 / 1,500 | 125 → 126 | 13 (1434) | 13 (1105) |
+| 12 | luneth_silk | 1,500 / 1,500 | 122 → 117 | 15 (782) | 15 (1057) |
+| 12 | varn_cloth | 1,500 / 1,500 | 123 → 133 | 15 (831) | 15 (1057) |
+
+9 other goods were never sold out for more than 8 weeks in either run.
+
+On fullscale the preserved foods stop running out (salt fish 396 → 0 markets over 8 weeks, sausage 298 → 0, pickles 420 → 0), and produce and meat run out in fewer markets. **Fish is the other side of it:** with fresh first, 1,500 markets ask for it instead of 557, and 358 of them were sold out for more than 8 weeks (3 before).
+
+### Week by week
+
+Grain price: mean over cells weighted by what is on the shelf, 1000 = base price. Plan: mean production plan of the grain cells, 1000 = full. Fresh food: produce, meat and fish, units a week.
+
+**free**
+
+| Week | Grain on shelves, base | seasons | Growing / to bring in | Price base | seasons | Plan base | seasons | Flour base | seasons | Bread base | seasons | Fresh bought in villages, base | seasons | from home, seasons |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 5,788 | 4,659 | 14,596 / 0 | 378 | 385 | 963 | 986 | 596 | 558 | 977 | 938 | 96 | 121 | 124 |
+| 8 | 6,009 | 5,632 | 10,449 / 3,930 | 384 | 358 | 963 | 986 | 600 | 571 | 951 | 894 | 99 | 120 | 120 |
+| 16 | 6,257 | 18,200 | 1,505 / 0 | 390 | 581 | 963 | 965 | 606 | 520 | 920 | 989 | 96 | 120 | 120 |
+| 24 | 6,541 | 17,763 | 2,641 / 0 | 394 | 331 | 963 | 965 | 635 | 557 | 917 | 1,105 | 106 | 124 | 123 |
+| 32 | 6,871 | 17,084 | 3,432 / 0 | 398 | 332 | 963 | 962 | 724 | 627 | 825 | 1,138 | 86 | 126 | 120 |
+| 40 | 7,225 | 16,395 | 3,998 / 0 | 402 | 333 | 963 | 962 | 768 | 713 | 826 | 1,088 | 87 | 130 | 120 |
+| 48 | 7,568 | 15,638 | 4,566 / 0 | 405 | 334 | 963 | 962 | 799 | 788 | 945 | 1,114 | 85 | 134 | 120 |
+| 56 | 7,915 | 14,966 | 5,129 / 0 | 407 | 334 | 963 | 962 | 920 | 879 | 985 | 1,070 | 84 | 126 | 120 |
+| 64 | 8,213 | 16,977 | 291 / 2,250 | 410 | 336 | 963 | 962 | 1,001 | 957 | 1,005 | 1,053 | 82 | 126 | 120 |
+| 72 | 8,573 | 18,533 | 925 / 0 | 412 | 340 | 963 | 962 | 1,074 | 1,018 | 970 | 978 | 78 | 123 | 120 |
+| 80 | 9,089 | 17,806 | 1,587 / 0 | 414 | 340 | 963 | 962 | 1,137 | 1,056 | 934 | 923 | 77 | 121 | 120 |
+| 88 | 9,098 | 16,907 | 2,152 / 0 | 418 | 342 | 963 | 962 | 1,188 | 1,103 | 923 | 847 | 77 | 120 | 120 |
+| 96 | 9,206 | 16,101 | 2,712 / 0 | 422 | 343 | 963 | 962 | 1,235 | 1,194 | 928 | 706 | 75 | 121 | 120 |
+| 104 | 9,418 | 15,275 | 3,269 / 0 | 425 | 345 | 963 | 962 | 1,346 | 1,248 | 841 | 677 | 74 | 117 | 120 |
+| 112 | 9,720 | 14,620 | 3,043 / 517 | 427 | 346 | 963 | 962 | 1,413 | 1,302 | 837 | 655 | 70 | 122 | 120 |
+| 120 | 10,023 | 17,024 | 928 / 0 | 429 | 344 | 963 | 968 | 1,483 | 1,348 | 820 | 613 | 71 | 116 | 120 |
+| 128 | 10,258 | 16,322 | 2,799 / 0 | 430 | 345 | 963 | 968 | 1,553 | 1,397 | 799 | 603 | 72 | 122 | 120 |
+| 136 | 10,523 | 15,586 | 4,187 / 0 | 431 | 346 | 963 | 965 | 1,590 | 1,469 | 792 | 624 | 72 | 121 | 120 |
+| 144 | 10,820 | 14,859 | 5,310 / 0 | 433 | 348 | 963 | 962 | 1,655 | 1,491 | 823 | 657 | 72 | 120 | 120 |
+| 152 | 11,106 | 14,144 | 5,874 / 0 | 433 | 349 | 963 | 962 | 1,710 | 1,533 | 791 | 591 | 72 | 122 | 120 |
+| 156 | 11,262 | 13,797 | 6,154 / 0 | 434 | 350 | 963 | 962 | 1,731 | 1,570 | 810 | 552 | 70 | 123 | 120 |
+
+**fullscale**
+
+| Week | Grain on shelves, base | seasons | Growing / to bring in | Price base | seasons | Plan base | seasons | Flour base | seasons | Bread base | seasons | Fresh bought in villages, base | seasons | from home, seasons |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 56,874 | 141,249 | 89,942 / 0 | 306 | 335 | 984 | 985 | 1,088 | 1,049 | 4,236 | 4,152 | 26,238 | 30,184 | 7,780 |
+| 8 | 59,481 | 138,731 | 94,448 / 0 | 305 | 335 | 984 | 985 | 1,011 | 955 | 3,202 | 3,224 | 3,158 | 4,205 | 7,615 |
+| 16 | 62,058 | 144,675 | 66,848 / 21,930 | 306 | 330 | 984 | 985 | 1,027 | 948 | 2,975 | 2,992 | 3,301 | 4,536 | 7,645 |
+| 24 | 64,648 | 214,700 | 16,895 / 0 | 305 | 331 | 984 | 984 | 1,039 | 948 | 3,261 | 3,407 | 3,069 | 4,400 | 7,624 |
+| 32 | 67,183 | 211,174 | 21,571 / 0 | 305 | 325 | 984 | 984 | 1,036 | 926 | 3,669 | 3,826 | 3,110 | 4,554 | 7,608 |
+| 40 | 65,655 | 195,309 | 31,349 / 4,540 | 305 | 366 | 988 | 986 | 4,738 | 6,667 | 5,642 | 5,998 | 2,754 | 4,937 | 7,615 |
+| 48 | 65,484 | 186,827 | 42,627 / 328 | 305 | 386 | 990 | 988 | 8,640 | 12,747 | 7,005 | 7,846 | 3,140 | 5,579 | 7,596 |
+| 56 | 67,617 | 170,930 | 64,264 / 0 | 304 | 364 | 990 | 988 | 12,830 | 17,568 | 7,661 | 8,773 | 3,014 | 5,303 | 7,589 |
+| 64 | 70,446 | 157,046 | 76,531 / 6,474 | 304 | 346 | 988 | 986 | 15,889 | 20,652 | 8,723 | 10,249 | 3,093 | 5,362 | 7,577 |
+| 72 | 72,849 | 198,877 | 27,928 / 15,739 | 304 | 390 | 987 | 986 | 18,167 | 21,727 | 9,518 | 11,170 | 3,013 | 5,118 | 7,565 |
+| 80 | 74,438 | 205,555 | 46,872 / 0 | 304 | 336 | 987 | 986 | 20,123 | 21,872 | 10,246 | 12,148 | 2,911 | 5,145 | 7,540 |
+| 88 | 75,562 | 194,285 | 64,980 / 0 | 304 | 335 | 988 | 984 | 22,165 | 22,382 | 10,838 | 12,733 | 2,797 | 4,971 | 7,558 |
+| 96 | 76,626 | 203,364 | 52,220 / 7,091 | 304 | 346 | 988 | 984 | 23,749 | 23,243 | 11,105 | 13,374 | 2,760 | 4,875 | 7,554 |
+| 104 | 78,106 | 198,941 | 68,804 / 0 | 304 | 347 | 986 | 985 | 24,272 | 23,584 | 11,740 | 14,127 | 2,881 | 5,009 | 7,537 |
+| 112 | 79,676 | 187,764 | 85,418 / 0 | 304 | 344 | 985 | 984 | 24,330 | 24,117 | 12,654 | 14,919 | 2,969 | 5,208 | 7,526 |
+| 120 | 79,417 | 196,207 | 45,811 / 33,999 | 305 | 338 | 985 | 984 | 24,850 | 24,727 | 13,549 | 15,812 | 2,877 | 5,028 | 7,544 |
+| 128 | 79,761 | 243,329 | 37,995 / 0 | 303 | 351 | 985 | 987 | 25,281 | 25,412 | 14,420 | 16,556 | 2,896 | 5,068 | 7,519 |
+| 136 | 79,929 | 232,337 | 57,965 / 0 | 303 | 352 | 985 | 987 | 25,770 | 26,156 | 15,300 | 17,446 | 2,772 | 4,887 | 7,529 |
+| 144 | 80,481 | 224,170 | 61,336 / 8,171 | 303 | 349 | 986 | 983 | 26,285 | 26,442 | 15,760 | 18,308 | 2,699 | 4,717 | 7,530 |
+| 152 | 80,969 | 239,567 | 54,459 / 1,336 | 303 | 359 | 986 | 984 | 26,785 | 26,465 | 16,256 | 19,202 | 2,841 | 4,934 | 7,534 |
+| 156 | 81,204 | 235,487 | 62,067 / 0 | 303 | 352 | 986 | 984 | 27,122 | 26,661 | 16,567 | 19,602 | 2,733 | 4,827 | 7,528 |
+
+## Balancing list (measured, no rule changed)
+
+**R-b, the first year's company tax.** The company tax is 10% of profit (`tax_company`, not set in either data set). The tax collected was not recorded; this is computed from the crop records:
+
+| Set | Opening crops: value at base price | their book cost | Share | A year later: value | cost | Share |
+|---|---|---|---|---|---|---|
+| free | 237,174 | 23,236 | 9.8% | 107,568 | 14,100 | 13.1% |
+| fullscale | 4,576,204 | 339,948 | 7.4% | 1,588,238 | 233,664 | 14.7% |
+
+"Opening" is the first week after the prehistory, so some cost is already in it. With the share of a year later, the opening crops would have carried about 7,800 coins more cost on the free set and 333,000 on fullscale. The first year's company tax is therefore too high by about 780 and 33,000 coins, once. This holds only if all is sold at base price at a profit; at the lower prices seen it is less.
+
+**R-d, home produce and fresh food in villages.** A week on average, by year:
+
+| Set | Bought, base (years 1, 2, 3) | Bought, seasons | From home, seasons |
+|---|---|---|---|
+| free | 92, 77, 72 | 124, 123, 122 | 120, 121, 121 |
+| fullscale | 3,525, 2,965, 2,810 | 5,186, 5,150, 4,940 | 7,642, 7,563, 7,532 |
+
+Villages buy more fresh food than before, although about half of the fresh food asked for comes from home (free: 120 of 239 a week; fullscale: about 7,500 of 14,900). On the free set the rest is bought in full; on fullscale about 2,400 a week stay unmet. Produce alone was not recorded.
+
+**R-e, grain is grown for more than its market sells.** Shelf and price at the highest shelf of each year:
+
+| Set, year | Base: highest shelf (week), price | Seasons: highest shelf (week), price | Grain made a week, base / seasons | Grain used a week, base / seasons |
+|---|---|---|---|---|
+| free, 1 | 7,747 (52), 406 | 18,200 (16), 581 | 99 / 300 | 54 / 64 |
+| free, 2 | 9,418 (104), 425 | 18,934 (67), 339 | 107 / 104 | 62 / 62 |
+| free, 3 | 11,262 (156), 434 | 17,263 (118), 344 | 109 / 68 | 57 / 61 |
+| fullscale, 1 | 67,337 (33), 305 | 214,700 (24), 331 | 1,055 / 2,172 | 717 / 972 |
+| fullscale, 2 | 78,106 (104), 304 | 210,217 (75), 367 | 1,327 / 1,948 | 1,046 / 1,218 |
+| fullscale, 3 | 81,204 (156), 303 | 244,231 (127), 353 | 842 / 2,127 | 708 / 996 |
+
+Grain piles up in both runs. On fullscale the seasons shelf is about 3 times the base at the end (235,487 against 81,204), and it starts higher because the opening shelves hold grain until the harvest. The price does not collapse after a harvest: it stays at about 0.33 to 0.58 of the base price, near the base run's 0.30 to 0.43. "Used" is what facilities took as an input; what households and others bought is not in it.
+
+**R-f, the plan's "needed until the next harvest".** The plan does not react to the harvest: its mean stays between 962 and 986 on the free set and between 983 and 988 on fullscale, about as in the base (963; 984 to 990), although the shelves hold more grain (about three times as much on fullscale). The mean covers all grain cells, most of which are bare on fullscale (about 1,400 of 1,596), so a single market can move more than this shows.
+
+## Not checked
+
+- The full default suite and the long profile; on the merged tree 1,242 of the 2,528 `fes-sim` tests did not run.
+- The three-year run on the merged code with the review fixes: both runs are of the code before them.
+- The cause of the new flour fault, and why bread, porridge and flour are short in the base.
+- What seasons cost in time, the golden fixtures (recorded again at M3) and `engine/fixtures/data/`.
+- The untested points named under each task (for example the seizure of a farm with a crop standing in a bankruptcy).

@@ -45,7 +45,7 @@ impl<'a> OwnerCurrencies<'a> {
 
     pub(crate) fn of(&self, owner: Account) -> Option<i32> {
         let home = match owner {
-            Account::Noble(_) | Account::BankReserve(_) => {
+            Account::Noble(_) | Account::BankReserve(_) | Account::CrownPurse(_) => {
                 return super::sovereign_seat(self.world, self.nodes, owner).map(|seat| seat.1)
             }
             Account::Player(currency) => {
@@ -112,7 +112,7 @@ impl KeptOwnerCurrencies {
             Account::Merchant(id) => read(1, id),
             Account::Facility(id) => read(2, id),
             Account::Group(id) => read(3, id),
-            Account::Noble(_) | Account::BankReserve(_) => {
+            Account::Noble(_) | Account::BankReserve(_) | Account::CrownPurse(_) => {
                 super::sovereign_seat(world, nodes, owner).map(|seat| seat.1)
             }
             _ => None,

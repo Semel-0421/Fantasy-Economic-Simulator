@@ -63,6 +63,34 @@ pub struct CredibilityConfig {
     pub custody_spread_relief_permille: i64,
 }
 
+/// Plan 4c X1 to X3a: emergencies the state pays for. All values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EmergencyConfig {
+    /// X1: a nation's yearly chance.
+    pub chance_permille: i32,
+    pub years: i32,
+    /// X2: a year's bills, as a share of the wallet target.
+    pub cost_permille: i64,
+    /// X3a: the part of each metal's bullion a week's offer may take.
+    pub bullion_sale_permille: i64,
+}
+
+/// Plan 4c D1 to D3: when a state lowers its coin and how much it calls in. All values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DebasementConfig {
+    pub step_permille: i32,
+    pub min_fineness_permille: i32,
+    /// D1: deficit years in a row.
+    pub deficit_years: i32,
+    /// D1a: the debt ratio needed in an emergency.
+    pub emergency_debt_permille: i64,
+    /// V0: the part of its target a wallet ends a deep deficit year under.
+    pub deep_deficit_permille: i64,
+    /// D3: the part of an older row called in, in the year of a debasement and in any other.
+    pub remint_first_permille: i64,
+    pub remint_share_permille: i64,
+}
+
 /// Plan 4c package C1b (state bonds as tax receipts drawn forward). Both values are [Draft].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FiscalConfig {
@@ -435,6 +463,8 @@ config_fields! {
     treasure: TreasureConfig,
     credibility: CredibilityConfig,
     fiscal: FiscalConfig,
+    emergency: EmergencyConfig,
+    debasement: DebasementConfig,
     mint_wallet_floor_permille: i64,
     mint_market_bid_permille: i64,
     mining_right_fee_permille: i64,

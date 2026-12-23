@@ -6,7 +6,6 @@ use fes_sim::agents::{
     BankState, BillRoom, CustodyTable, MoneyOrders, PlayerState, PrivateBanks, PurseState,
 };
 use fes_sim::commands::facility::FoundCompany;
-use fes_sim::economy::CurrencyState;
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, Simulation};
 
@@ -183,7 +182,7 @@ pub fn fund_national_bank(sim: &mut Simulation, coins: i64) {
     let world = &mut sim.context_mut().world;
     let bank = world.get_mut::<BankState>();
     bank.reserve[nation] += coins;
-    world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
+    super::credibility::add_supply(world, continent, coins);
 }
 
 /// The player's deposits at every bank of `nation`.

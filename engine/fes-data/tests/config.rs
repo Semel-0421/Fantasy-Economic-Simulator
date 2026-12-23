@@ -81,6 +81,33 @@ fn load_rows(rows: &str) -> Result<SimulationConfig, DataError> {
 }
 
 #[test]
+fn coin_settings_the_ledger_cannot_hold_are_refused() {
+    for (key, least, most) in [
+        (
+            "currency.standard_fineness_permille",
+            1,
+            i64::from(i32::MAX),
+        ),
+        ("currency.coin_supply", 0, 1 << 50),
+        ("coinage.coins_per_solith", 1, (1 << 22) - 1),
+        ("coinage.coins_per_argen", 1, (1 << 22) - 1),
+    ] {
+        for value in [least, most] {
+            assert!(
+                load_rows(&format!("{key},{value}\n")).is_ok(),
+                "{key} {value}"
+            );
+        }
+        for value in [least - 1, most + 1] {
+            assert!(
+                load_rows(&format!("{key},{value}\n")).is_err(),
+                "{key} {value}"
+            );
+        }
+    }
+}
+
+#[test]
 fn relocation_settings_read_fixture_values() {
     let rows = concat!(
         "groups.relocation.fixed_cost,7\n",

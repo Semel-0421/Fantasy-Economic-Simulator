@@ -182,12 +182,8 @@ pub(crate) fn location(world: &WorldState, h: Holder) -> (usize, Account) {
 }
 
 /// W6: consigns the holder's treasure to its market until its value there covers `wanted`, the
-/// stock is empty or the market has no room. Returns the units offered. The crown offers nothing: a
-/// lot cannot belong to its purse yet.
+/// stock is empty or the market has no room. Returns the units offered.
 pub fn offer(ctx: &mut SimContext, h: Holder, mut wanted: i64) -> i64 {
-    if matches!(h, Holder::Crown(_)) {
-        return 0;
-    }
     let (market, owner) = location(&ctx.world, h);
     let mut total = 0;
     for j in 0..ctx.world.get::<Treasure>().items.len() {
@@ -273,7 +269,7 @@ pub fn wealth(world: &WorldState, h: Holder) -> i64 {
 }
 
 /// The holder's unsold lots of treasure at the market's price.
-fn on_offer(world: &WorldState, h: Holder) -> i64 {
+pub(crate) fn on_offer(world: &WorldState, h: Holder) -> i64 {
     let owner = location(world, h).1;
     let m = world.get::<MarketStore>();
     cells(world, h)

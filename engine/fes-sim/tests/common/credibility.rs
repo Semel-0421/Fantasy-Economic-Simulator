@@ -4,6 +4,32 @@ use fes_sim::agents::{BankState, GroupTable};
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::Simulation;
 
+/// A war of `nation` with `weeks` bills to come; the next week begins with it.
+pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32) {
+    start_emergency_in(&mut sim.context_mut().world, nation, weeks);
+}
+
+pub fn start_emergency_in(world: &mut fes_sim::WorldState, nation: usize, weeks: i32) {
+    let cred = world.get_mut::<fes_sim::economy::credibility::Credibility>();
+    cred.emergency_kind[nation] = 1;
+    cred.emergency_weeks_left[nation] = weeks;
+}
+
+/// D4: supply == start supply + standard coins minted + extra pieces, per continent.
+pub fn assert_supply_accounts(sim: &Simulation, what: &str) {
+    let c = sim
+        .world()
+        .get::<fes_sim::economy::credibility::Credibility>();
+    let supply = &sim
+        .world()
+        .get::<fes_sim::economy::CurrencyState>()
+        .coin_supply;
+    for (i, &coins) in supply.iter().enumerate() {
+        let made = c.start_supply[i] + c.standard_minted[i] + c.extra_pieces[i];
+        assert_eq!(coins, made, "{what}: continent {i}");
+    }
+}
+
 /// Group `g` pays `coins` of its cash into `nation`'s custody as a claim, by a journal transfer.
 pub fn give_claim(sim: &mut Simulation, g: usize, nation: usize, coins: i64) {
     let world = &mut sim.context_mut().world;
@@ -115,21 +141,19 @@ pub fn add_player_bond(sim: &mut Simulation, issuer: i32, face: i64) -> usize {
 /// bond: the debt service for a state, the credit system for a company. The interest the issuer
 /// paid in that pass, a state from its wallet and its debt service fund.
 pub fn served_interest(sim: &mut Simulation, issuer: i32, face: i64) -> i64 {
-    use fes_sim::pipeline::System;
+    use fes_sim::testing::run_alone;
     add_player_bond(sim, issuer, face);
     let bonds = sim.world().get::<fes_sim::agents::BondTable>();
     let rows = bonds.issuer.iter().filter(|&&i| i == issuer).count();
     assert_eq!(rows, 1, "the only bond of its issuer");
     let start = sim.world().journal.records().len();
     let payers = if issuer < 0 {
-        fes_sim::agents::debt_service::DebtServiceSystem
-            .execute(sim.context_mut())
-            .expect("the debt service");
+        let mut service = fes_sim::agents::debt_service::DebtServiceSystem;
+        run_alone(&mut service, sim.context_mut()).expect("the debt service");
         vec![Account::BankReserve(!issuer), Account::DebtFund(!issuer)]
     } else {
-        fes_sim::agents::credit_system::CreditSystem::default()
-            .execute(sim.context_mut())
-            .expect("the credit week");
+        let mut credit = fes_sim::agents::credit_system::CreditSystem::default();
+        run_alone(&mut credit, sim.context_mut()).expect("the credit week");
         vec![Account::Group(issuer)]
     };
     records_since(sim, start)
@@ -168,4 +192,20 @@ pub fn interest_to_player(sim: &Simulation, nation: i32) -> i64 {
         })
         .map(|e| e.amount)
         .sum()
+}
+
+/// Coins a test puts into (or takes out of) `continent` past the mints, counted in its start supply
+/// and in its first ledger row, so that D4 holds. The caller gives them a holder.
+pub fn add_supply(world: &mut fes_sim::WorldState, continent: usize, coins: i64) {
+    use fes_sim::economy::{credibility::Credibility, CurrencyState};
+    world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
+    if let Some(cred) = world.try_get_mut::<Credibility>() {
+        cred.start_supply[continent] += coins;
+    }
+    if let Some(coinage) = world.try_get_mut::<fes_sim::economy::coinage::Coinage>() {
+        let first = coinage.rows(continent as i32).next();
+        let (issuer, fineness, held) = first.expect("a row");
+        assert!(held + coins >= 0, "the first row holds the coins");
+        coinage.book(continent as i32, issuer, fineness, coins);
+    }
 }

@@ -1,8 +1,7 @@
 //! W2a. Weekly purchases of jewellery and plate for the treasury and noble houses.
-use super::coinage::Coinage;
 use super::fiscal::Fiscal;
 use super::markets::{lot_owner_currency, MarketStore};
-use super::metal_purchases::need;
+use super::metal_purchases::{need, purchases_suspended};
 use super::metals_math::permille_of;
 use super::settlement::settle_market_purchase;
 use super::treasure::{is_piece, keep, location, Holder, Treasure};
@@ -23,7 +22,7 @@ pub fn noble_purchases(world: &mut WorldState, services: &Services, noble: usize
 /// The court of a nation at its bullion target buys pieces for a part of the crown's purse. The
 /// state comes first: the purse keeps its coins while the nation is behind or under its target.
 pub fn crown_purchases(world: &mut WorldState, services: &Services, nation: usize) {
-    if world.get::<Coinage>().suspended[nation] {
+    if purchases_suspended(world, nation) {
         return;
     }
     if world.get::<BankState>().held(nation) || need(world, services, nation).gap_value > 0 {
@@ -68,7 +67,7 @@ fn buy(world: &mut WorldState, nodes: &NodeTable, holder: Holder, mut budget: i6
     }
     let whole = budget;
     let (market, buyer) = location(world, holder);
-    // The crown buys nothing its nation offers.
+    // The crown buys nothing its nation or its own purse offers.
     let own_lots = match holder {
         Holder::Crown(n) => Account::BankReserve(n),
         _ => buyer,
@@ -84,7 +83,8 @@ fn buy(world: &mut WorldState, nodes: &NodeTable, holder: Holder, mut budget: i6
         let lots = world
             .get::<MarketStore>()
             .quote_open_where(cell, own_lots, units, |owner| {
-                lot_owner_currency(world, nodes, owner) == Some(nodes.continent[market])
+                owner != buyer
+                    && lot_owner_currency(world, nodes, owner) == Some(nodes.continent[market])
             });
         if lots.is_empty() {
             continue;

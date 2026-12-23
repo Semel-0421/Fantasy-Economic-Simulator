@@ -92,9 +92,8 @@ fn crown_treasure_excludes_bullion() {
     keep(&mut ctx.world, h, plate, 4);
     let crown = Holder::Crown(c.nation as i32);
     keep(&mut ctx.world, crown, plate, 2);
-    let stock = ctx.world.get::<Treasure>().crown.clone();
-    assert_eq!(offer(ctx, crown, 5000), 0);
-    assert_eq!(ctx.world.get::<Treasure>().crown, stock);
+    assert_eq!(offer(ctx, crown, 5000), 2);
+    assert_eq!(take_back(&mut ctx.world, crown), 2);
     assert_eq!(offer(ctx, h, 5000), 4);
     assert_eq!(wealth(&ctx.world, h), 1600);
     assert_eq!(take_back(&mut ctx.world, h), 4);

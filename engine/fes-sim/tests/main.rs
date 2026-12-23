@@ -27,6 +27,8 @@ mod coinage_views;
 mod consignment;
 mod consignment_bills;
 mod credibility_custody;
+mod credibility_debasement;
+mod credibility_emergency;
 mod credibility_math;
 mod credibility_properties;
 mod credibility_standard;

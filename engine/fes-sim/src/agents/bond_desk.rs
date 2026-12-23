@@ -10,6 +10,7 @@ use super::groups::{
 use super::private_banks::fund::{fund_holder, FundTable};
 use super::private_banks::{invest, PrivateBanks};
 use super::purses::PurseState;
+use crate::economy::coinage_split::split_by_remainder;
 use crate::economy::HouseholdCash;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
@@ -240,6 +241,8 @@ pub(super) fn take_for_security(
 }
 
 /// A foreclosure can require a minimum sale to buy one unit of the lender's currency.
+/// The total never falls as the amount grows, but one town's part can (`split_by_remainder`):
+/// nothing may search over the parts.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn take_for_security_above(
     world: &mut WorldState,
@@ -253,37 +256,51 @@ pub(super) fn take_for_security_above(
 ) -> i64 {
     let (kind, sentiment) = decision;
     let (payee, amount, unit_price) = payment;
-    offers_of(offers, world, config, turn);
-    let nodes = world.get::<PurseState>().nation_nodes[nation as usize].clone();
-    let offered: i64 = nodes.iter().map(|&n| offers.houses[n as usize]).sum();
-    let want = amount.min(willing(offered, sentiment));
-    if want <= 0 {
+    if unit_price <= 0 {
         return 0;
     }
-    let part = |offer: i64| want / offered * offer + want % offered * offer / offered;
-    let cash = &world.get::<HouseholdCash>().cash;
-    let total: i64 = nodes
+    offers_of(offers, world, config, turn);
+    // A node without an account of its own pays from its town's, which counts once.
+    let nodes: Vec<i32> = world.get::<PurseState>().nation_nodes[nation as usize]
         .iter()
-        .map(|&node| part(offers.houses[node as usize]).min(cash[node as usize].max(0)))
-        .sum();
-    let mut remaining = total - total % unit_price;
-    if remaining < minimum {
+        .copied()
+        .filter(|&node| world.household_account_node(node) == node)
+        .filter(|&node| Account::Households(node) != payee.canonical(world))
+        .collect();
+    let cash = &world.get::<HouseholdCash>().cash;
+    let (weights, caps): (Vec<i64>, Vec<i64>) = nodes
+        .iter()
+        .map(|&node| (offers.houses[node as usize], cash[node as usize]))
+        .map(|(offer, coins)| (offer, offer.min(coins).max(0)))
+        .unzip();
+    let want = amount.min(willing(wide_sum(&weights), sentiment));
+    let total = want.min(wide_sum(&caps));
+    let whole = total - total % unit_price;
+    if whole <= 0 || whole < minimum {
         return 0;
     }
     let mut taken = 0;
-    for node in nodes {
-        if remaining == 0 {
-            break;
+    for (node, planned) in nodes
+        .into_iter()
+        .zip(split_by_remainder(whole, &weights, &caps))
+    {
+        if planned == 0 {
+            continue;
         }
         let n = node as usize;
-        let planned = part(offers.houses[n]).min(remaining);
         let part = transfer(world, Account::Households(node), payee, planned, kind);
+        debug_assert_eq!(part, planned, "a town pays its whole part");
         offers.houses[n] -= part;
         world.get_mut::<HouseholdCash>().saved_year[n] += part;
-        remaining -= part;
         taken += part;
     }
     taken
+}
+
+/// The sum, at most `i64::MAX`.
+fn wide_sum(amounts: &[i64]) -> i64 {
+    let sum: i128 = amounts.iter().map(|&amount| i128::from(amount)).sum();
+    sum.min(i128::from(i64::MAX)) as i64
 }
 
 /// C# `TakeFromNode`: up to `amount` from what one node's households offer this week.
@@ -707,6 +724,7 @@ impl CompanyRooms {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Simulation;
 
     #[test]
     fn intermediation_group_cash_is_reserved_for_operations() {
@@ -840,6 +858,208 @@ mod tests {
             50
         );
         assert_eq!(world.get::<HouseholdCash>().cash[node], 50);
+    }
+
+    /// The nation of the first group with 7 coins on offer from each of three towns.
+    fn three_towns(world: &mut WorldState) -> (i32, [usize; 3], BondOffers) {
+        let (nation, mut offers) = no_offers(world);
+        let purses = world.get::<PurseState>();
+        let towns: Vec<usize> = purses.nation_nodes[nation as usize]
+            .iter()
+            .filter(|&&node| world.household_account_node(node) == node)
+            .map(|&node| node as usize)
+            .take(3)
+            .collect();
+        let towns: [usize; 3] = towns.try_into().expect("three towns");
+        for town in towns {
+            offer(world, &mut offers, town, 7);
+        }
+        (nation, towns, offers)
+    }
+
+    /// The nation of the first group and a week in which nobody offers anything.
+    fn no_offers(world: &WorldState) -> (i32, BondOffers) {
+        let groups = world.get::<GroupTable>();
+        let offers = BondOffers {
+            turn: 0,
+            houses: vec![0; world.get::<HouseholdCash>().cash.len()],
+            groups: vec![0; groups.count()],
+            funds: vec![0; world.get::<FundTable>().count()],
+        };
+        let nation = world.get::<PurseState>().node_float[groups.node[0] as usize];
+        (nation, offers)
+    }
+
+    /// Gives node `n` `coins` and puts all of them on offer.
+    fn offer(world: &mut WorldState, offers: &mut BondOffers, n: usize, coins: i64) {
+        offers.houses[n] = coins;
+        world.get_mut::<HouseholdCash>().cash[n] = coins;
+    }
+
+    /// A sale to the households at a neutral report: the coins taken.
+    fn sell_to_towns(
+        sim: &mut Simulation,
+        offers: &mut BondOffers,
+        nation: i32,
+        payment: (Account, i64, i64),
+    ) -> i64 {
+        let ctx = sim.context_mut();
+        let config = &ctx.services.database.config;
+        let decision = (TransferKind::ShareIssue, 0);
+        take_for_security(&mut ctx.world, offers, config, 0, nation, payment, decision)
+    }
+
+    #[test]
+    fn a_sale_over_wide_offers_does_not_overflow() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let world = &mut sim.context_mut().world;
+        let (nation, towns, mut offers) = three_towns(world);
+        for town in &towns[..2] {
+            offer(world, &mut offers, *town, i64::MAX / 2 + 1);
+        }
+        let payment = (Account::Group(0), 10, 10);
+        assert_eq!(sell_to_towns(&mut sim, &mut offers, nation, payment), 10);
+    }
+
+    #[test]
+    fn a_node_that_shares_the_account_of_a_town_adds_no_coins() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let world = &mut sim.context_mut().world;
+        let (nation, mut offers) = no_offers(world);
+        let (node, core) = world.get::<PurseState>().nation_nodes[nation as usize]
+            .iter()
+            .map(|&node| (node, world.household_account_node(node)))
+            .find(|&(node, core)| node != core)
+            .expect("a node without an account of its own");
+        for n in [node, core] {
+            offer(world, &mut offers, n as usize, 10);
+        }
+        let mut sell = |sim: &mut Simulation, coins, price| {
+            let payment = (Account::Group(0), coins, price);
+            let taken = sell_to_towns(sim, &mut offers, nation, payment);
+            (taken, offers.houses[core as usize])
+        };
+        let left = |sim: &Simulation| sim.world().get::<HouseholdCash>().cash[core as usize];
+        assert_eq!(sell(&mut sim, 15, 15), (0, 10), "10 coins buy no share");
+        assert_eq!(left(&sim), 10);
+        assert_eq!(sell(&mut sim, 15, 5), (10, 0));
+        assert_eq!(left(&sim), 0);
+    }
+
+    #[test]
+    fn a_town_that_sells_does_not_buy_from_itself() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let (nation, towns, mut offers) = three_towns(&mut sim.context_mut().world);
+        let payment = (Account::Households(towns[0] as i32), 14, 7);
+        assert_eq!(sell_to_towns(&mut sim, &mut offers, nation, payment), 14);
+        let cash = &sim.world().get::<HouseholdCash>().cash;
+        assert_eq!(towns.map(|t| cash[t]), [21, 0, 0]);
+        assert_eq!(towns.map(|t| offers.houses[t]), [7, 0, 0]);
+    }
+
+    #[test]
+    fn a_price_of_nothing_sells_nothing() {
+        for price in [0, -5] {
+            let mut sim = crate::stats::journal_tests::fixture();
+            let (nation, _, mut offers) = three_towns(&mut sim.context_mut().world);
+            let payment = (Account::Group(0), 10, price);
+            assert_eq!(sell_to_towns(&mut sim, &mut offers, nation, payment), 0);
+        }
+    }
+
+    #[test]
+    fn a_sale_below_its_minimum_moves_nothing() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let (nation, towns, mut offers) = three_towns(world);
+        let decision = (TransferKind::ShareIssue, 0);
+        let mut sell = |world: &mut WorldState, minimum| {
+            let payment = (Account::Group(0), 19, 10);
+            let taken = take_for_security_above(
+                world,
+                &mut offers,
+                config,
+                0,
+                nation,
+                payment,
+                decision,
+                minimum,
+            );
+            let cash = &world.get::<HouseholdCash>().cash;
+            (taken, towns.map(|t| (cash[t], offers.houses[t])))
+        };
+        assert_eq!(sell(world, 11), (0, [(7, 7); 3]));
+        assert_eq!(sell(world, 10).0, 10);
+    }
+
+    #[test]
+    fn a_bad_report_and_a_town_short_of_coins_still_sell_whole_units() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let (nation, towns, mut offers) = three_towns(world);
+        world.get_mut::<HouseholdCash>().cash[towns[0]] = 1;
+        let payment = (Account::Group(0), 21, 5);
+        let decision = (TransferKind::ShareIssue, -500);
+        let taken = take_for_security(world, &mut offers, config, 0, nation, payment, decision);
+        assert_eq!(taken, 10, "half of the 21 on offer, in whole units");
+        assert_eq!(towns.map(|t| offers.houses[t]), [6, 2, 3]);
+    }
+
+    /// Coins of a node without an account of its own are booked on its town.
+    #[test]
+    fn only_a_node_with_its_own_account_holds_coins_and_offers() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for week in 0..30 {
+            let ctx = sim.context();
+            let (world, config) = (&ctx.world, &ctx.services.database.config);
+            let mut offers = BondOffers::default();
+            offers_of(&mut offers, world, config, ctx.turn());
+            let cash = &world.get::<HouseholdCash>().cash;
+            for n in (0..cash.len()).filter(|&n| world.household_account_node(n as i32) != n as i32)
+            {
+                assert_eq!((cash[n], offers.houses[n]), (0, 0), "week {week}, node {n}");
+            }
+            sim.step().unwrap();
+        }
+    }
+
+    #[test]
+    fn one_share_is_sold_where_the_towns_offer_enough_together() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let (nation, towns, mut offers) = three_towns(world);
+        let mut sell = |world: &mut WorldState, coins, price| {
+            let payment = (Account::Group(0), coins, price);
+            let decision = (TransferKind::ShareIssue, 0);
+            take_for_security(world, &mut offers, config, 0, nation, payment, decision)
+        };
+        assert_eq!(sell(world, 10, 10), 10, "one share of 10 coins");
+        let left = |world: &WorldState| towns.map(|t| world.get::<HouseholdCash>().cash[t]);
+        assert_eq!(left(world), [3, 4, 4]);
+        assert_eq!(
+            sell(world, 100, 10),
+            10,
+            "a second share, no part of a third"
+        );
+        assert_eq!(left(world).iter().sum::<i64>(), 1);
+        assert_eq!(sell(world, 100, 10), 0);
+    }
+
+    #[test]
+    fn a_town_short_of_coins_leaves_its_part_to_the_others() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let (nation, towns, mut offers) = three_towns(world);
+        world.get_mut::<HouseholdCash>().cash[towns[0]] = 1;
+        let payment = (Account::Group(0), 15, 5);
+        let decision = (TransferKind::ShareIssue, 0);
+        let taken = take_for_security(world, &mut offers, config, 0, nation, payment, decision);
+        assert_eq!(taken, 15);
+        assert_eq!(towns.map(|t| offers.houses[t]), [6, 0, 0]);
     }
 
     #[test]

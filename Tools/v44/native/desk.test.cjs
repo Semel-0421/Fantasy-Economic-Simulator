@@ -106,6 +106,7 @@ async function test(){
     await page.addScriptTag({path:path.join(__dirname,'company.js')})
     await page.addScriptTag({path:path.join(__dirname,'journey.js')})
     await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
+    await page.addScriptTag({path:path.join(__dirname,'moments.js')})
     await page.addScriptTag({path:path.join(__dirname,'world-people.js')})
     // Keep the exact suffix when today's three recommendations all bypass it.
     assert.deepEqual(await page.evaluate(async()=>{

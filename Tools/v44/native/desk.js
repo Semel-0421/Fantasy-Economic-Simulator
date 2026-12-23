@@ -67,6 +67,19 @@
       }
     }
   }
+  const visited=node=>view.ledger.some(r=>r.events?.some(e=>e.kind==='arrival' && e.destination===node))
+  // Weeks on the road play as a journey instead of the loading screen, unless motion is off.
+  function travelScene(op){
+    const {active,remaining}=view?.journey??{}
+    if(moments.still() || !(op==='travel' || active && ['advance','wait'].includes(op)))return null
+    const to=op==='travel'?quote.destination:view.journey.destination
+    const road=view.atlas.routes.find(r=>r.from===view.node && r.to===to)
+    // Setting out takes one step more than the road has weeks.
+    const total=Math.max((road?.turns??1)+1,remaining??0)
+    const left=op==='travel'?total:remaining
+    return moments.trip({name:trips.site(view,to),kind:view.atlas.nodes.find(n=>n.id===to)?.kind,sea:road?.terrain===3,
+      week:view.week,first:op==='travel' && !visited(to),from:1-left/total,to:1-(left-(op==='wait'?0:1))/total})
+  }
   let entered=false
   // Plays once per launch. Any key or press jumps to the finished title.
   function enterTitle(){
@@ -115,6 +128,7 @@
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
   const story=createStory({stage,button,byId,safe,number,label,trips})
   const extras=createPreferences({stage,button,byId})
+  const moments=createMoments({root,byId,number,chime:extras.chime})
   let hasLarge=false,hasStory=false,reportOrigin='map',reportFocus='insights'
   let restoreFocus='save'
   let screen='map', side='buy', returnTo='market'
@@ -256,7 +270,7 @@
     const history=view.ledger.filter(r=>r.action || r.closedLot!=null)
     head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
       <span>${icon('calendar')}${view.story?'세계 ':''}${number(view.week)}주차</span>
-      <span>${icon('coin')}현금 ${number(view.balance)} 코인</span>
+      <span id="cash">${icon('coin')}<bdi>현금 ${number(view.balance)} 코인</bdi></span>
       ${trading?button('view','새로고침'):''}
       ${button('services','업무·금융')}${button('company','상회',moving)}${button('board',view.board.lot?'진행 계약':'납품 의뢰')}${button('nextWeek','한 주 진행')}${button('save',icon('save')+'저장')}`
     const nav=screen==='story'?'':screen==='map'
@@ -382,11 +396,14 @@
     byId('speech').focus()
   }
 
+  const traded=r=>r.qty>0?label(r)+' '+number(r.qty)+'개를 '+(r.side==='sell'?'팔아 +':'사서 -')+number(r.total):
+    label(r)+' 미체결 · 이번 주에 거래된 수량이 없습니다.'
+
   async function request(op,args){
     if (busy || (op==='preview' && byId('preview').disabled)) return
     busy = true
     root.inert = true
-    const loadingView=loadingScreen(op)
+    const loadingView=travelScene(op)??loadingScreen(op)
     notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':'처리 중…')
     try {
       await quiet
@@ -442,6 +459,8 @@
       } else {
         const previousEvents=view?.story?.events.length??0
         const payload=op==='save'?{itinerary:atlas.itinerary()}:['buy','sell','travel','take','business','counter'].includes(op)?quote:args
+        const before={cash:view?.balance,rows:view?.ledger.length}
+        const known=view?.journey.active && visited(view.journey.destination)
         const reply = await port.rpc(op,payload)
         // Commit a different course only after the engine accepts departure.
         if(op==='travel')atlas.pin(view)
@@ -473,10 +492,22 @@
         }
         if(view.story && (view.story.ended || op==='storyStart'||op==='storyResume'||op==='contract'||view.story.events.length>previousEvents))screen='story'
         quote = null
-        await loadingView.settle()
+        const trade=['buy','sell'].includes(op)
+        const landed=!loading && view.ledger.length>before.rows && last.events?.find(e=>e.kind==='arrival')
+        await loadingView.settle([number(view.week)+'주차',view.journey.active?view.journey.remaining+'주 남음':'',
+          op==='travel'?'출발 비용 '+number(last.departureCost)+' · 통행증 '+number(last.toll):''].filter(Boolean).join(' · '))
+        if(landed && !loadingView.skipped)await moments.arrive({name:trips.site(view,landed.destination),week:number(view.week),first:!known})
         loadingView.clear()
+        const origin=trade && stage.querySelector('.orderDesk')?.getBoundingClientRect()
         root.inert = false
-        await render([arrival,status].filter(Boolean).join(' · ') || ({cancelPurchase:'매입을 취소했습니다.',sell:'매도 결과를 장부에서 확인하세요.',buy:'장부에서 주문 결과를 확인하세요.',save:'저장했습니다.',load:'저장 기록을 불러왔습니다.',loadLarge:'대형 저장 기록을 불러왔습니다.'})[op])
+        const drawn=render([arrival,trade?traded(last):'',trade && last.closedLot==null?'':status].filter(Boolean).join(' · ') || ({cancelPurchase:'매입을 취소했습니다.',save:'저장했습니다.',load:'저장 기록을 불러왔습니다.',loadLarge:'대형 저장 기록을 불러왔습니다.'})[op])
+        if(trade && last.qty>0)moments.trade({side:last.side,total:last.total,from:before.cash,to:view.balance,origin,
+          held:stage.querySelector('#item'+last.good+'>:last-child')??stage.querySelector('.orderDesk>small')})
+        else {
+          moments.stop()
+          if(trade)moments.refuse()
+        }
+        await drawn
         if(op==='counter' && last.bank!=null){
           confirmAction('은행 처리 결과',counter.bankResult(last),'','privateBank','닫기')
         }
@@ -490,6 +521,7 @@
         atlas.updatePlans(view,[],args)
         render('',args.focus)
       }
+      if(['preview','buy','sell'].includes(op))moments.refuse()
       cancel()
       notice(error?.message || '요청을 처리하지 못했습니다.')
       byId(({previewTake:'qty',previewTravel:'depart',wait:'waitRoad',previewCounter:'previewCounter',counter:'previewCounter',preview:'qty',buy:'preview',sell:'preview'})[op] ?? op)?.focus()

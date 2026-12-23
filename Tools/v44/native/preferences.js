@@ -29,11 +29,11 @@ function createPreferences({stage,button,byId}){
   persist()
   window.__TAURI__?.core.invoke('title_window',{english:!!window.english}).catch(()=>{})
   let audio,timer,tick=0
-  function tone(hz,length,level){
+  function tone(hz,length,level,wait=0){
     if(!level||!window.AudioContext)return
     audio??=new AudioContext()
     if(audio.state==='suspended') audio.resume().catch(()=>{})
-    const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime
+    const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime+wait
     osc.frequency.value=hz
     gain.gain.setValueAtTime(0,t)
     gain.gain.linearRampToValueAtTime(level/1200,t+.015)
@@ -154,5 +154,7 @@ function createPreferences({stage,button,byId}){
       }catch{d.querySelector('small').textContent='화면 크기를 적용하지 못했습니다.'}
     }
   }
-  return {settings,advice,guide,portrait}
+  return {settings,advice,guide,portrait,
+    // [pitch, length, wait] in Hz and seconds; follows the sound effects setting.
+    chime(notes){for(const [hz,length,wait] of notes)tone(hz,length,state.effects,wait)}}
 }

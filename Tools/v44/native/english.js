@@ -42,7 +42,7 @@
     '수수료·세금':'Fees and tax','받을 금액':'You receive','지불액':'You pay','# 코인':'# coins','거래 전 잔액':'Cash before','거래 후 잔액':'Cash after','거래 전 보유량':'Held before','거래 후 보유량':'Held after',
     '현금 부족분은 예금에서 지불합니다.':'Your deposit covers any shortfall.','주문하면 다음 주로 넘어갑니다.':'Ordering moves on to next week.','이번 주에 바로 거래합니다.':'The trade happens at once, this week.',
     '주문 후 다음 주로':'Order and go to next week','주문 확정':'Confirm order',
-    '매도 결과를 장부에서 확인하세요.':'Done. See the ledger for the result.','장부에서 주문 결과를 확인하세요.':'Done. See the ledger for the result.',
+    '{*} #개를 팔아 +#':'Sold {*} ×#: +#','{*} #개를 사서 -#':'Bought {*} ×#: -#',
     '매입을 취소했습니다.':'Purchase cancelled.','저장했습니다.':'Game saved.','저장 기록을 불러왔습니다.':'Game loaded.','대형 저장 기록을 불러왔습니다.':'Large game loaded.',
     '이번 주 거래':'this week','마감':'Closed','취소 완료':'Cancelled','확인 필요':'Unclear','주문 / 체결':'Ordered / traded','#개 / #개':'# / #','체결 내역':'Trades','거래 금액':'Amount','수수료':'Fee','세금':'Tax',
     '순액':'Net','예금 변동':'Deposit change','취득 원가':'Cost basis','영수증 ##':'Receipt ##','전체 매입 취소':'Cancel whole purchase',

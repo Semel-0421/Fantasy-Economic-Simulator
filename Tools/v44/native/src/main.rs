@@ -92,6 +92,10 @@ fn main() {
             app.manage(Arc::new(Mutex::new(Session::new(
                 dir.join("free-p4-v1.slot"),
             ))));
+            // Windows draws a new window white until it has something to paint.
+            if let Some(window) = app.get_webview_window("main") {
+                window.show()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

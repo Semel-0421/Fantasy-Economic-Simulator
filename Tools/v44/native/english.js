@@ -7,7 +7,7 @@
   document.documentElement.lang='en'
   const table={
     // Title and settings
-    '세상을 살 수 있는데 굳이 구해야 할까?':'Why Save the World When You Can Buy It?','세상을 살 수 있는데':'Why Save the World','굳이 구해야 할까?':'When You Can Buy It?','불러오는 중…':'Loading…','저장하는 중…':'Saving…','한 주가 지나갑니다…':'A week passes…','시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':'Preparing the scenario. This can take a few minutes…','판타지 경제 샌드박스':'A Fantasy Economic Sandbox',
+    '세상을 살 수 있는데':'Why Save the World','굳이 구해야 할까?':'When You Can Buy It?','불러오는 중…':'Loading…','저장하는 중…':'Saving…','한 주가 지나갑니다…':'A week passes…','시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':'Preparing the scenario. This can take a few minutes…','판타지 경제 샌드박스':'A Fantasy Economic Sandbox',
     '자유 모드':'Free Mode','새 게임':'New game','이어하기':'Continue','수동 저장':'Manual save','대형 자유 모드':'Large World','5대륙 · 새 게임':'5 continents',
     '대형 이어하기':'Continue Large','별도 수동 저장':'Own save','시나리오':'Scenarios','세 가지 여정':'Three journeys',
     '환경 설정':'Settings','화면':'Display','소리':'Sound','조작':'Controls','저장 기록 확인 중…':'Checking saves…',

@@ -89,7 +89,15 @@
     }
     window.addEventListener('keydown',finish,true)
     window.addEventListener('pointerdown',finish,true)
-    Promise.allSettled(root.getAnimations({subtree:true}).map(a=>a.finished)).then(()=>finish())
+    // Hold the first, dark frame until the scene can be drawn, or the clock runs on unseen.
+    const parts=root.getAnimations({subtree:true})
+    for(const part of parts)part.pause()
+    const scene=new Image()
+    scene.src='art/town.png'
+    scene.decode().catch(()=>{}).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(root.classList.contains('entering'))for(const part of parts)part.play()
+    })))
+    Promise.allSettled(parts.map(part=>part.finished)).then(()=>finish())
   }
   const atlas=createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encounterType,
     portrait:id=>extras.portrait('button',id)})
@@ -109,7 +117,7 @@
   screen='start'
   view=null
   foot.innerHTML=''
-  head.innerHTML = '<b>세상을 살 수 있는데 굳이 구해야 할까?</b>판타지 경제 샌드박스'
+  head.innerHTML=''
   document.body.dataset.scene = stage.dataset.view = 'start'
   stage.innerHTML = `<div class="welcome"><div class="title43"><span>세상을 살 수 있는데</span> <span>굳이 구해야 할까?</span><small>판타지 경제 샌드박스</small></div>
     <section class="paper"><button id="start" disabled>${icon('compass')}자유 모드<small>새 게임</small></button>

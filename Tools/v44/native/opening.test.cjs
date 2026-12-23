@@ -8,7 +8,7 @@ async function test(){
   const browser=await chromium.launch(process.env.V44_CHROMIUM?{executablePath:process.env.V44_CHROMIUM}:{channel:'msedge'})
   const local=file=>({path:path.join(__dirname,file)})
   const shell=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8')
-  const open=async(options={},still=false)=>{
+  const open=async(options={},still=false,slow=false)=>{
     const page=await browser.newPage({viewport:{width:1280,height:720},offline:true,...options})
     page.setDefaultTimeout(8000)
     page.on('pageerror',error=>{throw error})
@@ -25,13 +25,23 @@ async function test(){
       }}
     })
     // A stored "Screen transitions: off"; this blank page has no storage of its own.
+    // sprites.js has already put its own variables on the root by then.
+    await page.evaluate(()=>document.documentElement.style.setProperty('--sprite26-0','none'))
+    assert(!await page.isVisible('main'),'no unscaled frame before the title')
+    if(slow)await page.evaluate(()=>{Image.prototype.decode=()=>new Promise(resolve=>{window.decoded=resolve})})
     if(still)await page.evaluate(()=>Object.defineProperty(window,'localStorage',{value:{getItem:()=>'{"motion":false}',setItem(){}}}))
     for(const file of ['preferences.js','story.js','insights.js','counter.js','company.js','journey.js','atlas.js','world-people.js','desk.js'])await page.addScriptTag(local(file))
     return page
   }
   const entering=page=>page.locator('#desk.entering').count()
   try {
+    // Before the page paints, the window shows this colour; without it Windows shows white.
+    const [window]=require('./tauri.conf.json').app.windows
     let page=await open()
+    const paint=await page.evaluate(()=>getComputedStyle(document.body).backgroundColor.match(/\d+/g))
+    assert.equal(window.visible,false)
+    assert.equal(window.backgroundColor,'#'+paint.map(part=>Number(part).toString(16).padStart(2,'0')).join(''))
+    assert.equal(await page.innerText('header'),'','the title is shown once')
     assert.equal(await entering(page),1)
     const delays=await page.evaluate(()=>['.title43>span','.title43>span+span','.title43>small','.welcome>section',...[1,2,3,4,5,6].map(i=>'.welcome>section>:nth-child('+i+')'),'#guide']
       .map(part=>parseFloat(getComputedStyle(document.querySelector(part)).animationDelay)))
@@ -55,7 +65,7 @@ async function test(){
     await page.waitForSelector('#loading')
     assert.equal(await page.evaluate(()=>document.querySelector('#desk').inert),true)
     assert(!await page.isVisible('.welcome section'))
-    assert(await page.isVisible('.title43'))
+    assert(!await page.isVisible('.title43'))
     assert.match(await page.innerText('#loading'),/불러오는 중/)
     assert.doesNotMatch(await page.innerText('#loading'),/%/)
     assert.equal(await page.locator('#loading img').evaluate(el=>getComputedStyle(el).animationName),'driveCart')
@@ -66,6 +76,7 @@ async function test(){
     assert.deepEqual(await page.evaluate(()=>calls),['load'])
     assert.match(await page.innerText('#notice'),/열 수 없습니다/)
     assert(await page.isVisible('#load:focus'))
+    assert(await page.isVisible('.title43'))
     assert.equal(await page.evaluate(()=>document.querySelector('#desk').inert),false)
     // A quick answer never shows it.
     await page.click('#start')
@@ -77,6 +88,14 @@ async function test(){
 
     page=await open()
     await page.waitForSelector('#start:enabled')
+    // A picture that is slow to decode must not eat into the entrance.
+    const slow=await open({},false,true)
+    await slow.waitForTimeout(700)
+    const clock=()=>slow.evaluate(()=>Math.max(...document.querySelector('#desk').getAnimations({subtree:true}).map(a=>a.currentTime)))
+    assert.equal(await clock(),0)
+    await slow.evaluate(()=>decoded())
+    await slow.waitForFunction(()=>document.querySelector('#desk').getAnimations({subtree:true}).some(a=>a.currentTime>0))
+    await slow.close()
     const box=await page.locator('#start').boundingBox()
     const middle=[box.x+box.width/2,box.y+box.height/2]
     await page.mouse.click(...middle)

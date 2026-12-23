@@ -206,6 +206,7 @@ async function test(){
     await page.waitForSelector('#loading')
     await page.waitForSelector('#loading',{state:'detached'})
     assert(await page.evaluate(()=>!document.querySelector('#desk').inert && !document.querySelector('#desk.waiting')))
+    assert.match(await page.innerText('header'),/수도/)
     await page.waitForSelector('#city')
     await page.evaluate(()=>{for(let i=2;i<=102;i++)window.mapFixture.nodes.push({id:i,name:'마을'+i,kind:'village'})})
     await page.click('#locate')

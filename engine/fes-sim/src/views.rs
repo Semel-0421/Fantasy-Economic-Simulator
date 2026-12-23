@@ -26,7 +26,7 @@ pub use publications::{
     PrintedArticle,
 };
 pub use receipt::{receipt, ReceiptView};
-pub use seasons::{calendar_view, forecast_view, SeasonRow};
+pub use seasons::{calendar_view, crop_view, forecast_view, CropRow, SeasonRow};
 pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};
 pub use stock_market::{
     exchange, exchange_of, share_income, stock_markets, unified_exchanges, ListingView,

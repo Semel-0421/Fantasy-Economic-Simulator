@@ -1,8 +1,11 @@
 //! The harvest calendar and the harvest forecast of a place.
+use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::context::SimContext;
 use crate::seasons::calendar::Calendar;
+use crate::seasons::crops::StandingCrops;
 use crate::seasons::forecast::{forecast, ForecastRow};
 use crate::world::NodeTable;
+use fes_core::GoodId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -41,6 +44,42 @@ pub fn forecast_view(ctx: &SimContext, node: i32) -> Vec<ForecastRow> {
     calendar_at(ctx, node).map_or_else(Vec::new, |calendar| {
         forecast(calendar, config, node, ctx.turn())
     })
+}
+
+/// One grade of a crop standing at one of the player's farms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CropRow {
+    /// Base good.
+    pub good: i32,
+    pub grade: u8,
+    /// Units growing for the next harvest.
+    pub growing: i64,
+    /// Units of the harvest begun last, and how many of them are in.
+    pub target: i64,
+    pub released: i64,
+}
+
+/// The crop of the player's own `facility`; none for anyone else's.
+pub fn crop_view(ctx: &SimContext, facility: i32) -> Vec<CropRow> {
+    let owners = &ctx.world.get::<FacilityTable>().owner;
+    let own = usize::try_from(facility)
+        .ok()
+        .filter(|&f| owners.get(f) == Some(&OWNER_PLAYER));
+    let crops = ctx.world.get::<StandingCrops>();
+    own.map_or(&[][..], |f| crops.lines(f))
+        .iter()
+        .map(|line| {
+            let good = GoodId(line.good);
+            CropRow {
+                good: good.base_index(),
+                grade: good.grade() as u8,
+                growing: line.growing,
+                target: line.target,
+                released: line.taken,
+            }
+        })
+        .collect()
 }
 
 fn calendar_at(ctx: &SimContext, node: i32) -> Option<&Calendar> {

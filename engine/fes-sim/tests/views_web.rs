@@ -3,7 +3,9 @@
 use crate::common;
 
 use common::build_sample;
-use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC};
+use common::seasons::Farmland;
+use fes_core::{GoodId, QualityGrade};
+use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::AgentTable;
 use fes_sim::clock::WEEKS_PER_YEAR;
@@ -144,4 +146,34 @@ fn the_forecast_view_survives_a_reload() {
         }
     }
     assert!(views::forecast_view(sim.context(), -1).is_empty());
+}
+
+#[test]
+fn the_crop_view_shows_the_players_own_fields() {
+    let mut land = Farmland::new("grain_farm");
+    let farm = land.farms[0];
+    let view = |land: &Farmland| views::crop_view(land.sim.context(), farm as i32);
+    assert!(view(&land).is_empty(), "another owner's field");
+    land.table().owner[farm] = OWNER_PLAYER;
+    land.until_mid_season(farm);
+    let rows = view(&land);
+    let lines = land.crops().lines(farm);
+    assert!(!rows.is_empty());
+    assert_eq!(rows.len(), lines.len());
+    for (row, line) in rows.iter().zip(lines) {
+        assert_eq!(
+            GoodId::from(row.good, QualityGrade::from_u8(row.grade).unwrap()).0,
+            line.good
+        );
+        assert_eq!(
+            (row.growing, row.target, row.released),
+            (line.growing, line.target, line.taken)
+        );
+    }
+    assert!(rows
+        .iter()
+        .any(|row| 0 < row.released && row.released < row.target));
+    assert!(rows.iter().all(|row| row.growing.max(row.target) < 1 << 53));
+    assert!(views::crop_view(land.sim.context(), -1).is_empty());
+    assert!(views::crop_view(land.sim.context(), i32::MAX).is_empty());
 }

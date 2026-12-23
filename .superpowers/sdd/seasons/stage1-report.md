@@ -296,3 +296,7 @@ Over 56 weeks of the free seed state, whole turns (`kept_grain_lasts_the_year`):
 **Departures.** `quoted_stock_is_what_is_offered` is not written (the quoted quantity is still computed by the code before the change, which passes it in). The keep line is tested on grain (1‰) and produce (80‰) by moving the line, not with invented goods at 5‰ and 6‰.
 
 **Commands:** clippy (workspace) and fmt clean. `<kept, offer, grain_, systems_*, price_*, economy_health, pricing, demand_forecast, contract, investment, save_*, coin_conservation, spoilage, seasons, start, requests_*, forecast_*, fresh>`: `481 tests run: 481 passed, 1749 skipped`.
+
+## Task 7, the rest: `crop_view`
+
+`views::crop_view(ctx, facility)`: base good, grade, units growing, harvest target and units released, for the player's own facilities; empty for anyone else's and for a row that does not exist. Added to `js_safe_integers.rs::views_max` (a new world has no farm of the player's, so the limit is asserted on a standing crop in the view's own test). The test failed to compile before the view existed. `<views_web, js_safe_integers>`: `6 tests run: 6 passed, 2225 skipped`; clippy (workspace) and fmt clean.

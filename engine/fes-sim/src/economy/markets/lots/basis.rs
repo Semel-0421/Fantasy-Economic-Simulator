@@ -189,21 +189,32 @@ impl InventoryBasis {
         })
     }
 
-    /// Two known costs as one, in the newer record's group and tax group. A part of another
-    /// group counts at its book cost, as an input lot of another group does.
+    /// Two known costs as one, for the owner of the newer. What an earlier owner paid is handed
+    /// over at its book cost: neither its carried cost nor its tax line goes on, as an input lot's
+    /// does not (`tax_cost_raw`).
     pub(crate) fn joined(self, newer: Self) -> Self {
-        let group = newer.group.or(self.group).map(|(id, _)| {
-            let cost = |c: Self| c.group.filter(|g| g.0 == id).map_or(c.book, |g| g.1);
-            (id, cost(self).saturating_add(cost(newer)))
-        });
-        let tax = newer.tax.or(self.tax).map(|LotTax { group, .. }| LotTax {
-            group,
-            raw: self.tax_cost_raw(group) + newer.tax_cost_raw(group),
-        });
+        if newer == Self::FREE {
+            return self;
+        }
+        let (both, book) = ([self, newer], self.book.saturating_add(newer.book));
+        let of_newer = newer.group.map(|(id, _)| id);
+        let Some(owner) = of_newer.or(newer.tax.map(|tax| tax.group)) else {
+            return Self { book, ..Self::FREE };
+        };
+        let carried = |c: Self| c.group.filter(|g| g.0 == owner).map_or(c.book, |g| g.1);
+        let has_group = both.iter().any(|c| c.group.is_some_and(|g| g.0 == owner));
+        let has_tax = both.iter().any(|c| c.tax.is_some_and(|t| t.group == owner));
+        let raw = || {
+            self.tax_cost_raw(owner)
+                .saturating_add(newer.tax_cost_raw(owner))
+        };
         Self {
-            book: self.book.saturating_add(newer.book),
-            group,
-            tax,
+            book,
+            group: has_group.then(|| (owner, carried(self).saturating_add(carried(newer)))),
+            tax: has_tax.then(|| LotTax {
+                group: owner,
+                raw: raw(),
+            }),
         }
     }
 

@@ -467,3 +467,23 @@ fn the_old_decay_keys_are_rejected() {
         );
     }
 }
+
+#[test]
+fn a_fresh_member_must_not_be_preserved() {
+    let text = error_of(&[("food_groups.csv", &format!("{GROUPS}g,pickles,\n"))]);
+    assert!(
+        text.contains("food_groups.csv") && text.contains("pickles") && text.contains("fresh"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_food_group_has_a_key_of_its_own() {
+    for rows in [",bread,pickles\n", "a,bread,pickles\na,jam,pickles\n"] {
+        let text = error_of(&[("food_groups.csv", &format!("{GROUPS}{rows}"))]);
+        assert!(
+            text.contains("food_groups.csv") && text.contains("key"),
+            "{text}"
+        );
+    }
+}

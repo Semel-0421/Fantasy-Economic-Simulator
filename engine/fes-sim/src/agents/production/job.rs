@@ -284,7 +284,10 @@ impl ProductionCost {
         };
         let basis = InventoryBasis {
             book: financial.book,
-            group: group.map(|group| (group, financial.group)),
+            // A player without a company has no group, and no save takes a cost of group -1.
+            group: group
+                .filter(|&group| group >= 0)
+                .map(|group| (group, financial.group)),
             tax: None,
         };
         Some(tax_group.map_or(basis, |group| basis.with_tax(group, part(self.tax_raw))))

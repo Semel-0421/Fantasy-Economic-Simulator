@@ -71,6 +71,98 @@ fn missing_members_leave_the_whole_need() {
     assert_eq!(bare_shelf.portion(2).unwrap().necessity, 0);
 }
 
+/// Every mix of cells that ask for necessities, for luxuries only, or for nothing.
+#[test]
+fn no_unit_of_the_need_is_lost() {
+    let asks = [(0, 0), (0, 10), (7, 0), (7, 3)];
+    let sides = |first: usize| -> Vec<Vec<Member>> {
+        let one = asks.map(|(n, l)| vec![member(first, n, l, 12, 5, 0)]);
+        let two = asks.map(|(n, l)| {
+            let bare = member(first + 1, 0, 0, 10, 5, 0);
+            vec![member(first, n, l, 12, 5, 2), bare]
+        });
+        std::iter::once(Vec::new()).chain(one).chain(two).collect()
+    };
+    for fresh in &sides(0) {
+        for kept in &sides(2) {
+            let asked = |of: fn(&Member) -> i64| fresh.iter().chain(kept).map(of).sum::<i64>();
+            let groups = settled(fresh, kept);
+            let sum =
+                |of: fn(Portion) -> i64| groups.cells.iter().flatten().map(|&p| of(p)).sum::<i64>();
+            let case = groups.cells.clone();
+            assert_eq!(
+                sum(|p| p.home + p.necessity),
+                asked(|c| c.at_anchor.wanted),
+                "{case:?}"
+            );
+            let luxury = asked(|c| c.at_anchor.units - c.at_anchor.met);
+            assert_eq!(sum(|p| p.luxury), luxury, "{case:?}");
+        }
+    }
+}
+
+#[test]
+fn a_price_of_nothing_is_the_cheapest() {
+    let at = |fresh: i64, kept: i64| {
+        let groups = settled(
+            &[member(0, 10, 0, fresh, 5, 0)],
+            &[member(2, 10, 0, kept, 5, 0)],
+        );
+        [0, 2].map(|c| groups.portion(c).unwrap().necessity)
+    };
+    assert_eq!(at(0, 0), [20, 0]);
+    assert_eq!(at(0, 10), [20, 0]);
+    assert_eq!(at(10, 0), [0, 20]);
+}
+
+#[test]
+fn the_dearest_and_fullest_shelf_is_counted_without_overflow() {
+    let (price, shelf) = (i64::from(i32::MAX), 2 * i64::from(i32::MAX));
+    let mut fresh = member(0, 10, 0, price, shelf, 0);
+    (fresh.anchor, fresh.ratio) = (1, price * 1000);
+    let groups = settled(&[fresh], &[member(2, 10, 0, 10, 5, 0)]);
+    assert_eq!(groups.portion(0).unwrap().necessity, 0);
+}
+
+fn saved(cells: i32, rows: &[(i32, [i64; 4])]) -> Result<FreshGroups, IoError> {
+    let mut w = DotNetWriter::new(Vec::new());
+    w.write_i32(cells).unwrap();
+    w.write_i32(rows.len() as i32).unwrap();
+    for (cell, units) in rows {
+        w.write_i32(*cell).unwrap();
+        for units in units {
+            w.write_i64(*units).unwrap();
+        }
+    }
+    let mut groups = FreshGroups::default();
+    groups.read(&mut DotNetReader::new(&w.into_inner()), 1)?;
+    Ok(groups)
+}
+
+#[test]
+fn portions_the_engine_cannot_write_are_refused() {
+    let plain = [1, 1, 10, 0];
+    let int = i64::from(i32::MAX);
+    assert!(saved(3, &[(0, plain), (2, [MOST_WANTED, MOST_WANTED, int, int])]).is_ok());
+    for rows in [
+        &[(-1, plain)][..],
+        &[(3, plain)],
+        &[(1, plain), (1, plain)],
+        &[(2, plain), (1, plain)],
+        &[(1, [-1, 1, 10, 0])],
+        &[(1, [1, -1, 10, 0])],
+        &[(1, [1, 1, 0, 0])],
+        &[(1, [1, 1, 10, -1])],
+        &[(1, [MOST_WANTED + 1, 1, 10, 0])],
+        &[(1, [1, MOST_WANTED + 1, 10, 0])],
+        &[(1, [1, 1, int + 1, 0])],
+        &[(1, [1, 1, 10, int + 1])],
+    ] {
+        assert!(saved(3, rows).is_err(), "{rows:?}");
+    }
+    assert!(saved(-1, &[]).is_err() && saved(0, &[(0, plain)]).is_err());
+}
+
 #[test]
 fn the_share_is_a_straight_line() {
     let share = [800, 1000, 1250, 1500, 2000].map(|r| fresh_share_permille(r, 1500));
@@ -315,4 +407,30 @@ fn home_produce_is_eaten_at_the_choke_price() {
     stall.settle();
     assert_eq!(stall.asked("produce"), (0, need));
     assert_eq!(stall.asked("pickles").0, 0);
+}
+
+/// A price event no price can reach leaves the anchor at the dearest price, not below zero.
+#[test]
+fn an_anchor_never_wraps() {
+    let mut stall = fish_stall(1000, 1000);
+    let fish = stall
+        .sim
+        .context()
+        .services
+        .database
+        .try_get_good("fish", QualityGrade::Mid);
+    let fish = fish.unwrap().0 as usize;
+    stall.markets().good_base_price[fish] = i32::MAX;
+    stall.event("fish", ModifierTarget::Value, 3000);
+    stall.settle();
+    let anchors: Vec<i64> = stall
+        .portions("fish")
+        .iter()
+        .flatten()
+        .map(|p| p.anchor)
+        .collect();
+    assert!(anchors.contains(&i64::from(i32::MAX)), "{anchors:?}");
+    assert!(anchors
+        .iter()
+        .all(|a| (1..=i64::from(i32::MAX)).contains(a)));
 }

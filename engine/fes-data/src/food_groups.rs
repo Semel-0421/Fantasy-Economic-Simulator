@@ -22,24 +22,37 @@ pub(crate) fn load(
     let mut groups = Vec::new();
     let Some(t) = table else { return Ok(groups) };
     let mut members = Vec::new();
+    let is_preserved = |base: i32| {
+        let good = GoodId::from(base, QualityGrade::Low);
+        db.good(good).traits.is_preserved
+    };
+    let mut keys = Vec::new();
     for r in 0..t.row_count() {
+        let key = t.get_string(r, "group")?;
+        if key.trim().is_empty() || keys.contains(&key) {
+            let row = r + 1;
+            return Err(DataError::Format(format!(
+                "{FOOD_GROUPS_FILE} row {row}: the group key '{key}' is empty or used twice."
+            )));
+        }
+        keys.push(key.clone());
         let mut member = |key: &str| member(db, &mut members, key);
-        let fresh = member(&t.get_string(r, "fresh")?)?;
+        let fresh_key = t.get_string(r, "fresh")?;
+        let fresh = member(&fresh_key)?;
+        if fresh.is_some_and(is_preserved) {
+            return Err(bad(&fresh_key, "is fresh, so it needs no tag 'preserved'"));
+        }
         let mut preserved = Vec::new();
         for key in t.get_string(r, "preserved")?.split('|').map(str::trim) {
             let Some(base) = member(key)? else { continue };
-            if !db
-                .good(GoodId::from(base, QualityGrade::Low))
-                .traits
-                .is_preserved
-            {
+            if !is_preserved(base) {
                 return Err(bad(key, "needs the tag 'preserved'"));
             }
             preserved.push(base);
         }
         let Some(fresh) = fresh else { continue };
         groups.push(FoodGroupDef {
-            key: t.get_string(r, "group")?,
+            key,
             fresh,
             preserved,
         });

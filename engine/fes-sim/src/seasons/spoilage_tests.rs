@@ -11,8 +11,9 @@ use crate::economy::markets::InventoryBasis;
 use crate::economy::{HouseholdCash, MarketStore, PricingSystem};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey, LossClass, MarketSpoilage};
 use crate::stats::Account;
-use crate::world::NodeTable;
+use crate::world::{Component, NodeTable};
 use crate::{SimClock, SimContext, Simulation, SimulationBuilder, System};
+use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_core::testing::free_data_dir;
 use fes_core::{DetRandom, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -579,4 +580,34 @@ fn spoilage_is_not_demand() {
     forecast.execute(ctx).unwrap();
     let state = ctx.world.get::<DemandForecast>();
     assert_eq!((state.forecast[cell], state.spoiled[cell]), (0, 0));
+}
+
+#[test]
+fn a_store_of_any_size_spoils_without_overflow() {
+    assert_eq!(weekly(i64::MAX, 1000, 0), i64::MAX);
+    assert_eq!(
+        weekly(5_000_000_000_000_003_000, 250, 0),
+        1_250_000_000_000_000_750
+    );
+}
+
+/// A version 1 section holds no spoiled units.
+#[test]
+fn an_older_forecast_loads_and_runs_a_week() {
+    let mut sim = quiet();
+    let ctx = sim.context_mut();
+    let (_, cell) = fish_cell(ctx);
+    let mut w = DotNetWriter::new(Vec::new());
+    ctx.world.get::<DemandForecast>().write(&mut w);
+    let mut bytes = w.into_inner();
+    let column = 4 + 8 * ctx.world.get::<MarketStore>().cell_count();
+    bytes.drain(2 * column..3 * column);
+    let forecast = ctx.world.get_mut::<DemandForecast>();
+    forecast.spoiled.clear();
+    forecast.read(&mut DotNetReader::new(&bytes), 1).unwrap();
+    put(ctx, cell, Account::Facility(0), 1000);
+    shelf_pass(ctx);
+    assert!(ctx.world.get::<DemandForecast>().spoiled[cell] > 0);
+    set_turn(ctx, 13);
+    DemandForecastSystem::default().execute(ctx).unwrap();
 }

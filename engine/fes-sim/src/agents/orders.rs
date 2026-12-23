@@ -249,7 +249,7 @@ impl Component for DemandForecast {
         if version >= 2 {
             read_col(r, &mut self.spoiled)?;
         } else {
-            self.spoiled.fill(0);
+            self.spoiled = vec![0; self.plan.len()];
         }
         read_items(r, &mut self.forecast)?;
         read_items(r, &mut self.stock_at_start)

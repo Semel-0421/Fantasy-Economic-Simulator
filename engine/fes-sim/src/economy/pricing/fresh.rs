@@ -9,6 +9,10 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 
+/// The most units a portion may ask for: a cell's wish is a Q16 product, so at most 2^47, and a
+/// group has fewer than 64 cells. A thousand times this stays inside `i64`.
+const MOST_WANTED: i64 = 1 << 53;
+
 /// A grouped cell's part of the need.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Portion {
@@ -116,8 +120,18 @@ impl FreshGroups {
     }
 }
 
-/// The fresh share of what is bought.
+/// The fresh share of what is bought. A side that asks for nothing can be given nothing.
 fn share_of(fresh: &[Member], kept: &[Member], premium: i64) -> i64 {
+    let asks = |side: &[Member]| {
+        side.iter()
+            .any(|c| c.at_anchor.wanted > 0 || c.at_anchor.units > c.at_anchor.met)
+    };
+    if !asks(kept) {
+        return 1000;
+    }
+    if !asks(fresh) {
+        return 0;
+    }
     let weight = |side: &[Member]| side.iter().map(|c| c.at_anchor.wanted).sum::<i64>();
     if weight(fresh) == 0 {
         return 0;
@@ -125,9 +139,11 @@ fn share_of(fresh: &[Member], kept: &[Member], premium: i64) -> i64 {
     if weight(kept) == 0 {
         return 1000;
     }
+    // A price ratio reaches 2^41 and a shelf 2^32, and nothing bounds their product lower.
     let mean = |side: &[Member]| {
         let units: i64 = side.iter().map(|c| c.shelf).sum();
-        (units > 0).then(|| side.iter().map(|c| c.ratio * c.shelf).sum::<i64>() / units)
+        let worth = |c: &Member| i128::from(c.ratio) * i128::from(c.shelf);
+        (units > 0).then(|| (side.iter().map(worth).sum::<i128>() / i128::from(units)) as i64)
     };
     let Some(kept_ratio) = mean(kept) else {
         return 1000;
@@ -178,7 +194,9 @@ impl Scratch<'_> {
             .map(|cell| {
                 let good = m.cell_good[cell] as usize;
                 let value = self.value_mul(market, cell, m);
-                let anchor = Fx::round_shift(i64::from(m.good_base_price[good]) * value).max(1);
+                let anchor = Fx::round_shift(i64::from(m.good_base_price[good]) * value);
+                // No price is above an `i32`, so an anchor above it is met by none.
+                let anchor = anchor.clamp(1, i64::from(i32::MAX));
                 Member {
                     cell,
                     at_anchor: self.own_wish(market, good, anchor as i32, value, m, curve),
@@ -224,18 +242,22 @@ impl Component for FreshGroups {
             return Err(IoError::InvalidLength);
         }
         self.cells = vec![None; cells as usize];
+        let mut last = -1;
+        let int = i64::from(i32::MAX);
         for _ in 0..grouped {
             let cell = r.read_i32()?;
             let [necessity, luxury, anchor, home] =
                 [r.read_i64()?, r.read_i64()?, r.read_i64()?, r.read_i64()?];
-            let slot = self
-                .cells
-                .get_mut(cell as usize)
-                .ok_or(IoError::InvalidLength)?;
-            if necessity < 0 || luxury < 0 || anchor < 1 || home < 0 {
+            let valid = (last + 1..cells).contains(&cell)
+                && (0..=MOST_WANTED).contains(&necessity)
+                && (0..=MOST_WANTED).contains(&luxury)
+                && (1..=int).contains(&anchor)
+                && (0..=int).contains(&home);
+            if !valid {
                 return Err(IoError::InvalidLength);
             }
-            *slot = Some(Portion {
+            last = cell;
+            self.cells[cell as usize] = Some(Portion {
                 necessity,
                 luxury,
                 anchor,

@@ -272,3 +272,62 @@ fn a_farm_without_seed_still_brings_its_harvest_in() {
     });
     assert_eq!(seen, (0, 50));
 }
+
+/// A farm sold with its crop standing: the week of the new owner joins what the first one grew.
+#[test]
+fn a_sold_farms_crop_is_the_new_owners() {
+    let first = InventoryBasis {
+        book: 500,
+        group: Some((1, 300)),
+        tax: None,
+    }
+    .with_tax(1, 7);
+    let sold_to = |group: &'static [i32]| {
+        let mut cost = InventoryBasis::FREE;
+        run_aid_job(FARM, |job| {
+            job.harvests.crops.grow(0, WHEAT, 100, Some(first));
+            job.harvests.crops.begin(0, 0, 1000);
+            job.harvests.crops.grow(0, WHEAT, 100, Some(first));
+            job.facility_group = group;
+            job.facility_base_wage = &[40];
+            job.execute();
+            cost = job.harvests.crops.lines(0)[0].growing_cost;
+        });
+        cost
+    };
+    let company = sold_to(&[2]);
+    assert!(company.book > 500, "the week cost something");
+    assert_eq!(
+        (company.group, company.tax),
+        (Some((2, company.book)), None)
+    );
+    let player = sold_to(&[-1]);
+    assert_eq!((player.group, player.tax), (None, None));
+    assert_eq!(player.book, company.book);
+}
+
+/// The idle log counts what grew, the production accounts what was brought in: each unit once.
+#[test]
+fn a_release_is_output_but_no_run() {
+    let brought_in = Observation::goods(ProductionClass::FacilityListOutput, WHEAT, 50, Some(500));
+    let logged = |case: AidCase, seed_out: bool| {
+        let (mut idle, mut events) = ((0, 0), Vec::new());
+        run_aid_job(case, |job| {
+            *job.harvests.crops = harvest();
+            if seed_out {
+                job.store.take(0, 5, 1);
+            }
+            job.execute_observed(|_| true, |_, _| false, |_, event| events.push(event));
+            idle = (job.idle.outcome[0], job.idle.made[0]);
+        });
+        events.retain(|event| event.class == ProductionClass::FacilityListOutput);
+        assert_eq!(events, [brought_in]);
+        idle
+    };
+    assert_eq!(logged(FARM, false), (Outcome::Ran as u8, 100));
+    let unsown = AidCase {
+        input: Some(5),
+        ..FARM
+    };
+    assert_eq!(logged(unsown, true), (Outcome::MissingInput as u8, 0));
+}

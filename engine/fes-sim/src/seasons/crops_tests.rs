@@ -184,3 +184,136 @@ fn a_save_that_took_more_than_the_harvest_is_refused() {
     bytes[taken] = 11;
     assert!(load(&bytes).is_err());
 }
+
+/// `book` coins known to company `group`, which holds `carried` of them, at `tax` coins of tax cost.
+fn owned(group: i32, book: i64, carried: i64, tax: Option<i64>) -> InventoryBasis {
+    let raw = |coins: i64| i128::from(coins) * i128::from(Fx::ONE_RAW);
+    InventoryBasis {
+        book,
+        group: Some((group, carried)),
+        tax: tax.map(|coins| LotTax {
+            group,
+            raw: raw(coins),
+        }),
+    }
+}
+
+#[test]
+fn a_new_owner_takes_the_crop_over_at_book_cost() {
+    let first = owned(1, 100, 70, Some(40));
+    let cases = [
+        (owned(2, 30, 20, None), owned(2, 130, 120, None)),
+        (owned(2, 30, 20, Some(10)), owned(2, 130, 120, Some(110))),
+        // A player without a company.
+        (book(30), book(130)),
+        // The first owner itself, which has left company tax.
+        (owned(1, 30, 20, None), owned(1, 130, 90, Some(60))),
+    ];
+    for (new, expected) in cases {
+        let mut crops = StandingCrops::default();
+        crops.grow(0, GRAIN, 10, Some(first));
+        crops.grow(0, GRAIN, 10, Some(new));
+        assert_eq!(crops.lines(0)[0].growing_cost, expected, "one season");
+        let mut crops = grown(10, first, 1000);
+        crops.grow(0, GRAIN, 10, Some(new));
+        crops.begin(0, 4, 1000);
+        assert_eq!(crops.lines(0)[0].cost, expected, "two harvests");
+    }
+}
+
+/// A saved line, field by field: good, growing, target, taken and the two costs.
+type Row = (i32, [i64; 3], [InventoryBasis; 2]);
+
+fn section(harvest: (i32, i32), rows: &[Row]) -> Vec<u8> {
+    let mut w = DotNetWriter::new(Vec::new());
+    for head in [1, harvest.0, harvest.1, rows.len() as i32] {
+        w.write_i32(head).unwrap();
+    }
+    for (good, units, costs) in rows {
+        w.write_i32(*good).unwrap();
+        for units in units {
+            w.write_i64(*units).unwrap();
+        }
+        for cost in costs {
+            InventoryBasis::write(Some(*cost), &mut w);
+        }
+    }
+    w.into_inner()
+}
+
+#[test]
+fn a_save_the_engine_cannot_write_is_refused() {
+    let free = InventoryBasis::FREE;
+    let row = |units, costs| (GRAIN, units, costs);
+    let most = super::crops::MOST_UNITS;
+    let begun = (1, 3);
+    for good in [
+        section((0, 0), &[row([5, 0, 0], [book(3), free])]),
+        section(begun, &[row([0, 9, 4], [free, book(3)])]),
+        section(begun, &[row([most, most, 0], [free, free])]),
+    ] {
+        assert!(load(&good).is_ok());
+    }
+    let bad = [
+        ("good", section(begun, &[(-1, [5, 0, 0], [free, free])])),
+        ("flag", section((2, 3), &[])),
+        ("harvest", section((0, 3), &[])),
+        ("empty", section(begun, &[row([0, 0, 0], [free, free])])),
+        ("finished", section(begun, &[row([5, 9, 9], [free, free])])),
+        (
+            "its cost",
+            section(begun, &[row([5, 0, 0], [free, book(3)])]),
+        ),
+        (
+            "no growth",
+            section(begun, &[row([0, 9, 0], [book(3), free])]),
+        ),
+        (
+            "growing",
+            section(begun, &[row([most + 1, 0, 0], [free, free])]),
+        ),
+        (
+            "target",
+            section(begun, &[row([0, most + 1, 0], [free, free])]),
+        ),
+    ];
+    for (what, bytes) in bad {
+        assert!(load(&bytes).is_err(), "{what}");
+    }
+}
+
+/// Every step the engine takes leaves a crop that its own save reads back.
+#[test]
+fn every_state_of_a_crop_loads() {
+    let mut crops = StandingCrops::default();
+    let same = |crops: &StandingCrops| assert_eq!(&load(&saved(crops)).unwrap(), crops);
+    for harvest in 0..4 {
+        crops.grow(0, GRAIN, 61, (harvest % 2 == 0).then_some(book(900)));
+        same(&crops);
+        crops.begin(0, harvest, 1210);
+        same(&crops);
+        for week in 1..=6 {
+            let units = due(&crops, week);
+            crops.take(0, GRAIN, units / (1 + i64::from(harvest) % 3));
+            same(&crops);
+            crops.grow(0, GRAIN, 1, Some(book(7)));
+            same(&crops);
+        }
+    }
+}
+
+#[test]
+fn the_largest_crop_is_counted_without_overflow() {
+    let most = super::crops::MOST_UNITS;
+    let mut crops = StandingCrops::default();
+    crops.grow(0, GRAIN, most, None);
+    crops.begin(0, 3, 1210);
+    assert_eq!(
+        i128::from(crops.lines(0)[0].target),
+        i128::from(most) * 1210 / 1000
+    );
+    assert_eq!(
+        super::calendar::released(most, 40, 39),
+        (i128::from(most) * 419 / 420) as i64
+    );
+}

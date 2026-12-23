@@ -5,6 +5,11 @@ use crate::economy::markets::InventoryBasis;
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
+/// The most units a line may hold, growing or due. A run adds at most `i32::MAX`, so no game grows
+/// this much, and what multiplies it (a yield of up to 1,210 permille, a release weight of up to
+/// 420) stays inside `i64`.
+pub(super) const MOST_UNITS: i64 = 1 << 50;
+
 /// The harvest a facility's place brings in or brought in last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SeasonNow {
@@ -47,6 +52,21 @@ impl CropLine {
         self.target - self.taken
     }
 
+    /// What `grow`, `begin` and `take` leave: a part without units has no cost, a finished harvest
+    /// is cleared, and a line without either is gone.
+    fn is_valid(&self) -> bool {
+        let free = InventoryBasis::FREE;
+        let grown = match self.growing {
+            0 => self.growing_cost == free,
+            units => (1..=MOST_UNITS).contains(&units),
+        };
+        let due = match self.target {
+            0 => self.taken == 0 && self.cost == free,
+            units => units <= MOST_UNITS && (0..units).contains(&self.taken),
+        };
+        self.good >= 0 && grown && due && self.growing + self.target > 0
+    }
+
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         let _ = w.write_i32(self.good);
         for units in [self.growing, self.target, self.taken] {
@@ -70,8 +90,9 @@ impl CropLine {
             growing_cost: known(r)?,
             cost: known(r)?,
         };
-        let valid = line.growing >= 0 && (0..=line.target).contains(&line.taken);
-        valid.then_some(line).ok_or(IoError::InvalidLength)
+        line.is_valid()
+            .then_some(line)
+            .ok_or(IoError::InvalidLength)
     }
 }
 
@@ -232,10 +253,13 @@ impl Component for StandingCrops {
         };
         self.fields.clear();
         for _ in 0..count(r)? {
-            let begun = r.read_i32()? != 0;
-            let harvest = r.read_i32()?;
+            let harvest = match (r.read_i32()?, r.read_i32()?) {
+                (0, 0) => None,
+                (1, harvest) => Some(harvest),
+                _ => return Err(IoError::InvalidLength),
+            };
             let mut field = Field {
-                harvest: begun.then_some(harvest),
+                harvest,
                 lines: Vec::new(),
             };
             for _ in 0..count(r)? {

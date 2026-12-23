@@ -18,8 +18,9 @@ use fes_data::database::GameDatabase;
 
 /// Units lost in one week: the rate's whole units, and one more with a chance of the rest.
 pub fn spoil_week(units: i64, permille: i32, rng: &mut DetRandom) -> i64 {
-    let exact = units * i64::from(permille);
-    exact / 1000 + i64::from(rng.chance_permille((exact % 1000) as i32))
+    let permille = i64::from(permille);
+    let rest = units % 1000 * permille;
+    units / 1000 * permille + rest / 1000 + i64::from(rng.chance_permille((rest % 1000) as i32))
 }
 
 /// Share of a lot that is left after `weeks` weeks.

@@ -316,3 +316,64 @@ Built (`fe120ac`, decisions and GDD pages `634d64d`):
 - Two tests instead of one, so that each data set can be run and timed alone.
 
 **Commands:** clippy (workspace) and fmt clean. `<seasons, agents::production, input_reach, economy::pricing, systems_production, systems_pricing, js_safe, save_load_run, save_continuation, stats, household_reach>`: `351 tests run: 351 passed, 1890 skipped`; after the last tidying `test(/^seasons/)`: `82 tests run: 82 passed, 2159 skipped`.
+
+## Review 1 (Gemini)
+
+Read at `c2ef134`. One final commit holds the fixes and this section.
+
+**1. A joined lot and its tax line.** *Can a farm with a standing crop change owner or tax group? Yes.* The purchase by the player (`commands/facility.rs`, `BuyFacility::apply`) and the auction (`agents/bank_system.rs`, `hand_over`) both call `set_facility_group`; the auction follows a seizure (`bank_seizure.rs`, `production/bankruptcy.rs`). None of them asks about a crop, and none touches the crop's cost. The fault was real: `(group 2, 540)` with a tax line of group 1.
+- What the tax books do with an earlier owner's cost: for input lots, which stay with a sold facility as the crop does, nothing is realised at the sale, and `tax_cost_raw` gives the new group the **book cost**. The crop now follows that rule in `joined`: the joined lot belongs to the owner of the newer part, the older part is handed over at book cost, and neither its carried cost nor its tax line goes on. A group that has left company tax itself keeps its line, so nothing it deducted at the exit is deducted again.
+- Not changed, and a question for the books rather than for seasons: the seller gets no deduction for what it leaves in the store or on the field.
+- Found beside it: a player without a company has group -1. A week's cost was then recorded for "group -1", which `InventoryBasis::read` refuses, so such a save could not be loaded. `ProductionCost::allocate` now records no group for it. This also covers trades without seasons, where the same line had the same fault before this package.
+
+**2. `DemandForecast::read` v1.** `spoiled` is now sized to `plan`. The fault cannot arise from `DemandForecast::new`, the only constructor: it sizes all columns alike and `read_col` refuses any other length. The test empties the column by hand to fail first.
+
+**3. `share_of`.** A side that asks for nothing gets nothing, tested before the weights. This is wider than an empty side: a side with cells that all ask for 0 lost the units as well. The test takes every mix of no cell, one cell and two cells, each asking for necessities, luxuries, both or nothing, on both sides.
+
+**4. Bounds.**
+
+| Where | Bound | Where it holds |
+|---|---|---|
+| `StandingCrops::begin`, `released` | A line holds at most 2^50 units (`MOST_UNITS`). A run adds at most `i32::MAX` a week, so that takes about 10,000 years. The yield is two draws of 900 to 1100, so at most 1,210 permille; it is no config value. A release weight is at most 420 (season of 40 weeks, refused above in `harvest.csv`). The largest product is under 2^61. | `CropLine::is_valid` on load |
+| need × share | A portion holds at most 2^53 units (`MOST_WANTED`): a wish is a Q16 product shifted down, so at most 2^47, and a group has fewer than 64 cells. Times 1000 fits. | `FreshGroups::read` |
+| anchor, home | At most `i32::MAX`. `members` clamps the anchor, since no price is above an `i32`; `anchor as i32` no longer wraps. | `members`, `FreshGroups::read` |
+| `spoil_week` | **No bound.** An input store's quantity is an `i64` whose reader has no upper limit, and that reader is not this package's. The product is split into thousands and rest, which gives the same number and draws the same chance. | the arithmetic |
+| mean price ratio of a side | **`i128`.** A ratio reaches 2^41 and a shelf 2^32; nothing the engine has bounds the product lower. | the arithmetic |
+
+The tax cost of a joined lot (`i128`) now adds with saturation, as the book cost did.
+
+**5. Load rules: can the running engine write a state the rule refuses?**
+
+| Rule | Answer |
+|---|---|
+| Fresh cells strictly rising | No. `write` walks the cells in order. |
+| Portion and anchor within the bounds above | No, see 4. |
+| Good not negative | No. Goods come from the recipes. |
+| Begun is 0 or 1; harvest 0 while not begun | No. `write` makes both from one `Option`. |
+| No line without units | No. `grow` returns at 0 units, `begin` drops lines without a target, `take` removes a line with nothing left and nothing growing. |
+| A finished harvest is cleared (`target`, `taken` 0, cost free) | No. `take` clears it in the step that takes the last unit, and `begin` starts with `taken` 0 and a target of at least 1. |
+| A part without units has no cost | No. `begin` and `take` reset the cost with the units, and the tax walk visits only parts that hold units. |
+| At most 2^50 units | No, see 4. |
+
+`every_state_of_a_crop_loads` saves and reads back after every step of four harvests. Left out: none.
+
+**6. `food_groups.csv`.** A `fresh` good tagged preserved, an empty group key and a key used twice are refused with the reason.
+
+**7. Tests, failing first.** Before the fixes: fes-sim `66 tests run: 57 passed, 9 failed`, fes-data `95 tests run: 93 passed, 2 failed`. After: `66 passed` and `95 passed`. These passed from the start:
+- `a_price_of_nothing_is_the_cheapest`: a price of 0 was handled already.
+- `the_largest_crop_is_counted_without_overflow`: at the new bound the products always fitted; only a hostile save could go above.
+- `every_state_of_a_crop_loads`: it guards the new rules, which were not there yet.
+
+**`data/fullscale/map_nodes.csv`.** Task 1 added the columns `climate` and `hemisphere` at the end of each line, which is why all 1,581 lines changed. The other five columns are the same in every row (compared by script against `742ff2f`). Only the five continents carry values; the 1,575 other nodes leave both empty and inherit.
+
+## Merge of the base
+
+`origin/claude/plan4a-impl` at **`37908400`** (C2 at `332af1c7` and the statistics package). Repairs, scenes only:
+- `production/mod.rs`, `production/job/tests.rs`, `tests/main.rs`: both sides' lines kept; `mod stock_decay` stays removed, as Task 4 replaced that file.
+- `tests/common/sovereign_lots.rs`: `capital` uses the new `capital_of` on a world without spoilage.
+- `production/seed.rs`: two `let` lines joined, since the function had 81 lines.
+- `stats/series_tests.rs`, `made_units_are_the_units_the_production_record_holds`: seasonal farms are left out. Their units made are what grew, their listed output is what was brought in.
+
+**Statistics.** The idle log needed no code: a farm grows all year, so a week that grows is `Ran` with the units grown, and a week that only brings in a harvest keeps the outcome of the job (for example `MissingInput`, 0 made). There is therefore no farm "out of season" in the log and no use for "no capacity week". The production accounts book output only when it is brought in, so each unit once. `a_release_is_output_but_no_run` holds both.
+
+**Commands on the merged tree** (from `engine/`): fmt and clippy (`--workspace --all-targets --all-features -D warnings`) clean. `cargo nextest run -p fes-data`: `97 tests run: 97 passed, 5 skipped`. `cargo nextest run -p fes-sim --all-features --lib --test integration -E '<seasons, spoilage, production, start, investment, upkeep, lots, tax_books, economy::pricing, stats, world, input_*, systems_production/pricing/purses/finance, living_start, coin_conservation, player_commands, save_*, aid*, reject_reasons, private_banks_invest, economy_health, js_safe, household_reach, views_*, metals_*, credibility_*, crisis, fiscal_*, opening*, stock_market, bank_kit>'`: `1286 tests run: 1286 passed (9 slow), 1242 skipped`. An earlier start of the same filter was stopped by hand at test 831, to give the processor to the baseline run; it had shown the one `series_tests` failure above. Not run: the other 1,242 tests, as ordered.

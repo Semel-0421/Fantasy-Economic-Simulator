@@ -126,6 +126,14 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - Review rule (user): Antigravity Gemini (Neon, Helium for small reviews; one shared quota), then a Claude model in Antigravity, then a Claude Code Opus reviewer; no metered API key. A reviewer can also be handed a brief on GitHub (`claude/review-briefs`). On 12-23 the Gemini quota was used up and the Claude model in Antigravity gave no output in read-only mode, so two reviews ran on the Claude Code reviewer.
 - Statistics: the scratch comparison runs once before the join (user). Second review found a validator refusing a state the engine writes; every validator rule was then asked "can the engine break it?", six were dropped or widened. Third review running.
 
+### Hex trails built; two road questions go to M3 (12-23)
+
+- Hex trails are built on `claude/hex-trails-build` (28 trail pairs on free, 2175 on fullscale; mean ways out of a place 1.83 to 4.73 on fullscale); not joined. Review 1 by Gemini through the user: REVISE.
+- User decision: two faults against the design's rule "a road is never made worse" are checked at M3 and designed anew, not patched now: (a) `share_capacity` divides a node's capacity over all ways out, so a road keeps about 40% of its weekly budget on fullscale; (b) a request by road is refused where the shortest way is now a trail out of the group's range (1649 of about 46500 node pairs at region range, the builder's reviewer's count). Until then the join carries both.
+- Fixed now: terrain modifiers applied to a trail after its turn limit and charge floor; out-of-range terrain values; a memo for the merchant search (only if bit-equal); trip quote and travel command disagreeing on insurance; tile header checks.
+- Seasons stage 1: the lead confirmed the spike's answers (K1-K13). Lead's calls: no change of use while a crop stands; the opening crop has a known cost of 0; food groups are split in whole units, not by permille. Balancing list: home produce covers the whole need in 20 villages of the free set; grain is grown for capacity against sales of about 45 a week (price 14 to 3 after harvest).
+- All four cloud sessions stopped at about 09:50 UTC on the 5-hour usage limit and were resumed at 11:10 UTC.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

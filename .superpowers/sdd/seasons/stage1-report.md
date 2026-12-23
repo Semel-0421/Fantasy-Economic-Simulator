@@ -8,6 +8,7 @@ Paths below are under `engine/fes-sim/src/` unless they start with `engine/` or 
 **Q1. Tasks 3, 5 and 6 are marked "not buildable as written" by the plan itself** (plan lines 15 and 17; Task 6 also at line 477). The plan's order is: Tasks 1 and 2, a throwaway spike that answers K1 to K13, Task 4 and Task 7's calendar and forecast views, then *the Planner's rewrite* of Tasks 3, 5 and 6. The order to build all tasks of stage 1 does not say whether the spike and the rewrite have happened. No spike report and no rewrite is on `claude/seasons-stage1`, `claude/plan4a-impl` or in the decision log.
 - What does not wait: Tasks 1, 2, 4, Task 7 without `crop_view`, the spike.
 - What waits: Tasks 3, 5, 6, `crop_view`, Task 9.
+- **State now:** the first group is built and pushed and the spike has run; its answers and seven questions (R-a to R-f and Q3) are in "The spike" below. Tasks 3, 5, 6, `crop_view` and Task 9 wait for the lead's confirmation. The final merge of `claude/plan4a-impl` and the last test run wait with them.
 - Proposal: this session builds the first group, runs the spike on a local branch (never pushed, as the plan says), and writes its answers here as proposed interfaces. The lead then confirms or changes them, and that confirmation is the rewrite.
 
 **Q2. Task 9's run.** `three_years_of_seasons_hold_together` steps 156 turns after the prehistory on both data sets. Standing orders forbid measurement runs without the lead's word, so it is read as waiting for the lead's order, as the baseline does. The test and its counter can be written without it.
@@ -130,3 +131,107 @@ Built: `seasons/forecast.rs` (`forecast`, `ForecastRow`, `YieldBand`), `views/se
 - Departures: the views take `&SimContext` as their neighbours do, not the simulation; the arithmetic is in `seasons/`, so its tests can reach the test calendar; two small public reads were added to `Calendar` (`goods`, `usual_start_week`).
 
 **Q3 for the lead.** `calendar_view.weeks_to_start` counts to the real next start, this year's shift included, as `Calendar::weeks_to_next_start` does. `start_week` is the usual week. A reader can therefore take the shift from the two numbers before the forecast publishes it (G6: 8 weeks before). If that is not wanted, the row should count to the usual start until the forecast is open. Built as the plan's fields read; nothing else depends on it.
+
+# The spike (K1 to K13)
+
+A throwaway build on a local branch, never pushed: a seasonal farm, one release path, the food groups, and one reading of kept stock. The names below are proposals for the rewrite of Tasks 3, 5 and 6; no rule is decided here. Fixture unless said: free data, seed 42, no prehistory, 2 grain farms and 4 produce farms, up to 110 turns.
+
+## Rule questions for the lead
+
+- **R-a. Change of use with a crop standing.** The crop stays with the facility for good: the new trade has no season and no route for it (measured: 3,277 units left, 3,277 eight weeks later). Either the change books it as a loss with its kind and its tax cost, or such a facility is not offered the change until the harvest is in.
+- **R-b. The opening crop's cost.** It is unknown (S9). A crop that joins it loses its known book cost; so does what is grown from seed without a cost. After giving every unknown crop a cost of 0 each week: 43 unknown crop lines in the first 13 weeks (book lost 0), none in the next 39, 8 in weeks 53 to 65 (2,263 coins of book cost lost; where they came from was not traced), none after. A known cost of 0 at the start would avoid most of it.
+- **R-c. A release that only fills the seed store.** Proposed: it counts as a harvest released, but not in the forecast's counter nor on the shelf.
+- **R-d. Home produce covers the whole need.** At the villages that carry produce in the free set, 20 villages grow about 18,560 units a week (computed: population × 40‰); their households ate 120 and had 0 left to buy. The need is met from home at any price, so the villages wish for no fresh or bought preserved greens. The rule works; the data makes it empty. A data matter for the balance step.
+- **R-e. Grain is grown for more than its market sells.** The start sizes the crop by capacity (K7). In the traced market the shelf after harvest 1 held 5,392 units against sales of about 45 a week, and the price went to 3 (from 14) with the kept rule and without it. The rule spreads the stock; it does not create buyers.
+- **R-f. Which amount "needed until the next harvest" uses.** The spike takes the plan's own `wanted ÷ 13` for the production plan and `weekly_demand` for investment. The first is well above what is sold, so the plan stayed at full in the year after a surplus harvest, then fell (see K12).
+
+## Answers
+
+| # | Answer |
+|---|---|
+| K1 | A pass over all facilities at the head of `run_production` opens harvests, so a blocked farm's harvest opens too. The release is in one function called by both paths: the first line of `run_facility`, and in `survey.rs::apply_plans` before the refresh. There the plan must be read again after a release, because it changes the seed store, the shelf, the room and the cash. States in the table below. |
+| K2 | `placed(f, good, due) -> Option<Output>`: cell and haul from `Lines.output_grades`, no modifier (it was applied at growth), then seed, the player's warehouse, the shelf up to `consign_room`. What finds no room is not taken and stays due. |
+| K3 | The 52-week buffer uses the wages and inputs of a week at full capacity. The units grown are what `wages_due`, `facility_handed` and the output wage read. An assertion that payroll booked equals payroll paid held in every run. The release writes `facility_handed` too; it must come before the line that zeroes that column. |
+| K4 | `cell_produced` gets shelf units only: the release takes the warehouse units off again. Today's non-seasonal player output counts them. |
+| K5 | No `CropCost`: `Option<InventoryBasis>` has the division, the save form and the group and tax tags. A line keeps the cost of what is *left*, so the last unit takes the rest. `StandingCrops` is taken out of the world with the other production columns. |
+| K6 | New owner: the new owner brings the rest in; its group cost falls back to the book cost, as input lots do. The crop must be visited by the company-tax entry and exit walk (`tax_books/stock.rs::visit_stock`). Change of use: R-a. |
+| K7 | One basis for the farm and the region: recipe quantity × `output_scale(level)`, without efficiency, specialty or aid. Both data sets start with and without prehistory. The region's figure is gross of seed. |
+| K8 | `FreshGroups::fill` settles each group once a pass from the pricing pass's own inputs (category modifier and value modifier included), before anything is consumed: home first, the rest split in whole units by largest remainder, necessity and luxury apart. Each cell's own price curve comes after. All readers call `FreshGroups::wish(cell, params, memo, price)`. |
+| K9 | A cell's portion is net of home. `consume_cell` puts `portion.home` back into units, wanted and met and withdraws it, so its tally below is unchanged and home counts once. Home pickles count after home produce, up to the need. |
+| K10 | Outside the pass the readers still subtract the live `home_grown`: after the pass it holds only what came since (for example merchants' sales). The portions are those of the last pass; before the first pass there are none and each good has its own wish. |
+| K11 | A kept cell offers `(shelf + sold + still due) ÷ weeks to the next start`. `still_due` sums the begun harvests of the farms by their nearest market. Not taken off: the seed the farm will keep. Player farms are left out. A slow market whose period crosses a start divides by the new, long wait plus the period; not tested. |
+| K12 | One helper, `free_stock(stock, weekly, weeks) = max(stock − weekly × weeks, 0)`, for the production plan and the investment check; contracts divide the stock by the larger of `contract_stock_weeks` and the weeks to the next start. Trace below. The investment and contract readings compile and their helper has a unit test; no run was made that reaches an investment or a grain contract. |
+| K13 | The seed store holds 8 weeks and was empty from about week 8 to 28; the farms bought seed on the market and ran in every week printed. No stop was seen, but nothing in the rules prevents one. |
+
+States of a farm's week (K1), `weeks_done` as given to the job:
+
+| State | Harvest | `weeks_done` | Due |
+|---|---|---|---|
+| before this year's start | the last one started | its length | the rest of the last harvest |
+| in season | this year's | weeks since the start + 1 | the share up to this week, less what was taken |
+| after the season | this year's | its length | the rest |
+
+The index is that of the last *started* season, not of the calendar's harvest year, which begins earlier.
+
+K12, grain at the first farm's market, every 12th week, with the kept rule and with `seasons.keep_spoil_permille` 0:
+
+| Turn | Rule: price, plan ‰, shelf, due | Off: price, plan ‰, shelf, due |
+|---|---|---|
+| 36 | 14, 1000, 2657, 4054 | 32, 1000, 1322, 2761 |
+| 48 | 4, 1000, 4983, 0 | 3, 100, 2001, 0 |
+| 60 | 3, 1000, 4290, 0 | 3, 798, 1027, 0 |
+| 72 | 3, 464, 3600, 0 | 3, 1000, 161, 0 |
+| 84 | 3, 100, 2937, 752 | 13, 1000, 0, 711 |
+| 96 | 3, 1000, 5063, 0 | 3, 197, 1949, 0 |
+| 108 | 3, 1000, 4292, 0 | 3, 244, 1295, 0 |
+
+Without the rule the plan falls to its floor after the harvest; with it the farms keep growing, and in this market they grow too much (R-e, R-f). In the season the price fell in both runs.
+
+## Proposed interfaces
+
+```rust
+// seasons/crops.rs
+SeasonNow::at(&Calendar, node, base_good, turn) -> Option<SeasonNow>   // harvest, yield_permille, length, weeks_done
+struct CropLine { good, growing, growing_cost, target, taken, cost }   // both costs Option<InventoryBasis>
+StandingCrops::{grow, begin, due, take, lines, harvest_begun, for_each_basis}   // "agents.standing_crops", version 1
+InventoryBasis::joined(old, new) -> Option<InventoryBasis>             // economy/markets/lots/basis.rs
+// agents/production/job/crop.rs
+struct Harvests<'a> { season: &'a [Option<SeasonNow>], crops: &'a mut StandingCrops }   // begin_all()
+ProductionJob::{is_seasonal, grow, release_harvest, placed, full_week_cost, seasonal_week_costs}
+// economy/pricing/fresh.rs
+fresh_share_permille(ratio, premium) -> i64;  allocate(total, weights) -> Vec<i64>
+struct Portion { necessity, luxury, anchor, home }
+FreshGroups::{fill, portion, wish}                                     // "economy.fresh_groups", version 1
+demand::weekly_settled(params, memo, (necessity, luxury), price, anchor) -> WeeklyWish
+// seasons/offer.rs
+kept_offer, kept_cell (as in the plan);  free_stock(stock, weekly, weeks) -> i64
+kept_weeks(services, node, good, turn) -> Option<i32>;  still_due(services, world, markets) -> Vec<i64>
+```
+
+`FreshGroups` replaces the plan's multipliers: whole units per cell keep the need exactly, where permille multipliers keep it within 36 units.
+
+Files touched, all in `engine/fes-sim`: under `src/agents`, `contract_system.rs`, `demand_forecast.rs`, `demand_forecast/bid_pass.rs`, `intermediation/tax_books/stock.rs`, `investment.rs`, `merchants/needs.rs`, `module.rs`, `production/{job,mod,seed,upkeep}.rs`, `production/job/{crop,output,survey}.rs`, `start/{balances,crops,mod}.rs`; under `src/economy`, `mod.rs`, `markets/lots/basis.rs`, `pricing/{consumption,demand,fresh,mod,reprice,wish_survey}.rs`; `src/seasons/{crops,mod,offer}.rs`. Struct literals: `ProductionJob` in `production/job/tests.rs` (2), `tests/input_reach.rs` (1) and `production/seed.rs`; `Upkeep` in `production/upkeep_tests.rs` (2).
+
+## Tests on the spike
+
+| Check | Result |
+|---|---|
+| Units grown + yield change = taken + standing, each turn of 110 | exact |
+| Tax cost in = out + left, each turn, taxpayer unchanged | exact |
+| Book cost in = out + left, per 13 weeks with every cost known | exact in all 6 such quarters of 8 |
+| Component test, 3 harvests, odd costs, weeks without room: book, group, tax | book exact in all three (44,403 = 44,403); group and tax exact in the first; from the second on the test changes the group, where both fall back to the book cost by design (group 45,264 in, 45,113 out) |
+| A released lot: 50 of 100 units that cost 1,001, haul 3 a unit | lot 650 = 500 + 150 haul paid; 501 stay with the crop |
+| No outlet | all 100 units stay due, nothing paid |
+| Blocked week | 3,277 due before and after it; 3,046 after the next open week |
+| Blocked season | harvest opened, 3,717 due after it, all in on the first open week |
+| New owner | 3,277 to 0 within 20 weeks |
+| Full shelf (room for 3) | 3,277 to 3,192, the rest due. Seed took part of it; the split was not checked |
+| Player's farm | 3,277 to 3,046 in 2 weeks. Whether a *full* warehouse passes the rest to the shelf was not checked |
+| Save with a valued, partly released crop | same hash for 8 turns |
+| Group need = home + fresh + preserved, luxury apart, prices 1 to 5 times the anchor, home pickles included | exact, unit test over 10 cases |
+| Home produce eaten at 2 and at 5 times the anchor | 120 of 120 both times, all of it from home (R-d) |
+| Surveyed, parallel and bid-pass wishes against their serial twins (assertions of the `testing` feature) | held for 30 turns; a save continued with the same hash |
+
+Last lines: `4 tests run: 3 passed, 1 failed` for the forced states (the failure was the test's own horizon, 14 weeks instead of 20; it passed in the next run), `148 tests run: 147 passed, 1 failed, 2036 skipped` for the job tests and the neighbouring files of Tasks 3, 5 and 6. The one failure is `input_store::a_farm_refills_its_seed_from_its_own_harvest`: it expects a farm to refill its seed every week, which seasons end. Task 3 has to rewrite it.
+
+Not done on the spike: clippy, fmt, the full suite; an event on one category only; a slow market across a season start; an investment candidate and a contract as runs; a group snapshot beyond the save test; prehistory with the food groups and kept stock in (both sets were built with prehistory before those two joined).

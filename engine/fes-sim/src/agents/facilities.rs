@@ -9,6 +9,7 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
 use std::collections::HashSet;
 
+pub(crate) mod closing;
 pub(crate) mod remote_sale;
 #[cfg(test)]
 mod remote_sale_tests;

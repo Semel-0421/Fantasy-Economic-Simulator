@@ -1,17 +1,16 @@
 //! `agents.income_tax` (C# `IncomeTaxSystem`, `Agents/IncomeTax.cs`): once a year households pay
 //! on what they measurably received and facilities and merchant groups on their profit; the
 //! money is split between the nobles and the state (DEC-076, DEC-107).
+use super::facilities::closing::{can_close, close_facility};
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use super::finance::IncomeTaxState;
 use super::intermediation::hiring::{pay_from_unit, Conversion};
 use super::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use super::intermediation::{Debt, DebtKind};
 use super::merchants::AgentTable;
-use super::money_ledger::{merchant_settles_at, state_account, transfer_to_nation_households};
+use super::money_ledger::{merchant_settles_at, state_account};
 use super::nobles::{collect_allotted_tax, collect_tax};
 use super::orders::MerchantTripStats;
-use super::purses::PurseState;
-use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
 use super::ContractTable;
 use crate::context::SimContext;
@@ -19,7 +18,7 @@ use crate::economy::HouseholdCash;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{transfer, Account, TransferKind};
+use crate::stats::{Account, TransferKind};
 use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
@@ -453,8 +452,8 @@ impl Taxer<'_> {
         paid
     }
 
-    /// C# `CloseAfterLosses`: an NPC facility that lost money for too many years closes; what it
-    /// holds falls to the households around, and the row stays at level 0 (DEC-051).
+    /// C# `CloseAfterLosses`: an NPC facility that lost money for too many years closes as soon as
+    /// the year finds it free to, and the row stays at level 0 (DEC-051).
     fn close_after_losses(&mut self, f: usize, profit: i64) {
         let facilities = self.world.get_mut::<FacilityTable>();
         if facilities.level[f] == 0 {
@@ -471,46 +470,11 @@ impl Taxer<'_> {
         {
             return;
         }
-        if crate::agents::loans::find_npc_loan(self.world, f as i32).is_some() {
+        if !can_close(self.world, self.nodes, f) {
             return;
         }
         close_facility(self.world, self.events, self.nodes, self.turn, f);
     }
-}
-
-/// Permanent closing path: refund requests, leave the input store under the normal rules,
-/// and give the remaining cash to local households. The stable row stays at level zero.
-pub(crate) fn close_facility(
-    world: &mut WorldState,
-    events: &mut EventBus,
-    _nodes: &NodeTable,
-    turn: i32,
-    f: usize,
-) {
-    leave_board(world, events, turn, f);
-    let facilities = world.get::<FacilityTable>();
-    let (node, cash) = (facilities.node[f], facilities.cash[f]);
-    let purses = world.get::<PurseState>();
-    let nation = purses.node_float[node as usize];
-    let payer = Account::Facility(f as i32);
-    let paid = if (nation as usize) < purses.nation_count {
-        transfer_to_nation_households(world, nation, payer, cash, TransferKind::Transfer)
-    } else {
-        0
-    };
-    transfer(
-        world,
-        payer,
-        Account::Households(node),
-        cash - paid,
-        TransferKind::Transfer,
-    );
-    let facilities = world.get_mut::<FacilityTable>();
-    facilities.level[f] = 0;
-    events.publish(FacilityClosed {
-        facility: f as i32,
-        turn,
-    });
 }
 
 #[cfg(test)]
@@ -527,6 +491,7 @@ mod regime_tests {
     use crate::agents::groups::KIND_TRADING_COMPANY;
     use crate::agents::intermediation::{GroupMetadata, TaxRegime};
     use crate::agents::{ContractTable, GroupTable};
+    use crate::stats::transfer;
     use crate::SimClock;
 
     #[test]

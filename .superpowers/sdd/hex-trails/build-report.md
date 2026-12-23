@@ -502,5 +502,66 @@ One failure, **left red for the lead to decide**: `systems_finance_b::closure_fo
 - Cause: `close_facility` (`agents/income_tax.rs`) pays out the cash and sets the level to 0, but leaves the facility's unsold goods on the market in its name. Facility 244 bought 23 units for 713; 71 went to the owning group as a dividend, 642 stayed on the closed row.
 - The base has the same fault: there the closed facility still owns 816 units after that week, and nobody bought any. The trails change who trades where, so here a buyer came.
 - Not repaired: the test is right about what it says. Emptying the stock in its scene would hide the fault, and what becomes of the goods is a rule. Choices: hand unsold goods to the owning group at closing; write them off; or let them sell and pass the money on to the group or the households.
+- Decided and built since: see "Closed facilities".
+
+## Closed facilities
+
+User decision (2026-12-23): the unsold goods of a facility that closes pass to its owner. Code: `agents/facilities/closing.rs` (new; `close_facility` moved there from `income_tax.rs`), `MarketStore::inherit_facility_title` beside the existing title transfers.
+
+**A fault in the order's premise.** It says "to its owner, like its cash". The cash does not go to the owner today: `close_facility` pays it to the households of the nation (the rest to those of the node), and DEC-120 says so ("its cash or debt to the households around"). The cash rule was not ordered changed, so it stands. First point under "Open" below. Closing after losses is also off in the shipped data (`facility.close_loss_years` 999, DEC-120); a worked-out mine of the prehistory does close.
+
+**1. Owners, and the path used.**
+
+| Owner | Can its facility close? | Where it can hold goods today |
+| --- | --- | --- |
+| a group: private enterprise, company (guilds found none, DEC-065) | yes | market lots in its own name (`Account::Group`), on sale like any other |
+| a company with partners | yes; the group is the owner, the partners hold its shares | the same |
+| the state (a state enterprise) | not after losses (`state_owned` is exempt); a worked-out mine of it can | the same |
+| the player | no: only `OWNER_NPC` rows close | warehouse, cart, guild hall, market lots |
+| a bank that seized it | no, for the same reason | none |
+| nobody (`group` -1; none in the free world) | yes | lots of the node's households, who also get such a facility's dividend |
+
+- Path: the title transfer of `BuyFacility`, which leaves the seller's goods with its group. The lot stays where it is, with its place in the queue, units, grade, intake price, book cost and tax cost; only the name changes. **The offer moves with it: the owner becomes the seller.** Storage fees owed on the lots follow them (at a purchase they block the sale instead).
+- Tax: rule of `quarterly_taxpayer` and `inventory_sale_cost`: an NPC facility and its group are one taxpayer under the company tax, so the change is no sale and the cost stays for the later sale. Under the old annual tax the facility is taxed on its own cash and its group is not, so a later sale by the group is outside that tax, as after `BuyFacility`.
+
+**2. An owner that cannot take the goods.** Nothing is destroyed. `can_close` asks first; if the answer is no, the facility stays open and is asked again at the next year's end, which is what the code already did for a facility with a bank loan. It waits while:
+- it has a loan or an unpaid bill, or a lot of it is pledged, reserved or with an agent;
+- an open carriage names it or brings goods to it, or goods of it are in another's cart;
+- a former player owner's claim on the warehouse runs;
+- a stored good has no market with room on its continent.
+
+Measured in a temporary test (removed), free world, seed 7, 54 weeks, 348 to 372 open NPC facilities, looked at in six weeks: none had a bill, an agency or a good without a market; at most 3 had a shipment, 11 goods in a cart, 16 a pledged or reserved lot (one facility can count more than once).
+
+**3. Every stock a facility can have.**
+
+| Stock | What happens |
+| --- | --- |
+| unsold goods on the market | change of name |
+| input store, seed included | put on the nearest market at its cost, then change of name (`consign_store`, shared with a change of use) |
+| own goods in its warehouse | the same |
+| requested goods on the way | land later as the owner's lots at the node, or at the source market (`land_flights`) |
+| goods with an agent, a carrier or as security | the closing waits |
+
+**4. Afterwards** the row has no cash, goods or offer, and neither buys nor sells; the tests look at it for four weeks. Goods on the way stay addressed to the row on the request board until they land.
+
+**5. Tests.** `closure_follows_loss_years` passes unchanged. New, all seen failing first except the unit tests marked *:
+- `facility_closing`: `unsold_goods_pass_to_the_owner_who_is_paid_for_them`, `the_input_store_passes_to_the_owner_with_its_cost`, `goods_on_the_way_land_with_the_owner`, `a_facility_with_goods_in_anothers_cart_closes_once_they_are_free`, `saving_across_the_closing_week_changes_nothing`. The first two compare units and book cost of every good, and the coins, before and after.
+- `facilities::closing`*: `storage_fees_follow_the_goods_to_the_owner`, `a_pledged_lot_holds_the_closing_back`, `goods_in_its_own_warehouse_go_on_sale_for_the_owner`.
+- **One assertion of an older test changed**: `history_events::worked_out_mine_closes_the_source` said that a closed mine keeps its input store. That is the old rule; it now says that the owner has those units.
+
+**Open for the user or the lead**
+1. The cash of a closed facility: leave it to the households (today), or give it to the owner like the goods?
+2. The wait of point 2 lasts a year at a time, and a facility that shows a profit in between stays open. Is that right, or should it be asked every week?
+3. An owner with its seat on another continent holds the goods, but the market does not sell them to ordinary buyers (foreign currency). `BuyFacility` refuses such a seller. None in the measured world.
+4. Older than this change, found by reading, not repaired: a facility that closes with cash below zero keeps the debt on its row, because `transfer` moves no negative amount. DEC-120 gives the debt to the households.
+5. DEC-120 in the GDD does not say what becomes of the goods; the new rule is not written there yet.
+
+**6. Checks.** fmt and clippy (workspace, all targets, `-D warnings`) clean. Full default suite, once on this tree:
+
+`Summary [ 756.898s] 2544 tests run: 2544 passed (6 slow), 116 skipped`
+
+No failure.
+
+No wasm leftover was met. For the client: a closed facility's goods show under its group.
 
 END OF REPORT

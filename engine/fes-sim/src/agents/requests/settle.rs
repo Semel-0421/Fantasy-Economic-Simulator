@@ -2,6 +2,7 @@
 //! withdrawal when a facility closes, is seized, changes hands or its use, and delivery into a
 //! facility's input store.
 use super::{Flight, Payee, Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
+use crate::agents::facilities::closing::heir_of;
 use crate::agents::{FacilityTable, InputStore};
 use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
@@ -199,6 +200,14 @@ pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery
     }
 }
 
+/// Who owns the goods sent to facility `f`: its owner once it is closed.
+fn receiver_of(world: &WorldState, f: i32) -> Account {
+    match world.get::<FacilityTable>().level.get(f as usize) {
+        Some(0) => heir_of(world, f as usize),
+        _ => Account::Facility(f),
+    }
+}
+
 /// Puts `units` of a landed flight into the consignment of `cell` at `node`.
 fn consign_landed(
     world: &mut WorldState,
@@ -226,13 +235,15 @@ fn consign_landed(
 /// Lands the flights due by `turn` (aggregate fills, spec 6.5). The escrow paid for the units when
 /// they set off, so nothing is paid here. The goods go to the poster as a delivery would: a
 /// facility's input store or a town's market stock, also when the request was closed on the way
-/// (the poster paid for them). What the poster cannot take goes into the market of its node, or
-/// back into the source market when the node has no cell for the good: no goods vanish.
+/// (the poster paid for them), or to the owner of a facility closed on the way. What the poster
+/// cannot take goes into the market of its node, or back into the source market when the node has
+/// no cell for the good: no goods vanish.
 pub fn land_flights(world: &mut WorldState, turn: i32) {
     world.freight_evidence.observe_week(turn);
     for mut flight in world.get_mut::<RequestBoard>().take_arrived(turn) {
         if let Poster::Facility(f) = flight.poster {
-            if (f as usize) < world.get::<FacilityTable>().count() {
+            let level = world.get::<FacilityTable>().level.get(f as usize);
+            if level.is_some_and(|&level| level > 0) {
                 let node = world.get::<FacilityTable>().node[f as usize];
                 let left = world.get_mut::<InputStore>().add_with_basis(
                     f as usize,
@@ -248,7 +259,7 @@ pub fn land_flights(world: &mut WorldState, turn: i32) {
             }
         }
         let owner = match flight.poster {
-            Poster::Facility(f) => Account::Facility(f),
+            Poster::Facility(f) => receiver_of(world, f),
             Poster::Town(n) => Account::Households(world.household_account_node(n)),
         };
         let places = [flight.node, flight.source];

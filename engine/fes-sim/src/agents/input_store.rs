@@ -378,7 +378,6 @@ pub fn consign_unused_store(
     f: usize,
 ) {
     let facilities = world.get::<FacilityTable>();
-    let node = facilities.node[f];
     let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
     let used: Vec<i32> = recipe
         .inputs
@@ -386,21 +385,38 @@ pub fn consign_unused_store(
         .chain(recipe.aids.iter())
         .map(|l| l.good.base_index())
         .collect();
-    let unused: Vec<i32> = world
-        .get::<InputStore>()
-        .slots(f)
-        .iter()
-        .map(|s| s.good)
-        .filter(|&g| !used.contains(&GoodId(g).base_index()))
-        .collect();
-    for good in unused {
-        let found = find_nearest_market(nodes, world.get::<MarketStore>(), node, good);
-        let Some((market, cell)) = found else {
-            continue; // no market for the good: it stays with the facility
-        };
-        if nodes.continent[market] != nodes.continent[node as usize] {
+    consign_store(world, nodes, f, |good| {
+        !used.contains(&GoodId(good).base_index())
+    });
+}
+
+/// The cell of the nearest market for `good`, when it is on the node's continent.
+pub(crate) fn local_market(
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    node: i32,
+    good: i32,
+) -> Option<usize> {
+    find_nearest_market(nodes, markets, node, good)
+        .filter(|&(market, _)| nodes.continent[market] == nodes.continent[node as usize])
+        .map(|(_, cell)| cell)
+}
+
+/// List the `chosen` goods of the store under the facility's title, each lot at its cost. Goods
+/// without a market or room there stay in the store.
+pub(crate) fn consign_store(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    f: usize,
+    chosen: impl Fn(i32) -> bool,
+) {
+    let node = world.get::<FacilityTable>().node[f];
+    let slots = world.get::<InputStore>().slots(f).iter();
+    let goods: Vec<i32> = slots.map(|s| s.good).filter(|&g| chosen(g)).collect();
+    for good in goods {
+        let Some(cell) = local_market(nodes, world.get::<MarketStore>(), node, good) else {
             continue;
-        }
+        };
         while let Some(first) = world.get::<InputStore>().lots(f, good).first() {
             let room = world.get::<MarketStore>().consign_room(cell);
             if room == 0 {

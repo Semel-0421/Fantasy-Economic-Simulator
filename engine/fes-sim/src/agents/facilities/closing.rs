@@ -1,0 +1,155 @@
+//! A facility that closes for good (DEC-051): its row stays at level 0 and what it held passes to
+//! its owner.
+use super::{FacilityTable, OWNER_NPC};
+use crate::agents::cargo::warehouse_holder;
+use crate::agents::income_tax::FacilityClosed;
+use crate::agents::input_store::{consign_store, local_market};
+use crate::agents::intermediation::CarriageIntake;
+use crate::agents::loans::find_npc_loan;
+use crate::agents::money_ledger::transfer_to_nation_households;
+use crate::agents::requests::settle::leave_board;
+use crate::agents::{BillRoom, CargoTable, ContractTable, InputStore, PurseState};
+use crate::economy::markets::lot_owner_currency;
+use crate::economy::MarketStore;
+use crate::events::EventBus;
+use crate::stats::{transfer, Account, TransferKind};
+use crate::world::{NodeTable, WorldState};
+use std::collections::BTreeMap;
+
+/// Who holds a facility's goods once it is closed: its group, or the households of its node
+/// where it has none (the payees of its dividend).
+pub(crate) fn heir_of(world: &WorldState, f: usize) -> Account {
+    let facilities = world.get::<FacilityTable>();
+    match facilities.group[f] {
+        group if group >= 0 => Account::Group(group),
+        _ => Account::Households(world.household_account_node(facilities.node[f])),
+    }
+}
+
+/// Whether an NPC facility is free to close: it has no loan, bill or open contract, nobody holds
+/// a claim on its goods, and a market of its continent takes everything it stores.
+pub(crate) fn can_close(world: &WorldState, nodes: &NodeTable, f: usize) -> bool {
+    let facilities = world.get::<FacilityTable>();
+    let row = Account::Facility(f as i32);
+    facilities.owner[f] == OWNER_NPC
+        && facilities.warehouse_claim_until[f] < 0
+        && find_npc_loan(world, f as i32).is_none()
+        && !world.get::<BillRoom>().owes(row)
+        && !has_open_contract(world, f as i32)
+        && lot_owner_currency(world, nodes, heir_of(world, f)).is_some()
+        && world.get::<MarketStore>().has_free_lots(row)
+        && stores_fit(world, nodes, f)
+}
+
+fn has_open_contract(world: &WorldState, f: i32) -> bool {
+    let table = world.get::<ContractTable>();
+    let row = Account::Facility(f);
+    let mut intakes = table.carriage_progress.iter();
+    let mut cargo = world.get::<CargoTable>().basis_lots();
+    table.intermediation.binds(row)
+        || intakes.any(|(id, progress)| {
+            [
+                CarriageIntake::FacilityInput(f),
+                CarriageIntake::FacilityWarehouse(f),
+            ]
+            .contains(&progress.intake)
+                && table.intermediation.is_open_carriage(*id)
+        })
+        || cargo.any(|(holder, _, lot)| {
+            lot.title() == Some(row)
+                && (holder != warehouse_holder(f) || lot.contract_id().is_some())
+        })
+}
+
+fn stores_fit(world: &WorldState, nodes: &NodeTable, f: usize) -> bool {
+    let node = world.get::<FacilityTable>().node[f];
+    let markets = world.get::<MarketStore>();
+    let mut held = BTreeMap::<i32, i64>::new();
+    for slot in world.get::<InputStore>().slots(f) {
+        *held.entry(slot.good).or_default() += slot.qty;
+    }
+    for (good, units) in warehouse_goods(world, f) {
+        *held.entry(good).or_default() += i64::from(units);
+    }
+    held.into_iter().all(|(good, units)| {
+        units == 0
+            || local_market(nodes, markets, node, good)
+                .is_some_and(|cell| units <= i64::from(markets.consign_room(cell)))
+    })
+}
+
+/// The facility's own units in its warehouse, by good.
+fn warehouse_goods(world: &WorldState, f: usize) -> BTreeMap<i32, i32> {
+    let row = Account::Facility(f as i32);
+    let mut goods = BTreeMap::new();
+    for (holder, good, lot) in world.get::<CargoTable>().basis_lots() {
+        if holder == warehouse_holder(f as i32) && lot.title().is_none_or(|title| title == row) {
+            *goods.entry(good).or_default() += lot.units;
+        }
+    }
+    goods
+}
+
+fn consign_warehouse(world: &mut WorldState, nodes: &NodeTable, f: usize) {
+    let (node, row) = (
+        world.get::<FacilityTable>().node[f],
+        Account::Facility(f as i32),
+    );
+    for (good, units) in warehouse_goods(world, f) {
+        let cell = local_market(nodes, world.get::<MarketStore>(), node, good)
+            .expect("a closing facility's goods have a market");
+        let holder = warehouse_holder(f as i32);
+        let lots = world
+            .get_mut::<CargoTable>()
+            .take_for_owner(holder, good, row, units);
+        for lot in lots {
+            assert!(world.get_mut::<MarketStore>().consign_cargo(cell, row, lot));
+        }
+    }
+}
+
+/// Permanent closing path of a facility that `can_close`: its requests are refunded, its stores go
+/// on sale, all its goods pass to its owner and its cash to the local households.
+pub(crate) fn close_facility(
+    world: &mut WorldState,
+    events: &mut EventBus,
+    nodes: &NodeTable,
+    turn: i32,
+    f: usize,
+) {
+    debug_assert!(can_close(world, nodes, f));
+    leave_board(world, events, turn, f);
+    consign_store(world, nodes, f, |_| true);
+    consign_warehouse(world, nodes, f);
+    MarketStore::inherit_facility_title(world, nodes, f as i32, heir_of(world, f));
+    pay_out_cash(world, f);
+    world.get_mut::<FacilityTable>().level[f] = 0;
+    events.publish(FacilityClosed {
+        facility: f as i32,
+        turn,
+    });
+}
+
+fn pay_out_cash(world: &mut WorldState, f: usize) {
+    let facilities = world.get::<FacilityTable>();
+    let (node, cash) = (facilities.node[f], facilities.cash[f]);
+    let purses = world.get::<PurseState>();
+    let nation = purses.node_float[node as usize];
+    let payer = Account::Facility(f as i32);
+    let paid = if (nation as usize) < purses.nation_count {
+        transfer_to_nation_households(world, nation, payer, cash, TransferKind::Transfer)
+    } else {
+        0
+    };
+    transfer(
+        world,
+        payer,
+        Account::Households(node),
+        cash - paid,
+        TransferKind::Transfer,
+    );
+}
+
+#[cfg(test)]
+#[path = "closing_tests.rs"]
+mod tests;

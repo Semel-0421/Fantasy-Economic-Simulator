@@ -36,6 +36,7 @@ mod credibility_state;
 mod deferred_settlement;
 mod economy_health;
 mod era_start_vehicle;
+mod facility_closing;
 mod fiscal_math;
 mod fiscal_service;
 mod fiscal_state;

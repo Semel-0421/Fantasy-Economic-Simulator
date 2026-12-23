@@ -232,6 +232,20 @@ impl MarketStore {
         debts
     }
 
+    /// The fees owed on a seller's own lots follow the lots to their new owner.
+    pub(super) fn move_storage_debts(&mut self, seller: Account, owner: Account) {
+        for (mut key, balance) in std::mem::take(&mut self.storage.balances) {
+            if key.owner == seller && key.agency.is_none() {
+                key = StorageKey::for_lot(key.market, owner, None);
+            }
+            self.storage
+                .balances
+                .entry(key)
+                .and_modify(|held| held.scaled += balance.scaled)
+                .or_insert(balance);
+        }
+    }
+
     /// Retire the old seller's account only once its estate is ready for slot reuse.
     pub(crate) fn close_market_fee_account(world: &mut WorldState, seller: Account) {
         let week = world.get::<SimClock>().turn;

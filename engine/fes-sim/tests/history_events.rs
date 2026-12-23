@@ -5,6 +5,8 @@ use fes_sim::agents::requests::{NewRequest, Poster, Request};
 use fes_sim::agents::start::demand::regions;
 use fes_sim::agents::start::history::{apply_due, plan, HistoryEvent, HistoryKind, HistoryLog};
 use fes_sim::agents::{production::lines_of, FacilityTable, GroupTable, RequestBoard};
+use fes_sim::economy::MarketStore;
+use fes_sim::stats::Account;
 use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
 use fes_sim::Simulation;
 use std::sync::Arc;
@@ -147,12 +149,18 @@ fn worked_out_mine_closes_the_source() {
         .collect();
     assert_eq!(closed.len(), 1);
     assert_eq!(facilities.cash[closed[0]], 0);
-    assert_eq!(
-        sim.world()
-            .get::<fes_sim::agents::InputStore>()
-            .slots(closed[0]),
-        stores.slots(closed[0])
-    );
+    let (mine, owner) = (closed[0], Account::Group(facilities.group[closed[0]]));
+    let markets = sim.world().get::<MarketStore>();
+    let store = sim.world().get::<fes_sim::agents::InputStore>();
+    for slot in stores.slots(mine) {
+        assert_eq!(store.held(mine, slot.good), 0);
+        let listed: i64 = markets
+            .titled_lots()
+            .filter(|(cell, lot)| markets.cell_good[*cell] == slot.good && lot.owner == owner)
+            .map(|(_, lot)| i64::from(lot.units))
+            .sum();
+        assert!(listed >= slot.qty, "the owner has the mine's inputs");
+    }
     assert!(sim
         .world()
         .get::<RequestBoard>()

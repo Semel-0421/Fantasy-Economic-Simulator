@@ -3,9 +3,25 @@
 //! No world state; every function is deterministic and uses `i128` for products.
 
 use super::metals_math::mul_div_floor;
+use std::cmp::Reverse;
 
 /// C2a. Returns one share per entry; Σ shares <= room; share[i] <= caps[i]; weight 0 gets 0.
 pub fn split_room(room: i64, weights: &[i64], caps: &[i64]) -> Vec<i64> {
+    // Coins the division leaves over go to the largest weights.
+    fill(room, weights, caps, |weight, _| i128::from(weight))
+}
+
+/// `amount` over `weights` by largest remainder, lowest index on a tie; what an entry cannot
+/// take above its cap goes to the others. The parts sum to `amount`, or to the caps of the
+/// entries with weight if that is less. One part can fall by a unit as `amount` grows.
+pub fn split_by_remainder(amount: i64, weights: &[i64], caps: &[i64]) -> Vec<i64> {
+    fill(amount, weights, caps, |_, remainder| remainder)
+}
+
+/// The split of both: `rank` of an entry's weight and the remainder of its division says who is
+/// first for a unit left over.
+fn fill(room: i64, weights: &[i64], caps: &[i64], rank: impl Fn(i64, i128) -> i128) -> Vec<i64> {
+    debug_assert_eq!(weights.len(), caps.len());
     let n = weights.len();
     let cap_of = |i: usize| caps.get(i).copied().unwrap_or(0).max(0);
     let mut shares = vec![0i64; n];
@@ -20,7 +36,8 @@ pub fn split_room(room: i64, weights: &[i64], caps: &[i64]) -> Vec<i64> {
             return shares;
         }
         let total: i128 = active.iter().map(|&i| weights[i] as i128).sum();
-        let part = |i: usize| (left as i128 * weights[i] as i128 / total) as i64;
+        let product = |i: usize| left as i128 * weights[i] as i128;
+        let part = |i: usize| (product(i) / total) as i64;
         let capped: Vec<usize> = active
             .iter()
             .copied()
@@ -32,11 +49,9 @@ pub fn split_room(room: i64, weights: &[i64], caps: &[i64]) -> Vec<i64> {
                 shares[i] = part(i);
                 used += shares[i];
             }
-            // The remainder of the division goes one coin each to the largest weights still
-            // under their cap, lowest number on a tie. Every part is below its cap here, so
-            // one more coin always fits.
+            // Every part is below its cap here, so one more unit always fits.
             let mut order = active.clone();
-            order.sort_by(|&a, &b| weights[b].cmp(&weights[a]).then(a.cmp(&b)));
+            order.sort_by_key(|&i| (Reverse(rank(weights[i], product(i) % total)), i));
             let remainder = (left - used) as usize;
             for &i in order.iter().take(remainder) {
                 shares[i] += 1;

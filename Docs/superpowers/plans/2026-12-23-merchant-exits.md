@@ -21,19 +21,21 @@ The model script and the text were compared rule by rule (appendix). The design 
 | F1 | 6.4 rank ③ and ⑥ | ⑥ names "the client for damages" as bearer, but ③ holds all shipper and consignor claims "taken over included". Damages and penalties of a carriage are shipper claims (V34, `custody/freight.rs:75`). One debt has two ranks. | ③. Nothing in ⑥ is owed to a client. |
 | F2 | 6.3, 5.8 | "Only when all claims of a batch are paid does a surplus go to the owning group" against "a surplus goes to the older batches" (retained company). The script pays the batches in list order, whatever batch the goods came from. | A receipt pays the batch its lot belongs to, then older batches with open claims, oldest first, then newer ones, and only then the owner. |
 | F3 | 5.8 successor | The script takes the first row; the text says longest service, then lowest row. | The text. |
-| F4 | 5.8 old capital debt | "At most at what the company's property then brings above its other debts": the script takes the value of the lots only. If the successor went bankrupt while the company was retained, the text does not say whether the limit still holds; the script then passes the debt on in full. | The limit of the text holds in both cases, measured at the closure. |
-| F5 | 5.8 retained company | "Pays its debts first … from every coin it receives" reads as weekly; today `retry_estate` runs only at quarter openings (`hiring/lifecycle.rs:480`). | Its debts are paid weekly by the passes that already serve groups (payroll arrears, tolls and tax, operating arrears). The closure stays at the opening. |
+| F4 | 5.8 old capital debt | "At most at what the company's property then brings above its other debts": at the closure of a retained company the script takes the value of the lots only. If the successor went bankrupt while the company was retained, the text does not say whether the limit still holds; the script then passes the debt on in full. | The limit of the text holds in both cases, measured at the closure, as E + old capital debts + Σ(dealer's bid − book) of the vehicles (`brings` of the script). |
+| F5 | 5.8 retained company | "Pays its debts first … from every coin it receives" reads as weekly; today `retry_estate` runs only at quarter openings (`hiring/lifecycle.rs:480`). | Weekly, by the ranked payment that exists for it (`settle_memberless_estate`, `custody/close.rs:83`), before the operating arrears. The other weekly passes skip a retained company, because they would pay tax before clients. The closure stays at the opening. |
 | F6 | 6.6 | "A first bankruptcy may restart at once" is not in the script: it applies the wait to every bankruptcy. | The text. |
 | F7 | 5.8 takeover | The text keeps the age of a debt that passes to a partner; the script starts it at 0. Example 8 needs the text. | The text. |
-| F8 | 5.8 "with unpledged lots" | Silent on splitting a lot. The script gives whole lots. | By units, rounded up to the first unit that covers the sum; the excess value stays with the company as a claim of the row for that amount, set off in the same step. No coin moves. |
+| F8 | 5.8 "with unpledged lots" | Silent on splitting a lot. The script gives whole lots. | By units, rounded down, so the row never gives more than it owes. What is still owed goes on to the set-off and the takeover. |
 | F9 | 6.3 | Silent on coins set aside (Z) of a bankrupt: order reserves, bonds, deposits. | Orders and requests are cancelled first, as today (`merchants/bankrupt.rs:46-114`), so Z returns to the row and is paid out by 6.4. |
-| F10 | 5.4 "Callers today" | The list misses four paths that move or count row coins of a company: `payable_without_reserve_limit` (`hiring.rs:511-563`), `pay_from_estate` (`custody/payment.rs:309-346`), the member coins inside a relocation (`relocation/cash.rs:12`, `:245-261`), and the sale of a vehicle (`merchant_vehicles.rs`, `order_system.rs:399-455`). | All four are in Tasks 8 and 12. |
+| F10 | 5.4 "Callers today" | The list misses four paths that move or count row coins of a company: `payable_without_reserve_limit` (`hiring.rs:511-563`), `pay_from_estate` (`custody/payment.rs:309-346`), the member coins inside a relocation (`relocation/cash.rs:12`, `:245-261`), and the sale of a vehicle (`merchant_vehicles.rs`, `order_system.rs:399-455`). | All four are in Tasks 8 and 9. Readers that only rank or forecast are listed in Task 8 as unchanged. |
 | F11 | 8 step 1 of the opening | "Before exits are priced": `prepare_hires` (`hiring/lifecycle.rs:315`) also prices hires before the exits. | Settlement is the first call of `apply_opening`, before `prepare_hires`. |
 | F12 | 10, old saves | After the two builds in flight join, statistics sections 22 to 24 and `agents.bonds` 1 are refused, so no save written before this package loads as a whole. | The migration is built and proved on the contracts section alone (Task 2). The lead may drop it. |
 | F13 | 6.1 | In the script the pass of 6.1 also pays loans, and a loan's age counts for `bankrupt_weeks`. | The text: loans and bills keep their own service and limits. |
 | F14 | 6.6 | The script does not let a company hire a dormant row; the text does. | The text. |
+| F15 | 5.8 step 3 | "What then remains is priced and paid by the receiving group, or becomes severance" does not close when the leaver owes more than it still holds. Example (script): two partners with S 100 each, company 0 coins, an unearned deposit of 80 spent: E −80, C −40, the leaver holds nothing, and a deposit is no debt it could take over. Tax not yet assessed has the same shape. | Priced and severance-bearing is at most what the row holds after the hand-over, `min(excess, h)`, nothing when h ≤ 0. The rest is borne by the partners who stay, in E. |
+| F16 | 5.8 closure, V50 | V50 sets the transfer price of a returning row off against the spin-off claim. A last partner has no excess, so no price, so nothing is set off. The design says only that the claim's rest is written off (V11). | The company pays the claim from its coins after ranks ① to ⑨; the rest is written off. No set-off. |
 
-Of these only F1, F2, F4 and F8 choose between readings with different money results. None changes an approved value.
+F3, F6, F7, F13 and F14 are places where only the script departs; the text is clear and is followed. F1, F2, F4, F5, F8, F15 and F16 choose between readings that give different people money, so the lead should confirm them. None changes an approved value.
 
 ## Global Constraints
 
@@ -79,8 +81,8 @@ Transfer kinds **49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`
 
 ## Review Focus
 
-1. **A member whose home currency differs from the company's.** The model knows one currency. A call, a settlement and a leaving across two currencies must conserve coins per currency, record the row's side in the account and leave the fee with the company. Test in Task 12 (`a_call_across_currencies_books_the_rows_side`).
-2. **A company that relocates while its members carry K, F and coins in the relocation wallet.** Those coins count as Z; the figures before and after differ only by rate and fee. Test in Task 11 (`a_relocating_company_keeps_its_figures`).
+1. **A member whose home currency differs from the company's.** The model knows one currency. A call, a settlement and a leaving across two currencies must conserve coins per currency, record the row's side in the account and leave the fee with the company. Tests in Task 9 (`a_call_across_currencies_books_the_rows_side`), Task 11 and Task 14 (`..._across_currencies_...`).
+2. **A company that relocates while its members carry K, F and coins in the relocation wallet.** Those coins count as Z; the figures before and after differ only by rate and fee. Test in Task 12 (`a_relocating_company_keeps_its_figures`).
 3. **Goods of an estate that spoil.** A pledged lot decays to 0 units: its lien becomes an open claim without a lot, nothing panics, and the estate can still end. Test in Task 4 (`a_lien_on_a_spoiled_lot_becomes_an_open_claim`).
 4. **A creditor that no longer exists.** The bank, facility or former partner that a claim names has failed, closed or restarted when the estate pays. The coins reach `Account::canonical`, or the estate of the former partner, never a dead account. Test in Task 5 (`a_recovery_for_a_gone_creditor_reaches_its_successor`).
 5. **Large figures.** A stake times a profit above `i64::MAX`. The split stays exact and does not overflow. Test in Task 2 (`the_split_is_exact_for_the_largest_amounts`).
@@ -114,18 +116,18 @@ These answer section 15 of the design and what the code left open.
 |---|---|
 | A member without a working account | `move_coins` and `fund_group_cash_from` treat it as today. Only unit tests have such rows; Task 17 asserts that no simulated member lacks an account. This keeps the tests of direct hires and old rigs unchanged. |
 | Where capital debts live | In a list of their own, `PartnershipBook.capital_debts`, not in `debts`: they are junior to everything, every reader of `debts` would have to exclude them, and they need three extra fields. |
-| Own debts of a row | In `debts` with debtor `Account::Merchant(row)`. `run_payroll`, `collect_arrears` and `collect_operating_arrears` skip such a debt when the row is on its own account; the pass of 6.1 serves it. A severance debt of an employed row stays in `collect_arrears`. |
+| Own debts of a row | In `debts` with debtor `Account::Merchant(row)`, and the tolls of a carriage it ships, which stay in `carriage_progress[id].toll_arrears` with their dispatch (`merchants/job_freight/payments.rs:262-284`). One iterator, `own_debts`, reads both stores; age, collection, D and write-off use it. `run_payroll`, `collect_arrears` and `collect_operating_arrears` skip such a debt when the row is on its own account; the pass of 6.1 serves it. A severance debt of an employed row stays in `collect_arrears`. |
 | One debt between two debtors | Two records with the same creditor, currency, kind, week and row; the sum does not change. A split record is inserted directly after the original. |
 | Client claims taken over | The remaining sum leaves `custody.claims` (new field `passed` of `CustodyClaim`) and enters `debts` as `Shipper` or `Consignor` with the row as debtor. `CustodyLedger::valid` accepts it. |
-| K* inside a payment pass | Computed only when K > 0; otherwise it is 0. Goods are valued only then. `home_market_value` (`hiring/valuation.rs:202-210`) takes `(world, nodes, …)` instead of the context, so the payers can call it. |
+| K* inside a payment pass | Computed only when K > 0; otherwise it is 0. Goods are valued only then. The passes take the debts out of the table while they pay (`hiring.rs:446`, `arrears.rs:151`, `:208`, `custody/payment.rs:181`, `:255`, `:358`, `:404`), so every figure takes the detached debts as an argument (`taken`); read from the table alone, D would be 0 and K* too high. `home_market_value` (`hiring/valuation.rs:202-210`) takes `(world, nodes, …)` instead of the context, so the payers can call it. |
 | F when several rows carry one contract | By units delivered in that settlement, with the split function. A detailed contract names its carrying row (`carriage_assignments[&id].row`); an aggregate one the rows in `Shipment.carrying_row`. A settlement with no carrying row is not credited to anyone: it is company income. |
 | 5.4 inside the merchant job | `JobState::take_from` takes the `PartnershipBook` out of the contracts table, `restore` puts it back. `MemberPurse` is implemented by a world purse and by `DetailedJob`. |
 | Tax not yet assessed | `pending_assessment(world, group)` is cut out of `assess_pending` (`intermediation/tax/weekly.rs:479-565`) as a pure function; `assess_pending` uses it. |
 | Lots of an estate | Titled to `Account::Group(estate)` on the shelf. The estate's record names them by (cell, arrival sequence), as `PaidLot` does, so `cash_sale_as` can tell which claim a sale pays. |
 | Goods without a shelf | `StoredGoods` in the estate's record, with node, good, units, basis and freight source. `stats/inventory.rs:123` `market_inventory` and the goods conservation of the test helpers count them. |
-| Client goods held by an estate | `ClientGoods` with contract and owner. The return machinery `custody::retry_returns` is called for them each week with the estate as custodian; when they are back on a shelf in the owner's name, the entry ends. |
+| Client goods held by an estate | `ClientGoods` with contract and owner. The estate group is the holder of record: `CustodyLedger::valid` (`custody.rs:86-122`) and `valid_carriage_title` (`contracts.rs:288`) count its units as held, and `retry_returns` and `closing_transports` (`custody/close.rs:269-330`) read them there besides the carrying row. When the goods are back on a shelf in the owner's name, the entry ends. |
 | Held arrival | No field: while held, `destination == node` and `arrival_turn` is the first held week (`merchants/job.rs:556-560`). `ExitRecord.waiting_since` serves custody and client goods. |
-| Working or idle | At week end a row works when it travels, has a request lot, an open carriage assignment or a booking. A stepped member that does none of these gets one idle week. An unstepped member keeps its counts. A week that works sets both counts to 0. |
+| Working or idle | At week end a row works when it travels, has a request lot, an open carriage assignment or a booking. A stepped member that does none of these gets one idle week. An unstepped member and one in a wait of 6.2 (held arrival, client goods) keep their counts: a wait neither counts nor resets. A week that works sets both counts to 0. |
 | Mark | `Dismissal.trigger = Some(turn)`, `last_week = turn`, `weeks = 0`, plus the cause. `update_dismissals` never restarts a record whose `trigger` is set. |
 | `negative_cash_weeks` of merchants | Its two readers move to the age of the oldest debt. The column stays in the save layout, is written 0 and is read by nobody; it goes at the next change of that section. |
 | Tax on recoveries and ended debts | None: neither is income of the row. A surplus paid to the owner is the owner's disposal proceeds (A15). |
@@ -134,7 +136,7 @@ These answer section 15 of the design and what the code left open.
 | Safety span of time deposits | `term::safety_weeks` (`private_banks/term.rs:292-298`) stays. It covers the weeks until cargo is seized; what remains after that is unsecured and may now be lost later, not earlier. |
 | `split` in `private_banks/term.rs:267-290` | Not reused: it gives the rest to the largest weight and nothing for a zero total. |
 
-**Save.** Section `agents.contracts` 14 adds, after the relocations, `PartnershipBook` and `ExitBook`; `Dismissal` gains `cause` and `CustodyClaim` gains `passed`, both read only from 14. A section below 14 gets causes `Wage`, `passed` 0, empty books and `PartnershipBook.unmigrated = true`. The books are part of `SettlementUndo` (`contracts/settlement_undo.rs:87-110`).
+**Save.** Section `agents.contracts` 14 adds, after the relocations, `PartnershipBook` and `ExitBook`; `Dismissal` gains `cause` and `CustodyClaim` gains `passed`. `version()` (`contracts.rs:352`) then always answers 14; the test `version == RELOCATION_VERSION` (`:115`) becomes `>=`. Both new fields are extension fields of `saved_record!` (`intermediation/state.rs:191-216`: not written with the record, default on read), and their values follow in a list of their own after the books. A section below 14 gets causes `Wage`, `passed` 0, empty books and `PartnershipBook.unmigrated = true`. The books are part of `SettlementUndo` (`contracts/settlement_undo.rs:87-110`).
 
 ## File map
 
@@ -149,6 +151,7 @@ These answer section 15 of the design and what the code left open.
 | Create `intermediation/partnership/purse.rs` | `Purpose`, `MemberPurse`, `move_coins` |
 | Create `intermediation/partnership/entry.rs` | Stake and account at entry; migration |
 | Create `intermediation/partnership/call.rs` | The call on partners |
+| Modify `../economy/markets/lots/succession.rs` | Move chosen lots, or part of one, between any two titles |
 | Create `intermediation/partnership/quarter.rs` | Settlement (5.6) and payout (5.7) |
 | Create `intermediation/partnership/week.rs` | Free and payable coins, marks, top-up |
 | Create `intermediation/partnership/leaving.rs` | 5.8: set-off, takeover, successor, capital debts |
@@ -160,7 +163,7 @@ These answer section 15 of the design and what the code left open.
 | Modify `merchants/bankrupt.rs` | The settlement of 6.4 and 6.5 |
 | Modify `merchants/{state,job,job_sales,job_coins,job_trip,system}.rs`, `merchants/job_freight/{payments,settle}.rs` | Debts instead of notes; the book in the job; outlays through `move_coins` |
 | Modify `intermediation/hiring.rs`, `hiring/{lifecycle,mandatory,succession,valuation}.rs`, `intermediation/{arrears,state,custody}.rs`, `custody/{payment,freight,close}.rs`, `tax/weekly.rs`, `relocation/{cash,schedule}.rs`, `carriage/{dispatch,market_load}.rs` | Seams of 5.4, 5.8 and 8 |
-| Modify `bank_npc.rs`, `credit/{secured,liens}.rs`, `private_banks/lender.rs`, `merchant_vehicles.rs`, `order_system.rs` | Part C, liens of an estate, vehicle |
+| Modify `bank_npc.rs`, `credit/{secured,liens}.rs`, `merchants/flow_job.rs`, `production/job/purchase.rs`, `private_banks/lender.rs`, `merchant_vehicles.rs`, `order_system.rs` | Part C, liens of an estate, vehicle |
 | Modify `labor_market.rs`, `../pipeline.rs` | Levy and step 7 |
 | Modify `groups.rs`, `contracts.rs`, `contracts/settlement_undo.rs`, `../stats/{journal,save,cash_tables,inventory}.rs` | Kinds, section 14, undo |
 | Create `../stats/merchant_exits.rs` | Counters of section 10 |
@@ -169,9 +172,9 @@ These answer section 15 of the design and what the code left open.
 
 ## Order
 
-0 base · 1 keys and kinds · 2 records, figures, migration · **B/C:** 3 own debts · 4 estate · 5 bankruptcy completes · 6 waits, dormancy, restart · 7 loans and bills · **E:** 8 one mover · 9 stakes at entry · 10 settlement and payout · 11 top-up and vehicle, relocation · 12 the call · 13 marks · 14 leaving · 15 last partner, successor, retained company · 16 levy · 17 counters and property test · 18 measurement and gate.
+0 base · 1 keys and kinds · 2 records, figures, migration · **B/C:** 3 own debts · 4 estate · 5 bankruptcy completes · 6 waits, dormancy, restart · 7 loans and bills · **E:** 8 one mover · 9 the call · 10 stakes at entry · 11 settlement and payout · 12 top-up, vehicle, relocation · 13 marks · 14 leaving · 15 last partner, successor, retained company · 16 levy · 17 counters and property test · 18 measurement and gate.
 
-It differs from the lead's suggested cut in three points. Parts B and C come first: a leaver's debts (14) need an owner who can go bankrupt, and today employed rows never reach bankruptcy through upkeep (`merchants/job.rs:770`), so B alone leaves members as they are. Settlement comes before the top-up: top-ups without settlement would let A grow without return. The call comes after settlement, because step 3 raises F, which only settlement empties.
+It differs from the lead's suggested cut in two points. Parts B and C come first: a leaver's debts (14) need an owner who can go bankrupt, and today employed rows never reach bankruptcy through upkeep (`merchants/job.rs:770`), so B alone leaves members as they are. The call comes before any real account exists: a draw that knows only A would push A below 0 or leave a wage unpaid. Tasks 8 and 9 are therefore tested on accounts that `Firm` builds; real companies get them in Task 10.
 
 ---
 
@@ -205,7 +208,7 @@ impl MerchantExits {
 // TransferKind: ProfitShare = 49, PartnerDistribution = 50, EstateRecovery = 51
 ```
 
-- [ ] **Step 1: Failing tests.** In `FAILURES` (`tests/config.rs:266`) one row per refusal of the key table, for example `("merchants.trade_weeks_trading,0", "merchants.trade_weeks_trading must be >= 1.")` and `("merchants.loan_default_weeks,4", "merchants.loan_default_weeks must be above bank.grace_weeks.")`. And:
+- [ ] **Step 1: Failing tests.** In `FAILURES` (`tests/config.rs:264`) one row per refusal of the key table, for example `("merchants.trade_weeks_trading,0", "merchants.trade_weeks_trading must be >= 1.")` and `("merchants.loan_default_weeks,4", "merchants.loan_default_weeks must be above bank.grace_weeks.")`. And:
 
 ```rust
 #[test] fn merchant_exit_defaults() { let c = load_rows("").unwrap().merchant_exits; assert_eq!((c.profit_share_trading, c.trade_weeks_trading, c.capital_ceiling, c.loss_limit, c.loan_default_weeks), (500, 8, 5, 3, 26)); }
@@ -248,7 +251,7 @@ enum DismissalCause { Wage = 0, Loss = 1, Stall = 2, Idle = 3, Loan = 4, Bill = 
 // merchants/exits.rs
 struct ExitRecord { dormant_since: Option<i32>, bankrupt_week: Option<i32>, restart_from: Option<i32>,
     credit_lost_week: Option<i32>, waiting_since: Option<i32> }
-struct ExitBook { rows: BTreeMap<i32, ExitRecord>, estates: BTreeMap<i32, MerchantEstate> /* Task 4 fills the type */ }
+struct ExitBook { rows: BTreeMap<i32, ExitRecord> }   // Task 4 adds `estates`; section 14 is not released before the package ends
 
 // partnership/split.rs
 fn split(amount: i64, weights: &[i64]) -> Vec<i64>;
@@ -263,8 +266,10 @@ struct CompanyFigures { coins: i64, lots: i64, set_aside: i64, rows: i64 /* Σ(h
 impl CompanyFigures { fn equity(&self) -> i64; fn gain(&self, stakes: &[&Stake]) -> i64; fn parts(&self, stakes: &[&Stake]) -> Vec<i64>; }
 
 // partnership/assets.rs
-fn row_assets(world: &WorldState, services: &Services, row: i32) -> RowAssets;
-fn company_figures(world: &WorldState, services: &Services, company: i32) -> CompanyFigures;
+// `taken`: debts a payment pass holds outside the table; empty elsewhere
+fn row_assets(world: &WorldState, nodes: &NodeTable, taken: &[Debt], row: i32) -> RowAssets;
+fn company_figures(world: &WorldState, nodes: &NodeTable, taken: &[Debt], company: i32) -> CompanyFigures;
+fn own_debts<'a>(world: &'a WorldState, taken: &'a [Debt], row: i32) -> impl Iterator<Item = &'a Debt>; // both stores
 fn working_cash(world: &WorldState, config: &SimulationConfig, row: i32) -> i64;   // W
 fn weekly_upkeep(world: &WorldState, config: &SimulationConfig, row: i32) -> i64;  // merchants/job.rs:780-787 calls it too
 
@@ -304,8 +309,9 @@ Decisions the builder cannot make:
 #[test] fn dead_stock_counts_at_its_market_value() { /* cost 90, home price 40 */ assert_eq!((a.lots, a.lots_at_cost), (40, 90)); }
 #[test] fn a_bond_and_a_deposit_count_as_coins_set_aside() { assert_eq!(a.set_aside, bond + prepaid); }
 #[test] fn pending_assessment_equals_what_the_assessment_posts() { let before = pending_assessment(&world, g); assess(&mut world); assert_eq!(before, posted_net_tax(&world, g)); }
+#[test] fn debts_held_by_a_payment_pass_still_count() { let taken = take_debts(&mut world); assert_eq!(row_assets(&world, nodes, &taken, row), before); }
 #[test] fn section_14_round_trips_both_books() { assert_eq!(reread(&table).partnership, table.partnership); assert_eq!(reread(&table).exits, table.exits); }
-#[test] fn sections_11_to_13_load_without_books() { for v in 11..=13 { let t = read_as(v); assert!(t.partnership.unmigrated && t.partnership.accounts.is_empty()); } }
+#[test] fn sections_11_to_13_load_without_books() { /* bytes from a test-only writer of the old layout, as `legacy_fixture` does */ for v in 11..=13 { let t = read_as(v); assert!(t.partnership.unmigrated && t.partnership.accounts.is_empty()); } }
 #[test] fn an_old_company_becomes_a_partnership() { /* company 100, rows 100 and 60 coins */ complete_migration(&mut ctx); assert_eq!((acc(0).capital, acc(1).capital), (100, 60)); /* E 260: own part 100 and 60, half of the rest each */ assert_eq!((stake(0).stake, stake(1).stake), (150, 110)); assert_eq!(figures.gain(&stakes), 0); }
 #[test] fn the_settlement_undo_restores_both_books() { let bytes = section(&table); let undo = begin(&mut table); touch_books(&mut table); undo.apply(&mut table); assert_eq!(section(&table), bytes); }
 ```
@@ -330,13 +336,16 @@ enum PayRank { Wage = 2, Client = 3, Tax = 4, Operating = 6, Credit = 7, Capital
 fn on_own_account(world: &WorldState, row: i32) -> bool;                   // no payroll employer
 fn rank_of(kind: DebtKind) -> PayRank;                                     // Shipper, Consignor, AdvanceRefund → Client (F1)
 fn oldest_age(world: &WorldState, row: i32) -> i32;                        // 0 without an open own debt; capital debts from `taken_over`
+enum BankruptcyCause { OwnDebt, Loan, Bill }                               // Loan and Bill from Task 7
+fn list_bankrupts(ctx: &SimContext) -> Vec<(i32, BankruptcyCause)>;        // row order, own-account rows only
 fn collect_own_debts(ctx: &mut SimContext, budget: &mut ExchangeBudget);   // rows in order; oldest week, then rank, then creditor
 // JobState: debt_age: Vec<i32>, filled in take_from, read by lasts_the_trip and by the list of bankrupts
 ```
 
 - `pay_upkeep` and `pay_linked_carriage_cost` replace `unpaid(…)` for own-account rows with `accrue_job_debt`, kinds `OwnUpkeep` (paid as `Wage`, as today) and `OwnRouteFee`. The journal accrual stays, so statistics do not change.
 - `record_job_debts` moves a toll to the group only for a member.
-- The list of bankrupts in this task is still handled by today's `go_bankrupt_all`; Task 5 replaces it.
+- The list is still handled by today's `go_bankrupt_all`. When its `recapitalize` succeeds, the row's own debts are written off there (`WriteOff`), or the new starting capital would pay the old debts. Task 5 replaces both.
+- The dispatch link of a shipper's toll survives collection (`restore_linked_tolls`, `arrears.rs:219`).
 
 - [ ] **Step 1: Failing tests** (`own_debts.rs`):
 
@@ -347,6 +356,7 @@ fn collect_own_debts(ctx: &mut SimContext, budget: &mut ExchangeBudget);   // ro
 #[test] fn one_paid_week_does_not_reset_the_age() { /* week 1 unpaid, weeks 2–5 paid, nothing left over */ assert_eq!(oldest_age, 5); assert_eq!(list_bankrupts(), [row]); }
 #[test] fn equal_ages_are_paid_by_rank() { /* wage taken over 10, tax 10, upkeep 10; coins 15 */ assert_eq!(left, [(Tax, 5), (OwnUpkeep, 10)]); }
 #[test] fn payroll_and_arrears_leave_an_own_account_debt_alone() { run_payroll(); collect_arrears(); collect_operating_arrears(); assert_eq!(debts, before); }
+#[test] fn a_shippers_toll_is_collected_aged_and_written_off() { /* toll_arrears of a carriage shipped by an own-account row */ assert_eq!(oldest_age, 5); collect_part(); assert_eq!(link, dispatch); bankrupt(); assert_eq!(toll_arrears, []); }
 #[test] fn severance_tax_keeps_the_opening_cash_reference() { assert_eq!(merchant_start_after, merchant_start_before - paid_from_opening); }
 #[test] fn the_age_decides_whether_a_row_lasts_a_trip() { /* age 3, route 1, limit 5 */ assert!(lasts); /* route 2 */ assert!(!lasts); }
 ```
@@ -368,7 +378,8 @@ fn collect_own_debts(ctx: &mut SimContext, budget: &mut ExchangeBudget);   // ro
 **Interfaces — Produces**
 
 ```rust
-struct EstateClaim { rank: PayRank, creditor: Account, lot: Option<(i32 /*cell*/, u64 /*sequence*/)>, open: i64, currency: i32 }
+struct Lien { cell: i32, sequence: u64, units: i32 }
+struct EstateClaim { rank: PayRank, creditor: Account, liens: Vec<Lien> /* a bill can hold parts of several lots */, open: i64, currency: i32 }
 struct EstateBatch { owner: i32 /*group*/, week: i32, lots: Vec<(i32, u64)>, claims: Vec<EstateClaim> }
 struct StoredGoods { batch: i32 /*week*/, node: i32, good: i32, lot: CargoLot }
 struct ClientGoods { contract: i32, owner: Account, node: i32, good: i32, lot: CargoLot }
@@ -382,9 +393,12 @@ fn move_storage_account(&mut self, from: Account, to: Account);                 
 fn book_recovery(world: &mut WorldState, owed: Owed, from: Account, amount: i64);       // lender.rs, mirror of book_loss
 ```
 
-- Order of one receipt: the lien on that lot; then the claims of its batch by rank, pro rata inside ⑦ and ⑧ with `split`; then other batches (F2); then `Transfer` to the batch's owning group.
+- `ExitBook` gains `estates: BTreeMap<i32, MerchantEstate>`.
+- A lien takes the price of its own units, free units are sold first, and charges fall on free units first, as `Liens::legs` does (`credit/liens.rs:102-112`).
+- Every sale path reports the receipt before its early returns: the world version of `settle_liens` (`credit/liens.rs`), and the jobs' versions, which today return for any seller but a merchant or facility (`merchants/state.rs:236-241`, `merchants/flow_job.rs`, `production/job/purchase.rs`).
+- Order of one receipt: the liens on that lot; then the claims of its batch by rank, pro rata inside ⑦ and ⑧ with `split`; then other batches (F2); then `Transfer` to the batch's owning group.
 - Coins the estate gets outside a sale (a bill or capital debt it holds) belong to the batch that brought the claim.
-- A lot found with 0 units after decay loses its entry; its lien stays as an open ⑦ claim without a lot.
+- A lot found with fewer units after decay lowers its liens to the units left; at 0 the entry goes and the claim stays open at ⑦ without a lien.
 - The estate ends when it has no lot, goods, claim of its own, client goods or coins; open claims are then dropped, because their loss is already booked. The group stays and is used again.
 - An estate group is excluded wherever `KIND_COMPANY_ESTATE` is (`blocks_new_business`), from lending, policy, contract signing and upkeep.
 
@@ -394,8 +408,11 @@ fn book_recovery(world: &mut WorldState, owed: Owed, from: Account, amount: i64)
 #[test] fn example_6_7_receipts_follow_lien_then_rank() { /* claims: ⑥ 25 and 10; ⑦ bank 140, bill 40 with lien on the lot */
     sell_cart(45); assert_eq!(paid_to([households, treasury, bank, holder]), [25, 10, 8, 2]);
     sell_lot(50);  assert_eq!(paid_to([bank, holder]), [20, 40]); assert_eq!(open(bank), 120); assert_eq!(coins(owner), 0); }
+#[test] fn a_lien_takes_only_its_own_units() { /* lot of 10, 4 pledged, 8 sold at 5 */ assert_eq!((holder_got, rest_by_rank), (10, 30)); }
+#[test] fn a_sale_inside_a_job_pays_the_estate_too() { for buyer in [Market, MerchantJob, FlowJob, Production] { assert_eq!(receipts(buyer), price); } }
+#[test] fn an_estate_survives_a_load() { /* pledged lot, stored goods, client goods */ assert_eq!(payouts_after_load(), payouts_straight()); }
 #[test] fn a_surplus_goes_to_the_owner_only_after_every_batch() { /* newer batch paid in full, older owes 30, receipt leaves 50 */ assert_eq!((older_open, coins(owner)), (0, 20)); }
-#[test] fn a_lien_on_a_spoiled_lot_becomes_an_open_claim() { spoil_all(); pay_estates(); assert_eq!(claim.lot, None); assert_eq!(claim.open, 40); }
+#[test] fn a_lien_on_a_spoiled_lot_becomes_an_open_claim() { spoil_all(); pay_estates(); assert_eq!(claim.liens, []); assert_eq!(claim.open, 40); }
 #[test] fn storage_owed_moves_with_the_lots_and_is_capped_by_proceeds() { assert_eq!(storage_owed(estate), 12); sell(10); assert_eq!((operator_got, claims_paid), (10, 0)); }
 #[test] fn goods_without_a_shelf_wait_and_are_counted() { assert_eq!(goods_total(), before); free_room(); pay_estates(); assert_eq!((stored, on_shelf), (0, units)); }
 #[test] fn an_empty_estate_ends_and_is_used_again() { assert!(!exists(row)); open_batch(row); assert_eq!(estate_group(row), first_group); }
@@ -422,15 +439,13 @@ fn book_recovery(world: &mut WorldState, owed: Owed, from: Account, amount: i64)
 - Produces:
 
 ```rust
-enum BankruptcyCause { OwnDebt, Loan, Bill }                              // merchants/exits.rs
-fn list_bankrupts(ctx: &SimContext) -> Vec<(i32, BankruptcyCause)>;       // row order, own-account rows only; Loan and Bill from Task 7
 fn go_bankrupt_all(ctx: &mut SimContext, rows: impl IntoIterator<Item = (usize, BankruptcyCause)>);
 fn settle_bankruptcy(ctx: &mut SimContext, row: i32, cause: BankruptcyCause); // no return value: it always ends
-struct EndedBill { holder: Account, guarantor: i32, balance: i64, cell: usize, sequences: Vec<u64> }
+struct EndedBill { holder: Account, guarantor: i32, balance: i64, liens: Vec<Lien> }
 fn end_bills_of(ctx: &mut SimContext, borrower: Account) -> Vec<EndedBill>;   // secured.rs: guarantor pays, pledge and reserve released, default noted
 ```
 
-Order inside `settle_bankruptcy`: cancel orders and requests (F9); close supply contracts, undelivered prepayment → `AdvanceRefund` at ③; client goods as `custody::close` does today; sell cargo, own shelf lots and vehicle at the dealer price where the row stands, loan lien on cargo; rest to the estate; escrow ①; pay ② to ⑧; write off; claims enter the estate's batch. For a claim of the group (`payroll` of this row, V34, group tax) today's order row then group stands. Foreign coins are converted by `ExchangeBudget`, fee from the proceeds. If the week's exchange limit is short, the coins stay with the estate and are converted later, so the row still ends this week. A held bill and a capital claim of the row pass to the estate as claims it owns.
+Order inside `settle_bankruptcy`: cancel orders and requests (F9); close supply contracts, undelivered prepayment → `AdvanceRefund` at ③; client goods returned (the goods part of `custody::close`, split from its payments, which today write the rest of a claim off at once and leave nothing for the estate); sell cargo, own shelf lots and vehicle at the dealer price where the row stands, loan lien on cargo; rest to the estate; escrow ①; pay ② to ⑧; write off; claims enter the estate's batch. For a claim of the group (`payroll` of this row, V34, group tax) today's order row then group stands; for a debt whose debtor is the row, only the row pays (today `pay_from_estate` falls back to the group, `custody/payment.rs:337-340`). Foreign coins are converted by `ExchangeBudget`, fee from the proceeds. If the week's exchange limit is short, the coins stay with the estate and are converted later, so the row still ends this week. A held bill and a capital claim of the row pass to the estate as claims it owns.
 
 - [ ] **Step 1: Failing tests:**
 
@@ -440,7 +455,9 @@ Order inside `settle_bankruptcy`: cancel orders and requests (F9); close supply 
     assert_eq!((cash(row), debts_of(row), loan(row), bills_of(row)), (0, 0, None, 0)); assert_eq!(estate_lots(row), 2); assert_eq!(coins(group), 50); }
 #[test] fn a_loan_a_bill_a_contract_or_a_poor_group_no_longer_waits() { for block in [Loan, Bill, HeldBill, Contract, PoorGroup, NoBid] { assert_eq!(completed(rig(block)), 1); } }
 #[test] fn foreign_goods_are_settled_where_the_row_stands() { assert_eq!(coins_by_currency(), before); assert_eq!(open_debts, 0); }
+#[test] fn the_group_does_not_pay_the_rows_own_debts() { /* group 50, own upkeep 30 */ assert_eq!(coins(group), 50); }
 #[test] fn a_debt_is_written_off_once() { settle(); settle_next_week(); assert_eq!(write_offs(creditor), 1); }
+#[test] fn a_taken_over_capital_debt_is_written_off_to_the_former_partner() { /* rank ⑧, 60 owed, nothing left */ assert_eq!(written_off(partner), 60); assert!(capital_debts.is_empty()); }
 #[test] fn a_guarantor_pays_the_holder_and_takes_its_place() { assert_eq!((holder_got, claim.creditor), (40, guarantor)); }
 #[test] fn a_recovery_for_a_gone_creditor_reaches_its_successor() { close(creditor); sell(20); assert_eq!(coins(canonical(creditor)), 20); }
 #[test] fn an_employed_row_is_never_listed() { /* member with old debts */ assert!(list_bankrupts().is_empty()); }
@@ -472,7 +489,8 @@ fn hold_client_goods(ctx: &mut SimContext, row: i32); // rest of the load to the
 ```
 
 - The dormant row stands at home, `node == home`, on a pack animal, keeps its coins, and is skipped by `execute`, credit, bankruptcy and trait scores. It pays no upkeep.
-- `restart_from = Some(turn + restart_wait_weeks)` is set at every bankruptcy; it is checked only when `bankrupt_week` was already set before this one (first bankruptcy restarts at once, F6).
+- At a bankruptcy `restart_from` is the week of the **previous** one + `restart_wait_weeks` (none before the second), and only then `bankrupt_week` becomes this turn. The first restarts at once, and so does one more than the wait after its predecessor.
+- A transfer ends dormancy only when the new group can pay the start; the start is then paid as in a restart.
 - For a member the wait of a pending dismissal ends in the same way; the release then runs at the next opening.
 - What an arrival cannot unload after the wait goes to the estate in the owner's name; the row has arrived.
 
@@ -481,10 +499,12 @@ fn hold_client_goods(ctx: &mut SimContext, row: i32); // rest of the load to the
 ```rust
 #[test] fn a_first_bankruptcy_restarts_in_the_same_week() { assert_eq!((cash(row), is_dormant(row)), (start, false)); assert_eq!(coins(households), before); }
 #[test] fn an_unfunded_row_is_dormant_and_costs_nothing() { run_weeks(20); assert_eq!((debts_of(row), upkeep_paid), (0, 0)); assert!(is_dormant(row)); }
-#[test] fn a_second_bankruptcy_waits_52_weeks() { bankrupt(10); bankrupt(20); assert!(is_dormant_at(71)); assert!(!is_dormant_at(72)); }
+#[test] fn a_restart_waits_52_weeks_from_the_earlier_bankruptcy() { bankrupt(10); bankrupt(20); assert!(is_dormant_at(61)); assert!(!is_dormant_at(62)); bankrupt(100); assert!(!is_dormant_at(100)); }
 #[test] fn dormancy_ends_when_the_group_can_pay() { fund(group, start); revive_dormant(); assert!(!is_dormant(row)); }
-#[test] fn a_dormant_row_can_be_hired_and_transferred() { assert!(eligible_hire(row)); hire(row); assert!(!is_dormant(row)); }
+#[test] fn a_dormant_row_can_be_hired_and_transferred() { assert!(eligible_hire(row)); hire(row); assert!(!is_dormant(row)); transfer(other, poor); assert!(is_dormant(other)); transfer(other, funded); assert_eq!((is_dormant(other), cash(other)), (false, start)); }
+#[test] fn a_generation_change_leaves_debts_and_waits() { assert_eq!((exit_record, debts), before); }
 #[test] fn a_held_arrival_ends_after_the_wait() { /* full shelf from week 10 */ assert!(held_at(22)); step_to(23); assert_eq!((arrived, estate_client_units), (true, load)); }
+#[test] fn client_goods_in_an_estate_pass_the_load_checks() { assert!(reload(&world).is_ok()); }
 #[test] fn client_goods_go_to_the_estate_and_back_to_their_owner() { assert_eq!(client_units(estate), 7); free_room(); pay_estates(); assert_eq!((client_units(estate), units_of(owner)), (0, 7)); }
 #[test] fn a_pending_dismissal_ends_after_the_wait_and_the_next_opening() { assert_eq!(released_week, next_opening_after(first_wait + 13)); }
 #[test] fn waits_and_dormancy_survive_a_load() { assert_eq!(run_after_load(30), run_straight(30)); }
@@ -512,6 +532,7 @@ fn note_credit_loss(world: &mut WorldState, row: i32);                          
 fn credit_overdue(world: &WorldState, config: &SimulationConfig, row: i32) -> Option<BankruptcyCause>; // also used by Task 13
 ```
 
+- `step_down_vehicle` runs in step 2 of the week, after `collect_own_debts` and before the list, so the bid stays with the row until next week's collection.
 - `seize_merchant_cargo` loses its continent test; proceeds are converted as in `cargo_bid` sales abroad. The exclusion of committed cargo stays.
 - Loan: `overdue_weeks > loan_default_weeks`. Bill: recourse and `turn − due > bill_default_weeks`. Both feed `list_bankrupts`, so bankruptcy comes in the next week's step 2.
 - `lend_to_npcs`, `draw_bill`, `finance_lot` and `finance_consignments` ask `may_take_credit` for merchant borrowers.
@@ -525,6 +546,7 @@ fn credit_overdue(world: &WorldState, config: &SimulationConfig, row: i32) -> Op
 #[test] fn a_non_recourse_bill_ends_as_before() { assert!(list().is_empty()); assert_eq!(bills_lost, balance); }
 #[test] fn no_credit_for_52_weeks_after_a_loss_even_when_hired() { hire(row); assert!(!may_take_credit(at 51)); assert!(may_take_credit(at 52)); }
 #[test] fn a_listed_row_draws_no_bill_on_its_cart() { assert_eq!(bills_of(row), 0); }
+#[test] fn a_player_owned_rows_loan_ends_too() { assert_eq!(list(), [(row, Loan)]); }
 #[test] fn a_cart_steps_down_two_weeks_before_the_limit() { /* age 3 of 5, bid 35 */ assert_eq!((vehicle, cash), (PACK, 35)); /* no bid */ assert_eq!((vehicle, cash), (CART, 0)); }
 ```
 
@@ -549,19 +571,22 @@ trait MemberPurse {
     fn post(&mut self, from: Account, to: Account, coins: i64, kind: TransferKind) -> i64; // coins moved
 }
 struct WorldPurse<'a> { world: &'a mut WorldState }            // DetailedJob implements the trait too
-fn move_coins(purse: &mut impl MemberPurse, row: i32, coins: i64, purpose: Purpose) -> i64;
+/// Same currency: posts the coins, then books them.
+fn move_coins(purse: &mut impl MemberPurse, company: i32, row: i32, coins: i64, purpose: Purpose) -> i64;
+/// Books only, `coins` in the row's currency: for callers that moved the coins by an exchange or with a carriage link.
+fn book_move(book: &mut PartnershipBook, company: i32, row: i32, coins: i64, purpose: Purpose);
 fn credit_freight(book: &mut PartnershipBook, shares: &[(i32, i64)]);       // F rises; the coins went shipper → company
-fn tagged_debt_ended(book: &mut PartnershipBook, debt: &Debt, coins: i64);  // A rises
+fn tagged_debt_ended(book: &mut PartnershipBook, company: i32, row: i32, coins: i64);  // A rises
 ```
 
-Direction, kind and account by purpose are the table of 5.4; `ProfitShare` and `HeldPaid` post `TransferKind::ProfitShare`, `Payout` posts `PartnerDistribution`, `Levy` changes K only (its coins are posted by the levy), the rest post `InternalFunding`. The purpose fixes what is booked; the caller fixes the amount. Without an account only the coins move. Across currencies the caller converts and gives the row's side.
+Direction, kind and account by purpose are the table of 5.4; `ProfitShare` and `HeldPaid` post `TransferKind::ProfitShare`, `Payout` posts `PartnerDistribution`, `Levy` changes K only (its coins are posted by the levy), the rest post `InternalFunding`. The purpose fixes what is booked; the caller fixes the amount. Without an account only the coins move. A booking changes nothing when `company` is not the company of the row's account: a carriage can be funded by the group of its contract (`merchants/job_freight/payments.rs:143-178`).
 
 **Callers moved in this task**
 
 | Caller | Purpose |
 |---|---|
-| `seeding/opening.rs:114-121` sweep | no account yet at that moment; the coins become S in Task 9 |
-| `hiring.rs:74-124` `fund_group_cash_from`, with `pay_from_unit(_with)`: `tax/weekly.rs:194`, `arrears.rs:127`, `:169`, `income_tax.rs:273`, `:312`, `relocation/schedule.rs:404`, `succession.rs:506`, `hiring.rs:137`, `:263`, `:265`, `:342` | `CapitalReturn` (Task 12 splits it into the steps of the call) |
+| `seeding/opening.rs:114-121` sweep | no account yet at that moment; the coins become S in Task 10 |
+| `hiring.rs:74-124` `fund_group_cash_from`, with `pay_from_unit(_with)`: `tax/weekly.rs:194`, `arrears.rs:127`, `:169`, `income_tax.rs:273`, `:312`, `relocation/schedule.rs:404`, `succession.rs:506`, `hiring.rs:137`, `:263`, `:265`, `:342` | `CapitalReturn` (Task 9 splits it into the steps of the call) |
 | `hiring.rs:219-243` `pay_from_wage_currency_rows`, `custody/payment.rs:309-346` `pay_from_estate` for a group's debt | a movement to the company, then the company pays; two postings instead of one |
 | `hiring.rs:328-404` linked wage and `gather_carriage_wage_shortfall` | row → company → row, `CapitalReturn` then `Capital` |
 | `custody/payment.rs:287-307` | `CapitalReturn` |
@@ -570,17 +595,21 @@ Direction, kind and account by purpose are the table of 5.4; `ProfitShare` and `
 | `merchants/job_trip.rs:392-413` | `CargoProtection` |
 | `carriage/dispatch.rs:343-358`, `carriage/market_load.rs:296-306` | none: Z only. Listed so that nobody "fixes" them. |
 | `relocation/cash.rs:12`, `:245-261` | none: Z only |
+| Payments of a debt tagged with a member: `arrears.rs:104-128`, `:140-179`, `merchants/job_freight/settle.rs:198-255` (damages, penalties), `custody/payment.rs:174-285` | `tagged_debt_ended`, for the coins paid |
 | `succession.rs:867-896` `sweep_company` | Task 15 |
-| `payable_without_reserve_limit` `hiring.rs:511-563`, `cash_after_senior` `succession.rs:551-583` | read only; Task 12 |
+| `payable_without_reserve_limit` `hiring.rs:511-563`, `cash_after_senior` `succession.rs:551-583` | read only; Task 9 |
+| `intermediation/relocation.rs:225-233`, `relocation/forecast.rs:135-258`, `contract_system/signing.rs:83`, `succession.rs:198`, `:246`, `opportunities.rs:158`, `:278`, `:416`, `:452`, `:877` | none: they rank, forecast or measure what a move carries, and draw nothing. Unchanged. |
 
 - [ ] **Step 1: Failing tests** (`purse.rs`; `account` built by hand):
 
 ```rust
 #[test] fn each_purpose_books_what_the_design_says() { /* A 100 K 50 F 10, 20 coins each */ for (p, dA, dK, dF) in [(Capital, 20, 0, 0), (CapitalReturn, -20, 0, 0), (Unshared, 0, 0, 20), (HeldPaid, 0, 0, -10), (ProfitShare, 0, 0, 0), (OwnCalled, 0, -20, 0), (Payout, 0, 20, 0), (CargoProtection, 0, 0, 0), (Levy, 0, -20, 0)] { assert_eq!(delta(p), (dA, dK, dF)); } }
-#[test] fn an_own_coin_called_raises_the_stake() { move_coins(.., 20, OwnCalled); assert_eq!((stake.stake, stake.base), (120, 100)); }
+#[test] fn an_own_coin_called_raises_the_stake() { move_coins(.., company, row, 20, OwnCalled); assert_eq!((stake.stake, stake.base), (120, 100)); }
 #[test] fn a_row_without_an_account_only_moves_coins() { assert_eq!(moved, 20); assert!(book.accounts.is_empty()); }
 #[test] fn the_job_and_the_world_book_the_same() { assert_eq!(in_job(script), in_world(script)); }
 #[test] fn an_outlay_on_the_road_is_company_capital() { /* bonded fee 30, row has 10 */ assert_eq!((account.capital, coins(company)), (20, before - 20)); }
+#[test] fn a_tagged_debt_paid_shows_no_profit() { for debt in [Toll, EmployerUpkeep, EmployerRouteFee, Damages, Penalty] { assert_eq!(profit_after(debt), profit_before(debt)); } }
+#[test] fn freight_funded_by_another_group_books_nothing() { assert_eq!(book, before); }
 #[test] fn freight_of_one_contract_is_split_by_units_carried() { /* 30 coins, units 2 and 1 */ assert_eq!((f(0), f(1)), (20, 10)); }
 ```
 
@@ -592,7 +621,48 @@ Direction, kind and account by purpose are the table of 5.4; `ProfitShare` and `
 
 ---
 
-### Task 9: Stakes at entry
+### Task 9: The call
+
+**Goal:** The company's debts are paid in the four steps of 5.4; spin-off service counts and uses company coins only. Spec 5.4, A5.
+
+**Files:** Create `partnership/call.rs`. Modify `intermediation/hiring.rs:74-124`, `:219-268`, `:328-404`, `:511-563`, `intermediation/hiring/succession.rs:467-583`, `intermediation/custody/payment.rs:287-346`.
+
+**Interfaces — Produces**
+
+```rust
+/// Coins the company has for `due` after calling its members; what it already holds comes first.
+fn call_members(purse: &mut WorldPurse, nodes: &NodeTable, taken: &[Debt], company: i32, currency: i32, due: i64) -> i64;
+/// The same sum without moving a coin.
+fn callable(world: &WorldState, nodes: &NodeTable, taken: &[Debt], company: i32, currency: i32) -> i64;
+```
+
+- `fund_group_cash_from` calls it when the group is a trading company or carrier with accounts; other groups and rows without an account keep today's draw.
+- `fund_group_cash_from`, `pay_from_unit(_with)` and `pay_from_estate` get the parameter `taken` and pass on the debts their pass has detached, the one being paid included with what is still open.
+- `payable_without_reserve_limit` uses `callable`. `cash_after_senior` and the payment at `succession.rs:506` use company coins only.
+- A payment in a currency the company does not hold runs the same four steps among the rows of that currency.
+- A row's own debt (severance, taken-over) never calls the company, and a top-up, payout, capital debt or spin-off claim never calls the rows.
+
+- [ ] **Step 1: Failing tests:**
+
+```rust
+#[test] fn example_4_a_call_by_the_first_stake() { /* wages 260 */ assert_eq!((coins(r1), k(r1), s(r1)), (5, 5, 345)); assert_eq!((coins(r2), k(r2), s(r2)), (15, 15, 115)); assert_eq!((s0(r1), s0(r2), wage_debt), (300, 100, 0)); }
+#[test] fn example_4_what_one_cannot_pay_the_other_does() { /* wages 300 */ assert_eq!((coins(r1), coins(r2), wage_debt), (0, 0, 20)); }
+#[test] fn example_9_unshared_coins_are_called_before_own_ones() { assert_eq!((a, f, coins, wage_debt), (0, 60, 0, 0)); }
+#[test] fn example_11_a_call_does_not_raise_the_payers_loss() { assert_eq!((s(r1), s0(r1), equity), (180, 100, -120)); assert_eq!(parts, [-20, -100]); }
+#[test] fn a_call_changes_neither_profit_nor_gain() { assert_eq!((profits_after, gain_after), (profits_before, gain_before)); }
+#[test] fn a_pass_that_holds_the_debts_calls_the_same() { /* row with an own toll debt 40 */ for pass in [run_payroll, collect_arrears, collect_operating_arrears] { assert_eq!(called_by(pass), called_directly()); } }
+#[test] fn a_member_without_a_stake_keeps_its_own_coins() { /* hire K 80, coins 80 */ assert_eq!((coins(hire), wage_debt), (80, due)); }
+#[test] fn a_limited_stake_is_loaded_and_not_called() { let c = reload(firm_with(Limited)); pay(); assert_eq!(coins(limited), k(limited)); }
+#[test] fn a_spin_off_claim_calls_nobody() { assert_eq!((coins(r1), claim_paid), (150, coins_of_company)); }
+#[test] fn a_call_across_currencies_books_the_rows_side() { assert_eq!(coins_by_currency_and_fee(), before); assert_eq!(k(foreign), k0 - row_side); assert_eq!(s(foreign), s0 + converted(row_side)); }
+```
+
+- [ ] **Step 2:** Run `cargo nextest run -p fes-sim --all-features -E 'test(call)'`. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run `-E 'test(call) | test(hiring) | test(custody) | test(tax)'`; repair as listed. Expected: PASS.
+- [ ] **Step 5:** Commit: `merchant exits 9: calls on partners`.
+
+---
+
+### Task 10: Stakes at entry
 
 **Goal:** Every member that enters gets an account, every founder a stake; company attributes are saved. Spec 5.2, 5.3 (entry), A11, A12.
 
@@ -626,11 +696,11 @@ fn leave_book(world: &mut WorldState, row: i32);                   // account an
 ```
 
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim --all-features -E 'test(entry) | test(succession)'`. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run with `| test(opening) | test(contracts)`. Expected: PASS.
-- [ ] **Step 5:** Commit: `merchant exits 9: stakes and accounts at entry`.
+- [ ] **Step 5:** Commit: `merchant exits 10: stakes and accounts at entry`.
 
 ---
 
-### Task 10: Settlement and payout at the quarter opening
+### Task 11: Settlement and payout at the quarter opening
 
 **Goal:** Spec 5.5 (free and payable coins), 5.6, 5.7, 8 (steps 1 and 6), A21.
 
@@ -649,7 +719,7 @@ fn largest_payout(distributable: impl Fn(i64) -> i64, surplus: i64) -> i64;     
 
 - `settle_members` is the first call of `apply_opening`; `pay_out` stands between `settle_continuing_companies` and `complete_hires`. Both are inside the checkpoint, so a replay repeats them. `open_quarter` also takes the checkpoint when it has members but no hire, role or exit.
 - `settle_members` posts, so it runs after the queue of `lifecycle.rs:77-110` is read.
-- B: `distributable(b)` = payable − b − Σ over rows of `max(0, W − coins − part(b))` − reserve weeks × wages. It falls by at most 1 per coin paid, so the largest b with `distributable(b) ≥ 0` is found by binary search over `0..=surplus`.
+- B: `distributable(b)` = payable − b − Σ over rows of `max(0, W − coins − part(b))` − reserve weeks × wages. It does not fall evenly, because with the largest-remainder rule a part can shrink by one coin when the total grows. A binary search over `0..=surplus` therefore finds a valid b, not always the largest. The payout is repeated with the remaining surplus until the search returns 0, as the script does; this also pays the coin that rounding leaves (5.7).
 - `Payout` sets X = `max(0, K* − N)` directly before it raises K.
 - A row's part goes to a partner's row across currencies by the company's conversion; what rounding or the exchange limit leaves stays in the company.
 
@@ -658,12 +728,15 @@ fn largest_payout(distributable: impl Fn(i64) -> i64, surplus: i64) -> i64;     
 ```rust
 #[test] fn example_1_profit_for_work_and_for_the_stake() { assert_eq!((coins(company), coins(r1), k(r1), coins(r2), k(r2)), (240, 130, 70, 110, 10)); }
 #[test] fn example_2_a_loss_is_earned_back_first() { /* after quarter 1 */ assert_eq!(paid_out, 0); /* after quarter 2 */ assert_eq!((coins(company), coins(row), k), (220, 120, 40)); }
-#[test] fn example_3_top_up_and_sale_share_only_the_profit() { assert_eq!((k, a, coins), (10, 90, 100)); }
+#[test] fn example_3_top_up_and_sale_share_only_the_profit() { /* state after the top-up is preset: A 190 */ assert_eq!((k, a, coins), (10, 90, 100)); }
 #[test] fn example_5_an_unpaid_cost_is_no_profit() { assert_eq!((k, a, coins), (15, 55, 100)); pay_upkeep_debt(30); assert_eq!((a, d), (85, 0)); }
+#[test] fn example_9_open_f_is_settled_after_the_call() { assert_eq!((k, f, equity), (30, 30, -30)); }
+#[test] fn nothing_payable_is_left_by_rounding() { /* S 3, 10, 9; lacks 0, 5, 2; payable 7 */ pay_out(); assert_eq!(largest_payout(distributable, surplus), 0); }
 #[test] fn example_7_a_carrier_is_paid_from_its_freight() { assert_eq!((coins(company), coins(row), a, f), (300, 170, 0, 0)); }
 #[test] fn example_13_a_payout_does_not_fill_the_hole_twice() { assert_eq!((x, own_left, equity), (50, 50, 600)); next_opening(); assert_eq!((coins(r1), own_left, equity, paid_out), (100, 50, 600, 0)); }
 #[test] fn a_deposit_is_never_paid_out() { /* company 80, all prepaid, surplus 80 */ assert_eq!(paid_out, 0); }
 #[test] fn open_f_comes_before_profit() { assert_eq!((f, paid_out), (30, 0)); }
+#[test] fn a_settlement_across_currencies_conserves_both() { assert_eq!(coins_by_currency_and_fee(), before); assert_eq!((k_gain, company_gain), (row_part, converted(company_part))); }
 #[test] fn an_idle_partner_draws_by_its_stake() { assert_eq!(paid(idle), paid(working)); }
 #[test] fn every_stake_at_zero_shares_equally() { assert_eq!((paid(0), paid(1)), (5, 5)); }
 #[test] fn capital_debts_are_paid_without_a_surplus() { /* E below ΣS, distributable 40, debt 100 */ assert_eq!((open_capital_debt, equity), (60, equity_before)); }
@@ -673,11 +746,11 @@ fn largest_payout(distributable: impl Fn(i64) -> i64, surplus: i64) -> i64;     
 
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim --all-features -E 'test(quarter)'`. Expected: FAIL. **Step 3:** Implement.
 - [ ] **Step 4:** Run with `| test(rollback) | test(lifecycle)`; repair as in the table. Expected: PASS.
-- [ ] **Step 5:** Commit: `merchant exits 10: settlement and payout`.
+- [ ] **Step 5:** Commit: `merchant exits 11: settlement and payout`.
 
 ---
 
-### Task 11: Top-up, vehicle, relocation
+### Task 12: Top-up, vehicle, relocation
 
 **Goal:** Spec 5.5, 5.3 (vehicle), 8 (step 7, last part), 10 ("When the account changes hands").
 
@@ -686,14 +759,15 @@ fn largest_payout(distributable: impl Fn(i64) -> i64, surplus: i64) -> i64;     
 **Interfaces — Produces**
 
 ```rust
-fn close_week(ctx: &mut SimContext) -> Result<(), SimError>;            // step 7; levy (16), marks (13), then top_up
+fn close_merchant_week(ctx: &mut SimContext) -> Result<(), SimError>;            // step 7 after the levy (16): marks (13), then top_up
+fn plan_top_ups(ctx: &SimContext) -> BTreeMap<i32, i64>;                 // what each row would get now; moves nothing
 fn top_up(ctx: &mut SimContext);                                         // companies in group order, rows in row order
 fn vehicle_delivered(world: &mut WorldState, row: i32, price: i64);      // A falls as far as it goes, the rest to F
 fn vehicle_sold(world: &mut WorldState, row: i32, coins: i64);           // A rises
 fn convert_accounts(world: &mut WorldState, company: i32, rate: Fx, fees: &[(i32, i64)]);
 ```
 
-`close_week` runs after the operating arrears and before `finish:stats`, inside `if contracts`. Free coins are read again after each row. A row is stepped by the test of `merchants/job.rs:377-397`, moved to a function both use.
+`close_merchant_week` runs after the operating arrears and before `finish:stats`, inside `if contracts`; before it, at the same place, the weekly payment of retained companies (Task 15). Free coins are read again after each row. A row is stepped by the test of `merchants/job.rs:377-397`, moved to a function both use.
 
 - [ ] **Step 1: Failing tests:**
 
@@ -709,46 +783,7 @@ fn convert_accounts(world: &mut WorldState, company: i32, rate: Fx, fees: &[(i32
 ```
 
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim --all-features -E 'test(week) | test(relocat)'`. Expected: FAIL. **Step 3:** Implement. **Step 4:** Same filter plus `test(pipeline) | test(order_settlement)`. Expected: PASS.
-- [ ] **Step 5:** Commit: `merchant exits 11: weekly working capital`.
-
----
-
-### Task 12: The call
-
-**Goal:** The company's debts are paid in the four steps of 5.4; spin-off service counts and uses company coins only. Spec 5.4, A5.
-
-**Files:** Create `partnership/call.rs`. Modify `intermediation/hiring.rs:74-124`, `:219-268`, `:328-404`, `:511-563`, `intermediation/hiring/succession.rs:467-583`, `intermediation/custody/payment.rs:287-346`.
-
-**Interfaces — Produces**
-
-```rust
-/// Coins the company has for `due` after calling its members; what it already holds comes first.
-fn call_members(purse: &mut WorldPurse, nodes: &NodeTable, company: i32, currency: i32, due: i64) -> i64;
-/// The same sum without moving a coin.
-fn callable(world: &WorldState, nodes: &NodeTable, company: i32, currency: i32) -> i64;
-```
-
-- `fund_group_cash_from` calls it when the group is a trading company or carrier with accounts; other groups and rows without an account keep today's draw.
-- `payable_without_reserve_limit` uses `callable`. `cash_after_senior` and the payment at `succession.rs:506` use company coins only.
-- A payment in a currency the company does not hold runs the same four steps among the rows of that currency.
-- A row's own debt (severance, taken-over) never calls the company, and a top-up, payout, capital debt or spin-off claim never calls the rows.
-
-- [ ] **Step 1: Failing tests:**
-
-```rust
-#[test] fn example_4_a_call_by_the_first_stake() { /* wages 260 */ assert_eq!((coins(r1), k(r1), s(r1)), (5, 5, 345)); assert_eq!((coins(r2), k(r2), s(r2)), (15, 15, 115)); assert_eq!((s0(r1), s0(r2), wage_debt), (300, 100, 0)); }
-#[test] fn example_4_what_one_cannot_pay_the_other_does() { /* wages 300 */ assert_eq!((coins(r1), coins(r2), wage_debt), (0, 0, 20)); }
-#[test] fn example_9_unshared_coins_are_called_before_own_ones() { assert_eq!((a, f, coins, wage_debt), (0, 60, 0, 0)); opening(); assert_eq!((k, f, equity), (30, 30, -30)); }
-#[test] fn example_11_a_call_does_not_raise_the_payers_loss() { assert_eq!((s(r1), s0(r1), equity), (180, 100, -120)); assert_eq!(parts, [-20, -100]); }
-#[test] fn a_call_changes_neither_profit_nor_gain() { assert_eq!((profits_after, gain_after), (profits_before, gain_before)); }
-#[test] fn a_member_without_a_stake_keeps_its_own_coins() { /* hire K 80, coins 80 */ assert_eq!((coins(hire), wage_debt), (80, due)); }
-#[test] fn a_limited_stake_is_loaded_and_not_called() { let c = reload(firm_with(Limited)); pay(); assert_eq!(coins(limited), k(limited)); }
-#[test] fn a_spin_off_claim_calls_nobody() { assert_eq!((coins(r1), claim_paid), (150, coins_of_company)); }
-#[test] fn a_call_across_currencies_books_the_rows_side() { assert_eq!(coins_by_currency_and_fee(), before); assert_eq!(k(foreign), k0 - row_side); assert_eq!(s(foreign), s0 + converted(row_side)); }
-```
-
-- [ ] **Step 2:** Run `cargo nextest run -p fes-sim --all-features -E 'test(call)'`. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run `-E 'test(call) | test(hiring) | test(custody) | test(tax)'`; repair as listed. Expected: PASS.
-- [ ] **Step 5:** Commit: `merchant exits 12: calls on partners`.
+- [ ] **Step 5:** Commit: `merchant exits 12: weekly working capital`.
 
 ---
 
@@ -766,7 +801,7 @@ fn mark_members(ctx: &mut SimContext);                // between the levy and th
 fn mark(table: &mut ContractTable, row: i32, employer: i32, turn: i32, cause: DismissalCause); // first cause stays
 ```
 
-Stalled counts a week in which the member stood below W, did not work, and the top-up could not fill it. Because marks precede the top-up in the order of section 8, the count uses the result of this week's top-up and the mark falls in the next week's step 7; `stalled` is raised by `top_up`, `idle` by `count_weeks`. Several causes in one week: the order of the enum.
+Section 8 puts the marks before the top-up, and the stall depends on what this week's top-up can give. `mark_members` therefore reads `plan_top_ups` (Task 12): a stepped member that did not work, stands below W and would still stand below it after its planned sum gets one stalled week, and is marked in the same step when the count reaches `stall_weeks`. So 13 stalled weeks mark in week 13 and the next opening releases. `top_up` then plans again without the rows just marked. Several causes in one week: the order of the enum.
 
 - [ ] **Step 1: Failing tests:**
 
@@ -776,6 +811,7 @@ Stalled counts a week in which the member stood below W, did not work, and the t
 #[test] fn thirteen_stalled_weeks_mark() { assert_eq!((cause_after(12), cause_after(13)), (None, Some(Stall))); }
 #[test] fn twenty_six_idle_weeks_mark_a_rich_member() { assert_eq!((cause_after(25), cause_after(26)), (None, Some(Idle))); }
 #[test] fn a_trip_resets_and_an_unstepped_week_pauses() { assert_eq!((idle_after_trip, idle_after_aggregate), (0, 12)); }
+#[test] fn a_wait_pauses_both_counts() { for wait in [HeldArrival, ClientGoods] { assert_eq!(counts_after(wait), counts_before(wait)); } }
 #[test] fn a_member_with_an_old_loan_is_marked_not_bankrupt() { assert_eq!((cause, list_bankrupts().len()), (Some(Loan), 0)); }
 #[test] fn a_missed_wage_after_a_gap_keeps_the_mark() { mark(week 10); miss_wage(week 14); assert_eq!(trigger, Some(10)); }
 #[test] fn a_marked_member_leaves_at_the_next_opening() { assert_eq!(employer_after_opening, None); }
@@ -795,15 +831,19 @@ Stalled counts a week in which the member stood below W, did not work, and the t
 **Interfaces — Produces**
 
 ```rust
-struct Leaving { excess: i64 /* h above C + K* that nothing covered, row's currency */, holding: i64 }
+struct Leaving { excess: i64 /* h above C + K* that nothing covered */, holding: i64 /* h after the hand-over */ } // row's currency
 fn settle_leaving(ctx: &mut SimContext, company: i32, row: i32) -> Leaving;   // steps 1 to 4, then leave_book
 fn take_over_debts(ctx: &mut SimContext, company: i32, row: i32, amount: i64) -> i64; // V44 order, oldest first, then capital debts
 fn owe_capital(ctx: &mut SimContext, company: i32, row: i32, amount: i64);
+// economy/markets/lots/succession.rs, beside transfer_company_stock; keeps the owner index and refreshes foreign sales in an opening
+fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/, u64 /*sequence*/, i32 /*units*/)]);
 ```
 
-- `release` calls `settle_leaving` before `pay_exit_consideration`. The receiver pays for `excess` only: price = market value × excess ÷ holding, book = book value × excess ÷ holding, both rounded down; nothing when `excess` is 0.
+- `release` calls `settle_leaving` before `pay_exit_consideration`. The receiver pays for `sold = min(excess, holding)` only: price = market value × sold ÷ holding, book = book value × sold ÷ holding, both of the row after the hand-over and rounded down; nothing when `sold` ≤ 0 (F15).
+- An unforced release with an account always opens the checkpoint, also with a named receiver (`guard` at `lifecycle.rs:885`); a receiver that cannot pay restores it. Otherwise coins and debts would stay moved while the row stays a member.
 - `C + K* > h`: paid from `payable`, kind `PartnerDistribution`; the rest `owe_capital`.
-- `C + K* < h`: coins; then unpledged lots, none with an open bank loan, at the lower value (F8); then set-off with a capital debt the company owes it; then `take_over_debts` for a partner.
+- `C + K* < h`: coins; then unpledged lots, none with an open bank loan, at the lower value by whole units rounded down (F8), through `LotBook::move_titled` below; then set-off with a capital debt the company owes it; then `take_over_debts` for a partner.
+- `move_titled`: a whole lot keeps its sequence. Of a split lot the moved units become a new lot at the end of the cell with a new sequence and basis × units ÷ lot units rounded down; the rest of the basis stays. Pledged units never move.
 - A taken-over debt keeps creditor, currency, week and `row`; `tagged_debt_ended` raises A of a tagged row that stays. A capital debt gets `taken_over = Some(turn)`.
 - E deducts `pending_assessment`.
 
@@ -818,10 +858,15 @@ fn owe_capital(ctx: &mut SimContext, company: i32, row: i32, amount: i64);
 #[test] fn example_14_a_deposit_is_not_paid_to_a_leaver() { assert_eq!((coins(company), capital_debt(r1), equity), (80, 100, 100)); }
 #[test] fn a_debt_tagged_with_another_row_shows_no_profit() { assert_eq!((profit(stayer), own_left(stayer)), before); }
 #[test] fn a_leaver_with_a_loan_gives_no_lots() { assert_eq!(lots_given, 0); }
+#[test] fn a_leaving_across_currencies_conserves_both() { assert_eq!(coins_by_currency_and_fee(), before); assert_eq!(coins(r1), converted(c) + own_left); }
 #[test] fn dead_stock_buys_nothing() { /* cost 90, market 0 */ assert_eq!(set_off_by_lots, 0); }
 #[test] fn a_leaver_bears_tax_not_yet_assessed() { /* tax 20, two equal stakes */ assert_eq!(paid(r1), without_tax - 10); }
 #[test] fn a_split_debt_keeps_its_sum_week_and_row() { assert_eq!((sum, weeks, rows), before); }
 #[test] fn a_severance_is_owed_on_the_excess_only() { assert_eq!(severance_book, book * excess / holding); }
+#[test] fn a_leaver_that_holds_nothing_sells_nothing() { /* F15: S 100 each, company 0, deposit 80 spent */ assert_eq!((price, severance, debts_of(r1).len()), (0, 0, 0)); assert_eq!(equity, -80); }
+#[test] fn a_leaver_pays_with_part_of_a_lot() { /* owes 25, lot 10 units at 10 */ assert_eq!((units_given, taken), (2, 5)); }
+#[test] fn own_capital_in_lots_stays_with_the_leaver() { /* A 0, K 70, all in lots; C 0 */ assert_eq!((lots(r1), paid, taken), (70, 0, 0)); }
+#[test] fn a_declined_release_changes_nothing() { /* unforced, named receiver without coins, book below 0 */ assert_eq!(world_bytes, before); }
 #[test] fn a_client_claim_passes_without_a_write_off() { assert_eq!((claim.passed, claim.written_off, debts_of(r1)), (15, 0, [(Shipper, 15)])); }
 ```
 
@@ -840,13 +885,17 @@ fn owe_capital(ctx: &mut SimContext, company: i32, row: i32, amount: i64);
 
 ```rust
 fn name_successor(ctx: &mut SimContext, company: i32);         // longest service (`since`), then lowest row; S = S0 = 0; marks capital debts
-fn property_above_debts(ctx: &SimContext, company: i32) -> i64; // lots, coins, vehicle at the dealer's bid − other debts, at least 0
+fn property_above_debts(ctx: &SimContext, company: i32) -> i64; // E + old capital debts + Σ(bid − vehicle book), at least 0; A in the row's lots is in E
+fn pay_retained(ctx: &mut SimContext);                         // weekly: settle_memberless_estate for every KIND_COMPANY_ESTATE
 fn pass_company(ctx: &mut SimContext, company: i32, heir: Heir); // coins, lots and debts in one step
 enum Heir { Row(i32), Estate(i32) }                             // Estate when the row went bankrupt after the week it left
 fn retained_company_of(world: &WorldState, row: i32) -> Option<i32>;
 ```
 
-- `settle_final_estate` keeps its order (refunds, tax, custody, V51). `write_off_liquidation_debts` is replaced by `pass_company`; only the spin-off claim is written off.
+- `settle_final_estate` keeps its order (refunds, tax, custody, V51). `close_with_member` and `retry_estate` no longer ask a receiver to pay (`settle_consideration`, `succession.rs:364-407`): goods and debts pass to the last partner, and a company must not stay open because a group is poor (F16). Rows without an account keep today's path.
+- `collect_arrears` and `collect_operating_arrears` skip a retained company; `pay_retained` pays it by rank.
+- Capital debts that pass are paid by the row at once as far as its coins go; the rest has `taken_over = Some(turn)`.
+- Every step of `pass_company` that can fail runs in `settle` of `try_closing`; the commit runs after the checkpoint is closed and only moves titles, with `move_titled`, to a row or to an estate's group. `write_off_liquidation_debts` is replaced by `pass_company`; only the spin-off claim is written off.
 - A capital debt marked `before_successor` passes at most at `property_above_debts`, measured at the closure; the rest is written off to the former partner.
 - `retain_estate`: the member first pays what it owes in coins and lots into the company; no debt passes. `eligible_hire` refuses a row with `retained_company_of`.
 - An heir that went bankrupt gets a batch of its own in its estate.
@@ -857,8 +906,11 @@ fn retained_company_of(world: &WorldState, row: i32) -> Option<i32>;
 #[test] fn example_8_the_last_partner_takes_the_rest_and_nothing_is_written_off() { assert_eq!(debts_of(r2), [(Wage, 30), (Tax, 40)]); assert_eq!(write_offs, 0); assert_eq!(kind(company), KIND_CLOSED_COMPANY); }
 #[test] fn example_8_creditors_reach_the_members() { next_week(); assert_eq!(households_got, 35 + 20); assert_eq!(written_off(Wage), [135, 10]); assert_eq!(written_off(Tax), [40]); }
 #[test] fn example_15_goods_and_debts_stay_together() { client_pays(30); assert_eq!(wage_debt, 70); opening(); assert_eq!((lots(row), debts_of(row)), (100, [(Wage, 70)])); }
-#[test] fn example_15_with_a_bankrupt_heir() { sell_lots(90); assert_eq!((households_got, coins(owner_group)), (70, 20)); }
+#[test] fn example_15_with_a_bankrupt_heir() { sell_lots(90); assert_eq!((paid_to_households_by_the_estate, coins(owner_group)), (70, 20)); }
 #[test] fn example_16_a_successor_is_not_liable_for_an_older_capital_debt() { assert_eq!((coins(r2), coins(r1), written_off(r1)), (40, 40, 60)); }
+#[test] fn a_successors_capital_in_goods_counts_for_the_limit() { /* old debt 100, A 50 in lots */ assert_eq!(property_above_debts, 50); }
+#[test] fn a_retained_company_pays_clients_before_tax() { /* client 20, tax 20, receives 30 */ assert_eq!((client_open, tax_open), (0, 10)); }
+#[test] fn a_retained_company_closes_when_its_receiver_is_poor() { assert_eq!(kind(company), KIND_CLOSED_COMPANY); }
 #[test] fn the_longest_serving_member_succeeds() { /* rows 3 since 10, 5 since 4, 7 since 4 */ assert_eq!(partners, [5]); assert_eq!(stake(5), 0); }
 #[test] fn a_capital_debt_taken_over_counts_from_the_takeover() { assert_eq!(oldest_age(row), 0); after(5); assert_eq!(list_bankrupts(), [(row, OwnDebt)]); }
 #[test] fn a_row_of_a_retained_company_is_not_hired() { assert!(!eligible_hire(row)); close(); assert!(eligible_hire(row)); }
@@ -876,7 +928,7 @@ fn retained_company_of(world: &WorldState, row: i32) -> Option<i32>;
 
 **Files:** Modify `labor_market.rs:42-150`, `partnership/week.rs`.
 
-**Interfaces — Produces** `pub(crate) fn levy_surplus(ctx: &mut SimContext)` in `labor_market.rs`; `LaborMarketSystem::execute` no longer calls `pay_wages`. Base: own account `coins`; member `min(K*, coins)`; direct hire none. Buffer, rate and pooling stay. For a member the transfer is followed by `move_coins(…, Purpose::Levy)`.
+**Interfaces — Produces** `pub(crate) fn levy_surplus(ctx: &mut SimContext)` in `labor_market.rs`; `LaborMarketSystem::execute` no longer calls `pay_wages`. `finish_turn` calls it before `close_merchant_week` and outside `if contracts`, so a world without contracts keeps its levy. Base: own account `coins`; member `min(K*, coins)`; direct hire none. Buffer, rate and pooling stay. For a member the transfer is followed by `move_coins(…, Purpose::Levy)`.
 
 - [ ] **Step 1: Failing tests:**
 
@@ -955,28 +1007,32 @@ Files under `engine/fes-sim/src/agents/` unless named. Unchanged on purpose: eve
 | 3 | `tests/systems_merchants.rs:183` `merchant_below_zero_cash_is_replaced_at_home` | Uses cash −1 and weeks below zero | An own debt of age `bankrupt_weeks`; assert the debt first, then one bankruptcy, start capital and no debt |
 | 3 | `tests/requests_merchants.rs:275` `bankrupt_merchant_releases_its_lot` | Sets `negative_cash_weeks` | An own debt of that age; assertion on the lot stays |
 | 3 | `tests/merchant_sales.rs:324`, `:347` | `lasts_the_trip` reads weeks below zero | A dated debt; both outcomes stay |
-| 3 | `merchants/system/payment_tests.rs:288`, `:317` | Same | A dated debt |
+| 3 | `merchants/system/payment_tests.rs:276` (helper), `:306` | Same | A dated debt |
+| 3 | `merchants/system/payment_tests.rs:189`, `:418`, `:483`; `intermediation/tax/severance.rs:210` | They expect `collect_arrears` to pay an own-account merchant's debt (6; 6; 5; 6 then 1) | Call `collect_own_debts`; sums, order, reload and `merchant_start` stay |
 | 3 | `intermediation/arrears.rs:245`, `:328` | Own-account debts are no longer collected there | Employed debtor, or call `collect_own_debts`; sums stay |
-| 5 | `merchants/system/custody_transit_tests/insolvency_tests.rs:46`, `:153`, `:192`, `:254`, `:296`, `:354` | Call `go_bankrupt_all` on a member of a carrier; members do not go bankrupt | The rig's row leaves the carrier first (own account), or the test runs the forced release; every assertion on titles, claims (15 paid, 25 written off) and reload stays |
-| 5 | `merchants/system/custody_transit_tests.rs:76` | Same | Same |
+| 5 | `merchants/system/custody_transit_tests/insolvency_tests.rs:46`, `:153`, `:254`, `:296`, `:354` | Call `go_bankrupt_all` on a member of a carrier; members do not go bankrupt | The rig's row leaves the carrier first (own account), or the test runs the forced release; every assertion on titles, claims (15 paid, 25 written off) and reload stays |
+| 5 | `merchants/system/custody_transit_tests.rs:76`; `intermediation/agency/transport_tests/bankruptcy_tests.rs:7`, `:38`, `:86` (ignored, long gate), through the helper at `:77` | Same | Same; repair the helper once |
+| 5 | Every direct call of `go_bankrupt_all` | It takes `(row, cause)` | Add `BankruptcyCause::OwnDebt` |
+| 6 | `merchants/system/carriage_tests.rs:742` `named_owner_alone_funds_a_replacement` | A poor group no longer leaves the row at −1 with an empty journal | First call: no debt, dormant, group and households unchanged. One more coin and `revive_dormant`: start capital paid by the group alone |
+| 15 | `merchants/system/custody_transit_tests/insolvency_tests.rs:192` | Buys and sells of a retained company | Expected unchanged; run it |
 | 5 | `merchants/system/carriage_tests.rs:583`, `:653` | Negative cash; unsold goods stay titled to the merchant | A debt instead of −1 and −100; goods are titled to the estate; the price paid by the dealer stays |
 | 5 | `merchants/bankrupt/tax_tests.rs:15` | Vehicle listed under the merchant's title | Title of the estate; tax book 50 disposed once stays |
 | 6 | `tests/systems_merchants.rs:183` | Restart from the group only | Fund the group; add: households pay nothing |
 | 7 | `bank_npc.rs:573`, `:611` | Seizure abroad, limit | Keep; add the foreign case |
 | 7 | `tests/consignment_bills.rs` tests that leave a recourse bill unpaid beyond 13 weeks | Bankruptcy ends it | Shorten the span, or assert the end; check each |
 | 8 | `intermediation/custody/payment.rs:546` `row_payer_matches_the_per_debt_lookups` | A group's debt is paid through the company | Compare sums per creditor; journal has two postings |
-| 8 | `merchants/system/detailed_freight_tests.rs:371`, `:444`, `:518`, `merchants/system/payment_tests.rs:306`, `:371`, `:418`, `:483` | Journal order of funding | Rows without an account: expected unchanged. If one changes, the mover is wrong. |
-| 10 | `hiring/rollback_tests.rs:65`, `:161`, `:183`, `:217`, `:248`, `:299`, `:456`, `:513`, `:539`, `:553` | The opening now writes before a decline | Rows of these rigs have no account, so the journal stays empty; add one case with an account whose bytes equal after the undo |
-| 10 | `hiring/succession_tests.rs:336` `p6_profit_cap_applies_only_to_ordinary_quarter_service` | Payout after the service | Assert the claim first, then the payout as a posting of its own |
-| 12 | `intermediation/hiring.rs:724`, `:903` | Members of a trading company | Without accounts: unchanged; add the variants with accounts from Task 12 |
-| 12 | `hiring/succession_tests.rs:210`, `:336` | Spin-off service no longer draws row coins | Put the coins into the company; the principal paid stays |
+| 8 | `merchants/system/detailed_freight_tests.rs:371`, `:444`, `:518`, `merchants/system/payment_tests.rs:306`, `:371` | Journal order of funding | Rows without an account: expected unchanged. If one changes, the mover is wrong. |
+| 9 | `intermediation/hiring.rs:724`, `:903` | Members of a trading company | Without accounts: unchanged; add the variants with accounts from Task 9 |
+| 9 | `hiring/succession_tests.rs:210`, `:336` | Spin-off service no longer draws row coins | Put the coins into the company; the principal paid stays |
+| 11 | `hiring/rollback_tests.rs:65`, `:161`, `:183`, `:217`, `:248`, `:299`, `:456`, `:513`, `:539`, `:553` | The opening now writes before a decline | Rows of these rigs have no account, so the journal stays empty; add one case with an account whose bytes equal after the undo |
+| 11 | `hiring/succession_tests.rs:336` `p6_profit_cap_applies_only_to_ordinary_quarter_service` | Payout after the service | Assert the claim first, then the payout as a posting of its own |
 | 14 | `hiring/lifecycle_tests.rs:243`, `:411`, `:479` | Release prices and severance | Direct hires: unchanged; if the rig's employer is a company, expected values follow the excess rule |
-| 15 | `hiring/succession_tests.rs:288` `v50_…` | Sweep is part of the equity | Row gets 30 as before, through `pass_company` |
+| 15 | `hiring/succession_tests.rs:288` `v50_…` | Sweep is part of the equity; no price, so no set-off (F16) | Row gets 30 as before, through `pass_company`; the claim is closed by a write-off of what the company could not pay, asserted once |
 | 15 | `hiring/succession_tests.rs:367` `v52_…` | Wages and tax are no longer written off at the closure | Rename; the row owes wages 15 and tax 4, only the spin-off claim 50 is written off; then its bankruptcy writes off 15 and 4 once |
 | 15 | `hiring/succession_tests.rs:622`, `:649` | New stake | Add S and A; the rest stays |
 | 15 | `hiring/estate_tests.rs:147`, `:181` | Closure passes debts | Coins as before; add: no debt is lost |
 | 16 | `tests/merchant_wage_levy.rs:67`, `:73` | Levy moves to the week's end | Unchanged expected: independent rows |
-| 17 | `intermediation/relocation/tests.rs:312`, `:360`, `:396`, `:464`, `:540` | Accounts convert (from Task 11) | Unchanged without accounts; run them in Task 11 |
+| 17 | `intermediation/relocation/tests.rs:312`, `:360`, `:396`, `:464`, `:540` | Accounts convert (from Task 12) | Unchanged without accounts; run them in Task 12 |
 
 Fixtures: golden recordings and web fixtures move and are re-recorded at the later join. `tests/old_save.rs` refuses by section version and stays. Each task report lists every repaired test with the old and the new assertion.
 
@@ -985,18 +1041,19 @@ Fixtures: golden recordings and web fixtures move and are re-recorded at the lat
 | Subject | `claude/state-bond-c1b` (`c34ed2b`) | `claude/stats-history-build` (`28286e9`) | Resolution when this package is cut |
 |---|---|---|---|
 | Transfer kinds | 47 `CrownGrant` | 48 `RoadToll` | This package takes 49 to 51. Check with `rg "=> \w+," ../stats/save.rs` that they are free. |
-| Exhaustive matches | `economy/fiscal.rs:341` `receipt_class` has no wildcard | `MoneyClass`, `Lane` per kind | `ProfitShare`, `PartnerDistribution` → `Unexpected`; `EstateRecovery` → `Return` for a treasury that lost a tax or toll and for a national bank. In the money classes: as `InternalFunding`, and as `Repay` for the recovery. |
+| Exhaustive matches | `economy/fiscal.rs:340` `receipt_class` has no wildcard | `../stats/macro_accounts/lines.rs:77` `boundary_line` has no wildcard | `ProfitShare`, `PartnerDistribution` → `Unexpected`; `EstateRecovery` → `Return` for a treasury that lost a tax or toll and for a national bank. In `boundary_line` all three are `None`, as `InternalFunding` and `Repay` are. |
 | Net tax | `week_receipts` reads the week's journal | — | `EstateRecovery` to a treasury is not tax of the week; the class `Return` keeps it out. |
 | Own tolls | — | `job_trip.rs` pays tolls of own-account rows as `RoadToll`; `arrears.rs` | An own toll debt is paid with the same kind as at the gate. |
 | Account tags | 23, 24 (21, 22 reserved) | — | None is needed here. |
 | Save | `agents.bonds` 2, new section | Statistics 25; 22 to 24 refused | `agents.contracts` 14. The statistics version rises to 26 only if a saved table is indexed by kind; Task 0 checks. The counters have a section of their own. |
-| `pipeline.rs` | `close_week` before `finish:stats` | A boundary record at the end | Our `close_week` runs before theirs: the levy must be in the week's journal when receipts and statistics are read. No step of ours pays a wallet. |
+| `pipeline.rs` | `fiscal::close_week` before `finish:stats` | — | Our step is named `close_merchant_week` to keep the two apart and runs before theirs: the levy must be in the week's journal when receipts and statistics are read. No step of ours pays a wallet. |
 | `credit_system.rs`, `bond_desk.rs`, `credit.rs` | State bond service leaves the system; `BondTable` 2 | Per-seller flows | Task 7 touches only `service_bills` and `finance_consignments`; merge by hand. |
+| `private_banks/lender.rs` | Touched | — | Task 4 adds `book_recovery`; no line in common expected. |
 | `intermediation/state.rs`, `tax_books/postings.rs`, `payment_tests.rs` | Touched | Touched | Additive; keep both sides. |
 
 ## Open questions for the lead
 
-1. F1, F2, F4 and F8 above: are the readings right? The tasks can be built with them; another answer changes one test each (Tasks 3, 4, 15, 14).
+1. F1, F2, F4, F5, F8, F15 and F16 above: are the readings right? The tasks can be built with them; another answer changes one or two tests each (Tasks 3, 4, 15, 15, 14, 14, 15). F15 and F16 matter most: the design does not say who bears the sum.
 2. F12: is the migration of old saves still wanted, although no whole save can use it after the joins? If not, Task 2 loses `complete_migration`, its two tests and `unmigrated`.
 
 ---
@@ -1046,4 +1103,4 @@ Fixtures: golden recordings and web fixtures move and are re-recorded at the lat
 
 **The text says what the script does not do:** rows marked "Not in the script" above; W's formula; S less the spin-off claim; Z of the company; the group's coins at ranks ② to ④; unpaid upkeep of own-account rows; liens in random sequences; the pass of a retained company's payments in weekly steps (F5).
 
-For these the script proves nothing. Their proof is the tests of Tasks 4 to 7, 11, 12 and 15, which take their numbers from the text.
+For these the script proves nothing. Their proof is the tests of Tasks 4 to 7, 9, 12, 14 and 15, which take their numbers from the text.

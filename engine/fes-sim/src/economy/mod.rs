@@ -6,6 +6,7 @@ pub mod credibility;
 pub mod credibility_math;
 pub mod currency;
 pub mod currency_system;
+pub mod debasement;
 pub mod emergency;
 pub mod fiscal;
 pub mod fiscal_math;

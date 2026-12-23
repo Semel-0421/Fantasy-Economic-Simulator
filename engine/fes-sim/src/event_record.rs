@@ -102,6 +102,7 @@ event_records! {
     ConsignmentChanged => crate::commands::trade::ConsignmentChanged,
     CurrencyMinted => crate::economy::currency_system::CurrencyMinted,
     EmancipationEnacted => crate::agents::migration_system::EmancipationEnacted,
+    Debased => crate::economy::debasement::Debased,
     EmergencyEnded => crate::economy::emergency::EmergencyEnded,
     EmergencyStarted => crate::economy::emergency::EmergencyStarted,
     FacilityBankrupt => crate::agents::production::FacilityBankrupt,

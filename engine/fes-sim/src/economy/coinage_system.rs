@@ -3,6 +3,7 @@
 use super::coinage::{nations_of, Coinage, CoinageRules};
 use super::credibility::{update_credibility, Credibility};
 use super::currency_system::CurrencyMinted;
+use super::debasement::{decide, remint};
 use super::emergency::draw_emergencies;
 use super::national_credibility::update_national_credibility;
 use super::sovereign_sales::settle_sovereign_sales;
@@ -26,6 +27,12 @@ pub struct NationMinted {
     pub argen: i64,
 }
 
+/// The fineness the nation strikes at: the standard until it debases.
+fn fineness_of(world: &WorldState, nation: usize, rules: &CoinageRules) -> i32 {
+    let cred = world.try_get::<Credibility>();
+    cred.map_or(rules.fineness, |c| c.fineness[nation])
+}
+
 /// C7: strikes the metal, raises the coin supply and pays the new coins into the nation's wallet,
 /// so the identities hold at every step. Returns the coins.
 pub(crate) fn mint(
@@ -35,12 +42,16 @@ pub(crate) fn mint(
     metal: (i64, i64),
     rules: &CoinageRules,
 ) -> i64 {
+    let fineness = fineness_of(world, nation, rules);
     let coinage = world.get_mut::<Coinage>();
     let before = coinage.mint_gain[nation];
-    let coins = coinage.strike(nation, continent, metal.0, metal.1, rules);
+    let coins = coinage.strike((nation, fineness), continent, metal, rules);
     // 8b: the coins over the metal's cost are the crown's; a loss is the wallet's.
     let gain = (coinage.mint_gain[nation] - before).max(0);
     world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
+    if let Some(cred) = world.try_get_mut::<Credibility>() {
+        cred.standard_minted[continent] += coins;
+    }
     let n = nation as i32;
     for (payee, part) in [
         (Account::BankReserve(n), coins - gain),
@@ -85,11 +96,17 @@ impl System for CoinageSystem {
             let config = &ctx.services.database.config;
             update_credibility(&mut ctx.world, config);
             update_national_credibility(&mut ctx.world, config);
+            for debased in decide(&mut ctx.world, config, year) {
+                ctx.events.publish(debased);
+            }
         }
         ctx.world.get_mut::<Coinage>().start_year();
         for c in 0..ctx.world.get::<CurrencyState>().continent_count() {
             let supply = ctx.world.get::<CurrencyState>().coin_supply[c];
-            let nations = nations_of(&nation_continent, c);
+            let nations: Vec<(usize, i32)> = nations_of(&nation_continent, c)
+                .into_iter()
+                .map(|n| (n, fineness_of(&ctx.world, n, &rules)))
+                .collect();
             let plan = ctx
                 .world
                 .get_mut::<Coinage>()
@@ -113,9 +130,10 @@ impl System for CoinageSystem {
                 coins: total,
             });
         }
-        // S3a: the standard coin, quality and trust, last of the year's minting steps (D0).
+        // D3, then S3a: the standard coin, quality and trust, last of the year's minting steps (D0).
         if ctx.world.try_get::<Credibility>().is_some() {
             let config = &ctx.services.database.config;
+            remint(&mut ctx.world, config);
             for change in refresh_standard(&mut ctx.world, config, year) {
                 ctx.events.publish(change);
             }

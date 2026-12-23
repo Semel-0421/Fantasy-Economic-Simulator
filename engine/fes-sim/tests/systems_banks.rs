@@ -123,7 +123,7 @@ fn borrow_on_assets(sim: &mut Simulation, amount: i64) {
     let c = continent_of(sim, sim.world().get::<PlayerState>().node) as usize;
     let world = &mut sim.context_mut().world;
     world.get_mut::<GroupTable>().cash[bank] += 1_000_000;
-    world.get_mut::<CurrencyState>().coin_supply[c] += 1_000_000;
+    common::credibility::add_supply(world, c, 1_000_000);
     let lender = lender.0;
     let cmd = TakeLoan { lender, amount };
     assert_eq!(CommandResult::Ok, cmd.validate(sim.context()));
@@ -209,10 +209,7 @@ fn reserves_keep_their_genesis_budget_share_and_take_no_coins_from_the_supply_co
         bank.reserve[nation] + bank.international_reserve[c]
     };
     let before = held(&sim);
-    sim.context_mut()
-        .world
-        .get_mut::<CurrencyState>()
-        .coin_supply[c] += 52_000;
+    common::credibility::add_supply(&mut sim.context_mut().world, c, 52_000);
     run(&mut sim);
     // Only the yearly mint creates coins (Plan 4b C5); the banks hand out none.
     assert_eq!(before, held(&sim));

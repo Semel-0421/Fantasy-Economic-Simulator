@@ -73,7 +73,7 @@ Built:
 - Config: `emergency.chance_permille` 50, `emergency.years` 3, `emergency.cost_permille` 300, `emergency.bullion_sale_permille` 100, range-checked.
 - L1: `finish:dispatch` uses `dispatch_phase`. L2: `a_system_that_adds_a_group_replays_alone` and `a_group_an_event_handler_adds_has_a_claim_row_in_the_next_phase`. L3: the error is matched. L4: `testing::run_alone` and `dispatch_alone` go through the pipeline's own step; `served_interest`, `serve` and `systems_banks::run` use them.
 
-Tests first: with a stub module 30 of the first 34 `credibility_emergency` tests were seen failing (2 of them passed on the stub: the crown lot and the mint and court, whose code was already in; the log was read before the last 2 results).
+Tests first: with a stub module `34 tests run: 2 passed, 32 failed` in `credibility_emergency`; the two that passed (the crown's lot in a save, the mint and the court) rest on code that was already in.
 
 | Command (from `engine/`) | Result |
 |---|---|
@@ -92,3 +92,36 @@ Departures and notes:
 - `crown_pieces_are_offered_when_bullion_is_short` and `unsold_lots_return_when_the_emergency_ends` are covered by `pieces_cover_only_what_bullion_lacks` and `unsold_metal_returns_to_the_reserve`.
 - How often: read from the random stream alone, without a 30-year run, one emergency in 30 years on each of the seeds 1 (year 22), 2 (year 5) and 3 (year 28), with 2 nations.
 - The bench was not run (standing rule).
+
+## Task 3: debasement and reminting
+
+Built:
+
+- `economy/debasement.rs`: `decide` (D1, D1a, D7, with V2 and V4 at once) and `remint` (D3, D6). Both run in `CoinageSystem` at a new year: sovereign sales settled, emergencies drawn, credibility updated, debasement, standard minting, remint, standard coin refreshed.
+- `credibility_math.rs`: `should_debase`, `should_debase_in_emergency`, `extra_pieces`, `metal_budget`, `coins_for_metal`; all through i128, divided once and rounded down.
+- D2: `plan_mint` takes each nation with the fineness it strikes at and spends no more metal than its share's coins hold; `strike` mints what the chosen metal backs and books the row at that fineness.
+- D4: standard coins are counted in `standard_minted`, remint coins in `extra_pieces` (continent) and `remint_gain` (nation). The extra pieces are a `Mint` transfer from `Genesis` to the wallet: no tax, no crown income.
+- Load check: a save whose supply is not start supply + standard coins + extra pieces, or whose nation strikes finer than the standard, is refused. No new column, so no new save version.
+- Config, range-checked: `coinage.debase_step_permille` 100, `coinage.min_fineness_permille` 400, `coinage.debase_deficit_years` 2, `coinage.debase_emergency_debt_permille` 500, `coinage.deep_deficit_permille` 500, `coinage.remint_first_permille` 500, `coinage.remint_share_permille` 200.
+- `tests/money_long.rs` has the two set-ups of the execution plan (three seeds each); **written, compiled, not run**. The `long` filter in `engine/.config/nextest.toml` now names the sound ones too.
+
+Tests first: with the rules stubbed (`decide` and `remint` returning at once, the arithmetic and conditions wrong), `38 tests run: 24 passed, 14 failed, 1472 skipped` over `credibility_debasement` and `credibility_state`; all 14 failures are in `credibility_debasement`. Two of them, `remint_pays_the_extra_into_the_wallet` and `remint_skips_hoarded_coins`, failed on a wrong assumption of the test (a second nation on nation 0's continent), not on the stub. Corrected, and run again with `remint` alone stubbed: `3 tests run: 1 passed, 2 failed, 1511 skipped`; `remint_pays...` and `debasement_drops...` fail for the missing remint, `remint_skips_hoarded_coins` passes, a guard. `nation_with_metal_to_sell_does_not_debase`, `nobody_mints_standard_coin_over_the_path` and `sound_nation_never_debases` passed with the stubs: they are guards that something does not happen. `pressing_sells_what_is_on_offer_and_what_is_held` was written after the code and tests the fixture.
+
+| Command (from `engine/`) | Result |
+|---|---|
+| `cargo nextest run -p fes-sim --all-features --no-fail-fast -E '<package filter>'` | `1144 tests run: 1142 passed (5 slow), 2 failed, 1033 skipped` |
+| the four files touched after it: `credibility_debasement`, `stock_market`, `systems_banks`, `systems_securities` | `85 tests run: 85 passed (4 slow), 1429 skipped` |
+| `cargo nextest run -p fes-data --all-features` | `74 tests run: 74 passed, 7 skipped` |
+| `cargo fmt --all --check`, `cargo clippy --workspace --all-features --all-targets -- -D warnings` | clean |
+
+The 2 failures, both in `stock_market`, were test helpers that added coins past the mints (see `add_supply` below); a first run of the same filter had stopped on 13 of that kind and was ended early.
+
+Departures and notes:
+
+- `decide` returns the `Debased` events and the system publishes them; `remint` has no year parameter, which nothing would read.
+- `press_nation` is in `tests/common/pressed.rs`, not in `tests/common/credibility.rs`. As C1b requires, it sets the debt ratio of 600 through expected tax and drains the crown purse as well.
+- `no_debasement_below_the_floor` and `supply_passes_the_path_only_by_extra_pieces` are one test over 8 pressed years (planned: 8 and 10 years), because no 10-year run is allowed here. `sound_nation_never_debases` runs 3 years, not 30: the shortest run in which the two-year rule could act.
+- `remint_leaves_other_nations_rows_alone` is asserted inside `remint_pays_the_extra_into_the_wallet`.
+- Test helpers that added coins to the supply past the mints broke D4 at load. They now use `common::credibility::add_supply`, which counts them in the start supply (`common/banks.rs`, `common/bank_kit.rs`, `private_banks_lending`, `private_banks_term`, `stock_market`, `systems_banks`, `systems_securities`, `credibility_state`).
+- `NationMinted`, `CurrencyMinted` and `minted_last_year` count standard coins only; a remint's extra pieces are in the two columns above.
+- Q3 stands as built: at a debased mint the whole gain goes to the purse.

@@ -160,7 +160,10 @@ impl Crisis {
         let price = i64::from(self.c.markets().price[cell]);
         fiscal::fund_own_account(&mut self.c.sim, self.n, price * i64::from(units));
         let world = &mut self.c.sim.context_mut().world;
-        assert_eq!(buy_open_lots(world, cell, own, units), i64::from(units));
+        assert_eq!(
+            buy_open_lots(world, cell, own, None, units),
+            i64::from(units)
+        );
     }
 
     pub fn paid(&self) -> Parts {

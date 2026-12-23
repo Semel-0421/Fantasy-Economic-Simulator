@@ -175,7 +175,6 @@ use fes_sim::agents::{BankState, GroupTable, PlayerState};
 use fes_sim::commands::securities::{BuyShare, SellShare};
 use fes_sim::commands::{Command, RejectCode};
 use fes_sim::economy::coinage::{Coinage, CoinageRules};
-use fes_sim::economy::CurrencyState;
 
 use fes_sim::world::{NodeBanks, NodeTable};
 
@@ -189,7 +188,7 @@ fn give_player(sim: &mut Simulation, continent: usize, nation: i32, coins: i64) 
     let fineness = CoinageRules::of(&sim.context().services.database.config).fineness;
     let world = &mut sim.context_mut().world;
     world.get_mut::<PlayerState>().coins[continent] += coins;
-    world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
+    common::credibility::add_supply(world, continent, coins);
     world
         .get_mut::<Coinage>()
         .book(continent as i32, nation, fineness, coins);
@@ -435,9 +434,7 @@ fn short_world(vault: i64) -> (Simulation, i32, i32, usize, i32) {
     for node in towns {
         // New coins for the towns, booked as issued so the money still adds up.
         world.get_mut::<HouseholdCash>().cash[node as usize] += 1_000_000;
-        world
-            .get_mut::<fes_sim::economy::CurrencyState>()
-            .coin_supply[continent as usize] += 1_000_000;
+        common::credibility::add_supply(world, continent as usize, 1_000_000);
     }
     (sim, f, nation, continent as usize, bank)
 }
@@ -529,7 +526,7 @@ fn forced_buy_back_is_lent_by_the_margin_bank() {
     // The purse is emptied, its coins booked as withdrawn from the supply.
     let world = &mut sim.context_mut().world;
     let purse = std::mem::take(&mut world.get_mut::<PlayerState>().coins[continent]);
-    world.get_mut::<CurrencyState>().coin_supply[continent] -= purse;
+    common::credibility::add_supply(world, continent, -purse);
     let weeks = sim.context().services.database.config.margin_call_weeks;
     let mut covered = Vec::new();
     for _ in 0..=weeks + 1 {
@@ -617,7 +614,7 @@ fn income_lands_in_fund_units_and_every_dealing_account_is_saved() {
     let Account::Player(home) = purse else {
         unreachable!()
     };
-    world.get_mut::<CurrencyState>().coin_supply[home as usize] += 200_000;
+    common::credibility::add_supply(world, home as usize, 200_000);
     let units = units_held(sim.world(), fund, purse);
     let ctx = sim.context_mut();
     let r = fes_sim::agents::asset_prices::Refs {
@@ -678,9 +675,7 @@ fn funds_sell_short_while_heated_and_cover_after() {
     // Issued coins, so the margin does not hang on what the fund holds after 30 real weeks.
     let world = &mut sim.context_mut().world;
     world.get_mut::<FundTable>().coins[bank as usize] += 1_000;
-    world
-        .get_mut::<fes_sim::economy::CurrencyState>()
-        .coin_supply[continent] += 1_000;
+    common::credibility::add_supply(world, continent, 1_000);
     let fund_rows = |sim: &Simulation| {
         let shorts = sim.world().get::<ShortTable>();
         (0..shorts.count())

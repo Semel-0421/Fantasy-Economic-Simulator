@@ -53,7 +53,8 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     {
         return Err(bad("config.csv: custody.full_yield_permille must be >= 1, custody.flight_permille 1..=1000 and custody.spread_relief_permille 0..=1000."));
     }
-    emergency(c, r)
+    emergency(c, r)?;
+    debasement(c, r)
 }
 
 fn emergency(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
@@ -68,6 +69,36 @@ fn emergency(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> 
         || !(0..=1000).contains(&k.bullion_sale_permille)
     {
         return Err(bad("config.csv: emergency.years must be 1..=100; emergency.chance_permille, emergency.cost_permille and emergency.bullion_sale_permille 0..=1000."));
+    }
+    Ok(())
+}
+
+fn debasement(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
+    let k = &mut c.debasement;
+    k.step_permille = r.int("coinage.debase_step_permille", k.step_permille)?;
+    k.min_fineness_permille = r.int("coinage.min_fineness_permille", k.min_fineness_permille)?;
+    k.deficit_years = r.int("coinage.debase_deficit_years", k.deficit_years)?;
+    k.emergency_debt_permille = r.long(
+        "coinage.debase_emergency_debt_permille",
+        k.emergency_debt_permille,
+    )?;
+    k.deep_deficit_permille = r.long("coinage.deep_deficit_permille", k.deep_deficit_permille)?;
+    k.remint_first_permille = r.long("coinage.remint_first_permille", k.remint_first_permille)?;
+    k.remint_share_permille = r.long("coinage.remint_share_permille", k.remint_share_permille)?;
+    let shares = [
+        k.emergency_debt_permille,
+        k.deep_deficit_permille,
+        k.remint_first_permille,
+        k.remint_share_permille,
+    ];
+    if shares.iter().any(|share| !(0..=1000).contains(share)) {
+        return Err(bad("config.csv: coinage.debase_emergency_debt_permille, coinage.deep_deficit_permille, coinage.remint_first_permille and coinage.remint_share_permille must be 0..=1000."));
+    }
+    if !(1..=1000).contains(&k.step_permille)
+        || !(1..=1000).contains(&k.min_fineness_permille)
+        || k.deficit_years < 1
+    {
+        return Err(bad("config.csv: coinage.debase_step_permille and coinage.min_fineness_permille must be 1..=1000 and coinage.debase_deficit_years >= 1."));
     }
     Ok(())
 }

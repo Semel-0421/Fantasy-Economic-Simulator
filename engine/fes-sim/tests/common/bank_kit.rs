@@ -6,7 +6,7 @@ use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::share_capital::{with_desk, Desk};
 use fes_sim::agents::{BankState, FacilityTable, GroupTable, PlayerState};
 use fes_sim::economy::coinage::{Coinage, CoinageRules};
-use fes_sim::economy::{CurrencyState, HouseholdCash};
+use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::Account;
 use fes_sim::world::{NodeBanks, NodeTable, WorldState};
 use fes_sim::Simulation;
@@ -37,7 +37,7 @@ pub fn issue(sim: &mut Simulation, coins: i64) {
     let c = continent(sim);
     let fineness = CoinageRules::of(&sim.context().services.database.config).fineness;
     let world = &mut sim.context_mut().world;
-    world.get_mut::<CurrencyState>().coin_supply[c] += coins;
+    super::credibility::add_supply(world, c, coins);
     world
         .get_mut::<Coinage>()
         .book(c as i32, NATION as i32, fineness, coins);

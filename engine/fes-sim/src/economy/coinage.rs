@@ -4,6 +4,7 @@
 //! `coinage_system::mint` applies a strike to the world.
 use super::coinage_split::{bullion_target, metal_for, split_room, start_bullion};
 use super::credibility::Credibility;
+use super::credibility_math::{coins_for_metal, metal_budget};
 use super::{read_i64s, write_i64s, CurrencyState};
 use crate::agents::PurseState;
 use crate::world::{Component, WorldState};
@@ -196,6 +197,14 @@ impl Coinage {
         part
     }
 
+    /// The worth at par of the nation's whole units, those on offer included.
+    pub fn metal_value(&self, nation: usize, par: [i64; 2]) -> i64 {
+        [SOLITH, ARGEN].iter().fold(0i64, |sum, &m| {
+            let units = self.bullion[m][nation].saturating_add(self.offered[m][nation]);
+            sum.saturating_add(units.saturating_mul(par[m]))
+        })
+    }
+
     pub fn bullion_value(&self, nation: usize, par: [i64; 2]) -> i64 {
         let value = |metal: usize| self.bullion[metal][nation].saturating_mul(par[metal]);
         value(SOLITH).saturating_add(value(ARGEN))
@@ -289,12 +298,13 @@ impl Coinage {
     }
 
     /// K2, K3, C1–C4 for one continent: steps its target and returns (nation, solith, argen) for
-    /// each of `nations` that strikes metal. A continent with no nation does not step (M5).
+    /// each of `nations`, given with the fineness it strikes at, that strikes metal: no more than
+    /// its share's coins hold (D2). A continent with no nation does not step (M5).
     pub fn plan_mint(
         &mut self,
         continent: usize,
         supply: i64,
-        nations: &[usize],
+        nations: &[(usize, i32)],
         rules: &CoinageRules,
     ) -> Vec<(usize, i64, i64)> {
         if nations.is_empty() {
@@ -306,29 +316,29 @@ impl Coinage {
         let room = (self.path_target[continent] - supply).max(0);
         let values: Vec<i64> = nations
             .iter()
-            .map(|&n| self.bullion_value(n, rules.par))
+            .map(|&(n, _)| self.bullion_value(n, rules.par))
             .collect();
         let shares = split_room(room, &values, &values);
         nations
             .iter()
             .zip(shares)
-            .map(|(&n, share)| {
+            .map(|(&(n, fineness), share)| {
                 let (solith, argen) = (self.bullion[SOLITH][n], self.bullion[ARGEN][n]);
-                let (s, a) = metal_for(share, solith, argen, rules.par[SOLITH], rules.par[ARGEN]);
+                let worth = metal_budget(share, fineness, rules.fineness);
+                let (s, a) = metal_for(worth, solith, argen, rules.par[SOLITH], rules.par[ARGEN]);
                 (n, s, a)
             })
             .filter(|&(_, s, a)| s + a > 0)
             .collect()
     }
 
-    /// Takes the metal and its cost from bullion, counts it struck and books the coins and the
-    /// gain (Y2); returns the coins.
+    /// Takes the metal and its cost from bullion, counts it struck and books the coins it backs at
+    /// `fineness` (D2) and the gain (Y2); returns the coins.
     pub fn strike(
         &mut self,
-        nation: usize,
+        (nation, fineness): (usize, i32),
         continent: usize,
-        solith: i64,
-        argen: i64,
+        (solith, argen): (i64, i64),
         rules: &CoinageRules,
     ) -> i64 {
         let mut cost = 0;
@@ -338,10 +348,11 @@ impl Coinage {
             self.struck[metal][nation] += units;
             self.struck_last_year[metal][nation] += units;
         }
-        let coins = solith * rules.par[SOLITH] + argen * rules.par[ARGEN];
+        let worth = solith * rules.par[SOLITH] + argen * rules.par[ARGEN];
+        let coins = coins_for_metal(worth, fineness, rules.fineness);
         self.minted_last_year[nation] += coins;
         self.mint_gain[nation] += coins - cost;
-        self.book(continent as i32, nation as i32, rules.fineness, coins);
+        self.book(continent as i32, nation as i32, fineness, coins);
         coins
     }
 

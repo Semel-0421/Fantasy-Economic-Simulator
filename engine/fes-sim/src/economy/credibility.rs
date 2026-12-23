@@ -391,6 +391,33 @@ impl Credibility {
     }
 }
 
+/// On load: D4, coin supply is the start supply, the standard coins minted and the extra pieces, and
+/// no nation strikes finer than the standard.
+pub(crate) fn validate_supply(ctx: &crate::SimContext) -> Result<(), crate::SimError> {
+    let Some(cred) = ctx.world.try_get::<Credibility>() else {
+        return Ok(());
+    };
+    let supply = &ctx.world.get::<CurrencyState>().coin_supply;
+    let made = |c: usize| {
+        i128::from(cred.start_supply[c])
+            + i128::from(cred.standard_minted[c])
+            + i128::from(cred.extra_pieces[c])
+    };
+    let standard = ctx
+        .services
+        .database
+        .config
+        .currency_standard_fineness_permille;
+    if (0..supply.len()).any(|c| made(c) != i128::from(supply[c]))
+        || cred.fineness.iter().any(|&f| f > standard)
+    {
+        return Err(crate::SimError::Invalid(
+            "The coin supply is not what the mints struck, or a coin is over the standard.".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// V3, V4, and the deficit count of V0: the step of the yearly order D0 after the emergency draw.
 /// Reads the year-end snapshot; the coin base rises only in a year that did not begin with a
 /// debasement, and the flag is cleared.

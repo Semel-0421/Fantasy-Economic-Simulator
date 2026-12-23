@@ -6,12 +6,28 @@ use fes_sim::Simulation;
 
 /// A war of `nation` with `weeks` bills to come; the next week begins with it.
 pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32) {
-    let cred = sim
-        .context_mut()
-        .world
-        .get_mut::<fes_sim::economy::credibility::Credibility>();
+    start_emergency_in(&mut sim.context_mut().world, nation, weeks);
+}
+
+pub fn start_emergency_in(world: &mut fes_sim::WorldState, nation: usize, weeks: i32) {
+    let cred = world.get_mut::<fes_sim::economy::credibility::Credibility>();
     cred.emergency_kind[nation] = 1;
     cred.emergency_weeks_left[nation] = weeks;
+}
+
+/// D4: supply == start supply + standard coins minted + extra pieces, per continent.
+pub fn assert_supply_accounts(sim: &Simulation, what: &str) {
+    let c = sim
+        .world()
+        .get::<fes_sim::economy::credibility::Credibility>();
+    let supply = &sim
+        .world()
+        .get::<fes_sim::economy::CurrencyState>()
+        .coin_supply;
+    for (i, &coins) in supply.iter().enumerate() {
+        let made = c.start_supply[i] + c.standard_minted[i] + c.extra_pieces[i];
+        assert_eq!(coins, made, "{what}: continent {i}");
+    }
 }
 
 /// Group `g` pays `coins` of its cash into `nation`'s custody as a claim, by a journal transfer.
@@ -176,4 +192,14 @@ pub fn interest_to_player(sim: &Simulation, nation: i32) -> i64 {
         })
         .map(|e| e.amount)
         .sum()
+}
+
+/// Coins a test puts into (or takes out of) `continent` past the mints, counted in its start supply
+/// so that D4 holds. The caller gives them a holder.
+pub fn add_supply(world: &mut fes_sim::WorldState, continent: usize, coins: i64) {
+    use fes_sim::economy::{credibility::Credibility, CurrencyState};
+    world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
+    if let Some(cred) = world.try_get_mut::<Credibility>() {
+        cred.start_supply[continent] += coins;
+    }
 }

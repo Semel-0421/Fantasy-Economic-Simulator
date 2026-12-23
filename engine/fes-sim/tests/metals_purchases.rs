@@ -828,7 +828,7 @@ fn cost_follows_metal_at_its_average() {
     let (mut c, rules) = component();
     c.add_fine(0, SOLITH, 10_000, 800, MetalSource::Bought);
     c.add_fine(0, SOLITH, 10_000, 900, MetalSource::Bought);
-    c.strike(0, 0, 5, 0, &rules);
+    c.strike((0, 1000), 0, (5, 0), &rules);
     assert_eq!(c.cost[SOLITH][0], 1700 - 425);
     assert_eq!(c.mint_gain[0], 75);
 }
@@ -839,7 +839,7 @@ fn cost_stays_with_a_fraction() {
     c.add_fine(0, SOLITH, 3 * 600, 3 * 48, MetalSource::Bought);
     assert_eq!((c.bullion[SOLITH][0], c.carry[SOLITH][0]), (1, 800));
     assert_eq!(c.cost[SOLITH][0], 144);
-    c.strike(0, 0, 1, 0, &rules);
+    c.strike((0, 1000), 0, (1, 0), &rules);
     assert_eq!((c.bullion[SOLITH][0], c.carry[SOLITH][0]), (0, 800));
     assert_eq!((c.cost[SOLITH][0], c.mint_gain[0]), (64, 20));
 }

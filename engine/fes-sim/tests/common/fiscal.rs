@@ -25,16 +25,23 @@ pub fn wallet(nation: usize) -> Account {
 
 /// The test's own account for `nation`.
 pub fn own_account(sim: &Simulation, nation: usize) -> Account {
-    Account::Player(sim.world().get::<PurseState>().continent_of(nation))
+    own_account_in(sim.world(), nation)
+}
+
+pub fn own_account_in(world: &fes_sim::WorldState, nation: usize) -> Account {
+    Account::Player(world.get::<PurseState>().continent_of(nation))
 }
 
 /// Moves `coins` from the households of `nation` to the test's own account.
 pub fn fund_own_account(sim: &mut Simulation, nation: usize, coins: i64) {
-    let own = own_account(sim, nation);
-    let nodes = sim.world().get::<PurseState>().nation_nodes[nation].clone();
+    fund_from_homes(&mut sim.context_mut().world, nation, coins);
+}
+
+pub fn fund_from_homes(world: &mut fes_sim::WorldState, nation: usize, coins: i64) {
+    let own = own_account_in(world, nation);
+    let nodes = world.get::<PurseState>().nation_nodes[nation].clone();
     let mut left = coins;
     for node in nodes {
-        let world = &mut sim.context_mut().world;
         let held = world.get::<HouseholdCash>().cash[node as usize].max(0);
         left -= transfer(
             world,

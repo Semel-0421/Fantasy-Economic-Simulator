@@ -157,18 +157,22 @@ pub fn carry_difference(a: &Simulation, b: &Simulation) -> Option<&'static str> 
     None
 }
 
-/// A buyer of the tests' own: takes up to `units` of the open lots of `cell` at the market's price
+/// A buyer of the tests' own: takes up to `units` of the lots of `seller` in `cell`, of every owner's
+/// open lots with none named, at the market's price
 /// and pays each owner by the ordinary settlement. Returns the units; the goods are used up.
 pub fn buy_open_lots(
     world: &mut crate::WorldState,
     cell: usize,
     buyer: crate::stats::Account,
+    seller: Option<crate::stats::Account>,
     units: i32,
 ) -> i64 {
     use crate::economy::MarketStore;
     let markets = world.get::<MarketStore>();
     let (good, price) = (markets.cell_good[cell], i64::from(markets.price[cell]));
-    let lots = markets.quote_open_where(cell, buyer, units, |_| true);
+    let lots = markets.quote_open_where(cell, buyer, units, |owner| {
+        seller.is_none_or(|s| s == owner)
+    });
     assert!(lots.is_empty() || world.get_mut::<MarketStore>().consume_owned(cell, &lots));
     let turn = world.get::<crate::SimClock>().turn;
     let mut taken = 0;

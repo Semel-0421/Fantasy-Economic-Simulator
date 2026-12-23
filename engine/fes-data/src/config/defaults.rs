@@ -579,6 +579,14 @@ fn credibility(c: &mut SimulationConfig) {
     e.years = 3;
     e.cost_permille = 300;
     e.bullion_sale_permille = 100;
+    let d = &mut c.debasement;
+    d.step_permille = 100;
+    d.min_fineness_permille = 400;
+    d.deficit_years = 2;
+    d.emergency_debt_permille = 500;
+    d.deep_deficit_permille = 500;
+    d.remint_first_permille = 500;
+    d.remint_share_permille = 200;
 }
 
 fn private_banks(c: &mut SimulationConfig) {

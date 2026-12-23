@@ -114,7 +114,7 @@ fn new_coins(sim: &mut Simulation, account: Account, coins: i64) {
         Account::Households(node) => world.get_mut::<HouseholdCash>().cash[node as usize] += coins,
         _ => unreachable!("new coins for a wallet or households"),
     }
-    world.get_mut::<CurrencyState>().coin_supply[continent as usize] += coins;
+    common::credibility::add_supply(world, continent as usize, coins);
 }
 
 /// Runs to week 51 with `prepare` (same in every run), then queues `debt` for nation 0, to be
@@ -512,6 +512,13 @@ fn credibility_config_out_of_range_is_refused() {
         "coinage.standard_min_share_permille,1001",
         "coinage.standard_margin_permille,-1",
         "coinage.standard_margin_permille,1001",
+        "coinage.debase_step_permille,0",
+        "coinage.debase_deficit_years,0",
+        "coinage.min_fineness_permille,0",
+        "coinage.remint_share_permille,1001",
+        "coinage.remint_first_permille,-1",
+        "coinage.debase_emergency_debt_permille,1001",
+        "coinage.deep_deficit_permille,-1",
         "emergency.chance_permille,1001",
         "emergency.years,0",
         "emergency.cost_permille,-1",
@@ -531,12 +538,14 @@ fn credibility_config_out_of_range_is_refused() {
 
 #[test]
 fn a_save_with_bad_credibility_is_refused() {
-    let spoil: [fn(&mut Credibility); 21] = [
+    let spoil: [fn(&mut Credibility); 23] = [
         |c| c.remint_gain[0] = -1,
         |c| c.recoin_metal[0] = -1,
         |c| c.start_supply[0] = -1,
         |c| c.standard_minted[0] = -1,
         |c| c.extra_pieces[0] = -1,
+        |c| c.extra_pieces[0] = 1,
+        |c| c.fineness[0] = 1100,
         |c| c.trust[0] = 0,
         |c| c.trust[0] = 1001,
         |c| c.quality[0] = 0,

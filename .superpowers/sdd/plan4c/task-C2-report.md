@@ -125,3 +125,28 @@ Departures and notes:
 - Test helpers that added coins to the supply past the mints broke D4 at load. They now use `common::credibility::add_supply`, which counts them in the start supply (`common/banks.rs`, `common/bank_kit.rs`, `private_banks_lending`, `private_banks_term`, `stock_market`, `systems_banks`, `systems_securities`, `credibility_state`).
 - `NationMinted`, `CurrencyMinted` and `minted_last_year` count standard coins only; a remint's extra pieces are in the two columns above.
 - Q3 stands as built: at a debased mint the whole gain goes to the purse.
+
+## Merged tree
+
+`origin/claude/plan4a-impl` at `476781b` (bond desk rounding) merged in as `4b86fb2`. One conflict, in `tests/stock_market.rs`, `funds_sell_short_while_heated_and_cover_after`: the rounding fix dropped the fund's extra coins, and its version is kept.
+
+| Command (from `engine/`), on the merged tree | Result |
+|---|---|
+| `cargo nextest run -p fes-sim --all-features --no-fail-fast -E '<package filter>'` | `1153 tests run: 1153 passed (5 slow), 1042 skipped` |
+| `cargo nextest run -p fes-data --all-features` | `74 tests run: 74 passed, 7 skipped` |
+| `cargo fmt --all --check`, `cargo clippy --workspace --all-features --all-targets -- -D warnings` | clean |
+
+The package filter:
+
+```text
+(binary_id(=fes-sim::integration) & test(/^(private_banks\w*|share_capital\w*|unpriced_inventory\w*|coinage\w*|metals\w*|credibility\w*|fiscal\w*|scenario_money|output_market|stock_market|household_reach|consignment_bills|policy_commands|systems_finance\w*|systems_merchants|merchant\w*|coin_conservation|serde_roundtrip|build|start_money|systems_banks|systems_credit|systems_securities|bank_commands|money_commands|player_commands|player_commands_b|preview_equals_applied|input_store|web_fixtures|agents_society|world_module|world_state|old_save|save_load_run|deferred_settlement|immediate_trade|purchase_cancel|trade_receipts|trade_board)::/)) | test(/identity_tests/) | test(/receipts::/) | (kind(lib) & test(/economy::|write_guard|credit|event_record|lots|pipeline|money_ledger/))
+```
+
+## Skipped and not checked
+
+- Web: the schemas and fixtures for the new events (`Debased`, the two emergency events), the new config keys and the `CrownPurse` lot owner. The client is refitted after M3.
+- `money_long.rs` and every 10- or 30-year run. So how often a nation debases unaided over 30 years, and whether seed 1 stays sound for 30 years, is not known.
+- The benches, and `coinage_report` on a pressed nation (Task 3, step 2-4).
+- Golden fixtures: not recorded. The new yearly steps change world hashes, so the recorded ones are expected to differ until M3.
+- The full default suite: waits for the lead's order. The package filter leaves out 1042 tests of `fes-sim`.
+- No independent review of the code has been made.

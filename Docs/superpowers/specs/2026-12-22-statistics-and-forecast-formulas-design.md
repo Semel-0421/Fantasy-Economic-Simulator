@@ -1,5 +1,7 @@
 # Statistics and forecast formulas after M2 · design
 
+Corrected 2026-12-24 by C1 to C18 of the statistics history plan.
+
 Status: **approved by the user, 2026-12-22**; the user checks the formulas again later, so a formula found wrong then is corrected without a new approval. Written on `claude/plan4a-impl` at 49ee4eed (banks, coinage, precious metals, unified stock market and aid joined). This document is the catalogue of formulas; building them is a later package. It replaces nothing that is approved: the statistics office design of 2026-12-08, the formula checks of 2026-12-12 and the user's workbook standard (annual statements, industry ledger, supply and use, Leontief, Laspeyres CPI with the year-2 basket, double deflation, bottleneck log, zero-residual SFC, Benchmark sheet) stay as they are, and their definitions and column names are reused here.
 
 Policy goal: the Friedman monetarist line. Money, velocity and prices are the centre of the macro tables, and expectations are adaptive.
@@ -22,7 +24,7 @@ Periods: week `t` (52 a year), quarter `q` (13 weeks), year `y`. Scopes are thos
 |---|---|
 | Money price index `I = money_total / baseline`; exchange rate `e = mean(I) / I_own`, the value of one own coin (it rises when the own price level falls) | `economy/currency.rs` `update_rates` |
 | Basket CPI, Laspeyres, first-quarter household basket and year-2 market basket, base 10000 | `stats/price_index.rs` |
-| Published inflation `π = I_y / I_{y-1} − 1` | `finance_system.rs` `publish` |
+| Published inflation `π = I_y / I_{y-1} − 1`, published at the new year with no lag (office tables lag 2 weeks) | `finance_system.rs` `publish` |
 | Sector cash and financial accounts, zero-residual SFC, bond reconciliation | `stats/cash_tables.rs`, `stats/bond_evidence.rs` |
 | Employment rate, population weighted | `stats/regional.rs` |
 | Share fundamental × continent premium; premium by momentum, net credit and reversion | `agents/asset_prices.rs`, `asset_markets.rs` |
@@ -33,10 +35,10 @@ Missing against the approved statistics office design: **GDP and velocity.** The
 
 ## 3. Series that exist
 
-- Journal flows by (payer sector, payee sector, kind), goods flows by (good, sector, sector): 4 quarters and 10 years, per scope.
-- Production accounts: quantity, local value and reference value for 18 classes (output, inputs, aid, haul, transport, home output, subsidies) by (node, industry, good-grade).
+- Journal flows by (payer sector, payee sector, kind), goods flows by (good category, sector, sector), holding value only and no quantity: 4 quarters and 10 years, per scope. H6 and H8 need quantity and value by good, which the quarter fold adds.
+- Production accounts: quantity, local value and value converted at the exchange rate to reference coins (not a constant-price value) for 18 classes (output, inputs, aid, haul, transport, home output, subsidies) by (posting region or a higher node, industry, good-grade). Region is the finest scope.
 - Price evidence: sums of end-of-week quotes and of settled demand per (outlet, good-grade), 4 quarters and 10 years; deliveries.
-- Regional totals: coins held and issued, population, employed person-quarters.
+- Regional totals: coins held, population, employed person-quarters, per scope; coins issued per continent and the world only.
 - Bond, deposit and loan registers (opening, issued, redeemed, written off, interest, closing), term deposits, fund units, custody, guarantees.
 - Company statements (balance, income, cash flow) for groups with shares, bonds or write-offs; build-cost vintages per facility; inventory at cost.
 - Finance records per nation, quarterly, 20 kept: total, cash, reserve, deposits, lent, term deposits, fund value, bank capital, price index; loan and lender rates.
@@ -48,17 +50,17 @@ Missing against the approved statistics office design: **GDP and velocity.** The
 
 | Id | Series | Kept | Why |
 |---|---|---|---|
-| H1 | Per market cell: exponential mean `m` and exponential variance `v` (around `m`) of the weekly log price change (two `Fx`), and the count of observed weeks, capped at 52 | running | Volatility and trend without a 52-week ring per cell |
+| H1 | Per market cell: exponential mean `m` and exponential variance `v` (around `m`) of the weekly log price change (two `Fx`), and the count of observed weeks, capped at 52. A cell is updated only on its level's price step, every 1, 2 or 4 weeks, and the step's change is scaled to weeks | running | Volatility and trend without a 52-week ring per cell |
 | H2 | Per listing: quarter-end share price; per continent: share index | 20 quarters | Returns, beta, P/E history |
-| H3 | Per bond issuer: quarter-end yield to maturity and spread | 20 quarters | Credit view, yield curve |
-| H4 | Per node: wage bill and employed person-quarters (already recorded) joined as a wage rate | 4 q + 10 y | Real wage, labour share |
-| H5 | Per (node, industry): capacity weeks, run weeks, and idle weeks by reason (missing input, no cash, no demand, no labour, guard `input_cost >= output_value`) | 4 q + 10 y | The workbook's bottleneck log; utilisation |
+| H3 | Per bond issuer: the quarter-end accrual rate (the config rate, plus the nation's spread for a state bond) and its spread over the lowest rate of the continent. It is not a market yield: there is no bond price | 20 quarters | Credit view, yield curve |
+| H4 | Per scope, region at the finest: wage bill (kinds `Wage`, `WeeklyWage`, `Upkeep`, `SurplusLevy`) and employed person-quarters, both already recorded, joined as a wage rate by a read function; no new state | 4 q + 10 y | Real wage, labour share |
+| H5 | Per (region, industry): capacity weeks, run weeks, and idle weeks by reason: missing input, unprofitable (an input is missing and the guard `input_cost >= output_value` withheld the bid), no cash, no demand (no room or a plan of zero), blocked (a block on the business or an empty mine). There is no labour reason: production has no labour input | 4 q + 10 y | The workbook's bottleneck log; utilisation |
 | H6 | Per (scope, good), quarterly: exponential means of log quantity sold and of log price, their covariance and the variance of log price (four `Fx`); plus the exponential mean and variance of weekly units sold (two more), which give F12's weekly demand `d` and its standard deviation `σ_d` | running | Demand elasticity, safety stock |
-| H8 | Per (scope, good): units sold by seller group in the period | 4 q + 10 y | Market shares |
+| H8 | Per (scope, good): units and value sold by seller group in the period, added to the quarter fold | 4 q + 10 y | Market shares |
 | H9 | Per scope: exponential means, covariance and variance of the yearly change of unemployment and of the activity gap | running | Okun coefficient |
-| H7 | Per scope: yearly input coefficient matrix by industry | 10 y | Leontief tables |
+| H7 | Per scope: yearly input coefficient matrix by industry, built by a read function from the yearly production accounts; no new state | 10 y | Leontief tables |
 
-In every exponential update of this document `λ` is the weight of the old value: `x̄_t = λ·x̄_{t−1} + (1 − λ)·x_t`. Memory of H1, H6 and H9 is fixed per cell and does not grow with time. H2, H3 are rings of 20. All are added to the statistics save section with a version step.
+In every exponential update of this document `λ` is the weight of the old value: `x̄_t = λ·x̄_{t−1} + (1 − λ)·x_t`. Memory of H1, H6 and H9 is fixed per cell and does not grow with time. H2, H3 are rings of 20. The new state (H4 and H7 add none) goes into the statistics save section, or into records that already live there, with a version step. The section is outside the world hash, so no hash moves; a save or step file of the version before is refused, so those committed fixtures are re-recorded at the M3 join.
 
 ## 5. Integer math helpers (new module `fes-core/src/fxmath.rs`)
 
@@ -80,12 +82,12 @@ Tests are mechanical: each helper against an `f64` reference on seeded random in
 Class D, except the figures section 8a hands to NPCs (S5, S11, S12, S13, S18 and the forecasts built on them), which are class G as published. `P` is the CPI of the scope (year-2 basket) unless a formula names the GDP deflator; `ref` is the reference price.
 
 ### Output and income
-- **S1 GDP by production.** `GVA_j = output_j − intermediate_j` per industry from the production accounts (facilities and transport, as in the workbook); `GDP_prod = Σ_j GVA_j + taxes on products − subsidies`.
-- **S2 Real GDP by double deflation.** `GVA_j^real = output_j^ref − intermediate_j^ref`; real GDP adds taxes on products less subsidies at the rates of the reference year. **GDP deflator** `= GDP_nominal / GDP_real`, both with the same coverage.
-- **S3 GDP by expenditure.** `C + G + I + ΔInv + X − M`: household purchases, state purchases and public wages, construction and facility founding, change of stocks at cost, goods leaving and entering the scope (freight and deliveries).
-- **S4 GDP by income.** `wages + dividends + retained earnings + distribution discount + net taxes` (the workbook's identity; the residual is shown and must be 0 at world scope).
-- **S5 Money and velocity.** `M0` = coin supply; `M1` = coins held outside banks + demand deposits (under full reserve `M1 = M0 − coins that banks hold for themselves`); `M2 = M1` + term deposits + fund units at value. `V = GDP_nominal / mean(M1)`; Cambridge `k = 1 / V`. **Quantity check** `Δln M + Δln V = Δln P + Δln Y` with `M = mean(M1)`, `P` the GDP deflator and `Y` real GDP; then the residual is rounding only. The same line with the CPI in place of the deflator is shown beside it, and its residual is the gap between the two price measures.
-- **S6 Real balances and real interest.** `m = M1 / P`; Fisher: `1 + r = (1 + i) / (1 + π)`, with `i` the loan rate and also the bond yield.
+- **S1 GDP by production.** `GVA_j = output_j − intermediate_j` per industry from the production accounts (facilities and transport, as in the workbook); `GDP_prod = Σ_j GVA_j`, output minus intermediate at market prices as posted: the luxury tax is inside output and the product subsidy is not, and taxes and subsidies are memo lines. Consigned goods are not added: `ConsignedOutput` repeats units already in facility output and serves as a comparator only. Trade, commission, storage and insurance have no output row, so their value added is absent, and freight a merchant pays is transport output with no user row: GDP is too low by the trade margin and too high by that freight (accepted for now, lead 2026-12-22).
+- **S2 Real GDP by double deflation.** `GVA_j^real = output_j^ref − intermediate_j^ref`, where a `ref` value is quantity × the reference price of the good (not the converted value of the production accounts); taxes and subsidies are not added. **GDP deflator** `= GDP_nominal / GDP_real`, both with the same coverage.
+- **S3 GDP by expenditure.** `C + G + I + ΔInv + X − M`: household purchases, state purchases and public wages, construction and facility founding, change of stocks at cost, goods leaving and entering the scope (freight and deliveries). Not built from the goods lanes, which hold value by category only: no final-use quantity, no cost of goods sold, no stock by nation or region, no split of the home surplus between eaten and spoiled. It is a later package of its own, with those records **[User 12-23]**.
+- **S4 GDP by income.** `wages + dividends + retained profit and distribution margin`. Wages and dividends are recorded; retained profit is not (a filed statement has no profit line), so the last is one closing line, the residual, where DEC-142 and the user's workbook have two. It is reported, and neither bounded nor tested as an identity.
+- **S5 Money and velocity.** `M0` = coin supply, counted by currency, for continents and the world only (nations and regions have none; M1, M2 and velocity are still published there). `M1` = coins held outside banks + demand deposits, counted at the seat of the account, at face; `M2 = M1` + term deposits + fund units at value. On a continent and the world `M0 − M1 = bank_own + overdrawn` (the banks' own coins, and the negative balances, which are no money). The means come from a new weekly record of the money aggregates per scope, since the finance records are quarter-end points that add demand, term and fund coins together. `V = GDP_nominal / mean(M1)`; Cambridge `k = 1 / V`. **Quantity check** `Δln M + Δln V = Δln P + Δln Y` with `M = mean(M1)`, `P` the GDP deflator and `Y` real GDP; then the residual is rounding only. The same line with the CPI in place of the deflator is shown beside it, and its residual is the gap between the two price measures.
+- **S6 Real balances and real interest.** `m = M1 / P`; Fisher: `1 + r = (1 + i) / (1 + π)`, with `i` the loan rate and also the bond accrual rate (H3).
 
 ### Prices
 - **S7 Index family.** Laspeyres (kept, the official one), Paasche `Σp₁q₁ / Σp₀q₁`, Fisher `√(L·P)`, and the Jevons geometric mean inside one good across outlets. Published inflation stays on the money index; the basket indices are shown beside it with the gap `I_money − CPI`.
@@ -154,14 +156,14 @@ Each forecast below is published (information use). Its **decision use**, where 
 | Facilities, investors | S13, S11, S12 | A new facility or a change of use prefers the industry whose published idle reason is "no demand" least and whose margin is highest; input shortage named by the bottleneck log raises the bid for that input |
 | Households | F5, F4 | Planned spending follows permanent income; expected inflation from the published outlook moves the split between coin and goods (with F6, the base of hoarding in 4c) |
 | Bond and bill buyers, banks | F7, F8, section 13 | Yield asked = base rate + the option spread of section 13 (which already holds the expected loss; where no option figure exists, base rate + F7's expected loss instead); discount and advance on a secured bill from the volatility of the pledged good |
-| Share buyers | S18, F9 | The fundamental stays the engine's; the published earnings yield against the bond yield moves the money put into shares (it adds to the premium rule, it does not replace it) |
+| Share buyers | S18, F9 | The fundamental stays the engine's; the published earnings yield against the bond rate (H3) moves the money put into shares (it adds to the premium rule, it does not replace it) |
 | The state, the mint | S5, F4 | Unchanged: the fixed `k` rule needs no forecast. The figures are published so the player can check the rule is kept |
 
 Order of building: merchants, then dealers and facilities, then finance, then households (the widest effect, last).
 
 ## 9. Checks (mechanical only)
 
-- Identities: GDP three ways agree at world scope (residual 0); the quantity check residual is within rounding; SFC residual 0 (kept); Fisher index lies between Laspeyres and Paasche; shares of idle reasons sum to 1000 permille; `HHI ≤ 1000000`.
+- Identities: GDP by production and by income agree at world scope (income closes with the residual line of S4, so this proves only that the postings add up; expenditure joins with its own package); the quantity check residual is within rounding; SFC residual 0 (kept); Fisher index lies between Laspeyres and Paasche; shares of idle reasons sum to 1000 permille; `HHI ≤ 1000000`.
 - Helpers: section 5 bounds.
 - Determinism: every class G value is equal after save and load and across two runs with one seed. No class D value appears in a save.
 - No recorded number is pinned.

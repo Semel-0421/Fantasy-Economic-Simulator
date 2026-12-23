@@ -16,7 +16,7 @@
 
 ## 설계에서 찾은 결함 (리드에게)
 
-모델 스크립트와 본문을 규칙별로 비교했습니다(부록). 설계는 바꾸지 않았습니다. Task는 **쓴 해석**대로 만듭니다. 리드가 2026-12-23에 해석을 확인했습니다. **F15만 열려 있으며 사용자의 답을 기다립니다.**
+모델 스크립트와 본문을 규칙별로 비교했습니다(부록). Task는 **쓴 해석**대로 만듭니다. 리드가 2026-12-23에 해석을 확인했습니다. F15는 사용자가 정했고, 설계에는 수정 사항으로 들어 있습니다(설계 16절).
 
 | # | 위치 | 결함 | 쓴 해석 |
 |---|---|---|---|
@@ -34,10 +34,10 @@
 | F12 | 10절 옛 저장 | 진행 중인 두 빌드가 합쳐지면 통계 섹션 22~24와 `agents.bonds` 1이 거부되므로, 이 패키지 이전의 저장은 어느 것도 통째로 불러오지 못합니다. | 이관은 없습니다(리드, 2026-12-23). 설계 10절 끝과 다릅니다. 더 오래된 계약 섹션은 버전 오류로 거부합니다. |
 | F13 | 6.1 | 스크립트에서는 6.1의 단계가 대출도 갚고 대출의 나이도 `bankrupt_weeks` 에 들어갑니다. | 본문: 대출과 어음은 자기 상환과 한도를 유지합니다. |
 | F14 | 6.6 | 스크립트는 휴면 줄을 회사가 고용하지 못하게 합니다. 본문은 허용합니다. | 본문. |
-| F15 | 5.8의 3단계 | "그래도 남는 것은 받는 집단이 값을 치르거나 퇴직 처리한다"는 떠나는 줄이 쥔 것보다 많이 빚지면 닫히지 않습니다. 예(스크립트): S가 100씩인 동업자 둘, 회사 0주화, 아직 벌지 않은 예치금 80을 이미 씀: E −80, C −40, 떠나는 줄은 가진 것이 없고, 예치금은 넘겨받을 수 있는 빚이 아닙니다. 아직 매기지 않은 세금도 같은 모양입니다. | 값을 매기고 퇴직 과세 대상이 되는 것은 넘겨준 뒤 줄이 쥔 것까지, 곧 `min(초과분, h)` 이고 h ≤ 0이면 없습니다. 나머지는 남는 동업자가 E로 집니다. **사용자의 답을 기다림:** 다른 답은 떠나는 줄이 회사에 자기 빚으로 지는 것입니다. |
+| F15 | 5.8의 3단계 | "그래도 남는 것은 받는 집단이 값을 치르거나 퇴직 처리한다"는 떠나는 줄이 쥔 것보다 많이 빚지면 닫히지 않습니다. 예(스크립트): S가 100씩인 동업자 둘, 회사 0주화, 아직 벌지 않은 예치금 80을 이미 씀: E −80, C −40, 떠나는 줄은 가진 것이 없고, 예치금은 넘겨받을 수 있는 빚이 아닙니다. 아직 매기지 않은 세금도 같은 모양입니다. | **[사용자 12-23]** 값을 매기고 퇴직 처리하는 것은 넘겨준 뒤 줄이 쥔 것까지, 곧 `min(초과분, h)` 이고 h ≤ 0이면 없습니다. 나머지는 떠나는 줄이 회사에 지는 자기 빚입니다(설계 16절). 남는 동업자는 퇴사 때 아무것도 지지 않습니다. |
 | F16 | 5.8 폐업, V50 | V50은 돌아가는 줄의 이전 가격을 분사 청구권과 상계합니다. 마지막 동업자에게는 초과분이 없으므로 가격도 없고 상계할 것도 없습니다. 설계는 청구권의 나머지를 탕감한다고만 합니다(V11). | 회사가 순위 ①~④ 다음에 자기 주화로 청구권을 갚고 나머지는 탕감합니다. 상계는 없습니다. |
 
-F3, F6, F7, F13, F14는 스크립트만 벗어난 곳입니다. 본문이 분명하므로 본문을 따릅니다. F1, F2, F4, F5, F8, F15, F16은 해석에 따라 돈을 받는 사람이 달라지며, F15를 뺀 모두를 리드가 확인했습니다. 승인된 값을 바꾸는 것은 없습니다.
+F3, F6, F7, F13, F14는 스크립트만 벗어난 곳입니다. 본문이 분명하므로 본문을 따릅니다. F1, F2, F4, F5, F8, F16은 해석에 따라 돈을 받는 사람이 달라지며 리드가 확인했습니다. F15는 사용자가 정했습니다. 승인된 값을 바꾸는 것은 없습니다.
 
 ## Global Constraints
 
@@ -118,6 +118,7 @@ F3, F6, F7, F13, F14는 스크립트만 벗어난 곳입니다. 본문이 분명
 |---|---|
 | 운영 계정이 없는 소속 상인 | `move_coins` 와 `fund_group_cash_from` 은 지금처럼 다룹니다. 그런 줄은 단위 테스트에만 있습니다. Task 17은 시뮬레이션의 모든 소속 상인에게 계정이 있음을 단언합니다. 그래서 직접 고용과 옛 테스트 장치는 바뀌지 않습니다. |
 | 자본 빚을 두는 곳 | `debts` 가 아니라 자기 목록 `PartnershipBook.capital_debts`. 모든 것보다 후순위이고, `debts` 를 읽는 모든 곳이 빼야 하며, 필드 셋이 더 필요하기 때문입니다. |
+| 떠나는 줄이 쥔 것보다 많이 빚진 것(F15) | **[사용자 12-23]** 채무자 `Account::Merchant(row)`, 채권자 `Account::Group(company)` 인 `CapitalDebt`. `made` 와 `taken_over` 는 퇴사한 턴이고 통화는 회사의 것입니다. 새 종류는 만들지 않습니다. 이 기록은 어떤 채무자와 채권자도 담고, `PartnershipBook::valid` 는 새 코드라 이 짝을 받아들이며(넘겨받은 자본 빚은 이미 채무자가 상인), 순위 ⑧, `taken_over` 부터의 나이, 수금, D, 탕감이 그대로 적용됩니다. 회사에 갚을 때는 `InternalFunding`(들어오는 자본, 소득 아님), 재단이 갚을 때는 `EstateRecovery` 입니다. `holds_receivables`(`succession.rs:750`)는 이 장부를 읽지 않으므로 청구가 폐업을 막지 않습니다. |
 | 줄 자신의 빚 | 채무자가 `Account::Merchant(row)` 인 `debts`, 그리고 줄이 화주인 운송의 통행세. 뒤의 것은 배차와 함께 `carriage_progress[id].toll_arrears` 에 남습니다(`merchants/job_freight/payments.rs:262-284`). 반복자 하나, `own_debts` 가 둘을 모두 읽고, 나이, 수금, D, 탕감이 이것을 씁니다. 줄이 자기 계정이면 `run_payroll`, `collect_arrears`, `collect_operating_arrears` 는 그런 빚을 건너뛰고 6.1의 단계가 처리합니다. 고용된 줄의 퇴직 과세는 `collect_arrears` 에 남습니다. |
 | 채무자 둘로 나뉘는 빚 | 채권자, 통화, 종류, 주, 줄이 같은 기록 둘. 합은 그대로입니다. 나뉜 기록은 원래 기록 바로 뒤에 넣습니다. |
 | 넘겨받은 고객 청구 | 남은 금액이 `custody.claims` 를 떠나(`CustodyClaim` 의 새 필드 `passed`) 줄을 채무자로 하는 `Shipper` 또는 `Consignor` 로 `debts` 에 들어갑니다. `CustodyLedger::valid` 가 받아들입니다. |
@@ -263,7 +264,7 @@ struct RowAssets { coins: i64, lots: i64, lots_at_cost: i64, set_aside: i64, veh
 struct RowFigures<'a> { account: &'a WorkingAccount, assets: &'a RowAssets }
 impl RowFigures<'_> { fn debts(&self) -> i64; /*D*/ fn left(&self) -> i64; /*N*/ fn own_left(&self) -> i64; /*K**/
     fn profit(&self) -> i64; /*P*/ fn loss(&self) -> i64; /*L*/ fn holding(&self) -> i64; /*h*/ }
-struct CompanyFigures { coins: i64, lots: i64, set_aside: i64, rows: i64 /* Σ(h − K*) converted */, debts: i64,
+struct CompanyFigures { coins: i64, lots: i64, set_aside: i64, claims: i64 /* what former partners owe it, F15 */, rows: i64 /* Σ(h − K*) converted */, debts: i64,
     capital_debts: i64, spin_off: i64, deposits: i64, tax_due: i64 }
 impl CompanyFigures { fn equity(&self) -> i64; fn gain(&self, stakes: &[&Stake]) -> i64; fn parts(&self, stakes: &[&Stake]) -> Vec<i64>; }
 
@@ -834,17 +835,19 @@ struct Leaving { excess: i64 /* h above C + K* that nothing covered */, holding:
 fn settle_leaving(ctx: &mut SimContext, company: i32, row: i32) -> Leaving;   // steps 1 to 4, then leave_book
 fn take_over_debts(ctx: &mut SimContext, company: i32, row: i32, amount: i64) -> i64; // V44 order, oldest first, then capital debts
 fn owe_capital(ctx: &mut SimContext, company: i32, row: i32, amount: i64);
+fn owe_shortfall(ctx: &mut SimContext, company: i32, row: i32, amount: i64);  // F15: debtor the row, creditor the company
 // economy/markets/lots/succession.rs, beside transfer_company_stock; keeps the owner index and refreshes foreign sales in an opening
 fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/, u64 /*sequence*/, i32 /*units*/)]);
 ```
 
-- `release` 는 `pay_exit_consideration` 앞에서 `settle_leaving` 을 부릅니다. 받는 집단은 `sold = min(excess, holding)` 의 값만 냅니다. 가격 = 시장 가치 × sold ÷ holding, 장부가 = 장부 가치 × sold ÷ holding. 둘 다 넘겨준 뒤의 줄을 기준으로 하고 내림합니다. `sold` ≤ 0이면 없습니다(F15).
+- `release` 는 `pay_exit_consideration` 앞에서 `settle_leaving` 을 부릅니다. 받는 집단은 `sold = min(excess, holding)` 의 값만 냅니다. 가격 = 시장 가치 × sold ÷ holding, 장부가 = 장부 가치 × sold ÷ holding. 둘 다 넘겨준 뒤의 줄을 기준으로 하고 내림합니다. `sold` ≤ 0이면 없습니다. 남는 것, `short = excess − max(0, sold)` 는 `settle_leaving` 안에서 `owe_shortfall` 이 적습니다(F15, [사용자 12-23]). 동업자에게만 생깁니다. 지분이 없으면 `C + K*` 가 0 아래로 가지 않습니다.
 - 계정이 있는 줄의 강제가 아닌 퇴사는 받는 집단이 정해져 있어도 언제나 체크포인트를 엽니다(`lifecycle.rs:885` 의 `guard`). 받는 집단이 낼 수 없으면 되돌립니다. 그러지 않으면 줄은 소속으로 남는데 주화와 빚은 옮겨진 채가 됩니다.
 - `C + K* > h`: `payable` 에서 `PartnerDistribution` 으로 지급하고 나머지는 `owe_capital`.
 - `C + K* < h`: 주화, 다음은 담보로 잡히지 않은 재고를 낮은 값으로 단위를 내림해(F8) 아래의 `LotBook::move_titled` 로(은행 대출이 열려 있으면 없음), 다음은 회사가 줄에 진 자본 빚과 상계, 다음은 동업자이면 `take_over_debts`.
 - `move_titled`: 통째로 옮기는 재고는 순번을 유지합니다. 나눈 재고에서 옮긴 단위는 칸의 끝에 새 순번의 재고가 되고, 원가는 원가 × 단위 ÷ 재고 단위를 내림하며, 나머지 원가는 남습니다. 담보로 잡힌 단위는 옮기지 않습니다.
 - 넘겨받은 빚은 채권자, 통화, 주, `row` 를 유지합니다. 남는 줄의 꼬리표가 붙은 빚이면 `tagged_debt_ended` 가 그 줄의 A를 올립니다. 자본 빚은 `taken_over = Some(turn)` 을 받습니다.
-- E에서 `pending_assessment` 를 뺍니다.
+- E에서 `pending_assessment` 를 뺍니다. 그래서 아직 매기지 않은 세금 중 떠나는 줄의 몫도 `short` 에 들어갑니다.
+- `CompanyFigures.claims` 는 채권자가 회사인 열린 자본 빚이고 `equity` 가 더합니다. 갚으면 청구가 주화로 바뀌고 E는 그대로입니다. 줄이 파산해 탕감하면 E에서 한 번 빠지고 적자는 S0으로 나눕니다. 청구는 주화가 아니므로 자유 주화도, 지급 가능 주화도, 청구할 주화도 아닙니다.
 
 - [ ] **Step 1: 실패하는 테스트:**
 
@@ -862,7 +865,10 @@ fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/,
 #[test] fn a_leaver_bears_tax_not_yet_assessed() { /* tax 20, two equal stakes */ assert_eq!(paid(r1), without_tax - 10); }
 #[test] fn a_split_debt_keeps_its_sum_week_and_row() { assert_eq!((sum, weeks, rows), before); }
 #[test] fn a_severance_is_owed_on_the_excess_only() { assert_eq!(severance_book, book * excess / holding); }
-#[test] fn a_leaver_that_holds_nothing_sells_nothing() { /* waits for F15: S 100 each, company 0, deposit 80 spent */ assert_eq!((price, severance, debts_of(r1).len()), (0, 0, 0)); assert_eq!(equity, -80); }
+#[test] fn example_17_a_leaver_owes_its_deficit() { /* S 100 each, company 0, spent 80: once a deposit, once tax not yet assessed */ for spent in [Deposit, TaxDue] { assert_eq!((equity, worth(r2)), (-80, -40)); leave(r1); assert_eq!((price, severance, debts_of(r1)), (0, 0, vec![(Capital, 40, Account::Group(company))])); assert_eq!((equity, worth(r2)), (-40, -40)); } }
+#[test] fn example_17_the_leaver_earns_and_pays() { earn(r1, 40); collect_own_debts(); assert_eq!((coins(r1), debts_of(r1).len(), coins(company), equity), (0, 0, 40, -40)); }
+#[test] fn example_17_the_leaver_goes_bankrupt() { assert_eq!(oldest_age(r1), 0); after(5); assert_eq!(list_bankrupts(), [(r1, OwnDebt)]); settle(); assert_eq!((written_off(Account::Group(company)), equity, worth(r2)), (40, -80, -80)); }
+#[test] fn a_leaver_sells_what_it_holds_and_owes_the_rest() { /* as example 17, r1 with a vehicle of 100: E 20, G -180, C 10 */ assert_eq!((sold, short), (90, 0)); /* deposit 280: C -90 */ assert_eq!((sold, short), (100, 90)); }
 #[test] fn a_leaver_pays_with_part_of_a_lot() { /* owes 25, lot 10 units at 10 */ assert_eq!((units_given, taken), (2, 5)); }
 #[test] fn own_capital_in_lots_stays_with_the_leaver() { /* A 0, K 70, all in lots; C 0 */ assert_eq!((lots(r1), paid, taken), (70, 0, 0)); }
 #[test] fn a_declined_release_changes_nothing() { /* unforced, named receiver without coins, book below 0 */ assert_eq!(world_bytes, before); }
@@ -870,7 +876,6 @@ fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/,
 ```
 
 - [ ] **Step 2:** 실행: `cargo nextest run -p fes-sim --all-features -E 'test(leav)'`. 기대: FAIL. **Step 3:** 구현. **Step 4:** 실행: `-E 'test(leav) | test(lifecycle) | test(severance) | test(custody)'`. 표대로 고칩니다. 기대: PASS.
-  `a_leaver_that_holds_nothing_sells_nothing` 은 **F15를 기다립니다**. 사용자가 답하기 전에는 이 테스트와 그 규칙을 만들지 않습니다.
 - [ ] **Step 5:** 커밋: `merchant exits 14: a member leaves with its part`.
 
 ---
@@ -899,6 +904,7 @@ fn retained_company_of(world: &WorldState, row: i32) -> Option<i32>;
 - `before_successor` 로 표시된 자본 빚은 폐업 때 잰 `property_above_debts` 까지만 넘어가고, 나머지는 옛 동업자의 손실로 탕감합니다.
 - `retain_estate`: 소속 상인이 먼저 빚진 것을 주화와 재고로 회사에 냅니다. 빚은 넘어가지 않습니다. `eligible_hire` 는 `retained_company_of` 가 있는 줄을 거절합니다.
 - 그사이 파산한 상속 줄은 자기 재단에 따로 된 묶음을 받습니다.
+- `pass_company` 는 옛 동업자가 회사에 진 것(F15)도 넘깁니다. 열린 빚과 재단에서 이미 탕감한 청구 모두 채권자가 상속 줄이나 그 재단으로 바뀝니다. 채무자가 상속 줄 자신이면 그 빚은 끝납니다. `property_above_debts` 는 E처럼 열린 청구를 액면으로 셉니다.
 
 - [ ] **Step 1: 실패하는 테스트:**
 
@@ -914,6 +920,7 @@ fn retained_company_of(world: &WorldState, row: i32) -> Option<i32>;
 #[test] fn the_longest_serving_member_succeeds() { /* rows 3 since 10, 5 since 4, 7 since 4 */ assert_eq!(partners, [5]); assert_eq!(stake(5), 0); }
 #[test] fn a_capital_debt_taken_over_counts_from_the_takeover() { assert_eq!(oldest_age(row), 0); after(5); assert_eq!(list_bankrupts(), [(row, OwnDebt)]); }
 #[test] fn a_row_of_a_retained_company_is_not_hired() { assert!(!eligible_hire(row)); close(); assert!(eligible_hire(row)); }
+#[test] fn a_claim_on_a_former_partner_passes_at_the_closure() { /* r1 owes 40, r2 leaves as the last */ assert_eq!(kind(company), KIND_CLOSED_COMPANY); assert_eq!(creditor_of(debt), Account::Merchant(r2)); /* r2 bankrupt while retained: its estate */ assert_eq!(creditor_of(debt), Account::Group(estate)); }
 #[test] fn a_retained_company_survives_a_load() { assert_eq!(close_after_load(), close_straight()); }
 ```
 
@@ -961,9 +968,9 @@ struct ExitSnapshot { dormant: i32, estates: i32, estate_lots: i32, stakes: i64,
 fn exit_snapshot(world: &WorldState) -> ExitSnapshot;
 ```
 
-**성질** (모델 스크립트의 `check_all` 과 `Sequence` 안의 검사를 옮긴 것, `2026-12-23-merchant-exits-model.py:888-918`). 테스트는 시드가 고정된 무작위 단계로 `Firm` 을 움직입니다: 벌기, 잃기, 채우기, 임금, 청구, 차량 주문과 배달, 주, 개장, 고용, 퇴사, 표시, 파산, 고객의 지급, 재단 판매. 단계마다 `check(&firm)`:
+**성질** (모델 스크립트의 `check_all` 과 `Sequence` 안의 검사를 옮긴 것, `2026-12-23-merchant-exits-model.py:932-962`). 테스트는 시드가 고정된 무작위 단계로 `Firm` 을 움직입니다: 벌기, 잃기, 채우기, 임금, 청구, 차량 주문과 배달, 주, 개장, 고용, 퇴사, 표시, 파산, 고객의 지급, 재단 판매. 단계마다 `check(&firm)`:
 
-1. 통화별 주화 보존. 2. 잔액과 저장 수치는 0 아래로 가지 않음. 3. 소속 상인이 있는 회사에는 동업자가 있음. 4. Σ C = E. 5. 0 ≤ K* ≤ K. 6. 청구를 낸 사람은 적자의 더 큰 몫을 지지 않음. 7. 모든 빚은 종류별로 한 번 갚거나, 열려 있거나, 탕감됨. 그리고 사건 그 자리에서: 8. 청구는 P도 G도 바꾸지 않음. 9. 청구 뒤에 못 갚은 빚이 있으면 청구할 주화가 없음. 10. 이익이 난 정산 뒤 `coins + F = A + K + D`. 11. 배당은 E를 ΣS 아래로 내리지 않음. 12. 예치금은 지급되지 않음. 13. 떠나는 줄은 `C + K*` 를 한 번 받음. 14. 퇴사로 남는 사람이 반올림, 수수료, 퇴직 처리를 넘어 잃지 않음. 15. 탕감 전의 파산자에게는 주화가 남지 않고, 그 뒤에는 빚이 남지 않음. 스크립트의 다른 검사는 이것들의 일부입니다. 빌더는 "스크립트 검사 → 번호" 표를 보고서에 쓰고, 빠진 것이 있으면 번호를 더합니다.
+1. 통화별 주화 보존. 2. 잔액과 저장 수치는 0 아래로 가지 않음. 3. 소속 상인이 있는 회사에는 동업자가 있음. 4. Σ C = E. 5. 0 ≤ K* ≤ K. 6. 청구를 낸 사람은 적자의 더 큰 몫을 지지 않음. 7. 모든 빚은 종류별로 한 번 갚거나, 열려 있거나, 탕감됨. 그리고 사건 그 자리에서: 8. 청구는 P도 G도 바꾸지 않음. 9. 청구 뒤에 못 갚은 빚이 있으면 청구할 주화가 없음. 10. 이익이 난 정산 뒤 `coins + F = A + K + D`. 11. 배당은 E를 ΣS 아래로 내리지 않음. 12. 예치금은 지급되지 않음. 13. 떠나는 줄은 `C + K*` 를 한 번 받음. 14. 퇴사로 남는 사람이 반올림, 수수료, 퇴직 처리를 넘어 잃지 않음. 15. 탕감 전의 파산자에게는 주화가 남지 않고, 그 뒤에는 빚이 남지 않음. 16. 떠난다고 적자를 떨칠 수 없음: 퇴사 뒤의 E는 퇴사 전의 E에서 떠난 줄의 C와 퇴직 처리를 뺀 것이고, 그 줄이 회사에 진 빚은 탕감할 때만, 한 번 E를 낮춤. 스크립트의 다른 검사는 이것들의 일부입니다. 빌더는 "스크립트 검사 → 번호" 표를 보고서에 쓰고, 빠진 것이 있으면 번호를 더합니다.
 
 - [ ] **Step 1: 실패하는 테스트:**
 
@@ -1056,35 +1063,36 @@ fn exit_snapshot(world: &WorldState) -> ExitSnapshot;
 
 ## 리드에게 묻는 것
 
-F15, 사용자에게: 떠나는 줄이 쥔 것보다 많이 빚진 금액을 누가 집니까? 계획은 남는 동업자가 (E로) 지는 것으로 썼습니다. 다른 답은 떠나는 줄이 회사에 자기 빚으로 지는 것이며, Task 14의 `settle_leaving` 과 테스트 하나가 바뀝니다. 나머지는 모두 답을 받았습니다(리드, 2026-12-23).
+없습니다. F1~F14와 F16은 리드가, F15는 사용자가 답했습니다(2026-12-23).
 
 ---
 
 ## 부록: 모델 스크립트와 설계의 비교 (0단계)
 
-`2026-12-23-merchant-exits-model.py` 를 돌렸습니다. 예제 18개를 다시 계산했고, 9절의 상태 20개, 무작위 순서 6000개를 통과했으며, 규칙 하나를 뺀 실행 9개는 모두 마땅히 실패했습니다. 줄 번호는 스크립트의 것입니다.
+`2026-12-23-merchant-exits-model.py` 를 돌렸습니다. 예제 19개를 다시 계산했고, 9절의 상태 20개, 무작위 순서 6000개를 통과했으며, 규칙 하나를 뺀 실행 10개는 모두 마땅히 실패했습니다. 줄 번호는 스크립트의 것입니다.
 
 | 설계 | 규칙 | 스크립트 |
 |---|---|---|
-| 5.3 | 분배, D, N, K*, P, L, h | `split` 32; `Row.D` 164; `Row.cover` 169; `Row.own_left` 173; `Row.profit` 177; `Row.loss` 181; `Row.holding` 185 |
-| 5.3 | X | `Row.receive_own` 188 |
-| 5.3 | E; G; C | `Company.equity` 230; `gain` 236; `parts` 239 |
-| 5.3 | 차량, 가입 | `Sequence.vehicle` 730; `enter` 836, `hire` 847 |
+| 5.3 | 분배, D, N, K*, P, L, h | `split` 32; `Row.D` 165; `Row.cover` 170; `Row.own_left` 174; `Row.profit` 178; `Row.loss` 182; `Row.holding` 186 |
+| 5.3 | X | `Row.receive_own` 189 |
+| 5.3 | E; G; C | `Company.equity` 236; `gain` 242; `parts` 245 |
+| 5.3 | 차량, 가입 | `Sequence.vehicle` 774; `enter` 880, `hire` 891 |
 | 5.3 | W, 통화, 재고의 낮은 값, 매길 세금 | 상수이거나 주어진 수 하나. 계산하지 않음 |
-| 5.4 | 지출, 반환, 청구, 순위 | `outlay` 268; `return_capital` 275; `call` 281; `pay_ranked` 130 |
-| 5.5 | 자유, 지급 가능, 채우기 | `free` 248; `payable` 252; `top_up` 318 |
-| 5.6 | 줄, 다음 회사 | `settle` 338; `pay_unshared` 365 |
-| 5.7 | 분배 가능, 자본 빚, 이익 | `left_after` 257; `pay_capital_debts` 377; `distribute` 386; 그 뒤의 검사 405 |
-| 5.8 | 표시 | `Sequence.week` 782 (손실만); 정체, 놀기, 신용은 `Life` 933 |
-| 5.8 | 퇴사, 재고, 인수, 계정 닫기 | `leave` 414; `hand_over` 477; `take_over` 488, `uncounted` 508, `brings` 515; `close_books` 519 |
-| 5.8 | 후계자, 남겨 둔 회사, 폐업 | `succeed` 543, `assess` 549; `retain` 556; `finish` 565 |
-| 5.9 | 부과금 | `levy` 328 |
-| 6.1, 6.4, 6.5 | 수금, 목록, 정리 | `Sequence.outside` 856; `fall` 591 |
-| 6.3 | 재단 | `Estate.pay_out` 122 |
-| 6.2, 6.6, 7.2, 9 | 대기, 휴면, 한도 | `Life` 933, `check_states` 1022 에만 |
+| 5.4 | 지출, 반환, 청구, 순위 | `outlay` 274; `return_capital` 281; `call` 287; `pay_ranked` 131 |
+| 5.5 | 자유, 지급 가능, 채우기 | `free` 254; `payable` 258; `top_up` 324 |
+| 5.6 | 줄, 다음 회사 | `settle` 344; `pay_unshared` 371 |
+| 5.7 | 분배 가능, 자본 빚, 이익 | `left_after` 263; `pay_capital_debts` 383; `distribute` 392; 그 뒤의 검사 411 |
+| 5.8 | 표시 | `Sequence.week` 826 (손실만); 정체, 놀기, 신용은 `Life` 977 |
+| 5.8 | 퇴사, 재고, 인수, 계정 닫기 | `leave` 420; `hand_over` 496; `take_over` 507, `uncounted` 527, `brings` 534; `close_books` 538 |
+| 16 | 떠나는 줄이 쥔 것보다 많이 빚진 것 | `leave` 420; `Company.expected`, `Company.pass_claims`; 탕감은 `fall` 628 |
+| 5.8 | 후계자, 남겨 둔 회사, 폐업 | `succeed` 578, `assess` 584; `retain` 591; `finish` 600 |
+| 5.9 | 부과금 | `levy` 334 |
+| 6.1, 6.4, 6.5 | 수금, 목록, 정리 | `Sequence.outside` 900; `fall` 628 |
+| 6.3 | 재단 | `Estate.pay_out` 123 |
+| 6.2, 6.6, 7.2, 9 | 대기, 휴면, 한도 | `Life` 977, `check_states` 1066 에만 |
 | 7.1, 7.3, 차량 낮추기, 보관료, 고객 물건, 유한 지분, 분사, 이전, 이관, 집계 방식, 호위 | | 스크립트에 없음 |
-| 8 | 주, 개장 | `week` 782; `opening` 794 |
-| 11 | 성질 | `check_all` 888 과 사건마다의 검사 |
+| 8 | 주, 개장 | `week` 826; `opening` 838 |
+| 11 | 성질 | `check_all` 932 과 사건마다의 검사 |
 
 **스크립트가 본문에 없는 일을 하는 곳**
 

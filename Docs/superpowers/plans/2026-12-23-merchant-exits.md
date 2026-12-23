@@ -14,7 +14,7 @@
 
 ## Faults found in the design (for the lead)
 
-The model script and the text were compared rule by rule (appendix). The design is not changed. **Reading used** is what the tasks build. The lead confirmed the readings on 2026-12-23; **only F15 is open and waits for the user**.
+The model script and the text were compared rule by rule (appendix). **Reading used** is what the tasks build. The lead confirmed the readings on 2026-12-23. F15 is decided by the user; the design carries it as an amendment (its section 16).
 
 | # | Place | Fault | Reading used |
 |---|---|---|---|
@@ -32,10 +32,10 @@ The model script and the text were compared rule by rule (appendix). The design 
 | F12 | 10, old saves | After the two builds in flight join, statistics sections 22 to 24 and `agents.bonds` 1 are refused, so no save written before this package loads as a whole. | No migration (lead, 2026-12-23), which departs from the end of section 10. An older contracts section is refused with the version error. |
 | F13 | 6.1 | In the script the pass of 6.1 also pays loans, and a loan's age counts for `bankrupt_weeks`. | The text: loans and bills keep their own service and limits. |
 | F14 | 6.6 | The script does not let a company hire a dormant row; the text does. | The text. |
-| F15 | 5.8 step 3 | "What then remains is priced and paid by the receiving group, or becomes severance" does not close when the leaver owes more than it still holds. Example (script): two partners with S 100 each, company 0 coins, an unearned deposit of 80 spent: E −80, C −40, the leaver holds nothing, and a deposit is no debt it could take over. Tax not yet assessed has the same shape. | Priced and severance-bearing is at most what the row holds after the hand-over, `min(excess, h)`, nothing when h ≤ 0. The rest is borne by the partners who stay, in E. **Waits for the user:** the other answer is that the leaver owes it to the company as a debt of its own. |
+| F15 | 5.8 step 3 | "What then remains is priced and paid by the receiving group, or becomes severance" does not close when the leaver owes more than it still holds. Example (script): two partners with S 100 each, company 0 coins, an unearned deposit of 80 spent: E −80, C −40, the leaver holds nothing, and a deposit is no debt it could take over. Tax not yet assessed has the same shape. | **[User 12-23]** Priced and severance-bearing is at most what the row holds after the hand-over, `min(excess, h)`, nothing when h ≤ 0. The rest is the leaver's own debt to the company (design, section 16). The partners who stay bear nothing at the exit. |
 | F16 | 5.8 closure, V50 | V50 sets the transfer price of a returning row off against the spin-off claim. A last partner has no excess, so no price, so nothing is set off. The design says only that the claim's rest is written off (V11). | The company pays the claim from its coins after ranks ① to ④; the rest is written off. No set-off. |
 
-F3, F6, F7, F13 and F14 are places where only the script departs; the text is clear and is followed. F1, F2, F4, F5, F8, F15 and F16 choose between readings that give different people money; the lead confirmed all of them but F15. None changes an approved value.
+F3, F6, F7, F13 and F14 are places where only the script departs; the text is clear and is followed. F1, F2, F4, F5, F8 and F16 choose between readings that give different people money; the lead confirmed them. The user decided F15. None changes an approved value.
 
 ## Global Constraints
 
@@ -116,6 +116,7 @@ These answer section 15 of the design and what the code left open.
 |---|---|
 | A member without a working account | `move_coins` and `fund_group_cash_from` treat it as today. Only unit tests have such rows; Task 17 asserts that no simulated member lacks an account. This keeps the tests of direct hires and old rigs unchanged. |
 | Where capital debts live | In a list of their own, `PartnershipBook.capital_debts`, not in `debts`: they are junior to everything, every reader of `debts` would have to exclude them, and they need three extra fields. |
+| What a leaver owes beyond what it holds (F15) | **[User 12-23]** A `CapitalDebt` with debtor `Account::Merchant(row)` and creditor `Account::Group(company)`, `made` and `taken_over` = the turn of the exit, in the company's currency. No new kind: the record holds any debtor and creditor, `PartnershipBook::valid` is new code and accepts this pair (a taken-over capital debt has a merchant debtor already), and rank ⑧, the age from `taken_over`, collection, D and write-off then apply unchanged. Paid to the company as `InternalFunding` (capital in, no income), from an estate as `EstateRecovery`. `holds_receivables` (`succession.rs:750`) does not read the book, so the claim never blocks a closure. |
 | Own debts of a row | In `debts` with debtor `Account::Merchant(row)`, and the tolls of a carriage it ships, which stay in `carriage_progress[id].toll_arrears` with their dispatch (`merchants/job_freight/payments.rs:262-284`). One iterator, `own_debts`, reads both stores; age, collection, D and write-off use it. `run_payroll`, `collect_arrears` and `collect_operating_arrears` skip such a debt when the row is on its own account; the pass of 6.1 serves it. A severance debt of an employed row stays in `collect_arrears`. |
 | One debt between two debtors | Two records with the same creditor, currency, kind, week and row; the sum does not change. A split record is inserted directly after the original. |
 | Client claims taken over | The remaining sum leaves `custody.claims` (new field `passed` of `CustodyClaim`) and enters `debts` as `Shipper` or `Consignor` with the row as debtor. `CustodyLedger::valid` accepts it. |
@@ -261,7 +262,7 @@ struct RowAssets { coins: i64, lots: i64, lots_at_cost: i64, set_aside: i64, veh
 struct RowFigures<'a> { account: &'a WorkingAccount, assets: &'a RowAssets }
 impl RowFigures<'_> { fn debts(&self) -> i64; /*D*/ fn left(&self) -> i64; /*N*/ fn own_left(&self) -> i64; /*K**/
     fn profit(&self) -> i64; /*P*/ fn loss(&self) -> i64; /*L*/ fn holding(&self) -> i64; /*h*/ }
-struct CompanyFigures { coins: i64, lots: i64, set_aside: i64, rows: i64 /* Σ(h − K*) converted */, debts: i64,
+struct CompanyFigures { coins: i64, lots: i64, set_aside: i64, claims: i64 /* what former partners owe it, F15 */, rows: i64 /* Σ(h − K*) converted */, debts: i64,
     capital_debts: i64, spin_off: i64, deposits: i64, tax_due: i64 }
 impl CompanyFigures { fn equity(&self) -> i64; fn gain(&self, stakes: &[&Stake]) -> i64; fn parts(&self, stakes: &[&Stake]) -> Vec<i64>; }
 
@@ -832,17 +833,19 @@ struct Leaving { excess: i64 /* h above C + K* that nothing covered */, holding:
 fn settle_leaving(ctx: &mut SimContext, company: i32, row: i32) -> Leaving;   // steps 1 to 4, then leave_book
 fn take_over_debts(ctx: &mut SimContext, company: i32, row: i32, amount: i64) -> i64; // V44 order, oldest first, then capital debts
 fn owe_capital(ctx: &mut SimContext, company: i32, row: i32, amount: i64);
+fn owe_shortfall(ctx: &mut SimContext, company: i32, row: i32, amount: i64);  // F15: debtor the row, creditor the company
 // economy/markets/lots/succession.rs, beside transfer_company_stock; keeps the owner index and refreshes foreign sales in an opening
 fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/, u64 /*sequence*/, i32 /*units*/)]);
 ```
 
-- `release` calls `settle_leaving` before `pay_exit_consideration`. The receiver pays for `sold = min(excess, holding)` only: price = market value × sold ÷ holding, book = book value × sold ÷ holding, both of the row after the hand-over and rounded down; nothing when `sold` ≤ 0 (F15).
+- `release` calls `settle_leaving` before `pay_exit_consideration`. The receiver pays for `sold = min(excess, holding)` only: price = market value × sold ÷ holding, book = book value × sold ÷ holding, both of the row after the hand-over and rounded down; nothing when `sold` ≤ 0. What remains, `short = excess − max(0, sold)`, is booked by `owe_shortfall` inside `settle_leaving` (F15, [User 12-23]). Only a partner can have one: without a stake `C + K*` is never below 0.
 - An unforced release with an account always opens the checkpoint, also with a named receiver (`guard` at `lifecycle.rs:885`); a receiver that cannot pay restores it. Otherwise coins and debts would stay moved while the row stays a member.
 - `C + K* > h`: paid from `payable`, kind `PartnerDistribution`; the rest `owe_capital`.
 - `C + K* < h`: coins; then unpledged lots, none with an open bank loan, at the lower value by whole units rounded down (F8), through `LotBook::move_titled` below; then set-off with a capital debt the company owes it; then `take_over_debts` for a partner.
 - `move_titled`: a whole lot keeps its sequence. Of a split lot the moved units become a new lot at the end of the cell with a new sequence and basis × units ÷ lot units rounded down; the rest of the basis stays. Pledged units never move.
 - A taken-over debt keeps creditor, currency, week and `row`; `tagged_debt_ended` raises A of a tagged row that stays. A capital debt gets `taken_over = Some(turn)`.
-- E deducts `pending_assessment`.
+- E deducts `pending_assessment`, so a leaver's part of tax not yet assessed is in `short` too.
+- `CompanyFigures.claims` = open capital debts whose creditor is the company; `equity` adds them. A payment turns the claim into coins and leaves E as it was. The write-off at the row's bankruptcy takes it out of E once, and the deficit is shared by S0. A claim is no coin: it is not free, not payable and not callable.
 
 - [ ] **Step 1: Failing tests:**
 
@@ -860,7 +863,10 @@ fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/,
 #[test] fn a_leaver_bears_tax_not_yet_assessed() { /* tax 20, two equal stakes */ assert_eq!(paid(r1), without_tax - 10); }
 #[test] fn a_split_debt_keeps_its_sum_week_and_row() { assert_eq!((sum, weeks, rows), before); }
 #[test] fn a_severance_is_owed_on_the_excess_only() { assert_eq!(severance_book, book * excess / holding); }
-#[test] fn a_leaver_that_holds_nothing_sells_nothing() { /* waits for F15: S 100 each, company 0, deposit 80 spent */ assert_eq!((price, severance, debts_of(r1).len()), (0, 0, 0)); assert_eq!(equity, -80); }
+#[test] fn example_17_a_leaver_owes_its_deficit() { /* S 100 each, company 0, spent 80: once a deposit, once tax not yet assessed */ for spent in [Deposit, TaxDue] { assert_eq!((equity, worth(r2)), (-80, -40)); leave(r1); assert_eq!((price, severance, debts_of(r1)), (0, 0, vec![(Capital, 40, Account::Group(company))])); assert_eq!((equity, worth(r2)), (-40, -40)); } }
+#[test] fn example_17_the_leaver_earns_and_pays() { earn(r1, 40); collect_own_debts(); assert_eq!((coins(r1), debts_of(r1).len(), coins(company), equity), (0, 0, 40, -40)); }
+#[test] fn example_17_the_leaver_goes_bankrupt() { assert_eq!(oldest_age(r1), 0); after(5); assert_eq!(list_bankrupts(), [(r1, OwnDebt)]); settle(); assert_eq!((written_off(Account::Group(company)), equity, worth(r2)), (40, -80, -80)); }
+#[test] fn a_leaver_sells_what_it_holds_and_owes_the_rest() { /* as example 17, r1 with a vehicle of 100: E 20, G -180, C 10 */ assert_eq!((sold, short), (90, 0)); /* deposit 280: C -90 */ assert_eq!((sold, short), (100, 90)); }
 #[test] fn a_leaver_pays_with_part_of_a_lot() { /* owes 25, lot 10 units at 10 */ assert_eq!((units_given, taken), (2, 5)); }
 #[test] fn own_capital_in_lots_stays_with_the_leaver() { /* A 0, K 70, all in lots; C 0 */ assert_eq!((lots(r1), paid, taken), (70, 0, 0)); }
 #[test] fn a_declined_release_changes_nothing() { /* unforced, named receiver without coins, book below 0 */ assert_eq!(world_bytes, before); }
@@ -868,7 +874,6 @@ fn move_titled(&mut self, from: Account, to: Account, chosen: &[(usize /*cell*/,
 ```
 
 - [ ] **Step 2:** Run `cargo nextest run -p fes-sim --all-features -E 'test(leav)'`. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run `-E 'test(leav) | test(lifecycle) | test(severance) | test(custody)'`; repair as listed. Expected: PASS.
-  `a_leaver_that_holds_nothing_sells_nothing` **waits for F15**: do not write it or the rule it tests before the user has answered.
 - [ ] **Step 5:** Commit: `merchant exits 14: a member leaves with its part`.
 
 ---
@@ -897,6 +902,7 @@ fn retained_company_of(world: &WorldState, row: i32) -> Option<i32>;
 - A capital debt marked `before_successor` passes at most at `property_above_debts`, measured at the closure; the rest is written off to the former partner.
 - `retain_estate`: the member first pays what it owes in coins and lots into the company; no debt passes. `eligible_hire` refuses a row with `retained_company_of`.
 - An heir that went bankrupt gets a batch of its own in its estate.
+- `pass_company` also passes what former partners owe the company (F15): the creditor becomes the heir or its estate, for open debts and for claims already written off in an estate. A debt whose debtor is the heir itself ends. `property_above_debts` counts an open claim at face, because E does.
 
 - [ ] **Step 1: Failing tests:**
 
@@ -912,6 +918,7 @@ fn retained_company_of(world: &WorldState, row: i32) -> Option<i32>;
 #[test] fn the_longest_serving_member_succeeds() { /* rows 3 since 10, 5 since 4, 7 since 4 */ assert_eq!(partners, [5]); assert_eq!(stake(5), 0); }
 #[test] fn a_capital_debt_taken_over_counts_from_the_takeover() { assert_eq!(oldest_age(row), 0); after(5); assert_eq!(list_bankrupts(), [(row, OwnDebt)]); }
 #[test] fn a_row_of_a_retained_company_is_not_hired() { assert!(!eligible_hire(row)); close(); assert!(eligible_hire(row)); }
+#[test] fn a_claim_on_a_former_partner_passes_at_the_closure() { /* r1 owes 40, r2 leaves as the last */ assert_eq!(kind(company), KIND_CLOSED_COMPANY); assert_eq!(creditor_of(debt), Account::Merchant(r2)); /* r2 bankrupt while retained: its estate */ assert_eq!(creditor_of(debt), Account::Group(estate)); }
 #[test] fn a_retained_company_survives_a_load() { assert_eq!(close_after_load(), close_straight()); }
 ```
 
@@ -959,9 +966,9 @@ struct ExitSnapshot { dormant: i32, estates: i32, estate_lots: i32, stakes: i64,
 fn exit_snapshot(world: &WorldState) -> ExitSnapshot;
 ```
 
-**Properties** (mirror `check_all` and the checks in `Sequence` of the model script, `2026-12-23-merchant-exits-model.py:888-918`). The test drives `Firm` by seeded random steps: earn, lose, top up, wage, call, order and deliver a vehicle, week, opening, hire, leave, mark, bankrupt, client pays, estate sale. After each step `check(&firm)`:
+**Properties** (mirror `check_all` and the checks in `Sequence` of the model script, `2026-12-23-merchant-exits-model.py:932-962`). The test drives `Firm` by seeded random steps: earn, lose, top up, wage, call, order and deliver a vehicle, week, opening, hire, leave, mark, bankrupt, client pays, estate sale. After each step `check(&firm)`:
 
-1. coins per currency conserved; 2. no balance and no saved figure below 0; 3. a company with members has a partner; 4. Σ C = E; 5. 0 ≤ K* ≤ K; 6. who paid a call bears no larger part of a deficit; 7. every debt is paid, open or written off, once, by kind. And at the event itself: 8. a call changes neither P nor G; 9. an unpaid debt after a call means no callable coin; 10. `coins + F = A + K + D` after a positive settlement; 11. no payout leaves E below ΣS; 12. a deposit is never paid out; 13. a leaver gets `C + K*` once; 14. nobody who stays loses by a leaving beyond rounding, fee and severance; 15. a bankrupt has no coin left before a write-off and no debt after it. The other checks of the script are parts of these; the builder writes a table "script check → number" into the report and adds a number for any that is not.
+1. coins per currency conserved; 2. no balance and no saved figure below 0; 3. a company with members has a partner; 4. Σ C = E; 5. 0 ≤ K* ≤ K; 6. who paid a call bears no larger part of a deficit; 7. every debt is paid, open or written off, once, by kind. And at the event itself: 8. a call changes neither P nor G; 9. an unpaid debt after a call means no callable coin; 10. `coins + F = A + K + D` after a positive settlement; 11. no payout leaves E below ΣS; 12. a deposit is never paid out; 13. a leaver gets `C + K*` once; 14. nobody who stays loses by a leaving beyond rounding, fee and severance; 15. a bankrupt has no coin left before a write-off and no debt after it; 16. a leaver cannot shed a deficit by leaving: E after the exit is E before it less the leaver's C and any severance, and its debt to the company lowers E only when it is written off, once. The other checks of the script are parts of these; the builder writes a table "script check → number" into the report and adds a number for any that is not.
 
 - [ ] **Step 1: Failing tests:**
 
@@ -1054,35 +1061,36 @@ Fixtures: golden recordings and web fixtures move and are re-recorded at the lat
 
 ## Open questions for the lead
 
-F15, with the user: who bears what a leaver owes beyond what it holds? The plan is written for the partners who stay (in E). The other answer is a debt of the leaver's own to the company; it changes `settle_leaving` and one test in Task 14. Everything else is answered (lead, 2026-12-23).
+None. The lead answered F1 to F14 and F16, the user F15 (2026-12-23).
 
 ---
 
 ## Appendix: the model script against the design (step 0)
 
-`2026-12-23-merchant-exits-model.py` was run: 18 examples recomputed, 20 states of section 9, 6000 random sequences, and all 9 runs with one rule removed fail as they must. Line numbers are the script's.
+`2026-12-23-merchant-exits-model.py` was run: 19 examples recomputed, 20 states of section 9, 6000 random sequences, and all 10 runs with one rule removed fail as they must. Line numbers are the script's.
 
 | Design | Rule | Script |
 |---|---|---|
-| 5.3 | Split; D; N; K*; P; L; h | `split` 32; `Row.D` 164; `Row.cover` 169; `Row.own_left` 173; `Row.profit` 177; `Row.loss` 181; `Row.holding` 185 |
-| 5.3 | X | `Row.receive_own` 188 |
-| 5.3 | E; G; C | `Company.equity` 230; `gain` 236; `parts` 239 |
-| 5.3 | Vehicle; entry | `Sequence.vehicle` 730; `enter` 836, `hire` 847 |
+| 5.3 | Split; D; N; K*; P; L; h | `split` 32; `Row.D` 165; `Row.cover` 170; `Row.own_left` 174; `Row.profit` 178; `Row.loss` 182; `Row.holding` 186 |
+| 5.3 | X | `Row.receive_own` 189 |
+| 5.3 | E; G; C | `Company.equity` 236; `gain` 242; `parts` 245 |
+| 5.3 | Vehicle; entry | `Sequence.vehicle` 774; `enter` 880, `hire` 891 |
 | 5.3 | W, currencies, lower value of lots, tax still to assess | Constants or one given number; not computed |
-| 5.4 | Outlay; return; the call; ranks | `outlay` 268; `return_capital` 275; `call` 281; `pay_ranked` 130 |
-| 5.5 | Free; payable; top-up | `free` 248; `payable` 252; `top_up` 318 |
-| 5.6 | Rows; then the company | `settle` 338; `pay_unshared` 365 |
-| 5.7 | Distributable; capital debts; profit | `left_after` 257; `pay_capital_debts` 377; `distribute` 386; check after it 405 |
-| 5.8 | Marks | `Sequence.week` 782 (loss only); stall, idle, credit in `Life` 933 |
-| 5.8 | Leaving; lots; takeover; closing the account | `leave` 414; `hand_over` 477; `take_over` 488, `uncounted` 508, `brings` 515; `close_books` 519 |
-| 5.8 | Successor; retained company; closure | `succeed` 543, `assess` 549; `retain` 556; `finish` 565 |
-| 5.9 | Levy | `levy` 328 |
-| 6.1, 6.4, 6.5 | Pass, list, settlement | `Sequence.outside` 856; `fall` 591 |
-| 6.3 | Estate | `Estate.pay_out` 122 |
-| 6.2, 6.6, 7.2, 9 | Waits, dormancy, limits | `Life` 933, `check_states` 1022 only |
+| 5.4 | Outlay; return; the call; ranks | `outlay` 274; `return_capital` 281; `call` 287; `pay_ranked` 131 |
+| 5.5 | Free; payable; top-up | `free` 254; `payable` 258; `top_up` 324 |
+| 5.6 | Rows; then the company | `settle` 344; `pay_unshared` 371 |
+| 5.7 | Distributable; capital debts; profit | `left_after` 263; `pay_capital_debts` 383; `distribute` 392; check after it 411 |
+| 5.8 | Marks | `Sequence.week` 826 (loss only); stall, idle, credit in `Life` 977 |
+| 5.8 | Leaving; lots; takeover; closing the account | `leave` 420; `hand_over` 496; `take_over` 507, `uncounted` 527, `brings` 534; `close_books` 538 |
+| 16 | What a leaver owes beyond what it holds | `leave` 420; `Company.expected`, `Company.pass_claims`; write-off in `fall` 628 |
+| 5.8 | Successor; retained company; closure | `succeed` 578, `assess` 584; `retain` 591; `finish` 600 |
+| 5.9 | Levy | `levy` 334 |
+| 6.1, 6.4, 6.5 | Pass, list, settlement | `Sequence.outside` 900; `fall` 628 |
+| 6.3 | Estate | `Estate.pay_out` 123 |
+| 6.2, 6.6, 7.2, 9 | Waits, dormancy, limits | `Life` 977, `check_states` 1066 only |
 | 7.1, 7.3, step down, storage, client goods, limited stake, spin-off, relocation, migration, aggregate mode, protection | | Not in the script |
-| 8 | Week; opening | `week` 782; `opening` 794 |
-| 11 | Properties | `check_all` 888 and checks at each event |
+| 8 | Week; opening | `week` 826; `opening` 838 |
+| 11 | Properties | `check_all` 932 and checks at each event |
 
 **The script does what the text does not say**
 

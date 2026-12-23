@@ -47,6 +47,7 @@ class Debt:
     def __init__(self, kind, amount, tag=None, creditor=None, old=False, age=0):
         self.kind, self.amount, self.tag = kind, amount, tag
         self.creditor, self.old, self.age = creditor, old, age
+        self.debtor, self.lost = None, False  # used for what a former partner owes its company
 
     def cut(self, amount):
         self.amount -= amount
@@ -208,6 +209,7 @@ class Company(Party):
     def __init__(self, world, coins=0, rows=(), W=100, wage=0, ceiling=5, limit=3, reserve=0):
         super().__init__(coins)
         self.world, self.rows, self.debts, self.lots = world, [], [], []
+        self.claims = []  # what former partners owe (F15), kept after a write-off for recoveries
         self.W, self.wage, self.ceiling, self.limit, self.reserve = W, wage, ceiling, limit, reserve
         self.deposits = self.tax_due = self.Z = self.receivable = 0
         self.heir = None
@@ -221,16 +223,20 @@ class Company(Party):
     def owe(self, kind, amount, **more):
         self.world.owe(self.debts, kind, amount, **more)
 
+    def receive_own(self, payer, amount):
+        move(payer, self, amount)
+
     # -- figures of 5.3, 5.5 and 5.7 -------------------------------------------------------------
     partners = property(lambda s: [r for r in s.rows if r.partner])
     capital = property(lambda s: [d for d in s.debts if d.kind == "capital" and d.amount])
     due = property(lambda s: [d for d in s.debts if d.kind != "capital" and d.amount])
+    expected = property(lambda s: total(d for d in s.claims if not d.lost))
 
     @property
     def equity(self):  # E
         rows = sum(r.holding - r.own_left for r in self.rows)
-        return (self.coins + value(self.lots) + self.Z + rows - total(self.debts) - self.deposits
-                - self.tax_due)
+        return (self.coins + value(self.lots) + self.Z + rows + self.expected - total(self.debts)
+                - self.deposits - self.tax_due)
 
     @property
     def gain(self):  # G
@@ -424,15 +430,17 @@ class Company(Party):
         successor = last and total(self.old) and self.brings() >= 0
         if row.partner:
             due += self.parts(self.gain + uncounted)[self.partners.index(row)]
+        part, equity = due - own, self.equity
         others = [w for r, w in zip(self.rows, self.worth()) if r is not row]
         remaining = [r for r in self.rows if r is not row]
         if last and blocked:
             return self.retain(row, due)
-        claim = taken = priced = severance = cancelled = 0
+        claim = taken = priced = severance = cancelled = short = passed = 0
         if last:
             row.lots += self.lots
             self.lots = []
             cancelled, taken = self.close_books(row, total(self.old) - uncounted)
+            passed = self.pass_claims(row, row)
         elif due >= row.holding:
             paid = min(due - row.holding, self.payable)
             move(self, row, paid)
@@ -442,7 +450,14 @@ class Company(Party):
         else:
             self.hand_over(row, due)
             cancelled, taken = self.take_over(row, row.holding - due)
-            priced = row.holding - cancelled - due
+            excess = row.holding - cancelled - due
+            priced = min(excess, max(0, row.holding - cancelled))
+            short = excess - priced
+            if short and "deficit" not in REMOVED:
+                TOUCHED.add("op:former partner owes its deficit")
+                self.world.owe(row.own, "capital", short, creditor=self)
+                row.own[-1].debtor = row
+                self.claims.append(row.own[-1])
             if group_pays:
                 move(self.world, self, priced)  # the receiving group stands outside the model
             else:
@@ -450,12 +465,16 @@ class Company(Party):
         if "F" in REMOVED and not row.partner:
             self.owe("capital", row.F, creditor=row)
             claim += row.F
+        if short:
+            now = self.equity - (row.holding - row.own_left)  # as if the row had gone
+            check("a leaver cannot shed a deficit by leaving",
+                  now == equity - part - severance, now, equity, part, severance)
         check("a leaver gets C + K* and nothing twice",
-              row.holding + claim - cancelled - priced == due,
-              row.holding, claim, cancelled, priced, due)
+              row.holding + claim + passed - cancelled - priced == due,
+              row.holding, claim, passed, cancelled, priced, due)
         if successor:
             check("a successor loses nothing to a debt older than its takeover",
-                  row.holding - cancelled + min(0, row.bid - row.vehicle) >= own)
+                  row.holding + passed - cancelled + min(0, row.bid - row.vehicle) >= own)
         self.rows.remove(row)
         heir_needed = row.partner and self.rows and not self.partners
         row.clear_account()
@@ -540,6 +559,22 @@ class Company(Party):
         row.own += [d for d in passing if d.amount]
         return cancelled, taken
 
+    def pass_claims(self, heir, holder):
+        """The claims on former partners go to the last member, or to its estate."""
+        passed = 0
+        for debt in self.claims:
+            if debt.debtor is heir:  # debtor and creditor are one: the debt ends
+                if debt.lost:
+                    debt.amount = 0
+                else:
+                    self.world.cancel(debt, debt.amount)
+            else:
+                debt.creditor = holder
+                passed += 0 if debt.lost else debt.amount
+        heir.own = [d for d in heir.own if d.amount]
+        self.claims = []
+        return passed
+
     def succeed(self):
         heir = self.rows[0]
         heir.partner, heir.S, heir.S0 = True, 0, 0
@@ -580,10 +615,12 @@ class Company(Party):
             heir.estate.lots += lots
             heir.estate.batches.insert(0, debts)
             move(self, heir.estate, self.coins)
+            self.pass_claims(heir, heir.estate)
             heir.estate.pay_out()
         else:
             heir.lots += lots
-            self.close_books(heir, value(lots))
+            self.close_books(heir, value(lots) + self.expected)
+            self.pass_claims(heir, heir)
         heir.former = None
 
 
@@ -611,6 +648,13 @@ def fall(world, row, claims_owned, rng):
           not open_debts or row.coins == 0)
     for debt in open_debts:
         world.written[debt.kind] += debt.amount
+        company = debt.creditor if isinstance(debt.creditor, Company) else None
+        equity = company.equity if company else 0
+        debt.lost = True
+        if company:
+            TOUCHED.add("op:deficit of a former partner written off")
+            check("a deficit written off is a loss of the company then, once",
+                  company.equity == equity - debt.amount)
     if open_debts:
         row.estate.batches.append(open_debts)
     row.estate.lots += row.lots
@@ -1229,6 +1273,27 @@ def example_16():
     same("16 (T2)", (b.coins, b.vehicle, b.own, a.coins), (40, 100, [], 40))
 
 
+def example_17():
+    """F15 [User 12-23]: a deposit of 80 is spent, one of two partners leaves with nothing."""
+    for name in ("deposit", "tax"):
+        for earns in (True, False):
+            a, b = Row(S=100), Row(S=100)
+            c = firm(0, a, b)
+            c.deposits, c.tax_due = (80, 0) if name == "deposit" else (0, 80)
+            same("17", (c.equity, c.parts()), (-80, [-40, -40]))
+            same("17, exit", c.leave(a), (0, 0, 0))
+            same("17, exit", ([(d.kind, d.amount) for d in a.own], c.equity, c.parts()),
+                 ([("capital", 40)], -40, [-40]))
+            if earns:
+                move(c.world, a, 40)
+                c.world.pay(a, a.own[0], 40)
+                same("17, paid", (a.coins, total(a.own), c.coins, c.equity), (0, 0, 40, -40))
+            else:
+                fall(c.world, a, [], random.Random(0))
+                same("17, bankrupt", (a.own, c.world.written["capital"], c.equity, c.parts()),
+                     ([], 40, -80, [-80]))
+
+
 def example_levy():
     a = Row(500, A=100, K=400, partner=False)
     c = firm(0, a, Row(S=1))
@@ -1267,7 +1332,8 @@ RULES = (("X", "N1: the loss carried when a payout lands"),
          ("lack", "the payout counts what rows lack to W after it"),
          ("tag", "a tagged debt that a leaver takes over raises A"),
          ("unshared", "M1: a call reaches unshared coins"),
-         ("S0", "M3: a deficit is shared by S0"))
+         ("S0", "M3: a deficit is shared by S0"),
+         ("deficit", "F15: what a leaver owes beyond what it holds is its own debt"))
 
 
 def main(count=6000, steps=40):

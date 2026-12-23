@@ -11,6 +11,7 @@ use fes_sim::agents::finance::MoneyTotals;
 use fes_sim::agents::groups::group_start_cash;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::private_banks::invest::{liquidity_floor, sell_for_liquidity};
+use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::{BondTable, GroupTable, PurseState};
 use fes_sim::commands::bonds::{BuyBond, SellBond};
 use fes_sim::economy::coinage::Coinage;
@@ -23,6 +24,7 @@ use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, CommandResult, Simulation, System};
+use std::collections::BTreeMap;
 
 fn load(sim: &Simulation) -> Result<Simulation, fes_sim::SimError> {
     let s = &sim.context().services;
@@ -579,6 +581,78 @@ fn one_more_coin_would_not_fit_with_the_desks_split() {
     assert!(sum(&fits) > 0 && sum(&fits) <= r && sum(&over) <= r + 1);
     assert!(service_due(&sim, 0, &fits) <= cap);
     assert!(service_due(&sim, 0, &over) > cap);
+}
+
+/// The search for the room rests on this: no buyer's part falls as the amount grows.
+#[test]
+fn no_part_of_the_desks_split_falls_as_the_amount_grows() {
+    let mut sim = build_sample(&[]);
+    let config = sim.context().services.database.config.clone();
+    let groups: Vec<usize> = {
+        let table = sim.world().get::<GroupTable>();
+        let float = &sim.world().get::<PurseState>().node_float;
+        let of_nation = |&g: &usize| float[table.node[g] as usize] == 0 && table.is_player[g] == 0;
+        (0..table.count()).filter(of_nation).take(8).collect()
+    };
+    let postal = sim.world().get::<PrivateBanks>().postal[0] as usize;
+    let mut seed = 7u64;
+    let mut draw = |below: i64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as i64 % below
+    };
+    let mut several = 0;
+    for round in 0..200 {
+        let mut offers = offers_now(&sim);
+        offers.groups.fill(0);
+        offers.funds.fill(0);
+        for &g in groups.iter().chain([&postal]) {
+            offers.groups[g] = draw(12);
+            sim.context_mut().world.get_mut::<GroupTable>().cash[g] = draw(16);
+        }
+        let split = |amount| {
+            let issue = (wallet(0), amount);
+            let mut parts = BTreeMap::new();
+            for (holder, part) in allotment(sim.world(), &offers, &config, (!0, 0), issue, false) {
+                *parts.entry(holder).or_insert(0) += part;
+            }
+            parts
+        };
+        let offered: i64 = offers.groups.iter().sum();
+        let mut before = split(0);
+        for amount in 1..=offered + 1 {
+            let parts = split(amount);
+            for (holder, part) in &before {
+                let now = parts.get(holder).copied().unwrap_or(0);
+                assert!(
+                    now >= *part,
+                    "round {round}, {amount} coins: {holder} falls from {part} to {now}"
+                );
+            }
+            before = parts;
+        }
+        several += usize::from(before.len() >= 3);
+    }
+    assert!(several > 100, "most rounds have several buyers: {several}");
+}
+
+/// A3 at every size of a sale: what fits at the room fits below it, because no part falls as the
+/// amount grows. A split by largest remainder passes the cap here.
+#[test]
+fn a_sale_below_the_room_fits_the_pledge_too() {
+    let mut sim = build_sample(&[]);
+    fund_groups(&mut sim, 0, 6, |i| 90 + 13 * i);
+    give_expected(&mut sim, 0, 2_000);
+    let (cap, room) = (cap_of(&sim, 0), desk_room(&sim, 0));
+    assert!(room > 20);
+    for amount in room - 20..=room {
+        let service = service_due(&sim, 0, &desk_split(&sim, 0, amount));
+        assert!(
+            service <= cap,
+            "{amount} of room {room}: {service} over {cap}"
+        );
+    }
 }
 
 #[test]

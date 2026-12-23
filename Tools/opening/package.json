@@ -6,7 +6,8 @@
   "scripts": {
     "studio": "remotion studio",
     "test": "vitest run",
-    "render:test": "remotion render TestClip out/test.webm --codec=vp9"
+    "render:test": "remotion render TestClip out/test.webm --codec=vp9",
+    "render:animatic": "remotion render Animatic out/animatic.mp4 --codec=h264"
   },
   "dependencies": {
     "@remotion/cli": "4.0.551",

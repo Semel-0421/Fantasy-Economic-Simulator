@@ -65,6 +65,15 @@ pub(super) fn region_place(nodes: &NodeTable, node: i32) -> i32 {
 }
 
 impl Scope {
+    /// The currency area it lies in; none for the world.
+    pub(super) fn continent(self, nodes: &NodeTable) -> Option<i32> {
+        match self {
+            Self::World => None,
+            Self::Continent(id) => Some(id),
+            Self::Nation(node) | Self::Region(node) => Some(nodes.continent[node as usize]),
+        }
+    }
+
     /// Whether a row at `place` (see `region_place`) is inside.
     pub(super) fn holds(self, nodes: &NodeTable, place: i32) -> bool {
         match self {

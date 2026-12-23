@@ -147,6 +147,15 @@ pub struct ProductionTotals {
 }
 
 impl ProductionTotals {
+    /// In the scope's coins; the world's are reference coins.
+    pub(crate) fn value_q16(&self, scope: Scope) -> i128 {
+        if scope == Scope::World {
+            self.reference_q16
+        } else {
+            self.local_value * i128::from(Fx::ONE_RAW)
+        }
+    }
+
     fn add(&mut self, row: Self) {
         self.quantity += row.quantity;
         self.unpriced_quantity += row.unpriced_quantity;
@@ -214,11 +223,7 @@ impl ProductionPeriod {
             let sum: &mut ProductionAmount = result.entry((industry, class)).or_default();
             sum.quantity += row.quantity;
             sum.unpriced_quantity += row.unpriced_quantity;
-            sum.value_q16 += if scope == Scope::World {
-                row.reference_q16
-            } else {
-                row.local_value * i128::from(Fx::ONE_RAW)
-            };
+            sum.value_q16 += row.value_q16(scope);
         }
         result
     }

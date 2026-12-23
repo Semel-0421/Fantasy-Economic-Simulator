@@ -1,5 +1,6 @@
 //! History the statistics office keeps beside its other evidence: saved in the statistics section,
 //! outside the world hash, and read by no agent (the published figures are the way out).
+use crate::stats::macro_accounts::real::{ReferencePrices, REFERENCE_YEAR};
 use crate::stats::macro_accounts::record::{self, BoundaryFlows, BoundaryTotals, PublicWageMarks};
 use crate::world::{NodeTable, WorldState};
 use fes_core::{GoodId, QualityGrade, WorldLevel};
@@ -20,6 +21,8 @@ pub struct StatsSeries {
     /// The boundary lines of the macro accounts by region.
     pub boundary: BoundaryFlows,
     pub public_wages: PublicWageMarks,
+    /// Year 2's prices, which real GDP is counted at.
+    pub reference: ReferencePrices,
     /// H3: the rate every issuer's bonds accrue at.
     pub rates: rates::RateHistory,
     /// H1: weekly log price changes of every market cell.
@@ -56,6 +59,7 @@ impl StatsSeries {
             && self.shares.valid_for(facilities, continents)
             && idle::valid_for(&self.idle, nodes)
             && record::valid_flows(&self.boundary, nodes)
+            && self.reference.valid_for(goods, continents)
     }
 
     /// The week's prices and sales, read before the quarter's journal is folded away.
@@ -121,6 +125,13 @@ impl StatsSeries {
             demand_moments::close_quarter(&mut series.demand, quarter, lambda);
         }
         ctx.world.probe().stop("stats/series/demand", mark);
+        let year = ctx.world.production_evidence.yearly.back();
+        if let Some(year) = year.filter(|year| year.year == REFERENCE_YEAR) {
+            if !series.reference.is_set() {
+                let nodes = ctx.services.get::<NodeTable>();
+                series.reference = ReferencePrices::from_reference_year(year, nodes);
+            }
+        }
         ctx.world.stats_series = series;
     }
 }

@@ -215,7 +215,7 @@ CI: the `engine` check is red on this branch and on `claude/state-bond-c1b` and 
 four tests of `fes-data/tests/config.rs`: the recorded C# config fixture lacks base keys (`bank.deposit_interest_permille`
 first). Fixtures are not re-recorded by order; said once on the pull request.
 
-## Task 10: GDP by production and by income
+## Task 10: GDP by production and by income (`5de96af`)
 
 - Built: `stats/macro_accounts/gdp.rs` (`production`, `by_industry_value_added`, `income`, `memo`), read functions only.
 - Tests: all twelve of the plan, in `stats/macro_accounts_tests/gdp.rs`; `-E 'test(macro_accounts)'` ->
@@ -224,3 +224,15 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
 - Departure: the tests of Tasks 10 to 12 are child modules of `macro_accounts_tests.rs`, one per source file, so that the
   file does not grow past reading.
 - Step 4 (the lines of a 3-year free run) was not run: it is a long run that needs the user's yes.
+
+## Task 11: real GDP and the deflator
+
+- Built: `stats/macro_accounts/real.rs` (`ReferencePrices`, `real`, `real_goods_output`), saved as `StatsSeries::reference`
+  and set in `close_quarter` when the year ring's newest year is year 2.
+- Tests: all twelve of the plan (`macro_accounts_tests/real.rs`), the 3-year one included (30 s); the focused run with the
+  neighbours -> `140 tests run: 140 passed, 1950 skipped`, the two runs over a year apart from it, both passed.
+- Scratch comparison: 53 / 54 match.
+- Choices the plan leaves open:
+  - A good whose mean price is below one raw unit counts as one without a reference price: a price of 0 would drop it.
+  - The lines that are deflated by the ratio are converted as two sums (output, intermediate), so each side is divided once.
+  - A deflator below zero (nominal GDP below zero with a real one above) gives no real figure, as a deflator of zero does.

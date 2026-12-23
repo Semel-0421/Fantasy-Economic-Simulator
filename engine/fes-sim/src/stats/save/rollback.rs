@@ -169,6 +169,13 @@ fn rollback_leaves_the_series_as_they_are() {
             kind,
         )
     });
+    let continents = world
+        .get::<crate::economy::CurrencyState>()
+        .continent_count();
+    world.stats_series.reference = crate::stats::macro_accounts::real::ReferencePrices {
+        good_q16: [(0, 1)].into(),
+        rate: vec![1; continents],
+    };
     let demand = &mut world.stats_series.demand;
     let units = std::collections::BTreeMap::from([((crate::stats::aggregate::Scope::World, 0), 9)]);
     crate::stats::series::demand_moments::observe_week(demand, &units, fes_core::Fx::ONE);
@@ -183,6 +190,7 @@ fn rollback_leaves_the_series_as_they_are() {
     let series = world.stats_series.clone();
     assert!(!series.shares.price.is_empty() && series.rates.rate.contains_key(&-1));
     assert!(!series.boundary.current.rows.is_empty() && !series.public_wages.ranges.is_empty());
+    assert!(series.reference.is_set());
     assert!(!series.prices.mean.is_empty() && !series.demand.is_empty());
     let saved = super::save_section(world);
     let rollback = StatsRollback::capture(world);

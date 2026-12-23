@@ -1,6 +1,7 @@
 //! The wire of the statistics series (section version 25).
 use super::{invalid, io, read_count, BTreeMap, Reader, SimError, VecDeque, Wire, Writer};
 use crate::stats::aggregate::{QUARTER_HISTORY, YEAR_HISTORY};
+use crate::stats::macro_accounts::real::ReferencePrices;
 use crate::stats::macro_accounts::record::{BoundaryFlows, BoundaryTotals, PublicWageMarks};
 use crate::stats::series::demand_moments::{DemandBook, DemandMoments};
 use crate::stats::series::idle::{IdleLog, IdleTotals};
@@ -103,9 +104,14 @@ wire_struct!(BoundaryTotals {
     reference_q16: i128
 });
 wire_struct!(PublicWageMarks { ranges: Vec<(u8, u32, u32)> });
+wire_struct!(ReferencePrices {
+    good_q16: BTreeMap<i32, i64>,
+    rate: Vec<i64>,
+});
 wire_struct!(StatsSeries {
     boundary: BoundaryFlows,
     public_wages: PublicWageMarks,
+    reference: ReferencePrices,
     rates: RateHistory,
     prices: PriceMoments,
     demand: DemandBook,

@@ -8,6 +8,7 @@ mod crops_tests;
 pub mod forecast;
 #[cfg(test)]
 mod forecast_tests;
+pub mod offer;
 pub mod spoilage;
 #[cfg(test)]
 mod spoilage_tests;

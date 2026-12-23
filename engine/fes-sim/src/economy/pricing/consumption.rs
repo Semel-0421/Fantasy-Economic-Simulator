@@ -49,6 +49,9 @@ pub struct Scratch<'a> {
     pub wishes: Vec<Option<super::demand::WeeklyWish>>,
     /// The food groups' cells, settled before the pass changes anything.
     pub groups: super::fresh::FreshGroups,
+    /// Per cell of a kept seasonal good; empty where no price is stepped.
+    pub kept: Vec<Option<crate::seasons::offer::KeptShelf>>,
+    pub min_offer_weeks: i32,
 }
 
 /// The mutable state a pricing job works on.

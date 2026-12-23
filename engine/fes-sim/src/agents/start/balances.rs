@@ -106,7 +106,7 @@ fn to_next_harvest(
     weekly: i64,
 ) -> i64 {
     let good = &db.goods[GoodId::from(base, QualityGrade::Mid).0 as usize];
-    if !db.is_seasonal(base) || good.traits.spoil_permille > db.config.seasons_keep_spoil_permille {
+    if !crate::seasons::offer::is_kept(db, good) {
         return 0;
     }
     weekly * i64::from(calendar.weeks_to_next_start(city, base, 0).unwrap_or(0))

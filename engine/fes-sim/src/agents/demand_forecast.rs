@@ -18,6 +18,7 @@ use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, 
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::schedule::TierSchedule;
+use crate::seasons::offer::{free_stock, shelf_weeks};
 use crate::stats::Account;
 use crate::world::{NodeTable, RoadDistances, WorldState};
 use fes_core::{Fx, IndustryTier};
@@ -132,6 +133,7 @@ impl System for DemandForecastSystem {
             cell_good: &markets.cell_good,
             stock: &state.stock_at_start,
             forecast: &state.forecast,
+            kept: shelf_weeks(&ctx.services, markets, turn),
         };
         self.measure_needs(&run);
         for pass in 0..CHAIN_PASSES {
@@ -212,6 +214,8 @@ struct Run<'a> {
     cell_good: &'a [i32],
     stock: &'a [i64],
     forecast: &'a [i64],
+    /// Per cell: weeks a kept seasonal stock must last.
+    kept: Vec<Option<i32>>,
 }
 
 impl Run<'_> {
@@ -490,7 +494,8 @@ impl DemandForecastSystem {
 
     fn tally(&mut self, run: &Run, c: usize, wanted: i64, sign: i64) {
         let k = self.cell_purse[c] * run.good_count + run.good_of(c);
-        let stock = run.stock[c];
+        let weekly = wanted / i64::from(QUARTER_WEEKS);
+        let stock = free_stock(run.stock[c], weekly, run.kept[c]);
         let need = (wanted - stock).max(0);
         self.need[c] = need;
         self.surplus[k] += sign * (stock - wanted).max(0);

@@ -278,3 +278,21 @@ Built, from the spike: `pricing/fresh.rs` (`FreshGroups`, `economy.fresh_groups`
 **Departures.** The multiplier interface is replaced by whole units (confirmed). In `tests/`: `the_order_forecast_reads_the_same_wish` is not written as one test; the `testing` feature asserts the parallel wish, the survey and the bid pass against their serial twins in every turn of every test, and all of them call the one rule. Not tested: two absorbed villages sharing their core's groups; the group of a village with two grades is a unit test on `settle`. `the_start_counts_fresh_fish` compares demand at 0, 4 and 8 units: the added fish grows in step (5% for rounding), not to the unit.
 
 **Commands:** clippy (workspace) and fmt clean. `<fresh, systems_*, household_*, economy_health, requests_*, start_*, pricing, demand_forecast, merchants, save_*, coin_conservation, spoilage, seasons, reject, contract, production_accounts>`: `500 tests run: 500 passed, 1719 skipped`.
+
+## Task 6: kept stock
+
+Built, from the spike: `seasons/offer.rs` (`is_kept`, `kept_offer`, `kept_cell`, `KeptShelf` with the weeks to the next start and the harvest still due, `free_stock`). Readers: the price step (`Reprice::stepped`), the production plan (`DemandForecastSystem::tally`), the investment check (`wanted`) and a supply contract's weekly quantity (`agree_terms`). A player's crop is not counted as due, since it goes to their warehouse.
+
+| Order | Test |
+|---|---|
+| A slow market whose period crosses a season start | `a_slow_market_keeps_its_price_across_a_season_start`: 4 turns, the start in the middle, the harvest on the shelf or mostly still due: the price stays within 5% of the anchor. The step reads the new year's stock over the new year's weeks |
+| An investment candidate reached | `grain_kept_for_the_next_harvest_does_not_stop_a_farm`: with stock to the next harvest a farm is wanted, without the rule it is not, and with far more than that it is not |
+| A grain contract reached | `a_grain_contract_leaves_the_stock_until_the_next_harvest`: weekly quantity = stock ÷ weeks to the next harvest, without the rule stock ÷ `contract_stock_weeks` |
+
+Over 56 weeks of the free seed state, whole turns (`kept_grain_lasts_the_year`): with the rule the grain farms' shelves hold grain and no price passes 1.5 times the base. Without it, the shelves are bare from about week 18 and one shelf goes past 8 times the base. Part of this is Task 3's opening shelves, which use the same line.
+
+**Failing first.** The code came from the spike. Each behaviour test runs the same case with `seasons.keep_spoil_permille` 0, where it must fail its limit.
+
+**Departures.** `quoted_stock_is_what_is_offered` is not written (the quoted quantity is still computed by the code before the change, which passes it in). The keep line is tested on grain (1‰) and produce (80‰) by moving the line, not with invented goods at 5‰ and 6‰.
+
+**Commands:** clippy (workspace) and fmt clean. `<kept, offer, grain_, systems_*, price_*, economy_health, pricing, demand_forecast, contract, investment, save_*, coin_conservation, spoilage, seasons, start, requests_*, forecast_*, fresh>`: `481 tests run: 481 passed, 1749 skipped`.

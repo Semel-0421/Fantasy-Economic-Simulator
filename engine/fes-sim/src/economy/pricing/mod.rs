@@ -19,6 +19,7 @@ use super::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketSto
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::seasons::offer::KeptShelf;
 use crate::stats::inventory::owner_group;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey, LossClass, Spoilage};
 use crate::stats::production_accounts::{Observation, ProductionClass, ProductionPeriod};
@@ -214,6 +215,7 @@ fn run(
     curve.prepare(&scratch.demand);
     scratch.groups = std::mem::take(ctx.world.get_mut::<fresh::FreshGroups>());
     scratch.settle_groups(db, (markets, cash), curve);
+    scratch.kept = KeptShelf::of(ctx, markets, turn);
     ctx.world.probe().stop("pricing/scratch", mark);
 
     let mut inline_mask = 0i32;
@@ -316,6 +318,8 @@ fn scratch<'a>(
         reach_cells: Vec::new(),
         wishes: Vec::new(),
         groups: fresh::FreshGroups::default(),
+        kept: Vec::new(),
+        min_offer_weeks: config.seasons_min_offer_weeks,
     };
     let roads = services.get::<RoadDistances>();
     for n in 0..count {

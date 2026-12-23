@@ -5,6 +5,7 @@ use super::foreign::SupplyDraft;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::MarketStore;
 use crate::probe::Counter;
+use crate::seasons::offer::kept_cell;
 use fes_core::Fx;
 use fes_data::SimulationConfig;
 
@@ -381,11 +382,19 @@ impl Reprice {
             i64::from(m.cleared_demand[c]) + i64::from(m.demand[c]) + sold,
         );
         let weekly = cleared / self.level_elapsed[level].max(1);
+        let elapsed = self.level_elapsed[level];
+        let (stock, supply) = match s.kept.get(c).copied().flatten() {
+            Some(shelf) => {
+                let stock = offered + shelf.due;
+                kept_cell(stock, shelf.weeks, s.min_offer_weeks, elapsed)
+            }
+            None => (offered - deposits, deposits),
+        };
         let mut cell = PriceCell {
             price: m.price[c],
             prev_price: m.prev_price[c],
-            stock: MarketStore::clamp_to_non_negative_int(offered - deposits),
-            supply: MarketStore::clamp_to_non_negative_int(deposits),
+            stock: MarketStore::clamp_to_non_negative_int(stock),
+            supply: MarketStore::clamp_to_non_negative_int(supply),
             demand: cleared,
         };
         let base_price = m.good_base_price[m.cell_good[c] as usize];
@@ -437,3 +446,7 @@ pub(crate) use step_survey::STEP_MARKETS;
 #[cfg(test)]
 #[path = "reprice/market_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "reprice/kept_tests.rs"]
+mod kept_tests;

@@ -1,0 +1,110 @@
+# V44 native 4-1 backend consultation: review and plan
+
+[한국어](2026-12-18-v44-backend-review-plan.ko.md) · 2026-12-18 · Claude Code (Planner) · no implementation
+
+Reviewed: `Docs/superpowers/research/2026-12-18-v44-backend/README.ko.md` and `engine/fes-sim` at `origin/codex/v44-backend-plan` (ec92bf3). The optimization work is untouched. Source was **read only, nothing was run or reproduced**; the causes below are hypotheses.
+
+## 0. Code facts
+
+- Player commands are queued (`Simulation::queue`) and applied only in the Commands phase of `step()`. No apply-now API exists. `preview_queued` applies queued + new command, reads the result, then restores state.
+- `BuyGoods`: unit price = current market price; total = filled × price. `SellGoods::bids` builds the bids; an empty list gives one message, "No funded buyer is bidding for this good here."
+- Rejections are free English strings (`CommandResult::Error(String)`), no code or arguments.
+- `GoodsTraded` carries one unit price, filled, requested, currency, turn. No IDs, fees, taxes, per-fill prices or wallet deltas.
+- `MapView`: nodes (`id`, `key`, `name`, `level`, `parent`, `continent`, `tags`) and directed routes (`from`, `to`, `turns`, `terrain`). No coordinates.
+- `Travel` pays everything at departure and fixes `arrival_turn`; there is no weekly choice, and trading is blocked while travelling. `TripQuote` exists but `try_quote` is internal.
+- `views::exchange` lists shares only, and only where a bank branch exists.
+
+## 1. Support table
+
+✅ supported · 🟡 partial · ❌ missing · ❓ unchecked
+
+**Priority 1: trade**
+
+| # | Need | Now | Design decision | Module | Check |
+|---|---|---|---|---|---|
+| 1-1 | Repeat same-week trades, decoupled from time | ❌ | `apply_now` (validate, apply, receipt); queue non-empty behaviour; in-week price rule (D1) | `simulation.rs`, `commands/mod.rs`, `trade.rs` | two buys, buy-then-sell, save/restore |
+| 1-2 | Partial fills, rejection, save right after | 🟡 | mid-week save contents | `simulation.rs` `save` | save mid-week, load, same result |
+| 1-3 | Resale rejection cause | ❌ one message | section 2 | `resale.rs` | diagnostic table |
+| 1-4 | Stable reject codes + args | ❌ | `RejectReason{code,args}`; keep old text | `commands/mod.rs`, `support.rs` | every `fail` has a code |
+| 1-5 | Buyable stock vs cart vs sellable vs market price vs real bid | 🟡 | `views::trade_board(good)` incl. bid ladder | `views.rs`, `resale.rs` | view equals actual fill |
+| 1-6 | Receipts: IDs, per-fill qty/price/currency, fee, tax, cost, net, wallet deltas | ❌ | `TradeReceipt`, saved; ID rule (D4) | `trade.rs`, `settlement.rs`, `stats` | cash diff = receipt sum |
+| 1-8 | **Same-turn resale = purchase cancel (user, 12-18).** Anything bought this turn can always be cancelled for a full refund regardless of demand; other turns use the normal sale | ❌ same-turn resale is `SellGoods`: refused without demand, and dealer offer if it sells | `CancelPurchase{receipt}` tied to the original receipt: refund total and costs, restore market stock and cart load; the receipt records created lot ids, quantity and turn (D11, per receipt); cancel is allowed when the receipt's turn is the current turn | `trade.rs`, `cargo.rs`, `settlement.rs` | buy then cancel leaves cash, stock, cart, ledger as before; cancel refused next turn |
+| 1-7 | Accounting identity, no change on reject, lost-reply replay | 🟡 reject is state-neutral by construction | request id (idempotency) + receipt lookup | same | resend creates no double charge |
+
+**Priority 2: map and settlement**
+
+| # | Need | Now | Decision | Check |
+|---|---|---|---|---|
+| 2-1 | Stable IDs, terrain, coordinates | 🟡 `key`, `terrain`, `tags`; `id` is an index; no coordinates | app persists `key`; coordinates later or keep sketch (D5) | same data hash gives same key↔id |
+| 2-2 | Direction, base turns vs expected turns and fare | 🟡 | public read-only `views::trip_quote`; choosing a destination changes nothing | state hash unchanged after query |
+| 2-3 | Weekly move/wait while travelling | ❌ | the README's goal (section 3, D3): design weekly legs of the departure-fixed model with cost attribution, abort refunds and encounters | step after design approval |
+| 2-4 | Observation week of stale prices | ❌ | who stores it (D6) | no remote or NPC-private data in responses |
+| 2-5 | Settlement entry list: market, bank branch, public facilities, availability and lock reason, ownership | ❌ | `views::settlement(node)`; check `places.rs` first (unread) | lock reasons share the reject-code scheme |
+
+**Priority 3:** securities order state machine and reservations (❓ `securities.rs` unread, reuse receipt shape); money and date precision (coins are `i64`, so send decimal strings or `BigInt`, never `Number`); manual slots keep engine save + data hash + turn + ledger (`SaveHeader` has `format_version`, `data_hash`, `seed`, `turn`), compatibility policy per D7.
+
+## 2. Resale rejection: hypotheses from the code (unverified)
+
+`SellGoods` needs **all** of: C1 a wholesaler group at this node (a village may have none, and then only a fallback contract can bid); C2 dealer cash > 0; C3 `WholesaleBids` ready room > 0; C4 `consign_room` > 0; C5 `dealer_offer(price)` > 0; C6 `resale_room` > 0 (funded retail demand after competing stock; goods just bought may already cover it). The observed 10/10 refusal at Aurelia village 1 fits C1 or C6, both normal behaviour, not necessarily bugs.
+
+Diagnostic plan (test harness, no engine edit): compute C1–C6 read-only for the 10 goods × (village 1, two cities) from the same seed. If all fail on C1, ask whether "villages cannot resell" is intended (D2). A city row that sells is the reproducible success; C1/C6 failures are the controls. Adding buyers or adjusting numbers is a separate decision.
+
+### 2-R. Diagnostic result (step A done, 12-18)
+
+Method: detached worktree at `ec92bf3` (`D:/cache/v44-diag`), `data/free` seed 1, release build, read-only test (`2026-12-18-v44-resale-diag.rs.txt`). Start turn 26, start node 18 (Aurelia Hamlet 1). Cash raised to 100,000 for the test. To read C3/C6 four items were made `pub` **in the scratch tree only**; no repository change.
+
+- The 10 goods buyable at the start node match the README's IDs, and **all 10 refuse to resell**: reproduced.
+- **C1 refuted:** all 7 nodes tested (3 villages, 3 cities, start hamlet) have one wholesaler with 13k–74k cash. C2, C4, C5 pass everywhere. Tier schedule refuted (`tier_due=true`).
+- **C6 is the cause:** `resale_room` was 0 in nearly all ~60 cases; only one (good 117, price 112, village 1-1-2) had room 1 and sold. Buying good 4 at the start node for 10 consecutive weeks (turns 26–35) was refused every time.
+- `RetailQueue` shows `units` (funded retail demand) mostly 0–14 while `ahead` (competing stock) is tens to thousands: there is no resale demand, or the shelves already cover it, in villages and cities alike. Field meanings are inferred from names; the body of `retail_queue_at` was not read.
+
+**Conclusion:** no evidence of a bug; at the start there is almost no demand to resell into, which looks designed. On this result the user decided D2 (12-18): same turn is a purchase cancel (1-8), other turns the normal demand-based sale. Guidance when no demand exists comes from 1-4 and 1-5 (reject codes, real bid view).
+**Limits:** one seed, turns 26–35, 7 nodes, one unit; measured at turn 26 / cash 100,000, not the README's turn 27 / cash 500.
+
+## 3. Decisions and question review (12-18, checked against earlier decisions and source)
+
+**Decided**
+| ID | Content | Source |
+|---|---|---|
+| D2 | Same-turn resale is a purchase cancel, always allowed with full refund; other turns use the normal demand-based sale. Built as 1-8 | user 12-18 |
+| D8 | Base commit `ec92bf3` (engine source = `c95b40f`), data `data/free` hash 14694245040191592437; local experiment results not assumed | user 12-18 |
+| D11 | Purchase cancel is per receipt; it reverses only that receipt's cart lots, and only while the receipt's turn is the current turn | user 12-18 |
+
+**Dropped from the questions** (already decided, or technical)
+| ID | Why dropped | What the plan does |
+|---|---|---|
+| D1 in-week price | Market prices change only in the pipeline's repricing (`economy/pricing/reprice.rs`); trade commands never change them. Fixed in-week price is current behaviour, so keeping it is no rule change (AGENTS rule 14); it also fits D2's full refund | same price for same-week reorders; stock and load update at once |
+| D3 weekly move/wait | The README states it as the goal; costs, refunds and allowed commands are asked of the backend | write a weekly travel design under priority 2 for plan approval; the earlier "not in 4-1" recommendation is withdrawn |
+| D4 IDs and retention | technical | monotonic integer + request id (idempotency); keep for the slot's life |
+| D5 coordinates | answer to the README's scope question: the data has none | no coordinates (sketch map), app persists `key` |
+| D6 observation week | user decision 12-14 (pixel UI): other towns show only the last-seen quote and its age; engine-held known quotes are already engine item E3 | merge with E3; never send remote live quotes, stock or demand |
+| D7 slot compatibility | load already rejects a data-hash mismatch (`simulation.rs` line 203); keeping saves across patches is a release-stage decision, not needed now | revisit at the priority 3 plan; keep rejecting until then |
+| D9 fees and taxes | the README already asks for fee, tax, cost and net amounts | all in the receipt; NPC-private decisions excluded |
+| D10 golden gate | holds either way once the plan states the re-record step; free-mode fixture runs never issue the new commands | run `fes-golden check` per engine step; if a new saved section changes the hash, re-record in that step and list it in the report |
+
+**My readings** (change on objection)
+- D1: same-week reorder price stays fixed, as now.
+- D11: partial cancel allowed within the receipt's remaining quantity.
+- D6: the 12-14 "last-seen quote" is backend-held (E3).
+- Existing engine items: E1 (queued-order cancel) overlaps 1-8 and E2 (route cost quote) overlaps 2-2; merge them.
+
+**Questions for the user now: none.**
+
+## 4. Order
+
+**Independent of the optimization:** A diagnostic harness (**done**, section 2-R); B reject-code table (doc); C view struct designs (doc); D receipt/ID/idempotency spec (after D4).
+**After optimization merges (same files):** E `apply_now` (`simulation.rs`, `preview.rs`, which collides with `preview_scratch`); F `RejectReason` rollout; G `TradeReceipt` in saves (with `format_version` and D7); H securities after E and G.
+**Sequence:** D8 (done) → A (done) → D2, D11 (done) → B, C, D → merge → E → F → G (with 1-8 purchase cancel) → settlement and map views, weekly travel design → H.
+
+## 5. Minimal change plan (when built)
+
+1. `RejectReason` beside the existing string; replace `fail(..)` calls incrementally.
+2. `TradeReceipt` as an extra event; keep `GoodsTraded`.
+3. `Simulation::apply_now(cmd, request_id)`, allowed only when the queue is empty so Commands-phase order is unchanged.
+4. Three read-only views: `trade_board`, `trip_quote`, `settlement`.
+5. Failing test first for each; the new views and receipts must not alter simulation state.
+
+## 6. Gates and limits
+
+Engine steps follow AGENTS rules 13–14; a hash change from a new saved section is re-recorded in that step and reported (section 3, D10). Benchmarks and investigative golden-hash comparisons are excluded as requested. No push; nothing committed.
+Not read: the later half of `settle` (how several bid prices become the event's single price), `settlement.rs`, `securities.rs`, `places.rs`. The README's figures (seed 1, hashes, 55-step path) were quoted, not reproduced.

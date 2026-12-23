@@ -45,3 +45,22 @@ The extra 1,000 coins are out of the set-up and the test passes. On this base it
 - `stock_market`, fiscal, bond, credit, share and short tests: `Summary [ 235.978s] 291 tests run: 291 passed (4 slow), 1839 skipped`.
 - Package gate of C1b (without `replay`): `Summary [ 208.153s] 987 tests run: 987 passed, 1281 skipped`.
 - The full suite was not run (order).
+
+## Review 1 fixes
+
+All in `take_for_security_above`, tests in `bond_desk::tests` unless named otherwise.
+
+1. Overflow: the offers and the caps are summed in `i128` and clamped to `i64::MAX` (`wide_sum`). `a_sale_over_wide_offers_does_not_overflow` failed before (add with overflow).
+2. Towns that share one account: the split goes only over nodes that are their own account and are not the payee, so each account counts once; `debug_assert_eq!(part, planned)` after the transfer. `a_node_that_shares_the_account_of_a_town_adds_no_coins` failed before (10 coins moved for no share) and does not filter its nodes; `a_town_that_sells_does_not_buy_from_itself` failed before (9 instead of 14).
+   - Was it reachable? No, neither before this branch nor on it. The old formula had the same shape: it did not filter the nodes either. But `transfer` books every payment on the town's account, so a node without its own account never holds coins, and `offers_of` computes its offer from those coins: 0. Measured every week for 104 weeks in the sample world and in the world with the living start (seed 42, 8 such nodes each): coins and offers were always 0. `only_a_node_with_its_own_account_holds_coins_and_offers` keeps this for 30 weeks. No caller passes a household account as payee: they pay a group, a bank fund, the player or a purse.
+   - `offers_of` needs no change, because it already gives such a node 0.
+3. Price: `unit_price <= 0` and `whole <= 0` return 0. `a_price_of_nothing_sells_nothing` failed before (division by zero). Not reachable from the callers: facility and venture share prices are at least 1, and the other callers pass 1.
+4. Wide split: both assertions were added to `coinage_split::a_split_of_wide_amounts_does_not_overflow`. They passed at once: no fault in `fill`.
+5. Added, all passed at once: caps binding over two rounds with a remainder, empty input and all-zero weights (`coinage_split`), `a_sale_below_its_minimum_moves_nothing`, `a_bad_report_and_a_town_short_of_coins_still_sell_whole_units`. `fill` has a `debug_assert` on equal lengths.
+
+Checks: `fmt` and `clippy` clean. The full suite was not run (order).
+
+- Stock market, fiscal, bond, credit, share and short tests: `Summary [ 270.707s] 299 tests run: 299 passed (4 slow), 1839 skipped`.
+- Package gate of C1b: `Summary [ 231.687s] 995 tests run: 995 passed, 1281 skipped`.
+
+`origin/claude/plan4a-impl` was merged after these runs; it brought only the decision log (two files under `Docs/`).

@@ -21,6 +21,7 @@ pub fn split_by_remainder(amount: i64, weights: &[i64], caps: &[i64]) -> Vec<i64
 /// The split of both: `rank` of an entry's weight and the remainder of its division says who is
 /// first for a unit left over.
 fn fill(room: i64, weights: &[i64], caps: &[i64], rank: impl Fn(i64, i128) -> i128) -> Vec<i64> {
+    debug_assert_eq!(weights.len(), caps.len());
     let n = weights.len();
     let cap_of = |i: usize| caps.get(i).copied().unwrap_or(0).max(0);
     let mut shares = vec![0i64; n];

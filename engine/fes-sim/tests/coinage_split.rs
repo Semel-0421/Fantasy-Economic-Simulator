@@ -145,6 +145,15 @@ fn a_part_short_of_coins_gives_its_units_to_the_others_up_to_their_offers() {
     assert_eq!(split_by_remainder(9, &[6, 6, 6], &[1, 6, 6]), [1, 4, 4]);
     assert_eq!(split_by_remainder(15, &[6, 6, 6], &[1, 6, 6]), [1, 6, 6]);
     assert_eq!(split_by_remainder(5, &[6, 6], &[0, 6]), [0, 5]);
+    // The first cap binds, then the second, then a unit is left over.
+    let parts = split_by_remainder(10, &[10, 5, 2, 2], &[1, 4, 10, 10]);
+    assert_eq!(parts, [1, 4, 3, 2]);
+}
+
+#[test]
+fn nothing_is_split_over_no_one() {
+    assert!(split_by_remainder(5, &[], &[]).is_empty());
+    assert_eq!(split_by_remainder(5, &[0, 0], &[3, 3]), [0, 0]);
 }
 
 #[test]
@@ -175,7 +184,15 @@ fn the_parts_sum_to_what_is_wanted_and_payable() {
 
 #[test]
 fn a_split_of_wide_amounts_does_not_overflow() {
-    let wide = i64::MAX / 3;
+    let (max, wide) = (i64::MAX, i64::MAX / 3);
+    assert_eq!(
+        split_by_remainder(max, &[max; 3], &[max; 3]),
+        [wide + 1, wide, wide]
+    );
+    assert_eq!(
+        split_by_remainder(max, &[1, max], &[max, max]),
+        [1, max - 1]
+    );
     let parts = split_by_remainder(i64::MAX - 1, &[wide; 3], &[wide; 3]);
     assert_eq!(
         parts.iter().map(|&p| p as i128).sum::<i128>(),

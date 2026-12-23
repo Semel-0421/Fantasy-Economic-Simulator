@@ -1,13 +1,258 @@
-//! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`, version 1).
-use super::columns::native_table;
+//! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`).
+use super::columns::{read_list, write_col};
+use crate::economy::markets::InventoryBasis;
+use crate::world::Component;
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-native_table! {
-    /// One row per (holder, good) with a positive quantity.
-    CargoTable, "agents.cargo", 1,
-    {
-        holder: i32,
-        good: i32,
-        quantity: i32,
+/// One physical quantity row per holder and good; basis lots follow intake order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CargoTable {
+    pub holder: Vec<i32>,
+    pub good: Vec<i32>,
+    pub quantity: Vec<i32>,
+    pub(crate) basis: CargoBasis,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CargoLot {
+    pub units: i32,
+    pub basis: Option<InventoryBasis>,
+    pub basis_currency: Option<i32>,
+    origin: Option<CargoOrigin>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CargoOrigin {
+    Loaded(i32),
+    Dispatched(i32),
+    DispatchedUnknown,
+}
+
+impl CargoLot {
+    fn new(units: i32, basis: Option<InventoryBasis>) -> Self {
+        Self {
+            units,
+            basis,
+            basis_currency: None,
+            origin: None,
+        }
+    }
+
+    pub(crate) fn in_currency(
+        units: i32,
+        basis: Option<InventoryBasis>,
+        currency: Option<i32>,
+    ) -> Self {
+        Self {
+            basis_currency: basis.and(currency),
+            ..Self::new(units, basis)
+        }
+    }
+
+    pub(crate) fn loaded(units: i32, basis: Option<InventoryBasis>, node: i32) -> Self {
+        Self {
+            units,
+            basis,
+            basis_currency: None,
+            origin: Some(CargoOrigin::Loaded(node)),
+        }
+    }
+
+    pub(crate) fn freight_source(self) -> Option<i32> {
+        match self.origin {
+            Some(CargoOrigin::Dispatched(node)) => Some(node),
+            Some(CargoOrigin::DispatchedUnknown) => Some(crate::stats::freight::UNKNOWN_SOURCE),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn allocate(self, units: i32) -> Self {
+        Self {
+            units,
+            basis: self.basis.map(|cost| cost.allocate(units, self.units)),
+            basis_currency: self.basis_currency,
+            origin: self.origin,
+        }
+    }
+}
+
+/// A row without a lot entry has no known cost or loading origin.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CargoBasis(BTreeMap<(i32, i32), VecDeque<CargoLot>>);
+
+impl CargoBasis {
+    pub(crate) fn add(&mut self, key: (i32, i32), previous: i32, lot: CargoLot) {
+        if lot.basis.is_none() && lot.origin.is_none() && !self.0.contains_key(&key) {
+            return;
+        }
+        let row = self.0.entry(key).or_insert_with(|| {
+            if previous == 0 {
+                return VecDeque::new();
+            }
+            VecDeque::from([CargoLot::new(previous, None)])
+        });
+        row.push_back(lot);
+    }
+
+    pub(crate) fn mark_dispatched(&mut self, key: (i32, i32), units: i32) {
+        let row = self
+            .0
+            .entry(key)
+            .or_insert_with(|| VecDeque::from([CargoLot::new(units, None)]));
+        for lot in row {
+            lot.origin = Some(match lot.origin {
+                Some(CargoOrigin::Loaded(node)) => CargoOrigin::Dispatched(node),
+                Some(origin) => origin,
+                None => CargoOrigin::DispatchedUnknown,
+            });
+        }
+    }
+
+    pub(crate) fn take(&mut self, key: (i32, i32), mut units: i32) -> Vec<CargoLot> {
+        if units == 0 {
+            return Vec::new();
+        }
+        let Some(row) = self.0.get_mut(&key) else {
+            return vec![CargoLot::new(units, None)];
+        };
+        let mut lots = Vec::new();
+        while units > 0 {
+            let lot = row.front_mut().expect("cargo basis covers existing stock");
+            let taken = units.min(lot.units);
+            let part = lot.allocate(taken);
+            lots.push(part);
+            units -= taken;
+            lot.units -= taken;
+            if lot.units == 0 {
+                row.pop_front();
+            } else if let (Some(cost), Some(part)) = (&mut lot.basis, part.basis) {
+                cost.subtract(part);
+            }
+        }
+        if row.is_empty() {
+            self.0.remove(&key);
+        }
+        lots
+    }
+}
+
+impl Component for CargoTable {
+    fn key(&self) -> &'static str {
+        "agents.cargo"
+    }
+
+    fn version(&self) -> i32 {
+        4
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_col(w, &self.holder);
+        write_col(w, &self.good);
+        write_col(w, &self.quantity);
+        for (&holder, &good) in self.holder.iter().zip(&self.good) {
+            let row = self.basis.0.get(&(holder, good));
+            w.write_i32(row.map_or(0, |lots| lots.len()) as i32)
+                .unwrap();
+            for lot in row.into_iter().flatten() {
+                w.write_i32(lot.units).unwrap();
+                InventoryBasis::write(lot.basis, w);
+                match lot.origin {
+                    None => w.write_u8(0).unwrap(),
+                    Some(CargoOrigin::Loaded(node)) => {
+                        w.write_u8(1).unwrap();
+                        w.write_i32(node).unwrap();
+                    }
+                    Some(CargoOrigin::Dispatched(node)) => {
+                        w.write_u8(2).unwrap();
+                        w.write_i32(node).unwrap();
+                    }
+                    Some(CargoOrigin::DispatchedUnknown) => w.write_u8(3).unwrap(),
+                }
+                if lot.basis.is_some() {
+                    w.write_i32(lot.basis_currency.unwrap_or(-1)).unwrap();
+                }
+            }
+        }
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        read_list(r, &mut self.holder)?;
+        read_list(r, &mut self.good)?;
+        read_list(r, &mut self.quantity)?;
+        if !(1..=4).contains(&version)
+            || self.good.len() != self.count()
+            || self.quantity.len() != self.count()
+        {
+            return Err(IoError::InvalidLength);
+        }
+        let mut keys = BTreeSet::new();
+        for ((&holder, &good), &units) in self.holder.iter().zip(&self.good).zip(&self.quantity) {
+            if holder < 0 || good < 0 || units < 0 || !keys.insert((holder, good)) {
+                return Err(IoError::InvalidLength);
+            }
+        }
+        self.basis.0.clear();
+        if version == 1 {
+            return Ok(());
+        }
+        let min_lot_bytes = if version == 2 { 5 } else { 6 };
+        for i in 0..self.count() {
+            let count = r.read_i32()?;
+            let quantity = self.quantity[i];
+            if !(0..=quantity).contains(&count) || count as usize > r.remaining() / min_lot_bytes {
+                return Err(IoError::InvalidLength);
+            }
+            if count == 0 {
+                continue;
+            }
+            let mut remaining = quantity;
+            let mut lots = VecDeque::new();
+            for _ in 0..count {
+                let units = r.read_i32()?;
+                if !(1..=remaining).contains(&units) {
+                    return Err(IoError::InvalidLength);
+                }
+                remaining -= units;
+                let basis = InventoryBasis::read(r)?;
+                let origin = if version == 2 {
+                    None
+                } else {
+                    match r.read_u8()? {
+                        0 => None,
+                        3 => Some(CargoOrigin::DispatchedUnknown),
+                        tag @ (1 | 2) => {
+                            let node = r.read_i32()?;
+                            if node < 0 {
+                                return Err(IoError::InvalidLength);
+                            }
+                            Some(if tag == 1 {
+                                CargoOrigin::Loaded(node)
+                            } else {
+                                CargoOrigin::Dispatched(node)
+                            })
+                        }
+                        _ => return Err(IoError::InvalidLength),
+                    }
+                };
+                let basis_currency = if version >= 4 && basis.is_some() {
+                    InventoryBasis::read_currency(r)?
+                } else {
+                    None
+                };
+                lots.push_back(CargoLot {
+                    units,
+                    basis,
+                    basis_currency,
+                    origin,
+                });
+            }
+            let key = (self.holder[i], self.good[i]);
+            if remaining != 0 || self.basis.0.insert(key, lots).is_some() {
+                return Err(IoError::InvalidLength);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -62,6 +307,10 @@ impl CargoCapacity {
 }
 
 impl CargoTable {
+    pub fn count(&self) -> usize {
+        self.holder.len()
+    }
+
     fn find(&self, holder: i32, good: i32) -> Option<usize> {
         (0..self.count()).find(|&r| self.holder[r] == holder && self.good[r] == good)
     }
@@ -71,8 +320,77 @@ impl CargoTable {
         self.find(holder, good).map_or(0, |r| self.quantity[r])
     }
 
+    pub(crate) fn quantity_room(&self, holder: i32, good: i32) -> i32 {
+        i32::MAX - self.quantity_of(holder, good)
+    }
+
     /// Adds (positive) or removes (negative) units; a row reaching zero is removed (C# `Change`).
     pub fn change(&mut self, holder: i32, good: i32, delta: i32) {
+        if delta > 0 {
+            self.add_with_basis(holder, good, delta, None);
+        } else if delta < 0 {
+            self.take_with_basis(holder, good, delta.checked_neg().expect("cargo quantity"));
+        }
+    }
+
+    pub fn add_with_basis(
+        &mut self,
+        holder: i32,
+        good: i32,
+        units: i32,
+        basis: Option<InventoryBasis>,
+    ) {
+        assert!(units > 0 && basis.is_none_or(InventoryBasis::is_valid));
+        self.add_lot(holder, good, CargoLot::new(units, basis));
+    }
+
+    pub(crate) fn add_lot(&mut self, holder: i32, good: i32, lot: CargoLot) {
+        let previous = self.quantity_of(holder, good);
+        self.change_quantity(holder, good, lot.units);
+        self.basis.add((holder, good), previous, lot);
+    }
+
+    pub(crate) fn move_player_lots(&mut self, from: i32, to: i32, good: i32, units: i32) {
+        for lot in self.take_with_basis(from, good, units) {
+            self.add_lot(to, good, lot);
+        }
+    }
+
+    pub fn take_with_basis(&mut self, holder: i32, good: i32, units: i32) -> Vec<CargoLot> {
+        assert!(units >= 0);
+        self.change_quantity(holder, good, -units);
+        self.basis.take((holder, good), units)
+    }
+
+    pub fn basis_lots(&self) -> impl Iterator<Item = (i32, i32, CargoLot)> + '_ {
+        (0..self.count()).flat_map(|row| {
+            let holder = self.holder[row];
+            let good = self.good[row];
+            let lots = self.basis.0.get(&(holder, good));
+            let unknown = lots
+                .is_none()
+                .then(|| CargoLot::new(self.quantity[row], None));
+            lots.into_iter()
+                .flatten()
+                .copied()
+                .chain(unknown)
+                .map(move |lot| (holder, good, lot))
+        })
+    }
+
+    pub(crate) fn first_lot(&self, holder: i32, good: i32) -> Option<CargoLot> {
+        let units = self.quantity_of(holder, good);
+        (units > 0).then(|| {
+            self.basis
+                .0
+                .get(&(holder, good))
+                .and_then(VecDeque::front)
+                .copied()
+                .unwrap_or(CargoLot::new(units, None))
+        })
+    }
+
+    fn change_quantity(&mut self, holder: i32, good: i32, delta: i32) {
         let row = self.find(holder, good);
         let next = row.map_or(0, |r| i64::from(self.quantity[r])) + i64::from(delta);
         assert!(
@@ -91,10 +409,17 @@ impl CargoTable {
         }
     }
 
+    fn remove_row_swap_back(&mut self, row: usize) {
+        self.holder.swap_remove(row);
+        self.good.swap_remove(row);
+        self.quantity.swap_remove(row);
+    }
+
     /// Removes everything the holder carries (C# `Clear`, from the last row down).
     pub fn clear(&mut self, holder: i32) {
         for r in (0..self.count()).rev() {
             if self.holder[r] == holder {
+                self.basis.0.remove(&(holder, self.good[r]));
                 self.remove_row_swap_back(r);
             }
         }
@@ -133,5 +458,180 @@ impl CargoTable {
             size += i64::from(self.quantity[r]) * i64::from(unit_size[g]);
         }
         (weight, size)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_legacy_cargo_rows_are_refused() {
+        let mut legacy = DotNetWriter::new(Vec::new());
+        write_col(&mut legacy, &[PLAYER_CART, PLAYER_CART]);
+        write_col(&mut legacy, &[1, 1]);
+        write_col(&mut legacy, &[2, 3]);
+        let result = CargoTable::default().read(&mut DotNetReader::new(&legacy.into_inner()), 1);
+        assert!(matches!(result, Err(IoError::InvalidLength)));
+    }
+
+    #[test]
+    fn legacy_cargo_and_partial_known_lots_round_trip() {
+        let holder = merchant_holder(0);
+        let good = 1;
+        let mut legacy = DotNetWriter::new(Vec::new());
+        write_col(&mut legacy, &[holder]);
+        write_col(&mut legacy, &[good]);
+        write_col(&mut legacy, &[2]);
+        let mut cargo = CargoTable::default();
+        cargo
+            .read(&mut DotNetReader::new(&legacy.into_inner()), 1)
+            .unwrap();
+        cargo.add_with_basis(
+            holder,
+            good,
+            4,
+            Some(InventoryBasis {
+                book: 41,
+                group: Some((3, 25)),
+            }),
+        );
+
+        let sold = cargo.take_with_basis(holder, good, 3);
+        assert_eq!(
+            sold,
+            [
+                CargoLot::new(2, None),
+                CargoLot::new(
+                    1,
+                    Some(InventoryBasis {
+                        book: 10,
+                        group: Some((3, 6))
+                    })
+                )
+            ]
+        );
+        let mut save = DotNetWriter::new(Vec::new());
+        cargo.write(&mut save);
+        let mut loaded = CargoTable::default();
+        loaded
+            .read(&mut DotNetReader::new(&save.into_inner()), cargo.version())
+            .unwrap();
+        assert_eq!(loaded, cargo);
+        assert_eq!(
+            loaded.take_with_basis(holder, good, 3),
+            [CargoLot::new(
+                3,
+                Some(InventoryBasis {
+                    book: 31,
+                    group: Some((3, 19))
+                })
+            )]
+        );
+        assert_eq!(loaded.count(), 0);
+        assert!(loaded.basis.0.is_empty());
+    }
+
+    #[test]
+    fn a_player_warehouse_round_trip_preserves_acquisition_currency_and_remainder() {
+        let mut cargo = CargoTable::default();
+        let basis = InventoryBasis {
+            book: 23,
+            group: None,
+        };
+        let good = 1;
+        cargo.add_lot(
+            PLAYER_CART,
+            good,
+            CargoLot::in_currency(3, Some(basis), Some(0)),
+        );
+        cargo.move_player_lots(PLAYER_CART, warehouse_holder(0), good, 2);
+        let mut save = DotNetWriter::new(Vec::new());
+        cargo.write(&mut save);
+        let mut loaded = CargoTable::default();
+        loaded
+            .read(&mut DotNetReader::new(&save.into_inner()), cargo.version())
+            .unwrap();
+        loaded.move_player_lots(warehouse_holder(0), PLAYER_CART, good, 2);
+        let lots = loaded.take_with_basis(PLAYER_CART, good, 3);
+        assert_eq!(
+            lots,
+            [
+                CargoLot::in_currency(
+                    1,
+                    Some(InventoryBasis {
+                        book: 8,
+                        group: None
+                    }),
+                    Some(0)
+                ),
+                CargoLot::in_currency(
+                    2,
+                    Some(InventoryBasis {
+                        book: 15,
+                        group: None
+                    }),
+                    Some(0)
+                ),
+            ]
+        );
+        loaded.add_with_basis(PLAYER_CART, good, 1, Some(basis));
+        loaded.move_player_lots(PLAYER_CART, warehouse_holder(0), good, 1);
+        loaded.move_player_lots(warehouse_holder(0), PLAYER_CART, good, 1);
+        let legacy = loaded.take_with_basis(PLAYER_CART, good, 1);
+        assert_eq!(
+            (legacy[0].basis, legacy[0].basis_currency),
+            (Some(basis), None)
+        );
+    }
+
+    #[test]
+    fn dispatched_origin_survives_save_and_partial_unload() {
+        let holder = merchant_holder(0);
+        let key = (holder, 1);
+        let mut legacy = DotNetWriter::new(Vec::new());
+        write_col(&mut legacy, &[holder]);
+        write_col(&mut legacy, &[key.1]);
+        write_col(&mut legacy, &[1]);
+        legacy.write_i32(1).unwrap();
+        legacy.write_i32(1).unwrap();
+        InventoryBasis::write(
+            Some(InventoryBasis {
+                book: 8,
+                group: None,
+            }),
+            &mut legacy,
+        );
+        let mut cargo = CargoTable::default();
+        cargo
+            .read(&mut DotNetReader::new(&legacy.into_inner()), 2)
+            .unwrap();
+        cargo.change_quantity(holder, key.1, 3);
+        cargo.basis.add(key, 1, CargoLot::loaded(3, None, 6));
+        assert_eq!(
+            cargo.first_lot(holder, key.1).unwrap().freight_source(),
+            None
+        );
+        cargo.basis.mark_dispatched(key, 4);
+        cargo.change_quantity(holder, key.1, 1);
+        cargo.basis.add(key, 4, CargoLot::loaded(1, None, 7));
+        let mut save = DotNetWriter::new(Vec::new());
+        cargo.write(&mut save);
+        let mut loaded = CargoTable::default();
+        loaded
+            .read(&mut DotNetReader::new(&save.into_inner()), cargo.version())
+            .unwrap();
+
+        let first = loaded.take_with_basis(holder, key.1, 2);
+        assert_eq!(
+            first[0].freight_source(),
+            Some(crate::stats::freight::UNKNOWN_SOURCE)
+        );
+        assert_eq!(first[0].basis.unwrap().book, 8);
+        assert_eq!(first[1].freight_source(), Some(6));
+        let remaining = loaded.take_with_basis(holder, key.1, 3);
+        assert_eq!(remaining[0].freight_source(), Some(6));
+        assert_eq!(remaining[0].units, 2);
+        assert_eq!(remaining[1].freight_source(), None);
     }
 }

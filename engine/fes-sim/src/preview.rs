@@ -4,12 +4,14 @@
 use crate::agents::credit::{BondOffers, CreditStats};
 use crate::agents::player::PlayerState;
 use crate::commands::player_command::PlayerCommand;
+use crate::commands::trade::{ConsignmentChanged, GoodsTraded};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
+use crate::economy::markets::LotBook;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::scenario::ScenarioRules;
 use crate::simulation::Simulation;
-use crate::views::{self, CargoView, PurseView};
+use crate::views::{self, CargoView, ConsignmentView, PurseView};
 
 /// What the player's position would be once the queued commands and this one apply.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +23,9 @@ pub struct CommandPreview {
     pub cargo: CargoView,
     /// (good, stock) of the market where the player then stands.
     pub stock: Vec<(i32, i32)>,
+    pub consignments: Vec<ConsignmentView>,
+    pub trades: Vec<GoodsTraded>,
+    pub consignment_changes: Vec<ConsignmentChanged>,
 }
 
 /// The player's position now, with `error` as the command's answer.
@@ -32,7 +37,7 @@ pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
         .filter_map(|g| {
             markets
                 .try_find_cell(node, g)
-                .map(|c| (g, markets.stock[c]))
+                .map(|c| (g, markets.stock[c].saturating_add(markets.owned_units(c))))
         })
         .collect();
     CommandPreview {
@@ -40,6 +45,9 @@ pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
         purse: views::purse(ctx),
         cargo: views::cargo(ctx),
         stock,
+        consignments: views::consignments(ctx),
+        trades: Vec::new(),
+        consignment_changes: Vec::new(),
     }
 }
 
@@ -59,6 +67,9 @@ fn run(ctx: &mut SimContext, cmd: &dyn Command) -> Option<String> {
 /// household payments and bond/share purchases). Keep this list in sync with command writes.
 #[derive(Default)]
 pub(crate) struct Scratch {
+    lots: LotBook,
+    sold_owned: Vec<i32>,
+    deposited_owned: Vec<i32>,
     stock: Vec<i32>,
     supply: Vec<i32>,
     demand: Vec<i32>,
@@ -76,6 +87,9 @@ const UNSERIALIZED: [&str; 3] = [
 impl Scratch {
     fn take(&mut self, ctx: &SimContext) {
         if let Some(m) = ctx.world.try_get::<MarketStore>() {
+            self.lots.clone_from(&m.lots);
+            self.sold_owned.clone_from(&m.sold_owned);
+            self.deposited_owned.clone_from(&m.deposited_owned);
             self.stock.clone_from(&m.stock);
             self.supply.clone_from(&m.supply);
             self.demand.clone_from(&m.demand);
@@ -90,6 +104,9 @@ impl Scratch {
     fn put_back(&mut self, ctx: &mut SimContext) {
         if ctx.world.try_get::<MarketStore>().is_some() {
             let m = ctx.world.get_mut::<MarketStore>();
+            std::mem::swap(&mut m.lots, &mut self.lots);
+            std::mem::swap(&mut m.sold_owned, &mut self.sold_owned);
+            std::mem::swap(&mut m.deposited_owned, &mut self.deposited_owned);
             std::mem::swap(&mut m.stock, &mut self.stock);
             std::mem::swap(&mut m.supply, &mut self.supply);
             std::mem::swap(&mut m.demand, &mut self.demand);
@@ -107,6 +124,7 @@ struct Saved {
     credit: Option<CreditStats>,
     offers: Option<BondOffers>,
     rules: Option<ScenarioRules>,
+    opening_reserve: Option<crate::scenario::rules::OpeningBid>,
 }
 
 impl Saved {
@@ -115,6 +133,7 @@ impl Saved {
             credit: ctx.services.try_get::<CreditStats>().cloned(),
             offers: ctx.services.try_get::<BondOffers>().cloned(),
             rules: ctx.services.try_get::<ScenarioRules>().cloned(),
+            opening_reserve: ctx.world.opening_reserve,
         }
     }
 
@@ -122,6 +141,7 @@ impl Saved {
         restore(ctx, self.credit);
         restore(ctx, self.offers);
         restore(ctx, self.rules);
+        ctx.world.opening_reserve = self.opening_reserve;
     }
 }
 
@@ -141,6 +161,8 @@ impl Simulation {
         // Previewed transactions belong to the hypothetical run.
         let journal = std::mem::take(&mut ctx.world.journal);
         let bonds = std::mem::take(&mut ctx.world.bond_evidence);
+        let fraud = ctx.world.fraud.clone();
+        let reported = ctx.world.group_statements.reported.clone();
         let filing_count = ctx.world.group_statements.len();
         let basis = ctx.world.facility_basis.clone();
         cmd.prepare(ctx);
@@ -164,8 +186,11 @@ impl Simulation {
         for q in &queued {
             run(ctx, q.as_ref());
         }
+        let trade_start = ctx.events.pending_len();
         let error = run(ctx, cmd);
-        let out = position(ctx, error);
+        let mut out = position(ctx, error);
+        out.trades = ctx.events.pending_since(trade_start).copied().collect();
+        out.consignment_changes = ctx.events.pending_since(trade_start).copied().collect();
         for s in &world {
             ctx.world
                 .load_section(s)
@@ -179,7 +204,9 @@ impl Simulation {
         ctx.world.journal = journal;
         ctx.world.facility_basis = basis;
         ctx.world.bond_evidence = bonds;
+        ctx.world.fraud = fraud;
         ctx.world.group_statements.truncate(filing_count);
+        ctx.world.group_statements.reported = reported;
         out
     }
 }

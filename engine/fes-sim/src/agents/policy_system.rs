@@ -5,7 +5,7 @@
 use super::asset_prices::facility_value;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::finance::FinanceState;
-use super::groups::{city_of, GroupTable, KIND_GUILD, KIND_STATE_ENTERPRISE};
+use super::groups::{city_of, GroupTable, KIND_GUILD, KIND_STATE_ENTERPRISE, KIND_WHOLESALER};
 use super::merchants::{capital_start, AgentTable};
 use super::policy::PolicyState;
 use super::requests::RequestBoard;
@@ -306,6 +306,9 @@ impl Review<'_> {
                 last.push(worth[g]);
             }
             let groups = self.world.get::<GroupTable>();
+            if groups.kind[g] == KIND_WHOLESALER {
+                continue;
+            }
             let (node, cash, player) = (groups.node[g], groups.cash[g], groups.is_player[g]);
             let nation = self.nation_of(node);
             if nation < 0 {

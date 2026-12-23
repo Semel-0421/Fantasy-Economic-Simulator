@@ -3,17 +3,16 @@ use super::support::{
     fail, known_good, load_capacity, local_coins, local_continent, needs_license, nodes, player,
     site_check, withdrawable,
 };
-use crate::agents::bank_seizure::trader_offer;
 use crate::agents::banks::change_deposit;
 use crate::agents::banks::BankState;
-use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoTable, PLAYER_CART};
+use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
-use crate::agents::purses::PurseState;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
-use crate::economy::MarketStore;
-use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
+use crate::economy::settlement::quote_with_funds;
+use crate::economy::{clear_market_order, MarketOrder, MarketStore};
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::NodeBanks;
 use fes_core::WorldLevel;
 
@@ -27,6 +26,9 @@ pub struct GoodsTraded {
     pub requested: i32,
     pub filled: i32,
     pub price: i32,
+    /// Currency of the receipt when different from the delivery market.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub price_continent: Option<i32>,
     pub turn: i32,
 }
 
@@ -39,30 +41,6 @@ pub struct CargoMoved {
     pub to_warehouse: bool,
     pub requested: i32,
     pub moved: i32,
-}
-
-/// C# `MarketFlows.Buy`.
-pub fn market_buy(markets: &mut MarketStore, cell: usize, quantity: i32) {
-    assert!(
-        quantity >= 0 && quantity <= markets.stock[cell],
-        "Cannot buy {quantity} of stock {}.",
-        markets.stock[cell]
-    );
-    markets.stock[cell] -= quantity;
-    markets.supply[cell] = MarketStore::clamp_to_non_negative_int(
-        i64::from(markets.supply[cell]) + i64::from(quantity),
-    );
-    markets.demand[cell] = MarketStore::clamp_to_non_negative_int(
-        i64::from(markets.demand[cell]) + i64::from(quantity),
-    );
-}
-
-/// C# `MarketFlows.Sell`.
-pub fn market_sell(markets: &mut MarketStore, cell: usize, quantity: i32) {
-    assert!(quantity >= 0, "negative sale");
-    markets.supply[cell] = MarketStore::clamp_to_non_negative_int(
-        i64::from(markets.supply[cell]) + i64::from(quantity),
-    );
 }
 
 /// C# `PlayerTrade.Check`: the market cell, or an error.
@@ -92,6 +70,15 @@ pub struct BuyGoods {
 }
 
 impl BuyGoods {
+    fn order(ctx: &SimContext, cell: usize, units: i32) -> MarketOrder {
+        MarketOrder {
+            buyer: Account::Player(local_continent(ctx) as i32),
+            cell,
+            units,
+            limit: ctx.world.get::<MarketStore>().price[cell],
+        }
+    }
+
     fn funds(&self, ctx: &SimContext) -> i64 {
         let funds = local_coins(ctx);
         let nation = if self.pay_from_deposit {
@@ -108,52 +95,68 @@ impl BuyGoods {
         funds + withdrawable(ctx, n).min(ctx.world.get::<BankState>().reserve[n])
     }
 
-    fn fill(&self, ctx: &SimContext, cell: usize) -> i32 {
+    fn available(&self, ctx: &SimContext, cell: usize) -> i32 {
         let markets = ctx.world.get::<MarketStore>();
-        let load = ctx.world.get::<CargoTable>().load_of(
-            PLAYER_CART,
-            &markets.good_weight,
-            &markets.good_size,
-        );
+        if markets.price[cell] <= 0 {
+            return 0;
+        }
+        let cargo = ctx.world.get::<CargoTable>();
+        let load = cargo.load_of(PLAYER_CART, &markets.good_weight, &markets.good_size);
         let g = self.good as usize;
-        let mut fill = i64::from(self.quantity).min(i64::from(markets.stock[cell]));
-        fill = fill.min(i64::from(load_capacity(ctx).max_additional(
-            load,
-            markets.good_weight[g],
-            markets.good_size[g],
-        )));
-        fill = fill.min(self.funds(ctx) / i64::from(markets.price[cell]));
-        fill.max(0) as i32
+        let units = self
+            .quantity
+            .min(cargo.quantity_room(PLAYER_CART, self.good))
+            .min(load_capacity(ctx).max_additional(
+                load,
+                markets.good_weight[g],
+                markets.good_size[g],
+            ));
+        quote_with_funds(ctx, Self::order(ctx, cell, units), self.funds(ctx))
+            .map_or(0, |quote| units - quote.unfilled)
     }
 }
 
 impl Command for BuyGoods {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
-        match trade_check(ctx, self.good, self.quantity) {
-            Err(e) => fail(e),
-            Ok(cell) if self.fill(ctx, cell) > 0 => CommandResult::Ok,
-            Ok(_) => fail("Nothing can be bought: no stock, room or cash."),
+        let cell = match trade_check(ctx, self.good, self.quantity) {
+            Ok(cell) => cell,
+            Err(e) => return fail(e),
+        };
+        let available = self.available(ctx, cell);
+        if available == 0 {
+            return fail("Nothing can be bought: no stock, room or cash.");
         }
+        if crate::scenario::rules::opening_purchase_limit(
+            ctx,
+            ctx.world.get::<MarketStore>().price[cell],
+            available,
+        ) == 0
+        {
+            return fail("The buyer and the local noble cannot fund the guaranteed first resale.");
+        }
+        CommandResult::Ok
     }
 
     fn apply(&self, ctx: &mut SimContext) {
         let Ok(cell) = trade_check(ctx, self.good, self.quantity) else {
             return;
         };
-        let filled = self.fill(ctx, cell);
         let node = player(ctx).node;
         let price = ctx.world.get::<MarketStore>().price[cell];
+        let filled =
+            crate::scenario::rules::opening_purchase_limit(ctx, price, self.available(ctx, cell));
+        if filled <= 0 {
+            return;
+        }
+        crate::scenario::rules::authorize_opening(ctx, self.good, price, filled);
         let cost = i64::from(filled) * i64::from(price);
         let player = Account::Player(local_continent(ctx) as i32);
-        let traders = Account::Float(ctx.world.get::<PurseState>().node_float[node as usize]);
-        let from_coins = transfer(
-            &mut ctx.world,
-            player,
-            traders,
-            cost,
-            TransferKind::Purchase,
-        );
-        if cost > from_coins {
+        let from_deposit = if filled > 0 {
+            cost - local_coins(ctx).min(cost)
+        } else {
+            0
+        };
+        if from_deposit > 0 {
             let nation = ctx
                 .services
                 .get::<NodeBanks>()
@@ -161,33 +164,29 @@ impl Command for BuyGoods {
             let paid = transfer(
                 &mut ctx.world,
                 Account::BankReserve(nation as i32),
-                traders,
-                cost - from_coins,
-                TransferKind::Purchase,
+                player,
+                from_deposit,
+                TransferKind::Withdraw,
             );
             change_deposit(&mut ctx.world, nation as i32, -paid, false);
             let turn = ctx.turn();
             ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation] = turn;
         }
-        let turn = ctx.turn();
-        record_goods(
-            &mut ctx.world,
-            GoodsRecord {
-                seller: traders,
-                buyer: player,
-                good: self.good,
-                qty: i64::from(filled),
-                value: cost,
-                turn,
-            },
+        let order = Self::order(ctx, cell, filled);
+        let sale = clear_market_order(ctx, order).expect("validated and funded player purchase");
+        assert_eq!(sale.unfilled, 0);
+        ctx.world.get_mut::<CargoTable>().add_lot(
+            PLAYER_CART,
+            self.good,
+            CargoLot::in_currency(
+                filled,
+                Some(crate::economy::markets::InventoryBasis {
+                    book: sale.buyer_debit,
+                    group: None,
+                }),
+                Some(sale.buyer_currency),
+            ),
         );
-        ctx.world
-            .get_mut::<CargoTable>()
-            .change(PLAYER_CART, self.good, filled);
-        market_buy(ctx.world.get_mut::<MarketStore>(), cell, filled);
-        if filled > 0 {
-            crate::scenario::rules::note_purchase(&mut ctx.services, self.good, price, filled);
-        }
         let turn = ctx.turn();
         ctx.events.publish(GoodsTraded {
             market: node,
@@ -196,6 +195,7 @@ impl Command for BuyGoods {
             requested: self.quantity,
             filled,
             price,
+            price_continent: None,
             turn,
         });
     }
@@ -223,33 +223,10 @@ pub struct SellGoods {
     pub quantity: i32,
 }
 
-impl SellGoods {
-    /// The market's offer.
-    fn market_offer(&self, ctx: &SimContext, cell: usize) -> i32 {
-        trader_offer(
-            ctx.services.database.config.trader_spread,
-            ctx.world.get::<MarketStore>().price[cell],
-        )
-    }
-
-    /// The best offer: the protected opening's, while it lasts, else the market's.
-    fn offer(&self, ctx: &SimContext, cell: usize) -> i32 {
-        let offer = self.market_offer(ctx, cell);
-        crate::scenario::rules::opening_offer(&ctx.services, self.good, offer)
-    }
-
-    fn fill(&self, ctx: &SimContext, cell: usize) -> i32 {
-        let held = ctx
-            .world
-            .get::<CargoTable>()
-            .quantity_of(PLAYER_CART, self.good);
-        ctx.world.get::<PurseState>().sellable(
-            player(ctx).node,
-            self.quantity.min(held),
-            i64::from(self.offer(ctx, cell)),
-        )
-    }
-}
+mod consignment;
+mod resale;
+pub use consignment::{ConsignGoods, ConsignmentChanged, WithdrawConsignment};
+pub(crate) use resale::{resale_room, resale_room_at};
 
 impl Command for SellGoods {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
@@ -268,10 +245,10 @@ impl Command for SellGoods {
         {
             return fail("The cart holds none of this good.");
         }
-        if self.fill(ctx, cell) > 0 {
-            CommandResult::Ok
+        if self.bids(ctx, cell).is_empty() {
+            fail("No funded buyer is bidding for this good here.")
         } else {
-            fail("The traders here have no money to pay.")
+            CommandResult::Ok
         }
     }
 
@@ -279,61 +256,8 @@ impl Command for SellGoods {
         let Ok(cell) = trade_check(ctx, self.good, self.quantity) else {
             return;
         };
-        let filled = self.fill(ctx, cell);
-        let node = player(ctx).node;
-        // A protected opening pays its offer for the first purchase's units only (spec 5.3).
-        let protected = filled.min(crate::scenario::rules::opening_quantity(
-            &ctx.services,
-            self.good,
-        ));
-        let parts = [
-            (protected, self.offer(ctx, cell)),
-            (filled - protected, self.market_offer(ctx, cell)),
-        ];
-        if filled > 0 {
-            crate::scenario::rules::note_sale(&mut ctx.services);
-        }
-        let paid: i64 = parts
-            .iter()
-            .map(|&(n, p)| i64::from(n) * i64::from(p))
-            .sum();
-        let player = Account::Player(local_continent(ctx) as i32);
-        let traders = Account::Float(ctx.world.get::<PurseState>().node_float[node as usize]);
-        transfer(
-            &mut ctx.world,
-            traders,
-            player,
-            paid,
-            TransferKind::Purchase,
-        );
-        ctx.world
-            .get_mut::<CargoTable>()
-            .change(PLAYER_CART, self.good, -filled);
-        market_sell(ctx.world.get_mut::<MarketStore>(), cell, filled);
-        let turn = ctx.turn();
-        // One trade per price paid; a sale that filled nothing still reports the best offer.
-        let shown = if filled == 0 { &parts[..1] } else { &parts[..] };
-        for &(part, price) in shown.iter().filter(|p| p.0 > 0 || filled == 0) {
-            record_goods(
-                &mut ctx.world,
-                GoodsRecord {
-                    seller: player,
-                    buyer: traders,
-                    good: self.good,
-                    qty: i64::from(part),
-                    value: i64::from(price) * i64::from(part),
-                    turn,
-                },
-            );
-            ctx.events.publish(GoodsTraded {
-                market: node,
-                good: self.good,
-                bought: false,
-                requested: self.quantity,
-                filled: part,
-                price,
-                turn,
-            });
+        if player_may_sell(ctx, self.good, player(ctx).node) {
+            self.settle(ctx, cell);
         }
     }
 }
@@ -373,7 +297,9 @@ impl MoveCargo {
             markets.good_weight[g],
             markets.good_size[g],
         );
-        self.quantity.min(held.min(room))
+        self.quantity
+            .min(held.min(room))
+            .min(cargo.quantity_room(to, self.good))
     }
 }
 
@@ -404,9 +330,9 @@ impl Command for MoveCargo {
         } else {
             (warehouse, PLAYER_CART)
         };
-        let cargo = ctx.world.get_mut::<CargoTable>();
-        cargo.change(from, self.good, -moved);
-        cargo.change(to, self.good, moved);
+        ctx.world
+            .get_mut::<CargoTable>()
+            .move_player_lots(from, to, self.good, moved);
         ctx.events.publish(CargoMoved {
             facility: self.facility,
             good: self.good,

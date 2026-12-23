@@ -103,7 +103,6 @@ pub fn economics(
             inputs += n * price;
         }
     }
-    let revenue = revenue - c.trader_spread.mul_int(revenue);
     let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
     let upkeep = c.facility_upkeep[tier] * i64::from(facilities.level[f])
         + Fx::mul_int_raw(wage_base, c.facility_output_wage.raw());
@@ -245,7 +244,8 @@ fn post_for_line(
     let need = units(lines, k, e.output);
     let (good, cell) = (lines.good[k], lines.cell[k] as usize);
     let markets = ctx.world.get::<MarketStore>();
-    if need == 0 || i64::from(markets.stock[cell]) >= need {
+    let available = i64::from(markets.owned_units(cell));
+    if need == 0 || available >= need {
         return; // nothing needed, or the market covers it
     }
     let price = i64::from(markets.price[cell]);

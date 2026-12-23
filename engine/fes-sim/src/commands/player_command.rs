@@ -2,6 +2,7 @@
 //! `PlayerCommand` and the simulation thread turns it into the command object.
 use super::bank::{BankTransfer, Bid, Exchange, RepayLoan, TakeLoan};
 use super::bonds::{BuyBond, SellBond};
+use super::disclosure::SetDisclosure;
 use super::facility::{
     BuyFacility, ExpandFacility, FoundCompany, MoveFacilityCash, RepurposeFacility,
     SetFacilityControl,
@@ -12,9 +13,10 @@ use super::requests::{SetFacilityRequests, TakeRequest};
 use super::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
 };
-use super::trade::{BuyGoods, MoveCargo, SellGoods};
+use super::trade::{BuyGoods, ConsignGoods, MoveCargo, SellGoods, WithdrawConsignment};
 use super::travel::Travel;
 use super::Command;
+use crate::stats::fraud::FraudMethod;
 
 /// One C# `ICommand` per variant, with the same fields. Ids are dense indices; enum-typed C#
 /// fields (`GuidanceAxis`, `ControlMode`, `PolicyKind`, `AssetMarketKind`, `TradeLicenseKind`) are
@@ -132,6 +134,14 @@ pub enum PlayerCommand {
         good: i32,
         quantity: i32,
     },
+    ConsignGoods {
+        good: i32,
+        quantity: i32,
+    },
+    WithdrawConsignment {
+        good: i32,
+        quantity: i32,
+    },
     MoveCargo {
         facility: i32,
         good: i32,
@@ -154,6 +164,11 @@ pub enum PlayerCommand {
     TakeRequest {
         request: i32,
         quantity: i64,
+    },
+    SetDisclosure {
+        group: i32,
+        method: FraudMethod,
+        amount: i64,
     },
     SetFacilityRequests {
         facility: i32,
@@ -279,6 +294,10 @@ impl PlayerCommand {
                 pay_from_deposit,
             }),
             P::SellGoods { good, quantity } => Box::new(SellGoods { good, quantity }),
+            P::ConsignGoods { good, quantity } => Box::new(ConsignGoods { good, quantity }),
+            P::WithdrawConsignment { good, quantity } => {
+                Box::new(WithdrawConsignment { good, quantity })
+            }
             P::MoveCargo {
                 facility,
                 good,
@@ -302,6 +321,15 @@ impl PlayerCommand {
             P::BuyVentureShare { venture, count } => Box::new(BuyVentureShare { venture, count }),
             P::SellVentureShare { venture, count } => Box::new(SellVentureShare { venture, count }),
             P::TakeRequest { request, quantity } => Box::new(TakeRequest { request, quantity }),
+            P::SetDisclosure {
+                group,
+                method,
+                amount,
+            } => Box::new(SetDisclosure {
+                group,
+                method,
+                amount,
+            }),
             P::SetFacilityRequests { facility, on } => {
                 Box::new(SetFacilityRequests { facility, on })
             }
@@ -393,6 +421,8 @@ from_command! {
                 pay_from_deposit
             },
     SellGoods { good, quantity },
+    ConsignGoods { good, quantity },
+    WithdrawConsignment { good, quantity },
     MoveCargo {
                 facility,
                 good,
@@ -407,6 +437,7 @@ from_command! {
     BuyVentureShare { venture, count },
     SellVentureShare { venture, count },
     TakeRequest { request, quantity },
+    SetDisclosure { group, method, amount },
     SetFacilityRequests { facility, on },
 }
 

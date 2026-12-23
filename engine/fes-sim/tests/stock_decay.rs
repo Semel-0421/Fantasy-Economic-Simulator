@@ -5,6 +5,7 @@ mod common;
 use common::{assert_conserved, build_sample};
 use fes_sim::economy::pricing::decay::decay_loss;
 use fes_sim::economy::{MarketStore, PricingSystem};
+use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, System};
 
@@ -84,11 +85,8 @@ fn step_with(rate: &str, raw: bool, prep: impl Fn(&mut MarketStore, usize)) -> (
 }
 
 fn glut(m: &mut MarketStore, cell: usize) {
-    m.stock[cell] = 10_000;
-    m.supply[cell] = 0;
+    common::set_owner_offer(m, cell, Account::Facility(0), 10_000);
     m.demand[cell] = 0;
-    m.consigned[cell] = 0;
-    m.consigned_owed[cell] = 7;
 }
 
 #[test]
@@ -99,7 +97,7 @@ fn raw_stock_above_cover_shrinks_in_a_step() {
         off.world().get::<MarketStore>(),
         on.world().get::<MarketStore>(),
     );
-    let kept = i64::from(a.stock[cell]);
+    let kept = i64::from(a.owned_units(cell));
     let loss = decay_loss(
         kept,
         i64::from(a.weekly_demand[cell]),
@@ -108,9 +106,8 @@ fn raw_stock_above_cover_shrinks_in_a_step() {
         elapsed_of(&on, cell),
     );
     assert!(loss > 0, "the glut is above cover");
-    assert_eq!(kept - loss, i64::from(b.stock[cell]));
+    assert_eq!(kept - loss, i64::from(b.owned_units(cell)));
     assert_eq!(a.consigned_owed[cell], b.consigned_owed[cell]);
-    assert_eq!(7, b.consigned_owed[cell], "no coins owed move");
 }
 
 #[test]
@@ -121,7 +118,7 @@ fn non_raw_stock_is_untouched() {
         off.world().get::<MarketStore>(),
         on.world().get::<MarketStore>(),
     );
-    assert_eq!(a.stock[cell], b.stock[cell]);
+    assert_eq!(a.owned_units(cell), b.owned_units(cell));
     assert_eq!(a.supply[cell], b.supply[cell]);
     assert_eq!(a.price[cell], b.price[cell]);
     assert_eq!(a.consigned[cell], b.consigned[cell]);
@@ -131,11 +128,9 @@ fn non_raw_stock_is_untouched() {
 #[test]
 fn decay_takes_consigned_in_proportion() {
     let prep = |m: &mut MarketStore, cell: usize| {
-        m.stock[cell] = 1000;
-        m.supply[cell] = 0;
+        common::set_owner_offer(m, cell, Account::Facility(0), 600);
+        assert!(m.consign_owned(cell, Account::Facility(1), 400));
         m.demand[cell] = 0;
-        m.consigned[cell] = 400;
-        m.consigned_owed[cell] = 0;
     };
     let (off, cell) = step_with("market.decay_permille,0", true, prep);
     let (on, _) = step_with(RATE, true, prep);
@@ -143,7 +138,10 @@ fn decay_takes_consigned_in_proportion() {
         off.world().get::<MarketStore>(),
         on.world().get::<MarketStore>(),
     );
-    let (pool, owned) = (i64::from(a.stock[cell]), a.consigned[cell]);
+    let (pool, owned) = (
+        i64::from(a.owned_units(cell)),
+        i64::from(a.owned_by(cell, Account::Facility(1))),
+    );
     let loss = decay_loss(
         pool,
         i64::from(a.weekly_demand[cell]),
@@ -155,9 +153,38 @@ fn decay_takes_consigned_in_proportion() {
         loss > 0 && owned > 0,
         "a decay with consigned units in the pool"
     );
-    assert_eq!(owned - loss * owned / pool, b.consigned[cell]);
-    assert!((0..=i64::from(b.stock[cell])).contains(&b.consigned[cell]));
+    let remaining = i64::from(b.owned_by(cell, Account::Facility(1)));
+    let loss_share = owned - remaining;
+    assert!((loss_share * pool - loss * owned).abs() < pool);
+    assert_eq!(pool - loss, i64::from(b.owned_units(cell)));
     assert_eq!(0, b.consigned_owed[cell], "nobody is paid for lost units");
+}
+
+#[test]
+fn pricing_spoils_titled_stock_once_at_the_owners_expense() {
+    let owner = Account::Facility(0);
+    let prep = |m: &mut MarketStore, cell: usize| {
+        common::set_owner_offer(m, cell, owner, 10_000);
+    };
+    let (off, cell) = step_with("market.decay_permille,0", true, prep);
+    let (on, _) = step_with(RATE, true, prep);
+    let before = off.world().get::<MarketStore>();
+    let after = on.world().get::<MarketStore>();
+    let held = before.owned_by(cell, owner);
+    let loss = decay_loss(
+        i64::from(held),
+        i64::from(before.weekly_demand[cell]),
+        COVER,
+        100,
+        elapsed_of(&on, cell),
+    );
+    assert!(loss > 0);
+    assert_eq!(
+        i64::from(after.owned_by(cell, owner)),
+        i64::from(held) - loss
+    );
+    assert_eq!((after.stock[cell], after.supply[cell]), (0, 0));
+    assert_eq!(before.consigned_owed[cell], after.consigned_owed[cell]);
 }
 
 #[test]

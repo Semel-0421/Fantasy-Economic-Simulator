@@ -1,20 +1,14 @@
-import { t as i18nText } from '../i18n';
+import { formatNumber, t as i18nText } from '../i18n';
 import { goodIcon } from '../assets/goods';
 import { goodName } from '../data/names';
 // The market of the town the player stands in (market view): goods, buy price, trader offer, stock
-// and what the cart holds. Choosing a good opens the trade form; Buy or Sell first previews the
-// command (cost, or the simulation's refusal) and only Confirm queues it for this week.
-import type { CommandResult, PlayerCommand, Views } from '../sim/types';
+// and what the cart holds. The engine previews each order before it can be queued for this week.
+import type { CommandPreview, ConsignmentChange, PlayerCommand, TradeFill, Views } from '../sim/types';
 import { button, el } from './dom';
-import { errorBox, rejection } from './errors';
+import { errorBox } from './errors';
 
 export type Quote = Views['market']['quotes'][number];
-export type Side = 'buy' | 'sell';
-export interface Estimate {
-  units: number;
-  unit: number;
-  total: number;
-}
+type Side = 'buy' | 'sell' | 'consign' | 'withdraw';
 
 const FX_ONE = 65536;
 /** Market prices are whole coins carried as raw Fx. */
@@ -30,32 +24,36 @@ export function goodLabel(key: string): string {
   return i18nText('market.graded-good', { name, grade: label });
 }
 
-/**
- * What the order would move at today's prices: a buy is capped by the stock, a sale by the cart.
- * The simulation may fill less still (cart room, coins, the traders' purse) when the week runs.
- */
-export function estimate(side: Side, q: Quote, quantity: number, held: number): Estimate {
-  const units = Math.max(0, Math.min(quantity, side === 'buy' ? q.stock : held));
-  const unit = side === 'buy' ? coinsOf(q.price) : q.offer;
-  return { units, unit, total: units * unit };
+const unitsOf = (units: number, requested: number): string => units === requested ? formatNumber(units)
+  : i18nText('market.of', { arg1: formatNumber(units), arg2: formatNumber(requested) });
+
+export function consignmentText(change: ConsignmentChange, good: string): string {
+  const quantity = unitsOf(Math.abs(change.change), change.requested);
+  return i18nText(change.change > 0 ? 'market.pending-preview' : 'market.withdraw-preview', {
+    good, quantity, pending: formatNumber(change.pending),
+  });
 }
 
-export function previewText(side: Side, label: string, quantity: number, e: Estimate): string {
-  const verb = side === 'buy' ? i18nText("market.buy") : i18nText("market.sell");
-  const amount = e.units === quantity ? `${quantity}` : i18nText("market.of", { arg1: e.units, arg2: quantity });
-  const cut = e.units === quantity ? '' : i18nText("market.only-can-be-filled-now", { arg1: e.units });
-  return i18nText("market.at-each-estimated-at-today-s-price-coins", { arg1: verb, arg2: amount, arg3: label, arg4: e.unit, arg5: e.total, arg6: cut });
+export function previewText(side: 'buy' | 'sell', good: string, quantity: number, trades: TradeFill[], currency: (id: number | null) => string): string {
+  const requested = { good, quantity: formatNumber(quantity) };
+  const fills = trades.filter((trade) => trade.filled > 0);
+  if (!fills.length) return i18nText('market.no-fill', requested);
+  const verb = i18nText(side === 'buy' ? 'market.buy' : 'market.sell');
+  return fills.map(({ filled, price, price_continent }) => i18nText('market.projected-trade', {
+    verb, good, units: unitsOf(filled, quantity),
+    price: formatNumber(price), total: formatNumber(filled * price), currency: currency(price_continent),
+  })).join(' ');
 }
 
 export interface MarketActions {
-  preview(command: PlayerCommand): Promise<CommandResult>;
+  preview(command: PlayerCommand): Promise<CommandPreview>;
   queue(command: PlayerCommand): Promise<void>;
   ordered(text: string): void;
 }
 
 export interface MarketPanel {
   node: HTMLElement;
-  update(town: string, quotes: Quote[], cart: Map<number, number>): void;
+  update(market: number, land: number, quotes: Quote[], cart: Map<number, number>, consignments: Views['consignments']): void;
 }
 
 function row(cell: 'td' | 'th', items: (string | Node)[]): HTMLTableRowElement {
@@ -64,7 +62,7 @@ function row(cell: 'td' | 'th', items: (string | Node)[]): HTMLTableRowElement {
 
 function quantityInput(): HTMLInputElement {
   const qty = el('input', { id: 'qty', type: 'number' });
-  Object.assign(qty, { min: '1', step: '1', value: '1', inputMode: 'numeric' });
+  Object.assign(qty, { min: '1', max: '2147483647', step: '1', value: '1', inputMode: 'numeric', required: true });
   qty.setAttribute('aria-label', i18nText("market.quantity"));
   return qty;
 }
@@ -92,6 +90,8 @@ interface TradeForm {
   qty: HTMLInputElement;
   buy: HTMLElement;
   sell: HTMLElement;
+  consign: HTMLElement;
+  withdraw: HTMLElement;
   deposit: HTMLInputElement;
   error: HTMLElement;
   preview: HTMLElement;
@@ -103,7 +103,7 @@ function tradeForm(f: TradeForm): HTMLElement {
     'div',
     { id: 'trade', className: 'trade' },
     f.chosen,
-    el('div', { className: 'row' }, f.qty, f.buy, f.sell),
+    el('div', { className: 'row' }, f.qty, f.buy, f.sell, f.consign, f.withdraw),
     el('label', { className: 'check' }, f.deposit, i18nText("market.pay-the-rest-from-your-bank-deposit")),
     f.error,
     f.preview,
@@ -116,12 +116,19 @@ function tradeFields() {
   const qty = quantityInput();
   const deposit = el('input', { id: 'from-deposit', type: 'checkbox' });
   const preview = el('p', { id: 'trade-preview' });
+  preview.setAttribute('role', 'status');
   const error = errorBox('trade-error');
   return { chosen, qty, deposit, preview, error };
 }
 
 function orderCommand(side: Side, good: number, quantity: number, payFromDeposit: boolean): PlayerCommand {
-  return side === 'buy' ? { BuyGoods: { good, quantity, pay_from_deposit: payFromDeposit } } : { SellGoods: { good, quantity } };
+  const units = { good, quantity };
+  switch (side) {
+    case 'buy': return { BuyGoods: { ...units, pay_from_deposit: payFromDeposit } };
+    case 'sell': return { SellGoods: units };
+    case 'consign': return { ConsignGoods: units };
+    case 'withdraw': return { WithdrawConsignment: units };
+  }
 }
 
 function renderQuotes(body: HTMLTableSectionElement, list: Quote[], nameOf: (good: number) => string, keyOf: (g: number) => string, held: Map<number, number>, good: number, choose: (g: number) => void): void {
@@ -140,40 +147,49 @@ async function guarded(setBusy: (busy: boolean) => void, error: { show(text: str
   }
 }
 
-export function marketPanel(nameOf: (good: number) => string, actions: MarketActions, keyOf: (g: number) => string = nameOf): MarketPanel {
-  const { title, body, table } = marketTable();
+function marketOrderForm(nameOf: (good: number) => string, actions: MarketActions, currency: (continent: number) => string) {
   const { chosen, qty, deposit, preview, error } = tradeFields();
   const confirm = button(i18nText("market.confirm-order"), () => void place(), 'confirm');
   confirm.className = 'primary';
   const pending = el('div', { className: 'row', id: 'trade-confirm' }, confirm, button(i18nText("market.cancel"), () => reset(), 'cancel'));
   const buy = button(i18nText("market.buy"), () => void ask('buy'), 'buy');
   const sell = button(i18nText("market.sell"), () => void ask('sell'), 'sell');
-  let quotes: Quote[] = [];
-  let cart = new Map<number, number>();
+  const consign = button(i18nText('market.consign'), () => void ask('consign'), 'consign');
+  const withdraw = button(i18nText('market.withdraw'), () => void ask('withdraw'), 'withdraw-consignment');
+  let localContinent = 0;
   let good = -1;
   let order: { command: PlayerCommand; text: string } | null = null;
+  let revision = 0;
+  let busy = false;
 
   function reset(): void {
+    revision += 1;
     order = null;
     preview.textContent = '';
     pending.hidden = true;
   }
 
-  function setBusy(busy: boolean): void {
-    for (const b of [buy, sell, confirm]) b.disabled = busy || good < 0;
+  function setBusy(next: boolean): void {
+    busy = next;
+    for (const b of [buy, sell, consign, withdraw, confirm]) b.disabled = busy || good < 0;
   }
 
   async function ask(side: Side): Promise<void> {
-    const q = quotes.find((x) => x.good === good);
-    if (!q) return;
-    const quantity = Math.floor(Number(qty.value));
+    if (good < 0 || !qty.reportValidity()) return;
+    const quantity = qty.valueAsNumber;
     reset();
+    const request = revision;
+    const name = nameOf(good);
     const command = orderCommand(side, good, quantity, deposit.checked);
     await guarded(setBusy, error, async () => {
-      const refused = rejection(await actions.preview(command));
-      error.show(refused ?? '');
-      if (refused !== null) return;
-      const text = previewText(side, nameOf(good), quantity, estimate(side, q, quantity, cart.get(good) ?? 0));
+      const result = await actions.preview(command);
+      if (request !== revision) return;
+      error.show(result.error ?? '');
+      if (result.error !== null) return;
+      const change = result.consignment_changes[0];
+      const text = side === 'buy' || side === 'sell' ? previewText(side, name, quantity, result.trades, (id) => currency(id ?? localContinent))
+        : change && consignmentText(change, name);
+      if (!text) throw new Error(i18nText('market.missing-preview'));
       order = { command, text };
       preview.textContent = text;
       pending.hidden = false;
@@ -190,35 +206,55 @@ export function marketPanel(nameOf: (good: number) => string, actions: MarketAct
     });
   }
 
-  function choose(g: number): void {
-    good = g;
-    chosen.textContent = nameOf(g);
-    error.show('');
-    reset();
-    setBusy(false);
-    for (const tr of body.rows) tr.classList.toggle('chosen', tr.dataset.good === String(g));
-  }
-
   qty.addEventListener('input', reset);
   deposit.addEventListener('change', reset);
   reset();
   setBusy(false);
 
-  const form = tradeForm({ chosen, qty, buy, sell, deposit, error: error.node, preview, pending });
-  const node = el('section', { id: 'market', className: 'card' }, title, el('div', { className: 'scroll' }, table), form);
+  return {
+    node: tradeForm({ chosen, qty, buy, sell, consign, withdraw, deposit, error: error.node, preview, pending }),
+    choose(selected: number, continent: number) {
+      good = selected;
+      localContinent = continent;
+      chosen.textContent = good < 0 ? i18nText('market.choose-a-good-to-trade') : nameOf(good);
+      error.show('');
+      reset();
+      setBusy(busy);
+    },
+  };
+}
+
+export function marketPanel(
+  nameOf: (good: number) => string, actions: MarketActions, keyOf: (good: number) => string,
+  townOf: (market: number) => string, currency: (continent: number) => string,
+): MarketPanel {
+  const { title, body, table } = marketTable();
+  const form = marketOrderForm(nameOf, actions, currency);
+  const pendingLots = el('section', { id: 'market-consignments' });
+  const node = el('section', { id: 'market', className: 'card' }, title, el('div', { className: 'scroll' }, table), form.node, pendingLots);
+  let good = -1;
+  let localContinent = 0;
+
+  function choose(selected: number): void {
+    good = selected;
+    form.choose(good, localContinent);
+    for (const tr of body.rows) tr.classList.toggle('chosen', tr.dataset.good === String(good));
+  }
+
   return {
     node,
-    update(town, list, held) {
-      title.textContent = i18nText("market.market-2", { arg1: town });
-      quotes = list;
-      cart = held;
+    update(market, continent, list, held, lots) {
+      title.textContent = i18nText("market.market-2", { arg1: townOf(market) });
+      localContinent = continent;
+      if (good >= 0 && !list.some((q) => q.good === good)) good = -1;
+      form.choose(good, localContinent);
       renderQuotes(body, list, nameOf, keyOf, held, good, choose);
-      if (good >= 0 && !list.some((q) => q.good === good)) {
-        good = -1;
-        chosen.textContent = i18nText("market.choose-a-good-to-trade");
-      }
-      reset();
-      setBusy(false);
+      pendingLots.hidden = !lots.length;
+      pendingLots.replaceChildren(el('h3', { text: i18nText('market.consignments') }), el('ul', { className: 'rows' }, ...lots.map((lot) =>
+        el('li', { text: i18nText('market.consignment-row', {
+          good: nameOf(lot.good), market: townOf(lot.market), pending: formatNumber(lot.quantity),
+          available: formatNumber(lot.available), pledged: formatNumber(lot.pledged),
+        }) }))));
     },
   };
 }

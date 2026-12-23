@@ -1,6 +1,6 @@
 //! Player trips (C# `TravelCommands.cs`, the quote half of `TravelCosts` and `Encounters`).
 use super::support::{fail, nodes, player};
-use crate::agents::cargo::{CargoCapacity, CargoTable, PLAYER_CART};
+use crate::agents::cargo::{CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::development::DevelopmentState;
 use crate::agents::groups::{city_of, insurance_guild, GroupTable, GuildMembershipTable};
 use crate::agents::licenses::{
@@ -15,6 +15,7 @@ use crate::agents::travel_costs::TravelCosts;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
+use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
     NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState, RouteHazards, RouteTable,
@@ -468,7 +469,29 @@ impl Travel {
                 TransferKind::Seizure,
             )
         } else {
-            let lost = take_cargo(ctx.world.get_mut::<CargoTable>(), PLAYER_CART, cargo_share);
+            let mut write_offs = Vec::new();
+            let lost = take_cargo_with(
+                ctx.world.get_mut::<CargoTable>(),
+                PLAYER_CART,
+                cargo_share,
+                |good, lot| {
+                    write_offs.push((good, lot));
+                },
+            );
+            for (good, lot) in write_offs {
+                ctx.world.loss_evidence.carrying.record(
+                    CarryingLossKey {
+                        group: None,
+                        node,
+                        good,
+                        owner: Account::Player(q.fee_continent),
+                        currency: lot.basis_currency.unwrap_or(q.fee_continent),
+                        cause: CarryingLossCause::RoadTheft,
+                    },
+                    i64::from(lot.units),
+                    lot.basis,
+                );
+            }
             let lost_quote = quote(
                 &ctx.world,
                 &ctx.services,
@@ -536,10 +559,21 @@ fn take_raid(ctx: &mut SimContext, route: i32) -> Option<i32> {
 
 /// C# `Encounters.TakeCargo`: takes `share` of every carried good; returns what was lost.
 pub fn take_cargo(cargo: &mut CargoTable, holder: i32, share: Fx) -> Vec<(i32, i32)> {
+    take_cargo_with(cargo, holder, share, |_, _| {})
+}
+
+fn take_cargo_with(
+    cargo: &mut CargoTable,
+    holder: i32,
+    share: Fx,
+    mut record: impl FnMut(i32, CargoLot),
+) -> Vec<(i32, i32)> {
     let mut lost = cargo.collect(holder);
     for item in &mut lost {
         let quantity = share.mul_int(i64::from(item.1)) as i32;
-        cargo.change(holder, item.0, -quantity);
+        for lot in cargo.take_with_basis(holder, item.0, quantity) {
+            record(item.0, lot);
+        }
         item.1 = quantity;
     }
     lost.retain(|item| item.1 != 0);

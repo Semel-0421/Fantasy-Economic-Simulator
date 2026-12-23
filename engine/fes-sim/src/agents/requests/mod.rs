@@ -423,7 +423,7 @@ impl Component for RequestBoard {
     }
 
     fn version(&self) -> i32 {
-        4
+        5
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -517,7 +517,7 @@ impl Component for RequestBoard {
         }
         self.flights.clear();
         if version >= 4 {
-            self.read_flights(r)?;
+            self.read_flights(r, version)?;
         }
         Ok(())
     }

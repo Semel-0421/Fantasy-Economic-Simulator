@@ -35,11 +35,14 @@ export const playerCommandSchema = tag({
   CoverShort: obj({ venture: bool, asset: num, count: num }),
   BuyGoods: obj({ good: num, quantity: num, pay_from_deposit: bool }),
   SellGoods: obj({ good: num, quantity: num }),
+  ConsignGoods: obj({ good: num, quantity: num }),
+  WithdrawConsignment: obj({ good: num, quantity: num }),
   MoveCargo: obj({ facility: num, good: num, quantity: num, to_warehouse: bool }),
   Travel: obj({ destination: num, guards: bool, insurance: bool }),
   BuyVentureShare: obj({ venture: num, count: num }),
   SellVentureShare: obj({ venture: num, count: num }),
   TakeRequest: obj({ request: num, quantity: num }),
+  SetDisclosure: obj({ group: num, method: lit('InputStock', 'BadBills', 'EarlyContractRevenue', 'FinancingAsOperating', 'InsuranceReserve', 'VentureAtCost'), amount: num }),
   SetFacilityRequests: obj({ facility: num, on: bool }),
 });
 export type PlayerCommand = Infer<typeof playerCommandSchema>;
@@ -63,13 +66,18 @@ const tripQuote = obj({
 const poster = tag({ Facility: num, Town: num });
 const edgeTurn = obj({ from: num, to: num, turn: num });
 const yearOnly = obj({ year: num });
+const goodsTraded = obj({ market: num, good: num, bought: bool, requested: num, filled: num, price: num, price_continent: opt(num), turn: num });
+const consignmentChanged = obj({ market: num, good: num, requested: num, change: num, pending: num });
 
 export const simEventSchema = tag({
   AuctionClosed: obj({ facility: num, won_by_player: bool, price: num, turn: num }),
+  FraudDetected: obj({ group: num, turn: num }),
   BondDefaulted: obj({ group: num, turn: num }),
   BondTraded: obj({ issuer: num, face: num }),
   CargoMoved: obj({ facility: num, good: num, to_warehouse: bool, requested: num, moved: num }),
   CoinsExchanged: obj({ from_continent: num, to_continent: num, paid: num, received: num, fee: num }),
+  ConsignmentChanged: consignmentChanged,
+  PlayerConsignmentSettled: obj({ market: num, good: num, filled: num, proceeds: num, operator_fee: num, continent: num, turn: num }),
   CollateralSeized: obj({ nation_node: num, kind: collateralKind, facility: num, value: num, turn: num }),
   CurrencyMinted: obj({ continent: num, year: num }),
   EmancipationEnacted: obj({ nation: num, year: num }),
@@ -80,7 +88,7 @@ export const simEventSchema = tag({
   FacilityRepurposed: obj({ facility: num, def_index: num }),
   FinancialEventEnded: obj({ nation: num, kind: num, turn: num }),
   FinancialEventStarted: obj({ nation: num, kind: num, turn: num }),
-  GoodsTraded: obj({ market: num, good: num, bought: bool, requested: num, filled: num, price: num, turn: num }),
+  GoodsTraded: goodsTraded,
   GuildJoined: obj({ guild: num, expires_turn: num, fee: num }),
   GuildMembershipExpired: obj({ guild: num, turn: num }),
   HouseholdsUpdated: yearOnly,
@@ -120,7 +128,7 @@ export const simEventSchema = tag({
   StateProjectFinished: obj({ kind: num, node: num, turn: num }),
   StatisticsPublished: yearOnly,
   SubsidyEnacted: obj({ nation: num, good: num, turn: num }),
-  SupplyContractBroken: obj({ seller: num, buyer: num }),
+  SupplyContractBroken: obj({ seller: num, buyer: num, responsible: num, undelivered: num, unpaid: num }),
   SupplyContractSigned: obj({ seller: num, buyer: num, quantity: num, unit_price: num }),
   TripEncounter: obj({ destination: num, loss: num, loss_value: num, refund: num, turn: num }),
   TripStarted: obj({ destination: num, arrival_turn: num, paid: tripQuote, turn: num }),
@@ -139,7 +147,39 @@ export const turnReportSchema = obj({ turn: num, events: arr(simEventSchema) });
 export type TurnReport = Infer<typeof turnReportSchema>;
 
 const holding = obj({ venture: bool, asset: num, count: num, price: num });
+const postings = arr(tup(str, num));
+const filing = obj({
+  year: num, quarter: num,
+  balance: obj({
+    cash: num, inputs: opt(num), receivables: num, ventures: opt(num), facilities: opt(num),
+    bond_holdings: num, contract_advances: num, bonds: num, loans: num, claims_due: num,
+    advances_received: num, equity: opt(num),
+  }),
+  income: obj({ cash_received: postings, cash_paid: postings, accrued_income: postings, accrued_expense: postings }),
+  cash_flow: obj({ operating: num, investing: num, financing: num, unclassified: num }),
+  flags: obj({ receivables_outrun_revenue: opt(bool), input_turnover_falling: opt(bool), quarter_end_spike: opt(bool) }),
+});
 export const viewSchemas = {
+  consignments: arr(obj({ market: num, good: num, quantity: num, available: num, pledged: num })),
+  playerBills: arr(obj({ market: num, good: num, outstanding: num, due: num, pledged: num })),
+  companyFilings: arr(obj({
+    group: num, owned: bool, can_adjust: bool, quarterly: opt(filing), annual: opt(filing),
+    quarterly_inventory: opt(arr(obj({
+      continent: num, known_units: num, unknown_units: num, group_cost: str,
+      internal_margin: str, evidenced_sale_units: num, evidenced_cost_of_sales: str,
+    }))),
+    quarterly_inventory_losses: opt(arr(obj({
+      continent: num, known_units: num, unknown_units: num, group_cost: str,
+    }))),
+    quarterly_intragroup_reconciliation: opt(obj({ unmatched: num, missing_basis: num })),
+  })),
+  newspapers: arr(obj({
+    continent: num, paper: lit('Gazette', 'Optimist', 'Pessimist'), turn: num,
+    articles: arr(obj({
+      subject: opt(num), kind: lit('StateDecision', 'Contract', 'Bankruptcy', 'FraudDetected', 'OfficeRelease',
+        'Disclosure', 'RedFlag', 'FraudRumour', 'ContractBroken'), tone: lit('positive', 'neutral', 'negative'),
+    })),
+  })),
   chronicle: arr(obj({ kind: lit('CropFailure', 'WorkedOutMine', 'NewRoad', 'Boom'), place: num, turn: num })),
   start_mark: num,
   purse: obj({
@@ -247,8 +287,14 @@ export const commandPreviewSchema = obj({
   purse: viewSchemas.purse,
   cargo: viewSchemas.cargo,
   stock: arr(tup(num, num)),
+  consignments: viewSchemas.consignments,
+  trades: arr(goodsTraded),
+  consignment_changes: arr(consignmentChanged),
 });
 
+export type CommandPreview = Infer<typeof commandPreviewSchema>;
+export type TradeFill = Infer<typeof goodsTraded>;
+export type ConsignmentChange = Infer<typeof consignmentChanged>;
 export type ViewName = keyof typeof viewSchemas;
 export type Views = { [K in ViewName]: Infer<(typeof viewSchemas)[K]> };
 

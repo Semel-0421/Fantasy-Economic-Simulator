@@ -82,8 +82,33 @@ fn load_rows(rows: &str) -> Result<SimulationConfig, DataError> {
 #[test]
 fn restated_default_hashes_like_the_default() {
     let defaults = SimulationConfig::load(None).unwrap();
-    let restated = load_rows("demand.max_cheap_permille,2000\nprice.min,1\n").unwrap();
+    let restated = load_rows(concat!(
+        "demand.max_cheap_permille,2000\nprice.min,1\n",
+        "market.commission_permille,0\nmarket.storage_permille_per_week,0\n"
+    ))
+    .unwrap();
     assert_eq!(restated.compute_hash(), defaults.compute_hash());
+}
+
+#[test]
+fn market_fees_load_whole_permille_in_range() {
+    assert_eq!(SimulationConfig::defaults().market_commission_permille, 0);
+    assert_eq!(
+        SimulationConfig::defaults().market_storage_permille_per_week,
+        0
+    );
+    let experimental =
+        load_rows("market.commission_permille,40\nmarket.storage_permille_per_week,1\n").unwrap();
+    assert_eq!(experimental.market_commission_permille, 40);
+    assert_eq!(experimental.market_storage_permille_per_week, 1);
+    assert_ne!(
+        experimental.compute_hash(),
+        SimulationConfig::defaults().compute_hash()
+    );
+    assert!(load_rows("market.commission_permille,-1\n").is_err());
+    assert!(load_rows("market.commission_permille,1001\n").is_err());
+    assert!(load_rows("market.storage_permille_per_week,-1\n").is_err());
+    assert!(load_rows("market.storage_permille_per_week,1001\n").is_err());
 }
 
 #[test]
@@ -236,4 +261,20 @@ fn statement_asset_life_requires_positive_years() {
         7
     );
     assert!(load_rows("statistics.facility_life_years,0\n").is_err());
+}
+
+#[test]
+fn disclosure_audits_are_opt_in_and_require_valid_probabilities() {
+    let config = load_rows("").unwrap();
+    assert!(!config.statistics_fraud_enabled);
+    let explicit = load_rows("statistics.fraud_enabled,0\nstatistics.audit_base_permille,10\nstatistics.audit_per_gap_permille,100\nstatistics.mismatch_permille,0\n").unwrap();
+    assert_eq!(config.effective_values(), explicit.effective_values());
+    assert!(
+        load_rows("statistics.fraud_enabled,1\n")
+            .unwrap()
+            .statistics_fraud_enabled
+    );
+    assert!(load_rows("statistics.mismatch_permille,1\n").is_err());
+    assert!(load_rows("statistics.audit_base_permille,1001\n").is_err());
+    assert!(load_rows("statistics.audit_per_gap_permille,-1\n").is_err());
 }

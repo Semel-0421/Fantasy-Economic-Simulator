@@ -4,15 +4,14 @@
 use crate::agents::asset_prices::Refs;
 use crate::agents::cargo::warehouse_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
-use crate::agents::money_ledger::{
-    family_at, family_at_node, fund_new_operator, group_payment_capacity, pay_from_group,
-};
+use crate::agents::money_ledger::family_at_node;
 use crate::agents::requests::settle::leave_board;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
 use crate::events::EventBus;
-use crate::stats::{set_facility_group, Account, TransferKind};
+use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
+use crate::stats::{set_facility_group, transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use std::sync::Arc;
 
@@ -54,10 +53,19 @@ fn start_cash(ctx: &SimContext, f: usize) -> i64 {
 
 /// A new NPC operator takes over the same row, so facility ids stay stable.
 pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
+    if has_outstanding_claims(&ctx.world, f as i32) {
+        return;
+    }
     let db = Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
     let was_player = ctx.world.get::<FacilityTable>().owner[f] == OWNER_PLAYER;
     if !was_player && ctx.world.get::<NpcLoanTable>().find(f as i32).is_some() {
+        if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
+            crate::economy::MarketStore::close_market_fee_account(
+                &mut ctx.world,
+                Account::Facility(f as i32),
+            );
+        }
         seize_facility(ctx, f);
         let facilities = ctx.world.get_mut::<FacilityTable>();
         facilities.loss_years[f] = 0;
@@ -78,11 +86,21 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
         facilities.group[f]
     };
     let new_cash = start_cash(ctx, f);
-    let needed = new_cash.saturating_add(facilities.cash[f].saturating_neg().max(0));
-    if group_payment_capacity(&ctx.world, group, node) < needed {
+    let needed = new_cash.saturating_sub(facilities.cash[f]).max(0);
+    if group < 0 || ctx.world.get::<crate::agents::GroupTable>().cash[group as usize] < needed {
         return;
     }
+    let previous_group = facilities.group[f];
+    crate::stats::statement_history::force_discovery(
+        &mut ctx.world,
+        &mut ctx.events,
+        previous_group,
+    );
     leave_board(&mut ctx.world, &mut ctx.events, turn, f);
+    crate::economy::MarketStore::close_market_fee_account(
+        &mut ctx.world,
+        Account::Facility(f as i32),
+    );
     let facilities = ctx.world.get_mut::<FacilityTable>();
     let claim_until = if was_player {
         turn + db.config.lost_warehouse_weeks
@@ -91,25 +109,20 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
     };
     facilities.owner[f] = OWNER_NPC;
     facilities.mode[f] = MODE_AUTOMATED;
-    let node = facilities.node[f];
     if was_player {
-        let family = family_at(&mut ctx.world, &db.config, node);
-        set_facility_group(&mut ctx.world, f, family);
+        set_facility_group(&mut ctx.world, f, group);
         ctx.world.get_mut::<FacilityTable>().repurposable[f] = 1;
     }
-    let (group, old_cash) = {
-        let facilities = ctx.world.get::<FacilityTable>();
-        (facilities.group[f], facilities.cash[f])
-    };
-    fund_new_operator(
+    let paid = transfer(
         &mut ctx.world,
-        group,
-        node,
+        Account::Group(group),
         Account::Facility(f as i32),
-        old_cash,
-        new_cash,
+        needed,
+        TransferKind::Transfer,
     );
-    let money = new_cash + ctx.world.get::<RequestBoard>().escrow_of(f as i32);
+    assert_eq!(paid, needed);
+    let money = ctx.world.get::<FacilityTable>().cash[f]
+        + ctx.world.get::<RequestBoard>().escrow_of(f as i32);
     restart_facility(ctx.world.get_mut::<IncomeTaxState>(), f, money);
     let facilities = ctx.world.get_mut::<FacilityTable>();
     facilities.negative_cash_weeks[f] = 0;
@@ -156,24 +169,17 @@ pub fn seize_facility_in(
     let loans = world.get::<NpcLoanTable>();
     let row = loans.find(f as i32).expect("a facility with a loan");
     let nation = loans.nation[row];
-    crate::agents::bank_npc::close_npc_loan(world, row, 0);
+    if world.get::<FacilityTable>().owner[f] == OWNER_BANK {
+        return;
+    }
 
+    let group = world.get::<FacilityTable>().group[f];
+    crate::stats::statement_history::force_discovery(world, events, group);
     leave_board(world, events, turn, f);
     let facilities = world.get_mut::<FacilityTable>();
     facilities.owner[f] = OWNER_BANK;
     facilities.mode[f] = MODE_AUTOMATED;
-    let (cash, node) = (facilities.cash[f], facilities.node[f]);
-    if cash < 0 {
-        pay_from_group(
-            world,
-            -1,
-            node,
-            Account::Facility(f as i32),
-            cash.saturating_neg(),
-            TransferKind::Transfer,
-        );
-    }
-    let facilities = world.get_mut::<FacilityTable>();
+    let cash = facilities.cash[f];
     facilities.negative_cash_weeks[f] = 0;
     let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
     let value = db.config.facility_value[tier] * i64::from(facilities.level[f]);
@@ -205,13 +211,44 @@ pub fn expire_warehouse_claims(ctx: &mut SimContext) {
         if until < 0 || turn < until {
             continue;
         }
+        let node = facilities.node[f];
         facilities.warehouse_claim_until[f] = -1;
-        ctx.world
-            .get_mut::<CargoTable>()
-            .clear(warehouse_holder(f as i32));
+        let currency = ctx.services.get::<NodeTable>().continent[node as usize];
+        let holder = warehouse_holder(f as i32);
+        let cargo = ctx.world.get_mut::<CargoTable>();
+        let lost: Vec<_> = cargo
+            .basis_lots()
+            .filter(|&(id, _, _)| id == holder)
+            .collect();
+        cargo.clear(holder);
+        for (_, good, lot) in lost {
+            let key = CarryingLossKey {
+                node,
+                good,
+                owner: Account::Player(currency),
+                group: None,
+                currency: lot.basis_currency.unwrap_or(currency),
+                cause: CarryingLossCause::WarehouseClaimExpiry,
+            };
+            ctx.world
+                .loss_evidence
+                .carrying
+                .record(key, i64::from(lot.units), lot.basis);
+        }
         ctx.events.publish(LostWarehouseCleared {
             facility: f as i32,
             turn,
         });
     }
+}
+
+fn has_outstanding_claims(world: &WorldState, facility: i32) -> bool {
+    let owner = Account::Facility(facility);
+    world.get::<crate::agents::BillRoom>().owes(owner)
+        || world.get::<crate::economy::MarketStore>().has_title(owner)
+        || world
+            .get::<RequestBoard>()
+            .flights()
+            .iter()
+            .any(|flight| flight.poster == crate::agents::requests::Poster::Facility(facility))
 }

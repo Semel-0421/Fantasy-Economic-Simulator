@@ -42,10 +42,21 @@ pub struct WorldState {
     by_key: HashMap<&'static str, usize>,
     /// Active-quarter evidence lives in the save-only statistics section.
     pub journal: Journal,
+    pub journal_archive: crate::stats::JournalArchive,
+    pub(crate) inventory_notes: crate::stats::inventory::InventoryNotes,
+    /// Existing cash set aside by households for accepted scenario deliveries.
+    pub(crate) contract_cash: std::collections::BTreeMap<i32, i64>,
+    /// Scenario-only cash held against the player's first purchase.
+    pub(crate) opening_reserve: Option<crate::scenario::rules::OpeningBid>,
     pub(crate) bond_evidence: crate::stats::bond_evidence::BondEvidence,
     pub(crate) facility_basis: crate::stats::facility_basis::FacilityBasis,
+    pub(crate) fraud: crate::stats::fraud::FraudState,
+    pub newspapers: crate::stats::news::Newspapers,
     pub group_statements: crate::stats::statement_history::GroupStatements,
     pub stats_history: crate::stats::aggregate::StatsHistory,
+    pub freight_evidence: crate::stats::freight::FreightEvidence,
+    pub merchant_freight: crate::stats::freight::FreightEvidence,
+    pub venture_freight: crate::stats::freight::FreightEvidence,
     pub(crate) price_evidence: crate::stats::prices::PriceEvidence,
     pub(crate) loss_evidence: crate::stats::losses::LossEvidence,
     pub(crate) regional_evidence: crate::stats::regional::RegionalEvidence,
@@ -59,6 +70,17 @@ pub struct WorldState {
 impl WorldState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn inventory_write_offs(&self) -> &crate::stats::losses::CarryingLossEvidence {
+        &self.loss_evidence.carrying
+    }
+
+    /// The state enterprise still owns its share of the opening guarantee while it is reserved.
+    pub(crate) fn reserved_group_cash(&self, group: usize) -> i64 {
+        self.opening_reserve
+            .filter(|bid| bid.buyer == crate::stats::Account::Group(group as i32))
+            .map_or(0, |bid| i64::from(bid.base_price) * i64::from(bid.quantity))
     }
 
     pub(crate) fn household_account_node(&self, node: i32) -> i32 {

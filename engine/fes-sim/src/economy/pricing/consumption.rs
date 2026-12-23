@@ -19,6 +19,8 @@ pub struct Scratch<'a> {
     pub need_memory_weeks: i32,
     /// Per node: level.
     pub level: &'a [u8],
+    pub account_world: &'a crate::world::WorldState,
+    pub continents: &'a [i32],
     /// Per node: currency price index of its continent (raw Q16).
     pub anchor_mul: Vec<i64>,
     pub necessity_weight: Vec<i64>,
@@ -56,32 +58,21 @@ pub struct Tally {
     pub desired_necessity: i64,
 }
 
-/// Units of a cell left for a buyer: what `supplied` and `deliverable` both start from.
-fn left(supply: i32, stock: i32, demand: i32) -> i64 {
-    (i64::from(supply) + i64::from(stock) - i64::from(demand)).max(0)
-}
-
-/// C# `PriceUpdateJob.Supplied`.
-fn supplied(met: i64, supply: i32, stock: i32, demand: i32) -> i64 {
-    let left = i64::from(supply) + i64::from(stock) - i64::from(demand);
-    if left <= 0 {
-        0
-    } else {
-        left.min(met)
-    }
-}
-
-/// C# `PriceUpdateJob.Deliverable`.
-fn deliverable(wished: i64, supply: i32, stock: i32, demand: i32) -> i64 {
-    let left = i64::from(supply) + i64::from(stock) - i64::from(demand);
-    if left < 0 {
-        0
-    } else {
-        left.min(wished)
-    }
-}
-
 impl Scratch<'_> {
+    fn offered(
+        &self,
+        m: &MarketStore,
+        cell: usize,
+        buyer: crate::stats::Account,
+        market: usize,
+    ) -> i64 {
+        i64::from(m.eligible_owned_units(cell, buyer, |owner| self.can_pay(market, owner)))
+    }
+
+    pub(super) fn can_pay(&self, buyer_node: usize, owner: crate::stats::Account) -> bool {
+        self.continents[buyer_node] == self.continents[owner.node(self.account_world) as usize]
+    }
+
     fn modifier_base(&self, market: usize, good: usize, markets: &MarketStore) -> usize {
         (market * self.category_count + markets.good_category[good] as usize) * MODIFIER_TARGETS
     }
@@ -121,15 +112,17 @@ impl Scratch<'_> {
             let Some(cell) = m.try_find_cell(a as usize, good) else {
                 continue;
             };
-            let take = (want - units).min(left(m.supply[cell], m.stock[cell], m.demand[cell]));
+            let buyer = crate::stats::Account::Households(
+                self.account_world.household_account_node(market as i32),
+            );
+            let take = (want - units).min(self.offered(m, cell, buyer, market));
             units += take;
             value += take.wrapping_mul(i64::from(m.price[cell]));
         }
         (units, value)
     }
 
-    /// Adds this turn's household consumption to the cell's demand and returns the units consumed
-    /// (unclamped); the caller decides whether they wait in `pending_units`.
+    /// Accumulate market wishes; only goods already eaten are fulfilled here.
     pub fn consume_cell(
         &self,
         market: usize,
@@ -137,7 +130,7 @@ impl Scratch<'_> {
         value_mul: i64,
         b: &mut Books,
         tally: &mut Tally,
-    ) -> i64 {
+    ) {
         let m = &mut *b.markets;
         let cash = &mut *b.cash;
         let good = m.cell_good[c] as usize;
@@ -161,14 +154,27 @@ impl Scratch<'_> {
             self.necessity_weight[market],
             self.luxury_weight[market],
         );
-        let eaten = i64::from(cash.home_grown[c]).min(wish.met);
-        cash.home_grown[c] -= eaten as i32;
+        let home = i64::from(cash.home_grown[c]).min(wish.met);
+        cash.home_grown[c] -= home as i32;
+        let buyer = crate::stats::Account::Households(
+            self.account_world.household_account_node(market as i32),
+        );
+        let withdrawn = if m.owned_units(c) > 0 {
+            i64::from(m.withdraw_owned(
+                c,
+                buyer,
+                MarketStore::clamp_to_non_negative_int(wish.units - home),
+            ))
+        } else {
+            0
+        };
+        let eaten = (home + withdrawn).min(wish.met);
         let to_buy = wish.met - eaten;
-        let luxuries = wish.units - wish.met;
-        let (supply, stock, demand) = (m.supply[c], m.stock[c], m.demand[c]);
+        let luxuries = wish.units - home - withdrawn - to_buy;
+        let available = self.offered(m, c, buyer, market);
         let p = i64::from(price);
-        let own_all = deliverable(to_buy + luxuries, supply, stock, demand);
-        let own_necessity = deliverable(to_buy, supply, stock, demand);
+        let own_all = available.min(to_buy + luxuries);
+        let own_necessity = available.min(to_buy);
         tally.desired += own_all.wrapping_mul(p);
         tally.desired_necessity += own_necessity.wrapping_mul(p);
         // What the own cell cannot deliver, the markets above it may (economy-flow 13.1).
@@ -185,24 +191,21 @@ impl Scratch<'_> {
         let cell_met = Fx::round_shift(to_buy.wrapping_mul(self.budget[market]));
         let consumed =
             cell_met + Fx::round_shift(luxuries.wrapping_mul(self.luxury_budget[market]));
-        if i64::from(supply) + i64::from(stock) + eaten > 0
+        if available + home + withdrawn > 0
             || (wish.units > 0 && self.reach_offer(m, market, good as i32, 1).0 > 0)
         {
             cash.last_offered[c] = self.turn;
         }
         if cash.last_offered[c] >= self.turn - self.need_memory_weeks {
             tally.wanted += wish.wanted;
-            let own_met = supplied(cell_met, supply, stock, demand);
-            let reach_met = if own_met < cell_met {
-                self.reach_offer(m, market, good as i32, cell_met - own_met)
-                    .0
-            } else {
-                0
-            };
-            tally.met += eaten + own_met + reach_met;
+            tally.met += eaten;
+            cash.pending_necessity[c] = MarketStore::clamp_to_non_negative_int(
+                i64::from(cash.pending_necessity[c]) + cell_met,
+            );
         }
-        m.demand[c] = MarketStore::clamp_to_non_negative_int(i64::from(demand) + consumed);
-        consumed
+        m.demand[c] = MarketStore::clamp_to_non_negative_int(i64::from(m.demand[c]) + consumed);
+        cash.pending_units[c] =
+            MarketStore::clamp_to_non_negative_int(i64::from(cash.pending_units[c]) + consumed);
     }
 
     /// C# `ConsumptionJob`: consumption for markets of the levels in `level_mask`, paid for when
@@ -218,10 +221,7 @@ impl Scratch<'_> {
             let mut tally = Tally::default();
             for c in start..end {
                 let value_mul = self.value_mul(market, c, b.markets);
-                let consumed = self.consume_cell(market, c, value_mul, b, &mut tally);
-                b.cash.pending_units[c] = MarketStore::clamp_to_non_negative_int(
-                    i64::from(b.cash.pending_units[c]) + consumed,
-                );
+                self.consume_cell(market, c, value_mul, b, &mut tally);
             }
             b.necessity_wanted[market] += tally.wanted;
             b.necessity_met[market] += tally.met;

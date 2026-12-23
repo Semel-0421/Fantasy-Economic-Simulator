@@ -33,12 +33,12 @@ export const scenarioZhHans: Record<string, string> = {
   'Two weeks until the special 8% coupon. Buy more bonds, keep your cash, or sell. Check how much you can invest before placing an order.': '距离 8% 特别票息还有两周。可以再买债券、保留现金或卖出。下单前请先确认可投资的金额。',
   'k0n0 pays the special 8% coupon on the bonds you still hold.': 'k0n0 对你仍持有的债券支付 8% 的特别票息。',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.': '还剩两周。继续持有投资，或者卖出换成现金。最终财富按市价计算股票，按面值计算债券。',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    '带着 30,000 金币，从 k0n0r0c0 出发。在这里买入 {solith_jewellery}，到货物紧缺的 k0n1r0c0 出售。先在这里花 300 金币买国际贸易许可证。经 k0n0r0、k0n0、k0、k0n1 和 k0n1r0 前往 k0n1r0c0，出售前先购买该国的 {solith_jewellery} 销售许可证。',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    '带着 30,000 金币，从 k0n0r0c0 出发。在这里买入 {solith_jewellery}，到货物紧缺的 k0n1r0c1 出售。先在这里花 300 金币买国际贸易许可证。经 k0n0r0、k0n0、k0、k0n1 和 k0n1r0 前往 k0n1r0c1，出售前先购买该国的 {solith_jewellery} 销售许可证。',
   'Earn your first coin of net profit.': '赚到第一枚金币的净利润。',
   'Earn 3,000 coins of net profit after licence costs.': '扣除许可证费用后，赚取 3,000 金币净利润。',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 缺少这种珠宝，接下来几周愿出高得多的价钱收购。商人的现金有限：预计每周只能卖出约一打。',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 缺少这种珠宝，接下来几周愿出高得多的价钱收购。',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.': '强盗正盯着从 k0 到 k0n1 的路。护卫可使遭袭概率降低 70%。保险会赔偿所损失货物价值的 80%。',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':
     '出售前，请先购买 k0n1 的这种珠宝的销售许可证。没有它，商人不能向你购买这种商品。',

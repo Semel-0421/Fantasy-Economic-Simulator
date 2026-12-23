@@ -45,7 +45,7 @@ interface OrderForm {
 }
 
 /** Preview, then Confirm or Cancel: the part every order form shares. `prefix` names its ids. */
-function orderForm(prefix: string, actions: OrderActions): OrderForm {
+export function orderForm(prefix: string, actions: OrderActions): OrderForm {
   const preview = el('p', { id: `${prefix}-preview` });
   const error = errorBox(`${prefix}-error`);
   let order: { command: PlayerCommand; text: string } | null = null;

@@ -41,6 +41,9 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (Premium, "보험료", Ordinary),
     (Claim, "보험금", Ordinary),
     (Fee, "수수료", Ordinary),
+    (MarketCommission, "위탁 판매 수수료", Ordinary),
+    (StorageFee, "보관료", Ordinary),
+    (FxFee, "환전 수수료", Ordinary),
     (Seizure, "압류 대금", Ordinary),
     (Transfer, "기타 이전", Ordinary),
     (ShareIssue, "주식 발행", Financing),
@@ -52,7 +55,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (Withdraw, "인출", Financing),
     (Seeding, "개장자본", Adjustment),
     (Mint, "주조", Adjustment),
-    (WriteOff, "통화 상각", Adjustment),
+    (WriteOff, "상각", Adjustment),
 ];
 
 fn turnover(flows: &Flows) -> BTreeMap<(TransferKind, Sector), CashTurnover> {

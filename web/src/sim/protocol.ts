@@ -12,6 +12,7 @@ export type RequestBody =
   | { op: 'next' }
   | { op: 'queue'; command: PlayerCommand }
   | { op: 'preview'; command: PlayerCommand }
+  | { op: 'previewOrder'; command: PlayerCommand }
   | { op: 'view'; name: ViewName; arg?: number }
   | { op: 'save' }
   | { op: 'turn' }

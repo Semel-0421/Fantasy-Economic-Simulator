@@ -5,6 +5,75 @@ use crate::SimulationBuilder;
 use fes_core::testing::flat_free_data_dir;
 use fes_data::FileDataSource;
 
+#[test]
+fn prepaid_delivery_releases_sellers_cost_and_books_full_consideration() {
+    use crate::economy::markets::InventoryBasis;
+
+    let source = FileDataSource::new(flat_free_data_dir());
+    let mut sim = SimulationBuilder::from_data(&source, 1)
+        .and_then(|b| b.build())
+        .unwrap();
+    let ctx = sim.context_mut();
+    let markets = ctx.world.get::<MarketStore>();
+    let (from, to) = (0..markets.cell_count())
+        .find_map(|from| {
+            let node = markets.market_for_cell(from);
+            let purses = ctx.world.get::<PurseState>();
+            let nation = purses.node_float[node as usize] as usize;
+            let to = purses.nation_nodes.get(nation)?.iter().find_map(|&to| {
+                (to != node)
+                    .then(|| markets.try_find_cell(to as usize, markets.cell_good[from]))
+                    .flatten()
+            })?;
+            Some((from, to))
+        })
+        .unwrap();
+    let from_node = markets.market_for_cell(from);
+    let to_node = markets.market_for_cell(to);
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let seller = groups.add_wholesaler(from_node);
+    let buyer = groups.add_wholesaler(to_node);
+    groups.cash[buyer as usize] = 100;
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert!(markets.consign_owned_with_basis(
+        from,
+        Account::Group(seller),
+        4,
+        InventoryBasis {
+            book: 24,
+            group: None
+        },
+    ));
+    let db = std::sync::Arc::make_mut(&mut ctx.services.database);
+    db.config.contract_deposit_share = Fx::from_ratio(1, 2);
+    ctx.world.get_mut::<ContractTable>().add(NewContract {
+        seller,
+        buyer,
+        route: ContractRoute {
+            from_cell: from as i32,
+            to_cell: to as i32,
+            from_node,
+            to_node,
+        },
+        quantity: 4,
+        unit_price: 10,
+        end_turn: 1,
+        prepaid: 20,
+    });
+    deliver_row(&mut ctx.world, &mut ctx.events, db, 0, 0);
+    assert_eq!(ctx.world.get::<GroupTable>().cash[buyer as usize], 80);
+    let entry = ctx.world.journal.external_inventory_costs().last().unwrap();
+    assert_eq!(entry.basis.unwrap().book, 24);
+    assert_eq!(ctx.world.journal.goods()[entry.goods_index].value, 40);
+    let market = ctx.world.get::<MarketStore>();
+    let lot = market
+        .titled_lots()
+        .find(|&(cell, lot)| cell == to && lot.owner == Account::Group(buyer))
+        .unwrap()
+        .1;
+    assert_eq!((lot.units, lot.basis.unwrap().book), (4, 40));
+}
+
 /// One sell-side cell's pairs, scanned as before the candidates were cached.
 fn reference_group(
     s: &Signer<'_>,
@@ -24,7 +93,7 @@ fn reference_group(
         let contracted = (0..table.count())
             .any(|r| table.from_cell[r] == c as i32 && table.to_cell[r] == d as i32);
         let refused = s.sys.refused.contains(&refuse_key(c as i32, d as i32));
-        let skip = gap <= best.0 || markets.stock[d] >= min || contracted || refused;
+        let skip = gap <= best.0 || markets.owned_units(d) >= min || contracted || refused;
         if !skip && s.weekly_demand(b, d) >= 2 {
             *best = (
                 gap,
@@ -51,7 +120,7 @@ fn reference_gap(s: &Signer<'_>, nation: i32) -> Option<ContractRoute> {
         let end = start + markets.market_cell_count[a as usize] as usize;
         (start..end).map(move |c| (a, c))
     });
-    for (a, c) in cells.filter(|&(_, c)| markets.stock[c] >= min) {
+    for (a, c) in cells.filter(|&(_, c)| markets.owned_units(c) >= min) {
         if s.anchor_of(a, c) - i64::from(markets.price[c]) > best.0 {
             reference_group(s, (a, c), nodes, &mut best);
         }

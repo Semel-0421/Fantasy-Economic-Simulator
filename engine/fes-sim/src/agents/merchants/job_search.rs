@@ -2,7 +2,8 @@
 //! DEC-095, DEC-096, DEC-122).
 use super::job::{u, DetailedJob};
 use super::job_coins::GroupReach;
-use crate::economy::MarketStore;
+use crate::agents::cargo::CargoLot;
+use crate::economy::markets::{InventoryBasis, LotFill};
 use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
 
@@ -100,8 +101,9 @@ impl DetailedJob<'_> {
             self.sell_or_go_home(a, node);
             return;
         }
-        self.buy_load(a, node, search.cell, quantity);
-        self.depart(a, node, search.route);
+        if self.buy_load(a, node, search.cell, quantity) {
+            self.depart(a, node, search.route);
+        }
     }
 
     /// A group with no cargo takes its best request when that beats its best free load.
@@ -179,15 +181,21 @@ impl DetailedJob<'_> {
         self.x.stocked_start[n] = self.x.stocked_cells.len() as i32;
         let start = self.p.cell_start[n];
         for c in start..start + self.p.cell_count[n] {
-            if self.s.stock[u(c)] > 0 {
+            if self.s.lots.units(u(c)) > 0 {
                 self.x.stocked_cells.push(c);
             }
         }
         self.x.stocked_count[n] = self.x.stocked_cells.len() as i32 - self.x.stocked_start[n];
     }
 
+    pub(super) fn available_to(&self, a: usize, cell: i32) -> i64 {
+        let c = u(cell);
+        let owned = self.s.lots.units(c) - self.s.lots.owned_by(c, Self::merchant(a));
+        i64::from(owned)
+    }
+
     fn weigh_cell(&mut self, a: usize, cell: i32, search: &mut TripSearch) {
-        let stock = i64::from(self.s.stock[u(cell)]);
+        let stock = self.available_to(a, cell);
         if stock <= 0 {
             return;
         }
@@ -289,8 +297,12 @@ impl DetailedJob<'_> {
         let vehicle = self.vehicle_cost(a);
         let per_unit_raw =
             Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)));
-        let toll = Fx::mul_int_raw(there, self.toll_rate(to, offer.good));
         let price = i64::from(self.p.price[u(to_cell)]);
+        let toll = self.spend(
+            a,
+            to,
+            Fx::mul_int_raw(price, self.toll_rate(to, offer.good)),
+        );
         let there = if self.traders_pay(a, to, to_cell, price) {
             there
         } else {
@@ -331,9 +343,10 @@ impl DetailedJob<'_> {
         }
     }
 
-    pub(super) fn buy_load(&mut self, a: usize, node: i32, cell: i32, quantity: i64) {
+    pub(super) fn buy_load(&mut self, a: usize, node: i32, cell: i32, quantity: i64) -> bool {
         let c = u(cell);
         let price = i64::from(self.p.price[c]);
+        let quantity = quantity.min(self.available_to(a, cell));
         let quantity = self.within_the_bank_there(a, node, cell, quantity);
         let cash = self.s.cash[a].max(0);
         let mut low = 0;
@@ -347,43 +360,123 @@ impl DetailedJob<'_> {
             }
         }
         let quantity = low;
-        if quantity == 0 {
-            return;
-        }
-        self.s.stock[c] -= quantity as i32;
-        self.s.supply[c] =
-            MarketStore::clamp_to_non_negative_int(i64::from(self.s.supply[c]) + quantity);
-        self.s.demand[c] =
-            MarketStore::clamp_to_non_negative_int(i64::from(self.s.demand[c]) + quantity);
         let cost = quantity * price;
         let own = self.spend(a, node, cost);
+        if quantity == 0 || own <= 0 {
+            return false;
+        }
         let merchant = Self::merchant(a);
-        let seller = Account::Float(self.p.node_float[u(node)]);
-        let paid = if self.abroad(a, node) {
-            let home = self.p.continent[u(self.g.home[a])];
-            let here = self.p.continent[u(node)];
-            let first = self.s.journal.records().len();
-            let paid = self.pay(
-                merchant,
-                Account::InternationalReserve(home),
-                own,
-                TransferKind::Purchase,
+        let fills = self.s.lots.quote(c, merchant, quantity as i32);
+        let titled: i32 = fills.iter().map(|fill| fill.units).sum();
+        assert_eq!(i64::from(titled), quantity);
+        assert!(self.s.lots.consume(c, &fills));
+        if titled > 0 {
+            self.s.sold_owned[c] = self.s.sold_owned[c].saturating_add(titled);
+        }
+        let here = self.p.continent[u(node)];
+        let home = self.p.continent[u(self.g.home[a])];
+        let abroad = self.abroad(a, node);
+        let principal = self.coins_in(cost, here, home);
+        let fee = own - principal;
+        let first = self.s.journal.records().len();
+        let payer = if abroad {
+            let reserve = Account::InternationalReserve(home);
+            assert_eq!(
+                self.pay(merchant, reserve, principal, TransferKind::Purchase),
+                principal
             );
-            self.pay(
-                Account::InternationalReserve(here),
-                seller,
-                cost,
-                TransferKind::Purchase,
-            );
-            self.s.journal.link_foreign(home, here, first);
-            paid
+            Account::InternationalReserve(here)
         } else {
-            self.pay(merchant, seller, own, TransferKind::Purchase)
+            merchant
         };
-        self.s.load_cost[a] += paid;
-        self.x.trip_stats[9] += paid;
-        self.goods(seller, merchant, self.p.cell_good[c], quantity, cost);
-        self.add_cargo(a, self.p.cell_good[c], quantity as i32);
+        let mut remaining_units = quantity;
+        let (mut remaining_cost, mut remaining_fee) = (own, fee);
+        for fill in fills {
+            let units = i64::from(fill.units);
+            let seller = fill.owner;
+            let value = units * price;
+            assert_eq!(
+                self.pay(payer, seller, value, TransferKind::Purchase),
+                value
+            );
+            let goods = crate::stats::GoodsRecord {
+                seller,
+                buyer: merchant,
+                good: self.p.cell_good[c],
+                qty: units,
+                value,
+                turn: self.r.turn,
+            };
+            self.s
+                .journal
+                .record_consignment_sale(node, goods, value, 0);
+            if let Some(group) = self
+                .group_of(seller)
+                .filter(|&group| Some(group) != self.group_of(merchant))
+            {
+                self.s
+                    .journal
+                    .note_external_inventory(group, here, fill.basis);
+            }
+            self.s.journal.record_goods_in_currency(goods, here);
+            if matches!(seller, Account::Player(_)) && value > 0 {
+                self.s
+                    .journal
+                    .note_player_sale_costs([(units, fill.sale_cost())]);
+            }
+            let share = |amount| {
+                (i128::from(amount) * i128::from(units) / i128::from(remaining_units)) as i64
+            };
+            let book = share(remaining_cost);
+            let charge = share(remaining_fee);
+            remaining_cost -= book;
+            remaining_fee -= charge;
+            remaining_units -= units;
+            let basis = self.purchase_basis(merchant, fill, book, charge, here, home);
+            self.add_cargo(a, goods.good, CargoLot::loaded(fill.units, basis, node));
+        }
+        if abroad {
+            self.s
+                .journal
+                .link_quoted_purchase(self.p.continent[u(self.g.home[a])], here, first);
+            assert_eq!(
+                self.pay(
+                    merchant,
+                    Account::InternationalReserve(home),
+                    fee,
+                    TransferKind::FxFee,
+                ),
+                fee
+            );
+        }
+        self.s.load_cost[a] += own;
+        self.x.trip_stats[9] += own;
+        true
+    }
+
+    fn purchase_basis(
+        &self,
+        buyer: Account,
+        fill: LotFill,
+        book: i64,
+        fee: i64,
+        here: i32,
+        home: i32,
+    ) -> Option<InventoryBasis> {
+        let group = if let Some(company) = self
+            .group_of(buyer)
+            .filter(|&id| Some(id) == self.group_of(fill.owner))
+        {
+            let prior = fill.basis?;
+            let cost = prior
+                .group
+                .filter(|&(id, _)| id == company)
+                .map_or(prior.book, |(_, cost)| cost);
+            Some((company, self.coins_in(cost, here, home) + fee))
+        } else {
+            None
+        };
+        Some(InventoryBasis { book, group })
     }
 
     /// What a unit brings past a node within the hops left, after each hop's charge and toll

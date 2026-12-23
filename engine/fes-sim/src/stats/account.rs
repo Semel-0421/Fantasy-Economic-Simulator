@@ -86,11 +86,34 @@ impl Account {
         Self::RequestEscrow(!node)
     }
 
-    pub(super) fn canonical(self, world: &WorldState) -> Self {
+    pub(crate) fn canonical(self, world: &WorldState) -> Self {
         match self {
             Self::Households(node) => Self::Households(world.household_account_node(node)),
             _ => self,
         }
+    }
+
+    pub(crate) fn spendable(self, world: &WorldState) -> Option<i64> {
+        let id = |id| usize::try_from(id).ok();
+        match self {
+            Self::Households(node) => {
+                let cash = &world.get::<HouseholdCash>().cash;
+                cash.get(id(node)?)?;
+                cash.get(id(world.household_account_node(node))?)
+            }
+            Self::Merchant(n) => world.get::<AgentTable>().cash.get(id(n)?),
+            Self::Facility(n) => world.get::<FacilityTable>().cash.get(id(n)?),
+            Self::Group(n) => world.get::<GroupTable>().cash.get(id(n)?),
+            Self::Venture(n) => world.get::<VentureTable>().cash.get(id(n)?),
+            Self::Noble(n) => world.get::<NobleState>().cash.get(id(n)?),
+            Self::Player(n) => world.get::<PlayerState>().coins.get(id(n)?),
+            Self::BankReserve(n) => world.get::<BankState>().reserve.get(id(n)?),
+            Self::InternationalReserve(n) => {
+                world.get::<BankState>().international_reserve.get(id(n)?)
+            }
+            _ => None,
+        }
+        .copied()
     }
 
     /// Enumerate real currency holders, including household cash awaiting settlement.
@@ -119,8 +142,20 @@ impl Account {
             .chain(column(&world.get::<GroupTable>().cash, Self::Group))
             .chain(column(&world.get::<VentureTable>().cash, Self::Venture))
             .chain(column(&world.get::<NobleState>().cash, Self::Noble))
+            .chain(
+                world
+                    .opening_reserve
+                    .into_iter()
+                    .flat_map(|bid| bid.balances()),
+            )
             .chain(column(&world.get::<PlayerState>().coins, Self::Player))
-            .chain(column(&world.get::<PurseState>().float, Self::Float))
+            .chain(
+                world
+                    .contract_cash
+                    .iter()
+                    .map(|(&node, &coins)| (Self::Households(node), coins)),
+            )
+            .chain(crate::agents::order_system::reserved_balances(world))
             .chain(column(&bank.reserve, Self::BankReserve))
             .chain(column(
                 &bank.international_reserve,

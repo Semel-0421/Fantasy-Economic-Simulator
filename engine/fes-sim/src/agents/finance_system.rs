@@ -5,15 +5,14 @@
 use super::finance::event_kind::{BANK_RUN, CREDIT_CRUNCH, NONE, RATE_SPIKE};
 use super::merchants::AgentTable;
 use super::money_ledger::transfer_to_nation_households;
-use super::requests::RequestBoard;
-use super::securities::{AssetMarkets, VentureTable};
+use super::securities::AssetMarkets;
 use super::{
-    BankState, FacilityTable, FinanceRecord, FinanceState, GroupTable, LoanTable, MoneyTotals,
-    NpcLoanTable, PlayerState, PurseState,
+    BankState, BillRoom, FinanceRecord, FinanceState, LoanTable, MoneyTotals, NpcLoanTable,
+    PlayerState,
 };
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
-use crate::economy::{CurrencyState, HouseholdCash};
+use crate::economy::CurrencyState;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{Account, TransferKind};
@@ -80,44 +79,22 @@ impl MoneyTotals {
         self.nation_cash.fill(0);
         self.continent_loose.fill(0);
         let player = world.get::<PlayerState>();
-        for (c, &coins) in player.coins.iter().enumerate() {
-            self.add_cash(nodes, banks, player.node, c as i32, coins);
-        }
-        let facilities = world.get::<FacilityTable>();
-        for f in 0..facilities.count() {
-            let money = facilities.cash[f] + world.get::<RequestBoard>().escrow_of(f as i32);
-            self.add_here(nodes, banks, facilities.node[f], money);
-        }
         let agents = world.get::<AgentTable>();
-        for a in 0..agents.count() {
-            // A group's coins are its home continent's, wherever it is.
-            let continent = nodes.continent[agents.home[a] as usize];
-            self.add_cash(nodes, banks, agents.node[a], continent, agents.cash[a]);
-        }
-        let groups = world.get::<GroupTable>();
-        for g in 0..groups.count() {
-            self.add_here(nodes, banks, groups.node[g], groups.cash[g]);
-        }
-        let ventures = world.get::<VentureTable>();
-        for v in 0..ventures.count() {
-            self.add_here(nodes, banks, ventures.port[v], ventures.cash[v]);
-        }
-        let purses = world.get::<PurseState>();
-        for p in 0..purses.count() {
-            let float = purses.float[p];
-            if float <= 0 {
-                continue;
+        for (account, coins) in Account::balances(world).filter(|(_, coins)| *coins > 0) {
+            match account {
+                Account::BankReserve(_) | Account::InternationalReserve(_) => {}
+                Account::Player(currency) => {
+                    self.add_cash(nodes, banks, player.node, currency, coins)
+                }
+                Account::Merchant(a) => self.add_cash(
+                    nodes,
+                    banks,
+                    agents.node[a as usize],
+                    nodes.continent[agents.home[a as usize] as usize],
+                    coins,
+                ),
+                _ => self.add_here(nodes, banks, account.node(world), coins),
             }
-            if p < self.nation_cash.len() {
-                self.nation_cash[p] += float;
-            } else {
-                self.continent_loose[purses.continent_of(p) as usize] += float;
-            }
-        }
-        let households = world.get::<HouseholdCash>();
-        for node in 0..nodes.count() {
-            let cash = households.cash[node] + households.spent[node];
-            self.add_here(nodes, banks, node as i32, cash);
         }
         let bank = world.get::<BankState>();
         self.nation_reserve.copy_from_slice(&bank.reserve);
@@ -224,6 +201,11 @@ fn record(
     let loans = world.get::<LoanTable>();
     for r in 0..loans.count() {
         record.nation_lent[loans.nation[r] as usize] += loans.balance[r];
+    }
+    for bill in &world.get::<BillRoom>().secured {
+        if let Account::BankReserve(n) = bill.lender {
+            record.nation_lent[n as usize] += bill.balance;
+        }
     }
     let markets = world.get::<AssetMarkets>();
     for n in 0..finance.nation_count {

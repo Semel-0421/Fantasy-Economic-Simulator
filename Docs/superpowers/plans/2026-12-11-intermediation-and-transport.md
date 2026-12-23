@@ -1,0 +1,23 @@
+# Plan 3 — Intermediation and transport (discussion draft)
+
+Baseline: codex/plan2-complete at ba1ca20. Agreed rules follow. The implementation sequence and examples below are proposals for review.
+
+Plan 3 scope: direct hire vs outsourced client-owned freight, trading-company resale, separate sales agency and wholesaler net-profit forecasting. At opening, designate some existing merchant organizations as trading companies or carriers, retaining cash, vehicles, inventory and debt. Assign by local demand, cash, debt and freight capacity. If both qualify, maximize expected net profit after company taxes reflecting specialty and principal goods; break profit ties by lower loss risk. Keep ordinary merchants if neither pays.
+
+Quarterly company tax uses goods-sale or freight revenue less actual cost of sales and operating expenses; shipper cargo value is excluded from carrier revenue. National policy sets variable rates by specialty and principal goods. Announced tax changes may take effect mid-quarter. Apply the old rate to profit earned before the effective date and the new rate from that date; sum at quarter close. No retroactivity. Refund overpayments; unpaid refunds are matching company receivables and treasury payables. National policy caps cost relief at tax due or pays excess. Prevent duplicate deductions and payments. National policy selects within-quarter loss offsets.
+
+HQ relocation: attribute profit/loss by accrual date to the then-HQ country; old tax/refund balances stay with the original treasury. Review quarterly over one year using only announced tax rates/effective dates; compare tax savings with moving costs and disruption losses. Size caps weekly value of company-owned assets actually moved with HQ. Exclude stock retained at regional warehouses and client cargo; deliver the latter to its contracted destination. Moving commits actual personnel, vehicles and funds, reducing only the capacity they supplied. Retained regional stock remains saleable. The company bears outsourcing costs and contractual breach risk if remaining resources cannot meet existing deadlines. Tax jurisdiction switches on completion day only. If cancelled earlier, retain original jurisdiction, recover moved value under the same weekly cap, restore capacity as recovered and expense already incurred moving costs as sunk. Existing contract deadlines and liability survive.
+
+Companies may switch specialty quarterly by expected after-tax profit and risk; existing contracts stay binding on original terms. Separate carrier stock from cargo held for each shipper. Review hiring vs outsourcing quarterly for comparable loads and deadlines; ties favor hiring. Profit, loss or changed circumstances do not revise contracted quantity, deadline, delivery or payment. Record shortfalls at the original deadline until replacement delivery. Carrier funds replacement for its fault, shipper for force majeure. Unless otherwise agreed, full freight is due upon complete delivery.
+
+Agency parties agree terms they both expect to benefit from at signing. Terms can include a unit price floor, minimum units sold and a minimum total sales value by expiry. Specify each obligation, fee terms and any performance-based waiver explicitly. Merchant personality, current demand and expected profit or loss determine acceptance, counteroffer or withdrawal before signing. Normally no handover before agreement. Unsold goods withdrawable at expiry.
+
+For each extra wholesale unit, estimate time to sale from existing stock and funded household demand; buy only if expected proceeds net of tax, purchase, freight, holding-period storage, financing charges, best feasible alternative net return on the same own funds over the same period (zero if only interest-free cash holding is possible) and spoilage risk are positive.
+
+## Proposed delivery sequence and checks
+
+1. Assign actors and establish title, custody and cash accounts. Reconcile opening coins, inventory, vehicles and debt before and after assignment.
+2. Implement own-account trade, carriage and agency. Reconcile lot quantities, deliveries, payments and outstanding obligations, including losses and saved in-flight contracts.
+3. Implement wholesale forecasts and quarterly operating choices. Test the marginal unit at zero expected net profit and equal-cost direct hiring.
+4. Settle tax, credits and refunds by jurisdiction and effective date. Reconcile treasury payments against company receipts without duplicate deductions or payouts.
+5. Implement relocation, cancellation and recovery. With ten available carts and three assigned to moving, only seven can serve customers; selling retained regional stock still works. Verify contract continuity and jurisdiction at completion.

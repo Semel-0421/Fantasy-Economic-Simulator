@@ -116,12 +116,13 @@ impl System for DemandForecastSystem {
         self.list_makers(world, db, nodes, &lines);
         self.industry.fill(0);
         let markets = world.get::<MarketStore>();
+        let state = world.get::<DemandForecast>();
         let run = Run {
             db,
             good_count: db.good_count(),
             cell_good: &markets.cell_good,
-            stock: &markets.stock,
-            forecast: &world.get::<DemandForecast>().forecast,
+            stock: &state.stock_at_start,
+            forecast: &state.forecast,
         };
         self.measure_needs(&run);
         for pass in 0..CHAIN_PASSES {
@@ -143,7 +144,7 @@ struct Run<'a> {
     db: &'a GameDatabase,
     good_count: usize,
     cell_good: &'a [i32],
-    stock: &'a [i32],
+    stock: &'a [i64],
     forecast: &'a [i64],
 }
 
@@ -211,8 +212,8 @@ impl DemandForecastSystem {
         }
         // `need` is scratch here (measure_needs rewrites every cell): the stock, so the forecast
         // state can be written without holding the market store.
-        for (need, &stock) in self.need.iter_mut().zip(&markets.stock) {
-            *need = i64::from(stock);
+        for (c, need) in self.need.iter_mut().enumerate() {
+            *need = i64::from(markets.owned_units(c));
         }
         let state = world.get_mut::<DemandForecast>();
         for (c, &stock) in self.need.iter().enumerate() {
@@ -409,7 +410,7 @@ impl DemandForecastSystem {
 
     fn tally(&mut self, run: &Run, c: usize, wanted: i64, sign: i64) {
         let k = self.cell_purse[c] * run.good_count + run.good_of(c);
-        let stock = i64::from(run.stock[c]);
+        let stock = run.stock[c];
         let need = (wanted - stock).max(0);
         self.need[c] = need;
         self.surplus[k] += sign * (stock - wanted).max(0);

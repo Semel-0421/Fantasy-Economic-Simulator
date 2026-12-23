@@ -48,14 +48,14 @@ export const scenarioBn: Record<string, string> = {
     'k0n0 দেশ আপনার হাতে থাকা বন্ডে ৮% বিশেষ কুপন দেয়।',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'আর দুই সপ্তাহ বাকি। বিনিয়োগ রেখে দিন অথবা নগদের জন্য বেচে দিন। আপনার চূড়ান্ত সম্পদে শেয়ার বাজারদরে আর বন্ড অভিহিত মূল্যে গোনা হয়।',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    '৩০,০০০ কয়েন নিয়ে k0n0r0c0 থেকে শুরু করুন। এখানে {solith_jewellery} কিনুন আর k0n1r0c0 জায়গায় গিয়ে বেচুন, যেখানে সেটি দুর্লভ। আগে এখানে ৩০০ কয়েনে আন্তর্জাতিক বাণিজ্য লাইসেন্স কিনুন। k0n0r0, k0n0, k0, k0n1 আর k0n1r0 হয়ে k0n1r0c0 পর্যন্ত যান, তারপর বেচার আগে সেই দেশের {solith_jewellery} বিক্রির লাইসেন্স কিনুন।',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    '৩০,০০০ কয়েন নিয়ে k0n0r0c0 থেকে শুরু করুন। এখানে {solith_jewellery} কিনুন আর k0n1r0c1 জায়গায় গিয়ে বেচুন, যেখানে সেটি দুর্লভ। আগে এখানে ৩০০ কয়েনে আন্তর্জাতিক বাণিজ্য লাইসেন্স কিনুন। k0n0r0, k0n0, k0, k0n1 আর k0n1r0 হয়ে k0n1r0c1 পর্যন্ত যান, তারপর বেচার আগে সেই দেশের {solith_jewellery} বিক্রির লাইসেন্স কিনুন।',
   'Earn your first coin of net profit.':
     'নিট মুনাফার প্রথম কয়েনটি আয় করুন।',
   'Earn 3,000 coins of net profit after licence costs.':
     'লাইসেন্সের খরচ বাদ দিয়ে ৩,০০০ কয়েন নিট মুনাফা করুন।',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 জায়গায় এই গয়নার ঘাটতি আছে, তাই আগামী কয়েক সপ্তাহ সেখানে এর অনেক বেশি দাম মিলবে। ব্যবসায়ীদের নগদ সীমিত: সপ্তাহে মাত্র প্রায় এক ডজন একক বিক্রির আশা করুন।',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 জায়গায় এই গয়নার ঘাটতি আছে, তাই আগামী কয়েক সপ্তাহ সেখানে এর অনেক বেশি দাম মিলবে।',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'k0 থেকে k0n1 যাওয়ার পথে ডাকাতরা নজর রাখছে। প্রহরী হামলার সম্ভাবনা ৭০% কমায়। বিমা হারানো মালের দামের ৮০% ফেরত দেয়।',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

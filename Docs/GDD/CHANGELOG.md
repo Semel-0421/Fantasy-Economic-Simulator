@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-22
+- DEC-152 confirms the [public title, introduction and review criteria](09_Title_and_Pitch.md) · [한국어판](09_Title_and_Pitch.ko.md). FES remains the internal name.
+
 ## 2026-12-08
 - DEC-141: intermediaries for group-to-group trade.
   - A: companies run the trade in-house or outsource it, by cost; when the costs are equal they hire directly.

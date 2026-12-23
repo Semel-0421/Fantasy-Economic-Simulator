@@ -1,5 +1,7 @@
 //! `agents.production` against the recorded C# turns, plus unit tests ported from the C#
 //! `ProductionTests` (only the systems ported so far run in these worlds).
+mod common;
+
 use fes_core::testing::fixtures_dir;
 use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_core::{Fx, SimDetail};
@@ -10,15 +12,16 @@ use fes_sim::agents::cargo::warehouse_holder;
 use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::production::lines::{build_lines, Lines};
 use fes_sim::agents::production::FacilityBankrupt;
-use fes_sim::agents::requests::Poster;
+use fes_sim::agents::ProductionSystem;
 use fes_sim::agents::{
-    CargoTable, DemandForecast, DevelopmentState, FacilityTable, InputStore, LodState, RequestBoard,
+    CargoTable, DemandForecast, DevelopmentState, FacilityTable, InputStore, LodState,
 };
 use fes_sim::economy::MarketFlows;
 use fes_sim::economy::MarketStore;
 use fes_sim::replay::{replay_turn, StepFile, StepResult};
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
-use fes_sim::{Simulation, SimulationBuilder};
+use fes_sim::{Simulation, SimulationBuilder, System};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -132,10 +135,6 @@ fn start_cash(sim: &Simulation, tier: IndustryTier) -> i64 {
     sim.context().services.database.config.facility_start_cash[tier as usize]
 }
 
-fn upkeep(sim: &Simulation, tier: IndustryTier) -> i64 {
-    sim.context().services.database.config.facility_upkeep[tier as usize]
-}
-
 fn collect_bankruptcies(sim: &mut Simulation) -> Arc<Mutex<Vec<FacilityBankrupt>>> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let into = Arc::clone(&seen);
@@ -160,14 +159,67 @@ fn facilities_start_with_their_tiers_cash() {
 }
 
 #[test]
-fn npc_output_is_sold_at_the_current_price() {
+fn npc_output_stays_with_the_producer_until_a_buyer_pays() {
     let mut sim = sim_with(&[]);
-    let start = start_cash(&sim, IndustryTier::Primary);
-    sim.step().unwrap();
-    let facilities = sim.world().get::<FacilityTable>();
-    for f in facilities_of(&sim, IndustryTier::Primary) {
-        assert!(facilities.cash[f] > start, "facility {f}");
-    }
+    let farm = players_farm(&mut sim);
+    let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
+    facilities.owner[farm] = OWNER_NPC;
+    facilities.level.fill(0);
+    facilities.level[farm] = 1;
+    ProductionSystem.execute(sim.context_mut()).unwrap();
+
+    let world = sim.world();
+    let markets = world.get::<MarketStore>();
+    let seller = Account::Facility(farm as i32);
+    assert!((0..markets.cell_count()).any(|c| { markets.owned_by(c, seller) > 0 }));
+    assert!(!world
+        .journal
+        .goods()
+        .iter()
+        .any(|sale| sale.seller == seller));
+    assert!(!world
+        .journal
+        .records()
+        .iter()
+        .any(|r| r.kind == TransferKind::Purchase && r.payee == seller));
+}
+
+/// Give the incoming operator its own capital for the restart.
+fn fund_replacement(sim: &mut Simulation, f: usize, player: bool) -> i32 {
+    use fes_sim::agents::{groups::KIND_PRIVATE_ENTERPRISE, GroupTable};
+    let world = &mut sim.context_mut().world;
+    let node = world.get::<FacilityTable>().node[f];
+    let group = if player {
+        world
+            .get_mut::<GroupTable>()
+            .add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false)
+    } else {
+        world.get::<FacilityTable>().group[f]
+    };
+    assert!(group >= 0);
+    world.get_mut::<GroupTable>().cash[group as usize] += 1_000_000;
+    group
+}
+
+#[test]
+fn an_unfunded_operator_cannot_recapitalize_the_facility() {
+    use fes_sim::agents::{production::bankruptcy::go_bankrupt, GroupTable};
+    let mut sim = sim_with(&[]);
+    let f = facilities_of(&sim, IndustryTier::Tertiary)[0];
+    let group = sim.world().get::<FacilityTable>().group[f] as usize;
+    sim.context_mut().world.get_mut::<GroupTable>().cash[group] = 0;
+    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = -1;
+    let before = sim
+        .world()
+        .get::<fes_sim::economy::HouseholdCash>()
+        .cash
+        .clone();
+    go_bankrupt(sim.context_mut(), f);
+    assert_eq!(sim.world().get::<FacilityTable>().cash[f], -1);
+    assert_eq!(
+        before,
+        sim.world().get::<fes_sim::economy::HouseholdCash>().cash
+    );
 }
 
 #[test]
@@ -180,6 +232,7 @@ fn facility_below_zero_cash_goes_bankrupt_after_the_grace_weeks() {
     ]);
     let bakeries = facilities_of(&sim, IndustryTier::Tertiary);
     for &f in &bakeries {
+        fund_replacement(&mut sim, f, false);
         // An idle facility no longer pays fixed wages; start in arrears to test the grace period.
         sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = -1;
         // With no cash and an empty input store a bakery cannot make bread.
@@ -204,7 +257,9 @@ fn facility_below_zero_cash_goes_bankrupt_after_the_grace_weeks() {
         .iter()
         .all(|&f| facilities.cash[f] < 0 && facilities.negative_cash_weeks[f] == weeks - 1));
 
-    sim.step().unwrap();
+    // Inspect the replacement before the request system spends its new working capital.
+    ProductionSystem.execute(sim.context_mut()).unwrap();
+    sim.context_mut().dispatch_events().unwrap();
     let seen = seen.lock().unwrap();
     let mut got: Vec<usize> = seen.iter().map(|b| b.facility as usize).collect();
     got.sort_unstable();
@@ -214,25 +269,20 @@ fn facility_below_zero_cash_goes_bankrupt_after_the_grace_weeks() {
         .all(|b| !b.was_player_owned && b.warehouse_claim_until == -1));
     let start = start_cash(&sim, IndustryTier::Tertiary);
     let facilities = sim.world().get::<FacilityTable>();
-    // A new operator may already have put some of its cash into request escrow.
-    let escrow = |f: usize| -> i64 {
-        sim.world()
-            .get::<RequestBoard>()
-            .requests()
-            .iter()
-            .filter(|q| q.poster == Poster::Facility(f as i32))
-            .map(|q| q.escrow)
-            .sum()
-    };
-    assert!(bakeries.iter().all(
-        |&f| facilities.cash[f] + escrow(f) == start && facilities.negative_cash_weeks[f] == 0
-    ));
+    for f in bakeries {
+        assert_eq!(
+            (facilities.cash[f], facilities.negative_cash_weeks[f]),
+            (start, 0),
+            "facility {f}"
+        );
+    }
 }
 
 #[test]
 fn a_new_operators_bankruptcy_keeps_the_players_claim_on_the_warehouse() {
     let mut sim = sim_with(&[]);
     let bakery = facilities_of(&sim, IndustryTier::Tertiary)[0];
+    fund_replacement(&mut sim, bakery, false);
     let until = sim.turn() + 100;
     let weeks = sim
         .context()
@@ -273,16 +323,24 @@ fn a_lost_player_facility_goes_to_a_family_and_its_warehouse_is_cleared_after_th
         .database
         .config
         .facility_bankrupt_weeks;
+    let replacement = fund_replacement(&mut sim, bakery, true);
     let lost_weeks = sim.context().services.database.config.lost_warehouse_weeks;
     let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
     facilities.owner[bakery] = OWNER_PLAYER;
     facilities.cash[bakery] = -100;
     facilities.negative_cash_weeks[bakery] = weeks;
     let holder = warehouse_holder(bakery as i32);
-    sim.context_mut()
-        .world
-        .get_mut::<CargoTable>()
-        .change(holder, 0, 3);
+    let cargo = sim.context_mut().world.get_mut::<CargoTable>();
+    cargo.add_with_basis(
+        holder,
+        0,
+        2,
+        Some(fes_sim::economy::markets::InventoryBasis {
+            book: 12,
+            group: None,
+        }),
+    );
+    cargo.change(holder, 0, 1);
     let seen = collect_bankruptcies(&mut sim);
     sim.step().unwrap();
     let b = *seen
@@ -295,7 +353,7 @@ fn a_lost_player_facility_goes_to_a_family_and_its_warehouse_is_cleared_after_th
     assert_eq!(b.warehouse_claim_until, b.turn + lost_weeks);
     let facilities = sim.world().get::<FacilityTable>();
     assert_eq!(facilities.owner[bakery], OWNER_NPC);
-    assert!(facilities.group[bakery] >= 0);
+    assert_eq!(facilities.group[bakery], replacement);
     assert_eq!(facilities.repurposable[bakery], 1);
     assert_eq!(sim.world().get::<CargoTable>().quantity_of(holder, 0), 3);
     while sim.turn() <= b.warehouse_claim_until {
@@ -305,6 +363,27 @@ fn a_lost_player_facility_goes_to_a_family_and_its_warehouse_is_cleared_after_th
     assert_eq!(
         sim.world().get::<FacilityTable>().warehouse_claim_until[bakery],
         -1
+    );
+    use fes_sim::stats::losses::{CarryingLossCause, CarryingLossKey};
+    let node = sim.world().get::<FacilityTable>().node[bakery];
+    let currency = sim.context().services.get::<NodeTable>().continent[node as usize];
+    let key = CarryingLossKey {
+        node,
+        good: 0,
+        owner: Account::Player(currency),
+        group: None,
+        currency,
+        cause: CarryingLossCause::WarehouseClaimExpiry,
+    };
+    let evidence = sim.world().inventory_write_offs();
+    let loss = evidence
+        .current
+        .get(&key)
+        .or_else(|| evidence.quarters.values().find_map(|q| q.losses.get(&key)))
+        .unwrap();
+    assert_eq!(
+        (loss.known_units, loss.unknown_units, loss.legal_cost),
+        (2, 1, 12)
     );
 }
 
@@ -348,14 +427,13 @@ fn player_output_goes_to_the_warehouse() {
 }
 
 #[test]
-fn player_output_overflow_is_sold() {
+fn player_output_overflow_is_consigned() {
     let mut sim = sim_with(&[
         ("cargo.warehouse.max_weight", "20"),
         ("cargo.warehouse.max_size", "20"),
     ]);
     let farm = players_farm(&mut sim);
-    let cash = sim.world().get::<FacilityTable>().cash[farm];
-    sim.step().unwrap();
+    ProductionSystem.execute(sim.context_mut()).unwrap();
     let markets = sim.world().get::<MarketStore>();
     let (weight, size) = sim.world().get::<CargoTable>().load_of(
         warehouse_holder(farm as i32),
@@ -363,9 +441,8 @@ fn player_output_overflow_is_sold() {
         &markets.good_size,
     );
     assert!(weight <= 20 && size <= 20 && weight > 0);
-    assert!(
-        sim.world().get::<FacilityTable>().cash[farm] > cash - upkeep(&sim, IndustryTier::Primary)
-    );
+    assert!((0..markets.cell_count())
+        .any(|c| { markets.owned_by(c, Account::Facility(farm as i32)) > 0 }));
 }
 
 /// A world running only lod, world events, the fold and production (plus pricing when asked),
@@ -476,10 +553,9 @@ fn produce_alone(sim: &mut Simulation, lines: &Lines, keep: usize) -> Vec<i64> {
     }
     if keep < facilities.count() {
         facilities.cash[keep] = 1 << 40;
-        let stock = &mut world.get_mut::<MarketStore>().stock;
         for k in lines.start[keep]..lines.start[keep + 1] {
             if lines.is_input[k] != 0 {
-                stock[lines.cell[k] as usize] = 1 << 30;
+                common::set_market_offer(sim, lines.cell[k] as usize, 1 << 30);
             }
         }
     }
@@ -529,9 +605,9 @@ fn pricing_consumes_the_aggregate_output() {
         (
             cell,
             produced[cell],
-            m.stock[cell],
+            i64::from(m.stock[cell]) + i64::from(m.owned_units(cell)),
             m.price[cell],
-            m.supply[cell],
+            (m.supply[cell], m.deposited_owned[cell]),
         )
     };
     let (cell, made, stock, price, supply) = run(false);
@@ -539,7 +615,7 @@ fn pricing_consumes_the_aggregate_output() {
     assert_eq!(cell, idle_cell);
     assert!(made > 0 && idle_made == 0);
     // Pricing settles the week's supply into stock and price; the aggregate output reached it.
-    assert_eq!(supply, 0, "pricing left the supply unconsumed");
+    assert_eq!(supply, (0, 0), "pricing left the supply signal uncleared");
     assert!(
         (stock, price) != (idle_stock, idle_price),
         "pricing ignored {made} units of aggregate output"

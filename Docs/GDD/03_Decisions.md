@@ -372,6 +372,11 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-152 Public game title and introduction
+- Date: 2026-12-22
+- Decision: [Confirmed, user] **Why Save the World When You Can Buy It?** / **세상을 살 수 있는데 굳이 구해야 할까?**. Internal name stays Fantasy Economic Simulator (FES).
+- Use the [English pitch](09_Title_and_Pitch.md) and [Korean pitch](09_Title_and_Pitch.ko.md) for the exact subtitles, introductions and review criteria. Preserve the choice to remain a traveling merchant (DEC-063).
+
 ### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
 - Date: 2026-12-08
 - Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).
@@ -396,8 +401,9 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   1. **Part of the wholesaler system replaces the market trader float, but the wholesaler's power is limited.**
      - Cash stays with the parties that actually trade.
      - Sellers own their goods at the market on consignment, and buyers pay sellers directly.
-     - The wholesaler only runs the market: matching, storage, a fee. It holds no shared pot.
-     - Details are in section 6 of the proposal, which replaces section 5.
+     - The 2026-12-08 proposal (§6) established agency matching, custody and fees. Consigned goods and client money retain their owners.
+     - **User clarification, 2026-12-09.** The wholesaler administers inventory and currency in its jurisdictional market. Its main business connects itinerants to household demand through local purchase and resale, including purchase of residual merchandise from bankrupt traders. It trades voluntarily where it expects a local economic profit, pays from its own funds and takes title and resale risk when it buys. All parties must perform contracts they enter according to the agreed terms. See the [project 2 design](../superpowers/specs/2026-12-09-wholesaler-design.md).
+     - **User approval, 2026-12-09.** Ordinary business bills carry recourse by default. After actual collateral proceeds are credited, a deficiency remains a borrower liability and a matching creditor claim. Explicitly non-recourse instruments extinguish the remaining debt at liquidation, with the shortfall recognised by the lender.
   2. **Trading companies and carriers are separate kinds.** Groups and individuals differ in scope.
   3. **Guilds split in two:**
      - craft guilds: producing trades; quality, licences, entry

@@ -170,6 +170,44 @@ fn hungry_town_posts_paid_by_its_house() {
 }
 
 #[test]
+fn available_titled_necessities_end_the_towns_shortage_streak() {
+    use fes_sim::agents::requests::post::RequestSystem;
+    use fes_sim::stats::Account;
+    use fes_sim::System;
+    let mut sim = started(&SHORT);
+    fund_houses(&mut sim, 1_000_000);
+    let mut posting = RequestSystem::default();
+    posting.execute(sim.context_mut()).unwrap();
+    let q = town_requests(&sim)
+        .into_iter()
+        .find(|q| {
+            sim.world()
+                .get::<RequestBoard>()
+                .short_weeks(q.node, q.good)
+                > 0
+        })
+        .expect("a town with a current shortage");
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(q.node as usize, q.good)
+        .unwrap();
+    let owner = Account::Households(Account::Households(q.node).node(sim.world()));
+    assert!(sim
+        .context_mut()
+        .world
+        .get_mut::<MarketStore>()
+        .consign_owned(cell, owner, 1_000_000));
+    posting.execute(sim.context_mut()).unwrap();
+    assert_eq!(
+        sim.world()
+            .get::<RequestBoard>()
+            .short_weeks(q.node, q.good),
+        0
+    );
+}
+
+#[test]
 fn delivery_goes_into_the_market_stock() {
     let mut sim = started(&SHORT);
     fund_houses(&mut sim, 1_000_000);
@@ -188,16 +226,18 @@ fn delivery_goes_into_the_market_stock() {
         .get::<MarketStore>()
         .try_find_cell(q.node as usize, q.good)
         .unwrap();
-    let stock = i64::from(sim.world().get::<MarketStore>().stock[cell]);
+    let owner = fes_sim::stats::Account::Households(q.node);
+    let owner = fes_sim::stats::Account::Households(owner.node(sim.world()));
+    let stock = i64::from(sim.world().get::<MarketStore>().owned_by(cell, owner));
     let take = (q.open / 2).max(1);
     let d = deliver_to_poster(&mut sim.context_mut().world, r, take);
     assert_eq!(d.units, take);
     assert_eq!(d.overflow, 0);
     assert_eq!(d.coins, q.reward * take);
     assert_eq!(
-        i64::from(sim.world().get::<MarketStore>().stock[cell]),
+        i64::from(sim.world().get::<MarketStore>().owned_by(cell, owner)),
         stock + take,
-        "the goods are in the market's stock"
+        "the town households own the delivered relief"
     );
     let after = sim.world().get::<RequestBoard>().requests()[r];
     assert_eq!(after.open, q.open - take);

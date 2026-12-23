@@ -5,10 +5,14 @@ mod common;
 
 use common::data_dir;
 use fes_data::FileDataSource;
+use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::FacilityTable;
+use fes_sim::agents::GroupTable;
+use fes_sim::economy::MarketStore;
 use fes_sim::pipeline::{SimPhase, System};
 use fes_sim::preview::{position, CommandPreview};
 use fes_sim::scenario::ScenarioDef;
+use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::NodeTable;
 use fes_sim::{
     Module, PlayerCommand as P, SimBuilder, SimContext, SimError, SimEventRecord as E, Simulation,
@@ -88,6 +92,26 @@ fn node(sim: &Simulation, key: &str) -> i32 {
 fn check(start: &str, family: &str, commands: &[P]) -> bool {
     let mut sim = build(start);
     let (last, before) = commands.split_last().expect("a command");
+    if let P::SellGoods { good, .. } = last {
+        let market = node(&sim, start);
+        let continent = sim.context().services.get::<NodeTable>().continent[market as usize];
+        let world = &mut sim.context_mut().world;
+        let buyer = Account::Group(world.get_mut::<GroupTable>().add_wholesaler(market));
+        let markets = world.get_mut::<MarketStore>();
+        let cell = markets.try_find_cell(market as usize, *good).unwrap();
+        markets.good_base_demand[*good as usize] = 30_000;
+        let budget = i64::from(markets.price[cell]) * 9;
+        assert_eq!(
+            transfer(
+                world,
+                Account::Player(continent),
+                buyer,
+                budget,
+                TransferKind::Transfer
+            ),
+            budget
+        );
+    }
     for c in before {
         sim.queue(c.clone().into_command());
     }
@@ -119,6 +143,19 @@ fn check(start: &str, family: &str, commands: &[P]) -> bool {
     assert_eq!(preview.purse, applied.purse, "{family}: purse");
     assert_eq!(preview.cargo, applied.cargo, "{family}: cargo");
     assert_eq!(preview.stock, applied.stock, "{family}: stock");
+    assert_eq!(
+        preview.consignments, applied.consignments,
+        "{family}: consignments"
+    );
+    let trades: Vec<_> = report
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            E::GoodsTraded(trade) => Some(*trade),
+            _ => None,
+        })
+        .collect();
+    assert!(trades.ends_with(&preview.trades), "{family}: quoted fills");
     preview.error.is_none()
 }
 
@@ -156,6 +193,88 @@ fn trade_orders_on_the_same_stock() {
         VILLAGE,
         "sell too much",
         &[buy(2), P::SellGoods { good, quantity: 9 }],
+    );
+}
+
+#[test]
+fn consign_and_withdraw_queued_goods_without_a_funded_bid() {
+    let good = buyable(VILLAGE);
+    let mut sim = build(VILLAGE);
+    let market = node(&sim, VILLAGE);
+    let buy = P::BuyGoods {
+        good,
+        quantity: 3,
+        pay_from_deposit: false,
+    };
+    let purchase = sim
+        .preview_queued(buy.clone().into_command().as_ref())
+        .trades[0];
+    assert_eq!(purchase.filled, 3);
+    sim.queue(buy.into_command());
+    let post = P::ConsignGoods { good, quantity: 5 };
+    let hash = sim.world_hash();
+    let listed = sim.preview_queued(post.clone().into_command().as_ref());
+    assert_eq!(listed.consignment_changes[0].change, 3);
+    assert!(listed.trades.is_empty());
+    assert_eq!(sim.world_hash(), hash);
+    sim.queue(post.into_command());
+    let withdraw = P::WithdrawConsignment { good, quantity: 2 };
+    let quote = sim.preview_queued(withdraw.clone().into_command().as_ref());
+    assert_eq!(quote.consignment_changes[0].change, -2);
+    assert_eq!(quote.consignment_changes[0].market, market);
+    assert_eq!(quote.consignment_changes[0].pending, 1);
+    assert_eq!(quote.purse, listed.purse);
+    sim.queue(withdraw.into_command());
+    let report = sim.step().unwrap();
+    assert!(report
+        .events
+        .contains(&E::ConsignmentChanged(quote.consignment_changes[0])));
+    let applied = sim.context().services.get::<Probe>().0.as_ref().unwrap();
+    assert_eq!(quote.consignments, applied.consignments);
+    assert_eq!(quote.cargo, applied.cargo);
+    let cart = sim.world().get::<CargoTable>();
+    let (units, cost) = cart
+        .basis_lots()
+        .filter(|&(holder, g, _)| holder == PLAYER_CART && g == good)
+        .fold((0, 0), |(units, cost), (_, _, lot)| {
+            (
+                units + lot.units,
+                cost + lot.basis.expect("paid acquisition basis").book,
+            )
+        });
+    assert_eq!((units, cost), (2, 2 * i64::from(purchase.price)));
+}
+
+#[test]
+fn withdrawal_preview_and_apply_leave_pledged_units_in_the_market() {
+    let good = buyable(VILLAGE);
+    let mut sim = build(VILLAGE);
+    let market = node(&sim, VILLAGE);
+    let continent = sim.context().services.get::<NodeTable>().continent[market as usize];
+    let markets = sim.context_mut().world.get_mut::<MarketStore>();
+    let cell = markets.try_find_cell(market as usize, good).unwrap();
+    let seller = Account::Player(continent);
+    assert!(markets.consign_owned(cell, seller, 3));
+    // Supply hypothetical collateral directly to test withdrawal's title checks.
+    assert!(markets.pledge(cell, seller, 2, 123));
+    let withdraw = P::WithdrawConsignment { good, quantity: 3 };
+    let cmd = withdraw.into_command();
+    let quote = sim.preview_queued(cmd.as_ref());
+    assert_eq!(quote.consignment_changes[0].change, -1);
+    assert_eq!(quote.consignment_changes[0].pending, 2);
+    assert_eq!(quote.consignments[0].pledged, 2);
+    assert_eq!(quote.consignments[0].available, 0);
+    assert_eq!(
+        sim.context()
+            .world
+            .get::<MarketStore>()
+            .owned_by(cell, seller),
+        1
+    );
+    cmd.apply(sim.context_mut());
+    assert_eq!(
+        fes_sim::views::consignments(sim.context()),
+        quote.consignments
     );
 }
 

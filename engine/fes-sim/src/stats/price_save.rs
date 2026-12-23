@@ -110,13 +110,48 @@ fn read_periods<T: Wire>(r: &mut Reader, limit: usize) -> Result<VecDeque<T>, Si
     (0..count).map(|_| T::read(r)).collect()
 }
 
-use crate::stats::losses::{LossEvidence, LossPeriod, LossTotals};
+use crate::stats::losses::{
+    CarryingLossCause, CarryingLossEvidence, CarryingLossKey, CarryingLossQuarter, CarryingLosses,
+    LossEvidence, LossPeriod, LossTotals,
+};
 wire_struct!(LossTotals {
     quantity: i64,
     value: i64,
     reference_value: i64
 });
 wire_struct!(LossPeriod { year: i32, quarter: u8, weeks: u32, totals: BTreeMap<(i32,i32,u8), LossTotals> });
+wire_struct!(CarryingLossEvidence { current_weeks: u32, current: CarryingLosses, quarters: BTreeMap<i32, CarryingLossQuarter> });
+wire_struct!(CarryingLossQuarter {
+    weeks: u32,
+    losses: CarryingLosses
+});
+wire_struct!(CarryingLossKey {
+    node: i32, good: i32, owner: Account, group: Option<i32>, currency: i32, cause: CarryingLossCause,
+});
+
+impl Wire for CarryingLossCause {
+    const MIN_BYTES: usize = u8::MIN_BYTES;
+
+    fn write(&self, w: &mut Writer) -> io::Result<()> {
+        match self {
+            Self::MarketSpoilage => 0u8,
+            Self::RoadTheft => 1u8,
+            Self::SeaWreck => 2u8,
+            Self::WarehouseClaimExpiry => 3u8,
+        }
+        .write(w)
+    }
+
+    fn read(r: &mut Reader) -> Result<Self, SimError> {
+        match u8::read(r)? {
+            0 => Ok(Self::MarketSpoilage),
+            1 => Ok(Self::RoadTheft),
+            2 => Ok(Self::SeaWreck),
+            3 => Ok(Self::WarehouseClaimExpiry),
+            _ => Err(invalid("invalid carrying loss cause")),
+        }
+    }
+}
 
 impl Wire for LossEvidence {
     const MIN_BYTES: usize = u32::MIN_BYTES + 4 * usize::MIN_BYTES;
@@ -139,6 +174,7 @@ impl Wire for LossEvidence {
             unknown_consigned: BTreeMap::read(r)?,
             quarters: read_periods(r, crate::stats::aggregate::QUARTER_HISTORY)?,
             yearly: read_periods(r, crate::stats::aggregate::YEAR_HISTORY)?,
+            carrying: CarryingLossEvidence::default(),
         })
     }
 }

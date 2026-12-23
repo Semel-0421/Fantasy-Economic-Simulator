@@ -65,7 +65,7 @@ fn contract_placeholders_fill_offer_view_and_delivery() {
     let expected = format!("0 {{grain}} to {START} by 5: 1379, again 1379.");
     assert_eq!(dialog(&events, "offer"), (expected.as_str(), 0));
     assert_eq!(script.contracts[0].text, expected);
-    script.accept("c1").unwrap();
+    script.accept(sim.context_mut(), "c1").unwrap();
     events.clear();
     script.tick(sim.context_mut(), 2, &mut events);
     assert_eq!(dialog(&events, "c1").1, 1379);
@@ -103,8 +103,8 @@ fn unknown_malformed_and_out_of_context_placeholders_fail_validation() {
 }
 
 #[test]
-fn delivery_text_reports_partial_and_zero_payments() {
-    let reward = 1_000_000_000_000_000;
+fn accepted_rewards_remain_payable_after_the_buyer_spends_its_free_cash() {
+    let reward = 17;
     for empty in [false, true] {
         let (mut sim, mut script) = setup(&scenario(
             "Offer {reward}.",
@@ -113,7 +113,7 @@ fn delivery_text_reports_partial_and_zero_payments() {
         ));
         let mut events = Vec::new();
         script.tick(sim.context_mut(), 1, &mut events);
-        script.accept("c1").unwrap();
+        script.accept(sim.context_mut(), "c1").unwrap();
         if empty {
             let world = &mut sim.context_mut().world;
             world.get_mut::<HouseholdCash>().cash.fill(0);
@@ -122,8 +122,7 @@ fn delivery_text_reports_partial_and_zero_payments() {
         events.clear();
         script.tick(sim.context_mut(), 2, &mut events);
         let paid = dialog(&events, "c1").1;
-        assert!(paid < reward);
-        assert_eq!(paid == 0, empty);
+        assert_eq!(paid, reward);
         let expected = format!("Promised {reward}, paid {paid}.");
         assert_eq!(dialog(&events, "done"), (expected.as_str(), 0));
         assert_eq!(
@@ -143,8 +142,8 @@ fn each_delivery_uses_its_own_contract_and_payment() {
     );
     let (mut sim, mut script) = setup(&text);
     script.tick(sim.context_mut(), 1, &mut Vec::new());
-    script.accept("c1").unwrap();
-    script.accept("c2").unwrap();
+    script.accept(sim.context_mut(), "c1").unwrap();
+    script.accept(sim.context_mut(), "c2").unwrap();
     let mut events = Vec::new();
     script.tick(sim.context_mut(), 2, &mut events);
     assert_eq!(dialog(&events, "done"), ("{grain}: 17/17", 0));

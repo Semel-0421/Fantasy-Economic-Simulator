@@ -3,7 +3,7 @@ use super::demand::{regions, solve};
 use crate::agents::investment::output_scale;
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::seeding::seed_column;
-use crate::agents::{FacilityTable, NobleState};
+use crate::agents::{FacilityTable, GroupTable, NobleState};
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::stats::Account;
@@ -53,7 +53,8 @@ pub(crate) fn seed(
     seed_column(world, Account::Noble, nobles);
 
     let (demand, _) = solve(db, nodes, world, db.era());
-    let markets = world.get_mut::<MarketStore>();
+    let (markets, groups) = world.get2_mut::<MarketStore, GroupTable>();
+    let mut wholesalers = vec![None; nodes.count()];
     for (r, region) in regions(nodes).iter().enumerate() {
         for base in 0..db.good_count() / QualityGrade::COUNT {
             // Equal shares over carried grades/cells; node order, then good id; first gets rounding.
@@ -62,20 +63,44 @@ pub(crate) fn seed(
                 .iter()
                 .flat_map(|&n| {
                     let first = markets.market_cell_start[n as usize] as usize;
-                    first..first + markets.market_cell_count[n as usize] as usize
+                    (first..first + markets.market_cell_count[n as usize] as usize)
+                        .map(move |c| (n, c))
                 })
-                .filter(|&c| GoodId(markets.cell_good[c]).base_index() as usize == base)
+                .filter(|&(_, c)| GoodId(markets.cell_good[c]).base_index() as usize == base)
                 .collect();
-            let count = cells.len() as i64;
             let total = i64::from(db.config.start_stock_weeks) * demand.supply(r, base as i32);
-            for (i, &cell) in cells.iter().enumerate() {
-                let share = total / count + i64::from(i == 0) * (total % count);
-                markets.stock[cell] = MarketStore::clamp_to_non_negative_int(share);
-            }
+            distribute_opening_stock(markets, groups, &mut wholesalers, &cells, total)?;
         }
     }
-    // Stock belongs to traders, without consignment or a coin transfer: goods are not money.
     check_supply(world, nodes, db)
+}
+
+fn distribute_opening_stock(
+    markets: &mut MarketStore,
+    groups: &mut GroupTable,
+    wholesalers: &mut [Option<i32>],
+    cells: &[(i32, usize)],
+    total: i64,
+) -> Result<(), SimError> {
+    let count = cells.len() as i64;
+    for (i, &(node, cell)) in cells.iter().enumerate() {
+        let share = total / count + i64::from(i == 0) * (total % count);
+        let units = MarketStore::clamp_to_non_negative_int(share);
+        if units == 0 {
+            continue;
+        }
+        let owner = *wholesalers[node as usize].get_or_insert_with(|| groups.add_wholesaler(node));
+        // Opening property carries title without registering a deposit or sale this week.
+        if !markets
+            .lots
+            .consign_at(cell, Account::Group(owner), units, markets.price[cell])
+        {
+            return Err(SimError::Invalid(format!(
+                "invalid opening stock at cell {cell}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn check_supply(world: &WorldState, nodes: &NodeTable, db: &GameDatabase) -> Result<(), SimError> {
@@ -88,7 +113,10 @@ fn check_supply(world: &WorldState, nodes: &NodeTable, db: &GameDatabase) -> Res
                 let first = markets.market_cell_start[n] as usize;
                 first..first + markets.market_cell_count[n] as usize
             })
-            .map(|c| i128::from(markets.stock[c]) * i128::from(markets.price[c]))
+            .map(|c| {
+                (i128::from(markets.stock[c]) + i128::from(markets.lots.physical_units(c)))
+                    * i128::from(markets.price[c])
+            })
             .sum();
         // Include all existing coin holders and the reserve the ledger is about to seed.
         let coins = i128::from(crate::agents::seeding::continent_money(

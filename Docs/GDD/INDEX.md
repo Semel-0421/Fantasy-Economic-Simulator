@@ -14,10 +14,11 @@ updated: 2026-11-01
 ## At a glance
 | Item | Value |
 |---|---|
+| Public title (DEC-152) | [Why Save the World When You Can Buy It?](09_Title_and_Pitch.md) · [세상을 살 수 있는데 굳이 구해야 할까?](09_Title_and_Pitch.ko.md) |
 | Pitch | A peddler in one kingdom grows into a five-continent trading power; lower tiers automate as the business scales |
 | Genre | Turn-based economic simulation |
 | Visual style | 2D pixel art |
-| Platforms | Android, Windows, web |
+| Platform direction | Windows desktop first. Android and web are earlier delivery targets. See [08_Windows_Direction.md](08_Windows_Direction.md). |
 | Unity version | 6000.6.6f1 (URP 2D) |
 | Turn | 1 week (52 turns per year) |
 | Start | A random village, no bank access (DEC-040) |
@@ -35,6 +36,7 @@ updated: 2026-11-01
 | [04_Roadmap.md](04_Roadmap.md) | Implementation phases for the economy rules |
 | [05_Refactoring_Standards.md](05_Refactoring_Standards.md) | Refactoring procedure and the limits the tests enforce |
 | [06_Design_Additions.md](06_Design_Additions.md) · [한국어판](06_Design_Additions.ko.md) | World map zoom and point-and-click locations |
+| [08_Windows_Direction.md](08_Windows_Direction.md) · [한국어판](08_Windows_Direction.ko.md) | Windows-first direction and the native simulation prototype |
 | [systems/SYS_MERCHANTS.md](systems/SYS_MERCHANTS.md) | NPC merchant arbitrage |
 | [systems/SYS_PRODUCTION.md](systems/SYS_PRODUCTION.md) | Production inputs, player output, node specialties |
 | [systems/SYS_INVENTORY.md](systems/SYS_INVENTORY.md) | Item weight and size, cart, warehouses, player trading |

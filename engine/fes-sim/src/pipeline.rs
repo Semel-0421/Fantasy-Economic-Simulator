@@ -134,7 +134,7 @@ impl TurnPipeline {
             ctx.dispatch_events()?;
             times.push(("dispatch", now() - start));
         }
-        finish_turn(ctx);
+        finish_turn(ctx)?;
         Ok(times)
     }
 
@@ -166,7 +166,7 @@ impl TurnPipeline {
             ctx.dispatch_events()?;
             observe(&format!("dispatch:{phase:?}"), ctx)?;
         }
-        finish_turn(ctx);
+        finish_turn(ctx)?;
         observe("clock", ctx)
     }
 
@@ -182,14 +182,23 @@ impl TurnPipeline {
             }
             ctx.dispatch_events()?;
         }
-        finish_turn(ctx);
+        finish_turn(ctx)?;
         Ok(())
     }
 }
 
 /// Close period statistics after the final dispatch while the clock still names this turn.
-pub(crate) fn finish_turn(ctx: &mut SimContext) {
+pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
+    for sale in ctx.world.journal.player_consignments.drain(..) {
+        ctx.events.publish(sale);
+    }
     crate::stats::bond_evidence::close(ctx);
+    crate::economy::settlement::accrue_storage(ctx)?;
     crate::stats::finish_turn(ctx);
+    if ctx.events.pending_len() > 0 {
+        ctx.dispatch_events()?;
+    }
+    crate::stats::news::finish_week(ctx);
     ctx.clock_mut().advance();
+    Ok(())
 }

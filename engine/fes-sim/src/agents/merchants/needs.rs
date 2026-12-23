@@ -15,8 +15,7 @@ pub fn refresh_needs(ctx: &SimContext, units: &mut Vec<i64>, memo: &mut CurveMem
     let markets = ctx.world.get::<MarketStore>();
     let home_grown = &ctx.world.get::<HouseholdCash>().home_grown;
     for (c, wished) in units.iter_mut().enumerate() {
-        let at_hand =
-            i64::from(home_grown[c]) + i64::from(markets.stock[c]) + i64::from(markets.supply[c]);
+        let at_hand = i64::from(home_grown[c]) + i64::from(markets.owned_units(c));
         *wished = (*wished - at_hand).max(0);
     }
 }

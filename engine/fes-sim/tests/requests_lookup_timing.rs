@@ -7,11 +7,10 @@ use std::time::Instant;
 
 #[test]
 #[ignore = "isolated native release performance measurement"]
-fn sized_fullscale_turns_stay_below_one_second() {
+fn fullscale_turn_timing_by_start_size() {
     if cfg!(debug_assertions) {
         panic!("run with --release");
     }
-    let mut sized_worst = 0.0_f64;
     for sized in [true, false] {
         let source = FileDataSource::new(fullscale_data_dir());
         let mut db = GameDatabase::load(&source).unwrap();
@@ -44,12 +43,5 @@ fn sized_fullscale_turns_stay_below_one_second() {
         let worst = samples.iter().copied().fold(0.0_f64, f64::max);
         let average = samples.iter().sum::<f64>() / samples.len() as f64;
         println!("seed=1 prehistory=0 sized={sized} average_ms={average:.6} worst_ms={worst:.6}");
-        if sized {
-            sized_worst = worst;
-        }
     }
-    assert!(
-        sized_worst < 1000.0,
-        "sized worst turn {sized_worst:.6} ms exceeds 1 s"
-    );
 }

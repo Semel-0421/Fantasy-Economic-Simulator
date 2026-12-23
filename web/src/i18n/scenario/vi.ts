@@ -48,14 +48,14 @@ export const scenarioVi: Record<string, string> = {
     'k0n0 trả khoản lãi đặc biệt 8% cho số trái phiếu bạn còn giữ.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'Còn hai tuần. Hãy giữ các khoản đầu tư hoặc bán lấy tiền mặt. Tài sản cuối cùng tính cổ phiếu theo giá thị trường và trái phiếu theo mệnh giá.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'Bắt đầu tại k0n0r0c0 với 30.000 xu. Hãy mua {solith_jewellery} ở đây rồi bán tại k0n1r0c0, nơi mặt hàng này khan hiếm. Trước tiên hãy mua giấy phép thương mại quốc tế tại đây với giá 300 xu. Đi qua k0n0r0, k0n0, k0, k0n1 và k0n1r0 để đến k0n1r0c0, rồi mua giấy phép của quốc gia đó cho {solith_jewellery} trước khi bán.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'Bắt đầu tại k0n0r0c0 với 30.000 xu. Hãy mua {solith_jewellery} ở đây rồi bán tại k0n1r0c1, nơi mặt hàng này khan hiếm. Trước tiên hãy mua giấy phép thương mại quốc tế tại đây với giá 300 xu. Đi qua k0n0r0, k0n0, k0, k0n1 và k0n1r0 để đến k0n1r0c1, rồi mua giấy phép của quốc gia đó cho {solith_jewellery} trước khi bán.',
   'Earn your first coin of net profit.':
     'Kiếm được đồng lợi nhuận ròng đầu tiên.',
   'Earn 3,000 coins of net profit after licence costs.':
     'Kiếm 3.000 xu lợi nhuận ròng sau khi trừ phí giấy phép.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 đang thiếu loại trang sức này và sẽ trả giá cao hơn nhiều trong vài tuần tới. Các thương nhân có ít tiền mặt: hãy dự kiến chỉ bán được khoảng một chục đơn vị mỗi tuần.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 đang thiếu loại trang sức này và sẽ trả giá cao hơn nhiều trong vài tuần tới.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'Cướp đang canh chừng con đường từ k0 đến k0n1. Lính hộ tống giảm 70% khả năng bị tấn công. Bảo hiểm hoàn lại 80% giá trị hàng bị mất.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

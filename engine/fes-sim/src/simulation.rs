@@ -102,6 +102,18 @@ impl Simulation {
         let stats_at =
             sections.partition_point(|s| s.key.encode_utf16().lt(stats.key.encode_utf16()));
         sections.insert(stats_at, stats);
+        if self.is_scenario() {
+            // Native snapshots can be inspected, but a free-mode loader cannot restore scenario obligations.
+            let at = sections.partition_point(|s| s.key.as_str() < "scenario.run");
+            sections.insert(
+                at,
+                fes_save::RawSection {
+                    key: "scenario.run".into(),
+                    version: 1,
+                    bytes: Vec::new(),
+                },
+            );
+        }
         write_save(&header, &sections)
     }
 
@@ -120,6 +132,11 @@ impl Simulation {
         configure: impl FnOnce(SimulationBuilder) -> SimulationBuilder,
     ) -> Result<Simulation, SimError> {
         let (header, mut sections) = read_save_borrowed(bytes)?;
+        if sections.iter().any(|s| s.key == "scenario.run") {
+            return Err(SimError::Invalid(
+                "Scenario snapshots cannot resume as saved games.".into(),
+            ));
+        }
         let stats_at = sections
             .iter()
             .position(|s| s.key == STATISTICS_SECTION_KEY)
@@ -137,6 +154,71 @@ impl Simulation {
             )));
         }
         sim.ctx.world.load_sections(&sections)?;
+        let world = &sim.ctx.world;
+        let pooled_claims = world
+            .try_get::<crate::agents::TraderLoans>()
+            .is_some_and(|l| {
+                l.owed_households
+                    .iter()
+                    .chain(&l.interest_households)
+                    .chain(&l.owed_bank)
+                    .chain(&l.interest_bank)
+                    .any(|&v| v != 0)
+            })
+            || world
+                .try_get::<crate::agents::BillTable>()
+                .is_some_and(|b| b.count() != 0);
+        let reason = if world
+            .try_get::<crate::agents::PurseState>()
+            .is_some_and(|p| p.float.iter().any(|&v| v != 0))
+        {
+            Some("pooled cash")
+        } else if world
+            .try_get::<crate::economy::HouseholdCash>()
+            .is_some_and(|h| h.spent.iter().any(|&v| v != 0))
+        {
+            Some("unsettled household cash without recorded sellers")
+        } else if pooled_claims {
+            Some("pooled loans or bills")
+        } else if let Some(m) = world.try_get::<crate::economy::MarketStore>() {
+            if m.consigned_owed.iter().any(|&v| v != 0) {
+                Some("unpaid pooled proceeds")
+            } else if m.stock.iter().chain(&m.supply).any(|&v| v != 0)
+                || m.consigned.iter().any(|&v| v != 0)
+            {
+                Some("anonymous market stock")
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(SimError::Invalid(format!("Save turn {} contains {reason} without identifiable counterparties. Keep the original for an explicit migration, or start a new game.", header.turn)));
+        }
+        if let Some(markets) = sim.ctx.world.try_get::<crate::economy::MarketStore>() {
+            markets.validate_lot_owners(&sim.ctx)?;
+        }
+        if let Some(cargo) = sim.ctx.world.try_get::<crate::agents::CargoTable>() {
+            let good_count = sim.ctx.services.database.goods.len();
+            if cargo.good.iter().any(|&id| id as usize >= good_count) {
+                return Err(SimError::Invalid("Invalid cargo good ID.".into()));
+            }
+            let currencies = sim
+                .ctx
+                .services
+                .get::<crate::world::NodeTable>()
+                .continent_count();
+            if cargo.basis_lots().any(|(_, _, lot)| {
+                lot.basis_currency
+                    .is_some_and(|id| !(0..currencies).contains(&id))
+            }) {
+                return Err(SimError::Invalid(
+                    "Invalid cargo acquisition currency.".into(),
+                ));
+            }
+        }
+        crate::agents::credit::validate_secured_bills(&sim.ctx)?;
         crate::stats::load_section(&mut sim.ctx.world, &stats)?;
         crate::agents::start::history::restore_roads(&mut sim.ctx)?;
         sim.pipeline.notify_loaded(&mut sim.ctx)?;
@@ -173,7 +255,12 @@ impl Simulation {
             .scenario
             .as_mut()
             .ok_or_else(|| SimError::Invalid("Not a scenario.".into()))?;
-        run.script.accept(id).map_err(SimError::Invalid)
+        if run.ended {
+            return Err(SimError::Invalid("The scenario has ended.".into()));
+        }
+        run.script
+            .accept(&mut self.ctx, id)
+            .map_err(SimError::Invalid)
     }
 
     /// True once the scenario's last week has run.

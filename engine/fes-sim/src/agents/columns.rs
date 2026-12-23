@@ -100,11 +100,13 @@ macro_rules! native_table {
         $(#[$meta:meta])*
         $name:ident, $key:expr, $version:expr,
         { $( $(#[$fmeta:meta])* $field:ident : $ty:ty ),+ $(,)? }
+        $(since $since:literal { $added:ident : $added_ty:ty })?
     ) => {
         $(#[$meta])*
         #[derive(Clone, Debug, Default, PartialEq, Eq)]
         pub struct $name {
             $( $(#[$fmeta])* pub $field: Vec<$ty>, )+
+            $(pub $added: Vec<$added_ty>,)?
         }
 
         impl $name {
@@ -118,6 +120,7 @@ macro_rules! native_table {
             #[allow(dead_code)]
             pub fn remove_row_swap_back(&mut self, row: usize) {
                 $( self.$field.swap_remove(row); )+
+                $(self.$added.swap_remove(row);)?
             }
         }
 
@@ -132,6 +135,7 @@ macro_rules! native_table {
 
             fn write(&self, w: &mut fes_core::io::DotNetWriter<Vec<u8>>) {
                 $( $crate::agents::columns::write_col(w, &self.$field); )+
+                $($crate::agents::columns::write_col(w, &self.$added);)?
             }
 
             fn read(
@@ -140,6 +144,18 @@ macro_rules! native_table {
                 _version: i32,
             ) -> Result<(), fes_core::io::IoError> {
                 $( $crate::agents::columns::read_list(r, &mut self.$field)?; )+
+                let _column_lengths = [$(self.$field.len()),+];
+                $(
+                    let count = self.count();
+                    if _version > $version || _column_lengths.iter().any(|&n| n != count) {
+                        return Err(fes_core::io::IoError::InvalidLength);
+                    }
+                    self.$added.clear();
+                    self.$added.resize(count, Default::default());
+                    if _version >= $since {
+                        $crate::agents::columns::read_col(r, &mut self.$added)?;
+                    }
+                )?
                 Ok(())
             }
         }

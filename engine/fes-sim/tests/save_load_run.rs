@@ -48,3 +48,30 @@ fn save_load_mid_run_continues() {
         }
     }
 }
+
+#[test]
+fn current_save_load_mid_run_continues() {
+    let (db, map) = definitions();
+    let mut uninterrupted = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .and_then(SimulationBuilder::build)
+        .expect("build");
+    for _ in 0..13 {
+        uninterrupted
+            .step()
+            .expect("reach the first quarterly close");
+    }
+
+    let checkpoint = uninterrupted.save();
+    let mut resumed = Simulation::load(db, map, &checkpoint).expect("load");
+    assert_eq!(resumed.turn(), uninterrupted.turn());
+    for _ in 0..10 {
+        uninterrupted.step().expect("advance the uninterrupted run");
+        resumed.step().expect("advance the resumed run");
+        assert!(
+            uninterrupted.save() == resumed.save(),
+            "serialized states diverged after reload at turn {}",
+            resumed.turn()
+        );
+    }
+}

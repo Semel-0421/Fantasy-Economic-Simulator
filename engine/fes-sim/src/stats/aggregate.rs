@@ -35,6 +35,9 @@ pub(super) fn push_year<T>(yearly: &mut VecDeque<T>, annual: T) {
 /// of whole coins has it over again, as it is shifted to Q16 for display.
 pub(super) const MAX_SUM_Q16: i128 = i128::MAX >> 16;
 
+/// Holds a figure made of a few such sums.
+pub(super) const MAX_FIGURE_Q16: i128 = MAX_SUM_Q16 << 4;
+
 pub(super) fn valid_history<T>(
     quarters: &VecDeque<T>,
     yearly: &VecDeque<T>,

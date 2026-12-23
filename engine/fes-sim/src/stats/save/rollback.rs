@@ -153,7 +153,7 @@ fn rollback_leaves_the_series_as_they_are() {
             continent: 0,
             price: 7,
             shares: 3,
-            restated: None,
+            since: crate::stats::series::shares::Since::UNCHANGED,
         }],
     );
     let issuer = std::collections::BTreeMap::from([(-1, (0, 5))]);

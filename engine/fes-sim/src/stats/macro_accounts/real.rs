@@ -177,10 +177,11 @@ pub struct Real {
 }
 
 impl Real {
+    /// The real GDP that is stored; outside it there is no figure.
+    const HELD: std::ops::RangeInclusive<i128> = 1..=MAX_SUM_Q16;
+
     pub(super) fn valid(&self) -> bool {
-        (1..=MAX_SUM_Q16).contains(&self.gdp)
-            && self.goods_deflator > Fx::ZERO
-            && self.deflator > Fx::ZERO
+        Self::HELD.contains(&self.gdp) && self.goods_deflator > Fx::ZERO && self.deflator > Fx::ZERO
     }
 }
 
@@ -203,10 +204,11 @@ pub fn real(
     let deflated = |rest: i128| Some(rest.checked_mul(output.real)? / output.nominal);
     let made =
         nominal.market_output + nominal.own_account + nominal.government + nominal.construction;
-    let made = output.real + deflated(made - output.nominal)?;
-    let used = inputs.real + deflated(nominal.intermediate - inputs.nominal)?;
-    let gdp = made - used;
-    (gdp > 0).then_some(())?;
+    let made = output.real.checked_add(deflated(made - output.nominal)?)?;
+    let used = deflated(nominal.intermediate - inputs.nominal)?.checked_add(inputs.real)?;
+    let gdp = made
+        .checked_sub(used)
+        .filter(|gdp| Real::HELD.contains(gdp))?;
     Some(Real {
         gdp,
         goods_deflator: ratio(output.nominal, output.real)?,

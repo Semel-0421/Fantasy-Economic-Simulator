@@ -79,7 +79,9 @@ impl PriceMoments {
         (count == 0 || count == cells)
             && self.var.len() == count
             && self.weeks.len() == count
-            && valid_moments(&self.mean, &[], &self.var)
+            && valid_moments(&self.mean, &[], &[])
+            // A changed cadence can carry it past the square of a logarithm; `step` holds any.
+            && self.var.iter().all(|&var| var >= 0)
             && (0..count).all(|cell| match self.weeks[cell] {
                 0 => (self.mean[cell], self.var[cell]) == (0, 0),
                 weeks => weeks <= MAX_WEEKS,

@@ -87,11 +87,8 @@ impl RateHistory {
                     && !rate.values.is_empty()
                     && (rate.first_quarter, rate.values.len())
                         == (spread.first_quarter, spread.values.len())
-                    && rate
-                        .values
-                        .iter()
-                        .zip(&spread.values)
-                        .all(|(rate, over)| (0..=*rate).contains(over))
+                    // An interest setting may be below zero, and so the rate.
+                    && spread.values.iter().all(|&over| over >= 0)
             })
     }
 }

@@ -181,7 +181,7 @@ fn a_real_rate_that_does_not_fit_is_absent() {
     // Prices at a tenth: the real rate is ten times the nominal one.
     assert_eq!(real_rates(Some(permille(-900)), widest, None), None);
     let bond = real_rates(Some(permille(-900)), Fx::ZERO, Some(widest));
-    assert!(bond.is_none_or(|rates| rates.bond_real.is_none()));
+    assert_eq!(bond, None);
     assert!(
         real_rates(Some(widest), permille(50), None)
             .unwrap()

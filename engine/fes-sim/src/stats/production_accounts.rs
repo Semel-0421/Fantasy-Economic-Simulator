@@ -1,6 +1,6 @@
 //! Goods are observed when physically made or used. Fees record both industries' legs;
 //! list-price and cash-only lanes are workbook comparators and never extra production.
-use super::aggregate::{region_place, value_in, Scope, QUARTER_HISTORY, YEAR_HISTORY};
+use super::aggregate::{region_place, value_in, Scope, MAX_SUM_Q16, QUARTER_HISTORY, YEAR_HISTORY};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
 use crate::world::{NodeTable, WorldState};
@@ -393,8 +393,8 @@ fn valid_rows(p: &ProductionPeriod, markets: &MarketStore) -> bool {
             && row.local_value >= 0
             && row.reference_q16 >= 0
             && quantity <= i64::MAX / i64::from(WEEKS_PER_YEAR)
-            && local <= i128::MAX / i128::from(Fx::ONE_RAW) / i128::from(WEEKS_PER_YEAR)
-            && reference <= i128::MAX / i128::from(WEEKS_PER_YEAR)
+            && local <= MAX_SUM_Q16 / i128::from(Fx::ONE_RAW) / i128::from(WEEKS_PER_YEAR)
+            && reference <= MAX_SUM_Q16 / i128::from(WEEKS_PER_YEAR)
     })
 }
 

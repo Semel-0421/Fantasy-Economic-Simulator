@@ -1,5 +1,6 @@
 //! The boundary lines by region and week, read from the tail of the journal.
 use super::lines::{boundary_line, BoundaryLine};
+use crate::clock::WEEKS_PER_YEAR;
 use crate::economy::CurrencyState;
 use crate::stats::aggregate::{reference_value, region_place, value_in, Scope, MAX_SUM_Q16};
 use crate::stats::journal::Lane;
@@ -31,7 +32,7 @@ pub type BoundaryFlows = PeriodSeries<BoundaryKey, BoundaryTotals>;
 pub(crate) fn valid_flows(flows: &BoundaryFlows, nodes: usize) -> bool {
     let rows_valid = |period: &PeriodRows<BoundaryKey, BoundaryTotals>| {
         let (mut local, mut reference) = (0_u128, 0_u128);
-        let most = MAX_SUM_Q16.unsigned_abs();
+        let most = MAX_SUM_Q16.unsigned_abs() / WEEKS_PER_YEAR as u128 * u128::from(period.weeks);
         (period.weeks > 0 || period.rows.is_empty())
             && period.rows.iter().all(|(&(place, line), row)| {
                 local = local.saturating_add(row.local.unsigned_abs());

@@ -46,6 +46,12 @@ impl IdleTotals {
 
     /// One facility's week; `outcome` is an `Outcome` as the job wrote it.
     pub(crate) fn record(&mut self, outcome: u8, capacity: i64, made: i64) {
+        // The week's spread or a higher grade can make a unit where the capacity rounds to none.
+        let outcome = if made > 0 {
+            Outcome::Ran as u8
+        } else {
+            outcome
+        };
         self.made_units = self.made_units.saturating_add(made);
         let Some(idle) = outcome.checked_sub(Outcome::Ran as u8) else {
             return;
@@ -77,8 +83,8 @@ impl IdleTotals {
         Some(shares)
     }
 
-    /// A row holds many facilities; `weeks` tells whether a week has been logged at all.
-    fn valid(&self, weeks: u32) -> bool {
+    /// A row holds many facilities.
+    pub(crate) fn valid(&self) -> bool {
         // Leaves room for the annual sum and the permille.
         const MOST: i64 = i64::MAX / 1000 / WEEKS_PER_YEAR as i64;
         let mut counts = [self.capacity_weeks, self.run_weeks]
@@ -87,10 +93,10 @@ impl IdleTotals {
         let idle: i128 = self.idle_weeks.into_iter().map(i128::from).sum();
         counts.all(|count| (0..=MOST).contains(&count))
             && i128::from(self.capacity_weeks) == i128::from(self.run_weeks) + idle
-            && (weeks > 0 || self.capacity_weeks == 0)
             && self.capacity_units >= 0
             && self.made_units >= 0
             && (self.run_weeks > 0 || self.made_units == 0)
+            && (self.capacity_weeks > 0 || self.capacity_units == 0)
     }
 }
 
@@ -138,11 +144,11 @@ pub type IdleLog = PeriodSeries<(i32, i32), IdleTotals>;
 /// `mid_turn`: production may have logged a week that is not counted yet.
 pub(crate) fn valid_for(log: &IdleLog, nodes: usize, mid_turn: bool) -> bool {
     let rows_valid = |period: &super::PeriodRows<(i32, i32), IdleTotals>, open: bool| {
-        period.rows.iter().all(|(&(place, definition), row)| {
-            (0..nodes as i64).contains(&i64::from(place))
-                && definition >= 0
-                && row.valid(period.weeks + u32::from(open))
-        })
+        let weeks = period.weeks + u32::from(open);
+        (weeks > 0 || period.rows.is_empty())
+            && period.rows.iter().all(|(&(place, definition), row)| {
+                (0..nodes as i64).contains(&i64::from(place)) && definition >= 0 && row.valid()
+            })
     };
     log.valid()
         && rows_valid(&log.current, mid_turn)

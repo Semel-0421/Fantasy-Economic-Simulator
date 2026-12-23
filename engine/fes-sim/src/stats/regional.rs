@@ -115,7 +115,8 @@ impl RegionalTotals {
     }
 
     /// The money classes hold a period's stocks, none below zero but the debts and none of those
-    /// above, and the classes of the coins are the coins held.
+    /// above, and the classes of the coins are the coins held: below zero in a week whose debts
+    /// are more than its coins.
     fn money_valid(&self, max_sum: i128) -> bool {
         let stock =
             |sum: i128, close: i128| (0..=max_sum).contains(&sum) && (0..=sum).contains(&close);
@@ -354,9 +355,9 @@ impl RegionalEvidence {
                         Scope::Region(n) => (n as usize) < purses.node_float.len(),
                     };
                     in_range
-                        && r.money_valid(MAX_SUM_Q16)
-                        && (0..=MAX_SUM_Q16).contains(&r.held_sum_q16)
-                        && (0..=r.held_sum_q16).contains(&r.held_close_q16)
+                        && r.money_valid(
+                            MAX_SUM_Q16 / i128::from(WEEKS_PER_YEAR) * i128::from(p.weeks),
+                        )
                         && (0..=MAX_SUM_Q16).contains(&r.issued_sum_q16)
                         && (0..=r.issued_sum_q16).contains(&r.issued_close_q16)
                         && (matches!(scope, Scope::World | Scope::Continent(_))

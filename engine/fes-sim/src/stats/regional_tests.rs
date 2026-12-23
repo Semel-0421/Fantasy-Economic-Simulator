@@ -448,4 +448,27 @@ mod money {
         assert!(expected.iter().any(|claim| claim.2 > 0));
         assert_eq!(bank_claims(ctx), expected);
     }
+
+    /// A debt above all other coins of the region in one week and less the next.
+    #[test]
+    fn a_region_in_net_debt_for_a_week_is_accepted() {
+        let mut sim = fixture();
+        let ctx = sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let node = ctx.world.get::<crate::agents::FacilityTable>().node[0];
+        let scope = Scope::Region(nodes.ancestor_at(node, WorldLevel::Region));
+        let world = &mut ctx.world;
+        let held = week(world, nodes, &[])[&scope].held_close_q16 >> 16;
+        for debt in [held as i64 + 100, 2 * held as i64 + 100] {
+            let mut evidence = RegionalEvidence::default();
+            let cash = world.get::<crate::agents::FacilityTable>().cash[0];
+            for change in [debt, 0] {
+                world.get_mut::<crate::agents::FacilityTable>().cash[0] = cash - change;
+                evidence.finish_week(world, nodes, &[]);
+            }
+            let row = evidence.current.by_scope[&scope];
+            assert!(row.held_sum_q16 < row.held_close_q16 || row.held_sum_q16 < 0);
+            assert!(evidence.valid_for(world), "{debt}");
+        }
+    }
 }

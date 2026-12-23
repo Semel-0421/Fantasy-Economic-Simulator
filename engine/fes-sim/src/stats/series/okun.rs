@@ -55,9 +55,11 @@ impl OkunMoments {
     }
 
     pub(crate) fn valid(&self) -> bool {
-        let means = [self.mean_du, self.mean_gap, self.trend_ln_y];
-        self.years > 0
-            && (0..=1 << 32).contains(&self.last_unemployment)
+        let levels = [self.last_unemployment, self.trend_ln_y];
+        let means = [self.mean_du, self.mean_gap];
+        // A scope whose first real GDP did not fit has a row without a year.
+        (self.years > 0 || self == &Self::default())
+            && valid_moments(&levels, &[], &[])
             && valid_moments(&means, &[self.cov], &[self.var_gap])
     }
 

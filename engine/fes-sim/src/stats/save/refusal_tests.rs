@@ -119,6 +119,17 @@ fn idle_weeks() {
             }
         }),
         ("negative", |w| idle_row(w).made_units = -1),
+        ("capacity without a week", |w| {
+            *idle_row(w) = IdleTotals {
+                capacity_units: 999,
+                ..Default::default()
+            }
+        }),
+        ("rows of no week", |w| {
+            let log = &mut w.stats_series.idle;
+            log.current = Default::default();
+            log.current.rows.insert((0, 0), IdleTotals::default());
+        }),
     ]);
 }
 
@@ -314,10 +325,7 @@ fn bond_rates() {
     refuse(&[
         ("another quarter", |w| rate_rings(w)[1].first_quarter += 1),
         ("another length", |w| rate_rings(w)[1].values.push_back(0)),
-        ("spread over the rate", |w| {
-            let [rate, spread] = rate_rings(w);
-            spread.values[0] = rate.values[0] + 1;
-        }),
+        ("negative spread", |w| rate_rings(w)[1].values[0] = -1),
     ]);
 }
 
@@ -337,10 +345,6 @@ fn price_moments() {
         ("least mean", |w| {
             let cell = price_cell(w);
             w.stats_series.prices.mean[cell] = i64::MIN;
-        }),
-        ("greatest variance", |w| {
-            let cell = price_cell(w);
-            w.stats_series.prices.var[cell] = i64::MAX;
         }),
         ("moments of no week", |w| {
             let cell = price_cell(w);
@@ -381,14 +385,14 @@ fn okun_moments() {
         ("least unemployment", |w| {
             okun_row(w).last_unemployment = i64::MIN
         }),
-        ("more than everyone", |w| {
-            okun_row(w).last_unemployment = (1 << 32) + 1
-        }),
         ("least trend", |w| okun_row(w).trend_ln_y = i64::MIN),
         ("greatest gap", |w| okun_row(w).mean_gap = i64::MAX),
         ("greatest change", |w| okun_row(w).mean_du = i64::MAX),
         ("negative variance", |w| okun_row(w).var_gap = -1),
-        ("no year", |w| okun_row(w).years = 0),
+        ("moments of no year", |w| {
+            let row = okun_row(w);
+            (row.years, row.trend_ln_y) = (0, 1);
+        }),
     ]);
 }
 
@@ -428,6 +432,46 @@ fn shares_and_reference_prices() {
             w.stats_series.reference.good_q16.insert(0, 0);
         }),
     ]);
+}
+
+/// What the engine can write at the edge of a setting or of a figure's range.
+#[test]
+fn unusual_states_of_the_engine_load() {
+    check(
+        &[
+            ("an interest setting below zero", |w| {
+                rate_rings(w)[0].values[0] = -1
+            }),
+            ("prices of a cell whose cadence was changed", |w| {
+                let cell = price_cell(w);
+                w.stats_series.prices.var[cell] = 25_000 << 32;
+            }),
+            ("a year whose real GDP is past the logarithm", |w| {
+                w.stats_series.okun.insert(Scope::World, Default::default());
+            }),
+            ("employment set above everyone", |w| {
+                okun_row(w).last_unemployment = -(1 << 30)
+            }),
+        ],
+        false,
+    );
+}
+
+/// No rule refuses what the engine wrote, in any week of the first two years.
+#[test]
+fn every_week_of_a_played_world_is_accepted() {
+    let mut sim = crate::stats::journal_tests::seeded_fixture();
+    for week in 0..110 {
+        sim.step().unwrap();
+        let world = sim.world();
+        assert!(world.stats_series.valid_for(world, false), "{week}");
+        assert!(world.regional_evidence.valid_for(world), "{week}");
+        assert!(world.production_evidence.valid_for(world), "{week}");
+        if week % 13 >= 11 || week < 2 {
+            let saved = save_section(world);
+            load(&mut sim.context_mut().world, &saved).unwrap();
+        }
+    }
 }
 
 /// Production logs its week before the week is counted; a job rolled back in between must load.

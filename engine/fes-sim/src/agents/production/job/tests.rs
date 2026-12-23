@@ -311,6 +311,8 @@ struct AidCase {
     up: bool,
     best: bool,
     detailed: bool,
+    /// The spread of a detailed week.
+    variance_permille: i32,
     turn: i32,
     /// Output, higher grade, aid.
     prices: [i32; 3],
@@ -352,6 +354,7 @@ const AID_CASE: AidCase = AidCase {
     up: true,
     best: false,
     detailed: false,
+    variance_permille: 0,
     turn: 0,
     prices: [10, 20, 1],
     cash: 1_000,
@@ -518,7 +521,7 @@ fn aid_params(case: AidCase) -> JobParams {
         turn: case.turn,
         stream: 7,
         grade_stream: 8,
-        variance_permille: 0,
+        variance_permille: case.variance_permille,
         good_count: 12,
         grade_up_chance_raw: Fx::from_permille(200).raw(),
         expansion_bonus_raw: 0,
@@ -1234,5 +1237,29 @@ mod idle_log {
             assert_eq!(log.capacity, [400; 3]);
             assert_eq!(log.made[0] > 0, outcome == Outcome::Ran);
         }
+    }
+
+    /// A field at a multiplier that rounds its capacity to none; the week's spread may still make
+    /// a unit.
+    #[test]
+    fn a_unit_made_without_capacity_is_a_run_week() {
+        let mut totals = IdleTotals::default();
+        for turn in 0..60 {
+            let poor = AidCase {
+                output_mul: 314,
+                detailed: true,
+                variance_permille: 100,
+                turn,
+                ..PLAIN
+            };
+            let log = on_both_paths(poor, true);
+            assert_eq!(log.capacity, [0; 3]);
+            for f in 0..3 {
+                totals.record(log.outcome[f], log.capacity[f], log.made[f]);
+            }
+        }
+        assert!(totals.made_units > 0, "a unit was made");
+        assert!(totals.valid(), "{totals:?}");
+        assert_eq!(totals.run_weeks, totals.made_units);
     }
 }

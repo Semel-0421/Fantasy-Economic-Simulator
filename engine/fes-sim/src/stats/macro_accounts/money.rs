@@ -1,7 +1,7 @@
 //! Money, velocity, the Cambridge ratio, real balances and real interest of a period.
 use super::real::Real;
 use crate::agents::FinanceState;
-use crate::stats::aggregate::MAX_SUM_Q16;
+use crate::stats::aggregate::MAX_FIGURE_Q16;
 use crate::stats::regional::RegionalTotals;
 use fes_core::Fx;
 
@@ -38,15 +38,15 @@ impl Money {
     pub(super) fn valid(&self, has_issuer: bool) -> bool {
         let (m1, m2) = (self.m1_mean_q16, self.m2_mean_q16);
         let mut ratios = [self.velocity, self.cambridge_k].into_iter().flatten();
-        (0..=MAX_SUM_Q16).contains(&m1)
-            && (m1..=2 * MAX_SUM_Q16).contains(&m2)
+        (0..=MAX_FIGURE_Q16).contains(&m1)
+            && (m1..=MAX_FIGURE_Q16).contains(&m2)
             && self
                 .m0_mean_q16
-                .is_none_or(|m0| has_issuer && (0..=MAX_SUM_Q16).contains(&m0))
+                .is_none_or(|m0| has_issuer && (0..=MAX_FIGURE_Q16).contains(&m0))
             && ratios.all(|ratio| ratio >= Fx::ZERO)
             && self
                 .real_balances_q16
-                .is_none_or(|real| (0..=MAX_SUM_Q16).contains(&real))
+                .is_none_or(|real| (0..=MAX_FIGURE_Q16).contains(&real))
     }
 }
 
@@ -68,7 +68,10 @@ pub fn money(
     has_issuer: bool,
 ) -> Money {
     let m1 = totals.m1_mean_q16(weeks);
-    let real_balances = |cpi: i128| m1.checked_mul(10_000)?.checked_div(cpi);
+    let real_balances = |cpi: i128| {
+        let real = m1.checked_mul(10_000)?.checked_div(cpi);
+        real.filter(|&real| real <= MAX_FIGURE_Q16)
+    };
     Money {
         m0_mean_q16: has_issuer.then(|| totals.issued_sum_q16 / i128::from(weeks.max(1))),
         m1_mean_q16: m1,

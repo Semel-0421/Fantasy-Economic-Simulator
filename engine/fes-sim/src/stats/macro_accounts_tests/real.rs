@@ -295,3 +295,26 @@ fn an_incomplete_reference_year_sets_no_prices() {
     assert_eq!((year.year, year.weeks), (2, 13));
     assert!(!world.stats_series.reference.is_set());
 }
+
+/// Values that only a changed save holds: a sum past `i128`, then a figure past the bound.
+#[test]
+fn real_gdp_past_the_bound_is_absent() {
+    let table = Table::new();
+    let cases = [(1 << 47, i64::MAX, 1 << 17), (2, 1 << 15, 1 << 96)];
+    for (quantity, price, government) in cases {
+        let base = ReferencePrices {
+            good_q16: [(0, price)].into(),
+            rate: vec![1; table.nodes().continent_count() as usize],
+        };
+        let mut period = table.period([1, 1], &[(0, FacilityOutput, 0, quantity, 1)]);
+        let mut rows = period.totals.values_mut();
+        rows.next().unwrap().reference_q16 = 1;
+        let nominal = Production {
+            market_output: 1,
+            government,
+            ..Default::default()
+        };
+        let real = real(&period, &nominal, &base, table.nodes(), Scope::World);
+        assert_eq!(real, None, "{government}");
+    }
+}

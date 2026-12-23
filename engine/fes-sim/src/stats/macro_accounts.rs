@@ -9,7 +9,7 @@ pub mod record;
 pub(crate) mod release;
 
 use super::aggregate::{
-    push_year, valid_history, Scope, MAX_SUM_Q16, QUARTER_HISTORY, YEAR_HISTORY,
+    push_year, valid_history, Scope, MAX_FIGURE_Q16, QUARTER_HISTORY, YEAR_HISTORY,
 };
 use super::office::Period;
 use super::save::{read_ring, write_ring, Reader, Wire, Writer};
@@ -46,7 +46,7 @@ impl MacroFigures {
         let sides = made.amounts().into_iter().chain(earned.amounts());
         let mut amounts = sides.chain(memo.amounts());
         let has_rates = !matches!(scope, Scope::Region(_));
-        amounts.all(|amount| (-MAX_SUM_Q16..=MAX_SUM_Q16).contains(&amount))
+        amounts.all(|amount| (-MAX_FIGURE_Q16..=MAX_FIGURE_Q16).contains(&amount))
             && made.gdp() == earned.gdp()
             && memo.unpriced_output_units >= 0
             && memo.unpriced_input_units >= 0

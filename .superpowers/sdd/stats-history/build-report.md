@@ -194,7 +194,7 @@ Survey of the posting sites (at Task 8b; payer's account and purpose):
   state founds for a subsidy pays its plot with `Purchase` (`agents/subsidies.rs:390`). By the boundary table
   `Purchase` never enters production, so what the state builds is in neither side of GDP. Built as the table says.
 
-## Task 9b: the weekly boundary record
+## Task 9b: the weekly boundary record (`28286e9`)
 
 - Built: `stats/macro_accounts/record.rs` (`BoundaryFlows`, `record_week`, `line_total`, `PublicWageMarks`); called beside
   `record_carriage_week`, before the week closes. The five posting sites of the reserve's wages mark their records.
@@ -214,3 +214,13 @@ Survey of the posting sites (at Task 8b; payer's account and purpose):
 CI: the `engine` check is red on this branch and on `claude/state-bond-c1b` and `claude/merchant-facility-demand` with the same
 four tests of `fes-data/tests/config.rs`: the recorded C# config fixture lacks base keys (`bank.deposit_interest_permille`
 first). Fixtures are not re-recorded by order; said once on the pull request.
+
+## Task 10: GDP by production and by income
+
+- Built: `stats/macro_accounts/gdp.rs` (`production`, `by_industry_value_added`, `income`, `memo`), read functions only.
+- Tests: all twelve of the plan, in `stats/macro_accounts_tests/gdp.rs`; `-E 'test(macro_accounts)'` ->
+  `29 tests run: 29 passed`.
+- Scratch comparison: 53 / 54 match.
+- Departure: the tests of Tasks 10 to 12 are child modules of `macro_accounts_tests.rs`, one per source file, so that the
+  file does not grow past reading.
+- Step 4 (the lines of a 3-year free run) was not run: it is a long run that needs the user's yes.

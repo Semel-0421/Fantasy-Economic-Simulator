@@ -15,6 +15,8 @@ use crate::{SimContext, Simulation};
 use fes_core::{Fx, WorldLevel};
 use Account::*;
 
+mod gdp;
+
 fn line(payer: Account, payee: Account, kind: TransferKind) -> Option<BoundaryLine> {
     boundary_line(&Record {
         payer,

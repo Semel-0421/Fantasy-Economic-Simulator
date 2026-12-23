@@ -1,4 +1,5 @@
 //! Money, velocity, the Cambridge ratio, real balances and real interest of a period.
+use super::real::Real;
 use crate::agents::FinanceState;
 use crate::stats::regional::RegionalTotals;
 use fes_core::Fx;
@@ -60,6 +61,45 @@ pub fn money(
         real_balances_q16: cpi.and_then(real_balances),
         check: None,
     }
+}
+
+/// The logarithm of a figure above zero.
+fn log(value: i128) -> Option<i64> {
+    let value = i64::try_from(value).ok()?;
+    Fx::from_raw(value).checked_ln().map(Fx::raw)
+}
+
+/// A period's money, real figures and nominal GDP against those of the period before. In logs
+/// money and velocity are prices and output by the definitions of velocity and the deflator, so
+/// a residual above rounding means that a figure is of another period or scope.
+pub fn quantity_check(
+    now: (&Money, &Real, i128),
+    before: (&Money, &Real, i128),
+    cpi: Option<(i128, i128)>,
+) -> Option<QuantityCheck> {
+    let logs = |(money, real, gdp): (&Money, &Real, i128)| {
+        let figures = [
+            money.m1_mean_q16,
+            i128::from(money.velocity?.raw()),
+            real.gdp,
+            i128::from(real.deflator.raw()),
+        ];
+        let [m, v, y, p] = figures.map(log);
+        (gdp > 0).then_some([m?, v?, y?, p?])
+    };
+    let (now, before) = (logs(now)?, logs(before)?);
+    let [dln_m, dln_v, dln_y, dln_p_deflator] = std::array::from_fn(|i| now[i] - before[i]);
+    let dln_p_cpi = cpi.and_then(|(now, before)| Some(log(now)? - log(before)?));
+    let residual = |dln_p: i64| dln_m + dln_v - dln_p - dln_y;
+    Some(QuantityCheck {
+        dln_m,
+        dln_v,
+        dln_y,
+        dln_p_deflator,
+        residual_deflator: residual(dln_p_deflator),
+        dln_p_cpi,
+        residual_cpi: dln_p_cpi.map(residual),
+    })
 }
 
 /// Yearly rates; the real ones over the inflation published last.

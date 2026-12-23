@@ -11,6 +11,7 @@ pub(crate) mod release;
 use super::aggregate::{push_year, valid_history, Scope, QUARTER_HISTORY, YEAR_HISTORY};
 use super::office::Period;
 use super::save::{read_ring, write_ring, Reader, Wire, Writer};
+use super::series::okun::close_year;
 use super::series::StatsSeries;
 use crate::{SimContext, SimError};
 use gdp::{Income, Memo, Production};
@@ -101,9 +102,15 @@ pub(crate) fn close_period(ctx: &mut SimContext) {
     let quarter = (clock.week() / crate::clock::WEEKS_PER_QUARTER + 1) as u8;
     for quarter in [Some(quarter), (quarter == 4).then_some(0)] {
         let closed = quarter.and_then(|quarter| close::figures(ctx, &series, (year, quarter)));
-        if let Some(period) = closed {
-            series.figures.push(period);
+        let Some(period) = closed else {
+            continue;
+        };
+        if period.quarter == 0 {
+            let lambda = ctx.services.database.config.statistics_memory_year;
+            let held = ctx.world.regional_evidence.yearly.back();
+            held.inspect(|held| close_year(&mut series.okun, &period, held, lambda));
         }
+        series.figures.push(period);
     }
     ctx.world.stats_series = series;
     ctx.world.probe().stop("quarter_close/macro", mark);

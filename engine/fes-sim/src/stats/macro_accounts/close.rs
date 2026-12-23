@@ -1,6 +1,6 @@
 //! The figures of a closed period, from the evidence of the same period, for every scope at once.
 use super::gdp::{income, memo, production, Boundary};
-use super::money::{money, published_inflation, real_rates, RealRates};
+use super::money::{money, published_inflation, quantity_check, real_rates, RealRates};
 use super::real::real;
 use super::{MacroFigures, MacroPeriod};
 use crate::agents::FinanceState;
@@ -71,12 +71,28 @@ pub(super) fn figures(
         series,
         held,
     };
+    let before = before((year, quarter));
+    let old_prices = second_year_indices(ctx, nodes, before);
+    let before = series.figures.period(before.0, before.1);
+    let check = |scope, now: &MacroFigures| {
+        let then = before?.by_scope.get(&scope)?;
+        let of = |f| -> Option<_> {
+            let f: &MacroFigures = f;
+            Some((f.money, f.real?, f.production.gdp()))
+        };
+        let (now, then) = (of(now)?, of(then)?);
+        let cpi = prices
+            .get(&scope)
+            .copied()
+            .zip(old_prices.get(&scope).copied());
+        quantity_check((&now.0, &now.1, now.2), (&then.0, &then.1, then.2), cpi)
+    };
     let scope_figures = |(&scope, totals)| {
         let ScopeRows { made, paid } = rows.remove(&scope).unwrap_or_default();
         let output = production(&made, &paid, nodes, scope);
         let issuer = matches!(scope, Scope::World | Scope::Continent(_));
         let cpi = prices.get(&scope).copied();
-        let figures = MacroFigures {
+        let mut figures = MacroFigures {
             production: output,
             income: income(&output, &paid, nodes, scope),
             memo: memo(&made, &paid, nodes, scope),
@@ -84,6 +100,7 @@ pub(super) fn figures(
             money: money(totals, held.weeks, output.gdp(), cpi, issuer),
             rates: interest.rates(scope),
         };
+        figures.money.check = check(scope, &figures);
         (scope, figures)
     };
     Some(MacroPeriod {
@@ -91,6 +108,15 @@ pub(super) fn figures(
         quarter,
         by_scope: held.by_scope.iter().map(scope_figures).collect(),
     })
+}
+
+/// The period before in the same ring.
+fn before((year, quarter): (i32, u8)) -> (i32, u8) {
+    match quarter {
+        0 => (year - 1, 0),
+        1 => (year - 1, 4),
+        _ => (year, quarter - 1),
+    }
 }
 
 /// The rates as they stand at the close.

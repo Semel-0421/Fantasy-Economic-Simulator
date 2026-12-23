@@ -1,6 +1,6 @@
 //! H6: the moments of each good's sales and price by scope, what demand elasticities and safety
 //! stocks are read from.
-use super::moments::{ln, product, step};
+use super::moments::{ln, pair_step};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::stats::aggregate::{QuarterStats, Scope, Sold};
 use crate::stats::journal::Lane;
@@ -110,12 +110,9 @@ impl DemandMoments {
         if self.quarters == 0 {
             (self.mean_ln_q, self.mean_ln_p) = (ln_q, ln_p);
         } else {
-            self.mean_ln_q = step(self.mean_ln_q, ln_q, lambda);
-            self.mean_ln_p = step(self.mean_ln_p, ln_p, lambda);
-            // Both from the new means, as `ew_update` has them.
-            let (q, p) = (ln_q - self.mean_ln_q, ln_p - self.mean_ln_p);
-            self.cov = step(self.cov, product(q, p), lambda);
-            self.var_ln_p = step(self.var_ln_p, product(p, p), lambda);
+            let means = (self.mean_ln_q, self.mean_ln_p);
+            ((self.mean_ln_q, self.mean_ln_p), (self.cov, self.var_ln_p)) =
+                pair_step(means, (self.cov, self.var_ln_p), (ln_q, ln_p), lambda);
         }
         self.quarters = self.quarters.saturating_add(1);
     }

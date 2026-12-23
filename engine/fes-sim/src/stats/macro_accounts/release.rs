@@ -1,4 +1,5 @@
 //! The published figures as lines: the office tables and the view read the same ones.
+use super::money::{Money, QuantityCheck};
 use super::MacroFigures;
 use crate::stats::aggregate::Scope;
 use crate::stats::office::{Table, TableView};
@@ -176,6 +177,46 @@ fn real_lines(figures: &MacroFigures, scope: Scope) -> impl Iterator<Item = Line
     known(Unit::Coins, real_gdp).chain(known(Unit::Ratio, deflators))
 }
 
+/// The quantity check: changes on the period before.
+fn check_lines(money: &Money) -> impl Iterator<Item = Line> {
+    let check = money.check.as_ref();
+    let change = |of: fn(&QuantityCheck) -> Option<i64>| check.and_then(of).map(i128::from);
+    let changes = [
+        ("dln_money", "Δln M1(Q16)", change(|c| Some(c.dln_m))),
+        (
+            "dln_velocity",
+            "Δln 유통 속도(Q16)",
+            change(|c| Some(c.dln_v)),
+        ),
+        (
+            "dln_real_gdp",
+            "Δln 실질 GDP(Q16)",
+            change(|c| Some(c.dln_y)),
+        ),
+        (
+            "dln_deflator",
+            "Δln GDP 디플레이터(Q16)",
+            change(|c| Some(c.dln_p_deflator)),
+        ),
+        (
+            "quantity_residual",
+            "화폐수량식 잔차(Q16)",
+            change(|c| Some(c.residual_deflator)),
+        ),
+        (
+            "dln_cpi",
+            "Δln 2년 차 바구니 물가(Q16)",
+            change(|c| c.dln_p_cpi),
+        ),
+        (
+            "quantity_residual_cpi",
+            "화폐수량식 잔차, 바구니 물가 기준(Q16)",
+            change(|c| c.residual_cpi),
+        ),
+    ];
+    known(Unit::Ratio, changes)
+}
+
 /// Money, its velocity and the interest rates.
 pub(crate) fn money_lines(figures: &MacroFigures) -> Vec<Line> {
     let money = &figures.money;
@@ -225,6 +266,7 @@ pub(crate) fn money_lines(figures: &MacroFigures) -> Vec<Line> {
     known(Unit::Coins, stocks)
         .chain(known(Unit::Ratio, ratios))
         .chain(known(Unit::Rate, interest))
+        .chain(check_lines(money))
         .collect()
 }
 

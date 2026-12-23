@@ -10,6 +10,7 @@ use crate::stats::macro_accounts::record::{BoundaryFlows, BoundaryTotals, Public
 use crate::stats::macro_accounts::{MacroFigures, MacroPeriod, MacroStore};
 use crate::stats::series::demand_moments::{DemandBook, DemandMoments};
 use crate::stats::series::idle::{IdleLog, IdleTotals};
+use crate::stats::series::okun::{OkunBook, OkunMoments};
 use crate::stats::series::price_moments::PriceMoments;
 use crate::stats::series::rates::RateHistory;
 use crate::stats::series::shares::{Ring, ShareHistory, RING};
@@ -195,11 +196,21 @@ wire_struct!(MacroPeriod {
     quarter: u8,
     by_scope: BTreeMap<Scope, MacroFigures>,
 });
+wire_struct!(OkunMoments {
+    mean_du: i64,
+    mean_gap: i64,
+    cov: i64,
+    var_gap: i64,
+    last_unemployment: i64,
+    trend_ln_y: i64,
+    years: u8,
+});
 wire_struct!(StatsSeries {
     boundary: BoundaryFlows,
     public_wages: PublicWageMarks,
     reference: ReferencePrices,
     figures: MacroStore,
+    okun: OkunBook,
     rates: RateHistory,
     prices: PriceMoments,
     demand: DemandBook,

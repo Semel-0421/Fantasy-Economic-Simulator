@@ -247,7 +247,7 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
 - Note: the identity checks run on the fixture's scopes with a GDP of 0 or more. A division cuts towards zero, so the
   plan's one-sided bound cannot hold for a negative GDP.
 
-## Task 13: the store, the read function, the office tables and the view
+## Task 13: the store, the read function, the office tables and the view (`4d20298`)
 
 - Built: `MacroStore`, `close_period` and `published` in `stats/macro_accounts.rs`; the close in `macro_accounts/close.rs`;
   the lines of the tables and the view in `macro_accounts/release.rs`; `Table::Gdp`, `Table::MoneyVelocity`;
@@ -266,3 +266,14 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
     permille nor a ratio. **For the client's type in `web/src/sim/types.ts`.**
   - No actor may read the tables of some continents (an actor must work in one continent only), so there the test compares
     the view alone.
+
+## Task 14: the quantity check and the Okun moments (H9)
+
+- Built: `money::quantity_check`, called by the close for every scope with real figures in this period and the one before;
+  `stats/series/okun.rs` (`OkunMoments`, `close_year`), stepped at the yearly close; the check rows in the money table and
+  view; `moments::pair_step`, shared by the demand moments (H6) and H9.
+- Tests: `macro_accounts_tests/quantity.rs` with the series, rollback, moments, office and view tests ->
+  `69 tests run: 69 passed`.
+- Scratch comparison: 53 / 54 match.
+- Note: the tolerance of the closing residual is the error of eight logarithms plus what cutting the stored velocity and
+  deflator to `Fx` moves their logarithms; a small velocity makes the second part the larger one.

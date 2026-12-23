@@ -192,6 +192,8 @@ fn rollback_leaves_the_series_as_they_are() {
     let world_scope = crate::stats::aggregate::Scope::World;
     period.by_scope.insert(world_scope, figures);
     world.stats_series.figures.push(period);
+    let okun = world.stats_series.okun.entry(world_scope).or_default();
+    okun.observe_year(fes_core::Fx::ONE, 7, fes_core::Fx::ONE);
     let demand = &mut world.stats_series.demand;
     let units = std::collections::BTreeMap::from([((crate::stats::aggregate::Scope::World, 0), 9)]);
     crate::stats::series::demand_moments::observe_week(demand, &units, fes_core::Fx::ONE);

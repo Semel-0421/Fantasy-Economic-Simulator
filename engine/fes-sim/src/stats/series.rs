@@ -11,6 +11,7 @@ pub mod idle;
 pub mod inputs;
 pub mod labour;
 mod moments;
+pub mod okun;
 pub mod period;
 pub mod price_moments;
 pub mod rates;
@@ -25,6 +26,8 @@ pub struct StatsSeries {
     /// Year 2's prices, which real GDP is counted at.
     pub reference: ReferencePrices,
     pub(crate) figures: MacroStore,
+    /// H9: unemployment against the output gap.
+    pub okun: okun::OkunBook,
     /// H3: the rate every issuer's bonds accrue at.
     pub rates: rates::RateHistory,
     /// H1: weekly log price changes of every market cell.
@@ -63,6 +66,9 @@ impl StatsSeries {
             && record::valid_flows(&self.boundary, nodes)
             && self.reference.valid_for(goods, continents)
             && self.figures.valid_for(nodes, continents)
+            && self.okun.iter().all(|(scope, row)| {
+                scope.exists(nodes, continents) && row.years > 0 && row.var_gap >= 0
+            })
     }
 
     /// The week's prices and sales, read before the quarter's journal is folded away.

@@ -22,6 +22,20 @@ pub(crate) fn product(a: i64, b: i64) -> i64 {
     round_shift(i128::from(a) * i128::from(b), Q32)
 }
 
+/// One step of two means and, from the new means as `ew_update` has them, of the covariance and
+/// the variance of the second.
+pub(crate) fn pair_step(
+    means: (i64, i64),
+    (cov, var): (i64, i64),
+    new: (i64, i64),
+    lambda: Fx,
+) -> ((i64, i64), (i64, i64)) {
+    let means = (step(means.0, new.0, lambda), step(means.1, new.1, lambda));
+    let (a, b) = (new.0 - means.0, new.1 - means.1);
+    let cov = step(cov, product(a, b), lambda);
+    (means, (cov, step(var, product(b, b), lambda)))
+}
+
 /// The natural logarithm in Q32.
 pub(crate) fn ln(value: Fx) -> i64 {
     value.ln().raw() << (Q32 - FB)

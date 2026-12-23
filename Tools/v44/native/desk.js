@@ -128,7 +128,7 @@
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
   const story=createStory({stage,button,byId,safe,number,label,trips})
   const extras=createPreferences({stage,button,byId})
-  const moments=createMoments({root,byId,number,chime:extras.chime})
+  const moments=createMoments({root,byId,number,safe,chime:extras.chime})
   let hasLarge=false,hasStory=false,reportOrigin='map',reportFocus='insights'
   let restoreFocus='save'
   let screen='map', side='buy', returnTo='market'

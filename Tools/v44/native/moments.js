@@ -1,5 +1,5 @@
 // What a trade and a journey look like. Every number comes from the engine's answer; this file only shows it.
-function createMoments({root,byId,number,chime}){
+function createMoments({root,byId,number,safe,chime}){
   // Milliseconds, tuned here only. gap: between coins. chain: a trade this soon after the last one only rolls the cash on.
   const feel={flight:420,gap:45,bigGap:80,roll:400,bigRoll:700,chain:2500,firstTrip:3000,trip:1000,firstArrival:1800,arrival:900,guard:250}
   const still=()=>document.body.classList.contains('still')||matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -104,13 +104,14 @@ function createMoments({root,byId,number,chime}){
       setTimeout(()=>wake?.())
     }
     for(const type of ['pointerdown','keydown'])window.addEventListener(type,press,true)
-    const view={box,skipped:false,
+    const deaf=()=>{for(const type of ['pointerdown','keydown'])window.removeEventListener(type,press,true)}
+    const view={box,skipped:false,deaf,
       until:length=>view.skipped?null:new Promise(done=>{
         wake=done
         setTimeout(done,Math.max(0,length-(performance.now()-began)))
       }),
       clear(){
-        for(const type of ['pointerdown','keydown'])window.removeEventListener(type,press,true)
+        deaf()
         box.remove()
         root.classList.remove('waiting')
       }}
@@ -121,7 +122,7 @@ function createMoments({root,byId,number,chime}){
     const length=first?feel.firstTrip:feel.trip
     const view=scene('trip',`<i class="far"></i><i class="ground"></i><img class="goal" alt="" src="assets/map/towns/${kind==='city'||kind==='region'?kind:'village'}.png">
       <i class="way"></i><div class="ride"><img alt="" src="assets/map/caravans/${sea?'boat':'cart'}.png"><i></i></div>
-      <p><b>목적지 · ${name}</b><small>${number(week)}주차</small></p>`)
+      <p><b>목적지 · ${safe(name)}</b><small>${number(week)}주차</small></p>`)
     view.box.classList.toggle('sea',!!sea)
     const at=part=>-Math.round(part*120)*4
     const steps=Math.max(1,(at(from)-at(to))/4)
@@ -132,13 +133,15 @@ function createMoments({root,byId,number,chime}){
       if(!line)return
       view.box.querySelector('small').textContent=line
       await view.until(length)
+      // The road stays behind the arrival that may follow, but must not swallow its keys.
+      view.deaf()
     }
     return view
   }
   async function arrive({name,week,first}){
     chime([[523,.12,0],[659,.12,.12],[784,.3,.24]])
     if(still())return
-    const view=scene('arrival',`<b>${name}</b><small>${week}주차 · 도착</small>`)
+    const view=scene('arrival',`<b>${safe(name)}</b><small>${week}주차 · 도착</small>`)
     await view.until(first?feel.firstArrival:feel.arrival)
     view.clear()
   }

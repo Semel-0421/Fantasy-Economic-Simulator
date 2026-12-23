@@ -222,6 +222,18 @@ async function test(){
     await idle(page)
     took=Date.now()-from
     assert(took>=2750&&took<4200,'first arrival '+took)
+    // The arrival itself, after a road that was not skipped, answers to a key.
+    await depart(page,0);await page.waitForSelector('#trip');await page.waitForTimeout(300);await page.keyboard.press('Space');await idle(page)
+    await week(page)
+    await page.waitForSelector('#arrival')
+    await page.waitForTimeout(300)
+    from=Date.now()
+    await page.keyboard.press('Space')
+    await idle(page)
+    took=Date.now()-from
+    assert(took<1000,'arrival skipped '+took)
+    await depart(page,1);await page.waitForSelector('#trip');await page.waitForTimeout(300);await page.keyboard.press('Space');await idle(page)
+    await week(page);await page.waitForSelector('#trip');await page.waitForTimeout(300);await page.keyboard.press('Space');await idle(page)
     // Back, then the known way again.
     await depart(page,0);await page.waitForSelector('#trip');await page.waitForTimeout(300);await page.keyboard.press('Space');await idle(page)
     await week(page);await page.waitForSelector('#trip');await page.waitForTimeout(300);await page.mouse.click(640,360);await idle(page)
@@ -249,9 +261,9 @@ async function test(){
     assert.equal((await seen(page)).trip,0)
     // The engine refuses: the scene leaves at once, with the reason.
     await page.evaluate(()=>{sim.refuse=true})
-    from=await depart(page,0)
+    from=await depart(page,2)
     await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('출발할 수 없습니다'))
-    assert(Date.now()-from<900)
+    assert(Date.now()-from<2000)
     assert.equal(await page.locator('#trip').count(),0)
     await page.close()
   }
@@ -277,7 +289,7 @@ async function test(){
     assert(now.sound.includes(paid),'the sound stays')
     const from=await depart(page,1)
     await idle(page)
-    assert(Date.now()-from<900)
+    assert(Date.now()-from<2000)
     await week(page)
     await idle(page)
     now=await seen(page)

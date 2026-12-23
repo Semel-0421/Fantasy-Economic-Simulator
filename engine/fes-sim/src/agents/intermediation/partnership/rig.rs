@@ -4,7 +4,7 @@ use super::{assets, Liability, PartnershipBook, Stake, StakeForm, WorkingAccount
 use crate::agents::cargo::merchant_holder;
 use crate::agents::contract_system::{of_merchant, ContractRoute, NewContract};
 use crate::agents::facilities::OWNER_NPC;
-use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER};
 use crate::agents::intermediation::tax::{
     PendingTaxQuarter, TaxAmount, TaxJurisdictionPeriod, TaxPeriodKey, TaxVehicleBook,
 };
@@ -12,8 +12,9 @@ use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::merchant_vehicles::{vehicle_good, CART};
 use crate::agents::orders::{Funding, OrderTable};
 use crate::agents::{AgentTable, BankState, CargoTable, ContractTable, GroupTable};
-use crate::economy::markets::InventoryBasis;
+use crate::economy::markets::{dealer_offer, InventoryBasis};
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
+use crate::schedule::TierSchedule;
 use crate::stats::{reserve_order_cash, Account};
 use crate::world::{node_currency, NodeTable};
 use crate::{SimClock, SimContext, Simulation, SimulationBuilder, WorldState};
@@ -329,8 +330,13 @@ impl Firm {
     }
 
     /// A shelf lot of the last row at home, which cost `cost` a unit and sells for `price`.
-    pub fn shelf(mut self, units: i32, cost: i64, price: i32) -> Self {
-        let (home, owner) = (self.home, Account::Merchant(*self.rows.last().unwrap()));
+    pub fn shelf(self, units: i32, cost: i64, price: i32) -> Self {
+        let owner = Account::Merchant(*self.rows.last().unwrap());
+        self.shelf_of(owner, (units, cost, price))
+    }
+
+    pub fn shelf_of(mut self, owner: Account, (units, cost, price): (i32, i64, i32)) -> Self {
+        let home = self.home;
         let markets = self.world_mut().get_mut::<MarketStore>();
         let cell = (0..markets.cell_good.len())
             .find(|&cell| {
@@ -347,6 +353,27 @@ impl Firm {
         };
         assert!(markets.consign_owned_with_basis(cell, owner, units, basis));
         self
+    }
+
+    /// A dealer at home bids `bid` for a cart.
+    pub fn dealer(&mut self, bid: i32) {
+        let good = vehicle_good(&self.ctx().services.database, CART).unwrap();
+        let home = self.home;
+        let world = self.world_mut();
+        let payer = world.household_account_node(home) as usize;
+        let markets = world.get_mut::<MarketStore>();
+        let cell = markets.try_find_cell(home as usize, good).unwrap();
+        markets.price[cell] = bid + 1;
+        assert_eq!(dealer_offer(bid + 1), bid);
+        let households = world.get_mut::<HouseholdCash>();
+        households.cash[payer] = 100_000;
+        households.pending_units[cell] = 1000;
+        let groups = world.get_mut::<GroupTable>();
+        let dealer = (0..groups.count())
+            .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == home);
+        let dealer = dealer.unwrap_or_else(|| groups.add_wholesaler(home) as usize);
+        groups.cash[dealer] = 10_000;
+        self.ctx_mut().schedule = TierSchedule::every_turn();
     }
 
     /// Units on shelves that belong to the account.

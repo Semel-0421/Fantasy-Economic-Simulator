@@ -2,6 +2,7 @@
 //! (merchant exits, part E).
 pub(crate) mod assets;
 pub(crate) mod call;
+pub(crate) mod closing;
 pub(crate) mod desk;
 pub(crate) mod entry;
 pub(crate) mod figures;

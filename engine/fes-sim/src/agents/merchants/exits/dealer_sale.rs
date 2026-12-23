@@ -19,7 +19,7 @@ pub(crate) struct DealerSale {
     row: i32,
     pub node: i32,
     /// The currency where the row stands, and that of its coins.
-    here: i32,
+    pub here: i32,
     pub currency: i32,
     fee_rate: Fx,
 }

@@ -141,7 +141,7 @@ fn collect_debts(
             }
             Claim::Capital(at) => {
                 let (debt, kind) = capital_payment(world, &capital[at]);
-                let paid = pay_from_unit(world, nodes, Some(conversion), &debt, kind);
+                let paid = pay_capital(world, nodes, conversion, (&debt, kind));
                 capital[at].outstanding -= paid;
                 discharged += paid;
             }
@@ -202,6 +202,27 @@ pub(crate) fn capital_payment(world: &WorldState, owed: &CapitalDebt) -> (Debt, 
     (debt, kind)
 }
 
+/// Coins for a former partner that works for another company now are its own there.
+fn pay_capital(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    (debt, kind): (&Debt, TransferKind),
+) -> i64 {
+    let Account::Merchant(creditor) = debt.creditor else {
+        return pay_from_unit(world, nodes, Some(conversion), debt, kind);
+    };
+    let coins = |world: &WorldState| world.get::<AgentTable>().cash[creditor as usize];
+    let before = coins(world);
+    let paid = pay_from_unit(world, nodes, Some(conversion), debt, kind);
+    let received = coins(world) - before;
+    let accounts = &mut world.get_mut::<ContractTable>().partnership.accounts;
+    if let Some(account) = accounts.get_mut(&creditor) {
+        account.own += received;
+    }
+    paid
+}
+
 /// Pays what a bankrupt row owes itself at one rank: the oldest first, capital debts by what is
 /// owed.
 pub(super) fn pay_rank(
@@ -212,24 +233,25 @@ pub(super) fn pay_rank(
 ) {
     let debtor = Account::Merchant(row);
     if rank == PayRank::Capital {
-        return pay_capital_debts(world, nodes, conversion, row);
+        return pay_capital_debts(world, nodes, conversion, (row, |_: &CapitalDebt| true));
     }
     let of_rank = |_: &WorldState, debt: &Debt| debt.debtor == debtor && rank_of(debt.kind) == rank;
     collect_debts(world, nodes, conversion, of_rank, |_| false);
 }
 
-fn pay_capital_debts(
+/// The capital debts of the row that `keep` accepts share its coins by what is owed.
+pub(crate) fn pay_capital_debts(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
-    row: i32,
+    (row, keep): (i32, impl Fn(&CapitalDebt) -> bool),
 ) {
     let agents = world.get::<AgentTable>();
     let (cash, home) = (agents.cash[row as usize], agents.home[row as usize]);
     let from = node_currency(nodes, home);
     let rates = world.get::<CurrencyState>();
     let owed = &world.get::<ContractTable>().partnership.capital_debts;
-    let own = |debt: &CapitalDebt| debt.debtor == Account::Merchant(row);
+    let own = |debt: &CapitalDebt| debt.debtor == Account::Merchant(row) && keep(debt);
     let owed: Vec<_> = owed.iter().filter(|debt| own(debt)).cloned().collect();
     let costs: Vec<i64> = owed
         .iter()
@@ -257,13 +279,7 @@ fn pay_capital_debts(
     for (debt, due) in owed.iter().zip(dues) {
         let (mut payment, kind) = capital_payment(world, debt);
         payment.outstanding = due;
-        paid.push(pay_from_unit(
-            world,
-            nodes,
-            Some(conversion),
-            &payment,
-            kind,
-        ));
+        paid.push(pay_capital(world, nodes, conversion, (&payment, kind)));
     }
     let owed = &mut world.get_mut::<ContractTable>().partnership.capital_debts;
     for (debt, paid) in owed.iter_mut().filter(|debt| own(debt)).zip(paid) {

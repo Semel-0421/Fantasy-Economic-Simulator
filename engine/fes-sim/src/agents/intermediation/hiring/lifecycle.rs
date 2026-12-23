@@ -7,8 +7,9 @@ use crate::agents::income_tax::close_annual_tax_window;
 use crate::agents::intermediation::carriage::{
     direct_hire_cost, hire_row_upkeep, CarriageLoad, CarriageMode, CarriageQuote,
 };
-use crate::agents::intermediation::partnership::entry::{enter_hire, may_enter};
-use crate::agents::intermediation::partnership::leaving::settle_leaving;
+use crate::agents::intermediation::partnership::closing::retained_company_of;
+use crate::agents::intermediation::partnership::entry::{enter_hire, is_partnership, may_enter};
+use crate::agents::intermediation::partnership::leaving::{hand_over, may_receive, settle_leaving};
 use crate::agents::intermediation::partnership::quarter::{pay_out, settle_members};
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax::{
@@ -39,6 +40,7 @@ mod mandatory;
 #[path = "succession.rs"]
 mod succession;
 use checkpoint::OpeningCheckpoint;
+pub(crate) use succession::write_off;
 pub use succession::{
     queue_quarter_company_exit, queue_quarter_role, Formation, QuarterlyCompanyExit,
     QuarterlyRoleCandidate,
@@ -644,7 +646,7 @@ fn group_exists(ctx: &SimContext, group: i32) -> bool {
     groups.is_player.get(group as usize) == Some(&0) && !groups.blocks_new_business(group)
 }
 
-fn row_available(ctx: &SimContext, row: i32) -> bool {
+pub(crate) fn row_available(ctx: &SimContext, row: i32) -> bool {
     let agents = ctx.world.get::<AgentTable>();
     let Some(index) = usize::try_from(row).ok().filter(|&i| i < agents.count()) else {
         return false;
@@ -652,6 +654,7 @@ fn row_available(ctx: &SimContext, row: i32) -> bool {
     let table = ctx.world.get::<ContractTable>();
     agents.destination[index] < 0
         && !row_is_committed(&ctx.world, row)
+        && retained_company_of(&ctx.world, row).is_none()
         && ctx.world.get::<RequestBoard>().lot_of(row).is_none()
         && !table.custody.pending_rows.contains_key(&row)
         && !table.detailed_carriage.iter().any(|(&id, assignment)| {
@@ -888,7 +891,9 @@ fn release_row(
                 .or_else(|| succession::return_receiver(ctx, row, employer))
         })
         .filter(|&group| {
-            group != employer && group_exists(ctx, group) && may_enter(ctx, row, group)
+            group != employer
+                && group_exists(ctx, group)
+                && may_receive(ctx, (employer, row), group)
         });
     let was_quarterly =
         quarterly_taxpayer(&ctx.world, Account::Group(employer), ctx.turn()).is_some();
@@ -915,15 +920,11 @@ fn release_row(
 
     let final_row = succession::last_specialist_row(ctx, employer, row);
     let accounts = &ctx.world.get::<ContractTable>().partnership.accounts;
-    let settles = !final_row && accounts.contains_key(&row);
-    let guard = !forced && (receiver.is_none() || settles);
+    let member = accounts.contains_key(&row);
+    let guard = !forced && (receiver.is_none() || member && !final_row);
     let site = Counter::CaptureCompanyExit;
     OpeningCheckpoint::guarded(ctx, site, guard, |ctx, pre_receiver| {
-        let receiver = receiver.unwrap_or_else(|| {
-            ctx.world
-                .get_mut::<GroupTable>()
-                .add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false)
-        });
+        let mut receiver = receiver.unwrap_or_else(|| private_group(ctx, home));
         if final_row {
             if target.is_none_or(|requested| requested == receiver)
                 && succession::close_with_member(ctx, employer, row, receiver, forced, purchase)?
@@ -934,8 +935,13 @@ fn release_row(
                 defer_final_row_exit(ctx, pre_receiver, row, employer, target, purchase)?;
                 return Ok(false);
             }
+            // No company takes the row while the retained one may still pass it debts.
+            if member && is_partnership(&ctx.world, receiver) {
+                receiver = private_group(ctx, home);
+            }
         }
-        let leaving = settles.then(|| settle_leaving(ctx, employer, row));
+        let settle = if final_row { hand_over } else { settle_leaving };
+        let leaving = member.then(|| settle(ctx, employer, row));
         let value = row_transfer_values(ctx, row, employer, currency(ctx, employer))
             .ok_or_else(|| SimError::Invalid("missing valuation for departing row".into()))?;
         let paid = succession::pay_exit_consideration(ctx, row, employer, receiver, leaving)?;
@@ -956,6 +962,14 @@ fn release_row(
         }
         Ok(true)
     })
+}
+
+/// The private enterprise at the row's home, founded without coins if there is none.
+fn private_group(ctx: &mut SimContext, home: i32) -> i32 {
+    let groups = ctx.world.get_mut::<GroupTable>();
+    groups
+        .unfunded_private_at(home)
+        .unwrap_or_else(|| groups.add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false))
 }
 
 fn defer_final_row_exit(

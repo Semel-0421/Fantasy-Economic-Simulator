@@ -1,13 +1,16 @@
 //! A member leaves its company with its part (design 5.8, steps 1 to 4, and section 16).
 use super::assets::{company_figures, row_assets, AssetReader, Good};
+use super::closing::{name_successor, uncovered};
 use super::desk::Desk;
-use super::entry::leave_book;
+use super::entry::{brings_something, is_partnership, leave_book};
 use super::figures::RowFigures;
 use super::purse::{tagged_debt_paid, Purpose};
 use super::week::company_coins;
 use super::{CapitalDebt, PartnershipBook};
 use crate::agents::balance_sheet::merchant_loan;
-use crate::agents::intermediation::arrears::{restore_linked_tolls, take_tolls};
+use crate::agents::intermediation::arrears::{
+    attach_debts, restore_linked_tolls, take_tolls, LinkedDebt,
+};
 use crate::agents::intermediation::custody::settle_memberless_estate;
 use crate::agents::intermediation::tax::{pass_company_tax_allotment, TaxAmount};
 use crate::agents::intermediation::Debt;
@@ -68,7 +71,34 @@ pub(crate) fn settle_leaving(ctx: &mut SimContext, company: i32, row: i32) -> Le
     };
     owe_shortfall(ctx, company, row, excess - leaving.sold());
     leave_book(&mut ctx.world, row);
+    name_successor(ctx, company);
     leaving
+}
+
+/// The last member leaves a company that cannot close yet: what it owes stays there in coins and
+/// lots. No debt passes and nothing is paid to it before the closure.
+pub(crate) fn hand_over(ctx: &mut SimContext, company: i32, row: i32) -> Leaving {
+    return_capital(ctx, company, row);
+    let owed = holding(ctx, row) - entitlement(ctx, company, row);
+    if owed > 0 {
+        pay_in_kind(ctx, company, row, owed);
+    }
+    let holding = holding(ctx, row);
+    leave_book(&mut ctx.world, row);
+    Leaving { excess: 0, holding }
+}
+
+/// Whether the group takes in the leaver: a partnership wants no row that will owe more than it
+/// has, which for a member of another one is C + K* below 0.
+pub(crate) fn may_receive(ctx: &SimContext, (company, row): (i32, i32), group: i32) -> bool {
+    if !is_partnership(&ctx.world, group) {
+        return true;
+    }
+    if book(&ctx.world).accounts.contains_key(&row) {
+        entitlement(ctx, company, row) >= 0
+    } else {
+        brings_something(ctx, row)
+    }
 }
 
 fn book(world: &WorldState) -> &PartnershipBook {
@@ -76,7 +106,7 @@ fn book(world: &WorldState) -> &PartnershipBook {
 }
 
 /// The capital in coins above the row's own.
-fn return_capital(ctx: &mut SimContext, company: i32, row: i32) {
+pub(crate) fn return_capital(ctx: &mut SimContext, company: i32, row: i32) {
     let nodes = ctx.services.get::<NodeTable>();
     let assets = &row_assets(&ctx.world, nodes, &[], row);
     let account = &book(&ctx.world).accounts[&row];
@@ -99,7 +129,9 @@ fn entitlement(ctx: &SimContext, company: i32, row: i32) -> i64 {
         return own;
     };
     let stakes: Vec<_> = partners.iter().map(|row| &book.stakes[row]).collect();
-    let part = company_figures(&ctx.world, nodes, &[], company).parts(&stakes)[at];
+    let mut figures = company_figures(&ctx.world, nodes, &[], company);
+    figures.capital_debts -= uncovered(ctx, company);
+    let part = figures.parts(&stakes)[at];
     own + convert(&ctx.world, part, stakes[at].currency, account.currency)
 }
 
@@ -111,7 +143,7 @@ fn holding(ctx: &SimContext, row: i32) -> i64 {
     RowFigures { account, assets }.holding()
 }
 
-fn convert(world: &WorldState, coins: i64, from: i32, to: i32) -> i64 {
+pub(crate) fn convert(world: &WorldState, coins: i64, from: i32, to: i32) -> i64 {
     let rates = world.get::<CurrencyState>();
     rates.convert(coins, from as usize, to as usize)
 }
@@ -127,15 +159,20 @@ fn pay_part(ctx: &mut SimContext, company: i32, row: i32, due: i64) {
     owe_capital(ctx, company, row, due - paid);
 }
 
-/// The leaver pays in coins, then in goods; then what the company owes it is set off. Returns what
-/// it still owes.
-fn pay_company(ctx: &mut SimContext, company: i32, row: i32, mut owed: i64) -> i64 {
+/// The leaver pays in coins and goods; then what the company owes it is set off. Returns what it
+/// still owes.
+fn pay_company(ctx: &mut SimContext, company: i32, row: i32, owed: i64) -> i64 {
+    let owed = pay_in_kind(ctx, company, row, owed);
+    owed - set_off(&mut ctx.world, company, row, owed)
+}
+
+/// Coins first, then goods. Returns what the leaver still owes.
+fn pay_in_kind(ctx: &mut SimContext, company: i32, row: i32, mut owed: i64) -> i64 {
     owed -= Desk::open(ctx, |desk| {
         let coins = owed.min(desk.coins(row));
         desk.collect(company, row, coins, Purpose::CapitalReturn)
     });
-    owed -= give_lots(ctx, company, row, owed);
-    owed - set_off(&mut ctx.world, company, row, owed)
+    owed - give_lots(ctx, company, row, owed)
 }
 
 /// Free shelf goods at the lower of cost and market, by whole units. None while the row has a bank
@@ -182,36 +219,54 @@ fn set_off(world: &mut WorldState, company: i32, row: i32, owed: i64) -> i64 {
     let parties = (Account::Group(company), Account::Merchant(row));
     let currency = book(world).accounts[&row].currency;
     let mut debts = std::mem::take(&mut book_mut(world).capital_debts);
-    let mut left = owed;
+    let mut reach = Reach::of(owed, currency);
     for debt in &mut debts {
         if (debt.debtor, debt.creditor) == parties {
-            let share = Share::of(world, left, currency, (debt.outstanding, debt.currency));
-            debt.outstanding -= share.taken;
-            left -= share.worth;
+            debt.outstanding -= reach.cover(world, (debt.outstanding, debt.currency));
         }
     }
     debts.retain(|debt| debt.outstanding > 0);
     book_mut(world).capital_debts = debts;
-    owed - left
+    owed - reach.left()
 }
 
 fn book_mut(world: &mut WorldState) -> &mut PartnershipBook {
     &mut world.get_mut::<ContractTable>().partnership
 }
 
-/// As much of a debt as an amount of another currency covers.
-struct Share {
-    /// In the debt's currency.
-    taken: i64,
-    /// In the currency of the amount.
-    worth: i64,
+/// How much of the company's debts someone takes over: an amount in a currency of its own, or all.
+pub(crate) struct Reach {
+    left: Option<i64>,
+    currency: i32,
 }
 
-impl Share {
-    fn of(world: &WorldState, amount: i64, currency: i32, (open, owed_in): (i64, i32)) -> Self {
-        let taken = open.min(convert(world, amount, currency, owed_in));
-        let worth = convert(world, taken, owed_in, currency).min(amount);
-        Self { taken, worth }
+impl Reach {
+    fn of(amount: i64, currency: i32) -> Self {
+        Self {
+            left: Some(amount),
+            currency,
+        }
+    }
+
+    pub(crate) fn all() -> Self {
+        Self {
+            left: None,
+            currency: 0,
+        }
+    }
+
+    /// The part of an open debt that is covered, in the debt's currency.
+    fn cover(&mut self, world: &WorldState, (open, owed_in): (i64, i32)) -> i64 {
+        let Some(left) = &mut self.left else {
+            return open;
+        };
+        let taken = open.min(convert(world, *left, self.currency, owed_in));
+        *left -= convert(world, taken, owed_in, self.currency).min(*left);
+        taken
+    }
+
+    fn left(&self) -> i64 {
+        self.left.unwrap_or(0)
     }
 }
 
@@ -229,21 +284,24 @@ pub(crate) fn take_over_debts(ctx: &mut SimContext, company: i32, row: i32, amou
         return 0;
     }
     let world = &mut ctx.world;
-    let currency = book(world).accounts[&row].currency;
-    let left = amount - take_ranked(world, company, row, (amount, currency));
-    amount - left + take_capital(world, company, row, (left, currency))
+    let mut reach = Reach::of(amount, book(world).accounts[&row].currency);
+    let ranked = detach_ranked(world, company, &mut reach);
+    attach_debts(world.get_mut(), ranked, Account::Merchant(row));
+    take_capital(world, company, row, &mut reach);
+    amount - reach.left()
 }
 
-fn take_ranked(
+/// Takes debts off the company by rank and age, as far as `reach` goes; a toll with its dispatch.
+/// They still name the company as debtor.
+pub(crate) fn detach_ranked(
     world: &mut WorldState,
     company: i32,
-    row: i32,
-    (amount, currency): (i64, i32),
-) -> i64 {
-    let (debtor, heir) = (Account::Group(company), Account::Merchant(row));
+    reach: &mut Reach,
+) -> Vec<LinkedDebt> {
+    let debtor = Account::Group(company);
     let table = world.get_mut::<ContractTable>();
     let mut claims = std::mem::take(&mut table.custody.claims);
-    let (mut debts, mut links) = take_tolls(table);
+    let (mut debts, links) = take_tolls(table);
     let ordinary = debts.len() - links.len();
     let of = |debt: &Debt, claim| (rank_of(debt.kind), debt.accrual_turn, debt.creditor, claim);
     let owed = |debt: &Debt| debt.debtor == debtor;
@@ -254,87 +312,75 @@ fn take_ranked(
     let held = held.map(|(at, claim)| of(&claim.debt, Claim::Custody(at)));
     let mut order: Vec<_> = open.chain(held).collect();
     order.sort();
-    let (mut left, mut taken) = (amount, vec![]);
-    let mut tolls = debts.split_off(ordinary);
+    let mut detached = vec![];
     for (.., claim) in order {
-        let debt = match claim {
-            Claim::Debt(at) if at < ordinary => debts[at].clone(),
-            Claim::Debt(at) => tolls[at - ordinary].clone(),
-            Claim::Custody(at) => claims[at].open_debt(),
+        let (debt, link) = match claim {
+            Claim::Debt(at) => {
+                let link = at.checked_sub(ordinary).map(|at| links[at]);
+                (debts[at].clone(), link)
+            }
+            Claim::Custody(at) => (claims[at].open_debt(), None),
         };
-        let share = Share::of(world, left, currency, (debt.outstanding, debt.currency));
-        if share.taken == 0 {
+        let taken = reach.cover(world, (debt.outstanding, debt.currency));
+        if taken == 0 {
             continue;
         }
-        left -= share.worth;
-        let passed = Debt {
-            debtor: heir,
-            outstanding: share.taken,
-            ..debt.clone()
-        };
         match claim {
-            Claim::Debt(at) if at < ordinary => {
-                pass_company_tax_allotment(world, &debt, share.taken);
-                debts[at].outstanding -= share.taken;
-                debts.push(passed);
-            }
             Claim::Debt(at) => {
-                tolls[at - ordinary].outstanding -= share.taken;
-                tolls.push(passed);
-                links.push(links[at - ordinary]);
+                if link.is_none() {
+                    pass_company_tax_allotment(world, &debt, taken);
+                }
+                debts[at].outstanding -= taken;
             }
-            Claim::Custody(at) => {
-                claims[at].passed += share.taken;
-                debts.push(passed);
-            }
+            Claim::Custody(at) => claims[at].passed += taken,
         }
-        taken.push((debt, share.taken));
+        let part = Debt {
+            outstanding: taken,
+            ..debt
+        };
+        detached.push((part, link));
     }
+    let tolls = debts.split_off(ordinary);
     debts.retain(|debt| debt.outstanding > 0);
     let table = world.get_mut::<ContractTable>();
     table.intermediation.debts = debts;
     table.custody.claims = claims;
     restore_linked_tolls(table, tolls, links);
     // For a row that stays, the company has paid what names it.
-    for (debt, coins) in taken {
-        tagged_debt_paid(world, &debt, coins);
+    for (debt, _) in &detached {
+        tagged_debt_paid(world, debt, debt.outstanding);
     }
-    amount - left
+    detached
 }
 
-fn take_capital(
-    world: &mut WorldState,
-    company: i32,
-    row: i32,
-    (amount, currency): (i64, i32),
-) -> i64 {
+/// A successor takes no capital debt older than itself.
+fn take_capital(world: &mut WorldState, company: i32, row: i32, reach: &mut Reach) {
     let (debtor, heir) = (Account::Group(company), Account::Merchant(row));
     let turn = world.get::<crate::SimClock>().turn;
     let mut debts = std::mem::take(&mut book_mut(world).capital_debts);
-    let own = |debt: &CapitalDebt| debt.debtor == debtor && debt.creditor != heir;
+    let own = |debt: &CapitalDebt| {
+        debt.debtor == debtor && debt.creditor != heir && !debt.before_successor
+    };
     let open = debts.iter().enumerate().filter(|(_, debt)| own(debt));
     let mut order: Vec<_> = open.map(|(at, debt)| (debt.due_since(), at)).collect();
     order.sort_unstable();
-    let mut left = amount;
     for (_, at) in order {
         let debt = &mut debts[at];
-        let share = Share::of(world, left, currency, (debt.outstanding, debt.currency));
-        if share.taken == 0 {
+        let taken = reach.cover(world, (debt.outstanding, debt.currency));
+        if taken == 0 {
             continue;
         }
-        left -= share.worth;
-        debt.outstanding -= share.taken;
+        debt.outstanding -= taken;
         let passed = CapitalDebt {
             debtor: heir,
             taken_over: Some(turn),
-            outstanding: share.taken,
+            outstanding: taken,
             ..debt.clone()
         };
         debts.push(passed);
     }
     debts.retain(|debt| debt.outstanding > 0);
     book_mut(world).capital_debts = debts;
-    amount - left
 }
 
 /// What the company could not pay a leaver, in the row's currency.
@@ -376,4 +422,4 @@ fn add_capital_debt(
 
 #[cfg(test)]
 #[path = "leaving_tests.rs"]
-mod tests;
+pub(super) mod tests;

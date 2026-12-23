@@ -167,6 +167,35 @@ impl CargoTable {
         }
     }
 
+    /// Takes the stock in the company's name off its holders: holder, good and lot.
+    pub(crate) fn take_company_stock(
+        ctx: &mut SimContext,
+        company: i32,
+    ) -> Vec<(i32, i32, super::CargoLot)> {
+        let of_company = |lot: &super::CargoLot| lot.title() == Some(Account::Group(company));
+        let cargo = ctx.world.get::<Self>();
+        let held = cargo.basis.0.iter().map(|(&key, lots)| {
+            let lots = lots.iter().filter(|lot| of_company(lot));
+            (key, lots.map(|lot| lot.units).sum::<i32>())
+        });
+        let held: Vec<_> = held.filter(|&(_, units)| units > 0).collect();
+        if held.is_empty() {
+            return vec![];
+        }
+        Self::drop_exit_stock(ctx);
+        let cargo = ctx.world.get_mut::<Self>();
+        let mut taken = vec![];
+        for ((holder, good), units) in held {
+            let lots = cargo.basis.take_where((holder, good), units, of_company);
+            cargo.change_quantity(holder, good, -units);
+            taken.extend(
+                lots.into_iter()
+                    .map(|lot| (holder, good, lot.without_title())),
+            );
+        }
+        taken
+    }
+
     /// The `(good, lot)` pairs `keep` accepts, in `basis_lots` order, read from the lot lists and
     /// the rows of `own_holder` without looking up every row's lots. `keep` must reject a lot
     /// without title at any holder but `own_holder` (whose implicit stock it may accept).

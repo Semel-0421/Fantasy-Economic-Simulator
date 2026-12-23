@@ -1,8 +1,13 @@
 //! Test helpers (behind the `testing` feature).
-use crate::world::Component;
+use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_core::testing::fixtures_dir;
 use fes_save::read_save;
+
+/// Whether the merchant row rests after a bankruptcy and takes no new business.
+pub fn is_dormant(world: &WorldState, row: i32) -> bool {
+    crate::agents::merchants::exits::dormancy::is_dormant(world, row)
+}
 
 /// For every run's `start.save`: reads section `key` into a fresh `C`, writes it back and asserts
 /// the bytes are identical (reporting the first differing offset).

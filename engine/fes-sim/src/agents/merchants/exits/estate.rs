@@ -1,11 +1,12 @@
 //! What a bankrupt merchant left: goods for sale and the claims their price pays, by lien and rank
 //! (merchant exits, design 6.3 to 6.5).
 use super::PayRank;
-use crate::agents::cargo::CargoLot;
+use crate::agents::cargo::{CargoLot, CargoTable};
 use crate::agents::credit::PaidLot;
 use crate::agents::groups::KIND_MERCHANT_ESTATE;
-use crate::agents::intermediation::custody;
+use crate::agents::intermediation::carriage::dispatch::holder_node;
 use crate::agents::intermediation::state::{saved_record, Reader, Wire, Writer};
+use crate::agents::intermediation::{custody, Debt};
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::settlement::exchange::ExchangeBudget;
@@ -171,6 +172,10 @@ impl EstateClaim {
             open,
             currency,
         }
+    }
+
+    pub(crate) fn of(rank: PayRank, debt: &Debt) -> Self {
+        Self::new(rank, debt.creditor, (debt.outstanding, debt.currency))
     }
 
     /// Whether `other` only adds to what this claim asks for.
@@ -400,6 +405,79 @@ pub(super) fn fill_batch(
     shelve(ctx, &mut estate);
     put_estate(&mut ctx.world, row, estate);
     ctx.world.probe().count(Counter::BankruptAssets, 1);
+}
+
+/// The debts of a closed company join the open batch of its bankrupt last member, by rank and age.
+pub(crate) fn inherit_claims(world: &mut WorldState, row: i32, claims: Vec<EstateClaim>) {
+    let batch = estate_mut(world, row).batches.last_mut();
+    batch.expect("an open batch").claims.extend(claims);
+}
+
+/// The goods of a closed company join the same batch: its shelf lots, and what lies elsewhere in
+/// its name waits for a shelf near there.
+pub(crate) fn inherit_goods(ctx: &mut SimContext, company: i32, row: i32) {
+    let mut estate = take_estate(&mut ctx.world, row);
+    let nodes = ctx.services.get::<NodeTable>();
+    let currency_of = |ctx: &SimContext, group: i32| {
+        node_currency(nodes, ctx.world.get::<GroupTable>().node[group as usize])
+    };
+    let (bought_in, currency) = (currency_of(ctx, company), currency_of(ctx, estate.group));
+    let (from, to) = (Account::Group(company), Account::Group(estate.group));
+    MarketStore::index_shelf_owners(ctx);
+    let cells = MarketStore::shelf_cells(ctx, from);
+    let lots = ctx
+        .world
+        .get::<MarketStore>()
+        .free_lots(from, cells.as_ref());
+    let lots: Vec<_> = lots
+        .map(|(cell, lot)| (cell, lot.sequence, lot.units))
+        .collect();
+    MarketStore::move_titled(ctx, from, to, &lots);
+    MarketStore::close_market_fee_account(&mut ctx.world, from);
+    let nodes = ctx.services.get::<NodeTable>();
+    let batch = estate.batches.last_mut().expect("an open batch");
+    for (cell, sequence, _) in lots {
+        let markets = ctx.world.get_mut::<MarketStore>();
+        settle_abroad(markets, nodes, cell, (estate.group, currency));
+        batch.lots.push((cell as i32, sequence));
+    }
+    let (week, home) = (
+        batch.week,
+        ctx.world.get::<GroupTable>().node[company as usize],
+    );
+    for (holder, good, mut lot) in CargoTable::take_company_stock(ctx, company) {
+        lot.basis_currency = lot.basis_currency.or(lot.basis.map(|_| bought_in));
+        estate.stored.push(StoredGoods {
+            batch: week,
+            node: holder_node(&ctx.world, holder).unwrap_or(home),
+            good,
+            lot,
+            pledged_to: None,
+        });
+    }
+    shelve(ctx, &mut estate);
+    put_estate(&mut ctx.world, row, estate);
+}
+
+/// The written-off claims of a closed company in all estates go to `holder`; those on the heir
+/// itself end.
+pub(crate) fn pass_estate_claims(
+    world: &mut WorldState,
+    company: Account,
+    (heir, holder): (i32, Account),
+) {
+    let estates = &mut world.get_mut::<ContractTable>().exits.estates;
+    for (&row, estate) in estates {
+        for batch in &mut estate.batches {
+            if row == heir {
+                batch.claims.retain(|claim| claim.creditor != company);
+            }
+            let claims = batch.claims.iter_mut();
+            for claim in claims.filter(|claim| claim.creditor == company) {
+                claim.creditor = holder;
+            }
+        }
+    }
 }
 
 /// The row's estate keeps goods of clients for their owners; it opens for them if it had ended.

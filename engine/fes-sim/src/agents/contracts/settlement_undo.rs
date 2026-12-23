@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 
 /// The parts of the table a closing settlement writes, as they were when it began: the debts,
-/// the spin-off claims, the custody ledger, the partnership and exit books, the records of contracts with an open custody claim
-/// and the tax ledger's settlement parts. Liquidation write-offs only grow, so their count is
+/// the spin-off claims, the custody ledger, the partnership and exit books, the records of
+/// contracts with an open custody claim or toll and the tax ledger's settlement parts. Liquidation write-offs only grow, so their count is
 /// kept. The settlement leaves the supply rows, the cargo titles and every other part alone.
 #[derive(Clone)]
 pub(super) struct SettlementUndo {
@@ -58,8 +58,16 @@ impl ClaimedContracts {
             .filter(|claim| claim.remaining() > 0)
             .map(|claim| claim.contract)
             .collect();
+        // A toll that passes to the last member changes its debtor there.
+        let progress = table.carriage_progress.iter();
+        let progress =
+            progress.filter(|(id, record)| open.contains(id) || !record.toll_arrears.is_empty());
+        let progress = progress.map(|(&id, record)| (id, record.clone())).collect();
         if open.is_empty() {
-            return Self::default();
+            return Self {
+                progress,
+                ..Self::default()
+            };
         }
         // A damages payment also updates the agency that ordered the carriage.
         let agencies = table.intermediation.agencies.iter();
@@ -72,7 +80,7 @@ impl ClaimedContracts {
         Self {
             shelves: of_contracts(&table.agency_shelf, &open),
             agencies: agencies.map(|(&id, terms)| (id, terms.clone())).collect(),
-            progress: of_contracts(&table.carriage_progress, &open),
+            progress,
             carriage: of_contracts(&table.intermediation.carriage, &open),
         }
     }

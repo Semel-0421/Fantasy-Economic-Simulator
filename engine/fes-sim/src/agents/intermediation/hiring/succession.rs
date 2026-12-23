@@ -15,19 +15,23 @@ use crate::agents::income_tax::{close_annual_tax_window, reopen_merchant_annual_
 use crate::agents::intermediation::expected_profit::{QuarterlyRoleForecasts, SpecialistRole};
 use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion};
 use crate::agents::intermediation::partnership::call::Funding;
+use crate::agents::intermediation::partnership::closing::{
+    pass_company, property_above_debts, Heir,
+};
 use crate::agents::intermediation::partnership::entry::{
     brings_something, brought, found_partner, is_partnership, leave_book,
 };
-use crate::agents::intermediation::partnership::leaving::Leaving;
+use crate::agents::intermediation::partnership::leaving::{return_capital, Leaving};
 use crate::agents::intermediation::relocation::{group_is_relocating, row_is_committed};
 use crate::agents::intermediation::tax::{
     assess_closing_company_tax, assess_continuing_company_tax, pay_company_refund,
-    pending_company_taxpayers, quarterly_taxpayer, retire_closings, SettledAccruals,
+    pending_company_taxpayers, quarterly_taxpayer, retire_closings, SettledAccruals, TaxAmount,
 };
 use crate::agents::intermediation::{
     check_opening_member_group, custody, CompanyEstate, Debt, DebtKind, GroupMetadata, TaxRegime,
 };
 use crate::agents::merchants::exits::dormancy::end_dormancy;
+use crate::agents::merchants::exits::estate::inherit_goods;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::settlement::exchange::{
@@ -669,7 +673,14 @@ pub(super) fn close_with_member(
         return Ok(false);
     }
     let commits = check_opening_member_group(&ctx.world, row, receiver).is_ok();
+    let book = &ctx.world.get::<ContractTable>().partnership;
+    let heir = book.accounts.contains_key(&row).then_some(Heir::Row(row));
     let settle = |ctx: &mut SimContext| {
+        if heir.is_some() {
+            return_capital(ctx, group, row);
+            let settled = settle_final_estate(ctx, group, (row, true), heir);
+            return Ok(settled.then_some((true, TaxAmount::default())));
+        }
         let paid = settle_consideration(ctx, group, receiver, |ctx, currency| {
             closing_transfer_values(ctx, row, group, currency).map(|value| value.market)
         })?;
@@ -679,7 +690,7 @@ pub(super) fn close_with_member(
         if !paid && !forced && (purchase || book.raw() < 0) {
             return Ok(None);
         }
-        Ok(settle_final_estate(ctx, group, row, true).then_some((paid, book)))
+        Ok(settle_final_estate(ctx, group, (row, true), None).then_some((paid, book)))
     };
     try_closing(ctx, group, commits, settle, |ctx, (paid, book)| {
         ctx.timed("closing/commit/transfer_title", |ctx| {
@@ -713,22 +724,41 @@ pub(super) fn retry_estate(ctx: &mut SimContext, group: i32) -> Result<(), SimEr
         .intermediation
         .company_estates[&group]
         .clone();
+    // Only a company that never had accounts has no form of stakes.
+    let forms = &ctx.world.get::<ContractTable>().partnership.forms;
+    let heir = forms
+        .contains_key(&group)
+        .then(|| Heir::of_retained(&ctx.world, group, estate.row));
     let settle = |ctx: &mut SimContext| {
+        if heir.is_some() {
+            let settled = settle_final_estate(ctx, group, (estate.row, false), heir);
+            return Ok(settled.then_some(()));
+        }
         let home = ctx.world.get::<AgentTable>().home[estate.row as usize];
         let paid = settle_consideration(ctx, group, estate.receiver, |ctx, currency| {
             company_stock_transfer_value(ctx, group, home, currency)
         })?;
-        Ok((paid && settle_final_estate(ctx, group, estate.row, false)).then_some(()))
+        Ok((paid && settle_final_estate(ctx, group, (estate.row, false), None)).then_some(()))
     };
     try_closing(ctx, group, true, settle, |ctx, ()| {
-        transfer_company_title(ctx, group, estate.row);
+        match heir {
+            Some(Heir::Estate(row)) => inherit_goods(ctx, group, row),
+            _ => transfer_company_title(ctx, group, estate.row),
+        }
         mark_closed(ctx, group);
         Ok(())
     })?;
     Ok(())
 }
 
-fn settle_final_estate(ctx: &mut SimContext, group: i32, row: i32, attached: bool) -> bool {
+/// With an `heir` the unpaid debts pass to it, else they are written off. All that can fail comes
+/// before the first debt passes.
+fn settle_final_estate(
+    ctx: &mut SimContext,
+    group: i32,
+    (row, attached): (i32, bool),
+    heir: Option<Heir>,
+) -> bool {
     ctx.timed("closing/final_estate/refunds", |ctx| {
         collect_estate_refunds(ctx, group)
     });
@@ -745,16 +775,25 @@ fn settle_final_estate(ctx: &mut SimContext, group: i32, row: i32, attached: boo
             custody::settle_memberless_estate(ctx, group);
         }
     });
+    let limit = heir.map(|_| property_above_debts(ctx, group));
     ctx.timed("closing/final_estate/spin_off", |ctx| {
         service_spin_off(ctx, group, &[], true)
     });
+    if let (Some(heir), Some(limit)) = (heir, limit) {
+        let holder = heir.open(ctx);
+        let swept = sweep_company(ctx, group, holder);
+        if swept {
+            pass_company(ctx, group, (heir, holder), limit);
+        }
+        return swept;
+    }
     ctx.timed("closing/final_estate/write_offs", |ctx| {
         write_off_liquidation_debts(ctx, Account::Group(group));
         if !attached {
             custody::write_off_memberless_claims(ctx, group);
         }
     });
-    sweep_company(ctx, group, row)
+    sweep_company(ctx, group, Account::Merchant(row))
 }
 
 fn holds_receivables(ctx: &SimContext, group: i32) -> bool {
@@ -875,19 +914,18 @@ fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
     }
 }
 
-fn sweep_company(ctx: &mut SimContext, group: i32, row: i32) -> bool {
+fn sweep_company(ctx: &mut SimContext, group: i32, payee: Account) -> bool {
     let cash = ctx.world.get::<GroupTable>().cash[group as usize];
     if cash == 0 {
         return true;
     }
     let mut budget = ExchangeBudget::take(&mut ctx.world);
     let from = currency(ctx, group);
-    let home = ctx.world.get::<AgentTable>().home[row as usize];
-    let to = node_currency(ctx.services.get::<NodeTable>(), home);
+    let to = node_currency(ctx.services.get::<NodeTable>(), payee.node(&ctx.world));
     let payment = ExchangePayment {
         pair: (from, to),
         payer: Account::Group(group),
-        payee: Account::Merchant(row),
+        payee,
         amount: cash,
         destination_limit: i64::MAX,
         rate: ctx
@@ -916,7 +954,7 @@ fn mark_closed(ctx: &mut SimContext, group: i32) {
     assert!(state.record_regime_boundary(group, turn, TaxRegime::Quarterly, TaxRegime::Annual));
 }
 
-fn write_off(ctx: &mut SimContext, mut debt: Debt) {
+pub(crate) fn write_off(ctx: &mut SimContext, mut debt: Debt) {
     debt.accrual_turn = ctx.turn();
     ctx.world.journal.accrue(Accrual {
         week: debt.accrual_turn,

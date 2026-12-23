@@ -303,6 +303,10 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         let finish_week = crate::agents::intermediation::agency::finish_week;
         ctx.timed("finish:agency_finish_week", finish_week);
     }
+    if contracts {
+        let retained = crate::agents::intermediation::partnership::closing::pay_retained;
+        ctx.timed("finish:retained_companies", retained);
+    }
     if let Some(nodes) = ctx.services.try_get::<NodeTable>().filter(|_| contracts) {
         let mut budget = ExchangeBudget::take(&mut ctx.world);
         let mut conversion = Conversion {

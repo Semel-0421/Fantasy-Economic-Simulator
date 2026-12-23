@@ -146,4 +146,9 @@ impl CapitalDebt {
     pub(crate) fn due_since(&self) -> i32 {
         self.taken_over.unwrap_or(self.made)
     }
+
+    /// A debt of the company that existed when its successor became its partner.
+    pub(crate) fn older_than_partner(&self, company: i32) -> bool {
+        self.before_successor && self.debtor == Account::Group(company)
+    }
 }

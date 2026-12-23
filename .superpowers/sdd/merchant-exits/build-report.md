@@ -284,6 +284,28 @@ Readers of Step 4, none changed:
 - **Non-negativity (Task 2's table):** each part taken is at most what is open and is subtracted from it, a debt at 0 is removed; `passed` grows by at most `remaining()`; a new capital debt is written only above 0; A returns at most A.
 - **Load rules:** none new. The states of examples 8 and 17 are saved and loaded in their tests. The rule that a tax debt equals its recorded arrears holds because both fall by the same coins.
 
+### Task 15: Last partner, successor, retained company
+
+- **Built:** `partnership/closing.rs`: `name_successor`, `property_above_debts`, `uncovered`, `pay_retained`, `retained_company_of`, `pass_company`, `Heir`. `leaving.rs`: `hand_over` (the last member of a company that cannot close pays in coins and lots), `may_receive`, and one `Reach` for "how much is taken over" in place of the two copies. `close_with_member` and `retry_estate` ask no receiver to pay when the company has accounts; the unpaid debts pass, only the spin-off claim is written off. `estate.rs`: `inherit_claims`, `inherit_goods`, `pass_estate_claims`. `CargoTable::take_company_stock`. `finish:retained_companies` in the pipeline.
+- **Tests:** failing first was a compile failure. The plan's 13 tests, plus: stored goods join the estate, a toll passes with its dispatch, a spin-off claim does not pass, a lost claim passes in the former partner's estate, a successor that leaves others owes no older capital debt, late capital is the receiver's own. Neighbours 441/441; integration (supply, save/load, conservation, systems, merchants, requests, banks, full_run) green after the two repairs below. clippy 0.
+- **Found by the integration tests:**
+  - The typed undo of a closing did not hold the records of contracts with a toll; a passed toll changes its debtor there. `SettlementUndo` keeps them now.
+  - `systems_finance_c::every_group_joins_the_richest_open_guild_or_company_when_all_join` failed since Task 6 (it fails on Task 14's commit too): a dormant row does not join. The test now asserts that. It had not been run for Tasks 6 to 14, so other integration files outside the lists named here may hold the like; the full suite decides.
+- **Departures:**
+  - Table of broken tests: "v50 with an account: the row gets 30 as before" contradicts F16. Built is F16: the company's coins pay the spin-off claim after ranks 1 to 4, the row gets nothing, the rest is written off. Rows without an account keep today's tests and path, unchanged.
+  - `collect_arrears` still pays a retained company's tolls: the payment by rank has no rank for them.
+  - The commit moves titles; for a bankrupt heir also what lies in warehouses in the company's name, which waits as stored goods.
+  - Several older capital debts share the limit by what is owed.
+  - A capital debt of the company to its own heir ends without a payment.
+  - "Bankrupt after the week it left": a bankruptcy in the same week counts as after, since members leave at the opening.
+  - An heir that is bankrupt again in the week of the closure shares that week's batch, because batches have ascending weeks.
+  - A last member with an account whose company is retained goes to a private enterprise, never to another partnership, because the rest may still pass to it.
+  - A forced leaver joins another partnership only if C + K* is not below 0.
+  - `row_available` refuses a row of a retained company, so it founds no company either.
+- **Capital debt paid late:** if its creditor works for another company by then, the coins are its own capital there; before, they would have counted as profit to share.
+- **Non-negativity:** each passed part is at most what is open; a share of the limit is at most the debt; S and S0 of a successor are 0; a claim enters an estate only above 0.
+- **Load rules:** none new. States of examples 8, 15 (row and estate), 16, the taken-over debt, the F15 claim and the spin-off write-off are saved and loaded; a retained company closes the same after a load.
+
 ## Balancing list
 
 None yet.

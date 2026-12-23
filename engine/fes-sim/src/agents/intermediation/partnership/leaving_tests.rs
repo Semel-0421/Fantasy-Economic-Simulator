@@ -18,28 +18,28 @@ use crate::world::NodeBanks;
 use crate::SimClock;
 use std::collections::BTreeMap;
 
-fn leave(firm: &mut Firm, row: usize) -> Leaving {
+pub(in super::super) fn leave(firm: &mut Firm, row: usize) -> Leaving {
     let (company, row) = (firm.company, firm.rows[row]);
     settle_leaving(firm.ctx_mut(), company, row)
 }
 
 /// The whole exit of a forced member, without a receiver of its own.
-fn dismiss(firm: &mut Firm, row: usize) {
+pub(in super::super) fn dismiss(firm: &mut Firm, row: usize) {
     let (company, row) = (firm.company, firm.rows[row]);
     assert!(release(firm.ctx_mut(), row, company, None, true, false).unwrap());
 }
 
-fn member(firm: &Firm, row: usize) -> Account {
+pub(in super::super) fn member(firm: &Firm, row: usize) -> Account {
     Account::Merchant(firm.rows[row])
 }
 
-fn debts_of(firm: &Firm, debtor: Account) -> Vec<(DebtKind, i64)> {
+pub(in super::super) fn debts_of(firm: &Firm, debtor: Account) -> Vec<(DebtKind, i64)> {
     let debts = firm.table().intermediation.debts.iter();
     let own = debts.filter(|debt| debt.debtor == debtor);
     own.map(|debt| (debt.kind, debt.outstanding)).collect()
 }
 
-fn capital_of(firm: &Firm, debtor: Account) -> Vec<(i64, Account)> {
+pub(in super::super) fn capital_of(firm: &Firm, debtor: Account) -> Vec<(i64, Account)> {
     let debts = firm.table().partnership.capital_debts.iter();
     let own = debts.filter(|debt| debt.debtor == debtor);
     own.map(|debt| (debt.outstanding, debt.creditor)).collect()
@@ -294,13 +294,13 @@ fn a_severance_is_owed_on_the_excess_only() {
 }
 
 #[derive(Clone, Copy)]
-enum Spent {
+pub(in super::super) enum Spent {
     Deposit,
     TaxDue,
 }
 
 /// Example 17: the company has spent 80 it still owes, and the first partner has left.
-fn deficit(spent: Spent) -> Firm {
+pub(in super::super) fn deficit(spent: Spent) -> Firm {
     let mut firm = pair();
     match spent {
         Spent::Deposit => firm.deposit(80),

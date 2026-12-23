@@ -59,6 +59,7 @@ pub(crate) fn collect_arrears(
         .filter(|(_, debt)| {
             debt.outstanding > 0
                 && !owed_on_own_account(world, debt)
+                && !paid_by_rank(world, debt)
                 && match debt.kind {
                     DebtKind::Toll => true,
                     DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => {
@@ -171,15 +172,17 @@ pub(crate) fn collect_operating_arrears(
     let mark = world.probe().timer();
     let table = world.get_mut::<ContractTable>();
     let mut debts = std::mem::take(&mut table.intermediation.debts);
-    let mut order: Vec<_> = debts
-        .iter()
-        .enumerate()
-        .filter_map(|(index, debt)| {
-            let kind = operating_cost_kind(debt.kind)?;
-            (debt.accrual_turn < week && debt.outstanding > 0 && !owed_on_own_account(world, debt))
-                .then_some((debt.accrual_turn, index, kind))
-        })
-        .collect();
+    let mut order: Vec<_> =
+        debts
+            .iter()
+            .enumerate()
+            .filter_map(|(index, debt)| {
+                let kind = operating_cost_kind(debt.kind)?;
+                let due = debt.accrual_turn < week && debt.outstanding > 0;
+                (due && !owed_on_own_account(world, debt) && !paid_by_rank(world, debt))
+                    .then_some((debt.accrual_turn, index, kind))
+            })
+            .collect();
     order.sort_by_key(|&(accrued, _, _)| accrued);
     world.probe().stop("operating_arrears/order", mark);
     world
@@ -258,6 +261,32 @@ pub(crate) fn restore_linked_tolls(
                 .push(CarriageTollArrear { dispatch, debt });
         }
     }
+}
+
+/// A debt with the contract and dispatch of its toll, if it is one.
+pub(crate) type LinkedDebt = (Debt, Option<(i32, i32)>);
+
+/// Records detached debts under a new debtor.
+pub(crate) fn attach_debts(table: &mut ContractTable, detached: Vec<LinkedDebt>, debtor: Account) {
+    let (mut tolls, mut links) = (vec![], vec![]);
+    for (debt, link) in detached {
+        let debt = Debt { debtor, ..debt };
+        match link {
+            Some(link) => {
+                tolls.push(debt);
+                links.push(link);
+            }
+            None => table.intermediation.debts.push(debt),
+        }
+    }
+    restore_linked_tolls(table, tolls, links);
+}
+
+/// A retained company pays by rank in `pay_retained`; only tolls have no rank there.
+fn paid_by_rank(world: &WorldState, debt: &Debt) -> bool {
+    let estates = &world.get::<ContractTable>().intermediation.company_estates;
+    debt.kind != DebtKind::Toll
+        && matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
 }
 
 #[cfg(test)]

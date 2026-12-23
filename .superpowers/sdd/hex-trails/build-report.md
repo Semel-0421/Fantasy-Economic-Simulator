@@ -116,3 +116,24 @@ None blocks the build. Each has a call that is used until the lead says otherwis
 3. Aggregate and flow trade checks no trade licence between nations at all today, by road or by trail. Not changed here; it means the freedom of a trail matters only for detailed groups and the player.
 4. `share_capacity` in `M/flow_job.rs` divides the capacity of a node over its open ways out. More ways out give less to each. That is the present rule; it can lower flow on the old roads where trails do not pay. Not changed.
 
+## Task 0: tile tool and tile files
+
+Built: `Tools/map-tiles/export_tiles.mjs`, its README, `data/free/map_tiles.csv`, `data/fullscale/map_tiles.csv`. The tool was run against a copy of `web/` outside the repository, so `web/` is unchanged.
+
+Two runs for each map are byte-equal (`cmp`).
+
+| | free | fullscale |
+|---|---|---|
+| grid | 40 x 24 = 960 | 107 x 76 = 8132 |
+| land tiles | 63 | 2625 |
+| plains / pasture / forest | 5 / 5 / 18 | 211 / 450 / 817 |
+| hills / mountain / coast | 10 / 10 / 15 | 445 / 429 / 273 |
+| water | 897 | 5507 |
+| tiles with a river | 0 | 92 |
+| nodes with a tile (cities and villages) | 36 of 36 (28 of 28) | 1580 of 1580 (1500 of 1500) |
+| nodes on water | 0 | 0 |
+| village to its city, tiles: least / median / most | 1 / 2 / 5 | 1 / 2 / 8 |
+| village to its nearest other place | 1 / 1 / 1 | 1 / 1 / 3 |
+
+Departure: the tool does not read `map_routes.csv`. Routes only paint the road flag (`paintRoads` in `hex_layout.ts`), which the file does not hold.
+

@@ -137,3 +137,12 @@ Two runs for each map are byte-equal (`cmp`).
 
 Departure: the tool does not read `map_routes.csv`. Routes only paint the road flag (`paintRoads` in `hex_layout.ts`), which the file does not hold.
 
+## Task 1: loading and checking the tile file
+
+Built: `fes-data/src/tiles.rs` (`TileMap`, `TileTerrain`), `MapDef.tiles`, the file in the data hash. `TileMap::axial` was added beside `index` (the view and the loader need it).
+Refusals also cover a river mark other than `1` and a wrong tile count, checked before anything is allocated.
+
+- Red: `cargo nextest run -p fes-data --all-features --test tiles` did not compile (no `tiles`).
+- Green: `cargo nextest run -p fes-data --all-features`: `91 tests run: 91 passed, 7 skipped` (the 7 are the C# parity tests already outside the default profile).
+- `cargo fmt --all --check` and `cargo clippy -p fes-data --all-targets --all-features -- -D warnings` clean.
+

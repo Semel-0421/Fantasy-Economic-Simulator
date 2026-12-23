@@ -1,4 +1,5 @@
 //! World layout from `map_nodes.csv` and `map_routes.csv`, matching C# `MapDef` and `CsvMapSource`.
+use crate::tiles::{TileMap, MAP_TILES_FILE};
 use crate::{CsvTable, DataError, DataSource};
 use fes_core::det::det_hash::{combine, of};
 use fes_core::{RouteTerrain, WorldLevel};
@@ -45,10 +46,11 @@ pub struct RouteDef {
 pub struct MapDef {
     pub nodes: Vec<MapNodeDef>,
     pub routes: Vec<RouteDef>,
+    pub tiles: Option<TileMap>,
 }
 
 impl MapDef {
-    /// Loads the nodes file (required) and the routes file (optional).
+    /// Loads the nodes file (required) and the routes and tiles files (optional).
     pub fn load(source: &dyn DataSource) -> Result<MapDef, DataError> {
         let mut map = MapDef::default();
         let nodes = CsvTable::parse(NODES_FILE, &source.read_text(NODES_FILE)?)?;
@@ -61,10 +63,14 @@ impl MapDef {
                 map.routes.push(read_route(&routes, r)?);
             }
         }
+        if source.exists(MAP_TILES_FILE) {
+            let text = source.read_text(MAP_TILES_FILE)?;
+            map.tiles = Some(TileMap::parse(&text, &map.nodes)?);
+        }
         Ok(map)
     }
 
-    /// Structural hash (keys, levels, parents, routes) so saves can detect a changed map.
+    /// Structural hash (keys, levels, parents, routes, tiles) so saves can detect a changed map.
     pub fn compute_hash(&self) -> u64 {
         let mut h = u64::from(of("map"));
         for n in &self.nodes {
@@ -72,6 +78,9 @@ impl MapDef {
         }
         for r in &self.routes {
             h = hash_route(h, r);
+        }
+        if let Some(tiles) = &self.tiles {
+            h = tiles.hash_into(h);
         }
         h
     }

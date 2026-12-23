@@ -1,0 +1,211 @@
+//! The tile map of a data set: `map_tiles.csv` (hex trails, spec 5.1).
+use fes_core::testing::{free_data_dir, fullscale_data_dir};
+use fes_data::map::{NODES_FILE, ROUTES_FILE};
+use fes_data::tiles::{TileTerrain, MAP_TILES_FILE};
+use fes_data::{DataError, FileDataSource, InMemoryDataSource, MapDef};
+
+const NODES: &str = "key,level,parent\nw,Continent,\nc,City,w\nv,Village,c\n";
+const FIRST: &str = "# cols=3 rows=2 wrap=1 seed=t";
+const ROWS: [&str; 6] = [
+    "0,0,plains,,c",
+    "1,0,forest,1,",
+    "2,0,water,,",
+    "0,1,hills,,v",
+    "1,1,mountain,,",
+    "2,1,coast,,",
+];
+
+fn file(first: &str, rows: &[&str]) -> String {
+    format!("{first}\nq,r,terrain,river,node\n{}\n", rows.join("\n"))
+}
+
+fn load(tiles: Option<&str>) -> Result<MapDef, DataError> {
+    let mut source = InMemoryDataSource::new();
+    source.add(NODES_FILE, NODES);
+    source.add(ROUTES_FILE, "from,to,travel_turns,cost_per_unit\nc,v,1,1\n");
+    if let Some(text) = tiles {
+        source.add(MAP_TILES_FILE, text);
+    }
+    MapDef::load(&source)
+}
+
+/// The good rows with one replaced.
+fn with_row(at: usize, row: &str) -> String {
+    let mut rows = ROWS;
+    rows[at] = row;
+    file(FIRST, &rows)
+}
+
+#[track_caller]
+fn assert_refused(text: &str, parts: &[&str]) {
+    match load(Some(text)) {
+        Err(DataError::Format(message)) => {
+            for part in parts.iter().chain(&[MAP_TILES_FILE]) {
+                assert!(message.contains(part), "'{message}' lacks '{part}'");
+            }
+        }
+        other => panic!("expected a format error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_good_file_loads() {
+    let tiles = load(Some(&file(FIRST, &ROWS))).unwrap().tiles.unwrap();
+    assert_eq!((tiles.cols, tiles.rows, tiles.wrap), (3, 2, true));
+    use TileTerrain::*;
+    assert_eq!(
+        tiles.terrain,
+        [Plains, Forest, Water, Hills, Mountain, Coast]
+    );
+    assert_eq!(tiles.river, [false, true, false, false, false, false]);
+    let keys: Vec<_> = tiles.node_key.iter().map(Option::as_deref).collect();
+    assert_eq!(keys, [Some("c"), None, None, Some("v"), None, None]);
+}
+
+#[test]
+fn rows_may_stand_in_any_order() {
+    let mut rows = ROWS;
+    rows.reverse();
+    assert_eq!(
+        load(Some(&file(FIRST, &rows))).unwrap(),
+        load(Some(&file(FIRST, &ROWS))).unwrap()
+    );
+}
+
+#[test]
+fn no_file_means_no_tiles() {
+    assert_eq!(load(None).unwrap().tiles, None);
+}
+
+#[test]
+fn an_unknown_terrain_is_refused() {
+    assert_refused(&with_row(1, "1,0,swamp,,"), &["row 2", "swamp"]);
+}
+
+#[test]
+fn an_unknown_node_is_refused() {
+    assert_refused(&with_row(1, "1,0,plains,,ghost"), &["row 2", "ghost"]);
+}
+
+#[test]
+fn a_node_on_two_tiles_is_refused() {
+    assert_refused(&with_row(1, "1,0,plains,,c"), &["row 2", "'c'"]);
+}
+
+#[test]
+fn a_place_without_a_tile_is_refused() {
+    assert_refused(&with_row(3, "0,1,hills,,"), &["'v'"]);
+}
+
+#[test]
+fn a_node_on_water_is_refused() {
+    assert_refused(&with_row(3, "0,1,water,,v"), &["row 4", "'v'", "water"]);
+}
+
+#[test]
+fn a_tile_outside_the_grid_is_refused() {
+    for row in [
+        "3,0,plains,,",
+        "-1,0,plains,,",
+        "0,2,plains,,",
+        "0,-1,plains,,",
+    ] {
+        assert_refused(&with_row(1, row), &["row 2", "outside"]);
+    }
+}
+
+#[test]
+fn a_repeated_coordinate_is_refused() {
+    assert_refused(&with_row(1, "0,0,plains,,"), &["row 2", "twice"]);
+}
+
+#[test]
+fn a_bad_river_mark_is_refused() {
+    assert_refused(&with_row(1, "1,0,plains,2,"), &["row 2", "river"]);
+}
+
+#[test]
+fn a_missing_or_bad_first_line_is_refused() {
+    let good = file(FIRST, &ROWS);
+    let headless = good.split_once('\n').unwrap().1;
+    assert_refused(headless, &["first line"]);
+    for first in [
+        "# cols=3 rows=2",
+        "# cols=x rows=2 wrap=1",
+        "# cols=3 rows=0 wrap=1",
+        "# cols=-3 rows=-2 wrap=1",
+        "# cols=3 rows=2 wrap=2",
+        "# cols=2147483647 rows=2147483647 wrap=1",
+    ] {
+        assert_refused(&file(first, &ROWS), &[]);
+    }
+}
+
+#[test]
+fn missing_tiles_are_refused() {
+    assert_refused(&file(FIRST, &ROWS[..5]), &["5", "6"]);
+}
+
+#[test]
+fn the_tile_file_is_part_of_the_data_hash() {
+    let hash = |text: Option<&str>| load(text).unwrap().compute_hash();
+    let good = hash(Some(&file(FIRST, &ROWS)));
+    assert_ne!(good, hash(Some(&with_row(4, "1,1,hills,,"))));
+    assert_ne!(good, hash(Some(&with_row(4, "1,1,mountain,1,"))));
+    let bare = MapDef {
+        tiles: None,
+        ..load(Some(&file(FIRST, &ROWS))).unwrap()
+    };
+    assert_ne!(good, bare.compute_hash());
+    assert_eq!(bare.compute_hash(), hash(None));
+}
+
+#[test]
+fn neighbours_wrap_east_west() {
+    // Column 0 of row 1 is q = 0; column 3 of row 2 is q = 2.
+    let mut rows = Vec::new();
+    for r in 0..3 {
+        for col in 0..4 {
+            let node = match (col, r) {
+                (0, 0) => "c",
+                (1, 0) => "v",
+                _ => "",
+            };
+            rows.push(format!("{},{r},plains,,{node}", col - r / 2));
+        }
+    }
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    let near = |wrap: i32, q: i32, r: i32| {
+        let text = file(&format!("# cols=4 rows=3 wrap={wrap}"), &rows);
+        let tiles = load(Some(&text)).unwrap().tiles.unwrap();
+        let mut found: Vec<usize> = tiles.neighbours(tiles.index(q, r).unwrap()).collect();
+        found.sort_unstable();
+        found
+    };
+    assert_eq!(near(1, 0, 0), [1, 3, 4, 7]);
+    assert_eq!(near(0, 0, 0), [1, 4]);
+    assert_eq!(near(1, 0, 1), [0, 1, 5, 7, 8, 9]);
+    assert_eq!(near(1, 2, 2), [6, 7, 8, 10]);
+}
+
+#[test]
+fn a_tile_and_its_axial_place_agree() {
+    let tiles = load(Some(&file(FIRST, &ROWS))).unwrap().tiles.unwrap();
+    for tile in 0..tiles.terrain.len() {
+        let (q, r) = tiles.axial(tile);
+        assert_eq!(tiles.index(q, r), Some(tile));
+        assert_eq!(tiles.index(q + tiles.cols, r), Some(tile));
+    }
+    assert_eq!(tiles.index(0, 2), None);
+}
+
+#[test]
+fn shipped_tile_files_load() {
+    for (dir, size) in [(free_data_dir(), 40 * 24), (fullscale_data_dir(), 107 * 76)] {
+        let map = MapDef::load(&FileDataSource::new(dir)).unwrap();
+        let tiles = map.tiles.expect("a tile file");
+        assert_eq!(tiles.terrain.len(), size);
+        let placed = tiles.node_key.iter().flatten().count();
+        assert_eq!(placed, map.nodes.len());
+    }
+}

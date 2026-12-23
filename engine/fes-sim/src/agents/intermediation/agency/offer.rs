@@ -23,6 +23,7 @@ use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::markets::{lot_owner_currency, LotFill};
 use crate::economy::settlement::{charges_seller, market_operator};
 use crate::economy::{CurrencyState, MarketStore};
+use crate::seasons::spoilage::survival_permille;
 use crate::stats::Account;
 use crate::world::{node_currency, NodeTable, RoadDistances};
 use crate::{SimContext, SimError};
@@ -677,8 +678,7 @@ struct MarketTerms {
     currency: i32,
     list_price: i64,
     price: i64,
-    decay_permille: i32,
-    decay_cover: i32,
+    spoil_permille: i32,
 }
 
 impl MarketTerms {
@@ -689,16 +689,14 @@ impl MarketTerms {
         let price = match retail.price {
             RetailPrice::Anchor(price) | RetailPrice::Observed(price) => price.max(0),
         };
-        let config = &ctx.services.database.config;
+        let goods = &ctx.services.database.goods;
         Some(Self {
             retail,
             node,
             currency: node_currency(ctx.services.get(), node),
             list_price: i64::from(markets.price[cell]),
             price,
-            decay_permille: config.market_decay_permille
-                * i32::from(markets.good_raw[good as usize] == 1),
-            decay_cover: config.market_decay_cover_weeks,
+            spoil_permille: goods[good as usize].traits.spoil_permille,
         })
     }
 
@@ -715,7 +713,6 @@ impl MarketTerms {
         let next = i128::from(self.retail.next_clearance);
         let mut clearing = ((start - next).max(0) + period - 1) / period;
         let queued = i128::from(self.retail.queue.ahead) * SCALE;
-        let cover = (rate / period).max(SCALE) * i128::from(self.decay_cover);
         // Existing shelf stock clears before new intake, including while the
         // load is still on the road.
         clearing = clearing.max(queued / rate);
@@ -724,15 +721,10 @@ impl MarketTerms {
             let week = next + clearing * period;
             let ahead = (queued - clearing * rate).max(0);
             let sold = remaining.min(rate - ahead);
-            let age = week - start;
-            let decay = if ahead + remaining >= cover {
-                (i128::from(self.decay_permille) * age).min(1_000)
-            } else {
-                0
-            };
+            let kept = survival_permille(self.spoil_permille, (week - start) as i32);
             sales.inventory_weeks += remaining * (week - previous);
             sales.planned_units += sold;
-            sales.batches.push(sold * (1_000 - decay) / 1_000);
+            sales.batches.push(sold * i128::from(kept) / 1_000);
             remaining -= sold;
             clearing += 1;
             previous = week;
@@ -960,14 +952,34 @@ mod tests {
             currency: 0,
             list_price: 15,
             price: 15,
-            decay_permille: 0,
-            decay_cover: 0,
+            spoil_permille: 0,
         };
         let local = market.sales(0, 7, 15 * SCALE);
         let destination = market.sales(4, 7, 15 * SCALE);
         assert_eq!(local.batches, vec![3 * SCALE, 5 * SCALE]);
         assert_eq!(destination.batches, vec![5 * SCALE]);
         assert_eq!(destination.inventory_weeks, 35 * SCALE);
+    }
+
+    #[test]
+    fn the_seller_expects_the_loss() {
+        let market = MarketTerms {
+            retail: RetailProjection {
+                queue: RetailQueue::default(),
+                price: RetailPrice::Observed(15),
+                funded_sales: 1000,
+                next_clearance: 1,
+                period: 1,
+            },
+            node: 0,
+            currency: 0,
+            list_price: 15,
+            price: 15,
+            spoil_permille: 250,
+        };
+        let sales = market.sales(0, 2, 1000 * SCALE);
+        assert_eq!(sales.planned_units, 1000 * SCALE);
+        assert_eq!(sales.batches.iter().sum::<i128>(), 750 * SCALE);
     }
 
     #[test]

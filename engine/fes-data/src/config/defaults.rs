@@ -535,8 +535,13 @@ impl SimulationConfig {
         c.request_store_weeks = 4;
         c.request_store_cap_weeks = 8;
         c.request_start_store_weeks = 4;
-        c.market_decay_permille = 0;
-        c.market_decay_cover_weeks = 8;
+        c.households_fresh_premium_permille = 1500;
+        c.seasons_harvest_year_lead_weeks = 10;
+        c.seasons_forecast_lead_weeks = 8;
+        c.seasons_drought_permille = 880;
+        c.seasons_bumper_permille = 1130;
+        c.seasons_keep_spoil_permille = 5;
+        c.seasons_min_offer_weeks = 4;
         c.request_reach_turns = 4;
         c.request_deadline_weeks = 8;
         c.request_start_premium_permille = 100;

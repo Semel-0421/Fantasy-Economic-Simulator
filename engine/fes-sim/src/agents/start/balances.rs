@@ -1,12 +1,15 @@
 //! Opening goods and cash for a sized start, before the ledger splits the remaining coins.
+use super::crops::weeks_to_season_end;
 use super::demand::{regions, solve};
 use crate::agents::investment::output_scale;
 use crate::agents::private_banks::start_capital;
 use crate::agents::production::lines::find_nearest_market;
+use crate::agents::production::seasonal_output;
 use crate::agents::seeding::seed_column;
 use crate::agents::{FacilityTable, GroupTable, NobleState};
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
+use crate::seasons::{calendar::Calendar, crops::StandingCrops};
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{GoodId, QualityGrade};
@@ -16,6 +19,7 @@ pub(crate) fn seed(
     world: &mut WorldState,
     nodes: &NodeTable,
     banks: &NodeBanks,
+    calendar: &Calendar,
     db: &GameDatabase,
 ) -> Result<(), SimError> {
     if !db.config.world_sized_start {
@@ -44,7 +48,20 @@ pub(crate) fn seed(
                 .sum();
             let upkeep =
                 db.config.facility_upkeep[def.tier as usize] * i64::from(facilities.level[f]);
-            i64::from(db.config.start_facility_cash_weeks) * (upkeep + inputs)
+            let season = seasonal_output(db, facilities.def_index[f]).map_or(0, |good| {
+                let weeks = weeks_to_season_end(calendar, facilities.node[f], good);
+                let worth: i64 = recipe
+                    .outputs
+                    .iter()
+                    .map(|o| {
+                        let price = db.goods[o.good.0 as usize].base_price;
+                        scale.mul_int(i64::from(o.quantity)) * i64::from(price)
+                    })
+                    .sum();
+                let wages = db.config.facility_output_wage.mul_int(worth);
+                i64::from(weeks) * (upkeep + inputs + wages)
+            });
+            i64::from(db.config.start_facility_cash_weeks) * (upkeep + inputs) + season
         })
         .collect();
     seed_column(world, Account::Facility, cash);
@@ -55,10 +72,11 @@ pub(crate) fn seed(
     seed_column(world, Account::Noble, nobles);
 
     let (demand, _) = solve(db, nodes, world, db.era());
+    let due = still_due(world, nodes, db);
     let (markets, groups) = world.get2_mut::<MarketStore, GroupTable>();
     let mut wholesalers = vec![None; nodes.count()];
-    for (r, region) in regions(nodes).iter().enumerate() {
-        for base in 0..db.good_count() / QualityGrade::COUNT {
+    for ((r, region), due) in regions(nodes).iter().enumerate().zip(&due) {
+        for (base, due) in due.iter().enumerate() {
             // Equal shares over carried grades/cells; node order, then good id; first gets rounding.
             let cells: Vec<_> = region
                 .nodes
@@ -70,11 +88,44 @@ pub(crate) fn seed(
                 })
                 .filter(|&(_, c)| GoodId(markets.cell_good[c]).base_index() as usize == base)
                 .collect();
-            let total = i64::from(db.config.start_stock_weeks) * demand.supply(r, base as i32);
+            let supply = demand.supply(r, base as i32);
+            let total = (i64::from(db.config.start_stock_weeks) * supply)
+                .max(to_next_harvest(db, calendar, region.city, base as i32, supply) - due);
             distribute_opening_stock(markets, groups, &mut wholesalers, &cells, total)?;
         }
     }
     check_supply(world, nodes, banks, db)
+}
+
+/// Units the shelves must hold of a kept seasonal good until its next season starts.
+fn to_next_harvest(
+    db: &GameDatabase,
+    calendar: &Calendar,
+    city: i32,
+    base: i32,
+    weekly: i64,
+) -> i64 {
+    let good = &db.goods[GoodId::from(base, QualityGrade::Mid).0 as usize];
+    if !crate::seasons::offer::is_kept(db, good) {
+        return 0;
+    }
+    weekly * i64::from(calendar.weeks_to_next_start(city, base, 0).unwrap_or(0))
+}
+
+/// Per region and base good, what a harvest in progress has still to bring in.
+fn still_due(world: &WorldState, nodes: &NodeTable, db: &GameDatabase) -> Vec<Vec<i64>> {
+    let (facilities, crops) = (world.get::<FacilityTable>(), world.get::<StandingCrops>());
+    let bases = db.good_count() / QualityGrade::COUNT;
+    let of_region = |region: &super::demand::Region| {
+        let mut due = vec![0; bases];
+        for f in (0..facilities.count()).filter(|&f| region.nodes.contains(&facilities.node[f])) {
+            for line in crops.lines(f) {
+                due[GoodId(line.good).base_index() as usize] += line.target - line.taken;
+            }
+        }
+        due
+    };
+    regions(nodes).iter().map(of_region).collect()
 }
 
 fn distribute_opening_stock(

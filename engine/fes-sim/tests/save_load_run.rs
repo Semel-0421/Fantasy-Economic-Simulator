@@ -222,3 +222,18 @@ fn era_one_aid_policies_name_goods_with_an_aid() {
         );
     }
 }
+
+/// A save inside a grain season, its harvest partly in, runs on as the unsaved world does.
+#[test]
+fn a_save_in_mid_season_continues_the_same() {
+    let mut land = crate::common::seasons::Farmland::new("grain_farm");
+    let f = land.farms[0];
+    land.until_mid_season(f);
+    let (db, map) = crate::common::seasons::seed_data();
+    let mut loaded = Simulation::load(db, map, &land.sim.save()).expect("load");
+    for _ in 0..30 {
+        land.step(1);
+        loaded.step().unwrap();
+        assert_eq!(land.sim.world_hash(), loaded.world_hash());
+    }
+}

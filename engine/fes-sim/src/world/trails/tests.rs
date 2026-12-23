@@ -2,7 +2,7 @@
 use super::*;
 use crate::world::build_nodes;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
-use fes_core::{DetRandom, Fx, RouteTerrain};
+use fes_core::{Climate, DetRandom, Fx, Hemisphere, RouteTerrain};
 use fes_data::database::GameDatabase;
 use fes_data::map::{MapNodeDef, MOST_ROUTE_CHARGE, MOST_ROUTE_TURNS};
 use fes_data::{FileDataSource, MapDef, TileTerrain};
@@ -21,6 +21,7 @@ struct World {
 }
 
 fn node(key: &str, level: WorldLevel, parent: &str) -> MapNodeDef {
+    let is_continent = level == WorldLevel::Continent;
     MapNodeDef {
         key: key.into(),
         name: String::new(),
@@ -34,6 +35,8 @@ fn node(key: &str, level: WorldLevel, parent: &str) -> MapNodeDef {
         danger_permille: -1,
         port: false,
         population: -1,
+        climate: is_continent.then_some(Climate::Temperate),
+        hemisphere: is_continent.then_some(Hemisphere::North),
     }
 }
 

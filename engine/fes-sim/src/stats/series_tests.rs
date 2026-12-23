@@ -227,13 +227,15 @@ mod idle {
         assert_eq!(half.utilisation_permille(), Some(500));
     }
 
+    /// Of every trade without a season: a seasonal farm runs on what it grows and lists what it
+    /// brings in (`production::job::tests::crop::a_release_is_output_but_no_run`).
     #[test]
     fn made_units_are_the_units_the_production_record_holds() {
         let mut sim = crate::stats::journal_tests::fixture();
         for _ in 0..26 {
             sim.step().unwrap();
         }
-        let world = sim.world();
+        let (world, db) = (sim.world(), &sim.context().services.database);
         let quarters = &world.stats_series.idle.quarters;
         assert!(!quarters.is_empty());
         let mut made_any = false;
@@ -252,7 +254,8 @@ mod idle {
             for (&(place, industry, _, _), row) in outputs {
                 *listed.entry((place, industry)).or_insert(0) += row.quantity;
             }
-            for (key, row) in &quarter.rows {
+            let grows = |def| crate::agents::production::seasonal_output(db, def).is_some();
+            for (key, row) in quarter.rows.iter().filter(|(key, _)| !grows(key.1)) {
                 assert_eq!(
                     row.made_units,
                     listed.get(key).copied().unwrap_or(0),

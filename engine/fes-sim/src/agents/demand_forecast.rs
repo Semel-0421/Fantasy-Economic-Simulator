@@ -12,11 +12,13 @@ use super::requests::post::fillable_units;
 use crate::context::{Services, SimContext};
 use crate::economy::markets::ShelfView;
 use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
+use crate::economy::pricing::fresh::FreshGroups;
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::schedule::TierSchedule;
+use crate::seasons::offer::{free_stock, shelf_weeks};
 use crate::stats::Account;
 use crate::world::{NodeTable, RoadDistances, WorldState};
 use fes_core::{Fx, IndustryTier};
@@ -131,6 +133,7 @@ impl System for DemandForecastSystem {
             cell_good: &markets.cell_good,
             stock: &state.stock_at_start,
             forecast: &state.forecast,
+            kept: shelf_weeks(&ctx.services, markets, turn),
         };
         self.measure_needs(&run);
         for pass in 0..CHAIN_PASSES {
@@ -211,6 +214,8 @@ struct Run<'a> {
     cell_good: &'a [i32],
     stock: &'a [i64],
     forecast: &'a [i64],
+    /// Per cell: weeks a kept seasonal stock must last.
+    kept: Vec<Option<i32>>,
 }
 
 impl Run<'_> {
@@ -283,9 +288,11 @@ impl DemandForecastSystem {
         }
         let state = world.get_mut::<DemandForecast>();
         for (c, &stock) in self.need.iter().enumerate() {
-            let left = (state.stock_at_start[c] + state.produced[c] - stock).max(0);
+            let supplied = state.stock_at_start[c] + state.produced[c] - state.spoiled[c];
+            let left = (supplied - stock).max(0);
             state.stock_at_start[c] = stock;
             state.produced[c] = 0;
+            state.spoiled[c] = 0;
             state.forecast[c] = (state.forecast[c] + left) / 2;
         }
         let orders = world.get::<OrderTable>();
@@ -487,7 +494,8 @@ impl DemandForecastSystem {
 
     fn tally(&mut self, run: &Run, c: usize, wanted: i64, sign: i64) {
         let k = self.cell_purse[c] * run.good_count + run.good_of(c);
-        let stock = run.stock[c];
+        let weekly = wanted / i64::from(QUARTER_WEEKS);
+        let stock = free_stock(run.stock[c], weekly, run.kept[c]);
         let need = (wanted - stock).max(0);
         self.need[c] = need;
         self.surplus[k] += sign * (stock - wanted).max(0);
@@ -645,15 +653,20 @@ fn weekly_order(
         config.luxury_wealth_per_year.raw(),
         config.luxury_wealth_cap.raw(),
     );
-    let wish = weekly(
-        &DemandParams::from_config(config),
-        base,
-        price,
-        anchor,
-        luxury_share(config, &services.database.goods[good]).raw(),
-        population.necessity_weight(node, level, config).raw(),
-        (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
-    );
+    let params = DemandParams::from_config(config);
+    let grouped = world.get::<FreshGroups>().wish(cell, &params, None, price);
+    let own = || {
+        weekly(
+            &params,
+            base,
+            price,
+            anchor,
+            luxury_share(config, &services.database.goods[good]).raw(),
+            population.necessity_weight(node, level, config).raw(),
+            (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
+        )
+    };
+    let wish = grouped.unwrap_or_else(own);
     let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
     let owned = i64::from(shelf.owned_by(cell, buyer))
         .min(wish.units - home)

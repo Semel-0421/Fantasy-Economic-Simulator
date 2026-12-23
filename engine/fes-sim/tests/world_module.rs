@@ -1,6 +1,6 @@
 use fes_core::testing::free_data_dir;
 use fes_core::testing::{fixture_json, fixtures_dir};
-use fes_core::{Fx, RouteTerrain, WorldLevel};
+use fes_core::{Climate, Fx, Hemisphere, RouteTerrain, WorldLevel};
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::map::{MapNodeDef, RouteDef, MOST_ROUTE_CHARGE, MOST_ROUTE_TURNS};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef, SimulationConfig};
@@ -194,6 +194,8 @@ fn map_of(nodes: &[(&str, WorldLevel, &str)]) -> MapDef {
             danger_permille: -1,
             port: false,
             population: -1,
+            climate: (*level == WorldLevel::Continent).then_some(Climate::Temperate),
+            hemisphere: (*level == WorldLevel::Continent).then_some(Hemisphere::North),
         });
     }
     map

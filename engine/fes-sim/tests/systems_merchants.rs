@@ -149,12 +149,18 @@ fn small_groups_stay_on_their_continent_and_carry_licensed_goods_only_with_licen
     let mut sim = build_sample(&[]);
     let db = std::sync::Arc::clone(&sim.context().services.database);
     let mut trips = 0;
+    // A facility's own cargo goes where the facility sells it, whoever carries it.
+    let mut hired = std::collections::BTreeSet::new();
     for _ in 0..40 {
         step(&mut sim);
         let nodes = sim.context().services.get::<NodeTable>();
         let t = agents(&sim);
+        let shipments = &sim.world().get::<ContractTable>().intermediation.shipments;
+        let direct = shipments.values().filter(|s| s.facility_title.is_some());
+        hired.extend(direct.map(|s| s.carrying_row as usize));
         for a in 0..t.count() {
-            let small = i32::from(t.scale[a]) > db.config.merchant_cross_level;
+            let crosses = i32::from(t.scale[a]) <= db.config.merchant_cross_level;
+            let small = !crosses && !hired.contains(&a);
             let home = nodes.continent[t.home[a] as usize];
             if small {
                 assert_eq!(home, nodes.continent[t.node[a] as usize]);

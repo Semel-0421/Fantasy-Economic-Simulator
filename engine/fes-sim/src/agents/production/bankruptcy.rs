@@ -49,6 +49,23 @@ pub struct NpcLoanDefaulted {
     pub turn: i32,
 }
 
+/// Every facility `Upkeep` listed and the turn, a row restarted the same turn too: `go_bankrupt`
+/// resets its counter and does not always publish the event.
+#[cfg(feature = "testing")]
+#[derive(Default)]
+pub struct Listed(pub Vec<(usize, i32)>);
+
+#[cfg(feature = "testing")]
+impl Listed {
+    pub(super) fn record(services: &mut crate::Services, rows: &[usize], turn: i32) {
+        if services.try_get::<Self>().is_none() {
+            services.add(Self::default()).expect("added once");
+        }
+        let listed = services.get_mut::<Self>();
+        listed.0.extend(rows.iter().map(|&f| (f, turn)));
+    }
+}
+
 fn start_cash(ctx: &SimContext, f: usize) -> i64 {
     let db = &ctx.services.database;
     let def = ctx.world.get::<FacilityTable>().def_index[f];

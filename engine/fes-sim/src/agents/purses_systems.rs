@@ -287,7 +287,7 @@ fn consign_if_grown(ctx: &mut SimContext, node: usize, cell: usize) {
     let owner = Account::Households(ctx.world.household_account_node(node as i32));
     let markets = ctx.world.get_mut::<MarketStore>();
     let cap = weeks * i64::from(markets.weekly_demand[cell]);
-    let old = i64::from(markets.owned_by(cell, owner)) + i64::from(markets.held_by(cell, owner));
+    let old = markets.titled_to(cell, owner);
     let room = (cap - old).clamp(0, i64::from(markets.consign_room(cell)));
     let put = i64::from(grown).min(room);
     let good = markets.cell_good[cell];

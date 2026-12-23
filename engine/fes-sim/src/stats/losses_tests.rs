@@ -145,10 +145,11 @@ fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
     let mut sim = crate::stats::journal_tests::fixture();
     let ctx = sim.context_mut();
     let db = (*ctx.services.database).clone();
-    let cfg = &mut Arc::make_mut(&mut ctx.services.database).config;
-    cfg.market_decay_permille = 1000;
-    cfg.market_decay_cover_weeks = 0;
-    cfg.request_store_weeks = 1;
+    let live = Arc::make_mut(&mut ctx.services.database);
+    for good in &mut live.goods {
+        good.traits.spoil_permille = 1000 * i32::from(good.stage == fes_data::defs::GoodStage::Raw);
+    }
+    live.config.request_store_weeks = 1;
     let nodes = ctx.services.get::<NodeTable>();
     let m = ctx.world.get::<MarketStore>();
     let (node, cell) = (0..m.market_count())

@@ -57,10 +57,7 @@ fn check_retail_payment(seller: fes_sim::stats::Account, listed: i32, coins: i64
     };
     use fes_sim::{world::NodeTable, System};
 
-    let mut sim = common::build_sample(&[
-        "households.luxury_tax_permille,0",
-        "market.decay_permille,0",
-    ]);
+    let mut sim = common::build_unspoiled(&["households.luxury_tax_permille,0"]);
     let ctx = sim.context_mut();
     let (currency, node, cell) = retail_market(ctx, seller);
     let balance = |world: &fes_sim::world::WorldState| match seller {

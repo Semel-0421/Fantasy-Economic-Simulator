@@ -1,8 +1,8 @@
 //! World layout from `map_nodes.csv` and `map_routes.csv`, matching C# `MapDef` and `CsvMapSource`.
 use crate::tiles::{TileMap, MAP_TILES_FILE};
-use crate::{CsvTable, DataError, DataSource};
+use crate::{CsvEnum, CsvTable, DataError, DataSource};
 use fes_core::det::det_hash::{combine, of};
-use fes_core::{RouteTerrain, WorldLevel};
+use fes_core::{Climate, Hemisphere, RouteTerrain, WorldLevel};
 
 pub const NODES_FILE: &str = "map_nodes.csv";
 pub const ROUTES_FILE: &str = "map_routes.csv";
@@ -34,6 +34,9 @@ pub struct MapNodeDef {
     pub port: bool,
     /// Starting population; -1 = the config default for the node's level.
     pub population: i32,
+    /// `None` takes the parent's; a continent needs its own and no row below a region has one.
+    pub climate: Option<Climate>,
+    pub hemisphere: Option<Hemisphere>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +92,9 @@ impl MapDef {
         let mut map = MapDef::default();
         let nodes = CsvTable::parse(NODES_FILE, &source.read_text(NODES_FILE)?)?;
         for r in 0..nodes.row_count() {
-            map.nodes.push(read_node(&nodes, r)?);
+            let node = read_node(&nodes, r)?;
+            check_climate(&node)?;
+            map.nodes.push(node);
         }
         if source.exists(ROUTES_FILE) {
             let routes = CsvTable::parse(ROUTES_FILE, &source.read_text(ROUTES_FILE)?)?;
@@ -155,6 +160,12 @@ fn hash_node(mut h: u64, n: &MapNodeDef) -> u64 {
     if n.population >= 0 {
         h = combine(h, combine(u64::from(of("population")), n.population as u64));
     }
+    if let Some(climate) = n.climate {
+        h = combine(h, combine(u64::from(of("climate")), climate as u64));
+    }
+    if let Some(hemisphere) = n.hemisphere {
+        h = combine(h, combine(u64::from(of("hemisphere")), hemisphere as u64));
+    }
     h
 }
 
@@ -183,7 +194,36 @@ fn read_node(t: &CsvTable, r: usize) -> Result<MapNodeDef, DataError> {
         danger_permille: t.get_int_or(r, "danger_permille", -1)?,
         port: t.get_int_or(r, "port", 0)? != 0,
         population: t.get_int_or(r, "population", -1)?,
+        climate: own_enum(t, r, "climate")?,
+        hemisphere: own_enum(t, r, "hemisphere")?,
     })
+}
+
+/// A blank cell or a missing column is `None`.
+fn own_enum<T: CsvEnum>(t: &CsvTable, r: usize, column: &str) -> Result<Option<T>, DataError> {
+    if t.get_string_or(r, column, "")?.is_empty() {
+        return Ok(None);
+    }
+    t.get_enum(r, column).map(Some)
+}
+
+/// Every node of a region shares one harvest calendar, so no row below it sets its own.
+fn check_climate(n: &MapNodeDef) -> Result<(), DataError> {
+    let what = if n.level == WorldLevel::Continent {
+        if n.climate.is_some() && n.hemisphere.is_some() {
+            return Ok(());
+        }
+        "a continent needs a climate and a hemisphere"
+    } else {
+        if n.level <= WorldLevel::Region || n.climate.is_none() && n.hemisphere.is_none() {
+            return Ok(());
+        }
+        "only a continent, nation or region sets a climate or a hemisphere"
+    };
+    Err(DataError::Format(format!(
+        "{NODES_FILE}: node '{}': {what}.",
+        n.key
+    )))
 }
 
 fn read_route(t: &CsvTable, r: usize) -> Result<RouteDef, DataError> {

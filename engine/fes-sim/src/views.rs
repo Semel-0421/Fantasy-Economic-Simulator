@@ -12,6 +12,7 @@ mod known_quotes;
 mod private_banks;
 mod publications;
 mod receipt;
+mod seasons;
 mod settlement;
 mod statistics;
 mod stock_market;
@@ -19,6 +20,7 @@ pub(crate) use stock_market::is_listed;
 mod trade_board;
 mod trails;
 mod trip_quote;
+pub use crate::seasons::forecast::{ForecastRow, YieldBand};
 pub use known_quotes::{known_quotes, KnownMarket};
 pub(crate) use private_banks::{bank_figures, guaranteed_face};
 pub use private_banks::{private_banks, BankHere, BankView, PlayerAtBank, PrivateBanksView};
@@ -27,6 +29,7 @@ pub use publications::{
     PrintedArticle,
 };
 pub use receipt::{receipt, ReceiptView};
+pub use seasons::{calendar_view, crop_view, forecast_view, CropRow, SeasonRow};
 pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};
 pub use statistics::{macro_release, MacroLineView, MacroView};
 pub use stock_market::{

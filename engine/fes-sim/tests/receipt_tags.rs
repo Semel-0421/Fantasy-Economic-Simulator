@@ -10,6 +10,7 @@ use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::receipts::{ReceiptBook, Side};
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
 use fes_sim::commands::travel::Travel;
+use fes_sim::economy::pricing::fresh::FreshGroups;
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
@@ -197,14 +198,15 @@ fn queued_sell_skips_this_turns_purchase() {
     assert_eq!(m.in_cart(), 3);
 }
 
-/// Restores demand for the good at the player's market: a funded dealer and no shelf stock
-/// but the player's own.
+/// Restores demand for the good at the player's market: a funded dealer, no shelf stock but the
+/// player's own and no food shares, which last week settled at the old demand.
 fn refresh_demand(m: &mut Market) {
     let ctx = m.sim.context_mut();
     let groups = ctx.world.get_mut::<GroupTable>();
     let dealer = groups.add_wholesaler(m.node) as usize;
     groups.cash[dealer] = 10_000;
     ctx.world.get_mut::<HouseholdCash>().cash.fill(500);
+    *ctx.world.get_mut::<FreshGroups>() = FreshGroups::default();
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(m.node as usize, m.good).unwrap();
     markets.price[cell] = 10;

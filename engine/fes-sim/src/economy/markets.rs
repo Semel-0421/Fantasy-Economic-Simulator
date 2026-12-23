@@ -6,6 +6,7 @@ use crate::agents::groups::KIND_WHOLESALER;
 use crate::agents::intermediation::expected_profit::{marginal_bid, WholesaleMargin};
 use crate::agents::intermediation::tax::{quarterly_taxpayer, NationalTaxRate, TaxAmount};
 use crate::agents::{ContractTable, GroupTable};
+use crate::seasons::spoilage::survival_permille;
 use crate::stats::Account;
 use crate::world::{Component, EditUndo, NodeBanks, NodeTable, PartialUndo, RollbackRegion};
 use crate::SimContext;
@@ -139,8 +140,7 @@ struct WholesaleProjection<'a> {
     turn: i32,
     storage_permille: i32,
     commission_permille: i32,
-    decay_permille: i32,
-    decay_cover: i64,
+    spoil_permille: i32,
     luxury_rate_raw: i64,
     initial_rate: i32,
     rates: &'a [NationalTaxRate],
@@ -372,8 +372,7 @@ impl<'a> WholesaleProjection<'a> {
                 markets.storage_permille_per_week
             },
             commission_permille: shelf.commission_permille,
-            decay_permille: config.market_decay_permille * i32::from(markets.good_raw[good] == 1),
-            decay_cover: i64::from(config.market_decay_cover_weeks),
+            spoil_permille: ctx.services.database.goods[good].traits.spoil_permille,
             luxury_rate_raw: config.luxury_tax.raw(),
             initial_rate: shelf.initial_rate,
             rates: shelf.rates,
@@ -416,18 +415,13 @@ impl<'a> WholesaleProjection<'a> {
         let in_line = self.queue.ahead + offered;
         let weeks =
             i64::from(self.next_clearance) + (in_line / self.funded_sales) * i64::from(self.period);
-        let cover = (self.funded_sales / i64::from(self.period)).max(1) * self.decay_cover;
-        let decay = if in_line >= cover {
-            (i64::from(self.decay_permille) * weeks).min(1_000)
-        } else {
-            0
-        };
+        let waited = weeks.min(i64::from(i32::MAX)) as i32;
         let retail = match self.retail {
             RetailPrice::Anchor(price) | RetailPrice::Observed(price) => price,
         }
         .clamp(0, i64::from(i32::MAX));
         let gross = i128::from(retail) * i128::from(Fx::ONE_RAW);
-        let revenue = gross * i128::from(1_000 - decay) / 1_000;
+        let revenue = gross * i128::from(survival_permille(self.spoil_permille, waited)) / 1_000;
         let luxury = revenue * i128::from(self.luxury_rate_raw) * i128::from(self.queue.taxed)
             / (i128::from(Fx::ONE_RAW) * i128::from(self.queue.units));
         let commission = revenue * i128::from(self.commission_permille) / 1_000;
@@ -452,23 +446,22 @@ impl<'a> WholesaleProjection<'a> {
                 rate_permille,
             },
             retail,
-            weeks.min(i64::from(i32::MAX)) as i32,
+            waited,
             &[],
         );
         if price <= 0 {
             return WholesaleFill::default();
         }
-        if self.storage_permille == 0 && self.decay_permille == 0 && self.rates.is_empty() {
+        if self.storage_permille == 0 && self.spoil_permille == 0 && self.rates.is_empty() {
             return WholesaleFill {
                 units: self.queue.units,
                 price,
             };
         }
-        let mut band = self.funded_sales - in_line % self.funded_sales;
-        if self.decay_permille > 0 && in_line < cover {
-            band = band.min(cover - in_line);
+        WholesaleFill {
+            units: self.funded_sales - in_line % self.funded_sales,
+            price,
         }
-        WholesaleFill { units: band, price }
     }
 }
 
@@ -557,8 +550,7 @@ mod wholesale_tests {
             turn: 0,
             storage_permille: 0,
             commission_permille: 0,
-            decay_permille: 0,
-            decay_cover: 0,
+            spoil_permille: 0,
             luxury_rate_raw: 0,
             initial_rate: 0,
             rates: &[],
@@ -689,15 +681,15 @@ mod wholesale_tests {
     }
 
     #[test]
-    fn spoilage_reduces_retail_revenue_for_the_unit_above_cover() {
+    fn the_dealer_expects_the_compound_loss() {
         let mut projection = queued_sale();
-        projection.decay_permille = 200;
-        projection.decay_cover = 1;
+        projection.retail = RetailPrice::Anchor(1000);
+        projection.spoil_permille = 250;
         let mut sale = projection.schedule(0);
-        let first = sale.quote(2, 100);
-        assert_eq!((first.units, first.price), (1, 9));
+        let first = sale.quote(2, 1000);
+        assert_eq!((first.units, first.price), (1, 749));
         sale.record_fill(first.units);
-        assert_eq!(sale.quote(1, 100).price, 5);
+        assert_eq!(sale.quote(1, 1000).price, 561);
     }
 }
 

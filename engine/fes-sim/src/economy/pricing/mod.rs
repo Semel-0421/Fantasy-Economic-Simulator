@@ -3,10 +3,10 @@
 //! level is due reprices, consuming the supply and demand accumulated since its previous update.
 //! The C# Burst jobs run here as plain loops over markets in index order.
 pub mod consumption;
-pub mod decay;
 pub mod demand;
 mod exchange_setup;
 mod foreign;
+pub mod fresh;
 pub mod reprice;
 mod titles;
 mod wish_survey;
@@ -19,6 +19,8 @@ use super::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketSto
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::seasons::offer::KeptShelf;
+use crate::seasons::sold_out::WeekDemand;
 use crate::stats::inventory::owner_group;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey, LossClass, Spoilage};
 use crate::stats::production_accounts::{Observation, ProductionClass, ProductionPeriod};
@@ -116,9 +118,14 @@ impl System for PricingSystem {
         );
         ctx.world.probe().stop("pricing/grow_at_home", mark);
         ctx.world.production_evidence.current = production;
-        let mut reservations = run(ctx, &mut markets, &mut cash, &mut wanted, &mut met, self);
+        let mut unmet = std::mem::take(&mut ctx.world.get_mut::<WeekDemand>().unmet);
+        unmet.fill(0);
+        let households = [&mut wanted[..], &mut met, &mut unmet];
+        let mut reservations = run(ctx, &mut markets, &mut cash, households, self);
+        ctx.world.get_mut::<WeekDemand>().unmet = unmet;
 
         let mark = ctx.world.probe().timer();
+        crate::seasons::spoilage::spoil_shelves(ctx, &mut markets, &mut cash.spoilage);
         close_spoilage(ctx, &markets, &mut cash);
         ctx.world.probe().stop("pricing/close_spoilage", mark);
         let households = ctx.world.get_mut::<HouseholdState>();
@@ -194,8 +201,7 @@ fn run(
     ctx: &mut SimContext,
     markets: &mut MarketStore,
     cash: &mut HouseholdCash,
-    wanted: &mut [i64],
-    met: &mut [i64],
+    [wanted, met, unmet]: [&mut [i64]; 3],
     system: &mut PricingSystem,
 ) -> MarketReservations {
     let PricingSystem {
@@ -211,6 +217,9 @@ fn run(
     let mut scratch = scratch(&ctx.services, &ctx.world, turn, cash);
     (scratch.wishes, scratch.reach_span, scratch.reach_cells) = std::mem::take(wish_tables);
     curve.prepare(&scratch.demand);
+    scratch.groups = std::mem::take(ctx.world.get_mut::<fresh::FreshGroups>());
+    scratch.settle_groups(db, (markets, cash), curve);
+    scratch.kept = KeptShelf::of(ctx, markets, turn);
     ctx.world.probe().stop("pricing/scratch", mark);
 
     let mut inline_mask = 0i32;
@@ -249,6 +258,7 @@ fn run(
         cash,
         necessity_wanted: wanted,
         necessity_met: met,
+        unmet,
         curve,
     };
     if slow_mask != 0 {
@@ -266,9 +276,11 @@ fn run(
         step_markets: *step_markets,
     };
     reprice.run(&scratch, &mut books);
+    let groups = std::mem::take(&mut scratch.groups);
     *wish_tables = (scratch.wishes, scratch.reach_span, scratch.reach_cells);
     let reservations;
     (reservations, *tables) = books.fx.finish();
+    *ctx.world.get_mut::<fresh::FreshGroups>() = groups;
     reservations
 }
 
@@ -310,6 +322,9 @@ fn scratch<'a>(
         reach_span: Vec::new(),
         reach_cells: Vec::new(),
         wishes: Vec::new(),
+        groups: fresh::FreshGroups::default(),
+        kept: Vec::new(),
+        min_offer_weeks: config.seasons_min_offer_weeks,
     };
     let roads = services.get::<RoadDistances>();
     for n in 0..count {

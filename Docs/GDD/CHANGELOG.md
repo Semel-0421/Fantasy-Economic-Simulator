@@ -1,10 +1,11 @@
 # Changelog
 
 ## 2026-12-24
-- DEC-120 amended: the cash of a facility that closes is split by shares, so holders outside its group get their part; its shares and short sales end.
+- DEC-120 amended: the cash of a facility that closes is split by shares, so holders outside its group get their part; its shares and short sales end. A crop still in the field of a closed farm is lost.
 
 ## 2026-12-23
 - DEC-120 amended: the goods and the cash of a facility that closes go to its owner, no longer to the households.
+- DEC-153 to DEC-156: seasons, stage 1. Farms harvest by a calendar with a forecast; every good spoils at its own rate; households buy fresh food first; kept grain is offered until the next harvest. `market.decay` is gone. Values are placeholders.
 
 ## 2026-12-22
 - DEC-150: owner habits and state aid policy. Groups are calculating, customary or frugal toward aids; a nation may mandate a dear necessity's aid or subsidise its least-aided necessity's aid. Values are placeholders.

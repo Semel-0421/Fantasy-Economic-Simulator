@@ -4,6 +4,7 @@ use super::{FacilityTable, OWNER_NPC};
 use crate::agents::cargo::warehouse_holder;
 use crate::agents::income_tax::FacilityClosed;
 use crate::agents::input_store::{consign_store, local_market};
+use crate::agents::intermediation::tax_books::record_carrying_loss;
 use crate::agents::intermediation::CarriageIntake;
 use crate::agents::loans::find_npc_loan;
 use crate::agents::production::bankruptcy::has_other_claims;
@@ -13,6 +14,9 @@ use crate::agents::share_capital::Desk;
 use crate::agents::{CargoTable, ContractTable, IncomeTaxState, InputStore, RequestBoard};
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::MarketStore;
+use crate::seasons::crops::StandingCrops;
+use crate::stats::inventory::owner_group;
+use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use std::collections::BTreeMap;
@@ -122,8 +126,8 @@ fn consign_warehouse(world: &mut WorldState, nodes: &NodeTable, f: usize) {
 }
 
 /// Permanent closing path of a facility that `can_close`: its requests are refunded, its stores go
-/// on sale and all its goods pass to its owner; its cash is shared by its shareholders, and every
-/// share and short sale of it ends.
+/// on sale and all its goods pass to its owner; its crop is lost; its cash is shared by its
+/// shareholders, and every share and short sale of it ends.
 pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
     let nodes = desk.r.nodes;
     debug_assert!(can_close(desk.world, nodes, f));
@@ -132,6 +136,7 @@ pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
     consign_store(desk.world, nodes, f, |_| true);
     consign_warehouse(desk.world, nodes, f);
     MarketStore::inherit_facility_title(desk.world, nodes, f as i32, heir);
+    abandon_crop(desk.world, nodes, f);
     settle_cash(desk, f);
     desk.world.get_mut::<FacilityTable>().level[f] = 0;
     // The cash is paid out: nothing is left for the write-off to share.
@@ -140,6 +145,30 @@ pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
         facility: f as i32,
         turn: desk.turn,
     });
+}
+
+/// A crop is no stock and cannot pass to the owner: it is written off at its cost, which the owner
+/// deducts from company tax as for any lost lot.
+fn abandon_crop(world: &mut WorldState, nodes: &NodeTable, f: usize) {
+    let Some(crops) = world.try_get_mut::<StandingCrops>() else {
+        return;
+    };
+    let lost = crops.abandon(f);
+    let (node, owner) = (
+        world.get::<FacilityTable>().node[f],
+        Account::Facility(f as i32),
+    );
+    for (good, units, basis) in lost {
+        let key = CarryingLossKey {
+            group: owner_group(world, owner),
+            node,
+            good,
+            owner,
+            currency: nodes.continent[node as usize],
+            cause: CarryingLossCause::AbandonedCrop,
+        };
+        record_carrying_loss(world, key, units, Some(basis));
+    }
 }
 
 /// The cash goes out as a last dividend, split as every week's.

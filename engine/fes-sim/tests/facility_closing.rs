@@ -15,6 +15,8 @@ use fes_sim::agents::{
 };
 use fes_sim::economy::markets::{InventoryBasis, LotFill};
 use fes_sim::economy::{clear_market_order, MarketOrder, MarketStore};
+use fes_sim::seasons::crops::StandingCrops;
+use fes_sim::stats::losses::CarryingLossCause;
 use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Simulation, System};
@@ -36,6 +38,11 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
+        Self::of(|_, _| true)
+    }
+
+    /// The scene with a facility of the wanted kind.
+    fn of(wanted: impl Fn(&Simulation, usize) -> bool) -> Self {
         let mut sim = build_sample(&["facility.close_loss_years,1"]);
         sim.step().unwrap();
         while !sim.context().clock().is_new_year() {
@@ -56,6 +63,7 @@ impl Scene {
                     && markets
                         .titled_lots()
                         .any(|(_, lot)| lot.owner == Account::Facility(f as i32))
+                    && wanted(&sim, f)
             })
             .expect("a facility with inputs and unsold goods");
         let group = facilities.group[f];
@@ -234,6 +242,8 @@ impl Scene {
         assert!(!world.get::<ShareTable>().facility.contains(&f), "no share");
         let shorts = world.get::<ShortTable>();
         assert_eq!(shorts.total_held(false, f), 0, "no short sale");
+        let crops = world.get::<StandingCrops>();
+        assert_eq!(crops.lines(self.f), [], "nothing in the field");
     }
 
     /// Weeks after the closing: the row stays empty and neither buys nor sells.
@@ -388,7 +398,7 @@ fn a_fund_pays_the_households_for_the_shares_it_sold_short() {
 fn a_buy_back_by_the_owner_leaves_the_holders_their_part() {
     let mut scene = Scene::new();
     let ([_, bank, fund], [_, trade]) = (scene.holders(), scene.banks());
-    scene.sell_short(2);
+    scene.sell_short(10);
     let f = scene.f;
     let ctx = scene.sim.context_mut();
     let facilities = ctx.world.get_mut::<FacilityTable>();
@@ -400,7 +410,7 @@ fn a_buy_back_by_the_owner_leaves_the_holders_their_part() {
     while let Some(r) = shares.holder.iter().position(|&h| h == fund) {
         shares.remove_row_swap_back(r);
     }
-    shares.add(f as i32, bank, 47);
+    shares.add(f as i32, bank, 39);
     shares.add(other as i32, fund, 1);
     for holder in &mut ctx.world.get_mut::<BondTable>().holder {
         if *holder == fund {
@@ -423,7 +433,7 @@ fn a_buy_back_by_the_owner_leaves_the_holders_their_part() {
 
     let shares = scene.sim.world().get::<ShareTable>();
     assert_eq!(shares.held(other as i32, fund), 0, "the fund sold it");
-    assert_eq!(scene.passed_on(since), [0, cash * 47 / 100, 0]);
+    assert_eq!(scene.passed_on(since), [0, cash * 39 / 100, 0]);
 }
 
 #[test]
@@ -499,6 +509,41 @@ fn the_input_store_passes_to_the_owner_with_its_cost() {
     assert!(of_good
         .clone()
         .any(|(_, lot)| lot.units == 2 && lot.basis == Some(COST)));
+    scene.run_closed(4);
+}
+
+/// A crop is no stock: it cannot pass to the owner, and nobody brings it in.
+#[test]
+fn the_crop_of_a_closed_farm_is_lost_with_its_cost() {
+    let mut scene = Scene::of(|sim, f| sim.world().get::<StandingCrops>().is_standing(f));
+    let (f, row) = (scene.f, scene.row());
+    let crops = scene.sim.context_mut().world.get_mut::<StandingCrops>();
+    let good = crops.lines(f)[0].good;
+    crops.grow(f, good, 40, Some(COST));
+    crops.begin(f, i32::MAX, 1_000);
+    crops.grow(f, good, 60, Some(COST));
+    let lines = crops.lines(f).to_vec();
+    let units: i64 = lines.iter().map(|l| l.growing + l.target - l.taken).sum();
+    let cost: i64 = lines
+        .iter()
+        .map(|l| l.growing_cost.book + l.cost.book)
+        .sum();
+    let (money, goods) = (scene.money(), scene.goods());
+
+    scene.close();
+
+    scene.assert_row_is_empty();
+    assert_eq!(scene.money(), money);
+    assert_eq!(scene.goods(), goods, "no crop became stock");
+    let losses = &scene.sim.world().inventory_write_offs().current;
+    let lost = losses
+        .iter()
+        .filter(|(key, _)| key.owner == row && key.cause == CarryingLossCause::AbandonedCrop);
+    let (n, book) = lost.fold((0, 0), |(n, book), (_, row)| {
+        (n + row.known_units, book + row.legal_cost)
+    });
+    assert_eq!((n, book), (units, i128::from(cost)));
+    assert_saved_and_loaded(&scene.sim);
     scene.run_closed(4);
 }
 

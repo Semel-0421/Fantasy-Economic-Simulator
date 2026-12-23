@@ -243,6 +243,7 @@ fn loss_table(
         (UnverifiedConsignment, "생산 주체 미확인 위탁재고 손실"),
         (TraderSpoilage, "상인 소유 재고 손실"),
         (UnclassifiedHomeSurplus, "용도 미상 가계 잉여품"),
+        (StoreSpoilage, "시설 창고 투입재 손실"),
     ]
     .into_iter()
     .map(|(class, label)| {

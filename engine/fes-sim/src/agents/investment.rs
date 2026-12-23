@@ -23,6 +23,7 @@ use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::seasons::offer::{free_stock, kept_weeks};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, IndustryTier, QualityGrade, WorldLevel};
@@ -93,6 +94,14 @@ pub fn repurpose_cost(def: &FacilityDef, config: &SimulationConfig) -> i64 {
     config
         .facility_repurpose_share
         .mul_int(config.facility_value[def.tier as usize])
+}
+
+/// Whether facility `f` has a crop growing or still to bring in, which a change of use would
+/// leave without a route.
+pub(crate) fn has_crop(world: &WorldState, f: usize) -> bool {
+    world
+        .try_get::<crate::seasons::crops::StandingCrops>()
+        .is_some_and(|crops| crops.is_standing(f))
 }
 
 impl FacilityTable {
@@ -427,6 +436,7 @@ impl Investor<'_> {
         for &f in &self.sys.facilities_at[node as usize] {
             let f = f as usize;
             if facilities.repurposable[f] == 0
+                || has_crop(self.world, f)
                 || facilities.level[f] == 0
                 || facilities.group[f] != group
                 || facilities.owner[f] != OWNER_NPC
@@ -579,6 +589,7 @@ impl Investor<'_> {
             .map(|&f| f as usize)
             .filter(|&f| {
                 facilities.repurposable[f] != 0
+                    && !has_crop(self.world, f)
                     && facilities.level[f] != 0
                     && facilities.group[f] == group
                     && facilities.owner[f] == OWNER_NPC
@@ -790,7 +801,11 @@ impl Investor<'_> {
                 return false;
             }
             let enough = scale.mul_int(i64::from(line.quantity)) * STOCK_WEEKS_ENOUGH;
-            if i64::from(markets.stock[cell]) + i64::from(markets.owned_units(cell)) > enough {
+            let stock = i64::from(markets.stock[cell]) + i64::from(markets.owned_units(cell));
+            let at = markets.market_for_cell(cell);
+            let weeks = kept_weeks(self.services, at, line.good.0, self.turn);
+            let weekly = i64::from(markets.weekly_demand[cell]);
+            if free_stock(stock, weekly, weeks) > enough {
                 return false;
             }
         }

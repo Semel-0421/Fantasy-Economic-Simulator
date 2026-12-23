@@ -325,6 +325,13 @@ fn visit_stock(
     if cargo.is_some_and(|cargo| cargo.holds_basis(owns)) {
         world.get_mut::<CargoTable>().for_each_basis(&mut visit_own);
     }
+    if let Some(crops) = world.try_get_mut::<crate::seasons::crops::StandingCrops>() {
+        for &facility in &owned.facilities {
+            crops.for_each_basis(facility as usize, |basis| {
+                visit((Account::Facility(facility), None), basis);
+            });
+        }
+    }
     let mut visit_facility_basis = |facility, basis: &mut Option<InventoryBasis>| {
         *basis = basis.or(unvalued_at_entry);
         if let Some(basis) = basis {

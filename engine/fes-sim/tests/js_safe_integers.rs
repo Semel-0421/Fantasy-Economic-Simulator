@@ -7,6 +7,7 @@ use fes_core::testing::free_data_dir;
 use fes_core::NodeId;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
+use fes_sim::agents::FacilityTable;
 use fes_sim::economy::pricing::market_view;
 use fes_sim::full_run::RunFixture;
 use fes_sim::{views, Simulation, SimulationBuilder};
@@ -46,6 +47,15 @@ fn market_max(sim: &Simulation, node: NodeId) -> u64 {
     max_int(&Value::Array(quotes))
 }
 
+fn crop_max(sim: &Simulation) -> u64 {
+    let ctx = sim.context();
+    let facilities = ctx.world.get::<FacilityTable>().count() as i32;
+    (0..facilities)
+        .map(|f| largest(&views::crop_view(ctx, f)))
+        .max()
+        .unwrap_or(0)
+}
+
 fn views_max(sim: &Simulation) -> u64 {
     let ctx = sim.context();
     let purse = views::purse(ctx);
@@ -64,11 +74,24 @@ fn views_max(sim: &Simulation) -> u64 {
         largest(&views::shares(ctx)),
         largest(&views::licences(ctx)),
         largest(&views::statement(ctx)),
+        largest(&views::calendar_view(ctx, node.0)),
+        largest(&views::forecast_view(ctx, node.0)),
+        crop_max(sim),
         market_max(sim, node),
     ]
     .into_iter()
     .max()
     .unwrap()
+}
+
+#[test]
+fn a_new_worlds_views_hold_only_js_safe_integers() {
+    let source = FileDataSource::new(free_data_dir());
+    let sim = SimulationBuilder::from_data(&source, 1)
+        .and_then(SimulationBuilder::build)
+        .expect("build");
+    assert!(!views::calendar_view(sim.context(), 0).is_empty());
+    assert!(views_max(&sim) < LIMIT);
 }
 
 #[test]

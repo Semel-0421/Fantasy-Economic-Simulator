@@ -170,6 +170,15 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **Not done:** all three cloud builds (seasons, hex trails, merchant exits) stopped on the usage limit on 12-23 about 15:00 UTC and were restarted on 12-24.
 - **User decision (12-24):** at a closing, outside shareholders of the facility are paid by their shares, as at a weekly dividend; the group gets the rest. Ordered on `claude/hex-trails-build` (lead's limits: cash only, the goods still pass to the group by change of name; shares and short sales leave the closed row as at a bankruptcy). The second review of the closing (pull request 43) runs on `446c8187`, before this change.
 
+### 2026-12-24: seasons stage 1 joined; metal year validator; hex trails closing reviews
+
+- **Joined:** seasons stage 1 from `claude/seasons-stage1-build` `a43ed829`. Three reviews (Gemini: BLOCKED, BLOCKED, PASS on pull request 44). Full default suite on the merged tree: 2576 passed, 118 skipped.
+- **Fault of the base, fixed in the same branch (lead's call):** `MetalYears::valid_for` refused a closed year with the coin supply above the path, which a debasement (C2) may cause, so a save after such a year end did not load. The condition `gap >= 0` is dropped. Found because the review-2 fixes changed what households buy.
+- **Eleven older tests failed on the first full suite** and all passed on the base: their scenes relied on what seasons changed (a village selling produce in week 1, a farm with a standing crop, a system list without `seasons.store_spoilage`). Scenes changed, no engine code and no assertion.
+- **For balancing at M3:** food shares lag demand by a week (as built); the flat start (tests and the golden recorder) sells almost no grain or produce before the first harvest, the sized start of the shipped data stocks grain.
+- **Hex trails, closed facilities:** review of the closing rules PASS (pull request 43); outside shareholders paid by shares built at `4abaedf3`, full suite 2563 passed, review PASS (pull request 45) with four small points marked as guesses, sent back to be checked by test. Lead's call: the owner's payment into a shortfall may take the group's cash to 0. Not joined yet: it merges this join and runs the full suite again.
+- **Not checked:** the three-year run on the joined code (both runs are of the code before the review fixes); the long profile.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

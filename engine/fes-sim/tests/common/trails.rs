@@ -12,8 +12,8 @@ pub const EAST: &str = "x_n2_r1_c1_v1";
 pub const EAST_CITY: &str = "x_n2_r1_c1";
 
 const NODES: &str = "\
-key,name,level,parent,tags,tariff_permille,specialty_surcharge_permille,international_bank,danger_permille,port,core
-x,Xanth,Continent,,,,,,,,x_n1_r1_c1
+key,name,level,parent,tags,tariff_permille,specialty_surcharge_permille,international_bank,danger_permille,port,core,climate,hemisphere
+x,Xanth,Continent,,,,,,,,x_n1_r1_c1,temperate,north
 x_n1,West Kingdom,Nation,x,,,,,,,x_n1_r1_c1
 x_n1_r1,West Region,Region,x_n1,,,,,,,x_n1_r1_c1
 x_n1_r1_c1,West City,City,x_n1_r1,,50,100,1,,,

@@ -351,6 +351,7 @@ async function test(){
     await page.click('[data-node="1"]')
     assert.match(await page.innerText('#routeBook'),/항구/)
     await page.click('#siteInfo')
+    assert.equal(await page.locator('.site[title]').count(),0,'a system tip covers the map; the line below names the place')
     assert.match(await page.innerText('.siteDetails'),/3주 전/)
     assert.match(await page.innerText('.siteDetails'),/149 코인/)
     await page.click('#cancel')
@@ -497,6 +498,22 @@ async function test(){
       assert.equal(await pager(),text)
       await checkLayout()
     }
+    // Names of any length stay on one line, and neither panel leaves the scene.
+    const names=await page.evaluate(()=>window.testView.goods.map(g=>[g.name,g.name='Varn-dyed ceremonial jewellery '+g.good][0]))
+    for(const [width,height] of [[1920,1080],[1920,1017],[1280,720]]){
+      await page.setViewportSize({width,height})
+      await page.click('#sort1')
+      const out=await page.evaluate(()=>{
+        const stage=document.querySelector('#stage').getBoundingClientRect()
+        const rows=[...document.querySelectorAll('[data-good]')].map(row=>row.getBoundingClientRect().height)
+        return [...document.querySelectorAll('#stage>section')].filter(panel=>panel.getBoundingClientRect().bottom>stage.bottom || panel.scrollHeight>panel.clientHeight+1).map(panel=>panel.className)
+          .concat(Math.max(...rows)-Math.min(...rows)>1?['uneven rows']:[])
+      })
+      assert.deepEqual(out,[],width+'x'+height)
+      assert.match(await page.innerText('[data-good]'),/ceremonial/)
+      await checkLayout()
+    }
+    await page.evaluate(names=>window.testView.goods.forEach((g,i)=>{g.name=names[i]}),names)
     // Another tab clears the search but keeps the order; opening the market starts afresh.
     await page.fill('#listSearch','치즈')
     await page.click('#sellMode')

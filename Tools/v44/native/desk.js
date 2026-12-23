@@ -76,9 +76,10 @@
     root.classList.add('entering')
     const swallow=event=>{event.preventDefault();event.stopImmediatePropagation()}
     const finish=event=>{
-      // The key or press that skips must not also use a menu row that was still hidden.
+      // The key or press that skips must not also use a menu row that was still hidden. A row already shown acts.
       if(event?.type==='keydown')swallow(event)
-      if(event?.type==='pointerdown'){
+      const hidden=part=>part.playState!=='finished' && !part.effect.pseudoElement && part.effect.target.contains(event.target)
+      if(event?.type==='pointerdown' && parts.some(hidden)){
         window.addEventListener('click',swallow,{capture:true,once:true})
         // The next press or key is a new action, even if this one never became a click.
         for(const next of ['pointerdown','keydown'])window.addEventListener(next,()=>window.removeEventListener('click',swallow,true),{capture:true,once:true})
@@ -87,10 +88,10 @@
       window.removeEventListener('keydown',finish,true)
       window.removeEventListener('pointerdown',finish,true)
     }
+    const parts=root.getAnimations({subtree:true})
     window.addEventListener('keydown',finish,true)
     window.addEventListener('pointerdown',finish,true)
     // Hold the first, dark frame until the scene can be drawn, or the clock runs on unseen.
-    const parts=root.getAnimations({subtree:true})
     for(const part of parts)part.pause()
     const scene=new Image()
     scene.src='art/town.png'
@@ -109,7 +110,7 @@
     inStock:r=>!soldOut(r),empty:()=>side==='sell'?'수레에 보유한 상품이 없습니다.':'거래할 상품이 없습니다.',
     columns:[['상품',r=>label(r).split(' · ')[0]],['시장가',r=>r.price],['재고',r=>r.stock],['보유량',r=>r.holding]],
     row:(r,on)=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${on}" class="columns${soldOut(r)?' noTarget':''}">
-      <span>${goodsIcon(r)}${label(r)}</span><span>${number(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
+      <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${number(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
   const story=createStory({stage,button,byId,safe,number,label,trips})
   const extras=createPreferences({stage,button,byId})

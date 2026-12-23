@@ -259,7 +259,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     const width=world?.width??1600,height=world?.height??745
     const markers=[...points.values()].map(p=>{
       const label=place(p.name)+(ports.has(p.id)?' · 항구':'')
-      return `<button ${moving?'disabled':''} id="site${p.id}" data-node="${p.id}" aria-label="${label}" title="${label}" aria-pressed="${p.id===destination}"
+      return `<button ${moving?'disabled':''} id="site${p.id}" data-node="${p.id}" aria-label="${label}" aria-pressed="${p.id===destination}"
         style="left:${p.x}px;top:${p.y}px" class="site ${p.kind} ${ports.has(p.id)?'port ':''}${p.id===node?'here':''}">
         <img alt="" src="assets/map/towns/${p.kind}.png"><span>${!world && p.id===node?'현 위치 · ':''}${short(p.name)}</span></button>`
     })

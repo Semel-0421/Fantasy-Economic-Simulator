@@ -116,6 +116,17 @@ async function test(){
     assert.deepEqual(await page.evaluate(()=>calls),['start'])
     await page.close()
 
+    // The scene still settles after the menu is there: a row that can be seen acts on the first press.
+    page=await open()
+    await page.waitForSelector('#start:enabled')
+    await page.waitForFunction(()=>document.querySelector('#desk').getAnimations({subtree:true}).every(part=>part.currentTime>0))
+    await page.evaluate(()=>{for(const part of document.querySelector('#desk').getAnimations({subtree:true}))part.currentTime=2100})
+    assert.equal(await entering(page),1)
+    await page.mouse.click(...middle)
+    assert.equal(await entering(page),0)
+    assert.deepEqual(await page.evaluate(()=>calls),['start'])
+    await page.close()
+
     page=await open()
     const from=Date.now()
     await page.waitForSelector('#desk:not(.entering)')

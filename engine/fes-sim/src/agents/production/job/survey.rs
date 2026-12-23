@@ -12,6 +12,7 @@ use crate::agents::production::lines::AID_LINE;
 use crate::parallel::{ranges, ForkJoin};
 use crate::probe::{Counter, Probe};
 use crate::stats::production_accounts::Observation;
+use crate::stats::series::idle::Outcome;
 use crate::stats::Account;
 use fes_core::{Fx, SimDetail};
 use std::ops::Range;
@@ -197,6 +198,10 @@ impl ProductionJob<'_> {
         for (f, plan) in batch.zip(plans) {
             let sampled = probe.sampled(Counter::ProductionFacility, FACILITY_SAMPLE_EVERY);
             let total = sampled.timer();
+            let capacity = plan
+                .as_ref()
+                .map_or_else(|| self.output_capacity(f), |plan| plan.capacity);
+            self.idle.open(f, capacity);
             if let Some(mut plan) = plan {
                 self.refresh(f, &mut plan, marks, &mut lines);
                 #[cfg(feature = "testing")]
@@ -217,16 +222,11 @@ impl ProductionJob<'_> {
         let node = self.facility_node[f] as usize;
         let detailed = self.node_detail[node] == SimDetail::Detailed as u8;
         let output = self.planned_output(f, detailed);
-        let output_worth = self
-            .range(f)
-            .filter(|&k| self.lines.cell[k] >= 0 && self.lines.is_input[k] == 0)
-            .map(|k| self.worth(k, output))
-            .sum();
         let mut plan = Plan {
             capacity: self.output_capacity(f),
             output,
             input_cost: self.input_cost(f, output),
-            output_worth,
+            output_worth: self.output_worth(f, output),
             lines: Vec::new(),
             cells: Vec::new(),
             seen: Vec::new(),
@@ -324,10 +324,13 @@ impl ProductionJob<'_> {
             },
         );
         let Some(spend) = stocked else {
+            let outcome = self.short_outcome(f, plan.input_cost, plan.output_worth);
+            self.idle.close(f, outcome);
             self.bid_from_plan(f, plan);
             return;
         };
         if spend.total() > self.facility_cash[f] {
+            self.idle.close(f, Outcome::NoCash);
             return;
         }
         // `try_aids`.
@@ -340,7 +343,9 @@ impl ProductionJob<'_> {
                 AidChoice::Skip => {}
             }
         }
-        if let Some(week) = self.week_with_room(f, plan.output, aid) {
+        let week = self.week_with_room(f, plan.output, aid);
+        self.idle.close(f, Self::room_outcome(&week));
+        if let Some(week) = week {
             self.make_goods(f, week, in_company_tax, observe, marks);
         }
     }

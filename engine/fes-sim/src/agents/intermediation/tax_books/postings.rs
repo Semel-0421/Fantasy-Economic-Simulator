@@ -575,7 +575,7 @@ fn principal(world: &WorldState, account: Account) -> Option<Account> {
 
 #[cfg(test)]
 mod tests {
-    use super::Ascending;
+    use super::{deduction, Ascending, TransferKind};
 
     #[test]
     fn ascending_lookups_find_the_listed_keys_and_skip_the_others() {
@@ -584,5 +584,11 @@ mod tests {
         let asked = [0, 3, 4, 7, 8];
         let found: Vec<_> = asked.iter().map(|&key| cursor.at(key)).collect();
         assert_eq!(found, [None, Some(30), None, Some(70), None]);
+    }
+
+    #[test]
+    fn a_road_toll_is_no_company_deduction() {
+        assert_eq!(deduction(TransferKind::RoadToll), None);
+        assert!(deduction(TransferKind::ShipperToll).is_some());
     }
 }

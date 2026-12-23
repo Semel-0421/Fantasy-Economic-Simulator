@@ -8,9 +8,12 @@ use fes_core::{DetRandom, Fx};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::AgentTable;
+use fes_sim::clock::WEEKS_PER_QUARTER;
 use fes_sim::commands::travel::{cargo_fits, cargo_may_leave, trade_license_needed, Travel};
 use fes_sim::economy::MarketStore;
-use fes_sim::views::{trip_quote, TripQuoteView};
+use fes_sim::stats::aggregate::Scope;
+use fes_sim::stats::office::Period;
+use fes_sim::views::{macro_release, map_tiles, trip_quote, TripQuoteView};
 use fes_sim::world::{NodeSpecialties, NodeTable, NodeTolls, RouteHazards};
 use fes_sim::{Command, CommandResult, RejectCode, Simulation};
 
@@ -265,6 +268,25 @@ fn ten_weeks_with_trail_trade_keep_the_coins_and_the_metal_goods() {
     }
     assert!(trips > 0, "no group took a trail");
     assert_saved_and_loaded(&sim);
+}
+
+/// The statistics office closes and publishes a quarter with trail trade, and its map stands beside
+/// its figures.
+#[test]
+fn a_quarter_with_trail_trade_is_published_and_saved() {
+    let mut sim = build_sample(&[]);
+    let mut trips = 0;
+    for _ in 0..WEEKS_PER_QUARTER + 2 {
+        sim.step().expect("step");
+        trips += on_trails(&sim);
+        assert_saved_and_loaded(&sim);
+    }
+    assert!(trips > 0, "no group took a trail");
+    let quarter = Period::Quarter(1, 1);
+    let ctx = sim.context();
+    let shown = macro_release(ctx, Scope::World, quarter).expect("the world's figures");
+    assert!(shown.lines.iter().any(|line| line.key == "road_toll"));
+    assert!(map_tiles(ctx).is_some());
 }
 
 #[test]

@@ -510,3 +510,25 @@ fn fiscal_keys_default_when_absent() {
     assert_eq!(config.fiscal.expect_keep_permille, 500);
     assert_eq!(config.fiscal.pledge_permille, 250);
 }
+
+/// More than everyone or fewer than no one at work is no state of the engine.
+#[test]
+fn employment_settings_are_shares_of_the_people() {
+    for (name, value) in [
+        ("base_employment", 1100),
+        ("min_employment", -1),
+        ("max_employment", 1001),
+        ("response", 1001),
+        ("response", -1),
+    ] {
+        let row = format!("labor.{name}_permille,{value}\n");
+        assert!(load_rows(&row).is_err(), "{row}");
+    }
+    let crossed = "labor.min_employment_permille,900\nlabor.max_employment_permille,800\n";
+    assert!(load_rows(crossed).is_err());
+    for value in [0, 1000] {
+        let rows = ["base", "min", "max"]
+            .map(|name| format!("labor.{name}_employment_permille,{value}\n"));
+        assert!(load_rows(&rows.concat()).is_ok(), "{value}");
+    }
+}

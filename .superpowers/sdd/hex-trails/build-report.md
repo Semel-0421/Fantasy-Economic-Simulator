@@ -410,6 +410,41 @@ Same choice and same value as the walk without the memo (a test-only twin), on 2
 - fes-data and fes-core: `148 tests run: 148 passed, 7 skipped`. The default profile leaves out the four recorded-fixture tests that fail in CI until M3.
 - The full suite was not run.
 
-`origin/claude/plan4a-impl` has moved on to 2a1840d1 (statistics joined). It is not merged here; a trial merge shows no conflict, and the joined tree is not built or tested.
+`origin/claude/plan4a-impl` had moved on to 2a1840d1 by then; it is merged in the next section.
+
+## Merged tree 2
+
+`origin/claude/plan4a-impl` at 2a1840d1 (statistics history and GDP) merged without a text conflict. No engine code had to change; four tests failed on the merged tree and are repaired.
+
+**Where the two meet** (read in the code, and played in one new test):
+
+- **Tolls.** No statistics rule expects a toll per arrival. The validators check the cash, goods and accrual records that exist (known accounts, amounts above 0), the freight evidence (contract, place, currency) and the merchant owners; none looks for a toll. `RoadToll` and `ShipperToll` are memo lines of the GDP table, sums of what was posted. On a trail nothing is posted.
+- **Freight.** The freight evidence and the carriage accounts hold places, goods and coins, no route and no terrain. A delivery by trail is recorded like one by road.
+- **Idle log and production accounts: confirmed.** Neither the production job, nor the log, nor the macro accounts read the route table. Their numbers still change, because trails change what goods reach a place.
+- **Views.** `map_tiles` and `macro_release` are separate views over the same context and share nothing.
+- New test `a_quarter_with_trail_trade_is_published_and_saved`: 15 weeks with groups on trails, saved and loaded each week; the first quarter is published with its toll line, beside the map view. It passed at once.
+
+**The four failures:**
+
+- `a_request_filled_by_flow_pays_no_tariff_for_a_trail_arrival` (mine): the statistics branch books this toll as `RoadToll`, no longer as `Tax`. The test asks for the new kind.
+- `claims_are_the_figures_of_each_bank`: took the first listed company of a played world; with trails none is listed by week 30. It now gives the fund shares of facility 0.
+- `refusal_tests::bond_rates` and `unusual_states_of_the_engine_load`: took the first bond issuer of a played world; with trails there is none at the end of the second quarter. The scene now sets one issuer itself. What is refused and what is accepted is unchanged.
+
+**For the lead, not judged here: fewer bonds with trails.** Issuers with an open bond on `data/free` without prehistory, the same tree with `trail.max_per_place` 0 and 4 (a throwaway probe, not committed):
+
+| seed | week 26, without / with | week 52 | week 78 |
+|---|---|---|---|
+| 42 | 6 / 0 | 10 / 3 | 15 / 12 |
+| 43 | 1 / 0 | 4 / 4 | 12 / 8 |
+| 44 | 1 / 2 | 7 / 6 | 14 / 12 |
+
+Three seeds on one map, the cause not looked for. Worth a look at the M3 balancing.
+
+**Checks on the merged tree:**
+
+- fmt clean; clippy (four packages, `--lib --tests --all-features -D warnings`) clean.
+- fes-sim, the filter of Review 1 with `stats` added: first `656 tests run: 652 passed, 4 failed` (above), after the repairs `657 tests run: 657 passed, 1731 skipped`.
+- fes-data and fes-core: `149 tests run: 149 passed, 7 skipped`.
+- Not run: the full suite. The two scenes above broke because a played world differs with trails, so tests outside the filter can break in the same way. The known failure of the base, `foreign_foreclosure_requires_funded_exchange_for_each_sale`, is not in the filter and was not run.
 
 END OF REPORT

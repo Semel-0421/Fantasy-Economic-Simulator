@@ -59,7 +59,7 @@ pub(crate) enum Change {
     WriteOff,
 }
 
-fn seat(world: &WorldState, issuer: i32) -> i32 {
+pub(super) fn seat(world: &WorldState, issuer: i32) -> i32 {
     if issuer < 0 {
         Account::BankReserve(!issuer)
     } else {

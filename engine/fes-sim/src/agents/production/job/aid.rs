@@ -68,7 +68,8 @@ impl ProductionJob<'_> {
                 || self.worth(k, output) < self.output_worth(f, output))
     }
 
-    fn output_worth(&self, f: usize, output: Fx) -> i64 {
+    /// Worth of the outputs that have a market, at `output`.
+    pub(super) fn output_worth(&self, f: usize, output: Fx) -> i64 {
         self.range(f)
             .filter(|&k| self.lines.is_input[k] == 0 && self.lines.cell[k] >= 0)
             .map(|k| self.worth(k, output))

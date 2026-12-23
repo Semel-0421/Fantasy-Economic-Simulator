@@ -176,7 +176,7 @@ impl DetailedJob<'_> {
         let household = self.household(node);
         let state = self.state_account(destination);
         let route_kind = self.transport_kind(a, TransferKind::Fee, TransferKind::RouteFee);
-        let toll_kind = self.transport_kind(a, TransferKind::Tax, TransferKind::ShipperToll);
+        let toll_kind = self.transport_kind(a, TransferKind::RoadToll, TransferKind::ShipperToll);
         let (fee, toll) = if let Some(owner) = facility {
             let fee = self.facility_route_fee(a, node, c.fee);
             let toll = self.pay_facility_toll(owner, destination, c.toll_due);

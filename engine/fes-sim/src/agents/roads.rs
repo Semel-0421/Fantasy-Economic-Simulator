@@ -7,6 +7,7 @@ use crate::context::SimContext;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::{MAX_CONDITION, NO_OWNER, PLAYER_OWNER};
 use crate::world::{NodeBanks, NodeTable, RoadState, RouteTable, WorldState};
@@ -127,13 +128,10 @@ impl Keeper<'_> {
             if bank.spendable(owner as usize) < upkeep {
                 return false;
             }
-            return transfer(
-                self.world,
-                Account::BankReserve(owner),
-                payee,
-                upkeep,
-                TransferKind::Wage,
-            ) == upkeep;
+            let payer = Account::BankReserve(owner);
+            return PublicWageMarks::pay(self.world, PublicWageSource::Roads, |world| {
+                transfer(world, payer, payee, upkeep, TransferKind::Wage)
+            }) == upkeep;
         }
         let continent = self.nodes.continent[from as usize] as usize;
         let payer = Account::Player(continent as i32);

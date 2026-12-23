@@ -90,6 +90,7 @@ pub struct WorldState {
     pub(crate) loss_evidence: crate::stats::losses::LossEvidence,
     pub(crate) regional_evidence: crate::stats::regional::RegionalEvidence,
     pub(crate) production_evidence: crate::stats::production_accounts::ProductionEvidence,
+    pub(crate) stats_series: crate::stats::series::StatsSeries,
     household_core: Vec<i32>,
     nation_start: i32,
     continent_start: i32,
@@ -394,6 +395,11 @@ impl WorldState {
     /// Goods made and used, by place, industry and grade (measurement reports read it).
     pub fn production_evidence(&self) -> &crate::stats::production_accounts::ProductionEvidence {
         &self.production_evidence
+    }
+
+    /// The history the statistics office keeps beside its other evidence.
+    pub fn stats_series(&self) -> &crate::stats::series::StatsSeries {
+        &self.stats_series
     }
 
     /// Quotes and household deliveries, by outlet and grade (measurement reports read it).

@@ -63,7 +63,8 @@ impl Ring {
 pub(crate) enum Since {
     /// One is now `.0 / .1`, by the bonus issues and the consolidations.
     Split(i128, i128),
-    /// A write-off cancelled them: the shares of today are a new listing.
+    /// They are all gone, by a write-off or a consolidation to none: the shares of today are a
+    /// new listing.
     Cancelled,
 }
 
@@ -71,12 +72,13 @@ impl Since {
     pub(crate) const UNCHANGED: Self = Self::Split(1, 1);
 
     /// Reads a facility's `changes`, the latest first, back from `count` shares today. It ends at
-    /// a record that no desk can have written.
+    /// a record that leaves less than no shares, which only a changed save holds.
     fn read<'a>(changes: impl Iterator<Item = &'a ShareChangeRecord>, count: i64) -> Self {
         let mut factor = (1, 1);
         let mut after = count;
         for change in changes {
-            if change.change == ShareChange::WriteOff as u8 {
+            let none = after == 0 || after == change.shares;
+            if none || change.change == ShareChange::WriteOff as u8 {
                 return Self::Cancelled;
             }
             let Some((before, product)) = back(change, after, factor) else {
@@ -267,6 +269,7 @@ impl ShareHistory {
 mod tests {
     use super::*;
     use crate::agents::share_capital::{with_desk, Desk};
+    use crate::stats::{transfer, Account, TransferKind};
 
     fn listing(facility: i32, price: i64) -> Listed {
         Listed {
@@ -418,7 +421,7 @@ mod tests {
     type Change = (ShareChange, i32, i64);
 
     /// One facility with `held` shares and a price a quarter ago, `count` shares today and the
-    /// changes between, at a price that did not move. Gives its history and row.
+    /// changes between. A quarter ago a share cost one coin. Gives its history and row.
     fn after(held: i64, count: i32, changes: &[Change]) -> (ShareHistory, i32) {
         let mut sim = crate::stats::journal_tests::fixture();
         let ctx = sim.context_mut();
@@ -441,10 +444,20 @@ mod tests {
         close(&mut history, ctx, 12);
         let f = f as i32;
         history.price.retain(|&row, _| row == f);
+        history.price.get_mut(&f).unwrap().values[0] = 1;
         history.shares = [(f, held)].into();
         close(&mut history, ctx, 25);
         assert!(history.index.iter().all(|ring| ring.last() >= Some(0)));
         (history, f)
+    }
+
+    /// The index followed the price, all of it: the facility is in it and its shares are as many.
+    fn follows_the_price((history, f): &(ShareHistory, i32)) -> bool {
+        let ring = &history.price[f];
+        let price = ring.last().unwrap();
+        assert!(price > 1 && ring.values.len() == 2);
+        let mut rings = history.index.iter();
+        rings.any(|ring| ring.last() == Some(INDEX_BASE * price))
     }
 
     fn unmoved(history: &ShareHistory) -> bool {
@@ -453,9 +466,13 @@ mod tests {
     }
 
     #[test]
-    fn a_write_off_makes_a_new_listing() {
-        use ShareChange::{BonusIssue, WriteOff};
-        let cases: [(i64, i32, &[Change]); 3] = [
+    fn shares_that_are_all_gone_make_a_new_listing() {
+        use ShareChange::{BonusIssue, Consolidation, PaidIssue, WriteOff};
+        let to_nothing = [(Consolidation, 14, -91), (Consolidation, 15, -9)];
+        let refilled = [to_nothing[0], to_nothing[1], (PaidIssue, 16, 5)];
+        let cases: [(i64, i32, &[Change]); 5] = [
+            (100, 0, &to_nothing),
+            (100, 5, &refilled),
             (100, 100, &[(BonusIssue, 14, 100), (WriteOff, 20, -200)]),
             (200, 200, &[(WriteOff, 14, -200), (BonusIssue, 20, 100)]),
             (300, 100, &[(WriteOff, 14, -300)]),
@@ -476,7 +493,7 @@ mod tests {
             (Consolidation, 15, -90),
             (BonusIssue, 16, 90),
         ];
-        assert!(unmoved(&after(9, 100, &changes).0));
+        assert!(follows_the_price(&after(9, 100, &changes)));
     }
 
     #[test]
@@ -493,8 +510,45 @@ mod tests {
     #[test]
     fn a_split_outside_the_quarter_is_not_applied() {
         for turn in [12, 26] {
-            let (history, _) = after(100, 200, &[(ShareChange::BonusIssue, turn, 100)]);
-            assert!(unmoved(&history), "{turn}");
+            let played = after(100, 200, &[(ShareChange::BonusIssue, turn, 100)]);
+            assert!(follows_the_price(&played), "{turn}");
         }
+    }
+
+    /// The desk floors each holding, so small ones go to nothing.
+    #[test]
+    fn the_desk_consolidates_a_company_to_no_shares() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let mut history = ShareHistory::default();
+        close(&mut history, ctx, 12);
+        let f = listed_row(ctx.world.get::<FacilityTable>()) as i32;
+        let nodes = ctx.services.get::<NodeTable>();
+        let node = ctx.world.get::<FacilityTable>().node[f as usize];
+        let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, node);
+        let homes = crate::agents::asset_prices::households_holder(nation);
+        let table = ctx.world.get_mut::<crate::agents::ShareTable>();
+        table.add(f, homes, 49 - table.held(f, homes));
+        let group = ctx.world.get::<FacilityTable>().group[f as usize];
+        let (mint, company) = (Account::Genesis, Account::Group(group));
+        transfer(
+            &mut ctx.world,
+            mint,
+            company,
+            1 << 30,
+            TransferKind::Seeding,
+        );
+        let issuer = ShareIssuer::Facility(f);
+        for (turn, count) in [(14, 9), (15, 0)] {
+            ctx.clock_mut().turn = turn;
+            with_desk(ctx, |desk| assert!(desk.consolidate(issuer, 10)));
+            let config = &ctx.services.database.config;
+            assert_eq!(outstanding(&ctx.world, config, issuer), count);
+        }
+        history.price.retain(|&row, _| row == f);
+        history.shares.retain(|&row, _| row == f);
+        close(&mut history, ctx, 25);
+        assert!(unmoved(&history));
+        assert_eq!(history.price[&f].values.len(), 1);
     }
 }

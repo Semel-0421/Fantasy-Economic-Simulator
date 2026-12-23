@@ -68,7 +68,8 @@ impl IdleTotals {
         self.idle_weeks.iter().sum()
     }
 
-    /// Run weeks of a thousand capacity weeks.
+    /// Run weeks of a thousand capacity weeks. A facility whose capacity rounds to none counts
+    /// only in the weeks it made something, so it reads 1000 and lifts a row it shares.
     pub fn utilisation_permille(&self) -> Option<i64> {
         (self.capacity_weeks > 0).then(|| self.run_weeks * 1000 / self.capacity_weeks)
     }

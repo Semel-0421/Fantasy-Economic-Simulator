@@ -3,13 +3,30 @@
 use super::reader::{bad, Reader};
 use super::SimulationConfig;
 use crate::DataError;
+use fes_core::Fx;
+
+/// A permille that is a share of a whole.
+fn share(r: &mut Reader, key: &str, fallback: Fx) -> Result<Fx, DataError> {
+    let value = r.permille(key, fallback)?;
+    if (Fx::ZERO..=Fx::ONE).contains(&value) {
+        return Ok(value);
+    }
+    Err(bad(&format!(
+        "config.csv: {key} must be between 0 and 1000."
+    )))
+}
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
-    c.labor_base_employment =
-        r.permille("labor.base_employment_permille", c.labor_base_employment)?;
-    c.labor_min_employment = r.permille("labor.min_employment_permille", c.labor_min_employment)?;
-    c.labor_max_employment = r.permille("labor.max_employment_permille", c.labor_max_employment)?;
-    c.labor_response = r.permille("labor.response_permille", c.labor_response)?;
+    c.labor_base_employment = share(r, "labor.base_employment_permille", c.labor_base_employment)?;
+    c.labor_min_employment = share(r, "labor.min_employment_permille", c.labor_min_employment)?;
+    c.labor_max_employment = share(r, "labor.max_employment_permille", c.labor_max_employment)?;
+    if c.labor_min_employment > c.labor_max_employment {
+        return Err(bad(
+            "config.csv: labor.min_employment_permille must be <= labor.max_employment_permille.",
+        ));
+    }
+    // Above one the rate would step past its target, and so past everyone or no one.
+    c.labor_response = share(r, "labor.response_permille", c.labor_response)?;
     c.labor_long_run_response = r.permille(
         "labor.long_run_response_permille",
         c.labor_long_run_response,

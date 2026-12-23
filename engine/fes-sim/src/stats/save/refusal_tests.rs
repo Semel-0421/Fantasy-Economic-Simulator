@@ -385,6 +385,10 @@ fn okun_moments() {
         ("least unemployment", |w| {
             okun_row(w).last_unemployment = i64::MIN
         }),
+        ("more than everyone", |w| {
+            okun_row(w).last_unemployment = (1 << 32) + 1
+        }),
+        ("less than no one", |w| okun_row(w).last_unemployment = -1),
         ("least trend", |w| okun_row(w).trend_ln_y = i64::MIN),
         ("greatest gap", |w| okun_row(w).mean_gap = i64::MAX),
         ("greatest change", |w| okun_row(w).mean_du = i64::MAX),
@@ -448,9 +452,6 @@ fn unusual_states_of_the_engine_load() {
             }),
             ("a year whose real GDP is past the logarithm", |w| {
                 w.stats_series.okun.insert(Scope::World, Default::default());
-            }),
-            ("employment set above everyone", |w| {
-                okun_row(w).last_unemployment = -(1 << 30)
             }),
         ],
         false,

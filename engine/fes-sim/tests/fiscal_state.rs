@@ -1105,7 +1105,7 @@ fn coins_are_conserved_across_purse_wallet_and_fund() {
                     turn / 52,
                     crown_of(&sim, n),
                     wallet_of(&sim, n),
-                    fiscal(&sim).crown_granted[n],
+                    fiscal(&sim).published[n].crown_granted,
                 );
             }
         }

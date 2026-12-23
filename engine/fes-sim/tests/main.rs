@@ -37,6 +37,7 @@ mod era_start_vehicle;
 mod fiscal_math;
 mod fiscal_service;
 mod fiscal_state;
+mod fiscal_views;
 mod forecast_output_market;
 mod full_run;
 mod fullscale_tags;

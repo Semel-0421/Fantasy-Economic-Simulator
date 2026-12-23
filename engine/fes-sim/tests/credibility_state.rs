@@ -207,7 +207,7 @@ fn a_week_51_refund_that_empties_the_wallet_is_a_deficit_year() {
     let sim = year_end_with(rich, Some((wallet, company, DebtKind::TaxRefund, refund)));
     // The debt is touched by `finish_turn` alone, so the runs differ by the refund and by what the
     // crown's purse grants the shorter wallet.
-    let granted = |sim: &Simulation| sim.world().get::<Fiscal>().crown_granted[0];
+    let granted = |sim: &Simulation| sim.world().get::<Fiscal>().published[0].crown_granted;
     assert_eq!(
         wallet_of(&plain) - wallet_of(&sim),
         refund - (granted(&sim) - granted(&plain)),

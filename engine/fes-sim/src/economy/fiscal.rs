@@ -1,12 +1,16 @@
 //! A nation's fiscal state (Plan 4c package C1b; section `economy.fiscal`, version 1): expected
 //! tax receipts, the debt service fund, the crown purse and the figures published each year.
 //! The formulas are in `fiscal_math`.
-use super::fiscal_math::{expected_receipts, first_estimate, pledge_part, FIRST_ESTIMATE_WEEKS};
+use super::credibility::Credibility;
+use super::fiscal_math::{
+    debt_ratio, expected_receipts, first_estimate, pledge_cap, pledge_part, tax_cover,
+    FIRST_ESTIMATE_WEEKS,
+};
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
-use crate::agents::credit_system::state_service_due;
+use crate::agents::credit_system::{state_room, state_service_due, BOND_PLAYER_HOLDER};
 use crate::agents::money_ledger::raw_state_excess;
 use crate::agents::{BankState, BondTable};
-use crate::clock::SimClock;
+use crate::clock::{SimClock, WEEKS_PER_YEAR};
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::stats::{transfer, Account, TransferKind};
@@ -150,6 +154,21 @@ impl Fiscal {
 
     pub fn nation_count(&self) -> usize {
         self.fund.len()
+    }
+
+    /// Clears what is counted per year.
+    fn start_year(&mut self) {
+        for counter in [
+            &mut self.receipts_year,
+            &mut self.paid_from_fund,
+            &mut self.paid_from_excess,
+            &mut self.paid_under_target,
+            &mut self.crown_received,
+            &mut self.crown_granted,
+            &mut self.crown_spent,
+        ] {
+            counter.fill(0);
+        }
     }
 
     fn columns(&self) -> [&Vec<i64>; 14] {
@@ -515,8 +534,48 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
             fiscal.last_receipts[n] = fiscal.receipts_year[n];
             fiscal.expected[n] =
                 expected_receipts(fiscal.expected[n], fiscal.last_receipts[n], keep);
-            fiscal.receipts_year[n] = 0;
         }
+    }
+    if turn == FIRST_ESTIMATE_WEEKS - 1 || week == 51 {
+        publish(&mut ctx.world, &db.config, turn / WEEKS_PER_YEAR);
+    }
+    if week == 51 {
+        ctx.world.get_mut::<Fiscal>().start_year();
+    }
+}
+
+/// A10: fixes each nation's figures of `year`, after `E`.
+fn publish(world: &mut WorldState, config: &SimulationConfig, year: i32) {
+    let pledge = config.fiscal.pledge_permille;
+    for n in 0..world.get::<Fiscal>().nation_count() {
+        let nation = n as i32;
+        let service_due = state_service_due(world, config, nation, &[]);
+        // What a new holder may buy: the player's own test for a purchase.
+        let room = state_room(world, config, nation, |x| vec![(BOND_PLAYER_HOLDER, x)]);
+        let weeks_behind = world
+            .try_get::<Credibility>()
+            .map_or(0, |c| c.behind_weeks[n]);
+        let f = world.get_mut::<Fiscal>();
+        let expected = f.expected[n];
+        f.published[n] = FiscalYear {
+            year,
+            expected,
+            receipts: f.receipts_year[n],
+            service_due,
+            pledge_cap: pledge_cap(expected, pledge),
+            fund: f.fund[n],
+            tax_cover: tax_cover(service_due, expected, pledge),
+            room,
+            debt_ratio: debt_ratio(service_due, expected, pledge),
+            arrears: f.arrears[n],
+            weeks_behind,
+            paid_from_fund: f.paid_from_fund[n],
+            paid_from_excess: f.paid_from_excess[n],
+            paid_under_target: f.paid_under_target[n],
+            crown_received: f.crown_received[n],
+            crown_granted: f.crown_granted[n],
+            crown_spent: f.crown_spent[n],
+        };
     }
 }
 

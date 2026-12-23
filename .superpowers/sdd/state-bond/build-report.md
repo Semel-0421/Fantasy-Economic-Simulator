@@ -195,3 +195,17 @@ Departures:
 - The three tests of the court are in `tests/metals_pieces.rs`, not `tests/fiscal_service.rs`: their set-up (`Market`) is private to that file.
 
 For the lead: `web/src/sim/types.ts` reads `holder_kind` as a number, so the new value 3 is accepted there; nothing in the web client was changed.
+
+## Task 8: the published figures and the view
+
+Built: `publish` in `economy/fiscal.rs`, called by `close_week` at turn 12 and in every week 51 after `E` is fixed; `Fiscal::start_year` clears the year's counters in week 51 only; `views/fiscal.rs` (`FiscalView`, `NationFiscal`) and `views::fiscal`. No file under `web/` changed.
+
+Tests: `cargo nextest run -p fes-sim --all-features --no-fail-fast -E 'test(/^(fiscal\w*|credibility_state|serde_roundtrip|coinage_views|metals_views)::/) | test(/write_guard|every_test_file/)'` → 125 tests run: 125 passed. Clippy and fmt clean.
+
+Proof of the tests: the code was written before them. With the figures fixed every week, 2 of `fiscal_views` fail (6 run: 4 passed, 2 failed). With the counters also cleared at turn 12, no test of `fiscal_views` fails; two of `fiscal_state` do (44 run: 42 passed, 2 failed), through `receipts_year`. So no test sees service paid before turn 12: the world of these tests starts at turn 26.
+
+Departures:
+- `weeks_behind` is `Credibility::behind_weeks` at the close of week 51.
+- `room` is `state_room` for the player as the buyer, the call `BuyBond` makes.
+- `the_view_shows_what_the_accounts_hold_now` is one test more than the plan has: it checks `fund_now`, `crown_now` and `behind_now` for a nation behind.
+- The `credibility_state` refund test and the information lines of `coins_are_conserved_across_purse_wallet_and_fund` read the year's grants from `published`, because the counter is 0 after week 51.

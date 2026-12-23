@@ -1,6 +1,6 @@
 //! Services company bonds, sells state bonds and funds eligible facilities.
 use super::asset_prices::{facility_upkeep, Refs};
-use super::bond_desk::{allotment, offers_of, raise, CompanyRooms};
+use super::bond_desk::{allotment, offered, raise, CompanyRooms};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
@@ -98,7 +98,9 @@ impl<'a> StateSchedule<'a> {
             rows: Vec::new(),
             total: 0,
         };
-        let bonds = world.get::<BondTable>();
+        let Some(bonds) = world.try_get::<BondTable>() else {
+            return schedule;
+        };
         for r in (0..bonds.count()).filter(|&r| bonds.issuer[r] == issuer) {
             // Overdue principal is in the arrears, not in the schedule as well.
             let face = bonds.face[r] - bonds.overdue[r];
@@ -124,7 +126,7 @@ impl<'a> StateSchedule<'a> {
         let mut touched: Vec<(Option<usize>, i32, i64)> = Vec::new();
         for &(holder, face) in extra.iter().filter(|e| e.1 > 0) {
             if let Some(t) = touched.iter_mut().find(|t| t.1 == holder) {
-                t.2 += face;
+                t.2 = t.2.saturating_add(face);
             } else {
                 let row = self.rows.iter().rposition(|r| r.0 == holder);
                 touched.push((row, holder, face));
@@ -133,7 +135,7 @@ impl<'a> StateSchedule<'a> {
         let mut total = self.total;
         for (row, _, face) in touched {
             let (held, old) = row.map_or((0, 0), |r| (self.rows[r].1, self.rows[r].2));
-            total = total.saturating_add(self.year(held + face) - old);
+            total = total.saturating_add(self.year(held.saturating_add(face)) - old);
         }
         total.saturating_add(self.arrears)
     }
@@ -171,6 +173,23 @@ pub fn state_room(
     let schedule = StateSchedule::new(world, config, nation);
     let upper = cap.saturating_mul(i64::from(config.state_bond_weeks));
     largest_face(cap, upper, |x| schedule.with(&split(x)))
+}
+
+/// `state_room` for a sale through the desk, split over this week's buyers: no more than they
+/// offer.
+pub fn desk_room(
+    world: &WorldState,
+    offers: &mut BondOffers,
+    config: &SimulationConfig,
+    turn: i32,
+    nation: i32,
+) -> i64 {
+    let most = offered(offers, world, config, turn, nation, !nation);
+    let (issue, wallet) = ((!nation, nation), Account::BankReserve(nation));
+    let room = state_room(world, config, nation, |x| {
+        allotment(world, offers, config, issue, (wallet, x), false)
+    });
+    room.min(most)
 }
 
 /// Whether the nation's service due fits the pledged part of its expected tax (A3): what holds
@@ -590,12 +609,7 @@ impl Credit<'_> {
             {
                 continue;
             }
-            offers_of(self.offers, self.world, config, self.turn);
-            let (world, offers) = (&*self.world, &*self.offers);
-            let wallet = Account::BankReserve(n);
-            let room = state_room(world, config, n, |x| {
-                allotment(world, offers, config, (!n, n), (wallet, x), false)
-            });
+            let room = desk_room(self.world, self.offers, config, self.turn, n);
             if room <= 0 {
                 continue;
             }

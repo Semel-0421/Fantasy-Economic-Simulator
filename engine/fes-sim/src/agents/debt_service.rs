@@ -17,7 +17,7 @@ use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_data::SimulationConfig;
 use std::sync::Arc;
 
-/// `agents.debt_service`: before every other system of the week.
+/// `agents.debt_service`: before every other system of the week, the player's commands included.
 pub struct DebtServiceSystem;
 
 impl System for DebtServiceSystem {
@@ -26,7 +26,7 @@ impl System for DebtServiceSystem {
     }
 
     fn phase(&self) -> SimPhase {
-        SimPhase::Environment
+        SimPhase::Commands
     }
 
     fn order(&self) -> i32 {

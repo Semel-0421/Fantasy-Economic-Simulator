@@ -7,12 +7,14 @@ use fes_sim::agents::credit_system::{state_arrears, state_debt, weekly_accrual, 
 use fes_sim::agents::development::StateProject;
 use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
 use fes_sim::agents::places::project_kind;
+use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::private_banks::lender::{take_repayment, LenderId, Owed};
 use fes_sim::agents::production::upkeep::pass_on_dividends;
 use fes_sim::agents::state_projects::{is_mine, StateProjectSystem};
 use fes_sim::agents::{
     BankState, BondTable, CreditStats, DevelopmentState, FacilityTable, GroupTable, PurseState,
 };
+use fes_sim::commands::bonds::BuyBond;
 use fes_sim::economy::coinage::{Coinage, CoinageRules, ARGEN, SOLITH};
 use fes_sim::economy::coinage_system::CoinageSystem;
 use fes_sim::economy::credibility::Credibility;
@@ -273,6 +275,33 @@ fn a_behind_nation_sells_no_bond() {
     CreditSystem::default().execute(sim.context_mut()).unwrap();
     assert_eq!(state_debt(sim.world(), 0), owed);
     assert_eq!(state_row_indices(&sim, 0).len(), 1);
+}
+
+#[test]
+fn a_bond_bought_in_a_week_without_coins_for_service_is_refused() {
+    let mut sim = build_sample(&[]);
+    let s = &sim.context().services;
+    let (nodes, banks) = (s.get::<NodeTable>(), s.get::<NodeBanks>());
+    let branch = (0..nodes.count() as i32)
+        .find(|&x| banks.branch_nation(nodes, x) == 0)
+        .expect("a branch of nation 0");
+    sim.context_mut().world.get_mut::<PlayerState>().node = branch;
+    give_expected(&mut sim, 0, 400_000);
+    push_player_state_bond(&mut sim, 0, 500_000);
+    fund_own_account(&mut sim, 0, 10_000);
+    drain_wallet(&mut sim, 0);
+    let amount = 10_000;
+    let buy = BuyBond { issuer: !0, amount };
+    assert!(
+        player_room(&sim, 0) >= amount,
+        "last week's figures allow it"
+    );
+    sim.queue(Box::new(buy));
+    let report = sim.step().unwrap();
+    let refused = report.events.iter().any(|e| e.name() == "CommandRejected");
+    assert!(refused, "the nation is behind this week");
+    assert!(fiscal(&sim).arrears[0] > 0);
+    assert_eq!(state_debt(sim.world(), 0), 500_000);
 }
 
 #[test]
@@ -663,7 +692,7 @@ fn the_purse_gives_what_the_wallet_is_short() {
 fn a_nation_behind_is_given_its_arrears_too() {
     for (purse, given) in [(2_000, 800), (600, 600)] {
         // No service runs in this world but the one by hand.
-        let mut sim = world_of_systems(&[]);
+        let mut sim = world_of_systems(&[], &[]);
         push_player_state_bond(&mut sim, 0, 104_000);
         let row = state_row_indices(&sim, 0)[0];
         sim.context_mut().world.get_mut::<BondTable>().overdue[row] = 300;

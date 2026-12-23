@@ -3,8 +3,8 @@
 //! The formulas are in `fiscal_math`.
 use super::credibility::Credibility;
 use super::fiscal_math::{
-    debt_ratio, expected_receipts, first_estimate, pledge_cap, pledge_part, tax_cover,
-    FIRST_ESTIMATE_WEEKS,
+    debt_ratio, expected_receipts, first_estimate, pledge_again, pledge_cap, pledge_part,
+    tax_cover, FIRST_ESTIMATE_WEEKS,
 };
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::credit_system::{state_room, state_service_due, BOND_PLAYER_HOLDER};
@@ -450,28 +450,30 @@ pub fn week_net_tax(world: &mut WorldState) -> Vec<i64> {
 
 /// A4: the pledged share of the week's net tax goes from the wallet to the debt fund until the fund
 /// holds the service of the coming 52 weeks; what it holds above that goes back. The hold does not
-/// stop it.
+/// stop it. A nation without debt sets nothing aside and carries nothing to a later bond.
 fn pledge_week(world: &mut WorldState, config: &SimulationConfig, nation: usize, net: i64) {
     let n = nation as i32;
+    let (wallet, fund) = (Account::BankReserve(n), Account::DebtFund(n));
     let has_debt = world
         .try_get::<BondTable>()
         .is_some_and(|bonds| bonds.issuer.contains(&!n));
-    let target = if has_debt {
-        state_service_due(world, config, n, &[])
-    } else {
-        0
-    };
-    let (wallet, fund) = (Account::BankReserve(n), Account::DebtFund(n));
+    if !has_debt {
+        let f = world.get_mut::<Fiscal>();
+        (f.pending[nation], f.remainder[nation]) = (0, 0);
+        let held = f.fund[nation];
+        transfer(world, fund, wallet, held, TransferKind::InternalFunding);
+        return;
+    }
+    let target = state_service_due(world, config, n, &[]);
     let pledge = config.fiscal.pledge_permille;
     let f = world.get::<Fiscal>();
     let need = target.saturating_sub(f.fund[nation]);
-    let (coins, mut pending, remainder) =
+    let (coins, mut pending, mut remainder) =
         pledge_part(f.pending[nation], net, pledge, f.remainder[nation], need);
     let paid = transfer(world, wallet, fund, coins, TransferKind::InternalFunding);
     if paid < coins {
         // What the wallet could not pay is pledged again next week.
-        let unpaid = i128::from(coins - paid) * 1000 / i128::from(pledge);
-        pending = pending.saturating_add(i64::try_from(unpaid).unwrap_or(i64::MAX));
+        (pending, remainder) = pledge_again(coins - paid, pledge, remainder);
     }
     let f = world.get_mut::<Fiscal>();
     f.pending[nation] = pending;
@@ -586,15 +588,12 @@ pub(crate) fn validate(world: &WorldState) -> Result<(), SimError> {
         return Ok(());
     };
     for r in 0..bonds.count() {
-        let (face, overdue) = (bonds.face[r], bonds.overdue[r]);
-        let sound = if bonds.issuer[r] < 0 {
-            0 <= overdue && overdue <= face
-        } else {
-            overdue == 0
-        };
-        if !sound {
+        let (face, overdue, interest) = (bonds.face[r], bonds.overdue[r], bonds.interest[r]);
+        let most = if bonds.issuer[r] < 0 { face } else { 0 };
+        if face < 0 || interest < 0 || !(0..=most).contains(&overdue) {
             return Err(SimError::Invalid(format!(
-                "Bond row {r} has overdue principal {overdue} on a face of {face}."
+                "Bond row {r} has a face of {face}, overdue principal {overdue} and interest \
+                 {interest}."
             )));
         }
     }

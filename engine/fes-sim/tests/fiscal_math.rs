@@ -73,6 +73,12 @@ fn largest_face_fits_and_one_more_does_not() {
 }
 
 #[test]
+fn largest_face_searches_the_whole_range() {
+    assert_eq!(largest_face(100, i64::MAX, |x| x), 100);
+    assert_eq!(largest_face(i64::MAX, i64::MAX, |x| x), i64::MAX);
+}
+
+#[test]
 fn largest_face_is_zero_when_already_over() {
     assert_eq!(largest_face(10, 10_400, |x| 11 + x), 0);
 }

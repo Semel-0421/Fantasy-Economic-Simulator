@@ -542,7 +542,8 @@ fn subscription(
                 _ => 0,
             };
             let coins = (buyer.coins(world) - taken).max(0);
-            parts.push((buyer, share(buyer.offer(offers) - taken).min(coins)));
+            let left = (buyer.offer(offers) - taken).max(0);
+            parts.push((buyer, share(left).min(left).min(coins)));
         }
     }
     parts.retain(|part| part.1 > 0);

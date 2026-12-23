@@ -2,10 +2,10 @@
 use crate::common::fiscal::*;
 use crate::common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::WorldLevel;
-use fes_sim::agents::bond_desk::group_holder;
+use fes_sim::agents::bond_desk::{allotment, group_holder, raise};
 use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::credit_system::{
-    state_arrears, state_debt, weekly_accrual, CreditSystem, BOND_PLAYER_HOLDER,
+    state_arrears, state_debt, state_service_due, weekly_accrual, CreditSystem, BOND_PLAYER_HOLDER,
 };
 use fes_sim::agents::finance::MoneyTotals;
 use fes_sim::agents::groups::group_start_cash;
@@ -225,8 +225,10 @@ fn every_kind_has_a_decided_class() {
 
 #[test]
 fn no_undecided_kind_reaches_a_wallet() {
-    let mut sim = crate::common::build(&crate::common::sample_config(&[]), 1);
-    for turn in 0..104 {
+    let source = fes_data::FileDataSource::new(fes_core::testing::free_data_dir());
+    let mut sim = crate::common::build(&source, 1);
+    for _ in 0..104 {
+        let turn = sim.turn();
         sim.step().unwrap();
         let records = turn_records(&sim);
         if turn % 13 == 12 {
@@ -579,6 +581,76 @@ fn one_more_coin_would_not_fit_with_the_desks_split() {
 }
 
 #[test]
+fn a_buyer_short_of_coins_leaves_no_one_above_their_offer() {
+    use crate::common::bank_kit::{banks, NATION};
+    let mut sim = build_sample(&[]);
+    let [postal, trade] = banks(&sim);
+    let issue = (wallet(NATION), 1_500);
+    let (n, turn) = (NATION as i32, sim.turn());
+    let config = sim.context().services.database.config.clone();
+    let world = &mut sim.context_mut().world;
+    let groups = world.get_mut::<GroupTable>();
+    (groups.cash[postal as usize], groups.cash[trade as usize]) = (400, 2_000);
+    let mut offers = offers_now(&sim);
+    offers.groups.fill(0);
+    offers.funds.fill(0);
+    for bank in [postal, trade] {
+        offers.groups[bank as usize] = 1_000;
+    }
+    let split = allotment(sim.world(), &offers, &config, (!n, n), issue, false);
+    let parts = [(group_holder(postal), 400), (group_holder(trade), 1_000)];
+    assert_eq!(split, parts);
+    let world = &mut sim.context_mut().world;
+    assert_eq!(
+        raise(world, &mut offers, &config, turn, !n, n, issue),
+        1_400
+    );
+    let bonds = sim.world().get::<BondTable>();
+    let sold: Vec<(i32, i64)> = state_row_indices(&sim, NATION)
+        .into_iter()
+        .map(|r| (bonds.holder[r], bonds.face[r]))
+        .collect();
+    assert_eq!(sold, parts);
+}
+
+#[test]
+fn a_cap_past_the_range_of_coins_does_not_overflow() {
+    let mut sim = build_sample(&[]);
+    add_player_state_bond(&mut sim, 0, 7_000);
+    give_expected(&mut sim, 0, 40_000_000_000_000_000);
+    let room = player_room(&sim, 0);
+    assert!(room > 0);
+    assert!(service_due(&sim, 0, &[(BOND_PLAYER_HOLDER, room)]) <= cap_of(&sim, 0));
+    let twice = [(BOND_PLAYER_HOLDER, i64::MAX); 2];
+    assert!(service_due(&sim, 0, &twice) > cap_of(&sim, 0));
+}
+
+#[test]
+fn the_desks_room_ends_at_what_is_offered() {
+    let mut sim = build_sample(&[]);
+    give_expected(&mut sim, 0, 40_000_000);
+    fund_groups(&mut sim, 0, 3, |i| 150 + 10 * i);
+    let mut offers = offers_now(&sim);
+    let offered: i64 = desk_split(&sim, 0, i64::MAX / 4).iter().map(|p| p.1).sum();
+    let room = desk_room(&sim, 0);
+    assert!(offered > 0 && room >= offered);
+    assert!(
+        room < player_room(&sim, 0),
+        "{room} is no more than offered"
+    );
+    offers.groups.fill(0);
+    offers.funds.fill(0);
+    assert_eq!(desk_room_of(&sim, 0, &mut offers), 0);
+}
+
+#[test]
+fn a_world_without_bonds_has_no_service() {
+    let config = fes_data::SimulationConfig::default();
+    let world = fes_sim::world::WorldState::new();
+    assert_eq!(state_service_due(&world, &config, 0, &[]), 0);
+}
+
+#[test]
 fn a_nation_over_the_cap_sells_nothing_and_does_not_panic() {
     // Company bonds are sold first and would take what the funds offer this week.
     let mut sim = build_sample(&["credit.company_debt_permille,0"]);
@@ -845,6 +917,28 @@ fn a_save_with_bad_overdue_is_refused() {
     }
 }
 
+#[test]
+fn a_save_with_a_negative_bond_row_is_refused() {
+    let mut sim = build_sample(&[]);
+    push_player_state_bond(&mut sim, 0, 1_000);
+    let state = state_row_indices(&sim, 0)[0];
+    let company = {
+        let bonds = sim.context_mut().world.get_mut::<BondTable>();
+        bonds.push_holding(0, BOND_PLAYER_HOLDER, 1_000)
+    };
+    let refused = |what: &str, spoil: &dyn Fn(&mut BondTable)| {
+        let mut bad = load(&sim).expect("the unspoiled save loads");
+        spoil(bad.context_mut().world.get_mut::<BondTable>());
+        assert_eq!(state_arrears(bad.world(), 0), 0, "{what}: no arrears show");
+        assert!(load(&bad).is_err(), "{what}");
+    };
+    refused("interest of a state row", &|b| {
+        (b.interest[state], b.overdue[state]) = (-100, 100);
+    });
+    refused("interest of a company row", &|b| b.interest[company] = -1);
+    refused("face of a company row", &|b| b.face[company] = -1);
+}
+
 // Task 6: the pledge into the fund.
 
 /// One quiet week of nation 0; what the service paid from its wallet.
@@ -945,6 +1039,53 @@ fn a_pledge_the_wallet_cannot_pay_is_not_lost() {
     pay_wallet(&mut sim, 0, 3 * owed + 1_000, TransferKind::InternalFunding);
     quiet_week(&mut sim, 0);
     assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (250, 0));
+}
+
+#[test]
+fn short_weeks_lose_no_part_of_the_pledge() {
+    for pledge in [300, 600] {
+        let mut sim = quiet_world_with(&[&format!("fiscal.pledge_permille,{pledge}")]);
+        push_player_state_bond(&mut sim, 0, 1_040);
+        let (mut owed, mut pledged, mut short) = (0, 0, 0);
+        for week in 0..9 {
+            // Seven weeks that end with too few coins, then two that pay everything.
+            let (net, left) = if week < 7 {
+                (10, 1 + week % 3)
+            } else {
+                (0, 1_000)
+            };
+            pay_tax(&mut sim, 0, net);
+            drain_wallet(&mut sim, 0);
+            pay_wallet(&mut sim, 0, left, TransferKind::InternalFunding);
+            quiet_week(&mut sim, net);
+            let records = turn_records(&sim);
+            let into_fund = records.iter().filter(|r| r.payee == Account::DebtFund(0));
+            pledged += into_fund.map(|r| r.amount).sum::<i64>();
+            owed += net * pledge;
+            let f = fiscal(&sim);
+            let carried = f.pending[0] * pledge + f.remainder[0];
+            assert_eq!(pledged * 1000 + carried, owed, "{pledge}, week {week}");
+            short += i32::from(carried >= 1000);
+        }
+        assert!(short > 3, "{short} weeks were short");
+        assert_eq!(pledged, owed / 1000);
+    }
+}
+
+#[test]
+fn a_refund_before_the_first_bond_is_not_held_against_it() {
+    let mut sim = quiet_world();
+    let own = own_account(&sim, 0);
+    pay_wallet(&mut sim, 0, 10_000, TransferKind::InternalFunding);
+    let world = &mut sim.context_mut().world;
+    let kind = TransferKind::CompanyTaxRefund;
+    assert_eq!(transfer(world, wallet(0), own, 10_000, kind), 10_000);
+    quiet_week(&mut sim, -10_000);
+    assert_eq!((fiscal(&sim).pending[0], fiscal(&sim).remainder[0]), (0, 0));
+    push_player_state_bond(&mut sim, 0, 104_000);
+    pay_tax(&mut sim, 0, 10_000);
+    quiet_week(&mut sim, 10_000);
+    assert_eq!(fund_of(&sim, 0), 2_500);
 }
 
 #[test]

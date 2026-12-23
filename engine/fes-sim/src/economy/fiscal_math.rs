@@ -50,7 +50,7 @@ pub fn largest_face(cap: i64, upper: i64, service: impl Fn(i64) -> i64) -> i64 {
         return 0;
     }
     while low < high {
-        let mid = low + (high - low + 1) / 2;
+        let mid = high - (high - low) / 2;
         if service(mid) <= cap {
             low = mid;
         } else {
@@ -104,6 +104,17 @@ pub fn pledge_part(
         0
     };
     (coins, 0, carried)
+}
+
+/// The pledge of `unpaid` coins the wallet could not pay, as `pledge_part` takes it up next week:
+/// (pending, remainder), exact to the permille.
+pub fn pledge_again(unpaid: i64, pledge: i64, remainder: i64) -> (i64, i64) {
+    if unpaid <= 0 || pledge <= 0 {
+        return (0, remainder);
+    }
+    let owed = i128::from(unpaid) * 1000 + i128::from(remainder);
+    let pledge = i128::from(pledge);
+    (narrow(owed / pledge), (owed % pledge) as i64)
 }
 
 /// What each holding gets when `available` coins meet `owed`: everything when there is enough;

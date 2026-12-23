@@ -3,7 +3,7 @@
 //! of it goes through journal transfers with that account.
 use fes_sim::agents::bond_desk::{allotment, offers_of};
 use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
-use fes_sim::agents::credit_system::{state_room, state_service_due};
+use fes_sim::agents::credit_system::{self, state_room, state_service_due};
 use fes_sim::agents::{BankState, BondOffers, BondTable, PurseState};
 use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::HouseholdCash;
@@ -218,19 +218,13 @@ pub fn desk_split(sim: &Simulation, nation: usize, amount: i64) -> Vec<(i32, i64
 
 /// The room for a sale through the desk, split over this week's buyers.
 pub fn desk_room(sim: &Simulation, nation: usize) -> i64 {
+    desk_room_of(sim, nation, &mut offers_now(sim))
+}
+
+/// `desk_room` with the offers of the test.
+pub fn desk_room_of(sim: &Simulation, nation: usize, offers: &mut BondOffers) -> i64 {
     let config = &sim.context().services.database.config;
-    let offers = offers_now(sim);
-    let n = nation as i32;
-    state_room(sim.world(), config, n, |x| {
-        allotment(
-            sim.world(),
-            &offers,
-            config,
-            (!n, n),
-            (wallet(nation), x),
-            false,
-        )
-    })
+    credit_system::desk_room(sim.world(), offers, config, sim.turn(), nation as i32)
 }
 
 /// The room for one new holder: what `BuyBond` admits.
@@ -264,13 +258,18 @@ pub fn cap_of(sim: &Simulation, nation: usize) -> i64 {
 /// The sample world in which only the debt service step runs: no other system moves a coin, so the
 /// week's tax is what the test pays.
 pub fn quiet_world() -> Simulation {
-    world_of_systems(&["agents.debt_service"])
+    quiet_world_with(&[])
+}
+
+/// `quiet_world` with config rows of its own.
+pub fn quiet_world_with(rows: &[&str]) -> Simulation {
+    world_of_systems(&["agents.debt_service"], rows)
 }
 
 /// The sample world with no system but those of `kept`.
-pub fn world_of_systems(kept: &[&str]) -> Simulation {
+pub fn world_of_systems(kept: &[&str], rows: &[&str]) -> Simulation {
     let ids = super::build_sample(&[]).system_infos();
-    let source = super::sample_config(&[]);
+    let source = super::sample_config(rows);
     let builder = SimulationBuilder::from_data(&source, 42).expect("builder");
     let others = ids.into_iter().map(|(id, _, _)| id);
     others

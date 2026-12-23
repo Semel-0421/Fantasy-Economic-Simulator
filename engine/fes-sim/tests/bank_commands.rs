@@ -11,6 +11,7 @@ use fes_sim::agents::{AuctionTable, BankState, LoanTable, MerchantSystem, Player
 use fes_sim::commands::bank::{BankTransfer, Exchange, RepayLoan, TakeLoan};
 use fes_sim::commands::bonds::SellBond;
 use fes_sim::commands::trade::BuyGoods;
+use fes_sim::economy::coinage::Coinage;
 use fes_sim::economy::{CurrencyState, MarketStore};
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
@@ -270,6 +271,31 @@ fn limits(sim: &Simulation) -> (i64, i64) {
         collateral_value(&ctx.world, r, c),
         credit_limit(&ctx.world, r, c),
     )
+}
+
+/// C1b: what the week's debt service needs is paid before the state lends (rule A5).
+#[test]
+fn a_loan_cannot_take_the_weeks_debt_service() {
+    use common::fiscal::{drain_wallet, fiscal, pay_wallet, push_player_state_bond, service_due};
+    let mut sim = quiet(42);
+    place_at(&mut sim, CITY, 0);
+    found_player_company(&mut sim);
+    own_city_facility(&mut sim);
+    let nation = nation_of(&sim, CITY);
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<Coinage>().path_target.fill(0);
+    push_player_state_bond(&mut sim, nation, 500_000);
+    let due = service_due(&sim, nation, &[]) / 52;
+    drain_wallet(&mut sim, nation);
+    // Half of the excess may be lent; the service needs more than the other half.
+    pay_wallet(&mut sim, nation, due * 3 / 2, TransferKind::InternalFunding);
+    let (lender, amount) = (nation as i32, due * 7 / 10);
+    assert!(limits(&sim).1 >= amount, "the collateral is enough");
+    let loan = TakeLoan { lender, amount };
+    assert_eq!(loan.validate(sim.context()), CommandResult::Ok);
+    let report = turn(&mut sim, vec![Box::new(loan)]);
+    assert_eq!(rejected(&report), 1);
+    assert_eq!(fiscal(&sim).arrears[nation], 0);
 }
 
 #[test]

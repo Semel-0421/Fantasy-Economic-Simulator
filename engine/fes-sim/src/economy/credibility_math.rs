@@ -158,3 +158,48 @@ pub fn premium(value: i64, quality: i64) -> i64 {
 pub fn trust(rows: &[(i64, i64)]) -> i64 {
     weighted(rows, 1000).min(1000)
 }
+
+/// D1: enough deficit years in a row, and debt at nine tenths of its limit or, where the state
+/// cannot borrow whatever its debt, a deep deficit last year.
+pub fn should_debase(
+    deficit_years: i32,
+    debt_ratio: i64,
+    cannot_borrow: bool,
+    last_year_deep: bool,
+    need_years: i32,
+) -> bool {
+    deficit_years >= need_years && (debt_ratio >= 900 || (cannot_borrow && last_year_deep))
+}
+
+/// D1a: in an emergency one deficit year is enough, but only without the metal for a week's bill;
+/// `cannot_borrow` stands in for the debt.
+pub fn should_debase_in_emergency(
+    deficit_years: i32,
+    debt_ratio: i64,
+    cannot_borrow: bool,
+    bullion_value: i64,
+    weekly_bill: i64,
+    need_debt: i64,
+) -> bool {
+    deficit_years >= 1 && (debt_ratio >= need_debt || cannot_borrow) && bullion_value < weekly_bill
+}
+
+/// D3: the pieces that calling `coins` in at the old fineness and striking them at the new adds.
+pub fn extra_pieces(coins: i64, old_fineness: i32, new_fineness: i32) -> i64 {
+    to_i64(rescale(coins, old_fineness, new_fineness) - i128::from(coins))
+}
+
+/// D2: the worth of metal at par that a share of the room may spend.
+pub fn metal_budget(share: i64, fineness: i32, standard: i32) -> i64 {
+    to_i64(rescale(share, fineness, standard))
+}
+
+/// D2: the coins of `fineness` that metal worth `metal_value` at par backs.
+pub fn coins_for_metal(metal_value: i64, fineness: i32, standard: i32) -> i64 {
+    to_i64(rescale(metal_value, standard, fineness))
+}
+
+/// coins × times ÷ by, rounded down once.
+fn rescale(coins: i64, times: i32, by: i32) -> i128 {
+    i128::from(coins) * i128::from(times) / i128::from(by.max(1))
+}

@@ -4,11 +4,11 @@ Read `AGENTS.md` and `Docs/superpowers/agent-rules.md`. Reply to the user in Kor
 
 ## Reviews (user, 2026-12-23)
 
-Every code review, re-review and check runs in this order, without asking the user at any step:
+Antigravity's weekly quota is used up (user, 12-23 late), so until the user says it is back, every code review, re-review and check goes like this:
 
-1. Antigravity CLI (`agy`) with a Gemini model: Neon is the top one (`--model gemini-4-neon-xhigh`); a small review uses Helium (`gemini-helium-high`), because the Gemini models share one quota.
-2. If that fails by an error or an empty result: another Gemini model in the same `agy`. A quota error skips this step (shared quota).
-3. If the Gemini models are used up: a Claude model in the same `agy` (`claude-opus-5-5-high`), whose quota is separate (added by the user the same day).
-4. If Antigravity's whole quota is used up or its login or run keeps failing: an independent review subagent inside Claude Code, on Opus, given the brief and the code.
+1. Gemini, started by the user's automation (GitHub mail, Gmail filter, Gemini with a read-only GitHub connector): it reviews a pull request of this repository or the client repository when it is opened, gets a new commit or is reopened. To ask for a review, open a review-only draft pull request (branches `review/<package>-base` and `review/<package>-head`, never merged) whose body holds the whole brief: what to check, what is decided and not to be argued, pinned links to the builder's report. The user pastes the report back (first line `PASS` or `BLOCKED`).
+2. If the user cannot relay: an independent review subagent inside Claude Code, on Opus, given the brief and the code.
+
+When Antigravity is back, the order before it is: `agy` with a Gemini model (Neon is the top one, `--model gemini-4-neon-xhigh` without `--effort`; Helium `gemini-helium-high` for a small review; the Gemini models share one quota, so a quota error skips the other), then a Claude model in `agy` (`claude-opus-5-5-high`, its quota is separate), then the Claude Code subagent; no asking between tiers.
 
 Report in one line which tier ran. Never use a pay-per-use API key: only the quota of existing accounts and subscriptions.

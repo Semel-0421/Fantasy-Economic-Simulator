@@ -78,8 +78,11 @@ fn allowed(path: &str, line: &str) -> bool {
                 && !line.contains(".fill(")
                 && !line.contains(".clear(")
         }
-        // The nobles' purses, moved out for a buying job and put back.
-        "economy/sovereign_sales.rs" => line == "nobles.cash = self.noble_cash;",
+        // The nobles' and the crowns' purses, moved out for a buying job and put back.
+        "economy/sovereign_sales.rs" => matches!(
+            line,
+            "nobles.cash = self.noble_cash;" | "fiscal.crown = self.crown_cash;"
+        ),
         // Version three restores a world in which the legacy wallet has no balance.
         "agents/purses.rs" => line == "self.float.fill(0);",
         // Opening allocation held in a temporary table before it enters the world.

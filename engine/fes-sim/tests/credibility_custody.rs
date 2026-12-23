@@ -26,14 +26,16 @@ use fes_sim::economy::national_credibility::{
     count_entrusted, entrusts_at, group_debt, keep_level, move_custody, player_debt,
     update_national_credibility,
 };
-use fes_sim::pipeline::System;
-use fes_sim::replay::{replay_turn, StepFile};
+use fes_sim::replay::{replay_turn, replay_turn_with, StepFile};
 use fes_sim::stats::aggregate::Scope;
 use fes_sim::stats::office::{office_table, Period, Table};
 use fes_sim::stats::visibility::EconomicActor;
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::{Simulation, SimulationBuilder};
+use fes_sim::{
+    Module, SimBuilder, SimContext, SimError, SimPhase, Simulation, SimulationBuilder, System,
+};
+use std::sync::{Arc, Mutex};
 
 const NATION: usize = 1;
 
@@ -842,7 +844,87 @@ fn a_claim_past_the_group_table_is_kept_and_refused() {
     assert_eq!(sim.world().get::<GroupTable>().count(), groups);
     assert_eq!(sim.world().get::<BankState>(), &before);
     let s = &sim.context().services;
-    assert!(Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save()).is_err());
+    let refused = Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save());
+    let error = refused.err().expect("the state is refused").to_string();
+    assert!(error.contains("coins in national custody"), "{error}");
+}
+
+/// Publishes one event in the finance phase, whose handler founds a company, and looks at the
+/// claim columns in the next phase.
+struct FoundingEvent(Arc<Mutex<Vec<(usize, usize)>>>);
+struct Publish;
+struct Look(Arc<Mutex<Vec<(usize, usize)>>>);
+
+#[derive(Clone, Copy, Debug)]
+struct Founded;
+
+impl Module for FoundingEvent {
+    fn id(&self) -> &'static str {
+        "test.founding"
+    }
+    fn requires(&self) -> &[&'static str] {
+        &["agents"]
+    }
+    fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
+        b.add_system(Box::new(Publish))?;
+        b.add_system(Box::new(Look(Arc::clone(&self.0))))
+    }
+}
+
+impl System for Publish {
+    fn id(&self) -> &'static str {
+        "test.publish"
+    }
+    fn phase(&self) -> SimPhase {
+        SimPhase::Finance
+    }
+    fn order(&self) -> i32 {
+        i32::MAX
+    }
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        ctx.events.publish(Founded);
+        Ok(())
+    }
+}
+
+impl System for Look {
+    fn id(&self) -> &'static str {
+        "test.look"
+    }
+    fn phase(&self) -> SimPhase {
+        SimPhase::Guidance
+    }
+    fn order(&self) -> i32 {
+        i32::MIN
+    }
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let groups = ctx.world.get::<GroupTable>().count();
+        let columns = ctx.world.get::<BankState>().group_custody.len();
+        self.0.lock().unwrap().push((groups, columns));
+        Ok(())
+    }
+}
+
+#[test]
+fn a_group_an_event_handler_adds_has_a_claim_row_in_the_next_phase() {
+    let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
+    let source = sample_config(&[]);
+    let mut sim = SimulationBuilder::from_data(&source, 42)
+        .expect("builder")
+        .add_module(Box::new(FoundingEvent(Arc::clone(&seen))))
+        .expect("module")
+        .build()
+        .expect("build");
+    let before = sim.world().get::<GroupTable>().count();
+    sim.context_mut().events.subscribe::<Founded>(|_, ctx| {
+        add_company(ctx);
+        Ok(())
+    });
+    sim.step().expect("step");
+    let seen = seen.lock().unwrap();
+    let (groups, columns) = seen[0];
+    assert!(groups > before, "the handler added a group");
+    assert_eq!(columns, groups);
 }
 
 #[test]
@@ -861,6 +943,55 @@ fn a_turn_that_adds_a_group_beside_a_claim_replays() {
     let s = &sim.context().services;
     let report = replay_turn(&step, &s.database, &s.map, &[]).expect("replay");
     assert_eq!(report.first_difference(), None);
+}
+
+/// A system that founds a company each week.
+struct Founder;
+
+impl Module for Founder {
+    fn id(&self) -> &'static str {
+        "test.founder"
+    }
+    fn requires(&self) -> &[&'static str] {
+        &["agents"]
+    }
+    fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
+        b.add_system(Box::new(Founder))
+    }
+}
+
+impl System for Founder {
+    fn id(&self) -> &'static str {
+        "test.founder"
+    }
+    fn phase(&self) -> SimPhase {
+        SimPhase::Finance
+    }
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        add_company(ctx);
+        Ok(())
+    }
+}
+
+fn add_company(ctx: &mut SimContext) {
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let node = groups.node[0];
+    groups.add(KIND_CLOSED_COMPANY, node, -1, 0, false);
+}
+
+#[test]
+fn a_system_that_adds_a_group_replays_alone() {
+    // The replay runs the system itself: the claim columns follow as they do in a turn.
+    let with = |b: SimulationBuilder| b.add_module(Box::new(Founder)).expect("module");
+    let source = sample_config(&[]);
+    let builder = SimulationBuilder::from_data(&source, 42).expect("builder");
+    let mut sim = with(builder).build().expect("build");
+    let step = StepFile::record(&mut sim).expect("record");
+    let s = &sim.context().services;
+    let ported = ["test.founder", "agents.banks"];
+    let report = replay_turn_with(&step, &s.database, &s.map, &ported, with).expect("replay");
+    assert_eq!(report.first_difference(), None);
+    assert_eq!(report.timings.len(), ported.len());
 }
 
 #[test]

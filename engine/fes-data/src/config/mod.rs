@@ -53,6 +53,11 @@ pub use merchant_exits::MerchantExits;
 
 /// The name of the config file in a data source.
 pub const CONFIG_FILE: &str = "config.csv";
+/// The most coins a continent may have: the path stops there, no remint passes it, and a save over
+/// it is refused. It leaves eight times room for a permille product in i64.
+pub const COIN_LIMIT: i64 = 1 << 50;
+/// A fine unit of metal is worth less than this in coins: a nation's bullion × par stays in i64.
+pub const PAR_LIMIT: i64 = 1 << 22;
 const MARKET_COMMISSION_KEY: &str = "market.commission_permille";
 const MARKET_STORAGE_KEY: &str = "market.storage_permille_per_week";
 

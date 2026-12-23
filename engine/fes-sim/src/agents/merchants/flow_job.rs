@@ -354,6 +354,7 @@ impl OwnedFlow<'_> {
                 Account::Group(id) => &mut self.group_cash[u(id)],
                 Account::Player(id) => &mut self.player_cash[u(id)],
                 Account::Noble(id) => self.sovereign.noble_cash(id),
+                Account::CrownPurse(id) => self.sovereign.crown_cash(id),
                 Account::BankReserve(id) => &mut national[u(id)],
                 _ => unreachable!("market lot owner"),
             };

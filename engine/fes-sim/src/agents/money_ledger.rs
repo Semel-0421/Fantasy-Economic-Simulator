@@ -2,7 +2,8 @@
 //! production system uses, and `PurseState.PayHouseholds`).
 mod households;
 pub use households::{
-    transfer_to_nation_households, transfer_to_nation_town_wages, transfer_to_nation_wages,
+    takes_town_wages, transfer_to_nation_households, transfer_to_nation_town_wages,
+    transfer_to_nation_wages,
 };
 
 use super::banks::BankState;

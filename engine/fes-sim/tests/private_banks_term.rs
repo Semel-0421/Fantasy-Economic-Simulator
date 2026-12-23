@@ -23,7 +23,6 @@ use fes_sim::agents::{
 };
 use fes_sim::commands::bank::RepayLoan;
 use fes_sim::commands::private_bank::OpenTermDeposit;
-use fes_sim::economy::CurrencyState;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable, WorldState};
 use fes_sim::{Command, CommandResult, Simulation};
@@ -71,7 +70,7 @@ fn only_time_deposits(sim: &mut Simulation) {
     let c = continent(sim);
     let world = &mut sim.context_mut().world;
     world.get_mut::<BankState>().reserve[NATION] -= excess + 10;
-    world.get_mut::<CurrencyState>().coin_supply[c] -= excess + 10;
+    common::credibility::add_supply(world, c, -(excess + 10));
 }
 
 /// Lends `amount` of the postal bank's money, interest `interest`, to a loan ending in `weeks`.

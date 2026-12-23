@@ -195,6 +195,7 @@ impl ProductionJob<'_> {
                 &mut self.player_cash[coin as usize],
             ),
             Account::Noble(id) => (&mut self.facility_cash[f], self.sovereign.noble_cash(id)),
+            Account::CrownPurse(id) => (&mut self.facility_cash[f], self.sovereign.crown_cash(id)),
             Account::BankReserve(nation) => (
                 &mut self.facility_cash[f],
                 &mut self.bank_reserve[nation as usize],

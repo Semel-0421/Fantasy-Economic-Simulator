@@ -24,8 +24,9 @@ use fes_sim::agents::{
 };
 use fes_sim::commands::bank::{RepayLoan, TakeLoan};
 use fes_sim::economy::CurrencyState;
+use fes_sim::testing::{dispatch_alone, run_alone};
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::{Command, CommandResult, SimEvent, Simulation, System};
+use fes_sim::{Command, CommandResult, SimEvent, Simulation};
 use std::sync::Arc;
 
 const CITY: &str = "aur_n1_r1_c1";
@@ -122,7 +123,7 @@ fn borrow_on_assets(sim: &mut Simulation, amount: i64) {
     let c = continent_of(sim, sim.world().get::<PlayerState>().node) as usize;
     let world = &mut sim.context_mut().world;
     world.get_mut::<GroupTable>().cash[bank] += 1_000_000;
-    world.get_mut::<CurrencyState>().coin_supply[c] += 1_000_000;
+    common::credibility::add_supply(world, c, 1_000_000);
     let lender = lender.0;
     let cmd = TakeLoan { lender, amount };
     assert_eq!(CommandResult::Ok, cmd.validate(sim.context()));
@@ -161,8 +162,8 @@ fn add_auction(
 fn run(sim: &mut Simulation) -> Vec<Arc<dyn SimEvent>> {
     let ctx = sim.context_mut();
     let before = ctx.events.turn_log().len();
-    BankSystem.execute(ctx).expect("banks");
-    ctx.dispatch_events().expect("events");
+    run_alone(&mut BankSystem, ctx).expect("banks");
+    dispatch_alone(ctx).expect("events");
     let events = ctx.events.turn_log()[before..].to_vec();
     ctx.clock_mut().advance();
     events
@@ -208,10 +209,7 @@ fn reserves_keep_their_genesis_budget_share_and_take_no_coins_from_the_supply_co
         bank.reserve[nation] + bank.international_reserve[c]
     };
     let before = held(&sim);
-    sim.context_mut()
-        .world
-        .get_mut::<CurrencyState>()
-        .coin_supply[c] += 52_000;
+    common::credibility::add_supply(&mut sim.context_mut().world, c, 52_000);
     run(&mut sim);
     // Only the yearly mint creates coins (Plan 4b C5); the banks hand out none.
     assert_eq!(before, held(&sim));

@@ -4,7 +4,10 @@ use super::columns::{native_table, read_col, write_col};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
+mod liens;
 mod secured;
+pub(crate) use liens::settle_liens;
+pub use liens::{Liens, PaidLot};
 pub use secured::{
     draw_bill, fill_pledged, issue_bill, validate_secured_bills, BillTerms, CollateralOrder,
     SecuredBill,
@@ -60,11 +63,18 @@ pub struct BillRoom {
     pub reserve: Vec<i64>,
     /// By group: how often it did not pay a bond or a bill.
     defaults: std::collections::BTreeMap<i32, i32>,
+    /// Paid by sales of pledged goods since the last credit pass, for `CreditStats`. Not saved.
+    paid_by_sales: i64,
 }
 
 impl BillRoom {
     pub fn owes(&self, account: crate::stats::Account) -> bool {
         self.secured.iter().any(|bill| bill.borrower == account)
+    }
+
+    /// Whether a bill of this id was ever drawn, closed since or not.
+    pub(crate) fn was_issued(&self, id: u64) -> bool {
+        (1..self.next_id).contains(&id)
     }
 
     pub fn new(jurisdictions: usize) -> Self {
@@ -74,6 +84,7 @@ impl BillRoom {
             room: vec![0; jurisdictions],
             reserve: vec![0; jurisdictions],
             defaults: std::collections::BTreeMap::new(),
+            paid_by_sales: 0,
         }
     }
 

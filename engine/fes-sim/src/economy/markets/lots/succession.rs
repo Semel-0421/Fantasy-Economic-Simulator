@@ -284,7 +284,7 @@ impl MarketStore {
     ) -> bool {
         !self.has_storage_debt(seller)
             && !self.lots_owned_by(seller, cells).any(|(cell, lot)| {
-                self.lots.held_units(cell, lot.sequence) > 0 || check_agency && lot.agency.is_some()
+                self.lots.free_units(cell, &lot) < lot.units || check_agency && lot.agency.is_some()
             })
     }
 

@@ -1,6 +1,7 @@
 //! `agents.production` (C# `ProductionSystem`): facilities turn recipe inputs into outputs every
 //! week, consign or store them, pay upkeep and dividends, and go bankrupt after weeks of unpaid wages.
 pub mod bankruptcy;
+pub mod demand;
 pub mod job;
 pub mod lines;
 pub(crate) mod lines_cache;
@@ -10,11 +11,13 @@ mod staging;
 pub mod upkeep;
 
 use self::bankruptcy::expire_warehouse_claims;
+use self::demand::FacilityDemand;
 use self::job::survey::Batching;
 use self::job::{JobParams, ProductionJob};
 use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
+use super::credit::Liens;
 use super::development::{AidPolicy, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::facilities::OWNER_PLAYER;
 use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
@@ -224,6 +227,7 @@ struct Week {
     output_wage: Vec<i64>,
     output_capacity: Vec<i64>,
     handed: Vec<i64>,
+    lack: job::LackBook,
 }
 
 impl Week {
@@ -233,6 +237,7 @@ impl Week {
             output_wage: vec![0; count],
             output_capacity: vec![0; count],
             handed: vec![0; count],
+            lack: job::LackBook::default(),
         }
     }
 }
@@ -272,6 +277,7 @@ struct TakenColumns {
     cash: Vec<i64>,
     cargo: CargoTable,
     group_cash: Vec<i64>,
+    liens: Liens,
     merchant_cash: Vec<i64>,
     player_cash: Vec<i64>,
     household_cash: Vec<i64>,
@@ -317,6 +323,7 @@ impl TakenColumns {
             cash,
             cargo,
             group_cash,
+            liens: Liens::take(w),
             merchant_cash,
             player_cash,
             household_cash,
@@ -352,6 +359,7 @@ impl TakenColumns {
         development.aid_lined = self.aid_lined;
         *w.get_mut::<InputStore>() = self.store;
         w.journal = self.journal;
+        self.liens.restore(w);
     }
 }
 
@@ -386,14 +394,12 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
     let mut metal = open_metal_week(&mut ctx.world, &ctx.services, &metal_allowance);
-    let w = &mut ctx.world;
+    let (w, nodes) = (&mut ctx.world, ctx.services.get::<NodeTable>());
     let take = w.probe().timer();
-    let nodes = ctx.services.get::<NodeTable>();
     let mut taken = TakenColumns::take(w, nodes);
     let mut week = Week::new(taken.cash.len());
     let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();
-    let base_wages = facility_base_wages(w, &ctx.services.database);
     w.probe().stop("production/take_columns", take);
     let mark = w.probe().timer();
     ProductionJob {
@@ -403,7 +409,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         facility_node: &facilities.node,
         facility_owner: &facilities.owner,
         facility_group: &facilities.group,
-        facility_base_wage: &base_wages,
+        facility_base_wage: &facility_base_wages(w, &ctx.services.database),
         facility_level: &facilities.level,
         facility_efficiency: &facilities.efficiency,
         aid: &aid_week(w, &ctx.services.database),
@@ -423,6 +429,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         facility_output_capacity: &mut week.output_capacity,
         facility_handed: &mut week.handed,
         facility_input_cost: &mut week.input_cost,
+        facility_lack: &mut week.lack,
         facility_cash: &mut taken.cash,
         household_cash: &mut taken.household_cash,
         bank_reserve: &mut taken.bank_reserve,
@@ -436,6 +443,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         warehouse: warehouse_capacity(&ctx.services.database.config),
         group_node: &w.get::<GroupTable>().node,
         group_cash: &mut taken.group_cash,
+        liens: &mut taken.liens,
         journal: &mut taken.journal,
         metal_allowance: &metal_allowance,
         metal: &mut metal,
@@ -547,7 +555,11 @@ impl System for ProductionSystem {
         ctx.world.probe().stop("production/prepare", mark);
 
         ctx.timed("production/open_subsidies", open_subsidies);
-        let week = run_production(ctx, Batching::RELEASE);
+        let mut week = run_production(ctx, Batching::RELEASE);
+        FacilityDemand::publish(
+            &mut ctx.services,
+            std::mem::take(&mut week.lack).into_lacks(),
+        );
         let mark = ctx.world.probe().timer();
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);

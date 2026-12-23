@@ -500,6 +500,7 @@ fn run_aggregate_flow(foreign: bool, reserve: i64, exchange_fee_raw: i64) -> Flo
             merchant_home: &[0, 1],
             facility_cash: &mut [],
             group_cash: &mut [],
+            liens: &mut Default::default(),
             player_cash: &mut [],
             merchant_group: &[],
             facility_group: &[],

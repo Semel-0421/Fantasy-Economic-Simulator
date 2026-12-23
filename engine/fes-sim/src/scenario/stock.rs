@@ -71,8 +71,7 @@ fn place_on_shelf(
     owner: Account,
     units: i32,
 ) -> Result<(), String> {
-    let fills =
-        markets.quote_owned_where(source, Account::Genesis, units, |seller| seller == owner);
+    let fills = markets.quote_own(source, owner, units);
     let available: i32 = fills.iter().map(|lot| lot.units).sum();
     if available != units {
         return Err(format!(
@@ -109,6 +108,18 @@ mod tests {
     const SOURCE: usize = 0;
     const DESTINATION: usize = 1;
     const FACILITY: Account = Account::Facility(285);
+
+    #[test]
+    fn pledged_units_do_not_move_to_the_starting_shelf() {
+        let mut markets = MarketStore::new(1, 2, 2);
+        let owner = Account::Player(0);
+        markets.price = vec![10; 2];
+        assert!(markets.consign_owned(SOURCE, owner, 5));
+        assert!(markets.pledge(SOURCE, owner, 3, 1));
+        assert!(place_on_shelf(&mut markets, SOURCE, DESTINATION, owner, 3).is_err());
+        assert!(place_on_shelf(&mut markets, SOURCE, DESTINATION, owner, 2).is_ok());
+        assert_eq!(markets.pledged_units(1), 3);
+    }
 
     #[test]
     fn starting_stock_moves_saleable_title_and_all_basis_without_price_signals() {

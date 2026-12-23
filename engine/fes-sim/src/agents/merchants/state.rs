@@ -2,6 +2,7 @@
 //! job can hold them all mutably while it reads the rest of the world.
 use super::job::JobState;
 use super::AgentTable;
+use crate::agents::credit::{Liens, PaidLot};
 use crate::agents::requests::RequestBoard;
 use crate::agents::{BankState, CargoTable, DevelopmentState, GroupTable, InputStore};
 use crate::economy::settlement::exchange::ExchangeBudget;
@@ -134,6 +135,7 @@ impl JobState {
             .collect();
         s.board = take(world.get_mut::<RequestBoard>());
         s.input_store = take(world.get_mut::<InputStore>());
+        s.liens = Liens::take(world);
         s
     }
 
@@ -210,6 +212,7 @@ impl JobState {
         }
         *world.get_mut::<RequestBoard>() = s.board;
         *world.get_mut::<InputStore>() = s.input_store;
+        s.liens.restore(world);
     }
 
     fn cash_slot(&mut self, account: Account) -> &mut i64 {
@@ -227,6 +230,22 @@ impl JobState {
                 .expect("contract escrow account"),
             _ => unreachable!("merchant job does not own this account"),
         }
+    }
+
+    /// Pays the bills on a sold lot out of what its seller, a facility or a merchant, received.
+    pub(super) fn settle_liens(&mut self, seller: Account, lot: PaidLot, turn: i32) {
+        let cash = match seller {
+            Account::Merchant(id) => &mut self.cash[id as usize],
+            Account::Facility(id) => &mut self.facility_cash[id as usize],
+            _ => return,
+        };
+        self.liens.settle(
+            &mut self.lots,
+            lot,
+            &mut self.journal,
+            (seller, turn),
+            (cash, &mut self.group_cash),
+        );
     }
 
     pub(super) fn transfer(&mut self, entry: Record) -> i64 {

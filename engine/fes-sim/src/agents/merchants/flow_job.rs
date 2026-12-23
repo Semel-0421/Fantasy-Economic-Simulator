@@ -2,6 +2,7 @@
 //! route, each good both markets trade moves when the destination price beats the origin's plus
 //! the per-unit charge and toll, as a share of the origin's stock within the node's pooled cargo
 //! capacity. Nodes, cells and routes run in order; the Burst job runs here as a plain loop.
+use crate::agents::credit::{Liens, PaidLot};
 use crate::economy::markets::is_sovereign;
 use crate::economy::markets::{InventoryBasis, LotBook, LotFill};
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
@@ -78,6 +79,7 @@ pub struct OwnedFlow<'a> {
     pub merchant_home: &'a [i32],
     pub facility_cash: &'a mut [i64],
     pub group_cash: &'a mut [i64],
+    pub liens: &'a mut Liens,
     pub player_cash: &'a mut [i64],
     pub merchant_group: &'a [i32],
     pub facility_group: &'a [i32],
@@ -308,6 +310,22 @@ impl OwnedFlow<'_> {
         )
     }
 
+    /// Pays the bills on a sold lot out of what its seller, a facility or a merchant, received.
+    fn settle_liens(&mut self, seller: Account, lot: PaidLot, journal: &mut Journal, turn: i32) {
+        let cash = match seller {
+            Account::Facility(id) => &mut self.facility_cash[u(id)],
+            Account::Merchant(id) => &mut self.merchant_cash[u(id)],
+            _ => return,
+        };
+        self.liens.settle(
+            self.lots,
+            lot,
+            journal,
+            (seller, turn),
+            (cash, self.group_cash),
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn pay_sellers(
         &mut self,
@@ -348,6 +366,12 @@ impl OwnedFlow<'_> {
             };
             assert_eq!(journal.transfer_buffered(entry, balance, payee), amount);
             self.sovereign.paid(fill.owner, amount);
+            self.settle_liens(
+                fill.owner,
+                PaidLot::whole(source, fill, amount),
+                journal,
+                turn,
+            );
             let sale = GoodsRecord {
                 seller: fill.owner,
                 buyer,

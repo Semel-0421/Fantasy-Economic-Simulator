@@ -60,7 +60,7 @@ fn seller_bears_the_markets_charges() {
     };
     let from = ctx.world.journal.records().len();
     assert_eq!(
-        cash_market_sale(&mut ctx.world, cell, sale, Some(&mut funds), None),
+        cash_market_sale(&mut ctx.world, cell, sale, Some(&mut funds), (0, None)),
         (87, 0)
     );
     assert_eq!(funds, 0);

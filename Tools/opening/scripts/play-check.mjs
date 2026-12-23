@@ -1,11 +1,13 @@
-// Plays a video to its end in installed Edge: node scripts/play-check.mjs <file>
+// Plays a video to its end in installed Edge: node scripts/play-check.mjs <file> [--min-seconds N]
 import assert from 'node:assert/strict';
 import {createReadStream, statSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {chromium} from 'playwright-core';
 
-const file = process.argv[2];
-assert(file, 'usage: node scripts/play-check.mjs <file>');
+const usage = 'usage: node scripts/play-check.mjs <file> [--min-seconds N]';
+const [file, flag, value] = process.argv.slice(2);
+const minSeconds = flag === undefined ? 0 : Number(value);
+assert(file && (flag === undefined || (flag === '--min-seconds' && minSeconds > 0)), usage);
 const {size} = statSync(file);
 
 const server = createServer((req, res) => {
@@ -30,12 +32,24 @@ try {
   }, null, {timeout: 120_000});
   const v = await page.evaluate(() => {
     const el = document.querySelector('video');
-    return {error: el.error?.message, width: el.videoWidth, seconds: el.currentTime, audioBytes: el.webkitAudioDecodedByteCount};
+    return {error: el.error?.message, width: el.videoWidth, seconds: el.currentTime, duration: el.duration,
+      muted: el.muted, volume: el.volume, audioBytes: el.webkitAudioDecodedByteCount};
   });
-  assert.equal(v.error, undefined);
-  assert.equal(v.width, 1600);
-  assert(v.audioBytes > 0, 'no audio decoded');
-  console.log(`played ${v.seconds.toFixed(1)} s, audio decoded (${v.audioBytes} bytes), videoWidth ${v.width}`);
+  const failure = [
+    [v.error !== undefined, `video error: ${v.error}`],
+    [v.width !== 1600, `videoWidth ${v.width}, expected 1600`],
+    [!(Number.isFinite(v.duration) && v.duration > 0), `duration ${v.duration} is not a finite number above 0`],
+    [v.duration - v.seconds > 0.25, `cut short: stopped at ${v.seconds} s of ${v.duration} s`],
+    [v.muted || v.volume === 0, `muted ${v.muted}, volume ${v.volume}`],
+    [!(v.audioBytes > 0), 'no audio decoded'],
+    [v.seconds < minSeconds, `minimum time: played ${v.seconds.toFixed(1)} s, under --min-seconds ${minSeconds}`],
+  ].find(([failed]) => failed);
+  if (failure) {
+    console.error(`play check failed: ${failure[1]}`);
+    process.exitCode = 1;
+  } else {
+    console.log(`played ${v.seconds.toFixed(1)} s, audio decoded (${v.audioBytes} bytes), videoWidth ${v.width}`);
+  }
 } finally {
   await browser.close();
   server.close();

@@ -21,4 +21,4 @@ def snap(v):
 def sprite_frame(frame, frames, every, loop):
     """Index of the sheet frame shown at a video frame; each sheet frame stays for `every` video frames."""
     step = frame // every
-    return step % frames if loop else min(step, frames - 1)
+    return step % frames if loop else max(0, min(step, frames - 1))

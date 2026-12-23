@@ -79,13 +79,13 @@ The writing and the signature on the contract are unreadable strokes, so they be
 
 | | |
 |---|---|
-| Picture | The town gate from the front. Fields and a road beyond it. Luna on the right |
+| Picture | The town gate from the front. Fields and a road beyond it. Luna on the right, in her furry look (a white rabbit in a purple hood with a crescent moon) |
 | Camera | Push forward through the gate; the gate frame leaves the picture |
 | Motion | The portcullis rises. Luna waves. The cart shrinks into the gate |
 | Sound | Chains. Instruments join the music |
 | Into next cut | The light beyond the gate brightens the frame |
-| Art needed | sky, wall and towers, portcullis, fields beyond the gate, ground, cart from behind, Luna (3 waving frames) |
-| Existing art | `assets/scenes/gate-pixel.png`, `art/luna.png` |
+| Art needed | sky, wall and towers, portcullis, fields beyond the gate, ground, cart from behind, Luna in her furry look (3 waving frames) |
+| Existing art | `assets/scenes/gate-pixel.png`, `native/locals/furry/popup/074.png` |
 
 ### Cut 5 · Four seasons on the road (0:20–0:27, 7 s)
 
@@ -173,6 +173,6 @@ Codex draws the art (user, 2026-12-22). Claude does camera, motion and compositi
 
 ## 7. Not decided yet
 
-1. **Luna's look.** The game lets the player switch people's looks between human, elf and furry, but there is one video, so Luna is human in it. The default at first launch is human, so the proposal is to leave it.
+1. **The game's default look.** Luna is furry in the video (user, 2026-12-24). The game's default look for people is human, so a player who has not changed the setting sees one Luna in the opening and another in the game. Whether the default becomes furry is still to decide.
 2. **The two lines in other languages.** Each release language needs both lines. They borrow from scripture rather than quote it, so the proposal is to translate the meaning per language.
 3. **Joining the start menu.** Using the last frame of cut 8 as the start menu's background joins them without a break. Changing the start menu is Codex's work.

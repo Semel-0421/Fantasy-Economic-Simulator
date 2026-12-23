@@ -28,7 +28,7 @@ Remotion is free for teams of up to 3 people, commercial use included (remotion.
 |---|---|---|
 | D1 | **Music decided (user, 2026-12-24): Google Flow Music** on the user's paid Google AI plan. Google's help pages list commercial use for Flow Music on AI Plus, Pro and Ultra; the full terms were not read. The user generated it from the brief in Task 6 and chose cut A of the take "Merchant Adventure (1)" (2026-12-24); the files and the recipe are in Task 6. Steam's content survey must name it as AI-made. **Effects decided (user, 2026-12-24): free assets.** CC0 files first; a file that needs a credit line is allowed with it. Each file's source address and licence go into `Tools/opening/public/audio/sfx/CREDITS.md`; the user approves each download | decided |
 | D2 | The game's music level defaults to 0. Does the opening follow it (silent by default) or play at its own level? | Task 8 |
-| D3 | Luna is human in the video (proposal in spec section 7) | Task 4, cut 4 |
+| D3 | **Decided (user, 2026-12-24): Luna appears in her furry look**, a white rabbit in a purple hood with a crescent moon (reference `Tools/v44/native/locals/furry/popup/074.png` on `claude/v44-m2-verify`). Still open, for the client: the game's default look is human, so the opening and the game show different Lunas unless the default changes | Task 8 |
 | D4 | The last frame becomes the start menu's background (spec section 7) | Task 8 |
 | D5 | The two lines in each release language, the English wording first (spec section 7) | Task 7's English master, Task 8 |
 
@@ -134,7 +134,7 @@ Cut 7 reuses `c5/handcart_loaded` and `c2/sparkle`; the sail that covers the fra
 - [ ] **Step 2: Run `node --test scripts/`.** Expected: FAIL.
 - [ ] **Step 3: Write `art-manifest.json` from the table and implement `check-art.mjs`.**
 - [ ] **Step 4: Run `node --test scripts/`.** Expected: PASS.
-- [ ] **Step 5: Write `ART.md`**, the brief for Codex: the spec's "Art needed" and "Existing art" rows per cut, the manifest rules above, the protagonist's rules (no face; hemp, hood and cloak, then the four outfits of cut 7; the silk sleeve of cut 8 matches outfit 4), the palette rule, and the hand-over check `npm run check:art`.
+- [ ] **Step 5: Write `ART.md`**, the brief for Codex: the spec's "Art needed" and "Existing art" rows per cut, the manifest rules above, the protagonist's rules (no face; hemp, hood and cloak, then the four outfits of cut 7; the silk sleeve of cut 8 matches outfit 4), Luna's furry look (D3), the palette rule, and the hand-over check `npm run check:art`.
 - [ ] **Step 6: Commit.**
 
 ### Task 4: Art (Codex)

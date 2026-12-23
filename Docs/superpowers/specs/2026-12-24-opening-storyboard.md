@@ -145,16 +145,16 @@ The user dropped the seal stamp on 2026-12-24.
 
 ## 5. Music [Proposal]
 
-One 45-second piece; the cuts change on the beat.
+One 45-second piece; the cuts change on the beat. Chosen by the user on 2026-12-24: a Google Flow Music take at 120 BPM, cut to 45 s (the plan's Task 6 has the files).
 
 | Span | Cuts | Feel |
 |---|---|---|
-| 0:00–0:09 | 1, 2 | one instrument, quiet |
+| 0:00–0:09 | 1, 2 | the first 3 s are birds and wind only; from 0:03 a solo lute, quiet |
 | 0:09–0:20 | 3, 4 | main theme starts, instruments join |
 | 0:20–0:27 | 5 | a walking beat, travelling |
-| 0:27–0:31 | 6 | first peak |
+| 0:27–0:31 | 6 | the music carries on; the coin effects make the peak |
 | 0:31–0:38 | 7 | grows stage by stage |
-| 0:38–0:45 | 8 | last peak, tail |
+| 0:38–0:45 | 8 | last peak; the final chord at 0:43 with the quill's last stroke, then the tail |
 
 ## 6. Amount of art [Proposal]
 
@@ -173,7 +173,7 @@ Codex draws the art (user, 2026-12-22). Claude does camera, motion and compositi
 
 ## 7. Not decided yet
 
-1. **Where the music comes from.** The game has no music files yet.
+1. **Where the sound effects come from.** The music is chosen (section 5); the game has no effect files yet.
 2. **Luna's look.** The game lets the player switch people's looks between human, elf and furry, but there is one video, so Luna is human in it. The default at first launch is human, so the proposal is to leave it.
 3. **The two lines in other languages.** Each release language needs both lines. They borrow from scripture rather than quote it, so the proposal is to translate the meaning per language.
 4. **Joining the start menu.** Using the last frame of cut 8 as the start menu's background joins them without a break. Changing the start menu is Codex's work.

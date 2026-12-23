@@ -26,7 +26,7 @@ Remotion is free for teams of up to 3 people, commercial use included (remotion.
 
 | # | Decision | Blocks |
 |---|---|---|
-| D1 | **Music decided (user, 2026-12-24): Google Flow Music** on the user's paid Google AI plan. Google's help pages list commercial use for Flow Music on AI Plus, Pro and Ultra; the full terms were not read. The user generates it from the brief in Task 6 and Claude fits it to the cuts. Steam's content survey must name it as AI-made. **Still open: where the sound effects come from** | Task 6 (effects) |
+| D1 | **Music decided (user, 2026-12-24): Google Flow Music** on the user's paid Google AI plan. Google's help pages list commercial use for Flow Music on AI Plus, Pro and Ultra; the full terms were not read. The user generated it from the brief in Task 6 and chose cut A of the take "Merchant Adventure (1)" (2026-12-24); the files and the recipe are in Task 6. Steam's content survey must name it as AI-made. **Still open: where the sound effects come from** | Task 6 (effects) |
 | D2 | The game's music level defaults to 0. Does the opening follow it (silent by default) or play at its own level? | Task 8 |
 | D3 | Luna is human in the video (proposal in spec section 7) | Task 4, cut 4 |
 | D4 | The last frame becomes the start menu's background (spec section 7) | Task 8 |
@@ -158,7 +158,7 @@ Cut 7 reuses `c5/handcart_loaded` and `c2/sparkle`; the sail that covers the fra
 - Consumes: `CUTS`, `snap`, `spriteFrame`, `Layer`, `Sprite`, the manifest keys.
 - Produces, in `src/camera.ts`: one pure function per cut, `cameraN(f: number): Record<string, {x: number; y: number; scale: number}>`, from the cut-local frame to each layer's placement. Components only draw what it returns.
 - Produces: composition `Opening` (1350 frames) that mounts `CutN` in a `Sequence` at `CUTS[N-1].start`. It contains no text.
-- Produces: `src/captions.json` (global frames; `box` = x, y, width, height): `[{"id": "begin", "from": 30, "to": 105, "box": [400, 240, 800, 80], "reveal": "fade"}, {"id": "end", "from": 1225, "to": 1349, "box": [520, 660, 560, 80], "reveal": "wipe", "revealUntil": 1295}]`. The client reads the same file in Task 8.
+- Produces: `src/captions.json` (global frames; `box` = x, y, width, height): `[{"id": "begin", "from": 30, "to": 105, "box": [400, 240, 800, 80], "reveal": "fade"}, {"id": "end", "from": 1225, "to": 1349, "box": [520, 660, 560, 80], "reveal": "wipe", "revealUntil": 1290}]`. The client reads the same file in Task 8.
 - Produces: `src/lines/<lang>.json` = `{"begin": string, "end": string}` (`ko`: "첫 시작은 겨자씨 같은 한 알.", "끝은 창대하리라"), `<Captions lang />`, and composition `OpeningMaster` = `Opening` + `Captions`.
 
 Per-cut numbers (cut-local frames; positions in pixels):
@@ -172,9 +172,9 @@ Per-cut numbers (cut-local frames; positions in pixels):
 | 5 | `ground_*` scrolls 16 px a frame, `trees_*` 8, `far_*` 2, `sky_*` 0. Seasons change at frames 52, 105, 157 by a soft wipe that travels with the tree layer. `hero_walk` and `wheel` every 3. `eyes` at frames 120–150. `snow` falls from frame 157; white overlay 0 → 100% over frames 195–210 |
 | 6 | Frames 0–44: `city_buildings` tilts up 400 px. Frames 45–119: `counter`; `coin_fall` every 3, 12 coins staggered; `pile` stage at frames 60, 80, 100; 4 px shake at each stage; `scales` tips with the pile |
 | 7 | Beats at frames 0, 52, 105, 157: handcart, 3 wagons (each 30 frames apart, rolling in from the left), workshop (rises 40 px with `smoke`), ship (slides in from the right). `hero_back` frame = beat index, with `sparkle` at each change. All layers scale 1.0 → 0.952. Frames 195–209: `ship` scales to cover the frame |
-| 8 | Frames 0–74: `map` scales 1.0 → 0.769 (from its 2080 px width down to 1600); three `model_ship` slide 300 px outward from the middle continent and `routes` is revealed behind them. Frames 75–164: `hand_quill` enters from the lower right by frame 80 and writes on frames 85–155 (every 4), its tip moving from x 520 to x 1080 at y 700. Frames 165–209: the hand leaves by frame 175; hold |
+| 8 | Frames 0–74: `map` scales 1.0 → 0.769 (from its 2080 px width down to 1600); three `model_ship` slide 300 px outward from the middle continent and `routes` is revealed behind them. Frames 75–164: `hand_quill` enters from the lower right by frame 80 and writes on frames 85–150 (every 4), its tip moving from x 520 to x 1080 at y 700. Frames 165–209: the hand leaves by frame 175; hold |
 
-- [ ] **Step 1: Write the failing tests.** `captions.test.ts`: every caption's box lies inside 1600×900, `from < to <= 1349`, and `end.revealUntil` is 1295, the frame the quill's tip reaches x 1080. `camera.test.ts`: for every cut N and every frame of it, every `x` and `y` of `cameraN(f)` is a whole number, and `cameraN` of the cut's last frame equals the end values in the table (pinned as literals).
+- [ ] **Step 1: Write the failing tests.** `captions.test.ts`: every caption's box lies inside 1600×900, `from < to <= 1349`, and `end.revealUntil` is 1290, the frame the quill's tip reaches x 1080. `camera.test.ts`: for every cut N and every frame of it, every `x` and `y` of `cameraN(f)` is a whole number, and `cameraN` of the cut's last frame equals the end values in the table (pinned as literals).
 - [ ] **Step 2: Run `npm test`.** Expected: FAIL.
 - [ ] **Step 3: Implement `camera.ts`, then `CutN.tsx`, one cut per commit**, in the order the art arrives. A cut whose art is not in yet draws its sketch panel (Task 2) so `Opening` always renders.
 - [ ] **Step 4: After each cut:** `npm test` passes; render the cut (`remotion render Opening out/cutN.mp4 --frames=<start>-<end>`) and send it to the user with the still for Task 4's gate.
@@ -199,7 +199,9 @@ Structure: (1) the first 8 seconds are almost silent, one solo lute playing a sm
 The same small motif from the start returns, big and triumphant, at the end. Length about 60 seconds.
 ```
 
-- [ ] **Step 1:** Place the files D1 provides; the music's beats fall on the cut starts and the last beat on frame 1295, the quill's last stroke. A piece that does not fit is cut to fit or sent back; the cut times do not move for the music.
+**Chosen music (user, 2026-12-24).** Source `D:/FES-promo/opening/music-source.wav` (59.2 s, 120 BPM, first downbeat at 1.96 s, 28 bars of 2 s, final chord on the downbeat of bar 28). The 45-second cut `D:/FES-promo/opening/music-45s.wav` is cut A; both stay outside git (over 5 MB). Recipe, to repeat if Task 2's gate changes cut lengths: silence until 3.0 s of video; the source's first downbeat at 3.0 s; source bars 14 to 20 (27.96–41.96 s) removed with a 30 ms equal-power crossfade that ends 30 ms before the downbeat, which puts the splice at 29.0 s of video; gain −2.5 dB; 0.5 s fade-out to end at 45.0 s. Measured: beats on the video's half-seconds (median offset +6 ms), the main melody enters at 9.0 s, the level steps up at 31.0 s, the final chord lands at 43.0 s (frame 1290), −16.4 LUFS, true peak −2.4 dBFS. `public/audio/music.ogg` is encoded from this cut. The take has no peak of its own at 27 s; the coin effects carry cut 6.
+
+- [ ] **Step 1:** Place the files D1 provides; the music's beats fall on the cut starts and the last beat, the final chord, on frame 1290 with the quill's last stroke. A piece that does not fit is cut to fit or sent back; the cut times do not move for the music.
 - [ ] **Step 2: Level check.** Render, then `ffmpeg -i out/opening.webm -af ebur128 -f null -`. Expected: integrated loudness between −17 and −15 LUFS, true peak under −1 dBTP.
 - [ ] **Step 3: Commit.**
 

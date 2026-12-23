@@ -164,8 +164,9 @@ impl BuyGoods {
     ) -> Escrow {
         let quote = quote_direct(ctx, order, cost).expect("validated and funded player purchase");
         let markets = ctx.world.get_mut::<MarketStore>();
-        assert!(markets.hold_owned(order.cell, &quote.fills));
-        park(ctx, order, quote, deposit)
+        let liens = markets.hold_owned(order.cell, &quote.fills);
+        let liens = liens.expect("the quoted goods are on the shelf");
+        park(ctx, order, (quote, liens), deposit)
     }
 
     /// Stores the purchase's receipt, one fill per market lot taken: open while `escrow` holds

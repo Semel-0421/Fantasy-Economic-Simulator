@@ -347,6 +347,7 @@ impl ProductionJob<'_> {
 
     /// `bid_for_inputs` from a current reading.
     fn bid_from_plan(&mut self, f: usize, plan: &Plan) {
+        self.note_lacks(f, plan.output, plan.input_cost, plan.output_worth);
         if plan.input_cost >= plan.output_worth || plan.input_cost > self.facility_cash[f] {
             return;
         }

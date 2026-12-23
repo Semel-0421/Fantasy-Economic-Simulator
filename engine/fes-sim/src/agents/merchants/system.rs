@@ -527,12 +527,85 @@ impl Caches {
     }
 }
 
+/// The cells where facilities lack inputs this week, each lack worth its cap less what a unit
+/// consigned there bears for a week: the operator's charges (where the node has an operator) and
+/// a raw good's spoilage.
+fn fill_consign_rooms(ctx: &SimContext, rooms: &mut super::consign::ConsignRooms) {
+    use crate::agents::production::demand::FacilityDemand;
+    use crate::economy::settlement::market_operator;
+
+    let Some(demand) = ctx.services.try_get::<FacilityDemand>() else {
+        return;
+    };
+    let markets = ctx.world.get::<MarketStore>();
+    let starts = &markets.market_cell_start;
+    let decay = ctx.services.database.config.market_decay_permille;
+    for cell in demand.cells() {
+        let node = starts.partition_point(|&start| start as usize <= cell) - 1;
+        let operated = market_operator(&ctx.world, markets, node as i32).is_some();
+        let good = markets.cell_good[cell] as usize;
+        let spoil = i64::from(decay * i32::from(markets.good_raw[good] == 1));
+        rooms.add(cell, demand.at(cell), |cap| {
+            let charge = if operated {
+                markets.consign_charge(cell, cap)
+            } else {
+                0
+            };
+            cap - charge - (cap * spoil + 999) / 1_000
+        });
+    }
+}
+
+/// The dealers' schedules of the cells where facilities lack inputs this week: each cell's
+/// households' schedule (from `priced`, in cell order) with the facilities' bands after it.
+fn facility_bids(
+    ctx: &SimContext,
+    dealers: &[i32],
+    priced: &[(usize, crate::economy::markets::WholesaleBids)],
+) -> Vec<(usize, crate::economy::markets::WholesaleBids)> {
+    use crate::agents::production::demand::FacilityDemand;
+    use crate::economy::markets::WholesaleBids;
+
+    let Some(demand) = ctx.services.try_get::<FacilityDemand>() else {
+        return Vec::new();
+    };
+
+    let groups = ctx.world.get::<GroupTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let starts = &markets.market_cell_start;
+    let mut out = Vec::new();
+    for cell in demand.cells() {
+        let node = starts.partition_point(|&start| start as usize <= cell) - 1;
+        let end = starts[node] as usize + markets.market_cell_count[node] as usize;
+        let dealer = dealers.get(node).copied().unwrap_or(-1);
+        if cell >= end || dealer < 0 || groups.cash[dealer as usize] <= 0 {
+            continue;
+        }
+        if markets.price[cell] <= 1 {
+            continue;
+        }
+        let household = priced
+            .binary_search_by_key(&cell, |&(c, _)| c)
+            .ok()
+            .map(|at| priced[at].1.clone());
+        let target = (node as i32, cell);
+        if let Some(bids) =
+            WholesaleBids::with_facility_lacks(ctx, target, dealer, household, demand.at(cell))
+        {
+            out.push((cell, bids));
+        }
+    }
+    out
+}
+
 impl MerchantSystem {
     fn prepare_wholesale_bids(&mut self, ctx: &SimContext) {
         use crate::economy::markets::WholesaleBidPass;
 
         self.scratch.resale_room.clear();
         self.scratch.wholesale_bids.clear();
+        self.scratch.consign.clear();
+        fill_consign_rooms(ctx, &mut self.scratch.consign);
         if ctx.services.database.config.lod_mode == 2 {
             return;
         }
@@ -561,7 +634,10 @@ impl MerchantSystem {
         drop(evaluators);
         #[cfg(feature = "testing")]
         self.check_wholesale_bids(ctx, &bids);
+        let facility = facility_bids(ctx, dealers, &bids);
         self.scratch.wholesale_bids.extend(bids);
+        // A cell's schedule with the facilities' bands replaces its households' one.
+        self.scratch.wholesale_bids.extend(facility);
     }
 
     /// The pass must price exactly the cells, in the order, of one `WholesaleBids::at` per cell

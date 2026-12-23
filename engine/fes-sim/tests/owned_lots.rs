@@ -55,7 +55,8 @@ fn pledged_units_keep_their_owner_and_intake_price_through_loss_and_reload() {
     assert!(m.pledge(0, owner, 8, 7));
     assert!(!m.pledge(0, owner, 3, 8));
     assert_eq!(m.withdraw_owned(0, owner, 10), 2);
-    assert!(m.quote_owned(0, buyer, 10).is_empty());
+    // A lien, not a lock: the pledged units stay on sale.
+    assert_eq!(m.quote_owned(0, buyer, 10)[0].units, 8);
     let (_, losses) = m.spoil_with_owners(0, 3);
     assert_eq!((losses[0].owner, losses[0].units), (owner, 3));
     let mut w = DotNetWriter::new(Vec::new());

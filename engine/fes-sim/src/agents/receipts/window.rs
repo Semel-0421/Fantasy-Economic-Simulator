@@ -4,6 +4,7 @@ use super::{Escrow, ReceiptBook, ReceiptId, ReceiptRecorder, ReceiptStatus, Trad
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::player::PlayerState;
 use crate::context::SimContext;
+use crate::economy::markets::HeldLien;
 use crate::economy::settlement::settle_market_money;
 use crate::economy::{MarketOrder, MarketOrderQuote, MarketStore};
 use crate::stats::Account;
@@ -58,7 +59,7 @@ pub(crate) fn escrowed_coins(world: &WorldState, currency: i32) -> i64 {
 pub(crate) fn park(
     ctx: &mut SimContext,
     order: MarketOrder,
-    quote: MarketOrderQuote,
+    (quote, liens): (MarketOrderQuote, Vec<HeldLien>),
     deposit: Option<(Account, i64)>,
 ) -> Escrow {
     let currency = quote.buyer_currency;
@@ -81,6 +82,7 @@ pub(crate) fn park(
             .into_iter()
             .collect(),
         deposit,
+        liens,
     }
 }
 
@@ -123,10 +125,12 @@ fn settle(ctx: &mut SimContext, id: ReceiptId) {
         quote,
         coins,
         deposit,
+        liens,
     } = escrow;
     return_coins(ctx, &coins);
     let markets = ctx.world.get_mut::<MarketStore>();
     markets.settle_held(order.cell, &quote.fills);
+    markets.sell_held_liens(&liens);
     let recorder = ReceiptRecorder::start(ctx);
     if let Some((account, amount)) = deposit {
         let drawn = crate::commands::trade::draw_deposit(ctx, account, amount);
@@ -152,10 +156,7 @@ pub(crate) fn cancel_receipt(ctx: &mut SimContext, id: ReceiptId) -> (TradeRecei
     let cargo = ctx.world.get_mut::<CargoTable>();
     cargo.remove_receipt(PLAYER_CART, receipt.good, id);
     let markets = ctx.world.get_mut::<MarketStore>();
-    for fill in &receipt.fills {
-        let lot = fill.source.expect("a purchase takes market lots");
-        markets.restore_held(fill.cell, lot);
-    }
+    markets.restore_held(escrow.order.cell, &escrow.quote.fills, &escrow.liens);
     return_coins(ctx, &escrow.coins);
     (receipt, escrow)
 }

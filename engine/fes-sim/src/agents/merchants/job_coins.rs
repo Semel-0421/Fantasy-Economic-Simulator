@@ -52,17 +52,114 @@ impl DetailedJob<'_> {
             .min(self.s.household_cash[u(owner)].max(0) / price)
     }
 
-    pub(super) fn local_sale_value(&self, a: usize, node: i32, cell: i32, units: i64) -> i64 {
+    /// What `units` bring in `cell` after `ahead` units already consigned there in the same
+    /// valuation: households first, then the facilities' room, the dealer for the rest. Also
+    /// returns the units consigned.
+    pub(super) fn local_sale_value(
+        &self,
+        a: usize,
+        node: i32,
+        cell: i32,
+        units: i64,
+        ahead: i64,
+    ) -> (i64, i64) {
         let retail = self.household_units(a, node, cell, units);
-        retail * i64::from(self.p.price[u(cell)])
-            + self.wholesale_value(cell, retail, units - retail, self.trader_cash(node))
+        let left = self.consign_units(a, node, cell, units - retail, ahead);
+        let rest = (retail, units - retail - left);
+        let value = retail * i64::from(self.p.price[u(cell)])
+            + self.x.consign.value(u(cell), ahead, left)
+            + self.dealer_value(cell, rest, self.trader_cash(node), ahead + left);
+        (value, left)
+    }
+
+    /// How many of `units` the group would consign in `cell` after `ahead` others: within what
+    /// the facilities lack, and only where a consigned unit beats the dealer's offer.
+    pub(super) fn consign_units(
+        &self,
+        a: usize,
+        node: i32,
+        cell: i32,
+        units: i64,
+        ahead: i64,
+    ) -> i64 {
+        if self.consign_value(a, node, cell) > self.offer_at(cell) {
+            units.min(self.x.consign.units(u(cell)) - ahead).max(0)
+        } else {
+            0
+        }
+    }
+
+    /// `wholesale_value` of `units` after `ahead` once `consigned` units lie on the shelf for the
+    /// facilities: the dealer no longer bids for those.
+    pub(super) fn dealer_value(
+        &self,
+        cell: i32,
+        (ahead, units): (i64, i64),
+        cash: i64,
+        consigned: i64,
+    ) -> i64 {
+        if consigned <= 0 {
+            return self.wholesale_value(cell, ahead, units, cash);
+        }
+        self.x.wholesale_bids.get(&u(cell)).map_or(0, |schedule| {
+            let mut schedule = schedule.clone();
+            schedule.yield_facility(consigned);
+            schedule.proceeds(ahead, units, cash)
+        })
     }
 
     pub(super) fn sale_unit_price(&self, a: usize, node: i32, cell: i32) -> i64 {
         if self.household_units(a, node, cell, 1) > 0 {
             i64::from(self.p.price[u(cell)])
         } else {
+            self.offer_at(cell).max(self.consign_value(a, node, cell))
+        }
+    }
+
+    /// What households or the dealer pay for the next unit: no consigning for facilities.
+    pub(super) fn plain_unit_price(&self, a: usize, node: i32, cell: i32) -> i64 {
+        if self.household_units(a, node, cell, 1) > 0 {
+            i64::from(self.p.price[u(cell)])
+        } else {
             self.offer_at(cell)
+        }
+    }
+
+    /// How many units the value `there` of a unit carried to `cell` holds for: where it rests on
+    /// consigning for the facilities (households and the dealer pay less, `plain_cap` bounding an
+    /// unknown market's price), no more than the facilities still lack.
+    pub(super) fn units_worth_there(
+        &self,
+        a: usize,
+        node: i32,
+        cell: i32,
+        there: i64,
+        plain_cap: i64,
+    ) -> i64 {
+        if there <= 0 || self.consign_value(a, node, cell) <= 0 {
+            return i64::MAX;
+        }
+        let price = i64::from(self.p.price[u(cell)]);
+        let plain = if self.buyers_pay(a, node, cell, price) {
+            let direct = self.plain_unit_price(a, node, cell).min(plain_cap);
+            self.earn(a, node, direct.max(self.offer_at(cell)))
+        } else {
+            0
+        };
+        if there > plain {
+            self.x.consign.units(u(cell))
+        } else {
+            i64::MAX
+        }
+    }
+
+    /// What the next unit the group consigns in `cell` for its facilities is worth, 0 without
+    /// room; only at home on its continent, as facilities buy only from owners of their own.
+    pub(super) fn consign_value(&self, a: usize, node: i32, cell: i32) -> i64 {
+        if self.abroad(a, node) {
+            0
+        } else {
+            self.x.consign.unit_value(u(cell))
         }
     }
 
@@ -440,8 +537,14 @@ impl DetailedJob<'_> {
         }
     }
 
-    /// A fair lot needs a funded market buyer or domestic households with cash and unmet need.
+    /// A fair lot needs a funded market buyer, domestic households with cash and unmet need, or
+    /// facilities that lack the good (a consigned unit is paid when one of them buys it).
     pub(super) fn traders_pay(&self, a: usize, node: i32, cell: i32, price: i64) -> bool {
+        self.consign_value(a, node, cell) > 0 || self.buyers_pay(a, node, cell, price)
+    }
+
+    /// `traders_pay` without the facilities: buyers that pay on delivery.
+    pub(super) fn buyers_pay(&self, a: usize, node: i32, cell: i32, price: i64) -> bool {
         let units = i64::from(self.r.judge_coin_units);
         if units <= 0 {
             return true;

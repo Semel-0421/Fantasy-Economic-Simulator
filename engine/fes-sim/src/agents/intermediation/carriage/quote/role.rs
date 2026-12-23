@@ -174,17 +174,18 @@ fn at_affordable_freight(
     ))
 }
 
-/// Quarter planning values the row's own viable trip with the existing no-margin own freight.
+/// Quarter planning values the row's own viable trip along `road` with the existing no-margin own
+/// freight.
 pub(crate) fn trading_trip(
     ctx: &SimContext,
     inputs: &CarriageQuoteInputs,
     row: i32,
-    load: CarriageLoad,
+    (load, road): (CarriageLoad, usize),
     capacity: i32,
     projected: bool,
 ) -> Option<(i64, Fx)> {
     let mode = role_mode(ctx, row, projected.then_some(load.origin))?;
-    let route = inputs.route(ctx, load.origin, load.destination)?;
+    let route = AggregateRoute::direct(ctx.services.get(), road);
     let back = inputs.route(ctx, load.destination, load.origin)?;
     let trips = (load.units - 1) / capacity + 1;
     if trips * (route.weeks + back.weeks) > WEEKS_PER_QUARTER {

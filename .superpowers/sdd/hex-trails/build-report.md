@@ -478,4 +478,12 @@ Verdict on 6a7d8987 and 8d5c8593: REVISE. All seven findings are fixed; each tes
 
 Checks, once on the merged tree: `cargo fmt --check` and clippy (`-D warnings`) clean; fes-data and fes-core `154 passed, 7 skipped`; fes-sim, the filter of Merged tree 2 with `player_commands` and `start::history` added, `707 passed, 1689 skipped`. The full suite was not run. No wasm leftover was met. For the client: nothing new.
 
+## Closing (third review, PASS with three minor points)
+
+1. **Turns of a trail.** `trail.max_turns` was already refused outside 1 to 8 at the config read (`max_turns_is_one_to_eight`); a compile-time check now ties that 8 to `MOST_ROUTE_TURNS`. `compute_trails` asks `route_fault` for turns and charge, so a config made by hand is refused as well. Test: `turns_past_the_bound_are_refused_not_cut` (failed first: 1001 turns were taken).
+2. **The forecast prices the route it asked the licence of.** `compare_route` could pick another way: weeks, fees, risk and tolls came from the shortest path of the pair, which may be another route or several hops. That can happen on real maps, for one pair needs only a direct route longer than a way round. The route is now passed down to `trading_trip` (`AggregateRoute::direct`). The empty way back still takes the shortest path. This changes opening and quarterly role forecasts wherever a direct route is not the shortest way. Test: `a_forecast_prices_the_route_it_asked_the_licence_of` (failed first: both routes cost 85).
+3. **Roads of charge 0** are back in `random_world`; the brute-force comparison holds with them (floor 1).
+
+Checks: fmt and clippy clean; fes-data and fes-core `154 passed, 7 skipped`; fes-sim, the filter of Review 2 with `seeding`, `intermediation`, `hiring` and `relocation` added, `838 passed, 1560 skipped`.
+
 END OF REPORT

@@ -82,6 +82,14 @@ pub(crate) struct AggregateRoute {
 }
 
 impl AggregateRoute {
+    /// The one route `road`, whatever is shorter.
+    pub(crate) fn direct(routes: &RouteTable, road: usize) -> Self {
+        Self {
+            roads: vec![road as i32],
+            weeks: routes.travel_turns[road].max(1),
+        }
+    }
+
     pub(crate) fn between(
         distances: &RoadDistances,
         routes: &RouteTable,

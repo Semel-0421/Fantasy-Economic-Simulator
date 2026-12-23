@@ -4,7 +4,7 @@ use crate::world::build_nodes;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{DetRandom, Fx, RouteTerrain};
 use fes_data::database::GameDatabase;
-use fes_data::map::{MapNodeDef, MOST_ROUTE_CHARGE};
+use fes_data::map::{MapNodeDef, MOST_ROUTE_CHARGE, MOST_ROUTE_TURNS};
 use fes_data::{FileDataSource, MapDef, TileTerrain};
 use std::collections::BTreeMap;
 
@@ -230,6 +230,22 @@ fn a_charge_past_the_bound_is_refused_not_cut() {
     }
 }
 
+/// The config reader allows no such limit; a config made by hand may.
+#[test]
+fn turns_past_the_bound_are_refused_not_cut() {
+    let turns = |extra: i32| {
+        let mut world = grid(&["12"]);
+        world.config.trail_max_turns = i32::MAX;
+        world.config.terrain_extra_turns[RouteTerrain::Trail as usize] = extra;
+        let direct = |_, _| false;
+        let trails = compute_trails(&world.tiles, &world.nodes, &world.config, &direct, None);
+        trails.map(|t| t[0].travel_turns)
+    };
+    assert_eq!(turns(MOST_ROUTE_TURNS - 1), Ok(MOST_ROUTE_TURNS));
+    let refused = turns(MOST_ROUTE_TURNS).unwrap_err().to_string();
+    assert!(refused.contains("Trail 1->2: travel_turns"), "{refused}");
+}
+
 #[test]
 fn each_place_keeps_its_cheapest_and_both_ends_must_agree() {
     // Place 1 in the middle of six; every place of the ring also touches two others of it.
@@ -318,8 +334,7 @@ fn random_world(rng: &mut DetRandom) -> World {
         }];
     }
     world.config.trail_min_cost_per_unit_permille = rng.next_int(4000);
-    world.road =
-        (rng.next_int(8) > 0).then(|| (rng.next_int_range(1, 9), rng.next_int_range(1, 5)));
+    world.road = (rng.next_int(8) > 0).then(|| (rng.next_int(9), rng.next_int_range(1, 5)));
     let trail = RouteTerrain::Trail as usize;
     world.config.terrain_extra_turns[trail] = rng.next_int(3);
     // Halves, so the test's own sums are exact.

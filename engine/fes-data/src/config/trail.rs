@@ -2,7 +2,11 @@
 
 use super::reader::{bad, Reader};
 use super::SimulationConfig;
+use crate::map::MOST_ROUTE_TURNS;
 use crate::{DataError, TileTerrain};
+
+/// The highest `trail.max_turns`.
+const MOST_TURNS: i32 = 8;
 
 /// Placeholders until the balancing pass; water is impassable and has no key.
 pub(super) fn defaults(c: &mut SimulationConfig) {
@@ -28,7 +32,8 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     }
     let river = &mut c.trail_river_time_permille;
     *river = within(r, "trail.river_time", *river, 0, any)?;
-    c.trail_max_turns = within(r, "trail.max_turns", c.trail_max_turns, 1, 8)?;
+    const { assert!(MOST_TURNS <= MOST_ROUTE_TURNS) };
+    c.trail_max_turns = within(r, "trail.max_turns", c.trail_max_turns, 1, MOST_TURNS)?;
     c.trail_max_per_place = within(r, "trail.max_per_place", c.trail_max_per_place, 0, 12)?;
     let floor = &mut c.trail_min_cost_per_unit_permille;
     *floor = within(r, "trail.min_cost_per_unit", *floor, 0, any)?;

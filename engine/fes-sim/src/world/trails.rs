@@ -5,7 +5,7 @@ mod tests;
 use super::nodes::NodeTable;
 use crate::error::SimError;
 use fes_core::{Fx, RouteTerrain, WorldLevel};
-use fes_data::map::MOST_ROUTE_CHARGE;
+use fes_data::map::route_fault;
 use fes_data::{SimulationConfig, TileMap, TileTerrain};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
@@ -28,7 +28,8 @@ pub struct Trail {
 
 /// The trails of a map, sorted by `(a, b)`. `direct` answers whether the map data has a route
 /// between two nodes, either way. `cheapest_road` is `(cost_per_unit, travel_turns)` of the Road
-/// that charges and has the lowest cost per turn. A trail dearer than a route may be is refused.
+/// that charges and has the lowest cost per turn. A trail longer or dearer than a route
+/// may be is refused.
 pub fn compute_trails(
     tiles: &TileMap,
     nodes: &NodeTable,
@@ -60,12 +61,10 @@ pub fn compute_trails(
         }
         let least = charge_floor(config, cheapest_road, turns);
         let cost = own_charge(config, charge).max(least);
-        if cost > i128::from(MOST_ROUTE_CHARGE) {
-            return Err(SimError::Invalid(format!(
-                "Trail {}->{}: its charge must be <= {MOST_ROUTE_CHARGE}, not {cost}.",
-                nodes.key_of(a),
-                nodes.key_of(b)
-            )));
+        let cost = i64::try_from(cost).unwrap_or(i64::MAX);
+        if let Some(fault) = route_fault(turns, cost, 0) {
+            let (a, b) = (nodes.key_of(a), nodes.key_of(b));
+            return Err(SimError::Invalid(format!("Trail {a}->{b}: {fault}")));
         }
         trails.push(Trail {
             a,

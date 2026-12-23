@@ -10,7 +10,7 @@
 
 **Spec:** `Docs/superpowers/specs/2026-12-24-opening-storyboard.md` (Korean copy and the sketch sheet `.svg` beside it). Read it first; "cut N" below is its section 4.
 
-**State:** Draft of 2026-12-24, awaiting the user's review. Revised the same day for the user's changes to cuts 1, 2 and 8 (candle and contract, the two lines of text, model ships and the quill); the seal stamp was dropped by the user. Not reviewed by Codex yet.
+**State:** Draft of 2026-12-24. The user started Tasks 1 and 2 on 2026-12-24; Codex reviews the plan once after Task 2's gate, before any art is ordered (the gate may change cut lengths, so an earlier review would be done twice; Claude's call). Revised the same day for the user's changes to cuts 1, 2 and 8 (candle and contract, the two lines of text, model ships and the quill); the seal stamp was dropped by the user. Not reviewed by Codex yet.
 
 ## Who does what
 
@@ -26,7 +26,7 @@ Remotion is free for teams of up to 3 people, commercial use included (remotion.
 
 | # | Decision | Blocks |
 |---|---|---|
-| D1 | **Music decided (user, 2026-12-24): Google Flow Music** on the user's paid Google AI plan. Google's help pages list commercial use for Flow Music on AI Plus, Pro and Ultra; the full terms were not read. The user generated it from the brief in Task 6 and chose cut A of the take "Merchant Adventure (1)" (2026-12-24); the files and the recipe are in Task 6. Steam's content survey must name it as AI-made. **Still open: where the sound effects come from** | Task 6 (effects) |
+| D1 | **Music decided (user, 2026-12-24): Google Flow Music** on the user's paid Google AI plan. Google's help pages list commercial use for Flow Music on AI Plus, Pro and Ultra; the full terms were not read. The user generated it from the brief in Task 6 and chose cut A of the take "Merchant Adventure (1)" (2026-12-24); the files and the recipe are in Task 6. Steam's content survey must name it as AI-made. **Effects decided (user, 2026-12-24): free assets.** CC0 files first; a file that needs a credit line is allowed with it. Each file's source address and licence go into `Tools/opening/public/audio/sfx/CREDITS.md`; the user approves each download | decided |
 | D2 | The game's music level defaults to 0. Does the opening follow it (silent by default) or play at its own level? | Task 8 |
 | D3 | Luna is human in the video (proposal in spec section 7) | Task 4, cut 4 |
 | D4 | The last frame becomes the start menu's background (spec section 7) | Task 8 |
@@ -180,7 +180,7 @@ Per-cut numbers (cut-local frames; positions in pixels):
 - [ ] **Step 4: After each cut:** `npm test` passes; render the cut (`remotion render Opening out/cutN.mp4 --frames=<start>-<end>`) and send it to the user with the still for Task 4's gate.
 - [ ] **Step 5: Commit** each cut by path.
 
-### Task 6: Sound (music from Flow Music; effects after D1)
+### Task 6: Sound (music from Flow Music; effects from free assets)
 
 **Files:**
 - Create: `Tools/opening/public/audio/music.ogg`, `public/audio/sfx/*.wav`, `Tools/opening/src/Sound.tsx`
@@ -201,7 +201,7 @@ The same small motif from the start returns, big and triumphant, at the end. Len
 
 **Chosen music (user, 2026-12-24).** Source `D:/FES-promo/opening/music-source.wav` (59.2 s, 120 BPM, first downbeat at 1.96 s, 28 bars of 2 s, final chord on the downbeat of bar 28). The 45-second cut `D:/FES-promo/opening/music-45s.wav` is cut A; both stay outside git (over 5 MB). Recipe, to repeat if Task 2's gate changes cut lengths: silence until 3.0 s of video; the source's first downbeat at 3.0 s; source bars 14 to 20 (27.96–41.96 s) removed with a 30 ms equal-power crossfade that ends 30 ms before the downbeat, which puts the splice at 29.0 s of video; gain −2.5 dB; 0.5 s fade-out to end at 45.0 s. Measured: beats on the video's half-seconds (median offset +6 ms), the main melody enters at 9.0 s, the level steps up at 31.0 s, the final chord lands at 43.0 s (frame 1290), −16.4 LUFS, true peak −2.4 dBFS. `public/audio/music.ogg` is encoded from this cut. The take has no peak of its own at 27 s; the coin effects carry cut 6.
 
-- [ ] **Step 1:** Place the files D1 provides; the music's beats fall on the cut starts and the last beat, the final chord, on frame 1290 with the quill's last stroke. A piece that does not fit is cut to fit or sent back; the cut times do not move for the music.
+- [ ] **Step 1:** Place the music and the free effect files. No effect file goes in without a licence that allows commercial use in a game, and each is logged in `sfx/CREDITS.md` (file, source address, licence, credit line if one is required); the music's beats fall on the cut starts and the last beat, the final chord, on frame 1290 with the quill's last stroke. A piece that does not fit is cut to fit or sent back; the cut times do not move for the music.
 - [ ] **Step 2: Level check.** Render, then `ffmpeg -i out/opening.webm -af ebur128 -f null -`. Expected: integrated loudness between −17 and −15 LUFS, true peak under −1 dBTP.
 - [ ] **Step 3: Commit.**
 
@@ -236,5 +236,5 @@ The client changes at M3, so file and function names are read at that time; this
 
 ## Self-review notes
 
-- Spec coverage: section 3 → Global Constraints; cuts 1 to 8 → Tasks 3 to 5; music (section 5) → Task 6; art amount (section 6) → Task 3's manifest; open items 1, 2, 3, 4 (section 7) → D1, D3, D5, D4. D2 is new: the spec did not say what the default music level of 0 means for the opening.
+- Spec coverage: section 3 → Global Constraints; cuts 1 to 8 → Tasks 3 to 5; music (section 5) → Task 6; art amount (section 6) → Task 3's manifest; open items 1, 2, 3 (section 7) → D3, D5, D4; the music and the effects (D1) are decided. D2 is new: the spec did not say what the default music level of 0 means for the opening.
 - Not in this plan: a "watch the opening again" menu entry, subtitles, and a trailer cut; none was asked for.

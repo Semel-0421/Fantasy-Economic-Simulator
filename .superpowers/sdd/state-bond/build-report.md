@@ -209,3 +209,9 @@ Departures:
 - `room` is `state_room` for the player as the buyer, the call `BuyBond` makes.
 - `the_view_shows_what_the_accounts_hold_now` is one test more than the plan has: it checks `fund_now`, `crown_now` and `behind_now` for a nation behind.
 - The `credibility_state` refund test and the information lines of `coins_are_conserved_across_purse_wallet_and_fund` read the year's grants from `published`, because the counter is 0 after week 51.
+
+## Task 9: merge, package gate and report
+
+`claude/plan4a-impl` (`895c8a7`) was merged after Task 8, without a conflict (`65ad62e`). Gate on the merged tree: `Summary [ 207.433s] 967 tests run: 967 passed, 1281 skipped`; clippy and fmt clean. The package report is `.superpowers/sdd/plan4c/task-C1b-report.md`. Step 3 is the Planner's.
+
+No point is open: both stopped points were decided by the lead.

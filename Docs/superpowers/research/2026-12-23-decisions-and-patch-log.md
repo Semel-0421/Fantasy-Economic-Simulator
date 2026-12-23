@@ -117,6 +117,15 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - Not run: the full default suite after this change (package gate 995 and 299 focused tests passed); it runs with the statistics join.
 - Gemini CLI as a second reviewer failed (free tier of the API key; Google login for individuals closed). Reviews stay in Antigravity, split over its Gemini and Claude models (user 12-23).
 
+### Plan 4c C2 built; reviews and decisions (12-23)
+
+- C2 (emergency spending, debasement and reminting, C1's four low points) is built on `claude/plan4c-c2`; not joined yet. Reviews: Gemini through the user (REVISE, two must-fix: ledger fineness unchecked at load, overflow in the remint) and an independent Opus reviewer (PASS WITH FIXES). Fix order sent.
+- User decision: a nation with room to borrow whose bonds find no buyer may debase ("악화 허용"). A year in which coins were asked of the desk and not raised for lack of buyers stands in for the debt-ratio condition of D1 and D1a; a nation behind on its debt is not covered.
+- Lead's calls: the builder's Q1-Q4 stand as built (a held nation drops its bill; the offer is sized on the wallet's excess alone; the gain of a debased mint goes to the purse; the state's stock is offered before the crown's). With state bonds off, or with a pledge cap of 0, the emergency rule D1a gets the same stand-in as D1 (amendment A8: a small tax base reaches debasement sooner).
+- Balancing list: metal is sold in an emergency although the crown purse holds coins (X3a as written); the first offer at the draw is sized before the year's mint steps the target; how often a nation debases unaided over 30 years is not measured.
+- Review rule (user): Antigravity Gemini (Neon, Helium for small reviews; one shared quota), then a Claude model in Antigravity, then a Claude Code Opus reviewer; no metered API key. A reviewer can also be handed a brief on GitHub (`claude/review-briefs`). On 12-23 the Gemini quota was used up and the Claude model in Antigravity gave no output in read-only mode, so two reviews ran on the Claude Code reviewer.
+- Statistics: the scratch comparison runs once before the join (user). Second review found a validator refusing a state the engine writes; every validator rule was then asked "can the engine break it?", six were dropped or widened. Third review running.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

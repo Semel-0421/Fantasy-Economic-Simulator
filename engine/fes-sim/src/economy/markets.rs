@@ -89,7 +89,7 @@ pub(crate) struct WholesaleFill {
 /// actual fills advance the schedule. Current cash and shelf space can lower
 /// the executable quantity or cash bid without recomputing the forecast.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct WholesaleBids {
+pub struct WholesaleBids {
     pub dealer: i32,
     room: i32,
     bands: Vec<WholesaleBand>,
@@ -139,7 +139,7 @@ impl WholesaleBids {
         rows
     }
 
-    pub(crate) fn at(ctx: &SimContext, node: i32, cell: usize, dealer: i32) -> Option<Self> {
+    pub fn at(ctx: &SimContext, node: i32, cell: usize, dealer: i32) -> Option<Self> {
         let capacity = ctx.world.get::<MarketStore>().consign_room(cell);
         let rows = ("wholesale_bids/retail_queue", "wholesale_bids/schedule");
         Self::for_capacity(ctx, node, cell, dealer, capacity, 0, Some(rows))
@@ -206,7 +206,7 @@ impl WholesaleBids {
         Some(bids)
     }
 
-    pub(crate) fn ready_room(&self) -> i32 {
+    pub fn ready_room(&self) -> i32 {
         self.room
     }
 

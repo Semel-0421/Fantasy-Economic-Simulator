@@ -505,7 +505,7 @@ impl DemandForecastSystem {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct RetailQueue {
+pub struct RetailQueue {
     pub room: i32,
     pub units: i64,
     pub ahead: i64,
@@ -529,7 +529,7 @@ pub(crate) struct RetailProjection {
 }
 
 impl RetailProjection {
-    pub(crate) fn at(ctx: &SimContext, node: i32, cell: usize) -> Self {
+    pub fn at(ctx: &SimContext, node: i32, cell: usize) -> Self {
         let markets = ctx.world.get::<MarketStore>();
         let nodes = ctx.services.get::<NodeTable>();
         let cadence = ctx.schedule.cadence(nodes.level_of(node));
@@ -682,7 +682,7 @@ fn allocate_shelf(
 }
 
 /// Allocate only this good's shelves and household wallets; each unit and coin can be used once.
-pub(crate) fn retail_queue_at(
+pub fn retail_queue_at(
     world: &WorldState,
     services: &Services,
     schedule: &TierSchedule,

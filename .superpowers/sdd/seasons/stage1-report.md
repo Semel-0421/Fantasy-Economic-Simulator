@@ -300,3 +300,19 @@ Over 56 weeks of the free seed state, whole turns (`kept_grain_lasts_the_year`):
 ## Task 7, the rest: `crop_view`
 
 `views::crop_view(ctx, facility)`: base good, grade, units growing, harvest target and units released, for the player's own facilities; empty for anyone else's and for a row that does not exist. Added to `js_safe_integers.rs::views_max` (a new world has no farm of the player's, so the limit is asserted on a standing crop in the view's own test). The test failed to compile before the view existed. `<views_web, js_safe_integers>`: `6 tests run: 6 passed, 2225 skipped`; clippy (workspace) and fmt clean.
+
+## Task 9: the acceptance run and the records
+
+Built (`fe120ac`, decisions and GDD pages `634d64d`):
+- `seasons/sold_out.rs`: `longest_sold_out`, `WeekDemand` (`economy.week_demand` v1; its reader refuses another cell count and negative units), `sold_out` for a market's grades of one good. No rule reads it.
+- `tests/seasons_three_years.rs`: the run of each data set as its own test (`..._free`, `..._fullscale`), both `#[ignore]`, in the `long` profile, the full-scale one in the full-scale group. It collects every fault and reports them all at the end.
+- DEC-153 to DEC-156. The numbers are the next free ones on this branch; a parallel package may take the same.
+
+**Failing first.** With an empty record: `6 tests run: 1 passed, 5 failed` (the one that passed is the pure count). After: all pass. The two negative tests of the run (`a_farm_restarted_in_the_week_it_failed_is_seen`, `a_farm_that_brought_nothing_in_fails_the_run`) check the watch itself.
+
+**Departures**
+- The job notes the needs in its `LackBook`, in the pass that already visits every input line before the guard, and `ProductionSystem` writes them to `WeekDemand`. So the job has no new field, the component is not taken out of the world, and the serial and the surveyed job share one place.
+- The bankruptcy list (`bankruptcy::Listed`) is a service that exists only with the `testing` feature.
+- Two tests instead of one, so that each data set can be run and timed alone.
+
+**Commands:** clippy (workspace) and fmt clean. `<seasons, agents::production, input_reach, economy::pricing, systems_production, systems_pricing, js_safe, save_load_run, save_continuation, stats, household_reach>`: `351 tests run: 351 passed, 1890 skipped`; after the last tidying `test(/^seasons/)`: `82 tests run: 82 passed, 2159 skipped`.

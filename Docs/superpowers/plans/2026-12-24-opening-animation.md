@@ -10,7 +10,7 @@
 
 **Spec:** `Docs/superpowers/specs/2026-12-24-opening-storyboard.md` (Korean copy and the sketch sheet `.svg` beside it). Read it first; "cut N" below is its section 4.
 
-**State:** Draft of 2026-12-24. The user started Tasks 1 and 2 on 2026-12-24; Codex reviews the plan once after Task 2's gate, before any art is ordered (the gate may change cut lengths, so an earlier review would be done twice; Claude's call). Revised the same day for the user's changes to cuts 1, 2 and 8 (candle and contract, the two lines of text, model ships and the quill); the seal stamp was dropped by the user. Not reviewed by Codex yet.
+**State:** Draft of 2026-12-24. Tasks 1 and 2 are built (commits ca88443b and 5ffb7641, Remotion 4.0.551); Task 2's gate, the user's approval of the rhythm, is open. The user started Tasks 1 and 2 on 2026-12-24; Codex reviews the plan once after Task 2's gate, before any art is ordered (the gate may change cut lengths, so an earlier review would be done twice; Claude's call). Revised the same day for the user's changes to cuts 1, 2 and 8 (candle and contract, the two lines of text, model ships and the quill); the seal stamp was dropped by the user. Not reviewed by Codex yet.
 
 ## Who does what
 
@@ -37,7 +37,7 @@ Remotion is free for teams of up to 3 people, commercial use included (remotion.
 - Frame 1600×900, 30 fps, 1350 frames. Cut start frames: 0, 120, 270, 420, 600, 810, 930, 1140. Cut 8: model ships and pull-back 1140–1214, writing 1215–1304, hold 1305–1349; the title is the game's overlay from frame 1305.
 - No text is baked into the game's video file. The two lines (cut 1 and cut 8) and the title are drawn by the client in the player's language; Remotion draws the lines only for the YouTube masters. No face of the protagonist.
 - About 32 colours per scene; match the palette of `Tools/v44/assets/scenes/*.png` (branch `claude/v44-m2-verify`, Git LFS).
-- Every layer position is a whole pixel on every frame. Images are drawn with `image-rendering: pixelated`.
+- Every layer position is a whole pixel on every frame. A layer shown at its own size, moving or still, is drawn with `image-rendering: pixelated`. While a layer is being scaled (the push-ins and pull-backs of cuts 1, 4, 7 and 8) it is scaled smoothly: in Task 1's test clip pixelated scaling changed 66% more of the picture per frame for the same move and 3.6 times as unevenly, which reads as shimmer (lead's call, 2026-12-24; the user can overrule it from the clip).
 - Loops step at 8 to 12 frames a second (every 3rd or 4th video frame), never tweened.
 - Art, audio and video files go through Git LFS. `*.png`, `*.ogg`, `*.wav`, `*.mp4` are already LFS in `.gitattributes`; Task 7 adds `*.webm`.
 - Never stage `node_modules` or `Tools/opening/out`. Commit by path (`git commit -- <paths>`).
@@ -86,7 +86,7 @@ expect(spriteFrame(12, 4, 3, true)).toBe(0); expect(spriteFrame(99, 4, 3, false)
 - [ ] **Step 5: Run `npm test`.** Expected: PASS.
 - [ ] **Step 6: Test clip.** `TestClip` (150 frames): the existing market scene (`git show origin/claude/v44-m2-verify:Tools/v44/assets/scenes/market-scene-pixel.png | git lfs smudge > public/test/market.png`, not committed) with a 240 px pan, then a 10% push-in shown twice, once `pixelated` and once smooth, and a 440 Hz tone. `render:test` = `remotion render TestClip out/test.webm --codec=vp9`.
 - [ ] **Step 7: Playback check.** `scripts/play-check.mjs <file>` opens a page with `<video autoplay>` in installed Edge (Playwright, channel `msedge`, launched with `--autoplay-policy=no-user-gesture-required`, the flag the client's webview sets) and asserts `videoWidth === 1600`, the `ended` event fires, and `webkitAudioDecodedByteCount > 0`. Run: `node scripts/play-check.mjs out/test.webm`. Expected: `played 5.0 s, audio decoded`.
-- [ ] **Step 8: Report the zoom look.** Send `out/test.webm` to the lead with one line: which push-in (pixelated or smooth) holds up. The lead decides; if neither does, push-ins in cuts 1 and 7 become slow pans and the spec is amended.
+- [ ] **Step 8: Report the zoom look.** Send `out/test.webm` to the lead with one line: which push-in (pixelated or smooth) holds up. The lead decides; if neither does, push-ins in cuts 1 and 7 become slow pans and the spec is amended. **Result (2026-12-24): smooth scaling; see Global Constraints.**
 - [ ] **Step 9: Commit** the files above by path.
 
 ### Task 2: Animatic
@@ -100,7 +100,7 @@ expect(spriteFrame(12, 4, 3, true)).toBe(0); expect(spriteFrame(99, 4, 3, false)
 - Produces: `out/animatic.mp4`, 45.0 s, each sketch panel held for its cut's frames with the cut number and a running timecode.
 
 - [ ] **Step 1: Implement.** Panel `i` (0-based) of the sheet is the 400×225 rectangle at x = 24 + (i mod 4) × 424, y = 56 + floor(i / 4) × 300; show it scaled 4×.
-- [ ] **Step 2: Render and check.** Run `npm run render:animatic`, then `ffprobe -v error -show_entries format=duration -of csv=p=0 out/animatic.mp4`. Expected: `45.000000`.
+- [ ] **Step 2: Render and check.** Run `npm run render:animatic`, then `ffprobe -v error -show_entries format=duration -of csv=p=0 out/animatic.mp4`. Expected: the video stream is 45.000 s with 1350 frames (with the AAC music the file reports 45.013).
 - [ ] **Step 3: Gate.** The user watches the animatic and approves the rhythm, or changes cut lengths. A change edits the spec (both languages), `cuts.ts` and its test in one commit. Art is not ordered before this gate.
 - [ ] **Step 4: Commit.**
 
@@ -202,6 +202,7 @@ The same small motif from the start returns, big and triumphant, at the end. Len
 **Chosen music (user, 2026-12-24).** Source `D:/FES-promo/opening/music-source.wav` (59.2 s, 120 BPM, first downbeat at 1.96 s, 28 bars of 2 s, final chord on the downbeat of bar 28). The 45-second cut `D:/FES-promo/opening/music-45s.wav` is cut A; both stay outside git (over 5 MB). Recipe, to repeat if Task 2's gate changes cut lengths: silence until 3.0 s of video; the source's first downbeat at 3.0 s; source bars 14 to 20 (27.96–41.96 s) removed with a 30 ms equal-power crossfade that ends 30 ms before the downbeat, which puts the splice at 29.0 s of video; gain −2.5 dB; 0.5 s fade-out to end at 45.0 s. Measured: beats on the video's half-seconds (median offset +6 ms), the main melody enters at 9.0 s, the level steps up at 31.0 s, the final chord lands at 43.0 s (frame 1290), −16.4 LUFS, true peak −2.4 dBFS. `public/audio/music.ogg` is encoded from this cut. The take has no peak of its own at 27 s; the coin effects carry cut 6.
 
 - [ ] **Step 1:** Place the music and the free effect files. No effect file goes in without a licence that allows commercial use in a game, and each is logged in `sfx/CREDITS.md` (file, source address, licence, credit line if one is required); the music's beats fall on the cut starts and the last beat, the final chord, on frame 1290 with the quill's last stroke. A piece that does not fit is cut to fit or sent back; the cut times do not move for the music.
+- Tasks 1 and 2 left the music uncommitted and ignored: take `public/audio` out of `Tools/opening/.gitignore` when this task commits the audio.
 - [ ] **Step 2: Level check.** Render, then `ffmpeg -i out/opening.webm -af ebur128 -f null -`. Expected: integrated loudness between −17 and −15 LUFS, true peak under −1 dBTP.
 - [ ] **Step 3: Commit.**
 

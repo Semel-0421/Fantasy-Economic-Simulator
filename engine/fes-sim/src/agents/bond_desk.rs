@@ -241,6 +241,8 @@ pub(super) fn take_for_security(
 }
 
 /// A foreclosure can require a minimum sale to buy one unit of the lender's currency.
+/// The total never falls as the amount grows, but one town's part can (`split_by_remainder`):
+/// nothing may search over the parts.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn take_for_security_above(
     world: &mut WorldState,
@@ -500,8 +502,8 @@ pub fn resell(
 
 /// Who would take how much of a sale of `amount`, in the order they pay: the postal bank first
 /// for a new issue of its own state (rule N6), up to what it can pay, then every buyer by the
-/// share of its offer. The week's offers are built (`offers_of`). The parts sum to
-/// `amount` as far as offers and coins go; one part can fall by a coin as `amount` grows.
+/// share of its offer. The week's offers are built (`offers_of`). No part falls as `amount`
+/// grows.
 fn subscription(
     world: &WorldState,
     offers: &BondOffers,
@@ -515,7 +517,7 @@ fn subscription(
     }
     let mut buyers = bond_buyers(world, offers, nation, issuer, resale);
     buyers.retain(|b| b.payer() != payee);
-    let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
+    let mut offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
     let sentiment = if issuer >= 0 {
         buyer_sentiment(world, config, nation, Some(issuer))
     } else {
@@ -535,23 +537,20 @@ fn subscription(
         let buyer = Buyer::Group(postal);
         let part = want.min(buyer.available(world, offers)).max(0);
         parts.push((buyer, part));
-        want -= part;
+        (want, offered) = (want - part, offered - buyer.offer(offers));
         first = Some((postal, part));
     }
-    if want > 0 {
-        let (weights, caps): (Vec<i64>, Vec<i64>) = buyers
-            .iter()
-            .map(|&buyer| {
-                let taken = match (buyer, first) {
-                    (Buyer::Group(g), Some((postal, part))) if g == postal => part,
-                    _ => 0,
-                };
-                let left = buyer.offer(offers) - taken;
-                (left, left.min(buyer.coins(world) - taken))
-            })
-            .unzip();
-        let shares = split_by_remainder(want, &weights, &caps);
-        parts.extend(buyers.into_iter().zip(shares));
+    if want > 0 && offered > 0 {
+        let share = |offer: i64| want / offered * offer + want % offered * offer / offered;
+        for buyer in buyers {
+            let taken = match (buyer, first) {
+                (Buyer::Group(g), Some((postal, part))) if g == postal => part,
+                _ => 0,
+            };
+            let coins = (buyer.coins(world) - taken).max(0);
+            let left = (buyer.offer(offers) - taken).max(0);
+            parts.push((buyer, share(left).min(left).min(coins)));
+        }
     }
     parts.retain(|part| part.1 > 0);
     parts

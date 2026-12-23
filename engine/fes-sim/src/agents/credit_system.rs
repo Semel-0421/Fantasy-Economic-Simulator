@@ -155,8 +155,7 @@ pub fn state_service_due(
 
 /// A3: the largest face whose service, split over its buyers by `split`, still fits the pledged
 /// part of expected tax; 0 with state bonds off, while the nation has arrears and without the
-/// fiscal state. Where a holder's part in `split(x)` can fall as `x` grows, what is returned still
-/// fits, but a larger face may fit as well.
+/// fiscal state. No holder's part in `split(x)` may fall as `x` grows.
 pub fn state_room(
     world: &WorldState,
     config: &SimulationConfig,
@@ -176,22 +175,21 @@ pub fn state_room(
     largest_face(cap, upper, |x| schedule.with(&split(x)))
 }
 
-/// How much of `wanted` a sale through the desk has room for (`state_room`), split over this
-/// week's buyers: no more than they offer. The split of exactly this amount was tested.
+/// `state_room` for a sale through the desk, split over this week's buyers: no more than they
+/// offer.
 pub fn desk_room(
     world: &WorldState,
     offers: &mut BondOffers,
     config: &SimulationConfig,
     turn: i32,
     nation: i32,
-    wanted: i64,
 ) -> i64 {
     let most = offered(offers, world, config, turn, nation, !nation);
     let (issue, wallet) = ((!nation, nation), Account::BankReserve(nation));
     let room = state_room(world, config, nation, |x| {
-        allotment(world, offers, config, issue, (wallet, x.min(wanted)), false)
+        allotment(world, offers, config, issue, (wallet, x), false)
     });
-    room.min(wanted).min(most)
+    room.min(most)
 }
 
 /// Whether the nation's service due fits the pledged part of its expected tax (A3): what holds
@@ -611,16 +609,16 @@ impl Credit<'_> {
             {
                 continue;
             }
+            let room = desk_room(self.world, self.offers, config, self.turn, n);
+            if room <= 0 {
+                continue;
+            }
             let cash = self.world.get::<HouseholdCash>();
             let shortfall: i64 = self.world.get::<PurseState>().nation_nodes[nu]
                 .iter()
                 .map(|&node| town_shortfall(self.nodes, cash, config, node).max(0))
                 .sum();
             if shortfall <= 0 {
-                continue;
-            }
-            let sale = desk_room(self.world, self.offers, config, self.turn, n, shortfall);
-            if sale <= 0 {
                 continue;
             }
             let raised = raise(
@@ -630,7 +628,7 @@ impl Credit<'_> {
                 self.turn,
                 !n,
                 n,
-                (Account::BankReserve(n), sale),
+                (Account::BankReserve(n), shortfall.min(room)),
             );
             if raised <= 0 {
                 continue;

@@ -1,5 +1,7 @@
 //! What a merchant row owes itself: its age, its collection right after the row has acted, and
 //! its write-off (merchant exits, design 6.1).
+use super::estate::{is_estate, EstateClaim};
+use super::liquidation::shares_of;
 use super::{on_own_account, rank_of, PayRank};
 use crate::agents::income_tax::pay_severance_tax_arrears;
 use crate::agents::intermediation::arrears::{restore_linked_tolls, take_tolls};
@@ -8,10 +10,12 @@ use crate::agents::intermediation::partnership::{assets::own_debts, CapitalDebt}
 use crate::agents::intermediation::tax::pay_company_tax;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::{AgentTable, ContractTable};
-use crate::economy::settlement::exchange::ExchangeBudget;
+use crate::economy::settlement::exchange::{source_to_cover, ExchangeBudget};
+use crate::economy::CurrencyState;
 use crate::stats::{Account, Accrual, TransferKind};
-use crate::world::{NodeTable, WorldState};
+use crate::world::{node_currency, NodeTable, WorldState};
 use crate::{SimClock, SimContext};
+use fes_core::Fx;
 use std::collections::BTreeMap;
 
 /// Weeks since the oldest unpaid own debt of each row on its own account; 0 without one, and for
@@ -90,6 +94,17 @@ pub(crate) fn collect_from_rows(
     nodes: &NodeTable,
     conversion: &mut Conversion,
 ) -> i64 {
+    collect_debts(world, nodes, conversion, served_here, |_| true)
+}
+
+/// Pays the debts the two tests choose, each row's oldest first.
+fn collect_debts(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    serves: impl Fn(&WorldState, &Debt) -> bool,
+    serves_capital: impl Fn(&CapitalDebt) -> bool,
+) -> i64 {
     let mut discharged = 0;
     let table = world.get_mut::<ContractTable>();
     let mut capital = std::mem::take(&mut table.partnership.capital_debts);
@@ -97,14 +112,14 @@ pub(crate) fn collect_from_rows(
     let ordinary = debts.len() - links.len();
     let own = debts.iter().enumerate();
     let own = own
-        .filter(|(_, debt)| served_here(world, debt))
+        .filter(|(_, debt)| serves(world, debt))
         .map(|(at, debt)| {
             let order = (debt.accrual_turn, rank_of(debt.kind), debt.creditor);
             (debt.debtor, order, Claim::Debt(at))
         });
     let owed = capital.iter().enumerate();
     let owed = owed
-        .filter(|(_, debt)| matches!(debt.debtor, Account::Merchant(_)))
+        .filter(|(_, debt)| matches!(debt.debtor, Account::Merchant(_)) && serves_capital(debt))
         .map(|(at, debt)| {
             let order = (debt.due_since(), PayRank::Capital, debt.creditor);
             (debt.debtor, order, Claim::Capital(at))
@@ -125,7 +140,7 @@ pub(crate) fn collect_from_rows(
                 discharged += paid;
             }
             Claim::Capital(at) => {
-                let (debt, kind) = capital_payment(&capital[at]);
+                let (debt, kind) = capital_payment(world, &capital[at]);
                 let paid = pay_from_unit(world, nodes, Some(conversion), &debt, kind);
                 capital[at].outstanding -= paid;
                 discharged += paid;
@@ -169,10 +184,10 @@ fn pay_own_debt(
 }
 
 /// The payment of a capital debt: capital into the company it is owed to, or equity returned to a
-/// former partner.
-fn capital_payment(owed: &CapitalDebt) -> (Debt, TransferKind) {
+/// former partner or its estate.
+fn capital_payment(world: &WorldState, owed: &CapitalDebt) -> (Debt, TransferKind) {
     let kind = match owed.creditor {
-        Account::Group(_) => TransferKind::InternalFunding,
+        Account::Group(group) if !is_estate(world, group) => TransferKind::InternalFunding,
         _ => TransferKind::PartnerDistribution,
     };
     let debt = Debt {
@@ -185,6 +200,102 @@ fn capital_payment(owed: &CapitalDebt) -> (Debt, TransferKind) {
         outstanding: owed.outstanding,
     };
     (debt, kind)
+}
+
+/// Pays what a bankrupt row owes itself at one rank: the oldest first, capital debts by what is
+/// owed.
+pub(super) fn pay_rank(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    (row, rank): (i32, PayRank),
+) {
+    let debtor = Account::Merchant(row);
+    if rank == PayRank::Capital {
+        return pay_capital_debts(world, nodes, conversion, row);
+    }
+    let of_rank = |_: &WorldState, debt: &Debt| debt.debtor == debtor && rank_of(debt.kind) == rank;
+    collect_debts(world, nodes, conversion, of_rank, |_| false);
+}
+
+fn pay_capital_debts(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    row: i32,
+) {
+    let agents = world.get::<AgentTable>();
+    let (cash, home) = (agents.cash[row as usize], agents.home[row as usize]);
+    let from = node_currency(nodes, home);
+    let rates = world.get::<CurrencyState>();
+    let owed = &world.get::<ContractTable>().partnership.capital_debts;
+    let own = |debt: &CapitalDebt| debt.debtor == Account::Merchant(row);
+    let owed: Vec<_> = owed.iter().filter(|debt| own(debt)).cloned().collect();
+    let gross = Fx::ONE_RAW + conversion.fee_rate.raw();
+    let costs: Vec<i64> = owed
+        .iter()
+        .map(|debt| {
+            if debt.currency == from {
+                return debt.outstanding;
+            }
+            let rate = rates.rate(from as usize, debt.currency as usize);
+            let principal = source_to_cover(debt.outstanding, rate);
+            principal.saturating_add(conversion.fee_rate.mul_int(principal))
+        })
+        .collect();
+    let shares = shares_of(cash.max(0), &costs);
+    let dues: Vec<i64> = owed
+        .iter()
+        .zip(costs.iter().zip(shares))
+        .map(|(debt, (&cost, share))| {
+            if share == cost {
+                return debt.outstanding;
+            }
+            if debt.currency == from {
+                return share;
+            }
+            let principal = i128::from(share) * i128::from(Fx::ONE_RAW) / i128::from(gross);
+            let rate = rates.rate(from as usize, debt.currency as usize);
+            rate.mul_int(principal as i64).min(debt.outstanding)
+        })
+        .collect();
+    let mut paid = Vec::new();
+    for (debt, due) in owed.iter().zip(dues) {
+        let (mut payment, kind) = capital_payment(world, debt);
+        payment.outstanding = due;
+        paid.push(pay_from_unit(
+            world,
+            nodes,
+            Some(conversion),
+            &payment,
+            kind,
+        ));
+    }
+    let owed = &mut world.get_mut::<ContractTable>().partnership.capital_debts;
+    for (debt, paid) in owed.iter_mut().filter(|debt| own(debt)).zip(paid) {
+        debt.outstanding -= paid;
+    }
+    owed.retain(|debt| debt.outstanding > 0);
+}
+
+/// What a bankrupt row still owes itself at one rank, in the order it is paid.
+pub(super) fn open_claims(world: &WorldState, row: i32, rank: PayRank) -> Vec<EstateClaim> {
+    let capital = &world.get::<ContractTable>().partnership.capital_debts;
+    let capital = capital
+        .iter()
+        .filter(|debt| rank == PayRank::Capital && debt.debtor == Account::Merchant(row))
+        .map(|debt| (debt.made, debt.creditor, (debt.outstanding, debt.currency)));
+    let own = own_debts(world, &[], row)
+        .filter(|debt| rank_of(debt.kind) == rank)
+        .map(|debt| {
+            let owed = (debt.outstanding, debt.currency);
+            (debt.accrual_turn, debt.creditor, owed)
+        });
+    let mut open: Vec<_> = own.chain(capital).collect();
+    open.sort();
+    let open = open.into_iter();
+    open.map(|(_, creditor, owed)| EstateClaim::new(rank, creditor, owed))
+        .collect()
 }
 
 /// Ends every own debt of a bankrupt row, once by creditor and currency. No coin moves.

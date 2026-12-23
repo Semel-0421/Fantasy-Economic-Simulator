@@ -887,6 +887,7 @@ impl CargoTable {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn first_lot(&self, holder: i32, good: i32) -> Option<CargoLot> {
         let units = self.owned_quantity(holder, good);
         if units <= 0 {

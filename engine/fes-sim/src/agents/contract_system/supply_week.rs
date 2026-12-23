@@ -5,7 +5,7 @@ use super::carriage_plan::{
     carrier_options, company_return_pending, CarrierOption, CompanyCalendar, DispatchCosts, Lane,
 };
 use super::payment::{record_supply_sale, SupplyPayment};
-use super::{account, cash, SupplyContractBroken};
+use super::{account, cash, mark_supply_closed, of_merchant, SupplyContractBroken};
 use crate::agents::contracts::ContractTable;
 use crate::agents::intermediation::carriage::market_load::{
     commit_market_leg, market_leg_room, prepare_market_leg, MarketLeg,
@@ -581,6 +581,68 @@ fn finish(ctx: &mut SimContext, row: Row, turn: i32) {
     refund_once(ctx, row, turn);
 }
 
+/// A bankrupt merchant's contracts end at once, whichever side it is on. What it holds of an advance
+/// becomes its debt; units under way are settled when they arrive.
+pub(crate) fn close_supply_of(ctx: &mut SimContext, merchant: i32) {
+    let (party, turn) = (of_merchant(merchant), ctx.turn());
+    for r in (0..ctx.world.get::<ContractTable>().count()).rev() {
+        let table = ctx.world.get::<ContractTable>();
+        let row = Row::read(table, r);
+        let terms = &table.intermediation.supply[&row.id];
+        if (row.seller != party && row.buyer != party) || finalized(terms) {
+            continue;
+        }
+        if terms.closed_turn.is_none() {
+            let undelivered = table.undelivered[r];
+            ctx.events.publish(SupplyContractBroken {
+                seller: row.seller,
+                buyer: row.buyer,
+                responsible: party,
+                undelivered,
+                unpaid: 0,
+            });
+        }
+        if row.seller == party {
+            owe_advance(ctx, row, turn);
+        }
+        if in_transit(ctx.world.get::<ContractTable>(), row.id) > 0 {
+            mark_supply_closed(ctx.world.get_mut::<ContractTable>(), r, turn);
+            continue;
+        }
+        refund_once(ctx, row, turn);
+        if !company_return_pending(ctx, row.id) {
+            ctx.world.get_mut::<ContractTable>().remove_row_swap_back(r);
+        }
+    }
+}
+
+/// The rest of the advance becomes a claim on the seller, paid at its rank.
+fn owe_advance(ctx: &mut SimContext, row: Row, turn: i32) {
+    let currency = row.currency(ctx);
+    let table = ctx.world.get_mut::<ContractTable>();
+    let advance = std::mem::take(&mut table.prepaid[row.r]);
+    if advance > 0 {
+        let debt = advance_refund(row, (currency, turn), advance);
+        table.intermediation.debts.push(debt);
+    }
+}
+
+fn advance_refund(row: Row, (currency, turn): (i32, i32), outstanding: i64) -> Debt {
+    let debtor = account(row.seller);
+    Debt {
+        debtor,
+        creditor: account(row.buyer),
+        currency,
+        kind: DebtKind::AdvanceRefund,
+        accrual_turn: turn,
+        row: match debtor {
+            Account::Merchant(row) => Some(row),
+            _ => None,
+        },
+        outstanding,
+    }
+}
+
 fn refund_once(ctx: &mut SimContext, row: Row, turn: i32) {
     let (debtor, creditor) = (account(row.seller), account(row.buyer));
     let promised = ctx.world.get::<ContractTable>().prepaid[row.r];
@@ -605,17 +667,7 @@ fn refund_once(ctx: &mut SimContext, row: Row, turn: i32) {
         penalty: 0,
     });
     if refund < promised {
-        table.intermediation.debts.push(Debt {
-            debtor,
-            creditor,
-            currency,
-            kind: DebtKind::AdvanceRefund,
-            accrual_turn: turn,
-            row: match debtor {
-                Account::Merchant(row) => Some(row),
-                _ => None,
-            },
-            outstanding: promised - refund,
-        });
+        let debt = advance_refund(row, (currency, turn), promised - refund);
+        table.intermediation.debts.push(debt);
     }
 }

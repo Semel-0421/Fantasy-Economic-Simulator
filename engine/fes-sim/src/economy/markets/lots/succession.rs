@@ -364,7 +364,6 @@ impl MarketStore {
 
     /// The lots of a bankrupt row, with what it owes for their storage, pass to its estate; their
     /// (cell, sequence). Nothing may hold them by then but a buyer's order.
-    #[allow(dead_code)]
     pub(crate) fn transfer_to_estate(&mut self, row: i32, estate: i32) -> Vec<(usize, u64)> {
         let (seller, recipient) = (Account::Merchant(row), Account::Group(estate));
         let lots = self.lots_owned_by(seller, None);

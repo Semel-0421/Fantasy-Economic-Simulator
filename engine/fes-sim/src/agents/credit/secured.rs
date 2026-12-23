@@ -4,6 +4,7 @@ use super::{BillRoom, CreditStats};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::finance::event_kind::CREDIT_CRUNCH;
 use crate::agents::groups::KIND_GUILD;
+use crate::agents::merchants::exits::estate::Lien;
 use crate::agents::private_banks::lender::{lendable_bill_coins, LenderId};
 use crate::agents::private_banks::resolution::resting;
 use crate::agents::private_banks::{guarantee, postal, PrivateBanks};
@@ -612,6 +613,74 @@ pub(super) fn close_bill(world: &mut WorldState, row: usize) {
     guarantee::release(world, bill, bill.face);
 }
 
+/// A bill taken off the books of a bankrupt: who holds it now, what is owed on it and its claim on
+/// the lots it was drawn on.
+pub(crate) struct EndedBill {
+    pub bill: SecuredBill,
+    pub liens: Vec<Lien>,
+}
+
+/// Bankruptcy makes every bill of the borrower due: the dealer may buy the collateral, a guarantor
+/// pays the holder and takes its place, and what is still owed leaves the books.
+pub(crate) fn end_bills_of(ctx: &mut SimContext, borrower: Account) -> Vec<EndedBill> {
+    let bills = &ctx.world.get::<BillRoom>().secured;
+    let own = bills.iter().filter(|bill| bill.borrower == borrower);
+    let own: Vec<u64> = own.map(|bill| bill.id).collect();
+    let turn = ctx.turn();
+    let mut ended = Vec::new();
+    for id in own {
+        settle_collateral(ctx, row_of(&ctx.world, id).expect("a bill just read"));
+        // Paid in full by its collateral.
+        let Some(row) = row_of(&ctx.world, id) else {
+            continue;
+        };
+        let bill = ctx.world.get::<BillRoom>().secured[row];
+        // One that was due earlier has counted as a default then.
+        let missed = bill.guarantor >= 0 || turn <= bill.due;
+        let issuer = borrower_group(&ctx.world, borrower);
+        if let Some(group) = issuer.filter(|_| missed) {
+            ctx.world.get_mut::<BillRoom>().note_default(group);
+        }
+        guarantee::settle(&mut ctx.world, row);
+        let bill = ctx.world.get::<BillRoom>().secured[row];
+        let pledged = ctx.world.get::<MarketStore>().pledged_lots(id);
+        let liens = pledged.map(|(cell, sequence, units)| Lien {
+            cell: cell as i32,
+            sequence,
+            units,
+        });
+        let liens = liens.collect();
+        ended.push(EndedBill { bill, liens });
+        close_bill(&mut ctx.world, row);
+    }
+    ended
+}
+
+fn row_of(world: &WorldState, id: u64) -> Option<usize> {
+    let bills = &world.get::<BillRoom>().secured;
+    bills.iter().position(|bill| bill.id == id)
+}
+
+pub(crate) fn pay_ended_bill(ctx: &mut SimContext, bill: &mut SecuredBill, amount: i64) {
+    let paid = pay_bill(&mut ctx.world, bill.borrower, *bill, amount);
+    move_capital(&mut ctx.world, bill.borrower, -principal_due(*bill, paid));
+    bill.balance -= paid;
+    ctx.services.get_mut::<CreditStats>().bills_paid += paid;
+}
+
+/// The holder gives up what is still owed. No coin moves.
+pub(crate) fn write_off_bill(ctx: &mut SimContext, bill: SecuredBill) {
+    let week = ctx.turn();
+    ctx.world.journal.accrue(crate::stats::Accrual {
+        week,
+        payer: bill.lender,
+        payee: bill.borrower,
+        amount: bill.balance,
+        kind: TransferKind::WriteOff,
+    });
+    ctx.services.get_mut::<CreditStats>().bills_lost += bill.balance;
+}
+
 fn settle_collateral(ctx: &mut SimContext, row: usize) {
     let bill = ctx.world.get::<BillRoom>().secured[row];
     let markets = ctx.world.get::<MarketStore>();
@@ -668,16 +737,8 @@ pub(crate) fn service_bills(ctx: &mut SimContext) {
             && ctx.world.get::<MarketStore>().pledged_units(bill.id) == 0;
         if remaining == 0 || written_off {
             if written_off {
-                let week = ctx.turn();
-                let payer = ctx.world.get::<BillRoom>().secured[row].lender;
-                ctx.world.journal.accrue(crate::stats::Accrual {
-                    week,
-                    payer,
-                    payee: bill.borrower,
-                    amount: remaining,
-                    kind: TransferKind::WriteOff,
-                });
-                ctx.services.get_mut::<CreditStats>().bills_lost += remaining;
+                let unpaid = ctx.world.get::<BillRoom>().secured[row];
+                write_off_bill(ctx, unpaid);
             }
             close_bill(&mut ctx.world, row);
         }

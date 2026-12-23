@@ -333,28 +333,28 @@ fn pay_from_estate(
         kind,
         fee_payer,
     );
-    let group = match debt.debtor {
-        Account::Group(_) => Some(debt.debtor),
-        _ => group_payer(ctx, row),
-    };
-    paid + group.map_or(0, |group| {
-        pay(
-            ctx,
-            budget,
-            (group, debt.creditor),
-            (debt.outstanding - paid, debt.currency),
-            kind,
-            fee_payer,
-        )
-    })
+    // A debt of the row itself is not its group's.
+    if !matches!(debt.debtor, Account::Group(_)) {
+        return paid;
+    }
+    paid + pay(
+        ctx,
+        budget,
+        (debt.debtor, debt.creditor),
+        (debt.outstanding - paid, debt.currency),
+        kind,
+        fee_payer,
+    )
 }
 
+/// Returns what a failed row leaves unpaid and is written off: creditor, currency and amount.
 pub(super) fn settle_claims(
     ctx: &mut SimContext,
     budget: &mut ExchangeBudget,
     row: Option<i32>,
     company: Option<i32>,
-) {
+) -> Vec<(Account, i32, i64)> {
+    let mut lost = Vec::new();
     let mut claims = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().custody.claims);
     let mut selected: Vec<_> = claims
         .iter_mut()
@@ -388,7 +388,8 @@ pub(super) fn settle_claims(
                 .journal
                 .link_carriage(first..end, &[(claim.contract, dispatch)]);
         }
-        if row.is_some() {
+        if row.is_some() && claim.remaining() > 0 {
+            lost.push((debt.creditor, debt.currency, claim.remaining()));
             write_off_claim(ctx, claim);
         }
         update_paid_claim(ctx, claim, paid);
@@ -397,6 +398,7 @@ pub(super) fn settle_claims(
         }
     }
     ctx.world.get_mut::<ContractTable>().custody.claims = claims;
+    lost
 }
 
 /// V34 extinguishes a memberless estate's remaining custody claims at actual closure.

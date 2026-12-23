@@ -2,6 +2,7 @@ use super::*;
 use crate::agents::intermediation::arrears::{collect_arrears, collect_operating_arrears};
 use crate::agents::intermediation::hiring::pay_weekly_wages;
 use crate::agents::merchants::exits::rig::{Solo, TURN};
+use crate::agents::merchants::exits::BankruptcyCause;
 use crate::agents::merchants::go_bankrupt_all;
 use crate::agents::{GroupTable, IncomeTaxState};
 use fes_core::Fx;
@@ -108,7 +109,7 @@ fn a_shippers_toll_is_collected_aged_and_written_off() {
     solo.world_mut().get_mut::<GroupTable>().cash[owner] = 1_000_000;
     let households = solo.households();
     let row = solo.row as usize;
-    go_bankrupt_all(solo.ctx(), [row]);
+    go_bankrupt_all(solo.ctx(), [(row, BankruptcyCause::OwnDebt)]);
     assert!(solo.cash() > 0, "started again");
     assert_eq!(arrears(&solo), []);
     let lost = solo.world().journal.accruals().iter();

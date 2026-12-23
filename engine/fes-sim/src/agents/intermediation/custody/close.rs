@@ -3,6 +3,7 @@ use super::payment::{settle_claims, settle_debts, settle_operating_costs, RowPay
 use super::{Debt, DebtKind};
 use crate::agents::intermediation::arrears::operating_cost_kind;
 use crate::agents::intermediation::{agency, SettlementStatus};
+use crate::agents::merchants::exits::PayRank;
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::probe::Counter;
@@ -17,6 +18,24 @@ pub(crate) fn close(ctx: &mut SimContext, row: i32) -> bool {
         settle_estate_with(ctx, Some(row), None, due)
     });
     clear
+}
+
+/// Pays what custody and the row's group owe for a bankrupt row at one rank. Returns the client
+/// claims it wrote off: creditor, currency and amount.
+pub(crate) fn settle_rank(
+    ctx: &mut SimContext,
+    budget: &mut ExchangeBudget,
+    row: i32,
+    rank: PayRank,
+) -> Vec<(Account, i32, i64)> {
+    match rank {
+        PayRank::Wage => settle_debts(ctx, budget, Some(row), DebtKind::Wage, None),
+        PayRank::Client => return settle_claims(ctx, budget, Some(row), None),
+        PayRank::Tax => settle_debts(ctx, budget, Some(row), DebtKind::Tax, None),
+        PayRank::Operating => settle_operating_costs(ctx, budget, Some(row), None),
+        PayRank::Credit | PayRank::Capital => {}
+    }
+    Vec::new()
 }
 
 /// Complete client returns and rank ① without consuming funds for later ranks.

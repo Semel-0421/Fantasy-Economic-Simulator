@@ -115,6 +115,24 @@ Load rules added, and why the engine cannot write a state that breaks them:
 | Stored goods name a batch that exists; an ended estate holds nothing | `end_if_empty` removes the batches, all together, only when no goods, lots or receipts are left |
 | A receipt has no negative part, and its price covers what was left | Charges are taken out of the price; a part that waits is written with both equal |
 
+### Task 5: bankruptcy completes
+
+Built: `merchants/exits/liquidation.rs` (`settle_bankruptcy`: sale of cargo, free shelf lots and vehicle, payment by rank, write-off, the rest to the estate), `estate::fill_batch`, `own_debts::{pay_rank, open_claims}`, `custody::settle_rank`, `bank_npc::take_from_merchant`, `credit::{end_bills_of, pay_ended_bill, write_off_bill}`, `contract_system::close_supply_of`. `go_bankrupt_all` takes `(row, cause)`. Only a journey and goods of others on the row can hold a bankruptcy up now (Task 6 ends both).
+
+- Before: compile failure only (the code was written first here). After: 146 of 146 for `bankrupt | insolvency | custody | exits:: | carriage`; clippy 0. Wide run with the integration target (`+ merchant | credit | consignment | contract | bank_ | seizure | hiring | tax`): 530 run, 526 passed; two of the failures were tests still to repair (both repaired since and in the 146), one is the known `foreign_foreclosure…`, and `stock_market::stock_burst…` stopped at the 300 s limit while the machine ran four full-scale worlds at once. Run again with little beside it: passes in 233 s, and in 197 s on the base alone. Integration files `consignment_bills`, `systems_merchants`, `merchant_sales`, `requests_merchants` and that test: 47 of 47.
+- Seventeen tests in `exits/liquidation/tests.rs`: the ten of the plan, and unsold cargo pledged to the loan, an advance paid before taxes, a capital claim of the row, rank before age, offer of free shelf lots.
+- **Departure, V44 ranks.** A row on its own account does not pay wages or operating debts its former company still owes for it: `RowPayer` asks for the employer, and there is none. So rank ② and ⑥ of "a group owes for this row" is empty at a bankruptcy; those debts stay the company's (V52). Unchanged code.
+- **Departure, V44 test.** `bankruptcy_payments_follow_v44…` now runs `custody::close`, which a forced release runs (the second of the plan's two ways), with the same assertions. The other tests let the row leave the carrier.
+- **Departure, vehicle tax.** A bankrupt has no company taxpayer, so no disposal can be booked at a bankruptcy. The assertion "50 disposed once" is kept on a member's vehicle; a second test follows the bankrupt's cart to the estate.
+- **Departure, title index.** The plan rebuilds `BankruptTitles` after each settlement. It is not needed: the titles that move are of the row just settled, and no later row in the pass asks for them. The check against the full walk (feature `testing`) stays.
+- Cargo abroad is sold only as far as the exchange can settle; the rest goes to the estate. Own shelf lots abroad go to the estate unsold.
+- Cargo no dealer takes keeps the loan's lien (`StoredGoods.pledged_to`), so its later price pays the loan first.
+- A supply contract closes at once. What the row holds of an advance becomes its `AdvanceRefund` debt (rank ③). Goods under way keep their title and are settled on arrival. A debt others owe the row stays with the row.
+- Capital others owe the row passes to its estate, is collected as `PartnerDistribution`, and pays the newest batch. The rest of the bills it holds: production code never writes a held bill (`BillTable`), so there is none to pass on.
+- The tolls of a row's carriage are liquidated with its company (`LIQUIDATED` includes `Toll`).
+
+Load rules: none new. The rule of Task 4 on claims is confirmed: `EstateClaim::new` is called only with an open amount above 0 (`settle_claims` lists `remaining > 0`, `open_claims` reads open debts, `end_loan` and `pay_lenders` ask for more than 0), in a currency of the debt; bearers come from `book_loss`, which lists positive parts; liens come from pledge fills with units above 0.
+
 ## Balancing list
 
 None yet.

@@ -1,5 +1,7 @@
 use super::*;
+use crate::agents::groups::KIND_COMPANY;
 use crate::agents::intermediation::custody::ClaimCause;
+use crate::agents::merchants::exits::BankruptcyCause;
 use crate::agents::merchants::go_bankrupt_all;
 
 #[test]
@@ -77,8 +79,11 @@ fn partly_unloaded(mode: i32) -> (Rig, i32, i32, Account, i32) {
 fn bankrupt(rig: &mut Rig, row: i32, group: i32) {
     let ctx = rig.sim.context_mut();
     ctx.world.get_mut::<AgentTable>().cash[row as usize] = -10_000;
-    ctx.world.get_mut::<GroupTable>().cash[group as usize] = 0;
-    go_bankrupt_all(ctx, [row as usize]);
+    let groups = ctx.world.get_mut::<GroupTable>();
+    groups.cash[group as usize] = 0;
+    // The row works for itself: a member's debts are its company's.
+    groups.kind[group as usize] = KIND_COMPANY;
+    go_bankrupt_all(ctx, [(row as usize, BankruptcyCause::OwnDebt)]);
 }
 
 #[test]

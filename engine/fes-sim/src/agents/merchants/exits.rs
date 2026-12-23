@@ -1,5 +1,6 @@
 //! What is saved of merchants that fail, wait or start again (merchant exits, parts B and C).
 pub(crate) mod estate;
+pub(crate) mod liquidation;
 pub(crate) mod own_debts;
 #[cfg(test)]
 pub(crate) mod rig;

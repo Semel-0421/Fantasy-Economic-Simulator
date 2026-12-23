@@ -87,6 +87,7 @@ impl Scene {
             node,
             good: GOOD,
             lot,
+            pledged_to: None,
         };
         store_goods(self.solo.ctx(), row, goods);
     }
@@ -260,6 +261,7 @@ fn sell_everywhere(lod: i32) -> HashSet<Discriminant<Account>> {
                 node,
                 good,
                 lot,
+                pledged_to: None,
             };
             store_goods(s.solo.ctx(), row, goods);
         }
@@ -483,7 +485,11 @@ fn a_foreign_claim_waits_for_the_exchange() {
     let claim = EstateClaim::new(PayRank::Tax, Account::Group(senior), (1_000, currency));
     s.batch(0).claims.push(claim);
     let junior = s.claim(0, PayRank::Credit, 50);
-    let reserves = &mut s.solo.world_mut().get_mut::<BankState>().international_reserve;
+    let reserves = &mut s
+        .solo
+        .world_mut()
+        .get_mut::<BankState>()
+        .international_reserve;
     let full = std::mem::replace(&mut reserves[currency as usize], 0);
     s.next_week();
     s.shelve(10);
@@ -493,7 +499,11 @@ fn a_foreign_claim_waits_for_the_exchange() {
     assert_eq!(s.recovered(junior), 0);
     assert!(s.estate().exists(), "its coins wait");
 
-    let reserves = &mut s.solo.world_mut().get_mut::<BankState>().international_reserve;
+    let reserves = &mut s
+        .solo
+        .world_mut()
+        .get_mut::<BankState>()
+        .international_reserve;
     reserves[currency as usize] = full + 10_000;
     s.next_week();
     s.pay();

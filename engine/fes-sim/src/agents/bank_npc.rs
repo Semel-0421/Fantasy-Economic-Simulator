@@ -16,7 +16,9 @@ use super::private_banks::lender::{
 use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
 use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::bond_evidence::{record_npc_loan, NpcRepaid};
-use crate::stats::{distribute_sale_proceeds, record_goods, Account, GoodsRecord, TransferKind};
+use crate::stats::{
+    distribute_sale_proceeds, record_goods, transfer, Account, GoodsRecord, TransferKind,
+};
 use crate::world::WorldState;
 use fes_data::SimulationConfig;
 
@@ -101,14 +103,40 @@ pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount:
     amount
 }
 
+/// Takes up to `amount` of a merchant's coins for its loan: a repayment, or the price of cargo the
+/// lender has the first claim on.
+pub(crate) fn take_from_merchant(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    row: usize,
+    (amount, kind): (i64, TransferKind),
+) {
+    let loans = world.get::<NpcLoanTable>();
+    let (borrower, owed) = (loans.borrower[row], loans.owed(row));
+    let payer = borrower_account(borrower);
+    let paid = if kind == TransferKind::CollateralSeizure {
+        let capital = owed.lender.capital_account();
+        let taken = transfer(world, payer, capital, amount.min(owed.balance), kind);
+        owed.part(world, taken)
+    } else {
+        take_repayment(world, owed, payer, amount)
+    };
+    let merchant = (borrower - MERCHANT_BASE) as usize;
+    let taxes = world.get_mut::<IncomeTaxState>();
+    taxes.move_merchant_capital(merchant, -paid.balance);
+    reduce_loan::<NpcLoanTable>(world, config, row, paid);
+    let nation = owed.lender.nation(world);
+    record_npc_loan(world, nation, 0, 0, paid.balance, 0);
+}
+
 /// Retire the outstanding claim: the lender bears what the proceeds do not cover. Collateral
-/// proceeds can exceed the debt.
+/// proceeds can exceed the debt. Returns who bore the loss, together the whole of it.
 pub(crate) fn close_npc_loan(
     world: &mut WorldState,
     config: &SimulationConfig,
     row: usize,
     proceeds: i64,
-) {
+) -> Vec<(Account, i64)> {
     let owed = world.get::<NpcLoanTable>().owed(row);
     let recovered = proceeds.min(owed.balance);
     reduce_loan::<NpcLoanTable>(world, config, row, owed.part(world, recovered));
@@ -117,7 +145,7 @@ pub(crate) fn close_npc_loan(
     loans.remove_row_swap_back(row);
     let nation = owed.lender.nation(world);
     record_npc_loan(world, nation, 0, 0, recovered, lost.balance);
-    book_loss(world, lost, borrower_account(borrower));
+    book_loss(world, lost, borrower_account(borrower))
 }
 
 pub(crate) fn internal_sale_basis(prior: InventoryBasis, group: i32, book: i64) -> InventoryBasis {

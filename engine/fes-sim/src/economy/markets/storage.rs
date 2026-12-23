@@ -233,7 +233,6 @@ impl MarketStore {
     }
 
     /// What `from` owes for its own lots is owed by `to`, which takes them over.
-    #[allow(dead_code)]
     pub(crate) fn move_storage_account(&mut self, from: Account, to: Account) {
         let balances = &mut self.storage.balances;
         let moved = |key: &StorageKey| (key.owner, key.payer, key.agency) == (from, from, None);

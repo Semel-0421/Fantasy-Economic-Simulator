@@ -12,7 +12,10 @@ pub use secured::{
     draw_bill, fill_pledged, issue_bill, validate_secured_bills, BillTerms, CollateralOrder,
     SecuredBill,
 };
-pub(crate) use secured::{finance_consignments, pay_bill, service_bills};
+pub(crate) use secured::{
+    end_bills_of, finance_consignments, pay_bill, pay_ended_bill, service_bills, write_off_bill,
+    EndedBill,
+};
 
 pub(crate) fn working_cash_shortfall(
     cash: i64,
@@ -68,6 +71,15 @@ pub struct BillRoom {
 }
 
 impl BillRoom {
+    /// Adds a bill under the next id.
+    #[cfg(test)]
+    pub(crate) fn add(&mut self, bill: SecuredBill) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.secured.push(SecuredBill { id, ..bill });
+        id
+    }
+
     pub fn owes(&self, account: crate::stats::Account) -> bool {
         self.secured.iter().any(|bill| bill.borrower == account)
     }

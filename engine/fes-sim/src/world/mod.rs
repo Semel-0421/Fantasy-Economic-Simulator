@@ -422,6 +422,15 @@ impl WorldState {
             .unwrap_or(0)
     }
 
+    /// The households of `node` keep their coins with those of `core` from now on.
+    #[cfg(test)]
+    pub(crate) fn join_households(&mut self, node: i32, core: i32) {
+        let nodes = self.get::<crate::economy::HouseholdCash>().cash.len() as i32;
+        self.household_core = (0..nodes)
+            .map(|at| if at == node { core } else { at })
+            .collect();
+    }
+
     pub(crate) fn household_account_node(&self, node: i32) -> i32 {
         if self.household_core.is_empty() {
             node

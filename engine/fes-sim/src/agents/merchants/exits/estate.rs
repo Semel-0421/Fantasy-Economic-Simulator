@@ -9,6 +9,7 @@ use crate::agents::production::lines::find_nearest_market;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, MarketStore};
+use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::{SimClock, SimContext};
@@ -62,6 +63,8 @@ saved_record!(
         node: i32,
         good: i32,
         lot: CargoLot,
+        /// The lender whose claim their price pays first.
+        pledged_to: Option<Account>,
     }
 );
 
@@ -141,7 +144,6 @@ impl Receipt {
 }
 
 impl EstateClaim {
-    #[allow(dead_code)]
     pub(crate) fn new(rank: PayRank, creditor: Account, (open, currency): (i64, i32)) -> Self {
         Self {
             rank,
@@ -150,6 +152,30 @@ impl EstateClaim {
             liens: Vec::new(),
             open,
             currency,
+        }
+    }
+
+    /// Whether `other` only adds to what this claim asks for.
+    pub(super) fn takes(&self, other: &Self) -> bool {
+        let plain = |claim: &Self| claim.bearers.is_empty() && claim.liens.is_empty();
+        (self.rank, self.creditor, self.currency) == (other.rank, other.creditor, other.currency)
+            && plain(self)
+            && plain(other)
+    }
+}
+
+impl EstateBatch {
+    /// The price of a lot pays the lender's first claim first, while that is open.
+    fn pledge(&mut self, lender: Account, (cell, sequence): LotKey, units: i32) {
+        let mut claims = self.claims.iter_mut();
+        let secured =
+            |claim: &&mut EstateClaim| claim.rank == PayRank::Credit && claim.creditor == lender;
+        if let Some(claim) = claims.find(secured) {
+            claim.liens.push(Lien {
+                cell,
+                sequence,
+                units,
+            });
         }
     }
 }
@@ -229,16 +255,19 @@ pub(super) fn estates_valid(world: &WorldState, book: &super::ExitBook, rows: us
     })
 }
 
-#[allow(dead_code)]
 fn estate(world: &WorldState, row: i32) -> Option<&MerchantEstate> {
     let table = world.try_get::<ContractTable>()?;
     table.exits.estates.get(&row)
 }
 
-#[allow(dead_code)]
 fn estate_mut(world: &mut WorldState, row: i32) -> &mut MerchantEstate {
     let estates = &mut world.get_mut::<ContractTable>().exits.estates;
     estates.get_mut(&row).expect("an opened estate")
+}
+
+pub(super) fn is_estate(world: &WorldState, group: i32) -> bool {
+    let groups = world.get::<GroupTable>();
+    groups.kind.get(group as usize) == Some(&KIND_MERCHANT_ESTATE)
 }
 
 /// The groups of the estates that exist.
@@ -263,7 +292,6 @@ pub(crate) fn estate_goods(
 }
 
 /// Opens the batch of this week's bankruptcy of `row`; the group of its estate.
-#[allow(dead_code)]
 pub(crate) fn open_batch(ctx: &mut SimContext, row: i32) -> i32 {
     let week = ctx.turn();
     let world = &mut ctx.world;
@@ -303,7 +331,6 @@ pub(crate) fn open_batch(ctx: &mut SimContext, row: i32) -> i32 {
 
 /// The row's shelf lots, with what it owes for their storage, pass to its open batch. No bill may
 /// hold them any more.
-#[allow(dead_code)]
 pub(crate) fn take_shelf_lots(ctx: &mut SimContext, row: i32) {
     let group = estate(&ctx.world, row).expect("an opened estate").group;
     let nodes = ctx.services.get::<NodeTable>();
@@ -332,12 +359,45 @@ fn settle_abroad(
     }
 }
 
-/// Keeps goods of the row's open batch until a shelf near them has room.
-#[allow(dead_code)]
-pub(crate) fn store_goods(ctx: &mut SimContext, row: i32, goods: StoredGoods) {
-    if goods.lot.units > 0 {
-        estate_mut(&mut ctx.world, row).stored.push(goods);
+/// Passes what the bankrupt row leaves to its estate: the claims, in the order they are paid, the
+/// goods, and the capital others owe the row.
+pub(super) fn fill_batch(
+    ctx: &mut SimContext,
+    row: i32,
+    claims: Vec<EstateClaim>,
+    goods: Vec<StoredGoods>,
+) {
+    let group = open_batch(ctx, row);
+    let owed = &mut ctx.world.get_mut::<ContractTable>().partnership;
+    for debt in &mut owed.capital_debts {
+        if debt.creditor == Account::Merchant(row) {
+            debt.creditor = Account::Group(group);
+        }
     }
+    take_shelf_lots(ctx, row);
+    let mut estate = take_estate(&mut ctx.world, row);
+    let batch = estate.batches.last_mut().expect("an open batch");
+    batch.claims.extend(claims);
+    estate.stored.extend(goods);
+    shelve(ctx, &mut estate);
+    put_estate(&mut ctx.world, row, estate);
+    ctx.world.probe().count(Counter::BankruptAssets, 1);
+}
+
+/// Goods of the row's open batch that wait for room on a shelf near them.
+#[cfg(test)]
+fn store_goods(ctx: &mut SimContext, row: i32, goods: StoredGoods) {
+    estate_mut(&mut ctx.world, row).stored.push(goods);
+}
+
+fn take_estate(world: &mut WorldState, row: i32) -> MerchantEstate {
+    let estates = &mut world.get_mut::<ContractTable>().exits.estates;
+    estates.remove(&row).expect("an opened estate")
+}
+
+fn put_estate(world: &mut WorldState, row: i32, estate: MerchantEstate) {
+    let estates = &mut world.get_mut::<ContractTable>().exits.estates;
+    estates.insert(row, estate);
 }
 
 /// An estate's creditors are paid from what its lots sell for, so every sale is told here.
@@ -345,7 +405,7 @@ pub(crate) fn note_receipt(world: &mut WorldState, seller: Account, receipt: Rec
     let Account::Group(group) = seller else {
         return;
     };
-    if world.get::<GroupTable>().kind.get(group as usize) != Some(&KIND_MERCHANT_ESTATE) {
+    if !is_estate(world, group) {
         return;
     }
     let estates = &mut world.get_mut::<ContractTable>().exits.estates;
@@ -363,13 +423,11 @@ pub(crate) fn pay_estates(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
         .map(|(&row, _)| row)
         .collect();
     for row in open {
-        let estates = &mut ctx.world.get_mut::<ContractTable>().exits.estates;
-        let mut estate = estates.remove(&row).expect("a row just read");
+        let mut estate = take_estate(&mut ctx.world, row);
         Payout::new(ctx, budget, (row, &mut estate)).run();
         shelve(ctx, &mut estate);
         end_if_empty(&mut ctx.world, &mut estate);
-        let estates = &mut ctx.world.get_mut::<ContractTable>().exits.estates;
-        estates.insert(row, estate);
+        put_estate(&mut ctx.world, row, estate);
     }
 }
 
@@ -381,7 +439,13 @@ fn shelve(ctx: &mut SimContext, estate: &mut MerchantEstate) {
         let mut batches = estate.batches.iter_mut();
         let batch = batches.rfind(|batch| batch.week == goods.batch);
         let batch = batch.expect("stored goods have their batch");
-        batch.lots.extend(shelve_lot(ctx, account, &mut goods));
+        let before = goods.lot.units;
+        if let Some(lot) = shelve_lot(ctx, account, &mut goods) {
+            batch.lots.push(lot);
+            if let Some(lender) = goods.pledged_to {
+                batch.pledge(lender, lot, before - goods.lot.units);
+            }
+        }
         if goods.lot.units > 0 {
             estate.stored.push(goods);
         }

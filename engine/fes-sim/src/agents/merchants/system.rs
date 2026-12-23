@@ -3,7 +3,9 @@
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
 use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
-use super::exits::{estate::pay_estates, list_bankrupts, own_debts::collect_own_debts};
+use super::exits::{
+    estate::pay_estates, list_bankrupts, own_debts::collect_own_debts, BankruptcyCause,
+};
 use super::job::{DetailedJob, JobGroups, JobPlaces, JobRules, JobState, Scratch};
 use super::needs::refresh_needs;
 use super::statics::Statics;
@@ -32,6 +34,7 @@ use crate::world::{
 };
 use fes_core::det::det_hash;
 use fes_core::Fx;
+use std::collections::BTreeMap;
 
 /// `agents.merchants`. Its fields are scratch and caches; none carries state across turns that
 /// the saved sections do not determine.
@@ -483,14 +486,13 @@ impl MerchantSystem {
             budget.put_back(&mut ctx.world);
         });
         let mark = ctx.world.probe().timer();
-        let mut bankrupt: Vec<i32> = list_bankrupts(ctx)
-            .into_iter()
-            .map(|(row, _)| row)
-            .collect();
-        bankrupt.extend_from_slice(&self.scratch.insolvent);
-        bankrupt.sort_unstable();
-        bankrupt.dedup();
-        go_bankrupt_all(ctx, bankrupt.into_iter().map(|a| a as usize));
+        let mut bankrupt: BTreeMap<i32, BankruptcyCause> =
+            list_bankrupts(ctx).into_iter().collect();
+        for &row in &self.scratch.insolvent {
+            bankrupt.entry(row).or_insert(BankruptcyCause::OwnDebt);
+        }
+        let bankrupt = bankrupt.into_iter();
+        go_bankrupt_all(ctx, bankrupt.map(|(row, cause)| (row as usize, cause)));
         self.record_trip_stats(ctx);
         ctx.world.probe().stop("merchants/bankruptcies", mark);
     }

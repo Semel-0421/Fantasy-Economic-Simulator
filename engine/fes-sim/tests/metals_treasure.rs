@@ -7,6 +7,7 @@ use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
 use fes_data::defs::GoodTags;
 use fes_data::FileDataSource;
+use fes_save::{read_save, write_save};
 use fes_sim::agents::cargo::PLAYER_CART;
 use fes_sim::agents::{BankState, CargoTable, HouseholdSpendingSystem};
 use fes_sim::economy::coinage::Coinage;
@@ -18,6 +19,7 @@ use fes_sim::economy::treasure::{
 };
 use fes_sim::economy::{HouseholdCash, MarketStore, MintBidSystem, PricingSystem};
 use fes_sim::stats::Account;
+use fes_sim::views::metals;
 use fes_sim::world::NodeTable;
 use fes_sim::{PlayerCommand, Simulation, System};
 
@@ -74,7 +76,7 @@ fn short_household_offers_raw_first_and_takes_back_unsold_pieces() {
 #[test]
 fn crown_treasure_excludes_bullion() {
     let mut c = capital(&[]);
-    let h = Holder::Crown(c.nation as i32);
+    let h = Holder::State(c.nation as i32);
     let plate = c
         .sim
         .context()
@@ -88,6 +90,11 @@ fn crown_treasure_excludes_bullion() {
     assert!(c.consign(c.mid, c.crown(), 10));
     let ctx = c.sim.context_mut();
     keep(&mut ctx.world, h, plate, 4);
+    let crown = Holder::Crown(c.nation as i32);
+    keep(&mut ctx.world, crown, plate, 2);
+    let stock = ctx.world.get::<Treasure>().crown.clone();
+    assert_eq!(offer(ctx, crown, 5000), 0);
+    assert_eq!(ctx.world.get::<Treasure>().crown, stock);
     assert_eq!(offer(ctx, h, 5000), 4);
     assert_eq!(wealth(&ctx.world, h), 1600);
     assert_eq!(take_back(&mut ctx.world, h), 4);
@@ -545,4 +552,61 @@ fn melting_never_returns_more_than_the_smith_took() {
         assert_eq!(world.get::<MetalFlows>().melt_loss[0], loss);
         assert!(units * 1000 + carry + loss <= 24_000);
     }
+}
+
+#[test]
+fn the_two_stocks_are_saved_apart() {
+    let mut sim = build_sample(&[]);
+    let db = &sim.context().services.database;
+    let item = |key: &str| db.try_get_good(key, Mid).unwrap().0;
+    let (plate, raw) = (item("argen_plate"), item("argen"));
+    let world = &mut sim.context_mut().world;
+    keep(world, Holder::State(0), plate, 3);
+    keep(world, Holder::Crown(0), plate, 5);
+    let t = world.get::<Treasure>();
+    let [plate, raw] = [plate, raw].map(|item| t.items.binary_search(&item).unwrap());
+    let loaded = reload(&sim).expect("loads");
+    for sim in [&sim, &loaded] {
+        let t = sim.world().get::<Treasure>();
+        assert_eq!((t.state[plate], t.crown[plate]), (3, 5));
+        let view = metals(sim.context());
+        let units = |kind: u8| -> Vec<i64> {
+            let rows = view.treasure.iter();
+            rows.filter(|r| r.nation == 0 && r.holder_kind == kind)
+                .map(|r| r.units)
+                .collect()
+        };
+        assert_eq!((units(3), units(2)), (vec![3], vec![5]));
+    }
+
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let section = sections
+        .iter_mut()
+        .find(|s| s.key == "economy.treasure")
+        .expect("the section");
+    assert_eq!(section.version, 2);
+    section.version = 1;
+    let services = &sim.context().services;
+    let old = Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &write_save(&header, &sections),
+    );
+    assert!(old.is_err(), "version 1 has no stock of the state");
+    for (i, units) in [(plate, -1), (raw, 1)] {
+        let state = &mut sim.context_mut().world.get_mut::<Treasure>().state;
+        let kept = std::mem::replace(&mut state[i], units);
+        assert!(reload(&sim).is_err(), "{units} of item {i}");
+        sim.context_mut().world.get_mut::<Treasure>().state[i] = kept;
+    }
+    assert!(reload(&sim).is_ok());
+}
+
+fn reload(sim: &Simulation) -> Result<Simulation, fes_sim::SimError> {
+    let services = &sim.context().services;
+    Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    )
 }

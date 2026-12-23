@@ -1,7 +1,6 @@
-//! Services company and state bonds and funds eligible facilities.
+//! Services company bonds, sells state bonds and funds eligible facilities.
 use super::asset_prices::{facility_upkeep, Refs};
-use super::banks::BankState;
-use super::bond_desk::{raise, CompanyRooms};
+use super::bond_desk::{allotment, offered, raise, CompanyRooms};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
@@ -16,6 +15,8 @@ use crate::agents::private_banks::fund::fund_bank;
 use crate::context::SimContext;
 use crate::economy::credibility::Credibility;
 use crate::economy::credibility_math::{bond_spread, relieved_spread, weekly_spread};
+use crate::economy::fiscal::Fiscal;
+use crate::economy::fiscal_math::{largest_face, pledge_cap, service_year};
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
@@ -27,6 +28,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
+use fes_data::SimulationConfig;
 
 /// C# `FinanceOrder.Credit`.
 pub const ORDER: i32 = sim_order::LATE + 28;
@@ -46,23 +48,6 @@ pub struct BondDefaulted {
     pub turn: i32,
 }
 
-/// A nation's state debt limit: its even share of the continent's path target (T1 of Plan 4c; the
-/// coin supply in a world without coinage) times the debt share.
-pub fn state_debt_limit(
-    world: &WorldState,
-    db: &GameDatabase,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    nation: i32,
-) -> i64 {
-    let continent = nodes.continent[banks.nation_node(nodes, nation) as usize];
-    let nations = (0..banks.nation_count(nodes))
-        .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent)
-        .count() as i64;
-    let supply = super::money_ledger::path_target(world, continent);
-    db.config.state_debt_share.mul_int(supply / nations.max(1))
-}
-
 /// The face of a nation's outstanding state bonds.
 pub fn state_debt(world: &WorldState, nation: i32) -> i64 {
     let state = !nation;
@@ -73,19 +58,152 @@ pub fn state_debt(world: &WorldState, nation: i32) -> i64 {
         .sum()
 }
 
-/// C# `BondDesk.StateRoom`: how much more a nation may owe.
+/// What a nation owes and has not paid: the unpaid interest and the overdue principal of its
+/// state rows.
+pub fn state_arrears(world: &WorldState, nation: i32) -> i64 {
+    let state = !nation;
+    let bonds = world.get::<BondTable>();
+    (0..bonds.count())
+        .filter(|&r| bonds.issuer[r] == state)
+        .map(|r| bonds.interest[r] + bonds.overdue[r])
+        .sum()
+}
+
+/// Whether state bonds are sold at all: `credit.state_debt_permille` is the switch, no limit
+/// (package C1b, SC6).
+pub fn state_bonds_on(config: &SimulationConfig) -> bool {
+    config.state_debt_share.raw() > 0
+}
+
+/// A nation's state rows as the service schedule reads them: holder, the face that is
+/// scheduled and its service of the coming 52 weeks.
+struct StateSchedule<'a> {
+    world: &'a WorldState,
+    config: &'a SimulationConfig,
+    issuer: i32,
+    arrears: i64,
+    rows: Vec<(i32, i64, i64)>,
+    total: i64,
+}
+
+impl<'a> StateSchedule<'a> {
+    fn new(world: &'a WorldState, config: &'a SimulationConfig, nation: i32) -> Self {
+        let issuer = !nation;
+        let mut schedule = Self {
+            world,
+            config,
+            issuer,
+            arrears: world
+                .try_get::<Fiscal>()
+                .and_then(|f| f.arrears.get(nation as usize).copied())
+                .unwrap_or(0),
+            rows: Vec::new(),
+            total: 0,
+        };
+        let Some(bonds) = world.try_get::<BondTable>() else {
+            return schedule;
+        };
+        for r in (0..bonds.count()).filter(|&r| bonds.issuer[r] == issuer) {
+            // Overdue principal is in the arrears, not in the schedule as well.
+            let face = bonds.face[r] - bonds.overdue[r];
+            let service = schedule.year(face);
+            schedule.rows.push((bonds.holder[r], face, service));
+            schedule.total = schedule.total.saturating_add(service);
+        }
+        schedule
+    }
+
+    /// One row's service of the coming 52 weeks, as the engine charges it.
+    fn year(&self, face: i64) -> i64 {
+        let weeks = i64::from(self.config.state_bond_weeks);
+        service_year(face, weeks, |f| {
+            weekly_accrual(self.world, self.config, self.issuer, f)
+        })
+        .0
+    }
+
+    /// The service due with `extra` sold: onto each holder's last row, or as a new row, as the
+    /// desk adds it. Only the rows the sale touches are scheduled again.
+    fn with(&self, extra: &[(i32, i64)]) -> i64 {
+        let mut touched: Vec<(Option<usize>, i32, i64)> = Vec::new();
+        for &(holder, face) in extra.iter().filter(|e| e.1 > 0) {
+            if let Some(t) = touched.iter_mut().find(|t| t.1 == holder) {
+                t.2 = t.2.saturating_add(face);
+            } else {
+                let row = self.rows.iter().rposition(|r| r.0 == holder);
+                touched.push((row, holder, face));
+            }
+        }
+        let mut total = self.total;
+        for (row, _, face) in touched {
+            let (held, old) = row.map_or((0, 0), |r| (self.rows[r].1, self.rows[r].2));
+            total = total.saturating_add(self.year(held.saturating_add(face)) - old);
+        }
+        total.saturating_add(self.arrears)
+    }
+}
+
+/// A3: the nation's arrears plus, for each of its rows, the service of the coming 52 weeks as
+/// the engine charges that row (rate and today's spread). `extra` is the face a sale would add,
+/// by holder.
+pub fn state_service_due(
+    world: &WorldState,
+    config: &SimulationConfig,
+    nation: i32,
+    extra: &[(i32, i64)],
+) -> i64 {
+    StateSchedule::new(world, config, nation).with(extra)
+}
+
+/// A3: the largest face whose service, split over its buyers by `split`, still fits the pledged
+/// part of expected tax; 0 with state bonds off, while the nation has arrears and without the
+/// fiscal state. No holder's part in `split(x)` may fall as `x` grows.
 pub fn state_room(
     world: &WorldState,
-    db: &GameDatabase,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
+    config: &SimulationConfig,
+    nation: i32,
+    split: impl Fn(i64) -> Vec<(i32, i64)>,
+) -> i64 {
+    let Some(fiscal) = world.try_get::<Fiscal>() else {
+        return 0;
+    };
+    let n = nation as usize;
+    if !state_bonds_on(config) || fiscal.arrears[n] > 0 {
+        return 0;
+    }
+    let cap = pledge_cap(fiscal.expected[n], config.fiscal.pledge_permille);
+    let schedule = StateSchedule::new(world, config, nation);
+    let upper = cap.saturating_mul(i64::from(config.state_bond_weeks));
+    largest_face(cap, upper, |x| schedule.with(&split(x)))
+}
+
+/// `state_room` for a sale through the desk, split over this week's buyers: no more than they
+/// offer.
+pub fn desk_room(
+    world: &WorldState,
+    offers: &mut BondOffers,
+    config: &SimulationConfig,
+    turn: i32,
     nation: i32,
 ) -> i64 {
-    (state_debt_limit(world, db, nodes, banks, nation) - state_debt(world, nation)).max(0)
+    let most = offered(offers, world, config, turn, nation, !nation);
+    let (issue, wallet) = ((!nation, nation), Account::BankReserve(nation));
+    let room = state_room(world, config, nation, |x| {
+        allotment(world, offers, config, issue, (wallet, x), false)
+    });
+    room.min(most)
+}
+
+/// Whether the nation's service due fits the pledged part of its expected tax (A3): what holds
+/// right after a sale.
+pub fn state_service_fits(world: &WorldState, config: &SimulationConfig, nation: i32) -> bool {
+    let expected = world.get::<Fiscal>().expected[nation as usize];
+    state_service_due(world, config, nation, &[])
+        <= pledge_cap(expected, config.fiscal.pledge_permille)
 }
 
 /// V5 with E7: the spread a nation's state bonds carry, permille of yearly rate; 0 without credibility.
-pub fn state_spread(world: &WorldState, config: &fes_data::SimulationConfig, nation: usize) -> i64 {
+pub fn state_spread(world: &WorldState, config: &SimulationConfig, nation: usize) -> i64 {
     let k = &config.credibility;
     world.try_get::<Credibility>().map_or(0, |cred| {
         let spread = bond_spread(cred.fiscal[nation], k.bond_spread_permille);
@@ -135,7 +253,7 @@ impl BondRate {
 /// A bond's interest of one week at its issuer's rate.
 pub fn weekly_accrual(
     world: &WorldState,
-    config: &fes_data::SimulationConfig,
+    config: &SimulationConfig,
     issuer: i32,
     face: i64,
 ) -> i64 {
@@ -235,6 +353,48 @@ impl System for CreditSystem {
     }
 }
 
+/// Pays the holder of a bond its interest and its principal from `payer`; what was paid of
+/// each. The player is paid into the account his income in that nation belongs in.
+pub(crate) fn pay_bond_holder(
+    world: &mut WorldState,
+    holder: i32,
+    issuer: i32,
+    payer: Account,
+    (interest, face): (i64, i64),
+) -> (i64, i64) {
+    if holder == BOND_PLAYER_HOLDER {
+        let nation = if issuer < 0 {
+            !issuer
+        } else {
+            let node = world.get::<GroupTable>().node[issuer as usize];
+            world.get::<PurseState>().node_float[node as usize]
+        };
+        return (
+            pay_player(world, nation, payer, interest, TransferKind::Interest),
+            pay_player(world, nation, payer, face, TransferKind::BondRedeem),
+        );
+    }
+    let payee = if let Some(bank) = fund_bank(holder) {
+        Account::BankFund(bank)
+    } else if holder < 0 {
+        Account::Group(!holder)
+    } else {
+        Account::Households(holder)
+    };
+    let paid = if payer == payee {
+        (interest, face)
+    } else {
+        (
+            transfer(world, payer, payee, interest, TransferKind::Interest),
+            transfer(world, payer, payee, face, TransferKind::BondRedeem),
+        )
+    };
+    if holder >= 0 {
+        world.get_mut::<HouseholdCash>().saved_year[holder as usize] -= paid.1;
+    }
+    paid
+}
+
 struct Credit<'a> {
     sys: &'a mut CreditSystem,
     world: &'a mut WorldState,
@@ -255,19 +415,22 @@ impl Credit<'_> {
         self.world.probe().stop(label, mark);
     }
 
-    /// C# `ServiceBonds`: a default restarts the scan.
+    /// C# `ServiceBonds` for company rows: a default restarts the scan. State rows are served by
+    /// `DebtServiceSystem` at the week's start, which also says who is behind.
     fn service_bonds(&mut self) {
         let nations = self.banks.nation_count(self.nodes) as usize;
         self.sys.state_behind.clear();
         self.sys.state_behind.resize(nations, false);
+        if let Some(cred) = self.world.try_get::<Credibility>() {
+            for (behind, &now) in self.sys.state_behind.iter_mut().zip(&cred.behind_now) {
+                *behind = now != 0;
+            }
+        }
         let mut r = self.world.get::<BondTable>().count();
         while r > 0 {
             r -= 1;
-            self.service_bond(r);
-        }
-        if let Some(cred) = self.world.try_get_mut::<Credibility>() {
-            for (n, &behind) in self.sys.state_behind.iter().enumerate() {
-                cred.behind_now[n] = u8::from(behind);
+            if self.world.get::<BondTable>().issuer[r] >= 0 {
+                self.service_bond(r);
             }
         }
         let mut r = self.world.get::<BondTable>().count() as i64 - 1;
@@ -287,12 +450,6 @@ impl Credit<'_> {
         let config = &self.db.config;
         let bonds = self.world.get_mut::<BondTable>();
         let issuer = bonds.issuer[r];
-        let state = issuer < 0;
-        let weeks = if state {
-            config.state_bond_weeks
-        } else {
-            config.company_bond_weeks
-        };
         let face = bonds.face[r];
         let accrued = weekly_accrual(self.world, config, issuer, face);
         let bonds = self.world.get_mut::<BondTable>();
@@ -300,19 +457,16 @@ impl Credit<'_> {
         let principal = if bonds.face[r] <= 0 {
             0
         } else {
-            (bonds.face[r] / i64::from(weeks)).max(1)
+            (bonds.face[r] / i64::from(config.company_bond_weeks)).max(1)
         };
         let due = bonds.interest[r] + principal;
-        let funds = if state {
-            self.world.get::<BankState>().spendable(!issuer as usize)
-        } else {
-            self.world.get::<GroupTable>().cash[issuer as usize].max(0)
-        };
+        let funds = self.world.get::<GroupTable>().cash[issuer as usize].max(0);
         let want = due.min(funds);
         let interest = want.min(self.world.get::<BondTable>().interest[r]);
         let holder = self.world.get::<BondTable>().holder[r];
+        let wants = (interest, want - interest);
         let (to_interest, to_face) =
-            self.pay_bond_holder(holder, issuer, interest, want - interest);
+            pay_bond_holder(self.world, holder, issuer, Account::Group(issuer), wants);
         let paid = to_interest + to_face;
         let bonds = self.world.get_mut::<BondTable>();
         bonds.interest[r] -= to_interest;
@@ -322,9 +476,6 @@ impl Credit<'_> {
             bonds.behind_weeks[r] = 0;
         } else {
             bonds.behind_weeks[r] += 1;
-            if state {
-                self.sys.state_behind[!issuer as usize] = true;
-            }
         }
         if bonds.face[r] <= 0 && bonds.interest[r] <= 0 {
             bonds.remove_row_swap_back(r);
@@ -364,51 +515,6 @@ impl Credit<'_> {
             group,
             turn: self.turn,
         });
-    }
-
-    fn pay_bond_holder(
-        &mut self,
-        holder: i32,
-        issuer: i32,
-        interest: i64,
-        face: i64,
-    ) -> (i64, i64) {
-        let payer = if issuer < 0 {
-            Account::BankReserve(!issuer)
-        } else {
-            Account::Group(issuer)
-        };
-        if holder == BOND_PLAYER_HOLDER {
-            let nation = if issuer < 0 {
-                !issuer
-            } else {
-                let node = self.world.get::<GroupTable>().node[issuer as usize];
-                self.world.get::<PurseState>().node_float[node as usize]
-            };
-            return (
-                pay_player(self.world, nation, payer, interest, TransferKind::Interest),
-                pay_player(self.world, nation, payer, face, TransferKind::BondRedeem),
-            );
-        }
-        let payee = if let Some(bank) = fund_bank(holder) {
-            Account::BankFund(bank)
-        } else if holder < 0 {
-            Account::Group(!holder)
-        } else {
-            Account::Households(holder)
-        };
-        let paid = if payer == payee {
-            (interest, face)
-        } else {
-            (
-                transfer(self.world, payer, payee, interest, TransferKind::Interest),
-                transfer(self.world, payer, payee, face, TransferKind::BondRedeem),
-            )
-        };
-        if holder >= 0 {
-            self.world.get_mut::<HouseholdCash>().saved_year[holder as usize] -= paid.1;
-        }
-        paid
     }
 
     /// C# `KeepFacilitiesInCash`.
@@ -523,7 +629,7 @@ impl Credit<'_> {
     /// C# `SellStateBonds`.
     fn sell_state_bonds(&mut self) {
         let config = &self.db.config;
-        if config.state_debt_share.raw() <= 0 {
+        if !state_bonds_on(config) {
             return;
         }
         for n in 0..self.banks.nation_count(self.nodes) {
@@ -533,7 +639,7 @@ impl Credit<'_> {
             {
                 continue;
             }
-            let room = state_room(self.world, self.db, self.nodes, self.banks, n);
+            let room = desk_room(self.world, self.offers, config, self.turn, n);
             if room <= 0 {
                 continue;
             }
@@ -557,6 +663,10 @@ impl Credit<'_> {
             if raised <= 0 {
                 continue;
             }
+            debug_assert!(
+                state_service_fits(self.world, config, n),
+                "a sale keeps the service inside the pledge (A3)"
+            );
             let (nodes, payer) = (self.nodes, Account::BankReserve(n));
             PublicWageMarks::pay(self.world, PublicWageSource::Bonds, |world| {
                 let kind = TransferKind::Wage;

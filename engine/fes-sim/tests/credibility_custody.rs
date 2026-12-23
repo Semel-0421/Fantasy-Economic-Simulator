@@ -3,20 +3,22 @@ use crate::common;
 
 use common::banks::{assert_full_reserve, found_player_company, player_at_branch, set_deposit};
 use common::credibility::{
-    build_two_nations, claim, entrusting_group, give_claim, records_since, served_interest,
-    state_interest_to_player,
+    build_two_nations, claim, entrusting_group, give_claim, interest_to_player, records_since,
+    served_interest, state_interest_to_player,
 };
 use common::{assert_conserved, build_sample, sample_config};
 use fes_core::{Fx, GuidanceAxis};
 use fes_save::RawSection;
 use fes_sim::agents::bank_npc::merchant_borrower;
-use fes_sim::agents::credit_system::weekly_accrual;
+use fes_sim::agents::credit_system::{weekly_accrual, BOND_PLAYER_HOLDER};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use fes_sim::agents::groups::KIND_CLOSED_COMPANY;
 use fes_sim::agents::private_banks::system::PrivateBankSystem;
 use fes_sim::agents::private_banks::term::{self, TermBuckets};
 use fes_sim::agents::private_banks::PrivateBanks;
-use fes_sim::agents::{AgentTable, BankState, GroupTable, LoanTable, NpcLoanTable, PlayerState};
+use fes_sim::agents::{
+    AgentTable, BankState, BondTable, GroupTable, LoanTable, NpcLoanTable, PlayerState,
+};
 use fes_sim::commands::facility::FoundCompany;
 use fes_sim::economy::credibility::{update_credibility, Credibility};
 use fes_sim::economy::credibility_math::{bond_spread, relieved_spread, weekly_spread};
@@ -614,8 +616,9 @@ fn a_claim_at_another_nation_goes_home() {
 }
 
 #[test]
-fn the_spread_uses_the_new_figure_from_week_one() {
-    // The new year's turn: the mint fixes the figure, then the credit system serves the bond.
+fn the_spread_uses_the_new_figure_from_the_second_week() {
+    // The debt is served first in the week, and the mint fixes the year's figure later in the same
+    // turn: the new year's own turn still pays last year's spread, the next turn the new one.
     let mut sim = build_sample(&[]);
     while sim.turn() < 52 {
         sim.step().expect("step");
@@ -624,22 +627,36 @@ fn the_spread_uses_the_new_figure_from_week_one() {
     c.entrusted_sum.fill(52 * 1000);
     c.entrusted_weeks.fill(52);
     c.fiscal.fill(500);
-    let paid = state_interest_to_player(&mut sim, 0, 5200, |sim| {
+    let spread_now = |sim: &Simulation| {
+        let (c, rules) = (cred(sim), &config(sim).config.credibility);
+        let spread = bond_spread(c.fiscal[0], rules.bond_spread_permille);
+        relieved_spread(spread, c.national[0], rules.custody_spread_relief_permille)
+    };
+    let owed = |sim: &Simulation, face: i64, spread: i64| {
+        config(sim).config.state_bond_interest.mul_int(face) / 52 + weekly_spread(face, spread)
+    };
+    let old = spread_now(&sim);
+    let first = state_interest_to_player(&mut sim, 0, 5200, |sim| {
         sim.step().expect("new year");
     });
     assert_eq!(cred(&sim).national[0], 1000);
-    let db = config(&sim);
-    let fiscal = cred(&sim).fiscal[0];
-    let spread = bond_spread(fiscal, db.config.credibility.bond_spread_permille);
-    assert!(spread > 0, "the fiscal credit is not full");
-    let relieved = relieved_spread(
-        spread,
-        1000,
-        db.config.credibility.custody_spread_relief_permille,
-    );
-    let plain = db.config.state_bond_interest.mul_int(5200) / 52;
-    assert_eq!(paid, plain + weekly_spread(5200, relieved));
-    assert!(weekly_spread(5200, relieved) < weekly_spread(5200, spread));
+    let new = spread_now(&sim);
+    assert!(new > 0, "the fiscal credit is not full");
+    let permille = config(&sim).config.credibility.bond_spread_permille;
+    let unrelieved = bond_spread(cred(&sim).fiscal[0], permille);
+    assert!(weekly_spread(5200, new) < weekly_spread(5200, unrelieved));
+    assert_eq!(first, owed(&sim, 5200, old));
+    assert_ne!(first, owed(&sim, 5200, new));
+
+    let bonds = sim.world().get::<BondTable>();
+    let row = (0..bonds.count())
+        .find(|&r| bonds.issuer[r] == !0 && bonds.holder[r] == BOND_PLAYER_HOLDER)
+        .expect("the bond");
+    let face = bonds.face[row];
+    sim.step().expect("the second week");
+    let second = interest_to_player(&sim, 0) - first;
+    assert_eq!(second, owed(&sim, face, new));
+    assert_ne!(second, owed(&sim, face, old));
 }
 
 #[test]

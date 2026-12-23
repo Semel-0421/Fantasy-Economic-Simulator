@@ -1,4 +1,5 @@
 use crate::agents::credit_system::{state_spread, BondRate, CreditSystem};
+use crate::agents::debt_service::DebtServiceSystem;
 use crate::agents::{BankState, BondTable, GroupTable};
 use crate::economy::credibility::Credibility;
 use crate::pipeline::System;
@@ -103,6 +104,7 @@ fn the_series_is_the_rate_the_bond_really_accrued() {
     let banks = ctx.world.get_mut::<BankState>();
     banks.reserve.fill(0);
     let face = ctx.world.get::<BondTable>().face.clone();
+    DebtServiceSystem.execute(ctx).unwrap();
     CreditSystem::default().execute(ctx).unwrap();
     let history = closed(&mut sim);
     let bonds = sim.world().get::<BondTable>();

@@ -545,7 +545,11 @@ fn money_totals_count_cash_where_it_is_and_deposits_only_once() {
     let own_money = |sim: &Simulation| {
         let private = sim.world().get::<PrivateBanks>().of_nation(n as i32);
         let capital = private.map(|b| sim.world().get::<GroupTable>().cash[b as usize]);
-        sim.world().get::<BankState>().reserve[n] + capital.iter().sum::<i64>()
+        let fiscal = sim.world().get::<fes_sim::economy::fiscal::Fiscal>();
+        sim.world().get::<BankState>().reserve[n]
+            + fiscal.fund[n]
+            + fiscal.crown[n]
+            + capital.iter().sum::<i64>()
     };
     assert_eq!(total, cash + own_money(&sim));
 

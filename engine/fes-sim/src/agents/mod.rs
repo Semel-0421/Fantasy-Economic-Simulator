@@ -14,6 +14,7 @@ pub mod contract_system;
 pub mod contracts;
 pub mod credit;
 pub mod credit_system;
+pub mod debt_service;
 pub mod defense;
 pub mod demand_forecast;
 pub mod development;
@@ -183,6 +184,7 @@ pub fn add_finance_and_state_tables(b: &mut SimBuilder) -> Result<(), SimError> 
     b.world.add(BillTable::default())?;
     b.world.add(room)?;
     b.world.add(BondTable::default())?;
+    b.world.add(crate::economy::fiscal::Fiscal::new(nations))?;
     b.services.add(CreditStats::default())?;
     b.services.add(BondOffers::default())?;
     b.world.add(migration)?;

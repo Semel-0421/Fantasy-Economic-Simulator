@@ -2,6 +2,7 @@
 //! capital (spec U2a, P1 to P3a, Y2, Y4). One system runs alone in most tests, so every figure is
 //! its own work. The 30-year checks are in `money_long`, the yearly ones in `coinage_policy`.
 use crate::common;
+use crate::common::fiscal;
 
 use common::build_sample;
 use common::coinage::{assert_metal_identity, nations_of};
@@ -969,4 +970,43 @@ fn week_with_the_crowns_need_is_the_same_after_a_load() {
     crown.sim.step().expect("step");
     loaded.step().expect("step");
     assert_eq!(loaded.world_hash(), crown.sim.world_hash());
+}
+
+impl Crown {
+    /// Puts the nation behind on a bond, with its wallet as it was.
+    fn fall_behind(&mut self) {
+        let coins = self.wallet();
+        fiscal::push_player_state_bond(&mut self.sim, self.nation, 104_000);
+        fiscal::drain_wallet(&mut self.sim, self.nation);
+        fiscal::serve(&mut self.sim);
+        fiscal::pay_tax(&mut self.sim, self.nation, coins);
+        assert!(self.sim.world().get::<BankState>().held(self.nation));
+        assert_eq!(self.wallet(), coins);
+    }
+}
+
+/// Package C1b, A6: while the state is behind on its bonds its crown digs, pre-empts and bids for
+/// nothing.
+#[test]
+fn a_behind_state_buys_no_metal() {
+    for behind in [false, true] {
+        let mut mine = staged(1000, 100_000, &[(Mid, 40)]);
+        let mut market = crown(&[]);
+        market.set_gap(3000);
+        market.set_spendable(100_000);
+        let mid = market.solith(Mid);
+        market.offer(mid, 70, 5);
+        let mut shares = slack_market(40_000, 100_000);
+        if behind {
+            for crown in [&mut mine, &mut market, &mut shares] {
+                crown.fall_behind();
+            }
+        }
+        mine.produce();
+        market.bid();
+        let asked: i64 = shares.shares().values().sum();
+        assert_eq!(mine.paid(), if behind { 0 } else { 10 * 80 });
+        assert_eq!(market.paid(), if behind { 0 } else { 5 * 70 });
+        assert_eq!(asked == 0, behind, "asked of the mines: {asked}");
+    }
 }

@@ -53,24 +53,18 @@ pub(crate) fn sell_holdings(
 ) -> i64 {
     let mut raised = 0;
     let bonds = world.get::<BondTable>();
-    let held: Vec<(i32, i64)> = (0..bonds.count())
+    let held: Vec<(usize, i32, i64)> = (0..bonds.count())
         .filter(|&b| bonds.holder[b] == seller.bond_holder && bonds.face[b] > 0)
-        .map(|b| (bonds.issuer[b], bonds.face[b]))
+        .map(|b| (b, bonds.issuer[b], bonds.face[b]))
         .collect();
-    for (issuer, face) in held {
+    for (row, issuer, face) in held {
         if raised >= need {
             return raised;
         }
         let nation = issuer_nation(world, issuer);
         let payment = (seller.account, face.min(need - raised));
-        let sold = resell(world, offers, &r.db.config, (turn, issuer, nation), payment);
-        let bonds = world.get_mut::<BondTable>();
-        if let Some(b) = (0..bonds.count())
-            .rposition(|b| bonds.issuer[b] == issuer && bonds.holder[b] == seller.bond_holder)
-        {
-            bonds.face[b] -= sold;
-        }
-        raised += sold;
+        let at = (turn, issuer, nation);
+        raised += resell(world, offers, &r.db.config, at, payment, row);
     }
     let shares = world.get::<ShareTable>();
     let held: Vec<(i32, i32)> = (0..shares.count())

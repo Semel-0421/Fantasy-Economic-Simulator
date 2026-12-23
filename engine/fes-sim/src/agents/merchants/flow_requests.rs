@@ -11,6 +11,7 @@
 //! the flow gets what they leave. Only sources on the request's continent fill it, which keeps
 //! each continent's money whole.
 use super::aggregate::{FlowInputs, Pool};
+use crate::agents::credit::{settle_liens, PaidLot};
 use crate::agents::intermediation::tax::quarterly_taxpayer;
 use crate::agents::requests::{request_id, settle::poster_account, Poster, Request, RequestBoard};
 use crate::agents::{AgentTable, FacilityTable, InputStore, LodState, PolicyState};
@@ -356,6 +357,7 @@ impl Fill<'_> {
             if let Account::BankReserve(nation) = seller {
                 nation_sale_paid(w, nation as usize, proceeds);
             }
+            settle_liens(w, seller, PaidLot::whole(cell, &fill, value));
             balance += proceeds_buffer;
             let goods = GoodsRecord {
                 seller,

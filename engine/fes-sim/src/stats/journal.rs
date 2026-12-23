@@ -6,6 +6,7 @@ use crate::agents::{
     AgentTable, BankState, BillRoom, ContractTable, CustodyTable, FacilityTable, GroupTable,
     MoneyOrders, NobleState, PlayerState, PrivateBanks, RequestBoard, VentureTable,
 };
+use crate::economy::fiscal::Fiscal;
 use crate::economy::HouseholdCash;
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
 use crate::{SimClock, WorldState};
@@ -103,6 +104,8 @@ pub enum TransferKind {
     MiningRight,
     /// Coin metal a nation pre-empted at a mine or its mint bought on a market.
     MetalPurchase,
+    /// What the crown's purse gives the state's wallet, free (Plan 4c package C1b, 8a).
+    CrownGrant,
     /// A merchant's toll at a road's end, and that of a request's goods.
     RoadToll,
 }
@@ -845,6 +848,8 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::NationalCustody(id) => {
             &mut world.get_mut::<BankState>().national_custody[id as usize]
         }
+        Account::DebtFund(id) => &mut world.get_mut::<Fiscal>().fund[id as usize],
+        Account::CrownPurse(id) => &mut world.get_mut::<Fiscal>().crown[id as usize],
         Account::BankVault(id) => &mut world.get_mut::<CustodyTable>().vault[id as usize],
         Account::BankGuarantee(id) => {
             let nation = world.get::<PrivateBanks>().nation_of(id);
@@ -1025,6 +1030,28 @@ pub(crate) fn distribute_proceeds_as(
             amount,
             kind,
             turn: sale.turn,
+        };
+        assert_eq!(transfer_from_buffer(world, leg, &mut proceeds), amount);
+    }
+    credit(balance_mut(world, seller), proceeds);
+}
+
+/// Pays `legs` out of the proceeds `seller` has just received, and out of nothing else it holds.
+pub(crate) fn pay_from_proceeds(
+    world: &mut WorldState,
+    seller: Account,
+    mut proceeds: i64,
+    legs: &[(Account, i64, TransferKind)],
+) {
+    let turn = world.get::<SimClock>().turn;
+    *balance_mut(world, seller) -= proceeds;
+    for &(payee, amount, kind) in legs {
+        let leg = Record {
+            payer: seller,
+            payee,
+            amount,
+            kind,
+            turn,
         };
         assert_eq!(transfer_from_buffer(world, leg, &mut proceeds), amount);
     }

@@ -1,6 +1,6 @@
 //! A founder buys a new facility's first seed (user rule 2026-12-22, "사서 채우기") through the
 //! production job's own purchase path and reach, outside the week's run.
-use super::job::{capacity_output, JobParams, ProductionJob};
+use super::job::{capacity_output, JobParams, LackBook, ProductionJob};
 use super::lines::{input_grades, input_sources, lines_of_one};
 use super::{company_taxpayer, warehouse_capacity, AidWeek, TakenColumns};
 use crate::agents::{AgentTable, DemandForecast, DevelopmentState, FacilityTable, GroupTable};
@@ -289,9 +289,12 @@ fn with_job<R>(
             warehouse: warehouse_capacity(c),
             group_node: &w.get::<GroupTable>().node,
             group_cash: &mut taken.group_cash,
+            liens: &mut taken.liens,
             journal: &mut taken.journal,
             metal_allowance: &BTreeMap::new(),
             metal: &mut metal,
+            // A seed purchase is no weekly run: it records no lack and counts no unit for one.
+            facility_lack: &mut LackBook::default(),
             #[cfg(feature = "testing")]
             staged: None,
         },

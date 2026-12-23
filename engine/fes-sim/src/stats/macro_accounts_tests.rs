@@ -86,6 +86,7 @@ fn every_dividend_has_the_line_of_its_accounts() {
         (Facility(0), Group(0), CompanyDividends),
         (Venture(0), Households(0), Dividends),
         (Group(0), BankReserve(0), Dividends),
+        (Group(0), CrownPurse(0), Dividends),
         (Group(0), Player(0), Dividends),
         (Group(0), BankVault(0), Dividends),
         (Group(0), NationalCustody(0), Dividends),
@@ -96,6 +97,20 @@ fn every_dividend_has_the_line_of_its_accounts() {
     for (payer, payee, expected) in table {
         let found = line(payer, payee, TransferKind::Dividend);
         assert_eq!(found, Some(expected), "{payer:?} to {payee:?}");
+    }
+}
+
+#[test]
+fn a_crown_grant_has_no_line_and_the_states_purses_hold_no_money() {
+    let grant = line(CrownPurse(0), BankReserve(0), TransferKind::CrownGrant);
+    assert_eq!(grant, None);
+    let sim = fixture();
+    let groups = sim.world().get::<crate::agents::GroupTable>();
+    for account in [BankReserve(0), DebtFund(0), CrownPurse(0)] {
+        assert_eq!(
+            account.money_class(groups),
+            crate::stats::MoneyClass::BankOwn
+        );
     }
 }
 
@@ -338,6 +353,10 @@ fn buy_state_bond(ctx: &mut SimContext) {
     for coins in &mut ctx.world.get_mut::<crate::agents::PlayerState>().coins {
         *coins += 1000;
     }
+    // Room for the sale: a state borrows against its expected tax.
+    ctx.world
+        .get_mut::<crate::economy::fiscal::Fiscal>()
+        .expected[0] = 1_000_000;
     BuyBond {
         issuer: !0,
         amount: 100,

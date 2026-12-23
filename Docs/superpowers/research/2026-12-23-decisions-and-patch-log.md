@@ -1,0 +1,113 @@
+# Decisions and patch log (from 2026-12-22)
+
+Reference for the balancing research. Kept by the lead session; a new entry is added and pushed whenever a decision is made or a patch joins. Not reviewed (reference document, user 2026-12-23). Korean copy: `2026-12-23-decisions-and-patch-log.ko.md`.
+
+Marks: **[User]** decided by the user. **[Lead]** decided by the lead session and reported to the user; stands unless the user objects. **[Finding]** measured or read from code, not a decision.
+
+## 1. State of the branches
+
+| Item | Branch | State on 2026-12-23 |
+|---|---|---|
+| Integration | `claude/plan4a-impl` | `6e50253c` |
+| Seed founding fix | joined | in `64f948b9` |
+| Plan 4c C1 (Tasks 0-2) | joined | `50378375`; full default suite 1970 passed on `a2f8606e` |
+| Integer math (`fxmath`) | joined | `6e50253c`; full default suite 1911 passed on the branch |
+| Merchant facility demand | joined | Joined 12-23. Three reviews found defects, the fourth passed (Antigravity); full default suite 2043 passed on `78f5c0b9`, and the joined tree has the same engine code |
+| State bonds C1b | `claude/state-bond-c1b` | plan approved, build started in a cloud session |
+| Statistics history and GDP | `claude/stats-history-build` | plan approved, build started in a cloud session |
+| Hex trails | `claude/hex-trails-design` | design and plan; build after the merchant join |
+
+Plans and designs: `claude/state-bond-plan`, `claude/stats-history-plan`, `claude/stats-formulas-design` (formulas design and the bond amendment, sections 8a and 8b).
+
+## 2. Decisions
+
+### Money unit and statistics
+- **[User 12-22]** The engine counts in silver pieces, 1 gold = 100 silver, for accuracy. **[Lead]** The data move is proposed for the M3 join; the timing is not confirmed.
+- **[User 12-22]** Purpose of the statistics office: NPCs decide from the published figures, and the player sees the same figures at the same time and can foresee and use the NPCs' moves.
+- **[User 12-22]** The formulas design is approved; the user checks the arithmetic later.
+- **[User 12-23]** GDP by expenditure is a later package of its own. The first package builds GDP by production and by income, real GDP, the deflator and the money figures, with no plug line.
+- **[User 12-23]** Every wage the national wallet pays to households is government output, also the share of the wallet's excess and the wages paid out of a bond issue. No transfer reclassification. A memo line splits government output by source. (The accounts balance either way: the bond is a financial transaction, the wage is the income flow.)
+- **[Lead]** The road toll gets a transfer kind of its own (a relabel; no coin moves differently). M1 and M2 by seat, M0 by currency. Dividends by account. A linked foreign flow is counted once, on the payer's leg.
+
+### State bonds (package C1b)
+- **[User 12-22]** A state bond is expected tax receipts drawn forward: the limit follows the expected tax. Debt service comes first. Default and moratorium do not exist in this game.
+- **[User 12-22]** Crown businesses and the mint are crown assets, not tax.
+- **[User 12-22]** Crown and noble funds stay in separate accounts. Nobles and royals may grant or lend to the treasury according to character; the royal house puts the state first, nobles their manor first. This raises or lowers their say in policy.
+- **[User 12-23]** Privy purse: a crown purse beside the wallet. Mint profit and crown business income go in; it pays the court; it grants or lends to the wallet when the wallet is short.
+- **[User 12-23]** Mining right to the state, minting right to the crown. History is a reference, not a binding model (it is a fantasy world).
+- **[User 12-23]** Sale coins go to the account of whoever sells. Pieces the court bought from the purse are the crown's and their sale pays the purse; metal and pieces the state holds are the state's and their sale is plain wallet money (the decision of 12-13 stands for state sales). No coin carries a tag. So the stock of pieces is kept per holder.
+- **[Lead]** `MiningRight`, `Fee`, `LobbyFee` are tax; interest on national-bank loans is crown income. Unpaid interest bears interest. A shortfall is shared among holders in proportion (largest remainder). Until character rules exist, the purse grants the wallet's shortfall to target every week, and while the state is behind the grant also covers arrears. The court's budget is a share of the purse and the court buys nothing while the wallet is under its target. A finished project of a held nation is kept across a new year and opens after the hold.
+
+### Markets and merchants
+- **[User 12-22]** A price above every facility's cap in a near-empty market is a balancing matter, handled in the last balancing pass.
+- **[Lead 12-22]** A pledge is a lien, not a lock: goods pledged for a secured bill stay on sale, the proceeds pay the bill first (principal before discount, never above the balance), the rest goes to the owner. Face cap (50%), recourse, maturity and the price rule are unchanged.
+- **[User 12-23]** Why merchant groups have no coins is traced first (measurement only); consignment or credit for such groups is not decided until the cause is known.
+
+### Process
+- **[User 12-23]** Decisions and patch history of this session and its sub-sessions are written down and pushed (this document). Balancing values are set in the last balancing pass.
+
+## 3. Patches
+
+### Joined
+- **Seed founding** (`64f948b9`): the seed purchase of a founding.
+- **Plan 4c C1** (`50378375`): Tasks 0-2 of the credibility plan. After the fourth review: claim columns follow the group table after every pipeline step. Four low points left for C2 (`finish:dispatch` is a bare call; the replay test does not exercise `run_system`; a weak `is_err()` in the no-drop test; test helpers bypass `run_step`).
+- **`fxmath`** (`6e50253c`): `isqrt`, `sqrt`, `ln`, `log2`, `exp`, `pow`, `powi`, `normal_cdf`, `ew_update` in fes-core. `demand.rs` uses `Fx::sqrt`. The old `log2` in `demand.rs` is left in place (it differs by one raw step); the switch waits for M3 with the fixtures.
+
+### In work: merchant facility demand
+- Part A: each facility records the input units it could not buy within its price cap (`LackBook`, published as `FacilityDemand`); merchants count that demand when choosing a load. A shelf unit is counted for one facility only. The seed purchase has its own book.
+- Part B: the lien rule above. Run 6: each open purchase of the player owns its liens; market store back at version 14, receipts at version 3.
+- Reviews: run 5 BLOCK (cancelling the earlier of two held purchases paid the owner; fixed in run 6). Run 6 BLOCK (`repledge` bounded by free units, so a cancel on a lot that is both reserved and pledged panics; `funds_cover` does not cover the lender). Fixes ordered as run 8.
+
+## 4. Findings for balancing
+
+All from one run (data/free, seed 1) and one town unless stated; columns of different runs are separate runs, not isolated effects.
+
+- **Merchant groups without coins.** In 44 of 56 weeks with a grain lack at the probed town, the groups at the neighbouring town had a budget below one unit (mostly 0). The grain was there (about 2,200 units at price 3), the lack was known and the trip paid (a unit worth 12-68 there against a cost of 5-9). Across the map 16-34 merchant rows a week (28 on average) stood at a trip choice with 0 coins. The cause is being traced (run 7).
+- **Load capped at the lack.** A merchant's load for facility demand is cut to the week's lack (`merchants/job_search.rs`), so a trip carries tens of units. It bound in 4 of 6 loads and made the grain trip lose against another trip in at least 4 weeks.
+- **Price above every cap.** 31 of 57 weeks with a lack at the probed town. It stops the facilities' buying, not the merchants' trip.
+- **After the lien rule** the shelf of the probed town was nearly empty (1-24 units; before, 73-150 units of which most were pledged and off sale). Facilities bought 396 units against 468 before; weeks with a bill open on the cell fell from 69 to 7. The published lack is smaller where pledged goods are on the shelf, because they now count as on offer.
+- **Bond arrears.** Arrears arise at the service of a week, the purse's grant comes at the week's close and payment a week later. In week 51 this sets the year's "behind" flag and the fiscal score is 0 although the purse could pay. Recorded as a known effect in the bond plan.
+- **Government output.** A bond issue that pays wages raises nominal GDP by the same amount on both sides; the memo line by source shows the part.
+- **`powi` drift.** Within its stated bound; up to about 3.5e-14 relative for a base very near one with a long exponent.
+- **History volatility series.** Weekly moves under about 0.4% would have stored as 0 or 1 at the first scale; the plan stores the moments at a finer scale.
+
+### Why merchant groups stand at 0 coins (run 7, 2026-12-23) [Finding]
+data/free, 86 weeks, 128 merchant rows, seeds 1 and 2 (seed 2 in brackets). Full tables: `.superpowers/sdd/merchant-demand/report.md`, "Cloud run 7", on `claude/merchant-facility-demand`.
+- **How wide.** Rows at 0 coins: 24 at week 4, 59 at week 13, 90 at week 86 of 128 (19, 57, 76). It starts in the first weeks; the growth is mostly employed rows.
+- **Structure 1: employed rows.** About 90 of 128 rows are employed. They pay upkeep from their own coins first; after that the employer pays upkeep, tolls and fees and nothing refills the row. `try_start_trip` returns at `cash <= 0` (`merchants/job_search.rs:95`) before any trip or carriage request is weighed, so the row stands idle while its employer has coins (median 489-2,647). 1,301 of 2,129 trip choices at 0 coins are of this kind.
+- **Structure 2: bankruptcy blocks itself.** The first attempt lists the row's cart on a shelf; the week's unpaid wages are then financed by a bill on that cart; nobody buys carts (no demand in 1,219 of 1,234 lot-weeks); the bill has recourse and is never written off; an open bill refuses bankruptcy. Bankruptcy was tried 923 times on 45 rows and completed 0 times (723, 41, 2).
+- **Structure 3: a loan on cargo with no bid.** The bank takes cargo only at home's continent and only what has a bid there; the rest stays with the row and so does the loan; a row with a loan gets no second one and cannot go bankrupt. 23 of 26 loans lasted 13 weeks or more.
+- **Values: why coins reach 0 at all.** Rows on their own account paid out 228,145 and took in 178,106 (203,726 / 193,566). Tolls and route fees are 101,534 of the outflow (87,274), more than the goods bought (56,554). In weeks 1-26 the road cost more than all goods sold. A start of 100 coins lasts 2-10 weeks of upkeep (10-50 a week): 40 of 43 such rows reach 0. Some rows load nearly all coins into one cargo (7,840 of 9,500 before a first sale). Surplus levy 15,851 (31,263).
+- **Ways back that work:** selling cargo (the main one), association support (own-account members only). **That do not:** a new trip or a carriage request at 0 coins; a secured bill (needs a free lot on a shelf); a bank loan (only cargo is collateral: 808 of 834 requests had limit 0).
+- Not known: how much each cause would free if removed alone; whether employed rows would find paying trips if they could look.
+
+### Merchant exits (design, 2026-12-23)
+Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `claude/merchant-exits-design` (not yet approved, not built).
+- **[User 12-23]** The three structures that keep merchant rows at 0 coins get a design of their own; the values (tolls, fees, starting coins, levy) stay for the balancing pass.
+- **[User 12-23]** An employed row trades on its employer's capital: the employer keeps it in working cash and takes a share of the profit above it; the share is a term of the contract between the two. With it: the employer's capital comes back before anything is shared (a loss is carried forward); the capital put in has a limit and a row past it is dismissed; the share is a contract field now (config default by kind of employer), bargaining is a later stage.
+- **[Lead]** Bankruptcy and loans follow the documents already approved and not built (a bankrupt leaves its loan unpaid; proceeds repay, the rest is written off; the lender bears the loss): an open loan or bill no longer refuses bankruptcy. Unsold assets pass to the row's owning group. A loan overdue past a limit puts the row into bankruptcy. Consignment or credit for a row without coins is dropped.
+- **[User 12-23]** Bankruptcy ends the debts. Two approved rules are amended: "an open loan defers bankruptcy" (intermediation plan 12-11, R3) and the residual claim of a recourse bill (2026-12-09). A merchant loan overdue past a limit causes bankruptcy; proceeds and assets go to the creditors; what is still unpaid ends as the creditor's loss; a recourse bill also ends there. Until bankruptcy, recourse stands as today.
+- **[Lead, after the design review]** Withdrawn: "a row's coins at hire are its own capital" (the opening sweep stays, since a company is funded only by it) and "unsold assets pass to the owning group" (it would turn the creditor's loss into the owner's gain; assets go to creditors, the owner gets only a surplus). Part E applies to trading-company members and carrier rows, not to direct hires, whose company already holds title and proceeds. Restart is funded by the owning group only; a row whose group is short is dormant. The design is being rewritten.
+- **[User 12-23]** Kinds of company are told apart by two attributes: liability (unlimited or limited, recorded per member's stake) and the form of the stake (closed among members, or traded shares). General partnership: all unlimited, closed. Limited partnership: working partners unlimited, silent investors limited, closed. Limited liability company: all limited, closed. Joint-stock company: all limited, traded shares.
+- **[User 12-23]** The trading companies and carriers of today are general partnerships. Coins a member puts in at formation are its stake; the company's profit is paid out by stake; the draw of member coins for the company's debts is unlimited liability and stays, booked. Only this kind is built in the merchant exits package; both attributes are stored so the other kinds need no save change. Later: joint-stock with the unified stock market, limited partnership with the manor and patronage design, kinds by era with the era research after M3.
+- **[Finding]** At the world opening every merchant row gets its starting coins by class; companies are formed with 0 coins and funded only by each member moving its coins above working cash into the company (`seeding/opening.rs`, `fund_opening_roles`); no stake is recorded and nothing flows back to the row, which must buy cargo with its own coins. The same holds for companies formed at a quarter.
+- **[User 12-23]** The surplus levy reaches a company member's own capital: the part of its own coins above the buffer, never the coins the company put in. V04 (employed rows are exempt) is amended; the rate stays for the balancing pass.
+- **[Lead, after the second design review]** A member that takes no trip or request for a set number of weeks is marked for dismissal and leaves as a partner (it would otherwise draw its wage for ever). A call for the company's debts reaches a member's unshared profit; a partner that paid a call does not bear a larger part of a later loss; stock is counted at the lower of cost and market value when a partner leaves.
+- **[Finding]** Merchant facility demand: the review of run 8 is PASS (Antigravity); the join waits for the full suite after the merge with the integration branch.
+
+- **[Finding]** Merchant facility demand, full suite after the merge (run 9): 2043 run, 2042 passed, 1 failed: `stock_market::funds_sell_short_while_heated_and_cover_after`. Not from the merge; it fails since "pledged goods stay on sale". After 30 weeks the fund holds 24 coins and not 53, enough margin for one share only, and a sale of one share never succeeds because `take_for_security_above` (`bond_desk.rs`) rounds each town's part down, so the parts add up to less than one share price. **[Lead]** The test gets its own issued coins (a gate checks the mechanism, not an incidental number); the rounding is fixed as its own small change after the state bond build is joined, since that build rewrites the same file. That pledged goods on sale leave funds with fewer coins is a changed flow, noted for balancing.
+- **[Finding]** Merchant facility demand is joined (12-23). Run 10: the short-selling test gets its own issued coins; full default suite 2043 run, 2043 passed. Open after the join: the rounding in `take_for_security_above`, after the state bond build.
+- **[Finding]** A decision of 2026-12-06 (merchant algorithm plan, decision 3: travelling merchants and traders pay no wage levy, only the yearly income tax) was never built: `labor_market.rs` still takes the levy from merchants. Found while the merchant exits design was reworked; put to the user.
+- **[User 12-23]** The wage levy on merchants stays. The decision of 2026-12-06 (merchants pay no wage levy, only the yearly income tax), which was never built, is amended by the later ones; whether the rate is too high is for the balancing pass. (In the run-7 measurement the levy was about 2% of the merchants' outflow.)
+- **[Lead 12-23, state bond build]** The credibility figure fixed at the new year's turn applies from the next debt service (the second week of the year); in the turn of the fixing the service still uses last year's spread, because debt service runs first in the week. Two tests of package 4a now put the wallet short by more than the privy purse can grant, since the grant fills a smaller shortfall before the year-end snapshot (as approved).
+- **[Finding, state bond build, sample world, seed 42, each nation with a bond]** At both year ends the privy purse is empty: the weekly grant to the wallet takes all of it (granted in year 1: 23,799 and 18,001; in year 2: 92,771 and 45,731).
+- **[Lead 12-23, statistics build]** In the input matrix, goods from outside the scope get a row of their own (the import row), apart from the households' own output. The plan's bound for the mean of an alternating price was wrong (the mean settles at about 0.0185 with l = 0.948); the rule stands, the test's bound follows the arithmetic.
+- **[User 12-23]** The merchant exits design is approved (`claude/merchant-exits-design`, third rework, `7e8a35f4`); the plan is being written (`claude/merchant-exits-plan`). Three reading reviews each found faults where the per-member figures interact; the gate was then changed to a model script (`2026-12-23-merchant-exits-model.py`: 18 worked examples, 27 properties over 6,000 random sequences, each rule removed in turn must fail a check), which found two more faults the reviews had missed. Run by the lead locally: all pass. Not covered by it: more than one currency, relocation, old saves, aggregate mode, the real order of weekly steps.
+- **[Review]** State bonds C1b: build finished (13 tasks, package gate 967 passed by the builder's report). Final review by Antigravity: PASS WITH FIXES (`claude/state-bond-c1b`, `.superpowers/sdd/state-bond/final-review-1.md`). Must-fix: the pledge loses the remainder of a division when the wallet is short; `largest_face` overflows at `i64::MAX`; a save with negative interest loads. Should-fix: debt service ran after the player's commands in the week, so a loan or a new issue could come before service; the allotment could exceed a buyer's offer; a refund before the first bond lowered later pledges; three test gaps. **[Lead]** The rule "service first" wins over the plan's placement of the system in the week; the builder moves it before the commands, or makes the commands refuse what leaves this week's service uncovered. Fix order sent; join after the full suite.
+- **[User 12-23]** Merchant exits, gap F15 of the plan: what a leaving partner owes beyond what it holds is the leaver's own debt to the company (collected like its other debts, bankruptcy after the limit, the unpaid rest then a loss of the partners who stay). A partner cannot shed a deficit by leaving. **[Lead]** on the plan's other gaps: no migration of old saves (no whole save loads after the joins; an older contracts section is refused); a company without members pays its debts weekly; a spin-off claim at the last partner's closure is paid from company coins after the ranked debts and the rest written off; the plan's readings F1, F2, F4, F8 confirmed. Step 0 of the plan found 14 places where the model script and the design text differ; the text is followed.
+- **[Join]** State bonds C1b joined into `claude/plan4a-impl` (`b25438b5`). All eight findings of the final review fixed; package gate 989 passed; full default suite on the branch 2147 run, 2145 passed, 2 failed, both tests of the system order (repaired, or left out until the fixtures are recorded at M3: `quarterly_facility_sales_registered`). Behaviour to know for balancing: debt service runs before the player's commands; a bond bought by the player is first served in the next week; a refund before a nation's first bond no longer lowers later pledges; the desk's room ends at what buyers offer. Next: rounding of the desk's split (`claude/bond-desk-rounding`).
+## 5. Open
+- Timing of the silver unit move (M3 proposed).
+- Noble loans and character rules (manor and patronage design).
+- Consignment or credit for a merchant group without coins: after run 7.
+- At M3: benches, 10- and 30-year runs, fixtures re-recorded, the `log2` switch, the balancing pass.

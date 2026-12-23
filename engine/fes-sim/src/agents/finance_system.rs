@@ -106,6 +106,12 @@ impl MoneyTotals {
         }
         let bank = world.get::<BankState>();
         self.nation_reserve.copy_from_slice(&bank.reserve);
+        // The debt service fund and the crown purse are the nation's own coins beside the wallet.
+        for (account, coins) in Account::fiscal_balances(world) {
+            if let Account::DebtFund(n) | Account::CrownPurse(n) = account {
+                self.nation_reserve[n as usize] += coins;
+            }
+        }
         self.nation_deposits.copy_from_slice(&bank.national_custody);
         let vault = &world.get::<CustodyTable>().vault;
         let term = &world.get::<TermBuckets>().coins;

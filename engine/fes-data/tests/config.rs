@@ -485,3 +485,28 @@ fn default_aid_values_leave_the_hash_as_before_owner_habits() {
         );
     }
 }
+
+#[test]
+fn fiscal_config_out_of_range_is_refused() {
+    for key in ["fiscal.expect_keep_permille", "fiscal.pledge_permille"] {
+        for invalid in ["-1", "1001"] {
+            assert!(
+                load_rows(&format!("{key},{invalid}\n")).is_err(),
+                "{key} {invalid}"
+            );
+        }
+        for valid in ["0", "1000"] {
+            assert!(
+                load_rows(&format!("{key},{valid}\n")).is_ok(),
+                "{key} {valid}"
+            );
+        }
+    }
+}
+
+#[test]
+fn fiscal_keys_default_when_absent() {
+    let config = load_rows("").unwrap();
+    assert_eq!(config.fiscal.expect_keep_permille, 500);
+    assert_eq!(config.fiscal.pledge_permille, 250);
+}

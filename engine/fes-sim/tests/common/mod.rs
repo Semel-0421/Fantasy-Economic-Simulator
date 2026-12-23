@@ -14,6 +14,7 @@ pub mod bank_kit;
 pub mod banks;
 pub mod coinage;
 pub mod credibility;
+pub mod fiscal;
 pub mod future;
 pub mod metals;
 pub mod opening_ledger;
@@ -145,4 +146,14 @@ pub fn quiet_merchants(sim: &mut Simulation) {
     agents
         .mode
         .fill(fes_sim::agents::facilities::MODE_AUTOMATED + 1);
+}
+
+/// Per continent, money less coin supply: the coins the staging handed out, which play must keep.
+pub fn coin_gap(sim: &Simulation) -> Vec<i64> {
+    let supply = &sim
+        .world()
+        .get::<fes_sim::economy::CurrencyState>()
+        .coin_supply;
+    let gap = |(c, coins): (usize, &i64)| continent_money(sim, c) - coins;
+    supply.iter().enumerate().map(gap).collect()
 }

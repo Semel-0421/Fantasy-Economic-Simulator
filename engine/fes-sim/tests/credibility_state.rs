@@ -3,14 +3,15 @@
 use crate::common;
 
 use common::credibility::served_interest;
-use common::{build_sample, sample_config};
-use fes_sim::agents::credit_system::{state_room, BOND_PLAYER_HOLDER};
+use common::{build_sample, fiscal, sample_config};
+use fes_sim::agents::credit_system::{state_debt, BOND_PLAYER_HOLDER};
 use fes_sim::agents::intermediation::{Debt, DebtKind};
 use fes_sim::agents::money_ledger::state_excess;
 use fes_sim::agents::{BankState, BondTable, ContractTable, GroupTable};
 use fes_sim::economy::coinage::{coin_value, Coinage};
 use fes_sim::economy::credibility::{update_credibility, Credibility};
 use fes_sim::economy::credibility_math::step_coin_base;
+use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::CurrencyState;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, TransferKind};
@@ -38,14 +39,7 @@ fn excess(sim: &Simulation, nation: i32) -> i64 {
 }
 
 fn room(sim: &Simulation, nation: i32) -> i64 {
-    let s = &sim.context().services;
-    state_room(
-        sim.world(),
-        &s.database,
-        s.get::<NodeTable>(),
-        s.get::<NodeBanks>(),
-        nation,
-    )
+    crate::common::fiscal::player_room(sim, nation as usize)
 }
 
 /// Steps until the next turn to run is `turn`.
@@ -94,6 +88,7 @@ fn add_bond(sim: &mut Simulation, issuer: i32, face: i64) -> usize {
     bonds.face.push(face);
     bonds.interest.push(0);
     bonds.behind_weeks.push(0);
+    bonds.overdue.push(0);
     bonds.count() - 1
 }
 
@@ -169,11 +164,11 @@ fn every_nation_starts_fully_credible() {
 fn snapshot_is_taken_before_the_new_years_mint() {
     let mut sim = build_sample(&[]);
     run_to(&mut sim, 51);
-    // The plan sets the wallet 10 under its target, but the week's receipts lift that above it in
-    // the sample; the fixture goes 1000 under, which the receipts do not cover and the mint does.
+    // 40,000 under the target: more than the week's receipts and the grant of the crown's purse at
+    // the close of the week give, so the year ends short, and less than the new year's mint gives.
     let over = excess(&sim, 0);
     assert!(over >= 0);
-    take_from_wallet(&mut sim, 0, over + 1000);
+    take_from_wallet(&mut sim, 0, over + 40_000);
     sim.step().expect("week 51");
     let snapshot = cred(&sim).year_end_excess[0];
     assert!(snapshot < 0, "the snapshot reads a deficit: {snapshot}");
@@ -206,13 +201,16 @@ fn a_week_51_refund_that_empties_the_wallet_is_a_deficit_year() {
     let g = (0..plain.world().get::<GroupTable>().count())
         .find(|&g| plain.world().get::<GroupTable>().is_player[g] == 0)
         .expect("a group") as i32;
-    let refund = over + 1;
+    // 100,000 over the excess: a shortfall the crown's purse can fill would be no deficit.
+    let refund = over + 100_000;
     let company = Account::Group(g);
     let sim = year_end_with(rich, Some((wallet, company, DebtKind::TaxRefund, refund)));
-    // The debt is touched by `finish_turn` alone, so the runs differ by the refund only.
+    // The debt is touched by `finish_turn` alone, so the runs differ by the refund and by what the
+    // crown's purse grants the shorter wallet.
+    let granted = |sim: &Simulation| sim.world().get::<Fiscal>().published[0].crown_granted;
     assert_eq!(
         wallet_of(&plain) - wallet_of(&sim),
-        refund,
+        refund - (granted(&sim) - granted(&plain)),
         "the refund is paid in week 51"
     );
     let end = excess(&sim, 0);
@@ -226,27 +224,33 @@ fn a_week_51_refund_that_empties_the_wallet_is_a_deficit_year() {
     assert_eq!(cred(&sim).deficit_years[0], 1);
 }
 
+/// Empties nation 0's wallet into its capital's households and makes those rich.
+fn make_poor(sim: &mut Simulation) {
+    let (node, _) = capital(sim, 0);
+    let coins = sim.world().get::<BankState>().reserve[0].max(0);
+    let moved = transfer(
+        &mut sim.context_mut().world,
+        Account::BankReserve(0),
+        Account::Households(node),
+        coins,
+        TransferKind::Wage,
+    );
+    assert_eq!(moved, coins);
+    let target = coins - excess(sim, 0);
+    new_coins(
+        sim,
+        Account::Households(node),
+        target.max(0) * 2 + 1_000_000,
+    );
+}
+
 #[test]
 fn week_51_arrears_that_refill_the_wallet_make_a_sound_year() {
     // Finding 2: tax arrears collected in `finish_turn` count for the year they are paid in.
     let wallet = Account::BankReserve(0);
     let poor = |sim: &mut Simulation| {
-        let (node, _) = capital(sim, 0);
-        let coins = sim.world().get::<BankState>().reserve[0].max(0);
-        let moved = transfer(
-            &mut sim.context_mut().world,
-            wallet,
-            Account::Households(node),
-            coins,
-            TransferKind::Wage,
-        );
-        assert_eq!(moved, coins);
-        let target = coins - excess(sim, 0);
-        new_coins(
-            sim,
-            Account::Households(node),
-            target.max(0) * 2 + 1_000_000,
-        );
+        assert_eq!(state_debt(sim.world(), 0), 0, "no pledge takes a part");
+        make_poor(sim);
     };
     let plain = year_end_with(poor, None);
     let under = excess(&plain, 0);
@@ -266,6 +270,25 @@ fn week_51_arrears_that_refill_the_wallet_make_a_sound_year() {
     let mut sim = sim;
     sim.step().expect("new year");
     assert_eq!(cred(&sim).deficit_years[0], 0);
+}
+
+/// Package C1b, A4: with a bond, a part of the same arrears goes on into the debt fund at the close.
+#[test]
+fn week_51_arrears_of_an_indebted_nation_are_split_with_its_fund() {
+    let wallet = Account::BankReserve(0);
+    let poor = |sim: &mut Simulation| {
+        fiscal::push_player_state_bond(sim, 0, 104_000);
+        make_poor(sim);
+    };
+    let plain = year_end_with(poor, None);
+    let (node, _) = capital(&plain, 0);
+    let payer = Account::Households(node);
+    let toll = 10_000;
+    let sim = year_end_with(poor, Some((payer, wallet, DebtKind::Toll, toll)));
+    let to_wallet = wallet_of(&sim) - wallet_of(&plain);
+    let to_fund = fiscal::fund_of(&sim, 0) - fiscal::fund_of(&plain, 0);
+    assert_eq!(to_wallet + to_fund, toll);
+    assert_eq!(to_fund, toll / 4, "a quarter is pledged");
 }
 
 #[test]
@@ -333,9 +356,13 @@ fn company_bonds_carry_no_spread() {
 fn targets_follow_the_path_not_the_supply() {
     let mut sim = build_sample(&[]);
     let nations = cred(&sim).nation_count() as i32;
+    for n in 0..nations as usize {
+        crate::common::fiscal::give_expected(&mut sim, n, 40_000);
+    }
     let before: Vec<(i64, i64)> = (0..nations)
         .map(|n| (excess(&sim, n), room(&sim, n)))
         .collect();
+    assert!(before.iter().all(|b| b.1 > 0), "a room to compare");
     let path = sim.world().get::<Coinage>().path_target.clone();
     for supply in &mut sim
         .context_mut()
@@ -349,7 +376,14 @@ fn targets_follow_the_path_not_the_supply() {
     let after: Vec<(i64, i64)> = (0..nations)
         .map(|n| (excess(&sim, n), room(&sim, n)))
         .collect();
+    // The room is unchanged when the supply grows, and it rises when `E` is doubled (A3).
     assert_eq!(before, after);
+    for n in 0..nations as usize {
+        crate::common::fiscal::give_expected(&mut sim, n, 80_000);
+    }
+    for (n, wide) in before.iter().enumerate() {
+        assert!(room(&sim, n as i32) > wide.1, "nation {n}");
+    }
 }
 
 #[test]

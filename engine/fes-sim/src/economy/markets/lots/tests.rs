@@ -226,6 +226,153 @@ fn one_reading_of_a_cell_matches_the_owner_filter_and_the_two_unit_sums() {
             );
         }
     }
-    assert_eq!(market.buyable_units(0, maker, |_| true), (13, 3));
+    assert_eq!(market.buyable_units(0, maker, |_| true), (14, 3));
     assert_eq!(market.buyable_units(3, maker, |_| true), (0, 0));
+}
+
+/// Ten units of one lot, three pledged for bill 1 and four for bill 2.
+fn twice_pledged_lot() -> MarketStore {
+    let mut market = MarketStore::new(1, 1, 1);
+    let owner = Account::Merchant(0);
+    market.price[0] = 10;
+    assert!(market.consign_owned(0, owner, 10));
+    assert!(market.pledge(0, owner, 3, 1));
+    assert!(market.pledge(0, owner, 4, 2));
+    market
+}
+
+fn pledged(market: &MarketStore) -> (i32, i32) {
+    (market.pledged_units(1), market.pledged_units(2))
+}
+
+/// The review's case, on the lot book: whichever purchase is cancelled, its own units go back.
+#[test]
+fn each_open_purchase_keeps_the_liens_on_its_own_units() {
+    for cancelled in [0, 1] {
+        let mut market = twice_pledged_lot();
+        let mut hold = |units| {
+            let fills = market.quote_owned(0, Account::Facility(0), units);
+            let liens = market.hold_owned(0, &fills).unwrap();
+            (fills, liens)
+        };
+        // Three free units go first, then the older bill's.
+        let mut held = vec![hold(4), hold(3)];
+        assert_eq!(pledged(&market), (0, 3));
+        let (fills, liens) = held.remove(cancelled);
+        market.restore_held(0, &fills, &liens);
+        assert_eq!(pledged(&market), [(1, 3), (2, 4)][cancelled]);
+        assert!(!market.lots.has_unpaid_liens());
+
+        let (fills, liens) = &held[0];
+        market.sell_held_liens(liens);
+        let claims = market
+            .lots
+            .claim_liens(0, fills[0].sequence, fills[0].units);
+        assert_eq!(claims, [vec![(1, 2), (2, 1)], vec![(1, 1)]][cancelled]);
+        assert!(!market.lots.has_unpaid_liens());
+    }
+}
+
+#[test]
+fn a_bill_closed_under_an_open_purchase_neither_claims_nor_takes_units_back() {
+    let mut market = twice_pledged_lot();
+    let fills = market.quote_owned(0, Account::Facility(0), 8);
+    let liens = market.hold_owned(0, &fills).unwrap();
+    market.release_pledge(1);
+    let mut settled = market.clone();
+    settled.sell_held_liens(&liens);
+    let claims = settled.lots.claim_liens(0, fills[0].sequence, 8);
+    assert_eq!(claims, [(2, 2)]);
+    market.restore_held(0, &fills, &liens);
+    assert_eq!(pledged(&market), (0, 4));
+}
+
+/// The pledges section is the one of versions 7 to 14 (the writer goes back to 8): a save with
+/// pledges of before the lien loads whole.
+#[test]
+fn a_save_of_an_older_version_with_pledges_loads() {
+    for version in 8..=14 {
+        let market = twice_pledged_lot();
+        let mut writer = DotNetWriter::new(Vec::new());
+        market.lots.write(&mut writer, version);
+        market.lots.write_reservations(&mut writer);
+        market.lots.write_pledges(&mut writer);
+        if version >= 14 {
+            market.lots.write_sovereign_fills(&mut writer);
+        }
+        let bytes = writer.into_inner();
+        let lots = LotBook::read(&mut DotNetReader::new(&bytes), 1, version).unwrap();
+        let mut loaded = twice_pledged_lot();
+        loaded.lots = lots;
+        assert_eq!(pledged(&loaded), (3, 4), "version {version}");
+        assert_eq!(loaded.owned_units(0), 10, "version {version}");
+    }
+}
+
+#[test]
+fn a_reserved_pledged_unit_is_neither_on_offer_nor_collateral_for_a_forced_sale() {
+    let mut market = MarketStore::new(1, 1, 1);
+    let owner = Account::Merchant(0);
+    let buyer = Account::Facility(0);
+    market.price[0] = 10;
+    assert!(market.consign_owned(0, owner, 10));
+    assert!(market.pledge(0, owner, 8, 1));
+    let order = market.quote_owned(0, buyer, 6);
+    market.lots.reserve_order(0, 0, 0, order);
+    assert_eq!(market.owned_units(0), 4);
+    assert_eq!(market.pledged_on_offer(1), 4);
+    assert_eq!(market.withdraw_owned(0, owner, 10), 0);
+    assert!(!market.consume_pledge(1, 5));
+    assert!(market.consume_pledge(1, 4));
+    assert_eq!(market.pledged_units(1), 4);
+    let loaded = reload_with_same_titles(&market);
+    assert_eq!(loaded, market, "the overlap survives a save");
+}
+
+/// The review's case: four units on offer of a lot with eight pledged and six reserved.
+#[test]
+fn a_held_purchase_of_reserved_pledged_units_goes_back_under_its_pledge() {
+    let mut market = MarketStore::new(1, 1, 1);
+    let owner = Account::Merchant(0);
+    let buyer = Account::Facility(0);
+    market.price[0] = 10;
+    assert!(market.consign_owned(0, owner, 10));
+    assert!(market.pledge(0, owner, 8, 1));
+    let order = market.quote_owned(0, buyer, 6);
+    market.lots.reserve_order(0, 0, 0, order);
+    let before = market.clone();
+    let fills = market.quote_owned(0, buyer, 4);
+    let liens = market.hold_owned(0, &fills).unwrap();
+    assert_eq!(market.pledged_units(1), 4);
+    assert!(market.can_restore(&[(0, fills[0])], &liens));
+    market.restore_held(0, &fills, &liens);
+    assert_eq!(market, before);
+}
+
+#[test]
+fn liens_go_back_only_on_the_bills_own_lots_within_their_units() {
+    let owner = Account::Merchant(0);
+    let custody = ShelfCustody {
+        contract: 1,
+        custodian: Account::Merchant(1),
+    };
+    let mut market = twice_pledged_lot();
+    let agency = (owner, 4, None, None);
+    assert!(market.consign_agency(0, agency, custody).is_some());
+    assert!(market.consign_owned(0, Account::Merchant(2), 4));
+    let bought = market.quote_owned(0, Account::Facility(0), 1);
+    let lots: Vec<u64> = market.titled_lots().map(|(_, l)| l.sequence).collect();
+    assert!(market.hold_owned(0, &bought).is_some());
+    for (lot, units, fits) in [(0, 3, true), (0, 4, false), (1, 1, false), (2, 1, false)] {
+        let lien = HeldLien {
+            bill: 1,
+            sequence: lots[lot],
+            units,
+        };
+        assert_eq!(
+            market.can_restore(&[(0, bought[0])], &[lien]),
+            fits,
+            "{lot}"
+        );
+    }
 }

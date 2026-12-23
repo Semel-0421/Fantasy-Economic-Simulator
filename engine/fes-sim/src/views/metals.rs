@@ -60,7 +60,7 @@ pub struct ContinentMetals {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TreasureTotal {
     pub nation: i32,
-    /// Households, nobles and crowns, respectively.
+    /// Households, nobles, crowns and states, respectively.
     pub holder_kind: u8,
     pub metal: u8,
     pub units: i64,
@@ -173,7 +173,12 @@ fn treasure_totals(ctx: &SimContext) -> Vec<TreasureTotal> {
     if t.items.is_empty() {
         return Vec::new();
     }
-    let holders = [(0, &t.household), (1, &t.noble), (2, &t.crown)];
+    let holders = [
+        (0, &t.household),
+        (1, &t.noble),
+        (2, &t.crown),
+        (3, &t.state),
+    ];
     for (kind, (id, stock)) in holders.into_iter().flat_map(|(kind, stocks)| {
         stocks
             .chunks_exact(t.items.len())
@@ -184,17 +189,18 @@ fn treasure_totals(ctx: &SimContext) -> Vec<TreasureTotal> {
         let holder = match kind {
             0 => Holder::Households(id),
             1 => Holder::Noble(id),
-            _ => Holder::Crown(id),
+            2 => Holder::Crown(id),
+            _ => Holder::State(id),
         };
-        let nation = if kind == 2 {
+        let nation = if kind >= 2 {
             id
         } else {
             banks.nation_of(nodes, id)
         };
         let (market, owner) = location(&ctx.world, holder);
         for (i, &kept) in stock.iter().enumerate() {
-            // A crown's raw lots are bullion, already counted in offered.
-            if kind == 2 && t.melts[i] == 0 {
+            // A nation's raw lots are bullion, already counted in offered.
+            if kind >= 2 && t.melts[i] == 0 {
                 continue;
             }
             let mut units = kept;

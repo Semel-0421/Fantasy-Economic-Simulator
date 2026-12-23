@@ -63,6 +63,15 @@ pub struct CredibilityConfig {
     pub custody_spread_relief_permille: i64,
 }
 
+/// Plan 4c package C1b (state bonds as tax receipts drawn forward). Both values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FiscalConfig {
+    /// A1: how much of last year's expectation is kept, λ.
+    pub expect_keep_permille: i64,
+    /// A3, A4: the part of expected tax that may serve debt, and of each week's tax set aside.
+    pub pledge_permille: i64,
+}
+
 config_fields! {
     tier_cadences: [TierCadence; 5],
     grade_price_multiplier: [Fx; 4],
@@ -425,6 +434,7 @@ config_fields! {
     mint_preempt_permille: i64,
     treasure: TreasureConfig,
     credibility: CredibilityConfig,
+    fiscal: FiscalConfig,
     mint_wallet_floor_permille: i64,
     mint_market_bid_permille: i64,
     mining_right_fee_permille: i64,

@@ -424,6 +424,7 @@ impl MarketReservations {
         funds: &mut i64,
         tax: i64,
     ) -> i64 {
+        // A bill is drawn only on goods in the borrower's own nation, so no lien crosses here.
         let pair = sale.exchange.expect("foreign household fill");
         let turn = ctx.turn();
         let rate = exchange_rate(&ctx.world, pair);

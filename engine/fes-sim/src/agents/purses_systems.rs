@@ -206,38 +206,16 @@ fn settle_sale(
         value: sale.value,
         turn,
     };
-    let (paid, storage) = if markets.commission_enabled() || markets.has_storage_charges() {
-        let cell = markets
-            .try_find_cell(sale.market as usize, sale.good)
-            .expect("cleared consumption market");
-        crate::economy::settlement::cash_market_sale(
-            world,
-            cell,
-            GoodsRecord {
-                value: untaxed,
-                ..goods
-            },
-            Some(reserve),
-            sale.agency,
-        )
-    } else {
-        let paid = transfer_from_buffer(
-            world,
-            Record {
-                payer: buyer,
-                payee: seller,
-                amount: untaxed,
-                kind: TransferKind::Purchase,
-                turn,
-            },
-            reserve,
-        );
-        assert_eq!(paid, untaxed, "household purchase was fully reserved");
-        if let Account::BankReserve(nation) = seller {
-            crate::economy::sovereign_sales::nation_sale_paid(world, nation as usize, paid);
-        }
-        (paid, 0)
+    let cell = markets
+        .try_find_cell(sale.market as usize, sale.good)
+        .expect("cleared consumption market");
+    let payment = GoodsRecord {
+        value: untaxed,
+        ..goods
     };
+    let lot = (sale.sequence, sale.agency);
+    let (paid, storage) =
+        crate::economy::settlement::cash_market_sale(world, cell, payment, Some(reserve), lot);
     world.get_mut::<LaborState>().quarter_spending[purse as usize] += sale.value;
     world
         .price_evidence

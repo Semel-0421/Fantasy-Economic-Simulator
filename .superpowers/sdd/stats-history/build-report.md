@@ -278,7 +278,7 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
 - Note: the tolerance of the closing residual is the error of eight logarithms plus what cutting the stored velocity and
   deflator to `Fx` moves their logarithms; a small velocity makes the second part the larger one.
 
-## Task 16: gate and documents
+## Task 16: gate and documents (`f23b746`)
 
 - Built: `no_float_in_the_new_statistics_code`, `two_runs_of_one_seed_publish_the_same`,
   `figures_are_equal_with_one_and_four_workers`; `02_Data_Formats.md` (version 25 and its parts); `SYS_BANKING.md`
@@ -303,6 +303,44 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
 | rest of the growth (other records) | 12,663 | 30,714 |
 
   Market cells at full scale: 148,442, of which 115,250 are priced. Turn 0 is after the prehistory; the rings are not full
-  there. H8 is the largest part at full scale and H6 is small: **the lead decides whether both keep the region scope.**
-- Steps not run, they need the user's yes: Step 5 (an instrumented full-scale year) and Task 10 Step 4 (the 3-year report).
+  there. H8 is the largest part at full scale and H6 is small: the lead decided that both keep the region scope.
+- Steps not run, moved to the M3 join by the lead: Step 5 (an instrumented full-scale year) and Task 10 Step 4 (the 3-year report).
 - `coinage_report`, `finance_report` and `metals_report` were not touched.
+
+## Merge of `claude/plan4a-impl` at `584eba0` (merchant facility demand and state bonds C1b)
+
+Conflicts, all with both sides kept:
+
+| File | Resolution |
+|---|---|
+| `agents/credit_system.rs` | The A3 check of a sale stands before the marked public wage |
+| `agents/finance_system.rs` | `money_class` stays the one list of accounts that are no loose cash |
+| `agents/production/job.rs`, `production/mod.rs` | `idle` and `facility_lack` side by side; `bid_for_inputs` takes the output value and notes the lacks |
+| `stats/journal.rs`, `stats/save.rs` | `CrownGrant` keeps tag 47, `RoadToll` 48 |
+
+Where each new case was placed:
+
+| Case | Place | Why |
+|---|---|---|
+| `CrownGrant` | no line | a move between two purses of the state |
+| The pledge (`InternalFunding`) | no line, as before | the same |
+| `DebtFund`, `CrownPurse` as payer of a wage | company wages, with the other accounts that pay none | no code posts one; only the wallet's wages are government output |
+| `CrownPurse` as payee of a dividend | dividends (final) | the crown now receives the state enterprises' dividends that went to the wallet before |
+| `DebtFund` as payee of a dividend | company dividends, with the accounts that receive none | no code posts one |
+| `DebtFund`, `CrownPurse` in the money totals | `MoneyClass::BankOwn`, as the wallet | the state's own coins are in neither M1 nor M2 |
+| `RoadToll` in `fiscal::receipt_class` | `Tax`; the set in `every_kind_has_a_decided_class` has it | the plan's "Other lanes" |
+
+- `money_class` had a `_` arm that would have counted both new purses as money without a compile error. The arm now names
+  every account.
+- Tests changed for the new rules: the state bond of `macro_accounts_tests.rs` gets expected tax to borrow against (A3),
+  and `rates_tests.rs` runs `DebtServiceSystem`, which now accrues a state bond. New test:
+  `a_crown_grant_has_no_line_and_the_states_purses_hold_no_money`. Two test helpers lost a line for clippy's limit.
+- Checks: format and clippy pass. Statistics, fiscal, debt, credit, finance and preview tests -> `408 tests run: 404 passed,
+  4 failed`, the four being those bond tests; after the fix the macro account, rate, production job, input reach, fiscal
+  state and series tests -> `186 tests run: 186 passed`.
+- Scratch comparison against a new record of `584eba0`: 53 / 54 match, so the package changes no behaviour on the merged base.
+- The full default suite was not run; it waits for the lead's order.
+
+## Open questions for the lead
+
+None.

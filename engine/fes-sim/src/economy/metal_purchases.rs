@@ -131,6 +131,15 @@ pub(super) fn need(world: &WorldState, services: &Services, nation: usize) -> Ne
         nations as i64,
         rules.bullion_years_permille,
     );
+    // A6: a state behind on its bonds buys no metal.
+    if world.get::<BankState>().held(nation) {
+        return Need {
+            gap_value: 0,
+            floor: 0,
+            spendable: 0,
+            excess: 0,
+        };
+    }
     let wallet = world.get::<BankState>().reserve[nation];
     let excess = state_excess(world, nodes, banks, config, nation as i32);
     let floor =

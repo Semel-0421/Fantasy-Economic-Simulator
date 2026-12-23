@@ -123,6 +123,7 @@ pub fn boundary_line(record: &Record) -> Option<BoundaryLine> {
         | T::Withdraw
         | T::Transfer
         | T::InternalFunding
+        | T::CrownGrant
         | T::Seeding
         | T::Mint
         | T::WriteOff
@@ -155,7 +156,9 @@ fn wage_line(payer: Account) -> BoundaryLine {
         | A::BankTerm(_)
         | A::BankFund(_)
         | A::BankGuarantee(_)
-        | A::PostalTransit(_) => BoundaryLine::PrivateWages,
+        | A::PostalTransit(_)
+        | A::DebtFund(_)
+        | A::CrownPurse(_) => BoundaryLine::PrivateWages,
     }
 }
 
@@ -171,6 +174,7 @@ fn dividend_line(payer: Account, payee: Account) -> BoundaryLine {
         | A::Player(_)
         | A::Noble(_)
         | A::BankReserve(_)
+        | A::CrownPurse(_)
         | A::BankVault(_)
         | A::NationalCustody(_)
         | A::InternationalReserve(_) => BoundaryLine::Dividends,
@@ -187,6 +191,7 @@ fn dividend_line(payer: Account, payee: Account) -> BoundaryLine {
         | A::BankTerm(_)
         | A::BankFund(_)
         | A::BankGuarantee(_)
-        | A::PostalTransit(_) => BoundaryLine::CompanyDividends,
+        | A::PostalTransit(_)
+        | A::DebtFund(_) => BoundaryLine::CompanyDividends,
     }
 }

@@ -1,14 +1,16 @@
 //! W2a. Weekly purchases of jewellery and plate for the treasury and noble houses.
 use super::coinage::Coinage;
+use super::fiscal::Fiscal;
 use super::markets::{lot_owner_currency, MarketStore};
 use super::metal_purchases::need;
 use super::metals_math::permille_of;
 use super::settlement::settle_market_purchase;
 use super::treasure::{is_piece, keep, location, Holder, Treasure};
-use crate::agents::NobleState;
+use crate::agents::money_ledger::raw_state_excess;
+use crate::agents::{BankState, NobleState};
 use crate::context::Services;
-use crate::stats::GoodsRecord;
-use crate::world::{NodeTable, WorldState};
+use crate::stats::{Account, GoodsRecord};
+use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
 
 /// The house buys pieces for a part of this week's `outflow`, as far as the purse still holds it.
@@ -18,20 +20,27 @@ pub fn noble_purchases(world: &mut WorldState, services: &Services, noble: usize
     buy(world, services.get(), Holder::Noble(noble as i32), budget);
 }
 
-/// A nation at its bullion target buys pieces for a part of its wallet's excess.
+/// The court of a nation at its bullion target buys pieces for a part of the crown's purse. The
+/// state comes first: the purse keeps its coins while the nation is behind or under its target.
 pub fn crown_purchases(world: &mut WorldState, services: &Services, nation: usize) {
     if world.get::<Coinage>().suspended[nation] {
         return;
     }
-    let need = need(world, services, nation);
-    if need.gap_value > 0 {
+    if world.get::<BankState>().held(nation) || need(world, services, nation).gap_value > 0 {
+        return;
+    }
+    let config = &services.database.config;
+    let nodes = services.get::<NodeTable>();
+    let id = nation as i32;
+    if raw_state_excess(world, nodes, services.get::<NodeBanks>(), config, id) < 0 {
         return;
     }
     let budget = permille_of(
-        need.excess,
-        services.database.config.treasure.crown_permille,
+        world.get::<Fiscal>().crown[nation],
+        config.treasure.crown_permille,
     );
-    buy(world, services.get(), Holder::Crown(nation as i32), budget);
+    let spent = buy(world, nodes, Holder::Crown(id), budget);
+    world.get_mut::<Fiscal>().crown_spent[nation] += spent;
 }
 
 /// Offers on a market as (price, item, cell), in item order.
@@ -51,12 +60,19 @@ pub(super) fn pieces(world: &WorldState, market: usize) -> Vec<(i64, i32, usize)
         .collect()
 }
 
-/// Whole pieces on the holder's market, the cheapest item first, until the budget ends.
-fn buy(world: &mut WorldState, nodes: &NodeTable, holder: Holder, mut budget: i64) {
+/// Whole pieces on the holder's market, the cheapest item first, until the budget ends. Returns the
+/// coins paid.
+fn buy(world: &mut WorldState, nodes: &NodeTable, holder: Holder, mut budget: i64) -> i64 {
     if budget <= 0 {
-        return;
+        return 0;
     }
+    let whole = budget;
     let (market, buyer) = location(world, holder);
+    // The crown buys nothing its nation offers.
+    let own_lots = match holder {
+        Holder::Crown(n) => Account::BankReserve(n),
+        _ => buyer,
+    };
     let mut offers = pieces(world, market);
     offers.sort_unstable();
     let turn = world.get::<SimClock>().turn;
@@ -67,7 +83,7 @@ fn buy(world: &mut WorldState, nodes: &NodeTable, holder: Holder, mut budget: i6
         let units = (budget / price).min(i64::from(i32::MAX)) as i32;
         let lots = world
             .get::<MarketStore>()
-            .quote_open_where(cell, buyer, units, |owner| {
+            .quote_open_where(cell, own_lots, units, |owner| {
                 lot_owner_currency(world, nodes, owner) == Some(nodes.continent[market])
             });
         if lots.is_empty() {
@@ -90,4 +106,5 @@ fn buy(world: &mut WorldState, nodes: &NodeTable, holder: Holder, mut budget: i6
             budget -= value;
         }
     }
+    whole - budget
 }

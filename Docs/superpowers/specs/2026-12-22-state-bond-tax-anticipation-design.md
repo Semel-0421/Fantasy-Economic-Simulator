@@ -1,0 +1,89 @@
+# State bonds as tax receipts drawn forward · design (amends Plan 4c)
+
+Status: **approved by the user, 2026-12-22** (the reading, the scope of tax and the order of payment; section 7). It amends `2026-12-13-finance-4c-credibility-design.md` sections 5.1 and 5.1a. Lines marked **[User 12-22]** are the user's; everything else is the lead's proposal. Values are drafts for the balancing pass.
+
+## 1. Intent
+
+**[User 12-22]** A state bond is not priced as a bet on default. The design goes the other way: the state is built so that it cannot break the fiscal credit rule. A nation's taxes are its income, so a state bond is read as **part of the expected tax receipts, drawn forward**.
+
+Why it fits the policy line: in the Chicago tradition (Simons, Friedman 1948) the budget is bound by rules and debt is no source of money. Under the fixed `k` rule a state cannot print for its debt, so the only thing behind a bond is future tax. Reading the bond as an advance on tax says exactly that, and it gives the player a figure to read: how much of next year's tax is already spent.
+
+**[User 12-22] The state is a party to contracts.** The state is the highest decision-making body, and it is bound by two-sided contracts like every other group. A bond is such a contract. **Default and a declared moratorium do not exist in this game.** The state's own businesses and the mint are assets of the crown: what they earn is the crown's income, not tax, and it widens no borrowing limit. A state therefore gains strength in two ways only: it encourages commerce, which raises its tax, and it earns through its own businesses.
+
+## 2. What the engine does today
+
+- Limit: a nation may owe up to `credit.state_debt_permille` (300) of its share of the continent's path target (4c T1). The limit has nothing to do with what the nation collects.
+- It sells bonds for two reasons: its towns are short of wage money (`sell_state_bonds`), and an emergency bill (X3).
+- Interest: config rate plus the spread of V5 (fiscal credit, national credibility). The wallet pays.
+- A nation that cannot pay is marked behind (`state_behind`): no new bond, fiscal score 0 for the year (V2a). Nothing sets tax aside for the debt, and what an emergency bill cannot be paid from is dropped.
+
+## 3. Rules
+
+- **A1 Expected tax receipts.** Per nation, fixed at each new year: `E = λ·E_prev + (1 − λ)·R`, with `R` the tax actually received in the year just ended and `λ` = `fiscal.expect_keep_permille` (500 **[Draft]**). Adaptive, as every expectation of this design. In the first year `E` is the receipts of the first 13 weeks × 4, and no bond is sold before week 14. `E` is a figure of the statistics office: published, and the same one the state uses.
+- **A2 What counts as tax.** Coins the state receives by its taxing power: income tax, company tax net of refunds, tariffs, tolls, levies and licence fees (journal kinds `Tax`, `CompanyTax` less `CompanyTaxRefund`, tariff, `ShipperToll`, `SurplusLevy`, `LobbyFee`, `RouteFee`). Not tax: the mint's share, coins from metal or treasure sold, bond proceeds, aid returned.
+- **A3 The limit is on service, not on face.** The debt service due in any one coming year (interest and redemptions) may not exceed `fiscal.pledge_permille` (250 **[Draft]**) of `E`. A bond is sold only for the amount that keeps every coming year inside that bound, at the rate the buyer gets, spread included. This replaces the limit of 4c T1 for state debt; T1 stays for the wallet target and the bill floor. **Room** = the largest face that still fits.
+- **A4 The pledge is taken at the source.** Of every tax coin received, `fiscal.pledge_permille` goes into the nation's **debt service fund** until the fund holds the service due in the next 52 weeks; the rest goes to the wallet as today. The fund is not part of the wallet's excess, is spent on nothing but service, and is shown as a figure of its own. A nation without debt sets nothing aside.
+- **A5 The state cannot choose to miss.** Service is paid on its date without a decision, in this order: the fund; the wallet's excess; the wallet under its target down to 0. It comes before the emergency bill and before ordinary spending.
+- **A6 A shortfall is carried, not dropped.** If all three are empty (tax fell far under `E`), the unpaid amount stays owed to the holders with interest at the bond's rate, and every tax coin received goes to it first, whole, until it is paid. While it stands the nation is behind: no new bond (as today) and fiscal score 0 (V2a). So being behind is never a choice of the state, and it ends by itself as tax comes in. Other coins that reach the wallet while an amount is unpaid (the mint's share, coins from sales) go to it too, before any spending: A5's order is applied again whenever the wallet holds coins.
+- **A7 Debt ratio.** V2's debt ratio becomes yearly service due ÷ (pledge share × `E`), at most 1. Fiscal credit, its yearly steps, the spread and national credibility (V1 to V6, E1 to E9) are unchanged. Fiscal credit now says how much of the pledged tax is used up. The year taken is the coming year with the largest service due (the peak year of A3). With no debt the ratio is 0; with debt and `E` = 0 it is 1.
+- **A8 Emergencies.** X3's order stays (excess, bond up to the room, wallet under target), with A3's room and after A5's service. A nation with a small tax base can borrow little and reaches debasement sooner; a nation with a broad one can carry a war on its tax. X6's chain is unchanged in form.
+- **A9 The wage-shortfall sale** stays, inside A3's room.
+- **A10 Price and screen.** A state bond is worth its coupons and face discounted at its rate; no option formula (formulas design section 13). Published per nation each year: `E`, receipts, service due, the fund, **tax cover** = pledge share × `E` ÷ service due, and the room. Service due is that of the peak year (A7). A nation without debt shows no tax cover.
+
+## 4. What changes for play
+
+- A nation's borrowing power follows its economy: trade, tariffs and company profits raise `E` and with it the room. A player who moves trade away from a nation lowers what it can borrow next year.
+- The holder of a state bond is paid before the state spends. The risk left is a fall of tax itself, and it shows early in the published tax cover.
+- A debasement comes when the room is used up and the wallet is under target (D1, unchanged), which now means: the tax is already spent.
+
+## 5. Not in this amendment
+
+A change of tax rates by the state to meet its debt; a bond market price series; state borrowing from the national bank's custody (forbidden, 4c); new kinds of bonds.
+
+## 6. Order of work
+
+It belongs to the first step of 4c (V1 to V6, T1), which is being built now as C1. Proposal: C1 is finished as reviewed; this amendment is a small package of its own right after it (the limit, the fund, the order of payment, the figures), before C2.
+
+## 7. Questions, answered by the user on 2026-12-22
+
+Q1: the reading is right. Q2: as proposed; the state's own businesses and the mint are crown assets and are left out of tax. Q3: bond service comes first of all; no default, no moratorium.
+
+The questions as asked:
+
+- **Q1 The reading.** "Cannot break the rule" is read as two things: the limit follows expected tax (A3), and service is paid first without a decision (A5, A6). Is that the meaning?
+- **Q2 What counts as tax (A2).** Proposal: everything taken by taxing power, tariffs and tolls included; the mint's share and sales excluded.
+- **Q3 Service before the emergency bill (A5).** Proposal: yes. The other order lets a war push a nation behind on its debt, which is the breach this amendment removes.
+
+## 8. Crown and noble funds **[User 12-22]**
+
+- **Separate accounts.** Crown assets that reach the state's wallet are kept in accounts of their own: the crown's money and the state's tax money are never mixed, and each is shown.
+- **Temporary filling of the wallet.** Royals and nobles are NPCs with characters. By its character each may place its own capital with the state for a time, either as a **free loan** (no interest) or as a **loan** (with interest), and so fill the wallet for a while.
+- **Voice.** What an NPC has placed with the state raises its power to give its opinion on state policy; what it has not placed, or has taken back, lowers it relative to the others.
+- **Priorities.** The royal house puts the state first. A noble puts its own manor first.
+- **Asking up and down.** Later, according to what each can spare, a higher or a lower party may be asked for a contribution or a loan.
+
+Lead's proposals for the open points (not decided):
+- A loan with interest is a contract like a bond: it is served in A5's order and counts in A3's service limit. A free loan has no date: it is repaid from the wallet's excess only, the lender may ask for it back, and it counts in no limit.
+- The weight of an NPC's voice follows the amount placed and the time it has stood (coin-weeks), so a short large loan does not outweigh a long steady one.
+- The rules of character (who gives freely, who lends, who refuses), the asking between higher and lower parties and the form of "opinion on policy" belong to the manor and patronage design, which is a draft; this section is carried there.
+
+### 8a. The privy purse **[User 12-23]**
+
+The user chose the privy-purse form, after the historical cases (the Ottoman inner and outer treasury, Joseon's royal purse beside the state's board of revenue, Rome's fiscus beside the aerarium).
+
+- The crown has a purse of its own beside the state's wallet. Into it go the mint's profit and what the state's own businesses earn.
+- The purse pays the court's costs and otherwise accumulates.
+- When the wallet is short, the royal house, by its character, gives freely or lends from the purse to the wallet (section 8). The royal house puts the state first.
+- **Until the rules of character exist (lead's proposal):** each week the purse gives the wallet, as a recorded free grant, what the wallet is short of its target, as far as the purse reaches.
+- Coins from metal and treasure sold stay plain wallet money (**[User 12-13d]**, unchanged; the user did not reopen it).
+- To check when the plan is built: whether new coins reach the economy through the metal's seller (then only the mint's profit is crown income) or enter the wallet whole; the purse must not hold back the money growth of the fixed rule.
+
+### 8b. Mining right to the state, minting right to the crown **[User 12-23]**
+
+"The mining right belongs to the state, the minting right to the crown. This fits the modern age, when capitalism is at its height, better; and it is a fantasy world." History is a reference here, not a binding model.
+
+- **State:** the fee of a mining right is tax (A2). The wallet pre-empts coin metal from the mines, holds the bullion and sells it in an emergency (4m P1, 4c X3a: unchanged). Coins from metal sold are wallet money (**[User 12-13d]**, unchanged).
+- **Crown:** the mint. The wallet hands bullion to the mint; the new coins pay the wallet the metal's cost, and the mint's profit (new coins less that cost) goes to the privy purse.
+- **Lead's calls, to be corrected by the user if wrong:** While a nation is behind on its debt, the purse's grant covers the wallet's shortfall to its target plus the arrears. The court's budget is a share of the purse, and the court buys nothing while the wallet is under its target.
+
+- **The seller decides where the coins go [User 12-23].** Coins from a sale go to the account of whoever sells. Pieces the court bought from the purse are the crown's; when the court sells them, the coins go to the purse. Metal and pieces the state holds are the state's; when the state sells them, the coins are plain wallet money (**[User 12-13d]**, which was decided when the state was the only seller, stands for the state's sales). No coin carries a tag: the payee of the sale is the seller's account. This replaces the lead's earlier sentence on treasure, which was wrong about 12-13d. So the stock of pieces is kept per holder (crown and state apart); pieces a nation bought from its wallet before this rule stay the state's.

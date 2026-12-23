@@ -3,6 +3,7 @@
 use super::lines::{input_grades, AidTerms, Lines, AID_LINE, INPUT_LINE};
 use super::upkeep::wages_due;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity};
+use crate::agents::credit::Liens;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::{CargoTable, InputStore};
 use crate::economy::markets::{InventoryBasis, LotFill};
@@ -110,6 +111,7 @@ pub struct ProductionJob<'a> {
     pub player_cash: &'a mut [i64],
     pub group_node: &'a [i32],
     pub group_cash: &'a mut [i64],
+    pub liens: &'a mut Liens,
     pub household_account_node: &'a [i32],
     pub subsidy_rate: &'a [i64],
     pub node_detail: &'a [u8],
@@ -121,6 +123,8 @@ pub struct ProductionJob<'a> {
     pub facility_handed: &'a mut [i64],
     pub idle: &'a mut IdleWeek,
     pub facility_input_cost: &'a mut [i64],
+    /// What facilities lack of their inputs this week (`lack`), in facility order.
+    pub facility_lack: &'a mut LackBook,
     pub facility_cash: &'a mut [i64],
     pub household_cash: &'a mut [i64],
     pub bank_reserve: &'a mut [i64],
@@ -156,6 +160,7 @@ fn clamp(value: i64) -> i32 {
 }
 
 mod aid;
+pub(crate) mod lack;
 mod output;
 mod purchase;
 mod reach;
@@ -163,6 +168,7 @@ mod seed;
 pub(crate) mod survey;
 
 use aid::AidChoice;
+pub use lack::{FacilityLack, LackBook};
 use survey::CellMarks;
 
 /// Finished outputs, and whether several output lines share the batch's cost.
@@ -675,6 +681,7 @@ impl ProductionJob<'_> {
     /// What it could not buy still bids the price up, while it could pay and the output is worth
     /// the inputs (DEC-078).
     fn bid_for_inputs(&mut self, f: usize, output: Fx, input_cost: i64, output_value: i64) {
+        self.note_lacks(f, output, input_cost, output_value);
         if input_cost >= output_value || input_cost > self.facility_cash[f] {
             return;
         }

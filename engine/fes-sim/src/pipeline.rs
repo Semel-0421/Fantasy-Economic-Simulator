@@ -324,6 +324,8 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         budget.put_back(&mut ctx.world);
         tax?;
     }
+    // Package C1b: the week's tax is read while the journal still holds every record of the turn.
+    ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
     ctx.timed("finish:stats", crate::stats::finish_turn);
     if ctx.events.pending_len() > 0 {
         ctx.timed("finish:dispatch", |ctx| ctx.dispatch_events())?;

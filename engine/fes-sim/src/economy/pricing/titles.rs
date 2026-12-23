@@ -3,8 +3,8 @@
 //! stepped cell for its owned and physical units; every answer is a search of the lot book. The
 //! table reads them once, on several threads, before the pass changes anything, and reads a cell
 //! again only when the pass changes its lots (`refresh`): a withdrawal, a purchase or a spoilage
-//! changes that cell alone, and nothing in the pass changes the reservations, pledges, custody
-//! or foreign sales the answers also read.
+//! changes that cell alone, the pledges on what it sells included, and nothing in the pass
+//! changes the reservations, custody or foreign sales the answers also read.
 use crate::economy::markets::CellTitles;
 use crate::economy::MarketStore;
 use crate::stats::Account;

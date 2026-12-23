@@ -23,6 +23,7 @@ use fes_sim::commands::private_bank::{
     BuyBankShare, RedeemFundUnits, SellBankShare, SetBankPolicy,
 };
 use fes_sim::commands::securities::TakeUpRight;
+use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::Account;
 use fes_sim::{Command, CommandResult, Simulation};
@@ -370,16 +371,18 @@ fn profit(sim: &mut Simulation, bank: i32, cash: i64, profit: i64) {
 }
 
 #[test]
-fn treasury_dividend_goes_to_the_wallet() {
+fn treasury_dividend_goes_to_the_purse() {
     let mut sim = world();
     let [postal, _] = banks(&sim);
     let cash = 4 * start(&sim, postal);
     profit(&mut sim, postal, cash, 100_000);
     let wallet = sim.world().get::<BankState>().reserve[NATION];
+    let purse = sim.world().get::<Fiscal>().crown[NATION];
     desk(&mut sim, |d| d.pay_dividends());
     let dividend = 100_000 * 500 / 1000;
-    let gained = sim.world().get::<BankState>().reserve[NATION] - wallet;
+    let gained = sim.world().get::<Fiscal>().crown[NATION] - purse;
     assert_eq!(gained, dividend / 2);
+    assert_eq!(sim.world().get::<BankState>().reserve[NATION], wallet);
     assert_conserved(&sim, "after the dividend");
     assert_shares_identity(&sim, "after the dividend");
 }

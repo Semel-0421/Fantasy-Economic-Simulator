@@ -7,6 +7,7 @@ pub mod roads;
 mod rollback;
 pub mod routes;
 pub mod start_mark;
+pub mod trails;
 mod undo_list;
 
 use crate::agents::{

@@ -167,3 +167,23 @@ Every site that names a terrain, and what it does for Trail:
 
 Departure: the plan asks for new values in the config fixtures. They are not recorded, by the order of this build. The 7 tests that read them (`effective_values_match_csharp`, `fields_match_csharp`, `hash_matches_csharp`, `missing_key_takes_default`, `definitions_match_csharp`, `hashes_match_csharp`, `crlf_bom_data_directory_hashes_like_lf`) are outside the default profile and fail the same way on 742ff2f, checked in a worktree of that commit.
 
+## Task 3: computing trails
+
+Built: `fes-sim/src/world/trails.rs` (`compute_trails`, `Trail`). One search type serves both uses: from all places at once it gives the land of each place, from one place it gives the paths, cut at `trail.max_turns`. All values are doubled integers in i64; ties go to the lower time, charge, node index, then tile index. No hash map is walked.
+
+- Red (over a stub that returns nothing): `cargo nextest run -p fes-sim --lib --all-features -E 'test(/world::trails::/)'`: `18 tests run: 1 passed, 17 failed` (the one that passed got a line that needs a trail).
+- Green: the same command: `19 tests run: 19 passed, 664 skipped`. fmt and clippy of the lib and tests clean.
+- The oracle test compares the whole result (which trails, turns, charge) with a second, slow writing of the rules on 200 random maps, not only the path cost.
+
+| shipped map | free | fullscale |
+|---|---|---|
+| trails (pairs) | 28 | 2175 |
+| ways out per place before: mean, most | 1.92, 6 | 1.83, 6 |
+| ways out per place after: mean, most | 3.92, 9 | 4.73, 10 |
+| tiles of a trail, both ends counted: least / median / most | 2 / 2 / 6 | 2 / 2 / 6 |
+| turns: least / median / most | 1 / 1 / 2 | 1 / 1 / 2 |
+| charge: least / median / most | 2 / 3 / 8 | 2 / 2 / 7 |
+| time of `compute_trails` (test profile, this machine) | 0.3 ms | 26 to 33 ms |
+
+The code default of `merchants.judge_hops` is 1 and no shipped config changes it, so the merchant search grows with the ways out, about 2.6 times on fullscale, not with a power of them. Not timed (waits for the M3 join by the plan).
+

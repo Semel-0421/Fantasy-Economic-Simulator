@@ -30,6 +30,13 @@ struct Good {
     currency: Option<i32>,
 }
 
+/// Debts of a company before its capital debts and the spin-off claim, in its currency.
+pub(crate) struct Senior {
+    pub debts: i64,
+    pub deposits: i64,
+    pub tax_due: i64,
+}
+
 /// Adds amounts of several currencies in one, rounded once at the end.
 struct Sum<'a> {
     rates: &'a CurrencyState,
@@ -107,6 +114,16 @@ impl<'a> AssetReader<'a> {
         let book = &world.get::<ContractTable>().partnership;
         let rows = book.members(company).into_iter().map(Account::Merchant);
         Self::new(world, nodes, taken, rows.chain([Account::Group(company)]))
+    }
+
+    /// For the figures that count no goods.
+    pub(crate) fn without_goods(world: &'a WorldState, nodes: &'a NodeTable) -> Self {
+        Self {
+            world,
+            nodes,
+            taken: &[],
+            goods: BTreeMap::new(),
+        }
     }
 
     fn collect_cargo(&mut self) {
@@ -346,11 +363,10 @@ impl<'a> AssetReader<'a> {
             .collect()
     }
 
-    pub(crate) fn company(&self, company: i32) -> CompanyFigures {
+    /// What the company's coins must cover before a member gets any for good.
+    pub(crate) fn senior(&self, company: i32) -> Senior {
         let table = self.world.get::<ContractTable>();
-        let groups = self.world.get::<GroupTable>();
-        let (owner, node) = (Account::Group(company), groups.node[company as usize]);
-        let currency = self.currency_at(node);
+        let (owner, currency) = (Account::Group(company), self.company_currency(company));
         let sum = || Sum::new(self.world, currency);
         let debts = all_debts(self.world, self.taken)
             .filter(|debt| debt.debtor == owner)
@@ -359,14 +375,28 @@ impl<'a> AssetReader<'a> {
         let deposits = deposits
             .filter(|(_, &seller)| party_account(seller) == owner)
             .map(|(at, _)| (table.prepaid[at], self.currency_at(table.to_node[at])));
-        let tax = pending_assessment(self.world, company);
+        let tax = pending_assessment(self.world, company).into_iter();
+        Senior {
+            debts: sum().of(debts.chain(self.claims_on(owner, None))),
+            deposits: sum().of(deposits),
+            tax_due: sum().of(tax.map(|((_, currency), coins)| (coins, currency))),
+        }
+    }
+
+    pub(crate) fn company(&self, company: i32) -> CompanyFigures {
+        let table = self.world.get::<ContractTable>();
+        let groups = self.world.get::<GroupTable>();
+        let (owner, node) = (Account::Group(company), groups.node[company as usize]);
+        let currency = self.currency_at(node);
+        let sum = || Sum::new(self.world, currency);
+        let senior = self.senior(company);
         CompanyFigures {
             coins: groups.cash[company as usize],
             lots: self.goods_value(owner, node, company).0,
             set_aside: self.set_aside(owner, currency),
             claims: sum().of(self.capital_debts(move |debt| debt.creditor == owner)),
             rows: sum().of(self.row_equity(company)),
-            debts: sum().of(debts.chain(self.claims_on(owner, None))),
+            debts: senior.debts,
             capital_debts: sum().of(self.capital_debts(move |debt| debt.debtor == owner)),
             spin_off: table
                 .intermediation
@@ -375,10 +405,8 @@ impl<'a> AssetReader<'a> {
                 .map_or(0, |claim| {
                     sum().of([(claim.outstanding_principal, claim.currency)].into_iter())
                 }),
-            deposits: sum().of(deposits),
-            tax_due: sum().of(tax
-                .into_iter()
-                .map(|((_, currency), coins)| (coins, currency))),
+            deposits: senior.deposits,
+            tax_due: senior.tax_due,
         }
     }
 

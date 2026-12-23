@@ -1,6 +1,7 @@
 use super::*;
 use crate::agents::groups::{KIND_GUILD, KIND_PRIVATE_ENTERPRISE};
 use crate::agents::intermediation::carriage::CarriageLoad;
+use crate::agents::intermediation::partnership::rig::without_members;
 use crate::agents::intermediation::tax::{settle_weekly_company_tax, TaxEntryKind, TaxQuarterKey};
 use crate::agents::intermediation::{
     queue_quarter_hire, queue_quarter_release, CarriageIntake, DatedHireLoad, Employment,
@@ -20,7 +21,7 @@ use fes_core::testing::free_data_dir;
 use fes_data::{FileDataSource, MapDef};
 
 fn fixture(mode: i32) -> Simulation {
-    fixture_builder(mode).build().unwrap()
+    without_members(fixture_builder(mode).build().unwrap())
 }
 
 fn fixture_builder(mode: i32) -> SimulationBuilder {
@@ -524,7 +525,7 @@ fn assert_return_opening_lots(ctx: &mut SimContext, unit: &FacilityUnit, rehire:
 fn facility_return_opening_consumes_stock_once_unless_a_qualifying_hire_continues() {
     for mode in [1, 2] {
         for rehire in [false, true] {
-            let mut sim = fixture_builder(mode).build_seeded_fixture().unwrap();
+            let mut sim = without_members(fixture_builder(mode).build_seeded_fixture().unwrap());
             let ctx = sim.context_mut();
             let unit = FacilityUnit::new(ctx);
             let basis = stage_return_opening(ctx, &unit);

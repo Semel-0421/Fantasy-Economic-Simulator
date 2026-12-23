@@ -140,6 +140,9 @@ fn scan(root: &Path, directory: &Path, violations: &mut Vec<String>) {
             .replace('\\', "/");
         if !relative.ends_with(".rs")
             || relative.ends_with("_tests.rs")
+            // Modules the package of the merchant exits declares under `cfg(test)`.
+            || relative.ends_with("/tests.rs")
+            || relative.ends_with("/rig.rs")
             || relative.starts_with("testing/")
             || relative == "testing.rs"
             || relative == "stats/journal.rs"

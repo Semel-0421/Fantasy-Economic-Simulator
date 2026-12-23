@@ -8,6 +8,7 @@ use crate::agents::intermediation::carriage::{
     direct_hire_cost, hire_row_upkeep, CarriageLoad, CarriageMode, CarriageQuote,
 };
 use crate::agents::intermediation::partnership::entry::{enter_hire, may_enter};
+use crate::agents::intermediation::partnership::quarter::{pay_out, settle_members};
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax::{
     close_entering_facility_annual_windows, facility_groups_returning_to_annual,
@@ -26,7 +27,7 @@ use crate::economy::settlement::exchange::{
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
 use crate::stats::{Account, Record, TransferKind};
-use crate::world::{node_currency, NodeTable, RoadDistances, StartMark};
+use crate::world::{node_currency, NodeTable, RoadDistances, StartMark, WorldState};
 use crate::{SimContext, SimError};
 use std::collections::BTreeSet;
 
@@ -196,6 +197,11 @@ pub(crate) fn install_opening_hires(
     update_facility_tax_regimes(ctx);
 }
 
+fn has_members(world: &WorldState) -> bool {
+    let book = &world.get::<ContractTable>().partnership;
+    !book.accounts.is_empty()
+}
+
 pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
     let now = ctx.turn();
     if now % WEEKS_PER_QUARTER != 0 {
@@ -233,17 +239,18 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
             append_entrant_candidates(ctx, &mut plan, &mandatory)
         });
     }
-    let roles = plan.roles.len() as u64;
-    ctx.world
-        .probe()
-        .count(Counter::OpeningRoleCandidates, roles);
+    let (probe, roles) = (ctx.world.probe(), plan.roles.len() as u64);
+    probe.count(Counter::OpeningRoleCandidates, roles);
     plan.roles
         .sort_by_key(|request| (old_owner(ctx, request.row), request.row));
     plan.company_exits.retain(|exit| exit.turn == now);
 
     // Earlier stages can consume a candidate's funds. Replay the opening
     // without failed candidates whose old annual windows were closed.
-    let guard = !plan.hires.is_empty() || !plan.roles.is_empty() || !plan.company_exits.is_empty();
+    let guard = has_members(&ctx.world)
+        || !plan.hires.is_empty()
+        || !plan.roles.is_empty()
+        || !plan.company_exits.is_empty();
     let site = Counter::CaptureOpenQuarter;
     let forced_releases = OpeningCheckpoint::guarded(ctx, site, guard, |ctx, checkpoint| loop {
         ctx.world.probe().count(Counter::OpeningApplyRounds, 1);
@@ -314,6 +321,7 @@ fn apply_opening(
     mandatory: &BTreeSet<i32>,
     plan: &OpeningRequests,
 ) -> Result<(usize, DeclinedOpening), SimError> {
+    ctx.timed("open_quarter/settle_members", settle_members);
     let prepared = ctx.timed("open_quarter/prepare_hires", |ctx| {
         prepare_hires(ctx, &plan.hires)
     })?;
@@ -345,6 +353,7 @@ fn apply_opening(
     let forced_releases = exits.inspect_err(|_| retire_closings(&mut ctx.world))?;
     let settle = succession::settle_continuing_companies;
     ctx.timed("open_quarter/settle_continuing_companies", settle);
+    ctx.timed("open_quarter/pay_out", pay_out);
     let completed = ctx.timed("open_quarter/complete_hires", |ctx| {
         complete_hires(ctx, &plan.hires, &prepared)
     })?;

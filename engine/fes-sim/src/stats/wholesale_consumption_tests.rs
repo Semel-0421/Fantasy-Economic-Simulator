@@ -1,5 +1,6 @@
 use super::aggregate::Scope;
 use super::{Account, GoodsRecord, Record, Sector, TransferKind};
+use crate::agents::intermediation::partnership::quarter::settle_members;
 use crate::agents::{FacilityTable, GroupTable, HouseholdSpendingSystem, PurseState};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::{HouseholdCash, MarketStore, PricingSystem};
@@ -502,6 +503,8 @@ fn fund_household_and_list_grain(ctx: &mut SimContext, node: i32, cell: usize, s
     }
     markets.price[cell] = 10;
     markets.demand[cell] = 4;
+    // The opening of the week would return spare capital of the start world.
+    settle_members(ctx);
     ctx.world.journal.clear();
     assert!(ctx
         .world

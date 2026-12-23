@@ -1,5 +1,6 @@
 use super::*;
 use crate::agents::groups::KIND_COMPANY;
+use crate::agents::intermediation::partnership::rig::without_members;
 use crate::agents::intermediation::{CarriageIntake, DebtKind};
 use crate::agents::{BankState, IncomeTaxState, NpcLoanTable};
 use crate::clock::SimClock;
@@ -10,11 +11,11 @@ use fes_core::testing::free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 pub(super) fn fixture(mode: i32) -> Simulation {
-    fixture_builder(mode).build().unwrap()
+    without_members(fixture_builder(mode).build().unwrap())
 }
 
 pub(super) fn seeded_fixture(mode: i32) -> Simulation {
-    fixture_builder(mode).build_seeded_fixture().unwrap()
+    without_members(fixture_builder(mode).build_seeded_fixture().unwrap())
 }
 
 fn fixture_builder(mode: i32) -> crate::SimulationBuilder {

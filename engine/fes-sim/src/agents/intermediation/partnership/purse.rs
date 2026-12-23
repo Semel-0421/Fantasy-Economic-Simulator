@@ -32,7 +32,7 @@ pub(crate) enum Purpose {
 
 impl Purpose {
     /// Whether the coins go to the row, and their transfer kind.
-    fn transfer(self) -> Option<(bool, TransferKind)> {
+    pub(super) fn transfer(self) -> Option<(bool, TransferKind)> {
         Some(match self {
             Self::Capital | Self::CargoProtection => (true, TransferKind::InternalFunding),
             Self::CapitalReturn | Self::Unshared | Self::OwnCalled => {

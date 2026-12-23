@@ -718,7 +718,12 @@ fn a_spin_off_claim_is_not_a_stake() {
         crate::pipeline::begin_turn(ctx).unwrap();
         let company = ctx.world.get::<AgentTable>().group[0] as usize;
         assert_eq!(ctx.world.get::<GroupTable>().kind[company], KIND_CARRIER);
-        // A new specialty keeps stakes and accounts.
-        assert_eq!(ctx.world.get::<ContractTable>().partnership, before);
+        // A new specialty keeps the stake and the account; only spare capital returned.
+        let book = &ctx.world.get::<ContractTable>().partnership;
+        let mut account = book.accounts[&0].clone();
+        assert!(account.capital <= before.accounts[&0].capital);
+        account.capital = before.accounts[&0].capital;
+        assert_eq!(account, before.accounts[&0]);
+        assert_eq!(book.stakes, before.stakes);
     }
 }

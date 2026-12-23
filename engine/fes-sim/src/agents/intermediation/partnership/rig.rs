@@ -36,6 +36,14 @@ fn plain(config: &mut SimulationConfig) {
     config.labor_weekly_wage = 0;
 }
 
+/// For tests that build their own company: the members of the start world hold no accounts, so an
+/// opening posts only what the test sets up.
+pub(crate) fn without_members(mut sim: Simulation) -> Simulation {
+    let table = sim.context_mut().world.get_mut::<ContractTable>();
+    table.partnership = PartnershipBook::default();
+    sim
+}
+
 impl Firm {
     pub fn trading() -> Self {
         let firm = Self::found(KIND_TRADING_COMPANY);

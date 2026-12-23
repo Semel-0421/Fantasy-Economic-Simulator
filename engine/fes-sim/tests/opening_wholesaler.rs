@@ -2,7 +2,7 @@ use crate::common;
 
 use fes_sim::agents::{groups::KIND_WHOLESALER, GroupTable, HouseholdSpendingSystem, PurseState};
 use fes_sim::economy::{HouseholdCash, MarketStore, PricingSystem};
-use fes_sim::stats::{Account, TransferKind};
+use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::TurnPipeline;
 use std::collections::BTreeMap;
 
@@ -58,8 +58,11 @@ fn first_household_purchases_pay_the_owners_of_seeded_merchandise() {
     let mut sold = BTreeMap::new();
     let sales = world.journal.goods();
     assert!(!sales.is_empty(), "funded households bought opening goods");
-    assert_eq!(sales.len(), world.journal.records().len());
-    for (sale, payment) in sales.iter().zip(world.journal.records()) {
+    // The opening of the quarter comes first: members return spare capital to their company.
+    let returned = world.journal.records().len() - sales.len();
+    let (returned, payments) = world.journal.records().split_at(returned);
+    receive_returned_capital(returned, &mut expected_receipts);
+    for (sale, payment) in sales.iter().zip(payments) {
         let (Account::Group(g), Account::Households(buyer)) = (sale.seller, sale.buyer) else {
             panic!("unexpected opening retail counterparties: {sale:?}");
         };
@@ -95,4 +98,14 @@ fn first_household_purchases_pay_the_owners_of_seeded_merchandise() {
         .all(|&coins| coins == 0));
     common::assert_conserved(&sim, "opening retail settlement");
     common::assert_saved_and_loaded(&sim);
+}
+
+fn receive_returned_capital(returned: &[Record], receipts: &mut [i64]) {
+    for record in returned {
+        let (Account::Merchant(_), Account::Group(company)) = (record.payer, record.payee) else {
+            panic!("unexpected posting before the opening retail: {record:?}");
+        };
+        assert_eq!(record.kind, TransferKind::InternalFunding);
+        receipts[company as usize] += record.amount;
+    }
 }

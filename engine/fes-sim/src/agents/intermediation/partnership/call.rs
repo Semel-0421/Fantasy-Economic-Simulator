@@ -48,7 +48,7 @@ struct Draw {
 
 struct Member {
     row: i32,
-    coins: i64,
+    purse: i64,
     /// A: for a row without an account all it has, as before there were accounts.
     capital: i64,
     /// K*.
@@ -111,7 +111,7 @@ fn members(
             .filter(|stake| stake.company == company && stake.liability == Liability::Unlimited);
         Member {
             row,
-            coins,
+            purse: coins,
             capital: account(row).map_or(coins, |account| account.capital),
             own_left: own_left(row),
             liable: liable.map(|stake| stake.base),
@@ -127,7 +127,7 @@ fn draws(mut members: Vec<Member>, due: i64) -> Vec<Draw> {
     let mut take = |member: &mut Member, most: i64, purpose| {
         let coins = most.clamp(0, missing);
         missing -= coins;
-        member.coins -= coins;
+        member.purse -= coins;
         if coins > 0 {
             let row = member.row;
             draws.push(Draw {
@@ -138,12 +138,12 @@ fn draws(mut members: Vec<Member>, due: i64) -> Vec<Draw> {
         }
     };
     for member in &mut members {
-        let part = member.capital.min(member.coins - member.own_left);
+        let part = member.capital.min(member.purse - member.own_left);
         take(member, part, Purpose::CapitalReturn);
         member.capital -= part.max(0);
     }
     for member in &mut members {
-        let part = member.coins - member.capital - member.own_left;
+        let part = member.purse - member.capital - member.own_left;
         take(member, part, Purpose::Unshared);
     }
     let mut partners: Vec<_> = members
@@ -158,7 +158,7 @@ fn draws(mut members: Vec<Member>, due: i64) -> Vec<Draw> {
 
 /// Step 4: by the stakes without calls, then what one cannot give from the others in row order.
 fn own_parts(partners: &mut [&mut Member], bases: &[i64], mut missing: i64) -> Vec<Draw> {
-    let most = |member: &Member| member.own_left.min(member.coins).max(0);
+    let most = |member: &Member| member.own_left.min(member.purse).max(0);
     let mut given: Vec<i64> = split(missing, bases)
         .into_iter()
         .zip(partners.iter())

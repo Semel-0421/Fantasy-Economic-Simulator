@@ -2,13 +2,16 @@
 //! (merchant exits, part E).
 pub(crate) mod assets;
 pub(crate) mod call;
+pub(crate) mod desk;
 pub(crate) mod entry;
 pub(crate) mod figures;
 pub(crate) mod purse;
+pub(crate) mod quarter;
 mod records;
 #[cfg(test)]
 pub(crate) mod rig;
 pub(crate) mod split;
+pub(crate) mod week;
 
 pub use records::*;
 

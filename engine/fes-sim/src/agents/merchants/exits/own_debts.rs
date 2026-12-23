@@ -16,7 +16,6 @@ use crate::economy::CurrencyState;
 use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::{SimClock, SimContext};
-use fes_core::Fx;
 use std::collections::BTreeMap;
 
 /// Weeks since the oldest unpaid own debt of each row on its own account; 0 without one, and for
@@ -186,7 +185,7 @@ fn pay_own_debt(
 
 /// The payment of a capital debt: capital into the company it is owed to, or equity returned to a
 /// former partner or its estate.
-fn capital_payment(world: &WorldState, owed: &CapitalDebt) -> (Debt, TransferKind) {
+pub(crate) fn capital_payment(world: &WorldState, owed: &CapitalDebt) -> (Debt, TransferKind) {
     let kind = match owed.creditor {
         Account::Group(group) if !is_estate(world, group) => TransferKind::InternalFunding,
         _ => TransferKind::PartnerDistribution,
@@ -232,7 +231,6 @@ fn pay_capital_debts(
     let owed = &world.get::<ContractTable>().partnership.capital_debts;
     let own = |debt: &CapitalDebt| debt.debtor == Account::Merchant(row);
     let owed: Vec<_> = owed.iter().filter(|debt| own(debt)).cloned().collect();
-    let gross = Fx::ONE_RAW + conversion.fee_rate.raw();
     let costs: Vec<i64> = owed
         .iter()
         .map(|debt| {
@@ -252,12 +250,8 @@ fn pay_capital_debts(
             if share == cost {
                 return debt.outstanding;
             }
-            if debt.currency == from {
-                return share;
-            }
-            let principal = i128::from(share) * i128::from(Fx::ONE_RAW) / i128::from(gross);
-            let rate = rates.rate(from as usize, debt.currency as usize);
-            rate.mul_int(principal as i64).min(debt.outstanding)
+            let reach = conversion.reach(world, share, (from, debt.currency));
+            reach.min(debt.outstanding)
         })
         .collect();
     let mut paid = Vec::new();

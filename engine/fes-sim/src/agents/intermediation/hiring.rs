@@ -30,6 +30,23 @@ pub(crate) struct Conversion<'a> {
     pub(crate) fee_rate: Fx,
 }
 
+impl Conversion<'_> {
+    /// What `coins` of the first currency pay in the second when the payer bears the fee.
+    pub(crate) fn reach(&self, world: &WorldState, coins: i64, (from, to): (i32, i32)) -> i64 {
+        if from == to {
+            return coins;
+        }
+        let rates = world.get::<CurrencyState>();
+        let gross = i128::from(Fx::ONE_RAW + self.fee_rate.raw());
+        let mut principal = (i128::from(coins) * i128::from(Fx::ONE_RAW) / gross) as i64;
+        if principal + self.fee_rate.mul_int(principal) > coins {
+            principal -= 1;
+        }
+        let rate = rates.rate(from as usize, to as usize);
+        rate.mul_int(principal.max(0))
+    }
+}
+
 /// Explicit employment takes priority over the row's owning trading group.
 pub(crate) fn payroll_employer(world: &WorldState, row: i32) -> Option<i32> {
     let agents = world.get::<AgentTable>();

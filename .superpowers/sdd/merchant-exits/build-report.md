@@ -219,6 +219,24 @@ Readers of Step 4, none changed:
   - The refusal applies only to trading companies and carriers. A direct hire has no stake and is hired as today.
 - **Non-negativity (Task 2's table):** S, S0 and A are written with `max(0)`; K, F, X, `stalled`, `idle` start at 0; `share` comes from a key checked for 0..=1000; `since` is the turn.
 
+### Task 11: Settlement and payout
+
+- **Built:** `partnership/quarter.rs` (`settle_members`, `pay_out`), `partnership/desk.rs` (`Desk`: the world with the week's exchange budget, coins between a company and its rows in both directions), `partnership/week.rs` (`company_coins`, `weekly_wages`). `apply_opening` settles before everything else (F11) and pays out between the settled companies and the completed hires; the snapshot of the opening also covers a company with members.
+- **Tests:** failing first was a compile failure (the module did not exist). After: the 18 tests of `quarter_tests.rs`, `a_repeated_opening_settles_once` in `rollback_tests.rs`, and with every neighbour (hiring, partnership, exits, estate, tax, payroll, custody, relocation, intermediation, freight, opening, stats, the integration binary) 757/757. clippy 0.
+- **Departures:**
+  - `settle_row` takes the desk and the row's assets, not the context.
+  - Fees of an exchange, which 5.6 and 5.7 leave open: the row pays on what it settles or returns, the company on what it owes the row (F), the partner on a payout. A fee is a cost of the row's trade, so across currencies `coins + F = A + K + D` is off by it until the next settlement.
+  - What the exchange cannot move of the company's part stays in the row as A.
+  - An expected tax refund (`tax_due` below 0) is not payable.
+  - Spare capital above W returns at every opening, turn 0 included.
+- **Repaired tests, each assertion kept or made stronger:**
+  - `lifecycle_tests.rs`, `facility_regime_tests.rs`: the fixtures clear the start world's partnership book (`without_members`), since they move rows by hand and would leave stale accounts. They test wages and taxes, not stakes.
+  - `succession_tests.rs` `a_spin_off_claim_is_not_a_stake`: compares the account apart from returned capital, and the stakes.
+  - `wholesale_consumption_tests.rs`: settles the members before it clears the journal it reads.
+  - `opening_wholesaler.rs`: the members' returns come before the retail payments; the test receives them by name.
+  - `write_guard_tests.rs` skips `/tests.rs` and `/rig.rs`, which compile only under `cfg(test)`. The guard had failed on this package's test files since an earlier task and was not in the filters run then. It reads all of the package's production code.
+- **Non-negativity (Task 2's table):** K rises by a profit less what left; A and F fall by a minimum of themselves; A rises by a part of at least 0; X is `max(0, ...)`; a capital debt falls by at most what is outstanding and is removed at 0.
+
 ## Balancing list
 
 None yet.

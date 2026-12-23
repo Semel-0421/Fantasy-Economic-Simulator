@@ -106,6 +106,8 @@ pub enum TransferKind {
     MetalPurchase,
     /// What the crown's purse gives the state's wallet, free (Plan 4c package C1b, 8a).
     CrownGrant,
+    /// A merchant's toll at a road's end, and that of a request's goods.
+    RoadToll,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,12 +176,21 @@ pub(super) struct RateSpan {
     pub rates: Vec<Fx>,
 }
 
+/// One of the journal's three lists of postings, each with its own indices.
+#[derive(Clone, Copy)]
+pub(crate) enum Lane {
+    Cash,
+    Goods,
+    Accrual,
+}
+
 /// The prior owning group for records before this facility changed hands.
 pub(super) struct OwnerChange {
     pub facility: i32,
     pub previous: i32,
     pub cash: usize,
     pub accruals: usize,
+    pub goods: usize,
 }
 
 /// First posting index for the receiving group in each lane.
@@ -363,6 +374,18 @@ impl Journal {
             }
         }
         shortfalls
+    }
+
+    /// The exchange rates a posting was made at; `closing` holds those of the running span.
+    pub(crate) fn rates<'a>(&'a self, lane: Lane, index: usize, closing: &'a [Fx]) -> &'a [Fx] {
+        let end = |span: &RateSpan| match lane {
+            Lane::Cash => span.cash,
+            Lane::Goods => span.goods,
+            Lane::Accrual => span.accruals,
+        };
+        self.rate_spans
+            .get(self.rate_spans.partition_point(|span| end(span) <= index))
+            .map_or(closing, |span| span.rates.as_slice())
     }
 
     pub fn foreign_flows(&self) -> &[ForeignFlow] {
@@ -636,6 +659,7 @@ pub(crate) fn set_facility_group(world: &mut WorldState, facility: usize, group:
             previous,
             cash: journal.records.len(),
             accruals: journal.accruals.len(),
+            goods: journal.goods.len(),
         });
     }
 }

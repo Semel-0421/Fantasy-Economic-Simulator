@@ -11,18 +11,28 @@ mod journal;
 pub use journal::PlayerConsignmentSettled;
 pub mod freight;
 pub mod losses;
+pub mod macro_accounts;
+#[cfg(test)]
+mod macro_accounts_tests;
+#[cfg(test)]
+mod moments_tests;
 pub mod news;
 pub mod news_access;
 pub mod office;
 pub mod prices;
 pub mod production_accounts;
+#[cfg(test)]
+mod rates_tests;
 pub mod regional;
+pub mod series;
+#[cfg(test)]
+mod series_tests;
 pub mod statement_history;
 pub mod visibility;
 #[cfg(test)]
 mod visibility_tests;
 
-pub use account::{Account, Sector};
+pub use account::{Account, MoneyClass, Sector};
 pub use aggregate::fold_quarter;
 mod save;
 pub(crate) use journal::{

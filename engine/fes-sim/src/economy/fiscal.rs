@@ -342,6 +342,7 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
     match kind {
         K::Tax
         | K::ShipperToll
+        | K::RoadToll
         | K::Fee
         | K::LobbyFee
         | K::MiningRight

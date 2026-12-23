@@ -1,6 +1,7 @@
 //! Versioned save payload for aggregates, the active journal and archived source records.
 use super::aggregate::{
-    Flows, GroupFlows, IntragroupReconciliation, NodeFlows, QuarterStats, Scope, StatsHistory,
+    Flows, GroupFlows, IntragroupReconciliation, NodeFlows, QuarterStats, Scope, SellerUnits, Sold,
+    StatsHistory,
 };
 use super::freight::FreightDelivery;
 use super::journal::{ForeignHouseholdSale, MerchantOwnerChange, OwnerChange, RateSpan};
@@ -16,6 +17,8 @@ use std::io;
 
 mod deferred;
 mod journal_archive;
+#[cfg(test)]
+mod refusal_tests;
 mod rollback;
 mod validation;
 pub use journal_archive::{JournalArchive, JournalPeriod};
@@ -31,10 +34,10 @@ const CARRIAGE_LINKS_VERSION: i32 = 19;
 const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
-/// Outside equity in filings and annual metal accounts after the journal.
-const STATS_VERSION: i32 = 24;
-type Reader<'a> = DotNetReader<'a>;
-type Writer = DotNetWriter<Vec<u8>>;
+/// The statistics series after the metal years.
+const STATS_VERSION: i32 = 25;
+pub(super) type Reader<'a> = DotNetReader<'a>;
+pub(super) type Writer = DotNetWriter<Vec<u8>>;
 
 /// Where a section keeps the archived journal periods.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -158,6 +161,7 @@ fn write_section(
         .expect("writing to Vec");
     journal_part(&mut w, 5);
     world.metal_years.write(&mut w).expect("writing to Vec");
+    world.stats_series.write(&mut w).expect("writing to Vec");
     RawSection {
         key: STATISTICS_SECTION_KEY.to_owned(),
         version,
@@ -188,7 +192,7 @@ pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
 ) -> Result<(), SimError> {
-    read_section(world, section, Periods::Stored)
+    read_section(world, section, Periods::Stored, false)
 }
 
 /// Everything a statistics section holds, read and checked before the world takes any of it.
@@ -211,6 +215,7 @@ struct SectionParts {
 /// The parts of a section that only later versions carry.
 struct SectionTail {
     metals: super::office::MetalYears,
+    series: super::series::StatsSeries,
     inventory_notes: super::inventory::InventoryNotes,
     freight: super::freight::FreightEvidence,
     merchant_freight: super::freight::FreightEvidence,
@@ -218,10 +223,12 @@ struct SectionTail {
     reconciliation: BTreeMap<i32, BTreeMap<usize, IntragroupReconciliation>>,
 }
 
+/// `mid_turn`: a rollback point is taken inside a turn, a save between turns.
 fn read_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
     periods: Periods,
+    mid_turn: bool,
 ) -> Result<(), SimError> {
     if section.version != STATS_VERSION {
         return Err(SimError::Invalid(format!(
@@ -231,7 +238,7 @@ fn read_section(
     }
     let mut r = Reader::new(section.bytes);
     let parts = read_parts(&mut r, world, periods)?;
-    parts.validate(world, r.remaining())?;
+    parts.validate(world, r.remaining(), mid_turn)?;
     parts.install(world);
     Ok(())
 }
@@ -299,6 +306,7 @@ fn read_tail(
     read_active_journal_links(r, journal, world)?;
     Ok(SectionTail {
         metals: super::office::MetalYears::read(r)?,
+        series: Wire::read(r)?,
         inventory_notes,
         freight,
         merchant_freight,
@@ -308,7 +316,12 @@ fn read_tail(
 }
 
 impl SectionParts {
-    fn validate(&self, world: &WorldState, remaining: usize) -> Result<(), SimError> {
+    fn validate(
+        &self,
+        world: &WorldState,
+        remaining: usize,
+        mid_turn: bool,
+    ) -> Result<(), SimError> {
         let groups = world.try_get::<GroupTable>().map_or(0, GroupTable::count);
         let tail = &self.tail;
         if !self
@@ -341,10 +354,10 @@ impl SectionParts {
             return Err(invalid("trailing bytes"));
         }
         validate(world, &self.history, &self.journal)?;
-        self.validate_evidence(world)
+        self.validate_evidence(world, mid_turn)
     }
 
-    fn validate_evidence(&self, world: &WorldState) -> Result<(), SimError> {
+    fn validate_evidence(&self, world: &WorldState, mid_turn: bool) -> Result<(), SimError> {
         if !self.prices.valid_for(world.try_get::<MarketStore>()) {
             return Err(invalid("invalid price observations"));
         }
@@ -358,6 +371,11 @@ impl SectionParts {
         if !self.production.valid_for(world) {
             return Err(invalid("invalid production observations"));
         }
+        let series = &self.tail.series;
+        let records = self.journal.records();
+        if !series.valid_for(world, mid_turn) || !series.public_wages.valid_for(records) {
+            return Err(invalid("invalid statistics series"));
+        }
         Ok(())
     }
 
@@ -368,6 +386,7 @@ impl SectionParts {
         world.merchant_freight = tail.merchant_freight;
         world.venture_freight = tail.venture_freight;
         world.metal_years = tail.metals;
+        world.stats_series = tail.series;
         world.newspapers = self.newspapers;
         world.fraud = self.fraud;
         world.facility_basis = self.basis;
@@ -494,11 +513,11 @@ fn assert_refused(world: &mut WorldState, version: i32, bytes: &[u8]) {
 
 #[cfg(test)]
 #[test]
-fn pre_metal_year_sections_are_refused() {
+fn sections_before_the_series_are_refused() {
     let mut sim = super::journal_tests::fixture();
     let world = &mut sim.context_mut().world;
     let saved = save_section(world);
-    for version in [22, 23] {
+    for version in [22, 23, 24] {
         assert_refused(world, version, &saved.bytes);
     }
 }
@@ -570,7 +589,7 @@ fn a_version_6_section_is_refused() {
     assert_refused(world, 6, &bytes);
 }
 
-trait Wire: Sized {
+pub(in crate::stats) trait Wire: Sized {
     const MIN_BYTES: usize;
 
     fn write(&self, w: &mut Writer) -> io::Result<()>;
@@ -655,6 +674,8 @@ macro_rules! wire_struct {
 }
 
 mod metal_year;
+mod series;
+pub(super) use series::{read_ring, write_ring};
 
 wire_struct!(Record {
     payer: Account,
@@ -696,7 +717,8 @@ wire_struct!(OwnerChange {
     facility: i32,
     previous: i32,
     cash: usize,
-    accruals: usize
+    accruals: usize,
+    goods: usize
 });
 wire_struct!(MerchantOwnerChange {
     merchant: i32,
@@ -749,7 +771,25 @@ wire_struct!(QuarterStats {
     quarter: u8,
     by_scope: BTreeMap<Scope, Flows>,
     by_group: Vec<GroupFlows>,
+    seller_units: SellerUnits,
 });
+wire_struct!(Sold {
+    units: i64,
+    value: i64
+});
+
+impl<A: Wire, B: Wire> Wire for (A, B) {
+    const MIN_BYTES: usize = A::MIN_BYTES + B::MIN_BYTES;
+
+    fn write(&self, w: &mut Writer) -> io::Result<()> {
+        self.0.write(w)?;
+        self.1.write(w)
+    }
+
+    fn read(r: &mut Reader) -> Result<Self, SimError> {
+        Ok((A::read(r)?, B::read(r)?))
+    }
+}
 
 impl<A: Wire, B: Wire, C: Wire> Wire for (A, B, C) {
     const MIN_BYTES: usize = A::MIN_BYTES + B::MIN_BYTES + C::MIN_BYTES;
@@ -920,6 +960,7 @@ wire_enum!(TransferKind {
     39 => CompanyTax, 40 => CompanyTaxRefund,
     41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
     44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase, 47 => CrownGrant,
+    48 => RoadToll,
 });
 
 /// Every transfer kind the save table knows, in tag order.

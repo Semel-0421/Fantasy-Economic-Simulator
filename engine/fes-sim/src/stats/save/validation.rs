@@ -4,6 +4,7 @@ use crate::agents::{AgentTable, BankState, ContractTable, PrivateBanks, PurseSta
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::economy::fiscal::Fiscal;
 use crate::economy::HouseholdCash;
+use fes_core::QualityGrade;
 
 pub(super) fn in_range(id: i32, count: usize) -> bool {
     usize::try_from(id).is_ok_and(|index| index < count)
@@ -81,7 +82,7 @@ pub(super) fn validate(
         world.try_get::<SimClock>().map_or(0, |clock| clock.turn),
     )?;
     validate_player_sale_costs(journal, currencies)?;
-    validate_history(history, nodes, currencies, groups)
+    validate_history(history, nodes, currencies, groups, goods)
 }
 
 fn validate_records(
@@ -163,16 +164,17 @@ pub(in crate::stats) fn validate_metadata(
     validate_foreign_rates(journal, currencies)?;
     super::intermediation::validate_foreign_household_sales(journal)?;
     let valid_currency = |id| in_range(id, currencies);
-    let (mut cash, mut accrual) = (0, 0);
+    let (mut cash, mut accrual, mut goods) = (0, 0, 0);
     for change in &journal.ownership {
         if !in_range(change.facility, facilities)
             || (change.previous != -1 && !in_range(change.previous, groups))
             || !(cash..=journal.records.len()).contains(&change.cash)
             || !(accrual..=journal.accruals.len()).contains(&change.accruals)
+            || !(goods..=journal.goods.len()).contains(&change.goods)
         {
             return Err(invalid("invalid facility ownership change"));
         }
-        (cash, accrual) = (change.cash, change.accruals);
+        (cash, accrual, goods) = (change.cash, change.accruals, change.goods);
     }
     if journal
         .goods_currencies
@@ -228,20 +230,33 @@ fn validate_foreign_rates(journal: &Journal, currencies: usize) -> Result<(), Si
     Ok(())
 }
 
+/// A year's sums of the units and of the coins stay within `i64`.
+const MOST_SOLD: i64 = i64::MAX / crate::clock::WEEKS_PER_YEAR as i64;
+
 fn validate_history(
     history: &StatsHistory,
     nodes: usize,
     currencies: usize,
     groups: usize,
+    goods: usize,
 ) -> Result<(), SimError> {
     for row in history.quarters.iter().chain(&history.yearly) {
-        let valid_scope = |scope| match scope {
-            Scope::World => true,
-            Scope::Continent(id) => in_range(id, currencies),
-            Scope::Nation(id) | Scope::Region(id) => in_range(id, nodes),
-        };
+        let valid_scope = |scope: Scope| scope.exists(nodes, currencies);
         if row.by_group.len() > groups || row.by_scope.keys().any(|&scope| !valid_scope(scope)) {
             return Err(invalid("invalid history scope or group"));
+        }
+        if row
+            .seller_units
+            .iter()
+            .any(|(&(scope, good, group), sold)| {
+                !valid_scope(scope)
+                    || !in_range(good, goods.div_ceil(QualityGrade::COUNT))
+                    || (group != -1 && !in_range(group, groups))
+                    || !(1..=MOST_SOLD).contains(&sold.units)
+                    || !(0..=MOST_SOLD).contains(&sold.value)
+            })
+        {
+            return Err(invalid("invalid seller units"));
         }
         if row
             .by_group

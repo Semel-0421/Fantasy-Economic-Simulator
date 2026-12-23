@@ -6,7 +6,7 @@ use crate::agents::asset_prices::{share_price, venture_price, Refs};
 use crate::agents::columns::{read_list, write_col};
 use crate::agents::credit::{BondOffers, BondTable};
 use crate::agents::purses::PurseState;
-use crate::agents::ShareTable;
+use crate::agents::{ShareTable, ShortTable};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::HouseholdCash;
@@ -15,6 +15,7 @@ use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// One row per bank, and the coins of every fund (`agents.funds`, version 1).
@@ -201,6 +202,44 @@ pub fn fund_value(world: &WorldState, r: Refs, fund: usize) -> i64 {
         .sum();
     let shorts = super::fund_shorts::open_short_cost(world, r, fund);
     (funds.coins[bank as usize] + bond_value + share_value + venture_value - shorts).max(0)
+}
+
+/// `fund_value` of every fund row in one pass over the tables, each share priced once.
+pub(crate) fn fund_values(world: &WorldState, r: Refs) -> Vec<i64> {
+    let funds = world.get::<FundTable>();
+    let rows = funds.bank.iter().enumerate();
+    let row_of: BTreeMap<i32, usize> = rows.map(|(row, &bank)| (fund_holder(bank), row)).collect();
+    let coins = funds.bank.iter().map(|&bank| funds.coins[bank as usize]);
+    let mut values: Vec<i64> = coins.collect();
+    let mut prices = BTreeMap::new();
+    let mut worth = |facility: i32, count: i32| {
+        let price = prices.entry(facility);
+        i64::from(count) * *price.or_insert_with(|| share_price(world, r, facility as usize))
+    };
+    let bonds = world.get::<BondTable>();
+    for (holder, face) in bonds.holder.iter().zip(&bonds.face) {
+        if let Some(&row) = row_of.get(holder) {
+            values[row] += face;
+        }
+    }
+    let shares = world.get::<ShareTable>();
+    for (s, holder) in shares.holder.iter().enumerate() {
+        if let Some(&row) = row_of.get(holder) {
+            values[row] += worth(shares.facility[s], shares.count[s]);
+        }
+    }
+    let shorts = world.get::<ShortTable>();
+    for (s, seller) in shorts.seller.iter().enumerate() {
+        if let Some(&row) = row_of.get(seller).filter(|_| shorts.venture[s] == 0) {
+            values[row] -= worth(shorts.asset[s], shorts.shares[s]);
+        }
+    }
+    let ventures = world.get::<FundVentureShares>();
+    for (v, &fund) in ventures.fund.iter().enumerate() {
+        let price = venture_price(world, &r.db.config, ventures.venture[v] as usize);
+        values[fund as usize] += i64::from(ventures.shares[v]) * price;
+    }
+    values.into_iter().map(|value| value.max(0)).collect()
 }
 
 /// A unit's worth: the fund's value over its units, 1.0 with none out.

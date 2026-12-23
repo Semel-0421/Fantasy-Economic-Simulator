@@ -23,8 +23,10 @@ use crate::events::EventBus;
 use crate::parallel::ForkJoin;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
+use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
+use fes_core::Fx;
 use fes_data::database::GameDatabase;
 use fes_data::SimulationConfig;
 
@@ -280,20 +282,48 @@ pub fn state_spread(world: &WorldState, config: &SimulationConfig, nation: usize
     })
 }
 
-/// A bond's interest of one week: the config rate for every row, and for a state bond the spread
-/// of V5 on its own, each rounded down once.
+/// The yearly rate an issuer's bonds accrue at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BondRate {
+    /// The config rate of the issuer's class.
+    pub class: Fx,
+    /// The spread of V5 over it; 0 for a company.
+    pub spread_permille: i64,
+}
+
+impl BondRate {
+    pub fn of(world: &WorldState, config: &fes_data::SimulationConfig, issuer: i32) -> Self {
+        if issuer < 0 {
+            Self {
+                class: config.state_bond_interest,
+                spread_permille: state_spread(world, config, !issuer as usize),
+            }
+        } else {
+            Self {
+                class: config.company_bond_interest,
+                spread_permille: 0,
+            }
+        }
+    }
+
+    /// The interest of one week, each part rounded down once.
+    pub fn weekly(self, face: i64) -> i64 {
+        self.class.mul_int(face) / WEEKS_PER_YEAR + weekly_spread(face, self.spread_permille)
+    }
+
+    pub fn yearly(self) -> Fx {
+        self.class + Fx::from_permille(self.spread_permille)
+    }
+}
+
+/// A bond's interest of one week at its issuer's rate.
 pub fn weekly_accrual(
     world: &WorldState,
     config: &SimulationConfig,
     issuer: i32,
     face: i64,
 ) -> i64 {
-    if issuer < 0 {
-        let spread = state_spread(world, config, !issuer as usize);
-        config.state_bond_interest.mul_int(face) / WEEKS_PER_YEAR + weekly_spread(face, spread)
-    } else {
-        config.company_bond_interest.mul_int(face) / WEEKS_PER_YEAR
-    }
+    BondRate::of(world, config, issuer).weekly(face)
 }
 
 /// `agents.credit`. The scratch fields are refreshed at the start of the step that uses them.
@@ -664,15 +694,11 @@ impl Credit<'_> {
             if raised <= 0 {
                 continue;
             }
-            transfer_to_nation_town_wages(
-                self.world,
-                self.nodes,
-                config,
-                n,
-                Account::BankReserve(n),
-                raised,
-                TransferKind::Wage,
-            );
+            let (nodes, payer) = (self.nodes, Account::BankReserve(n));
+            PublicWageMarks::pay(self.world, PublicWageSource::Bonds, |world| {
+                let kind = TransferKind::Wage;
+                transfer_to_nation_town_wages(world, nodes, config, n, payer, raised, kind)
+            });
             self.stats.state_raised += raised;
         }
     }

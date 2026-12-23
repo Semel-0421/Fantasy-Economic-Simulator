@@ -11,6 +11,7 @@ use crate::agents::money_ledger::transfer_to_nation_town_wages;
 use crate::agents::purses::PurseState;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
+use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use fes_data::database::GameDatabase;
@@ -154,15 +155,12 @@ impl Command for BuyBond {
             "a sale keeps the service inside the pledge (A3)"
         );
         if self.issuer < 0 {
-            transfer_to_nation_town_wages(
-                &mut ctx.world,
-                ctx.services.get::<NodeTable>(),
-                &ctx.services.database.config,
-                nation,
-                payee,
-                paid,
-                TransferKind::Wage,
-            );
+            let nodes = ctx.services.get::<NodeTable>();
+            let config = &ctx.services.database.config;
+            PublicWageMarks::pay(&mut ctx.world, PublicWageSource::Bonds, |world| {
+                let kind = TransferKind::Wage;
+                transfer_to_nation_town_wages(world, nodes, config, nation, payee, paid, kind)
+            });
             ctx.services.get_mut::<CreditStats>().state_raised += paid;
         } else {
             ctx.services.get_mut::<CreditStats>().company_raised += paid;

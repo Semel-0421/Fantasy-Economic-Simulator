@@ -2,6 +2,7 @@ use super::*;
 use crate::agents::{FacilityTable, InputStore, ProductionSystem};
 use crate::economy::{HouseholdCash, HouseholdState, PricingSystem};
 use crate::System;
+use fes_core::WorldLevel;
 
 #[test]
 fn posted_production_keeps_store_withdrawals_separate_from_market_purchases() {
@@ -193,5 +194,5 @@ fn contract_freight_changes_transport_output_on_delivery_without_cash() {
         33 * unit
     );
     ctx.world.journal.clear();
-    assert_eq!(super::super::save_section(&ctx.world).version, 24);
+    assert_eq!(super::super::save_section(&ctx.world).version, 25);
 }

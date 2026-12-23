@@ -1,24 +1,9 @@
 use super::{Observation, ProductionClass};
 use crate::agents::ContractTable;
 use crate::economy::CurrencyState;
-use crate::stats::{Account, Journal, TransferKind};
+use crate::stats::journal::Lane;
+use crate::stats::{Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
-use fes_core::Fx;
-
-fn posting_rates<'a>(
-    journal: &'a Journal,
-    closing: &'a [Fx],
-    index: usize,
-    accrual: bool,
-) -> &'a [Fx] {
-    let spans = &journal.rate_spans;
-    spans
-        .get(spans.partition_point(|span| {
-            let end = if accrual { span.accruals } else { span.cash };
-            end <= index
-        }))
-        .map_or(closing, |span| span.rates.as_slice())
-}
 
 pub(in crate::stats) fn record_carriage_week(world: &mut WorldState, nodes: &NodeTable, week: i32) {
     if world.try_get::<ContractTable>().is_none() {
@@ -36,7 +21,7 @@ pub(in crate::stats) fn record_carriage_week(world: &mut WorldState, nodes: &Nod
         let node = entry.payee.node(world);
         period.record_in_currency(
             nodes,
-            posting_rates(journal, closing, index, true),
+            journal.rates(Lane::Accrual, index, closing),
             (node, -1),
             delivery.currency,
             Observation::coins(ProductionClass::TransportOutput, entry.amount),
@@ -85,7 +70,7 @@ pub(in crate::stats) fn record_carriage_week(world: &mut WorldState, nodes: &Nod
         let currency = nodes.continent[actual.node(world) as usize];
         period.record_in_currency(
             nodes,
-            posting_rates(journal, closing, index, false),
+            journal.rates(Lane::Cash, index, closing),
             (node, -1),
             currency,
             Observation::coins(class, entry.amount),

@@ -1,4 +1,4 @@
-use super::{external_balance, government_balance, sector_financial, sfc, Rows};
+use super::{external_balance, government_balance, sector_financial, sfc, Rows, LINES};
 use crate::stats::aggregate::Flows;
 use crate::stats::Sector::{S11, S12, S13, S14, S15, S2};
 use crate::stats::TransferKind::*;
@@ -134,4 +134,20 @@ fn posted_wage_reconciles_to_observed_cash_changes_in_each_scope() {
             assert_eq!(posted - change, 0, "{scope:?} {:?}", SECTORS[col]);
         }
     }
+}
+
+#[test]
+fn every_transfer_kind_has_one_cash_line() {
+    // Every code, not up to the first unused one: a package may leave a gap.
+    let kinds: Vec<_> = (0..=u8::MAX)
+        .filter_map(|code| {
+            crate::stats::read_kind_code(&mut fes_core::io::DotNetReader::new(&[code])).ok()
+        })
+        .collect();
+    assert!(kinds.contains(&RoadToll));
+    for kind in &kinds {
+        let lines = LINES.iter().filter(|(line, ..)| line == kind).count();
+        assert_eq!(lines, 1, "{kind:?}");
+    }
+    assert_eq!(kinds.len(), LINES.len());
 }

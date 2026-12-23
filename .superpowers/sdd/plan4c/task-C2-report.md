@@ -222,6 +222,14 @@ Tests: `only_a_lack_of_buyers_counts_as_unsold` (7 cases, each saved and loaded)
 | `cargo nextest run -p fes-data --all-features` | `74 tests run: 74 passed, 7 skipped` |
 | `cargo fmt --all --check`, `cargo clippy --workspace --all-features --all-targets -- -D warnings` | clean |
 
+## Second merge of the base
+
+`origin/claude/plan4a-impl` at `2a1840d` (statistics history and GDP) merged in, because it made the pull request conflict. One conflict, in `sell_state_bonds`: the base's mark for the wage source is kept around the payout, and its pledge check stays in `issue_state_bonds`.
+
+**For the lead: emergency bills have no wage source in the statistics.** The base splits public wages into four source lines (excess, towns, bonds, roads), and its test expects them to sum to all public wages. An emergency bill is a public wage and is counted in GDP, but one payout covers excess, grant, bonds and wallet, so none of the four fits and it is left unmarked. In a quarter with an emergency the four lines therefore sum to less than the total. The base's test does not reach an emergency. A fifth line would close it; that changes the statistics' saved lines and views, so it was not added here.
+
+On the merged tree: `1524 tests run: 1524 passed (5 slow), 946 skipped`; fmt and clippy clean. The filter was the package filter plus the statistics tests and `fes-data`.
+
 ## Skipped and not checked
 
 - Web: the schemas and fixtures for the new events (`Debased`, the two emergency events), the new config keys and the `CrownPurse` lot owner. The client is refitted after M3.

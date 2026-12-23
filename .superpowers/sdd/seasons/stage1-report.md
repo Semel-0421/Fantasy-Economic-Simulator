@@ -8,7 +8,6 @@ Paths below are under `engine/fes-sim/src/` unless they start with `engine/` or 
 **Q1 (order of Tasks 3, 5, 6) and Q2 (Task 9's run)** are answered by the lead's orders: R-a to R-f and Q3 confirmed, both runs ordered and done. Results in "The two runs".
 
 **Still open:**
-- **The save check of the metal years** ("Review 2", the fault of the base) refuses a year that ends above the coin path. One test fails on this branch because of it. Who fixes it, this branch or the base?
 - **Hired carriers** (Task 5, finding 2): should the hire of a carrier follow `merchants.cross_level` too?
 - **R-a in practice.** A farm that works always has something growing: what it grows during a season waits for the next one. "No crop standing" is therefore true only for a farm that has stood idle through a whole harvest, so a working farm can never change its use, and one bought at an auction only after it lay idle that long. Built as ordered. If a change of use should stay possible, the rule needs another moment, for example "no harvest due", with the young crop booked as a loss.
 
@@ -637,11 +636,31 @@ Reviewed at `aa25e45a`: BLOCKED, four items.
 
 **Commands** (from `engine/`): fmt and clippy (workspace) clean. Before the fixes, `<economy::pricing::fresh, seasons::crops>`: `33 tests run: 28 passed, 5 failed`. After: `cargo nextest run -p fes-data`: `98 tests run: 98 passed, 5 skipped`; the package filter of "Merge of the base", once: `1289 tests run: 1288 passed (4 slow), 1 failed, 1242 skipped`. The failure is the fault below. The base is still `37908400`.
 
-**A fault of the base, found by this run and not fixed.** `credibility_debasement::no_debasement_below_the_floor_and_supply_passes_the_path_only_by_extra_pieces` fails each time with `stats.history: invalid annual metal observations`. It passes without the fixes of review 2.
+**A fault of the base, found by this run** (fixed since, see "Base fault: metal year above the path"). `credibility_debasement::no_debasement_below_the_floor_and_supply_passes_the_path_only_by_extra_pieces` fails each time with `stats.history: invalid annual metal observations`. It passes without the fixes of review 2.
 - Cause: C2 lets a debasement take the coin supply above the path. `MetalYears::valid_for` (`stats/office/metal_year.rs`, from the statistics package) refuses a closed year whose `gap` (path less supply) is below 0. Here a year closed with a path of 1,838,134 and a supply of 1,997,323, a gap of -159,189.
 - The fixes of review 2 change what households buy, so the supply is now still above the path when a year closes. Which of the fixes does it was not checked. The rule itself does not depend on seasons.
 - **In a game:** a save made after such a year end cannot be loaded.
 - Proposed: drop `r.gap >= 0`; the next lines already check that the gap is path less supply. A test should close a year above the path and load it. It is not done here because it changes a validator of another package, and the order for the merge allows scene repairs only.
+
+## Base fault: metal year above the path
+
+Fixed here on the lead's order. `MetalYears::valid_for` (`stats/office/metal_year.rs`) no longer asks for `gap >= 0`; that the gap is path less supply is still checked.
+
+**Test first:** `coinage_views::a_year_closed_above_the_path_loads_and_plays_on` closes a year 5 coins above the path, saves, loads and plays one turn on both worlds. Before the fix the load failed with `invalid annual metal observations`. After it, this test, the other `coinage_views` tests and `credibility_debasement::no_debasement_below_...` pass: `6 tests run: 6 passed (1 slow), 1574 skipped`. fmt and clippy (workspace) are clean.
+
+**Other readers of the gap or the path** (read in the code): none needs a change.
+
+| Reader | Below 0 |
+|---|---|
+| `views/coinage.rs` | `i64`, plain subtraction |
+| `stats/save/metal_year.rs` | Stored as `i64` |
+| `Coinage::plan_mint` | Room to mint is held at 0 or more, so nothing is struck |
+| `bullion_target`, `money_ledger`, `views/metals.rs` | Read the path alone, not the gap |
+| `metal_purchases.rs` | Its `gap` is another figure: metal short of the target |
+| `examples/coinage_report.rs` | Prints it; "First year under path" looks for `gap > 0`, which stays right |
+| `web/src/sim/types.ts` | A plain number; no page reads the coinage view. The sample has a gap of 0 and stays valid |
+
+**Full default suite:** started on this tree; the result follows in the next commit.
 
 ## Not checked
 

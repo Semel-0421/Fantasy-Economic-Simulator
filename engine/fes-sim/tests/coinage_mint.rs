@@ -230,7 +230,7 @@ fn test_rules() -> CoinageRules {
 fn solith_only_nation_leaves_the_odd_coins_unminted() {
     let (mut c, supply) = one_continent(1, 960);
     c.add_fine(0, SOLITH, 5_000, 0, MetalSource::Bought);
-    let plan = c.plan_mint(0, supply, &[0], &test_rules());
+    let plan = c.plan_mint(0, supply, &[(0, 1000)], &test_rules());
     assert_eq!(c.path_target[0], 1030);
     assert!(plan.iter().all(|&(_, s, a)| s == 0 && a == 0));
     assert_eq!(c.bullion[SOLITH][0], 5);
@@ -242,22 +242,22 @@ fn single_nation_takes_what_its_metal_allows() {
     let (mut c, supply) = one_continent(1, 0);
     c.add_fine(0, SOLITH, 3_000, 0, MetalSource::Bought);
     c.add_fine(0, ARGEN, 2_000, 0, MetalSource::Bought);
-    let plan = c.plan_mint(0, supply, &[0], &r);
+    let plan = c.plan_mint(0, supply, &[(0, 1000)], &r);
     assert_eq!(plan, vec![(0, 3, 2)]);
-    assert_eq!(c.strike(0, 0, 3, 2, &r), 460);
+    assert_eq!(c.strike((0, 1000), 0, (3, 2), &r), 460);
     assert_eq!(c.minted_last_year[0], 460);
 
     let (mut c, supply) = one_continent(1, 1000);
     c.add_fine(0, SOLITH, 3_000, 0, MetalSource::Bought);
     c.add_fine(0, ARGEN, 2_000, 0, MetalSource::Bought);
     // Room 30: one argen would be 80, so nothing fits.
-    assert!(c.plan_mint(0, supply, &[0], &r).is_empty());
+    assert!(c.plan_mint(0, supply, &[(0, 1000)], &r).is_empty());
 
     let (mut c, supply) = one_continent(1, 800);
     c.add_fine(0, SOLITH, 3_000, 0, MetalSource::Bought);
     c.add_fine(0, ARGEN, 2_000, 0, MetalSource::Bought);
     // Room 230, worth less than the bullion's 460.
-    let plan = c.plan_mint(0, supply, &[0], &r);
+    let plan = c.plan_mint(0, supply, &[(0, 1000)], &r);
     let coins: i64 = plan.iter().map(|&(_, s, a)| s * 100 + a * 80).sum();
     assert!(coins <= 230 && coins > 230 - 100);
 }
@@ -271,7 +271,7 @@ fn continent_without_nations_mints_nothing() {
     let plan = c.plan_mint(1, 7_000, &[], &r);
     assert!(plan.is_empty());
     assert_eq!(c.path_target[1], 7_000);
-    let plan = c.plan_mint(0, 5_000, &[0], &r);
+    let plan = c.plan_mint(0, 5_000, &[(0, 1000)], &r);
     assert_eq!(c.path_target[0], 5_150);
     assert!(!plan.is_empty());
 }

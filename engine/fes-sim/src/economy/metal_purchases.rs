@@ -3,6 +3,7 @@
 //! capital. The taking itself is a step of the production job.
 use super::coinage::{Coinage, CoinageRules, MetalSource};
 use super::coinage_split::bullion_target;
+use super::credibility::Credibility;
 use super::markets::{consign_sovereign, lot_owner_currency, InventoryBasis, MarketStore};
 use super::metal_flows::MetalFlows;
 use super::metals_math::{
@@ -59,9 +60,11 @@ pub fn metal_goods(db: &GameDatabase) -> BTreeMap<i32, MetalGood> {
     goods
 }
 
-/// P3b. Plan 4c makes it true during an emergency.
-pub fn purchases_suspended(_world: &WorldState, _nation: usize) -> bool {
-    false
+/// P3b, Plan 4c X3a: true in every week that began with an emergency running.
+pub fn purchases_suspended(world: &WorldState, nation: usize) -> bool {
+    world
+        .try_get::<Credibility>()
+        .is_some_and(|c| c.in_emergency_this_week[nation] != 0)
 }
 
 /// What limits each nation's pre-emption this week. The gap falls as metal is taken; the wallet may
@@ -146,7 +149,8 @@ pub(super) fn need(world: &WorldState, services: &Services, nation: usize) -> Ne
         i128::from((wallet - excess).max(0)) * i128::from(config.mint_wallet_floor_permille) / 1000;
     let floor = floor.min(i128::from(i64::MAX)) as i64;
     Need {
-        gap_value: (target - coinage.bullion_value(nation, rules.par)).max(0),
+        // X3a: metal on offer is still the nation's.
+        gap_value: (target - coinage.metal_value(nation, rules.par)).max(0),
         floor,
         spendable: (wallet - floor).max(0),
         excess: excess.max(0),
@@ -156,8 +160,8 @@ pub(super) fn need(world: &WorldState, services: &Services, nation: usize) -> Ne
 /// Zeros for a nation that is suspended.
 pub fn preempt_budget(world: &WorldState, services: &Services) -> PreemptBudget {
     let mut budget = PreemptBudget::default();
-    for (nation, &suspended) in world.get::<Coinage>().suspended.iter().enumerate() {
-        let need = (!suspended).then(|| need(world, services, nation));
+    for nation in 0..world.get::<Coinage>().nation_count() {
+        let need = (!purchases_suspended(world, nation)).then(|| need(world, services, nation));
         let (gap, floor) = need.map_or((0, 0), |n| (n.gap_value, n.floor));
         budget.gap_value.push(gap);
         budget.floor.push(floor);
@@ -191,9 +195,11 @@ pub fn crown_shares(
             mines.entry(nation).or_default().push((f, mine));
         }
     }
-    let suspended = &world.get::<Coinage>().suspended;
     let mut shares = BTreeMap::new();
-    for (nation, mines) in mines.into_iter().filter(|(n, _)| !suspended[*n]) {
+    for (nation, mines) in mines {
+        if purchases_suspended(world, nation) {
+            continue;
+        }
         let need = need(world, services, nation);
         let (rows, terms): (Vec<_>, Vec<_>) = mines.into_iter().unzip();
         let units = crown_shares_of(need.gap_value, need.spendable, &terms);
@@ -202,7 +208,7 @@ pub fn crown_shares(
     shares
 }
 
-/// Before production: a new year's figures, the week's suspensions, the budgets (P2, P3b) and what
+/// Before production: a new year's figures, the budgets (P2, P3b) and what
 /// the mines dig for their crowns (G5a).
 pub(crate) fn open_metal_week(
     world: &mut WorldState,
@@ -210,12 +216,8 @@ pub(crate) fn open_metal_week(
     allowances: &BTreeMap<usize, i64>,
 ) -> MetalWeek {
     let new_year = world.get::<SimClock>().is_new_year();
-    let suspended = (0..world.get::<Coinage>().nation_count())
-        .map(|nation| purchases_suspended(world, nation))
-        .collect();
-    let coinage = world.get_mut::<Coinage>();
-    coinage.suspended = suspended;
     if new_year {
+        let coinage = world.get_mut::<Coinage>();
         coinage.spent_on_metal.fill(0);
         coinage.mint_gain.fill(0);
     }
@@ -364,7 +366,7 @@ impl System for MintBidSystem {
             .filter_map(|(f, _)| digs_for(&ctx.world, &ctx.services.database, f))
             .collect();
         for nation in 0..ctx.world.get::<Coinage>().nation_count() {
-            if !ctx.world.get::<Coinage>().suspended[nation] {
+            if !purchases_suspended(&ctx.world, nation) {
                 bid(&mut ctx.world, &ctx.services, &goods, &own_mines, nation);
             }
         }
@@ -416,8 +418,7 @@ fn bid(
         if price > cap {
             continue;
         }
-        let payable =
-            |owner| lot_owner_currency(world, nodes, owner) == Some(nodes.continent[capital]);
+        let payable = |owner| mint_may_pay(world, nodes, nation, owner);
         let buyer = Account::BankReserve(nation as i32);
         let on_offer = world
             .get::<MarketStore>()
@@ -492,7 +493,7 @@ fn bid_for_pieces(
         let available = world
             .get::<MarketStore>()
             .open_units_where(cell, buyer, |owner| {
-                lot_owner_currency(world, nodes, owner) == Some(nodes.continent[capital])
+                mint_may_pay(world, nodes, nation, owner)
             });
         let limit = i64::from(available).min(purse / pays);
         let units = pieces_within_gap(limit, gap, content, par[metal], melt);
@@ -512,6 +513,13 @@ fn bid_for_pieces(
     }
 }
 
+/// The mint pays owners of its own currency, but not its own crown.
+fn mint_may_pay(world: &WorldState, nodes: &NodeTable, nation: usize, owner: Account) -> bool {
+    owner != Account::CrownPurse(nation as i32)
+        && lot_owner_currency(world, nodes, owner)
+            == Some(world.get::<PurseState>().continent_of(nation))
+}
+
 /// Buys `units` at `pays` each and returns what left the wallet.
 fn buy(
     world: &mut WorldState,
@@ -521,8 +529,7 @@ fn buy(
     nation: usize,
     (units, pays): (i64, i64),
 ) -> i64 {
-    let currency = world.get::<PurseState>().continent_of(nation);
-    let payable = |owner| lot_owner_currency(world, nodes, owner) == Some(currency);
+    let payable = |owner| mint_may_pay(world, nodes, nation, owner);
     let buyer = Account::BankReserve(nation as i32);
     let lots = world
         .get::<MarketStore>()

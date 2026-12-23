@@ -393,15 +393,17 @@ fn credit_week(sim: &mut Simulation) {
 
 /// The first town of `nation` wants `coins` of wage money it does not hold.
 fn short_town(sim: &mut Simulation, nation: usize, coins: i64) {
-    let town = {
-        let nodes = sim.context().services.get::<NodeTable>();
-        *sim.world().get::<PurseState>().nation_nodes[nation]
-            .iter()
-            .find(|&&n| nodes.level_of(n) != WorldLevel::Village)
-            .expect("a town")
-    };
+    let town = first_town(sim, nation);
     let cash = sim.context_mut().world.get_mut::<HouseholdCash>();
     cash.desired_necessity[town as usize] = coins;
+}
+
+fn first_town(sim: &Simulation, nation: usize) -> i32 {
+    let nodes = sim.context().services.get::<NodeTable>();
+    *sim.world().get::<PurseState>().nation_nodes[nation]
+        .iter()
+        .find(|&&n| nodes.level_of(n) != WorldLevel::Village)
+        .expect("a town")
 }
 
 /// The yearly service of the nation's rows, each scheduled by itself.
@@ -549,6 +551,59 @@ fn service_never_exceeds_the_pledge_when_a_bond_is_sold() {
     assert!(sales > 0, "a bond was sold");
     assert!(small_row, "a row under 1,040 coins exists after a sale");
     assert_conserved(&sim, "after the sales");
+}
+
+/// No payment takes more than the payer holds, so the engine never writes a wallet under 0.
+#[test]
+fn a_negative_wallet_is_refused() {
+    let mut sim = build_sample(&[]);
+    for (coins, passes) in [(0, true), (-1, false)] {
+        let bank = sim
+            .context_mut()
+            .world
+            .get_mut::<fes_sim::agents::BankState>();
+        bank.reserve[0] = coins;
+        assert_eq!(load(&sim).is_ok(), passes, "{coins}");
+    }
+}
+
+/// The weekly sale for the towns counts as a bill's does; two sales of a week that see the same
+/// room count once, by the larger lack.
+#[test]
+fn a_town_sale_without_buyers_counts_as_unsold() {
+    const LACK: i64 = 200;
+    // The companies sell before the state and would take the buyers' coins.
+    let no_companies = [
+        "credit.company_debt_permille,0",
+        "facility.max_outside_permille,0",
+    ];
+    for (buyers, unsold) in [(true, 0), (false, LACK)] {
+        let mut sim = build_sample(&no_companies);
+        give_expected(&mut sim, 0, 100_000_000);
+        assert!(desk_room(&sim, 0) > LACK, "buyers for all of it");
+        if !buyers {
+            drain_buyers(&mut sim, 0);
+        }
+        let towns = sim.world().get::<PurseState>().nation_nodes[0].clone();
+        let config = sim.context().services.database.config.clone();
+        let cash = sim.context_mut().world.get_mut::<HouseholdCash>();
+        for town in towns {
+            cash.desired_necessity[town as usize] = 0;
+        }
+        let town = first_town(&sim, 0);
+        let held = sim.world().get::<HouseholdCash>().cash[town as usize].max(0);
+        let budget = held / i64::from(config.household_budget_weeks.max(1));
+        short_town(&mut sim, 0, budget + LACK);
+        credit_week(&mut sim);
+        assert_eq!(unsold_of(&sim, 0), unsold, "buyers: {buyers}");
+        if !buyers {
+            drain_wallet(&mut sim, 0);
+            for bill in [LACK + 100, LACK] {
+                fes_sim::economy::emergency::pay_bill(sim.context_mut(), 0, bill);
+                assert_eq!(unsold_of(&sim, 0), LACK + 100, "bill {bill}");
+            }
+        }
+    }
 }
 
 #[test]

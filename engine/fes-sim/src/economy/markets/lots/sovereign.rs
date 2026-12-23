@@ -1,9 +1,10 @@
-//! Lots owned by a noble or a nation (Plan 4m Task 3A). Only `consign_sovereign` lets one in, the
+//! Lots owned by a noble, a nation or its crown (Plan 4m Task 3A, Plan 4c 8b). Only `consign_sovereign` lets one in, the
 //! closed purchase forms never see one, the open forms do when the caller's `eligible` admits it,
 //! and every sale leaves one row in a queue that `settle_sovereign_sales` empties.
 use super::{LotBook, LotFill, MarketStore};
 use crate::agents::{BankState, NobleState};
 use crate::context::SimContext;
+use crate::economy::fiscal::Fiscal;
 use crate::economy::sovereign_sales::raw_metal;
 use crate::error::SimError;
 use crate::stats::Account;
@@ -12,9 +13,12 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 
-/// True for `Account::Noble` and `Account::BankReserve`.
+/// True for `Account::Noble`, `Account::BankReserve` and `Account::CrownPurse`.
 pub fn is_sovereign(owner: Account) -> bool {
-    matches!(owner, Account::Noble(_) | Account::BankReserve(_))
+    matches!(
+        owner,
+        Account::Noble(_) | Account::BankReserve(_) | Account::CrownPurse(_)
+    )
 }
 
 /// Lots sold first: the households' and the sovereign owners' [User 12-13f].
@@ -38,9 +42,12 @@ pub fn sovereign_seat(world: &WorldState, nodes: &NodeTable, owner: Account) -> 
             let purses = world.try_get::<NobleState>()?.cash.len();
             (0..purses as i32).contains(&id).then_some(id)?
         }
-        Account::BankReserve(nation) => {
-            let reserves = world.try_get::<BankState>()?.reserve.len();
-            (0..reserves as i32)
+        Account::BankReserve(nation) | Account::CrownPurse(nation) => {
+            let wallets = match owner {
+                Account::CrownPurse(_) => world.try_get::<Fiscal>()?.crown.len(),
+                _ => world.try_get::<BankState>()?.reserve.len(),
+            };
+            (0..wallets as i32)
                 .contains(&nation)
                 .then(|| world.account_nation_node(nation))?
         }
@@ -50,8 +57,8 @@ pub fn sovereign_seat(world: &WorldState, nodes: &NodeTable, owner: Account) -> 
     Some((market, *nodes.continent.get(market as usize)?))
 }
 
-/// Whether `owner` may hold a lot in `cell`: the market lies in its continent, and a nation's
-/// raw solith or argen is of the mid grade and on its own capital's market.
+/// Whether `owner` may hold a lot in `cell`: the market lies in its continent, a nation's raw
+/// solith or argen is of the mid grade and on its own capital's market, and a crown has none.
 fn admits(
     world: &WorldState,
     nodes: &NodeTable,
@@ -70,8 +77,14 @@ fn admits(
     if nodes.continent[market as usize] != continent {
         return false;
     }
-    let raw = matches!(owner, Account::BankReserve(_)) && raw_metal(db, good).is_some();
-    !raw || (GoodId(good).grade() == QualityGrade::Mid && market == seat)
+    let raw = raw_metal(db, good).is_some();
+    match owner {
+        Account::BankReserve(_) if raw => {
+            GoodId(good).grade() == QualityGrade::Mid && market == seat
+        }
+        Account::CrownPurse(_) => !raw,
+        _ => true,
+    }
 }
 
 /// The one way a sovereign lot enters a market. False, with nothing changed, when the owner or

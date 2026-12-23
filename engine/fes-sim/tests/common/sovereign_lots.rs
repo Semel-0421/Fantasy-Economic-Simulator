@@ -38,6 +38,10 @@ impl Capital {
         Account::BankReserve(self.nation as i32)
     }
 
+    pub fn privy_purse(&self) -> Account {
+        Account::CrownPurse(self.nation as i32)
+    }
+
     pub fn household(&self) -> Account {
         Account::Households(self.market as i32)
     }
@@ -182,7 +186,11 @@ impl Capital {
 
 /// The sample world with these config rows, nation 0's capital market and its solith cells.
 pub fn capital(config: &[&str]) -> Capital {
-    let sim = build_sample(config);
+    capital_of(build_sample(config))
+}
+
+/// The same fixture on a world of the test's own.
+pub fn capital_of(sim: Simulation) -> Capital {
     let nodes = sim.context().services.get::<NodeTable>();
     let banks = sim.context().services.get::<NodeBanks>();
     let nation = 0;

@@ -9,6 +9,7 @@ use crate::common::{
 };
 use fes_core::QualityGrade::Mid;
 use fes_sim::agents::{money_ledger::state_excess, BankState, NobleState};
+use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::CurrencyState;
 use fes_sim::economy::{
     coinage::{Coinage, ARGEN, SOLITH},
@@ -203,10 +204,14 @@ fn crown_buys_pieces_only_at_its_bullion_target() {
     assert_eq!(m.court(), 2000);
     let c = m.sim.context_mut().world.get_mut::<Coinage>();
     c.path_target.fill(0);
-    c.suspended[m.nation] = true;
+    let suspend = |m: &mut Market, flag| {
+        let world = &mut m.sim.context_mut().world;
+        world.get_mut::<Credibility>().in_emergency_this_week[m.nation] = flag;
+    };
+    suspend(&mut m, 1);
     m.crown();
     assert_eq!((m.wallet(), m.court()), (wallet, 2000));
-    m.sim.context_mut().world.get_mut::<Coinage>().suspended[m.nation] = false;
+    suspend(&mut m, 0);
     m.crown();
     assert_eq!((m.wallet(), m.court()), (wallet, 2000 - 100));
     assert_eq!(

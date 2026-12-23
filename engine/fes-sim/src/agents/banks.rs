@@ -260,6 +260,11 @@ impl BankState {
 
     pub(crate) fn validate_custody(&self, ctx: &crate::SimContext) -> Result<(), crate::SimError> {
         let ports = ctx.services.get::<crate::world::NodePorts>();
+        if self.reserve.iter().any(|&coins| coins < 0) {
+            return Err(crate::SimError::Invalid(
+                "A national wallet holds less than nothing.".into(),
+            ));
+        }
         let negative = self.national_custody.iter().any(|&coins| coins < 0)
             || self.player_deposit.iter().any(|&coins| coins < 0);
         let groups = ctx.world.get::<super::GroupTable>().count();

@@ -451,6 +451,17 @@ fn offered_as(
     willing(pool, buyer_sentiment(world, config, nation, Some(issuer)))
 }
 
+/// How many of the nation's buyers can pay for a new issue of its state. The desk splits by the
+/// offers and stops each part at the buyer's coins, so an offer without coins is a lack of coins
+/// and no rounding.
+pub(crate) fn state_buyers(world: &WorldState, offers: &BondOffers, nation: i32) -> i64 {
+    let buyers = bond_buyers(world, offers, nation, !nation, false);
+    buyers
+        .iter()
+        .filter(|b| b.available(world, offers) > 0)
+        .count() as i64
+}
+
 /// Who buys bonds in `nation`: its funds, for the households (Plan 4a P3), and its groups apart
 /// from `issuer`; its banks only new issues (rule I2).
 fn bond_buyers(

@@ -25,8 +25,9 @@ use fes_sim::agents::{
 use fes_sim::economy::coinage::{Coinage, CoinageRules, MetalSource, ARGEN, SOLITH};
 use fes_sim::economy::coinage_split::bullion_target;
 use fes_sim::economy::coinage_system::CoinageSystem;
+use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::markets::consign_sovereign;
-use fes_sim::economy::metal_purchases::{crown_shares, offer_bullion_lots};
+use fes_sim::economy::metal_purchases::{crown_shares, offer_bullion_lots, purchases_suspended};
 use fes_sim::economy::mining_rights::{allowed_this_week, MiningRights};
 use fes_sim::economy::sovereign_sales::settle_sovereign_sales;
 use fes_sim::economy::{CurrencyState, MarketStore, MintBidSystem};
@@ -623,6 +624,48 @@ fn nation_without_mines_buys_on_its_capitals_market() {
     assert_metal_identity(&crown.sim, "after the bids");
 }
 
+/// X3a: metal on offer is still the nation's, so a draw's own offer opens no gap to buy for.
+#[test]
+fn a_draws_offer_is_not_bought_back_the_same_week() {
+    let mut crown = crown(&["emergency.chance_permille,1000"]);
+    crown.set_gap(0);
+    crown.set_excess(-5_000);
+    let mid = crown.solith(Mid);
+    crown.offer(mid, 70, 15);
+    fes_sim::economy::emergency::draw_emergencies(crown.sim.context_mut(), 1);
+    let c = crown.sim.world().get::<Coinage>();
+    assert!(c.offered[SOLITH][crown.nation] > 0);
+    let suspended = purchases_suspended(crown.sim.world(), crown.nation);
+    assert!(!suspended, "the week of the draw");
+    crown.bid();
+    assert_eq!(crown.paid(), 0);
+}
+
+/// The nation's week began in an emergency.
+fn suspend(sim: &mut Simulation, nation: usize) {
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<Credibility>().in_emergency_this_week[nation] = 1;
+}
+
+#[test]
+fn a_suspension_outlives_a_load_before_the_mint_bids() {
+    for (suspended, bought) in [(false, 15), (true, 0)] {
+        let mut crown = crown(&[]);
+        crown.set_gap(3000);
+        crown.set_spendable(100_000);
+        let mid = crown.solith(Mid);
+        crown.offer(mid, 70, 15);
+        if suspended {
+            suspend(&mut crown.sim, crown.nation);
+        }
+        let s = &crown.sim.context().services;
+        let (db, map) = ((*s.database).clone(), (*s.map).clone());
+        crown.sim = Simulation::load(db, map, &crown.sim.save()).expect("load");
+        crown.bid();
+        assert_eq!(crown.paid(), bought * 70, "suspended {suspended}");
+    }
+}
+
 #[test]
 fn mint_pays_no_more_than_its_bid() {
     for (grade, price, units) in [(Mid, 96, 0), (Mid, 95, 5), (High, 171, 5), (High, 172, 0)] {
@@ -828,7 +871,7 @@ fn cost_follows_metal_at_its_average() {
     let (mut c, rules) = component();
     c.add_fine(0, SOLITH, 10_000, 800, MetalSource::Bought);
     c.add_fine(0, SOLITH, 10_000, 900, MetalSource::Bought);
-    c.strike(0, 0, 5, 0, &rules);
+    c.strike((0, 1000), 0, (5, 0), &rules);
     assert_eq!(c.cost[SOLITH][0], 1700 - 425);
     assert_eq!(c.mint_gain[0], 75);
 }
@@ -839,7 +882,7 @@ fn cost_stays_with_a_fraction() {
     c.add_fine(0, SOLITH, 3 * 600, 3 * 48, MetalSource::Bought);
     assert_eq!((c.bullion[SOLITH][0], c.carry[SOLITH][0]), (1, 800));
     assert_eq!(c.cost[SOLITH][0], 144);
-    c.strike(0, 0, 1, 0, &rules);
+    c.strike((0, 1000), 0, (1, 0), &rules);
     assert_eq!((c.bullion[SOLITH][0], c.carry[SOLITH][0]), (0, 800));
     assert_eq!((c.cost[SOLITH][0], c.mint_gain[0]), (64, 20));
 }
@@ -929,9 +972,7 @@ fn suspended_nation_asks_its_mines_for_nothing() {
     let mut crown = slack_market(40_000, 100_000);
     assert!(crown.shares()[&crown.mine] > 0);
     let nation = crown.nation;
-    let coinage = crown.sim.context_mut().world.get_mut::<Coinage>();
-    coinage.suspended = vec![false; coinage.nation_count()];
-    coinage.suspended[nation] = true;
+    suspend(&mut crown.sim, nation);
     assert!(crown.shares().values().all(|&units| units == 0));
 }
 

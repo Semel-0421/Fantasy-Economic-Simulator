@@ -18,6 +18,7 @@ use fes_sim::agents::{
 };
 use fes_sim::economy::coinage::{Coinage, ARGEN, SOLITH};
 use fes_sim::economy::coinage_system::CoinageSystem;
+use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::markets::{is_sovereign, SovereignFill};
 use fes_sim::economy::metal_purchases::{offer_bullion_lots, withdraw_bullion_lots};
 use fes_sim::economy::sovereign_sales::{held_by_open_receipts, settle_sovereign_sales};
@@ -452,6 +453,7 @@ fn owner_is_paid_on_every_route_that_asks() {
     player_pays_at_the_close();
     facility_pays_for_its_input();
     facility_pays_a_noble_for_its_input();
+    facility_pays_the_crowns_purse_for_its_input();
 }
 
 fn households_pay_at_the_sale() {
@@ -550,12 +552,26 @@ fn facility_pays_for_its_input() {
 /// A noble's input lot: each of the facility's purchases moves its coins in exactly one transfer,
 /// into the noble's purse.
 fn facility_pays_a_noble_for_its_input() {
+    facility_pays_a_purse_for_its_input(Capital::noble);
+}
+
+/// The same for the crown, into its purse.
+fn facility_pays_the_crowns_purse_for_its_input() {
+    let sales = facility_pays_a_purse_for_its_input(Capital::privy_purse);
+    assert!(sales > 0);
+}
+
+fn facility_pays_a_purse_for_its_input(owner: fn(&Capital) -> Account) -> i64 {
     let mut c = capital(&[NO_CHARGES[0], NO_CHARGES[1], "request.start_store_weeks,0"]);
     let (f, cell) = c.input_buyer();
-    let noble = c.noble();
+    let noble = owner(&c);
     c.clear(cell, 25);
     assert!(c.consign(cell, noble, 100_000));
-    let (purse, from) = (c.purse(), c.sim.world().journal.records().len());
+    let held = |c: &Capital| match noble {
+        Account::CrownPurse(n) => crate::common::fiscal::crown_of(&c.sim, n as usize),
+        _ => c.purse(),
+    };
+    let (purse, from) = (held(&c), c.sim.world().journal.records().len());
     ProductionSystem
         .execute(c.sim.context_mut())
         .expect("production");
@@ -579,10 +595,11 @@ fn facility_pays_a_noble_for_its_input() {
     let sold = 100_000 - i64::from(c.markets().owned_by(cell, noble));
     assert_eq!(transfers.iter().map(|t| t.1).sum::<i64>(), 25 * sold);
     assert_eq!(transfers, sales, "one transfer per sale");
-    assert_eq!(
-        c.purse() - purse,
-        transfers.iter().map(|t| t.1).sum::<i64>()
-    );
+    assert_eq!(held(&c) - purse, transfers.iter().map(|t| t.1).sum::<i64>());
+    let sales = c.sim.world().get::<Credibility>().crown_sales[c.nation];
+    let of_crown = i64::from(noble == c.privy_purse()) * 25 * sold;
+    assert_eq!(sales, of_crown, "each payment to the crown reported once");
+    sales
 }
 
 #[test]

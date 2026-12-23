@@ -18,7 +18,7 @@ use crate::agents::{AgentTable, FacilityTable, InputStore, LodState, PolicyState
 use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::{adjust_acquisition_tax_basis, note_inventory_sale_cost};
-use crate::economy::sovereign_sales::nation_sale_paid;
+use crate::economy::sovereign_sales::sovereign_sale_paid;
 use crate::economy::MarketStore;
 use crate::stats::inventory::owner_group;
 use crate::stats::{
@@ -356,9 +356,7 @@ impl Fill<'_> {
                 &mut proceeds_buffer,
             );
             assert_eq!(proceeds, value);
-            if let Account::BankReserve(nation) = seller {
-                nation_sale_paid(w, nation as usize, proceeds);
-            }
+            sovereign_sale_paid(w, seller, proceeds);
             settle_liens(w, seller, PaidLot::whole(cell, &fill, value));
             balance += proceeds_buffer;
             let goods = GoodsRecord {

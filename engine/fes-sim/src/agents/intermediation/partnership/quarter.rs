@@ -11,6 +11,7 @@ use crate::agents::intermediation::hiring::pay_from_unit_with;
 use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::merchants::exits::own_debts::capital_payment;
 use crate::agents::ContractTable;
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::Account;
 use crate::SimContext;
 use std::collections::BTreeSet;
@@ -65,6 +66,7 @@ fn settle_row(desk: &mut Desk, row: i32, assets: RowAssets) {
     }
     .profit();
     let shared = (i128::from(profit.max(0)) * i128::from(account.share) / 1000) as i64;
+    MerchantExitStats::shared(desk.world, company, profit.max(0) - shared);
     let account = account_mut(desk, row);
     if profit > 0 {
         account.own += profit - shared;
@@ -229,6 +231,7 @@ fn pay_profit(desk: &mut Desk, company: i32) {
         if paid == 0 {
             return;
         }
+        MerchantExitStats::distributed(desk.world, paid);
         surplus -= paid;
     }
 }

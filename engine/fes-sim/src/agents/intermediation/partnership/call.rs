@@ -9,6 +9,7 @@ use crate::agents::intermediation::hiring::{payroll_rows, EmployerRows};
 use crate::agents::intermediation::Debt;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::CurrencyState;
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
 
@@ -195,7 +196,11 @@ pub(crate) fn call_members(
     }
     let members = members(purse.world, nodes, funding, (company, currency));
     for draw in draws(members, due - available) {
-        available += move_coins(purse, company, draw.row, draw.coins, draw.purpose);
+        let moved = move_coins(purse, company, draw.row, draw.coins, draw.purpose);
+        if draw.purpose == Purpose::OwnCalled {
+            MerchantExitStats::called(purse.world, moved);
+        }
+        available += moved;
     }
     available
 }
@@ -260,6 +265,7 @@ fn book_draw(world: &mut WorldState, company: i32, draw: &Draw, currency: i32) {
     let book = &mut world.get_mut::<ContractTable>().partnership;
     if draw.purpose == Purpose::OwnCalled {
         own_called(book, company, draw.row, (draw.coins, to_stake));
+        MerchantExitStats::called(world, draw.coins);
     } else {
         book_move(book, company, draw.row, draw.coins, draw.purpose);
     }

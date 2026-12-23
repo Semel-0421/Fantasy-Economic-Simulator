@@ -19,6 +19,7 @@ use crate::economy::markets::LotFill;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::settlement::{cash_market_sale, record_shelf_sale};
 use crate::economy::MarketStore;
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{Account, GoodsRecord, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use crate::SimContext;
@@ -92,6 +93,10 @@ impl<'a> Liquidation<'a> {
         self.sell_shelf_lots(&lots);
         self.sell_vehicle();
         self.pay_ranks(bills);
+        for claim in &self.claims {
+            let world = &mut self.ctx.world;
+            MerchantExitStats::lost(world, claim.rank, claim.creditor, claim.open);
+        }
         let markets = self.ctx.world.get::<MarketStore>();
         let remains = |(cell, lot): &(usize, LotFill)| markets.lot_units(*cell, lot.sequence) > 0;
         let capital = &self

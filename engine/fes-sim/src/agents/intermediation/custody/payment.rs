@@ -5,11 +5,13 @@ use crate::agents::intermediation::partnership::call::{
 use crate::agents::intermediation::partnership::purse::{
     book_move, move_coins, tagged_debt_paid, Purpose, WorldPurse,
 };
+use crate::agents::merchants::exits::rank_of;
 use crate::agents::{AgentTable, ContractTable};
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::CurrencyState;
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable};
 use crate::SimContext;
@@ -521,6 +523,8 @@ pub(crate) fn write_off_memberless_claims(ctx: &mut SimContext, group: i32) {
         .iter_mut()
         .filter(|claim| claim.debt.debtor == Account::Group(group) && claim.remaining() > 0)
     {
+        let (rank, creditor) = (rank_of(claim.debt.kind), claim.debt.creditor);
+        MerchantExitStats::lost(&mut ctx.world, rank, creditor, claim.remaining());
         write_off_claim(ctx, claim);
         update_paid_claim(ctx, claim, 0);
     }

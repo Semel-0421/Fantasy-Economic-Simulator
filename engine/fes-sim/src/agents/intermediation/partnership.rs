@@ -8,6 +8,8 @@ pub(crate) mod entry;
 pub(crate) mod figures;
 pub(crate) mod leaving;
 pub(crate) mod marks;
+#[cfg(test)]
+mod property_tests;
 pub(crate) mod purse;
 pub(crate) mod quarter;
 mod records;

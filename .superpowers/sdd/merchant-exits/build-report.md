@@ -9,6 +9,7 @@ Each with the call used meanwhile.
 1. **A payment to a former partner is left out of a group's own statement.** The plan classes `PartnerDistribution` as internal, like `InternalFunding`. A capital debt is paid with this kind to a row that may by then belong to another group, and F15 repays a company with `InternalFunding` from outside. In both cases coins cross a group boundary and the statement of that group does not show them. *Used:* the plan's text. Sector and national figures are not affected, because only the group view skips internal kinds.
 2. **How long does an escrow that cannot be paid out hold a bankrupt row?** The table of design 6.2 does not name this wait. *Used:* `exit_wait_weeks` from the week the carriage closed; the escrow is still paid out later, each week as the exchange allows.
 3. **The price of a self-buyout stays in the stake.** Plan Task 10 takes the book value "before the sweep or buyout"; design 5.3 counts "coins swept and those left". Coins paid to the former owner are neither. Built as the plan says, so a company founded by a self-buyout starts with G = −(price paid) and pays no profit until that is earned back. With one partner only the time of the payout differs. If the design's words are meant, `form_company` subtracts what was paid: one line.
+4. **A restart pays across currencies without an exchange, if the row's group is abroad.** `merchants/bankrupt.rs::restart` moves the group's coins to the row with a plain `transfer`. If a company moves abroad with its rows and one of them later returns to its former group, group and row hold different currencies, and the coins change currency on the way. `recapitalize` of the base does the same, so this is older than the package. The property test met it only because its rig moves rows to one city; that the running engine reaches it was read from the code (`relocation/cash.rs::update_nodes`, `hiring/lifecycle.rs::release_row`), not shown by a run. *Used:* unchanged. A repair would refuse the start (the row stays dormant) or exchange the coins.
 
 ## Task 0: the base
 
@@ -314,6 +315,49 @@ Readers of Step 4, none changed:
 - **Departure:** `book_move` and not `move_coins`: the pooled payment posts the coins, so only the book follows.
 - **Non-negativity:** the levy is at most min(K*, coins) and K* is at most K.
 - **Load rules:** none new.
+
+### Task 17: Counters and properties
+
+- **Resumed:** the session stopped on the usage limit with the counters uncommitted in the working tree. They were finished, not discarded.
+- **Built:** `stats/merchant_exits.rs`: `MerchantExitStats` (section `stats.merchant_exits`, version 1), `Bearer`, `ExitSnapshot`, `exit_snapshot`, `members_without_account`. The engine counts where the thing happens: `merchants/bankrupt.rs`, `exits/{dormancy,liquidation}.rs`, `exits/estate/payout.rs`, `hiring/{lifecycle,succession}.rs`, `custody/payment.rs`, `partnership/{call,quarter}.rs`.
+- **What the counters mean:** coins are summed in the currency they were owed or paid in, without an exchange. A bankruptcy counts when it is settled, a dismissal when the row leaves. `calls` are the partners' own coins only (step 4). `distributions` are profit only; capital debts are not in it. A claim that ended at a bankruptcy counts as written off in full, and what the estate pays on it later counts as recovered.
+- **Property test** (`partnership/property_tests.rs`): 64 seeds of 40 steps on `Firm`, about 13 s with the broken rules. A step is one of: earn, lose, owe (wage, tax, tagged cost), call, vehicle ordered, delivered or sold, end of the week, client pays, advance taken or earned, mark, opening (settlement, exits, payout, hire), and the week of former members (own debts, shelf sales, estates, bankruptcy). The test fails also when one of these never comes up: call, payout, leaver, deficit, bankruptcy, write-off, closure, successor.
+- **Two more numbers:** 17, a payout raises a row's K* by exactly what it was paid; 18, after an opening nothing is held for a row while the company has payable coins or has paid a profit.
+- **Broken rules**, each caught by the property meant for it: `SkipX` 17, `CallsByS` 6, `TaggedDebtUnbooked` 8, `PayoutBeforeF` 18.
+- **Not in the random steps** (their own tests cover them): the levy, tax not yet assessed, client and custody claims, loans, a retained company, two currencies.
+- **Integration** (`tests/merchant_exits.rs`, `data/free`, seed 1): the plan's four tests over 27 weeks.
+- **Failing first** was a compile failure, except the property test: its first runs failed on the test's own accounting (13 and 16 did not know the severance for goods the receiver cannot pay; 1, see below), not on a rule of the engine.
+- **Found, not changed:** see open question 4.
+- **Test lines:** the package's lib tests and neighbours (merchant, partnership, exits, old_save, rollback, pipeline, build, stats) 566/566; integration (merchant, old_save, build, pipeline, save) 164/164; clippy 0.
+- **Load rules:** none new. The section has no check of its own; a negative counter would need a negative amount, but no rule was added for it.
+
+| Check of the model script | Number |
+|---|---|
+| coins are conserved | 1 |
+| no balance and no saved figure below zero | 2 |
+| a company always has a partner | 3 |
+| the parts C add up to E | 4 |
+| K* lies between 0 and K | 5 |
+| who paid a call bears no larger part of a deficit | 6 |
+| every debt is paid, open or written off, once | 7 |
+| a call changes neither P nor E − ΣS | 8 |
+| a delivered vehicle is no loss of the row | 8 (checked at the order and the delivery) |
+| a debt stays open only when no coin is left | 9 |
+| coins + F = A + K + D after a positive profit | 10 |
+| a payout changes the form of what a partner owns, not the sum | 11 |
+| no payment out of deposits, tax due or wages | 12 (deposits) |
+| a leaver gets C + K* and nothing twice | 13 |
+| a leaver takes nothing from those who stay; a successor loses nothing to an older debt | 14 |
+| a bankrupt pays with its last coin before a debt ends | 15 |
+| a leaver cannot shed a deficit by leaving | 16 |
+| own money paid to a member stays its own | 17 |
+| no open F beside payable coins after an opening | 18 |
+| a settlement gives a row its working share and nothing else; a capital debt paid leaves E as it was | `quarter_tests` |
+| a member below W is topped up while there are coins and room | `week_tests`, and the report example of Task 18 |
+| no distributable coins above ΣS, and no open capital debt beside them, after an opening | `quarter_tests`, and the report example of Task 18 |
+| the levy takes own capital only | Task 16's tests |
+| a closed company leaves nothing behind; a retained company pays first; a deficit written off is a loss once | `closing_tests`, `leaving_tests` |
+| a row leaves every state of section 9 in time | `waits/tests`, `dormancy/tests` |
 
 ## Balancing list
 

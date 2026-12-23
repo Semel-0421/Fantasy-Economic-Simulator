@@ -14,6 +14,7 @@ pub mod losses;
 pub mod macro_accounts;
 #[cfg(test)]
 mod macro_accounts_tests;
+pub mod merchant_exits;
 #[cfg(test)]
 mod moments_tests;
 pub mod news;

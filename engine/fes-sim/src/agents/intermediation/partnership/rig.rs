@@ -308,8 +308,13 @@ impl Firm {
     }
 
     /// A cart of the last row that stands in the books at `book` and sells at home for as much.
-    pub fn cart(mut self, book: i64) -> Self {
-        let row = *self.rows.last().unwrap();
+    pub fn cart(self, book: i64) -> Self {
+        let last = self.rows.len() - 1;
+        self.cart_of(last, book)
+    }
+
+    pub fn cart_of(mut self, row: usize, book: i64) -> Self {
+        let row = self.rows[row];
         let vehicle = TaxVehicleBook {
             taxpayer: Account::Group(self.company),
             currency: self.currency(),

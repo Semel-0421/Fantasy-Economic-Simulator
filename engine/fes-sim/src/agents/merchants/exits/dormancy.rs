@@ -1,6 +1,7 @@
 //! A bankrupt row whose group cannot pay for a new start rests at home until it can (design 6.6).
 use crate::agents::merchants::bankrupt::restart;
 use crate::agents::{AgentTable, ContractTable};
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::world::WorldState;
 use crate::SimContext;
 
@@ -58,9 +59,11 @@ pub(crate) fn revive_dormant(ctx: &mut SimContext) {
         .iter()
         .filter(|(_, record)| record.dormant_since.is_some());
     let dormant: Vec<i32> = dormant.map(|(&row, _)| row).collect();
+    let mut resting = 0;
     for row in dormant {
-        try_restart(ctx, row);
+        resting += usize::from(!try_restart(ctx, row));
     }
+    MerchantExitStats::rested(&mut ctx.world, resting);
 }
 
 fn exits_config(ctx: &SimContext) -> &fes_data::config::MerchantExits {

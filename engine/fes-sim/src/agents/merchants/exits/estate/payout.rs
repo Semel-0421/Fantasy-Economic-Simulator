@@ -7,6 +7,7 @@ use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::{CurrencyState, MarketStore};
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable};
 use crate::SimContext;
@@ -211,6 +212,7 @@ impl<'a> Payout<'a> {
             discharged += paid;
         }
         self.estate.batches[batch].claims[at].open -= discharged;
+        MerchantExitStats::recovered(&mut self.ctx.world, discharged);
         spent
     }
 

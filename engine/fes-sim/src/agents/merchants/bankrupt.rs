@@ -11,6 +11,7 @@ use crate::agents::{
 };
 use crate::context::SimContext;
 use crate::probe::Counter;
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
@@ -37,12 +38,16 @@ pub(crate) fn go_bankrupt_all(
     rows: impl IntoIterator<Item = (usize, BankruptcyCause)>,
 ) {
     let mut titles = BankruptTitles::default();
-    for (a, _) in rows {
-        go_bankrupt_in(ctx, a, &mut titles);
+    for (a, cause) in rows {
+        go_bankrupt_in(ctx, (a, cause), &mut titles);
     }
 }
 
-fn go_bankrupt_in(ctx: &mut SimContext, a: usize, titles: &mut BankruptTitles) {
+fn go_bankrupt_in(
+    ctx: &mut SimContext,
+    (a, cause): (usize, BankruptcyCause),
+    titles: &mut BankruptTitles,
+) {
     count(ctx, Counter::BankruptRows);
     // The old operator must receive its unsold inventory proceeds and settle its contracts.
     let merchant = a as i32;
@@ -104,6 +109,7 @@ fn go_bankrupt_in(ctx: &mut SimContext, a: usize, titles: &mut BankruptTitles) {
         settle_bankruptcy(ctx, merchant, titled)
     });
     ctx.timed("merchants/bankruptcies/recapitalize", |ctx| {
+        MerchantExitStats::bankrupt(&mut ctx.world, cause);
         close_settled(ctx, a)
     });
 }

@@ -1,0 +1,851 @@
+//! Random companies keep the rules of the design's section 11. Each property has the number of the
+//! plan's task 17; `Broken` edits the book as an engine without one rule would leave it.
+use super::assets::{company_figures, row_assets};
+use super::call::{callable, Funding};
+use super::closing::uncovered;
+use super::figures::RowFigures;
+use super::marks::mark;
+use super::quarter::{pay_out, settle_members};
+use super::rig::{Firm, OPENING};
+use super::week::{company_coins, vehicle_delivered, vehicle_sold};
+use super::StakeForm;
+use crate::agents::cargo::merchant_holder;
+use crate::agents::groups::{KIND_COMPANY, KIND_TRADING_COMPANY};
+use crate::agents::intermediation::arrears::{collect_arrears, collect_operating_arrears};
+use crate::agents::intermediation::hiring::lifecycle::release;
+use crate::agents::intermediation::hiring::{run_payroll, Conversion};
+use crate::agents::intermediation::partnership::purse::credit_freight;
+use crate::agents::intermediation::{tax_books, Debt, DebtKind, DismissalCause};
+use crate::agents::merchant_vehicles::PACK;
+use crate::agents::merchants::exits::dormancy::{enter_dormancy, note_bankruptcy, try_restart};
+use crate::agents::merchants::exits::estate::pay_estates;
+use crate::agents::merchants::exits::liquidation::settle_bankruptcy;
+use crate::agents::merchants::exits::own_debts::{collect_own_debts, oldest_age};
+use crate::agents::merchants::exits::{list_bankrupts, rank_of, PayRank};
+use crate::agents::order_system::cancel_merchant_orders;
+use crate::agents::seeding::continent_money;
+use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
+use crate::economy::settlement::exchange::ExchangeBudget;
+use crate::economy::{clear_market_order, CurrencyState, MarketOrder, MarketStore};
+use crate::stats::merchant_exits::MerchantExitStats;
+use crate::stats::{transfer, Account, TransferKind};
+use crate::SimClock;
+use fes_core::DetRandom;
+use std::collections::BTreeMap;
+
+/// A rule taken away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Broken {
+    /// Coins that come fill an old loss.
+    SkipX,
+    /// A deficit is shared by the stakes with their calls.
+    CallsByS,
+    /// The company's payment of a row's cost is no capital of the row.
+    TaggedDebtUnbooked,
+    /// Partners are paid while the company still holds coins for a row.
+    PayoutBeforeF,
+}
+
+/// The number of the property that failed, and what was seen.
+type Checked = Result<(), (u8, String)>;
+
+fn check(number: u8, holds: bool, seen: impl std::fmt::Debug) -> Checked {
+    if holds {
+        Ok(())
+    } else {
+        Err((number, format!("{seen:?}")))
+    }
+}
+
+/// The figures of the company and its members before a step.
+#[derive(Clone, Debug, Default)]
+struct Figures {
+    equity: i64,
+    gain: i64,
+    /// P, K* and K of each member, C of each partner.
+    profit: BTreeMap<i32, i64>,
+    own_left: BTreeMap<i32, i64>,
+    own: BTreeMap<i32, i64>,
+    held: BTreeMap<i32, i64>,
+    tagged: BTreeMap<i32, i64>,
+    part: BTreeMap<i32, i64>,
+}
+
+const RANKS: [PayRank; 3] = [PayRank::Wage, PayRank::Tax, PayRank::Operating];
+
+const SEEDS: std::ops::Range<u64> = 0..64;
+const STEPS: usize = 40;
+
+struct Play {
+    firm: Option<Firm>,
+    rng: DetRandom,
+    broken: Option<Broken>,
+    /// A group with coins that buys on the shelves.
+    buyer: i32,
+    /// Coins by currency, with what the test handed out.
+    coins: Vec<i64>,
+    /// S0 of the partners as they paid it in.
+    paid_in: BTreeMap<i32, i64>,
+    made: BTreeMap<PayRank, i64>,
+    paid: BTreeMap<PayRank, i64>,
+    seen: Seen,
+}
+
+/// How often the interesting cases came up.
+#[derive(Debug, Default)]
+struct Seen {
+    calls: i64,
+    payouts: i64,
+    leavers: i64,
+    deficits: i64,
+    bankrupts: i64,
+    written_off: i64,
+    closed: i64,
+    successors: i64,
+}
+
+impl Seen {
+    fn add(&mut self, other: &Self) {
+        self.calls += other.calls;
+        self.payouts += other.payouts;
+        self.leavers += other.leavers;
+        self.deficits += other.deficits;
+        self.bankrupts += other.bankrupts;
+        self.written_off += other.written_off;
+        self.closed += other.closed;
+        self.successors += other.successors;
+    }
+}
+
+impl Play {
+    fn new(seed: u64, broken: Option<Broken>) -> Self {
+        let mut firm = Firm::trading();
+        let node = firm.world().get::<AgentTable>().home[firm.next_row() as usize];
+        let home = firm.world().get::<GroupTable>().node[firm.company as usize];
+        assert_eq!(node_currency(&firm, node), firm.currency());
+        let groups = firm.world_mut().get_mut::<GroupTable>();
+        let buyer = groups.add(KIND_COMPANY, home, -1, 1_000_000, false);
+        let mut play = Self {
+            coins: vec![],
+            firm: Some(firm),
+            rng: DetRandom::new(seed),
+            broken,
+            buyer,
+            paid_in: BTreeMap::new(),
+            made: BTreeMap::new(),
+            paid: BTreeMap::new(),
+            seen: Seen::default(),
+        };
+        play.coins = play.money();
+        play.enter(true);
+        play.enter(true);
+        play
+    }
+
+    fn firm(&self) -> &Firm {
+        self.firm.as_ref().expect("between two builders")
+    }
+
+    fn firm_mut(&mut self) -> &mut Firm {
+        self.firm.as_mut().expect("between two builders")
+    }
+
+    fn build(&mut self, change: impl FnOnce(Firm) -> Firm) {
+        self.firm = self.firm.take().map(change);
+    }
+
+    fn below(&mut self, limit: i64) -> i64 {
+        i64::from(self.rng.next_int(limit as i32))
+    }
+
+    fn chance(&mut self, permille: i32) -> bool {
+        self.rng.chance_permille(permille)
+    }
+
+    fn money(&self) -> Vec<i64> {
+        let (world, nodes) = (self.firm().world(), self.firm().nodes());
+        let currencies = world.get::<CurrencyState>().continent_count();
+        (0..currencies)
+            .map(|at| continent_money(world, nodes, at))
+            .collect()
+    }
+
+    fn households(&self) -> Account {
+        let world = self.firm().world();
+        Account::Households(world.get::<GroupTable>().node[self.buyer as usize]).canonical(world)
+    }
+
+    fn members(&self) -> Vec<i32> {
+        let firm = self.firm();
+        firm.table().partnership.members(firm.company)
+    }
+
+    fn a_member(&mut self) -> Option<i32> {
+        let members = self.members();
+        let at = self.rng.next_int(members.len().max(1) as i32);
+        members.get(at as usize).copied()
+    }
+
+    fn index_of(&self, row: i32) -> usize {
+        let rows = &self.firm().rows;
+        rows.iter().position(|&own| own == row).unwrap()
+    }
+
+    fn cash(&self, row: i32) -> i64 {
+        self.firm().world().get::<AgentTable>().cash[row as usize]
+    }
+
+    fn trade(&mut self, payer: Account, payee: Account, coins: i64) {
+        let world = self.firm_mut().world_mut();
+        let kind = TransferKind::Purchase;
+        assert_eq!(transfer(world, payer, payee, coins, kind), coins);
+    }
+
+    fn figures(&self) -> Figures {
+        let firm = self.firm();
+        let company = firm.figures();
+        let book = &firm.table().partnership;
+        let partners = book.partners(firm.company);
+        let stakes: Vec<_> = partners.iter().map(|row| &book.stakes[row]).collect();
+        let mut now = Figures {
+            equity: company.equity(),
+            gain: company.gain(&stakes),
+            part: partners.into_iter().zip(company.parts(&stakes)).collect(),
+            ..Figures::default()
+        };
+        for row in self.members() {
+            let assets = &row_assets(firm.world(), firm.nodes(), &[], row);
+            let account = &book.accounts[&row];
+            let figures = RowFigures { account, assets };
+            now.profit.insert(row, figures.profit());
+            now.own_left.insert(row, figures.own_left());
+            now.own.insert(row, account.own);
+            now.held.insert(row, account.held);
+            now.tagged.insert(row, assets.tagged_debts);
+        }
+        now
+    }
+
+    // -- steps -----------------------------------------------------------------------------------
+
+    fn step(&mut self) -> Checked {
+        if self.members().is_empty() {
+            self.found_again();
+        }
+        match self.rng.next_int(18) {
+            0 | 1 => self.earn(),
+            2 | 3 => self.lose(),
+            4..=6 => self.owe(),
+            7 | 8 => self.call()?,
+            9 => self.vehicle()?,
+            10 => self.top_up(),
+            11 => self.client_pays(),
+            12 => self.deposit(),
+            13 => self.dismiss(),
+            14 | 15 => self.opening()?,
+            _ => self.outside()?,
+        }
+        if self.broken == Some(Broken::CallsByS) {
+            let stakes = &mut self.firm_mut().table_mut().partnership.stakes;
+            for stake in stakes.values_mut() {
+                stake.base = stake.stake;
+            }
+        }
+        self.count_payments();
+        self.check_all()
+    }
+
+    /// Goods bought and sold again, and other prices for all goods at home.
+    fn earn(&mut self) {
+        let Some(row) = self.a_member() else { return };
+        let holder = merchant_holder(row);
+        let cargo = self.firm().world().get::<CargoTable>();
+        if let Some(&(good, units)) = cargo.collect_owned(holder).first() {
+            let cargo = self.firm_mut().world_mut().get_mut::<CargoTable>();
+            let lots = cargo.take_with_basis(holder, good, units);
+            let cost: i64 = lots
+                .iter()
+                .filter_map(|lot| lot.basis)
+                .map(|b| b.book)
+                .sum();
+            let price = cost * self.below(30) / 10;
+            self.trade(self.households(), Account::Merchant(row), price);
+        } else {
+            let share = self.below(40) + 1;
+            self.trade(self.households(), Account::Merchant(row), share);
+        }
+    }
+
+    fn lose(&mut self) {
+        let Some(row) = self.a_member() else { return };
+        let cost = self.below(self.cash(row).max(0) + 1);
+        if cost == 0 {
+            return;
+        }
+        self.trade(Account::Merchant(row), self.households(), cost);
+        let price = cost * (self.below(13) + 3) / 10;
+        let shelves = self.firm().world().get::<MarketStore>().titled_lots();
+        let ours =
+            |owner| matches!(owner, Account::Merchant(row) if self.firm().rows.contains(&row));
+        let crowded = shelves.filter(|(_, lot)| ours(lot.owner)).count() > 2;
+        let at = self.index_of(row);
+        if crowded || self.chance(400) {
+            self.build(|firm| firm.lots_worth(at, cost, price.max(1)));
+        } else {
+            let goods = (1, cost, price.max(1) as i32);
+            self.build(|firm| firm.shelf_of(Account::Merchant(row), goods));
+        }
+    }
+
+    /// Wages, tax, or a cost of a row that the company bears.
+    fn owe(&mut self) {
+        let Some(row) = self.a_member() else { return };
+        let (kind, creditor) = match self.rng.next_int(3) {
+            0 => (DebtKind::Wage, self.households()),
+            1 => (DebtKind::Tax, Account::BankReserve(0)),
+            _ => (DebtKind::EmployerRouteFee, Account::BankReserve(0)),
+        };
+        let coins = self.below(200) + 1;
+        *self.made.entry(rank_of(kind)).or_default() += coins;
+        let firm = self.firm_mut();
+        let debt = Debt {
+            debtor: Account::Group(firm.company),
+            creditor,
+            currency: firm.currency(),
+            kind,
+            accrual_turn: firm.ctx().turn(),
+            row: (rank_of(kind) == PayRank::Operating).then_some(row),
+            outstanding: coins,
+        };
+        firm.table_mut().intermediation.debts.push(debt);
+    }
+
+    fn at(&mut self, turn: i32) {
+        self.firm_mut().world_mut().get_mut::<SimClock>().turn = turn;
+    }
+
+    fn call(&mut self) -> Checked {
+        let turn = self.firm().ctx().turn();
+        self.at(turn + 1);
+        let before = self.figures();
+        self.with_budget(|firm, budget| {
+            let fee_rate = firm.config().exchange_fee;
+            let ctx = firm.ctx_mut();
+            let nodes = &ctx.services.get::<crate::world::NodeTable>().clone();
+            let conversion = &mut Conversion { budget, fee_rate };
+            let world = &mut ctx.world;
+            world.get_mut::<ContractTable>().intermediation.payroll_turn = None;
+            run_payroll(world, nodes, 0, Some(conversion), None);
+            collect_arrears(world, nodes, conversion);
+            collect_operating_arrears(world, nodes, conversion);
+        });
+        if self.broken == Some(Broken::TaggedDebtUnbooked) {
+            let paid = self.figures().tagged;
+            let accounts = &mut self.firm_mut().table_mut().partnership.accounts;
+            for (row, owed) in &before.tagged {
+                accounts.get_mut(row).unwrap().capital -= owed - paid[row];
+            }
+        }
+        self.skip_x();
+        let after = self.figures();
+        self.seen.calls += 1;
+        let of = |figures: &Figures| (figures.gain, figures.profit.clone());
+        check(8, of(&before) == of(&after), (&before, &after))?;
+        let firm = self.firm();
+        if firm.figures().debts > 0 {
+            let at = (firm.company, firm.currency());
+            let left = callable(firm.world(), firm.nodes(), Funding::ROWS, at);
+            check(9, left == 0, left)?;
+        }
+        Ok(())
+    }
+
+    fn with_budget(&mut self, act: impl FnOnce(&mut Firm, &mut ExchangeBudget)) {
+        let firm = self.firm_mut();
+        let mut budget = ExchangeBudget::take(firm.world_mut());
+        act(firm, &mut budget);
+        budget.put_back(firm.world_mut());
+    }
+
+    fn skip_x(&mut self) {
+        if self.broken == Some(Broken::SkipX) {
+            let accounts = &mut self.firm_mut().table_mut().partnership.accounts;
+            accounts.values_mut().for_each(|account| account.lost = 0);
+        }
+    }
+
+    /// The row orders a cart and gets it, or sells the one it has.
+    fn vehicle(&mut self) -> Checked {
+        let Some(row) = self.a_member() else {
+            return Ok(());
+        };
+        let (at, cash, account) = (self.index_of(row), self.cash(row), Account::Merchant(row));
+        let firm = self.firm();
+        if firm.world().get::<AgentTable>().vehicle[row as usize] != PACK {
+            let book = firm.assets(at).vehicle;
+            let bid = self.below(book + 1);
+            self.trade(self.households(), account, bid);
+            let ctx = self.firm_mut().ctx_mut();
+            ctx.world.get_mut::<AgentTable>().vehicle[row as usize] = PACK;
+            vehicle_sold(&mut ctx.world, row, bid);
+            tax_books::dispose_vehicle(&mut ctx.world, ctx.services.get(), row);
+            return Ok(());
+        }
+        let price = self.below(cash.max(0) + 1);
+        if price == 0 {
+            return Ok(());
+        }
+        let before = self.figures();
+        self.firm_mut().reserve(at, price);
+        check(8, self.figures().equity == before.equity, "an order")?;
+        cancel_merchant_orders(self.firm_mut().world_mut(), row);
+        self.trade(account, self.households(), price);
+        vehicle_delivered(self.firm_mut().world_mut(), row, price);
+        self.build(|firm| firm.cart_of(at, price));
+        let after = self.figures();
+        let of = |figures: &Figures| (figures.equity, figures.own_left.clone());
+        check(8, of(&before) == of(&after), (before, after))
+    }
+
+    fn top_up(&mut self) {
+        let ctx = self.firm_mut().ctx_mut();
+        let lod = ctx.services.get_mut::<crate::agents::LodState>();
+        lod.detail.fill(fes_core::SimDetail::Detailed as u8);
+        super::week::close_merchant_week(ctx).unwrap();
+    }
+
+    fn client_pays(&mut self) {
+        let Some(row) = self.a_member() else { return };
+        let (company, coins) = (self.firm().company, self.below(200) + 1);
+        self.trade(self.households(), Account::Group(company), coins);
+        let book = &mut self.firm_mut().table_mut().partnership;
+        credit_freight(book, company, coins, &[(row, 1)]);
+    }
+
+    /// An advance comes in, or is earned.
+    fn deposit(&mut self) {
+        let company = self.firm().company;
+        if self.firm().figures().deposits > 0 {
+            let table = self.firm_mut().table_mut();
+            let advances = table.seller.iter().zip(&mut table.prepaid);
+            let earned = advances.filter(|(seller, _)| **seller == company);
+            earned.for_each(|(_, prepaid)| *prepaid = 0);
+        } else {
+            let coins = self.below(150) + 1;
+            self.trade(self.households(), Account::Group(company), coins);
+            self.firm_mut().deposit(coins);
+        }
+    }
+
+    fn dismiss(&mut self) {
+        let Some(row) = self.a_member() else { return };
+        let (company, turn) = (self.firm().company, self.firm().ctx().turn());
+        let table = self.firm_mut().table_mut();
+        mark(table, row, company, turn, DismissalCause::Loss);
+    }
+
+    fn opening(&mut self) -> Checked {
+        let turn = self.firm().ctx().turn();
+        self.at((turn / 13 + 1) * 13);
+        let before = self.figures();
+        settle_members(self.firm_mut().ctx_mut());
+        self.check_settlement(&before)?;
+        for row in self.members() {
+            let marked = self.firm().table().dismissals.contains_key(&row);
+            if marked || self.chance(100) {
+                self.leave(row)?;
+            }
+        }
+        if self.members().is_empty() {
+            return Ok(());
+        }
+        self.pay_out()?;
+        if self.chance(400) {
+            let partner = self.chance(300);
+            self.enter(partner);
+        }
+        Ok(())
+    }
+
+    fn check_settlement(&self, before: &Figures) -> Checked {
+        let firm = self.firm();
+        for (&row, account) in &firm.table().partnership.accounts {
+            if before.profit[&row] > 0 {
+                let assets = row_assets(firm.world(), firm.nodes(), &[], row);
+                let has = assets.coins + account.held;
+                let debts = assets.own_debts + assets.tagged_debts;
+                check(
+                    10,
+                    has == account.capital + account.own + debts,
+                    (row, account),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn leave(&mut self, row: i32) -> Checked {
+        let before = self.figures();
+        let firm = self.firm();
+        let company = firm.company;
+        let last = self.members().len() == 1;
+        let mut due = before.own_left[&row];
+        if before.part.contains_key(&row) {
+            let book = &firm.table().partnership;
+            let partners = book.partners(company);
+            let stakes: Vec<_> = partners.iter().map(|row| &book.stakes[row]).collect();
+            let mut figures = company_figures(firm.world(), firm.nodes(), &[], company);
+            figures.capital_debts -= uncovered(firm.ctx(), company);
+            let at = partners.iter().position(|&partner| partner == row);
+            due += figures.parts(&stakes)[at.unwrap()];
+        }
+        self.count_payments();
+        assert!(release(self.firm_mut().ctx_mut(), row, company, None, true, false).unwrap());
+        self.seen.leavers += 1;
+        self.seen.deficits += i64::from(due < 0);
+        if last {
+            self.seen.closed += 1;
+            return Ok(());
+        }
+        let firm = self.firm();
+        let (us, member) = (Account::Group(company), Account::Merchant(row));
+        let records = || firm.world().journal.records().iter();
+        let given: i64 = records()
+            .filter(|entry| entry.payee == us && entry.payer != member)
+            .map(|entry| entry.amount)
+            .sum();
+        let owed = firm.table().partnership.capital_debts.iter();
+        let owed = owed.filter(|debt| (debt.debtor, debt.creditor) == (us, member));
+        let owed: i64 = owed.map(|debt| debt.outstanding).sum();
+        let assets = row_assets(firm.world(), firm.nodes(), &[], row);
+        let goods = assets.lots + assets.set_aside + assets.vehicle;
+        let rounding = self.rounding();
+        let got = assets.coins + goods - assets.own_debts + owed - given;
+        // Goods beyond its part that its receiver could not pay for: the company's severance.
+        let unpaid = got - due;
+        let fair = (-rounding..=goods + rounding).contains(&unpaid);
+        let coins_first = unpaid <= rounding || assets.coins == 0;
+        check(13, fair && coins_first, (got, due, assets, &before))?;
+        let severance = unpaid.max(0);
+
+        let after = self.figures();
+        for (stayer, part) in &after.part {
+            let Some(had) = before.part.get(stayer) else {
+                self.seen.successors += 1;
+                continue;
+            };
+            let has = part + after.own_left[stayer];
+            let had = had + before.own_left[stayer];
+            check(
+                14,
+                has + rounding + severance >= had,
+                (stayer, has, had, &before, &after),
+            )?;
+        }
+        let kept = before.part.keys().any(|partner| *partner != row);
+        if let Some(part) = before.part.get(&row).filter(|_| kept) {
+            let expected = before.equity - part - severance;
+            let gap = (after.equity - expected).abs();
+            check(
+                16,
+                gap <= rounding,
+                (after.equity, expected, &before, &after),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// A coin for each lot and each party.
+    fn rounding(&self) -> i64 {
+        2 + self.firm().rows.len() as i64
+    }
+
+    fn pay_out(&mut self) -> Checked {
+        let before = self.figures();
+        let cash = self.firm().company_cash();
+        pay_out(self.firm_mut().ctx_mut());
+        if self.broken == Some(Broken::PayoutBeforeF) {
+            let accounts = &mut self.firm_mut().table_mut().partnership.accounts;
+            for (row, held) in &before.held {
+                let account = accounts.get_mut(row).unwrap();
+                let paid = held - account.held;
+                account.held += paid;
+                account.own += paid;
+            }
+        }
+        self.skip_x();
+        let after = self.figures();
+        let paid = |row: &i32| after.own[row] - before.own[row];
+        let payout: i64 = before.own.keys().map(paid).sum();
+        self.seen.payouts += i64::from(payout > 0);
+        let firm = self.firm();
+        for row in before.own.keys() {
+            let kept = after.own_left[row] - before.own_left[row];
+            check(17, kept == paid(row), (row, &before, &after))?;
+        }
+        let open: i64 = after.held.values().sum();
+        let payable = company_coins(firm.world(), &firm.ctx().services, firm.company).payable;
+        check(
+            18,
+            open == 0 || payout == 0 && payable == 0,
+            (open, payout, payable),
+        )?;
+        if payout > 0 {
+            check(11, after.gain >= 0, (payout, after.gain))?;
+        }
+        if firm.company_cash() < cash {
+            let (left, deposits) = (firm.company_cash(), firm.figures().deposits);
+            check(12, left >= deposits, (left, deposits))?;
+        }
+        Ok(())
+    }
+
+    /// A row with a few coins joins, as a partner or for a price.
+    fn enter(&mut self, partner: bool) {
+        let coins = self.below(200) + 20;
+        let row = self.firm().next_row();
+        let had = self.money();
+        let cargo = self.firm_mut().world_mut().get_mut::<CargoTable>();
+        cargo.clear(merchant_holder(row));
+        // The rig moves its rows to one city, so a former group may keep its coins in another
+        // currency. The row has none.
+        let state = &mut self.firm_mut().table_mut().intermediation;
+        state.employment.remove(&row);
+        state.membership.remove(&row);
+        self.build(|firm| match partner {
+            true => firm.partner(coins, coins, coins, 0),
+            false => firm.hire(coins, coins, 0),
+        });
+        let now = self.money();
+        for (sum, (now, had)) in self.coins.iter_mut().zip(now.into_iter().zip(had)) {
+            *sum += now - had;
+        }
+        if partner {
+            self.paid_in.insert(row, coins);
+        }
+    }
+
+    fn found_again(&mut self) {
+        let buyer = self.buyer as usize;
+        let firm = self.firm_mut();
+        let groups = firm.world_mut().get_mut::<GroupTable>();
+        let node = groups.node[buyer];
+        let company = groups.add(KIND_TRADING_COMPANY, node, -1, 0, false);
+        let forms = &mut firm.table_mut().partnership.forms;
+        forms.insert(company, StakeForm::Closed);
+        firm.company = company;
+        self.enter(true);
+        self.enter(true);
+    }
+
+    /// Former members pay what they owe or fall, and estates sell.
+    fn outside(&mut self) -> Checked {
+        self.sell_shelves();
+        self.with_budget(|firm, budget| {
+            collect_own_debts(firm.ctx_mut(), budget);
+            pay_estates(firm.ctx_mut(), budget);
+        });
+        let fallen: Vec<i32> = list_bankrupts(self.firm().ctx())
+            .into_iter()
+            .map(|(row, _)| row)
+            .filter(|row| self.firm().rows.contains(row))
+            .collect();
+        for row in fallen {
+            self.fall(row)?;
+        }
+        Ok(())
+    }
+
+    fn fall(&mut self, row: i32) -> Checked {
+        cancel_merchant_orders(self.firm_mut().world_mut(), row);
+        let lost = self.lost(None);
+        settle_bankruptcy(self.firm_mut().ctx_mut(), row, true);
+        let written = self.lost(None) - lost;
+        self.seen.bankrupts += 1;
+        self.seen.written_off += i64::from(written > 0);
+        let debts = row_assets(self.firm().world(), self.firm().nodes(), &[], row).own_debts;
+        check(
+            15,
+            written == 0 || self.cash(row) == 0,
+            (row, written, self.cash(row)),
+        )?;
+        check(
+            15,
+            debts == 0 && oldest_age(self.firm().world(), row) == 0,
+            (row, debts),
+        )?;
+        let ctx = self.firm_mut().ctx_mut();
+        note_bankruptcy(ctx, row);
+        if !try_restart(ctx, row) {
+            enter_dormancy(ctx, row);
+        }
+        Ok(())
+    }
+
+    /// A buyer takes whole cells at new prices.
+    fn sell_shelves(&mut self) {
+        let markets = self.firm().world().get::<MarketStore>();
+        let estates = &self.firm().table().exits.estates;
+        let ours = |owner: Account| match owner {
+            Account::Merchant(row) => self.firm().rows.contains(&row),
+            Account::Group(group) => estates.values().any(|estate| estate.group == group),
+            _ => false,
+        };
+        let lots = markets.titled_lots();
+        let cells: Vec<_> = lots
+            .filter(|(_, lot)| ours(lot.owner))
+            .map(|(cell, lot)| (cell, lot.units))
+            .collect();
+        for (cell, units) in cells {
+            let price = self.below(60) as i32 + 1;
+            let order = MarketOrder {
+                buyer: Account::Group(self.buyer),
+                cell,
+                units,
+                limit: i32::MAX,
+            };
+            let ctx = self.firm_mut().ctx_mut();
+            ctx.world.get_mut::<MarketStore>().price[cell] = price;
+            clear_market_order(ctx, order);
+        }
+    }
+
+    // -- after every step ------------------------------------------------------------------------
+
+    /// Written off so far, of one rank or of all.
+    fn lost(&self, rank: Option<PayRank>) -> i64 {
+        let stats = self.firm().world().get::<MerchantExitStats>();
+        let lost = stats.written_off.iter();
+        let lost = lost.filter(|((of, _), _)| rank.is_none_or(|rank| rank == *of));
+        lost.map(|(_, coins)| coins).sum()
+    }
+
+    /// Reads the journal and empties it.
+    fn count_payments(&mut self) {
+        let households = self.households();
+        for entry in self.firm().world().journal.records().to_vec() {
+            let rank = match (entry.payee, entry.kind) {
+                (payee, TransferKind::WeeklyWage) if payee == households => PayRank::Wage,
+                (Account::BankReserve(0), TransferKind::RouteFee) => PayRank::Operating,
+                (Account::BankReserve(0), TransferKind::EstateRecovery) => continue,
+                (Account::BankReserve(0), _) => PayRank::Tax,
+                _ => continue,
+            };
+            *self.paid.entry(rank).or_default() += entry.amount;
+        }
+        self.firm_mut().world_mut().journal.clear();
+    }
+
+    fn check_all(&self) -> Checked {
+        let firm = self.firm();
+        let (world, book) = (firm.world(), &firm.table().partnership);
+        check(1, self.money() == self.coins, (self.money(), &self.coins))?;
+        let lowest = |values: &[i64]| values.iter().copied().min().unwrap_or(0);
+        check(
+            2,
+            lowest(&world.get::<AgentTable>().cash) >= 0,
+            "a row's coins",
+        )?;
+        check(
+            2,
+            lowest(&world.get::<GroupTable>().cash) >= 0,
+            "a group's coins",
+        )?;
+        for account in book.accounts.values() {
+            let saved = [account.capital, account.own, account.held, account.lost];
+            check(2, lowest(&saved) >= 0, account)?;
+        }
+        for stake in book.stakes.values() {
+            check(2, stake.stake.min(stake.base) >= 0, stake)?;
+        }
+        self.check_debts()?;
+        let now = self.figures();
+        if now.own.is_empty() {
+            return Ok(());
+        }
+        check(3, !now.part.is_empty(), "no partner")?;
+        check(4, now.part.values().sum::<i64>() == now.equity, &now)?;
+        for (row, own_left) in &now.own_left {
+            check(5, (0..=now.own[row]).contains(own_left), &now)?;
+        }
+        let paid_in = |row| self.paid_in.get(row).copied().unwrap_or(0);
+        let base: i64 = now.part.keys().map(paid_in).sum();
+        if now.gain < 0 && base > 0 {
+            for (row, part) in &now.part {
+                let borne = book.stakes[row].stake - part;
+                let fair = (-now.gain * paid_in(row) + base - 1) / base;
+                check(6, borne <= fair, (row, borne, fair, &now))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn check_debts(&self) -> Checked {
+        let debts = &self.firm().table().intermediation.debts;
+        for debt in debts {
+            check(2, debt.outstanding > 0, debt)?;
+        }
+        for rank in RANKS {
+            let open = debts.iter().filter(|debt| rank_of(debt.kind) == rank);
+            let open: i64 = open.map(|debt| debt.outstanding).sum();
+            let of = |sums: &BTreeMap<PayRank, i64>| sums.get(&rank).copied().unwrap_or(0);
+            let ended = (of(&self.paid), self.lost(Some(rank)), open);
+            let sum = ended.0 + ended.1 + ended.2;
+            check(7, of(&self.made) == sum, (rank, of(&self.made), ended))?;
+        }
+        Ok(())
+    }
+}
+
+fn node_currency(firm: &Firm, node: i32) -> i32 {
+    crate::world::node_currency(firm.nodes(), node)
+}
+
+/// The first property that fails, with its number.
+fn run(seed: u64, broken: Option<Broken>, seen: &mut Seen) -> Checked {
+    let mut play = Play::new(seed, broken);
+    assert_eq!(play.firm().ctx().turn(), OPENING);
+    for step in 0..STEPS {
+        let place = |(number, found)| (number, format!("seed {seed}, step {step}: {found}"));
+        play.step().map_err(place)?;
+    }
+    seen.add(&play.seen);
+    Ok(())
+}
+
+#[test]
+fn merchant_exits_random_companies_keep_every_property() {
+    let mut seen = Seen::default();
+    for seed in SEEDS {
+        if let Err((number, found)) = run(seed, None, &mut seen) {
+            panic!("property {number}: {found}");
+        }
+    }
+    let cases = [
+        seen.calls,
+        seen.payouts,
+        seen.leavers,
+        seen.deficits,
+        seen.bankrupts,
+        seen.written_off,
+        seen.closed,
+        seen.successors,
+    ];
+    assert!(cases.iter().all(|&count| count > 0), "{seen:?}");
+}
+
+#[test]
+fn merchant_exits_properties_catch_a_broken_rule() {
+    use Broken::{CallsByS, PayoutBeforeF, SkipX, TaggedDebtUnbooked};
+    let rules = [
+        (SkipX, 17),
+        (CallsByS, 6),
+        (TaggedDebtUnbooked, 8),
+        (PayoutBeforeF, 18),
+    ];
+    for (broken, number) in rules {
+        let failed = |seed| run(seed, Some(broken), &mut Seen::default()).err();
+        let caught = SEEDS.into_iter().find_map(failed);
+        assert_eq!(caught.map(|found| found.0), Some(number), "{broken:?}");
+    }
+}

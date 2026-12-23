@@ -28,6 +28,7 @@ use crate::economy::settlement::exchange::{
 };
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{Account, Record, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances, StartMark, WorldState};
 use crate::{SimContext, SimError};
@@ -1011,9 +1012,12 @@ fn save_pending_exit(
 fn clear_employment(ctx: &mut SimContext, row: i32) {
     let table = ctx.world.get_mut::<ContractTable>();
     table.intermediation.employment.remove(&row);
-    table.dismissals.remove(&row);
+    let dismissal = table.dismissals.remove(&row);
     table.custody.pending_rows.remove(&row);
     table.intermediation.pending_company_exits.remove(&row);
+    if let Some(dismissal) = dismissal.filter(|dismissal| dismissal.trigger.is_some()) {
+        MerchantExitStats::dismissed(&mut ctx.world, dismissal.cause);
+    }
     end_wait(&mut ctx.world, row);
 }
 

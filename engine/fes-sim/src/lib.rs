@@ -119,6 +119,7 @@ pub const TURN0_KEYS: &[&str] = &[
     "economy.mining_rights",
     "economy.modifiers",
     "economy.treasure",
+    "stats.merchant_exits",
     "world.roads",
     "world.start_mark",
 ];

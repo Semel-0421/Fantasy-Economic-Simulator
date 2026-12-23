@@ -32,6 +32,7 @@ use crate::agents::intermediation::{
 };
 use crate::agents::merchants::exits::dormancy::end_dormancy;
 use crate::agents::merchants::exits::estate::inherit_goods;
+use crate::agents::merchants::exits::rank_of;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::settlement::exchange::{
@@ -39,6 +40,7 @@ use crate::economy::settlement::exchange::{
 };
 use crate::economy::{CurrencyState, MarketStore};
 use crate::probe::Counter;
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, RollbackRegion, WorldState};
 use crate::{SimContext, SimError};
@@ -956,6 +958,8 @@ fn mark_closed(ctx: &mut SimContext, group: i32) {
 
 pub(crate) fn write_off(ctx: &mut SimContext, mut debt: Debt) {
     debt.accrual_turn = ctx.turn();
+    let (rank, creditor) = (rank_of(debt.kind), debt.creditor);
+    MerchantExitStats::lost(&mut ctx.world, rank, creditor, debt.outstanding);
     ctx.world.journal.accrue(Accrual {
         week: debt.accrual_turn,
         payer: debt.debtor,

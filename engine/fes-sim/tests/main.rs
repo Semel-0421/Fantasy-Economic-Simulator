@@ -55,6 +55,7 @@ mod known_quotes;
 mod lien_sales;
 mod living_start;
 mod map_view_tags;
+mod merchant_exits;
 mod merchant_facility_demand;
 mod merchant_sales;
 mod merchant_wage_levy;

@@ -1,3 +1,5 @@
+import { mount, unmount } from 'svelte';
+import M1Order from './ui/M1Order.svelte';
 import { t as i18nText, applyLanguage } from './i18n';
 // Entry point: main menu, then a free-mode or scenario game on the simulation Worker.
 import './ui/fonts.css';
@@ -14,10 +16,10 @@ import { installSound, musicScene, setVolume, setMusic } from './audio/sound';
 import { readVolume, readMusic } from './ui/menu';
 import { BROKEN_MESSAGE, SaveStore, type Slot } from './save/store';
 import { SimBridge } from './sim/bridge';
-import type { PlayerCommand, Views } from './sim/types';
+import type { PlayerCommand, PurchaseOrder, TurnReport, Views } from './sim/types';
 import { renderHud, type Hud } from './ui/hud';
 import { renderMenu } from './ui/menu';
-import { calendarDate, describeEvent, playTurn, scenarioDate, type DateLabel } from './ui/turn';
+import { calendarDate, describeEvent, playTurn, saveSnapshot, TurnSession, scenarioDate, type DateLabel } from './ui/turn';
 import { createMap, type MapScreen } from './map/map';
 import type { MapData } from './map/layout';
 import { rejectionsIn } from './ui/errors';
@@ -46,8 +48,18 @@ const root = document.getElementById('app');
 if (!root) throw new Error('Missing #app');
 const app: HTMLElement = root;
 
+const markets = new WeakMap<SimBridge, MarketPanel>();
+const sessions = new WeakMap<SimBridge, TurnSession>();
+
+function sessionOf(game: SimBridge): TurnSession {
+  const session = sessions.get(game);
+  if (!session || bridge !== game) throw new Error('SESSION_CHANGED');
+  return session;
+}
+
 let saves: SaveStore | null = null;
 let bridge: SimBridge | null = null;
+let orderPanel: ReturnType<typeof mount> | undefined;
 let mapScreen: MapScreen | null = null;
 let hudScreen: Hud | null = null;
 let guideCleanup: (() => void) | null = null;
@@ -101,6 +113,8 @@ async function openSaves(): Promise<void> {
 }
 
 async function showMenu(notice = ''): Promise<void> {
+  if (orderPanel) await unmount(orderPanel);
+  orderPanel = undefined;
   musicScene('menu');
   guideCleanup?.();
   guideCleanup = null;
@@ -133,8 +147,8 @@ async function showMenu(notice = ''): Promise<void> {
 
 async function resume(slot: Slot): Promise<void> {
   try {
-    const bytes = await (saves as SaveStore).read(slot);
-    await begin(SimBridge.load(bytes), undefined, (await (saves as SaveStore).mapSeedOf(slot)) ?? 'world', false);
+    const { bytes, mapSeed, generation } = await (saves as SaveStore).snapshot(slot);
+    await begin(SimBridge.load(bytes), undefined, mapSeed ?? 'world', false, { slot, generation });
   } catch {
     await showMenu(BROKEN_MESSAGE);
   }
@@ -149,7 +163,13 @@ type Info = Views['scenario'];
 function orderActions(game: SimBridge, hud: Hud) {
   return {
     preview: (c: PlayerCommand) => game.preview(c),
-    queue: (c: PlayerCommand) => game.queue(c),
+    queue: (c: PlayerCommand) => sessionOf(game).run('queue', async () => {
+      await markets.get(game)?.invalidate();
+      await game.queue(c);
+    }),
+    quote: (c: PlayerCommand) => game.quote(c),
+    submit: (order: PurchaseOrder) => sessionOf(game).run('submit', () => game.submit(order)),
+    cancelDraft: () => game.cancelDraft(),
     ordered: (text: string) => hud.addMessage(text),
   };
 }
@@ -228,7 +248,30 @@ async function showChronicle(game: SimBridge, hud: Hud, map: MapData, arriving: 
   }
 }
 
-async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapSeed?: string, arriving = true): Promise<void> {
+interface LoadedSlot { slot: Slot; generation: number }
+
+async function bindSession(game: SimBridge, info: Info, loaded?: LoadedSlot): Promise<TurnSession> {
+  const session = new TurnSession(info ? 'scenario' : 'free', saves, () => {
+    if (bridge === game) hudScreen?.fail('QUARANTINED');
+  }, String(game.sessionId));
+  sessions.set(game, session);
+  await session.bind(await game.turn(), loaded);
+  return session;
+}
+
+async function returnToMenu(session: TurnSession): Promise<void> {
+  if (session.quarantined) {
+    await session.recover();
+    await showMenu();
+    return;
+  }
+  await session.run('load', async () => {
+    await saves?.fence(session.id);
+    await showMenu();
+  });
+}
+
+async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapSeed?: string, arriving = true, loaded?: LoadedSlot): Promise<void> {
   musicScene('game');
   const stopLoading = loadingScreen(app);
   try {
@@ -244,20 +287,25 @@ async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapS
   const info = scenarioNumber === undefined ? null : await game.view('scenario');
   // A scenario shows its own week everywhere (header, log, arrivals), as its panel does.
   const dateLabel = info ? scenarioDate(await game.turn()) : calendarDate;
+  const session = await bindSession(game, info, loaded);
   const hud = renderHud(
     app,
     info ? 'scenario' : 'free',
     {
-      nextWeek: () => void nextWeek(game, screens),
+      nextWeek: () => void session.run('next', () => nextWeek(game, screens))
+        .catch((e: unknown) => hud.addMessage(i18nText("main.the-turn-failed", { arg1: message(e) }))),
       save: (slot) => void saveNow(game, hud, slot),
-      menu: () => void showMenu(),
+      menu: () => void returnToMenu(session).catch((e: unknown) => hud.addMessage(message(e))),
     },
     dateLabel,
     info?.weeks,
     info?.title,
   );
   hudScreen = hud;
-  game.onFailure((e) => hud.fail(e.message));
+  game.onFailure((e) => {
+    if (bridge === game) session.quarantine();
+    hud.fail(e.message);
+  });
   const [map, goods] = await Promise.all([game.view('map'), game.view('goods')]);
   for (const node of map.nodes) if (/^k\d+(?:n\d+)?(?:r\d+)?(?:c\d+)?(?:v\d+)?$/.test(node.key)) node.name = placeName(node.key);
   const select = (node: number): void => {
@@ -267,13 +315,14 @@ async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapS
   };
   const travel = travelPanel(map, {
     preview: (c) => game.preview(c),
-    queue: (c) => game.queue(c),
+    queue: orderActions(game, hud).queue,
     select,
     ordered: (text) => hud.addMessage(text),
     dateLabel,
   });
   hud.mapTools.append(travel.node);
   const screens = buildScreens(game, hud, map, goods, travel, dateLabel);
+  markets.set(game, screens.market);
   if (info && scenarioNumber !== undefined) addScenarioScreen(game, screens, info, scenarioNumber);
   hud.panels.market.append(screens.market.node, screens.requests.node);
   hud.panels.cargo.append(screens.cargo.node);
@@ -283,7 +332,23 @@ async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapS
   await showChronicle(game, hud, map, arriving);
   if (info && screens.scenario) await showDialogs(screens, [{ title: info.title, text: info.intro }]);
   if (scenarioNumber === 1 && !guideDone()) startFirstGuide(hud, map, select, teachingTargets);
-  else if (!info) freeHint(hud.panels.market);
+  else if (!info) {
+    const target = document.createElement('div');
+    hud.mapHost.parentElement!.append(target);
+    orderPanel = mount(M1Order, { target, props: {
+      game, session, saves, map, screen: mapScreen, goods,
+      nameOf: (id: number) => goodLabel(goods[id]!.key),
+      refresh: async (report: TurnReport, notice: string) => {
+        await refresh(game, screens);
+        if (notice) return screens.hud.addMessage(notice);
+        recordWeek(screens, report);
+        screens.reports.recordTrades(report, screens.dateLabel(report.turn));
+      },
+      invalidate: () => screens.market.invalidate(),
+      menu: () => returnToMenu(session),
+    } });
+    freeHint(hud.panels.market);
+  }
 }
 
 /** News dialogs; the game behind them is inert (no input) until the last is dismissed. */
@@ -293,7 +358,10 @@ async function showDialogs(s: Screens, items: { title: string; text: string }[])
 
 async function accept(game: SimBridge, s: Screens, id: string): Promise<void> {
   try {
-    await game.acceptContract(id);
+    await sessionOf(game).run('accept', async () => {
+      await s.market.invalidate();
+      await game.acceptContract(id);
+    });
     s.hud.addMessage(i18nText("main.contract-accepted"));
   } catch (e) {
     s.hud.addMessage(i18nText("main.couldn-t-accept-the-contract", { arg1: message(e) }));
@@ -361,21 +429,27 @@ async function refresh(game: SimBridge, s: Screens): Promise<void> {
   mapScreen?.setPlayer(purse.node, purse.travel_destination);
 }
 
+function recordWeek(s: Screens, report: TurnReport): void {
+  const hud = s.hud;
+  hud.addTurn(report.turn, report.events.map((event) => describeEvent(event, (field, value) => {
+    if (typeof value !== 'number' || value < 0) return String(value);
+    if (field === 'good') return s.goodName(value);
+    if (['node', 'market', 'from', 'to', 'destination', 'nation', 'nation_node', 'home', 'headquarters'].includes(field)) return s.map.nodes[value]?.name ?? String(value);
+    if (field.endsWith('continent')) return s.map.nodes.find((node) => node.level === 0 && node.continent === value)?.name ?? String(value);
+    return String(value);
+  })));
+  for (const reason of rejectionsIn(report)) hud.addMessage(i18nText("main.order-refused", { arg1: reason }));
+}
+
 async function nextWeek(game: SimBridge, s: Screens): Promise<void> {
   const hud = s.hud;
   hud.setBusy(true);
   mapScreen?.moveCaravans(true);
   try {
+    await s.market.invalidate();
     const beforePurse = await game.view('purse');
-    const { report, saveError } = await playTurn({ bridge: game, saves, mode: s.scenario ? 'scenario' : 'free' });
-    hud.addTurn(report.turn, report.events.map((event) => describeEvent(event, (field, value) => {
-      if (typeof value !== 'number' || value < 0) return String(value);
-      if (field === 'good') return s.goodName(value);
-      if (['node', 'market', 'from', 'to', 'destination', 'nation', 'nation_node', 'home', 'headquarters'].includes(field)) return s.map.nodes[value]?.name ?? String(value);
-      if (field.endsWith('continent')) return s.map.nodes.find((node) => node.level === 0 && node.continent === value)?.name ?? String(value);
-      return String(value);
-    })));
-    for (const reason of rejectionsIn(report)) hud.addMessage(i18nText("main.order-refused", { arg1: reason }));
+    const { report, saveError } = await playTurn({ session: sessionOf(game), bridge: game, saves, mode: s.scenario ? 'scenario' : 'free' });
+    recordWeek(s, report);
     if (saveError) hud.addMessage(i18nText("main.autosave-failed", { arg1: saveError }));
     await refresh(game, s);
     s.reports.recordTrades(report, s.dateLabel(report.turn));
@@ -396,8 +470,6 @@ async function nextWeek(game: SimBridge, s: Screens): Promise<void> {
       results: () => showResults(game, s),
       onError: (e) => hud.addMessage(i18nText("main.something-went-wrong-while-showing-this-week", { arg1: message(e) })),
     });
-  } catch (e) {
-    hud.addMessage(i18nText("main.the-turn-failed", { arg1: message(e) }));
   } finally {
     mapScreen?.moveCaravans(false);
     if (bridge === game) hud.setBusy(false);
@@ -407,7 +479,8 @@ async function nextWeek(game: SimBridge, s: Screens): Promise<void> {
 async function saveNow(game: SimBridge, hud: Hud, slot: Slot): Promise<void> {
   try {
     if (!saves) throw new Error(i18nText("main.saving-is-unavailable-in-this-browser"));
-    await saves.write(slot, 'free', await game.save(), await game.turn(), game.mapSeed);
+    const session = sessionOf(game);
+    await session.run('save', () => saveSnapshot({ session, bridge: game, saves, mode: session.mode }, slot));
     hud.addMessage(slot.startsWith('manual') ? i18nText('main.saved-slot', { slot: slot.slice('manual'.length) }) : i18nText('main.saved-to', { arg1: slot }));
   } catch (e) {
     hud.addMessage(i18nText("main.save-failed", { arg1: message(e) }));

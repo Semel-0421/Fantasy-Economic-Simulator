@@ -109,7 +109,7 @@ describe('web flow', () => {
     await page.evaluate(
       () =>
         new Promise<void>((resolve, reject) => {
-          const open = indexedDB.open('fes-saves', 1);
+          const open = indexedDB.open('fes-saves-m1', 1);
           open.onsuccess = () => {
             const tx = open.result.transaction('slots', 'readwrite');
             tx.objectStore('slots').put({ foreign: true }, 'manual2');

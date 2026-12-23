@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { coinsOf, consignmentText, goodLabel, previewText } from '../../src/ui/market';
+import { describe, expect, it, vi } from 'vitest';
+import { coinsOf, consignmentText, goodLabel, marketPanel, previewText } from '../../src/ui/market';
 import { cartRows } from '../../src/ui/cargo';
 import { purseRows } from '../../src/ui/purse';
 import { rejection, rejectionsIn } from '../../src/ui/errors';
@@ -70,4 +70,73 @@ describe('trading helpers', () => {
     expect(rows).toContainEqual({ label: 'Aurelia coins', value: 100 });
     expect(rows).toContainEqual({ label: 'Bank deposits', value: 20 });
   });
+});
+
+// The UI suite runs under Node. Supply only the DOM operations used by the real form.
+class TestNode extends EventTarget {
+  id = '';
+  hidden = false;
+  disabled = false;
+  checked = false;
+  valueAsNumber = 5;
+  textContent = '';
+  dataset = {};
+  classList = { toggle: vi.fn() };
+  setAttribute = vi.fn();
+  append = vi.fn();
+  prepend = vi.fn();
+  replaceChildren = vi.fn();
+  rows = [];
+  reportValidity = () => true;
+  click() { this.dispatchEvent(new Event('click')); }
+}
+
+it('requires consent and retries the identical purchase after a lost reply', async () => {
+  const nodes: TestNode[] = [];
+  vi.stubGlobal('document', { createElement() {
+    const node = new TestNode();
+    nodes.push(node);
+    return node;
+  } });
+  try {
+    const byId = (id: string) => nodes.find((node) => node.id === id)!;
+    const position = { error: null, trades: [{ ...sale, bought: true }], consignment_changes: [] };
+    const funding = { currency: 0, allow_deposit: false, max_debit: '19' };
+    const intent = { session: 2, actor: 3, turn: 4, revision: 5, site: 1, funding };
+    const actions = {
+      preview: async () => position,
+      quote: async (command: unknown) => ({ ...intent, command, position }),
+      cancelDraft: vi.fn(async () => {}),
+      queue: vi.fn(async () => { throw new Error('CONSENT_REQUIRED'); }),
+      submit: vi.fn(async (order: { reference: string }) => ({ reference: order.reference, revision: 6 }))
+        .mockRejectedValueOnce(new Error('Lost reply')),
+      ordered: vi.fn(),
+    };
+    const panel = marketPanel(() => 'Wheat', actions as never, () => 'wheat', () => 'Town', () => 'Aurelia');
+    panel.update(1, 0, [{ good: 4 } as never], new Map(), []);
+    nodes.find((node) => node.textContent === 'Wheat')!.click();
+    async function click(id: string) {
+      byId(id).click();
+      await vi.waitFor(() => expect(byId(id).disabled).toBe(false));
+    }
+    await click('buy');
+    expect(actions.submit).not.toHaveBeenCalled();
+    const preview = byId('trade-preview').textContent;
+    await click('confirm');
+    expect(byId('trade-error').textContent).toBe('Lost reply');
+    expect(actions.queue).not.toHaveBeenCalled();
+    expect(preview).toContain('19');
+    expect(preview).toContain('Aurelia');
+    expect(preview).toContain('Cash only');
+    await click('confirm');
+    const first = actions.submit.mock.calls[0]![0];
+    expect(first).toEqual({ ...intent, command: { BuyGoods: { good: 4, quantity: 5, pay_from_deposit: false } }, reference: expect.stringMatching(/^[1-9]\d*$/) });
+    expect(actions.submit.mock.calls[1]![0]).toEqual(first);
+    expect(actions.ordered).toHaveBeenCalledTimes(1);
+    await click('buy');
+    byId('from-deposit').checked = true;
+    byId('from-deposit').dispatchEvent(new Event('change'));
+    expect(byId('trade-confirm').hidden).toBe(true);
+    await vi.waitFor(() => expect(actions.cancelDraft).toHaveBeenCalled());
+  } finally { vi.unstubAllGlobals(); }
 });

@@ -1,0 +1,21 @@
+{
+  "productName": "Fantasy Economic Simulator",
+  "identifier": "com.fes.simulator",
+  "build": {
+    "frontendDist": "../web/dist",
+    "beforeBuildCommand": "npm --prefix ../web run build"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "Fantasy Economic Simulator", "width": 1280, "height": 800 }]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico", "../web/public/icons/icon-192.png"],
+    "resources": {
+      "../web/dist/data/": "data/",
+      "../web/dist/assets/*.woff*": "fonts/"
+    }
+  }
+}

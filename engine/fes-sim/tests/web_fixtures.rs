@@ -184,6 +184,11 @@ fn commands_b() -> Vec<P> {
             guards: true,
             insurance: false,
         },
+    ]
+}
+
+fn venture_and_request_commands() -> Vec<P> {
+    vec![
         P::BuyVentureShare {
             venture: 1,
             count: 3,
@@ -696,7 +701,7 @@ fn write_scenario_views() {
 }
 
 fn commands() -> Vec<P> {
-    [commands_a(), commands_b()].concat()
+    [commands_a(), commands_b(), venture_and_request_commands()].concat()
 }
 
 fn events() -> Vec<E> {

@@ -1,0 +1,21 @@
+[package]
+name = "fes-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+ipc-test = ["fes-sim/testing"]
+
+[dependencies]
+fes-sim = { path = "../engine/fes-sim", features = ["scenario"] }
+sha2 = "0.10"
+serde_json = "1"
+tauri = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["sync"] }
+
+[build-dependencies]
+tauri-build = "2"

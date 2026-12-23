@@ -169,6 +169,7 @@ fn fund_opening_sale(rig: &mut SaleRig, row: i32, destination: usize) {
 fn sale_sim(mode: i32, source: FileDataSource) -> Simulation {
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;
+    db.config.trail_max_per_place = 0; // the rig picks its lanes from the roads
     db.config.lod_mode = mode;
     db.config.licensed_merchant_permille = 1_000;
     db.config.merchant_flow_share = Fx::ZERO;

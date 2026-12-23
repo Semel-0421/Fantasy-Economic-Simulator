@@ -264,7 +264,9 @@ fn boom_never_spends_money_the_group_does_not_have() {
     assert_eq!(common::continent_money(&sim, 0), money);
 }
 fn directly_linked(routes: &RouteTable, a: &[i32], b: &[i32]) -> bool {
-    (0..routes.count()).any(|r| {
+    // Trails do not make regions neighbours (hex trails, spec 7).
+    let mut roads = (0..routes.count()).filter(|&r| !routes.is_trail(r));
+    roads.any(|r| {
         (a.contains(&routes.from[r]) && b.contains(&routes.to[r]))
             || (b.contains(&routes.from[r]) && a.contains(&routes.to[r]))
     })

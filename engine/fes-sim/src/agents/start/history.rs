@@ -7,7 +7,7 @@ use crate::agents::production::lines::Lines;
 use crate::agents::FacilityTable;
 use crate::context::SimContext;
 use crate::error::SimError;
-use crate::world::{NodeTable, RoadDistances, RouteTable};
+use crate::world::{NodeTable, RoadDistances, RouteTable, TrailPaths};
 use fes_core::{Fx, WorldLevel};
 pub use fes_data::history_events::HistoryKind;
 
@@ -106,14 +106,14 @@ pub(crate) fn restore_roads(ctx: &mut SimContext) -> Result<(), SimError> {
     let Some(history) = ctx.world.try_get::<HistoryLog>() else {
         return Ok(());
     };
-    let mut routes = crate::world::build_routes(
+    let (mut routes, trails) = crate::world::build_routes(
         &ctx.services.map,
         ctx.services.get::<NodeTable>(),
         &ctx.services.database.config,
     )?;
     for a in history.applied() {
         for road in &a.roads {
-            if road.route >= routes.count() || road.cost < 0 || road.turns < 1 {
+            if road.route >= trails.first_route || road.cost < 0 || road.turns < 1 {
                 return Err(SimError::Invalid("Invalid saved history road.".into()));
             }
             routes.cost_per_unit[road.route] = road.cost;
@@ -126,6 +126,7 @@ pub(crate) fn restore_roads(ctx: &mut SimContext) -> Result<(), SimError> {
         ctx.services.get::<RoadDistances>().max_turns(),
     );
     *ctx.services.get_mut::<RouteTable>() = routes;
+    *ctx.services.get_mut::<TrailPaths>() = trails;
     *ctx.services.get_mut::<RoadDistances>() = reach;
     Ok(())
 }
@@ -153,5 +154,45 @@ pub(crate) fn crop_yields(ctx: &SimContext, lines: &mut Lines) {
                 lines.output_mul[k] = Fx::round_shift(lines.output_mul[k] * mul.raw());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_road_change_on_a_trail_is_refused() {
+        let dir = fes_core::testing::flat_free_data_dir();
+        let source = fes_data::FileDataSource::new(dir);
+        let builder = crate::SimulationBuilder::from_data(&source, 42).unwrap();
+        let mut sim = builder.build().unwrap();
+        let ctx = sim.context_mut();
+        let first_trail = ctx.services.get::<TrailPaths>().first_route;
+        assert!(first_trail < ctx.services.get::<RouteTable>().count());
+        let change = |route| HistoryLog {
+            events: Vec::new(),
+            applied: vec![AppliedHistoryEvent {
+                event: HistoryEvent {
+                    kind: HistoryKind::NewRoad,
+                    region: 0,
+                    node: 0,
+                    turn: 0,
+                },
+                turn: 0,
+                facilities: Vec::new(),
+                roads: vec![RoadChange {
+                    route,
+                    cost: 1,
+                    turns: 1,
+                }],
+                multiplier_permille: 500,
+                duration_weeks: 0,
+            }],
+        };
+        ctx.world.add(change(first_trail - 1)).unwrap();
+        restore_roads(ctx).unwrap();
+        *ctx.world.get_mut::<HistoryLog>() = change(first_trail);
+        assert!(restore_roads(ctx).is_err());
     }
 }

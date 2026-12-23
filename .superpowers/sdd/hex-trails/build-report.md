@@ -187,3 +187,19 @@ Built: `fes-sim/src/world/trails.rs` (`compute_trails`, `Trail`). One search typ
 
 The code default of `merchants.judge_hops` is 1 and no shipped config changes it, so the merchant search grows with the ways out, about 2.6 times on fullscale, not with a power of them. Not timed (waits for the M3 join by the plan).
 
+## Task 4: trails in the route table
+
+Built: `build_routes` returns `(RouteTable, TrailPaths)`; trails follow the routes of the map data, both ways each, terrain `Trail`, no base fee. `RouteTable::is_trail`. `TrailPaths` is a service, rebuilt with the table at load and by `restore_roads`; neither is saved. Skipped by: `NewRoad` (`start/history/effects.rs`), region neighbours of the history plan (`start/history/planning.rs`), highway and road sites (`state_projects.rs`, `open_for_work`), the defence count of routes (`defense.rs`), `BuildRoad` (refused, `RejectCode::Other`, "A trail cannot be paved."). `views/trip_quote.rs` gives a trail its own weeks. A saved history road change on a trail is refused at load.
+
+Versions: no section changes shape. `world.roads` keeps its route-count check, so a save from before trails is refused by the count (and before that by the data hash, which now covers the tile file).
+
+- Red 1 (interface only, no trail in the table): `test(/trails_routes::/) | test(/skip_trails/)`: `13 tests run: 3 passed, 10 failed`.
+- Red 2 (trails in the table, nobody skips them): the same: `13 tests run: 7 passed, 6 failed` (BuildRoad, defence, NewRoad, state sites, trip quote, history plan).
+- Green with the neighbours (`trails_routes`, `road_distance`, `world_module`, `wait_on_road`, `trip_quote`, `history_events`, `world::`): `72 tests run: 71 passed, 1 failed`; the failure compared the start with a recorded save from before trails and is fixed below.
+- Wide neighbour run, the lib and 20 integration files: `934 tests run: 925 passed, 9 failed`. All 9 pass on 742ff2f. They are scenes, not rules: each picks "the first short route" or lets idle rows walk, and a trail changes the pick. Traced: `merchant_facility_demand` (5 tests) took a trail to a village whose only grain user is a farm the scene itself closes; `supply_dispatch` (3) had an idle carrier walk off by a trail; `remote_sale_tests::opening_hire_waits...` took another good, whose raised base price no longer fits the coin supply. These three scenes now set `trail.max_per_place,0`; no assertion changed.
+- After that: `78 tests run: 78 passed`. clippy (fes-sim, fes-golden) and fmt clean.
+
+Tests adapted: `world_module` compares the C# route list and the recorded start save on a map without its tile file; `history_events::events_are_seeded_and_spaced` calls regions linked by roads only, as the plan does.
+
+Departures: the state site and defence tests are unit tests (`state_projects_seed_tests.rs`, `defense.rs`), since those functions are private. `BuildRoad`'s other refusals stay uncoded.
+

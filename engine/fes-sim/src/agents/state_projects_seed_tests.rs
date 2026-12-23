@@ -323,3 +323,22 @@ fn a_finished_project_is_kept_across_a_new_year_while_held() {
     assert_eq!(ctx.world.get::<FacilityTable>().count(), f + 1, "it opens");
     assert!(!ctx.world.get::<DevelopmentState>().projects.contains(&kept));
 }
+
+/// Every route of the map data is paved and a highway, so only a trail is left to pick.
+#[test]
+fn state_road_sites_skip_trails() {
+    let mut sim = stage(1000).sim;
+    let ctx = sim.context_mut();
+    let data = ctx.services.map.routes.len();
+    assert!(ctx.services.get::<RouteTable>().count() > data);
+    ctx.world.get_mut::<RoadState>().condition[..data].fill(1);
+    ctx.world.get_mut::<DevelopmentState>().route_grade[..data].fill(1);
+    let nations = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_count(ctx.services.get::<NodeTable>());
+    for nation in 0..nations {
+        let sites = planner(ctx, |p| (p.road_site(nation), p.highway_site(nation)));
+        assert_eq!(sites, (-1, -1), "nation {nation}");
+    }
+}

@@ -23,10 +23,12 @@ fn shipped() -> (GameDatabase, MapDef) {
     )
 }
 
+/// Without the tile file, so the routes are those of the map data alone.
 fn built_tables() -> (NodeTable, RouteTable) {
-    let (db, map) = shipped();
+    let (db, mut map) = shipped();
+    map.tiles = None;
     let nodes = build_nodes(&map, &db.config).expect("nodes");
-    let routes = build_routes(&map, &nodes, &db.config).expect("routes");
+    let (routes, _) = build_routes(&map, &nodes, &db.config).expect("routes");
     (nodes, routes)
 }
 
@@ -153,7 +155,8 @@ fn roads_build_matches_start_save() {
         }
         let source = overridden_source(&dir);
         let db = GameDatabase::load(&source).expect("database");
-        let map = MapDef::load(&source).expect("map");
+        let mut map = MapDef::load(&source).expect("map");
+        map.tiles = None; // recorded before trails
         let mut builder = SimBuilder::new(
             WorldState::new(),
             Services::new(Arc::new(db), Arc::new(map)),

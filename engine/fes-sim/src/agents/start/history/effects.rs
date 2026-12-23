@@ -33,7 +33,8 @@ fn roads(ctx: &SimContext, region: &Region) -> Vec<usize> {
     let routes = ctx.services.get::<RouteTable>();
     (0..routes.count())
         .filter(|&r| {
-            routes.travel_turns[r] > 1
+            !routes.is_trail(r)
+                && routes.travel_turns[r] > 1
                 && routes.cost_per_unit[r] > 0
                 && (region.nodes.contains(&routes.from[r]) || region.nodes.contains(&routes.to[r]))
         })

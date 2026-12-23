@@ -449,6 +449,7 @@ impl Planner<'_> {
     fn open_for_work(&self, r: usize, nation: i32) -> bool {
         let float = &self.world.get::<PurseState>().node_float;
         !is_water(self.routes, r)
+            && !self.routes.is_trail(r)
             && self.world.get::<RoadState>().build_done_turn[r] < 0
             && float[self.routes.from[r] as usize] == nation
             && float[self.routes.to[r] as usize] == nation

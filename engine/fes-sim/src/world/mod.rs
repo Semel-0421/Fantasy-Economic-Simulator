@@ -33,7 +33,7 @@ pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
-pub use routes::{build_routes, RouteTable};
+pub use routes::{build_routes, RouteTable, TrailPaths};
 pub use start_mark::StartMark;
 pub(crate) use undo_list::UndoList;
 
@@ -694,7 +694,7 @@ impl Module for WorldModule {
         if config.core_absorb {
             nodes.absorb(&config.core_weight, config.core_stacking);
         }
-        let routes = build_routes(&map, &nodes, config)?;
+        let (routes, trails) = build_routes(&map, &nodes, config)?;
         let specialties = NodeSpecialties::new(&map, &nodes, &db)?;
         let tolls = NodeTolls::new(&map, &nodes, config)?;
         let banks = NodeBanks::new(&map, &nodes)?;
@@ -719,6 +719,7 @@ impl Module for WorldModule {
             .collect();
         b.services.add(nodes)?;
         b.services.add(routes)?;
+        b.services.add(trails)?;
         b.services.add(specialties)?;
         b.services.add(tolls)?;
         b.services.add(banks)?;

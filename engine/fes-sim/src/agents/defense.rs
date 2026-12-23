@@ -152,7 +152,7 @@ impl DefenseSystem {
             .collect();
         let purses = ctx.world.get::<PurseState>();
         let routes = ctx.services.get::<RouteTable>();
-        for r in 0..routes.count() {
+        for r in (0..routes.count()).filter(|&r| !routes.is_trail(r)) {
             let float = purses.node_float[routes.from[r] as usize] as usize;
             if float < nations {
                 self.nation_routes[float] += 1;
@@ -248,5 +248,28 @@ impl DefenseSystem {
         let price = if m.price[c] > 0 { m.price[c] } else { 1 };
         let left = (spend - self.paid[nation]) / i64::from(price);
         units.min(left)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A nation guards the routes of the map data that leave its places, and no trail.
+    #[test]
+    fn guarded_routes_skip_trails() {
+        let sim = crate::SimulationBuilder::from_data(
+            &fes_data::FileDataSource::new(fes_core::testing::flat_free_data_dir()),
+            42,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let ctx = sim.context();
+        let data = ctx.services.map.routes.len();
+        assert!(ctx.services.get::<RouteTable>().count() > data);
+        let mut system = DefenseSystem::default();
+        system.prepare(ctx);
+        assert_eq!(system.nation_routes.iter().sum::<i64>(), data as i64);
     }
 }

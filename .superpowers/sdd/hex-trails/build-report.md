@@ -1,0 +1,118 @@
+# Hex trails: build report
+
+Branch `claude/hex-trails-build`, cut from `claude/plan4a-impl` at 742ff2f, with the four documents of `claude/hex-trails-design` merged (3ae2faa).
+Plan: `Docs/superpowers/plans/2026-12-22-hex-trails.md`. Design: `Docs/superpowers/specs/2026-12-22-hex-trails-design.md`.
+The plan names this file `report.md`; the lead's order names it `build-report.md`, so this name is used.
+
+Paths below are under `engine/`. `M/` = `fes-sim/src/agents/merchants/`, `I/` = `fes-sim/src/agents/intermediation/`.
+
+## Step 0: the plan against the present tree
+
+### 0.1 Anchors
+
+| Plan anchor | Present tree | State |
+|---|---|---|
+| `fes-core/src/enums.rs:41` `RouteTerrain` | 41 | same |
+| `fes-data/src/config/reader.rs:14` `TERRAINS` | 14 | same |
+| `config/fields.rs:228-230` terrain arrays | 265-267 | moved (credibility and fiscal keys joined) |
+| `config/defaults.rs:273-285` | 273-286 | same |
+| `config/tiers_and_terrain.rs` | 21-33 | same |
+| `config/parity.rs` (no line) | 445-451 | writes the three arrays whole |
+| `fes-data/src/database.rs:88`, `:299` hashes | `combine_hash` 41, config 111 | moved |
+| `fes-data/tests/config.rs:35-70`, `:44` | 36, 43, 54, 61 | same tests |
+| `fes-sim/src/world/routes.rs` `build_routes` | 29 | same |
+| `world/mod.rs:674` | 696 | moved |
+| `world/nodes.rs:260-264` node order | 260-264 | same |
+| `agents/start/history.rs:109-128` | 109-128 | same |
+| `start/history/effects.rs:31-39`, `:175-197` | `roads` 32 | same |
+| `start/history/planning.rs:20` | 20-31 | same |
+| `commands/places.rs:280-345` | 283-327 | same |
+| `agents/state_projects.rs` 385-411 | `highway_site` 408, `road_site` 432, shared guard `open_for_work` 448 | moved |
+| `agents/defense.rs:155` | 155 | same |
+| `views/trip_quote.rs:54` | 54 | same |
+| `fes-golden/src/record_data.rs:89` | 89 | same |
+| `commands/travel.rs:109`, `:163`, `:322-335` | 109, 163, 318 and 329 | same or moved a little |
+| `M/job_coins.rs:421` `may_go` | 518 | moved |
+| `M/job_trip.rs:123` `trip_charges`, `:259` `buy_protection` | 123, 260 | same |
+| `M/job.rs:816`, `M/flow_job.rs:787`, `M/flow_requests.rs:273` goods licence | 820, 811, 274 | moved |
+| `M/flow_job/imports.rs:63` | 63 | same |
+| `M/aggregate/carriage.rs:423` | 423 | same |
+| `M/job_requests.rs:255` | 255 | same |
+| `M/job_search.rs:424`, `:693` | 433, 707 | moved |
+| `M/job_beyond.rs:235` | 243 (memo), 286 (use) | moved |
+| `M/job_carry.rs:72` | 78 | moved |
+| `M/job_facility.rs:197`, `M/job_freight/payments.rs:222` | 197, 222 | same |
+| `M/statics.rs:60`, `:106` | 60, 106 | same |
+| `agents/securities.rs:151` | 151 | same |
+| `views.rs:498`, `:548` | 501, 551 | moved |
+| `web/src/sim/schema.ts:379` | not touched (order: `web/` stays) | see "For the client" |
+| `Tools/v44/native/mapgen/` | not on this branch; the same generator is `web/src/map/` | read only |
+
+Tariff sites the plan does not name, found by search: `M/flow_job.rs:534` and `:602`, `M/flow_requests.rs:239`, `I/carriage/quote.rs:653` (the plan names the files, not the lines). No other site reads `NodeTolls`.
+
+### 0.2 What joined since 12-22 and what it changes here
+
+- **Merchant facility demand** (`M/consign.rs`, pledged goods, held purchases). The value of a stop and of a node now uses the plain unit price and the consigned stock. The route, its charge and its toll are still added at the same places (`job_search.rs:433`, `:707`, `job_beyond.rs:243`), so Task 5 changes the same expressions. `NodeValue.toll_rate` stays a value of the node; the trail rule is applied where the route is known (`beyond_with`), so the plan's longer memo key is not needed.
+- **Road toll as a transfer kind of its own.** Decided in the decision log, not in this tree: `TransferKind` (`fes-sim/src/stats/journal.rs:25`) has `ShipperToll` and `Tax`, no road toll. This build changes amounts, not kinds: on a trail the toll is 0 and no toll entry is posted, so the two packages do not meet except in merge lines.
+- **State bonds C1b.** Tariff income is one of the receipts the bond limit and the expected tax are built on. Trails lower it in the data sets that carry tiles. No rule changes.
+- **Relocation forecast** (`I/relocation/forecast.rs:72`, `I/relocation.rs:201`). Reads turns between a headquarters and a possible one within 8 weeks. Trails can bring more nations inside the reach. No tariff, no licence: works unchanged.
+- **Carriage** (`AggregateRoute`, quotes, dispatch, facility direct). Tolls are taken per road of the route in every place, so the rule applies per route of arrival. `I/carriage/facility_direct.rs:173` asks the goods licence for each road: unchanged by the plan's ruling.
+- **Seed haul** (`fes-sim/src/agents/production/seed.rs:101`, `:231`). New reader: the haul to markets up the chain by `RoadDistances::cost`. No toll. Works unchanged.
+
+### 0.3 Readers of distance and travel cost
+
+"Plan" = in the plan's task lists or in the design's section 7.
+
+| Reader | Reads | Plan | What a trail does there |
+|---|---|---|---|
+| `commands/travel.rs` find, quote, validate, apply | one route | yes, T5 | levies, licence, insurance change |
+| `views/trip_quote.rs:54` | map data by route id | yes, T4 | must read the route table |
+| `commands/places.rs:283-327` BuildRoad | one route | yes, T4 | refused |
+| `commands/requests.rs:31` | turns | section 7 | unchanged |
+| `agents/requests/lookup.rs:95` | reach | section 7 | unchanged, sees farther |
+| `agents/travel_costs.rs` | cost and danger of a route | T5 | unchanged, danger from the terrain array |
+| `world/extras.rs:260` RouteHazards, `:290` NodePorts | terrain | T5 | danger entry; not water, so no port |
+| `world/roads.rs:35`, `agents/roads.rs` | per route | section 7 | defaults; upkeep only on paved |
+| `agents/state_projects.rs:408-455` | per route | yes, T4 | skipped in `open_for_work` |
+| `agents/defense.rs:155` | per route | yes, T4 | skipped |
+| `agents/securities.rs:151` | intercontinental routes | section 7 | a trail never crosses a continent |
+| `start/history/{planning,effects}.rs` | per route | yes, T4 | skipped |
+| `M/statics.rs:60` ports, `:106` ways home | all routes | section 7 | not a port; ways home may use trails (accepted) |
+| `M/system.rs:491-506` route cost and danger caches | per route | section 7 | sized by route count, unchanged |
+| `M/job_search.rs`, `job_beyond.rs`, `job_bids.rs`, `job_carry.rs`, `job_trip.rs` | ways out of a node | yes, T5 | tolls, licence, insurance |
+| `M/job_requests.rs`, `flow_requests.rs` | reach, next hop | yes, T5 | tolls per hop |
+| `M/job_freight.rs:208`, `:227`, `job_freight/replacement.rs`, `payments.rs` | next hop, turns | yes, T5 | tolls |
+| `M/job_facility.rs:57`, `:86`, `:197` | next hop | yes, T5 | tolls |
+| `M/flow_job.rs`, `flow_job/imports.rs`, `aggregate.rs`, `aggregate/carriage.rs` | routes | yes, T5 | tolls |
+| `I/carriage.rs:80`, `carriage/{quote,dispatch,facility_direct}.rs`, `quote/{inputs,role,prospect}.rs` | `AggregateRoute`, cost, danger | quote.rs only | tolls in `route_tolls`; the rest unchanged |
+| `I/agency/offer.rs:234`, `I/hiring/lifecycle.rs:744`, `I/relocation*.rs` | turns, reach | section 7 | unchanged |
+| `I/custody/returns.rs:66` | own search without a limit | section 7 | unchanged |
+| `agents/contract_system/carriage_plan.rs:150`, `:251`, `:568` | turns, reach | section 7 | unchanged |
+| `agents/facilities/remote_sale/{destinations,opening,quotes/hiring}.rs` | reach | section 7 | unchanged |
+| `agents/demand_forecast.rs:720`, `demand_forecast/bid_pass.rs` | cost to an ancestor | section 7 | unchanged |
+| `agents/production/{lines,lines_cache,mod,seed}.rs` | haul cost | section 7, `seed.rs` not named | unchanged; cache keyed by the table's generation |
+| `economy/pricing/mod.rs:314` | cost to an ancestor | section 7 | unchanged |
+| `agents/seeding/opening/opportunities.rs:504`, `:580`, `opportunities/survey.rs:273` | routes out, turns | section 7 | unchanged; tolls come from the carriage quote |
+| `agents/places.rs:68` | second `find_route`, `is_water` | not named | unchanged; one route per ordered pair |
+| `agents/mod.rs:152`, `:206` | route count | not named | sizes only |
+| `scenario/script.rs:56` | one route | section 7 | unchanged |
+| `views.rs:529` | all routes | yes, T6 | new fields |
+| `testing/services.rs`, `replay_services.rs` | service comparison | not named | `TrailPaths` is added to neither: it is part of the comparison of the route table in Task 4's test |
+
+### 0.4 Cost of route finding
+
+- Precomputed at load: the trails (one search over the tiles for the land of places, one bounded search per place), then `RoadDistances` (one Dijkstra per node, cut at 8 turns). Neither runs in a week.
+- Cached: per-route cost and danger (`M/system.rs:491`, refreshed as today), production lines (dropped when the table's generation changes). Nothing new is cached.
+- Per query: a point query stays a binary search in one row; the next hop scans the ways out of one node. Both grow only with the length of a row and the ways out, and a trail adds at most `trail.max_per_place` ways out of a place.
+- The merchant search costs (ways out)^`merchants.judge_hops`. Measured counts are in Task 3; the timed run waits for the M3 join by the plan.
+- `ways_toward` (`M/statics.rs:106`) scans every route for each node reached, for each continent, at every build and load. It grows with the number of trails. A scan over the routes into a node would remove that; left as it is, listed as a finding.
+
+### 0.5 Open questions for the lead
+
+None blocks the build. Each has a call that is used until the lead says otherwise.
+
+1. `web/src/sim/schema.ts`: plan Task 6 changes it, the order of this build says `web/` is not touched. Used: not touched, listed under "For the client". The new view fields are additions, so the present client parser must be checked against them at the join.
+2. Scenarios use `data/free`, so scenario worlds get trails too (the design says "existing scenarios are not touched", which is true of their files only). Used: they get them.
+3. Aggregate and flow trade checks no trade licence between nations at all today, by road or by trail. Not changed here; it means the freedom of a trail matters only for detailed groups and the player.
+4. `share_capacity` in `M/flow_job.rs` divides the capacity of a node over its open ways out. More ways out give less to each. That is the present rule; it can lower flow on the old roads where trails do not pay. Not changed.
+

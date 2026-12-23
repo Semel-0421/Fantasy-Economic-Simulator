@@ -5,7 +5,7 @@ use crate::agents::credit::{BondOffers, CreditStats};
 use crate::agents::player::PlayerState;
 use crate::commands::player_command::PlayerCommand;
 use crate::commands::trade::{ConsignmentChanged, GoodsTraded};
-use crate::commands::{Command, CommandResult};
+use crate::commands::Command;
 use crate::context::SimContext;
 use crate::economy::markets::LotBook;
 use crate::economy::{HouseholdCash, MarketStore};
@@ -54,13 +54,11 @@ pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
 /// Validates then applies, as the Commands phase does; returns the rejection reason.
 fn run(ctx: &mut SimContext, cmd: &dyn Command) -> Option<String> {
     cmd.prepare(ctx);
-    match cmd.validate(ctx) {
-        CommandResult::Error(reason) => Some(reason),
-        CommandResult::Ok => {
-            cmd.apply(ctx);
-            None
-        }
+    let refusal = cmd.validate(ctx).reject();
+    if refusal.is_none() {
+        cmd.apply(ctx);
     }
+    refusal.map(|r| r.text)
 }
 
 /// Only the large components' columns written by commands and their helpers (market flows,

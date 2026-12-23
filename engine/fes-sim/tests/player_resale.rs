@@ -272,10 +272,10 @@ fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
     currency.exchange_rate[foreign as usize] = Fx::from_ratio(11, 10);
     let before = ctx.world.get::<PlayerState>().coins.clone();
     let consignment = fes_sim::commands::trade::ConsignGoods { good, quantity: 5 };
-    assert!(matches!(
-        consignment.validate(ctx),
-        CommandResult::Error(reason) if reason.contains("guaranteed first-sale price")
-    ));
+    assert!(consignment
+        .validate(ctx)
+        .reject()
+        .is_some_and(|r| r.text.contains("guaranteed first-sale price")));
     let sale = SellGoods { good, quantity: 5 };
     assert_eq!(sale.validate(ctx), CommandResult::Ok);
     let sale_index = ctx.world.journal.goods().len();

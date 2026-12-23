@@ -160,6 +160,14 @@ impl SellGoods {
         offered - room
     }
 
+    /// C6: a market and a dealer offer exist, but funded retail demand left after competing
+    /// stock is zero.
+    pub(super) fn no_demand(&self, ctx: &SimContext, cell: usize) -> bool {
+        ctx.world.get::<MarketStore>().consign_room(cell) > 0
+            && self.market_offer(ctx, cell) > 0
+            && super::resale_room(ctx, player(ctx).node, cell) == 0
+    }
+
     pub(super) fn bids(&self, ctx: &SimContext, cell: usize) -> Vec<Bid> {
         let held = ctx
             .world

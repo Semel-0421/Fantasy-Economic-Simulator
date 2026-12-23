@@ -28,9 +28,7 @@ use fes_sim::commands::trade::BuyGoods;
 use fes_sim::commands::travel::cargo_may_leave;
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::{
-    views, Command, CommandApplied, CommandRejected, CommandResult, PlayerCommand, Simulation,
-};
+use fes_sim::{views, Command, CommandApplied, CommandRejected, PlayerCommand, Simulation};
 use std::sync::Arc;
 
 const PLENTY: i64 = 1_000_000_000;
@@ -55,10 +53,7 @@ fn a_cargo_good_outside_the_catalog_cannot_load() {
 }
 
 fn error(cmd: &dyn Command, sim: &Simulation) -> Option<String> {
-    match cmd.validate(sim.context()) {
-        CommandResult::Ok => None,
-        CommandResult::Error(e) => Some(e),
-    }
+    cmd.validate(sim.context()).reject().map(|r| r.text)
 }
 
 fn ok(cmd: &dyn Command, sim: &Simulation) -> bool {

@@ -32,10 +32,7 @@ use fes_sim::{views, Command, CommandResult, Simulation};
 const PLENTY: i64 = 1_000_000_000;
 
 fn error(cmd: &dyn Command, sim: &Simulation) -> Option<String> {
-    match cmd.validate(sim.context()) {
-        CommandResult::Ok => None,
-        CommandResult::Error(e) => Some(e),
-    }
+    cmd.validate(sim.context()).reject().map(|r| r.text)
 }
 
 fn run(sim: &mut Simulation, cmd: &dyn Command) {

@@ -1,5 +1,8 @@
-use super::{fail, load_capacity, local_continent, player, player_may_sell, trade_check};
+use super::{
+    load_capacity, local_continent, player, player_may_sell, refuse, trade_check, Refusal,
+};
 use crate::agents::cargo::{CargoLot, CargoTable, PLAYER_CART};
+use crate::commands::RejectCode;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::MarketStore;
@@ -33,12 +36,18 @@ fn owner(ctx: &SimContext) -> Account {
 }
 
 impl ConsignGoods {
-    fn fill(&self, ctx: &SimContext, cell: usize) -> Result<i32, &'static str> {
+    fn fill(&self, ctx: &SimContext, cell: usize) -> Result<i32, Refusal> {
         if crate::scenario::rules::opening_bid(ctx, self.good).is_some() {
-            return Err("Use Sell to claim the guaranteed first-sale price for this cargo.");
+            return Err((
+                RejectCode::Other,
+                "Use Sell to claim the guaranteed first-sale price for this cargo.",
+            ));
         }
         if !player_may_sell(ctx, self.good, player(ctx).node) {
-            return Err("Selling this good here needs this nation's license.");
+            return Err((
+                RejectCode::NoLicence,
+                "Selling this good here needs this nation's license.",
+            ));
         }
         let held = ctx
             .world
@@ -47,7 +56,12 @@ impl ConsignGoods {
         let room = ctx.world.get::<MarketStore>().consign_room(cell);
         let units = self.quantity.min(held).min(room);
         if units <= 0 {
-            return Err("No cargo or room for this consignment.");
+            let code = if held <= 0 {
+                RejectCode::NoStock
+            } else {
+                RejectCode::Other
+            };
+            return Err((code, "No cargo or room for this consignment."));
         }
         Ok(units)
     }
@@ -57,7 +71,7 @@ impl Command for ConsignGoods {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         match trade_check(ctx, self.good, self.quantity).and_then(|cell| self.fill(ctx, cell)) {
             Ok(_) => CommandResult::Ok,
-            Err(reason) => fail(reason),
+            Err(reason) => refuse(reason),
         }
     }
 
@@ -95,7 +109,7 @@ impl Command for ConsignGoods {
 }
 
 impl WithdrawConsignment {
-    fn fill(&self, ctx: &SimContext, cell: usize) -> Result<i32, &'static str> {
+    fn fill(&self, ctx: &SimContext, cell: usize) -> Result<i32, Refusal> {
         let markets = ctx.world.get::<MarketStore>();
         let seller = owner(ctx);
         let cargo = ctx.world.get::<CargoTable>();
@@ -113,7 +127,12 @@ impl WithdrawConsignment {
             .min(room)
             .min(cargo.quantity_room(PLAYER_CART, self.good));
         if units <= 0 {
-            return Err("No withdrawable goods or cart space.");
+            let code = if available <= 0 {
+                RejectCode::NoStock
+            } else {
+                RejectCode::CartFull
+            };
+            return Err((code, "No withdrawable goods or cart space."));
         }
         Ok(units)
     }
@@ -123,7 +142,7 @@ impl Command for WithdrawConsignment {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         match trade_check(ctx, self.good, self.quantity).and_then(|cell| self.fill(ctx, cell)) {
             Ok(_) => CommandResult::Ok,
-            Err(reason) => fail(reason),
+            Err(reason) => refuse(reason),
         }
     }
 

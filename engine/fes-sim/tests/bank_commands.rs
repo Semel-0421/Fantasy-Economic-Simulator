@@ -427,10 +427,10 @@ fn preview_answers_like_the_commands_phase_without_applying() {
         CommandResult::Ok,
         sim.preview(&BankTransfer { amount: 1_000 })
     );
-    assert!(matches!(
-        sim.preview(&BankTransfer { amount: 2_000 }),
-        CommandResult::Error(_)
-    ));
+    assert!(sim
+        .preview(&BankTransfer { amount: 2_000 })
+        .reject()
+        .is_some());
     assert!(matches!(
         sim.preview(&SellBond {
             issuer: 0,

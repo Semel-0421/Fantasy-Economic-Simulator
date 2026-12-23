@@ -1,4 +1,5 @@
 //! The player's banking (C# `BankCommands.cs`).
+use super::support::fail_code;
 use super::support::{
     branch, fail, is_at, local_coins, local_continent, nodes, player, refs, run_cap, short_margin,
 };
@@ -8,6 +9,7 @@ use crate::agents::banks::change_deposit;
 use crate::agents::banks::{AuctionTable, BankState, LoanTable};
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
+use crate::commands::RejectCode;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -73,7 +75,7 @@ impl Command for BankTransfer {
             return if local_coins(ctx) >= self.amount {
                 CommandResult::Ok
             } else {
-                fail("Not enough cash.")
+                fail_code(RejectCode::NoFunds, &[], "Not enough cash.")
             };
         }
         if bank.player_deposit[nation] < -self.amount {
@@ -177,7 +179,7 @@ impl Command for Exchange {
             return fail("This bank changes only its own continent's coin.");
         }
         if p.coins[from as usize] < self.amount {
-            return fail("Not enough coins.");
+            return fail_code(RejectCode::NoFunds, &[], "Not enough coins.");
         }
         let (received, _) = self.quote(ctx);
         if received <= 0 {
@@ -315,7 +317,7 @@ impl Command for RepayLoan {
         if local_coins(ctx) >= self.amount {
             CommandResult::Ok
         } else {
-            fail("Not enough cash.")
+            fail_code(RejectCode::NoFunds, &[], "Not enough cash.")
         }
     }
 

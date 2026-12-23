@@ -1,5 +1,6 @@
 //! Guilds, land and roads (C# `Guilds.cs`, `Land.cs` and `Roads.cs` commands).
 use super::facility::coins_at;
+use super::support::fail_code;
 use super::support::{
     fail, known_good, load_capacity, local_coins, local_continent, nodes, player,
 };
@@ -8,6 +9,7 @@ use crate::agents::asset_prices::land_price;
 use crate::agents::cargo::{guild_hall_holder, CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, GuildMembershipTable, KIND_GUILD};
 use crate::agents::land::LandState;
+use crate::commands::RejectCode;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
@@ -78,7 +80,7 @@ impl Command for JoinGuild {
         if local_coins(ctx) >= ctx.services.database.config.guild_fee {
             CommandResult::Ok
         } else {
-            fail("Not enough cash.")
+            fail_code(RejectCode::NoFunds, &[], "Not enough cash.")
         }
     }
 
@@ -208,7 +210,7 @@ impl Command for BuyPlot {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         let p = player(ctx);
         if p.is_travelling() {
-            return fail("The player is travelling.");
+            return fail_code(RejectCode::Travelling, &[], "The player is travelling.");
         }
         if ctx.world.get::<LandState>().free(p.node as usize) <= 0 {
             return fail("No land is for sale here.");
@@ -216,7 +218,7 @@ impl Command for BuyPlot {
         if coins_at(ctx, p.node) >= plot_price(ctx, p.node) {
             CommandResult::Ok
         } else {
-            fail("Not enough cash.")
+            fail_code(RejectCode::NoFunds, &[], "Not enough cash.")
         }
     }
 
@@ -243,7 +245,7 @@ impl Command for SellPlot {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         let p = player(ctx);
         if p.is_travelling() {
-            return fail("The player is travelling.");
+            return fail_code(RejectCode::Travelling, &[], "The player is travelling.");
         }
         if ctx.world.get::<LandState>().player_plots[p.node as usize] <= 0 {
             return fail("The player holds no land here.");
@@ -313,7 +315,7 @@ impl Command for BuildRoad {
         if local_coins(ctx) >= Self::cost(ctx, r) {
             CommandResult::Ok
         } else {
-            fail("Not enough cash.")
+            fail_code(RejectCode::NoFunds, &[], "Not enough cash.")
         }
     }
 

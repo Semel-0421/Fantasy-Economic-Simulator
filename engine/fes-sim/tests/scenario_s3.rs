@@ -21,10 +21,7 @@ fn hop(sim: &mut Simulation, to: &str, protected: bool, ev: &mut Vec<E>) {
 }
 
 fn refused(r: CommandResult) -> String {
-    match r {
-        CommandResult::Error(e) => e,
-        CommandResult::Ok => "accepted".into(),
-    }
+    r.reject().map_or_else(|| "accepted".into(), |r| r.text)
 }
 
 #[test]

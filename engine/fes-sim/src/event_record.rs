@@ -1,6 +1,6 @@
 //! Every event the systems and commands publish, as one plain-data enum for front ends.
 use crate::commands::player_command::PlayerCommand;
-use crate::commands::{CommandApplied, CommandRejected};
+use crate::commands::{CommandApplied, CommandRejected, RejectCode};
 use crate::events::SimEvent;
 
 macro_rules! event_records {
@@ -17,6 +17,11 @@ macro_rules! event_records {
             },
             CommandRejected {
                 command: Option<PlayerCommand>,
+                /// Older records lack the code: `Other`.
+                #[cfg_attr(feature = "serde", serde(default = "other_code"))]
+                code: RejectCode,
+                #[cfg_attr(feature = "serde", serde(default))]
+                args: Vec<(String, i64)>,
                 reason: String,
                 turn: i32,
             },
@@ -57,6 +62,8 @@ macro_rules! event_records {
                 if let Some(x) = any.downcast_ref::<CommandRejected>() {
                     return Self::CommandRejected {
                         command: PlayerCommand::from_command(x.command.as_ref()),
+                        code: x.code,
+                        args: x.args.clone(),
                         reason: x.reason.clone(),
                         turn: x.turn,
                     };
@@ -80,6 +87,11 @@ macro_rules! event_records {
             }
         }
     };
+}
+
+#[cfg(feature = "serde")]
+fn other_code() -> RejectCode {
+    RejectCode::Other
 }
 
 event_records! {

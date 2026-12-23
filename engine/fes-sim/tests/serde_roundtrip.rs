@@ -36,6 +36,8 @@ fn event_records_round_trip() {
     }));
     round_trip(&SimEventRecord::CommandRejected {
         command: Some(PlayerCommand::BuyShip),
+        code: fes_sim::commands::RejectCode::NoFunds,
+        args: vec![("room".to_string(), 0)],
         reason: "no money".to_string(),
         turn: 2,
     });

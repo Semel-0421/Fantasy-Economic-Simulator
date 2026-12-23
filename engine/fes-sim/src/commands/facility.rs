@@ -1,5 +1,6 @@
 //! The player's facilities (C# `FacilityCommands.cs`, `ExpandFacilityCommand`,
 //! `RepurposeFacilityCommand`).
+use super::support::fail_code;
 use super::support::{fail, is_at, local_coins, local_continent, nodes, player, refs, site_check};
 use crate::agents::asset_prices::asking_price;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
@@ -13,6 +14,7 @@ use crate::agents::investment::{
 };
 use crate::agents::loans::NpcLoanTable;
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
+use crate::commands::RejectCode;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::stats::{set_facility_group, transfer, Account, TransferKind};
@@ -74,7 +76,7 @@ impl Command for MoveFacilityCash {
             return fail(e);
         }
         if self.amount > 0 && local_coins(ctx) < self.amount {
-            return fail("Not enough cash.");
+            return fail_code(RejectCode::NoFunds, &[], "Not enough cash.");
         }
         if self.amount < 0 && self.withdrawable(ctx) < -self.amount {
             return fail("The facility does not hold that much, less this year's tax.");
@@ -198,7 +200,11 @@ impl Command for BuyFacility {
         }
         let node = facilities.node[f];
         if !is_at(ctx, node) {
-            return fail("The player is not at the facility.");
+            return fail_code(
+                RejectCode::RemoteNode,
+                &[],
+                "The player is not at the facility.",
+            );
         }
         let db = &ctx.services.database;
         if db.facilities[facilities.def_index[f] as usize].state_owned {
@@ -208,7 +214,7 @@ impl Command for BuyFacility {
             return fail("The seller asks more.");
         }
         if coins_at(ctx, node) < self.price {
-            return fail("Not enough cash.");
+            return fail_code(RejectCode::NoFunds, &[], "Not enough cash.");
         }
         CommandResult::Ok
     }
@@ -295,7 +301,7 @@ impl Command for FoundCompany {
         if coins_at(ctx, self.headquarters) >= self.cost {
             CommandResult::Ok
         } else {
-            fail("Not enough cash.")
+            fail_code(RejectCode::NoFunds, &[], "Not enough cash.")
         }
     }
 
@@ -356,7 +362,7 @@ impl Command for ExpandFacility {
         if coins_at(ctx, facilities.node[f]) >= expansion_cost(def, facilities.level[f], config) {
             CommandResult::Ok
         } else {
-            fail("Not enough cash.")
+            fail_code(RejectCode::NoFunds, &[], "Not enough cash.")
         }
     }
 
@@ -426,7 +432,7 @@ impl Command for RepurposeFacility {
         if coins_at(ctx, facilities.node[f]) >= repurpose_cost(def, &db.config) {
             CommandResult::Ok
         } else {
-            fail("Not enough cash.")
+            fail_code(RejectCode::NoFunds, &[], "Not enough cash.")
         }
     }
 

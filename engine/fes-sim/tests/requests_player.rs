@@ -302,10 +302,7 @@ fn take_rejections() {
     let mut s = scene(0, false);
     let check = |s: &Scene, quantity: i64, request: i32| {
         let cmd = PlayerCommand::TakeRequest { request, quantity }.into_command();
-        match cmd.validate(s.sim.context()) {
-            CommandResult::Ok => None,
-            CommandResult::Error(e) => Some(e),
-        }
+        cmd.validate(s.sim.context()).reject().map(|r| r.text)
     };
     assert_eq!(check(&s, UNITS, id(&s)), None);
     assert!(check(&s, UNITS + 1, id(&s)).is_some(), "more than is open");

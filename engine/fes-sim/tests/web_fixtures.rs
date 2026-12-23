@@ -544,6 +544,8 @@ fn events_d() -> Vec<E> {
         },
         E::CommandRejected {
             command: cmd,
+            code: fes_sim::commands::RejectCode::Other,
+            args: vec![],
             reason: "no money".to_string(),
             turn: 3,
         },

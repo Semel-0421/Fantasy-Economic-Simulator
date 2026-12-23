@@ -8,7 +8,8 @@ use crate::agents::finance::FinanceState;
 use crate::agents::player::PlayerState;
 use crate::agents::policy::PolicyState;
 use crate::agents::ship::PlayerShip;
-use crate::commands::CommandResult;
+use crate::commands::reject::Refusal;
+use crate::commands::{CommandResult, RejectCode, RejectReason};
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodePorts, NodeTable, WorldState};
 use fes_core::WorldLevel;
@@ -16,6 +17,16 @@ use fes_core::WorldLevel;
 /// `CommandResult.Fail`.
 pub fn fail(message: impl Into<String>) -> CommandResult {
     CommandResult::Error(message.into())
+}
+
+/// A typed refusal; `args` hold the player's own figures only.
+pub fn fail_code(code: RejectCode, args: &[(&'static str, i64)], text: &str) -> CommandResult {
+    CommandResult::Rejected(RejectReason::new(code, args, text))
+}
+
+/// A check's typed refusal as a result.
+pub fn refuse((code, text): Refusal) -> CommandResult {
+    fail_code(code, &[], text)
 }
 
 /// Turns a check's error into a result.

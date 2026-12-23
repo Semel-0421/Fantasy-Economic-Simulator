@@ -225,12 +225,12 @@ impl Journal {
                 *total = total.saturating_add(entry.amount);
             }
         }
-        if !shortfalls.is_empty() {
-            for receipt in &self.records {
-                if receipt.turn == turn && receipt.kind == TransferKind::Loan && receipt.amount > 0
-                {
-                    shortfalls.remove(&receipt.payee);
-                }
+        if shortfalls.is_empty() {
+            return shortfalls;
+        }
+        for receipt in &self.records {
+            if receipt.turn == turn && receipt.kind == TransferKind::Loan && receipt.amount > 0 {
+                shortfalls.remove(&receipt.payee);
             }
         }
         shortfalls

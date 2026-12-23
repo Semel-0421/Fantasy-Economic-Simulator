@@ -346,20 +346,7 @@ impl DetailedJob<'_> {
     pub(super) fn buy_load(&mut self, a: usize, node: i32, cell: i32, quantity: i64) -> bool {
         let c = u(cell);
         let price = i64::from(self.p.price[c]);
-        let quantity = quantity.min(self.available_to(a, cell));
-        let quantity = self.within_the_bank_there(a, node, cell, quantity);
-        let cash = self.s.cash[a].max(0);
-        let mut low = 0;
-        let mut high = quantity;
-        while low < high {
-            let middle = low + (high - low + 1) / 2;
-            if self.spend(a, node, middle * price) <= cash {
-                low = middle;
-            } else {
-                high = middle - 1;
-            }
-        }
-        let quantity = low;
+        let quantity = self.affordable_load(a, node, cell, price, quantity);
         let cost = quantity * price;
         let own = self.spend(a, node, cost);
         if quantity == 0 || own <= 0 {
@@ -407,23 +394,7 @@ impl DetailedJob<'_> {
                 value,
                 turn: self.r.turn,
             };
-            self.s
-                .journal
-                .record_consignment_sale(node, goods, value, 0);
-            if let Some(group) = self
-                .group_of(seller)
-                .filter(|&group| Some(group) != self.group_of(merchant))
-            {
-                self.s
-                    .journal
-                    .note_external_inventory(group, here, fill.basis);
-            }
-            self.s.journal.record_goods_in_currency(goods, here);
-            if matches!(seller, Account::Player(_)) && value > 0 {
-                self.s
-                    .journal
-                    .note_player_sale_costs([(units, fill.sale_cost())]);
-            }
+            self.record_load_sale(node, here, goods, fill);
             let share = |amount| {
                 (i128::from(amount) * i128::from(units) / i128::from(remaining_units)) as i64
             };
@@ -452,6 +423,53 @@ impl DetailedJob<'_> {
         self.s.load_cost[a] += own;
         self.x.trip_stats[9] += own;
         true
+    }
+
+    fn affordable_load(&self, a: usize, node: i32, cell: i32, price: i64, quantity: i64) -> i64 {
+        let quantity = quantity.min(self.available_to(a, cell));
+        let quantity = self.within_the_bank_there(a, node, cell, quantity);
+        let cash = self.s.cash[a].max(0);
+        let mut low = 0;
+        let mut high = quantity;
+        while low < high {
+            let middle = low + (high - low + 1) / 2;
+            if self.spend(a, node, middle * price) <= cash {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        low
+    }
+
+    fn record_load_sale(
+        &mut self,
+        node: i32,
+        here: i32,
+        goods: crate::stats::GoodsRecord,
+        fill: LotFill,
+    ) {
+        let seller = goods.seller;
+        let merchant = goods.buyer;
+        let value = goods.value;
+        let units = goods.qty;
+        self.s
+            .journal
+            .record_consignment_sale(node, goods, value, 0);
+        if let Some(group) = self
+            .group_of(seller)
+            .filter(|&group| Some(group) != self.group_of(merchant))
+        {
+            self.s
+                .journal
+                .note_external_inventory(group, here, fill.basis);
+        }
+        self.s.journal.record_goods_in_currency(goods, here);
+        if matches!(seller, Account::Player(_)) && value > 0 {
+            self.s
+                .journal
+                .note_player_sale_costs([(units, fill.sale_cost())]);
+        }
     }
 
     fn purchase_basis(

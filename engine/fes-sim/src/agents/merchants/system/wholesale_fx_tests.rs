@@ -262,6 +262,11 @@ fn resale_reconciles(internal: bool) {
             group: Some((company, 54))
         }
     );
+    assert_resale_costs(ctx, internal, dealer, company);
+}
+
+fn assert_resale_costs(ctx: &SimContext, internal: bool, dealer: i32, company: i32) {
+    use crate::economy::markets::InventoryBasis;
     let costs = ctx.world.journal.external_inventory_costs();
     if internal {
         assert!(costs.is_empty());

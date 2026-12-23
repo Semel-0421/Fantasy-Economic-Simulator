@@ -106,10 +106,37 @@ fn partial_carrying_loss_quarter_retains_rows_without_complete_coverage() {
     assert!(evidence.carrying.quarters[&(closing_turn + WEEKS_PER_QUARTER)].complete());
 }
 
+fn stock_trader_lots(
+    m: &mut MarketStore,
+    cell: usize,
+    good: i32,
+    trader: crate::stats::Account,
+    group: i32,
+) {
+    use crate::economy::markets::InventoryBasis;
+    use crate::stats::Account;
+
+    for lot in m.quote_owned(cell, Account::Genesis, i32::MAX) {
+        m.withdraw_owned(cell, lot.owner, lot.units);
+    }
+    assert!(m.consign_owned(cell, trader, 4_000));
+    assert!(m.consign_owned_with_basis(
+        cell,
+        trader,
+        6_000,
+        InventoryBasis {
+            book: 87,
+            group: Some((group, 51))
+        },
+    ));
+    m.weekly_demand[cell] = 1000;
+    m.demand[cell] = 0;
+    m.good_base_demand[good as usize] = 0;
+}
+
 #[test]
 fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
     use crate::agents::{GroupTable, HomeSurplusSystem};
-    use crate::economy::markets::InventoryBasis;
     use crate::economy::{HouseholdCash, PricingSystem};
     use crate::stats::Account;
     use crate::{Simulation, System};
@@ -134,32 +161,19 @@ fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
         })
         .unwrap();
     let good = m.cell_good[cell];
-    let cash = ctx.world.get_mut::<HouseholdCash>();
-    cash.before_harvest.resize(cash.home_grown.len(), 0);
-    cash.before_harvest[cell] = 20;
-    cash.home_grown[cell] = 1200;
+    seed_home_surplus(ctx.world.get_mut::<HouseholdCash>(), cell);
     let group = ctx
         .world
         .get_mut::<GroupTable>()
         .add_wholesaler(node as i32);
     let trader = Account::Group(group);
-    let m = ctx.world.get_mut::<MarketStore>();
-    for lot in m.quote_owned(cell, Account::Genesis, i32::MAX) {
-        m.withdraw_owned(cell, lot.owner, lot.units);
-    }
-    assert!(m.consign_owned(cell, trader, 4_000));
-    assert!(m.consign_owned_with_basis(
+    stock_trader_lots(
+        ctx.world.get_mut::<MarketStore>(),
         cell,
+        good,
         trader,
-        6_000,
-        InventoryBasis {
-            book: 87,
-            group: Some((group, 51))
-        },
-    ));
-    m.weekly_demand[cell] = 1000;
-    m.demand[cell] = 0;
-    m.good_base_demand[good as usize] = 0;
+        group,
+    );
     HomeSurplusSystem.execute(ctx).unwrap();
     let key = |class| (node as i32, good, class as u8);
     assert_eq!(
@@ -203,4 +217,10 @@ fn pricing_and_home_surplus_preserve_provenance_across_the_statistics_save() {
     let map = (*ctx.services.map).clone();
     let restored = Simulation::load(db, map, &sim.save()).unwrap();
     assert_eq!(restored.world().loss_evidence, sim.world().loss_evidence);
+}
+
+fn seed_home_surplus(cash: &mut crate::economy::HouseholdCash, cell: usize) {
+    cash.before_harvest.resize(cash.home_grown.len(), 0);
+    cash.before_harvest[cell] = 20;
+    cash.home_grown[cell] = 1200;
 }

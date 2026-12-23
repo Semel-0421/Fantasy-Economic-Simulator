@@ -288,26 +288,7 @@ impl DetailedJob<'_> {
         *self.x.resale_room.get_mut(&c).unwrap() -= units as i32;
         let merchant = Self::merchant(a);
         if abroad {
-            let here = self.p.continent[u(node)];
-            let first = self.s.journal.records().len();
-            let paid = self.pay(
-                buyer,
-                Account::InternationalReserve(here),
-                units * price,
-                TransferKind::Purchase,
-            );
-            assert_eq!(paid, units * price);
-            let net = self.pay(
-                Account::InternationalReserve(home),
-                merchant,
-                proceeds,
-                TransferKind::Purchase,
-            );
-            assert_eq!(net, proceeds);
-            let gross = self.coins_in(units * price, here, home);
-            self.s
-                .journal
-                .link_resale(here, home, first, gross - proceeds);
+            self.pay_foreign_resale(node, home, buyer, merchant, units * price, proceeds);
         } else {
             proceeds = self.pay(buyer, merchant, units * price, TransferKind::Purchase);
         }
@@ -318,20 +299,7 @@ impl DetailedJob<'_> {
         for lot in self.take_cargo_at(u(row), units as i32) {
             let units = i64::from(lot.units);
             let book = units * price;
-            let basis = if internal {
-                lot.basis.map(|prior| {
-                    let cost = prior
-                        .group
-                        .filter(|&(group, _)| group == dealer)
-                        .map_or(prior.book, |(_, cost)| cost);
-                    InventoryBasis {
-                        book,
-                        group: Some((dealer, self.coins_in(cost, home, here))),
-                    }
-                })
-            } else {
-                Some(InventoryBasis { book, group: None })
-            };
+            let basis = self.resale_basis(lot.basis, book, internal, dealer, home, here);
             assert!(match basis {
                 Some(basis) =>
                     self.s
@@ -363,11 +331,67 @@ impl DetailedJob<'_> {
         self.book_sale(a, units, proceeds, carried);
     }
 
+    fn pay_foreign_resale(
+        &mut self,
+        node: i32,
+        home: i32,
+        buyer: Account,
+        merchant: Account,
+        gross_price: i64,
+        proceeds: i64,
+    ) {
+        let here = self.p.continent[u(node)];
+        let first = self.s.journal.records().len();
+        let paid = self.pay(
+            buyer,
+            Account::InternationalReserve(here),
+            gross_price,
+            TransferKind::Purchase,
+        );
+        assert_eq!(paid, gross_price);
+        let net = self.pay(
+            Account::InternationalReserve(home),
+            merchant,
+            proceeds,
+            TransferKind::Purchase,
+        );
+        assert_eq!(net, proceeds);
+        let gross = self.coins_in(gross_price, here, home);
+        self.s
+            .journal
+            .link_resale(here, home, first, gross - proceeds);
+    }
+
     /// A sale to traders outside the group's home nation is their import.
     fn count_import(&mut self, a: usize, node: i32, paid: i64) {
         let payer = self.p.node_float[u(node)];
         if payer != self.p.node_float[u(self.g.home[a])] {
             self.s.imports[u(payer)] += paid;
+        }
+    }
+
+    fn resale_basis(
+        &self,
+        basis: Option<InventoryBasis>,
+        book: i64,
+        internal: bool,
+        dealer: i32,
+        home: i32,
+        here: i32,
+    ) -> Option<InventoryBasis> {
+        if internal {
+            basis.map(|prior| {
+                let cost = prior
+                    .group
+                    .filter(|&(group, _)| group == dealer)
+                    .map_or(prior.book, |(_, cost)| cost);
+                InventoryBasis {
+                    book,
+                    group: Some((dealer, self.coins_in(cost, home, here))),
+                }
+            })
+        } else {
+            Some(InventoryBasis { book, group: None })
         }
     }
 }

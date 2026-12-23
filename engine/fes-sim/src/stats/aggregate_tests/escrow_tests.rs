@@ -18,6 +18,43 @@ fn facility_request_escrow_folds_at_transaction_ownership() {
     world.get_mut::<SimClock>().turn = closing_turn;
     let node = world.get::<FacilityTable>().node[0];
     let continent = ctx.services.get::<NodeTable>().continent[node as usize];
+    settle_escrow_requests(ctx, node, closing_turn);
+    let world = &ctx.world;
+
+    let raw = world.journal.records().to_vec();
+    let stats = current_quarter(world, ctx.services.get::<NodeTable>());
+    let old = &stats.by_group[0].by_node[&node];
+    assert_eq!(
+        old.cash_paid,
+        BTreeMap::from([(Purchase, 17), (Fee, 6), (Wage, 3), (Tax, 2), (Deposit, 2)])
+    );
+    assert_eq!(
+        old.cash_received,
+        BTreeMap::from([(Purchase, 9), (Withdraw, 2)])
+    );
+    let new = &stats.by_group[1].by_node[&node];
+    assert!(new.cash_paid.is_empty());
+    assert_eq!(new.cash_received, BTreeMap::from([(Purchase, 17)]));
+    assert_eq!(stats.by_group[2].by_node[&node].cash_received[&Fee], 6);
+    assert_eq!(world.get::<FacilityTable>().cash[0], 90);
+    assert_eq!(world.get::<AgentTable>().cash[0], 2);
+    let sector_cash = &stats.by_scope[&Scope::Continent(continent)].cash;
+    assert_eq!(sector_cash[&(Sector::S11, Sector::S11, Deposit)], 152);
+    assert_eq!(sector_cash[&(Sector::S11, Sector::S11, Withdraw)], 42);
+
+    crate::pipeline::finish_turn(ctx).unwrap();
+    let world = sim.world();
+    let period = world
+        .journal_archive
+        .read_period(closing_turn)
+        .unwrap()
+        .unwrap();
+    assert_eq!(period.journal.records(), raw);
+    assert_eq!(world.stats_history.quarters.back(), Some(&stats));
+}
+
+fn settle_escrow_requests(ctx: &mut crate::SimContext, node: i32, closing_turn: i32) {
+    let world = &mut ctx.world;
     let facility = Account::Facility(0);
     let old_group = Account::Group(0);
     let new_group = Account::Group(1);
@@ -94,35 +131,4 @@ fn facility_request_escrow_folds_at_transaction_ownership() {
         &mut bond,
     );
     settle::pay_detached(world, pending, merchant, bond, Withdraw);
-
-    let raw = world.journal.records().to_vec();
-    let stats = current_quarter(world, ctx.services.get::<NodeTable>());
-    let old = &stats.by_group[0].by_node[&node];
-    assert_eq!(
-        old.cash_paid,
-        BTreeMap::from([(Purchase, 17), (Fee, 6), (Wage, 3), (Tax, 2), (Deposit, 2)])
-    );
-    assert_eq!(
-        old.cash_received,
-        BTreeMap::from([(Purchase, 9), (Withdraw, 2)])
-    );
-    let new = &stats.by_group[1].by_node[&node];
-    assert!(new.cash_paid.is_empty());
-    assert_eq!(new.cash_received, BTreeMap::from([(Purchase, 17)]));
-    assert_eq!(stats.by_group[2].by_node[&node].cash_received[&Fee], 6);
-    assert_eq!(world.get::<FacilityTable>().cash[0], 90);
-    assert_eq!(world.get::<AgentTable>().cash[0], 2);
-    let sector_cash = &stats.by_scope[&Scope::Continent(continent)].cash;
-    assert_eq!(sector_cash[&(Sector::S11, Sector::S11, Deposit)], 152);
-    assert_eq!(sector_cash[&(Sector::S11, Sector::S11, Withdraw)], 42);
-
-    crate::pipeline::finish_turn(ctx).unwrap();
-    let world = sim.world();
-    let period = world
-        .journal_archive
-        .read_period(closing_turn)
-        .unwrap()
-        .unwrap();
-    assert_eq!(period.journal.records(), raw);
-    assert_eq!(world.stats_history.quarters.back(), Some(&stats));
 }

@@ -380,6 +380,10 @@ impl Voyages<'_> {
         if home != far_continent {
             self.world.journal.link_foreign(home, far_continent, first);
         }
+        self.start_voyage(v, stake, good, market, units);
+    }
+
+    fn start_voyage(&mut self, v: usize, stake: i64, good: i32, market: i32, units: i32) {
         let mut rng = DetRandom::for_key(self.seed, self.turn, self.stream, v as i32, 0);
         let lost = rng.chance_permille(self.config.venture_loss_permille);
         let ventures = self.world.get_mut::<VentureTable>();

@@ -228,6 +228,29 @@ impl FlowJob<'_> {
         ledger
             .journal
             .link_quoted_purchase(route.there, route.here, first);
+        let tariff = self.pay_import_charges(
+            route,
+            &trade,
+            ledger,
+            buyer,
+            carrier_account,
+            destination_reserve,
+        );
+        let extra = freight_cost + trade.exchange_fee + tariff;
+        self.consign_import(route, &trade, &mut ledger.owners, fills, buyer, extra);
+    }
+
+    fn pay_import_charges(
+        &mut self,
+        route: &ImportRoute,
+        trade: &ImportSettlement,
+        ledger: &mut Settlement,
+        buyer: Account,
+        carrier_account: Account,
+        destination_reserve: Account,
+    ) -> i64 {
+        let owners = &mut ledger.owners;
+        let turn = ledger.turn;
         assert_eq!(
             ledger.journal.transfer_buffered(
                 import_payment(
@@ -259,7 +282,20 @@ impl FlowJob<'_> {
             turn,
             ledger.journal,
         );
-        let extra = freight_cost + trade.exchange_fee + tariff;
+        tariff
+    }
+
+    fn consign_import(
+        &mut self,
+        route: &ImportRoute,
+        trade: &ImportSettlement,
+        owners: &mut super::OwnedFlow<'_>,
+        fills: Vec<super::LotFill>,
+        buyer: Account,
+        extra: i64,
+    ) {
+        let value =
+            |units| Fx::mul_int_raw(units * route.price, route.rate.raw()).min(trade.principal);
         let charges =
             |units| (i128::from(extra) * i128::from(units) / i128::from(trade.units)) as i64;
         let mut shipped = 0;

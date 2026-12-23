@@ -1,5 +1,5 @@
 // The simulation Worker: loads the wasm once and answers the bridge's requests, one at a time.
-import init, { WasmSim } from './pkg/fes_wasm.js';
+import init, { WasmSim, WasmSession } from './pkg/fes_wasm.js';
 import wasmUrl from './pkg/fes_wasm_bg.wasm?url';
 import { createHost, serve } from './host';
 import type { Request } from './protocol';
@@ -10,6 +10,6 @@ interface WorkerScope {
 }
 const scope = self as unknown as WorkerScope;
 
-const ready = init({ module_or_path: wasmUrl }).then(() => createHost(WasmSim));
+const ready = init({ module_or_path: wasmUrl }).then(() => createHost(WasmSession, WasmSim));
 const handle = serve(ready, (response, transfer) => scope.postMessage(response, transfer));
 scope.onmessage = (e) => handle(e.data);

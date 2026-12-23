@@ -469,29 +469,7 @@ impl Travel {
                 TransferKind::Seizure,
             )
         } else {
-            let mut write_offs = Vec::new();
-            let lost = take_cargo_with(
-                ctx.world.get_mut::<CargoTable>(),
-                PLAYER_CART,
-                cargo_share,
-                |good, lot| {
-                    write_offs.push((good, lot));
-                },
-            );
-            for (good, lot) in write_offs {
-                ctx.world.loss_evidence.carrying.record(
-                    CarryingLossKey {
-                        group: None,
-                        node,
-                        good,
-                        owner: Account::Player(q.fee_continent),
-                        currency: lot.basis_currency.unwrap_or(q.fee_continent),
-                        cause: CarryingLossCause::RoadTheft,
-                    },
-                    i64::from(lot.units),
-                    lot.basis,
-                );
-            }
+            let lost = take_road_losses(&mut ctx.world, node, q.fee_continent, cargo_share);
             let lost_quote = quote(
                 &ctx.world,
                 &ctx.services,
@@ -519,6 +497,38 @@ impl Travel {
             turn,
         });
     }
+}
+
+fn take_road_losses(
+    world: &mut crate::world::WorldState,
+    node: i32,
+    fee_continent: i32,
+    cargo_share: Fx,
+) -> Vec<(i32, i32)> {
+    let mut write_offs = Vec::new();
+    let lost = take_cargo_with(
+        world.get_mut::<CargoTable>(),
+        PLAYER_CART,
+        cargo_share,
+        |good, lot| {
+            write_offs.push((good, lot));
+        },
+    );
+    for (good, lot) in write_offs {
+        world.loss_evidence.carrying.record(
+            CarryingLossKey {
+                group: None,
+                node,
+                good,
+                owner: Account::Player(fee_continent),
+                currency: lot.basis_currency.unwrap_or(fee_continent),
+                cause: CarryingLossCause::RoadTheft,
+            },
+            i64::from(lot.units),
+            lot.basis,
+        );
+    }
+    lost
 }
 
 fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: i64) -> i64 {

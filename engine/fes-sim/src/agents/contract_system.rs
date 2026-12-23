@@ -251,24 +251,7 @@ fn deliver_row(
     }) as i32;
     if units > 0 {
         let good = m.cell_good[from];
-        let markets = world.get_mut::<MarketStore>();
-        let mut lots = markets.withdraw_owned_with_basis(from, seller_account, units);
-        let own_used = lots.iter().map(|lot| lot.units).sum::<i32>();
-        let purchases = take_purchase(markets, from, seller_account, units - own_used);
-        for mut lot in purchases {
-            let purchase = GoodsRecord {
-                seller: lot.owner,
-                buyer: seller_account,
-                good,
-                qty: i64::from(lot.units),
-                value: i64::from(lot.units) * buy,
-                turn,
-            };
-            settle_market_purchase(world, from, purchase, lot);
-            lot.basis = acquisition_basis(world, purchase, lot.basis);
-            lot.basis_currency = None;
-            lots.push(lot);
-        }
+        let lots = delivery_lots(world, from, seller_account, units, good, buy, turn);
         let paid = transfer(
             world,
             buyer_account,
@@ -318,6 +301,36 @@ fn deliver_row(
         });
         return_advance(world, r, turn);
     }
+}
+
+fn delivery_lots(
+    world: &mut WorldState,
+    from: usize,
+    seller_account: Account,
+    units: i32,
+    good: i32,
+    buy: i64,
+    turn: i32,
+) -> Vec<crate::economy::markets::LotFill> {
+    let markets = world.get_mut::<MarketStore>();
+    let mut lots = markets.withdraw_owned_with_basis(from, seller_account, units);
+    let own_used = lots.iter().map(|lot| lot.units).sum::<i32>();
+    let purchases = take_purchase(markets, from, seller_account, units - own_used);
+    for mut lot in purchases {
+        let purchase = GoodsRecord {
+            seller: lot.owner,
+            buyer: seller_account,
+            good,
+            qty: i64::from(lot.units),
+            value: i64::from(lot.units) * buy,
+            turn,
+        };
+        settle_market_purchase(world, from, purchase, lot);
+        lot.basis = acquisition_basis(world, purchase, lot.basis);
+        lot.basis_currency = None;
+        lots.push(lot);
+    }
+    lots
 }
 
 fn refuse_key(from_cell: i32, to_cell: i32) -> i64 {

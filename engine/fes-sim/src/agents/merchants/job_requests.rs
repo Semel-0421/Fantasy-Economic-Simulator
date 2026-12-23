@@ -365,24 +365,12 @@ impl DetailedJob<'_> {
             let value = next - allocated;
             allocated = next;
             if let Poster::Facility(f) = q.poster {
-                let basis =
-                    if let Some(group) = buyer_group.filter(|&group| Some(group) == seller_group) {
-                        lot.basis.map(|basis| InventoryBasis {
-                            book: value,
-                            group: Some((
-                                group,
-                                basis
-                                    .group
-                                    .filter(|&(id, _)| id == group)
-                                    .map_or(basis.book, |(_, cost)| cost),
-                            )),
-                        })
-                    } else {
-                        (paid > 0).then_some(InventoryBasis {
-                            book: value,
-                            group: None,
-                        })
-                    };
+                let basis = Self::delivery_basis(
+                    lot.basis,
+                    value,
+                    paid,
+                    buyer_group.filter(|&group| Some(group) == seller_group),
+                );
                 let spill = self
                     .s
                     .input_store
@@ -420,6 +408,31 @@ impl DetailedJob<'_> {
             TransferKind::Withdraw,
         );
         self.s.transfer_from_detached(entry, &mut amount);
+    }
+
+    fn delivery_basis(
+        basis: Option<InventoryBasis>,
+        value: i64,
+        paid: i64,
+        internal_group: Option<i32>,
+    ) -> Option<InventoryBasis> {
+        if let Some(group) = internal_group {
+            basis.map(|basis| InventoryBasis {
+                book: value,
+                group: Some((
+                    group,
+                    basis
+                        .group
+                        .filter(|&(id, _)| id == group)
+                        .map_or(basis.book, |(_, cost)| cost),
+                )),
+            })
+        } else {
+            (paid > 0).then_some(InventoryBasis {
+                book: value,
+                group: None,
+            })
+        }
     }
 
     fn cargo_of(&self, a: usize, good: i32) -> i64 {

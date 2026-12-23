@@ -165,3 +165,24 @@ fn read_bool_accepts_any_nonzero() {
     let got: Vec<bool> = (0..4).map(|_| r.read_bool().unwrap()).collect();
     assert_eq!(got, [false, true, true, true]);
 }
+
+#[test]
+fn merchant_history_is_presentation_only() {
+    let ui = RawSection {
+        key: fes_save::MERCHANT_HISTORY_KEY.into(),
+        version: 1,
+        bytes: vec![1, 2, 3],
+    };
+    assert_eq!(world_hash(&[ui]), world_hash(&[]));
+    let mut bytes = write_save(
+        &SaveHeader {
+            format_version: FORMAT_VERSION,
+            data_hash: 0,
+            seed: 1,
+            turn: 0,
+        },
+        &[],
+    );
+    bytes.push(1);
+    assert!(read_save(&bytes).is_err());
+}

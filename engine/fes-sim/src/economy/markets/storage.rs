@@ -265,6 +265,11 @@ mod tests {
         assert!(market.assess_storage_week(0, appointed).unwrap().is_empty());
         assert_eq!(market.withdraw_owned(0, seller, 3), 3);
 
+        check_saved_storage_balance(&market, seller, operator);
+    }
+
+    fn check_saved_storage_balance(market: &MarketStore, seller: Account, operator: Account) {
+        let appointed = |_, _| Some(operator);
         let mut writer = DotNetWriter::new(Vec::new());
         market.write(&mut writer);
         let mut loaded = MarketStore::new(1, 1, 1);

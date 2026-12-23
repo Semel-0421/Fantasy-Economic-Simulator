@@ -5,7 +5,7 @@ use super::defs::{Effect, EventDef, Goal, ScenarioDef, Trigger};
 use super::rules::ScenarioRules;
 use crate::agents::asset_prices::PLAYER_HOLDER;
 use crate::agents::banks::BankState;
-use crate::agents::cargo::{CargoTable, PLAYER_CART};
+use crate::agents::cargo::{CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::credit::BondTable;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::FacilityTable;
@@ -289,16 +289,11 @@ impl Script {
                     turn,
                 },
             );
-            if paid > 0 {
+            // A reward without delivered units has no goods posting to carry a cost.
+            if c.quantity > 0 && paid > 0 {
                 ctx.world
                     .journal
-                    .note_player_sale_costs(sold.into_iter().map(|lot| {
-                        let cost = lot
-                            .basis_currency
-                            .zip(lot.basis)
-                            .map(|(currency, basis)| (currency, basis.book));
-                        (i64::from(lot.units), cost)
-                    }));
+                    .note_player_sale_costs(sold.into_iter().map(delivery_cost));
             }
             c.delivered = true;
             self.paid.insert(c.id.clone(), paid);
@@ -469,6 +464,14 @@ impl ScenarioContract {
         self.expired = true;
         true
     }
+}
+
+fn delivery_cost(lot: CargoLot) -> (i64, Option<(i32, i64)>) {
+    let cost = lot
+        .basis_currency
+        .zip(lot.basis)
+        .map(|(currency, basis)| (currency, basis.book));
+    (i64::from(lot.units), cost)
 }
 
 fn release_reward(ctx: &mut SimContext, node: i32, reward: i64) -> i32 {

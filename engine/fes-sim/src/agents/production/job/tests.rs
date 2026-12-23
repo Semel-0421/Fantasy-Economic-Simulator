@@ -1,19 +1,14 @@
 use super::*;
 use fes_core::Fx;
 
+type RecipeResult = (Vec<i32>, Vec<i64>, Vec<i64>, Vec<Observation>, Vec<LotFill>);
+
 /// One NPC facility with one 100-unit output line whose specialty can come out a grade higher.
-fn run(
-    detailed: bool,
-    store: InputStore,
-) -> (Vec<i32>, Vec<i64>, Vec<i64>, Vec<Observation>, Vec<LotFill>) {
+fn run(detailed: bool, store: InputStore) -> RecipeResult {
     run_recipe(detailed, store, None)
 }
 
-fn run_recipe(
-    detailed: bool,
-    mut store: InputStore,
-    second_output_price: Option<i32>,
-) -> (Vec<i32>, Vec<i64>, Vec<i64>, Vec<Observation>, Vec<LotFill>) {
+fn recipe_lines(store: &InputStore, second_output_price: Option<i32>) -> (Lines, usize) {
     let mut lines = Lines {
         start: vec![0, 1],
         cell: vec![0],
@@ -61,6 +56,15 @@ fn run_recipe(
     } else {
         2
     };
+    (lines, good_count)
+}
+
+fn run_recipe(
+    detailed: bool,
+    mut store: InputStore,
+    second_output_price: Option<i32>,
+) -> RecipeResult {
+    let (lines, good_count) = recipe_lines(&store, second_output_price);
     let p = JobParams {
         seed: 1,
         turn: 0,

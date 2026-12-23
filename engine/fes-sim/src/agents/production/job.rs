@@ -556,13 +556,9 @@ impl ProductionJob<'_> {
                 .filter(|_| out.handed() > 0 && self.local_market(f, out.cell as usize))
                 .and_then(|(cost, total)| {
                     let handed = i64::from(out.handed());
-                    let mut basis = cost.allocate(start + stored, handed * weight, total, group);
+                    let basis = cost.allocate(start + stored, handed * weight, total, group);
                     let haul = i64::from(out.handed()) * i64::from(out.haul.max(0));
-                    basis.book = basis.book.checked_add(haul)?;
-                    if let Some((_, group_cost)) = &mut basis.group {
-                        *group_cost = group_cost.checked_add(haul)?;
-                    }
-                    Some(basis)
+                    Self::add_haul(basis, haul)
                 });
             start += i64::from(out.units) * weight;
             self.emit(f, out, player_owned, (stored_basis, market_basis), observe);
@@ -579,15 +575,14 @@ impl ProductionJob<'_> {
         (price > 0 && self.local_market(f, cell)).then_some(i64::from(price))
     }
 
-    /// The store goes first; only the rest is bought from the market, then from the markets above.
-    fn use_input(
+    fn use_stored_input(
         &mut self,
         f: usize,
         k: usize,
         quantity: i64,
         observe: &mut Observe,
         basis: &mut Option<ProductionCost>,
-    ) -> QualityGrade {
+    ) -> (QualityGrade, i64) {
         let mut lowest = QualityGrade::Best;
         let mut left = quantity;
         for good in input_grades(self.lines.good[k]) {
@@ -627,6 +622,19 @@ impl ProductionJob<'_> {
             lowest = lowest.min(GoodId(good).grade());
             left -= taken;
         }
+        (lowest, left)
+    }
+
+    /// The store goes first; only the rest is bought from the market, then from the markets above.
+    fn use_input(
+        &mut self,
+        f: usize,
+        k: usize,
+        quantity: i64,
+        observe: &mut Observe,
+        basis: &mut Option<ProductionCost>,
+    ) -> QualityGrade {
+        let (mut lowest, mut left) = self.use_stored_input(f, k, quantity, observe, basis);
         let lines = self.lines;
         for (good, c, haul) in lines.inputs(k) {
             if left == 0 {
@@ -641,12 +649,7 @@ impl ProductionJob<'_> {
                 .map(|fill| i64::from(fill.units))
                 .sum::<i64>();
             if own > 0 {
-                if !self.local_market(f, c) {
-                    *basis = None;
-                }
-                for fill in own_lots {
-                    ProductionCost::add(basis, self.input_basis(f, fill, None));
-                }
+                self.add_owned_input_cost(f, c, own_lots, basis);
                 lowest = lowest.min(GoodId(good).grade());
                 observe(Observation::goods(
                     ProductionClass::input(self.lines.is_input[k] == AID_LINE, true),
@@ -696,6 +699,29 @@ impl ProductionJob<'_> {
             *basis = None;
         }
         lowest
+    }
+
+    fn add_haul(mut basis: InventoryBasis, haul: i64) -> Option<InventoryBasis> {
+        basis.book = basis.book.checked_add(haul)?;
+        if let Some((_, group_cost)) = &mut basis.group {
+            *group_cost = group_cost.checked_add(haul)?;
+        }
+        Some(basis)
+    }
+
+    fn add_owned_input_cost(
+        &self,
+        f: usize,
+        c: usize,
+        own_lots: Vec<LotFill>,
+        basis: &mut Option<ProductionCost>,
+    ) {
+        if !self.local_market(f, c) {
+            *basis = None;
+        }
+        for fill in own_lots {
+            ProductionCost::add(basis, self.input_basis(f, fill, None));
+        }
     }
 
     fn group_of(&self, owner: Account) -> Option<i32> {

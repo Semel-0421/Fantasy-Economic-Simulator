@@ -92,22 +92,8 @@ fn retail_sale_releases_consolidated_cost_and_archives_the_remaining_stock() {
 
     let mut sim = super::journal_tests::fixture();
     let ctx = sim.context_mut();
-    let db = Arc::make_mut(&mut ctx.services.database);
-    db.config.market_decay_permille = 0;
-    db.config.luxury_tax = Fx::ZERO;
-    db.config.level_demand_weight.fill(Fx::ZERO);
-    let good = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
+    let (node, cell) = prepare_retail_grain_market(ctx);
     let nodes = ctx.services.get::<NodeTable>();
-    let markets = ctx.world.get::<MarketStore>();
-    let (node, cell) = (0..nodes.count())
-        .find_map(|n| {
-            (ctx.world.household_account_node(n as i32) == n as i32
-                && ctx.is_due(nodes.level_of(n as i32)))
-            .then(|| markets.try_find_cell(n, good))
-            .flatten()
-            .map(|cell| (n as i32, cell))
-        })
-        .unwrap();
     let currency = nodes.continent[node as usize];
     let group = ctx.world.get_mut::<GroupTable>().add_wholesaler(node);
     let seller = Account::Group(group);
@@ -183,12 +169,114 @@ fn retail_sale_releases_consolidated_cost_and_archives_the_remaining_stock() {
     );
 }
 
+fn prepare_retail_grain_market(ctx: &mut SimContext) -> (i32, usize) {
+    let db = Arc::make_mut(&mut ctx.services.database);
+    db.config.market_decay_permille = 0;
+    db.config.luxury_tax = Fx::ZERO;
+    db.config.level_demand_weight.fill(Fx::ZERO);
+    let good = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let (node, cell) = (0..nodes.count())
+        .find_map(|n| {
+            (ctx.world.household_account_node(n as i32) == n as i32
+                && ctx.is_due(nodes.level_of(n as i32)))
+            .then(|| markets.try_find_cell(n, good))
+            .flatten()
+            .map(|cell| (n as i32, cell))
+        })
+        .unwrap();
+    (node, cell)
+}
+
 #[test]
 fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
-    use super::PlayerSaleCost;
-    use crate::economy::markets::InventoryBasis;
     let mut sim = super::journal_tests::fixture();
     let ctx = sim.context_mut();
+    let (node, cell, good, continent, acquisition_currency) = prepare_consignment_market(ctx);
+    let seller = Account::Player(continent);
+    let balance = |ctx: &SimContext| {
+        ctx.world.get::<crate::agents::player::PlayerState>().coins[continent as usize]
+    };
+    let opening = balance(ctx);
+    #[cfg(feature = "scenario")]
+    let mut statement = crate::scenario::statement::StatementLedger::start(ctx);
+    consign_grain_lots(ctx, node, cell, seller, acquisition_currency);
+    assert_eq!(balance(ctx), opening);
+    let mut retail = TurnPipeline::new(vec![
+        Box::new(PricingSystem::default()),
+        Box::new(HouseholdSpendingSystem),
+    ]);
+    retail.advance(ctx).unwrap();
+    let receipts = consignment_receipts(ctx);
+    assert_consignment_receipts(&receipts, node, good, continent);
+    assert_eq!(balance(ctx), opening + 40);
+    let expected_costs = assert_player_sale_costs(ctx, acquisition_currency);
+    #[cfg(feature = "scenario")]
+    {
+        statement.record(ctx, &receipts);
+        assert!(statement.view(ctx).revenue > 0);
+        assert_eq!(statement.view(ctx).revenue, statement.view(ctx).net_profit);
+    }
+    assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, seller), 6);
+    let services = &ctx.services;
+    let mut loaded = crate::Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    )
+    .expect("load player-owned market lots");
+    assert_eq!(
+        crate::views::consignments(loaded.context()),
+        crate::views::consignments(sim.context())
+    );
+    assert_eq!(balance(loaded.context()), opening + 40);
+    assert_eq!(loaded.world().journal.player_sale_costs(), &expected_costs);
+    for _ in 1..WEEKS_PER_QUARTER {
+        retail.advance(loaded.context_mut()).unwrap();
+    }
+    assert!(loaded.world().journal.player_sale_costs().is_empty());
+    let services = &loaded.context().services;
+    let resumed = crate::Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &loaded.save(),
+    )
+    .unwrap();
+    assert_archived_consignment(&resumed, &sim, &expected_costs, cell);
+}
+
+fn assert_archived_consignment(
+    resumed: &crate::Simulation,
+    sim: &crate::Simulation,
+    expected_costs: &BTreeMap<usize, Vec<super::PlayerSaleCost>>,
+    cell: usize,
+) {
+    let period = resumed
+        .world()
+        .journal_archive
+        .read_period(WEEKS_PER_QUARTER - 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(period.journal.player_sale_costs(), expected_costs);
+    assert_eq!(period.journal.goods(), sim.world().journal.goods());
+    assert_eq!(period.journal.records(), sim.world().journal.records());
+    let lots = resumed
+        .world()
+        .get::<MarketStore>()
+        .quote_owned(cell, Account::Genesis, 6);
+    assert_eq!(lots.iter().map(|lot| lot.units).sum::<i32>(), 6);
+    assert_eq!(
+        lots.iter()
+            .filter_map(|lot| lot.basis)
+            .map(|basis| basis.book)
+            .sum::<i64>()
+            + 13,
+        23
+    );
+}
+
+fn prepare_consignment_market(ctx: &mut SimContext) -> (i32, usize, i32, i32, i32) {
     let db = Arc::make_mut(&mut ctx.services.database);
     db.config.market_decay_permille = 0;
     db.config.luxury_tax = Fx::ZERO;
@@ -212,13 +300,17 @@ fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
         .copied()
         .find(|&id| id != continent)
         .unwrap();
-    let seller = Account::Player(continent);
-    let balance = |ctx: &SimContext| {
-        ctx.world.get::<crate::agents::player::PlayerState>().coins[continent as usize]
-    };
-    let opening = balance(ctx);
-    #[cfg(feature = "scenario")]
-    let mut statement = crate::scenario::statement::StatementLedger::start(ctx);
+    (node, cell, good, continent, acquisition_currency)
+}
+
+fn consign_grain_lots(
+    ctx: &mut SimContext,
+    node: i32,
+    cell: usize,
+    seller: Account,
+    acquisition_currency: i32,
+) {
+    use crate::economy::markets::InventoryBasis;
     fund_household_and_list_grain(ctx, node, cell, seller);
     let market = ctx.world.get_mut::<MarketStore>();
     assert_eq!(market.withdraw_owned(cell, seller, 10), 10);
@@ -243,12 +335,27 @@ fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
         Some(acquisition_currency)
     ));
     assert!(market.consign_owned(cell, seller, 4));
-    assert_eq!(balance(ctx), opening);
-    let mut retail = TurnPipeline::new(vec![
-        Box::new(PricingSystem::default()),
-        Box::new(HouseholdSpendingSystem),
-    ]);
-    retail.advance(ctx).unwrap();
+}
+
+fn consignment_receipts(ctx: &SimContext) -> Vec<crate::SimEventRecord> {
+    ctx.events
+        .turn_log()
+        .iter()
+        .filter_map(|event| match crate::SimEventRecord::of(event.as_ref()) {
+            crate::SimEventRecord::PlayerConsignmentSettled(receipt) => {
+                Some(crate::SimEventRecord::PlayerConsignmentSettled(receipt))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_consignment_receipts(
+    receipts: &[crate::SimEventRecord],
+    node: i32,
+    good: i32,
+    continent: i32,
+) {
     let expected = super::PlayerConsignmentSettled {
         market: node,
         good,
@@ -258,17 +365,6 @@ fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
         continent,
         turn: 0,
     };
-    let receipts: Vec<_> = ctx
-        .events
-        .turn_log()
-        .iter()
-        .filter_map(|event| match crate::SimEventRecord::of(event.as_ref()) {
-            crate::SimEventRecord::PlayerConsignmentSettled(receipt) => {
-                Some(crate::SimEventRecord::PlayerConsignmentSettled(receipt))
-            }
-            _ => None,
-        })
-        .collect();
     assert_eq!(
         receipts,
         [
@@ -284,7 +380,13 @@ fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
             }),
         ]
     );
-    assert_eq!(balance(ctx), opening + 40);
+}
+
+fn assert_player_sale_costs(
+    ctx: &SimContext,
+    acquisition_currency: i32,
+) -> BTreeMap<usize, Vec<super::PlayerSaleCost>> {
+    use super::PlayerSaleCost;
     let expected_costs = BTreeMap::from([
         (
             0,
@@ -319,59 +421,7 @@ fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
         ),
         (4, 40)
     );
-    #[cfg(feature = "scenario")]
-    {
-        statement.record(ctx, &receipts);
-        assert!(statement.view(ctx).revenue > 0);
-        assert_eq!(statement.view(ctx).revenue, statement.view(ctx).net_profit);
-    }
-    assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, seller), 6);
-    let services = &ctx.services;
-    let mut loaded = crate::Simulation::load(
-        (*services.database).clone(),
-        (*services.map).clone(),
-        &sim.save(),
-    )
-    .expect("load player-owned market lots");
-    assert_eq!(
-        crate::views::consignments(loaded.context()),
-        crate::views::consignments(sim.context())
-    );
-    assert_eq!(balance(loaded.context()), opening + 40);
-    assert_eq!(loaded.world().journal.player_sale_costs(), &expected_costs);
-    for _ in 1..WEEKS_PER_QUARTER {
-        retail.advance(loaded.context_mut()).unwrap();
-    }
-    assert!(loaded.world().journal.player_sale_costs().is_empty());
-    let services = &loaded.context().services;
-    let resumed = crate::Simulation::load(
-        (*services.database).clone(),
-        (*services.map).clone(),
-        &loaded.save(),
-    )
-    .unwrap();
-    let period = resumed
-        .world()
-        .journal_archive
-        .read_period(WEEKS_PER_QUARTER - 1)
-        .unwrap()
-        .unwrap();
-    assert_eq!(period.journal.player_sale_costs(), &expected_costs);
-    assert_eq!(period.journal.goods(), sim.world().journal.goods());
-    assert_eq!(period.journal.records(), sim.world().journal.records());
-    let lots = resumed
-        .world()
-        .get::<MarketStore>()
-        .quote_owned(cell, Account::Genesis, 6);
-    assert_eq!(lots.iter().map(|lot| lot.units).sum::<i32>(), 6);
-    assert_eq!(
-        lots.iter()
-            .filter_map(|lot| lot.basis)
-            .map(|basis| basis.book)
-            .sum::<i64>()
-            + 13,
-        23
-    );
+    expected_costs
 }
 
 #[test]

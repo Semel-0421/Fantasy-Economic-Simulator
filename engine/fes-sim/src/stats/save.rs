@@ -2,7 +2,10 @@
 use super::aggregate::{
     Flows, GroupFlows, IntragroupReconciliation, NodeFlows, QuarterStats, Scope, StatsHistory,
 };
+use super::facility_basis::FacilityBasis;
+use super::freight::FreightEvidence;
 use super::journal::{OwnerChange, RateSpan};
+use super::statement_history::GroupStatements;
 use super::{Account, Accrual, ForeignFlow, GoodsRecord, Journal, Record, Sector, TransferKind};
 use crate::agents::requests::{poster_for_request_id, request_id, Poster};
 use crate::agents::{AgentTable, BankState, FacilityTable, GroupTable, PurseState, VentureTable};
@@ -127,41 +130,22 @@ pub(crate) fn load_section(
     let regional: super::regional::RegionalEvidence = read_since(&mut r, section.version, 2)?;
     let production: super::production_accounts::ProductionEvidence =
         read_since(&mut r, section.version, 2)?;
-    let mut statements = if section.version >= 3 {
-        super::statement_history::GroupStatements {
-            rows: Vec::read(&mut r)?,
-            ..Default::default()
-        }
-    } else {
-        Default::default()
-    };
-    let basis = if section.version >= 3 {
-        super::facility_basis::FacilityBasis::read(&mut r)?
-    } else {
-        Default::default()
-    };
+    let (mut statements, basis) = read_statement_data(&mut r, section.version)?;
     let fraud = statement_save::read_fraud(&mut r, section.version, world, &mut statements)?;
     let newspapers = news_save::read_press(&mut r, section.version, world)?;
-    let bonds = if section.version >= 6 {
-        let evidence = super::bond_evidence::BondEvidence::read(&mut r)?;
-        if !evidence.valid_for(world) {
-            return Err(invalid("invalid bond principal observations"));
-        }
-        evidence
-    } else {
-        Default::default()
-    };
+    let bonds: super::bond_evidence::BondEvidence = read_since(&mut r, section.version, 6)?;
+    if section.version >= 6 && !bonds.valid_for(world) {
+        return Err(invalid("invalid bond principal observations"));
+    }
     let mut journal_archive = JournalArchive::read_versioned(&mut r, section.version)?;
     journal.external_inventory_costs = read_since(&mut r, section.version, 9)?;
     let inventory_notes =
         read_since::<super::inventory::InventoryNotes>(&mut r, section.version, 10)?;
     journal.quoted_purchases = read_since(&mut r, section.version, 11)?;
     journal.withheld_resale_fees = read_since(&mut r, section.version, 12)?;
-    let freight = read_since::<super::freight::FreightEvidence>(&mut r, section.version, 13)?;
-    let merchant_freight =
-        read_since::<super::freight::FreightEvidence>(&mut r, section.version, 14)?;
-    let venture_freight =
-        read_since::<super::freight::FreightEvidence>(&mut r, section.version, 14)?;
+    let freight = read_since::<FreightEvidence>(&mut r, section.version, 13)?;
+    let merchant_freight = read_since::<FreightEvidence>(&mut r, section.version, 14)?;
+    let venture_freight = read_since::<FreightEvidence>(&mut r, section.version, 14)?;
     losses.carrying = read_since(&mut r, section.version, 14)?;
     journal.player_sale_costs = read_since(&mut r, section.version, 15)?;
     journal_archive.reconciliation = read_since(&mut r, section.version, 16)?;
@@ -189,18 +173,7 @@ pub(crate) fn load_section(
         return Err(invalid("trailing bytes"));
     }
     validate(world, &history, &journal)?;
-    if !prices.valid_for(world.try_get::<MarketStore>()) {
-        return Err(invalid("invalid price observations"));
-    }
-    if !losses.valid_for(world.try_get::<MarketStore>()) || !losses.carrying.valid_for(world) {
-        return Err(invalid("invalid inventory loss observations"));
-    }
-    if !regional.valid_for(world) {
-        return Err(invalid("invalid historic money or employment observations"));
-    }
-    if !production.valid_for(world) {
-        return Err(invalid("invalid production observations"));
-    }
+    validate_observations(world, &prices, &losses, &regional, &production)?;
     world.bond_evidence = bonds;
     world.freight_evidence = freight;
     world.merchant_freight = merchant_freight;
@@ -217,6 +190,42 @@ pub(crate) fn load_section(
     world.price_evidence = prices;
     world.loss_evidence = losses;
     world.regional_evidence = regional;
+    Ok(())
+}
+
+fn read_statement_data(
+    r: &mut Reader<'_>,
+    version: i32,
+) -> Result<(GroupStatements, FacilityBasis), SimError> {
+    if version < 3 {
+        return Ok(Default::default());
+    }
+    let statements = GroupStatements {
+        rows: Vec::read(r)?,
+        ..Default::default()
+    };
+    Ok((statements, FacilityBasis::read(r)?))
+}
+
+fn validate_observations(
+    world: &WorldState,
+    prices: &super::prices::PriceEvidence,
+    losses: &super::losses::LossEvidence,
+    regional: &super::regional::RegionalEvidence,
+    production: &super::production_accounts::ProductionEvidence,
+) -> Result<(), SimError> {
+    if !prices.valid_for(world.try_get::<MarketStore>()) {
+        return Err(invalid("invalid price observations"));
+    }
+    if !losses.valid_for(world.try_get::<MarketStore>()) || !losses.carrying.valid_for(world) {
+        return Err(invalid("invalid inventory loss observations"));
+    }
+    if !regional.valid_for(world) {
+        return Err(invalid("invalid historic money or employment observations"));
+    }
+    if !production.valid_for(world) {
+        return Err(invalid("invalid production observations"));
+    }
     Ok(())
 }
 

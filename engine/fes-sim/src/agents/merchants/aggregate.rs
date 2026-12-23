@@ -126,9 +126,8 @@ pub struct FlowInputs<'a> {
 pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     super::flow_requests::fill_requests(ctx, pool, inputs);
     let config = &ctx.services.database.config;
-    let w = &mut ctx.world;
-    let mut balances = FlowAccounts::take(w);
-    let markets = w.get_mut::<MarketStore>();
+    let mut balances = FlowAccounts::take(&mut ctx.world);
+    let markets = ctx.world.get_mut::<MarketStore>();
     let mut lots = take(&mut markets.lots);
     let mut sold = take(&mut markets.sold_owned);
     let mut deposited = take(&mut markets.deposited_owned);
@@ -199,9 +198,8 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
             facility_group: &ctx.world.get::<FacilityTable>().group,
         },
     );
-    let w = &mut ctx.world;
-    balances.restore(w);
-    let markets = w.get_mut::<MarketStore>();
+    balances.restore(&mut ctx.world);
+    let markets = ctx.world.get_mut::<MarketStore>();
     markets.lots = lots;
     markets.sold_owned = sold;
     markets.deposited_owned = deposited;

@@ -427,65 +427,22 @@ fn foreign_foreclosure_requires_funded_exchange_for_each_sale() {
             if funded == 0 {
                 assert!(world.journal.records().is_empty(), "{asset:?}");
             }
-            if matches!(asset, Asset::Cargo) && funded > 0 {
-                let sale = &world.journal.goods()[0];
-                assert_eq!(
-                    (sale.seller, sale.qty),
-                    (Account::Player(origin), i64::from(funded))
-                );
-                let costs = &world.journal.player_sale_costs()[&0];
-                let known = i64::from(funded.min(2));
-                assert_eq!(
-                    costs[0],
-                    PlayerSaleCost {
-                        units: known,
-                        valuation: Some((dest, 7 * known / 2)),
-                    }
-                );
-                assert_eq!(
-                    costs.get(1).copied(),
-                    (funded == 3).then_some(PlayerSaleCost {
-                        units: 1,
-                        valuation: None,
-                    })
-                );
-            } else {
-                assert!(world.journal.player_sale_costs().is_empty(), "{asset:?}");
-            }
+            assert_foreclosure_sale_costs(world, asset, funded, origin, dest);
         }
     }
 }
 
-#[test]
-fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
-    use crate::agents::bank_npc::merchant_borrower;
+fn seed_merchant_collateral(
+    world: &mut WorldState,
+    a: usize,
+    node: i32,
+    cell: usize,
+    good: i32,
+    source: i32,
+    price: i64,
+) -> (i32, i32, i32) {
     use crate::agents::cargo::merchant_holder;
-    use crate::agents::{AgentTable, NpcLoanTable};
-    let mut sim = fixture();
-    let ctx = sim.context_mut();
-    let r = Refs {
-        db: &ctx.services.database,
-        nodes: ctx.services.get::<NodeTable>(),
-        banks: ctx.services.get::<NodeBanks>(),
-    };
-    let turn = ctx.turn();
-    let world = &mut ctx.world;
-    let markets = world.get::<MarketStore>();
-    let node = (0..markets.market_count())
-        .find(|&node| {
-            markets.market_cell_count[node] > 0
-                && r.banks.nation_of(r.nodes, node as i32) >= 0
-                && ctx.schedule.is_due(r.nodes.level_of(node as i32), turn)
-        })
-        .unwrap() as i32;
-    let cell = markets.market_cell_start[node as usize] as usize;
-    let source = (0..markets.market_count() as i32)
-        .find(|&n| n != node)
-        .unwrap();
-    let good = markets.cell_good[cell];
-    let nation = r.banks.nation_of(r.nodes, node);
-    let price = 19;
-    let a = 0;
+    use crate::agents::AgentTable;
     let holder = merchant_holder(a as i32);
     let seller_group = world.get_mut::<GroupTable>().add(
         crate::agents::groups::KIND_PRIVATE_ENTERPRISE,
@@ -522,6 +479,74 @@ fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
         ),
     );
     cargo.basis.mark_dispatched((holder, good), 3);
+    (holder, seller_group, dealer)
+}
+
+fn assert_foreclosure_sale_costs(
+    world: &WorldState,
+    asset: Asset,
+    funded: i32,
+    origin: i32,
+    dest: i32,
+) {
+    if matches!(asset, Asset::Cargo) && funded > 0 {
+        let sale = &world.journal.goods()[0];
+        assert_eq!(
+            (sale.seller, sale.qty),
+            (Account::Player(origin), i64::from(funded))
+        );
+        let costs = &world.journal.player_sale_costs()[&0];
+        let known = i64::from(funded.min(2));
+        assert_eq!(
+            costs[0],
+            PlayerSaleCost {
+                units: known,
+                valuation: Some((dest, 7 * known / 2)),
+            }
+        );
+        assert_eq!(
+            costs.get(1).copied(),
+            (funded == 3).then_some(PlayerSaleCost {
+                units: 1,
+                valuation: None,
+            })
+        );
+    } else {
+        assert!(world.journal.player_sale_costs().is_empty(), "{asset:?}");
+    }
+}
+
+#[test]
+fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
+    use crate::agents::bank_npc::merchant_borrower;
+    use crate::agents::NpcLoanTable;
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let r = Refs {
+        db: &ctx.services.database,
+        nodes: ctx.services.get::<NodeTable>(),
+        banks: ctx.services.get::<NodeBanks>(),
+    };
+    let turn = ctx.turn();
+    let world = &mut ctx.world;
+    let markets = world.get::<MarketStore>();
+    let node = (0..markets.market_count())
+        .find(|&node| {
+            markets.market_cell_count[node] > 0
+                && r.banks.nation_of(r.nodes, node as i32) >= 0
+                && ctx.schedule.is_due(r.nodes.level_of(node as i32), turn)
+        })
+        .unwrap() as i32;
+    let cell = markets.market_cell_start[node as usize] as usize;
+    let source = (0..markets.market_count() as i32)
+        .find(|&n| n != node)
+        .unwrap();
+    let good = markets.cell_good[cell];
+    let nation = r.banks.nation_of(r.nodes, node);
+    let price = 19;
+    let a = 0;
+    let (holder, seller_group, dealer) =
+        seed_merchant_collateral(world, a, node, cell, good, source, price);
     let loans = world.get_mut::<NpcLoanTable>();
     let l = loans.borrower.len();
     loans.add(merchant_borrower(a as i32), nation, 3 * price, 3 * price);

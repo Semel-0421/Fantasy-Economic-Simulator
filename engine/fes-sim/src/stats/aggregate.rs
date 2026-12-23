@@ -412,20 +412,18 @@ impl<'a> Fold<'a> {
         let to = self.group_row(payee.account, entry.index, entry.accrued);
         if let Some(posting) = entry.foreign {
             // Show the fee withheld from proceeds in the group view; the regional cash stays net.
-            if posting.withheld > 0 {
-                if let Some(group) = to {
-                    self.add_group(
-                        stats,
-                        group,
-                        payee,
-                        &Posting {
-                            amount: posting.withheld,
-                            kind: TransferKind::FxFee,
-                            ..entry
-                        },
-                        false,
-                    );
-                }
+            if let Some(group) = to.filter(|_| posting.withheld > 0) {
+                self.add_group(
+                    stats,
+                    group,
+                    payee,
+                    &Posting {
+                        amount: posting.withheld,
+                        kind: TransferKind::FxFee,
+                        ..entry
+                    },
+                    false,
+                );
             }
             entry.amount = entry.amount + posting.withheld - posting.eliminated;
         }
@@ -486,63 +484,79 @@ impl<'a> Fold<'a> {
         let records = self.journal.records();
         let mut foreign: Vec<Option<ForeignPosting>> = vec![None; records.len()];
         for flow in self.journal.foreign_flows() {
-            for (indices, leg) in [
-                (&flow.paid, ForeignLeg::Paid),
-                (&flow.received, ForeignLeg::Received),
-            ] {
-                for &index in indices {
-                    foreign[index] = Some(ForeignPosting {
-                        leg,
-                        linked_once: foreign[index].is_none(),
-                        eliminated: 0,
-                        withheld: 0,
-                        rounded_zero_debit: false,
-                    });
-                }
-            }
+            Self::link_foreign(flow, &mut foreign);
         }
         for (flow_index, flow) in self.journal.foreign_flows().iter().enumerate() {
             if let Some(&fee) = self.journal.withheld_resale_fees.get(&flow_index) {
                 self.reconcile_resale(flow, fee, &mut foreign);
                 continue;
             }
-            let quoted = self
-                .journal
-                .quoted_purchases
-                .binary_search(&flow_index)
-                .is_ok()
-                && flow.paid.first().is_some_and(|&first| {
-                    flow.paid.iter().all(|&index| {
-                        foreign[index].is_some_and(|posting| posting.linked_once)
-                            && records[index].payer == records[first].payer
-                    })
-                });
-            for (offset, &first) in flow.paid.iter().enumerate() {
-                let paid = &records[first];
-                if flow.paid[..offset]
-                    .iter()
-                    .any(|&index| records[index].kind == paid.kind)
-                {
-                    continue;
-                }
-                let Some(group) = self.group_row(paid.payer, first, false) else {
-                    continue;
-                };
-                self.eliminate_foreign(flow, first, Some(group), paid.kind, quoted, &mut foreign);
-            }
-            if quoted {
-                if let Some(&first) = flow.paid.first() {
-                    let payer = records[first].payer;
-                    let group = self.group_row(payer, first, false);
-                    for kind in [TransferKind::Purchase, TransferKind::Fee] {
-                        if !flow.paid.iter().any(|&index| records[index].kind == kind) {
-                            self.eliminate_foreign(flow, first, group, kind, quoted, &mut foreign);
-                        }
-                    }
-                }
-            }
+            self.reconcile_purchase(flow_index, flow, &mut foreign);
         }
         foreign
+    }
+
+    fn link_foreign(flow: &super::ForeignFlow, foreign: &mut [Option<ForeignPosting>]) {
+        for (indices, leg) in [
+            (&flow.paid, ForeignLeg::Paid),
+            (&flow.received, ForeignLeg::Received),
+        ] {
+            for &index in indices {
+                foreign[index] = Some(ForeignPosting {
+                    leg,
+                    linked_once: foreign[index].is_none(),
+                    eliminated: 0,
+                    withheld: 0,
+                    rounded_zero_debit: false,
+                });
+            }
+        }
+    }
+
+    fn reconcile_purchase(
+        &self,
+        flow_index: usize,
+        flow: &super::ForeignFlow,
+        foreign: &mut [Option<ForeignPosting>],
+    ) {
+        let records = self.journal.records();
+        let quoted = self
+            .journal
+            .quoted_purchases
+            .binary_search(&flow_index)
+            .is_ok()
+            && flow.paid.first().is_some_and(|&first| {
+                flow.paid.iter().all(|&index| {
+                    foreign[index].is_some_and(|posting| posting.linked_once)
+                        && records[index].payer == records[first].payer
+                })
+            });
+        for (offset, &first) in flow.paid.iter().enumerate() {
+            let paid = &records[first];
+            if flow.paid[..offset]
+                .iter()
+                .any(|&index| records[index].kind == paid.kind)
+            {
+                continue;
+            }
+            let Some(group) = self.group_row(paid.payer, first, false) else {
+                continue;
+            };
+            self.eliminate_foreign(flow, first, Some(group), paid.kind, quoted, foreign);
+        }
+        if !quoted {
+            return;
+        }
+        let Some(&first) = flow.paid.first() else {
+            return;
+        };
+        let payer = records[first].payer;
+        let group = self.group_row(payer, first, false);
+        for kind in [TransferKind::Purchase, TransferKind::Fee] {
+            if !flow.paid.iter().any(|&index| records[index].kind == kind) {
+                self.eliminate_foreign(flow, first, group, kind, quoted, foreign);
+            }
+        }
     }
 
     fn reconcile_resale(
@@ -584,6 +598,50 @@ impl<'a> Fold<'a> {
         }
     }
 
+    fn foreign_principal(
+        &self,
+        indices: &[usize],
+        kind: TransferKind,
+        first: usize,
+        rates: &[Fx],
+        postings: &[Option<ForeignPosting>],
+    ) -> Option<(Vec<usize>, i64)> {
+        let records = self.journal.records();
+        let mut rows = Vec::new();
+        let mut total = 0i64;
+        for &index in indices.iter().filter(|&&i| records[i].kind == kind) {
+            let record = &records[index];
+            if !postings[index].is_some_and(|posting| posting.linked_once)
+                || record.amount <= 0
+                || record.turn != records[first].turn
+                || self.rates(Lane::Cash, index) != rates
+            {
+                return None;
+            }
+            total = total.checked_add(record.amount)?;
+            rows.push(index);
+        }
+        Some((rows, total))
+    }
+
+    fn bundle_matches(
+        flow: &super::ForeignFlow,
+        quote_rate: Fx,
+        principal: impl Fn(&[usize], TransferKind) -> Option<(Vec<usize>, i64)>,
+    ) -> Option<bool> {
+        let (_, goods_debit) = principal(&flow.paid, TransferKind::Purchase)?;
+        let (_, goods_credit) = principal(&flow.received, TransferKind::Purchase)?;
+        let (_, freight_debit) = principal(&flow.paid, TransferKind::Fee)?;
+        let (_, freight_credit) = principal(&flow.received, TransferKind::Fee)?;
+        let combined = goods_credit.checked_add(freight_credit)?;
+        Some(
+            goods_credit > 0
+                && freight_credit > 0
+                && quote_rate.mul_int(goods_credit) == goods_debit
+                && quote_rate.mul_int(combined).checked_sub(goods_debit) == Some(freight_debit),
+        )
+    }
+
     fn eliminate_foreign(
         &self,
         flow: &super::ForeignFlow,
@@ -598,23 +656,8 @@ impl<'a> Fold<'a> {
             return;
         }
         let rates = self.rates(Lane::Cash, first);
-        let principal = |indices: &[usize], kind| -> Option<(Vec<usize>, i64)> {
-            let mut rows = Vec::new();
-            let mut total = 0i64;
-            for &index in indices.iter().filter(|&&i| records[i].kind == kind) {
-                let record = &records[index];
-                if !postings[index].is_some_and(|posting| posting.linked_once)
-                    || record.amount <= 0
-                    || record.turn != records[first].turn
-                    || self.rates(Lane::Cash, index) != rates
-                {
-                    return None;
-                }
-                total = total.checked_add(record.amount)?;
-                rows.push(index);
-            }
-            Some((rows, total))
-        };
+        let principal =
+            |indices: &[usize], kind| self.foreign_principal(indices, kind, first, rates, postings);
         let Some((paid, debit)) = principal(&flow.paid, kind) else {
             return;
         };
@@ -635,20 +678,7 @@ impl<'a> Fold<'a> {
         let quote_rate = to / from;
         let priced_bundle = quoted
             && (kind == TransferKind::Fee || debit == 0)
-            && (|| {
-                let (_, goods_debit) = principal(&flow.paid, TransferKind::Purchase)?;
-                let (_, goods_credit) = principal(&flow.received, TransferKind::Purchase)?;
-                let (_, freight_debit) = principal(&flow.paid, TransferKind::Fee)?;
-                let (_, freight_credit) = principal(&flow.received, TransferKind::Fee)?;
-                let combined = goods_credit.checked_add(freight_credit)?;
-                Some(
-                    goods_credit > 0
-                        && freight_credit > 0
-                        && quote_rate.mul_int(goods_credit) == goods_debit
-                        && quote_rate.mul_int(combined).checked_sub(goods_debit)
-                            == Some(freight_debit),
-                )
-            })() == Some(true);
+            && Self::bundle_matches(flow, quote_rate, principal) == Some(true);
         let priced_purchase = quoted
             && kind == TransferKind::Purchase
             && quote_rate.mul_int(credit) == debit
@@ -669,26 +699,31 @@ impl<'a> Fold<'a> {
             for index in paid.into_iter().chain(received) {
                 postings[index].as_mut().unwrap().eliminated = records[index].amount;
             }
-        } else if kind == TransferKind::Purchase && paid.len() <= 1 {
-            // Allocate the rounded debit in recorded payout order, retaining its full remainder.
-            let mut settled = 0;
-            let mut allocated = 0;
-            for index in received {
-                settled += records[index].amount;
-                let through = if priced_purchase {
-                    quote_rate.mul_int(settled)
-                } else {
-                    let total = i128::from(credit);
-                    ((i128::from(debit) * i128::from(settled) + total / 2) / total) as i64
-                };
-                if internal(index) {
-                    postings[index].as_mut().unwrap().eliminated = records[index].amount;
-                    if let Some(&payer) = paid.first() {
-                        postings[payer].as_mut().unwrap().eliminated += through - allocated;
-                    }
-                }
+            return;
+        }
+        if kind != TransferKind::Purchase || paid.len() > 1 {
+            return;
+        }
+        // Allocate the rounded debit in recorded payout order, retaining its full remainder.
+        let mut settled = 0;
+        let mut allocated = 0;
+        for index in received {
+            settled += records[index].amount;
+            let through = if priced_purchase {
+                quote_rate.mul_int(settled)
+            } else {
+                let total = i128::from(credit);
+                ((i128::from(debit) * i128::from(settled) + total / 2) / total) as i64
+            };
+            if !internal(index) {
                 allocated = through;
+                continue;
             }
+            postings[index].as_mut().unwrap().eliminated = records[index].amount;
+            if let Some(&payer) = paid.first() {
+                postings[payer].as_mut().unwrap().eliminated += through - allocated;
+            }
+            allocated = through;
         }
     }
 
@@ -798,39 +833,42 @@ pub fn foreign_eliminations(
     let postings = fold.foreign_postings();
     let mut rows = BTreeMap::new();
     for (flow_index, flow) in journal.foreign_flows().iter().enumerate() {
-        for (indices, incoming) in [(&flow.paid, false), (&flow.received, true)] {
-            for &index in indices {
-                let amount = postings[index].map_or(0, |p| p.eliminated);
-                if amount == 0 {
-                    continue;
-                }
-                let record = &journal.records()[index];
-                let actor = if incoming { record.payee } else { record.payer };
-                let group = fold
-                    .group_row(actor, index, false)
-                    .expect("eliminated group");
-                let row =
-                    rows.entry((flow_index, group, record.kind))
-                        .or_insert(ForeignElimination {
-                            flow: flow_index,
-                            group,
-                            kind: record.kind,
-                            origin: flow.origin,
-                            destination: flow.destination,
-                            paid: 0,
-                            received: 0,
-                            reference_residual_q16: 0,
-                        });
-                let rates = fold.rates(Lane::Cash, index);
-                if incoming {
-                    row.received += amount;
-                    row.reference_residual_q16 -=
-                        i128::from(amount) * i128::from(rates[flow.destination as usize].raw());
-                } else {
-                    row.paid += amount;
-                    row.reference_residual_q16 +=
-                        i128::from(amount) * i128::from(rates[flow.origin as usize].raw());
-                }
+        for (&index, incoming) in flow
+            .paid
+            .iter()
+            .map(|i| (i, false))
+            .chain(flow.received.iter().map(|i| (i, true)))
+        {
+            let amount = postings[index].map_or(0, |p| p.eliminated);
+            if amount == 0 {
+                continue;
+            }
+            let record = &journal.records()[index];
+            let actor = if incoming { record.payee } else { record.payer };
+            let group = fold
+                .group_row(actor, index, false)
+                .expect("eliminated group");
+            let row = rows
+                .entry((flow_index, group, record.kind))
+                .or_insert(ForeignElimination {
+                    flow: flow_index,
+                    group,
+                    kind: record.kind,
+                    origin: flow.origin,
+                    destination: flow.destination,
+                    paid: 0,
+                    received: 0,
+                    reference_residual_q16: 0,
+                });
+            let rates = fold.rates(Lane::Cash, index);
+            if incoming {
+                row.received += amount;
+                row.reference_residual_q16 -=
+                    i128::from(amount) * i128::from(rates[flow.destination as usize].raw());
+            } else {
+                row.paid += amount;
+                row.reference_residual_q16 +=
+                    i128::from(amount) * i128::from(rates[flow.origin as usize].raw());
             }
         }
     }

@@ -362,16 +362,7 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
         .read_period(closing_turn)
         .unwrap()
         .unwrap();
-    assert_eq!(period.journal.records(), original.journal.records());
-    assert_eq!(period.journal.goods(), original.journal.goods());
-    assert_eq!(period.journal.accruals(), original.journal.accruals());
-    assert_eq!(
-        period.journal.foreign_flows(),
-        original.journal.foreign_flows()
-    );
-    assert_eq!(period.closing_rates, original.closing_rates);
-    assert_eq!(period.facility_groups, original.facility_groups);
-    assert_eq!(period.merchant_groups, original.merchant_groups);
+    assert_same_period(&period, &original);
     assert!(archive.read_period(closing_turn + 1).unwrap().is_none());
     assert!(loaded
         .world()
@@ -380,6 +371,11 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
         .iter()
         .all(|r| r.turn > closing_turn + 13));
 
+    check_corrupt_quarter(&mut sim, closing_turn);
+}
+
+#[cfg(test)]
+fn check_corrupt_quarter(sim: &mut crate::Simulation, closing_turn: i32) {
     let later = sim
         .context_mut()
         .world
@@ -581,4 +577,18 @@ fn ownership_at_each_posting_survives_save_and_quarter_close() {
     assert!(ctx.world.stats_history.quarters.back().unwrap().by_group[1]
         .by_node
         .is_empty());
+}
+
+#[cfg(test)]
+fn assert_same_period(period: &JournalPeriod, original: &JournalPeriod) {
+    assert_eq!(period.journal.records(), original.journal.records());
+    assert_eq!(period.journal.goods(), original.journal.goods());
+    assert_eq!(period.journal.accruals(), original.journal.accruals());
+    assert_eq!(
+        period.journal.foreign_flows(),
+        original.journal.foreign_flows()
+    );
+    assert_eq!(period.closing_rates, original.closing_rates);
+    assert_eq!(period.facility_groups, original.facility_groups);
+    assert_eq!(period.merchant_groups, original.merchant_groups);
 }

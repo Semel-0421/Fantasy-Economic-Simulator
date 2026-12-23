@@ -1,10 +1,11 @@
-import { formatNumber, t as i18nText } from '../i18n';
+import { formatNumber, language, t as i18nText } from '../i18n';
 import { goodIcon } from '../assets/goods';
 import { goodName } from '../data/names';
 // The market of the town the player stands in (market view): goods, buy price, trader offer, stock
 // and what the cart holds. The engine previews each order before it can be queued for this week.
-import type { CommandPreview, ConsignmentChange, PlayerCommand, TradeFill, Views } from '../sim/types';
+import type { CommandPreview, ConsignmentChange, PlayerCommand, PurchaseOrder, PurchaseQuote, TradeFill, Views } from '../sim/types';
 import { button, el } from './dom';
+import { FailedNoCommit } from './turn';
 import { errorBox } from './errors';
 
 export type Quote = Views['market']['quotes'][number];
@@ -48,11 +49,15 @@ export function previewText(side: 'buy' | 'sell', good: string, quantity: number
 export interface MarketActions {
   preview(command: PlayerCommand): Promise<CommandPreview>;
   queue(command: PlayerCommand): Promise<void>;
+  quote(command: PlayerCommand): Promise<PurchaseQuote>;
+  submit(order: PurchaseOrder): Promise<{ reference: string; revision: number }>;
+  cancelDraft(): Promise<void>;
   ordered(text: string): void;
 }
 
 export interface MarketPanel {
   node: HTMLElement;
+  invalidate(): Promise<void>;
   update(market: number, land: number, quotes: Quote[], cart: Map<number, number>, consignments: Views['consignments']): void;
 }
 
@@ -147,71 +152,143 @@ async function guarded(setBusy: (busy: boolean) => void, error: { show(text: str
   }
 }
 
-function marketOrderForm(nameOf: (good: number) => string, actions: MarketActions, currency: (continent: number) => string) {
-  const { chosen, qty, deposit, preview, error } = tradeFields();
-  const confirm = button(i18nText("market.confirm-order"), () => void place(), 'confirm');
+function consentText({ funding }: PurchaseQuote, currency: (id: number) => string): string {
+  const amount = BigInt(funding.max_debit).toLocaleString(language.locale);
+  const unit = currency(funding.currency);
+  if (language.code === 'ko') return `최대 결제액 ${amount} (${unit}) · ${funding.allow_deposit ? '현금 및 예금' : '현금만'}`;
+  return `Maximum total debit ${amount} (${unit}) · ${funding.allow_deposit ? 'Cash and deposits' : 'Cash only'}`;
+}
+
+type Draft = { text: string; command: PlayerCommand; quote?: PurchaseQuote; sent?: PurchaseOrder };
+
+async function previewDraft(actions: MarketActions, side: Side, command: PlayerCommand, name: string,
+  quantity: number, local: number, currency: (id: number) => string): Promise<Draft> {
+  const quote = side === 'buy' ? await actions.quote(command) : undefined;
+  const result = quote ? quote.position : await actions.preview(command);
+  if (result.error !== null) throw new Error(result.error);
+  const change = result.consignment_changes[0];
+  const text = side === 'buy' || side === 'sell'
+    ? previewText(side, name, quantity, result.trades, (id) => currency(id ?? local))
+    : change && consignmentText(change, name);
+  if (!text) throw new Error(i18nText('market.missing-preview'));
+  return { command, quote, text: quote ? `${text} ${consentText(quote, currency)}` : text };
+}
+
+async function sendDraft(actions: MarketActions, draft: Draft): Promise<void> {
+  if (!draft.quote) return actions.queue(draft.command);
+  if (!draft.sent) {
+    const { session, actor, turn, revision, site, command, funding } = draft.quote;
+    const reference = String(crypto.getRandomValues(new BigUint64Array(1))[0] || 1n);
+    draft.sent = { session, actor, turn, revision, site, command, funding, reference };
+  }
+  const accepted = await actions.submit(draft.sent);
+  if (accepted.reference !== draft.sent.reference) throw new Error('REF_CONFLICT');
+}
+
+function orderButtons(ask: (side: Side) => Promise<void>, place: () => void, reset: () => void) {
+  const confirm = button(i18nText("market.confirm-order"), place, 'confirm');
   confirm.className = 'primary';
-  const pending = el('div', { className: 'row', id: 'trade-confirm' }, confirm, button(i18nText("market.cancel"), () => reset(), 'cancel'));
+  const cancel = button(i18nText('market.cancel'), reset, 'cancel');
+  const pending = el('div', { className: 'row', id: 'trade-confirm' }, confirm, cancel);
   const buy = button(i18nText("market.buy"), () => void ask('buy'), 'buy');
   const sell = button(i18nText("market.sell"), () => void ask('sell'), 'sell');
   const consign = button(i18nText('market.consign'), () => void ask('consign'), 'consign');
   const withdraw = button(i18nText('market.withdraw'), () => void ask('withdraw'), 'withdraw-consignment');
+  return { confirm, cancel, pending, buy, sell, consign, withdraw };
+}
+
+// Cancellation must follow an in-flight quote and finish before another mutation.
+function draftActions(actions: MarketActions, showError: (message: string) => void) {
+  let idle = Promise.resolve();
+  let active = false;
+  return {
+    preview(...args: Parameters<typeof previewDraft>) {
+      const draft = idle.then(() => previewDraft(...args));
+      if (args[1] === 'buy') {
+        active = true;
+        idle = draft.then(() => {}, () => {});
+      }
+      return draft;
+    },
+    clear(accepted: boolean) {
+      if (active && !accepted) idle = idle.then(() => actions.cancelDraft()).catch((e: unknown) => showError(String(e)));
+      active = false;
+      return idle;
+    },
+  };
+}
+
+function marketOrderForm(nameOf: (good: number) => string, actions: MarketActions, currency: (continent: number) => string) {
+  const { chosen, qty, deposit, preview, error } = tradeFields();
+  const { confirm, cancel, pending, buy, sell, consign, withdraw } = orderButtons(ask, () => void place(), () => reset());
   let localContinent = 0;
   let good = -1;
-  let order: { command: PlayerCommand; text: string } | null = null;
+  let order: Draft | undefined;
   let revision = 0;
   let busy = false;
+  const drafts = draftActions(actions, error.show);
 
-  function reset(): void {
+  function reset(accepted = false): Promise<void> {
+    if (order?.sent && !accepted) return Promise.resolve();
     revision += 1;
-    order = null;
+    order = undefined;
     preview.textContent = '';
     pending.hidden = true;
+    confirm.textContent = i18nText('market.confirm-order');
+    return drafts.clear(accepted);
   }
 
   function setBusy(next: boolean): void {
     busy = next;
-    for (const b of [buy, sell, consign, withdraw, confirm]) b.disabled = busy || good < 0;
+    const locked = !!order?.sent;
+    for (const b of [buy, sell, consign, withdraw]) b.disabled = busy || locked || good < 0;
+    qty.disabled = deposit.disabled = cancel.disabled = locked;
+    confirm.disabled = busy || good < 0;
   }
 
   async function ask(side: Side): Promise<void> {
-    if (good < 0 || !qty.reportValidity()) return;
+    if (busy || order?.sent || good < 0 || !qty.reportValidity()) return;
     const quantity = qty.valueAsNumber;
     reset();
     const request = revision;
-    const name = nameOf(good);
+    error.show('');
     const command = orderCommand(side, good, quantity, deposit.checked);
     await guarded(setBusy, error, async () => {
-      const result = await actions.preview(command);
+      const draft = await drafts.preview(actions, side, command, nameOf(good), quantity, localContinent, currency);
       if (request !== revision) return;
-      error.show(result.error ?? '');
-      if (result.error !== null) return;
-      const change = result.consignment_changes[0];
-      const text = side === 'buy' || side === 'sell' ? previewText(side, name, quantity, result.trades, (id) => currency(id ?? localContinent))
-        : change && consignmentText(change, name);
-      if (!text) throw new Error(i18nText('market.missing-preview'));
-      order = { command, text };
-      preview.textContent = text;
+      order = draft;
+      preview.textContent = draft.text;
       pending.hidden = false;
     });
   }
 
   async function place(): Promise<void> {
-    if (!order) return;
-    const { command, text } = order;
+    if (!order || busy) return;
+    const draft = order;
+    error.show('');
     await guarded(setBusy, error, async () => {
-      await actions.queue(command);
-      actions.ordered(i18nText("market.order-for-this-week", { arg1: text }));
-      reset();
+      try {
+        const result = sendDraft(actions, draft);
+        setBusy(true);
+        await result;
+      } catch (e) {
+        if (e instanceof FailedNoCommit) { draft.sent = undefined; reset(); }
+        else if (draft.sent) confirm.textContent = language.code === 'ko' ? '같은 주문 재시도' : 'Retry same order';
+        throw e;
+      }
+      actions.ordered(i18nText('market.order-for-this-week', { arg1: draft.text }));
+      reset(true);
     });
   }
 
-  qty.addEventListener('input', reset);
-  deposit.addEventListener('change', reset);
+  qty.addEventListener('input', () => reset());
+  deposit.addEventListener('change', () => reset());
   reset();
   setBusy(false);
 
   return {
+    invalidate: () => reset(),
+    locked: () => !!order?.sent,
     node: tradeForm({ chosen, qty, buy, sell, consign, withdraw, deposit, error: error.node, preview, pending }),
     choose(selected: number, continent: number) {
       good = selected;
@@ -236,6 +313,7 @@ export function marketPanel(
   let localContinent = 0;
 
   function choose(selected: number): void {
+    if (form.locked()) return;
     good = selected;
     form.choose(good, localContinent);
     for (const tr of body.rows) tr.classList.toggle('chosen', tr.dataset.good === String(good));
@@ -243,6 +321,7 @@ export function marketPanel(
 
   return {
     node,
+    invalidate: form.invalidate,
     update(market, continent, list, held, lots) {
       title.textContent = i18nText("market.market-2", { arg1: townOf(market) });
       localContinent = continent;

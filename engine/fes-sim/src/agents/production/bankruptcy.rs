@@ -60,22 +60,7 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
     let turn = ctx.turn();
     let was_player = ctx.world.get::<FacilityTable>().owner[f] == OWNER_PLAYER;
     if !was_player && ctx.world.get::<NpcLoanTable>().find(f as i32).is_some() {
-        if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
-            crate::economy::MarketStore::close_market_fee_account(
-                &mut ctx.world,
-                Account::Facility(f as i32),
-            );
-        }
-        seize_facility(ctx, f);
-        let facilities = ctx.world.get_mut::<FacilityTable>();
-        facilities.loss_years[f] = 0;
-        let until = facilities.warehouse_claim_until[f];
-        ctx.events.publish(FacilityBankrupt {
-            facility: f as i32,
-            was_player_owned: false,
-            warehouse_claim_until: until,
-            turn,
-        });
+        foreclose_npc_facility(ctx, f, turn);
         return;
     }
     let facilities = ctx.world.get::<FacilityTable>();
@@ -132,6 +117,25 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
         facility: f as i32,
         was_player_owned: was_player,
         warehouse_claim_until: claim_until,
+        turn,
+    });
+}
+
+fn foreclose_npc_facility(ctx: &mut SimContext, f: usize, turn: i32) {
+    if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
+        crate::economy::MarketStore::close_market_fee_account(
+            &mut ctx.world,
+            Account::Facility(f as i32),
+        );
+    }
+    seize_facility(ctx, f);
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    facilities.loss_years[f] = 0;
+    let until = facilities.warehouse_claim_until[f];
+    ctx.events.publish(FacilityBankrupt {
+        facility: f as i32,
+        was_player_owned: false,
+        warehouse_claim_until: until,
         turn,
     });
 }

@@ -29,44 +29,7 @@ impl Fold<'_> {
                 (false, &flow.paid, &flow.received),
                 (true, &flow.received, &flow.paid),
             ] {
-                for &index in legs {
-                    let record = records[index];
-                    let posting = postings[index].expect("foreign clearing leg");
-                    if matches!(record.kind, TransferKind::FxFee | TransferKind::Tax)
-                        || posting.eliminated > 0
-                        || posting.rounded_zero_debit
-                    {
-                        continue;
-                    }
-                    let actor = if incoming { record.payee } else { record.payer };
-                    let Some(group) = self.group_row(actor, index, false) else {
-                        continue;
-                    };
-                    let mut counterparts = opposing
-                        .iter()
-                        .copied()
-                        .filter(|&other| {
-                            records[other].kind == record.kind
-                                && records[other].turn == record.turn
-                                && postings[other].is_some_and(|posting| posting.linked_once)
-                        })
-                        .peekable();
-                    let issue = if !posting.linked_once || counterparts.peek().is_none() {
-                        ReconciliationIssue::Unmatched
-                    } else if incoming
-                        && counterparts.any(|other| {
-                            self.group_row(records[other].payer, other, false) == Some(group)
-                        })
-                    {
-                        ReconciliationIssue::MissingBasis
-                    } else {
-                        continue;
-                    };
-                    issues
-                        .entry((group, record.kind))
-                        .and_modify(|found| *found = (*found).max(issue))
-                        .or_insert(issue);
-                }
+                self.collect_issues(incoming, legs, opposing, postings, &mut issues);
             }
             for ((group, _), issue) in issues {
                 let row = summary.entry(group).or_default();
@@ -92,5 +55,53 @@ impl Fold<'_> {
             }
         }
         summary
+    }
+
+    fn collect_issues(
+        &self,
+        incoming: bool,
+        legs: &[usize],
+        opposing: &[usize],
+        postings: &[Option<ForeignPosting>],
+        issues: &mut BTreeMap<(usize, TransferKind), ReconciliationIssue>,
+    ) {
+        let records = self.journal.records();
+        for &index in legs {
+            let record = records[index];
+            let posting = postings[index].expect("foreign clearing leg");
+            if matches!(record.kind, TransferKind::FxFee | TransferKind::Tax)
+                || posting.eliminated > 0
+                || posting.rounded_zero_debit
+            {
+                continue;
+            }
+            let actor = if incoming { record.payee } else { record.payer };
+            let Some(group) = self.group_row(actor, index, false) else {
+                continue;
+            };
+            let mut counterparts = opposing
+                .iter()
+                .copied()
+                .filter(|&other| {
+                    records[other].kind == record.kind
+                        && records[other].turn == record.turn
+                        && postings[other].is_some_and(|posting| posting.linked_once)
+                })
+                .peekable();
+            let issue = if !posting.linked_once || counterparts.peek().is_none() {
+                ReconciliationIssue::Unmatched
+            } else if incoming
+                && counterparts
+                    .any(|other| self.group_row(records[other].payer, other, false) == Some(group))
+            {
+                ReconciliationIssue::MissingBasis
+            } else {
+                continue;
+            };
+            issues
+                .entry((group, record.kind))
+                .and_modify(|found| *found = (*found).max(issue))
+                .or_insert(issue);
+        }
     }
 }

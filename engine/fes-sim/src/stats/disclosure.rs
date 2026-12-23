@@ -174,18 +174,7 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
     let purses = w.get::<PurseState>();
     let continent = |n: i32| nodes.continent[n as usize] as usize;
     let convert = |amount, from, g: usize| fx.convert(amount, from, continent(groups.node[g]));
-    let mut out: Vec<_> = groups
-        .cash
-        .iter()
-        .enumerate()
-        .map(|(group, &cash)| Balance {
-            cash: cash + w.reserved_group_cash(group),
-            inputs: Some(0),
-            facilities: Some(0),
-            ventures: Some(0),
-            ..Default::default()
-        })
-        .collect();
+    let mut out = opening_balances(w, groups);
     for f in 0..facilities.count() {
         let g = facilities.group[f] as usize;
         if let Some(b) = out.get_mut(g) {
@@ -205,29 +194,7 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
             }
         }
     }
-    for ((group, currency), inventory) in super::inventory::group_inventory(w, nodes) {
-        let group = group as usize;
-        if let Some(balance) = out.get_mut(group) {
-            balance.inputs = balance.inputs.and_then(|total| {
-                if inventory.unknown_units > 0 {
-                    return None;
-                }
-                let from = currency as usize;
-                let to = continent(groups.node[group]);
-                let cost = inventory.group_cost;
-                // Match CurrencyState's rounding and retain a wide total until the filing.
-                let converted = if from == to {
-                    cost
-                } else {
-                    let rate = (fx.exchange_rate[from] / fx.exchange_rate[to]).raw();
-                    cost.checked_mul(i128::from(rate))?
-                        .checked_add(i128::from(Fx::ONE_RAW / 2))?
-                        >> Fx::FRACTION_BITS
-                };
-                (i128::from(total) + converted).try_into().ok()
-            });
-        }
-    }
+    add_inventory_balances(w, nodes, groups, fx, &mut out);
     for (buyer, amount) in crate::agents::order_system::reserved_balances(w) {
         if let Account::Merchant(a) = buyer {
             let a = a as usize;
@@ -260,7 +227,75 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
     }
     add_credit_balances(w, nodes, &mut out, convert);
     add_contract_balances(w, nodes, &mut out, convert);
-    let bonds = w.get::<BondTable>();
+    add_bond_balances(
+        w.get::<BondTable>(),
+        purses,
+        groups,
+        nodes,
+        &mut out,
+        convert,
+    );
+    out
+}
+
+fn opening_balances(w: &WorldState, groups: &GroupTable) -> Vec<Balance> {
+    groups
+        .cash
+        .iter()
+        .enumerate()
+        .map(|(group, &cash)| Balance {
+            cash: cash + w.reserved_group_cash(group),
+            inputs: Some(0),
+            facilities: Some(0),
+            ventures: Some(0),
+            ..Default::default()
+        })
+        .collect()
+}
+
+fn add_inventory_balances(
+    w: &WorldState,
+    nodes: &NodeTable,
+    groups: &GroupTable,
+    fx: &CurrencyState,
+    out: &mut [Balance],
+) {
+    let continent = |n: i32| nodes.continent[n as usize] as usize;
+    for ((group, currency), inventory) in super::inventory::group_inventory(w, nodes) {
+        let group = group as usize;
+        let Some(balance) = out.get_mut(group) else {
+            continue;
+        };
+        balance.inputs = balance.inputs.and_then(|total| {
+            if inventory.unknown_units > 0 {
+                return None;
+            }
+            let from = currency as usize;
+            let to = continent(groups.node[group]);
+            let cost = inventory.group_cost;
+            // Match CurrencyState's rounding and retain a wide total until the filing.
+            let converted = if from == to {
+                cost
+            } else {
+                let rate = (fx.exchange_rate[from] / fx.exchange_rate[to]).raw();
+                cost.checked_mul(i128::from(rate))?
+                    .checked_add(i128::from(Fx::ONE_RAW / 2))?
+                    >> Fx::FRACTION_BITS
+            };
+            (i128::from(total) + converted).try_into().ok()
+        });
+    }
+}
+
+fn add_bond_balances(
+    bonds: &BondTable,
+    purses: &PurseState,
+    groups: &GroupTable,
+    nodes: &NodeTable,
+    out: &mut [Balance],
+    convert: impl Fn(i64, usize, usize) -> i64,
+) {
+    let continent = |n: i32| nodes.continent[n as usize] as usize;
     for r in 0..bonds.count() {
         let issuer = bonds.issuer[r];
         if issuer >= 0 && bonds.holder[r] == !issuer {
@@ -279,7 +314,6 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
             out[g].bond_holdings += convert(bonds.face[r] + bonds.interest[r], from, g);
         }
     }
-    out
 }
 
 fn add_contract_balances(

@@ -73,6 +73,132 @@ pub struct OwnedFlow<'a> {
     pub facility_group: &'a [i32],
 }
 
+struct DomesticRoute {
+    from: i32,
+    source: usize,
+    good: i32,
+    provider: i32,
+    to: i32,
+    wage_per_unit: Fx,
+    toll_per_unit: i64,
+    turn: i32,
+}
+
+struct DomesticShipment {
+    buyer: Account,
+    destination: usize,
+    price: i64,
+    units: i32,
+    arrived: i32,
+}
+
+impl FlowJob<'_> {
+    fn settle_domestic(
+        &mut self,
+        route: &DomesticRoute,
+        owners: &mut OwnedFlow<'_>,
+        carrier: usize,
+        shipment: DomesticShipment,
+        fills: Vec<LotFill>,
+        journal: &mut Journal,
+    ) {
+        let DomesticRoute {
+            from,
+            source,
+            good,
+            provider,
+            to,
+            wage_per_unit,
+            toll_per_unit,
+            turn,
+        } = *route;
+        let DomesticShipment {
+            buyer,
+            price,
+            units,
+            ..
+        } = shipment;
+        let wage_for = |units| wage_per_unit.mul_int(units).max(0);
+        let mut balance = std::mem::take(&mut owners.merchant_cash[carrier]);
+        owners.pay_sellers(
+            from,
+            source,
+            &fills,
+            buyer,
+            buyer,
+            &mut balance,
+            self.household_cash,
+            price,
+            good,
+            self.continent[u(from)],
+            turn,
+            journal,
+        );
+        self.pay_freight_wage(
+            buyer,
+            &mut balance,
+            provider,
+            wage_for(i64::from(units)),
+            turn,
+            journal,
+        );
+        self.pay_toll(
+            to,
+            buyer,
+            &mut balance,
+            i64::from(units) * toll_per_unit,
+            turn,
+            journal,
+        );
+        owners.merchant_cash[carrier] = balance;
+        let charges = wage_for(i64::from(units)) + i64::from(units) * toll_per_unit;
+        self.consign_domestic(owners, shipment, fills, charges);
+    }
+
+    fn consign_domestic(
+        &self,
+        owners: &mut OwnedFlow<'_>,
+        shipment: DomesticShipment,
+        fills: Vec<LotFill>,
+        charges: i64,
+    ) {
+        let DomesticShipment {
+            buyer,
+            destination,
+            price,
+            units,
+            arrived,
+        } = shipment;
+        let share = |prefix: i32| -> i64 {
+            (i128::from(charges) * i128::from(prefix) / i128::from(units)) as i64
+        };
+        let mut prefix = 0;
+        for fill in fills {
+            let surviving = fill.units.min(arrived.saturating_sub(prefix));
+            let extra = share(prefix + fill.units) - share(prefix);
+            prefix += fill.units;
+            if surviving == 0 {
+                continue;
+            }
+            let basis =
+                owners.acquired_basis(buyer, fill, price * i64::from(fill.units), extra, Fx::ONE);
+            let intake = self.price[destination];
+            assert!(match basis {
+                Some(cost) => owners.lots.consign_with_basis(
+                    destination,
+                    buyer,
+                    surviving,
+                    intake,
+                    cost.allocate(surviving, fill.units),
+                ),
+                None => owners
+                    .lots
+                    .consign_at(destination, buyer, surviving, intake),
+            });
+        }
+    }
+}
+
 struct Settlement<'a> {
     owners: OwnedFlow<'a>,
     journal: &'a mut Journal,
@@ -374,7 +500,16 @@ impl FlowJob<'_> {
             self.route_expected_loss[u(route)].wrapping_mul(self.vehicle_danger_raw[n]),
         );
         let wage_per_unit = Fx::from_raw(margin_raw) * Fx::from_raw(self.wage_raw);
-        let wage_for = |units| wage_per_unit.mul_int(units).max(0);
+        let terms = DomesticRoute {
+            from,
+            source,
+            good,
+            provider,
+            to,
+            wage_per_unit,
+            toll_per_unit,
+            turn: ledger.turn,
+        };
         for i in 0..owners.carriers[n].len() {
             let (carrier, room) = owners.carriers[n][i];
             if self.continent[u(owners.merchant_home[carrier])] != self.continent[n] {
@@ -392,71 +527,20 @@ impl FlowJob<'_> {
             }
             let arrived = units
                 - Fx::mul_int_raw(i64::from(units), loss_raw).clamp(0, i64::from(units)) as i32;
-            let mut balance = std::mem::take(&mut owners.merchant_cash[carrier]);
-            owners.pay_sellers(
-                from,
-                source,
-                &fills,
-                buyer,
-                buyer,
-                &mut balance,
-                self.household_cash,
-                price,
-                good,
-                self.continent[n],
-                ledger.turn,
-                ledger.journal,
-            );
-            self.pay_freight_wage(
-                buyer,
-                &mut balance,
-                provider,
-                wage_for(i64::from(units)),
-                ledger.turn,
-                ledger.journal,
-            );
-            self.pay_toll(
-                to,
-                buyer,
-                &mut balance,
-                i64::from(units) * toll_per_unit,
-                ledger.turn,
-                ledger.journal,
-            );
-            owners.merchant_cash[carrier] = balance;
-            let charges = wage_for(i64::from(units)) + i64::from(units) * toll_per_unit;
-            let share = |prefix: i32| -> i64 {
-                (i128::from(charges) * i128::from(prefix) / i128::from(units)) as i64
-            };
-            let mut prefix = 0;
-            for fill in fills {
-                let surviving = fill.units.min(arrived.saturating_sub(prefix));
-                let extra = share(prefix + fill.units) - share(prefix);
-                prefix += fill.units;
-                if surviving == 0 {
-                    continue;
-                }
-                let basis = owners.acquired_basis(
+            self.settle_domestic(
+                &terms,
+                owners,
+                carrier,
+                DomesticShipment {
                     buyer,
-                    fill,
-                    price * i64::from(fill.units),
-                    extra,
-                    Fx::ONE,
-                );
-                let intake = self.price[destination];
-                assert!(match basis {
-                    Some(cost) => owners.lots.consign_with_basis(
-                        destination,
-                        buyer,
-                        surviving,
-                        intake,
-                        cost.allocate(surviving, fill.units),
-                    ),
-                    None => owners
-                        .lots
-                        .consign_at(destination, buyer, surviving, intake),
-                });
-            }
+                    destination,
+                    price,
+                    units,
+                    arrived,
+                },
+                fills,
+                ledger.journal,
+            );
             owners.sold[source] = owners.sold[source].saturating_add(units);
             owners.deposited[destination] = owners.deposited[destination].saturating_add(arrived);
             let used = i64::from(units) * weight;

@@ -2,50 +2,16 @@ use super::aggregate::{Flows, QuarterStats, Scope, StatsHistory};
 use super::office::{published_cash_by_counterparty, Period};
 use super::{Sector, TransferKind};
 
-#[test]
-fn freight_publication_requires_coverage_and_release_and_uses_unloading_scope() {
+fn check_freight_breakdown(
+    ctx: &mut crate::SimContext,
+    actor: super::visibility::EconomicActor,
+    scope: Scope,
+    other: i32,
+    nation: i32,
+) {
     use super::office::{office_table, Table};
-    use super::visibility::EconomicActor;
     use crate::clock::WEEKS_PER_QUARTER;
-    use crate::world::NodeTable;
-    use fes_core::WorldLevel;
 
-    let mut sim = super::journal_tests::fixture();
-    let ctx = sim.context_mut();
-    let nodes = ctx.services.get::<NodeTable>();
-    let nation = nodes.level_start(WorldLevel::Nation);
-    let other = nation + 1;
-    let scope = Scope::Nation(nation);
-    let actor = EconomicActor::Government(0);
-    ctx.world.stats_history.push(QuarterStats {
-        year: 1,
-        quarter: 1,
-        ..Default::default()
-    });
-    let lag = ctx.services.database.config.statistics_publish_lag_weeks as i32;
-    ctx.world.freight_evidence.observe_week(0);
-    ctx.world.freight_evidence.record(0, other, nation, 0, 2);
-    ctx.world.freight_evidence.record(0, nation, other, 0, 3);
-    let table = |ctx: &crate::SimContext| {
-        office_table(
-            ctx,
-            actor,
-            scope,
-            Period::Quarter(1, 1),
-            Table::AggregateFreight,
-        )
-    };
-    ctx.world.get_mut::<crate::SimClock>().turn = WEEKS_PER_QUARTER + lag;
-    assert!(table(ctx).is_none());
-    for turn in 1..WEEKS_PER_QUARTER {
-        ctx.world.freight_evidence.observe_week(turn);
-    }
-    ctx.world.get_mut::<crate::SimClock>().turn -= 1;
-    assert!(table(ctx).is_none());
-    ctx.world.get_mut::<crate::SimClock>().turn += 1;
-    let rows = table(ctx).unwrap().rows;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].1, [0, 2]);
     assert!(office_table(
         ctx,
         actor,
@@ -90,6 +56,53 @@ fn freight_publication_requires_coverage_and_release_and_uses_unloading_scope() 
     .unwrap()
     .rows
     .is_empty());
+}
+
+#[test]
+fn freight_publication_requires_coverage_and_release_and_uses_unloading_scope() {
+    use super::office::{office_table, Table};
+    use super::visibility::EconomicActor;
+    use crate::clock::WEEKS_PER_QUARTER;
+    use crate::world::NodeTable;
+    use fes_core::WorldLevel;
+
+    let mut sim = super::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let nation = nodes.level_start(WorldLevel::Nation);
+    let other = nation + 1;
+    let scope = Scope::Nation(nation);
+    let actor = EconomicActor::Government(0);
+    ctx.world.stats_history.push(QuarterStats {
+        year: 1,
+        quarter: 1,
+        ..Default::default()
+    });
+    let lag = ctx.services.database.config.statistics_publish_lag_weeks as i32;
+    ctx.world.freight_evidence.observe_week(0);
+    ctx.world.freight_evidence.record(0, other, nation, 0, 2);
+    ctx.world.freight_evidence.record(0, nation, other, 0, 3);
+    let table = |ctx: &crate::SimContext| {
+        office_table(
+            ctx,
+            actor,
+            scope,
+            Period::Quarter(1, 1),
+            Table::AggregateFreight,
+        )
+    };
+    ctx.world.get_mut::<crate::SimClock>().turn = WEEKS_PER_QUARTER + lag;
+    assert!(table(ctx).is_none());
+    for turn in 1..WEEKS_PER_QUARTER {
+        ctx.world.freight_evidence.observe_week(turn);
+    }
+    ctx.world.get_mut::<crate::SimClock>().turn -= 1;
+    assert!(table(ctx).is_none());
+    ctx.world.get_mut::<crate::SimClock>().turn += 1;
+    let rows = table(ctx).unwrap().rows;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].1, [0, 2]);
+    check_freight_breakdown(ctx, actor, scope, other, nation);
     assert!(office_table(
         ctx,
         EconomicActor::Government(1),

@@ -381,7 +381,7 @@ fn all_or_nothing_counts_store_and_market_together() {
 }
 
 #[test]
-fn world_starts_with_four_weeks() {
+fn world_starts_with_four_weeks_of_what_keeps() {
     let sim = build_sample(&[]);
     let db = &sim.context().services.database;
     let facilities = sim.world().get::<FacilityTable>();
@@ -393,9 +393,15 @@ fn world_starts_with_four_weeks() {
             if own_output(line.good.base_index()) {
                 continue;
             }
+            let spoil = db.goods[line.good.0 as usize].traits.spoil_permille;
+            let weeks = if spoil > db.config.seasons_keep_spoil_permille {
+                1
+            } else {
+                4
+            };
             assert_eq!(
                 held(&sim, f, line.good.0),
-                4 * i64::from(line.quantity),
+                weeks * i64::from(line.quantity),
                 "facility {f}"
             );
             with_store += 1;

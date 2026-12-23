@@ -201,13 +201,15 @@ pub struct MerchantTripStats {
 }
 
 /// What makers selling at each market plan to make (C# `DemandForecast`, `agents.demand_forecast`,
-/// version 1); every column is per market cell.
+/// version 2); every column is per market cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DemandForecast {
     /// Raw Fx: the share of capacity factories selling there run at.
     pub plan: Vec<i64>,
     /// Units factories made this quarter.
     pub produced: Vec<i64>,
+    /// Units on offer that spoiled on the shelf this quarter.
+    pub spoiled: Vec<i64>,
     pub forecast: Vec<i64>,
     pub stock_at_start: Vec<i64>,
 }
@@ -217,6 +219,7 @@ impl DemandForecast {
         Self {
             plan: vec![Fx::ONE_RAW; cells],
             produced: vec![0; cells],
+            spoiled: vec![0; cells],
             forecast: vec![0; cells],
             stock_at_start: vec![0; cells],
         }
@@ -229,19 +232,25 @@ impl Component for DemandForecast {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.plan);
         write_col(w, &self.produced);
+        write_col(w, &self.spoiled);
         write_items(w, &self.forecast);
         write_items(w, &self.stock_at_start);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.plan)?;
         read_col(r, &mut self.produced)?;
+        if version >= 2 {
+            read_col(r, &mut self.spoiled)?;
+        } else {
+            self.spoiled.fill(0);
+        }
         read_items(r, &mut self.forecast)?;
         read_items(r, &mut self.stock_at_start)
     }

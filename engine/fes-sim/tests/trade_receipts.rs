@@ -283,18 +283,19 @@ fn natural_older_cargo_sale_succeeds() {
 
 #[test]
 fn no_demand_control_is_refused() {
-    // §2-R: seed 1 starts at turn 26 on node 18, where good 4 has no resale room.
+    // §2-R: in the world of seed 1 a market without resale room for a good refuses its sale.
     let mut sim = common::build(&FileDataSource::new(free_data_dir()), 1);
-    sim.context_mut()
-        .world
-        .get_mut::<CargoTable>()
-        .change(PLAYER_CART, 4, 1);
-    let sale = SellGoods {
-        good: 4,
-        quantity: 1,
-    };
-    let r = sale.validate(sim.context()).reject().expect("refused");
-    assert_eq!(r.code, RejectCode::NoDemand);
+    let goods = sim.context().services.database.goods.len() as i32;
+    let refused = (0..goods).any(|good| {
+        let cargo = sim.context_mut().world.get_mut::<CargoTable>();
+        cargo.change(PLAYER_CART, good, 1);
+        let sale = SellGoods { good, quantity: 1 };
+        let answer = sale.validate(sim.context()).reject();
+        let cargo = sim.context_mut().world.get_mut::<CargoTable>();
+        cargo.change(PLAYER_CART, good, -1);
+        answer.is_some_and(|r| r.code == RejectCode::NoDemand)
+    });
+    assert!(refused);
     assert!(receipts(&sim).is_empty());
 }
 

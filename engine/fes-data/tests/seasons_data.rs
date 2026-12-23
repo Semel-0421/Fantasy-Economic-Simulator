@@ -449,3 +449,21 @@ fn drought_and_bumper_harvest_are_gone() {
     }
     assert!(has(&free, "mine_collapse"));
 }
+
+#[test]
+fn the_old_decay_keys_are_rejected() {
+    for key in ["market.decay_permille", "market.decay_cover_weeks"] {
+        let [source, _] = shipped();
+        let config = source.read_text("config.csv").unwrap();
+        let old = Edited {
+            base: &source,
+            file: "config.csv",
+            text: Some(format!("{config}\n{key},0\n")),
+        };
+        let error = GameDatabase::load(&old).unwrap_err().to_string();
+        assert!(
+            error.contains(key) && error.contains("spoil_permille"),
+            "{error}"
+        );
+    }
+}

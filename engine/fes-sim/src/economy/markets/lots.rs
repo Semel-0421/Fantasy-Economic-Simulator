@@ -385,13 +385,8 @@ impl MarketStore {
             .sum()
     }
 
-    pub(crate) fn held_by(&self, cell: usize, owner: Account) -> i32 {
-        self.lots
-            .cell_reservations(cell)
-            .chain(self.lots.cell_pledges(cell))
-            .filter(|lot| lot.owner == owner)
-            .map(|lot| lot.units)
-            .sum()
+    pub(crate) fn titled_to(&self, cell: usize, owner: Account) -> i64 {
+        self.lots.titled_to(cell, owner)
     }
 
     pub fn eligible_owned_units(

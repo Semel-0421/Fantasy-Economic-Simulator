@@ -2,7 +2,15 @@
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_core::testing::fixtures_dir;
+use fes_data::database::GameDatabase;
 use fes_save::read_save;
+
+/// For tests of what moves goods other than spoilage.
+pub fn stop_spoilage(db: &mut GameDatabase) {
+    for good in &mut db.goods {
+        good.traits.spoil_permille = 0;
+    }
+}
 
 /// For every run's `start.save`: reads section `key` into a fresh `C`, writes it back and asserts
 /// the bytes are identical (reporting the first differing offset).

@@ -10,6 +10,13 @@ const LARGEST_SHIFT: i32 = 2;
 const WEEKS: i32 = 52;
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
+    for old in ["market.decay_permille", "market.decay_cover_weeks"] {
+        if r.get(old).is_some() {
+            return Err(bad(&format!(
+                "config.csv: {old} is gone; each good's rate is goods.csv spoil_permille."
+            )));
+        }
+    }
     let keys: [(&str, &mut i32); 7] = [
         (
             "households.fresh_premium_permille",

@@ -133,7 +133,7 @@ fn transport_database(data: &FileDataSource, mode: i32) -> GameDatabase {
     db.config.exchange_fee = Fx::ZERO;
     db.config.market_commission_permille = 0;
     db.config.market_storage_permille_per_week = 0;
-    db.config.market_decay_permille = 0;
+    crate::testing::stop_spoilage(&mut db);
     db
 }
 

@@ -68,3 +68,56 @@ Same = the name exists and does what the task says. "Moved" gives the present pl
 - What the tasks need from it: only Task 9's limit (`longest_sold_out` at most 8 weeks) is compared with it, to tell a sell-out the seasons cause from one that was there before. The plan also wants the figures brought to the Planner before Task 1 if the base already exceeds 8.
 - Tasks 1 to 7 take no value from it and can be built without it. Every value they use is a placeholder of the spec behind a named key: `households.fresh_premium_permille`, `seasons.harvest_year_lead_weeks`, `seasons.forecast_lead_weeks`, `seasons.drought_permille`, `seasons.bumper_permille`, `seasons.keep_spoil_permille`, `seasons.min_offer_weeks`, and the columns of `harvest.csv`, `food_groups.csv` and `goods.csv`.
 - Without it, a failure of Task 9 cannot be laid to the seasons.
+
+---
+
+# Built
+
+Commands run from `engine/`. For Tasks 1 and 2 "shown failing" was a compile failure (missing types and imports); Task 4's likewise (11 errors), and `the_old_decay_keys_are_rejected` was written with its implementation and not run red. No full suite, bench, golden or measurement run was made. No test run of the untouched base exists, except the three files named under Task 4.
+
+## Task 1: data (`fa7a5e9`)
+
+Built: `Climate`, `Hemisphere`; `harvest.csv`, `food_groups.csv`, `spoil_permille`, `seasons.*` keys, loaders and checks, both data sets; `engine/fes-data/tests/seasons_data.rs`.
+- `cargo nextest run -p fes-data`: `92 tests run: 92 passed, 5 skipped`
+- `cargo nextest run -p fes-sim --all-features -E 'test(/^(world_module|credibility_standard|private_banks_founding)::/)'`: `41 tests run: 41 passed, 2080 skipped`
+- Departure: `config/parity.rs` is not changed.
+
+## Task 2: calendar (`2827af4`)
+
+Built: `seasons/{mod,calendar}.rs`; climate, hemisphere and calendar place per node.
+- `cargo nextest run -p fes-sim --all-features -E 'test(/seasons::/) | test(/^world_module::/) | test(/world::/)'`: `29 tests run: 29 passed, 2111 skipped`
+- Departures: `Calendar` holds an optional seed (`None` = no draws, tests only); `year_start` is an added public method; `climate_is_inherited` cannot use a city without a region, because `build_nodes` refuses one; added `a_continent_without_a_climate_is_named`.
+
+## Task 4: spoilage by good
+
+Built: `seasons/spoilage.rs` (arithmetic, shelf pass, system `seasons.store_spoilage`, the 50th system); the old decay, its two config keys and their readers are gone, and a config that still has a key is an error naming `goods.csv spoil_permille`; dealers' bids, sellers' plans, the opening's shelf return and the merchants' consignment for facilities expect the good's own loss; `DemandForecast.spoiled` (component version 2; version 1 loads as zero); `LossClass::StoreSpoilage` (4) and `CarryingLossCause::StoreSpoilage` (saved tag 4); one week of store for perishable inputs; the three town delivery paths tell the loss evidence that the goods are not the village's harvest.
+
+Checks:
+- `cargo nextest run -p fes-data`: `93 tests run: 93 passed, 5 skipped`
+- `cargo nextest run -p fes-sim --lib --all-features`: `690 tests run: 690 passed, 16 skipped` (before the last two tests were added and one was widened)
+- `cargo nextest run -p fes-sim --lib --all-features -E 'test(/seasons::|shelf_tests/)'` with those: `53 tests run: 53 passed, 655 skipped`
+- The plan's Step 4 files and the neighbours changed here (15 files of `tests/`): `113 tests run: 113 passed, 1337 skipped`
+- A wider set of 669 neighbouring integration tests ran once before the last fixes: 662 passed, 7 failed, in `preview_equals_applied` (6) and `trade_receipts` (1). Both files pass since. The set was not run again as a whole.
+- Clippy (workspace, all targets, all features, `-D warnings`) and fmt clean.
+
+Existing tests changed because the rule changed. Spoilage was 0 in both data sets until now; `merchant_facility_demand`, `metals_lots` and `preview_equals_applied` all passed on the commit before this task (`35 tests run: 35 passed`).
+
+| Test | Change | Why |
+|---|---|---|
+| `input_store::world_starts_with_four_weeks` | renamed `.._of_what_keeps`; perishables expect 1 week | S3 |
+| `preview_equals_applied` | the scene runs without spoilage | the dealer takes 8% a week off its bid for produce (price 6) and no longer bids |
+| `metals_lots`, `metals_treasure`, `metals_views` (`common::sovereign_lots::capital`) | the scene runs without spoilage | they count sold units of produce |
+| `merchant_facility_demand::with_a_dealer_there_..` | also counts what facilities buy from the dealer | the merchant now sells to the dealer what it consigned before. Probable cause: a week of grain's 1‰ makes consigning worth slightly less than the dealer's bid; not traced |
+| `trade_receipts::no_demand_control_is_refused` | looks for any good without resale room, not good 4 | it named a chance state of seed 1 |
+| the seven files the plan lists | the removed keys became `testing::stop_spoilage` or a set rate | the keys are gone |
+
+**For the lead's eye:** the second row is a real effect, not only a fixture matter. Cheap perishables can lose their dealer in a village altogether. It follows from the approved rule and placeholder rates, so nothing was tuned.
+
+Departures from the plan:
+- `spoil_shelves(ctx, markets, lost)` instead of six separate arguments.
+- No `InputStore::spoil`: the system calls the existing `take_with_basis`.
+- The home-surplus cap (`agents/purses_systems.rs`) keeps its configured weeks; the plan does not name it.
+- `agents/merchants/system.rs` (`fill_consign_rooms`) is a reader the plan did not list.
+- Three of the plan's named cases are covered in a narrower form: the town delivery tests let households eat nothing (the plan: 60 of 100 eaten); the mixed-owner test with an agency lot has a pledged lot, not a reserved or a foreign-sale lot; `old_stock_in_a_store_spoils_every_week` is part of `what_a_facility_bought_this_week_does_not_spoil`.
+
+Not checked: the whole default suite (waits for the lead's order), any effect on prices or supply over time, and the tests that compare `engine/fixtures/data/` (outside the default profile; expected to differ).

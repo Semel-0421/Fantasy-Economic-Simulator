@@ -1,7 +1,6 @@
 //! The price step of one market cell (C# `PriceParams`, `PriceCell`, `PriceKernel`) and C#
 //! `PriceUpdateJob`, ported as a plain loop over markets in order.
 use super::consumption::{Books, Scratch, Tally};
-use super::decay::decay_loss;
 use super::foreign::SupplyDraft;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::MarketStore;
@@ -17,10 +16,6 @@ pub struct PriceParams {
     pub anchor_raw: i64,
     pub stock_pressure_raw: i64,
     pub min_price: i32,
-    /// Share of raw stock above cover lost a week, in permille (0 = no storage loss).
-    pub decay_permille: i32,
-    /// Weeks of a cell's own weekly demand that stay safe from the storage loss.
-    pub decay_cover_weeks: i32,
 }
 
 impl PriceParams {
@@ -31,8 +26,6 @@ impl PriceParams {
             anchor_raw: c.price_anchor_rate.raw(),
             stock_pressure_raw: c.stock_pressure.raw(),
             min_price: c.min_price,
-            decay_permille: c.market_decay_permille,
-            decay_cover_weeks: c.market_decay_cover_weeks,
         }
     }
 }
@@ -365,13 +358,12 @@ impl Reprice {
         } else {
             i64::from(titles.open)
         };
-        let stepped = self.stepped(s, market, c, level, b.markets, available, titles.physical);
-        self.apply_step(market, c, b, stepped);
+        let stepped = self.stepped(s, market, c, level, b.markets, available);
+        self.apply_step(c, b, stepped);
     }
 
     /// The numbers the price step leaves in cell `c`, read from the cell alone: `available` is
-    /// its stock on offer and `physical` its units on the shelf.
-    #[allow(clippy::too_many_arguments)]
+    /// its stock on offer.
     pub(super) fn stepped(
         &self,
         s: &Scratch<'_>,
@@ -380,7 +372,6 @@ impl Reprice {
         level: usize,
         m: &MarketStore,
         available: i64,
-        physical: i32,
     ) -> Stepped {
         let value_mul = s.value_mul(market, c, m);
         let sold = i64::from(m.sold_owned[c]);
@@ -406,30 +397,17 @@ impl Reprice {
             &mut cell,
             m.input_bid[c],
         );
-        let decays = self.params.decay_permille > 0 && m.good_raw[m.cell_good[c] as usize] == 1;
-        let loss = if decays {
-            decay_loss(
-                i64::from(physical),
-                i64::from(weekly),
-                i64::from(self.params.decay_cover_weeks),
-                i64::from(self.params.decay_permille),
-                i64::from(self.level_elapsed[level]),
-            )
-        } else {
-            0
-        };
         Stepped {
             price: cell.price,
             prev_price: cell.prev_price,
             demand: cell.demand,
             cleared,
             weekly,
-            loss,
         }
     }
 
-    /// Writes a stepped cell and charges its storage loss to the owners.
-    pub(super) fn apply_step(&self, market: usize, c: usize, b: &mut Books, stepped: Stepped) {
+    /// Writes a stepped cell.
+    pub(super) fn apply_step(&self, c: usize, b: &mut Books, stepped: Stepped) {
         let m = &mut *b.markets;
         m.sold_owned[c] = 0;
         m.deposited_owned[c] = 0;
@@ -439,24 +417,6 @@ impl Reprice {
         m.price[c] = stepped.price;
         m.prev_price[c] = stepped.prev_price;
         m.demand[c] = stepped.demand;
-        if stepped.loss <= 0 {
-            return;
-        }
-        let probe = b.fx.world.probe();
-        probe.count(Counter::PricingSpoilCells, 1);
-        probe.count_with(Counter::PricingSpoilLots, || m.titled_lot_count(c) as u64);
-        let (_, lots) = m.spoil_with_owners(c, stepped.loss);
-        b.fx.shelf_changed(m, c);
-        let held = m.owned_by(
-            c,
-            crate::stats::Account::Households(b.fx.world.household_account_node(market as i32)),
-        );
-        b.cash.spoilage.push(crate::stats::losses::MarketSpoilage {
-            market,
-            cell: c,
-            remaining_consigned: i64::from(held),
-            lots,
-        });
     }
 }
 
@@ -468,7 +428,6 @@ pub(super) struct Stepped {
     demand: i32,
     cleared: i32,
     weekly: i32,
-    loss: i64,
 }
 
 #[path = "reprice/step_survey.rs"]

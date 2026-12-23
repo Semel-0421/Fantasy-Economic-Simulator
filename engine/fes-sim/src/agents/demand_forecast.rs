@@ -283,9 +283,11 @@ impl DemandForecastSystem {
         }
         let state = world.get_mut::<DemandForecast>();
         for (c, &stock) in self.need.iter().enumerate() {
-            let left = (state.stock_at_start[c] + state.produced[c] - stock).max(0);
+            let supplied = state.stock_at_start[c] + state.produced[c] - state.spoiled[c];
+            let left = (supplied - stock).max(0);
             state.stock_at_start[c] = stock;
             state.produced[c] = 0;
+            state.spoiled[c] = 0;
             state.forecast[c] = (state.forecast[c] + left) / 2;
         }
         let orders = world.get::<OrderTable>();

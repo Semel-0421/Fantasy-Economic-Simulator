@@ -4,7 +4,8 @@
 use crate::common;
 
 use common::data_dir;
-use fes_data::FileDataSource;
+use fes_data::database::GameDatabase;
+use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::GroupTable;
@@ -72,7 +73,12 @@ fn build(start: &str) -> Simulation {
     );
     let def = ScenarioDef::parse(&text).expect("scenario");
     let source = FileDataSource::new(data_dir());
-    let mut sim = SimulationBuilder::from_data(&source, 1)
+    // Nothing spoils: a dealer takes the expected loss off its bid, for produce down to no bid.
+    let mut db = GameDatabase::load(&source).expect("database");
+    fes_sim::testing::stop_spoilage(&mut db);
+    let map = MapDef::load(&source).expect("map");
+    let mut sim = SimulationBuilder::new(db, map, 1)
+        .with_default_modules()
         .and_then(|b| b.add_module(Box::new(ProbeModule)))
         .expect("builder")
         .scenario(def)

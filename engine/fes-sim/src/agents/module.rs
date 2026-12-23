@@ -96,6 +96,7 @@ impl Module for AgentsModule {
 fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::TravelSystem))?;
     b.add_system(Box::new(super::MerchantSystem::default()))?;
+    b.add_system(Box::new(crate::seasons::spoilage::StoreSpoilageSystem))?;
     b.add_system(Box::new(super::ProductionSystem))?;
     b.add_system(Box::new(super::requests::RequestSystem::default()))?;
     b.add_system(Box::new(super::HouseholdSpendingSystem))?;

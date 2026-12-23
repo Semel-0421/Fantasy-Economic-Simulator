@@ -1,11 +1,13 @@
 //! `agents.input_store`: what each facility holds of its recipe's inputs and aids, so it does not
-//! starve between market deliveries (economy-flow spec 6.8, 6.9). It never spoils. Rows follow the
+//! starve between market deliveries (economy-flow spec 6.8, 6.9). It spoils by
+//! `seasons::spoilage`. Rows follow the
 //! facility index, so an owner change, seizure or closing leaves the store with the facility.
 use super::facilities::FacilityTable;
 use super::production::lines::{find_nearest_market, input_grades};
 use super::production::seed::is_seed;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
+use crate::seasons::spoilage::store_weeks;
 use crate::stats::Account;
 use crate::world::{
     Component, EditLog, EditUndo, NodeTable, PartialUndo, RollbackRegion, SettlementEdits,
@@ -244,26 +246,31 @@ impl InputStore {
         }
     }
 
-    /// What a new world holds: `start_store_weeks` of every input and aid of every facility's
+    /// What a new world holds: `start_store_weeks` (one week of a perishable) of every input and aid of every facility's
     /// recipe at level 1, under a cap of `store_cap_weeks`; a required input the facility makes
     /// itself (its seed) starts full.
     pub fn at_start(facilities: &FacilityTable, db: &GameDatabase) -> Self {
-        let weeks = i64::from(db.config.request_start_store_weeks);
-        let cap_weeks = i64::from(db.config.request_store_cap_weeks);
         let mut store = Self::default();
         for f in 0..facilities.count() {
             let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
-            store.stock_recipe(f, recipe, weeks, cap_weeks);
+            store.stock_recipe(f, db, recipe);
         }
         store
     }
 
-    fn stock_recipe(&mut self, f: usize, recipe: &RecipeDef, weeks: i64, cap_weeks: i64) {
+    pub(crate) fn stock_recipe(&mut self, f: usize, db: &GameDatabase, recipe: &RecipeDef) {
+        let config = &db.config;
+        let cap_weeks = i64::from(config.request_store_cap_weeks);
         let lines = recipe.inputs.iter().map(|l| (l, is_seed(recipe, l)));
         for (line, seed) in lines.chain(recipe.aids.iter().map(|l| (l, false))) {
             let need = i64::from(line.quantity);
+            let weeks = store_weeks(db, line.good.0, config.request_start_store_weeks);
             self.set_cap(f, line.good.0, need * cap_weeks);
-            self.add(f, line.good.0, need * if seed { cap_weeks } else { weeks });
+            self.add(
+                f,
+                line.good.0,
+                need * if seed { cap_weeks } else { i64::from(weeks) },
+            );
         }
     }
 }
@@ -443,8 +450,9 @@ mod tests {
             })
             .expect("an aid of an output good (toolsmith_e2)");
         let mut store = InputStore::default();
-        store.stock_recipe(0, recipe, 4, 8);
+        store.stock_recipe(0, &db, recipe);
         let aid = &recipe.aids[0];
-        assert_eq!(store.held(0, aid.good.0), 4 * i64::from(aid.quantity));
+        let weeks = i64::from(db.config.request_start_store_weeks);
+        assert_eq!(store.held(0, aid.good.0), weeks * i64::from(aid.quantity));
     }
 }

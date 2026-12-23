@@ -170,7 +170,10 @@ pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery
                 Some(cell) => {
                     let units = want.min(i64::from(markets.consign_room(cell))) as i32;
                     if units > 0 {
+                        let old = markets.titled_to(cell, owner);
                         assert!(markets.consign_owned(cell, owner, units));
+                        let evidence = &mut world.loss_evidence;
+                        evidence.consign_bought(cell, old, i64::from(units));
                     }
                     (i64::from(units), want - i64::from(units))
                 }
@@ -208,6 +211,7 @@ fn consign_landed(
     (units, turn): (i32, i32),
 ) {
     let markets = world.get_mut::<MarketStore>();
+    let old = markets.titled_to(cell, owner);
     let basis = flight
         .basis
         .map(|cost| cost.allocate_quantity(i64::from(units), flight.qty));
@@ -216,6 +220,10 @@ fn consign_landed(
             assert!(markets.consign_owned_with_basis(cell, owner, units, basis))
         }
         None => assert!(markets.consign_owned(cell, owner, units)),
+    }
+    if matches!(owner, Account::Households(_)) {
+        let evidence = &mut world.loss_evidence;
+        evidence.consign_bought(cell, old, i64::from(units));
     }
     world
         .freight_evidence

@@ -23,7 +23,6 @@ mod labor_tax_and_defense;
 mod levels;
 mod licenses_and_specialties;
 mod living_start;
-mod market_decay;
 mod merchant_judgement;
 mod merchant_traits;
 mod migration_and_investment;
@@ -159,7 +158,6 @@ impl SimulationConfig {
         guidance::apply(self, r)?;
         start::apply(self, r)?;
         request::apply(self, r)?;
-        market_decay::apply(self, r)?;
         seasons::apply(self, r)?;
         private_banks::apply(self, r)?;
         credibility::apply(self, r)?;

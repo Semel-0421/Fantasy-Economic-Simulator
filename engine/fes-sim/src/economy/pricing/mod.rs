@@ -3,7 +3,6 @@
 //! level is due reprices, consuming the supply and demand accumulated since its previous update.
 //! The C# Burst jobs run here as plain loops over markets in index order.
 pub mod consumption;
-pub mod decay;
 pub mod demand;
 mod exchange_setup;
 mod foreign;
@@ -119,6 +118,7 @@ impl System for PricingSystem {
         let mut reservations = run(ctx, &mut markets, &mut cash, &mut wanted, &mut met, self);
 
         let mark = ctx.world.probe().timer();
+        crate::seasons::spoilage::spoil_shelves(ctx, &mut markets, &mut cash.spoilage);
         close_spoilage(ctx, &markets, &mut cash);
         ctx.world.probe().stop("pricing/close_spoilage", mark);
         let households = ctx.world.get_mut::<HouseholdState>();

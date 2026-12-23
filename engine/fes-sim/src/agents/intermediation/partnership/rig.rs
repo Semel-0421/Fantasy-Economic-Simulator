@@ -2,6 +2,7 @@
 use super::figures::{CompanyFigures, RowAssets};
 use super::{assets, Liability, PartnershipBook, Stake, StakeForm, WorkingAccount};
 use crate::agents::cargo::merchant_holder;
+use crate::agents::contract_system::{of_merchant, ContractRoute, NewContract};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::{Debt, DebtKind};
@@ -226,6 +227,25 @@ impl Firm {
         };
         self.table_mut().intermediation.debts.push(debt);
         self
+    }
+
+    /// The company holds an advance for goods it has not delivered.
+    pub fn deposit(&mut self, coins: i64) {
+        let (seller, buyer, home) = (self.company, of_merchant(self.next_row()), self.home);
+        let route = ContractRoute {
+            from_node: home,
+            to_node: home,
+            ..ContractRoute::default()
+        };
+        self.table_mut().add(NewContract {
+            seller,
+            buyer,
+            route,
+            quantity: 1,
+            unit_price: coins,
+            end_turn: OPENING + 13,
+            prepaid: coins,
+        });
     }
 
     pub fn table(&self) -> &ContractTable {

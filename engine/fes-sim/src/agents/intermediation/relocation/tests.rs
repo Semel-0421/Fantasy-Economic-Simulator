@@ -586,3 +586,64 @@ fn relocation_r83_fee_uses_gross_capacity_and_debits_the_new_hq() {
             .contains_key(&TransferKind::FxFee));
     }
 }
+
+#[test]
+fn a_relocating_company_keeps_its_figures() {
+    use crate::agents::intermediation::partnership::{
+        assets::row_assets, figures::RowFigures, Liability, Stake, WorkingAccount,
+    };
+    for (capital, expected) in [(80, (157, 40)), (0, (0, 43))] {
+        let mut fixture = Fixture::with_fee(1, 10_000, Fx::from_permille(10));
+        let journey = fixture.departure(150);
+        let (company, row) = (journey.company, journey.row);
+        let source = fixture.source_currency;
+        let rates = fixture.sim.context_mut().world.get_mut::<CurrencyState>();
+        rates.exchange_rate[source as usize] = Fx::from_int(2);
+        let table = fixture.sim.context_mut().world.get_mut::<ContractTable>();
+        let movement = table.relocations.moves.get_mut(&company).unwrap();
+        movement.manifest[0].cash_owner = Some(Account::Merchant(row));
+        let account = WorkingAccount {
+            company,
+            capital,
+            own: 50,
+            held: 20,
+            lost: 0,
+            share: 500,
+            currency: source,
+            since: 0,
+            stalled: 0,
+            idle: 0,
+        };
+        let stake = Stake {
+            company,
+            stake: 30,
+            base: 40,
+            currency: source,
+            liability: Liability::Unlimited,
+        };
+        table.partnership.accounts.insert(row, account);
+        table.partnership.stakes.insert(row, stake);
+
+        let ctx = fixture.sim.context();
+        let assets = row_assets(&ctx.world, ctx.services.get(), &[], row);
+        assert_eq!((assets.coins, assets.set_aside), (0, 150), "in transit");
+        let account = &ctx.world.get::<ContractTable>().partnership.accounts[&row];
+        let account = &account.clone();
+        let assets = &assets;
+        assert_eq!(RowFigures { account, assets }.own_left(), 50);
+
+        // Coins that reach the row on the way change their currency too.
+        let late = Account::Merchant(row);
+        seed(&mut fixture.sim.context_mut().world, late, 7);
+        fixture.opening(ARRIVAL);
+        fixture.assert_seat(&journey, fixture.destination);
+        let world = fixture.sim.world();
+        let book = &world.get::<ContractTable>().partnership;
+        let (account, stake) = (&book.accounts[&row], &book.stakes[&row]);
+        assert_eq!((account.capital, account.held), expected);
+        assert_eq!((account.own, stake.stake, stake.base), (100, 60, 80));
+        let currency = fixture.destination_currency;
+        assert_eq!((account.currency, stake.currency), (currency, currency));
+        assert_eq!(balance(world, late), 314 - 3);
+    }
+}

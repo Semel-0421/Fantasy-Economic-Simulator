@@ -13,7 +13,7 @@ use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::{AgentTable, ContractTable, GroupTable, RequestBoard};
 use crate::economy::settlement::exchange::{
-    source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
+    reach, source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
@@ -37,13 +37,7 @@ impl Conversion<'_> {
             return coins;
         }
         let rates = world.get::<CurrencyState>();
-        let gross = i128::from(Fx::ONE_RAW + self.fee_rate.raw());
-        let mut principal = (i128::from(coins) * i128::from(Fx::ONE_RAW) / gross) as i64;
-        if principal + self.fee_rate.mul_int(principal) > coins {
-            principal -= 1;
-        }
-        let rate = rates.rate(from as usize, to as usize);
-        rate.mul_int(principal.max(0))
+        reach(coins, rates.rate(from as usize, to as usize), self.fee_rate)
     }
 }
 

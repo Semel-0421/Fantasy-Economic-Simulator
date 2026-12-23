@@ -415,8 +415,9 @@ mod money {
     /// The claims taken in one pass are what the bank views show, a fund's short sale included.
     #[test]
     fn claims_are_the_figures_of_each_bank() {
+        use crate::agents::intermediation::partnership::rig::without_members;
         use crate::agents::private_banks::fund::{fund_holder, FundTable};
-        let mut sim = fixture();
+        let mut sim = without_members(fixture());
         for _ in 0..30 {
             sim.step().unwrap();
         }

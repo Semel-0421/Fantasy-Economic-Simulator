@@ -42,7 +42,11 @@ pub(super) fn advance(ctx: &mut SimContext) {
                 .moves
                 .insert(group, movement.clone());
         }
-        if ready_to_complete(ctx, group, &movement) && cash::complete(ctx, group, &movement) {
+        let ready = ready_to_complete(ctx, group, &movement);
+        if ready && changes_currency(ctx, &movement) {
+            cash::pack_late_coins(&mut ctx.world, &mut movement);
+        }
+        if ready && cash::complete(ctx, group, &movement) {
             let delivered = manifest_portions(&movement, |item| item.arrived);
             assert!(assets::release(ctx, group, &movement, false, &delivered));
             finish(ctx, group, movement);
@@ -93,6 +97,11 @@ fn receive_return(ctx: &mut SimContext, group: i32, movement: &mut Move, portion
     for part in stock {
         movement.manifest[part.item as usize].waiting += part.units;
     }
+}
+
+fn changes_currency(ctx: &SimContext, movement: &Move) -> bool {
+    let (from, to) = super::currencies(ctx, movement.origin, movement.destination);
+    from != to
 }
 
 fn ready_to_complete(ctx: &SimContext, group: i32, movement: &Move) -> bool {

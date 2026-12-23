@@ -2,6 +2,7 @@
 //! group based at one and every group on a trip, in row order (SYS-MERCHANTS, DEC-003). The Burst
 //! job runs here as a plain loop. Tolls and bankruptcies wait in the scratch for the step after the
 //! job; cargo rows emptied here keep a zero quantity until the job ends.
+use super::steps::RowSteps;
 use super::traits::MerchantTraitTable;
 use super::NodeMemory;
 use crate::agents::cargo::{CargoBasis, CargoLot};
@@ -372,22 +373,6 @@ impl DetailedJob<'_> {
             self.x.board.fill(NodeMemory::EMPTY);
         }
         probe.stop("merchants/execute/reset_scratch/cargo_chains", mark);
-    }
-
-    fn is_stepped(&self, a: usize) -> bool {
-        if self.s.destination[a] < 0
-            && self.s.board.lot_of(a as i32).is_none()
-            && !self.has_executable_carriage(a)
-            && !self.is_detailed(a)
-            && !self
-                .s
-                .booked_rows
-                .get(&a)
-                .is_some_and(|&source| self.s.node[a] != source)
-        {
-            return false;
-        }
-        self.g.mode[a] == MODE_AUTOMATED
     }
 
     pub(super) fn is_detailed(&self, row: usize) -> bool {
@@ -864,5 +849,32 @@ impl DetailedJob<'_> {
                 before += self.x.cell_bits[row + w].count_ones() as i32;
             }
         }
+    }
+}
+
+impl RowSteps for DetailedJob<'_> {
+    fn automated(&self, row: usize) -> bool {
+        self.g.mode[row] == MODE_AUTOMATED
+    }
+
+    fn travels(&self, row: usize) -> bool {
+        self.s.destination[row] >= 0
+    }
+
+    fn holds_lot(&self, row: usize) -> bool {
+        self.s.board.lot_of(row as i32).is_some()
+    }
+
+    fn carries(&self, row: usize) -> bool {
+        self.has_executable_carriage(row)
+    }
+
+    fn detailed(&self, row: usize) -> bool {
+        self.is_detailed(row)
+    }
+
+    fn booked_elsewhere(&self, row: usize) -> bool {
+        let source = self.s.booked_rows.get(&row);
+        source.is_some_and(|&source| self.s.node[row] != source)
     }
 }

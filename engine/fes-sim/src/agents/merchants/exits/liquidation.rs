@@ -10,7 +10,7 @@ use crate::agents::bank_seizure::DealerBid;
 use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::credit::{end_bills_of, pay_ended_bill, write_off_bill, EndedBill};
 use crate::agents::intermediation::hiring::Conversion;
-use crate::agents::intermediation::partnership::split::split;
+use crate::agents::intermediation::partnership::{split::split, week::vehicle_sold};
 use crate::agents::intermediation::{custody, tax_books};
 use crate::agents::merchant_vehicles::{vehicle_good, PACK};
 use crate::agents::private_banks::lender::LenderId;
@@ -44,6 +44,7 @@ pub(crate) fn step_down_vehicle(ctx: &mut SimContext, row: i32) -> bool {
     let Some(good) = vehicle_good(&db, vehicle) else {
         return false;
     };
+    let had = ctx.world.get::<AgentTable>().cash[row as usize];
     let mut seller = Liquidation::of(ctx, row);
     let Some(bid) = seller.quote(good, 1) else {
         return false;
@@ -52,6 +53,8 @@ pub(crate) fn step_down_vehicle(ctx: &mut SimContext, row: i32) -> bool {
     seller.ctx.world.get_mut::<AgentTable>().vehicle[row as usize] = vehicle - 1;
     let nodes = seller.ctx.services.get::<NodeTable>();
     tax_books::dispose_vehicle(&mut seller.ctx.world, nodes, row);
+    let has = ctx.world.get::<AgentTable>().cash[row as usize];
+    vehicle_sold(&mut ctx.world, row, has - had);
     true
 }
 

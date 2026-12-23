@@ -237,6 +237,25 @@ Readers of Step 4, none changed:
   - `write_guard_tests.rs` skips `/tests.rs` and `/rig.rs`, which compile only under `cfg(test)`. The guard had failed on this package's test files since an earlier task and was not in the filters run then. It reads all of the package's production code.
 - **Non-negativity (Task 2's table):** K rises by a profit less what left; A and F fall by a minimum of themselves; A rises by a part of at least 0; X is `max(0, ...)`; a capital debt falls by at most what is outstanding and is removed at 0.
 
+### Task 12: Top-up, vehicle, relocation
+
+- **Built:** in `partnership/week.rs` `close_merchant_week` (called in `finish_turn` after the operating arrears), `plan_top_ups`, `top_up`, `vehicle_delivered`, `vehicle_sold`, `convert_accounts`; `merchants/steps.rs` with the trait `RowSteps`: `is_stepped` is one rule, read by the detailed job (from its detached columns) and at the end of the week (`WorldSteps`, from the world). `reach` and `cost_with_fee` moved to `economy/settlement/exchange.rs`, since the plan, the desk and the own debts use them.
+- **Tests:** failing first was a compile failure. The plan's eight tests, plus `rows_are_filled_in_order_until_the_coins_end`. After, with the neighbours and the integration binary: 992 of 998; the other 6 are the repaired tests below, 6/6 after the repair. clippy 0.
+- **Departures:**
+  - `plan_top_ups` follows the company's free coins itself, row by row, so `top_up` posts the plan and does not read the free coins again. Marks and top-up see the same sums.
+  - A top-up across currencies: the row gets the sum of the plan, the company pays the fee on top. The free coins fall by both.
+  - A row that moves home or waits as a courier (`row_is_committed`) gets no top-up: its coins would be left in the old currency.
+  - `convert_accounts` takes `(rate, currency)`. The fee of a row is its wallet at the rate less what it received, so the rounding of the pro-rata share is the company's too.
+- **A fault of the base repaired on the way:** the ordinary coins of a moving row that were not in the wallet (received after it was packed) changed their currency at 1:1 when its home moved. `pack_late_coins` puts them in the wallet before the exchange, only when the currency changes. Covered by `a_relocating_company_keeps_its_figures`.
+- **Example 12** between order and delivery: `profit()` of the row is -100 (the reserve is Z, not coins), as the figures of 5.3 define it; K* stays 100, so nothing is lost at an opening in between.
+- **Repaired tests.** The week now also ends with top-ups. No assertion is weaker.
+  - `wholesale_consumption_tests.rs` clears the start world's partnership book instead of settling it first.
+  - Three in `stats/aggregate_tests.rs`, one in `aggregate_tests/escrow_tests.rs`: they compare the whole journal of a week they post by hand, so the start world has no members (`without_members`).
+  - `regional_tests.rs` `claims_are_the_figures_of_each_bank` needs a listed share after 30 weeks. With members the start world has listed none by then; the test is about banks, so it runs without members.
+  - `opening_wholesaler.rs` also receives the top-ups after the retail, and now checks that there are as many payments as sales.
+- **Non-negativity (Task 2's table):** A = `max(0, A - x)` and the rest is added to F; a sale adds coins that moved; every converted sum is a sum of at least 0 times a positive rate.
+- **Load rules:** none new.
+
 ## Balancing list
 
 None yet.

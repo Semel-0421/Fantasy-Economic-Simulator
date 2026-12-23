@@ -34,17 +34,6 @@ fn own_left(firm: &Firm, row: usize) -> i64 {
     RowFigures { account, assets }.own_left()
 }
 
-fn deposit(firm: &mut Firm, coins: i64) {
-    let (company, buyer) = (firm.company, firm.next_row());
-    let home = firm.world().get::<AgentTable>().home[firm.rows[0] as usize];
-    let table = firm.table_mut();
-    table.seller.push(company);
-    table.buyer.push(!buyer);
-    table.from_node.push(home);
-    table.to_node.push(home);
-    table.prepaid.push(coins);
-}
-
 #[test]
 fn example_1_profit_for_work_and_for_the_stake() {
     let mut firm = Firm::trading()
@@ -156,7 +145,7 @@ fn example_13_a_payout_does_not_fill_the_hole_twice() {
 #[test]
 fn a_deposit_is_never_paid_out() {
     let mut firm = Firm::trading().partner(100, 20, 100, 0).company_coins(80);
-    deposit(&mut firm, 80);
+    firm.deposit(80);
     assert_eq!(firm.figures().gain(&firm.stakes()), 80);
     let coins = company_coins(firm.world(), &firm.ctx().services, firm.company);
     assert_eq!((coins.free, coins.payable), (80, 0));

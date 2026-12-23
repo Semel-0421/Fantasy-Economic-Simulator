@@ -405,6 +405,22 @@ pub(crate) fn source_to_cover(destination: i64, rate: Fx) -> i64 {
     source_threshold(i128::from(destination), rate).min(i128::from(i64::MAX)) as i64
 }
 
+/// What `coins` pay in the other currency when the payer bears the fee.
+pub(crate) fn reach(coins: i64, rate: Fx, fee_rate: Fx) -> i64 {
+    let gross = i128::from(Fx::ONE_RAW + fee_rate.raw());
+    let mut principal = (i128::from(coins) * i128::from(Fx::ONE_RAW) / gross) as i64;
+    if principal + fee_rate.mul_int(principal) > coins {
+        principal -= 1;
+    }
+    rate.mul_int(principal.max(0))
+}
+
+/// What paying `destination` coins costs the payer with the fee.
+pub(crate) fn cost_with_fee(destination: i64, rate: Fx, fee_rate: Fx) -> i64 {
+    let principal = source_to_cover(destination, rate);
+    principal.saturating_add(fee_rate.mul_int(principal))
+}
+
 fn source_capacity(destination: i64, rate: Fx) -> i64 {
     if destination <= 0 || rate <= Fx::ZERO {
         return 0;

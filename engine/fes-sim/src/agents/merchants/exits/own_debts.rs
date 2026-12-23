@@ -11,7 +11,7 @@ use crate::agents::intermediation::partnership::{assets::own_debts, CapitalDebt}
 use crate::agents::intermediation::tax::pay_company_tax;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::{AgentTable, ContractTable};
-use crate::economy::settlement::exchange::{source_to_cover, ExchangeBudget};
+use crate::economy::settlement::exchange::{cost_with_fee, ExchangeBudget};
 use crate::economy::CurrencyState;
 use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
@@ -238,8 +238,7 @@ fn pay_capital_debts(
                 return debt.outstanding;
             }
             let rate = rates.rate(from as usize, debt.currency as usize);
-            let principal = source_to_cover(debt.outstanding, rate);
-            principal.saturating_add(conversion.fee_rate.mul_int(principal))
+            cost_with_fee(debt.outstanding, rate, conversion.fee_rate)
         })
         .collect();
     let shares = shares_of(cash.max(0), &costs);

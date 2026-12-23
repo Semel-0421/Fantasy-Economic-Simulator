@@ -58,10 +58,11 @@ fn first_household_purchases_pay_the_owners_of_seeded_merchandise() {
     let mut sold = BTreeMap::new();
     let sales = world.journal.goods();
     assert!(!sales.is_empty(), "funded households bought opening goods");
-    // The opening of the quarter comes first: members return spare capital to their company.
-    let returned = world.journal.records().len() - sales.len();
-    let (returned, payments) = world.journal.records().split_at(returned);
-    receive_returned_capital(returned, &mut expected_receipts);
+    // Members return spare capital before the retail and get working capital after it.
+    let internal = |record: &&Record| record.kind == TransferKind::InternalFunding;
+    let (moved, payments): (Vec<_>, Vec<_>) = world.journal.records().iter().partition(internal);
+    apply_members_capital(&moved, &mut expected_receipts);
+    assert_eq!(payments.len(), sales.len());
     for (sale, payment) in sales.iter().zip(payments) {
         let (Account::Group(g), Account::Households(buyer)) = (sale.seller, sale.buyer) else {
             panic!("unexpected opening retail counterparties: {sale:?}");
@@ -100,12 +101,16 @@ fn first_household_purchases_pay_the_owners_of_seeded_merchandise() {
     common::assert_saved_and_loaded(&sim);
 }
 
-fn receive_returned_capital(returned: &[Record], receipts: &mut [i64]) {
-    for record in returned {
-        let (Account::Merchant(_), Account::Group(company)) = (record.payer, record.payee) else {
-            panic!("unexpected posting before the opening retail: {record:?}");
-        };
-        assert_eq!(record.kind, TransferKind::InternalFunding);
-        receipts[company as usize] += record.amount;
+fn apply_members_capital(moved: &[&Record], receipts: &mut [i64]) {
+    for record in moved {
+        match (record.payer, record.payee) {
+            (Account::Merchant(_), Account::Group(company)) => {
+                receipts[company as usize] += record.amount;
+            }
+            (Account::Group(company), Account::Merchant(_)) => {
+                receipts[company as usize] -= record.amount;
+            }
+            _ => panic!("internal funding outside a company: {record:?}"),
+        }
     }
 }

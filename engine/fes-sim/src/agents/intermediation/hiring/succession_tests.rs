@@ -697,3 +697,28 @@ fn a_spin_off_claim_calls_nobody() {
     assert_eq!((paid, groups.cash[creditor as usize]), (5, 5));
     assert_eq!(ctx.world.get::<AgentTable>().cash[0], 150);
 }
+
+/// The row brings coins 40, goods at cost 60 and a loan of 15; its former owner keeps a claim.
+#[test]
+fn a_spin_off_claim_is_not_a_stake() {
+    for (formation, claimed) in [
+        (Formation::SelfBuyout { working_cash: 40 }, 65),
+        (Formation::OwnerSpinOff, 105),
+    ] {
+        let mut sim = seeded_fixture(1);
+        let ctx = sim.context_mut();
+        queue_formation(ctx, formation);
+        crate::pipeline::begin_turn(ctx).unwrap();
+        let book = &ctx.world.get::<ContractTable>().partnership;
+        assert_eq!(book.stakes[&0].stake, (85i64 - claimed).max(0));
+        assert_eq!(book.accounts[&0].capital, 85);
+        let before = book.clone();
+        ctx.world.journal.clear();
+        role(ctx, true, None);
+        crate::pipeline::begin_turn(ctx).unwrap();
+        let company = ctx.world.get::<AgentTable>().group[0] as usize;
+        assert_eq!(ctx.world.get::<GroupTable>().kind[company], KIND_CARRIER);
+        // A new specialty keeps stakes and accounts.
+        assert_eq!(ctx.world.get::<ContractTable>().partnership, before);
+    }
+}

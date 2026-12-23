@@ -15,6 +15,9 @@ use crate::agents::income_tax::{close_annual_tax_window, reopen_merchant_annual_
 use crate::agents::intermediation::expected_profit::{QuarterlyRoleForecasts, SpecialistRole};
 use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion};
 use crate::agents::intermediation::partnership::call::Funding;
+use crate::agents::intermediation::partnership::entry::{
+    brings_something, brought, found_partner, is_partnership, leave_book,
+};
 use crate::agents::intermediation::relocation::{group_is_relocating, row_is_committed};
 use crate::agents::intermediation::tax::{
     assess_closing_company_tax, assess_continuing_company_tax, pay_company_refund,
@@ -92,10 +95,7 @@ pub fn queue_quarter_company_exit(
 }
 
 fn specialist(ctx: &SimContext, group: i32) -> bool {
-    matches!(
-        ctx.world.get::<GroupTable>().kind.get(group as usize),
-        Some(&(KIND_CARRIER | KIND_TRADING_COMPANY))
-    )
+    is_partnership(&ctx.world, group)
 }
 
 pub(super) fn last_specialist_row(ctx: &SimContext, group: i32, row: i32) -> bool {
@@ -169,6 +169,7 @@ pub(super) fn plan_roles<'a>(
                 || payroll_employer(&ctx.world, row).is_some()
                 || !row_available(ctx, row)
                 || ctx.turn() == 0
+                || !brings_something(ctx, row)
             {
                 continue;
             }
@@ -198,6 +199,7 @@ pub(super) fn close_entrant_annual_windows(
     for decision in decisions.iter().filter(|choice| choice.formation.is_some()) {
         close_annual_tax_window(ctx, Account::Merchant(decision.row));
         if matches!(decision.formation, Some(Formation::SelfBuyout { working_cash }) if ctx.world.get::<AgentTable>().cash[decision.row as usize] < working_cash)
+            || !brings_something(ctx, decision.row)
         {
             declined.insert(decision.row);
         }
@@ -237,6 +239,7 @@ fn form_company(
     let creditor_currency = currency(ctx, owner);
     let value = row_transfer_values(ctx, row, owner, creditor_currency)
         .ok_or_else(|| SimError::Invalid("missing formation valuation".into()))?;
+    let brought = brought(ctx, row);
     let home = ctx.world.get::<AgentTable>().home[row as usize];
     let price = match formation {
         Formation::SelfBuyout { .. } => value.market_without_cash,
@@ -282,6 +285,7 @@ fn form_company(
     set_opening_member_group(&mut ctx.world, row, company)?;
     end_dormancy(&mut ctx.world, row);
     ctx.world.get_mut::<AgentTable>().association[row as usize] = -1;
+    found_partner(ctx, row, company, brought);
     Ok(())
 }
 
@@ -929,6 +933,7 @@ pub(super) fn finish_exit(
 ) -> Result<(), SimError> {
     set_opening_member_group(&mut ctx.world, row, receiver)?;
     clear_employment(ctx, row);
+    leave_book(&mut ctx.world, row);
     if was_quarterly && quarterly_taxpayer(&ctx.world, Account::Merchant(row), ctx.turn()).is_none()
     {
         let turn = ctx.turn();

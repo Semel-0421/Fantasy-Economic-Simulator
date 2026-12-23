@@ -1,6 +1,6 @@
 //! A small company with members for the tests of the merchant exits package.
 use super::figures::{CompanyFigures, RowAssets};
-use super::{assets, Liability, Stake, StakeForm, WorkingAccount};
+use super::{assets, Liability, PartnershipBook, Stake, StakeForm, WorkingAccount};
 use crate::agents::cargo::merchant_holder;
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
@@ -68,6 +68,7 @@ impl Firm {
         let groups = ctx.world.get_mut::<GroupTable>();
         let company = groups.add(kind, home, -1, 0, false);
         let book = &mut ctx.world.get_mut::<ContractTable>().partnership;
+        *book = PartnershipBook::default();
         book.forms.insert(company, StakeForm::Closed);
         Self {
             sim,
@@ -106,7 +107,7 @@ impl Firm {
     }
 
     /// The next free row of the start world that nobody plays and nobody employs.
-    fn next_row(&self) -> i32 {
+    pub fn next_row(&self) -> i32 {
         let agents = self.world().get::<AgentTable>();
         let mut rows = 0..agents.count() as i32;
         let employment = &self.table().intermediation.employment;

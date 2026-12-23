@@ -8,6 +8,7 @@ Each with the call used meanwhile.
 
 1. **A payment to a former partner is left out of a group's own statement.** The plan classes `PartnerDistribution` as internal, like `InternalFunding`. A capital debt is paid with this kind to a row that may by then belong to another group, and F15 repays a company with `InternalFunding` from outside. In both cases coins cross a group boundary and the statement of that group does not show them. *Used:* the plan's text. Sector and national figures are not affected, because only the group view skips internal kinds.
 2. **How long does an escrow that cannot be paid out hold a bankrupt row?** The table of design 6.2 does not name this wait. *Used:* `exit_wait_weeks` from the week the carriage closed; the escrow is still paid out later, each week as the exchange allows.
+3. **The price of a self-buyout stays in the stake.** Plan Task 10 takes the book value "before the sweep or buyout"; design 5.3 counts "coins swept and those left". Coins paid to the former owner are neither. Built as the plan says, so a company founded by a self-buyout starts with G = −(price paid) and pays no profit until that is earned back. With one partner only the time of the payout differs. If the design's words are meant, `form_company` subtracts what was paid: one line.
 
 ## Task 0: the base
 
@@ -206,6 +207,17 @@ Readers of Step 4, none changed:
   - The test rig took the player's own row as first member; it now takes free NPC rows.
 - **Non-negativity (Task 2's table):** the call writes only through `book_move` / `own_called`, whose subtractions stop at 0; every draw is capped by the row's coins, A or K*, all at least 0.
 - **Cost:** the figures are read once per unpaid debt of a company with own coins in its rows; to be measured in Task 18.
+
+### Task 10: Stakes at entry
+
+- **Built:** `partnership/entry.rs`: `found_partner`, `enter_hire`, `may_enter`, `leave_book`, plus `brought`, `brings_something` (the test of `may_enter` for a company that does not exist yet) and `is_partnership`. The opening, a company formed later, a completed hire and a release into a trading company or carrier write the accounts. `finish_exit` ends them.
+- **Tests:** failing first was a compile failure. entry, succession, opening, contracts, partnership, lifecycle, rollback, estate, hiring, custody, payroll, carriage, purse, relocation, intermediation, freight, tax and the integration binary: 487/487. clippy 0. No old assertion changed.
+- **More than planned:** `an_opening_world_starts_even` builds the real world: every member row has an account and every company starts with G = 0.
+- **Departures:**
+  - A release can hand a row to a trading company or a carrier (its former group, or a buyer). The plan names no account for that; such a row enters as a paid hire. A receiver of that kind that would get a row of negative worth is passed over, as for any hire (`may_enter`).
+  - A row of negative worth is refused as a role twice: when roles are planned and, because the annual tax is paid in between, when the annual windows close.
+  - The refusal applies only to trading companies and carriers. A direct hire has no stake and is hired as today.
+- **Non-negativity (Task 2's table):** S, S0 and A are written with `max(0)`; K, F, X, `stalled`, `idle` start at 0; `share` comes from a key checked for 0..=1000; `since` is the turn.
 
 ## Balancing list
 

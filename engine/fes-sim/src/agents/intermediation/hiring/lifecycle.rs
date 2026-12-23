@@ -7,6 +7,7 @@ use crate::agents::income_tax::close_annual_tax_window;
 use crate::agents::intermediation::carriage::{
     direct_hire_cost, hire_row_upkeep, CarriageLoad, CarriageMode, CarriageQuote,
 };
+use crate::agents::intermediation::partnership::entry::{enter_hire, may_enter};
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax::{
     close_entering_facility_annual_windows, facility_groups_returning_to_annual,
@@ -600,6 +601,7 @@ fn complete_hires(
         {
             tax_books::enter_merchant_tax(&mut ctx.world, hire.row, hire.employer);
         }
+        enter_hire(ctx, hire.row, hire.employer);
         completed.insert(hire.row);
     }
     Ok(completed)
@@ -660,6 +662,7 @@ fn eligible_hire(ctx: &SimContext, hire: &HireRequest) -> bool {
         || payroll_employer(&ctx.world, hire.row).is_some()
         || !row_available(ctx, hire.row)
         || hire.loads.is_empty()
+        || !may_enter(ctx, hire.row, hire.employer)
     {
         return false;
     }
@@ -837,7 +840,24 @@ fn pay_consideration(
     Ok(funded)
 }
 
+/// A row whose receiver is a trading company or a carrier enters it as a paid hire.
 fn release(
+    ctx: &mut SimContext,
+    row: i32,
+    employer: i32,
+    target: Option<i32>,
+    forced: bool,
+    purchase: bool,
+) -> Result<bool, SimError> {
+    let released = release_row(ctx, row, employer, target, forced, purchase)?;
+    if released {
+        let receiver = ctx.world.get::<AgentTable>().group[row as usize];
+        enter_hire(ctx, row, receiver);
+    }
+    Ok(released)
+}
+
+fn release_row(
     ctx: &mut SimContext,
     row: i32,
     employer: i32,
@@ -857,7 +877,9 @@ fn release(
                 .and_then(|work| work.pre_hire_group)
                 .or_else(|| succession::return_receiver(ctx, row, employer))
         })
-        .filter(|&group| group != employer && group_exists(ctx, group));
+        .filter(|&group| {
+            group != employer && group_exists(ctx, group) && may_enter(ctx, row, group)
+        });
     let was_quarterly =
         quarterly_taxpayer(&ctx.world, Account::Group(employer), ctx.turn()).is_some();
     let same_owner = employment.is_some_and(|work| work.pre_hire_group.is_none())

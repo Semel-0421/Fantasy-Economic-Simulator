@@ -771,6 +771,10 @@ fn retail_route(ctx: &SimContext, buyer: TradeBuyer, home: i32, destination: i32
     let banks = ctx.services.get::<NodeBanks>();
     let config = &ctx.services.database.config;
     if banks.nation_of(nodes, home) != banks.nation_of(nodes, destination)
+        && !ctx
+            .services
+            .get::<RouteTable>()
+            .joined_by_trail(home, destination)
         && !DetRandom::for_key(
             ctx.seed(),
             0,

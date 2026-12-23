@@ -1,16 +1,17 @@
-use super::quarterly_role_candidates;
+use super::{quarterly_role_candidates, retail_route, TradeBuyer};
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::carriage::CarriageMode;
 use crate::agents::intermediation::expected_profit::SpecialistRole;
+use crate::agents::merchants::traits::{trait_of, AGGRESSIVE, EXPEDITION};
 use crate::agents::{AgentTable, GroupTable, LodState};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{NodeTable, RouteHazards};
+use crate::world::{NodeTable, RouteHazards, RouteTable};
 use crate::{SimContext, Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
-use fes_core::{QualityGrade, SimDetail};
+use fes_core::{QualityGrade, RouteTerrain, SimDetail, WorldLevel};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 use std::collections::BTreeSet;
 
@@ -232,4 +233,50 @@ fn competing_surveys_reserve_one_load_in_serial_order() {
             "no stale survey with {workers} workers"
         );
     }
+}
+
+/// The forecast asks for the trade licence where the job does: at a border road, not on a trail.
+#[test]
+fn a_forecast_crosses_a_border_by_trail_without_a_licence() {
+    let mut sim = SimulationBuilder::from_data(&FileDataSource::new(flat_free_data_dir()), 42)
+        .unwrap()
+        .build()
+        .unwrap();
+    let ctx = sim.context_mut();
+    let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
+    config.international_merchant_permille = 0;
+    set_detail(ctx, SimDetail::Detailed);
+    // The free map has one nation on each continent: a sea route's far nation moves over here.
+    let routes = ctx.services.get::<RouteTable>();
+    let nodes = ctx.services.get::<NodeTable>();
+    let nation = |node: i32| nodes.ancestor_at(node, WorldLevel::Nation);
+    let route = (0..routes.count())
+        .find(|&r| {
+            let (from, to) = (routes.from[r], routes.to[r]);
+            nodes.continent[from as usize] != nodes.continent[to as usize]
+                && nation(from) >= 0
+                && nation(to) >= 0
+        })
+        .expect("a sea route between nations");
+    let (home, destination) = (routes.from[route], routes.to[route]);
+    let (here, moved) = (nodes.continent[home as usize], nation(destination));
+    let continent = nodes.parent[nation(home) as usize];
+    let nodes = ctx.services.get_mut::<NodeTable>();
+    nodes.parent[moved as usize] = continent;
+    nodes.continent[destination as usize] = here;
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let row = agents.add(home, OWNER_NPC, 0, MODE_AUTOMATED, 1_000);
+    agents.trait_id[row] = trait_of(AGGRESSIVE, EXPEDITION);
+    let buyer = TradeBuyer {
+        row: row as i32,
+        company: None,
+        cash: 1_000,
+        rate: 0,
+        position: None,
+    };
+    let answers = [RouteTerrain::Road, RouteTerrain::Trail].map(|terrain| {
+        ctx.services.get_mut::<RouteTable>().terrain[route] = terrain as u8;
+        retail_route(ctx, buyer, home, destination)
+    });
+    assert_eq!(answers, [false, true]);
 }

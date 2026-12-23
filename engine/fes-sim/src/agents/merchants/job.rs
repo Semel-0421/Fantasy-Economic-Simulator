@@ -268,7 +268,7 @@ pub struct Scratch {
     pub hedge_room: Vec<[i64; 2]>,
     pub trip_stats: [i64; TRIP_STATS],
     pub insolvent: Vec<i32>,
-    pub relocating_rows: Vec<usize>,
+    pub resting_rows: Vec<usize>,
 }
 
 /// One run of the detailed merchant job.
@@ -421,7 +421,7 @@ impl DetailedJob<'_> {
         } else if let Some(source) = booked {
             self.step_booked(a, source, blocked_at.is_none());
             sampled.stop("merchants/execute/rows/step_sampled/booked", mark);
-        } else if self.x.relocating_rows.binary_search(&a).is_err() {
+        } else if self.x.resting_rows.binary_search(&a).is_err() {
             let detailed = self.is_detailed(a);
             let act_here = detailed
                 || self.s.board.lot_of(a as i32).is_some()
@@ -562,10 +562,7 @@ impl DetailedJob<'_> {
     /// The carrying row keeps any units that the receiving shelf cannot yet hold.
     fn unload_own_group_cargo(&mut self, row: usize) -> bool {
         let node = self.s.node[row];
-        let eligible = |lot: &CargoLot| {
-            lot.contract_id().is_none()
-                && matches!(lot.title(), Some(Account::Group(_) | Account::Facility(_)))
-        };
+        let eligible = CargoLot::is_direct_load;
         let mut cargo = self.x.first_row[row];
         let mut blocked = false;
         while cargo >= 0 {

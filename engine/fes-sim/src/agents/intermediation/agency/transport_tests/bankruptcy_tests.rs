@@ -61,6 +61,34 @@ fn bankrupt_outside_carrier_returns_its_cargo_and_keeps_solvent_agency_shelf() {
     }
 }
 
+#[test]
+fn an_agencys_cargo_without_room_passes_to_the_carriers_estate() {
+    use crate::agents::merchants::exits::estate::estate_goods;
+    let (mut rig, agency, carriage, _, _) = partly_unloaded(1);
+    let (row, group) = (rig.row, rig.carrier);
+    let world = &mut rig.sim.context_mut().world;
+    world
+        .get_mut::<crate::agents::FacilityTable>()
+        .level
+        .fill(0);
+    let markets = world.get_mut::<MarketStore>();
+    for cell in 0..markets.cell_count() {
+        let node = markets.market_for_cell(cell);
+        let room = markets.consign_room(cell);
+        assert!(room == 0 || markets.consign_owned(cell, Account::Households(node), room));
+    }
+    let first = rig.sim.context().turn();
+    bankrupt(&mut rig, row, group);
+    assert_eq!(rig.contracts().agency_shelf[&agency].returned, 0);
+    rig.sim.context_mut().world.get_mut::<SimClock>().turn = first + 13;
+    bankrupt(&mut rig, row, group);
+    assert_eq!(rig.cargo_units(carriage, false), 0);
+    rig.restore();
+    assert_eq!(rig.contracts().agency_shelf[&agency].returned, 12);
+    let held = estate_goods(rig.sim.world());
+    assert_eq!(held.map(|(_, _, _, lot)| lot.units).sum::<i32>(), 12);
+}
+
 fn partly_unloaded(mode: i32) -> (Rig, i32, i32, Account, i32) {
     let mut rig = Rig::new(mode, false, false, false);
     let (agency, carriage) = rig.sign(20, 12);

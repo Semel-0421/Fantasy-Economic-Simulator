@@ -5,6 +5,7 @@ use super::facilities::MODE_AUTOMATED;
 use super::merchants::AgentTable;
 use super::orders::OrderTable;
 use super::production::lines::find_nearest_market;
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::error::SimError;
@@ -81,6 +82,9 @@ impl System for MerchantVehicleSystem {
                     < db.config.merchant_vehicle_wear
             {
                 agents.vehicle[a] -= 1;
+            }
+            if rests(world, a as i32) {
+                continue;
             }
             if let Some(order) = self.next_order(world, db, nodes, a) {
                 let (home, cell, next) = order;

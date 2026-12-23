@@ -1,9 +1,9 @@
-use super::freight::{begin_return, return_legs, settle_escrow};
+use super::freight::{begin_return, return_legs, settle_escrow, take_rest};
 use super::payment::{settle_claims, settle_debts, settle_operating_costs, RowPayer};
 use super::{Debt, DebtKind};
 use crate::agents::intermediation::arrears::operating_cost_kind;
 use crate::agents::intermediation::{agency, SettlementStatus};
-use crate::agents::merchants::exits::PayRank;
+use crate::agents::merchants::exits::{estate::ClientGoods, PayRank};
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::probe::Counter;
@@ -56,7 +56,7 @@ fn prepare_estate(ctx: &mut SimContext, row: i32) -> (bool, Option<DueRanks>) {
             (terms.agent_row == row && terms.closed_turn.is_none()).then_some(id)
         })
         .collect();
-    let transports = closing_transports(table, row);
+    let transports = closing_transports(ctx, row);
     let direct_in_transit = table
         .intermediation
         .shipments
@@ -86,7 +86,7 @@ fn prepare_estate(ctx: &mut SimContext, row: i32) -> (bool, Option<DueRanks>) {
     let mut budget = ExchangeBudget::take(&mut ctx.world);
     let mut escrow_clear = true;
     for id in transports {
-        escrow_clear &= settle_escrow(ctx, &mut budget, id);
+        escrow_clear &= settle_escrow(ctx, &mut budget, id) || !escrow_waits(ctx, id);
     }
     budget.put_back(&mut ctx.world);
     (returned && escrow_clear && !direct_in_transit, None)
@@ -105,7 +105,7 @@ pub(crate) fn settle_memberless_estate(ctx: &mut SimContext, group: i32) {
 
 pub(crate) fn company_estate_blocked(ctx: &SimContext, row: i32) -> bool {
     let table = ctx.world.get::<ContractTable>();
-    !closing_transports(table, row).is_empty()
+    !closing_transports(ctx, row).is_empty()
         || table
             .intermediation
             .agencies
@@ -286,31 +286,62 @@ fn selects(
 
 /// Retry only physical returns while a mandatory release waits for the next opening.
 pub(crate) fn retry_returns(ctx: &mut SimContext, row: i32) {
-    let transports = closing_transports(ctx.world.get::<ContractTable>(), row);
+    let transports = closing_transports(ctx, row);
     return_transports(ctx, &transports);
 }
 
-fn closing_transports(table: &ContractTable, row: i32) -> Vec<i32> {
-    table
+/// The goods of the row's closed carriages that found no room, as goods of their owners.
+pub(crate) fn take_unreturned(ctx: &mut SimContext, row: i32) -> Vec<ClientGoods> {
+    let closing = closing_transports(ctx, row).into_iter();
+    closing.flat_map(|id| take_rest(ctx, id)).collect()
+}
+
+/// Settles what the escrows of closed carriages still hold once no row waits for them.
+pub(crate) fn retry_escrows(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
+    let table = ctx.world.get::<ContractTable>();
+    let open: Vec<i32> = table
+        .custody
+        .returns
+        .keys()
+        .copied()
+        .filter(|id| table.intermediation.escrows[id].balance > 0 && !escrow_waits(ctx, *id))
+        .collect();
+    for id in open {
+        settle_escrow(ctx, budget, id);
+    }
+}
+
+/// Whether the row still waits for the settlement of a closed carriage's escrow.
+fn escrow_waits(ctx: &SimContext, id: i32) -> bool {
+    let table = ctx.world.get::<ContractTable>();
+    let limit = ctx.services.database.config.merchant_exits.exit_wait_weeks;
+    let closed = table.custody.returns.get(&id);
+    closed.is_none_or(|record| ctx.turn() - record.close_turn < limit)
+}
+
+fn closing_transports(ctx: &SimContext, row: i32) -> Vec<i32> {
+    ctx.world
+        .get::<ContractTable>()
         .detailed_carriage
         .iter()
         .filter_map(|(&id, assignment)| {
-            is_closing_transport(table, id, assignment.row, row).then_some(id)
+            is_closing_transport(ctx, id, assignment.row, row).then_some(id)
         })
         .collect()
 }
 
-fn is_closing_transport(table: &ContractTable, id: i32, assigned_row: i32, failed: i32) -> bool {
+fn is_closing_transport(ctx: &SimContext, id: i32, assigned_row: i32, failed: i32) -> bool {
     if assigned_row != failed {
         return false;
     }
+    let table = ctx.world.get::<ContractTable>();
     if table.intermediation.carriage[&id].status != SettlementStatus::Closed {
         return true;
     }
     table.custody.returns.get(&id).is_some_and(|record| {
         record.original_held > record.original_returned
             || record.replacement_held > record.replacement_returned
-            || table.intermediation.escrows[&id].balance > 0
+            || table.intermediation.escrows[&id].balance > 0 && escrow_waits(ctx, id)
     })
 }
 

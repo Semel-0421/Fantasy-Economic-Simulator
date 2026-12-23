@@ -11,6 +11,7 @@ use crate::agents::intermediation::carriage::{
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{CarriageIntake, SettlementStatus};
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::merchants::{AgentTable, MerchantTraitTable};
 use crate::agents::requests::RequestBoard;
 use crate::agents::{CargoTable, ContractTable};
@@ -98,12 +99,7 @@ fn available_rows(
 
 fn blocked_row(ctx: &SimContext, row: i32) -> bool {
     row_is_committed(&ctx.world, row)
-        || ctx
-            .world
-            .get::<ContractTable>()
-            .custody
-            .pending_rows
-            .contains_key(&row)
+        || rests(&ctx.world, row)
         || ctx.world.get::<RequestBoard>().lot_of(row).is_some()
 }
 

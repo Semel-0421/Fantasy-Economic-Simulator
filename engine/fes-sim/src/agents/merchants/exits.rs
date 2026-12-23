@@ -1,9 +1,11 @@
 //! What is saved of merchants that fail, wait or start again (merchant exits, parts B and C).
+pub(crate) mod dormancy;
 pub(crate) mod estate;
 pub(crate) mod liquidation;
 pub(crate) mod own_debts;
 #[cfg(test)]
 pub(crate) mod rig;
+pub(crate) mod waits;
 
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::state::{saved_record, Reader, Wire, Writer};
@@ -117,7 +119,7 @@ pub(crate) fn list_bankrupts(ctx: &SimContext) -> Vec<(i32, BankruptcyCause)> {
     let ages = own_debts::debt_ages(&ctx.world);
     (0..)
         .zip(ages)
-        .filter(|&(_, age)| age > 0 && age >= limit)
+        .filter(|&(row, age)| age > 0 && age >= limit && !dormancy::is_dormant(&ctx.world, row))
         .map(|(row, _)| (row, BankruptcyCause::OwnDebt))
         .collect()
 }

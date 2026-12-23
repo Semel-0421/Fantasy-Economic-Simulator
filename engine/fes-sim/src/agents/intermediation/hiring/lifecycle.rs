@@ -15,6 +15,7 @@ use crate::agents::intermediation::tax::{
 use crate::agents::intermediation::{
     set_opening_member_group, tax_books, Employment, LoadAssignment, PendingCompanyExit,
 };
+use crate::agents::merchants::exits::{dormancy::end_dormancy, waits::end_wait};
 use crate::agents::{AgentTable, ContractTable, GroupTable, RequestBoard};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::markets::lot_owner_currency;
@@ -616,6 +617,7 @@ fn mark_hire(ctx: &mut SimContext, hire: &HireRequest, previous: i32) {
                 pre_hire_group: (previous != hire.employer).then_some(previous),
             },
         );
+    end_dormancy(&mut ctx.world, hire.row);
     ctx.world.get_mut::<AgentTable>().association[hire.row as usize] = -1;
 }
 
@@ -962,6 +964,7 @@ fn clear_employment(ctx: &mut SimContext, row: i32) {
     table.dismissals.remove(&row);
     table.custody.pending_rows.remove(&row);
     table.intermediation.pending_company_exits.remove(&row);
+    end_wait(&mut ctx.world, row);
 }
 
 /// The previous opening's outcome may remain after all inputs have been taken.

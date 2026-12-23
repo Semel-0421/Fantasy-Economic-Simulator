@@ -72,6 +72,16 @@ impl Solo {
         }
     }
 
+    /// The simulation its save loads.
+    pub fn reload(&self) -> Simulation {
+        let services = &self.sim.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        let mut loaded = Simulation::load(db, map, &self.sim.save()).unwrap();
+        let services = &mut loaded.context_mut().services;
+        services.get_mut::<RouteTable>().base_fee.fill(0);
+        loaded
+    }
+
     pub fn ctx(&mut self) -> &mut SimContext {
         self.sim.context_mut()
     }

@@ -110,6 +110,23 @@ native_table! {
 }
 
 impl AgentTable {
+    /// The week a row reached the node where its load still waits for shelf room.
+    pub(crate) fn held_arrival(&self, row: usize) -> Option<i32> {
+        let held = self.destination[row] >= 0 && self.destination[row] == self.node[row];
+        held.then(|| self.arrival_turn[row])
+    }
+
+    /// The row is on no trip.
+    pub(crate) fn stand(&mut self, row: usize) {
+        self.destination[row] = -1;
+        self.arrival_turn[row] = -1;
+    }
+
+    pub(crate) fn send_home(&mut self, row: usize) {
+        self.node[row] = self.home[row];
+        self.stand(row);
+    }
+
     /// C# `AgentTable.Add`; returns the new row.
     pub fn add(&mut self, node: i32, owner: i32, scale: u8, mode: u8, cash: i64) -> usize {
         self.node.push(node);

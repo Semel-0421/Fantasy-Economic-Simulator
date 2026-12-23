@@ -7,6 +7,7 @@ use super::merchants::{capital_start, AgentTable};
 use super::money_ledger::{merchant_settles_at, nation_wage_weights};
 use super::orders::MerchantTripStats;
 use super::purses::PurseState;
+use crate::agents::merchants::exits::dormancy::is_dormant;
 use crate::context::SimContext;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, HouseholdState};
@@ -102,7 +103,7 @@ impl LaborMarketSystem {
                     agents.home[a],
                 )
             };
-            if owner != OWNER_NPC {
+            if owner != OWNER_NPC || is_dormant(&ctx.world, a as i32) {
                 continue;
             }
             let buffer = config

@@ -22,6 +22,7 @@ use crate::agents::intermediation::tax::{
 use crate::agents::intermediation::{
     check_opening_member_group, custody, CompanyEstate, Debt, DebtKind, GroupMetadata, TaxRegime,
 };
+use crate::agents::merchants::exits::dormancy::end_dormancy;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::settlement::exchange::{
@@ -278,6 +279,7 @@ fn form_company(
             .is_some());
     }
     set_opening_member_group(&mut ctx.world, row, company)?;
+    end_dormancy(&mut ctx.world, row);
     ctx.world.get_mut::<AgentTable>().association[row as usize] = -1;
     Ok(())
 }

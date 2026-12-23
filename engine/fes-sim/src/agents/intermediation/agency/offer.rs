@@ -19,6 +19,7 @@ use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use crate::agents::intermediation::{CarriageIntake, RiskTerms};
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::markets::{lot_owner_currency, LotFill};
 use crate::economy::settlement::{charges_seller, market_operator};
@@ -268,7 +269,7 @@ impl<'a> Negotiation<'a> {
             || groups.kind.get(group as usize) != Some(&KIND_TRADING_COMPANY)
             || agents.mode.get(agent_row as usize) != Some(&MODE_AUTOMATED)
             || row_is_committed(&ctx.world, agent_row)
-            || contracts.custody.pending_rows.contains_key(&agent_row)
+            || rests(&ctx.world, agent_row)
             || agents.node[agent_row as usize] != load.origin
             || load.consignor.canonical(&ctx.world) == agent
             || holder_node(&ctx.world, load.source_holder) != Some(load.origin)

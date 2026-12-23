@@ -229,6 +229,18 @@ fn assert_release_pays_market_value(ctx: &mut SimContext, employer: i32, initial
 }
 
 #[test]
+fn a_dormant_row_can_be_hired() {
+    use crate::agents::merchants::exits::dormancy::{enter_dormancy, is_dormant};
+    let mut sim = seeded_fixture(1);
+    let ctx = sim.context_mut();
+    enter_dormancy(ctx, 0);
+    assert!(is_dormant(&ctx.world, 0));
+    let (employer, ..) = hire_debt_bearing_row(ctx);
+    assert_eq!(payroll_employer(&ctx.world, 0), Some(employer));
+    assert!(!is_dormant(&ctx.world, 0));
+}
+
+#[test]
 fn opening_hire_values_a_debt_bearing_row_and_preserves_its_loan() {
     for mode in [1, 2] {
         let mut sim = seeded_fixture(mode);

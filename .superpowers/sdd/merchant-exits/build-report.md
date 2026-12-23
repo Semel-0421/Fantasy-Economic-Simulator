@@ -1,12 +1,13 @@
 # Merchant exits: build report
 
-Branch `claude/merchant-exits-build`, cut from `claude/plan4a-impl` at `2a1840d1` with `claude/merchant-exits-plan` (`cdd16e21`) merged (`97f71a0`). Paths are under `engine/fes-sim/src/agents/` unless they say otherwise.
+Branch `claude/merchant-exits-build`, cut from `claude/plan4a-impl` at `2a1840d1` with `claude/merchant-exits-plan` (`cdd16e21`) merged (`97f71a0`). Base merged again after Task 5: `37908400` (C2 joined, `332af1c7`), merge commit `38211cb`; one conflict in `engine/fes-data/src/config/fields.rs`, both sides kept. Paths are under `engine/fes-sim/src/agents/` unless they say otherwise.
 
 ## Open questions for the lead
 
 Each with the call used meanwhile.
 
 1. **A payment to a former partner is left out of a group's own statement.** The plan classes `PartnerDistribution` as internal, like `InternalFunding`. A capital debt is paid with this kind to a row that may by then belong to another group, and F15 repays a company with `InternalFunding` from outside. In both cases coins cross a group boundary and the statement of that group does not show them. *Used:* the plan's text. Sector and national figures are not affected, because only the group view skips internal kinds.
+2. **How long does an escrow that cannot be paid out hold a bankrupt row?** The table of design 6.2 does not name this wait. *Used:* `exit_wait_weeks` from the week the carriage closed; the escrow is still paid out later, each week as the exchange allows.
 
 ## Task 0: the base
 
@@ -132,6 +133,23 @@ Built: `merchants/exits/liquidation.rs` (`settle_bankruptcy`: sale of cargo, fre
 - The tolls of a row's carriage are liquidated with its company (`LIQUIDATED` includes `Toll`).
 
 Load rules: none new. The rule of Task 4 on claims is confirmed: `EstateClaim::new` is called only with an open amount above 0 (`settle_claims` lists `remaining > 0`, `open_claims` reads open debts, `end_loan` and `pay_lenders` ask for more than 0), in a currency of the debt; bearers come from `book_loss`, which lists positive parts; liens come from pledge fills with units above 0.
+
+### Task 6: every wait ends; dormant rows
+
+Built: `exits/dormancy.rs` (`is_dormant`, `rests`, `note_bankruptcy`, `try_restart`, `enter_dormancy`, `end_dormancy`, `revive_dormant`) and `exits/waits.rs` (`wait_is_over`, `end_held_arrivals`, `custody_wait_ends`, `end_wait`, `hold_client_goods`). `recapitalize` is split: the bankruptcy (event, statistics, trait score) comes at the settlement, the start (coins, new trait, memory) when the group pays. A dormant row does no trip, upkeep, credit, bankruptcy, flow, supply contract, vehicle order, association fee or merchant wage.
+
+- Before: compile failure only (the code was written first). After: 531 of 531 (`bankrupt`, `dorman`, `insolvency`, `custody`, `exits::`, `carriage`, `hiring`, `agency`, `membership`, `vehicle`, `systems_merchants`, `requests_merchants`, `merchant_sales`, `consignment_bills`, and the joined `credibility*` and `fiscal_state`), then 10 of 10 `dorman | generation` after the trait score change; clippy clean for all targets.
+- **Departure, custody of client goods.** The plan lets `CustodyLedger::valid` and `valid_carriage_title` count an estate's units as still held by the contract. Built: when the wait ends, the units leave the contract's custody as returned (`CarriageReturn.*_returned`, `agency_shelf.returned`) and are the owner's goods in the estate. The two validators stay as they were and hold; nothing reads the goods in two places. The contract's claims (damages, delay) were already made when it closed.
+- **Departure, transfer.** No code moves an own-account row from one group to another except a hire, a formation and a release. The week's `revive_dormant` reads the row's present group, so a transfer would end dormancy the same week; a test changes the group to show it. The restart wait holds there too.
+- A hire and the formation of a company end dormancy at once.
+- **Escrow.** A closed carriage whose escrow cannot pay out (exchange short) held a row without an end. It now holds it for `exit_wait_weeks` from the closing week, and `retry_escrows` goes on paying afterwards. The design's table does not name this wait; see open questions.
+- **Held arrivals.** The wait ends for every row, not only a bankrupt one, as the plan's text says. A healthy row then gets an estate that only keeps the load. The load waits for room at the market it had reached (shelf, then a warehouse there); goods of a contract go to the nearest reachable room, as custody returned them before.
+- A row that is dormant keeps its old association until it is hired.
+- A row whose settlement still waits signs no supply contract as a party and orders no vehicle any more (`rests` covers both states).
+
+Load rules: none new. Not added: "a dormant row stands at home" and "a dormant row has no employer". Both hold in the code read (`enter_dormancy`, `mark_hire`, `form_company`), but a facility or a group can change around the row without this package's code, so the proof would not be complete.
+
+The yearly trait score leaves dormant rows out: they would count as survivors of a trait without coins.
 
 ## Balancing list
 

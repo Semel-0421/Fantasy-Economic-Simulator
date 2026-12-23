@@ -4,6 +4,7 @@ use super::PayRank;
 use crate::agents::cargo::CargoLot;
 use crate::agents::credit::PaidLot;
 use crate::agents::groups::KIND_MERCHANT_ESTATE;
+use crate::agents::intermediation::custody;
 use crate::agents::intermediation::state::{saved_record, Reader, Wire, Writer};
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
@@ -101,6 +102,23 @@ saved_record!(
         receipts: Vec<Receipt>,
     }
 );
+
+impl ClientGoods {
+    pub(crate) fn new(
+        contract: i32,
+        owner: Account,
+        (node, good): (i32, i32),
+        lot: CargoLot,
+    ) -> Self {
+        Self {
+            contract,
+            owner,
+            node,
+            good,
+            lot: lot.without_title(),
+        }
+    }
+}
 
 impl Wire for PayRank {
     fn write(&self, writer: &mut Writer) {
@@ -384,6 +402,17 @@ pub(super) fn fill_batch(
     ctx.world.probe().count(Counter::BankruptAssets, 1);
 }
 
+/// The row's estate keeps goods of clients for their owners; it opens for them if it had ended.
+pub(crate) fn hold_for_clients(ctx: &mut SimContext, row: i32, goods: Vec<ClientGoods>) {
+    if goods.is_empty() {
+        return;
+    }
+    if !estate(&ctx.world, row).is_some_and(MerchantEstate::exists) {
+        open_batch(ctx, row);
+    }
+    estate_mut(&mut ctx.world, row).client.extend(goods);
+}
+
 /// Goods of the row's open batch that wait for room on a shelf near them.
 #[cfg(test)]
 fn store_goods(ctx: &mut SimContext, row: i32, goods: StoredGoods) {
@@ -426,9 +455,18 @@ pub(crate) fn pay_estates(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
         let mut estate = take_estate(&mut ctx.world, row);
         Payout::new(ctx, budget, (row, &mut estate)).run();
         shelve(ctx, &mut estate);
+        return_to_clients(ctx, &mut estate);
         end_if_empty(&mut ctx.world, &mut estate);
         put_estate(&mut ctx.world, row, estate);
     }
+}
+
+/// Clients get their goods back where a shelf or a warehouse has room.
+fn return_to_clients(ctx: &mut SimContext, estate: &mut MerchantEstate) {
+    for goods in &mut estate.client {
+        custody::return_goods(ctx, goods);
+    }
+    estate.client.retain(|goods| goods.lot.units > 0);
 }
 
 fn shelve(ctx: &mut SimContext, estate: &mut MerchantEstate) {

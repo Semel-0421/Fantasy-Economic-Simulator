@@ -8,6 +8,7 @@ use super::groups::{city_of, GroupTable, KIND_COMPANY, KIND_GUILD};
 use super::intermediation::hiring::payroll_employer;
 use super::merchants::{capital_start, AgentTable};
 use super::orders::MerchantTripStats;
+use crate::agents::merchants::exits::dormancy::is_dormant;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -65,6 +66,9 @@ impl System for MerchantMembershipSystem {
                 continue;
             }
             let association = agents.association[a];
+            if is_dormant(world, a as i32) {
+                continue;
+            }
             if association >= 0 {
                 fees += deal(world, config, seed, a, association as usize, year);
             } else if year

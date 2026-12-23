@@ -14,6 +14,7 @@ use super::private_banks::lender::{
     LenderId,
 };
 use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
+use crate::agents::merchants::exits::dormancy::is_dormant;
 use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::bond_evidence::{record_npc_loan, NpcRepaid};
 use crate::stats::{
@@ -481,6 +482,7 @@ impl Bank<'_> {
                 super::credit::working_cash_shortfall(cash, Account::Merchant(a as i32), &wages);
             if shortfall <= 0
                 || agents.owner[a] != OWNER_NPC
+                || is_dormant(self.world, a as i32)
                 || crate::agents::intermediation::relocation::row_is_changing_currency(
                     self.world,
                     self.r.nodes,

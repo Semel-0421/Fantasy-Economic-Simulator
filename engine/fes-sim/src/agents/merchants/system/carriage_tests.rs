@@ -771,6 +771,7 @@ fn a_funded_dealer_buys_residual_cargo_from_the_old_merchant() {
 
 #[test]
 fn named_owner_alone_funds_a_replacement() {
+    use crate::agents::merchants::exits::dormancy::{is_dormant, revive_dormant};
     use crate::stats::Account;
     let mut rig = Rig::new();
     let ctx = rig.sim.context_mut();
@@ -792,9 +793,18 @@ fn named_owner_alone_funds_a_replacement() {
     super::go_bankrupt_all(ctx, [(a, BankruptcyCause::OwnDebt)]);
     assert_eq!(ctx.world.get::<AgentTable>().cash[a], 0);
     assert!(ctx.world.journal.records().is_empty());
+    assert!(is_dormant(&ctx.world, a as i32));
+    let debts = &ctx
+        .world
+        .get::<crate::agents::ContractTable>()
+        .intermediation
+        .debts;
+    assert!(debts.is_empty());
+    assert_eq!(ctx.world.get::<GroupTable>().cash[group], start - 1);
     ctx.world.get_mut::<GroupTable>().cash[group] += 1;
     ctx.world.get_mut::<crate::SimClock>().turn += 1;
-    super::go_bankrupt_all(ctx, [(a, BankruptcyCause::OwnDebt)]);
+    revive_dormant(ctx);
+    assert!(!is_dormant(&ctx.world, a as i32));
     assert_eq!(ctx.world.get::<AgentTable>().cash[a], start);
     assert_eq!(ctx.world.get::<GroupTable>().cash[group], 0);
     assert_eq!(

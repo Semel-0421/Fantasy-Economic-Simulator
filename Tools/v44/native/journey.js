@@ -82,7 +82,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
   function summary(v,r){
     let text=r.action==='take'?label(r)+' '+number(r.qty)+'개 계약 · 보증금 '+number(r.bond):
       r.action==='travel'?'출발 · '+site(v,r.destination)+' · 출발 비용 '+number(r.departureCost)+' · 통행증 '+number(r.toll):
-      r.action==='wait'?'이동 중 한 주 대기':r.action==='advance'?'한 주 진행':(r.side==='sell'?'매도':'매입')
+      r.action==='wait'?'이동 중 한 주 대기':r.action==='advance'?(window.english?'A week passed':'한 주 진행'):(r.side==='sell'?'매도':'매입')
     for(const event of r.events??[]){
       if(event.kind==='arrival') text='도착 · '+site(v,event.destination)
       if(event.kind==='encounter') text+=' · '+({cash:'현금 손실',cargo:'화물 손실',none:'손실 없음'})[event.loss]+' '+number(event.lossValue)+' · 보상 '+number(event.refund)

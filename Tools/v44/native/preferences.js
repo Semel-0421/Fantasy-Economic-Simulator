@@ -124,7 +124,7 @@ function createPreferences({stage,button,byId}){
     const d=popup(`<h2 id="extraTitle">환경 설정</h2>${slider('music','배경 음악')}${slider('effects','효과음')}
       <label>화면 전환 효과<input id="animation" type="checkbox" ${state.motion?'checked':''}></label>
       <label>인물 외형<select id="species"><option value="human">인간</option><option value="elf">엘프</option><option value="furry">퍼리</option></select></label>
-      <label>언어<select id="language"><option value="ko">한국어</option><option value="en">영어 · 교역 화면만</option></select></label>
+      <label>언어<select id="language"><option value="ko">한국어</option><option value="en">English</option></select></label>
       <label>화면 크기<select id="display"><option value="">선택하세요</option><option value="1280">1280 × 720</option>
       <option value="1600">1600 × 900</option><option value="1920">1920 × 1080</option><option value="0">전체 화면</option></select></label>
       <p>Tab 이동 · Enter 선택 · Esc 복귀<br>F1 상담 · F2 자료실 · F3 길잡이 · F10 설정</p><small role="status"></small>`)

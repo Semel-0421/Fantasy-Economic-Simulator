@@ -64,7 +64,7 @@ F2 opens weekly, monthly and annual ledgers, local trades, regional comparisons,
 
 ## Phase 7 navigation and preferences
 
-Search large maps by place or code in pages of five. F1 opens contextual advice. F10 controls window size, full screen, motion and volume. Escape closes the dialog. The ten V44 R3 popup portraits use provisional tips. Synthesized music and effects are placeholders. Settings → Language switches the title, market, travel, receipt and top-bar text to English after a restart, or at once on the title screen; other screens stay in Korean.
+Search large maps by place or code in pages of five. F1 opens contextual advice. F10 controls window size, full screen, motion and volume. Escape closes the dialog. The ten V44 R3 popup portraits use provisional tips. Synthesized music and effects are placeholders. Settings → Language switches every screen and every person to English after a restart, or at once on the title screen.
 
 ## Pre-integration checks and offline Windows installation
 

@@ -87,7 +87,13 @@ body:not(.still) #desk #loading img {animation:driveCart 3.2s linear infinite}
 #desk.waiting .welcome,#desk.waiting #stage[data-view=stories]>*,#desk.waiting #stage dialog {display:none}
 /* English button labels are longer; leave room for the message beside them. */
 html[lang=en] #desk footer .btn {padding-inline:6px}
-html[lang=en] #desk .indexNav button {padding-inline:6px}
+html[lang=en] #desk .bookDesk td .btn {overflow-wrap:normal;padding-inline:6px}
+html[lang=en] #desk .indexNav {gap:2px}
+html[lang=en] #desk .indexNav button {padding-inline:3px}
+/* A scenario adds Goals and the world week to the top bar, and its market adds Refresh. */
+html[lang=en] #desk > header:has(#objectives) {font-size:20px;gap:6px;padding-inline:12px}
+html[lang=en] #desk > header:has(#objectives) .btn {font-size:20px;padding-inline:5px}
+html[lang=en] #desk .siteLinks {flex-wrap:wrap}
 html[lang=en] #desk .townActions .btn {padding-inline:2px;white-space:nowrap}
 html[lang=en] #desk .mapKey {gap:9px;padding:0 10px}
 html[lang=en] #desk #routeBook .legs p {font-size:17px;letter-spacing:-.5px;gap:5px}

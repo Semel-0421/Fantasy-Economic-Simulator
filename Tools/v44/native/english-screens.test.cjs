@@ -1,4 +1,4 @@
-// Draws the request, company and services screens in English in every state and looks for Korean left over.
+// Draws the request, company, services, library, scenario and advice screens in English in every state and looks for Korean left over.
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path')
 const {chromium}=require('playwright-core')
 async function test(){
@@ -15,7 +15,7 @@ async function test(){
       await page.goto('http://v44.test/')
       for(const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g)) await page.addStyleTag({path:path.join(__dirname,'..',file)})
       for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css']) await page.addStyleTag({path:path.join(__dirname,file)})
-      for(const file of ['english.js','listing.js','company.js','journey.js','counter.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+      for(const file of ['english.js','listing.js','company.js','journey.js','counter.js','insights.js','story.js','preferences.js']) await page.addScriptTag({path:path.join(__dirname,file)})
       await page.evaluate(()=>document.fonts.ready.then(()=>{}))
       const seen=await page.evaluate(async()=>{
         const main=document.querySelector('main')
@@ -34,7 +34,7 @@ async function test(){
           const walk=document.createTreeWalker(stage,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT)
           while(walk.nextNode()){
             const n=walk.currentNode
-            const texts=n.nodeType===3?[n.data]:['placeholder','aria-label','title'].map(a=>n.getAttribute(a)??'')
+            const texts=n.nodeType===3?[n.data]:['placeholder','aria-label','title','alt'].map(a=>n.getAttribute(a)??'')
             for(const t of texts) if(/[가-힣]/.test(t)) out.korean[t.trim()]=name
             if(n.nodeType===1 && /^(BUTTON|SELECT|SPAN|DD|DT)$/.test(n.tagName) && n.clientWidth && n.scrollWidth>n.clientWidth+1) out.cut[n.textContent.trim().slice(0,60)]=name
           }
@@ -134,10 +134,57 @@ async function test(){
         await say('bank result','은행 처리 결과',counter.bankResult(done2),'닫기')
         stage.innerHTML='<p>'+counter.summary(done2)+'</p>';await look('ledger line')
         out.ledger=stage.innerText
+
+        stage.dataset.view='insights'
+        const kinds=['CropFailure','WorkedOutMine','NewRoad','Boom','StateDecision','Contract','Bankruptcy','FraudDetected','OfficeRelease','Disclosure','RedFlag','FraudRumour','ContractBroken']
+        const sale={from:0,name:'x',total:'90',fills:[{price:'30'}]}
+        const library={...v,atlas:{nodes:[{id:0,name:'Melfaval',continent:0},{id:1,name:'Ashford'}]},goods:[{good:1}],
+          ledger:[{...sale,receipt:1,orderWeek:3,side:'buy'},{...sale,receipt:2,orderWeek:60,side:'sell'},{...sale,receipt:3,orderWeek:60,side:'sell',from:1}],
+          knownQuotes:[{node:0,currency:0,weeksAgo:0,prices:[{good:1,price:'3'},{good:9,price:'4'}]},{node:1,currency:1,weeksAgo:3,prices:[{good:1,price:'5'}]}],
+          insights:{economy:[1,0].map(quarter=>({group:3,region:'Ashford Vale',year:1,quarter,metric:'인구 가중 모형 고용률(만분율)',amount:'9100'})),
+            reports:[true,false].map(owned=>({group:3,owned,year:1,quarter:owned?2:0,cash:'5',loans:'6',bonds:'7'})),
+            news:kinds.map((kind,i)=>({week:4,continent:0,kind,paper:['Gazette','Optimist','Pessimist'][i%3],tone:['positive','negative','neutral'][i%3],subject:i%2?7:null})),
+            history:[{turn:2,place:0,kind:'Boom'}],routes:[{from:0,to:1,arrival:30}]}}
+        const insights=createInsights({stage,button,byId,safe,number,label,trips:{site:(_,id)=>nodes[id].name},atlas:{place:x=>x,area}})
+        for(const state of [library,{...library,journey:{active:true}},{...library,ledger:[],knownQuotes:[],insights:{economy:[],reports:[],news:[],history:[],routes:[]}}])
+          for(let tab=0;tab<10;tab++){
+            insights.click(byId('reportTab'+tab)??{closest:()=>({id:'reportTab'+tab})});insights.render(state);await look('library '+tab)
+            while(byId('reportNext')&&!byId('reportNext').disabled){insights.click(byId('reportNext'));insights.render(state);await look('library '+tab+' next')}
+          }
+        insights.market(1);insights.render(library);await look('library prices of one town')
+
+        stage.dataset.view='story'
+        window.names43={goodName:x=>x,placeName:x=>x}
+        window.translate43=()=>'번역하지 않아야 합니다'
+        const story=createStory({stage,button,byId,safe,number})
+        story.menu();await look('scenarios')
+        const text='Deliver the {hand_tools} order to k0n0r0c0.'
+        const deal={id:'a',deadline_week:6,text}
+        const chapter=(id,ended)=>({id,ended,intro:text,events:[{text,coins:0},{text,coins:100}],objectives:[{text,done:true,done_week:3},{text,done:ended,done_week:9}],
+          contracts:[deal,{...deal,accepted:true},{...deal,accepted:true,delivered:true},{...deal,expired:true}],
+          statement:{weeks:3,start_coins:'500',revenue:'9',costs:{purchases:'1',travel:'2',protection:'3',losses:'4',other:'5'},end_coins:'6',holdings:'7',net_profit:'-8'}})
+        for(const id of [1,2,3]) for(const ended of [false,true]){story.render({story:chapter(id,ended)},'');await look('chapter '+id+(ended?' end':''))}
+        const lost=chapter(1,true);lost.objectives[1].done=false
+        story.render({story:lost},'');await look('chapter lost')
+
+        const extras=createPreferences({stage,button,byId})
+        const shut=()=>byId('dismiss').click()
+        for(const screen of ['map','city','board','market']){stage.innerHTML='';extras.advice(screen,v);await look('advice '+screen);shut()}
+        extras.advice('map',{...v,journey:{active:true,remaining:1}});await look('advice on the road');shut()
+        extras.advice('insights',v);await look('advice library');shut()
+        for(const story of [{ended:true,contracts:[]},{contracts:[{accepted:true}]},{contracts:[]}]){extras.advice('story',{...v,story});await look('advice story');shut()}
+        for(let group=0;group<8;group++){stage.innerHTML='<input id="group" value="'+group+'">';extras.advice('services',v);await look('advice services '+group);shut()}
+        for(const [pressed,operation] of [['true',''],['false','MoveCargo'],['false','x']]){
+          stage.innerHTML=`<button id="overview" aria-pressed="${pressed}"></button><input id="operation" value="${operation}">`
+          extras.advice('company',v);await look('advice company');shut()
+        }
+        stage.innerHTML='';extras.guide();await look('guide 1')
+        for(let i=2;i<6;i++){byId('guideNext').click();await look('guide '+i)}
+        shut();extras.settings();await look('settings');shut()
         return out
       })
       assert.deepEqual(errors,[])
-      assert(seen.states>60,'only '+seen.states+' states drawn')
+      assert(seen.states>150,'only '+seen.states+' states drawn')
       assert.match(seen.ledger,/Business #3 · 5 shares · about 1\.5000 coins a share · expires in week 30/)
       assert.deepEqual([seen.korean,seen.cut],[{},{}],viewport.width+' wide')
       await page.close()

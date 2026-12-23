@@ -4,8 +4,9 @@ function createStory({stage,button,byId,safe,number}){
     ['주식과 채권',22,10000,'공방의 주가와 국채 이자를 살펴 투자 수익을 올리세요.'],
     ['면허와 해외 무역',30,30000,'무역 면허를 갖추고 이웃 나라에 장신구를 판매하세요.']
   ]
-  const prose=text=>safe(window.translate43(text)
-    .replace(/\{(\w+)\}/g,(_,id)=>window.names43.goodName(id))
+  // The scenarios are written in English.
+  const prose=text=>safe((window.english?text:window.translate43(text))
+    .replace(/\{(\w+)\}/g,(_,id)=>window.english?window.names43.goodName(id).toLowerCase():window.names43.goodName(id))
     .replace(/k\d+(?:n\d+)?(?:r\d+)?(?:c\d+)?(?:v\d+)?/g,id=>window.names43.placeName(id)))
   function menu(){
     stage.innerHTML=`<div class="storyDesk"><section class="paper">

@@ -33,7 +33,7 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
         group[r.side]+=BigInt(r.total)
       }
       return ['상품 체결 주 기준 · 월은 분기마다 4·4·5주 · 금액은 코인 · 수수료 반영 · 판매 수령액은 이익과 다릅니다.',
-        [...groups.values()].map(r=>[r.stamp+' · '+area(r.area),r.count+'건', '매입 지출 '+number(r.buy),'판매 수령 '+number(r.sell)])]
+        [...groups.values()].map(r=>[r.stamp+' · '+area(r.area),'체결 '+r.count+'건', '매입 지출 '+number(r.buy),'판매 수령 '+number(r.sell)])]
     }
     if(tab===3){
       const rows=trades.filter(r=>!v.journey.active && r.from===v.node)

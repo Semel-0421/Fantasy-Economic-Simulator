@@ -12,7 +12,7 @@ assert.equal(load(undefined).english,false)
 const t=load('en').translateEnglish
 for(const [korean,english] of [
   ['27주차','Week 27'],
-  ['현금 1,511 코인','Cash 1,511 coins'],
+  ['현금 1,511 코인','Cash 1,511'],
   ['현지 매입 수요 · 176코인 × 7개','Local buyers · 7 units at 176 coins'],
   ['현지 매입 수요 · 176코인 × 1개','Local buyers · 1 unit at 176 coins'],
   ['Cheese · 하급','Cheese · Low'],
@@ -20,17 +20,17 @@ for(const [korean,english] of [
   ['아우렐리아 지불 합계','Total in Aurelia'],
   ['Aurelia 1,001 코인','Aurelia 1,001 coins'],
   ['#12 Cheese · 하급 3개 매입 취소','Cancel #12 Cheese · Low ×3'],
-  ['\n  다음 8 · 남은 전체 8 코인 ','\n  Next 8 · total 8 coins '],
+  ['\n  다음 8 · 남은 전체 8 코인 ','\n  Next 8 · left to pay 8 coins '],
   ['28주차','Week 28'],
   ['마감','Closed'],
-  ['기한 부족 · 지금 수락하면 빨라도 31주차에 납품합니다. 보증금을 잃을 수 있습니다.','Too late · if you accept now, you deliver in week 31 at the earliest. You may lose your bond.'],
-  ['Cheese · 하급 1개 계약 · 보증금 14','Cheese · Low ×1 contracted · bond 14'],
+  ['기한 부족 · 지금 수락하면 빨라도 31주차에 납품합니다. 보증금을 잃을 수 있습니다.','Too late · if you accept now, you deliver in week 31 at the earliest. You may lose your security deposit.'],
+  ['Cheese · 하급 1개 계약 · 보증금 14','Cheese · Low ×1 contracted · security deposit 14'],
   ['보유 시설 3','Owned 3'],
   ['직접 관리 · 의뢰 허용 · 창고 1종','Run by you · Requests on · Warehouse: 1 kind'],
   ['시설 매입 #12 · 교역 · 6,841 코인','Buy business #12 · Trade · 6,841 coins'],
-  ['창고 입출고 #12 · 입고 Cheese · 하급 · 요청 3개 · 실제 1개','Move cargo #12 · Stored Cheese · Low · 3 units asked · 1 unit moved'],
+  ['창고 입출고 #12 · 입고 Cheese · 하급 · 요청 3개 · 실제 1개','Move cargo #12 · Stored Cheese · Low · 3 units requested · 1 unit moved'],
   ['운영 자금 #12 · 인출 50 코인','Business cash #12 · took out 50 coins'],
-  ['광업권 구매·갱신 #4 · 신규 · 수수료 90 코인 · 79주차까지 유효','Buy or renew mining right #4 · new · Fee 90 coins · valid through week 79'],
+  ['광업권 구매·갱신 #4 · 신규 · 수수료 90 코인 · 79주차까지 유효','Buy or renew mining right #4 · new · Fee 90 coins · valid up to week 79'],
   ['입금 · 현금 500','Deposit · Cash 500'],
   ['시설 #3 · 주당 12 · 보유 3주','Business #3 · 12 a share · 3 shares held'],
   ['국립은행 #0 · Aurelia · 주당 12 · 연체 2주','National bank #0 · Aurelia · 12 a week · 2 weeks late'],
@@ -39,8 +39,13 @@ for(const [korean,english] of [
   ['정기예금 가입 · 6주 · 공시 연 2.35%','Open term deposit · 6 weeks · advertised 2.35% a year'],
   ['Guild 2 · 찾기 · Cheese · 하급 7개','Guild 2 · take out · Cheese · Low ×7'],
   ['현지 매입 수요 · 176코인 × 7개 / 150코인 × 3개','Local buyers · 7 units at 176 coins / 3 units at 150 coins'],
-  ['품목 면허와 교역 면허는 용도가 달라요. 확인하세요.','품목 면허와 교역 면허는 용도가 달라요. 확인하세요.'],
   ['금액은 코인','금액은 코인'],
+  ['1년 12월','Year 1, month 12'],
+  ['체결 1건','1 trade'],
+  ['Melfaval 시세 · 지역 비교를 다시 누르면 모든 마을이 표시됩니다.','Prices in Melfaval · press Compare towns again to show every town.'],
+  ['Delivery complete. You received 90 coins. +90코인','Delivery complete. You received 90 coins. +90 coins'],
+  ['제2장 · 22주','Chapter 2 · 22 weeks'],
+  ['인구 가중 모형 고용률(만분율)','Employment, weighted by population (per 10,000)'],
   ['목적지 #8 · 40 코인','Destination #8 · 40 coins'],
   ['2.0775 코인','2.0775 coins'],
   ['Aurelia 현금 9 → 12','Aurelia cash 9 → 12'],
@@ -54,7 +59,7 @@ for(const [korean,english] of [
 ]) assert.equal(t(korean),english)
 // Every Korean text the engine side and the refusals can send has English.
 const left=[]
-for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.rs','src/region.rs','src/orders.rs','src/business.rs','src/immediate.rs','adapter.js']){
+for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.rs','src/region.rs','src/orders.rs','src/business.rs','src/immediate.rs','src/session.rs','src/slot.rs','src/journey.rs','src/atlas.rs','src/insights.rs','src/story.rs','adapter.js']){
   const code=fs.readFileSync(__dirname+'/'+file,'utf8').replace(/^\s*\/\/.*$/gm,'')
   for(const [,double,single] of code.matchAll(file.endsWith('.rs')?/"((?:[^"\\]|\\.)*)"/g:/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)){
     // counter.js puts the names of nations and continents in before the text is drawn.
@@ -63,4 +68,16 @@ for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.
   }
 }
 assert.deepEqual(left,[])
+// Everyone has an English name, job and lines, and what a record shows is English too.
+const people=load('en'), native=load('ko')
+for(const window of [people,native]) for(const file of ['world-people.js','locals.js','people-en.js'])
+  vm.runInNewContext(fs.readFileSync(__dirname+'/'+file,'utf8'),{window})
+const all=[...people.worldPeople,...people.localPeople]
+const source=[...native.worldPeople,...native.localPeople]
+assert.equal(all.length,331)
+for(const [i,p] of all.entries()){
+  for(const key of ['name','job','first','second','scene','reunion']) assert(!!p[key]===!!source[i][key]&&!/[가-힣]/.test(p[key]??''),p.id+' '+key)
+  if(p.role!=='채용'&&p.role!=='지역 대표'&&!p.second&&!['089','101','103','106','108'].includes(p.id)) for(const key of ['hint','condition']) if(p[key]) assert(!/[가-힣]/.test(t(p[key])),p.id+': '+t(p[key]))
+}
+assert.equal(native.worldPeople[0].name,'오틸라')
 console.log('English layer: PASS')

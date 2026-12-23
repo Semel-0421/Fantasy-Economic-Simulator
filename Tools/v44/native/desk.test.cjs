@@ -15,7 +15,13 @@ async function test(){
       await page.addStyleTag({path:path.join(__dirname,'..',file)})
     for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css'])await page.addStyleTag({path:path.join(__dirname,file)})
     await page.evaluate(()=>document.fonts.ready)
+    const drawn=new Set()
     const checkLayout = async()=>{
+      for(const text of await page.evaluate(()=>{
+        const walk=document.createTreeWalker(document.querySelector('main'),NodeFilter.SHOW_TEXT),out=[]
+        while(walk.nextNode()) out.push(walk.currentNode.data)
+        return out
+      })) if(/[가-힣]/.test(text)) drawn.add(text)
       const clipped = await page.evaluate(()=>[...document.querySelectorAll('main button,main input,main section,main dialog')].filter(el=>{
         const box = el.getBoundingClientRect()
         return box.top<0 || box.left<0 || box.bottom>innerHeight || box.right>innerWidth ||
@@ -593,6 +599,13 @@ async function test(){
     await page.click('#confirmedHome')
     await page.waitForSelector('#start:enabled')
     assert.deepEqual(await page.evaluate(()=>window.overlaps),[])
+    // Every Korean text these screens drew has English; the names and one refusal below come from this fixture.
+    const window={}
+    require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname,'english.js'),'utf8'),{window,
+      localStorage:{getItem:()=>'{"language":"en"}'},MutationObserver:class{observe(){}},
+      document:{documentElement:{},body:{nodeType:1,getAttribute:()=>null,childNodes:[]}}})
+    assert(drawn.size>100)
+    assert.deepEqual([...drawn].map(x=>window.translateEnglish(x).replace(/수도|곡물|목재|치즈|알더미어|수레 보유량을 확인하세요/g,'')).filter(x=>/[가-힣]/.test(x)),[])
   } finally {await browser.close()}
 }
 test().then(()=>console.log('Native desk interaction PASS'))

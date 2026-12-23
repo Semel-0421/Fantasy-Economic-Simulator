@@ -168,6 +168,7 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **Review rule (user, 12-23):** the reviewer reads only the diff and the body reliably, so the body of a review pull request quotes the code outside the diff that the change depends on, with path and line numbers, and a summary of a known red CI. First used on pull request 42: every finding came with lines and inputs, none as a guess.
 - **For balancing at M3 (added):** facilities that never close; the one-year wait of `can_close`; an owner on another continent; licence by direct route against price by shortest path; wall time of the fullscale three-year run (58.6 min with seasons, 69.8 min without, near the 3,600 s limit of the long profile).
 - **Not done:** all three cloud builds (seasons, hex trails, merchant exits) stopped on the usage limit on 12-23 about 15:00 UTC and were restarted on 12-24.
+- **User decision (12-24):** at a closing, outside shareholders of the facility are paid by their shares, as at a weekly dividend; the group gets the rest. Ordered on `claude/hex-trails-build` (lead's limits: cash only, the goods still pass to the group by change of name; shares and short sales leave the closed row as at a bankruptcy). The second review of the closing (pull request 43) runs on `446c8187`, before this change.
 
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).

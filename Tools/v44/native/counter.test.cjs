@@ -114,6 +114,7 @@ test('bank orders send only the selected bank, option and exact input',()=>{
   assert.match(counter.summary({title:'우편환 · Aurelia City 1-1 #8 · 수수료 10‰',target:'국가 0 · 교역 #-1'}),
     /우편환 · 아우렐리아 도시 1-1 #8 · 수수료 10‰ · 노드명0 · 교역$/)
   assert.match(counter.summary({title:'우편환 · A &amp; B #8',target:'국가 5 · 교역 #-2'}),/우편환 · A & B #8 · 노드명5 · 대륙 간 교역$/)
+  assert.match(counter.summary({title:'도로 포장',target:'Aurelia City 1-1 방면 · 300 코인'}),/· 아우렐리아 도시 1-1 방면 · 300/)
   assert.match(counter.bankResult(row),/정산 후 현금.*10 코인/)
   assert.match(counter.summary(row),/4좌 중 2좌 환매.*펀드 좌수 4 → 2/)
 })

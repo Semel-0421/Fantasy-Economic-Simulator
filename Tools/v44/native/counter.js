@@ -9,12 +9,16 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     ['선단·공매도','BuyVentureShare','SellVentureShare','BuyShortLicence','SellShort','CoverShort'],
     ['자산·부채'],['마을 안내']
   ]
+  // '3주' is three shares here and three weeks elsewhere, so English needs it said.
+  const shares=n=>number(n)+(window.english?' share'+(String(n)==='1'?'':'s'):'주')
   const nation=i=>atlas.area(1,Number(i))
   const text=s=>safe(s)
+    .replace(/(\d+)주(?= · 주당 약)/g,(_,n)=>shares(n))
     // A licence names its nation by node id, every other row by nation order.
     .replace(/국가 (\d+)(?= · (교역|판매) #)/,(_,id)=>atlas.area(null,Number(id)))
     .replace(/(대륙|국가) (\d+)/g,(_,kind,i)=>atlas.area(kind==='국가'?1:0,Number(i)))
     .replace(/(우편환 · )(.+?)( #\d+)/,(_,a,name,id)=>a+atlas.place(name.replaceAll('&lt;','<').replaceAll('&amp;','&'))+id)
+    .replace(/^(.+?)(?= 방면)/,name=>atlas.place(name))
     .replace(' · 교역 #-1',' · 교역').replace(' · 교역 #-2',' · 대륙 간 교역')
     .replace(/[a-z_]+@(low|mid|high|best)\b/g,name=>label({name}))
     .replace(/(품목 |면허 대상 )([a-z_]+)/g,(_,prefix,key)=>prefix+safe(window.names43?.goodName(key)??key))
@@ -63,7 +67,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       const value=BigInt(raw)
       return number(value/10000n)+'.'+String(value%10000n).padStart(4,'0')+' 코인'
     }
-    const list=(rows,unit)=>rows.map(([end,n,price])=>`${number(Number(end)+1)}주차 · ${number(n)}${unit}${price==null?'':' · 주당 '+unitPrice(price)}`).join('<br>')||'없음'
+    const list=(rows,amount)=>rows.map(([end,n,price])=>`${number(Number(end)+1)}주차 · ${amount(n)}${price==null?'':' · 주당 '+unitPrice(price)}`).join('<br>')||'없음'
     const refusal={
       "This bank's loan is not repaid yet.":'이 은행에서 받은 대출을 먼저 상환하세요.',
       'A credit crunch: the bank makes no new loans.':'신용 경색으로 신규 대출을 중단했습니다.'
@@ -74,7 +78,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       <p>${branch}</p><dl><dt>보통예금</dt><dd>${number(b.deposit)} 코인</dd>
       <dt>대출 잔액</dt><dd>${number(b.debt??'0')} 코인</dd>
       <dt>대출 가능액</dt><dd>${number(b.loanRoom)} 코인</dd>
-      <dt>정기예금 만기</dt><dd>${list(b.terms,' 코인')}</dd>
+      <dt>정기예금 만기</dt><dd>${list(b.terms,n=>number(n)+' 코인')}</dd>
       ${b.transfers?.length?'<dt>수령 대기 우편환</dt><dd>'+b.transfers.map(([id,n])=>'목적지 #'+number(id)+' · '+number(n)+' 코인').join('<br>')+'</dd>':''}</dl>
       ${b.branch&&b.refused?'<p>'+safe(refusal)+'</p>':''}</section>
       <section class="paper counterForm bankDetails">${orderForm(v,b)}<h2>펀드 · 은행주</h2>
@@ -83,9 +87,9 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       <dt>보유 좌수</dt><dd>${number(b.units)}좌</dd>
       <dt>평가액</dt><dd>${number(b.unitsValue)} 코인</dd>
       ${b.sharePriceE4==null?'':'<dt>은행주 기준가</dt><dd>'+unitPrice(b.sharePriceE4)+'</dd>'}
-      <dt>보유 은행주</dt><dd>${number(b.shares)}주</dd>
+      <dt>보유 은행주</dt><dd>${shares(b.shares)}</dd>
       <dt>최근 수령 배당</dt><dd>${number(b.dividend)} 코인</dd>
-      <dt>신주인수권 만료</dt><dd>${list(b.rights,'주')}</dd></dl></section>`
+      <dt>신주인수권 만료</dt><dd>${list(b.rights,shares)}</dd></dl></section>`
     const order=byId('bankOrder')
     if(order){
       order.onchange=()=>orderInput(b.orders[Number(order.value)])
@@ -228,7 +232,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
         <small>${x.locked?'사용 불가':x.options.length?'대상 '+number(x.options.length)+'건':'대상 없음'}</small></button>`
     }).join('')
     const accounts=a?'':rows.map(([type,name,value,id])=>`<div class="assetRow"><b>${safe(type)}</b><span>${type==='대출'&&id!=null?lender(id,v.privateBanks)+' · ':''}${text(name)}</span>
-      <strong>${/^-?\d+$/.test(value)?number(value):safe(value)}</strong></div>`).join('')
+      <strong>${/^-?\d+$/.test(value)?number(value):safe(value).replace(/^(\d+)주$/,(_,n)=>shares(n))}</strong></div>`).join('')
     const input=a?.input
     const form=!a?'':restricted(op)?`<p role="status">${reason('needs_company')}</p>`:a.locked?'<p role="status">현재 게임에서는 공시 조정을 사용할 수 없습니다. 자료실에서 공개된 기업 공시를 열람할 수 있습니다.</p>':v.journey.active?'<p>이동을 마친 뒤 신청할 수 있습니다.</p>':!rows.length?
       '<p role="status">현재 선택할 대상이 없습니다.</p><p>'+safe(conditions[op]??a.note)+'</p>':`<form>

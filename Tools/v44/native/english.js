@@ -31,7 +31,7 @@
     '매도':'Sell','매입':'Buy','시장 시세':'Market prices','코인':'coins','보유품':'your goods','상품':'Goods','시장가':'Price','재고':'Stock','보유량':'Held','품절':'Sold out',
     '하급':'Low','중급':'Medium','상급':'High','최상급':'Finest','상품 이름 검색':'Search goods','상품 · 납품처 검색':'Search goods or towns','시설 · 위치 검색':'Search businesses or towns','재고 있는 상품만':'In stock only','정렬 기준':'Sort by','#건':'# found','조건에 맞는 항목이 없습니다.':'Nothing matches.','수레에 보유한 상품이 없습니다.':'There are no goods in your cart.',
     '매도 주문':'Sell order','매입 주문':'Buy order','현금 부족분은 예금으로 결제':'Pay any shortfall from my deposit','거래 조건 확인 중…':'Checking the market…',
-    '수량':'Quantity','미리보기':'Preview','거래할 상품이 없습니다.':'Nothing to trade.','최근 주문':'Latest order','아직 주문한 상품이 없습니다.':'No orders yet.',
+    '수량':'Quantity','미리보기':'Preview','거래할 상품이 없습니다.':'Nothing to trade.','최근 주문':'Latest order',
     '매입 한도 #개':'You can buy up to #','매도 가능 #개':'You can sell #','현지 매입 수요':'Local buyers','#코인 × #개':'# units at # coins','없음':'none',
     '수레가 가득 찼습니다.':'Your cart is full.','보유금이 부족합니다.':'You do not have enough cash.','거래 면허가 필요합니다.':'You need a trade licence.',
     '시장 재고가 없습니다.':'The market has no stock.','수레에 이 상품이 없습니다.':'This is not in your cart.',
@@ -109,6 +109,94 @@
     '이곳에는 해당 업종을 설치할 수 없습니다.':'That trade is not possible here.','판매자가 현지에서 대금을 받을 수 없습니다.':'The seller cannot be paid here.','기존 운영자의 미정산 내역으로 매입할 수 없습니다.':'The current owner must settle their bills first.',
     '이미 회사를 설립했습니다.':'You already have a company.','소유한 시설이 아닙니다.':'You do not own this business.','매입 제안액이 판매 희망가보다 낮습니다.':'The seller asks more.','세금을 제외한 시설의 인출 가능액을 초과했습니다.':'The business does not hold that much after tax.',
     '사업 명령을 실행할 수 없습니다. 현재 위치와 시설 상태, 입력값을 확인하세요.':'That is not possible. Check where you are, the business and your entries.',
+    // Services screen
+    '업무 분야':'Field','위탁·길드':'Consignment and guild','은행·환전':'Bank and exchange','토지·선박':'Land and ships','면허·정책':'Licences and policy','경매·공시':'Auctions and disclosure','채권·주식':'Bonds and shares','선단·공매도':'Fleets and short sales',
+    '자산·부채':'Assets and debts','마을 안내':'Town guide','민간은행':'Private bank','상회 필요':'Company needed','사용 불가':'Unavailable','대상 #건':'# choices','대상 없음':'No choices','대상 선택':'Choose','장소 선택':'Place','자산·부채 및 보유 내역':'Assets, debts and holdings',
+    '상단 자금':'Your money','현지 현금':'Local cash','미설립':'not founded',
+    '지갑과 예금은 통화와 국가별로 표시합니다. 공매도 증거금 등 인출이 제한된 금액도 예금에 포함됩니다.':'Cash is listed by currency and deposits by nation. Deposits include money you cannot take out, such as margin on short sales.',
+    '주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.':'Shares show the number held and the price now. Bonds show their face value.',
+    '현재 게임에서는 공시 조정을 사용할 수 없습니다. 자료실에서 공개된 기업 공시를 열람할 수 있습니다.':'Disclosure adjustment is off in this game. You can read published company reports in the library.','이동을 마친 뒤 신청할 수 있습니다.':'You can apply once you arrive.',
+    '현재 선택할 대상이 없습니다.':'There is nothing to choose right now.','현재 이용할 수 없습니다.':'Not available now.','이동을 마친 뒤 마을을 확인하세요.':'Look around the town once you arrive.','시장 있음':'Has a market','시장 없음':'No market',
+    '이용할 장소가 없습니다.':'There is no place to use.','이곳에서 신청할 업무가 없습니다.':'There is nothing to do here.','현재 창구에서 신청할 수 없습니다.':'Not available at this counter now.','보유 중':'yours','입금':'Deposit','출금':'Withdraw','토지 매입':'Buy land','토지 매각':'Sell land',
+    '길드 가입·갱신':'Join or renew guild','현재 거점 현금':'Cash here','발행 대륙 지갑에서 납입합니다. 실제 인수량은 잔액과 보유 한도에 따라 달라집니다.':'You pay from your cash on the issuing continent. The number you get depends on that cash and the holding limit.',
+    '주문 직후 예상':'Expected right after the order','현금 변동 없음':'no change in cash','확정하면 한 주가 진행됩니다. 처리 결과와 정산 후 잔액은 장부에 기록됩니다.':'Confirming takes one week. The result and your cash after settlement go into the ledger.',
+    '주문 전 현금':'Cash before the order','정산 후 현금':'Cash after settlement','정산 후 잔액에는 이번 주의 다른 수입과 지출도 포함됩니다.':'Cash after settlement includes the week\'s other income and spending.','은행 주문 확인':'Confirm bank order','업무 확인':'Confirm',
+    '즉시 처리':'Do it now','은행 처리 결과':'Bank result','은행 주문 처리 결과를 장부에 기록했습니다.':'The bank result is in the ledger.','{} 미체결':'{}: not filled','이번 주에 거래된 수량이 없습니다.':'nothing was traded this week.','{} 처리 완료':'{}: done',
+    '장부에서 결과를 확인하세요.':'see the ledger for the result.','시나리오 계약 수락':'Scenario contract accepted','은행 선택':'Bank','은행 업무':'Bank service','{} (주거래)':'{} (main bank)','현지 지점 있음':'Branch in this town','현지 지점 없음':'No branch in this town',
+    '다른 국가':'In another nation','보통예금':'Savings','대출 잔액':'Loan left','대출 가능액':'You can borrow','정기예금 만기':'Term deposits due','수령 대기 우편환':'Money orders to collect','펀드 · 은행주':'Fund and bank shares','펀드 총액':'Fund size','수수료율':'Fee rate',
+    '보유 좌수':'Units held','#좌':'# units','평가액':'Value','은행주 기준가':'Bank share price','보유 은행주':'Bank shares held','최근 수령 배당':'Last dividend','신주인수권 만료':'Rights expire','이 은행에서 받은 대출을 먼저 상환하세요.':'Repay your loan from this bank first.',
+    '신용 경색으로 신규 대출을 중단했습니다.':'Credit crunch: the bank makes no new loans.','현재 이 은행에서 대출을 받을 수 없습니다.':'This bank will not lend to you now.','이동이 끝난 뒤 주문할 수 있습니다.':'You can order once you arrive.',
+    '이 은행에서 지금 신청할 수 있는 업무가 없습니다.':'This bank has nothing to offer you now.','우편은행':'Postal bank','무역은행':'Trade bank','회사가 없을 때 이 국가에서 발생하는 수입을 받을 은행입니다.':'While you have no company, this bank receives your income from this nation.',
+    '수수료가 함께 차감됩니다. 다음 주부터 목적지 우체국에서 수령할 수 있습니다.':'The fee is taken as well. Collect the money at the destination post office from next week.',
+    '만기 전에는 인출할 수 없습니다. 실제 이자는 은행의 대출 운용 실적에 따라 달라집니다.':'You cannot take it out early. The interest you get depends on how the bank\'s loans do.','한도 내에서 매수할 수 있는 정수 좌수만 매수합니다.':'Buys as many whole units as the limit allows.',
+    '펀드의 지급 여력에 따라 일부만 환매되거나 전액이 남을 수 있습니다.':'If the fund is short of cash, only part or none is paid out.','현지 매수 자금이 부족하면 남은 주식은 계속 보유합니다.':'If local buyers run out of money, you keep the rest.',
+    '먼저 만료되는 권리부터 행사합니다. 발행 대륙의 현금과 보유 한도에 따라 수량이 줄어들 수 있습니다.':'Uses the rights that expire first. Your cash on the issuing continent and the holding limit can lower the number.',
+    '선택한 항목만 변경합니다. 천분율(‰) 단위로 입력하세요.':'Changes only this item. Enter it in per mille (‰).','판매할 상품을 수레에 싣고 현지 시장을 확인하세요.':'Load goods to sell and check the local market.',
+    '위탁 판매 중인 상품과 수레의 빈 공간을 확인하세요.':'Check your consigned goods and the room in your cart.','가입을 받는 길드가 있는 도시에서 회비를 준비하세요.':'Bring the fee to a city with a guild that takes members.',
+    '현지 길드에 가입하고 수레 또는 길드 창고의 재고를 확인하세요.':'Join the local guild and check your cart or its warehouse.','은행 지점에서 입출금할 수 있어요. 인출할 때는 증거금을 제외한 잔액을 확인하세요.':'Use a bank branch. Money held as margin cannot be withdrawn.',
+    '은행 지점에서 기존 대출을 상환하고 담보 여력을 확인하세요.':'At a bank branch, repay your old loan and check your collateral.','대출받은 은행의 지점에서 남은 대출금과 현지 현금을 확인하세요.':'Go to a branch of the lending bank and check the loan and your local cash.',
+    '환전할 통화의 잔액과 현지 환전소를 확인하세요.':'Check your cash in that currency and the local exchange.','여유 토지가 있는 지역에서 매입비를 준비하세요.':'Go where plots are for sale and bring the price.','현재 지역에 소유한 토지가 있는지 확인하세요.':'Check that you own land here.',
+    '선박이 없다면 항구에서 구입할 수 있어요.':'If you have no ship, you can buy one in a port.','보유 선박이 정박한 항구로 이동하세요.':'Go to the port where your ship is docked.','면허 발급지로 이동해 현지 규제 품목을 확인하세요.':'Go where licences are issued and check which goods need one.',
+    '교역 면허 발급지와 이미 보유한 면허를 확인하세요.':'Check where trade licences are issued and which you hold.','상회를 설립한 뒤 현지 국가의 정책을 선택하세요.':'Found a company, then choose a policy of this nation.',
+    '공사 중이 아닌 인접 도로의 상태를 확인하세요.':'Check the nearby roads that are not under construction.','압류 시설이 경매에 나온 지역으로 이동하세요.':'Go where a seized business is up for auction.',
+    '상회를 설립해야 합니다. 공시 조정이 허용된 게임에서만 이용할 수 있어요.':'You need a company. Works only in games that allow disclosure adjustment.','현지 은행에서 발행 가능한 채권을 확인하세요.':'Check which bonds the local bank can issue.',
+    '보유 채권을 취급하는 은행 지점을 방문하세요.':'Visit a bank branch that handles your bonds.','시설 주식 거래소에서 매물이 있는 시설을 확인하세요.':'Check which businesses have shares for sale at the exchange.',
+    '시설·선단이 발행한 미행사 권리가 필요합니다.':'You need unused rights issued by a business or fleet.','보유한 시설 주식의 거래소로 이동하세요.':'Go to the exchange that trades your shares.',
+    '대륙 거래소에서 선단 주식 매물을 확인하세요.':'Check the fleet shares for sale at the continent\'s exchange.','선단 주식을 보유한 대륙의 거래소를 방문하세요.':'Visit the exchange on the continent of your fleet shares.',
+    '해당 거래소의 첫 거래 시점과 예금, 면허 비용을 확인하세요.':'Check your first trade at that exchange, your deposit and the licence cost.','면허를 취득한 뒤 대여 수량과 증거금 한도를 확인하세요.':'Get a licence, then check the shares to borrow and the margin limit.',
+    '미상환 수량이 있는 거래소에서 매물과 결제 가능한 예금을 확인하세요.':'At the exchange where you owe shares, check the shares for sale and your deposit.',
+    // Consignment, guild and national bank
+    '수레 #개':'# in the cart','회수 가능 #개':'# can be taken back','담보 #개':'# held as collateral','가입':'join','#주 차 만료':'expires in week #','#주차 만료':'expires in week #','맡기기':'store','찾기':'take out',
+    '은행 지점에서 이용할 수 있습니다.':'Available at a bank branch.','현금':'Cash','예금':'Deposit','예금 #':'On deposit #','{*} · 주당 # · 납부 예정액 # · 연체 #주':'{*} · # a week · # due next · # weeks late',
+    '{*} · 주당 # · 납부 예정액 # · 연체 #주 · {*}':'{*} · # a week · # due next · # weeks late · {*}','{*} · 주당 # · 연체 #주':'{*} · # a week · # weeks late','상환':'Repay','잔액 #':'# left','신규 대출':'New loan','#주 분할 상환':'repaid over # weeks','보유 #':'# held',
+    '판매 위탁':'Consign goods','판매 후 정산됩니다. 시장 여유에 따라 일부만 맡길 수 있습니다.':'You are paid once the goods sell. A full market may take only part.','위탁품 회수':'Take back goods',
+    '담보 물품은 회수할 수 없습니다. 수레 여유 공간을 확인하세요.':'Goods held as collateral stay. Check the room in your cart.','1년 회비 #':'Yearly fee #','길드 창고 이용':'Guild warehouse',
+    '현지 길드 회원만 이용할 수 있습니다. 적재 한도에 따라 일부만 이동합니다.':'For members of the local guild. Limited room may move only part.','예금 입출금':'Deposit or withdraw','증거금과 은행 사정에 따라 출금이 제한됩니다.':'margin and the bank\'s cash can limit withdrawals.',
+    '환전':'Exchange money','국제은행에서 현지 통화와 교환합니다. 환산액 10,000당 수수료 #':'Exchange for local money at an international bank. The fee is # per 10,000.','대출 신청':'Take a loan',
+    '이자가 포함된 금액을 #주 동안 갚습니다. 담보와 은행 사정에 따라 제한됩니다.':'you repay it with interest over # weeks. Collateral and the bank\'s cash set the limit.','대출 상환':'Repay loan',
+    // Private banks
+    '은행과 거래 조건을 다시 선택하세요.':'Choose the bank and the terms again.','선단':'Fleet','주당 약 {} 코인':'about {} coins a share','주당 {} 코인':'{} coins a share','주당 {}':'{} a share','시설·선단 신주인수권 행사':'Use share rights',
+    '발행사별 첫 권리부터 행사합니다. 발행 대륙의 현금과 권리 수량에 따라 일부만 인수할 수 있습니다.':'Uses each issuer\'s first right. Your cash on the issuing continent and the rights you hold can limit the number.','청약 수량':'Shares wanted','보통예금 입금':'Pay into savings',
+    '보통예금 출금':'Take from savings','입금액':'Amount','출금액':'Amount','정기예금 가입':'Open term deposit','공시 연 {}':'advertised {} a year','연 {}':'{} a year','예치액':'Amount','대출액':'Amount','상환액':'Amount','펀드 매수':'Buy fund units','매수 한도':'Spend up to',
+    '펀드 환매':'Cash in fund units','신청 좌수':'Units','은행주 매수':'Buy bank shares','매수 수량':'Shares','은행주 매도':'Sell bank shares','매도 신청 수량':'Shares','우편환':'Money order','수수료 #‰':'fee #‰','송금액':'Amount','주거래은행 지정':'Make this your main bank',
+    '신주인수권 행사':'Use share rights','{} 변경':'Change {}','정기예금 마진':'term deposit margin','대출금리 조정':'loan rate adjustment','배당률':'dividend rate','투자 비중':'investment ratio','현재 #‰':'now #‰','변경값(‰)':'New value (‰)',
+    '거래 수량이나 정책 범위를 확인하세요.':'Check the quantity or the policy range.','{} 현금 # → #':'{} cash # → #','신청 좌수 전액 환매':'all units cashed in','해당 국가의 주거래은행 지정':'main bank set for this nation','우편환 발송':'money order sent',
+    '목적지 우체국에서 수령':'collect at the destination post office','만기 시 지급':'paid when due','정책 변경 명령 적용':'policy change applied','#좌 중 #좌 환매':'of # units, # cashed in','#주 인수':'# shares taken up','# 코인 지불':'# coins paid','주당 상환 #':'repay # a week',
+    '주간 정산 기준 펀드 좌수 {} → {}':'Fund units after settlement {} → {}','주간 정산 기준 보유 주식 {} → {}':'Shares after settlement {} → {}','주간 정산 기준 보통예금 {} → {}':'Savings after settlement {} → {}','주간 정산 기준 대출 잔액 {} → {}':'Loan after settlement {} → {}',
+    '주간 정산 기준 {} {} → {}':'{} after settlement {} → {}',
+    // Results, holdings and investments
+    '목록을 다시 열고 대상과 수량을 확인하세요.':'Open the list again and check your choice and quantity.','주간 처리에 실패했습니다.':'The week could not be processed.','처리 결과가 일치하지 않아 변경을 취소했습니다.':'The result did not match, so the change was cancelled.',
+    '미상환 수량':'Shares owed','보유 수량':'Shares held','미상환 수량 #주 → #주':'Shares owed # → #','보유 수량 #주 → #주':'Shares held # → #','변동 #개':'change # units','처리 직후 위탁 #개':'# consigned after it','지불 #':'paid #','수령 #':'received #','수수료 #':'fee #',
+    '회비 #':'fee #','만료 #주차':'expires in week #','거래 액면 #':'face value traded #','대출':'Loan','채권':'Bond','국채':'State bond','회사채':'Company bond','주식':'Shares','공매도':'Short sale','은행':'bank','위탁':'Consigned','거점':'Town','어음':'Bill',
+    '만기 #주차':'due in week #','면허':'Licence','판매':'Sale','대륙 간 교역':'Trade between continents','상단 ## 회사채':'Company bond ##','보유 액면 #':'face value held #','보유 #주':'# shares held','매물 #주':'# shares for sale','미상환 #주':'# shares owed',
+    '시설 주식':'Business shares','선단 주식':'Fleet shares','액면 금액':'Face value','수량(주)':'Shares','채권 매수':'Buy bonds','현지 은행에서 발행 여력이 있는 채권을 현금으로 매수합니다.':'Buy bonds the local bank can still issue, for cash.','채권 매도':'Sell bonds',
+    '현지 은행에서 매수 제안이 있어야 매도할 수 있습니다.':'You can sell only if the local bank has a buyer.','시설 주식 매수':'Buy business shares','현지 은행에서 거래합니다. 매물과 현금을 확인하세요.':'Traded at the local bank. Check the shares for sale and your cash.',
+    '시설 주식 매도':'Sell business shares','상단의 현금이 부족하면 매도할 수 없습니다.':'You cannot sell if the buying company is short of cash.','공매도 면허 구입':'Buy short-selling licence','첫 거래 후 #주':'# weeks after your first trade','최소 예금 #':'deposit of at least #',
+    '비용 #':'cost #','면허와 예금 증거금이 필요합니다. 주가가 오르면 손실이 발생합니다.':'You need a licence and a margin deposit. You lose money if the price rises.','공매도 상환':'Return borrowed shares',
+    '예금으로 주식을 다시 사서 빌린 주식을 갚습니다.':'Buys shares back from your deposit and returns them.','선단 주식 매수':'Buy fleet shares','대륙 거래소에서 거래합니다. 매물과 현금을 확인하세요.':'Traded at the continent\'s exchange. Check the shares for sale and your cash.',
+    '선단 주식 매도':'Sell fleet shares','대륙 거래소에서 보유한 수량까지 매도할 수 있습니다.':'Sell up to what you hold at the continent\'s exchange.',
+    // Land, licences and policy
+    '한 필지 # 코인':'One plot # coins','보유 #필지':'# plots owned','잔여 #필지':'# plots free','국가 간':'Between nations','대륙 간':'Between continents','통행료':'Toll','면허 가격':'Licence price','화폐 발행량':'Money issue','{} 확대':'{}: raise','{} 축소':'{}: lower',
+    '면허 대상 {} 추가':'Goods needing a licence: add {}','면허 대상 {} 해제':'Goods needing a licence: remove {}','면허 대상 {}':'Goods needing a licence: {}','추가':'add','해제':'remove','품목 {}':'{}','{} 방면':'To {}','최소 # 코인':'at least # coins',
+    '내 입찰 # 코인':'your bid # coins','재무 활동을 영업 활동으로':'Show financing as operations','보험 준비금':'Insurance reserve','한 필지 매입':'Buy one plot','한 필지 매각':'Sell one plot','품목 면허 구입':'Buy goods licence',
+    '면허 발급지에서 현지 규제 품목의 면허를 1년간 취득하거나 갱신합니다.':'Get or renew a one-year licence for restricted goods where licences are issued.','무역 면허 구입':'Buy trade licence',
+    '면허 발급지에서 국외 운송 면허를 1년간 취득하거나 갱신합니다.':'Get or renew a one-year licence to carry goods abroad where licences are issued.','선박 구입':'Buy ship',
+    '항구에서 한 척만 보유할 수 있습니다. 압류선은 가격이 다를 수 있습니다.':'Bought in a port. You can own one ship. A seized ship may cost a different price.','선박 정가':'List price','선박 매각':'Sell ship','선박이 정박한 항구에서 매각합니다.':'Sold in the port where it is docked.',
+    '정책 로비':'Lobby','회사 설립 후 현지 정부에 정책 변경을 요청합니다. 비용을 지불해도 변경이 보장되지 않습니다.':'With a company, ask the local government for a policy change. Paying does not guarantee it.','로비 비용(코인)':'Lobbying cost (coins)','도로 포장':'Pave road',
+    '인접한 육로를 포장합니다. 공사 기간은 #주입니다.':'Paves a road from this town. The work takes # weeks.','경매 입찰':'Auction bid','현지 압류 시설에 입찰합니다. 기존 입찰액보다 높은 금액을 입력하세요.':'Bid for a seized business here. Enter more than the current bid.',
+    '입찰액(코인)':'Bid (coins)','공시 조정':'Adjust disclosure','회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0을 입력하면 해제합니다.':'With a company you can adjust its reports, but you may be caught. Enter 0 to stop.','조정액(코인)':'Adjustment (coins)',
+    '이번 주 거래를 시작할 수 없습니다.':'Trading cannot start this week.','예금 사용 여부를 확인하세요.':'Check whether to use your deposit.','품목을 확인하세요.':'Check the goods.','영수증 번호를 확인하세요.':'Check the receipt number.',
+    '거래를 처리할 수 없습니다.':'The trade could not be processed.','거래 영수증을 확인할 수 없습니다.':'The trade receipt could not be checked.','{} 코인':'{} coins','{} #개':'{} ×#','{} #주 → #주':'{} # → #','펀드 좌수':'Fund units','보유 주식':'Shares held','{} #':'{} #',
+    // More refusals
+    '엔진 연결 대기 중':'Waiting for the game engine','남은 매입 가능 수량은 0개입니다.':'They will buy 0 more.','결과 확인 중입니다. 다시 누르면 영수증만 조회합니다.':'Checking the result. Press again to look up the receipt only.','영수증을 확인할 수 없어 변경을 중단했습니다.':'Stopped: the receipt could not be checked.','이전 요청을 확인했습니다. 상태를 다시 조회하세요.':'The last request was found. Refresh to see it.',
+    '다른 명령에 이미 사용된 요청 번호입니다.':'This request number was already used.','매입 영수증을 찾을 수 없습니다.':'The purchase receipt was not found.','취소 기간이 지났거나 이미 취소된 매입입니다.':'It is too late, or the purchase was already cancelled.',
+    '매입한 수량이 모두 수레에 있어야 취소할 수 있습니다.':'You can cancel only while all of it is in your cart.','이동 중에만 기다릴 수 있습니다.':'You can wait only on the road.','수레에 상품이 있으면 이동 중에 기다릴 수 없습니다.':'You cannot wait on the road with goods in your cart.',
+    '이번 주에는 이미 이동하거나 기다렸습니다.':'You already moved or waited this week.','국립은행을 이용하려면 회사를 설립하세요.':'Found a company to use the national bank.','은행에서 제공하지 않는 서비스입니다.':'The bank does not offer this.',
+    '보유한 은행주 수량을 초과했습니다.':'You do not hold that many bank shares.','보유한 펀드 좌수를 초과했습니다.':'You do not hold that many fund units.','펀드 1좌를 매수하기에 부족한 금액입니다.':'That does not buy one fund unit.',
+    '신청한 좌수로는 환매 대금이 발생하지 않습니다.':'Those units are worth no coins.','현지 가계가 보유한 은행주 수량을 초과했습니다.':'Local households do not hold that many bank shares.','우편은행 주식은 절반까지만 보유할 수 있습니다.':'You can own at most half of the postal bank.',
+    '이번 주에는 이곳에서 은행주를 매도할 수 없습니다.':'Nobody here buys bank shares this week.','은행의 대출 여력이 부족합니다.':'The bank has no money left to lend.','담보가 부족합니다.':'You do not have enough collateral.','예금 잔액이 부족합니다.':'Your deposit is too small.',
+    '공매도 증거금은 인출할 수 없습니다.':'Margin on short sales cannot be withdrawn.','재고와 적재 공간을 확인하세요.':'Check the stock and the room.','환전 금액이 너무 작습니다.':'The amount is too small to exchange.','현재 공시 조정이 비활성화되어 있습니다.':'Disclosure adjustment is off.',
+    '금액과 이용 조건을 확인하세요.':'Check the amount and the terms.',
     // Refusals
     '수량은 1 이상의 정수로 입력하세요.':'Enter a whole number of 1 or more.','사업 명령의 입력값을 확인하세요.':'Check your entries.','의뢰 번호를 확인하세요.':'Check the request number.','현재 수락할 수 없는 의뢰입니다.':'This request cannot be accepted now.','위치 미확인':'Unknown place',
     '의뢰 처리 중 오류가 발생했습니다.':'The request failed.','의뢰 수락 결과를 확인할 수 없습니다.':'The result of the request could not be checked.','사업 명령 처리 중 오류가 발생했습니다.':'The action failed.','광업권 발급 내역을 확인할 수 없습니다.':'The mining right could not be checked.','창고 이동량을 확인할 수 없습니다.':'The amount moved could not be checked.','사업 명령 처리 결과를 확인할 수 없습니다.':'The result of the action could not be checked.',
@@ -120,9 +208,10 @@
   }
   // '# units at # coins' reads the other way round in Korean.
   const swapped=new Set(['#코인 × #개'])
+  // {} stays inside one piece: it never runs over a joint or into the next sentence.
   const patterns=Object.keys(table).filter(k=>/#|\{\*?\}/.test(k))
     .sort((a,b)=>b.replace(/#|\{\*?\}/g,'').length-a.replace(/#|\{\*?\}/g,'').length)
-    .map(k=>[k,RegExp('^'+k.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replaceAll('##','(#\\d+)').replace(/(?<!\()#/g,'(-?[\\d,]+)').replaceAll('{\\*}','(.+?)').replaceAll('{}','((?:(?! · ).)+?)')+'$')])
+    .map(k=>[k,RegExp('^'+k.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replaceAll('##','(#\\d+)').replace(/(?<!\()#/g,'(-?[\\d,]+)').replaceAll('{\\*}','(.+?)').replaceAll('{}','((?:(?! · | / |\\. ).)+?)')+'$')])
   const korean=/[가-힣]/
   function translate(text){
     if(!korean.test(text))return text
@@ -131,7 +220,7 @@
       const found=pattern.exec(text)?.slice(1)
       if(!found)continue
       if(swapped.has(key))found.reverse()
-      return table[key].replace(/##|#|\{\*?\}/g,()=>translate(found.shift())).replace(/(?<![\d,.])1 (coin|unit|week|leg|place|kind|direct destination)s\b/g,'1 $1')
+      return table[key].replace(/##|#|\{\*?\}/g,()=>translate(found.shift())).replace(/(?<![\d,.])1 (coin|unit|week|leg|place|kind|share|plot|choice|direct destination)s\b/g,'1 $1')
     }
     for(const mark of [' · ',' / '])
       if(text.includes(mark))return text.split(mark).map(translate).join(mark)

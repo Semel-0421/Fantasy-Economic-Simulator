@@ -1,4 +1,4 @@
-// Draws the request and company screens in English in every state and looks for Korean left over.
+// Draws the request, company and services screens in English in every state and looks for Korean left over.
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path')
 const {chromium}=require('playwright-core')
 async function test(){
@@ -15,7 +15,7 @@ async function test(){
       await page.goto('http://v44.test/')
       for(const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g)) await page.addStyleTag({path:path.join(__dirname,'..',file)})
       for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css']) await page.addStyleTag({path:path.join(__dirname,file)})
-      for(const file of ['english.js','listing.js','company.js','journey.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+      for(const file of ['english.js','listing.js','company.js','journey.js','counter.js']) await page.addScriptTag({path:path.join(__dirname,file)})
       await page.evaluate(()=>document.fonts.ready.then(()=>{}))
       const seen=await page.evaluate(async()=>{
         const main=document.querySelector('main')
@@ -95,10 +95,50 @@ async function test(){
           {kind:'SetFacilityControl',mode:1},{kind:'SetFacilityRequests',on:false},{kind:'BuyMiningRight',renewal:true,cost:'90',validThrough:79},{kind:'BuyMiningRight',cost:'90'},
           {kind:'RepurposeFacility',def_key:'Mill'},{kind:'ExpandFacility',cost:'90'},{kind:'MoveCargo',to_warehouse:true,name:'x',quantity:'3',moved:'1'},{kind:'MoveCargo',good:1,quantity:'3',closedLot:9}])
           for(const instant of [true,false]) await say(r.kind,'상회 업무 확인',firm.receipt({...done,...r},instant),instant?'즉시 이동':'확정 후 다음 주로')
+
+        stage.dataset.view='services'
+        const area=(level,i)=>level===0?'Aurelia':'Luneth Kingdom'
+        window.gamePort={}
+        const counter=createCounter({stage,button,byId,safe,number,label,atlas:{place:x=>x,area}})
+        const ops=['ConsignGoods','WithdrawConsignment','JoinGuild','MoveGuildHallCargo','BankTransfer','Exchange','TakeLoan','RepayLoan','BuyPlot','SellPlot','BuyShip','SellShip','BuyLicense','BuyTradeLicense','Lobby','BuildRoad',
+          'Bid','SetDisclosure','BuyBond','SellBond','BuyShare','SellShare','TakeUpRight','BuyVentureShare','SellVentureShare','BuyShortLicence','SellShort','CoverShort']
+        const right='시설 #3 · 5주 · 주당 약 1.5000 코인 · 30주차 만료'
+        const actions=(options,more)=>ops.map(op=>({op,title:'공매도 면허 구입',note:'면허와 예금 증거금이 필요합니다. 주가가 오르면 손실이 발생합니다.',input:{label:'매도 신청 수량',min:1},options,...more}))
+        const bank={bank:0,lender:-1,nation:0,postal:true,main:true,local:true,branch:true,deposit:'5',debt:'7',loanRoom:'0',refused:'A credit crunch: the bank makes no new loans.',terms:[[30,'90']],transfers:[[8,'40']],
+          fundValue:'300',feePermille:4,units:'1',unitsValue:'120',sharePriceE4:'20775',shares:'3',dividend:'8',rights:[[30,'1','15000'],[31,'3','15000']],
+          orders:['PrivateBankTransfer','OpenTermDeposit','BuyFundUnits','RedeemFundUnits','SellBankShare','SendMoneyOrder','SetMainBank','TakeUpRight','SetBankPolicy'].map(op=>({op,title:'정기예금 마진 변경 · 현재 5‰',field:'매도 신청 수량',min:1,max:9}))}
+        const s={...v,holdings,settlement:{market:true,bankBranch:0,places:[
+            {kind:'bank',key:'bank:0',ownedByPlayer:true,actions:[{action:'deposit',code:null},{action:'withdraw',code:null}]},{kind:'guild',key:'guild:1',actions:[{action:'joinGuild',code:null}]},
+            {kind:'land',key:'land:0',actions:[{action:'buyPlot',code:null},{action:'sellPlot',code:null}]},{kind:'facility',key:'facility:4',actions:[{action:'buyFacility',code:null}]},{kind:'facility',key:'facility:9',actions:[]}]},
+          accounts:[['현금','대륙 0','5'],['대출','국가 0 · 주당 3 · 연체 1주','90',0],['대출','국가 0 · 주당 3 · 연체 2주','90',-1],['주식','시설 #3 · 주당 12','3주'],['공매도','선단 #3 · 은행 0','1주'],
+            ['위탁','거점 3 · cheese@low · 담보 1개','4개'],['어음','거점 3 · 담보 1개 · 만기 30주차','4'],['면허','국가 0 · 교역 #-2','30주차 만료'],['채권','회사채 #3','100']],
+          privateBanks:[bank,{...bank,bank:1,lender:-2,postal:false,main:false,branch:false,refused:null,sharePriceE4:null,orders:[],terms:[],rights:[]},{...bank,bank:2,lender:-3,local:false,branch:false}],
+          actions:actions([{label:right,args:{guild:1}}])}
+        const services=async(name,view)=>{
+          for(let group=0;group<10;group++){
+            counter.reset(group);counter.render(view);await look(name+' group '+group)
+            for(const id of [...stage.querySelectorAll('[data-task]')].map(x=>x.id).filter(id=>id.startsWith('do'))){counter.click(byId(id)??{dataset:{}});counter.render(view);await look(name+' '+id)}
+            if(byId('choiceNext')&&!byId('choiceNext').disabled){counter.click(byId('choiceNext'));counter.render(view);await look(name+' page 2')}
+            for(const id of ['place','bankOrder']) for(const value of [...byId(id)?.options??[]].map(o=>o.value)){byId(id).value=value;byId(id).onchange();await look(name+' '+id+value)}
+          }
+          for(const value of ['1','2']) if(byId('privateBank')){byId('privateBank').value=value;byId('privateBank').onchange({target:byId('privateBank')});await look(name+' bank '+value)}
+        }
+        await services('open',s)
+        await services('no choices',{...s,actions:actions([])})
+        await services('locked',{...s,actions:actions([],{locked:true}),holdings:{...holdings,company:1,companyCash:'5'}})
+        await services('road',{...s,settlement:null,journey:{active:true}})
+        const row={title:'공매도',target:right,field:'청약 수량',value:'3',before:'500',week:28,balance:'490',closedLot:9}
+        for(const kind of ['TakeUpRight','SellShort']) for(const instant of [true,false]) await say(kind,'업무 확인',counter.receipt({...row,kind},instant),instant?'즉시 처리':'확정 후 다음 주로')
+        for(const projection of [['대륙 0 현금 9 → 12'],[]]) await say('bank order','은행 주문 확인',counter.receipt({...row,kind:'RedeemFundUnits',bank:0,projection},false),'확정 후 다음 주로')
+        const done2={...row,bank:0,detail:'4좌 중 2좌 환매',position:'주간 정산 기준 펀드 좌수 4 → 2'}
+        await say('bank result','은행 처리 결과',counter.bankResult(done2),'닫기')
+        stage.innerHTML='<p>'+counter.summary(done2)+'</p>';await look('ledger line')
+        out.ledger=stage.innerText
         return out
       })
       assert.deepEqual(errors,[])
       assert(seen.states>60,'only '+seen.states+' states drawn')
+      assert.match(seen.ledger,/Business #3 · 5 shares · about 1\.5000 coins a share · expires in week 30/)
       assert.deepEqual([seen.korean,seen.cut],[{},{}],viewport.width+' wide')
       await page.close()
     }

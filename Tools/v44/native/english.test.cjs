@@ -31,11 +31,34 @@ for(const [korean,english] of [
   ['창고 입출고 #12 · 입고 Cheese · 하급 · 요청 3개 · 실제 1개','Move cargo #12 · Stored Cheese · Low · 3 units asked · 1 unit moved'],
   ['운영 자금 #12 · 인출 50 코인','Business cash #12 · took out 50 coins'],
   ['광업권 구매·갱신 #4 · 신규 · 수수료 90 코인 · 79주차까지 유효','Buy or renew mining right #4 · new · Fee 90 coins · valid through week 79'],
-  ['입금 · 현금 500','입금 · 현금 500'],
+  ['입금 · 현금 500','Deposit · Cash 500'],
+  ['시설 #3 · 주당 12 · 보유 3주','Business #3 · 12 a share · 3 shares held'],
+  ['국립은행 #0 · Aurelia · 주당 12 · 연체 2주','National bank #0 · Aurelia · 12 a week · 2 weeks late'],
+  ['현금 5 · 예금 6 · 대출 잔액 90 · 주당 3 · 납부 예정액 3 · 연체 0주 · 이자가 포함된 금액을 52주 동안 갚습니다. 담보와 은행 사정에 따라 제한됩니다.',
+    "Cash 5 · On deposit 6 · Loan left 90 · 3 a week · 3 due next · 0 weeks late · you repay it with interest over 52 weeks. Collateral and the bank's cash set the limit."],
+  ['정기예금 가입 · 6주 · 공시 연 2.35%','Open term deposit · 6 weeks · advertised 2.35% a year'],
+  ['Guild 2 · 찾기 · Cheese · 하급 7개','Guild 2 · take out · Cheese · Low ×7'],
+  ['현지 매입 수요 · 176코인 × 7개 / 150코인 × 3개','Local buyers · 7 units at 176 coins / 3 units at 150 coins'],
+  ['품목 면허와 교역 면허는 용도가 달라요. 확인하세요.','품목 면허와 교역 면허는 용도가 달라요. 확인하세요.'],
+  ['2.0775 코인','2.0775 coins'],
+  ['Aurelia 현금 9 → 12','Aurelia cash 9 → 12'],
+  ['면허 대상 Cheese 추가','Goods needing a licence: add Cheese'],
+  ['주간 정산 기준 펀드 좌수 4 → 2','Fund units after settlement 4 → 2'],
   ['Guild 2 · 갱신','Guild 2 · renewal'],
   ['광업권 21주차에 만료','Mining right expired in week 21'],
   ['수레 → 창고','Cart → Warehouse'],
   [' · ',' · '],
   ['모르는 문장','모르는 문장']
 ]) assert.equal(t(korean),english)
+// Every Korean text the engine side and the refusals can send has English.
+const left=[]
+for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.rs','src/region.rs','src/orders.rs','src/business.rs','src/immediate.rs','adapter.js']){
+  const code=fs.readFileSync(__dirname+'/'+file,'utf8').replace(/^\s*\/\/.*$/gm,'')
+  for(const [,double,single] of code.matchAll(file.endsWith('.rs')?/"((?:[^"\\]|\\.)*)"/g:/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)){
+    // counter.js puts the names of nations and continents in before the text is drawn.
+    const text=(double??single).replace(/\{[^}]*\}/g,'7').replace(/(대륙|국가) 7/g,'Aurelia').trim()
+    if(/[가-힣]/.test(text) && /[가-힣]/.test(t(text))) left.push(file+': '+t(text))
+  }
+}
+assert.deepEqual(left,[])
 console.log('English layer: PASS')

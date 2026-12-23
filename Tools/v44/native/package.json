@@ -5,7 +5,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node adapter.test.cjs && node english.test.cjs && node counter.test.cjs && node reports.test.cjs && node desk.test.cjs && node opening.test.cjs && node test.cjs",
+    "test": "node adapter.test.cjs && node english.test.cjs && node english-screens.test.cjs && node counter.test.cjs && node reports.test.cjs && node desk.test.cjs && node opening.test.cjs && node test.cjs",
     "verify": "node isolation.cjs && npm run build && npm test && cargo fmt --check && cargo clippy --locked --no-deps -- -D warnings && cargo test --locked && cargo build --locked && node smoke.cjs",
     "export": "node export.cjs"
   },

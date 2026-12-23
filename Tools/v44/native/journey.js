@@ -30,9 +30,9 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
   let weeks,shown
   const requests=createListing({button,rowId:'rq',pageIds:['boardPrev','boardNext'],hint:'상품 · 납품처 검색',most:6,
     text:q=>label(q)+' · '+atlas.place(q.city),empty:()=>'현재 조회할 수 있는 의뢰가 없습니다.',
-    columns:[['상품',q=>label(q).split(' · ')[0]],['잔여량',q=>q.open],['개당 보수',q=>q.reward],['마감',q=>q.deadline]],
+    columns:[['상품',q=>label(q).split(' · ')[0]],['잔여량',q=>q.open],['개당 보수',q=>q.reward],['기한',q=>q.deadline]],
     row:(q,on)=>`<button class="columns" id="rq${q.id}" data-request="${q.id}" aria-pressed="${on}">
-      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${number(q.reward)}</span><span>${q.deadline}주${late(shown,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`})
+      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${number(q.reward)}</span><span>${q.deadline}주차${late(shown,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`})
   function board(v,focus){
     const {lot}=v.board
     shown=v
@@ -47,7 +47,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
         r?`<h3>${label(r)} · 의뢰 ${r.id}</h3><dl>
         ${line('의뢰인',r.posterKind?'정착지':'시설')}${line('납품처',atlas.place(r.city))}
         ${line('거리',r.turnsAway+'주')}${line('최소 등급',grade[r.minGrade]??'미확인')}
-        ${line('개당 보수',number(r.reward)+' 코인')}${line('마감',r.deadline+'주차')}</dl>
+        ${line('개당 보수',number(r.reward)+' 코인')}${line('기한',r.deadline+'주차')}</dl>
         ${deadline(v,r)}${locked?'<p>이동 중에는 수락할 수 없습니다.</p>':`<form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`}`:'수락 가능한 의뢰가 없습니다.'}
       <hr>${r||lot?button('destination','납품처 지도'):''}`
     }

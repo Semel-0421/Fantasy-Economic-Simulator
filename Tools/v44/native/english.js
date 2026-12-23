@@ -77,9 +77,41 @@
     '도시':'City','마을':'Village','지방':'Region','국가':'Nation','대륙':'Continent','{} ##':'{} ##','항구':'Port','국제은행':'Intl. bank','국립은행':'National bank','시장':'Market','길드':'Guild','토지':'Land','목적지':'To','의뢰':'Request','납품처':'Delivery',
     '아우렐리아':'Aurelia','보레알리스':'Borealis','{} 왕국':'{} Kingdom','국경':'Border','지역 경계':'Region','육로':'Land','해로':'Sea','선택 경로':'Route','시장 들어가기':'Enter market','현지 인물':'People','현지 상장 시설':'Listed businesses','상장된 시설이 없습니다.':'No listed businesses.','제#호':'No. #',
     '바닷길 연결':'sea routes','직행 목적지 #곳':'# direct destinations','경로 개략도':'route sketch','지형 생성 실패':'Terrain failed','경로 개략도 표시 중':'showing the route sketch','경로 계속 · {}':'Continue to {}','목적지 검색':'Search towns','지명 · 번호 · 특산품 · 시설 · 인물':'Name, goods, person','특산품':'Specialities','시설':'Business',
-    '공개 시설':'Public places','담당 NPC':'Person','직업':'job','초기화':'Clear','모든 조건 일치':'all filters match','상장 조회 실패':'listing unavailable','#곳':'# found','검색 결과가 없습니다.':'No results.',
+    '공개 시설':'Public places','담당 NPC':'Person','직업':'job','초기화':'Clear','모든 조건 일치':'all filters match','상장 조회 실패':'listing unavailable','#곳':'# places','검색 결과가 없습니다.':'No results.',
     '해안':'Coast','숲':'Forest','구릉':'Hills','산악':'Mountains','목초지':'Pasture','평원':'Plains','에테르 광맥':'Aether vein','담당 인물':'People in charge','지정된 특산품 없음':'No specialities','{} (보유)':'{} (yours)','{} (회수 대상)':'{} (reclaimable)','{} (매물)':'{} (for sale)','상장':'listed','상장 목록 조회 실패':'Listing unavailable','시설 정보 미확인':'No known places','관측 상품 가격':'Seen prices','소속 미확인':'Unknown nation','지형 미확인':'Unknown terrain','특산품 미확인':'Unknown specialities','인물 배치 미확인':'Unknown people','확인한 시세가 없습니다.':'No prices seen yet.','그 밖의 시설은 현지에서 확인하세요.':'Visit to see other places.','배치된 지역 대표 없음':'No local representative','지역 대표':'Local representative','주민':'Resident','구직자':'Job seeker','관할 기록':'Records',
+    // Requests
+    '잔여량':'Left','개당 보수':'Pay each','기한':'Due','기한 부족':'Too late','현재 조회할 수 있는 의뢰가 없습니다.':'There are no requests right now.','진행 중인 계약':'Current contract','의뢰 조건':'Request terms','의뢰 #':'Request #','의뢰인':'Client','정착지':'Town','거리':'Distance',
+    '최소 등급':'Lowest grade','미확인':'Unknown','수레 보유량':'In your cart','이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.':'Finish this contract before you take another request.','이동 중에는 수락할 수 없습니다.':'You cannot accept on the road.',
+    '수락 가능한 의뢰가 없습니다.':'There is no request to accept.','납품처 지도':'Show on map','#개':'# units','보증금':'Bond','납품 기한':'Deliver','#주차까지':'By week #',
+    '지금 수락하면 빨라도 #주차에 납품합니다. 보증금을 잃을 수 있습니다.':'if you accept now, you deliver in week # at the earliest. You may lose your bond.','기한 경과':'Past due','계약 정산 대기 중':'waiting for settlement','이번 주 마감':'Due this week',
+    '납품하지 못하면 보증금을 잃을 수 있습니다.':'you may lose your bond if you do not deliver.','기한 안에 납품처에서 계약 수량을 모두 갖추면 주간 처리 때 자동 납품을 시도합니다.':'Be at the delivery town with the full quantity in time, and it is delivered when the week ends.',
+    '계약 조건':'Contract terms','수락하면 한 주가 진행되며 임의 취소할 수 없습니다.':'Accepting takes one week and cannot be undone.','계약 수락':'Accept contract','그래도 수락':'Accept anyway','{} #개 계약':'{} ×# contracted','보증금 #':'bond #',
+    '이동 중에는 의뢰를 받을 수 없습니다.':'You cannot take requests on the road.','이미 진행 중인 계약이 있습니다.':'You already have a contract.','남은 의뢰 수량을 초과했습니다.':'The request does not need that many.',
+    '의뢰를 수락할 수 없습니다. 보증금과 현금을 확인하세요.':'You cannot accept this request. Check the bond and your cash.',
+    // Company
+    '상회 개요':'Overview','보유 시설 #':'Owned #','현지 매물 #':'For sale here #','회수 #':'Reclaim #','개인 상인':'Independent trader','현재 거점에 본사를 세우면 보유 시설이 상회에 편입됩니다.':'Set up a head office here and your businesses join the company.','본사':'Head office',
+    '상회 자금':'Company cash','개인 현금':'Your cash','보유 시설':'Businesses owned','수레 화물':'Cart','#종':'# kinds','시설을 선택하면 운영 자금과 창고 재고를 확인할 수 있습니다.':'Choose a business to see its cash and warehouse stock.','위치':'Town','단계':'Level','운영비':'Cash',
+    '품목 수':'Kinds','요구액':'Asking price','미공개':'not public','보유한 시설이 없습니다.':'You own no businesses.','이곳에는 매입 후보가 없습니다.':'Nothing is for sale here.','상회 운영':'Run the company','시설 관리':'Business','업무':'Action','상회 설립':'Found a company',
+    '시설 매입':'Buy business','운영 자금':'Business cash','운영 방식':'Management','납품 의뢰 게시':'Post requests','시설 확장':'Expand business','광업권 구매·갱신':'Buy or renew mining right','업종 전환':'Change trade','창고 입출고':'Move cargo','교역':'Trade','농업':'Farming',
+    '공업':'Industry','금융':'Finance','직접 관리':'Run by you','자동 관리':'Runs itself','방식 미확인':'Management unknown','주력 분야':'Main field','출자금':'Investment','출자금은 개인 지갑에서 상회로 이전됩니다.':'The investment moves from your cash to the company.',
+    '매도 조건은 확인 시 심사합니다.':'the terms are checked when you preview.','방향':'Direction','시설에 입금':'Pay in','시설에서 인출':'Take out','금액':'Amount','납부할 세금을 제외한 금액만 인출할 수 있습니다.':'You can take out only what is not owed in tax.','변경할 방식':'New management',
+    '게시 여부':'Posting','허용':'On','중단':'Off','유효 기간이 1년 이하로 남으면 갱신할 수 있습니다. 수수료는 현지 개인 지갑에서 지불합니다.':'You can renew in the last year. The fee comes from your local cash.','한 단계 확장합니다. 필요한 비용을 확인하세요.':'Adds one level. Check the cost first.',
+    '새 업종':'New trade','파산 후 인수한 시설에서 입지에 맞는 업종을 선택하세요.':'For a business bought after bankruptcy: choose a trade that suits the place.','회수 기간에는 출고만 가능합니다.':'You can only take goods out while reclaiming.','수레':'Cart','창고':'Warehouse',
+    '보유 상품':'Goods','요청 수량':'Quantity','창고가 비어 있습니다.':'The warehouse is empty.','수레가 비어 있습니다.':'Your cart is empty.','재고와 적재 한도에 따라 일부만 옮겨질 수 있습니다.':'Only part may move if stock or room runs short.','의뢰 허용':'Requests on','의뢰 중단':'Requests off',
+    '창고 #종':'Warehouse: # kinds','광업권 없음':'No mining right','광업권 #주차에 만료':'Mining right expired in week #','광업권 #주차까지 유효':'Mining right valid through week #','입출고와 자금 이동은 현지에서 가능합니다.':'Go there to move goods or cash.',
+    '창고가 있는 거점으로 이동하세요.':'Travel to the town with the warehouse.','보유 시설이나 현지 매물을 선택하세요.':'Choose a business you own or one for sale.','상회 업무 확인':'Confirm company action','현재 현금':'Cash now','예상 잔액':'Expected cash',
+    '이번 주에 바로 처리합니다.':'Done at once, this week.','확정하면 한 주가 진행됩니다. 주간 정산으로 최종 잔액과 재고가 달라질 수 있습니다.':'Confirming takes one week. The weekly settlement can change your final cash and stock.','즉시 이동':'Move now',
+    '확정 후 다음 주로':'Confirm and go to next week','출자 # 코인':'invested # coins','인출 # 코인':'took out # coins','입금 # 코인':'paid in # coins','갱신':'renewal','신규':'new','#주차까지 유효':'valid through week #','입고 {}':'Stored {}','출고 {}':'Took out {}','요청 #개':'# units asked','실제 #개':'# units moved',
+    '업무를 선택하세요.':'Choose an action.','창고에 적재 공간이 부족합니다.':'There is no room in the warehouse.','해당 마을에서만 이용할 수 있습니다.':'You must be in that town.','이 시나리오에서는 이용할 수 없습니다.':'Not available in this scenario.',
+    '지금은 이번 주 명령을 입력할 수 없습니다.':'You cannot act this week right now.','대기 중인 명령이 있어 즉시 거래할 수 없습니다.':'Another order is still waiting.','주간 정산 때 실행되는 명령입니다.':'This runs when the week ends.','보유 현금이 부족합니다.':'You do not have enough cash.',
+    '옮길 화물이 없거나 적재 공간이 부족합니다.':'There is nothing to move, or no room.','가동 중인 솔리스·아르젠 광산에서만 광업권이 필요합니다.':'Only a working solith or argen mine needs a mining right.','이 지역에는 광업권을 발급할 국가가 없습니다.':'No nation grants mining rights here.',
+    '광업권 만료까지 1년 넘게 남았습니다. 마지막 1년 동안 갱신할 수 있습니다.':'The right has more than a year left. You can renew in its last year.','더 이상 확장할 수 없는 시설입니다.':'This business cannot grow further.','업종을 전환할 수 없는 시설입니다.':'This business cannot change its trade.',
+    '이곳에는 해당 업종을 설치할 수 없습니다.':'That trade is not possible here.','판매자가 현지에서 대금을 받을 수 없습니다.':'The seller cannot be paid here.','기존 운영자의 미정산 내역으로 매입할 수 없습니다.':'The current owner must settle their bills first.',
+    '이미 회사를 설립했습니다.':'You already have a company.','소유한 시설이 아닙니다.':'You do not own this business.','매입 제안액이 판매 희망가보다 낮습니다.':'The seller asks more.','세금을 제외한 시설의 인출 가능액을 초과했습니다.':'The business does not hold that much after tax.',
+    '사업 명령을 실행할 수 없습니다. 현재 위치와 시설 상태, 입력값을 확인하세요.':'That is not possible. Check where you are, the business and your entries.',
     // Refusals
+    '수량은 1 이상의 정수로 입력하세요.':'Enter a whole number of 1 or more.','사업 명령의 입력값을 확인하세요.':'Check your entries.','의뢰 번호를 확인하세요.':'Check the request number.','현재 수락할 수 없는 의뢰입니다.':'This request cannot be accepted now.','위치 미확인':'Unknown place',
+    '의뢰 처리 중 오류가 발생했습니다.':'The request failed.','의뢰 수락 결과를 확인할 수 없습니다.':'The result of the request could not be checked.','사업 명령 처리 중 오류가 발생했습니다.':'The action failed.','광업권 발급 내역을 확인할 수 없습니다.':'The mining right could not be checked.','창고 이동량을 확인할 수 없습니다.':'The amount moved could not be checked.','사업 명령 처리 결과를 확인할 수 없습니다.':'The result of the action could not be checked.',
     '아직 도착하지 않았습니다.':'You have not arrived yet.','수량을 1개 이상 입력하세요.':'Enter a quantity of 1 or more.','이 시장에서는 해당 상품을 거래하지 않습니다.':'This market does not trade that.','이동 중에는 이용할 수 없습니다.':'Not available on the road.',
     '이 나라에서 해당 상품을 판매하려면 허가가 필요합니다.':'You need a permit to sell that here.','수레에 적재 공간이 부족합니다.':'There is no room in your cart.','사용 가능한 자금이 부족합니다.':'You do not have enough money.','이용 가능한 재고가 없습니다.':'There is no stock.',
     '이 상품을 매입하려는 사람이 없습니다.':'Nobody wants to buy this.','현지 매입 한도에 도달했습니다.':'Local buyers want no more.','현지 매입 한도에 도달했습니다. 남은 매입 가능 수량은 0개입니다.':'Local buyers want no more.','요청이 거절되었습니다.':'The request was refused.',
@@ -99,7 +131,7 @@
       const found=pattern.exec(text)?.slice(1)
       if(!found)continue
       if(swapped.has(key))found.reverse()
-      return table[key].replace(/##|#|\{\*?\}/g,()=>translate(found.shift())).replace(/(?<![\d,.])1 (coin|unit|week|leg|place|direct destination)s\b/g,'1 $1')
+      return table[key].replace(/##|#|\{\*?\}/g,()=>translate(found.shift())).replace(/(?<![\d,.])1 (coin|unit|week|leg|place|kind|direct destination)s\b/g,'1 $1')
     }
     for(const mark of [' · ',' / '])
       if(text.includes(mark))return text.split(mark).map(translate).join(mark)

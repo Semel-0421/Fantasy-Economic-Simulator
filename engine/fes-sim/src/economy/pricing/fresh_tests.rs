@@ -71,6 +71,14 @@ fn missing_members_leave_the_whole_need() {
     assert_eq!(bare_shelf.portion(2).unwrap().necessity, 0);
 }
 
+/// Whether `side` is given a part of the need only where it asked for some of it.
+fn only_askers(groups: &FreshGroups, side: &[Member]) -> bool {
+    let asks = |of: fn(&Member) -> i64| side.iter().map(of).sum::<i64>() > 0;
+    let given = side.iter().map(|c| groups.portion(c.cell).unwrap());
+    let (need, fine) = given.fold((0, 0), |g, p| (g.0 + p.necessity, g.1 + p.luxury));
+    (need == 0 || asks(Member::necessity)) && (fine == 0 || asks(Member::luxury))
+}
+
 /// Every mix of cells that ask for necessities, for luxuries only, or for nothing.
 #[test]
 fn no_unit_of_the_need_is_lost() {
@@ -97,7 +105,42 @@ fn no_unit_of_the_need_is_lost() {
             );
             let luxury = asked(|c| c.at_anchor.units - c.at_anchor.met);
             assert_eq!(sum(|p| p.luxury), luxury, "{case:?}");
+            assert!(
+                only_askers(&groups, fresh) && only_askers(&groups, kept),
+                "{case:?}"
+            );
         }
+    }
+}
+
+/// Luxuries as `[fresh, preserved]`.
+fn luxuries(fresh: Member, kept: Member) -> [i64; 2] {
+    let (fresh, kept) = ([fresh], [kept]);
+    let groups = settled(&fresh, &kept);
+    [&fresh, &kept].map(|side| groups.portion(side[0].cell).unwrap().luxury)
+}
+
+#[test]
+fn luxuries_alone_follow_price_and_shelf() {
+    let at = |price, shelf| {
+        luxuries(
+            member(0, 0, 10, price, 50, 0),
+            member(2, 0, 10, 10, shelf, 0),
+        )
+    };
+    assert_eq!(at(10, 0), [20, 0], "nothing preserved to buy");
+    assert_eq!(at(10, 5), [20, 0]);
+    assert_eq!(at(20, 5), [0, 20]);
+    assert_eq!(at(20, 0), [20, 0]);
+}
+
+#[test]
+fn luxuries_go_to_the_side_that_asks_for_them() {
+    for home in [0, 10] {
+        let fresh = member(0, 0, 10, 20, 50, home);
+        assert_eq!(luxuries(fresh, member(2, 10, 0, 10, 5, 0)), [10, 0]);
+        let kept = member(2, 0, 10, 10, 0, 0);
+        assert_eq!(luxuries(member(0, 10, 0, 10, 50, home), kept), [0, 10]);
     }
 }
 

@@ -62,6 +62,52 @@ struct Member {
     home: i64,
 }
 
+impl Member {
+    fn necessity(&self) -> i64 {
+        self.at_anchor.wanted
+    }
+
+    fn luxury(&self) -> i64 {
+        self.at_anchor.units - self.at_anchor.met
+    }
+}
+
+/// The two sides of a group at this pass's prices.
+struct Sides<'a> {
+    fresh: &'a [Member],
+    kept: &'a [Member],
+    /// The fresh share where both sides ask.
+    share: i64,
+}
+
+impl<'a> Sides<'a> {
+    fn new(fresh: &'a [Member], kept: &'a [Member], premium: i64) -> Self {
+        let share = share_by_price(fresh, kept, premium);
+        Self { fresh, kept, share }
+    }
+
+    fn all(&self) -> impl Iterator<Item = &'a Member> {
+        self.fresh.iter().chain(self.kept)
+    }
+
+    /// `units` of one part of the need, member by member as in `all`. `of` is what a member asks
+    /// of that part; a side that asks for none of it gets none.
+    fn split(&self, units: i64, of: fn(&Member) -> i64) -> Vec<i64> {
+        let [fresh, kept] =
+            [self.fresh, self.kept].map(|side| side.iter().map(of).collect::<Vec<_>>());
+        let asks = |side: &[i64]| side.iter().any(|&w| w > 0);
+        let share = match (asks(&fresh), asks(&kept)) {
+            (_, false) => 1000,
+            (false, true) => 0,
+            (true, true) => self.share,
+        };
+        let to_fresh = units * share / 1000;
+        let mut parts = allocate(to_fresh, &fresh);
+        parts.extend(allocate(units - to_fresh, &kept));
+        parts
+    }
+}
+
 impl FreshGroups {
     pub fn portion(&self, cell: usize) -> Option<Portion> {
         self.cells.get(cell).copied().flatten()
@@ -81,74 +127,41 @@ impl FreshGroups {
     }
 
     fn settle(&mut self, fresh: &[Member], kept: &[Member], premium: i64) {
-        let share = share_of(fresh, kept, premium);
-        let all = || fresh.iter().chain(kept);
-        let mut need: i64 = all().map(|c| c.at_anchor.wanted).sum();
-        let luxury: i64 = all().map(|c| c.at_anchor.units - c.at_anchor.met).sum();
-        for c in all() {
+        let sides = Sides::new(fresh, kept, premium);
+        let mut need: i64 = sides.all().map(Member::necessity).sum();
+        let luxury = sides.all().map(Member::luxury).sum();
+        let mut eaten = Vec::new();
+        for c in sides.all() {
             let home = c.home.min(need);
             need -= home;
-            self.cells[c.cell] = Some(Portion {
-                anchor: c.anchor,
-                home,
-                ..Portion::default()
-            });
+            eaten.push(home);
         }
-        let (fresh_need, fresh_luxury) = (need * share / 1000, luxury * share / 1000);
-        self.give(fresh, fresh_need, fresh_luxury);
-        self.give(kept, need - fresh_need, luxury - fresh_luxury);
-    }
-
-    fn give(&mut self, side: &[Member], necessity: i64, luxury: i64) {
-        let plain: Vec<i64> = side.iter().map(|c| c.at_anchor.wanted).collect();
-        let fine: Vec<i64> = side
-            .iter()
-            .map(|c| c.at_anchor.units - c.at_anchor.met)
-            .collect();
-        let fine = if fine.iter().any(|&w| w > 0) {
-            &fine
-        } else {
-            &plain
-        };
-        let parts = allocate(necessity, &plain)
-            .into_iter()
-            .zip(allocate(luxury, fine));
-        for (c, (necessity, luxury)) in side.iter().zip(parts) {
-            let part = self.cells[c.cell].as_mut().expect("a member's cell");
-            (part.necessity, part.luxury) = (necessity, luxury);
+        let necessities = sides.split(need, Member::necessity);
+        let luxuries = sides.split(luxury, Member::luxury);
+        for (i, c) in sides.all().enumerate() {
+            self.cells[c.cell] = Some(Portion {
+                necessity: necessities[i],
+                luxury: luxuries[i],
+                anchor: c.anchor,
+                home: eaten[i],
+            });
         }
     }
 }
 
-/// The fresh share of what is bought. A side that asks for nothing can be given nothing.
-fn share_of(fresh: &[Member], kept: &[Member], premium: i64) -> i64 {
-    let asks = |side: &[Member]| {
-        side.iter()
-            .any(|c| c.at_anchor.wanted > 0 || c.at_anchor.units > c.at_anchor.met)
-    };
-    if !asks(kept) {
-        return 1000;
-    }
-    if !asks(fresh) {
-        return 0;
-    }
-    let weight = |side: &[Member]| side.iter().map(|c| c.at_anchor.wanted).sum::<i64>();
-    if weight(fresh) == 0 {
-        return 0;
-    }
-    if weight(kept) == 0 {
-        return 1000;
-    }
+/// The fresh share by the two sides' mean price ratios; all fresh where nothing preserved is on
+/// the shelf.
+fn share_by_price(fresh: &[Member], kept: &[Member], premium: i64) -> i64 {
     // A price ratio reaches 2^41 and a shelf 2^32, and nothing bounds their product lower.
     let mean = |side: &[Member]| {
         let units: i64 = side.iter().map(|c| c.shelf).sum();
         let worth = |c: &Member| i128::from(c.ratio) * i128::from(c.shelf);
         (units > 0).then(|| (side.iter().map(worth).sum::<i128>() / i128::from(units)) as i64)
     };
-    let Some(kept_ratio) = mean(kept) else {
+    let (Some(kept_ratio), Some(first)) = (mean(kept), fresh.first()) else {
         return 1000;
     };
-    let ratio = mean(fresh).unwrap_or(fresh[0].ratio);
+    let ratio = mean(fresh).unwrap_or(first.ratio);
     fresh_share_permille(ratio * 1000 / kept_ratio.max(1), premium)
 }
 

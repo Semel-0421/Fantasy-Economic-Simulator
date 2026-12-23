@@ -5,8 +5,8 @@ use crate::economy::markets::InventoryBasis;
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
-/// The most units a line may hold, growing or due. A run adds at most `i32::MAX`, so no game grows
-/// this much, and what multiplies it (a yield of up to 1,210 permille, a release weight of up to
+/// The most units a line holds, growing or due; `grow` and `begin` stop there. A run adds at most
+/// `i32::MAX`, so no game grows this much, and what multiplies it (a yield of up to 1,210 permille, a release weight of up to
 /// 420) stays inside `i64`.
 pub(super) const MOST_UNITS: i64 = 1 << 50;
 
@@ -153,7 +153,7 @@ impl StandingCrops {
         let line = &mut lines[at];
         let cost = InventoryBasis::or_free(cost);
         line.growing_cost = line.growing_cost.joined(cost);
-        line.growing += units;
+        line.growing = line.growing.saturating_add(units).min(MOST_UNITS);
     }
 
     /// Starts harvest `harvest` once: what is still due and the growing crop make its target.
@@ -170,7 +170,7 @@ impl StandingCrops {
                 units => (units * i64::from(yield_permille) / 1000).max(1),
             };
             line.cost = line.cost.joined(line.growing_cost);
-            line.target = left + grown;
+            line.target = (left + grown).min(MOST_UNITS);
             (line.taken, line.growing, line.growing_cost) = (0, 0, InventoryBasis::FREE);
         }
         field.lines.retain(|line| line.target > 0);
@@ -202,6 +202,16 @@ impl StandingCrops {
             }
         }
         Some(part)
+    }
+
+    /// The facility has another owner: the crop goes over at its book cost.
+    pub(crate) fn hand_over(&mut self, facility: usize) {
+        self.for_each_basis(facility, |basis| {
+            *basis = InventoryBasis {
+                book: basis.book,
+                ..InventoryBasis::FREE
+            };
+        });
     }
 
     pub(crate) fn for_each_basis(

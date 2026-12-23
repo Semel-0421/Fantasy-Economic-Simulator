@@ -479,11 +479,26 @@ fn a_fresh_member_must_not_be_preserved() {
 
 #[test]
 fn a_food_group_has_a_key_of_its_own() {
-    for rows in [",bread,pickles\n", "a,bread,pickles\na,jam,pickles\n"] {
+    for rows in [
+        ",bread,pickles\n",
+        "a,bread,pickles\na,jam,pickles\n",
+        "a,bread,pickles\n a ,jam,\n",
+    ] {
         let text = error_of(&[("food_groups.csv", &format!("{GROUPS}{rows}"))]);
         assert!(
             text.contains("food_groups.csv") && text.contains("key"),
             "{text}"
         );
     }
+}
+
+#[test]
+fn a_food_group_key_is_stored_trimmed() {
+    let [source, _] = shipped();
+    let groups = Edited {
+        base: &source,
+        file: "food_groups.csv",
+        text: Some(format!("{GROUPS} greens ,produce,pickles\n")),
+    };
+    assert_eq!(load(&groups).food_groups[0].key, "greens");
 }

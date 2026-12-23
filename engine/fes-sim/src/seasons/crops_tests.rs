@@ -1,6 +1,9 @@
 use super::crops::{SeasonNow, StandingCrops};
+use crate::agents::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use crate::economy::markets::{InventoryBasis, LotTax};
+use crate::stats::set_facility_group;
 use crate::world::Component;
+use crate::WorldState;
 use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_core::Fx;
 
@@ -221,6 +224,41 @@ fn a_new_owner_takes_the_crop_over_at_book_cost() {
     }
 }
 
+/// What the new owner grows at no cost joins a crop that names no earlier owner.
+#[test]
+fn a_sold_facility_keeps_only_the_book_cost_of_its_crop() {
+    let first = owned(1, 100, 70, Some(40));
+    for buyer in [2, -1] {
+        let mut world = WorldState::new();
+        let mut facilities = FacilityTable::default();
+        let mut crops = StandingCrops::default();
+        for f in 0..2 {
+            let id = facilities.add(NewFacility {
+                node: 0,
+                def_index: 0,
+                owner: OWNER_NPC,
+                mode: MODE_AUTOMATED,
+                level: 1,
+                efficiency: Fx::ONE,
+                cash: 0,
+            });
+            facilities.group[id] = 1;
+            crops.grow(f, GRAIN, 10, Some(first));
+            crops.begin(f, 3, 1000);
+            crops.grow(f, GRAIN, 10, Some(first));
+        }
+        world.add(facilities).unwrap();
+        world.add(crops).unwrap();
+        set_facility_group(&mut world, 0, buyer);
+        set_facility_group(&mut world, 1, 1);
+        let crops = world.get_mut::<StandingCrops>();
+        crops.grow(0, GRAIN, 10, None);
+        let costs = |f: usize| [crops.lines(f)[0].growing_cost, crops.lines(f)[0].cost];
+        assert_eq!(costs(0), [book(100); 2], "sold to {buyer}");
+        assert_eq!(costs(1), [first; 2], "not sold");
+    }
+}
+
 /// A saved line, field by field: good, growing, target, taken and the two costs.
 type Row = (i32, [i64; 3], [InventoryBasis; 2]);
 
@@ -308,10 +346,14 @@ fn the_largest_crop_is_counted_without_overflow() {
     let mut crops = StandingCrops::default();
     crops.grow(0, GRAIN, most, None);
     crops.begin(0, 3, 1210);
-    assert_eq!(
-        i128::from(crops.lines(0)[0].target),
-        i128::from(most) * 1210 / 1000
-    );
+    assert_eq!(crops.lines(0)[0].target, most);
+    crops.grow(0, GRAIN, most, None);
+    crops.grow(0, GRAIN, 1, None);
+    assert_eq!(crops.lines(0)[0].growing, most);
+    assert_eq!(load(&saved(&crops)).unwrap(), crops);
+    crops.begin(0, 4, 1000);
+    assert_eq!(crops.lines(0)[0].target, most);
+    assert_eq!(load(&saved(&crops)).unwrap(), crops);
     assert_eq!(
         super::calendar::released(most, 40, 39),
         (i128::from(most) * 419 / 420) as i64

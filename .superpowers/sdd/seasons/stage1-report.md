@@ -8,9 +8,11 @@ Paths below are under `engine/fes-sim/src/` unless they start with `engine/` or 
 **Q1 (order of Tasks 3, 5, 6) and Q2 (Task 9's run)** are answered by the lead's orders: R-a to R-f and Q3 confirmed, both runs ordered and done. Results in "The two runs".
 
 **Still open:**
-- **Task 9's limit** fails on both sets, almost as often in the base. Should it stay at 8 weeks, be compared with the base, or wait for the balance step?
+- **The save check of the metal years** ("Review 2", the fault of the base) refuses a year that ends above the coin path. One test fails on this branch because of it. Who fixes it, this branch or the base?
 - **Hired carriers** (Task 5, finding 2): should the hire of a carrier follow `merchants.cross_level` too?
 - **R-a in practice.** A farm that works always has something growing: what it grows during a season waits for the next one. "No crop standing" is therefore true only for a farm that has stood idle through a whole harvest, so a working farm can never change its use, and one bought at an auction only after it lay idle that long. Built as ordered. If a change of use should stay possible, the rule needs another moment, for example "no harvest due", with the young crop booked as a loss.
+
+**Decided by the user (2026-12-24): Task 9's limit** does not block this package. Until M3 it is judged against the baseline; see "Balancing list".
 
 ## Step 0a. Anchors
 
@@ -581,6 +583,12 @@ Grain price: mean over cells weighted by what is on the shelf, 1000 = base price
 
 ## Balancing list (measured, no rule changed)
 
+**The target for M3 (user, 2026-12-24).** Seasons exist to make a price difference over time between supply and demand. When supply is high, makers turn the plenty into preserved food, and warehouses stock it, so that spoilage stays small. The food shortage of the three-year runs is a balancing task for M3 and no blocker of this package. No value was tuned.
+
+**Task 9's limit until M3** is judged against the baseline, not at 8 weeks alone: free 8 faults in the base and 9 with seasons, fullscale 1,311 and 1,330. The test itself is unchanged and still fails when it is run.
+
+How far the runs are from the target: the grain price hardly moves between harvests (R-e), and the mean plan does not react to them (R-f). How much was preserved, stocked in warehouses and spoiled was not recorded, so M3 has to measure that first.
+
 **R-b, the first year's company tax.** The company tax is 10% of profit (`tax_company`, not set in either data set). The tax collected was not recorded; this is computed from the crop records:
 
 | Set | Opening crops: value at base price | their book cost | Share | A year later: value | cost | Share |
@@ -614,10 +622,31 @@ Grain piles up in both runs. On fullscale the seasons shelf is about 3 times the
 
 **R-f, the plan's "needed until the next harvest".** The plan does not react to the harvest: its mean stays between 962 and 986 on the free set and between 983 and 988 on fullscale, about as in the base (963; 984 to 990), although the shelves hold more grain (about three times as much on fullscale). The mean covers all grain cells, most of which are bare on fullscale (about 1,400 of 1,596), so a single market can move more than this shows.
 
+## Review 2 (Gemini)
+
+Reviewed at `aa25e45a`: BLOCKED, four items.
+
+| Item | What was wrong | Now | Test, seen failing first |
+|---|---|---|---|
+| 1. Split of luxuries | One share served both parts of the need, and a side without necessities got none of either, before price and shelf were read | `Sides::split` divides each part for itself, necessities after home produce is taken off. A side that asks for none of a part gets none of it. Where both ask, price and shelf decide, by the same share for both parts | `luxuries_alone_follow_price_and_shelf`, `luxuries_go_to_the_side_that_asks_for_them` (with and without home produce), and a check per side and part in `no_unit_of_the_need_is_lost` |
+| 2. Earlier owner's cost | A new owner who grows at no cost kept the first owner's group and tax line | `set_facility_group`, where a sale, an auction and a founding change the group, hands the crop over at book cost (`StandingCrops::hand_over`). `joined` is unchanged | `a_sold_facility_keeps_only_the_book_cost_of_its_crop`: sold to a company, to a player without one, and not sold |
+| 3. `MOST_UNITS` | `grow` and `begin` could pass the bound the reader refuses | Both stop at the bound. The units above it are dropped without a record; at `i32::MAX` a run this takes over 500,000 runs of one farm, so no game reaches it | `the_largest_crop_is_counted_without_overflow` now also saves and loads |
+| 4. Group key | **Not a fault:** `CsvTable::get_string` trims every field, so `a` and ` a ` were refused already | The second `trim` is gone, so all three uses read the same key | `a_food_group_key_is_stored_trimmed` and a new case in `a_food_group_has_a_key_of_its_own`; both passed before the change |
+
+**One request read differently.** The order asks for a test that "each side gets no more of a part than it asked for". That cannot hold where both sides ask: fresh first moves the whole need to one side, for example 36 units of fresh food where 16 were asked for (`missing_members_leave_the_whole_need`). The test holds the rule of the fix instead: a side that asked for none of a part gets none.
+
+**Commands** (from `engine/`): fmt and clippy (workspace) clean. Before the fixes, `<economy::pricing::fresh, seasons::crops>`: `33 tests run: 28 passed, 5 failed`. After: `cargo nextest run -p fes-data`: `98 tests run: 98 passed, 5 skipped`; the package filter of "Merge of the base", once: `1289 tests run: 1288 passed (4 slow), 1 failed, 1242 skipped`. The failure is the fault below. The base is still `37908400`.
+
+**A fault of the base, found by this run and not fixed.** `credibility_debasement::no_debasement_below_the_floor_and_supply_passes_the_path_only_by_extra_pieces` fails each time with `stats.history: invalid annual metal observations`. It passes without the fixes of review 2.
+- Cause: C2 lets a debasement take the coin supply above the path. `MetalYears::valid_for` (`stats/office/metal_year.rs`, from the statistics package) refuses a closed year whose `gap` (path less supply) is below 0. Here a year closed with a path of 1,838,134 and a supply of 1,997,323, a gap of -159,189.
+- The fixes of review 2 change what households buy, so the supply is now still above the path when a year closes. Which of the fixes does it was not checked. The rule itself does not depend on seasons.
+- **In a game:** a save made after such a year end cannot be loaded.
+- Proposed: drop `r.gap >= 0`; the next lines already check that the gap is path less supply. A test should close a year above the path and load it. It is not done here because it changes a validator of another package, and the order for the merge allows scene repairs only.
+
 ## Not checked
 
 - The full default suite and the long profile; on the merged tree 1,242 of the 2,528 `fes-sim` tests did not run.
-- The three-year run on the merged code with the review fixes: both runs are of the code before them.
+- The three-year run on the merged code with the fixes of both reviews: both runs are of the code before them.
 - The cause of the new flour fault, and why bread, porridge and flour are short in the base.
 - What seasons cost in time, the golden fixtures (recorded again at M3) and `engine/fixtures/data/`.
 - The untested points named under each task (for example the seizure of a farm with a crop standing in a bankruptcy).

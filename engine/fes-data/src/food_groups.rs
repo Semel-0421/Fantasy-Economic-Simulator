@@ -29,7 +29,7 @@ pub(crate) fn load(
     let mut keys = Vec::new();
     for r in 0..t.row_count() {
         let key = t.get_string(r, "group")?;
-        if key.trim().is_empty() || keys.contains(&key) {
+        if key.is_empty() || keys.contains(&key) {
             let row = r + 1;
             return Err(DataError::Format(format!(
                 "{FOOD_GROUPS_FILE} row {row}: the group key '{key}' is empty or used twice."

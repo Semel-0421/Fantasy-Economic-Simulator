@@ -31,3 +31,9 @@
 
 - `scenario_contract_text`: 3개. 이 브랜치 이전부터 실패.
 - `tax::weekly::tests::arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close`, `rollback_tests::a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo`: `0ca4d35`부터 실패한 것으로 보임. 그 커밋에서 직접 확인하지는 않음.
+
+## M3 합류 때 다시 기록하는 것
+
+오래된 fixture와 비교하는 테스트는 `engine/.config/nextest.toml` 의 `default-filter` 에 이름을 적어 기본 프로필(과 `quick`)에서 뺍니다. 전체 목록과 각각의 이유는 그 위의 주석에 있습니다. fixture를 다시 기록하면 테스트를 되돌립니다.
+
+- `agents::facilities::remote_sale_tests::quarterly_facility_sales_registered` (`fixtures/build/systems.json`): 국채 C1b(2026-12-23)가 49번째 시스템 `agents.debt_service` 를 `Commands` 단계에 추가했습니다. fixture에는 48개가 있습니다.

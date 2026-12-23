@@ -285,3 +285,11 @@ index c1b05e3..855d256 100644
 ```
 
 The five tests listed as known failures in `Docs/superpowers/testing.md` pass in this run.
+
+### The two failures, after the lead's decision
+
+- `facility_hire_is_replayed_before_commands_in_both_modes`: the repair above is applied (debt service, then commands); it passes.
+- `quarterly_facility_sales_registered`: left out by name in the `default-filter` of `engine/.config/nextest.toml`, in the profiles `default` and `quick`, as the other tests against stale fixtures are; the reason is in the comment there. The fixture was not recorded. `Docs/superpowers/testing.md` had no list of what is recorded again at the M3 join, so a section "Recorded again at the M3 join" was added with this test; it points to the nextest comment for the others. The Korean copy has the same section.
+- The plan now says in the A5 row and in Task 0 that the system runs in `Commands` before `core.commands` (final review 1, finding 4), in the English and the Korean copy. Task 0 has one line that covers the plan's other mentions of `Environment`, which were left as written.
+
+Checks: `fmt` and `clippy` clean. `remote_sale_tests` and the package gate (without `replay`) in one run: `Summary [ 204.044s] 989 tests run: 989 passed, 1270 skipped`. The full suite was not run again (lead's order).

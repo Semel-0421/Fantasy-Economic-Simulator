@@ -242,8 +242,11 @@
   }
 
   function render(message='',focus){
-    // On the way in, the shopkeeper is seen before the order desk comes up.
-    stage.classList.toggle('greet',screen==='market' && stage.dataset.view!=='market')
+    // Coming in from the town, the shopkeeper is seen before the order desk comes up. Any key or press brings it at once.
+    const greet=screen==='market' && stage.dataset.view==='city'
+    stage.classList.toggle('greet',greet)
+    if(greet) for(const type of ['pointerdown','keydown'])
+      document.addEventListener(type,()=>document.getAnimations().find(a=>a.animationName==='raiseDesk')?.finish(),{once:true,capture:true})
     document.body.dataset.scene = stage.dataset.view = screen
     const trading=screen==='market'
     const moving=view.journey.active

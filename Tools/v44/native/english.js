@@ -123,7 +123,7 @@
     '주문 전 현금':'Cash before the order','정산 후 현금':'Cash after settlement','정산 후 잔액에는 이번 주의 다른 수입과 지출도 포함됩니다.':'Cash after settlement includes the week\'s other income and spending.','은행 주문 확인':'Confirm bank order','업무 확인':'Confirm',
     '즉시 처리':'Do it now','은행 처리 결과':'Bank result','은행 주문 처리 결과를 장부에 기록했습니다.':'The bank result is in the ledger.','{} 미체결':'{}: not filled','이번 주에 거래된 수량이 없습니다.':'nothing was traded this week.','{} 처리 완료':'{}: done',
     '장부에서 결과를 확인하세요.':'see the ledger for the result.','시나리오 계약 수락':'Scenario contract accepted','은행 선택':'Bank','은행 업무':'Bank service','{} (주거래)':'{} (main bank)','현지 지점 있음':'Branch in this town','현지 지점 없음':'No branch in this town',
-    '다른 국가':'In another nation','보통예금':'Savings','대출 잔액':'Loan left','대출 가능액':'You can borrow','정기예금 만기':'Term deposits due','수령 대기 우편환':'Money orders to collect','펀드 · 은행주':'Fund and bank shares','펀드 총액':'Fund size','수수료율':'Fee rate',
+    '다른 국가':'In another nation','목적지 ##':'Destination ##','보통예금':'Deposit','대출 잔액':'Loan left','대출 가능액':'You can borrow','정기예금 만기':'Term deposits due','수령 대기 우편환':'Money orders to collect','펀드 · 은행주':'Fund and bank shares','펀드 총액':'Fund size','수수료율':'Fee rate',
     '보유 좌수':'Units held','#좌':'# units','평가액':'Value','은행주 기준가':'Bank share price','보유 은행주':'Bank shares held','최근 수령 배당':'Last dividend','신주인수권 만료':'Rights expire','이 은행에서 받은 대출을 먼저 상환하세요.':'Repay your loan from this bank first.',
     '신용 경색으로 신규 대출을 중단했습니다.':'Credit crunch: the bank makes no new loans.','현재 이 은행에서 대출을 받을 수 없습니다.':'This bank will not lend to you now.','이동이 끝난 뒤 주문할 수 있습니다.':'You can order once you arrive.',
     '이 은행에서 지금 신청할 수 있는 업무가 없습니다.':'This bank has nothing to offer you now.','우편은행':'Postal bank','무역은행':'Trade bank','회사가 없을 때 이 국가에서 발생하는 수입을 받을 은행입니다.':'While you have no company, this bank receives your income from this nation.',
@@ -151,18 +151,18 @@
     '{*} · 주당 # · 납부 예정액 # · 연체 #주 · {*}':'{*} · # a week · # due next · # weeks late · {*}','{*} · 주당 # · 연체 #주':'{*} · # a week · # weeks late','상환':'Repay','잔액 #':'# left','신규 대출':'New loan','#주 분할 상환':'repaid over # weeks','보유 #':'# held',
     '판매 위탁':'Consign goods','판매 후 정산됩니다. 시장 여유에 따라 일부만 맡길 수 있습니다.':'You are paid once the goods sell. A full market may take only part.','위탁품 회수':'Take back goods',
     '담보 물품은 회수할 수 없습니다. 수레 여유 공간을 확인하세요.':'Goods held as collateral stay. Check the room in your cart.','1년 회비 #':'Yearly fee #','길드 창고 이용':'Guild warehouse',
-    '현지 길드 회원만 이용할 수 있습니다. 적재 한도에 따라 일부만 이동합니다.':'For members of the local guild. Limited room may move only part.','예금 입출금':'Deposit or withdraw','증거금과 은행 사정에 따라 출금이 제한됩니다.':'margin and the bank\'s cash can limit withdrawals.',
+    '현지 길드 회원만 이용할 수 있습니다. 적재 한도에 따라 일부만 이동합니다.':'For members of the local guild. Limited room may move only part.','예금 입출금':'Deposit or withdraw','증거금과 은행 사정에 따라 출금이 제한됩니다.':'Margin and the bank\'s cash can limit withdrawals.',
     '환전':'Exchange money','국제은행에서 현지 통화와 교환합니다. 환산액 10,000당 수수료 #':'Exchange for local money at an international bank. The fee is # per 10,000.','대출 신청':'Take a loan',
-    '이자가 포함된 금액을 #주 동안 갚습니다. 담보와 은행 사정에 따라 제한됩니다.':'you repay it with interest over # weeks. Collateral and the bank\'s cash set the limit.','대출 상환':'Repay loan',
+    '이자가 포함된 금액을 #주 동안 갚습니다. 담보와 은행 사정에 따라 제한됩니다.':'You repay it with interest over # weeks. Collateral and the bank\'s cash set the limit.','대출 상환':'Repay loan',
     // Private banks
     '은행과 거래 조건을 다시 선택하세요.':'Choose the bank and the terms again.','선단':'Fleet','주당 약 {} 코인':'about {} coins a share','주당 {} 코인':'{} coins a share','주당 {}':'{} a share','시설·선단 신주인수권 행사':'Use share rights',
-    '발행사별 첫 권리부터 행사합니다. 발행 대륙의 현금과 권리 수량에 따라 일부만 인수할 수 있습니다.':'Uses each issuer\'s first right. Your cash on the issuing continent and the rights you hold can limit the number.','청약 수량':'Shares wanted','보통예금 입금':'Pay into savings',
-    '보통예금 출금':'Take from savings','입금액':'Amount','출금액':'Amount','정기예금 가입':'Open term deposit','공시 연 {}':'advertised {} a year','연 {}':'{} a year','예치액':'Amount','대출액':'Amount','상환액':'Amount','펀드 매수':'Buy fund units','매수 한도':'Spend up to',
+    '발행사별 첫 권리부터 행사합니다. 발행 대륙의 현금과 권리 수량에 따라 일부만 인수할 수 있습니다.':'Uses each issuer\'s first right. Your cash on the issuing continent and the rights you hold can limit the number.','청약 수량':'Shares wanted','보통예금 입금':'Pay into deposit',
+    '보통예금 출금':'Take from deposit','입금액':'Amount','출금액':'Amount','정기예금 가입':'Open term deposit','공시 연 {}':'advertised {} a year','연 {}':'{} a year','예치액':'Amount','대출액':'Amount','상환액':'Amount','펀드 매수':'Buy fund units','매수 한도':'Spend up to',
     '펀드 환매':'Cash in fund units','신청 좌수':'Units','은행주 매수':'Buy bank shares','매수 수량':'Shares','은행주 매도':'Sell bank shares','매도 신청 수량':'Shares','우편환':'Money order','수수료 #‰':'fee #‰','송금액':'Amount','주거래은행 지정':'Make this your main bank',
     '신주인수권 행사':'Use share rights','{} 변경':'Change {}','정기예금 마진':'term deposit margin','대출금리 조정':'loan rate adjustment','배당률':'dividend rate','투자 비중':'investment ratio','현재 #‰':'now #‰','변경값(‰)':'New value (‰)',
     '거래 수량이나 정책 범위를 확인하세요.':'Check the quantity or the policy range.','{} 현금 # → #':'{} cash # → #','신청 좌수 전액 환매':'all units cashed in','해당 국가의 주거래은행 지정':'main bank set for this nation','우편환 발송':'money order sent',
     '목적지 우체국에서 수령':'collect at the destination post office','만기 시 지급':'paid when due','정책 변경 명령 적용':'policy change applied','#좌 중 #좌 환매':'of # units, # cashed in','#주 인수':'# shares taken up','# 코인 지불':'# coins paid','주당 상환 #':'repay # a week',
-    '주간 정산 기준 펀드 좌수 {} → {}':'Fund units after settlement {} → {}','주간 정산 기준 보유 주식 {} → {}':'Shares after settlement {} → {}','주간 정산 기준 보통예금 {} → {}':'Savings after settlement {} → {}','주간 정산 기준 대출 잔액 {} → {}':'Loan after settlement {} → {}',
+    '주간 정산 기준 펀드 좌수 {} → {}':'Fund units after settlement {} → {}','주간 정산 기준 보유 주식 {} → {}':'Shares after settlement {} → {}','주간 정산 기준 보통예금 {} → {}':'Deposit after settlement {} → {}','주간 정산 기준 대출 잔액 {} → {}':'Loan after settlement {} → {}',
     '주간 정산 기준 {} {} → {}':'{} after settlement {} → {}',
     // Results, holdings and investments
     '목록을 다시 열고 대상과 수량을 확인하세요.':'Open the list again and check your choice and quantity.','주간 처리에 실패했습니다.':'The week could not be processed.','처리 결과가 일치하지 않아 변경을 취소했습니다.':'The result did not match, so the change was cancelled.',
@@ -186,7 +186,7 @@
     '인접한 육로를 포장합니다. 공사 기간은 #주입니다.':'Paves a road from this town. The work takes # weeks.','경매 입찰':'Auction bid','현지 압류 시설에 입찰합니다. 기존 입찰액보다 높은 금액을 입력하세요.':'Bid for a seized business here. Enter more than the current bid.',
     '입찰액(코인)':'Bid (coins)','공시 조정':'Adjust disclosure','회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0을 입력하면 해제합니다.':'With a company you can adjust its reports, but you may be caught. Enter 0 to stop.','조정액(코인)':'Adjustment (coins)',
     '이번 주 거래를 시작할 수 없습니다.':'Trading cannot start this week.','예금 사용 여부를 확인하세요.':'Check whether to use your deposit.','품목을 확인하세요.':'Check the goods.','영수증 번호를 확인하세요.':'Check the receipt number.',
-    '거래를 처리할 수 없습니다.':'The trade could not be processed.','거래 영수증을 확인할 수 없습니다.':'The trade receipt could not be checked.','{} 코인':'{} coins','{} #개':'{} ×#','{} #주 → #주':'{} # → #','펀드 좌수':'Fund units','보유 주식':'Shares held','{} #':'{} #',
+    '거래를 처리할 수 없습니다.':'The trade could not be processed.','거래 영수증을 확인할 수 없습니다.':'The trade receipt could not be checked.','{} #개':'{} ×#','{} #주 → #주':'{} # → #','펀드 좌수':'Fund units','보유 주식':'Shares held','{} #':'{} #',
     // More refusals
     '엔진 연결 대기 중':'Waiting for the game engine','남은 매입 가능 수량은 0개입니다.':'They will buy 0 more.','결과 확인 중입니다. 다시 누르면 영수증만 조회합니다.':'Checking the result. Press again to look up the receipt only.','영수증을 확인할 수 없어 변경을 중단했습니다.':'Stopped: the receipt could not be checked.','이전 요청을 확인했습니다. 상태를 다시 조회하세요.':'The last request was found. Refresh to see it.',
     '다른 명령에 이미 사용된 요청 번호입니다.':'This request number was already used.','매입 영수증을 찾을 수 없습니다.':'The purchase receipt was not found.','취소 기간이 지났거나 이미 취소된 매입입니다.':'It is too late, or the purchase was already cancelled.',
@@ -211,7 +211,7 @@
   // {} stays inside one piece: it never runs over a joint or into the next sentence.
   const patterns=Object.keys(table).filter(k=>/#|\{\*?\}/.test(k))
     .sort((a,b)=>b.replace(/#|\{\*?\}/g,'').length-a.replace(/#|\{\*?\}/g,'').length)
-    .map(k=>[k,RegExp('^'+k.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replaceAll('##','(#\\d+)').replace(/(?<!\()#/g,'(-?[\\d,]+)').replaceAll('{\\*}','(.+?)').replaceAll('{}','((?:(?! · | / |\\. ).)+?)')+'$')])
+    .map(k=>[k,RegExp('^'+k.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replaceAll('##','(#\\d+)').replace(/(?<!\()#/g,'(-?[\\d,]+(?:\\.\\d+)?)').replaceAll('{\\*}','(.+?)').replaceAll('{}','((?:(?! · | / |\\. ).)+?)')+'$')])
   const korean=/[가-힣]/
   function translate(text){
     if(!korean.test(text))return text

@@ -170,8 +170,11 @@
 
 #desk #tradeBoard {margin:6px 0;color:#643417;font:21px/1.35 pixel;word-break:keep-all}
 #desk #tradeBoard b {color:#135950}
-#desk #stage[data-view=market] .orderDesk {align-self:end;min-height:0;max-height:400px;overflow:auto}
-#desk #stage[data-view=market] .orderDesk hr {margin:8px 0}
+#desk #stage[data-view=market] .orderDesk {align-self:end;min-height:0;max-height:412px;padding-block:8px;overflow:auto}
+#desk #stage[data-view=market] .orderDesk h2 {font-size:28px;margin-bottom:4px}
+#desk #stage[data-view=market] .orderDesk h3 {margin:4px 0}
+#desk #stage[data-view=market] .orderDesk .btn {min-height:54px}
+#desk #stage[data-view=market] .orderDesk hr {margin:5px 0}
 #desk #stage[data-view=market] .orderDesk dl {font:21px/1.25 pixel}
 
 #desk .townActions,#desk .conversation,#desk .localCard {display:flex;align-items:center;gap:14px}

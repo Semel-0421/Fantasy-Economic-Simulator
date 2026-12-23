@@ -37,6 +37,8 @@
 @keyframes unfoldDesk {from{opacity:.75;transform:translateY(4px)}to{opacity:1;transform:none}}
 body:not(.still) #desk #stage > section.paper:not(.cityPanel):not(#routeBook) {animation:unfoldDesk .15s ease-out}
 /* The shopkeeper is seen first, then the order desk comes up. */
+/* clip: focus must not scroll the scene down to the waiting desk. */
+#desk #stage.greet {overflow:clip}
 @keyframes raiseDesk {from{transform:translateY(calc(100% + 40px))}}
 body:not(.still) #desk #stage.greet > section.orderDesk:not(.cityPanel):not(#routeBook) {animation:raiseDesk .35s .7s ease-out backwards}
 #desk :focus-visible {outline:4px solid #d58836;outline-offset:2px}

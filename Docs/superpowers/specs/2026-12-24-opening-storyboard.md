@@ -10,9 +10,10 @@ A peddler who starts in a country village with one cart and a few coins becomes 
 - 2D pixel style, a cheerful fantasy trade town **[User]**
 - 45 seconds, 8 cuts, no dialogue **[User]**
 - The protagonist's face is never shown: only hands, the back, and a hooded side view. **[User]**
-- Recurring images are coins, the cart and clothes. The few coins of cut 2 pour in cut 6; the empty handcart of cut 1 becomes a wagon train in cut 7. **[User]**
+- Recurring images are coins, the cart and clothes. The few coins offered in cut 2 pour back in cut 6; the empty handcart of cut 1 becomes a wagon train in cut 7. **[User]**
 - The protagonist's clothes change too: rough hemp at the start, fine silk in cut 7. **[User]**
-- The start and the end are a pair: the hand in a rough sleeve of cut 2 becomes a hand in a silk sleeve that stamps the company seal on the map in cut 8. **[User]**
+- The start and the end are a pair: in cut 2 a hand in a rough sleeve signs a contract with a quill by candlelight; in cut 8 a hand in a silk sleeve writes a line on the map with a quill and stamps the company seal. **[User]**
+- Two lines of text appear: "첫 시작은 겨자씨 같은 한 알." in cut 1 and "끝은 창대하리라" in cut 8. They borrow from the Bible: the mustard seed (Matthew 13:31–32) and "thy latter end should greatly increase" (Job 8:7). Working English: "It begins as one grain, small as a mustard seed." and "Its end shall be great." **[User]** (the English wording is a working translation)
 
 ## 2. At a glance
 
@@ -28,7 +29,7 @@ Composition sketches, not game art. Pink marks camera and motion. The labels in 
 | Colours | about 32 per scene | the existing scene art has 32 |
 | Video | 30 frames a second | smooth camera moves |
 | Loops | 8 to 12 frames a second | reads as pixel animation |
-| Text | none in the video | the game overlays the title and subtitles per language |
+| Text | none baked into the game's video file | the game overlays the two lines and the title in the player's language; the YouTube masters are rendered with the lines per language |
 | YouTube | 3200×1800, scaled 2× | a whole multiple keeps pixels sharp |
 
 ## 4. The cuts
@@ -43,21 +44,24 @@ Paths of existing art are relative to `Tools/v44/` on branch `claude/v44-m2-veri
 | Camera | Slow push-in on the cart |
 | Motion | Mist drifts sideways, the window light flickers, the sky brightens a little |
 | Sound | Birds and wind. Music starts quietly on one instrument |
-| Into next cut | Push in to the wood grain of the cart bed and match it to the background of cut 2 |
+| Line | From 0:01 to 0:03.5 "첫 시작은 겨자씨 같은 한 알." fades in and out in the middle of the sky |
+| Into next cut | The frame darkens into the black background of cut 2 |
 | Art needed | sky, sun, far hills, village houses, ground and road, empty handcart, 2 mist layers |
 | Existing art | none |
 
-### Cut 2 · A few coins (0:04–0:09, 5 s)
+### Cut 2 · A contract by candlelight (0:04–0:09, 5 s)
 
 | | |
 |---|---|
-| Picture | An open palm over the cart bed, three coins |
+| Picture | Black background. A candle flares up and shows a contract on a desk and a hand in a rough hemp sleeve |
 | Camera | Fixed |
-| Motion | The coins glint in turn. The fingers close into a fist |
-| Sound | Coins clink; one drum beat as the fist closes |
-| Into next cut | The fist covers the frame |
-| Art needed | wood grain background, patched rough hemp sleeve, hand (5 frames, open to fist), 3 coins, sparkle |
-| Existing art | coin icon `assets/ui/icons/coin.png` (match the coin shape) |
+| Motion | 0:04–0:05 the candle flares in the dark and its light spreads. 0:05–0:07 the hand signs the contract with a quill. 0:07–0:09 the hand pushes three coins toward the viewer; they glint in the candlelight |
+| Sound | The candle catching, the quill scratching, coins sliding |
+| Into next cut | The candlelight fills the frame and becomes the morning of cut 3 |
+| Art needed | dark desk with the contract, spreading candle glow, candle (4 frames), hand in a hemp sleeve holding a quill (4 frames), hand pushing coins (3 frames), signature, 3 coins, sparkle |
+| Existing art | `assets/ui/icons/coin.png`, `assets/ui/icons/quill.png`, `assets/scenes/ledger-pixel.png` |
+
+The writing and the signature on the contract are unreadable strokes, so they belong to no language. **[Proposal]**
 
 ### Cut 3 · The first purchase (0:09–0:14, 5 s)
 
@@ -126,16 +130,18 @@ The order is that of the game's ranks (peddler, trader, merchant house, company)
 
 | | |
 |---|---|
-| Picture | Ships sailing out. Then a parchment map with five continents and sea routes. At the end a hand in a silk sleeve stamps the map |
-| Camera | Large pull-back from the ships until the whole map shows |
-| Motion | 0:38–0:41 three ships recede, the sea turns into the map's colours, dotted routes are drawn. 0:41–0:43 a hand in a silk sleeve enters from the lower right and stamps a seal at the bottom centre of the map. 0:43–0:45 the hand leaves, the red seal mark stays, the frame holds |
-| Sound | Gulls. The stamp is the last beat of the music; then the tail |
-| Title | The game overlays it from 0:43, right after the stamp. The top centre of the frame is kept clear |
+| Picture | Five continents on a parchment map. Model ships move as if setting sail. A hand in a silk sleeve writes a line with a quill and stamps a seal |
+| Camera | Pull back from close on the model ships until the whole map shows |
+| Motion | 0:38–0:40.5 three model ships slide outward from the middle continent and dotted routes are drawn behind them. 0:40.5–0:43 a hand in a silk sleeve writes the line on the lower part of the map with a quill. 0:43–0:44 the same hand stamps a seal at the end of the line (0:43.5). 0:44–0:45 the hand leaves; the frame holds |
+| Line | "끝은 창대하리라", appearing from the left where the quill has passed |
+| Sound | Wooden model ships sliding, the quill scratching. The stamp is the last beat of the music |
+| Title | The game overlays it from 0:44, after the stamp. The top centre of the frame is kept clear |
 | After the end | The start menu appears over the held last frame |
-| Art needed | sea and horizon, 3 ships, parchment map, 5 continents, dotted routes, map border, hand in a silk sleeve holding a seal (3 frames), seal mark |
-| Existing art | `assets/map/towns/*.png`, `assets/ui/decor/merchant-seal.png` |
+| Art needed | parchment map (5 continents and the border), dotted routes, 3 model ships, hand in a silk sleeve holding a quill (4 frames), hand holding a seal (3 frames), seal mark |
+| Existing art | `assets/map/towns/*.png`, `assets/ui/decor/merchant-seal.png`, `assets/ui/icons/quill.png` |
 
 The game builds a new world for every game, so the map is a symbolic picture, not a real world.
+The seal stays, as the user decided earlier. Ships, the line and the seal share 7 seconds, which may be tight; the animatic decides. **[Proposal]**
 
 ## 5. Music [Proposal]
 
@@ -155,13 +161,13 @@ One 45-second piece; the cuts change on the beat.
 | Cut | Background layers | Moving art |
 |---|---|---|
 | 1 | 6 | 2 mist layers |
-| 2 | 2 | hand 5 frames, 3 coins, sparkle |
+| 2 | 2 | candle 4 frames, quill hand 4 frames, coin-pushing hand 3 frames, signature, 3 coins, sparkle |
 | 3 | 4 | loading 4 frames, cart in 5 states |
 | 4 | 5 | waving 3 frames, cart from behind |
 | 5 | 4 sets | walking 6 frames, eyes, snowflakes |
 | 6 | 5 | falling coins 4 frames, pile in 3 stages |
 | 7 | 3 | horse walk 4 frames, smoke 4 frames, handcart, wagon, workshop, ship, 4 outfits |
-| 8 | 4 | 3 ships, dotted routes, silk-sleeved hand 3 frames, seal mark |
+| 8 | 2 | 3 model ships, silk-sleeved quill hand 4 frames, seal hand 3 frames, seal mark |
 
 Codex draws the art (user, 2026-12-22). Claude does camera, motion and compositing.
 
@@ -169,4 +175,5 @@ Codex draws the art (user, 2026-12-22). Claude does camera, motion and compositi
 
 1. **Where the music comes from.** The game has no music files yet.
 2. **Luna's look.** The game lets the player switch people's looks between human, elf and furry, but there is one video, so Luna is human in it. The default at first launch is human, so the proposal is to leave it.
-3. **Joining the start menu.** Using the last frame of cut 8 as the start menu's background joins them without a break. Changing the start menu is Codex's work.
+3. **The two lines in other languages.** Each release language needs both lines. They borrow from scripture rather than quote it, so the proposal is to translate the meaning per language.
+4. **Joining the start menu.** Using the last frame of cut 8 as the start menu's background joins them without a break. Changing the start menu is Codex's work.

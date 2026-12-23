@@ -12,6 +12,7 @@ use fes_sim::stats::visibility::{can_receive_scope, EconomicActor};
 use fes_sim::views::macro_release;
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder};
+use std::path::{Path, PathBuf};
 
 fn definitions() -> (GameDatabase, MapDef) {
     let source = FileDataSource::new(free_data_dir());
@@ -385,4 +386,56 @@ fn the_figures_carry_the_rates_of_the_close() {
     };
     assert!(rates(&sim)[0].is_some());
     assert_eq!(rates(&sim), rates(&other));
+}
+
+/// Read while they are held: the store keeps the last four quarters.
+fn five_quarters(workers: usize) -> Vec<Vec<Option<MacroFigures>>> {
+    let mut sim = with_lag(0);
+    sim.set_workers(workers);
+    assert_eq!(sim.workers(), workers);
+    step(&mut sim, 54);
+    let first_year = [1, 2, 3, 4].map(|quarter| Period::Quarter(1, quarter));
+    let mut all = first_year.map(|period| figures(&sim, period)).to_vec();
+    all.push(figures(&sim, Period::Year(1)));
+    step(&mut sim, 12);
+    all.push(figures(&sim, Period::Quarter(2, 1)));
+    assert!(all.iter().flatten().all(Option::is_some));
+    all
+}
+
+#[test]
+fn two_runs_of_one_seed_publish_the_same() {
+    assert_eq!(five_quarters(2), five_quarters(2));
+}
+
+#[test]
+fn figures_are_equal_with_one_and_four_workers() {
+    assert_eq!(five_quarters(1), five_quarters(4));
+}
+
+fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
+    if path.is_dir() {
+        for entry in std::fs::read_dir(path).expect("folder") {
+            rust_files(&entry.expect("entry").path(), files);
+        }
+    } else if path.extension().is_some_and(|extension| extension == "rs") {
+        files.push(path.into());
+    }
+}
+
+#[test]
+fn no_float_in_the_new_statistics_code() {
+    let stats = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/stats");
+    for part in ["series", "macro_accounts"] {
+        let mut files = Vec::new();
+        rust_files(&stats.join(part), &mut files);
+        assert!(!files.is_empty(), "{part}");
+        files.push(stats.join(part).with_extension("rs"));
+        for file in files {
+            let source = std::fs::read_to_string(&file).expect("source");
+            let mut words = source.split(|c: char| !c.is_alphanumeric() && c != '_');
+            let float = words.find(|word| word.ends_with("f32") || word.ends_with("f64"));
+            assert_eq!(float, None, "{}", file.display());
+        }
+    }
 }

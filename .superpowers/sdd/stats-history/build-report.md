@@ -267,7 +267,7 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
   - No actor may read the tables of some continents (an actor must work in one continent only), so there the test compares
     the view alone.
 
-## Task 14: the quantity check and the Okun moments (H9)
+## Task 14: the quantity check and the Okun moments (H9) (`56d04a4`)
 
 - Built: `money::quantity_check`, called by the close for every scope with real figures in this period and the one before;
   `stats/series/okun.rs` (`OkunMoments`, `close_year`), stepped at the yearly close; the check rows in the money table and
@@ -277,3 +277,32 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
 - Scratch comparison: 53 / 54 match.
 - Note: the tolerance of the closing residual is the error of eight logarithms plus what cutting the stored velocity and
   deflator to `Fx` moves their logarithms; a small velocity makes the second part the larger one.
+
+## Task 16: gate and documents
+
+- Built: `no_float_in_the_new_statistics_code`, `two_runs_of_one_seed_publish_the_same`,
+  `figures_are_equal_with_one_and_four_workers`; `02_Data_Formats.md` (version 25 and its parts); `SYS_BANKING.md`
+  (the two tables, the boundary tables, what GDP leaves out).
+- Tests: `-E 'test(stats_series)'` -> `14 tests run: 14 passed`.
+- Scratch comparison: 53 / 54 match.
+- Step 2: only formatting, clippy, the focused tests and the scratch comparison were run. The full default suite was not
+  run, by order; so there is no list of fixture failures yet.
+- Step 3, sizes in bytes (seed 1; base = `6e50253`):
+
+| Section `stats.history` | Free world, 156 turns | Full scale, turn 0 |
+|---|---|---|
+| Before this package | 4,332,722 | 73,607,086 |
+| After | 4,705,715 (+8.6%) | 80,896,133 (+9.9%) |
+| of it H1, price moments | 55,330 | 2,523,526 |
+| of it H8, seller rows in the quarter and year records | 124,527 (4,443 rows) | 3,831,619 (136,823 rows) |
+| of it H6, demand moments | 22,625 (387 rows) | 174,263 (2,957 rows) |
+| of it H5, idle reasons | 70,192 | 282,274 |
+| of it H2, shares | 25,732 | 355,516 |
+| of it published figures | 39,853 | 42,553 |
+| of it boundary, rates, Okun and the rest | 22,071 | 48,582 |
+| rest of the growth (other records) | 12,663 | 30,714 |
+
+  Market cells at full scale: 148,442, of which 115,250 are priced. Turn 0 is after the prehistory; the rings are not full
+  there. H8 is the largest part at full scale and H6 is small: **the lead decides whether both keep the region scope.**
+- Steps not run, they need the user's yes: Step 5 (an instrumented full-scale year) and Task 10 Step 4 (the 3-year report).
+- `coinage_report`, `finance_report` and `metals_report` were not touched.

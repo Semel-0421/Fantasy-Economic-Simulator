@@ -5,10 +5,14 @@ use crate::agents::asset_prices::land_price;
 use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
 use crate::agents::investment::{found_facility, founding_cost as group_cost, may_stand, Founding};
 use crate::agents::production::lines::input_grades;
+use crate::agents::production::FacilityDemand;
+use crate::agents::ProductionSystem;
 use crate::agents::{InputStore, LandState};
 use crate::context::SimContext;
+use crate::seasons::crops::StandingCrops;
 use crate::stats::journal_tests::fixture;
 use crate::Simulation;
+use crate::System;
 use fes_core::{DetRandom, GoodId, IndustryTier};
 
 /// The first type a group may found that needs seed (a grain farm in the free data).
@@ -165,6 +169,8 @@ pub(crate) fn stage(units: i32) -> Stage {
     let node = farm_site(ctx, def);
     let cell = reach(ctx, node, def)[0].0;
     clear_shelves(ctx, good);
+    // No field holds a crop, so any facility may change its use.
+    *ctx.world.get_mut::<StandingCrops>() = Default::default();
     let seller = offer(ctx, node, cell, units);
     let need = seed_need(&db, def);
     Stage {
@@ -705,5 +711,49 @@ fn a_players_farm_buys_the_seed_the_player_put_on_sale() {
     let ctx = s.sim.context();
     let left = ctx.world.get::<MarketStore>().owned_by(s.cell, seller);
     assert!(left < units, "the farm bought the player's grain");
-    assert!(held_seed(ctx, f, s.good) > 0, "and holds seed again");
+    let crop = ctx.world.get::<StandingCrops>();
+    assert!(crop.lines(f)[0].growing > 0, "and sowed it");
+}
+
+/// Seasons design K13: a farm out of seed that finds none loses the week's growth, not its crop
+/// or its season. It is short of an input, so the dealers see what it lacks, and it grows again in
+/// the week seed is on sale.
+#[test]
+fn a_farm_without_seed_shows_its_lack_and_grows_again_once_seed_is_on_sale() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let db = std::sync::Arc::clone(&ctx.services.database);
+    let def = seed_type(&db);
+    let good = seed_good(&db, def);
+    let facilities = ctx.world.get::<FacilityTable>();
+    let f = (0..facilities.count())
+        .find(|&f| facilities.def_index[f] == def && facilities.level[f] > 0)
+        .expect("a farm");
+    let node = facilities.node[f];
+    let growing = |ctx: &SimContext| -> i64 {
+        let lines = ctx.world.get::<StandingCrops>().lines(f);
+        lines.iter().map(|line| line.growing).sum()
+    };
+    let mut week = |units: i32| {
+        clear_shelves(ctx, good);
+        let store = ctx.world.get_mut::<InputStore>();
+        for grade in input_grades(good) {
+            store.take(f, grade, i64::MAX);
+        }
+        ctx.world.get_mut::<FacilityTable>().cash[f] = 1_000_000;
+        let cell = reach(ctx, node, def)[0].0;
+        if units > 0 {
+            offer(ctx, node, cell, units);
+        }
+        let before = growing(ctx);
+        ProductionSystem.execute(ctx).unwrap();
+        let demand = ctx.services.get::<FacilityDemand>();
+        let lacked: i64 = demand.cells().map(|cell| demand.lacked(cell)).sum();
+        (growing(ctx) - before, lacked)
+    };
+    let (grown, lacked) = week(0);
+    assert_eq!(grown, 0);
+    assert!(lacked > 0, "the lack is on the market's books");
+    let (grown, _) = week(1_000_000);
+    assert!(grown > 0);
 }

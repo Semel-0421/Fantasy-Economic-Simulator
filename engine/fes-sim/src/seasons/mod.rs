@@ -2,6 +2,9 @@
 pub mod calendar;
 #[cfg(test)]
 mod calendar_tests;
+pub mod crops;
+#[cfg(test)]
+mod crops_tests;
 pub mod forecast;
 #[cfg(test)]
 mod forecast_tests;

@@ -19,6 +19,7 @@ pub mod future;
 pub mod metals;
 pub mod opening_ledger;
 pub mod price_gap;
+pub mod seasons;
 pub mod shared_world;
 pub mod sovereign_lots;
 pub mod trade_market;

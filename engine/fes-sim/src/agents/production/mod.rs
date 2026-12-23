@@ -13,7 +13,7 @@ pub mod upkeep;
 use self::bankruptcy::expire_warehouse_claims;
 use self::demand::FacilityDemand;
 use self::job::survey::Batching;
-use self::job::{JobParams, ProductionJob};
+use self::job::{Harvests, JobParams, ProductionJob};
 use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
@@ -36,6 +36,8 @@ use crate::economy::sovereign_sales::SovereignPurses;
 use crate::economy::{CurrencyState, HouseholdCash, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::seasons::calendar::Calendar;
+use crate::seasons::crops::{SeasonNow, StandingCrops};
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::det::det_hash;
@@ -228,6 +230,7 @@ struct Week {
     output_capacity: Vec<i64>,
     handed: Vec<i64>,
     lack: job::LackBook,
+    seasonal_cost: Vec<i64>,
 }
 
 impl Week {
@@ -238,6 +241,7 @@ impl Week {
             output_capacity: vec![0; count],
             handed: vec![0; count],
             lack: job::LackBook::default(),
+            seasonal_cost: Vec::new(),
         }
     }
 }
@@ -290,6 +294,7 @@ struct TakenColumns {
     aid_aided: Vec<i32>,
     aid_lined: Vec<i32>,
     store: InputStore,
+    crops: StandingCrops,
     production: crate::stats::production_accounts::ProductionPeriod,
 }
 
@@ -317,6 +322,7 @@ impl TakenColumns {
         let aid_lined = std::mem::take(&mut development.aid_lined);
         let store = std::mem::take(w.get_mut::<InputStore>());
         let production = std::mem::take(&mut w.production_evidence.current);
+        let crops = std::mem::take(w.get_mut::<StandingCrops>());
         Self {
             markets,
             produced,
@@ -336,6 +342,7 @@ impl TakenColumns {
             aid_aided,
             aid_lined,
             store,
+            crops,
             production,
         }
     }
@@ -358,6 +365,7 @@ impl TakenColumns {
         development.aid_aided = self.aid_aided;
         development.aid_lined = self.aid_lined;
         *w.get_mut::<InputStore>() = self.store;
+        *w.get_mut::<StandingCrops>() = self.crops;
         w.journal = self.journal;
         self.liens.restore(w);
     }
@@ -387,6 +395,26 @@ fn facility_base_wages(w: &WorldState, db: &fes_data::database::GameDatabase) ->
         .collect()
 }
 
+/// The harvest every facility's place is at: that of its first seasonal output.
+pub(crate) fn seasons_now(ctx: &SimContext) -> Vec<Option<SeasonNow>> {
+    let calendar = ctx.services.get::<Calendar>();
+    let db = &ctx.services.database;
+    let facilities = ctx.world.get::<FacilityTable>();
+    (0..facilities.count())
+        .map(|f| {
+            let good = seasonal_output(db, facilities.def_index[f])?;
+            SeasonNow::at(calendar, facilities.node[f], good, ctx.turn())
+        })
+        .collect()
+}
+
+/// The base good whose calendar facilities of type `def` follow.
+pub(crate) fn seasonal_output(db: &GameDatabase, def: i32) -> Option<i32> {
+    let recipe = &db.recipes[db.facilities[def as usize].recipe];
+    let mut goods = recipe.outputs.iter().map(|out| out.good.base_index());
+    goods.find(|&good| db.is_seasonal(good))
+}
+
 /// Runs the production job over the world, moving the written columns out and back.
 fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let probe = ctx.world.probe();
@@ -394,15 +422,15 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
     let mut metal = open_metal_week(&mut ctx.world, &ctx.services, &metal_allowance);
+    let (season, take) = (seasons_now(ctx), ctx.world.probe().timer());
     let (w, nodes) = (&mut ctx.world, ctx.services.get::<NodeTable>());
-    let take = w.probe().timer();
     let mut taken = TakenColumns::take(w, nodes);
     let mut week = Week::new(taken.cash.len());
     let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();
     w.probe().stop("production/take_columns", take);
     let mark = w.probe().timer();
-    ProductionJob {
+    let mut job = ProductionJob {
         p,
         lines: &lines,
         cell_plan: &w.get::<DemandForecast>().plan,
@@ -444,20 +472,19 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         group_node: &w.get::<GroupTable>().node,
         group_cash: &mut taken.group_cash,
         liens: &mut taken.liens,
+        harvests: Harvests::new(&season, &mut taken.crops),
         journal: &mut taken.journal,
         metal_allowance: &metal_allowance,
         metal: &mut metal,
         #[cfg(feature = "testing")]
         staged: ctx.services.try_get(),
-    }
-    .execute_forked(
+    };
+    week.seasonal_cost = job.open_harvests();
+    job.execute_forked(
         ctx.services.fork_join,
         sizes,
         w.probe(),
-        // A mine with nothing to dig this week stands idle and buys no aid.
-        |f| {
-            metal_allowance.get(&f) != Some(&0) && !business_blocked(w, Account::Facility(f as i32))
-        },
+        may_work(w, &metal_allowance),
         company_taxpayer(w, p.turn),
         record_observations(
             &mut taken.production,
@@ -470,6 +497,14 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     w.probe().stop("production/job", mark);
     close_production(w, &ctx.services.database, taken, metal);
     week
+}
+
+/// A mine with nothing to dig this week stands idle and buys no aid.
+fn may_work<'a>(
+    w: &'a WorldState,
+    metal_allowance: &'a std::collections::BTreeMap<usize, i64>,
+) -> impl Fn(usize) -> bool + 'a {
+    |f| metal_allowance.get(&f) != Some(&0) && !business_blocked(w, Account::Facility(f as i32))
 }
 
 /// Books each facility's observations in the production accounts at its node.
@@ -576,6 +611,7 @@ impl System for ProductionSystem {
             output_wage: &week.output_wage,
             output_capacity: &week.output_capacity,
             handed: &week.handed,
+            seasonal_cost: &week.seasonal_cost,
             group_dividend: &mut group_dividend,
             bankrupt: &mut bankrupt,
             refunds: &mut refunds,

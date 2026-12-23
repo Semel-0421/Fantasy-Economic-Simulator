@@ -65,6 +65,13 @@ impl InventoryBasis {
         }
     }
 
+    /// Goods that cost nothing, which is not the same as goods of unknown cost.
+    pub const FREE: Self = Self {
+        book: 0,
+        group: None,
+        tax: None,
+    };
+
     /// A known company-tax basis without a financial book valuation.
     pub fn tax_only(group: i32, raw: i128) -> Self {
         Self {
@@ -171,6 +178,32 @@ impl InventoryBasis {
         }
         if let (Some(original), Some(part)) = (&mut self.tax, allocated.tax) {
             original.raw -= part.raw;
+        }
+    }
+
+    /// The cost, with an unknown book cost read as 0; what is known for tax stays.
+    pub(crate) fn or_free(basis: Option<Self>) -> Self {
+        basis.map_or(Self::FREE, |basis| Self {
+            book: basis.book_cost().unwrap_or(0),
+            ..basis
+        })
+    }
+
+    /// Two known costs as one, in the newer record's group and tax group. A part of another
+    /// group counts at its book cost, as an input lot of another group does.
+    pub(crate) fn joined(self, newer: Self) -> Self {
+        let group = newer.group.or(self.group).map(|(id, _)| {
+            let cost = |c: Self| c.group.filter(|g| g.0 == id).map_or(c.book, |g| g.1);
+            (id, cost(self).saturating_add(cost(newer)))
+        });
+        let tax = newer.tax.or(self.tax).map(|LotTax { group, .. }| LotTax {
+            group,
+            raw: self.tax_cost_raw(group) + newer.tax_cost_raw(group),
+        });
+        Self {
+            book: self.book.saturating_add(newer.book),
+            group,
+            tax,
         }
     }
 

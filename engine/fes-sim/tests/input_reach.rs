@@ -164,10 +164,8 @@ fn run_with_lots(
         aid_lined: &mut [],
         store: &mut store,
         cargo: &mut fes_sim::agents::CargoTable::default(),
-        warehouse: fes_sim::agents::cargo::CargoCapacity {
-            max_weight: 0,
-            max_size: 0,
-        },
+        warehouse: fes_sim::agents::cargo::CargoCapacity::default(),
+        harvests: fes_sim::agents::production::job::Harvests::new(&[], &mut Default::default()),
         group_node: &[0],
         group_cash: &mut wholesaler_cash,
         liens: &mut Default::default(),

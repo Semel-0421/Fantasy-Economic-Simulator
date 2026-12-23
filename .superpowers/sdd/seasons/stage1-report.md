@@ -13,6 +13,8 @@ Paths below are under `engine/fes-sim/src/` unless they start with `engine/` or 
 
 **Q2. Task 9's run.** `three_years_of_seasons_hold_together` steps 156 turns after the prehistory on both data sets. Standing orders forbid measurement runs without the lead's word, so it is read as waiting for the lead's order, as the baseline does. The test and its counter can be written without it.
 
+- **R-a in practice.** A farm that works always has something growing: what it grows during a season waits for the next one. "No crop standing" is therefore true only for a farm that has stood idle through a whole harvest, so a working farm can never change its use, and one bought at an auction only after it lay idle that long. Built as ordered. If a change of use should stay possible, the rule needs another moment, for example "no harvest due", with the young crop booked as a loss.
+
 ## Step 0a. Anchors
 
 Same = the name exists and does what the task says. "Moved" gives the present place.
@@ -235,3 +237,28 @@ Files touched, all in `engine/fes-sim`: under `src/agents`, `contract_system.rs`
 Last lines: `4 tests run: 3 passed, 1 failed` for the forced states (the failure was the test's own horizon, 14 weeks instead of 20; it passed in the next run), `148 tests run: 147 passed, 1 failed, 2036 skipped` for the job tests and the neighbouring files of Tasks 3, 5 and 6. The one failure is `input_store::a_farm_refills_its_seed_from_its_own_harvest`: it expects a farm to refill its seed every week, which seasons end. Task 3 has to rewrite it.
 
 Not done on the spike: clippy, fmt, the full suite; an event on one category only; a slow market across a season start; an investment candidate and a contract as runs; a group snapshot beyond the save test; prehistory with the food groups and kept stock in (both sets were built with prehistory before those two joined).
+
+# The build after the lead's answers
+
+## Task 3: growth, harvest, start
+
+Built, from the spike: `seasons/crops.rs` (`StandingCrops`, `agents.standing_crops` v1 with a read validator), `production/job/crop.rs` (`release_harvest`, `grow`, one path for the serial and the forked job), `start/crops.rs` (opening fields), the dividend buffer of 52 weeks, opening cash and grain shelves.
+
+| Order | What the code does now |
+|---|---|
+| R-a | A change of use is not weighed by a company and is refused to the player while anything grows or is due (`StandingCrops::is_standing`). Text: "The facility may not change its use before its harvest is in." It has no `RejectCode` of its own; its neighbours in `validate` have none either |
+| R-b | Opening crops cost a known 0. The 8 lines of weeks 53 to 65 came from the **opening input stores**: `InputStore::at_start` stocked them without a cost, and an aid held since turn 0 was first used a year later. A seasonal farm's opening store now has a known cost of 0. A crop's cost is no longer optional: a run of unknown cost would join at book cost 0 and keep its tax cost, so no line can lose a known cost, whatever feeds it. `every_run_adds_its_cost_to_the_crop` checks over 75 weeks, for two farms of each kind, that every week of growth adds cost |
+| R-c | A release that only fills the seed store is not in the forecast's counter and not on the shelf (tested) |
+| Full warehouse | The rest goes to the shelf; with the shelf full too it stays due (tested: 30 stored, 20 sold, 50 due) |
+| Partial seed room | The store takes what it has room for, the rest of the same release is sold, each with its part of the cost (tested: 8 and 42 of 50) |
+| K13: no seed in the store and none on the market | The week grows nothing; the crop and the season are kept and the harvest still comes in. The farm's lack is on the market's books (`FacilityDemand`), as for any missing input, so dealers bid for it, and it grows again in the week seed is on sale. Only the weeks without seed are lost |
+
+Seed holds 8 weeks (`request_store_cap_weeks`), so outside its season a farm buys seed from the market, or takes it from its own unsold lots, for most of the year. This follows from the plan's rules and is no error, but it ties next year's grain to the shelf.
+
+**Departures.** Costs are `InventoryBasis`, not `CropCost` (confirmed). A take is a share of the cost that is *left*, so the plan's example gives 82, 165, 249, 249, 166, 92 instead of 82, 166, 249, 249, 165, 92; both sum to 1,003. `StandingCrops` drops a line once it is empty.
+
+**Failing first.** The implementation came over from the spike, so most tests of this task were written after it and were never seen failing. Seen failing before the fix: `every_run_adds_its_cost_to_the_crop` (in its first form, on turn 0). Existing tests that seasons broke, now rewritten: `input_store::a_farm_refills_its_seed_from_its_own_harvest`, `start_money` (three), `production_accounts::posted_production_keeps_store_withdrawals_...`, `reject_reasons::sell_without_demand_is_no_demand` (it relied on one good at one node; it now looks for a good without resale room), `seed_tests::a_players_farm_buys_the_seed_...`.
+
+**Tests of the plan not written as described.** `released_units_carry_their_cost` with its 100, 20 and 5: replaced by the closing sums in `crops_tests` and the job tests with 1,001 and haul. `a_crop_is_not_stock`: replaced by `nobody_sees_a_growing_crop` (a million more units in the field leave the world hash unchanged); a bankruptcy seizure with a crop standing is not tested. "The same wages, aids and upkeep as an unseasonal copy" is not tested; `a_farm_releases_and_grows_in_the_same_week` checks the units its payroll is counted on.
+
+**Commands** (from `engine/`): clippy `--workspace --all-targets --all-features -D warnings` and fmt clean. `cargo nextest run -p fes-sim --all-features --lib --test integration -E '<production, seasons, investment, upkeep, start, lots, tax_books, input_*, systems_production, living_start, coin_conservation, player_commands, save_*, spoilage, aid*, reject_reasons, private_banks_invest, economy_health>'`: `461 tests run: 461 passed, 1743 skipped`.

@@ -7,6 +7,7 @@ use crate::agents::production::seed::tests::{
 };
 use crate::agents::production::seed::{seed_cost, SeedSite, SeedTaken};
 use crate::agents::InputStore;
+use crate::seasons::crops::StandingCrops;
 
 /// The best new facility at the stage's village for unlimited money, with `seeds`.
 fn pick(i: &Investor, node: i32, cash: i64, seeds: &SeedCosts) -> Project {
@@ -470,4 +471,35 @@ fn invest_raises_the_seed_in_bonds() {
     );
     assert_eq!(coins(ctx), coins_before + i128::from(start + cost - 500));
     assert_eq!(goods(ctx, good), goods_before);
+}
+
+/// The lead's R-a: a change of use would leave the crop without a route, so it is not weighed
+/// before the harvest is in.
+#[test]
+fn a_facility_with_a_crop_is_offered_no_change_of_use() {
+    let Stage {
+        mut sim,
+        def,
+        node,
+        cell,
+        ..
+    } = stage(1000);
+    make_grain_dear(&mut sim, cell);
+    let db = sim.context().services.database.clone();
+    let ctx = sim.context_mut();
+    let f = other_at(ctx, node, def);
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    facilities.repurposable[f] = 1;
+    facilities.owner[f] = OWNER_NPC;
+    let group = facilities.group[f];
+    let mut offered = |crop: i64| {
+        let crops = sim.context_mut().world.get_mut::<StandingCrops>();
+        crops.grow(f, 0, crop, None);
+        with_investor(&mut sim, &db, |i| {
+            let uses = i.seed_costs(node, group, i64::MAX / 4).uses;
+            uses.keys().any(|&(facility, _)| facility == f)
+        })
+    };
+    assert!(offered(0), "a bare field may change its use");
+    assert!(!offered(1));
 }

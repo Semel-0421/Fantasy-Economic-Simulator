@@ -261,16 +261,19 @@ impl InputStore {
     pub(crate) fn stock_recipe(&mut self, f: usize, db: &GameDatabase, recipe: &RecipeDef) {
         let config = &db.config;
         let cap_weeks = i64::from(config.request_store_cap_weeks);
+        // A crop keeps its known cost only if all that grows it has one.
+        let seasonal = recipe
+            .outputs
+            .iter()
+            .any(|o| db.is_seasonal(o.good.base_index()));
+        let basis = seasonal.then_some(InventoryBasis::FREE);
         let lines = recipe.inputs.iter().map(|l| (l, is_seed(recipe, l)));
         for (line, seed) in lines.chain(recipe.aids.iter().map(|l| (l, false))) {
             let need = i64::from(line.quantity);
             let weeks = store_weeks(db, line.good.0, config.request_start_store_weeks);
             self.set_cap(f, line.good.0, need * cap_weeks);
-            self.add(
-                f,
-                line.good.0,
-                need * if seed { cap_weeks } else { i64::from(weeks) },
-            );
+            let units = need * if seed { cap_weeks } else { i64::from(weeks) };
+            self.add_with_basis(f, line.good.0, units, basis);
         }
     }
 }

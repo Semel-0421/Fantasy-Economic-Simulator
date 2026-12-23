@@ -65,6 +65,8 @@ impl Module for AgentsModule {
         let group_cash = groups.cash.iter_mut().map(std::mem::take).collect();
         let continents = nodes.continent_count();
         b.world.add(super::InputStore::at_start(&facilities, &db))?;
+        b.world
+            .add(crate::seasons::crops::StandingCrops::default())?;
         b.world.add(super::RequestBoard::default())?;
         b.world.add(super::receipts::ReceiptBook::default())?;
         b.world.add(super::known_quotes::KnownQuotes::default())?;
@@ -78,7 +80,9 @@ impl Module for AgentsModule {
         add_society_tables(b)?;
         b.world.add(MerchantGenetics::new(continents))?;
         let nodes = b.services.get::<NodeTable>();
-        super::start::balances::seed(&mut b.world, nodes, b.services.get(), &db)?;
+        let calendar = b.services.get();
+        super::start::crops::seed(&mut b.world, calendar, &db);
+        super::start::balances::seed(&mut b.world, nodes, b.services.get(), calendar, &db)?;
         super::private_banks::found(b)?;
         let nodes = b.services.get::<NodeTable>();
         seed_money(&mut b.world, nodes, &db.config);

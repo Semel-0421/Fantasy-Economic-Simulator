@@ -18,6 +18,7 @@ use fes_sim::agents::{
 };
 use fes_sim::economy::markets::InventoryBasis;
 use fes_sim::economy::{clear_market_order, MarketFlows, MarketOrder, MarketStore};
+use fes_sim::seasons::crops::StandingCrops;
 use fes_sim::stats::Account;
 use fes_sim::world::{node_currency, NodeBanks, NodeSpecialties, NodeTable, RoadDistances};
 use fes_sim::{SimContext, Simulation, System};
@@ -593,31 +594,37 @@ fn grain_farm(sim: &Simulation) -> (usize, i32, i64, Vec<usize>) {
     (f, lines.good[k], need, reach)
 }
 
+/// With seasons a farm fills its seed store in the weeks it brings a harvest in, before it sows.
 #[test]
 fn a_farm_refills_its_seed_from_its_own_harvest() {
     let mut sim = build_sample(&[]);
     let (f, seed, need, reach) = grain_farm(&sim);
-    let store = sim.context_mut().world.get_mut::<InputStore>();
-    store.take(f, seed, store.held(f, seed));
-    let priced = InventoryBasis {
-        book: 10 * need,
-        group: None,
-        tax: None,
+    let due = |sim: &Simulation| -> i64 {
+        let lines = sim.world().get::<StandingCrops>().lines(f);
+        lines.iter().map(|line| line.target - line.taken).sum()
     };
-    assert_eq!(store.add_with_basis(f, seed, need, Some(priced)), 0);
-    for week in 0..52 {
+    let mut filled = 0;
+    for _ in 0..70 {
         let world = &mut sim.context_mut().world;
         // No grain on the market and no sale needed to pay the farm's way.
         for &cell in &reach {
             clear_market_cell(world.get_mut::<MarketStore>(), cell);
         }
         world.get_mut::<FacilityTable>().cash[f] = 1_000_000;
-        let before = world.get::<InputStore>().lots(f, seed).to_vec();
+        let before = (world.get::<InputStore>().held(f, seed), due(&sim));
+        let begun = |sim: &Simulation| sim.world().get::<StandingCrops>().harvest_begun(f);
+        let harvest = begun(&sim);
         sim.step().unwrap();
         let store = sim.world().get::<InputStore>();
-        assert_ne!(store.lots(f, seed), &before[..], "week {week}: it produced");
-        assert_eq!(store.held(f, seed), store.cap(f, seed), "week {week}");
+        let (held, cap) = (store.held(f, seed), store.cap(f, seed));
+        if due(&sim) == 0 && before.1 > 0 {
+            assert!(held + need >= cap, "the season's end finds {held} of {cap}");
+            filled += 1;
+        } else if due(&sim) == before.1 && begun(&sim) == harvest {
+            assert!(held <= before.0, "nothing else fills it");
+        }
     }
+    assert!(filled > 0, "no season in the run");
 }
 
 #[test]

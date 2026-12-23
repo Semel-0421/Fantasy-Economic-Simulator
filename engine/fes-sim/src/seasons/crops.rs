@@ -1,0 +1,251 @@
+//! `agents.standing_crops`: what each seasonal facility has grown and not yet brought in. A crop
+//! is not stock: it has no lot, no shelf, no collateral value and does not spoil.
+use super::calendar::{released, Calendar};
+use crate::economy::markets::InventoryBasis;
+use crate::world::Component;
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+
+/// The harvest a facility's place brings in or brought in last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SeasonNow {
+    pub harvest: i32,
+    pub yield_permille: i32,
+    pub length: i32,
+    /// Weeks of the season worked by the end of this turn; `length` outside a season.
+    pub weeks_done: i32,
+}
+
+impl SeasonNow {
+    pub fn at(calendar: &Calendar, node: i32, base_good: i32, turn: i32) -> Option<Self> {
+        let mut last = calendar.harvest(node, base_good, turn)?;
+        if last.start_turn > turn {
+            last = calendar.harvest_at(node, base_good, last.index - 1)?;
+        }
+        Some(Self {
+            harvest: last.index,
+            yield_permille: last.yield_permille,
+            length: last.length,
+            weeks_done: (turn - last.start_turn + 1).min(last.length),
+        })
+    }
+}
+
+/// One good (a grade of a base good) of one facility.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CropLine {
+    pub good: i32,
+    pub growing: i64,
+    pub growing_cost: InventoryBasis,
+    pub target: i64,
+    pub taken: i64,
+    /// Cost of `target - taken`.
+    pub cost: InventoryBasis,
+}
+
+impl CropLine {
+    fn left(&self) -> i64 {
+        self.target - self.taken
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        let _ = w.write_i32(self.good);
+        for units in [self.growing, self.target, self.taken] {
+            let _ = w.write_i64(units);
+        }
+        InventoryBasis::write(Some(self.growing_cost), w);
+        InventoryBasis::write(Some(self.cost), w);
+    }
+
+    fn read(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let known = |r: &mut DotNetReader| {
+            InventoryBasis::read(r)?
+                .filter(|basis| basis.book_cost().is_some())
+                .ok_or(IoError::InvalidLength)
+        };
+        let line = Self {
+            good: r.read_i32()?,
+            growing: r.read_i64()?,
+            target: r.read_i64()?,
+            taken: r.read_i64()?,
+            growing_cost: known(r)?,
+            cost: known(r)?,
+        };
+        let valid = line.growing >= 0 && (0..=line.target).contains(&line.taken);
+        valid.then_some(line).ok_or(IoError::InvalidLength)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Field {
+    harvest: Option<i32>,
+    /// Sorted by good.
+    lines: Vec<CropLine>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StandingCrops {
+    fields: Vec<Field>,
+}
+
+impl StandingCrops {
+    fn field_mut(&mut self, facility: usize) -> &mut Field {
+        if self.fields.len() <= facility {
+            self.fields.resize_with(facility + 1, Field::default);
+        }
+        &mut self.fields[facility]
+    }
+
+    pub fn lines(&self, facility: usize) -> &[CropLine] {
+        self.fields.get(facility).map_or(&[], |f| &f.lines)
+    }
+
+    /// Whether anything grows or waits to be brought in.
+    pub fn is_standing(&self, facility: usize) -> bool {
+        self.lines(facility)
+            .iter()
+            .any(|line| line.growing + line.left() > 0)
+    }
+
+    pub fn harvest_begun(&self, facility: usize) -> Option<i32> {
+        self.fields.get(facility).and_then(|f| f.harvest)
+    }
+
+    /// Adds a run's units. A part of unknown cost counts as free, so the crop keeps the cost it has.
+    pub fn grow(&mut self, facility: usize, good: i32, units: i64, cost: Option<InventoryBasis>) {
+        if units <= 0 {
+            return;
+        }
+        let lines = &mut self.field_mut(facility).lines;
+        let at = lines.binary_search_by_key(&good, |l| l.good);
+        let at = at.unwrap_or_else(|at| {
+            let line = CropLine {
+                good,
+                growing: 0,
+                growing_cost: InventoryBasis::FREE,
+                target: 0,
+                taken: 0,
+                cost: InventoryBasis::FREE,
+            };
+            lines.insert(at, line);
+            at
+        });
+        let line = &mut lines[at];
+        let cost = InventoryBasis::or_free(cost);
+        line.growing_cost = line.growing_cost.joined(cost);
+        line.growing += units;
+    }
+
+    /// Starts harvest `harvest` once: what is still due and the growing crop make its target.
+    pub fn begin(&mut self, facility: usize, harvest: i32, yield_permille: i32) {
+        let field = self.field_mut(facility);
+        if field.harvest == Some(harvest) {
+            return;
+        }
+        field.harvest = Some(harvest);
+        for line in &mut field.lines {
+            let left = line.left();
+            let grown = match line.growing {
+                0 => 0,
+                units => (units * i64::from(yield_permille) / 1000).max(1),
+            };
+            line.cost = line.cost.joined(line.growing_cost);
+            line.target = left + grown;
+            (line.taken, line.growing, line.growing_cost) = (0, 0, InventoryBasis::FREE);
+        }
+        field.lines.retain(|line| line.target > 0);
+    }
+
+    pub fn due(&self, facility: usize, season: SeasonNow) -> Vec<(i32, i64)> {
+        self.lines(facility)
+            .iter()
+            .map(|line| {
+                let out = released(line.target, season.length, season.weeks_done);
+                (line.good, out - line.taken)
+            })
+            .filter(|&(_, units)| units > 0)
+            .collect()
+    }
+
+    /// Takes `units` of a good out of the harvest with their part of its cost.
+    pub fn take(&mut self, facility: usize, good: i32, units: i64) -> Option<InventoryBasis> {
+        let lines = &mut self.field_mut(facility).lines;
+        let at = lines.binary_search_by_key(&good, |l| l.good).ok()?;
+        let line = &mut lines[at];
+        let part = line.cost.allocate_quantity(units, line.left());
+        line.cost.subtract(part);
+        line.taken += units;
+        if line.left() == 0 {
+            (line.target, line.taken, line.cost) = (0, 0, InventoryBasis::FREE);
+            if line.growing == 0 {
+                lines.remove(at);
+            }
+        }
+        Some(part)
+    }
+
+    pub(crate) fn for_each_basis(
+        &mut self,
+        facility: usize,
+        mut visit: impl FnMut(&mut InventoryBasis),
+    ) {
+        for line in self
+            .fields
+            .get_mut(facility)
+            .map_or(&mut [][..], |f| &mut f.lines)
+        {
+            if line.growing > 0 {
+                visit(&mut line.growing_cost);
+            }
+            if line.left() > 0 {
+                visit(&mut line.cost);
+            }
+        }
+    }
+}
+
+impl Component for StandingCrops {
+    fn key(&self) -> &'static str {
+        "agents.standing_crops"
+    }
+
+    fn version(&self) -> i32 {
+        1
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        let _ = w.write_i32(self.fields.len() as i32);
+        for field in &self.fields {
+            let _ = w.write_i32(i32::from(field.harvest.is_some()));
+            let _ = w.write_i32(field.harvest.unwrap_or(0));
+            let _ = w.write_i32(field.lines.len() as i32);
+            for line in &field.lines {
+                line.write(w);
+            }
+        }
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        let count = |r: &mut DotNetReader| -> Result<i32, IoError> {
+            Some(r.read_i32()?)
+                .filter(|&n| n >= 0)
+                .ok_or(IoError::InvalidLength)
+        };
+        self.fields.clear();
+        for _ in 0..count(r)? {
+            let begun = r.read_i32()? != 0;
+            let harvest = r.read_i32()?;
+            let mut field = Field {
+                harvest: begun.then_some(harvest),
+                lines: Vec::new(),
+            };
+            for _ in 0..count(r)? {
+                field.lines.push(CropLine::read(r)?);
+            }
+            if !field.lines.is_sorted_by(|a, b| a.good < b.good) {
+                return Err(IoError::InvalidLength);
+            }
+            self.fields.push(field);
+        }
+        Ok(())
+    }
+}

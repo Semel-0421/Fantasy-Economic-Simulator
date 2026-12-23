@@ -95,6 +95,14 @@ pub fn repurpose_cost(def: &FacilityDef, config: &SimulationConfig) -> i64 {
         .mul_int(config.facility_value[def.tier as usize])
 }
 
+/// Whether facility `f` has a crop growing or still to bring in, which a change of use would
+/// leave without a route.
+pub(crate) fn has_crop(world: &WorldState, f: usize) -> bool {
+    world
+        .try_get::<crate::seasons::crops::StandingCrops>()
+        .is_some_and(|crops| crops.is_standing(f))
+}
+
 impl FacilityTable {
     /// C# `FacilityTable.ChangeUse` (the unsaved `UseChanges` counter is not needed: Rust
     /// production rebuilds its lines every turn).
@@ -427,6 +435,7 @@ impl Investor<'_> {
         for &f in &self.sys.facilities_at[node as usize] {
             let f = f as usize;
             if facilities.repurposable[f] == 0
+                || has_crop(self.world, f)
                 || facilities.level[f] == 0
                 || facilities.group[f] != group
                 || facilities.owner[f] != OWNER_NPC
@@ -579,6 +588,7 @@ impl Investor<'_> {
             .map(|&f| f as usize)
             .filter(|&f| {
                 facilities.repurposable[f] != 0
+                    && !has_crop(self.world, f)
                     && facilities.level[f] != 0
                     && facilities.group[f] == group
                     && facilities.owner[f] == OWNER_NPC

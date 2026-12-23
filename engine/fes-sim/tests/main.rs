@@ -110,6 +110,8 @@ mod scenario_s1;
 mod scenario_s2;
 mod scenario_s3;
 mod scenario_script;
+mod seasons_harvest;
+mod seasons_start;
 mod serde_roundtrip;
 mod settlement_view;
 mod share_capital;

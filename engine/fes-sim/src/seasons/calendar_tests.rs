@@ -79,6 +79,7 @@ fn season(start_week: i32, base: i32, length: i32) -> Season {
 /// One place at zero offsets and shifts: temperate north grain, southern warm produce.
 fn plain() -> Calendar {
     Calendar::for_test(
+        None,
         LEAD,
         &[GRAIN, PRODUCE],
         &[season(36, 36, 6), season(14, 40, 30)],
@@ -315,7 +316,7 @@ fn a_season_that_crosses_the_new_year_keeps_its_index() {
 
 #[test]
 fn a_harvest_year_that_begins_at_the_new_year() {
-    let c = Calendar::for_test(LEAD, &[GRAIN], &[season(36, 62, 6)]);
+    let c = Calendar::for_test(None, LEAD, &[GRAIN], &[season(36, 62, 6)]);
     assert_eq!(c.harvest(0, GRAIN, 51).unwrap().index, -1);
     let h = c.harvest(0, GRAIN, 52).unwrap();
     assert_eq!((h.index, h.start_turn), (0, 62));
@@ -324,7 +325,7 @@ fn a_harvest_year_that_begins_at_the_new_year() {
 
 #[test]
 fn the_longest_season_fits_its_year() {
-    let c = Calendar::for_test(LEAD, &[GRAIN], &[season(20, 20, 40)]);
+    let c = Calendar::for_test(None, LEAD, &[GRAIN], &[season(20, 20, 40)]);
     let next_year = c.year_start(0, GRAIN, 1).unwrap();
     assert_eq!(20 + 2 + 40, next_year);
 }

@@ -121,3 +121,12 @@ Departures from the plan:
 - Three of the plan's named cases are covered in a narrower form: the town delivery tests let households eat nothing (the plan: 60 of 100 eaten); the mixed-owner test with an agency lot has a pledged lot, not a reserved or a foreign-sale lot; `old_stock_in_a_store_spoils_every_week` is part of `what_a_facility_bought_this_week_does_not_spoil`.
 
 Not checked: the whole default suite (waits for the lead's order), any effect on prices or supply over time, and the tests that compare `engine/fixtures/data/` (outside the default profile; expected to differ).
+
+## Task 7: calendar and forecast views (`crop_view` waits for Task 3)
+
+Built: `seasons/forecast.rs` (`forecast`, `ForecastRow`, `YieldBand`), `views/seasons.rs` (`calendar_view`, `forecast_view`), both in `js_safe_integers.rs::views_max`; the `Calendar` is now a service of the world module, built from the world's seed. Shown failing: unresolved imports.
+- `cargo nextest run -p fes-sim --all-features -E 'test(/seasons::/) | test(/^(views_web|js_safe_integers|world_module|save_load_run|old_save)::/) | test(/world::/)'`: `70 tests run: 70 passed, 2094 skipped`
+- Clippy (workspace, all targets, all features) and fmt clean. The ignored 30-year test was not run; `a_new_worlds_views_hold_only_js_safe_integers` checks a new world instead.
+- Departures: the views take `&SimContext` as their neighbours do, not the simulation; the arithmetic is in `seasons/`, so its tests can reach the test calendar; two small public reads were added to `Calendar` (`goods`, `usual_start_week`).
+
+**Q3 for the lead.** `calendar_view.weeks_to_start` counts to the real next start, this year's shift included, as `Calendar::weeks_to_next_start` does. `start_week` is the usual week. A reader can therefore take the shift from the two numbers before the forecast publishes it (G6: 8 weeks before). If that is not wanted, the row should count to the usual start until the forecast is open. Built as the plan's fields read; nothing else depends on it.

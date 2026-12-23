@@ -16,6 +16,7 @@ use crate::economy::mining_rights::MiningRights;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
+use crate::seasons::calendar::Calendar;
 use crate::stats::Account;
 use crate::stats::Journal;
 use crate::type_map::TypeMap;
@@ -716,6 +717,10 @@ impl Module for WorldModule {
                 }
             })
             .collect();
+        if let Some(clock) = b.world.try_get::<crate::SimClock>() {
+            let calendar = Calendar::new(clock.seed, &nodes, &db, config);
+            b.services.add(calendar)?;
+        }
         b.services.add(nodes)?;
         b.services.add(routes)?;
         b.services.add(specialties)?;

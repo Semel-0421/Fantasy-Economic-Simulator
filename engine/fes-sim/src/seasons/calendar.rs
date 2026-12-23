@@ -67,11 +67,16 @@ impl Calendar {
         }
     }
 
-    /// One place with the given seasons, without draws.
+    /// One place with the given seasons, without draws unless there is a seed.
     #[cfg(test)]
-    pub(super) fn for_test(lead: i32, goods: &[i32], seasons: &[Season]) -> Self {
+    pub(super) fn for_test(
+        seed: Option<u64>,
+        lead: i32,
+        goods: &[i32],
+        seasons: &[Season],
+    ) -> Self {
         Self {
-            seed: None,
+            seed,
             lead,
             goods: goods.to_vec(),
             place: vec![0],
@@ -128,6 +133,17 @@ impl Calendar {
             last = self.harvest_at(node, base_good, last.index - 1)?;
         }
         Some(last.start_turn)
+    }
+
+    /// Seasonal base goods, ascending.
+    pub fn goods(&self) -> &[i32] {
+        &self.goods
+    }
+
+    /// Week of the year in which the good's season usually starts at the node.
+    pub fn usual_start_week(&self, node: i32, base_good: i32) -> Option<i32> {
+        let season = self.season(node, base_good)?;
+        Some(season.base.rem_euclid(WEEKS_PER_YEAR))
     }
 
     /// The seasonal good that is harvested first in the node's climate (S7).

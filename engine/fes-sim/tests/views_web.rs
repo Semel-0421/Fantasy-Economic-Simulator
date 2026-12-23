@@ -6,7 +6,9 @@ use common::build_sample;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::AgentTable;
+use fes_sim::clock::WEEKS_PER_YEAR;
 use fes_sim::commands::securities::BuyShare;
+use fes_sim::seasons::calendar::Calendar;
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{views, Command, CommandResult, Simulation};
 
@@ -88,4 +90,58 @@ fn caravans_are_the_merchants_on_the_road() {
             (c.from, c.to, c.arrival_turn)
         );
     }
+}
+
+fn villages(sim: &Simulation) -> std::ops::Range<i32> {
+    0..sim.context().services.get::<NodeTable>().count() as i32
+}
+
+#[test]
+fn the_calendar_view_shows_every_season_of_the_place() {
+    let mut sim = build_sample(&[]);
+    for _ in 0..3 {
+        let ctx = sim.context();
+        let calendar = ctx.services.get::<Calendar>();
+        let turn = ctx.turn();
+        for node in villages(&sim) {
+            let rows = views::calendar_view(ctx, node);
+            let goods: Vec<i32> = rows.iter().map(|row| row.good).collect();
+            assert_eq!(goods, calendar.goods());
+            for row in rows {
+                let harvest = calendar.harvest(node, row.good, turn).unwrap();
+                assert_eq!(row.length, harvest.length);
+                assert!((0..WEEKS_PER_YEAR).contains(&row.start_week));
+                let moved = harvest.start_turn - harvest.shift - row.start_week;
+                assert_eq!(
+                    moved % WEEKS_PER_YEAR,
+                    0,
+                    "the usual start, not this year's"
+                );
+                assert_eq!(
+                    Some(row.weeks_to_start),
+                    calendar.weeks_to_next_start(node, row.good, turn)
+                );
+                let running = calendar.week_in_season(node, row.good, turn).is_some();
+                assert_eq!(row.in_season, running);
+            }
+        }
+        sim.step().expect("step");
+    }
+    assert!(views::calendar_view(sim.context(), -1).is_empty());
+}
+
+#[test]
+fn the_forecast_view_survives_a_reload() {
+    let sim = build_sample(&[]);
+    let services = &sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    let loaded = Simulation::load(db, map, &sim.save()).expect("load");
+    for node in villages(&sim) {
+        let rows = views::forecast_view(sim.context(), node);
+        assert_eq!(rows, views::forecast_view(loaded.context(), node));
+        for row in rows {
+            assert!((-2..=2).contains(&row.shift) && !(row.drought && row.bumper));
+        }
+    }
+    assert!(views::forecast_view(sim.context(), -1).is_empty());
 }

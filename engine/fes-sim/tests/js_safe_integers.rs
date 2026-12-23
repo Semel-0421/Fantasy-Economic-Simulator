@@ -64,11 +64,23 @@ fn views_max(sim: &Simulation) -> u64 {
         largest(&views::shares(ctx)),
         largest(&views::licences(ctx)),
         largest(&views::statement(ctx)),
+        largest(&views::calendar_view(ctx, node.0)),
+        largest(&views::forecast_view(ctx, node.0)),
         market_max(sim, node),
     ]
     .into_iter()
     .max()
     .unwrap()
+}
+
+#[test]
+fn a_new_worlds_views_hold_only_js_safe_integers() {
+    let source = FileDataSource::new(free_data_dir());
+    let sim = SimulationBuilder::from_data(&source, 1)
+        .and_then(SimulationBuilder::build)
+        .expect("build");
+    assert!(!views::calendar_view(sim.context(), 0).is_empty());
+    assert!(views_max(&sim) < LIMIT);
 }
 
 #[test]

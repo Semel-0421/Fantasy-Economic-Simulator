@@ -6,6 +6,7 @@ use super::{on_own_account, rank_of, PayRank};
 use crate::agents::income_tax::pay_severance_tax_arrears;
 use crate::agents::intermediation::arrears::{restore_linked_tolls, take_tolls};
 use crate::agents::intermediation::hiring::{pay_from_unit, Conversion};
+use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::partnership::{assets::own_debts, CapitalDebt};
 use crate::agents::intermediation::tax::pay_company_tax;
 use crate::agents::intermediation::{Debt, DebtKind};
@@ -168,7 +169,7 @@ fn pay_own_debt(
         DebtKind::SeveranceTax => {
             return pay_severance_tax_arrears(world, nodes, conversion, debt);
         }
-        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, None),
+        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, Funding::ROWS),
         DebtKind::Wage => TransferKind::WeeklyWage,
         DebtKind::OwnUpkeep => TransferKind::Wage,
         DebtKind::EmployerUpkeep => TransferKind::Upkeep,

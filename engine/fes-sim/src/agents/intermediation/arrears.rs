@@ -1,5 +1,6 @@
 //! Collect toll, tax and employer operating claims in their weekly order.
 use super::hiring::{pay_from_unit_with, payroll_employer, Conversion, EmployerRows};
+use super::partnership::call::Funding;
 use super::partnership::purse::tagged_debt_paid;
 use super::tax::{pay_company_refund, pay_company_tax};
 use super::{CarriageTollArrear, Debt, DebtKind};
@@ -84,19 +85,23 @@ pub(crate) fn collect_arrears(
     // Claims are paid in cash only, so the payroll rows of every debtor group stay as built.
     let rows = (!order.is_empty()).then(|| EmployerRows::build(world));
     for (_, _, _, _, index) in order {
-        let debt = &mut debts[index];
+        let debt = &debts[index];
         let link = index
             .checked_sub(ordinary)
             .and_then(|offset| links.get(offset));
         let first = world.journal.records().len();
-        let claim = (&*debt, link.is_some());
-        let principal = pay_claim(world, nodes, conversion, claim, rows.as_ref());
+        let claim = (debt, link.is_some());
+        let funding = Funding::Rows {
+            index: rows.as_ref(),
+            taken: &debts,
+        };
+        let principal = pay_claim(world, nodes, conversion, claim, funding);
         if let Some(link) = link {
             let end = world.journal.records().len();
             world.journal.link_carriage(first..end, &[*link]);
         }
-        debt.outstanding -= principal;
         tagged_debt_paid(world, debt, principal);
+        debts[index].outstanding -= principal;
         discharged += principal;
     }
     let tagged = debts.split_off(ordinary);
@@ -123,11 +128,11 @@ fn pay_claim(
     nodes: &NodeTable,
     conversion: &mut Conversion,
     (debt, linked_toll): (&Debt, bool),
-    rows: Option<&EmployerRows>,
+    funding: Funding,
 ) -> i64 {
     let kind = match debt.kind {
         DebtKind::TaxRefund => return pay_company_refund(world, nodes, conversion, debt),
-        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, rows),
+        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, funding),
         DebtKind::SeveranceTax => {
             return crate::agents::income_tax::pay_severance_tax_arrears(
                 world, nodes, conversion, debt,
@@ -141,7 +146,7 @@ fn pay_claim(
         DebtKind::Toll => TransferKind::RoadToll,
         _ => unreachable!("claim outside the weekly collector"),
     };
-    pay_from_unit_with(world, nodes, Some(conversion), debt, kind, rows)
+    pay_from_unit_with(world, nodes, Some(conversion), debt, kind, funding)
 }
 
 pub(super) fn operating_cost_kind(kind: DebtKind) -> Option<TransferKind> {
@@ -167,25 +172,28 @@ pub(crate) fn collect_operating_arrears(
     let table = world.get_mut::<ContractTable>();
     let mut debts = std::mem::take(&mut table.intermediation.debts);
     let mut order: Vec<_> = debts
-        .iter_mut()
-        .filter_map(|debt| {
+        .iter()
+        .enumerate()
+        .filter_map(|(index, debt)| {
             let kind = operating_cost_kind(debt.kind)?;
             (debt.accrual_turn < week && debt.outstanding > 0 && !owed_on_own_account(world, debt))
-                .then_some((debt, kind))
+                .then_some((debt.accrual_turn, index, kind))
         })
         .collect();
-    order.sort_by_key(|(debt, _)| debt.accrual_turn);
+    order.sort_by_key(|&(accrued, _, _)| accrued);
     world.probe().stop("operating_arrears/order", mark);
     world
         .probe()
         .count(Counter::OperatingArrearsDebts, order.len() as u64);
     let rows = EmployerRows::build(world);
-    for (debt, kind) in order {
+    for (_, index, kind) in order {
+        let debt = &debts[index];
         let first = world.journal.records().len();
         let mark = world.probe().timer();
-        let paid = pay_from_unit_with(world, nodes, Some(conversion), debt, kind, Some(&rows));
-        debt.outstanding -= paid;
+        let funding = Funding::indexed(&rows, &debts);
+        let paid = pay_from_unit_with(world, nodes, Some(conversion), debt, kind, funding);
         tagged_debt_paid(world, debt, paid);
+        debts[index].outstanding -= paid;
         world.probe().stop("operating_arrears/pay", mark);
         let mark = world.probe().timer();
         super::tax::defer_tax_fx_fee(world, first);

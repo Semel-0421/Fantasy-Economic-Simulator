@@ -13,7 +13,8 @@ use crate::agents::groups::{
 };
 use crate::agents::income_tax::{close_annual_tax_window, reopen_merchant_annual_window};
 use crate::agents::intermediation::expected_profit::{QuarterlyRoleForecasts, SpecialistRole};
-use crate::agents::intermediation::hiring::{pay_from_unit, Conversion};
+use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion};
+use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::relocation::{group_is_relocating, row_is_committed};
 use crate::agents::intermediation::tax::{
     assess_closing_company_tax, assess_continuing_company_tax, pay_company_refund,
@@ -505,12 +506,13 @@ fn service_spin_off(ctx: &mut SimContext, group: i32, profits: &[(i32, i128)], c
         row: None,
         outstanding: due,
     };
-    let paid = pay_from_unit(
+    let paid = pay_from_unit_with(
         &mut ctx.world,
         ctx.services.get::<NodeTable>(),
         Some(&mut conversion),
         &payment,
         TransferKind::Transfer,
+        Funding::Own,
     );
     budget.put_back(&mut ctx.world);
     let claim = ctx
@@ -550,17 +552,12 @@ fn after_tax_coins(ctx: &SimContext, profits: &[(i32, i128)], currency: i32) -> 
     i64::try_from(total.max(0) / scale.pow(2)).unwrap_or(i64::MAX)
 }
 
+/// The company's own coins above its other debts: the former owner's claim calls no member.
 fn cash_after_senior(ctx: &SimContext, group: i32, denom: i32, closing: bool) -> i64 {
     let from = currency(ctx, group);
-    let nodes = ctx.services.get::<NodeTable>();
-    let agents = ctx.world.get::<AgentTable>();
     let rates = ctx.world.get::<CurrencyState>();
     let cash = ctx.world.get::<GroupTable>().cash[group as usize].max(0);
-    let rows = scans::positive_row_cash(ctx, |row| {
-        payroll_employer(&ctx.world, row as i32) == Some(group)
-            && node_currency(nodes, agents.home[row]) == from
-    });
-    let cash = rates.convert(cash.saturating_add(rows), from as usize, denom as usize);
+    let cash = rates.convert(cash, from as usize, denom as usize);
     if closing {
         return cash;
     }

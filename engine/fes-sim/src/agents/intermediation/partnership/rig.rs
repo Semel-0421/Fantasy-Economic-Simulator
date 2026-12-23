@@ -2,6 +2,7 @@
 use super::figures::{CompanyFigures, RowAssets};
 use super::{assets, Liability, Stake, StakeForm, WorkingAccount};
 use crate::agents::cargo::merchant_holder;
+use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
@@ -104,11 +105,17 @@ impl Firm {
         node_currency(self.nodes(), self.home)
     }
 
-    /// The next row of the start world that is not in the firm yet.
+    /// The next free row of the start world that nobody plays and nobody employs.
     fn next_row(&self) -> i32 {
         let agents = self.world().get::<AgentTable>();
         let mut rows = 0..agents.count() as i32;
-        rows.find(|row| !self.rows.contains(row)).unwrap()
+        let employment = &self.table().intermediation.employment;
+        rows.find(|row| {
+            agents.owner[*row as usize] == OWNER_NPC
+                && !employment.contains_key(row)
+                && !self.rows.contains(row)
+        })
+        .unwrap()
     }
 
     pub fn company_coins(mut self, coins: i64) -> Self {

@@ -1,6 +1,7 @@
 //! The partners of a trading company or a carrier: stakes, working accounts and their figures
 //! (merchant exits, part E).
 pub(crate) mod assets;
+pub(crate) mod call;
 pub(crate) mod figures;
 pub(crate) mod purse;
 mod records;

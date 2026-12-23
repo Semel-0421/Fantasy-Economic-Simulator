@@ -47,6 +47,14 @@ impl CustodyClaim {
     pub(crate) fn remaining(&self) -> i64 {
         self.debt.outstanding - self.paid - self.written_off - self.passed
     }
+
+    /// The debt with what is still open of it.
+    pub(crate) fn open_debt(&self) -> Debt {
+        Debt {
+            outstanding: self.remaining(),
+            ..self.debt.clone()
+        }
+    }
 }
 
 saved_record!(CarriageReturn {

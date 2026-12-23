@@ -6,6 +6,7 @@ use super::{
 };
 use crate::agents::intermediation::arrears::collect_arrears;
 use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion, EmployerRows};
+use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::tax_books;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::ContractTable;
@@ -187,11 +188,11 @@ pub(crate) fn pay_company_tax(
     nodes: &NodeTable,
     conversion: &mut Conversion,
     obligation: &Debt,
-    rows: Option<&EmployerRows>,
+    funding: Funding,
 ) -> i64 {
     let start = world.journal.records().len();
     let kind = TransferKind::CompanyTax;
-    let paid = pay_from_unit_with(world, nodes, Some(conversion), obligation, kind, rows);
+    let paid = pay_from_unit_with(world, nodes, Some(conversion), obligation, kind, funding);
     defer_tax_fx_fee(world, start);
     allotment::record_company_tax_payment(world, nodes, obligation, paid);
     paid
@@ -395,7 +396,11 @@ fn prepay(
             period,
         };
         let obligation = tax_debt(period.taxpayer, record.nation, record.currency, week, due);
-        let paid = pay_company_tax(world, nodes, conversion, &obligation, rows.as_ref());
+        let funding = Funding::Rows {
+            index: rows.as_ref(),
+            taken: &[],
+        };
+        let paid = pay_company_tax(world, nodes, conversion, &obligation, funding);
         allotment::hold_advance(world, period, &obligation, paid);
         world
             .get_mut::<ContractTable>()
@@ -615,7 +620,7 @@ fn settle_treasury(
     let debt = if net > 0 {
         let mut debt = tax_debt(taxpayer, nation, currency, week, net);
         if !rank_tax {
-            debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt, None);
+            debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt, Funding::ROWS);
         } else {
             allotment::record_company_tax_payment(world, nodes, &debt, 0);
         }

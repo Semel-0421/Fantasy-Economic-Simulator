@@ -675,3 +675,25 @@ fn a_company_formed_at_the_opening_keeps_a_claim_save_loadable() {
     assert_eq!(loaded.world_hash(), sim.world_hash());
     assert_eq!(loaded.world().get::<BankState>(), bank);
 }
+
+#[test]
+fn a_spin_off_claim_calls_nobody() {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    at(ctx, 25);
+    let (debtor, home) = company(ctx, 17);
+    member(ctx, debtor, 150);
+    let creditor = group(ctx, home, 0);
+    seed_claim(ctx, debtor, creditor, 50);
+    let period = quarter_period(ctx, debtor, home, 13);
+    // 12 of the 17 coins are the company's tax.
+    earn(ctx, period, 60);
+    crate::pipeline::finish_turn(ctx).unwrap();
+    crate::pipeline::begin_turn(ctx).unwrap();
+    let state = &ctx.world.get::<ContractTable>().intermediation;
+    let claim = &state.spin_off_claims[&debtor];
+    let paid = claim.original_principal - claim.outstanding_principal;
+    let groups = ctx.world.get::<GroupTable>();
+    assert_eq!((paid, groups.cash[creditor as usize]), (5, 5));
+    assert_eq!(ctx.world.get::<AgentTable>().cash[0], 150);
+}

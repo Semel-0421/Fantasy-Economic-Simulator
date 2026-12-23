@@ -193,6 +193,20 @@ Readers of Step 4, none changed:
 | `contract_system/signing.rs:83` | Ranks a company by company coins, a row on its own by its own | Never adds the two |
 | `succession.rs:198`, `:246` | The founder's coins for its own buy-out | They are the founder's |
 
+### Task 9: The call
+
+- **Built:** `partnership/call.rs`: `call_members`, `callable`, `pay_from_holders` / `call_holders` (rows of a currency the company does not hold) and `Funding`, which says where a group's missing coins come from: `Own` (spin-off service) or `Rows` with the pass's row index and the debts the pass holds outside the table. All payment passes (payroll, toll and operating arrears, company tax, relocation upkeep, custody estate) pass their detached debts. `payable_without_reserve_limit` uses `callable` for a company with accounts. `cash_after_senior` and the spin-off payment use company coins only; the scan `positive_row_cash` had no other user and is removed with its test column.
+- **Tests:** failing first was a compile failure (`call.rs` did not exist). `test(call) | test(hiring) | test(custody) | test(tax) | test(partnership) | test(succession) | test(arrears) | test(relocation)`: 208/208; with payroll, carriage, estate, own debts, labor, facilities and the integration binary: 425/425. clippy 0.
+- **Repaired tests:** none needed. The two succession tests the plan names already hold their coins in the company. Existing tests without accounts keep today's draw and are unchanged.
+- **Departures:**
+  - `taken` is a field of `Funding`, not one more parameter (clippy's limit of 7), and `(company, currency)` is a pair.
+  - An estate of a company with accounts calls all its members, not first the row that is settled. A company without accounts keeps today's row-first path.
+  - The wage of a row on a carriage passes through its hands. Only the coins of the call are booked, so the row's account ends as after a plain payment (`a_wage_on_a_carriage_is_a_plain_call`).
+  - More tests than planned: `what_can_be_called_is_what_a_call_brings`, `an_estate_calls_all_members`, the carriage wage.
+  - The test rig took the player's own row as first member; it now takes free NPC rows.
+- **Non-negativity (Task 2's table):** the call writes only through `book_move` / `own_called`, whose subtractions stop at 0; every draw is capped by the row's coins, A or K*, all at least 0.
+- **Cost:** the figures are read once per unpaid debt of a company with own coins in its rows; to be measured in Task 18.
+
 ## Balancing list
 
 None yet.

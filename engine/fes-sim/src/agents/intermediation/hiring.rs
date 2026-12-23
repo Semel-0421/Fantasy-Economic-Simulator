@@ -4,7 +4,10 @@ pub mod lifecycle;
 mod scans;
 pub(in crate::agents::intermediation) mod valuation;
 use super::arrears::owed_on_own_account;
-use super::partnership::purse::{book_move, move_coins, Purpose, WorldPurse};
+use super::partnership::call::{
+    call_holders, call_members, callable, has_accounts, pay_from_holders, Funding,
+};
+use super::partnership::purse::{move_coins, Purpose, WorldPurse};
 use super::{carriage, custody, Debt, DebtKind, Dismissal, DismissalCause, SettlementStatus};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
@@ -69,14 +72,15 @@ pub fn fund_group_cash(
     currency: i32,
     due: i64,
 ) -> i64 {
-    fund_group_cash_from(world, nodes, None, (group, currency, due))
+    fund_group_cash_from(world, nodes, Funding::ROWS, (group, currency, due))
 }
 
-/// With the pass's row index only the group's own rows are visited, in the same order.
+/// With the pass's row index only the group's own rows are visited, in the same order. A company
+/// with working accounts calls its members instead.
 fn fund_group_cash_from(
     world: &mut WorldState,
     nodes: &NodeTable,
-    rows: Option<&EmployerRows>,
+    funding: Funding,
     (group, currency, due): (i32, i32, i64),
 ) -> i64 {
     let groups = world.get::<GroupTable>();
@@ -86,6 +90,13 @@ fn fund_group_cash_from(
         return 0;
     }
     let mut available = groups.cash[group as usize].max(0).min(due);
+    let Funding::Rows { index: rows, .. } = funding else {
+        return available;
+    };
+    if available < due && has_accounts(world, group) {
+        let purse = &mut WorldPurse { world };
+        return call_members(purse, nodes, funding, (group, currency), due);
+    }
     world.probe().count(Counter::FundGroupCashScan, 1);
     let listed = rows.map(|rows| rows.of(world, group));
     let count = listed.map_or_else(|| world.get::<AgentTable>().count(), <[i32]>::len);
@@ -131,17 +142,17 @@ pub(crate) fn pay_from_unit(
     debt: &Debt,
     kind: TransferKind,
 ) -> i64 {
-    pay_from_unit_with(world, nodes, conversion, debt, kind, None)
+    pay_from_unit_with(world, nodes, conversion, debt, kind, Funding::ROWS)
 }
 
-/// `pay_from_unit` inside a payment pass that built the employer row index.
+/// `pay_from_unit` inside a payment pass, or from the group's own coins only.
 pub(crate) fn pay_from_unit_with(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: Option<&mut Conversion>,
     debt: &Debt,
     kind: TransferKind,
-    rows: Option<&EmployerRows>,
+    funding: Funding,
 ) -> i64 {
     let (debtor, payee, currency, due) =
         (debt.debtor, debt.creditor, debt.currency, debt.outstanding);
@@ -172,7 +183,7 @@ pub(crate) fn pay_from_unit_with(
     if from == currency {
         let available = match debtor {
             Account::Group(group) => {
-                fund_group_cash_from(world, nodes, rows, (group, currency, due))
+                fund_group_cash_from(world, nodes, funding, (group, currency, due))
             }
             _ => due,
         };
@@ -191,7 +202,7 @@ pub(crate) fn pay_from_unit_with(
     }
     if let Account::Group(group) = debtor {
         let debit = principal.saturating_add(conversion.fee_rate.mul_int(principal));
-        fund_group_cash_from(world, nodes, rows, (group, from, debit));
+        fund_group_cash_from(world, nodes, funding, (group, from, debit));
     }
     let payment = ExchangePayment {
         pair,
@@ -211,51 +222,14 @@ pub(crate) fn pay_from_unit_with(
         .map_or(0, |fill| fill.destination)
 }
 
-/// What conversion leaves unpaid comes only from eligible rows already holding the wage currency,
-/// in stable row order; the rest stays owed (line 286). The company cannot hold that currency, so
-/// the row pays for it.
-fn pay_from_wage_currency_rows(
-    world: &mut WorldState,
-    nodes: &NodeTable,
-    rows: &[i32],
-    debt: &Debt,
-    due: i64,
-) -> i64 {
-    let mut paid = 0;
-    for &row in rows {
-        if paid == due {
-            break;
-        }
-        if node_currency(nodes, world.get::<AgentTable>().home[row as usize]) != debt.currency {
-            continue;
-        }
-        let coins = transfer(
-            world,
-            Account::Merchant(row),
-            debt.creditor,
-            due - paid,
-            TransferKind::WeeklyWage,
-        );
-        book_for(world, debt.debtor, row, coins, Purpose::CapitalReturn);
-        paid += coins;
-    }
-    paid
-}
-
-/// Books coins posted outside `move_coins`.
-fn book_for(world: &mut WorldState, company: Account, row: i32, coins: i64, purpose: Purpose) {
-    if let Account::Group(company) = company {
-        let book = &mut world.get_mut::<ContractTable>().partnership;
-        book_move(book, company, row, coins, purpose);
-    }
-}
-
+/// What conversion leaves unpaid comes only from eligible rows already holding the wage currency;
+/// the rest stays owed (line 286).
 fn pay(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: Option<&mut Conversion>,
     debt: &Debt,
-    rows: &EmployerRows,
+    funding: Funding,
 ) -> i64 {
     let (Account::Group(group), Account::Households(home)) = (debt.debtor, debt.creditor) else {
         return 0;
@@ -268,11 +242,11 @@ fn pay(
     let group_currency = node_currency(nodes, world.get::<GroupTable>().node[group as usize]);
     let kind = TransferKind::WeeklyWage;
     if group_currency == debt.currency || conversion.is_none() {
-        return pay_from_unit_with(world, nodes, None, debt, kind, Some(rows));
+        return pay_from_unit_with(world, nodes, None, debt, kind, funding);
     }
-    let converted = pay_from_unit_with(world, nodes, conversion, debt, kind, Some(rows));
+    let converted = pay_from_unit_with(world, nodes, conversion, debt, kind, funding);
     let due = debt.outstanding - converted;
-    converted + pay_from_wage_currency_rows(world, nodes, rows.of(world, group), debt, due)
+    converted + pay_from_holders(world, nodes, funding, (debt, due), kind)
 }
 
 fn pay_current_carriage_wage(
@@ -280,7 +254,7 @@ fn pay_current_carriage_wage(
     nodes: &NodeTable,
     conversion: Option<&mut Conversion>,
     debt: &Debt,
-    rows: &EmployerRows,
+    funding: Funding,
 ) -> Option<i64> {
     let (Some(row), Account::Group(group)) = (debt.row, debt.debtor) else {
         return None;
@@ -328,17 +302,19 @@ fn pay_current_carriage_wage(
         nodes,
         conversion,
         debt,
-        (row, group, rows),
+        (row, group, funding),
         &links,
     ))
 }
 
+/// The wage of a row on a carriage passes through its hands, so its account shows only what it is
+/// called for itself.
 fn pay_linked_wage(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: Option<&mut Conversion>,
     debt: &Debt,
-    (row, group, rows): (i32, i32, &EmployerRows),
+    (row, group, funding): (i32, i32, Funding),
     links: &[(i32, i32)],
 ) -> i64 {
     let first = world.journal.records().len();
@@ -353,64 +329,25 @@ fn pay_linked_wage(
         conversion,
         &grant,
         TransferKind::InternalFunding,
-        Some(rows),
+        funding,
     );
-    book_for(world, debt.debtor, row, funded, Purpose::Capital);
+    let kind = TransferKind::WeeklyWage;
+    let mut posted = transfer(world, worker, debt.creditor, funded, kind);
     let from = node_currency(nodes, world.get::<GroupTable>().node[group as usize]);
-    let extra = if from != debt.currency {
-        let rows = rows.of(world, group);
-        gather_carriage_wage_shortfall(world, nodes, (&grant, row), rows, funded)
-    } else {
-        0
-    };
-    let posted = transfer(
-        world,
-        worker,
-        debt.creditor,
-        funded + extra,
-        TransferKind::WeeklyWage,
-    );
-    // The worker hands on the company's wage: no cost of its own account.
-    book_for(world, debt.debtor, row, posted, Purpose::CapitalReturn);
+    if from != debt.currency {
+        let due = debt.outstanding - funded;
+        let extra = call_holders(world, nodes, funding, (debt, due), |world, payer, coins| {
+            if payer == row {
+                return coins;
+            }
+            let payer = Account::Merchant(payer);
+            transfer(world, payer, worker, coins, TransferKind::InternalFunding)
+        });
+        posted += transfer(world, worker, debt.creditor, extra, kind);
+    }
     let end = world.journal.records().len();
     world.journal.link_carriage(first..end, links);
     posted
-}
-
-fn gather_carriage_wage_shortfall(
-    world: &mut WorldState,
-    nodes: &NodeTable,
-    (grant, carrying): (&Debt, i32),
-    rows: &[i32],
-    funded: i64,
-) -> i64 {
-    let worker = grant.creditor;
-    let mut remainder = grant.outstanding - funded;
-    let initial_worker_cash = worker
-        .spendable(world)
-        .unwrap_or(0)
-        .saturating_sub(funded)
-        .max(0);
-    for &row in rows {
-        if remainder == 0 {
-            break;
-        }
-        if node_currency(nodes, world.get::<AgentTable>().home[row as usize]) != grant.currency {
-            continue;
-        }
-        let payer = Account::Merchant(row);
-        let contribution = if payer == worker {
-            remainder.min(initial_worker_cash)
-        } else {
-            let kind = TransferKind::InternalFunding;
-            let coins = transfer(world, payer, worker, remainder, kind);
-            book_for(world, grant.debtor, row, coins, Purpose::CapitalReturn);
-            book_for(world, grant.debtor, carrying, coins, Purpose::Capital);
-            coins
-        };
-        remainder -= contribution;
-    }
-    grant.outstanding - funded - remainder
 }
 
 /// Payroll without a conversion budget: wages in another currency stay owed.
@@ -454,26 +391,18 @@ pub(crate) fn run_payroll(
     }
     world.get_mut::<ContractTable>().intermediation.payroll_turn = Some(turn);
     let mut debts = std::mem::take(&mut world.get_mut::<ContractTable>().intermediation.debts);
-    let mut order: Vec<_> = debts
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| {
-            d.kind == DebtKind::Wage && d.outstanding > 0 && !owed_on_own_account(world, d)
-        })
-        .map(|(i, d)| (d.debtor, d.accrual_turn, d.row, i))
-        .collect();
-    order.sort();
     let mut paid = 0;
     let mut missed = BTreeMap::new();
     let rows = EmployerRows::build(world);
-    for (_, _, _, index) in order {
-        let debt = &mut debts[index];
+    for index in wage_order(world, &debts) {
+        let debt = &debts[index];
+        let funding = Funding::indexed(&rows, &debts);
         let reserve_only = dismissal_weeks.is_some()
-            && payable_without_reserve_limit(world, nodes, conversion.as_deref(), debt);
-        let payment = pay(world, nodes, conversion.as_deref_mut(), debt, &rows);
-        debt.outstanding -= payment;
+            && payable_without_reserve_limit(world, nodes, conversion.as_deref(), debt, funding);
+        let payment = pay(world, nodes, conversion.as_deref_mut(), debt, funding);
+        debts[index].outstanding -= payment;
         paid += payment;
-        observe_missed(world, debt, reserve_only, &mut missed);
+        observe_missed(world, &debts[index], reserve_only, &mut missed);
     }
     if weekly_wage > 0 {
         let count = world.get::<AgentTable>().count();
@@ -491,11 +420,13 @@ pub(crate) fn run_payroll(
                 row: Some(row as i32),
                 outstanding: weekly_wage,
             };
+            let funding = Funding::indexed(&rows, &debts);
+            let budget = conversion.as_deref();
             let reserve_only = dismissal_weeks.is_some()
-                && payable_without_reserve_limit(world, nodes, conversion.as_deref(), &debt);
+                && payable_without_reserve_limit(world, nodes, budget, &debt, funding);
             let budget = conversion.as_deref_mut();
-            let payment = pay_current_carriage_wage(world, nodes, budget, &debt, &rows)
-                .unwrap_or_else(|| pay(world, nodes, conversion.as_deref_mut(), &debt, &rows));
+            let payment = pay_current_carriage_wage(world, nodes, budget, &debt, funding)
+                .unwrap_or_else(|| pay(world, nodes, conversion.as_deref_mut(), &debt, funding));
             paid += payment;
             debt.outstanding -= payment;
             if debt.outstanding > 0 {
@@ -520,11 +451,57 @@ pub(crate) fn run_payroll(
     paid
 }
 
+/// The open wages by debtor, then the oldest first.
+fn wage_order(world: &WorldState, debts: &[Debt]) -> Vec<usize> {
+    let mut order: Vec<_> = debts
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| {
+            d.kind == DebtKind::Wage && d.outstanding > 0 && !owed_on_own_account(world, d)
+        })
+        .map(|(i, d)| (d.debtor, d.accrual_turn, d.row, i))
+        .collect();
+    order.sort();
+    order.into_iter().map(|(_, _, _, index)| index).collect()
+}
+
+/// All coins of a group and its rows in its currency, and of its rows in the other.
+fn rows_cash(
+    world: &WorldState,
+    nodes: &NodeTable,
+    group: i32,
+    (currency, other): (i32, i32),
+) -> (i64, i64) {
+    let probe = world.probe();
+    let groups = world.get::<GroupTable>();
+    let agents = world.get::<AgentTable>();
+    let mut source_cash = groups.cash[group as usize].max(0);
+    let mut local_cash = 0i64;
+    let mut matched = 0u64;
+    for row in 0..agents.count() {
+        if payroll_employer(world, row as i32) != Some(group) {
+            continue;
+        }
+        matched += 1;
+        let current = node_currency(nodes, agents.home[row]);
+        if current == currency {
+            source_cash = source_cash.saturating_add(agents.cash[row].max(0));
+        } else if current == other {
+            local_cash = local_cash.saturating_add(agents.cash[row].max(0));
+        }
+    }
+    probe.count(Counter::PayableFullScans, 1);
+    probe.count(Counter::PayableRows, agents.count() as u64);
+    probe.count(Counter::PayableMatched, matched);
+    (source_cash, local_cash)
+}
+
 fn payable_without_reserve_limit(
     world: &WorldState,
     nodes: &NodeTable,
     conversion: Option<&Conversion>,
     debt: &Debt,
+    funding: Funding,
 ) -> bool {
     let probe = world.probe();
     probe.count(Counter::PayableCalls, 1);
@@ -547,25 +524,12 @@ fn payable_without_reserve_limit(
     let rate = world
         .get::<CurrencyState>()
         .rate(currency as usize, debt.currency as usize);
-    let agents = world.get::<AgentTable>();
-    let mut source_cash = groups.cash[group as usize].max(0);
-    let mut local_cash = 0i64;
-    let mut matched = 0u64;
-    for row in 0..agents.count() {
-        if payroll_employer(world, row as i32) != Some(group) {
-            continue;
-        }
-        matched += 1;
-        let current = node_currency(nodes, agents.home[row]);
-        if current == currency {
-            source_cash = source_cash.saturating_add(agents.cash[row].max(0));
-        } else if current == debt.currency {
-            local_cash = local_cash.saturating_add(agents.cash[row].max(0));
-        }
-    }
-    probe.count(Counter::PayableFullScans, 1);
-    probe.count(Counter::PayableRows, agents.count() as u64);
-    probe.count(Counter::PayableMatched, matched);
+    let (source_cash, local_cash) = if has_accounts(world, group) {
+        let of = |currency| callable(world, nodes, funding, (group, currency));
+        (of(currency), of(debt.currency))
+    } else {
+        rows_cash(world, nodes, group, pair)
+    };
     let due = debt.outstanding.saturating_sub(local_cash);
     let principal = source_to_cover(due, rate);
     due > 0
@@ -636,6 +600,7 @@ fn update_dismissals(
 
 #[cfg(test)]
 mod tests {
+    use super::super::partnership::rig::Firm;
     use super::super::Employment;
     use super::*;
     use crate::agents::groups::KIND_COMPANY;
@@ -746,7 +711,8 @@ mod tests {
             outstanding: 10,
         };
         let rows = EmployerRows::build(&world);
-        assert_eq!(pay(&mut world, &nodes, None, &debt, &rows), 10);
+        let funding = Funding::indexed(&rows, &[]);
+        assert_eq!(pay(&mut world, &nodes, None, &debt, funding), 10);
         assert_eq!(world.get::<AgentTable>().cash, [0, 2]);
         let funding: Vec<_> = world
             .journal
@@ -954,5 +920,40 @@ mod tests {
             .collect();
         assert_eq!(fee, [(Account::Group(0), 1)]);
         assert_eq!(budget.available((domestic, abroad)), 90);
+    }
+
+    /// The wage of a row on a carriage passes through its hands: it gives the coins of the call,
+    /// and no coin of the company is booked to it.
+    #[test]
+    fn a_wage_on_a_carriage_is_a_plain_call() {
+        let firm = || {
+            Firm::trading()
+                .company_coins(20)
+                .partner(150, 300, 100, 50)
+                .partner(130, 100, 100, 30)
+                .wages(280)
+        };
+        let state = |firm: &Firm| {
+            let member = |row| {
+                (
+                    firm.cash(row),
+                    firm.account(row).clone(),
+                    firm.stake(row).clone(),
+                )
+            };
+            (member(0), member(1), firm.company_cash())
+        };
+        let (mut plain, mut linked) = (firm(), firm());
+        let debt = plain.table().intermediation.debts[0].clone();
+        let (row, company) = (linked.rows[0], linked.company);
+        let ctx = plain.ctx_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        assert_eq!(pay(&mut ctx.world, nodes, None, &debt, Funding::ROWS), 280);
+        let ctx = linked.ctx_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let worker = (row, company, Funding::ROWS);
+        let paid = pay_linked_wage(&mut ctx.world, nodes, None, &debt, worker, &[(1, 1)]);
+        assert_eq!(paid, 280);
+        assert_eq!(state(&linked), state(&plain));
     }
 }

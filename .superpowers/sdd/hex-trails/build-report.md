@@ -544,9 +544,46 @@ User decision (2026-12-23): the unsold goods of a facility that closes pass to i
 | 3. `Households(node)` or `heir_of` | no difference | `transfer` turns a household account into its account node itself (`Account::canonical`). `heir_of` is used in both now, as asked, so the rule stands once |
 | 4. Nothing paid | no effect | every part is 0 then and nothing moves. A closing without cash skips the call now |
 
-New test: `a_buy_back_by_the_owner_leaves_the_holders_their_part`. No failing test is possible for 1, 2, 3 and 4. `origin/claude/plan4a-impl` is merged (documents only, no conflict). fmt, clippy and the package filter clean; the full default suite once on the merged tree:
+New test: `a_buy_back_by_the_owner_leaves_the_holders_their_part`. No failing test is possible for 1, 2, 3 and 4. fmt, clippy and the package filter clean. The full suite of that commit (`Summary [ 873.081s] 2564 tests run: 2564 passed (6 slow), 116 skipped`) ran on a tree without seasons and does not count.
 
-`Summary [ 873.081s] 2564 tests run: 2564 passed (6 slow), 116 skipped`
+**Merge of `8b2c69d8` (seasons stage 1).** Both packages keep their behaviour.
+
+| Conflict | How it was resolved |
+| --- | --- |
+| `Docs/GDD/CHANGELOG.md` | both entries kept, 2026-12-23 joined under one heading |
+| `engine/fes-data/src/map.rs`, imports | both: the tile map and `CsvEnum` |
+| `engine/fes-sim/tests/world_module.rs`, imports | both |
+| no text conflict: the trail test maps (`tests/common/trails.rs`, `world/trails/tests.rs`) | seasons refuses a continent without climate and hemisphere, so every trail test failed. The test continents are temperate and north now; no check was loosened |
+| no text conflict: `a_buy_back_by_the_owner_leaves_the_holders_their_part` | seasons picks another facility with cash of 42, and 2 shares of 100 sold short came to 0 coins, so the fund had no reason to sell. The scene sells 10 short and the bank holds 39. Checked again: red with the old order (14 of 16 paid), green with the fix |
+
+| no text conflict: the small maps of `fes-data/tests` (`tiles`, `config_trail`, `map_routes`) | the same climate and hemisphere added |
+
+**A farm with a crop that is due to close** (user decision of 2026-12-24: the crop is not lost). Before the merge fix the closed row went on bringing its harvest in and offered it in its own name (test red: 1,977 units on sale at level 0). The merge commit `93861a5b` wrote the crop off; that rule and its loss cause are removed again. The value was the last of its saved list and no save of that tree was shipped.
+
+| Question | Answer |
+| --- | --- |
+| Where the mark lives | in the crop table (`Closing` in `StandingCrops`, section version 2; version 1 loads with none due). Only a facility with a crop can need it, the production job already holds that table, and a new owner's `hand_over` is there. It has three states: not due, after the harvest, at the year's end. The third keeps the ordinary wait of DEC-120 apart from the first question in the week the crop is in |
+| What "sows nothing" means | in the engine every weekly run of a farm is sowing: its output joins the growing crop. So a marked farm plans an output of 0, as one without demand does. It needs no input or aid, its open requests are withdrawn and it posts none. What grows waits for its season, so a closing takes up to about a year, and more if a harvest finds no room on the shelves |
+| Upkeep and wages | no special case: the upkeep of its level goes on; wages by output are 0 as nothing is made |
+| When it closes | in the week the last of the crop is in (`close_harvested`, in the weekly income tax step), through the ordinary `can_close` and `close_facility`. `can_close` now also says no to any crop. A facility that pays its own yearly tax (one without a group) pays for the part of the year first |
+| Not free that week | asked again at each year's end, still marked |
+| Also left out | a marked farm is not expanded, does not change its use, and does not count as capacity in the demand forecast |
+
+*Lead's calls, for the record:* a profit in between does not take the mark back. The mark falls when the farm is sold, auctioned or seized. My reading: a bankrupt farm that its own group refills keeps the mark, as the owner is the same.
+
+A worked-out mine and every facility without a crop are unchanged. During its last harvest the farm still fills its seed store first, as any farm; that seed goes to the owner with the other stores.
+
+Tests (with the rule switched off five fail): `a_farm_with_a_crop_closes_after_its_harvest` (sows and buys nothing, sells, stays marked after a profit, save and load while marked), `a_harvested_farm_is_settled_as_any_facility` (goods with their cost, coins, shares), `a_harvested_farm_that_pays_its_own_tax_settles_it_first`, `a_harvested_farm_that_is_not_free_waits_for_the_years_end`, `a_farm_due_to_close_that_is_sold_goes_on`, `a_farm_due_to_close_that_a_bank_seizes_is_due_no_more`, `a_save_from_before_closings_loads_with_none_due`. That a harvest's units and cost add up over its weeks is tested in `seasons::crops_tests`, unchanged. The older closing tests now pick a facility without a crop.
+
+For the client: a farm due to close is not shown anywhere yet; it needs a view field if the player should see it.
+
+The full default suite once on the merged tree with this change:
+
+`Summary [ 862.292s] 2728 tests run: 2726 passed (6 slow), 2 failed, 118 skipped`
+
+The two failures were scenes, not the engine: `private_banks_guarantee::reserve_is_never_below_guaranteed_face` and `private_banks_invest::customer_accounts_are_never_invested` need a bill large enough for a guarantee within 104 weeks. In the merged world of seed 42 the first one comes one week later. Measured in a temporary test (removed) over 208 weeks: seeds 1 to 5 and 42 all have guarantees, the first in weeks 26 to 104, on 24 to 55 weeks. Both tests use seed 3 now (first in week 26); no assertion and no span changed. The change to closings cannot be the cause, as closing after losses is off there.
+
+After that change, which touches these two test files only: fmt and clippy clean, all 142 `private_banks` tests pass. **The full suite was not run a second time** (order: once), so there is no single all-green run of the final tree.
 
 Closing after losses is off in the shipped data (`facility.close_loss_years` 999, DEC-120); a worked-out mine of the prehistory does close.
 

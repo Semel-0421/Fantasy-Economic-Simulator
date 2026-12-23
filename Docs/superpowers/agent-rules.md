@@ -110,6 +110,15 @@ Prepare local drafts only until the user explicitly approves each final item, in
 
 **GitHub Actions.** For branch pushes, `.github/scripts/asset-push.mjs` checks every outgoing commit against the previous tip or a new branch's common ancestor with the default branch. Only recognized asset paths and companion files qualify. After Git LFS, file integrity and web asset checks pass, the engine job skips its checks. The web workflow (static checks only, no Pages publication) still runs on `rust-port`. A failed asset check fails CI. Forced pushes, unknown paths or uncertain history keep full CI. Pull requests, manual runs and release tags retain their existing checks.
 
+**Material in a review PR (user rule, 2026-12-23), for every agent.** The automatic reviewer reads only the PR diff in full. `raw.githubusercontent.com` links, whole files on feature branches and CI logs are mostly closed to it. A PR that asks for a review therefore carries this in its body (or in the reference section of a review-only PR) when it is opened:
+
+1. **Code outside the diff:** the functions, structs and checks that the changed code calls or depends on (for example tax, storage fee, settlement or route helpers), as code blocks with file path and line numbers.
+2. **Sources for the checklist:** for each point the brief asks to check, the existing function, the list of its callers and the related test, quoted.
+3. **CI failures:** if CI is red for older or unrelated reasons, the job, the test names and the 1 to 3 key error lines.
+4. **No links in place of code:** raw URLs are extra only. Code needed for the verdict is in a code block or in the diff.
+
+Quote from the PR's head commit and only what the verdict needs (GitHub limits a body to 65,536 characters). Add the commands you ran and their results, since the reviewer cannot run them. The repository is public: no secrets, personal paths or save data.
+
 **Normal checks for other changes**
 
 **Commit-batch check (fast)** — staged paths only; no forbidden files (rule 10) in the staged set or the commit range; trailers present (rule 11); `git status --short` clean of surprises. Unstaged changes under `Packages/` and `ProjectSettings/` are Unity update files the user keeps local on purpose: list them, never block on them.

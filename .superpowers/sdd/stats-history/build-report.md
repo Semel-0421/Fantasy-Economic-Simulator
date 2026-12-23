@@ -42,8 +42,9 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
 - Built: `series/labour.rs` (`WageRate`, `wage_rate`), `office::is_wage` shared with the employment table.
 - Tests: `-E 'test(/labour/)'` -> `3 tests run: 3 passed`; with the office tests 7 passed.
 - Scratch comparison: 53 / 54 match.
-- Departure: the equality with the employment table is checked for the world and every nation; regions and continents
-  have no reader the office lets through (`can_receive_scope`), so they are not compared.
+- Departure: the equality with the employment table was checked for the world and every nation only. The reason first
+  given here was wrong for regions: a household reads its own region. Final review 1 added every region; a continent has
+  no reader the office lets through (`can_receive_scope`), so continents are not compared.
 
 ## Task 4: money aggregates per scope (`cd2f564`)
 
@@ -344,3 +345,70 @@ Where each new case was placed:
 ## Open questions for the lead
 
 None.
+
+## Final review 1
+
+Every finding was reproduced on the code of `b279f51` before a line of it was changed. The new tests were run there
+first: `127 tests run: 106 passed, 21 failed`. "Failed before" below means in that run. All eleven findings are taken
+as the lead called them; none is refused.
+
+| # | Taken | Change | Tests, and what they did before |
+|---|---|---|---|
+| 1 | yes | `shares.rs` reads `share_capital::outstanding` | `a_facility_founded_after_the_counts_were_fitted_has_the_starting_count`: failed (index 343 of 343) |
+| 2 | yes | `money_valid`: no negation, bound `MAX_SUM_Q16`, the four classes sum to the coins held | `money_classes`: failed (negate overflow, 5 cases loaded) |
+| 3 | yes | `IdleTotals::valid`: sums in `i128`, counts leave room for the annual sum and the permille, no count without a week, no output without a run | `idle_weeks`: failed (add overflow, 3 cases loaded) |
+| 4 | yes | see below | `published_figures` (11 cases loaded), `boundary_flows` (6), `public_wage_marks` (1), `bond_rates` (3), `price_moments` (4), `demand_moments` (4), `okun_moments` (5), `seller_units` (3): all failed |
+| 5 | yes | `year.complete()` | `an_incomplete_reference_year_sets_no_prices` (starts at turn 91): failed |
+| 6 | yes | velocity `None` below zero GDP; `real_rates` in `i128`, `None` when a rate does not fit | `velocity_and_k_are_absent_when_gdp_is_negative`, `a_real_rate_that_does_not_fit_is_absent`: failed |
+| 7 | yes, both | see below | two equality tests; they compare old and new figures, so they passed before |
+| 8 | yes | tests only | see below |
+| 9 | as called | documents only | - |
+| 10 | yes | the weight keeps Q32 coins; checked product and sum in `mean` | `money_under_one_coin_still_weighs`, `a_mean_past_the_range_is_absent`: failed |
+| 11 | yes | checked product; splits restated | `an_index_past_the_range_is_held_at_its_end` (overflow), `a_bonus_issue_alone_leaves_the_index` (4999), `a_consolidation_alone_leaves_the_index` (20001): failed |
+
+**Finding 4, the validators.** One bound for stored sums, `aggregate::MAX_SUM_Q16` (2^111; whole coins have it over
+again 16 bits lower), and one for the moments, `moments::valid_moments` (no logarithm of an `Fx` reaches 64). Rules added:
+- published figures: every amount within the bound, GDP by income equals GDP by production, real GDP and deflators above
+  zero, M2 not below M1, M0 only for a continent or the world, no rates on a region, no negative velocity, k or units;
+- boundary flows: no row before a week is counted, no negative row but the company tax (a refund), totals in bound;
+- public wage marks: every marked record is a public wage record of the journal;
+- bond rates: rate and spread start in the same quarter, have the same length, and the spread is not above the rate;
+- price, demand and Okun moments: in bound, zero when nothing was observed; unemployment within 0 to 1;
+- real balances within the bound (a case added after the failing run, so it was not seen to fail);
+- seller units: value not negative, units and value leave room for the annual sum.
+The tests are table-driven in `src/stats/save/refusal_tests.rs`. `shares_and_reference_prices` and the control
+`a_negative_company_tax_loads` passed before: those cases were already right.
+`a_save_with_an_overdrawn_account_loads` was changed: its hand-made debt now moves the coins held with it, as the
+partition rule requires.
+
+**An additional defect, found while testing finding 3.** Production logs its week before the week is counted. A hiring
+rollback in the first week of a quarter therefore reads idle rows with zero counted weeks, and the validator refused
+them: the restore returned an error and the turn would have failed. `read_section` now takes `mid_turn`, true for rollback
+points and false for saves, and only saves are held to "no count without a week".
+Test: `a_rollback_in_the_first_week_of_a_quarter_restores_the_idle_log`, failed before.
+
+**Finding 7, cost.** `second_year_indices` keeps two running sums per scope in one pass over the price cells.
+`bank_claims` is one pass over the tables with each share priced once (`fund::fund_values`, about 40 lines, and about
+15 in `regional.rs`). Tests: `the_indices_of_one_pass_are_those_of_each_scope` and `claims_are_the_figures_of_each_bank`
+(equal to `views::bank_figures` for every private bank, a short sale included). The time saved was not measured.
+
+**Finding 8, tests.** `check_release` now also covers quarter 2 of year 3, with all four units and every line of
+`Table::MoneyVelocity`. `why_a_facility_stood_idle` covers `Unprofitable`, `NoCash`, `NoDemand` on both job paths.
+The wage bill test includes every region. `a_nation_without_markets_has_figures_of_zero_and_no_ratio` adds an empty
+nation to the map and plays 105 weeks. Its first form failed on a wrong expectation of mine, not on the code: where such
+a scope holds coins, velocity is 0 (no output over some money) and not absent; it is absent when there is no money.
+
+**Finding 9, documents.** `SYS_BANKING.md` now says that velocity and k have no figure below zero GDP, and that state
+building and plot costs paid as a purchase stay outside construction, and why. `web/` is not touched: for the refit after
+M3, `MacroLineView::unit` has a fourth value, `"units"`. H6 and H8 keep the region scope.
+
+**Finding 11, splits.** The engine tells them apart: `ShareCapital.records` marks `BonusIssue` and `Consolidation`. The
+index values last quarter's shares, restated by the split factor, at this quarter's prices. A paid issue, a buy-back or a
+write-off in the same quarter does not count as a split. The tests use the real desk and allow 1 percent, since a price
+is a whole coin.
+
+**"53 of 54".** No comparison fails. The two numbers belong to two runs: `Default_Seed1_Living` has 53 comparisons and
+`Default_Seed2` has 54 (it also records turn 0). All 53 and all 54 match, again after this change.
+
+**Checks.** `cargo fmt --all --check` and clippy clean; package tests `484 tests run: 484 passed, 1806 skipped`; both
+scratch comparisons match.

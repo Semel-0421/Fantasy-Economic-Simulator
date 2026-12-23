@@ -1,6 +1,7 @@
 //! Money, velocity, the Cambridge ratio, real balances and real interest of a period.
 use super::real::Real;
 use crate::agents::FinanceState;
+use crate::stats::aggregate::MAX_SUM_Q16;
 use crate::stats::regional::RegionalTotals;
 use fes_core::Fx;
 
@@ -25,12 +26,28 @@ pub struct Money {
     pub m0_mean_q16: Option<i128>,
     pub m1_mean_q16: i128,
     pub m2_mean_q16: i128,
-    /// Nominal GDP of the period over mean M1.
+    /// Nominal GDP of the period over mean M1; none, like its inverse, when GDP is below zero.
     pub velocity: Option<Fx>,
     pub cambridge_k: Option<Fx>,
     /// M1 at the prices of the year-2 basket.
     pub real_balances_q16: Option<i128>,
     pub check: Option<QuantityCheck>,
+}
+
+impl Money {
+    pub(super) fn valid(&self, has_issuer: bool) -> bool {
+        let (m1, m2) = (self.m1_mean_q16, self.m2_mean_q16);
+        let mut ratios = [self.velocity, self.cambridge_k].into_iter().flatten();
+        (0..=MAX_SUM_Q16).contains(&m1)
+            && (m1..=2 * MAX_SUM_Q16).contains(&m2)
+            && self
+                .m0_mean_q16
+                .is_none_or(|m0| has_issuer && (0..=MAX_SUM_Q16).contains(&m0))
+            && ratios.all(|ratio| ratio >= Fx::ZERO)
+            && self
+                .real_balances_q16
+                .is_none_or(|real| (0..=MAX_SUM_Q16).contains(&real))
+    }
 }
 
 /// `value / base` where the base is above zero and the ratio fits.
@@ -56,7 +73,7 @@ pub fn money(
         m0_mean_q16: has_issuer.then(|| totals.issued_sum_q16 / i128::from(weeks.max(1))),
         m1_mean_q16: m1,
         m2_mean_q16: totals.m2_mean_q16(weeks),
-        velocity: ratio(gdp_nominal, m1),
+        velocity: (gdp_nominal >= 0).then(|| ratio(gdp_nominal, m1)).flatten(),
         cambridge_k: ratio(m1, gdp_nominal),
         real_balances_q16: cpi.and_then(real_balances),
         check: None,
@@ -119,19 +136,26 @@ pub fn published_inflation(finance: &FinanceState, continent: i32) -> Option<Fx>
     (finance.published_year >= 0).then_some(Fx::from_raw(*figure))
 }
 
-/// None without an inflation figure or when prices fell to nothing.
+/// None without an inflation figure, when prices fell to nothing or when a rate does not fit.
 pub fn real_rates(inflation: Option<Fx>, loan: Fx, bond: Option<Fx>) -> Option<RealRates> {
     let inflation = inflation?;
-    let growth = Fx::ONE + inflation;
-    if growth <= Fx::ZERO {
+    let one = i128::from(Fx::ONE_RAW);
+    let growth = one + i128::from(inflation.raw());
+    if growth <= 0 {
         return None;
     }
-    let real = |rate: Fx| (Fx::ONE + rate) / growth - Fx::ONE;
+    let real = |rate: Fx| {
+        let real = (one + i128::from(rate.raw())) * one / growth - one;
+        i64::try_from(real).ok().map(Fx::from_raw)
+    };
     Some(RealRates {
         inflation,
         loan_nominal: loan,
-        loan_real: real(loan),
+        loan_real: real(loan)?,
         bond_nominal: bond,
-        bond_real: bond.map(real),
+        bond_real: match bond {
+            Some(bond) => Some(real(bond)?),
+            None => None,
+        },
     })
 }

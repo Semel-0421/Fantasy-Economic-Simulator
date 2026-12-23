@@ -281,3 +281,17 @@ fn the_reference_year_revalues_to_itself() {
     assert!(quantity > 0);
     assert!((0..i128::from(quantity)).contains(&(nominal - real)));
 }
+
+/// A world that starts in the last quarter of year 2 never saw the year.
+#[test]
+fn an_incomplete_reference_year_sets_no_prices() {
+    let mut sim = fixture();
+    sim.context_mut().clock_mut().turn = 91;
+    for _ in 0..13 {
+        sim.step().unwrap();
+    }
+    let world = sim.world();
+    let year = world.production_evidence.yearly.back().unwrap();
+    assert_eq!((year.year, year.weeks), (2, 13));
+    assert!(!world.stats_series.reference.is_set());
+}

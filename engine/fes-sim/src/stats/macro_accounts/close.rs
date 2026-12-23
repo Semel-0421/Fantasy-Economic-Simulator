@@ -90,7 +90,7 @@ pub(super) fn figures(
     let scope_figures = |(&scope, totals)| {
         let ScopeRows { made, paid } = rows.remove(&scope).unwrap_or_default();
         let output = production(&made, &paid, nodes, scope);
-        let issuer = matches!(scope, Scope::World | Scope::Continent(_));
+        let issuer = scope.has_issuer();
         let cpi = prices.get(&scope).copied();
         let mut figures = MacroFigures {
             production: output,
@@ -127,13 +127,14 @@ struct Interest<'a> {
     held: &'a RegionalPeriod,
 }
 
-/// The mean by weight of the parts that have a figure.
-fn mean(parts: impl Iterator<Item = (Option<Fx>, i128)>) -> Option<Fx> {
+/// The mean by weight of the parts that have a figure; none when a sum does not fit.
+fn mean(parts: impl Iterator<Item = (Option<Fx>, Option<i128>)>) -> Option<Fx> {
     let (mut sum, mut weights) = (0_i128, 0_i128);
     for (figure, weight) in parts {
         if let Some(figure) = figure {
-            sum += i128::from(figure.raw()) * weight;
-            weights += weight;
+            let weight = weight?;
+            sum = sum.checked_add(i128::from(figure.raw()).checked_mul(weight)?)?;
+            weights = weights.checked_add(weight)?;
         }
     }
     let mean = sum.checked_div(weights)?;
@@ -141,15 +142,15 @@ fn mean(parts: impl Iterator<Item = (Option<Fx>, i128)>) -> Option<Fx> {
 }
 
 impl Interest<'_> {
-    /// Mean M1 of the scope in reference coins, the weight of its rates.
-    fn weight(&self, scope: Scope) -> i128 {
+    /// Mean M1 of the scope in Q32 reference coins, the weight of its rates.
+    fn weight(&self, scope: Scope) -> Option<i128> {
         let Some(totals) = self.held.by_scope.get(&scope) else {
-            return 0;
+            return Some(0);
         };
         let rates = &self.ctx.world.get::<CurrencyState>().exchange_rate;
         let rate = scope.continent(self.nodes).map(|c| rates[c as usize]);
         let rate = i128::from(rate.unwrap_or(Fx::ONE).raw());
-        (totals.m1_mean_q16(self.held.weeks) >> 16) * rate
+        totals.m1_mean_q16(self.held.weeks).checked_mul(rate)
     }
 
     fn continents(&self, figure: impl Fn(i32) -> Option<Fx>) -> Option<Fx> {
@@ -187,5 +188,43 @@ impl Interest<'_> {
             Scope::Region(_) => return None,
         };
         real_rates(inflation, loan, bond)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ten coins in one week of the quarter are a mean below one coin.
+    #[test]
+    fn money_under_one_coin_still_weighs() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for _ in 0..13 {
+            sim.step().unwrap();
+        }
+        let ctx = sim.context_mut();
+        let mut series = std::mem::take(&mut ctx.world.stats_series);
+        ctx.world.get_mut::<FinanceState>().published_year = 0;
+        series.rates = Default::default();
+        let mut held = ctx.world.regional_evidence.quarters.back().unwrap().clone();
+        for totals in held.by_scope.values_mut() {
+            (totals.outside_sum_q16, totals.demand_sum_q16) = (10 << 16, 0);
+        }
+        assert_eq!(held.by_scope[&Scope::World].m1_mean_q16(held.weeks), 50_412);
+        let interest = Interest {
+            ctx,
+            nodes: ctx.services.get::<NodeTable>(),
+            series: &series,
+            held: &held,
+        };
+        assert!(interest.weight(Scope::Continent(0)) > Some(0));
+        assert!(interest.rates(Scope::Continent(0)).is_some());
+        assert!(interest.rates(Scope::World).is_some());
+    }
+
+    #[test]
+    fn a_mean_past_the_range_is_absent() {
+        let part = (Some(Fx::from_raw(i64::MAX)), Some(i128::MAX / 2));
+        assert_eq!(mean([part, part].into_iter()), None);
     }
 }

@@ -230,6 +230,9 @@ fn validate_foreign_rates(journal: &Journal, currencies: usize) -> Result<(), Si
     Ok(())
 }
 
+/// A year's sums of the units and of the coins stay within `i64`.
+const MOST_SOLD: i64 = i64::MAX / crate::clock::WEEKS_PER_YEAR as i64;
+
 fn validate_history(
     history: &StatsHistory,
     nodes: usize,
@@ -249,7 +252,8 @@ fn validate_history(
                 !valid_scope(scope)
                     || !in_range(good, goods.div_ceil(QualityGrade::COUNT))
                     || (group != -1 && !in_range(group, groups))
-                    || sold.units <= 0
+                    || !(1..=MOST_SOLD).contains(&sold.units)
+                    || !(0..=MOST_SOLD).contains(&sold.value)
             })
         {
             return Err(invalid("invalid seller units"));

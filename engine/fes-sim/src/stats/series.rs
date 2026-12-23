@@ -41,7 +41,7 @@ pub struct StatsSeries {
 }
 
 impl StatsSeries {
-    pub(crate) fn valid_for(&self, world: &WorldState) -> bool {
+    pub(crate) fn valid_for(&self, world: &WorldState, mid_turn: bool) -> bool {
         let facilities = world
             .try_get::<crate::agents::FacilityTable>()
             .map_or(0, |table| table.count());
@@ -62,13 +62,14 @@ impl StatsSeries {
             })
             && self.rates.valid_for(world)
             && self.shares.valid_for(facilities, continents)
-            && idle::valid_for(&self.idle, nodes)
+            && idle::valid_for(&self.idle, nodes, mid_turn)
             && record::valid_flows(&self.boundary, nodes)
             && self.reference.valid_for(goods, continents)
             && self.figures.valid_for(nodes, continents)
-            && self.okun.iter().all(|(scope, row)| {
-                scope.exists(nodes, continents) && row.years > 0 && row.var_gap >= 0
-            })
+            && self
+                .okun
+                .iter()
+                .all(|(scope, row)| scope.exists(nodes, continents) && row.valid())
     }
 
     /// The week's prices and sales, read before the quarter's journal is folded away.
@@ -135,7 +136,7 @@ impl StatsSeries {
         }
         ctx.world.probe().stop("stats/series/demand", mark);
         let year = ctx.world.production_evidence.yearly.back();
-        if let Some(year) = year.filter(|year| year.year == REFERENCE_YEAR) {
+        if let Some(year) = year.filter(|year| year.year == REFERENCE_YEAR && year.complete()) {
             if !series.reference.is_set() {
                 let nodes = ctx.services.get::<NodeTable>();
                 series.reference = ReferencePrices::from_reference_year(year, nodes);

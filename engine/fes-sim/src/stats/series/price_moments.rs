@@ -1,5 +1,5 @@
 //! H1: the weekly mean and variance of every market cell's log price change.
-use super::moments::{ln, product, step};
+use super::moments::{ln, product, step, valid_moments};
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
 use crate::world::NodeTable;
@@ -79,7 +79,10 @@ impl PriceMoments {
         (count == 0 || count == cells)
             && self.var.len() == count
             && self.weeks.len() == count
-            && self.var.iter().all(|&var| var >= 0)
-            && self.weeks.iter().all(|&weeks| weeks <= MAX_WEEKS)
+            && valid_moments(&self.mean, &[], &self.var)
+            && (0..count).all(|cell| match self.weeks[cell] {
+                0 => (self.mean[cell], self.var[cell]) == (0, 0),
+                weeks => weeks <= MAX_WEEKS,
+            })
     }
 }

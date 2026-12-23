@@ -286,7 +286,8 @@ those who may read the scope's other tables. No rule of the game reads them.
 - `Table::Gdp`: GDP by production and by income, real GDP and the deflators, then the memo lines. Below the world the
   figures are in local coins, and the deflator also holds the scope's relative price level.
 - `Table::MoneyVelocity`: mean M0, M1 and M2, velocity, Cambridge k, real balances, the loan and state bond rates with their real
-  values, and the quantity check (the changes of M, V, Y and P in logarithms, and what they leave over).
+  values, and the quantity check (the changes of M, V, Y and P in logarithms, and what they leave over). Velocity and
+  k have no figure when nominal GDP is below zero, and the rates have none when a real rate does not fit.
 - The view `macro_release` shows the same lines as both tables.
 - Real figures begin at the close of year 2, whose mean prices are the reference.
 
@@ -317,7 +318,9 @@ By payment (the payer's account decides; a payment across a currency border coun
 
 `GDP by income` closes on `GDP by production` through one line, retained profit and distribution margin. That line is a
 remainder and can be negative. Trade, commission, storage and insurance have no output record, so GDP is too low by the
-trade margin and too high by the freight that merchants pay. GDP by expenditure is not built.
+trade margin and too high by the freight that merchants pay. State building and plot costs paid as a purchase are not
+construction output: the goods bought are already the output of their producers, and land is no output. GDP by
+expenditure is not built.
 
 ## Unity implementation notes
 P9 built the player's banking; P9b added NPC loans, money totals, records, statistics and financial events.

@@ -1,7 +1,7 @@
 //! The boundary lines by region and week, read from the tail of the journal.
 use super::lines::{boundary_line, BoundaryLine};
 use crate::economy::CurrencyState;
-use crate::stats::aggregate::{reference_value, region_place, value_in, Scope};
+use crate::stats::aggregate::{reference_value, region_place, value_in, Scope, MAX_SUM_Q16};
 use crate::stats::journal::Lane;
 use crate::stats::series::period::{PeriodRows, PeriodSeries};
 use crate::stats::{Account, Record, TransferKind};
@@ -30,9 +30,20 @@ pub type BoundaryFlows = PeriodSeries<BoundaryKey, BoundaryTotals>;
 
 pub(crate) fn valid_flows(flows: &BoundaryFlows, nodes: usize) -> bool {
     let rows_valid = |period: &PeriodRows<BoundaryKey, BoundaryTotals>| {
-        period.rows.keys().all(|&(place, line)| {
-            usize::try_from(place).is_ok_and(|place| place < nodes) && line < BoundaryLine::COUNT
-        })
+        let (mut local, mut reference) = (0_u128, 0_u128);
+        let most = MAX_SUM_Q16.unsigned_abs();
+        (period.weeks > 0 || period.rows.is_empty())
+            && period.rows.iter().all(|(&(place, line), row)| {
+                local = local.saturating_add(row.local.unsigned_abs());
+                reference = reference.saturating_add(row.reference_q16.unsigned_abs());
+                // A refund may be more than the tax of its period.
+                let signed = line == BoundaryLine::CompanyTax as u8;
+                usize::try_from(place).is_ok_and(|place| place < nodes)
+                    && line < BoundaryLine::COUNT
+                    && (signed || (row.local >= 0 && row.reference_q16 >= 0))
+                    && local <= most >> 16
+                    && reference <= most
+            })
     };
     let closed = flows.quarters.iter().chain(&flows.yearly);
     flows.valid() && closed.chain([&flows.current]).all(rows_valid)
@@ -91,13 +102,18 @@ impl PublicWageMarks {
         (first as usize <= index).then(|| PublicWageSource::ALL[usize::from(source)])
     }
 
-    pub(crate) fn valid_for(&self, records: usize) -> bool {
+    pub(crate) fn valid_for(&self, records: &[Record]) -> bool {
+        let public = |r: &Record| boundary_line(r) == Some(BoundaryLine::PublicWages);
         let mut last = 0;
         self.ranges.iter().all(|&(source, first, end)| {
             let ordered = last <= first && first < end;
             last = end;
-            ordered && usize::from(source) < PublicWageSource::ALL.len()
-        }) && last as usize <= records
+            ordered
+                && usize::from(source) < PublicWageSource::ALL.len()
+                && records
+                    .get(first as usize..end as usize)
+                    .is_some_and(|marked| marked.iter().all(public))
+        })
     }
 }
 

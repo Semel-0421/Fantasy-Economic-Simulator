@@ -20,6 +20,16 @@ pub struct Production {
 }
 
 impl Production {
+    pub(super) fn amounts(&self) -> [i128; 5] {
+        [
+            self.market_output,
+            self.own_account,
+            self.government,
+            self.construction,
+            self.intermediate,
+        ]
+    }
+
     pub fn market_value_added(&self) -> i128 {
         self.market_output - self.intermediate
     }
@@ -41,6 +51,17 @@ pub struct Income {
 }
 
 impl Income {
+    pub(super) fn amounts(&self) -> [i128; 6] {
+        [
+            self.wages,
+            self.public_wages,
+            self.construction_pay,
+            self.own_account,
+            self.dividends,
+            self.retained_and_margin,
+        ]
+    }
+
     fn recorded(&self) -> i128 {
         self.wages + self.public_wages + self.construction_pay + self.own_account + self.dividends
     }
@@ -74,6 +95,30 @@ pub struct Memo {
     /// Output without a price lowers GDP; an input without one raises it.
     pub unpriced_output_units: i64,
     pub unpriced_input_units: i64,
+}
+
+impl Memo {
+    pub(super) fn amounts(&self) -> [i128; 17] {
+        [
+            self.product_subsidy,
+            self.aid_subsidy,
+            self.subsidy_paid,
+            self.shipper_toll,
+            self.road_toll,
+            self.company_tax,
+            self.tax_households,
+            self.tax_merchants,
+            self.tax_other,
+            self.service_wages,
+            self.company_dividends,
+            self.passed_on_dividends,
+            self.transport_bought_in,
+            self.wages_from_excess,
+            self.wages_to_towns,
+            self.wages_from_bonds,
+            self.wages_for_roads,
+        ]
+    }
 }
 
 type Rows = BTreeMap<(i32, ProductionClass), ProductionAmount>;

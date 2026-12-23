@@ -31,6 +31,10 @@ pub(super) fn push_year<T>(yearly: &mut VecDeque<T>, annual: T) {
     }
 }
 
+/// No stored Q16 sum of the engine comes near it, and a few of them add up within `i128`. A sum
+/// of whole coins has it over again, as it is shifted to Q16 for display.
+pub(super) const MAX_SUM_Q16: i128 = i128::MAX >> 16;
+
 pub(super) fn valid_history<T>(
     quarters: &VecDeque<T>,
     yearly: &VecDeque<T>,

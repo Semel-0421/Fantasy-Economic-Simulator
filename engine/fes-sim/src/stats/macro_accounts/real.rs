@@ -1,7 +1,7 @@
 //! Real GDP by double deflation at the prices of year 2, the year of the CPI's market basket.
 use super::gdp::Production;
 use super::lines::{production_role, ProductionRole};
-use crate::stats::aggregate::Scope;
+use crate::stats::aggregate::{Scope, MAX_SUM_Q16};
 use crate::stats::production_accounts::{ProductionPeriod, ProductionTotals};
 use crate::world::NodeTable;
 use fes_core::Fx;
@@ -174,6 +174,14 @@ pub struct Real {
     /// holds the scope's relative prices too.
     pub goods_deflator: Fx,
     pub deflator: Fx,
+}
+
+impl Real {
+    pub(super) fn valid(&self) -> bool {
+        (1..=MAX_SUM_Q16).contains(&self.gdp)
+            && self.goods_deflator > Fx::ZERO
+            && self.deflator > Fx::ZERO
+    }
 }
 
 /// `value / base` where it is above zero and fits.

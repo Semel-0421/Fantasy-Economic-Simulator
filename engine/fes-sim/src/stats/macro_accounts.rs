@@ -8,7 +8,9 @@ pub mod real;
 pub mod record;
 pub(crate) mod release;
 
-use super::aggregate::{push_year, valid_history, Scope, QUARTER_HISTORY, YEAR_HISTORY};
+use super::aggregate::{
+    push_year, valid_history, Scope, MAX_SUM_Q16, QUARTER_HISTORY, YEAR_HISTORY,
+};
 use super::office::Period;
 use super::save::{read_ring, write_ring, Reader, Wire, Writer};
 use super::series::okun::close_year;
@@ -28,6 +30,30 @@ pub struct MacroFigures {
     pub real: Option<Real>,
     pub money: Money,
     pub rates: Option<RealRates>,
+}
+
+impl Scope {
+    /// Whether coins are issued for it: a currency area or the world.
+    fn has_issuer(self) -> bool {
+        matches!(self, Self::World | Self::Continent(_))
+    }
+}
+
+impl MacroFigures {
+    /// What `close::figures` can have written for the scope.
+    fn valid(&self, scope: Scope) -> bool {
+        let (made, earned, memo) = (&self.production, &self.income, &self.memo);
+        let sides = made.amounts().into_iter().chain(earned.amounts());
+        let mut amounts = sides.chain(memo.amounts());
+        let has_rates = !matches!(scope, Scope::Region(_));
+        amounts.all(|amount| (-MAX_SUM_Q16..=MAX_SUM_Q16).contains(&amount))
+            && made.gdp() == earned.gdp()
+            && memo.unpriced_output_units >= 0
+            && memo.unpriced_input_units >= 0
+            && self.real.is_none_or(|real| real.valid())
+            && self.money.valid(scope.has_issuer())
+            && (has_rates || self.rates.is_none())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -66,10 +92,10 @@ impl MacroStore {
     pub(crate) fn valid_for(&self, nodes: usize, continents: usize) -> bool {
         let valid = |p: &MacroPeriod, annual: bool| {
             let quarters = if annual { 0..=0 } else { 1..=4 };
-            let mut scopes = p.by_scope.keys();
+            let mut scopes = p.by_scope.iter();
             p.year > 0
                 && quarters.contains(&p.quarter)
-                && scopes.all(|scope| scope.exists(nodes, continents))
+                && scopes.all(|(&scope, row)| scope.exists(nodes, continents) && row.valid(scope))
         };
         valid_history(&self.quarters, &self.yearly, valid, |p| (p.year, p.quarter))
     }

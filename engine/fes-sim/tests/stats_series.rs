@@ -1,17 +1,20 @@
 //! The statistics series and the published macro figures (plan of 2026-12-22).
 use fes_core::testing::flat_free_data_dir as free_data_dir;
-use fes_core::WorldLevel;
+use fes_core::{Fx, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_save::{read_save, STATISTICS_SECTION_KEY};
 use fes_sim::agents::{AgentTable, FinanceState, GroupTable};
+use fes_sim::economy::MarketStore;
 use fes_sim::stats::aggregate::Scope;
+use fes_sim::stats::macro_accounts::money::QuantityCheck;
 use fes_sim::stats::macro_accounts::{published, MacroFigures};
 use fes_sim::stats::office::{office_table, Period, Table, TableView};
 use fes_sim::stats::visibility::{can_receive_scope, EconomicActor};
 use fes_sim::views::macro_release;
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn definitions() -> (GameDatabase, MapDef) {
@@ -237,33 +240,112 @@ fn money_lines(f: &MacroFigures) -> RawLines {
         .collect()
 }
 
-fn check_release(sim: &Simulation, scope: Scope, period: Period) {
+/// The other lines of the view with their units, in the raw form of the tables.
+fn rate_lines(f: &MacroFigures) -> Vec<(&'static str, &'static str, i128)> {
+    let raw = |figure: Option<Fx>| figure.map(|figure| i128::from(figure.raw()));
+    let (money, rates, check) = (&f.money, f.rates.as_ref(), f.money.check.as_ref());
+    let change = |of: fn(&QuantityCheck) -> Option<i64>| check.and_then(of).map(i128::from);
+    let lines = [
+        ("velocity", "ratio_q16", raw(money.velocity)),
+        ("cambridge_k", "ratio_q16", raw(money.cambridge_k)),
+        ("inflation", "permille", raw(rates.map(|r| r.inflation))),
+        (
+            "loan_nominal",
+            "permille",
+            raw(rates.map(|r| r.loan_nominal)),
+        ),
+        ("loan_real", "permille", raw(rates.map(|r| r.loan_real))),
+        (
+            "bond_nominal",
+            "permille",
+            raw(rates.and_then(|r| r.bond_nominal)),
+        ),
+        (
+            "bond_real",
+            "permille",
+            raw(rates.and_then(|r| r.bond_real)),
+        ),
+        ("dln_money", "ratio_q16", change(|c| Some(c.dln_m))),
+        ("dln_velocity", "ratio_q16", change(|c| Some(c.dln_v))),
+        ("dln_real_gdp", "ratio_q16", change(|c| Some(c.dln_y))),
+        (
+            "dln_deflator",
+            "ratio_q16",
+            change(|c| Some(c.dln_p_deflator)),
+        ),
+        (
+            "quantity_residual",
+            "ratio_q16",
+            change(|c| Some(c.residual_deflator)),
+        ),
+        ("dln_cpi", "ratio_q16", change(|c| c.dln_p_cpi)),
+        (
+            "quantity_residual_cpi",
+            "ratio_q16",
+            change(|c| c.residual_cpi),
+        ),
+    ];
+    let known = lines.into_iter();
+    known
+        .filter_map(|(key, unit, value)| Some((key, unit, value?)))
+        .collect()
+}
+
+type ShownLine = (&'static str, &'static str, i128);
+
+/// What the view shows of the stored figures: whole coins and permille, halves up.
+fn expected_view(f: &MacroFigures) -> Vec<ShownLine> {
+    let mut stored: Vec<ShownLine> = Vec::new();
+    let mut coins = coin_lines(f);
+    let memo = coins.split_off(16);
+    let as_coins = |lines: RawLines| lines.into_iter().map(|(key, v)| (key, "coins", v));
+    stored.extend(as_coins(coins));
+    if let Some(real) = f.real {
+        stored.push(("real_gdp", "coins", real.gdp));
+        let deflators = [
+            ("goods_deflator", real.goods_deflator),
+            ("gdp_deflator", real.deflator),
+        ];
+        stored.extend(deflators.map(|(key, v)| (key, "ratio_q16", i128::from(v.raw()))));
+    }
+    stored.extend(as_coins(memo));
+    let units = [
+        ("unpriced_output_units", f.memo.unpriced_output_units),
+        ("unpriced_input_units", f.memo.unpriced_input_units),
+    ];
+    stored.extend(units.map(|(key, v)| (key, "units", i128::from(v))));
+    stored.extend(as_coins(money_lines(f)));
+    stored.extend(rate_lines(f));
+    let shown = |(key, unit, v): ShownLine| match unit {
+        "coins" => (key, unit, (v + 32_768) >> 16),
+        "permille" => (key, unit, (v * 1000 + 32_768) >> 16),
+        _ => (key, unit, v),
+    };
+    stored.into_iter().map(shown).collect()
+}
+
+/// Checks the view and both tables; gives the units the view showed.
+fn check_release(sim: &Simulation, scope: Scope, period: Period) -> BTreeSet<&'static str> {
     let ctx = sim.context();
     let figures = published(ctx, scope, period).unwrap();
     let view = macro_release(ctx, scope, period).unwrap();
-    let shown = view.lines.iter().filter(|line| line.unit == "coins");
-    let shown: Vec<_> = shown
-        .map(|line| (line.key, line.value.parse::<i128>().unwrap()))
+    let lines = view.lines.iter();
+    let shown: Vec<ShownLine> = lines
+        .map(|line| (line.key, line.unit, line.value.parse().unwrap()))
         .collect();
-    let mut stored = coin_lines(figures);
-    stored.extend(figures.real.map(|real| ("real_gdp", real.gdp)));
-    stored.extend(money_lines(figures));
-    let rounded = stored.iter().map(|&(key, v)| (key, (v + 32768) >> 16));
-    assert_eq!(shown, rounded.collect::<Vec<_>>(), "{scope:?}");
+    assert_eq!(shown, expected_view(figures), "{scope:?}");
+    let units = shown.iter().map(|line| line.1).collect();
 
     let Some(actor) = reader(sim, scope) else {
         assert!(matches!(scope, Scope::Continent(_)), "{scope:?}");
-        return;
+        return units;
     };
-    let table = |table| office_table(ctx, actor, scope, period, table).unwrap();
-    let raw = |table: TableView| -> Vec<i128> {
-        table
-            .rows
-            .into_iter()
-            .map(|(_, values)| values[0])
-            .collect()
+    let raw = |table| -> Vec<i128> {
+        let table: TableView = office_table(ctx, actor, scope, period, table).unwrap();
+        let rows = table.rows.into_iter();
+        rows.map(|(_, values)| values[0]).collect()
     };
-    let (gdp, money) = (raw(table(Table::Gdp)), raw(table(Table::MoneyVelocity)));
+    let (gdp, money) = (raw(Table::Gdp), raw(Table::MoneyVelocity));
     let mut coins = coin_lines(figures);
     let memo = coins.split_off(16);
     let mut expected = coins;
@@ -273,24 +355,82 @@ fn check_release(sim: &Simulation, scope: Scope, period: Period) {
         expected.push(("gdp_deflator", i128::from(real.deflator.raw())));
     }
     expected.extend(memo);
-    let units = [
+    let unpriced = [
         figures.memo.unpriced_output_units,
         figures.memo.unpriced_input_units,
     ];
     let expected = expected.into_iter().map(|(_, value)| value);
-    let expected: Vec<_> = expected.chain(units.map(i128::from)).collect();
+    let expected: Vec<_> = expected.chain(unpriced.map(i128::from)).collect();
     assert_eq!(gdp, expected, "{scope:?}");
-    let stocks: Vec<_> = money_lines(figures).into_iter().map(|(_, v)| v).collect();
-    assert_eq!(money[..stocks.len()], stocks, "{scope:?}");
+    let stocks = money_lines(figures).into_iter().map(|(_, v)| v);
+    let rates = rate_lines(figures).into_iter().map(|(.., v)| v);
+    assert_eq!(money, stocks.chain(rates).collect::<Vec<_>>(), "{scope:?}");
+    units
 }
 
 #[test]
 fn the_view_and_the_table_show_what_was_published() {
-    let sim = stepped(1, 28);
+    let mut sim = stepped(1, 28);
     for scope in all_scopes(&sim) {
         for period in [FIRST, Period::Quarter(1, 2)] {
             check_release(&sim, scope, period);
         }
+    }
+    step(&mut sim, 104);
+    let period = Period::Quarter(3, 2);
+    for scope in all_scopes(&sim) {
+        check_release(&sim, scope, period);
+    }
+    // Every line there is has been shown.
+    let figures = published(sim.context(), Scope::World, period).unwrap();
+    assert_eq!(rate_lines(figures).len(), 14);
+    assert_eq!(money_lines(figures).len(), 4);
+    let units = check_release(&sim, Scope::World, period);
+    let all = ["coins", "permille", "ratio_q16", "units"];
+    assert_eq!(units, BTreeSet::from(all));
+}
+
+/// A nation of one empty region: no town, no market, no money and no output.
+#[test]
+fn a_nation_without_markets_has_figures_of_zero_and_no_ratio() {
+    let (mut db, mut map) = definitions();
+    db.config.statistics_publish_lag_weeks = 0;
+    let like = |level| map.nodes.iter().find(|node| node.level == level).unwrap();
+    let mut nation = like(WorldLevel::Nation).clone();
+    let mut region = like(WorldLevel::Region).clone();
+    nation.key = "waste".into();
+    region.key = "waste_r1".into();
+    region.parent_key = nation.key.clone();
+    for node in [&mut nation, &mut region] {
+        node.core_key.clear();
+        node.population = 0;
+    }
+    map.nodes.extend([nation, region]);
+    let build = SimulationBuilder::new(db, map, 1).with_default_modules();
+    let mut sim = build.and_then(SimulationBuilder::build).expect("build");
+    step(&mut sim, 105);
+    let nodes = sim.context().services.get::<NodeTable>();
+    let node = |key: &str| (0..nodes.count() as i32).find(|&n| nodes.key_of(n) == key);
+    let (nation, region) = (node("waste").unwrap(), node("waste_r1").unwrap());
+    let markets = &sim.world().get::<MarketStore>().market_cell_count;
+    assert_eq!([nation, region].map(|node| markets[node as usize]), [0; 2]);
+    for scope in [Scope::Nation(nation), Scope::Region(region)] {
+        let period = Period::Quarter(2, 4);
+        let figures = published(sim.context(), scope, period).unwrap();
+        assert_eq!((figures.production.gdp(), figures.income.gdp()), (0, 0));
+        assert_eq!((figures.real, figures.money.check), (None, None));
+        let money = &figures.money;
+        // Its wallet may hold coins, which then turn over zero times.
+        let still = (money.m1_mean_q16 > 0).then_some(Fx::ZERO);
+        assert_eq!((money.velocity, money.cambridge_k), (still, None));
+        assert_eq!((money.m0_mean_q16, money.real_balances_q16), (None, None));
+        assert!(macro_release(sim.context(), scope, period).is_some());
+    }
+    let government = nation - nodes.level_start(WorldLevel::Nation);
+    let actor = EconomicActor::Government(government);
+    let scope = Scope::Nation(nation);
+    for table in [Table::Gdp, Table::MoneyVelocity] {
+        assert!(office_table(sim.context(), actor, scope, Period::Year(2), table).is_some());
     }
 }
 

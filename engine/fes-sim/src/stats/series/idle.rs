@@ -77,16 +77,20 @@ impl IdleTotals {
         Some(shares)
     }
 
-    fn valid(&self, weeks: i64) -> bool {
-        let counts = [self.capacity_weeks, self.run_weeks]
+    /// A row holds many facilities; `weeks` tells whether a week has been logged at all.
+    fn valid(&self, weeks: u32) -> bool {
+        // Leaves room for the annual sum and the permille.
+        const MOST: i64 = i64::MAX / 1000 / WEEKS_PER_YEAR as i64;
+        let mut counts = [self.capacity_weeks, self.run_weeks]
             .into_iter()
             .chain(self.idle_weeks);
-        counts.clone().all(|count| count >= 0)
-            && self.capacity_weeks == self.run_weeks + self.idle()
+        let idle: i128 = self.idle_weeks.into_iter().map(i128::from).sum();
+        counts.all(|count| (0..=MOST).contains(&count))
+            && i128::from(self.capacity_weeks) == i128::from(self.run_weeks) + idle
+            && (weeks > 0 || self.capacity_weeks == 0)
             && self.capacity_units >= 0
             && self.made_units >= 0
-            // A row holds many facilities; a week gives each at most one capacity week.
-            && (weeks > 0 || counts.sum::<i64>() == 0)
+            && (self.run_weeks > 0 || self.made_units == 0)
     }
 }
 
@@ -131,15 +135,20 @@ impl IdleWeek {
 /// By (region, facility definition); a node without a region stands for itself.
 pub type IdleLog = PeriodSeries<(i32, i32), IdleTotals>;
 
-pub(crate) fn valid_for(log: &IdleLog, nodes: usize) -> bool {
-    let rows_valid = |period: &super::PeriodRows<(i32, i32), IdleTotals>| {
+/// `mid_turn`: production may have logged a week that is not counted yet.
+pub(crate) fn valid_for(log: &IdleLog, nodes: usize, mid_turn: bool) -> bool {
+    let rows_valid = |period: &super::PeriodRows<(i32, i32), IdleTotals>, open: bool| {
         period.rows.iter().all(|(&(place, definition), row)| {
             (0..nodes as i64).contains(&i64::from(place))
                 && definition >= 0
-                && row.valid(i64::from(period.weeks.min(WEEKS_PER_YEAR as u32)))
+                && row.valid(period.weeks + u32::from(open))
         })
     };
     log.valid()
-        && rows_valid(&log.current)
-        && log.quarters.iter().chain(&log.yearly).all(rows_valid)
+        && rows_valid(&log.current, mid_turn)
+        && log
+            .quarters
+            .iter()
+            .chain(&log.yearly)
+            .all(|period| rows_valid(period, false))
 }

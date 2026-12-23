@@ -396,6 +396,9 @@ mod money {
         let debt = |sim: &mut crate::Simulation, coins: i128| {
             let rows = &mut sim.context_mut().world.regional_evidence.current.by_scope;
             let row = rows.get_mut(&Scope::World).unwrap();
+            // The classes stay the coins held.
+            row.held_sum_q16 += coins - row.overdrawn_sum_q16;
+            row.held_close_q16 += coins - row.overdrawn_close_q16;
             row.overdrawn_sum_q16 = coins;
             row.overdrawn_close_q16 = coins;
         };
@@ -407,5 +410,42 @@ mod money {
         );
         debt(&mut sim, 1);
         assert!(load(&sim).is_err(), "a debt above zero is refused");
+    }
+
+    /// The claims taken in one pass are what the bank views show, a fund's short sale included.
+    #[test]
+    fn claims_are_the_figures_of_each_bank() {
+        use crate::agents::private_banks::fund::{fund_holder, FundTable};
+        let mut sim = fixture();
+        for _ in 0..30 {
+            sim.step().unwrap();
+        }
+        let ctx = sim.context_mut();
+        let bank = ctx.world.get::<FundTable>().bank[0];
+        let shares = ctx.world.get_mut::<crate::agents::securities::ShareTable>();
+        let facility = shares.facility[0];
+        shares.add(facility, fund_holder(bank), 40);
+        let shorts = ctx.world.get_mut::<crate::agents::ShortTable>();
+        shorts.add(fund_holder(bank), false, facility, bank, 7);
+        let ctx = sim.context();
+        let r = crate::agents::asset_prices::Refs {
+            db: &ctx.services.database,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<crate::world::NodeBanks>(),
+        };
+        let private = ctx.world.get::<PrivateBanks>();
+        let banks = private.postal.iter().chain(&private.trade);
+        let groups = ctx.world.get::<GroupTable>();
+        let expected: Vec<BankClaim> = banks
+            .filter(|&&bank| bank >= 0)
+            .map(|&bank| {
+                let figures = crate::views::bank_figures(&ctx.world, r, bank);
+                let seat = groups.node[bank as usize];
+                (seat, figures.term_deposits, figures.fund_value)
+            })
+            .collect();
+        assert!(expected.iter().any(|claim| claim.1 > 0));
+        assert!(expected.iter().any(|claim| claim.2 > 0));
+        assert_eq!(bank_claims(ctx), expected);
     }
 }

@@ -161,3 +161,31 @@ fn the_real_rate_falls_as_inflation_rises() {
     let [low, mid, high] = [10, 40, 90].map(|inflation| real(inflation).unwrap().loan_real);
     assert!(low > mid && mid > high);
 }
+
+#[test]
+fn velocity_and_k_are_absent_when_gdp_is_negative() {
+    let figures = money(&holding(10 << 16), 1, -(5 << 16), None, false);
+    assert_eq!((figures.velocity, figures.cambridge_k), (None, None));
+}
+
+#[test]
+fn a_real_rate_that_does_not_fit_is_absent() {
+    let wide = Fx::from_int(1 << 31);
+    let rates = real_rates(Some(Fx::ZERO), wide, None);
+    assert_eq!(rates.unwrap().loan_real, wide);
+    let widest = Fx::from_raw(i64::MAX);
+    assert_eq!(
+        real_rates(Some(Fx::ZERO), widest, None).unwrap().loan_real,
+        widest
+    );
+    // Prices at a tenth: the real rate is ten times the nominal one.
+    assert_eq!(real_rates(Some(permille(-900)), widest, None), None);
+    let bond = real_rates(Some(permille(-900)), Fx::ZERO, Some(widest));
+    assert!(bond.is_none_or(|rates| rates.bond_real.is_none()));
+    assert!(
+        real_rates(Some(widest), permille(50), None)
+            .unwrap()
+            .loan_real
+            < Fx::ZERO
+    );
+}

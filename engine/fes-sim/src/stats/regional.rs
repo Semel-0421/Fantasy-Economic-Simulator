@@ -1,7 +1,9 @@
 //! End-of-week coin stocks and quarter-end model employment. Money is in Q16
 //! local coins except for the world total, converted at each observation's rates.
-use super::aggregate::{Scope, QUARTER_HISTORY};
+use super::aggregate::{Scope, MAX_SUM_Q16, QUARTER_HISTORY};
 use super::Account;
+use crate::agents::private_banks::fund::{fund_values, FundTable};
+use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::{LaborState, PurseState};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::{CurrencyState, HouseholdState};
@@ -45,7 +47,8 @@ pub struct RegionalTotals {
 /// A private bank's seat, what its time depositors are owed and the value of its fund.
 pub(crate) type BankClaim = (i32, i64, i64);
 
-/// The claims of every private bank, as the bank figures of the views have them.
+/// The claims of every private bank, in one pass over the tables; `views::bank_figures` has the
+/// same for one bank.
 pub(crate) fn bank_claims(ctx: &crate::SimContext) -> Vec<BankClaim> {
     let world = &ctx.world;
     let (Some(private), Some(banks)) = (
@@ -59,16 +62,19 @@ pub(crate) fn bank_claims(ctx: &crate::SimContext) -> Vec<BankClaim> {
         nodes: ctx.services.get::<NodeTable>(),
         banks,
     };
+    let buckets = world.get::<TermBuckets>();
+    let mut term = BTreeMap::<i32, i64>::new();
+    for (b, &bank) in buckets.bank.iter().enumerate() {
+        *term.entry(bank).or_default() += buckets.idle[b] + buckets.lent[b];
+    }
+    let (values, funds) = (fund_values(world, r), world.get::<FundTable>());
     let groups = world.get::<crate::agents::GroupTable>();
     let both = private.postal.iter().chain(&private.trade);
     both.filter(|&&bank| bank >= 0)
         .map(|&bank| {
-            let figures = crate::views::bank_figures(world, r, bank);
-            (
-                groups.node[bank as usize],
-                figures.term_deposits,
-                figures.fund_value,
-            )
+            let owed = term.get(&bank).copied().unwrap_or(0);
+            let fund = funds.of_bank(bank).map_or(0, |fund| values[fund]);
+            (groups.node[bank as usize], owed, fund)
         })
         .collect()
 }
@@ -108,7 +114,8 @@ impl RegionalTotals {
         self.m1_mean_q16(weeks) + (self.term_sum_q16 + self.fund_sum_q16) / i128::from(weeks.max(1))
     }
 
-    /// The money classes hold a period's stocks: none below zero but the debts, none above.
+    /// The money classes hold a period's stocks, none below zero but the debts and none of those
+    /// above, and the classes of the coins are the coins held.
     fn money_valid(&self, max_sum: i128) -> bool {
         let stock =
             |sum: i128, close: i128| (0..=max_sum).contains(&sum) && (0..=sum).contains(&close);
@@ -117,7 +124,18 @@ impl RegionalTotals {
             && stock(self.bank_own_sum_q16, self.bank_own_close_q16)
             && stock(self.term_sum_q16, self.term_close_q16)
             && stock(self.fund_sum_q16, self.fund_close_q16)
-            && stock(-self.overdrawn_sum_q16, -self.overdrawn_close_q16)
+            && (-max_sum..=0).contains(&self.overdrawn_sum_q16)
+            && (self.overdrawn_sum_q16..=0).contains(&self.overdrawn_close_q16)
+            && self.held_sum_q16
+                == self.outside_sum_q16
+                    + self.demand_sum_q16
+                    + self.bank_own_sum_q16
+                    + self.overdrawn_sum_q16
+            && self.held_close_q16
+                == self.outside_close_q16
+                    + self.demand_close_q16
+                    + self.bank_own_close_q16
+                    + self.overdrawn_close_q16
     }
 
     /// One week's stocks of a seat, `scale` raw units a coin; `issued` is already scaled.
@@ -335,13 +353,11 @@ impl RegionalEvidence {
                             .contains(&n),
                         Scope::Region(n) => (n as usize) < purses.node_float.len(),
                     };
-                    let max_stock_sum =
-                        (i128::MAX / i128::from(WEEKS_PER_YEAR)) * i128::from(p.weeks);
                     in_range
-                        && r.money_valid(max_stock_sum)
-                        && (0..=max_stock_sum).contains(&r.held_sum_q16)
+                        && r.money_valid(MAX_SUM_Q16)
+                        && (0..=MAX_SUM_Q16).contains(&r.held_sum_q16)
                         && (0..=r.held_sum_q16).contains(&r.held_close_q16)
-                        && (0..=max_stock_sum).contains(&r.issued_sum_q16)
+                        && (0..=MAX_SUM_Q16).contains(&r.issued_sum_q16)
                         && (0..=r.issued_sum_q16).contains(&r.issued_close_q16)
                         && (matches!(scope, Scope::World | Scope::Continent(_))
                             || r.issued_sum_q16 == 0)

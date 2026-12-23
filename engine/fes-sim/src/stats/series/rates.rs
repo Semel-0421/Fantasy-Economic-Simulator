@@ -80,11 +80,18 @@ impl RateHistory {
             (id as usize) < count
         };
         self.rate.keys().eq(self.spread.keys())
-            && self.rate.iter().chain(&self.spread).all(|(&issuer, ring)| {
+            && self.rate.iter().all(|(&issuer, rate)| {
+                let spread = &self.spread[&issuer];
                 known(issuer)
-                    && ring.valid()
-                    && !ring.values.is_empty()
-                    && ring.values.iter().all(|&rate| rate >= 0)
+                    && rate.valid()
+                    && !rate.values.is_empty()
+                    && (rate.first_quarter, rate.values.len())
+                        == (spread.first_quarter, spread.values.len())
+                    && rate
+                        .values
+                        .iter()
+                        .zip(&spread.values)
+                        .all(|(rate, over)| (0..=*rate).contains(over))
             })
     }
 }

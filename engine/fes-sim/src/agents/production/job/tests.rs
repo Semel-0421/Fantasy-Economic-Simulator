@@ -320,6 +320,8 @@ struct AidCase {
     output_mul: i64,
     /// A required input of this good, one week of it in the store.
     input: Option<i32>,
+    /// The market cell of that input, or -1.
+    input_cell: i32,
     /// The owner's habit; the player's facility is customary whatever this says.
     habit: u8,
     /// Permille of the aid's cost the state pays (a live aid subsidy).
@@ -356,6 +358,7 @@ const AID_CASE: AidCase = AidCase {
     owner: -1,
     output_mul: Fx::ONE_RAW,
     input: None,
+    input_cell: -1,
     habit: HABIT_CALCULATING,
     aid_subsidy: 0,
     room: 0,
@@ -414,7 +417,7 @@ fn aid_lines(case: AidCase) -> Lines {
     }
     if let Some(input) = case.input {
         lines.start[1] += 1;
-        lines.cell.insert(0, -1);
+        lines.cell.insert(0, case.input_cell);
         lines.good.insert(0, input);
         lines.modifier.insert(0, -1);
         lines.quantity.insert(0, 1);
@@ -425,7 +428,8 @@ fn aid_lines(case: AidCase) -> Lines {
         lines.up_modifier.insert(0, -1);
         lines.haul.insert(0, 0);
         lines.up_haul.insert(0, 0);
-        lines.input_cells.insert(0, Vec::new());
+        let sold = (case.input_cell >= 0).then_some((input, case.input_cell as usize, 0));
+        lines.input_cells.insert(0, sold.into_iter().collect());
         lines.specialty.insert(0, 0);
         lines.aid_kind.insert(0, case.kind);
     }
@@ -1192,6 +1196,43 @@ mod idle_log {
             assert_eq!(log.outcome, [Outcome::MissingInput as u8; 3], "{unsold}");
             assert_eq!(log.made, [0; 3]);
             assert_eq!(log.capacity, [200; 3]);
+        }
+    }
+
+    /// Level 4 makes 4000 coins of output from four units of an input with a market; the store
+    /// holds one of them.
+    const BOUGHT_INPUT: AidCase = AidCase {
+        input: Some(5),
+        input_cell: 2,
+        level: 4,
+        cash: 1_000_000,
+        ..PLAIN
+    };
+
+    #[test]
+    fn why_a_facility_stood_idle() {
+        let cases = [
+            (Outcome::Ran, 100, 900, 1_000_000, 1000),
+            (Outcome::MissingInput, 0, 900, 1_000_000, 1000),
+            (Outcome::Unprofitable, 0, 1_001, 1_000_000, 1000),
+            // The input is short and too dear, or on offer and too dear.
+            (Outcome::NoCash, 0, 900, 1_000, 1000),
+            (Outcome::NoCash, 100, 900, 1_000, 1000),
+            (Outcome::NoDemand, 100, 900, 1_000_000, 0),
+        ];
+        for (outcome, aid_stock, price, cash, plan) in cases {
+            let case = AidCase {
+                aid_stock,
+                prices: [10, 20, price],
+                cash,
+                plan,
+                ..BOUGHT_INPUT
+            };
+            let log = on_both_paths(case, true);
+            let case = (aid_stock, price, cash, plan);
+            assert_eq!(log.outcome, [outcome as u8; 3], "{case:?}");
+            assert_eq!(log.capacity, [400; 3]);
+            assert_eq!(log.made[0] > 0, outcome == Outcome::Ran);
         }
     }
 }

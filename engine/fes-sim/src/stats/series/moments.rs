@@ -5,6 +5,20 @@ use fes_core::Fx;
 const Q32: u32 = 32;
 const FB: u32 = Fx::ONE_RAW.trailing_zeros();
 
+/// Q32: no logarithm of an `Fx` reaches 64, so no mean of them or of their changes does.
+const MAX_LN: i64 = 64 << Q32;
+/// Q32: the square of twice that.
+const MAX_SQUARE: i64 = (128 * 128) << Q32;
+
+/// Means, covariances and variances the steps below can have written, so that they never overflow.
+pub(crate) fn valid_moments(means: &[i64], covariances: &[i64], variances: &[i64]) -> bool {
+    means.iter().all(|m| (-MAX_LN..=MAX_LN).contains(m))
+        && covariances
+            .iter()
+            .all(|c| (-MAX_SQUARE..=MAX_SQUARE).contains(c))
+        && variances.iter().all(|v| (0..=MAX_SQUARE).contains(v))
+}
+
 fn round_shift(value: i128, bits: u32) -> i64 {
     let rounded = (value + (1 << (bits - 1))) >> bits;
     rounded.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64

@@ -1,5 +1,5 @@
 //! H9: the yearly moments of unemployment and the output gap by scope, Okun's coefficient.
-use super::moments::{ln, pair_step, step};
+use super::moments::{ln, pair_step, step, valid_moments};
 use crate::stats::aggregate::Scope;
 use crate::stats::macro_accounts::MacroPeriod;
 use crate::stats::regional::RegionalPeriod;
@@ -52,6 +52,13 @@ impl OkunMoments {
             ((self.mean_du, self.mean_gap), (self.cov, self.var_gap)) =
                 pair_step(means, (self.cov, self.var_gap), (du, gap), lambda);
         }
+    }
+
+    pub(crate) fn valid(&self) -> bool {
+        let means = [self.mean_du, self.mean_gap, self.trend_ln_y];
+        self.years > 0
+            && (0..=1 << 32).contains(&self.last_unemployment)
+            && valid_moments(&means, &[self.cov], &[self.var_gap])
     }
 
     /// The change of unemployment for one of the gap; none under three years.

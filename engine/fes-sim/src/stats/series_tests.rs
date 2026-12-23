@@ -104,7 +104,7 @@ mod labour {
     use crate::stats::office::{office_table, Period, Table};
     use crate::stats::regional::{RegionalEvidence, RegionalPeriod, RegionalTotals};
     use crate::stats::series::labour::{wage_rate, WageRate};
-    use crate::stats::visibility::EconomicActor;
+    use crate::stats::visibility::{can_receive_scope, EconomicActor};
     use crate::world::NodeTable;
     use fes_core::{Fx, WorldLevel};
 
@@ -130,6 +130,14 @@ mod labour {
                 Scope::Nation(first + nation),
             ));
         }
+        let regions = nodes.level_start(WorldLevel::Region);
+        for region in (regions..).take(nodes.level_count(WorldLevel::Region) as usize) {
+            let scope = Scope::Region(region);
+            let mut households = (0..nodes.count() as i32).map(EconomicActor::Household);
+            let actor = households.find(|&a| can_receive_scope(&ctx.world, nodes, a, scope));
+            readers.push((actor.expect("a household of the region"), scope));
+        }
+        assert!(readers.len() > 4);
         let mut paid = 0;
         for (actor, scope) in readers {
             for period in [Period::Quarter(1, 1), Period::Quarter(1, 2)] {

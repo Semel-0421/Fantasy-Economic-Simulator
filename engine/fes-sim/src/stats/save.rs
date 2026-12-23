@@ -17,6 +17,8 @@ use std::io;
 
 mod deferred;
 mod journal_archive;
+#[cfg(test)]
+mod refusal_tests;
 mod rollback;
 mod validation;
 pub use journal_archive::{JournalArchive, JournalPeriod};
@@ -190,7 +192,7 @@ pub(crate) fn load_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
 ) -> Result<(), SimError> {
-    read_section(world, section, Periods::Stored)
+    read_section(world, section, Periods::Stored, false)
 }
 
 /// Everything a statistics section holds, read and checked before the world takes any of it.
@@ -221,10 +223,12 @@ struct SectionTail {
     reconciliation: BTreeMap<i32, BTreeMap<usize, IntragroupReconciliation>>,
 }
 
+/// `mid_turn`: a rollback point is taken inside a turn, a save between turns.
 fn read_section(
     world: &mut WorldState,
     section: &RawSection<&[u8]>,
     periods: Periods,
+    mid_turn: bool,
 ) -> Result<(), SimError> {
     if section.version != STATS_VERSION {
         return Err(SimError::Invalid(format!(
@@ -234,7 +238,7 @@ fn read_section(
     }
     let mut r = Reader::new(section.bytes);
     let parts = read_parts(&mut r, world, periods)?;
-    parts.validate(world, r.remaining())?;
+    parts.validate(world, r.remaining(), mid_turn)?;
     parts.install(world);
     Ok(())
 }
@@ -312,7 +316,12 @@ fn read_tail(
 }
 
 impl SectionParts {
-    fn validate(&self, world: &WorldState, remaining: usize) -> Result<(), SimError> {
+    fn validate(
+        &self,
+        world: &WorldState,
+        remaining: usize,
+        mid_turn: bool,
+    ) -> Result<(), SimError> {
         let groups = world.try_get::<GroupTable>().map_or(0, GroupTable::count);
         let tail = &self.tail;
         if !self
@@ -345,10 +354,10 @@ impl SectionParts {
             return Err(invalid("trailing bytes"));
         }
         validate(world, &self.history, &self.journal)?;
-        self.validate_evidence(world)
+        self.validate_evidence(world, mid_turn)
     }
 
-    fn validate_evidence(&self, world: &WorldState) -> Result<(), SimError> {
+    fn validate_evidence(&self, world: &WorldState, mid_turn: bool) -> Result<(), SimError> {
         if !self.prices.valid_for(world.try_get::<MarketStore>()) {
             return Err(invalid("invalid price observations"));
         }
@@ -363,8 +372,8 @@ impl SectionParts {
             return Err(invalid("invalid production observations"));
         }
         let series = &self.tail.series;
-        let records = self.journal.records().len();
-        if !series.valid_for(world) || !series.public_wages.valid_for(records) {
+        let records = self.journal.records();
+        if !series.valid_for(world, mid_turn) || !series.public_wages.valid_for(records) {
             return Err(invalid("invalid statistics series"));
         }
         Ok(())

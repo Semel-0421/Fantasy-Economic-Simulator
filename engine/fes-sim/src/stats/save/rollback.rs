@@ -88,11 +88,11 @@ impl StatsRollback {
     /// The earlier restore: reads the section copied whole at the capture.
     #[cfg(feature = "testing")]
     pub(crate) fn restore_whole(&self, world: &mut WorldState) -> Result<(), SimError> {
-        read_section(world, &borrowed(&self.live), Periods::Live)
+        read_section(world, &borrowed(&self.live), Periods::Live, true)
     }
 
     pub(crate) fn restore(&self, world: &mut WorldState) -> Result<(), SimError> {
-        read_section(world, &borrowed(&self.section(world)), Periods::Live)?;
+        read_section(world, &borrowed(&self.section(world)), Periods::Live, true)?;
         #[cfg(feature = "testing")]
         self.check_against_full_restore(world)?;
         Ok(())
@@ -102,7 +102,7 @@ impl StatsRollback {
     #[cfg(feature = "testing")]
     fn check_against_full_restore(&self, world: &mut WorldState) -> Result<(), SimError> {
         let kept = super::save_section(world);
-        super::load_section(world, &borrowed(&self.full))?;
+        read_section(world, &borrowed(&self.full), Periods::Stored, true)?;
         let reread = super::save_section(world);
         assert!(
             kept.version == reread.version && kept.bytes == reread.bytes,
@@ -153,6 +153,7 @@ fn rollback_leaves_the_series_as_they_are() {
             continent: 0,
             price: 7,
             shares: 3,
+            restated: None,
         }],
     );
     let issuer = std::collections::BTreeMap::from([(-1, (0, 5))]);

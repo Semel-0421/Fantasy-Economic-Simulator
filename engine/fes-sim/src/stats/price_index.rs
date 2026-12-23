@@ -77,17 +77,22 @@ pub(in crate::stats) fn second_year_indices(
     let Some((base, current, markets)) = second_year(ctx, period) else {
         return BTreeMap::new();
     };
-    let mut weights = BTreeMap::<Scope, Vec<_>>::new();
+    // None once a cell of the scope has no quote or no known demand.
+    let mut baskets = BTreeMap::<Scope, Option<Basket>>::new();
     for (i, (outlet, _)) in price_cells(markets).enumerate() {
+        let weight = demand(base, i);
         for scope in scopes(nodes, outlet as i32) {
-            weights.entry(scope).or_default().push((i, demand(base, i)));
+            let reference = scope == Scope::World;
+            let basket = baskets
+                .entry(scope)
+                .or_insert_with(|| Some(Basket::default()));
+            *basket = basket.and_then(|basket| basket.with((base, current), i, weight, reference));
         }
     }
-    let index = |(scope, weights): (Scope, Vec<_>)| {
-        let index = fixed_index(base, current, weights.into_iter(), scope == Scope::World);
-        Some((scope, index?))
+    let index = |(scope, basket): (Scope, Option<Basket>)| {
+        Some((scope, basket?.index(base.weeks, current.weeks)?))
     };
-    weights.into_iter().filter_map(index).collect()
+    baskets.into_iter().filter_map(index).collect()
 }
 
 pub(super) fn table(
@@ -138,40 +143,62 @@ pub(super) fn table(
     })
 }
 
+/// What a basket costs in the base period and in the current one, summed over their weeks.
+#[derive(Clone, Copy, Default)]
+struct Basket {
+    opening: i128,
+    closing: i128,
+}
+
+impl Basket {
+    /// The basket with `weight` units of a cell; none without their quotes in both periods.
+    fn with(
+        self,
+        (base, current): (&PricePeriod, &PricePeriod),
+        cell: usize,
+        weight: Option<i128>,
+        reference: bool,
+    ) -> Option<Self> {
+        let qty = weight.filter(|&qty| qty >= 0)?;
+        if qty == 0 {
+            return Some(self);
+        }
+        let cost = |period: &PricePeriod| {
+            let cell = period.cells.get(cell)?;
+            if cell.quoted_weeks != period.weeks {
+                return None;
+            }
+            let sum = if reference {
+                cell.reference_quote_sum_q16
+            } else {
+                i128::from(cell.quote_sum)
+            };
+            (sum > 0).then_some(sum)?.checked_mul(qty)
+        };
+        Some(Self {
+            opening: self.opening.checked_add(cost(base)?)?,
+            closing: self.closing.checked_add(cost(current)?)?,
+        })
+    }
+
+    fn index(self, base_weeks: u32, weeks: u32) -> Option<i128> {
+        self.closing
+            .checked_mul(i128::from(base_weeks))?
+            .checked_mul(10_000)?
+            .checked_div(self.opening.checked_mul(i128::from(weeks))?)
+    }
+}
+
 fn fixed_index(
     base: &PricePeriod,
     current: &PricePeriod,
-    weights: impl Iterator<Item = (usize, Option<i128>)>,
+    mut weights: impl Iterator<Item = (usize, Option<i128>)>,
     reference: bool,
 ) -> Option<i128> {
-    let cost = |period: &PricePeriod, i: usize, qty: i128| {
-        let cell = period.cells.get(i)?;
-        if cell.quoted_weeks != period.weeks {
-            return None;
-        }
-        let sum = if reference {
-            cell.reference_quote_sum_q16
-        } else {
-            i128::from(cell.quote_sum)
-        };
-        (sum > 0).then_some(sum)?.checked_mul(qty)
-    };
-    let (mut opening, mut closing) = (0_i128, 0_i128);
-    for (i, weight) in weights {
-        let qty = weight?;
-        if qty < 0 {
-            return None;
-        }
-        if qty == 0 {
-            continue;
-        }
-        opening = opening.checked_add(cost(base, i, qty)?)?;
-        closing = closing.checked_add(cost(current, i, qty)?)?;
-    }
-    closing
-        .checked_mul(i128::from(base.weeks))?
-        .checked_mul(10_000)?
-        .checked_div(opening.checked_mul(i128::from(current.weeks))?)
+    let basket = weights.try_fold(Basket::default(), |basket, (cell, weight)| {
+        basket.with((base, current), cell, weight, reference)
+    });
+    basket?.index(base.weeks, current.weeks)
 }
 
 #[cfg(test)]
@@ -204,5 +231,30 @@ mod tests {
             fixed_index(&base, &current, weights.into_iter(), false),
             None
         );
+    }
+
+    #[test]
+    fn the_indices_of_one_pass_are_those_of_each_scope() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for _ in 0..117 {
+            sim.step().unwrap();
+        }
+        let ctx = sim.context();
+        let nodes = ctx.services.get::<NodeTable>();
+        for period in [(2, 4), (2, 0), (3, 1)] {
+            let all = second_year_indices(ctx, nodes, period);
+            assert!(all.len() > 4 && all.contains_key(&Scope::World));
+            let held = &ctx
+                .world
+                .regional_evidence
+                .quarters
+                .back()
+                .unwrap()
+                .by_scope;
+            for &scope in held.keys() {
+                let alone = second_year_index(ctx, nodes, scope, period);
+                assert_eq!(all.get(&scope).copied(), alone, "{scope:?} {period:?}");
+            }
+        }
     }
 }

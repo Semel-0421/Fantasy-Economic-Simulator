@@ -234,6 +234,8 @@ pub(crate) fn sell_for_state(
         0
     };
     // The desk rounds each buyer's share down, under a coin a buyer: that is no lack of buyers.
+    // Known limit: a lack from offers without coins, smaller than the number of buyers who can
+    // pay, looks the same and is dropped.
     let gap = amount - raised;
     let lacking = if gap >= buyers.max(1) { gap } else { 0 };
     let unsold = sellable - amount + lacking;

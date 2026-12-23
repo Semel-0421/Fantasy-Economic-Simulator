@@ -598,6 +598,28 @@ fn remint_gains_that_are_not_the_extra_pieces_are_refused() {
     }
 }
 
+/// A negative gain is refused though another nation's makes up for it in the continent's sum.
+#[test]
+fn a_negative_remint_gain_offset_by_a_neighbour_is_refused() {
+    let mut sim = common::credibility::build_two_nations(&[]);
+    let continent = fiscal::continent_of(&sim, N);
+    let other = (N + 1..cred(&sim).nation_count())
+        .find(|&n| fiscal::continent_of(&sim, n) == continent)
+        .expect("a second nation on the continent");
+    cred_mut(&mut sim).fineness[N] = 900;
+    run_remint(&mut sim);
+    assert!(cred(&sim).remint_gain[N] > 0 && loads(&sim));
+    for (gain, passes) in [(0, true), (1, true), (-1, false)] {
+        let c = cred_mut(&mut sim);
+        c.remint_gain[N] -= gain;
+        c.remint_gain[other] += gain;
+        assert_eq!(loads(&sim), passes, "{gain} moved");
+        let c = cred_mut(&mut sim);
+        c.remint_gain[N] += gain;
+        c.remint_gain[other] -= gain;
+    }
+}
+
 /// At the ceiling a save loads, the path stands still and no remint passes it; over it the save is
 /// refused.
 #[test]

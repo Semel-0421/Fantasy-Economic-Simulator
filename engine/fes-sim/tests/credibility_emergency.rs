@@ -487,10 +487,19 @@ fn only_a_lack_of_buyers_counts_as_unsold() {
 fn a_small_lack_of_buyers_counts_and_the_desks_rounding_does_not() {
     // (each buyer's offer, those with coins, asked over a coin a buyer, raised, unsold)
     type Case = (i64, fn(i64) -> i64, i64, fn(i64) -> i64, fn(i64) -> i64);
-    let cases: [(&str, Case); 3] = [
+    let cases: [(&str, Case); 5] = [
         ("the offers end the sale", (1, |k| k, 2, |k| k, |_| 2)),
         ("rounding", (10, |k| k, 2, |k| k, |_| 0)),
         ("offers without coins", (10, |_| 2, 0, |_| 2, |k| k - 2)),
+        // The known limit: such a lack counts only from as many coins as there are buyers who pay.
+        (
+            "as many without coins",
+            (10, |k| k / 2, 0, |k| k / 2, |k| k - k / 2),
+        ),
+        (
+            "fewer without coins",
+            (10, |k| k / 2 + 1, 0, |k| k / 2 + 1, |_| 0),
+        ),
     ];
     for (what, (offer, rich, over, raised, unsold)) in cases {
         let mut x = Crisis::new(&[], &[]);

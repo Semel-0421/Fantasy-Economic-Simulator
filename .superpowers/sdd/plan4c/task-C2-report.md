@@ -213,7 +213,7 @@ Tests: `only_a_lack_of_buyers_counts_as_unsold` (7 cases, each saved and loaded)
 - **In an emergency, must the deficit also be deep for this rule?** The order says "exactly as `limit_is_zero` does", which needs a deep deficit there. It also lists the conditions that still hold, and for an emergency names only metal below the bill. The list was followed: **not** required. Requiring it is a change of one line in `in_trouble`.
 - **Any amount above 0 counts, as ordered** (since Review 3: the largest lack of one sale). The towns' weekly sale counts too, and its buyers' coins may already be spent on company bonds that week. One bad week can so set the figure for the year; the deficit conditions are what hold it back. How often this happens over long runs was not measured.
 - **A credit crunch is not counted**, because the state makes no sale in one.
-- **A save with a negative wallet loads.** Setting `BankState::reserve` of a nation to -5 and loading the save succeeded, at the start and after a week. The engine does not write one itself: no transfer takes more than the payer has. No check was added; the column is older than this package.
+- A save with a negative wallet loaded until the closing order; now refused (see "Closing").
 
 ### Checks of the round
 
@@ -252,7 +252,7 @@ Read at `279e0cc`, verdict REVISE; fixed on the merged tree. Tests first.
 
 **Can the engine save between the week's opening and the mint's bids (5)?** Between the opening (`open_week`) and the step, yes, and that was never wrong: production set the suspension again. Between production and the bids, never: both run inside one `step`, and a save needs the simulation between steps. The hiring checkpoint is a rollback inside one system and writes no save. So the fault could not be reached in play; the test makes that save by hand.
 
-**Can `BankState::reserve` be negative in a save that loads (9)? Yes**; see "Open for the user or the lead".
+**Can `BankState::reserve` be negative in a save that loads (9)? Yes**, at `4bbd792`; refused since "Closing".
 
 Tests:
 
@@ -275,5 +275,35 @@ Checks, on the tree merged with the base at `6e22375`: `1247 tests run: 1247 pas
 - `money_long.rs` and every 10- or 30-year run. So how often a nation debases unaided over 30 years, and whether seed 1 stays sound for 30 years, is not known.
 - The benches, and `coinage_report` on a pressed nation (Task 3, step 2-4).
 - Golden fixtures: not recorded. The new yearly steps change world hashes, so the recorded ones are expected to differ until M3.
-- The full default suite: waits for the lead's order. The package filter leaves out 1042 tests of `fes-sim`.
-- The fixes of Review 3 have not been reviewed.
+- The changes of the closing order have not been reviewed.
+
+## Closing
+
+Third review (Gemini) at `4bbd792`: PASS, two minor points.
+
+1. **Negative `remint_gain`.** `Credibility::valid` already refused every negative one, so -1 against +1 on a neighbour did not load. No code change. `a_negative_remint_gain_offset_by_a_neighbour_is_refused` pins it on two nations of one continent; it fails with that check taken out.
+2. **Offers without coins under the tolerance.** Kept, with a comment at the tolerance. Two boundary cases in `a_small_lack_of_buyers_counts_and_the_desks_rounding_does_not`: a lack as large as the number of buyers who can pay counts, a smaller one does not.
+3. **A negative national wallet is refused on load** (`BankState::validate_custody`). `a_negative_wallet_is_refused` failed before the check; 0 still loads. No step of the engine writes one:
+
+| Writer of `BankState::reserve` | Why it stays at 0 or more |
+|---|---|
+| `transfer` and the buffered transfers of the journal | They pay `min(want, max(cash, 0))`; a credit that overflows panics |
+| Production job (pre-emption, subsidies, aid grants, sales) and merchant jobs (trips, tolls, taxes, flows) | They hold the column for the job and change it only by buffered transfers |
+| Exchange settlement | Posts through the two above |
+| `reserve_order_cash`, the opening bid | They take coins directly, after checking that the account holds them |
+| `pay_from_proceeds` | Takes back only what the seller has just received, then credits the rest |
+| World start | Shares of a supply that config now keeps at 0 or more, less the postal bank's part, cut at 0, then seeded by `transfer` |
+| Prehistory | Runs the same weekly steps |
+| Scenarios | Move the wallet only by the paths above; a scenario save is refused on load anyway |
+
+4. **Full default suite.** The base had moved to `66f384a` (`CLAUDE.md` only) and was merged first.
+
+`cargo nextest run --workspace --all-features --no-fail-fast`, one run, 686 s:
+
+`2419 tests run: 2418 passed (5 slow), 1 failed, 116 skipped`
+
+The one failure: `fes-sim::integration owned_lots::rejects_corrupt_lots_and_loads_old_stock_without_inventing_owners`. **It is this package's**, not the base's. The test writes owner tag 7 into a lot as one that does not exist; since Task 2A, 7 is the crown purse. The reader is right and still refuses unknown tags, so the test now writes 8, the first unused one. The package filter leaves `owned_lots` out, so earlier rounds missed it. After the repair `owned_lots` was run alone: `8 tests run: 8 passed`. **The full suite was not run again**; only that byte in the test changed after it.
+
+The four C# parity tests in `fes-data --test config` (`effective_values_match_csharp`, `fields_match_csharp`, `hash_matches_csharp`, `missing_key_takes_default`) are outside the default profile, so they are not in the figures above. Run with `cargo test -p fes-data --all-features --test config` they fail here, and the same four fail on the base at `66f384a`.
+
+`cargo fmt --all --check` and `cargo clippy --workspace --all-features --all-targets -- -D warnings`: clean, after the repair.

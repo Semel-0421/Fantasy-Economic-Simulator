@@ -553,6 +553,20 @@ fn service_never_exceeds_the_pledge_when_a_bond_is_sold() {
     assert_conserved(&sim, "after the sales");
 }
 
+/// No payment takes more than the payer holds, so the engine never writes a wallet under 0.
+#[test]
+fn a_negative_wallet_is_refused() {
+    let mut sim = build_sample(&[]);
+    for (coins, passes) in [(0, true), (-1, false)] {
+        let bank = sim
+            .context_mut()
+            .world
+            .get_mut::<fes_sim::agents::BankState>();
+        bank.reserve[0] = coins;
+        assert_eq!(load(&sim).is_ok(), passes, "{coins}");
+    }
+}
+
 /// The weekly sale for the towns counts as a bill's does; two sales of a week that see the same
 /// room count once, by the larger lack.
 #[test]

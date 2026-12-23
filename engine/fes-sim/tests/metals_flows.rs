@@ -27,7 +27,7 @@ fn lost_cargo_is_counted_once() {
     let nodes = ctx.services.get::<NodeTable>();
     let routes = ctx.services.get::<RouteTable>();
     let route = (0..routes.count())
-        .find(|&r| trade_license_needed(nodes, routes.from[r], routes.to[r]).is_none())
+        .find(|&r| trade_license_needed(nodes, routes, routes.from[r], routes.to[r]).is_none())
         .unwrap();
     let trip = Travel {
         destination: routes.to[route],

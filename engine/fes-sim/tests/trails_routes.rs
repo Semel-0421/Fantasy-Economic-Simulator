@@ -187,6 +187,32 @@ fn restore_roads_rebuilds_the_same_trails() {
 }
 
 #[test]
+fn a_save_of_other_tiles_is_refused() {
+    let maps = || {
+        [
+            TrailMap::new(&[]),
+            TrailMap::new(&[]).steps(5),
+            TrailMap::new(&[]).without_tiles(),
+        ]
+        .map(TrailMap::build)
+    };
+    let saved = maps().map(|sim| sim.save());
+    for (i, sim) in maps().iter().enumerate() {
+        let services = &sim.context().services;
+        for (k, save) in saved.iter().enumerate() {
+            let (db, map) = (&services.database, &services.map);
+            match Simulation::load((**db).clone(), (**map).clone(), save) {
+                Ok(_) => assert_eq!(i, k),
+                Err(error) => {
+                    assert_ne!(i, k, "{error}");
+                    assert!(error.to_string().contains("data hash"), "{error}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn road_state_covers_trail_routes_with_defaults() {
     let sim = TrailMap::new(&[]).build();
     let roads = sim.world().get::<RoadState>();

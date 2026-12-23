@@ -104,6 +104,23 @@ impl Reader {
         Ok(value)
     }
 
+    /// `permille` of a value from `least` to `most`, checked before it is converted.
+    pub(super) fn permille_within(
+        &mut self,
+        key: &str,
+        fallback: Fx,
+        (least, most): (i64, i64),
+    ) -> Result<Fx, DataError> {
+        if let Some(s) = self.get(key) {
+            if !(least..=most).contains(&parse(key, s)?) {
+                return Err(bad(&format!(
+                    "config.csv: {key} must be {least} to {most}."
+                )));
+            }
+        }
+        self.permille(key, fallback)
+    }
+
     /// `Int(key, fallback ? 1 : 0) != 0`.
     pub(super) fn flag(&mut self, key: &str, fallback: bool) -> Result<bool, DataError> {
         Ok(self.int(key, i32::from(fallback))? != 0)

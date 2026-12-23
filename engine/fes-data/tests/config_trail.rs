@@ -1,7 +1,8 @@
 //! The fifth terrain and the `trail.*` keys (hex trails, spec 5.2 to 5.5).
+use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{Fx, RouteTerrain};
 use fes_data::map::{NODES_FILE, ROUTES_FILE};
-use fes_data::{CsvTable, DataError, InMemoryDataSource, MapDef, SimulationConfig};
+use fes_data::{CsvTable, DataError, FileDataSource, InMemoryDataSource, MapDef, SimulationConfig};
 
 const PASSABLE: [&str; 6] = ["plains", "pasture", "forest", "hills", "mountain", "coast"];
 
@@ -99,6 +100,37 @@ fn max_per_place_is_zero_to_twelve() {
 #[test]
 fn the_charge_floor_is_not_negative() {
     assert_range("trail.min_cost_per_unit", &["-1"], &["0"]);
+}
+
+#[test]
+fn terrain_values_out_of_range_are_refused() {
+    for name in ["road", "mountain", "river", "sea", "trail"] {
+        // The last one wraps to 1000 when it is made a fixed-point number unchecked.
+        let cost = ["-500", "0", "100001", "281474976711656"];
+        assert_range(
+            &format!("terrain.{name}.cost_permille"),
+            &cost,
+            &["1", "100000"],
+        );
+        assert_range(
+            &format!("terrain.{name}.danger_permille"),
+            &["-1", "10001"],
+            &["0", "10000"],
+        );
+        assert_range(
+            &format!("terrain.{name}.extra_turns"),
+            &["-1", "53", "2147483647"],
+            &["0", "52"],
+        );
+    }
+}
+
+#[test]
+fn shipped_configs_pass_the_ranges() {
+    for dir in [free_data_dir(), fullscale_data_dir()] {
+        let source = FileDataSource::new(dir);
+        assert!(fes_data::database::GameDatabase::load(&source).is_ok());
+    }
 }
 
 #[test]

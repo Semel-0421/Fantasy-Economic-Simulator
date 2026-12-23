@@ -26,7 +26,7 @@ fn trip(queued: &[PlayerCommand]) -> Trip {
     let routes = services.get::<RouteTable>();
     let nodes = services.get::<NodeTable>();
     let r = (0..routes.count())
-        .find(|&r| trade_license_needed(nodes, routes.from[r], routes.to[r]).is_none())
+        .find(|&r| trade_license_needed(nodes, routes, routes.from[r], routes.to[r]).is_none())
         .expect("a route within one nation");
     let (from, to, weeks) = (routes.from[r], routes.to[r], routes.travel_turns[r]);
     let world = &mut sim.context_mut().world;

@@ -13,7 +13,7 @@ use crate::agents::purses::PurseState;
 use crate::agents::ship::PlayerShip;
 use crate::agents::travel_costs::TravelCosts;
 use crate::commands::RejectCode as Code;
-use crate::commands::{Command, CommandResult};
+use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::scenario::ScenarioRules;
@@ -284,6 +284,12 @@ pub fn try_quote(
     ))
 }
 
+/// Why the trip may not have the insurance asked for.
+pub(crate) fn no_cover(ctx: &SimContext, q: &TripQuote, insurance: bool) -> Option<RejectReason> {
+    let trail = ctx.services.get::<RouteTable>().is_trail(q.route as usize);
+    (insurance && trail).then(|| RejectReason::new(Code::Other, &[], "No insurance on a trail."))
+}
+
 /// C# `PlayerTrip.Carrier` (DEC-034).
 fn carrier(ctx: &SimContext, route: usize) -> CargoCapacity {
     let config = &ctx.services.database.config;
@@ -316,25 +322,32 @@ pub fn cargo_fits(ctx: &SimContext, route: usize) -> bool {
     load.0 <= capacity.max_weight && load.1 <= capacity.max_size
 }
 
-/// C# `LicenseRules.TradeLicenseNeeded`: the kind and the nation node, when one is needed.
-pub fn trade_license_needed(nodes: &NodeTable, from: i32, to: i32) -> Option<(i32, i32)> {
+/// C# `LicenseRules.TradeLicenseNeeded`: the kind and the nation node, when one is needed; a trail
+/// passes no border post.
+pub fn trade_license_needed(
+    nodes: &NodeTable,
+    routes: &RouteTable,
+    from: i32,
+    to: i32,
+) -> Option<(i32, i32)> {
     let nation = nodes.ancestor_at(from, WorldLevel::Nation);
     let kind = if nodes.continent[from as usize] != nodes.continent[to as usize] {
         TRADE_LICENSE_INTERCONTINENTAL
     } else {
         TRADE_LICENSE_INTERNATIONAL
     };
-    (nation >= 0 && nation != nodes.ancestor_at(to, WorldLevel::Nation)).then_some((kind, nation))
+    let asked = nation >= 0
+        && nation != nodes.ancestor_at(to, WorldLevel::Nation)
+        && !routes.joined_by_trail(from, to);
+    asked.then_some((kind, nation))
 }
 
-/// C# `PlayerTrip.CargoMayLeave` (DEC-116); a trail passes no border post.
+/// C# `PlayerTrip.CargoMayLeave` (DEC-116).
 pub fn cargo_may_leave(ctx: &SimContext, from: i32, to: i32) -> bool {
-    let Some((kind, nation)) = trade_license_needed(nodes(ctx), from, to) else {
+    let routes = ctx.services.get::<RouteTable>();
+    let Some((kind, nation)) = trade_license_needed(nodes(ctx), routes, from, to) else {
         return true;
     };
-    if ctx.services.get::<RouteTable>().joined_by_trail(from, to) {
-        return true;
-    }
     let load = cart_load(&ctx.world);
     load.0 <= 0 && load.1 <= 0
         || ctx
@@ -363,8 +376,8 @@ impl Command for Travel {
         let Some(q) = try_quote(ctx, self.destination, self.guards, self.insurance) else {
             return fail_code(Code::Other, &[], "No route to destination.");
         };
-        if self.insurance && ctx.services.get::<RouteTable>().is_trail(q.route as usize) {
-            return fail_code(Code::Other, &[], "No insurance on a trail.");
+        if let Some(refused) = no_cover(ctx, &q, self.insurance) {
+            return CommandResult::Rejected(refused);
         }
         if !cargo_fits(ctx, q.route as usize) {
             return fail_code(

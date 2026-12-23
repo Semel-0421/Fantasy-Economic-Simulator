@@ -2,7 +2,8 @@
 use super::*;
 use crate::world::build_nodes;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
-use fes_core::DetRandom;
+use fes_core::{DetRandom, Fx, RouteTerrain};
+use fes_data::database::GameDatabase;
 use fes_data::map::MapNodeDef;
 use fes_data::{FileDataSource, MapDef, TileTerrain};
 use std::collections::BTreeMap;
@@ -175,6 +176,28 @@ fn no_trail_longer_than_max_turns() {
 }
 
 #[test]
+fn the_terrain_values_of_trails_count_before_the_limits() {
+    let trail = RouteTerrain::Trail as usize;
+    let brief = |world: &World| {
+        let t = world.trail('1', '2')?;
+        Some((t.travel_turns, t.cost_per_unit))
+    };
+    let mut world = grid(&["1pp2"]);
+    world.config.terrain_extra_turns[trail] = 2;
+    // Three turns: the floor of 1.5 a turn is above the charge of 3.
+    assert_eq!(brief(&world), Some((3, 5)));
+    world.config.terrain_extra_turns[trail] = 3;
+    assert_eq!(brief(&world), None, "longer than trail.max_turns");
+    let mut world = grid(&["1pp2"]);
+    world.config.terrain_cost_multiplier[trail] = Fx::from_ratio(1, 2);
+    assert_eq!(brief(&world), Some((1, 2)), "half of 3, rounded up");
+    world.config.terrain_cost_multiplier[trail] = Fx::from_permille(1);
+    assert_eq!(brief(&world), Some((1, 2)), "the floor");
+    world.config.terrain_cost_multiplier[trail] = Fx::from_int(4);
+    assert_eq!(brief(&world), Some((1, 12)));
+}
+
+#[test]
 fn each_place_keeps_its_cheapest_and_both_ends_must_agree() {
     // Place 1 in the middle of six; every place of the ring also touches two others of it.
     let world = grid(&["p23", "415", "p67"]);
@@ -255,8 +278,19 @@ fn random_world(rng: &mut DetRandom) -> World {
     let villages = world.nodes.level_start(WorldLevel::Village);
     let count = world.nodes.level_count(WorldLevel::Village);
     if count > 1 && rng.next_int(3) == 0 {
-        world.direct = vec![(villages, villages + 1)];
+        world.direct = vec![if rng.next_int(2) == 0 {
+            (villages, villages + 1)
+        } else {
+            (villages + 1, villages)
+        }];
     }
+    world.config.trail_min_cost_per_unit_permille = rng.next_int(4000);
+    world.road = (rng.next_int(8) > 0).then(|| (rng.next_int(9), rng.next_int_range(1, 5)));
+    let trail = RouteTerrain::Trail as usize;
+    world.config.terrain_extra_turns[trail] = rng.next_int(3);
+    // Halves, so the test's own sums are exact.
+    world.config.terrain_cost_multiplier[trail] =
+        Fx::from_ratio(i64::from(rng.next_int_range(1, 6)), 2);
     world
 }
 
@@ -306,6 +340,19 @@ fn reaches(world: &World) -> BTreeMap<i32, (usize, Reaches)> {
     .collect()
 }
 
+/// The least charge of a trail: the share of the config of the road's charge per turn, rounded up.
+fn least_charge(world: &World, turns: i64) -> i64 {
+    let Some((cost, road_turns)) = world.road else {
+        return 0;
+    };
+    let share = i64::from(world.config.trail_min_cost_per_unit_permille);
+    let (whole, by) = (
+        share * i64::from(cost) * turns,
+        1000 * i64::from(road_turns),
+    );
+    (0..).find(|least| least * by >= whole).unwrap()
+}
+
 /// The whole rule of spec 5.3 and 5.4 written the slow way: `(a, b, turns, cost)`.
 fn expected(world: &World) -> Vec<(i32, i32, i32, i32)> {
     let c = &world.config;
@@ -324,13 +371,17 @@ fn expected(world: &World) -> Vec<(i32, i32, i32, i32)> {
             if a >= b
                 || nodes.continent[a as usize] != nodes.continent[b as usize]
                 || world.direct.contains(&(a, b))
+                || world.direct.contains(&(b, a))
             {
                 continue;
             }
             let (time, charge) = reach[&a].1[reach[&b].0].unwrap();
-            let turns = ((time + 1999) / 2000).max(1);
+            let trail = RouteTerrain::Trail as usize;
+            let turns = ((time + 1999) / 2000).max(1) + i64::from(c.terrain_extra_turns[trail]);
             if turns <= i64::from(c.trail_max_turns) {
-                let cost = ((charge + 1) / 2).max((1500 * turns + 999) / 1000);
+                let halves = c.terrain_cost_multiplier[trail].raw() * 2 / Fx::ONE_RAW;
+                let own = (charge * halves + 3) / 4;
+                let cost = own.max(least_charge(world, turns));
                 found.insert((a, b), (turns as i32, cost as i32));
             }
         }
@@ -455,8 +506,9 @@ fn the_land_of_a_place_is_connected() {
 
 /// Prints the size of the trails of a shipped map for the build report (`--no-capture`).
 fn shipped(name: &str, dir: std::path::PathBuf) {
-    let map = MapDef::load(&FileDataSource::new(dir)).unwrap();
-    let config = SimulationConfig::load(None).unwrap();
+    let source = FileDataSource::new(dir);
+    let map = MapDef::load(&source).unwrap();
+    let config = GameDatabase::load(&source).unwrap().config;
     let nodes = build_nodes(&map, &config).unwrap();
     let tiles = map.tiles.as_ref().unwrap();
     let id = |key: &str| nodes.try_find(key).unwrap().0;

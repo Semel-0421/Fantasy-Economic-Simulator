@@ -59,7 +59,7 @@ fn quote_matches_departure_postings() {
     let base = build_sample(&[]);
     let r = route_where(&base, |s, r| {
         let (a, b) = ends(s, r);
-        trade_license_needed(nodes(s), a, b).is_none()
+        trade_license_needed(nodes(s), s.context().services.get(), a, b).is_none()
     });
     let (a, b) = ends(&base, r);
     for (units, guards, insurance) in [(0, false, false), (1, true, false), (3, true, true)] {

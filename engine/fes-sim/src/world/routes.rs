@@ -64,23 +64,23 @@ impl RouteTable {
         self.from.push(ends.0);
         self.to.push(ends.1);
         self.terrain.push(row.terrain as u8);
-        self.travel_turns.push(row.turns.wrapping_add(extra));
-        self.cost_per_unit
-            .push(cost.mul_int(i64::from(row.cost)) as i32);
-        self.base_fee.push(cost.mul_int(i64::from(row.fee)) as i32);
+        self.travel_turns.push(row.turns.saturating_add(extra));
+        let charge = |value: i32| cost.mul_int(i64::from(value)).min(i64::from(i32::MAX)) as i32;
+        self.cost_per_unit.push(charge(row.cost));
+        self.base_fee.push(charge(row.fee));
     }
 
-    /// Both ways of each trail, after the routes of the map data.
-    fn push_trails(&mut self, trails: &[Trail], config: &SimulationConfig) {
+    /// Both ways of each trail, after the routes of the map data. Their values hold the terrain.
+    fn push_trails(&mut self, trails: &[Trail]) {
         for t in trails {
-            let row = Row {
-                turns: t.travel_turns,
-                cost: t.cost_per_unit,
-                fee: 0,
-                terrain: RouteTerrain::Trail,
-            };
-            self.push((t.a, t.b), &row, config);
-            self.push((t.b, t.a), &row, config);
+            for (from, to) in [(t.a, t.b), (t.b, t.a)] {
+                self.from.push(from);
+                self.to.push(to);
+                self.terrain.push(RouteTerrain::Trail as u8);
+                self.travel_turns.push(t.travel_turns);
+                self.cost_per_unit.push(t.cost_per_unit);
+                self.base_fee.push(0);
+            }
         }
     }
 }
@@ -144,7 +144,7 @@ pub fn build_routes(
         let direct = |a, b| joined.contains(&(a, b)) || joined.contains(&(b, a));
         compute_trails(tiles, nodes, config, &direct, table.cheapest_road())
     });
-    table.push_trails(&trails, config);
+    table.push_trails(&trails);
     let (start, counts, items) = build_csr(&table.from, nodes.count(), table.count());
     table.out_start = start;
     table.out_count = counts;

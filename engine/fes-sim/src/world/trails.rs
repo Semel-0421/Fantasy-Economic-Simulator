@@ -3,13 +3,15 @@
 #[cfg(test)]
 mod tests;
 use super::nodes::NodeTable;
-use fes_core::WorldLevel;
+use fes_core::{Fx, RouteTerrain, WorldLevel};
 use fes_data::{SimulationConfig, TileMap, TileTerrain};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
 
 /// Doubled time in permille of a week per turn.
 const TURN: i64 = 2000;
+
+const TRAIL: usize = RouteTerrain::Trail as usize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trail {
@@ -50,13 +52,18 @@ pub fn compute_trails(
         let Some(((time, charge), path)) = search.path_to(tile_of(b)) else {
             continue;
         };
-        let turns = div_up(time, TURN).max(1);
+        let turns = div_up(time, TURN).max(1) + i64::from(config.terrain_extra_turns[TRAIL]);
+        if turns > i64::from(config.trail_max_turns) {
+            continue;
+        }
         let floor = charge_floor(config, cheapest_road, turns);
         trails.push(Trail {
             a,
             b,
             travel_turns: turns as i32,
-            cost_per_unit: div_up(charge, 2).max(floor).min(i64::from(i32::MAX)) as i32,
+            cost_per_unit: own_charge(config, charge)
+                .max(floor)
+                .min(i64::from(i32::MAX)) as i32,
             tiles: path,
         });
     }
@@ -67,6 +74,13 @@ pub fn compute_trails(
 /// Rounded-up division; nothing here is negative.
 fn div_up(value: i64, by: i64) -> i64 {
     value / by + i64::from(value % by != 0)
+}
+
+/// A path's doubled charge by the terrain's multiplier, rounded up.
+fn own_charge(config: &SimulationConfig, doubled: i64) -> i64 {
+    let whole = i128::from(doubled) * i128::from(config.terrain_cost_multiplier[TRAIL].raw());
+    let by = 2 * i128::from(Fx::ONE_RAW);
+    i64::try_from((whole + by - 1) / by).unwrap_or(i64::MAX)
 }
 
 /// The least a trail of `turns` charges: a share of the cheapest road's charge per turn.

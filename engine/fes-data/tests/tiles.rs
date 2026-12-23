@@ -142,6 +142,44 @@ fn a_missing_or_bad_first_line_is_refused() {
 }
 
 #[test]
+fn a_wrap_needs_three_columns() {
+    for cols in 1..=3 {
+        let rows: Vec<String> = (0..cols * 2)
+            .map(|k| {
+                let node = ["c", "v"].get(k as usize).unwrap_or(&"");
+                format!("{},{},plains,,{node}", k % cols, k / cols)
+            })
+            .collect();
+        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+        let text = |wrap: i32| file(&format!("# cols={cols} rows=2 wrap={wrap}"), &rows);
+        assert!(load(Some(&text(0))).is_ok(), "{cols} columns");
+        if cols < 3 {
+            assert_refused(&text(1), &["wrap", "3 columns"]);
+        } else {
+            let tiles = load(Some(&text(1))).unwrap().tiles.unwrap();
+            let mut near: Vec<usize> = tiles.neighbours(0).collect();
+            near.sort_unstable();
+            assert_eq!(near, [1, 2, 3, 5]);
+        }
+    }
+}
+
+#[test]
+fn a_leading_bom_changes_nothing() {
+    let good = file(FIRST, &ROWS);
+    let marked = load(Some(&format!("\u{feff}{good}"))).expect("a file with a BOM");
+    assert_eq!(marked, load(Some(&good)).unwrap());
+}
+
+#[test]
+fn a_repeated_header_key_is_refused() {
+    for again in ["cols=3", "cols=4", "rows=2", "wrap=0"] {
+        let key = again.split_once('=').unwrap().0;
+        assert_refused(&file(&format!("{FIRST} {again}"), &ROWS), &[key, "twice"]);
+    }
+}
+
+#[test]
 fn missing_tiles_are_refused() {
     assert_refused(&file(FIRST, &ROWS[..5]), &["5", "6"]);
 }

@@ -101,6 +101,7 @@ impl TileMap {
     }
 
     pub(crate) fn parse(text: &str, nodes: &[MapNodeDef]) -> Result<TileMap, DataError> {
+        let text = text.trim_start_matches('\u{feff}');
         let (cols, rows, wrap) = parse_grid(text)?;
         let table = CsvTable::parse(MAP_TILES_FILE, text)?;
         let size = i64::from(cols) * i64::from(rows);
@@ -149,15 +150,21 @@ fn bad(message: String) -> DataError {
 /// `cols`, `rows` and `wrap` of the first line, `# cols=<n> rows=<n> wrap=<0|1> ...`.
 fn parse_grid(text: &str) -> Result<(i32, i32, bool), DataError> {
     let first = text.lines().next().unwrap_or("");
-    let value = |key: &str| {
-        first
-            .strip_prefix('#')?
-            .split_whitespace()
-            .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))?
-            .parse::<i32>()
-            .ok()
+    let values = |key: &'static str| {
+        let parts = first.strip_prefix('#').unwrap_or("").split_whitespace();
+        parts.filter_map(move |part| part.strip_prefix(key)?.strip_prefix('='))
     };
+    for key in ["cols", "rows", "wrap"] {
+        if values(key).count() > 1 {
+            return Err(bad(format!("the first line gives '{key}' twice.")));
+        }
+    }
+    let value = |key| values(key).next()?.parse::<i32>().ok();
     match (value("cols"), value("rows"), value("wrap")) {
+        // With fewer a tile would be its own neighbour, or touch another twice.
+        (Some(cols @ 1..=2), Some(1..), Some(1)) => {
+            Err(bad(format!("wrap=1 needs at least 3 columns, not {cols}.")))
+        }
         (Some(cols @ 1..), Some(rows @ 1..), Some(wrap @ 0..=1)) => Ok((cols, rows, wrap == 1)),
         _ => Err(bad(format!(
             "the first line must be '# cols=<n> rows=<n> wrap=<0|1>', not '{first}'."

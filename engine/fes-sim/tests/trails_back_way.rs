@@ -1,16 +1,17 @@
 //! A trail is a back way (hex trails, spec 5.5): no gate, no keeper, no cover, for the player and
 //! for whole worlds. The merchants' own sums are tested beside their code.
 use crate::common;
-use common::trails::{node, route, routes, TrailMap, EAST, EAST_CITY, WEST};
+use common::metals::assert_physical_balance;
+use common::trails::{node, route, routes, TrailMap, EAST, EAST_CITY, WEST, WEST_CITY};
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::{DetRandom, Fx};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::AgentTable;
-use fes_sim::commands::travel::{cargo_fits, cargo_may_leave, Travel};
+use fes_sim::commands::travel::{cargo_fits, cargo_may_leave, trade_license_needed, Travel};
 use fes_sim::economy::MarketStore;
 use fes_sim::views::{trip_quote, TripQuoteView};
-use fes_sim::world::{NodeSpecialties, NodeTolls, RouteHazards};
+use fes_sim::world::{NodeSpecialties, NodeTable, NodeTolls, RouteHazards};
 use fes_sim::{Command, CommandResult, RejectCode, Simulation};
 
 /// The villages joined by a road with the turns and the charge of the trail and its danger.
@@ -119,15 +120,27 @@ fn player_without_a_licence_may_not_leave_by_road_with_cargo() {
 }
 
 #[test]
+fn a_trade_licence_is_needed_by_road_and_not_by_trail() {
+    let asked = [by_road(), by_trail()].map(|sim| {
+        let nodes = sim.context().services.get::<NodeTable>();
+        let (west, east) = (node(&sim, WEST), node(&sim, EAST));
+        trade_license_needed(nodes, routes(&sim), west, east).is_some()
+    });
+    assert_eq!(asked, [true, false]);
+}
+
+#[test]
 fn insurance_on_a_trail_is_refused() {
     let mut sim = by_trail();
     load(&mut sim, 5);
-    assert_eq!(quote_east(&sim, false, true).insurance, 0);
     let before = sim.save();
     let insured = travel(&sim, EAST, true, true);
     let refused = send(&mut sim, &insured).reject().expect("a refusal");
     assert_eq!(refused.code, RejectCode::Other);
     assert_eq!(refused.text, "No insurance on a trail.");
+    let quoted = trip_quote(&sim, node(&sim, EAST), true, true);
+    assert_eq!(quoted, Err(refused.clone()));
+    assert!(trip_quote(&sim, node(&sim, WEST_CITY), true, true).is_ok());
     assert_eq!(sim.save(), before);
     let guarded = travel(&sim, EAST, true, false);
     assert_eq!(send(&mut sim, &guarded), CommandResult::Ok);
@@ -241,12 +254,13 @@ fn on_trails(sim: &Simulation) -> usize {
 }
 
 #[test]
-fn ten_weeks_with_trail_trade_keep_the_coins() {
+fn ten_weeks_with_trail_trade_keep_the_coins_and_the_metal_goods() {
     let mut sim = build_sample(&[]);
     let mut trips = 0;
     for week in 0..10 {
         sim.step().expect("step");
         assert_conserved(&sim, &format!("trail trade, week {week}"));
+        assert_physical_balance(&sim, &format!("trail trade, week {week}"));
         trips += on_trails(&sim);
     }
     assert!(trips > 0, "no group took a trail");

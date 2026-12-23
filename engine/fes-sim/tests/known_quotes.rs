@@ -33,7 +33,7 @@ fn road() -> Road {
             is_market(&sim, a)
                 && is_market(&sim, b)
                 && find_route(routes, b, a) >= 0
-                && trade_license_needed(nodes, a, b).is_none()
+                && trade_license_needed(nodes, routes, a, b).is_none()
         })
         .expect("a road between two markets of one nation");
     let world = &mut sim.context_mut().world;

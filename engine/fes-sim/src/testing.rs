@@ -164,3 +164,51 @@ pub fn carry_difference(a: &Simulation, b: &Simulation) -> Option<&'static str> 
     }
     None
 }
+
+/// A buyer of the tests' own: takes up to `units` of the lots of `seller` in `cell`, of every owner's
+/// open lots with none named, at the market's price
+/// and pays each owner by the ordinary settlement. Returns the units; the goods are used up.
+pub fn buy_open_lots(
+    world: &mut crate::WorldState,
+    cell: usize,
+    buyer: crate::stats::Account,
+    seller: Option<crate::stats::Account>,
+    units: i32,
+) -> i64 {
+    use crate::economy::MarketStore;
+    let markets = world.get::<MarketStore>();
+    let (good, price) = (markets.cell_good[cell], i64::from(markets.price[cell]));
+    let lots = markets.quote_open_where(cell, buyer, units, |owner| {
+        seller.is_none_or(|s| s == owner)
+    });
+    assert!(lots.is_empty() || world.get_mut::<MarketStore>().consume_owned(cell, &lots));
+    let turn = world.get::<crate::SimClock>().turn;
+    let mut taken = 0;
+    for lot in lots {
+        let qty = i64::from(lot.units);
+        let goods = crate::stats::GoodsRecord {
+            seller: lot.owner,
+            buyer,
+            good,
+            qty,
+            value: qty * price,
+            turn,
+        };
+        crate::economy::settlement::settle_market_purchase(world, cell, goods, lot);
+        taken += qty;
+    }
+    taken
+}
+
+/// Runs `system` outside a turn as the pipeline would, with the step's own upkeep.
+pub fn run_alone(
+    system: &mut dyn crate::System,
+    ctx: &mut crate::SimContext,
+) -> Result<(), crate::SimError> {
+    crate::pipeline::run_step(system, ctx)
+}
+
+/// Dispatches the waiting events outside a turn as the end of a phase would.
+pub fn dispatch_alone(ctx: &mut crate::SimContext) -> Result<(), crate::SimError> {
+    crate::pipeline::dispatch_phase(ctx)
+}

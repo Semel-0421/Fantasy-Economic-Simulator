@@ -848,9 +848,7 @@ fn sell_short(sim: &mut Simulation, f: usize, nation: usize, count: i32, deposit
         .add(seller, false, f as i32, bank, count);
     if deposit > had {
         world.get_mut::<PlayerState>().coins[continent as usize] += deposit - had;
-        world
-            .get_mut::<fes_sim::economy::CurrencyState>()
-            .coin_supply[continent as usize] += deposit - had;
+        common::credibility::add_supply(world, continent as usize, deposit - had);
         pay_in(world, purse, bank, deposit - had);
     } else {
         withdraw(world, purse, bank, had - deposit);
@@ -980,7 +978,7 @@ fn a_group_buys_back_only_real_shares() {
     let continent = sim.world().get::<AssetMarkets>().nation_continent[nation] as usize;
     let world = &mut sim.context_mut().world;
     world.get_mut::<GroupTable>().cash[group] += 1_000_000_000;
-    world.get_mut::<CurrencyState>().coin_supply[continent] += 1_000_000_000;
+    common::credibility::add_supply(world, continent, 1_000_000_000);
     let m = stock_of_nation(&sim, nation);
     hold_until_quarter_end(&mut sim, m, Fx::from_permille(500));
     let held = i64::from(sim.world().get::<ShareTable>().held(f as i32, holder));

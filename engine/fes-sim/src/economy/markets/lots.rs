@@ -17,7 +17,7 @@ pub(crate) fn lot_owner_currency(
     owner: Account,
 ) -> Option<i32> {
     let home = match owner {
-        Account::Noble(_) | Account::BankReserve(_) => {
+        Account::Noble(_) | Account::BankReserve(_) | Account::CrownPurse(_) => {
             return sovereign_seat(world, nodes, owner).map(|(_, continent)| continent)
         }
         Account::Player(currency) => {
@@ -217,6 +217,7 @@ pub(super) fn owner_key(owner: Account) -> Option<(u8, i32)> {
         Account::Player(id) => (4, id),
         Account::Noble(id) => (5, id),
         Account::BankReserve(id) => (6, id),
+        Account::CrownPurse(id) => (7, id),
         _ => return None,
     };
     (key.1 >= 0).then_some(key)
@@ -234,6 +235,7 @@ pub(super) fn decode_owner(tag: u8, id: i32) -> Result<Account, IoError> {
         4 => Ok(Account::Player(id)),
         5 => Ok(Account::Noble(id)),
         6 => Ok(Account::BankReserve(id)),
+        7 => Ok(Account::CrownPurse(id)),
         _ => Err(IoError::InvalidLength),
     }
 }

@@ -91,9 +91,7 @@ pub(super) fn cash_sale_as(
 ) -> (i64, i64) {
     let seller = sale.seller.canonical(world);
     let (paid, storage) = pay_market_sale(kind, world, cell, sale, buyer_funds, custody);
-    if let Account::BankReserve(nation) = seller {
-        crate::economy::sovereign_sales::nation_sale_paid(world, nation as usize, paid);
-    }
+    crate::economy::sovereign_sales::sovereign_sale_paid(world, seller, paid);
     let lot = PaidLot {
         cell,
         sequence,

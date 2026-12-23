@@ -1,16 +1,6 @@
 use super::*;
 use crate::stats::facility_basis::FacilityBasis;
 
-impl Wire for (i32, i64) {
-    const MIN_BYTES: usize = i32::MIN_BYTES + i64::MIN_BYTES;
-    fn write(&self, w: &mut Writer) -> io::Result<()> {
-        self.0.write(w)?;
-        self.1.write(w)
-    }
-    fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Ok((i32::read(r)?, i64::read(r)?))
-    }
-}
 wire_struct!(FacilityBasis {vintages:BTreeMap<usize,Vec<(i32,i64)>>});
 
 pub(super) fn valid_basis(basis: &FacilityBasis, world: &WorldState) -> bool {

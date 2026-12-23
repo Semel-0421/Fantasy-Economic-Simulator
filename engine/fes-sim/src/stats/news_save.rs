@@ -13,17 +13,6 @@ wire_struct!(Article {
 wire_struct!(Issue { turn: i32, articles: Vec<Article> });
 wire_struct!(Newspapers { issues: BTreeMap<(i32, Paper), Issue>, pending: Vec<NewsSignal> });
 
-impl Wire for (i32, Paper) {
-    const MIN_BYTES: usize = i32::MIN_BYTES + Paper::MIN_BYTES;
-    fn write(&self, w: &mut Writer) -> io::Result<()> {
-        self.0.write(w)?;
-        self.1.write(w)
-    }
-    fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Ok((i32::read(r)?, Paper::read(r)?))
-    }
-}
-
 pub(super) fn read_press(r: &mut Reader, world: &WorldState) -> Result<Newspapers, SimError> {
     let press = Newspapers::read(r)?;
     let continents = world

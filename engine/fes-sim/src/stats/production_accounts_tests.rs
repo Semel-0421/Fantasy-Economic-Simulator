@@ -5,6 +5,7 @@ use crate::economy::{HouseholdCash, HouseholdState, PricingSystem};
 use crate::seasons::crops::{SeasonNow, StandingCrops};
 use crate::world::WorldState;
 use crate::System;
+use fes_core::WorldLevel;
 
 /// Past its first week, so its harvest is begun and has units due.
 fn in_season(now: &SeasonNow) -> bool {
@@ -217,5 +218,5 @@ fn contract_freight_changes_transport_output_on_delivery_without_cash() {
         33 * unit
     );
     ctx.world.journal.clear();
-    assert_eq!(super::super::save_section(&ctx.world).version, 24);
+    assert_eq!(super::super::save_section(&ctx.world).version, 25);
 }

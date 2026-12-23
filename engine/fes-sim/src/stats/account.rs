@@ -59,6 +59,17 @@ pub enum Sector {
     S15,
 }
 
+/// The part of the money aggregates a coin balance belongs to (C14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoneyClass {
+    /// Coins outside the banks.
+    Outside,
+    /// Coins a bank keeps for a depositor who may take them at once.
+    Demand,
+    /// A bank's own coins, the state's reserve among them: no money.
+    BankOwn,
+}
+
 impl Account {
     pub(crate) fn company_tax_hold(world: &WorldState, group: i32, nation: i32) -> Self {
         let nations = i32::try_from(world.get::<PurseState>().nation_count).expect("nation count");
@@ -81,6 +92,38 @@ impl Account {
         }
         let (group, nation) = (id / nations, id % nations);
         ((group as usize) < world.try_get::<GroupTable>()?.count()).then_some((group, nation))
+    }
+
+    /// Where a positive balance of the account stands in the money aggregates.
+    pub(crate) fn money_class(self, groups: &GroupTable) -> MoneyClass {
+        match self {
+            Self::NationalCustody(_) | Self::BankVault(_) | Self::PostalTransit(_) => {
+                MoneyClass::Demand
+            }
+            Self::BankReserve(_)
+            | Self::DebtFund(_)
+            | Self::CrownPurse(_)
+            | Self::InternationalReserve(_)
+            | Self::BankGuarantee(_)
+            | Self::BankTerm(_)
+            | Self::BankFund(_) => MoneyClass::BankOwn,
+            Self::Group(id) if crate::agents::groups::is_bank(groups.kind[id as usize]) => {
+                MoneyClass::BankOwn
+            }
+            Self::Households(_)
+            | Self::Player(_)
+            | Self::Noble(_)
+            | Self::Merchant(_)
+            | Self::Facility(_)
+            | Self::Group(_)
+            | Self::Venture(_)
+            | Self::Float(_)
+            | Self::RequestEscrow(_)
+            | Self::ContractEscrow(_)
+            | Self::Genesis
+            | Self::CompanyTaxHold(_)
+            | Self::RelocationCash(_) => MoneyClass::Outside,
+        }
     }
 
     pub fn sector(&self, groups: &GroupTable) -> Sector {

@@ -261,11 +261,12 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     // `open_quarter` may form a company: the claim columns follow for a save in the open week.
     crate::agents::banks::sync_group_claims(&mut ctx.world);
     debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
+    crate::economy::emergency::open_week(&mut ctx.world);
     Ok(())
 }
 
 /// Runs one system. It may add a group: the claim columns follow before the next step sees them.
-fn run_step(system: &mut dyn System, ctx: &mut SimContext) -> Result<(), SimError> {
+pub(crate) fn run_step(system: &mut dyn System, ctx: &mut SimContext) -> Result<(), SimError> {
     system.execute(ctx)?;
     crate::agents::banks::sync_group_claims(&mut ctx.world);
     Ok(())
@@ -328,7 +329,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
     ctx.timed("finish:stats", crate::stats::finish_turn);
     if ctx.events.pending_len() > 0 {
-        ctx.timed("finish:dispatch", |ctx| ctx.dispatch_events())?;
+        ctx.timed("finish:dispatch", dispatch_phase)?;
     }
     ctx.timed("finish:news", crate::stats::news::finish_week);
     if contracts {

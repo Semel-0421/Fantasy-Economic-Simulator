@@ -120,8 +120,7 @@ fn run_with_lots(
         (vec![0; 5], vec![0; 2], vec![0; 2], vec![10_000, 0]);
     let (mut wholesaler_cash, mut left, mut haul) = (vec![1_000_000], vec![0], vec![0]);
     let mut markets = stocked_market([own_a, own_b, city_b, 0, city_a], lots);
-    let mut journal = Journal::default();
-    let mut store = InputStore::default();
+    let (mut journal, mut store) = (Journal::default(), InputStore::default());
     ProductionJob {
         p: job_params(),
         lines: &lines,
@@ -152,6 +151,7 @@ fn run_with_lots(
         facility_output_wage: &mut wage,
         facility_output_capacity: &mut [0; 2],
         facility_handed: &mut [0; 2],
+        idle: &mut fes_sim::stats::series::idle::IdleWeek::new(2),
         facility_input_cost: &mut input_cost,
         facility_lack: &mut Default::default(),
         facility_cash: &mut cash,

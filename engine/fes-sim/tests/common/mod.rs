@@ -14,10 +14,12 @@ pub mod bank_kit;
 pub mod banks;
 pub mod coinage;
 pub mod credibility;
+pub mod crisis;
 pub mod fiscal;
 pub mod future;
 pub mod metals;
 pub mod opening_ledger;
+pub mod pressed;
 pub mod price_gap;
 pub mod seasons;
 pub mod shared_world;
@@ -53,7 +55,6 @@ impl DataSource for Sample {
 pub fn sample_config(lines: &[&str]) -> Sample {
     let inner = FileDataSource::new(data_dir());
     let base = inner.read_text(CONFIG_FILE).expect("config.csv");
-    let mut kept: Vec<&str> = base.lines().collect();
     // Small-map unit tests keep the flat start (living-start spec 7.1) unless they ask for the
     // living start with their own `world.sized_start` or `world.prehistory_weeks` row.
     let mut all: Vec<&str> = ["world.sized_start,0", "world.prehistory_weeks,0"]
@@ -64,7 +65,18 @@ pub fn sample_config(lines: &[&str]) -> Sample {
         })
         .collect();
     all.extend_from_slice(lines);
-    let lines = &all[..];
+    with_rows(inner, &base, &all)
+}
+
+/// The shipped free data as the game starts it, with these `key,value` rows replaced.
+pub fn free_config(lines: &[&str]) -> Sample {
+    let inner = FileDataSource::new(fes_core::testing::free_data_dir());
+    let base = inner.read_text(CONFIG_FILE).expect("config.csv");
+    with_rows(inner, &base, lines)
+}
+
+fn with_rows(inner: FileDataSource, base: &str, lines: &[&str]) -> Sample {
+    let mut kept: Vec<&str> = base.lines().collect();
     for line in lines {
         let prefix = format!("{},", line.split(',').next().unwrap_or(""));
         kept.retain(|l| !l.starts_with(&prefix));

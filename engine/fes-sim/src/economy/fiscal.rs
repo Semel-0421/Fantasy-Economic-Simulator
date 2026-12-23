@@ -342,6 +342,7 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
     match kind {
         K::Tax
         | K::ShipperToll
+        | K::RoadToll
         | K::Fee
         | K::LobbyFee
         | K::MiningRight
@@ -492,17 +493,23 @@ pub(crate) fn grant_from_purse(ctx: &mut SimContext, nation: i32) -> i64 {
     let excess = raw_state_excess(&ctx.world, nodes, banks, &s.database.config, nation);
     let n = nation as usize;
     let f = ctx.world.get::<Fiscal>();
-    let coins = f.arrears[n]
-        .saturating_sub(excess)
-        .clamp(0, f.crown[n].max(0));
+    let short = f.arrears[n].saturating_sub(excess);
+    give_from_purse(&mut ctx.world, nation, short)
+}
+
+/// Moves `wanted` coins from the crown's purse to the wallet, as far as the purse reaches. Returns
+/// the coins.
+pub(crate) fn give_from_purse(world: &mut WorldState, nation: i32, wanted: i64) -> i64 {
+    let n = nation as usize;
+    let coins = wanted.clamp(0, world.get::<Fiscal>().crown[n].max(0));
     let given = transfer(
-        &mut ctx.world,
+        world,
         Account::CrownPurse(nation),
         Account::BankReserve(nation),
         coins,
         TransferKind::CrownGrant,
     );
-    ctx.world.get_mut::<Fiscal>().crown_granted[n] += given;
+    world.get_mut::<Fiscal>().crown_granted[n] += given;
     given
 }
 

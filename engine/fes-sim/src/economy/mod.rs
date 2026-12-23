@@ -6,6 +6,8 @@ pub mod credibility;
 pub mod credibility_math;
 pub mod currency;
 pub mod currency_system;
+pub mod debasement;
+pub mod emergency;
 pub mod fiscal;
 pub mod fiscal_math;
 pub mod fiscal_year;
@@ -144,6 +146,7 @@ impl Module for EconomyModule {
         b.add_system(Box::<PricingSystem>::default())?;
         b.add_system(Box::new(CurrencySystem))?;
         b.add_system(Box::new(CoinageSystem))?;
+        b.add_system(Box::new(emergency::EmergencySystem))?;
         b.add_system(Box::new(MiningRightsSystem))?;
         b.add_system(Box::new(MintBidSystem))?;
         b.add_system(Box::new(sovereign_sales::SovereignSalesSystem::markets()))?;

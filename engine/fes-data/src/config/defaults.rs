@@ -579,6 +579,19 @@ fn credibility(c: &mut SimulationConfig) {
     k.custody_full_yield_permille = 80;
     k.custody_flight_permille = 250;
     k.custody_spread_relief_permille = 500;
+    let e = &mut c.emergency;
+    e.chance_permille = 50;
+    e.years = 3;
+    e.cost_permille = 300;
+    e.bullion_sale_permille = 100;
+    let d = &mut c.debasement;
+    d.step_permille = 100;
+    d.min_fineness_permille = 400;
+    d.deficit_years = 2;
+    d.emergency_debt_permille = 500;
+    d.deep_deficit_permille = 500;
+    d.remint_first_permille = 500;
+    d.remint_share_permille = 200;
 }
 
 fn private_banks(c: &mut SimulationConfig) {

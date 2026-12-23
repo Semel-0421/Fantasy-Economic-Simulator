@@ -1,7 +1,9 @@
 //! End-of-week coin stocks and quarter-end model employment. Money is in Q16
 //! local coins except for the world total, converted at each observation's rates.
-use super::aggregate::{Scope, QUARTER_HISTORY};
+use super::aggregate::{Scope, MAX_SUM_Q16, QUARTER_HISTORY};
 use super::Account;
+use crate::agents::private_banks::fund::{fund_values, FundTable};
+use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::{LaborState, PurseState};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::{CurrencyState, HouseholdState};
@@ -21,9 +23,147 @@ pub struct RegionalTotals {
     pub population_sum: i128,
     /// Population times its purse's modeled employment rate, in Q16 person-quarters.
     pub employed_sum_q16: i128,
+    /// Money aggregates (C8, C14): weekly sums and closing values of balances by the seat of the
+    /// account, at face. Positive balances of accounts that are no bank's.
+    pub outside_sum_q16: i128,
+    pub outside_close_q16: i128,
+    /// Coins the banks keep for demand depositors.
+    pub demand_sum_q16: i128,
+    pub demand_close_q16: i128,
+    /// A bank's own coins.
+    pub bank_own_sum_q16: i128,
+    pub bank_own_close_q16: i128,
+    /// Negative balances, never above 0: debts, which are no money.
+    pub overdrawn_sum_q16: i128,
+    pub overdrawn_close_q16: i128,
+    /// What time depositors are owed, at the bank's seat.
+    pub term_sum_q16: i128,
+    pub term_close_q16: i128,
+    /// Fund units at value, at the bank's seat.
+    pub fund_sum_q16: i128,
+    pub fund_close_q16: i128,
+}
+
+/// A private bank's seat, what its time depositors are owed and the value of its fund.
+pub(crate) type BankClaim = (i32, i64, i64);
+
+/// The claims of every private bank, in one pass over the tables; `views::bank_figures` has the
+/// same for one bank.
+pub(crate) fn bank_claims(ctx: &crate::SimContext) -> Vec<BankClaim> {
+    let world = &ctx.world;
+    let (Some(private), Some(banks)) = (
+        world.try_get::<crate::agents::private_banks::PrivateBanks>(),
+        ctx.services.try_get::<crate::world::NodeBanks>(),
+    ) else {
+        return Vec::new();
+    };
+    let r = crate::agents::asset_prices::Refs {
+        db: &ctx.services.database,
+        nodes: ctx.services.get::<NodeTable>(),
+        banks,
+    };
+    let buckets = world.get::<TermBuckets>();
+    let mut term = BTreeMap::<i32, i64>::new();
+    for (b, &bank) in buckets.bank.iter().enumerate() {
+        *term.entry(bank).or_default() += buckets.idle[b] + buckets.lent[b];
+    }
+    let (values, funds) = (fund_values(world, r), world.get::<FundTable>());
+    let groups = world.get::<crate::agents::GroupTable>();
+    let both = private.postal.iter().chain(&private.trade);
+    both.filter(|&&bank| bank >= 0)
+        .map(|&bank| {
+            let owed = term.get(&bank).copied().unwrap_or(0);
+            let fund = funds.of_bank(bank).map_or(0, |fund| values[fund]);
+            (groups.node[bank as usize], owed, fund)
+        })
+        .collect()
+}
+
+/// The columns of a seat while a week is summed up the node tree.
+const HELD: usize = 0;
+const PEOPLE: usize = 1;
+const JOBS: usize = 2;
+const OUTSIDE: usize = 3;
+const DEMAND: usize = 4;
+const BANK_OWN: usize = 5;
+const OVERDRAWN: usize = 6;
+const TERM: usize = 7;
+const FUND: usize = 8;
+type Seat = [i128; 9];
+
+/// Adds a seat to another, its coins at `rate`. People and jobs are counts and keep theirs.
+fn add_seat(into: &mut Seat, from: Seat, rate: i128) {
+    for (column, (into, from)) in into.iter_mut().zip(from).enumerate() {
+        *into += from
+            * if matches!(column, PEOPLE | JOBS) {
+                1
+            } else {
+                rate
+            };
+    }
 }
 
 impl RegionalTotals {
+    /// Mean M1 of the period: coins outside the banks and demand deposits.
+    pub fn m1_mean_q16(&self, weeks: u32) -> i128 {
+        (self.outside_sum_q16 + self.demand_sum_q16) / i128::from(weeks.max(1))
+    }
+
+    /// Mean M2: M1 and what time depositors and fund holders are owed.
+    pub fn m2_mean_q16(&self, weeks: u32) -> i128 {
+        self.m1_mean_q16(weeks) + (self.term_sum_q16 + self.fund_sum_q16) / i128::from(weeks.max(1))
+    }
+
+    /// The money classes hold a period's stocks, none below zero but the debts and none of those
+    /// above, and the classes of the coins are the coins held: below zero in a week whose debts
+    /// are more than its coins.
+    fn money_valid(&self, max_sum: i128) -> bool {
+        let stock =
+            |sum: i128, close: i128| (0..=max_sum).contains(&sum) && (0..=sum).contains(&close);
+        stock(self.outside_sum_q16, self.outside_close_q16)
+            && stock(self.demand_sum_q16, self.demand_close_q16)
+            && stock(self.bank_own_sum_q16, self.bank_own_close_q16)
+            && stock(self.term_sum_q16, self.term_close_q16)
+            && stock(self.fund_sum_q16, self.fund_close_q16)
+            && (-max_sum..=0).contains(&self.overdrawn_sum_q16)
+            && (self.overdrawn_sum_q16..=0).contains(&self.overdrawn_close_q16)
+            && self.held_sum_q16
+                == self.outside_sum_q16
+                    + self.demand_sum_q16
+                    + self.bank_own_sum_q16
+                    + self.overdrawn_sum_q16
+            && self.held_close_q16
+                == self.outside_close_q16
+                    + self.demand_close_q16
+                    + self.bank_own_close_q16
+                    + self.overdrawn_close_q16
+    }
+
+    /// One week's stocks of a seat, `scale` raw units a coin; `issued` is already scaled.
+    fn week(seat: Seat, scale: i128, issued: i128) -> Self {
+        let at = |column: usize| seat[column] * scale;
+        Self {
+            held_sum_q16: at(HELD),
+            held_close_q16: at(HELD),
+            issued_sum_q16: issued,
+            issued_close_q16: issued,
+            population_sum: seat[PEOPLE],
+            employed_sum_q16: seat[JOBS],
+            outside_sum_q16: at(OUTSIDE),
+            outside_close_q16: at(OUTSIDE),
+            demand_sum_q16: at(DEMAND),
+            demand_close_q16: at(DEMAND),
+            bank_own_sum_q16: at(BANK_OWN),
+            bank_own_close_q16: at(BANK_OWN),
+            overdrawn_sum_q16: at(OVERDRAWN),
+            overdrawn_close_q16: at(OVERDRAWN),
+            term_sum_q16: at(TERM),
+            term_close_q16: at(TERM),
+            fund_sum_q16: at(FUND),
+            fund_close_q16: at(FUND),
+        }
+    }
+
     pub(crate) fn employment_bps(&self) -> Option<i128> {
         (self.population_sum > 0).then(|| {
             self.employed_sum_q16 * 10_000 / (self.population_sum * i128::from(Fx::ONE_RAW))
@@ -37,6 +177,18 @@ impl RegionalTotals {
         self.issued_close_q16 = later.issued_close_q16;
         self.population_sum += later.population_sum;
         self.employed_sum_q16 += later.employed_sum_q16;
+        self.outside_sum_q16 += later.outside_sum_q16;
+        self.demand_sum_q16 += later.demand_sum_q16;
+        self.bank_own_sum_q16 += later.bank_own_sum_q16;
+        self.overdrawn_sum_q16 += later.overdrawn_sum_q16;
+        self.term_sum_q16 += later.term_sum_q16;
+        self.fund_sum_q16 += later.fund_sum_q16;
+        self.outside_close_q16 = later.outside_close_q16;
+        self.demand_close_q16 = later.demand_close_q16;
+        self.bank_own_close_q16 = later.bank_own_close_q16;
+        self.overdrawn_close_q16 = later.overdrawn_close_q16;
+        self.term_close_q16 = later.term_close_q16;
+        self.fund_close_q16 = later.fund_close_q16;
     }
 }
 
@@ -58,18 +210,8 @@ impl RegionalPeriod {
             } as u32
     }
 
-    fn add_week(&mut self, scope: Scope, held: i128, issued: i128, people: i128, employed: i128) {
-        self.by_scope
-            .entry(scope)
-            .or_default()
-            .add_later(RegionalTotals {
-                held_sum_q16: held,
-                held_close_q16: held,
-                issued_sum_q16: issued,
-                issued_close_q16: issued,
-                population_sum: people,
-                employed_sum_q16: employed,
-            });
+    fn add_week(&mut self, scope: Scope, week: RegionalTotals) {
+        self.by_scope.entry(scope).or_default().add_later(week);
     }
 }
 
@@ -81,21 +223,44 @@ pub struct RegionalEvidence {
 }
 
 impl RegionalEvidence {
-    pub(crate) fn finish_week(&mut self, world: &WorldState, nodes: &NodeTable) {
+    /// `claims` are the week's `bank_claims`.
+    pub(crate) fn finish_week(
+        &mut self,
+        world: &WorldState,
+        nodes: &NodeTable,
+        claims: &[BankClaim],
+    ) {
         let Some(labor) = world.try_get::<LaborState>() else {
             return;
         };
         let clock = world.get::<SimClock>();
         let currency = world.get::<CurrencyState>();
-        let mut seats = vec![[0_i128; 3]; nodes.count()];
+        let mut seats: Vec<Seat> = vec![[0; 9]; nodes.count()];
+        let groups = world.get::<crate::agents::GroupTable>();
+        // Each entry by itself: a debt in one entry of an account hides no coins in another.
         for (account, balance) in Account::balances(world).filter(|(_, amount)| *amount != 0) {
-            seats[account.node(world) as usize][0] += i128::from(balance);
+            let seat = &mut seats[account.node(world) as usize];
+            seat[HELD] += i128::from(balance);
+            let class = if balance < 0 {
+                OVERDRAWN
+            } else {
+                match account.money_class(groups) {
+                    super::account::MoneyClass::Outside => OUTSIDE,
+                    super::account::MoneyClass::Demand => DEMAND,
+                    super::account::MoneyClass::BankOwn => BANK_OWN,
+                }
+            };
+            seat[class] += i128::from(balance);
+        }
+        for &(node, term, fund) in claims {
+            seats[node as usize][TERM] += i128::from(term);
+            seats[node as usize][FUND] += i128::from(fund);
         }
         if clock.is_quarter_end() {
             let purses = world.get::<PurseState>();
             for (node, &pop) in world.get::<HouseholdState>().population.iter().enumerate() {
-                seats[node][1] = i128::from(pop);
-                seats[node][2] = i128::from(pop)
+                seats[node][PEOPLE] = i128::from(pop);
+                seats[node][JOBS] = i128::from(pop)
                     * i128::from(labor.employment[purses.node_float[node] as usize]);
             }
         }
@@ -103,17 +268,14 @@ impl RegionalEvidence {
         period.year = clock.year() + 1;
         period.quarter = (clock.week() / WEEKS_PER_QUARTER + 1) as u8;
         period.weeks += 1;
-        let (mut world_held, mut world_issued, mut people, mut employed) = (0, 0, 0, 0);
+        let (mut world_seat, mut world_issued): (Seat, i128) = ([0; 9], 0);
         let unit = i128::from(Fx::ONE_RAW);
         // NodeTable is sorted by level; all descendants have contributed before each parent.
         for node in (0..nodes.count()).rev() {
-            let [cash, population, jobs] = seats[node];
+            let seat = seats[node];
             let parent = nodes.parent[node];
             if parent >= 0 {
-                let higher = &mut seats[parent as usize];
-                higher[0] += cash;
-                higher[1] += population;
-                higher[2] += jobs;
+                add_seat(&mut seats[parent as usize], seat, 1);
             }
             let (scope, issued) = match nodes.level_of(node as i32) {
                 WorldLevel::Region => (Scope::Region(node as i32), 0),
@@ -122,17 +284,18 @@ impl RegionalEvidence {
                     let c = nodes.continent[node] as usize;
                     let issued = i128::from(currency.coin_supply[c]);
                     let rate = i128::from(currency.exchange_rate[c].raw());
-                    world_held += cash * rate;
+                    add_seat(&mut world_seat, seat, rate);
                     world_issued += issued * rate;
-                    people += population;
-                    employed += jobs;
                     (Scope::Continent(c as i32), issued)
                 }
                 _ => continue,
             };
-            period.add_week(scope, cash * unit, issued * unit, population, jobs);
+            period.add_week(scope, RegionalTotals::week(seat, unit, issued * unit));
         }
-        period.add_week(Scope::World, world_held, world_issued, people, employed);
+        period.add_week(
+            Scope::World,
+            RegionalTotals::week(world_seat, 1, world_issued),
+        );
         if clock.is_quarter_end() {
             self.close_quarter();
         }
@@ -191,12 +354,11 @@ impl RegionalEvidence {
                             .contains(&n),
                         Scope::Region(n) => (n as usize) < purses.node_float.len(),
                     };
-                    let max_stock_sum =
-                        (i128::MAX / i128::from(WEEKS_PER_YEAR)) * i128::from(p.weeks);
                     in_range
-                        && (0..=max_stock_sum).contains(&r.held_sum_q16)
-                        && (0..=r.held_sum_q16).contains(&r.held_close_q16)
-                        && (0..=max_stock_sum).contains(&r.issued_sum_q16)
+                        && r.money_valid(
+                            MAX_SUM_Q16 / i128::from(WEEKS_PER_YEAR) * i128::from(p.weeks),
+                        )
+                        && (0..=MAX_SUM_Q16).contains(&r.issued_sum_q16)
                         && (0..=r.issued_sum_q16).contains(&r.issued_close_q16)
                         && (matches!(scope, Scope::World | Scope::Continent(_))
                             || r.issued_sum_q16 == 0)

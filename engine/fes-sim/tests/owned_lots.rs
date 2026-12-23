@@ -171,7 +171,7 @@ fn rejects_corrupt_lots_and_loads_old_stock_without_inventing_owners() {
     let end = original.len() - 19; // The intake price, unknown basis tag, no agency, no receipt tag and empty holds, pledges and sovereign fills follow the original lot fields.
     for (offset, bytes) in [
         (end - 17, u64::MAX.to_le_bytes().to_vec()),
-        (end - 9, vec![7]),
+        (end - 9, vec![8]),
         (end - 8, (-1_i32).to_le_bytes().to_vec()),
         (end - 4, 0_i32.to_le_bytes().to_vec()),
         (end + 4, vec![3]),

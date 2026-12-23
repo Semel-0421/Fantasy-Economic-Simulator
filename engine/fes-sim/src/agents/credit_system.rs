@@ -1,6 +1,6 @@
 //! Services company bonds, sells state bonds and funds eligible facilities.
 use super::asset_prices::{facility_upkeep, Refs};
-use super::bond_desk::{allotment, offered, raise, CompanyRooms};
+use super::bond_desk::{allotment, offered, raise, state_buyers, CompanyRooms};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
@@ -23,8 +23,10 @@ use crate::events::EventBus;
 use crate::parallel::ForkJoin;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
+use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
+use fes_core::Fx;
 use fes_data::database::GameDatabase;
 use fes_data::SimulationConfig;
 
@@ -192,6 +194,75 @@ pub fn desk_room(
     room.min(most)
 }
 
+/// Whether the state may sell bonds itself: not with state bonds off, in a credit crunch or while
+/// the nation is behind (X4).
+fn state_may_sell(world: &WorldState, config: &SimulationConfig, n: usize) -> bool {
+    let cred = world.try_get::<Credibility>();
+    let behind = cred.is_some_and(|c| c.behind_now[n] != 0);
+    !behind && state_bonds_on(config) && world.get::<FinanceState>().event_of(n) != CREDIT_CRUNCH
+}
+
+/// A bond holder with no row yet.
+const NEW_HOLDER: i32 = i32::MAX;
+
+/// A sale the state makes itself: up to `asked` within its room, into its wallet. What it could
+/// have sold and the buyers were short of counts for the year (D1), the largest of its sales: two
+/// sales of a week see the same room. Returns the coins.
+pub(crate) fn sell_for_state(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    config: &SimulationConfig,
+    turn: i32,
+    (nation, asked): (i32, i64),
+) -> i64 {
+    if asked <= 0 || !state_may_sell(world, config, nation as usize) {
+        return 0;
+    }
+    let room = desk_room(world, offers, config, turn, nation);
+    let amount = asked.min(room);
+    let sellable =
+        if amount < asked && room == offered(offers, world, config, turn, nation, !nation) {
+            // The offers end the sale: the pledge alone would let one buyer take this much.
+            asked.min(state_room(world, config, nation, |x| vec![(NEW_HOLDER, x)]))
+        } else {
+            amount
+        };
+    let buyers = state_buyers(world, offers, nation);
+    let raised = if amount > 0 {
+        issue_state_bonds(world, offers, config, turn, (nation, amount))
+    } else {
+        0
+    };
+    // The desk rounds each buyer's share down, under a coin a buyer: that is no lack of buyers.
+    // Known limit: a lack from offers without coins, smaller than the number of buyers who can
+    // pay, looks the same and is dropped.
+    let gap = amount - raised;
+    let lacking = if gap >= buyers.max(1) { gap } else { 0 };
+    let unsold = sellable - amount + lacking;
+    if let Some(cred) = world.try_get_mut::<Credibility>() {
+        let year = &mut cred.unsold_bonds[nation as usize];
+        *year = unsold.max(*year);
+    }
+    raised
+}
+
+/// Sells `amount` of the nation's bonds, within the room, into its wallet. Returns the coins.
+pub(crate) fn issue_state_bonds(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    config: &SimulationConfig,
+    turn: i32,
+    (nation, amount): (i32, i64),
+) -> i64 {
+    let payment = (Account::BankReserve(nation), amount);
+    let raised = raise(world, offers, config, turn, !nation, nation, payment);
+    debug_assert!(
+        raised <= 0 || state_service_fits(world, config, nation),
+        "a sale keeps the service inside the pledge (A3)"
+    );
+    raised
+}
+
 /// Whether the nation's service due fits the pledged part of its expected tax (A3): what holds
 /// right after a sale.
 pub fn state_service_fits(world: &WorldState, config: &SimulationConfig, nation: i32) -> bool {
@@ -214,26 +285,53 @@ pub fn state_spread(world: &WorldState, config: &SimulationConfig, nation: usize
     })
 }
 
-/// A bond's interest of one week: the config rate for every row, and for a state bond the spread
-/// of V5 on its own, each rounded down once.
+/// The yearly rate an issuer's bonds accrue at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BondRate {
+    /// The config rate of the issuer's class.
+    pub class: Fx,
+    /// The spread of V5 over it; 0 for a company.
+    pub spread_permille: i64,
+}
+
+impl BondRate {
+    pub fn of(world: &WorldState, config: &fes_data::SimulationConfig, issuer: i32) -> Self {
+        if issuer < 0 {
+            Self {
+                class: config.state_bond_interest,
+                spread_permille: state_spread(world, config, !issuer as usize),
+            }
+        } else {
+            Self {
+                class: config.company_bond_interest,
+                spread_permille: 0,
+            }
+        }
+    }
+
+    /// The interest of one week, each part rounded down once.
+    pub fn weekly(self, face: i64) -> i64 {
+        self.class.mul_int(face) / WEEKS_PER_YEAR + weekly_spread(face, self.spread_permille)
+    }
+
+    pub fn yearly(self) -> Fx {
+        self.class + Fx::from_permille(self.spread_permille)
+    }
+}
+
+/// A bond's interest of one week at its issuer's rate.
 pub fn weekly_accrual(
     world: &WorldState,
     config: &SimulationConfig,
     issuer: i32,
     face: i64,
 ) -> i64 {
-    if issuer < 0 {
-        let spread = state_spread(world, config, !issuer as usize);
-        config.state_bond_interest.mul_int(face) / WEEKS_PER_YEAR + weekly_spread(face, spread)
-    } else {
-        config.company_bond_interest.mul_int(face) / WEEKS_PER_YEAR
-    }
+    BondRate::of(world, config, issuer).weekly(face)
 }
 
 /// `agents.credit`. The scratch fields are refreshed at the start of the step that uses them.
 #[derive(Default)]
 pub struct CreditSystem {
-    state_behind: Vec<bool>,
     rooms: CompanyRooms,
 }
 
@@ -308,18 +406,11 @@ impl System for CreditSystem {
     fn live_values(&self) -> Vec<crate::testing::LiveValue> {
         use crate::testing::{LiveValue, Written};
 
-        vec![
-            LiveValue::new(
-                "CreditSystem.state_behind",
-                Written::EveryTurn,
-                self.state_behind.iter().map(|&x| x as i64).collect(),
-            ),
-            LiveValue::new(
-                "CreditSystem.rooms",
-                Written::EveryTurn,
-                self.rooms.live_rooms(),
-            ),
-        ]
+        vec![LiveValue::new(
+            "CreditSystem.rooms",
+            Written::EveryTurn,
+            self.rooms.live_rooms(),
+        )]
     }
 }
 
@@ -388,14 +479,6 @@ impl Credit<'_> {
     /// C# `ServiceBonds` for company rows: a default restarts the scan. State rows are served by
     /// `DebtServiceSystem` at the week's start, which also says who is behind.
     fn service_bonds(&mut self) {
-        let nations = self.banks.nation_count(self.nodes) as usize;
-        self.sys.state_behind.clear();
-        self.sys.state_behind.resize(nations, false);
-        if let Some(cred) = self.world.try_get::<Credibility>() {
-            for (behind, &now) in self.sys.state_behind.iter_mut().zip(&cred.behind_now) {
-                *behind = now != 0;
-            }
-        }
         let mut r = self.world.get::<BondTable>().count();
         while r > 0 {
             r -= 1;
@@ -604,48 +687,21 @@ impl Credit<'_> {
         }
         for n in 0..self.banks.nation_count(self.nodes) {
             let nu = n as usize;
-            if self.sys.state_behind[nu]
-                || self.world.get::<FinanceState>().event_of(nu) == CREDIT_CRUNCH
-            {
-                continue;
-            }
-            let room = desk_room(self.world, self.offers, config, self.turn, n);
-            if room <= 0 {
-                continue;
-            }
             let cash = self.world.get::<HouseholdCash>();
             let shortfall: i64 = self.world.get::<PurseState>().nation_nodes[nu]
                 .iter()
                 .map(|&node| town_shortfall(self.nodes, cash, config, node).max(0))
                 .sum();
-            if shortfall <= 0 {
-                continue;
-            }
-            let raised = raise(
-                self.world,
-                self.offers,
-                config,
-                self.turn,
-                !n,
-                n,
-                (Account::BankReserve(n), shortfall.min(room)),
-            );
+            let sale = (n, shortfall);
+            let raised = sell_for_state(self.world, self.offers, config, self.turn, sale);
             if raised <= 0 {
                 continue;
             }
-            debug_assert!(
-                state_service_fits(self.world, config, n),
-                "a sale keeps the service inside the pledge (A3)"
-            );
-            transfer_to_nation_town_wages(
-                self.world,
-                self.nodes,
-                config,
-                n,
-                Account::BankReserve(n),
-                raised,
-                TransferKind::Wage,
-            );
+            let (nodes, payer) = (self.nodes, Account::BankReserve(n));
+            PublicWageMarks::pay(self.world, PublicWageSource::Bonds, |world| {
+                let kind = TransferKind::Wage;
+                transfer_to_nation_town_wages(world, nodes, config, n, payer, raised, kind)
+            });
             self.stats.state_raised += raised;
         }
     }

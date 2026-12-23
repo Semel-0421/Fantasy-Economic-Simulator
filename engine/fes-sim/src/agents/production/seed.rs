@@ -9,6 +9,7 @@ use crate::context::Services;
 use crate::economy::markets::sovereign_seat;
 use crate::economy::metal_purchases::MetalWeek;
 use crate::economy::{HouseholdCash, MarketFlows, MarketStore};
+use crate::stats::series::idle::IdleWeek;
 use crate::stats::Account;
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::Fx;
@@ -232,8 +233,7 @@ fn with_job<R>(
         world.get::<DevelopmentState>(),
         (f, facilities.node[f], facilities.def_index[f]),
     );
-    let c = &db.config;
-    let p = seed_params(world, db);
+    let (c, p) = (&db.config, seed_params(world, db));
     let mut taken = TakenColumns::take(world, nodes);
     let w = &*world;
     let facilities = w.get::<FacilityTable>();
@@ -273,6 +273,7 @@ fn with_job<R>(
             facility_output_wage: output_wage,
             facility_output_capacity: capacity,
             facility_handed: handed,
+            idle: &mut IdleWeek::new(f + 1),
             facility_input_cost: input_cost,
             facility_cash: &mut taken.cash,
             household_cash: &mut taken.household_cash,

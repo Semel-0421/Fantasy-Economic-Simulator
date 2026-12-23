@@ -119,7 +119,25 @@ The `sp_solith` and `sp_argen` sites remain exclusive to their respective primar
 | `economy.mining_rights` | 1 | Rights by mine and quotas by nation and metal |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
-| `stats.history` | 24 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. Only version 24 loads. All other versions are refused without conversion. |
+| `stats.history` | 25 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 25 loads. All other versions are refused without conversion. |
+
+### The statistics series of `stats.history` (version 25)
+
+All values are integers or raw `Fx`. Version 25 also adds a goods position to the changes of a group's owner and
+the money totals to the regional records. The section is outside the world hash, and no rule of the game reads it.
+
+| Part, in order | Contents |
+|---|---|
+| Boundary flows | The lines of the GDP boundary by region, for the open week, the open quarter and the closed quarters and years |
+| Public wages | The marks that tell which source paid a wage of the national wallet |
+| Reference prices | Year-2 mean price of each good and exchange rate of each continent, set once at the close of year 2 |
+| Published figures | GDP by production and income with its memo lines, real GDP and deflators, money, velocity, the quantity check and the real rates, by scope, for the closed quarters and years |
+| Okun moments (H9) | Yearly moments of unemployment and the output gap by scope, Q32 |
+| Bond rates (H3) | The rate each issuer's bonds accrue at, at the last 20 quarter ends |
+| Price moments (H1) | Mean and variance of each market cell's weekly log price change, Q32 |
+| Demand moments (H6) | Moments of sales and unit value by scope and good |
+| Idle reasons (H5) | Capacity weeks by region, facility definition and reason |
+| Shares (H2) | Share prices and each continent's share index at the last 20 quarter ends |
 
 DEC-146 removes `currency.mint_permille`, `currency.gold_reserve`, `currency.silver_reserve`, `currency.coins_per_gold`, `currency.coins_per_silver`, `currency.endowment_spread_permille` and `policy.inflation_opposition_permille`.
 

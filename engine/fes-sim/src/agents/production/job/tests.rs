@@ -129,6 +129,7 @@ fn run_recipe(
         facility_output_wage: &mut wage,
         facility_output_capacity: &mut [0],
         facility_handed: &mut [0],
+        idle: &mut IdleWeek::new(1),
         facility_input_cost: &mut input_cost,
         facility_lack: &mut LackBook::default(),
         facility_cash: &mut cash,
@@ -314,6 +315,8 @@ struct AidCase {
     up: bool,
     best: bool,
     detailed: bool,
+    /// The spread of a detailed week.
+    variance_permille: i32,
     turn: i32,
     /// Output, higher grade, aid.
     prices: [i32; 3],
@@ -323,6 +326,8 @@ struct AidCase {
     output_mul: i64,
     /// A required input of this good, one week of it in the store.
     input: Option<i32>,
+    /// The market cell of that input, or -1.
+    input_cell: i32,
     /// The owner's habit; the player's facility is customary whatever this says.
     habit: u8,
     /// Permille of the aid's cost the state pays (a live aid subsidy).
@@ -341,6 +346,8 @@ struct AidCase {
     season: Option<SeasonNow>,
     /// The output's market cell and the haul to it.
     outlet: (i32, i32),
+    /// No output of the recipe has a market.
+    unsold: bool,
 }
 
 const AID_CASE: AidCase = AidCase {
@@ -355,12 +362,14 @@ const AID_CASE: AidCase = AidCase {
     up: true,
     best: false,
     detailed: false,
+    variance_permille: 0,
     turn: 0,
     prices: [10, 20, 1],
     cash: 1_000,
     owner: -1,
     output_mul: Fx::ONE_RAW,
     input: None,
+    input_cell: -1,
     habit: HABIT_CALCULATING,
     aid_subsidy: 0,
     room: 0,
@@ -370,6 +379,7 @@ const AID_CASE: AidCase = AidCase {
     level: 1,
     season: None,
     outlet: (0, 0),
+    unsold: false,
 };
 
 /// What one week left: the facility's units in cells 0 and 1, the aid on offer, its bid.
@@ -420,7 +430,7 @@ fn aid_lines(case: AidCase) -> Lines {
     }
     if let Some(input) = case.input {
         lines.start[1] += 1;
-        lines.cell.insert(0, -1);
+        lines.cell.insert(0, case.input_cell);
         lines.good.insert(0, input);
         lines.modifier.insert(0, -1);
         lines.quantity.insert(0, 1);
@@ -431,7 +441,8 @@ fn aid_lines(case: AidCase) -> Lines {
         lines.up_modifier.insert(0, -1);
         lines.haul.insert(0, 0);
         lines.up_haul.insert(0, 0);
-        lines.input_cells.insert(0, Vec::new());
+        let sold = (case.input_cell >= 0).then_some((input, case.input_cell as usize, 0));
+        lines.input_cells.insert(0, sold.into_iter().collect());
         lines.specialty.insert(0, 0);
         lines.aid_kind.insert(0, case.kind);
     }
@@ -442,6 +453,11 @@ fn aid_lines(case: AidCase) -> Lines {
         _ => (g, -1, -1, 0),
     };
     lines.output_grades = vec![[0, 1, 2, 3].map(market); lines.good.len()];
+    if case.unsold {
+        let output = lines.good.len() - 1;
+        lines.cell[output] = -1;
+        lines.output_grades[output] = [0, 1, 2, 3].map(|g| (g, -1, -1, 0));
+    }
     lines
 }
 
@@ -515,7 +531,7 @@ fn aid_params(case: AidCase) -> JobParams {
         turn: case.turn,
         stream: 7,
         grade_stream: 8,
-        variance_permille: 0,
+        variance_permille: case.variance_permille,
         good_count: 12,
         grade_up_chance_raw: Fx::from_permille(200).raw(),
         expansion_bonus_raw: 0,
@@ -544,8 +560,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     let n = case.copies;
     let (season, mut crops) = (vec![case.season; n], Default::default());
     let lines = copied_lines(case);
-    let mut store = aid_store(case);
-    let mut markets = MarketStore::new(1, 3, 12);
+    let (mut store, mut markets) = (aid_store(case), MarketStore::new(1, 3, 12));
     markets.price = case.prices.to_vec();
     // Weighed goods: the player's empty warehouse holds none of the output.
     markets.good_weight = vec![1; 12];
@@ -576,6 +591,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
         facility_output_wage: &mut vec![0; n],
         facility_output_capacity: &mut vec![0; n],
         facility_handed: &mut vec![0; n],
+        idle: &mut IdleWeek::new(n),
         facility_input_cost: &mut vec![0; n],
         facility_lack: &mut LackBook::default(),
         facility_cash: &mut cash,
@@ -1089,4 +1105,170 @@ fn a_closed_facility_is_no_run() {
         ..AID_CASE
     });
     assert_eq!((run.runs, run.lined), ([0, 0], 0));
+}
+
+mod idle_log {
+    use super::*;
+    use crate::agents::production::job::survey::Batching;
+    use crate::parallel::ForkJoin;
+    use crate::stats::series::idle::{IdleTotals, Outcome};
+
+    /// One output line, all multipliers 1, no variance, no aid, cash and room in plenty.
+    const PLAIN: AidCase = AidCase {
+        kind: 0,
+        up: false,
+        copies: 3,
+        ..AID_CASE
+    };
+
+    /// The week's log and the capacity column the wages are computed from.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Logged {
+        outcome: Vec<u8>,
+        capacity: Vec<i64>,
+        made: Vec<i64>,
+        wage_capacity: Vec<i64>,
+    }
+
+    const SMALL: Batching = Batching {
+        batch: 2,
+        chunk: 1,
+        min_forked: 0,
+    };
+
+    /// One job of the case, surveyed with more than one worker; facility 0 is `allowed` or blocked, the others run.
+    fn logged(case: AidCase, allowed: bool, workers: usize) -> Logged {
+        let mut log = None;
+        let may = |f: usize| allowed || f > 0;
+        run_aid_job(case, |job| {
+            let (fork, probe) = (ForkJoin::new(workers), Probe::default());
+            job.execute_forked(fork, SMALL, &probe, may, |_, _| false, |_, _| {});
+            log = Some(Logged {
+                outcome: job.idle.outcome.clone(),
+                capacity: job.idle.capacity.clone(),
+                made: job.idle.made.clone(),
+                wage_capacity: job.facility_output_capacity.to_vec(),
+            });
+        });
+        log.unwrap()
+    }
+
+    /// The log of both paths, which must agree.
+    fn on_both_paths(case: AidCase, allowed: bool) -> Logged {
+        let single = logged(case, allowed, 1);
+        assert_eq!(logged(case, allowed, 4), single);
+        single
+    }
+
+    #[test]
+    fn a_plain_run_makes_its_capacity() {
+        let log = on_both_paths(PLAIN, true);
+        assert_eq!(log.outcome, [Outcome::Ran as u8; 3]);
+        assert_eq!(log.capacity, [100; 3]);
+        assert_eq!(log.made, log.capacity);
+    }
+
+    #[test]
+    fn a_blocked_facility_has_its_capacity_and_the_same_wages() {
+        let (ran, blocked) = (on_both_paths(PLAIN, true), on_both_paths(PLAIN, false));
+        assert_eq!(blocked.capacity, ran.capacity);
+        assert_eq!(blocked.wage_capacity, [0, 100, 100]);
+        assert_eq!(blocked.made, [0, 100, 100]);
+    }
+
+    #[test]
+    fn a_blocked_facility_is_logged_blocked_on_both_paths() {
+        let log = on_both_paths(PLAIN, false);
+        let ran = Outcome::Ran as u8;
+        assert_eq!(log.outcome, [Outcome::Blocked as u8, ran, ran]);
+    }
+
+    #[test]
+    fn a_blocked_facility_at_level_zero_has_no_capacity_week() {
+        let closed = AidCase { level: 0, ..PLAIN };
+        for allowed in [false, true] {
+            let log = on_both_paths(closed, allowed);
+            assert_eq!(log.outcome, [Outcome::NoCapacity as u8; 3]);
+            let mut row = IdleTotals::default();
+            row.record(log.outcome[0], log.capacity[0], log.made[0]);
+            assert_eq!(row, IdleTotals::default());
+        }
+    }
+
+    #[test]
+    fn a_facility_without_a_market_that_lacks_an_input_is_missing_input() {
+        // Level 2 needs two of the input and the store holds one; the input has no market.
+        let short = AidCase {
+            input: Some(7),
+            level: 2,
+            ..PLAIN
+        };
+        for unsold in [false, true] {
+            let log = on_both_paths(AidCase { unsold, ..short }, true);
+            assert_eq!(log.outcome, [Outcome::MissingInput as u8; 3], "{unsold}");
+            assert_eq!(log.made, [0; 3]);
+            assert_eq!(log.capacity, [200; 3]);
+        }
+    }
+
+    /// Level 4 makes 4000 coins of output from four units of an input with a market; the store
+    /// holds one of them.
+    const BOUGHT_INPUT: AidCase = AidCase {
+        input: Some(5),
+        input_cell: 2,
+        level: 4,
+        cash: 1_000_000,
+        ..PLAIN
+    };
+
+    #[test]
+    fn why_a_facility_stood_idle() {
+        let cases = [
+            (Outcome::Ran, 100, 900, 1_000_000, 1000),
+            (Outcome::MissingInput, 0, 900, 1_000_000, 1000),
+            (Outcome::Unprofitable, 0, 1_001, 1_000_000, 1000),
+            // The input is short and too dear, or on offer and too dear.
+            (Outcome::NoCash, 0, 900, 1_000, 1000),
+            (Outcome::NoCash, 100, 900, 1_000, 1000),
+            (Outcome::NoDemand, 100, 900, 1_000_000, 0),
+        ];
+        for (outcome, aid_stock, price, cash, plan) in cases {
+            let case = AidCase {
+                aid_stock,
+                prices: [10, 20, price],
+                cash,
+                plan,
+                ..BOUGHT_INPUT
+            };
+            let log = on_both_paths(case, true);
+            let case = (aid_stock, price, cash, plan);
+            assert_eq!(log.outcome, [outcome as u8; 3], "{case:?}");
+            assert_eq!(log.capacity, [400; 3]);
+            assert_eq!(log.made[0] > 0, outcome == Outcome::Ran);
+        }
+    }
+
+    /// A field at a multiplier that rounds its capacity to none; the week's spread may still make
+    /// a unit.
+    #[test]
+    fn a_unit_made_without_capacity_is_a_run_week() {
+        let mut totals = IdleTotals::default();
+        for turn in 0..60 {
+            let poor = AidCase {
+                output_mul: 314,
+                detailed: true,
+                variance_permille: 100,
+                turn,
+                ..PLAIN
+            };
+            let log = on_both_paths(poor, true);
+            assert_eq!(log.capacity, [0; 3]);
+            for f in 0..3 {
+                totals.record(log.outcome[f], log.capacity[f], log.made[f]);
+            }
+        }
+        assert!(totals.made_units > 0, "a unit was made");
+        assert!(totals.valid(), "{totals:?}");
+        assert_eq!(totals.run_weeks, totals.made_units);
+    }
 }

@@ -81,6 +81,33 @@ fn load_rows(rows: &str) -> Result<SimulationConfig, DataError> {
 }
 
 #[test]
+fn coin_settings_the_ledger_cannot_hold_are_refused() {
+    for (key, least, most) in [
+        (
+            "currency.standard_fineness_permille",
+            1,
+            i64::from(i32::MAX),
+        ),
+        ("currency.coin_supply", 0, 1 << 50),
+        ("coinage.coins_per_solith", 1, (1 << 22) - 1),
+        ("coinage.coins_per_argen", 1, (1 << 22) - 1),
+    ] {
+        for value in [least, most] {
+            assert!(
+                load_rows(&format!("{key},{value}\n")).is_ok(),
+                "{key} {value}"
+            );
+        }
+        for value in [least - 1, most + 1] {
+            assert!(
+                load_rows(&format!("{key},{value}\n")).is_err(),
+                "{key} {value}"
+            );
+        }
+    }
+}
+
+#[test]
 fn relocation_settings_read_fixture_values() {
     let rows = concat!(
         "groups.relocation.fixed_cost,7\n",
@@ -509,4 +536,26 @@ fn fiscal_keys_default_when_absent() {
     let config = load_rows("").unwrap();
     assert_eq!(config.fiscal.expect_keep_permille, 500);
     assert_eq!(config.fiscal.pledge_permille, 250);
+}
+
+/// More than everyone or fewer than no one at work is no state of the engine.
+#[test]
+fn employment_settings_are_shares_of_the_people() {
+    for (name, value) in [
+        ("base_employment", 1100),
+        ("min_employment", -1),
+        ("max_employment", 1001),
+        ("response", 1001),
+        ("response", -1),
+    ] {
+        let row = format!("labor.{name}_permille,{value}\n");
+        assert!(load_rows(&row).is_err(), "{row}");
+    }
+    let crossed = "labor.min_employment_permille,900\nlabor.max_employment_permille,800\n";
+    assert!(load_rows(crossed).is_err());
+    for value in [0, 1000] {
+        let rows = ["base", "min", "max"]
+            .map(|name| format!("labor.{name}_employment_permille,{value}\n"));
+        assert!(load_rows(&rows.concat()).is_ok(), "{value}");
+    }
 }

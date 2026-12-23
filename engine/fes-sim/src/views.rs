@@ -14,7 +14,9 @@ mod publications;
 mod receipt;
 mod seasons;
 mod settlement;
+mod statistics;
 mod stock_market;
+pub(crate) use stock_market::is_listed;
 mod trade_board;
 mod trip_quote;
 pub use crate::seasons::forecast::{ForecastRow, YieldBand};
@@ -28,6 +30,7 @@ pub use publications::{
 pub use receipt::{receipt, ReceiptView};
 pub use seasons::{calendar_view, crop_view, forecast_view, CropRow, SeasonRow};
 pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};
+pub use statistics::{macro_release, MacroLineView, MacroView};
 pub use stock_market::{
     exchange, exchange_of, share_income, stock_markets, unified_exchanges, ListingView,
     MarginTerms, ShareIncomeView, StockMarketView,

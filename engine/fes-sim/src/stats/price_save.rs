@@ -14,16 +14,6 @@ impl Wire for (i32, i32, i32, u8) {
         Ok((i32::read(r)?, i32::read(r)?, i32::read(r)?, u8::read(r)?))
     }
 }
-impl Wire for (i32, i32) {
-    const MIN_BYTES: usize = 2 * i32::MIN_BYTES;
-    fn write(&self, w: &mut Writer) -> io::Result<()> {
-        self.0.write(w)?;
-        self.1.write(w)
-    }
-    fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Ok((i32::read(r)?, i32::read(r)?))
-    }
-}
 wire_struct!(ProductionTotals {
     quantity: i64,
     unpriced_quantity: i64,
@@ -40,6 +30,18 @@ wire_struct!(RegionalTotals {
     issued_close_q16: i128,
     population_sum: i128,
     employed_sum_q16: i128,
+    outside_sum_q16: i128,
+    outside_close_q16: i128,
+    demand_sum_q16: i128,
+    demand_close_q16: i128,
+    bank_own_sum_q16: i128,
+    bank_own_close_q16: i128,
+    overdrawn_sum_q16: i128,
+    overdrawn_close_q16: i128,
+    term_sum_q16: i128,
+    term_close_q16: i128,
+    fund_sum_q16: i128,
+    fund_close_q16: i128,
 });
 wire_struct!(RegionalPeriod {year:i32, quarter:u8, weeks:u32, by_scope:BTreeMap<Scope,RegionalTotals>});
 

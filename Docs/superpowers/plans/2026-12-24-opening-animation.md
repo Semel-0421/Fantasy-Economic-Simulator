@@ -28,7 +28,7 @@ Remotion is free for teams of up to 3 people, commercial use included (remotion.
 |---|---|---|
 | D1 | **Music decided (user, 2026-12-24): Google Flow Music** on the user's paid Google AI plan. Google's help pages list commercial use for Flow Music on AI Plus, Pro and Ultra; the full terms were not read. The user generated it from the brief in Task 6 and chose cut A of the take "Merchant Adventure (1)" (2026-12-24); the files and the recipe are in Task 6. Steam's content survey must name it as AI-made. **Effects decided (user, 2026-12-24): free assets.** CC0 files first; a file that needs a credit line is allowed with it. Each file's source address and licence go into `Tools/opening/public/audio/sfx/CREDITS.md`; the user approves each download | decided |
 | D2 | The game's music level defaults to 0. Does the opening follow it (silent by default) or play at its own level? | Task 8 |
-| D3 | **Decided (user, 2026-12-24): Luna appears in her furry look**, a white rabbit in a purple hood with a crescent moon (reference `Tools/v44/native/locals/furry/popup/074.png` on `claude/v44-m2-verify`). Still open, for the client: the game's default look is human, so the opening and the game show different Lunas unless the default changes | Task 8 |
+| D3 | **Decided (user, 2026-12-24): Luna appears in her furry look**, a white rabbit in a purple hood with a crescent moon (reference `Tools/v44/native/locals/furry/popup/074.png` on `claude/v44-m2-verify`). The game's own looks may differ from the video; the user said this does not matter: scenarios will use a fixed mix of looks and the random-seed free mode will offer random looks or one fixed species (a client design the user stated on 2026-12-24) | decided |
 | D4 | The last frame becomes the start menu's background (spec section 7) | Task 8 |
 | D5 | The two lines in each release language, the English wording first (spec section 7) | Task 7's English master, Task 8 |
 
@@ -236,5 +236,5 @@ The client changes at M3, so file and function names are read at that time; this
 
 ## Self-review notes
 
-- Spec coverage: section 3 → Global Constraints; cuts 1 to 8 → Tasks 3 to 5; music (section 5) → Task 6; art amount (section 6) → Task 3's manifest; open items 1, 2, 3 (section 7) → D3, D5, D4; the music and the effects (D1) are decided. D2 is new: the spec did not say what the default music level of 0 means for the opening.
+- Spec coverage: section 3 → Global Constraints; cuts 1 to 8 → Tasks 3 to 5; music (section 5) → Task 6; art amount (section 6) → Task 3's manifest; open items 1, 2 (section 7) → D5, D4; Luna's look (D3), the music and the effects (D1) are decided. D2 is new: the spec did not say what the default music level of 0 means for the opening.
 - Not in this plan: a "watch the opening again" menu entry, subtitles, and a trailer cut; none was asked for.

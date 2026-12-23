@@ -10,14 +10,14 @@
 
 **Spec:** `Docs/superpowers/specs/2026-12-24-opening-storyboard.md` (Korean copy and the sketch sheet `.svg` beside it). Read it first; "cut N" below is its section 4.
 
-**State (2026-12-24):** Tasks 1 and 2 are done and their gates passed. **The user approved the animatic's rhythm; the cut lengths are final.** **The user chose Blender as the tool ("render it in Blender 2D"); the Blender spike passed** (commit c4bef541, checked again by the lead: a rendered still equals its source picture with 0 difference). **The user confirmed the hand-over (2026-12-24): Blender renders the film, and the game's opening file and the promo video are each converted from that render separately.** Task 2B is done (commit 1fe60495; the lead re-ran it: the unit tests pass and `check_exact.py` prints a difference of 0). Next: Codex reviews this plan, then Task 3. Codex reviews this plan before Task 3 hands the art brief over.
+**State (2026-12-24):** Tasks 1 and 2 are done and their gates passed. **The user approved the animatic's rhythm; the cut lengths are final.** **The user chose Blender as the tool ("render it in Blender 2D"); the Blender spike passed** (commit c4bef541, checked again by the lead: a rendered still equals its source picture with 0 difference). **The user confirmed the hand-over (2026-12-24): Blender renders the film, and the game's opening file and the promo video are each converted from that render separately.** Task 2B is done (commit 1fe60495; the lead re-ran it: the unit tests pass and `check_exact.py` prints a difference of 0). Next: the look trial of cut 1's art (Task 4, Step 1), then Task 3. The automatic reviewer passed PR 47 at 4be0fcee. Codex reviews this plan before Task 3 hands the art brief over.
 
 ## Who does what
 
 | Work | Builder | Reviewer |
 |---|---|---|
 | Blender pipeline, compositing, renders (Tasks 2B, 3, 5, 6, 7) | Claude, on Opus or cheaper (not Fable) | Codex |
-| Art layers (Task 4) | Codex only (user, 2026-12-22) | the user approves the look |
+| Art layers (Task 4) | Claude, in Blender (user, 2026-12-24: "make all of it yourself for now; model it and make the assets in Blender too"). This replaces Codex for the opening's art; the rule of 2026-12-22 still holds for the game's own assets | the user approves the look |
 | Playing it in the client (Task 8) | Codex (the client is Codex's) | Claude |
 
 ## Decisions the user still owes
@@ -130,18 +130,27 @@ Cut 7 reuses `c5/handcart_loaded` and `c2/sparkle`; the sail that covers the fra
 - [ ] **Step 2: Run the unit tests.** Expected: FAIL.
 - [ ] **Step 3: Write `art_manifest.json` from the table and implement `check_art.py`.**
 - [ ] **Step 4: Run the unit tests.** Expected: PASS.
-- [ ] **Step 5: Write `ART.md`**, the brief for Codex: the spec's "Art needed" and "Existing art" rows per cut, the manifest rules above, the protagonist's rules (no face; hemp, hood and cloak, then the four outfits of cut 7; the silk sleeve of cut 8 matches outfit 4), Luna's furry look (D3), the palette rule, the sheet rule (every frame of a sheet keeps 2 transparent pixels at its left and right edges, so that smooth scaling cannot pull in the neighbouring frame), and the hand-over check `python blender/check_art.py --cut <n>`.
-- [ ] **Step 6: Commit.** Codex's review of this plan comes before the brief is handed over.
+- [ ] **Step 5: Write `ART.md`**, the rules the art follows: the spec's "Art needed" and "Existing art" rows per cut, the manifest rules above, the protagonist's rules (no face; hemp, hood and cloak, then the four outfits of cut 7; the silk sleeve of cut 8 matches outfit 4), Luna's furry look (D3), the palette rule, the sheet rule (every frame of a sheet keeps 2 transparent pixels at its left and right edges, so that smooth scaling cannot pull in the neighbouring frame), and the hand-over check `python blender/check_art.py --cut <n>`.
+- [ ] **Step 6: Commit.**
 
-### Task 4: Art (Codex)
+### Task 4: Art, modelled and rendered in Blender (Claude)
+
+The user's instruction of 2026-12-24: Claude makes all of it for now, models included, in Blender. The art is 3D models built by script and rendered flat into the manifest's 2D layers; the manifest, the checks and the compositing stay as they are.
 
 **Files:**
+- Create: `Tools/opening/blender/art/pixelart.py`, `blender/art/c1.py` … `c8.py`
 - Create: `Tools/opening/public/art/c1/` … `c8/` as the manifest lists them
 
-- [ ] **Step 1:** Draw in this order, one commit per cut, so that compositing can start early and the character stays consistent: cut 2 and cut 8's hand (the pair), cut 7's outfits, then cuts 3, 5, 1, 4, 6 and the rest of cuts 7 and 8.
-- [ ] **Step 2:** After each cut, run `python blender/check_art.py --cut <n>`. Expected: `art ok`.
-- [ ] **Step 3: Gate.** The user approves the look of each cut from a still that Task 5 renders; a rejected layer is redrawn before the next cut is composited.
+**Interfaces:**
+- Produces, in `art/pixelart.py` (imports `bpy`): `render_layer(objects, path: Path, width: int, height: int, palette: list[tuple[int, int, int]], frames: int = 1)`. It renders the given objects alone, through an orthographic camera and with a transparent background, at half size and without anti-aliasing, maps every pixel to the nearest palette colour, doubles the picture with nearest-neighbour sampling, and saves a PNG `width × frames` wide and `height` high. One art pixel is 2×2 screen pixels.
+- Produces: `blender -b --factory-startup --python-exit-code 1 -P blender/art/cN.py` builds cut N's models and writes all of its layers. Each `cN.py` holds its cut's palette of at most 32 colours.
+
+- [ ] **Step 1: Look trial, cut 1.** Build `pixelart.py` and `c1.py`, render cut 1's nine layers, and stack them into two stills, the cut's first and last frame. **Gate:** the user approves the look, or changes its direction (pixel size, palette, shading, amount of detail), before any other cut is made.
+- [ ] **Step 2:** The other cuts, one commit per cut (scripts, and the PNGs through LFS), in this order so that the character stays consistent: cut 2 and cut 8's hands (the pair), cut 7's outfits, then cuts 3, 5, 4, 6 and the rest of cuts 7 and 8.
+- [ ] **Step 3:** After each cut, run `python blender/check_art.py --cut <n>`. Expected: `art ok`.
+- [ ] **Step 4: Gate.** The user approves the look of each cut from a still that Task 5 renders; a rejected layer is remade before the next cut is composited.
 - A size the art needs changed: change `art_manifest.json` in the same commit and say so in the report.
+- What to expect: the models are built by script from simple shapes, not sculpted by hand, so they are plainer than the existing painted scenes. The protagonist's face is never shown, which avoids the hardest part.
 
 ### Task 5: Compositing, one cut at a time
 

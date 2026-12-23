@@ -169,7 +169,7 @@ One 45-second piece; the cuts change on the beat. Chosen by the user on 2026-12-
 | 7 | 3 | horse walk 4 frames, smoke 4 frames, handcart, wagon, workshop, ship, 4 outfits |
 | 8 | 2 | 3 model ships, silk-sleeved quill hand 4 frames |
 
-Codex draws the art (user, 2026-12-22). Claude does camera, motion and compositing.
+Claude makes the art in Blender (user, 2026-12-24, for the opening) and does camera, motion and compositing.
 
 ## 7. Not decided yet
 

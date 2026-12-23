@@ -10,7 +10,7 @@
 
 **Spec:** `Docs/superpowers/specs/2026-12-24-opening-storyboard.md` (Korean copy and the sketch sheet `.svg` beside it). Read it first; "cut N" below is its section 4.
 
-**State:** Draft of 2026-12-24. Tasks 1 and 2 are built (commits 9d9621ce and eab42d1d, Remotion 4.0.551); Task 2's gate, the user's approval of the rhythm, is open. The user started Tasks 1 and 2 on 2026-12-24; Codex reviews the plan once after Task 2's gate, before any art is ordered (the gate may change cut lengths, so an earlier review would be done twice; Claude's call). Revised the same day for the user's changes to cuts 1, 2 and 8 (candle and contract, the two lines of text, model ships and the quill); the seal stamp was dropped by the user. Not reviewed by Codex yet.
+**State (2026-12-24):** Tasks 1 and 2 are built (commits 9d9621ce and eab42d1d). **The user approved the animatic's rhythm: Task 2's gate is passed and the cut lengths are final.** **Tool change (user, 2026-12-24): the video is made and rendered in Blender as a 2D scene, not in Remotion.** Blender 5.2.1 LTS is installed (`D:/Blender`); it has the WebM container with VP9 video and Opus audio, and its default view transform (AgX) and 1.5 px film filter must be turned off for pixel art. A spike proves the Blender pipeline first: a pixel-exact render, a pan, a zoom, stepped sprites, sound, and playback in Edge. Until it passes, **Architecture, Tech Stack and Tasks 1, 5 and 7 below still describe Remotion and are to be rewritten**; the cut numbers, the art manifest and Tasks 3, 4, 6 and 8 do not depend on the tool. Codex reviews the plan after that rewrite, before any art is ordered.
 
 ## Who does what
 
@@ -101,7 +101,7 @@ expect(spriteFrame(12, 4, 3, true)).toBe(0); expect(spriteFrame(99, 4, 3, false)
 
 - [ ] **Step 1: Implement.** Panel `i` (0-based) of the sheet is the 400×225 rectangle at x = 24 + (i mod 4) × 424, y = 56 + floor(i / 4) × 300; show it scaled 4×.
 - [ ] **Step 2: Render and check.** Run `npm run render:animatic`, then `ffprobe -v error -show_entries format=duration -of csv=p=0 out/animatic.mp4`. Expected: the video stream is 45.000 s with 1350 frames (with the AAC music the file reports 45.013).
-- [ ] **Step 3: Gate.** The user watches the animatic and approves the rhythm, or changes cut lengths. A change edits the spec (both languages), `cuts.ts` and its test in one commit. Art is not ordered before this gate.
+- [ ] **Step 3: Gate.** The user watches the animatic and approves the rhythm, or changes cut lengths. A change edits the spec (both languages), `cuts.ts` and its test in one commit. Art is not ordered before this gate. **Passed 2026-12-24: the user approved the rhythm.**
 - [ ] **Step 4: Commit.**
 
 ### Task 3: Art manifest, check and the art brief

@@ -21,6 +21,8 @@ mod detailed_freight_tests;
 mod payment_tests;
 #[path = "sovereign_route_tests.rs"]
 pub(super) mod sovereign_route_tests;
+#[path = "trail_search_tests.rs"]
+mod trail_search_tests;
 #[path = "trail_tests.rs"]
 mod trail_tests;
 #[path = "wholesale_fx_tests.rs"]
@@ -48,7 +50,10 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
-        let mut sim = world();
+        Self::over(world())
+    }
+
+    fn over(mut sim: Simulation) -> Self {
         let ctx = sim.context_mut();
         let mut system = MerchantSystem {
             statics: Some(Statics::new(ctx)),

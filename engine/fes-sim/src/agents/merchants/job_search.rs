@@ -146,7 +146,7 @@ impl DetailedJob<'_> {
         sampled.stop(LOAD, mark);
     }
 
-    fn weigh_stocked_cells(
+    pub(super) fn weigh_stocked_cells(
         &mut self,
         a: usize,
         node: i32,

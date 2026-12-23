@@ -11,7 +11,7 @@ pub(super) const TIERS: [&str; 3] = ["primary", "secondary", "tertiary"];
 /// Lower-case `QualityGrade` names.
 pub(super) const GRADES: [&str; 4] = ["low", "mid", "high", "best"];
 /// Lower-case `RouteTerrain` names.
-pub(super) const TERRAINS: [&str; 4] = ["road", "mountain", "river", "sea"];
+pub(super) const TERRAINS: [&str; 5] = ["road", "mountain", "river", "sea", "trail"];
 
 /// A `FormatException` with the given text.
 pub(super) fn bad(message: &str) -> DataError {

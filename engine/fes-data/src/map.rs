@@ -159,13 +159,24 @@ fn read_route(t: &CsvTable, r: usize) -> Result<RouteDef, DataError> {
         travel_turns: t.get_int(r, "travel_turns")?,
         cost_per_unit: t.get_int(r, "cost_per_unit")?,
         base_fee: t.get_int_or(r, "base_fee", 0)?,
-        terrain: if t.get_string_or(r, "terrain", "")?.is_empty() {
-            RouteTerrain::Road
-        } else {
-            t.get_enum(r, "terrain")?
-        },
+        terrain: read_terrain(t, r)?,
         paved: t.get_int_or(r, "paved", 0)? != 0,
     })
+}
+
+/// Road when empty. Trails are made from the tiles, so the data may not name one.
+fn read_terrain(t: &CsvTable, r: usize) -> Result<RouteTerrain, DataError> {
+    if t.get_string_or(r, "terrain", "")?.is_empty() {
+        return Ok(RouteTerrain::Road);
+    }
+    match t.get_enum(r, "terrain")? {
+        RouteTerrain::Trail => Err(DataError::Format(format!(
+            "{} row {}: 'terrain' may not be Trail; trails come from the tile file.",
+            t.name(),
+            r + 1
+        ))),
+        terrain => Ok(terrain),
+    }
 }
 
 /// Tags are separated by '|'; blanks are ignored.

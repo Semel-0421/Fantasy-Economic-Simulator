@@ -37,8 +37,9 @@ macro_rules! named_enum {
 }
 
 named_enum! {
-    /// What a route crosses. River and sea routes are water.
-    RouteTerrain { Road = 0, Mountain = 1, River = 2, Sea = 3 }
+    /// What a route crosses. River and sea routes are water. A trail is a back way over the tiles
+    /// between two places, made by the engine and never written in the map data.
+    RouteTerrain { Road = 0, Mountain = 1, River = 2, Sea = 3, Trail = 4 }
 }
 
 impl RouteTerrain {

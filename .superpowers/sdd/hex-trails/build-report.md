@@ -146,3 +146,24 @@ Refusals also cover a river mark other than `1` and a wrong tile count, checked 
 - Green: `cargo nextest run -p fes-data --all-features`: `91 tests run: 91 passed, 7 skipped` (the 7 are the C# parity tests already outside the default profile).
 - `cargo fmt --all --check` and `cargo clippy -p fes-data --all-targets --all-features -- -D warnings` clean.
 
+## Task 2: the fifth terrain and the trail config
+
+Built: `RouteTerrain::Trail = 4`, `TERRAINS` and the three terrain arrays at five entries (Trail: extra turns 0, cost 1.0, danger 200 permille against 100 of Mountain), `fes-data/src/config/trail.rs` with the `trail.*` keys, defaults and ranges, and `map_routes.csv` refusing `Trail`.
+
+Every site that names a terrain, and what it does for Trail:
+
+| Site | For Trail |
+|---|---|
+| `fes-core/src/enums.rs` `is_water` | false |
+| `config/reader.rs`, `tiers_and_terrain.rs` | keys `terrain.trail.*` |
+| `config/parity.rs:445-451` | arrays of five |
+| `fes-sim/src/world/routes.rs:76-78` | extra turns and cost multiplier as for any terrain (Task 4) |
+| `world/extras.rs:268` | danger from the array |
+| `world/extras.rs:291`, `world/roads.rs:40`, `agents/travel_costs.rs:22`, `agents/places.rs:78`, `commands/places.rs:303`, `commands/travel.rs:105` | `is_water` only: not water |
+| `views.rs:505` | the number 4 |
+
+- Red: `cargo nextest run -p fes-data --all-features --test config_trail` did not compile (no `Trail`, no `trail_*`).
+- Green: `cargo nextest run -p fes-data -p fes-core --all-features`: `143 tests run: 143 passed, 7 skipped`. fmt and clippy of both packages clean.
+
+Departure: the plan asks for new values in the config fixtures. They are not recorded, by the order of this build. The 7 tests that read them (`effective_values_match_csharp`, `fields_match_csharp`, `hash_matches_csharp`, `missing_key_takes_default`, `definitions_match_csharp`, `hashes_match_csharp`, `crlf_bom_data_directory_hashes_like_lf`) are outside the default profile and fail the same way on 742ff2f, checked in a worktree of that commit.
+

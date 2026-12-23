@@ -185,7 +185,7 @@ Built: `fes-sim/src/world/trails.rs` (`compute_trails`, `Trail`). One search typ
 | charge: least / median / most | 2 / 3 / 8 | 2 / 2 / 7 |
 | time of `compute_trails` (test profile, this machine) | 0.3 ms | 26 to 33 ms |
 
-The code default of `merchants.judge_hops` is 1 and no shipped config changes it, so the merchant search grows with the ways out, about 2.6 times on fullscale, not with a power of them. Not timed (waits for the M3 join by the plan).
+Corrected after the final review: both shipped configs set `merchants.judge_hops,3` (`data/free/config.csv:153`, `data/fullscale/config.csv:151`; only the code default is 1). The merchant search therefore grows with the third power of the ways out; see "Cost of route finding" at the end and open question 5.
 
 ## Task 4: trails in the route table
 
@@ -247,7 +247,7 @@ Departures:
 
 Built: the map view lists for each route `trail: bool` and `tiles: Vec<[i32; 2]>` (axial `q, r`, start and end included, reversed on the way back, empty for other routes); `MapRouteView` is no longer `Copy` (nobody relied on it). `views::map_tiles(ctx) -> Option<MapTilesView>` gives `cols, rows, wrap` and per tile `terrain, river, node` (-1 for none), `None` without a tile file. Both are in the new `src/views/trails.rs`; `TrailPaths::of(route)` turns the path round for the way back.
 
-The consumers of spec section 7, read one by one. No consumer needed a change beyond Tasks 4 and 5.
+The consumers of spec section 7, read one by one. One consumer needed a change beyond Tasks 4 and 5, found by the final review: the opening forecast.
 
 | Consumer | Where | Result | Reason |
 |---|---|---|---|
@@ -266,7 +266,7 @@ The consumers of spec section 7, read one by one. No consumer needed a change be
 | production output market | `agents/production/lines.rs:37-48`, `seed.rs:101`, `:231` | works unchanged | haul cost of the shortest way; the line cache is keyed by the generation of the distances |
 | household buying up the chain | `economy/pricing/mod.rs:314` | works unchanged | asks only whether a parent market is reachable |
 | demand forecast | `agents/demand_forecast.rs:720`, `demand_forecast/bid_pass.rs:79` | works unchanged | the same question |
-| opening seeding | `agents/seeding/opening/opportunities.rs:504`, `:580`, `opportunities/survey.rs:273` | works unchanged | ways out and turns; tolls come from the carriage quote (Task 5) |
+| opening seeding | `agents/seeding/opening/opportunities.rs:504`, `:580`, `:758`, `opportunities/survey.rs:273` | changed (final review) | the forecast of a trading row asked the licence between nations on a trail; tolls come from the carriage quote (Task 5) |
 | custody returns | `I/custody/returns.rs:66` | works unchanged | own search over the route table, trails included |
 | player travel, trip quote view | `commands/travel.rs`, `views/trip_quote.rs:52` | changed (Tasks 4, 5) | levies, licence, insurance; weeks from the table |
 | road state and upkeep | `world/roads.rs:35`, `agents/roads.rs:63` | works unchanged | upkeep only on a paved route, and a trail cannot be paved |
@@ -285,3 +285,65 @@ Departures:
 - `ways_home_use_trails` is a unit test in `M/statics.rs`: the function is private, and a small table shows the case better than the shipped map.
 - The merchant test runs the merchants' own step for the departure and whole weeks after it.
 
+## Final review and fixes
+
+One fresh reviewer read the whole branch (068af05 against 742ff2f). No critical finding.
+
+- Fixed: `retail_route` (`agents/seeding/opening/opportunities.rs:758`) drew the licence between nations for a trail too, so the forecasts of new and moving trading companies refused what the job allows. It reads the random stream directly, so the Task 5 search for `license_row` missed it. `a_forecast_crosses_a_border_by_trail_without_a_licence`: `1 test run: 0 passed, 1 failed` ([false, false] for road and trail), after the fix `1 test run: 1 passed`. No trail of `data/free` crosses a border; the reviewer counts 275 of 2175 on fullscale.
+- Corrected: the statement on `merchants.judge_hops` in Task 3.
+- To the lead, not changed, because a change would alter approved rules: open questions 4, 5 and 6.
+- Minor, left as they are: `terrain.trail.cost_permille` and `terrain.trail.extra_turns` act after the charge floor and the turn limit, so a config other than the default (1000 and 0) can undo them (`world/routes.rs`, `push`); no test runs an unlicensed merchant over a computed trail between nations (the merchant tests turn a road into a trail and move the border).
+
+## Open questions for the lead (added to 0.5)
+
+5. **Merchant search cost.** With `judge_hops` 3 the reviewer counts, on fullscale and without turning back, 8.8 three-hop walks per node before trails and 92.5 after (one to three hops together about 7 times). It is bounded (at most 10 ways out), but it is the first anti-goal of the design. Permissions and node values are memoized, the walks are not. Choices: accept until the M3 timing, a lower `trail.max_per_place`, or a memo per (node, hops left). Used: nothing changed.
+6. **A request by road can become refused.** `walk` (`M/job_requests.rs:241`) follows only the shortest way. Where that way is now a trail that leaves the group's range, the group refuses, though a road stays in range. The reviewer counts on fullscale 1649 of about 46500 node pairs at region range and 1003 of about 53900 at nation range; on free none. The same can happen with the goods licence on a trail through another nation (`I/carriage/facility_direct.rs:173`), not counted. The design says merchants use the present route code and also that a road is never made worse. Used: nothing changed.
+
+Question 4 (`share_capacity`, `M/flow_job.rs:450`) belongs here too: by the mean ways out (1.83 before, 4.73 after) a road on fullscale gets about 40% of the weekly budget it had, also where the trails carry nothing. Whether capacity limits flow today is not measured.
+
+## Remark: evidence ahead of the clock
+
+`stats` refuses freight evidence of a week later than the clock when it restores a checkpoint. The test `rumors_conserve_money...` made such evidence with its second merchant step in a week. The engine runs the merchants once a week, so it cannot arise in play; the cause was traced in one failing run, not proven for all.
+
+## Cost of route finding, at the end
+
+- Precomputed at load or start: trails (26 to 33 ms on fullscale, test profile), then `RoadDistances` (one Dijkstra per node, cut at 8 turns). Both again after prehistory adds a road, never in a week.
+- Cached: per-route cost and danger, production lines (dropped when the generation of `RoadDistances` changes). The memo of the merchant search lives for one search. No cache was added and nothing new is saved. `TrailPaths` is derived like the route table.
+- Worst case per query: turns or cost, a binary search in one row; next hop, that for each way out (at most 10 on fullscale); `joined_by_trail`, a scan of the ways out of one place, asked only where a licence would be refused (`may_go`) or at a border (the forecast, cargo of the player); one look beyond, at most 10 x 9 x 9 walks at three hops.
+
+## For the client, after M3
+
+`web/` and `Tools/v44/` are not touched.
+
+- `web/src/data/files.ts`: load `map_tiles.csv` (optional file). Without it the browser world has no trails and another data hash than a native build of the same data, so saves do not move between them.
+- `web/src/sim/schema.ts`, `types.ts`: per route `trail: boolean`, `tiles: [q, r][]`; terrain 4; the new view `map_tiles` (`cols, rows, wrap, terrain[], river[], node[]`, or null).
+- `web/src/map/layout.ts:16`: a fifth entry in `TERRAIN_NAMES` and its texts in every language; until then `web/src/ui/travel.ts:75` calls a trail a road.
+- `web/src/map/hex_draw.ts:159`, `layout.ts:110`: draw a trail along its tiles, not as a road or a straight line.
+- Read the tiles from the engine instead of generating them.
+- Travel screen: no toll, no insurance offer (the engine refuses it: "No insurance on a trail."), no licence needed between nations. Road building: "A trail cannot be paved."
+
+Wasm leftovers met on the way: none.
+
+## Merged tree
+
+`origin/claude/plan4a-impl` at 00ddbdb merged without conflict (023654a).
+
+- fmt clean; clippy `-p fes-core -p fes-data -p fes-sim -p fes-golden --lib --tests --all-features -- -D warnings` clean.
+- fes-sim, `--lib --test integration --all-features`, filter `test(/trail|merchant|trip_quote|travel|request|carriage|supply|facility|contract|flow|scenario|coin_conservation|wait_on_road|road|places|agency|opportunit|relocat|map_view|world_module|world::|history_events|defen|state_projects|bond|coinage|fiscal|stock_market/)`: `804 tests run: 804 passed (4 slow), 1396 skipped`.
+- fes-data and fes-core, `--all-features`: `143 tests run: 143 passed, 7 skipped`.
+
+## Not checked, not measured
+
+- The full default suite (the 1396 skipped tests of fes-sim included), the long gate, benches, any long run.
+- Time of the merchant step, share of trade by trail, tariff income.
+- The counts in open questions 5 and 6 and the count of border trails are the reviewer's, from a separate script; not repeated here.
+- Fullscale in weekly play with trails.
+- The client with the new fields.
+
+## FOR THE CLOUD
+
+1. On the lead's order: the default suite once, `cargo nextest run --all-features` in `engine/`, and clippy for the whole workspace.
+2. Recorded fixtures that change, to be recorded again at M3: `fixtures/data/config_fields.json` and the other config fixtures (new keys, five terrain entries); the data hashes of `data/free` and `data/fullscale` (tile file and config); everything that holds the route count or the world hash (28 pairs, 56 routes on free; 2175 pairs, 4350 routes on fullscale); merchant, price, trade and start fixtures of both maps (new trade); the web fixture `map.json` (new fields).
+3. Two measurements at the M3 join, before and after: the time of the merchant step on `data/fullscale` (open question 5); the share of trade that moves by trail, with the tariff income.
+
+END OF REPORT

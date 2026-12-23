@@ -140,3 +140,10 @@ impl PartnershipBook {
             })
     }
 }
+
+impl CapitalDebt {
+    /// The week its age counts from.
+    pub(crate) fn due_since(&self) -> i32 {
+        self.taken_over.unwrap_or(self.made)
+    }
+}

@@ -157,3 +157,24 @@ pub fn coin_gap(sim: &Simulation) -> Vec<i64> {
     let gap = |(c, coins): (usize, &i64)| continent_money(sim, c) - coins;
     supply.iter().enumerate().map(gap).collect()
 }
+
+/// A debt of a merchant row for its own upkeep, `age` weeks old.
+#[allow(dead_code)]
+pub fn owe_upkeep(sim: &mut Simulation, row: usize, age: i32, outstanding: i64) {
+    use fes_sim::agents::intermediation::{Debt, DebtKind};
+    use fes_sim::agents::{AgentTable, ContractTable};
+    use fes_sim::stats::Account;
+    let home = sim.world().get::<AgentTable>().home[row];
+    let nodes = sim.context().services.get::<fes_sim::world::NodeTable>();
+    let debt = Debt {
+        debtor: Account::Merchant(row as i32),
+        creditor: Account::Households(Account::Households(home).node(sim.world())),
+        currency: fes_sim::world::node_currency(nodes, home),
+        kind: DebtKind::OwnUpkeep,
+        accrual_turn: sim.context().turn() - age,
+        row: Some(row as i32),
+        outstanding,
+    };
+    let table = sim.context_mut().world.get_mut::<ContractTable>();
+    table.intermediation.debts.push(debt);
+}

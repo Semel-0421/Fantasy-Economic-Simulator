@@ -235,7 +235,6 @@ impl Scene {
         agents.destination[a] = -1;
         agents.arrival_turn[a] = -1;
         agents.cash[a] = PLENTY;
-        agents.negative_cash_weeks[a] = 0;
         let cargo = w.get_mut::<CargoTable>();
         cargo.clear(MERCHANT_HOLDER_BASE + a as i32);
         if setup.aboard_there > 0 {

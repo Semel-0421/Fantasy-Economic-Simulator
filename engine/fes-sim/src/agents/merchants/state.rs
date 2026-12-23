@@ -1,5 +1,6 @@
 //! Moves the columns the detailed job writes out of the world and back (O(1) per column), so the
 //! job can hold them all mutably while it reads the rest of the world.
+use super::exits::own_debts::debt_ages;
 use super::job::JobState;
 use super::AgentTable;
 use crate::agents::credit::{Liens, PaidLot};
@@ -85,12 +86,12 @@ impl JobState {
                 (holder_node(world, load.source_holder) == Some(load.origin)).then_some(id)
             })
             .collect();
+        s.debt_age = debt_ages(world);
         let agents = world.get_mut::<AgentTable>();
         s.memory = take(&mut agents.memory);
         s.node = take(&mut agents.node);
         s.destination = take(&mut agents.destination);
         s.arrival_turn = take(&mut agents.arrival_turn);
-        s.negative_weeks = take(&mut agents.negative_cash_weeks);
         s.cash = take(&mut agents.cash);
         s.load_cost = take(&mut agents.load_cost);
         s.hedge = take(&mut agents.hedge_floor);
@@ -146,7 +147,6 @@ impl JobState {
         agents.node = s.node;
         agents.destination = s.destination;
         agents.arrival_turn = s.arrival_turn;
-        agents.negative_cash_weeks = s.negative_weeks;
         agents.cash = s.cash;
         agents.load_cost = s.load_cost;
         agents.hedge_floor = s.hedge;

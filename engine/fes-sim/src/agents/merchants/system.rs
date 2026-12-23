@@ -3,6 +3,7 @@
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
 use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
+use super::exits::{list_bankrupts, own_debts::collect_own_debts};
 use super::job::{DetailedJob, JobGroups, JobPlaces, JobRules, JobState, Scratch};
 use super::needs::refresh_needs;
 use super::statics::Statics;
@@ -20,6 +21,7 @@ use crate::agents::{
 };
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -346,10 +348,6 @@ impl MerchantSystem {
             ),
             field("MerchantSystem.scratch.trip_stats", x.trip_stats.to_vec()),
             field(
-                "MerchantSystem.scratch.bankrupt",
-                self.scratch.bankrupt.iter().map(|&x| x as i64).collect(),
-            ),
-            field(
                 "MerchantSystem.scratch.insolvent",
                 self.scratch.insolvent.iter().map(|&x| x as i64).collect(),
             ),
@@ -473,8 +471,21 @@ impl MerchantSystem {
         ctx.timed("merchants/accept_supply_arrivals", |ctx| {
             crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals)
         });
+        self.settle_own_debts(ctx);
+    }
+
+    /// The rows pay their own debts, and those that stay insolvent are bankrupt.
+    fn settle_own_debts(&mut self, ctx: &mut SimContext) {
+        ctx.timed("merchants/own_debts", |ctx| {
+            let mut budget = ExchangeBudget::take(&mut ctx.world);
+            collect_own_debts(ctx, &mut budget);
+            budget.put_back(&mut ctx.world);
+        });
         let mark = ctx.world.probe().timer();
-        let mut bankrupt = std::mem::take(&mut self.scratch.bankrupt);
+        let mut bankrupt: Vec<i32> = list_bankrupts(ctx)
+            .into_iter()
+            .map(|(row, _)| row)
+            .collect();
         bankrupt.extend_from_slice(&self.scratch.insolvent);
         bankrupt.sort_unstable();
         bankrupt.dedup();
@@ -688,7 +699,6 @@ impl MerchantSystem {
         x.cell_bits.resize(markets * goods.div_ceil(64), 0);
         x.cells_before.resize(markets * goods.div_ceil(64), 0);
         x.cell_words = 0;
-        x.bankrupt.clear();
         let banks = ctx.world.get::<PrivateBanks>();
         let groups = ctx.world.get::<GroupTable>();
         let share = if db.config.hedge_fee.raw() > 0 {

@@ -171,15 +171,7 @@ impl DetailedJob<'_> {
                 (employer, &[]),
             );
         }
-        let household = self.household(origin);
-        let paid = self.pay_there(row, origin, household, fee, TransferKind::RouteFee);
-        self.unpaid(
-            Self::merchant(row),
-            household,
-            fee - paid,
-            TransferKind::RouteFee,
-        );
-        paid
+        self.pay_own_operating_cost(row, origin, fee, TransferKind::RouteFee)
     }
 
     pub(super) fn pay_facility_load_toll(

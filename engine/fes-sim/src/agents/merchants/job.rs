@@ -169,7 +169,7 @@ pub struct JobState {
     pub node: Vec<i32>,
     pub destination: Vec<i32>,
     pub arrival_turn: Vec<i32>,
-    pub negative_weeks: Vec<i32>,
+    pub debt_age: Vec<i32>,
     pub cash: Vec<i64>,
     pub load_cost: Vec<i64>,
     pub hedge: Vec<i64>,
@@ -267,7 +267,6 @@ pub struct Scratch {
     /// Per nation: what its postal and its trade bank may still pay out on price cover this week.
     pub hedge_room: Vec<[i64; 2]>,
     pub trip_stats: [i64; TRIP_STATS],
-    pub bankrupt: Vec<i32>,
     pub insolvent: Vec<i32>,
     pub relocating_rows: Vec<usize>,
 }
@@ -747,7 +746,7 @@ impl DetailedJob<'_> {
         self.x.first_row[a] = self.s.cargo_quantity.len() as i32 - 1;
     }
 
-    /// A new group replaces one that cannot cover its wages for consecutive weeks.
+    /// The week's upkeep. What the row or its employer cannot pay stays owed.
     pub(super) fn pay_upkeep(&mut self, a: usize) {
         use crate::stats::TransferKind;
 
@@ -756,25 +755,9 @@ impl DetailedJob<'_> {
         let paid = if let Some(&employer) = self.s.intermediation_rows.get(&a) {
             self.pay_employer_operating_cost(a, node, upkeep, TransferKind::Upkeep, (employer, &[]))
         } else {
-            let household = self.household(node);
-            let kind = TransferKind::Wage;
-            let paid = self.pay_there(a, node, household, upkeep, kind);
-            self.unpaid(Self::merchant(a), household, upkeep - paid, kind);
-            paid
+            self.pay_own_operating_cost(a, node, upkeep, TransferKind::Wage)
         };
         self.x.trip_stats[14] += paid;
-        self.observe_upkeep(a, paid, upkeep);
-    }
-
-    pub(super) fn observe_upkeep(&mut self, a: usize, paid: i64, upkeep: i64) {
-        if self.s.intermediation_rows.contains_key(&a) || paid == upkeep && self.s.cash[a] >= 0 {
-            self.s.negative_weeks[a] = 0;
-            return;
-        }
-        self.s.negative_weeks[a] += 1;
-        if self.s.negative_weeks[a] >= self.r.bankrupt_weeks {
-            self.x.bankrupt.push(a as i32);
-        }
     }
 
     pub(super) fn upkeep(&self, a: usize) -> i64 {

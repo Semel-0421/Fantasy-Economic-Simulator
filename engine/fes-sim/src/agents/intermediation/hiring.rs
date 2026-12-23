@@ -3,6 +3,7 @@ mod employer_rows;
 pub mod lifecycle;
 mod scans;
 pub(in crate::agents::intermediation) mod valuation;
+use super::arrears::owed_on_own_account;
 use super::{carriage, custody, Debt, DebtKind, Dismissal, DismissalCause, SettlementStatus};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
@@ -447,7 +448,9 @@ pub(crate) fn run_payroll(
     let mut order: Vec<_> = debts
         .iter()
         .enumerate()
-        .filter(|(_, d)| d.kind == DebtKind::Wage && d.outstanding > 0)
+        .filter(|(_, d)| {
+            d.kind == DebtKind::Wage && d.outstanding > 0 && !owed_on_own_account(world, d)
+        })
         .map(|(i, d)| (d.debtor, d.accrual_turn, d.row, i))
         .collect();
     order.sort();

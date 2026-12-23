@@ -142,10 +142,7 @@ impl DetailedJob<'_> {
     ) -> i64 {
         let Account::Group(group) = self.s.carriage_terms[&id].carrier else {
             // R-46: a merchant row carrying for itself pays its own operating costs.
-            let household = self.household(node);
-            let paid = self.pay_there(row, node, household, amount, kind);
-            self.unpaid(Self::merchant(row), household, amount - paid, kind);
-            return paid;
+            return self.pay_own_operating_cost(row, node, amount, kind);
         };
         let merchant = Self::merchant(row);
         let carrier = Account::Group(group);
@@ -184,7 +181,6 @@ impl DetailedJob<'_> {
         let paid =
             self.pay_carriage_operating_cost(row, self.s.node[row], upkeep, TransferKind::Upkeep);
         self.x.trip_stats[14] += paid;
-        self.observe_upkeep(row, paid, upkeep);
     }
 
     pub(in crate::agents::merchants) fn pay_carriage_route(

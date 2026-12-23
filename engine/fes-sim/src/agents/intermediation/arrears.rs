@@ -2,6 +2,7 @@
 use super::hiring::{pay_from_unit_with, payroll_employer, Conversion, EmployerRows};
 use super::tax::{pay_company_refund, pay_company_tax};
 use super::{CarriageTollArrear, Debt, DebtKind};
+use crate::agents::merchants::exits::on_own_account;
 use crate::agents::ContractTable;
 use crate::probe::Counter;
 use crate::stats::{Account, Accrual, TransferKind};
@@ -32,6 +33,11 @@ pub(crate) fn record_job_debts(world: &mut WorldState, debts: Vec<Debt>) {
         .extend(debts);
 }
 
+/// A debt of a merchant row on its own account: the row has served it right after it acted.
+pub(crate) fn owed_on_own_account(world: &WorldState, debt: &Debt) -> bool {
+    matches!(debt.debtor, Account::Merchant(row) if on_own_account(world, row))
+}
+
 /// Collect each debtor's prior claims, oldest accrual first, then by creditor treasury.
 /// Returns principal discharged in the obligations' currencies.
 pub(crate) fn collect_arrears(
@@ -50,6 +56,7 @@ pub(crate) fn collect_arrears(
         .enumerate()
         .filter(|(_, debt)| {
             debt.outstanding > 0
+                && !owed_on_own_account(world, debt)
                 && match debt.kind {
                     DebtKind::Toll => true,
                     DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => {
@@ -98,8 +105,16 @@ pub(crate) fn collect_arrears(
     discharged
 }
 
+/// Both weekly collections of arrears: the rows' own debts, then those of companies.
 #[cfg(test)]
-pub(crate) use collect_arrears as collect_toll_arrears;
+pub(crate) fn collect_toll_arrears(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+) -> i64 {
+    use crate::agents::merchants::exits::own_debts::collect_from_rows;
+    collect_from_rows(world, nodes, conversion) + collect_arrears(world, nodes, conversion)
+}
 
 fn pay_claim(
     world: &mut WorldState,
@@ -153,7 +168,8 @@ pub(crate) fn collect_operating_arrears(
         .iter_mut()
         .filter_map(|debt| {
             let kind = operating_cost_kind(debt.kind)?;
-            (debt.accrual_turn < week && debt.outstanding > 0).then_some((debt, kind))
+            (debt.accrual_turn < week && debt.outstanding > 0 && !owed_on_own_account(world, debt))
+                .then_some((debt, kind))
         })
         .collect();
     order.sort_by_key(|(debt, _)| debt.accrual_turn);
@@ -204,7 +220,7 @@ pub fn write_off_operating_arrears(world: &mut WorldState, group: i32) {
     }
 }
 
-fn take_tolls(table: &mut ContractTable) -> (Vec<Debt>, Vec<(i32, i32)>) {
+pub(crate) fn take_tolls(table: &mut ContractTable) -> (Vec<Debt>, Vec<(i32, i32)>) {
     let mut debts = std::mem::take(&mut table.intermediation.debts);
     let mut links = Vec::new();
     for (&contract, progress) in &mut table.carriage_progress {
@@ -216,7 +232,11 @@ fn take_tolls(table: &mut ContractTable) -> (Vec<Debt>, Vec<(i32, i32)>) {
     (debts, links)
 }
 
-fn restore_linked_tolls(table: &mut ContractTable, debts: Vec<Debt>, links: Vec<(i32, i32)>) {
+pub(crate) fn restore_linked_tolls(
+    table: &mut ContractTable,
+    debts: Vec<Debt>,
+    links: Vec<(i32, i32)>,
+) {
     for (debt, (contract, dispatch)) in debts.into_iter().zip(links) {
         if debt.outstanding > 0 {
             table

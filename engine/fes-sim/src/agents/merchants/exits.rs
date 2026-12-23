@@ -1,8 +1,14 @@
 //! What is saved of merchants that fail, wait or start again (merchant exits, parts B and C).
+pub(crate) mod own_debts;
+#[cfg(test)]
+pub(crate) mod rig;
+
+use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::state::{saved_record, Reader, Wire, Writer};
+use crate::agents::intermediation::DebtKind;
 use crate::agents::AgentTable;
 use crate::world::WorldState;
-use crate::SimClock;
+use crate::{SimClock, SimContext};
 use fes_core::io::IoError;
 use std::collections::BTreeMap;
 
@@ -50,4 +56,53 @@ impl ExitBook {
                 .all(|week| (0..=turn).contains(&week))
         })
     }
+}
+
+/// The order in which an insolvent row's debts are paid (design 6.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PayRank {
+    Wage = 2,
+    Client = 3,
+    Tax = 4,
+    Operating = 6,
+    #[allow(dead_code)]
+    Credit = 7,
+    Capital = 8,
+}
+
+pub(crate) fn rank_of(kind: DebtKind) -> PayRank {
+    match kind {
+        DebtKind::Wage => PayRank::Wage,
+        DebtKind::Shipper | DebtKind::Consignor | DebtKind::AdvanceRefund => PayRank::Client,
+        DebtKind::Tax | DebtKind::SeveranceTax | DebtKind::TaxRefund => PayRank::Tax,
+        DebtKind::EmployerUpkeep
+        | DebtKind::EmployerRouteFee
+        | DebtKind::Toll
+        | DebtKind::OwnUpkeep
+        | DebtKind::OwnRouteFee => PayRank::Operating,
+        DebtKind::SpinOff => PayRank::Capital,
+    }
+}
+
+/// Whether the row trades for itself: it is neither a member of a company nor a direct hire.
+pub(crate) fn on_own_account(world: &WorldState, row: i32) -> bool {
+    payroll_employer(world, row).is_none()
+}
+
+/// Why a row is bankrupt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BankruptcyCause {
+    OwnDebt,
+}
+
+/// The bankrupts of the week, in row order: rows on their own account whose oldest own debt has
+/// reached the limit.
+pub(crate) fn list_bankrupts(ctx: &SimContext) -> Vec<(i32, BankruptcyCause)> {
+    let limit = ctx.services.database.config.merchant_bankrupt_weeks;
+    let ages = own_debts::debt_ages(&ctx.world);
+    (0..)
+        .zip(ages)
+        .filter(|&(_, age)| age > 0 && age >= limit)
+        .map(|(row, _)| (row, BankruptcyCause::OwnDebt))
+        .collect()
 }

@@ -1,5 +1,6 @@
 //! A group that spent too many weeks below zero is replaced by a new one at its home (C#
 //! `ArbitrageMerchantBehavior.GoBankrupt`, DEC-011).
+use super::exits::own_debts::write_off_own_debts;
 use super::{capital_start, AgentTable, NodeMemory, VEHICLE_PACK};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::intermediation::{custody, tax_books};
@@ -142,6 +143,8 @@ fn recapitalize(ctx: &mut SimContext, a: usize) -> bool {
     agents.destination[a] = -1;
     agents.arrival_turn[a] = -1;
     ctx.services.get_mut::<MerchantTripStats>().lost_with_groups += lost;
+    // The new start must not pay the old debts.
+    write_off_own_debts(&mut ctx.world, merchant);
     let nodes = ctx.services.get::<NodeTable>();
     let owner = Account::Group(group);
     let operator = Account::Merchant(merchant);
@@ -179,7 +182,6 @@ fn recapitalize(ctx: &mut SimContext, a: usize) -> bool {
         .remove(&merchant);
     let continent = nodes.continent[home as usize];
     let (agents, genetics) = ctx.world.get2_mut::<AgentTable, MerchantGenetics>();
-    agents.negative_cash_weeks[a] = 0;
     agents.memory[a] = NodeMemory::EMPTY;
     if config.merchant_traits_enabled {
         // The replacement is a new generation: its trait follows what has been working.

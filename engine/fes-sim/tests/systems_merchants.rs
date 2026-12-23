@@ -205,8 +205,9 @@ fn merchant_below_zero_cash_is_replaced_at_home() {
         .database
         .config
         .merchant_bankrupt_weeks;
+    // The first unpaid upkeep reaches the limit `weeks` turns after it was made.
     let mut bankrupt = 0;
-    for _ in 0..weeks {
+    for _ in 0..=weeks {
         bankrupt += step(&mut sim)
             .iter()
             .filter(|e| {

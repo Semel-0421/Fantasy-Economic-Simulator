@@ -77,6 +77,18 @@ Load rules added, and why the engine cannot break them:
 | `since`, `made`, `taken_over` and the weeks of an exit record lie in 0..=turn | All are written with the current turn; `restart_from` may lie ahead and is only not negative |
 | `passed` lies in 0..=what is unpaid of the claim | Written only by the takeover of Task 13, from `remaining()` |
 
+### Task 3: own debts are debts
+
+Built: `merchants/exits/own_debts.rs` (`debt_ages`, `collect_own_debts`, `write_off_own_debts`), `PayRank`, `rank_of`, `on_own_account`, `list_bankrupts` in `merchants/exits.rs`, `pay_own_operating_cost` in `job_coins.rs`, `JobState.debt_age`. The test rig of one row on its own account is `merchants/exits/rig.rs` (`Solo`).
+
+- Before: compile failure only (module missing). After: 431 of 431 for `own_debts | merchant | arrears | payment_tests | severance | carriage | custody | intermediation | partnership | contract | old_save` and the integration modules `merchant_sales`, `requests_merchants`, `systems_merchants`; the last small change was checked with 312 of 312 of the same list without `intermediation`.
+- `negative_cash_weeks` of merchants stays a saved column, is written 0 and read by nobody (no layout change). `scratch.bankrupt` is gone.
+- Departure: the two other places where a row on its own account left a route fee as a note only, `job_facility.rs` `facility_route_fee` and the trade route fee in `job_trip.rs`, are debts now too. Spec 6.1 says "upkeep and route fees" without exception. The journal accrual is the same as before.
+- Departure: debts an employed row still owes itself (severance tax) stay with `collect_arrears`, and its age is 0: an employed row is never bankrupt by its own debts. The kinds only an own-account row can have are served by the new pass whoever employs the row, because no other pass knows them.
+- `the_age_decides_whether_a_row_lasts_a_trip` stands in `system/payment_tests.rs`, next to the job rig it needs.
+- Repaired tests keep their assertions. `collect_toll_arrears` of the tests runs both passes. `merchant_below_zero_cash_is_replaced_at_home` runs one more week: the first unpaid upkeep has the age `weeks` only that many turns later. The two tests that set a count of weeks set a debt of that age. `group_that_would_not_last_the_trip...` checks that the debt is paid where it checked that the count is 0.
+- No load rule added.
+
 ## Balancing list
 
 None yet.

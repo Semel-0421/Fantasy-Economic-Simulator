@@ -16,6 +16,7 @@ use fes_core::{Fx, WorldLevel};
 use Account::*;
 
 mod gdp;
+mod money;
 mod real;
 
 fn line(payer: Account, payee: Account, kind: TransferKind) -> Option<BoundaryLine> {

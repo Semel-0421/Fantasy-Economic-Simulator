@@ -8,6 +8,52 @@ use crate::SimContext;
 use fes_core::WorldLevel;
 use std::collections::BTreeMap;
 
+/// The observed prices of a year (quarter 0) or a quarter in which every week was seen.
+fn complete_period(ctx: &SimContext, year: i32, quarter: u8) -> Option<&PricePeriod> {
+    let prices = &ctx.world.price_evidence;
+    let (records, weeks) = if quarter == 0 {
+        (&prices.yearly, WEEKS_PER_YEAR)
+    } else {
+        (&prices.quarters, WEEKS_PER_QUARTER)
+    };
+    let mut records = records.iter();
+    let period = records.find(|p| p.year == year && p.quarter == quarter)?;
+    (period.weeks == weeks as u32).then_some(period)
+}
+
+fn inside(nodes: &NodeTable, scope: Scope, node: i32) -> bool {
+    match scope {
+        Scope::World => true,
+        Scope::Continent(id) => nodes.continent[node as usize] == id,
+        Scope::Nation(id) => nodes.ancestor_at(node, WorldLevel::Nation) == id,
+        Scope::Region(id) => nodes.ancestor_at(node, WorldLevel::Region) == id,
+    }
+}
+
+/// The index of the year-2 market basket, base 10000, of a year (quarter 0) or a quarter. The
+/// base first exists at the close of that year.
+pub(in crate::stats) fn second_year_index(
+    ctx: &SimContext,
+    nodes: &NodeTable,
+    scope: Scope,
+    (year, quarter): (i32, u8),
+) -> Option<i128> {
+    let current = complete_period(ctx, year, quarter)?;
+    if year < 2 || year == 2 && (1..4).contains(&quarter) {
+        return None;
+    }
+    let base = ctx.world.price_evidence.second_year.as_ref()?;
+    let markets = ctx.world.try_get::<MarketStore>()?;
+    let weights = price_cells(markets)
+        .enumerate()
+        .filter(|&(_, (outlet, _))| inside(nodes, scope, outlet as i32))
+        .map(|(i, _)| {
+            let demand = base.cells.get(i).and_then(|cell| cell.net_market_demand());
+            (i, demand.map(i128::from))
+        });
+    fixed_index(base, current, weights, scope == Scope::World)
+}
+
 pub(super) fn table(
     ctx: &SimContext,
     nodes: &NodeTable,
@@ -16,29 +62,8 @@ pub(super) fn table(
 ) -> Option<TableView> {
     let prices = &ctx.world.price_evidence;
     let markets = ctx.world.try_get::<MarketStore>()?;
-    let annual = observation.quarter == 0;
-    let records = if annual {
-        &prices.yearly
-    } else {
-        &prices.quarters
-    };
-    let current = records
-        .iter()
-        .find(|p| p.year == observation.year && p.quarter == observation.quarter)?;
-    let weeks = if annual {
-        WEEKS_PER_YEAR
-    } else {
-        WEEKS_PER_QUARTER
-    };
-    if current.weeks != weeks as u32 {
-        return None;
-    }
-    let inside = |node: i32| match scope {
-        Scope::World => true,
-        Scope::Continent(id) => nodes.continent[node as usize] == id,
-        Scope::Nation(id) => nodes.ancestor_at(node, WorldLevel::Nation) == id,
-        Scope::Region(id) => nodes.ancestor_at(node, WorldLevel::Region) == id,
-    };
+    let current = complete_period(ctx, observation.year, observation.quarter)?;
+    let inside = |node| inside(nodes, scope, node);
     let mut rows = Vec::new();
     let cells: Vec<_> = price_cells(markets).collect();
     if let Some(base) = &prices.first_quarter {
@@ -67,26 +92,9 @@ pub(super) fn table(
             rows.push(("첫 분기 가계 구매 바구니".into(), vec![index]));
         }
     }
-    // The second-year base first exists at the close of its fourth quarter.
-    if current.year > 2 || (current.year == 2 && (annual || current.quarter == 4)) {
-        if let Some(base) = &prices.second_year {
-            let weights = cells
-                .iter()
-                .enumerate()
-                .filter(|(_, (outlet, _))| inside(*outlet as i32))
-                .map(|(i, _)| {
-                    (
-                        i,
-                        base.cells
-                            .get(i)
-                            .and_then(|cell| cell.net_market_demand())
-                            .map(i128::from),
-                    )
-                });
-            if let Some(index) = fixed_index(base, current, weights, scope == Scope::World) {
-                rows.push(("2년 차 시장 수요 바구니".into(), vec![index]));
-            }
-        }
+    let year = (observation.year, observation.quarter);
+    if let Some(index) = second_year_index(ctx, nodes, scope, year) {
+        rows.push(("2년 차 시장 수요 바구니".into(), vec![index]));
     }
     (!rows.is_empty()).then_some(TableView {
         columns: vec!["게시가격 지수(기준 10000)"],

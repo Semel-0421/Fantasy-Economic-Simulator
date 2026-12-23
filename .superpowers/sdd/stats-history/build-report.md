@@ -225,7 +225,7 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
   file does not grow past reading.
 - Step 4 (the lines of a 3-year free run) was not run: it is a long run that needs the user's yes.
 
-## Task 11: real GDP and the deflator
+## Task 11: real GDP and the deflator (`1b26005`)
 
 - Built: `stats/macro_accounts/real.rs` (`ReferencePrices`, `real`, `real_goods_output`), saved as `StatsSeries::reference`
   and set in `close_quarter` when the year ring's newest year is year 2.
@@ -236,3 +236,13 @@ first). Fixtures are not re-recorded by order; said once on the pull request.
   - A good whose mean price is below one raw unit counts as one without a reference price: a price of 0 would drop it.
   - The lines that are deflated by the ratio are converted as two sums (output, intermediate), so each side is divided once.
   - A deflator below zero (nominal GDP below zero with a real one above) gives no real figure, as a deflator of zero does.
+
+## Task 12: money, velocity, real balances and real interest
+
+- Built: `stats/macro_accounts/money.rs` (`money`, `published_inflation`, `real_rates`);
+  `price_index::second_year_index` gives the year-2 basket index as a number, and the price table reads it.
+- Tests: all twelve of the plan (`macro_accounts_tests/money.rs`) with the office and price-index tests ->
+  `19 tests run: 19 passed`.
+- Scratch comparison: 53 / 54 match.
+- Note: the identity checks run on the fixture's scopes with a GDP of 0 or more. A division cuts towards zero, so the
+  plan's one-sided bound cannot hold for a negative GDP.

@@ -206,7 +206,8 @@ fn state_may_sell(world: &WorldState, config: &SimulationConfig, n: usize) -> bo
 const NEW_HOLDER: i32 = i32::MAX;
 
 /// A sale the state makes itself: up to `asked` within its room, into its wallet. What it could
-/// have sold and the buyers were short of is counted for the year (D1). Returns the coins.
+/// have sold and the buyers were short of counts for the year (D1), the largest of its sales: two
+/// sales of a week see the same room. Returns the coins.
 pub(crate) fn sell_for_state(
     world: &mut WorldState,
     offers: &mut BondOffers,
@@ -232,13 +233,13 @@ pub(crate) fn sell_for_state(
     } else {
         0
     };
-    let unsold = sellable - raised;
     // The desk rounds each buyer's share down, under a coin a buyer: that is no lack of buyers.
-    if unsold >= buyers.max(1) {
-        if let Some(cred) = world.try_get_mut::<Credibility>() {
-            let year = &mut cred.unsold_bonds[nation as usize];
-            *year = year.saturating_add(unsold);
-        }
+    let gap = amount - raised;
+    let lacking = if gap >= buyers.max(1) { gap } else { 0 };
+    let unsold = sellable - amount + lacking;
+    if let Some(cred) = world.try_get_mut::<Credibility>() {
+        let year = &mut cred.unsold_bonds[nation as usize];
+        *year = unsold.max(*year);
     }
     raised
 }

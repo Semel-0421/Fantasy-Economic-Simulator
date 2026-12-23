@@ -15,12 +15,10 @@ pub const NO_ISSUER: i32 = -1;
 pub const SOLITH: usize = 0;
 pub const ARGEN: usize = 1;
 /// Most fine units of one metal a nation's figure may hold in a save: bullion × par stays inside
-/// i64 for any par below 2^22.
+/// i64 for any par below `fes_data::config::PAR_LIMIT`.
 pub const METAL_LIMIT: i64 = 1 << 40;
 
-/// The most coins a continent may have: the path stops there, no remint passes it, and a save over
-/// it is refused. It leaves eight times room for a permille product in i64.
-pub const COIN_LIMIT: i64 = 1 << 50;
+pub use fes_data::config::COIN_LIMIT;
 
 /// The data values of the coinage rules (spec M1, M2, K1, L4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,8 +77,6 @@ pub struct Coinage {
     pub mint_gain: Vec<i64>,
     /// Coins paid to the nation for lots it sold, since world start; no rule reads it.
     pub sale_proceeds: Vec<i64>,
-    /// Nations that buy no metal this week (P3b), set before production; not saved.
-    pub suspended: Vec<bool>,
     // per continent
     pub path_target: Vec<i64>,
     // coin ledger rows, sorted by (continent, issuer, fineness)
@@ -126,7 +122,6 @@ impl Coinage {
             spent_on_metal: vec![0; nation_count],
             mint_gain: vec![0; nation_count],
             sale_proceeds: vec![0; nation_count],
-            suspended: vec![false; nation_count],
             path_target: vec![0; continent_count],
             ledger_continent: Vec::new(),
             ledger_issuer: Vec::new(),

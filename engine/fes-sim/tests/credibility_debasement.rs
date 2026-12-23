@@ -224,6 +224,21 @@ fn unsold_bonds_stand_in_for_the_debt_limit() {
     }
 }
 
+/// D1a: in an emergency one shallow deficit year is enough with bonds the buyers left.
+#[test]
+fn unsold_bonds_debase_in_a_shallow_deficit_of_an_emergency() {
+    for (unsold, behind, steps) in [(1, 0, 1), (0, 0, 0), (1, 1, 0)] {
+        let mut sim = build_sample(&["emergency.chance_permille,0"]);
+        set_year_end(&mut sim, 900_000, 0);
+        fiscal::give_expected(&mut sim, N, 1_000_000);
+        begin_emergency_week(&mut sim);
+        let c = cred_mut(&mut sim);
+        c.unsold_bonds[N] = unsold;
+        c.behind_at_year_end[N] = behind;
+        assert_eq!(decided(&mut sim), steps, "unsold {unsold}, behind {behind}");
+    }
+}
+
 /// Nation 0 is in an emergency after one deficit year and has no metal.
 fn begin_emergency_week(sim: &mut Simulation) {
     let c = cred_mut(sim);
@@ -556,6 +571,30 @@ fn ledger_rows_the_mints_could_not_strike_are_refused() {
         assert!(loads(&sim));
         spoil(sim.context_mut().world.get_mut::<Coinage>());
         assert!(!loads(&sim), "spoil {i}");
+    }
+}
+
+/// The minimum bounds the steps of a debasement, not what a save may hold.
+#[test]
+fn a_fineness_under_the_minimum_loads() {
+    let mut sim = build_sample(&["coinage.min_fineness_permille,400"]);
+    cred_mut(&mut sim).fineness[N] = 300;
+    run_remint(&mut sim);
+    assert!(row(&sim, N, 300) > 0);
+    assert!(loads(&sim));
+}
+
+/// D3: a nation's gain is its part of the continent's extra pieces.
+#[test]
+fn remint_gains_that_are_not_the_extra_pieces_are_refused() {
+    let mut sim = build_sample(&[]);
+    cred_mut(&mut sim).fineness[N] = 900;
+    run_remint(&mut sim);
+    let gain = cred(&sim).remint_gain[N];
+    assert!(gain > 0 && loads(&sim));
+    for other in [0, gain - 1, gain + 1, COIN_LIMIT, i64::MAX] {
+        cred_mut(&mut sim).remint_gain[N] = other;
+        assert!(!loads(&sim), "gain {other} of {gain}");
     }
 }
 

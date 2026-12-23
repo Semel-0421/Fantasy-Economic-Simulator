@@ -553,7 +553,8 @@ fn service_never_exceeds_the_pledge_when_a_bond_is_sold() {
     assert_conserved(&sim, "after the sales");
 }
 
-/// The weekly sale for the towns counts as a bill's does.
+/// The weekly sale for the towns counts as a bill's does; two sales of a week that see the same
+/// room count once, by the larger lack.
 #[test]
 fn a_town_sale_without_buyers_counts_as_unsold() {
     const LACK: i64 = 200;
@@ -581,6 +582,13 @@ fn a_town_sale_without_buyers_counts_as_unsold() {
         short_town(&mut sim, 0, budget + LACK);
         credit_week(&mut sim);
         assert_eq!(unsold_of(&sim, 0), unsold, "buyers: {buyers}");
+        if !buyers {
+            drain_wallet(&mut sim, 0);
+            for bill in [LACK + 100, LACK] {
+                fes_sim::economy::emergency::pay_bill(sim.context_mut(), 0, bill);
+                assert_eq!(unsold_of(&sim, 0), LACK + 100, "bill {bill}");
+            }
+        }
     }
 }
 

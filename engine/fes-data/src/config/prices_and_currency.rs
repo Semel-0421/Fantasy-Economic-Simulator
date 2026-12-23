@@ -1,7 +1,7 @@
 //! C# `ApplyPricesAndCurrency`.
 
 use super::reader::{bad, Reader};
-use super::SimulationConfig;
+use super::{SimulationConfig, COIN_LIMIT, PAR_LIMIT};
 use crate::DataError;
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
@@ -14,8 +14,14 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.currency_k_permille = r.long("currency.k_permille", c.currency_k_permille)?;
     c.coins_per_solith = r.long("coinage.coins_per_solith", c.coins_per_solith)?;
     c.coins_per_argen = r.long("coinage.coins_per_argen", c.coins_per_argen)?;
-    if c.coins_per_solith < 1 || c.coins_per_argen < 1 {
-        return Err(bad("config.csv: coinage.coins_per_* must be >= 1."));
+    let pars = [c.coins_per_solith, c.coins_per_argen];
+    if pars.iter().any(|par| !(1..PAR_LIMIT).contains(par)) {
+        return Err(bad(
+            "config.csv: coinage.coins_per_* must be >= 1 and below 2^22.",
+        ));
+    }
+    if !(0..=COIN_LIMIT).contains(&c.initial_coin_supply) {
+        return Err(bad("config.csv: currency.coin_supply must be 0..=2^50."));
     }
     c.mint_bullion_years_permille =
         r.long("mint.bullion_years_permille", c.mint_bullion_years_permille)?;
@@ -23,6 +29,11 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         "currency.standard_fineness_permille",
         c.currency_standard_fineness_permille,
     )?;
+    if c.currency_standard_fineness_permille < 1 {
+        return Err(bad(
+            "config.csv: currency.standard_fineness_permille must be >= 1.",
+        ));
+    }
     apply_mining(c, r)
 }
 

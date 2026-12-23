@@ -11,14 +11,14 @@ use common::{assert_conserved, build_sample};
 use fes_sim::agents::finance::event_kind::CREDIT_CRUNCH;
 use fes_sim::agents::private_banks::fund::FundTable;
 use fes_sim::agents::private_banks::PrivateBanks;
-use fes_sim::agents::{BankState, FinanceState};
+use fes_sim::agents::{BankState, BondOffers, FinanceState, GroupTable, PurseState};
 use fes_sim::economy::coinage::{Coinage, SOLITH};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::emergency::{
     offer_units, pay_bill, pay_emergency_bills, split_bill, weekly_bill, EmergencyEnded,
     EmergencyStarted,
 };
-use fes_sim::economy::metal_purchases::withdraw_bullion_lots;
+use fes_sim::economy::metal_purchases::{purchases_suspended, withdraw_bullion_lots};
 use fes_sim::economy::sovereign_sales::settle_sovereign_sales;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, TransferKind};
@@ -481,6 +481,60 @@ fn only_a_lack_of_buyers_counts_as_unsold() {
     }
 }
 
+/// The offers end a sale whatever the number of buyers; the desk's rounding, under a coin for each
+/// buyer who can pay, is no lack of them.
+#[test]
+fn a_small_lack_of_buyers_counts_and_the_desks_rounding_does_not() {
+    // (each buyer's offer, those with coins, asked over a coin a buyer, raised, unsold)
+    type Case = (i64, fn(i64) -> i64, i64, fn(i64) -> i64, fn(i64) -> i64);
+    let cases: [(&str, Case); 3] = [
+        ("the offers end the sale", (1, |k| k, 2, |k| k, |_| 2)),
+        ("rounding", (10, |k| k, 2, |k| k, |_| 0)),
+        ("offers without coins", (10, |_| 2, 0, |_| 2, |k| k - 2)),
+    ];
+    for (what, (offer, rich, over, raised, unsold)) in cases {
+        let mut x = Crisis::new(&[], &[]);
+        x.open_room();
+        x.drain_buyers();
+        let n = x.n;
+        let buyers = plain_buyers(x.sim(), n);
+        let k = buyers.len() as i64;
+        assert!(k > 4, "{k} buyers");
+        let own = fiscal::own_account(x.sim(), n);
+        let ctx = x.sim_mut().context_mut();
+        let turn = ctx.turn();
+        let mut offers = BondOffers {
+            turn,
+            houses: vec![0; ctx.world.get::<HouseholdCash>().cash.len()],
+            groups: vec![0; ctx.world.get::<GroupTable>().count()],
+            funds: vec![0; ctx.world.get::<FundTable>().count()],
+        };
+        for (i, &g) in buyers.iter().enumerate() {
+            offers.groups[g] = offer;
+            if (i as i64) < rich(k) {
+                let to = Account::Group(g as i32);
+                let kind = TransferKind::Transfer;
+                assert_eq!(transfer(&mut ctx.world, own, to, offer, kind), offer);
+            }
+        }
+        *ctx.services.get_mut::<BondOffers>() = offers;
+        let parts = x.bills(|x| pay_bill(x.sim_mut().context_mut(), n, k + over));
+        assert_eq!(parts.2, raised(k), "{what}: {parts:?}");
+        assert_eq!(x.unsold(), unsold(k), "{what}: {k} buyers");
+    }
+}
+
+/// The nation's groups that may buy its bonds, without the postal bank, which buys first.
+fn plain_buyers(sim: &Simulation, n: usize) -> Vec<usize> {
+    let world = sim.world();
+    let groups = world.get::<GroupTable>();
+    let float = &world.get::<PurseState>().node_float;
+    let postal = world.get::<PrivateBanks>().postal[n];
+    (0..groups.count())
+        .filter(|&g| float[groups.node[g] as usize] == n as i32 && g as i32 != postal)
+        .collect()
+}
+
 /// D1a with the user's decision of 2026-12-23: a year of bills with room for bonds and no buyer
 /// debases a nation without metal; with buyers, or behind on its debt, it does not.
 #[test]
@@ -490,7 +544,14 @@ fn a_year_without_buyers_debases_in_an_emergency() {
         "fiscal.expect_keep_permille,1000",
         "currency.k_permille,0",
     ];
-    for (buyers, behind, fineness) in [(false, 0, 900), (true, 0, 1000), (false, 1, 1000)] {
+    // The week the nation falls behind; after the year it is never.
+    let cases = [
+        (false, YEAR, 900),
+        (true, YEAR, 1000),
+        (false, 0, 1000),
+        (false, YEAR - 1, 1000),
+    ];
+    for (buyers, behind_from, fineness) in cases {
         let mut x = Crisis::new(&["economy.coinage"], &rows);
         let n = x.n;
         set_turn(x.sim_mut(), YEAR);
@@ -499,18 +560,17 @@ fn a_year_without_buyers_debases_in_an_emergency() {
         if !buyers {
             x.drain_buyers();
         }
-        let cred = x.sim_mut().context_mut().world.get_mut::<Credibility>();
-        cred.behind_now[n] = behind;
         x.begin(3 * YEAR);
-        for _ in 0..YEAR {
+        for week in 0..YEAR {
+            if week == behind_from {
+                let cred = x.sim_mut().context_mut().world.get_mut::<Credibility>();
+                cred.behind_now[n] = 1;
+            }
             x.week();
         }
-        let what = format!("buyers {buyers}, behind {behind}");
-        let unsold = if buyers || behind != 0 {
-            0
-        } else {
-            BILL * i64::from(YEAR)
-        };
+        let what = format!("buyers {buyers}, behind from {behind_from}");
+        // The largest lack of one sale, not the sum of the year's.
+        let unsold = if buyers || behind_from == 0 { 0 } else { BILL };
         assert_eq!(x.unsold(), unsold, "{what}");
         assert!(x.cred().year_end_debt_ratio[n] < 500, "{what}");
         x.week();
@@ -695,7 +755,7 @@ fn nation_in_an_emergency_buys_no_metal() {
     fiscal::set_short(&mut sim, n, -20_000);
     start_emergency(&mut sim, n, 2);
     // The draw's own week: the flag was fixed before it.
-    let suspended = |sim: &Simulation| sim.world().get::<Coinage>().suspended[n];
+    let suspended = |sim: &Simulation| purchases_suspended(sim.world(), n);
     assert!(!suspended(&sim));
     let mut bought = Vec::new();
     for week in 0..4 {
@@ -719,7 +779,10 @@ fn emergency_drawn_at_the_mint_suspends_purchases_from_the_next_week() {
     }
     let state = |sim: &Simulation| {
         let c = sim.world().get::<Credibility>();
-        let suspended = sim.world().get::<Coinage>().suspended.clone();
+        let nations = 0..c.nation_count();
+        let suspended: Vec<bool> = nations
+            .map(|n| purchases_suspended(sim.world(), n))
+            .collect();
         let bills: i64 = [
             &c.bill_excess,
             &c.bill_granted,

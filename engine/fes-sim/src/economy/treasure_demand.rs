@@ -1,8 +1,7 @@
 //! W2a. Weekly purchases of jewellery and plate for the treasury and noble houses.
-use super::coinage::Coinage;
 use super::fiscal::Fiscal;
 use super::markets::{lot_owner_currency, MarketStore};
-use super::metal_purchases::need;
+use super::metal_purchases::{need, purchases_suspended};
 use super::metals_math::permille_of;
 use super::settlement::settle_market_purchase;
 use super::treasure::{is_piece, keep, location, Holder, Treasure};
@@ -23,7 +22,7 @@ pub fn noble_purchases(world: &mut WorldState, services: &Services, noble: usize
 /// The court of a nation at its bullion target buys pieces for a part of the crown's purse. The
 /// state comes first: the purse keeps its coins while the nation is behind or under its target.
 pub fn crown_purchases(world: &mut WorldState, services: &Services, nation: usize) {
-    if world.get::<Coinage>().suspended[nation] {
+    if purchases_suspended(world, nation) {
         return;
     }
     if world.get::<BankState>().held(nation) || need(world, services, nation).gap_value > 0 {

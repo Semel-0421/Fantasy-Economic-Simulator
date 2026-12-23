@@ -160,8 +160,8 @@ pub(super) fn need(world: &WorldState, services: &Services, nation: usize) -> Ne
 /// Zeros for a nation that is suspended.
 pub fn preempt_budget(world: &WorldState, services: &Services) -> PreemptBudget {
     let mut budget = PreemptBudget::default();
-    for (nation, &suspended) in world.get::<Coinage>().suspended.iter().enumerate() {
-        let need = (!suspended).then(|| need(world, services, nation));
+    for nation in 0..world.get::<Coinage>().nation_count() {
+        let need = (!purchases_suspended(world, nation)).then(|| need(world, services, nation));
         let (gap, floor) = need.map_or((0, 0), |n| (n.gap_value, n.floor));
         budget.gap_value.push(gap);
         budget.floor.push(floor);
@@ -195,9 +195,11 @@ pub fn crown_shares(
             mines.entry(nation).or_default().push((f, mine));
         }
     }
-    let suspended = &world.get::<Coinage>().suspended;
     let mut shares = BTreeMap::new();
-    for (nation, mines) in mines.into_iter().filter(|(n, _)| !suspended[*n]) {
+    for (nation, mines) in mines {
+        if purchases_suspended(world, nation) {
+            continue;
+        }
         let need = need(world, services, nation);
         let (rows, terms): (Vec<_>, Vec<_>) = mines.into_iter().unzip();
         let units = crown_shares_of(need.gap_value, need.spendable, &terms);
@@ -206,7 +208,7 @@ pub fn crown_shares(
     shares
 }
 
-/// Before production: a new year's figures, the week's suspensions, the budgets (P2, P3b) and what
+/// Before production: a new year's figures, the budgets (P2, P3b) and what
 /// the mines dig for their crowns (G5a).
 pub(crate) fn open_metal_week(
     world: &mut WorldState,
@@ -214,12 +216,8 @@ pub(crate) fn open_metal_week(
     allowances: &BTreeMap<usize, i64>,
 ) -> MetalWeek {
     let new_year = world.get::<SimClock>().is_new_year();
-    let suspended = (0..world.get::<Coinage>().nation_count())
-        .map(|nation| purchases_suspended(world, nation))
-        .collect();
-    let coinage = world.get_mut::<Coinage>();
-    coinage.suspended = suspended;
     if new_year {
+        let coinage = world.get_mut::<Coinage>();
         coinage.spent_on_metal.fill(0);
         coinage.mint_gain.fill(0);
     }
@@ -368,7 +366,7 @@ impl System for MintBidSystem {
             .filter_map(|(f, _)| digs_for(&ctx.world, &ctx.services.database, f))
             .collect();
         for nation in 0..ctx.world.get::<Coinage>().nation_count() {
-            if !ctx.world.get::<Coinage>().suspended[nation] {
+            if !purchases_suspended(&ctx.world, nation) {
                 bid(&mut ctx.world, &ctx.services, &goods, &own_mines, nation);
             }
         }

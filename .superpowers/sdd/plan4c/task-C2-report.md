@@ -173,7 +173,7 @@ One round for both reviews and the user's decision. "Before" is what the test di
 | Supply and path at most `COIN_LIMIT` | No. The path is capped, standard minting never passes the path, a remint never passes the ceiling, and world start asserts it |
 | `remint_gain` at most `COIN_LIMIT` | No. It is part of the continent's extra pieces, which are part of its supply |
 | `year_end_target` not negative | No, now that both shares are checked. It is a product of the shares and the path, none of them negative |
-| `unsold_bonds` not negative | No. Only positive amounts are added, saturating |
+| `unsold_bonds` not negative | No. It is a maximum of amounts that are 0 or more |
 
 No rule was added for `mint_gain`, wallets, or a fineness below the configured minimum.
 
@@ -195,7 +195,7 @@ No rule was added for `mint_gain`, wallets, or a fineness below the configured m
 
 What was built:
 
-- `Credibility::unsold_bonds`, per nation: coins asked for its bonds this year, within the pledge, that the buyers lacked. `decide` reads it and sets it to 0. Saved; section version 3, and version 2 is refused, as version 1 was. It is no tax and no income, and no other rule reads it.
+- `Credibility::unsold_bonds`, per nation: the most coins one sale of its bonds this year lacked for want of buyers, within the pledge (a sum until Review 3). `decide` reads it and sets it to 0. Saved; section version 3, and version 2 is refused, as version 1 was. It is no tax and no income, and no other rule reads it.
 - One function, `sell_for_state`, makes both of the state's own sales (the emergency bill and the weekly sale for the towns) and counts there.
 - With the figure above 0, and the nation not behind at the year's end, it stands in for the debt ratio in D1 and D1a.
 
@@ -211,8 +211,9 @@ Tests: `only_a_lack_of_buyers_counts_as_unsold` (7 cases, each saved and loaded)
 ## Open for the user or the lead
 
 - **In an emergency, must the deficit also be deep for this rule?** The order says "exactly as `limit_is_zero` does", which needs a deep deficit there. It also lists the conditions that still hold, and for an emergency names only metal below the bill. The list was followed: **not** required. Requiring it is a change of one line in `in_trouble`.
-- **Any amount above 0 counts, as ordered.** The towns' weekly sale counts too, and its buyers' coins may already be spent on company bonds that week. One bad week can so set the figure for the year; the deficit conditions are what hold it back. How often this happens over long runs was not measured.
+- **Any amount above 0 counts, as ordered** (since Review 3: the largest lack of one sale). The towns' weekly sale counts too, and its buyers' coins may already be spent on company bonds that week. One bad week can so set the figure for the year; the deficit conditions are what hold it back. How often this happens over long runs was not measured.
 - **A credit crunch is not counted**, because the state makes no sale in one.
+- **A save with a negative wallet loads.** Setting `BankState::reserve` of a nation to -5 and loading the save succeeded, at the start and after a week. The engine does not write one itself: no transfer takes more than the payer has. No check was added; the column is older than this package.
 
 ### Checks of the round
 
@@ -230,6 +231,44 @@ Tests: `only_a_lack_of_buyers_counts_as_unsold` (7 cases, each saved and loaded)
 
 On the merged tree: `1524 tests run: 1524 passed (5 slow), 946 skipped`; fmt and clippy clean. The filter was the package filter plus the statistics tests and `fes-data`.
 
+## Review 3 (Gemini)
+
+Read at `279e0cc`, verdict REVISE; fixed on the merged tree. Tests first.
+
+| # | Point | Done |
+|---|---|---|
+| 1 | A small lack of buyers was dropped | `sell_for_state`: what the offers cut off counts whatever its size; the tolerance is only for the desk's gap between the amount and what it raised. `state_buyers` counts who can pay. |
+| 2 | Two sales of a week counted the same room twice | `unsold_bonds` is the largest lack of one sale in the year. Name and section version 3 kept, comment changed. |
+| 3 | `remint_gain` had no tie to `extra_pieces` | The equality holds and is checked on load (below). It replaces the bound by `COIN_LIMIT`. |
+| 4 | Config read | Refused: standard fineness under 1, coin supply outside 0 to 2^50, `coins_per_*` at or over 2^22. The limits are `COIN_LIMIT` and `PAR_LIMIT` in `fes-data`. |
+| 5 | A load lifted the mint's suspension | `Coinage::suspended` is gone. Everything that read it (pre-emption budget, crown shares, mint bids, the crown's piece purchases) asks `purchases_suspended`, which reads the saved flag of the week. |
+| 6 | A row skipped at the ceiling | Comment at the `continue`. |
+| 7 | Tests | Below. |
+| 8 | Metal held by an open receipt still counts as the nation's in `need()` | No fault: `validate_offers` counts it the same way. |
+
+**Load rule for 3.** `remint` is the only writer of either figure and adds the same `extra` to the nation and to its continent. A debased mint writes `standard_minted` only. Both start at 0 and a nation's continent does not change. So the gains of a continent's nations sum to its `extra_pieces`, always.
+
+**Is `available > 0` what the desk splits by (1)? No.** The desk splits by the offers and then stops each part at the buyer's coins. `available > 0` is still the right count: only a buyer who can pay loses under a coin by rounding, and the share of one without coins is a real lack. What stays under the tolerance: a lack from offers without coins, when it is smaller than the number of buyers who can pay.
+
+**Can the engine save between the week's opening and the mint's bids (5)?** Between the opening (`open_week`) and the step, yes, and that was never wrong: production set the suspension again. Between production and the bids, never: both run inside one `step`, and a save needs the simulation between steps. The hiring checkpoint is a rollback inside one system and writes no save. So the fault could not be reached in play; the test makes that save by hand.
+
+**Can `BankState::reserve` be negative in a save that loads (9)? Yes**; see "Open for the user or the lead".
+
+Tests:
+
+| Test | Shown failing |
+|---|---|
+| `a_small_lack_of_buyers_counts_and_the_desks_rounding_does_not` (three cases: the offers end the sale, rounding, offers without coins) | on the old code; the third case with `state_buyers` counting offers again |
+| `a_town_sale_without_buyers_counts_as_unsold` (a bill after the towns' sale) | on the old code: 500 for 300 |
+| `a_year_without_buyers_debases_in_an_emergency` (behind only in the last week added) | on the old code: 15600 for 300; the new case with the "behind" rule off |
+| `remint_gains_that_are_not_the_extra_pieces_are_refused` | on the old code |
+| `coin_settings_the_ledger_cannot_hold_are_refused` (`fes-data`) | on the old code |
+| `a_suspension_outlives_a_load_before_the_mint_bids` | on the old code |
+| `unsold_bonds_debase_in_a_shallow_deficit_of_an_emergency` | passed on the old code, as expected; its "behind" case with that rule off |
+| `a_fineness_under_the_minimum_loads` | passes on the old code; no fault, coverage only |
+
+Checks, on the tree merged with the base at `6e22375`: `1247 tests run: 1247 passed (5 slow), 1229 skipped` (package filter and `fes-data`, one run); fmt and clippy clean. The full suite was not run.
+
 ## Skipped and not checked
 
 - Web: the schemas and fixtures for the new events (`Debased`, the two emergency events), the new config keys and the `CrownPurse` lot owner. The client is refitted after M3.
@@ -237,4 +276,4 @@ On the merged tree: `1524 tests run: 1524 passed (5 slow), 946 skipped`; fmt and
 - The benches, and `coinage_report` on a pressed nation (Task 3, step 2-4).
 - Golden fixtures: not recorded. The new yearly steps change world hashes, so the recorded ones are expected to differ until M3.
 - The full default suite: waits for the lead's order. The package filter leaves out 1042 tests of `fes-sim`.
-- The review round's own changes have not been reviewed.
+- The fixes of Review 3 have not been reviewed.

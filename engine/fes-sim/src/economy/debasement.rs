@@ -117,6 +117,8 @@ pub fn remint(world: &mut WorldState, config: &SimulationConfig) {
         for (old, called) in finer {
             let more = extra_pieces(called, old, fineness);
             if more > room - extra {
+                // The whole row stays, and may keep its old fineness: only at the ceiling, which a
+                // supply takes centuries to reach.
                 continue;
             }
             coinage.book(continent, issuer, old, -called);

@@ -49,8 +49,8 @@ pub struct Credibility {
     pub bill_bonds: Vec<i64>,
     pub bill_wallet: Vec<i64>,
     pub bill_dropped: Vec<i64>,
-    /// Coins the state asked for its bonds this year, within its room, and did not get because the
-    /// buyers had too little; 0 again once the new year's debasement is decided.
+    /// The most coins one sale of state bonds this year could have raised within its room and did
+    /// not, because the buyers had too little; 0 again once the new year's debasement is decided.
     pub unsold_bonds: Vec<i64>,
     /// Pieces the nation and its crown sold, and the coins the crown received for its own.
     pub pieces_sold: Vec<i64>,
@@ -339,7 +339,6 @@ impl Credibility {
             && self.trust.iter().all(|t| (1..=1000).contains(t))
             && self.quality.iter().all(|&q| q > 0)
             && permille(&self.year_end_debt_ratio)
-            && self.remint_gain.iter().all(|&v| v <= COIN_LIMIT)
             && [
                 &self.entrusted_sum,
                 &self.term_written_off,
@@ -401,7 +400,8 @@ impl Credibility {
 }
 
 /// On load: D4, coin supply is the start supply, the standard coins minted and the extra pieces, at
-/// most `COIN_LIMIT` and all of it in the ledger; no nation strikes, and no row is, finer than the
+/// most `COIN_LIMIT` and all of it in the ledger; the extra pieces are the gains of the continent's
+/// nations (D3); no nation strikes, and no row is, finer than the
 /// standard.
 pub(crate) fn validate_supply(ctx: &crate::SimContext) -> Result<(), crate::SimError> {
     let Some(cred) = ctx.world.try_get::<Credibility>() else {
@@ -420,9 +420,17 @@ pub(crate) fn validate_supply(ctx: &crate::SimContext) -> Result<(), crate::SimE
         .currency_standard_fineness_permille;
     let coinage = ctx.world.get::<Coinage>();
     let booked = |c: usize| -> i128 { coinage.rows(c as i32).map(|row| i128::from(row.2)).sum() };
+    let purses = ctx.world.get::<PurseState>();
+    let mut gains = vec![0i128; supply.len()];
+    for (n, &gain) in cred.remint_gain.iter().enumerate() {
+        gains[purses.continent_of(n) as usize] += i128::from(gain);
+    }
     let accounted = |c: usize| {
         let coins = i128::from(supply[c]);
-        supply[c] <= COIN_LIMIT && made(c) == coins && booked(c) == coins
+        supply[c] <= COIN_LIMIT
+            && made(c) == coins
+            && booked(c) == coins
+            && gains[c] == i128::from(cred.extra_pieces[c])
     };
     let mut finenesses = cred.fineness.iter().chain(&coinage.ledger_fineness);
     if !(0..supply.len()).all(accounted) || finenesses.any(|&f| f > standard) {

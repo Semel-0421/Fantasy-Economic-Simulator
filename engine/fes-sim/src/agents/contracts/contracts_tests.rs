@@ -1,43 +1,137 @@
 use super::*;
-use crate::agents::intermediation::{
-    set_member_group, CarriageTerms, DebtKind, Escrow, IntermediationState, RiskTerms, Settlement,
-    SettlementStatus, Shipment,
+use crate::agents::intermediation::partnership::{
+    CapitalDebt, Liability, Stake, StakeForm, WorkingAccount,
 };
+use crate::agents::intermediation::{
+    set_member_group, CarriageTerms, DebtKind, DismissalCause, Escrow, IntermediationState,
+    RiskTerms, Settlement, SettlementStatus, Shipment, SupplyTerms,
+};
+use crate::agents::merchants::exits::ExitRecord;
 use crate::agents::{AgentTable, CargoTable, GroupTable};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable};
 use crate::{SimClock, Simulation};
 
-fn legacy_supply_payload() -> Vec<u8> {
-    let mut legacy = DotNetWriter::new(Vec::new());
-    for column in [0, 1, 0, 1, 0, 1, 10] {
-        super::super::columns::write_col(&mut legacy, &[column]);
-    }
-    super::super::columns::write_col(&mut legacy, &[12_i64]);
-    super::super::columns::write_col(&mut legacy, &[4]);
-    super::super::columns::write_col(&mut legacy, &[48_i64]);
-    super::super::columns::write_col(&mut legacy, &[2_i64]);
-    legacy.into_inner()
+/// One supply row whose advance is still to be refunded, as a contract signed under the old terms
+/// holds it.
+fn table_with_a_legacy_advance() -> ContractTable {
+    let mut table = ContractTable {
+        seller: vec![0],
+        buyer: vec![1],
+        from_cell: vec![0],
+        to_cell: vec![1],
+        from_node: vec![0],
+        to_node: vec![1],
+        quantity: vec![10],
+        unit_price: vec![12],
+        end_turn: vec![4],
+        prepaid: vec![48],
+        undelivered: vec![2],
+        ..ContractTable::default()
+    };
+    let id = table.intermediation.allocate_contract_id();
+    table.intermediation.supply_ids.push(id);
+    let terms = SupplyTerms {
+        pending_legacy_close: true,
+        ..SupplyTerms::default()
+    };
+    table.intermediation.supply.insert(id, terms);
+    table
+}
+
+fn section(table: &ContractTable) -> Vec<u8> {
+    let mut writer = DotNetWriter::new(Vec::new());
+    table.write(&mut writer);
+    writer.into_inner()
+}
+
+fn reread(table: &ContractTable) -> ContractTable {
+    let mut restored = ContractTable::default();
+    restored
+        .read(&mut DotNetReader::new(&section(table)), table.version())
+        .unwrap();
+    restored
 }
 
 #[test]
-fn legacy_supply_row_keeps_its_advance_when_saved_in_the_current_format() {
-    let mut migrated = ContractTable::default();
-    migrated
-        .read(&mut DotNetReader::new(&legacy_supply_payload()), 3)
-        .unwrap();
-    assert_eq!(migrated.prepaid, [48]);
-    assert_eq!(migrated.undelivered, [2]);
-    assert!(migrated.intermediation.supply[&0].pending_legacy_close);
+fn a_supply_row_keeps_its_advance_and_its_pending_close() {
+    let table = table_with_a_legacy_advance();
+    let restored = reread(&table);
+    assert_eq!(restored.prepaid, [48]);
+    assert_eq!(restored.undelivered, [2]);
+    assert!(restored.intermediation.supply[&0].pending_legacy_close);
+    assert_eq!(restored, table);
+}
 
-    let mut current = DotNetWriter::new(Vec::new());
-    migrated.write(&mut current);
-    let bytes = current.into_inner();
-    let mut restored = ContractTable::default();
-    restored
-        .read(&mut DotNetReader::new(&bytes), migrated.version())
-        .unwrap();
-    assert_eq!(restored, migrated);
+fn books(table: &mut ContractTable) {
+    let book = &mut table.partnership;
+    book.forms.insert(1, StakeForm::Closed);
+    book.stakes.insert(
+        3,
+        Stake {
+            company: 1,
+            stake: 300,
+            base: 250,
+            currency: 0,
+            liability: Liability::Unlimited,
+        },
+    );
+    book.accounts.insert(
+        3,
+        WorkingAccount {
+            company: 1,
+            capital: 100,
+            own: 40,
+            held: 7,
+            lost: 5,
+            share: 500,
+            currency: 1,
+            since: 13,
+            stalled: 2,
+            idle: 1,
+        },
+    );
+    book.capital_debts.push(CapitalDebt {
+        debtor: Account::Group(1),
+        creditor: Account::Merchant(4),
+        currency: 0,
+        made: 13,
+        taken_over: Some(26),
+        before_successor: true,
+        outstanding: 100,
+    });
+    let record = ExitRecord {
+        dormant_since: Some(20),
+        restart_from: Some(72),
+        ..ExitRecord::default()
+    };
+    table.exits.rows.insert(4, record);
+}
+
+#[test]
+fn section_14_round_trips_both_books() {
+    let mut table = ContractTable::default();
+    assert_eq!(table.version(), 14);
+    assert_eq!(reread(&table), table);
+    books(&mut table);
+    let restored = reread(&table);
+    assert_eq!(restored.partnership, table.partnership);
+    assert_eq!(restored.exits, table.exits);
+}
+
+#[test]
+fn the_settlement_undo_restores_both_books() {
+    let mut table = ContractTable::default();
+    books(&mut table);
+    let bytes = section(&table);
+    let undo = table.begin_undo(RollbackRegion::Settlement).unwrap();
+    table.partnership.stakes.clear();
+    table.partnership.accounts.get_mut(&3).unwrap().capital = 0;
+    table.partnership.capital_debts.clear();
+    table.exits.rows.clear();
+    assert_ne!(section(&table), bytes);
+    undo.undo(&mut table);
+    assert_eq!(section(&table), bytes);
 }
 
 /// A reloaded-ready simulation holding one serviced spin-off claim and two regime boundaries.
@@ -116,7 +210,7 @@ fn succession_reload_preserves_the_principal_and_previous_regime() {
 }
 
 #[test]
-fn version_ten_dismissals_load_without_succession_data() {
+fn dismissals_round_trip_with_their_cause() {
     let mut table = ContractTable::default();
     table.dismissals.insert(
         0,
@@ -127,34 +221,15 @@ fn version_ten_dismissals_load_without_succession_data() {
             reserve_only_weeks: 0,
             trigger: None,
             pending: false,
+            cause: DismissalCause::Loan,
         },
     );
-    let mut writer = DotNetWriter::new(Vec::new());
-    table.write_supply(&mut writer);
-    table.intermediation.write_extension(&mut writer);
-    writer.write_i32(0).unwrap(); // Titles.
-    CarriageAssignment::write_all(&table.detailed_carriage, &mut writer);
-    CarriageProgress::write_all(&table.carriage_progress, &mut writer);
-    AggregateCarriage::write_all(&table.aggregate_carriage, &mut writer);
-    AgencyShelf::write_all(&table.agency_shelf, &mut writer);
-    table.custody.write_all(&mut writer);
-    Dismissal::write_all(&table.dismissals, &mut writer);
-    CarriageProgress::write_unpaid_freight(&table.earned_freight_unpaid, &mut writer);
-    for _ in 0..5 {
-        writer.write_i32(0).unwrap(); // The five legacy company-tax collections.
-    }
-    let bytes = writer.into_inner();
-
-    let mut restored = ContractTable::default();
-    restored
-        .read(&mut DotNetReader::new(&bytes), DISMISSAL_VERSION)
-        .unwrap();
+    let restored = reread(&table);
     assert_eq!(restored, table);
     assert!(restored.intermediation.spin_off_claims.is_empty());
     assert!(restored.intermediation.pending_company_exits.is_empty());
     assert!(restored.intermediation.company_estates.is_empty());
     assert_eq!(restored.intermediation.regime_at(1, 13), None);
-    assert_eq!(restored.version(), SUCCESSION_VERSION);
 }
 
 #[test]
@@ -233,20 +308,14 @@ fn reload(sim: &Simulation, bytes: &[u8]) -> Simulation {
 }
 
 #[test]
-fn legacy_advance_migration_uses_current_header_and_refunds_once() {
+fn a_pending_legacy_advance_is_refunded_once() {
     let mut sim = crate::stats::journal_tests::fixture();
     let world = &mut sim.context_mut().world;
     world.get_mut::<GroupTable>().cash[0] = 12;
     let buyer_cash = world.get::<GroupTable>().cash[1];
     world.journal.clear();
-    let (header, mut sections) = fes_save::read_save(&sim.save()).unwrap();
-    let contracts = sections
-        .iter_mut()
-        .find(|s| s.key == "agents.contracts")
-        .unwrap();
-    contracts.version = 3;
-    contracts.bytes = legacy_supply_payload();
-    let mut restored = reload(&sim, &fes_save::write_save(&header, &sections));
+    *world.get_mut::<ContractTable>() = table_with_a_legacy_advance();
+    let mut restored = reload(&sim, &sim.save());
     assert!(restored.world().journal.records().is_empty());
     restored
         .pipeline

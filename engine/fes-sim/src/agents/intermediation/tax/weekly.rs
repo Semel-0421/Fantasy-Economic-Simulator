@@ -476,6 +476,39 @@ struct Pass<'a> {
     services: Option<&'a Services>,
 }
 
+fn net_of_advances(assessed: i64, advanced: i64) -> i128 {
+    i128::from(assessed) - i128::from(advanced)
+}
+
+/// What the assessment of the closed quarter would give for a continuing group: tax less the
+/// advances paid, by nation and currency. Empty once the group is assessed.
+pub(crate) fn pending_assessment(world: &WorldState, group: i32) -> BTreeMap<(i32, i32), i64> {
+    let ledger = &world.get::<ContractTable>().company_tax;
+    let Some(pending) = &ledger.pending_quarter else {
+        return BTreeMap::new();
+    };
+    let quarter = pending.closing_week / WEEKS_PER_QUARTER;
+    let mut due = BTreeMap::<_, i128>::new();
+    for (&period, &profit) in &pending.profits {
+        if period.taxpayer != Account::Group(group) {
+            continue;
+        }
+        let record = &ledger.periods()[&period];
+        let key = TaxQuarterKey { quarter, period };
+        let advanced = ledger.quarter_payments.get(&key);
+        *due.entry((record.nation, record.currency)).or_default() += net_of_advances(
+            assessment(profit, record.rate_permille),
+            advanced.map_or(0, |payments| payments.advances_paid),
+        );
+    }
+    due.into_iter()
+        .map(|(place, net)| {
+            let net = i64::try_from(net).expect("quarter tax payable fits treasury coins");
+            (place, net)
+        })
+        .collect()
+}
+
 fn assess_pending(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -523,7 +556,7 @@ fn assess_pending(
         payments.assessment = Some(assessed);
         *profits.entry(record.currency).or_default() += profit - i128::from(assessed) * scale;
         *funds.entry((record.nation, record.currency)).or_insert(0) +=
-            i128::from(assessed) - i128::from(payments.advances_paid);
+            net_of_advances(assessed, payments.advances_paid);
         if !ledger.allotment.periods.is_empty() {
             parts
                 .entry((record.nation, record.currency))

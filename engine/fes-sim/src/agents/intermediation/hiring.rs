@@ -2,8 +2,8 @@
 mod employer_rows;
 pub mod lifecycle;
 mod scans;
-mod valuation;
-use super::{carriage, custody, Debt, DebtKind, Dismissal, SettlementStatus};
+pub(in crate::agents::intermediation) mod valuation;
+use super::{carriage, custody, Debt, DebtKind, Dismissal, DismissalCause, SettlementStatus};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::{AgentTable, ContractTable, GroupTable, RequestBoard};
@@ -601,6 +601,7 @@ fn update_dismissals(
     });
     for (row, (employer, reserve_only)) in missed {
         let initial = Dismissal {
+            cause: DismissalCause::Wage,
             employer,
             weeks: 0,
             last_week: turn - 1,

@@ -146,7 +146,7 @@ enum CargoOrigin {
 }
 
 impl CargoLot {
-    fn new(units: i32, basis: Option<InventoryBasis>) -> Self {
+    pub(crate) fn new(units: i32, basis: Option<InventoryBasis>) -> Self {
         Self {
             units,
             basis,

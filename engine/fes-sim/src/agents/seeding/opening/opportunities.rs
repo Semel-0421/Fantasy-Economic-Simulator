@@ -758,6 +758,7 @@ impl TradeBuyer {
 fn retail_route(ctx: &SimContext, buyer: TradeBuyer, home: i32, destination: i32) -> bool {
     use fes_core::{det::det_hash, DetRandom};
     let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
     // The funded household projection is executable in the row's own currency.
     if node_currency(nodes, home) != node_currency(nodes, destination) {
         return false;
@@ -768,7 +769,6 @@ fn retail_route(ctx: &SimContext, buyer: TradeBuyer, home: i32, destination: i32
     {
         return true;
     }
-    let banks = ctx.services.get::<NodeBanks>();
     let config = &ctx.services.database.config;
     if banks.nation_of(nodes, home) != banks.nation_of(nodes, destination)
         && !DetRandom::for_key(
@@ -822,8 +822,7 @@ fn reserved_debt(ctx: &SimContext, row: i32) -> i64 {
     let world = &ctx.world;
     let home = world.get::<AgentTable>().home[row as usize];
     let nodes = ctx.services.get::<NodeTable>();
-    let banks = ctx.services.get::<NodeBanks>();
-    let Some((currency, balance)) = merchant_loan(world, nodes, banks, row) else {
+    let Some((currency, balance)) = merchant_loan(world, nodes, row) else {
         return 0;
     };
     let loans = world.get::<NpcLoanTable>();

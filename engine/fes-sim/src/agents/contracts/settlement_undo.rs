@@ -1,10 +1,12 @@
 //! The contract table's typed undo of one company's closing settlement.
 use super::ContractTable;
 use crate::agents::intermediation::custody::{CustodyClaim, CustodyLedger};
+use crate::agents::intermediation::partnership::PartnershipBook;
 use crate::agents::intermediation::tax::LedgerUndo;
 use crate::agents::intermediation::{
     AgencyShelf, AgencyTerms, CarriageProgress, CarriageTerms, Debt, SpinOffClaim,
 };
+use crate::agents::merchants::exits::ExitBook;
 #[cfg(feature = "testing")]
 use crate::world::Component;
 use crate::world::PartialUndo;
@@ -13,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 
 /// The parts of the table a closing settlement writes, as they were when it began: the debts,
-/// the spin-off claims, the custody ledger, the records of contracts with an open custody claim
+/// the spin-off claims, the custody ledger, the partnership and exit books, the records of contracts with an open custody claim
 /// and the tax ledger's settlement parts. Liquidation write-offs only grow, so their count is
 /// kept. The settlement leaves the supply rows, the cargo titles and every other part alone.
 #[derive(Clone)]
@@ -24,6 +26,8 @@ pub(super) struct SettlementUndo {
     custody: CustodyLedger,
     claimed: ClaimedContracts,
     tax: LedgerUndo,
+    partnership: PartnershipBook,
+    exits: ExitBook,
 }
 
 /// The records a paid or written-off custody claim updates, by contract.
@@ -97,6 +101,8 @@ impl SettlementUndo {
             write_offs: state.liquidation_write_offs.len(),
             custody: table.custody.clone(),
             claimed: ClaimedContracts::of(table),
+            partnership: table.partnership.clone(),
+            exits: table.exits.clone(),
             tax: LedgerUndo::begin(&mut table.company_tax),
         }
     }
@@ -108,6 +114,8 @@ impl SettlementUndo {
         state.liquidation_write_offs.truncate(self.write_offs);
         table.custody.clone_from(&self.custody);
         self.claimed.put_back(table);
+        table.partnership.clone_from(&self.partnership);
+        table.exits.clone_from(&self.exits);
         self.tax.undo(&mut table.company_tax);
     }
 }

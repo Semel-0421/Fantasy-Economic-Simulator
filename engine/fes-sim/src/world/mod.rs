@@ -283,6 +283,11 @@ impl WorldState {
         table: &ContractTable,
         currencies: usize,
     ) -> Result<(), SimError> {
+        if !table.partnership.valid(self) || !table.exits.valid(self) {
+            return Err(SimError::Invalid(
+                "invalid saved partnership or merchant exit".into(),
+            ));
+        }
         let state = &table.intermediation;
         if state.spin_off_claims.values().any(|claim| {
             !self.is_title_owner(Account::Group(claim.creditor))

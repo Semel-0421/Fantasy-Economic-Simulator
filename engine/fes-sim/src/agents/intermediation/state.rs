@@ -4,10 +4,10 @@ use crate::world::UndoList;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
 
-pub(super) type Reader<'a> = DotNetReader<'a>;
-pub(super) type Writer = DotNetWriter<Vec<u8>>;
+pub(crate) type Reader<'a> = DotNetReader<'a>;
+pub(crate) type Writer = DotNetWriter<Vec<u8>>;
 
-pub(super) trait Wire: Sized {
+pub(crate) trait Wire: Sized {
     fn write(&self, writer: &mut Writer);
     fn read(reader: &mut Reader) -> Result<Self, IoError>;
 }
@@ -194,13 +194,13 @@ impl<K: Wire + Ord, V: Wire> Wire for BTreeMap<K, V> {
 
 macro_rules! saved_record {
     ($(#[$meta:meta])* $name:ident {
-        $($field:ident : $ty:ty),+ $(,)?
+        $($(#[$note:meta])* $field:ident : $ty:ty),+ $(,)?
         $(; $($extension:ident : $extension_ty:ty),+ $(,)?)?
     }) => {
         $(#[$meta])*
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct $name {
-            $(pub $field: $ty,)+
+            $($(#[$note])* pub $field: $ty,)+
             $($(pub $extension: $extension_ty,)+)?
         }
 
@@ -220,7 +220,8 @@ macro_rules! saved_record {
 }
 
 macro_rules! saved_enum {
-    ($name:ident { $($tag:literal => $variant:ident),+ $(,)? }) => {
+    ($(#[$meta:meta])* $name:ident { $($tag:literal => $variant:ident),+ $(,)? }) => {
+        $(#[$meta])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum $name { $($variant,)+ }
 
@@ -240,12 +241,13 @@ macro_rules! saved_enum {
     };
 }
 
-pub(super) use {saved_enum, saved_record};
+pub(crate) use {saved_enum, saved_record};
 
 saved_enum!(DebtKind {
     0 => Wage, 1 => Toll, 2 => Tax, 3 => SpinOff, 4 => AdvanceRefund,
     5 => Shipper, 6 => Consignor, 7 => TaxRefund,
     8 => EmployerUpkeep, 9 => EmployerRouteFee, 10 => SeveranceTax,
+    11 => OwnUpkeep, 12 => OwnRouteFee,
 });
 saved_record!(Debt {
     debtor: Account,
@@ -258,6 +260,10 @@ saved_record!(Debt {
 });
 saved_record!(Employment { employer: i32, pre_hire_group: Option<i32> });
 
+saved_enum!(
+    /// Why a member is marked to leave its company.
+    DismissalCause { 0 => Wage, 1 => Loss, 2 => Stall, 3 => Idle, 4 => Loan, 5 => Bill }
+);
 saved_record!(
     /// V06/V53 arrears history and the latched obligation to release a row.
     Dismissal {
@@ -267,6 +273,7 @@ saved_record!(
         reserve_only_weeks: i32,
         trigger: Option<i32>,
         pending: bool,
+        cause: DismissalCause,
     }
 );
 
@@ -275,24 +282,19 @@ impl Dismissal {
         values.write(writer);
     }
 
-    pub(crate) fn read_all(
-        reader: &mut Reader,
-        require_dismissal: bool,
-    ) -> Result<BTreeMap<i32, Self>, IoError> {
+    pub(crate) fn read_all(reader: &mut Reader) -> Result<BTreeMap<i32, Self>, IoError> {
         let values = BTreeMap::<i32, Self>::read(reader)?;
-        if (require_dismissal && values.is_empty())
-            || values.iter().any(|(&row, value)| {
-                row < 0
-                    || value.employer < 0
-                    || value.last_week < 0
-                    || value.weeks < 0
-                    || !(0..=value.weeks).contains(&value.reserve_only_weeks)
-                    || value
-                        .trigger
-                        .is_some_and(|turn| !(0..=value.last_week).contains(&turn))
-                    || (value.trigger.is_none() && (value.pending || value.weeks == 0))
-            })
-        {
+        if values.iter().any(|(&row, value)| {
+            row < 0
+                || value.employer < 0
+                || value.last_week < 0
+                || value.weeks < 0
+                || !(0..=value.weeks).contains(&value.reserve_only_weeks)
+                || value
+                    .trigger
+                    .is_some_and(|turn| !(0..=value.last_week).contains(&turn))
+                || (value.trigger.is_none() && (value.pending || value.weeks == 0))
+        }) {
             return Err(IoError::InvalidLength);
         }
         Ok(values)

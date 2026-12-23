@@ -38,11 +38,13 @@ saved_record!(CustodyClaim {
     debt: Debt,
     paid: i64,
     written_off: i64,
+    /// Taken over by the row that leaves, whose own debt it now is.
+    passed: i64,
 });
 
 impl CustodyClaim {
     pub(crate) fn remaining(&self) -> i64 {
-        self.debt.outstanding - self.paid - self.written_off
+        self.debt.outstanding - self.paid - self.written_off - self.passed
     }
 }
 
@@ -118,6 +120,8 @@ impl CustodyLedger {
                 && claim.debt.outstanding > 0
                 && (0..=claim.debt.outstanding).contains(&claim.paid)
                 && (0..=claim.debt.outstanding - claim.paid).contains(&claim.written_off)
+                && (0..=claim.debt.outstanding - claim.paid - claim.written_off)
+                    .contains(&claim.passed)
         })
     }
 
@@ -129,6 +133,7 @@ impl CustodyLedger {
                 debt,
                 paid: 0,
                 written_off: 0,
+                passed: 0,
             });
         }
     }

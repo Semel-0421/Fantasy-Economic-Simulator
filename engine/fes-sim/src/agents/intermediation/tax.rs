@@ -25,8 +25,8 @@ pub(crate) use severance::settle_severance;
 pub(crate) use undo::LedgerUndo;
 pub(crate) use weekly::{
     assess_closing_company_tax, assess_continuing_company_tax, defer_tax_fx_fee,
-    pay_company_refund, pay_company_tax, pending_company_taxpayers, retire_closings,
-    settle_weekly_company_tax,
+    pay_company_refund, pay_company_tax, pending_assessment, pending_company_taxpayers,
+    retire_closings, settle_weekly_company_tax,
 };
 
 use crate::stats::Account;
@@ -110,6 +110,7 @@ impl CompanyTaxLedger {
             .all(|fee| fee.reference_rates.len() == currencies)
     }
 
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.rates.is_empty()
             && self.periods.is_empty()

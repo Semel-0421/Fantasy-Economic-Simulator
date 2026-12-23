@@ -57,6 +57,26 @@ Built: 14 keys (`fes-data/src/config/merchant_exits.rs`), kinds 49 to 51 with th
 - Departure: `config/parity.rs` is not touched. It mirrors the C# config, and keys newer than C# (credibility, fiscal, private banks) are not in it either.
 - A key at its default is left out of the effective values, as `aid.*` and `news.*` do. Otherwise the new defaults would move the data hash, which the plan excludes.
 
+### Task 2: saved books and figures
+
+Built: `intermediation/partnership/{records,split,figures,assets,rig}.rs`, `merchants/exits.rs`, section `agents.contracts` 14, `Dismissal.cause`, `CustodyClaim.passed`, `pending_assessment`, both books in `SettlementUndo`. Nothing uses the figures yet.
+
+- Before: compile failure only (modules missing). After: 370 of 370 for `partnership | contracts | tax | merchant | intermediation | old_save`.
+- Debt kinds 11 and 12 are added here already, because the test of own debts needs one; Task 3 writes them.
+- `Firm` holds the whole `Simulation`, not only its context, so that later tests can run steps. It uses rows of the start world, because other tables are indexed by row.
+- `deposits` is `prepaid` alone. `refund_once` sets `prepaid` to 0 before it records the `AdvanceRefund` debt, so subtracting that debt would count it twice.
+- Damages of a contract that is still open and not recorded anywhere are not counted; its delay penalty is (`terms.penalty` less what is paid), and claims of closed contracts are.
+- `CompanyTaxLedger::read_extension` takes a flag instead of a version; branches for sections 2 to 13 are gone. Tests that read old layouts now round-trip the same state in section 14 with the same assertions.
+
+Load rules added, and why the engine cannot break them:
+
+| Rule | Writers |
+|---|---|
+| A stake, account, form or debt names an existing row or group | Rows and groups are never removed; a retired group keeps its row |
+| Amounts of the records are not negative, `outstanding` above 0, share 0 to 1000 | To be confirmed by the writers of tasks 8 to 14 (each task below says so) |
+| `since`, `made`, `taken_over` and the weeks of an exit record lie in 0..=turn | All are written with the current turn; `restart_from` may lie ahead and is only not negative |
+| `passed` lies in 0..=what is unpaid of the claim | Written only by the takeover of Task 13, from `remaining()` |
+
 ## Balancing list
 
 None yet.

@@ -107,6 +107,16 @@ impl Relocations {
             .unwrap_or(0)
     }
 
+    /// The coins of `owner` in a relocation's wallet, and where the wallet was filled.
+    pub(crate) fn coins_of(&self, owner: Account) -> Option<(i32, i64)> {
+        self.moves.values().find_map(|movement| {
+            let item = movement.manifest.iter();
+            let mut item = item.filter(|item| item.cash_owner == Some(owner));
+            item.next()
+                .map(|item| (movement.origin, item.total - item.returned))
+        })
+    }
+
     pub(crate) fn account_cash_mut(&mut self, id: i32) -> &mut i64 {
         &mut self.wallets[id as usize].cash
     }
@@ -169,7 +179,7 @@ impl Relocations {
             history: BTreeMap::read(reader)?,
             next_stock: i32::read(reader)?,
         };
-        if record.is_empty() || !record.valid_wire() {
+        if !record.valid_wire() {
             return Err(IoError::InvalidLength);
         }
         Ok(record)

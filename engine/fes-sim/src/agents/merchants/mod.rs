@@ -4,6 +4,7 @@ mod aggregate;
 mod bankrupt;
 mod cell_bids;
 mod consign;
+pub mod exits;
 pub mod flow_job;
 mod flow_requests;
 mod job;

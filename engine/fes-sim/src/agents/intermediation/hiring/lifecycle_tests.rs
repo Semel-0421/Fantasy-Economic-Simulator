@@ -298,6 +298,7 @@ fn unfunded_ordinary_hire_is_deferred_and_negative_exit_needs_a_latch() {
                 last_week: 25,
                 trigger: Some(25),
                 pending: false,
+                cause: crate::agents::intermediation::DismissalCause::Wage,
             },
         );
         crate::pipeline::begin_turn(ctx).unwrap();
@@ -389,6 +390,7 @@ fn seed_forced_release(
             reserve_only_weeks: 0,
             trigger: Some(12),
             pending: false,
+            cause: crate::agents::intermediation::DismissalCause::Wage,
         },
     );
     for (debtor, creditor, kind, outstanding) in [

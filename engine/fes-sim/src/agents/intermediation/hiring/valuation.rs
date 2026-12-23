@@ -10,11 +10,11 @@ use crate::agents::{AgentTable, ContractTable};
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::Account;
-use crate::world::{node_currency, NodeBanks, NodeTable};
-use crate::SimContext;
+use crate::world::{node_currency, NodeTable};
+use crate::{SimContext, WorldState};
 use fes_core::Fx;
 
-const SCALE: i128 = Fx::ONE_RAW as i128;
+pub(in crate::agents::intermediation) const SCALE: i128 = Fx::ONE_RAW as i128;
 
 #[derive(Clone, Copy, Debug)]
 pub(in crate::agents::intermediation) struct RowTransferValues {
@@ -67,8 +67,17 @@ pub(in crate::agents::intermediation) fn company_stock_transfer_value(
     {
         return None;
     }
-    let quote =
-        |good, units| home_market_value(ctx, reference_home, good, units, consideration_currency);
+    let (world, nodes) = (&ctx.world, ctx.services.get::<NodeTable>());
+    let quote = |good, units| {
+        home_market_value(
+            world,
+            nodes,
+            reference_home,
+            good,
+            units,
+            consideration_currency,
+        )
+    };
     i64::try_from(round_half_away(
         company_stock_market_raw(ctx, group, quote),
         SCALE,
@@ -149,7 +158,7 @@ fn transfer_values(
     let to_market = |raw, from| revalue(rates, raw, from, consideration_currency);
     let to_book = |raw, from| revalue(rates, raw, from, currency);
     let home_price =
-        |good, units| home_market_value(ctx, home, good, units, consideration_currency);
+        |good, units| home_market_value(world, nodes, home, good, units, consideration_currency);
     let cash = TaxAmount::from_coins(agents.cash[index]).raw();
     let mut market = to_market(cash, currency);
     let mut book = cash;
@@ -199,12 +208,19 @@ fn transfer_values(
     })
 }
 
-fn home_market_value(ctx: &SimContext, home: i32, good: i32, units: i32, to: i32) -> i128 {
-    let nodes = ctx.services.get::<NodeTable>();
-    let markets = ctx.world.get::<MarketStore>();
+/// What the units would bring at the market nearest to `home`, in raw coins of `to`.
+pub(in crate::agents::intermediation) fn home_market_value(
+    world: &WorldState,
+    nodes: &NodeTable,
+    home: i32,
+    good: i32,
+    units: i32,
+    to: i32,
+) -> i128 {
+    let markets = world.get::<MarketStore>();
     find_nearest_market(nodes, markets, home, good).map_or(0, |(market, cell)| {
         let amount = i128::from(units) * i128::from(markets.price[cell]) * SCALE;
-        let rates = ctx.world.get::<CurrencyState>();
+        let rates = world.get::<CurrencyState>();
         revalue(rates, amount, node_currency(nodes, market as i32), to)
     })
 }
@@ -228,23 +244,23 @@ fn company_stock_market_raw(
 
 fn row_debts(ctx: &SimContext, row: i32) -> impl Iterator<Item = (i32, i64)> + '_ {
     let world = &ctx.world;
-    let loan = merchant_loan(
-        world,
-        ctx.services.get::<NodeTable>(),
-        ctx.services.get::<NodeBanks>(),
-        row,
-    );
+    let loan = merchant_loan(world, ctx.services.get::<NodeTable>(), row);
     let debtor = Account::Merchant(row);
     let obligations = scans::debt_amounts(ctx, |debt| debt.debtor == debtor);
     loan.into_iter().chain(obligations)
 }
 
-fn revalue(rates: &CurrencyState, amount: i128, from: i32, to: i32) -> i128 {
+pub(in crate::agents::intermediation) fn revalue(
+    rates: &CurrencyState,
+    amount: i128,
+    from: i32,
+    to: i32,
+) -> i128 {
     let rate = i128::from(rates.rate(from as usize, to as usize).raw());
     amount / SCALE * rate + amount % SCALE * rate / SCALE
 }
 
-fn round_half_away(value: i128, scale: i128) -> i128 {
+pub(in crate::agents::intermediation) fn round_half_away(value: i128, scale: i128) -> i128 {
     value / scale + (value % scale + value.signum() * (scale / 2)) / scale
 }
 
@@ -265,6 +281,7 @@ mod tests {
     use crate::agents::merchant_vehicles::CART;
     use crate::agents::GroupTable;
     use crate::economy::markets::InventoryBasis;
+    use crate::world::NodeBanks;
     use crate::SimClock;
     use crate::{Simulation, SimulationBuilder};
     use fes_core::testing::free_data_dir;

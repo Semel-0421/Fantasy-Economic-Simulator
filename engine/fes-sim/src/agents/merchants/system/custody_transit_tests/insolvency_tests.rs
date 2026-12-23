@@ -93,6 +93,7 @@ fn seed_pending_dismissal(ctx: &mut SimContext, row: i32, owner: i32, origin: i3
             last_week: 25,
             trigger: Some(20),
             pending: false,
+            cause: crate::agents::intermediation::DismissalCause::Wage,
         },
     );
     table.intermediation.debts.push(Debt {

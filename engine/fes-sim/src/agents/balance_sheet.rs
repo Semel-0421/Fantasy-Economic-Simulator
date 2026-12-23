@@ -19,7 +19,8 @@ use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::Account;
-use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
+use crate::world::{node_currency, NodeTable, WorldState};
+use fes_core::WorldLevel;
 
 /// C# `NationContinent`.
 pub fn nation_continent(r: Refs, nation: i32) -> i32 {
@@ -50,16 +51,11 @@ pub fn cargo_value(world: &WorldState, r: Refs, holder: i32, node: i32) -> i64 {
 
 /// Outstanding secured row loan in the lender's currency. Moving the row between
 /// groups leaves the borrower and the security intact.
-pub(crate) fn merchant_loan(
-    world: &WorldState,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    row: i32,
-) -> Option<(i32, i64)> {
+pub(crate) fn merchant_loan(world: &WorldState, nodes: &NodeTable, row: i32) -> Option<(i32, i64)> {
     let loans = world.try_get::<NpcLoanTable>()?;
     world.probe().count(crate::probe::Counter::NpcLoanFind, 1);
     let loan = loans.find(merchant_borrower(row))?;
-    let bank_node = banks.nation_node(nodes, loans.owed(loan).lender.nation(world));
+    let bank_node = loans.owed(loan).lender.nation(world) + nodes.level_start(WorldLevel::Nation);
     Some((node_currency(nodes, bank_node), loans.balance[loan]))
 }
 

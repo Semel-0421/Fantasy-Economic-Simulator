@@ -1,0 +1,260 @@
+//! A small company with members for the tests of the merchant exits package.
+use super::figures::{CompanyFigures, RowAssets};
+use super::{assets, Liability, Stake, StakeForm, WorkingAccount};
+use crate::agents::cargo::merchant_holder;
+use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+use crate::agents::intermediation::{Debt, DebtKind};
+use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
+use crate::economy::markets::InventoryBasis;
+use crate::economy::{HouseholdCash, MarketStore};
+use crate::stats::Account;
+use crate::world::{node_currency, NodeTable};
+use crate::{SimClock, SimContext, Simulation, SimulationBuilder, WorldState};
+use fes_core::{testing::free_data_dir, Fx};
+use fes_data::{database::GameDatabase, FileDataSource, MapDef, SimulationConfig};
+
+/// A quarter opening, late enough for the ages the tests set.
+pub(crate) const OPENING: i32 = 26;
+
+pub(crate) struct Firm {
+    pub sim: Simulation,
+    pub company: i32,
+    pub rows: Vec<i32>,
+    home: i32,
+}
+
+/// Upkeep 5 a week for every row and no wage: W = 5 × (12 + 8) = 100.
+fn plain(config: &mut SimulationConfig) {
+    config.world_prehistory_weeks = 0;
+    config.merchant_upkeep = [5; 5];
+    config.merchant_traits_enabled = false;
+    config.merchant_vehicle_cost = [Fx::ONE; 3];
+    config.merchant_reserve_upkeep_weeks = 12;
+    config.merchant_exits.trade_weeks_trading = 8;
+    config.merchant_exits.trade_weeks_carrier = 8;
+    config.labor_weekly_wage = 0;
+}
+
+impl Firm {
+    pub fn trading() -> Self {
+        let firm = Self::found(KIND_TRADING_COMPANY);
+        let row = firm.next_row();
+        assert_eq!(
+            assets::working_cash(firm.world(), firm.config(), row),
+            100,
+            "the examples of the design use W = 100"
+        );
+        firm
+    }
+
+    pub fn carrier() -> Self {
+        Self::found(KIND_CARRIER)
+    }
+
+    fn found(kind: u8) -> Self {
+        let source = FileDataSource::new(free_data_dir());
+        let mut db = GameDatabase::load(&source).unwrap();
+        plain(&mut db.config);
+        let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
+            .with_default_modules()
+            .unwrap()
+            .build()
+            .unwrap();
+        let ctx = sim.context_mut();
+        ctx.world.get_mut::<SimClock>().turn = OPENING;
+        ctx.world.journal.clear();
+        let home = ctx.world.get::<AgentTable>().home[0];
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let company = groups.add(kind, home, -1, 0, false);
+        let book = &mut ctx.world.get_mut::<ContractTable>().partnership;
+        book.forms.insert(company, StakeForm::Closed);
+        Self {
+            sim,
+            company,
+            rows: vec![],
+            home,
+        }
+    }
+
+    pub fn ctx(&self) -> &SimContext {
+        self.sim.context()
+    }
+
+    pub fn ctx_mut(&mut self) -> &mut SimContext {
+        self.sim.context_mut()
+    }
+
+    pub fn world(&self) -> &WorldState {
+        &self.ctx().world
+    }
+
+    pub fn world_mut(&mut self) -> &mut WorldState {
+        &mut self.ctx_mut().world
+    }
+
+    pub fn nodes(&self) -> &NodeTable {
+        self.ctx().services.get()
+    }
+
+    pub fn config(&self) -> &SimulationConfig {
+        &self.ctx().services.database.config
+    }
+
+    pub fn currency(&self) -> i32 {
+        node_currency(self.nodes(), self.home)
+    }
+
+    /// The next row of the start world that is not in the firm yet.
+    fn next_row(&self) -> i32 {
+        let agents = self.world().get::<AgentTable>();
+        let mut rows = 0..agents.count() as i32;
+        rows.find(|row| !self.rows.contains(row)).unwrap()
+    }
+
+    pub fn company_coins(mut self, coins: i64) -> Self {
+        let company = self.company as usize;
+        self.world_mut().get_mut::<GroupTable>().cash[company] = coins;
+        self
+    }
+
+    /// A partner that has paid in `s`.
+    pub fn partner(mut self, coins: i64, s: i64, a: i64, k: i64) -> Self {
+        self = self.hire(coins, a, k);
+        let stake = Stake {
+            company: self.company,
+            stake: s,
+            base: s,
+            currency: self.currency(),
+            liability: Liability::Unlimited,
+        };
+        let row = *self.rows.last().unwrap();
+        let book = &mut self.table_mut().partnership;
+        book.stakes.insert(row, stake);
+        self
+    }
+
+    pub fn hire(mut self, coins: i64, a: i64, k: i64) -> Self {
+        let row = self.next_row();
+        let (company, home, currency) = (self.company, self.home, self.currency());
+        let at = row as usize;
+        let agents = self.world_mut().get_mut::<AgentTable>();
+        agents.home[at] = home;
+        agents.node[at] = home;
+        agents.destination[at] = -1;
+        agents.arrival_turn[at] = -1;
+        agents.vehicle[at] = 0;
+        agents.group[at] = company;
+        agents.cash[at] = coins;
+        let account = WorkingAccount {
+            company,
+            capital: a,
+            own: k,
+            held: 0,
+            lost: 0,
+            share: 500,
+            currency,
+            since: OPENING,
+            stalled: 0,
+            idle: 0,
+        };
+        self.table_mut().partnership.accounts.insert(row, account);
+        self.rows.push(row);
+        self
+    }
+
+    /// One unit that cost `cost` and sells at home for as much.
+    pub fn lots(self, row: usize, cost: i64) -> Self {
+        self.lots_worth(row, cost, cost)
+    }
+
+    pub fn lots_worth(mut self, row: usize, cost: i64, price: i64) -> Self {
+        let (row, currency) = (self.rows[row], self.currency());
+        let cargo = self.world().get::<CargoTable>();
+        let markets = self.world().get::<MarketStore>();
+        let (cell, good) = (0..markets.cell_good.len())
+            .filter(|&cell| markets.market_for_cell(cell) == self.home)
+            .map(|cell| (cell, markets.cell_good[cell]))
+            .find(|&(_, good)| {
+                let mut rows = self.rows.iter();
+                rows.all(|&row| cargo.quantity_of(merchant_holder(row), good) == 0)
+            })
+            .expect("a good for a new lot");
+        self.world_mut().get_mut::<MarketStore>().price[cell] = price as i32;
+        let basis = InventoryBasis {
+            book: cost,
+            group: None,
+            tax: None,
+        };
+        let cargo = self.world_mut().get_mut::<CargoTable>();
+        let mut lot = crate::agents::cargo::CargoLot::new(1, Some(basis));
+        lot.basis_currency = Some(currency);
+        cargo.add_lot(merchant_holder(row), good, lot);
+        self
+    }
+
+    /// The company owes the households of its home wages of this week.
+    pub fn wages(self, coins: i64) -> Self {
+        let creditor = Account::Households(self.home);
+        self.owes(DebtKind::Wage, creditor, coins)
+    }
+
+    pub fn owes(mut self, kind: DebtKind, creditor: Account, coins: i64) -> Self {
+        let debt = Debt {
+            debtor: Account::Group(self.company),
+            creditor,
+            currency: self.currency(),
+            kind,
+            accrual_turn: OPENING,
+            row: None,
+            outstanding: coins,
+        };
+        self.table_mut().intermediation.debts.push(debt);
+        self
+    }
+
+    pub fn table(&self) -> &ContractTable {
+        self.world().get()
+    }
+
+    pub fn table_mut(&mut self) -> &mut ContractTable {
+        self.world_mut().get_mut()
+    }
+
+    pub fn cash(&self, row: usize) -> i64 {
+        self.world().get::<AgentTable>().cash[self.rows[row] as usize]
+    }
+
+    pub fn company_cash(&self) -> i64 {
+        self.world().get::<GroupTable>().cash[self.company as usize]
+    }
+
+    pub fn account(&self, row: usize) -> &WorkingAccount {
+        &self.table().partnership.accounts[&self.rows[row]]
+    }
+
+    pub fn stake(&self, row: usize) -> &Stake {
+        &self.table().partnership.stakes[&self.rows[row]]
+    }
+
+    pub fn stakes(&self) -> Vec<&Stake> {
+        let book = &self.table().partnership;
+        let partners = book.partners(self.company).into_iter();
+        partners.map(|row| &book.stakes[&row]).collect()
+    }
+
+    pub fn assets(&self, row: usize) -> RowAssets {
+        assets::row_assets(self.world(), self.nodes(), &[], self.rows[row])
+    }
+
+    pub fn figures(&self) -> CompanyFigures {
+        assets::company_figures(self.world(), self.nodes(), &[], self.company)
+    }
+
+    /// Coins of all merchants, groups and households.
+    pub fn total_coins(&self) -> i64 {
+        let world = self.world();
+        world.get::<AgentTable>().cash.iter().sum::<i64>()
+            + world.get::<GroupTable>().cash.iter().sum::<i64>()
+            + world.get::<HouseholdCash>().cash.iter().sum::<i64>()
+    }
+}

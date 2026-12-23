@@ -1,9 +1,20 @@
-"""Port of src/pixel.ts. Imports nothing from Blender, so it is testable with plain Python."""
+"""Pixel and sprite-sheet helpers. Imports nothing from Blender, so it is testable with plain Python."""
 import math
+from typing import NamedTuple
+
+
+class Placement(NamedTuple):
+    """How a layer shows on one frame."""
+    x: int  # top-left corner in pixels, y down
+    y: int
+    scale: float = 1.0
+    frame: int = 0  # sheet frame shown
+    alpha: float = 1.0
+    reveal: float = 1.0  # share of the width shown, from the left
 
 
 def snap(v):
-    """Nearest whole pixel; halves go up, as JavaScript's Math.round does (Python's round() does not)."""
+    """Nearest whole pixel; halves go up (Python's round() sends them to the even number)."""
     return math.floor(v + 0.5)
 
 

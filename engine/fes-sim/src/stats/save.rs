@@ -362,7 +362,9 @@ impl SectionParts {
         if !self.production.valid_for(world) {
             return Err(invalid("invalid production observations"));
         }
-        if !self.tail.series.valid_for(world) {
+        let series = &self.tail.series;
+        let records = self.journal.records().len();
+        if !series.valid_for(world) || !series.public_wages.valid_for(records) {
             return Err(invalid("invalid statistics series"));
         }
         Ok(())

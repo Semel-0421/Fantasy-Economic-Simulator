@@ -54,7 +54,27 @@ pub enum Scope {
     Region(i32),
 }
 
+/// Where a row of the region tables stands: the node's region, or the node itself without one.
+pub(super) fn region_place(nodes: &NodeTable, node: i32) -> i32 {
+    let region = nodes.ancestor_at(node, WorldLevel::Region);
+    if region >= 0 {
+        region
+    } else {
+        node
+    }
+}
+
 impl Scope {
+    /// Whether a row at `place` (see `region_place`) is inside.
+    pub(super) fn holds(self, nodes: &NodeTable, place: i32) -> bool {
+        match self {
+            Self::World => true,
+            Self::Continent(c) => nodes.continent[place as usize] == c,
+            Self::Nation(n) => n >= 0 && nodes.ancestor_at(place, WorldLevel::Nation) == n,
+            Self::Region(r) => r >= 0 && r == place,
+        }
+    }
+
     pub(super) fn exists(self, nodes: usize, continents: usize) -> bool {
         let (id, count) = match self {
             Self::World => return true,
@@ -172,7 +192,7 @@ impl StatsHistory {
     }
 }
 
-use super::journal::{Lane, OwnerChange, RateSpan};
+use super::journal::{Lane, OwnerChange};
 use super::{Account, GoodsRecord, Journal};
 use crate::agents::requests::{poster_for_request_id, Poster};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
@@ -257,14 +277,6 @@ impl Lane {
             Self::Cash => change.cash,
             Self::Goods => change.goods,
             Self::Accrual => change.accruals,
-        }
-    }
-
-    fn end(self, span: &RateSpan) -> usize {
-        match self {
-            Self::Cash => span.cash,
-            Self::Goods => span.goods,
-            Self::Accrual => span.accruals,
         }
     }
 }
@@ -382,10 +394,7 @@ impl<'a> Fold<'a> {
     }
 
     fn rates(&self, lane: Lane, index: usize) -> &[Fx] {
-        let spans = &self.journal.rate_spans;
-        spans
-            .get(spans.partition_point(|span| lane.end(span) <= index))
-            .map_or_else(|| self.closing_rates, |span| span.rates.as_slice())
+        self.journal.rates(lane, index, self.closing_rates)
     }
 
     fn group_row(&self, account: Account, lane: Lane, index: usize) -> Option<usize> {
@@ -538,9 +547,7 @@ impl<'a> Fold<'a> {
                 payee
             };
             let amount = match (entry.currency, local.place.continent) {
-                (Some(from), Some(to)) if from != to => {
-                    (rates[from as usize] / rates[to as usize]).mul_int(entry.amount)
-                }
+                (Some(from), Some(to)) => value_in(rates, from, to, entry.amount),
                 _ => entry.amount,
             };
             write(scope, (from, to, entry.kind), amount);
@@ -580,9 +587,7 @@ impl<'a> Fold<'a> {
                 buyer
             };
             let value = match (currency, local.place.continent) {
-                (Some(from), Some(to)) if from != to => {
-                    (rates[from as usize] / rates[to as usize]).mul_int(entry.value)
-                }
+                (Some(from), Some(to)) => value_in(rates, from, to, entry.value),
                 _ => entry.value,
             };
             *stats
@@ -911,7 +916,16 @@ fn is_priced_bundle(
     bundle() == Some(true)
 }
 
-fn reference_value(rates: &[Fx], currency: Option<i32>, amount: i64) -> i64 {
+/// An amount of currency `from` in currency `to`.
+pub(super) fn value_in(rates: &[Fx], from: i32, to: i32, amount: i64) -> i64 {
+    if from == to {
+        amount
+    } else {
+        (rates[from as usize] / rates[to as usize]).mul_int(amount)
+    }
+}
+
+pub(super) fn reference_value(rates: &[Fx], currency: Option<i32>, amount: i64) -> i64 {
     currency.map_or(amount, |index| rates[index as usize].mul_int(amount))
 }
 
@@ -1034,6 +1048,7 @@ fn finish_week_evidence(ctx: &mut SimContext) {
     let clock = ctx.clock().clone();
     ctx.world.loss_evidence.finish_week(&clock);
     super::production_accounts::record_carriage_week(&mut ctx.world, nodes, clock.turn);
+    super::series::StatsSeries::record_boundary(&mut ctx.world, nodes, clock.turn);
     ctx.world.production_evidence.finish_week(&clock);
     ctx.world.stats_series.finish_week(&clock);
     super::office::close_metal_year(ctx);

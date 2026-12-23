@@ -157,6 +157,18 @@ fn rollback_leaves_the_series_as_they_are() {
     );
     let issuer = std::collections::BTreeMap::from([(-1, (0, 5))]);
     world.stats_series.rates.observe(1, &issuer);
+    let kind = crate::stats::TransferKind::Wage;
+    let source = crate::stats::macro_accounts::record::PublicWageSource::Roads;
+    crate::stats::macro_accounts::record::PublicWageMarks::pay(world, source, |world| {
+        let reserve = crate::stats::Account::BankReserve(0);
+        crate::stats::transfer(
+            world,
+            reserve,
+            crate::stats::Account::Households(0),
+            1,
+            kind,
+        )
+    });
     let demand = &mut world.stats_series.demand;
     let units = std::collections::BTreeMap::from([((crate::stats::aggregate::Scope::World, 0), 9)]);
     crate::stats::series::demand_moments::observe_week(demand, &units, fes_core::Fx::ONE);
@@ -170,6 +182,7 @@ fn rollback_leaves_the_series_as_they_are() {
     idle.record(crate::stats::series::idle::Outcome::Ran as u8, 5, 4);
     let series = world.stats_series.clone();
     assert!(!series.shares.price.is_empty() && series.rates.rate.contains_key(&-1));
+    assert!(!series.boundary.current.rows.is_empty() && !series.public_wages.ranges.is_empty());
     assert!(!series.prices.mean.is_empty() && !series.demand.is_empty());
     let saved = super::save_section(world);
     let rollback = StatsRollback::capture(world);

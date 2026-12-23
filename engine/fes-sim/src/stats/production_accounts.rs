@@ -1,10 +1,10 @@
 //! Goods are observed when physically made or used. Fees record both industries' legs;
 //! list-price and cash-only lanes are workbook comparators and never extra production.
-use super::aggregate::{Scope, QUARTER_HISTORY, YEAR_HISTORY};
+use super::aggregate::{region_place, value_in, Scope, QUARTER_HISTORY, YEAR_HISTORY};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
 use crate::world::{NodeTable, WorldState};
-use fes_core::{Fx, WorldLevel};
+use fes_core::Fx;
 use std::collections::{BTreeMap, VecDeque};
 
 mod carriage;
@@ -195,15 +195,9 @@ impl ProductionPeriod {
         nodes: &'a NodeTable,
         scope: Scope,
     ) -> impl Iterator<Item = ((i32, i32, i32, ProductionClass), &'a ProductionTotals)> {
-        let inside = move |node: i32| match scope {
-            Scope::World => true,
-            Scope::Continent(c) => nodes.continent[node as usize] == c,
-            Scope::Nation(n) => n >= 0 && nodes.ancestor_at(node, WorldLevel::Nation) == n,
-            Scope::Region(r) => r >= 0 && r == node,
-        };
         self.totals
             .iter()
-            .filter(move |(&(node, ..), _)| inside(node))
+            .filter(move |(&(node, ..), _)| scope.holds(nodes, node))
             .map(|(&(node, industry, good, code), row)| {
                 let class = ProductionClass::ALL[usize::from(code)];
                 ((node, industry, good, class), row)
@@ -269,16 +263,11 @@ impl ProductionPeriod {
         if event.quantity == 0 && event.value.unwrap_or(0) == 0 {
             return;
         }
-        let region = nodes.ancestor_at(node, WorldLevel::Region);
-        let place = if region >= 0 { region } else { node };
+        let place = region_place(nodes, node);
         let value = event.value.unwrap_or(0);
         let local_currency = nodes.continent[node as usize];
         let value_rate = rates[currency as usize];
-        let local = if currency == local_currency {
-            value
-        } else {
-            (value_rate / rates[local_currency as usize]).mul_int(value)
-        };
+        let local = value_in(rates, currency, local_currency, value);
         self.totals
             .entry((place, industry, event.good, event.class as u8))
             .or_default()

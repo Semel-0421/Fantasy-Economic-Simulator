@@ -69,6 +69,10 @@ pub enum BoundaryLine {
     TaxOther,
 }
 
+impl BoundaryLine {
+    pub(crate) const COUNT: u8 = Self::TaxOther as u8 + 1;
+}
+
 /// The line of a record that is no received leg of a foreign flow; never a line by source.
 pub fn boundary_line(record: &Record) -> Option<BoundaryLine> {
     use BoundaryLine as L;

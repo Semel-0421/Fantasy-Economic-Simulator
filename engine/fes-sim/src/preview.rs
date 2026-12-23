@@ -160,6 +160,7 @@ impl Simulation {
         // Previewed transactions belong to the hypothetical run.
         let journal = std::mem::take(&mut ctx.world.journal);
         let bonds = std::mem::take(&mut ctx.world.bond_evidence);
+        let wages = std::mem::take(&mut ctx.world.stats_series.public_wages);
         let fraud = ctx.world.fraud.clone();
         let reported = ctx.world.group_statements.reported.clone();
         let filing_count = ctx.world.group_statements.len();
@@ -205,6 +206,7 @@ impl Simulation {
         ctx.world.journal = journal;
         ctx.world.facility_basis = basis;
         ctx.world.bond_evidence = bonds;
+        ctx.world.stats_series.public_wages = wages;
         ctx.world.fraud = fraud;
         ctx.world.group_statements.truncate(filing_count);
         ctx.world.group_statements.reported = reported;

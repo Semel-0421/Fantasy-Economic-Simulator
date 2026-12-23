@@ -22,6 +22,7 @@ use crate::events::EventBus;
 use crate::parallel::ForkJoin;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
+use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
@@ -556,15 +557,11 @@ impl Credit<'_> {
             if raised <= 0 {
                 continue;
             }
-            transfer_to_nation_town_wages(
-                self.world,
-                self.nodes,
-                config,
-                n,
-                Account::BankReserve(n),
-                raised,
-                TransferKind::Wage,
-            );
+            let (nodes, payer) = (self.nodes, Account::BankReserve(n));
+            PublicWageMarks::pay(self.world, PublicWageSource::Bonds, |world| {
+                let kind = TransferKind::Wage;
+                transfer_to_nation_town_wages(world, nodes, config, n, payer, raised, kind)
+            });
             self.stats.state_raised += raised;
         }
     }

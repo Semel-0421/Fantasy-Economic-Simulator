@@ -45,6 +45,8 @@ fn covers_every_series(sim: &Simulation) {
         .all(|ring| ring.values.len() == 2));
     assert!(!series.shares.index.is_empty());
     assert!(series.rates.rate.values().any(|ring| ring.last() > Some(0)));
+    assert_eq!(series.boundary.quarters.len(), 2);
+    assert!(series.boundary.quarters.iter().all(|q| !q.rows.is_empty()));
     assert!(series.prices.weeks.contains(&30));
     assert!(series.demand.values().any(|row| row.quarters == 2));
     assert_eq!(series.idle.quarters.len(), 2);

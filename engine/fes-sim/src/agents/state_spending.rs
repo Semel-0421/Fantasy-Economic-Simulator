@@ -5,8 +5,11 @@ use super::money_ledger::{state_excess, transfer_to_nation_town_wages, transfer_
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{Account, TransferKind};
-use crate::world::{NodeBanks, NodeTable};
+use crate::world::{NodeBanks, NodeTable, WorldState};
+use fes_core::Fx;
+use fes_data::config::SimulationConfig;
 
 /// C# `FinanceOrder.StateSpending`.
 pub const ORDER: i32 = sim_order::LATE + 5;
@@ -32,38 +35,53 @@ impl System for StateSpendingSystem {
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
         for n in 0..banks.nation_count(nodes) {
-            let excess = state_excess(&ctx.world, nodes, banks, config, n).max(0);
-            let spending = config.state_spending_share.mul_int(excess);
-            if spending > 0 {
-                let amount = spending.min(ctx.world.get::<BankState>().reserve[n as usize].max(0));
-                transfer_to_nation_wages(
-                    &mut ctx.world,
-                    nodes,
-                    config,
-                    n,
-                    Account::BankReserve(n),
-                    amount,
-                    TransferKind::Wage,
-                );
-            }
-            let excess = state_excess(&ctx.world, nodes, banks, config, n).max(0);
-            let public_wages = config.state_public_wage_share.mul_int(excess);
-            if public_wages > 0 {
-                let amount =
-                    public_wages.min(ctx.world.get::<BankState>().reserve[n as usize].max(0));
-                transfer_to_nation_town_wages(
-                    &mut ctx.world,
-                    nodes,
-                    config,
-                    n,
-                    Account::BankReserve(n),
-                    amount,
-                    TransferKind::Wage,
-                );
-            }
+            let mut spend = |share: Fx, source, post: NationWages| {
+                let world = &mut ctx.world;
+                let excess = state_excess(world, nodes, banks, config, n).max(0);
+                let wanted = share.mul_int(excess);
+                pay_wages(world, nodes, config, (n, wanted), source, post);
+            };
+            let (excess, towns) = (PublicWageSource::Excess, PublicWageSource::Towns);
+            let public_share = config.state_public_wage_share;
+            spend(
+                config.state_spending_share,
+                excess,
+                transfer_to_nation_wages,
+            );
+            spend(public_share, towns, transfer_to_nation_town_wages);
         }
         Ok(())
     }
+}
+
+type NationWages =
+    fn(&mut WorldState, &NodeTable, &SimulationConfig, i32, Account, i64, TransferKind) -> i64;
+
+/// Pays up to `wanted` coins of the nation's reserve as wages, marked by what they come from.
+fn pay_wages(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    config: &SimulationConfig,
+    (nation, wanted): (i32, i64),
+    source: PublicWageSource,
+    post: NationWages,
+) {
+    if wanted <= 0 {
+        return;
+    }
+    let amount = wanted.min(world.get::<BankState>().reserve[nation as usize].max(0));
+    let payer = Account::BankReserve(nation);
+    PublicWageMarks::pay(world, source, |world| {
+        post(
+            world,
+            nodes,
+            config,
+            nation,
+            payer,
+            amount,
+            TransferKind::Wage,
+        )
+    });
 }
 
 #[cfg(test)]
@@ -72,7 +90,7 @@ mod tests {
     use crate::agents::purses::PurseState;
     use crate::economy::{HouseholdCash, HouseholdState};
     use crate::{Simulation, SimulationBuilder};
-    use fes_core::{testing::free_data_dir, Fx, WorldLevel};
+    use fes_core::{testing::free_data_dir, WorldLevel};
     use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
     fn fixture(zero_weights: bool) -> Simulation {

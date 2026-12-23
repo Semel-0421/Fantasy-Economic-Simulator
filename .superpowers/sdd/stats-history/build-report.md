@@ -136,7 +136,7 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
   comment of `PriceMoments::observe`.
 - Merges left for the end of the build: `plan4a-impl` (merchant facility demand, e8eda355), then C1b when it has joined.
 
-## Task 8b: the road toll has a kind of its own
+## Task 8b: the road toll has a kind of its own (`035ee21`)
 
 - Built: `TransferKind::RoadToll`, the last variant, **save tag 48**. 47 stays free for the state bond package's
   `CrownGrant` (its branch had not used it yet when this was written). The three posting sites, `leg_issue` and the cash table line
@@ -146,7 +146,7 @@ Branch `claude/stats-history-build`, draft PR https://github.com/Semel-0421/Fant
   -> `192 tests run: 192 passed, 1858 skipped`. In `payment_tests.rs` only the kind changed, seven times.
 - Scratch comparison: 53 / 54 match, world hash included: a pure relabel.
 
-## Task 9: the boundary tables in code
+## Task 9: the boundary tables in code (`dacc3cc`)
 
 - Built: `stats/macro_accounts.rs`, `macro_accounts/lines.rs` (`production_role`, `boundary_line`), both exhaustive;
   `ProductionClass::ALL` is `pub(crate)`.
@@ -193,3 +193,24 @@ Survey of the posting sites (at Task 8b; payer's account and purpose):
 - For the lead: a state project pays its builders with `Purchase` (`agents/state_projects.rs:156`), and a facility the
   state founds for a subsidy pays its plot with `Purchase` (`agents/subsidies.rs:390`). By the boundary table
   `Purchase` never enters production, so what the state builds is in neither side of GDP. Built as the table says.
+
+## Task 9b: the weekly boundary record
+
+- Built: `stats/macro_accounts/record.rs` (`BoundaryFlows`, `record_week`, `line_total`, `PublicWageMarks`); called beside
+  `record_carriage_week`, before the week closes. The five posting sites of the reserve's wages mark their records.
+- Shared code: `Journal::rates(lane, index, closing)` is the one rate lookup (fold, carriage, record);
+  `aggregate::{value_in, region_place}` and `Scope::holds` replace copies in `production_accounts.rs`.
+- Tests: focused run with the neighbours -> `217 tests run: 217 passed, 1850 skipped`. The three agreement tests hold exactly.
+- Scratch comparison: 53 / 54 match.
+- Departures:
+  - The lookup is a method of `Journal`, not a `pub(super)` function: it reads the journal's own spans.
+  - The marks are checked against the journal in `save.rs`, not in `StatsSeries::valid_for`: the loaded journal is not in the
+    world yet at that point.
+  - `agents/state_spending.rs`: the two shares go through one helper (`pay_wages`), as clippy forbids the deeper nesting.
+- `construction_agrees_with_the_quarter_fold`: the fixture's first quarter has no `Construction` record, so there both sides
+  are 0; the quarter made by hand has them, a foreign one too.
+- For the merge with C1b: `credit_system.rs` changes in one call only (the bond wages are wrapped in `PublicWageMarks::pay`).
+
+CI: the `engine` check is red on this branch and on `claude/state-bond-c1b` and `claude/merchant-facility-demand` with the same
+four tests of `fes-data/tests/config.rs`: the recorded C# config fixture lacks base keys (`bank.deposit_interest_permille`
+first). Fixtures are not re-recorded by order; said once on the pull request.

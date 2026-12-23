@@ -1,6 +1,7 @@
 //! History the statistics office keeps beside its other evidence: saved in the statistics section,
 //! outside the world hash, and read by no agent (the published figures are the way out).
-use crate::world::WorldState;
+use crate::stats::macro_accounts::record::{self, BoundaryFlows, BoundaryTotals, PublicWageMarks};
+use crate::world::{NodeTable, WorldState};
 use fes_core::{GoodId, QualityGrade, WorldLevel};
 
 pub mod demand_moments;
@@ -16,6 +17,9 @@ pub use period::{PeriodRows, PeriodSeries};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatsSeries {
+    /// The boundary lines of the macro accounts by region.
+    pub boundary: BoundaryFlows,
+    pub public_wages: PublicWageMarks,
     /// H3: the rate every issuer's bonds accrue at.
     pub rates: rates::RateHistory,
     /// H1: weekly log price changes of every market cell.
@@ -51,6 +55,7 @@ impl StatsSeries {
             && self.rates.valid_for(world)
             && self.shares.valid_for(facilities, continents)
             && idle::valid_for(&self.idle, nodes)
+            && record::valid_flows(&self.boundary, nodes)
     }
 
     /// The week's prices and sales, read before the quarter's journal is folded away.
@@ -77,6 +82,17 @@ impl StatsSeries {
     /// Counts the week into the period series.
     pub(crate) fn finish_week(&mut self, clock: &crate::clock::SimClock) {
         self.idle.finish_week(clock, idle::IdleTotals::add);
+        self.boundary.finish_week(clock, BoundaryTotals::add);
+    }
+
+    /// Books the week's records on the boundary lines and forgets the marks of its public wages.
+    pub(crate) fn record_boundary(world: &mut WorldState, nodes: &NodeTable, week: i32) {
+        let mark = world.probe().timer();
+        let mut flows = std::mem::take(&mut world.stats_series.boundary);
+        record::record_week(&mut flows, world, nodes, week);
+        world.stats_series.boundary = flows;
+        world.stats_series.public_wages.ranges.clear();
+        world.probe().stop("stats/series/boundary", mark);
     }
 
     /// The quarter-end points, taken once the quarter's flows are folded.

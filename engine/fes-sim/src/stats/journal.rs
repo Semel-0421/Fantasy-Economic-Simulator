@@ -373,6 +373,18 @@ impl Journal {
         shortfalls
     }
 
+    /// The exchange rates a posting was made at; `closing` holds those of the running span.
+    pub(crate) fn rates<'a>(&'a self, lane: Lane, index: usize, closing: &'a [Fx]) -> &'a [Fx] {
+        let end = |span: &RateSpan| match lane {
+            Lane::Cash => span.cash,
+            Lane::Goods => span.goods,
+            Lane::Accrual => span.accruals,
+        };
+        self.rate_spans
+            .get(self.rate_spans.partition_point(|span| end(span) <= index))
+            .map_or(closing, |span| span.rates.as_slice())
+    }
+
     pub fn foreign_flows(&self) -> &[ForeignFlow] {
         &self.foreign
     }

@@ -419,3 +419,70 @@ scratch comparison is run once more, right before the join, on the lead's word, 
 `origin/claude/plan4a-impl` as merged into this branch; the matches above are from before that merge.
 CI on `41fbf36`: `engine` fails on the four C# fixture tests in `fes-data/tests/config.rs` only
 (`effective_values_match_csharp`, `fields_match_csharp`, `hash_matches_csharp`, `missing_key_takes_default`), as before.
+
+## Final review 2
+
+Code `304e7a3`, then the merge of `claude/plan4a-impl` at `17fac48` (bond desk rounding) `877679b`. The new tests were run
+on the code of review 1 first: "before" is that run.
+
+| No | Done | What changed | Tests, and what they did before |
+|---|---|---|---|
+| 1 | yes | a week that made a unit is a run week (`IdleTotals::record`) | `a_unit_made_without_capacity_is_a_run_week`, through the real job on both paths: failed (47 units, no run week, refused) |
+| 2 | yes | `Since::read` and `back`: checked, ends at a record whose count before or after is not above zero; sums saturate; a value that does not fit leaves the facility out of the index | `records_no_desk_wrote_neither_panic_nor_turn_the_index`: failed (subtract overflow; its later cases were therefore not seen to fail) |
+| 2 | yes | `ShareCapital.records` had no check at load. Added: known issuer kind, issuer not negative, known change, amounts within `i64::MAX / 4` | `a_record_no_desk_wrote_is_refused`: failed |
+| 3 | yes | `Since::Cancelled`: a write-off in the quarter drops the old price and count; the facility starts a new ring and is in the index from its second point | `a_write_off_makes_a_new_listing` (both orders, and a write-off alone): failed (index 20000) |
+| 4 | yes | one factor in `i128`, in lowest terms, checked, applied once | `splits_that_cancel_out_leave_no_rounding`: failed |
+| 5 | yes | checked sums in `real`; no figure outside `Real::HELD` | `real_gdp_past_the_bound_is_absent`: failed (add overflow; its second case, past the bound, was not reached) |
+| 6 | yes | both rules added, see the table | `idle_weeks`, two new cases: loaded |
+| 7 | not taken | waits for the lead's word | - |
+| 8 | partly, as called | `r.turn <= turn`; the tighter assertion in `money.rs` | `a_split_outside_the_quarter_is_not_applied`: failed (turn 26); the assertion passed before |
+| 9 | yes | the engine can produce it, so both `held` rules are gone; the partition bounds `held` | `a_region_in_net_debt_for_a_week_is_accepted`, `finish_week` twice: failed |
+
+**Why a run week (1).** The alternative, allowing units without a run week, would leave output that no week explains.
+A facility that made goods ran. The week counts as a capacity week and as a run week, so utilisation, which counts weeks,
+stays within 1000 permille; its capacity units add 0.
+
+**On 8.** The reason given for not adding a `RealRates` rule does not hold: when the bond's real rate does not fit,
+`real_rates` gives `None` for all of `RealRates`, so `bond_nominal: Some, bond_real: None` is never written. No rule was
+added, as ordered.
+
+**The validator rules, each asked "can the running engine break it?"**
+
+| Rule | Can the engine break it? | Now |
+|---|---|---|
+| idle: units made need a run week | yes, capacity rounded to 0 | kept, true by construction after 1 |
+| idle: capacity units need a capacity week | no, `record` adds both together | new |
+| idle: no rows in a period of 0 weeks | only at a rollback point inside a turn | new, not asked there (`mid_turn`) |
+| idle: capacity weeks = run + idle weeks; counts not negative and in bound | no, one step adds both sides | kept |
+| boundary flows: no rows in a period of 0 weeks | no, rows are written in `finish_turn` just before the week is counted | kept |
+| boundary flows: only the company tax is negative | no, a record's amount is above zero and only refunds are negated | kept |
+| boundary flows, production rows: totals in bound | not in practice; it takes more than 2^26 records a week, each at the end of `i64` | bound now per week counted; production rows use `MAX_SUM_Q16` too, so that loaded rows cannot give a figure that will not load |
+| wage marks: every marked record is a public wage | no, all three callers post `Wage` from the national wallet and `transfer` writes that one record | kept |
+| money classes: not negative, debts not positive, close not above the sum | no, balances and debts are classed one by one | kept, bound per week counted |
+| `held` = the classes together | no, integers throughout | kept |
+| `held` not negative, close not above the sum | yes, net debt | dropped |
+| figures: every amount in bound | a figure adds up several sums, so it could pass the old bound | widened to `MAX_FIGURE_Q16`, 16 times a stored sum |
+| figures: GDP by income = by production | no, the closing line is the difference | kept |
+| figures: M2 not below M1, M0 only with an issuer, no rates on a region, no negative units, velocity or k | no, by construction of the writers | kept |
+| figures: real balances in bound | yes, a very small CPI | kept, the writer now leaves such a figure out |
+| figures: real GDP above zero and in bound, deflators above zero | the upper bound, yes | kept, the writer now filters by the same range |
+| rates: both rings start together and have one length | no, pushed and dropped together | kept |
+| rates: spread within 0 to the rate | yes, an interest setting below zero | widened: spread not negative |
+| moments: means within the logarithm's range | no, a step is a weighted mean of values in it | kept |
+| price moments: greatest variance | yes, a changed cadence | dropped, only "not negative"; `step` holds any value |
+| demand and Okun: covariance and variance in bound | no, one deviation is under 128 and the steps are weighted means | kept |
+| price, demand: zero when nothing was observed | no, the counter grows with the first observation | kept |
+| Okun: at least one year | yes, `close_year` makes the row before real GDP is found not to fit | widened: or an untouched row |
+| Okun: unemployment within 0 to 1 | yes, an employment setting above everyone | widened to the logarithm's range |
+| seller units: value not negative, room for the annual sum | no | kept |
+| share prices above zero, index not negative, reference prices above zero | no, `share_price` gives at least 1 coin and `Priced::price` leaves out what is not above zero; the index is held in range | kept |
+| share counts within 0 to `i32::MAX` | no, the engine's own counts are `i32` | kept |
+| share records at load | no, the desk writes only these kinds, and coins and shares far below the bound | new |
+
+`unusual_states_of_the_engine_load` holds the four widened cases (all four refused before). The cases of
+`refusal_tests.rs` that asked for the dropped rules are gone or changed. `every_week_of_a_played_world_is_accepted` asks
+all validators in each of 110 weeks and loads the saves around the quarter ends; it passed before too, as the fixture
+does not reach the odd states.
+
+**Checks.** After the merge: `cargo fmt --all --check` and clippy clean; package tests
+`494 tests run: 494 passed, 1823 skipped`. No full suite and no scratch comparison, as ordered.

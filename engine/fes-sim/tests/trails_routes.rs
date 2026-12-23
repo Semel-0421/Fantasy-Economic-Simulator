@@ -7,7 +7,9 @@ use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::start::history::{apply_due, plan, HistoryEvent, HistoryKind, HistoryLog};
 use fes_sim::commands::places::BuildRoad;
 use fes_sim::views::trip_quote;
-use fes_sim::world::{NodeTable, RoadDistances, RoadState, TrailPaths};
+use fes_sim::world::{
+    build_routes, compute_trails, NodeTable, RoadDistances, RoadState, TrailPaths,
+};
 use fes_sim::{Command, CommandResult, RejectCode, Simulation};
 use std::sync::Arc;
 
@@ -73,6 +75,66 @@ fn the_small_map_has_the_one_trail() {
     let r = route(&sim, WEST, EAST);
     assert_eq!((table.travel_turns[r], table.cost_per_unit[r]), (1, 3));
     assert_eq!(paths(&sim).tiles[0].len(), 4);
+}
+
+/// The terrain of trails counts once, in `compute_trails`, and both ways get its answer as it is.
+#[test]
+fn the_terrain_of_a_trail_counts_once_in_the_table() {
+    for (permille, charge) in [(2000, 16), (333, 3)] {
+        let cost = format!("terrain.trail.cost_permille,{permille}");
+        let rows = [
+            "terrain.trail.extra_turns,1",
+            "trail.min_cost_per_unit,0",
+            &cost,
+        ];
+        let sim = TrailMap::new(&rows).steps(8).build();
+        let (table, services) = (routes(&sim), &sim.context().services);
+        let config = &services.database.config;
+        let nodes = services.get::<NodeTable>();
+        let first = paths(&sim).first_route;
+        let joined =
+            |a, b| (0..first).any(|r| [(a, b), (b, a)].contains(&(table.from[r], table.to[r])));
+        let tiles = services.map.tiles.as_ref().unwrap();
+        let once = compute_trails(tiles, nodes, config, &joined, Some((1, 2))).unwrap();
+        let [trail] = &once[..] else {
+            panic!("{} trails", once.len());
+        };
+        assert_eq!((trail.travel_turns, trail.cost_per_unit), (3, charge));
+        for (r, ends) in [(first, (trail.a, trail.b)), (first + 1, (trail.b, trail.a))] {
+            assert_eq!((table.from[r], table.to[r]), ends);
+            assert_eq!(table.travel_turns[r], trail.travel_turns, "{permille}");
+            assert_eq!(table.cost_per_unit[r], trail.cost_per_unit, "{permille}");
+        }
+    }
+}
+
+/// Roads almost free by their terrain, or free in the data, still leave trails a floor.
+#[test]
+fn free_roads_leave_trails_a_floor() {
+    let floor = "trail.min_cost_per_unit,10000";
+    let own = "terrain.trail.cost_permille,1";
+    let sim = TrailMap::new(&["terrain.road.cost_permille,1", floor, own]).build();
+    let table = routes(&sim);
+    let trail = route(&sim, WEST, EAST);
+    assert!(table
+        .cost_per_unit
+        .iter()
+        .chain(&table.base_fee[..trail])
+        .all(|&c| c > 0));
+    assert_eq!(table.cost_per_unit[trail], 5, "ten times 1 over 2 turns");
+    let services = &sim.context().services;
+    let nodes = services.get::<NodeTable>();
+    let charge = |free: &[usize]| {
+        let mut map = (*services.map).clone();
+        for &r in free {
+            map.routes[r].cost_per_unit = 0;
+        }
+        let (table, _) = build_routes(&map, nodes, &services.database.config).unwrap();
+        table.cost_per_unit[trail]
+    };
+    // Routes 2 and 3 are the highway; without its charge the village roads are the cheapest.
+    assert_eq!(charge(&[2, 3]), 10);
+    assert_eq!(charge(&[0, 1, 2, 3, 4, 5]), 1, "no road with a charge");
 }
 
 #[test]

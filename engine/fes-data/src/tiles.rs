@@ -101,7 +101,7 @@ impl TileMap {
     }
 
     pub(crate) fn parse(text: &str, nodes: &[MapNodeDef]) -> Result<TileMap, DataError> {
-        let text = text.trim_start_matches('\u{feff}');
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let (cols, rows, wrap) = parse_grid(text)?;
         let table = CsvTable::parse(MAP_TILES_FILE, text)?;
         let size = i64::from(cols) * i64::from(rows);
@@ -147,19 +147,27 @@ fn bad(message: String) -> DataError {
     DataError::Format(format!("{MAP_TILES_FILE}: {message}"))
 }
 
-/// `cols`, `rows` and `wrap` of the first line, `# cols=<n> rows=<n> wrap=<0|1> ...`.
+/// `cols`, `rows` and `wrap` of the first line, `# cols=<n> rows=<n> wrap=<0|1> seed=<text>`; the
+/// seed only tells where the map came from.
 fn parse_grid(text: &str) -> Result<(i32, i32, bool), DataError> {
     let first = text.lines().next().unwrap_or("");
-    let values = |key: &'static str| {
-        let parts = first.strip_prefix('#').unwrap_or("").split_whitespace();
-        parts.filter_map(move |part| part.strip_prefix(key)?.strip_prefix('='))
-    };
-    for key in ["cols", "rows", "wrap"] {
-        if values(key).count() > 1 {
+    let mut given = HashMap::new();
+    let parts = first.strip_prefix('#').unwrap_or("").split_whitespace();
+    for (key, value) in parts.filter_map(|part| part.split_once('=')) {
+        if !["cols", "rows", "wrap", "seed"].contains(&key) {
+            return Err(bad(format!(
+                "the first line has an unknown '{key}={value}'."
+            )));
+        }
+        if given.insert(key, value).is_some() {
             return Err(bad(format!("the first line gives '{key}' twice.")));
         }
     }
-    let value = |key| values(key).next()?.parse::<i32>().ok();
+    let value = |key| {
+        let digits: &str = given.get(key)?;
+        let plain = digits.bytes().all(|b| b.is_ascii_digit());
+        plain.then(|| digits.parse::<i32>().ok())?
+    };
     match (value("cols"), value("rows"), value("wrap")) {
         // With fewer a tile would be its own neighbour, or touch another twice.
         (Some(cols @ 1..=2), Some(1..), Some(1)) => {

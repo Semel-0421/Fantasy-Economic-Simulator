@@ -10,6 +10,7 @@ use crate::error::SimError;
 use crate::world::{NodeTable, RoadDistances, RouteTable, TrailPaths};
 use fes_core::{Fx, WorldLevel};
 pub use fes_data::history_events::HistoryKind;
+use fes_data::map::route_fault;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HistoryEvent {
@@ -113,7 +114,8 @@ pub(crate) fn restore_roads(ctx: &mut SimContext) -> Result<(), SimError> {
     )?;
     for a in history.applied() {
         for road in &a.roads {
-            if road.route >= trails.first_route || road.cost < 0 || road.turns < 1 {
+            let fault = route_fault(i64::from(road.turns), i64::from(road.cost), 0);
+            if road.route >= trails.first_route || fault.is_some() {
                 return Err(SimError::Invalid("Invalid saved history road.".into()));
             }
             routes.cost_per_unit[road.route] = road.cost;
@@ -160,6 +162,7 @@ pub(crate) fn crop_yields(ctx: &SimContext, lines: &mut Lines) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fes_data::map::{MOST_ROUTE_CHARGE, MOST_ROUTE_TURNS};
 
     #[test]
     fn a_saved_road_change_on_a_trail_is_refused() {
@@ -194,5 +197,12 @@ mod tests {
         restore_roads(ctx).unwrap();
         *ctx.world.get_mut::<HistoryLog>() = change(first_trail);
         assert!(restore_roads(ctx).is_err());
+        for (cost, turns) in [(MOST_ROUTE_CHARGE + 1, 1), (1, MOST_ROUTE_TURNS + 1)] {
+            let mut wrong = change(0);
+            let road = &mut wrong.applied[0].roads[0];
+            (road.cost, road.turns) = (cost, turns);
+            *ctx.world.get_mut::<HistoryLog>() = wrong;
+            assert!(restore_roads(ctx).is_err(), "{cost} over {turns} turns");
+        }
     }
 }

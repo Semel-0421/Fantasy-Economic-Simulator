@@ -35,6 +35,7 @@ pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
 pub use routes::{arrival_levies_apply, build_routes, RouteTable, TrailPaths};
 pub use start_mark::StartMark;
+pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
 
 /// The coin denomination for a location, including higher-level nodes.

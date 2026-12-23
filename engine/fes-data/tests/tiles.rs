@@ -172,6 +172,32 @@ fn a_leading_bom_changes_nothing() {
 }
 
 #[test]
+fn a_second_bom_is_refused() {
+    let text = format!("\u{feff}\u{feff}{}", file(FIRST, &ROWS));
+    assert_refused(&text, &["first line"]);
+}
+
+#[test]
+fn an_unknown_header_key_is_refused() {
+    for extra in ["warp=1", "Cols=3", "=3"] {
+        assert_refused(&file(&format!("{FIRST} {extra}"), &ROWS), &[extra]);
+    }
+    assert!(load(Some(&file("# cols=3 rows=2 wrap=1", &ROWS))).is_ok());
+}
+
+#[test]
+fn a_signed_header_number_is_refused() {
+    for first in [
+        "# cols=+3 rows=2 wrap=1",
+        "# cols=3 rows=+2 wrap=1",
+        "# cols=3 rows=2 wrap=+1",
+        "# cols=3 rows=2 wrap=-0",
+    ] {
+        assert_refused(&file(first, &ROWS), &["first line"]);
+    }
+}
+
+#[test]
 fn a_repeated_header_key_is_refused() {
     for again in ["cols=3", "cols=4", "rows=2", "wrap=0"] {
         let key = again.split_once('=').unwrap().0;

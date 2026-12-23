@@ -276,7 +276,17 @@ fn a_forecast_crosses_a_border_by_trail_without_a_licence() {
     };
     let answers = [RouteTerrain::Road, RouteTerrain::Trail].map(|terrain| {
         ctx.services.get_mut::<RouteTable>().terrain[route] = terrain as u8;
-        retail_route(ctx, buyer, home, destination)
+        retail_route(ctx, buyer, route)
     });
+    assert_eq!(answers, [false, true]);
+    // A trail beside the road leaves the road its border post.
+    let routes = ctx.services.get_mut::<RouteTable>();
+    routes.terrain[route] = RouteTerrain::Road as u8;
+    let trail = usize::from(route == 0);
+    routes.from[trail] = home;
+    routes.to[trail] = destination;
+    routes.terrain[trail] = RouteTerrain::Trail as u8;
+    routes.rebuild_out_lists(routes.out_start.len());
+    let answers = [route, trail].map(|way| retail_route(ctx, buyer, way));
     assert_eq!(answers, [false, true]);
 }

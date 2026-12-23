@@ -205,7 +205,7 @@ Departures: the state site and defence tests are unit tests (`state_projects_see
 
 ## Task 5: the back-way rules
 
-Built: `world::arrival_levies_apply(routes, route)` is the one tariff rule; `RouteTable::joined_by_trail(from, to)` is the one licence rule. On a trail: no tariff and no specialty surcharge on arrival, no trade licence asked, no insurance (the `Travel` command is refused: `RejectCode::Other`, "No insurance on a trail."; the quote shows 0; merchants buy no policy). Guards, encounters, route charges, range limits and the goods licence are unchanged.
+Built: `world::arrival_levies_apply(routes, route)` is the one tariff rule; the licence rule asks `RouteTable::is_trail` of the route taken (since Review 2; before, `joined_by_trail(from, to)` asked it of the pair). On a trail: no tariff and no specialty surcharge on arrival, no trade licence asked, no insurance (the `Travel` command is refused: `RejectCode::Other`, "No insurance on a trail."; the quote shows 0; merchants buy no policy). Guards, encounters, route charges, range limits and the goods licence are unchanged.
 
 Inventory (every hit of the plan's grep; M = `agents/merchants/`):
 
@@ -309,7 +309,7 @@ Question 4 (`share_capacity`, `M/flow_job.rs:450`) belongs here too: by the mean
 
 - Precomputed at load or start: trails (26 to 33 ms on fullscale, test profile), then `RoadDistances` (one Dijkstra per node, cut at 8 turns). Both again after prehistory adds a road, never in a week.
 - Cached: per-route cost and danger, production lines (dropped when the generation of `RoadDistances` changes). The memo of the merchant search lives for one search; since Review 1 it also holds what lies beyond a place. Nothing new is saved. `TrailPaths` is derived like the route table.
-- Worst case per query: turns or cost, a binary search in one row; next hop, that for each way out (at most 10 on fullscale); `joined_by_trail`, a scan of the ways out of one place, asked only where a licence would be refused (`may_go`) or at a border (the forecast, cargo of the player); one look beyond, at most 10 x 9 x 9 walks at three hops without the memo of Review 1. With it, each way out of a place is weighed at most once per number of hops left, good and group.
+- Worst case per query: turns or cost, a binary search in one row; next hop, that for each way out (at most 10 on fullscale); the licence exemption, one look at the route's terrain (since Review 2); one look beyond, at most 10 x 9 x 9 walks at three hops without the memo of Review 1. With it, each way out of a place is weighed at most once per number of hops left, good and group.
 
 ## For the client, after M3
 
@@ -369,7 +369,7 @@ Read at 8b2173be, verdict REVISE. Findings 1 and 2 are questions 4 and 6 above. 
 
 **3. Terrain values of trails.** `compute_trails` now applies `terrain.trail.extra_turns` and `terrain.trail.cost_permille` before the turn limit and the charge floor, and `push_trails` writes the result as it is. Chosen over "trails take neither" because the design gives Trail its own entry in the terrain arrays, so the keys keep their effect. The charge is rounded up once, after the multiplier. Data routes add with `saturating_add` and their charges stop at the largest `i32`; no `wrapping_add` is left there (no test of its own).
 
-Refused at reading, all five terrains: `cost_permille` outside 1 to 100000, `danger_permille` outside 0 to 10000, `extra_turns` outside 0 to 52. The bounds are mine, to be changed freely. Cost 0 is refused because free roads would take the floor from the trails. Both shipped configs pass.
+Refused at reading, all five terrains: `cost_permille` outside 1 to 100000, `danger_permille` outside 0 to 10000, `extra_turns` outside 0 to 52. The bounds are mine, to be changed freely. Cost 0 is refused because free roads would take the floor from the trails (since Review 2 only for `road`). Both shipped configs pass.
 
 - Failed, then passed: `the_terrain_values_of_trails_count_before_the_limits`, `a_trail_equals_the_brute_force_cheapest_path`, `terrain_values_out_of_range_are_refused`.
 
@@ -446,5 +446,36 @@ Three seeds on one map, the cause not looked for. Worth a look at the M3 balanci
 - fes-sim, the filter of Review 1 with `stats` added: first `656 tests run: 652 passed, 4 failed` (above), after the repairs `657 tests run: 657 passed, 1731 skipped`.
 - fes-data and fes-core: `149 tests run: 149 passed, 7 skipped`.
 - Not run: the full suite. The two scenes above broke because a played world differs with trails, so tests outside the filter can break in the same way. The known failure of the base, `foreign_foreclosure_requires_funded_exchange_for_each_sale`, is not in the filter and was not run.
+
+## Review 2 (Gemini)
+
+Verdict on 6a7d8987 and 8d5c8593: REVISE. All seven findings are fixed; each test below was seen failing first, unless it says otherwise.
+
+**1. Licence by the route taken.** `trade_license_needed`, `cargo_may_leave`, `may_go`, `may_go_slot` and the forecast's `retail_route` now take the route, not the pair, and ask `is_trail` of it. `joined_by_trail` had no user left and is deleted. This departs from the plan's line "keep their signatures", by the lead's order.
+- Can a pair have both? No: `compute_trails` skips every pair with a data route in either direction (spec 5.2). The rule is therefore tested on tables with a road and a trail laid side by side by hand.
+- Who takes which, if both existed: the player takes the road (`find_route` gives the first way out, and data routes have the lower ids), so toll and licence both count. A merchant weighs every way out by itself, each by its own terrain. Paths of several hops take `RoadDistances.next_hop`: fewest turns, then charge, then lower id.
+- Tests: `a_trail_beside_a_road_does_not_open_the_road` (player, and merchant), `a_forecast_crosses_a_border_by_trail_without_a_licence` (extended).
+
+**2. Charges that vanish.** A data charge or fee above 0 is at least 1 after the multiplier. This also holds for a multiplier of 0, now valid for the terrains that are not `road`: it means "the least charge", not "free". Data charges of 0 stay valid and stay 0. `cheapest_road` looks only at roads with a charge. With no such road the floor is 1: a trail is never free. The floor is also at least 1 when `trail.min_cost_per_unit` is 0.
+- Tests: `a_charge_survives_a_small_multiplier`, `free_roads_leave_trails_a_floor`, `the_terrain_values_of_trails_count_before_the_limits` (extended).
+
+**3. Bounds.** `fes_data::map::route_fault` is the one check: turns 1 to 1,000, charge per unit and base fee 0 to 1,000,000. `read_route` asks it (the file's values), `resolve` asks it again (maps not read from a file), and `push` asks it once the terrain counts. A trail whose charge passes the bound refuses the map (`compute_trails` returns a `Result`). No clamp is left in `push` or `compute_trails`.
+- Turns: `turn + 1,000` leaves i32 only after turn 2,147,482,647; a path sum needs over two million hops of the longest route.
+- Charge: 1,000,000 x 2^16 is below 2^36 as a raw `Fx`. Its raw product with a vehicle's factor (cost over capacity, also raw) stays below 2^63 while that factor is below 2^27 raw, that is 2,048. The shipped factors are at most 1.2. Before the check, the multiplier (at most 100) gives at most 10^8, inside i64; trail charges are worked out in i128.
+- Shipped maxima: 4 turns, charge 6, fee 20. Both maps pass (`shipped_routes_are_inside_the_bounds`).
+- Added, not asked: a road change in a save's history passes the same check, since it writes the same two columns.
+- Limit: the vehicle and paving keys of the config have no bounds of their own; a factor of 2,048 or more still wraps. That is older than this branch and was left alone.
+- Tests: `route_values_out_of_range_are_refused`, `route_values_past_the_bounds_are_refused_not_cut`, `a_charge_past_the_bound_is_refused_not_cut`; `a_saved_road_change_on_a_trail_is_refused` (extended; written after the fix, seen failing with the check disabled).
+
+**4. Terrain counted once.** `the_terrain_of_a_trail_counts_once_in_the_table`: one extra turn, multipliers 2000 and 333, no floor in the way, both directions equal one call of `compute_trails`. The code was already right, so the test passed at once; it fails when the terrain is applied a second time in `build_routes` (tried, then undone). The bounds of `push` are tested under 3.
+
+**5. Config and tile file.** Only `terrain.road.cost_permille` must be at least 1; the other four may be 0. At most one BOM is taken off; an unknown `key=value` in the first line is refused (known: `cols`, `rows`, `wrap`, `seed`, each once); a number there is digits only, so `+3` is refused. A word without `=` is still passed over.
+- Tests: `terrain_values_out_of_range_are_refused` (changed), `a_second_bom_is_refused`, `an_unknown_header_key_is_refused`, `a_signed_header_number_is_refused`.
+
+**6. Statistics tests.** `played` puts in the state issuer only when the play produced no rate. `a_quarter_with_trail_trade_is_published_and_saved` now asserts each week that no `RoadToll` or `ShipperToll` from a group that set off on a trail went to the state of its destination, and that some of those groups had cargo. It fails when `arrival_levies_apply` always answers true (tried: a toll of 62 in week 2). Limit: it sees tolls the merchant's own account pays, not those a company or a shipper pays for it.
+
+**7. Test pickers and the quote.** The four pickers also require `!routes.is_trail(r)`. `Travel::validate` refuses insurance on a trail before it looks at the cart, so an empty cart is refused too; the quote asks the same function (`no_cover`) and already gave the same refusal. No code changed; `an_empty_cart_gets_no_insurance_on_a_trail` holds it (passed at once).
+
+Checks, once on the merged tree: `cargo fmt --check` and clippy (`-D warnings`) clean; fes-data and fes-core `154 passed, 7 skipped`; fes-sim, the filter of Merged tree 2 with `player_commands` and `start::history` added, `707 passed, 1689 skipped`. The full suite was not run. No wasm leftover was met. For the client: nothing new.
 
 END OF REPORT

@@ -4,8 +4,7 @@ use super::reader::{bad, Reader, LEVELS, TERRAINS, TIERS};
 use super::SimulationConfig;
 use crate::DataError;
 
-/// A free route would leave trails no floor.
-const COST_PERMILLE: (i64, i64) = (1, 100_000);
+const MOST_COST_PERMILLE: i64 = 100_000;
 const DANGER_PERMILLE: (i64, i64) = (0, 10_000);
 /// A year.
 const MOST_EXTRA_TURNS: i32 = 52;
@@ -28,10 +27,12 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
             &format!("terrain.{terrain}.extra_turns"),
             c.terrain_extra_turns[t],
         )?;
+        // Free roads would leave trails no floor.
+        let least = i64::from(*terrain == "road");
         c.terrain_cost_multiplier[t] = r.permille_within(
             &format!("terrain.{terrain}.cost_permille"),
             c.terrain_cost_multiplier[t],
-            COST_PERMILLE,
+            (least, MOST_COST_PERMILLE),
         )?;
         c.terrain_danger[t] = r.permille_within(
             &format!("terrain.{terrain}.danger_permille"),

@@ -4,7 +4,7 @@ use crate::world::build_nodes;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{DetRandom, Fx, RouteTerrain};
 use fes_data::database::GameDatabase;
-use fes_data::map::MapNodeDef;
+use fes_data::map::{MapNodeDef, MOST_ROUTE_CHARGE};
 use fes_data::{FileDataSource, MapDef, TileTerrain};
 use std::collections::BTreeMap;
 
@@ -92,7 +92,7 @@ impl World {
 
     fn trails(&self) -> Vec<Trail> {
         let direct = |a, b| self.direct.contains(&(a, b)) || self.direct.contains(&(b, a));
-        compute_trails(&self.tiles, &self.nodes, &self.config, &direct, self.road)
+        compute_trails(&self.tiles, &self.nodes, &self.config, &direct, self.road).unwrap()
     }
 
     fn trail(&self, a: char, b: char) -> Option<Trail> {
@@ -195,6 +195,39 @@ fn the_terrain_values_of_trails_count_before_the_limits() {
     assert_eq!(brief(&world), Some((1, 2)), "the floor");
     world.config.terrain_cost_multiplier[trail] = Fx::from_int(4);
     assert_eq!(brief(&world), Some((1, 12)));
+    world.config.terrain_cost_multiplier[trail] = Fx::ZERO;
+    assert_eq!(brief(&world), Some((1, 2)), "the floor again");
+    world.road = None;
+    assert_eq!(brief(&world), Some((1, 1)), "never free");
+}
+
+#[test]
+fn a_charge_past_the_bound_is_refused_not_cut() {
+    let charge = |charge: i32, road: (i32, i32), share: i32| {
+        let mut world = grid(&["12"]);
+        world.road = Some(road);
+        world.config.trail_tile_charge = [charge; 7];
+        world.config.trail_min_cost_per_unit_permille = share;
+        let trails = compute_trails(
+            &world.tiles,
+            &world.nodes,
+            &world.config,
+            &|_, _| false,
+            world.road,
+        );
+        trails.map(|t| t[0].cost_per_unit)
+    };
+    assert_eq!(charge(MOST_ROUTE_CHARGE, (1, 1), 0), Ok(MOST_ROUTE_CHARGE));
+    assert_eq!(charge(1, (1_000, 1), 1_000_000), Ok(MOST_ROUTE_CHARGE));
+    for (own, road, share) in [
+        (MOST_ROUTE_CHARGE + 1, (1, 1), 0),
+        (i32::MAX, (1, 1), 0),
+        (1, (1_001, 1), 1_000_000),
+        (1, (MOST_ROUTE_CHARGE, 1), i32::MAX),
+    ] {
+        let refused = charge(own, road, share).unwrap_err().to_string();
+        assert!(refused.contains("Trail 1->2"), "{refused}");
+    }
 }
 
 #[test]
@@ -232,7 +265,7 @@ fn the_floor_makes_a_trail_dearer_than_the_cheapest_road() {
     let cost = |world: &World| world.trail('1', '2').unwrap().cost_per_unit;
     assert_eq!(cost(&world), 2, "one turn");
     world.road = None;
-    assert_eq!(cost(&world), 1, "no road, no floor");
+    assert_eq!(cost(&world), 1, "no road, no higher floor");
     // A road of 5 over 3 turns: 1.5 * 5 / 3 = 2.5, rounded up once.
     world.road = Some((5, 3));
     assert_eq!(cost(&world), 3);
@@ -285,7 +318,8 @@ fn random_world(rng: &mut DetRandom) -> World {
         }];
     }
     world.config.trail_min_cost_per_unit_permille = rng.next_int(4000);
-    world.road = (rng.next_int(8) > 0).then(|| (rng.next_int(9), rng.next_int_range(1, 5)));
+    world.road =
+        (rng.next_int(8) > 0).then(|| (rng.next_int_range(1, 9), rng.next_int_range(1, 5)));
     let trail = RouteTerrain::Trail as usize;
     world.config.terrain_extra_turns[trail] = rng.next_int(3);
     // Halves, so the test's own sums are exact.
@@ -343,14 +377,14 @@ fn reaches(world: &World) -> BTreeMap<i32, (usize, Reaches)> {
 /// The least charge of a trail: the share of the config of the road's charge per turn, rounded up.
 fn least_charge(world: &World, turns: i64) -> i64 {
     let Some((cost, road_turns)) = world.road else {
-        return 0;
+        return 1;
     };
     let share = i64::from(world.config.trail_min_cost_per_unit_permille);
     let (whole, by) = (
         share * i64::from(cost) * turns,
         1000 * i64::from(road_turns),
     );
-    (0..).find(|least| least * by >= whole).unwrap()
+    (1..).find(|least| least * by >= whole).unwrap()
 }
 
 /// The whole rule of spec 5.3 and 5.4 written the slow way: `(a, b, turns, cost)`.
@@ -522,6 +556,7 @@ fn shipped(name: &str, dir: std::path::PathBuf) {
     let direct = |a, b| roads.contains(&(a, b));
     let trails = compute_trails(tiles, &nodes, &config, &direct, Some((1, 1)));
     let took = started.elapsed();
+    let trails = trails.unwrap();
     assert!(!trails.is_empty());
     let ends = places(tiles, &nodes);
     let ways = |trail: bool| {

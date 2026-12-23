@@ -253,7 +253,7 @@ impl DetailedJob<'_> {
         while at != to {
             let route = self.p.roads.next_hop(self.p.routes, at, to)?;
             let next = self.p.route_to[u(route)];
-            if leg.routes.len() >= 16 || !self.may_go(a, at, next, reach) {
+            if leg.routes.len() >= 16 || !self.may_go(a, route, reach) {
                 return None;
             }
             leg.turns += self.p.route_turns[u(route)];

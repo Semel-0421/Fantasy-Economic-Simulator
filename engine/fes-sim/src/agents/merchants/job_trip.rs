@@ -50,9 +50,7 @@ impl DetailedJob<'_> {
         for k in first..first + u(self.p.out_count[u(node)]) {
             let r = self.p.route_index[k];
             let to = self.p.route_to[u(r)];
-            if self.p.continent[u(to)] != self.p.continent[u(node)]
-                || !self.may_go(a, node, to, &reach)
-            {
+            if self.p.continent[u(to)] != self.p.continent[u(node)] || !self.may_go(a, r, &reach) {
                 continue;
             }
             let charges = self.trip_charges(a, r);

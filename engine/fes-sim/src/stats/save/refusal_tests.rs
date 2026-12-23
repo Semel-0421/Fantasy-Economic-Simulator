@@ -31,8 +31,9 @@ fn played() -> crate::Simulation {
         sim.step().unwrap();
     }
     let rates = &mut sim.context_mut().world.stats_series.rates;
-    *rates = Default::default();
-    rates.observe(1, &BTreeMap::from([(!0, (0, 1))]));
+    if rates.rate.is_empty() {
+        rates.observe(1, &BTreeMap::from([(!0, (0, 1))]));
+    }
     sim
 }
 

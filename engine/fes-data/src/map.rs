@@ -7,6 +7,12 @@ use fes_core::{RouteTerrain, WorldLevel};
 pub const NODES_FILE: &str = "map_nodes.csv";
 pub const ROUTES_FILE: &str = "map_routes.csv";
 
+/// The most weeks a route takes, its terrain counted: a turn and a route's weeks stay far inside i32.
+pub const MOST_ROUTE_TURNS: i32 = 1_000;
+/// The most a route charges, per unit or per trip, its terrain counted. A raw `Fx` charge is then
+/// below 2^36, so its raw product with a vehicle's factor stays inside i64 up to a factor of 2^11.
+pub const MOST_ROUTE_CHARGE: i32 = 1_000_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapNodeDef {
     pub key: String,
@@ -40,6 +46,34 @@ pub struct RouteDef {
     pub base_fee: i32,
     pub terrain: RouteTerrain,
     pub paved: bool,
+}
+
+impl RouteDef {
+    /// What makes the route's own values unusable.
+    pub fn fault(&self) -> Option<String> {
+        let [turns, cost, fee] =
+            [self.travel_turns, self.cost_per_unit, self.base_fee].map(i64::from);
+        let fault = route_fault(turns, cost, fee)?;
+        Some(format!("Route {}->{}: {fault}", self.from_key, self.to_key))
+    }
+}
+
+/// What makes the values of a route unusable, before or after its terrain counts.
+pub fn route_fault(turns: i64, cost: i64, fee: i64) -> Option<String> {
+    let bounds = [
+        ("travel_turns", turns, 1, MOST_ROUTE_TURNS),
+        ("cost_per_unit", cost, 0, MOST_ROUTE_CHARGE),
+        ("base_fee", fee, 0, MOST_ROUTE_CHARGE),
+    ];
+    bounds.into_iter().find_map(|(name, value, least, most)| {
+        if value < least {
+            Some(format!("{name} must be >= {least}."))
+        } else if value > i64::from(most) {
+            Some(format!("{name} must be <= {most}, not {value}."))
+        } else {
+            None
+        }
+    })
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -153,7 +187,7 @@ fn read_node(t: &CsvTable, r: usize) -> Result<MapNodeDef, DataError> {
 }
 
 fn read_route(t: &CsvTable, r: usize) -> Result<RouteDef, DataError> {
-    Ok(RouteDef {
+    let route = RouteDef {
         from_key: t.get_string(r, "from")?,
         to_key: t.get_string(r, "to")?,
         travel_turns: t.get_int(r, "travel_turns")?,
@@ -161,7 +195,15 @@ fn read_route(t: &CsvTable, r: usize) -> Result<RouteDef, DataError> {
         base_fee: t.get_int_or(r, "base_fee", 0)?,
         terrain: read_terrain(t, r)?,
         paved: t.get_int_or(r, "paved", 0)? != 0,
-    })
+    };
+    match route.fault() {
+        Some(fault) => Err(DataError::Format(format!(
+            "{} row {}: {fault}",
+            t.name(),
+            r + 1
+        ))),
+        None => Ok(route),
+    }
 }
 
 /// Road when empty. Trails are made from the tiles, so the data may not name one.

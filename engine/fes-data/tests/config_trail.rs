@@ -105,13 +105,18 @@ fn the_charge_floor_is_not_negative() {
 #[test]
 fn terrain_values_out_of_range_are_refused() {
     for name in ["road", "mountain", "river", "sea", "trail"] {
+        let key = format!("terrain.{name}.cost_permille");
         // The last one wraps to 1000 when it is made a fixed-point number unchecked.
-        let cost = ["-500", "0", "100001", "281474976711656"];
         assert_range(
-            &format!("terrain.{name}.cost_permille"),
-            &cost,
+            &key,
+            &["-500", "100001", "281474976711656"],
             &["1", "100000"],
         );
+        // The floor of trails is taken from the roads.
+        match name {
+            "road" => assert_range(&key, &["0"], &[]),
+            _ => assert_range(&key, &[], &["0"]),
+        }
         assert_range(
             &format!("terrain.{name}.danger_permille"),
             &["-1", "10001"],

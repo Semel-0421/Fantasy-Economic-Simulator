@@ -322,14 +322,14 @@ pub fn cargo_fits(ctx: &SimContext, route: usize) -> bool {
     load.0 <= capacity.max_weight && load.1 <= capacity.max_size
 }
 
-/// C# `LicenseRules.TradeLicenseNeeded`: the kind and the nation node, when one is needed; a trail
-/// passes no border post.
+/// C# `LicenseRules.TradeLicenseNeeded`: the kind and the nation node, when the route needs one; a
+/// trail passes no border post, whatever other routes join its ends.
 pub fn trade_license_needed(
     nodes: &NodeTable,
     routes: &RouteTable,
-    from: i32,
-    to: i32,
+    route: usize,
 ) -> Option<(i32, i32)> {
+    let (from, to) = (routes.from[route], routes.to[route]);
     let nation = nodes.ancestor_at(from, WorldLevel::Nation);
     let kind = if nodes.continent[from as usize] != nodes.continent[to as usize] {
         TRADE_LICENSE_INTERCONTINENTAL
@@ -338,14 +338,14 @@ pub fn trade_license_needed(
     };
     let asked = nation >= 0
         && nation != nodes.ancestor_at(to, WorldLevel::Nation)
-        && !routes.joined_by_trail(from, to);
+        && !routes.is_trail(route);
     asked.then_some((kind, nation))
 }
 
 /// C# `PlayerTrip.CargoMayLeave` (DEC-116).
-pub fn cargo_may_leave(ctx: &SimContext, from: i32, to: i32) -> bool {
+pub fn cargo_may_leave(ctx: &SimContext, route: usize) -> bool {
     let routes = ctx.services.get::<RouteTable>();
-    let Some((kind, nation)) = trade_license_needed(nodes(ctx), routes, from, to) else {
+    let Some((kind, nation)) = trade_license_needed(nodes(ctx), routes, route) else {
         return true;
     };
     let load = cart_load(&ctx.world);
@@ -386,7 +386,7 @@ impl Command for Travel {
                 "The cargo does not fit what carries it on this route.",
             );
         }
-        if !cargo_may_leave(ctx, p.node, self.destination) {
+        if !cargo_may_leave(ctx, q.route as usize) {
             return fail_code(
                 Code::NoLicence,
                 &[],

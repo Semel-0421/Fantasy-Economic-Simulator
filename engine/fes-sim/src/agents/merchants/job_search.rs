@@ -175,7 +175,7 @@ impl DetailedJob<'_> {
         slots.clear();
         let first = u(self.p.out_start[u(node)]);
         for k in first..first + u(self.p.out_count[u(node)]) {
-            if self.may_go_slot(&mut memo, a, k, node, &search.reach) {
+            if self.may_go_slot(&mut memo, a, k, &search.reach) {
                 slots.push(k);
             }
         }
@@ -354,7 +354,7 @@ impl DetailedJob<'_> {
         let to = self.p.route_to[u(r)];
         #[cfg(feature = "testing")]
         assert!(
-            self.may_go(a, search.node, to, &search.reach),
+            self.may_go(a, r, &search.reach),
             "slot {k} kept for group {a} that may not go to {to}"
         );
         let to_cell = self.find_cell(to, offer.good);
@@ -681,7 +681,7 @@ impl DetailedJob<'_> {
         }
         let mut best = 0i64;
         for (_, r, next) in self.onward_routes(at, from) {
-            if !self.may_go(a, at, next, reach) {
+            if !self.may_go(a, r, reach) {
                 continue;
             }
             let cell = self.find_cell(next, good);

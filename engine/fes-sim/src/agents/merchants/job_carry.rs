@@ -25,7 +25,7 @@ impl DetailedJob<'_> {
         let first = u(self.p.out_start[u(node)]);
         for k in first..first + u(self.p.out_count[u(node)]) {
             let r = self.p.route_index[k];
-            if !self.may_go(a, node, self.p.route_to[u(r)], &reach) {
+            if !self.may_go(a, r, &reach) {
                 continue;
             }
             let (worth, cost) = self.carry_worth(a, node, r, &reach);

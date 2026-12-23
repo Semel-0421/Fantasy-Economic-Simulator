@@ -5,7 +5,8 @@ use common::metals::assert_physical_balance;
 use common::trails::{node, route, routes, TrailMap, EAST, EAST_CITY, WEST, WEST_CITY};
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::{DetRandom, Fx};
-use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
+use fes_sim::agents::cargo::{merchant_holder, CargoTable, PLAYER_CART};
+use fes_sim::agents::money_ledger::state_account;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::AgentTable;
 use fes_sim::clock::WEEKS_PER_QUARTER;
@@ -13,8 +14,9 @@ use fes_sim::commands::travel::{cargo_fits, cargo_may_leave, trade_license_neede
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::aggregate::Scope;
 use fes_sim::stats::office::Period;
+use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::views::{macro_release, map_tiles, trip_quote, TripQuoteView};
-use fes_sim::world::{NodeSpecialties, NodeTable, NodeTolls, RouteHazards};
+use fes_sim::world::{NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RouteHazards, RouteTable};
 use fes_sim::{Command, CommandResult, RejectCode, Simulation};
 
 /// The villages joined by a road with the turns and the charge of the trail and its danger.
@@ -105,11 +107,7 @@ fn player_without_a_licence_may_leave_by_trail_with_cargo() {
     let mut sim = by_trail();
     load(&mut sim, 5);
     let trip = travel(&sim, EAST, false, false);
-    assert!(cargo_may_leave(
-        sim.context(),
-        node(&sim, WEST),
-        node(&sim, EAST)
-    ));
+    assert!(cargo_may_leave(sim.context(), route(&sim, WEST, EAST)));
     assert_eq!(trip.validate(sim.context()), CommandResult::Ok);
 }
 
@@ -126,10 +124,51 @@ fn player_without_a_licence_may_not_leave_by_road_with_cargo() {
 fn a_trade_licence_is_needed_by_road_and_not_by_trail() {
     let asked = [by_road(), by_trail()].map(|sim| {
         let nodes = sim.context().services.get::<NodeTable>();
-        let (west, east) = (node(&sim, WEST), node(&sim, EAST));
-        trade_license_needed(nodes, routes(&sim), west, east).is_some()
+        trade_license_needed(nodes, routes(&sim), route(&sim, WEST, EAST)).is_some()
     });
     assert_eq!(asked, [true, false]);
+}
+
+/// No map gives one pair both, so a road is laid beside the trail by hand. The player takes the
+/// road, the first way in the table, and its toll and its licence count.
+#[test]
+fn a_trail_beside_a_road_does_not_open_the_road() {
+    let mut sim = by_trail();
+    let trail = route(&sim, WEST, EAST);
+    let road = route(&sim, WEST_CITY, WEST);
+    let (west, east) = (node(&sim, WEST), node(&sim, EAST));
+    let table = sim.context_mut().services.get_mut::<RouteTable>();
+    (table.from[road], table.to[road]) = (west, east);
+    table.rebuild_out_lists(table.out_start.len());
+    load(&mut sim, 20);
+    assert_eq!(route(&sim, WEST, EAST), road);
+    assert!(quote_east(&sim, false, false).toll > 0);
+    let trip = travel(&sim, EAST, false, false);
+    let refused = trip.validate(sim.context());
+    assert_eq!(refused.reject().unwrap().code, RejectCode::NoLicence);
+    let nodes = sim.context().services.get::<NodeTable>();
+    let asked = [road, trail].map(|r| trade_license_needed(nodes, routes(&sim), r).is_some());
+    assert_eq!(asked, [true, false]);
+    assert_eq!(
+        [road, trail].map(|r| cargo_may_leave(sim.context(), r)),
+        [false, true]
+    );
+}
+
+/// The preview and the command refuse it alike, with an empty cart too.
+#[test]
+fn an_empty_cart_gets_no_insurance_on_a_trail() {
+    let sim = by_trail();
+    let refused = travel(&sim, EAST, false, true).validate(sim.context());
+    let refused = refused.reject().expect("a refusal").clone();
+    assert_eq!(refused.text, "No insurance on a trail.");
+    assert_eq!(
+        trip_quote(&sim, node(&sim, EAST), false, true),
+        Err(refused)
+    );
+    let plain = travel(&sim, EAST, false, false);
+    assert_eq!(plain.validate(sim.context()), CommandResult::Ok);
+    assert!(trip_quote(&sim, node(&sim, EAST), false, false).is_ok());
 }
 
 #[test]
@@ -270,18 +309,49 @@ fn ten_weeks_with_trail_trade_keep_the_coins_and_the_metal_goods() {
     assert_saved_and_loaded(&sim);
 }
 
+/// The tolls posted this week for groups that set off on a trail, and how many of those had cargo.
+fn tolls_by_trail(sim: &Simulation) -> (Vec<Record>, usize) {
+    let services = &sim.context().services;
+    let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let (agents, table) = (sim.world().get::<AgentTable>(), routes(sim));
+    let cargo = sim.world().get::<CargoTable>();
+    let week = sim.turn() - 1;
+    let (mut tolls, mut loads) = (Vec::new(), 0);
+    for a in (0..agents.count()).filter(|&a| agents.destination[a] >= 0) {
+        let to = agents.destination[a];
+        let r = fes_sim::commands::travel::find_route(table, agents.node[a], to);
+        let Some(r) = usize::try_from(r).ok().filter(|&r| table.is_trail(r)) else {
+            continue;
+        };
+        if agents.arrival_turn[a] - table.travel_turns[r] != week {
+            continue;
+        }
+        loads += usize::from(!cargo.collect(merchant_holder(a as i32)).is_empty());
+        let (payer, payee) = (Account::Merchant(a as i32), state_account(nodes, banks, to));
+        let posted = sim.world().journal.records().iter().filter(|e| {
+            (e.turn, e.payer, e.payee) == (week, payer, payee)
+                && matches!(e.kind, TransferKind::RoadToll | TransferKind::ShipperToll)
+        });
+        tolls.extend(posted.copied());
+    }
+    (tolls, loads)
+}
+
 /// The statistics office closes and publishes a quarter with trail trade, and its map stands beside
 /// its figures.
 #[test]
 fn a_quarter_with_trail_trade_is_published_and_saved() {
     let mut sim = build_sample(&[]);
-    let mut trips = 0;
-    for _ in 0..WEEKS_PER_QUARTER + 2 {
+    let (mut trips, mut loads) = (0, 0);
+    for week in 0..WEEKS_PER_QUARTER + 2 {
         sim.step().expect("step");
         trips += on_trails(&sim);
+        let (tolls, loaded) = tolls_by_trail(&sim);
+        assert_eq!(tolls, [], "tolls by trail in week {week}");
+        loads += loaded;
         assert_saved_and_loaded(&sim);
     }
-    assert!(trips > 0, "no group took a trail");
+    assert!(trips > 0 && loads > 0, "no group took a load on a trail");
     let quarter = Period::Quarter(1, 1);
     let ctx = sim.context();
     let shown = macro_release(ctx, Scope::World, quarter).expect("the world's figures");

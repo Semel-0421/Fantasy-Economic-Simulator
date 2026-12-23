@@ -28,13 +28,9 @@ fn road() -> Road {
     let services = &sim.context().services;
     let (routes, nodes) = (services.get::<RouteTable>(), services.get::<NodeTable>());
     let (a, b) = (0..routes.count())
+        .filter(|&r| !routes.is_trail(r) && trade_license_needed(nodes, routes, r).is_none())
         .map(|r| (routes.from[r], routes.to[r]))
-        .find(|&(a, b)| {
-            is_market(&sim, a)
-                && is_market(&sim, b)
-                && find_route(routes, b, a) >= 0
-                && trade_license_needed(nodes, routes, a, b).is_none()
-        })
+        .find(|&(a, b)| is_market(&sim, a) && is_market(&sim, b) && find_route(routes, b, a) >= 0)
         .expect("a road between two markets of one nation");
     let world = &mut sim.context_mut().world;
     world.get_mut::<CargoTable>().clear(PLAYER_CART);

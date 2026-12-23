@@ -3,7 +3,9 @@
 #[cfg(test)]
 mod tests;
 use super::nodes::NodeTable;
+use crate::error::SimError;
 use fes_core::{Fx, RouteTerrain, WorldLevel};
+use fes_data::map::MOST_ROUTE_CHARGE;
 use fes_data::{SimulationConfig, TileMap, TileTerrain};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
@@ -26,14 +28,14 @@ pub struct Trail {
 
 /// The trails of a map, sorted by `(a, b)`. `direct` answers whether the map data has a route
 /// between two nodes, either way. `cheapest_road` is `(cost_per_unit, travel_turns)` of the Road
-/// with the lowest cost per turn.
+/// that charges and has the lowest cost per turn. A trail dearer than a route may be is refused.
 pub fn compute_trails(
     tiles: &TileMap,
     nodes: &NodeTable,
     config: &SimulationConfig,
     direct: &dyn Fn(i32, i32) -> bool,
     cheapest_road: Option<(i32, i32)>,
-) -> Vec<Trail> {
+) -> Result<Vec<Trail>, SimError> {
     let places = places(tiles, nodes);
     let ground = Ground::new(tiles, config);
     let mut pairs = ground.borders(&ground.land(&places));
@@ -56,19 +58,25 @@ pub fn compute_trails(
         if turns > i64::from(config.trail_max_turns) {
             continue;
         }
-        let floor = charge_floor(config, cheapest_road, turns);
+        let least = charge_floor(config, cheapest_road, turns);
+        let cost = own_charge(config, charge).max(least);
+        if cost > i128::from(MOST_ROUTE_CHARGE) {
+            return Err(SimError::Invalid(format!(
+                "Trail {}->{}: its charge must be <= {MOST_ROUTE_CHARGE}, not {cost}.",
+                nodes.key_of(a),
+                nodes.key_of(b)
+            )));
+        }
         trails.push(Trail {
             a,
             b,
             travel_turns: turns as i32,
-            cost_per_unit: own_charge(config, charge)
-                .max(floor)
-                .min(i64::from(i32::MAX)) as i32,
+            cost_per_unit: cost as i32,
             tiles: path,
         });
     }
     keep_cheapest(&mut trails, config.trail_max_per_place as usize);
-    trails
+    Ok(trails)
 }
 
 /// Rounded-up division; nothing here is negative.
@@ -77,21 +85,22 @@ fn div_up(value: i64, by: i64) -> i64 {
 }
 
 /// A path's doubled charge by the terrain's multiplier, rounded up.
-fn own_charge(config: &SimulationConfig, doubled: i64) -> i64 {
+fn own_charge(config: &SimulationConfig, doubled: i64) -> i128 {
     let whole = i128::from(doubled) * i128::from(config.terrain_cost_multiplier[TRAIL].raw());
     let by = 2 * i128::from(Fx::ONE_RAW);
-    i64::try_from((whole + by - 1) / by).unwrap_or(i64::MAX)
+    (whole + by - 1) / by
 }
 
-/// The least a trail of `turns` charges: a share of the cheapest road's charge per turn.
-fn charge_floor(config: &SimulationConfig, road: Option<(i32, i32)>, turns: i64) -> i64 {
+/// The least a trail of `turns` charges: a share of the cheapest road's charge per turn, and never
+/// nothing.
+fn charge_floor(config: &SimulationConfig, road: Option<(i32, i32)>, turns: i64) -> i128 {
     let Some((cost, road_turns)) = road else {
-        return 0;
+        return 1;
     };
     let share = i128::from(config.trail_min_cost_per_unit_permille);
     let top = share * i128::from(cost) * i128::from(turns);
     let by = 1000 * i128::from(road_turns);
-    i64::try_from((top + by - 1) / by).unwrap_or(i64::MAX)
+    ((top + by - 1) / by).max(1)
 }
 
 /// Drops every trail that one of its ends does not list among its `most` cheapest.

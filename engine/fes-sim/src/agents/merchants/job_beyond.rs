@@ -257,27 +257,26 @@ impl DetailedJob<'_> {
         value
     }
 
-    /// `may_go(a, at, to, reach)` for the route in slot `k` of `at`'s out-list.
+    /// `may_go` for the route in slot `k` of a node's out-list.
     pub(super) fn may_go_slot(
         &self,
         memo: &mut NodeValues,
         a: usize,
         k: usize,
-        at: i32,
         reach: &GroupReach,
     ) -> bool {
-        let to = self.p.route_to[u(self.p.route_index[k])];
+        let route = self.p.route_index[k];
         if memo.edge_stamp[k] == memo.edge_round {
             memo.reused += 1;
             #[cfg(feature = "testing")]
             assert_eq!(
                 memo.edge_may[k],
-                self.may_go(a, at, to, reach),
-                "may_go of group {a} from {at} to {to}"
+                self.may_go(a, route, reach),
+                "may_go of group {a} on route {route}"
             );
             return memo.edge_may[k];
         }
-        let may = self.may_go(a, at, to, reach);
+        let may = self.may_go(a, route, reach);
         memo.edge_stamp[k] = memo.edge_round;
         memo.edge_may[k] = may;
         may
@@ -410,7 +409,7 @@ impl DetailedJob<'_> {
         onward: &mut Onward,
     ) {
         for (k, r, next) in self.onward_routes(at, NOWHERE) {
-            if !asked(next) || !self.may_go_slot(memo, a, k, at, reach) {
+            if !asked(next) || !self.may_go_slot(memo, a, k, reach) {
                 continue;
             }
             let further = self.beyond_with(memo, a, next, at, good, reach, hops - 1);
@@ -437,7 +436,7 @@ impl DetailedJob<'_> {
         }
         let mut best = 0i64;
         for (k, r, next) in self.onward_routes(at, from) {
-            if !self.may_go_slot(memo, a, k, at, reach) {
+            if !self.may_go_slot(memo, a, k, reach) {
                 continue;
             }
             let further = self.beyond_walked(memo, a, next, at, good, reach, hops - 1);

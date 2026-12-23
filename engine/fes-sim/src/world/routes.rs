@@ -3,7 +3,7 @@ use super::nodes::{build_csr, NodeTable};
 use super::trails::{compute_trails, Trail};
 use crate::error::SimError;
 use fes_core::RouteTerrain;
-use fes_data::map::RouteDef;
+use fes_data::map::{route_fault, RouteDef};
 use fes_data::{MapDef, SimulationConfig};
 use std::collections::BTreeSet;
 
@@ -38,18 +38,17 @@ impl RouteTable {
         self.terrain[route] == RouteTerrain::Trail as u8
     }
 
-    /// Whether the way out of one place to another is a trail.
-    pub fn joined_by_trail(&self, from: i32, to: i32) -> bool {
-        let start = self.out_start[from as usize] as usize;
-        let ways = &self.route_index[start..start + self.out_count[from as usize] as usize];
-        ways.iter()
-            .any(|&r| self.to[r as usize] == to && self.is_trail(r as usize))
+    /// The routes out of every node, by route id.
+    pub fn rebuild_out_lists(&mut self, nodes: usize) {
+        (self.out_start, self.out_count, self.route_index) =
+            build_csr(&self.from, nodes, self.count());
     }
 
-    /// The Road with the lowest cost per turn, as `(cost_per_unit, travel_turns)`; the first of equals.
+    /// The Road with a charge and the lowest cost per turn, as `(cost_per_unit, travel_turns)`; the
+    /// first of equals.
     fn cheapest_road(&self) -> Option<(i32, i32)> {
         (0..self.count())
-            .filter(|&r| self.terrain[r] == RouteTerrain::Road as u8)
+            .filter(|&r| self.terrain[r] == RouteTerrain::Road as u8 && self.cost_per_unit[r] > 0)
             .map(|r| (self.cost_per_unit[r], self.travel_turns[r]))
             .min_by(|a, b| {
                 let cross = |x: &(i32, i32), y: &(i32, i32)| i64::from(x.0) * i64::from(y.1);
@@ -57,17 +56,35 @@ impl RouteTable {
             })
     }
 
-    fn push(&mut self, ends: (i32, i32), row: &Row, config: &SimulationConfig) {
-        let terrain = row.terrain as usize;
+    /// A route of the map data with its terrain counted: extra turns and scaled charges (DEC-025).
+    /// A charge never becomes free.
+    fn push(
+        &mut self,
+        ends: (i32, i32),
+        r: &RouteDef,
+        config: &SimulationConfig,
+    ) -> Result<(), SimError> {
+        let terrain = r.terrain as usize;
         let cost = config.terrain_cost_multiplier[terrain];
-        let extra = config.terrain_extra_turns[terrain];
+        let charge = |value: i32| match i64::from(value) {
+            0 => 0,
+            value => cost.mul_int(value).max(1),
+        };
+        let turns = i64::from(r.travel_turns) + i64::from(config.terrain_extra_turns[terrain]);
+        let (unit, fee) = (charge(r.cost_per_unit), charge(r.base_fee));
+        if let Some(fault) = route_fault(turns, unit, fee) {
+            return Err(SimError::Invalid(format!(
+                "Route {}->{} with its terrain {:?}: {fault}",
+                r.from_key, r.to_key, r.terrain
+            )));
+        }
         self.from.push(ends.0);
         self.to.push(ends.1);
-        self.terrain.push(row.terrain as u8);
-        self.travel_turns.push(row.turns.saturating_add(extra));
-        let charge = |value: i32| cost.mul_int(i64::from(value)).min(i64::from(i32::MAX)) as i32;
-        self.cost_per_unit.push(charge(row.cost));
-        self.base_fee.push(charge(row.fee));
+        self.terrain.push(r.terrain as u8);
+        self.travel_turns.push(turns as i32);
+        self.cost_per_unit.push(unit as i32);
+        self.base_fee.push(fee as i32);
+        Ok(())
     }
 
     /// Both ways of each trail, after the routes of the map data. Their values hold the terrain.
@@ -83,14 +100,6 @@ impl RouteTable {
             }
         }
     }
-}
-
-/// A route's values before its terrain counts.
-struct Row {
-    turns: i32,
-    cost: i32,
-    fee: i32,
-    terrain: RouteTerrain,
 }
 
 /// The tiles under the trails, derived from the map like the trails themselves.
@@ -116,8 +125,7 @@ impl TrailPaths {
     }
 }
 
-/// Hard terrain adds its travel turns and scales the route's fees (DEC-025). Everything is resolved
-/// and validated before the table is made, so a bad route builds nothing.
+/// The routes of the map data, then the trails of its tiles. A bad route or trail builds nothing.
 pub fn build_routes(
     map: &MapDef,
     nodes: &NodeTable,
@@ -131,24 +139,15 @@ pub fn build_routes(
         .collect::<Result<Vec<_>, _>>()?;
     let mut table = RouteTable::default();
     for (r, &ends) in map.routes.iter().zip(&ends) {
-        let row = Row {
-            turns: r.travel_turns,
-            cost: r.cost_per_unit,
-            fee: r.base_fee,
-            terrain: r.terrain,
-        };
-        table.push(ends, &row, config);
+        table.push(ends, r, config)?;
     }
-    let trails = map.tiles.as_ref().map_or_else(Vec::new, |tiles| {
+    let trails = map.tiles.as_ref().map_or(Ok(Vec::new()), |tiles| {
         let joined: BTreeSet<_> = ends.into_iter().collect();
         let direct = |a, b| joined.contains(&(a, b)) || joined.contains(&(b, a));
         compute_trails(tiles, nodes, config, &direct, table.cheapest_road())
-    });
+    })?;
     table.push_trails(&trails);
-    let (start, counts, items) = build_csr(&table.from, nodes.count(), table.count());
-    table.out_start = start;
-    table.out_count = counts;
-    table.route_index = items;
+    table.rebuild_out_lists(nodes.count());
     let paths = TrailPaths {
         first_route: count,
         tiles: trails.into_iter().map(|t| t.tiles).collect(),
@@ -156,7 +155,7 @@ pub fn build_routes(
     Ok((table, paths))
 }
 
-/// The end nodes of a route of the map data, which must be in range.
+/// The end nodes of a route of the map data, whose values must be in range.
 fn resolve(r: &RouteDef, nodes: &NodeTable) -> Result<(i32, i32), SimError> {
     let from = nodes
         .try_find(&r.from_key)
@@ -164,17 +163,8 @@ fn resolve(r: &RouteDef, nodes: &NodeTable) -> Result<(i32, i32), SimError> {
     let to = nodes
         .try_find(&r.to_key)
         .ok_or_else(|| SimError::Invalid(format!("Route to unknown node '{}'.", r.to_key)))?;
-    if r.travel_turns < 1 {
-        return Err(SimError::Invalid(format!(
-            "Route {}->{}: travel_turns must be >= 1.",
-            r.from_key, r.to_key
-        )));
+    match r.fault() {
+        Some(fault) => Err(SimError::Invalid(fault)),
+        None => Ok((from.0, to.0)),
     }
-    if r.cost_per_unit < 0 {
-        return Err(SimError::Invalid(format!(
-            "Route {}->{}: cost_per_unit must be >= 0.",
-            r.from_key, r.to_key
-        )));
-    }
-    Ok((from.0, to.0))
 }

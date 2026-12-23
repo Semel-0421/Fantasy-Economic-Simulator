@@ -155,32 +155,58 @@ fn border(rig: &mut Rig) -> (i32, i32) {
 #[test]
 fn merchant_without_a_licence_crosses_a_border_by_trail_only() {
     let mut rig = Rig::new();
-    let (from, to) = border(&mut rig);
+    border(&mut rig);
     let may = |rig: &mut Rig, international| {
+        let route = rig.route;
         rig.at_market(0, |job, a| {
             let reach = GroupReach {
                 international,
                 ..REACH
             };
-            job.may_go(a, from, to, &reach)
+            job.may_go(a, route, &reach)
         })
     };
     assert_eq!(rig.twice(|rig| may(rig, false)), [false, true]);
     assert_eq!(rig.twice(|rig| may(rig, true)), [true, true]);
 }
 
+/// No map gives one pair both, so a route of other places is laid beside the rig's.
+#[test]
+fn a_trail_beside_a_road_does_not_open_the_road() {
+    let mut rig = Rig::new();
+    let (from, to) = border(&mut rig);
+    let road = rig.route;
+    let routes = rig.sim.context_mut().services.get_mut::<RouteTable>();
+    let apart = |r: &usize| routes.from[*r] != from && routes.to[*r] != to;
+    let trail = (0..routes.count()).find(apart).expect("another route");
+    routes.from[trail] = from;
+    routes.to[trail] = to;
+    routes.rebuild_out_lists(routes.out_start.len());
+    rig.pave(road, RouteTerrain::Road);
+    rig.pave(trail as i32, RouteTerrain::Trail);
+    let may = rig.at_market(0, |job, a| {
+        let reach = GroupReach {
+            international: false,
+            ..REACH
+        };
+        [road, trail as i32].map(|route| job.may_go(a, route, &reach))
+    });
+    assert_eq!(may, [false, true]);
+}
+
 #[test]
 fn a_merchant_out_of_range_still_may_not_go() {
     let mut rig = Rig::new();
-    let (from, to) = border(&mut rig);
+    let (from, _) = border(&mut rig);
     let may = rig.twice(|rig| {
+        let route = rig.route;
         rig.at_market(0, |job, a| {
             let reach = GroupReach {
                 anchor: from,
                 in_range: true,
                 ..REACH
             };
-            job.may_go(a, from, to, &reach)
+            job.may_go(a, route, &reach)
         })
     });
     assert_eq!(may, [false, false]);

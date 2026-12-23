@@ -146,7 +146,7 @@ impl DetailedJob<'_> {
     ) -> i64 {
         let mut best = 0i64;
         for (k, _, next) in self.onward_routes(at, from) {
-            if !self.may_go_slot(memo, a, k, at, reach) {
+            if !self.may_go_slot(memo, a, k, reach) {
                 continue;
             }
             let held = self.trader_cash(next);
@@ -171,8 +171,8 @@ impl DetailedJob<'_> {
         hops: i32,
     ) -> i64 {
         let mut best = 0i64;
-        for (_, _, next) in self.onward_routes(at, from) {
-            if !self.may_go(a, at, next, reach) {
+        for (_, r, next) in self.onward_routes(at, from) {
+            if !self.may_go(a, r, reach) {
                 continue;
             }
             let held = self.trader_cash(next);
@@ -299,7 +299,7 @@ impl DetailedJob<'_> {
         for k in first..first + u(self.p.out_count[u(search.node)]) {
             let r = self.p.route_index[k];
             let to = self.p.route_to[u(r)];
-            if !self.may_go_slot(memo, a, k, search.node, &search.reach) {
+            if !self.may_go_slot(memo, a, k, &search.reach) {
                 continue;
             }
             let to_cell = self.find_cell(to, offer.good);

@@ -554,6 +554,8 @@ impl SimulationConfig {
         c.start_history_events_max = 4;
         private_banks(&mut c);
         credibility(&mut c);
+        c.fiscal.expect_keep_permille = 500;
+        c.fiscal.pledge_permille = 250;
         c
     }
 }

@@ -845,6 +845,9 @@ fn the_player_buys_a_state_bond_and_earns_in_the_account() {
     let coins = *coins_at(&mut sim, node);
     let deposit = common::banks::player_deposits(&sim, nation);
     let money = total_money(&sim);
+    // Package C1b: the room follows expected tax, which is 0 before week 14.
+    common::fiscal::give_expected(&mut sim, nation as usize, 1_000_000);
+    assert!(common::fiscal::player_room(&sim, nation as usize) >= 1_000);
     run(
         &mut sim,
         &BuyBond {

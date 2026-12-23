@@ -96,7 +96,7 @@ impl MetalYears {
                 .enumerate()
                 .all(|(m, r)| r.metal as usize == m)
             && v.treasure.iter().all(|r| {
-                r.nation >= -1 && r.nation < nations as i32 && r.metal < 2 && r.holder_kind < 3
+                r.nation >= -1 && r.nation < nations as i32 && r.metal < 2 && r.holder_kind < 4
             })
             && self.supply.iter().enumerate().all(|(i, r)| {
                 r.continent == i as i32

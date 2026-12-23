@@ -206,6 +206,11 @@ pub fn coinage(ctx: &SimContext) -> super::CoinageView {
     }
 }
 
+/// Each nation's fiscal figures of the last close, and what its accounts hold now (spec A10).
+pub fn fiscal(ctx: &SimContext) -> super::FiscalView {
+    super::fiscal::current(ctx)
+}
+
 pub fn metals(ctx: &SimContext) -> super::MetalsView {
     let years = &ctx.world.metal_years;
     if years.supply.is_empty() {

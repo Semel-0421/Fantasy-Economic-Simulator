@@ -18,12 +18,21 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::{GoodTags, RecipeLine};
 use std::collections::BTreeMap;
 
-/// Who keeps treasure: the households of a market node, the house seated at a node, a nation.
+/// Who keeps treasure: the households of a market node, the house seated at a node, a nation's
+/// crown (bought from its purse) and the nation itself.
 #[derive(Clone, Copy, Debug)]
 pub enum Holder {
     Households(i32),
     Noble(i32),
     Crown(i32),
+    State(i32),
+}
+
+impl Holder {
+    /// The crown or the nation, which keep pieces only.
+    fn keeps_pieces_only(self) -> bool {
+        matches!(self, Holder::Crown(_) | Holder::State(_))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -41,6 +50,8 @@ pub struct Treasure {
     pub noble: Vec<i64>,
     /// Nation × item.
     pub crown: Vec<i64>,
+    /// Nation × item, apart from the crown's.
+    pub state: Vec<i64>,
     /// Per house: what left its purse last week (W6).
     pub last_outflow: Vec<i64>,
     /// Per house: the market where it buys and sells. Derived from the map, not saved.
@@ -80,6 +91,7 @@ impl Treasure {
         t.household = vec![0; k * nodes.count()];
         t.noble = vec![0; k * nodes.count()];
         t.crown = vec![0; k * nations];
+        t.state = vec![0; k * nations];
         t.last_outflow = vec![0; nodes.count()];
         t
     }
@@ -89,6 +101,7 @@ impl Treasure {
             Holder::Households(n) => (&self.household, n as usize),
             Holder::Noble(n) => (&self.noble, n as usize),
             Holder::Crown(n) => (&self.crown, n as usize),
+            Holder::State(n) => (&self.state, n as usize),
         }
     }
 
@@ -103,6 +116,7 @@ impl Treasure {
             Holder::Households(_) => &mut self.household,
             Holder::Noble(_) => &mut self.noble,
             Holder::Crown(_) => &mut self.crown,
+            Holder::State(_) => &mut self.state,
         };
         v[id] += units;
         assert!(v[id] >= 0);
@@ -147,7 +161,7 @@ pub fn is_piece(world: &WorldState, item: i32) -> bool {
 pub fn keep(world: &mut WorldState, h: Holder, item: i32, units: i64) {
     let t = world.get_mut::<Treasure>();
     if let Ok(i) = t.items.binary_search(&item) {
-        assert!(units >= 0 && (!matches!(h, Holder::Crown(_)) || t.melts[i] != 0));
+        assert!(units >= 0 && (!h.keeps_pieces_only() || t.melts[i] != 0));
         t.change(h, i, units);
     }
 }
@@ -155,22 +169,25 @@ pub fn keep(world: &mut WorldState, h: Holder, item: i32, units: i64) {
 /// The holder's market and the account that owns its lots there.
 pub(crate) fn location(world: &WorldState, h: Holder) -> (usize, Account) {
     let t = world.get::<Treasure>();
+    let capital = |n: i32| t.seats[world.account_nation_node(n) as usize] as usize;
     match h {
         Holder::Households(n) => (
             n as usize,
             Account::Households(world.household_account_node(n)),
         ),
         Holder::Noble(n) => (t.seats[n as usize] as usize, Account::Noble(n)),
-        Holder::Crown(n) => (
-            t.seats[world.account_nation_node(n) as usize] as usize,
-            Account::BankReserve(n),
-        ),
+        Holder::Crown(n) => (capital(n), Account::CrownPurse(n)),
+        Holder::State(n) => (capital(n), Account::BankReserve(n)),
     }
 }
 
 /// W6: consigns the holder's treasure to its market until its value there covers `wanted`, the
-/// stock is empty or the market has no room. Returns the units offered.
+/// stock is empty or the market has no room. Returns the units offered. The crown offers nothing: a
+/// lot cannot belong to its purse yet.
 pub fn offer(ctx: &mut SimContext, h: Holder, mut wanted: i64) -> i64 {
+    if matches!(h, Holder::Crown(_)) {
+        return 0;
+    }
     let (market, owner) = location(&ctx.world, h);
     let mut total = 0;
     for j in 0..ctx.world.get::<Treasure>().items.len() {
@@ -222,7 +239,7 @@ fn cells(world: &WorldState, h: Holder) -> impl Iterator<Item = (usize, usize)> 
     let t = world.get::<Treasure>();
     let m = world.get::<MarketStore>();
     t.items.iter().enumerate().filter_map(move |(i, &item)| {
-        if matches!(h, Holder::Crown(_)) && t.melts[i] == 0 {
+        if h.keeps_pieces_only() && t.melts[i] == 0 {
             return None;
         }
         Some((i, m.try_find_cell(market, item)?))
@@ -277,7 +294,7 @@ impl Component for Treasure {
         "economy.treasure"
     }
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -285,19 +302,21 @@ impl Component for Treasure {
             &self.household,
             &self.noble,
             &self.crown,
+            &self.state,
             &self.last_outflow,
         ] {
             write_i64s(w, col);
         }
     }
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 1 {
+        if version != 2 {
             return Err(IoError::InvalidLength);
         }
         for col in [
             &mut self.household,
             &mut self.noble,
             &mut self.crown,
+            &mut self.state,
             &mut self.last_outflow,
         ] {
             read_i64s(r, col)?;
@@ -305,11 +324,10 @@ impl Component for Treasure {
                 return Err(IoError::InvalidLength);
             }
         }
-        if self
-            .crown
-            .iter()
-            .enumerate()
-            .any(|(i, &n)| n != 0 && self.melts[i % self.items.len()] == 0)
+        let raw = |(i, &n): (usize, &i64)| n != 0 && self.melts[i % self.items.len()] == 0;
+        if [&self.crown, &self.state]
+            .into_iter()
+            .any(|stock| stock.iter().enumerate().any(raw))
         {
             return Err(IoError::InvalidLength);
         }

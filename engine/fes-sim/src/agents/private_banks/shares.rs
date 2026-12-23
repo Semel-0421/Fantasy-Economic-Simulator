@@ -376,13 +376,13 @@ impl Desk<'_> {
         if holder == PLAYER_HOLDER {
             pay_player(self.world, nation, payer, amount, kind)
         } else if holder == HOLDER_TREASURY {
-            transfer(
-                self.world,
-                payer,
-                Account::BankReserve(nation),
-                amount,
-                kind,
-            )
+            // What the crown's shares earn is the crown's; any other payment is the wallet's.
+            let payee = if kind == TransferKind::Dividend {
+                Account::CrownPurse(nation)
+            } else {
+                Account::BankReserve(nation)
+            };
+            transfer(self.world, payer, payee, amount, kind)
         } else if let Some(fund) = fund_bank(holder) {
             transfer(self.world, payer, Account::BankFund(fund), amount, kind)
         } else {

@@ -40,7 +40,7 @@ pub(crate) use journal::{transfer_from_buffer, transfer_to_buffer, WeekStart};
 pub(crate) use save::{apply_journal_observations, JournalCursor};
 pub(crate) use save::{load_section, save_section, StatsRollback};
 pub(crate) use save::{read_account_code, read_kind_code, write_account_code, write_kind_code};
-pub use save::{JournalArchive, JournalPeriod};
+pub use save::{transfer_kinds, JournalArchive, JournalPeriod};
 
 #[cfg(test)]
 pub(crate) mod journal_tests;

@@ -15,8 +15,25 @@ use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
-/// A nation's own coins above its target (C# `StateExcess`).
+/// A nation's own coins above its target (C# `StateExcess`), for what the state may spend.
 pub fn state_excess(
+    world: &WorldState,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    config: &SimulationConfig,
+    nation: i32,
+) -> i64 {
+    let raw = raw_state_excess(world, nodes, banks, config, nation);
+    // A6: a state behind on its bonds has nothing above its target to spend.
+    if world.get::<BankState>().held(nation as usize) {
+        raw.min(0)
+    } else {
+        raw
+    }
+}
+
+/// A nation's own coins above its target, whatever it owes.
+pub fn raw_state_excess(
     world: &WorldState,
     nodes: &NodeTable,
     banks: &NodeBanks,

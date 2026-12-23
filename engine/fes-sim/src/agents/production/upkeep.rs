@@ -340,7 +340,10 @@ pub fn pass_on_dividends(
             db.config.group_payout_share
         };
         let payee = if state {
-            state_account(nodes, banks, node)
+            match state_account(nodes, banks, node) {
+                Account::BankReserve(nation) => Account::CrownPurse(nation),
+                other => other,
+            }
         } else {
             Account::Households(node)
         };

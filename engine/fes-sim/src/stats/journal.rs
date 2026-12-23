@@ -6,6 +6,7 @@ use crate::agents::{
     AgentTable, BankState, BillRoom, ContractTable, CustodyTable, FacilityTable, GroupTable,
     MoneyOrders, NobleState, PlayerState, PrivateBanks, RequestBoard, VentureTable,
 };
+use crate::economy::fiscal::Fiscal;
 use crate::economy::HouseholdCash;
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
 use crate::{SimClock, WorldState};
@@ -103,6 +104,8 @@ pub enum TransferKind {
     MiningRight,
     /// Coin metal a nation pre-empted at a mine or its mint bought on a market.
     MetalPurchase,
+    /// What the crown's purse gives the state's wallet, free (Plan 4c package C1b, 8a).
+    CrownGrant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -821,6 +824,8 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::NationalCustody(id) => {
             &mut world.get_mut::<BankState>().national_custody[id as usize]
         }
+        Account::DebtFund(id) => &mut world.get_mut::<Fiscal>().fund[id as usize],
+        Account::CrownPurse(id) => &mut world.get_mut::<Fiscal>().crown[id as usize],
         Account::BankVault(id) => &mut world.get_mut::<CustodyTable>().vault[id as usize],
         Account::BankGuarantee(id) => {
             let nation = world.get::<PrivateBanks>().nation_of(id);

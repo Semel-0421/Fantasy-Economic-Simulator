@@ -100,6 +100,7 @@ macro_rules! native_table {
     (
         $(#[$meta:meta])*
         $name:ident, $key:expr, $version:expr,
+        $(only_this_version $only:tt,)?
         { $( $(#[$fmeta:meta])* $field:ident : $ty:ty ),+ $(,)? }
         $(since $since:literal { $added:ident : $added_ty:ty $(= $default:expr)? })?
     ) => {
@@ -133,6 +134,12 @@ macro_rules! native_table {
             fn version(&self) -> i32 {
                 $version
             }
+
+            $(
+                fn reads_version(&self, version: i32) -> bool {
+                    $only && version == $version
+                }
+            )?
 
             fn write(&self, w: &mut fes_core::io::DotNetWriter<Vec<u8>>) {
                 $( $crate::agents::columns::write_col(w, &self.$field); )+

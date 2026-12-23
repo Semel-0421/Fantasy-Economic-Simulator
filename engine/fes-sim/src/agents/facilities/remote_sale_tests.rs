@@ -982,13 +982,20 @@ fn facility_hire_is_replayed_before_commands_in_both_modes() {
             .sections
             .iter()
             .any(|section| section.key == "agents.contracts"));
-        assert_eq!(step.records[1].label, "system:core.commands");
+        assert_eq!(step.records[1].label, "system:agents.debt_service");
+        assert_eq!(step.records[2].label, "system:core.commands");
 
-        step.records.truncate(2);
-        let report = replay_turn(&step, &db, &map, &["core.commands"]).unwrap();
+        step.records.truncate(3);
+        let systems = ["agents.debt_service", "core.commands"];
+        let report = replay_turn(&step, &db, &map, &systems).unwrap();
         assert_eq!(
             report.steps,
-            ["opening", "system:core.commands"].map(|label| StepResult::Equal {
+            [
+                "opening",
+                "system:agents.debt_service",
+                "system:core.commands"
+            ]
+            .map(|label| StepResult::Equal {
                 label: label.into(),
             })
         );

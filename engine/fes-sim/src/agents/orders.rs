@@ -20,7 +20,7 @@ pub struct OrderTable {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Funding {
+pub(crate) struct Funding {
     pub id: u64,
     pub limit: i32,
     pub expires: i32,
@@ -75,7 +75,7 @@ impl OrderTable {
         self.funding.push(Funding::default());
     }
 
-    pub(super) fn fund(&mut self, row: usize, mut funding: Funding) -> u64 {
+    pub(crate) fn fund(&mut self, row: usize, mut funding: Funding) -> u64 {
         self.next_id += 1;
         funding.id = self.next_id;
         self.funding[row] = funding;

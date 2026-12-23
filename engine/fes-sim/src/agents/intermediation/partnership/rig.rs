@@ -6,10 +6,11 @@ use crate::agents::contract_system::{of_merchant, ContractRoute, NewContract};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::{Debt, DebtKind};
+use crate::agents::orders::{Funding, OrderTable};
 use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
 use crate::economy::markets::InventoryBasis;
 use crate::economy::{HouseholdCash, MarketStore};
-use crate::stats::Account;
+use crate::stats::{reserve_order_cash, Account};
 use crate::world::{node_currency, NodeTable};
 use crate::{SimClock, SimContext, Simulation, SimulationBuilder, WorldState};
 use fes_core::{testing::free_data_dir, Fx};
@@ -246,6 +247,22 @@ impl Firm {
             end_turn: OPENING + 13,
             prepaid: coins,
         });
+    }
+
+    /// The row sets `coins` aside in an order.
+    pub fn reserve(&mut self, row: usize, coins: i64) {
+        let (row, home) = (self.rows[row], self.home);
+        let world = self.world_mut();
+        assert!(reserve_order_cash(world, Account::Merchant(row), coins));
+        let orders = world.get_mut::<OrderTable>();
+        orders.add(row, home, 0, 1, OPENING, 0);
+        let funding = Funding {
+            amount: coins,
+            limit: coins as i32,
+            expires: OPENING + 13,
+            ..Funding::default()
+        };
+        orders.fund(orders.count() - 1, funding);
     }
 
     pub fn table(&self) -> &ContractTable {

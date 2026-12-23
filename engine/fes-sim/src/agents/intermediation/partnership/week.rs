@@ -2,6 +2,7 @@
 //! new home changes in their accounts.
 use super::assets::{working_cash, AssetReader};
 use super::desk::Desk;
+use super::marks::mark_members;
 use super::purse::{book_move, Purpose};
 use super::WorkingAccount;
 use crate::agents::intermediation::hiring::payroll_rows;
@@ -17,6 +18,7 @@ use std::collections::BTreeMap;
 
 /// After the operating arrears, before the week's statistics.
 pub(crate) fn close_merchant_week(ctx: &mut SimContext) -> Result<(), SimError> {
+    mark_members(ctx);
     top_up(ctx);
     Ok(())
 }

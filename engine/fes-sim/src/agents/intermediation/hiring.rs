@@ -597,8 +597,11 @@ fn update_dismissals(
             pending: false,
         };
         let state = dismissals.entry(row).or_insert_with(|| initial.clone());
-        if state.employer != employer || state.last_week + 1 != turn {
+        if state.employer != employer {
             *state = initial;
+        } else if state.last_week + 1 != turn {
+            // A mark stays through a gap; only the count starts again.
+            (state.weeks, state.reserve_only_weeks) = (0, 0);
         }
         state.weeks = state.weeks.saturating_add(1);
         state.reserve_only_weeks += i32::from(reserve_only);
@@ -611,7 +614,7 @@ fn update_dismissals(
 
 #[cfg(test)]
 mod tests {
-    use super::super::partnership::rig::Firm;
+    use super::super::partnership::{marks::mark, rig::Firm};
     use super::super::Employment;
     use super::*;
     use crate::agents::groups::KIND_COMPANY;
@@ -966,5 +969,18 @@ mod tests {
         let paid = pay_linked_wage(&mut ctx.world, nodes, None, &debt, worker, &[(1, 1)]);
         assert_eq!(paid, 280);
         assert_eq!(state(&linked), state(&plain));
+    }
+
+    #[test]
+    fn a_missed_wage_after_a_gap_keeps_the_mark() {
+        let mut firm = Firm::trading().hire(0, 0, 0);
+        let (row, company) = (firm.rows[0], firm.company);
+        let cause = DismissalCause::Stall;
+        mark(firm.table_mut(), row, company, 10, cause);
+        let missed = BTreeMap::from([(row, (company, false))]);
+        update_dismissals(firm.world_mut(), 14, 3, missed);
+        let state = &firm.table().dismissals[&row];
+        assert_eq!((state.trigger, state.cause), (Some(10), cause));
+        assert_eq!((state.weeks, state.last_week), (1, 14));
     }
 }

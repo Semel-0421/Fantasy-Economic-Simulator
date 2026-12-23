@@ -5,6 +5,7 @@ pub(crate) mod call;
 pub(crate) mod desk;
 pub(crate) mod entry;
 pub(crate) mod figures;
+pub(crate) mod marks;
 pub(crate) mod purse;
 pub(crate) mod quarter;
 mod records;

@@ -256,6 +256,18 @@ Readers of Step 4, none changed:
 - **Non-negativity (Task 2's table):** A = `max(0, A - x)` and the rest is added to F; a sale adds coins that moved; every converted sum is a sum of at least 0 times a positive rate.
 - **Load rules:** none new.
 
+### Task 13: Marks
+
+- **Built:** `partnership/marks.rs`: `mark_members` (counts, then causes), `count_weeks`, `mark`. `close_merchant_week` marks before it tops up. `update_dismissals` keeps a mark through a week without a payroll pass and only starts the count of missed wages again.
+- **Tests:** failing first was a compile failure. The plan's nine tests, plus `a_week_that_ends_full_is_no_stall` and `a_mark_over_a_missed_wage_keeps_the_count_and_the_first_cause`. All of `partnership::` and `hiring::` with the repaired tests of Task 12: 137/137. clippy 0.
+- **Departures:**
+  - The code is in its own file, not in `week.rs`.
+  - The loss mark also needs L > 0. Without upkeep W is 0, and `L >= limit × W` would dismiss every member at a loss of 0.
+  - A week on the road, with a request, with a load, or on a company's move sets both counts to 0. A wait (6.2) and a week that is not stepped leave them as they are.
+- **Changed test:** `the_ceiling_stops_capital` (Task 12) gives the row goods for its capital; without them its loss would now mark it before the top-up.
+- **Non-negativity (Task 2's table):** `stalled` and `idle` are set to 0 or raised by 1.
+- **Load rules:** none new. A mark sets `trigger` and `last_week` to the same week, which the rule `trigger <= last_week` allows; `weeks` may be 0 with a trigger, as after a paid week today.
+
 ## Balancing list
 
 None yet.

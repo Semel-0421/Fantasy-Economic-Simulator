@@ -148,6 +148,15 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - Balancing list: a facility whose capacity rounds to 0 reads 1000 permille utilisation. Docs owed: spec corrections C1 to C18.
 - Next on this base: merchant exits (build), then C3.
 
+### 2026-12-23: C2 joined; reviews by Gemini through pull requests
+
+- **Joined:** Plan 4c C2 (emergency spending, debasement, reminting) at `332af1c7` from `claude/plan4c-c2` 83435ae1. Three reviews (Gemini, Opus subagent, Gemini), last verdict PASS. Full default suite on the merged tree: 2418 of 2419 passed; the one failure was a test scene of the package (owner tag 7 is now the crown purse), repaired and run alone. Also joined earlier and not yet logged: the foreclosure test scene fix `c6842c43`.
+- **User decision:** a nation with room to borrow whose bonds find no buyer may debase. Built as `Credibility::unsold_bonds`, the largest lack of one state bond sale in the year (lead's call on the form: a maximum, not a sum, so two sales of one week cannot count the same room twice).
+- **Lead's calls:** in an emergency the unsold-bonds rule needs no deep deficit; a save with a negative national wallet is refused on load (no step of the engine writes one); at the coin ceiling a remint row that does not fit is skipped whole.
+- **Review rule (user):** Antigravity's weekly quota is used up. Gemini reviews a pull request automatically when it is opened, pushed to or reopened, and posts the report as a comment (PASS or BLOCKED). The lead opens a review-only draft pull request with the whole brief in its body, watches it for the comment, and closes it after. Builders keep no pull request open during a build.
+- **For balancing at M3:** how often one bad week of bond sales sets the unsold figure for a year; fewer bond issuers with trails in the first year (three seeds, cause not looked for); vehicle and paving factors in the config have no bounds.
+- **Hex trails:** third review PASS; the two road faults (capacity shared over more ways out, requests refused by an out-of-range trail) are redesigned by the user at M3.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

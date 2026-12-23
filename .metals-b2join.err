@@ -1,0 +1,34 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.229
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling version_check v0.9.5
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling typenum v1.20.1
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.18
+   Compiling cfg-if v1.0.5
+   Compiling crc32fast v1.5.4
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling cpufeatures v0.2.17
+   Compiling base64 v0.21.7
+   Compiling miniz_oxide v0.9.1
+   Compiling generic-array v0.14.7
+   Compiling flate2 v1.1.11
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling syn v3.0.9
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling bitflags v2.13.2
+   Compiling serde_derive v1.0.229
+   Compiling fes-core v0.1.0 (D:\FES-work\b-baseline\engine\fes-core)
+   Compiling ron v0.8.1
+   Compiling fes-data v0.1.0 (D:\FES-work\b-baseline\engine\fes-data)
+   Compiling fes-save v0.1.0 (D:\FES-work\b-baseline\engine\fes-save)
+   Compiling fes-sim v0.1.0 (D:\FES-work\b-baseline\engine\fes-sim)
+    Finished `release` profile [optimized] target(s) in 23m 46s
+     Running `D:/FES-target/b-baseline\release\examples\metals_report.exe --data ../data/fullscale --seeds 1,2,3 --years 30`

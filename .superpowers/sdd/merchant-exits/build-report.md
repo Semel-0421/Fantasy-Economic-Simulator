@@ -89,6 +89,32 @@ Built: `merchants/exits/own_debts.rs` (`debt_ages`, `collect_own_debts`, `write_
 - Repaired tests keep their assertions. `collect_toll_arrears` of the tests runs both passes. `merchant_below_zero_cash_is_replaced_at_home` runs one more week: the first unpaid upkeep has the age `weeks` only that many turns later. The two tests that set a count of weeks set a debt of that age. `group_that_would_not_last_the_trip...` checks that the debt is paid where it checked that the count is 0.
 - No load rule added.
 
+### Task 4: the estate
+
+Built: `merchants/exits/estate.rs` (records, `open_batch`, `take_shelf_lots`, `store_goods`, `note_receipt`, `pay_estates`, load rules), `estate/payout.rs` (how receipts are paid), group kind 11 `KIND_MERCHANT_ESTATE`, `MarketStore::transfer_to_estate` and `move_storage_account`, `CargoLot::without`. `pay_estates` runs each week after the rows have paid their own debts and before the bankrupts are listed.
+
+- Before: compile failure only (module missing). After: 14 of 14 of `exits::estate`; 642 of 642 for `estate | lien | storage | inventory | merchant | contract | old_save | private_banks | metal | hiring | cargo` with the integration target. After that run only the tests changed, and one loop of `payout.rs` was flattened for clippy; `exits::` and `term` ran again (22 and 180 passed).
+- A sale inside a job is tested in whole weeks, not by one call for each job: half the markets hold pledged goods of the estate, and every coin that reaches it must have a receipt. The buyers seen include households, merchants and facilities; `lod.mode = 2` covers the flows.
+- Departure: `book_recovery` of the plan is not built. `book_loss` now returns who bore the loss and how much, and the claim keeps these shares (`EstateClaim.bearers`). A recovery is split by them and paid as coins: to the capital account of the bank and to the holders of the time deposits. Their deposits may have ended by then, so the principal of a deposit is not raised again.
+- Departure: a `Receipt` keeps units, price and what was left after charges, not only the amount. Without the units the estate cannot tell which sales took pledged units.
+- Departure: two more places see an estate. `metal_flows.rs` counts goods it keeps off the shelf (else the metal balance breaks), and a household purchase from abroad (`pricing/foreign.rs`) notes its receipt too.
+- A claim in another currency is paid through the exchange. When the exchange is out of coins, the rest of the receipt waits; no junior claim gets it. What is too little to buy one coin stays with the ended estate's group (at most a few coins) and is paid out by its next batch.
+- An ended estate keeps its record, without batches, so that the row's next bankruptcy uses the same group.
+- Coins that come from outside a sale go to the newest batch. Task 5 decides this for the bills and capital debts an estate collects.
+- `intermediation/tax/scope.rs`, `economy/national_credibility.rs` and `world/mod.rs` needed no change: an estate is in no list of taxed kinds, and `group_buys` asks `blocks_new_business`.
+
+Load rules added, and why the engine cannot write a state that breaks them:
+
+| Rule | Writers |
+|---|---|
+| The row exists; its group exists, has kind 11, and no other row has it | `open_batch` is the only writer: it adds the group and the entry together. No code changes the kind of a group of kind 11, and rows are never removed |
+| Batch weeks rise and are not after this week | `open_batch` adds a batch only when the last one is older than this week |
+| The owner of a batch is -1 or a group | It is copied from `AgentTable.group`; groups are never removed |
+| Every claim is open, its currency exists, bearers have shares, liens have units | `settle_book` drops the rest at the end of each payout. The writers of claims come in Tasks 5 and 6; to be confirmed there |
+| A listed lot that is still on a shelf belongs to the estate | `take_shelf_lots` and `shelve_lot` list only its own lots, and sequences are not used twice. No transfer of titles starts from an estate |
+| Stored goods name a batch that exists; an ended estate holds nothing | `end_if_empty` removes the batches, all together, only when no goods, lots or receipts are left |
+| A receipt has no negative part, and its price covers what was left | Charges are taken out of the price; a part that waits is written with both equal |
+
 ## Balancing list
 
 None yet.

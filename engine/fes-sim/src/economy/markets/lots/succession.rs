@@ -362,6 +362,27 @@ impl MarketStore {
         );
     }
 
+    /// The lots of a bankrupt row, with what it owes for their storage, pass to its estate; their
+    /// (cell, sequence). Nothing may hold them by then but a buyer's order.
+    #[allow(dead_code)]
+    pub(crate) fn transfer_to_estate(&mut self, row: i32, estate: i32) -> Vec<(usize, u64)> {
+        let (seller, recipient) = (Account::Merchant(row), Account::Group(estate));
+        let lots = self.lots_owned_by(seller, None);
+        let lots: Vec<_> = lots.map(|(cell, lot)| (cell, lot.sequence)).collect();
+        self.move_storage_account(seller, recipient);
+        self.transfer_lot_title(seller, recipient, None, None);
+        lots
+    }
+
+    /// The units left of a lot; 0 once it is gone.
+    pub(crate) fn lot_units(&self, cell: usize, sequence: u64) -> i32 {
+        self.lots.lot(cell, sequence).map_or(0, |lot| lot.units)
+    }
+
+    pub(crate) fn lot_owner(&self, cell: usize, sequence: u64) -> Option<Account> {
+        self.lots.lot(cell, sequence).map(|lot| lot.owner)
+    }
+
     fn transfer_lot_title(
         &mut self,
         seller: Account,

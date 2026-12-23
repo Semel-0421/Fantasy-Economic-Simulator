@@ -1,0 +1,505 @@
+use super::super::rig::{Solo, TURN};
+use super::*;
+use crate::agents::groups::{KIND_COMPANY, KIND_WHOLESALER};
+use crate::agents::{BankState, FacilityTable};
+use crate::economy::markets::InventoryBasis;
+use crate::economy::{clear_market_order, MarketOrder};
+use crate::stats::inventory::market_inventory;
+use crate::stats::TransferKind;
+use crate::Simulation;
+use fes_data::SimulationConfig;
+use std::collections::HashSet;
+use std::mem::Discriminant;
+
+const GOOD: i32 = 0;
+
+/// An estate opened for the row of a `Solo`, alone on the shelf it sells from.
+struct Scene {
+    solo: Solo,
+    group: i32,
+    cell: usize,
+    buyer: i32,
+}
+
+impl Scene {
+    fn new() -> Self {
+        Self::with(|_| {})
+    }
+
+    fn with(configure: impl FnOnce(&mut SimulationConfig)) -> Self {
+        let mut solo = Solo::with(0, |config| {
+            config.market_commission_permille = 0;
+            config.market_storage_permille_per_week = 0;
+            configure(config);
+        });
+        let (home, row) = (solo.home, solo.row);
+        let markets = solo.world_mut().get_mut::<MarketStore>();
+        let owned: Vec<_> = markets
+            .titled_lots()
+            .map(|(cell, lot)| (cell, lot.owner, lot.units))
+            .collect();
+        for (cell, owner, units) in owned {
+            markets.withdraw_owned(cell, owner, units);
+        }
+        let (nodes, markets) = (solo.nodes(), solo.world().get::<MarketStore>());
+        let (_, cell) = find_nearest_market(nodes, markets, home, GOOD).expect("a market");
+        let buyer = add_group(&mut solo);
+        solo.world_mut().get_mut::<GroupTable>().cash[buyer as usize] = 100_000;
+        let group = open_batch(solo.ctx(), row);
+        solo.world_mut().journal.clear();
+        Self {
+            solo,
+            group,
+            cell,
+            buyer,
+        }
+    }
+
+    fn estate(&self) -> &MerchantEstate {
+        estate(self.solo.world(), self.solo.row).expect("an estate")
+    }
+
+    fn batch(&mut self, at: usize) -> &mut EstateBatch {
+        let row = self.solo.row;
+        &mut estate_mut(self.solo.world_mut(), row).batches[at]
+    }
+
+    /// Goods left where the row lives; their lot once they are on the shelf.
+    fn shelve(&mut self, units: i32) -> LotKey {
+        self.store(units);
+        self.pay();
+        let batch = self.estate().batches.last().expect("an open batch");
+        *batch.lots.last().expect("a shelved lot")
+    }
+
+    fn store(&mut self, units: i32) {
+        let batch = self.estate().batches.last().expect("an open batch").week;
+        let (row, node, currency) = (self.solo.row, self.solo.home, self.solo.currency());
+        let basis = InventoryBasis {
+            book: i64::from(units) * 3,
+            group: None,
+            tax: None,
+        };
+        let mut lot = CargoLot::new(units, Some(basis));
+        lot.basis_currency = Some(currency);
+        let goods = StoredGoods {
+            batch,
+            node,
+            good: GOOD,
+            lot,
+        };
+        store_goods(self.solo.ctx(), row, goods);
+    }
+
+    /// Adds an open claim to the batch `at`; its creditor.
+    fn claim(&mut self, at: usize, rank: PayRank, open: i64) -> Account {
+        let creditor = Account::Group(add_group(&mut self.solo));
+        let claim = EstateClaim::new(rank, creditor, (open, self.solo.currency()));
+        self.batch(at).claims.push(claim);
+        creditor
+    }
+
+    fn pledge(&mut self, at: usize, (cell, sequence): LotKey, units: i32) {
+        let claim = self.batch(at).claims.last_mut().expect("a claim");
+        claim.liens.push(Lien {
+            cell,
+            sequence,
+            units,
+        });
+    }
+
+    fn sell(&mut self, units: i32, price: i32) -> i64 {
+        let (cell, buyer) = (self.cell, Account::Group(self.buyer));
+        let ctx = self.solo.ctx();
+        ctx.world.get_mut::<MarketStore>().price[cell] = price;
+        let order = MarketOrder {
+            buyer,
+            cell,
+            units,
+            limit: i32::MAX,
+        };
+        let sale = clear_market_order(ctx, order).expect("a sale");
+        assert_eq!(sale.unfilled, 0);
+        sale.gross
+    }
+
+    fn pay(&mut self) {
+        pay(&mut self.solo.sim);
+    }
+
+    /// Recoveries since the start.
+    fn recovered(&self, creditor: Account) -> i64 {
+        recovered(self.solo.world(), creditor)
+    }
+
+    fn open(&self, creditor: Account) -> i64 {
+        let claims = self.estate().batches.iter().flat_map(|batch| &batch.claims);
+        let own = claims.filter(|claim| claim.creditor == creditor);
+        own.map(|claim| claim.open).sum()
+    }
+
+    fn cash(&self, group: i32) -> i64 {
+        self.solo.world().get::<GroupTable>().cash[group as usize]
+    }
+
+    fn next_week(&mut self) {
+        self.solo.world_mut().get_mut::<SimClock>().turn += 1;
+    }
+}
+
+fn add_group(solo: &mut Solo) -> i32 {
+    let home = solo.home;
+    let groups = solo.world_mut().get_mut::<GroupTable>();
+    groups.add(KIND_COMPANY, home, -1, 0, false)
+}
+
+fn pay(sim: &mut Simulation) {
+    let ctx = sim.context_mut();
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    pay_estates(ctx, &mut budget);
+    budget.put_back(&mut ctx.world);
+}
+
+fn recovered(world: &WorldState, creditor: Account) -> i64 {
+    let records = world.journal.records().iter();
+    let own = records.filter(|entry| entry.payee == creditor);
+    let own = own.filter(|entry| entry.kind == TransferKind::EstateRecovery);
+    own.map(|entry| entry.amount).sum()
+}
+
+#[test]
+fn example_6_7_receipts_follow_lien_then_rank() {
+    let mut s = Scene::new();
+    let cart = s.shelve(9);
+    let lot = s.shelve(10);
+    assert_ne!(cart, lot);
+    let households = s.claim(0, PayRank::Operating, 25);
+    let treasury = s.claim(0, PayRank::Operating, 10);
+    let bank = s.claim(0, PayRank::Credit, 140);
+    let holder = s.claim(0, PayRank::Credit, 40);
+    s.pledge(0, lot, 10);
+    let all = [households, treasury, bank, holder];
+
+    assert_eq!(s.sell(9, 5), 45);
+    s.pay();
+    assert_eq!(all.map(|creditor| s.recovered(creditor)), [25, 10, 8, 2]);
+    assert_eq!(s.sell(10, 5), 50);
+    s.pay();
+    assert_eq!(
+        [bank, holder].map(|creditor| s.recovered(creditor)),
+        [20, 40]
+    );
+    assert_eq!(s.cash(s.solo.owner), 0);
+    assert!(!s.estate().exists(), "nothing is left to sell");
+}
+
+#[test]
+fn a_lien_takes_only_its_own_units() {
+    let mut s = Scene::new();
+    let lot = s.shelve(10);
+    let taxes = s.claim(0, PayRank::Tax, 100);
+    let holder = s.claim(0, PayRank::Credit, 60);
+    s.pledge(0, lot, 4);
+    s.sell(8, 5);
+    s.pay();
+    assert_eq!((s.recovered(holder), s.recovered(taxes)), (10, 30));
+    assert_eq!(s.estate().batches[0].claims[1].liens[0].units, 2);
+}
+
+#[test]
+fn a_lien_pays_no_more_than_its_claim() {
+    let mut s = Scene::new();
+    let lot = s.shelve(10);
+    let taxes = s.claim(0, PayRank::Tax, 100);
+    let holder = s.claim(0, PayRank::Credit, 12);
+    s.pledge(0, lot, 10);
+    s.sell(4, 5);
+    s.pay();
+    assert_eq!((s.recovered(holder), s.recovered(taxes)), (12, 8));
+}
+
+#[test]
+fn a_sale_inside_a_job_pays_the_estate_too() {
+    let buyers = sell_everywhere(1);
+    let kinds = [
+        Account::Households(0),
+        Account::Merchant(0),
+        Account::Facility(0),
+    ];
+    for buyer in kinds {
+        assert!(
+            buyers.contains(&std::mem::discriminant(&buyer)),
+            "{buyer:?}"
+        );
+    }
+}
+
+/// With level 2 far regions trade as flows.
+#[test]
+fn a_sale_to_a_flow_pays_the_estate_too() {
+    assert!(!sell_everywhere(2).is_empty());
+}
+
+/// Half the markets are given goods of the estate, pledged whole: a sale that was not told to it
+/// would pay its owner instead of the holder of the pledge. The kinds of buyers of eight weeks.
+fn sell_everywhere(lod: i32) -> HashSet<Discriminant<Account>> {
+    let mut s = Scene::with(|config| config.lod_mode = lod);
+    let holder = s.claim(0, PayRank::Credit, i64::MAX / 4);
+    let cells = s.solo.world().get::<MarketStore>().cell_count();
+    let currency = s.solo.currency();
+    let row = s.solo.row;
+    for cell in 0..cells {
+        let markets = s.solo.world().get::<MarketStore>();
+        let (node, good) = (markets.market_for_cell(cell), markets.cell_good[cell]);
+        // The other half has none, which makes trade pay.
+        if node % 2 == 0 && node_currency(s.solo.nodes(), node) == currency {
+            let batch = s.estate().batches[0].week;
+            let lot = CargoLot::new(400, None);
+            let goods = StoredGoods {
+                batch,
+                node,
+                good,
+                lot,
+            };
+            store_goods(s.solo.ctx(), row, goods);
+        }
+    }
+    s.pay();
+    for key in s.estate().batches[0].lots.clone() {
+        s.pledge(0, key, 400);
+    }
+    let facilities = s.solo.world_mut().get_mut::<FacilityTable>();
+    facilities.cash.iter_mut().for_each(|cash| *cash += 10_000);
+    let agents = s.solo.world_mut().get_mut::<AgentTable>();
+    agents.cash.iter_mut().for_each(|cash| *cash += 10_000);
+    let estate = Account::Group(s.group);
+    let mut buyers = HashSet::new();
+    let mut paid = 0;
+    for _ in 0..8 {
+        s.solo.sim.step().unwrap();
+        paid += recovered(s.solo.world(), holder);
+        for sale in s.solo.world().journal.records() {
+            if sale.payee == estate && sale.kind == TransferKind::Purchase {
+                buyers.insert(std::mem::discriminant(&sale.payer));
+            }
+            assert!(sale.payer != estate || sale.kind != TransferKind::Transfer);
+        }
+        let waiting: i64 = s.estate().receipts.iter().map(|receipt| receipt.net).sum();
+        assert_eq!(s.cash(s.group), waiting, "every coin has its receipt");
+    }
+    assert!(paid > 0);
+    buyers
+}
+
+#[test]
+fn an_estate_survives_a_load() {
+    let mut s = Scene::new();
+    let lot = s.shelve(10);
+    let bank = s.claim(0, PayRank::Credit, 90);
+    let bearer = s.claim(0, PayRank::Credit, 30);
+    s.pledge(0, lot, 6);
+    s.batch(0).claims[1].bearers = vec![(bearer, 2), (bank, 1)];
+    s.store(5);
+    let client = ClientGoods {
+        contract: 3,
+        owner: Account::Group(s.buyer),
+        node: s.solo.home,
+        good: GOOD,
+        lot: CargoLot::new(2, None),
+    };
+    let row = s.solo.row;
+    estate_mut(s.solo.world_mut(), row).client.push(client);
+    s.sell(6, 7);
+    let services = &s.solo.sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    let save = s.solo.sim.save();
+    let mut loaded = Simulation::load(db, map, &save).expect("an open estate loads");
+    assert_eq!(estate(loaded.world(), row), Some(s.estate()));
+    pay(&mut loaded);
+    s.pay();
+    assert_eq!(estate(loaded.world(), row), Some(s.estate()));
+    assert!(s.recovered(bank) > 0);
+    assert_eq!(loaded.save(), s.solo.sim.save());
+}
+
+#[test]
+fn a_surplus_goes_to_the_owner_only_after_every_batch() {
+    let mut s = Scene::new();
+    let older = s.claim(0, PayRank::Operating, 30);
+    s.store(1);
+    s.next_week();
+    let row = s.solo.row;
+    assert_eq!(open_batch(s.solo.ctx(), row), s.group);
+    let newer = s.claim(1, PayRank::Credit, 25);
+    let lot = s.shelve(5);
+    let older_lots = s.estate().batches[0].lots.clone();
+    assert!(!older_lots.contains(&lot));
+    s.sell(1, 5);
+    s.pay();
+    assert_eq!((s.open(older), s.open(newer)), (25, 25), "the older lot");
+    s.sell(5, 15);
+    s.pay();
+    let paid = [older, newer].map(|creditor| s.recovered(creditor));
+    assert_eq!(paid, [30, 25]);
+    assert_eq!(s.cash(s.solo.owner), 25);
+}
+
+#[test]
+fn a_lien_on_a_spoiled_lot_becomes_an_open_claim() {
+    let mut s = Scene::new();
+    let lot = s.shelve(10);
+    s.shelve(1);
+    let holder = s.claim(0, PayRank::Credit, 40);
+    s.pledge(0, lot, 10);
+    let cell = s.cell;
+    let markets = s.solo.world_mut().get_mut::<MarketStore>();
+    markets.spoil_with_owners(cell, 5);
+    s.pay();
+    let units = s.solo.world().get::<MarketStore>().lot_units(cell, lot.1);
+    assert_eq!(s.estate().batches[0].claims[0].liens[0].units, units);
+    let markets = s.solo.world_mut().get_mut::<MarketStore>();
+    let left = markets.lot_units(cell, lot.1);
+    markets.withdraw_owned(cell, Account::Group(s.group), left);
+    s.pay();
+    let claim = &s.estate().batches[0].claims[0];
+    assert_eq!((claim.liens.len(), claim.open), (0, 40));
+    assert_eq!(s.open(holder), 40);
+}
+
+#[test]
+fn storage_owed_moves_with_the_lots_and_is_capped_by_proceeds() {
+    let mut s = Scene::with(|config| config.market_storage_permille_per_week = 100);
+    let (row, cell) = (s.solo.row, s.cell);
+    let claimant = s.claim(0, PayRank::Wage, 100);
+    let market = s.solo.world().get::<MarketStore>().market_for_cell(cell);
+    let groups = s.solo.world_mut().get_mut::<GroupTable>();
+    let known = (0..groups.count())
+        .find(|&g| groups.kind[g] == KIND_WHOLESALER && groups.node[g] == market);
+    let operator = match known {
+        Some(group) => group as i32,
+        None => groups.add(KIND_WHOLESALER, market, -1, 0, false),
+    };
+    let markets = s.solo.world_mut().get_mut::<MarketStore>();
+    markets.price[cell] = 40;
+    let (merchant, estate) = (Account::Merchant(row), Account::Group(s.group));
+    markets.consign_owned_at(cell, merchant, 3, None, None);
+    let operator_of = |_, _| Some(Account::Group(operator));
+    markets.assess_storage_week(TURN, operator_of).unwrap();
+    assert_eq!(markets.storage_owed(cell, merchant), 12);
+    take_shelf_lots(s.solo.ctx(), row);
+    let markets = s.solo.world().get::<MarketStore>();
+    assert_eq!(markets.storage_owed(cell, merchant), 0);
+    assert_eq!(markets.storage_owed(cell, estate), 12);
+    let before = s.cash(operator);
+    s.sell(1, 10);
+    s.pay();
+    let got = s.cash(operator) - before;
+    assert_eq!((got, s.recovered(claimant)), (10, 0));
+}
+
+#[test]
+fn goods_without_a_shelf_wait_and_are_counted() {
+    let mut s = Scene::new();
+    let cell = s.cell;
+    s.store(7);
+    let counted = |s: &Scene| {
+        let totals = market_inventory(s.solo.world(), s.solo.nodes());
+        totals[&(s.group, s.solo.currency())].known_units
+    };
+    let markets = s.solo.world_mut().get_mut::<MarketStore>();
+    let filler = markets.consign_room(cell) - 2;
+    let other = Account::Group(s.buyer);
+    markets.consign_owned_at(cell, other, filler, None, None);
+    s.pay();
+    let on_shelf = |s: &Scene| {
+        let markets = s.solo.world().get::<MarketStore>();
+        markets.owned_by(cell, Account::Group(s.group))
+    };
+    let stored = |s: &Scene| {
+        s.estate()
+            .stored
+            .iter()
+            .map(|held| held.lot.units)
+            .sum::<i32>()
+    };
+    assert_eq!((stored(&s), on_shelf(&s), counted(&s)), (5, 2, 7));
+    let markets = s.solo.world_mut().get_mut::<MarketStore>();
+    markets.withdraw_owned(cell, other, filler);
+    s.pay();
+    assert_eq!((stored(&s), on_shelf(&s), counted(&s)), (0, 7, 7));
+    let totals = market_inventory(s.solo.world(), s.solo.nodes());
+    let cost = totals[&(s.group, s.solo.currency())].legal_cost;
+    assert_eq!(cost, 21, "no cost is lost on the way");
+}
+
+#[test]
+fn an_empty_estate_ends_and_is_used_again() {
+    let mut s = Scene::new();
+    let row = s.solo.row;
+    let creditor = s.claim(0, PayRank::Wage, 100);
+    s.shelve(2);
+    s.sell(2, 5);
+    s.pay();
+    assert_eq!(s.recovered(creditor), 10);
+    assert!(!s.estate().exists());
+    let groups = s.solo.world().get::<GroupTable>().count();
+    s.next_week();
+    assert_eq!(open_batch(s.solo.ctx(), row), s.group);
+    assert_eq!(s.solo.world().get::<GroupTable>().count(), groups);
+    assert!(s.estate().batches[0].claims.is_empty(), "old claims ended");
+}
+
+#[test]
+fn an_estate_borrows_nothing_and_signs_nothing() {
+    let s = Scene::new();
+    let groups = s.solo.world().get::<GroupTable>();
+    assert_eq!(groups.kind[s.group as usize], KIND_MERCHANT_ESTATE);
+    assert!(groups.blocks_new_business(s.group));
+}
+
+#[test]
+fn a_recovery_is_shared_as_the_loss_was() {
+    let mut s = Scene::new();
+    s.claim(0, PayRank::Credit, 100);
+    let bearers = [add_group(&mut s.solo), add_group(&mut s.solo)].map(Account::Group);
+    s.batch(0).claims[0].bearers = vec![(bearers[0], 60), (bearers[1], 40)];
+    s.shelve(2);
+    s.sell(2, 5);
+    s.pay();
+    assert_eq!(bearers.map(|bearer| s.recovered(bearer)), [6, 4]);
+}
+
+/// A creditor abroad is paid in its own coins; while the exchange has none the coins wait, and no
+/// junior claim takes them.
+#[test]
+fn a_foreign_claim_waits_for_the_exchange() {
+    let mut s = Scene::new();
+    let (nodes, home) = (s.solo.nodes(), s.solo.currency());
+    let foreign = |&node: &i32| node_currency(nodes, node) != home;
+    let abroad = (0..nodes.count() as i32).find(foreign).expect("a node");
+    let currency = node_currency(nodes, abroad);
+    let groups = s.solo.world_mut().get_mut::<GroupTable>();
+    let senior = groups.add(KIND_COMPANY, abroad, -1, 0, false);
+    let claim = EstateClaim::new(PayRank::Tax, Account::Group(senior), (1_000, currency));
+    s.batch(0).claims.push(claim);
+    let junior = s.claim(0, PayRank::Credit, 50);
+    let reserves = &mut s.solo.world_mut().get_mut::<BankState>().international_reserve;
+    let full = std::mem::replace(&mut reserves[currency as usize], 0);
+    s.next_week();
+    s.shelve(10);
+    s.sell(10, 20);
+    s.pay();
+    assert_eq!((s.cash(s.group), s.cash(senior)), (200, 0));
+    assert_eq!(s.recovered(junior), 0);
+    assert!(s.estate().exists(), "its coins wait");
+
+    let reserves = &mut s.solo.world_mut().get_mut::<BankState>().international_reserve;
+    reserves[currency as usize] = full + 10_000;
+    s.next_week();
+    s.pay();
+    assert!(s.cash(senior) > 0);
+    assert_eq!(s.open(Account::Group(senior)), 0, "the estate has ended");
+    assert_eq!(s.recovered(junior), 0);
+    assert!(s.cash(s.group) <= 2, "only what buys no coin is left");
+    assert!(!s.estate().exists());
+}

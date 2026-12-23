@@ -16,6 +16,7 @@ use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 
 /// The borrower id of the player's loans in `TermFunding`.
 pub const PLAYER_BORROWER: i32 = -1;
@@ -434,14 +435,17 @@ pub fn repay(
 }
 
 /// A loss of principal lent from `bucket`: each deposit loses its part (rule T4). No coin moves.
-pub fn lose(world: &mut WorldState, bucket: i32, amount: i64) {
+/// Returns what each holder lost.
+pub fn lose(world: &mut WorldState, bucket: i32, amount: i64) -> Vec<(Account, i64)> {
     let b = bucket as usize;
     let rows = world.get::<TermDeposits>().rows(b);
     let deposits = world.get_mut::<TermDeposits>();
     let weights: Vec<i64> = rows.iter().map(|&r| deposits.principal[r]).collect();
     let parts = split(amount, &weights);
+    let mut lost = Vec::with_capacity(rows.len());
     for (&r, part) in rows.iter().zip(parts) {
         deposits.principal[r] -= part;
+        lost.push((deposits.holder[r], part));
     }
     let (bank, week) = (world.get::<TermBuckets>().bank[b], turn(world));
     world.get_mut::<TermBuckets>().lent[b] -= amount;
@@ -459,6 +463,7 @@ pub fn lose(world: &mut WorldState, bucket: i32, amount: i64) {
         amount,
         kind: TransferKind::WriteOff,
     });
+    lost
 }
 
 /// Pays out what has matured: the idle coins and the interest, by principal (rule T6); interest of
@@ -813,24 +818,32 @@ pub(super) fn lend(
 }
 
 /// The time deposits' part of a loss: each bucket loses its principal in it. Returns the principal
-/// lost.
-pub(super) fn book_term_loss(world: &mut WorldState, owed: Owed, borrower: Account) -> i64 {
+/// lost, and by whom.
+pub(super) fn book_term_loss(
+    world: &mut WorldState,
+    owed: Owed,
+    borrower: Account,
+) -> (i64, BTreeMap<Account, i64>) {
+    let mut holders = BTreeMap::new();
     let Some(bank) = owed.lender.group() else {
-        return 0;
+        return (0, holders);
     };
     let lost = owed.balance - owed.capital_part;
     if lost <= 0 {
-        return 0;
+        return (0, holders);
     }
     let rows = world
         .get::<TermFunding>()
         .rows_of(bank, borrower_id(borrower));
     let mut principal = 0;
     for (bucket, part, _) in take_off(world, &rows, lost) {
-        lose(world, bucket, part);
+        for (holder, share) in lose(world, bucket, part) {
+            *holders.entry(holder).or_default() += share;
+        }
         principal += part;
     }
-    principal
+    holders.retain(|_, share| *share > 0);
+    (principal, holders)
 }
 
 /// The week of the time deposits: what matures, then new deposits.

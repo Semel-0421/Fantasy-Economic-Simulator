@@ -206,6 +206,7 @@ impl ProductionJob<'_> {
 
     /// Pays the bills on a sold lot out of what its seller, a facility or a merchant, received.
     fn settle_liens(&mut self, lot: PaidLot, seller: Account) {
+        self.liens.note(seller, lot);
         let cash = match seller {
             Account::Facility(id) => &mut self.facility_cash[id as usize],
             Account::Merchant(id) => &mut self.merchant_cash[id as usize],

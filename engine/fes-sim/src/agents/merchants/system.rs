@@ -3,7 +3,7 @@
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
 use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
-use super::exits::{list_bankrupts, own_debts::collect_own_debts};
+use super::exits::{estate::pay_estates, list_bankrupts, own_debts::collect_own_debts};
 use super::job::{DetailedJob, JobGroups, JobPlaces, JobRules, JobState, Scratch};
 use super::needs::refresh_needs;
 use super::statics::Statics;
@@ -479,6 +479,7 @@ impl MerchantSystem {
         ctx.timed("merchants/own_debts", |ctx| {
             let mut budget = ExchangeBudget::take(&mut ctx.world);
             collect_own_debts(ctx, &mut budget);
+            pay_estates(ctx, &mut budget);
             budget.put_back(&mut ctx.world);
         });
         let mark = ctx.world.probe().timer();

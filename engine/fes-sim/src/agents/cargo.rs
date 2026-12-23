@@ -1,5 +1,6 @@
 //! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`).
 use super::columns::{read_list, write_col};
+use super::intermediation::state::Wire;
 use super::receipts::{read_tag, write_tag, ReceiptId, ReceiptTag};
 use crate::economy::markets::InventoryBasis;
 use crate::probe::{Counter, Probe};
@@ -186,6 +187,16 @@ impl CargoLot {
             Some(CargoOrigin::DispatchedUnknown) => Some(crate::stats::freight::UNKNOWN_SOURCE),
             _ => None,
         }
+    }
+
+    /// What is left of the lot once `part`, allocated from it, is gone.
+    pub(crate) fn without(self, part: Self) -> Self {
+        let mut left = self;
+        left.units -= part.units;
+        if let (Some(cost), Some(taken)) = (&mut left.basis, part.basis) {
+            cost.subtract(taken);
+        }
+        left
     }
 
     pub(crate) fn allocate(self, units: i32) -> Self {
@@ -376,6 +387,22 @@ fn write_lot(w: &mut DotNetWriter<Vec<u8>>, lot: &CargoLot) {
     }
 }
 
+/// A lot kept outside a hold. Its holder's record names the owner.
+impl Wire for CargoLot {
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        debug_assert!(self.title.is_none() && self.receipt.is_none());
+        write_lot(w, self);
+    }
+
+    fn read(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let units = r.read_i32()?;
+        if units <= 0 {
+            return Err(IoError::InvalidLength);
+        }
+        read_lot(r, 4, units)
+    }
+}
+
 fn read_origin(r: &mut DotNetReader) -> Result<Option<CargoOrigin>, IoError> {
     Ok(match r.read_u8()? {
         0 => None,
@@ -410,22 +437,26 @@ fn read_lots(
             return Err(IoError::InvalidLength);
         }
         remaining -= units;
-        let basis = InventoryBasis::read(r)?;
-        let origin = if version == 2 { None } else { read_origin(r)? };
-        let basis_currency = if version >= 4 && basis.is_some() {
-            InventoryBasis::read_currency(r)?
-        } else {
-            None
-        };
-        let receipt = if version >= 5 { read_tag(r)? } else { None };
-        lots.push_back(CargoLot {
-            basis_currency,
-            origin,
-            receipt,
-            ..CargoLot::new(units, basis)
-        });
+        lots.push_back(read_lot(r, version, units)?);
     }
     Ok((lots, remaining))
+}
+
+fn read_lot(r: &mut DotNetReader, version: i32, units: i32) -> Result<CargoLot, IoError> {
+    let basis = InventoryBasis::read(r)?;
+    let origin = if version == 2 { None } else { read_origin(r)? };
+    let basis_currency = if version >= 4 && basis.is_some() {
+        InventoryBasis::read_currency(r)?
+    } else {
+        None
+    };
+    let receipt = if version >= 5 { read_tag(r)? } else { None };
+    Ok(CargoLot {
+        basis_currency,
+        origin,
+        receipt,
+        ..CargoLot::new(units, basis)
+    })
 }
 
 impl CargoTable {

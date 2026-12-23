@@ -392,10 +392,11 @@ pub fn take_repayment(world: &mut WorldState, owed: Owed, payer: Account, amount
 }
 
 /// The lender gives up what is still `owed`. Its capital shrinks by the principal; interest that
-/// never came was never its money. No coin moves.
-pub fn book_loss(world: &mut WorldState, owed: Owed, borrower: Account) {
+/// never came was never its money. No coin moves. Returns what each bearer is owed of a later
+/// recovery: together the whole claim.
+pub fn book_loss(world: &mut WorldState, owed: Owed, borrower: Account) -> Vec<(Account, i64)> {
     let week = world.get::<SimClock>().turn;
-    let term_principal = term::book_term_loss(world, owed, borrower);
+    let (term_principal, holders) = term::book_term_loss(world, owed, borrower);
     world.journal.accrue(Accrual {
         week,
         payer: owed.lender.capital_account(),
@@ -403,6 +404,13 @@ pub fn book_loss(world: &mut WorldState, owed: Owed, borrower: Account) {
         amount: owed.balance - owed.interest - term_principal,
         kind: TransferKind::WriteOff,
     });
+    let weights: Vec<i64> = holders.values().copied().collect();
+    let deposits = term::split(owed.balance - owed.capital_part, &weights);
+    let capital = owed.balance - deposits.iter().sum::<i64>();
+    std::iter::once((owed.lender.capital_account(), capital))
+        .chain(holders.into_keys().zip(deposits))
+        .filter(|&(_, share)| share > 0)
+        .collect()
 }
 
 /// A national bank bore the loss.

@@ -234,6 +234,7 @@ impl JobState {
 
     /// Pays the bills on a sold lot out of what its seller, a facility or a merchant, received.
     pub(super) fn settle_liens(&mut self, seller: Account, lot: PaidLot, turn: i32) {
+        self.liens.note(seller, lot);
         let cash = match seller {
             Account::Merchant(id) => &mut self.cash[id as usize],
             Account::Facility(id) => &mut self.facility_cash[id as usize],

@@ -31,14 +31,14 @@ integer!(i32, read_i32, write_i32);
 integer!(i64, read_i64, write_i64);
 integer!(u64, read_u64, write_u64);
 
-impl Wire for (i32, i32) {
+impl<A: Wire, B: Wire> Wire for (A, B) {
     fn write(&self, writer: &mut Writer) {
         self.0.write(writer);
         self.1.write(writer);
     }
 
     fn read(reader: &mut Reader) -> Result<Self, IoError> {
-        Ok((i32::read(reader)?, i32::read(reader)?))
+        Ok((A::read(reader)?, B::read(reader)?))
     }
 }
 

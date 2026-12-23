@@ -312,6 +312,7 @@ impl OwnedFlow<'_> {
 
     /// Pays the bills on a sold lot out of what its seller, a facility or a merchant, received.
     fn settle_liens(&mut self, seller: Account, lot: PaidLot, journal: &mut Journal, turn: i32) {
+        self.liens.note(seller, lot);
         let cash = match seller {
             Account::Facility(id) => &mut self.facility_cash[u(id)],
             Account::Merchant(id) => &mut self.merchant_cash[u(id)],

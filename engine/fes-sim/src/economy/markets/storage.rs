@@ -232,6 +232,24 @@ impl MarketStore {
         debts
     }
 
+    /// What `from` owes for its own lots is owed by `to`, which takes them over.
+    #[allow(dead_code)]
+    pub(crate) fn move_storage_account(&mut self, from: Account, to: Account) {
+        let balances = &mut self.storage.balances;
+        let moved = |key: &StorageKey| (key.owner, key.payer, key.agency) == (from, from, None);
+        let keys: Vec<_> = balances.keys().copied().filter(moved).collect();
+        for key in keys {
+            let owed = balances.remove(&key).expect("a key just read");
+            let taken = StorageKey::for_lot(key.market, to, None);
+            let balance = balances.entry(taken).or_insert(StorageBalance {
+                operator: owed.operator,
+                scaled: 0,
+            });
+            assert_eq!(balance.operator, owed.operator, "one operator a market");
+            balance.scaled += owed.scaled;
+        }
+    }
+
     /// Retire the old seller's account only once its estate is ready for slot reuse.
     pub(crate) fn close_market_fee_account(world: &mut WorldState, seller: Account) {
         let week = world.get::<SimClock>().turn;

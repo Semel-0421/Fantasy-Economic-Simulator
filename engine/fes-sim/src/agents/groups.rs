@@ -27,6 +27,8 @@ pub const KIND_COMPANY_ESTATE: u8 = 8;
 /// The two private banks of a nation (Plan 4a): its cash is a bank's own capital.
 pub const KIND_POSTAL_BANK: u8 = 9;
 pub const KIND_TRADE_BANK: u8 = 10;
+/// What a bankrupt merchant left: it sells its goods and pays its creditors, nothing else.
+pub const KIND_MERCHANT_ESTATE: u8 = 11;
 
 pub fn is_bank(kind: u8) -> bool {
     matches!(kind, KIND_POSTAL_BANK | KIND_TRADE_BANK)
@@ -85,9 +87,15 @@ pub fn draw_habit(seed: u64, group: i32, config: &SimulationConfig) -> u8 {
     }
 }
 
-/// State enterprises, guilds and the player keep custom; every other kind is drawn.
+/// State enterprises, guilds and the player keep custom, and an estate buys nothing; every other
+/// kind is drawn.
 fn habit_on_add(kind: u8, player: bool) -> u8 {
-    if player || matches!(kind, KIND_STATE_ENTERPRISE | KIND_GUILD) {
+    if player
+        || matches!(
+            kind,
+            KIND_STATE_ENTERPRISE | KIND_GUILD | KIND_MERCHANT_ESTATE
+        )
+    {
         HABIT_CUSTOMARY
     } else {
         HABIT_UNDRAWN
@@ -122,7 +130,10 @@ impl GroupTable {
     /// ordinary groups' business.
     pub(crate) fn blocks_new_business(&self, group: i32) -> bool {
         self.kind.get(group as usize).is_some_and(|&kind| {
-            matches!(kind, KIND_COMPANY_ESTATE | KIND_CLOSED_COMPANY) || is_bank(kind)
+            matches!(
+                kind,
+                KIND_COMPANY_ESTATE | KIND_CLOSED_COMPANY | KIND_MERCHANT_ESTATE
+            ) || is_bank(kind)
         })
     }
 

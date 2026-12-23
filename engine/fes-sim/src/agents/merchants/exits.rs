@@ -1,4 +1,5 @@
 //! What is saved of merchants that fail, wait or start again (merchant exits, parts B and C).
+pub(crate) mod estate;
 pub(crate) mod own_debts;
 #[cfg(test)]
 pub(crate) mod rig;
@@ -9,6 +10,7 @@ use crate::agents::intermediation::DebtKind;
 use crate::agents::AgentTable;
 use crate::world::WorldState;
 use crate::{SimClock, SimContext};
+use estate::MerchantEstate;
 use fes_core::io::IoError;
 use std::collections::BTreeMap;
 
@@ -27,6 +29,8 @@ saved_record!(
     #[derive(Default)]
     ExitBook {
         rows: BTreeMap<i32, ExitRecord>,
+        /// By row; one entry for each row that was ever bankrupt.
+        estates: BTreeMap<i32, MerchantEstate>,
     }
 );
 
@@ -54,20 +58,30 @@ impl ExitBook {
                 .into_iter()
                 .flatten()
                 .all(|week| (0..=turn).contains(&week))
-        })
+        }) && estate::estates_valid(world, self, rows)
     }
 }
 
 /// The order in which an insolvent row's debts are paid (design 6.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum PayRank {
+pub enum PayRank {
     Wage = 2,
     Client = 3,
     Tax = 4,
     Operating = 6,
-    #[allow(dead_code)]
     Credit = 7,
     Capital = 8,
+}
+
+impl PayRank {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Wage,
+        Self::Client,
+        Self::Tax,
+        Self::Operating,
+        Self::Credit,
+        Self::Capital,
+    ];
 }
 
 pub(crate) fn rank_of(kind: DebtKind) -> PayRank {

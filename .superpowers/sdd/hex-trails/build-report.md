@@ -243,3 +243,45 @@ Departures:
 - Conservation of goods over ten weeks is not tested: the suite has no goods balance to reuse. Coins are checked each week, and hired carriage delivers all ten units by trail.
 - Price cover (`buy_cover`) is not insurance and stays available on a trail.
 
+## Task 6: the consumer check and the map view
+
+Built: the map view lists for each route `trail: bool` and `tiles: Vec<[i32; 2]>` (axial `q, r`, start and end included, reversed on the way back, empty for other routes); `MapRouteView` is no longer `Copy` (nobody relied on it). `views::map_tiles(ctx) -> Option<MapTilesView>` gives `cols, rows, wrap` and per tile `terrain, river, node` (-1 for none), `None` without a tile file. Both are in the new `src/views/trails.rs`; `TrailPaths::of(route)` turns the path round for the way back.
+
+The consumers of spec section 7, read one by one. No consumer needed a change beyond Tasks 4 and 5.
+
+| Consumer | Where | Result | Reason |
+|---|---|---|---|
+| merchant trip search, `beyond` | `M/job_search.rs`, `M/job_beyond.rs` | changed (Task 5) | tariff and licence depend on the route |
+| most paid nearby | `M/job_bids.rs:138`, `:236`, `:301` | works unchanged | walks the ways out through `may_go`, which now knows trails; it reads no toll |
+| flow and aggregate trade | `M/flow_job.rs:457-487`, `M/aggregate.rs:202`, `M/aggregate/carriage.rs` | changed (Task 5) | tariff per route |
+| ways home | `M/statics.rs:106` | works unchanged | fewest hops to a ship, by trail too; accepted and pinned |
+| `port_crossers` | `M/statics.rs:59-65` | works unchanged | counts routes that leave a continent; a trail never does |
+| merchant requests | `M/job_requests.rs:135-263` | changed (Task 5) | reach and next hop come from the distances; tolls per leg |
+| freight and facility jobs | `M/job_freight.rs:208`, `:227`, `M/job_freight/replacement.rs:95`, `M/job_facility.rs:57` | changed (Task 5) | tolls per leg only |
+| `AggregateRoute` | `I/carriage.rs:85` | works unchanged | follows `next_hop`; weeks and roads come from the same table |
+| carriage planning and contracts | `agents/contract_system/carriage_plan.rs:150`, `:251`, `:568` | works unchanged | turns and reach |
+| agency, relocation, hiring | `I/agency/offer.rs:234`, `I/relocation.rs:201`, `I/relocation/forecast.rs:72`, `I/hiring/lifecycle.rs:744` | works unchanged | turns there and back; a trail exists both ways with equal turns |
+| remote sales | `agents/facilities/remote_sale/destinations.rs:23`, `opening.rs:266`, `quotes/hiring.rs:502` | works unchanged | reach in weeks |
+| request board reach | `agents/requests/lookup.rs:92`, `commands/requests.rs:23` | works unchanged | sees a neighbour by trail; pinned |
+| production output market | `agents/production/lines.rs:37-48`, `seed.rs:101`, `:231` | works unchanged | haul cost of the shortest way; the line cache is keyed by the generation of the distances |
+| household buying up the chain | `economy/pricing/mod.rs:314` | works unchanged | asks only whether a parent market is reachable |
+| demand forecast | `agents/demand_forecast.rs:720`, `demand_forecast/bid_pass.rs:79` | works unchanged | the same question |
+| opening seeding | `agents/seeding/opening/opportunities.rs:504`, `:580`, `opportunities/survey.rs:273` | works unchanged | ways out and turns; tolls come from the carriage quote (Task 5) |
+| custody returns | `I/custody/returns.rs:66` | works unchanged | own search over the route table, trails included |
+| player travel, trip quote view | `commands/travel.rs`, `views/trip_quote.rs:52` | changed (Tasks 4, 5) | levies, licence, insurance; weeks from the table |
+| road state and upkeep | `world/roads.rs:35`, `agents/roads.rs:63` | works unchanged | upkeep only on a paved route, and a trail cannot be paved |
+| state projects | `agents/state_projects.rs:452` | skips trails (Task 4) | no works on a back way |
+| defence | `agents/defense.rs:155` | skips trails (Task 4) | a nation guards its roads |
+| ventures | `agents/securities.rs:151` | works unchanged | intercontinental routes only |
+| history road picks | `agents/start/history/planning.rs:20`, `effects.rs:36`, `history.rs:116` | skips trails (Task 4) | no new road on a trail |
+| map view | `views.rs:530`, `views/trails.rs` | changed (Task 6) | the new fields |
+| scenario raids | `scenario/script.rs:56`, `:482`, `commands/travel.rs:615` | works unchanged | a raid waits on the route id between two places; one route per ordered pair |
+
+- Red (views as stubs): `5 tests run: 2 passed, 3 failed`: the two view tests failed for the missing data, the merchant test for its own scene. `the_request_board_sees...` and `ways_home_use_trails` pin present behaviour, so they pass from the start; each also checks that the same map without a trail gives the other answer. The merchant test needed no new code either: it failed until its scene had a free good, a group that trades for itself and buyers with coins.
+- Green with the neighbours, `test(/trails_|trail_tests::|ways_home|map_view|merchant_sales|requests_|roads|defen|state_projects/)`: `126 tests run: 126 passed, 2056 skipped`. clippy (fes-sim, fes-golden) and fmt clean.
+
+Departures:
+- `web/` is not touched, by the order of this build (open question 1); see "For the client".
+- `ways_home_use_trails` is a unit test in `M/statics.rs`: the function is private, and a small table shows the case better than the shipped map.
+- The merchant test runs the merchants' own step for the departure and whole weeks after it.
+

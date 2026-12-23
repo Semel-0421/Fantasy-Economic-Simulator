@@ -137,6 +137,7 @@ mod trade_board;
 mod trade_receipts;
 mod trader_margin;
 mod trails_back_way;
+mod trails_consumers;
 mod trails_routes;
 mod trip_quote;
 mod unpriced_inventory_finance;

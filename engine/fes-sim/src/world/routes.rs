@@ -102,6 +102,20 @@ pub struct TrailPaths {
     pub tiles: Vec<Vec<u32>>,
 }
 
+impl TrailPaths {
+    /// The tiles under a route from its start to its end; empty for a route of the map data.
+    pub fn of(&self, route: usize) -> Vec<u32> {
+        let Some(k) = route.checked_sub(self.first_route) else {
+            return Vec::new();
+        };
+        let mut path = self.tiles[k / 2].clone();
+        if k % 2 == 1 {
+            path.reverse();
+        }
+        path
+    }
+}
+
 /// Hard terrain adds its travel turns and scales the route's fees (DEC-025). Everything is resolved
 /// and validated before the table is made, so a bad route builds nothing.
 pub fn build_routes(

@@ -260,7 +260,8 @@ pub fn pay_holders(
     }
 }
 
-fn pay_facility_holders(
+/// The holders' part of `week`, a dividend of `f` its owner has received.
+pub(crate) fn pay_facility_holders(
     world: &mut WorldState,
     (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
     (offers, turn): (&mut BondOffers, i32),

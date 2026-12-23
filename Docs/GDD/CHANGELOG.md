@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-24
+- DEC-120 amended: the cash of a facility that closes is split by shares, so holders outside its group get their part; its shares and short sales end.
+
 ## 2026-12-23
 - DEC-120 amended: the goods and the cash of a facility that closes go to its owner, no longer to the households.
 

@@ -7,12 +7,12 @@ use crate::agents::input_store::{consign_store, local_market};
 use crate::agents::intermediation::CarriageIntake;
 use crate::agents::loans::find_npc_loan;
 use crate::agents::production::bankruptcy::has_other_claims;
-use crate::agents::production::upkeep::pay_owner;
+use crate::agents::production::upkeep::{pay_facility_holders, pay_owner};
 use crate::agents::requests::settle::leave_board;
+use crate::agents::share_capital::Desk;
 use crate::agents::{CargoTable, ContractTable, IncomeTaxState, InputStore, RequestBoard};
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::MarketStore;
-use crate::events::EventBus;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use std::collections::BTreeMap;
@@ -122,39 +122,43 @@ fn consign_warehouse(world: &mut WorldState, nodes: &NodeTable, f: usize) {
 }
 
 /// Permanent closing path of a facility that `can_close`: its requests are refunded, its stores go
-/// on sale, all its goods pass to its owner and its cash to the local households.
-pub(crate) fn close_facility(
-    world: &mut WorldState,
-    events: &mut EventBus,
-    nodes: &NodeTable,
-    turn: i32,
-    f: usize,
-) {
-    debug_assert!(can_close(world, nodes, f));
-    leave_board(world, events, turn, f);
-    consign_store(world, nodes, f, |_| true);
-    consign_warehouse(world, nodes, f);
-    MarketStore::inherit_facility_title(world, nodes, f as i32, heir_of(world, f));
-    settle_cash(world, f);
-    world.get_mut::<FacilityTable>().level[f] = 0;
-    events.publish(FacilityClosed {
+/// on sale and all its goods pass to its owner; its cash is shared by its shareholders, and every
+/// share and short sale of it ends.
+pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
+    let nodes = desk.r.nodes;
+    debug_assert!(can_close(desk.world, nodes, f));
+    let heir = heir_of(desk.world, f);
+    leave_board(desk.world, desk.events, desk.turn, f);
+    consign_store(desk.world, nodes, f, |_| true);
+    consign_warehouse(desk.world, nodes, f);
+    MarketStore::inherit_facility_title(desk.world, nodes, f as i32, heir);
+    settle_cash(desk, f);
+    desk.world.get_mut::<FacilityTable>().level[f] = 0;
+    // The cash is paid out: nothing is left for the write-off to share.
+    desk.write_off_facility(f, heir, (0, 0), heir);
+    desk.events.publish(FacilityClosed {
         facility: f as i32,
-        turn,
+        turn: desk.turn,
     });
 }
 
-fn settle_cash(world: &mut WorldState, f: usize) {
+/// The cash goes out as a last dividend, split as every week's.
+fn settle_cash(desk: &mut Desk, f: usize) {
+    let world = &mut *desk.world;
     let cash = world.get::<FacilityTable>().cash[f];
     if cash < 0 {
         let (heir, row) = (heir_of(world, f), Account::Facility(f as i32));
+        // The last payment for this row: the owner may spend all it has, with no start cash kept.
         let paid_in = transfer(world, heir, row, -cash, TransferKind::Transfer);
         world
             .get_mut::<IncomeTaxState>()
             .move_facility_capital(f, paid_in);
     } else {
-        pay_owner(world, f, cash);
+        let paid = pay_owner(world, f, cash);
+        let tables = (desk.r.nodes, desk.r.banks, desk.r.db);
+        pay_facility_holders(world, tables, (desk.offers, desk.turn), (f, paid));
     }
-    assert_eq!(world.get::<FacilityTable>().cash[f], 0);
+    assert_eq!(desk.world.get::<FacilityTable>().cash[f], 0);
 }
 
 #[cfg(test)]

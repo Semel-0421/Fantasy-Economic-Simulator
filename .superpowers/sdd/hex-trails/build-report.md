@@ -520,6 +520,20 @@ User decision (2026-12-23): the unsold goods of a facility that closes pass to i
 - **Tests**, seen failing first: `facility_closing`: `the_cash_passes_to_the_owner_and_not_to_the_households`, `the_owner_pays_in_what_a_closing_facility_lacks`, `a_debt_the_owner_cannot_pay_holds_the_closing_back`; `facilities::closing`: `the_books_see_one_payout_to_the_owner_and_no_loss`, `an_owners_payment_into_the_closing_is_no_profit`, `the_households_of_its_node_are_the_heirs_of_a_facility_of_nobody`, `an_owner_seated_on_another_continent_holds_the_closing_back`.
 - DEC-120 in the GDD is rewritten for goods and cash (the decision log has no Korean page).
 
+**Outside shareholders** (user decision, 2026-12-24, amending DEC-120; own commit).
+
+- **Split.** The cash goes to the owner by `pay_owner`, then `pay_facility_holders` (the weekly dividend's own function, no second formula) passes each holder `cash * shares / shares outstanding`, rounded down. The rounding stays with the group, as every week. Kind `Dividend`; for the player it is share income of the year.
+- **Goods** pass to the group by change of name, unchanged.
+- **Shares and short sales.** `Desk::write_off_facility`, the function of a bankruptcy, then runs with nothing left to pay: it removes every share row, short sale and open issue right of the facility and starts its count again. The player's cost of the shares becomes a loss of the share income.
+- **A short seller** owes the households the last dividend on the shares sold short, as with every weekly dividend (the player from the deposit at the margin bank, then a loan; a fund from its coins, then its holdings). Then the position ends with nothing more to pay, and the seller keeps the sale's proceeds: the shares are worth nothing. If the seller cannot pay in full, the households get less, as every week.
+- **Cash at zero or below:** holders and short sellers pay and get nothing; their shares end all the same.
+- **The record** of the write-off (`ShareChangeRecord`) shows proceeds, residual, price before and holders' loss 0, because the cash went out before it as a dividend. Only the share count and the short's figures are filled.
+- **Holders by kind:** households, the nation's private banks, funds and the player. A bank that holds shares is of the facility's own nation, so no coin crosses a continent.
+- `close_facility` takes the share desk (`Desk`) now; the yearly tax and the worked-out mine both hand it this week's offers.
+- **Tests**, seen failing first: `facility_closing`: `outside_holders_are_paid_by_their_shares` (49 shares), `the_rounding_of_an_odd_share_count_stays_with_the_owner` (13), `outside_holders_of_a_facility_without_cash_get_and_pay_nothing`, `a_fund_pays_the_households_for_the_shares_it_sold_short`, `saving_across_the_closing_week_with_outside_holders_changes_nothing`; `facilities::closing`: `the_players_shares_end_with_their_part_as_income_and_their_cost_as_loss`, `a_short_sale_of_the_players_ends_with_its_proceeds_less_the_part_it_owes`. `an_owner_of_every_share_keeps_all_the_cash` (0 outside shares) was green before, as it should be. Every closing test now also checks that no share or short sale is left on the row.
+
+**Review of `446c8187`** (Gemini, pull request 43: PASS). Its three small points are in the same commit: the doc comment of `close_facility`; a comment on `an_emptied_warehouse_row_is_nothing_to_sell`, which is a guard of the invariant and was never seen failing; and the owner's payment into a shortfall. That payment may spend the group's cash down to 0, where `credit_system::top_up` leaves `group_start_cash`. It stays so (lead's call): a closing is the last payment for that row.
+
 Closing after losses is off in the shipped data (`facility.close_loss_years` 999, DEC-120); a worked-out mine of the prehistory does close.
 
 **1. Owners, and the path used.**
@@ -562,7 +576,7 @@ Measured in a temporary test (removed), free world, seed 7, 54 weeks, 348 to 372
 - **One assertion of an older test changed**: `history_events::worked_out_mine_closes_the_source` said that a closed mine keeps its input store. That is the old rule; it now compares the owner's units of each good before and after: its own, plus the mine's unsold lots, plus the store.
 
 **Open for the user or the lead**
-1. **Outside shareholders.** Holders outside the group can own up to 49 of 100 shares of a facility (DEC-129) and get their part of a weekly dividend. At a closing they get nothing, their shares stay on the closed row, and so does a short sale. It was so before; with the cash now going to the group, the group gains what they lose. A bankruptcy does pay them (`write_off_facility`). Should a closing do the same?
+1. **Outside holders get cash only.** The goods pass to the group whole and are not valued for the shareholders (order of 2026-12-24). A facility with much stock and little cash so gives its outside holders little, and the group gains their part of the goods. Should that stay?
 2. The wait of point 2 lasts a year at a time, and a facility that shows a profit in between stays open. Is that right, or should it be asked every week?
 
 **Review of `1ea872c9`** (Gemini, pull request 41: BLOCKED). The rule for all points: the closing waits.
@@ -589,7 +603,11 @@ New tests: `goods_on_the_way_hold_the_closing_back`, `a_claim_that_outlives_its_
 
 `Summary [ 826.651s] 2555 tests run: 2555 passed (5 slow), 116 skipped`
 
-No failure. The run covered the cash order (DEC-120 amended) and all six findings of the review: 1, 2 (cash below zero, bills, open claims), 3, 4 (no code change), 5 and 6. No code changed after it.
+No failure. The run covered the cash order (DEC-120 amended) and all six findings of the review: 1, 2 (cash below zero, bills, open claims), 3, 4 (no code change), 5 and 6. No code changed after it, up to the shareholder commit. That commit (outside shareholders and the three points of the review of `446c8187`) had fmt, clippy and its own full default suite:
+
+`Summary [ 848.884s] 2563 tests run: 2563 passed (6 slow), 116 skipped`
+
+No code changed after it.
 
 No wasm leftover was met. For the client: a closed facility's goods and cash show under its group.
 

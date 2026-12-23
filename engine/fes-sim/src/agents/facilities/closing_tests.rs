@@ -1,10 +1,18 @@
 use super::*;
+use crate::agents::asset_prices::{households_holder, PLAYER_HOLDER};
 use crate::agents::cargo::merchant_holder;
 use crate::agents::intermediation::custody::ClaimCause;
 use crate::agents::intermediation::{Debt, DebtKind};
-use crate::agents::{GroupTable, IncomeTaxState, RequestBoard};
+use crate::agents::private_banks::deposits::{deposit, player_deposit_in};
+use crate::agents::private_banks::PrivateBanks;
+use crate::agents::share_capital::{with_desk, IssueRight, ShareCapital};
+use crate::agents::share_income::{Holding, ShareIncome};
+use crate::agents::{
+    GroupTable, IncomeTaxState, PlayerState, RequestBoard, ShareTable, ShortTable,
+};
 use crate::economy::HouseholdCash;
 use crate::stats::macro_accounts::lines::{boundary_line, BoundaryLine};
+use crate::world::NodeBanks;
 use crate::{Simulation, SimulationBuilder};
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
@@ -40,10 +48,7 @@ fn scene(storage_permille: i32) -> (Simulation, usize) {
 }
 
 fn close(sim: &mut Simulation, f: usize) {
-    let ctx = sim.context_mut();
-    let turn = ctx.turn();
-    let nodes = ctx.services.get::<NodeTable>();
-    close_facility(&mut ctx.world, &mut ctx.events, nodes, turn, f);
+    with_desk(sim.context_mut(), |desk| close_facility(desk, f));
 }
 
 fn is_free(sim: &Simulation, f: usize) -> bool {
@@ -144,6 +149,81 @@ fn an_owners_payment_into_the_closing_is_no_profit() {
     assert_eq!(books(sim.world(), 0), before);
 }
 
+/// The nation of `f` and a private bank of it.
+fn exchange(sim: &Simulation, f: usize) -> (i32, i32) {
+    let ctx = sim.context();
+    let node = ctx.world.get::<FacilityTable>().node[f];
+    let nodes = ctx.services.get::<NodeTable>();
+    let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, node);
+    (nation, ctx.world.get::<PrivateBanks>().of_nation(nation)[0])
+}
+
+fn set_cash(sim: &mut Simulation, f: usize, coins: i64) {
+    let world = &mut sim.context_mut().world;
+    let escrow = world.get::<RequestBoard>().escrow_of(f as i32);
+    world.get_mut::<FacilityTable>().cash[f] = coins - escrow;
+}
+
+#[test]
+fn the_players_shares_end_with_their_part_as_income_and_their_cost_as_loss() {
+    let (mut sim, f) = scene(0);
+    let (nation, _) = exchange(&sim, f);
+    set_cash(&mut sim, f, 1_000);
+    let world = &mut sim.context_mut().world;
+    world
+        .get_mut::<ShareTable>()
+        .add(f as i32, PLAYER_HOLDER, 10);
+    let books = world.get_mut::<ShareIncome>();
+    books.opened(Holding::Facility(f as i32), 70);
+    let before = books.year_income[nation as usize];
+    world.get_mut::<ShareCapital>().rights.push(IssueRight {
+        issuer_kind: 1,
+        issuer: f as i32,
+        count: 3,
+        price: fes_core::Fx::ONE,
+        lapses_turn: 99,
+    });
+
+    close(&mut sim, f);
+
+    let world = sim.world();
+    let books = world.get::<ShareIncome>();
+    assert_eq!(books.year_income[nation as usize] - before, 100 - 70);
+    assert!(!books.asset.contains(&(f as i32)));
+    assert_eq!(world.get::<ShareTable>().held(f as i32, PLAYER_HOLDER), 0);
+    assert_eq!(world.get::<ShareCapital>().rights.len(), 0);
+}
+
+#[test]
+fn a_short_sale_of_the_players_ends_with_its_proceeds_less_the_part_it_owes() {
+    let (mut sim, f) = scene(0);
+    let (nation, bank) = exchange(&sim, f);
+    set_cash(&mut sim, f, 1_000);
+    let ctx = sim.context_mut();
+    let node = ctx.world.get::<FacilityTable>().node[f] as usize;
+    let continent = ctx.services.get::<NodeTable>().continent[node];
+    let world = &mut ctx.world;
+    world.get_mut::<PlayerState>().coins[continent as usize] += 5_000;
+    deposit(world, Account::Player(continent), bank, 5_000);
+    let homes = households_holder(nation);
+    world.get_mut::<ShareTable>().add(f as i32, homes, 10);
+    let shorts = world.get_mut::<ShortTable>();
+    shorts.add(PLAYER_HOLDER, false, f as i32, bank, 10);
+    let books = world.get_mut::<ShareIncome>();
+    books.opened(Holding::ShortFacility(f as i32), 800);
+    let before = books.year_income[nation as usize];
+    let vault = Account::BankVault(bank);
+    let deposited = player_deposit_in(world, vault);
+
+    close(&mut sim, f);
+
+    let world = sim.world();
+    assert_eq!(player_deposit_in(world, vault), deposited - 100);
+    let books = world.get::<ShareIncome>();
+    assert_eq!(books.year_income[nation as usize] - before, 800 - 100);
+    assert_eq!(world.get::<ShortTable>().total_held(false, f as i32), 0);
+}
+
 #[test]
 fn the_households_of_its_node_are_the_heirs_of_a_facility_of_nobody() {
     let (mut sim, f) = scene(0);
@@ -233,6 +313,7 @@ fn anothers_goods_in_its_warehouse_hold_the_closing_back() {
     assert!(is_free(&sim, f));
 }
 
+/// A guard of the invariant: it was never seen failing.
 #[test]
 fn an_emptied_warehouse_row_is_nothing_to_sell() {
     let (mut sim, f) = scene(0);

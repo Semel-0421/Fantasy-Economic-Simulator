@@ -2,15 +2,20 @@
 use crate::common;
 
 use common::{assert_saved_and_loaded, build_sample, continent_count, continent_money};
+use fes_sim::agents::asset_prices::households_holder;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::income_tax::IncomeTaxSystem;
+use fes_sim::agents::private_banks::fund::fund_holder;
+use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::requests::{NewRequest, Poster, Request};
 use fes_sim::agents::{
     CargoTable, FacilityTable, GroupTable, IncomeTaxState, InputStore, NpcLoanTable, RequestBoard,
+    ShareTable, ShortTable,
 };
 use fes_sim::economy::markets::{InventoryBasis, LotFill};
 use fes_sim::economy::{clear_market_order, MarketOrder, MarketStore};
 use fes_sim::stats::{Account, Record, TransferKind};
+use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Simulation, System};
 use std::collections::BTreeMap;
 
@@ -54,6 +59,7 @@ impl Scene {
             .expect("a facility with inputs and unsold goods");
         let group = facilities.group[f];
         let mut scene = Self { sim, f, group };
+        scene.hold(&[]);
         scene.lose_money();
         scene
     }
@@ -98,6 +104,69 @@ impl Scene {
         world.get_mut::<FacilityTable>().cash[self.f] = facility - escrow;
         world.get_mut::<GroupTable>().cash[self.group as usize] = owner;
         self.lose_money();
+    }
+
+    fn nation(&self) -> i32 {
+        let ctx = self.sim.context();
+        let node = ctx.world.get::<FacilityTable>().node[self.f];
+        let nodes = ctx.services.get::<NodeTable>();
+        ctx.services.get::<NodeBanks>().nation_of(nodes, node)
+    }
+
+    /// The private banks of its nation: the postal bank and the trade bank.
+    fn banks(&self) -> [i32; 2] {
+        let banks = self.sim.world().get::<PrivateBanks>();
+        banks.of_nation(self.nation())
+    }
+
+    /// Every kind of holder in its nation: the households, a bank and a fund.
+    fn holders(&self) -> [i32; 3] {
+        let [postal, trade] = self.banks();
+        [households_holder(self.nation()), postal, fund_holder(trade)]
+    }
+
+    /// Only these hold shares of `f` outside its group, and no share is sold short.
+    fn hold(&mut self, holders: &[(i32, i32)]) {
+        let (f, world) = (self.f as i32, &mut self.sim.context_mut().world);
+        let shorts = world.get_mut::<ShortTable>();
+        while let Some(&r) = shorts.rows_of(false, f).first() {
+            shorts.remove_row_swap_back(r);
+        }
+        let shares = world.get_mut::<ShareTable>();
+        while let Some(r) = shares.facility.iter().position(|&of| of == f) {
+            shares.remove_row_swap_back(r);
+        }
+        for &(holder, count) in holders {
+            shares.add(f, holder, count);
+        }
+    }
+
+    /// The fund among the holders sells `count` shares short; the households hold them.
+    fn sell_short(&mut self, count: i32) {
+        let (f, [homes, _, fund]) = (self.f as i32, self.holders());
+        let [_, bank] = self.banks();
+        let world = &mut self.sim.context_mut().world;
+        world.get_mut::<ShareTable>().add(f, homes, count);
+        let shorts = world.get_mut::<ShortTable>();
+        shorts.add(fund, false, f, bank, count);
+    }
+
+    /// What the owner passed on as dividends: to households, to groups and to funds.
+    fn passed_on(&self, since: usize) -> [i64; 3] {
+        let mut paid = [0; 3];
+        let records = &self.sim.world().journal.records()[since..];
+        let owner = self.owner();
+        let passed = records.iter().filter(|r| r.payer == owner);
+        for record in passed.filter(|r| r.kind == TransferKind::Dividend) {
+            let to = match record.payee {
+                Account::Households(_) => 0,
+                Account::Group(_) => 1,
+                Account::BankFund(_) => 2,
+                other => panic!("no holder: {other:?}"),
+            };
+            paid[to] += record.amount;
+        }
+        paid
     }
 
     fn cash(&self) -> (i64, i64) {
@@ -160,6 +229,10 @@ impl Scene {
         assert_eq!(self.lots_of(self.row()), [], "no offer");
         let mut slots = world.get::<InputStore>().slots(self.f).iter();
         assert!(slots.all(|slot| slot.qty == 0), "no inputs and no seed");
+        let f = self.f as i32;
+        assert!(!world.get::<ShareTable>().facility.contains(&f), "no share");
+        let shorts = world.get::<ShortTable>();
+        assert_eq!(shorts.total_held(false, f), 0, "no short sale");
     }
 
     /// Weeks after the closing: the row stays empty and neither buys nor sells.
@@ -238,6 +311,74 @@ fn the_cash_passes_to_the_owner_and_not_to_the_households() {
     };
     assert_eq!((payout.payer, payout.payee), (scene.row(), scene.owner()));
     assert_eq!((payout.amount, payout.kind), (500, TransferKind::Dividend));
+    scene.run_closed(4);
+}
+
+/// Closes with `cash` of 100 shares, `counts` of them with the outside holders, and checks what
+/// each of them and the owner gets.
+fn close_with_holders(cash: i64, counts: [i32; 3], parts: [i64; 3]) {
+    let mut scene = Scene::new();
+    let holders = scene.holders();
+    let held: Vec<_> = holders.into_iter().zip(counts).collect();
+    scene.hold(&held);
+    scene.set_cash(cash, 1_000);
+    let (money, since) = (scene.money(), scene.sim.world().journal.records().len());
+
+    scene.close();
+
+    scene.assert_row_is_empty();
+    assert_eq!(scene.passed_on(since), parts);
+    let rest = cash - parts.iter().sum::<i64>();
+    assert_eq!(scene.cash(), (0, 1_000 + rest));
+    assert_eq!(scene.money(), money);
+    scene.run_closed(4);
+}
+
+#[test]
+fn an_owner_of_every_share_keeps_all_the_cash() {
+    close_with_holders(501, [0, 0, 0], [0, 0, 0]);
+}
+
+#[test]
+fn outside_holders_are_paid_by_their_shares() {
+    close_with_holders(1_000, [20, 17, 12], [200, 170, 120]);
+}
+
+#[test]
+fn the_rounding_of_an_odd_share_count_stays_with_the_owner() {
+    close_with_holders(501, [7, 5, 1], [35, 25, 5]);
+}
+
+#[test]
+fn outside_holders_of_a_facility_without_cash_get_and_pay_nothing() {
+    close_with_holders(0, [20, 17, 12], [0, 0, 0]);
+    close_with_holders(-300, [20, 17, 12], [0, 0, 0]);
+}
+
+#[test]
+fn a_fund_pays_the_households_for_the_shares_it_sold_short() {
+    let mut scene = Scene::new();
+    let [homes, _, _] = scene.holders();
+    scene.hold(&[(homes, 20)]);
+    scene.sell_short(10);
+    scene.set_cash(1_000, 1_000);
+    let (money, since) = (scene.money(), scene.sim.world().journal.records().len());
+
+    scene.close();
+
+    scene.assert_row_is_empty();
+    assert_eq!(scene.passed_on(since), [200, 0, 0]);
+    assert_eq!(scene.cash(), (0, 1_800), "the owner pays no lent share");
+    let records = &scene.sim.world().journal.records()[since..];
+    let of_fund = |r: &&Record| {
+        matches!(
+            (r.payer, r.payee),
+            (Account::BankFund(_), Account::Households(_))
+        )
+    };
+    let paid: i64 = records.iter().filter(of_fund).map(|r| r.amount).sum();
+    assert_eq!(paid, 100);
+    assert_eq!(scene.money(), money);
     scene.run_closed(4);
 }
 
@@ -383,7 +524,19 @@ fn a_facility_with_goods_in_anothers_cart_closes_once_they_are_free() {
 
 #[test]
 fn saving_across_the_closing_week_changes_nothing() {
+    save_across_the_closing_week(Scene::new());
+}
+
+#[test]
+fn saving_across_the_closing_week_with_outside_holders_changes_nothing() {
     let mut scene = Scene::new();
+    let holders = scene.holders();
+    scene.hold(&[(holders[0], 20), (holders[1], 17), (holders[2], 12)]);
+    scene.sell_short(10);
+    save_across_the_closing_week(scene);
+}
+
+fn save_across_the_closing_week(mut scene: Scene) {
     let load = |sim: &Simulation| {
         let services = &sim.context().services;
         let (db, map) = ((*services.database).clone(), (*services.map).clone());

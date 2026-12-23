@@ -6,7 +6,9 @@ use crate::agents::{
     asset_prices::land_price,
     facilities::closing::{can_close, close_facility},
     groups::*,
-    investment, AssetMarkets, FacilityTable, LandState,
+    investment,
+    share_capital::with_desk,
+    AssetMarkets, FacilityTable, LandState,
 };
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodeTable, RoadDistances, RouteTable};
@@ -184,13 +186,7 @@ pub(super) fn apply(
         HistoryKind::WorkedOutMine => {
             let candidates = sources(ctx, region);
             let &f = candidates.get(rng.next_int(candidates.len() as i32) as usize)?;
-            close_facility(
-                &mut ctx.world,
-                &mut ctx.events,
-                ctx.services.get::<NodeTable>(),
-                applied.turn,
-                f,
-            );
+            with_desk(ctx, |desk| close_facility(desk, f));
             applied.facilities.push(f as i32);
         }
         HistoryKind::NewRoad => {

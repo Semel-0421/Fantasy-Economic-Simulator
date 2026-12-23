@@ -575,6 +575,34 @@ A worked-out mine and every facility without a crop are unchanged. During its la
 
 Tests (with the rule switched off five fail): `a_farm_with_a_crop_closes_after_its_harvest` (sows and buys nothing, sells, stays marked after a profit, save and load while marked), `a_harvested_farm_is_settled_as_any_facility` (goods with their cost, coins, shares), `a_harvested_farm_that_pays_its_own_tax_settles_it_first`, `a_harvested_farm_that_is_not_free_waits_for_the_years_end`, `a_farm_due_to_close_that_is_sold_goes_on`, `a_farm_due_to_close_that_a_bank_seizes_is_due_no_more`, `a_save_from_before_closings_loads_with_none_due`. That a harvest's units and cost add up over its weeks is tested in `seasons::crops_tests`, unchanged. The older closing tests now pick a facility without a crop.
 
+**Review of `58840cf1`** (BLOCKED: one must-fix, two small)
+
+| Finding | Real? | What was done |
+| --- | --- | --- |
+| 1. A farm without a group, bought by a player without a company, keeps the mark | no, the sale cannot happen | `BuyFacility::validate` (`commands/facility.rs`) refuses a seller with `group < 0` ("The seller has no eligible local settlement account."), and `transfer_facility_title` asserts `previous_group >= 0`. So the group of every farm sold changes and `hand_over` clears the mark, also when the buyer has no company (to -1). As ordered, no engine change. Test: `a_farm_without_a_group_is_not_for_sale`; the sale test now also checks that its buyer is a player with group -1 |
+| 2. Crop in at a new year, but not free: closed a week later | yes (test red: `AfterHarvest` instead of `AtYearEnd`) | `close_after_losses` now sets `AtYearEnd`, by the same `wait_for_years_end` as the weekly step. Test: `a_farm_harvested_at_a_new_year_and_not_free_waits_for_the_next` |
+| 3. `close_harvested` reads the crops with `get` | yes | returns early without the component. No test of its own |
+
+Every place outside tests that writes the owner or the group of a facility:
+
+| Place | Mark |
+| --- | --- |
+| `commands/facility.rs`, purchase by the player | the group always changes, see 1: `hand_over` clears it |
+| `production/bankruptcy.rs`, `seize_facility_in` (failed loan, a player's bankruptcy) | cleared there; the group stays until the auction |
+| `bank_system.rs`, `hand_over` (auction, won or lost) | the bank's row has none: cleared at the seizure, and `loss_years` counts for NPC rows only, so none is set. If the group changes, `hand_over` clears again |
+| `bank_seizure.rs`, `seize_facilities` (a player's loan) | takes player rows only, which never have one |
+| `production/bankruptcy.rs`, `take_over` (its own group refills it) | same owner and group: the mark stays |
+| `groups.rs`, `assign_owners` | at the start of a world only |
+| `investment.rs`, `subsidies.rs`, `state_projects.rs`, `FacilityTable::add` | a new row, no mark yet |
+
+There is no merger that moves facilities between groups: `set_facility_group` has only the purchase and the auction as callers.
+
+Open points of the reviewer, read in the code:
+
+- **Supply contracts**: a farm is never a party; the parties are groups and merchants (`account` in `contract_system.rs`). `seller_in` picks the group of any facility that makes the good, without asking for its level or its mark, so a marked farm can still be the reason its group is chosen. The duty is the group's, met from the group's own lots or by buying on the market. The same is true of a facility already closed (level 0), and was before this package. Not changed.
+- **Inputs**: no bid. With a planned output of 0 every need is 0, so `inputs_in_stock` (and the survey's plan) finds nothing short and `bid_for_inputs` is not reached; no aid is bought or bid for either.
+- **Found while looking**: a marked farm whose cash runs out can still take an ordinary bank loan (`lend_to_npcs`), as any open facility. It is for the upkeep of the crop it has, so I left it. If the loan fails, the bank seizes the farm and the mark falls.
+
 For the client: a farm due to close is not shown anywhere yet; it needs a view field if the player should see it.
 
 The full default suite once on the merged tree with this change:
@@ -583,7 +611,11 @@ The full default suite once on the merged tree with this change:
 
 The two failures were scenes, not the engine: `private_banks_guarantee::reserve_is_never_below_guaranteed_face` and `private_banks_invest::customer_accounts_are_never_invested` need a bill large enough for a guarantee within 104 weeks. In the merged world of seed 42 the first one comes one week later. Measured in a temporary test (removed) over 208 weeks: seeds 1 to 5 and 42 all have guarantees, the first in weeks 26 to 104, on 24 to 55 weeks. Both tests use seed 3 now (first in week 26); no assertion and no span changed. The change to closings cannot be the cause, as closing after losses is off there.
 
-After that change, which touches these two test files only: fmt and clippy clean, all 142 `private_banks` tests pass. **The full suite was not run a second time** (order: once), so there is no single all-green run of the final tree.
+After that change, which touches these two test files only: fmt and clippy clean, all 142 `private_banks` tests pass. **The full suite was not run a second time** (order: once), so that tree had no single all-green run.
+
+Full default suite after the fixes of the review of `58840cf1`, once, on the final code; fmt and clippy clean before it, and no code changed after it:
+
+**Still running at this commit; the result follows in the next one.**
 
 Closing after losses is off in the shipped data (`facility.close_loss_years` 999, DEC-120); a worked-out mine of the prehistory does close.
 

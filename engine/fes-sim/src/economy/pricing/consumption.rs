@@ -47,6 +47,8 @@ pub struct Scratch<'a> {
     /// Per cell: its households' weekly wish, worked out before the pass changes anything
     /// (`survey_wishes`); empty or `None` where it was not.
     pub wishes: Vec<Option<super::demand::WeeklyWish>>,
+    /// The food groups' cells, settled before the pass changes anything.
+    pub groups: super::fresh::FreshGroups,
 }
 
 /// The mutable state a pricing job works on.
@@ -278,7 +280,26 @@ impl Scratch<'_> {
         (units, value)
     }
 
+    /// The cell's wish: its group's portion, or its own demand.
     pub(super) fn wish(
+        &self,
+        market: usize,
+        c: usize,
+        price: i32,
+        value_mul: i64,
+        m: &MarketStore,
+        curve: &mut CurveMemo,
+    ) -> super::demand::WeeklyWish {
+        self.groups
+            .wish(c, &self.demand, Some(curve), price)
+            .unwrap_or_else(|| {
+                let good = m.cell_good[c] as usize;
+                self.own_wish(market, good, price, value_mul, m, curve)
+            })
+    }
+
+    /// Demand of a good on its own, whatever group it is in.
+    pub(super) fn own_wish(
         &self,
         market: usize,
         good: usize,
@@ -321,7 +342,6 @@ impl Scratch<'_> {
     ) {
         let m = &mut *b.markets;
         let cash = &mut *b.cash;
-        let good = m.cell_good[c] as usize;
         let price = m.price[c];
         let value_mul = |m: &MarketStore| value_mul.unwrap_or_else(|| self.value_mul(market, c, m));
         let wish = match self.wishes.get(c).copied().flatten() {
@@ -329,14 +349,18 @@ impl Scratch<'_> {
                 #[cfg(feature = "testing")]
                 assert_eq!(
                     wish,
-                    self.wish(market, good, price, value_mul(m), m, b.curve),
+                    self.wish(market, c, price, value_mul(m), m, b.curve),
                     "surveyed wish differs from the cell's"
                 );
                 wish
             }
-            None => self.wish(market, good, price, value_mul(m), m, b.curve),
+            None => self.wish(market, c, price, value_mul(m), m, b.curve),
         };
-        let home = i64::from(cash.home_grown[c]).min(wish.met);
+        // A group's wish is net of home produce; any other cell's is not.
+        let (home, wish) = match self.groups.portion(c) {
+            Some(part) => (part.home, wish.with_home(part.home)),
+            None => (i64::from(cash.home_grown[c]).min(wish.met), wish),
+        };
         cash.home_grown[c] -= home as i32;
         let household = b.fx.world.household_account_node(market as i32);
         let buyer = crate::stats::Account::Households(household);

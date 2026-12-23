@@ -137,6 +137,7 @@ impl Module for EconomyModule {
         b.world.add(metal_flows::MetalFlows::default())?;
         b.add_system(Box::new(treasure::TreasureSystem))?;
         b.world.add(households)?;
+        b.world.add(pricing::fresh::FreshGroups::default())?;
         b.world.add(cash)?;
         b.add_system(Box::new(WorldEventSystem))?;
         b.add_system(Box::new(ModifierFoldSystem))?;

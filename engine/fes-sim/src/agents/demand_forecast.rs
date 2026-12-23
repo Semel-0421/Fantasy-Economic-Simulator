@@ -12,6 +12,7 @@ use super::requests::post::fillable_units;
 use crate::context::{Services, SimContext};
 use crate::economy::markets::ShelfView;
 use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
+use crate::economy::pricing::fresh::FreshGroups;
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
 use crate::error::SimError;
@@ -647,15 +648,20 @@ fn weekly_order(
         config.luxury_wealth_per_year.raw(),
         config.luxury_wealth_cap.raw(),
     );
-    let wish = weekly(
-        &DemandParams::from_config(config),
-        base,
-        price,
-        anchor,
-        luxury_share(config, &services.database.goods[good]).raw(),
-        population.necessity_weight(node, level, config).raw(),
-        (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
-    );
+    let params = DemandParams::from_config(config);
+    let grouped = world.get::<FreshGroups>().wish(cell, &params, None, price);
+    let own = || {
+        weekly(
+            &params,
+            base,
+            price,
+            anchor,
+            luxury_share(config, &services.database.goods[good]).raw(),
+            population.necessity_weight(node, level, config).raw(),
+            (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
+        )
+    };
+    let wish = grouped.unwrap_or_else(own);
     let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
     let owned = i64::from(shelf.owned_by(cell, buyer))
         .min(wish.units - home)

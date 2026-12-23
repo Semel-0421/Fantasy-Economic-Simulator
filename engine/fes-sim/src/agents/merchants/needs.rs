@@ -3,6 +3,7 @@
 //! Arriving merchants sell into it first. A pure function of saved state, refreshed every turn.
 use crate::context::SimContext;
 use crate::economy::pricing::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
+use crate::economy::pricing::fresh::FreshGroups;
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketStore};
 use crate::world::NodeTable;
@@ -96,6 +97,11 @@ impl<'a> WishReaders<'a> {
         let luxury = self.population.luxury_weight(n, level, config).raw();
         for (c, slot) in (start..end).zip(cells.iter_mut()) {
             if !include(n, c) {
+                continue;
+            }
+            let groups = self.ctx.world.get::<FreshGroups>();
+            if let Some(wish) = groups.wish(c, &self.demand, Some(memo), markets.price[c]) {
+                *slot = wish.met;
                 continue;
             }
             let good = markets.cell_good[c] as usize;

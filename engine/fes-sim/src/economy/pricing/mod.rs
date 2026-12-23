@@ -6,6 +6,7 @@ pub mod consumption;
 pub mod demand;
 mod exchange_setup;
 mod foreign;
+pub mod fresh;
 pub mod reprice;
 mod titles;
 mod wish_survey;
@@ -211,6 +212,8 @@ fn run(
     let mut scratch = scratch(&ctx.services, &ctx.world, turn, cash);
     (scratch.wishes, scratch.reach_span, scratch.reach_cells) = std::mem::take(wish_tables);
     curve.prepare(&scratch.demand);
+    scratch.groups = std::mem::take(ctx.world.get_mut::<fresh::FreshGroups>());
+    scratch.settle_groups(db, (markets, cash), curve);
     ctx.world.probe().stop("pricing/scratch", mark);
 
     let mut inline_mask = 0i32;
@@ -266,9 +269,11 @@ fn run(
         step_markets: *step_markets,
     };
     reprice.run(&scratch, &mut books);
+    let groups = std::mem::take(&mut scratch.groups);
     *wish_tables = (scratch.wishes, scratch.reach_span, scratch.reach_cells);
     let reservations;
     (reservations, *tables) = books.fx.finish();
+    *ctx.world.get_mut::<fresh::FreshGroups>() = groups;
     reservations
 }
 
@@ -310,6 +315,7 @@ fn scratch<'a>(
         reach_span: Vec::new(),
         reach_cells: Vec::new(),
         wishes: Vec::new(),
+        groups: fresh::FreshGroups::default(),
     };
     let roads = services.get::<RoadDistances>();
     for n in 0..count {

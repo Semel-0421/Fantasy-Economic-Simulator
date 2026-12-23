@@ -317,7 +317,7 @@ fn has_title(world: &WorldState, facility: i32) -> bool {
 }
 
 /// Claims on the facility other than its market lots: bills it owes and requests in flight.
-fn has_other_claims(world: &WorldState, facility: i32) -> bool {
+pub(crate) fn has_other_claims(world: &WorldState, facility: i32) -> bool {
     let owner = Account::Facility(facility);
     world.get::<crate::agents::BillRoom>().owes(owner)
         || world

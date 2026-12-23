@@ -537,7 +537,8 @@ Closing after losses is off in the shipped data (`facility.close_loss_years` 999
 - Tax: rule of `quarterly_taxpayer` and `inventory_sale_cost`: an NPC facility and its group are one taxpayer under the company tax, so the change is no sale and the cost stays for the later sale. Under the old annual tax the facility is taxed on its own cash and its group is not, so a later sale by the group is outside that tax, as after `BuyFacility`.
 
 **2. An owner that cannot take the goods.** Nothing is destroyed. `can_close` asks first; if the answer is no, the facility stays open and is asked again at the next year's end, which is what the code already did for a facility with a bank loan. It waits while:
-- it has a loan or an unpaid bill, or a lot of it is pledged, reserved or with an agent;
+- it has a loan, an unpaid bill or any other open claim, as debtor or creditor, or a lot of it is pledged, reserved or with an agent;
+- requested goods are on their way to it, or its warehouse holds goods of others;
 - an open carriage names it or brings goods to it, or goods of it are in another's cart;
 - a former player owner's claim on the warehouse runs;
 - a stored good has no market with room on its continent.
@@ -551,26 +552,45 @@ Measured in a temporary test (removed), free world, seed 7, 54 weeks, 348 to 372
 | unsold goods on the market | change of name |
 | input store, seed included | put on the nearest market at its cost, then change of name (`consign_store`, shared with a change of use) |
 | own goods in its warehouse | the same |
-| requested goods on the way | land later as the owner's lots at the node, or at the source market (`land_flights`) |
-| goods with an agent, a carrier or as security | the closing waits |
+| requested goods on the way; goods with an agent, a carrier or as security; goods of others in its warehouse | the closing waits |
 
-**4. Afterwards** the row has no cash, goods or offer, and neither buys nor sells; the tests look at it for four weeks. Goods on the way stay addressed to the row on the request board until they land.
+**4. Afterwards** the row has no cash, goods or offer, and neither buys nor sells; the tests look at it for four weeks.
 
 **5. Tests.** `closure_follows_loss_years` passes unchanged. New, all seen failing first except the unit tests marked *:
-- `facility_closing`: `unsold_goods_pass_to_the_owner_who_is_paid_for_them`, `the_input_store_passes_to_the_owner_with_its_cost`, `goods_on_the_way_land_with_the_owner`, `a_facility_with_goods_in_anothers_cart_closes_once_they_are_free`, `saving_across_the_closing_week_changes_nothing`. The first two compare units and book cost of every good, and the coins, before and after.
+- `facility_closing`: `unsold_goods_pass_to_the_owner_who_is_paid_for_them`, `the_input_store_passes_to_the_owner_with_its_cost`, `goods_on_the_way_hold_the_closing_back`, `a_facility_with_goods_in_anothers_cart_closes_once_they_are_free`, `saving_across_the_closing_week_changes_nothing`. The first two compare units and book cost of every good, and the coins, before and after.
 - `facilities::closing`*: `storage_fees_follow_the_goods_to_the_owner`, `a_pledged_lot_holds_the_closing_back`, `goods_in_its_own_warehouse_go_on_sale_for_the_owner`.
-- **One assertion of an older test changed**: `history_events::worked_out_mine_closes_the_source` said that a closed mine keeps its input store. That is the old rule; it now says that the owner has those units.
+- **One assertion of an older test changed**: `history_events::worked_out_mine_closes_the_source` said that a closed mine keeps its input store. That is the old rule; it now compares the owner's units of each good before and after: its own, plus the mine's unsold lots, plus the store.
 
 **Open for the user or the lead**
 1. **Outside shareholders.** Holders outside the group can own up to 49 of 100 shares of a facility (DEC-129) and get their part of a weekly dividend. At a closing they get nothing, their shares stay on the closed row, and so does a short sale. It was so before; with the cash now going to the group, the group gains what they lose. A bankruptcy does pay them (`write_off_facility`). Should a closing do the same?
 2. The wait of point 2 lasts a year at a time, and a facility that shows a profit in between stays open. Is that right, or should it be asked every week?
 
-**6. Checks.** fmt and clippy (workspace, all targets, `-D warnings`) clean. Full default suite, once on this tree:
+**Review of `1ea872c9`** (Gemini, pull request 41: BLOCKED). The rule for all points: the closing waits.
 
-`Summary [ 756.898s] 2544 tests run: 2544 passed (6 slow), 116 skipped`
+| Finding | Real? | What was done |
+| --- | --- | --- |
+| 1. Goods on the way land for an owner that may be gone, without the currency handling | yes (test red) | `can_close` waits for the flights (`has_other_claims`, the check bankruptcy already used). The path "land later with the owner" is gone: `requests/settle.rs` is again what it was before `1ea872c9` |
+| 2a. Cash below zero stays on the row | yes | done with the cash order, in the commit before |
+| 2b. Bills the facility would be paid for | no | a secured bill's lender is always a group (`SecuredBill::write` knows nothing else), and no other bill or bond names a facility as holder |
+| 2c. Found while looking: a claim that outlives its agreement (an agent's penalty, a carrier's damages, owed to the facility), or a toll the facility owes | yes (two tests red) | waits: `ContractTable::has_open_claim`, debtor or creditor |
+| 3. Goods of others in its warehouse | yes (test red) | a failed carriage puts returned goods, under their owner's title, into the nearest open warehouse when no market has room (`custody/returns.rs`, `Target::Warehouse`). Waits |
+| 4. Storage fees of an ended agency | no | such a fee is owed by the agent, not by the facility (`StorageKey::for_lot`: the payer is the custodian), so nothing is left on the row. The key must also keep naming the consignor of its agreement, or the save is refused (`valid_custody`); moving it would be wrong |
+| 5a. A lot of 0 units panics | no | an emptied lot is removed (`CargoBasis::take_where`) and an empty row yields none (`CargoBasis::lots`). 0 units are skipped now all the same; `an_emptied_warehouse_row_is_nothing_to_sell` was green before it |
+| 5b. No market with room, ever | yes, by design | see M3 below |
+| 6. Tests | yes | the arriving lot's cost: void, as that path is gone. `worked_out_mine_closes_the_source` compares before and after |
 
-No failure.
+An unpaid sales commission of an ended agency (`commission_balance`) is recorded but collected by nobody in the engine, so waiting for it would wait forever. It does not hold a closing back.
 
-No wasm leftover was met. For the client: a closed facility's goods show under its group.
+New tests: `goods_on_the_way_hold_the_closing_back`, `a_claim_that_outlives_its_agreement_holds_the_closing_back`, `an_unpaid_toll_holds_the_closing_back`, `anothers_goods_in_its_warehouse_hold_the_closing_back` (all seen red), `an_emptied_warehouse_row_is_nothing_to_sell`.
+
+**For M3.** A facility holding a good that no market of its continent ever takes never closes. The same holds for one whose owner never can pay its shortfall, or sits on another continent. The cost: the row stays open at its level, keeps its plot, goes on paying upkeep as far as its cash reaches, and is asked again every year. After losses this matters only once `facility.close_loss_years` is switched on. Not measured with the new conditions.
+
+**6. Checks.** fmt and clippy (workspace, all targets, `-D warnings`) clean. Full default suite, once over the cash commit and the review commit together:
+
+`Summary [ 826.651s] 2555 tests run: 2555 passed (5 slow), 116 skipped`
+
+No failure. The run covered the cash order (DEC-120 amended) and all six findings of the review: 1, 2 (cash below zero, bills, open claims), 3, 4 (no code change), 5 and 6. No code changed after it.
+
+No wasm leftover was met. For the client: a closed facility's goods and cash show under its group.
 
 END OF REPORT

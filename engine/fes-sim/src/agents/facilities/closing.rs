@@ -6,11 +6,10 @@ use crate::agents::income_tax::FacilityClosed;
 use crate::agents::input_store::{consign_store, local_market};
 use crate::agents::intermediation::CarriageIntake;
 use crate::agents::loans::find_npc_loan;
+use crate::agents::production::bankruptcy::has_other_claims;
 use crate::agents::production::upkeep::pay_owner;
 use crate::agents::requests::settle::leave_board;
-use crate::agents::{
-    BillRoom, CargoTable, ContractTable, IncomeTaxState, InputStore, RequestBoard,
-};
+use crate::agents::{CargoTable, ContractTable, IncomeTaxState, InputStore, RequestBoard};
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::MarketStore;
 use crate::events::EventBus;
@@ -28,16 +27,17 @@ pub(crate) fn heir_of(world: &WorldState, f: usize) -> Account {
     }
 }
 
-/// Whether an NPC facility is free to close: it has no loan, bill or open contract, nobody holds
-/// a claim on its goods, a market of its continent takes everything it stores, and its owner is
-/// paid in its currency and can pay what it lacks.
+/// Whether an NPC facility is free to close. It waits while anything is tied to its row: a loan,
+/// a bill, an open contract, an unpaid claim, goods on the way, a claim on its warehouse or goods
+/// of others in it. A market of its continent must take everything it stores, and its owner must
+/// be paid in its currency and able to pay what it lacks.
 pub(crate) fn can_close(world: &WorldState, nodes: &NodeTable, f: usize) -> bool {
     let facilities = world.get::<FacilityTable>();
     let (row, heir) = (Account::Facility(f as i32), heir_of(world, f));
     facilities.owner[f] == OWNER_NPC
         && facilities.warehouse_claim_until[f] < 0
         && find_npc_loan(world, f as i32).is_none()
-        && !world.get::<BillRoom>().owes(row)
+        && !has_other_claims(world, f as i32)
         && !has_open_contract(world, f as i32)
         && lot_owner_currency(world, nodes, heir) == lot_owner_currency(world, nodes, row)
         && shortfall(world, f) <= heir.spendable(world).unwrap_or(0).max(0)
@@ -57,6 +57,7 @@ fn has_open_contract(world: &WorldState, f: i32) -> bool {
     let mut intakes = table.carriage_progress.iter();
     let mut cargo = world.get::<CargoTable>().basis_lots();
     table.intermediation.binds(row)
+        || table.has_open_claim(row)
         || intakes.any(|(id, progress)| {
             [
                 CarriageIntake::FacilityInput(f),
@@ -66,8 +67,9 @@ fn has_open_contract(world: &WorldState, f: i32) -> bool {
                 && table.intermediation.is_open_carriage(*id)
         })
         || cargo.any(|(holder, _, lot)| {
-            lot.title() == Some(row)
-                && (holder != warehouse_holder(f) || lot.contract_id().is_some())
+            let (stored, own) = (holder == warehouse_holder(f), lot.title() == Some(row));
+            let guest = stored && lot.title().is_some_and(|title| title != row);
+            guest || own && (!stored || lot.contract_id().is_some())
         })
 }
 
@@ -93,7 +95,8 @@ fn warehouse_goods(world: &WorldState, f: usize) -> BTreeMap<i32, i32> {
     let row = Account::Facility(f as i32);
     let mut goods = BTreeMap::new();
     for (holder, good, lot) in world.get::<CargoTable>().basis_lots() {
-        if holder == warehouse_holder(f as i32) && lot.title().is_none_or(|title| title == row) {
+        let own = lot.title().is_none_or(|title| title == row);
+        if holder == warehouse_holder(f as i32) && own && lot.units > 0 {
             *goods.entry(good).or_default() += lot.units;
         }
     }

@@ -318,9 +318,9 @@ fn the_input_store_passes_to_the_owner_with_its_cost() {
 }
 
 #[test]
-fn goods_on_the_way_land_with_the_owner() {
+fn goods_on_the_way_hold_the_closing_back() {
     let mut scene = Scene::new();
-    let (row, owner, turn) = (scene.row(), scene.owner(), scene.sim.turn());
+    let (row, turn) = (scene.row(), scene.sim.turn());
     let (cell, _) = scene.lots_of(row)[0];
     let ctx = scene.sim.context_mut();
     let good = ctx.world.get::<MarketStore>().cell_good[cell];
@@ -342,16 +342,16 @@ fn goods_on_the_way_land_with_the_owner() {
     let goods = scene.goods();
 
     scene.close();
-
-    scene.assert_row_is_empty();
+    assert!(scene.level() > 0, "it waits");
     assert_eq!(scene.goods(), goods);
+
     let world = &mut scene.sim.context_mut().world;
     fes_sim::agents::requests::settle::land_flights(world, turn + 2);
     assert_eq!(world.get::<RequestBoard>().in_flight_to(poster, good), 0);
+    scene.lose_money();
+    scene.close();
     scene.assert_row_is_empty();
     assert_eq!(scene.goods(), goods);
-    let held = scene.lots_of(owner);
-    assert!(held.iter().any(|(at, lot)| *at == cell && lot.units == 9));
 }
 
 #[test]

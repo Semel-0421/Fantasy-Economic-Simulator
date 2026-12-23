@@ -140,6 +140,7 @@ fn worked_out_mine_closes_the_source() {
             }));
     }
     let stores = sim.world().get::<fes_sim::agents::InputStore>().clone();
+    let markets = sim.world().get::<MarketStore>().clone();
     stage(&mut sim, HistoryKind::WorkedOutMine, r);
     let money = common::continent_money(&sim, 0);
     apply(&mut sim);
@@ -149,17 +150,26 @@ fn worked_out_mine_closes_the_source() {
         .collect();
     assert_eq!(closed.len(), 1);
     assert_eq!(facilities.cash[closed[0]], 0);
-    let (mine, owner) = (closed[0], Account::Group(facilities.group[closed[0]]));
-    let markets = sim.world().get::<MarketStore>();
+    let mine = closed[0];
+    let (row, owner) = (
+        Account::Facility(mine as i32),
+        Account::Group(facilities.group[mine]),
+    );
+    let listed = |markets: &MarketStore, seller: Account, good: i32| -> i64 {
+        markets
+            .titled_lots()
+            .filter(|(cell, lot)| markets.cell_good[*cell] == good && lot.owner == seller)
+            .map(|(_, lot)| i64::from(lot.units))
+            .sum()
+    };
     let store = sim.world().get::<fes_sim::agents::InputStore>();
     for slot in stores.slots(mine) {
         assert_eq!(store.held(mine, slot.good), 0);
-        let listed: i64 = markets
-            .titled_lots()
-            .filter(|(cell, lot)| markets.cell_good[*cell] == slot.good && lot.owner == owner)
-            .map(|(_, lot)| i64::from(lot.units))
-            .sum();
-        assert!(listed >= slot.qty, "the owner has the mine's inputs");
+        assert_eq!(
+            listed(sim.world().get::<MarketStore>(), owner, slot.good),
+            listed(&markets, owner, slot.good) + listed(&markets, row, slot.good) + slot.qty,
+            "the owner has the mine's goods on top of its own"
+        );
     }
     assert!(sim
         .world()

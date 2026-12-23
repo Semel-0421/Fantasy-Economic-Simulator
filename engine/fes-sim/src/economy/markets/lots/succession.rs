@@ -358,8 +358,8 @@ impl MarketStore {
         markets.transfer_lot_title(seller, Account::Group(previous_group), None, None);
     }
 
-    /// `transfer_facility_title` for a facility that closes: `heir` also takes over the storage
-    /// fees its lots owe.
+    /// `transfer_facility_title` for a facility that closes: `heir`, paid in the same currency,
+    /// also takes over the storage fees its lots owe.
     pub(crate) fn inherit_facility_title(
         world: &mut WorldState,
         nodes: &NodeTable,
@@ -367,14 +367,13 @@ impl MarketStore {
         heir: Account,
     ) {
         let seller = Account::Facility(facility);
-        let source = super::lot_owner_currency(world, nodes, seller);
         let currency = super::lot_owner_currency(world, nodes, heir);
+        debug_assert_eq!(currency, super::lot_owner_currency(world, nodes, seller));
         let markets = world.get_mut::<Self>();
         assert!(markets.has_free_lots(seller));
         let cells: BTreeSet<_> = markets.lots_owned_by(seller, None).map(|l| l.0).collect();
         markets.move_storage_debts(seller, heir);
-        let implicit = source.filter(|_| source != currency);
-        markets.transfer_lot_title(seller, heir, implicit, Some(&cells));
+        markets.transfer_lot_title(seller, heir, None, Some(&cells));
         for cell in cells {
             if currency != Some(node_currency(nodes, markets.market_for_cell(cell))) {
                 markets.lots.reserve_for_foreign_settlement(cell, heir);

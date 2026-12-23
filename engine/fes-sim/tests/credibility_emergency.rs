@@ -9,16 +9,19 @@ use common::fiscal;
 use common::metals::set_turn;
 use common::{assert_conserved, build_sample};
 use fes_sim::agents::finance::event_kind::CREDIT_CRUNCH;
+use fes_sim::agents::private_banks::fund::FundTable;
+use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::{BankState, FinanceState};
 use fes_sim::economy::coinage::{Coinage, SOLITH};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::emergency::{
-    offer_units, pay_bill, split_bill, weekly_bill, EmergencyEnded, EmergencyStarted,
+    offer_units, pay_bill, pay_emergency_bills, split_bill, weekly_bill, EmergencyEnded,
+    EmergencyStarted,
 };
 use fes_sim::economy::metal_purchases::withdraw_bullion_lots;
 use fes_sim::economy::sovereign_sales::settle_sovereign_sales;
 use fes_sim::economy::HouseholdCash;
-use fes_sim::stats::{Account, TransferKind};
+use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::Simulation;
 
 const YEAR: i32 = 52;
@@ -396,6 +399,128 @@ fn blocked_sale_sends_the_bill_to_the_wallet() {
     assert_eq!(x.excess(), -BILL);
 }
 
+/// What a bill asks for its bonds counts as unsold only where the room is there and the buyers are
+/// not: not beyond the room, not in a credit crunch and not for a nation behind.
+#[test]
+fn only_a_lack_of_buyers_counts_as_unsold() {
+    type SetUp = fn(&mut Crisis);
+    let cases: [(&str, SetUp, i64); 7] = [
+        ("buyers", |_| (), 0),
+        ("no buyers", Crisis::drain_buyers, BILL),
+        (
+            "a buyer for 120",
+            |x| {
+                x.drain_buyers();
+                let bank = x.sim().world().get::<FundTable>().bank[..]
+                    .iter()
+                    .copied()
+                    .find(|&b| x.sim().world().get::<PrivateBanks>().nation_of(b) == x.n as i32);
+                let fund = Account::BankFund(bank.expect("a fund"));
+                let own = fiscal::own_account(x.sim(), x.n);
+                let world = &mut x.sim_mut().context_mut().world;
+                assert_eq!(transfer(world, own, fund, 120, TransferKind::Transfer), 120);
+            },
+            BILL - 120,
+        ),
+        (
+            "a small room",
+            |x| {
+                let n = x.n;
+                let small = (1..10_000).find(|&e| {
+                    fiscal::give_expected(x.sim_mut(), n, e * 10);
+                    (50..BILL).contains(&fiscal::desk_room(x.sim(), n))
+                });
+                assert!(small.is_some());
+            },
+            0,
+        ),
+        (
+            "no room and no buyers",
+            |x| {
+                x.drain_buyers();
+                let n = x.n;
+                fiscal::give_expected(x.sim_mut(), n, 0);
+            },
+            0,
+        ),
+        (
+            "a credit crunch",
+            |x| {
+                x.drain_buyers();
+                let n = x.n;
+                x.sim_mut()
+                    .context_mut()
+                    .world
+                    .get_mut::<FinanceState>()
+                    .event[n] = CREDIT_CRUNCH;
+            },
+            0,
+        ),
+        (
+            "behind",
+            |x| {
+                x.drain_buyers();
+                let n = x.n;
+                x.sim_mut()
+                    .context_mut()
+                    .world
+                    .get_mut::<Credibility>()
+                    .behind_now[n] = 1;
+            },
+            0,
+        ),
+    ];
+    for (what, set_up, unsold) in cases {
+        let mut x = Crisis::new(&[], &[]);
+        x.open_room();
+        set_up(&mut x);
+        x.begin(YEAR);
+        let parts = x.week();
+        assert_eq!(x.unsold(), unsold, "{what}: {parts:?}");
+        assert_eq!(fiscal::unsold_of(&reload(x.sim()), x.n), unsold, "{what}");
+    }
+}
+
+/// D1a with the user's decision of 2026-12-23: a year of bills with room for bonds and no buyer
+/// debases a nation without metal; with buyers, or behind on its debt, it does not.
+#[test]
+fn a_year_without_buyers_debases_in_an_emergency() {
+    let rows = [
+        "emergency.chance_permille,0",
+        "fiscal.expect_keep_permille,1000",
+        "currency.k_permille,0",
+    ];
+    for (buyers, behind, fineness) in [(false, 0, 900), (true, 0, 1000), (false, 1, 1000)] {
+        let mut x = Crisis::new(&["economy.coinage"], &rows);
+        let n = x.n;
+        set_turn(x.sim_mut(), YEAR);
+        x.open_room();
+        fiscal::drain_wallet(x.sim_mut(), n);
+        if !buyers {
+            x.drain_buyers();
+        }
+        let cred = x.sim_mut().context_mut().world.get_mut::<Credibility>();
+        cred.behind_now[n] = behind;
+        x.begin(3 * YEAR);
+        for _ in 0..YEAR {
+            x.week();
+        }
+        let what = format!("buyers {buyers}, behind {behind}");
+        let unsold = if buyers || behind != 0 {
+            0
+        } else {
+            BILL * i64::from(YEAR)
+        };
+        assert_eq!(x.unsold(), unsold, "{what}");
+        assert!(x.cred().year_end_debt_ratio[n] < 500, "{what}");
+        x.week();
+        assert_eq!(x.cred().deficit_years[n], 1, "{what}");
+        assert_eq!(x.cred().fineness[n], fineness, "{what}");
+        // The new year counts only its own first week.
+        assert!(x.unsold() <= BILL, "{what}");
+    }
+}
+
 /// A6: the week a nation falls behind it spends nothing; its bill is dropped, and neither the
 /// purse nor a bond pays it.
 #[test]
@@ -437,6 +562,75 @@ fn bill_reaches_the_towns_and_conserves_coins() {
         .sum();
     assert_eq!(homes(&x) - before, BILL - bought);
     assert_eq!(common::coin_gap(x.sim()), continents);
+}
+
+/// The towns get what one payout of the whole bill gives them, however it is funded.
+#[test]
+fn the_towns_shares_do_not_depend_on_the_bills_sources() {
+    let [mut parts, mut whole] = [(); 2].map(|()| {
+        let mut x = Crisis::new(&[], &[]);
+        x.set_excess(101);
+        x
+    });
+    let n = parts.n;
+    let homes = |x: &Crisis| x.sim().world().get::<HouseholdCash>().cash.clone();
+    let before = homes(&parts);
+    assert_eq!(before, homes(&whole));
+    let paid = parts.bills(|x| pay_bill(x.sim_mut().context_mut(), n, 307));
+    assert_eq!(paid, (101, 0, 0, 206, 0));
+    let ctx = whole.sim_mut().context_mut();
+    let moved = fes_sim::agents::money_ledger::transfer_to_nation_town_wages(
+        &mut ctx.world,
+        ctx.services.get(),
+        &ctx.services.database.config,
+        n as i32,
+        fiscal::wallet(n),
+        307,
+        TransferKind::Wage,
+    );
+    assert_eq!(moved, 307);
+    assert_eq!(homes(&parts), homes(&whole));
+    let towns = homes(&parts)
+        .iter()
+        .zip(&before)
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(towns > 1, "{towns} towns paid");
+}
+
+/// The week of the last bill leaves the flag set with no week left: a save of it loads, and nothing
+/// more is billed, whether the flag is cleared first or not.
+#[test]
+fn the_last_bills_flag_is_saved_and_bills_nothing_more() {
+    let mut sim = build_sample(&["emergency.chance_permille,0"]);
+    start_emergency(&mut sim, 0, 1);
+    sim.step().expect("the last bill");
+    let state = |sim: &Simulation| {
+        let c = sim.world().get::<Credibility>();
+        (
+            c.in_emergency_this_week[0],
+            c.emergency_weeks_left[0],
+            c.emergency_kind[0],
+        )
+    };
+    let billed = |sim: &Simulation| {
+        let c = sim.world().get::<Credibility>();
+        c.bill_excess[0]
+            + c.bill_granted[0]
+            + c.bill_bonds[0]
+            + c.bill_wallet[0]
+            + c.bill_dropped[0]
+    };
+    let bills = billed(&sim);
+    assert!(bills > 0);
+    assert_eq!(state(&sim), (1, 0, 0));
+    let mut loaded = reload(&sim);
+    loaded.step().expect("step");
+    assert_eq!((state(&loaded), billed(&loaded)), ((0, 0, 0), bills));
+    let mut again = reload(&sim);
+    pay_emergency_bills(again.context_mut());
+    assert_eq!((state(&again), billed(&again)), ((1, 0, 0), bills));
+    reload(&again);
 }
 
 #[test]
@@ -645,7 +839,7 @@ fn sound_nation_survives_an_emergency_without_debasing() {
 }
 
 #[test]
-fn poor_nation_reaches_deficit_years_and_full_debt() {
+fn poor_nation_reaches_deficit_years_and_a_rising_debt() {
     let rows = [
         "emergency.chance_permille,0",
         "fiscal.expect_keep_permille,1000",
@@ -658,6 +852,7 @@ fn poor_nation_reaches_deficit_years_and_full_debt() {
     fiscal::give_expected(x.sim_mut(), n, 20_000);
     fiscal::drain_wallet(x.sim_mut(), n);
     start_emergency(x.sim_mut(), n, 3 * YEAR);
+    let start = fiscal::service_due(x.sim(), n, &[]) * 1000 / fiscal::cap_of(x.sim(), n);
     let mut ratios = Vec::new();
     for year in 1..=2 {
         for _ in 0..YEAR {
@@ -668,5 +863,5 @@ fn poor_nation_reaches_deficit_years_and_full_debt() {
     }
     x.week();
     assert_eq!(x.cred().deficit_years[n], 2);
-    assert!(ratios.iter().all(|&r| r > 0), "{ratios:?}");
+    assert!(ratios[1] > start, "{ratios:?} from {start}");
 }

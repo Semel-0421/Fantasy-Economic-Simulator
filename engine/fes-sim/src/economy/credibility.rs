@@ -1,7 +1,7 @@
 //! Coin credibility, fiscal credit and national credibility per nation, and the standard coin per
-//! continent (Plan 4c; section `economy.credibility`, version 2). The formulas are in
+//! continent (Plan 4c; section `economy.credibility`, version 3). The formulas are in
 //! `credibility_math`; this file holds the state and the yearly step of V3 and V4.
-use super::coinage::{nations_of, NO_ISSUER};
+use super::coinage::{nations_of, Coinage, COIN_LIMIT, NO_ISSUER};
 use super::credibility_math::{fiscal_score, step_base, step_coin_base};
 use super::{read_i32s, read_i64s, write_i32s, write_i64s, CurrencyState};
 use crate::agents::PurseState;
@@ -49,6 +49,9 @@ pub struct Credibility {
     pub bill_bonds: Vec<i64>,
     pub bill_wallet: Vec<i64>,
     pub bill_dropped: Vec<i64>,
+    /// Coins the state asked for its bonds this year, within its room, and did not get because the
+    /// buyers had too little; 0 again once the new year's debasement is decided.
+    pub unsold_bonds: Vec<i64>,
     /// Pieces the nation and its crown sold, and the coins the crown received for its own.
     pub pieces_sold: Vec<i64>,
     pub crown_sales: Vec<i64>,
@@ -122,6 +125,7 @@ impl Credibility {
             bill_bonds: n64(),
             bill_wallet: n64(),
             bill_dropped: n64(),
+            unsold_bonds: n64(),
             pieces_sold: n64(),
             crown_sales: n64(),
             national: n64(),
@@ -175,7 +179,7 @@ impl Credibility {
         }
     }
 
-    fn i64_columns(&self) -> [&Vec<i64>; 37] {
+    fn i64_columns(&self) -> [&Vec<i64>; 38] {
         [
             &self.base,
             &self.bonus,
@@ -190,6 +194,7 @@ impl Credibility {
             &self.bill_bonds,
             &self.bill_wallet,
             &self.bill_dropped,
+            &self.unsold_bonds,
             &self.pieces_sold,
             &self.crown_sales,
             &self.national,
@@ -217,7 +222,7 @@ impl Credibility {
         ]
     }
 
-    fn i64_columns_mut(&mut self) -> [&mut Vec<i64>; 37] {
+    fn i64_columns_mut(&mut self) -> [&mut Vec<i64>; 38] {
         [
             &mut self.base,
             &mut self.bonus,
@@ -232,6 +237,7 @@ impl Credibility {
             &mut self.bill_bonds,
             &mut self.bill_wallet,
             &mut self.bill_dropped,
+            &mut self.unsold_bonds,
             &mut self.pieces_sold,
             &mut self.crown_sales,
             &mut self.national,
@@ -333,6 +339,7 @@ impl Credibility {
             && self.trust.iter().all(|t| (1..=1000).contains(t))
             && self.quality.iter().all(|&q| q > 0)
             && permille(&self.year_end_debt_ratio)
+            && self.remint_gain.iter().all(|&v| v <= COIN_LIMIT)
             && [
                 &self.entrusted_sum,
                 &self.term_written_off,
@@ -356,6 +363,8 @@ impl Credibility {
                 &self.bill_bonds,
                 &self.bill_wallet,
                 &self.bill_dropped,
+                &self.unsold_bonds,
+                &self.year_end_target,
                 &self.pieces_sold,
                 &self.crown_sales,
                 &self.start_supply,
@@ -391,8 +400,9 @@ impl Credibility {
     }
 }
 
-/// On load: D4, coin supply is the start supply, the standard coins minted and the extra pieces, and
-/// no nation strikes finer than the standard.
+/// On load: D4, coin supply is the start supply, the standard coins minted and the extra pieces, at
+/// most `COIN_LIMIT` and all of it in the ledger; no nation strikes, and no row is, finer than the
+/// standard.
 pub(crate) fn validate_supply(ctx: &crate::SimContext) -> Result<(), crate::SimError> {
     let Some(cred) = ctx.world.try_get::<Credibility>() else {
         return Ok(());
@@ -408,11 +418,17 @@ pub(crate) fn validate_supply(ctx: &crate::SimContext) -> Result<(), crate::SimE
         .database
         .config
         .currency_standard_fineness_permille;
-    if (0..supply.len()).any(|c| made(c) != i128::from(supply[c]))
-        || cred.fineness.iter().any(|&f| f > standard)
-    {
+    let coinage = ctx.world.get::<Coinage>();
+    let booked = |c: usize| -> i128 { coinage.rows(c as i32).map(|row| i128::from(row.2)).sum() };
+    let accounted = |c: usize| {
+        let coins = i128::from(supply[c]);
+        supply[c] <= COIN_LIMIT && made(c) == coins && booked(c) == coins
+    };
+    let mut finenesses = cred.fineness.iter().chain(&coinage.ledger_fineness);
+    if !(0..supply.len()).all(accounted) || finenesses.any(|&f| f > standard) {
         return Err(crate::SimError::Invalid(
-            "The coin supply is not what the mints struck, or a coin is over the standard.".into(),
+            "The coin supply is not what the mints struck and booked, or a coin is over the standard."
+                .into(),
         ));
     }
     Ok(())
@@ -476,7 +492,7 @@ impl Component for Credibility {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -493,7 +509,7 @@ impl Component for Credibility {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 2 {
+        if version != 3 {
             return Err(IoError::InvalidLength);
         }
         for column in self.i64_columns_mut() {

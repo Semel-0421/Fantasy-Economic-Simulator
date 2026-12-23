@@ -14,6 +14,9 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.currency_k_permille = r.long("currency.k_permille", c.currency_k_permille)?;
     c.coins_per_solith = r.long("coinage.coins_per_solith", c.coins_per_solith)?;
     c.coins_per_argen = r.long("coinage.coins_per_argen", c.coins_per_argen)?;
+    if c.coins_per_solith < 1 || c.coins_per_argen < 1 {
+        return Err(bad("config.csv: coinage.coins_per_* must be >= 1."));
+    }
     c.mint_bullion_years_permille =
         r.long("mint.bullion_years_permille", c.mint_bullion_years_permille)?;
     c.currency_standard_fineness_permille = r.int(

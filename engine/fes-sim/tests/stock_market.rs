@@ -174,7 +174,6 @@ use fes_sim::agents::trade_place::{cost_across, unified_exchange};
 use fes_sim::agents::{BankState, GroupTable, PlayerState};
 use fes_sim::commands::securities::{BuyShare, SellShare};
 use fes_sim::commands::{Command, RejectCode};
-use fes_sim::economy::coinage::{Coinage, CoinageRules};
 
 use fes_sim::world::{NodeBanks, NodeTable};
 
@@ -183,15 +182,11 @@ fn node_tables(sim: &Simulation) -> (NodeTable, NodeBanks) {
     (s.get::<NodeTable>().clone(), s.get::<NodeBanks>().clone())
 }
 
-/// New coins in the player's purse on `continent`, booked as issued by `nation`.
-fn give_player(sim: &mut Simulation, continent: usize, nation: i32, coins: i64) {
-    let fineness = CoinageRules::of(&sim.context().services.database.config).fineness;
+/// New coins in the player's purse on `continent`.
+fn give_player(sim: &mut Simulation, continent: usize, coins: i64) {
     let world = &mut sim.context_mut().world;
     world.get_mut::<PlayerState>().coins[continent] += coins;
     common::credibility::add_supply(world, continent, coins);
-    world
-        .get_mut::<Coinage>()
-        .book(continent as i32, nation, fineness, coins);
 }
 
 fn stand_at(sim: &mut Simulation, node: i32) {
@@ -266,7 +261,7 @@ fn shares_trade_at_any_branch_of_their_continent() {
     let mut sim = fullscale_arrival();
     let p = places(&sim);
     let (f, g) = (listed_in(&sim, p.a), listed_in(&sim, p.far_nation));
-    give_player(&mut sim, p.continent, p.b, 1_000_000_000);
+    give_player(&mut sim, p.continent, 1_000_000_000);
     stand_at(&mut sim, p.branch);
     let cmd = buy(f, 3);
     assert_eq!(code_of(&cmd, &sim), None);
@@ -295,7 +290,7 @@ fn far_share_is_bought_and_sold_at_a_unified_exchange() {
         p.continent,
         sim.world().get::<AssetMarkets>().nation_continent[p.far_nation as usize] as usize,
     );
-    give_player(&mut sim, home, p.b, 1_000_000_000);
+    give_player(&mut sim, home, 1_000_000_000);
     stand_at(&mut sim, unified_exchange(&nodes, &banks, p.b));
     let price = share_price(sim.world(), refs(&sim), g as usize);
     let config = sim.context().services.database.config.clone();
@@ -347,7 +342,7 @@ fn far_purchase_is_refused_when_the_far_reserve_is_short() {
     let (nodes, banks) = node_tables(&sim);
     let g = listed_in(&sim, p.far_nation);
     let far = sim.world().get::<AssetMarkets>().nation_continent[p.far_nation as usize] as usize;
-    give_player(&mut sim, p.continent, p.b, 1_000_000_000);
+    give_player(&mut sim, p.continent, 1_000_000_000);
     stand_at(&mut sim, unified_exchange(&nodes, &banks, p.b));
     let price = share_price(sim.world(), refs(&sim), g as usize);
     sim.context_mut()
@@ -375,7 +370,7 @@ fn nation_without_a_capital_branch_has_no_unified_exchange() {
     let capital = unified_exchange(&nodes, &banks, p.b);
     assert!(capital >= 0);
     let g = listed_in(&sim, p.far_nation);
-    give_player(&mut sim, p.continent, p.b, 1_000_000_000);
+    give_player(&mut sim, p.continent, 1_000_000_000);
     stand_at(&mut sim, capital);
     let nation_node = banks.nation_node(&nodes, p.b) as usize;
     sim.context_mut().services.get_mut::<NodeTable>().core[nation_node] = p.village;
@@ -423,7 +418,7 @@ fn short_world(vault: i64) -> (Simulation, i32, i32, usize, i32) {
         .expect("a branch");
     stand_at(&mut sim, branch);
     let bank = sim.world().get::<PrivateBanks>().of_nation(nation)[0];
-    give_player(&mut sim, continent as usize, nation, vault + 1_000_000);
+    give_player(&mut sim, continent as usize, vault + 1_000_000);
     let world = &mut sim.context_mut().world;
     deposit(world, Account::Player(continent), bank, vault);
     world.get_mut::<ShortLicences>().licensed[continent as usize] = 1;
@@ -948,7 +943,7 @@ fn goods_purchase_leaves_the_short_margin() {
     let share = sim.context().services.database.config.short_open_share;
     let margin = short_required(sim.world(), refs(&sim), bank, share);
     assert!(margin > 0);
-    give_player(&mut sim, continent as usize, 0, margin + 30);
+    give_player(&mut sim, continent as usize, margin + 30);
     let world = &mut sim.context_mut().world;
     deposit(world, Account::Player(continent), bank, margin + 30);
     let vault = Account::BankVault(bank);
@@ -971,7 +966,7 @@ fn far_sale_into_a_fund_buys_units() {
     let (nodes, banks) = node_tables(&sim);
     let g = listed_in(&sim, p.far_nation);
     let far = sim.world().get::<AssetMarkets>().nation_continent[p.far_nation as usize];
-    give_player(&mut sim, p.continent, p.b, 1_000_000_000);
+    give_player(&mut sim, p.continent, 1_000_000_000);
     stand_at(&mut sim, unified_exchange(&nodes, &banks, p.b));
     buy(g, 20).apply(sim.context_mut());
     let bank = sim.world().get::<PrivateBanks>().of_nation(p.far_nation)[0];

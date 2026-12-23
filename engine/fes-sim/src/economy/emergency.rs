@@ -8,7 +8,7 @@ use super::fiscal::{give_from_purse, Fiscal};
 use super::metal_purchases::{offer_bullion_lots, withdraw_bullion_lots};
 use super::treasure::{offer, on_offer, take_back, Holder};
 use crate::agents::credit::CreditStats;
-use crate::agents::credit_system::{issue_state_bonds, state_sale_room};
+use crate::agents::credit_system::sell_for_state;
 use crate::agents::money_ledger::{
     raw_state_excess, takes_town_wages, transfer_to_nation_town_wages,
 };
@@ -187,17 +187,23 @@ pub fn pay_bill(ctx: &mut SimContext, nation: usize, bill: i64) {
     let raised = sell_bonds(ctx, n, rest - excess);
     let (from_excess, from_bonds, from_wallet, _) = split_bill(rest, excess, raised, own);
     let nodes = ctx.services.get::<NodeTable>();
+    // One payout, so the towns' shares do not depend on where the coins came from.
+    let whole = from_excess + granted + from_bonds + from_wallet;
     let world = &mut ctx.world;
-    let mut pay = |part| {
-        transfer_to_nation_town_wages(world, nodes, config, n, wallet, part, TransferKind::Wage)
+    let paid =
+        transfer_to_nation_town_wages(world, nodes, config, n, wallet, whole, TransferKind::Wage);
+    let mut left = paid;
+    let mut part = |planned: i64| {
+        let part = planned.min(left);
+        left -= part;
+        part
     };
-    let paid = [from_excess, granted, from_bonds, from_wallet].map(&mut pay);
     let cred = ctx.world.get_mut::<Credibility>();
-    cred.bill_excess[nation] += paid[0];
-    cred.bill_granted[nation] += paid[1];
-    cred.bill_bonds[nation] += paid[2];
-    cred.bill_wallet[nation] += paid[3];
-    cred.bill_dropped[nation] += bill - paid.iter().sum::<i64>();
+    cred.bill_excess[nation] += part(from_excess);
+    cred.bill_granted[nation] += part(granted);
+    cred.bill_bonds[nation] += part(from_bonds);
+    cred.bill_wallet[nation] += part(from_wallet);
+    cred.bill_dropped[nation] += bill - paid;
 }
 
 /// Sells up to `wanted` of the nation's bonds into its wallet, within its room. Returns the coins.
@@ -209,13 +215,7 @@ fn sell_bonds(ctx: &mut SimContext, nation: i32, wanted: i64) -> i64 {
     let db = Arc::clone(&ctx.services.database);
     let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
     let world = &mut ctx.world;
-    let room = state_sale_room(world, &mut offers, &db.config, turn, nation);
-    let raised = if room > 0 {
-        let sale = (nation, wanted.min(room));
-        issue_state_bonds(world, &mut offers, &db.config, turn, sale)
-    } else {
-        0
-    };
+    let raised = sell_for_state(world, &mut offers, &db.config, turn, (nation, wanted));
     *ctx.services.get_mut::<BondOffers>() = offers;
     ctx.services.get_mut::<CreditStats>().state_raised += raised;
     raised
@@ -227,9 +227,12 @@ pub fn pay_emergency_bills(ctx: &mut SimContext) {
     let Some(cred) = ctx.world.try_get::<Credibility>() else {
         return;
     };
-    let flags = cred.in_emergency_this_week.clone();
+    // The flag outlives the last bill until the next week opens.
+    let billed: Vec<usize> = (0..cred.nation_count())
+        .filter(|&n| cred.in_emergency_this_week[n] != 0 && cred.emergency_weeks_left[n] > 0)
+        .collect();
     let year = ctx.clock().year();
-    for n in (0..flags.len()).filter(|&n| flags[n] != 0) {
+    for n in billed {
         withdraw_offer(ctx, n);
         let bill = bill_of(ctx, n);
         pay_bill(ctx, n, bill);

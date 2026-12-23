@@ -149,7 +149,8 @@ pub(super) fn need(world: &WorldState, services: &Services, nation: usize) -> Ne
         i128::from((wallet - excess).max(0)) * i128::from(config.mint_wallet_floor_permille) / 1000;
     let floor = floor.min(i128::from(i64::MAX)) as i64;
     Need {
-        gap_value: (target - coinage.bullion_value(nation, rules.par)).max(0),
+        // X3a: metal on offer is still the nation's.
+        gap_value: (target - coinage.metal_value(nation, rules.par)).max(0),
         floor,
         spendable: (wallet - floor).max(0),
         excess: excess.max(0),

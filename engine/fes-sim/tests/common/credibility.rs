@@ -195,11 +195,17 @@ pub fn interest_to_player(sim: &Simulation, nation: i32) -> i64 {
 }
 
 /// Coins a test puts into (or takes out of) `continent` past the mints, counted in its start supply
-/// so that D4 holds. The caller gives them a holder.
+/// and in its first ledger row, so that D4 holds. The caller gives them a holder.
 pub fn add_supply(world: &mut fes_sim::WorldState, continent: usize, coins: i64) {
     use fes_sim::economy::{credibility::Credibility, CurrencyState};
     world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
     if let Some(cred) = world.try_get_mut::<Credibility>() {
         cred.start_supply[continent] += coins;
+    }
+    if let Some(coinage) = world.try_get_mut::<fes_sim::economy::coinage::Coinage>() {
+        let first = coinage.rows(continent as i32).next();
+        let (issuer, fineness, held) = first.expect("a row");
+        assert!(held + coins >= 0, "the first row holds the coins");
+        coinage.book(continent as i32, issuer, fineness, coins);
     }
 }

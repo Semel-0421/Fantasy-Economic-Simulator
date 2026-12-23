@@ -451,6 +451,12 @@ fn offered_as(
     willing(pool, buyer_sentiment(world, config, nation, Some(issuer)))
 }
 
+/// How many of the nation's buyers offer coins for a new issue of its state.
+pub(crate) fn state_buyers(world: &WorldState, offers: &BondOffers, nation: i32) -> i64 {
+    let buyers = bond_buyers(world, offers, nation, !nation, false);
+    buyers.iter().filter(|b| b.offer(offers) > 0).count() as i64
+}
+
 /// Who buys bonds in `nation`: its funds, for the households (Plan 4a P3), and its groups apart
 /// from `issuer`; its banks only new issues (rule I2).
 fn bond_buyers(

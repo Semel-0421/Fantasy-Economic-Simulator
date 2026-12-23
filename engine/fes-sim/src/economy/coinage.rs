@@ -18,6 +18,10 @@ pub const ARGEN: usize = 1;
 /// i64 for any par below 2^22.
 pub const METAL_LIMIT: i64 = 1 << 40;
 
+/// The most coins a continent may have: the path stops there, no remint passes it, and a save over
+/// it is refused. It leaves eight times room for a permille product in i64.
+pub const COIN_LIMIT: i64 = 1 << 50;
+
 /// The data values of the coinage rules (spec M1, M2, K1, L4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoinageRules {
@@ -226,7 +230,8 @@ impl Coinage {
         let n = self.ledger_coins.len();
         let i = (0..n).find(|&i| row(i) >= key).unwrap_or(n);
         if i < n && row(i) == key {
-            self.ledger_coins[i] += coins;
+            let held = self.ledger_coins[i].checked_add(coins);
+            self.ledger_coins[i] = held.expect("a row fits i64 (COIN_LIMIT)");
             return;
         }
         self.ledger_continent.insert(i, continent);
@@ -311,8 +316,8 @@ impl Coinage {
             return Vec::new();
         }
         let target = self.path_target[continent];
-        self.path_target[continent] =
-            target + (target as i128 * rules.k_permille as i128 / 1000) as i64;
+        let stepped = i128::from(target) * (1000 + i128::from(rules.k_permille)) / 1000;
+        self.path_target[continent] = stepped.clamp(0, i128::from(COIN_LIMIT)) as i64;
         let room = (self.path_target[continent] - supply).max(0);
         let values: Vec<i64> = nations
             .iter()
@@ -364,7 +369,8 @@ impl Coinage {
         self.minted_last_year.fill(0);
     }
 
-    /// No negative figure but the gain, no metal figure above `METAL_LIMIT` fine units, and
+    /// No negative figure but the gain, no metal figure above `METAL_LIMIT` fine units, no path
+    /// above `COIN_LIMIT`, and
     /// start + bought + melted − sold − struck == bullion + offered + carry (Y4).
     fn valid_amounts(&self) -> bool {
         let metal_ok = [SOLITH, ARGEN].iter().all(|&m| {
@@ -398,7 +404,9 @@ impl Coinage {
             &self.path_target,
             &self.ledger_coins,
         ];
-        metal_ok && coins.iter().all(|col| col.iter().all(|&v| v >= 0))
+        metal_ok
+            && coins.iter().all(|col| col.iter().all(|&v| v >= 0))
+            && self.path_target.iter().all(|&v| v <= COIN_LIMIT)
     }
 
     fn valid_ledger(&self) -> bool {
@@ -414,9 +422,9 @@ impl Coinage {
             })
             .collect();
         keys.windows(2).all(|w| w[0] < w[1])
-            && keys
-                .iter()
-                .all(|&(c, i, _)| (0..continents).contains(&c) && (NO_ISSUER..nations).contains(&i))
+            && keys.iter().all(|&(c, i, fineness)| {
+                (0..continents).contains(&c) && (NO_ISSUER..nations).contains(&i) && fineness > 0
+            })
     }
 }
 
@@ -435,6 +443,10 @@ pub fn set_up_coinage(world: &mut WorldState, config: &SimulationConfig, _seed: 
         .map(|n| purses.continent_of(n))
         .collect();
     let supply = world.get::<CurrencyState>().coin_supply.clone();
+    assert!(
+        supply.iter().all(|&coins| coins <= COIN_LIMIT),
+        "a start supply over COIN_LIMIT"
+    );
     let rules = CoinageRules::of(config);
     world
         .get_mut::<Coinage>()

@@ -523,6 +523,11 @@ fn credibility_config_out_of_range_is_refused() {
         "emergency.years,0",
         "emergency.cost_permille,-1",
         "emergency.bullion_sale_permille,1001",
+        "coinage.coins_per_solith,0",
+        "coinage.coins_per_argen,0",
+        "coinage.coins_per_argen,-80",
+        "bank.initial_reserve_permille,-1",
+        "bank.state_reserve_target_permille,-1",
     ] {
         assert!(
             SimulationBuilder::from_data(&sample_config(&[line]), 42).is_err(),
@@ -538,7 +543,7 @@ fn credibility_config_out_of_range_is_refused() {
 
 #[test]
 fn a_save_with_bad_credibility_is_refused() {
-    let spoil: [fn(&mut Credibility); 23] = [
+    let spoil: [fn(&mut Credibility); 26] = [
         |c| c.remint_gain[0] = -1,
         |c| c.recoin_metal[0] = -1,
         |c| c.start_supply[0] = -1,
@@ -551,6 +556,9 @@ fn a_save_with_bad_credibility_is_refused() {
         |c| c.quality[0] = 0,
         |c| c.standard_fineness[0] = 0,
         |c| c.year_end_debt_ratio[0] = -1,
+        |c| c.year_end_target[0] = -1,
+        |c| c.unsold_bonds[0] = -1,
+        |c| c.remint_gain[0] = fes_sim::economy::coinage::COIN_LIMIT + 1,
         |c| c.entrusted_sum[0] = -1,
         |c| c.term_written_off[0] = -1,
         |c| c.term_principal_sum[0] = -1,

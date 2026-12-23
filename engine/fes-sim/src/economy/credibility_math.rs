@@ -159,27 +159,29 @@ pub fn trust(rows: &[(i64, i64)]) -> i64 {
     weighted(rows, 1000).min(1000)
 }
 
-/// D1: enough deficit years in a row, and debt at nine tenths of its limit or, with no debt
-/// allowed, a deep deficit last year.
+/// D1: enough deficit years in a row, and debt at nine tenths of its limit or, where the state
+/// cannot borrow whatever its debt, a deep deficit last year.
 pub fn should_debase(
     deficit_years: i32,
     debt_ratio: i64,
-    limit_is_zero: bool,
+    cannot_borrow: bool,
     last_year_deep: bool,
     need_years: i32,
 ) -> bool {
-    deficit_years >= need_years && (debt_ratio >= 900 || (limit_is_zero && last_year_deep))
+    deficit_years >= need_years && (debt_ratio >= 900 || (cannot_borrow && last_year_deep))
 }
 
-/// D1a: in an emergency one deficit year is enough, but only without the metal for a week's bill.
+/// D1a: in an emergency one deficit year is enough, but only without the metal for a week's bill;
+/// `cannot_borrow` stands in for the debt.
 pub fn should_debase_in_emergency(
     deficit_years: i32,
     debt_ratio: i64,
+    cannot_borrow: bool,
     bullion_value: i64,
     weekly_bill: i64,
     need_debt: i64,
 ) -> bool {
-    deficit_years >= 1 && debt_ratio >= need_debt && bullion_value < weekly_bill
+    deficit_years >= 1 && (debt_ratio >= need_debt || cannot_borrow) && bullion_value < weekly_bill
 }
 
 /// D3: the pieces that calling `coins` in at the old fineness and striking them at the new adds.

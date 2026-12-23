@@ -204,6 +204,15 @@ impl Crisis {
         assert!(fiscal::desk_room(self.sim(), self.n) > 10 * BILL);
     }
 
+    /// No buyer of the nation's bonds has a coin left.
+    pub fn drain_buyers(&mut self) {
+        fiscal::drain_buyers(&mut self.c.sim, self.n);
+    }
+
+    pub fn unsold(&self) -> i64 {
+        fiscal::unsold_of(self.sim(), self.n)
+    }
+
     pub fn bonds(&self) -> i64 {
         let rows = fiscal::state_rows(self.sim(), self.n);
         rows.iter().map(|row| row.0).sum()

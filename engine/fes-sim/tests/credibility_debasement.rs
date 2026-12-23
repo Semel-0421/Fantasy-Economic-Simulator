@@ -6,7 +6,7 @@ use common::coinage::{assert_ledger_matches_supply, assert_metal_identity, natio
 use common::credibility::assert_supply_accounts;
 use common::pressed::{build_pressed, press_nation, press_year_end, sell_all_metal};
 use common::{assert_conserved, assert_saved_and_loaded, build_sample, fiscal};
-use fes_sim::economy::coinage::{Coinage, CoinageRules, MetalSource, ARGEN, SOLITH};
+use fes_sim::economy::coinage::{Coinage, CoinageRules, MetalSource, ARGEN, COIN_LIMIT, SOLITH};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::credibility_math::{
     coins_for_metal, extra_pieces, metal_budget, should_debase, should_debase_in_emergency,
@@ -77,11 +77,13 @@ fn debase_rule_examples() {
 
 #[test]
 fn emergency_rule_examples() {
-    assert!(should_debase_in_emergency(1, 500, 0, 300, 500));
-    assert!(!should_debase_in_emergency(0, 1000, 0, 300, 500));
-    assert!(!should_debase_in_emergency(1, 499, 0, 300, 500));
-    assert!(!should_debase_in_emergency(1, 900, 300, 300, 500));
-    assert!(should_debase_in_emergency(1, 900, 299, 300, 500));
+    assert!(should_debase_in_emergency(1, 500, false, 0, 300, 500));
+    assert!(!should_debase_in_emergency(0, 1000, true, 0, 300, 500));
+    assert!(!should_debase_in_emergency(1, 499, false, 0, 300, 500));
+    assert!(!should_debase_in_emergency(1, 900, true, 300, 300, 500));
+    assert!(should_debase_in_emergency(1, 900, false, 299, 300, 500));
+    // Without a limit to reach, a deep deficit stands in for the ratio (D1, SC6).
+    assert!(should_debase_in_emergency(1, 0, true, 299, 300, 500));
 }
 
 #[test]
@@ -170,16 +172,78 @@ fn outside_an_emergency_two_deficit_years_are_needed() {
     );
 }
 
-/// With no state bonds at all the debt ratio says nothing and the depth of the deficit decides.
+/// With no state bonds, or no tax to pledge to them, the debt ratio says nothing and the depth of
+/// the deficit decides, in an emergency too; with a limit to reach it does not.
 #[test]
 fn without_a_debt_limit_a_deep_deficit_decides() {
-    for (part, steps) in [(499, 1), (500, 0)] {
-        let mut sim = build_sample(&[
-            "credit.state_debt_permille,0",
-            "emergency.chance_permille,0",
-        ]);
+    let (off, on) = (
+        "credit.state_debt_permille,0",
+        "credit.state_debt_permille,300",
+    );
+    for (switch, expected, no_limit) in [
+        (off, 1_000_000, true),
+        (on, 0, true),
+        (on, 1_000_000, false),
+    ] {
+        for (emergency, part) in [(false, 499), (false, 500), (true, 499), (true, 500)] {
+            let mut sim = build_sample(&[switch, "emergency.chance_permille,0"]);
+            set_year_end(&mut sim, 1000 * part, 0);
+            fiscal::give_expected(&mut sim, N, expected);
+            if emergency {
+                begin_emergency_week(&mut sim);
+            }
+            let steps = usize::from(no_limit && part < 500);
+            let what = format!("{switch}, tax {expected}, emergency {emergency}, wallet {part}");
+            assert_eq!(decided(&mut sim), steps, "{what}");
+        }
+    }
+}
+
+/// Unsold bonds stand in for the debt ratio (the user's decision of 2026-12-23): outside an
+/// emergency the deficit must still be deep and in its second year; a nation behind is not covered.
+/// Each decision starts the count again.
+#[test]
+fn unsold_bonds_stand_in_for_the_debt_limit() {
+    for (unsold, part, years, behind, steps) in [
+        (1, 499, 2, 0, 1),
+        (0, 499, 2, 0, 0),
+        (1, 500, 2, 0, 0),
+        (1, 499, 1, 0, 0),
+        (1, 499, 2, 1, 0),
+    ] {
+        let mut sim = build_sample(&["emergency.chance_permille,0"]);
         set_year_end(&mut sim, 1000 * part, 0);
-        assert_eq!(decided(&mut sim), steps, "a wallet at {part} of 1000");
+        fiscal::give_expected(&mut sim, N, 1_000_000);
+        let c = cred_mut(&mut sim);
+        c.unsold_bonds[N] = unsold;
+        c.deficit_years[N] = years;
+        c.behind_at_year_end[N] = behind;
+        let what = format!("unsold {unsold}, wallet {part}, years {years}, behind {behind}");
+        assert_eq!(decided(&mut sim), steps, "{what}");
+        assert_eq!(fiscal::unsold_of(&sim, N), 0, "{what}");
+    }
+}
+
+/// Nation 0 is in an emergency after one deficit year and has no metal.
+fn begin_emergency_week(sim: &mut Simulation) {
+    let c = cred_mut(sim);
+    c.deficit_years[N] = 1;
+    c.in_emergency_this_week[N] = 1;
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    for metal in [SOLITH, ARGEN] {
+        coinage.start[metal][N] = 0;
+        coinage.bullion[metal][N] = 0;
+    }
+}
+
+/// R6.
+#[test]
+fn a_nation_in_recoinage_does_not_debase() {
+    for (recoining, steps) in [(0, 1), (1, 0)] {
+        let mut sim = build_sample(&["emergency.chance_permille,0"]);
+        set_year_end(&mut sim, 0, 1000);
+        cred_mut(&mut sim).recoining[N] = recoining;
+        assert_eq!(decided(&mut sim), steps);
     }
 }
 
@@ -402,4 +466,121 @@ fn debasement_drops_the_bonus_and_the_base_at_once() {
 /// The coins of nation 0's row at the standard fineness.
 fn row_total(sim: &Simulation) -> i64 {
     row(sim, N, 1000)
+}
+
+/// 5 of 10 coins are called in and give no extra piece: they only change their fineness.
+#[test]
+fn a_remint_too_small_for_an_extra_piece_moves_the_coins() {
+    let mut sim = build_sample(&[]);
+    let continent = one_row(&mut sim);
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    coinage.book(continent, N as i32, 1000, 10 - 10_000);
+    coinage.book(continent, OTHER as i32, 1000, 10_000 - 10);
+    cred_mut(&mut sim).fineness[N] = 900;
+    cred_mut(&mut sim).debased_this_year[N] = 1;
+    let (coins, wallet) = (supply(&sim), fiscal::wallet_of(&sim, N));
+    run_remint(&mut sim);
+    assert_eq!((row(&sim, N, 1000), row(&sim, N, 900)), (5, 5));
+    assert_eq!((supply(&sim), fiscal::wallet_of(&sim, N)), (coins, wallet));
+    assert_eq!(cred(&sim).remint_gain[N], 0);
+}
+
+/// D2 with its payees, by the coinage system itself: a nation at 900 with metal and room.
+#[test]
+fn a_debased_mint_books_its_coins_once_everywhere() {
+    let rows = [
+        "emergency.chance_permille,0",
+        "coinage.remint_share_permille,0",
+    ];
+    let mut sim = fiscal::world_of_systems(&["economy.coinage"], &rows);
+    cred_mut(&mut sim).fineness[N] = 900;
+    common::metals::set_turn(&mut sim, YEAR);
+    let c = fiscal::continent_of(&sim, N);
+    let figures = |sim: &Simulation| {
+        let coinage = sim.world().get::<Coinage>();
+        [
+            row(sim, N, 900),
+            coinage.mint_gain[N],
+            fiscal::crown_of(sim, N),
+            fiscal::wallet_of(sim, N),
+            supply(sim)[c],
+            cred(sim).standard_minted[c],
+        ]
+    };
+    let (was, struck) = (figures(&sim), sim.world().get::<Coinage>().struck.clone());
+    sim.step().expect("the mint");
+    let now = figures(&sim);
+    let [coins, gain, purse, wallet, supply_up, standard] =
+        [0, 1, 2, 3, 4, 5].map(|i| now[i] - was[i]);
+    let coinage = sim.world().get::<Coinage>();
+    let par = CoinageRules::of(&sim.context().services.database.config).par;
+    let worth: i64 = [SOLITH, ARGEN]
+        .iter()
+        .map(|&m| (coinage.struck[m][N] - struck[m][N]) * par[m])
+        .sum();
+    assert!(worth > 0, "metal and room");
+    assert_eq!(coins, coins_for_metal(worth, 900, 1000));
+    assert_eq!((gain, purse, wallet), (coins - worth, gain, coins - gain));
+    let all: i64 = coinage
+        .minted_last_year
+        .iter()
+        .enumerate()
+        .filter(|&(n, _)| fiscal::continent_of(&sim, n) == c)
+        .map(|(_, coins)| coins)
+        .sum();
+    assert_eq!((supply_up, standard), (all, all));
+    assert_supply_accounts(&sim, "debased mint");
+    assert_ledger_matches_supply(&sim, "debased mint");
+    assert_metal_identity(&sim, "debased mint");
+    assert_conserved(&sim, "debased mint");
+    assert_saved_and_loaded(&sim);
+}
+
+fn loads(sim: &Simulation) -> bool {
+    let s = &sim.context().services;
+    Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save()).is_ok()
+}
+
+#[test]
+fn ledger_rows_the_mints_could_not_strike_are_refused() {
+    let spoil: [fn(&mut Coinage); 6] = [
+        |c| c.ledger_fineness[0] = 0,
+        |c| c.ledger_fineness[0] = -900,
+        |c| c.ledger_fineness[0] = 1001,
+        |c| c.ledger_fineness[0] = 2_000_000_000,
+        |c| c.ledger_coins[0] += 1,
+        |c| c.path_target[0] = COIN_LIMIT + 1,
+    ];
+    for (i, spoil) in spoil.into_iter().enumerate() {
+        let mut sim = build_sample(&[]);
+        assert!(loads(&sim));
+        spoil(sim.context_mut().world.get_mut::<Coinage>());
+        assert!(!loads(&sim), "spoil {i}");
+    }
+}
+
+/// At the ceiling a save loads, the path stands still and no remint passes it; over it the save is
+/// refused.
+#[test]
+fn the_supply_stops_at_its_ceiling() {
+    let mut sim = build_sample(&[]);
+    let c = fiscal::continent_of(&sim, N);
+    let missing = COIN_LIMIT - supply(&sim)[c];
+    common::credibility::add_supply(&mut sim.context_mut().world, c, missing);
+    let rules = CoinageRules::of(&sim.context().services.database.config);
+    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    coinage.path_target[c] = COIN_LIMIT;
+    assert!(coinage
+        .plan_mint(c, COIN_LIMIT, &[(N, 1000)], &rules)
+        .is_empty());
+    assert_eq!(coinage.path_target[c], COIN_LIMIT);
+    assert!(loads(&sim));
+    cred_mut(&mut sim).fineness[N] = 400;
+    let rows = row(&sim, N, 1000);
+    run_remint(&mut sim);
+    assert_eq!(supply(&sim)[c], COIN_LIMIT);
+    assert_eq!((row(&sim, N, 1000), row(&sim, N, 400)), (rows, 0));
+    assert!(loads(&sim));
+    common::credibility::add_supply(&mut sim.context_mut().world, c, 1);
+    assert!(!loads(&sim));
 }

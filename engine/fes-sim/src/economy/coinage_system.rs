@@ -5,6 +5,7 @@ use super::credibility::{update_credibility, Credibility};
 use super::currency_system::CurrencyMinted;
 use super::debasement::{decide, remint};
 use super::emergency::draw_emergencies;
+use super::fiscal::Fiscal;
 use super::national_credibility::update_national_credibility;
 use super::sovereign_sales::settle_sovereign_sales;
 use super::standard_coin::refresh_standard;
@@ -48,6 +49,12 @@ pub(crate) fn mint(
     let coins = coinage.strike((nation, fineness), continent, metal, rules);
     // 8b: the coins over the metal's cost are the crown's; a loss is the wallet's.
     let gain = (coinage.mint_gain[nation] - before).max(0);
+    // Without the fiscal state there is no purse, and all of it is the wallet's.
+    let gain = if world.try_get::<Fiscal>().is_some() {
+        gain
+    } else {
+        0
+    };
     world.get_mut::<CurrencyState>().coin_supply[continent] += coins;
     if let Some(cred) = world.try_get_mut::<Credibility>() {
         cred.standard_minted[continent] += coins;
@@ -139,5 +146,32 @@ impl System for CoinageSystem {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::BankState;
+    use crate::economy::coinage::{MetalSource, SOLITH};
+
+    #[test]
+    fn without_a_fiscal_state_the_whole_mint_is_the_wallets() {
+        let mut world = WorldState::new();
+        world.add(crate::clock::SimClock::default()).unwrap();
+        world.add(CurrencyState::new(1)).unwrap();
+        world.add(BankState::new(1, 1)).unwrap();
+        let mut coinage = Coinage::new(1, 1);
+        coinage.add_fine(0, SOLITH, 2_000, 150, MetalSource::Bought);
+        world.add(coinage).unwrap();
+        let rules = CoinageRules {
+            k_permille: 30,
+            par: [100, 80],
+            bullion_years_permille: 1500,
+            fineness: 1000,
+        };
+        assert_eq!(mint(&mut world, 0, 0, (2, 0), &rules), 200);
+        assert_eq!(world.get::<BankState>().reserve, [200]);
+        assert_eq!(world.get::<Coinage>().mint_gain, [50]);
     }
 }

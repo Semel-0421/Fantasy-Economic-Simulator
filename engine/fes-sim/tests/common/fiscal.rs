@@ -4,7 +4,10 @@
 use fes_sim::agents::bond_desk::{allotment, offers_of};
 use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
 use fes_sim::agents::credit_system::{self, state_room, state_service_due};
-use fes_sim::agents::{BankState, BondOffers, BondTable, PurseState};
+use fes_sim::agents::private_banks::fund::FundTable;
+use fes_sim::agents::private_banks::PrivateBanks;
+use fes_sim::agents::{BankState, BondOffers, BondTable, GroupTable, PurseState};
+use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
@@ -356,4 +359,37 @@ pub fn grants(records: &[Record], nation: usize) -> Vec<i64> {
 
 pub fn continent_of(sim: &Simulation, nation: usize) -> usize {
     sim.world().get::<PurseState>().continent_of(nation) as usize
+}
+
+/// Moves the coins of every buyer of the nation's bonds, its groups and funds, to the test's own
+/// account: the desk then has room and no buyer.
+pub fn drain_buyers(sim: &mut Simulation, nation: usize) {
+    let own = own_account(sim, nation);
+    let buyers: Vec<(Account, i64)> = {
+        let world = sim.world();
+        let (groups, funds) = (world.get::<GroupTable>(), world.get::<FundTable>());
+        let float = &world.get::<PurseState>().node_float;
+        let here = |g: usize| float[groups.node[g] as usize] == nation as i32;
+        let of_groups = (0..groups.count()).filter(|&g| here(g));
+        let of_groups = of_groups.map(|g| (Account::Group(g as i32), groups.cash[g]));
+        let banks = funds
+            .bank
+            .iter()
+            .filter(|&&b| world.get::<PrivateBanks>().nation_of(b) == nation as i32);
+        let of_funds = banks.map(|&b| (Account::BankFund(b), funds.coins[b as usize]));
+        of_groups.chain(of_funds).filter(|b| b.1 > 0).collect()
+    };
+    let world = &mut sim.context_mut().world;
+    for (buyer, coins) in buyers {
+        assert_eq!(
+            transfer(world, buyer, own, coins, TransferKind::Transfer),
+            coins
+        );
+    }
+    assert_eq!(desk_room(sim, nation), 0, "no buyer");
+}
+
+/// What the nation asked for its bonds this year and the buyers lacked.
+pub fn unsold_of(sim: &Simulation, nation: usize) -> i64 {
+    sim.world().get::<Credibility>().unsold_bonds[nation]
 }

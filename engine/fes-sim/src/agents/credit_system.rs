@@ -1,6 +1,6 @@
 //! Services company bonds, sells state bonds and funds eligible facilities.
 use super::asset_prices::{facility_upkeep, Refs};
-use super::bond_desk::{allotment, offered, raise, CompanyRooms};
+use super::bond_desk::{allotment, offered, raise, state_buyers, CompanyRooms};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
@@ -192,24 +192,53 @@ pub fn desk_room(
     room.min(most)
 }
 
-/// `desk_room` for a sale the state makes itself: 0 with state bonds off, in a credit crunch and
-/// while the nation is behind (X4).
-pub(crate) fn state_sale_room(
-    world: &WorldState,
+/// Whether the state may sell bonds itself: not with state bonds off, in a credit crunch or while
+/// the nation is behind (X4).
+fn state_may_sell(world: &WorldState, config: &SimulationConfig, n: usize) -> bool {
+    let cred = world.try_get::<Credibility>();
+    let behind = cred.is_some_and(|c| c.behind_now[n] != 0);
+    !behind && state_bonds_on(config) && world.get::<FinanceState>().event_of(n) != CREDIT_CRUNCH
+}
+
+/// A bond holder with no row yet.
+const NEW_HOLDER: i32 = i32::MAX;
+
+/// A sale the state makes itself: up to `asked` within its room, into its wallet. What it could
+/// have sold and the buyers were short of is counted for the year (D1). Returns the coins.
+pub(crate) fn sell_for_state(
+    world: &mut WorldState,
     offers: &mut BondOffers,
     config: &SimulationConfig,
     turn: i32,
-    nation: i32,
+    (nation, asked): (i32, i64),
 ) -> i64 {
-    let n = nation as usize;
-    let behind = world
-        .try_get::<Credibility>()
-        .is_some_and(|c| c.behind_now[n] != 0);
-    if behind || !state_bonds_on(config) || world.get::<FinanceState>().event_of(n) == CREDIT_CRUNCH
-    {
+    if asked <= 0 || !state_may_sell(world, config, nation as usize) {
         return 0;
     }
-    desk_room(world, offers, config, turn, nation)
+    let room = desk_room(world, offers, config, turn, nation);
+    let amount = asked.min(room);
+    let sellable =
+        if amount < asked && room == offered(offers, world, config, turn, nation, !nation) {
+            // The offers end the sale: the pledge alone would let one buyer take this much.
+            asked.min(state_room(world, config, nation, |x| vec![(NEW_HOLDER, x)]))
+        } else {
+            amount
+        };
+    let buyers = state_buyers(world, offers, nation);
+    let raised = if amount > 0 {
+        issue_state_bonds(world, offers, config, turn, (nation, amount))
+    } else {
+        0
+    };
+    let unsold = sellable - raised;
+    // The desk rounds each buyer's share down, under a coin a buyer: that is no lack of buyers.
+    if unsold >= buyers.max(1) {
+        if let Some(cred) = world.try_get_mut::<Credibility>() {
+            let year = &mut cred.unsold_bonds[nation as usize];
+            *year = year.saturating_add(unsold);
+        }
+    }
+    raised
 }
 
 /// Sells `amount` of the nation's bonds, within the room, into its wallet. Returns the coins.
@@ -625,20 +654,13 @@ impl Credit<'_> {
         }
         for n in 0..self.banks.nation_count(self.nodes) {
             let nu = n as usize;
-            let room = state_sale_room(self.world, self.offers, config, self.turn, n);
-            if room <= 0 {
-                continue;
-            }
             let cash = self.world.get::<HouseholdCash>();
             let shortfall: i64 = self.world.get::<PurseState>().nation_nodes[nu]
                 .iter()
                 .map(|&node| town_shortfall(self.nodes, cash, config, node).max(0))
                 .sum();
-            if shortfall <= 0 {
-                continue;
-            }
-            let sale = (n, shortfall.min(room));
-            let raised = issue_state_bonds(self.world, self.offers, config, self.turn, sale);
+            let sale = (n, shortfall);
+            let raised = sell_for_state(self.world, self.offers, config, self.turn, sale);
             if raised <= 0 {
                 continue;
             }

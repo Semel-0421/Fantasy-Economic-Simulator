@@ -623,6 +623,22 @@ fn nation_without_mines_buys_on_its_capitals_market() {
     assert_metal_identity(&crown.sim, "after the bids");
 }
 
+/// X3a: metal on offer is still the nation's, so a draw's own offer opens no gap to buy for.
+#[test]
+fn a_draws_offer_is_not_bought_back_the_same_week() {
+    let mut crown = crown(&["emergency.chance_permille,1000"]);
+    crown.set_gap(0);
+    crown.set_excess(-5_000);
+    let mid = crown.solith(Mid);
+    crown.offer(mid, 70, 15);
+    fes_sim::economy::emergency::draw_emergencies(crown.sim.context_mut(), 1);
+    let c = crown.sim.world().get::<Coinage>();
+    assert!(c.offered[SOLITH][crown.nation] > 0);
+    assert!(!c.suspended[crown.nation], "the week of the draw");
+    crown.bid();
+    assert_eq!(crown.paid(), 0);
+}
+
 #[test]
 fn mint_pays_no_more_than_its_bid() {
     for (grade, price, units) in [(Mid, 96, 0), (Mid, 95, 5), (High, 171, 5), (High, 172, 0)] {

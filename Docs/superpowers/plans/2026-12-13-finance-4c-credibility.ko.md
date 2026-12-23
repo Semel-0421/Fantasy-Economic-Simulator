@@ -503,7 +503,7 @@ pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32);       /
 #[test] fn no_second_emergency_while_one_lasts()              // 마지막 청구서가 첫 주에 걸린 새해에도: 거기서는 추첨이 없고, 그다음 새해에는 추첨할 수 있다
 #[test] fn draws_use_their_own_stream()                       // 같은 시드, emergency.chance 0 대 50: 첫 해 동안 다른 모든 스트림의 추첨은 같다
 #[test] fn sound_nation_survives_an_emergency_without_debasing()   // 지갑이 가득하고 부채 없음, 3년: 순도는 1000으로 유지된다 (작업 3이 만들어진 뒤에 사용한다; 그 전에는 deficit_years == 0만 확인한다)
-#[test] fn poor_nation_reaches_deficit_years_and_full_debt()  // 빈 지갑, 비축 금속과 왕실 보물 없음, 국채를 살 돈을 준 테스트 구매자를 두고 start_emergency: 두 번의 연말마다 스냅샷이 적자를 보이므로 deficit_years == 2이고, 원금이 매주 상환되었는데도 둘째 스냅샷의 부채 비율이 시작 때보다 높다
+#[test] fn poor_nation_reaches_deficit_years_and_a_rising_debt()  // 빈 지갑, 비축 금속과 왕실 보물 없음, 국채를 살 돈을 준 테스트 구매자를 두고 start_emergency: 두 번의 연말마다 스냅샷이 적자를 보이므로 deficit_years == 2이고, 원금이 매주 상환되었는데도 둘째 스냅샷의 부채 비율이 시작 때보다 높다
 ```
 
 - [ ] **2~4단계:** 실패를 확인하고, 구현하고, 관문과 벤치를 돌리고, 보고한다(시드 1, 2, 3으로 30년 동안 비상사태가 얼마나 자주 시작되는지 포함). 커밋한다.

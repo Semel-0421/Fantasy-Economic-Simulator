@@ -12,7 +12,7 @@ A peddler who starts in a country village with one cart and a few coins becomes 
 - The protagonist's face is never shown: only hands, the back, and a hooded side view. **[User]**
 - Recurring images are coins, the cart and clothes. The few coins offered in cut 2 pour back in cut 6; the empty handcart of cut 1 becomes a wagon train in cut 7. **[User]**
 - The protagonist's clothes change too: rough hemp at the start, fine silk in cut 7. **[User]**
-- The start and the end are a pair: in cut 2 a hand in a rough sleeve signs a contract with a quill by candlelight; in cut 8 a hand in a silk sleeve writes a line on the map with a quill and stamps the company seal. **[User]**
+- The start and the end are a pair: in cut 2 a hand in a rough sleeve signs a contract with a quill by candlelight; in cut 8 a hand in a silk sleeve writes a line on the map with a quill. **[User]**
 - Two lines of text appear: "첫 시작은 겨자씨 같은 한 알." in cut 1 and "끝은 창대하리라" in cut 8. They borrow from the Bible: the mustard seed (Matthew 13:31–32) and "thy latter end should greatly increase" (Job 8:7). Working English: "It begins as one grain, small as a mustard seed." and "Its end shall be great." **[User]** (the English wording is a working translation)
 
 ## 2. At a glance
@@ -130,18 +130,18 @@ The order is that of the game's ranks (peddler, trader, merchant house, company)
 
 | | |
 |---|---|
-| Picture | Five continents on a parchment map. Model ships move as if setting sail. A hand in a silk sleeve writes a line with a quill and stamps a seal |
+| Picture | Five continents on a parchment map. Model ships move as if setting sail. A hand in a silk sleeve writes a line with a quill |
 | Camera | Pull back from close on the model ships until the whole map shows |
-| Motion | 0:38–0:40.5 three model ships slide outward from the middle continent and dotted routes are drawn behind them. 0:40.5–0:43 a hand in a silk sleeve writes the line on the lower part of the map with a quill. 0:43–0:44 the same hand stamps a seal at the end of the line (0:43.5). 0:44–0:45 the hand leaves; the frame holds |
+| Motion | 0:38–0:40.5 three model ships slide outward from the middle continent and dotted routes are drawn behind them. 0:40.5–0:43.5 a hand in a silk sleeve writes the line on the lower part of the map with a quill. 0:43.5–0:45 the hand leaves; the frame holds |
 | Line | "끝은 창대하리라", appearing from the left where the quill has passed |
-| Sound | Wooden model ships sliding, the quill scratching. The stamp is the last beat of the music |
-| Title | The game overlays it from 0:44, after the stamp. The top centre of the frame is kept clear |
+| Sound | Wooden model ships sliding, the quill scratching. The quill's last stroke is the last beat of the music |
+| Title | The game overlays it from 0:43.5, once the line is written. The top centre of the frame is kept clear |
 | After the end | The start menu appears over the held last frame |
-| Art needed | parchment map (5 continents and the border), dotted routes, 3 model ships, hand in a silk sleeve holding a quill (4 frames), hand holding a seal (3 frames), seal mark |
-| Existing art | `assets/map/towns/*.png`, `assets/ui/decor/merchant-seal.png`, `assets/ui/icons/quill.png` |
+| Art needed | parchment map (5 continents and the border), dotted routes, 3 model ships, hand in a silk sleeve holding a quill (4 frames) |
+| Existing art | `assets/map/towns/*.png`, `assets/ui/icons/quill.png` |
 
 The game builds a new world for every game, so the map is a symbolic picture, not a real world.
-The seal stays, as the user decided earlier. Ships, the line and the seal share 7 seconds, which may be tight; the animatic decides. **[Proposal]**
+The user dropped the seal stamp on 2026-12-24.
 
 ## 5. Music [Proposal]
 
@@ -167,7 +167,7 @@ One 45-second piece; the cuts change on the beat.
 | 5 | 4 sets | walking 6 frames, eyes, snowflakes |
 | 6 | 5 | falling coins 4 frames, pile in 3 stages |
 | 7 | 3 | horse walk 4 frames, smoke 4 frames, handcart, wagon, workshop, ship, 4 outfits |
-| 8 | 2 | 3 model ships, silk-sleeved quill hand 4 frames, seal hand 3 frames, seal mark |
+| 8 | 2 | 3 model ships, silk-sleeved quill hand 4 frames |
 
 Codex draws the art (user, 2026-12-22). Claude does camera, motion and compositing.
 

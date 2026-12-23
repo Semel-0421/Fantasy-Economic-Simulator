@@ -10,7 +10,7 @@
 
 **Spec:** `Docs/superpowers/specs/2026-12-24-opening-storyboard.md` (Korean copy and the sketch sheet `.svg` beside it). Read it first; "cut N" below is its section 4.
 
-**State:** Draft of 2026-12-24, awaiting the user's review. Revised the same day for the user's changes to cuts 1, 2 and 8 (candle and contract, the two lines of text, model ships and the quill). Not reviewed by Codex yet.
+**State:** Draft of 2026-12-24, awaiting the user's review. Revised the same day for the user's changes to cuts 1, 2 and 8 (candle and contract, the two lines of text, model ships and the quill); the seal stamp was dropped by the user. Not reviewed by Codex yet.
 
 ## Who does what
 
@@ -34,7 +34,7 @@ Remotion is free for teams of up to 3 people, commercial use included (remotion.
 
 ## Global Constraints
 
-- Frame 1600×900, 30 fps, 1350 frames. Cut start frames: 0, 120, 270, 420, 600, 810, 930, 1140. Cut 8: model ships and pull-back 1140–1214, writing 1215–1289, stamp 1290–1319 (the seal lands on 1305), hold 1320–1349; the title is the game's overlay from frame 1320.
+- Frame 1600×900, 30 fps, 1350 frames. Cut start frames: 0, 120, 270, 420, 600, 810, 930, 1140. Cut 8: model ships and pull-back 1140–1214, writing 1215–1304, hold 1305–1349; the title is the game's overlay from frame 1305.
 - No text is baked into the game's video file. The two lines (cut 1 and cut 8) and the title are drawn by the client in the player's language; Remotion draws the lines only for the YouTube masters. No face of the protagonist.
 - About 32 colours per scene; match the palette of `Tools/v44/assets/scenes/*.png` (branch `claude/v44-m2-verify`, Git LFS).
 - Every layer position is a whole pixel on every frame. Images are drawn with `image-rendering: pixelated`.
@@ -126,7 +126,7 @@ The manifest (frame size; `×n` = frames; all PNG with alpha except full-frame s
 | c5 (scroll; tiles horizontally) | for each of `spring`, `summer`, `autumn`, `winter`: `sky_<s>`, `far_<s>`, `trees_<s>`, `ground_<s>` 1600×900; `handcart_loaded` 520×400; `wheel` 120×120 ×4; `hero_walk` 240×360 ×6; `eyes` 96×48 ×2; `snow` 400×400 |
 | c6 | `city_sky`, `city_ground`, `counter` 1600×900; `city_buildings` 1600×1300; `cart_full` 520×440; `scales` 260×260 ×3; `coin_fall` 96×96 ×4; `pile` 520×360 ×3 |
 | c7 (pull-back, 1680×945) | `sky`, `land`, `sea_pier`; `wagon` 620×400 ×4; `workshop` 520×520; `smoke` 160×200 ×4; `ship` 620×640; `hero_back` 300×460 ×4 (one outfit per frame, in the spec's order) |
-| c8 | `map`, `routes` 2080×1170; `model_ship` 200×200; `hand_quill` 1100×900 ×4; `hand_seal` 1100×900 ×3; `seal_mark` 200×200 |
+| c8 | `map`, `routes` 2080×1170; `model_ship` 200×200; `hand_quill` 1100×900 ×4 |
 
 Cut 7 reuses `c5/handcart_loaded` and `c2/sparkle`; the sail that covers the frame at the end of cut 7 is `c7/ship` scaled in fast motion.
 
@@ -158,7 +158,7 @@ Cut 7 reuses `c5/handcart_loaded` and `c2/sparkle`; the sail that covers the fra
 - Consumes: `CUTS`, `snap`, `spriteFrame`, `Layer`, `Sprite`, the manifest keys.
 - Produces, in `src/camera.ts`: one pure function per cut, `cameraN(f: number): Record<string, {x: number; y: number; scale: number}>`, from the cut-local frame to each layer's placement. Components only draw what it returns.
 - Produces: composition `Opening` (1350 frames) that mounts `CutN` in a `Sequence` at `CUTS[N-1].start`. It contains no text.
-- Produces: `src/captions.json` (global frames; `box` = x, y, width, height): `[{"id": "begin", "from": 30, "to": 105, "box": [400, 240, 800, 80], "reveal": "fade"}, {"id": "end", "from": 1225, "to": 1349, "box": [520, 660, 560, 80], "reveal": "wipe", "revealUntil": 1280}]`. The client reads the same file in Task 8.
+- Produces: `src/captions.json` (global frames; `box` = x, y, width, height): `[{"id": "begin", "from": 30, "to": 105, "box": [400, 240, 800, 80], "reveal": "fade"}, {"id": "end", "from": 1225, "to": 1349, "box": [520, 660, 560, 80], "reveal": "wipe", "revealUntil": 1295}]`. The client reads the same file in Task 8.
 - Produces: `src/lines/<lang>.json` = `{"begin": string, "end": string}` (`ko`: "첫 시작은 겨자씨 같은 한 알.", "끝은 창대하리라"), `<Captions lang />`, and composition `OpeningMaster` = `Opening` + `Captions`.
 
 Per-cut numbers (cut-local frames; positions in pixels):
@@ -172,9 +172,9 @@ Per-cut numbers (cut-local frames; positions in pixels):
 | 5 | `ground_*` scrolls 16 px a frame, `trees_*` 8, `far_*` 2, `sky_*` 0. Seasons change at frames 52, 105, 157 by a soft wipe that travels with the tree layer. `hero_walk` and `wheel` every 3. `eyes` at frames 120–150. `snow` falls from frame 157; white overlay 0 → 100% over frames 195–210 |
 | 6 | Frames 0–44: `city_buildings` tilts up 400 px. Frames 45–119: `counter`; `coin_fall` every 3, 12 coins staggered; `pile` stage at frames 60, 80, 100; 4 px shake at each stage; `scales` tips with the pile |
 | 7 | Beats at frames 0, 52, 105, 157: handcart, 3 wagons (each 30 frames apart, rolling in from the left), workshop (rises 40 px with `smoke`), ship (slides in from the right). `hero_back` frame = beat index, with `sparkle` at each change. All layers scale 1.0 → 0.952. Frames 195–209: `ship` scales to cover the frame |
-| 8 | Frames 0–74: `map` scales 1.0 → 0.769 (from its 2080 px width down to 1600); three `model_ship` slide 300 px outward from the middle continent and `routes` is revealed behind them. Frames 75–149: `hand_quill` enters from the lower right by frame 80 and writes on frames 85–140 (every 4), its tip moving from x 520 to x 1080 at y 700; the hand leaves by frame 149. Frames 150–179: `hand_seal` frames 0→2, the seal lands at frame 165 at (1160, 700); `seal_mark` appears at frame 166. Frames 180–209: the hand leaves by frame 190; hold |
+| 8 | Frames 0–74: `map` scales 1.0 → 0.769 (from its 2080 px width down to 1600); three `model_ship` slide 300 px outward from the middle continent and `routes` is revealed behind them. Frames 75–164: `hand_quill` enters from the lower right by frame 80 and writes on frames 85–155 (every 4), its tip moving from x 520 to x 1080 at y 700. Frames 165–209: the hand leaves by frame 175; hold |
 
-- [ ] **Step 1: Write the failing tests.** `captions.test.ts`: every caption's box lies inside 1600×900, `from < to <= 1349`, and `end.revealUntil` is 1280, the frame the quill's tip reaches x 1080. `camera.test.ts`: for every cut N and every frame of it, every `x` and `y` of `cameraN(f)` is a whole number, and `cameraN` of the cut's last frame equals the end values in the table (pinned as literals).
+- [ ] **Step 1: Write the failing tests.** `captions.test.ts`: every caption's box lies inside 1600×900, `from < to <= 1349`, and `end.revealUntil` is 1295, the frame the quill's tip reaches x 1080. `camera.test.ts`: for every cut N and every frame of it, every `x` and `y` of `cameraN(f)` is a whole number, and `cameraN` of the cut's last frame equals the end values in the table (pinned as literals).
 - [ ] **Step 2: Run `npm test`.** Expected: FAIL.
 - [ ] **Step 3: Implement `camera.ts`, then `CutN.tsx`, one cut per commit**, in the order the art arrives. A cut whose art is not in yet draws its sketch panel (Task 2) so `Opening` always renders.
 - [ ] **Step 4: After each cut:** `npm test` passes; render the cut (`remotion render Opening out/cutN.mp4 --frames=<start>-<end>`) and send it to the user with the still for Task 4's gate.
@@ -189,9 +189,9 @@ Per-cut numbers (cut-local frames; positions in pixels):
 **Interfaces:**
 - Produces: `<Sound />`, which places the music at frame 0 and each effect at its frame.
 
-Effects and their frames (global): birds and wind 0; candle catching 130; quill scratch 150; coins sliding 220; coin clink 245, 250, 255; market 270; chains 420; wheels 600; low note 720; crowd 810; coin pour 855; percussion 930, 982, 1035, 1087; hammer 1035; ship's bell 1087; model ships sliding 1140; quill scratch 1225; stamp 1305.
+Effects and their frames (global): birds and wind 0; candle catching 130; quill scratch 150; coins sliding 220; coin clink 245, 250, 255; market 270; chains 420; wheels 600; low note 720; crowd 810; coin pour 855; percussion 930, 982, 1035, 1087; hammer 1035; ship's bell 1087; model ships sliding 1140; quill scratch 1225.
 
-- [ ] **Step 1:** Place the files D1 provides; the music's beats fall on the cut starts and the stamp on frame 1305. A piece that does not fit is cut to fit or sent back; the cut times do not move for the music.
+- [ ] **Step 1:** Place the files D1 provides; the music's beats fall on the cut starts and the last beat on frame 1295, the quill's last stroke. A piece that does not fit is cut to fit or sent back; the cut times do not move for the music.
 - [ ] **Step 2: Level check.** Render, then `ffmpeg -i out/opening.webm -af ebur128 -f null -`. Expected: integrated loudness between −17 and −15 LUFS, true peak under −1 dBTP.
 - [ ] **Step 3: Commit.**
 
@@ -220,7 +220,7 @@ The client changes at M3, so file and function names are read at that time; this
 - Any key or click skips to the held last frame and the start menu.
 - With the motion setting off, it does not play: the last frame is shown as a still.
 - The client draws the two lines from `captions.json` in the player's language: `begin` fades in and out; `end` is wiped in from the left in step with the quill and stays. A line too long for its box is scaled down to fit, never wrapped or cut.
-- From 0:44 (frame 1320) the client overlays the title in the player's language in the top centre.
+- From 0:43.5 (frame 1305) the client overlays the title in the player's language in the top centre.
 - Volume follows D2.
 - [ ] **Check:** the client's Windows smoke script gains four cases: the video's `ended` fires and the start menu shows; a key press before the end shows the start menu at once; with motion off no `<video>` plays; in every release language both lines stay inside their boxes.
 

@@ -200,6 +200,7 @@ pub struct JobState {
     pub(crate) carriage_progress:
         std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageProgress>,
     pub(crate) earned_freight_unpaid: std::collections::BTreeMap<i32, i64>,
+    pub(crate) partnership: crate::agents::intermediation::partnership::PartnershipBook,
     pub(crate) aggregate_carriage:
         std::collections::BTreeMap<i32, crate::agents::intermediation::AggregateCarriage>,
     pub(crate) aggregate_origin_ready: std::collections::BTreeSet<i32>,

@@ -165,6 +165,34 @@ Built: `exits/credit.rs` (`overdue_rows`, `Refusals`, `may_take_credit`, `note_c
 
 Load rules: none new. `credit_lost_week` has one writer, `note_credit_loss`, which sets the current week; the rule of Task 2 (a week from 0 to the current one) holds.
 
+### Task 8: one function moves coins
+
+`partnership/purse.rs` holds `Purpose`, `MemberPurse` (the world and the detailed job), `move_coins`, `book_move`, `credit_freight` and `tagged_debt_ended`; `JobState` carries the partnership book. Failing first: a compile failure (the module did not exist). After: 425 of 425 (lib purse, hiring, custody, payment, carriage, relocation, arrears, tax, payroll and the integration tests with those names); no old assertion was changed.
+
+Departures, each inside what 5.4 says:
+
+- **Two postings only within one currency.** A row that pays a debt of its company in a currency the company does not hold still pays the creditor itself (`pay_from_wage_currency_rows`, `pay_from_estate`), and the payment is *booked* as a movement to the company, as 5.4 says for such helpers. A posting row → company → creditor would put coins of one currency into an account of another.
+- **A linked wage is neutral for the worker.** The company's coins (or other rows') reach the carrying row as `Capital` and leave it for the households as `CapitalReturn`. The plan's table names the first two steps only; without the last the wage would lower the profit of rows on a carriage and of no others.
+- `credit_freight` takes the company and the units carried, and splits itself. Today a contract, detailed or aggregate, has one carrying row (`detailed_carriage[&id].row`; the loader refuses another in `Shipment.carrying_row`).
+- `own_called` books the row's side and the stake's side apart, for Task 9's calls across currencies.
+- Agency claims (`Consignor`) name a row as damages do and are booked alike: `claims_on` already counted them in D.
+- `CargoProtection` has no caller: the premium and guard orders keep their preview and exchange (`fund_protection`) and book nothing, which is what the purpose says.
+
+Non-negativity (Task 2's open rule): every subtraction in `book_move` and `own_called` stops at 0, additions take coins that moved, so no writer here makes a negative amount.
+
+Search of Task 0 again: `InternalFunding` between a company and its member is posted in `move_coins`, and by an exchange or with a carriage link in `hiring.rs` (linked wage), `custody/payment.rs` (`fund_wage_from_row`) and `job_freight/payments.rs`, each followed by `book_move`. The others are Z only (`dispatch.rs`, `market_load.rs`), the opening sweep, the closing sweep (Task 15), protection, own debts and the state fund.
+
+Readers of Step 4, none changed:
+
+| Reader | What it adds up | Why a member's own coins may stay in it |
+|---|---|---|
+| `opportunities.rs` `for_row`, `group_trade`, `group_freight` | The coins of the row that would trade, plus the company's | The row spends its own coins on its own trade; the company's part is an outlay to the row, never a call. `cash -= working spent − row's own` takes only company coins |
+| `opportunities.rs` `group_working_cash` | Company coins less its debts | No row's coins |
+| `relocation/forecast.rs` | The same functions with projected rows | As above |
+| `relocation.rs:225-233` | Coins that move along, for the length of the move and the reserve | Each owner's coins are carried under its own account; ownership does not change |
+| `contract_system/signing.rs:83` | Ranks a company by company coins, a row on its own by its own | Never adds the two |
+| `succession.rs:198`, `:246` | The founder's coins for its own buy-out | They are the founder's |
+
 ## Balancing list
 
 None yet.

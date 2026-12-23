@@ -4,6 +4,7 @@ pub mod lifecycle;
 mod scans;
 pub(in crate::agents::intermediation) mod valuation;
 use super::arrears::owed_on_own_account;
+use super::partnership::purse::{book_move, move_coins, Purpose, WorldPurse};
 use super::{carriage, custody, Debt, DebtKind, Dismissal, DismissalCause, SettlementStatus};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
@@ -104,13 +105,8 @@ fn fund_group_cash_from(
         if node_currency(nodes, agents.home[row as usize]) != currency {
             continue;
         }
-        available += transfer(
-            world,
-            Account::Merchant(row),
-            Account::Group(group),
-            due - available,
-            TransferKind::InternalFunding,
-        );
+        let purse = &mut WorldPurse { world };
+        available += move_coins(purse, group, row, due - available, Purpose::CapitalReturn);
     }
     let probe = world.probe();
     let outcome = match visited {
@@ -216,7 +212,8 @@ pub(crate) fn pay_from_unit_with(
 }
 
 /// What conversion leaves unpaid comes only from eligible rows already holding the wage currency,
-/// in stable row order; the rest stays owed (line 286).
+/// in stable row order; the rest stays owed (line 286). The company cannot hold that currency, so
+/// the row pays for it.
 fn pay_from_wage_currency_rows(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -232,15 +229,25 @@ fn pay_from_wage_currency_rows(
         if node_currency(nodes, world.get::<AgentTable>().home[row as usize]) != debt.currency {
             continue;
         }
-        paid += transfer(
+        let coins = transfer(
             world,
             Account::Merchant(row),
             debt.creditor,
             due - paid,
             TransferKind::WeeklyWage,
         );
+        book_for(world, debt.debtor, row, coins, Purpose::CapitalReturn);
+        paid += coins;
     }
     paid
+}
+
+/// Books coins posted outside `move_coins`.
+fn book_for(world: &mut WorldState, company: Account, row: i32, coins: i64, purpose: Purpose) {
+    if let Account::Group(company) = company {
+        let book = &mut world.get_mut::<ContractTable>().partnership;
+        book_move(book, company, row, coins, purpose);
+    }
 }
 
 fn pay(
@@ -348,9 +355,11 @@ fn pay_linked_wage(
         TransferKind::InternalFunding,
         Some(rows),
     );
+    book_for(world, debt.debtor, row, funded, Purpose::Capital);
     let from = node_currency(nodes, world.get::<GroupTable>().node[group as usize]);
     let extra = if from != debt.currency {
-        gather_carriage_wage_shortfall(world, nodes, &grant, rows.of(world, group), funded)
+        let rows = rows.of(world, group);
+        gather_carriage_wage_shortfall(world, nodes, (&grant, row), rows, funded)
     } else {
         0
     };
@@ -361,6 +370,8 @@ fn pay_linked_wage(
         funded + extra,
         TransferKind::WeeklyWage,
     );
+    // The worker hands on the company's wage: no cost of its own account.
+    book_for(world, debt.debtor, row, posted, Purpose::CapitalReturn);
     let end = world.journal.records().len();
     world.journal.link_carriage(first..end, links);
     posted
@@ -369,7 +380,7 @@ fn pay_linked_wage(
 fn gather_carriage_wage_shortfall(
     world: &mut WorldState,
     nodes: &NodeTable,
-    grant: &Debt,
+    (grant, carrying): (&Debt, i32),
     rows: &[i32],
     funded: i64,
 ) -> i64 {
@@ -391,13 +402,11 @@ fn gather_carriage_wage_shortfall(
         let contribution = if payer == worker {
             remainder.min(initial_worker_cash)
         } else {
-            transfer(
-                world,
-                payer,
-                worker,
-                remainder,
-                TransferKind::InternalFunding,
-            )
+            let kind = TransferKind::InternalFunding;
+            let coins = transfer(world, payer, worker, remainder, kind);
+            book_for(world, grant.debtor, row, coins, Purpose::CapitalReturn);
+            book_for(world, grant.debtor, carrying, coins, Purpose::Capital);
+            coins
         };
         remainder -= contribution;
     }

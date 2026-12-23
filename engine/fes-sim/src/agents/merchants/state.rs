@@ -119,6 +119,7 @@ impl JobState {
         s.carriage_assignments = take(&mut contracts.detailed_carriage);
         s.carriage_progress = take(&mut contracts.carriage_progress);
         s.earned_freight_unpaid = take(&mut contracts.earned_freight_unpaid);
+        s.partnership = take(&mut contracts.partnership);
         s.aggregate_carriage = take(&mut contracts.aggregate_carriage);
         s.shipments = take(&mut contracts.intermediation.shipments);
         s.agency_terms = take(&mut contracts.intermediation.agencies);
@@ -176,6 +177,7 @@ impl JobState {
         contracts.detailed_carriage = s.carriage_assignments;
         contracts.carriage_progress = s.carriage_progress;
         contracts.earned_freight_unpaid = s.earned_freight_unpaid;
+        contracts.partnership = s.partnership;
         contracts.aggregate_carriage = s.aggregate_carriage;
         contracts.intermediation.shipments = s.shipments;
         contracts.intermediation.agencies = s.agency_terms;

@@ -19,6 +19,8 @@ mod carriage_delivery_tests;
 mod detailed_freight_tests;
 #[path = "payment_tests.rs"]
 mod payment_tests;
+#[path = "purse_tests.rs"]
+mod purse_tests;
 #[path = "sovereign_route_tests.rs"]
 pub(super) mod sovereign_route_tests;
 #[path = "wholesale_fx_tests.rs"]

@@ -380,14 +380,7 @@ impl DetailedJob<'_> {
         let fill = self.convert_pay(merchant, from, node, payee, Limit { own, local: due }, kind);
         self.link_carriage_from(first, links);
         let spare = self.s.cash[row].saturating_sub(initial).clamp(0, funded);
-        if spare > 0 {
-            self.carriage_payment(
-                (merchant, Account::Group(group)),
-                (spare, from),
-                TransferKind::InternalFunding,
-                links,
-            );
-        }
+        self.return_spare_funding(row, group, spare, links);
         fill
     }
 

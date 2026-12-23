@@ -1,4 +1,7 @@
 use super::{ClaimCause, Debt, DebtKind};
+use crate::agents::intermediation::partnership::purse::{
+    book_move, move_coins, tagged_debt_paid, Purpose, WorldPurse,
+};
 use crate::agents::{AgentTable, ContractTable};
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
@@ -271,7 +274,9 @@ pub(super) fn settle_operating_costs(
     selected.sort_by_key(|(_, debt)| debt.accrual_turn);
     for (kind, debt) in selected {
         let first = ctx.world.journal.records().len();
-        debt.outstanding -= pay_from_estate(ctx, budget, row, debt, kind, FeePayer::Payer);
+        let paid = pay_from_estate(ctx, budget, row, debt, kind, FeePayer::Payer);
+        debt.outstanding -= paid;
+        tagged_debt_paid(&mut ctx.world, debt, paid);
         let end = ctx.world.journal.records().len();
         for index in first..end {
             if ctx.world.journal.records()[index].kind == kind {
@@ -296,14 +301,41 @@ fn fund_wage_from_row(ctx: &mut SimContext, budget: &mut ExchangeBudget, row: i3
     } else {
         principal.saturating_add(ctx.services.database.config.exchange_fee.mul_int(principal))
     };
-    pay(
+    let funding = Debt {
+        creditor: debt.debtor,
+        currency: group_currency,
+        outstanding: funding,
+        ..debt.clone()
+    };
+    let kind = TransferKind::InternalFunding;
+    pay_from_row(ctx, budget, row, &funding, kind, FeePayer::Payer);
+}
+
+/// A row's coins for its company: capital returned, whatever account they are posted to.
+fn pay_from_row(
+    ctx: &mut SimContext,
+    budget: &mut ExchangeBudget,
+    row: i32,
+    debt: &Debt,
+    kind: TransferKind,
+    fee_payer: FeePayer,
+) -> i64 {
+    let coins = |ctx: &SimContext| ctx.world.get::<AgentTable>().cash[row as usize];
+    let before = coins(ctx);
+    let paid = pay(
         ctx,
         budget,
-        (Account::Merchant(row), debt.debtor),
-        (funding, group_currency),
-        TransferKind::InternalFunding,
-        FeePayer::Payer,
+        (Account::Merchant(row), debt.creditor),
+        (debt.outstanding, debt.currency),
+        kind,
+        fee_payer,
     );
+    if let Account::Group(company) = debt.debtor {
+        let drawn = before - coins(ctx);
+        let book = &mut ctx.world.get_mut::<ContractTable>().partnership;
+        book_move(book, company, row, drawn, Purpose::CapitalReturn);
+    }
+    paid
 }
 
 fn pay_from_estate(
@@ -324,19 +356,26 @@ fn pay_from_estate(
             fee_payer,
         );
     };
-    let merchant = Account::Merchant(row);
-    let paid = pay(
-        ctx,
-        budget,
-        (merchant, debt.creditor),
-        (debt.outstanding, debt.currency),
-        kind,
-        fee_payer,
-    );
-    // A debt of the row itself is not its group's.
-    if !matches!(debt.debtor, Account::Group(_)) {
-        return paid;
-    }
+    let Account::Group(company) = debt.debtor else {
+        return pay_from_row(ctx, budget, row, debt, kind, fee_payer);
+    };
+    let one_currency = [Account::Merchant(row), debt.debtor]
+        .iter()
+        .all(|&account| currency(ctx, account) == debt.currency);
+    let paid = if one_currency {
+        let world = &mut ctx.world;
+        let purpose = Purpose::CapitalReturn;
+        move_coins(
+            &mut WorldPurse { world },
+            company,
+            row,
+            debt.outstanding,
+            purpose,
+        );
+        0
+    } else {
+        pay_from_row(ctx, budget, row, debt, kind, fee_payer)
+    };
     paid + pay(
         ctx,
         budget,
@@ -380,6 +419,7 @@ pub(super) fn settle_claims(
             FeePayer::Recipient,
         );
         claim.paid += paid;
+        tagged_debt_paid(&mut ctx.world, &debt, paid);
         if debt.kind == DebtKind::Shipper {
             let dispatch =
                 ctx.world.get::<ContractTable>().carriage_progress[&claim.contract].dispatch;

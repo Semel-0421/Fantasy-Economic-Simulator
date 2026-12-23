@@ -1,5 +1,6 @@
 //! Reads from the world what the figures are made of.
 use super::figures::{CompanyFigures, RowAssets, RowFigures};
+use super::purse::charged_to_row;
 use crate::agents::balance_sheet::merchant_loan;
 use crate::agents::cargo::{holder_owns, merchant_holder, CargoLot, CargoTable};
 use crate::agents::credit::BillRoom;
@@ -9,7 +10,7 @@ use crate::agents::intermediation::hiring::valuation::{
 };
 use crate::agents::intermediation::tax::{pending_assessment, quarterly_taxpayer, TaxAmount};
 use crate::agents::intermediation::tax_books::lot_basis;
-use crate::agents::intermediation::{Debt, DebtKind, SettlementStatus};
+use crate::agents::intermediation::{Debt, SettlementStatus};
 use crate::agents::merchants::MerchantTraitTable;
 use crate::agents::order_system::reserved_balances;
 use crate::agents::requests::{Payee, RequestBoard};
@@ -252,15 +253,9 @@ impl<'a> AssetReader<'a> {
     /// The company's open operating debts that name the row.
     fn tagged_debts(&self, row: i32, company: i32) -> impl Iterator<Item = (i64, i32)> + '_ {
         let debtor = Account::Group(company);
-        let operating = |kind| {
-            matches!(
-                kind,
-                DebtKind::EmployerUpkeep | DebtKind::EmployerRouteFee | DebtKind::Toll
-            )
-        };
         all_debts(self.world, self.taken)
             .filter(move |debt| {
-                debt.debtor == debtor && debt.row == Some(row) && operating(debt.kind)
+                debt.debtor == debtor && debt.row == Some(row) && charged_to_row(debt.kind)
             })
             .map(|debt| (debt.outstanding, debt.currency))
             .chain(self.claims_on(debtor, Some(row)))

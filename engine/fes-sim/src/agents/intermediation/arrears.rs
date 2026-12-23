@@ -1,5 +1,6 @@
 //! Collect toll, tax and employer operating claims in their weekly order.
 use super::hiring::{pay_from_unit_with, payroll_employer, Conversion, EmployerRows};
+use super::partnership::purse::tagged_debt_paid;
 use super::tax::{pay_company_refund, pay_company_tax};
 use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::merchants::exits::on_own_account;
@@ -95,6 +96,7 @@ pub(crate) fn collect_arrears(
             world.journal.link_carriage(first..end, &[*link]);
         }
         debt.outstanding -= principal;
+        tagged_debt_paid(world, debt, principal);
         discharged += principal;
     }
     let tagged = debts.split_off(ordinary);
@@ -181,8 +183,9 @@ pub(crate) fn collect_operating_arrears(
     for (debt, kind) in order {
         let first = world.journal.records().len();
         let mark = world.probe().timer();
-        debt.outstanding -=
-            pay_from_unit_with(world, nodes, Some(conversion), debt, kind, Some(&rows));
+        let paid = pay_from_unit_with(world, nodes, Some(conversion), debt, kind, Some(&rows));
+        debt.outstanding -= paid;
+        tagged_debt_paid(world, debt, paid);
         world.probe().stop("operating_arrears/pay", mark);
         let mark = world.probe().timer();
         super::tax::defer_tax_fx_fee(world, first);

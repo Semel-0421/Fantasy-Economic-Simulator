@@ -1,4 +1,6 @@
 use super::{u, DetailedJob};
+use crate::agents::intermediation::partnership::purse::{book_move, MemberPurse, Purpose};
+use crate::agents::intermediation::partnership::PartnershipBook;
 use crate::agents::intermediation::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::merchants::job_coins::Limit;
 use crate::economy::settlement::exchange::{
@@ -7,6 +9,16 @@ use crate::economy::settlement::exchange::{
 use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
 use std::collections::BTreeMap;
+
+impl MemberPurse for DetailedJob<'_> {
+    fn book(&mut self) -> &mut PartnershipBook {
+        &mut self.s.partnership
+    }
+
+    fn post(&mut self, from: Account, to: Account, coins: i64, kind: TransferKind) -> i64 {
+        self.pay(from, to, coins, kind)
+    }
+}
 
 impl DetailedJob<'_> {
     pub(in crate::agents::merchants) fn carriage_currency(&self, account: Account) -> i32 {
@@ -111,13 +123,46 @@ impl DetailedJob<'_> {
         let merchant = Self::merchant(row);
         let currency = self.carriage_currency(merchant);
         let carrier = Account::Group(group);
-        self.carriage_payment_at(
+        let funded = self.carriage_payment_at(
             (carrier, merchant),
             (self.carriage_currency(carrier), currency),
             (amount, currency),
             (TransferKind::InternalFunding, FeePayer::Payer),
             links,
-        )
+        );
+        book_move(self.book(), group, row as i32, funded, Purpose::Capital);
+        funded
+    }
+
+    pub(in crate::agents::merchants) fn return_spare_funding(
+        &mut self,
+        row: usize,
+        group: i32,
+        spare: i64,
+        links: &[(i32, i32)],
+    ) {
+        let merchant = Self::merchant(row);
+        let returned = self.carriage_payment(
+            (merchant, Account::Group(group)),
+            (spare, self.carriage_currency(merchant)),
+            TransferKind::InternalFunding,
+            links,
+        );
+        let purpose = Purpose::CapitalReturn;
+        book_move(self.book(), group, row as i32, returned, purpose);
+    }
+
+    /// Coins in the currency of the row's account.
+    pub(in crate::agents::merchants) fn in_row_currency(
+        &self,
+        row: usize,
+        (coins, currency): (i64, i32),
+    ) -> i64 {
+        let own = self.carriage_currency(Self::merchant(row));
+        if own == currency {
+            return coins;
+        }
+        self.rate(currency, own).mul_int(coins)
     }
 
     fn pay_carriage_operating_cost(
@@ -160,12 +205,7 @@ impl DetailedJob<'_> {
         self.link_carriage_from(first, links);
         if funded > paid {
             let spare = (self.s.cash[row] - initial).clamp(0, funded - paid);
-            self.carriage_payment(
-                (merchant, carrier),
-                (spare, currency),
-                TransferKind::InternalFunding,
-                links,
-            );
+            self.return_spare_funding(row, group, spare, links);
         }
         if self.s.intermediation_rows.get(&row) == Some(&group) {
             let due = self.cost_in_local_coins(row, node, amount);

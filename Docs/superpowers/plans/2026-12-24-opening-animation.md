@@ -10,7 +10,7 @@
 
 **Spec:** `Docs/superpowers/specs/2026-12-24-opening-storyboard.md` (Korean copy and the sketch sheet `.svg` beside it). Read it first; "cut N" below is its section 4.
 
-**State (2026-12-24):** Tasks 1 and 2 are done and their gates passed. **The user approved the animatic's rhythm; the cut lengths are final.** **The user chose Blender as the tool ("render it in Blender 2D"); the Blender spike passed** (commit c4bef541, checked again by the lead: a rendered still equals its source picture with 0 difference). Next is Task 2B. Codex reviews this plan before Task 3 hands the art brief over.
+**State (2026-12-24):** Tasks 1 and 2 are done and their gates passed. **The user approved the animatic's rhythm; the cut lengths are final.** **The user chose Blender as the tool ("render it in Blender 2D"); the Blender spike passed** (commit c4bef541, checked again by the lead: a rendered still equals its source picture with 0 difference). **The user confirmed the hand-over (2026-12-24): Blender renders the film, and the game's opening file and the promo video are each converted from that render separately.** Task 2B was started on 2026-12-24. Codex reviews this plan before Task 3 hands the art brief over.
 
 ## Who does what
 
@@ -205,7 +205,7 @@ The same small motif from the start returns, big and triumphant, at the end. Len
 - Modify: `.gitattributes` (add `*.webm lfs` beside `*.mp4`), `Tools/opening/blender/build.py` (`--lang`)
 
 **Interfaces:**
-- Produces: `out/opening-lossless.mkv` from `build.py -- --video out/opening-lossless.mkv`: FFV1 video and FLAC audio from Blender. If a decoded frame of it does not equal the rendered still exactly, `build.py` instead writes PNG frames and a WAV mixdown, and `encode.py` reads those.
+- Produces: `out/opening-lossless.mkv` from `build.py -- --video out/opening-lossless.mkv`: FFV1 video and FLAC audio from Blender. This lossless render is the hand-over file: the game's opening and the promo video are separate conversions of it (user, 2026-12-24), and it is what the user gets for any conversion of their own. If a decoded frame of it does not equal the rendered still exactly, `build.py` instead writes PNG frames and a WAV mixdown, and `encode.py` reads those.
 - Produces: `python blender/encode.py` writes `out/opening.webm` (1600×900, `libvpx-vp9 -crf 30 -b:v 0`, yuv420p, `libopus` 128k) and, with `--master <lang>`, `out/opening-master-<lang>.mp4` (3200×1800 by `scale=3200:1800:flags=neighbor`, `libx264 -crf 14`, AAC 256k) from the lossless file built with `--lang <lang>`.
 - Produces: `python blender/make_captions.py --lang ko --font <file>` (Pillow) writes `out/captions/ko/begin.png` and `end.png`, each the size of its caption box with the line shrunk to fit; `build.py -- --lang ko` adds them as layers that follow `captions.json` (`fade` by `alpha`, `wipe` by `reveal`).
 - Produces: `python blender/check_output.py out/opening.webm` prints `output ok` or one line per fault.

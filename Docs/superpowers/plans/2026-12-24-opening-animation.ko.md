@@ -26,7 +26,7 @@ Remotion은 3인 이하 팀이면 상업용도 무료예요 (remotion.dev/docs/l
 
 | 번호 | 정할 것 | 막히는 작업 |
 |---|---|---|
-| D1 | 음악과 효과음을 어디서 구할지 | 작업 6 |
+| D1 | **음악은 정함 (사용자, 2026-12-24): Google Flow Music.** 사용자의 유료 Google AI 요금제로 만들어요. Google 도움말에 AI Plus, Pro, Ultra의 Flow Music 상업 이용권이 적혀 있고, 약관 전문은 읽지 않았어요. 사용자가 작업 6의 주문서로 곡을 만들고 Claude가 컷에 맞춰요. 스팀 콘텐츠 설문에 AI 제작물로 적어야 해요. **효과음을 어디서 구할지는 아직 미정** | 작업 6 (효과음) |
 | D2 | 게임의 음악 음량 기본값이 0이에요. 오프닝도 이를 따라 기본은 무음으로 할지, 따로 소리를 낼지 | 작업 8 |
 | D3 | 영상 속 루나는 인간 모습 (스토리보드 7절의 제안) | 작업 4의 컷 4 |
 | D4 | 마지막 화면을 시작 메뉴의 배경으로 쓸지 (스토리보드 7절) | 작업 8 |
@@ -116,7 +116,15 @@ Remotion은 3인 이하 팀이면 상업용도 무료예요 (remotion.dev/docs/l
 | 7 | 0, 52, 105, 157장의 박자에 손수레, 마차 세 대, 공방, 상선이 차례로 나타남. 주인공의 옷이 같은 박자에 반짝이며 바뀜. 전체가 1.0배에서 0.952배로. 195–209장에 돛이 화면을 가림 |
 | 8 | 0–74장: 지도가 뒤로 빠지며 전체가 보이고, 모형 배 세 척이 300픽셀씩 바깥으로 미끄러지며 항로가 그려짐. 75–164장: 깃펜 쥔 손이 80장까지 들어와 85–155장에 글귀를 씀. 165–209장: 손이 175장까지 빠지고 정지 |
 
-### 작업 6: 소리 (D1 뒤)
+### 작업 6: 소리 (음악은 Flow Music, 효과음은 D1 뒤)
+
+- **음악 주문서.** 사용자가 아래 글을 Flow Music에 붙여 넣어 서너 곡을 만들고 하나를 골라요. 분당 120박이면 한 박이 0.5초(15장)라서, 정각 초에 시작하는 모든 컷이 박자에 맞아요. 생성기는 시간을 정확히 지키지 못하므로 60초쯤으로 받아 Claude가 박자에 맞춰 45초로 잘라요. 분위기를 고르는 곡은 지금 만들어도 되고, 최종 맞춤은 컷 길이가 바뀔 수 있어서 작업 2의 관문 뒤에 해요.
+
+```text
+Instrumental only, no vocals. A cheerful medieval-fantasy merchant adventure theme for the opening of a pixel-art trading game. 120 BPM, 4/4, major key, hand-played acoustic folk ensemble, no electronic sounds, no modern drum kit.
+Structure: (1) the first 8 seconds are almost silent, one solo lute playing a small, humble motif; (2) the warm main melody enters on flute and fiddle with light hand percussion; (3) a walking, travelling rhythm with tambourine and plucked strings; (4) a first bright peak with the full ensemble and small bells; (5) then it grows step by step, adding horns and drums, into a grand, hopeful finale that ends on one strong final chord with a short ringing tail.
+The same small motif from the start returns, big and triumphant, at the end. Length about 60 seconds.
+```
 
 - 음악은 0장에, 효과음은 정해진 장에 놓아요: 새와 바람 0, 촛불 붙는 소리 130, 깃펜 소리 150, 동전 미는 소리 220, 동전 짤랑 245·250·255, 시장 270, 쇠사슬 420, 바퀴 600, 낮은 음 720, 군중 810, 동전 쏟아짐 855, 타악 930·982·1035·1087, 망치 1035, 배의 종 1087, 모형 배 미끄러지는 소리 1140, 깃펜 소리 1225.
 - 음악의 박자는 컷 시작에 맞고, 마지막 박자는 깃펜의 마지막 획(1295장)에 맞아야 해요. 안 맞는 곡은 잘라 맞추거나 돌려보내고, 음악 때문에 컷 시간을 옮기지 않아요.

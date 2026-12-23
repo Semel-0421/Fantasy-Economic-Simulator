@@ -26,7 +26,7 @@ Remotion is free for teams of up to 3 people, commercial use included (remotion.
 
 | # | Decision | Blocks |
 |---|---|---|
-| D1 | Where the music and sound effects come from | Task 6 |
+| D1 | **Music decided (user, 2026-12-24): Google Flow Music** on the user's paid Google AI plan. Google's help pages list commercial use for Flow Music on AI Plus, Pro and Ultra; the full terms were not read. The user generates it from the brief in Task 6 and Claude fits it to the cuts. Steam's content survey must name it as AI-made. **Still open: where the sound effects come from** | Task 6 (effects) |
 | D2 | The game's music level defaults to 0. Does the opening follow it (silent by default) or play at its own level? | Task 8 |
 | D3 | Luna is human in the video (proposal in spec section 7) | Task 4, cut 4 |
 | D4 | The last frame becomes the start menu's background (spec section 7) | Task 8 |
@@ -180,7 +180,7 @@ Per-cut numbers (cut-local frames; positions in pixels):
 - [ ] **Step 4: After each cut:** `npm test` passes; render the cut (`remotion render Opening out/cutN.mp4 --frames=<start>-<end>`) and send it to the user with the still for Task 4's gate.
 - [ ] **Step 5: Commit** each cut by path.
 
-### Task 6: Sound (after D1)
+### Task 6: Sound (music from Flow Music; effects after D1)
 
 **Files:**
 - Create: `Tools/opening/public/audio/music.ogg`, `public/audio/sfx/*.wav`, `Tools/opening/src/Sound.tsx`
@@ -190,6 +190,14 @@ Per-cut numbers (cut-local frames; positions in pixels):
 - Produces: `<Sound />`, which places the music at frame 0 and each effect at its frame.
 
 Effects and their frames (global): birds and wind 0; candle catching 130; quill scratch 150; coins sliding 220; coin clink 245, 250, 255; market 270; chains 420; wheels 600; low note 720; crowd 810; coin pour 855; percussion 930, 982, 1035, 1087; hammer 1035; ship's bell 1087; model ships sliding 1140; quill scratch 1225.
+
+**Music brief.** The user pastes this into Flow Music, makes three or four takes and picks one. At 120 BPM a beat is 0.5 s (15 frames), so every cut start, a whole second, falls on a beat. Generators do not keep exact times, so the take is about 60 s and Claude cuts it to 45 s on beats. Mood takes can be made at once; the final fit waits for Task 2's gate, because cut lengths may still change.
+
+```text
+Instrumental only, no vocals. A cheerful medieval-fantasy merchant adventure theme for the opening of a pixel-art trading game. 120 BPM, 4/4, major key, hand-played acoustic folk ensemble, no electronic sounds, no modern drum kit.
+Structure: (1) the first 8 seconds are almost silent, one solo lute playing a small, humble motif; (2) the warm main melody enters on flute and fiddle with light hand percussion; (3) a walking, travelling rhythm with tambourine and plucked strings; (4) a first bright peak with the full ensemble and small bells; (5) then it grows step by step, adding horns and drums, into a grand, hopeful finale that ends on one strong final chord with a short ringing tail.
+The same small motif from the start returns, big and triumphant, at the end. Length about 60 seconds.
+```
 
 - [ ] **Step 1:** Place the files D1 provides; the music's beats fall on the cut starts and the last beat on frame 1295, the quill's last stroke. A piece that does not fit is cut to fit or sent back; the cut times do not move for the music.
 - [ ] **Step 2: Level check.** Render, then `ffmpeg -i out/opening.webm -af ebur128 -f null -`. Expected: integrated loudness between −17 and −15 LUFS, true peak under −1 dBTP.

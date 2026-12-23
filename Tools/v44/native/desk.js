@@ -242,6 +242,8 @@
   }
 
   function render(message='',focus){
+    // On the way in, the shopkeeper is seen before the order desk comes up.
+    stage.classList.toggle('greet',screen==='market' && stage.dataset.view!=='market')
     document.body.dataset.scene = stage.dataset.view = screen
     const trading=screen==='market'
     const moving=view.journey.active
@@ -289,8 +291,7 @@
       ${view.story?'':'<div id="tradeBoard" role="status">거래 조건 확인 중…</div>'}<form><label for="qty">수량</label>
       <input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="10">
       ${button('preview','미리보기',!view.story)}</form>`:'거래할 상품이 없습니다.'}
-      <hr><h2>${icon('receipt')} 최근 주문</h2>
-      ${latest?receipt(latest):'<p>아직 주문한 상품이 없습니다.</p>'}`
+      ${latest?`<hr><small>최근 주문 · ${direction(latest)} · ${label(latest)} · ${number(latest.qty)}개 · ${number(latest.total)} 코인</small>`:''}`
     const goods=market.html(side==='sell'?view.goods.filter(g=>g.holding>0):view.goods,side==='buy')
     selected=market.chosen()
     stage.innerHTML = `<section class="paper listings"><div class="marketTabs"><h2>${icon('market')} 시장 시세 · 코인</h2>

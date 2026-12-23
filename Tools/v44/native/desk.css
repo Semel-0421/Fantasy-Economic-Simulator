@@ -1,5 +1,6 @@
 #desk #stage[data-view=market] {
-  background:linear-gradient(#2f1d3552,#30152885),url(art/shop.png) center/cover;
+  /* Puts the shopkeeper in the right column, above the order desk. */
+  background:linear-gradient(#2f1d3522,#30152866),url(art/shop.png) 0 -60px/2540px auto;
   display:grid;
   grid-template-columns: 1.62fr 1fr;
   gap:20px;
@@ -169,7 +170,7 @@
 
 #desk #tradeBoard {margin:6px 0;color:#643417;font:21px/1.35 pixel;word-break:keep-all}
 #desk #tradeBoard b {color:#135950}
-#desk #stage[data-view=market] .orderDesk {min-height:0;overflow:auto}
+#desk #stage[data-view=market] .orderDesk {align-self:end;min-height:0;max-height:400px;overflow:auto}
 #desk #stage[data-view=market] .orderDesk hr {margin:8px 0}
 #desk #stage[data-view=market] .orderDesk dl {font:21px/1.25 pixel}
 

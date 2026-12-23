@@ -415,6 +415,12 @@ async function test(){
     await page.click('#city')
     await checkLayout()
     await page.click('#market')
+    // On the way in the shopkeeper greets first; her face stays clear of the order desk.
+    const greeting=()=>page.evaluate(()=>{const desk=document.querySelector('.orderDesk');return [getComputedStyle(desk).animationName,desk.offsetTop>=300]})
+    assert.deepEqual(await greeting(),['raiseDesk',true])
+    await page.click('#sellMode')
+    assert.deepEqual(await greeting(),['unfoldDesk',true])
+    await page.click('#buyMode')
     assert.deepEqual(await page.evaluate(()=>window.orders),[])
     await checkLayout()
     assert.equal(await page.locator('[data-good]').count(),5)

@@ -10,7 +10,7 @@
 
 **Spec:** `Docs/superpowers/specs/2026-12-24-opening-storyboard.md` (Korean copy and the sketch sheet `.svg` beside it). Read it first; "cut N" below is its section 4.
 
-**State:** Draft of 2026-12-24. Tasks 1 and 2 are built (commits ca88443b and 5ffb7641, Remotion 4.0.551); Task 2's gate, the user's approval of the rhythm, is open. The user started Tasks 1 and 2 on 2026-12-24; Codex reviews the plan once after Task 2's gate, before any art is ordered (the gate may change cut lengths, so an earlier review would be done twice; Claude's call). Revised the same day for the user's changes to cuts 1, 2 and 8 (candle and contract, the two lines of text, model ships and the quill); the seal stamp was dropped by the user. Not reviewed by Codex yet.
+**State:** Draft of 2026-12-24. Tasks 1 and 2 are built (commits 9d9621ce and eab42d1d, Remotion 4.0.551); Task 2's gate, the user's approval of the rhythm, is open. The user started Tasks 1 and 2 on 2026-12-24; Codex reviews the plan once after Task 2's gate, before any art is ordered (the gate may change cut lengths, so an earlier review would be done twice; Claude's call). Revised the same day for the user's changes to cuts 1, 2 and 8 (candle and contract, the two lines of text, model ships and the quill); the seal stamp was dropped by the user. Not reviewed by Codex yet.
 
 ## Who does what
 

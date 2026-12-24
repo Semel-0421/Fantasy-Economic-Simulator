@@ -413,7 +413,7 @@ fn settle_consideration(
         price_currency as usize,
         currency(ctx, company) as usize,
     );
-    if !pay_consideration(ctx, receiver, company, due, true)? {
+    if !pay_consideration(ctx, receiver, company, due, true) {
         return Ok(false);
     }
     if offset > 0 {

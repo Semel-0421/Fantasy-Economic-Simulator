@@ -18,7 +18,7 @@ use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
-use fes_core::{DetRandom, Fx};
+use fes_core::DetRandom;
 use std::sync::Arc;
 use titles::BankruptTitles;
 
@@ -193,12 +193,6 @@ fn settle_start(ctx: &mut SimContext, (group, row): (i32, i32), needed: i64) -> 
         // Nothing to pay, or less than one coin of the group's: the row keeps it.
         return true;
     }
-    let config = &ctx.services.database.config;
-    let fee_rate = if home == abroad {
-        Fx::ZERO
-    } else {
-        config.exchange_fee
-    };
     let payment = ExchangePayment {
         pair,
         payer,
@@ -206,7 +200,7 @@ fn settle_start(ctx: &mut SimContext, (group, row): (i32, i32), needed: i64) -> 
         amount: source,
         destination_limit: destination,
         rate,
-        fee_rate,
+        fee_rate: ctx.services.database.config.exchange_fee,
         fee_payer,
         kind: TransferKind::Transfer,
         turn: ctx.turn(),

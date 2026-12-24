@@ -252,6 +252,47 @@ fn opening_hire_values_a_debt_bearing_row_and_preserves_its_loan() {
     }
 }
 
+/// The price of an entry or a takeover need not be a multiple of what a coin of the payer buys.
+#[test]
+fn a_consideration_is_paid_exactly_with_a_dear_coin() {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    at(ctx, 13);
+    let nodes = ctx.services.get::<NodeTable>();
+    let home = ctx.world.get::<AgentTable>().home[0];
+    let mut all = 0..nodes.count() as i32;
+    let abroad = all.find(|&node| node_currency(nodes, node) != node_currency(nodes, home));
+    let (payer, receiver) = (group(ctx, home, 1_000), group(ctx, abroad.unwrap(), 0));
+    let pair = [payer, receiver].map(|group| currency(ctx, group) as usize);
+    let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
+    rates[pair[0]] = fes_core::Fx::from_int(3);
+    rates[pair[1]] = fes_core::Fx::ONE;
+    let bank = ctx.world.get_mut::<BankState>();
+    bank.international_reserve.fill(10_000);
+    let fee = ctx.services.database.config.exchange_fee;
+    let mut held = [1_000, 0];
+    for amount in [99, 100, 101] {
+        for post in [false, true] {
+            let paid = pay_consideration(ctx, payer, receiver, amount, post);
+            assert!(paid, "{amount}");
+            if post {
+                let source = (amount + 2) / 3;
+                held = [held[0] - source - fee.mul_int(source), held[1] + amount];
+            }
+            let cash = &ctx.world.get::<GroupTable>().cash;
+            assert_eq!([payer, receiver].map(|group| cash[group as usize]), held);
+        }
+    }
+    let bank = ctx.world.get_mut::<BankState>();
+    bank.international_reserve[pair[1]] = 99;
+    ctx.world.exchange_budget = None;
+    for post in [false, true] {
+        assert!(!pay_consideration(ctx, payer, receiver, 100, post));
+    }
+    let cash = &ctx.world.get::<GroupTable>().cash;
+    assert_eq!([payer, receiver].map(|group| cash[group as usize]), held);
+}
+
 #[test]
 fn unfunded_ordinary_hire_is_deferred_and_negative_exit_needs_a_latch() {
     for mode in [1, 2] {

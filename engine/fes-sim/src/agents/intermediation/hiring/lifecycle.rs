@@ -569,7 +569,7 @@ fn prepare_hires(ctx: &mut SimContext, hires: &[HireRequest]) -> Result<Prepared
         let Some(previous) = old_owner(ctx, hire.row) else {
             continue;
         };
-        if previous != hire.employer && !hire_available(ctx, hire, previous, false)? {
+        if previous != hire.employer && !hire_available(ctx, hire, previous, false) {
             continue;
         }
         prepared.eligible.insert((hire.employer, hire.row));
@@ -602,7 +602,7 @@ fn complete_hires(
             continue;
         };
         if !prepared.eligible.contains(&(hire.employer, hire.row))
-            || (previous != hire.employer && !hire_available(ctx, hire, previous, true)?)
+            || (previous != hire.employer && !hire_available(ctx, hire, previous, true))
         {
             continue;
         }
@@ -792,30 +792,26 @@ fn currency(ctx: &SimContext, group: i32) -> i32 {
     node_currency(ctx.services.get::<NodeTable>(), node)
 }
 
-fn hire_available(
-    ctx: &mut SimContext,
-    hire: &HireRequest,
-    previous: i32,
-    post: bool,
-) -> Result<bool, SimError> {
+fn hire_available(ctx: &mut SimContext, hire: &HireRequest, previous: i32, post: bool) -> bool {
     let Some(values) = row_transfer_values(ctx, hire.row, previous, currency(ctx, previous)) else {
-        return Ok(false);
+        return false;
     };
     pay_consideration(ctx, hire.employer, previous, values.market, post)
 }
 
+/// Pays exactly `amount` of the receiver's coins, or nothing; without `post` it only asks.
 fn pay_consideration(
     ctx: &mut SimContext,
     payer: i32,
     receiver: i32,
     amount: i64,
     post: bool,
-) -> Result<bool, SimError> {
+) -> bool {
     if amount == 0 {
-        return Ok(true);
+        return true;
     }
     if amount < 0 {
-        return Ok(false);
+        return false;
     }
     let pair = (currency(ctx, payer), currency(ctx, receiver));
     let rate = ctx
@@ -835,23 +831,13 @@ fn pay_consideration(
         turn: ctx.turn(),
     };
     let mut budget = ExchangeBudget::take(&mut ctx.world);
-    let funded = budget
-        .quote_payment(&mut ctx.world, payment)
-        .is_some_and(|fill| fill.destination == amount);
-    let paid = if funded && post {
-        budget
-            .convert_and_pay(&mut ctx.world, payment)
-            .map(|fill| fill.destination)
+    let paid = if post {
+        budget.pay_exactly(&mut ctx.world, payment)
     } else {
-        None
+        budget.quote_exactly(&ctx.world, payment)
     };
     budget.put_back(&mut ctx.world);
-    if funded && post && paid != Some(amount) {
-        return Err(SimError::Invalid(
-            "membership consideration did not match the opening quote".into(),
-        ));
-    }
-    Ok(funded)
+    paid.is_some()
 }
 
 /// A row whose receiver is a trading company or a carrier enters it as a paid hire.

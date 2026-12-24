@@ -254,6 +254,17 @@ impl ExchangeBudget {
         world: &mut crate::WorldState,
         payment: ExchangePayment,
     ) -> Option<ExchangeFill> {
+        let fill = self.quote_exactly(world, payment)?;
+        self.post_fill(world, payment, &fill);
+        Some(fill)
+    }
+
+    /// What `pay_exactly` would pay; nothing moves. One currency has no fee.
+    pub(crate) fn quote_exactly(
+        &self,
+        world: &crate::WorldState,
+        payment: ExchangePayment,
+    ) -> Option<ExchangeFill> {
         let (source, destination) = (payment.amount, payment.destination_limit);
         let fee_base = match payment.fee_payer {
             FeePayer::Payer => source,
@@ -262,16 +273,16 @@ impl ExchangeBudget {
         let fill = ExchangeFill {
             source,
             destination,
-            fee: payment.fee_rate.mul_int(fee_base),
+            fee: if payment.pair.0 == payment.pair.1 {
+                0
+            } else {
+                payment.fee_rate.mul_int(fee_base)
+            },
         };
         let funds = payment.payer.spendable(world).unwrap_or(0);
         let available = self.available(payment.pair);
         let balance = |account: Account| account.spendable(world);
-        if !Self::exact_fill_fits(payment, &fill, funds, available, balance) {
-            return None;
-        }
-        self.post_fill(world, payment, &fill);
-        Some(fill)
+        Self::exact_fill_fits(payment, &fill, funds, available, balance).then_some(fill)
     }
 
     /// Check exact principals rounded independently from a common contract denomination.

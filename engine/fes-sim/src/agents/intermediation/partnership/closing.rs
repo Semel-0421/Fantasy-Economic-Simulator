@@ -219,9 +219,10 @@ fn detach_capital(
     let currency = AssetReader::without_goods(&ctx.world, ctx.services.get::<NodeTable>())
         .company_currency(company);
     let debts = std::mem::take(&mut book_mut(&mut ctx.world).capital_debts);
-    let (own, others): (Vec<_>, Vec<_>) = debts
+    let (mut own, others): (Vec<_>, Vec<_>) = debts
         .into_iter()
         .partition(|debt| debt.debtor == Account::Group(company));
+    own.retain(|debt| !heir.contains(&debt.creditor));
     book_mut(&mut ctx.world).capital_debts = others;
     let worth = |debt: &CapitalDebt| match debt.before_successor {
         true => convert(&ctx.world, debt.outstanding, debt.currency, currency),
@@ -242,7 +243,7 @@ fn detach_capital(
                 write_off(ctx, capital_payment(&ctx.world, &lost).0);
             }
         }
-        if debt.outstanding > 0 && !heir.contains(&debt.creditor) {
+        if debt.outstanding > 0 {
             passed.push(debt);
         }
     }

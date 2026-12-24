@@ -2,9 +2,11 @@ use super::super::leaving::tests::{capital_of, debts_of, deficit, dismiss, leave
 use super::super::rig::{Firm, OPENING};
 use super::*;
 use crate::agents::cargo::{warehouse_holder, CargoLot};
-use crate::agents::groups::{KIND_CLOSED_COMPANY, KIND_COMPANY, KIND_COMPANY_ESTATE};
+use crate::agents::groups::{
+    KIND_CLOSED_COMPANY, KIND_COMPANY, KIND_COMPANY_ESTATE, KIND_PRIVATE_ENTERPRISE,
+};
 use crate::agents::intermediation::custody::ClaimCause;
-use crate::agents::intermediation::hiring::lifecycle::row_available;
+use crate::agents::intermediation::hiring::lifecycle::{release, row_available};
 use crate::agents::intermediation::partnership::quarter::settle_members;
 use crate::agents::intermediation::{
     CarriageIntake, CarriageProgress, CarriageTerms, Debt, DebtKind,
@@ -554,4 +556,43 @@ fn a_toll_passes_with_its_dispatch() {
         ..toll
     };
     assert_eq!(tolls, [(0, &passed)]);
+}
+
+/// What an old debt to the heir itself would have got goes to the other former partners.
+#[test]
+fn an_older_debt_to_the_heir_takes_no_part_from_the_others() {
+    let mut firm = Firm::trading().partner(0, 0, 50, 0).lots(0, 50);
+    let former = old_debt(&mut firm, 100);
+    old_debt(&mut firm, 100);
+    let heir = member(&firm, 0);
+    firm.table_mut().partnership.capital_debts[1].creditor = heir;
+    dismiss(&mut firm, 0);
+    assert_eq!(kind(&firm), KIND_CLOSED_COMPANY);
+    assert_eq!(capital_of(&firm, heir), [(50, former)]);
+    assert_eq!(lost(&firm, former), [50]);
+}
+
+/// The last member of a company that cannot close yet asks to leave: it waits, and nothing of it
+/// has moved. Only a forced exit hands its goods and account over before the company closes.
+#[test]
+fn a_last_member_that_cannot_leave_yet_keeps_everything() {
+    for (target, purchase) in [(false, false), (true, false), (true, true)] {
+        let mut firm = Firm::trading()
+            .company_coins(20)
+            .partner(30, 100, 60, 40)
+            .cart(50)
+            .lots(0, 20);
+        block(&mut firm);
+        let (company, row, home) = (firm.company, firm.rows[0], firm.home);
+        let groups = firm.world_mut().get_mut::<GroupTable>();
+        let receiver = target.then(|| groups.add(KIND_COMPANY, home, -1, 0, false));
+        let private = groups.add(KIND_PRIVATE_ENTERPRISE, home, -1, 0, false);
+        assert!(private >= 0, "a receiver exists before the exit");
+        let before = firm.world().sections();
+        let left = release(firm.ctx_mut(), row, company, receiver, false, purchase);
+        assert!(!left.unwrap());
+        let state = &mut firm.table_mut().intermediation;
+        assert!(state.pending_company_exits.remove(&row).is_some());
+        assert!(firm.world().sections() == before);
+    }
 }

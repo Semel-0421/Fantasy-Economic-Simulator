@@ -28,7 +28,7 @@ pub(crate) struct Firm {
     pub sim: Simulation,
     pub company: i32,
     pub rows: Vec<i32>,
-    home: i32,
+    pub home: i32,
 }
 
 /// Upkeep 5 a week for every row and no wage: W = 5 × (12 + 8) = 100.

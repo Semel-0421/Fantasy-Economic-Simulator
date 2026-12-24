@@ -47,9 +47,14 @@ fn kept_grain_lasts_the_year() {
         let whole = s.spawn(|| grain_year(0));
         (grain_year(5), whole.join().unwrap())
     });
-    assert!(kept.0 < 1500, "dearest {} permille", kept.0);
     assert!(
         kept.0 < whole.0 && kept.1 < whole.1,
         "{kept:?} against {whole:?}"
     );
+}
+
+#[test]
+fn kept_grain_stays_below_one_and_a_half_times_its_base_price() {
+    let (highest, _) = grain_year(5);
+    assert!(highest < 1500, "dearest {highest} permille");
 }

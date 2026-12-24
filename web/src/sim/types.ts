@@ -234,7 +234,7 @@ export const viewSchemas = {
       nation: num, continent: num, coin: num, bonus: num, fiscal: num, fiscal_score: num,
       bond_spread: num, spread_before_relief: num, national: num, custody_share: num, net_yield: num, loss_rate: num,
       behind_weeks: num, group_custody: num, player_custody: num, placeable: num, player_cut: num, debt_netted: num,
-      fineness: num, deficit_years: num, clean_years: num, debased_this_year: bool, recoining: bool,
+      fineness: num, deficit_years: num, clean_years: num, debased_this_year: bool, recoining: bool, recoinage_paused: bool,
       emergency_kind: num, emergency_year: num,
       bill_from_excess: num, bill_from_grant: num, bill_from_bonds: num, bill_from_wallet: num, bill_dropped: num,
       metal_receipts: num, remint_gain: num, recoin_metal: num, remint_gain_year: num, recoin_metal_year: num,

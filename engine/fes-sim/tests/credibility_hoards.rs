@@ -357,13 +357,13 @@ fn player_buys_standard_coin_at_the_premium() {
     assert_eq!(
         common::credibility::records_since(&sim, start),
         [
-            (player, bank, 999, TransferKind::Transfer),
-            (player, bank, 9, TransferKind::Fee),
+            (player, bank, 1_000, TransferKind::Transfer),
+            (player, bank, 10, TransferKind::Fee),
             (bank, hoard, 900, TransferKind::Transfer),
         ]
     );
-    assert_eq!(purse(&sim), 10_000 - 1_008);
-    assert_eq!(cash(&sim, bank), capital + 108);
+    assert_eq!(purse(&sim), 10_000 - 1_010);
+    assert_eq!(cash(&sim, bank), capital + 110);
     assert_eq!((cash(&sim, hoard), player_keeps(&sim, FULL)), (900, 900));
     assert_eq!(ledger_hoarded(&sim, FULL), 900);
     assert_saved_and_loaded(&sim);
@@ -432,9 +432,37 @@ fn buy_and_sell_in_one_year_loses_two_fees() {
     let (mut sim, trade) = counter();
     assert!(buy(&mut sim, trade, 900));
     assert!(sell(&mut sim, trade, FULL, 900));
-    assert_eq!(purse(&sim), 10_000 - 2 * 9);
+    // 1000 and 10 paid, 999 less 10 got back.
+    assert_eq!(purse(&sim), 10_000 - 1_010 + 989);
     assert_eq!(cash(&sim, Account::PlayerHoard(continent(&sim) as i32)), 0);
     assert_eq!(player_keeps(&sim, FULL), 0);
+}
+
+/// Buys and sells back 900 coins in equal orders; returns what was paid and what came back.
+fn round_trip_in_orders(of_buy: i64, of_sale: i64) -> (i64, i64) {
+    let (mut sim, trade) = counter();
+    let start = purse(&sim);
+    for _ in 0..900 / of_buy {
+        assert!(buy(&mut sim, trade, of_buy));
+    }
+    let paid = start - purse(&sim);
+    for _ in 0..900 / of_sale {
+        assert!(sell(&mut sim, trade, FULL, of_sale));
+    }
+    assert_eq!(player_keeps(&sim, FULL), 0);
+    (paid, purse(&sim) + paid - start)
+}
+
+#[test]
+fn many_small_orders_gain_nothing_at_the_counter() {
+    let (whole_paid, whole_got) = round_trip_in_orders(900, 900);
+    for (of_buy, of_sale) in [(1, 900), (900, 1), (1, 1), (9, 75), (45, 90), (300, 60)] {
+        let what = format!("bought by {of_buy}, sold by {of_sale}");
+        let (paid, got) = round_trip_in_orders(of_buy, of_sale);
+        assert!(paid >= whole_paid, "{what}: paid {paid}");
+        assert!(got <= whole_got, "{what}: got {got}");
+        assert!(got < paid, "{what}: paid {paid}, got {got}");
+    }
 }
 
 #[test]
@@ -450,7 +478,7 @@ fn hoard_keeps_value_through_a_debasement() {
     let before = purse(&sim);
     assert!(sell(&mut sim, trade, FULL, 1000));
     let got = purse(&sim) - before;
-    assert_eq!(got, 1_111 - 11);
+    assert_eq!(got, 1_111 - 12);
     assert!(got > paid);
 }
 
@@ -562,6 +590,32 @@ fn a_save_with_bad_hoards_is_refused() {
         spoil(&mut sim);
         assert!(load(&sim).is_err(), "spoil {i}");
     }
+}
+
+/// Where a village keeps its money at the core, a hoard that stands at the village itself is
+/// refused: no step would ever read it.
+#[test]
+fn a_hoard_away_from_the_households_account_is_refused() {
+    let mut sim = build_sample(&["core.absorb,1"]);
+    let nodes = refs(&sim).nodes.clone();
+    let core = home_with(&mut sim, 1000);
+    let village = (0..nodes.count() as i32).find(|&n| n != core && nodes.core[n as usize] == core);
+    let village = village.expect("a village of the core");
+    let c = continent(&sim) as i32;
+    let (from, to) = (Account::Households(core), Account::HouseholdHoard(village));
+    let world = &mut sim.context_mut().world;
+    assert_eq!(hoard_in(world, from, to, c, FULL, 10), 10);
+    assert_eq!(kept(&sim, core, FULL), 10, "booked at the core");
+    let load = |sim: &Simulation| {
+        let s = &sim.context().services;
+        Simulation::load((*s.database).clone(), (*s.map).clone(), &sim.save())
+    };
+    assert!(load(&sim).is_ok());
+    let hoards = &mut households(&mut sim).hoards;
+    hoards.holder[0] = village;
+    hoards.balance.swap(core as usize, village as usize);
+    let refused = load(&sim).err().expect("refused").to_string();
+    assert!(refused.contains("not at a household account"), "{refused}");
 }
 
 fn households(sim: &mut Simulation) -> &mut HouseholdHoards {

@@ -2,12 +2,12 @@
 
 Plan `Docs/superpowers/plans/2026-12-13-finance-4c-credibility.md`, Tasks 4 to 6, Task 7 Step 5 and the text of Step 1. Base `claude/plan4a-impl` at `4c60cc4f`. Paths are under `engine/fes-sim/` unless named. Session model: Opus.
 
-**Branch.** The order names `claude/plan4c-c3-c4-build`. This session may push only to `claude/eager-planck-4wbhpn` until the user allows another branch, so the work is there, on the same base.
+**Branch.** The order names `claude/plan4c-c3-c4-build`. This session may push only to `claude/eager-planck-4wbhpn` until the user allows another branch, so the work is there, on the same base; the lead has accepted that branch.
 
 ## Needs the lead's eye first
 
 1. **The web type check fails** with three errors, none of them on the base: `web/src/ui/reports.ts:127` (no `reports.<kind>` label for the six new article kinds) and `web/tests/ui/play.test.ts:214` and `:225` (the sample article has no `nation`). The labels belong in 20 language files. The order allows the type edit only, so they are not written. See question 1.
-2. Splitting a hoard purchase escapes the premium and the fee by rounding. See question 2.
+2. The review of `add83310` came back blocked; its three findings are fixed. See "Review of add83310".
 
 ## Ids taken
 
@@ -27,9 +27,10 @@ Read on the base, `claude/merchant-exits-build` and `claude/hex-trails-build`; n
 ## Task 4: hoarding
 
 Built: `src/economy/hoards.rs` (households' and the player's hoards, the weekly step, premium, validation), `src/commands/hoard.rs` (`BuyHoard`, `SellHoard`), the two accounts, the `hoard.*` keys, the risk mark-up in `standard_coin.rs`.
-Tests: `tests/credibility_hoards.rs` (23).
+Tests: `tests/credibility_hoards.rs` (25), one property test in `tests/credibility_properties.rs`.
 
 - Free capital of the bank is `lendable_bill_coins`.
+- The counter rounds in the bank's favour, by the lead's call; the plan rounds down on both sides.
 - `hoard_identity_holds_every_turn` runs 3 years, not the plan's 10: no 10-year run is allowed.
 - Three older scenes changed because households now hoard in them: two in `credibility_standard.rs`, one in `credibility_properties.rs`.
 
@@ -46,7 +47,7 @@ Tests: `tests/credibility_recoinage.rs` (19).
 ## Task 6: news and view
 
 Built: six article kinds with a `nation`, `src/economy/year_figures.rs` (totals split by year), `src/views/credibility.rs`, the report's columns in `examples/coinage_report.rs`, web types and samples.
-Tests: `tests/credibility_news.rs` (4), `tests/credibility_views.rs` (12), one for the wire numbers in `news_save.rs`, one for the report's columns.
+Tests: `tests/credibility_news.rs` (4), `tests/credibility_views.rs` (13), one for the wire numbers in `news_save.rs`, one for the report's columns.
 
 - The bill has five parts, not four: C1b added the crown's grant.
 - The year closes before the draw, so a remint at the start of year Y shows as last year's part in Y+1.
@@ -71,13 +72,13 @@ A held nation drops its bill; the gain of minting goes to the crown purse and th
 ## Questions for the lead
 
 1. May this session write the six labels in the 20 language files and add `nation` to the sample in `play.test.ts`? Until then `npm run typecheck` is red.
-2. `BuyHoard` rounds the price down: one coin at a premium of 1.111 costs 1 coin and no fee, so many small orders pay no premium. Suggested: round the buyer's price up. The plan's rule was kept.
 
 ## For balancing at M3
 
 - Money articles move the market mood of their continent, used by `agents/bank_npc.rs` and `agents/bond_desk.rs`.
 - How far hoarding lowers time deposits and lending.
 - Gain or loss of trade banks on hoard trades, with `hoard.risk_*`.
+- An article with sentiment 0 (`StandardCoinChanged`) still raises the count of articles and so dilutes the others in `market_sentiment`.
 - How often a recoinage is paused, and how long standard minting stands still.
 
 ## Existing code whose behaviour changes
@@ -96,18 +97,37 @@ A held nation drops its bill; the gain of minting goes to the crown purse and th
 
 Called unchanged: `lendable_bill_coins` (`src/agents/private_banks/lender.rs:241`), `state_spread` (`src/agents/credit_system.rs:275`), `market_sentiment` (`src/stats/news_access.rs:50`).
 
+## Review of add83310
+
+1. **Rounding at the counter.** `hoard_cost`, `hoard_offer` and `hoard_fee` (`src/economy/credibility_math.rs:159`, `:165`, `:170`) round the buyer's price up, the seller's down and the fee up. `src/commands/hoard.rs` uses all three, and the view's `HoardRow::value` uses `hoard_offer`, so it is still what a sale pays before the fee.
+   - `many_small_orders_gain_nothing_at_the_counter` runs the commands in seven splits; before the fix 900 one-coin orders paid 900 and no fee.
+   - `no_split_and_no_round_trip_gains_at_the_money_changer` draws 20,000 cases over coins, premium, markup and fee.
+   - Three older tests changed by the new rounding: 900 coins now cost 1,000 and 10, and bring 999 less 10.
+   - A sale of one coin at a price of 1 pays nothing, because the fee is 1. That follows from the rule.
+   - Other places that price a hoard: none. The households' weekly step (`household_hoarding`, `src/economy/hoards.rs`) moves coins at face value and reads no premium.
+2. **Paused recoinage.** The view has `recoining` (running) and `recoinage_paused`; `types.ts`, the sample and a view test follow.
+3. **Hoards away from the household account.** `validate` (`src/economy/hoards.rs:460`) refuses a household hoard whose node is not its own account node. The test saves such a hoard at a village and was seen to load without the check.
+
+**How the two places the reviewer could not read treat hoarded coins**
+
+- `src/agents/ledger.rs` holds no running total. `seed` (`:22`) only splits the opening supply at world start, when every hoard is empty, and never reads hoards. The conservation total is `continent_money` (`src/agents/seeding.rs:177`), which adds `Account::hoard_balances` at `:93`; `Account::balances` (`src/stats/account.rs:381`) has them too. So hoarded coins count toward the coin supply.
+- `debasement::remint` (`src/economy/debasement.rs:99`) calls in a share of `Coinage::circulating` (`:113`), which leaves hoarded coins out. A hoard is never reminted, keeps its fineness, and adds no extra pieces.
+
 ## Commits
 
-Tasks 4 to 6 are one commit: they share `credibility.rs`, `coinage_system.rs`, `stats/save.rs` and the test list, and a half of it would not build alone. The long test is in it too. The documents and this report are the second.
+Tasks 4 to 6 are one commit: they share `credibility.rs`, `coinage_system.rs`, `stats/save.rs` and the test list, and a half of it would not build alone. The long test is in it too. The documents and this report are the second. The review's fixes are the third.
 
 ## Gates
 
+On the final code, with the review's fixes:
+
+- `cargo nextest run --workspace --all-features --no-fail-fast`: 2793 run, 2793 passed, 121 skipped by the default profile (long gates, C# parity, the sample writer). It holds the package's and the neighbouring tests, so those were not run apart.
 - `cargo fmt --check` and clippy `-D warnings` on the workspace: clean.
-- The package's tests and the neighbouring ones: 1529 run, 1527 passed. The two failures pinned `stats.history` at version 25; they and nine more pins outside that run now say 26. A second run of all statistics, news, view, command, replay and credibility tests then passed, 603 of 603.
-- `coinage_report`'s unit tests: 3 of 3; the report itself was not run.
+- `web/tests/types.test.ts`: 5 of 5. `npm run typecheck`: 3 errors, see question 1.
+- `coinage_report`'s unit tests passed before the review; the report itself was not run.
 
 ## Not run, not checked
 
-- Benches: owed at M3. `coinage_report`, `finance_report`, all 10- and 30-year runs, the full default suite, golden fixtures.
+- Benches: owed at M3. `coinage_report`, `finance_report`, all 10- and 30-year runs, golden fixtures.
 - `npm run lint` and the web's other tests.
 - Sections 2, 5, 9 and 10 of the execution plan, `c1-report.md` and `task-C1b-report.md` were not read in full.

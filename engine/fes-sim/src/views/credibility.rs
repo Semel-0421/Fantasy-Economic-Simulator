@@ -4,8 +4,8 @@ use crate::agents::credit_system::state_spread;
 use crate::agents::PurseState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::economy::coinage::Coinage;
-use crate::economy::credibility::Credibility;
-use crate::economy::credibility_math::{bond_spread, fiscal_score};
+use crate::economy::credibility::{Credibility, RECOINING, RECOIN_PAUSED};
+use crate::economy::credibility_math::{bond_spread, fiscal_score, hoard_offer};
 use crate::economy::hoards::{row_premium, PlayerHoards, Row};
 use crate::economy::CurrencyState;
 use crate::world::WorldState;
@@ -53,7 +53,10 @@ pub struct NationCredibility {
     pub deficit_years: i32,
     pub clean_years: i32,
     pub debased_this_year: bool,
+    /// A recoinage is running.
     pub recoining: bool,
+    /// It waits for a year without a deficit.
+    pub recoinage_paused: bool,
     /// 0 none, 1 war, 2 disaster.
     pub emergency_kind: u8,
     /// 1 in its first year; 0 when there is none.
@@ -175,7 +178,8 @@ impl Money<'_> {
             deficit_years: cred.deficit_years[n],
             clean_years: cred.clean_years[n],
             debased_this_year: cred.debased_this_year[n] != 0,
-            recoining: cred.recoining[n] != 0,
+            recoining: cred.recoining[n] == RECOINING,
+            recoinage_paused: cred.recoining[n] == RECOIN_PAUSED,
             emergency_kind: cred.emergency_kind[n],
             emergency_year: self.emergency_year(cred.emergency_weeks_left[n]),
             bill_from_excess: last.bill_excess,
@@ -240,7 +244,7 @@ impl Money<'_> {
                 fineness,
                 coins,
                 premium: Fx::from_permille(premium),
-                value: (i128::from(coins) * i128::from(premium) / 1000) as i64,
+                value: hoard_offer(coins, premium),
             }
         })
         .collect()

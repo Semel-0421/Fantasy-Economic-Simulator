@@ -10,7 +10,7 @@ use fes_core::Fx;
 use fes_sim::agents::credit_system::state_spread;
 use fes_sim::agents::PurseState;
 use fes_sim::economy::coinage::Coinage;
-use fes_sim::economy::credibility::Credibility;
+use fes_sim::economy::credibility::{Credibility, RECOINING, RECOIN_PAUSED};
 use fes_sim::economy::credibility_math::{bond_spread, fiscal_score, yearly_average};
 use fes_sim::economy::hoards::{hoard_in, row_premium};
 use fes_sim::economy::CurrencyState;
@@ -66,7 +66,6 @@ fn view_matches_the_state() {
         assert_eq!(row.deficit_years, c.deficit_years[n]);
         assert_eq!(row.clean_years, c.clean_years[n]);
         assert_eq!(row.debased_this_year, c.debased_this_year[n] != 0);
-        assert_eq!(row.recoining, c.recoining[n] != 0);
         assert_eq!(row.emergency_kind, c.emergency_kind[n]);
         assert_eq!(row.remint_gain, c.remint_gain[n]);
         assert_eq!(row.recoin_metal, c.recoin_metal[n]);
@@ -76,6 +75,21 @@ fn view_matches_the_state() {
     let rules = &config.hoard;
     let counter = (i64::from(v.hoard_fee_permille), i64::from(v.risk_permille));
     assert_eq!(counter, (rules.fee_permille, rules.risk_permille));
+}
+
+#[test]
+fn a_paused_recoinage_is_not_shown_as_running() {
+    let mut sim = build_sample(&[]);
+    for (state, shown) in [
+        (0, (false, false)),
+        (RECOINING, (true, false)),
+        (RECOIN_PAUSED, (false, true)),
+    ] {
+        let world = &mut sim.context_mut().world;
+        world.get_mut::<Credibility>().recoining[N] = state;
+        let row = &view(&sim).nations[N];
+        assert_eq!((row.recoining, row.recoinage_paused), shown, "{state}");
+    }
 }
 
 #[test]

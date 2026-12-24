@@ -7,6 +7,7 @@ use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::economy::coinage::Coinage;
 use crate::economy::credibility::Credibility;
+use crate::economy::credibility_math::{hoard_cost, hoard_fee, hoard_offer};
 use crate::economy::hoards::{hoard_in, hoard_out, row_premium, PlayerHoards, Row};
 use crate::stats::{transfer, Account, TransferKind};
 
@@ -23,13 +24,12 @@ struct Trade {
 }
 
 impl Trade {
-    /// `markup`: what the bank adds to the price, permille.
+    /// `price`: of a premium, the price of the trade.
     fn quote(
         ctx: &SimContext,
         bank: i32,
         row: Row,
-        coins: i64,
-        markup: i64,
+        price: impl Fn(i64) -> i64,
     ) -> Result<Self, CommandResult> {
         let purse = purse_at_branch(ctx, bank)?;
         let nation = ctx.world.get::<PrivateBanks>().nation_of(bank);
@@ -38,12 +38,8 @@ impl Trade {
         }
         let config = &ctx.services.database.config;
         let continent = local_continent(ctx) as i32;
-        let premium = row_premium(&ctx.world, config, continent, row);
-        let price = i128::from(coins) * i128::from(premium) * i128::from(1000 + markup) / 1_000_000;
-        let fee = price * i128::from(config.hoard.fee_permille) / 1000;
-        let (Ok(price), Ok(fee)) = (i64::try_from(price), i64::try_from(fee)) else {
-            return Err(fail("That is more than any bank changes."));
-        };
+        let price = price(row_premium(&ctx.world, config, continent, row));
+        let fee = hoard_fee(price, config.hoard.fee_permille);
         Ok(Self {
             purse,
             bank: Account::Group(bank),
@@ -86,7 +82,9 @@ impl BuyHoard {
         );
         let rules = &ctx.services.database.config.hoard;
         let markup = i64::from(cred.risk_markup[continent]) * rules.risk_permille;
-        let trade = Trade::quote(ctx, self.bank, row, self.coins, markup)?;
+        let trade = Trade::quote(ctx, self.bank, row, |premium| {
+            hoard_cost(self.coins, premium, markup)
+        })?;
         let coinage = ctx.world.get::<Coinage>();
         if self.coins > coinage.circulating_of(trade.continent, row) {
             return Err(fail("Not that many of the coin are in circulation."));
@@ -144,7 +142,9 @@ impl SellHoard {
         if self.coins > hoards.held(local_continent(ctx) as i32, row) {
             return Err(fail("The hoard does not hold that many of the coin."));
         }
-        let trade = Trade::quote(ctx, self.bank, row, self.coins, 0)?;
+        let trade = Trade::quote(ctx, self.bank, row, |premium| {
+            hoard_offer(self.coins, premium)
+        })?;
         if free_capital(ctx, self.bank) < trade.price - trade.fee {
             return Err(fail_code(Code::NoFunds, &[], "The bank cannot pay that."));
         }

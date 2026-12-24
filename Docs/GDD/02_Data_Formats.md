@@ -410,7 +410,8 @@ Articles, all in the Gazette with the nation in `nation`: `Debasement` (9), `Rec
 Events: `Debased`, `RecoinageStarted`, `RecoinageCompleted`, `StandardCoinChanged`, `EmergencyStarted`, `EmergencyEnded`.
 
 Commands, at a branch of a trade bank: `BuyHoard { bank, coins }` buys the continent's standard coin;
-`SellHoard { bank, issuer, fineness, coins }` sells coins of a row the player keeps.
+`SellHoard { bank, issuer, fineness, coins }` sells coins of a row the player keeps. The counter rounds in the bank's favour:
+a price paid by the player and every fee up, a price paid to the player down.
 
 View `credibility` (`views/credibility.rs`): per nation the figures above with last year's bill by source (the five
 parts sum to the bills due), the sales and the parts of reminting and recoinage; per continent the standard coin,

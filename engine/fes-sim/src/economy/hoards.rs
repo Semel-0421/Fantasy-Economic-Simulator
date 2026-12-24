@@ -465,6 +465,12 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     ) else {
         return Ok(());
     };
+    let account = |&node: &i32| world.household_account_node(node) == node;
+    if !homes.hoards.holder.iter().all(account) {
+        return Err(SimError::Invalid(
+            "A household hoard is not at a household account.".into(),
+        ));
+    }
     let nodes = ctx.services.get::<NodeTable>();
     let mut kept: BTreeMap<(i32, Row), i128> = BTreeMap::new();
     let mut count = |holdings: &Holdings, continent_of: &dyn Fn(i32) -> i32| {

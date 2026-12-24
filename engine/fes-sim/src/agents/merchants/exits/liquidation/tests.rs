@@ -11,6 +11,8 @@ use crate::agents::intermediation::{Debt, DebtKind, DeliveryTerm, Employment, Su
 use crate::agents::merchant_vehicles::CART;
 use crate::agents::merchants::exits::list_bankrupts;
 use crate::agents::merchants::go_bankrupt_all;
+use crate::agents::private_banks::lender::{lenders_of, pay_out_loan};
+use crate::agents::private_banks::term::{open_deposit, TermBuckets};
 use crate::agents::{
     AgentTable, BankState, BillRoom, ContractTable, GroupTable, NpcLoanTable, PrivateBanks,
 };
@@ -604,4 +606,51 @@ fn free_shelf_lots_are_offered_to_the_dealer() {
     assert_eq!(s.cash(creditor), 90);
     let markets = s.world().get::<MarketStore>();
     assert_eq!(markets.owned_by(cell, Account::Group(s.dealer)), 10);
+}
+
+/// A loan lent from a time deposit: the price of its cargo reaches the depositor's bank coins or,
+/// after the loss, the depositor, and never the bank's capital.
+#[test]
+fn a_pledge_sold_for_a_loan_from_time_deposits_pays_the_depositors() {
+    let mut s = Case::new(0, 2 * BID);
+    let home = s.solo.home;
+    let services = &s.solo.sim.context().services;
+    let nation = services
+        .get::<NodeBanks>()
+        .nation_of(services.get::<NodeTable>(), home);
+    let config = services.database.config.clone();
+    let lender = lenders_of(s.world().get::<PrivateBanks>(), nation)[0];
+    let bank = lender.group().expect("a private bank");
+    let (saver, spent_at) = (s.group(), s.group());
+    let Account::Group(group) = saver else {
+        unreachable!()
+    };
+    set_group_cash(s.solo.ctx(), group, 100);
+    let (row, account) = (s.solo.row, s.account());
+    let world = s.solo.world_mut();
+    let term = config.bank_term_weeks.iter().copied().max().unwrap();
+    assert_eq!(open_deposit(world, &config, saver, bank, term, 100), 100);
+    let owed = pay_out_loan(world, &config, lender, account, (100, 0), Some(TURN + 1));
+    assert_eq!((owed.balance, owed.capital_part), (100, 0));
+    crate::stats::transfer(world, account, spent_at, 100, TransferKind::Purchase);
+    let loans = world.get_mut::<NpcLoanTable>();
+    loans.add(merchant_borrower(row), lender.0, 100, 10);
+    *loans.capital_part.last_mut().unwrap() = 0;
+    let capital = s.cash(Account::Group(bank));
+    let sound = |s: &Case| {
+        let buckets = s.world().get::<TermBuckets>();
+        let own = (0..buckets.count()).filter(|&at| buckets.bank[at] == bank);
+        let due: i64 = own.map(|at| buckets.idle[at] + buckets.interest[at]).sum();
+        assert_eq!(buckets.coins[bank as usize], due, "full reserve");
+        assert_eq!(s.cash(Account::Group(bank)), capital);
+        due
+    };
+    assert_eq!(sound(&s), 0);
+
+    s.cargo(6);
+    s.settle();
+    assert_eq!(sound(&s), 20, "two units to the dealer");
+    s.sell(6, 5); // two of them the dealer's
+    s.pay_estates();
+    assert_eq!((sound(&s), s.cash(saver)), (20, 20));
 }

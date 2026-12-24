@@ -532,6 +532,28 @@ pub(super) fn record_refund(
     }
 }
 
+/// A row takes over `coins` of a tax debt. What it pays goes to the treasury alone, so this part
+/// loses its attribution to the company's periods.
+pub(crate) fn pass_company_tax_allotment(world: &mut WorldState, debt: &Debt, coins: i64) {
+    let Some(key) = SettlementKey::from_debt(debt).filter(|_| debt.kind == DebtKind::Tax) else {
+        return;
+    };
+    let arrears = &mut ledger_mut(world).tax_arrears;
+    let Some(payment) = arrears.get_mut(&key) else {
+        return;
+    };
+    let mut left = coins;
+    for part in payment.arrears.iter_mut().rev() {
+        let passed = left.min(part.principal);
+        part.principal -= passed;
+        left -= passed;
+    }
+    payment.arrears.retain(|part| part.principal > 0);
+    if payment.arrears.is_empty() {
+        arrears.remove(&key);
+    }
+}
+
 pub(crate) fn discard_company_tax_allotment(world: &mut WorldState, debt: &Debt) {
     if debt.kind == DebtKind::Tax {
         if let Some(key) = SettlementKey::from_debt(debt) {

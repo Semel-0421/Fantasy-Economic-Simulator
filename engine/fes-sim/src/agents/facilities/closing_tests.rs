@@ -1,15 +1,20 @@
 use super::*;
 use crate::agents::asset_prices::{households_holder, PLAYER_HOLDER};
-use crate::agents::cargo::merchant_holder;
+use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::intermediation::custody::ClaimCause;
 use crate::agents::intermediation::{Debt, DebtKind};
+use crate::agents::merchants::exits::estate::{
+    hold_for_clients, inherit_claims, pay_estates, ClientGoods, EstateClaim,
+};
+use crate::agents::merchants::exits::PayRank;
 use crate::agents::private_banks::deposits::{deposit, player_deposit_in};
 use crate::agents::private_banks::PrivateBanks;
 use crate::agents::share_capital::{with_desk, IssueRight, ShareCapital};
 use crate::agents::share_income::{Holding, ShareIncome};
 use crate::agents::{
-    GroupTable, IncomeTaxState, PlayerState, RequestBoard, ShareTable, ShortTable,
+    AgentTable, GroupTable, IncomeTaxState, PlayerState, RequestBoard, ShareTable, ShortTable,
 };
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::HouseholdCash;
 use crate::stats::macro_accounts::lines::{boundary_line, BoundaryLine};
 use crate::world::NodeBanks;
@@ -341,4 +346,61 @@ fn a_farm_due_to_close_that_a_bank_seizes_is_due_no_more() {
     crate::agents::production::bankruptcy::seize_facility(ctx, f);
 
     assert!(!is_closing(&ctx.world, f));
+}
+
+/// Row 0's estate owes the facility 40 and keeps three units of its goods.
+fn estate_of_a_debtor(sim: &mut Simulation, f: usize) -> (i32, i32) {
+    let ctx = sim.context_mut();
+    let row = Account::Facility(f as i32);
+    let nodes = ctx.services.get::<NodeTable>();
+    let node = ctx.world.get::<FacilityTable>().node[f];
+    let currency = lot_owner_currency(&ctx.world, nodes, row).unwrap();
+    let market = ctx.world.get::<MarketStore>();
+    let mut goods = 0..ctx.services.database.goods.len() as i32;
+    let sold = |&good: &i32| {
+        local_market(nodes, market, node, good).is_some_and(|cell| market.consign_room(cell) > 9)
+    };
+    let good = goods.find(sold).unwrap();
+    ctx.world.get_mut::<AgentTable>().home[0] = node;
+    let held = ClientGoods::new(3, row, (node, good), CargoLot::new(3, None));
+    hold_for_clients(ctx, 0, vec![held]);
+    let claims = [PayRank::Operating, PayRank::Credit]
+        .map(|rank| EstateClaim::new(rank, row, (20, currency)));
+    inherit_claims(&mut ctx.world, 0, claims.to_vec());
+    let estate = &ctx.world.get::<ContractTable>().exits.estates[&0];
+    (estate.group, good)
+}
+
+#[test]
+fn what_an_estate_owes_a_closing_facility_goes_to_its_heir() {
+    for owned in [true, false] {
+        let (mut sim, f) = scene(0);
+        if !owned {
+            sim.context_mut().world.get_mut::<FacilityTable>().group[f] = -1;
+        }
+        let (estate, good) = estate_of_a_debtor(&mut sim, f);
+        let estates = &mut sim.context_mut().world.get_mut::<ContractTable>().exits;
+        let claims = &mut estates.estates.get_mut(&0).unwrap().batches[0].claims;
+        claims[1].bearers = vec![(Account::Facility(f as i32), 20)];
+        assert!(is_free(&sim, f), "an estate has no time limit");
+
+        let heir = heir_of(sim.world(), f);
+        close(&mut sim, f);
+        let held = |sim: &Simulation, who: Account| -> i32 {
+            let lots = sim.world().get::<MarketStore>().titled_lots();
+            let own = lots.filter(|(_, lot)| lot.owner == who);
+            own.map(|(_, lot)| lot.units).sum()
+        };
+        let ctx = sim.context_mut();
+        let (coins, units) = (heir.spendable(&ctx.world).unwrap(), held(&sim, heir));
+        let ctx = sim.context_mut();
+        ctx.world.get_mut::<GroupTable>().cash[estate as usize] = 40;
+        let mut budget = ExchangeBudget::take(&mut ctx.world);
+        pay_estates(ctx, &mut budget);
+        budget.put_back(&mut ctx.world);
+        assert_eq!(heir.spendable(sim.world()).unwrap() - coins, 40);
+        assert_eq!(held(&sim, heir) - units, 3, "good {good}");
+        assert_eq!(held(&sim, Account::Facility(f as i32)), 0);
+        assert_eq!(sim.world().get::<FacilityTable>().cash[f], 0);
+    }
 }

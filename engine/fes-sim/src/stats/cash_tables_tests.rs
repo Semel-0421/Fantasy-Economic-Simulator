@@ -151,3 +151,26 @@ fn every_transfer_kind_has_one_cash_line() {
     }
     assert_eq!(kinds.len(), LINES.len());
 }
+
+#[test]
+fn partnership_kinds_are_internal_and_recovery_is_not() {
+    use crate::stats::aggregate::is_internal;
+    assert!(is_internal(ProfitShare) && is_internal(PartnerDistribution));
+    assert!(is_internal(InternalFunding) && !is_internal(EstateRecovery));
+}
+
+#[test]
+fn the_merchant_exit_kinds_survive_a_save() {
+    for (tag, kind) in [
+        (49, ProfitShare),
+        (50, PartnerDistribution),
+        (51, EstateRecovery),
+    ] {
+        let mut writer = fes_core::io::DotNetWriter::new(Vec::new());
+        crate::stats::write_kind_code(kind, &mut writer);
+        let bytes = writer.into_inner();
+        assert_eq!(bytes, [tag]);
+        let read = crate::stats::read_kind_code(&mut fes_core::io::DotNetReader::new(&bytes));
+        assert_eq!(read.ok(), Some(kind));
+    }
+}

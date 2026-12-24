@@ -115,6 +115,7 @@ pub use carriage_plan::fitted_term;
 pub(crate) use carriage_plan::{company_job_bookings, relocation_booked_rows};
 pub(crate) use payment::SupplyPayment;
 pub use signing::{buyer_carried_price, carrying_order};
+pub(crate) use supply_week::close_supply_of;
 
 /// The group a party acts for: a group party itself; a merchant row acts for no group.
 fn party_group(_ctx: &SimContext, party: i32) -> Option<i32> {

@@ -38,6 +38,14 @@ impl CargoLot {
         self
     }
 
+    /// A lot whose owner is kept beside it, off any hold.
+    pub(crate) fn without_title(mut self) -> Self {
+        self.title = None;
+        self.replacement = false;
+        self.origin = None;
+        self
+    }
+
     /// The legal title if it is explicit. Legacy stock inherits its holder's title.
     pub fn title(self) -> Option<Account> {
         self.title.map(|(owner, _)| owner)
@@ -46,6 +54,12 @@ impl CargoLot {
     /// The contract bucket used by carriage and raid allocation.
     pub fn contract_id(self) -> Option<i32> {
         self.title.and_then(|(_, contract)| contract)
+    }
+
+    /// A group's or a facility's own goods, carried without a contract.
+    pub(crate) fn is_direct_load(&self) -> bool {
+        self.contract_id().is_none()
+            && matches!(self.title(), Some(Account::Group(_) | Account::Facility(_)))
     }
 
     /// True on the replacement leg, even when the owner is the same as on the original.
@@ -97,6 +111,22 @@ impl CargoTable {
         assert_eq!(lots.iter().map(|lot| lot.units).sum::<i32>(), units);
         self.change_quantity(holder, good, -units);
         lots
+    }
+
+    /// Takes every direct load off the holder, with its good.
+    pub(crate) fn take_direct_loads(&mut self, holder: i32) -> Vec<(i32, CargoLot)> {
+        let mut loads = Vec::new();
+        for (good, total) in self.collect(holder) {
+            let lots = self.basis.lots((holder, good), total);
+            let units = lots.filter(CargoLot::is_direct_load);
+            let units = units.map(|lot| lot.units).sum();
+            let taken = self
+                .basis
+                .take_where((holder, good), units, CargoLot::is_direct_load);
+            self.change_quantity(holder, good, -units);
+            loads.extend(taken.into_iter().map(|lot| (good, lot)));
+        }
+        loads
     }
 
     /// Uncommitted stock titled to this shipper, including stock that inherits the holder's title.

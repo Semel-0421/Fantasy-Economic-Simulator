@@ -1,4 +1,4 @@
-use super::{CellLots, LotFill, MarketStore, StoredLot};
+use super::{CellLots, LotBook, LotFill, MarketStore, StoredLot};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
 use crate::context::SimContext;
 use crate::parallel::ForkJoin;
@@ -398,6 +398,63 @@ impl MarketStore {
         );
     }
 
+    /// The lots of a bankrupt row, with what it owes for their storage, pass to its estate; their
+    /// (cell, sequence). Nothing may hold them by then but a buyer's order.
+    pub(crate) fn transfer_to_estate(&mut self, row: i32, estate: i32) -> Vec<(usize, u64)> {
+        let (seller, recipient) = (Account::Merchant(row), Account::Group(estate));
+        let lots = self.lots_owned_by(seller, None);
+        let lots: Vec<_> = lots.map(|(cell, lot)| (cell, lot.sequence)).collect();
+        self.move_storage_debts(seller, recipient);
+        self.transfer_lot_title(seller, recipient, None, None);
+        lots
+    }
+
+    /// The lots of an owner without what is reserved, pledged or held for an agency.
+    pub(crate) fn free_lots<'a>(
+        &'a self,
+        owner: Account,
+        cells: Option<&'a BTreeSet<usize>>,
+    ) -> impl Iterator<Item = (usize, LotFill)> + 'a {
+        self.lots_owned_by(owner, cells)
+            .filter(|(_, lot)| lot.agency.is_none())
+            .filter_map(|(cell, lot)| {
+                let units = self.lots.free_units(cell, &lot);
+                (units > 0).then(|| (cell, lot.allocate(units)))
+            })
+    }
+
+    /// Free units of single lots, by cell and sequence, pass to another owner. A whole lot keeps
+    /// its sequence; the units of a split one become the last lot of the cell with their part of
+    /// the cost, rounded down.
+    pub(crate) fn move_titled(
+        ctx: &mut SimContext,
+        from: Account,
+        to: Account,
+        chosen: &[(usize, u64, i32)],
+    ) {
+        if chosen.is_empty() {
+            return;
+        }
+        let nodes = ctx.services.get::<NodeTable>();
+        let currency = |owner| super::lot_owner_currency(&ctx.world, nodes, owner);
+        let implicit = currency(from).filter(|&source| Some(source) != currency(to));
+        let book = &mut ctx.world.get_mut::<Self>().lots;
+        for &(cell, sequence, units) in chosen {
+            book.move_lot(cell, sequence, units, (from, to, implicit));
+        }
+        let cells = chosen.iter().map(|&(cell, ..)| cell).collect();
+        Self::refresh_retitled_sale_currencies(ctx, from, to, Some(cells));
+    }
+
+    /// The units left of a lot; 0 once it is gone.
+    pub(crate) fn lot_units(&self, cell: usize, sequence: u64) -> i32 {
+        self.lots.lot(cell, sequence).map_or(0, |lot| lot.units)
+    }
+
+    pub(crate) fn lot_owner(&self, cell: usize, sequence: u64) -> Option<Account> {
+        self.lots.lot(cell, sequence).map(|lot| lot.owner)
+    }
+
     fn transfer_lot_title(
         &mut self,
         seller: Account,
@@ -420,6 +477,33 @@ impl MarketStore {
         }
         let debts = self.remove_market_fee_account(seller);
         debug_assert!(debts.is_empty());
+    }
+}
+
+impl LotBook {
+    fn move_lot(
+        &mut self,
+        cell: usize,
+        sequence: u64,
+        units: i32,
+        (from, to, implicit): (Account, Account, Option<i32>),
+    ) {
+        let lot = self.lot(cell, sequence).expect("a chosen lot");
+        assert!(lot.owner == from && lot.agency.is_none());
+        assert!((1..=self.free_units(cell, &lot)).contains(&units));
+        if units < lot.units {
+            let part = lot.allocate(units);
+            self.remove(cell, &[part]).expect("free units of the lot");
+            let currency = part.basis.and(part.basis_currency.or(implicit));
+            let moved = self.deposit(cell, to, units, part.intake_price, part.basis, currency);
+            assert!(moved, "the units fit back in their cell");
+            return;
+        }
+        let lots = self.cells.get_mut(&cell).expect("the cell of the lot");
+        let at = lots
+            .entries
+            .binary_search_by_key(&sequence, |lot| lot.sequence);
+        retitle_lot(&mut lots.entries[at.expect("the lot")], to, implicit);
     }
 }
 

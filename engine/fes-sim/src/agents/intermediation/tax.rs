@@ -12,7 +12,9 @@ mod tests;
 mod undo;
 mod weekly;
 
-pub(crate) use allotment::{discard_company_tax_allotment, record_company_tax_payment};
+pub(crate) use allotment::{
+    discard_company_tax_allotment, pass_company_tax_allotment, record_company_tax_payment,
+};
 pub use records::*;
 pub(crate) use retirement::SettledAccruals;
 pub(crate) use retiring::RetiringAccruals;
@@ -25,8 +27,8 @@ pub(crate) use severance::settle_severance;
 pub(crate) use undo::LedgerUndo;
 pub(crate) use weekly::{
     assess_closing_company_tax, assess_continuing_company_tax, defer_tax_fx_fee,
-    pay_company_refund, pay_company_tax, pending_company_taxpayers, retire_closings,
-    settle_weekly_company_tax,
+    pay_company_refund, pay_company_tax, pending_assessment, pending_company_taxpayers,
+    retire_closings, settle_weekly_company_tax,
 };
 
 use crate::stats::Account;
@@ -79,7 +81,7 @@ pub struct CompanyTaxLedger {
     pub(crate) capitalized: super::tax_books::CapitalizedPostings,
     settled_week: Option<i32>,
     pending_fx_fees: Vec<PendingTaxFxFee>,
-    pending_quarter: Option<PendingTaxQuarter>,
+    pub(in crate::agents::intermediation) pending_quarter: Option<PendingTaxQuarter>,
     allotment: allotment::AllotmentLedger,
     /// Closings' accruals waiting for one retirement pass. Transient, never saved.
     retiring: RetiringAccruals,
@@ -110,6 +112,7 @@ impl CompanyTaxLedger {
             .all(|fee| fee.reference_rates.len() == currencies)
     }
 
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.rates.is_empty()
             && self.periods.is_empty()

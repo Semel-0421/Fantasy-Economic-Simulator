@@ -56,7 +56,7 @@ mod tests {
     use crate::agents::facilities::OWNER_NPC;
     use crate::agents::finance::IncomeTaxState;
     use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
-    use crate::agents::intermediation::arrears::collect_arrears;
+    use crate::agents::intermediation::arrears::collect_toll_arrears as collect;
     use crate::agents::intermediation::hiring::Conversion;
     use crate::agents::intermediation::tax::{
         assess_company_tax, prepare_company_tax_periods, TaxVehicleBook,
@@ -245,7 +245,7 @@ mod tests {
             fee_rate: Fx::ZERO,
         };
         sell_the_cargo(&mut ctx.world, row, home, merchant);
-        assert_eq!(collect_arrears(&mut ctx.world, nodes, &mut conversion), 6);
+        assert_eq!(collect(&mut ctx.world, nodes, &mut conversion), 6);
         let cash = ctx.world.get::<AgentTable>().cash[index];
         let opening = ctx.world.get::<IncomeTaxState>().merchant_start[index];
         assert_eq!((cash, opening), (24, -6));
@@ -257,7 +257,7 @@ mod tests {
                 .mul_int(cash - opening),
             3
         );
-        assert_eq!(collect_arrears(&mut ctx.world, nodes, &mut conversion), 0);
+        assert_eq!(collect(&mut ctx.world, nodes, &mut conversion), 0);
         let collected: i64 = ctx
             .world
             .journal
@@ -285,7 +285,7 @@ mod tests {
                 row: Some(row),
                 outstanding: 1,
             });
-        assert_eq!(collect_arrears(&mut ctx.world, nodes, &mut conversion), 1);
+        assert_eq!(collect(&mut ctx.world, nodes, &mut conversion), 1);
         assert_eq!(ctx.world.get::<IncomeTaxState>().merchant_start[index], -6);
     }
 }

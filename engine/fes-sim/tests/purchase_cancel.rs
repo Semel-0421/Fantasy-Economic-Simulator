@@ -10,10 +10,12 @@ use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::receipts::{ReceiptBook, ReceiptId, ReceiptStatus, Side};
+use fes_sim::agents::AgentTable;
 use fes_sim::commands::trade::PurchaseCancelled;
 use fes_sim::economy::MarketStore;
 use fes_sim::pipeline::TurnPipeline;
 use fes_sim::stats::{Account, TransferKind};
+use fes_sim::testing::merchant_exits::member_working_cash;
 use fes_sim::{PlayerCommand, RejectCode, SimEventRecord};
 use std::collections::BTreeMap;
 
@@ -484,6 +486,28 @@ fn expected_books(m: &Market, before: &BTreeMap<Account, i64>) -> BTreeMap<Accou
     books
 }
 
+/// The coins companies gave their own members when the week closed: at most what each lacked of
+/// its working cash.
+fn add_top_ups(m: &Market, earlier: usize, books: &mut BTreeMap<Account, i64>) {
+    let (world, records) = (m.sim.world(), m.sim.world().journal.records().iter());
+    let closing = records.skip(earlier);
+    for record in closing.filter(|r| r.kind == TransferKind::InternalFunding) {
+        let Account::Merchant(row) = record.payee else {
+            panic!("{record:?}");
+        };
+        let company = world.get::<AgentTable>().group[row as usize];
+        assert_eq!(record.payer, Account::Group(company));
+        *books.entry(record.payer).or_default() -= record.amount;
+        let cash = books.entry(record.payee).or_default();
+        let lacked = member_working_cash(m.sim.context(), row) - *cash;
+        assert!(
+            (1..=lacked).contains(&record.amount),
+            "{lacked}: {record:?}"
+        );
+        *cash += record.amount;
+    }
+}
+
 /// One random action; returns the receipt of a purchase.
 fn act(m: &mut Market, rng: &mut DetRandom, sells: bool) -> Option<ReceiptId> {
     let quantity = 1 + rng.next_int(5);
@@ -567,11 +591,13 @@ fn window_property_mixed_trades_settle_as_recorded() {
             .all()
             .filter(|r| r.turn == turn && r.side == Side::Sell)
             .count();
-        let expected = expected_books(&m, &start);
+        let mut expected = expected_books(&m, &start);
         let nation = m.nation();
         let deposit = |m: &Market| m.sim.world().get::<BankState>().player_deposit[nation];
         let left = deposit(&m) - book.reserved_deposit(Account::NationalCustody(nation as i32));
+        let earlier = m.sim.world().journal.records().len();
         closing_window(&mut m);
+        add_top_ups(&m, earlier, &mut expected);
         assert_eq!(books(&m), expected, "window {window}");
         assert_eq!(deposit(&m), left, "window {window}");
         assert_eq!(money(&m), coins, "window {window}");

@@ -303,6 +303,10 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         let finish_week = crate::agents::intermediation::agency::finish_week;
         ctx.timed("finish:agency_finish_week", finish_week);
     }
+    if contracts {
+        let retained = crate::agents::intermediation::partnership::closing::pay_retained;
+        ctx.timed("finish:retained_companies", retained);
+    }
     if let Some(nodes) = ctx.services.try_get::<NodeTable>().filter(|_| contracts) {
         let mut budget = ExchangeBudget::take(&mut ctx.world);
         let mut conversion = Conversion {
@@ -324,6 +328,14 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         }
         budget.put_back(&mut ctx.world);
         tax?;
+    }
+    ctx.timed(
+        "finish:surplus_levy",
+        crate::agents::labor_market::levy_surplus,
+    );
+    if contracts && ctx.services.try_get::<NodeTable>().is_some() {
+        let close = crate::agents::intermediation::partnership::week::close_merchant_week;
+        ctx.timed("finish:merchant_week", close)?;
     }
     // Package C1b: the week's tax is read while the journal still holds every record of the turn.
     ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);

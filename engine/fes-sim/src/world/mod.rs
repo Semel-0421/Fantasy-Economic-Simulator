@@ -286,6 +286,11 @@ impl WorldState {
         table: &ContractTable,
         currencies: usize,
     ) -> Result<(), SimError> {
+        if !table.partnership.valid(self) || !table.exits.valid(self) {
+            return Err(SimError::Invalid(
+                "invalid saved partnership or merchant exit".into(),
+            ));
+        }
         let state = &table.intermediation;
         if state.spin_off_claims.values().any(|claim| {
             !self.is_title_owner(Account::Group(claim.creditor))
@@ -418,6 +423,15 @@ impl WorldState {
                 (account == crate::stats::Account::Group(group as i32)).then_some(coins)
             })
             .unwrap_or(0)
+    }
+
+    /// The households of `node` keep their coins with those of `core` from now on.
+    #[cfg(test)]
+    pub(crate) fn join_households(&mut self, node: i32, core: i32) {
+        let nodes = self.get::<crate::economy::HouseholdCash>().cash.len() as i32;
+        self.household_core = (0..nodes)
+            .map(|at| if at == node { core } else { at })
+            .collect();
     }
 
     pub(crate) fn household_account_node(&self, node: i32) -> i32 {

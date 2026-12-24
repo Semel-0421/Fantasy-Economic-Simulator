@@ -1,7 +1,10 @@
 use super::*;
-use crate::agents::intermediation::custody::ClaimCause;
+use crate::agents::intermediation::custody::{self, ClaimCause};
 use crate::agents::intermediation::{Debt, DebtKind};
+use crate::agents::merchants::exits::estate::{estate_goods, pay_estates};
+use crate::agents::merchants::exits::BankruptcyCause;
 use crate::agents::{FacilityTable, NpcLoanTable};
+use crate::economy::settlement::exchange::ExchangeBudget;
 
 fn assert_retry_after_reload(rig: &mut DispatchRig, id: i32, good: i32) {
     let row = rig.row as usize;
@@ -10,7 +13,7 @@ fn assert_retry_after_reload(rig: &mut DispatchRig, id: i32, good: i32) {
     rig.sim.context_mut().world.get_mut::<SimClock>().turn = 2;
     rig.restore();
     let saved = rig.sim.save();
-    go_bankrupt_all(rig.sim.context_mut(), [row]);
+    go_bankrupt_all(rig.sim.context_mut(), [(row, BankruptcyCause::OwnDebt)]);
     let table = rig.sim.world().get::<ContractTable>();
     assert_eq!(table.custody.returns[&id].original_returned, 0);
     assert!(table.custody.claims.is_empty());
@@ -33,7 +36,7 @@ fn assert_retry_after_reload(rig: &mut DispatchRig, id: i32, good: i32) {
         market.withdraw_owned(cell, Account::Households(rig.origin), 10),
         10
     );
-    go_bankrupt_all(ctx, [row]);
+    go_bankrupt_all(ctx, [(row, BankruptcyCause::OwnDebt)]);
     assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, owner), 10);
     assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 0);
     let table = ctx.world.get::<ContractTable>();
@@ -53,11 +56,12 @@ fn aggregate_custody_retries_held_returns_after_reload() {
         .fill(0);
     let id = rig.sign(0, 10, 100);
     rig.run(0);
+    rig.leave_carrier();
     let good = rig.destinations[0].1;
     let row = rig.row as usize;
     let holder = merchant_holder(rig.row);
     block_returns(&mut rig, good);
-    go_bankrupt_all(rig.sim.context_mut(), [row]);
+    go_bankrupt_all(rig.sim.context_mut(), [(row, BankruptcyCause::OwnDebt)]);
 
     let table = rig.sim.world().get::<ContractTable>();
     assert_eq!(table.custody.returns[&id].original_held, 10);
@@ -93,6 +97,7 @@ fn seed_pending_dismissal(ctx: &mut SimContext, row: i32, owner: i32, origin: i3
             last_week: 25,
             trigger: Some(20),
             pending: false,
+            cause: crate::agents::intermediation::DismissalCause::Wage,
         },
     );
     table.intermediation.debts.push(Debt {
@@ -107,9 +112,13 @@ fn seed_pending_dismissal(ctx: &mut SimContext, row: i32, owner: i32, origin: i3
     idle
 }
 
-fn assert_forced_release(ctx: &mut SimContext, row: i32, owner: i32, idle: usize) {
+fn assert_forced_release_at(
+    ctx: &mut SimContext,
+    week: i32,
+    (row, owner, idle): (i32, i32, usize),
+) {
     use crate::agents::intermediation::{hiring::payroll_employer, opening_employment};
-    ctx.world.get_mut::<SimClock>().turn = 39;
+    ctx.world.get_mut::<SimClock>().turn = week;
     ctx.world.journal.clear();
     crate::pipeline::begin_turn(ctx).unwrap();
     assert_eq!(opening_employment(ctx).forced_releases, 1);
@@ -140,7 +149,7 @@ fn reload_and_return_stock(
         market.withdraw_owned(cell, Account::Households(rig.origin), 10),
         10
     );
-    go_bankrupt_all(ctx, [row as usize]);
+    go_bankrupt_all(ctx, [(row as usize, BankruptcyCause::OwnDebt)]);
     let table = ctx.world.get::<ContractTable>();
     assert_eq!(table.custody.returns[&id].original_returned, 10);
     assert!(table.dismissals[&row].pending);
@@ -184,7 +193,7 @@ fn mandatory_release_waits_for_customer_title_and_reloads_the_latch() {
         assert!(ctx.world.get::<ContractTable>().dismissals[&row].pending);
 
         let ctx = reload_and_return_stock(&mut rig, (id, row, owner, good));
-        assert_forced_release(ctx, row, owner, idle);
+        assert_forced_release_at(ctx, 39, (row, owner, idle));
     }
 }
 
@@ -236,6 +245,92 @@ fn company_estate_sells_existing_stock_but_cannot_make_a_new_purchase() {
     assert!(fill.fills.iter().any(|fill| fill.owner == estate));
 }
 
+/// Clears the whole shelf of `good` at the origin.
+fn free_room(rig: &mut DispatchRig, good: i32) -> usize {
+    let origin = rig.origin;
+    let market = rig.sim.context_mut().world.get_mut::<MarketStore>();
+    let cell = market.try_find_cell(origin as usize, good).unwrap();
+    let units = market.owned_by(cell, Account::Households(origin));
+    market.withdraw_owned(cell, Account::Households(origin), units);
+    cell
+}
+
+fn units_in_estates(rig: &DispatchRig) -> i32 {
+    let goods = estate_goods(rig.sim.world());
+    goods.map(|(_, _, _, lot)| lot.units).sum()
+}
+
+#[test]
+fn client_goods_go_to_the_estate_and_back_to_their_owner() {
+    let mut rig = DispatchRig::new();
+    let id = rig.sign(0, 7, 100);
+    rig.leave_carrier();
+    let (row, good) = (rig.row as usize, rig.destinations[0].1);
+    let owner = Account::Merchant(rig.shipper);
+    block_returns(&mut rig, good);
+    let fail = |rig: &mut DispatchRig, week| {
+        let ctx = rig.sim.context_mut();
+        ctx.world.get_mut::<SimClock>().turn = week;
+        go_bankrupt_all(ctx, [(row, BankruptcyCause::OwnDebt)]);
+        let waits = &ctx.world.get::<ContractTable>().custody.pending_rows;
+        waits.contains_key(&(row as i32))
+    };
+    for week in 1..=13 {
+        assert!(fail(&mut rig, week), "week {week}");
+    }
+    assert_eq!(units_in_estates(&rig), 0);
+    assert!(!fail(&mut rig, 14), "the wait has ended");
+    assert_eq!(units_in_estates(&rig), 7);
+    let returns = &rig.sim.world().get::<ContractTable>().custody.returns[&id];
+    assert_eq!((returns.original_held, returns.original_returned), (7, 7));
+
+    // The goods in the estate pass the load checks.
+    rig.restore();
+    assert_eq!(units_in_estates(&rig), 7);
+    let cell = free_room(&mut rig, good);
+    let ctx = rig.sim.context_mut();
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    pay_estates(ctx, &mut budget);
+    budget.put_back(&mut ctx.world);
+    assert_eq!(units_in_estates(&rig), 0);
+    let markets = rig.sim.world().get::<MarketStore>();
+    assert_eq!(markets.owned_by(cell, owner), 7);
+}
+
+#[test]
+fn a_pending_dismissal_ends_after_the_wait_and_the_next_opening() {
+    use crate::agents::intermediation::opening_employment;
+    let mut rig = DispatchRig::new();
+    rig.sign(0, 7, 100);
+    let (row, owner, good) = (rig.row, rig.carrier, rig.destinations[0].1);
+    block_returns(&mut rig, good);
+    let origin = rig.origin;
+    let ctx = rig.sim.context_mut();
+    ctx.world.get_mut::<SimClock>().turn = 26;
+    let idle = seed_pending_dismissal(ctx, row, owner, origin);
+    crate::pipeline::begin_turn(ctx).unwrap();
+    for week in 26..=52 {
+        ctx.world.get_mut::<SimClock>().turn = week;
+        if week == 39 {
+            crate::pipeline::begin_turn(ctx).unwrap();
+            assert_eq!(
+                opening_employment(ctx).forced_releases,
+                0,
+                "a week too early"
+            );
+        }
+        if week == 52 {
+            break;
+        }
+        go_bankrupt_all(ctx, [(row as usize, BankruptcyCause::OwnDebt)]);
+        assert!(ctx.world.get::<ContractTable>().dismissals[&row].pending);
+    }
+    assert_forced_release_at(ctx, 52, (row, owner, idle));
+    let rows = &ctx.world.get::<ContractTable>().exits.rows;
+    assert_eq!(rows[&row].waiting_since, None);
+    assert_eq!(units_in_estates(&rig), 7);
+}
+
 fn block_returns(rig: &mut DispatchRig, good: i32) {
     let ctx = rig.sim.context_mut();
     ctx.world.get_mut::<AgentTable>().cash[rig.row as usize] = -10_000;
@@ -255,6 +350,7 @@ fn bankruptcy_prefers_a_reachable_shelf_then_uses_a_warehouse() {
     for shelf_has_room in [true, false] {
         let mut rig = DispatchRig::new();
         let id = rig.sign(0, 6, 50);
+        rig.leave_carrier();
         let (destination, good) = rig.destinations[0];
         let owner = Account::Merchant(rig.shipper);
         block_returns(&mut rig, good);
@@ -276,7 +372,7 @@ fn bankruptcy_prefers_a_reachable_shelf_then_uses_a_warehouse() {
                 6
             );
         }
-        go_bankrupt_all(ctx, [rig.row as usize]);
+        go_bankrupt_all(ctx, [(rig.row as usize, BankruptcyCause::OwnDebt)]);
         let market = ctx.world.get::<MarketStore>();
         assert_eq!(
             market.owned_by(cell, owner),
@@ -296,13 +392,14 @@ fn bankruptcy_prefers_a_reachable_shelf_then_uses_a_warehouse() {
 fn same_turn_bank_service_does_not_seize_returned_title() {
     let mut rig = DispatchRig::new();
     let id = rig.sign(0, 7, 50);
+    rig.leave_carrier();
     let (origin, good) = (rig.origin, rig.destinations[0].1);
     let owner = Account::Merchant(rig.shipper);
     let row = rig.row as usize;
     let ctx = rig.sim.context_mut();
     ctx.world.get_mut::<AgentTable>().cash[row] = -10_000;
     ctx.world.get_mut::<GroupTable>().cash[rig.carrier as usize] = 0;
-    go_bankrupt_all(ctx, [row]);
+    go_bankrupt_all(ctx, [(row, BankruptcyCause::OwnDebt)]);
     let turn = ctx.turn();
     let loans = ctx.world.get_mut::<NpcLoanTable>();
     let loan = loans.borrower.len();
@@ -351,7 +448,7 @@ fn assert_v44_split(table: &ContractTable, id: i32) {
 }
 
 #[test]
-fn bankruptcy_payments_follow_v44_and_write_off_client_residue_once() {
+fn forced_release_payments_follow_v44_and_write_off_client_residue_once() {
     let mut rig = DispatchRig::new();
     let id = rig.sign(0, 10, 50);
     let row = rig.row;
@@ -392,7 +489,8 @@ fn bankruptcy_payments_follow_v44_and_write_off_client_residue_once() {
     table
         .custody
         .add_claim(id, ClaimCause::Damages, debt(DebtKind::Shipper, owner, 40));
-    go_bankrupt_all(ctx, [row as usize]);
+    // What a forced release runs: the row is a member, so it does not go bankrupt itself.
+    custody::close(ctx, row);
     assert_v44_split(ctx.world.get::<ContractTable>(), id);
     assert_eq!(Account::Merchant(row).spendable(&ctx.world), Some(0));
     assert_eq!(group.spendable(&ctx.world), Some(0));
@@ -414,7 +512,7 @@ fn bankruptcy_payments_follow_v44_and_write_off_client_residue_once() {
     rig.restore();
     let ctx = rig.sim.context_mut();
     let before = ctx.world.journal.accruals().len();
-    go_bankrupt_all(ctx, [row as usize]);
+    custody::close(ctx, row);
     assert_eq!(ctx.world.journal.accruals().len(), before);
     let claim = &ctx.world.get::<ContractTable>().custody.claims[0];
     assert_eq!((claim.paid, claim.written_off), (15, 25));

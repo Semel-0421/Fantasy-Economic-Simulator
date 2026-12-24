@@ -108,6 +108,15 @@ Both maps tag `solith`, `argen`, `solith_jewellery` and `argen_plate` as `treasu
 
 The `sp_solith` and `sp_argen` sites remain exclusive to their respective primary mines. The maps add 14 sites in fullscale and 3 in free. The core-only Tertiary facility `transmutation_works` has no terrain requirement and only a `recipe_e4` entry. [Draft] `transmutation_e4` takes 40 `alchemic_reagent` and 10 `copper` for 40 `solith`, all Mid. The crown has first refusal. Mining rights, quotas and the extra mine demand from the crown do not apply to the works.
 
+## Merchant exit save sections
+
+| Section | Version | Contents |
+|---|---|---|
+| `agents.contracts` | 14 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Only version 14 loads. |
+| `stats.merchant_exits` | 1 | Counters since the start: bankruptcies and dismissals by cause, write-offs by rank and bearer, recoveries, dormant weeks, calls, distributions, working shares |
+
+Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`. Debt kinds: 11 `OwnUpkeep`, 12 `OwnRouteFee`. Group kind 11 is the estate of a merchant.
+
 ## Coinage and metal save sections (DEC-146, DEC-147)
 
 | Section | Version | Contents |
@@ -119,12 +128,12 @@ The `sp_solith` and `sp_argen` sites remain exclusive to their respective primar
 | `economy.mining_rights` | 1 | Rights by mine and quotas by nation and metal |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
-| `stats.history` | 26 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 26 loads. All other versions are refused without conversion. |
+| `stats.history` | 27 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 27 loads. All other versions are refused without conversion. |
 
-### The statistics series of `stats.history` (version 26)
+### The statistics series of `stats.history` (version 27)
 
 All values are integers or raw `Fx`. Version 25 added a goods position to the changes of a group's owner and
-the money totals to the regional records. The section is outside the world hash, and no rule of the game reads it.
+the money totals to the regional records; version 27 the transfers of the merchant exits. The section is outside the world hash, and no rule of the game reads it.
 
 | Part, in order | Contents |
 |---|---|
@@ -172,7 +181,7 @@ changing a default in code does.
 | markets.producer_float_permille | 500 | share of a float, as the week starts, that producers may be paid from |
 | labor.base_employment_permille, labor.min_employment_permille, labor.max_employment_permille | 900, 500, 1000 | employment rate at long-run activity, and its limits ([Draft]) |
 | labor.response_permille, labor.long_run_response_permille | 500, 125 | quarterly share of the way toward the target rate, and of the long-run level toward activity ([Draft]) |
-| labor.merchant_wage_permille, labor.merchant_buffer_permille | 100, 1000 | weekly wage share of a group's cash above the buffer, at full employment; the buffer as a share of starting cash ([Draft]) |
+| labor.merchant_wage_permille, labor.merchant_buffer_permille | 100, 1000 | weekly wage share of a group's cash above the buffer, at full employment; the buffer as a share of starting cash. A member of a trading company or carrier pays on its own capital only; direct hires pay nothing ([Draft]) |
 | labor.<level>.wage_weight_permille | 3000 / 3000 / 2500 / 2000 / 1000 | wage per head by level (DEC-076) |
 | noble.royal_share_permille, noble.city_share_permille, noble.village_share_permille, noble.aid_permille, noble.protection_permille, noble.spend_permille | 100, 100, 100, 200, 500, 20 | houses' tax shares, yearly aid, protection owed, weekly spending (DEC-076) |
 | labor.village_wage_away_permille | 500 | share of village facility wages paid to the nation's towns (DEC-077) |
@@ -240,7 +249,16 @@ changing a default in code does.
 | facility.repurpose_cost_permille | 500 | share of the new type's value that a change of use costs (DEC-125) |
 | facility.close_loss_years | 999 | losing tax years in a row that close a facility; 999 is off (DEC-120) |
 | merchants.<level>.max_weight, merchants.<level>.max_size | 4000/4000/2000/1000/400, 3200/3200/1600/800/300 | cargo limits per merchant group ([Draft]) |
-| merchants.<level>.upkeep, merchants.bankrupt_weeks | 50/40/30/20/10, 5 | weekly upkeep of a detailed group, weeks below zero before bankruptcy ([Draft]) |
+| merchants.<level>.upkeep, merchants.bankrupt_weeks | 50/40/30/20/10, 5 | weekly upkeep of a detailed group, age in weeks of its oldest unpaid debt that makes it bankrupt ([Draft]) |
+| merchants.profit_share_trading_permille, merchants.profit_share_carrier_permille | 500, 500 | the company's part of a member's profit; the rest is the member's working share ([Draft]) |
+| merchants.trade_weeks_trading, merchants.trade_weeks_carrier | 8, 8 | weeks of upkeep in a member's working cash above `merchants.reserve_upkeep_weeks` ([Draft]) |
+| merchants.capital_ceiling, merchants.loss_limit | 5, 3 | in working cash: the most capital a company puts into a member, and the loss that dismisses it ([Draft]) |
+| merchants.partner_reserve_weeks | 13 | weeks of wages a company keeps before it pays its partners ([Draft]) |
+| merchants.stall_weeks, merchants.idle_weeks | 13, 26 | weeks below working cash without a trip, and weeks without any work, that dismiss a member ([Draft]) |
+| merchants.loan_default_weeks, merchants.bill_default_weeks | 26, 13 | overdue weeks after which a loan or a recourse bill makes its merchant bankrupt; the first must be above `bank.grace_weeks` ([Draft]) |
+| merchants.exit_wait_weeks | 13 | longest wait of a bankrupt for its clients' goods or for room at the shelf ([Draft]) |
+| merchants.restart_wait_weeks | 52 | least weeks from one bankruptcy to the restart after the next ([Draft]) |
+| merchants.loan_wait_weeks | 52 | weeks without a new loan or bill after one was written off ([Draft]) |
 | merchants.traits, merchants.rumors | 1, 0 | merchant traits; judging prices by memory and rumor ([Draft]) |
 | merchants.weigh_sales | 1 | groups weigh selling here against carrying the load on; 0 sells all on arrival (DEC-093) |
 | merchants.judge_hops | 1, sample data 3 (DEC-095) | how many markets ahead a group values a load |
@@ -397,7 +415,7 @@ A save from before these packages does not load, and no converter is written.
 | `economy.household_hoards` (version 1) | coins kept by the households of a node, by issuer and fineness, the balance of each account and the weeks left of a release |
 | `economy.player_hoards` (version 1) | the player's hoard by continent, issuer and fineness, and what each nation's trade bank sold this week |
 
-`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 26: articles and pending
+`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 27: articles and pending
 news name a nation.
 
 Accounts: `HouseholdHoard` (tag 21, by node) and `PlayerHoard` (tag 22, by continent). Their coins are conserved and

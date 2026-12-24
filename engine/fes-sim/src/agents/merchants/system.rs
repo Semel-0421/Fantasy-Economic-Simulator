@@ -3,6 +3,15 @@
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
 use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
+use super::exits::{
+    dormancy::{is_dormant, revive_dormant},
+    estate::pay_estates,
+    list_bankrupts,
+    own_debts::collect_own_debts,
+    step_down_vehicles,
+    waits::end_held_arrivals,
+    BankruptcyCause,
+};
 use super::job::{DetailedJob, JobGroups, JobPlaces, JobRules, JobState, Scratch};
 use super::needs::refresh_needs;
 use super::statics::Statics;
@@ -10,6 +19,7 @@ use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::groups::insurance_guild;
 use crate::agents::intermediation::carriage::utilisation;
+use crate::agents::intermediation::custody;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::private_banks::resolution::resting;
@@ -20,6 +30,7 @@ use crate::agents::{
 };
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -30,6 +41,7 @@ use crate::world::{
 };
 use fes_core::det::det_hash;
 use fes_core::Fx;
+use std::collections::BTreeMap;
 
 /// `agents.merchants`. Its fields are scratch and caches; none carries state across turns that
 /// the saved sections do not determine.
@@ -346,17 +358,13 @@ impl MerchantSystem {
             ),
             field("MerchantSystem.scratch.trip_stats", x.trip_stats.to_vec()),
             field(
-                "MerchantSystem.scratch.bankrupt",
-                self.scratch.bankrupt.iter().map(|&x| x as i64).collect(),
-            ),
-            field(
                 "MerchantSystem.scratch.insolvent",
                 self.scratch.insolvent.iter().map(|&x| x as i64).collect(),
             ),
             field(
-                "MerchantSystem.scratch.relocating_rows",
+                "MerchantSystem.scratch.resting_rows",
                 self.scratch
-                    .relocating_rows
+                    .resting_rows
                     .iter()
                     .map(|&x| x as i64)
                     .collect(),
@@ -387,13 +395,15 @@ impl MerchantSystem {
         traits
     }
 
-    /// The rows a relocation holds and the rows of estates whose custody is pending.
+    /// The rows a relocation holds, the dormant rows and the rows of estates whose custody is pending.
     fn prepare_job_rows(&mut self, ctx: &SimContext) {
-        self.scratch.relocating_rows.clear();
-        self.scratch.relocating_rows.extend(
-            (0..ctx.world.get::<AgentTable>().count())
-                .filter(|&row| row_is_committed(&ctx.world, row as i32)),
-        );
+        self.scratch.resting_rows.clear();
+        self.scratch
+            .resting_rows
+            .extend((0..ctx.world.get::<AgentTable>().count()).filter(|&row| {
+                let row = row as i32;
+                row_is_committed(&ctx.world, row) || is_dormant(&ctx.world, row)
+            }));
         self.scratch.insolvent.clear();
         self.scratch.insolvent.extend(
             ctx.world
@@ -473,12 +483,29 @@ impl MerchantSystem {
         ctx.timed("merchants/accept_supply_arrivals", |ctx| {
             crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals)
         });
+        self.settle_own_debts(ctx);
+    }
+
+    /// The rows pay their own debts, and those that stay insolvent are bankrupt.
+    fn settle_own_debts(&mut self, ctx: &mut SimContext) {
+        end_held_arrivals(ctx);
+        ctx.timed("merchants/own_debts", |ctx| {
+            let mut budget = ExchangeBudget::take(&mut ctx.world);
+            collect_own_debts(ctx, &mut budget);
+            pay_estates(ctx, &mut budget);
+            custody::retry_escrows(ctx, &mut budget);
+            budget.put_back(&mut ctx.world);
+        });
         let mark = ctx.world.probe().timer();
-        let mut bankrupt = std::mem::take(&mut self.scratch.bankrupt);
-        bankrupt.extend_from_slice(&self.scratch.insolvent);
-        bankrupt.sort_unstable();
-        bankrupt.dedup();
-        go_bankrupt_all(ctx, bankrupt.into_iter().map(|a| a as usize));
+        revive_dormant(ctx);
+        step_down_vehicles(ctx);
+        let mut bankrupt: BTreeMap<i32, BankruptcyCause> =
+            list_bankrupts(ctx).into_iter().collect();
+        for &row in &self.scratch.insolvent {
+            bankrupt.entry(row).or_insert(BankruptcyCause::OwnDebt);
+        }
+        let bankrupt = bankrupt.into_iter();
+        go_bankrupt_all(ctx, bankrupt.map(|(row, cause)| (row as usize, cause)));
         self.record_trip_stats(ctx);
         ctx.world.probe().stop("merchants/bankruptcies", mark);
     }
@@ -688,7 +715,6 @@ impl MerchantSystem {
         x.cell_bits.resize(markets * goods.div_ceil(64), 0);
         x.cells_before.resize(markets * goods.div_ceil(64), 0);
         x.cell_words = 0;
-        x.bankrupt.clear();
         let banks = ctx.world.get::<PrivateBanks>();
         let groups = ctx.world.get::<GroupTable>();
         let share = if db.config.hedge_fee.raw() > 0 {

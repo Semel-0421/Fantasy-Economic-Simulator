@@ -1,5 +1,7 @@
 # Merchant algorithm: draft improvement plan
 
+**Amended 2026-12-23** (approved by the user): section 4 of the [merchant exits design](../specs/2026-12-23-merchant-exits-design.md) changes the rules marked below. The last section lists them.
+
 2026-12-06 · `rust-port` · base `5557bad` · **Draft, revision 3 (2026-12-07): the Grok review and Claude's adversarial check are folded in; decisions 7-9 taken. Waits for the user's approval to dispatch.**
 
 ## Background
@@ -96,15 +98,15 @@ The approved `2026-12-06-vehicle-capacity-spread.md` **merges into this plan as 
 
 **Vehicle sale (shared by 4b and 4c)**
 - Market: the vehicle's cell found by `find_nearest_market` from the group's home. If `vehicle_good` is `None` (era-1 wagons), no sale: the vehicle steps down or becomes a pack, and no stock or coins are created.
-- **Payer:** the trader float of that cell's node pays `resale_permille` (proposed 500) × the cell price. The cell's stock rises by one. The later buyer pays the full price in `collect`; that is an ordinary second sale.
+- **Payer:** the trader float of that cell's node pays `resale_permille` (proposed 500) × the cell price. The cell's stock rises by one. The later buyer pays the full price in `collect`; that is an ordinary second sale. **[Amended 12-23: A10]**
 - **If the float cannot pay the full amount:** see decision 8. Coins are never created from nothing.
 - The stock lands in cells that already trade carts. Task 5 is what lets orders elsewhere reach it.
 
 **4b. Downsize**
-- After `bankrupt_weeks − 2` negative weeks, a group with a cart or wagon sells it one step down through the vehicle sale. The group receives the proceeds.
+- After `bankrupt_weeks − 2` negative weeks, a group with a cart or wagon sells it one step down through the vehicle sale. The group receives the proceeds. **[Amended 12-23: A24]**
 
 **4c. Bankruptcy sells the vehicle**
-- In `go_bankrupt`, before `write_off`: sell the cart or wagon through the vehicle sale. The proceeds go to that loan's own `nation` reserve and reduce the loan balance. `write_off` then drops only the remainder. With no loan, the proceeds go to the households of the home node, like the existing negative-cash path.
+- In `go_bankrupt`, before `write_off`: sell the cart or wagon through the vehicle sale. The proceeds go to that loan's own `nation` reserve and reduce the loan balance. `write_off` then drops only the remainder. With no loan, the proceeds go to the households of the home node, like the existing negative-cash path. **[Amended 12-23: A9]**
 - Do **not** add the proceeds to `old_cash` before `fund_new_operator`.
 - The replacement group starts on a pack, as today (user decision 4).
 - Key `merchants.bankrupt_sells_vehicle`, default 0 = today (the vehicle vanishes).
@@ -255,7 +257,7 @@ The tasks above were revised to match these.
 
 1. **1:3:10 data plan:** merged into this plan as Task 7 (the recommended option).
 2. **Task 2, start vehicle:** clamp in code to the best vehicle the era can supply (the recommended option).
-3. **Task 3, merchant wage levy:** the labour wage levy applies to facilities only. Travelling merchants and traders pay no wage levy and are taxed only (the yearly income tax). Remove the merchant branch of `labor_market.rs` and do not replace it with a profit share.
+3. **Task 3, merchant wage levy:** the labour wage levy applies to facilities only. Travelling merchants and traders pay no wage levy and are taxed only (the yearly income tax). Remove the merchant branch of `labor_market.rs` and do not replace it with a profit share. **[Amended 12-23: A28]**
 4. **Task 4c, vehicle on bankruptcy:** sell the vehicle to the market and pay the proceeds to the old group's creditors. The vehicle goes into market stock, so other merchants can buy it. The replacement group starts with a pack.
 5. **Idle merchants (`must_act`):** split by merchant personality (trait). Some traits wander to look for work, others wait at home. Folded into Task 4 as 4d.
 6. **Task 6, trade credit:** allow NPC banks to lend merchants money for cargo, through a new bank system. Its lending weight is adjusted once a year from the yearly statistics. Now its own task, 6c, with a spec before code.
@@ -265,3 +267,14 @@ The tasks above were revised to match these.
 7. **Upkeep under 1:3:10** (A1): split the cost. Upkeep keeps today's scale (0.6 / 1.0 / 1.8) under a new key `merchants.vehicle<k>.upkeep_permille`; the 1:3:10 cost applies only to the per-unit charge. Task 7 adds the key, with a default equal to today's cost so that it reproduces today.
 8. **Vehicle sale when the cell's trader float is short** (A2): the vehicle still enters stock, and the payment is capped at what the float can pay (it may be 0).
 9. **Reward rise after a lot is reserved** (G4): only the open units get the higher reward; the reserved lot keeps its reward.
+
+## Amendments of 2026-12-23: merchant exits
+
+| # | Old text | New rule |
+|---|---|---|
+| A9 | "The proceeds go to that loan's own `nation` reserve and reduce the loan balance. … With no loan, the proceeds go to the households of the home node" | Vehicle proceeds are free coins of the bankrupt and follow 6.4. The vehicle is not the loan's collateral (the limit counts cargo only, `bank_npc.rs:473-475`), and V44 is later. |
+| A10 | "the trader float of that cell's node pays" | The local wholesaler pays from its own coins, at the dealer price. |
+| A24 | "goes bankrupt after 5 weeks below zero"; "cash exhausted"; "weeks below zero before bankruptcy"; "After `bankrupt_weeks − 2` negative weeks"; "its weeks below zero plus the route's turns reach merchants.bankrupt_weeks" | The age of the oldest unpaid debt decides, for bankruptcy, for the step down and for the test whether a row would last a trip (6.1). The key keeps its name. |
+| A28 | "Travelling merchants and traders pay no wage levy and are taxed only (the yearly income tax)." | The levy stays and reaches members (A20). The old decision was never built: `labor_market.rs:82-125` still takes the levy and the planned key does not exist. |
+
+Section numbers are those of the design.

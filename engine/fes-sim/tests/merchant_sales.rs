@@ -118,7 +118,6 @@ impl Scene {
         agents.arrival_turn[a] = -1;
         agents.trait_id[a] = trait_of(AGGRESSIVE, EXPEDITION);
         agents.cash[a] = PLENTY;
-        agents.negative_cash_weeks[a] = 0;
         w.get_mut::<CargoTable>().clear(holder);
         let markets = w.get_mut::<MarketStore>();
         let start = markets.market_cell_start[here as usize] as usize;
@@ -334,13 +333,15 @@ fn group_that_would_not_last_the_trip_sells_here_whatever_it_loses() {
         .merchant_bankrupt_weeks;
     let a = s.a;
     s.agents_mut().cash[a] = -1;
-    s.agents_mut().negative_cash_weeks[a] = weeks - 1;
+    common::owe_upkeep(&mut s.sim, a, weeks - 1, 1);
     s.run();
     assert_eq!(s.stats().sold, 900);
     assert_eq!(s.stats().forced_sales, 1);
     assert_eq!(s.stats().loss_sales, 1);
     assert!(s.agents().cash[a] > 0, "the sale saved it");
-    assert_eq!(s.agents().negative_cash_weeks[a], 0);
+    let debts = &s.sim.world().get::<ContractTable>().intermediation.debts;
+    let debtor = Account::Merchant(a as i32);
+    assert!(debts.iter().all(|debt| debt.debtor != debtor), "and paid");
 }
 
 #[test]

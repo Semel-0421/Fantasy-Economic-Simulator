@@ -1,12 +1,14 @@
 //! Standing supply contracts and the versioned intermediation extension.
 use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
+use super::intermediation::partnership::PartnershipBook;
 use super::intermediation::relocation::Relocations;
 use super::intermediation::tax::CompanyTaxLedger;
 use super::intermediation::{
     read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress, Debt,
-    Dismissal, IntermediationState, SettlementStatus, SupplyTerms,
+    Dismissal, IntermediationState, SettlementStatus,
 };
+use super::merchants::exits::ExitBook;
 use crate::stats::Account;
 use crate::world::{Component, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -14,15 +16,9 @@ use std::collections::BTreeMap;
 
 mod settlement_undo;
 
-const TITLE_VERSION: i32 = 4;
-const DETAILED_VERSION: i32 = 5;
-const AGGREGATE_VERSION: i32 = 6;
-const BOOKS_VERSION: i32 = 7;
-const CUSTODY_VERSION: i32 = 9;
-const DISMISSAL_VERSION: i32 = 10;
-pub(super) const SUCCESSION_VERSION: i32 = 11;
-pub(super) const TAX_ALLOTMENT_VERSION: i32 = 12;
-const RELOCATION_VERSION: i32 = 13;
+/// The only version read: a section from before the partnership and exit books is refused, not
+/// converted (pre-release rule).
+const BOOKS_VERSION: i32 = 14;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,6 +49,8 @@ pub struct ContractTable {
     pub(crate) agency_shelf: BTreeMap<i32, AgencyShelf>,
     pub(crate) custody: super::intermediation::custody::CustodyLedger,
     pub(crate) dismissals: BTreeMap<i32, Dismissal>,
+    pub(crate) partnership: PartnershipBook,
+    pub(crate) exits: ExitBook,
     // During restore only. WorldState attaches these to the physical lots in agents.cargo.
     pub(crate) loaded_titles: Vec<TitledCargoLot>,
 }
@@ -105,7 +103,7 @@ impl ContractTable {
         write_col(writer, &self.undelivered);
     }
 
-    fn read_supply(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+    fn read_supply(&mut self, reader: &mut DotNetReader) -> Result<(), IoError> {
         read_list(reader, &mut self.seller)?;
         let count = self.count();
         macro_rules! column {
@@ -117,28 +115,17 @@ impl ContractTable {
         column!(
             buyer, from_cell, to_cell, from_node, to_node, quantity, unit_price, end_turn, prepaid
         );
-        self.undelivered.clear();
         self.undelivered.resize(count, 0);
-        if version >= 3 {
-            read_col(reader, &mut self.undelivered)?;
-        }
-        Ok(())
+        read_col(reader, &mut self.undelivered)
     }
 
-    fn read_finance(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+    fn read_finance(&mut self, reader: &mut DotNetReader) -> Result<(), IoError> {
         self.earned_freight_unpaid = CarriageProgress::read_unpaid_freight(reader)?;
-        let has_relocation = version == RELOCATION_VERSION;
-        let tax_version = if !has_relocation {
-            version
-        } else if reader.read_bool()? {
-            TAX_ALLOTMENT_VERSION
-        } else {
-            SUCCESSION_VERSION
-        };
-        self.company_tax = CompanyTaxLedger::read_extension(reader, tax_version)?;
-        if has_relocation {
-            self.relocations = Relocations::read(reader)?;
-        }
+        let allotment = reader.read_bool()?;
+        self.company_tax = CompanyTaxLedger::read_extension(reader, allotment)?;
+        self.relocations = Relocations::read(reader)?;
+        self.partnership = PartnershipBook::read_all(reader)?;
+        self.exits = ExitBook::read_all(reader)?;
         Ok(())
     }
 
@@ -164,31 +151,24 @@ impl ContractTable {
         Dismissal::write_all(&self.dismissals, writer);
         self.intermediation.write_succession(writer);
         CarriageProgress::write_unpaid_freight(&self.earned_freight_unpaid, writer);
-        if !self.relocations.is_empty() {
-            writer
-                .write_bool(self.company_tax.has_allotment_state())
-                .unwrap();
-        }
+        writer
+            .write_bool(self.company_tax.has_allotment_state())
+            .unwrap();
         self.company_tax.write_extension(writer);
-        if !self.relocations.is_empty() {
-            self.relocations.write(writer);
-        }
+        self.relocations.write(writer);
+        self.partnership.write_all(writer);
+        self.exits.write_all(writer);
     }
 
-    fn read_titles(
-        reader: &mut DotNetReader,
-        version: i32,
-    ) -> Result<Vec<TitledCargoLot>, IoError> {
+    fn read_titles(reader: &mut DotNetReader) -> Result<Vec<TitledCargoLot>, IoError> {
         (0..read_count(reader)?)
             .map(|_| {
                 let mut lot = TitledCargoLot::read(reader)?;
-                if version >= DETAILED_VERSION {
-                    lot.replacement = match reader.read_u8()? {
-                        0 => false,
-                        1 => true,
-                        _ => return Err(IoError::InvalidLength),
-                    };
-                }
+                lot.replacement = match reader.read_u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(IoError::InvalidLength),
+                };
                 Ok(lot)
             })
             .collect()
@@ -365,13 +345,11 @@ impl Component for ContractTable {
     }
 
     fn version(&self) -> i32 {
-        if !self.relocations.is_empty() {
-            RELOCATION_VERSION
-        } else if self.company_tax.has_allotment_state() {
-            TAX_ALLOTMENT_VERSION
-        } else {
-            SUCCESSION_VERSION
-        }
+        BOOKS_VERSION
+    }
+
+    fn reads_version(&self, version: i32) -> bool {
+        version == BOOKS_VERSION
     }
 
     fn write(&self, writer: &mut DotNetWriter<Vec<u8>>) {
@@ -384,68 +362,31 @@ impl Component for ContractTable {
     }
 
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        // Version 8 did not identify the agency's signing row.
-        if !(1..=BOOKS_VERSION).contains(&version)
-            && !(CUSTODY_VERSION..=RELOCATION_VERSION).contains(&version)
-        {
+        if !self.reads_version(version) {
             return Err(IoError::InvalidLength);
         }
         let mut table = Self::default();
-        table.read_supply(reader, version)?;
-        if version >= TITLE_VERSION {
-            table.intermediation = IntermediationState::read_extension(reader, table.count())?;
-            table.loaded_titles = Self::read_titles(reader, version)?;
-            if version >= DETAILED_VERSION {
-                table.detailed_carriage = CarriageAssignment::read_all(reader)?;
-                table.carriage_progress = Self::read_progress(reader, version)?;
-            }
-            if version >= AGGREGATE_VERSION {
-                table.aggregate_carriage = AggregateCarriage::read_all(reader)?;
-            }
-            if version >= CUSTODY_VERSION {
-                table.read_agency_shelf(reader)?;
-                table.custody = super::intermediation::custody::CustodyLedger::read_all(reader)?;
-            }
-            if version >= DISMISSAL_VERSION {
-                table.dismissals = Dismissal::read_all(reader, version == DISMISSAL_VERSION)?;
-            }
-            if version >= SUCCESSION_VERSION {
-                table.intermediation.read_succession(reader)?;
-            }
-            if version >= BOOKS_VERSION {
-                table.read_finance(reader, version)?;
-            }
-            if reader.remaining() != 0
-                || (version < CUSTODY_VERSION && !table.intermediation.agencies.is_empty())
-                || (!table.custody.is_empty() && !table.custody.valid(&table))
-                || (version == AGGREGATE_VERSION && table.aggregate_carriage.is_empty())
-                || (version == BOOKS_VERSION
-                    && table.company_tax.is_empty()
-                    && table.earned_freight_unpaid.is_empty())
-                || ((DETAILED_VERSION..BOOKS_VERSION).contains(&version)
-                    && table.detailed_carriage.is_empty())
-                || (version >= DETAILED_VERSION && !table.valid_assignments())
-                || table
-                    .loaded_titles
-                    .iter()
-                    .filter_map(|lot| lot.contract_id)
-                    .any(|id| !table.intermediation.has_contract(id))
-            {
-                return Err(IoError::InvalidLength);
-            }
-        } else {
-            for _ in 0..table.count() {
-                let state = &mut table.intermediation;
-                let id = state.allocate_contract_id();
-                state.supply_ids.push(id);
-                state.supply.insert(
-                    id,
-                    SupplyTerms {
-                        pending_legacy_close: true,
-                        ..SupplyTerms::default()
-                    },
-                );
-            }
+        table.read_supply(reader)?;
+        table.intermediation = IntermediationState::read_extension(reader, table.count())?;
+        table.loaded_titles = Self::read_titles(reader)?;
+        table.detailed_carriage = CarriageAssignment::read_all(reader)?;
+        table.carriage_progress = CarriageProgress::read_all(reader)?;
+        table.aggregate_carriage = AggregateCarriage::read_all(reader)?;
+        table.read_agency_shelf(reader)?;
+        table.custody = super::intermediation::custody::CustodyLedger::read_all(reader)?;
+        table.dismissals = Dismissal::read_all(reader)?;
+        table.intermediation.read_succession(reader)?;
+        table.read_finance(reader)?;
+        if reader.remaining() != 0
+            || (!table.custody.is_empty() && !table.custody.valid(&table))
+            || !table.valid_assignments()
+            || table
+                .loaded_titles
+                .iter()
+                .filter_map(|lot| lot.contract_id)
+                .any(|id| !table.intermediation.has_contract(id))
+        {
+            return Err(IoError::InvalidLength);
         }
         *self = table;
         Ok(())
@@ -453,23 +394,6 @@ impl Component for ContractTable {
 }
 
 impl ContractTable {
-    #[cfg(test)]
-    pub(super) fn legacy_fixture(&self, version: i32) -> Vec<u8> {
-        assert!(matches!(version, TITLE_VERSION | AGGREGATE_VERSION));
-        let mut writer = DotNetWriter::new(Vec::new());
-        self.write_supply(&mut writer);
-        self.intermediation.write_extension(&mut writer);
-        writer.write_i32(0).unwrap(); // No titles in these test fixtures.
-        if version == AGGREGATE_VERSION {
-            CarriageAssignment::write_all(&self.detailed_carriage, &mut writer);
-            if !self.carriage_progress.is_empty() {
-                CarriageProgress::write_all(&self.carriage_progress, &mut writer);
-            }
-            AggregateCarriage::write_all(&self.aggregate_carriage, &mut writer);
-        }
-        writer.into_inner()
-    }
-
     fn read_agency_shelf(&mut self, reader: &mut DotNetReader) -> Result<(), IoError> {
         let shelf = AgencyShelf::read_all(reader)?;
         if shelf.len() != self.intermediation.agencies.len()
@@ -481,23 +405,6 @@ impl ContractTable {
         }
         self.agency_shelf = shelf;
         Ok(())
-    }
-
-    fn read_progress(
-        reader: &mut DotNetReader,
-        version: i32,
-    ) -> Result<BTreeMap<i32, CarriageProgress>, IoError> {
-        if version >= BOOKS_VERSION {
-            return CarriageProgress::read_all(reader);
-        }
-        if reader.remaining() == 0 {
-            return Ok(BTreeMap::new());
-        }
-        let progress = CarriageProgress::read_all(reader)?;
-        if progress.is_empty() {
-            return Err(IoError::InvalidLength);
-        }
-        Ok(progress)
     }
 }
 

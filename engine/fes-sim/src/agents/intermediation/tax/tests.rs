@@ -142,7 +142,7 @@ fn saved(table: &ContractTable) -> Vec<u8> {
 }
 
 #[test]
-fn malformed_tax_book_is_rejected_and_legacy_body_stays_empty() {
+fn malformed_tax_book_is_rejected_and_an_empty_body_stays_empty() {
     let mut table = seeded_contract_table();
     table
         .company_tax
@@ -157,7 +157,7 @@ fn malformed_tax_book_is_rejected_and_legacy_body_stays_empty() {
     let empty = ContractTable::default();
     let mut restored = table;
     restored
-        .read(&mut DotNetReader::new(&empty.legacy_fixture(4)), 4)
+        .read(&mut DotNetReader::new(&saved(&empty)), empty.version())
         .unwrap();
     assert!(restored.company_tax.is_empty());
     assert_eq!(restored.company_tax.rate_at(0, 200, 100), 100);
@@ -229,8 +229,10 @@ fn tax_save_keeps_the_populated_aggregate_extension() {
     assert_eq!(saved(&restored), bytes);
 
     table.company_tax = CompanyTaxLedger::default();
-    let legacy = table.legacy_fixture(6);
-    restored.read(&mut DotNetReader::new(&legacy), 6).unwrap();
+    let untaxed = saved(&table);
+    restored
+        .read(&mut DotNetReader::new(&untaxed), table.version())
+        .unwrap();
     assert_eq!(restored, table);
 }
 

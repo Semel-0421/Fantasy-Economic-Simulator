@@ -10,6 +10,7 @@ use crate::agents::contracts::ContractTable;
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::DeliveryTerm;
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::merchants::AgentTable;
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
@@ -67,6 +68,7 @@ impl Signer<'_> {
             if agents.home[a] != node
                 || agents.owner[a] != OWNER_NPC
                 || hired.contains_key(&(a as i32))
+                || rests(&self.ctx.world, a as i32)
             {
                 continue;
             }

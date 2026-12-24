@@ -7,6 +7,7 @@ use crate::agents::cargo::merchant_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{CarriageIntake, SettlementStatus, Shipment};
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::merchants::MerchantTraitTable;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{AgentTable, CargoTable, ContractTable, FacilityTable};
@@ -118,7 +119,7 @@ fn vehicle_available(
     if !vehicle_ready(ctx, row, origin, projected)
         || origin as usize >= ctx.services.get::<NodeTable>().count()
         || world.get::<RequestBoard>().lot_of(row).is_some()
-        || table.custody.pending_rows.contains_key(&row)
+        || rests(world, row)
     {
         return false;
     }

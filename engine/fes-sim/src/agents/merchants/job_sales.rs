@@ -194,10 +194,10 @@ impl DetailedJob<'_> {
         self.x.trip_stats[5] += cost - proceeds;
     }
 
-    /// Whether the group gets there before its weeks below zero end it.
+    /// Whether the group gets there before its oldest debt makes it bankrupt.
     pub(super) fn lasts_the_trip(&self, a: usize, route: i32, trip_cost: i64) -> bool {
         self.s.cash[a] >= trip_cost
-            || self.s.negative_weeks[a] + self.p.route_turns[u(route)] < self.r.bankrupt_weeks
+            || self.s.debt_age[a] + self.p.route_turns[u(route)] < self.r.bankrupt_weeks
     }
 
     /// Sells at what the traders here offer, as far as they can pay; unsellable goods stay on board.

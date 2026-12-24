@@ -135,15 +135,16 @@ faster than its cash at the risk of losing what it owns.
     another continent's coin (seized deposits, cargo sold for a foreign lender, an auction abroad) moves
     the value through both international banks.
   - A new operator's arrival settles the old operator's cash with the nation's households by population
-    (arrears are wages and bills they never get); the starting cash comes from the owning group, then
-    those households. (P13d: charged to the node's households alone, the cities where firms are based
+    (arrears are wages and bills they never get); the starting cash comes from the owning group
+    only. (P13d: charged to the node's households alone, the cities where firms are based
     went into debt and stopped buying; outside any nation, the node's households.) A seized ship is bought by the lending nation's traders. Robbed coins go to the households
     where the trip began. Insurance premiums go to the lowest-numbered guild of the origin city (else its
     households); refunds come from that guild's cash, then the households. Facility sale proceeds go to
     the seller's group; the company's founding money becomes its cash. A ship is bought from and sold back
     to the port's households.
   - Seized cargo and a defaulted merchant's cargo are sold only as far as the traders there can pay; the
-    rest stays where it was.
+    rest stays where it was. What a bankrupt merchant could not sell goes to its estate, which sells it
+    later for the creditors; a surplus is the merchant's.
   - Measured in the sample world over eight years (continent 0): each continent's money equals its coin
     supply every turn. Households start with 3.1M and spend down to about 1.2M by year 4; the floats run
     dry in the third year and then cap payouts, so facility cash (1.4M) and reserves (4.5M by year 8)
@@ -232,10 +233,14 @@ faster than its cash at the risk of losing what it owns.
     cargo a merchant group carries at nearest-market prices (an idle, empty group gets nothing). One loan
     per borrower, at most 10% of the bank's reserve each, repaid over 26 weeks
     (`bank.npc_buffer_weeks`, `bank.npc_max_reserve_share_permille`, `bank.npc_loan_term_weeks`).
+    A merchant that is bankrupt or dormant, or lost a loan or a bill in the last 52 weeks
+    (`merchants.loan_wait_weeks`), gets none.
   - NPC instalments come out of the borrower's cash. After the grace period a facility is seized and
     auctioned (the player may bid; the proceeds go to the bank); a merchant group's cargo is sold at the
-    nearest market and the rest is written off. An NPC facility going bankrupt with a loan is seized the
-    same way; a merchant group going bankrupt leaves its loan unpaid. Buying an NPC facility costs at
+    nearest market, also abroad, and the rest stays owed until its bankruptcy, at the latest 26 weeks
+    overdue (`merchants.loan_default_weeks`). An NPC facility going bankrupt with a loan is seized the
+    same way; a merchant going bankrupt pays its loan from the pledged cargo and then by the
+    order of its debts; the rest is written off, and what its estate earns later is a recovery. Buying an NPC facility costs at
     least its value and the cash it holds (DEC-107) and repays its loan from the price; the bank writes
     off what the price does not cover.
   - Quarters are 13 weeks; a record is taken in the last week of each quarter (turns 12, 25, 38, 51 of a

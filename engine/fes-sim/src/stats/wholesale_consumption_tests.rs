@@ -1,6 +1,8 @@
 use super::aggregate::Scope;
 use super::{Account, GoodsRecord, Record, Sector, TransferKind};
-use crate::agents::{FacilityTable, GroupTable, HouseholdSpendingSystem, PurseState};
+use crate::agents::{
+    ContractTable, FacilityTable, GroupTable, HouseholdSpendingSystem, PurseState,
+};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::{HouseholdCash, MarketStore, PricingSystem};
 use crate::world::NodeTable;
@@ -502,6 +504,8 @@ fn fund_household_and_list_grain(ctx: &mut SimContext, node: i32, cell: usize, s
     }
     markets.price[cell] = 10;
     markets.demand[cell] = 4;
+    // Without members the companies of the start world move no capital this week.
+    ctx.world.get_mut::<ContractTable>().partnership = Default::default();
     ctx.world.journal.clear();
     assert!(ctx
         .world

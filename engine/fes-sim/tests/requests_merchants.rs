@@ -287,9 +287,9 @@ fn bankrupt_merchant_releases_its_lot() {
     {
         let agents = s.sim.context_mut().world.get_mut::<AgentTable>();
         agents.cash[s.a] = -1;
-        agents.negative_cash_weeks[s.a] = weeks;
         agents.arrival_turn[s.a] += 5;
     }
+    common::owe_upkeep(&mut s.sim, s.a, weeks, 1);
     fes_sim::agents::MerchantSystem::default().run_detailed(s.sim.context_mut());
     assert!(board(&s.sim).lot_of(s.a as i32).is_none());
     let q = board(&s.sim).requests()[lot.request];

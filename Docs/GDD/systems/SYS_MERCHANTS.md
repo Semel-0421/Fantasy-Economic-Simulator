@@ -25,7 +25,8 @@ without scripting. Their counts per node are already in config (`merchants.<leve
 - [Confirmed] When selling, traders pay the price less their margin, 25% in the sample data, and groups judge markets by that
   offer (previous: the price; DEC-098).
 - [Confirmed] Merchants pay the same base fees, per-unit charges and tolls as the player (DEC-015).
-- [Confirmed] A merchant group whose cash runs out goes bankrupt and is replaced by a new group (DEC-011).
+- [Confirmed] A merchant that leaves its own debts unpaid too long goes bankrupt. The same merchant starts again when its
+  group can pay the start, and is dormant until then (DEC-011).
 - [Draft] Merchant capacity per level starts as placeholder config values (DEC-013).
 - [Confirmed] Only some merchant groups hold licenses; the others cannot sell licensed goods (DEC-024).
 - [Confirmed] Merchants in detailed regions roll encounters; far regions apply the expected loss (DEC-026).
@@ -48,7 +49,7 @@ without scripting. Their counts per node are already in config (`merchants.<leve
     (DEC-093).
   - A group's cash is its home continent's coin, and it counts there wherever the group is (DEC-096).
   - Like facilities (DEC-051), a detailed group pays a weekly upkeep (50 / 40 / 30 / 20 / 10 per level of
-    its home) and goes bankrupt after 5 weeks below zero (`merchants.<level>.upkeep`,
+    its home) and goes bankrupt when its oldest unpaid debt is 5 weeks old (`merchants.<level>.upkeep`,
     `merchants.bankrupt_weeks`); aggregate groups pay none.
   - Aggregate flows move a share of the origin's stock (50%, `merchants.flow_permille`) times the margin
     over the destination price, within the node's pooled capacity, and arrive the same week, with no base
@@ -61,7 +62,8 @@ without scripting. Their counts per node are already in config (`merchants.<leve
   - Capacity per group: weight 4,000 / 4,000 / 2,000 / 1,000 / 400 and size 3,200 / 3,200 / 1,600 /
     800 / 300 per level (`merchants.<level>.max_weight`, `max_size`).
   - Since P9b, an NPC group whose cash ended a week below zero borrows against the cargo it carries
-    (SYS-BANKING); a group going bankrupt leaves its loan unpaid.
+    (SYS-BANKING); at bankruptcy the loan is paid from its cargo and by the order of its debts, and the
+    rest is written off.
 
 ## Arbitrage value
 ```
@@ -82,8 +84,10 @@ stateDiagram-v2
     Weighing --> Travelling: worth more elsewhere after the trip
     Selling --> Idle: cargo sold, or the traders cannot pay
     Idle --> Idle: no profitable route
-    Idle --> Bankrupt: cash exhausted
-    Bankrupt --> [*]: replaced by a new group
+    Idle --> Bankrupt: oldest unpaid debt too old
+    Bankrupt --> Idle: debts end, its group pays the start
+    Bankrupt --> Dormant: its group cannot pay
+    Dormant --> Idle: funded or hired
 ```
 
 ## Edge cases

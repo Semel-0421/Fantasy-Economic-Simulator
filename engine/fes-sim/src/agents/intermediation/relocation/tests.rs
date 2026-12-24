@@ -15,7 +15,7 @@ use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::CurrencyState;
 use crate::stats::{relocation_transfer, transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances};
-use crate::{SimClock, Simulation, SimulationBuilder, WorldState};
+use crate::{SimClock, SimContext, Simulation, SimulationBuilder, WorldState};
 use fes_core::testing::free_data_dir;
 use fes_core::{Fx, RouteTerrain};
 use fes_data::{database::GameDatabase, map::RouteDef, FileDataSource, MapDef};
@@ -25,6 +25,35 @@ const DESTINATION: &str = "bor_n1_r1_c2";
 const DEPARTURE: i32 = 1;
 const TRAVEL: i32 = 3;
 const ARRIVAL: i32 = DEPARTURE + TRAVEL;
+
+/// A move whose rows stand at the destination and brought nothing: the next opening completes it.
+pub(crate) fn arrive(ctx: &mut SimContext, company: i32, rows: &[i32], destination: i32) {
+    let origin = ctx.world.get::<GroupTable>().node[company as usize];
+    let agents = ctx.world.get_mut::<AgentTable>();
+    for &row in rows {
+        agents.node[row as usize] = destination;
+    }
+    let now = ctx.turn();
+    let ledger = &mut ctx.world.get_mut::<ContractTable>().relocations;
+    let movement = Move {
+        origin,
+        destination,
+        decided: now,
+        ready_turn: now,
+        cap: 100,
+        fixed_cost: 0,
+        outward_weeks: TRAVEL,
+        return_weeks: TRAVEL,
+        wallet: ledger.wallet(company, origin),
+        returning: false,
+        moving_home: rows.to_vec(),
+        parked: rows.to_vec(),
+        trips: Vec::new(),
+        manifest: Vec::new(),
+        last_dispatch: Some(now),
+    };
+    ledger.moves.insert(company, movement);
+}
 
 struct Journey {
     company: i32,
@@ -585,4 +614,94 @@ fn relocation_r83_fee_uses_gross_capacity_and_debits_the_new_hq() {
             .cash_paid
             .contains_key(&TransferKind::FxFee));
     }
+}
+
+#[test]
+fn a_relocating_company_keeps_its_figures() {
+    use crate::agents::intermediation::partnership::{
+        assets::row_assets, figures::RowFigures, Liability, Stake, WorkingAccount,
+    };
+    for (capital, expected) in [(80, (157, 40)), (0, (0, 43))] {
+        let mut fixture = Fixture::with_fee(1, 10_000, Fx::from_permille(10));
+        let journey = fixture.departure(150);
+        let (company, row) = (journey.company, journey.row);
+        let source = fixture.source_currency;
+        let rates = fixture.sim.context_mut().world.get_mut::<CurrencyState>();
+        rates.exchange_rate[source as usize] = Fx::from_int(2);
+        let table = fixture.sim.context_mut().world.get_mut::<ContractTable>();
+        let movement = table.relocations.moves.get_mut(&company).unwrap();
+        movement.manifest[0].cash_owner = Some(Account::Merchant(row));
+        let account = WorkingAccount {
+            company,
+            capital,
+            own: 50,
+            held: 20,
+            lost: 0,
+            share: 500,
+            currency: source,
+            since: 0,
+            stalled: 0,
+            idle: 0,
+        };
+        let stake = Stake {
+            company,
+            stake: 30,
+            base: 40,
+            currency: source,
+            liability: Liability::Unlimited,
+        };
+        table.partnership.accounts.insert(row, account);
+        table.partnership.stakes.insert(row, stake);
+
+        let ctx = fixture.sim.context();
+        let assets = row_assets(&ctx.world, ctx.services.get(), &[], row);
+        assert_eq!((assets.coins, assets.set_aside), (0, 150), "in transit");
+        let account = &ctx.world.get::<ContractTable>().partnership.accounts[&row];
+        let account = &account.clone();
+        let assets = &assets;
+        assert_eq!(RowFigures { account, assets }.own_left(), 50);
+
+        // Coins that reach the row on the way change their currency too.
+        let late = Account::Merchant(row);
+        seed(&mut fixture.sim.context_mut().world, late, 7);
+        fixture.opening(ARRIVAL);
+        fixture.assert_seat(&journey, fixture.destination);
+        let world = fixture.sim.world();
+        let book = &world.get::<ContractTable>().partnership;
+        let (account, stake) = (&book.accounts[&row], &book.stakes[&row]);
+        assert_eq!((account.capital, account.held), expected);
+        assert_eq!((account.own, stake.stake, stake.base), (100, 60, 80));
+        let currency = fixture.destination_currency;
+        assert_eq!((account.currency, stake.currency), (currency, currency));
+        assert_eq!(balance(world, late), 314 - 3);
+    }
+}
+
+/// The exchange lacks coins for two weeks while the row still receives some: every coin packed in
+/// the meantime is in the saved list and changes its currency with the rest.
+#[test]
+fn late_coins_of_a_move_that_waits_stay_on_its_list() {
+    let mut fixture = Fixture::new(1, 90);
+    let journey = fixture.departure(80);
+    let row = Account::Merchant(journey.row);
+    let destination = Account::InternationalReserve(fixture.destination_currency);
+    for (week, late, packed) in [(0, 15, 95), (1, 3, 98)] {
+        seed(&mut fixture.sim.context_mut().world, row, late);
+        fixture.opening(ARRIVAL + week);
+        fixture.assert_seat(&journey, fixture.origin);
+        fixture.reload();
+        let world = fixture.sim.world();
+        let movement = &world.get::<ContractTable>().relocations.moves[&journey.company];
+        let listed = |of: fn(&ManifestItem) -> i64| movement.manifest.iter().map(of).sum::<i64>();
+        let list = (listed(|item| item.total), listed(|item| item.arrived));
+        assert_eq!((fixture.wallet(&journey), list), (packed, (packed, packed)));
+    }
+    seed(&mut fixture.sim.context_mut().world, destination, 100);
+    let currencies = fixture.currencies();
+    fixture.opening(ARRIVAL + 2);
+    fixture.assert_seat(&journey, fixture.destination);
+    assert_eq!(fixture.wallet(&journey), 0);
+    assert_eq!(balance(fixture.sim.world(), row), 18);
+    assert_eq!(group_cash(&fixture, &journey), 80);
+    assert_eq!(fixture.currencies(), currencies);
 }

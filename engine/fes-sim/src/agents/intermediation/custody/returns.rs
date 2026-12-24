@@ -1,4 +1,6 @@
 use crate::agents::cargo::{merchant_holder, warehouse_holder, CargoCapacity, CargoLot};
+use crate::agents::intermediation::Shipment;
+use crate::agents::merchants::exits::estate::ClientGoods;
 use crate::agents::{AgentTable, CargoTable, ContractTable, FacilityTable};
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::MarketStore;
@@ -62,41 +64,89 @@ impl Leg {
         if opening == 0 {
             return 0;
         }
-        let count = ctx.services.get::<NodeTable>().count();
-        let reachable = RoadDistances::return_reach(ctx.services.get(), count, self.node);
-        let mut remaining = opening;
-        while let Some((target, room)) = nearest_target(ctx, &reachable, self.good) {
-            let units = remaining.min(room);
-            self.release(ctx, target, units);
-            remaining -= units;
-            if remaining == 0 {
-                break;
-            }
-        }
-        opening - remaining
+        let reachable = return_reach(ctx, self.node);
+        place(
+            ctx,
+            (&reachable, self.good),
+            opening,
+            |ctx, target, units| self.release(ctx, target, units),
+        )
     }
 
     fn release(self, ctx: &mut SimContext, target: Target, units: i32) {
+        for lot in self.take(ctx, units) {
+            target.put(ctx, self.good, lot);
+        }
+    }
+
+    /// What is still held becomes goods of the owners in the row's estate.
+    pub(super) fn take_rest(self, ctx: &mut SimContext) -> Vec<ClientGoods> {
+        let units = self.held(ctx);
+        let lots = self.take(ctx, units).into_iter();
+        let goods = lots.map(|lot| {
+            let owner = lot.title().expect("a contractual return has a title");
+            ClientGoods::new(self.id, owner, (self.node, self.good), lot)
+        });
+        goods.collect()
+    }
+
+    fn take(self, ctx: &mut SimContext, units: i32) -> Vec<CargoLot> {
+        if units == 0 {
+            return Vec::new();
+        }
         CargoTable::drop_exit_stock(ctx);
-        let lots = ctx.world.get_mut::<CargoTable>().take_carriage_leg(
+        ctx.world.get_mut::<CargoTable>().take_carriage_leg(
             self.holder,
             self.good,
             self.id,
             self.replacement,
             units,
-        );
-        for lot in lots {
-            let owner = lot.title().expect("a contractual return has a title");
-            match target {
-                Target::Shelf(node, cell) => release_to_shelf(ctx, node, cell, owner, lot),
-                Target::Warehouse(holder) => ctx.world.get_mut::<CargoTable>().add_lot(
-                    holder,
-                    self.good,
-                    lot.with_delivery_title(owner),
-                ),
-            }
-        }
+        )
     }
+}
+
+/// Puts `opening` units of a good on the nearest intakes with room; the units placed.
+fn place(
+    ctx: &mut SimContext,
+    (reachable, good): (&[i32], i32),
+    opening: i32,
+    mut put: impl FnMut(&mut SimContext, Target, i32),
+) -> i32 {
+    let mut remaining = opening;
+    while remaining > 0 {
+        let Some((target, room)) = nearest_target(ctx, reachable, good) else {
+            break;
+        };
+        let units = remaining.min(room);
+        put(ctx, target, units);
+        remaining -= units;
+    }
+    opening - remaining
+}
+
+/// Returns what fits of a client's goods that an estate holds; the rest stays in `goods`. A load
+/// that had reached its market waits for room there, the goods of a contract go to the nearest.
+pub(crate) fn return_goods(ctx: &mut SimContext, goods: &mut ClientGoods) {
+    let (node, good, owner) = (goods.node, goods.good, goods.owner);
+    let market = ctx.world.get::<MarketStore>();
+    let delivered = goods.contract == Shipment::DIRECT_FACILITY
+        && market.try_find_cell(node as usize, good).is_some();
+    let reachable = if delivered {
+        vec![node]
+    } else {
+        return_reach(ctx, node)
+    };
+    let lot = &mut goods.lot;
+    place(ctx, (&reachable, good), lot.units, |ctx, target, units| {
+        let part = lot.allocate(units);
+        target.put(ctx, good, part.with_delivery_title(owner));
+        *lot = lot.without(part);
+    });
+}
+
+fn return_reach(ctx: &SimContext, node: i32) -> Vec<i32> {
+    let count = ctx.services.get::<NodeTable>().count();
+    RoadDistances::return_reach(ctx.services.get(), count, node)
 }
 
 #[cfg(all(test, feature = "testing"))]
@@ -118,6 +168,20 @@ fn release_to_shelf(ctx: &mut SimContext, node: i32, cell: usize, owner: Account
 enum Target {
     Shelf(i32, usize),
     Warehouse(i32),
+}
+
+impl Target {
+    fn put(self, ctx: &mut SimContext, good: i32, lot: CargoLot) {
+        let owner = lot.title().expect("returned goods have a title");
+        match self {
+            Self::Shelf(node, cell) => release_to_shelf(ctx, node, cell, owner, lot),
+            Self::Warehouse(holder) => {
+                CargoTable::drop_exit_stock(ctx);
+                let lot = lot.with_delivery_title(owner);
+                ctx.world.get_mut::<CargoTable>().add_lot(holder, good, lot);
+            }
+        }
+    }
 }
 
 fn nearest_target(ctx: &SimContext, reachable: &[i32], good: i32) -> Option<(Target, i32)> {

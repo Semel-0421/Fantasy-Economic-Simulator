@@ -4,6 +4,8 @@ use super::{BillRoom, CreditStats};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::finance::event_kind::CREDIT_CRUNCH;
 use crate::agents::groups::KIND_GUILD;
+use crate::agents::merchants::exits::credit::{may_take_credit, note_credit_loss, Refusals};
+use crate::agents::merchants::exits::estate::Lien;
 use crate::agents::private_banks::lender::{lendable_bill_coins, LenderId};
 use crate::agents::private_banks::resolution::resting;
 use crate::agents::private_banks::{guarantee, postal, PrivateBanks};
@@ -17,6 +19,7 @@ use crate::probe::Counter;
 use crate::stats::{distribute_sale_proceeds, transfer, Account, GoodsRecord, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_data::SimulationConfig;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SecuredBill {
@@ -326,6 +329,11 @@ pub fn draw_bill(
     if cash < advance {
         return None;
     }
+    if let Account::Merchant(row) = borrower {
+        if !may_take_credit(&ctx.world, config, row) {
+            return None;
+        }
+    }
     let id = ctx.world.get::<BillRoom>().next_id;
     let next = id.checked_add(1)?;
     let due = ctx.turn().checked_add(config.bill_weeks)?;
@@ -473,12 +481,9 @@ fn market_operator(
     borrower: Account,
     charges_agreed: bool,
 ) -> Option<Account> {
-    let groups = ctx.world.get::<GroupTable>();
-    (0..groups.count())
-        .find(|&g| {
-            groups.kind[g] == crate::agents::groups::KIND_WHOLESALER && groups.node[g] == market
-        })
-        .map(|g| Account::Group(g as i32))
+    let operator = ctx.world.get::<GroupTable>().market_operator(market);
+    operator
+        .map(Account::Group)
         .filter(|&operator| charges_agreed || charges_seller(&ctx.world, operator, borrower))
 }
 
@@ -607,9 +612,94 @@ fn miss_payment(world: &mut WorldState, row: usize, turn: i32) {
 
 /// Takes a bill off the books: its collateral and what was set aside for it are free again.
 pub(super) fn close_bill(world: &mut WorldState, row: usize) {
-    let bill = world.get_mut::<BillRoom>().secured.remove(row);
+    let bill = remove_bill(world, row);
     world.get_mut::<MarketStore>().release_pledge(bill.id);
+}
+
+fn remove_bill(world: &mut WorldState, row: usize) -> SecuredBill {
+    let bill = world.get_mut::<BillRoom>().secured.remove(row);
     guarantee::release(world, bill, bill.face);
+    bill
+}
+
+/// A bill taken off the books of a bankrupt: who holds it now, what is owed on it and its claim on
+/// the lots it was drawn on.
+pub(crate) struct EndedBill {
+    pub bill: SecuredBill,
+    pub liens: Vec<Lien>,
+}
+
+/// Bankruptcy makes every bill of the borrower due: the dealer may buy the collateral, a guarantor
+/// pays the holder and takes its place, and what is still owed leaves the books. The rest of the
+/// collateral stays pledged until `free_collateral`.
+pub(crate) fn end_bills_of(ctx: &mut SimContext, borrower: Account) -> Vec<EndedBill> {
+    let bills = &ctx.world.get::<BillRoom>().secured;
+    let own = bills.iter().filter(|bill| bill.borrower == borrower);
+    let own: Vec<u64> = own.map(|bill| bill.id).collect();
+    let turn = ctx.turn();
+    let mut ended = Vec::new();
+    for id in own {
+        settle_collateral(ctx, row_of(&ctx.world, id).expect("a bill just read"));
+        // Paid in full by its collateral.
+        let Some(row) = row_of(&ctx.world, id) else {
+            continue;
+        };
+        let bill = ctx.world.get::<BillRoom>().secured[row];
+        // One that was due earlier has counted as a default then.
+        let missed = bill.guarantor >= 0 || turn <= bill.due;
+        let issuer = borrower_group(&ctx.world, borrower);
+        if let Some(group) = issuer.filter(|_| missed) {
+            ctx.world.get_mut::<BillRoom>().note_default(group);
+        }
+        guarantee::settle(&mut ctx.world, row);
+        let bill = ctx.world.get::<BillRoom>().secured[row];
+        let pledged = ctx.world.get::<MarketStore>().pledged_lots(id);
+        let liens = pledged.map(|(cell, sequence, units)| Lien {
+            cell: cell as i32,
+            sequence,
+            units,
+        });
+        let liens = liens.collect();
+        ended.push(EndedBill { bill, liens });
+        remove_bill(&mut ctx.world, row);
+    }
+    ended
+}
+
+/// The lots of ended bills are free for the estate, which keeps the liens on them.
+pub(crate) fn free_collateral(world: &mut WorldState, bills: &[EndedBill]) {
+    let markets = world.get_mut::<MarketStore>();
+    for ended in bills {
+        markets.release_pledge(ended.bill.id);
+    }
+}
+
+fn row_of(world: &WorldState, id: u64) -> Option<usize> {
+    let bills = &world.get::<BillRoom>().secured;
+    bills.iter().position(|bill| bill.id == id)
+}
+
+pub(crate) fn pay_ended_bill(ctx: &mut SimContext, bill: &mut SecuredBill, amount: i64) {
+    let paid = pay_bill(&mut ctx.world, bill.borrower, *bill, amount);
+    move_capital(&mut ctx.world, bill.borrower, -principal_due(*bill, paid));
+    bill.balance -= paid;
+    ctx.services.get_mut::<CreditStats>().bills_paid += paid;
+}
+
+/// The holder gives up what is still owed. No coin moves.
+pub(crate) fn write_off_bill(ctx: &mut SimContext, bill: SecuredBill) {
+    let week = ctx.turn();
+    ctx.world.journal.accrue(crate::stats::Accrual {
+        week,
+        payer: bill.lender,
+        payee: bill.borrower,
+        amount: bill.balance,
+        kind: TransferKind::WriteOff,
+    });
+    ctx.services.get_mut::<CreditStats>().bills_lost += bill.balance;
+    if let Account::Merchant(row) = bill.borrower {
+        note_credit_loss(&mut ctx.world, row);
+    }
 }
 
 fn settle_collateral(ctx: &mut SimContext, row: usize) {
@@ -668,16 +758,8 @@ pub(crate) fn service_bills(ctx: &mut SimContext) {
             && ctx.world.get::<MarketStore>().pledged_units(bill.id) == 0;
         if remaining == 0 || written_off {
             if written_off {
-                let week = ctx.turn();
-                let payer = ctx.world.get::<BillRoom>().secured[row].lender;
-                ctx.world.journal.accrue(crate::stats::Accrual {
-                    week,
-                    payer,
-                    payee: bill.borrower,
-                    amount: remaining,
-                    kind: TransferKind::WriteOff,
-                });
-                ctx.services.get_mut::<CreditStats>().bills_lost += remaining;
+                let unpaid = ctx.world.get::<BillRoom>().secured[row];
+                write_off_bill(ctx, unpaid);
             }
             close_bill(&mut ctx.world, row);
         }
@@ -688,12 +770,13 @@ pub(crate) fn service_bills(ctx: &mut SimContext) {
 
 fn cash_short_consignors(
     world: &WorldState,
-    include_producers: bool,
+    config: &SimulationConfig,
     turn: i32,
 ) -> std::collections::BTreeMap<Account, i64> {
     let merchants = world.get::<AgentTable>();
     let facilities = world.get::<FacilityTable>();
     let wages = world.journal.wage_shortfalls(turn);
+    let refusals = Refusals::of(world, config);
     let shortfall = |account, cash| {
         let need = super::working_cash_shortfall(cash, account, &wages);
         (need > 0).then_some((account, need))
@@ -701,8 +784,12 @@ fn cash_short_consignors(
     let mut borrowers: std::collections::BTreeMap<Account, i64> = (0..merchants.count())
         .filter(|&a| merchants.owner[a] == crate::agents::facilities::OWNER_NPC)
         .filter_map(|a| shortfall(Account::Merchant(a as i32), merchants.cash[a]))
+        .filter(|&(account, _)| match account {
+            Account::Merchant(row) => !refusals.contain(world, row),
+            _ => true,
+        })
         .collect();
-    if include_producers {
+    if config.bill_producers {
         borrowers.extend(
             (0..facilities.count())
                 .filter(|&f| facilities.owner[f] == crate::agents::facilities::OWNER_NPC)
@@ -797,7 +884,7 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
         return;
     }
     let world = &ctx.world;
-    let mut borrowers = cash_short_consignors(world, config.bill_producers, ctx.turn());
+    let mut borrowers = cash_short_consignors(world, config, ctx.turn());
     if borrowers.is_empty() {
         return;
     }

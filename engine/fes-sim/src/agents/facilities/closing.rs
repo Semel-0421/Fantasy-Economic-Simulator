@@ -8,6 +8,7 @@ use crate::agents::intermediation::tax::quarterly_taxpayer;
 use crate::agents::intermediation::CarriageIntake;
 use crate::agents::investment::has_crop;
 use crate::agents::loans::find_npc_loan;
+use crate::agents::merchants::exits::estate::pass_estate_rights;
 use crate::agents::production::bankruptcy::has_other_claims;
 use crate::agents::production::upkeep::{pay_facility_holders, pay_owner};
 use crate::agents::requests::settle::leave_board;
@@ -35,7 +36,8 @@ pub(crate) fn heir_of(world: &WorldState, f: usize) -> Account {
 /// Whether an NPC facility is free to close. It waits while anything is tied to its row: a crop, a
 /// loan, a bill, an open contract, an unpaid claim, goods on the way, a claim on its warehouse or goods
 /// of others in it. A market of its continent must take everything it stores, and its owner must
-/// be paid in its currency and able to pay what it lacks.
+/// be paid in its currency and able to pay what it lacks. It does not wait for a merchant's estate,
+/// which has no time limit: what that may still pay or return passes to the owner.
 pub(crate) fn can_close(world: &WorldState, nodes: &NodeTable, f: usize) -> bool {
     let facilities = world.get::<FacilityTable>();
     let (row, heir) = (Account::Facility(f as i32), heir_of(world, f));
@@ -138,6 +140,7 @@ pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
     consign_store(desk.world, nodes, f, |_| true);
     consign_warehouse(desk.world, nodes, f);
     MarketStore::inherit_facility_title(desk.world, nodes, f as i32, heir);
+    pass_estate_rights(desk.world, Account::Facility(f as i32), heir);
     settle_cash(desk, f);
     desk.world.get_mut::<FacilityTable>().level[f] = 0;
     if let Some(crops) = desk.world.try_get_mut::<StandingCrops>() {

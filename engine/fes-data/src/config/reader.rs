@@ -57,6 +57,13 @@ impl Reader {
         self.effective.insert(key.to_string(), value.to_string());
     }
 
+    /// Leaves an unchanged value out of the data hash.
+    pub(super) fn forget_default(&mut self, key: &str, is_default: bool) {
+        if is_default {
+            self.effective.remove(key);
+        }
+    }
+
     pub(super) fn long(&mut self, key: &str, fallback: i64) -> Result<i64, DataError> {
         let value = match self.get(key) {
             Some(s) => parse(key, s)?,

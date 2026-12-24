@@ -2,6 +2,7 @@
 //! group based at one and every group on a trip, in row order (SYS-MERCHANTS, DEC-003). The Burst
 //! job runs here as a plain loop. Tolls and bankruptcies wait in the scratch for the step after the
 //! job; cargo rows emptied here keep a zero quantity until the job ends.
+use super::steps::RowSteps;
 use super::traits::MerchantTraitTable;
 use super::NodeMemory;
 use crate::agents::cargo::{CargoBasis, CargoLot};
@@ -169,7 +170,7 @@ pub struct JobState {
     pub node: Vec<i32>,
     pub destination: Vec<i32>,
     pub arrival_turn: Vec<i32>,
-    pub negative_weeks: Vec<i32>,
+    pub debt_age: Vec<i32>,
     pub cash: Vec<i64>,
     pub load_cost: Vec<i64>,
     pub hedge: Vec<i64>,
@@ -200,6 +201,7 @@ pub struct JobState {
     pub(crate) carriage_progress:
         std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageProgress>,
     pub(crate) earned_freight_unpaid: std::collections::BTreeMap<i32, i64>,
+    pub(crate) partnership: crate::agents::intermediation::partnership::PartnershipBook,
     pub(crate) aggregate_carriage:
         std::collections::BTreeMap<i32, crate::agents::intermediation::AggregateCarriage>,
     pub(crate) aggregate_origin_ready: std::collections::BTreeSet<i32>,
@@ -269,9 +271,8 @@ pub struct Scratch {
     /// Per nation: what its postal and its trade bank may still pay out on price cover this week.
     pub hedge_room: Vec<[i64; 2]>,
     pub trip_stats: [i64; TRIP_STATS],
-    pub bankrupt: Vec<i32>,
     pub insolvent: Vec<i32>,
-    pub relocating_rows: Vec<usize>,
+    pub resting_rows: Vec<usize>,
 }
 
 /// One run of the detailed merchant job.
@@ -376,22 +377,6 @@ impl DetailedJob<'_> {
         probe.stop("merchants/execute/reset_scratch/cargo_chains", mark);
     }
 
-    fn is_stepped(&self, a: usize) -> bool {
-        if self.s.destination[a] < 0
-            && self.s.board.lot_of(a as i32).is_none()
-            && !self.has_executable_carriage(a)
-            && !self.is_detailed(a)
-            && !self
-                .s
-                .booked_rows
-                .get(&a)
-                .is_some_and(|&source| self.s.node[a] != source)
-        {
-            return false;
-        }
-        self.g.mode[a] == MODE_AUTOMATED
-    }
-
     pub(super) fn is_detailed(&self, row: usize) -> bool {
         let detailed = SimDetail::Detailed as u8;
         self.p.detail[u(self.s.node[row])] == detailed
@@ -424,7 +409,7 @@ impl DetailedJob<'_> {
         } else if let Some(source) = booked {
             self.step_booked(a, source, blocked_at.is_none());
             sampled.stop("merchants/execute/rows/step_sampled/booked", mark);
-        } else if self.x.relocating_rows.binary_search(&a).is_err() {
+        } else if self.x.resting_rows.binary_search(&a).is_err() {
             let detailed = self.is_detailed(a);
             let act_here = detailed
                 || self.s.board.lot_of(a as i32).is_some()
@@ -565,10 +550,7 @@ impl DetailedJob<'_> {
     /// The carrying row keeps any units that the receiving shelf cannot yet hold.
     fn unload_own_group_cargo(&mut self, row: usize) -> bool {
         let node = self.s.node[row];
-        let eligible = |lot: &CargoLot| {
-            lot.contract_id().is_none()
-                && matches!(lot.title(), Some(Account::Group(_) | Account::Facility(_)))
-        };
+        let eligible = CargoLot::is_direct_load;
         let mut cargo = self.x.first_row[row];
         let mut blocked = false;
         while cargo >= 0 {
@@ -749,7 +731,7 @@ impl DetailedJob<'_> {
         self.x.first_row[a] = self.s.cargo_quantity.len() as i32 - 1;
     }
 
-    /// A new group replaces one that cannot cover its wages for consecutive weeks.
+    /// The week's upkeep. What the row or its employer cannot pay stays owed.
     pub(super) fn pay_upkeep(&mut self, a: usize) {
         use crate::stats::TransferKind;
 
@@ -758,25 +740,9 @@ impl DetailedJob<'_> {
         let paid = if let Some(&employer) = self.s.intermediation_rows.get(&a) {
             self.pay_employer_operating_cost(a, node, upkeep, TransferKind::Upkeep, (employer, &[]))
         } else {
-            let household = self.household(node);
-            let kind = TransferKind::Wage;
-            let paid = self.pay_there(a, node, household, upkeep, kind);
-            self.unpaid(Self::merchant(a), household, upkeep - paid, kind);
-            paid
+            self.pay_own_operating_cost(a, node, upkeep, TransferKind::Wage)
         };
         self.x.trip_stats[14] += paid;
-        self.observe_upkeep(a, paid, upkeep);
-    }
-
-    pub(super) fn observe_upkeep(&mut self, a: usize, paid: i64, upkeep: i64) {
-        if self.s.intermediation_rows.contains_key(&a) || paid == upkeep && self.s.cash[a] >= 0 {
-            self.s.negative_weeks[a] = 0;
-            return;
-        }
-        self.s.negative_weeks[a] += 1;
-        if self.s.negative_weeks[a] >= self.r.bankrupt_weeks {
-            self.x.bankrupt.push(a as i32);
-        }
     }
 
     pub(super) fn upkeep(&self, a: usize) -> i64 {
@@ -894,5 +860,32 @@ impl DetailedJob<'_> {
                 before += self.x.cell_bits[row + w].count_ones() as i32;
             }
         }
+    }
+}
+
+impl RowSteps for DetailedJob<'_> {
+    fn automated(&self, row: usize) -> bool {
+        self.g.mode[row] == MODE_AUTOMATED
+    }
+
+    fn travels(&self, row: usize) -> bool {
+        self.s.destination[row] >= 0
+    }
+
+    fn holds_lot(&self, row: usize) -> bool {
+        self.s.board.lot_of(row as i32).is_some()
+    }
+
+    fn carries(&self, row: usize) -> bool {
+        self.has_executable_carriage(row)
+    }
+
+    fn detailed(&self, row: usize) -> bool {
+        self.is_detailed(row)
+    }
+
+    fn booked_elsewhere(&self, row: usize) -> bool {
+        let source = self.s.booked_rows.get(&row);
+        source.is_some_and(|&source| self.s.node[row] != source)
     }
 }

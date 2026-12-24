@@ -6,6 +6,7 @@ use super::{
 };
 use crate::agents::intermediation::arrears::collect_arrears;
 use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion, EmployerRows};
+use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::tax_books;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::ContractTable;
@@ -187,11 +188,11 @@ pub(crate) fn pay_company_tax(
     nodes: &NodeTable,
     conversion: &mut Conversion,
     obligation: &Debt,
-    rows: Option<&EmployerRows>,
+    funding: Funding,
 ) -> i64 {
     let start = world.journal.records().len();
     let kind = TransferKind::CompanyTax;
-    let paid = pay_from_unit_with(world, nodes, Some(conversion), obligation, kind, rows);
+    let paid = pay_from_unit_with(world, nodes, Some(conversion), obligation, kind, funding);
     defer_tax_fx_fee(world, start);
     allotment::record_company_tax_payment(world, nodes, obligation, paid);
     paid
@@ -395,7 +396,11 @@ fn prepay(
             period,
         };
         let obligation = tax_debt(period.taxpayer, record.nation, record.currency, week, due);
-        let paid = pay_company_tax(world, nodes, conversion, &obligation, rows.as_ref());
+        let funding = Funding::Rows {
+            index: rows.as_ref(),
+            taken: &[],
+        };
+        let paid = pay_company_tax(world, nodes, conversion, &obligation, funding);
         allotment::hold_advance(world, period, &obligation, paid);
         world
             .get_mut::<ContractTable>()
@@ -476,6 +481,39 @@ struct Pass<'a> {
     services: Option<&'a Services>,
 }
 
+fn net_of_advances(assessed: i64, advanced: i64) -> i128 {
+    i128::from(assessed) - i128::from(advanced)
+}
+
+/// What the assessment of the closed quarter would give for a continuing group: tax less the
+/// advances paid, by nation and currency. Empty once the group is assessed.
+pub(crate) fn pending_assessment(world: &WorldState, group: i32) -> BTreeMap<(i32, i32), i64> {
+    let ledger = &world.get::<ContractTable>().company_tax;
+    let Some(pending) = &ledger.pending_quarter else {
+        return BTreeMap::new();
+    };
+    let quarter = pending.closing_week / WEEKS_PER_QUARTER;
+    let mut due = BTreeMap::<_, i128>::new();
+    for (&period, &profit) in &pending.profits {
+        if period.taxpayer != Account::Group(group) {
+            continue;
+        }
+        let record = &ledger.periods()[&period];
+        let key = TaxQuarterKey { quarter, period };
+        let advanced = ledger.quarter_payments.get(&key);
+        *due.entry((record.nation, record.currency)).or_default() += net_of_advances(
+            assessment(profit, record.rate_permille),
+            advanced.map_or(0, |payments| payments.advances_paid),
+        );
+    }
+    due.into_iter()
+        .map(|(place, net)| {
+            let net = i64::try_from(net).expect("quarter tax payable fits treasury coins");
+            (place, net)
+        })
+        .collect()
+}
+
 fn assess_pending(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -523,7 +561,7 @@ fn assess_pending(
         payments.assessment = Some(assessed);
         *profits.entry(record.currency).or_default() += profit - i128::from(assessed) * scale;
         *funds.entry((record.nation, record.currency)).or_insert(0) +=
-            i128::from(assessed) - i128::from(payments.advances_paid);
+            net_of_advances(assessed, payments.advances_paid);
         if !ledger.allotment.periods.is_empty() {
             parts
                 .entry((record.nation, record.currency))
@@ -582,7 +620,7 @@ fn settle_treasury(
     let debt = if net > 0 {
         let mut debt = tax_debt(taxpayer, nation, currency, week, net);
         if !rank_tax {
-            debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt, None);
+            debt.outstanding -= pay_company_tax(world, nodes, conversion, &debt, Funding::ROWS);
         } else {
             allotment::record_company_tax_payment(world, nodes, &debt, 0);
         }

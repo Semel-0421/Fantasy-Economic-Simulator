@@ -4,6 +4,7 @@ mod aggregate;
 mod bankrupt;
 mod cell_bids;
 mod consign;
+pub mod exits;
 pub mod flow_job;
 mod flow_requests;
 mod job;
@@ -20,6 +21,7 @@ mod job_trip;
 pub(crate) mod needs;
 mod state;
 pub(crate) mod statics;
+pub(crate) mod steps;
 mod system;
 pub mod traits;
 
@@ -109,6 +111,29 @@ native_table! {
 }
 
 impl AgentTable {
+    /// The load's cost goes down with `units` of the `carried` units.
+    pub(crate) fn unload(&mut self, a: usize, units: i64, carried: i64) {
+        let cost = &mut self.load_cost[a];
+        *cost -= (i128::from(*cost) * i128::from(units) / i128::from(carried)) as i64;
+    }
+
+    /// The week a row reached the node where its load still waits for shelf room.
+    pub(crate) fn held_arrival(&self, row: usize) -> Option<i32> {
+        let held = self.destination[row] >= 0 && self.destination[row] == self.node[row];
+        held.then(|| self.arrival_turn[row])
+    }
+
+    /// The row is on no trip.
+    pub(crate) fn stand(&mut self, row: usize) {
+        self.destination[row] = -1;
+        self.arrival_turn[row] = -1;
+    }
+
+    pub(crate) fn send_home(&mut self, row: usize) {
+        self.node[row] = self.home[row];
+        self.stand(row);
+    }
+
     /// C# `AgentTable.Add`; returns the new row.
     pub fn add(&mut self, node: i32, owner: i32, scale: u8, mode: u8, cash: i64) -> usize {
         self.node.push(node);

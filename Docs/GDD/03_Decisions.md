@@ -976,6 +976,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Limits: only groups stepped one by one. Aggregate flows carry no load to weigh.
 - Alternatives: a group below zero selling to its node's households at a discount when traders cannot pay, tested and not kept: failures fall further, people and supply do not rise (04_Roadmap).
 - Impact: SYS-MERCHANTS, 02_Data_Formats
+- Amended (merchant exits design, 2026-12-23): the age of the oldest unpaid debt replaces the weeks below zero in the test whether a group would last a trip.
 
 ### DEC-092 Loans to the traders' float, on trial
 - Date: 2026-11-01
@@ -1177,6 +1178,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   household spending per head against its own long-run level, read each quarter; wages are 10% a week of cash above
   starting cash, times the rate, paid to the nation's households by population. Facility upkeep stays as it was.
 - Impact: SYS-MARKETS, SYS-MERCHANTS
+- Amended (merchant exits design, 2026-12-23): a member of a trading company or carrier pays on its own capital above the buffer, never on its company's coins. Direct hires pay nothing.
 
 ### DEC-069 Facility slots without local inputs; four smithies per city
 - Date: 2026-10-31
@@ -1733,6 +1735,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: unlimited cash (rejected)
 - Impact: [SYS-MERCHANTS](systems/SYS_MERCHANTS.md)
 - Resolves: Q-001
+- Amended (merchant exits design, 2026-12-23): the age of the oldest unpaid own debt decides, not the cash. Bankruptcy ends the debts. The same merchant starts again when its group can pay the start, else it is dormant until then.
 
 ### DEC-010 Node specialty goods
 - Date: 2026-10-27

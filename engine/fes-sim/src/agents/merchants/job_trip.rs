@@ -171,7 +171,6 @@ impl DetailedJob<'_> {
         let destination = self.p.route_to[u(route)];
         self.collect_rows(a);
         let c = self.trip_charges(a, route);
-        let household = self.household(node);
         let state = self.state_account(destination);
         let route_kind = self.transport_kind(a, TransferKind::Fee, TransferKind::RouteFee);
         let toll_kind = self.transport_kind(a, TransferKind::RoadToll, TransferKind::ShipperToll);
@@ -186,9 +185,8 @@ impl DetailedJob<'_> {
             let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
             (fee, toll)
         } else {
-            let fee = self.pay_there(a, node, household, c.fee, route_kind);
+            let fee = self.pay_own_operating_cost(a, node, c.fee, route_kind);
             let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
-            self.unpaid(Self::merchant(a), household, c.fee - fee, route_kind);
             (fee, toll)
         };
         self.x.trip_stats[10] += fee;

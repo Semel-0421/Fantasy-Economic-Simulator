@@ -24,7 +24,7 @@ use fes_sim::agents::{
     MerchantTraitTable, MerchantTripStats, NodeMemory, PlayerState,
 };
 use fes_sim::economy::{HouseholdCash, MarketStore};
-use fes_sim::stats::Account;
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::{SimEventRecord, Simulation, SimulationBuilder, System};
 
@@ -211,14 +211,23 @@ fn merchant_below_zero_cash_is_replaced_at_home() {
         .database
         .config
         .merchant_bankrupt_weeks;
+    // The first unpaid upkeep reaches the limit `weeks` turns after it was made.
     let mut bankrupt = 0;
-    for _ in 0..weeks {
+    for _ in 0..=weeks {
         bankrupt += step(&mut sim)
             .iter()
             .filter(|e| {
                 matches!(e, SimEventRecord::MerchantBankrupt(MerchantBankrupt { merchant, .. }) if *merchant as usize == a)
             })
             .count();
+        let household = |account| matches!(account, Account::Households(_));
+        let mut paid = sim.world().journal.records().iter();
+        assert!(
+            !paid.any(|entry| entry.payee == Account::Merchant(a as i32)
+                && household(entry.payer)
+                && entry.kind == TransferKind::Transfer),
+            "households pay nothing for a start"
+        );
     }
     assert_eq!(bankrupt, 1);
     let t = agents(&sim);

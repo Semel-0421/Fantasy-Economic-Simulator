@@ -82,6 +82,7 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
         .detail
         .fill(SimDetail::Detailed as u8);
     let id = rig.sign(0, 10, 100);
+    rig.leave_carrier();
     let owner = Account::Merchant(rig.shipper);
     let good = rig.destinations[0].1;
     let holder = merchant_holder(rig.row);
@@ -94,20 +95,13 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
     ctx.world.get_mut::<AgentTable>().cash[row] = -10_000;
     ctx.world.get_mut::<GroupTable>().cash[rig.carrier as usize] = 0;
 
+    // A loan no longer keeps the clients waiting.
     let loans = ctx.world.get_mut::<crate::agents::NpcLoanTable>();
-    let loan = loans.borrower.len();
     loans.add(borrower, 0, 10, 10);
-    go_bankrupt_all(ctx, [row]);
-    assert_eq!(
-        ctx.world.get::<ContractTable>().intermediation.escrows[&id].balance,
-        100
-    );
-    assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 13);
-    ctx.world
-        .get_mut::<crate::agents::NpcLoanTable>()
-        .remove_row_swap_back(loan);
-
-    go_bankrupt_all(ctx, [row]);
+    go_bankrupt_all(ctx, [(row, BankruptcyCause::OwnDebt)]);
+    assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 0);
+    let loans = ctx.world.get::<crate::agents::NpcLoanTable>();
+    assert_eq!(loans.find(borrower), None);
 
     let markets = ctx.world.get::<MarketStore>();
     let cell = markets.try_find_cell(rig.origin as usize, good).unwrap();
@@ -226,6 +220,12 @@ impl DispatchRig {
             carrier,
             shipper: shipper as i32,
         }
+    }
+
+    /// The row works for itself, with its group as its own company.
+    fn leave_carrier(&mut self) {
+        let groups = self.sim.context_mut().world.get_mut::<GroupTable>();
+        groups.kind[self.carrier as usize] = crate::agents::groups::KIND_COMPANY;
     }
 
     fn sign(&mut self, target: usize, units: i32, freight: i64) -> i32 {

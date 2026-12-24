@@ -47,3 +47,7 @@ test = false
 name = "integration"
 path = "tests/main.rs"
 required-features = ["testing"]
+
+[[example]]
+name = "merchant_exits_report"
+required-features = ["testing"]

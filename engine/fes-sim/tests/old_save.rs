@@ -136,7 +136,7 @@ fn a_statistics_section_from_before_the_outside_equity_line_is_refused() {
         .iter_mut()
         .find(|s| s.key == fes_save::STATISTICS_SECTION_KEY)
         .expect("the section");
-    assert_eq!(section.version, 26, "the statistics series");
+    assert_eq!(section.version, 27, "the statistics series");
     section.version = 22;
     let old = write_save(&header, &sections);
     match Simulation::load(db, map, &old) {
@@ -221,5 +221,34 @@ fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
         ),
         Err(other) => panic!("refused for another reason: {other:?}"),
         Ok(_) => panic!("a save from before the stock market loaded"),
+    }
+}
+
+/// `agents.contracts` before version 14 has no partnership or exit books: refused, not converted.
+#[test]
+fn a_contracts_section_before_the_books_is_refused() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, sections) = read_save(&sim.save()).unwrap();
+    let at = sections
+        .iter()
+        .position(|s| s.key == "agents.contracts")
+        .expect("the section");
+    assert_eq!(sections[at].version, 14);
+    for version in 11..=13 {
+        let mut old = sections.clone();
+        old[at].version = version;
+        match Simulation::load(db.clone(), map.clone(), &write_save(&header, &old)) {
+            Err(SimError::Invalid(message)) => assert!(
+                message.contains(&format!("agents.contracts section version {version}")),
+                "{message}"
+            ),
+            Err(other) => panic!("refused for another reason: {other:?}"),
+            Ok(_) => panic!("a version-{version} contracts section loaded with the new layout"),
+        }
     }
 }

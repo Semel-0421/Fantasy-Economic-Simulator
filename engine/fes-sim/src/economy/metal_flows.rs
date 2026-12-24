@@ -2,6 +2,7 @@
 use super::coinage::Coinage;
 use super::treasure::{metal_content, Treasure};
 use super::MarketStore;
+use crate::agents::merchants::exits::estate::estate_goods;
 use crate::agents::{CargoTable, FacilityTable, InputStore, RequestBoard, VentureTable};
 use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -55,6 +56,9 @@ pub fn fine_outside_coins(world: &WorldState, metal: usize) -> i64 {
     }
     // Includes warehouses, open purchase fills in the cart, and goods in carrier custody.
     for (_, good, lot) in world.get::<CargoTable>().basis_lots() {
+        count(good, i64::from(lot.units));
+    }
+    for (_, _, good, lot) in estate_goods(world) {
         count(good, i64::from(lot.units));
     }
     for flight in world.get::<RequestBoard>().flights() {

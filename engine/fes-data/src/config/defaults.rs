@@ -563,6 +563,7 @@ impl SimulationConfig {
         credibility(&mut c);
         c.fiscal.expect_keep_permille = 500;
         c.fiscal.pledge_permille = 250;
+        c.merchant_exits = super::MerchantExits::DEFAULT;
         super::trail::defaults(&mut c);
         c
     }

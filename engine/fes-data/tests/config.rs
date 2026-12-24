@@ -351,6 +351,20 @@ const FAILURES: &[(&str, &str)] = &[
     ("cargo.lost_warehouse_weeks,-1", "cargo.lost_warehouse_weeks must be >= 0."),
     ("lod.focus_level,Galaxy", "lod.focus_level 'Galaxy' is not a WorldLevel."),
     ("price.min,3000000000", "'price.min' = 3000000000 is out of int range."),
+    ("merchants.profit_share_trading_permille,1001", "merchants.profit_share_trading_permille must be 0..=1000."),
+    ("merchants.profit_share_carrier_permille,-1", "merchants.profit_share_carrier_permille must be 0..=1000."),
+    ("merchants.trade_weeks_trading,0", "merchants.trade_weeks_trading must be >= 1."),
+    ("merchants.trade_weeks_carrier,0", "merchants.trade_weeks_carrier must be >= 1."),
+    ("merchants.capital_ceiling,0", "merchants.capital_ceiling must be >= 1."),
+    ("merchants.loss_limit,0", "merchants.loss_limit must be >= 1."),
+    ("merchants.partner_reserve_weeks,-1", "merchants.partner_reserve_weeks must be >= 0."),
+    ("merchants.stall_weeks,0", "merchants.stall_weeks must be >= 1."),
+    ("merchants.idle_weeks,0", "merchants.idle_weeks must be >= 1."),
+    ("merchants.loan_default_weeks,4", "merchants.loan_default_weeks must be above bank.grace_weeks."),
+    ("merchants.bill_default_weeks,0", "merchants.bill_default_weeks must be >= 1."),
+    ("merchants.exit_wait_weeks,0", "merchants.exit_wait_weeks must be >= 1."),
+    ("merchants.restart_wait_weeks,-1", "merchants.restart_wait_weeks must be >= 0."),
+    ("merchants.loan_wait_weeks,-1", "merchants.loan_wait_weeks must be >= 0."),
     ("price.min,abc", "'price.min' = 'abc' is not an integer."),
 ];
 
@@ -558,4 +572,26 @@ fn employment_settings_are_shares_of_the_people() {
             .map(|name| format!("labor.{name}_employment_permille,{value}\n"));
         assert!(load_rows(&rows.concat()).is_ok(), "{value}");
     }
+}
+
+#[test]
+fn merchant_exit_defaults() {
+    let config = load_rows("").unwrap();
+    let c = &config.merchant_exits;
+    assert_eq!(
+        (
+            c.profit_share_trading,
+            c.trade_weeks_trading,
+            c.capital_ceiling,
+            c.loss_limit,
+            c.loan_default_weeks
+        ),
+        (500, 8, 5, 3, 26)
+    );
+    assert!(!config
+        .effective_values()
+        .contains_key("merchants.loss_limit"));
+    let changed = load_rows("merchants.loss_limit,4\n").unwrap();
+    assert_eq!(changed.merchant_exits.loss_limit, 4);
+    assert_ne!(changed.compute_hash(), config.compute_hash());
 }

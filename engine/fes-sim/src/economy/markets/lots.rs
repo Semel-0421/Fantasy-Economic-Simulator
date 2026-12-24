@@ -134,7 +134,7 @@ impl LotFill {
             .zip(self.basis.and_then(InventoryBasis::book_cost))
     }
 
-    fn allocate(self, units: i32) -> Self {
+    pub(crate) fn allocate(self, units: i32) -> Self {
         Self {
             units,
             basis: self.basis.map(|basis| basis.allocate(units, self.units)),

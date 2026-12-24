@@ -2,7 +2,7 @@ use crate::common;
 
 use fes_sim::agents::{groups::KIND_WHOLESALER, GroupTable, HouseholdSpendingSystem, PurseState};
 use fes_sim::economy::{HouseholdCash, MarketStore, PricingSystem};
-use fes_sim::stats::{Account, TransferKind};
+use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::TurnPipeline;
 use std::collections::BTreeMap;
 
@@ -55,8 +55,12 @@ fn first_household_purchases_pay_the_owners_of_seeded_merchandise() {
     let mut sold = BTreeMap::new();
     let sales = world.journal.goods();
     assert!(!sales.is_empty(), "funded households bought opening goods");
-    assert_eq!(sales.len(), world.journal.records().len());
-    for (sale, payment) in sales.iter().zip(world.journal.records()) {
+    // Members return spare capital before the retail and get working capital after it.
+    let internal = |record: &&Record| record.kind == TransferKind::InternalFunding;
+    let (moved, payments): (Vec<_>, Vec<_>) = world.journal.records().iter().partition(internal);
+    apply_members_capital(&moved, &mut expected_receipts);
+    assert_eq!(payments.len(), sales.len());
+    for (sale, payment) in sales.iter().zip(payments) {
         let (Account::Group(g), Account::Households(buyer)) = (sale.seller, sale.buyer) else {
             panic!("unexpected opening retail counterparties: {sale:?}");
         };
@@ -92,4 +96,18 @@ fn first_household_purchases_pay_the_owners_of_seeded_merchandise() {
         .all(|&coins| coins == 0));
     common::assert_conserved(&sim, "opening retail settlement");
     common::assert_saved_and_loaded(&sim);
+}
+
+fn apply_members_capital(moved: &[&Record], receipts: &mut [i64]) {
+    for record in moved {
+        match (record.payer, record.payee) {
+            (Account::Merchant(_), Account::Group(company)) => {
+                receipts[company as usize] += record.amount;
+            }
+            (Account::Group(company), Account::Merchant(_)) => {
+                receipts[company as usize] -= record.amount;
+            }
+            _ => panic!("internal funding outside a company: {record:?}"),
+        }
+    }
 }

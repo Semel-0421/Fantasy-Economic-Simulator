@@ -34,8 +34,8 @@ const CARRIAGE_LINKS_VERSION: i32 = 19;
 const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
-/// The statistics series after the metal years.
-const STATS_VERSION: i32 = 26;
+/// The statistics series with the transfers of the merchant exits.
+const STATS_VERSION: i32 = 27;
 pub(super) type Reader<'a> = DotNetReader<'a>;
 pub(super) type Writer = DotNetWriter<Vec<u8>>;
 
@@ -517,7 +517,7 @@ fn sections_before_the_series_are_refused() {
     let mut sim = super::journal_tests::fixture();
     let world = &mut sim.context_mut().world;
     let saved = save_section(world);
-    for version in [22, 23, 24, 25] {
+    for version in [22, 23, 24, 25, 26] {
         assert_refused(world, version, &saved.bytes);
     }
 }
@@ -960,7 +960,7 @@ wire_enum!(TransferKind {
     39 => CompanyTax, 40 => CompanyTaxRefund,
     41 => AgencyCommission, 42 => AgencyPenalty, 43 => StorageReimbursement,
     44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase, 47 => CrownGrant,
-    48 => RoadToll,
+    48 => RoadToll, 49 => ProfitShare, 50 => PartnerDistribution, 51 => EstateRecovery,
 });
 
 /// Every transfer kind the save table knows, in tag order.

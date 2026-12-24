@@ -338,6 +338,16 @@ struct Fold<'a> {
     fork: crate::parallel::ForkJoin,
 }
 
+/// Coins between a company and its members: a group's own accounts leave them out.
+pub(crate) fn is_internal(kind: TransferKind) -> bool {
+    matches!(
+        kind,
+        TransferKind::InternalFunding
+            | TransferKind::ProfitShare
+            | TransferKind::PartnerDistribution
+    )
+}
+
 impl<'a> Fold<'a> {
     fn new(world: &'a WorldState, nodes: &'a NodeTable, journal: &'a Journal) -> Self {
         let mut owners: BTreeMap<i32, Vec<_>> = BTreeMap::new();
@@ -507,7 +517,7 @@ impl<'a> Fold<'a> {
         if entry.amount == 0 {
             return;
         }
-        if from != to && entry.kind != TransferKind::InternalFunding {
+        if from != to && !is_internal(entry.kind) {
             if let Some(group) = from {
                 self.add_group(stats, group, payer, &entry, false);
             }

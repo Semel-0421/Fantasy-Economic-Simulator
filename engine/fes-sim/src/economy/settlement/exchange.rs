@@ -238,6 +238,53 @@ impl ExchangeBudget {
         Some(fill)
     }
 
+    /// Destination coins the pair can really pay now: the allowance and the live reserve.
+    pub(crate) fn available_now(&self, world: &crate::WorldState, pair: CurrencyPair) -> i64 {
+        if pair.0 == pair.1 {
+            return i64::MAX;
+        }
+        let reserve = Account::InternationalReserve(pair.1).spendable(world);
+        self.available(pair).min(reserve.unwrap_or(0)).max(0)
+    }
+
+    /// Pays the payee exactly `destination_limit` for `amount` of the payer, or nothing. What the
+    /// last source coin buys above that stays with the reserve.
+    pub(crate) fn pay_exactly(
+        &mut self,
+        world: &mut crate::WorldState,
+        payment: ExchangePayment,
+    ) -> Option<ExchangeFill> {
+        let fill = self.quote_exactly(world, payment)?;
+        self.post_fill(world, payment, &fill);
+        Some(fill)
+    }
+
+    /// What `pay_exactly` would pay; nothing moves. One currency has no fee.
+    pub(crate) fn quote_exactly(
+        &self,
+        world: &crate::WorldState,
+        payment: ExchangePayment,
+    ) -> Option<ExchangeFill> {
+        let (source, destination) = (payment.amount, payment.destination_limit);
+        let fee_base = match payment.fee_payer {
+            FeePayer::Payer => source,
+            FeePayer::Recipient => destination,
+        };
+        let fill = ExchangeFill {
+            source,
+            destination,
+            fee: if payment.pair.0 == payment.pair.1 {
+                0
+            } else {
+                payment.fee_rate.mul_int(fee_base)
+            },
+        };
+        let funds = payment.payer.spendable(world).unwrap_or(0);
+        let available = self.available(payment.pair);
+        let balance = |account: Account| account.spendable(world);
+        Self::exact_fill_fits(payment, &fill, funds, available, balance).then_some(fill)
+    }
+
     /// Check exact principals rounded independently from a common contract denomination.
     /// The same destination reserve and live balance limits apply as for a source quote.
     pub(crate) fn exact_fill_fits(
@@ -403,6 +450,22 @@ pub(crate) fn source_to_cover(destination: i64, rate: Fx) -> i64 {
         return i64::MAX;
     }
     source_threshold(i128::from(destination), rate).min(i128::from(i64::MAX)) as i64
+}
+
+/// What `coins` pay in the other currency when the payer bears the fee.
+pub(crate) fn reach(coins: i64, rate: Fx, fee_rate: Fx) -> i64 {
+    let gross = i128::from(Fx::ONE_RAW + fee_rate.raw());
+    let mut principal = (i128::from(coins) * i128::from(Fx::ONE_RAW) / gross) as i64;
+    if principal + fee_rate.mul_int(principal) > coins {
+        principal -= 1;
+    }
+    rate.mul_int(principal.max(0))
+}
+
+/// What paying `destination` coins costs the payer with the fee.
+pub(crate) fn cost_with_fee(destination: i64, rate: Fx, fee_rate: Fx) -> i64 {
+    let principal = source_to_cover(destination, rate);
+    principal.saturating_add(fee_rate.mul_int(principal))
 }
 
 fn source_capacity(destination: i64, rate: Fx) -> i64 {

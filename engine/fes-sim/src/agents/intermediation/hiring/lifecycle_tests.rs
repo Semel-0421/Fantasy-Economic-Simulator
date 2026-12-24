@@ -1,5 +1,6 @@
 use super::*;
 use crate::agents::groups::KIND_COMPANY;
+use crate::agents::intermediation::partnership::rig::without_members;
 use crate::agents::intermediation::{CarriageIntake, DebtKind};
 use crate::agents::{BankState, IncomeTaxState, NpcLoanTable};
 use crate::clock::SimClock;
@@ -10,11 +11,11 @@ use fes_core::testing::free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 pub(super) fn fixture(mode: i32) -> Simulation {
-    fixture_builder(mode).build().unwrap()
+    without_members(fixture_builder(mode).build().unwrap())
 }
 
 pub(super) fn seeded_fixture(mode: i32) -> Simulation {
-    fixture_builder(mode).build_seeded_fixture().unwrap()
+    without_members(fixture_builder(mode).build_seeded_fixture().unwrap())
 }
 
 fn fixture_builder(mode: i32) -> crate::SimulationBuilder {
@@ -229,6 +230,18 @@ fn assert_release_pays_market_value(ctx: &mut SimContext, employer: i32, initial
 }
 
 #[test]
+fn a_dormant_row_can_be_hired() {
+    use crate::agents::merchants::exits::dormancy::{enter_dormancy, is_dormant};
+    let mut sim = seeded_fixture(1);
+    let ctx = sim.context_mut();
+    enter_dormancy(ctx, 0);
+    assert!(is_dormant(&ctx.world, 0));
+    let (employer, ..) = hire_debt_bearing_row(ctx);
+    assert_eq!(payroll_employer(&ctx.world, 0), Some(employer));
+    assert!(!is_dormant(&ctx.world, 0));
+}
+
+#[test]
 fn opening_hire_values_a_debt_bearing_row_and_preserves_its_loan() {
     for mode in [1, 2] {
         let mut sim = seeded_fixture(mode);
@@ -237,6 +250,47 @@ fn opening_hire_values_a_debt_bearing_row_and_preserves_its_loan() {
         assert_hired_row_delivers_foreign_stock(ctx, employer, home, trip, duration);
         assert_release_pays_market_value(ctx, employer, initial_group);
     }
+}
+
+/// The price of an entry or a takeover need not be a multiple of what a coin of the payer buys.
+#[test]
+fn a_consideration_is_paid_exactly_with_a_dear_coin() {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    at(ctx, 13);
+    let nodes = ctx.services.get::<NodeTable>();
+    let home = ctx.world.get::<AgentTable>().home[0];
+    let mut all = 0..nodes.count() as i32;
+    let abroad = all.find(|&node| node_currency(nodes, node) != node_currency(nodes, home));
+    let (payer, receiver) = (group(ctx, home, 1_000), group(ctx, abroad.unwrap(), 0));
+    let pair = [payer, receiver].map(|group| currency(ctx, group) as usize);
+    let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
+    rates[pair[0]] = fes_core::Fx::from_int(3);
+    rates[pair[1]] = fes_core::Fx::ONE;
+    let bank = ctx.world.get_mut::<BankState>();
+    bank.international_reserve.fill(10_000);
+    let fee = ctx.services.database.config.exchange_fee;
+    let mut held = [1_000, 0];
+    for amount in [99, 100, 101] {
+        for post in [false, true] {
+            let paid = pay_consideration(ctx, payer, receiver, amount, post);
+            assert!(paid, "{amount}");
+            if post {
+                let source = (amount + 2) / 3;
+                held = [held[0] - source - fee.mul_int(source), held[1] + amount];
+            }
+            let cash = &ctx.world.get::<GroupTable>().cash;
+            assert_eq!([payer, receiver].map(|group| cash[group as usize]), held);
+        }
+    }
+    let bank = ctx.world.get_mut::<BankState>();
+    bank.international_reserve[pair[1]] = 99;
+    ctx.world.exchange_budget = None;
+    for post in [false, true] {
+        assert!(!pay_consideration(ctx, payer, receiver, 100, post));
+    }
+    let cash = &ctx.world.get::<GroupTable>().cash;
+    assert_eq!([payer, receiver].map(|group| cash[group as usize]), held);
 }
 
 #[test]
@@ -298,6 +352,7 @@ fn unfunded_ordinary_hire_is_deferred_and_negative_exit_needs_a_latch() {
                 last_week: 25,
                 trigger: Some(25),
                 pending: false,
+                cause: crate::agents::intermediation::DismissalCause::Wage,
             },
         );
         crate::pipeline::begin_turn(ctx).unwrap();
@@ -389,6 +444,7 @@ fn seed_forced_release(
             reserve_only_weeks: 0,
             trigger: Some(12),
             pending: false,
+            cause: crate::agents::intermediation::DismissalCause::Wage,
         },
     );
     for (debtor, creditor, kind, outstanding) in [

@@ -112,6 +112,18 @@ impl MarketStore {
         self.lots.pledges.get(&bill_id).map(|pledge| pledge.cell)
     }
 
+    /// The lots behind a bill: cell, arrival sequence and units.
+    pub(crate) fn pledged_lots(
+        &self,
+        bill_id: u64,
+    ) -> impl Iterator<Item = (usize, u64, i32)> + '_ {
+        let pledge = self.lots.pledges.get(&bill_id).into_iter();
+        pledge.flat_map(|pledge| {
+            let fills = pledge.fills.iter().filter(|fill| fill.units > 0);
+            fills.map(|fill| (pledge.cell, fill.sequence, fill.units))
+        })
+    }
+
     pub fn pledged_units(&self, bill_id: u64) -> i32 {
         self.lots
             .pledges

@@ -50,11 +50,13 @@ fn enable_allotment(
 fn reload_contract_table(world: &mut WorldState) {
     let mut writer = DotNetWriter::new(Vec::new());
     let before = world.get::<ContractTable>();
-    assert_eq!(before.version(), 12);
     before.write(&mut writer);
     let mut restored = ContractTable::default();
     restored
-        .read(&mut DotNetReader::new(&writer.into_inner()), 12)
+        .read(
+            &mut DotNetReader::new(&writer.into_inner()),
+            before.version(),
+        )
         .unwrap();
     assert_eq!(&restored, before);
     assert!(restored
@@ -211,6 +213,31 @@ fn r80_arrears_distribute_only_on_actual_collection_including_rank_four() {
     assert!(table
         .company_tax
         .valid_allotment_accounts(&world, &table.intermediation.debts));
+}
+
+#[test]
+fn pending_assessment_equals_what_the_assessment_posts() {
+    for (last_week, net) in [(100, 20), (-40, -8)] {
+        let (mut world, nodes) = fixture(200);
+        let period = open(&mut world, 0, 0, 200);
+        enter(&mut world, period, 0, 100);
+        settle(&mut world, &nodes);
+        enter(&mut world, period, 12, last_week);
+        assert!(pending_assessment(&world, 0).is_empty());
+        settle(&mut world, &nodes);
+        world.get_mut::<SimClock>().turn = 13;
+        let before = pending_assessment(&world, 0);
+        assert!(pending_assessment(&world, 1).is_empty());
+        let key = TaxQuarterKey { quarter: 0, period };
+        let ledger = &world.get::<ContractTable>().company_tax;
+        let advanced = ledger.quarter_payments[&key].advances_paid;
+        assess_at_opening(&mut world, &nodes, Fx::ZERO);
+        let ledger = &world.get::<ContractTable>().company_tax;
+        let assessed = ledger.quarter_payments[&key].assessment.unwrap();
+        assert_eq!(before, [((0, 0), assessed - advanced)].into());
+        assert_eq!(advanced + before[&(0, 0)], 20 + net);
+        assert!(pending_assessment(&world, 0).is_empty());
+    }
 }
 
 fn fixture(cash: i64) -> (WorldState, NodeTable) {
@@ -576,4 +603,27 @@ fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_onc
     );
     assert_eq!(expense.to_jurisdiction_raw, Fx::ONE_RAW);
     assert_eq!(expense.amount, TaxAmount::from_coins(2));
+}
+
+#[test]
+fn a_passed_part_of_a_tax_debt_leaves_the_attribution() {
+    let (mut world, nodes) = fixture(12);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let period = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, period, home);
+    enter(&mut world, period, 12, 100);
+    settle(&mut world, &nodes);
+    world.get_mut::<SimClock>().turn = 13;
+    assess_closing(&mut world, &nodes, Fx::ZERO, true);
+    for (passed, left) in [(3, 5), (5, 0)] {
+        let debt = world.get::<ContractTable>().intermediation.debts[0].clone();
+        super::super::pass_company_tax_allotment(&mut world, &debt, passed);
+        let table = world.get_mut::<ContractTable>();
+        table.intermediation.debts[0].outstanding = left;
+        let debts = &mut table.intermediation.debts;
+        debts.retain(|debt| debt.outstanding > 0);
+        let table = world.get::<ContractTable>();
+        let debts = &table.intermediation.debts;
+        assert!(table.company_tax.valid_allotment_accounts(&world, debts));
+    }
 }

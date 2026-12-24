@@ -3,9 +3,11 @@ use super::{CarriageReturn, ClaimCause, Debt, DebtKind};
 use crate::agents::intermediation::carriage::settlement::{
     deadline_damages, delay_penalty, freight_share,
 };
+use crate::agents::intermediation::partnership::purse::credit_freight;
 use crate::agents::intermediation::{
     DeadlineValue, LoadingState, LossCause, Settlement, SettlementStatus,
 };
+use crate::agents::merchants::exits::estate::ClientGoods;
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::{ExchangeBudget, FeePayer};
 use crate::economy::{CurrencyState, MarketStore};
@@ -144,6 +146,22 @@ fn close_value(ctx: &SimContext, id: i32, claim_currency: i32) -> DeadlineValue 
 pub(super) fn return_legs(ctx: &mut SimContext, id: i32) -> bool {
     let original = super::returns::Leg::new(ctx, id, false).return_stock(ctx);
     let replacement = super::returns::Leg::new(ctx, id, true).return_stock(ctx);
+    record_returned(ctx, id, (original, replacement))
+}
+
+/// What the carrier could not return leaves the contract for the row's estate.
+pub(super) fn take_rest(ctx: &mut SimContext, id: i32) -> Vec<ClientGoods> {
+    let units = |goods: &[ClientGoods]| goods.iter().map(|held| held.lot.units).sum::<i32>();
+    let mut goods = super::returns::Leg::new(ctx, id, false).take_rest(ctx);
+    let replacement = super::returns::Leg::new(ctx, id, true).take_rest(ctx);
+    let returned = (units(&goods), units(&replacement));
+    record_returned(ctx, id, returned);
+    goods.extend(replacement);
+    goods
+}
+
+/// Books units that left the contract's custody; whether none is left in it.
+fn record_returned(ctx: &mut SimContext, id: i32, (original, replacement): (i32, i32)) -> bool {
     let table = ctx.world.get_mut::<ContractTable>();
     let record = table.custody.returns.get_mut(&id).unwrap();
     record.original_returned += original;
@@ -219,6 +237,20 @@ pub(super) fn settle_escrow(ctx: &mut SimContext, budget: &mut ExchangeBudget, i
     table.intermediation.escrows[&id].balance == 0
 }
 
+/// The company holds the freight for the row that carried the contract.
+fn credit_carrier(ctx: &mut SimContext, id: i32, carrier: Account, (paid, from): (i64, i32)) {
+    let table = ctx.world.get::<ContractTable>();
+    let row = table.detailed_carriage[&id].row;
+    let account = table.partnership.accounts.get(&row);
+    let (Account::Group(company), Some(account)) = (carrier, account) else {
+        return;
+    };
+    let rates = ctx.world.get::<CurrencyState>();
+    let coins = rates.convert(paid, from as usize, account.currency as usize);
+    let book = &mut ctx.world.get_mut::<ContractTable>().partnership;
+    credit_freight(book, company, coins, &[(row, 1)]);
+}
+
 fn settle_leg(
     ctx: &mut SimContext,
     budget: &mut ExchangeBudget,
@@ -261,6 +293,7 @@ fn settle_leg(
     ctx.world
         .journal
         .link_carriage(first..end, &[(id, leg.dispatch)]);
+    credit_carrier(ctx, id, carrier, (paid, currency_id));
     let turn = ctx.turn();
     let table = ctx.world.get_mut::<ContractTable>();
     let unpaid = due - paid;

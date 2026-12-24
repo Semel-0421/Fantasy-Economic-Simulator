@@ -12,6 +12,7 @@ use super::{add_finance_and_state_tables, add_securities_tables, add_society_tab
 use crate::clock::SimClock;
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::Account;
 use crate::world::NodeTable;
 use std::sync::Arc;
@@ -80,6 +81,7 @@ impl Module for AgentsModule {
         seed_column(&mut b.world, Account::Merchant, merchant_cash);
         seed_column(&mut b.world, Account::Group, group_cash);
         b.world.add(GuildMembershipTable::default())?;
+        b.world.add(MerchantExitStats::default())?;
         add_society_tables(b)?;
         b.world.add(MerchantGenetics::new(continents))?;
         let nodes = b.services.get::<NodeTable>();

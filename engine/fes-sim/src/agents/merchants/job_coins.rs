@@ -380,14 +380,7 @@ impl DetailedJob<'_> {
         let fill = self.convert_pay(merchant, from, node, payee, Limit { own, local: due }, kind);
         self.link_carriage_from(first, links);
         let spare = self.s.cash[row].saturating_sub(initial).clamp(0, funded);
-        if spare > 0 {
-            self.carriage_payment(
-                (merchant, Account::Group(group)),
-                (spare, from),
-                TransferKind::InternalFunding,
-                links,
-            );
-        }
+        self.return_spare_funding(row, group, spare, links);
         fill
     }
 
@@ -411,6 +404,37 @@ impl DetailedJob<'_> {
         fill.source + fill.fee
     }
 
+    /// A cost of a row on its own account: what it cannot pay is its own debt.
+    pub(super) fn pay_own_operating_cost(
+        &mut self,
+        row: usize,
+        node: i32,
+        amount: i64,
+        kind: TransferKind,
+    ) -> i64 {
+        let debt_kind = match kind {
+            TransferKind::Wage | TransferKind::Upkeep => DebtKind::OwnUpkeep,
+            TransferKind::Fee | TransferKind::RouteFee => DebtKind::OwnRouteFee,
+            _ => unreachable!("an own-account row accrues upkeep and route fees"),
+        };
+        let (payer, payee) = (Self::merchant(row), self.household(node));
+        let home = self.p.continent[u(self.g.home[row])];
+        let limit = Limit {
+            own: amount,
+            local: self.cost_in_local_coins(row, node, amount),
+        };
+        let due = limit.local;
+        let fill = self.convert_pay(payer, home, node, payee, limit, kind);
+        self.accrue_job_debt(
+            row,
+            payer,
+            payee,
+            (self.p.continent[u(node)], due - fill.destination),
+            (debt_kind, kind),
+        );
+        fill.source + fill.fee
+    }
+
     pub(super) fn cost_in_local_coins(&self, row: usize, node: i32, amount: i64) -> i64 {
         let from = self.p.continent[u(self.g.home[row])];
         let to = self.p.continent[u(node)];
@@ -429,9 +453,6 @@ impl DetailedJob<'_> {
         outstanding: i64,
         kind: TransferKind,
     ) {
-        if outstanding <= 0 {
-            return;
-        }
         let debt_kind = match kind {
             TransferKind::Upkeep => DebtKind::EmployerUpkeep,
             TransferKind::RouteFee => DebtKind::EmployerRouteFee,
@@ -454,6 +475,9 @@ impl DetailedJob<'_> {
         (currency, outstanding): (i32, i64),
         (kind, transfer_kind): (DebtKind, TransferKind),
     ) {
+        if outstanding <= 0 {
+            return;
+        }
         let from = self.carriage_currency(debtor);
         let own = if from == currency {
             outstanding

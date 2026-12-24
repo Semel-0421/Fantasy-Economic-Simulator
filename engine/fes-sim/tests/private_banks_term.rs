@@ -239,8 +239,11 @@ fn depositors_bear_the_loss_pro_rata() {
         interest: 0,
         ..owed
     };
-    with(&mut sim, |w, _| book_loss(w, lost, borrower));
+    let bearers = with(&mut sim, |w, _| book_loss(w, lost, borrower));
     assert_eq!(principals(&sim, bucket), [540, 360]);
+    let shares = [(savers[0], 60), (savers[1], 40)];
+    assert_eq!(bearers.len(), 2);
+    assert!(shares.iter().all(|share| bearers.contains(share)));
     assert_eq!(cash(&sim, Account::Group(postal)), capital, "no coin moves");
     let accrual = *sim.world().journal.accruals().last().expect("an accrual");
     assert_eq!(accrual.kind, TransferKind::WriteOff);

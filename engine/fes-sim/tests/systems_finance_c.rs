@@ -374,6 +374,7 @@ fn association_helps_a_member_running_short() {
 #[test]
 fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
     use fes_sim::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+    use fes_sim::testing::is_dormant;
 
     let mut sim = build_sample(&["merchants.join_permille,1000"]);
     step(&mut sim);
@@ -406,6 +407,10 @@ fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
         if payroll {
             assert_eq!(agents.association[a], -1, "payroll agent {a}");
             excluded += 1;
+            continue;
+        }
+        if is_dormant(&ctx.world, a as i32) {
+            assert_eq!(agents.association[a], -1, "dormant agent {a}");
             continue;
         }
         let home = agents.home[a];

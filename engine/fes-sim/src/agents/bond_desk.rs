@@ -522,49 +522,40 @@ pub fn resell(
     raise_as(world, offers, config, at, payment, Some(from))
 }
 
-/// What a nation's buyers offer `payee` for resold bonds: enough to tell, without going through
-/// them again, that a sale is too small to give any of them a coin. It holds until one of them pays.
-pub(crate) struct ResalePool {
-    offered: i64,
-    greatest: i64,
+/// Whether a buyer other than `payee` can still pay for resold bonds in `nation`. The week's
+/// offers are built (`offers_of`).
+pub(crate) fn resale_has_room(
+    world: &WorldState,
+    offers: &BondOffers,
+    nation: i32,
+    payee: Account,
+) -> bool {
+    bond_buyers(world, offers, nation, -1, true)
+        .iter()
+        .any(|b| b.payer() != payee && b.available(world, offers) > 0)
 }
 
-impl ResalePool {
-    pub fn of(
-        world: &WorldState,
-        offers: &mut BondOffers,
-        config: &SimulationConfig,
-        (turn, nation): (i32, i32),
-        payee: Account,
-    ) -> Self {
-        offers_of(offers, world, config, turn);
-        let buyers = bond_buyers(world, offers, nation, -1, true);
-        let amounts = buyers
-            .iter()
-            .filter(|b| b.payer() != payee)
-            .map(|b| b.offer(offers));
-        Self {
-            offered: amounts.clone().sum(),
-            greatest: amounts.max().unwrap_or(0),
+/// Gives `rest` coin by coin, in the order of `parts`, to those whose part is under their room.
+fn give_rest(parts: &mut [(Buyer, i64)], rooms: &[i64], mut rest: i64) {
+    while rest > 0 {
+        let open = parts.iter().zip(rooms).filter(|(p, &room)| p.1 < room);
+        let open = open.count() as i64;
+        if open == 0 {
+            return;
         }
-    }
-
-    /// Whether every part of a sale of `amount` (`subscription`) rounds down to nothing. The
-    /// issuer, which is no buyer, may stand in the pool: its offer is taken off.
-    pub fn takes_nothing(&self, offers: &BondOffers, issuer: i32, amount: i64) -> bool {
-        let own = match usize::try_from(issuer) {
-            Ok(group) => offers.groups[group].max(0),
-            Err(_) => 0,
-        };
-        self.greatest <= 0
-            || i128::from(amount) * i128::from(self.greatest) < i128::from(self.offered - own)
+        let rounds = (rest / open).max(1);
+        for (part, &room) in parts.iter_mut().zip(rooms) {
+            let more = rounds.min(room - part.1).min(rest).max(0);
+            part.1 += more;
+            rest -= more;
+        }
     }
 }
 
 /// Who would take how much of a sale of `amount`, in the order they pay: the postal bank first
 /// for a new issue of its own state (rule N6), up to what it can pay, then every buyer by the
-/// share of its offer. The week's offers are built (`offers_of`). No part falls as `amount`
-/// grows.
+/// share of its offer. On a resale the rest goes to buyers with room (`give_rest`). The week's
+/// offers are built (`offers_of`). On a new issue no part falls as `amount` grows.
 fn subscription(
     world: &WorldState,
     offers: &BondOffers,
@@ -613,6 +604,14 @@ fn subscription(
             let left = (buyer.offer(offers) - taken).max(0);
             parts.push((buyer, share(left).min(left).min(coins)));
         }
+    }
+    if resale {
+        let rooms: Vec<i64> = parts
+            .iter()
+            .map(|(b, _)| b.available(world, offers))
+            .collect();
+        let rest = want - parts.iter().map(|part| part.1).sum::<i64>();
+        give_rest(&mut parts, &rooms, rest);
     }
     parts.retain(|part| part.1 > 0);
     parts
@@ -1164,6 +1163,97 @@ mod tests {
             scanned.add(issuer, holder, face);
             indexed.add_issued(issuer, holder, face, &mut rows);
             assert_eq!(indexed, scanned);
+        }
+    }
+
+    /// Three companies of one nation that offer 5, 7 and 11 coins, the second with only 4 left.
+    fn three_companies(world: &mut WorldState) -> (i32, BondOffers, Vec<(i32, i64)>) {
+        let (nation, mut offers) = no_offers(world);
+        let buyers = group_subscribers(world, nation, -1, false);
+        let mut rooms = Vec::new();
+        for (buyer, (offer, coins)) in buyers.iter().zip([(5, 9), (7, 4), (11, 11)]) {
+            let Account::Group(group) = buyer.payer() else {
+                unreachable!("a group")
+            };
+            offers.groups[group as usize] = offer;
+            world.get_mut::<GroupTable>().cash[group as usize] = coins;
+            rooms.push((buyer.bond_holder(), offer.min(coins)));
+        }
+        assert_eq!(rooms.len(), 3);
+        (nation, offers, rooms)
+    }
+
+    #[test]
+    fn a_resale_gives_its_rest_to_buyers_with_room() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (nation, offers, rooms) = three_companies(&mut ctx.world);
+        let config = &ctx.services.database.config;
+        let split = |amount| {
+            let sale = (Account::BankReserve(nation), amount);
+            let parts = allotment(&ctx.world, &offers, config, (-1, nation), sale, true);
+            let of = |holder| parts.iter().find(|p| p.0 == holder).map_or(0, |p| p.1);
+            rooms.iter().map(|r| of(r.0)).collect::<Vec<_>>()
+        };
+        for amount in 0..30 {
+            let parts = split(amount);
+            assert_eq!(
+                parts.iter().sum::<i64>(),
+                amount.min(20),
+                "{amount}: {parts:?}"
+            );
+            assert!(parts.iter().zip(&rooms).all(|(part, room)| *part <= room.1));
+        }
+        assert_eq!(split(1), [1, 0, 0]);
+        assert_eq!(split(2), [1, 1, 0]);
+        // 4, 6 (4 coins left) and 9 by the offers: the rest of 3 goes round to the open two.
+        assert_eq!(split(20), [5, 4, 11]);
+    }
+
+    #[test]
+    fn a_new_issue_leaves_its_rest() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (nation, offers, rooms) = three_companies(&mut ctx.world);
+        let config = &ctx.services.database.config;
+        let groups = ctx.world.get::<GroupTable>();
+        let issuer = (0..groups.count() as i32)
+            .find(|&g| {
+                !groups.blocks_new_business(g) && rooms.iter().all(|r| r.0 != group_holder(g))
+            })
+            .expect("an issuer apart from the buyers");
+        for amount in 0..30 {
+            let sale = (Account::BankReserve(nation), amount);
+            let parts = allotment(&ctx.world, &offers, config, (issuer, nation), sale, false);
+            let floors = [5, 7, 11].map(|offer| amount.min(23) * offer / 23);
+            let expected: Vec<(i32, i64)> = rooms
+                .iter()
+                .zip(floors)
+                .map(|(&(holder, room), part)| (holder, part.min(room)))
+                .filter(|part| part.1 > 0)
+                .collect();
+            assert_eq!(parts, expected, "{amount}");
+        }
+    }
+
+    #[test]
+    fn a_rest_goes_round_coin_by_coin() {
+        let buyers = [0, 1, 2, 3].map(Buyer::Group);
+        for rest in 0..40 {
+            let (rooms, start) = ([3, 0, 9, 12], [1, 0, 2, 12]);
+            let mut parts: Vec<(Buyer, i64)> = buyers.into_iter().zip(start).collect();
+            give_rest(&mut parts, &rooms, rest);
+            let (mut slow, mut left) = (start, rest);
+            for turn in 0..4 * rest as usize {
+                let coin = i64::from(left > 0 && slow[turn % 4] < rooms[turn % 4]);
+                slow[turn % 4] += coin;
+                left -= coin;
+            }
+            assert_eq!(
+                parts.iter().map(|p| p.1).collect::<Vec<_>>(),
+                slow,
+                "{rest}"
+            );
         }
     }
 }

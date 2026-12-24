@@ -42,9 +42,22 @@ DEPTH = {
         f'c5/sky_{s}', f'c5/far_{s}', f'c5/trees_{s}', *(['c5/eyes#0', 'c5/eyes#1'] if s == 'autumn' else []), f'c5/ground_{s}',
         f'c5/shade#{s}', f'c5/handcart_{s}', f'c5/wheel_{s}', f'c5/hero_walk_{s}_0', f'c5/hero_walk_{s}_1', f'c5/near_{s}', *AIR[s])]
        + ['c5/wipe_trunk', 'fill/white', 'c5/snow_close'],  # the closest snow goes on falling over the white
+    # The shots of cut 6: the great city, then the balance on the counter.
+    6: ['c6/sky', 'c6/far', 'c6/pennant_far#0', 'c6/mid', 'c6/pennant_far#1', 'c6/pennant_far#2', 'c6/near', 'c6/banner_red#3', 'c6/banner_teal#4',
+        'c6/banner_red#5', 'c6/folk_0', 'c6/folk_1', 'c6/quay', 'c5/shade#spring', 'c5/handcart_spring', 'c5/wheel_spring', 'c5/hero_walk_spring_0',
+        'c5/hero_walk_spring_1', 'c6/flakes', 'fill/white',
+        'c6/wall', 'c6/counter', *(f'c6/coin_shade#{n}' for n in range(4)), 'c6/pillar', 'c6/beam_0', 'c6/beam_1', 'c6/beam_2', 'c6/beam_3', 'c6/pan_back#left', 'c6/pan_back#right', 'c6/weight',
+        'c6/heap', *(f'c6/coin#{n}' for n in range(6)), 'c6/pan_front#left', 'c6/pan_front#right', 'c6/coin#spill9', 'c6/coin#spill10',
+        'c6/coin#spill11', 'c6/coin_roll', 'c6/bag_0', 'c6/bag_1', 'c4/sparkle#close'],
+    8: ['c8/map', 'c8/route_red', 'c8/route_teal', 'c8/route_amber', 'c8/ship_red', 'c8/ship_teal', 'c8/ship_amber',
+        *(f'c8/hand_quill_{n}' for n in range(6)), 'c4/sparkle', 'fill/cream'],
+    7: ['c7/sky', 'c7/clouds', 'c7/far', 'c7/land', 'c7/mill', 'c7/waves#0', 'c7/waves#1', 'c7/ship', 'c7/flag', 'c7/front', 'c7/foam_0', 'c7/foam_1',
+        'c7/smoke', 'c7/workshop', 'c7/sign', 'c7/dust', *(f'c7/wagon_{n}{part}' for n in (2, 1, 0) for part in ('', '_stop', '_rest')),
+        'c7/handcart', 'c7/rise', *(f'c7/hero_{n}' for n in range(10)), 'c4/sparkle#close', 'c4/sparkle#shoulder',
+        *(f'c7/sail_{n}' for n in range(5)), 'fill/cream'],
 }
 # The first frame of each shot of a cut, counted from the cut's start, from 0 on; the cut's drawers extend their own entry.
-SHOTS = {1: (0,), 2: (0,), 3: (0, 60, 120), 4: (0,), 5: (0,), 6: (0,), 7: (0,), 8: (0,)}
+SHOTS = {1: (0,), 2: (0,), 3: (0, 60, 120), 4: (0,), 5: (0,), 6: (0, 90), 7: (0,), 8: (0,)}
 SCALED = {  # sampled smoothly, because they move or their scale changes in the cut
     1: set(DEPTH[1]) - {'fill/black'},
     2: set(DEPTH[2]) - {'c2/desk', 'c2/signature_0', 'c2/signature_1', 'c2/glow', 'c2/candle', 'fill/amber', 'fill/white'}
@@ -52,13 +65,17 @@ SCALED = {  # sampled smoothly, because they move or their scale changes in the 
     3: {key for key in DEPTH[3] if '#close' not in key} - {'fill/white'},  # twice as large on whole pixels needs no smoothing
     4: set(DEPTH[4]) - {'c4/sky', 'fill/white'},
     5: set(DEPTH[5]) - {f'c5/{name}{s}' for name in ('sky_', 'wheel_', 'shade#') for s in SEASONS} - {'c5/wipe_trunk', 'fill/white'},
+    6: {f'c6/{name}' for name in ('sky', 'far', 'mid', 'near', 'folk_0', 'folk_1', 'flakes')} | {key for key in DEPTH[6] if 'pennant' in key or 'banner' in key}
+       | {'c5/handcart_spring', 'c5/hero_walk_spring_0', 'c5/hero_walk_spring_1'},
+    8: set(DEPTH[8]) - {'c4/sparkle', 'fill/cream'},
+    7: set(DEPTH[7]) - {'c7/sky', 'c4/sparkle#close', 'c4/sparkle#shoulder', 'fill/cream'} - {f'c7/sail_{n}' for n in range(5)},
 }
 SEE_THROUGH = {'c1/sun_glow', 'c1/window_glow'}  # any other layer with `#next` must have only clear and solid pixels
 
 
 def camera(cut, f):
     """The placement of each layer that shows on frame `f` of the cut."""
-    return {1: _cut1, 2: _cut2, 3: _cut3, 4: _cut4, 5: _cut5}.get(cut, lambda f: {})(f)
+    return {1: _cut1, 2: _cut2, 3: _cut3, 4: _cut4, 5: _cut5, 6: _cut6, 7: _cut7, 8: _cut8}.get(cut, lambda f: {})(f)
 
 
 def ramp(f, start, frames=20):
@@ -538,3 +555,549 @@ def _cut5(f):
     elif f > 398:  # by now the snow has whitened most of the picture
         layers['fill/white'] = Placement(0, 0, alpha=ramp(f, 398, 16))
     return layers
+
+
+# Cut 8. Points of the map are screen pixels at scale 1. Each ship's route: the beat on which it sets out, the harbour on the
+# middle continent, the point its course bends to, and the harbour it sails to.
+ROUTES = {'red': (30, (930, 392), (1130, 416), (1310, 300)), 'teal': (60, (672, 430), (470, 444), (290, 335)),
+          'amber': (90, (715, 545), (540, 560), (345, 640))}
+BERTH = 60  # how far from a harbour a ship's middle lies
+SAILING = 58  # the frames from a ship's beat until it has settled
+DOTS = 36, 22, 50  # where a route's first dot lies, the step to the next, and how far behind the ship's middle a dot shows
+
+
+def bend(name, t):
+    """The point of a route's curve at 0..1."""
+    _, a, b, c = ROUTES[name]
+    return tuple(p * (1 - t) ** 2 + 2 * q * t * (1 - t) + r * t * t for p, q, r in zip(a, b, c))
+
+
+COURSES = {}  # name: how far along the route each of 401 points of its curve lies
+for _name in ROUTES:
+    COURSES[_name] = [0.]
+    for _k in range(400):
+        COURSES[_name].append(COURSES[_name][-1] + math.dist(bend(_name, _k / 400), bend(_name, (_k + 1) / 400)))
+
+
+def on_route(name, s):
+    """The point `s` pixels along the route from its first harbour."""
+    way = COURSES[name]
+    k = min(399, max(0, bisect_right(way, s) - 1))
+    return bend(name, (k + (s - way[k]) / (way[k + 1] - way[k])) / 400)
+
+
+def sailed(name, f):
+    """How far along its route the ship's middle is: it rocks back, slides, goes a little too far and settles."""
+    t, long = f - ROUTES[name][0], COURSES[name][-1] - 2 * BERTH
+    return BERTH - 8 * (ramp(t, 0, 9) - ramp(t, 9, 9)) + (long + 7) * glide(t, 8, 40, 12) - 7 * ramp(t, 47, 11)
+
+
+def dots(name):
+    """How far along the route each of its dots lies; the last is clear of the ship that has arrived."""
+    first, step, behind = DOTS
+    return [first + step * i for i in range(int((COURSES[name][-1] - BERTH - behind - first) // step) + 1)]
+
+
+def dotted(name, f):
+    """The picture of a route: 2 for each dot that is there, 1 for the one that has just popped up."""
+    return sum(sailed(name, g) - DOTS[2] > s for g in (f - 1, f) for s in dots(name))
+
+
+def route_box(name):
+    """The corner and the size of a route's pictures on the map, all even."""
+    xs, ys = zip(*(on_route(name, s) for s in dots(name)))
+    x, y = (2 * int(min(v) / 2) - 16 for v in (xs, ys))
+    return x, y, 2 * int(max(xs) / 2) + 18 - x, 2 * int(max(ys) / 2) + 18 - y
+
+
+MIDDLE = 800, 450  # the camera draws back from this point of the map
+TOY = 176, 176, 118  # the size of a ship's picture, and how far down in it the hull's middle lies
+
+
+def chart_scale(f):
+    return 2 ** (1 - min(1, f / 150)) ** 2.2 if f < 150 else 1.
+
+
+LINE = 520, 1080, 170, 300  # the written line begins and ends at these x, on these frames; the game wipes it in between them
+HAND = 150, 349  # the frames between which the hand is there
+# How high above the line the nib turns, in pixels, and when. Between two words (`LIFTS`) the pen is off the map.
+STROKES = ((170, 0), (176, 20), (183, -16), (190, 18), (196, -14), (203, 6), (213, 24), (220, -18), (226, 14), (232, -12), (239, 22),
+           (246, -16), (252, 6), (261, 20), (268, -16), (274, 16), (281, -14), (287, 12), (293, -18), (309, 50))
+LIFTS = (201, 214), (250, 262)
+
+
+def wiped(f):
+    """The x up to which the game shows the line."""
+    x0, x1, f0, f1 = LINE
+    return x0 + (x1 - x0) * min(1, max(0, (f - f0) / (f1 - f0)))
+
+
+def quill_arm(f):
+    """The x over which the writing arm is: even, a little ahead of the wipe, and eased at both ends."""
+    return 516 + 586 * glide(f, 160, 150, 14)
+
+
+def stroke(f):
+    """What the fingers add: loops of many sizes, to the side and up."""
+    frames = [at for at, _ in STROKES]
+    k = min(len(STROKES) - 2, max(0, bisect_right(frames, f) - 1))
+    t = min(1, max(0, (f - frames[k]) / (frames[k + 1] - frames[k])))
+    high = STROKES[k][1] + (STROKES[k + 1][1] - STROKES[k][1]) * (1 - math.cos(math.pi * t)) / 2
+    return (-8 if k % 2 else 8) * math.sin(math.pi * t), high
+
+
+ENDS = [x - quill_arm(f) - stroke(f)[0] for x, f in zip(LINE[:2], LINE[2:])]  # so that the line begins and ends where it must
+
+
+def quill_fingers(f):
+    """The nib's way from the middle of its stroke, x and up, in pixels; at the end it flicks away."""
+    x, high = stroke(f)
+    return x + ENDS[0] * (1 - ramp(f, 170, 8)) + ENDS[1] * ramp(f, 290, 10) + 30 * ramp(f, 300, 13), high
+
+
+def quill_lift(f):
+    """How high the pen is over the map, in art pixels."""
+    return 9 * (1 - ramp(f, 161, 9)) + sum(5 * (ramp(f, a, 5) - ramp(f, b - 5, 5)) for a, b in LIFTS) + 9 * ramp(f, 300, 10)
+
+
+def quill_way(f):
+    """How far the hand is from its place on the line, on its arcs in from the lower right and back."""
+    come, away = 1 - ramp(f, 150, 18), ramp(f, 303, 46)
+    return 600 * come + 440 * away, 450 * come + 560 * away - 50 * math.sin(math.pi * come) - 70 * math.sin(math.pi * away)
+
+
+def quill_drawn(k):
+    """The frame that picture `k` of the hand shows; it stays for the next one too."""
+    return HAND[0] + 2 * k
+
+
+def quill_gives(k):
+    """How far the arm goes along with the fingers in picture `k`, x and y down: whole art pixels, as in cut 2."""
+    x, high = quill_fingers(quill_drawn(k))
+    return 2 * snap(.15 * x), 2 * snap(-.15 * high)
+
+
+def _cut8(f):
+    size = chart_scale(f)
+    layers = {}
+
+    def at(key, x, y, **kw):
+        layers[key] = Placement(MIDDLE[0] + (x - MIDDLE[0]) * size, MIDDLE[1] + (y - MIDDLE[1]) * size, size, **kw)
+    at('c8/map', 0, 0)
+    for name, (beat, *_) in ROUTES.items():
+        if n := dotted(name, f):
+            at(f'c8/route_{name}', *route_box(name)[:2], frame=n - 1)
+        x, y = on_route(name, sailed(name, f))
+        if f >= beat + SAILING:
+            x, y = snap(x), snap(y)  # at rest it lies on whole pixels
+        at(f'c8/ship_{name}', x - TOY[0] / 2, y - TOY[2], frame=min(SAILING, max(0, f - beat)) // 2)
+    if HAND[0] <= f < HAND[1]:
+        k = (f - HAND[0]) // 2
+        (x, high), (dx, dy), (gx, gy) = quill_fingers(f), quill_way(f), quill_gives(k)  # the layer adds what the arm has moved since
+        layers[f'c8/hand_quill_{k // 17}'] = Placement(
+            quill_arm(f) + .3 * x - gx + dx - WRITING_TIP[0], 700 - .3 * high - gy + dy - WRITING_TIP[1], frame=k % 17)
+    if LINE[3] <= f < LINE[3] + 20:
+        layers['c4/sparkle'] = Placement(LINE[1] - 68, 700 - 68, frame=f - LINE[3])
+    if f < 13:
+        layers['fill/cream'] = Placement(0, 0, alpha=1 - ramp(f, 0, 13))
+    return layers
+
+
+# Cut 7. Its scene is measured in pixels of the first frame, from the point on the horizon that the camera draws back from.
+HORIZON = 800, 332
+SCENE = {  # each layer's left, top, width and height there
+    'clouds': (-900, -332, 2000, 300), 'far': (-860, -200, 1720, 220), 'land': (-848, -60, 1696, 672), 'front': (-848, -60, 1696, 672),
+    'waves': (250, 6, 700, 190), 'ship': (350, -316, 500, 590), 'flag': (0, 0, 100, 60), 'foam': (370, 206, 460, 50), 'workshop': (-190, -84, 320, 304),
+    'smoke': (-150, -220, 200, 280), 'sign': (0, 0, 80, 80), 'dust': (-240, 130, 400, 110), 'wagon': (0, 0, 226, 120), 'handcart': (-776, 214, 220, 150),
+    'rise': (-872, 380, 1744, 242), 'hero': (-586, -62, 560, 700), 'mill': (-718, -122, 164, 164),
+}
+CLOTHES = 120, 240, 360  # the frames on which the protagonist's clothes change
+BACK = -370, 188  # between his shoulder blades
+HERO_FRAMES = [f for f in range(414) if f % 2 == 0 or 280 <= f < 310 or any(-8 <= f - change < 30 for change in CLOTHES)]  # each has its picture
+HERO_SHEET = 28  # pictures in one of his sheets
+WAGONS = (208, 338), (219, 122), (230, -94)  # the frame on which each wagon stops, and where its horse's nose is then
+WAGON_SPEED, WAGON_BRAKES = 11, 30  # pixels a frame, and the frames in which it comes to rest
+TROT = 72  # art pixels from one step of a hoof to its next; there is a picture for each of them
+STAND = 1, -5, -5, 2  # how far ahead of its joint each hoof stands at last: near hind, far fore, far hind, near fore
+WORKSHOP = 240  # the frame on which the workshop goes up
+COMES, SHIP = 294, 360  # the frames on which the ship comes into the picture and on which it is at the pier
+UNFURLS, SWELLS, COVERED = 372, 386, 411  # its sail drops from the yard, comes at the camera, and is all there is to see
+
+
+def stances(f):
+    """The stage whose pose he had, the stage whose pose he has on frame `f`, and how much of the new one shows: the flat
+    frames of a change take him from one to the other."""
+    now = sum(f >= change for change in CLOTHES)
+    since = f - max((change for change in CLOTHES if change <= f), default=-9)
+    return max(0, now - 1), now, min(1., since / 2) if now else 1.
+
+
+def brow(f):
+    """How far he has raised his right hand to his brow, to look out to sea: a small dip, up, a little too far, back."""
+    return -.06 * ramp(f, 280, 8) + 1.11 * ramp(f, 288, 12) - .05 * ramp(f, 300, 6)
+
+
+def drawn_back(f, near=1.):
+    """How large the scene still is on frame `f` of cut 7; `near` is 1 for its main layers, less for what is far."""
+    return 1 - .048 * near * glide(f, 0, 414, 90)
+
+
+def braked(left, speed, ease):
+    """How far something still has to go `left` frames before it rests, when it brakes softly over the last `ease`."""
+    t = min(1, max(0, left / ease))
+    return speed * (ease * (t ** 3 - t ** 4 / 2) + max(0, left - ease))
+
+
+def wagon_way(n, f):
+    """How far wagon `n` still has to go, in pixels."""
+    return braked(WAGONS[n][0] - f, WAGON_SPEED, WAGON_BRAKES)
+
+
+def hoof(leg, to_go):
+    """Where a hoof is `to_go` art pixels before the wagon rests: ahead of its joint, and above the ground. It trots: two
+    legs that stand crosswise step together. The last step ends where the horse will stand."""
+    at, half = -to_go, TROT // 2 if leg > 1 else 0
+    last = -half or -TROT  # the last step but one
+    down = last if at >= last else (at + half) // TROT * TROT - half
+    steps = (down, down + 18, down + 9), ((-2 if half else -10, 1e9, STAND[leg]) if at >= last else (down + TROT, 1e9, down + TROT + 9))
+    (_, leaves, place), (lands, _, there) = steps  # when it lands and leaves, and its place on the road
+    if at <= leaves:
+        return place - at, 0.
+    if at >= lands:
+        return there - at, 0.
+    t = (at - leaves) / (lands - leaves)
+    return place + (there - place) * t * t * (3 - 2 * t) - at, 5 * math.sin(math.pi * t)
+
+
+def workshop_up(f):
+    """How far the workshop still is under its place, in art pixels (less than 0: it has gone too far), and its stretch."""
+    t = f - WORKSHOP
+    if t >= 16:
+        return 0., 1.
+    if t < 8:
+        return 118 * (1 - (t + 1) / 9) ** 1.6 - 3 * ramp(t, 4, 4), 1 + .10 * math.sin(math.pi * (t + 1) / 9)
+    return (-3, -2.6, -1.4, 0, .9, 1, .6, .2)[t - 8], (1.03, 1, .96, .94, .95, .97, .985, 1)[t - 8]
+
+
+def sign_angle(f):
+    """How far the workshop's sign has swung, in degrees."""
+    t = max(0, f - WORKSHOP - 6)
+    return 26 * math.exp(-t / 26) * math.sin(2 * math.pi * t / 34) + 5 * ramp(t, 20, 40) * math.sin(2 * math.pi * t / 68)
+
+
+def ship_way(f):
+    """How far the ship is from the pier, how high it rides, both in pixels, and how much its bow dips, in degrees."""
+    t = f - SHIP
+    dip = 1.9 * math.exp(-max(0, t) / 16) * math.sin(2 * math.pi * t / 34) if t > 0 else -.7 * ramp(f, SHIP - 30, 16) * (1 - ramp(f, SHIP - 12, 12))
+    return braked(-t, 11, 40), 2.5 * math.sin(2 * math.pi * f / 110), dip
+
+
+PITCH = 8  # pictures of the ship to a degree
+TILTS = [(k, True) for k in range(-7, 11)] + [(k, False) for k in range(-4, 8)]  # its pictures: how far it dips, and whether its sail is furled
+
+
+def sail(f):
+    """The mainsail on screen: the middle of its yard, how large it is (1: as on the ship) and how far it has dropped."""
+    size, (away, ride, dip) = drawn_back(f), ship_way(f)
+    x, y = HORIZON[0] + (596 + away) * size, HORIZON[1] + (-186 + ride) * size
+    t = max(0, f - UNFURLS)
+    drop = .1 + .9 * min(1, (t + 1) / 9) ** 1.7 if t < 8 else 1 + .13 * math.exp(-(t - 8) / 4) * math.sin(math.pi * (t - 8) / 4)
+    near = max(0, (f - SWELLS) / (COVERED - SWELLS)) ** 1.7
+    grown = 15 ** near
+    goal = 1250, -330  # it comes at us and towards the middle of the picture
+    way = 1 - 1 / grown
+    return x + (goal[0] - x) * way * 15 / 14, y + (goal[1] - y) * way ** 2 * 15 / 14, size * grown, drop
+
+
+def _cut7(f):
+    if f >= 414:
+        return {'fill/cream': Placement(0, 0)}
+    layers = {'c7/sky': Placement(0, 0)}
+
+    def put(key, near=1., dx=0., dy=0., box=None, **kw):
+        """`dx` and `dy` move the layer from its place in SCENE, in the scene's own pixels."""
+        left, top = SCENE[box or key.split('#')[0]][:2]
+        size = drawn_back(f, near)
+        layers[f'c7/{key}'] = Placement(HORIZON[0] + (left + dx) * size, HORIZON[1] + (top + dy) * size, size, **kw)
+    put('clouds', .2, dx=-.1 * f)
+    put('far', .6)
+    put('land')
+    put('mill', frame=f // 2 % 60)  # its four sails look alike after a quarter of a turn: once round in 8 seconds
+    for n in (0, 1):  # two nets of light on the water, one against the other
+        put(f'waves#{n}', dx=(3 - 13 * n) + (7 - 14 * n) * math.sin(2 * math.pi * f / 150), dy=8 * n + 2 * math.sin(2 * math.pi * f / 100 + n))
+    away, ride, dip = ship_way(f)
+    if f >= COMES:
+        tilt = round(PITCH * dip)
+        put('ship', dx=away, dy=ride, frame=TILTS.index((tilt, f < UNFURLS)))
+        lean = math.tan(math.radians(tilt / PITCH))
+        put('flag', dx=away + 498 - 2 * round(230 * lean), dy=ride - 308, frame=f // 2 % 60)
+        picture = (f - COMES) // 2
+        put(f'foam_{picture // 30}', dx=away, box='foam', frame=picture % 30)
+    put('front')
+    if f >= WORKSHOP:
+        put('workshop', frame=min(17, f - WORKSHOP))
+        if f >= WORKSHOP + 17:
+            put('sign', dx=26, dy=120, frame=round(sign_angle(f)) + 30)
+            put('smoke', frame=(f - WORKSHOP - 17) // 2)
+        if f < WORKSHOP + 36:
+            put('dust', frame=f - WORKSHOP)
+    for n, (stop, nose) in enumerate(WAGONS):
+        way = wagon_way(n, f)
+        if nose - way < -790:
+            continue
+        step = round(way / 2)
+        part, picture = ('', -step % TROT) if step > TROT else ('_stop', TROT - step) if way else ('_rest', wagon_rest(f - stop))
+        if part == '_stop' and picture == TROT:
+            part, picture = '_rest', 0
+        put(f'wagon_{n}{part}', dx=nose - way - 214, dy=196, box='wagon', frame=picture)
+    put('handcart')
+    put('rise', 1.35)
+    picture = bisect_right(HERO_FRAMES, f) - 1
+    put(f'hero_{picture // HERO_SHEET}', 1.7, box='hero', frame=picture % HERO_SHEET)
+    since = f - max((change for change in (0, *CLOTHES) if change <= f))
+    size = drawn_back(f, 1.7)
+    if f < 10:  # the glint on the coins that cut 6 ends with
+        layers['c4/sparkle#close'] = Placement(294, 384, 2, frame=10 + f)
+    elif f >= CLOTHES[0] and since < 20:
+        layers['c4/sparkle#close'] = Placement(round(HORIZON[0] + BACK[0] * size) - 136, round(HORIZON[1] + BACK[1] * size) - 136, 2, frame=since)
+    if 0 <= f - CLOTHES[2] - 6 < 20:
+        layers['c4/sparkle#shoulder'] = Placement(round(HORIZON[0] + (BACK[0] + 96) * size) - 68, round(HORIZON[1] + (BACK[1] - 40) * size) - 68,
+                                                  frame=f - CLOTHES[2] - 6)
+    if f >= UNFURLS:
+        picture = f - UNFURLS
+        layers[f'c7/sail_{picture // 10}'] = Placement(0, 0, frame=picture % 10)
+    return layers
+
+
+def wagon_rest(t):
+    """The picture of a wagon that has stood for `t` frames: 12 of the horse tossing its head, then a loop of 60."""
+    k = max(0, t) // 2
+    return k if k < 12 else 12 + (k - 12) % 60
+
+
+# Cut 6, first shot. Where a layer's corner is on its first frame, how fast it passes, and how far the tilt takes it down: the
+# farther, the less. The quay carries the walker and the cart, so it passes as cut 5's road did.
+CITY = {'sky': (-20, -90, 0, 80), 'far': (0, -330, .5, 318), 'mid': (0, -170, 1, 400), 'near': (0, 210, 2, 450), 'quay': (0, 390, ROAD, 540)}
+FLAGS = (('far', 996, 44, 'pennant_far', 10), ('mid', 292, -8, 'pennant_far', 40), ('mid', 1292, 256, 'pennant_far', 75),
+         ('near', 214, 196, 'banner_red', 0), ('near', 795, 196, 'banner_teal', 44), ('near', 1440, 196, 'banner_red', 80))  # the layer, the corner in its picture, how late
+FOLK = (830, 90, 0), (1250, -90, 27)  # where the far walkers are on the near layer, which way they go, and how late their step is
+FOLK_STEP = .7  # pixels a frame that they walk
+
+
+def city_tilt(f):
+    return ramp(f, 30, 55)
+
+
+def _arrival(f):
+    """The spring morning in the great city: the walker of cut 5 on the quay, then the camera tilts up the hill."""
+    layers = {}
+    down = city_tilt(f)
+
+    def corner(name):
+        x, y, speed, fall = CITY[name]
+        return x - speed * f, y + (round(fall * down) if name == 'quay' else fall * down)
+    for name in CITY:
+        layers[f'c6/{name}'] = Placement(*corner(name))
+    for n, (name, x, y, art, late) in enumerate(FLAGS):
+        at = corner(name)
+        layers[f'c6/{art}#{n}'] = Placement(at[0] + x, at[1] + y, frame=sprite_frame(f + late, 60, 2, True))
+    for n, (x, way, late) in enumerate(FOLK):
+        at = corner('near')
+        layers[f'c6/folk_{n}'] = Placement(at[0] + x + math.copysign(FOLK_STEP, way) * f, at[1] + FOLK_FEET - 76, frame=(f + late) % 60)
+    low, jolt = round(CITY['quay'][3] * down), 1.5 * math.sin(2 * math.pi * f / 30)
+    layers['c5/shade#spring'] = Placement(-8, 740 + low)
+    layers['c5/handcart_spring'] = Placement(50, 372 + jolt + low, frame=f // 2 % 30)
+    layers['c5/wheel_spring'] = Placement(156, 564 + low, frame=f % 60)
+    layers[f'c5/hero_walk_spring_{f % 120 // 60}'] = Placement(432, 412 + jolt + low, frame=f % 60)
+    if f < 60:  # the last of the snow
+        layers['c6/flakes'] = Placement(-20 - 3 * f, 900 - FLAKES + 18 * f)
+    if f < 17:
+        layers['fill/white'] = Placement(0, 0, alpha=1 - ramp(f, 0, 17))
+    return layers
+
+
+FOLK_FEET = 400  # their ground in the picture of the near houses
+FLAKES = 1080  # the height of the picture of the last snow
+
+# Second shot: the balance. Its beam turns round PIVOT; a pan's rim hangs HANG below the beam's end.
+PIVOT = 800, 250
+TIP = 17  # degrees that the beam leans when one pan stands on the counter
+ARM = 370 / math.cos(math.radians(TIP))
+HANG = 360 - ARM * math.sin(math.radians(TIP))
+SLAM = 180
+BEAM_TURNS = 119, 194  # the first and the last frame in which the beam is seen in a new place
+
+
+def beam_lean(f):
+    """Degrees by which the left pan's side of the beam is down on frame `f` of cut 6."""
+    def step(start):  # sets off from rest, goes too far and settles
+        t = max(0, f - start)
+        return 1 - math.exp(-.2 * t) * (math.cos(.33 * t) + .606 * math.sin(.33 * t))
+    if f < SLAM:
+        lean = -TIP + 10 * step(120) + 13 * step(146.4)
+        rest = TIP - 6
+        return lean - .9 * ramp(f, 163, 8) + (rest + .9) * (max(0, f - 171) / (SLAM - 171)) ** 2
+    t = min(f, BEAM_TURNS[1]) - SLAM  # the pan jumps twice on the counter
+    return TIP - (1.5 * math.sin(math.pi * t / 8) if t < 8 else .4 * math.sin(math.pi * (t - 8) / 6))
+
+
+def beam_end(f, side):
+    """Where the beam's end is; `side` is -1 for the left one."""
+    a = math.radians(beam_lean(f))
+    return PIVOT[0] + side * ARM * math.cos(a), PIVOT[1] - side * ARM * math.sin(a)
+
+
+def pan(f, side):
+    """The middle of the pan's rim, on whole pixels."""
+    x, y = beam_end(f, side)
+    return snap(x), snap(y + HANG)
+
+
+def hop(t, long, high):
+    """How high something is `t` frames after it has bounced up."""
+    return 4 * high * t * (long - t) / long ** 2 if 0 < t < long else 0.
+
+
+FALL = 1.2  # how much faster a falling coin gets on every frame
+MOUTH = 344, 146  # where the coins leave the bag
+SPINS, REST = 16, 2  # the pictures of half a turn of a coin, and the one in which it lies
+# The coins: the frame on which each leaves the bag and how long it falls; its place in the heap, from the middle of the
+# pan's rim, in art pixels, y up; and which way it leans (0 left, 1 level, 2 right).
+COINS_6 = ((105, 15, -14, -1, 1), (109, 15, 25, -2, 2), (114, 16, -47, -3, 0), (119, 16, 55, -3, 1), (124, 16, 4, -8, 1), (129, 16, -30, 9, 2),
+           (133, 16, 36, 9, 0), (138, 18, 3, 11, 1), (143, 18, -16, 21, 0),
+           (148, 18, -60, 9, 1), (152, 18, 60, 9, 1), (157, 18, 24, 20, 1), (162, 18, 50, 15, 1),
+           (167, 19, 20, 21, 2), (172, 19, -39, 19, 0), (176, 19, 3, 30, 1), (181, 19, -5, 37, 0), (186, 19, 0, 45, 1))
+# The first three of the last row but one jump off the heap when the pan hits the counter: where they come to lie, and when.
+SPILLS = {9: (212, 712, 22), 10: (612, 760, 24), 11: (356, 762, 26)}
+ROLLER = 12  # the coin that hits the heap's side at that moment and rolls away
+ROLL = 13, 17, 716, 20  # the frames to the counter, the speed there, the height of the line it rolls on, the frames until it stops
+HOP = 8, 12  # the bounce of a coin that has landed: how long and how high
+
+
+def lands(n):
+    return COINS_6[n][0] + COINS_6[n][1]
+
+
+def rests(n):
+    """The frame from which coin `n` lies in the heap."""
+    return min(lands(n) + HOP[0], SLAM) if n in SPILLS else lands(n) + HOP[0]
+
+
+def place(n, f):
+    """Where the middle of coin `n` belongs in the heap on frame `f`, on the screen."""
+    x, y = pan(f, -1)
+    return x + 2 * COINS_6[n][2], y - 2 * COINS_6[n][3]
+
+
+def thrown(t, long, a, b):
+    """A thing on its way from a to b, `t` of `long` frames after it was let go."""
+    speed = (b[1] - a[1]) / long - FALL * long / 2
+    return a[0] + (b[0] - a[0]) * t / long, a[1] + speed * t + FALL * t * t / 2
+
+
+def spin(left, end=REST):
+    """The picture of a coin that has `left` frames to go until it lies in the picture `end`."""
+    return (end - math.ceil(left)) % SPINS
+
+
+def heaped(f):
+    """The coins in the heap on frame `f`, and how far the one that slides has gone."""
+    lying = tuple(n for n in range(len(COINS_6)) if n != ROLLER and rests(n) <= f and not (n in SPILLS and f >= SLAM))
+    return lying, min(4, max(0, (f - 210) // 2))
+
+
+HEAPS = list(dict.fromkeys(heaped(f) for f in range(90, 240)))  # the pictures of the heap
+SLIDES = 14  # the coin that slides at last, by an art pixel at a time
+
+
+def rolling(f):
+    """The coin that rolls away: its middle, how far it has turned, and how open its face is to us (1: it stands)."""
+    fly, speed, line, long = ROLL
+    t, start = f - SLAM, place(ROLLER, SLAM)
+    if t < fly:
+        x, y = thrown(t, fly, start, (start[0] + speed * fly, line - 36))
+        way, lies = speed * t, 0.
+    else:
+        s = min(1, (t - fly) / long)
+        way = speed * fly + speed * long / 1.4 * (1 - (1 - s) ** 1.4)
+        x, lies = start[0] + way, max(0, t - 24)
+    flat = 1 - max(0, 1 - (lies / 7) ** 2) if lies < 7 else 1 - .16 * math.exp(-.5 * (lies - 7)) * abs(math.sin(math.pi * (lies - 7) / 3)) * (lies < 11)
+    wide = 1 - .617 * flat  # to the openness of the picture REST
+    if t >= fly:
+        y = line - 36 * wide - 5 * flat
+    return x, y, way / 36, wide
+
+
+WEIGHT_HOPS = (0, 11, 37), (11, 4, 5)  # the weight goes on up when its pan stops: from when, how long, how high
+
+
+def bag(f):
+    """The money bag: its middle, how far its mouth hangs below level, in degrees, and how full it is."""
+    come = 1 - (1 - min(1, (f - 90) / 9)) ** 2
+    up = 14 * (ramp(f, 97, 4) - ramp(f, 101, 5))  # it gathers, then tips
+    away = ramp(f, 190, 18)
+    tip = -28 - 8 * ramp(f, 96, 5) + 86 * ramp(f, 100, 6) - 6 * ramp(f, 106, 6) - 40 * ramp(f, 188, 14)
+    pours = ramp(f, 105, 4) - ramp(f, 186, 6)
+    beat = math.sin(2 * math.pi * f / 9.6)  # it is shaken: a coin on every other jerk
+    return 250 + 3 * beat * pours, 32 - 330 * (1 - come) - up - 420 * away + 5 * beat * pours, tip + 3 * pours * math.sin(2 * math.pi * f / 9.6 + 1), 1 - .45 * ramp(f, 105, 85)
+
+
+BAGS = [*range(90, 108), *range(108, 208, 2)]  # the frame from which each picture of the bag shows
+BAG = 380  # the size of its picture
+BAG_SHEET = 34
+
+
+def _sale(f):
+    layers = {}
+    dx, dy = next(((round(k * x), round(k * y)) for hit, k in ((120, .6), (SLAM, 1.15)) for x, y in [shake(f, (hit,))] if x or y), (0, 0))
+
+    def put(key, x, y, size=(0, 0), **kw):
+        """`x` and `y` are the middle of a picture of that size."""
+        layers[f'c6/{key}'] = Placement(snap(x) - size[0] // 2 + dx, snap(y) - size[1] // 2 + dy, **kw)
+
+    def shade(n, x, y, size):
+        """The shadow of a coin on or just above the counter, to its right as those of the pans; picture 7 is the whole one."""
+        if size > -.5:
+            put(f'coin_shade#{n}', x + 10, y, (96, 40), frame=round(size))
+    put('wall', -8, -8)
+    put('counter', -8, 540)
+    put('pillar', 800, 454, (260, 540))
+    k = min(max(f, BEAM_TURNS[0]), BEAM_TURNS[1]) - BEAM_TURNS[0]
+    put(f'beam_{k // 19}', *PIVOT, (840, 320), frame=k % 19)
+    left, right = pan(f, -1), pan(f, 1)
+    for side, at in (('left', left), ('right', right)):
+        put(f'pan_back#{side}', at[0], at[1] - 100, (360, 360))
+        put(f'pan_front#{side}', at[0], at[1] + 20, (360, 100))
+    put('weight', right[0], right[1] - 56 - sum(hop(f - SLAM - start, *rest) for start, *rest in WEIGHT_HOPS), (160, 180))
+    if heaped(f)[0]:
+        put('heap', left[0], left[1] - 40, (360, 200), frame=HEAPS.index(heaped(f)) - 1)
+    for n, (start, long, _, _, leans) in enumerate(COINS_6):
+        t = f - start
+        if 0 <= t < long:
+            put(f'coin#{n % 6}', *thrown(t, long, MOUTH, place(n, start + long)), (88, 88), frame=leans * SPINS + spin(rests(n) - f if n != ROLLER else long - t, REST if n != ROLLER else SPINS // 2))
+        elif t >= long and f < rests(n) and n != ROLLER:
+            x, y = place(n, f)
+            put(f'coin#{n % 6}', x, y - hop(t - long, *HOP), (88, 88), frame=leans * SPINS + spin(rests(n) - f))
+        if n in SPILLS and f >= SLAM:
+            *there, flight = SPILLS[n]
+            t = f - SLAM
+            x, y = place(n, SLAM)
+            x, y = thrown(t, flight, (x, y - hop(SLAM - lands(n), *HOP)), there) if t < flight else (there[0], there[1] - hop(t - flight, *HOP))
+            turned = 2 * SPINS * min(1, t / (flight + HOP[0]))  # from the picture in which it lay, twice half round, to the same
+            put(f'coin#spill{n}', x, y, (88, 88), frame=leans * SPINS + (REST + round(turned)) % SPINS)
+            shade(n - 9, x, there[1] + 12, 7 - (there[1] - y) / 12 if t > 9 else -1)
+    if f >= SLAM:
+        x, y, _, wide = rolling(f)
+        put('coin_roll', x, y, (88, 88), frame=min(f, 215) - SLAM)
+        flat = (1 - wide) / .617
+        shade(3, x, ROLL[2] - 2 - 5 * flat, 3 + 4 * flat - (ROLL[2] - 36 * wide - 5 * flat - y) / 12)
+    if f < BAGS[-1]:
+        k = bisect_right(BAGS, f) - 1
+        put(f'bag_{k // BAG_SHEET}', *bag(f)[:2], (BAG, BAG), frame=k % BAG_SHEET)
+    if f >= 230:  # on the top coin; cut 7 opens with the other half of its pictures
+        layers['c4/sparkle#close'] = Placement(430 - 136, 520 - 136, 2, frame=f - 230)
+    return layers
+
+
+def _cut6(f):
+    return _arrival(f) if f < SHOTS[6][1] else _sale(f)

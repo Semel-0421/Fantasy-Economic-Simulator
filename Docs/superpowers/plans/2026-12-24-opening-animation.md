@@ -10,7 +10,7 @@
 
 **Spec:** `Docs/superpowers/specs/2026-12-24-opening-storyboard.md` (Korean copy and the sketch sheet `.svg` beside it). Read it first; "cut N" below is its section 4.
 
-**State (2026-12-24):** Tasks 1, 2 and 2B are done, and the user approved the animatic's rhythm (the cut lengths are final), chose Blender, confirmed the hand-over (Blender renders the film; the game's file and the promo video are each converted from it) and raised the film to 60 frames a second with smoother motion (D6); every frame number below is a 60 fps one. **Cuts 1 to 5 now have their art and motion** at 60 fps. The user ruled out stepping on twos and asked for smooth motion: the figures of cuts 3, 4 and 5 who carry, pull and walk have one picture for every frame, and some loops and hands change every 2 frames. The user also asked that the opening watch like one film, like a fun Japanese anime opening, and allowed the lead to split cuts into shots. **Cuts 6 to 8 are not started.** Sound comes after the video (the user's order); the music will be cut again to whole beats then. Claude makes the art in Blender; each cut's look still needs the user's approval.
+**State (2026-12-24):** Tasks 1, 2 and 2B are done, and the user approved the animatic's rhythm (the cut lengths are final), chose Blender, confirmed the hand-over (Blender renders the film; the game's file and the promo video are each converted from it) and raised the film to 60 frames a second with smoother motion (D6); every frame number below is a 60 fps one. **Cuts 1 to 8 are built and joined as one 45 s film of 2700 frames** at 60 fps, and all art is verified (`check_art.py --verified --cut N` passes for all eight). Verification of cuts 6 to 8: cut 6 had two verifier rounds and a last small round passed on the lead's look; cut 7 two rounds each by two verifiers (the protagonist, sails, mill and land by one, the other layers by the other), with the hands redrawn in between (the hand at the brow, the hands behind the back, the rise of the arm led by the elbow); cut 8 two rounds. A preview with the Korean lines laid over it as stand-ins is `Tools/opening/out/opening-preview.mp4` (not in git). **Next:** sound (Task 6), final renders (Task 7), playing it in the client (Task 8). The user ruled out stepping on twos and asked for smooth motion: the figures of cuts 3, 4 and 5 who carry, pull and walk have one picture for every frame, and some loops and hands change every 2 frames. The user also asked that the opening watch like one film, like a fun Japanese anime opening, and allowed the lead to split cuts into shots. Sound comes after the video (the user's order); the music will be cut again to whole beats then. Claude makes the art in Blender; each cut's look still needs the user's approval.
 
 ## Who does what
 
@@ -33,9 +33,9 @@
 
 ## Global Constraints
 
-- Frame 1600×900, 60 fps, 2700 frames. Cut start frames: 0, 240, 540, 840, 1200, 1620, 1860, 2280. Cut 8: model ships and pull-back 2280–2429, writing 2430–2609, hold 2610–2699; the title is the game's overlay from frame 2610.
+- Frame 1600×900, 60 fps, 2700 frames. Cut start frames: 0, 240, 540, 840, 1200, 1620, 1860, 2280. Cut 8: model ships and pull-back 2280–2429, the hand and its writing 2430–2628 (the line itself 2450–2580), hold to 2699; the title is the game's overlay from frame 2610.
 - No text is baked into the game's video file. The two lines (cut 1 and cut 8) and the title are drawn by the client in the player's language; the lines are put into the picture only for the YouTube masters. No face of the protagonist.
-- At most 32 opaque colours, with outlines: per cut, per time key in cut 1, per season in cut 5, per shot in cut 3. One art pixel is 2×2 screen pixels. Match the palette of `Tools/v44/assets/scenes/*.png` (branch `claude/v44-m2-verify`, Git LFS).
+- At most 32 opaque colours, with outlines: per cut, per time key in cut 1, per season in cut 5, per shot in cuts 3 and 6. One art pixel is 2×2 screen pixels. Match the palette of `Tools/v44/assets/scenes/*.png` (branch `claude/v44-m2-verify`, Git LFS).
 - A layer that neither moves nor changes size in a cut sits on whole pixels at its own size and is sampled with `Closest`. A layer that moves or is scaled in a cut (drifts, pans, rises, scrolls, and the push-ins and pull-backs of cuts 1, 4, 7 and 8) is sampled with `Linear` for that cut; it sits on fractional pixels while it moves or its scale is not 1, and on whole pixels when it is held at scale 1. Pixelated scaling shimmered in the test clip (it changed 66% more of the picture per frame for the same move, 3.6 times as unevenly; lead's call, 2026-12-24, the user can overrule it from the clip). At scale 1 on whole pixels both samplings give the source's exact colours. Two exceptions keep `Closest` while scaled: cut 2's black pictures with a round opening (the edge stays hard) and cut 3's 2× shot (a whole-number enlargement on whole pixels).
 - Render settings proven by the spike; none may change without re-running Task 2B's exactness check: view transform `Raw` with images loaded as `Non-Color`, `render.filter_size = 0`, one render sample, `render.dither_intensity = 0`, material `surface_render_method = 'BLENDED'` with transparent and emission shaders mixed by the image's alpha, texture extension `EXTEND`, orthographic camera with `ortho_scale = 1600` and horizontal sensor fit, no world (black behind everything).
 - Blender is always run as `blender -b --factory-startup --python-exit-code 1 -P <script> -- <args>`, so the user's add-ons and settings cannot change a render and a script error fails the command.
@@ -60,7 +60,7 @@ From the research of 2026-12-24 (`Docs/superpowers/research/2026-12-24-opening-s
 7. **Positions glide on every frame** (user, D6): drifts, pans, rises and scrolls are computed as fractions of a pixel on every frame, and a moving layer is sampled smoothly while it moves. A layer that is not moving and not scaled sits on whole pixels at its own size, pixel-exact. Speeds (estimate): clouds 3.75 to 15 px/s, far mist 5 to 7.5 px/s at 20 to 35% opacity, near mist 10 to 15 px/s the other way at 10 to 20%.
 8. **Smoke swells, thins and breaks up; it does not fade through transparency** (sourced). 60 drawings at 30 a second, a 2-second loop, is the starting loop.
 9. **Sprite loops run at 30 pictures a second or more** (user, D6): each picture stays for at most 2 frames, and a loop lasts at least 2 seconds where it repeats in view. A step on each beat is a walk of 30 drawings a pair of steps, at 2 frames each. The camera, parallax and falling things move every frame.
-10. **A push-in differs per layer** (estimate): far layers barely grow, near ones most; about 1% a second on the main layer reads as slow, over 3% as a deliberate zoom. Every start and stop is eased, sine or smoothstep in and out, for this and every other motion (user, D6); no motion starts or ends at full speed, except a continuous drift that runs through the whole cut. Flicker is a smooth curve, not steps. A cut that ends on a held picture ends it with every scaled layer at scale 1 on whole pixels, so that it is sharp; cuts 1 and 4 end on a camera move under black or white and need not.
+10. **A push-in differs per layer** (estimate): far layers barely grow, near ones most; about 1% a second on the main layer reads as slow, over 3% as a deliberate zoom. Every start and stop is eased, sine or smoothstep in and out, for this and every other motion (user, D6); no motion starts or ends at full speed, except a continuous drift that runs through the whole cut. Flicker is a smooth curve, not steps. A cut that ends on a held picture ends it with every scaled layer at scale 1 on whole pixels, so that it is sharp; cuts 1, 4 and 7 end on a camera move under black, white or cream and need not.
 11. **Text stays long enough to read twice** (sourced: Netflix's Korean limit is 12 characters a second): a line holds at least 120 frames after it is fully shown.
 
 ## Review Focus
@@ -130,7 +130,7 @@ self.assertEqual([cut_at(f).id for f in (0, 239, 240, 2279, 2280, 2699)], [1, 1,
 - Built: **every PNG is verified once before it counts as done.** `python blender/verify_art.py --cut N` makes contact sheets in `out/verify/cN/`; a reviewer looks and records the passes with `python blender/verify_art.py --pass cN/name …` (or `--pass-cut N`) into `blender/art_verified.json`, keyed by the file's hash, so a changed PNG is unverified again. `check_art.py --verified [--cut N]` fails on any unverified or changed file. `--cut` and `--pass` cannot be combined.
 - Built: **body proportions.** Figures are 6 to 7 heads tall (the protagonist 6.5); every figure script calls `flat.check_figure`, which stops the build otherwise (`ART.md`, "Body proportions"). The protagonist's face is never shown.
 
-The manifest (frame size; `×n` = frames; all PNG with alpha except full-frame skies). Cuts 1 to 5 are as built; cuts 6 to 8 are the plan:
+The manifest (frame size; `×n` = frames; all PNG with alpha except full-frame skies). Cuts 1 to 5 are as built; for cuts 6 to 8 see the table "What each cut needs" in `ART.md`:
 
 | Cut | Keys |
 |---|---|
@@ -139,13 +139,11 @@ The manifest (frame size; `×n` = frames; all PNG with alpha except full-frame s
 | c3 (three shots) | `counter_top` 1616×916; `crate_top` 616×660; `hand_trade` 700×900 ×21; `sky` 1680×900, `buildings` 1840×900, `stalls`, `ground` 2080×900; `cart` 520×400 ×5, `cart_wobble` ×9; `hero_load_0`, `hero_load_1` 300×360 ×30, `hero_load_2` to `hero_load_4` ×45, `hero_load_5` 360×360 ×45; `merchant` 320×340 ×47; `crate` 84×96; `valance_red`, `valance_teal` 208×64 ×60; `pennant` 160×100 ×60 |
 | c4 | `sky`, `portcullis` 1600×900; `wall`, `ground` 1616×920; `field` 1760×990; `cart_back` 360×320; `wheel_back` 48×184 ×60; `hero_pull_0` to `hero_pull_4` 200×420 ×72; `luna_0` to `luna_4` 760×600 ×21; `sparkle` 136×136 ×20 |
 | c5 (scroll; tiles sideways) | for each of `spring`, `summer`, `autumn`, `winter`: `sky_<s>` 1600×900, `far_<s>` 1820×900, `trees_<s>` 2440×900, `ground_<s>` 3280×900, `near_<s>` 4120×220, `handcart_<s>` 520×400 ×30, `wheel_<s>` 200×200 ×60, `hero_walk_<s>_0`, `hero_walk_<s>_1` 268×360 ×60; `shade` 640×40; `eyes` 96×48 ×3; `petals_spring`, `leaves_summer`, `leaves_autumn` 2000×1400; `snow` 2000×1800, `snow_near` 2400×2360, `snow_close` 2440×2420; `wipe_trunk` 520×900 |
-| c6 | `city_sky`, `city_ground`, `counter` 1600×900; `city_buildings` 1600×1300; `cart_full` 520×440; `scales` 260×260 ×3; `coin_fall` 96×96 ×60; `pile` 520×360 ×3 |
-| c7 (pull-back, 1680×946) | `sky`, `land`, `sea_pier`; `wagon_0`, `wagon_1`, `wagon_2` 620×400 ×20 each; `workshop` 520×520; `smoke` 160×200 ×60; `ship` 620×640; `hero_back` 300×460 ×4 (one outfit per frame, in the spec's order) |
-| c8 | `map`, `routes` 2080×1170; `model_ship` 200×200; `hand_quill_0` to `hand_quill_7` 1100×900 ×8 each |
+| c6, c7, c8 | as built; the layers are listed in `ART.md`, "What each cut needs", and their sizes in the manifest |
 
-That is 148 files: 18, 18, 20, 18 and 45 for cuts 1 to 5, and 29 for cuts 6 to 8. Sheets that end in `_0`, `_1` and so on are one sheet split up, because it would be wider than 16,384 px: cut 1's smoke by hour, the others into consecutive parts played in number order. A repeating action (a wave, a walk, a flicker) is drawn several times over in its sheet, so that the loop lasts at least 2 seconds while one action keeps its length. Every picture's width and height are even, and a sheet is at most 16,384 px wide; a unit test checks both.
+That is 200 files: 18, 18, 20, 18, 45, 27, 41 and 13 for cuts 1 to 8. Sheets that end in `_0`, `_1` and so on are one sheet split up, because it would be wider than 16,384 px: cut 1's smoke by hour, the others into consecutive parts played in number order. A repeating action (a wave, a walk, a flicker) is drawn several times over in its sheet, so that the loop lasts at least 2 seconds while one action keeps its length. Every picture's width and height are even, and a sheet is at most 16,384 px wide; a unit test checks both.
 
-Cut 7 reuses `c5/handcart_spring` (the lead's pick, spring following cut 5's winter; the storyboard does not name a season) and `c2/sparkle`; the sail that covers the frame at the end of cut 7 is `c7/ship` scaled in fast motion.
+Cut 6 reuses cut 5's spring walker, cart, wheel and shade and `c4/sparkle`; cuts 7 and 8 reuse `c4/sparkle`. The sail that covers the frame at the end of cut 7 is its own pictures (`c7/sail_0` to `_4`).
 
 - [ ] **Step 1: Write the failing tests** for `check()` on temporary folders: a complete set returns no lines; a deleted file gives `missing`; a 1600×900 file where 1760×990 is wanted gives `size`; an opaque sprite gives `no alpha`; an extra PNG gives `not in manifest`. Read width, height and colour type from the PNG header (bytes 16 to 25); no image library.
 - [ ] **Step 2: Run the unit tests.** Expected: FAIL.
@@ -167,13 +165,15 @@ The user's instruction of 2026-12-24: Claude makes all of it for now, models inc
 - Produces: `blender -b --factory-startup --python-exit-code 1 -P blender/art/cN.py` builds cut N's models and writes all of its layers. Each `cN.py` holds its cut's palette of at most 32 colours.
 
 - [ ] **Step 1: Look trial, cut 1.** Build `pixelart.py` and `c1.py`, render cut 1's layers, and stack them into two stills, the cut's first and last frame. (Done as nine single-picture layers in commit bc7dda2a; the user then asked for moving clouds, smoke and sun and for light that changes with the sunrise, which gives the cut the layers of the manifest above.) **Gate:** the user approves the look, or changes its direction (pixel size, palette, shading, amount of detail), before any other cut is made.
-- [ ] **Step 2:** The other cuts, one commit per cut (scripts, and the PNGs through LFS). Cuts 1 to 5 are drawn by their scripts into PNG sheets:
+- [ ] **Step 2:** The other cuts, one commit per cut (scripts, and the PNGs through LFS). All eight cuts are drawn by their scripts into PNG sheets:
   - Cut 1 (18 files): the dawn layers in steps of light, clouds, sun, smoke, mist, the window's glow, and the pane and halo that stay over the dark.
   - Cut 2 (18 files): the desk and candle light, three black pictures with a round opening, the candle, the quill hand, the pushing hand, the signature, the coin, its shadows and the glint. The sleeve is flat tones with a few sparse weave threads that ride on the arm (dense weave is banned on cels). The teal patch on the outer side of the right forearm's sleeve, a third of the way from cuff to elbow, identifies the protagonist in every cut.
   - Cut 3 (20 files): the counter seen from above, the crate and the merchant's hand (tanned, broader, gold ring, cream cuff); the market's sky, buildings, stalls, ground, awning cloth and pennants; the cart and its wobbling load; the crate, the protagonist in six sheets and the merchant. The handcart is cut 1's model at its last light, the one piece not drawn flat.
   - Cut 4 (18 files): sky (cut 3's drawing), wall, portcullis, ground, field; the cart from behind, its wheel, the protagonist pulling (360 pictures in five sheets); Luna, the furry-mode rabbit guide, as a rig of 105 pictures in five sheets of 21, and her sparkle.
   - Cut 5 (45 files): four seasons of sky, far mountains, trees, ground, near plants, handcart, wheel and walker; the cast shade, the robbers' eyes, petals, leaves, three snows and the passing tree trunk. Its palette and the cottage and windmill come from cut 4's module.
-  - **Still to do:** cuts 6, 7 and 8.
+  - Cut 6 (27 files): the city's painted layers, flags and far walkers; the wall, counter, balance, bag and coins.
+  - Cut 7 (41 files): the road to the pier, the protagonist's back in four outfits, the handcart, three wagons, the workshop, the ship and its sail.
+  - Cut 8 (13 files): the map, three routes, three model ships and the hand in the silk sleeve.
 - [ ] **Step 3:** After each cut, run `python blender/check_art.py --cut <n>`. Expected: `art ok`.
 - [ ] **Step 4: Gate.** The user approves the look of each cut from a still that Task 5 renders; a rejected layer is remade before the next cut is composited.
 - A size the art needs changed: change `art_manifest.json` in the same commit and say so in the report.
@@ -192,11 +192,11 @@ The user's instruction of 2026-12-24: Claude makes all of it for now, models inc
 - Produces: `blender/captions.json` (global frames; `box` = x, y, width, height): `[{"id":"begin","from":60,"to":210,"box":[400,240,800,80],"reveal":"fade"},{"id":"end","from":2450,"to":2699,"box":[520,660,560,80],"reveal":"wipe","revealUntil":2580}]`. The client reads the same file in Task 8.
 - Produces: `blender/lines/<lang>.json` = `{"begin": str, "end": str}` (`ko`: "첫 시작은 겨자씨 같은 한 알.", "끝은 창대하리라").
 
-Shots: cut 3 has three, `SHOTS[3] = (0, 60, 120)`; cuts 1, 2, 4 and 5 have one. Cuts 1 to 5 below are as built; cuts 6 to 8 are the plan.
+Shots: cut 3 has three, `SHOTS[3] = (0, 60, 120)`; cut 6 has two, `SHOTS[6] = (0, 90)`; cuts 1, 2, 4, 5, 7 and 8 have one. All cuts below are as built.
 
 **Motion is checked from stills**, because the lead cannot watch video: `python blender/verify_motion.py --cut N [--film PATH] [--from A] [--to B] [--step S] [--crop x0,y0,x1,y1] [--zoom Z]` writes strips, `frames.csv`, `flicker.png` and `curves.png` into `out/motion/cN/` and prints pops, holds, flicker cells and layer speeds (`ART.md`, "Verification").
 
-`captions.json` and `lines/` are not made yet.
+`captions.json`, `test_captions.py` and `lines/ko.json` are made.
 
 Per-cut numbers (cut-local frames, counted from 0, so a cut of N frames ends on frame N − 1; ranges include both ends; positions in pixels; "every 2" means a new picture every 2 frames). Every move, fade and reveal is eased in and out, except a drift or scroll that runs through the whole cut:
 
@@ -207,9 +207,9 @@ Per-cut numbers (cut-local frames, counted from 0, so a cut of N frames ends on 
 | 3 | Three shots. **3a (0–60):** from white, the counter seen from above like cut 2's desk. The same hand pushes the coins, the merchant's hand pushes a crate, which stops on beat 1 (30) with a shake; then each hand draws its goods home. **3b (60–120):** the market wide, the camera passing along the stalls; the protagonist carries the first crate to the cart. **3c (120–300):** a hard cut on the first crate's landing to the same layers at 2× round the cart. Crates 2, 3 and 4 land on 180, 210 and 240, each with a shake (the first on 120); the merchant waves; on 270 the protagonist slaps the load, which wobbles and settles; from 285 the protagonist turns toward the shafts, steps and bends, head down with the face unseen, with a hand on the near shaft from 294. Cloth and pennants sway (every 2). Hard cut to cut 4 on the beat |
 | 4 | One shot, three accents on the beat. The portcullis rises 426 px and reaches the top on beat 2 (60), with an overshoot and a shake. Luna, lit from the right, is in the picture on frames 75–269: ears first from the lower right, a bounce, she raises the paw and waves, and on beat 5 (150) her eyes close in a smile with one sparkle. The protagonist pulls the cart away from the first frame, a step on every beat, and `hero_pull_*` has a picture for every frame; the steps are tied to the distance covered, so that a planted foot holds (at most about 2 px of slide over the cut, guarded by a test); the cart shrinks from 1 to 0.26. From 150 the camera goes through the gate (wall, ground, portcullis and cut 3's flags 1 → 2.3×, `field` 0.909 → 1.0); Luna's paw and face leave the frame together by 270. White over 320–359 |
 | 5 | One travelling shot through four seasons. The road scrolls 240 px/s (4 px a frame); `far_*` 0.125 of that, `trees_*` 0.5, `near_*` 1.5, `sky_*` 0. The walker has a picture for every frame, the wheel too, the handcart every 2. **Each season changes behind a tree trunk** that passes close to the camera (`wipe_trunk`), in the middle of the frame on 120, 210 and 330; the layers are cut at the trunk's middle with `reveal`, with no dissolve inside the cut. Petals in spring, leaves in summer and autumn, snow in winter; `eyes` blink among the autumn trees. It ends in thickening snow (`snow_near` gets denser and faster, `snow_close` with large flakes from 352) until `fill/white` covers the frame over 398–414. White clears over 0–23 |
-| 6 | Frames 0–89: `city_buildings` tilts up 400 px. Frames 90–239: `counter`; `coin_fall` every 2, 12 coins staggered; `pile` stage at frames 120, 160, 200; 4 px shake at each stage, as a smooth curve that dies away; `scales` tips with the pile |
-| 7 | Beats at frames 0, 104, 210, 314: handcart, 3 wagons (each 60 frames apart, rolling in from the left, `wagon_0` to `wagon_2` in turn, every 2), workshop (rises 40 px with `smoke`, every 2), ship (slides in from the right). `hero_back` frame = beat index, with `sparkle` (every 2) at each change. All layers scale 1.0 → 0.952. Frames 390–419: `ship` scales to cover the frame |
-| 8 | Frames 0–149: `map` scales 1.0 → 0.769 (from its 2080 px width down to 1600); three `model_ship` slide 300 px outward from the middle continent and `routes` is revealed behind them. Frames 150–329: the hand enters from the lower right by frame 160 and writes on frames 172–299 with `hand_quill_0` to `hand_quill_7` (64 pictures, every 2), its tip moving from x 520 to x 1080 at y 700 and getting there at frame 300. Frames 330–419: the hand leaves by frame 350; hold |
+| 6 | Built (`ART.md`, "One film"): the walk into the spring city and the tilt up to the guild hall; from 90 the balance, which slams down on beat 6 (180) as the coins pour in |
+| 7 | Built: one view that draws back while the clothes change on 120, 240 and 360, the wagons, workshop and ship arrive, and the sail covers the screen |
+| 8 | Built: the map eases back from twice its size, three ships sail their routes, and the hand in silk writes and ends with a sparkle on 300 |
 
 - [ ] **Step 1: Write the failing tests.** `test_captions.py`: every caption's box lies inside 1600×900, `from < to <= 2699`, and `end.revealUntil` is 2580, the frame the quill's tip reaches x 1080. `test_camera.py`: for every cut and every frame of it, every `x` and `y` of `camera(cut, f)` is a whole number, except for a layer in `SCALED` on a frame where it moves or its scale is not 1; every key (without its `#n`) is a manifest key or starts with `fill/`, and is in that cut's `DEPTH`; a layer that moves or has a scale other than 1 on any frame is in `SCALED`; and `camera()` of each cut's last frame equals the end values in the table (pinned as literals).
 - [ ] **Step 2: Run the unit tests.** Expected: FAIL.
@@ -218,6 +218,8 @@ Per-cut numbers (cut-local frames, counted from 0, so a cut of N frames ends on 
 - [ ] **Step 5: Commit** each cut by path.
 
 ### Task 6: Sound (music from Flow Music; effects from free assets)
+
+The effect frames listed here follow the storyboard draft; when the sound work starts they are re-timed to the built film (cut 6: coins from 105, the slam on 180; cut 7: changes on 0, 120, 240, 360, the workshop on 240, the ship from 294, the sail from its unfurling; cut 8: ships on 30, 60, 90, the last chord on frame 300 of the cut, which is film frame 2580).
 
 **Files:**
 - Create: `Tools/opening/public/audio/music.ogg`, `public/audio/sfx/*.wav`, `public/audio/sfx/CREDITS.md`, `Tools/opening/blender/sound.py`
@@ -290,6 +292,17 @@ Lead's calls, reported to the user at the hand-over:
 - Cut 2's light got three extra pictures for a clean edge.
 - Cut 3 to cut 4 is a hard cut on the beat.
 - Cut 5 ends in thickening snow instead of an even fade.
+- The silk is crimson with gold embroidery and a teal emblem, so that the patch stays the protagonist's sign through all four outfits.
+- Cut 6's second shot is a front view of a balance that slams down on beat 6, because the first big sale needs one clear impact on a beat.
+- Cut 7's last small fixes (`ship`, `sign`, `wagon_1`, `wagon_1_stop`, the three `_rest` sheets, `front`) passed on the lead's own look at enlarged stills, without a third verifier round.
+- Four tiny leftovers that the verifier called optional stay, because each is one to three frames or a natural overlap: a skin-coloured fleck on the blue collar on frames 358 and 359, a gold sliver under the cuff on 363 to 365, a dark thumb nub on 292, and the sleeve and hem lines 2 px apart in the hemp outfit.
+- The cuts' renders are reproducible (a second render of each cut, one after another, gave the same frames), so after one collision they were not rendered in parallel again.
+- Cut 7's clothes change on the bar lines 0, 120, 240 and 360 instead of every 1.75 s, because changes on the music's bars read as rhythm.
+- Three joins (the snow thinning into the spring city, the coins' glint becoming the sparkle on the clothes, the sail's cream becoming the parchment), so that something carries over every cut.
+- In cut 7 the protagonist has a pose for each outfit and the windmill, hair and cloth move, because a figure that only changes clothes reads as a doll.
+- Cut 8's view eases back from twice the size, to match the sail swelling towards us.
+- The client lays the two lines of text over the film from `captions.json` instead of baking them in: twenty languages, one film.
+- The last five small fixes of cut 6 (`far`, `mid`, `quay`, `folk_0`, `folk_1`) passed on the lead's own look at enlarged stills, without a third round with the verifier.
 
 ## Self-review notes
 

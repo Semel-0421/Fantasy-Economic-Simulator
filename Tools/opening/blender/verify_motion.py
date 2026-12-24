@@ -206,7 +206,7 @@ def curve_picture(groups, frames, shots=(0,)):
 
 def main():
     args = argparse.ArgumentParser()
-    args.add_argument('--cut', type=int, choices=range(1, 6), required=True)
+    args.add_argument('--cut', type=int, choices=sorted(SHOTS), required=True)
     args.add_argument('--film')
     args.add_argument('--from', dest='first', type=int)
     args.add_argument('--to', dest='last', type=int)

@@ -8,15 +8,24 @@ from PIL import Image
 
 from camera import (arm_drawn, arm_gives, DARK, light_reach, DEPTH, ENTER, FLAME, INK_FROM, LANDS, LEAVE, LUNA_FRAMES, SCALED, SEASONS, SEE_THROUGH, SHOTS, SLAP, STEP, TAKES, TRADER_PICTURES, WRITING_TIP, camera, drawn_at,
                     gate_walk, pen, risen, shake, trader_reach, writing_x)
+from camera import CITY, COINS_6, FLAKES, HANG, MOUTH, REST, ROLLER, SPILLS, TIP, SLAM, beam_end, beam_lean, city_tilt, heaped, lands, pan, place, rests, rolling, thrown  # cut 6
 from check_art import MANIFEST
 from cuts import CUTS
 from pixel import Placement
+from camera import (LINE, ROUTES, SAILING, TOY, dots, on_route, quill_drawn, quill_fingers, quill_gives,  # cut 8
+                    sailed, wiped)
+
+from camera import (CLOTHES, HERO_FRAMES, HERO_SHEET, HORIZON, SCENE, SHIP, STAND, TROT, UNFURLS, WAGONS, WORKSHOP, brow, drawn_back, hoof,  # cut 7
+                    ship_way, sign_angle, stances, wagon_way, workshop_up)
+from camera import sail as mainsail
 
 KEYS = json.loads(MANIFEST.read_text(encoding='utf-8'))
 DRIFTING = {'c1/clouds_far', 'c1/clouds_near', 'c1/fog_a', 'c1/fog_b', 'c1/sun', 'c1/sun_glow'}  # may sit between pixels
 MOVING = {'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quill_3', 'c2/hand_push_0', 'c2/hand_push_1',
           'c2/hand_push_2', 'c2/coin', 'c2/coin_shadows', 'c2/sparkle'}  # may sit between pixels while they move
 PANNING = {art.split('#')[0] for art in DEPTH[3]} - {'fill/white'}  # everything in cut 3 moves with the camera
+MOVING |= {f'c8/hand_quill_{n}' for n in range(6)}
+MOVING |= {art.split('#')[0] for art in DEPTH[7] if art.startswith('c7/')} - {'c7/sky'}  # its camera never stands still
 TRAVELLING = {art.split('#')[0] for art in DEPTH[5]} - {'c5/shade', 'c5/wipe_trunk', 'fill/white'}  # cut 5's road never stops, and the cart jolts on it
 END = {  # what each cut shows on its last frame
     1: {
@@ -91,6 +100,16 @@ END = {  # what each cut shows on its last frame
         'fill/white': Placement(0, 0),
         'c5/snow_close': Placement(-831.484276, -8),
     },
+    7: {'fill/cream': Placement(0, 0)},
+    8: {
+        'c8/map': Placement(0, 0),
+        'c8/route_red': Placement(948, 340, frame=23),
+        'c8/ship_red': Placement(1170, 212, frame=29),
+        'c8/route_teal': Placement(382, 372, frame=23),
+        'c8/ship_teal': Placement(255, 246, frame=29),
+        'c8/route_amber': Placement(448, 532, frame=21),
+        'c8/ship_amber': Placement(313, 500, frame=29),
+    },
 }
 
 
@@ -108,6 +127,9 @@ CUT4 = frames_of(CUTS[3])
 GRILLE = 718  # the lower edge of the portcullis' tips in its picture
 CUT5 = frames_of(CUTS[4])
 COINS = 'c2/coin#left', 'c2/coin#middle', 'c2/coin#right'
+CUT8 = frames_of(CUTS[7])
+CUT7 = frames_of(CUTS[6])
+TITLE, WRITTEN = (440, 70, 1160, 250), (480, 640, 1120, 740)  # where the game writes over cut 8
 
 
 def window(layers):
@@ -132,11 +154,19 @@ def hand_of(layers):
     return next(p for key, p in layers.items() if key.startswith('c2/hand_push'))
 
 
+def drawn(file):
+    """The path of a drawn picture. The art is not in git, so a test that needs a missing one is skipped."""
+    path = MANIFEST.parents[1] / 'public' / 'art' / file
+    if not path.is_file():
+        raise unittest.SkipTest(f'needs the drawn art: {path}')
+    return path
+
+
 @cache
 def solid(key):
     """Where each picture of the layer's sheet is not clear."""
     entry = KEYS[key]
-    with Image.open(MANIFEST.parents[1] / 'public' / 'art' / entry['file']) as sheet:
+    with Image.open(drawn(entry['file'])) as sheet:
         alpha = np.array(sheet)[..., 3] > 0
     return [alpha[:, n * entry['w']:(n + 1) * entry['w']] for n in range(entry['frames'])]
 
@@ -145,6 +175,13 @@ def seen(key, p):
     """x0, y0, x1, y1 on screen of what the layer's picture shows."""
     ys, xs = np.nonzero(solid(key)[p.frame])
     return p.x + xs.min() * p.scale, p.y + ys.min() * p.scale, p.x + (xs.max() + 1) * p.scale, p.y + (ys.max() + 1) * p.scale
+
+
+@cache
+def pictures(key):
+    """The layer's whole sheet."""
+    with Image.open(drawn(KEYS[key]['file'])) as sheet:
+        return np.array(sheet.convert('RGBA'))
 
 
 def luna(layers):
@@ -735,10 +772,482 @@ class CameraTest(unittest.TestCase):
         self.assertGreater(min(steps(white[398:415])), 0)
         self.assertLess(max(map(abs, steps(white))), .1)
         snow = CUT5[414]['c5/snow_close']
-        with Image.open(MANIFEST.parents[1] / 'public' / 'art' / KEYS['c5/snow_close']['file']) as sheet:
+        with Image.open(drawn(KEYS['c5/snow_close']['file'])) as sheet:
             falling = np.array(sheet)[:900 - round(snow.y)]
         self.assertEqual(len(np.unique(falling[falling[..., 3] > 0], axis=0)), 1)  # over the white it has no shade any more
         self.assertGreater(DEPTH[5].index('c5/snow_close'), DEPTH[5].index('fill/white'))
+
+    def test_cut_7_is_one_shot_with_at_most_50_layers(self):
+        self.assertEqual(SHOTS[7], (0,))
+        self.assertEqual(len(CUT7), 420)
+        self.assertLessEqual(max(map(len, CUT7)), 50)
+        self.assertLessEqual(len(DEPTH[7]), 50)
+
+    def test_cut_7_begins_with_the_glint_that_cut_6_ends_with(self):
+        for f in range(10):
+            self.assertEqual(CUT7[f]['c4/sparkle#close'], Placement(430 - 136, 520 - 136, 2, frame=10 + f))
+        self.assertNotIn('c4/sparkle#close', CUT7[10])
+
+    def test_cut_7_clothes_change_on_the_bar_lines_in_a_flash(self):
+        self.assertEqual(CLOTHES, (120, 240, 360))
+        for f, layers in enumerate(CUT7[:UNFURLS]):
+            (key, shown), = [(k, p) for k, p in layers.items() if k.startswith('c7/hero')]
+            picture = HERO_FRAMES[int(key[-1]) * HERO_SHEET + shown.frame]
+            stage = sum(f >= change for change in CLOTHES)
+            self.assertEqual(sum(picture >= change for change in CLOTHES), stage)  # the picture drawn for this frame has its clothes
+            self.assertLessEqual(f - picture, 1)
+        for change in CLOTHES:
+            for f in range(change - 1, change + 5):
+                key, = [k for k in CUT7[f] if k.startswith('c7/hero')]
+                shown = CUT7[f][key]
+                w, h = KEYS[key]['w'], KEYS[key]['h']
+                seen = pictures(key)[:, shown.frame * w:shown.frame * w + w]
+                self.assertEqual(len(np.unique(seen[seen[..., 3] > 0], axis=0)) == 1, 0 <= f - change < 3, f'frame {f}')
+            self.assertEqual([CUT7[change + k]['c4/sparkle#close'].frame for k in range(20)], list(range(20)))
+
+    def test_cut_7_pose_changes_on_the_three_flat_frames(self):
+        self.assertEqual(stances(119)[1:], (0, 1))
+        for stage, change in enumerate(CLOTHES, 1):
+            self.assertEqual([stances(change + k) for k in range(3)], [(stage - 1, stage, share) for share in (0, .5, 1)])
+            self.assertEqual({stances(f)[1:] for f in range(change + 2, change + 120)}, {(stage, 1)})
+
+    def test_cut_7_hand_goes_to_the_brow_on_an_eased_way(self):
+        self.assertEqual({brow(f) for f in range(281)}, {0})
+        self.assertLess(brow(288), -.03)  # a small dip first
+        way = steps([brow(f) for f in range(288, 301)])
+        self.assertGreater(min(way), 0)
+        self.assertGreater(way.index(max(way)), 3)
+        self.assertLess(max(way[0], way[-1]), max(way) / 3)
+        self.assertGreater(brow(300), 1.03)  # a little too far
+        for f in range(306, 360):
+            self.assertAlmostEqual(brow(f), 1)
+        self.assertTrue(set(range(280, 310)) <= set(HERO_FRAMES))  # every frame has its picture
+
+    def test_cut_7_head_turns_no_farther_than_ear_and_cheek(self):
+        for f in [*range(0, 118, 6), *range(124, 238, 6), *range(244, 288, 4), *range(364, 410, 4)]:
+            key, = [k for k in CUT7[f] if k.startswith('c7/hero')]
+            w, at = KEYS[key]['w'], CUT7[f][key].frame
+            head = pictures(key)[20:150:2, at * w:at * w + w:2]
+            skin = (head[..., 3] > 0) & ((head[..., :3] == (251, 201, 164)).all(-1) | (head[..., :3] == (229, 154, 134)).all(-1))
+            columns = np.flatnonzero(skin.any(0))
+            self.assertLessEqual(skin.sum(), 300 if f >= 120 else 40, f'frame {f}')  # a face would be 1000 and more
+            if f >= 120:
+                self.assertGreater(skin.sum(), 60, f'frame {f}')  # the ear is no sliver
+                self.assertLessEqual(columns[-1] - columns[0], 18, f'frame {f}')
+
+    def test_cut_7_mill_turns_steadily(self):
+        turn = [p['c7/mill'].frame for p in CUT7[:414]]
+        self.assertEqual({(b - a) % 60 for a, b in zip(turn, turn[2:])}, {1})
+        self.assertEqual(KEYS['c7/mill']['frames'], 60)
+
+    def test_cut_7_camera_draws_back_and_the_nearer_the_more(self):
+        order = 'c7/clouds', 'c7/far', 'c7/land', 'c7/rise', 'c7/hero_0'
+        for key in order[:-1]:
+            scales = [p[key].scale for p in CUT7[:414]]
+            self.assertLessEqual(max(steps(scales)), 0)
+        scales = [CUT7[413][key].scale for key in order[:-1]]
+        self.assertEqual(scales, sorted(scales, reverse=True))
+        self.assertAlmostEqual(CUT7[413]['c7/land'].scale, .952, 3)
+        self.assertLess(max(map(abs, steps([p['c7/land'].scale for p in CUT7[:414]]))), .0003)
+
+    def test_cut_7_layers_cover_the_picture(self):
+        for f, layers in enumerate(CUT7[:414]):
+            land, rise = layers['c7/land'], layers['c7/rise']
+            for p, key in ((land, 'c7/land'), (rise, 'c7/rise')):
+                self.assertLessEqual(p.x, 0, f'{key} {f}')
+                self.assertGreaterEqual(p.x + KEYS[key]['w'] * p.scale, 1600, f'{key} {f}')
+            self.assertGreaterEqual(rise.y + KEYS['c7/rise']['h'] * rise.scale, 900)
+            hero = next(p for k, p in layers.items() if k.startswith('c7/hero'))
+            self.assertGreaterEqual(hero.y + 700 * hero.scale, 900)
+            for key in ('c7/far', 'c7/clouds'):
+                p = layers[key]
+                self.assertTrue(p.x <= 0 and p.x + KEYS[key]['w'] * p.scale >= 1600, f'{key} {f}')
+
+    def test_cut_7_wagons_stop_and_never_touch(self):
+        self.assertLess(CUT7[120]['c7/wagon_0'].x, 200)
+        self.assertGreater(CUT7[120]['c7/wagon_0'].x, -60)
+        for n, (stop, nose) in enumerate(WAGONS):
+            self.assertEqual({wagon_way(n, f) for f in range(stop, 420)}, {0})
+            ways = [wagon_way(n, f) for f in range(stop + 1)]
+            self.assertLess(max(steps(ways)), 0)
+            jumps = [abs(b - a) for a, b in zip(steps(ways), steps(ways)[1:])]
+            self.assertLess(max(jumps), .7)  # it brakes softly
+        for f in range(84, 420):
+            noses = [nose - wagon_way(n, f) for n, (_, nose) in enumerate(WAGONS)]
+            for ahead, behind in zip(noses, noses[1:]):
+                self.assertGreaterEqual(ahead - 210 - behind, 0)  # a wagon is 210 pixels long
+
+    def test_cut_7_hooves_and_wheels_hold_on_the_road(self):
+        for n, (stop, nose) in enumerate(WAGONS):
+            for leg in range(4):
+                placed = []
+                for f in range(80, stop + 40):
+                    way = wagon_way(n, f)
+                    ahead, lift = hoof(leg, round(way / 2))  # as in the picture that shows
+                    if way < 900:
+                        shown = [p for k, p in CUT7[f].items() if k.startswith(f'c7/wagon_{n}')]
+                        self.assertEqual(len(shown), 1 if nose - way >= -790 else 0)
+                    placed.append((nose - way + 2 * ahead, lift))
+                bearing = []
+                for at, lift in placed:
+                    bearing = [*bearing, at] if lift == 0 else []
+                    if bearing:
+                        self.assertLessEqual(max(bearing) - min(bearing), 2)
+            self.assertTrue(all(round(wagon_way(n, f) / 2) * 2 - wagon_way(n, f) <= 1 for f in range(stop)))  # wheels turn by that distance
+        for leg in range(4):  # a leg has no jump, and at rest all four stand
+            self.assertEqual(hoof(leg, 0), (STAND[leg], 0))
+            self.assertEqual(hoof(leg, 3 * TROT), hoof(leg, 2 * TROT))
+            for k in range(1, 3 * TROT):
+                self.assertLess(math.dist(hoof(leg, k), hoof(leg, k - 1)), 6.5)
+
+    def test_cut_7_wagon_pictures_follow_one_another(self):
+        for n, (stop, _) in enumerate(WAGONS):
+            for f in range(100 + 30 * n, 414):
+                (key, p), = [(k, p) for k, p in CUT7[f].items() if k.startswith(f'c7/wagon_{n}')]
+                self.assertEqual(key.endswith('_rest'), round(wagon_way(n, f) / 2) == 0)
+            rest = [CUT7[f][f'c7/wagon_{n}_rest'].frame for f in range(stop, 414)]
+            self.assertEqual(rest[:24], [k // 2 for k in range(24)])
+            self.assertEqual(rest[144], 12)
+
+    def test_cut_7_workshop_goes_too_far_and_is_still_from_256(self):
+        self.assertEqual(min(f for f, p in enumerate(CUT7) if 'c7/workshop' in p), WORKSHOP)
+        under = [workshop_up(f)[0] for f in range(WORKSHOP, WORKSHOP + 40)]
+        self.assertEqual(min(under), -3)  # six pixels too high
+        self.assertGreater(under[0], 90)
+        self.assertEqual({workshop_up(f) for f in range(256, 420)}, {(0, 1)})
+        self.assertLess(max(abs(b - a) for a, b in zip([sign_angle(f) for f in range(240, 414)], [sign_angle(f) for f in range(241, 415)])), 5)
+        smoke = [p['c7/smoke'].frame for p in CUT7[260:414]]
+        self.assertTrue(all(b - a in (0, 1) for a, b in zip(smoke, smoke[1:])))
+
+    def test_cut_7_ship_is_at_the_pier_from_360_on(self):
+        ways = [ship_way(f)[0] for f in range(300, SHIP + 1)]
+        self.assertLess(max(steps(ways)), 0)
+        self.assertEqual({ship_way(f)[0] for f in range(SHIP, 420)}, {0})
+        self.assertGreater(ship_way(SHIP + 8)[2], .8)  # the bow dips
+        first = min(f for f, p in enumerate(CUT7) if 'c7/ship' in p)
+        self.assertGreaterEqual(CUT7[first]['c7/ship'].x + 20, 1600)  # it was out of the picture before
+        self.assertLess(max(math.dist((a['c7/ship'].x, a['c7/ship'].y), (b['c7/ship'].x, b['c7/ship'].y))
+                            for a, b in zip(CUT7[SHIP:UNFURLS], CUT7[SHIP + 1:UNFURLS + 1])), .5)
+
+    def test_cut_7_sail_drops_swells_and_ends_in_cream(self):
+        drops = [mainsail(f)[3] for f in range(UNFURLS, 414)]
+        self.assertGreater(max(drops[8:13]), 1.03)
+        sizes = [mainsail(f)[2] for f in range(386, 412)]
+        self.assertGreater(min(steps(steps(sizes))[1:]), 0)  # ever faster
+        for f in (412, 413):
+            key, = [k for k in CUT7[f] if k.startswith('c7/sail')]
+            w = 1600 * CUT7[f][key].frame
+            self.assertEqual({tuple(c) for c in np.unique(pictures(key)[:, w:w + 1600].reshape(-1, 4), axis=0)}, {(255, 232, 195, 255)})
+        for f, p in enumerate(CUT7):
+            self.assertEqual('fill/cream' in p, f >= 414)
+            if f >= 414:
+                self.assertEqual(p, {'fill/cream': Placement(0, 0)})
+
+    def test_cut_8_is_one_shot_that_comes_out_of_cream(self):
+        self.assertEqual(SHOTS[8], (0,))
+        self.assertLessEqual(len(DEPTH[8]), 50)
+        cream = [p['fill/cream'].alpha if 'fill/cream' in p else 0 for p in CUT8]
+        self.assertEqual((cream[0], set(cream[14:])), (1, {0}))
+        self.assertLessEqual(max(steps(cream)), 0)
+
+    def test_cut_8_camera_draws_back_and_arrives_gently(self):
+        size = [p['c8/map'].scale for p in CUT8]
+        self.assertEqual((size[0], set(size[150:])), (2, {1}))
+        way = steps(size[:151])
+        self.assertLess(max(way), 0)
+        self.assertGreater(min(steps(way)), 0)  # slower and slower
+        self.assertGreater(way[-1], -1e-4)
+        for p in CUT8:
+            chart = p['c8/map']
+            self.assertTrue(chart.x <= 0 and chart.y <= 0 and chart.x + 1600 * chart.scale >= 1600 and chart.y + 900 * chart.scale >= 900)
+            for key, q in p.items():
+                if key[:8] in ('c8/route', 'c8/ship_'):
+                    self.assertEqual(q.scale, chart.scale)
+        self.assertEqual((CUT8[150]['c8/map'].x, CUT8[150]['c8/map'].y), (0, 0))
+
+    def test_cut_8_ships_set_out_on_the_beat_and_stay_where_they_settle(self):
+        self.assertEqual([beat for beat, *_ in ROUTES.values()], [30, 60, 90])
+        for name, (beat, *_) in ROUTES.items():
+            where = []
+            for f, p in enumerate(CUT8):
+                q, chart = p[f'c8/ship_{name}'], p['c8/map']
+                where.append(((q.x - chart.x) / q.scale + TOY[0] / 2, (q.y - chart.y) / q.scale + TOY[2], q.frame))
+            for still in (where[:beat + 1], where[beat + SAILING:]):
+                self.assertLess(max(math.dist(a, still[0]) for a in still), 1e-6)
+            self.assertLessEqual(beat + SAILING, 150)
+            self.assertTrue(250 <= math.dist(where[0][:2], where[-1][:2]) <= 320)
+            way = [sailed(name, f) for f in range(len(CUT8))]
+            self.assertLess(min(way), way[0] - 4)  # it rocks back
+            self.assertGreater(max(way), way[-1] + 3)  # and goes a little too far
+            self.assertLess(max(map(abs, steps(steps(way)))), 1.7)
+
+    def test_cut_8_a_dot_shows_only_behind_its_ship(self):
+        for name in ROUTES:
+            shown = [p[f'c8/route_{name}'].frame + 1 if f'c8/route_{name}' in p else 0 for p in CUT8]
+            self.assertEqual((min(steps(shown)), max(steps(shown)), shown[-1]), (0, 1, 2 * len(dots(name))))  # small, then whole
+            for f, n in enumerate(shown):
+                for s in dots(name)[:(n + 1) // 2]:
+                    self.assertGreater(sailed(name, f) - s, 40)
+            x, y = CUT8[-1][f'c8/route_{name}'][:2]
+            picture = solid(f'c8/route_{name}')[-1]
+            for s in dots(name):
+                at = on_route(name, s)
+                self.assertTrue(picture[int(at[1] - y), int(at[0] - x)])
+
+    def test_cut_8_nib_goes_with_the_wipe(self):
+        for f in range(LINE[2], LINE[3] + 1):
+            k = (f - 150) // 2
+            (key, p), = [(key, p) for key, p in CUT8[f].items() if 'hand' in key]
+            self.assertEqual((key, p.frame), (f'c8/hand_quill_{k // 17}', k % 17))
+            nib = p.x + WRITING_TIP[0] + quill_gives(k)[0] + .7 * quill_fingers(quill_drawn(k))[0]
+            self.assertTrue(-12 <= nib - wiped(f) <= 30, f'frame {f}: {nib - wiped(f)}')
+            ys, xs = np.nonzero(solid(key)[p.frame][:, :150])  # the picture has the nib there
+            self.assertLessEqual(abs(p.x + xs.min() - nib), 4, f)
+            if f in LINE[2:]:
+                self.assertAlmostEqual(nib, wiped(f))
+        self.assertEqual((wiped(170), wiped(300)), (520, 1080))
+        self.assertEqual([f for f, p in enumerate(CUT8) if 'c4/sparkle' in p], [*range(300, 320)])
+        spark = CUT8[300]['c4/sparkle']
+        self.assertEqual((spark.x + 68, spark.y + 68), (1080, 700))
+
+    def test_cut_8_hand_comes_and_goes_through_the_lower_right(self):
+        there = {f: (key, q) for f, p in enumerate(CUT8) for key, q in p.items() if 'hand' in key}
+        self.assertTrue(min(there) == 150 and max(there) < 350)
+        for f, (key, p) in there.items():
+            self.assertGreaterEqual(p.y + 700, 900, f)  # the sleeve does not end inside the frame
+        for f in (min(there), max(there)):
+            x0, y0, _, _ = seen(*there[f])
+            self.assertTrue(x0 >= 1580 or y0 >= 880, (f, x0, y0))
+
+    def test_cut_8_ends_in_a_still_with_room_for_the_game(self):
+        self.assertTrue(all(p == CUT8[380] for p in CUT8[380:]))
+        for key, p in CUT8[-1].items():
+            self.assertEqual((p.scale, p.alpha, p.x % 1, p.y % 1), (1, 1, 0, 0), key)
+        for f, layers in enumerate(CUT8[150:], 150):
+            for key, p in layers.items():
+                if key != 'c8/map':
+                    for x0, y0, x1, y1 in (TITLE, WRITTEN):
+                        if 'hand' in key and y0 == WRITTEN[1] or key == 'c4/sparkle':
+                            continue
+                        part = solid(key)[p.frame][max(0, int(y0 - p.y)):max(0, int(y1 - p.y)), max(0, int(x0 - p.x)):max(0, int(x1 - p.x))]
+                        self.assertFalse(part.any(), (f, key))
+        with Image.open(drawn(KEYS['c8/map']['file'])) as chart:
+            chart = np.array(chart)[..., :3]
+        for x0, y0, x1, y1 in (TITLE, WRITTEN):
+            tones = {tuple(map(int, c)) for c in np.unique(chart[y0:y1, x0:x1].reshape(-1, 3), axis=0)}
+            self.assertLessEqual(tones, {(0xff, 0xe8, 0xc3), (0xfb, 0xd2, 0xad)})
+
+    def test_cut_8_has_at_most_32_colours(self):
+        used = {(0xff, 0xe8, 0xc3)}
+        for key in {art_of(key) for key in DEPTH[8]} - {'fill/cream'}:
+            with Image.open(drawn(KEYS[key]['file'])) as sheet:
+                px = np.array(sheet)[::2, ::2]
+            used |= {tuple(map(int, c)) for c in np.unique(px[px[..., 3] == 255][:, :3], axis=0)}
+        self.assertLessEqual(len(used), 32)
+
+
+# ---- cut 6
+
+DRIFTING |= {f'c6/{name}' for name in ('sky', 'far', 'mid', 'near', 'pennant_far', 'banner_red', 'banner_teal', 'folk_0', 'folk_1', 'flakes')}
+CUT6 = frames_of(CUTS[5])
+END[6] = {
+    'c6/wall': Placement(-8, -8),
+    'c6/counter': Placement(-8, 540),
+    'c6/pillar': Placement(670, 184),
+    'c6/beam_3': Placement(380, 90, frame=18),
+    'c6/pan_back#left': Placement(250, 330),
+    'c6/pan_back#right': Placement(990, 104),
+    'c6/weight': Placement(1090, 238),
+    'c6/heap': Placement(250, 470, frame=19),
+    'c6/pan_front#left': Placement(250, 580),
+    'c6/pan_front#right': Placement(990, 354),
+    'c6/coin#spill9': Placement(168, 668, frame=18),
+    'c6/coin#spill10': Placement(568, 716, frame=18),
+    'c6/coin#spill11': Placement(312, 718, frame=18),
+    'c6/coin_roll': Placement(950, 653, frame=35),
+    'c6/coin_shade#0': Placement(174, 704, frame=7),
+    'c6/coin_shade#1': Placement(574, 752, frame=7),
+    'c6/coin_shade#2': Placement(318, 754, frame=7),
+    'c6/coin_shade#3': Placement(956, 689, frame=7),
+    'c4/sparkle#close': Placement(294, 384, 2, frame=9),
+}
+
+
+class Cut6Test(unittest.TestCase):
+    def test_shots_and_layers(self):
+        self.assertEqual(SHOTS[6], (0, 90))
+        self.assertLessEqual(len(DEPTH[6]), 50)
+        self.assertFalse(set().union(*CUT6[:90]) & set().union(*CUT6[90:]))
+
+    def test_comes_out_of_white(self):
+        white = [p['fill/white'].alpha if 'fill/white' in p else 0 for p in CUT6]
+        self.assertEqual((white[0], set(white[20:])), (1, {0}))
+        self.assertLessEqual(max(steps(white)), 0)
+
+    def test_tilt_is_eased_and_over_by_89(self):
+        self.assertEqual({city_tilt(f) for f in range(31)}, {0})
+        went = steps([city_tilt(f) for f in range(30, 90)])
+        self.assertGreaterEqual(min(went), 0)
+        self.assertLess(max(map(abs, steps(went))), .0025)
+        self.assertEqual((city_tilt(85), city_tilt(89)), (1, 1))
+        falls = [fall for *_, fall in CITY.values()]
+        self.assertEqual(falls, sorted(falls))  # the farther, the less
+
+    def test_city_covers_the_picture(self):
+        for f, layers in enumerate(CUT6[:90]):
+            for name in ('sky', 'far', 'mid', 'near', 'quay'):
+                p = layers[f'c6/{name}']
+                self.assertTrue(p.x <= 0 and p.x + KEYS[f'c6/{name}']['w'] >= 1600, f'{f} {name}')
+            sky = layers['c6/sky']
+            self.assertTrue(sky.y <= 0 and sky.y + KEYS['c6/sky']['h'] >= 900, f)
+
+    def test_walker_and_cart_go_as_in_cut_5(self):
+        """Seen from the ground, everything of cut 5's is where it was there."""
+        for f, layers in enumerate(CUT6[:90]):
+            low = layers['c6/quay'].y - CUT6[0]['c6/quay'].y
+            self.assertEqual(layers['c6/quay'].x, CUT5[f]['c5/ground_spring'].x)
+            for key in ('c5/shade#spring', 'c5/handcart_spring', 'c5/wheel_spring', f'c5/hero_walk_spring_{f // 60}'):
+                there, here = CUT5[f][key], layers[key]
+                self.assertEqual((here.x, here.frame), (there.x, there.frame), key)
+                self.assertAlmostEqual(here.y - there.y, low, 6, key)
+
+    def test_snow_thins_out(self):
+        y = [p['c6/flakes'].y for p in CUT6 if 'c6/flakes' in p]
+        self.assertEqual({*steps(y)}, {18})
+        self.assertGreaterEqual(y[-1] + 18, 900 - FLAKES + 900)
+        drawn = solid('c6/flakes')[0]
+        self.assertGreater(drawn[-300:].sum(), 6 * drawn[:300].sum())
+
+    def test_beam_steps_down_on_the_beats(self):
+        lean = [beam_lean(f) for f in range(240)]
+        for f in range(90, 121):
+            self.assertEqual(lean[f], -TIP)
+        self.assertGreater(max(lean[121:145]), -6)  # it goes too far and settles
+        self.assertAlmostEqual(lean[145], -7, 0)
+        self.assertTrue(lean[149] < 0 < lean[151])
+        self.assertGreater(max(lean[151:165]), 7)
+        self.assertEqual((lean[SLAM], lean[196]), (TIP, TIP))
+        falls = steps(lean[171:181])
+        self.assertEqual(falls, sorted(falls))  # it hits the counter at its highest speed
+        self.assertGreater(pan(180, -1)[1] - pan(179, -1)[1], 15)
+
+    def test_balance_rests_from_196_on(self):
+        still = 'c6/beam_', 'c6/pan', 'c6/weight', 'c6/pillar', 'c6/wall', 'c6/counter'
+        kept = [{k: p for k, p in layers.items() if k.startswith(still)} for layers in CUT6[196:]]
+        self.assertTrue(all(k == kept[0] for k in kept))
+
+    def test_pans_hang_on_the_beam_and_stand_on_the_counter(self):
+        for f in range(90, 240):
+            for side in (-1, 1):
+                (x, y), (px, py) = beam_end(f, side), pan(f, side)
+                self.assertLess(max(abs(px - x), abs(py - HANG - y)), .51)
+        self.assertEqual((pan(90, 1), pan(239, -1)), ((1170, 610), (430, 610)))
+        self.assertEqual(max(pan(f, side)[1] for f in range(90, 240) for side in (-1, 1)), 610)
+
+    def test_impacts_shake_the_whole_picture(self):
+        at = [layers['c6/wall'] for layers in CUT6[90:]]
+        self.assertEqual({90 + n for n, p in enumerate(at) if (p.x, p.y) != (-8, -8)}, {*range(120, 125), *range(180, 185)})
+        far = [math.hypot(p.x + 8, p.y + 8) for p in at]
+        self.assertEqual((far[30], far[90]), (3, 6))
+        self.assertLessEqual(max(far), 6)
+
+    def test_coins_fall_ever_faster_onto_their_places(self):
+        self.assertEqual([lands(0), lands(len(COINS_6) - 1)], [120, 205])
+        self.assertTrue(all(4 <= gap <= 6 for gap in steps([c[0] for c in COINS_6])))
+        for n, (start, long, *_) in enumerate(COINS_6):
+            end = place(n, start + long)
+            way = [thrown(t, long, MOUTH, end) for t in range(long + 1)]
+            speed = [math.dist(a, b) for a, b in zip(way, way[1:])]
+            self.assertEqual(speed, sorted(speed), n)
+            self.assertGreater(min(steps(speed)), .5, n)
+            self.assertAlmostEqual(math.dist(way[-1], end), 0, 6)
+            for t in range(long):  # and the film shows them there
+                p, hit = CUT6[start + t][f'c6/coin#{n % 6}'], CUT6[start + t]['c6/wall']
+                self.assertLess(math.dist((p.x + 44 - hit.x - 8, p.y + 44 - hit.y - 8), way[t]), .8)
+
+    def test_a_coin_comes_to_rest_exactly_where_the_heap_shows_it(self):
+        for n in range(len(COINS_6)):
+            if n == ROLLER:
+                continue
+            f = rests(n)
+            self.assertEqual(place(n, f), (pan(f, -1)[0] + 2 * COINS_6[n][2], pan(f, -1)[1] - 2 * COINS_6[n][3]))
+            if n not in SPILLS:
+                self.assertIn(n, heaped(f)[0])
+                self.assertNotIn(n, heaped(f - 1)[0])
+                self.assertEqual(CUT6[f - 1][f'c6/coin#{n % 6}'].frame % 16, 1)  # one picture before the one it lies in
+            else:
+                self.assertIn(n, {*heaped(SLAM - 1)[0]} | {11})
+                self.assertNotIn(n, heaped(SLAM)[0])
+        self.assertEqual(place(17, 239), (430, 520))
+
+    def test_spilt_coins_leave_the_heap_turning_and_over_the_rim(self):
+        for n, (x, y, flight) in SPILLS.items():
+            seen = [CUT6[f][f'c6/coin#spill{n}'] for f in range(SLAM, 240)]
+            turns = [b % 16 for b in steps([p.frame for p in seen])]
+            self.assertEqual(seen[0].frame % 16, REST)  # as it lay
+            self.assertLessEqual(max(turns), 2)
+            self.assertEqual((sum(turns), seen[-1].frame % 16), (32, REST))
+            self.assertLess(seen[8].y, seen[0].y - 15)  # up before it goes over the rim
+
+    def test_far_walkers_keep_clear_of_the_hero_and_his_cart(self):
+        for layers in CUT6[:90]:
+            hero = next(p for k, p in layers.items() if k.startswith('c5/hero'))
+            for n in (0, 1):
+                self.assertGreater(layers[f'c6/folk_{n}'].x, hero.x + KEYS['c5/hero_walk_spring_0']['w'])
+
+    def test_no_sky_shows_through_the_city(self):
+        solid = {}
+        for name in ('far', 'mid', 'near', 'quay'):
+            with Image.open(drawn(KEYS[f'c6/{name}']['file'])) as sheet:
+                solid[name] = np.array(sheet.convert('RGBA'))[..., 3] > 0
+        for f in range(30, 90):
+            clear = np.ones((900, 1600), bool)
+            for name, mask in solid.items():
+                x, y = round(CUT6[f][f'c6/{name}'].x), round(CUT6[f][f'c6/{name}'].y)
+                part = mask[max(0, -y):max(0, 900 - y), max(0, -x):max(0, 1600 - x)]
+                top, left = max(0, y), max(0, x)
+                clear[top:top + part.shape[0], left:left + part.shape[1]] &= ~part
+            sky, seen = np.zeros_like(clear), 0  # what is joined to the open sky at the top of the frame
+            sky[0] = clear[0]
+            while sky.sum() > seen:
+                seen = sky.sum()
+                for to, free in ((sky, clear), (sky[::-1], clear[::-1]), (sky.T, clear.T), (sky.T[::-1], clear.T[::-1])):
+                    for i in range(1, len(to)):
+                        to[i] |= to[i - 1] & free[i]
+            shut = clear & ~sky
+            # A crumb beside a chimney or under an eave, where two layers cross at the skyline, is no gap: 6 by 6 art pixels.
+            for y, x in zip(*np.nonzero(shut)):
+                self.assertLessEqual(shut[y:y + 12, x:x + 12].sum(), 24, (f, x, y))
+
+    def test_a_layer_carries_one_coin_at_a_time(self):
+        for n in range(6, len(COINS_6)):
+            if n - 6 != ROLLER:
+                self.assertGreaterEqual(COINS_6[n][0], rests(n - 6))
+
+    def test_turning_coins_change_on_every_second_frame_at_least(self):
+        for key in {k for layers in CUT6 for k in layers if k.startswith('c6/coin#')}:
+            seen = [(f, layers[key].frame) for f, layers in enumerate(CUT6) if key in layers and f < 196]
+            for (f0, a), (_, b), (f2, c) in zip(seen, seen[1:], seen[2:]):
+                self.assertTrue(f2 - f0 != 2 or a != b or b != c, f'{key} {f0}')
+
+    def test_coin_rolls_away_without_sliding_and_lies_still_by_215(self):
+        way = [rolling(f) for f in range(SLAM, 240)]
+        x = [w[0] for w in way]
+        self.assertEqual((x[0], way[0][1]), place(ROLLER, SLAM))
+        went = steps(x)
+        self.assertTrue(all(b <= a + 1e-6 for a, b in zip(went, went[1:])))
+        for a, b in zip(way, way[1:]):
+            self.assertAlmostEqual(36 * (b[2] - a[2]), b[0] - a[0], 6)
+        self.assertEqual(len({*way[35:]}), 1)
+
+    def test_nothing_moves_after_220_but_the_glint(self):
+        for layers in CUT6[220:]:
+            self.assertEqual({k: p for k, p in layers.items() if 'sparkle' not in k}, {k: p for k, p in CUT6[239].items() if 'sparkle' not in k})
+
+    def test_glint_is_the_first_half_of_cut_7s(self):
+        shown = {f: p['c4/sparkle#close'] for f, p in enumerate(CUT6) if 'c4/sparkle#close' in p}
+        self.assertEqual({f: p.frame for f, p in shown.items()}, {f: f - 230 for f in range(230, 240)})
+        self.assertEqual({(p.x + 68 * p.scale, p.y + 68 * p.scale, p.scale) for p in shown.values()}, {(430, 520, 2)})
 
 
 if __name__ == '__main__':

@@ -84,7 +84,9 @@ Tests: `the_need_is_met_from_bonds_and_no_share_is_sold` (every need from 1 to 2
 
 - `give_rest` (`agents/bond_desk.rs:542`): first one gold each to buyers without a part that have room for it, in the order they pay, then coin by coin to those with a part. What remains stays unsold. New issues do not reach it and split as in `e11c071f`.
 - `sell_bonds` (`agents/private_banks/invest.rs:89`) asks for at least `LEAST_BOND_PART`, never more than the row's face. It passes over rows under one gold, and a nation once `resale_has_room` (`agents/bond_desk.rs:529`) finds no other buyer with room for one gold.
-- **The player is not told.** A player's sale under one gold sells nothing, but `SellBond::validate` only checks that someone offers coins (`commands/bonds.rs:226`), so it answers Ok, and `apply` publishes `BondTraded` with face 0. "No one is buying this week." appears only when the offers are 0 in all. No message was built, as ordered.
+- **The player is told** (fourth order; at `2caacf82` a sale under one gold still answered Ok, sold nothing and published `BondTraded` with face 0). `desk_check` (`commands/bonds.rs`) refuses 1 to 99 silver with "Bonds trade from one gold up.", for `BuyBond` as well as `SellBond`. No other path trades the player's bonds. `SellBond::validate` answers "No one is buying this week." whenever the sale would sell nothing.
+- That second check needs more than `resale_has_room` with any issuer, so two things differ from the order. The function now takes the issuer, because a company does not buy its own bonds. The offers after a bad report on the issuer (`resale_offered`) must also reach one gold, because the report can take a sale under it although one buyer has room.
+- A player's row that a repayment took under one gold cannot be sold and waits for repayment, as decided.
 
 Tests, each seen to fail first on the merge: `a_resale_gives_its_rest_to_buyers_with_room` (every amount from 0 to 2,599), `a_rest_goes_by_the_gold_then_coin_by_coin` (2,000 random cases against a literal loop), `the_need_is_met_from_bonds_and_no_share_is_sold` (needs of 1 to 230, 999 and 2,300 silver), `a_nation_with_no_buyer_left_is_passed_over` (300 random books, no bought row under one gold), `the_player_sells_no_bond_part_under_one_gold`. `a_new_issue_leaves_its_rest` now uses amounts over one gold; it passed before the change too, as it should.
 
@@ -107,3 +109,8 @@ Tests, each seen to fail first on the merge: `a_resale_gives_its_rest_to_buyers_
 - `cargo fmt`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`: clean.
 - Touched files and neighbours: 1,681 tests passed in one run.
 - Not run: the `stock_market` tests (this machine does not build their full-scale world inside the limit) and the full suite.
+
+### Fourth order: checks
+
+- Tests, each seen to fail first: `the_player_sells_no_bond_part_under_one_gold` and `the_player_buys_no_bond_under_one_gold` (99 refused, queued it publishes no `BondTraded`; 100 trades), `the_player_is_told_when_no_buyer_has_room_for_one_gold` (rooms of 99, only the issuer with room, a bad report). `no_bond_before_week_14` orders 100 silver in place of 1.
+- `cargo fmt`, clippy as above: clean. Touched files and neighbours: 1,762 tests ran, 1,760 passed; the two that failed were new tests, which counted the event of their own earlier trade. Only the test helper changed after that, and the 20 tests of its module pass. The full suite and the `stock_market` tests were not run, as ordered.

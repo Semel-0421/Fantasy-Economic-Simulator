@@ -1,0 +1,122 @@
+"""Flat 2D pixel art in the game's own look: shapes with a dark outline and a few chosen tones, no lighting.
+
+A shape is a mask over the art pixels. It belongs to a part whose ramp is (outline, tones from dark to light), and
+`step` picks the tone: a whole number is flat, a number between two is an ordered dither of both. What is painted
+later lies in front; `_paint` draws the outlines between parts, the same ones as around cut 1's models.
+"""
+import math
+
+import numpy as np
+from pixelart import Part, _moved, _paint
+
+LAYER = 10  # the distance between two shapes; a `lift` below that lets a shape grow out of the one before
+
+
+class Flat:
+    def __init__(self, width, height):
+        w, h = width // 2, height // 2
+        self.x, self.y = np.meshgrid(np.arange(w) - w / 2 + .5, h / 2 - .5 - np.arange(h))  # from the middle, y up
+        self.parts, self.front = [], 0
+        self.data = np.zeros((h, w, 4))
+
+    def part(self, ramp, **kw):
+        kw = {'group': len(self.parts), 'edge': 0, 'shine': 0, 'dither': 1, **kw}
+        self.parts.append(Part(tuple(ramp), **kw))
+        return len(self.parts) - 1
+
+    def tone(self, part, step):
+        p = self.parts[part]
+        return (step + .5) / len(p.alpha or p.ramp)
+
+    def fill(self, mask, part, step=1, on=None, lift=0):
+        """Paints a shape in front of all others, or (`on`) level with an earlier one that it grows out of."""
+        self.front -= LAYER
+        far = self.front if on is None else on
+        for i, v in enumerate((part, self.tone(part, step), far - lift, 1)):
+            self.data[..., i] = np.where(mask, v, self.data[..., i])
+        return far
+
+    def shade(self, mask, part, step):
+        """Changes the tone inside a part."""
+        mask = mask & (self.data[..., 0] == part) & (self.data[..., 3] > 0)
+        self.data[..., 1] = np.where(mask, self.tone(part, step), self.data[..., 1])
+
+    def solid(self):
+        return self.data[..., 3] > 0
+
+    def paint(self, palette, bold=False):
+        """The art pixels in colour. `bold` draws the outlines two pixels wide, for a figure close to the viewer."""
+        data = self.data.copy()
+        data[..., 2] += 1e5
+        out = _paint(data, self.parts, palette, palette, 0)
+        if bold:
+            opaque = out[..., 3] == 255
+            line = opaque & (out[..., :3] == palette[0]).all(-1)
+            out[opaque & (moved(line, 1, 0) | moved(line, 0, -1)), :3] = palette[0]
+        return out
+
+    # ---- masks
+
+    def polygon(self, pts):
+        inside = np.zeros(self.x.shape, bool)
+        for (ax, ay), (bx, by) in zip(pts, [*pts[1:], pts[0]]):
+            if ay != by:
+                inside ^= ((ay > self.y) != (by > self.y)) & (self.x < ax + (self.y - ay) * (bx - ax) / (by - ay))
+        return inside
+
+    def blob(self, pts, rounds=2):
+        """A polygon with its corners cut round."""
+        for _ in range(rounds):
+            pts = [(a[0] * s + b[0] * (1 - s), a[1] * s + b[1] * (1 - s)) for a, b in zip(pts, [*pts[1:], pts[0]]) for s in (.75, .25)]
+        return self.polygon(pts)
+
+    def ellipse(self, x, y, rx, ry, turn=0.):
+        c, s = math.cos(turn), math.sin(turn)
+        dx, dy = self.x - x, self.y - y
+        return ((dx * c + dy * s) / rx) ** 2 + ((dy * c - dx * s) / ry) ** 2 < 1
+
+    def limb(self, joints, radii, light=(0, 1)):
+        """Around a chain of joints: the distance to its skin (inside < 0), how much each pixel is turned to the light
+        (-1..1), and how far along the chain it lies."""
+        gap, turned, along, start = np.full(self.x.shape, 1e9), np.zeros(self.x.shape), np.zeros(self.x.shape), 0.
+        for (ax, ay), (bx, by), ra, rb in zip(joints, joints[1:], radii, radii[1:]):
+            dx, dy = bx - ax, by - ay
+            long = math.hypot(dx, dy) or 1e-6
+            t = np.clip(((self.x - ax) * dx + (self.y - ay) * dy) / long ** 2, 0, 1)
+            ox, oy, r = self.x - ax - t * dx, self.y - ay - t * dy, ra + (rb - ra) * t
+            g = np.hypot(ox, oy) - r
+            near = g < gap
+            gap, turned = np.where(near, g, gap), np.where(near, (ox * light[0] + oy * light[1]) / r, turned)
+            along, start = np.where(near, start + t * long, along), start + long
+        return gap, turned, along
+
+    def line(self, pts, thick=.7):
+        return self.limb(pts, [thick] * len(pts))[0] < 0
+
+
+def moved(mask, dx, dy):
+    """The mask, moved by whole pixels, y up."""
+    return _moved(mask, round(dy), -round(dx), False)
+
+
+def crescent(mask, dx, dy):
+    """The rim of a shape on the side (dx, dy), as wide as that step."""
+    return mask & ~moved(mask, -dx, -dy)
+
+
+def noise(x, y, seed=0):
+    """Smooth noise, 0..1."""
+    x0, y0 = np.floor(x), np.floor(y)
+
+    def corner(i, j):
+        v = np.sin((x0 + i) * 127.1 + (y0 + j) * 311.7 + seed * 74.7) * 43758.5453
+        return v - np.floor(v)
+    u, v = x - x0, y - y0
+    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+    return (corner(0, 0) * (1 - u) + corner(1, 0) * u) * (1 - v) + (corner(0, 1) * (1 - u) + corner(1, 1) * u) * v
+
+
+def bands(v, soft=.3):
+    """Turns a smooth value into flat steps with a dithered zone, `soft` of a step wide, between them."""
+    whole = np.floor(v)
+    return whole + np.clip((v - whole - 1 + soft) / soft, 0, 1)

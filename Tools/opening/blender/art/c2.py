@@ -1,9 +1,9 @@
-"""Cut 2, a contract by candlelight: builds the models and writes the cut's layers.
+"""Cut 2, a contract by candlelight: draws the cut's layers as flat 2D pixel art in the look of the game's own scenes.
 
   blender -b --factory-startup --python-exit-code 1 -P blender/art/c2.py -- [layer ...]
 
-Without names it makes every layer. The models stand on the desk: x to the right, y away from the viewer, z up, one
-unit is one art pixel. `turn` then tips the desk towards the camera, which looks further down here than in cut 1.
+Without names it makes every layer. Points are art pixels from the picture's middle, x to the right, y up. The hands
+are drawn shapes on a flat skeleton: every joint is a point of the picture.
 """
 import math
 import random
@@ -11,23 +11,23 @@ import sys
 import time
 from pathlib import Path
 
-import bpy
 import numpy as np
-from mathutils import Matrix, Vector, noise
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 from camera import WRITING, SIGNATURE, pen, ramp as ease, writing_x  # noqa: E402
-from pixelart import TILT, Light, Model, draw, hex_colour, new_stage, on_screen, save_sheet  # noqa: E402
+from flat import Flat, bands, crescent, moved, noise  # noqa: E402
+from pixelart import hex_colour, save_sheet  # noqa: E402
 
 TOOL = Path(__file__).resolve().parents[2]
 ART = TOOL / 'public' / 'art' / 'c2'
 
+# Nearly all of them are colours of cut 1 and of the game's ledger scene.
 C = {k: hex_colour(v) for k, v in dict(
-    black='0b090d', ink='17121a', soot='261b20', umber='3a2527', wood1='54322d', wood2='754536', wood3='9a6040', wood4='c08350',
-    skin1='6b3a33', skin2='9c5e47', skin3='c4835c', skin4='e0a577', skin5='f3c594', skin6='ffe0b0',
-    hemp1='2f2826', hemp2='4b4038', hemp3='6a5c4b', hemp4='8c7a60', hemp5='b09b78', hemp6='d3bd93',
-    paper1='a58258', paper2='cda873', paper3='e8c98f', cream='ffe8c3', white='fff6de',
-    gold1='8a5a22', gold2='d1922f', gold3='f9cd83', amber='ffb84d', flame='f27f35', ember='b8442c', blue='4a5a94').items()}
+    ink='1f1d38', night='332e45', plum='55455b', mauve='806077', brown='4a2a38', wood1='75404a', wood2='9c5261',
+    wood3='c0675a', wood4='e08a62', wood5='f3b06f', gold='f9cd83', amber='ffb84d', bronze='ad632f', flame='f27f35',
+    seal='c23f45', skin1='b8605f', skin2='e59a86', skin3='fbc9a4', sand='fbd2ad', cream='ffe8c3', white='fff6de',
+    paper='eebb8c', hemp1='7d6259', hemp2='a98a6e', hemp3='cfb48a', hemp4='ead5a6',
+    teal1='294455', teal2='39637a', teal3='50879c', mist='bab9cf').items()}
 PALETTE = list(C.values())
 assert len(set(PALETTE)) <= 32
 
@@ -36,28 +36,13 @@ def ramp(names):
     return [C[n] for n in names.split()]
 
 
-SKIN = ramp('ink skin1 skin2 skin3 skin4 skin5 skin6')
-NAIL = ramp('skin1 skin2 skin3 skin5 skin6 cream')
-HEMP = ramp('ink hemp1 hemp2 hemp3 hemp4 hemp5 hemp6')
-WOOD = ramp('black ink soot umber wood1 wood2 wood3 wood4')
-PAPER = ramp('ink umber hemp3 paper1 paper2 paper3 cream')
-GOLD = ramp('ink wood1 gold1 gold2 amber gold3 white')
-WAX = ramp('umber wood2 paper1 paper2 paper3 cream white')
-
-DOWN = math.radians(45)  # how far down the camera looks at the desk
-TURN = Matrix.Rotation(DOWN - TILT, 3, 'X')
-CANDLE = Vector((-.60, -.08, .80)), Vector((-.50, -.42, .76))  # towards the light, from the writing and the pushing hand
-Z = Vector((0, 0, 1))
-
-
-def on_desk(x, y, z=0.):
-    """The point `z` above the desk that is seen at art pixel (x, y) from the picture's middle."""
-    return Vector((x, (y - z * math.cos(DOWN)) / math.sin(DOWN), z))
-
-
-def fbm(x, y, seed=0, octaves=4):
-    """Smooth noise, about -1..1."""
-    return noise.fractal(Vector((x, y, seed * 17.3)), 1, 2, octaves)
+SKIN = ramp('ink skin1 skin2 skin3 cream')
+LINE, SHADOW, BASE, LIGHT = 1, 2, 3, 4  # the steps of SKIN and HEMP
+HEMP = ramp('ink hemp1 hemp2 hemp3 hemp4')
+WOOD = ramp('ink night brown wood1 wood2 wood3 wood4 wood5')
+PAPER = ramp('ink wood3 paper sand cream white')
+GOLD = ramp('ink bronze amber gold white')
+FEATHER = ramp('ink mauve sand cream white')
 
 
 def smooth(a, b, v):
@@ -67,595 +52,476 @@ def smooth(a, b, v):
 
 # ---------------------------------------------------------------- the hand
 
-# A right hand: x from the wrist to the fingers, y to the thumb's side, z out of its back. Lengths in art pixels.
-KNUCKLES = Vector((100, 34, 2)), Vector((105, 11, 6)), Vector((99, -12, 4)), Vector((88, -33, -3))
-BONES = (50, 31, 24), (55, 35, 25), (51, 33, 25), (39, 24, 22)
-FINGER = (13.6, 11.7, 10.2, 7.4), (13.9, 12, 10.5, 7.7), (13.2, 11.4, 9.9, 7.2), (11.4, 9.8, 8.5, 6.3)  # radius at each joint
-THUMB_ROOT, THUMB_BONES, THUMB = Vector((22, 25, -8)), (48, 38, 30), (18, 14.6, 12.8, 8.8)
-SPLAY = 19  # rays that make the back of the hand one smooth surface
+def digit(p, joints, radii, light, on=None, nail=0., palm=-9):
+    """A finger: a rounded shape in one tone with one shadow, a small highlight and a short line at each joint. It
+    grows out of the palm at depth `on`; `nail` is the side of the finger where the nail shows (0: none)."""
+    gap, turned, along = p.limb(joints, radii, light)
+    skin = p.part(SKIN, root=palm)
+    p.fill(gap < 0, skin, BASE, on, 0 if on is None else np.clip((along - radii[0] * .9) * .8, 0, 9))
+    p.shade(turned < -.42 - .6 * np.clip(1 - along / radii[0], 0, 1), skin, SHADOW)
+    first = math.dist(joints[0], joints[1])
+    second = first + math.dist(joints[1], joints[2])
+    p.shade((turned > .38) & (turned < .66) & (abs(along - (first + second) / 2) < (second - first) * .24), skin, LIGHT)
+    for (ax, ay), (x, y), (bx, by), r in zip(joints, joints[1:], joints[2:], radii[1:]):
+        way = math.atan2(by - ay, bx - ax)
+        sx, sy = -math.sin(way), math.cos(way)
+        if sx * light[0] + sy * light[1] > 0:
+            sx, sy = -sx, -sy  # the line starts in the shadow
+        p.shade(p.line([(x + sx * r * s + math.cos(way) * 1.6 * (1 - s * s), y + sy * r * s + math.sin(way) * 1.6 * (1 - s * s))
+                        for s in (1.1, .7, .3)], .6), skin, LINE)
+    if nail:
+        (ax, ay), (x, y), r = joints[-2], joints[-1], radii[-1]
+        way = math.atan2(y - ay, x - ax)
+        c, s = math.cos(way), math.sin(way)
+        at = x + c * r * .30 - s * nail * r * .25, y + s * r * .30 + c * nail * r * .25
+        p.shade(p.ellipse(*at, r * .72, r * .56, way), skin, SHADOW)
+        p.shade(p.ellipse(at[0] + c * .9, at[1] + s * .9, r * .66, r * .48, way), skin, LIGHT)
 
 
-def reach(root, target, bones, back, stiff=.62):
-    """The joints of a finger from `root` whose tip is at `target`. It bends in one plane, its joints towards `back`; the
-    last joint bends `stiff` times as much as the one before."""
-    way = target - root
-    far = way.length
+def sleeve(p, cuff, elbow, r0, r1, light, patch, folds):
+    """A sleeve of coarse hemp: a cross-stitched weave, outlined folds, a patch, and a turned-up, frayed cuff."""
+    (cx, cy), (ex, ey) = cuff, elbow
+    long = math.hypot(ex - cx, ey - cy)
+    dx, dy = (ex - cx) / long, (ey - cy) / long
+    nx, ny = -dy, dx
+    if nx * light[0] + ny * light[1] < 0:
+        nx, ny = -nx, -ny  # t > 0 is the lit side
+    s, t = (p.x - cx) * dx + (p.y - cy) * dy, (p.x - cx) * nx + (p.y - cy) * ny
+    r = r0 + (r1 - r0) * np.clip(s / 170, 0, 1) ** .8
+    wave = 2.2 * np.sin(s / 13 + 1) + 1.4 * np.sin(s / 7.3 + np.sign(t))
+    u = t / r
+    bow = -7 * np.sqrt(np.clip(1 - u * u, 0, 1))  # the near side of the opening bulges over the wrist
 
-    def chain(bend):
-        p, a, joints = Vector((0, 0)), 0, [Vector((0, 0))]
-        for length, turn in zip(bones, (0, bend, bend * stiff)):
-            a -= turn
-            p = p + Vector((math.cos(a), math.sin(a))) * length
-            joints.append(p)
-        return joints
-    low, high = 0., 2.6
-    for _ in range(30):
-        bend = (low + high) / 2
-        low, high = (bend, high) if chain(bend)[-1].length > far else (low, bend)
-    joints = chain(low)
-    along = way.normalized()
-    up = (back - along * back.dot(along)).normalized()
-    end = joints[-1].normalized()
-    side = Vector((-end.y, end.x))
-    return [root + along * p.dot(end) + up * p.dot(side) for p in joints]
+    # The weave lies on the pixels' diagonals, which is the way the arm runs. It keeps still within the sheet, or it
+    # would shimmer at every small move of the arm.
+    a = (p.x + p.y).round().astype(int) % 8
+    b = (p.x - p.y).round().astype(int) % 8
+    weave = (a == 0) & (b < 4) | (a == 4) & (b >= 4) | (b == 6) & (a > 4) | (b == 2) & (a < 4) & (a > 0)
 
+    def cloth(mask, part, dark, bright):
+        p.fill(mask, part, BASE)
+        p.shade(bright, part, LIGHT)
+        p.shade(weave, part, SHADOW)
+        p.shade(weave & bright, part, BASE)
+        p.shade(dark, part, SHADOW)
+        p.shade(dark & weave, part, LINE)
+    body = p.part(HEMP)
+    dark = u < -.46 + .09 * np.sin(s / 11)
+    creases = []
+    for at, side, reach in folds:  # a fold is a line from one edge that fades out, with a wedge of shadow behind it
+        v = np.clip((1 - side * u) / reach, 0, 2)  # 0 at the edge, 1 where the fold ends
+        middle = at + 11 * v ** 1.6 + bow * .6
+        dark = dark | (v < 1) & (s > middle) & (s < middle + 9 * (1 - v))
+        creases.append((v < 1) & (abs(s - middle) < .8))
+    cloth((abs(t) < r + wave) & (s > 6), body, dark, u > .60 + .06 * np.sin(s / 9))
+    for crease in creases:
+        p.shade(crease, body, 0)
 
-_u, _v = np.meshgrid(np.arange(16) * math.pi / 8, np.arange(1, 12) * math.pi / 12)
-BALL = np.concatenate([np.stack([np.sin(_v) * np.cos(_u), np.sin(_v) * np.sin(_u), np.cos(_v)], -1).reshape(-1, 3),
-                       [[0, 0, 1], [0, 0, -1]]])
-BALL_FACES = [(i * 16 + j, (i + 1) * 16 + j, (i + 1) * 16 + (j + 1) % 16, i * 16 + (j + 1) % 16) for i in range(10) for j in range(16)] \
-    + [(176, j, (j + 1) % 16) for j in range(16)] + [(177, 160 + (j + 1) % 16, 160 + j) for j in range(16)]
-
-
-def skin(limbs, voxel=1.1):
-    """One smooth surface around round cones (p, q, radius at p, radius at q): its points, faces and normals."""
-    verts, faces = [], []
-    for p, q, rp, rq in limbs:
-        along = (q - p).normalized()
-        a = along.orthogonal().normalized()
-        ball = BALL @ np.array([a, along.cross(a), along])
-        top = (BALL[:, 2] > 1e-6)[:, None]
-        faces += [tuple(i + len(verts) * len(BALL) for i in f) for f in BALL_FACES]
-        verts.append(np.where(top, np.array(q) + ball * rq, np.array(p) + ball * rp))
-    mesh = bpy.data.meshes.new('skin')
-    mesh.from_pydata(np.concatenate(verts).tolist(), [], faces)
-    obj = bpy.data.objects.new('skin', mesh)
-    bpy.context.scene.collection.objects.link(obj)
-    whole = obj.modifiers.new('whole', 'REMESH')
-    whole.mode, whole.voxel_size = 'VOXEL', voxel
-    even = obj.modifiers.new('even', 'SMOOTH')
-    even.factor, even.iterations = .5, 16
-    done = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-    pts, normals = np.empty(len(done.vertices) * 3), np.empty(len(done.vertices) * 3)
-    done.vertices.foreach_get('co', pts)
-    done.vertex_normals.foreach_get('vector', normals)
-    out = pts.reshape(-1, 3), [tuple(f.vertices) for f in done.polygons], normals.reshape(-1, 3)
-    bpy.data.objects.remove(obj)
-    bpy.data.meshes.remove(mesh)
-    return out
+    if patch:
+        q = np.maximum(abs(s - patch[0] + .12 * (t - patch[1])), abs(t - patch[1] - .1 * (s - patch[0])))
+        sewn = p.part(ramp('ink teal1 teal2 teal3 mist'))
+        p.fill(q < 13, sewn, BASE)
+        p.shade((s - patch[0] + t - patch[1]) < -9, sewn, SHADOW)
+        p.shade(weave, sewn, SHADOW)
+        p.shade((q > 9.6) & (q < 11) & ((s + t).round() % 5 < 3), sewn, LIGHT)
+    band = p.part(HEMP)
+    fray = 3 * noise(t / 3.2, t * 0, 4) + 2.5 * (np.round(t) % 7 < 2)  # loose threads
+    for part in range(body):  # the wrist lies in the cuff's shade
+        p.shade(s > bow - 5, part, SHADOW)
+    cuffed = (abs(t) < r0 + 3.5) & (s > bow - fray) & (s < bow + 15)
+    p.fill(cuffed, band, BASE)
+    p.shade(u > .55, band, LIGHT)
+    p.shade((u < -.5) | (s > bow + 12.6), band, SHADOW)
+    p.shade((abs(s - bow - 9) < .8) & (np.round(t) % 6 < 4), band, LINE)  # the hem's stitches
 
 
-def hand(m, place, elbow, tips, thumb_tip, group=1):
-    """Puts a hand into the model. `place` is the frame of the wrist (a 4x4 matrix); the forearm runs to `elbow`;
-    `tips` are the finger tips and `thumb_tip` the thumb's."""
-    turned = place.to_3x3()
-    back = turned @ Z
-    palm = m.part(SKIN, group=group, edge=.26, shine=.06, dither=.12)
-    limbs, digits = [], []
-
-    def at(*p):
-        return place @ Vector(p)
-
-    def limb(p, q, rp, rq, digit):
-        limbs.append((p, q, rp, rq))
-        digits.append(digit)
-    roots = [place @ k for k in KNUCKLES]
-    for i in range(SPLAY):  # from the thumb's side to the little finger's
-        s = 3 * i / (SPLAY - 1)
-        k = min(2, int(s))
-        knuckle = KNUCKLES[k].lerp(KNUCKLES[k + 1], s - k)
-        limb(at(8, 16 - 32 * s / 3, -2), at(knuckle.x - 7, knuckle.y, knuckle.z - 1.6), 17, 14 - .5 * s, 0)
-    limb(at(18, -22, -7), at(68, -31, -7), 16, 14, 0)  # the heel of the hand
-    for y in (12, 0, -12):  # wrist
-        limb(at(-4, y, -1) + (elbow - at(0, 0, -1)).normalized() * 60, at(8, y, -1), 16, 17, 0)
-    chains = []
-    for root, tip, bones in zip(roots, tips, BONES):
-        chains.append(reach(root, tip, bones, back))
-    chains.append(reach(place @ THUMB_ROOT, thumb_tip, THUMB_BONES, turned @ Vector((0, .8, .6)), .8))
-    for digit, (joints, radii) in enumerate(zip(chains, (*FINGER, THUMB)), 1):
-        for i in range(3):  # a little slimmer between the joints
-            half = (joints[i] + joints[i + 1]) / 2
-            slim = (radii[i] + radii[i + 1]) / 2 * .95
-            limb(joints[i], half, radii[i], slim, digit)
-            limb(half, joints[i + 1], slim, radii[i + 1], digit)
-    limb(at(52, 20, -5), chains[4][1], 14, 12, 0)  # the web between thumb and hand
-    pts, faces, normals = skin(limbs)
-
-    # Each face belongs to the nearest limb; a finger starts a little beyond its knuckle.
-    middle = np.array([pts[list(f)].mean(0) for f in faces])
-    best, owner = np.full(len(faces), 1e9), np.zeros(len(faces), int)
-    for (p, q, rp, rq), digit in zip(limbs, digits):
-        p, way = np.array(p), np.array(q - p)
-        t = np.clip((middle - p) @ way / (way @ way), 0, 1)
-        gap = np.linalg.norm(middle - p - t[:, None] * way, axis=1) - (rp + (rq - rp) * t)
-        near = gap < best
-        best[near], owner[near] = gap[near], digit
-    parts = [palm] + [m.part(SKIN, group=group, edge=.24, shine=.06, dither=.12, root=palm) for _ in range(5)]
-    owner_part = np.array(parts)[owner]
-    tones = np.full(len(pts), .045)
-    for digit, (joints, radii) in enumerate(zip(chains, (*FINGER, THUMB)), 1):
-        root, tip = joints[2], joints[3]
-        x = (tip - root).normalized()
-        up = -((joints[1] - joints[2]) + (joints[3] - joints[2]))  # the outside of the bend
-        up = up if up.length > 3 else back
-        up = (up - x * up.dot(x)).normalized()
-        side = x.cross(up)
-        rel = middle - np.array(tip)
-        a, b, c = rel @ np.array(x), rel @ np.array(side), rel @ np.array(up)
-        r = radii[3]
-        long, wide = r * .95, r * .78
-        nail = m.part(NAIL, group=group, edge=.20, shine=.0, dither=.05, root=-9)
-        on = (owner == digit) & (((a + r * .15) / long) ** 4 + (b / wide) ** 4 < 1) & (c > 0)
-        owner_part[on] = nail
-        for joint, r in ((joints[1], radii[1]), (joints[2], radii[2])):  # folds of the skin over the joints
-            rel = pts - np.array(joint)
-            on_back = (normals @ np.array(up)) > .45
-            fold = np.abs(rel @ np.array(x)) < 1.3
-            tones -= .07 * (on_back & fold & (np.linalg.norm(rel, axis=1) < r * 1.7))
-    m.mesh(pts.tolist(), faces, normals.tolist(), owner_part.tolist(), tones.tolist())
-    return chains
+def shadow(p, dx, dy):
+    """What is drawn so far throws a see-through shadow on the desk, one flat tone."""
+    solid = p.solid()
+    shade = p.part([C['ink']], outline=False, alpha=(110,))
+    p.data = np.where((moved(solid, dx, dy) & ~solid)[..., None], [shade, .5, 1e4, 1], p.data)
 
 
-def sleeve(m, cuff, elbow, r0, r1, up, group=5, seed=3):
-    """A wide sleeve of coarse, undyed hemp from `cuff` to `elbow`: visible threads, slubs, a frayed edge, a patch."""
-    rnd = random.Random(seed)
-    along = (elbow - cuff).normalized()
-    long = (elbow - cuff).length
-    side = along.cross(up).normalized()
-    top = side.cross(along)
-    cloth = m.part(HEMP, group=group, edge=.3, shine=.1, dither=.25)
-    inside = m.part(ramp('black ink hemp1 hemp2'), group=group, edge=.3, shine=0, dither=.2)
-    ring, rows = 180, round(long / 1.5)
-    warp = [rnd.gauss(0, 1) for _ in range(ring)]
-    weft = [rnd.gauss(0, 1) for _ in range(rows + 1)]
-    ragged = [2.2 * fbm(i / 5, 0, seed) + 1.6 * rnd.random() for i in range(ring)]
-
-    def point(i, t):
-        a = 2 * math.pi * i / ring
-        s = t * long
-        r = r0 + (r1 - r0) * t ** .8 + 1.2 * math.sin(a * 3 + s / 21) + 1.4 * math.exp(-(s / 7) ** 2)
-        # Folds run around the arm, deeper on its underside.
-        fold = 2.6 * fbm(s / 17 + math.cos(a) * .7, math.sin(a) * .9, seed + 1) + 1.8 * math.sin(s / 8.5 + 1.6 * math.sin(a + 1) + 2 * fbm(s / 40, a, 9))
-        r += fold * smooth(0, 25, s)
-        return cuff + along * (s - (ragged[i % ring] if t == 0 else 0)) + (side * math.cos(a) + top * math.sin(a) * .86) * r
-    grid = [[point(i, j / rows) for i in range(ring)] for j in range(rows + 1)]
-    pts = [p for row in grid for p in row]
-    normals, tones = [], []
-    for j in range(rows + 1):
-        for i in range(ring):
-            n = (grid[j][(i + 2) % ring] - grid[j][i - 2]).cross(grid[min(j + 2, rows)][i] - grid[max(j - 2, 0)][i]).normalized()
-            out = grid[j][i] - (cuff + along * (j / rows * long))
-            normals.append(n if n.dot(out) > 0 else -n)
-            over = (i // 3 + j // 2) % 2  # the weave: warp over weft, then weft over warp
-            thick = .035 * (warp[i // 3 * 3] if over else weft[j // 2 * 2])
-            tones.append((.055 if over else -.055) + thick + .06 * fbm(i / 14, j / 9, seed + 5)
-                         - (.16 if j in (9, 10) and i % 6 < 4 else 0))  # the hem's stitches
-    faces = [(j * ring + i, j * ring + (i + 1) % ring, (j + 1) * ring + (i + 1) % ring, (j + 1) * ring + i)
-             for j in range(rows) for i in range(ring)]
-    m.mesh(pts, faces, normals, [cloth] * len(faces), tones)
-    # The dark opening, a little inside the cuff.
-    hole = [cuff + along * 5 + (p - cuff - along * (p - cuff).dot(along)) * .97 for p in grid[2]]
-    m.face(hole, inside, tone=.1, lit=.2, grain=0, normals=[-along] * len(hole), away_from=elbow)
-    # Threads that have come loose from the cuff.
-    for _ in range(26):
-        i = rnd.randrange(ring)
-        p = grid[0][i]
-        out = (p - cuff).normalized()
-        q = p - along * rnd.uniform(3, 9) + out * rnd.uniform(-1.5, 2.5) + side * rnd.uniform(-2, 2)
-        m.beam(p + along * 2, q, 1.1, 1.1, cloth, tone=.12, grain=0)
-
-
-def frame(origin, along, up):
-    """The matrix whose x axis is `along` and whose z axis is as near `up` as can be."""
-    x = along.normalized()
-    y = up.cross(x).normalized()
-    out = Matrix((x, y, x.cross(y))).transposed().to_4x4()
-    out.translation = origin
-    return out
-
-
-def shadow(m, x0, x1, y0, y1):
-    """The hand's shadow lies on an unseen desk: lit desk is clear, shaded desk a see-through dark."""
-    shade = m.part([C['ink']], group=9, edge=0, shine=0, dither=0, outline=False, alpha=(120, 0, 0, 0))
-    m.face([on_desk(x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], shade, tone=.12, grain=0)
-
-
-def quill(m, tip, way, length=182):
-    """A goose feather with a cut nib, from `tip` along `way`."""
-    look = TURN.transposed() @ Vector((0, math.cos(TILT), -math.sin(TILT)))
-    side = way.cross(look).normalized()
-    shaft = m.part(ramp('hemp1 hemp3 paper1 paper3 cream'), group=3, edge=.2, dither=.1)
-    nib = m.part(ramp('black ink umber hemp3'), group=3, edge=.2, dither=.1)
-    vanes = [m.part(ramp('hemp2 hemp4 hemp5 paper3 cream white'), group=3, edge=.22, shine=.05, dither=.2) for _ in (0, 1)]
-
-    def at(s, off=0.):
-        bend = 16 * (s / length) ** 2.4  # the feather curves
-        return tip + way * s + side * (bend + off)
-    marks = [0, 5, 14, 30, 50, 70, 88, 104, 120, 136, 152, 168]
-    thick = [.5, 1.3, 2.3, 2.6, 2.6, 2.4, 2.2, 2, 1.7, 1.4, 1.1, .8]
-    for a, b, ra, rb in zip(marks, marks[1:], thick, thick[1:]):
-        x = (at(b) - at(a)).normalized()
-        place = x.to_track_quat('Z', 'Y').to_matrix().to_4x4()
-        place.translation = (at(a) + at(b)) / 2
-        m.cylinder(place, ra, (b - a) + .8, nib if b <= 14 else shaft, 8, top=rb, tone=.18, grain=0)
-    rnd = random.Random(5)
-    start, steps = 72, 76
-    for k, sign in enumerate((-1, 1)):
-        wide = 19 if sign > 0 else 11
-        notch = [rnd.random() < .07 for _ in range(steps + 1)]
-
-        def width(i):
-            t = i / steps
-            return wide * min(1, (t * 5) ** .7) * (1 - t ** 3.2) ** .7 * (.62 if notch[i] else 1)
-        for i in range(steps):
-            a, b = (start + (length - start) * j / steps for j in (i, i + 1))
-            lean = 13  # barbs point to the feather's end
-            m.face([at(a, sign * .8), at(b, sign * .8), at(min(b + lean, length + 4), sign * width(i + 1)), at(min(a + lean, length + 4), sign * width(i))],
-                   vanes[k], tone=[.60 - .1 * k + .07 * (i % 4 == 0) - .10 * (i % 7 == 3)] * 2 + [.50 - .1 * k - .10 * (i % 7 == 3)] * 2, lit=.25, grain=0)
+def quill(p, tip, way, since=0, length=184):
+    """A white goose feather with an inked nib, from `tip` in the direction `way`; only what lies beyond `since`."""
+    s = (p.x - tip[0]) * way[0] + (p.y - tip[1]) * way[1]
+    bend = 15 * np.clip(s / length, 0, 1.1) ** 2.4
+    off = (p.x - tip[0]) * way[1] - (p.y - tip[1]) * way[0] - bend  # > 0 is the lower, wider vane
+    start = 86
+    vanes = len(p.parts)
+    for sign, wide in ((1, 25), (-1, 17)):
+        v = off * sign
+        barb = s - v * .95  # barbs point to the feather's end
+        t = np.clip((barb - start) / (length - start), 0, 1)
+        edge = wide * np.minimum(1, (t * 4.5)) ** .6 * (1 - t ** 3) ** .7
+        cut = (barb / 8.5) % 1
+        edge = edge * (1 - .20 * cut - .22 * ((np.floor(barb / 8.5) % 4 == 1) & (cut > .55)))
+        vane = p.part(FEATHER, group=vanes)
+        p.fill((v > 0) & (v < edge) & (barb > start) & (s > since), vane, 4 if sign < 0 else 3)
+        p.shade((cut < .16) & (v > edge * .30), vane, 2)
+        p.shade((v > edge * .72) & (sign > 0), vane, 2)
+    shaft = p.part(ramp('ink bronze gold cream'), group=vanes)
+    p.fill((abs(off) < 2.4 - 1.5 * np.clip(s / length, 0, 1)) & (s > max(9, since)) & (s < length - 8), shaft, 3)
+    p.shade((off > .4) | (s > 70), shaft, 2)
+    if since:
+        return
+    nib = p.part(ramp('ink night plum mist'))
+    p.fill((abs(off) < np.clip(s * .30, .8, 2.6)) & (s > 0) & (s < 15), nib, 2)
+    p.shade(off < -.6, nib, 3)
 
 
 def hand_quill(k):
     """Picture `k` of 64: the fingers draw the stroke that the ink shows at that moment, the wrist gives a little."""
     f = WRITING[0] + (k + .5) * WRITING[1] / 64
-    x, y = pen(f)
-    dx, dy = (x - writing_x(f)) / 2, (SIGNATURE[1] / 2 - y) / 2  # art pixels in the picture, y up
-    lift = 13 * (1 - ease(f, 63, 16)) + 13 * ease(f, 171, 10)
-    m, feather = Model('hand_quill'), Model('quill')
-    base = on_desk(-192, 10)
-    move = Vector((dx, dy / math.sin(DOWN), 0))
-    tip = base + move + Z * lift
-    # The quill leans over the hand; its far end stays behind a little when the tip moves.
-    far = base + move * .55 + Z * lift * .8 + Vector((.66, .26, .70)).normalized() * 150
-    way = (far - tip).normalized()
-    quill(feather, tip, way)
-    feather.turn(TURN)
 
-    # The hand lies on its outer edge, half turned to the writer, its knuckles behind the quill.
-    place = frame(Vector(), Vector((-.42, .90, .12)), Vector((.51, .24, .82)))
-    rest = base + Vector((82, 54, 52)) - place @ KNUCKLES[0]
-    place.translation = rest + move * .35 + Z * lift * .5
-    grip = tip + way * 40
-    e1 = (Vector((-.55, -.80, .15)) - way * way.dot(Vector((-.55, -.80, .15)))).normalized()  # to the thumb
-    e2 = way.cross(e1)
-    if e2.y < 0:
-        e2 = -e2
-    thumb = grip + way * 8 + e1 * 12
-    index = grip + way * 2 - e1 * 2 + e2 * 11
-    middle = grip - way * 5 - e1 * 11
-    ring = middle + place.to_3x3() @ Vector((-14, -19, -4))
-    little = ring + place.to_3x3() @ Vector((-14, -18, -2))
-    for p in (ring, little):
-        p.z = max(p.z, 9 + lift * .6)
-    cuff = rest + Vector((.50, -.86, 0)) * 30
-    elbow = cuff + Vector((.55, -.83, .05)).normalized() * 460
-    hand(m, place, cuff + (elbow - cuff) * .12, (index, middle, ring, little), thumb)
-    sleeve(m, cuff, elbow, 33, 58, Vector((0, 0, 1)))
-    shadow(m, -221, 221, -172, 172)
-    m.turn(TURN)
-    return m, feather
+    def drawn(f):
+        """The pen's way from the middle of its stroke, y up."""
+        x, y = pen(f)
+        return (x - writing_x(f)) / 2, (SIGNATURE[1] / 2 - y) / 2
+    dx, dy = drawn(f)
+    late = drawn(f - 3)  # the feather's end comes after the nib
+    up = 9 * (1 - ease(f, 63, 16)) + 9 * ease(f, 171, 10)  # how high the pen is lifted
+    p, light = Flat(900, 700), (-.80, .60)
+
+    def at(px, py, share):
+        """A joint that follows the pen by `share`."""
+        return px + dx * share, py + dy * share + up * (.4 + .6 * share)
+    tip = at(-192, 10, 1)
+    far = -84 + late[0] * .45, 110 + late[1] * .45 + up * .75
+    long = math.dist(tip, far)
+    way = (far[0] - tip[0]) / long, (far[1] - tip[1]) / long
+
+    for joints, radii in ((((-74, 44, .3), (-92, 28, .4), (-112, 20, .5)), (14, 12.5, 10.5)),  # little and ring finger, curled under
+                          (((-88, 56, .3), (-112, 36, .5), (-138, 23, .7)), (14, 13, 11))):
+        gap, turned, _ = p.limb([at(*j) for j in joints], radii, light)
+        curled = p.part(SKIN)
+        p.fill(gap < 0, curled, SHADOW)
+        p.shade((turned > .1) & (p.x < at(*joints[2])[0] + 6), curled, BASE)
+    palm = p.part(SKIN)
+    back = p.blob([at(*q, .3) for q in ((-120, 56), (-126, 80), (-117, 97), (-98, 103), (-78, 97), (-58, 80), (-42, 52), (-26, 22),
+                                        (-8, 0), (-38, -36), (-62, -14), (-88, 2), (-106, 18), (-114, 38))])
+    level = p.fill(back, palm, BASE)
+    p.shade(crescent(back, 11, -3), palm, SHADOW)
+    digit(p, [at(-108, 66, .3), at(-134, 60, .55), at(-157, 41, .8), at(-168, 26, .95)], (12, 12, 10.5, 9), light, level, 0, palm)  # middle finger
+    quill(p, tip, way)
+    digit(p, [at(-78, 16, .3), at(-110, 35, .4), at(-146, 38, .75), at(-164, 32, .9)], (17, 14.5, 12.5, 10.5), light, level, -.6, palm)
+    digit(p, [at(-107, 81, .3), at(-140, 78, .5), at(-165, 57, .8), at(-173, 40, .95)], (14, 13.5, 11.5, 9.5), light, level, .8, palm)
+    quill(p, tip, way, 72)  # it passes under the fingertip and over the first knuckle
+    cuff = at(-27, -13, .3)
+    sleeve(p, cuff, (cuff[0] + 250, cuff[1] - 250), 32, 55, light, (88, 6), ((34, -1, 1.1), (62, 1, .9), (120, -1, 1.2), (165, 1, 1.0)))
+    shadow(p, 7 + up * .5, -6 - up * .4)
+    return p
 
 
 def hand_push(k):
     """Picture `k` of 36: the open hand comes down flat behind the coins, pushes them and lifts a little at the end."""
-    m = Model('hand_push')
-    down = smooth(0, 11, k)
+    p, light = Flat(900, 700), (-.88, .47)
+    down, rise = smooth(0, 11, k), smooth(26, 35, k)
     press = smooth(9, 20, k) * (1 - smooth(24, 34, k))
-    rise = smooth(26, 35, k)
-    heading = Vector((-.40, -.915, 0)).normalized()
-    place = frame(Vector(), heading + Z * (-.02 - .10 * (1 - down) - .03 * rise), Z + Vector((.03, 0, 0)))
-    ahead = place.to_3x3()
-    first = on_desk(-115, -155)  # where the middle finger's tip lies
-    wrist = first - ahead @ Vector((214, 11, 0))
-    wrist.z = 21 + 26 * (1 - down) + 5 * rise - 1.5 * press
-    place.translation = wrist
-    tips = []
-    for n, (knuckle, bones, fan) in enumerate(zip(KNUCKLES, BONES, (3.5, .5, -3, -7))):
-        # Relaxed, not stiff: each finger is a little shorter than its bones, the outer ones more bent.
-        long = sum(bones) * ((.965, .972, .955, .935)[n] - .035 * (1 - down) - .012 * rise + .010 * press)
-        a = math.radians(fan * (1 - .25 * (1 - down)))
-        tip = place @ (knuckle + Vector((math.cos(a), math.sin(a), 0)) * long)
-        late = smooth(n * .8, 9 + n * .8, k)  # the fingers land one after the other
-        tip.z = FINGER[n][3] + 1 + (13 + 2 * n) * (1 - late) + (3 + n) * rise
-        tips.append(tip)
-    thumb = place @ Vector((113, 90 - 5 * press, 0))
-    thumb.z = 11 + 12 * (1 - down) + 3 * rise
-    cuff = wrist - heading * 22 + Z * 4
-    elbow = cuff + Vector((.62, .78, .10)).normalized() * 330
-    hand(m, place, cuff + (elbow - cuff) * .18, tips, thumb)
-    sleeve(m, cuff, elbow, 36, 58, Vector((0, 0, 1)), seed=4)
-    shadow(m, -221, 221, -174, 174)
-    m.turn(TURN)
-    return m
+    gather = smooth(5, 9, k) * (1 - smooth(10, 16, k))  # the fingers draw in a little before they push
+    up = 18 * (1 - down) + 4 * rise - press
 
-
-HAND_LIGHT = [Light(tuple(TURN @ v), direct, .32, .8) for v, direct in zip(CANDLE, (.56, .50))]
-
-
-def picture(models, w, h, light=Light()):
-    """Draws one model, or several of which only the first casts a shadow."""
-    objects = [m.build() for m in (models if isinstance(models, tuple) else (models,))]
-    for o in objects[1:]:
-        o.visible_shadow = False
-    out = draw(objects, w, h, PALETTE, light)
-    for o in objects:
-        bpy.data.meshes.remove(o.data)  # the object goes with it
-    return out
+    def at(x, y, more=0.):
+        return x, y + up + more
+    palm = p.part(SKIN)
+    back = p.blob([at(*q) for q in ((-6, 16), (-12, -16), (-22, -48), (-34, -74), (-48, -88), (-70, -84), (-92, -75), (-112, -64),
+                                    (-121, -48), (-108, -28), (-84, -6), (-62, 18), (-34, 50))])
+    level = p.fill(back, palm, BASE)
+    p.shade(crescent(back, 9, -4), palm, SHADOW)
+    thumb = [at(-26, -24), at(-3, -48), at(2 - press, -78, 4 * (1 - down)), at(-5 - 2 * press, -103, 7 * (1 - down) + 2 * rise)]
+    digit(p, thumb, (16, 14.5, 13, 10.5), light, level, .5, palm)
+    for n, (joints, radii) in enumerate((  # from the little finger to the first
+            (((-104, -50), (-124, -68), (-137, -87), (-146, -106)), (13, 11.5, 10.5, 9)),
+            (((-90, -59), (-111, -87), (-126, -113), (-137, -135)), (13.5, 12.5, 11.5, 9.8)),
+            (((-71, -67), (-92, -102), (-105, -130), (-114, -152)), (13.5, 12.5, 11.5, 10)),
+            (((-49, -73), (-66, -103), (-77, -129), (-84, -150)), (13.5, 12.5, 11.5, 10)))):
+        late = 1 - smooth((3 - n) * .8, 9 + (3 - n) * .8, k)  # the fingers land one after the other
+        rx, ry = joints[0]
+        reach = 1 - .05 * (1 - down) - .03 * gather + .012 * press - .015 * rise  # relaxed fingers are a little shorter
+        digit(p, [at(rx + (x - rx) * reach, ry + (y - ry) * reach, h * (11 * late + 3 * rise))
+                  for (x, y), h in zip(joints, (0, .15, .55, 1))], radii, light, level, .01, palm)
+    cuff = at(-27, 17)
+    sleeve(p, cuff, (cuff[0] + 250, cuff[1] + 250), 34, 56, light, None, ((32, -1, 1.1), (66, 1, .9), (112, -1, 1.2), (160, 1, 1.0)))
+    shadow(p, 8 + up * .5, -5 - up * .5)
+    return p
 
 
 # ---------------------------------------------------------------- desk
 
-FLAME = -290, 120  # the flame's foot in the frame, art pixels from its middle, y up
+FLAME = -290, 120  # the flame's foot in the frame
 
 
 def desk(_):
-    """The table top with the contract, already in the candle's light: bright near it, black far away."""
-    m = Model('desk')
-    foot = on_desk(FLAME[0], FLAME[1] - 78)
+    """The table top with the contract, already in the candle's light: honey near it, deep warm brown far away."""
+    p = Flat(1600, 900)
+    x, y = p.x, p.y
+    lit = np.exp(-((np.hypot(x - FLAME[0], (y - FLAME[1] + 60) * 1.25)) / 430) ** 1.7)
 
-    def light(p):
-        d = (Vector(p) - foot).length
-        return 1.08 * math.exp(-(d / 540) ** 2) - .06
+    def cast(mask, dx, dy, steps):
+        """A flat shadow on what is already painted there."""
+        size = np.array([len(q.ramp) for q in p.parts])[p.data[..., 0].astype(int)]
+        p.data[..., 1] = np.where(moved(mask, dx, dy) & ~mask, np.maximum(p.data[..., 1] - steps / size, 1.5 / size), p.data[..., 1])
 
-    def flat(ring, part, tone, z, step=9, grain=.0, stretch=(1, 1)):
-        """A four-cornered sheet on the desk, cut small so that the light can vary over it."""
-        a, b, c, d = (Vector(p) for p in ring)
-        nx, ny = max(1, round((b - a).length / step)), max(1, round((d - a).length / step))
+    nail = p.part(ramp('ink plum mauve gold'))
+    low, k = -232., 0
+    while low < 225:
+        deep = random.uniform(44, 58)
+        joints = [-400, *sorted(random.sample(range(-330, 340, 60), 2)), 400]
+        for a, b in zip(joints, joints[1:]):
+            own = random.uniform(-.25, .25)
+            board = p.part(WOOD)
+            level = bands(1.95 + 3.7 * lit + own)
+            streak = noise(x / 42, y / 1.7, k) * .7 + noise(x / 15, y / 1.1, k + 50) * .3
+            level = level - (streak > .66) + (streak < .27)
+            for _ in range(random.choice((0, 0, 1)) if b - a > 80 else 0):  # knots: the grain runs around them
+                kx, ky = random.uniform(a + 25, b - 25), low + random.uniform(14, deep - 14)
+                d = np.hypot((x - kx) / 2.1, y - ky)
+                level = np.where((d < 7) & (d.astype(int) % 2 == 0), level - 1, level)
+                level = np.where(d < 1.6, level - 2, level)
+            level = np.where(y > low + deep - 2.5, level + 1, level)  # the upper edge catches the light
+            level = np.where(y < low + 1.5, level - 1, level)
+            p.fill((y >= low) & (y < low + deep) & (x >= a) & (x < b), board, np.clip(level, 1, 7))
+            for px in (a + 6, b - 7):
+                for py in (low + 9, low + deep - 9):
+                    p.fill(p.ellipse(px, py, 2.4, 2.4), nail, 1)
+                    p.shade(p.ellipse(px - .5, py + .5, 1, 1), nail, 3)
+            k += 1
+        low += deep
 
-        def at(i, j):
-            u, v = i / nx, j / ny
-            p = (a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + c * u) * v
-            return p + Z * (z(u, v) if callable(z) else z)
-        for i in range(nx):
-            for j in range(ny):
-                q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
-                m.face(q, part, tone=[light(p) * tone(p) for p in q], lit=0, grain=grain,
-                       tex=[Vector((p.x * stretch[0], p.y * stretch[1], a.y)) for p in q])
-    planks = [m.part(WOOD, edge=.12, shine=.05, dither=.55, outline=False) for _ in range(3)]
-    y, k = -330., 0
-    while y < 330:  # planks run from side to side
-        deep = random.uniform(62, 84)
-        own, seed = random.uniform(.50, .60), random.random() * 99
-        flat([(-410, y, 0), (410, y, 0), (410, y + deep - 1.6, 0), (-410, y + deep - 1.6, 0)], planks[k % 3],
-             lambda p: own + .13 * fbm(p.x / 60, p.y / 3.2, seed) + .10 * math.sin(p.y / 2.6 + 3 * fbm(p.x / 90, p.y / 30, seed + 5)), 0,
-             step=5, grain=.05, stretch=(.1, 1.2))
-        gap = m.part(ramp('black ink'), outline=False)
-        flat([(-410, y + deep - 1.6, 0), (410, y + deep - 1.6, 0), (410, y + deep, 0), (-410, y + deep, 0)], gap, lambda p: .5, 0, step=40)
-        for _ in range(3):  # pegs and knots
-            p = Vector((random.uniform(-400, 400), y + random.uniform(12, deep - 12), .4))
-            ring = [p + Vector((3.4 * math.cos(t), 2.8 * math.sin(t), 0)) for t in (i * math.pi / 5 for i in range(10))]
-            m.face(ring, planks[(k + 1) % 3], tone=light(p) * .22, lit=0, grain=0)
-        y, k = y + deep, k + 1
+    # The contract, a little crooked, with an uneven edge and one turned corner.
+    c, s = math.cos(math.radians(2.5)), math.sin(math.radians(2.5))
 
-    # The contract, a little crooked, with curling corners.
-    turn = Matrix.Rotation(math.radians(2.5), 3, 'Z')
-    middle = on_desk(-68, -18)
-
-    def spot(x, y, z=0.):
-        return middle + turn @ Vector((x, y, z))
+    def spot(u, v):
+        return -68 + u * c - v * s, -18 + (u * s + v * c) * .707
     w, h = 172, 232  # half its size
 
-    def curl(u, v):
-        return 1.6 + 17 * max(0, u + v - 1.72) ** 1.5 * 4 + 13 * max(0, 1 - u + v - 1.76) ** 1.5 * 4 + 1.2 * math.sin(u * 5) * v
-    dark = m.part([C['ink']], group=4, dither=0, outline=False)
-    m.face([spot(x, y, .6) for x, y in ((-w + 3, -h - 5), (w + 7, -h - 5), (w + 7, h - 5), (-w + 3, h - 5))], dark, lit=0, grain=0)
-    paper = m.part(PAPER, group=5, edge=.2, shine=.06, dither=.5)
-
-    def parchment(p):
-        q = turn.transposed() @ (p - middle)
-        border = smooth(26, 0, min(w - abs(q.x), h - abs(q.y)))
-        return .93 + .09 * fbm(q.x / 50, q.y / 50, 3) - .16 * border - .05 * max(0, math.sin(q.y / 11)) * (abs(q.y % 116 - 3) < 3)
-    flat([spot(-w, -h), spot(w, -h), spot(w, h), spot(-w, h)], paper, parchment, curl, step=5, grain=.05)
+    def torn(v, depth):
+        return v - math.copysign(random.choice((0, 0, .3, .6, 1)) * depth, v)
+    edge = [(-w + 2 * w * i / 24, torn(h, 4.5)) for i in range(24)] + [(torn(w, 3.4), h - 2 * h * i / 28) for i in range(28)] \
+        + [(w - 2 * w * i / 24, torn(-h, 4.5)) for i in range(24)] + [(torn(-w, 3.4), -h + 2 * h * i / 28) for i in range(28)]
+    sheet = p.polygon([spot(u, v) for u, v in edge if not (u > w - 26 and v < -h + 40)])
+    cast(sheet, 5, -5, 2)
+    paper = p.part(PAPER)
+    glow = np.exp(-(np.hypot(x + 250, y - 70) / 330) ** 2)
+    stains = noise(x / 26, y / 20, 7) * .6 + noise(x / 9, y / 8, 9) * .4
+    p.fill(sheet, paper, bands(3.35 + 1.5 * glow - .9 * (stains > .74), .45))
+    inner = np.minimum(np.minimum(x - spot(-w, 0)[0] + y * .06, spot(w, 0)[0] - x - y * .06),
+                       np.minimum(y - spot(0, -h)[1], spot(0, h)[1] - y))
+    p.shade(inner < 5 + 3 * noise(x / 13, y / 13, 3), paper, 3)
+    p.shade(crescent(sheet, 2, -2), paper, 2)
+    fold = p.part(PAPER)
+    corner = p.polygon([spot(w - 27, -h + 1), spot(w - 1, -h + 41), spot(w - 29, -h + 35)])
+    p.fill(corner, fold, 3)
+    p.shade(crescent(corner, 3, 0), fold, 2)
 
     # Writing in no language: strokes that rise, fall and lean, with gaps between them.
-    ink = m.part(ramp('ink soot umber'), group=5, edge=0, shine=0, dither=.3, outline=False)
+    ink, rule = p.part(ramp('brown'), outline=False), p.part(ramp('ink wood3'), outline=False)
 
-    def stroke(points, wide):
-        for a, b in zip(points, points[1:]):
-            a, b = Vector((*a, 3.2)), Vector((*b, 3.2))
-            side = Vector((wide * .5, wide * .35, 0))
-            m.face([spot(*(a - side)), spot(*(b - side)), spot(*(b + side)), spot(*(a + side))], ink, tone=.35, lit=0, grain=0)
-
-    def line(x0, x1, y, tall, wide):
-        x = x0
-        while x < x1 - 8:
-            end = min(x + random.uniform(14, 40), x1)
-            pts, up = [(x, y)], 1
-            while x < end:
-                x += random.uniform(1.8, 4.2)
-                reach = tall * random.choice((.45, .5, .55, 1, 1.15))
-                pts.append((x, y + (reach if up > 0 else random.choice((0, 0, 0, -.5 * tall)))))
+    def line(x0, x1, base, tall, thick):
+        at = x0
+        while at < x1 - 8:
+            end = min(at + random.uniform(14, 40), x1)
+            pts, up = [(at, base)], 1
+            while at < end:
+                at += random.uniform(2.2, 4.4)
+                high = tall * random.choice((.45, .5, .55, 1, 1.15))
+                pts.append((at, base + (high if up > 0 else random.choice((0, 0, 0, -.5 * tall)))))
                 up = -up
-            stroke(pts, wide)
-            x += random.uniform(5, 9)
-    line(-104, 100, 186, 17, 2.8)  # the heading
-    stroke([(-120 + i * 6, 170 + 2.4 * math.sin(i * 1.1)) for i in range(41)], 1.6)
+            p.fill(p.line([spot(*q) for q in pts], thick), ink, 0)
+            at += random.uniform(6, 10)
+    line(-104, 100, 186, 17, 1.2)  # the heading
+    p.fill(p.line([spot(-120 + i * 6, 172 + 2.4 * math.sin(i * 1.1)) for i in range(41)], .8), rule, 1)
     for row in range(7):
-        line(-140, 140 - (60 if row in (3, 6) else random.uniform(0, 14)), 144 - row * 25.5, 8.5, 1.5)
-    stroke([(-40, -132), (156, -132)], 2.2)  # the line to sign on
+        line(-140, 140 - (60 if row in (3, 6) else random.uniform(0, 14)), 144 - row * 25.5, 8.5, .62)
+    p.fill(p.line([spot(-40, -132), spot(156, -132)], .8), rule, 1)  # the line to sign on
 
     # A seal of red wax with two ribbons.
-    ribbon = m.part(ramp('ink skin1 ember'), group=6, edge=.3, dither=.2)
-    for dx in (-9, 8):
-        m.face([spot(-118 + dx * .3 - 6, -150, 3.5), spot(-118 + dx * .3 + 6, -150, 3.5), spot(-118 + dx * 1.7 + 6, -204, 3.5),
-                spot(-118 + dx * 1.7, -197, 3.5), spot(-118 + dx * 1.7 - 6, -204, 3.5)], ribbon, tone=.62 + dx / 60, lit=0, grain=0)
-    seal = m.part(ramp('ink skin1 ember ember flame'), group=7, edge=.3, shine=.2, dither=.2)
-    m.ball(spot(-118, -150, 4), (20, 19, 6), seal, 18, 8, tone=.18, grain=.1)
-    for t in range(9):
-        a = t * 2 * math.pi / 9
-        m.ball(spot(-118 + 18 * math.cos(a), -150 + 17 * math.sin(a), 4), (5, 5, 4), seal, 8, 6, tone=.18, grain=.1)
-    m.cylinder(Matrix.Translation(spot(-118, -150, 9)), 11, 3, seal, 18, tone=.02, grain=0)
+    sx, sy = spot(-118, -150)
+    for side in (-1, 1):
+        ribbon = p.part(ramp('ink brown wood2 wood3'))
+        tail = p.polygon([(sx + side * a, sy - b) for a, b in ((-3, 0), (9, 0), (17, 38), (11, 32), (5, 38))])
+        p.fill(tail, ribbon, 2)
+        p.shade(crescent(tail, -2, 0), ribbon, 3)
+    wax = p.part(ramp('ink brown seal wood4'))
+    round_ = p.ellipse(sx, sy, 17, 15)
+    for q in range(9):
+        a = q * 2 * math.pi / 9
+        round_ |= p.ellipse(sx + 16 * math.cos(a), sy + 14 * math.sin(a), 5.6, 5.2)
+    p.fill(round_, wax, 2)
+    p.shade(crescent(round_, 3, -3), wax, 1)
+    p.shade(p.ellipse(sx, sy, 13, 11.4) & ~p.ellipse(sx, sy, 11.6, 10), wax, 1)
+    for a in (0, math.pi / 2):  # its emblem, a four-pointed star
+        p.shade(p.ellipse(sx, sy, 7.5, 2.4, a), wax, 3)
+    p.shade(p.ellipse(sx - 12, sy + 9, 3.2, 1.6, .7), wax, 3)
 
-    # The inkwell between the candle and the contract.
-    pot = m.part(ramp('black ink blue blue hemp5'), group=8, edge=.3, shine=.2, dither=.3)
-    at = on_desk(-288, -92)
-    for r, top, z, h2 in ((20, 24, 8, 16), (24, 13, 20, 8), (11, 11, 28, 8), (14, 14, 33, 3)):
-        m.cylinder(Matrix.Translation(at + Z * z), r, h2, pot, 22, top=top, tone=.12, grain=0)
-    well = m.part([C['black']], group=8, outline=False)
-    m.face([at + Vector((9 * math.cos(t), 9 * math.sin(t), 34.8)) for t in (i * math.pi / 9 for i in range(18))], well, lit=0, grain=0)
-    # What stands in the way of the light throws a shadow away from the flame.
-    for p, r, long in ((at, 22, 62),):
-        away = (p - foot).normalized()
-        across = away.cross(Z)
-        m.face([p - across * r + Z * .5, p + across * r + Z * .5, p + across * r * 1.2 + away * long + Z * .5, p - across * r * 1.2 + away * long + Z * .5],
-               dark, lit=0, grain=0)
-    m.turn(TURN)
-    return m
+    # The inkwell between the candle and the contract: glass in a golden frame.
+    ix, iy = -288, -74
+    glass, trim, neck, collar = p.part(ramp('ink night teal1 teal2 mist')), p.part(GOLD), p.part(ramp('ink night teal1 teal2 mist')), p.part(GOLD)
+    block = p.polygon([(ix + a, iy + b) for a, b in ((-25, -14), (-22, 6), (-12, 15), (12, 15), (22, 6), (25, -14))])
+    foot = (abs(x - ix) < 28) & (abs(y - iy + 16) < 3)
+    cast(block | foot, 10, -9, 1)
+    p.fill(block, glass, 2)
+    p.shade(y > iy + 5, glass, 3)
+    p.shade(p.polygon([(ix - 20, iy - 10), (ix - 18, iy + 2), (ix - 13, iy + 2), (ix - 13, iy - 10)]), glass, 4)
+    p.shade(x > ix + 13, glass, 1)
+    p.shade((abs(y - iy - 5) < .6) | (abs(abs(x - ix) - 10) < .6) & (y < iy + 5), glass, 0)
+    p.fill(foot, trim, 2)
+    p.shade(y > iy - 15, trim, 3)
+    p.shade((np.round(x) % 6 < 2) & (y < iy - 15), trim, 1)
+    p.fill((abs(x - ix) < 9) & (y > iy + 13) & (y < iy + 21), neck, 2)
+    p.shade(x < ix - 5, neck, 4)
+    mouth = p.ellipse(ix, iy + 23, 13, 6)
+    p.fill(mouth, collar, 2)
+    p.shade(crescent(mouth, -2, 1), collar, 4)
+    p.fill(p.ellipse(ix, iy + 24, 9.5, 3.8), p.part(ramp('ink ink night')), 1)
+
+    # The lender's bound book, half out of the picture.
+    book = p.polygon([(262, 240), (292, 128), (420, 148), (420, 240)])
+    cast(book, 6, -6, 1)
+    cover, pages, metal = p.part(ramp('ink brown plum mauve')), p.part(PAPER), p.part(GOLD)
+    p.fill(book, cover, 2)
+    p.shade(crescent(book, -4, 0), cover, 3)
+    p.fill(p.polygon([(292, 128), (420, 148), (420, 141), (293, 121)]), pages, 3)
+    p.shade(np.round(y - x * .156) % 3 == 0, pages, 2)
+    tip = p.polygon([(292, 128), (287, 148), (313, 131.5)])
+    p.fill(tip, metal, 2)
+    p.shade(crescent(tip, -2, 1), metal, 3)
+    border = p.part(ramp('ink amber'), outline=False)
+    p.fill(p.line([(277, 240), (301, 146), (420, 164)], .8), border, 1)
+    for q in range(4):
+        a = q * math.pi / 2 + .15
+        p.fill(p.ellipse(352 + 9 * math.cos(a), 196 + 9 * math.sin(a), 8, 3, a), border, 1)
+    return p
 
 
 def glow(_):
     """The candle's light in the air: rings of warm colour, fainter outwards."""
-    m = Model('glow')
-    rings = m.part([C['amber']], dither=1., outline=False,
-                   alpha=(0, 7, 14, 21, 28, 36, 45, 55, 66, 78))
-    x0, y0 = FLAME[0], FLAME[1] + 22
-
-    def tone(x, y):
-        d = math.hypot(x - x0, y - y0)
-        return .98 * math.exp(-(d / 95) ** 1.3) + .30 * math.exp(-(d / 230) ** 2)
-    m.sheet(-400, 400, -225, 225, 6, 0, rings, tone, grain=0)
-    return m
+    p = Flat(1600, 900)
+    d = np.hypot(p.x - FLAME[0], p.y - FLAME[1] - 22)
+    level = .95 * np.exp(-(d / 95) ** 1.3) + .34 * np.exp(-(d / 230) ** 2)
+    p.fill(level > 0, p.part([C['amber']], outline=False, alpha=(0, 10, 20, 32, 46, 62, 78)), np.clip(bands(level * 7, .5), 0, 6))
+    return p
 
 
 # ---------------------------------------------------------------- candle, signature, coins
 
 def candle(k):
     """Picture `k` of 60. The flame's movements are waves that all come round after 60 pictures."""
-    m = Model('candle')
-    foot = on_desk(0, -58)
-    brass = m.part(GOLD, group=1, edge=.3, shine=.16, dither=.3)
-    m.cylinder(Matrix.Translation(foot + Z * 2), 33, 4, brass, 40, top=36, tone=-.02, grain=.05)
-    m.cylinder(Matrix.Translation(foot + Z * 4.6), 31, .6, m.part(GOLD, group=1, edge=.2, dither=.3), 40, tone=.0, grain=.05)
-    m.cylinder(Matrix.Translation(foot + Z * 9), 20, 10, brass, 28, top=17, tone=.06, grain=.05)
-    for t in range(12):  # the ring to carry it by
-        a, b = (Vector((math.cos(s), 0, math.sin(s))) * 9 for s in (t * math.pi / 6, (t + 1) * math.pi / 6))
-        m.beam(foot + Vector((-29, -16, 11)) + a, foot + Vector((-29, -16, 11)) + b, 3.4, 3.4, brass, side=(0, 1, 0), tone=.08, grain=0)
-    wax, soft = (m.part(WAX, group=2, edge=.16, shine=.08, dither=.35) for _ in (0, 1))
-    tall = 92
-    for z in range(23):  # brighter towards the flame, which shines through the wax
-        m.cylinder(Matrix.Translation(foot + Z * (12 + z * 3.5)), 14.5 + .5 * fbm(z / 3, 0, 5), 3.6, wax, 28, tone=-.02 + .30 * (z / 22) ** 1.6, grain=.03)
-    top = foot + Z * (12 + 23 * 3.5 - 1.5)
-    m.cylinder(Matrix.Translation(top), 12, .8, soft, 24, tone=.42, grain=0)
-    for a, long, r in ((-2.2, 34, 3.4), (-1.2, 18, 3), (-.5, 46, 3.2), (-2.9, 14, 2.8)):  # wax that ran down
-        p = top + Vector((math.cos(a), math.sin(a), 0)) * 13.4
-        for s in range(0, long, 2):
-            m.ball(p - Z * s, (r * (.7 + .3 * s / long),) * 2 + (2.4,), soft, 8, 6, tone=.16 - .1 * s / tall, grain=0)
-        m.ball(p - Z * long, (r * 1.15, r * 1.15, r * 1.5), soft, 10, 8, tone=.12, grain=0)
-    m.beam(top, top + Vector((1.5, 0, 9)), 2, 2, m.part(ramp('black ink'), group=3), tone=.2, grain=0)
-    m.turn(TURN)
+    p = Flat(160, 320)
+    x, y = p.x, p.y
+    ring = p.part(GOLD)
+    p.fill(p.ellipse(-29, -50, 9.5, 9) & ~p.ellipse(-29, -50, 5, 4.6), ring, 2)
+    p.shade(crescent(p.ellipse(-29, -50, 9.5, 9), -2, 2), ring, 3)
+    under, dish, bowl = p.part(GOLD), p.part(GOLD), p.part(GOLD)
+    p.fill(p.ellipse(0, -61, 35, 18), under, 1)
+    p.fill(p.ellipse(0, -57, 35, 18), dish, 3)
+    p.shade(p.ellipse(0, -57, 31, 15), dish, 1)
+    p.shade(p.ellipse(0, -57.6, 30, 14.4), dish, 2)
+    p.shade(p.ellipse(-20, -51, 7, 3, .6), dish, 4)
+    p.shade(p.ellipse(7, -60, 21, 10), dish, 1)
+    p.fill((abs(x) < 18) & (y > -60) & (y < -48) | p.ellipse(0, -60, 18, 7.5) | p.ellipse(0, -48, 18, 7.5), bowl, 2)
+    p.shade(x > 8, bowl, 1)
+    p.shade((x < -10) & (x > -14), bowl, 4)
+    wax = p.part(ramp('ink wood4 gold cream white'))
+    p.fill((abs(x) < 14) & (y > -48) & (y < 7) | p.ellipse(0, -48, 14, 5.5), wax, 3)
+    p.shade(x > 5, wax, 2)
+    p.shade(x > 10.6, wax, 1)
+    p.shade((x < -8) & (x > -11), wax, 4)
+    top = p.part(ramp('ink gold cream white'))
+    p.fill(p.ellipse(0, 7, 14, 6), top, 2)
+    p.shade(p.ellipse(0, 7.5, 9.5, 3.6), top, 3)
+    for px, long, r in ((-10.5, 24, 3.2), (-3, 12, 2.8), (4.5, 31, 3.2), (11, 17, 2.8)):  # wax that ran down
+        drip = p.part(ramp('ink gold cream white'))
+        y1 = 4 - 4 * (1 - (px / 14) ** 2) ** .5
+        run = p.limb([(px, y1), (px, y1 - long)], (r * .8, r))[0] < 0
+        p.fill(run, drip, 2)
+        p.shade(crescent(run, 2, 0), drip, 1)
+        p.shade(p.ellipse(px - 1, y1 - long + .6, 1, 1.6), drip, 3)
+    p.fill(p.line([(0, 7), (1, 14)], 1.2), p.part(ramp('ink')), 0)
 
-    y0 = -58 + (12 + 23 * 3.5) * math.cos(DOWN) + 2  # the flame's foot in the picture
     t = 2 * math.pi * k / 60
-
-    def lean(v):
-        """How far to the side the flame is at height v (0..1); the waves run upwards."""
-        return v ** 1.5 * (4.2 * math.sin(t - 1.6 * v) + 2.4 * math.sin(2 * t - 2.6 * v + 1) + 1.2 * math.sin(3 * t - 4 * v + 2))
-    high = 53 + 3.4 * math.sin(t + .5) + 2.2 * math.sin(2 * t + 2)
-    fire = m.part(ramp('ember flame amber gold3 cream white'), group=4, edge=0, shine=0, dither=.18, outline=False)
-
-    def half(v):
-        return 11.2 * (1 + .04 * math.sin(2 * t + 1)) * math.sin(math.pi * min(1, v * 1.0) ** .62) ** .82 * (1 - .25 * v)
-    rows = 60
-    for i in range(rows):
-        for j in range(12):
-            q = []
-            for v, u in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)):
-                v, u = v / rows, u / 6 - 1
-                core = (1 - abs(u) ** 2.2) * (1 - max(0, v - .30) ** 1.4 * 1.35)
-                q.append((on_screen(lean(v) + u * max(half(v), .05), y0 + v * high, -200), .05 + .95 * core - .5 * max(0, .10 - v) * 4))
-            m.face([p for p, _ in q], fire, tone=[v for _, v in q], lit=0, grain=0)
-    root = m.part([C['blue']], group=4, edge=0, shine=0, outline=False)
-    m.face([on_screen(4.6 * math.cos(a), y0 + 2.4 + 2.2 * math.sin(a), -201) for a in (i * math.pi / 8 for i in range(16))], root, lit=0, grain=0)
-    return m
+    v = np.clip((y - 9.5) / (53 + 3.4 * math.sin(t + .5) + 2.2 * math.sin(2 * t + 2)), 0, 1)
+    lean = v ** 1.5 * (4.2 * np.sin(t - 1.6 * v) + 2.4 * np.sin(2 * t - 2.6 * v + 1) + 1.2 * np.sin(3 * t - 4 * v + 2))
+    half = 11.6 * (1 + .04 * math.sin(2 * t + 1)) * np.sin(math.pi * v ** .62) ** .82 * (1 - .25 * v)
+    fire = p.part(ramp('flame amber gold white'))
+    u = abs(x - lean)
+    p.fill((u < half) & (v > 0) & (v < 1), fire, 1)
+    p.shade(u < half * .68 - 1.2 - 3 * v, fire, 2)
+    p.shade((u < half * .46 - 5 * np.clip(v - .35, 0, 1)) & (v > .10), fire, 3)
+    p.fill(p.ellipse(.6, 11.6, 3.4, 2), p.part(ramp('teal2'), outline=False), 0)
+    return p
 
 
 def signature(_):
     """The path of `pen`, with broad strokes down and thin ones up."""
-    m = Model('signature')
-    ink = m.part(ramp('ink'), outline=False)
-    path = [Vector((x / 2 - SIGNATURE[0] / 4, SIGNATURE[1] / 4 - y / 2)) for x, y in (pen(80 + i / 8) for i in range(91 * 8 + 1))]
-    for i, (a, b) in enumerate(zip(path, path[1:])):
-        way = b - a
-        if way.length < 1e-6:
-            continue
-        r = .95 + 1.0 * max(0, -way.normalized().y) ** 2
-        m.face([on_screen(a.x + r * math.cos(t), a.y + r * math.sin(t), i * -.01) for t in (j * math.pi / 5 for j in range(10))], ink, lit=0, grain=0)
-    return m
+    p = Flat(*SIGNATURE)
+    path = [(x / 2 - SIGNATURE[0] / 4, SIGNATURE[1] / 4 - y / 2) for x, y in (pen(80 + i / 8) for i in range(91 * 8 + 1))]
+    done = np.zeros(p.x.shape, bool)
+    for a, b in zip(path, path[1:]):
+        long = math.dist(a, b)
+        if long > 1e-6:
+            done |= p.line([a, b], .95 + 1.0 * max(0, (a[1] - b[1]) / long) ** 2)
+    p.fill(done, p.part(ramp('ink'), outline=False), 0)
+    return p
 
 
 def coin(_):
-    """A thick coin lying on the desk, with a raised rim and a cart wheel on it."""
-    m = Model('coin')
-    at = on_desk(0, -2)
-    side, face, rim, relief = (m.part(GOLD, group=1, edge=e, shine=s, dither=.25) for e, s in ((.3, 0), (.2, 0), (.28, .2), (.26, .16)))
-    m.cylinder(Matrix.Translation(at + Z * 2.5), 21.5, 5, side, 48, tone=-.12, grain=0)
-    m.cylinder(Matrix.Translation(at + Z * 5.1), 18, .4, face, 40, tone=-.24, grain=.03)
-    m.arc(Matrix.Translation(at + Z * 5.6), 17.4, 21.5, 1.6, 0, 2 * math.pi, rim, 48, tone=-.04, grain=0)
-    hub = Matrix.Translation(at + Z * 5.8)
-    m.arc(hub, 9.5, 12.5, 1.4, 0, 2 * math.pi, relief, 32, tone=-.08, grain=0)
-    for i in range(6):
-        d = Vector((math.cos(i * math.pi / 3 + .3), math.sin(i * math.pi / 3 + .3), 0))
-        m.beam(hub @ (d * 2), hub @ (d * 10), 2.4, 1.4, relief, tone=-.08, grain=0)
-    m.cylinder(hub, 3.8, 2, relief, 12, tone=-.05, grain=0)
-    m.turn(TURN)
-    return m
+    """A thick coin lying on the desk: a bold rim and a four-pointed star, like the game's coin icon."""
+    p = Flat(96, 96)
+    side, face = p.part(GOLD), p.part(GOLD)
+    p.fill(p.ellipse(0, -4.5, 21.5, 15.5) | p.ellipse(0, -2, 21.5, 15.5), side, 1)
+    p.shade((np.round(p.x) % 4 == 0) & (p.x < 4), side, 2)
+    top = p.ellipse(0, 1.5, 21.5, 15.5)
+    p.fill(top, face, 2)
+    p.shade(crescent(top, -2, 1), face, 3)
+    p.shade(p.ellipse(0, 1.5, 16.8, 11.4) & ~p.ellipse(0, 1.5, 15, 9.8), face, 1)
+    for a, long in ((0, 11), (math.pi / 2, 7.6)):
+        p.shade(p.ellipse(0, 1.5, long, 3.1 if a == 0 else 4.2, a), face, 1)
+    p.shade(p.ellipse(-13, 8.8, 4.2, 1.7, .55), face, 4)
+    p.shade(p.ellipse(0, 1.5, 2.4, 1.7), face, 3)
+    return p
 
 
 def sparkle(k):
     """Picture `k` of 12: a four-pointed star that grows, turns a little and goes."""
-    m = Model('sparkle')
-    big = math.sin(math.pi * (k + .5) / 12) ** .8
-    for colour, size, depth in (('gold3', 1, 0), ('cream', .84, -1), ('white', .66, -2)):
-        part = m.part([C[colour]], outline=False)
-        for turn, long in ((0, 15 * big * size), (math.pi / 4, 8.5 * big * size)):
-            a0 = turn + .35 * (k / 11 - .5)
-            ring = []
-            for i in range(8):
-                r = long if i % 2 == 0 else max(1.2, long * .22)
-                ring.append(on_screen(r * math.cos(a0 + i * math.pi / 4), r * math.sin(a0 + i * math.pi / 4), depth))
-            m.face(ring, part, lit=0, grain=0, normals=[Vector((0, -1, 0))] * 8)
-    return m
+    p = Flat(64, 64)
+    big, turn = math.sin(math.pi * (k + .5) / 12) ** .8, .35 * (k / 11 - .5)
+    for colour, size in (('gold', 1), ('cream', .84), ('white', .66)):
+        star = np.zeros(p.x.shape, bool)
+        for a, long in ((turn, 15), (turn + math.pi / 4, 8.5)):
+            u, v = abs(p.x * math.cos(a) + p.y * math.sin(a)), abs(p.y * math.cos(a) - p.x * math.sin(a))
+            star |= u ** .6 + v ** .6 < (long * big * size) ** .6
+        p.fill(star, p.part([C[colour]], outline=False), 0)
+    return p
+
+
+LAYERS = {  # layer: builder of one picture, the pictures of its sheet
+    'desk': (desk, range(1)), 'glow': (glow, range(1)), 'candle': (candle, range(60)), 'signature': (signature, range(1)),
+    'coin': (coin, range(1)), 'sparkle': (sparkle, range(12)),
+    **{f'hand_quill_{n}': (hand_quill, range(n * 16, n * 16 + 16)) for n in range(4)},
+    **{f'hand_push_{n}': (hand_push, range(n * 12, n * 12 + 12)) for n in range(3)},
+}
+
+
+BOLD = 'hand_quill', 'hand_push'
 
 
 def main():
-    names = {*LAYERS}
-    wanted = set(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ()) or names
-    if wanted - names:
-        sys.exit(f'unknown: {wanted - names}')
-    new_stage()
+    wanted = set(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ()) or {*LAYERS}
+    if wanted - {*LAYERS}:
+        sys.exit(f'unknown: {wanted - {*LAYERS}}')
     for name in sorted(wanted):
         t = time.time()
-        make, pictures, light, w, h = LAYERS[name]
+        make, pictures = LAYERS[name]
         done = []
         for k in pictures:
             random.seed(name)
-            done.append(picture(make(k), w, h, light))
+            done.append(make(k).paint(PALETTE, name.startswith(BOLD)))
             if len(pictures) > 1:  # clear margins: smooth scaling must not reach the neighbouring picture
                 done[-1][:, [0, -1]] = 0
         save_sheet(ART / f'{name}.png', done)
         print(f'layer {name}: {time.time() - t:.1f} s', flush=True)
 
-
-TOP = Light(tuple(TURN @ Vector((-.55, .15, .8))), .62, .24, 1.)
-LAYERS = {  # layer: builder of one picture, the pictures of its sheet, light, width, height
-    'desk': (desk, range(1), Light(tuple(TURN @ Vector((-.45, .55, .55))), .6, .2, 1.), 1600, 900),
-    'glow': (glow, range(1), Light(), 1600, 900),
-    'candle': (candle, range(60), Light(tuple(TURN @ Vector((-.35, -.5, .8))), .5, .3, 1.), 160, 320),
-    'signature': (signature, range(1), Light(), *SIGNATURE),
-    'coin': (coin, range(1), TOP, 96, 96),
-    'sparkle': (sparkle, range(12), Light(), 64, 64),
-    **{f'hand_quill_{n}': (hand_quill, range(n * 16, n * 16 + 16), HAND_LIGHT[0], 900, 700) for n in range(4)},
-    **{f'hand_push_{n}': (hand_push, range(n * 12, n * 12 + 12), HAND_LIGHT[1], 900, 700) for n in range(3)},
-}
 
 if __name__ == '__main__':
     main()

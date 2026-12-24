@@ -154,7 +154,7 @@ Cut 7 reuses `c5/handcart_loaded` and `c2/sparkle`; the sail that covers the fra
 
 ### Task 4: Art, modelled and rendered in Blender (Claude)
 
-The user's instruction of 2026-12-24: Claude makes all of it for now, models included, in Blender. The art is 3D models built by script and rendered flat into the manifest's 2D layers; the manifest, the checks and the compositing stay as they are.
+The user's instruction of 2026-12-24: Claude makes all of it for now, models included, in Blender. The art is 3D models built by script and rendered flat into the manifest's 2D layers; the manifest, the checks and the compositing stay as they are. Look (user, 2026-12-24, after rejecting cut 2's lit 3D hands): anime-style 2D pixel art that matches the game's own art (Luna's portrait, the ledger scene, the coin and quill icons) and cut 1; `Tools/opening/ART.md`, section Style, holds the rules. Hands, sleeves and props close to the viewer are therefore drawn as flat 2D shapes on a 2D skeleton (`blender/art/flat.py`), with chosen tones and outlines and no computed lighting; cut 2 is built this way.
 
 **Files:**
 - Create: `Tools/opening/blender/art/pixelart.py`, `blender/art/c1.py` … `c8.py`

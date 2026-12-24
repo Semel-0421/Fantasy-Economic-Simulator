@@ -98,24 +98,6 @@ class Model:
         for key, v in (('part', part), ('lit', lit), ('grain', grain)):
             d[key] += [v] * k
 
-    def mesh(self, pts, faces, normals, parts, tones=None, grain=0.):
-        """A ready mesh, smoothly shaded: one normal and one tone per point, one part per face."""
-        d = self.data
-        for f, part in zip(faces, parts):
-            k = len(f)
-            self.sizes.append(k)
-            self.verts += [pts[i] for i in f]
-            d['normal'] += [normals[i] for i in f]
-            d['tone'] += [tones[i] for i in f] if tones is not None else [0.] * k
-            d['tex'] += [pts[i] for i in f]
-            for key, v in (('part', part), ('lit', 1.), ('grain', grain)):
-                d[key] += [v] * k
-
-    def turn(self, rotation):
-        """Turns everything built so far."""
-        self.verts = [rotation @ Vector(p) for p in self.verts]
-        self.data['normal'] = [rotation @ Vector(n) for n in self.data['normal']]
-
     def solid(self, m, pts, faces, part, stretch=None, **kw):
         """A convex solid in the local space of `m`. `stretch` scales the texture per axis; default: wood grain."""
         shift = Vector((random.random(), random.random(), random.random())) * 500

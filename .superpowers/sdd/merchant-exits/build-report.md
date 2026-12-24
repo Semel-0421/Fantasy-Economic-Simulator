@@ -514,7 +514,7 @@ The 14 findings of the re-review of `4e956175`. "Failed first" means the test wa
 
 **4. Load rules, and why the engine cannot break them.**
 - *A receipt's lot is in a batch.* An estate gets lots in three ways, and each writes the lot into the batch: `take_shelf_lots` (whole lots of the row), `inherit_goods` (`can_transfer_company_stock` refuses a company with a reserved, pledged or agency lot, so `move_lot` never splits one there) and `shelve`. A lot leaves the list only in `settle_book`, when nothing of it is on the shelf or waiting. An estate ends only without receipts. An estate is never the owner of client goods: those of a closed company come through `inherit_client_goods` and `shelve`.
-- *A lien's lot is in its own batch.* **The engine could break this:** the liens of a bill are read before the dealer buys from the shelf, so a pledged lot could be sold whole and its lien stay on the claim, without effect, for good. `fill_batch` now drops such liens. After it, `pledge` writes the lien with its lot, and `settle_book` cuts liens to what is left before it drops a lot. Being in the batch also bounds the cell.
+- *A lien's lot is in its own batch.* *(Corrected in "Re-review 2", 1: the sale itself was the fault.)* **The engine could break this:** the liens of a bill are read before the dealer buys from the shelf, so a pledged lot could be sold whole and its lien stay on the claim, without effect, for good. `fill_batch` now drops such liens. After it, `pledge` writes the lien with its lot, and `settle_book` cuts liens to what is left before it drops a lot. Being in the batch also bounds the cell.
 - *Bearers:* no account twice, none owed 0 or less, sum equal to `open`. Writers: `borne_by` (merges), `discharge` (lowers both by the same parts and drops who has nothing), `pass` (merges).
 
 **5. Operator.** `GroupTable::market_operator` is the first wholesaler of the node, now read by the charges, the secured bills and the check. Writers: `assess_storage_week` gets the operator from it, `move_storage_debts` copies it. A group keeps its index, a wholesaler its kind and node, and later groups come behind it. The assert in `move_storage_debts` is therefore out of reach of an accepted save. The fixture of `reprice/market_tests.rs` had made a second wholesaler the operator, which the engine cannot; it now uses the first.
@@ -522,7 +522,7 @@ The 14 findings of the re-review of `4e956175`. "Failed first" means the test wa
 **9. Liens that wait: one change of behaviour beyond the text.** Later sales of the same lot used to queue as a whole behind the units whose price waits. The same excess was held back there, and a lender at home waited for the exchange of a lender abroad. Each sale is now paid out at once, and only what its claim still needs waits. `a_foreign_lien_keeps_its_price_while_the_exchange_is_empty` had pinned the queue; its expected figures changed (the bank at home gets its 60 in the second week, not the third). The final amounts are the same.
 
 **10. Where the 2 coins are.** In the reserve of the exchange: 34 coins buy 102, the group gets its 100, the reserve pays out 100. This is the rule of every exact payment: `settle_start`, `contract_system/payment.rs`, `trade_place.rs::bring_across` (the player), and now `CreditorPayment`. The other payments that size their source with `source_to_cover` go through `convert_and_pay`, which cuts the source until no more than the limit arrives: there 33 coins buy 99 and one coin stays unpaid. So there are two rules, not one. `bank_seizure.rs` sells whole units and gives the owner the surplus. A comment is at `settle_start`.
-- *Seen on the way, not changed:* `lifecycle.rs` (about line 820) sizes with `source_to_cover` and then asks that exactly the amount arrives through `convert_and_pay`. With a payer's coin worth more than one of the payee's this can be refused although the coins are there. It is older code; read, not run.
+- *Seen on the way (repaired since, "Re-review 2", 4):* `lifecycle.rs` (about line 820) sizes with `source_to_cover` and then asks that exactly the amount arrives through `convert_and_pay`. With a payer's coin worth more than one of the payee's this can be refused although the coins are there. It is older code; read, not run.
 
 **11. Debts below one coin of the creditor.** Upkeep, wages, taxes and tolls are signed in the coins of their creditor, so the rule does not touch them. Debts whose creditor may use another currency:
 - the refund of an advance (`supply_week.rs`, `contract_system.rs`): one a contract;
@@ -555,6 +555,36 @@ The 14 findings of the re-review of `4e956175`. "Failed first" means the test wa
 **Full default suite on `55570606`** (the final tree; only this report changes after it): 3,038 run, 3,037 passed, 1 failed, 121 skipped, 905 s. The failure is the known one, `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price`, 1,700 permille as before. fmt and clippy of the workspace are clean.
 
 
+## Re-review 2
+
+The four findings on `e6358e57`.
+
+| # | Commit | What | Test |
+|---|---|---|---|
+| 1 | `80fa454f`, `414c579f` | A pledged lot is not sold as free stock | `a_pledged_lot_is_not_sold_as_a_free_one` (part and whole): failed first; property 20 extended |
+| 2 | `2af58a06` | `end_idle` in one pass | none new; the tests of estates that wait, of the circle and of the properties pass unchanged |
+| 3 | this report | Known limit of what is held back | none |
+| 4 | `f9c29939` | A consideration paid with a dear coin | `a_consideration_is_paid_exactly_with_a_dear_coin`: failed first (99 was paid, 100 refused) |
+
+**1. Pledged lots.** True. The storage fee taken from the sale of the first pledged units goes to the dealer, who can then buy again; the pledge was already released, so the next units were sold as free stock and their price went to the higher ranks.
+- *Chosen:* `sell_shelf_lots` runs while the pledge still stands. `end_bills_of` takes the bill off the books but leaves the units pledged; `free_collateral` releases them after the shelf sale. The free sale skips pledged units by itself, so one lot can be sold in its free part only. The order stays: the dealer's coins go to the collateral first, then to free goods. Selling free goods before the collateral would have used up the dealer's coins at the lender's cost.
+- *"What no dealer takes moves to the estate" stays true.* The collateral has been offered once, in `end_bills_of`; what is left goes to the estate with its lien, and its price pays the lender there. A dealer that gets coins back from the fee is not asked a second time in that week. If the lender is paid in full from the row's coins afterwards, the rest of the lot goes to the estate free, without a second offer.
+- *`drop_lost_liens` is gone.* Liens are read after the sale of the collateral, and nothing sells pledged units between that and the estate, so there is nothing to drop. `fill_batch` now asserts that the batch has all units the new claims have a lien on (`EstateBatch::covers_liens`). Its old test showed a state the engine should not reach; `a_claim_comes_with_all_units_pledged_to_it` takes its place: a lot that is gone or a part that is gone stops the run.
+- *This corrects the section "Re-review", 4:* what was described there as a real state to clean up was this fault.
+- *Why property 20 did not catch it:* the loans of the test were written into estates that already existed, and no bill ever existed when a row fell. So nothing checked the sale before the estate.
+- *Gap closed:* about half of the rows that fall at home now have a bill on a shelf lot, a debt that ranks before it, storage due, and a dealer with coins for a few units. Checked after the fall: what was sold of the lot, less the fees, has reached the lender up to its bill, and the lien covers exactly what is left. The claim is then followed through the estate like the other loans. The test asks that a dealer with coins for one more unit came up (`refilled`).
+- *Shown to fail without the repair:* with the four source files of `e6358e57`, property 20, seed 8, step 36: both units of a lot gone, 10 coins of price, the lender with 0 of 137.
+- *Two changes of the scene, found on the way.* The company moved twice in one week, which a save refuses (the dates of its places must rise); it now moves in two weeks. The other is a finding, below.
+
+**Seen on the way, not changed: a company can be held up in its move by one coin.** `relocation/cash.rs::quote_fill` gives nothing for coins that buy less than one coin of the other currency, and `preflight` then stops the whole move, not only that rest. A company with 1 coin at a rate of 1 to 4 waits until more coins come in. Seen in the property test, with the exchange full. It is older code outside this package; the test gives the company 10 more coins in that case. The lead decides whether it is repaired.
+
+**2. `end_idle`.** Estates that may end are kept by their account. Each estate that lives on is visited once and takes its payees out of them. The estates that end are then sorted by row, so the order of the closing accounts is as before.
+
+**3. Known limit: the rate moves while a lien waits.** What is held back for a claim abroad is worked out at the rate of the week, anew at every payout, and the rest goes to the lower ranks. If the rate moves against the estate before the exchange can pay, what was held no longer buys the whole claim, and what the lower ranks got does not come back. The lender then gets what the held coins buy, plus later sales of its lot and its share as an unsecured claim. Built so on purpose (finding 9 of the last round); also in the balancing list.
+
+**4. Considerations.** `pay_consideration` (hire, exit and takeover of a row or a company) now uses `ExchangeBudget::pay_exactly`, and `quote_exactly` for the question before it. The two are one calculation, so the error "did not match the opening quote" cannot arise any more and is gone. One currency has no fee is now a rule of `quote_exactly` itself; `settle_start` no longer needs its own. The test calls `pay_consideration` directly, with 99, 100 and 101 coins at a rate of 3, asked and paid, and with an exchange one coin short; it does not run a whole hire.
+
+**Full default suite on `2af58a06`** (the final tree; only this report changes after it): 3,040 run, 3,039 passed, 1 failed, 121 skipped, 777 s. The failure is the known grain bound, 1,700 permille as before. fmt and clippy of the workspace are clean.
 ## Existing functions this package changes or calls
 
 State of the first final merge (`507da48a`); the changes of the reviews are named in their sections.
@@ -731,6 +761,7 @@ Where not said otherwise, from two openings over 27 weeks on `data/free` (`measu
 - No loan or bill ended a merchant, and `loss_limit` dismissed two in one opening. The other limits (`idle_weeks`, `stall_weeks`, `loan_default_weeks`, `bill_default_weeks`) were not reached in this time.
 - No trading company exists in these openings, so `profit_share_trading_permille` and `trade_weeks_trading` were not seen at work outside tests.
 - Carriers paid out about 310,000 to 330,000 coins to partners. Calls were few (6 and 14).
+- **A lien that waits is held at the rate of the week.** If the rate moves against the estate before the exchange can pay, the lender gets less than its claim although lower ranks were paid ("Re-review 2", 3). Look at how long liens wait and how far rates move in that time.
 - **A debt below one coin of its creditor costs that coin.** One a contract, a leaver or a claim, but one a depositor where a private bank's loss is shared by many. Look at the number of such depositors with the M3 values ("Re-review", 11).
 
 ## For the client, after M3

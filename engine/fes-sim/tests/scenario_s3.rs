@@ -102,7 +102,7 @@ fn without_the_foreign_licence_the_sale_is_refused() {
     let g = abroad(&mut sim, true, &mut ev);
     let sale = SellGoods {
         good: g,
-        quantity: 10,
+        quantity: CARGO,
     };
     assert_eq!(
         refused(sim.preview(&sale)),

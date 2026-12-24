@@ -155,6 +155,8 @@ struct Seen {
     closed: i64,
     successors: i64,
     moves: i64,
+    /// Moves with coins that bought none of the other currency.
+    rests: i64,
     crossings: i64,
     /// Payouts that left a part of a debt open, and those that reached one bearer of two.
     parts: i64,
@@ -174,6 +176,7 @@ impl Seen {
         self.closed += other.closed;
         self.successors += other.successors;
         self.moves += other.moves;
+        self.rests += other.rests;
         self.crossings += other.crossings;
         self.parts += other.parts;
         self.uneven += other.uneven;
@@ -795,6 +798,11 @@ impl Play {
             for &row in &rows {
                 cancel_merchant_orders(self.firm_mut().world_mut(), row);
             }
+            let purse = Account::Group(company);
+            let coins = purse.spendable(self.firm().world()).unwrap();
+            if coins > 1 && self.chance(100) {
+                self.trade(purse, self.near(purse), coins - 1);
+            }
             arrive(self.firm_mut().ctx_mut(), company, &rows, destination);
             self.fill_exchange(destination, 0);
             advance_at_opening(self.firm_mut().ctx_mut());
@@ -808,20 +816,28 @@ impl Play {
             }
             self.fill_exchange(destination, 1_000_000);
             advance_at_opening(self.firm_mut().ctx_mut());
-            if group_is_relocating(self.firm().world(), company) {
-                // Coins that buy none of the other currency wait for more.
-                let company = Account::Group(company);
-                self.trade(self.near(company), company, 10);
-                advance_at_opening(self.firm_mut().ctx_mut());
-            }
             assert!(
                 !group_is_relocating(self.firm().world(), company),
                 "nothing holds the company up"
             );
             self.seen.moves += 1;
+            self.seen.rests += i64::from(self.left_a_rest(company, origin));
             settle_members(self.firm_mut().ctx_mut());
             pay_out(self.firm_mut().ctx_mut());
         }
+    }
+
+    /// Whether the exchange kept coins of the old currency for nothing this week.
+    fn left_a_rest(&self, company: i32, origin: i32) -> bool {
+        let firm = self.firm();
+        let exchange = Account::InternationalReserve(node_currency(firm, origin));
+        let records = firm.world().journal.records().iter().rev();
+        let mut week = records.take_while(|record| record.turn == firm.ctx().turn());
+        week.any(|record| {
+            let own = matches!(record.payer, Account::RelocationCash(_))
+                || record.payer == Account::Group(company);
+            own && record.kind == TransferKind::FxFee && record.payee == exchange
+        })
     }
 
     fn found_again(&mut self) {
@@ -1404,6 +1420,7 @@ fn merchant_exits_keep_the_coins_of_two_currencies() {
         seen.written_off,
         seen.closed,
         seen.moves,
+        seen.rests,
         seen.crossings,
         seen.parts,
         seen.uneven,

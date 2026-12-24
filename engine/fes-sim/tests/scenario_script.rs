@@ -44,6 +44,12 @@ fn node(sim: &Simulation, key: &str) -> i32 {
     nodes.try_find(key).expect(key).0
 }
 
+/// Two facilities of the test world with names of their own: their rows and their keys.
+fn companies() -> [(usize, String); 2] {
+    let mut named = common::named_facilities(&build(&scenario("", ""))).into_iter();
+    std::array::from_fn(|_| named.next().expect("two facilities"))
+}
+
 /// The scenario events of the next step.
 fn step(sim: &mut Simulation) -> Vec<E> {
     sim.step()
@@ -344,10 +350,11 @@ fn a_scripted_raid_takes_cargo_unless_guards_ride_along() {
 
 #[test]
 fn market_company_bond_and_licence_effects() {
+    let [(_, loser), (payer, dividend)] = companies();
     let events = format!(
         r#"(id: "shock", trigger: Week(1), effects: [PriceShock(node: "{CITY}", good: "grain", percent: 150, weeks: 3, text: "boom")]),
-        (id: "news", trigger: Week(1), effects: [CompanyNews(facility: 0, percent: 50, text: "loss")]),
-        (id: "div", trigger: Week(2), effects: [Dividend(facility: 1, per_share: 300, text: "paid")]),
+        (id: "news", trigger: Week(1), effects: [CompanyNews(facility: {loser}, percent: 50, text: "loss")]),
+        (id: "div", trigger: Week(2), effects: [Dividend(facility: {dividend}, per_share: 300, text: "paid")]),
         (id: "bond", trigger: Week(2), effects: [BondIssue(issuer: -1, text: "bonds")]),
         (id: "lic", trigger: Week(2), effects: [LicenceOffer(good: "grain", nation: "aur_n1", text: "licence")])"#
     );
@@ -356,12 +363,12 @@ fn market_company_bond_and_licence_effects() {
     sim.context_mut()
         .world
         .get_mut::<ShareTable>()
-        .add(1, PLAYER_HOLDER, 10);
+        .add(payer as i32, PLAYER_HOLDER, 10);
     assert_eq!(dialog_ids(&step(&mut sim)), vec!["shock", "news"]);
     assert!(sim.world().get::<MarketModifierTable>().active().len() > modifiers);
     // Only the dividend due (10 shares x 300): a large top-up lifts the share price past the regroup
     // ratio and the weekly bonus issue multiplies the player's shares before the dividend.
-    sim.context_mut().world.get_mut::<FacilityTable>().cash[1] += 3_000;
+    sim.context_mut().world.get_mut::<FacilityTable>().cash[payer] += 3_000;
     let week2 = step(&mut sim);
     assert_eq!(dialog_ids(&week2), vec!["div", "bond", "lic"]);
     assert!(week2
@@ -426,13 +433,16 @@ fn the_readme_example_parses_and_builds() {
 
 #[test]
 fn company_orders_and_a_coupon_move_money_without_making_any() {
-    let events = r#"(id: "orders", trigger: Week(1), effects: [CompanyOrders(facility: 1, coins: 400000, text: "orders")]),
-        (id: "coupon", trigger: Week(1), effects: [Coupon(issuer: -1, percent: 8, text: "coupon")])"#;
-    let mut sim = build(&scenario("", events));
-    let cash = sim.world().get::<FacilityTable>().cash[1];
+    let [(row, key), _] = companies();
+    let events = format!(
+        r#"(id: "orders", trigger: Week(1), effects: [CompanyOrders(facility: {key}, coins: 400000, text: "orders")]),
+        (id: "coupon", trigger: Week(1), effects: [Coupon(issuer: -1, percent: 8, text: "coupon")])"#
+    );
+    let mut sim = build(&scenario("", &events));
+    let cash = sim.world().get::<FacilityTable>().cash[row];
     let week1 = step(&mut sim);
     assert_eq!(dialog_ids(&week1), vec!["orders", "coupon"]);
-    assert!(sim.world().get::<FacilityTable>().cash[1] >= cash + 400_000 - 100_000);
+    assert!(sim.world().get::<FacilityTable>().cash[row] >= cash + 400_000 - 100_000);
     assert!(week1
         .iter()
         .any(|e| matches!(e, E::ScenarioDialog { event, coins: 0, .. } if event == "coupon")));
@@ -489,4 +499,59 @@ fn scenario_unknown_key_names_it() {
         );
     }
     assert_eq!(build_error("", "", ""), None, "a plain scenario builds");
+}
+
+/// A company is found by its place, kind and level. None, or more than one, fails the build with a
+/// message that names it.
+#[test]
+fn a_company_is_named_by_what_it_is() {
+    let sim = build(&scenario("", ""));
+    let table = sim.world().get::<FacilityTable>();
+    let [(row, key), _] = companies();
+    let level = table.level[row];
+    let named = |level: i32| key.replace(')', &format!(", level: {level})"));
+    let twin = (0..table.count()).find_map(|a| {
+        let of = |f: usize| (table.node[f], table.def_index[f]);
+        let twins = |&b: &usize| of(a) == of(b) && table.level[a] > 0 && table.level[b] > 0;
+        (a + 1..table.count()).find(twins)
+    });
+    let twin = twin.expect("two facilities of a kind in one place");
+    let place = |node: i32| sim.context().services.get::<NodeTable>().key_of(node);
+    let kind = |f: usize| {
+        let index = table.def_index[f] as usize;
+        sim.context().services.database.facilities[index]
+            .key
+            .clone()
+    };
+    let both = format!(
+        r#"(node: "{}", kind: "{}")"#,
+        place(table.node[twin]),
+        kind(twin)
+    );
+    let none = format!("There is no facility '{}' at", kind(row));
+    let cases = [
+        (key.clone(), None),
+        (named(level), None),
+        (named(level + 7), Some(none.as_str())),
+        (both, Some("facilities are '")),
+        (
+            format!(r#"(node: "{CITY}", kind: "no_such")"#),
+            Some("no_such"),
+        ),
+        (
+            r#"(node: "nowhere", kind: "farm")"#.to_owned(),
+            Some("nowhere"),
+        ),
+    ];
+    for (key, wanted) in cases {
+        let events = format!(
+            r#"(id: "d", trigger: Week(1), effects: [Dividend(facility: {key}, per_share: 1, text: "")])"#
+        );
+        let error = build_error("", &events, "");
+        let said = |text: &str| error.as_deref().is_some_and(|e| e.contains(text));
+        assert!(
+            wanted.map_or(error.is_none(), said),
+            "{key}: {error:?}, not {wanted:?}"
+        );
+    }
 }

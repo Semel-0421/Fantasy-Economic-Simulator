@@ -11,7 +11,7 @@ pub mod statement;
 mod stock;
 
 pub use defs::{
-    Effect, EventDef, Goal, LicensedGood, ObjectiveDef, OpeningBuyerHold, ScenarioDef,
+    Effect, EventDef, FacilityKey, Goal, LicensedGood, ObjectiveDef, OpeningBuyerHold, ScenarioDef,
     StartingStock, Trigger,
 };
 pub use objectives::{ObjectiveView, Objectives};

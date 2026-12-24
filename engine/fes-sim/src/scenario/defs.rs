@@ -49,12 +49,35 @@ pub struct OpeningBuyerHold {
     pub currency: i32,
 }
 
-/// Move existing titled Middle-grade stock from a producer's market to the start market.
+/// A facility named by what it is. The build finds its row: the world's row numbers move with
+/// every change of data or rules.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FacilityKey {
+    /// Node key of its place.
+    pub node: String,
+    /// Its key in `facilities.csv`.
+    pub kind: String,
+    /// Its level when the player arrives, where the text needs one.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub level: Option<i32>,
+}
+
+impl std::fmt::Display for FacilityKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "'{}' at '{}'", self.kind, self.node)?;
+        self.level
+            .map_or(Ok(()), |level| write!(f, " of level {level}"))
+    }
+}
+
+/// The start market offers at least `units` of the good (middle grade) when the player arrives. What
+/// it lacks comes from the shelves of the makers on the continent, the nearest first; no unit is made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct StartingStock {
-    pub facility: i32,
-    pub source_node: String,
+    /// What makes the good: a key in `facilities.csv`.
+    pub maker: String,
     pub good: String,
     pub units: i32,
 }
@@ -150,21 +173,21 @@ pub enum Effect {
     },
     /// A company's cash changes by `percent`% (its share price follows its value).
     CompanyNews {
-        facility: i32,
+        facility: FacilityKey,
         percent: i32,
         text: String,
     },
     /// The company wins `coins` of orders: its cash rises by that much, paid by the households of
     /// its node (its share price follows its value).
     CompanyOrders {
-        facility: i32,
+        facility: FacilityKey,
         coins: i64,
         text: String,
     },
     /// The company pays `per_share` coins on each share the player holds, from the facility's
     /// cash, then its group's.
     Dividend {
-        facility: i32,
+        facility: FacilityKey,
         per_share: i64,
         text: String,
     },
@@ -183,6 +206,18 @@ pub enum Effect {
         nation: String,
         text: String,
     },
+}
+
+impl Effect {
+    /// The company the effect is about.
+    pub fn company(&self) -> Option<&FacilityKey> {
+        match self {
+            Self::CompanyNews { facility, .. }
+            | Self::CompanyOrders { facility, .. }
+            | Self::Dividend { facility, .. } => Some(facility),
+            _ => None,
+        }
+    }
 }
 
 impl ScenarioDef {
@@ -206,10 +241,10 @@ impl ScenarioDef {
         if self
             .starting_stock
             .as_ref()
-            .is_some_and(|stock| stock.facility < 0 || stock.units <= 0)
+            .is_some_and(|stock| stock.units <= 0)
         {
             return Err(format!(
-                "Scenario '{}' needs a valid facility and positive starting stock.",
+                "Scenario '{}' needs positive starting stock.",
                 self.id
             ));
         }

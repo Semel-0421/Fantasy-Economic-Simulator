@@ -35,7 +35,9 @@ class SoundTest(unittest.TestCase):
 
     def test_what_does_not_fit_raises(self):
         for cue in (Cue('late', 2699, None), Cue('early', -1, None), Cue('after', 2700, None),
-                    Cue('skip', 0, None, skip=1.), Cue('long', 0, None, frames=2), Cue('fade', 0, None, fade_out=2)):
+                    Cue('skip', 0, None, skip=1.), Cue('long', 0, None, frames=2), Cue('fade', 0, None, fade_out=2),
+                    Cue('before', 0, None, skip=-.001), Cue('backwards', 0, None, frames=-1), Cue('unfaded', 0, None, fade_in=-1),
+                    Cue('fades', 0, None, fade_in=1, fade_out=1)):  # each fits the 801 samples, the two together do not
             with self.subTest(cue.file), self.assertRaisesRegex(ValueError, cue.file):
                 mix((cue,), load=lambda _: tone(801))
 

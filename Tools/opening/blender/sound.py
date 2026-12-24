@@ -107,7 +107,7 @@ def _cut(samples, cue):
     """The samples the cue takes from its file, and the factor that brings them to its peak."""
     start = round(cue.skip * RATE)
     end = len(samples) if cue.frames is None else start + cue.frames * PER_FRAME
-    if start > len(samples) or end > len(samples):
+    if not 0 <= start <= end <= len(samples):  # a negative skip or frames would slice from the file's end without a word
         raise ValueError(f'{cue.file}: skip/frames ask for more than the file has')
     part = samples[start:end]
     top = np.abs(part).max(initial=0)
@@ -117,10 +117,10 @@ def _cut(samples, cue):
 def played(samples, cue):
     part, gain = _cut(samples, cue)
     part = (part * gain).astype(np.float32)
+    if min(cue.fade_in, cue.fade_out) < 0 or (cue.fade_in + cue.fade_out) * PER_FRAME > len(part):
+        raise ValueError(f'{cue.file}: the fades are longer than the part played')  # overlapping, they would lower its peak
     for frames, side in ((cue.fade_in, slice(None, None, 1)), (cue.fade_out, slice(None, None, -1))):
         n = frames * PER_FRAME
-        if n > len(part):
-            raise ValueError(f'{cue.file}: a fade is longer than the part played')
         part[side][:n] *= np.linspace(0, 1, n, dtype=np.float32)[:, None]  # reversed for the fade out, so it ends on 0
     return part
 

@@ -1,6 +1,7 @@
 [test-groups]
 restore = { max-threads = 3 }
 fullscale = { max-threads = 6 }
+fullscale-start = { max-threads = 1 }
 
 # Left out of the default run (user 12-21). Run the ten-year test with `--profile long`.
 # Moved to `long` (12-21, test-time cut): scenario_s2 workshop_row (over the 300 s timeout),
@@ -110,6 +111,25 @@ slow-timeout = { period = "120s", terminate-after = 10 }
 [[profile.default.overrides]]
 filter = "binary_id(=fes-sim::integration) & test(=stock_market::stock_burst_stops_credit_in_every_nation_of_the_continent)"
 slow-timeout = { period = "60s", terminate-after = 10 }
+priority = 100
+
+# The eight tests on the shared full-scale start (`shared_world::fullscale_arrival`). The one above
+# has the longest limit, so it starts first and builds the start. One at a time, the others load
+# the file, and none spends its own limit waiting for the build.
+[[profile.default.overrides]]
+filter = '''
+binary_id(=fes-sim::integration) & (
+  test(=stock_market::stock_burst_stops_credit_in_every_nation_of_the_continent)
+  | test(=stock_market::margin_debt_of_the_market_is_the_sum_of_its_nations)
+  | test(=stock_market::shares_trade_at_any_branch_of_their_continent)
+  | test(=stock_market::far_share_is_bought_and_sold_at_a_unified_exchange)
+  | test(=stock_market::far_purchase_is_refused_when_the_far_reserve_is_short)
+  | test(=stock_market::nation_without_a_capital_branch_has_no_unified_exchange)
+  | test(=stock_market::stock_market_views_cover_every_continent_and_nation)
+  | test(=stock_market::far_sale_into_a_fund_buys_units)
+)
+'''
+test-group = "fullscale-start"
 
 [profile.quick]
 # Every default test that took under 10 s (12-21 timings): the default exclusions plus each slower

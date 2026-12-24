@@ -7,10 +7,13 @@
 | 패키지 | 브랜치 | 2026-12-24 상태 |
 |---|---|---|
 | Plan 4c C1, C1b, C2, 통계 기록과 GDP, 상인 시설 수요, 주식시장과 보조재 작업 2 | `claude/plan4a-impl` | 합류 완료 |
-| 계절 1단계 | `claude/seasons-stage1-build` | 2차 검토 BLOCKED, 수정 중. 병합 트리의 전체 테스트는 아직입니다 |
-| 육각 길과 시설 폐쇄 | `claude/hex-trails-build` | 폐쇄는 `446c8187`에서 검토 통과. 외부 주주 지급 작업 중 |
-| 상인 퇴출 | `claude/merchant-exits-build` | 구현 중 (작업 9까지 푸시) |
-| Plan 4c C3(벤치 부분)과 C4 | 시작 전 | 위 셋 다음. C3의 벤치는 M3에서만 실행합니다 |
+| 계절 1단계 | `claude/seasons-stage1-build` | 12-24 합류 (`46d32f59`) |
+| 육각 길과 시설 폐업 | `claude/hex-trails-build` | 12-24 합류 (`cc444179`) |
+| Plan 4c C3와 C4 | `claude/eager-planck-4wbhpn` | 12-24 합류 (`4b98399a`). 벤치, `coinage_report`, 장기 테스트, Task 7의 Step 1~4는 4단계에서 |
+| 상인 퇴출 | `claude/merchant-exits-build` | 12-24 합류 (`7a4c854f`) |
+
+**M3 시작 2026-12-24 (사용자).** 트리는 `062f4c53`에서 동결합니다. 밸런싱 전까지 전체 기본 테스트의 알려진 실패: `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price` (사용자 12-24). 2.1단계는 `claude/eager-planck-4wbhpn`에서 진행합니다.
+
 
 합류마다 검토 통과, 병합 트리의 전체 테스트, 엔진과 데이터가 브랜치와 같은지 확인, 결정 기록 기재를 거칩니다.
 

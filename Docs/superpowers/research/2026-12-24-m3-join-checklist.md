@@ -7,10 +7,13 @@ Kept by the lead session. A working list, not a plan: it gathers what the plans,
 | Package | Branch | State on 2026-12-24 |
 |---|---|---|
 | Plan 4c C1, C1b, C2; statistics history and GDP; merchant facility demand; stock market and aid Task 2 | `claude/plan4a-impl` | joined |
-| Seasons stage 1 | `claude/seasons-stage1-build` | review 2 BLOCKED, fixes in work; full default suite not run on the merged tree |
-| Hex trails with closed facilities | `claude/hex-trails-build` | closing reviewed PASS at `446c8187`; payout to outside shareholders in work |
-| Merchant exits | `claude/merchant-exits-build` | building (task 9 pushed) |
-| Plan 4c C3 (bench part) and C4 | not started | after the three above; C3's bench runs at M3 only |
+| Seasons stage 1 | `claude/seasons-stage1-build` | joined 12-24 (`46d32f59`) |
+| Hex trails with closed facilities | `claude/hex-trails-build` | joined 12-24 (`cc444179`) |
+| Plan 4c C3 and C4 | `claude/eager-planck-4wbhpn` | joined 12-24 (`4b98399a`); benches, `coinage_report`, the long test and Task 7 Steps 1 to 4 owed at step 4 |
+| Merchant exits | `claude/merchant-exits-build` | joined 12-24 (`7a4c854f`) |
+
+**M3 started 2026-12-24 (user).** The tree is frozen at `062f4c53`. Known failure of the full default suite until the balancing pass: `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price` (user 12-24). Step 2.1 runs on `claude/eager-planck-4wbhpn`.
+
 
 Each join: review PASS, the full default suite on the merged tree, engine and data equal to the branch, an entry in the decision log.
 

@@ -27,8 +27,8 @@ Composition sketches, not game art. Pink marks camera and motion. The labels in 
 |---|---|---|
 | Frame | 1600×900 | the size of the existing scene art (market, gate, cart) |
 | Colours | about 32 per scene | the existing scene art has 32 |
-| Video | 30 frames a second | smooth camera moves |
-| Loops | 8 to 12 frames a second | reads as pixel animation |
+| Video | 60 frames a second, 2700 frames | smooth motion (user, 2026-12-24) |
+| Loops | 30 pictures a second or more, at least 2 seconds long | smooth motion (user, 2026-12-24) |
 | Text | none baked into the game's video file | the game overlays the two lines and the title in the player's language; the YouTube masters are rendered with the lines per language |
 | YouTube | 3200×1800, scaled 2× | a whole multiple keeps pixels sharp |
 
@@ -42,11 +42,11 @@ Paths of existing art are relative to `Tools/v44/` on branch `claude/v44-m2-veri
 |---|---|
 | Picture | The edge of a village in a misty dawn. An empty handcart front right, one lit window back left |
 | Camera | Slow push-in on the cart; near layers grow more than far ones |
-| Motion | The sun rises a little and its light grows. Clouds drift, chimney smoke rises, mist drifts and thins. The light changes in order, from the horizon to the ground: sky, clouds, hills, houses, ground. The window's glow fades as the day takes over, while the pane stays lit (user, 2026-12-24) |
+| Motion | The sun rises a little and its light grows. Clouds drift, chimney smoke rises, mist drifts and thins. The light changes gradually, layer by layer, from the horizon to the ground: sky, clouds, hills, houses, ground. The window's glow fades as the day takes over, while the pane stays lit (user, 2026-12-24) |
 | Sound | Birds and wind. Music starts quietly on one instrument |
 | Line | From 0:01 to 0:03.5 "첫 시작은 겨자씨 같은 한 알." fades in and out in the middle of the sky |
 | Into next cut | The frame darkens into the black background of cut 2 |
-| Art needed | sky, far hills, village houses, ground and road, empty handcart (each in 4 steps of light), far and near clouds, sun, sun glow, chimney smoke (10 frames), window glow, 2 mist layers |
+| Art needed | sky, far hills, village houses, ground and road, empty handcart (each in 4 pictures of light), far and near clouds, sun, sun glow, chimney smoke (60 frames in each light), window glow, 2 mist layers |
 | Existing art | none |
 
 ### Cut 2 · A contract by candlelight (0:04–0:09, 5 s)
@@ -58,7 +58,7 @@ Paths of existing art are relative to `Tools/v44/` on branch `claude/v44-m2-veri
 | Motion | 0:04–0:05 the candle flares in the dark and its light spreads. 0:05–0:07 the hand signs the contract with a quill. 0:07–0:09 the hand pushes three coins toward the viewer; they glint in the candlelight |
 | Sound | The candle catching, the quill scratching, coins sliding |
 | Into next cut | The candlelight fills the frame and becomes the morning of cut 3 |
-| Art needed | dark desk with the contract, spreading candle glow, candle (4 frames), hand in a hemp sleeve holding a quill (4 frames), hand pushing coins (3 frames), signature, 3 coins, sparkle |
+| Art needed | dark desk with the contract, spreading candle glow, candle (60 frames), hand in a hemp sleeve holding a quill (64 frames), hand pushing coins (36 frames), signature, 3 coins, sparkle |
 | Existing art | `assets/ui/icons/coin.png`, `assets/ui/icons/quill.png`, `assets/scenes/ledger-pixel.png` |
 
 The writing and the signature on the contract are unreadable strokes, so they belong to no language. **[Proposal]**
@@ -72,7 +72,7 @@ The writing and the signature on the contract are unreadable strokes, so they be
 | Motion | The protagonist (back view) loads crates; the stack grows from 1 to 4 on the beat. Awnings and flags sway |
 | Sound | Market noise. The main theme starts |
 | Into next cut | Straight cut on the beat |
-| Art needed | sky, back buildings, 2 stalls, ground, cart (0 to 4 crates), protagonist's back in hemp (4 loading frames), 1 merchant |
+| Art needed | sky, back buildings, 2 stalls, ground, cart (0 to 4 crates), protagonist's back in hemp (64 loading frames), 1 merchant |
 | Existing art | `assets/scenes/market-scene-pixel.png`, `assets/scenes/stall-pixel.png` |
 
 ### Cut 4 · Leaving the gate (0:14–0:20, 6 s)
@@ -84,7 +84,7 @@ The writing and the signature on the contract are unreadable strokes, so they be
 | Motion | The portcullis rises. Luna waves. The cart shrinks into the gate |
 | Sound | Chains. Instruments join the music |
 | Into next cut | The light beyond the gate brightens the frame |
-| Art needed | sky, wall and towers, portcullis, fields beyond the gate, ground, cart from behind, Luna in her furry look (3 waving frames) |
+| Art needed | sky, wall and towers, portcullis, fields beyond the gate, ground, cart from behind, Luna in her furry look (60 waving frames) |
 | Existing art | `assets/scenes/gate-pixel.png`, `native/locals/furry/popup/074.png` |
 
 ### Cut 5 · Four seasons on the road (0:20–0:27, 7 s)
@@ -96,7 +96,7 @@ The writing and the signature on the contract are unreadable strokes, so they be
 | Motion | The protagonist walks pulling the cart (loop). The background goes spring, summer, autumn, winter (about 1.7 s each). Eyes glint in the autumn wood and pass. Snow falls in winter |
 | Sound | Wheels. One low note at the robber shadow |
 | Into next cut | Snow covers the frame |
-| Art needed | 4 background sets of one composition (sky, far mountains, trees, ground), road, loaded handcart, protagonist's side view in an old hood and cloak (6 walking frames), robber eyes, snowflakes |
+| Art needed | 4 background sets of one composition (sky, far mountains, trees, ground), road, loaded handcart, protagonist's side view in an old hood and cloak (72 walking frames), robber eyes, snowflakes |
 | Existing art | none |
 
 ### Cut 6 · The first big sale (0:27–0:31, 4 s)
@@ -108,7 +108,7 @@ The writing and the signature on the contract are unreadable strokes, so they be
 | Motion | Coins fall and pile up. The scales tip |
 | Sound | Crowd, pouring coins. The first peak of the music |
 | Into next cut | The coin pile glints |
-| Art needed | city view (sky, tall buildings, ground), full cart, counter, scales, falling coins (4 frames), coin pile (3 stages) |
+| Art needed | city view (sky, tall buildings, ground), full cart, counter, scales, falling coins (60 frames), coin pile (3 stages) |
 | Existing art | `art/shop.png`, `assets/scenes/finance-pixel.png` |
 
 ### Cut 7 · The growing house (0:31–0:38, 7 s)
@@ -121,7 +121,7 @@ The writing and the signature on the contract are unreadable strokes, so they be
 | Clothes | Change with a sparkle on the same beats: (1) rough hemp (2) sturdy travelling clothes and a leather vest (3) a finely dyed coat (4) a silk coat with gold embroidery. (1) and (4) are **[User]**, the two in between **[Proposal]** |
 | Sound | One percussion hit per stage. Hammering, a ship's bell. The music grows |
 | Into next cut | The ship's sail unfurls and covers the frame |
-| Art needed | sky, fields and road, sea and pier, handcart, wagon (4 horse-walk frames), workshop, smoke (4 frames), merchant ship, 4 outfits of the protagonist's back, sparkle |
+| Art needed | sky, fields and road, sea and pier, handcart, wagon (60 horse-walk frames), workshop, smoke (60 frames), merchant ship, 4 outfits of the protagonist's back, sparkle |
 | Existing art | `assets/scenes/cart-pixel.png`, `assets/scenes/workshops.png`, `assets/map/caravans/boat.png` |
 
 The order is that of the game's ranks (peddler, trader, merchant house, company).
@@ -137,7 +137,7 @@ The order is that of the game's ranks (peddler, trader, merchant house, company)
 | Sound | Wooden model ships sliding, the quill scratching. The quill's last stroke is the last beat of the music |
 | Title | The game overlays it from 0:43.5, once the line is written. The top centre of the frame is kept clear |
 | After the end | The start menu appears over the held last frame |
-| Art needed | parchment map (5 continents and the border), dotted routes, 3 model ships, hand in a silk sleeve holding a quill (4 frames) |
+| Art needed | parchment map (5 continents and the border), dotted routes, 3 model ships, hand in a silk sleeve holding a quill (64 frames) |
 | Existing art | `assets/map/towns/*.png`, `assets/ui/icons/quill.png` |
 
 The game builds a new world for every game, so the map is a symbolic picture, not a real world.
@@ -160,14 +160,14 @@ One 45-second piece; the cuts change on the beat. Chosen by the user on 2026-12-
 
 | Cut | Background layers | Moving art |
 |---|---|---|
-| 1 | 5 in 4 steps of light | clouds 2 layers, sun and its glow, smoke 10 frames, window glow, 2 mist layers |
-| 2 | 2 | candle 4 frames, quill hand 4 frames, coin-pushing hand 3 frames, signature, 3 coins, sparkle |
-| 3 | 4 | loading 4 frames, cart in 5 states |
-| 4 | 5 | waving 3 frames, cart from behind |
-| 5 | 4 sets | walking 6 frames, eyes, snowflakes |
-| 6 | 5 | falling coins 4 frames, pile in 3 stages |
-| 7 | 3 | horse walk 4 frames, smoke 4 frames, handcart, wagon, workshop, ship, 4 outfits |
-| 8 | 2 | 3 model ships, silk-sleeved quill hand 4 frames |
+| 1 | 5 in 4 pictures of light | clouds 2 layers, sun and its glow, smoke 60 frames in each light, window glow, 2 mist layers |
+| 2 | 2 | candle 60 frames, quill hand 64 frames, coin-pushing hand 36 frames, signature, 3 coins, sparkle |
+| 3 | 4 | loading 64 frames, cart in 5 states |
+| 4 | 5 | waving 60 frames, cart from behind |
+| 5 | 4 sets | walking 72 frames, eyes, snowflakes |
+| 6 | 5 | falling coins 60 frames, pile in 3 stages |
+| 7 | 3 | horse walk 60 frames, smoke 60 frames, handcart, wagon, workshop, ship, 4 outfits |
+| 8 | 2 | 3 model ships, silk-sleeved quill hand 64 frames |
 
 Claude makes the art in Blender (user, 2026-12-24, for the opening) and does camera, motion and compositing.
 

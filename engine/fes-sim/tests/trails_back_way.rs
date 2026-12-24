@@ -20,7 +20,7 @@ use fes_sim::world::{NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RouteHaza
 use fes_sim::{Command, CommandResult, RejectCode, Simulation};
 
 /// The villages joined by a road with the turns and the charge of the trail and its danger.
-const TWIN: &str = "1,3,0,,";
+const TWIN: &str = "1,300,0,,";
 const TWIN_DANGER: &str = "terrain.road.danger_permille,4000";
 
 fn by_trail() -> Simulation {
@@ -38,7 +38,7 @@ fn at_west(map: TrailMap) -> Simulation {
     let player = sim.context_mut().world.get_mut::<PlayerState>();
     player.node = at;
     player.travel_destination = -1;
-    player.coins.fill(1_000_000);
+    player.coins.fill(100_000_000);
     sim
 }
 

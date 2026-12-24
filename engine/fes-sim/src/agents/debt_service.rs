@@ -160,7 +160,10 @@ impl<'a> NationService<'a> {
         let accrued = weekly_accrual(self.world, self.config, self.issuer, face + interest);
         let weeks = i64::from(self.config.state_bond_weeks).max(1);
         let bonds = self.world.get_mut::<BondTable>();
-        let part = (face / weeks).max(1).min(face - bonds.overdue[r]).max(0);
+        let part = (face / weeks)
+            .max(fes_data::money::LEAST_STATE_PRINCIPAL)
+            .min(face - bonds.overdue[r])
+            .max(0);
         bonds.interest[r] += accrued;
         bonds.overdue[r] += part;
         bonds.interest[r] + bonds.overdue[r]

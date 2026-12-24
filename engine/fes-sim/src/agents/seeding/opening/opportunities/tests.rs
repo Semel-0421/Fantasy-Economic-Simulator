@@ -42,11 +42,11 @@ fn trade_fixture(ctx: &mut SimContext) -> (usize, i32) {
         .unwrap()
         .0;
     let groups = ctx.world.get_mut::<GroupTable>();
-    let carrier = groups.add(KIND_CARRIER, origin, -1, 2_000, false);
+    let carrier = groups.add(KIND_CARRIER, origin, -1, 200_000, false);
     let vendor = groups.add(KIND_PRIVATE_ENTERPRISE, origin, -1, 0, false);
     let agents = ctx.world.get_mut::<AgentTable>();
     agents.mode.fill(0);
-    let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 1_000);
+    let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 100_000);
     agents.group[row] = carrier;
 
     let markets = ctx.world.get_mut::<MarketStore>();
@@ -55,11 +55,11 @@ fn trade_fixture(ctx: &mut SimContext) -> (usize, i32) {
     let units = markets.consign_room(source).min(32);
     assert!(units > 0);
     assert!(markets.consign_owned(source, Account::Group(vendor), units));
-    markets.price[source] = 1;
-    markets.price[target] = 100;
+    markets.price[source] = 100;
+    markets.price[target] = 10_000;
     markets.weekly_demand[target] = 100;
     let payer = ctx.world.household_account_node(destination);
-    let below_target = 100_000 - ctx.world.get::<HouseholdCash>().cash[payer as usize];
+    let below_target = 10_000_000 - ctx.world.get::<HouseholdCash>().cash[payer as usize];
     assert!(below_target >= 0);
     transfer(
         &mut ctx.world,
@@ -88,7 +88,7 @@ fn live_opportunity_changes_role_at_quarter_opening_after_reload() {
         let mut db = GameDatabase::load(&source).unwrap();
         db.config.lod_mode = mode;
         db.config.merchant_upkeep.fill(0);
-        db.config.labor_weekly_wage = 1;
+        db.config.labor_weekly_wage = 100;
         db.config.licensed_merchant_permille = 0;
         let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
             .with_default_modules()
@@ -173,7 +173,7 @@ fn competing_surveys_reserve_one_load_in_serial_order() {
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.lod_mode = 1;
     db.config.merchant_upkeep.fill(0);
-    db.config.labor_weekly_wage = 1;
+    db.config.labor_weekly_wage = 100;
     db.config.licensed_merchant_permille = 0;
     let good = db.try_get_good("grain", QualityGrade::Low).unwrap().0;
     let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
@@ -265,7 +265,7 @@ fn a_forecast_crosses_a_border_by_trail_without_a_licence() {
     nodes.parent[moved as usize] = continent;
     nodes.continent[destination as usize] = here;
     let agents = ctx.world.get_mut::<AgentTable>();
-    let row = agents.add(home, OWNER_NPC, 0, MODE_AUTOMATED, 1_000);
+    let row = agents.add(home, OWNER_NPC, 0, MODE_AUTOMATED, 100_000);
     agents.trait_id[row] = trait_of(AGGRESSIVE, EXPEDITION);
     let buyer = TradeBuyer {
         row: row as i32,

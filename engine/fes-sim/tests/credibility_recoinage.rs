@@ -28,6 +28,8 @@ use fes_sim::{Command, CommandResult, Simulation, SimulationBuilder};
 const YEAR: i32 = 52;
 const N: usize = NATION;
 const OTHER: usize = 0;
+/// The coins of a unit of solith.
+const PAR: i64 = 10_000;
 
 fn cred(sim: &Simulation) -> &Credibility {
     sim.world().get::<Credibility>()
@@ -67,7 +69,7 @@ fn scene(debased: &[(i32, i64)], bullion: [i64; 2]) -> Simulation {
         coinage.start[metal][N] = bullion[metal];
         coinage.bullion[metal][N] = bullion[metal];
         coinage.carry[metal][N] = 0;
-        coinage.cost[metal][N] = bullion[metal] * 10;
+        coinage.cost[metal][N] = bullion[metal] * 1000;
     }
     let cred = cred_mut(&mut sim);
     cred.fineness[N] = debased.iter().map(|&(f, _)| f).min().unwrap_or(1000);
@@ -124,27 +126,27 @@ fn metal_examples() {
 
 #[test]
 fn recoinage_is_bounded_by_the_metal_chosen() {
-    let mut sim = scene(&[(900, 1000)], [0, 1]);
+    let mut sim = scene(&[(900, 100_000)], [0, 1]);
     let events = recoin_year(&mut sim);
-    assert_eq!(coins_at(&sim, 900), 200);
+    assert_eq!(coins_at(&sim, 900), 20_000);
     assert_eq!((events.started, events.completed), (started(), vec![]));
-    assert_eq!(cred(&sim).recoin_metal[N], 80);
+    assert_eq!(cred(&sim).recoin_metal[N], 8000);
 
-    let mut sim = scene(&[(900, 1000)], [1, 0]);
+    let mut sim = scene(&[(900, 100_000)], [1, 0]);
     let gain = coinage(&sim).mint_gain.clone();
     let events = recoin_year(&mut sim);
     assert_eq!(coins_at(&sim, 900), 0);
     assert_eq!((events.started, events.completed), (started(), completed()));
-    assert_eq!(cred(&sim).recoin_metal[N], 100);
+    assert_eq!(cred(&sim).recoin_metal[N], 10_000);
     let c = coinage(&sim);
     assert_eq!((c.struck[SOLITH][N], c.cost[SOLITH][N]), (1, 0));
     assert_eq!(c.mint_gain, gain, "a recoinage books no gain");
 }
 
-/// The metal chosen is worth 80 of the 100 needed; one more unit covers the rest.
+/// The metal chosen is worth 8,000 of the 10,000 needed; one more unit covers the rest.
 #[test]
 fn one_more_unit_covers_what_the_choice_left() {
-    let mut sim = scene(&[(900, 1000)], [0, 5]);
+    let mut sim = scene(&[(900, 100_000)], [0, 5]);
     let events = recoin_year(&mut sim);
     assert_eq!(events.completed, completed());
     assert_eq!(coinage(&sim).struck[ARGEN][N], 2);
@@ -152,7 +154,7 @@ fn one_more_unit_covers_what_the_choice_left() {
 
 #[test]
 fn last_coins_cost_one_whole_unit() {
-    let mut sim = scene(&[(900, 7)], [3, 1]);
+    let mut sim = scene(&[(900, 700)], [3, 1]);
     let events = recoin_year(&mut sim);
     assert_eq!(coins_at(&sim, 900), 0);
     assert_eq!(events.completed, completed());
@@ -162,30 +164,33 @@ fn last_coins_cost_one_whole_unit() {
 
 #[test]
 fn recoinage_waits_for_two_sound_years() {
-    let mut sim = scene(&[(900, 1000)], [1, 0]);
+    let mut sim = scene(&[(900, 100_000)], [1, 0]);
     cred_mut(&mut sim).sound_years[N] = 1;
     assert_eq!(recoin_year(&mut sim), Recoinages::default());
-    assert_eq!((coins_at(&sim, 900), cred(&sim).fineness[N]), (1000, 900));
+    assert_eq!(
+        (coins_at(&sim, 900), cred(&sim).fineness[N]),
+        (100_000, 900)
+    );
     cred_mut(&mut sim).sound_years[N] = 2;
     assert_eq!(recoin_year(&mut sim).started, started());
 }
 
 #[test]
 fn recoinage_waits_for_a_quarter_of_the_metal() {
-    // 3,210 coins need 321, a quarter of it is 80.25.
-    let mut sim = scene(&[(900, 3210)], [0, 1]);
+    // 321,000 coins need 32,100, a quarter of it is 8,025.
+    let mut sim = scene(&[(900, 321_000)], [0, 1]);
     assert_eq!(recoin_year(&mut sim), Recoinages::default());
-    let mut sim = scene(&[(900, 3200)], [0, 1]);
+    let mut sim = scene(&[(900, 320_000)], [0, 1]);
     assert_eq!(recoin_year(&mut sim).started, started());
 }
 
 #[test]
 fn fineness_returns_to_standard_at_the_start() {
-    let mut sim = scene(&[(800, 1000)], [0, 1]);
+    let mut sim = scene(&[(800, 100_000)], [0, 1]);
     recoin_year(&mut sim);
     let c = cred(&sim);
     assert_eq!((c.fineness[N], c.recoining[N]), (1000, 1));
-    assert_eq!(coins_at(&sim, 800), 600);
+    assert_eq!(coins_at(&sim, 800), 60_000);
 }
 
 #[test]
@@ -196,9 +201,9 @@ fn a_coin_at_the_standard_needs_no_recoinage() {
 
 #[test]
 fn lowest_fineness_is_recoined_first() {
-    let mut sim = scene(&[(900, 1000), (800, 500)], [1, 0]);
+    let mut sim = scene(&[(900, 100_000), (800, 50_000)], [1, 0]);
     recoin_year(&mut sim);
-    assert_eq!((coins_at(&sim, 800), coins_at(&sim, 900)), (0, 1000));
+    assert_eq!((coins_at(&sim, 800), coins_at(&sim, 900)), (0, 100_000));
 }
 
 /// The nation's own metal at the start of the world, so that every ounce is accounted for.
@@ -207,25 +212,25 @@ fn metal_identity_holds_through_a_recoinage() {
     let mut sim = build_sample(&[]);
     let c = continent(&sim);
     let coinage = sim.context_mut().world.get_mut::<Coinage>();
-    coinage.book(c, N as i32, 1000, -9_000);
-    coinage.book(c, N as i32, 700, 9_000);
+    coinage.book(c, N as i32, 1000, -900_000);
+    coinage.book(c, N as i32, 700, 900_000);
     let cred = cred_mut(&mut sim);
     cred.fineness[N] = 700;
     cred.sound_years[N] = 2;
     assert_eq!(recoin_year(&mut sim).completed, completed());
     assert_physical_balance(&sim, "a recoinage");
-    assert!(cred_mut(&mut sim).recoin_metal[N] >= 2_700);
+    assert!(cred_mut(&mut sim).recoin_metal[N] >= 270_000);
     assert_saved_and_loaded(&sim);
 }
 
 #[test]
 fn short_bullion_spreads_the_recoinage_over_years() {
-    let mut sim = scene(&[(900, 3000)], [1, 0]);
+    let mut sim = scene(&[(900, 300_000)], [1, 0]);
     let first = recoin_year(&mut sim);
     assert_eq!((first.started, first.completed), (started(), vec![]));
-    assert_eq!(coins_at(&sim, 900), 2000);
+    assert_eq!(coins_at(&sim, 900), 200_000);
     assert_eq!(recoin_year(&mut sim), Recoinages::default(), "no metal");
-    assert_eq!((coins_at(&sim, 900), cred(&sim).recoining[N]), (2000, 1));
+    assert_eq!((coins_at(&sim, 900), cred(&sim).recoining[N]), (200_000, 1));
     let coinage = sim.context_mut().world.get_mut::<Coinage>();
     coinage.add_fine(N, SOLITH, 2_000, 0, MetalSource::Bought);
     let last = recoin_year(&mut sim);
@@ -236,13 +241,13 @@ fn short_bullion_spreads_the_recoinage_over_years() {
 #[test]
 fn completion_restores_coin_credibility_to_seven_tenths() {
     for (base, after) in [(400, 700), (800, 800)] {
-        let mut sim = scene(&[(900, 1000)], [1, 0]);
+        let mut sim = scene(&[(900, 100_000)], [1, 0]);
         cred_mut(&mut sim).base[N] = base;
         cred_mut(&mut sim).clean_years[N] = 3;
         recoin_year(&mut sim);
         assert_eq!((cred(&sim).base[N], cred(&sim).clean_years[N]), (after, 0));
     }
-    let mut sim = scene(&[(900, 1000)], [0, 1]);
+    let mut sim = scene(&[(900, 100_000)], [0, 1]);
     cred_mut(&mut sim).base[N] = 400;
     recoin_year(&mut sim);
     assert_eq!(cred(&sim).base[N], 400, "not before the end");
@@ -251,8 +256,8 @@ fn completion_restores_coin_credibility_to_seven_tenths() {
 /// A new year of the nation after a deficit or a sound year: D1, then the recoinage.
 fn new_year(sim: &mut Simulation, deficit: bool) -> (Vec<Debased>, Recoinages) {
     let c = cred_mut(sim);
-    c.year_end_target[N] = 1_000_000;
-    c.year_end_excess[N] = -1_000_000 * i64::from(deficit);
+    c.year_end_target[N] = 100_000_000;
+    c.year_end_excess[N] = -100_000_000 * i64::from(deficit);
     c.year_end_debt_ratio[N] = 1000 * i64::from(deficit);
     c.deficit_years[N] = 2 * i32::from(deficit);
     c.sound_years[N] = i32::from(!deficit);
@@ -262,23 +267,23 @@ fn new_year(sim: &mut Simulation, deficit: bool) -> (Vec<Debased>, Recoinages) {
 
 #[test]
 fn deficit_pauses_the_recoinage() {
-    let mut sim = scene(&[(900, 3000)], [1, 0]);
+    let mut sim = scene(&[(900, 300_000)], [1, 0]);
     recoin_year(&mut sim);
     let coinage = sim.context_mut().world.get_mut::<Coinage>();
     coinage.add_fine(N, SOLITH, 1_000, 0, MetalSource::Bought);
     // It was in recoinage as the year ended, so it does not debase yet.
     let (debased, events) = new_year(&mut sim, true);
     assert_eq!((debased, events), (vec![], Recoinages::default()));
-    assert_eq!(coins_at(&sim, 900), 2000, "paused");
+    assert_eq!(coins_at(&sim, 900), 200_000, "paused");
     // A sound year: it goes on, without a new start.
     let (_, events) = new_year(&mut sim, false);
     assert_eq!(events, Recoinages::default());
-    assert_eq!(coins_at(&sim, 900), 1000);
+    assert_eq!(coins_at(&sim, 900), 100_000);
 }
 
 #[test]
 fn a_paused_recoinage_is_saved_and_loaded() {
-    let mut sim = scene(&[(900, 3000)], [1, 0]);
+    let mut sim = scene(&[(900, 300_000)], [1, 0]);
     recoin_year(&mut sim);
     new_year(&mut sim, true);
     assert_eq!(cred(&sim).recoining[N], RECOIN_PAUSED);
@@ -294,7 +299,7 @@ fn a_paused_recoinage_is_saved_and_loaded() {
 
 #[test]
 fn a_second_deficit_year_ends_a_paused_recoinage_in_a_debasement() {
-    let mut sim = scene(&[(900, 3000)], [1, 0]);
+    let mut sim = scene(&[(900, 300_000)], [1, 0]);
     recoin_year(&mut sim);
     let (debased, _) = new_year(&mut sim, true);
     assert_eq!(debased, []);
@@ -330,52 +335,59 @@ fn pay(sim: &mut Simulation, to: Account, coins: i64) {
 
 #[test]
 fn hoards_follow_the_recoinage_after_the_circulating_coins() {
-    let mut sim = scene(&[(900, 1000)], [0, 1]);
+    let mut sim = scene(&[(900, 100_000)], [0, 1]);
     player_at_branch(&mut sim, N);
     let c = continent(&sim);
     let home = capital_home(&sim);
-    pay_player(&mut sim, 100);
+    pay_player(&mut sim, 10_000);
     let row = (N as i32, 900);
     with(&mut sim, |w, _| {
         let (purse, hoard) = (Account::Households(home), Account::HouseholdHoard(home));
-        assert_eq!(hoard_in(w, purse, hoard, c, row, 300), 300);
+        assert_eq!(hoard_in(w, purse, hoard, c, row, 30_000), 30_000);
         let (purse, hoard) = (Account::Player(c), Account::PlayerHoard(c));
-        assert_eq!(hoard_in(w, purse, hoard, c, row, 100), 100);
+        assert_eq!(hoard_in(w, purse, hoard, c, row, 10_000), 10_000);
     });
-    // 800 move: the 600 in circulation, then 200 of the households' 300.
+    // 80,000 move: the 60,000 in circulation, then 20,000 of the households' 30,000.
     recoin_year(&mut sim);
     let homes = &sim.world().get::<HouseholdHoards>().hoards;
     let rows: Vec<_> = homes.rows_of(home).collect();
-    assert_eq!(rows, [(row, 100), ((row.0, 1000), 200)]);
+    assert_eq!(rows, [(row, 10_000), ((row.0, 1000), 20_000)]);
     let player = &sim.world().get::<PlayerHoards>().hoards;
-    assert_eq!(player.held(c, row), 100);
+    assert_eq!(player.held(c, row), 10_000);
     assert_saved_and_loaded(&sim);
 }
 
 #[test]
 fn players_hoard_follows_the_recoinage() {
-    let mut sim = scene(&[(900, 1000)], [1, 0]);
+    let mut sim = scene(&[(900, 100_000)], [1, 0]);
     player_at_branch(&mut sim, N);
     let c = continent(&sim);
-    pay_player(&mut sim, 100);
+    pay_player(&mut sim, 10_000);
     let row = (N as i32, 900);
     with(&mut sim, |w, _| {
-        hoard_in(w, Account::Player(c), Account::PlayerHoard(c), c, row, 100)
+        hoard_in(
+            w,
+            Account::Player(c),
+            Account::PlayerHoard(c),
+            c,
+            row,
+            10_000,
+        )
     });
     recoin_year(&mut sim);
     let player = &sim.world().get::<PlayerHoards>().hoards;
     let rows: Vec<_> = player.rows_of(c).collect();
-    assert_eq!(rows, [((row.0, 1000), 100)]);
+    assert_eq!(rows, [((row.0, 1000), 10_000)]);
     let [_, bank] = banks(&sim);
     let short = with(&mut sim, |w, c| {
-        liquidity_floor(w, c, bank) + 1_000 - Account::Group(bank).spendable(w).unwrap_or(0)
+        liquidity_floor(w, c, bank) + 100_000 - Account::Group(bank).spendable(w).unwrap_or(0)
     });
     pay(&mut sim, Account::Group(bank), short.max(0));
     let sale = SellHoard {
         bank,
         issuer: row.0,
         fineness: 1000,
-        coins: 100,
+        coins: 10_000,
     };
     assert_eq!(sale.validate(sim.context()), CommandResult::Ok);
     sale.apply(sim.context_mut());
@@ -483,7 +495,7 @@ fn the_recoinage_starts(sim: &mut Simulation) {
     sound_year(sim);
     assert!(coins_at(sim, 900) > 0);
     let needed = metal_needed(coins_at(sim, 900), 900, 1000);
-    give_metal(sim, needed / 100 / 2);
+    give_metal(sim, needed / PAR / 2);
     sim.step().expect("the new year");
     assert_eq!(events_of::<RecoinageStarted>(sim).len(), 1);
     assert_eq!(events_of::<RecoinageCompleted>(sim), []);
@@ -495,7 +507,7 @@ fn the_recoinage_ends(sim: &mut Simulation) {
     sound_year(sim);
     let needed = metal_needed(coins_at(sim, 900), 900, 1000);
     assert!(needed > 0);
-    give_metal(sim, needed / 100 + 1);
+    give_metal(sim, needed / PAR + 1);
     sim.step().expect("the new year");
     assert_eq!(events_of::<RecoinageStarted>(sim), []);
     assert_eq!(events_of::<RecoinageCompleted>(sim).len(), 1);

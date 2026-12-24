@@ -14,15 +14,15 @@
     intro: "Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation's licence for {solith_jewellery} before you sell.",
     seed: 7,
     start_node: "k0n0r0c0",
-    start_coins: 30000,
+    start_coins: 3000000,
     weeks: 30,
     warmup_weeks: 36,
     starting_stock: (facility: 285, source_node: "k0n0r1c0", good: "solith_jewellery", units: 3),
     licences_anywhere: true,
     licensed: [(good: "solith_jewellery", nation: "k0n1")],
     objectives: [
-        (id: "sold_abroad", text: "Earn your first coin of net profit.", goal: NetProfit(1)),
-        (id: "profit", text: "Earn 3,000 coins of net profit after licence costs.", goal: NetProfit(3000)),
+        (id: "sold_abroad", text: "Earn your first coin of net profit.", goal: NetProfit(100)),
+        (id: "profit", text: "Earn 3,000 coins of net profit after licence costs.", goal: NetProfit(300000)),
     ],
     events: [
         (id: "shortage", trigger: Week(12), effects: [

@@ -16,7 +16,7 @@ use fes_sim::economy::hoards::{
     hoard_in, hoard_out, household_hoarding, idle_money, HouseholdHoards, PlayerHoards,
 };
 use fes_sim::economy::standard_coin::refresh_standard;
-use fes_sim::economy::HouseholdCash;
+use fes_sim::economy::{HouseholdCash, HouseholdState};
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::testing::run_alone;
 use fes_sim::world::{NodeBanks, NodeTable};
@@ -122,7 +122,7 @@ fn no_hoarding_at_full_quality() {
 #[test]
 fn hoarding_runs_before_deposits_and_funds() {
     let mut sim = build_sample(&["bank.min_capital_permille,0"]);
-    let home = home_with(&mut sim, 100_000);
+    let home = home_with(&mut sim, 10_000_000);
     set_quality(&mut sim, 900);
     let start = sim.world().journal.records().len();
     run_alone(&mut PrivateBankSystem, sim.context_mut()).expect("the banks' week");
@@ -131,18 +131,30 @@ fn hoarding_runs_before_deposits_and_funds() {
         .filter(|r| r.payer == Account::Households(home))
         .map(|r| (r.payee, r.amount))
         .collect();
-    // A deposit takes its part of what the hoard left, the fund of what the deposit left.
+    // A deposit takes its part of what the hoard left, the fund of what the deposit and the week's
+    // postage left.
     let part = sim.context().services.database.config.bond_buy_share;
-    let term = part.mul_int(95_000);
-    assert_eq!(paid[0], (Account::HouseholdHoard(home), 5_000));
+    let term = part.mul_int(9_500_000);
+    assert_eq!(paid[0], (Account::HouseholdHoard(home), 500_000));
     assert!(
         matches!(paid[1], (Account::BankTerm(_), t) if t == term),
         "{paid:?}"
     );
+    let post = Account::Group(banks(&sim)[0]);
+    let postage: i64 = paid.iter().filter(|p| p.0 == post).map(|p| p.1).sum();
+    let people = sim.world().get::<HouseholdState>().population[home as usize];
+    let per_1000 = i64::from(
+        sim.context()
+            .services
+            .database
+            .config
+            .post_postage_per_1000_people,
+    );
+    assert!((postage - people * per_1000 / 1000).abs() <= 1, "{postage}");
     let to_fund = |p: &&(Account, i64)| matches!(p.0, Account::BankFund(_));
     assert_eq!(
         paid.iter().find(to_fund).map(|p| p.1),
-        Some(part.mul_int(95_000 - term))
+        Some(part.mul_int(9_500_000 - term - postage))
     );
     assert_hoard_identity(&sim, "the week");
 }

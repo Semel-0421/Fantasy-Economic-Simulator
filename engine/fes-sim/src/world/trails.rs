@@ -93,13 +93,14 @@ fn own_charge(config: &SimulationConfig, doubled: i64) -> i128 {
 /// The least a trail of `turns` charges: a share of the cheapest road's charge per turn, and never
 /// nothing.
 fn charge_floor(config: &SimulationConfig, road: Option<(i32, i32)>, turns: i64) -> i128 {
+    let least = i128::from(fes_data::money::LEAST_TRAIL_CHARGE);
     let Some((cost, road_turns)) = road else {
-        return 1;
+        return least;
     };
     let share = i128::from(config.trail_min_cost_per_unit_permille);
     let top = share * i128::from(cost) * i128::from(turns);
     let by = 1000 * i128::from(road_turns);
-    ((top + by - 1) / by).max(1)
+    ((top + by - 1) / by).max(least)
 }
 
 /// Drops every trail that one of its ends does not list among its `most` cheapest.

@@ -118,15 +118,15 @@ fn dealer_market(cash: i64) -> (Simulation, SellGoods) {
     }
     let dealer = groups.add_wholesaler(node);
     groups.cash[dealer as usize] = cash;
-    ctx.world.get_mut::<HouseholdCash>().cash.fill(500);
+    ctx.world.get_mut::<HouseholdCash>().cash.fill(50_000);
     ctx.world
         .get_mut::<CargoTable>()
         .change(PLAYER_CART, good, 3);
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(node as usize, good).unwrap();
     markets.good_base_demand[good as usize] = 100;
-    markets.good_base_price[good as usize] = 10;
-    markets.price[cell] = 10;
+    markets.good_base_price[good as usize] = 1_000;
+    markets.price[cell] = 1_000;
     clear_market_cell(markets, cell);
     (sim, SellGoods { good, quantity: 3 })
 }
@@ -154,7 +154,7 @@ fn buy_split_over_two_sellers_has_two_fills() {
 
 #[test]
 fn sell_over_unequal_bids_has_one_fill_per_bid() {
-    let (mut sim, sale) = dealer_market(10_000);
+    let (mut sim, sale) = dealer_market(1_000_000);
     sim.queue(Box::new(sale));
     let report = sim.step().expect("step");
     let traded: Vec<_> = report
@@ -262,7 +262,7 @@ fn exchange_leg_recorded() {
     .expect("quote");
     assert_eq!(quote.exchange_fee, 0);
     apply(&mut sim, &buy(good, 2));
-    let (mut sold, sale) = dealer_market(10_000);
+    let (mut sold, sale) = dealer_market(1_000_000);
     apply(&mut sold, &sale);
     for r in receipts(&sim).iter().chain(&receipts(&sold)) {
         assert!(r.legs.iter().all(|l| l.kind != TransferKind::FxFee));
@@ -272,7 +272,7 @@ fn exchange_leg_recorded() {
 #[test]
 fn natural_older_cargo_sale_succeeds() {
     // §8 control: cargo held from before, sold to a funded dealer, settles and leaves a receipt.
-    let (mut sim, sale) = dealer_market(10_000);
+    let (mut sim, sale) = dealer_market(1_000_000);
     let coins_before: i64 = sim.world().get::<PlayerState>().coins.iter().sum();
     apply(&mut sim, &sale);
     let r = &receipts(&sim)[0];
@@ -381,20 +381,20 @@ fn receipt_view_hides_counterparty() {
 
 #[test]
 fn escrow_round_trips() {
-    let mut m = bank_market(100, 1_000);
+    let mut m = bank_market(10_000, 100_000);
     m.sim
         .context_mut()
         .world
         .get_mut::<PlayerState>()
         .coins
-        .fill(10);
+        .fill(1_000);
     m.buy_from_deposit(3).unwrap();
     let open = receipts(&m.sim);
     let escrow = open[0].escrow.as_ref().unwrap();
     assert_eq!(escrow.coins.len(), 1);
     assert_eq!(
         escrow.deposit,
-        Some((Account::NationalCustody(m.nation() as i32), 20))
+        Some((Account::NationalCustody(m.nation() as i32), 2_000))
     );
     assert_eq!(receipts(&m.copy().sim), open);
     assert_eq!(receipts(&traded_sim())[0].escrow, None);

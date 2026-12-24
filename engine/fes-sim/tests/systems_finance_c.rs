@@ -542,7 +542,7 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
     let to_cell = markets.try_find_cell(to as usize, grain).unwrap();
     markets.stock[cell] = 0;
     let groups = world.get_mut::<GroupTable>();
-    groups.cash[0] = 5000;
+    groups.cash[0] = 500_000;
     let buyer = groups.cash[1];
     let route = ContractRoute {
         from_cell: cell as i32,
@@ -555,13 +555,13 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
         buyer: 1,
         route,
         quantity: 1,
-        unit_price: 10,
+        unit_price: 1_000,
         end_turn: 0,
-        prepaid: 500,
+        prepaid: 50_000,
     });
     step(&mut sim);
     assert_eq!(sim.context().world.get::<ContractTable>().count(), 0);
-    assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 500 - 1000);
+    assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 50_000 - 100_000);
 }
 
 // ---- strategic subsidy (C# StrategicSubsidySystem) ----

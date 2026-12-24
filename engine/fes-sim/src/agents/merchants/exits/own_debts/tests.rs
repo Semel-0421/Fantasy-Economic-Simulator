@@ -234,7 +234,8 @@ fn a_debt_paid_in_parts_is_paid_once() {
         let to = node_currency(solo.nodes(), node) as usize;
         let (owed, signed) = (1 + below(300), below(currencies as i32) as usize);
         let rates = solo.world().get::<CurrencyState>();
-        let whole = rates.convert(owed, signed, to).max(1);
+        let least = fes_data::money::LEAST_DEBT_COST.min(owed);
+        let whole = rates.convert(owed, signed, to).max(least);
         let creditor = owes_company(&mut solo, node, (owed, signed as i32));
         let (mut left, mut had, mut week) = (owed, 0, 0);
         while left > 0 {

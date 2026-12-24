@@ -237,7 +237,7 @@ impl DetailedJob<'_> {
             budget: if spend_raw == Fx::ONE_RAW {
                 cash
             } else {
-                Fx::mul_int_raw(cash, spend_raw)
+                Fx::mul_int_clamped(cash, spend_raw)
             },
             room_weight: self.capacity(a, level.max_weight) - load_weight,
             room_size: self.capacity(a, level.max_size) - load_size,
@@ -384,12 +384,12 @@ impl DetailedJob<'_> {
         if quantity <= 0 {
             return;
         }
-        let mut profit = Fx::mul_int_raw(quantity, unit.margin_raw) - unit.base_fee;
+        let mut profit = Fx::mul_int_clamped(quantity, unit.margin_raw) - unit.base_fee;
         let turns = self.p.route_turns[u(r)];
         if self.r.count_trip_costs {
             let worth = quantity * unit.sell;
-            let loss = Fx::mul_int_raw(
-                Fx::mul_int_raw(worth, self.r.cargo_loss_raw),
+            let loss = Fx::mul_int_clamped(
+                Fx::mul_int_clamped(worth, self.r.cargo_loss_raw),
                 self.encounter_chance(a, r, worth),
             ) / 2;
             profit -= i64::from(turns) * self.upkeep(a) + loss;
@@ -430,7 +430,7 @@ impl DetailedJob<'_> {
         let toll = self.spend(
             a,
             to,
-            Fx::mul_int_raw(price, self.toll_rate_by(r, offer.good)),
+            Fx::mul_int_clamped(price, self.toll_rate_by(r, offer.good)),
         );
 
         let beyond = self.beyond_with(
@@ -457,9 +457,9 @@ impl DetailedJob<'_> {
             offer.good
         );
         let sell = there.max(beyond);
-        let base_fee = Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(r)]), vehicle);
+        let base_fee = Fx::mul_int_clamped(i64::from(self.p.route_base_fee[u(r)]), vehicle);
         let margin_raw = ((sell - offer.buy - toll) << Fx::FRACTION_BITS) - per_unit_raw;
-        let unit_cost = (offer.buy + toll + Fx::mul_int_raw(1, per_unit_raw)).max(1);
+        let unit_cost = (offer.buy + toll + Fx::mul_int_clamped(1, per_unit_raw)).max(1);
         let enough = margin_raw > 0 && margin_raw >= search.min_margin_raw * offer.buy;
         enough.then_some(UnitOnRoute {
             sell,
@@ -702,11 +702,11 @@ impl DetailedJob<'_> {
             let carriage = Fx::round_shift(
                 self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)),
             );
-            let toll = Fx::mul_int_raw(
+            let toll = Fx::mul_int_clamped(
                 if cell >= 0 { here } else { worth },
                 self.toll_rate_by(r, good),
             );
-            best = best.max(worth - toll - Fx::mul_int_raw(1, carriage));
+            best = best.max(worth - toll - Fx::mul_int_clamped(1, carriage));
         }
         best
     }

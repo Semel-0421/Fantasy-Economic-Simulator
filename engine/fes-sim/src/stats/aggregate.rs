@@ -745,7 +745,7 @@ impl<'a> Fold<'a> {
             || debit.turn != credit.turn
             || rates != self.rates(Lane::Cash, *received)
             || fee < 0
-            || Fx::mul_int_raw(debit.amount, quote_rate.raw()) != gross
+            || Fx::mul_int_clamped(debit.amount, quote_rate.raw()) != gross
         {
             return;
         }

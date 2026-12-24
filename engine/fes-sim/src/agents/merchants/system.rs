@@ -608,7 +608,7 @@ fn facility_bids(
         if cell >= end || dealer < 0 || groups.cash[dealer as usize] <= 0 {
             continue;
         }
-        if markets.price[cell] <= 1 {
+        if markets.price[cell] <= fes_data::money::MOST_PRICE_WITHOUT_BID {
             continue;
         }
         let household = priced

@@ -128,7 +128,7 @@ pub fn economics(
     }
     let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
     let upkeep = c.facility_upkeep[tier] * i64::from(facilities.level[f])
-        + Fx::mul_int_raw(wage_base, c.facility_output_wage.raw());
+        + Fx::mul_int_clamped(wage_base, c.facility_output_wage.raw());
     Economics {
         output,
         upkeep,
@@ -180,13 +180,18 @@ impl EconomicsMemo {
     }
 }
 
-/// The start reward: the market price plus the premium, at least one coin more.
+/// The start reward: the market price plus the premium, at least `LEAST_REQUEST_PREMIUM` more.
 pub fn start_reward(db: &GameDatabase, price: i64) -> i64 {
     let premium = i64::from(db.config.request_start_premium_permille);
     if premium == 0 {
         return price;
     }
-    price + ((price * premium + 999) / 1000).max(1)
+    price + ((price * premium + 999) / 1000).max(fes_data::money::LEAST_REQUEST_PREMIUM)
+}
+
+/// A reward after a week unfilled.
+pub(super) fn risen(reward: i64, rise_permille: i64) -> i64 {
+    reward + ((reward * rise_permille + 999) / 1000).max(fes_data::money::LEAST_REQUEST_RISE)
 }
 
 /// The per-unit price of line `k` at which the facility's outputs just cover its inputs and upkeep
@@ -230,7 +235,7 @@ fn aid_reward_limit(
     // Customary and mandated owners keep the profit limit: "whenever in stock" is market stock.
     let terms = AidTerms::of(&db.config);
     let gain = lines.aid_gain(f, output, &markets.price, terms, lines.recipe_cap(f));
-    (gain - 1).div_euclid(need.max(1))
+    (gain - fes_data::money::LEAST_AID_GAIN).div_euclid(need.max(1))
 }
 
 /// Whether the facility may post at all this week.
@@ -285,7 +290,7 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, memo: &
         let need = units(lines, k, e.output);
         let limit = aid_reward_limit((db, &ctx.world), (lines, k), (f, e.output, need));
         let cap = reward_cap(db, markets, lines, &e, k).min(limit);
-        let mut next = (q.reward + ((q.reward * rise + 999) / 1000).max(1)).min(cap);
+        let mut next = risen(q.reward, rise).min(cap);
         let room = spendable(db, facilities.cash[f], &e) / q.outstanding();
         next = next.min(q.reward + room);
         if next <= q.reward {

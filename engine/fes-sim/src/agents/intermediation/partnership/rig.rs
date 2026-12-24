@@ -19,6 +19,7 @@ use crate::stats::{reserve_order_cash, Account};
 use crate::world::{node_currency, NodeTable};
 use crate::{SimClock, SimContext, Simulation, SimulationBuilder, WorldState};
 use fes_core::{testing::free_data_dir, Fx};
+use fes_data::money::LEAST_DEALER_MARGIN;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef, SimulationConfig};
 
 /// A quarter opening, late enough for the ages the tests set.
@@ -376,8 +377,8 @@ impl Firm {
         let payer = world.household_account_node(home) as usize;
         let markets = world.get_mut::<MarketStore>();
         let cell = markets.try_find_cell(home as usize, good).unwrap();
-        markets.price[cell] = bid + 1;
-        assert_eq!(dealer_offer(bid + 1), bid);
+        markets.price[cell] = bid + LEAST_DEALER_MARGIN;
+        assert_eq!(dealer_offer(bid + LEAST_DEALER_MARGIN), bid);
         let households = world.get_mut::<HouseholdCash>();
         households.cash[payer] = 100_000;
         households.pending_units[cell] = 1000;

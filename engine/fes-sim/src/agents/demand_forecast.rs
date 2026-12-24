@@ -644,7 +644,7 @@ fn weekly_order(
         demand_mul,
         value.raw(),
     );
-    let weekly_income = Fx::mul_int_raw(
+    let weekly_income = Fx::mul_int_clamped(
         population.population[node],
         population.income_per_head[node],
     );

@@ -130,7 +130,7 @@ impl DetailedJob<'_> {
                 continue;
             }
             let item_value = quantity * i64::from(self.p.price[u(cell)]);
-            tolls += Fx::mul_int_raw(item_value, self.toll_rate_by(route, good));
+            tolls += Fx::mul_int_clamped(item_value, self.toll_rate_by(route, good));
         }
         Charges {
             fee: self.route_fee(a, route, units),
@@ -263,22 +263,22 @@ impl DetailedJob<'_> {
         let abroad = self.abroad(a, node);
         let r = self.r;
         let mut expected =
-            Fx::mul_int_raw(Fx::mul_int_raw(load.own, r.cargo_loss_raw), *chance) / 2;
+            Fx::mul_int_clamped(Fx::mul_int_clamped(load.own, r.cargo_loss_raw), *chance) / 2;
         let aversion = i64::from(self.g.traits.loss_aversion[usize::from(self.g.trait_id[a])]);
         let vehicle = self.g.vehicle[a];
-        let mut premium = Fx::mul_int_raw(
-            Fx::mul_int_raw(load.own, r.insurance_premium_raw),
+        let mut premium = Fx::mul_int_clamped(
+            Fx::mul_int_clamped(load.own, r.insurance_premium_raw),
             self.g.vehicle_premium[usize::from(vehicle)],
         );
         if self.g.association[a] >= 0
             && !self.s.intermediation_rows.contains_key(&a)
             && vehicle > VEHICLE_PACK
         {
-            premium = Fx::mul_int_raw(premium, r.member_premium_raw);
+            premium = Fx::mul_int_clamped(premium, r.member_premium_raw);
         }
         let insured = !abroad
             && !self.p.routes.is_trail(u(route))
-            && Fx::mul_int_raw(expected, r.insurance_refund_raw) * aversion > premium
+            && Fx::mul_int_clamped(expected, r.insurance_refund_raw) * aversion > premium
             && self.fund_premium(a, load, premium);
         if insured {
             let first = self.s.journal.records().len();
@@ -289,15 +289,17 @@ impl DetailedJob<'_> {
                 self.link_carriage_from(first, &links);
             }
             self.x.trip_stats[13] += paid;
-            expected -= Fx::mul_int_raw(expected, r.insurance_refund_raw);
+            expected -= Fx::mul_int_clamped(expected, r.insurance_refund_raw);
             self.x.trip_stats[2] += 1;
         }
-        let guard_cost = r.guard_base_cost + Fx::mul_int_raw(load.total, r.guard_cost_share_raw);
+        let guard_cost =
+            r.guard_base_cost + Fx::mul_int_clamped(load.total, r.guard_cost_share_raw);
         // The policy covers no coins: only guards keep them safe.
         let cash = self.s.cash[a].max(0);
-        let coins_at_risk = Fx::mul_int_raw(Fx::mul_int_raw(cash, r.cash_loss_raw), *chance) / 2;
+        let coins_at_risk =
+            Fx::mul_int_clamped(Fx::mul_int_clamped(cash, r.cash_loss_raw), *chance) / 2;
         if !abroad
-            && Fx::mul_int_raw(expected + coins_at_risk, r.guard_reduction_raw) * aversion
+            && Fx::mul_int_clamped(expected + coins_at_risk, r.guard_reduction_raw) * aversion
                 > guard_cost
             && self.fund_guards(a, guard_cost)
         {
@@ -427,7 +429,7 @@ impl DetailedJob<'_> {
         self.x.trip_stats[3] += 1;
         if rng.next_int(2) == 0 {
             // [Draft] Stolen coins end up spent where the trip began.
-            let stolen = Fx::mul_int_raw(self.s.cash[a].max(0), r.cash_loss_raw);
+            let stolen = Fx::mul_int_clamped(self.s.cash[a].max(0), r.cash_loss_raw);
             let kind = self.transport_kind(a, TransferKind::Seizure, TransferKind::StolenCash);
             let paid = self.pay_there(a, node, self.household(node), stolen, kind);
             self.x.trip_stats[15] += paid;
@@ -436,7 +438,7 @@ impl DetailedJob<'_> {
         for i in 0..self.x.rows.len() {
             self.raid_row(a, node, u(self.x.rows[i]));
         }
-        self.s.hedge[a] -= Fx::mul_int_raw(self.s.hedge[a], r.cargo_loss_raw);
+        self.s.hedge[a] -= Fx::mul_int_clamped(self.s.hedge[a], r.cargo_loss_raw);
         if !insured {
             return;
         }
@@ -444,8 +446,8 @@ impl DetailedJob<'_> {
         let insurer = self.insurer(node);
         let from = self.p.continent[u(node)];
         for &(owner, value) in &load.owners {
-            let claim = Fx::mul_int_raw(
-                Fx::mul_int_raw(value, r.cargo_loss_raw),
+            let claim = Fx::mul_int_clamped(
+                Fx::mul_int_clamped(value, r.cargo_loss_raw),
                 r.insurance_refund_raw,
             );
             let to = match owner {

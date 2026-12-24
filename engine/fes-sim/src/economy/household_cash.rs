@@ -240,7 +240,10 @@ impl HouseholdCash {
                 shortfall += fifth - own;
             }
         }
-        paid += shortfall.min(Fx::mul_int_raw(self.quintile_cash[top].max(0), alms_raw));
+        paid += shortfall.min(Fx::mul_int_clamped(
+            self.quintile_cash[top].max(0),
+            alms_raw,
+        ));
         share(paid, fifth * QUINTILES as i64)
     }
 

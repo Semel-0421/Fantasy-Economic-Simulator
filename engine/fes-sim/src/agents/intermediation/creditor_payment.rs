@@ -119,11 +119,13 @@ impl CreditorPayment {
     }
 }
 
-/// A debt below one coin of the creditor ends with that coin.
+/// A debt costs at least `LEAST_DEBT_COST` of the creditor's coins, or as many as it has units.
 fn worth(owed: i64, rate: Fx) -> i64 {
     match owed {
         ..=0 => 0,
-        _ => rate.mul_int(owed).max(1),
+        _ => rate
+            .mul_int(owed)
+            .max(fes_data::money::LEAST_DEBT_COST.min(owed)),
     }
 }
 

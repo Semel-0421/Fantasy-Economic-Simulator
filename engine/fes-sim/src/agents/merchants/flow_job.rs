@@ -534,7 +534,7 @@ impl FlowJob<'_> {
         let buy = i64::from(self.price[u(from_cell)]);
         let vehicle = self.vehicle_unit_raw[u(from)];
         let per_unit_raw = Fx::round_shift(self.route_cost_raw[u(r)].wrapping_mul(vehicle));
-        let toll = Fx::mul_int_raw(sell, self.toll_rate_by(r, good));
+        let toll = Fx::mul_int_clamped(sell, self.toll_rate_by(r, good));
         let margin_raw = ((sell - buy - toll) << Fx::FRACTION_BITS) - per_unit_raw;
         if margin_raw <= 0 || margin_raw < self.min_margin_raw[u(from)] * buy {
             return;
@@ -602,7 +602,7 @@ impl FlowJob<'_> {
         let weight = i64::from(self.good_weight[u(good)]);
         let to = self.routes.to[u(route)];
         let there = i64::from(self.price[destination]);
-        let toll_per_unit = Fx::mul_int_raw(there, self.toll_rate_by(route, good)).max(0);
+        let toll_per_unit = Fx::mul_int_clamped(there, self.toll_rate_by(route, good)).max(0);
         let provider = ledger.household_core.map_or(from, |core| core[n]);
         let road_loss = self.route_expected_loss[u(route)];
         let danger = self.vehicle_danger_raw[n];
@@ -780,11 +780,11 @@ impl FlowJob<'_> {
         if from_coin == to_coin {
             return price;
         }
-        let value = Fx::mul_int_raw(
+        let value = Fx::mul_int_clamped(
             price,
             self.coin_rate[u(to_coin * self.continent_count + from_coin)],
         );
-        value - Fx::mul_int_raw(value, self.exchange_fee_raw)
+        value - Fx::mul_int_clamped(value, self.exchange_fee_raw)
     }
 
     /// The toll rate at the end of a route, for goods arriving by it.

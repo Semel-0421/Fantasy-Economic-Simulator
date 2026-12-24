@@ -402,15 +402,15 @@ mod tests {
         let dealer = groups.add_wholesaler(node);
         groups.cash[dealer as usize] = cash;
         let house = ctx.world.household_account_node(node) as usize;
-        ctx.world.get_mut::<HouseholdCash>().cash[house] = 500;
+        ctx.world.get_mut::<HouseholdCash>().cash[house] = 50_000;
         ctx.world
             .get_mut::<CargoTable>()
             .change(PLAYER_CART, good, 1);
         let markets = ctx.world.get_mut::<MarketStore>();
         let cell = markets.try_find_cell(node as usize, good).unwrap();
         markets.good_base_demand[good as usize] = 100;
-        markets.good_base_price[good as usize] = 10;
-        markets.price[cell] = 10;
+        markets.good_base_price[good as usize] = 1_000;
+        markets.price[cell] = 1_000;
         for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
             markets.withdraw_owned(cell, lot.owner, lot.units);
         }
@@ -430,18 +430,21 @@ mod tests {
 
     #[test]
     fn funded_dealer_lowers_its_bid_to_its_last_coin() {
-        let (mut sim, sale, cell, dealer) = dealer_market(5);
+        let (mut sim, sale, cell, dealer) = dealer_market(500);
         let ctx = sim.context_mut();
         let currency = local_continent(ctx);
         let seller_coins = player(ctx).coins[currency];
         let bids = sale.bids(ctx, cell);
         assert_eq!(
             bids.first().map(|bid| (bid.buyer, bid.units, bid.price)),
-            Some((Account::Group(dealer), 1, 5))
+            Some((Account::Group(dealer), 1, 500))
         );
         sale.settle(ctx, cell);
-        let debit = 5 - ctx.world.get::<GroupTable>().cash[dealer as usize];
-        assert_eq!((debit, player(ctx).coins[currency] - seller_coins), (5, 5));
+        let debit = 500 - ctx.world.get::<GroupTable>().cash[dealer as usize];
+        assert_eq!(
+            (debit, player(ctx).coins[currency] - seller_coins),
+            (500, 500)
+        );
         assert_eq!(
             ctx.world
                 .get::<CargoTable>()
@@ -474,7 +477,7 @@ mod tests {
         use crate::agents::{AgentTable, LodSystem};
         use crate::System;
 
-        let (mut sim, sale, cell, dealer) = dealer_market(5);
+        let (mut sim, sale, cell, dealer) = dealer_market(500);
         let ctx = sim.context_mut();
         let market = player(ctx).node;
         let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
@@ -495,7 +498,7 @@ mod tests {
         let sold = ctx.world.journal.goods().iter().find(|trade| {
             trade.seller == Account::Merchant(0) && trade.buyer == Account::Group(dealer)
         });
-        assert_eq!(sold.map(|trade| (trade.qty, trade.value)), Some((1, 5)));
+        assert_eq!(sold.map(|trade| (trade.qty, trade.value)), Some((1, 500)));
         assert_eq!(ctx.world.get::<GroupTable>().cash[dealer as usize], 0);
         assert_eq!(
             ctx.world
@@ -520,7 +523,7 @@ mod tests {
         use crate::agents::lod_system::{DefaultLodPolicy, LodPolicy};
         use fes_core::{Fx, SimDetail};
 
-        let (mut sim, sale, cell, dealer) = dealer_market(5);
+        let (mut sim, sale, cell, dealer) = dealer_market(500);
         let ctx = sim.context_mut();
         std::sync::Arc::make_mut(&mut ctx.services.database)
             .config
@@ -563,7 +566,7 @@ mod tests {
         let bids = sale.bids(sim.context(), cell);
         assert_eq!(
             bids.first().map(|bid| (bid.buyer, bid.units, bid.price)),
-            Some((Account::Group(dealer), 1, 5))
+            Some((Account::Group(dealer), 1, 500))
         );
         assert_eq!(sim.save(), before);
         assert_eq!(posting_counts(&sim), postings);

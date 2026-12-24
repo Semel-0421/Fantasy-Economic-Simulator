@@ -660,7 +660,8 @@ impl Signer<'_> {
                 + config.contract_discount_per_unit * Fx::from_int(i64::from(quantity)),
         );
         let sell = self.settled_price(route.to_node, to_cell);
-        let unit = (i64::from(markets.price[route.from_cell as usize]) + 1)
+        let unit = (i64::from(markets.price[route.from_cell as usize])
+            + fes_data::money::LEAST_SUPPLY_MARKUP)
             .max(sell - discount.mul_int(sell));
         let weekly = i64::from(quantity) * unit;
         let held = cash(&self.ctx.world, buyer);

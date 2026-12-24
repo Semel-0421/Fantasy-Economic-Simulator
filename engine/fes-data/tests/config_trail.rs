@@ -18,7 +18,7 @@ fn defaults_match_the_spec() {
         c.trail_tile_time_permille,
         [250, 250, 400, 500, 1000, 250, 0]
     );
-    assert_eq!(c.trail_tile_charge, [1, 1, 2, 2, 4, 1, 0]);
+    assert_eq!(c.trail_tile_charge, [100, 100, 200, 200, 400, 100, 0]);
     assert_eq!(c.trail_river_time_permille, 250);
     assert_eq!(c.trail_max_turns, 3);
     assert_eq!(c.trail_max_per_place, 4);

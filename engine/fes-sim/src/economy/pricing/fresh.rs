@@ -209,7 +209,7 @@ impl Scratch<'_> {
                 let value = self.value_mul(market, cell, m);
                 let anchor = Fx::round_shift(i64::from(m.good_base_price[good]) * value);
                 // No price is above an `i32`, so an anchor above it is met by none.
-                let anchor = anchor.clamp(1, i64::from(i32::MAX));
+                let anchor = anchor.clamp(fes_data::money::LEAST_ANCHOR, i64::from(i32::MAX));
                 Member {
                     cell,
                     at_anchor: self.own_wish(market, good, anchor as i32, value, m, curve),

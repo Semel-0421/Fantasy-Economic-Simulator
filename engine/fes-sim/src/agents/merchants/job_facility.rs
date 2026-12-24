@@ -186,7 +186,7 @@ impl DetailedJob<'_> {
             return 0;
         }
         let value = i64::from(units) * i64::from(self.p.price[u(cell)]);
-        let due = Fx::mul_int_raw(value, self.toll_rate_by(road, good));
+        let due = Fx::mul_int_clamped(value, self.toll_rate_by(road, good));
         self.pay_facility_toll(owner, destination, due)
     }
 }

@@ -5,6 +5,7 @@ use common::bank_kit::*;
 use common::banks::{assert_shares_identity, player_at_branch};
 use common::{assert_conserved, build_sample};
 use fes_core::Fx;
+use fes_data::money::LEAST_SHARE_PRICE;
 use fes_data::FileDataSource;
 use fes_sim::agents::asset_prices::{
     asking_price, households_holder, list_shares, share_fundamental, share_price, Refs,
@@ -479,8 +480,8 @@ fn facility_buy_back_cancels_and_raises_the_other_parts() {
 fn venture_never_buys_back() {
     let mut sim = world();
     let v = venture(&sim);
-    sim.context_mut().world.get_mut::<VentureTable>().cash[v] += 1_000_000;
-    issue(&mut sim, 1_000_000);
+    sim.context_mut().world.get_mut::<VentureTable>().cash[v] += 100_000_000;
+    issue(&mut sim, 100_000_000);
     desk(&mut sim, |d| d.buy_back_facilities());
     assert_eq!(count(&sim, ven(v)), 100);
 }
@@ -679,7 +680,7 @@ fn groups_refill_is_a_paid_issue_to_the_group() {
     let f = company(&sim);
     hand(&mut sim, f, households(), 30);
     let g = group_of(&sim, f);
-    group_cash(&mut sim, g, 1_000_000);
+    group_cash(&mut sim, g, 100_000_000);
     let coins = 50 * fundamental(&sim, f);
     desk(&mut sim, |d| d.refill_as_paid_issue(f, g, coins));
     assert!(count(&sim, fac(f)) > 100);
@@ -852,10 +853,13 @@ fn share_price_takes_the_facilitys_loans_off() {
     loans.due.push(0);
     loans.overdue_weeks.push(0);
     assert_eq!(facility_debt(sim.world(), f), loan);
-    assert_eq!(fundamental(&sim, f), ((asking - loan) / 100).max(1));
+    assert_eq!(
+        fundamental(&sim, f),
+        ((asking - loan) / 100).max(LEAST_SHARE_PRICE)
+    );
     let last = sim.world().get::<NpcLoanTable>().count() - 1;
     sim.context_mut().world.get_mut::<NpcLoanTable>().balance[last] = asking * 2;
-    assert_eq!(fundamental(&sim, f), 1);
+    assert_eq!(fundamental(&sim, f), LEAST_SHARE_PRICE);
 }
 
 #[test]

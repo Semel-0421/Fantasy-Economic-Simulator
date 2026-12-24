@@ -145,12 +145,12 @@ fn relocation_settings_read_fixture_values() {
 #[test]
 fn relocation_settings_match_r82_in_code_and_shipped_data() {
     let defaults = SimulationConfig::defaults();
-    assert_eq!(defaults.relocation_fixed_cost, 50);
+    assert_eq!(defaults.relocation_fixed_cost, 5_000);
     assert_eq!(defaults.relocation_minimum_weeks, 4);
     assert_eq!(defaults.relocation_band_max_rows, [1, 4]);
     assert_eq!(
         [0, 1, 2, 4, 5].map(|rows| defaults.relocation_weekly_cap(rows)),
-        [0, 1500, 3000, 3000, 6000]
+        [0, 150_000, 300_000, 300_000, 600_000]
     );
     assert_eq!(defaults.tax_state_allotment_permille, None);
 
@@ -175,7 +175,7 @@ fn relocation_settings_match_r82_in_code_and_shipped_data() {
 fn restated_default_hashes_like_the_default() {
     let defaults = SimulationConfig::load(None).unwrap();
     let restated = load_rows(concat!(
-        "demand.max_cheap_permille,2000\nprice.min,1\n",
+        "demand.max_cheap_permille,2000\nprice.min,100\n",
         "market.commission_permille,0\nmarket.storage_permille_per_week,0\n"
     ))
     .unwrap();

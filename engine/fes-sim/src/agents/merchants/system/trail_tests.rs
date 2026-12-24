@@ -25,7 +25,7 @@ impl Rig {
         tolls.tariff.fill(Fx::from_ratio(1, 2).raw());
         tolls.specialty_surcharge.fill(0);
         let ctx = rig.sim.context_mut();
-        ctx.world.get_mut::<MarketStore>().price.fill(20);
+        ctx.world.get_mut::<MarketStore>().price.fill(2_000);
         let routes = ctx.services.get::<RouteTable>();
         let nodes = ctx.services.get::<NodeTable>();
         let markets = ctx.world.get::<MarketStore>();
@@ -51,7 +51,7 @@ impl Rig {
             job.collect_rows(a);
             job.x.household_need.clear();
             job.x.household_need.resize(job.p.price.len(), 1_000);
-            job.s.household_cash.fill(1_000_000);
+            job.s.household_cash.fill(100_000_000);
             f(job, a)
         })
     }

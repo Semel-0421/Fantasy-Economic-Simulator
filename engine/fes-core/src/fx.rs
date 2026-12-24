@@ -23,6 +23,17 @@ fn is_wide(a: i64, b: i64) -> bool {
     a.unsigned_abs() > SAFE_FACTOR || b.unsigned_abs() > SAFE_FACTOR
 }
 
+/// The exact Q16 product as an integer, rounded half away from zero.
+fn wide_product(value: i64, raw: i64) -> i128 {
+    let product = i128::from(value) * i128::from(raw);
+    let half = i128::from(HALF_RAW);
+    if product >= 0 {
+        (product + half) >> Fx::FRACTION_BITS
+    } else {
+        -((-product + half) >> Fx::FRACTION_BITS)
+    }
+}
+
 impl Fx {
     pub const FRACTION_BITS: u32 = 16;
     pub const ONE_RAW: i64 = 1 << Self::FRACTION_BITS;
@@ -65,16 +76,17 @@ impl Fx {
 
     /// `value * self`, rounded half away from zero.
     pub fn mul_int(self, value: i64) -> i64 {
-        let raw = self.0;
+        if is_wide(value, self.0) {
+            return narrow(wide_product(value, self.0));
+        }
+        Self::round_shift(value * self.0)
+    }
+
+    /// Like `mul_int` on a raw, held at the saturation bound of `mul_int_raw` instead of failing.
+    pub fn mul_int_clamped(value: i64, raw: i64) -> i64 {
         if is_wide(value, raw) {
-            let p = i128::from(value) * i128::from(raw);
-            let half = i128::from(HALF_RAW);
-            let r = if p >= 0 {
-                (p + half) >> 16
-            } else {
-                -((-p + half) >> 16)
-            };
-            return narrow(r);
+            let bound = i128::from(MAX_SHIFTABLE);
+            return narrow(wide_product(value, raw).clamp(-bound, bound));
         }
         Self::round_shift(value * raw)
     }

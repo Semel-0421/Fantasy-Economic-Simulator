@@ -107,7 +107,7 @@ fn step(sim: &mut Simulation, what: &str, cmds: Vec<Box<dyn Command>>) {
 fn player_actions_conserve_money() {
     let mut sim = build_sample(&[]);
     let city = node(&sim, CITY);
-    set_coins(&mut sim, city, 50_000);
+    set_coins(&mut sim, city, 5_000_000);
     assert_conserved(&sim, "setup");
     // Hand tools are a common good now (Task 8c); a precious specialty still needs a licence.
     let licensed = good(&sim, "solith_jewellery");
@@ -143,9 +143,9 @@ fn player_actions_conserve_money() {
             Box::new(FoundCompany {
                 headquarters: city,
                 focus: GuidanceAxis::Trade as u8,
-                cost: 1_000,
+                cost: 100_000,
             }),
-            Box::new(BankTransfer { amount: 5_000 }),
+            Box::new(BankTransfer { amount: 500_000 }),
             Box::new(BuyGoods {
                 good: bread,
                 quantity: 1,
@@ -159,17 +159,17 @@ fn player_actions_conserve_money() {
     for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
         markets.withdraw_owned(cell, lot.owner, lot.units);
     }
-    markets.price[cell] = 10;
-    markets.good_base_price[bread as usize] = 10;
+    markets.price[cell] = 1_000;
+    markets.good_base_price[bread as usize] = 1_000;
     assert_eq!(
         transfer(
             world,
             Account::Households(city),
             buyer,
-            20,
+            2_000,
             TransferKind::Transfer
         ),
-        20
+        2_000
     );
     step(
         &mut sim,
@@ -225,13 +225,13 @@ fn facility_and_policy(sim: &mut Simulation, city: i32, facility: usize) {
         vec![
             Box::new(TakeLoan {
                 lender,
-                amount: 500,
+                amount: 50_000,
             }),
             Box::new(Lobby {
                 nation,
                 policy: POLICY_TOLLS,
                 direction: 1,
-                amount: 300,
+                amount: 30_000,
                 base_good: -1,
             }),
         ],
@@ -246,7 +246,7 @@ fn travel_and_road(sim: &mut Simulation) {
         vec![Box::new(Exchange {
             from_continent: home,
             to_continent: 1 - home,
-            amount: 1_000,
+            amount: 100_000,
         })],
     );
     let village = node(sim, "aur_n1_r1_c1_v1");
@@ -276,7 +276,7 @@ fn travel_and_road(sim: &mut Simulation) {
 fn player_resale_is_capped_by_the_local_wholesalers_cash() {
     let mut sim = build_sample(&["markets.trader_spread_permille,250"]);
     let city = node(&sim, CITY);
-    set_coins(&mut sim, city, 1_000);
+    set_coins(&mut sim, city, 100_000);
     let player = Account::Player(local_continent(&sim) as i32);
     let bread = good(&sim, "bread");
     let (local, cell) = buy_then_empty_dealer(&mut sim, city, bread);
@@ -296,18 +296,18 @@ fn player_resale_is_capped_by_the_local_wholesalers_cash() {
         10
     );
 
-    // Three units at 99 and the fourth at 98 spend all 395 coins.
+    // Three units at 9,900 and the fourth at 9,800 spend all 39,500 coins.
     let world = &mut sim.context_mut().world;
     assert_eq!(
-        transfer(world, counterparty, buyer, 395, TransferKind::Transfer),
-        395
+        transfer(world, counterparty, buyer, 39_500, TransferKind::Transfer),
+        39_500
     );
     let saved = sim.save();
     let cash_records = sim.world().journal.records().to_vec();
     let goods = sim.world().journal.goods().to_vec();
     let preview = sim.preview_queued(&sale);
     assert_eq!(preview.error, None);
-    assert_eq!(preview.purse.coins[local_continent(&sim)], 395);
+    assert_eq!(preview.purse.coins[local_continent(&sim)], 39_500);
     assert!(preview.cargo.cart.contains(&(bread, 6)));
     assert_eq!(sim.save(), saved);
     assert_eq!(sim.world().journal.records(), cash_records);
@@ -341,10 +341,10 @@ fn assert_sale_legs(
 ) {
     let payments = &world.journal.records()[records_before..];
     let titles = &world.journal.goods()[goods_before..];
-    let expected_legs = [(3, 297), (1, 98)];
+    let expected_legs = [(3, 3 * 9_900), (1, 9_800)];
     assert_eq!(payments.len(), expected_legs.len());
     assert_eq!(titles.len(), expected_legs.len());
-    let mut dealer_cash = 395;
+    let mut dealer_cash = 39_500;
     for ((payment, lot), (units, amount)) in payments.iter().zip(titles).zip(expected_legs) {
         assert_eq!(
             (payment.payer, payment.payee, payment.amount, payment.kind),
@@ -366,8 +366,8 @@ fn buy_then_empty_dealer(sim: &mut Simulation, city: i32, bread: i32) -> (i32, u
     let counterparty = Account::Households(city);
     let markets = world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(city as usize, bread).unwrap();
-    markets.price[cell] = 100;
-    markets.good_base_price[bread as usize] = 100;
+    markets.price[cell] = 10_000;
+    markets.good_base_price[bread as usize] = 10_000;
     markets.good_base_demand[bread as usize] = 5_000;
     assert!(markets.consign_owned(cell, buyer, 10));
     BuyGoods {
@@ -377,10 +377,10 @@ fn buy_then_empty_dealer(sim: &mut Simulation, city: i32, bread: i32) -> (i32, u
     }
     .apply(sim.context_mut());
     let world = &mut sim.context_mut().world;
-    assert_eq!(world.get::<GroupTable>().cash[local as usize], 1_000);
+    assert_eq!(world.get::<GroupTable>().cash[local as usize], 100_000);
     assert_eq!(
-        transfer(world, buyer, counterparty, 1_000, TransferKind::Transfer),
-        1_000
+        transfer(world, buyer, counterparty, 100_000, TransferKind::Transfer),
+        100_000
     );
     (local, cell)
 }

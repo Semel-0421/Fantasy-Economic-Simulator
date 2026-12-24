@@ -66,6 +66,11 @@ fn nodes_match_csharp() {
     }
 }
 
+/// The recorded tables count in whole gold.
+fn in_gold(silver: i32) -> i32 {
+    (silver + 50) / 100
+}
+
 #[test]
 fn routes_match_csharp() {
     let (nodes, routes) = built_tables();
@@ -77,8 +82,12 @@ fn routes_match_csharp() {
         assert_eq!(at("from"), routes.from[r], "from {r}");
         assert_eq!(at("to"), routes.to[r], "to {r}");
         assert_eq!(at("travel_turns"), routes.travel_turns[r], "turns {r}");
-        assert_eq!(at("cost_per_unit"), routes.cost_per_unit[r], "cost {r}");
-        assert_eq!(at("base_fee"), routes.base_fee[r], "fee {r}");
+        assert_eq!(
+            at("cost_per_unit"),
+            in_gold(routes.cost_per_unit[r]),
+            "cost {r}"
+        );
+        assert_eq!(at("base_fee"), in_gold(routes.base_fee[r]), "fee {r}");
         assert_eq!(at("terrain"), i32::from(routes.terrain[r]), "terrain {r}");
     }
     let outgoing = fixture["outgoing"].as_array().expect("outgoing");
@@ -275,7 +284,13 @@ fn table_of(
 #[test]
 fn a_charge_survives_a_small_multiplier() {
     let mut config = config();
-    for (permille, cost, charged) in [(1, 0, 0), (1, 1, 1), (1, 496, 1), (1, 2_000, 2), (0, 7, 1)] {
+    for (permille, cost, charged) in [
+        (1, 0, 0),
+        (1, 100, 100),
+        (1, 49_600, 100),
+        (1, 200_000, 201),
+        (0, 700, 100),
+    ] {
         config
             .terrain_cost_multiplier
             .fill(Fx::from_permille(permille));

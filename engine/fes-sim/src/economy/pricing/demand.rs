@@ -193,7 +193,7 @@ fn weekly_on(
     if weekly_at_anchor == 0 {
         return WeeklyWish::default();
     }
-    let anchor = anchor.max(1);
+    let anchor = anchor.max(fes_data::money::LEAST_ANCHOR);
     let excess = ((i64::from(price) - anchor) << FB) / anchor;
     let ratio = (i64::from(price) << FB) / anchor;
     let necessity_share = Fx::ONE_RAW - luxury_share;

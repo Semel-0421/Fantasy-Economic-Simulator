@@ -57,7 +57,7 @@ fn one_works() -> (Simulation, usize) {
     table.level.fill(0);
     table.level[works] = 1;
     table.efficiency[works] = Fx::ONE_RAW;
-    table.cash[works] = 100_000;
+    table.cash[works] = 10_000_000;
     let world = &mut sim.context_mut().world;
     world.get_mut::<DemandForecast>().plan.fill(Fx::ONE_RAW);
     let markets = world.get_mut::<MarketStore>();
@@ -76,10 +76,10 @@ fn nation_of(sim: &Simulation, works: usize) -> usize {
 /// No nation lacks bullion, or every nation does and can pay for it.
 fn set_need(sim: &mut Simulation, lacking: bool) {
     let world = &mut sim.context_mut().world;
-    let target = if lacking { 1_000_000_000 } else { 0 };
+    let target = if lacking { 100_000_000_000 } else { 0 };
     world.get_mut::<Coinage>().path_target.fill(target);
     if lacking {
-        world.get_mut::<BankState>().reserve.fill(1_000_000_000);
+        world.get_mut::<BankState>().reserve.fill(100_000_000_000);
     }
 }
 
@@ -165,14 +165,14 @@ fn transmuted_solith_is_pre_empted() {
         .filter(|r| r.kind == TransferKind::MetalPurchase)
         .map(|r| (r.payee, r.amount))
         .collect();
-    assert_eq!(paid, [(Account::Facility(works as i32), 40 * 80)]);
+    assert_eq!(paid, [(Account::Facility(works as i32), 40 * 8_000)]);
     assert_eq!(bullion(&sim) - before, 40);
     assert_eq!(on_the_market(&sim, works), 0);
 
     // A crown that lacks only ten units leaves the rest to the market.
     let (mut sim, works) = one_works();
     set_need(&mut sim, true);
-    let coins = 10 * 80;
+    let coins = 10 * 8_000;
     sim.context_mut().world.get_mut::<BankState>().reserve[nation] = coins;
     produce(&mut sim);
     let taken = bullion(&sim) - before;
@@ -212,7 +212,7 @@ fn run_with_works(years: i32) {
         }));
     }
     for &f in &works {
-        move_coins(&mut sim, Account::Facility(f as i32), first, 2_000);
+        move_coins(&mut sim, Account::Facility(f as i32), first, 200_000);
     }
     let end = sim.turn() + 52 * years;
     while sim.turn() < end {

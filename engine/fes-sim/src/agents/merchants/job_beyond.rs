@@ -333,7 +333,7 @@ impl DetailedJob<'_> {
         }
         let carriage =
             Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)));
-        let toll = Fx::mul_int_raw(
+        let toll = Fx::mul_int_clamped(
             if value.cell >= 0 { value.here } else { worth },
             if arrival_levies_apply(self.p.routes, u(r)) {
                 value.toll_rate
@@ -341,7 +341,7 @@ impl DetailedJob<'_> {
                 0
             },
         );
-        worth - toll - Fx::mul_int_raw(1, carriage)
+        worth - toll - Fx::mul_int_clamped(1, carriage)
     }
 
     /// `beyond` with node values, routes and onward values taken from `memo`, which must hold only

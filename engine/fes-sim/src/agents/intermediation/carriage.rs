@@ -32,11 +32,11 @@ pub(crate) fn route_fee(
     units: i64,
 ) -> i64 {
     let unit = Fx::round_shift(unit_raw.wrapping_mul(factor_raw));
-    Fx::mul_int_raw(i64::from(base), cost_raw) + Fx::mul_int_raw(units, unit)
+    Fx::mul_int_clamped(i64::from(base), cost_raw) + Fx::mul_int_clamped(units, unit)
 }
 
 pub(crate) fn vehicle_upkeep(base: i64, trait_raw: i64, cost_raw: i64) -> i64 {
-    Fx::mul_int_raw(Fx::mul_int_raw(base, trait_raw), cost_raw)
+    Fx::mul_int_clamped(Fx::mul_int_clamped(base, trait_raw), cost_raw)
 }
 
 pub(crate) fn encounter_chance_at(danger: i64, vehicle: i64, value: i64, scale: i64) -> i64 {

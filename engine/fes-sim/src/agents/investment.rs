@@ -761,10 +761,9 @@ impl Investor<'_> {
         for line in &recipe.outputs {
             let price = self.price_of(node, line.good.0);
             output += i64::from(line.quantity) * price;
-            let base = line
-                .quantity
-                .wrapping_mul(markets.good_base_price[line.good.0 as usize]);
-            output -= config.facility_output_wage.mul_int(i64::from(base));
+            let base_price = markets.good_base_price[line.good.0 as usize];
+            let base = i64::from(line.quantity) * i64::from(base_price);
+            output -= config.facility_output_wage.mul_int(base);
             if line.good.grade() < cap {
                 let moved = config
                     .facility_aided_grade_up

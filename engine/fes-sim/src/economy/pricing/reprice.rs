@@ -7,6 +7,7 @@ use crate::economy::MarketStore;
 use crate::probe::Counter;
 use crate::seasons::offer::kept_cell;
 use fes_core::Fx;
+use fes_data::money::LEAST_PRICE_PULL;
 use fes_data::SimulationConfig;
 
 /// Pricing constants in raw Q16.
@@ -75,17 +76,17 @@ pub fn step(
         step_raw = -max_step;
     }
 
-    // Pull toward the anchor; at least one coin per update unless the market presses the other way.
+    // Pull toward the anchor; at least `LEAST_PRICE_PULL` per update unless the market presses the other way.
     let anchor = Fx::round_shift(i64::from(base_price).wrapping_mul(anchor_mul_raw));
     let current = i64::from(cell.price);
     let gap = anchor - current;
     let mut pull = Fx::round_shift(gap.wrapping_mul(p.anchor_raw).wrapping_mul(elapsed));
-    if pull == 0
+    if pull.abs() < LEAST_PRICE_PULL
         && gap != 0
         && p.anchor_raw != 0
         && (pressure_raw == 0 || (pressure_raw > 0) == (gap > 0))
     {
-        pull = if gap > 0 { 1 } else { -1 };
+        pull = gap.clamp(-LEAST_PRICE_PULL, LEAST_PRICE_PULL);
     }
 
     let mut next = current + Fx::round_shift(current.wrapping_mul(step_raw)) + pull;

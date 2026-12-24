@@ -43,8 +43,8 @@ pub(super) fn coins(scene: &Scene) -> Vec<i64> {
 #[test]
 fn signing_an_advance_posts_the_receipt_in_the_sellers_currency() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 1, 0, 10_000);
-        let (domestic, foreign) = foreign_seller(&mut s, 10_000);
+        let mut s = scene(detailed, 1, 0, 1_000_000);
+        let (domestic, foreign) = foreign_seller(&mut s, 1_000_000);
         add_row(&mut s.sim, s.from, SELLER);
         add_row(&mut s.sim, s.to, BUYER);
         let ctx = s.sim.context_mut();
@@ -53,14 +53,14 @@ fn signing_an_advance_posts_the_receipt_in_the_sellers_currency() {
         let groups = ctx.world.get_mut::<GroupTable>();
         groups.kind[SELLER as usize] = KIND_TRADING_COMPANY;
         groups.kind[BUYER as usize] = KIND_TRADING_COMPANY;
-        groups.cash[SELLER as usize] = 10_000;
+        groups.cash[SELLER as usize] = 1_000_000;
         let stock = ctx.world.get_mut::<MarketStore>();
         stock.stock.fill(0);
         for cell in 0..stock.stock.len() {
             crate::common::clear_market_cell(stock, cell);
         }
-        stock.price.fill(1);
-        stock.price[s.to_cell] = 12;
+        stock.price.fill(100);
+        stock.price[s.to_cell] = 1_200;
         assert!(stock.consign_owned(s.cell, Account::Group(SELLER), 500));
         ctx.world.get_mut::<DemandForecast>().forecast[s.to_cell] = 4 * 13;
         let opening = coins(&s);
@@ -98,17 +98,17 @@ fn signing_an_advance_posts_the_receipt_in_the_sellers_currency() {
 #[test]
 fn foreign_supplier_buys_source_spot_stock_with_the_same_turn_reserve() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 1, 0, 1_000);
-        let (domestic, foreign) = foreign_seller(&mut s, 1_000);
+        let mut s = scene(detailed, 1, 0, 100_000);
+        let (domestic, foreign) = foreign_seller(&mut s, 100_000);
         let ctx = s.sim.context_mut();
         let stock = ctx.world.get_mut::<MarketStore>();
         assert!(stock.consign_owned(s.cell, Account::Player(domestic as i32), 4));
-        ctx.world.get_mut::<BankState>().international_reserve[domestic] = 12;
+        ctx.world.get_mut::<BankState>().international_reserve[domestic] = 1_200;
         let before = coins(&s);
         s.contract(DeliveryTerm::SupplierCarries, 4, 1, 0);
         s.run_out(30);
         assert_eq!(coins(&s), before);
-        assert_eq!(s.contract_goods(), (4, 40));
+        assert_eq!(s.contract_goods(), (4, 4_000));
         assert!(s.breaches.is_empty());
         let journal = &s.sim.world().journal;
         let flow = journal.foreign_flows().first().unwrap();
@@ -116,22 +116,22 @@ fn foreign_supplier_buys_source_spot_stock_with_the_same_turn_reserve() {
             (flow.origin, flow.destination),
             (foreign as i32, domestic as i32)
         );
-        assert_eq!(journal.records()[flow.paid[0]].amount, 24);
-        assert_eq!(journal.records()[flow.received[0]].amount, 12);
+        assert_eq!(journal.records()[flow.paid[0]].amount, 2_400);
+        assert_eq!(journal.records()[flow.received[0]].amount, 1_200);
     }
 }
 
 #[test]
 fn refund_uses_the_signed_denomination_and_charges_the_receiving_buyer() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 0, 0, 1_000);
-        let id = s.contract(DeliveryTerm::SupplierCarries, 4, 1, 65);
-        let (domestic, foreign) = foreign_seller(&mut s, 1_000);
+        let mut s = scene(detailed, 0, 0, 100_000);
+        let id = s.contract(DeliveryTerm::SupplierCarries, 4, 1, 6_500);
+        let (domestic, foreign) = foreign_seller(&mut s, 100_000);
         s.sim
             .context_mut()
             .world
             .get_mut::<BankState>()
-            .international_reserve[domestic] = 1_000;
+            .international_reserve[domestic] = 100_000;
         let opening = coins(&s);
         let balances = (s.cash(SELLER), s.cash(BUYER));
         let fee = s
@@ -141,17 +141,17 @@ fn refund_uses_the_signed_denomination_and_charges_the_receiving_buyer() {
             .database
             .config
             .exchange_fee
-            .mul_int(65);
+            .mul_int(6_500);
         s.run_out(30);
         assert_eq!(coins(&s), opening);
         assert_eq!(
             (s.cash(SELLER), s.cash(BUYER)),
-            (balances.0 - 130, balances.1 + 65 - fee)
+            (balances.0 - 13_000, balances.1 + 6_500 - fee)
         );
         let terms = &s.world_contracts().intermediation.supply[&id];
         assert_eq!(terms.settlements.len(), 1);
         assert_eq!(terms.settlements[0].currency, domestic as i32);
-        assert_eq!(terms.settlements[0].refund, 65);
+        assert_eq!(terms.settlements[0].refund, 6_500);
         let journal = &s.sim.world().journal;
         let flow = journal.foreign_flows().last().unwrap();
         assert_eq!(
@@ -170,7 +170,7 @@ fn refund_uses_the_signed_denomination_and_charges_the_receiving_buyer() {
 #[test]
 fn buyer_dispatch_retries_a_reserve_shortfall_without_a_cash_breach() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 1, 8, 1_000);
+        let mut s = scene(detailed, 1, 8, 100_000);
         let (_, foreign) = foreign_seller(&mut s, 0);
         let before = coins(&s);
         let id = s.contract(DeliveryTerm::BuyerCarries, 4, 2, 0);
@@ -187,13 +187,13 @@ fn buyer_dispatch_retries_a_reserve_shortfall_without_a_cash_breach() {
             .context_mut()
             .world
             .get_mut::<BankState>()
-            .international_reserve[foreign] = 1_000;
+            .international_reserve[foreign] = 100_000;
         let after_funding = coins(&s);
         let ctx = s.sim.context_mut();
         ctx.world.get_mut::<SimClock>().turn += 1;
         MerchantSystem::default().run_detailed(ctx);
         s.run_out(30);
-        assert_eq!(s.contract_goods(), (8, 80));
+        assert_eq!(s.contract_goods(), (8, 8_000));
         assert_eq!(s.shelf(Account::Group(BUYER)), 8);
         assert_eq!(coins(&s), after_funding);
         assert!(s.breaches.is_empty());
@@ -201,29 +201,34 @@ fn buyer_dispatch_retries_a_reserve_shortfall_without_a_cash_breach() {
 }
 
 fn check_foreign_supply(detailed: bool, term: DeliveryTerm) {
-    let mut s = scene(detailed, 1, 4, 1_000);
-    let (_, foreign) = foreign_seller(&mut s, 1_000);
+    let mut s = scene(detailed, 1, 4, 100_000);
+    let (_, foreign) = foreign_seller(&mut s, 100_000);
     let opening = coins(&s);
     let id = s.contract(term, 4, 1, 0);
     s.turn();
     if term == DeliveryTerm::SupplierCarries {
         assert_eq!(s.contract_goods(), (0, 0));
     } else {
-        assert_eq!(s.contract_goods(), (4, 40));
+        assert_eq!(s.contract_goods(), (4, 4_000));
     }
     s.run_out(30);
     assert_eq!(coins(&s), opening);
-    assert_eq!(s.contract_goods(), (4, 40));
+    assert_eq!(s.contract_goods(), (4, 4_000));
     assert_eq!(s.shelf(Account::Group(BUYER)), 4);
     let fee_rate = s.sim.context().services.database.config.exchange_fee;
-    let fee = fee_rate.mul_int(80);
+    let fee = fee_rate.mul_int(8_000);
     let receipts = s
         .sim
         .world()
         .journal
         .records()
         .iter()
-        .filter(|leg| leg.kind == TransferKind::FxFee && leg.payer == Account::Group(SELLER))
+        // The fee on its carriage outlay is another, smaller one.
+        .filter(|leg| {
+            leg.kind == TransferKind::FxFee
+                && leg.payer == Account::Group(SELLER)
+                && leg.amount == fee
+        })
         .collect::<Vec<_>>();
     if fee > 0 {
         assert_eq!(receipts.len(), 1);
@@ -231,19 +236,18 @@ fn check_foreign_supply(detailed: bool, term: DeliveryTerm) {
             receipts[0].payee,
             Account::InternationalReserve(foreign as i32)
         );
-        assert_eq!(receipts[0].amount, fee);
     }
     assert!(s.sim.world().journal.records().iter().any(|leg| {
         leg.kind == TransferKind::Purchase
             && leg.payer == Account::InternationalReserve(foreign as i32)
             && leg.payee == Account::Group(SELLER)
-            && leg.amount == 80
+            && leg.amount == 8_000
     }));
     let terms = &s.world_contracts().intermediation.supply[&id];
     assert_eq!(terms.settled_units, 4);
     assert_eq!(
         terms.settlements.iter().map(|leg| leg.payment).sum::<i64>(),
-        40
+        4_000
     );
 }
 

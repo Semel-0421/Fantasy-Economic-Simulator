@@ -6,7 +6,7 @@
 use crate::common;
 
 use common::metals::set_turn;
-use common::sovereign_lots::{capital, other_capital, Capital};
+use common::sovereign_lots::{self, other_capital, Capital};
 use fes_sim::agents::defense::DefenseSystem;
 use fes_sim::agents::order_system::{place_buy_order, OrderSystem};
 use fes_sim::agents::production::lines::find_nearest_market;
@@ -34,6 +34,15 @@ const NO_CHARGES: [&str; 2] = [
     "households.luxury_tax_permille,0",
     "market.commission_permille,0",
 ];
+
+/// The capital with its three cells at a price of 2,500.
+fn capital(config: &[&str]) -> Capital {
+    let mut c = sovereign_lots::capital(config);
+    for cell in [c.mid, c.high, c.produce] {
+        c.clear(cell, 2_500);
+    }
+    c
+}
 
 fn reload(c: &mut Capital) {
     let services = &c.sim.context().services;
@@ -111,7 +120,7 @@ fn other_routes_never_see_a_sovereign_lot() {
     let (cell, noble, crown) = (c.produce, c.noble(), c.crown());
     assert!(c.consign(cell, noble, 1));
     assert!(c.consign(cell, crown, 1));
-    let buyer = c.dealer(10_000);
+    let buyer = c.dealer(1_000_000);
     let order = MarketOrder {
         buyer,
         cell,
@@ -136,7 +145,7 @@ fn sovereign_stock_only(c: &mut Capital, order: MarketOrder) {
     assert_eq!(c.markets().shelf_units(cell), 2);
 }
 
-/// One ordinary unit beside the sovereign ones, at a price of 25.
+/// One ordinary unit beside the sovereign ones, at a price of 2,500.
 fn beside_ordinary_stock(c: &mut Capital, order: MarketOrder) {
     let (cell, buyer, noble, crown) = (order.cell, order.buyer, c.noble(), c.crown());
     assert_eq!(c.markets_mut().withdraw_owned(cell, noble, 1), 1);
@@ -157,12 +166,12 @@ fn beside_ordinary_stock(c: &mut Capital, order: MarketOrder) {
     };
     let before = cash(c);
     let sale = clear_market_order(c.sim.context_mut(), order).expect("one ordinary unit");
-    assert_eq!((sale.unfilled, sale.gross), (4, 25));
+    assert_eq!((sale.unfilled, sale.gross), (4, 2_500));
     assert!(sale.fills.iter().all(|lot| lot.owner == seller));
     let Account::Group(g) = buyer else {
         unreachable!()
     };
-    assert_eq!(before[g as usize] - cash(c)[g as usize], 25);
+    assert_eq!(before[g as usize] - cash(c)[g as usize], 2_500);
     assert_eq!(mixed(c), (0, 1));
     assert_eq!(c.markets_mut().withdraw_owned(cell, crown, 1), 1);
     assert!(c.markets_mut().consign_owned(cell, seller, 1));
@@ -193,7 +202,7 @@ fn mix_survives_removal_reload_and_previews(c: &mut Capital, cell: usize) {
 /// Both preview restores (the player's command alone, then behind a command that reloads every
 /// section) put a mixed cell back as it was, though the previewed purchase emptied it.
 fn previews_keep_the_mix(c: &mut Capital, cell: usize) {
-    c.player_here(10_000);
+    c.player_here(1_000_000);
     let good = c.markets().cell_good[cell];
     let buy = PlayerCommand::BuyGoods {
         good,
@@ -234,7 +243,7 @@ fn sold_by(c: &Capital, seller: Account) -> Vec<(Account, i64, i64)> {
         .collect()
 }
 
-/// A capital whose produce cell (price 25) holds a noble's and a nation's unit, or, `mixed`, a
+/// A capital whose produce cell (price 2,500) holds a noble's and a nation's unit, or, `mixed`, a
 /// dealer's ordinary unit beside the nation's. Returns the dealer.
 fn route_scene(mixed: bool) -> (Capital, Account) {
     let mut c = capital(&NO_CHARGES);
@@ -255,7 +264,7 @@ fn route_scene(mixed: bool) -> (Capital, Account) {
 }
 
 /// The route took nothing from the sovereign stock; beside it, it bought the one ordinary unit
-/// for 25.
+/// for 2,500.
 fn assert_route_bought(c: &Capital, dealer: Account, buyer: Account, mixed: bool) {
     let (cell, noble, crown) = (c.produce, c.noble(), c.crown());
     assert_eq!(sold_by(c, noble), [], "mixed {mixed}");
@@ -264,7 +273,7 @@ fn assert_route_bought(c: &Capital, dealer: Account, buyer: Account, mixed: bool
     let m = c.markets();
     assert_eq!(m.owned_by(cell, crown), 1, "mixed {mixed}");
     if mixed {
-        assert_eq!(sold_by(c, dealer), [(buyer, 1, 25)]);
+        assert_eq!(sold_by(c, dealer), [(buyer, 1, 2_500)]);
         assert_eq!((m.owned_units(cell), m.shelf_units(cell)), (0, 1));
     } else {
         assert_eq!(m.owned_by(cell, noble), 1);
@@ -281,7 +290,7 @@ fn defence_never_buys_a_sovereign_lot() {
         ctx.world
             .get_mut::<BankState>()
             .reserve
-            .fill(1_000_000_000_000);
+            .fill(100_000_000_000_000);
         let mut defense = DefenseSystem::default();
         defense.initialize(ctx).expect("init");
         defense.execute(ctx).expect("defense");
@@ -295,9 +304,9 @@ fn standing_order_never_buys_a_sovereign_lot() {
         let (mut c, dealer) = route_scene(mixed);
         let (market, cell, buyer) = (c.market, c.produce, c.household());
         let ctx = c.sim.context_mut();
-        ctx.world.get_mut::<HouseholdCash>().cash[market] = 10_000;
+        ctx.world.get_mut::<HouseholdCash>().cash[market] = 1_000_000;
         let turn = ctx.turn();
-        place_buy_order(ctx, market as i32, cell as i32, 5, 25, turn + 4).expect("an order");
+        place_buy_order(ctx, market as i32, cell as i32, 5, 2_500, turn + 4).expect("an order");
         OrderSystem.execute(ctx).expect("orders");
         assert_route_bought(&c, dealer, buyer, mixed);
     }
@@ -310,7 +319,7 @@ fn venture_never_loads_a_sovereign_lot() {
         venture_fits_out(&mut c);
         let ventures = c.sim.world().get::<VentureTable>();
         let loaded = (ventures.units[0], ventures.stake[0]);
-        assert_eq!(loaded, if mixed { (1, 25) } else { (0, 0) });
+        assert_eq!(loaded, if mixed { (1, 2_500) } else { (0, 0) });
         assert_eq!(ventures.sail_until[0] >= 0, mixed);
         assert_route_bought(&c, dealer, Account::Venture(0), mixed);
     }
@@ -335,7 +344,7 @@ fn venture_fits_out(c: &mut Capital) {
         .expect("a port selling produce elsewhere on the continent");
     let capital = ctx.services.database.config.venture_capital;
     let markets = ctx.world.get_mut::<MarketStore>();
-    markets.price[dear] = 1_000;
+    markets.price[dear] = 100_000;
     let start = markets.market_cell_start[market] as usize;
     for other in start..start + markets.market_cell_count[market] as usize {
         if other != cell {
@@ -415,7 +424,7 @@ fn production_skips_an_unheld_owner() {
     let mut c = capital(&[NO_CHARGES[0], NO_CHARGES[1], "request.start_store_weeks,0"]);
     let (f, cell) = c.input_buyer();
     let crown = c.crown();
-    c.clear(cell, 25);
+    c.clear(cell, 2_500);
     let house = spare_noble(&c);
     let noble = Account::Noble(house as i32);
     assert!(
@@ -475,7 +484,7 @@ fn households_pay_at_the_sale() {
     assert_eq!(c.wallet() - wallet + c.purse() - purse, paid);
     assert_eq!(
         paid,
-        i64::from(sold) * 25,
+        i64::from(sold) * 2_500,
         "what a household seller would have received"
     );
     assert_eq!(c.queued_units(), sold);
@@ -487,7 +496,7 @@ fn player_pays_at_the_close() {
     let (cell, crown) = (c.mid, c.crown());
     assert!(c.consign(cell, crown, 10));
     c.sim.open_week().unwrap().unwrap();
-    c.player_here(10_000);
+    c.player_here(1_000_000);
     let good = c.markets().cell_good[cell];
     let wallet = c.wallet();
     let out = c
@@ -522,7 +531,7 @@ fn player_pays_at_the_close() {
     let from = c.sim.world().journal.records().len();
     c.sim.step().expect("step");
     let paid = paid_to(&c, crown, from);
-    assert!(paid.contains(&(Account::Player(0), 75)), "{paid:?}");
+    assert!(paid.contains(&(Account::Player(0), 3 * 2_500)), "{paid:?}");
     assert_eq!(held(&c), 0);
     assert!(c.queue().is_empty(), "the turn ends with an empty queue");
 }
@@ -531,7 +540,7 @@ fn facility_pays_for_its_input() {
     let mut c = capital(&[NO_CHARGES[0], NO_CHARGES[1], "request.start_store_weeks,0"]);
     let (f, cell) = c.input_buyer();
     let crown = c.crown();
-    c.clear(cell, 25);
+    c.clear(cell, 2_500);
     assert!(c.consign(cell, crown, 100_000));
     let from = c.sim.world().journal.records().len();
     let proceeds = c.sale_proceeds();
@@ -565,7 +574,7 @@ fn facility_pays_a_purse_for_its_input(owner: fn(&Capital) -> Account) -> i64 {
     let mut c = capital(&[NO_CHARGES[0], NO_CHARGES[1], "request.start_store_weeks,0"]);
     let (f, cell) = c.input_buyer();
     let noble = owner(&c);
-    c.clear(cell, 25);
+    c.clear(cell, 2_500);
     assert!(c.consign(cell, noble, 100_000));
     let held = |c: &Capital| match noble {
         Account::CrownPurse(n) => crate::common::fiscal::crown_of(&c.sim, n as usize),
@@ -593,11 +602,11 @@ fn facility_pays_a_purse_for_its_input(owner: fn(&Capital) -> Account) -> i64 {
         "the facility bought"
     );
     let sold = 100_000 - i64::from(c.markets().owned_by(cell, noble));
-    assert_eq!(transfers.iter().map(|t| t.1).sum::<i64>(), 25 * sold);
+    assert_eq!(transfers.iter().map(|t| t.1).sum::<i64>(), 2_500 * sold);
     assert_eq!(transfers, sales, "one transfer per sale");
     assert_eq!(held(&c) - purse, transfers.iter().map(|t| t.1).sum::<i64>());
     let sales = c.sim.world().get::<Credibility>().crown_sales[c.nation];
-    let of_crown = i64::from(noble == c.privy_purse()) * 25 * sold;
+    let of_crown = i64::from(noble == c.privy_purse()) * 2_500 * sold;
     assert_eq!(sales, of_crown, "each payment to the crown reported once");
     sales
 }
@@ -613,11 +622,11 @@ fn title_is_booked_after_the_sale_is_paid() {
     let left = c.markets().owned_by(cell, crown);
     let sold = 10 - left;
     assert!(sold > 0);
-    assert_eq!(c.wallet() - wallet, i64::from(sold) * 25);
+    assert_eq!(c.wallet() - wallet, i64::from(sold) * 2_500);
     assert_eq!(c.queued_units(), sold);
     let bullion = c.solith().0;
     assert_eq!(c.solith(), (bullion, 10, 0));
-    assert_eq!(c.sale_proceeds(), i64::from(sold) * 25);
+    assert_eq!(c.sale_proceeds(), i64::from(sold) * 2_500);
     assert!(c
         .queue()
         .iter()
@@ -654,8 +663,8 @@ fn partly_sold_lot_settles_once() {
         assert!(c.queue().is_empty());
         settle_sovereign_sales(c.sim.context_mut());
         assert_eq!(c.solith(), (held - 10, offered, sold));
-        // Start bullion is carried at par, so each unit leaves with 100.
-        assert_eq!(cost(&c), start - sold * 100);
+        // Start bullion is carried at par, so each unit leaves with 10,000.
+        assert_eq!(cost(&c), start - sold * 10_000);
         c.assert_offer("settled");
     }
     assert_eq!(c.markets().shelf_units(cell), 0);
@@ -877,7 +886,7 @@ fn step_records_and_previews_carry_the_queue() {
 
     // A preview of the player's purchase leaves the lots and the queue as they were.
     c.sim.open_week().unwrap().unwrap();
-    c.player_here(10_000);
+    c.player_here(1_000_000);
     let good = c.markets().cell_good[cell];
     let buy = PlayerCommand::BuyGoods {
         good,

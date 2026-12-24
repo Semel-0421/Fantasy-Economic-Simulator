@@ -493,7 +493,7 @@ fn no_bond_before_week_14() {
     };
     let nations = fiscal(&sim).nation_count();
     for turn in 0..=12 {
-        short_town(&mut sim, 0, 1_000_000);
+        short_town(&mut sim, 0, 100_000_000);
         for n in 0..nations {
             assert_eq!(player_room(&sim, n), 0, "turn {turn}, nation {n}");
             assert_eq!(desk_room(&sim, n), 0, "turn {turn}, nation {n}");
@@ -514,9 +514,9 @@ fn no_bond_before_week_14() {
 #[test]
 fn the_room_follows_expected_tax() {
     let mut sim = build_sample(&[]);
-    give_expected(&mut sim, 0, 40_000);
+    give_expected(&mut sim, 0, 4_000_000);
     let r1 = player_room(&sim, 0);
-    give_expected(&mut sim, 0, 80_000);
+    give_expected(&mut sim, 0, 8_000_000);
     let r2 = player_room(&sim, 0);
     assert!(r2 > r1 && r1 > 0, "{r1} then {r2}");
     give_expected(&mut sim, 0, 0);
@@ -527,19 +527,19 @@ fn the_room_follows_expected_tax() {
 #[test]
 fn service_never_exceeds_the_pledge_when_a_bond_is_sold() {
     let mut sim = build_sample(&[]);
-    give_expected(&mut sim, 0, 40_000);
-    fund_groups(&mut sim, 0, 20, |i| 20 + 2 * i);
-    short_town(&mut sim, 0, 100_000_000);
-    let small = desk_split(&sim, 0, 100_000_000)
+    give_expected(&mut sim, 0, 4_000_000);
+    fund_groups(&mut sim, 0, 20, |i| 2000 + 200 * i);
+    short_town(&mut sim, 0, 10_000_000_000);
+    let small = desk_split(&sim, 0, 10_000_000_000)
         .iter()
-        .filter(|part| (1..1_040).contains(&part.1))
+        .filter(|part| (1..104_000).contains(&part.1))
         .count();
-    assert!(small >= 20, "{small} buyers take fewer than 1,040 coins");
+    assert!(small >= 20, "{small} buyers take fewer than 104,000 coins");
     let cap = cap_of(&sim, 0);
     let (mut sales, mut small_row) = (0, false);
     for week in 0..30 {
         let before = debt(&sim, 0);
-        short_town(&mut sim, 0, 100_000_000);
+        short_town(&mut sim, 0, 10_000_000_000);
         credit_week(&mut sim);
         if debt(&sim, 0) <= before {
             continue;
@@ -550,10 +550,10 @@ fn service_never_exceeds_the_pledge_when_a_bond_is_sold() {
         let bonds = sim.world().get::<BondTable>();
         small_row |= state_row_indices(&sim, 0)
             .iter()
-            .any(|&r| bonds.face[r] < 1_040);
+            .any(|&r| bonds.face[r] < 104_000);
     }
     assert!(sales > 0, "a bond was sold");
-    assert!(small_row, "a row under 1,040 coins exists after a sale");
+    assert!(small_row, "a row under 104,000 coins exists after a sale");
     assert_conserved(&sim, "after the sales");
 }
 
@@ -575,7 +575,7 @@ fn a_negative_wallet_is_refused() {
 /// room count once, by the larger lack.
 #[test]
 fn a_town_sale_without_buyers_counts_as_unsold() {
-    const LACK: i64 = 200;
+    const LACK: i64 = 20_000;
     // The companies sell before the state and would take the buyers' coins.
     let no_companies = [
         "credit.company_debt_permille,0",
@@ -583,7 +583,7 @@ fn a_town_sale_without_buyers_counts_as_unsold() {
     ];
     for (buyers, unsold) in [(true, 0), (false, LACK)] {
         let mut sim = build_sample(&no_companies);
-        give_expected(&mut sim, 0, 100_000_000);
+        give_expected(&mut sim, 0, 10_000_000_000);
         assert!(desk_room(&sim, 0) > LACK, "buyers for all of it");
         if !buyers {
             drain_buyers(&mut sim, 0);
@@ -602,9 +602,9 @@ fn a_town_sale_without_buyers_counts_as_unsold() {
         assert_eq!(unsold_of(&sim, 0), unsold, "buyers: {buyers}");
         if !buyers {
             drain_wallet(&mut sim, 0);
-            for bill in [LACK + 100, LACK] {
+            for bill in [LACK + 10_000, LACK] {
                 fes_sim::economy::emergency::pay_bill(sim.context_mut(), 0, bill);
-                assert_eq!(unsold_of(&sim, 0), LACK + 100, "bill {bill}");
+                assert_eq!(unsold_of(&sim, 0), LACK + 10_000, "bill {bill}");
             }
         }
     }
@@ -613,8 +613,8 @@ fn a_town_sale_without_buyers_counts_as_unsold() {
 #[test]
 fn one_more_coin_would_not_fit() {
     let mut sim = build_sample(&[]);
-    give_expected(&mut sim, 0, 40_000);
-    add_state_bond(&mut sim, 0, 0, 7_000);
+    give_expected(&mut sim, 0, 4_000_000);
+    add_state_bond(&mut sim, 0, 0, 700_000);
     let cap = cap_of(&sim, 0);
     for holder in [BOND_PLAYER_HOLDER, 0] {
         let r = room_for(&sim, 0, holder);
@@ -627,8 +627,9 @@ fn one_more_coin_would_not_fit() {
 #[test]
 fn one_more_coin_would_not_fit_with_the_desks_split() {
     let mut sim = build_sample(&[]);
-    give_expected(&mut sim, 0, 800);
-    fund_groups(&mut sim, 0, 6, |i| 150 + 10 * i);
+    // Room for more than the postal bank's 250,000, which it takes first.
+    give_expected(&mut sim, 0, 160_000);
+    fund_groups(&mut sim, 0, 6, |i| 15_000 + 1000 * i);
     let cap = cap_of(&sim, 0);
     let r = desk_room(&sim, 0);
     let offered: i64 = desk_split(&sim, 0, i64::MAX / 4).iter().map(|p| p.1).sum();
@@ -701,11 +702,11 @@ fn no_part_of_the_desks_split_falls_as_the_amount_grows() {
 #[test]
 fn a_sale_below_the_room_fits_the_pledge_too() {
     let mut sim = build_sample(&[]);
-    fund_groups(&mut sim, 0, 6, |i| 90 + 13 * i);
-    give_expected(&mut sim, 0, 2_000);
+    fund_groups(&mut sim, 0, 6, |i| 9000 + 1300 * i);
+    give_expected(&mut sim, 0, 200_000);
     let (cap, room) = (cap_of(&sim, 0), desk_room(&sim, 0));
-    assert!(room > 20);
-    for amount in room - 20..=room {
+    assert!(room > 2000);
+    for amount in room - 2000..=room {
         let service = service_due(&sim, 0, &desk_split(&sim, 0, amount));
         assert!(
             service <= cap,
@@ -762,8 +763,8 @@ fn a_cap_past_the_range_of_coins_does_not_overflow() {
 #[test]
 fn the_desks_room_ends_at_what_is_offered() {
     let mut sim = build_sample(&[]);
-    give_expected(&mut sim, 0, 40_000_000);
-    fund_groups(&mut sim, 0, 3, |i| 150 + 10 * i);
+    give_expected(&mut sim, 0, 4_000_000_000);
+    fund_groups(&mut sim, 0, 3, |i| 15_000 + 1000 * i);
     let mut offers = offers_now(&sim);
     let offered: i64 = desk_split(&sim, 0, i64::MAX / 4).iter().map(|p| p.1).sum();
     let room = desk_room(&sim, 0);
@@ -788,13 +789,13 @@ fn a_world_without_bonds_has_no_service() {
 fn a_nation_over_the_cap_sells_nothing_and_does_not_panic() {
     // Company bonds are sold first and would take what the funds offer this week.
     let mut sim = build_sample(&["credit.company_debt_permille,0"]);
-    add_player_state_bond(&mut sim, 0, 50_000);
-    give_expected(&mut sim, 0, 1_000);
-    give_expected(&mut sim, 1, 1_000_000);
+    add_player_state_bond(&mut sim, 0, 5_000_000);
+    give_expected(&mut sim, 0, 100_000);
+    give_expected(&mut sim, 1, 100_000_000);
     assert!(service_due(&sim, 0, &[]) > cap_of(&sim, 0));
     assert!(desk_room(&sim, 1) > 0);
-    short_town(&mut sim, 0, 1_000_000);
-    short_town(&mut sim, 1, 1_000_000);
+    short_town(&mut sim, 0, 100_000_000);
+    short_town(&mut sim, 1, 100_000_000);
     let (rows, owed) = (state_row_indices(&sim, 0).len(), debt(&sim, 0));
     credit_week(&mut sim);
     assert_eq!(state_row_indices(&sim, 0).len(), rows);
@@ -807,7 +808,7 @@ fn the_schedule_matches_what_the_engine_charges() {
     for fiscal_credit in [1_000, 500] {
         let mut sim = build_sample(&[BONDS_OFF]);
         sim.context_mut().world.get_mut::<Credibility>().fiscal[0] = fiscal_credit;
-        for face in [104_000, 700, 30, 1] {
+        for face in [10_400_000, 70_000, 3000, 100] {
             push_player_state_bond(&mut sim, 0, face);
         }
         assert_eq!(state_row_indices(&sim, 0).len(), 4);
@@ -827,30 +828,30 @@ fn the_schedule_matches_what_the_engine_charges() {
 fn many_small_rows_cost_more_than_one_large_one() {
     let mut sim = build_sample(&[]);
     for _ in 0..100 {
-        push_player_state_bond(&mut sim, 0, 10);
+        push_player_state_bond(&mut sim, 0, 1000);
     }
-    add_player_state_bond(&mut sim, 1, 1_000);
+    add_player_state_bond(&mut sim, 1, 100_000);
     let config = sim.context().services.database.config.clone();
     let weeks = i64::from(config.state_bond_weeks);
-    let interest_of_a_row = service_year(10, weeks, |face| {
+    let interest_of_a_row = service_year(1000, weeks, |face| {
         weekly_accrual(sim.world(), &config, !0, face)
     })
-    .0 - 10;
+    .0 - 1000;
     let (many, one) = (service_due(&sim, 0, &[]), service_due(&sim, 1, &[]));
-    assert_eq!(many, 1_000 + 100 * interest_of_a_row);
+    assert_eq!(many, 100_000 + 100 * interest_of_a_row);
     assert!(many > one, "{many} against {one}");
-    give_expected(&mut sim, 0, 40_000);
-    give_expected(&mut sim, 1, 40_000);
+    give_expected(&mut sim, 0, 4_000_000);
+    give_expected(&mut sim, 1, 4_000_000);
     assert!(player_room(&sim, 0) < player_room(&sim, 1));
 }
 
 #[test]
 fn the_switch_at_zero_sells_nothing() {
     let mut sim = build_sample(&[BONDS_OFF]);
-    give_expected(&mut sim, 0, 1_000_000);
+    give_expected(&mut sim, 0, 100_000_000);
     assert_eq!(player_room(&sim, 0), 0);
     assert_eq!(desk_room(&sim, 0), 0);
-    short_town(&mut sim, 0, 1_000_000);
+    short_town(&mut sim, 0, 100_000_000);
     credit_week(&mut sim);
     assert_eq!(debt(&sim, 0), 0);
 }
@@ -858,7 +859,7 @@ fn the_switch_at_zero_sells_nothing() {
 #[test]
 fn the_year_end_ratio_is_service_over_pledge() {
     let mut sim = build_sample(&[BONDS_OFF, "fiscal.expect_keep_permille,1000"]);
-    add_player_state_bond(&mut sim, 0, 50_000);
+    add_player_state_bond(&mut sim, 0, 5_000_000);
     let ratio =
         |sim: &Simulation, n: usize| sim.world().get::<Credibility>().year_end_debt_ratio[n];
     let pledge = sim
@@ -869,15 +870,15 @@ fn the_year_end_ratio_is_service_over_pledge() {
         .fiscal
         .pledge_permille;
     step_to(&mut sim, 51);
-    give_expected(&mut sim, 0, 40_000);
+    give_expected(&mut sim, 0, 4_000_000);
     sim.step().unwrap();
     assert_eq!(
         fiscal(&sim).expected[0],
-        40_000,
+        4_000_000,
         "E is kept whole in this test"
     );
     let due = service_due(&sim, 0, &[]);
-    assert_eq!(ratio(&sim, 0), debt_ratio(due, 40_000, pledge));
+    assert_eq!(ratio(&sim, 0), debt_ratio(due, 4_000_000, pledge));
     assert!((1..=1000).contains(&ratio(&sim, 0)));
     assert_eq!(ratio(&sim, 1), 0, "no debt");
     step_to(&mut sim, 103);
@@ -1018,16 +1019,16 @@ fn a_forced_sale_takes_each_rows_own_face() {
 #[test]
 fn overdue_principal_is_counted_once() {
     let mut sim = build_sample(&[]);
-    push_player_state_bond(&mut sim, 0, 104_000);
+    push_player_state_bond(&mut sim, 0, 10_400_000);
     let row = state_row_indices(&sim, 0)[0];
-    owe(&mut sim, row, 300, 40);
-    fiscal_mut(&mut sim).arrears[0] = 340;
+    owe(&mut sim, row, 30_000, 4000);
+    fiscal_mut(&mut sim).arrears[0] = 34_000;
     let config = sim.context().services.database.config.clone();
-    let scheduled = service_year(103_700, i64::from(config.state_bond_weeks), |face| {
+    let scheduled = service_year(10_370_000, i64::from(config.state_bond_weeks), |face| {
         weekly_accrual(sim.world(), &config, !0, face)
     })
     .0;
-    assert_eq!(service_due(&sim, 0, &[]), 340 + scheduled);
+    assert_eq!(service_due(&sim, 0, &[]), 34_000 + scheduled);
 }
 
 #[test]
@@ -1116,14 +1117,14 @@ fn a_nation_without_debt_sets_nothing_aside() {
 #[test]
 fn a_quarter_of_the_weeks_tax_goes_to_the_fund() {
     let mut sim = quiet_world();
-    push_player_state_bond(&mut sim, 0, 104_000);
-    assert!(service_due(&sim, 0, &[]) > 5_000);
+    push_player_state_bond(&mut sim, 0, 10_400_000);
+    assert!(service_due(&sim, 0, &[]) > 500_000);
     let before = wallet_of(&sim, 0);
-    pay_tax(&mut sim, 0, 1_000);
-    let served = quiet_week(&mut sim, 1_000);
-    assert_eq!(fiscal(&sim).receipts_year[0], 1_000, "no other tax");
-    assert_eq!(fund_of(&sim, 0), 250);
-    assert_eq!(wallet_of(&sim, 0), before + 750 - served);
+    pay_tax(&mut sim, 0, 100_000);
+    let served = quiet_week(&mut sim, 100_000);
+    assert_eq!(fiscal(&sim).receipts_year[0], 100_000, "no other tax");
+    assert_eq!(fund_of(&sim, 0), 25_000);
+    assert_eq!(wallet_of(&sim, 0), before + 75_000 - served);
     assert_eq!((fiscal(&sim).pending[0], fiscal(&sim).remainder[0]), (0, 0));
     assert_conserved(&sim, "after the pledge");
 }
@@ -1131,62 +1132,67 @@ fn a_quarter_of_the_weeks_tax_goes_to_the_fund() {
 #[test]
 fn the_fund_stops_at_a_years_service() {
     let mut sim = quiet_world();
-    push_player_state_bond(&mut sim, 0, 104_000);
+    push_player_state_bond(&mut sim, 0, 10_400_000);
     let mut funds = Vec::new();
     for _ in 0..4 {
-        pay_tax(&mut sim, 0, 20_000);
-        quiet_week(&mut sim, 20_000);
+        pay_tax(&mut sim, 0, 2_000_000);
+        quiet_week(&mut sim, 2_000_000);
         assert!(fund_of(&sim, 0) <= service_due(&sim, 0, &[]));
         funds.push(fund_of(&sim, 0));
     }
-    assert_eq!(funds[0], 5_000, "the first week is not enough");
+    assert_eq!(funds[0], 500_000, "the first week is not enough");
     assert_eq!(funds[3], service_due(&sim, 0, &[]));
 }
 
 #[test]
 fn a_refund_week_pledges_nothing() {
     let mut sim = quiet_world();
-    push_player_state_bond(&mut sim, 0, 104_000);
+    push_player_state_bond(&mut sim, 0, 10_400_000);
     let own = own_account(&sim, 0);
-    pay_tax(&mut sim, 0, 100);
+    pay_tax(&mut sim, 0, 10_000);
     let world = &mut sim.context_mut().world;
     let kind = TransferKind::CompanyTaxRefund;
-    assert_eq!(transfer(world, wallet(0), own, 140, kind), 140);
-    quiet_week(&mut sim, -40);
-    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (0, -40));
-    pay_tax(&mut sim, 0, 100);
-    quiet_week(&mut sim, 100);
-    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (15, 0));
+    assert_eq!(transfer(world, wallet(0), own, 14_000, kind), 14_000);
+    quiet_week(&mut sim, -4000);
+    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (0, -4000));
+    pay_tax(&mut sim, 0, 10_000);
+    quiet_week(&mut sim, 10_000);
+    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (1500, 0));
 }
 
 #[test]
 fn a_pledge_the_wallet_cannot_pay_is_not_lost() {
     let mut sim = quiet_world();
-    push_player_state_bond(&mut sim, 0, 104_000);
+    push_player_state_bond(&mut sim, 0, 10_400_000);
     assert_eq!((fund_of(&sim, 0), crown_of(&sim, 0)), (0, 0));
-    pay_tax(&mut sim, 0, 1_000);
+    pay_tax(&mut sim, 0, 100_000);
     drain_wallet(&mut sim, 0);
-    quiet_week(&mut sim, 1_000);
-    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (0, 1_000));
+    quiet_week(&mut sim, 100_000);
+    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (0, 100_000));
     let owed = fiscal(&sim).arrears[0];
     assert!(owed > 0);
-    pay_wallet(&mut sim, 0, 3 * owed + 1_000, TransferKind::InternalFunding);
+    pay_wallet(
+        &mut sim,
+        0,
+        3 * owed + 100_000,
+        TransferKind::InternalFunding,
+    );
     quiet_week(&mut sim, 0);
-    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (250, 0));
+    assert_eq!((fund_of(&sim, 0), fiscal(&sim).pending[0]), (25_000, 0));
 }
 
 #[test]
 fn short_weeks_lose_no_part_of_the_pledge() {
     for pledge in [300, 600] {
         let mut sim = quiet_world_with(&[&format!("fiscal.pledge_permille,{pledge}")]);
-        push_player_state_bond(&mut sim, 0, 1_040);
+        push_player_state_bond(&mut sim, 0, 104_000);
         let (mut owed, mut pledged, mut short) = (0, 0, 0);
         for week in 0..9 {
             // Seven weeks that end with too few coins, then two that pay everything.
             let (net, left) = if week < 7 {
-                (10, 1 + week % 3)
+                (1000, 100 * (1 + week % 3))
             } else {
-                (0, 1_000)
+                (0, 100_000)
             };
             pay_tax(&mut sim, 0, net);
             drain_wallet(&mut sim, 0);
@@ -1210,16 +1216,16 @@ fn short_weeks_lose_no_part_of_the_pledge() {
 fn a_refund_before_the_first_bond_is_not_held_against_it() {
     let mut sim = quiet_world();
     let own = own_account(&sim, 0);
-    pay_wallet(&mut sim, 0, 10_000, TransferKind::InternalFunding);
+    pay_wallet(&mut sim, 0, 1_000_000, TransferKind::InternalFunding);
     let world = &mut sim.context_mut().world;
     let kind = TransferKind::CompanyTaxRefund;
-    assert_eq!(transfer(world, wallet(0), own, 10_000, kind), 10_000);
-    quiet_week(&mut sim, -10_000);
+    assert_eq!(transfer(world, wallet(0), own, 1_000_000, kind), 1_000_000);
+    quiet_week(&mut sim, -1_000_000);
     assert_eq!((fiscal(&sim).pending[0], fiscal(&sim).remainder[0]), (0, 0));
-    push_player_state_bond(&mut sim, 0, 104_000);
-    pay_tax(&mut sim, 0, 10_000);
-    quiet_week(&mut sim, 10_000);
-    assert_eq!(fund_of(&sim, 0), 2_500);
+    push_player_state_bond(&mut sim, 0, 10_400_000);
+    pay_tax(&mut sim, 0, 1_000_000);
+    quiet_week(&mut sim, 1_000_000);
+    assert_eq!(fund_of(&sim, 0), 250_000);
 }
 
 #[test]
@@ -1292,18 +1298,18 @@ fn the_grant_never_counts_in_e() {
     let (mut a, mut b) = (build_sample(&[]), build_sample(&[]));
     for sim in [&mut a, &mut b] {
         step_to(sim, 51);
-        fund_own_account(sim, 0, 5_000);
-        set_short(sim, 0, 100_000);
+        fund_own_account(sim, 0, 500_000);
+        set_short(sim, 0, 10_000_000);
     }
-    fill_purse(&mut a, 0, 5_000);
-    fund_own_account(&mut b, 0, 5_000);
+    fill_purse(&mut a, 0, 500_000);
+    fund_own_account(&mut b, 0, 500_000);
     let (e, before) = (fiscal(&a).expected[0], fiscal(&a).receipts_year[0]);
     a.step().unwrap();
     b.step().unwrap();
     let records = turn_records(&a);
     let more = grants(&records, 0).iter().sum::<i64>();
     let base = grants(&turn_records(&b), 0).iter().sum::<i64>();
-    assert_eq!(more, base + 5_000, "the purse gave its coins");
+    assert_eq!(more, base + 500_000, "the purse gave its coins");
     let tax = tax_of(&records, 0);
     assert_eq!(tax, tax_of(&turn_records(&b), 0));
     let (fa, fb) = (fiscal(&a), fiscal(&b));

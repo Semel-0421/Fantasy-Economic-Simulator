@@ -244,7 +244,7 @@ fn seed_foreign_collateral(
     let good = world.get::<MarketStore>().cell_good[cell];
     let holder = warehouse_holder(f as i32);
 
-    world.get_mut::<HouseholdCash>().cash.fill(1_000_000);
+    world.get_mut::<HouseholdCash>().cash.fill(100_000_000);
     match asset {
         Asset::Deposit => {
             let bank = world.get_mut::<BankState>();
@@ -285,9 +285,9 @@ fn seed_foreign_collateral(
         }
         Asset::Cargo => {
             world.get_mut::<GroupTable>().add_wholesaler(node);
-            world.get_mut::<GroupTable>().cash.fill(1_000_000);
+            world.get_mut::<GroupTable>().cash.fill(100_000_000);
             world.get_mut::<HouseholdCash>().pending_units[cell] = 100_000;
-            world.get_mut::<MarketStore>().price[cell] = 20;
+            world.get_mut::<MarketStore>().price[cell] = 2_000;
             world.get_mut::<FacilityTable>().owner[f] = OWNER_PLAYER;
             let cargo = world.get_mut::<CargoTable>();
             cargo.add_lot(
@@ -296,7 +296,7 @@ fn seed_foreign_collateral(
                 CargoLot::in_currency(
                     2,
                     Some(InventoryBasis {
-                        book: 7,
+                        book: 700,
                         group: None,
                         tax: None,
                     }),
@@ -304,7 +304,7 @@ fn seed_foreign_collateral(
                 ),
             );
             cargo.change(holder, good, 1);
-            19
+            1_900
         }
     }
 }
@@ -342,7 +342,7 @@ fn assert_cargo_sale_costs(world: &WorldState, asset: Asset, funded: i32, origin
             costs[0],
             PlayerSaleCost {
                 units: known,
-                valuation: Some((dest, 7 * known / 2)),
+                valuation: Some((dest, 700 * known / 2)),
             }
         );
         assert_eq!(
@@ -459,7 +459,7 @@ fn seed_merchant_cargo(
         CargoLot::loaded(
             3,
             Some(InventoryBasis {
-                book: 30,
+                book: 3_000,
                 group: None,
                 tax: None,
             }),
@@ -488,7 +488,7 @@ fn assert_dealer_holds_released_lot(
         panic!("one evidenced inventory release");
     };
     assert_eq!(released.group, seller_group);
-    assert_eq!(released.basis.unwrap().book, 20);
+    assert_eq!(released.basis.unwrap().book, 2_000);
     assert_eq!(world.journal.goods()[released.goods_index].qty, 2);
 }
 
@@ -520,7 +520,7 @@ fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
         .unwrap();
     let good = markets.cell_good[cell];
     let nation = r.banks.nation_of(r.nodes, node);
-    let price = 19;
+    let price = 1_900;
     let a = 0;
     let holder = merchant_holder(a as i32);
     let seller_group = world.get_mut::<GroupTable>().add(
@@ -535,8 +535,8 @@ fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
     let payer = world.household_account_node(node);
     let households = world.get_mut::<HouseholdCash>();
     households.pending_units[cell] = 100_000;
-    households.cash[payer as usize] = 1_000_000;
-    world.get_mut::<MarketStore>().price[cell] = 20;
+    households.cash[payer as usize] = 100_000_000;
+    world.get_mut::<MarketStore>().price[cell] = 2_000;
     seed_merchant_cargo(world, a, node, seller_group, good, source);
     let loans = world.get_mut::<NpcLoanTable>();
     let l = loans.borrower.len();

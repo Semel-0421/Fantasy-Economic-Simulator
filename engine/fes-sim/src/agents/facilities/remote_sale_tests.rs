@@ -41,7 +41,7 @@ fn opening_hire_waits_for_titled_output_and_unfilled_work_expires_after_reload()
     use crate::agents::ProductionSystem;
 
     for mode in [1, 2] {
-        let mut rig = SaleRig::new(mode, 50_000);
+        let mut rig = SaleRig::new(mode, 5_000_000);
         let row = rig.add_row(false);
         let (destination, cell) = opening_destination(&rig);
         fund_opening_sale(&mut rig, row, cell);
@@ -147,7 +147,7 @@ fn fund_opening_sale(rig: &mut SaleRig, row: i32, destination: usize) {
     markets.lots = Default::default();
     markets.weekly_demand.fill(0);
     markets.good_base_price[rig.good as usize] = REMOTE_PRICE;
-    markets.price.fill(1);
+    markets.price.fill(100);
     markets.price[destination] = REMOTE_PRICE;
 
     let lines = crate::agents::production::lines_of(ctx);
@@ -201,7 +201,7 @@ fn quarterly_facility_sales_registered() {
 
 const UNITS: i32 = 6;
 const OPENING: i32 = WEEKS_PER_QUARTER;
-const REMOTE_PRICE: i32 = 2_000;
+const REMOTE_PRICE: i32 = 200_000;
 
 struct SaleRig {
     sim: Simulation,
@@ -331,11 +331,11 @@ impl SaleRig {
         let markets = ctx.world.get_mut::<MarketStore>();
         markets.lots = Default::default();
         markets.weekly_demand.fill(100);
-        markets.price.fill(1);
+        markets.price.fill(100);
         markets.price[destinations[0].1] = REMOTE_PRICE;
         markets.consign_owned(cell, Account::Facility(facility), UNITS);
         let households = ctx.world.get_mut::<HouseholdCash>();
-        households.cash.fill(1_000_000);
+        households.cash.fill(100_000_000);
         households.pending_units.fill(100);
         ctx.world.get_mut::<AgentTable>().mode.fill(0);
         assert!(
@@ -376,12 +376,12 @@ impl SaleRig {
         let agents = ctx.world.get_mut::<AgentTable>();
         let row = agents.add(self.origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
         agents.group[row] = group;
-        agents.cash[row] = 100;
+        agents.cash[row] = 10_000;
         agents.vehicle[row] = 2;
         let count = agents.count();
         let income = ctx.world.get_mut::<IncomeTaxState>();
         income.merchant_start.resize(count, 0);
-        income.merchant_start[row] = 100;
+        income.merchant_start[row] = 10_000;
         income.opened = true;
         if employed {
             ctx.world
@@ -477,7 +477,7 @@ impl SaleRig {
                 buyer: Account::Households(self.origin),
                 cell: self.cell,
                 units: UNITS,
-                limit: 1,
+                limit: 100,
             },
         )
         .expect("funded households buy the local shelf");
@@ -489,13 +489,13 @@ impl SaleRig {
 fn quarterly_facility_sale_freight_changes_the_winning_destination() {
     for mode in [1, 2] {
         for (expensive, destination) in [(false, 0), (true, 1)] {
-            let mut rig = SaleRig::new(mode, 100_000);
-            rig.provider(KIND_CARRIER, rig.origin, 100_000);
+            let mut rig = SaleRig::new(mode, 10_000_000);
+            rig.provider(KIND_CARRIER, rig.origin, 10_000_000);
             let ctx = rig.sim.context_mut();
-            ctx.world.get_mut::<MarketStore>().price[rig.destinations[1].1] = 1_800;
+            ctx.world.get_mut::<MarketStore>().price[rig.destinations[1].1] = 180_000;
             let routes = ctx.services.get_mut::<RouteTable>();
             routes.base_fee.fill(0);
-            routes.base_fee[rig.destinations[0].2 as usize] = if expensive { 8_000 } else { 0 };
+            routes.base_fee[rig.destinations[0].2 as usize] = if expensive { 800_000 } else { 0 };
             rig.finance();
             let world = rig.sim.world();
             let contracts = world.get::<ContractTable>();
@@ -519,7 +519,7 @@ struct ContractedFreight {
 
 fn stock_remote_lot(rig: &mut SaleRig, owner: Account, destination: i32) {
     let basis = InventoryBasis {
-        book: i64::from(UNITS) * 17,
+        book: i64::from(UNITS) * 1_700,
         group: None,
         tax: None,
     };
@@ -578,7 +578,7 @@ fn assert_shelf_lot_survives_reload(
     assert_eq!(lot.units, units);
     assert_eq!(
         lot.basis.and_then(InventoryBasis::book_cost),
-        Some(i64::from(units) * 17)
+        Some(i64::from(units) * 1_700)
     );
     assert_eq!(
         cargo.quantity_of(facility_market_holder(rig.origin), rig.good),
@@ -644,7 +644,7 @@ fn assert_sale_settled_in_owner_currency(
 }
 
 fn check_contract_pays_and_receives_in_its_own_account(mode: i32) {
-    let opening = 100_000;
+    let opening = 10_000_000;
     let mut rig = SaleRig::new(mode, opening);
     let (carrier, row) = rig.provider(KIND_CARRIER, rig.origin, opening);
     let destination = rig.destinations[0].0;
@@ -694,7 +694,7 @@ fn quarterly_facility_sale_contracts_pays_and_receives_in_its_own_account() {
 #[test]
 fn quarterly_facility_sale_can_sell_the_exact_lot_to_a_trading_company() {
     for mode in [1, 2] {
-        let opening = 100_000;
+        let opening = 10_000_000;
         let mut rig = SaleRig::new(mode, opening);
         let owner = rig.owner();
         let ctx = rig.sim.context_mut();
@@ -706,7 +706,7 @@ fn quarterly_facility_sale_can_sell_the_exact_lot_to_a_trading_company() {
             false,
         );
         let stock = ctx.world.get_mut::<MarketStore>();
-        stock.price[rig.cell] = 150;
+        stock.price[rig.cell] = 15_000;
         stock.weekly_demand[rig.cell] = 1;
         assert_eq!(stock.withdraw_owned(rig.cell, owner, UNITS), UNITS);
         assert!(stock.consign_owned(rig.cell, Account::Households(rig.origin), 100));
@@ -796,16 +796,16 @@ fn check_agency_keeps_external_freight(mode: i32) {
     let mut rig = SaleRig::from_sim(sale_sim(mode, source), mode, 0);
     let owner = rig.owner();
     let (agency_home, carrier_home, owner_currency) = foreign_agency_and_carrier_homes(&rig, owner);
-    let (agent, agent_row) = rig.provider(KIND_TRADING_COMPANY, agency_home, 1_000_000);
-    let (carrier, _) = rig.provider(KIND_CARRIER, carrier_home, 1_000_000);
+    let (agent, agent_row) = rig.provider(KIND_TRADING_COMPANY, agency_home, 100_000_000);
+    let (carrier, _) = rig.provider(KIND_CARRIER, carrier_home, 100_000_000);
     let destination = rig.destinations[0].0;
     let destination_cell = rig.destinations[0].1;
     let ctx = rig.sim.context_mut();
     ctx.world
         .get_mut::<BankState>()
         .international_reserve
-        .fill(1_000_000);
-    ctx.world.get_mut::<MarketStore>().price[destination_cell] = 2_000;
+        .fill(100_000_000);
+    ctx.world.get_mut::<MarketStore>().price[destination_cell] = REMOTE_PRICE;
     let agents = ctx.world.get_mut::<AgentTable>();
     agents.destination[agent_row as usize] = rig.origin;
     agents.arrival_turn[agent_row as usize] = 100;
@@ -826,7 +826,7 @@ fn check_agency_keeps_external_freight(mode: i32) {
             buyer: Account::Households(destination),
             cell: destination_cell,
             units: UNITS,
-            limit: 2_000,
+            limit: REMOTE_PRICE,
         },
     )
     .expect("facility-titled agency stock sells only after arrival");
@@ -862,7 +862,7 @@ fn quarterly_facility_sale_agency_keeps_the_external_freight_with_the_agent() {
 fn quarterly_facility_sale_uses_an_employee_or_hires_before_finance() {
     for mode in [1, 2] {
         for employed in [true, false] {
-            let mut rig = SaleRig::new(mode, 50_000);
+            let mut rig = SaleRig::new(mode, 5_000_000);
             let row = rig.add_row(employed);
             begin_turn(rig.sim.context_mut()).unwrap();
             assert_eq!(payroll_employer(rig.sim.world(), row), Some(rig.employer));
@@ -894,7 +894,7 @@ fn quarterly_facility_sale_uses_an_employee_or_hires_before_finance() {
 #[test]
 fn quarterly_facility_sale_keeps_hire_when_households_buy_the_load() {
     for mode in [1, 2] {
-        let mut rig = SaleRig::new(mode, 50_000);
+        let mut rig = SaleRig::new(mode, 5_000_000);
         let row = rig.add_row(false);
         begin_turn(rig.sim.context_mut()).unwrap();
         assert_eq!(payroll_employer(rig.sim.world(), row), Some(rig.employer));
@@ -925,13 +925,13 @@ fn quarterly_facility_sale_leaves_stock_when_hire_cash_gate_fails() {
 }
 
 fn first_playable_quarter(mode: i32) -> (SaleRig, i32) {
-    let mut rig = SaleRig::new(mode, 50_000);
+    let mut rig = SaleRig::new(mode, 5_000_000);
     let row = rig.add_row(false);
     let ctx = rig.sim.context_mut();
     let turn = OPENING * 2;
     ctx.world.get_mut::<SimClock>().turn = turn;
     ctx.world.get_mut::<StartMark>().turn = turn;
-    crate::scenario::place_player(ctx, rig.origin, 100).unwrap();
+    crate::scenario::place_player(ctx, rig.origin, 10_000).unwrap();
     assert!(ctx.world.journal.records().iter().any(|entry| {
         entry.turn == turn
             && entry.kind == TransferKind::Transfer
@@ -968,7 +968,7 @@ fn facility_hire_is_replayed_before_commands_in_both_modes() {
     use crate::replay::{replay_turn, StepFile, StepResult};
 
     for mode in [1, 2] {
-        let mut rig = SaleRig::new(mode, 50_000);
+        let mut rig = SaleRig::new(mode, 5_000_000);
         let row = rig.add_row(false);
         let services = &rig.sim.context().services;
         let db = (*services.database).clone();

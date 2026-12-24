@@ -26,8 +26,8 @@ pub fn pledge_cap(expected: i64, pledge: i64) -> i64 {
     narrow(i128::from(expected) * i128::from(pledge) / 1000)
 }
 
-/// One year of a declining holding: each week `accrual(face)` interest and `max(face / weeks, 1)`
-/// principal (0 at face 0). Returns (service of the 52 weeks, face left).
+/// One year of a declining holding: each week `accrual(face)` interest and `max(face / weeks,
+/// LEAST_STATE_PRINCIPAL)` principal (what is left at most). Returns (service of the 52 weeks, face left).
 pub fn service_year(face: i64, weeks: i64, accrual: impl Fn(i64) -> i64) -> (i64, i64) {
     let mut face = face.max(0);
     let mut service = 0i64;
@@ -35,7 +35,9 @@ pub fn service_year(face: i64, weeks: i64, accrual: impl Fn(i64) -> i64) -> (i64
         if face == 0 {
             break;
         }
-        let part = (face / weeks.max(1)).max(1);
+        let part = (face / weeks.max(1))
+            .max(fes_data::money::LEAST_STATE_PRINCIPAL)
+            .min(face);
         service = service.saturating_add(accrual(face)).saturating_add(part);
         face -= part;
     }

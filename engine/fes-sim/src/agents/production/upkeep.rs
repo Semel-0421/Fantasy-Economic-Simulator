@@ -153,7 +153,7 @@ impl Upkeep<'_> {
             };
             if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
                 let dividend =
-                    Fx::mul_int_raw(facilities.cash[f] - buffer, config.dividend_share.raw());
+                    Fx::mul_int_clamped(facilities.cash[f] - buffer, config.dividend_share.raw());
                 self.pay_dividend(world, f, dividend);
             }
             let facilities = world.get_mut::<FacilityTable>();
@@ -201,7 +201,7 @@ fn settle_wages(
             continue;
         }
         let away = if total_weight > 0 {
-            Fx::mul_int_raw(amount, away_share)
+            Fx::mul_int_clamped(amount, away_share)
         } else {
             0
         };

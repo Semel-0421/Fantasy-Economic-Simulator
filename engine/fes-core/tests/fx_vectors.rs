@@ -48,3 +48,18 @@ fn skipped_inputs_fail_instead_of_returning() {
         assert!(r.is_err(), "op {op} a={a} b={b} returned {r:?}");
     }
 }
+
+/// A margin of 400 gold a unit is past 2^31 raw: the saturating product would call it a fortune.
+#[test]
+fn the_clamped_product_is_exact_where_the_raw_one_saturates() {
+    let margin = Fx::from_int(40_000).raw();
+    assert_eq!(Fx::mul_int_raw(3, margin), i64::MAX >> 16);
+    assert_eq!(Fx::mul_int_clamped(3, margin), 120_000);
+    assert_eq!(Fx::mul_int_clamped(-3, margin + 1), -120_000);
+    assert_eq!(Fx::mul_int_clamped(5_000_000_000, 32_768), 2_500_000_000);
+    assert_eq!(Fx::mul_int_clamped(i64::MAX, 3 << 16), i64::MAX >> 16);
+    assert_eq!(Fx::mul_int_clamped(i64::MIN, 3 << 16), -(i64::MAX >> 16));
+    for (a, b) in [(7, 32_768), (-7, 32_768), (0, i64::MAX), (1 << 30, 65_537)] {
+        assert_eq!(Fx::mul_int_clamped(a, b), Fx::mul_int_raw(a, b), "{a} {b}");
+    }
+}

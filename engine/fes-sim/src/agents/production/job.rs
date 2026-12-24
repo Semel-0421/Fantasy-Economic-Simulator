@@ -783,12 +783,9 @@ impl ProductionJob<'_> {
         self.facility_output_wage[f] = outputs
             .iter()
             .map(|out| {
-                // C# `clamped * GoodBasePrice[good]` is an `int` product, widened afterwards.
-                let value = i64::from(
-                    out.units
-                        .wrapping_mul(self.markets.good_base_price[out.good as usize]),
-                );
-                Fx::mul_int_raw(value, self.p.output_wage_raw)
+                let base_price = self.markets.good_base_price[out.good as usize];
+                let value = i64::from(out.units) * i64::from(base_price);
+                Fx::mul_int_clamped(value, self.p.output_wage_raw)
             })
             .sum();
         let payroll = self.facility_base_wage.get(f).map(|&base| {

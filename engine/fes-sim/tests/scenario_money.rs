@@ -62,25 +62,25 @@ fn min_household_cash(sim: &Simulation) -> i64 {
 #[test]
 fn company_news_hands_the_lost_cash_to_the_households() {
     let events = r#"(id: "news", trigger: Week(1), effects: [CompanyNews(facility: 0, percent: 50, text: "loss")])"#;
-    let mut sim = build(&scenario_with(5000, "", events));
+    let mut sim = build(&scenario_with(500_000, "", events));
     let node = sim.world().get::<FacilityTable>().node[0];
     let slot = household_slot(&sim, node);
     let world = &mut sim.context_mut().world;
-    world.get_mut::<HouseholdCash>().cash[slot] -= 1_000_000;
-    world.get_mut::<FacilityTable>().cash[0] += 1_000_000;
+    world.get_mut::<HouseholdCash>().cash[slot] -= 100_000_000;
+    world.get_mut::<FacilityTable>().cash[0] += 100_000_000;
     sim.step().expect("step");
     assert_conserved(&sim, "company news");
     let over = r#"(id: "news", trigger: Week(1), effects: [CompanyNews(facility: 0, percent: 150, text: "")])"#;
     assert!(
-        try_build(&scenario_with(5000, "", over)).is_err(),
+        try_build(&scenario_with(500_000, "", over)).is_err(),
         "percent > 100"
     );
 }
 
 #[test]
 fn company_orders_take_only_what_the_households_have() {
-    let events = r#"(id: "orders", trigger: Week(1), effects: [CompanyOrders(facility: 1, coins: 1000000000000, text: "")])"#;
-    let mut sim = build(&scenario_with(5000, "", events));
+    let events = r#"(id: "orders", trigger: Week(1), effects: [CompanyOrders(facility: 1, coins: 100000000000000, text: "")])"#;
+    let mut sim = build(&scenario_with(500_000, "", events));
     let node = sim.world().get::<FacilityTable>().node[1];
     let slot = household_slot(&sim, node);
     sim.step().expect("step");
@@ -90,10 +90,10 @@ fn company_orders_take_only_what_the_households_have() {
 
 #[test]
 fn the_start_coins_come_from_households_that_have_them() {
-    let sim = build(&scenario_with(5000, "", ""));
+    let sim = build(&scenario_with(500_000, "", ""));
     assert!(min_household_cash(&sim) >= 0);
     assert!(
-        try_build(&scenario_with(1_000_000_000_000_000, "", "")).is_err(),
+        try_build(&scenario_with(100_000_000_000_000_000, "", "")).is_err(),
         "no continent holds that much"
     );
 }
@@ -101,9 +101,9 @@ fn the_start_coins_come_from_households_that_have_them() {
 #[test]
 fn an_unfunded_reward_cannot_bind_the_buyer() {
     let events = format!(
-        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain", quantity: 0, node: "{START}", reward: 1000000000000000, deadline_week: 5, text: "")])"#
+        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain", quantity: 0, node: "{START}", reward: 100000000000000000, deadline_week: 5, text: "")])"#
     );
-    let mut sim = build(&scenario_with(5000, "", &events));
+    let mut sim = build(&scenario_with(500_000, "", &events));
     sim.step().expect("step");
     assert!(sim.accept_contract("c1").is_err());
     assert!(!sim.scenario_contracts()[0].accepted);
@@ -130,7 +130,7 @@ fn first_buyable(sim: &mut Simulation) -> i32 {
 }
 
 fn funded_opening() -> Simulation {
-    let def = ScenarioDef::parse(&scenario_with(5000, "protected_opening: true,", "")).unwrap();
+    let def = ScenarioDef::parse(&scenario_with(500_000, "protected_opening: true,", "")).unwrap();
     SimulationBuilder::from_data(&common::sample_config(&["world.sized_start,1"]), 99)
         .unwrap()
         .scenario(def)
@@ -140,7 +140,7 @@ fn funded_opening() -> Simulation {
 
 #[test]
 fn an_unfunded_fief_cannot_promise_a_resale_or_charge_another_wallet() {
-    let mut sim = build(&scenario_with(5000, "protected_opening: true,", ""));
+    let mut sim = build(&scenario_with(500_000, "protected_opening: true,", ""));
     // The village's first good that waits for no harvest is on the shelf in week 2.
     sim.step().unwrap();
     sim.step().unwrap();
@@ -228,7 +228,7 @@ fn check_opening_sale(ordinary_demand: bool) {
     assert_eq!(protected, 2, "{trades:?}");
     let regular = if ordinary_demand { 3 } else { 0 };
     assert_eq!(sold, 2 + regular, "{trades:?}");
-    let ordinary_offer = paid - 1;
+    let ordinary_offer = paid - fes_data::money::LEAST_DEALER_MARGIN;
     if ordinary_demand {
         assert!(trades
             .iter()
@@ -330,7 +330,8 @@ fn assert_opening_receipts(
     );
     assert_eq!(
         purchases.iter().map(|g| g.value).sum::<i64>(),
-        2 * i64::from(base) + i64::from(regular) * i64::from(base - 1)
+        2 * i64::from(base)
+            + i64::from(regular) * i64::from(base - fes_data::money::LEAST_DEALER_MARGIN)
     );
     let received = |payer, kind| {
         receipts
@@ -341,7 +342,7 @@ fn assert_opening_receipts(
     };
     assert_eq!(
         received(dealer, TransferKind::Purchase),
-        i64::from(regular) * i64::from(base - 1)
+        i64::from(regular) * i64::from(base - fes_data::money::LEAST_DEALER_MARGIN)
     );
     assert_eq!(
         received(contractor, TransferKind::Purchase),

@@ -261,22 +261,22 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
         "market.commission_permille,20",
         "market.storage_permille_per_week,15",
     ];
-    let mut s = scene_with(&charges, 20);
+    let mut s = scene_with(&charges, 2_000);
     let lender = s.bank;
     let id = advance_against_ten_units(&mut s, lender, 0);
     let ctx = s.sim.context_mut();
     let operator = Account::Group(s.operator);
     let payer = Account::Households(s.borrower.node(&ctx.world)).node(&ctx.world) as usize;
-    ctx.world.get_mut::<HouseholdCash>().cash[payer] = 100_000;
+    ctx.world.get_mut::<HouseholdCash>().cash[payer] = 10_000_000;
     ctx.schedule = TierSchedule::every_turn();
     TurnPipeline::new(Vec::new()).advance(ctx).unwrap();
 
     let markets = ctx.world.get_mut::<MarketStore>();
     let good = markets.cell_good[s.cell];
-    markets.price[s.cell] = 13;
-    markets.good_base_price[good as usize] = 13;
+    markets.price[s.cell] = 1_300;
+    markets.good_base_price[good as usize] = 1_300;
     markets.good_base_demand[good as usize] = 5_000;
-    ctx.world.get_mut::<GroupTable>().cash[s.operator as usize] = 120;
+    ctx.world.get_mut::<GroupTable>().cash[s.operator as usize] = 12_000;
     ctx.world.journal.clear();
 
     CreditSystem::default().execute(ctx).unwrap();
@@ -291,18 +291,18 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
     assert_eq!(
         legs,
         [
-            (operator, s.borrower, 120, TransferKind::Purchase),
-            (s.borrower, operator, 2, TransferKind::MarketCommission),
-            (s.borrower, operator, 3, TransferKind::StorageFee),
+            (operator, s.borrower, 12_000, TransferKind::Purchase),
+            (s.borrower, operator, 240, TransferKind::MarketCommission),
+            (s.borrower, operator, 300, TransferKind::StorageFee),
             (s.borrower, lender, 98, TransferKind::Repay),
             (s.borrower, lender, 2, TransferKind::Interest),
         ]
     );
-    assert_eq!(ctx.world.get::<GroupTable>().cash[s.operator as usize], 5);
+    assert_eq!(ctx.world.get::<GroupTable>().cash[s.operator as usize], 540);
     let Account::Facility(f) = s.borrower else {
         unreachable!()
     };
-    assert_eq!(ctx.world.get::<FacilityTable>().cash[f as usize], 113);
+    assert_eq!(ctx.world.get::<FacilityTable>().cash[f as usize], 11_458);
     assert!(ctx.world.get::<BillRoom>().secured.is_empty());
     let markets = ctx.world.get::<MarketStore>();
     assert_eq!(markets.pledged_units(id), 0);
@@ -312,7 +312,7 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
     for lot in markets.quote_owned(s.cell, Account::Genesis, i32::MAX) {
         markets.withdraw_owned(s.cell, lot.owner, lot.units);
     }
-    markets.price[s.cell] = 30;
+    markets.price[s.cell] = 3_000;
     assert!(markets.consign_owned(s.cell, s.borrower, 1));
     let next = quote_market_order(
         ctx,
@@ -320,11 +320,11 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
             buyer: Account::Households(payer as i32),
             cell: s.cell,
             units: 1,
-            limit: 30,
+            limit: 3_000,
         },
     )
     .unwrap();
-    assert_eq!((next.commission, next.storage), (1, 0));
+    assert_eq!((next.commission, next.storage), (60, 0));
 }
 
 #[test]

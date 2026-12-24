@@ -51,7 +51,7 @@ impl DetailedJob<'_> {
     ) -> (i64, i64) {
         let to = self.p.route_to[u(r)];
         let vehicle = self.vehicle_cost(a);
-        let mut cost = Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(r)]), vehicle);
+        let mut cost = Fx::mul_int_clamped(i64::from(self.p.route_base_fee[u(r)]), vehicle);
         let (mut units, mut value, mut further) = (0i64, 0i64, 0i64);
         // The cell the last row consigned in and its units: rows come sorted by good.
         let mut consigned = (-1, 0i64);
@@ -78,20 +78,21 @@ impl DetailedJob<'_> {
             cost += self.spend(
                 a,
                 to,
-                Fx::mul_int_raw(item_value, self.toll_rate_by(r, good)),
+                Fx::mul_int_clamped(item_value, self.toll_rate_by(r, good)),
             );
         }
         let value = self.earn(a, to, value);
         let per_unit_raw =
             Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)));
-        cost += Fx::mul_int_raw(units, per_unit_raw);
+        cost += Fx::mul_int_clamped(units, per_unit_raw);
         if !self.r.weigh_sales {
             return (value, cost);
         }
         cost += i64::from(self.p.route_turns[u(r)]) * self.upkeep(a);
         let chance = self.encounter_chance(a, r, value);
         let payable = value.max(self.earn(a, to, self.trader_cash(to)));
-        let loss = Fx::mul_int_raw(Fx::mul_int_raw(value, self.r.cargo_loss_raw), chance) / 2;
+        let loss =
+            Fx::mul_int_clamped(Fx::mul_int_clamped(value, self.r.cargo_loss_raw), chance) / 2;
         (value.max(further).min(payable) - loss, cost)
     }
 }

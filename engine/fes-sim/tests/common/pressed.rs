@@ -24,7 +24,7 @@ use fes_sim::{
 };
 
 const YEAR: i32 = 52;
-const FACE: i64 = 50_000;
+const FACE: i64 = 5_000_000;
 
 /// What the next run of the system leaves.
 #[derive(Clone, Copy)]

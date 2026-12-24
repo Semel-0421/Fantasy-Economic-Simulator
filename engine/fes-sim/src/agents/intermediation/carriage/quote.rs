@@ -656,7 +656,7 @@ fn route_tolls(
             });
             let toll_rate = tolls.tariff[at] + i64::from(surcharge) * tolls.specialty_surcharge[at];
             let value = i64::from(load.units) * i64::from(markets.price[cell]);
-            let due = Fx::mul_int_raw(value, toll_rate);
+            let due = Fx::mul_int_clamped(value, toll_rate);
             let toll_currency = node_currency(nodes, node);
             let rate = fx.rate(toll_currency as usize, currency as usize).raw();
             let cost = i128::from(due) * i128::from(rate);

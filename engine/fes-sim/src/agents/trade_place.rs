@@ -82,7 +82,7 @@ pub fn cost_across(
     let rate = world
         .get::<CurrencyState>()
         .rate(home as usize, far as usize);
-    let need = source_to_cover(amount, rate).max(1);
+    let need = source_to_cover(amount, rate).max(fes_data::money::LEAST_EXCHANGE_COST.min(amount));
     need.saturating_add(config.exchange_fee.mul_int(need))
 }
 

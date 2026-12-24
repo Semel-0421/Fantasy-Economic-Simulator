@@ -20,9 +20,9 @@ const EMERGENCY: [&str; 3] = [
     "economy.sovereign_sales",
     "economy.sovereign_sales_cleanup",
 ];
-/// The wallet target that makes a week's bill 300 at the shipped cost.
-pub const TARGET: i64 = 52_000;
-pub const BILL: i64 = 300;
+/// The wallet target that makes a week's bill 30,000 at the shipped cost.
+pub const TARGET: i64 = 5_200_000;
+pub const BILL: i64 = 30_000;
 
 pub struct Crisis {
     pub c: Capital,
@@ -37,8 +37,8 @@ pub struct Crisis {
 pub type Parts = (i64, i64, i64, i64, i64);
 
 impl Crisis {
-    /// The emergency systems and those of `kept`; the wallet at a target of 52,000, both metals at
-    /// par on the market, plate at 100, no bullion, no pieces, an empty purse and no expected tax.
+    /// The emergency systems and those of `kept`; the wallet at a target of 5,200,000, both metals at
+    /// par on the market, plate at 10,000, no bullion, no pieces, an empty purse and no expected tax.
     pub fn new(kept: &[&str], rows: &[&str]) -> Self {
         let kept = [&EMERGENCY, kept].concat();
         let rows = [&NO_CHARGES, rows].concat();
@@ -59,7 +59,7 @@ impl Crisis {
             plate,
             plate_item,
         };
-        for (cell, price) in [(x.c.mid, 100), (argen, 80), (plate, 100)] {
+        for (cell, price) in [(x.c.mid, 10_000), (argen, 8000), (plate, 10_000)] {
             x.c.clear(cell, price);
         }
         x.set_target(TARGET);
@@ -96,18 +96,30 @@ impl Crisis {
         fiscal::set_short(&mut self.c.sim, self.n, -coins);
     }
 
-    /// Moves the continent's path target until the wallet's target is `target`.
+    /// Moves the continent's path target to the least that makes the wallet's target `target`.
     pub fn set_target(&mut self, target: i64) {
-        let continent = fiscal::continent_of(self.sim(), self.n);
-        for path in target.. {
-            let world = &mut self.c.sim.context_mut().world;
-            world.get_mut::<Coinage>().path_target[continent] = path;
-            let now = self.wallet() - self.excess();
-            assert!(now <= target, "no path gives a target of {target}");
-            if now == target {
-                return;
+        let (mut low, mut high) = (target, target);
+        while self.target_at(high) < target {
+            (low, high) = (high, high * 2);
+        }
+        while low < high {
+            let path = low + (high - low) / 2;
+            if self.target_at(path) < target {
+                low = path + 1;
+            } else {
+                high = path;
             }
         }
+        let now = self.target_at(high);
+        assert_eq!(now, target, "no path gives a target of {target}");
+    }
+
+    /// The wallet's target once the continent's path target is `path`.
+    fn target_at(&mut self, path: i64) -> i64 {
+        let continent = fiscal::continent_of(self.sim(), self.n);
+        let world = &mut self.c.sim.context_mut().world;
+        world.get_mut::<Coinage>().path_target[continent] = path;
+        self.wallet() - self.excess()
     }
 
     pub fn set_bullion(&mut self, solith: i64, argen: i64) {
@@ -200,7 +212,7 @@ impl Crisis {
 
     /// Expected tax that leaves room for any bond the tests sell.
     pub fn open_room(&mut self) {
-        fiscal::give_expected(&mut self.c.sim, self.n, 100_000_000);
+        fiscal::give_expected(&mut self.c.sim, self.n, 10_000_000_000);
         assert!(fiscal::desk_room(self.sim(), self.n) > 10 * BILL);
     }
 

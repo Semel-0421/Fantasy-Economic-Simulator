@@ -159,16 +159,16 @@ impl DetailedJob<'_> {
         let Some(bank) = cover_seller(self.p.banks.of_nation(nation), room) else {
             return;
         };
-        let fee = Fx::mul_int_raw(offer, self.r.hedge_fee_raw);
+        let fee = Fx::mul_int_clamped(offer, self.r.hedge_fee_raw);
         if fee <= 0 || self.s.cash[a] < fee {
             return;
         }
-        let floor = Fx::mul_int_raw(offer, self.r.hedge_floor_raw);
+        let floor = Fx::mul_int_clamped(offer, self.r.hedge_floor_raw);
         let would_lose =
-            offer - Fx::mul_int_raw(offer, self.r.hedge_fall_raw) < self.s.load_cost[a];
+            offer - Fx::mul_int_clamped(offer, self.r.hedge_fall_raw) < self.s.load_cost[a];
         let aversion = i64::from(self.g.traits.loss_aversion[usize::from(self.g.trait_id[a])]);
         let fear =
-            Fx::mul_int_raw(offer - floor, chance_raw) * if would_lose { aversion } else { 1 };
+            Fx::mul_int_clamped(offer - floor, chance_raw) * if would_lose { aversion } else { 1 };
         if fear <= fee {
             return;
         }

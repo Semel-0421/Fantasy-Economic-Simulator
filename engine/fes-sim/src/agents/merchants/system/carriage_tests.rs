@@ -140,8 +140,9 @@ fn scaled(value: i64, permille: i64) -> i64 {
     Fx::mul_int_raw(value, Fx::from_permille(permille).raw())
 }
 
+/// Within one gold.
 fn assert_close(a: i64, b: i64, what: &str) {
-    assert!((a - b).abs() <= 1, "{what}: {a} against {b}");
+    assert!((a - b).abs() <= 100, "{what}: {a} against {b}");
 }
 
 #[test]
@@ -584,7 +585,7 @@ fn owes_upkeep(ctx: &mut SimContext, a: usize, node: i32, coins: i64) {
         kind: DebtKind::OwnUpkeep,
         accrual_turn: ctx.turn(),
         row: Some(a as i32),
-        outstanding: 100,
+        outstanding: 10_000,
     };
     let table = ctx.world.get_mut::<ContractTable>();
     table.intermediation.debts.push(debt);
@@ -730,20 +731,20 @@ fn a_funded_dealer_buys_residual_cargo_from_the_old_merchant() {
             lot.units
         );
     }
-    markets.price[cell] = 9;
+    markets.price[cell] = 900;
     let payer = ctx.world.household_account_node(node) as usize;
     let households = ctx.world.get_mut::<HouseholdCash>();
-    households.cash[payer] = 100;
+    households.cash[payer] = 10_000;
     households.pending_units[cell] = 2;
 
     let groups = ctx.world.get_mut::<GroupTable>();
     let dealer =
         (0..groups.count()).find(|&g| groups.kind[g] == KIND_WHOLESALER && groups.node[g] == node);
     let dealer = dealer.unwrap_or_else(|| groups.add_wholesaler(node) as usize);
-    groups.cash[dealer] = 8;
+    groups.cash[dealer] = 800;
     let buyer = Account::Group(dealer as i32);
     let cargo = ctx.world.get_mut::<CargoTable>();
-    load_dispatched_cargo(cargo, (holder, good), 2, 10, source);
+    load_dispatched_cargo(cargo, (holder, good), 2, 1_000, source);
     ctx.world.journal.clear();
 
     super::go_bankrupt_all(ctx, [(a, BankruptcyCause::OwnDebt)]);
@@ -753,25 +754,25 @@ fn a_funded_dealer_buys_residual_cargo_from_the_old_merchant() {
     assert_eq!(ctx.world.get::<GroupTable>().cash[dealer], 0);
     assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 0);
     let estate = estate_of(ctx, a);
-    assert_eq!(lots_on(ctx, cell), [(buyer, 1, 8), (estate, 1, 5)]);
+    assert_eq!(lots_on(ctx, cell), [(buyer, 1, 800), (estate, 1, 500)]);
     let sale = &ctx.world.journal.goods()[0];
     assert_eq!(
         (sale.seller, sale.buyer, sale.qty, sale.value),
-        (seller, buyer, 1, 8)
+        (seller, buyer, 1, 800)
     );
     let payment = &ctx.world.journal.records()[0];
     assert_eq!(
         (payment.payer, payment.payee, payment.amount, payment.kind),
-        (buyer, seller, 8, TransferKind::Purchase)
+        (buyer, seller, 800, TransferKind::Purchase)
     );
     assert_eq!(ctx.world.journal.goods().len(), 1);
     let upkeep = &ctx.world.journal.records()[1];
     assert_eq!(
         (upkeep.payer, upkeep.payee, upkeep.amount),
-        (seller, Account::Households(node), 8)
+        (seller, Account::Households(node), 800)
     );
     assert_eq!(ctx.world.journal.records().len(), 2);
-    assert_eq!(ctx.world.get::<HouseholdCash>().cash[payer], 108);
+    assert_eq!(ctx.world.get::<HouseholdCash>().cash[payer], 10_800);
     assert_eq!(
         ctx.world.merchant_freight.quarter(1, 1).unwrap().delivered[&(source, node, good)],
         2,

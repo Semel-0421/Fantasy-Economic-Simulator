@@ -73,14 +73,14 @@ fn the_small_map_has_the_one_trail() {
     let table = routes(&sim);
     assert_eq!(table.count(), data_routes(&sim) + 2);
     let r = route(&sim, WEST, EAST);
-    assert_eq!((table.travel_turns[r], table.cost_per_unit[r]), (1, 3));
+    assert_eq!((table.travel_turns[r], table.cost_per_unit[r]), (1, 300));
     assert_eq!(paths(&sim).tiles[0].len(), 4);
 }
 
 /// The terrain of trails counts once, in `compute_trails`, and both ways get its answer as it is.
 #[test]
 fn the_terrain_of_a_trail_counts_once_in_the_table() {
-    for (permille, charge) in [(2000, 16), (333, 3)] {
+    for (permille, charge) in [(2000, 1_600), (333, 267)] {
         let cost = format!("terrain.trail.cost_permille,{permille}");
         let rows = [
             "terrain.trail.extra_turns,1",
@@ -121,7 +121,10 @@ fn free_roads_leave_trails_a_floor() {
         .iter()
         .chain(&table.base_fee[..trail])
         .all(|&c| c > 0));
-    assert_eq!(table.cost_per_unit[trail], 5, "ten times 1 over 2 turns");
+    assert_eq!(
+        table.cost_per_unit[trail], 500,
+        "ten times 100 over 2 turns"
+    );
     let services = &sim.context().services;
     let nodes = services.get::<NodeTable>();
     let charge = |free: &[usize]| {
@@ -133,8 +136,8 @@ fn free_roads_leave_trails_a_floor() {
         table.cost_per_unit[trail]
     };
     // Routes 2 and 3 are the highway; without its charge the village roads are the cheapest.
-    assert_eq!(charge(&[2, 3]), 10);
-    assert_eq!(charge(&[0, 1, 2, 3, 4, 5]), 1, "no road with a charge");
+    assert_eq!(charge(&[2, 3]), 1_000);
+    assert_eq!(charge(&[0, 1, 2, 3, 4, 5]), 100, "no road with a charge");
 }
 
 #[test]

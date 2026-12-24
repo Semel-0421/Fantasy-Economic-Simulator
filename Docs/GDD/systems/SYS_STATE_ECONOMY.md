@@ -32,7 +32,8 @@ flowchart LR
   employment rate rises and falls with an economic indicator (DEC-070).
 - [Draft] One rate per float, starting at 90%, within 50 to 100%. The indicator is real household spending per head
   against its own long-run level, read each quarter. Wages are 10% a week of cash above starting cash, times the rate,
-  split by population. Facility upkeep is not scaled by the rate.
+  split by population. Facility upkeep is not scaled by the rate. A member of a trading company or carrier
+  pays on its own capital above the buffer, never on its company's coins; direct hires pay nothing.
 
 ## Income tax
 - [Confirmed] Every node's households and every facility and merchant group pay 10% of the year's income, once a year, to

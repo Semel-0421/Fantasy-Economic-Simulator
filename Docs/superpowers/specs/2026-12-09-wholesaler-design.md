@@ -1,5 +1,7 @@
 # Project 2 design · market operators and consignment
 
+**Amended 2026-12-23** (approved by the user): section 4 of the [merchant exits design](2026-12-23-merchant-exits-design.md) changes the rules marked below. The last section lists them.
+
 2026-12-09 · Draft for review. Scope is the current Rust simulation and its command and view boundaries. **Decided** refers to recorded user decisions, **proposed** to choices made in this draft, and **deferred** to decisions still reserved. Section 9 records the latest user decisions and remaining calibration work. [Implementation plan](../plans/2026-12-09-wholesaler.md) · [Prior scope review](../2026-12-09-plan-review.md)
 
 ## 1. Change in economic behaviour
@@ -38,7 +40,7 @@ Starting comparison values are a 2% seller-side sale commission and a weekly sto
 
 **Decided.** Include pre-sale finance. **Proposed Q3.** For the comparison, cap face at 50% of pledged quantity times the lower of intake and current price. With collateral worth 200, face 100 and discount 2%, the lender pays the seller 98 existing coins at issue. Track the 100 face and 2 unearned discount separately. Read maturity and discount from current configuration and report effective scenario settings alongside test values. Apply lender liquidity, bank reserve floors, jurisdiction, currency and borrower limits. Individuals ineligible for national-bank access can use an eligible guild's own cash. Public market operation does not confer lending rights. [Current bill storage](../../../engine/fes-sim/src/agents/credit.rs) · [Credit configuration](../../../engine/fes-data/src/config/credit.rs)
 
-The seller retains title while goods are pledged. Allow sale and prohibit free withdrawal or duplicate pledges. For gross 120, sale fee 2, accrued storage 3 and outstanding face 100, allocate 5 to the operator, 100 to the creditor and 15 in available cash to the seller. Keep the original owner as seller in the goods record. Reconcile sale revenue and debt service as distinct events. A partial sale repays up to realised net proceeds and retains outstanding debt and remaining security. Full repayment releases the lien. Decay causes no cash repayment. The approved default for ordinary business bills is recourse. Settlement at maturity uses available borrower cash, realised collateral sales, then a residual claim. Recognise default on both books together and keep a named custodian while no buyer is available. Bank and guild cannot reuse the same collateral.
+The seller retains title while goods are pledged. Allow sale and prohibit free withdrawal or duplicate pledges. For gross 120, sale fee 2, accrued storage 3 and outstanding face 100, allocate 5 to the operator, 100 to the creditor and 15 in available cash to the seller. Keep the original owner as seller in the goods record. Reconcile sale revenue and debt service as distinct events. A partial sale repays up to realised net proceeds and retains outstanding debt and remaining security. Full repayment releases the lien. Decay causes no cash repayment. The approved default for ordinary business bills is recourse. Settlement at maturity uses available borrower cash, realised collateral sales, then a residual claim. Recognise default on both books together and keep a named custodian while no buyer is available. Bank and guild cannot reuse the same collateral. **[Amended 12-23: A3]**
 
 ## 5. Counterparties replacing the pooled purse
 
@@ -92,7 +94,16 @@ The office distinguishes production, deposit, actual sale, fees, storage service
 |---|---|
 | Q1 Jurisdiction | The wholesaler administers inventory and currency in its household market and distinguishes consigned goods and escrow from its own assets. |
 | Q2 Purchase and resale | Its core business connects itinerants and households and includes buying and reselling residual estate stock. Voluntary purchases require expected local net profit and available coins. |
-| Q3 Shortfall | Attribute any deficiency as a remaining claim or non-recourse loss according to the instrument's terms. The user approved recourse as the default for ordinary business bills on 2026-12-09. Explicit non-recourse terms govern where agreed. |
+| Q3 Shortfall | Attribute any deficiency as a remaining claim or non-recourse loss according to the instrument's terms. The user approved recourse as the default for ordinary business bills on 2026-12-09. Explicit non-recourse terms govern where agreed. **[Amended 12-23: A4]** |
 | Q4 Contract | All parties must perform signed terms. No discretionary non-performance. Record actual performance, breach and liquidation distinctly. |
 
 The 2% commission, 0.1% weekly storage charge and 50% advance ratio remain calibration candidates.
+
+## Amendments of 2026-12-23: merchant exits
+
+| # | Old text | New rule |
+|---|---|---|
+| A3 | "Settlement at maturity uses available borrower cash, realised collateral sales, then a residual claim." | The residual claim lasts until bankruptcy and ends there as the holder's loss. Until bankruptcy the text stands. |
+| A4 | "Attribute any deficiency as a remaining claim or non-recourse loss according to the instrument's terms." | The same end as A3 for a recourse bill of a merchant row. Bills of facilities are unchanged. |
+
+Section numbers are those of the design.

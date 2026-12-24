@@ -1,5 +1,7 @@
 # Plan 4a design: full-reserve banking, the national bank and private banks
 
+**Amended 2026-12-23** (approved by the user): section 4 of the [merchant exits design](2026-12-23-merchant-exits-design.md) changes the rules marked below. The last section lists them.
+
 Status: approved by the user, 2026-12-13. Korean copy: `2026-12-13-finance-4a-banking-design.ko.md`.
 Base decision: DEC-144 (money and finance). This design covers items 1 and 2 of DEC-144 and the user's additions of 2026-12-13.
 
@@ -119,7 +121,7 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 
 ### 6.4 Loans by private banks
 
-- L1 **[Proposal]** Borrowers: the player (as an individual or a company), NPC facilities, NPC merchant rows, and households on margin. Collateral, loan-to-value, term, grace, seizure and auction rules are today's.
+- L1 **[Proposal]** Borrowers: the player (as an individual or a company), NPC facilities, NPC merchant rows, and households on margin. Collateral, loan-to-value, term, grace, seizure and auction rules are today's. **[Amended 12-23: A27]**
 - L2 **[Proposal]** A term loan is funded from eligible time-deposit buckets first, then from the bank's own capital. Interest and losses are split in the proportion each source funded.
 - L3 **[Proposal]** Household margin credit (DEC-131) moves from the national bank to the private banks. Margin debt has no fixed end, so it cannot be matched to a maturity; it is funded from the bank's own capital only. A market's margin debt is split between the nation's two banks by what each lent.
 - L4 **[Proposal]** Bill discounting moves to the private banks. A bill has a due date, so it may be funded like a term loan.
@@ -297,3 +299,11 @@ Looked up on 2026-12-13. They are models for the rules, not claims about the gam
 | London accepting houses (from the eighteenth century) | A house accepted a merchant's bill, so guaranteeing it against default, for a commission of about one to five per cent that reflected the merchant's standing. | G1, G2 |
 
 Sources: Wikipedia, "Thurn-und-Taxis Post" and "Kaiserliche Reichspost"; Post Office Savings Bank Act 1861 (Irish Statute Book); Grace's Guide, "Post Office Savings Bank"; Japan Post Bank company history; Wikipedia, "Österreichische Postsparkasse"; Quinn and Roberds, Federal Reserve Bank of Atlanta working papers on the Bank of Amsterdam; Wikipedia, "Accepting house"; Bank of England Quarterly Bulletin 1961, "Commercial bills". The Austrian cheque date differs between sources (1883 or 1887). No revenue figures were found for the Thurn und Taxis post.
+
+## Amendments of 2026-12-23: merchant exits
+
+| # | Old text | New rule |
+|---|---|---|
+| A27 | "Collateral, loan-to-value, term, grace, seizure and auction rules are today's."; "NPC facilities and merchant groups whose cash ended a week below zero borrow the shortfall" | For merchant rows: seizure also on another continent (7.1), an end to the overdue loan (7.2), no loan on the list of bankrupts, while dormant or in the wait after a write-off (6.1, 6.6, 7.3). The rest stands. |
+
+Section numbers are those of the design.

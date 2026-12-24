@@ -4,6 +4,8 @@ use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_core::testing::fixtures_dir;
 use fes_save::read_save;
 
+pub mod merchant_exits;
+
 /// Whether the merchant row rests after a bankruptcy and takes no new business.
 pub fn is_dormant(world: &WorldState, row: i32) -> bool {
     crate::agents::merchants::exits::dormancy::is_dormant(world, row)

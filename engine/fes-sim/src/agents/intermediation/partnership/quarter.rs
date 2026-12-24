@@ -236,6 +236,53 @@ fn pay_profit(desk: &mut Desk, company: i32) {
     }
 }
 
+/// What a company could still pay after an opening, and to whom; moves nothing.
+#[cfg(feature = "testing")]
+pub(crate) fn unpaid_after_opening(ctx: &mut SimContext) -> Vec<(i32, &'static str, i64)> {
+    Desk::open(ctx, |desk| {
+        let mut unpaid = Vec::new();
+        for company in companies(desk) {
+            let coins = Distributable::of(desk, company);
+            let held = desk.book().members(company).into_iter().map(|row| {
+                let held = desk.book().accounts[&row].held;
+                let pair = (desk.company_currency(company), desk.row_currency(row));
+                held.min(desk.reach(coins.payable, pair.0, pair.1))
+            });
+            let owed = desk.book().capital_debts.iter();
+            let owed = owed.filter(|debt| debt.debtor == Account::Group(company));
+            let owed = owed.map(|debt| {
+                let reach = coins.after(0).max(0);
+                let currency = desk.company_currency(company);
+                debt.outstanding
+                    .min(desk.reach(reach, currency, debt.currency))
+            });
+            let cases = [
+                ("coins held for a row", held.max()),
+                ("a capital debt", owed.max()),
+                ("profit", Some(distributable_profit(desk, company, &coins))),
+            ];
+            let open = cases.into_iter().filter_map(|(what, coins)| {
+                let coins = coins.filter(|&coins| coins > 0)?;
+                Some((company, what, coins))
+            });
+            unpaid.extend(open);
+        }
+        unpaid
+    })
+}
+
+#[cfg(feature = "testing")]
+fn distributable_profit(desk: &Desk, company: i32, coins: &Distributable) -> i64 {
+    let book = desk.book();
+    let partners = book.partners(company).into_iter();
+    let stakes: Vec<_> = partners.map(|row| &book.stakes[&row]).collect();
+    if stakes.is_empty() {
+        return 0;
+    }
+    let figures = company_figures(desk.world, desk.nodes(), &[], company);
+    largest_payout(|payout| coins.after(payout), figures.gain(&stakes).max(0))
+}
+
 /// A payout up to `surplus` that the coins cover. The largest but for a coin that rounding moves
 /// between the parts.
 fn largest_payout(distributable: impl Fn(i64) -> i64, surplus: i64) -> i64 {

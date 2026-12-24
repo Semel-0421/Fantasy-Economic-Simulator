@@ -359,6 +359,14 @@ Readers of Step 4, none changed:
 | a closed company leaves nothing behind; a retained company pays first; a deficit written off is a loss once | `closing_tests`, `leaving_tests` |
 | a row leaves every state of section 9 in time | `waits/tests`, `dormancy/tests` |
 
+### Task 18: Measurement, documents, gate
+
+- **Built:** `examples/merchant_exits_report.rs`; `testing/merchant_exits.rs` (behind the `testing` feature: what the example must see of crate-private figures) and `partnership/quarter.rs::unpaid_after_opening` for it; `measurement.md`.
+- **Not done: the run of 86 weeks.** The brief forbids a multi-year run, and with 26 weeks of prehistory it is one. Run instead: 27 weeks, seeds 1 and 2, before and after. No violation of the "must hold" list. Needs the lead's order; the command is in `measurement.md`.
+- **Documents:** A1 to A29. The older plans and specs keep their text: each changed rule is marked `[Amended 12-23: A…]`, and a last section quotes the old text and the new rule from the design; Korean copies the same. `SYS_BANKING`, `SYS_MERCHANTS`, `SYS_STATE_ECONOMY` and `02_Data_Formats` state the new rule; DEC-011, DEC-070 and DEC-093 have an amendment line. The GDD has no Korean copies, so none were made. `02_Data_Formats` also has the 14 keys, both save sections and the new kinds.
+- **Gate:** fmt clean; clippy for the workspace with all targets 0; the plan's filter 853/853.
+- **Load rules:** none new.
+
 ## Balancing list
 
 None yet.

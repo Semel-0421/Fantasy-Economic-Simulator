@@ -15,7 +15,7 @@ use crate::stats::{
 use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
-use fes_data::money::LEAST_DEPOSIT;
+use fes_data::money::{LEAST_DEPOSIT, LEAST_TERM_LOAN_PART};
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
@@ -366,27 +366,51 @@ fn eligible_buckets(
     let from = week.saturating_add(safety_weeks(config));
     let buckets = world.get::<TermBuckets>();
     let mut rows: Vec<usize> = (0..buckets.count())
-        .filter(|&b| buckets.bank[b] == bank && buckets.matures[b] >= from && buckets.idle[b] > 0)
+        .filter(|&b| {
+            buckets.bank[b] == bank
+                && buckets.matures[b] >= from
+                && buckets.idle[b] >= LEAST_TERM_LOAN_PART
+        })
         .collect();
     rows.sort_by_key(|&b| (buckets.matures[b], b));
     rows
 }
 
-/// What `bank` may lend from time deposits to a loan ending in `last_instalment_week`.
+/// What a loan of `amount` takes from each eligible bucket, earliest first: nothing or at least
+/// `LEAST_TERM_LOAN_PART`.
+fn loan_parts(
+    world: &WorldState,
+    config: &SimulationConfig,
+    bank: i32,
+    last_instalment_week: Option<i32>,
+    amount: i64,
+) -> Vec<(i32, i64)> {
+    let idle = &world.get::<TermBuckets>().idle;
+    let mut left = amount;
+    eligible_buckets(world, config, bank, last_instalment_week)
+        .into_iter()
+        .map_while(|b| {
+            let take = idle[b].min(left);
+            left -= take;
+            (take >= LEAST_TERM_LOAN_PART).then_some((b as i32, take))
+        })
+        .collect()
+}
+
+/// What `draw` takes for `amount`, less than a `LEAST_TERM_LOAN_PART` under it while the buckets
+/// hold it.
 pub fn eligible(
     world: &WorldState,
     config: &SimulationConfig,
     bank: i32,
     last_instalment_week: Option<i32>,
+    amount: i64,
 ) -> i64 {
-    let buckets = world.get::<TermBuckets>();
-    eligible_buckets(world, config, bank, last_instalment_week)
-        .into_iter()
-        .map(|b| buckets.idle[b])
-        .sum()
+    let parts = loan_parts(world, config, bank, last_instalment_week, amount);
+    parts.iter().map(|&(_, part)| part).sum()
 }
 
-/// Takes `amount` off the eligible buckets, earliest first; the caller moves the coins.
+/// Takes the parts of a loan of `amount` off the buckets; the caller moves the coins.
 pub fn draw(
     world: &mut WorldState,
     config: &SimulationConfig,
@@ -394,20 +418,13 @@ pub fn draw(
     last_instalment_week: Option<i32>,
     amount: i64,
 ) -> Vec<(i32, i64)> {
-    let mut left = amount;
-    let mut drawn = Vec::new();
-    for b in eligible_buckets(world, config, bank, last_instalment_week) {
-        if left <= 0 {
-            break;
-        }
-        let buckets = world.get_mut::<TermBuckets>();
-        let take = buckets.idle[b].min(left);
-        buckets.idle[b] -= take;
-        buckets.lent[b] += take;
-        left -= take;
-        drawn.push((b as i32, take));
+    let parts = loan_parts(world, config, bank, last_instalment_week, amount);
+    let buckets = world.get_mut::<TermBuckets>();
+    for &(b, part) in &parts {
+        buckets.idle[b as usize] -= part;
+        buckets.lent[b as usize] += part;
     }
-    drawn
+    parts
 }
 
 /// A repayment that came into `BankTerm`: the principal is idle again, the margin of the interest

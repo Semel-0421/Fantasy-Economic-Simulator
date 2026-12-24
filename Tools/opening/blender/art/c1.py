@@ -1,8 +1,9 @@
-"""Cut 1, the empty cart at dawn: builds the models, writes the nine layers and stacks them into two stills.
+"""Cut 1, the empty cart at dawn: builds the models and writes the cut's layers.
 
-  blender -b --factory-startup --python-exit-code 1 -P blender/art/c1.py -- [layer ...] [stills]
+  blender -b --factory-startup --python-exit-code 1 -P blender/art/c1.py -- [layer ...]
 
-Without names it does everything; with names only those layers (the stills are named too).
+Without names it makes every layer. Layers whose light changes are sheets of four time keys: the same models (each
+build starts from the same random seed) under another sun, with another set of colours for the same palette names.
 """
 import math
 import random
@@ -10,41 +11,79 @@ import sys
 import time
 from pathlib import Path
 
+import bpy
 from mathutils import Matrix, Vector, noise
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
-from pixelart import TILT, Model, hex_colour, new_stage, on_ground, on_screen, render_layer  # noqa: E402
+from pixelart import (TILT, Light, Model, draw, hex_colour, new_stage, on_ground, on_screen, render_layer,  # noqa: E402
+                      save_sheet)
 
 TOOL = Path(__file__).resolve().parents[2]
-ART, OUT = TOOL / 'public' / 'art' / 'c1', TOOL / 'out'
-W, H, FOG_W = 1760, 990, 2400
+ART = TOOL / 'public' / 'art' / 'c1'
+W, H, WIDE = 1760, 990, 2400
+SKY_W = 1632  # ten pictures side by side must stay within the 16384 pixels a texture can be wide
 
-# The colours marked * are colours of the game's scenes (market, gate, cart).
+# The colours of the last time key, full dawn. Those marked * are colours of the game's scenes (market, gate, cart).
 C = {k: hex_colour(v) for k, v in dict(
     sky1='2b3160', sky2='3f4580', sky3='5d5c98', sky4='8573a6', sky5='b487a8', sky6='dd9b9e',
     peach='f1b49d', sand='fbd2ad', cream='ffe8c3', white='fff6de',  # * all four
-    ink='1f1d38', night='332e45', plum='55455b', mauve='806077', rose='a77b87', dusty='d69b98',  # * all but ink
+    ink='1f1d38', night='332e45', plum='55455b', mauve='806077', rose='a77b87',  # * all but ink
     slate='938dae', mist='bab9cf', haze='e1d9df',  # *
     teal1='294455', teal2='39637a', teal3='50879c', teal4='83b3b8',  # * all but teal4
     wood1='4a2a38', wood2='75404a', wood3='9c5a50', wood4='c98055', wood5='e7a569',  # * wood5
-    gold='f9cd83', amber='ffb84d', leaf1='3a6061', leaf2='74936e').items()}  # * gold, leaf1
+    gold='f9cd83', leaf1='3a6061', leaf2='74936e',  # * gold, leaf1
+    amber='ffb84d', lamp='ffd488').items()}  # the lit window: the same at every hour
 PALETTE = list(C.values())
-assert len(PALETTE) <= 32
+
+# The earlier time keys. The colours of the sky are chosen; the rest are C under a dimmer, bluer light: (red, green,
+# blue) factors for the darkest and for the lightest colours.
+SKY = 'sky1 sky2 sky3 sky4 sky5 sky6 peach sand cream white'.split()
+EARLIER = (
+    ('1a1d40 252955 37386a 51477b 74587f a06b80 c98380 e39f80 f3bf90 ffeec2', (.70, .76, .98), (.48, .54, .78)),
+    ('20244d 2e3365 464679 665891 8f6c93 bd8090 e09a8e f2b592 fbd3a2 fff2cc', (.79, .83, .97), (.65, .66, .84)),
+    ('262b57 373c73 52528c 77689d a37b9f d08f9a eba898 f8c5a1 fde0b6 fff4d4',
+     (.91, .92, .99), (.90, .86, .90)))
+
+
+def at_hour(sky, dark, light):
+    """The palette in that light, in PALETTE's order."""
+    chosen = dict(zip(SKY, map(hex_colour, sky.split())), amber=C['amber'], lamp=C['lamp'])
+
+    def lit(c):
+        t = sum(c) / 765
+        return tuple(round(v * (d + (l - d) * t)) for v, d, l in zip(c, dark, light))
+    return [chosen.get(name) or lit(c) for name, c in C.items()]
+
+
+HOURS = [at_hour(*key) for key in EARLIER] + [PALETTE]
+assert all(len(set(p)) <= 32 for p in HOURS)
+
+
+def between(old, new, step):
+    """The sky's palette `step` thirds of the way to the next hour. The sky's colours run from its top to the light at
+    the horizon, and the light ones change first: so the day starts at the horizon and reaches the top last."""
+    def colour(name, a, b):
+        share = min(1, max(0, (SKY.index(name) - 3.5 + 2.5 * step) / 4)) if name in SKY else 0
+        return tuple(round(u + (v - u) * share) for u, v in zip(a, b))
+    return [colour(*c) for c in zip(C, old, new)] if step else old
+
+
+SKY_HOURS = [between(HOURS[k], HOURS[min(k + 1, 3)], step) for k in range(4) for step in range(3)][:10]
 
 
 def ramp(names):
     return [C[n] for n in names.split()]
 
 
-STONE = ramp('ink plum mauve rose dusty peach sand')
-PLASTER = ramp('night plum mauve slate mist dusty peach sand')
+STONE = ramp('ink plum mauve rose sky6 peach sand')
+PLASTER = ramp('night plum mauve slate mist sky6 peach sand')
 WOOD = ramp('ink wood1 wood2 wood3 wood4 wood5 gold')
 OLD_WOOD = ramp('ink night wood1 wood2 wood3 wood4 wood5')
 TILES = ramp('ink teal1 teal2 teal3 teal4 haze')
 RED_TILES = ramp('ink wood1 wood2 wood3 wood4 peach')
 LEAF = ramp('ink teal1 leaf1 leaf2 gold')
 IRON = ramp('ink night plum slate mist haze')
-SUN_AT = (262, -22)
+SUN_AT = (262, -12)  # where the sun ends
 LOW = .36  # the village is seen from this share of the camera's height (Model's low_view)
 
 
@@ -60,21 +99,33 @@ def smooth(a, b, v):
 
 # ---------------------------------------------------------------- sky, sun, hills
 
-def sky():
+def sky(step):
+    """Ten pictures: the four time keys with two steps between each two."""
     m = Model('sky')
+    key, thirds = divmod(step, 3)
     air = m.part(ramp('sky1 sky2 sky3 sky4 sky5 sky6 peach sand cream'), dither=.5, outline=False)
+    # The light grows out of the horizon next to the sun: the glow first, the whole sky's brightness after it.
+    keys = ((.44, 1.5, .30, .8), (.55, 1.4, .36, 1.), (.66, 1.3, .33, 1.1), (.75, 1.25, .27, 1.25))
+    base, fall, glow, wide = (a + (b - a) * thirds / 3 for a, b in zip(keys[key], keys[min(key + 1, 3)]))
 
     def tone(x, y):
         up = (y + 75) / 325  # 0 at the horizon, 1 at the top
-        glow = math.exp(-(((x - SUN_AT[0]) / 330) ** 2 + ((y - SUN_AT[1]) / 130) ** 2))
-        return .73 * (1 - max(up, 0)) ** 1.25 + .02 + .27 * glow + .035 * fbm(x / 120, y / 22, 1)
+        near = math.exp(-(((x - SUN_AT[0]) / 300 / wide) ** 2 + ((y + 22) / 110 / wide) ** 2))
+        return base * (1 - max(up, 0)) ** fall + .02 + glow * near + .035 * fbm(x / 120, y / 22, 1)
     m.sheet(-440, 440, -248, 248, 8, 3000, air, tone, grain=.03)
+    star = m.part([C['haze']], outline=False)
+    stars = [(random.uniform(-440, 200), random.uniform(90, 246)) for _ in range(44)]
+    for x, y in stars[:(44, 22, 7, 0)[key]]:
+        m.sheet(x, x + 1, y, y + 1, 1, 2990, star, lambda *_: 0)
+    return m
 
-    # Clouds: flat-bottomed heaps of puffs; the low sun lights them from the right and from below.
-    cloud = m.part(ramp('sky3 sky4 sky5 sky6 peach sand cream'), dither=.5, edge=0, shine=0, outline=False)
-    high = m.part(ramp('sky2 sky3 sky4 sky5 sky6 peach'), dither=.5, edge=0, shine=0, outline=False)
-    for cx, cy, width, tall, part in ((-300, 62, 170, 26, cloud), (-60, 20, 120, 13, cloud), (365, 78, 190, 30, cloud),
-                                      (90, 52, 90, 9, cloud), (-120, 196, 240, 15, high), (255, 176, 200, 13, high)):
+
+def clouds(name, heaps):
+    """Flat-bottomed heaps of puffs; `heaps` = (x, y, width, height, colours)."""
+    m = Model(name)
+    for cx, cy, width, tall, names in heaps:
+        part = m.part(ramp(names), dither=.5, edge=0, shine=0, outline=False)
+
         def heap(x):
             u = (x - cx) / width * 1.5
             return max(0, 1 - u * u) * (.65 + .6 * fbm(x / 34, cy, 2))
@@ -90,22 +141,35 @@ def sky():
             b, y = a + random.uniform(.3, .6) * width, cy - k * 1.8 + 2
             m.sheet(a, b, y - 1, lambda x: y - .9 + 3.2 * max(0, math.sin(math.pi * (x - a) / (b - a))) ** .6, 3, 2880 + k, part,
                     lambda x, y: .52 - .05 * k + .1 * fbm(x / 20, y, 8))
-    # A few last stars.
-    star = m.part([C['haze']], outline=False)
-    for _ in range(26):
-        x, y = random.uniform(-440, 200), random.uniform(120, 246)
-        m.sheet(x, x + 1, y, y + 1, 1, 2990, star, lambda *_: 0)
     return m
+
+
+LOW_CLOUD, HIGH_CLOUD = 'sky3 sky4 sky5 sky6 peach sand cream', 'sky2 sky3 sky4 sky5 sky6 peach'
+
+
+def clouds_far(_):
+    return clouds('clouds_far', ((-60, 20, 120, 13, LOW_CLOUD), (90, 48, 90, 9, LOW_CLOUD), (-120, 196, 240, 15, HIGH_CLOUD),
+                                 (255, 176, 200, 13, HIGH_CLOUD)))
+
+
+def clouds_near(_):
+    return clouds('clouds_near', ((-300, 62, 170, 26, LOW_CLOUD), (365, 78, 190, 30, LOW_CLOUD)))
 
 
 def sun():
     m = Model('sun')
-    x, y = SUN_AT
-    rim = m.part([C['cream']], outline=False)
-    core = m.part([C['white']], outline=False)
-    for r, part, d in ((31, rim, 2805), (27, core, 2800)):
-        m.face([on_screen(x + r * math.cos(a), y + r * math.sin(a), d) for a in
-                (i * math.pi / 32 for i in range(64))], part)
+    for r, colour, d in ((22, 'cream', 2805), (20, 'white', 2800)):
+        m.face([on_screen(r * math.cos(a), r * math.sin(a), d) for a in (i * math.pi / 32 for i in range(64))],
+               m.part([C[colour]], outline=False))
+    return m
+
+
+def sun_glow(size):
+    """Rings of light around the sun, wider in each of the four pictures."""
+    m = Model('sun_glow')
+    rings = m.part(ramp('sky6 sky6 peach sand sand cream'), dither=.55, outline=False, alpha=(0, 45, 75, 105, 140, 180))
+    reach = (74, 98, 122, 146)[size]
+    m.sheet(-148, 148, -148, 148, 4, 2810, rings, lambda x, y: 1 - math.hypot(x, y) / reach, grain=0)
     return m
 
 
@@ -119,8 +183,10 @@ def castle(m, x, y, d, part):
         block(x0, x1, y1, teeth)
 
 
-def hills():
+def hills(key):
     m = Model('hills')
+    dawn = (-.06, -.02, .02, .04)[key]
+    warm = (.10, .16, .20, .22)[key]
 
     def ridge(names, d, height, relief, seed, base=-130, lift=.3):
         part = m.part(ramp(names), dither=.6, edge=0, shine=0, outline=False)
@@ -129,7 +195,7 @@ def hills():
             top = height(x)
             slope = height(x + 5) - height(x - 5)  # slopes that fall to the right face the sun
             near_sun = math.exp(-((x - SUN_AT[0]) / 260) ** 2)
-            return (lift - .045 * slope + .16 * near_sun + relief * fbm(x / 24 - y / 13, y / 10, seed)
+            return (lift + dawn - (.02, .035, .045, .05)[key] * slope + warm * near_sun + relief * fbm(x / 24 - y / 13, y / 10, seed)
                     + .28 * smooth(16, 0, top - y) - .2 * smooth(10, 60, top - y))
         m.sheet(-440, 440, base, height, 4, d, part, tone, grain=.07)
 
@@ -169,8 +235,8 @@ def hills():
 class House:
     """Local axes: x along the ridge, y into the house, z up; the origin is the middle of the floor."""
 
-    def __init__(self, m, at, yaw, size, tiles=TILES, light=None):
-        self.m, self.light = m, light
+    def __init__(self, m, at, yaw, size, tiles=TILES):
+        self.m = m
         self.w, self.d, self.h, self.r = size
         self.frame = Matrix.Translation(at) @ Matrix.Rotation(math.radians(yaw), 4, 'Z')
         g = self.group = len(m.parts) + 1
@@ -179,7 +245,7 @@ class House:
         self.stones = [m.part(STONE, group=g, edge=.24) for _ in range(3)]
         self.tiles = [m.part(tiles, group=g + 1, edge=.26, shine=.16, dither=.4) for _ in range(4)]
         self.glass = m.part(ramp('ink teal1 teal2 teal3'), group=g, edge=.1, shine=0)
-        self.warm = m.part(ramp('wood3 wood4 amber gold'), group=g, edge=.1, shine=0)
+        self.warm = m.part(ramp('amber lamp'), group=g, edge=.1, shine=0)
 
     def wall(self, place, w, gable=0., windows=(), door=None):
         """A wall in the frame `place`: x along it, y up, z outwards."""
@@ -230,16 +296,10 @@ class House:
     def window(self, f, x, y, w, h, lit):
         m = self.m
         pane = [f @ Vector((x + i * w / 2, y + j * h / 2, .8)) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-        m.face(pane, self.warm if lit else self.glass, tone=[.35, .35, .7, .7] if lit else [.2, .45, .75, .4], lit=0, grain=.1)
-        if lit and self.light:  # the same pane, bright, for the light's own layer
-            glow = self.light
-            glow.face([p + (f.to_3x3() @ Vector((0, 0, .6))) for p in pane], glow.pane, tone=[.2, .38, .85, .6], lit=0, grain=.12)
-            glow.at = f @ Vector((x, y, 0))
+        m.face(pane, self.warm if lit else self.glass, tone=[.25, .35, .7, .6] if lit else [.2, .45, .75, .4], lit=0, grain=.1)
 
-        def bar(p, q, t, out, part=self.timber, tone=.16):
-            for target, tp in ((m, part),) + (((self.light, self.light.bar),) if lit and self.light and t < 3 else ()):
-                target.beam(f @ Vector((*p, out)), f @ Vector((*q, out)), t, 2, tp,
-                            side=f.to_3x3() @ Vector((0, 0, 1)), tone=tone)
+        def bar(p, q, t, out, tone=.16):
+            m.beam(f @ Vector((*p, out)), f @ Vector((*q, out)), t, 2, self.timber, side=f.to_3x3() @ Vector((0, 0, 1)), tone=tone)
         a, b = w / 2, h / 2
         bar((x, y - b), (x, y + b), 1.4, 1.2, tone=-.1)
         bar((x - a, y), (x + a, y), 1.4, 1.2, tone=-.1)
@@ -327,11 +387,8 @@ def tree(m, x, y, height, spread, group, conifer=False):
         m.leaves(c, (r, r, r * .85), int(r * r * .7), 3.6, parts[k % 6], tone=.05)
 
 
-def village():
-    m, light = (Model(n, low_view=(on_ground(0, -72).y, LOW)) for n in ('houses', 'window_light'))
-    light.pane = light.part(ramp('amber gold cream'), edge=0, shine=0, outline=False)
-    light.bar = light.part([C['wood3']], edge=0, outline=False)
-    light.halo = light.part([C['amber']], outline=False, dither=1., alpha=(0, 18, 44, 76, 110, 145))
+def houses(_):
+    m = Model('houses', low_view=(on_ground(0, -72).y, LOW))
 
     tree(m, -306, -62, 78, 34, 900)
     tree(m, -196, -58, 88, 13, 901, conifer=True)
@@ -342,34 +399,46 @@ def village():
     House(m, on_ground(-376, -84), -26, (122, 80, 60, 50)).build(
         front=[(-10, 32, 15, 18, False), (34, 32, 15, 18, False)], front_door=-40, right=[(0, 32, 15, 18, False), (0, 72, 10, 12, False)],
         chimney=(-30, 14, 132))
-    lit_house = House(m, on_ground(-138, -78), -28, (112, 74, 56, 48), light=light)
-    lit_house.build(
+    House(m, on_ground(-138, -78), -28, (112, 74, 56, 48)).build(
         front=[(22, 30, 20, 21, True)], front_door=-26, right=[(0, 31, 14, 17, False), (0, 69, 9, 11, False)], chimney=(-24, 12, 124))
 
-    # 60 further away without moving in the low view.
-    behind = Vector((0, 60, -60 * math.tan(TILT) * LOW))
-    # Smoke from the lit house: someone is up.
-    smoke = m.part(ramp('sky3 sky4 sky5 sky6 peach'), group=950, edge=0, shine=0, dither=.6, outline=False)
-    x = lit_house.frame.translation.x - 20
-    for k in range(150):
-        t = k / 149
-        wide = 1.8 + 7 * t ** .8
-        at = on_ground(x - 58 * t ** 1.4 + 5 * t * math.sin(t * 8) + random.gauss(0, wide * .4), -72)
-        r = wide * random.uniform(.45, .8) * (1 - smooth(.75, 1.05, t))
-        m.ball(at + behind + Vector((0, 0, 133 + 66 * t + random.gauss(0, 1.5))), (r * 1.2, r, r), smoke,
-               10, 8, tone=.1 - .1 * t, grain=.2)
-    c = light.at
-    up, right = Vector((0, 0, 1)), Vector((1, 0, 0))
-    for i in range(12):  # the glow around the window: rings of rising brightness
-        for k in range(48):
-            q = []
-            for r, a in ((i, k), (i + 1, k), (i + 1, k + 1), (i, k + 1)):
-                a *= math.pi / 24
-                q.append((c + behind + (right * math.cos(a) * 1.15 + up * math.sin(a)) * r * 4.6, 1.05 * (1 - r / 12) ** 1.3))
-            if i == 0:
-                q.pop()
-            light.face([p for p, _ in q], light.halo, tone=[t for _, t in q], lit=0, grain=.02)
-    return m, light
+    return m
+
+
+def window_glow(size):
+    """The light around the lit window (the picture's middle) and on the ground below it, smaller in each picture."""
+    m = Model('window_glow')
+    halo = m.part([C['amber']], outline=False, dither=1., alpha=(0, 18, 44, 76, 110, 145))
+    reach = (74, 58, 42)[size]
+
+    def tone(x, y):
+        around = max(0, 1 - math.hypot(x, y * 1.15) / reach) ** 1.4
+        pool = max(0, 1 - math.hypot((x - 5) / reach, (y + 33) / (reach * .32)))
+        return max(around, .62 * pool)
+    m.sheet(-78, 78, -78, 78, 3, 0, halo, tone, grain=.02)
+    return m
+
+
+def smoke(step):
+    """A drawing of the plume. Ten make a loop, in which every puff moves up to the next one's place, swells and breaks
+    up; the forty are that loop in each hour's light."""
+    step %= 10
+    m = Model('smoke')
+    part = m.part(ramp('sky3 sky4 slate sky5 sky6 peach sand'), edge=0, shine=0, dither=.7, outline=False)
+    places, lanes = 4, 6
+    for lane in range(lanes):  # puffs that start one after the other; each has its own shape all the way up
+        puff = [(random.gauss(0, .5), random.gauss(0, .5), random.uniform(.25, .6), random.uniform(.3, .8), random.uniform(1, 1.7))
+                for _ in range(16)]
+        for place in range(places):
+            t = (place + (lane / lanes + step / 10) % 1) / places
+            wide = 2.6 + 9 * t ** .8
+            x, y = 40 - 72 * t ** 1.3 + 3 * math.sin(t * 9), -93 + 118 * t ** .9
+            for dx, dy, r, gone, long in puff:
+                r *= wide * (1 - smooth(gone, gone + .35, t))
+                if r > .6:
+                    m.ball(on_screen(x + dx * wide * (1 + t), y + dy * wide, 10 * place + lane), (r * long, r, r), part, 12, 8,
+                           tone=.18 - .06 * t, lit=.8, grain=.25)
+    return m
 
 
 # ---------------------------------------------------------------- ground
@@ -386,10 +455,10 @@ def road(u, s):
     return bend + u * (16 + 285 * s), y
 
 
-def ground():
+def ground(_):
     m = Model('ground')
     grass = m.part(ramp('ink night teal1 leaf1 leaf2 gold'), dither=.6, outline=False)
-    dirt = m.part(ramp('ink plum mauve rose dusty peach'), group=1, dither=.5, outline=False)
+    dirt = m.part(ramp('ink plum mauve rose sky6 peach'), group=1, dither=.5, outline=False)
 
     def flat(x0, x1, y0, y1, part, tone, grain):
         for x in range(x0, x1, 8):
@@ -412,7 +481,7 @@ def ground():
         m.face([on_ground(*p) + Vector((0, 0, .5)) for p in (a, b, d, c)], dirt, tone=-.16, grain=.25,
                tex=[Vector((p[0] * .6, p[1] * 1.5, 0)) for p in (a, b, d, c)])
 
-    stones = [m.part(ramp('plum mauve rose dusty peach sand cream'), group=1, edge=.34, shine=.14, dither=.4, outline=False) for _ in range(5)]
+    stones = [m.part(ramp('plum mauve rose sky6 peach sand cream'), group=1, edge=.34, shine=.14, dither=.4, outline=False) for _ in range(5)]
     s = .098
     while s < 1.12:
         deep = .085 * s ** .8 * random.uniform(.9, 1.1)
@@ -458,7 +527,7 @@ def ground():
         x, y = road(side * random.uniform(1.0, 1.12 if random.random() < .6 else 2.2), s)
         if abs(x) < 450 and y < edge_of_ground(x) - 3:
             tuft(x, y, 4 + 11 * s, 9)
-    flower = [m.part(ramp(c), group=3, edge=.2, outline=False) for c in ('slate mist haze white', 'mauve dusty peach sand')]
+    flower = [m.part(ramp(c), group=3, edge=.2, outline=False) for c in ('slate mist haze white', 'mauve sky6 peach sand')]
     for _ in range(34):  # flowers stand in tufts of their own
         s = random.uniform(.2, 1)
         x, y = road(random.choice((-1, 1)) * random.uniform(1.08, 1.8), s)
@@ -496,7 +565,7 @@ def ground():
 
 # ---------------------------------------------------------------- handcart
 
-def handcart():
+def handcart(_):
     """Local axes: x towards the handles, y away from the viewer, z up; the origin is on the ground below the axle."""
     m = Model('handcart_empty')
     R, half, side = 47, 45, 27  # wheel radius, half the bed's width, height of its sides
@@ -535,7 +604,7 @@ def handcart():
 
     # Its shadow lies on an unseen ground: lit ground is clear, shaded ground a see-through dark.
     shade = m.part([C['ink']], group=9, edge=0, shine=0, dither=0, outline=False, alpha=(118, 0, 0, 0))
-    m.face([on_ground(x, y) for x, y in ((-300, -245), (440, -245), (440, -70), (-300, -70))], shade, grain=0)
+    m.face([on_ground(x, y) for x, y in ((-440, -245), (440, -245), (440, -70), (-440, -70))], shade, grain=0)
 
     turn = Matrix.Rotation(math.pi / 2, 4, 'X')
     m.cylinder(frame @ Matrix.Translation((0, 0, R)) @ turn, 4, half * 2 + 44, beam, 10)
@@ -567,61 +636,68 @@ def fog(name, y0, thick, strength, seed, colour):
     def tone(x, y):
         v = (y - y0 - 9 * fbm(x / 150, 0, seed)) / thick
         body = math.exp(-(v * 1.5) ** 2)
-        return body * (.66 + .62 * fbm(x / 130, y / 13, seed + 1, 3)) - .05
+        return body * (.86 + .62 * fbm(x / 130, y / 13, seed + 1, 3)) - .05
     m.sheet(-600, 600, y0 - thick * 1.6 - 9, y0 + thick * 1.6 + 9, 6, 0, part, tone, grain=.02)
     return m
 
 
 # ---------------------------------------------------------------- output
 
-def layers(wanted):
-    makers = {'sky': sky, 'sun': sun, 'hills': hills, 'ground': ground, 'handcart_empty': handcart,
-              'fog_a': lambda: fog('fog_a', -212, 34, 165, 51, 'haze'),
-              'fog_b': lambda: fog('fog_b', -78, 44, 200, 61, 'haze')}
+def sunlight(height, direct, sky, rim, y=-.05):
+    """`height` of the sun in degrees; the light comes from the right."""
+    a = math.radians(height)
+    return Light((math.cos(a), y, math.sin(a)), direct, sky, rim)
+
+
+# The light of the four time keys. A low sun only grazes flat ground, so the ground takes more of it.
+CLOUD_LIGHT = [sunlight(*v, y=-.3) for v in ((-14, .30, .20, 0), (-4, .42, .24, 0), (8, .50, .26, 0), (22, .56, .28, 0))]
+HOUSE_LIGHT = [sunlight(*v) for v in ((5, 0, .40, .2), (10, .30, .36, .5), (17, .50, .33, .9), (27, .60, .33, 1.1))]
+GROUND_LIGHT = [sunlight(*v) for v in ((5, 0, .40, .2), (10, .38, .36, .5), (17, .68, .34, .9), (27, .74, .30, 1.1))]
+CART_LIGHT = [sunlight(*v) for v in ((5, 0, .42, .3), (10, .48, .38, .8), (17, .76, .34, 1.3), (27, .84, .32, 1.6))]
+FLAT = [Light()] * 4
+
+KEYED = {  # layer: builder of one picture, light and colours of each picture, width, height
+    'sky': (sky, [Light()] * 10, SKY_HOURS, SKY_W, H),
+    'clouds_far': (clouds_far, CLOUD_LIGHT, HOURS, WIDE, H),
+    'clouds_near': (clouds_near, CLOUD_LIGHT, HOURS, WIDE, H),
+    'sun_glow': (sun_glow, FLAT, HOURS, 600, 600),
+    'hills': (hills, FLAT, HOURS, W, H),
+    'smoke': (smoke, [v for v in CLOUD_LIGHT for _ in range(10)], [p for p in HOURS for _ in range(10)], 240, 400),
+    'houses': (houses, HOUSE_LIGHT, HOURS, W, H),
+    'window_glow': (window_glow, [Light()] * 3, [PALETTE] * 3, 320, 320),
+    'ground': (ground, GROUND_LIGHT, HOURS, W, H),
+    'handcart_empty': (handcart, CART_LIGHT, HOURS, W, H),
+}
+SINGLE = {
+    'sun': (sun, 200, 200),
+    'fog_a': (lambda: fog('fog_a', -212, 34, 255, 51, 'haze'), WIDE, H),
+    'fog_b': (lambda: fog('fog_b', -78, 44, 255, 61, 'haze'), WIDE, H),
+}
+
+
+def main():
+    names = {*KEYED, *SINGLE}
+    wanted = set(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ()) or names
+    if wanted - names:
+        sys.exit(f'unknown: {wanted - names}')
     new_stage()
-    todo = {}
-    for name, make in makers.items():
-        if name in wanted:
-            random.seed(name)
-            todo[name] = make()
-    if {'houses', 'window_light'} & wanted:
-        random.seed('houses')
-        for model in village():
-            if model.name in wanted:
-                todo[model.name] = model
-    for name, model in todo.items():
+    for name in sorted(wanted):
         t = time.time()
-        render_layer([model.build()], ART / f'{name}.png', FOG_W if name.startswith('fog') else W, H, PALETTE)
-        print(f'layer {name}: {len(model.parts)} parts, {len(model.sizes)} faces, {time.time() - t:.1f} s')
-
-
-def stills():
-    """The cut's first and last frame, stacked by the film's own compositor."""
-    from pixel import Placement
-    from scene import add_fill, add_layer, bake, new_scene, render_stills
-    scene = new_scene(2)
-    order = ('sky', 'sun', 'hills', 'houses', 'window_light', 'ground', 'fog_b', 'handcart_empty', 'fog_a')
-    for depth, name in enumerate(order):
-        w = FOG_W if name.startswith('fog') else W
-        layer = add_layer(scene, name, ART / f'{name}.png', depth, w, H, smooth=True)
-        for frame, scale in enumerate((1600 / W, 1.)):
-            bake(layer, frame, Placement(800 - w * scale / 2, 450 - H * scale / 2, scale))
-    dark = add_fill(scene, 'dark', (.09, .11, .27, 1), len(order))
-    bake(dark, 0, Placement(0, 0, alpha=.35))
-    bake(dark, 1, None)
-    render_stills(scene, [0, 1], OUT)
-    for frame, name in enumerate(('first', 'last')):
-        (OUT / f'{frame:04d}.png').replace(OUT / f'art-c1-{name}.png')
+        if name in SINGLE:
+            make, w, h = SINGLE[name]
+            random.seed(name)
+            render_layer([make().build()], ART / f'{name}.png', w, h, PALETTE)
+        else:
+            make, lights, colours, w, h = KEYED[name]
+            pictures = []
+            for k, (light, swap) in enumerate(zip(lights, colours)):
+                random.seed(name)
+                obj = make(k).build()
+                pictures.append(draw([obj], w, h, PALETTE, light, swap))
+                bpy.data.meshes.remove(obj.data)  # the object goes with it
+            save_sheet(ART / f'{name}.png', pictures)
+        print(f'layer {name}: {time.time() - t:.1f} s', flush=True)
 
 
 if __name__ == '__main__':
-    names = {'sky', 'sun', 'hills', 'houses', 'window_light', 'ground', 'handcart_empty', 'fog_a', 'fog_b', 'stills'}
-    chosen = set(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ()) or names
-    if chosen - names:
-        sys.exit(f'unknown: {chosen - names}')
-    started = time.time()
-    if chosen - {'stills'}:
-        layers(chosen)
-    print(f'all layers: {time.time() - started:.1f} s')
-    if 'stills' in chosen:
-        stills()
+    main()

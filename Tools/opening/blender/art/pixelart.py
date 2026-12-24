@@ -21,10 +21,16 @@ from scene import save_image  # noqa: E402
 TILT = math.radians(24)  # how far the camera looks down
 FORWARD = Vector((0, math.cos(TILT), -math.sin(TILT)))
 UP = Vector((0, math.sin(TILT), math.cos(TILT)))
-SUN = Vector((.78, -.05, .60)).normalized()  # towards the light: low, from the right
 FILL = Vector((-.25, -.75, .6)).normalized()  # towards the weak sky light that shapes the shaded sides
 BAYER = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) + .5) / 16 - .5
 SAME_PLANE = .6  # parts whose distance differs by less touch each other
+
+
+class Light(NamedTuple):
+    sun: tuple = (.78, -.05, .60)  # towards the light; needs no unit length
+    direct: float = .55  # how much the sun adds to a face turned to it
+    sky: float = .28  # the same for the weak light from the sky (FILL)
+    rim: float = 1.  # share of each part's `shine`
 
 
 class Part(NamedTuple):
@@ -34,7 +40,7 @@ class Part(NamedTuple):
     shine: float = .12  # how much lighter an edge that catches the light is
     dither: float = .5  # width of the dithered zone between two ramp steps, 1 = all of it
     outline: bool = True
-    alpha: tuple = ()  # soft layers: the brightness picks one of these opacities, the colour is ramp[-1]
+    alpha: tuple = ()  # soft layers: the brightness picks one of these opacities, and the ramp colour of the same step
 
 
 def hex_colour(s):
@@ -228,7 +234,8 @@ def _data_material():
     sun = node('SeparateColor', [(0, lit)]).outputs[0]
     fill = node('VectorMath', [(0, normal), (1, FILL)], operation='DOT_PRODUCT').outputs['Value']
     hollow = node('AmbientOcclusion', [('Distance', 14.)]).outputs['AO']
-    light = math_('MULTIPLY_ADD', sun, .55, math_('MULTIPLY_ADD', math_('MAXIMUM', fill, 0.), .28, .02))
+    direct, sky = (node('Value', name=name).outputs[0] for name in ('direct', 'sky'))  # draw() sets them
+    light = math_('MULTIPLY_ADD', sun, direct, math_('MULTIPLY_ADD', math_('MAXIMUM', fill, 0.), sky, .02))
     light = math_('MULTIPLY', light, math_('MULTIPLY_ADD', hollow, .5, .5))
     noise = node('TexNoise', [('Vector', attr('tex', 'Vector')), ('Scale', .3), ('Detail', 2.)]).outputs[0]
     grain = math_('MULTIPLY', math_('SUBTRACT', noise, .5), attr('grain'))
@@ -257,7 +264,6 @@ def new_stage():
     sun = bpy.data.lights.new('sun', 'SUN')
     sun.energy, sun.angle = math.pi, 0
     lamp = bpy.data.objects.new('sun', sun)
-    lamp.rotation_euler = SUN.to_track_quat('Z', 'Y').to_euler()
     for o in (scene.camera, lamp):
         scene.collection.objects.link(o)
 
@@ -271,7 +277,7 @@ def _moved(a, dy, dx, empty):
     return out
 
 
-def _draw(data, parts, palette):
+def _paint(data, parts, palette, swap, rim):
     """Turns one rendered frame (part, brightness, distance, coverage) into 0..255 RGBA art pixels."""
     solid = data[..., 3] > .5
     part = np.where(solid, np.rint(data[..., 0]), -1).astype(int)  # -1 reads the empty row at the end of each table
@@ -279,7 +285,7 @@ def _draw(data, parts, palette):
 
     def table(get, empty):
         return np.array([get(p) for p in parts] + [empty])
-    group, edge, shine = table(lambda p: p.group, -1), table(lambda p: p.edge, 0.), table(lambda p: p.shine, 0.)
+    group, edge, shine = table(lambda p: p.group, -1), table(lambda p: p.edge, 0.), table(lambda p: p.shine * rim, 0.)
     lined, dither = table(lambda p: p.outline, False), table(lambda p: p.dither, 0.)
     steps = table(lambda p: len(p.alpha or p.ramp), 1)
 
@@ -307,8 +313,7 @@ def _draw(data, parts, palette):
     drawn = np.where(outline >= 0, outline, part)
 
     longest = max(len(p.alpha or p.ramp) for p in parts)
-    colours = np.array([[p.ramp[-1] if p.alpha else p.ramp[min(i, len(p.ramp) - 1)] for i in range(longest)]
-                        for p in parts])
+    colours = np.array([[p.ramp[min(i, len(p.ramp) - 1)] for i in range(longest)] for p in parts])
     opacity = np.array([[p.alpha[min(i, len(p.alpha) - 1)] if p.alpha else 255 for i in range(longest)]
                         for p in parts])
     out = np.zeros((h, w, 4), int)
@@ -317,7 +322,7 @@ def _draw(data, parts, palette):
     # Nearest palette colour: changes nothing while every ramp is made of palette colours.
     pal = np.array(palette)
     seen, back = np.unique(out[solid, :3], axis=0, return_inverse=True)
-    out[solid, :3] = pal[((seen[:, None] - pal[None]) ** 2).sum(2).argmin(1)][back.ravel()]
+    out[solid, :3] = np.array(swap)[((seen[:, None] - pal[None]) ** 2).sum(2).argmin(1)][back.ravel()]
     # Clear pixels take a neighbour's colour, so that smooth scaling does not draw a dark rim around the layer.
     bare = out[..., 3] == 0
     out[bare, :3] = 0
@@ -328,10 +333,12 @@ def _draw(data, parts, palette):
     return out
 
 
-def render_layer(objects, path, width, height, palette, frames=1):
-    """Renders the objects alone as a width x height layer (a sheet of `frames` side by side) and saves it as PNG."""
+def draw(objects, width, height, palette, light=Light(), swap=None):
+    """Renders the objects alone, at the scene's frame, as height/2 x width/2 RGBA art pixels.
+
+    `swap` lists the colours to show instead of the palette's, in the same order: the same art at another hour."""
     if width % 2 or height % 2:
-        raise ValueError(f'{path}: {width}x{height} is not made of 2x2 art pixels')
+        raise ValueError(f'{width}x{height} is not made of 2x2 art pixels')
     scene = bpy.context.scene
     parts = []
     for o in objects:  # part numbers count on through the layer's objects
@@ -342,25 +349,38 @@ def render_layer(objects, path, width, height, palette, frames=1):
         o['first_part'] = len(parts)
         parts += PARTS[o.name]
     if len(parts) > 2048:
-        raise ValueError(f'{path}: {len(parts)} parts; half floats count exactly only to 2048')
+        raise ValueError(f'{objects[0].name}: {len(parts)} parts; half floats count exactly only to 2048')
     for o in scene.objects:
         if o.type == 'MESH':
             o.hide_render = o not in objects
+    scene.objects['sun'].rotation_euler = Vector(light.sun).to_track_quat('Z', 'Y').to_euler()
+    for name in ('direct', 'sky'):
+        bpy.data.materials['px'].node_tree.nodes[name].outputs[0].default_value = getattr(light, name)
     w, h = width // 2, height // 2
     scene.render.resolution_x, scene.render.resolution_y = w, h
     scene.camera.data.ortho_scale = w
-    sheet = []
     with tempfile.TemporaryDirectory() as tmp:
-        for f in range(frames):
-            scene.frame_set(f)
-            scene.render.filepath = str(Path(tmp) / f'{f}.exr')
-            bpy.ops.render.render(write_still=True)
-            img = bpy.data.images.load(scene.render.filepath)
-            img.colorspace_settings.name = 'Non-Color'
-            img.alpha_mode = 'CHANNEL_PACKED'
-            px = np.empty(w * h * 4, np.float32)
-            img.pixels.foreach_get(px)
-            bpy.data.images.remove(img)
-            sheet.append(_draw(px.reshape(h, w, 4)[::-1].astype(float), parts, palette))
+        scene.render.filepath = str(Path(tmp) / 'data.exr')
+        bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(scene.render.filepath)
+        img.colorspace_settings.name = 'Non-Color'
+        img.alpha_mode = 'CHANNEL_PACKED'
+        px = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(px)
+        bpy.data.images.remove(img)
+    return _paint(px.reshape(h, w, 4)[::-1].astype(float), parts, palette, swap or palette, light.rim)
+
+
+def save_sheet(path, pictures):
+    """Saves art pixels as PNG at 2x2 screen pixels each, the pictures side by side."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    save_image(path, (np.hstack(sheet).repeat(2, 0).repeat(2, 1) / 255).astype(np.float32))
+    save_image(path, (np.hstack(pictures).repeat(2, 0).repeat(2, 1) / 255).astype(np.float32))
+
+
+def render_layer(objects, path, width, height, palette, frames=1):
+    """Renders the objects alone as a width x height layer (a sheet of the scene's first `frames`) and saves it as PNG."""
+    pictures = []
+    for f in range(frames):
+        bpy.context.scene.frame_set(f)
+        pictures.append(draw(objects, width, height, palette))
+    save_sheet(path, pictures)

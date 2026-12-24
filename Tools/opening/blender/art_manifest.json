@@ -1,5 +1,5 @@
 {
-  "c1/sky": {"file": "c1/sky.png", "w": 1760, "h": 990, "frames": 4},
+  "c1/sky": {"file": "c1/sky.png", "w": 1632, "h": 990, "frames": 10},
   "c1/hills": {"file": "c1/hills.png", "w": 1760, "h": 990, "frames": 4},
   "c1/houses": {"file": "c1/houses.png", "w": 1760, "h": 990, "frames": 4},
   "c1/ground": {"file": "c1/ground.png", "w": 1760, "h": 990, "frames": 4},
@@ -8,7 +8,7 @@
   "c1/clouds_near": {"file": "c1/clouds_near.png", "w": 2400, "h": 990, "frames": 4},
   "c1/sun": {"file": "c1/sun.png", "w": 200, "h": 200, "frames": 1},
   "c1/sun_glow": {"file": "c1/sun_glow.png", "w": 600, "h": 600, "frames": 4},
-  "c1/smoke": {"file": "c1/smoke.png", "w": 240, "h": 400, "frames": 10},
+  "c1/smoke": {"file": "c1/smoke.png", "w": 240, "h": 400, "frames": 40},
   "c1/window_glow": {"file": "c1/window_glow.png", "w": 320, "h": 320, "frames": 3},
   "c1/fog_a": {"file": "c1/fog_a.png", "w": 2400, "h": 990, "frames": 1},
   "c1/fog_b": {"file": "c1/fog_b.png", "w": 2400, "h": 990, "frames": 1},

@@ -15,7 +15,6 @@ use crate::agents::income_tax::{close_annual_tax_window, reopen_merchant_annual_
 use crate::agents::intermediation::creditor_payment::pay_creditor;
 use crate::agents::intermediation::expected_profit::{QuarterlyRoleForecasts, SpecialistRole};
 use crate::agents::intermediation::hiring::Conversion;
-use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::partnership::closing::{
     pass_company, property_above_debts, Heir,
 };
@@ -536,7 +535,6 @@ pub(super) fn service_spin_off(
         ctx.services.get::<NodeTable>(),
         &mut conversion,
         (&payment, TransferKind::Transfer),
-        Funding::Own,
     );
     budget.put_back(&mut ctx.world);
     let claim = ctx

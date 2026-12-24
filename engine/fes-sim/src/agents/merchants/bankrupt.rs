@@ -10,7 +10,7 @@ use crate::agents::{ContractTable, IncomeTaxState, MerchantGenetics, MerchantTri
 use crate::context::SimContext;
 use crate::economy::markets::lot_owner_currency;
 use crate::economy::settlement::exchange::{
-    source_to_cover, ExchangeBudget, ExchangeFill, ExchangePayment, FeePayer,
+    source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
@@ -183,6 +183,7 @@ fn settle_start(ctx: &mut SimContext, (group, row): (i32, i32), needed: i64) -> 
     };
     let rates = ctx.world.get::<CurrencyState>();
     let rate = rates.rate(pair.0 as usize, pair.1 as usize);
+    // The row gets exactly what it lacks; a rest of the last coin exchanged stays with the reserve.
     let (source, destination) = if start {
         (source_to_cover(needed, rate), needed)
     } else {
@@ -198,11 +199,6 @@ fn settle_start(ctx: &mut SimContext, (group, row): (i32, i32), needed: i64) -> 
     } else {
         config.exchange_fee
     };
-    let fill = ExchangeFill {
-        source,
-        destination,
-        fee: fee_rate.mul_int(if start { source } else { destination }),
-    };
     let payment = ExchangePayment {
         pair,
         payer,
@@ -217,12 +213,7 @@ fn settle_start(ctx: &mut SimContext, (group, row): (i32, i32), needed: i64) -> 
     };
     let world = &mut ctx.world;
     let mut budget = ExchangeBudget::take(world);
-    let (funds, available) = (payer.spendable(world).unwrap_or(0), budget.available(pair));
-    let balance = |account: Account| account.spendable(world);
-    let paid = ExchangeBudget::exact_fill_fits(payment, &fill, funds, available, balance);
-    if paid {
-        budget.post_fill(world, payment, &fill);
-    }
+    let paid = budget.pay_exactly(world, payment).is_some();
     budget.put_back(world);
     paid
 }

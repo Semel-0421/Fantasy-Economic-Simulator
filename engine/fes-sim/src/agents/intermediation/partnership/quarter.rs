@@ -183,12 +183,10 @@ fn pay_capital_debts(desk: &mut Desk, company: i32) {
         if let Account::Merchant(row) = debt.creditor {
             desk.note_lost(row);
         }
-        let coins = (coins, desk.company_currency(company));
         let owed = (debt.outstanding, debt.currency);
         let payment = CreditorPayment::new(desk.world, desk.nodes(), debt.creditor, owed);
-        let payment = payment.within(desk.world, &desk.conversion, coins);
         let (nodes, budget) = (desk.services.get(), &mut desk.conversion);
-        let paid = pay_capital(desk.world, nodes, budget, (&debt, payment));
+        let paid = pay_capital(desk.world, nodes, budget, (&debt, payment, coins));
         let book = &mut desk.world.get_mut::<ContractTable>().partnership;
         book.capital_debts[at].outstanding -= paid;
     }

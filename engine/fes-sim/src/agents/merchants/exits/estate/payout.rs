@@ -2,12 +2,11 @@
 //! other batches, then the owner.
 use super::{EstateBatch, EstateClaim, Lien, LotKey, MerchantEstate, PayRank, Receipt};
 use crate::agents::intermediation::creditor_payment::CreditorPayment;
+use crate::agents::intermediation::hiring::Conversion;
 use crate::agents::intermediation::partnership::split::split;
 use crate::agents::merchants::exits::own_debts::credit_capital;
 use crate::agents::{AgentTable, GroupTable};
-use crate::economy::settlement::exchange::{
-    source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
-};
+use crate::economy::settlement::exchange::{ExchangeBudget, ExchangePayment, FeePayer};
 use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{transfer, Account, TransferKind};
@@ -25,16 +24,6 @@ pub(super) struct Payout<'a> {
     fee_rate: Fx,
     /// The exchange is out of coins: what a senior claim waits for goes to no junior one.
     blocked: bool,
-}
-
-/// One payment: at most `share` coins of the estate, for `due` in the payee's currency.
-#[derive(Clone, Copy)]
-struct Due {
-    payee: Account,
-    kind: TransferKind,
-    share: i64,
-    due: i64,
-    currency: i32,
 }
 
 impl<'a> Payout<'a> {
@@ -218,31 +207,28 @@ impl<'a> Payout<'a> {
         principal.saturating_add(self.fee_rate.mul_int(principal))
     }
 
-    fn rate(&self, currency: i32) -> Fx {
-        let rates = self.ctx.world.get::<CurrencyState>();
-        rates.rate(self.currency as usize, currency as usize)
-    }
-
     /// Pays up to `share` coins on a claim, to those who bore its loss. Returns the coins spent.
     fn pay_claim(&mut self, (batch, at): (usize, usize), share: i64) -> i64 {
         let claim = &self.estate.batches[batch].claims[at];
         let rank = claim.rank;
         let (parts, costs): (Vec<_>, Vec<_>) = self.parts(claim).into_iter().unzip();
         let shares = split(share.min(costs.iter().sum()), &costs);
+        let payer = Account::Group(self.estate.group);
+        let mut conversion = Conversion {
+            budget: &mut *self.budget,
+            fee_rate: self.fee_rate,
+        };
         let (mut spent, mut discharged) = (0, 0);
         for (part, share) in parts.into_iter().zip(shares) {
-            let (coins, paid) = self.pay(Due {
-                payee: part.payee,
-                kind: TransferKind::EstateRecovery,
-                share,
-                due: part.due,
-                currency: part.currency,
-            });
+            let (world, nodes) = (&mut self.ctx.world, self.ctx.services.get());
+            let parties = (payer, TransferKind::EstateRecovery);
+            let paid = part.pay(world, nodes, &mut conversion, parties, share);
             if rank == PayRank::Capital {
-                credit_capital(&mut self.ctx.world, part.payee, paid);
+                credit_capital(world, part.payee, paid.received);
             }
-            spent += coins;
-            discharged += part.discharged(&self.ctx.world, paid);
+            self.blocked |= paid.waits;
+            spent += paid.spent;
+            discharged += paid.discharged;
         }
         self.estate.batches[batch].claims[at].open -= discharged;
         MerchantExitStats::recovered(&mut self.ctx.world, discharged);
@@ -261,49 +247,36 @@ impl<'a> Payout<'a> {
             (Account::Group(owner), node)
         };
         let currency = node_currency(self.ctx.services.get::<NodeTable>(), node);
-        let due = Due {
-            payee,
-            kind: TransferKind::Transfer,
-            share,
-            due: i64::MAX,
-            currency,
-        };
-        self.pay(due).0
-    }
-
-    /// Returns the estate's coins spent and those the payee got.
-    fn pay(&mut self, due: Due) -> (i64, i64) {
         let payer = Account::Group(self.estate.group);
-        if due.share <= 0 || due.due <= 0 {
-            return (0, 0);
+        if share <= 0 {
+            return 0;
         }
-        if due.currency == self.currency {
-            let want = due.share.min(due.due);
-            let paid = transfer(&mut self.ctx.world, payer, due.payee, want, due.kind);
-            return (paid, paid);
+        if currency == self.currency {
+            let kind = TransferKind::Transfer;
+            return transfer(&mut self.ctx.world, payer, payee, share, kind);
         }
-        let rate = self.rate(due.currency);
-        let amount = source_to_cover(due.due, rate).min(self.affordable(due.share));
+        let rates = self.ctx.world.get::<CurrencyState>();
+        let rate = rates.rate(self.currency as usize, currency as usize);
+        let amount = self.affordable(share);
         if rate.mul_int(amount) == 0 {
-            return (0, 0);
+            return 0;
         }
         let payment = ExchangePayment {
-            pair: (self.currency, due.currency),
+            pair: (self.currency, currency),
             payer,
-            payee: due.payee.canonical(&self.ctx.world),
+            payee: payee.canonical(&self.ctx.world),
             amount,
-            destination_limit: due.due,
+            destination_limit: i64::MAX,
             rate,
             fee_rate: self.fee_rate,
             fee_payer: FeePayer::Payer,
-            kind: due.kind,
+            kind: TransferKind::Transfer,
             turn: self.ctx.turn(),
         };
         let fill = self.budget.convert_and_pay(&mut self.ctx.world, payment);
-        let source = fill.as_ref().map_or(0, |fill| fill.source);
-        let (spent, paid) = fill.map_or((0, 0), |fill| (fill.source + fill.fee, fill.destination));
-        self.blocked |= source < amount && paid < due.due;
-        (spent, paid)
+        let (source, fee) = fill.map_or((0, 0), |fill| (fill.source, fill.fee));
+        self.blocked |= source < amount;
+        source + fee
     }
 
     /// The largest principal that `share` pays with its fee.

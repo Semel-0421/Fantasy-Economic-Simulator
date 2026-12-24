@@ -776,3 +776,29 @@ fn a_spin_off_claim_is_paid_in_the_coins_of_a_creditor_that_moved() {
     assert!(state.spin_off_claims[&debtor].closed);
     assert!(state.liquidation_write_offs.is_empty());
 }
+
+/// The claim was signed in coins worth 4 of those both parties use now. The closing company has 3:
+/// they buy no coin of the claim and are not taken for it.
+#[test]
+fn a_closing_pays_nothing_that_ends_no_coin_of_the_claim() {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    at(ctx, 26);
+    let (debtor, home) = company(ctx, 3);
+    let creditor = group(ctx, home, 0);
+    seed_claim(ctx, debtor, creditor, 50);
+    let signed = currency(ctx, creditor);
+    let nodes = ctx.services.get::<NodeTable>();
+    let mut all = 0..nodes.count() as i32;
+    let abroad = all.find(|&node| node_currency(nodes, node) != signed);
+    let node = &mut ctx.world.get_mut::<GroupTable>().node;
+    node[creditor as usize] = abroad.unwrap();
+    node[debtor as usize] = abroad.unwrap();
+    let moved = currency(ctx, creditor);
+    let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
+    rates[signed as usize] = fes_core::Fx::from_int(4);
+    rates[moved as usize] = fes_core::Fx::ONE;
+    succession::service_spin_off(ctx, debtor, &[], true);
+    let cash = &ctx.world.get::<GroupTable>().cash;
+    assert_eq!((cash[debtor as usize], cash[creditor as usize]), (3, 0));
+}

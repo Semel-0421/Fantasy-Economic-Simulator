@@ -1,25 +1,39 @@
 //! A debt paid in the coins its creditor uses: the creditor may have moved to another currency, or
 //! live in another one than the company that made the debt.
-use super::hiring::{pay_from_unit_with, Conversion};
-use super::partnership::call::Funding;
+use super::hiring::Conversion;
 use super::tax_books::account_currency;
 use super::Debt;
-use crate::economy::settlement::exchange::cost_with_fee;
+use crate::economy::settlement::exchange::{
+    cost_with_fee, source_to_cover, ExchangePayment, FeePayer,
+};
+use crate::economy::settlement::funded_units;
 use crate::economy::CurrencyState;
 use crate::stats::{Account, TransferKind};
 use crate::world::{node_currency, NodeTable, WorldState};
+use crate::SimClock;
 use fes_core::Fx;
 
+/// What a debt costs in the payee's coins. A part of `n` coins of the debt costs what the rest is
+/// worth less, so the parts add up to the whole whatever they are.
 #[derive(Clone, Copy)]
 pub(crate) struct CreditorPayment {
     pub(crate) payee: Account,
-    /// Coins to pay now, in the payee's currency.
-    pub(crate) due: i64,
-    pub(crate) currency: i32,
-    /// The payment that ends the debt.
-    whole: i64,
-    /// The debt and its currency.
-    owed: (i64, i32),
+    /// Coins of the payee that end the debt.
+    pub(crate) whole: i64,
+    currency: i32,
+    owed: i64,
+    /// Coins of the payee for one of the debt.
+    rate: Fx,
+}
+
+/// What a payment did: the payer's coins with the fee, the payee's, and those of the debt.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Paid {
+    pub(crate) spent: i64,
+    pub(crate) received: i64,
+    pub(crate) discharged: i64,
+    /// The payer had the coins for more, the exchange had not.
+    pub(crate) waits: bool,
 }
 
 impl CreditorPayment {
@@ -27,82 +41,105 @@ impl CreditorPayment {
         world: &WorldState,
         nodes: &NodeTable,
         payee: Account,
-        owed: (i64, i32),
+        (owed, signed): (i64, i32),
     ) -> Self {
         let currency = match payee {
             Account::Households(node) => Some(node_currency(nodes, node)),
             _ => account_currency(world, nodes, payee),
         };
-        let currency = currency.unwrap_or(owed.1);
-        let whole = if currency == owed.1 || owed.0 <= 0 {
-            owed.0
-        } else {
-            let rates = world.get::<CurrencyState>();
-            // A debt below one coin of the creditor ends with that coin.
-            let coins = rates.convert(owed.0, owed.1 as usize, currency as usize);
-            coins.max(1)
-        };
+        let currency = currency.unwrap_or(signed);
+        let rates = world.get::<CurrencyState>();
+        let rate = rates.rate(signed as usize, currency as usize);
         Self {
             payee,
-            due: whole,
+            whole: worth(owed, rate),
             currency,
-            whole,
             owed,
+            rate,
         }
-    }
-
-    pub(crate) fn of(world: &WorldState, nodes: &NodeTable, debt: &Debt) -> Self {
-        let owed = (debt.outstanding, debt.currency);
-        Self::new(world, nodes, debt.creditor, owed)
     }
 
     /// Coins of the payer's currency that end the debt.
     pub(crate) fn cost(&self, world: &WorldState, fee_rate: Fx, from: i32) -> i64 {
-        if self.currency == from {
-            return self.whole;
-        }
-        let rates = world.get::<CurrencyState>();
-        let rate = rates.rate(from as usize, self.currency as usize);
-        cost_with_fee(self.whole, rate, fee_rate)
+        let terms = Terms::of(world, fee_rate, (from, self.currency));
+        cost_with_fee(self.whole, terms.rate, terms.fee_rate)
     }
 
-    /// Pays no more than `coins` of the payer's currency reach.
-    pub(crate) fn within(
-        mut self,
-        world: &WorldState,
-        conversion: &Conversion,
-        (coins, from): (i64, i32),
-    ) -> Self {
-        let reach = conversion.reach(world, coins, (from, self.currency));
-        self.due = self.whole.min(reach);
-        self
+    /// Coins of the payee for `part` of the debt.
+    fn price(&self, part: i64) -> i64 {
+        self.whole - worth(self.owed - part, self.rate)
     }
 
-    /// Returns the coins received; what the exchange does not give stays owed.
+    /// Pays the largest part of the debt that `limit` coins of the payer and the exchange reach.
+    /// Less than one coin of the debt is not paid.
     pub(crate) fn pay(
         &self,
         world: &mut WorldState,
         nodes: &NodeTable,
         conversion: &mut Conversion,
-        (debt, kind): (&Debt, TransferKind),
-        funding: Funding,
-    ) -> i64 {
-        let payment = Debt {
-            currency: self.currency,
-            outstanding: self.due,
-            ..debt.clone()
+        (payer, kind): (Account, TransferKind),
+        limit: i64,
+    ) -> Paid {
+        let Some(from) = account_currency(world, nodes, payer) else {
+            return Paid::default();
         };
-        pay_from_unit_with(world, nodes, Some(conversion), &payment, kind, funding)
-    }
-
-    /// What coins the payee got discharge of the debt, in its currency.
-    pub(crate) fn discharged(&self, world: &WorldState, received: i64) -> i64 {
-        if received == self.whole {
-            return self.owed.0;
+        let pair = (from, self.currency);
+        let terms = Terms::of(world, conversion.fee_rate, pair);
+        let funds = payer.spendable(world).unwrap_or(0).min(limit);
+        let reaches = |part| cost_with_fee(self.price(part), terms.rate, terms.fee_rate) <= funds;
+        let wanted = funded_units(self.owed, reaches);
+        let available = conversion.budget.available_now(world, pair);
+        let part = funded_units(wanted, |part| self.price(part) <= available);
+        let mut paid = Paid {
+            waits: part < wanted,
+            ..Paid::default()
+        };
+        let received = self.price(part);
+        if received == 0 {
+            return paid;
         }
+        let payment = ExchangePayment {
+            pair,
+            payer,
+            payee: self.payee.canonical(world),
+            amount: source_to_cover(received, terms.rate),
+            destination_limit: received,
+            rate: terms.rate,
+            fee_rate: terms.fee_rate,
+            fee_payer: FeePayer::Payer,
+            kind,
+            turn: world.get::<SimClock>().turn,
+        };
+        if let Some(fill) = conversion.budget.pay_exactly(world, payment) {
+            paid.spent = fill.source + fill.fee;
+            paid.received = received;
+            paid.discharged = part;
+        }
+        paid
+    }
+}
+
+/// A debt below one coin of the creditor ends with that coin.
+fn worth(owed: i64, rate: Fx) -> i64 {
+    match owed {
+        ..=0 => 0,
+        _ => rate.mul_int(owed).max(1),
+    }
+}
+
+/// The rate and the fee between a payer and a payee; one currency has no fee.
+struct Terms {
+    rate: Fx,
+    fee_rate: Fx,
+}
+
+impl Terms {
+    fn of(world: &WorldState, fee_rate: Fx, (from, to): (i32, i32)) -> Self {
         let rates = world.get::<CurrencyState>();
-        let coins = rates.convert(received, self.currency as usize, self.owed.1 as usize);
-        coins.min(self.owed.0)
+        Self {
+            rate: rates.rate(from as usize, to as usize),
+            fee_rate: if from == to { Fx::ZERO } else { fee_rate },
+        }
     }
 }
 
@@ -112,9 +149,10 @@ pub(crate) fn pay_creditor(
     nodes: &NodeTable,
     conversion: &mut Conversion,
     (debt, kind): (&Debt, TransferKind),
-    funding: Funding,
 ) -> i64 {
-    let payment = CreditorPayment::of(world, nodes, debt);
-    let received = payment.pay(world, nodes, conversion, (debt, kind), funding);
-    payment.discharged(world, received)
+    let owed = (debt.outstanding, debt.currency);
+    let payment = CreditorPayment::new(world, nodes, debt.creditor, owed);
+    let parties = (debt.debtor, kind);
+    let paid = payment.pay(world, nodes, conversion, parties, i64::MAX);
+    paid.discharged
 }

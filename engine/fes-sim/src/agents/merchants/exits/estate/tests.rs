@@ -8,6 +8,7 @@ use crate::economy::{clear_market_order, MarketOrder};
 use crate::stats::inventory::market_inventory;
 use crate::stats::TransferKind;
 use crate::Simulation;
+use fes_core::Fx;
 use fes_data::SimulationConfig;
 use std::collections::HashSet;
 use std::mem::Discriminant;
@@ -680,4 +681,26 @@ fn a_creditor_abroad_is_paid_in_its_own_coins() {
     assert_eq!(s.open(Account::Group(creditor)), 0);
     let rest = s.recovered(junior);
     assert!((150..160).contains(&rest), "40 and the fee: {rest}");
+}
+
+/// One coin of the estate buys three abroad: the last one pays for the one or two still missing.
+#[test]
+fn a_dear_coin_pays_the_last_coins_of_a_claim() {
+    let mut s = Scene::new();
+    let (senior, currency) = s.company_abroad();
+    let home = s.solo.currency();
+    let rates = &mut s.solo.world_mut().get_mut::<CurrencyState>().exchange_rate;
+    rates[home as usize] = Fx::from_int(3);
+    rates[currency as usize] = Fx::ONE;
+    let claim = EstateClaim::new(PayRank::Tax, Account::Group(senior), (100, currency));
+    s.batch(0).claims.push(claim);
+    let junior = s.claim(0, PayRank::Credit, 50);
+    s.shelve(10);
+    s.sell(10, 6);
+    s.fill_exchange(currency, 100_000);
+    s.pay();
+    assert_eq!(s.cash(senior), 100);
+    // 34 coins and the fee.
+    assert!((20..=26).contains(&s.recovered(junior)));
+    assert!(!s.estate().exists());
 }

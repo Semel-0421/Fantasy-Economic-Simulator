@@ -1,10 +1,12 @@
 use super::*;
+use crate::agents::groups::KIND_COMPANY;
 use crate::agents::intermediation::arrears::{collect_arrears, collect_operating_arrears};
 use crate::agents::intermediation::hiring::pay_weekly_wages;
 use crate::agents::merchants::exits::rig::{Solo, TURN};
 use crate::agents::merchants::exits::BankruptcyCause;
 use crate::agents::merchants::go_bankrupt_all;
-use crate::agents::{GroupTable, IncomeTaxState};
+use crate::agents::{BankState, GroupTable, IncomeTaxState};
+use crate::economy::CurrencyState;
 use fes_core::Fx;
 use DebtKind::{OwnRouteFee, OwnUpkeep, SeveranceTax, Tax, Toll, Wage};
 
@@ -161,4 +163,93 @@ fn a_debt_to_the_former_company_is_paid_last_of_its_week() {
         (last.payee, last.amount, last.kind),
         (Account::Group(solo.owner), 5, TransferKind::InternalFunding)
     );
+}
+
+/// The row owes `owed` coins to a new company at `node`, which has none.
+fn owes_company(solo: &mut Solo, node: i32, owed: (i64, i32)) -> usize {
+    let groups = solo.world_mut().get_mut::<GroupTable>();
+    let creditor = groups.add(KIND_COMPANY, node, -1, 0, false);
+    let debt = Debt {
+        creditor: Account::Group(creditor),
+        currency: owed.1,
+        ..solo.debt(DebtKind::Shipper, 1, owed.0)
+    };
+    solo.table_mut().intermediation.debts.push(debt);
+    creditor as usize
+}
+
+fn abroad(solo: &Solo) -> i32 {
+    let (nodes, home) = (solo.nodes(), solo.currency());
+    let mut all = 0..nodes.count() as i32;
+    let abroad = all.find(|&node| node_currency(nodes, node) != home);
+    abroad.expect("a place abroad")
+}
+
+/// The row has `cash` this week and the exchange `coins` of every currency; what the creditor has
+/// then.
+fn a_week(solo: &mut Solo, creditor: usize, (cash, coins): (i64, i64)) -> i64 {
+    let row = solo.row as usize;
+    let world = solo.world_mut();
+    world.get_mut::<AgentTable>().cash[row] = cash;
+    let reserves = &mut world.get_mut::<BankState>().international_reserve;
+    reserves.fill(coins);
+    world.exchange_budget = None;
+    solo.collect();
+    solo.world().get::<GroupTable>().cash[creditor]
+}
+
+/// The row owes 10 coins of its former currency, each worth 4 where it and its creditor live now.
+#[test]
+fn a_payment_below_one_coin_of_the_debt_is_not_made() {
+    let mut solo = Solo::new(0);
+    let signed = node_currency(solo.nodes(), abroad(&solo));
+    let (home, currency) = (solo.home, solo.currency());
+    let rates = &mut solo.world_mut().get_mut::<CurrencyState>().exchange_rate;
+    rates[signed as usize] = Fx::from_int(4);
+    rates[currency as usize] = Fx::ONE;
+    let creditor = owes_company(&mut solo, home, (10, signed));
+    for cash in 0..4 {
+        assert_eq!(a_week(&mut solo, creditor, (cash, 0)), 0);
+        assert_eq!((solo.cash(), solo.debts()[0].2), (cash, 10));
+    }
+    assert_eq!(a_week(&mut solo, creditor, (7, 0)), 4);
+    assert_eq!((solo.cash(), solo.debts()[0].2), (3, 9));
+}
+
+/// Whatever the parts, every coin that leaves the debtor ends a part of the debt, and the creditor
+/// gets its whole worth, no more and no less.
+#[test]
+fn a_debt_paid_in_parts_is_paid_once() {
+    const RICH: i64 = 1_000_000;
+    let mut rng = fes_core::DetRandom::new(11);
+    let mut below = |limit| i64::from(rng.next_int(limit));
+    let mut solo = Solo::new(0);
+    let places = [solo.home, abroad(&solo)];
+    let mut parts = 0;
+    for case in 0..200 {
+        let rates = &mut solo.world_mut().get_mut::<CurrencyState>().exchange_rate;
+        rates.fill_with(|| Fx::from_ratio(1 + below(60), 1 + below(12)));
+        let currencies = rates.len();
+        let node = places[below(2) as usize];
+        let to = node_currency(solo.nodes(), node) as usize;
+        let (owed, signed) = (1 + below(300), below(currencies as i32) as usize);
+        let rates = solo.world().get::<CurrencyState>();
+        let whole = rates.convert(owed, signed, to).max(1);
+        let creditor = owes_company(&mut solo, node, (owed, signed as i32));
+        let (mut left, mut had, mut week) = (owed, 0, 0);
+        while left > 0 {
+            let rich = if week > 40 { RICH } else { 0 };
+            let (cash, coins) = (rich + below(40), rich + below(40));
+            let got = a_week(&mut solo, creditor, (cash, coins));
+            let open = solo.debts().first().map_or(0, |debt| debt.2);
+            let seen = (case, week, (owed, signed, whole), (left, open), (had, got));
+            assert_eq!(solo.cash() < cash, open < left, "{seen:?}");
+            assert_eq!(got > had, open < left, "{seen:?}");
+            assert!(got <= whole && week <= 41, "{seen:?}");
+            parts += i32::from(open > 0 && open < left);
+            (left, had, week) = (open, got, week + 1);
+        }
+        assert_eq!(had, whole, "case {case}: {owed} of {signed}");
+    }
+    assert!(parts > 200, "{parts}");
 }

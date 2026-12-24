@@ -486,6 +486,75 @@ Merged `claude/plan4a-impl` at `f85ab574` (`0c7a322a` and a decision log) as `21
 **Full default suite on `111d28a0`** (the final tree; only this report changes after it): 3,024 run, 3,023 passed, 1 failed, 121 skipped, 718 s.
 - The one known failure: `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price`, 1,700 permille here, 833 on the base; the same carrier buys in week 15, not 27; no fault of the package found (question 5). It stays red and is not ignored until M3 (user's decision of 12-24, passed on by the lead).
 
+## Re-review
+
+The 14 findings of the re-review of `4e956175`. "Failed first" means the test was run on the code before the repair and failed.
+
+| # | Commit | What | Test |
+|---|---|---|---|
+| 1 | `cf9fc311` | A part payment ends at least one coin of the debt | `a_payment_below_one_coin_of_the_debt_is_not_made`, `a_debt_paid_in_parts_is_paid_once` (200 random debts), `a_closing_pays_nothing_that_ends_no_coin_of_the_claim`, `a_dear_coin_pays_the_last_coins_of_a_claim`: all failed first |
+| 2, 8 | `3b71755b` | A claim keeps what each bearer is owed; an heir among the bearers has one place | `a_bearer_abroad_keeps_what_it_is_owed`, `a_bearer_abroad_keeps_its_part_of_a_lien`, `an_heir_among_the_bearers_keeps_one_place`: all failed first |
+| 3 | `6d1e770f` | An estate stays while another may still pay it | `an_estate_waits_for_what_another_may_pay_it`, `two_estates_that_owe_each_other_both_end`: both failed first |
+| 4 | `5438d13a` | Receipts, liens and bearers are checked on load | `a_damaged_estate_is_refused` (seven damages; it stopped at the first one before the repair), `a_claim_keeps_no_lien_on_a_lot_that_is_gone`: both failed first |
+| 5 | `224af336` | Storage is owed to the market's operator only | `storage_is_owed_to_the_markets_operator`: failed first |
+| 9 | `db6ba249` | A lien that waits holds back only what its claim needs | `a_lien_that_waits_holds_back_no_more_than_its_claim`: failed first |
+| 6, 7 | `4c1caeac` | Properties 19 and 20 sharper, new property 21 | see below |
+| 12 | `74feb5da` | `brought` is not below 0 | `a_buyout_above_the_book_leaves_no_negative_stake`: a pin, passes without the change too |
+| 13 | `ee1f3e6f` | The top-up in `add_top_ups` is bounded | the test itself |
+| 14 | `55570606` | `stats.history` 27 in comment and document | none |
+
+**1. Part payments.** `CreditorPayment::price(part)` is the worth of the whole debt less the worth of what stays open. So the parts always add up to the worth of the debt, whatever they are, and a part that would give the creditor nothing or end nothing is not paid. The payee gets exactly that price (`ExchangeBudget::pay_exactly`), and what the last source coin buys above it stays in the reserve.
+- *A second fault this repairs, not in the review:* with a payer's coin worth more than one of the creditor's (for example 3), the exchange could not deliver the last one or two coins of a debt. The rest was never payable, the estate counted as waiting for ever, and its lower ranks got nothing. `a_dear_coin_pays_the_last_coins_of_a_claim` gave 99 of 100 before.
+- `due`, `within` and `discharged` are gone; the callers pass a limit in coins of the payer.
+
+**2. Bearers.** `EstateClaim.bearers` holds amounts that sum to `open`. The bytes of the section have the same layout, only the meaning changed, so `agents.contracts` stays 14: no save of version 14 exists outside this branch. If the lead prefers 15, it is one constant and its pins. A save of this branch made before `3b71755b` with a shared claim is mostly refused, because its weights do not sum to `open`.
+
+**3. End of estates.** The end is now decided once, after all estates have been paid. An estate goes on while it holds goods, receipts, coins that wait for the exchange or came in after its own payout, or while a capital debt is owed to it. It also goes on while an estate that goes on owes it a claim or keeps goods for it, through any number of steps. All others end together, so a circle of estates that only owe each other ends.
+- *Does this hold anything up?* No. The three readers of `exists()` or `estate_groups()` outside the estate are the settlement of liens (which accounts to tell of a sale), the statistics (a count) and `open_batch` (which batch to use). A dormant row, a facility and a company wait for no estate.
+
+**4. Load rules, and why the engine cannot break them.**
+- *A receipt's lot is in a batch.* An estate gets lots in three ways, and each writes the lot into the batch: `take_shelf_lots` (whole lots of the row), `inherit_goods` (`can_transfer_company_stock` refuses a company with a reserved, pledged or agency lot, so `move_lot` never splits one there) and `shelve`. A lot leaves the list only in `settle_book`, when nothing of it is on the shelf or waiting. An estate ends only without receipts. An estate is never the owner of client goods: those of a closed company come through `inherit_client_goods` and `shelve`.
+- *A lien's lot is in its own batch.* **The engine could break this:** the liens of a bill are read before the dealer buys from the shelf, so a pledged lot could be sold whole and its lien stay on the claim, without effect, for good. `fill_batch` now drops such liens. After it, `pledge` writes the lien with its lot, and `settle_book` cuts liens to what is left before it drops a lot. Being in the batch also bounds the cell.
+- *Bearers:* no account twice, none owed 0 or less, sum equal to `open`. Writers: `borne_by` (merges), `discharge` (lowers both by the same parts and drops who has nothing), `pass` (merges).
+
+**5. Operator.** `GroupTable::market_operator` is the first wholesaler of the node, now read by the charges, the secured bills and the check. Writers: `assess_storage_week` gets the operator from it, `move_storage_debts` copies it. A group keeps its index, a wholesaler its kind and node, and later groups come behind it. The assert in `move_storage_debts` is therefore out of reach of an accepted save. The fixture of `reprice/market_tests.rs` had made a second wholesaler the operator, which the engine cannot; it now uses the first.
+
+**9. Liens that wait: one change of behaviour beyond the text.** Later sales of the same lot used to queue as a whole behind the units whose price waits. The same excess was held back there, and a lender at home waited for the exchange of a lender abroad. Each sale is now paid out at once, and only what its claim still needs waits. `a_foreign_lien_keeps_its_price_while_the_exchange_is_empty` had pinned the queue; its expected figures changed (the bank at home gets its 60 in the second week, not the third). The final amounts are the same.
+
+**10. Where the 2 coins are.** In the reserve of the exchange: 34 coins buy 102, the group gets its 100, the reserve pays out 100. This is the rule of every exact payment: `settle_start`, `contract_system/payment.rs`, `trade_place.rs::bring_across` (the player), and now `CreditorPayment`. The other payments that size their source with `source_to_cover` go through `convert_and_pay`, which cuts the source until no more than the limit arrives: there 33 coins buy 99 and one coin stays unpaid. So there are two rules, not one. `bank_seizure.rs` sells whole units and gives the owner the surplus. A comment is at `settle_start`.
+- *Seen on the way, not changed:* `lifecycle.rs` (about line 820) sizes with `source_to_cover` and then asks that exactly the amount arrives through `convert_and_pay`. With a payer's coin worth more than one of the payee's this can be refused although the coins are there. It is older code; read, not run.
+
+**11. Debts below one coin of the creditor.** Upkeep, wages, taxes and tolls are signed in the coins of their creditor, so the rule does not touch them. Debts whose creditor may use another currency:
+- the refund of an advance (`supply_week.rs`, `contract_system.rs`): one a contract;
+- capital debts, signed in the company's currency with a former member abroad (`leaving.rs`): one a leaver, and one more each time a debt is split between heir and company;
+- estate claims: one a debt, but one *a bearer* where the depositors of a private bank bore the loss. This is the only path that can make many at once;
+- any debt whose creditor moved, or passed to an heir abroad.
+
+  No path makes one every week. Each costs the debtor at most one coin of the creditor too much. It is in the balancing list.
+
+**6, 7. The property test in two currencies.** Each debt now has a creditor of its own, so what arrives can be compared debt by debt. A coin at home buys 4 abroad.
+- *New scenes:* rows run into debts signed in either currency with a creditor at home or abroad, and pay in parts through a short exchange; loans borne by a lender abroad and depositors at home.
+- *Property 19:* an ended estate has less than `cost_with_fee(1, rate, fee_rate)` of the dearer way.
+- *Property 20:* per pledge, what its bearers cost the estate plus what waits is at least the price of the pledge or the open claim, whichever is less; and no more waits than the claim costs. The slack is one coin of the debt for each sale and bearer, with its fee and rounding.
+- *Property 21:* each creditor gets exactly the worth of what ends of its debt, and never more than the whole.
+- *Not empty:* the test asks that parts were paid, and that one bearer was paid while the other waited.
+- *Shown to fail without the repairs*, the new test on older code:
+
+  | Code | Fails with |
+  |---|---|
+  | `4e956175`, none of them | property 21, seed 0, step 11: 98 coins paid for 100 of the debt |
+  | `cf9fc311`, with 1 but not 2 | property 21, seed 2, step 5: a bearer with a part worth 9 gets 15 |
+  | `224af336`, with 1 to 5 but not 9 | property 20, seed 2, step 5: 45 coins wait for a claim of 22 |
+
+  The three are in one commit, because they share the new book of creditors.
+
+**12.** `found_partner` already limited the stake at 0, so a negative value never reached a book. It needs no fee: a price above the book is enough. The clamp is now also in `form_company`.
+
+**13.** The bound is the member's working cash less its coins (`testing::merchant_exits::member_working_cash`).
+
+**Full default suite on `55570606`** (the final tree; only this report changes after it): 3,038 run, 3,037 passed, 1 failed, 121 skipped, 905 s. The failure is the known one, `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price`, 1,700 permille as before. fmt and clippy of the workspace are clean.
+
+
 ## Existing functions this package changes or calls
 
 State of the first final merge (`507da48a`); the changes of the reviews are named in their sections.
@@ -662,6 +731,7 @@ Where not said otherwise, from two openings over 27 weeks on `data/free` (`measu
 - No loan or bill ended a merchant, and `loss_limit` dismissed two in one opening. The other limits (`idle_weeks`, `stall_weeks`, `loan_default_weeks`, `bill_default_weeks`) were not reached in this time.
 - No trading company exists in these openings, so `profit_share_trading_permille` and `trade_weeks_trading` were not seen at work outside tests.
 - Carriers paid out about 310,000 to 330,000 coins to partners. Calls were few (6 and 14).
+- **A debt below one coin of its creditor costs that coin.** One a contract, a leaver or a claim, but one a depositor where a private bank's loss is shared by many. Look at the number of such depositors with the M3 values ("Re-review", 11).
 
 ## For the client, after M3
 

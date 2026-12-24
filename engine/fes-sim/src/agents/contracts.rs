@@ -60,8 +60,7 @@ impl ContractTable {
         self.seller.len()
     }
 
-    /// Whether `account` still owes or is owed coins under any agreement, ended or not, or may be paid
-    /// by a bankrupt merchant's estate.
+    /// Whether `account` still owes or is owed coins under any agreement, ended or not.
     pub(crate) fn has_open_claim(&self, account: Account) -> bool {
         let names = |debt: &Debt| [debt.debtor, debt.creditor].contains(&account);
         let mut tolls = self
@@ -70,9 +69,7 @@ impl ContractTable {
             .flat_map(|progress| &progress.toll_arrears);
         let mut claims = self.custody.claims.iter();
         let mut debts = self.intermediation.debts.iter();
-        let mut estates = self.exits.estates.values();
-        estates.any(|estate| estate.may_pay(account))
-            || debts.any(|debt| debt.outstanding > 0 && names(debt))
+        debts.any(|debt| debt.outstanding > 0 && names(debt))
             || tolls.any(|toll| toll.debt.outstanding > 0 && names(&toll.debt))
             || claims.any(|claim| claim.remaining() > 0 && names(&claim.debt))
     }

@@ -7,7 +7,7 @@ use super::Debt;
 use crate::economy::settlement::exchange::cost_with_fee;
 use crate::economy::CurrencyState;
 use crate::stats::{Account, TransferKind};
-use crate::world::{NodeTable, WorldState};
+use crate::world::{node_currency, NodeTable, WorldState};
 use fes_core::Fx;
 
 #[derive(Clone, Copy)]
@@ -29,7 +29,11 @@ impl CreditorPayment {
         payee: Account,
         owed: (i64, i32),
     ) -> Self {
-        let currency = account_currency(world, nodes, payee).unwrap_or(owed.1);
+        let currency = match payee {
+            Account::Households(node) => Some(node_currency(nodes, node)),
+            _ => account_currency(world, nodes, payee),
+        };
+        let currency = currency.unwrap_or(owed.1);
         let whole = if currency == owed.1 || owed.0 <= 0 {
             owed.0
         } else {

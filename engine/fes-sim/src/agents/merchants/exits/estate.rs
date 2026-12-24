@@ -224,13 +224,20 @@ impl MerchantEstate {
             || self.batches.iter().any(|batch| !batch.lots.is_empty())
     }
 
-    /// Whether coins or goods may still come to `account` from here.
-    pub(crate) fn may_pay(&self, account: Account) -> bool {
-        let mut claims = self.batches.iter().flat_map(|batch| &batch.claims);
-        self.client.iter().any(|held| held.owner == account)
-            || claims.any(|claim| {
-                claim.creditor == account || claim.bearers.iter().any(|&(who, _)| who == account)
-            })
+    /// What may still come to `from` comes to `to`: claims, borne losses and goods kept for it.
+    fn pass_rights(&mut self, from: Account, to: Account) {
+        let pass = |who: &mut Account| {
+            if *who == from {
+                *who = to;
+            }
+        };
+        self.client
+            .iter_mut()
+            .for_each(|held| pass(&mut held.owner));
+        for claim in self.batches.iter_mut().flat_map(|batch| &mut batch.claims) {
+            pass(&mut claim.creditor);
+            claim.bearers.iter_mut().for_each(|(who, _)| pass(who));
+        }
     }
 
     /// Stored and client goods: owner, node, good and lot.
@@ -497,6 +504,13 @@ pub(crate) fn pass_estate_claims(
             }
         }
     }
+}
+
+/// What the estates may still pay or return to an account that ends goes to its heir.
+pub(crate) fn pass_estate_rights(world: &mut WorldState, from: Account, to: Account) {
+    let estates = &mut world.get_mut::<ContractTable>().exits.estates;
+    let estates = estates.values_mut();
+    estates.for_each(|estate| estate.pass_rights(from, to));
 }
 
 /// The row's estate keeps goods of clients for their owners; it opens for them if it had ended.

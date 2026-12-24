@@ -24,7 +24,7 @@ ART = TOOL / 'public' / 'art' / 'c2'
 
 C = {k: hex_colour(v) for k, v in dict(
     black='0b090d', ink='17121a', soot='261b20', umber='3a2527', wood1='54322d', wood2='754536', wood3='9a6040', wood4='c08350',
-    skin1='5b2f30', skin2='8c4d40', skin3='bb7551', skin4='de9e6d', skin5='f3c390', skin6='ffe0b0',
+    skin1='6b3a33', skin2='9c5e47', skin3='c4835c', skin4='e0a577', skin5='f3c594', skin6='ffe0b0',
     hemp1='2f2826', hemp2='4b4038', hemp3='6a5c4b', hemp4='8c7a60', hemp5='b09b78', hemp6='d3bd93',
     paper1='a58258', paper2='cda873', paper3='e8c98f', cream='ffe8c3', white='fff6de',
     gold1='8a5a22', gold2='d1922f', gold3='f9cd83', amber='ffb84d', flame='f27f35', ember='b8442c', blue='4a5a94').items()}
@@ -70,8 +70,9 @@ def smooth(a, b, v):
 # A right hand: x from the wrist to the fingers, y to the thumb's side, z out of its back. Lengths in art pixels.
 KNUCKLES = Vector((100, 34, 2)), Vector((105, 11, 6)), Vector((99, -12, 4)), Vector((88, -33, -3))
 BONES = (50, 31, 24), (55, 35, 25), (51, 33, 25), (39, 24, 22)
-FINGER = (14.5, 12.6, 11.4, 9), (14.8, 13, 11.8, 9.4), (14, 12.2, 11, 8.8), (12.2, 10.6, 9.6, 7.8)  # radius at each joint
-THUMB_ROOT, THUMB_BONES, THUMB = Vector((22, 25, -10)), (48, 38, 30), (19, 15.5, 14, 10.5)
+FINGER = (13.6, 11.7, 10.2, 7.4), (13.9, 12, 10.5, 7.7), (13.2, 11.4, 9.9, 7.2), (11.4, 9.8, 8.5, 6.3)  # radius at each joint
+THUMB_ROOT, THUMB_BONES, THUMB = Vector((22, 25, -8)), (48, 38, 30), (18, 14.6, 12.8, 8.8)
+SPLAY = 19  # rays that make the back of the hand one smooth surface
 
 
 def reach(root, target, bones, back, stiff=.62):
@@ -149,11 +150,12 @@ def hand(m, place, elbow, tips, thumb_tip, group=1):
         limbs.append((p, q, rp, rq))
         digits.append(digit)
     roots = [place @ k for k in KNUCKLES]
-    for k, (root, r, x, y) in enumerate(zip(roots, FINGER, (8, 7, 7, 8), (17, 6, -7, -17))):
-        limb(at(x, y, -2), root, 17, r[0] + .8, 0)
-    for a, b, y in zip(roots, roots[1:], (12, 0, -12)):  # flesh between the knuckles
-        limb(at(8, y, -2), (a + b) / 2 - back * 2 - turned @ Vector((10, 0, 0)), 17, 14, 0)
-    limb(at(18, -22, -9), at(70, -32, -9), 17, 14, 0)  # the heel of the hand
+    for i in range(SPLAY):  # from the thumb's side to the little finger's
+        s = 3 * i / (SPLAY - 1)
+        k = min(2, int(s))
+        knuckle = KNUCKLES[k].lerp(KNUCKLES[k + 1], s - k)
+        limb(at(8, 16 - 32 * s / 3, -2), at(knuckle.x - 7, knuckle.y, knuckle.z - 1.6), 17, 14 - .5 * s, 0)
+    limb(at(18, -22, -7), at(68, -31, -7), 16, 14, 0)  # the heel of the hand
     for y in (12, 0, -12):  # wrist
         limb(at(-4, y, -1) + (elbow - at(0, 0, -1)).normalized() * 60, at(8, y, -1), 16, 17, 0)
     chains = []
@@ -161,9 +163,12 @@ def hand(m, place, elbow, tips, thumb_tip, group=1):
         chains.append(reach(root, tip, bones, back))
     chains.append(reach(place @ THUMB_ROOT, thumb_tip, THUMB_BONES, turned @ Vector((0, .8, .6)), .8))
     for digit, (joints, radii) in enumerate(zip(chains, (*FINGER, THUMB)), 1):
-        for i in range(3):
-            limb(joints[i], joints[i + 1], radii[i], radii[i + 1], digit)
-    limb(at(50, 16, -6), chains[4][1], 15, 13, 0)  # the web between thumb and hand
+        for i in range(3):  # a little slimmer between the joints
+            half = (joints[i] + joints[i + 1]) / 2
+            slim = (radii[i] + radii[i + 1]) / 2 * .95
+            limb(joints[i], half, radii[i], slim, digit)
+            limb(half, joints[i + 1], slim, radii[i + 1], digit)
+    limb(at(52, 20, -5), chains[4][1], 14, 12, 0)  # the web between thumb and hand
     pts, faces, normals = skin(limbs)
 
     # Each face belongs to the nearest limb; a finger starts a little beyond its knuckle.
@@ -175,9 +180,9 @@ def hand(m, place, elbow, tips, thumb_tip, group=1):
         gap = np.linalg.norm(middle - p - t[:, None] * way, axis=1) - (rp + (rq - rp) * t)
         near = gap < best
         best[near], owner[near] = gap[near], digit
-    parts = [palm] + [m.part(SKIN, group=group, edge=.34, shine=.06, dither=.12, root=palm) for _ in range(5)]
+    parts = [palm] + [m.part(SKIN, group=group, edge=.24, shine=.06, dither=.12, root=palm) for _ in range(5)]
     owner_part = np.array(parts)[owner]
-    tones = np.zeros(len(pts))
+    tones = np.full(len(pts), .045)
     for digit, (joints, radii) in enumerate(zip(chains, (*FINGER, THUMB)), 1):
         root, tip = joints[2], joints[3]
         x = (tip - root).normalized()
@@ -196,7 +201,7 @@ def hand(m, place, elbow, tips, thumb_tip, group=1):
             rel = pts - np.array(joint)
             on_back = (normals @ np.array(up)) > .45
             fold = np.abs(rel @ np.array(x)) < 1.3
-            tones -= .10 * (on_back & fold & (np.linalg.norm(rel, axis=1) < r * 1.7))
+            tones -= .07 * (on_back & fold & (np.linalg.norm(rel, axis=1) < r * 1.7))
     m.mesh(pts.tolist(), faces, normals.tolist(), owner_part.tolist(), tones.tolist())
     return chains
 
@@ -341,21 +346,30 @@ def hand_quill(k):
 
 
 def hand_push(k):
-    """Picture `k` of 36: the open hand comes down on the three coins, pushes from the wrist and settles."""
+    """Picture `k` of 36: the open hand comes down flat behind the coins, pushes them and lifts a little at the end."""
     m = Model('hand_push')
-    f = k / 35
-    down = smooth(0, .32, f)
-    push = smooth(.28, .95, f)
-    base = on_desk(-115, -155)  # where the middle finger's tip lies
-    heading = Vector((-.52, -.80, -.16)).normalized()
-    wrist = base - heading * 186 + Vector((0, 0, 20)) + Vector((-.52, -.85, -.10)) * 9 * push + Z * 10 * (1 - down)
-    place = frame(wrist, heading, Z)
+    down = smooth(0, 11, k)
+    press = smooth(9, 20, k) * (1 - smooth(24, 34, k))
+    rise = smooth(26, 35, k)
+    heading = Vector((-.40, -.915, 0)).normalized()
+    place = frame(Vector(), heading + Z * (-.02 - .10 * (1 - down) - .03 * rise), Z + Vector((.03, 0, 0)))
+    ahead = place.to_3x3()
+    first = on_desk(-115, -155)  # where the middle finger's tip lies
+    wrist = first - ahead @ Vector((214, 11, 0))
+    wrist.z = 21 + 26 * (1 - down) + 5 * rise - 1.5 * press
+    place.translation = wrist
     tips = []
-    for x, y, late in ((47, -6, 0), (0, 0, .03), (-42, 21, .06), (-66, 47, .10)):  # screen offsets of the tips
-        z = 13 + 20 * (1 - smooth(late, .26 + late, f))
-        tips.append(on_desk(-115 + x, -155 + y, 13) + Z * (z - 13) - heading * 14 * (1 - down))
-    thumb = place @ Vector((102, 76 - 6 * push, -16))
-    cuff = wrist - heading * 20
+    for n, (knuckle, bones, fan) in enumerate(zip(KNUCKLES, BONES, (3.5, .5, -3, -7))):
+        # Relaxed, not stiff: each finger is a little shorter than its bones, the outer ones more bent.
+        long = sum(bones) * ((.965, .972, .955, .935)[n] - .035 * (1 - down) - .012 * rise + .010 * press)
+        a = math.radians(fan * (1 - .25 * (1 - down)))
+        tip = place @ (knuckle + Vector((math.cos(a), math.sin(a), 0)) * long)
+        late = smooth(n * .8, 9 + n * .8, k)  # the fingers land one after the other
+        tip.z = FINGER[n][3] + 1 + (13 + 2 * n) * (1 - late) + (3 + n) * rise
+        tips.append(tip)
+    thumb = place @ Vector((113, 90 - 5 * press, 0))
+    thumb.z = 11 + 12 * (1 - down) + 3 * rise
+    cuff = wrist - heading * 22 + Z * 4
     elbow = cuff + Vector((.62, .78, .10)).normalized() * 330
     hand(m, place, cuff + (elbow - cuff) * .18, tips, thumb)
     sleeve(m, cuff, elbow, 36, 58, Vector((0, 0, 1)), seed=4)
@@ -364,7 +378,7 @@ def hand_push(k):
     return m
 
 
-HAND_LIGHT = [Light(tuple(TURN @ v), .62, .22, .8) for v in CANDLE]
+HAND_LIGHT = [Light(tuple(TURN @ v), direct, .32, .8) for v, direct in zip(CANDLE, (.56, .50))]
 
 
 def picture(models, w, h, light=Light()):
@@ -599,14 +613,14 @@ def coin(_):
 def sparkle(k):
     """Picture `k` of 12: a four-pointed star that grows, turns a little and goes."""
     m = Model('sparkle')
-    big = math.sin(math.pi * (k + .5) / 12) ** 1.3
-    for colour, size, depth in (('gold3', 1, 0), ('cream', .72, -1), ('white', .45, -2)):
+    big = math.sin(math.pi * (k + .5) / 12) ** .8
+    for colour, size, depth in (('gold3', 1, 0), ('cream', .84, -1), ('white', .66, -2)):
         part = m.part([C[colour]], outline=False)
-        for turn, long in ((0, 15 * big * size), (math.pi / 4, 6.5 * big * size)):
+        for turn, long in ((0, 15 * big * size), (math.pi / 4, 8.5 * big * size)):
             a0 = turn + .35 * (k / 11 - .5)
             ring = []
             for i in range(8):
-                r = long if i % 2 == 0 else max(.8, long * .13)
+                r = long if i % 2 == 0 else max(1.2, long * .22)
                 ring.append(on_screen(r * math.cos(a0 + i * math.pi / 4), r * math.sin(a0 + i * math.pi / 4), depth))
             m.face(ring, part, lit=0, grain=0, normals=[Vector((0, -1, 0))] * 8)
     return m

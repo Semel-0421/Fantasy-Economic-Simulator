@@ -10,15 +10,16 @@ DEPTH = {
         'c1/clouds_near', 'c1/clouds_near#next', 'c1/hills', 'c1/hills#next', 'c1/smoke_0', 'c1/smoke_1', 'c1/smoke_2',
         'c1/smoke_3', 'c1/houses', 'c1/houses#next', 'c1/ground', 'c1/ground#next', 'c1/window_glow',
         'c1/window_glow#next', 'c1/fog_b', 'c1/handcart_empty', 'c1/handcart_empty#next', 'c1/fog_a', 'fill/black'],
-    2: ['c2/desk', 'c2/signature', 'c2/coin#left', 'c2/coin#middle', 'c2/coin#right', 'c2/hand_push_0', 'c2/hand_push_1',
+    2: ['c2/desk', 'c2/signature', 'c2/coin#left', 'c2/coin#right', 'c2/coin#middle', 'c2/hand_push_0', 'c2/hand_push_1',
         'c2/hand_push_2', 'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quill_3', 'fill/black',
-        'c2/glow', 'c2/candle', 'c2/sparkle#left', 'c2/sparkle#middle', 'c2/sparkle#right', 'fill/white'],
+        'c2/glow', 'c2/candle', 'c2/sparkle#left', 'c2/sparkle#middle', 'c2/sparkle#right', 'fill/amber',
+        'fill/white'],
 }
 SCALED = {  # sampled smoothly, because they move or their scale changes in the cut
     1: set(DEPTH[1]) - {'fill/black'},
-    2: set(DEPTH[2]) - {'c2/desk', 'c2/signature', 'c2/glow', 'c2/candle', 'fill/black', 'fill/white'},
+    2: set(DEPTH[2]) - {'c2/desk', 'c2/signature', 'c2/glow', 'c2/candle', 'fill/black', 'fill/amber', 'fill/white'},
 }
-SEE_THROUGH = {'c1/sun_glow', 'c1/window_glow', 'c1/handcart_empty'}  # the handcart for its shadow
+SEE_THROUGH = {'c1/sun_glow', 'c1/window_glow'}  # any other layer with `#next` must have only clear and solid pixels
 
 
 def camera(cut, f):
@@ -121,7 +122,7 @@ def _cut1(f):
 
 
 WRITING_TIP = 66, 330  # the quill's tip in the pictures of hand_quill while the pen is on the middle of a stroke
-COINS = {'left': (1016, 384), 'middle': (1100, 426), 'right': (1194, 438)}  # where they lie before the hand comes
+COINS = {'left': (1040, 372), 'middle': (1070, 444), 'right': (1130, 404)}  # where they lie before the hand comes
 INKED = [0]  # the share of the signature that is written at each frame from 80 to 171
 for _f in range(81, 172):
     INKED.append(max(INKED[-1], pen(_f)[0] / SIGNATURE[0]) if _f < 171 else 1)
@@ -144,8 +145,9 @@ def _cut2(f):
             frame=picture % 16)
     else:
         picture = min(35, (f - 200) // 2)
-        away = 1 - ramp(f, 199, 23)
-        layers[f'c2/hand_push_{picture // 12}'] = Placement(920 + 420 * away, -220 + push - 470 * away, frame=picture % 12)
+        away, back = 1 - ramp(f, 199, 23), ramp(f, 244, 32)  # the coins slide on a little when the hand lets go
+        layers[f'c2/hand_push_{picture // 12}'] = Placement(
+            920 + 420 * away + 30 * back, -220 + push - 470 * away - 72 * back, frame=picture % 12)
     if f < 61:  # the light reaches the desk
         layers['fill/black'] = Placement(0, 0, alpha=1 - ramp(f, 20, 41))
     flicker = .05 * (math.sin(f / 17) ** 2 + math.sin(f / 11) ** 2) * (1 - ramp(f, 250, 40))
@@ -154,6 +156,7 @@ def _cut2(f):
     for start, (name, (x, y)) in zip((250, 260, 270), COINS.items()):
         if start <= f < start + 24:
             layers[f'c2/sparkle#{name}'] = Placement(x + 40, y + 34 + push, frame=sprite_frame(f - start, 12, 2, False))
-    if f > 275:
+    if f > 275:  # the candle's colour comes first, so that the dark does not turn grey on its way to white
+        layers['fill/amber'] = Placement(0, 0, alpha=ramp(f, 275, 21))
         layers['fill/white'] = Placement(0, 0, alpha=ramp(f, 275, 24))
     return layers

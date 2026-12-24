@@ -2,7 +2,7 @@ import json
 import math
 import unittest
 
-from camera import DEPTH, SCALED, camera, pen
+from camera import DEPTH, SCALED, SEE_THROUGH, camera, pen
 from check_art import MANIFEST
 from cuts import CUTS
 from pixel import Placement
@@ -31,12 +31,13 @@ END = {  # what each cut shows on its last frame
     2: {
         'c2/desk': Placement(0, 0),
         'c2/signature': Placement(520, 540),
-        'c2/coin#left': Placement(1016, 604),
-        'c2/coin#middle': Placement(1100, 646),
-        'c2/coin#right': Placement(1194, 658),
-        'c2/hand_push_2': Placement(920, 0, frame=11),
+        'c2/coin#left': Placement(1040, 592),
+        'c2/coin#middle': Placement(1070, 664),
+        'c2/coin#right': Placement(1130, 624),
+        'c2/hand_push_2': Placement(950, -72, frame=11),
         'c2/glow': Placement(0, 0),
         'c2/candle': Placement(140, 120, frame=19),
+        'fill/amber': Placement(0, 0),
         'fill/white': Placement(0, 0),
     },
 }
@@ -140,6 +141,16 @@ class CameraTest(unittest.TestCase):
         for far, near in zip(order, order[1:]):
             self.assertTrue(all(a >= b - 1e-9 for a, b in zip(far, near)))
 
+    def test_cut_1_solid_layers_let_nothing_through_while_their_light_changes(self):
+        self.assertNotIn('c1/handcart_empty', SEE_THROUGH)
+        for f, layers in enumerate(CUT1):
+            own = {'c1/fog_b': .35 - .20 * f / 239, 'c1/fog_a': .20 - .10 * f / 239}  # the mist thins out
+            own['fill/black'] = layers['fill/black'].alpha if 'fill/black' in layers else 0
+            smoke = [key for key in layers if 'smoke' in key]
+            for key, p in layers.items():
+                if key not in SEE_THROUGH and not key.endswith('#next') and key not in smoke[1:]:
+                    self.assertAlmostEqual(p.alpha, own.get(key, 1), 9, f'frame {f} {key}')
+
     def test_cut_1_drifts_glide(self):
         for name, speed in (('clouds_far', -.125), ('clouds_near', -.25), ('fog_b', -.125), ('fog_a', .25)):
             moves = steps([p[f'c1/{name}'].x for p in CUT1])
@@ -240,11 +251,14 @@ class CameraTest(unittest.TestCase):
             self.assertLess(max(map(abs, steps(moves))), 1.2)
             for f in (20, 199, 299):
                 self.assertEqual(CUT2[f][key].y % 1, 0)
-        for f in range(200, 299):  # the hand and the coins move as one while it pushes
-            a, b = CUT2[f], CUT2[f + 1]
-            if a[COINS[0]].y != b[COINS[0]].y:
-                hand = [next(p.y for key, p in layers.items() if 'hand_push' in key) for layers in (a, b)]
-                self.assertAlmostEqual(hand[1] - hand[0], b[COINS[0]].y - a[COINS[0]].y)
+        hand = [next(p.y for key, p in layers.items() if 'hand_push' in key) for layers in CUT2[222:]]
+        lead = [p[COINS[0]].y - y for p, y in zip(CUT2[222:], hand)]
+        for f, gap in enumerate(lead, 222):  # the hand and the coins move as one until it lets go of them
+            if f <= 244:
+                self.assertAlmostEqual(gap, lead[0])
+        self.assertGreaterEqual(min(steps(lead)), -1e-9)
+        self.assertEqual(lead[-1] - lead[0], 72)
+        self.assertLess(max(map(abs, steps(steps(hand)))), 1.2)
 
     def test_cut_2_layers_that_rest_sit_on_whole_pixels(self):
         for a, b in zip(CUT2, CUT2[1:]):

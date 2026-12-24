@@ -20,7 +20,8 @@ from cuts import CUTS, TOTAL  # noqa: E402
 from scene import add_fill, add_layer, bake, new_scene, render_stills, render_video  # noqa: E402
 
 OUT = HERE.parent / 'out'
-FILLS = {'fill/black': (0, 0, 0, 1), 'fill/white': (1, 246 / 255, 222 / 255, 1)}  # white: the art's warm white, fff6de
+FILLS = {'fill/black': (0, 0, 0, 1), 'fill/amber': (1, 200 / 255, 112 / 255, 1),
+         'fill/white': (1, 246 / 255, 222 / 255, 1)}  # white: the art's warm white, fff6de
 
 
 def add_cut(scene, cut, manifest):

@@ -13,7 +13,7 @@ The art is made by script in Blender (`blender/art/`): simple 3D models, rendere
 
 - One art pixel is 2×2 screen pixels, on whole pixels of the layer. No anti-aliasing; steps between colours are dithered.
 - About 32 colours per scene, close to the palette of the game's scenes (`Tools/v44/assets/scenes/*.png`). A scene whose light changes has one palette of at most 32 colours per time key.
-- Soft layers (mist, glow, shadow) use palette colours at a few fixed opacities.
+- Soft layers (mist, glow, shadow) use palette colours at a few fixed opacities. A shadow on the ground is baked into the ground's picture: a solid layer whose light changes has only clear and solid pixels.
 - Light that changes is a sheet of time keys: the same models under another sun. A lamp or a candle keeps its own colour in every key; only its glow changes. The film crossfades from one key to the next. When all keys do not fit in the 16,384 pixels a texture can be wide, each key gets a sheet of its own (`smoke_0` to `smoke_3`).
 - No text and no readable writing in any picture. The contract, the signature and the map carry strokes, not letters.
 

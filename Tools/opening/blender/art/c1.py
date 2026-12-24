@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector, noise
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
@@ -565,6 +566,9 @@ def ground(_):
 
 # ---------------------------------------------------------------- handcart
 
+SHADE = 118  # the opacity of the cart's shadow
+
+
 def handcart(_):
     """Local axes: x towards the handles, y away from the viewer, z up; the origin is on the ground below the axle."""
     m = Model('handcart_empty')
@@ -602,8 +606,9 @@ def handcart(_):
     bar((x1 + 66, -half * .92, -2), (x1 + 66, half * .92, -2), 6, 6, tone=.14)  # crossbar
     bar((x0 + 30, 0, -4), (x1 - 20, 0, -4), 8, 5)
 
-    # Its shadow lies on an unseen ground: lit ground is clear, shaded ground a see-through dark.
-    shade = m.part([C['ink']], group=9, edge=0, shine=0, dither=0, outline=False, alpha=(118, 0, 0, 0))
+    # Its shadow lies on an unseen ground: lit ground is clear, shaded ground a see-through dark, which picture()
+    # moves into the ground's picture.
+    shade = m.part([C['ink']], group=9, edge=0, shine=0, dither=0, outline=False, alpha=(SHADE, 0, 0, 0))
     m.face([on_ground(x, y) for x, y in ((-440, -245), (440, -245), (440, -70), (-440, -70))], shade, grain=0)
 
     turn = Matrix.Rotation(math.pi / 2, 4, 'X')
@@ -676,6 +681,30 @@ SINGLE = {
 }
 
 
+def picture(name, k):
+    """The keyed layer's picture `k`. The cart's shadow is in the ground's picture, so that both layers are solid."""
+    make, lights, colours, w, h = KEYED[name]
+    random.seed(name)
+    obj = make(k).build()
+    out = draw([obj], w, h, PALETTE, lights[k], colours[k])
+    bpy.data.meshes.remove(obj.data)  # the object goes with it
+    return out
+
+
+def in_shadow(ground, cart, colours):
+    """The ground's picture with the cart's shadow on it, in the nearest of the hour's colours."""
+    shade = np.pad(cart[..., 3] == SHADE, 1)
+    beside = shade[:-2, 1:-1] | shade[2:, 1:-1] | shade[1:-1, :-2] | shade[1:-1, 2:]
+    # One pixel on under the cart, because smooth scaling mixes the cart's edge with what lies below it.
+    shade = shade[1:-1, 1:-1] | beside & (cart[..., 3] == 255)
+    ink = np.array(colours[PALETTE.index(C['ink'])])
+    dark = ground[shade][:, :3] * (1 - SHADE / 255) + ink * SHADE / 255
+    pal = np.array(colours)
+    out = ground.copy()
+    out[shade, :3] = pal[((dark[:, None] - pal[None]) ** 2).sum(2).argmin(1)]
+    return out
+
+
 def main():
     names = {*KEYED, *SINGLE}
     wanted = set(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ()) or names
@@ -689,13 +718,13 @@ def main():
             random.seed(name)
             render_layer([make().build()], ART / f'{name}.png', w, h, PALETTE)
         else:
-            make, lights, colours, w, h = KEYED[name]
-            pictures = []
-            for k, (light, swap) in enumerate(zip(lights, colours)):
-                random.seed(name)
-                obj = make(k).build()
-                pictures.append(draw([obj], w, h, PALETTE, light, swap))
-                bpy.data.meshes.remove(obj.data)  # the object goes with it
+            colours = KEYED[name][2]
+            pictures = [picture(name, k) for k in range(len(colours))]
+            if name == 'ground':
+                pictures = [in_shadow(p, picture('handcart_empty', k), colours[k]) for k, p in enumerate(pictures)]
+            if name == 'handcart_empty':
+                for p in pictures:
+                    p[p[..., 3] < 255, 3] = 0
             save_sheet(ART / f'{name}.png', pictures)
         print(f'layer {name}: {time.time() - t:.1f} s', flush=True)
 

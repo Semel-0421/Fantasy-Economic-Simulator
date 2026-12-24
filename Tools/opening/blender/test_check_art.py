@@ -67,6 +67,11 @@ class CheckArtTest(unittest.TestCase):
             self.assertEqual(entry['file'], f'{key}.png')
         self.assertEqual({key.split('/')[0] for key in manifest}, {f'c{n}' for n in range(1, 9)})
 
+    def test_every_picture_is_made_of_2x2_pixels_and_every_sheet_fits_in_a_texture(self):
+        for key, e in json.loads(MANIFEST.read_text(encoding='utf-8')).items():
+            self.assertEqual((e['w'] % 2, e['h'] % 2), (0, 0), key)
+            self.assertLessEqual(e['w'] * e['frames'], 16384, key)
+
 
 if __name__ == '__main__':
     unittest.main()

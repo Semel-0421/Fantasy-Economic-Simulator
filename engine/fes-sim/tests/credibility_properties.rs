@@ -3,14 +3,15 @@
 use crate::common;
 
 use common::banks::assert_full_reserve;
+use common::credibility::book_hoard;
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::DetRandom;
 use fes_sim::agents::BankState;
 use fes_sim::economy::coinage::Coinage;
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::credibility_math::{
-    bond_spread, counted, custody_move, entrusted_share, player_part, premium, quality,
-    relieved_spread, trust,
+    bond_spread, counted, custody_move, entrusted_share, hoard_cost, hoard_fee, hoard_offer,
+    player_part, premium, quality, relieved_spread, trust,
 };
 use fes_sim::economy::currency::GoldStandardCurrencyModel;
 use fes_sim::economy::CurrencyState;
@@ -217,6 +218,47 @@ fn quality_trust_and_premium_stay_in_range() {
     }
 }
 
+/// `coins` cut into up to four orders of at least one coin.
+fn orders(rng: &mut DetRandom, coins: i64) -> Vec<i64> {
+    let mut left = coins;
+    let mut parts = Vec::new();
+    while left > 1 && parts.len() < 3 {
+        let part = 1 + below(rng, left as u64 - 1);
+        parts.push(part);
+        left -= part;
+    }
+    parts.push(left);
+    parts
+}
+
+/// H5: at one premium no cut of an order pays less or gets more than the whole order, and nobody
+/// sells a hoard back for more than it cost.
+#[test]
+fn no_split_and_no_round_trip_gains_at_the_money_changer() {
+    let mut rng = DetRandom::new(0xC3_0001);
+    for case in 0..CASES {
+        let coins = 1 + amount(&mut rng);
+        let premium = 1000 + below(&mut rng, 1500);
+        let (markup, fee) = (permille(&mut rng), permille(&mut rng));
+        let paid = |coins: i64| {
+            let price = hoard_cost(coins, premium, markup);
+            price + hoard_fee(price, fee)
+        };
+        let got = |coins: i64| {
+            let price = hoard_offer(coins, premium);
+            price - hoard_fee(price, fee)
+        };
+        let bought: i64 = orders(&mut rng, coins).into_iter().map(paid).sum();
+        let sold: i64 = orders(&mut rng, coins).into_iter().map(got).sum();
+        let what = format!("case {case}: {coins} at {premium}, markup {markup}, fee {fee}");
+        assert!(bought >= paid(coins), "{what}: bought for {bought}");
+        assert!(sold <= got(coins), "{what}: sold for {sold}");
+        assert!(sold <= bought, "{what}: {bought} to {sold}");
+        assert!(fee == 0 || hoard_fee(1, fee) == 1, "{what}: no free order");
+        assert!(got(coins) >= 0, "{what}");
+    }
+}
+
 #[test]
 fn exchange_rates_never_panic_and_full_trust_is_neutral() {
     let mut rng = DetRandom::new(0xC1_0006);
@@ -278,8 +320,8 @@ fn saves_round_trip_with_and_without_claims() {
     assert!(bank.group_custody.iter().all(|&c| c == 0), "claims drained");
     check_round_trip(&mut sim, "drained");
     // A hoarded coin (Coinage version 4).
-    let coinage = sim.context_mut().world.get_mut::<Coinage>();
-    coinage.ledger_hoarded[0] = coinage.ledger_coins[0] / 2;
+    let half = sim.world().get::<Coinage>().ledger_coins[0] / 2;
+    book_hoard(&mut sim, 0, half);
     check_round_trip(&mut sim, "hoarded");
 }
 

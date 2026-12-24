@@ -50,7 +50,10 @@ pub(super) fn validate(
         Account::BankVault(id) | Account::BankTerm(id) | Account::BankFund(id) => world
             .try_get::<PrivateBanks>()
             .is_some_and(|banks| banks.nation_of(id) >= 0),
-        Account::BankGuarantee(_) | Account::PostalTransit(_) => account.spendable(world).is_some(),
+        Account::BankGuarantee(_)
+        | Account::PostalTransit(_)
+        | Account::HouseholdHoard(_)
+        | Account::PlayerHoard(_) => account.spendable(world).is_some(),
         Account::CompanyTaxHold(_) => account
             .company_tax_hold_owner(world)
             .is_some_and(|(_, nation)| in_range(nation, banks)),

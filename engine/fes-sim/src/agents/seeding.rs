@@ -89,7 +89,8 @@ pub fn other_money(world: &WorldState, nodes: &NodeTable) -> Vec<i64> {
     for (treasury, amount) in Account::company_tax_hold_balances(world) {
         money[continent_of(treasury.node(world))] += amount;
     }
-    for (account, amount) in Account::kept_apart(world).chain(Account::fiscal_balances(world)) {
+    let kept = Account::kept_apart(world).chain(Account::fiscal_balances(world));
+    for (account, amount) in kept.chain(Account::hoard_balances(world)) {
         money[continent_of(account.node(world))] += amount;
     }
     for (transit, amount) in Account::relocation_cash_balances(world) {

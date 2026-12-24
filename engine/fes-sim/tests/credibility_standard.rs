@@ -2,7 +2,7 @@
 use crate::common;
 
 use common::coinage::nations_of;
-use common::credibility::build_two_nations;
+use common::credibility::{book_hoard, build_two_nations};
 use common::{build, build_sample, sample_config};
 use fes_core::Fx;
 use fes_data::{DataError, DataSource};
@@ -405,11 +405,12 @@ fn standard_and_quality_hold_for_the_year() {
         cred(&sim).standard_issuer.clone(),
         cred(&sim).quality.clone(),
     );
-    let coinage = sim.context_mut().world.get_mut::<Coinage>();
+    let coinage = sim.world().get::<Coinage>();
     let row = (0..coinage.ledger_coins.len())
         .find(|&i| coinage.ledger_continent[i] == c as i32)
         .expect("a row");
-    coinage.ledger_hoarded[row] = coinage.ledger_coins[row] / 2;
+    let half = coinage.ledger_coins[row] / 2;
+    book_hoard(&mut sim, row, half);
     for _ in 0..3 {
         sim.step().expect("step");
     }
@@ -450,9 +451,9 @@ fn hoarded_coins_are_saved_only_when_held_and_checked_at_load() {
         .clone()
         .read(&mut DotNetReader::new(&bytes), 4)
         .is_err());
-    let coinage = sim.context_mut().world.get_mut::<Coinage>();
-    coinage.ledger_hoarded[0] = coinage.ledger_coins[0];
-    assert_eq!(coinage.version(), 4);
+    let whole = sim.world().get::<Coinage>().ledger_coins[0];
+    book_hoard(&mut sim, 0, whole);
+    assert_eq!(sim.world().get::<Coinage>().version(), 4);
     assert!(load(&sim).is_ok(), "a whole hoard loads");
     for spoil in [1, -1] {
         let mut sim = build_sample(&[]);

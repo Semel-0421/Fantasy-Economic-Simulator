@@ -218,5 +218,5 @@ fn contract_freight_changes_transport_output_on_delivery_without_cash() {
         33 * unit
     );
     ctx.world.journal.clear();
-    assert_eq!(super::super::save_section(&ctx.world).version, 25);
+    assert_eq!(super::super::save_section(&ctx.world).version, 26);
 }

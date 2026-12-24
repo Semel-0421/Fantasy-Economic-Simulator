@@ -146,6 +146,7 @@ pub struct PrintedArticle {
     pub subject: Option<i32>,
     pub kind: ArticleKind,
     pub tone: &'static str,
+    pub nation: Option<i32>,
 }
 
 #[derive(Clone, Debug)]
@@ -190,6 +191,7 @@ pub fn newspapers(ctx: &SimContext) -> Vec<NewspaperView> {
                         std::cmp::Ordering::Equal => "neutral",
                         std::cmp::Ordering::Greater => "positive",
                     },
+                    nation: a.nation,
                 })
                 .collect(),
         })

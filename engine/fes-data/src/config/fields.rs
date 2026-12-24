@@ -91,6 +91,32 @@ pub struct DebasementConfig {
     pub remint_share_permille: i64,
 }
 
+/// Plan 4c H2 to H5: coins kept out of circulation. All values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HoardConfig {
+    /// H2: the part of idle money, times what quality lacks of 1.0, that households put by.
+    pub household_permille: i64,
+    /// H4: how long households take to empty their hoards once quality is back at 1.0.
+    pub release_years: i32,
+    pub fee_permille: i64,
+    /// H5: the part of its free capital a bank sells in a week.
+    pub bank_share_permille: i64,
+    /// H5: the mark-up of the bank's selling price when a debasement is near, and the debt ratio
+    /// that makes it near.
+    pub risk_permille: i64,
+    pub risk_debt_permille: i64,
+}
+
+/// Plan 4c R1, R5: how a state buys in its debased coin. All values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RecoinConfig {
+    pub sound_years: i32,
+    /// R1: the part of the metal needed that bullion must cover.
+    pub min_cover_permille: i64,
+    /// R5: the coin base a finished recoinage restores.
+    pub restored_permille: i64,
+}
+
 /// Plan 4c package C1b (state bonds as tax receipts drawn forward). Both values are [Draft].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FiscalConfig {
@@ -471,6 +497,8 @@ config_fields! {
     fiscal: FiscalConfig,
     emergency: EmergencyConfig,
     debasement: DebasementConfig,
+    hoard: HoardConfig,
+    recoin: RecoinConfig,
     mint_wallet_floor_permille: i64,
     mint_market_bid_permille: i64,
     mining_right_fee_permille: i64,

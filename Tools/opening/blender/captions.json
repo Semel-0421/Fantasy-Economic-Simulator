@@ -1,1 +1,1 @@
-[{"id":"begin","from":60,"to":210,"box":[400,240,800,80],"reveal":"fade"},{"id":"end","from":2450,"to":2699,"box":[520,660,560,80],"reveal":"wipe","revealUntil":2580}]
+[{"id":"begin","from":60,"to":210,"box":[400,240,800,80],"reveal":"fade"},{"id":"end","from":2450,"to":2699,"box":[520,640,560,120],"reveal":"wipe","revealUntil":2580}]

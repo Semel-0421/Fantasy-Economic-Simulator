@@ -6,6 +6,7 @@ use super::asset_prices::land_price;
 use super::bond_desk::{offered, raise, CompanyRooms};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
+use super::facilities::closing::is_closing;
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE};
 use super::input_store::consign_unused_store;
@@ -381,7 +382,10 @@ impl Investor<'_> {
             if counts_toward_node_cap(def.tier) {
                 count += 1;
             }
-            if facilities.group[f] != group || facilities.owner[f] != OWNER_NPC {
+            if facilities.group[f] != group
+                || facilities.owner[f] != OWNER_NPC
+                || is_closing(self.world, f)
+            {
                 continue;
             }
             let at = facilities.level[f];
@@ -437,6 +441,7 @@ impl Investor<'_> {
             let f = f as usize;
             if facilities.repurposable[f] == 0
                 || has_crop(self.world, f)
+                || is_closing(self.world, f)
                 || facilities.level[f] == 0
                 || facilities.group[f] != group
                 || facilities.owner[f] != OWNER_NPC
@@ -590,6 +595,7 @@ impl Investor<'_> {
             .filter(|&f| {
                 facilities.repurposable[f] != 0
                     && !has_crop(self.world, f)
+                    && !is_closing(self.world, f)
                     && facilities.level[f] != 0
                     && facilities.group[f] == group
                     && facilities.owner[f] == OWNER_NPC

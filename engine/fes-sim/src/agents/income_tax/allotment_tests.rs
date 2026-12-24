@@ -2,6 +2,7 @@ use super::*;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::nobles::NobleState;
 use crate::clock::WEEKS_PER_YEAR;
+use crate::stats::transfer;
 use crate::SimClock;
 use fes_core::WorldLevel;
 

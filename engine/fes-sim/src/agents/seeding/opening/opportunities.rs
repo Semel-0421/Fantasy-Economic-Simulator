@@ -508,9 +508,12 @@ impl<'a> Opportunities<'a> {
         for &road in &routes.route_index[start..start + routes.out_count[origin as usize] as usize]
         {
             let destination = routes.to[road as usize];
-            if !retail_route(self.ctx, buyer, origin, destination) {
+            if !retail_route(self.ctx, buyer, road as usize) {
                 continue;
             }
+            // The licence is asked of this direct route, but the price is that of the pair's shortest
+            // path. The two differ where a direct route is not the shortest way; the M3 redesign of
+            // roads and trails is to settle it.
             self.compare_route((origin, destination), buyer, &mut best);
         }
         best.map(|(_, trade)| trade)
@@ -752,8 +755,10 @@ impl TradeBuyer {
     }
 }
 
-fn retail_route(ctx: &SimContext, buyer: TradeBuyer, home: i32, destination: i32) -> bool {
+fn retail_route(ctx: &SimContext, buyer: TradeBuyer, route: usize) -> bool {
     use fes_core::{det::det_hash, DetRandom};
+    let routes = ctx.services.get::<RouteTable>();
+    let (home, destination) = (routes.from[route], routes.to[route]);
     let nodes = ctx.services.get::<NodeTable>();
     // The funded household projection is executable in the row's own currency.
     if node_currency(nodes, home) != node_currency(nodes, destination) {
@@ -768,6 +773,7 @@ fn retail_route(ctx: &SimContext, buyer: TradeBuyer, home: i32, destination: i32
     let banks = ctx.services.get::<NodeBanks>();
     let config = &ctx.services.database.config;
     if banks.nation_of(nodes, home) != banks.nation_of(nodes, destination)
+        && !routes.is_trail(route)
         && !DetRandom::for_key(
             ctx.seed(),
             0,

@@ -18,6 +18,7 @@ mod statistics;
 mod stock_market;
 pub(crate) use stock_market::is_listed;
 mod trade_board;
+mod trails;
 mod trip_quote;
 pub use crate::seasons::forecast::{ForecastRow, YieldBand};
 pub use known_quotes::{known_quotes, KnownMarket};
@@ -36,6 +37,7 @@ pub use stock_market::{
     MarginTerms, ShareIncomeView, StockMarketView,
 };
 pub use trade_board::{trade_board, TradeBoard};
+pub use trails::{map_tiles, MapTilesView};
 pub use trip_quote::{trip_quote, TripQuoteView};
 
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};
@@ -502,14 +504,17 @@ pub struct MapNodeView {
 }
 
 /// One directed route.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct MapRouteView {
     pub from: i32,
     pub to: i32,
     pub turns: i32,
-    /// `RouteTerrain` as its number: 0 road, 1 mountain, 2 river, 3 sea.
+    /// `RouteTerrain` as its number: 0 road, 1 mountain, 2 river, 3 sea, 4 trail.
     pub terrain: u8,
+    pub trail: bool,
+    /// A trail's tiles `(q, r)` from start to end, both included; empty for other routes.
+    pub tiles: Vec<[i32; 2]>,
 }
 
 /// The world's nodes and routes. The map data has no coordinates; the front end lays it out.
@@ -560,6 +565,8 @@ pub fn map(ctx: &SimContext) -> MapView {
                 to: routes.to[r],
                 turns: routes.travel_turns[r],
                 terrain: routes.terrain[r],
+                trail: routes.is_trail(r),
+                tiles: trails::path(ctx, r),
             })
             .collect(),
     }

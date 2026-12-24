@@ -126,6 +126,7 @@ impl Scene {
     fn new(setup: Setup) -> Self {
         let mut sim = build_sample(&[
             "lod.mode,1",
+            "trail.max_per_place,0", // the scene is laid out along the roads
             "merchants.must_act,0",
             // No facility request is posted, so only the shelf carries the facility's demand.
             "request.facility_upkeep_floor_weeks,1000000",

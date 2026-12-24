@@ -40,6 +40,7 @@ mod state_projects;
 mod statistics;
 mod tiers_and_terrain;
 mod traders_and_nobles;
+mod trail;
 
 use crate::{CsvTable, DataError};
 use fes_core::det::det_hash;
@@ -143,6 +144,7 @@ impl SimulationConfig {
         contracts_and_associations::apply(self, r)?;
         cores_hedges_and_forecast::apply(self, r)?;
         tiers_and_terrain::apply(self, r)?;
+        trail::apply(self, r)?;
         danger_travel_and_roads::apply(self, r)?;
         groups_and_banks::apply(self, r)?;
         policy::apply(self, r)?;

@@ -146,7 +146,7 @@ impl DetailedJob<'_> {
         sampled.stop(LOAD, mark);
     }
 
-    fn weigh_stocked_cells(
+    pub(super) fn weigh_stocked_cells(
         &mut self,
         a: usize,
         node: i32,
@@ -175,7 +175,7 @@ impl DetailedJob<'_> {
         slots.clear();
         let first = u(self.p.out_start[u(node)]);
         for k in first..first + u(self.p.out_count[u(node)]) {
-            if self.may_go_slot(&mut memo, a, k, node, &search.reach) {
+            if self.may_go_slot(&mut memo, a, k, &search.reach) {
                 slots.push(k);
             }
         }
@@ -354,7 +354,7 @@ impl DetailedJob<'_> {
         let to = self.p.route_to[u(r)];
         #[cfg(feature = "testing")]
         assert!(
-            self.may_go(a, search.node, to, &search.reach),
+            self.may_go(a, r, &search.reach),
             "slot {k} kept for group {a} that may not go to {to}"
         );
         let to_cell = self.find_cell(to, offer.good);
@@ -430,7 +430,7 @@ impl DetailedJob<'_> {
         let toll = self.spend(
             a,
             to,
-            Fx::mul_int_raw(price, self.toll_rate(to, offer.good)),
+            Fx::mul_int_raw(price, self.toll_rate_by(r, offer.good)),
         );
 
         let beyond = self.beyond_with(
@@ -681,7 +681,7 @@ impl DetailedJob<'_> {
         }
         let mut best = 0i64;
         for (_, r, next) in self.onward_routes(at, from) {
-            if !self.may_go(a, at, next, reach) {
+            if !self.may_go(a, r, reach) {
                 continue;
             }
             let cell = self.find_cell(next, good);
@@ -704,7 +704,7 @@ impl DetailedJob<'_> {
             );
             let toll = Fx::mul_int_raw(
                 if cell >= 0 { here } else { worth },
-                self.toll_rate(next, good),
+                self.toll_rate_by(r, good),
             );
             best = best.max(worth - toll - Fx::mul_int_raw(1, carriage));
         }

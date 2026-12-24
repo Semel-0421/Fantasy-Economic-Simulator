@@ -130,8 +130,7 @@ impl DetailedJob<'_> {
             .sum();
         self.x.trip_stats[10] += self.facility_route_fee(row, origin, fee);
         for &road in &route.roads {
-            let destination = self.p.route_to[u(road)];
-            self.x.trip_stats[11] += self.pay_facility_load_toll(owner, destination, good, units);
+            self.x.trip_stats[11] += self.pay_facility_load_toll(owner, road, good, units);
         }
         self.mark_cargo_dispatched(row);
         let danger = self.g.vehicle_danger[usize::from(self.g.vehicle[row])];
@@ -185,16 +184,17 @@ impl DetailedJob<'_> {
     pub(super) fn pay_facility_load_toll(
         &mut self,
         owner: Account,
-        destination: i32,
+        road: i32,
         good: i32,
         units: i32,
     ) -> i64 {
+        let destination = self.p.route_to[u(road)];
         let cell = self.find_nearest_cell(destination, good);
         if cell < 0 {
             return 0;
         }
         let value = i64::from(units) * i64::from(self.p.price[u(cell)]);
-        let due = Fx::mul_int_raw(value, self.toll_rate(destination, good));
+        let due = Fx::mul_int_raw(value, self.toll_rate_by(road, good));
         self.pay_facility_toll(owner, destination, due)
     }
 }

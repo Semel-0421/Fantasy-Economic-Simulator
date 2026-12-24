@@ -24,11 +24,15 @@ fn load(world: &mut WorldState, saved: &RawSection) -> Result<(), SimError> {
     load_section(world, &section)
 }
 
-/// Two closed quarters and a running one.
+/// Two closed quarters and a running one, and a state with a bond whatever the play brought.
 fn played() -> crate::Simulation {
     let mut sim = crate::stats::journal_tests::fixture();
     for _ in 0..28 {
         sim.step().unwrap();
+    }
+    let rates = &mut sim.context_mut().world.stats_series.rates;
+    if rates.rate.is_empty() {
+        rates.observe(1, &BTreeMap::from([(!0, (0, 1))]));
     }
     sim
 }

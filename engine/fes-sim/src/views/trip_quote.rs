@@ -1,7 +1,7 @@
 //! What a trip from the player's node costs now (V44 Plan A Task 8): the figures `Travel` would
 //! pay, with no cargo value, encounter chance or destination price.
 use crate::agents::player::PlayerState;
-use crate::commands::travel::try_quote;
+use crate::commands::travel::{no_cover, try_quote};
 use crate::commands::{RejectCode, RejectReason};
 use crate::simulation::Simulation;
 use crate::world::{NodeTable, RouteTable};
@@ -10,7 +10,7 @@ use crate::world::{NodeTable, RouteTable};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TripQuoteView {
     pub to: i32,
-    /// The map's travel weeks, before terrain.
+    /// The map's travel weeks, before terrain; a trail's own weeks.
     pub base_weeks: i32,
     /// The weeks `Travel` uses: terrain and prehistoric roads included.
     pub weeks: i32,
@@ -48,11 +48,20 @@ pub fn trip_quote(
     }
     let q = try_quote(ctx, to, guards, insurance)
         .ok_or_else(|| refuse(RejectCode::Other, "No route to destination."))?;
+    if let Some(refused) = no_cover(ctx, &q, insurance) {
+        return Err(refused);
+    }
     let r = q.route as usize;
+    let weeks = ctx.services.get::<RouteTable>().travel_turns[r];
     Ok(TripQuoteView {
         to,
-        base_weeks: ctx.services.map.routes[r].travel_turns,
-        weeks: ctx.services.get::<RouteTable>().travel_turns[r],
+        base_weeks: ctx
+            .services
+            .map
+            .routes
+            .get(r)
+            .map_or(weeks, |d| d.travel_turns),
+        weeks,
         fee: q.fee,
         passage: q.passage,
         guards: q.guards,

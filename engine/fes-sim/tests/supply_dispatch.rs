@@ -33,6 +33,8 @@ use fes_sim::{SimClock, Simulation, System};
 /// free fixture carriage so that the freight is small against the contract value.
 const LINES: &[&str] = &[
     "contract.per_nation,8",
+    // The carriers wait at the source: a trail would give them another place to go.
+    "trail.max_per_place,0",
     "labor.weekly_wage,0",
     "merchants.continent.upkeep,0",
     "merchants.nation.upkeep,0",

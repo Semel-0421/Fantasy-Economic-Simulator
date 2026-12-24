@@ -5,6 +5,8 @@ use fes_sim::agents::requests::{NewRequest, Poster, Request};
 use fes_sim::agents::start::demand::regions;
 use fes_sim::agents::start::history::{apply_due, plan, HistoryEvent, HistoryKind, HistoryLog};
 use fes_sim::agents::{production::lines_of, FacilityTable, GroupTable, RequestBoard};
+use fes_sim::economy::MarketStore;
+use fes_sim::stats::Account;
 use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
 use fes_sim::Simulation;
 use std::sync::Arc;
@@ -138,6 +140,7 @@ fn worked_out_mine_closes_the_source() {
             }));
     }
     let stores = sim.world().get::<fes_sim::agents::InputStore>().clone();
+    let markets = sim.world().get::<MarketStore>().clone();
     stage(&mut sim, HistoryKind::WorkedOutMine, r);
     let money = common::continent_money(&sim, 0);
     apply(&mut sim);
@@ -147,12 +150,27 @@ fn worked_out_mine_closes_the_source() {
         .collect();
     assert_eq!(closed.len(), 1);
     assert_eq!(facilities.cash[closed[0]], 0);
-    assert_eq!(
-        sim.world()
-            .get::<fes_sim::agents::InputStore>()
-            .slots(closed[0]),
-        stores.slots(closed[0])
+    let mine = closed[0];
+    let (row, owner) = (
+        Account::Facility(mine as i32),
+        Account::Group(facilities.group[mine]),
     );
+    let listed = |markets: &MarketStore, seller: Account, good: i32| -> i64 {
+        markets
+            .titled_lots()
+            .filter(|(cell, lot)| markets.cell_good[*cell] == good && lot.owner == seller)
+            .map(|(_, lot)| i64::from(lot.units))
+            .sum()
+    };
+    let store = sim.world().get::<fes_sim::agents::InputStore>();
+    for slot in stores.slots(mine) {
+        assert_eq!(store.held(mine, slot.good), 0);
+        assert_eq!(
+            listed(sim.world().get::<MarketStore>(), owner, slot.good),
+            listed(&markets, owner, slot.good) + listed(&markets, row, slot.good) + slot.qty,
+            "the owner has the mine's goods on top of its own"
+        );
+    }
     assert!(sim
         .world()
         .get::<RequestBoard>()
@@ -264,7 +282,9 @@ fn boom_never_spends_money_the_group_does_not_have() {
     assert_eq!(common::continent_money(&sim, 0), money);
 }
 fn directly_linked(routes: &RouteTable, a: &[i32], b: &[i32]) -> bool {
-    (0..routes.count()).any(|r| {
+    // Trails do not make regions neighbours (hex trails, spec 7).
+    let mut roads = (0..routes.count()).filter(|&r| !routes.is_trail(r));
+    roads.any(|r| {
         (a.contains(&routes.from[r]) && b.contains(&routes.to[r]))
             || (b.contains(&routes.from[r]) && a.contains(&routes.to[r]))
     })

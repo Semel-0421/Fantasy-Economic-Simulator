@@ -100,7 +100,8 @@ fn guarantee_moves_the_full_face_into_the_reserve() {
 /// two years of bills.
 #[test]
 fn reserve_is_never_below_guaranteed_face() {
-    let mut sim = build_sample(&["credit.bill_producers,1"]);
+    // A world whose first large bill comes well within the two years.
+    let mut sim = common::build(&common::sample_config(&["credit.bill_producers,1"]), 3);
     let (mut guaranteed, mut drawn) = (0, false);
     for turn in 0..104 {
         sim.step().expect("step");

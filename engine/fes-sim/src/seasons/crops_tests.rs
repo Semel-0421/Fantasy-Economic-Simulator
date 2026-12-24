@@ -1,4 +1,4 @@
-use super::crops::{SeasonNow, StandingCrops};
+use super::crops::{Closing, SeasonNow, StandingCrops};
 use crate::agents::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use crate::economy::markets::{InventoryBasis, LotTax};
 use crate::stats::set_facility_group;
@@ -159,9 +159,26 @@ fn saved(crops: &StandingCrops) -> Vec<u8> {
 }
 
 fn load(bytes: &[u8]) -> Result<StandingCrops, fes_core::io::IoError> {
+    load_version(bytes, 2)
+}
+
+fn load_version(bytes: &[u8], version: i32) -> Result<StandingCrops, fes_core::io::IoError> {
     let mut loaded = StandingCrops::default();
-    loaded.read(&mut DotNetReader::new(bytes), 1)?;
+    loaded.read(&mut DotNetReader::new(bytes), version)?;
     Ok(loaded)
+}
+
+#[test]
+fn a_save_from_before_closings_loads_with_none_due() {
+    let mut crops = grown(10, book(5), 1000);
+    let bytes = saved(&crops);
+    let old = &bytes[..bytes.len() - 4];
+    assert_eq!(load_version(old, 1).unwrap(), crops);
+    crops.set_closing(0, Closing::AtYearEnd);
+    let mut bytes = saved(&crops);
+    assert_eq!(load(&bytes).unwrap(), crops);
+    *bytes.last_mut().unwrap() = 1;
+    assert!(load(&bytes).is_err(), "no such state");
 }
 
 #[test]
@@ -246,12 +263,14 @@ fn a_sold_facility_keeps_only_the_book_cost_of_its_crop() {
             crops.grow(f, GRAIN, 10, Some(first));
             crops.begin(f, 3, 1000);
             crops.grow(f, GRAIN, 10, Some(first));
+            crops.set_closing(f, Closing::AfterHarvest);
         }
         world.add(facilities).unwrap();
         world.add(crops).unwrap();
         set_facility_group(&mut world, 0, buyer);
         set_facility_group(&mut world, 1, 1);
         let crops = world.get_mut::<StandingCrops>();
+        assert!(!crops.is_closing(0) && crops.is_closing(1));
         crops.grow(0, GRAIN, 10, None);
         let costs = |f: usize| [crops.lines(f)[0].growing_cost, crops.lines(f)[0].cost];
         assert_eq!(costs(0), [book(100); 2], "sold to {buyer}");
@@ -276,6 +295,7 @@ fn section(harvest: (i32, i32), rows: &[Row]) -> Vec<u8> {
             InventoryBasis::write(Some(*cost), &mut w);
         }
     }
+    w.write_i32(Closing::NotDue as i32).unwrap();
     w.into_inner()
 }
 

@@ -514,15 +514,19 @@ impl DetailedJob<'_> {
     }
 
     /// Within its range at home, anywhere once abroad, and between continents only if large and
-    /// bold enough (DEC-066, DEC-096).
-    pub(super) fn may_go(&self, a: usize, at: i32, to: i32, reach: &GroupReach) -> bool {
+    /// bold enough (DEC-066, DEC-096). Nobody asks for a trade licence on a trail, whatever other
+    /// routes join its ends.
+    pub(super) fn may_go(&self, a: usize, route: i32, reach: &GroupReach) -> bool {
+        let routes = self.p.routes;
+        let (at, to) = (routes.from[u(route)], routes.to[u(route)]);
         let c = self.p.continent;
         let home = self.g.home[a];
         if c[u(to)] != c[u(at)] {
             return reach.may_cross && (c[u(to)] == c[u(home)] || reach.intercontinental);
         }
         let row = self.p.license_row;
-        if row[u(to)] != row[u(at)] && row[u(to)] != row[u(home)] && !reach.international {
+        let asked = row[u(to)] != row[u(at)] && row[u(to)] != row[u(home)];
+        if asked && !reach.international && !routes.is_trail(u(route)) {
             return false;
         }
         !reach.in_range || self.abroad(a, at) || self.within(to, reach.anchor)

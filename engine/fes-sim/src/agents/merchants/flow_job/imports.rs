@@ -48,7 +48,7 @@ impl FlowJob<'_> {
         budget: &mut i64,
         ledger: &mut Settlement,
     ) {
-        let to = self.route_to[u(route)];
+        let to = self.routes.to[u(route)];
         let n = u(from);
         let dest = u(to_cell);
         let good = self.cell_good[u(from_cell)];
@@ -60,7 +60,8 @@ impl FlowJob<'_> {
         let there = self.continent[u(to)];
         let rate = Fx::from_raw(self.coin_rate[u(here * self.continent_count + there)]);
         let provider = ledger.household_core.map_or(from, |core| core[n]);
-        let tariff = Fx::mul_int_raw(i64::from(self.price[dest]), self.toll_rate(to, good)).max(0);
+        let tariff =
+            Fx::mul_int_raw(i64::from(self.price[dest]), self.toll_rate_by(route, good)).max(0);
         let route = ImportRoute {
             from,
             from_cell,

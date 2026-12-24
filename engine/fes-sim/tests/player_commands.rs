@@ -26,7 +26,7 @@ use fes_sim::commands::places::{BuyPlot, SellPlot};
 use fes_sim::commands::trade::BuyGoods;
 use fes_sim::commands::travel::cargo_may_leave;
 use fes_sim::economy::{HouseholdCash, MarketStore};
-use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::world::{NodeBanks, NodeTable, RouteTable};
 use fes_sim::{
     views, Command, CommandApplied, CommandRejected, CommandResult, PlayerCommand, Simulation,
 };
@@ -535,21 +535,18 @@ fn a_facility_not_taken_over_cannot_change_its_use() {
 fn cargo_leaves_a_nation_only_with_its_license() {
     let mut sim = build_sample(&[]);
     let n = nodes(&sim);
-    let seat = (0..n.count() as i32)
-        .find(|&x| n.ancestor_at(x, WorldLevel::Nation) >= 0 && n.is_seat(x))
-        .expect("a seat");
-    player(&mut sim).node = seat;
-    let nation = n.ancestor_at(seat, WorldLevel::Nation);
-    let to = (0..n.count() as i32)
-        .find(|&x| {
-            let other = n.ancestor_at(x, WorldLevel::Nation);
-            other >= 0 && other != nation && n.continent[x as usize] != n.continent[seat as usize]
+    let routes = sim.context().services.get::<RouteTable>();
+    let way = (0..routes.count())
+        .find(|&r| {
+            let (from, to) = (routes.from[r], routes.to[r]);
+            n.is_seat(from)
+                && [from, to].map(|x| n.ancestor_at(x, WorldLevel::Nation) >= 0) == [true; 2]
+                && n.continent[from as usize] != n.continent[to as usize]
         })
-        .expect("another continent's nation");
-    assert!(
-        cargo_may_leave(sim.context(), seat, to),
-        "an empty cart crosses"
-    );
+        .expect("a seat's route to another continent's nation");
+    let seat = routes.from[way];
+    player(&mut sim).node = seat;
+    assert!(cargo_may_leave(sim.context(), way), "an empty cart crosses");
     let grain = sim
         .context()
         .services
@@ -560,14 +557,14 @@ fn cargo_leaves_a_nation_only_with_its_license() {
         .world
         .get_mut::<CargoTable>()
         .change(PLAYER_CART, grain.0, 1);
-    assert!(!cargo_may_leave(sim.context(), seat, to));
+    assert!(!cargo_may_leave(sim.context(), way));
     *coins_at(&mut sim, seat) += 100_000;
     let buy = BuyTradeLicense {
         kind: TRADE_LICENSE_INTERCONTINENTAL,
     };
     assert!(ok(&buy, &sim));
     buy.apply(sim.context_mut());
-    assert!(cargo_may_leave(sim.context(), seat, to));
+    assert!(cargo_may_leave(sim.context(), way));
     let licences = views::licences(sim.context());
     assert_eq!(1, licences.len());
     assert_eq!(TRADE_LICENSE_INTERCONTINENTAL, licences[0].base_good);

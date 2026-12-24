@@ -11,7 +11,7 @@ pub(super) const TIERS: [&str; 3] = ["primary", "secondary", "tertiary"];
 /// Lower-case `QualityGrade` names.
 pub(super) const GRADES: [&str; 4] = ["low", "mid", "high", "best"];
 /// Lower-case `RouteTerrain` names.
-pub(super) const TERRAINS: [&str; 4] = ["road", "mountain", "river", "sea"];
+pub(super) const TERRAINS: [&str; 5] = ["road", "mountain", "river", "sea", "trail"];
 
 /// A `FormatException` with the given text.
 pub(super) fn bad(message: &str) -> DataError {
@@ -102,6 +102,23 @@ impl Reader {
         };
         self.record(key, &format!("fx:{}", value.raw()));
         Ok(value)
+    }
+
+    /// `permille` of a value from `least` to `most`, checked before it is converted.
+    pub(super) fn permille_within(
+        &mut self,
+        key: &str,
+        fallback: Fx,
+        (least, most): (i64, i64),
+    ) -> Result<Fx, DataError> {
+        if let Some(s) = self.get(key) {
+            if !(least..=most).contains(&parse(key, s)?) {
+                return Err(bad(&format!(
+                    "config.csv: {key} must be {least} to {most}."
+                )));
+            }
+        }
+        self.permille(key, fallback)
     }
 
     /// `Int(key, fallback ? 1 : 0) != 0`.

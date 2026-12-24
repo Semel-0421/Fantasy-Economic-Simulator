@@ -7,6 +7,7 @@ pub mod roads;
 mod rollback;
 pub mod routes;
 pub mod start_mark;
+pub mod trails;
 mod undo_list;
 
 use crate::agents::{
@@ -33,8 +34,9 @@ pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
-pub use routes::{build_routes, RouteTable};
+pub use routes::{arrival_levies_apply, build_routes, RouteTable, TrailPaths};
 pub use start_mark::StartMark;
+pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
 
 /// The coin denomination for a location, including higher-level nodes.
@@ -700,7 +702,7 @@ impl Module for WorldModule {
         if config.core_absorb {
             nodes.absorb(&config.core_weight, config.core_stacking);
         }
-        let routes = build_routes(&map, &nodes, config)?;
+        let (routes, trails) = build_routes(&map, &nodes, config)?;
         let specialties = NodeSpecialties::new(&map, &nodes, &db)?;
         let tolls = NodeTolls::new(&map, &nodes, config)?;
         let banks = NodeBanks::new(&map, &nodes)?;
@@ -729,6 +731,7 @@ impl Module for WorldModule {
         }
         b.services.add(nodes)?;
         b.services.add(routes)?;
+        b.services.add(trails)?;
         b.services.add(specialties)?;
         b.services.add(tolls)?;
         b.services.add(banks)?;

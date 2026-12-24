@@ -270,18 +270,20 @@ fn part8(c: &mut SimulationConfig) {
     c.specialty_output_multiplier = Fx::from_permille(1250);
     c.specialty_grade_up_chance = Fx::from_permille(200);
     c.specialty_price_multiplier = Fx::from_permille(800);
-    c.terrain_extra_turns = [0, 1, 0, 0];
+    c.terrain_extra_turns = [0, 1, 0, 0, 0];
     c.terrain_cost_multiplier = [
         Fx::ONE,
         Fx::from_permille(1500),
         Fx::from_permille(1200),
         Fx::from_permille(1500),
+        Fx::ONE,
     ];
     c.terrain_danger = [
         Fx::from_permille(50),
         Fx::from_permille(100),
         Fx::from_permille(60),
         Fx::from_permille(80),
+        Fx::from_permille(200),
     ];
     c.region_danger = Fx::ONE;
     c.danger_value_scale = 2000;
@@ -561,6 +563,7 @@ impl SimulationConfig {
         credibility(&mut c);
         c.fiscal.expect_keep_permille = 500;
         c.fiscal.pledge_permille = 250;
+        super::trail::defaults(&mut c);
         c
     }
 }

@@ -513,6 +513,9 @@ impl ProductionJob<'_> {
 
     /// The week's output, for which the facility buys its inputs and aid.
     fn planned_output(&self, f: usize, detailed: bool) -> Fx {
+        if self.harvests.crops.is_closing(f) {
+            return Fx::ZERO;
+        }
         let full = self.full_output(f, detailed);
         let market = self.market_output(f, full);
         let Some(&allowance) = self.metal_allowance.get(&f) else {

@@ -21,6 +21,10 @@ mod detailed_freight_tests;
 mod payment_tests;
 #[path = "sovereign_route_tests.rs"]
 pub(super) mod sovereign_route_tests;
+#[path = "trail_search_tests.rs"]
+mod trail_search_tests;
+#[path = "trail_tests.rs"]
+mod trail_tests;
 #[path = "wholesale_fx_tests.rs"]
 mod wholesale_fx_tests;
 
@@ -46,7 +50,10 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
-        let mut sim = world();
+        Self::over(world())
+    }
+
+    fn over(mut sim: Simulation) -> Self {
         let ctx = sim.context_mut();
         let mut system = MerchantSystem {
             statics: Some(Statics::new(ctx)),
@@ -255,7 +262,7 @@ fn detailed_carrier_does_not_start_an_own_account_purchase() {
     let banks = ctx.services.get::<NodeBanks>();
     let routes = ctx.services.get::<RouteTable>();
     let markets = ctx.world.get::<MarketStore>();
-    let (from, to, source, destination) = (0..routes.count())
+    let (route, from, to, source, destination) = (0..routes.count())
         .find_map(|route| {
             let from = routes.from[route];
             let to = routes.to[route];
@@ -269,7 +276,7 @@ fn detailed_carrier_does_not_start_an_own_account_purchase() {
                 let good = markets.cell_good[cell];
                 markets
                     .try_find_cell(u(to), good)
-                    .map(|dest| (from, to, cell, dest))
+                    .map(|dest| (route, from, to, cell, dest))
             })
         })
         .expect("a domestic route with a good sold at both ends");
@@ -304,7 +311,7 @@ fn detailed_carrier_does_not_start_an_own_account_purchase() {
             };
             job.s.household_cash[u(buyer)] = 100_000;
             assert_eq!(job.sale_unit_price(row, to, destination as i32), 100);
-            assert!(job.may_go(row, from, to, &job.reach_of(row, from)));
+            assert!(job.may_go(row, route as i32, &job.reach_of(row, from)));
             job.execute();
             assert_eq!(job.s.lots.units(source) < 50, kind == KIND_TRADING_COMPANY);
         });

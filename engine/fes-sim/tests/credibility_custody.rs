@@ -178,7 +178,7 @@ fn bank_week(sim: &mut Simulation, g: usize) -> (i64, i64) {
 #[test]
 fn group_pays_in_at_the_pace_of_its_placing() {
     // Through `npc_deposits`: the week's placing is split between custody and the time deposit.
-    for (spare, held, custody) in [(1000, 0, None), (550, 450, Some(50))] {
+    for (spare, held, custody) in [(100_000, 0, None), (55_000, 45_000, Some(5000))] {
         let mut sim = build_sample(&[]);
         cred_mut(&mut sim).custody_share.fill(500);
         let g = group_with(&mut sim, spare, held);

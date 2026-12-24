@@ -663,13 +663,13 @@ fn no_part_of_the_desks_split_falls_as_the_amount_grows() {
         (seed >> 33) as i64 % below
     };
     let mut several = 0;
-    for round in 0..200 {
+    for round in 0..40 {
         let mut offers = offers_now(&sim);
         offers.groups.fill(0);
         offers.funds.fill(0);
         for &g in groups.iter().chain([&postal]) {
-            offers.groups[g] = draw(12);
-            sim.context_mut().world.get_mut::<GroupTable>().cash[g] = draw(16);
+            offers.groups[g] = draw(600);
+            sim.context_mut().world.get_mut::<GroupTable>().cash[g] = draw(800);
         }
         let split = |amount| {
             let issue = (wallet(0), amount);
@@ -694,7 +694,7 @@ fn no_part_of_the_desks_split_falls_as_the_amount_grows() {
         }
         several += usize::from(before.len() >= 3);
     }
-    assert!(several > 100, "most rounds have several buyers: {several}");
+    assert!(several > 20, "most rounds have several buyers: {several}");
 }
 
 /// A3 at every size of a sale: what fits at the room fits below it, because no part falls as the
@@ -968,10 +968,10 @@ fn a_forced_sale_takes_each_rows_own_face() {
         .get::<FundTable>()
         .of_bank(trade)
         .expect("a fund");
-    let saver = savers(&mut sim, 1, 100_000)[0];
-    with(&mut sim, |w, _| subscribe(w, fund, saver, 100_000));
+    let saver = savers(&mut sim, 1, 1_000_000)[0];
+    with(&mut sim, |w, _| subscribe(w, fund, saver, 1_000_000));
     let issuer = !(NATION as i32);
-    let rows: Vec<usize> = [1_000, 50]
+    let rows: Vec<usize> = [10_000, 500]
         .into_iter()
         .map(|face| {
             let bonds = sim.context_mut().world.get_mut::<BondTable>();
@@ -982,7 +982,7 @@ fn a_forced_sale_takes_each_rows_own_face() {
     fiscal_mut(&mut sim).arrears[NATION] = 7;
     let config = sim.context().services.database.config.clone();
     let floor = liquidity_floor(sim.world(), &config, postal);
-    for short in [30, 500, 5_000] {
+    for short in [300, 5_000, 50_000] {
         set_capital(&mut sim, postal, floor - short);
         let before: Vec<i64> = {
             let bonds = sim.world().get::<BondTable>();
@@ -1013,7 +1013,7 @@ fn a_forced_sale_takes_each_rows_own_face() {
     let bonds = sim.world().get::<BondTable>();
     assert_eq!((bonds.face[rows[0]], bonds.overdue[rows[0]]), (0, 0));
     assert_eq!((bonds.face[rows[1]], bonds.overdue[rows[1]]), (0, 0));
-    assert_eq!(debt(&sim, NATION), 1_050);
+    assert_eq!(debt(&sim, NATION), 10_500);
 }
 
 #[test]

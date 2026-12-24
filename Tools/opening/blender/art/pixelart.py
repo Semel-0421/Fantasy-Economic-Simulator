@@ -24,6 +24,7 @@ UP = Vector((0, math.sin(TILT), math.cos(TILT)))
 FILL = Vector((-.25, -.75, .6)).normalized()  # towards the weak sky light that shapes the shaded sides
 BAYER = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) + .5) / 16 - .5
 SAME_PLANE = .6  # parts whose distance differs by less touch each other
+JOINED = 4  # the same for a part and its root, whose common surface may be steep
 
 
 class Light(NamedTuple):
@@ -41,6 +42,7 @@ class Part(NamedTuple):
     dither: float = .5  # width of the dithered zone between two ramp steps, 1 = all of it
     outline: bool = True
     alpha: tuple = ()  # soft layers: the brightness picks one of these opacities, and the ramp colour of the same step
+    root: int = -9  # the part of the same model this one grows out of: no edge is drawn where the two join
 
 
 def hex_colour(s):
@@ -95,6 +97,24 @@ class Model:
         d['tone'] += tone if isinstance(tone, (list, tuple)) else [tone] * k
         for key, v in (('part', part), ('lit', lit), ('grain', grain)):
             d[key] += [v] * k
+
+    def mesh(self, pts, faces, normals, parts, tones=None, grain=0.):
+        """A ready mesh, smoothly shaded: one normal and one tone per point, one part per face."""
+        d = self.data
+        for f, part in zip(faces, parts):
+            k = len(f)
+            self.sizes.append(k)
+            self.verts += [pts[i] for i in f]
+            d['normal'] += [normals[i] for i in f]
+            d['tone'] += [tones[i] for i in f] if tones is not None else [0.] * k
+            d['tex'] += [pts[i] for i in f]
+            for key, v in (('part', part), ('lit', 1.), ('grain', grain)):
+                d[key] += [v] * k
+
+    def turn(self, rotation):
+        """Turns everything built so far."""
+        self.verts = [rotation @ Vector(p) for p in self.verts]
+        self.data['normal'] = [rotation @ Vector(n) for n in self.data['normal']]
 
     def solid(self, m, pts, faces, part, stretch=None, **kw):
         """A convex solid in the local space of `m`. `stretch` scales the texture per axis; default: wood grain."""
@@ -287,7 +307,7 @@ def _paint(data, parts, palette, swap, rim):
         return np.array([get(p) for p in parts] + [empty])
     group, edge, shine = table(lambda p: p.group, -1), table(lambda p: p.edge, 0.), table(lambda p: p.shine * rim, 0.)
     lined, dither = table(lambda p: p.outline, False), table(lambda p: p.dither, 0.)
-    steps = table(lambda p: len(p.alpha or p.ramp), 1)
+    steps, root = table(lambda p: len(p.alpha or p.ramp), 1), table(lambda p: p.root, -9)
 
     outline = np.full(part.shape, -1)  # the part whose darkest colour is drawn here
     darker, lighter = np.zeros(part.shape), np.zeros(part.shape)
@@ -295,7 +315,8 @@ def _paint(data, parts, palette, swap, rim):
         other, other_far = _moved(part, dy, dx, -2), _moved(far, dy, dx, 1e9)
         inside = other > -2  # not over the picture's border
         other = np.maximum(other, -1)
-        differs = inside & solid & (other != part)
+        grown = ((root[part] == other) | (root[other] == part)) & (np.abs(far - other_far) <= JOINED)
+        differs = inside & solid & (other != part) & ~grown
         level = np.abs(far - other_far) <= SAME_PLANE
         behind = differs & (other >= 0) & ((far > other_far + SAME_PLANE) | (level & (part < other)))
         same_group = group[part] == group[other]
@@ -347,7 +368,7 @@ def draw(objects, width, height, palette, light=Light(), swap=None):
         first = o.get('first_part', 0)
         attr.data.foreach_set('value', values - first + len(parts))
         o['first_part'] = len(parts)
-        parts += PARTS[o.name]
+        parts += [p._replace(root=p.root + len(parts)) if p.root >= 0 else p for p in PARTS[o.name]]
     if len(parts) > 2048:
         raise ValueError(f'{objects[0].name}: {len(parts)} parts; half floats count exactly only to 2048')
     for o in scene.objects:

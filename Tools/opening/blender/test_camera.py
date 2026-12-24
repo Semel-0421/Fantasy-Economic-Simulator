@@ -2,13 +2,15 @@ import json
 import math
 import unittest
 
-from camera import DEPTH, SCALED, camera
+from camera import DEPTH, SCALED, camera, pen
 from check_art import MANIFEST
 from cuts import CUTS
 from pixel import Placement
 
 KEYS = json.loads(MANIFEST.read_text(encoding='utf-8'))
 DRIFTING = {'c1/clouds_far', 'c1/clouds_near', 'c1/fog_a', 'c1/fog_b', 'c1/sun', 'c1/sun_glow'}  # may sit between pixels
+MOVING = {'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quill_3', 'c2/hand_push_0', 'c2/hand_push_1',
+          'c2/hand_push_2', 'c2/coin', 'c2/sparkle'}  # may sit between pixels while they move
 END = {  # what each cut shows on its last frame
     1: {
         'c1/sky': Placement(-16, -45, frame=9),
@@ -26,6 +28,17 @@ END = {  # what each cut shows on its last frame
         'c1/fog_a': Placement(-340.25, -45, alpha=.10),
         'fill/black': Placement(0, 0),
     },
+    2: {
+        'c2/desk': Placement(0, 0),
+        'c2/signature': Placement(520, 540),
+        'c2/coin#left': Placement(1016, 604),
+        'c2/coin#middle': Placement(1100, 646),
+        'c2/coin#right': Placement(1194, 658),
+        'c2/hand_push_2': Placement(920, 0, frame=11),
+        'c2/glow': Placement(0, 0),
+        'c2/candle': Placement(140, 120, frame=19),
+        'fill/white': Placement(0, 0),
+    },
 }
 
 
@@ -37,7 +50,8 @@ def frames_of(cut):
     return [camera(cut.id, f) for f in range(cut.frames)]
 
 
-CUT1 = frames_of(CUTS[0])
+CUT1, CUT2 = frames_of(CUTS[0]), frames_of(CUTS[1])
+COINS = 'c2/coin#left', 'c2/coin#middle', 'c2/coin#right'
 
 
 def window(layers):
@@ -68,7 +82,7 @@ class CameraTest(unittest.TestCase):
                 for key, p in layers.items():
                     if p.scale != 1:
                         self.assertIn(key, SCALED[cut.id])
-                    elif art_of(key) not in DRIFTING:
+                    elif art_of(key) not in DRIFTING | MOVING:
                         self.assertEqual((p.x % 1, p.y % 1), (0, 0), f'cut {cut.id} frame {f} {key}')
 
     def test_every_layer_is_known_and_shows_a_picture_it_has(self):
@@ -160,6 +174,98 @@ class CameraTest(unittest.TestCase):
         for n, p in enumerate(black[224:], 1):
             self.assertAlmostEqual(p.alpha, 3 * (n / 16) ** 2 - 2 * (n / 16) ** 3)
         self.assertEqual(black[239].alpha, 1)
+
+    def test_cut_2_is_black_until_the_candle_lights(self):
+        for f in range(20):
+            self.assertLessEqual(CUT2[f].keys(), {'fill/black'}, f)
+        for f, layers in enumerate(CUT2[20:]):
+            self.assertEqual(layers['c2/candle'].frame, f // 2 % 60)
+            # Everything but the candle and its glow lies under the dark, which the light takes away.
+            if f + 20 <= 60:
+                self.assertIn('fill/black', layers)
+        dark = [p['fill/black'].alpha if 'fill/black' in p else 0 for p in CUT2[20:]]
+        self.assertEqual(dark[41:], [0] * len(dark[41:]))
+        self.assertLessEqual(max(steps(dark)), 0)
+        self.assertGreater(min(steps(dark)), -.05)
+        for key in ('c2/candle', 'c2/glow'):
+            lit = [p[key].alpha if key in p else 0 for p in CUT2]
+            self.assertLess(max(map(abs, steps(lit))), .13, key)
+
+    def test_cut_2_quill_pictures_run_once_through_the_four_sheets(self):
+        shown = []
+        for f, layers in enumerate(CUT2):
+            hands = [(int(key[-1]) * 16 + p.frame) for key, p in layers.items() if 'hand_quill' in key]
+            self.assertEqual(len(hands), 1 if 20 <= f < 200 else 0, f)
+            shown += hands
+        self.assertEqual(set(shown[:40]), {0})  # it waits in the light that comes up
+        self.assertEqual((shown[40], shown[159]), (0, 63))
+        self.assertEqual(sorted(set(shown[40:160])), list(range(64)))
+        self.assertTrue(set(steps(shown)) <= {0, 1})
+        self.assertEqual(set(shown[160:]), {63})
+
+    def test_cut_2_ink_follows_the_quill(self):
+        shown = [p['c2/signature'].reveal if 'c2/signature' in p else 0 for p in CUT2]
+        self.assertEqual((shown[80], shown[171], shown[299]), (0, 1, 1))
+        self.assertGreaterEqual(min(steps(shown)), 0)
+        for f in range(81, 171):
+            tip, _ = pen(f)
+            self.assertLessEqual(tip / 400, shown[f] + 1e-9)
+            self.assertLess(shown[f] - tip / 400, .03, f)  # behind the edge only while a loop turns back
+
+    def test_cut_2_hands_glide_in_and_out(self):
+        for name in ('hand_quill', 'hand_push'):
+            at = [next(((p.x, p.y) for key, p in layers.items() if name in key), None) for layers in CUT2]
+            at = [p for p in at if p]
+            speed = [math.dist(a, b) for a, b in zip(at, at[1:])]
+            self.assertLess(max(map(abs, steps(speed))), 8, name)
+            self.assertLess(speed[0], 11, name)  # still outside the picture
+        self.assertEqual([f for f, p in enumerate(CUT2) if any('hand_push' in key for key in p)], list(range(200, 300)))
+
+    def test_cut_2_push_pictures_run_once_in_order(self):
+        shown = [int(key[-1]) * 12 + p.frame for layers in CUT2 for key, p in layers.items() if 'hand_push' in key]
+        self.assertEqual(shown, [min(n // 2, 35) for n in range(100)])
+
+    def test_cut_2_coins_slide_220_pixels_toward_the_viewer(self):
+        for key in COINS:
+            path = [p[key] for p in CUT2[20:]]
+            self.assertEqual({p.x for p in path}, {path[0].x})
+            self.assertEqual(path[-1].y - path[0].y, 220)
+            moves = steps([p.y for p in path])
+            moving = [f for f, move in enumerate(moves, 20) if move]
+            self.assertGreaterEqual(moving[0], 200)
+            self.assertLessEqual(moving[-1], 275)
+            self.assertGreaterEqual(min(moves), 0)
+            self.assertLess(max(moves), 6)
+            self.assertLess(max(moves[moving[0] - 20], moves[moving[-1] - 20]), .5)
+            self.assertLess(max(map(abs, steps(moves))), 1.2)
+            for f in (20, 199, 299):
+                self.assertEqual(CUT2[f][key].y % 1, 0)
+        for f in range(200, 299):  # the hand and the coins move as one while it pushes
+            a, b = CUT2[f], CUT2[f + 1]
+            if a[COINS[0]].y != b[COINS[0]].y:
+                hand = [next(p.y for key, p in layers.items() if 'hand_push' in key) for layers in (a, b)]
+                self.assertAlmostEqual(hand[1] - hand[0], b[COINS[0]].y - a[COINS[0]].y)
+
+    def test_cut_2_layers_that_rest_sit_on_whole_pixels(self):
+        for a, b in zip(CUT2, CUT2[1:]):
+            for key in a.keys() & b.keys():
+                if (a[key].x, a[key].y) == (b[key].x, b[key].y) and a[key].scale == 1:
+                    self.assertEqual((a[key].x % 1, a[key].y % 1), (0, 0), key)
+
+    def test_cut_2_coins_glint_one_after_the_other(self):
+        for key, start in zip(COINS, (250, 260, 270)):
+            glint = key.replace('coin', 'sparkle')
+            seen = {f: p[glint] for f, p in enumerate(CUT2) if glint in p}
+            self.assertEqual({f: p.frame for f, p in seen.items()}, {f: (f - start) // 2 for f in range(start, start + 24)})
+            self.assertEqual(len({round(p.y - CUT2[f][key].y, 6) for f, p in seen.items()}), 1)
+
+    def test_cut_2_ends_in_warm_white(self):
+        white = [p['fill/white'].alpha if 'fill/white' in p else 0 for p in CUT2]
+        self.assertEqual((max(white[:276]), white[299]), (0, 1))
+        self.assertGreater(white[276], 0)
+        self.assertGreater(min(steps(white[275:])), 0)
+        self.assertLess(max(steps(white)), .07)
+        self.assertLess(max(steps(white)[275], steps(white)[298]), .01)
 
 
 if __name__ == '__main__':

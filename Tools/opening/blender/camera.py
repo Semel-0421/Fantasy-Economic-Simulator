@@ -10,20 +10,59 @@ DEPTH = {
         'c1/clouds_near', 'c1/clouds_near#next', 'c1/hills', 'c1/hills#next', 'c1/smoke_0', 'c1/smoke_1', 'c1/smoke_2',
         'c1/smoke_3', 'c1/houses', 'c1/houses#next', 'c1/ground', 'c1/ground#next', 'c1/window_glow',
         'c1/window_glow#next', 'c1/fog_b', 'c1/handcart_empty', 'c1/handcart_empty#next', 'c1/fog_a', 'fill/black'],
+    2: ['c2/desk', 'c2/signature', 'c2/coin#left', 'c2/coin#middle', 'c2/coin#right', 'c2/hand_push_0', 'c2/hand_push_1',
+        'c2/hand_push_2', 'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quill_3', 'fill/black',
+        'c2/glow', 'c2/candle', 'c2/sparkle#left', 'c2/sparkle#middle', 'c2/sparkle#right', 'fill/white'],
 }
-SCALED = {1: set(DEPTH[1]) - {'fill/black'}}  # sampled smoothly, because their scale changes in the cut
+SCALED = {  # sampled smoothly, because they move or their scale changes in the cut
+    1: set(DEPTH[1]) - {'fill/black'},
+    2: set(DEPTH[2]) - {'c2/desk', 'c2/signature', 'c2/glow', 'c2/candle', 'fill/black', 'fill/white'},
+}
 SEE_THROUGH = {'c1/sun_glow', 'c1/window_glow', 'c1/handcart_empty'}  # the handcart for its shadow
 
 
 def camera(cut, f):
     """The placement of each layer that shows on frame `f` of the cut."""
-    return {1: _cut1}.get(cut, lambda f: {})(f)
+    return {1: _cut1, 2: _cut2}.get(cut, lambda f: {})(f)
 
 
 def ramp(f, start, frames=20):
     """0 until `start`, 1 from `frames` later, eased at both ends."""
     t = min(1, max(0, (f - start) / frames))
     return t * t * (3 - 2 * t)
+
+
+def glide(f, start, frames, ease):
+    """0 to 1 at a steady speed that is eased in and out over `ease` frames: a lower top speed than `ramp`."""
+    def begun(t):
+        s = min(t / ease, 1)
+        return ease * (s ** 3 - s ** 4 / 2) + max(0, t - ease)
+    t = min(frames, max(0, f - start))
+    whole = frames - ease
+    return begun(t) / whole if t <= frames / 2 else 1 - begun(frames - t) / whole
+
+
+SIGNATURE = 400, 120  # the size of c2/signature
+WRITING = 60, 120  # the frames in which the 64 pictures of the writing hand run
+# The signature: half the height of its strokes along the way, and how far they turn back into loops.
+STROKES = (0, 14, 2), (.10, 50, 15), (.24, 24, 13), (.38, 42, 15), (.52, 20, 13), (.68, 28, 14), (.82, 12, 6), (1, 3, 0)
+
+
+def writing_x(f):
+    """How far along the signature the writing arm is, in pixels."""
+    return 10 + 382 * glide(f, 80, 91, 16)
+
+
+def pen(f):
+    """The quill's tip on the signature, in its pixels: the arm glides, the fingers draw the strokes around it."""
+    along = (writing_x(f) - 10) / 382
+    for (a, h0, w0), (b, h1, w1) in zip(STROKES, STROKES[1:]):
+        if along <= b:
+            t = (1 - math.cos(math.pi * (along - a) / (b - a))) / 2
+            high, wide = h0 + (h1 - h0) * t, w0 + (w1 - w0) * t
+            break
+    turn = 2 * math.pi * 6 * along
+    return writing_x(f) + wide * math.sin(turn), 62 + high * math.cos(turn)
 
 
 def _cut1(f):
@@ -78,4 +117,43 @@ def _cut1(f):
     layers['c1/fog_a'] = moved(at(-400, -45, near, alpha=fade(.20, .10)), fast)
     if f > 223:
         layers['fill/black'] = Placement(0, 0, alpha=ramp(f, 223, 16))
+    return layers
+
+
+WRITING_TIP = 66, 330  # the quill's tip in the pictures of hand_quill while the pen is on the middle of a stroke
+COINS = {'left': (1016, 384), 'middle': (1100, 426), 'right': (1194, 438)}  # where they lie before the hand comes
+INKED = [0]  # the share of the signature that is written at each frame from 80 to 171
+for _f in range(81, 172):
+    INKED.append(max(INKED[-1], pen(_f)[0] / SIGNATURE[0]) if _f < 171 else 1)
+
+
+def _cut2(f):
+    if f < 20:
+        return {}
+    layers = {'c2/desk': Placement(0, 0)}
+    if f > 80:
+        layers['c2/signature'] = Placement(520, 540, reveal=INKED[min(f, 171) - 80])
+    push = 220 * glide(f, 222, 50, 10)
+    for name, (x, y) in COINS.items():
+        layers[f'c2/coin#{name}'] = Placement(x, y + push)
+    if f < 200:
+        picture = min(63, max(0, f - WRITING[0]) * 64 // WRITING[1])
+        away, come = ramp(f, 171, 29), 1 - ramp(f, 24, 54)
+        layers[f'c2/hand_quill_{picture // 16}'] = Placement(
+            520 + writing_x(f) - WRITING_TIP[0] + 70 * come + 700 * away, 600 - WRITING_TIP[1] + 50 * come + 330 * away,
+            frame=picture % 16)
+    else:
+        picture = min(35, (f - 200) // 2)
+        away = 1 - ramp(f, 199, 23)
+        layers[f'c2/hand_push_{picture // 12}'] = Placement(920 + 420 * away, -220 + push - 470 * away, frame=picture % 12)
+    if f < 61:  # the light reaches the desk
+        layers['fill/black'] = Placement(0, 0, alpha=1 - ramp(f, 20, 41))
+    flicker = .05 * (math.sin(f / 17) ** 2 + math.sin(f / 11) ** 2) * (1 - ramp(f, 250, 40))
+    layers['c2/glow'] = Placement(0, 0, alpha=ramp(f, 19, 42) * (1 - flicker))
+    layers['c2/candle'] = Placement(140, 120, frame=sprite_frame(f - 20, 60, 2, True), alpha=ramp(f, 19, 13))
+    for start, (name, (x, y)) in zip((250, 260, 270), COINS.items()):
+        if start <= f < start + 24:
+            layers[f'c2/sparkle#{name}'] = Placement(x + 40, y + 34 + push, frame=sprite_frame(f - start, 12, 2, False))
+    if f > 275:
+        layers['fill/white'] = Placement(0, 0, alpha=ramp(f, 275, 24))
     return layers

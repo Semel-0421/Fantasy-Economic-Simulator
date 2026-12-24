@@ -225,7 +225,7 @@ def main():
     wanted = range(first, last + 1, step)
     if len(wanted) > MAX_SHEETS * PER_SHEET:
         sys.exit(f'refused: {-(-len(wanted) // PER_SHEET)} sheets, more than {MAX_SHEETS}; narrow the range or raise --step')
-    film = opts.film or HERE.parent / 'out' / ('cut1-smooth.mkv' if opts.cut == 1 else f'cut{opts.cut}.mkv')
+    film = opts.film or HERE.parent / 'out' / 'film' / f'cut{opts.cut}.mkv'  # where the cuts are rendered
     w, h = film_size(film)
     if opts.crop and not (len(opts.crop) == 4 and 0 <= opts.crop[0] < opts.crop[2] <= w
                           and 0 <= opts.crop[1] < opts.crop[3] <= h):

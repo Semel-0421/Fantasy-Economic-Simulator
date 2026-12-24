@@ -615,7 +615,7 @@ After that change, which touches these two test files only: fmt and clippy clean
 
 Full default suite after the fixes of the review of `58840cf1`, once, on the final code; fmt and clippy clean before it, and no code changed after it:
 
-**Still running at this commit; the result follows in the next one.**
+`Summary [ 687.181s] 2730 tests run: 2730 passed (4 slow), 118 skipped`
 
 Closing after losses is off in the shipped data (`facility.close_loss_years` 999, DEC-120); a worked-out mine of the prehistory does close.
 

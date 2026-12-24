@@ -5,6 +5,7 @@ use crate::agents::cargo::{CargoLot, CargoTable};
 use crate::agents::credit::PaidLot;
 use crate::agents::groups::KIND_MERCHANT_ESTATE;
 use crate::agents::intermediation::carriage::dispatch::holder_node;
+use crate::agents::intermediation::partnership::split::split;
 use crate::agents::intermediation::state::{saved_record, Reader, Wire, Writer};
 use crate::agents::intermediation::{custody, Debt};
 use crate::agents::production::lines::find_nearest_market;
@@ -194,6 +195,22 @@ impl EstateClaim {
         (self.rank, self.creditor, self.currency) == (other.rank, other.creditor, other.currency)
             && plain(self)
             && plain(other)
+    }
+
+    /// Drops what is owed to `who`; whether anything is left.
+    fn release(&mut self, who: Account) -> bool {
+        if self.bearers.is_empty() {
+            return self.creditor != who;
+        }
+        let weights: Vec<i64> = self.bearers.iter().map(|&(_, weight)| weight).collect();
+        let parts = self.bearers.iter().zip(split(self.open, &weights));
+        let own: i64 = parts
+            .filter(|((bearer, _), _)| *bearer == who)
+            .map(|(_, part)| part)
+            .sum();
+        self.open -= own;
+        self.bearers.retain(|&(bearer, _)| bearer != who);
+        self.open > 0 && !self.bearers.is_empty()
     }
 }
 
@@ -485,23 +502,40 @@ pub(crate) fn inherit_goods(ctx: &mut SimContext, company: i32, row: i32) {
     put_estate(&mut ctx.world, row, estate);
 }
 
-/// The written-off claims of a closed company in all estates go to `holder`; those on the heir
-/// itself end.
-pub(crate) fn pass_estate_claims(
-    world: &mut WorldState,
-    company: Account,
-    (heir, holder): (i32, Account),
-) {
+/// Goods of a closed company that estates keep for it join the same batch: it is no client any more.
+pub(crate) fn inherit_client_goods(ctx: &mut SimContext, company: i32, row: i32) {
+    let owner = Account::Group(company);
+    let node = ctx.world.get::<GroupTable>().node[company as usize];
+    let bought_in = node_currency(ctx.services.get::<NodeTable>(), node);
+    let estates = &mut ctx.world.get_mut::<ContractTable>().exits.estates;
+    let mut goods = vec![];
+    for estate in estates.values_mut() {
+        let held = std::mem::take(&mut estate.client).into_iter();
+        let (own, others): (Vec<_>, _) = held.partition(|held| held.owner == owner);
+        estate.client = others;
+        goods.extend(own);
+    }
+    let estate = estates.get_mut(&row).expect("an opened estate");
+    let batch = estate.batches.last().expect("an open batch").week;
+    estate.stored.extend(goods.into_iter().map(|held| {
+        let mut lot = held.lot;
+        lot.basis_currency = lot.basis_currency.or(lot.basis.map(|_| bought_in));
+        StoredGoods {
+            batch,
+            node: held.node,
+            good: held.good,
+            lot,
+            pledged_to: None,
+        }
+    }));
+}
+
+/// What the row's estate owes `creditor` ends, because the row is its heir.
+pub(crate) fn end_debts_to(world: &mut WorldState, row: i32, creditor: Account) {
     let estates = &mut world.get_mut::<ContractTable>().exits.estates;
-    for (&row, estate) in estates {
+    if let Some(estate) = estates.get_mut(&row) {
         for batch in &mut estate.batches {
-            if row == heir {
-                batch.claims.retain(|claim| claim.creditor != company);
-            }
-            let claims = batch.claims.iter_mut();
-            for claim in claims.filter(|claim| claim.creditor == company) {
-                claim.creditor = holder;
-            }
+            batch.claims.retain_mut(|claim| claim.release(creditor));
         }
     }
 }

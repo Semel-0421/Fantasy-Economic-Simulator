@@ -13,11 +13,12 @@ use crate::agents::intermediation::{
 };
 use crate::agents::intermediation::{CarriageTollArrear, RiskTerms, SettlementStatus};
 use crate::agents::merchants::exits::dormancy::note_bankruptcy;
-use crate::agents::merchants::exits::estate::pay_estates;
+use crate::agents::merchants::exits::estate::{pay_estates, ClientGoods};
 use crate::agents::merchants::exits::liquidation::settle_bankruptcy;
 use crate::agents::merchants::exits::own_debts::{collect_own_debts, oldest_age};
 use crate::agents::merchants::exits::{list_bankrupts, BankruptcyCause};
 use crate::agents::{CargoTable, GroupTable};
+use crate::economy::markets::InventoryBasis;
 use crate::economy::{clear_market_order, MarketOrder, MarketStore};
 use crate::pipeline::begin_turn;
 use crate::stats::TransferKind;
@@ -459,6 +460,112 @@ fn a_lost_claim_on_a_former_partner_passes_in_its_estate() {
     let claims = estate.batches.iter().flat_map(|batch| &batch.claims);
     let creditors: Vec<_> = claims.map(|claim| (claim.creditor, claim.open)).collect();
     assert_eq!(creditors, [(member(&firm, 1), 40)]);
+}
+
+/// The estate of the first partner owes the company 40, and 20 of a loss it bore half of, and keeps
+/// three units of its goods.
+fn rights_in_an_estate() -> Firm {
+    let mut firm = claim_on_the_first();
+    let (former, home, currency) = (firm.rows[0], firm.home, firm.currency());
+    let company = Account::Group(firm.company);
+    settle_bankruptcy(firm.ctx_mut(), former, false);
+    let mut claim = EstateClaim::new(PayRank::Operating, Account::BankReserve(0), (40, currency));
+    claim.bearers = vec![(company, 1), (Account::BankReserve(0), 1)];
+    estate::inherit_claims(firm.world_mut(), former, vec![claim]);
+    let basis = InventoryBasis {
+        book: 30,
+        group: None,
+        tax: None,
+    };
+    let lot = CargoLot::new(3, Some(basis));
+    let held = ClientGoods::new(3, company, (home, 0), lot);
+    estate::hold_for_clients(firm.ctx_mut(), former, vec![held]);
+    firm
+}
+
+/// The first partner's estate gets coins and pays; what `heir` recovers and its units on shelves.
+fn recover(firm: &mut Firm, heir: Account) -> (i64, i32) {
+    let group = estate_of(firm, 0).0;
+    firm.world_mut().get_mut::<GroupTable>().cash[group as usize] = 80;
+    pay_all(firm, pay_estates);
+    let records = firm.world().journal.records().iter();
+    let paid = records.filter(|entry| {
+        (entry.payer, entry.payee, entry.kind)
+            == (Account::Group(group), heir, TransferKind::EstateRecovery)
+    });
+    (paid.map(|entry| entry.amount).sum(), firm.shelf_units(heir))
+}
+
+#[test]
+fn what_estates_owe_and_keep_passes_with_the_company() {
+    let mut firm = rights_in_an_estate();
+    dismiss(&mut firm, 1);
+    assert_eq!(kind(&firm), KIND_CLOSED_COMPANY);
+    let heir = member(&firm, 1);
+    let had = firm.shelf_units(heir);
+    let (coins, units) = recover(&mut firm, heir);
+    assert_eq!((coins, units - had), (60, 3));
+    assert_eq!(firm.company_cash(), 0);
+    assert_eq!(firm.shelf_units(Account::Group(firm.company)), 0);
+    assert!(firm.reload().save() == firm.sim.save());
+}
+
+#[test]
+fn what_estates_owe_and_keep_passes_to_an_estate() {
+    let mut firm = rights_in_an_estate();
+    block(&mut firm);
+    dismiss(&mut firm, 1);
+    at(&mut firm, OPENING + 1);
+    fall(&mut firm, 1);
+    // The heir's own estate owes the company too: that ends.
+    let (row, currency) = (firm.rows[1], firm.currency());
+    let mut claim = EstateClaim::new(PayRank::Operating, Account::BankReserve(0), (50, currency));
+    claim.bearers = vec![
+        (Account::Group(firm.company), 1),
+        (Account::BankReserve(0), 1),
+    ];
+    estate::open_batch(firm.ctx_mut(), row);
+    estate::inherit_claims(firm.world_mut(), row, vec![claim]);
+    unblock(&mut firm);
+    opening(&mut firm);
+    assert_eq!(kind(&firm), KIND_CLOSED_COMPANY);
+    let (group, claims) = estate_of(&firm, 1);
+    assert!(claims.contains(&(PayRank::Operating, 25)));
+    assert!(firm.reload().save() == firm.sim.save());
+
+    // The same opening put the goods on a shelf.
+    let heir = Account::Group(group);
+    assert_eq!(firm.shelf_units(heir), 3);
+    assert_eq!(recover(&mut firm, heir), (60, 3));
+    let estate = &firm.table().exits.estates[&row];
+    let markets = firm.world().get::<MarketStore>();
+    let of_heir = markets.titled_lots().find(|(_, lot)| lot.owner == heir);
+    let (cell, lot) = of_heir.unwrap();
+    assert_eq!(lot.basis.unwrap().book, 30);
+    let batch = estate.batches.last().unwrap();
+    assert_eq!((batch.week, batch.lots.len()), (NEXT_OPENING, 1));
+    let units = markets.owned_units(cell);
+
+    // Its creditors are paid from the sale.
+    let left = |firm: &Firm| -> i64 {
+        let claims = estate_of(firm, 1).1;
+        claims.iter().map(|(_, open)| open).sum()
+    };
+    let owed = left(&firm);
+    let groups = firm.world_mut().get_mut::<GroupTable>();
+    let node = groups.node[group as usize];
+    let buyer = groups.add(KIND_COMPANY, node, -1, 1_000_000, false);
+    firm.world_mut().get_mut::<MarketStore>().price[cell] = 9;
+    let order = MarketOrder {
+        buyer: Account::Group(buyer),
+        cell,
+        units,
+        limit: i32::MAX,
+    };
+    clear_market_order(firm.ctx_mut(), order).unwrap();
+    pay_all(&mut firm, pay_estates);
+    assert_eq!(firm.shelf_units(heir), 0);
+    assert!(left(&firm) < owed);
 }
 
 #[test]

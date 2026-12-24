@@ -172,7 +172,7 @@ pub(crate) fn pass_company(
     (heir, holder): (Heir, Account),
     limit: i64,
 ) {
-    pass_claims(&mut ctx.world, company, (heir.row(), holder));
+    pass_claims(ctx, company, (heir, holder));
     let parties = [holder, Account::Merchant(heir.row())];
     let capital = detach_capital(ctx, company, parties, limit);
     let ranked = detach_ranked(&mut ctx.world, company, &mut Reach::all());
@@ -197,15 +197,21 @@ pub(crate) fn pass_company(
     }
 }
 
-/// What former partners owe the company. A debt of the heir itself ends.
-fn pass_claims(world: &mut WorldState, company: i32, (heir, holder): (i32, Account)) {
+/// What former partners owe the company, and what estates may still pay or return to it. A debt of
+/// the heir itself ends.
+fn pass_claims(ctx: &mut SimContext, company: i32, (heir, holder): (Heir, Account)) {
     let creditor = Account::Group(company);
-    let debts = &mut book_mut(world).capital_debts;
-    debts.retain(|debt| (debt.debtor, debt.creditor) != (Account::Merchant(heir), creditor));
+    let debtor = Account::Merchant(heir.row());
+    let debts = &mut book_mut(&mut ctx.world).capital_debts;
+    debts.retain(|debt| (debt.debtor, debt.creditor) != (debtor, creditor));
     for debt in debts.iter_mut().filter(|debt| debt.creditor == creditor) {
         debt.creditor = holder;
     }
-    estate::pass_estate_claims(world, creditor, (heir, holder));
+    if let Heir::Estate(row) = heir {
+        estate::inherit_client_goods(ctx, company, row);
+    }
+    estate::end_debts_to(&mut ctx.world, heir.row(), creditor);
+    estate::pass_estate_rights(&mut ctx.world, creditor, holder);
 }
 
 /// Takes the capital debts off the company. Of those older than its successor only `limit` is kept,

@@ -33,7 +33,7 @@ fn raided_trip(sim: &mut Simulation, guards: bool, insurance: bool) -> (Vec<E>, 
 #[ignore = "long gate: plays the scenario on the full-scale world"]
 fn golden_path_reaches_three_times_the_starting_coins() {
     let mut sim = start_fresh(def("s1_first_venture"));
-    assert_eq!(coins(&sim), 500);
+    assert_eq!(coins(&sim), 50_000);
     assert_eq!(player(&sim).node, node(&sim, VILLAGE));
     let buyer = Account::Group(0);
     let hold = sim
@@ -48,7 +48,7 @@ fn golden_path_reaches_three_times_the_starting_coins() {
         is_buyer_leg(entry)
             && entry.turn == 20
             && entry.kind == TransferKind::Deposit
-            && entry.amount == 160
+            && entry.amount == 16_000
     }));
     let Venture {
         events: ev,
@@ -61,7 +61,7 @@ fn golden_path_reaches_three_times_the_starting_coins() {
         delivery_end,
     } = golden_s1(&mut sim, None);
     assert!(initial_payment > 0);
-    assert_eq!(initial_payment + returned, 160);
+    assert_eq!(initial_payment + returned, 16_000);
     let E::TripEncounter(x) = encounter else {
         unreachable!()
     };
@@ -74,21 +74,24 @@ fn golden_path_reaches_three_times_the_starting_coins() {
     assert!(
         ev[..delivery_end].iter().any(|e| matches!(e,
             E::ScenarioDialog { event, text, .. }
-            if event == "delivered" && text == "Delivery complete. Promised 1600 coins; you received 1600 coins."
+            if event == "delivered" && text == "Delivery complete. Promised 160000 coins; you received 160000 coins."
         )),
         "delivery dialog must fill both promise and actual payment"
     );
     assert!(
         ev[..delivery_end].iter().any(|e| matches!(e,
-            E::ScenarioDialog { event, coins: 1600, .. } if event == "order"
+            E::ScenarioDialog { event, coins: 160_000, .. } if event == "order"
         )),
         "the separate delivery payment keeps the actual amount"
     );
-    assert!(goal_coins >= 3 * 500, "coins {goal_coins}");
+    assert!(goal_coins >= 3 * 50_000, "coins {goal_coins}");
     let s = statement(&sim);
     assert_honest(&s);
     assert_eq!(s.weeks, 20);
-    assert!(s.net_profit >= 1300, "golden must clear 1.3x target: {s:?}");
+    assert!(
+        s.net_profit >= 130_000,
+        "golden must clear 1.3x target: {s:?}"
+    );
     assert_eq!(ended(&ev), Some((s.net_profit, 3)));
     assert!(s.costs.protection > 0 && s.costs.losses == 0, "{s:?}");
     println!("s1 golden: goal reached in week {weeks_to_goal}, {s:?}");

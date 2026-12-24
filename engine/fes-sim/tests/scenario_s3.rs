@@ -35,7 +35,7 @@ fn refused(r: CommandResult) -> String {
 #[ignore = "long gate: plays the scenario on the full-scale world"]
 fn golden_path_sells_abroad_under_licence() {
     let mut sim = start_fresh(def("s3_licences_abroad"));
-    assert_eq!(coins(&sim), 30_000);
+    assert_eq!(coins(&sim), 3_000_000);
     let Abroad {
         events: ev,
         guarded,
@@ -51,8 +51,14 @@ fn golden_path_sells_abroad_under_licence() {
     let sold_week = at_sale.weeks;
     let s = statement(&sim);
     assert_honest(&s);
-    assert!(s.net_profit >= 3900, "golden must clear 1.3x target: {s:?}");
-    assert!(s.costs.other >= 300 + 100, "licences are costs: {s:?}");
+    assert!(
+        s.net_profit >= 390_000,
+        "golden must clear 1.3x target: {s:?}"
+    );
+    assert!(
+        s.costs.other >= 30_000 + 10_000,
+        "licences are costs: {s:?}"
+    );
     assert_eq!(ended(&ev), Some((s.net_profit, 2)));
     println!("s3 golden: sold out in week {sold_week}, {s:?}");
 }

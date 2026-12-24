@@ -74,7 +74,7 @@ fn workshop_row_is_the_toolsmith_in_its_town() {
         banks: ctx.services.get::<NodeBanks>(),
     };
     let config = &r.db.config;
-    // The scenario text: a level-1 workshop, 100 shares, at most 49 held, about 130 coins each.
+    // The scenario text: a level-1 workshop, 100 shares, at most 49 held, about 130 gold each.
     assert_eq!(table.level[row], 1);
     assert_eq!(
         outstanding(sim.world(), config, ShareIssuer::Facility(WORKSHOP)),
@@ -82,26 +82,26 @@ fn workshop_row_is_the_toolsmith_in_its_town() {
     );
     assert_eq!(outside_cap(sim.world(), config, row), 49);
     let price = share_price(sim.world(), r, row);
-    assert!((117..=143).contains(&price), "price {price}");
+    assert!((11_700..=14_300).contains(&price), "price {price}");
 }
 
 #[test]
 #[ignore = "long gate: plays the scenario on the full-scale world"]
 fn golden_path_profits_from_the_orders_the_dividend_and_the_coupon() {
     let mut sim = start_fresh(def("s2_shares_and_bonds"));
-    assert_eq!(coins(&sim), 10_000);
+    assert_eq!(coins(&sim), 1_000_000);
     let Investments {
         events: ev,
         face,
         rumour_end,
     } = golden_s2(&mut sim, None);
     assert!(dialogs(&ev[..rumour_end]).iter().any(|d| d.0 == "rumour"));
-    assert!(face >= 10_000, "face {face}");
+    assert!(face >= 1_000_000, "face {face}");
     let s = statement(&sim);
     assert_honest(&s);
     assert_eq!(
         paid(&ev, "dividend"),
-        i64::from(GOLDEN_SHARES) * 10,
+        i64::from(GOLDEN_SHARES) * 1_000,
         "dividend presentation"
     );
     // 8% of the face still held in week 17 (the weekly payments repay a little principal).
@@ -111,7 +111,10 @@ fn golden_path_profits_from_the_orders_the_dividend_and_the_coupon() {
         "coupon {coupon}"
     );
     assert_eq!(s.weeks, 22);
-    assert!(s.net_profit >= 1300, "golden must clear 1.3x target: {s:?}");
+    assert!(
+        s.net_profit >= 130_000,
+        "golden must clear 1.3x target: {s:?}"
+    );
     assert_eq!(ended(&ev), Some((s.net_profit, 2)));
     println!("s2 golden: {s:?}");
 }
@@ -144,7 +147,7 @@ fn holding_through_the_losses_gives_back_the_gain() {
     let before = statement(&sim).net_profit;
     until(&mut sim, 8, &mut ev);
     let after = statement(&sim).net_profit;
-    assert!(after < before - 2000, "losses: {before} -> {after}");
+    assert!(after < before - 200_000, "losses: {before} -> {after}");
     assert_honest(&statement(&sim));
 }
 

@@ -773,23 +773,25 @@ fn end_idle(world: &mut WorldState, idle: &BTreeMap<i32, i64>) {
     let debts = table.partnership.capital_debts.iter();
     let collects: BTreeSet<Account> = debts.map(|debt| debt.creditor).collect();
     let live = table.exits.estates.iter().filter(|(_, own)| own.exists());
-    let (mut ending, mut living): (Vec<_>, Vec<_>) = live.partition(|(row, own)| {
+    let (ending, mut living): (Vec<_>, Vec<_>) = live.partition(|(row, own)| {
         !own.holds_goods()
             && own.receipts.is_empty()
             && !collects.contains(&Account::Group(own.group))
             && idle.get(row) == Some(&cash_of(world, own))
     });
-    while let Some((_, payer)) = living.pop() {
-        let payees = payer.payees();
-        let paid = |(_, own): &(&i32, &MerchantEstate)| payees.contains(&Account::Group(own.group));
-        let (kept, others) = ending.into_iter().partition(paid);
-        ending = others;
-        living.extend::<Vec<_>>(kept);
-    }
-    let ended: Vec<_> = ending
+    let by_account = ending
         .into_iter()
+        .map(|(row, own)| (Account::Group(own.group), (row, own)));
+    let mut ending: BTreeMap<Account, _> = by_account.collect();
+    while let Some((_, payer)) = living.pop() {
+        let kept = payer.payees().into_iter();
+        living.extend(kept.filter_map(|payee| ending.remove(&payee)));
+    }
+    let mut ended: Vec<_> = ending
+        .into_values()
         .map(|(&row, own)| (row, own.group))
         .collect();
+    ended.sort_unstable();
     for (row, group) in ended {
         estate_mut(world, row).batches.clear();
         MarketStore::close_market_fee_account(world, Account::Group(group));

@@ -244,12 +244,13 @@ pub(crate) fn unpaid_after_opening(ctx: &mut SimContext) -> Vec<(i32, &'static s
                 debt.outstanding
                     .min(desk.reach(reach, currency, debt.currency))
             });
-            // Rounding leaves up to one coin of the pay-out.
             let profit = coins.after(0).min(surplus(desk, company));
+            // Rounding leaves less than one coin a partner.
+            let rounding = (desk.book().partners(company).len() as i64).max(2);
             let cases = [
                 ("coins held for a row", held.max()),
                 ("a capital debt", owed.max()),
-                ("profit", Some(profit).filter(|&coins| coins > 1)),
+                ("profit", Some(profit).filter(|&coins| coins >= rounding)),
             ];
             let open = cases.into_iter().filter_map(|(what, coins)| {
                 let coins = coins.filter(|&coins| coins > 0)?;

@@ -407,8 +407,9 @@ class Company(Party):
         return amount
 
     def check_after_opening(self):
-        check("no distributable coins but one of rounding above the sum of stakes after an opening",
-              min(max(0, self.gain), self.distributable) <= 1, self.gain, self.distributable)
+        check("no distributable coins but those of rounding above the sum of stakes after an opening",
+              min(max(0, self.gain), self.distributable) < max(2, len(self.partners)),
+              self.gain, self.distributable)
         check("no open capital debt beside distributable coins after an opening",
               not self.capital or not self.distributable)
         check("no open F beside payable coins after an opening",

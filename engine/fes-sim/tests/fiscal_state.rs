@@ -644,6 +644,44 @@ fn one_more_coin_would_not_fit_with_the_desks_split() {
 }
 
 /// The search for the room rests on this: no buyer's part falls as the amount grows.
+/// A postal bank whose offer stands far above the others' takes no share of an amount under one
+/// gold: what is sold never passes what was asked.
+#[test]
+fn an_issue_never_sells_more_than_was_asked() {
+    let mut sim = build_sample(&[]);
+    let config = sim.context().services.database.config.clone();
+    let postal = sim.world().get::<PrivateBanks>().postal[0] as usize;
+    let other = {
+        let table = sim.world().get::<GroupTable>();
+        let float = &sim.world().get::<PurseState>().node_float;
+        (0..table.count())
+            .find(|&g| g != postal && float[table.node[g] as usize] == 0 && table.is_player[g] == 0)
+            .expect("a second buyer")
+    };
+    let mut offers = offers_now(&sim);
+    offers.groups.fill(0);
+    offers.funds.fill(0);
+    for (g, offer) in [(postal, 10_000), (other, 100)] {
+        offers.groups[g] = offer;
+        sim.context_mut().world.get_mut::<GroupTable>().cash[g] = offer;
+    }
+    for amount in 1..=300 {
+        let issue = (wallet(0), amount);
+        let parts = allotment(sim.world(), &offers, &config, (!0, 0), issue, false);
+        let sold: i64 = parts.iter().map(|part| part.1).sum();
+        assert!(sold <= amount, "{amount} asked, {sold} sold");
+    }
+    assert!(!allotment(
+        sim.world(),
+        &offers,
+        &config,
+        (!0, 0),
+        (wallet(0), 100),
+        false
+    )
+    .is_empty());
+}
+
 #[test]
 fn no_part_of_the_desks_split_falls_as_the_amount_grows() {
     let mut sim = build_sample(&[]);

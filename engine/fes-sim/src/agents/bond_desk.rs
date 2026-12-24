@@ -586,7 +586,8 @@ fn subscription(
         0
     };
     let mut want = amount.min(willing(offered, sentiment));
-    if want <= 0 {
+    // Under one gold nobody takes a part.
+    if want < LEAST_BOND_PART {
         return Vec::new();
     }
     let mut parts = Vec::new();

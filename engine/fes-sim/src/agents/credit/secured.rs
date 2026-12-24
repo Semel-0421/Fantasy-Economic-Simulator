@@ -481,12 +481,9 @@ fn market_operator(
     borrower: Account,
     charges_agreed: bool,
 ) -> Option<Account> {
-    let groups = ctx.world.get::<GroupTable>();
-    (0..groups.count())
-        .find(|&g| {
-            groups.kind[g] == crate::agents::groups::KIND_WHOLESALER && groups.node[g] == market
-        })
-        .map(|g| Account::Group(g as i32))
+    let operator = ctx.world.get::<GroupTable>().market_operator(market);
+    operator
+        .map(Account::Group)
         .filter(|&operator| charges_agreed || charges_seller(&ctx.world, operator, borrower))
 }
 

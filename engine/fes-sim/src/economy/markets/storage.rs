@@ -3,7 +3,7 @@
 use super::commissions::PERMILLE;
 use super::lots::{decode_owner, is_sovereign, owner_key, ShelfCustody};
 use super::MarketStore;
-use crate::agents::{groups::KIND_WHOLESALER, ContractTable, GroupTable};
+use crate::agents::{ContractTable, GroupTable};
 use crate::clock::SimClock;
 use crate::error::SimError;
 use crate::stats::{Account, Accrual, TransferKind};
@@ -246,7 +246,7 @@ impl MarketStore {
                 scaled: 0,
             });
             // The first wholesaler of the node: groups keep their index, a wholesaler its kind and
-            // node, and `assess_storage_week` refuses another operator.
+            // node, and a save with another operator is refused.
             assert_eq!(balance.operator, owed.operator, "one operator a market");
             balance.scaled += owed.scaled;
         }
@@ -286,16 +286,13 @@ impl MarketStore {
                 payer,
                 ..
             } = *key;
-            let operator = balance.operator as usize;
             if is_sovereign(owner)
                 || is_sovereign(payer)
                 || owner_currency(owner).is_none()
                 || owner_currency(payer).is_none()
                 || !key.valid_custody(contracts)
-                || groups.is_none_or(|groups| {
-                    groups.kind.get(operator) != Some(&KIND_WHOLESALER)
-                        || groups.node.get(operator) != Some(&market)
-                })
+                || groups.and_then(|groups| groups.market_operator(market))
+                    != Some(balance.operator)
             {
                 return Err(SimError::Invalid(format!(
                     "Invalid storage counterparties for {owner:?} at market {market}."
@@ -503,6 +500,25 @@ mod tests {
                 .validate_storage_owners(0, Some(&groups), None, |_| Some(0))
                 .is_err());
             market.storage.balances.clear();
+        }
+    }
+
+    /// Two wholesalers at a node: storage is owed to the first alone.
+    #[test]
+    fn storage_is_owed_to_the_markets_operator() {
+        let mut groups = crate::agents::GroupTable::default();
+        let [first, second] = [(); 2].map(|()| groups.add_wholesaler(0));
+        let abroad = groups.add_wholesaler(1);
+        for (operator, accepted) in [(first, true), (second, false), (abroad, false)] {
+            let mut market = MarketStore::new(1, 1, 1);
+            let key = super::StorageKey::for_lot(0, Account::Merchant(1), None);
+            let balance = StorageBalance {
+                operator,
+                scaled: 1,
+            };
+            market.storage.balances.insert(key, balance);
+            let checked = market.validate_storage_owners(0, Some(&groups), None, |_| Some(0));
+            assert_eq!(checked.is_ok(), accepted, "{operator}");
         }
     }
 }

@@ -142,6 +142,13 @@ impl GroupTable {
         self.add(KIND_WHOLESALER, node, -1, 0, false)
     }
 
+    /// The first wholesaler of a market node: what is owed for storage there is owed to it.
+    pub(crate) fn market_operator(&self, node: i32) -> Option<i32> {
+        (0..self.count())
+            .find(|&group| self.kind[group] == KIND_WHOLESALER && self.node[group] == node)
+            .map(|group| group as i32)
+    }
+
     /// Find a home private enterprise without seeding any cash.
     pub(crate) fn unfunded_private_at(&self, node: i32) -> Option<i32> {
         (0..self.count())

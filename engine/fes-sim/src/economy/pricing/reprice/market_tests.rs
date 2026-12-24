@@ -37,11 +37,10 @@ impl MarketFixture {
             .iter()
             .position(|&currency| currency == 1)
             .unwrap() as i32;
-        let operator = Account::Group(
-            ctx.world
-                .get_mut::<GroupTable>()
-                .add_wholesaler(market as i32),
-        );
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let operator = groups.market_operator(market as i32);
+        let operator = operator.unwrap_or_else(|| groups.add_wholesaler(market as i32));
+        let operator = Account::Group(operator);
         let currency = ctx.world.get_mut::<CurrencyState>();
         currency.exchange_rate[0] = Fx::ONE;
         currency.exchange_rate[1] = Fx::from_ratio(1, 2);

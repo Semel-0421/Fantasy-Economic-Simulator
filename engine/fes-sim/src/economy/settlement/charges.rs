@@ -18,10 +18,8 @@ pub(crate) fn market_operator(
     if !store.commission_enabled() && !store.has_storage_charges() {
         return None;
     }
-    let groups = world.get::<GroupTable>();
-    (0..groups.count())
-        .find(|&g| groups.kind[g] == KIND_WHOLESALER && groups.node[g] == market)
-        .map(|g| Account::Group(g as i32))
+    let operator = world.get::<GroupTable>().market_operator(market);
+    operator.map(Account::Group)
 }
 
 pub(crate) fn charges_seller(world: &WorldState, operator: Account, seller: Account) -> bool {

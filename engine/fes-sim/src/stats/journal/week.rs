@@ -1,6 +1,7 @@
 //! Where one turn's postings start in each journal lane, so a weekly reader skips the rows
 //! of earlier weeks. Derived from the rows themselves and never saved.
-use super::{Accrual, GoodsRecord, Journal, Record};
+use super::{Account, Accrual, GoodsRecord, Journal, Record, TransferKind};
+use std::collections::BTreeMap;
 
 /// A journal row dated by the turn it belongs to.
 trait Dated {
@@ -111,6 +112,33 @@ impl Journal {
         last_turn(&self.records, turn)
     }
 
+    /// The accruals of `turn`, the last turn that posted any.
+    fn week_accruals(&self, turn: i32) -> &[Accrual] {
+        last_turn(&self.accruals, turn)
+    }
+
+    /// The wages of `turn` left unpaid, by payer, without those who got a loan.
+    pub(crate) fn wage_shortfalls(&self, turn: i32) -> BTreeMap<Account, i64> {
+        let mut shortfalls = BTreeMap::<Account, i64>::new();
+        for entry in self.week_accruals(turn) {
+            let wage = entry.kind == TransferKind::Wage
+                || entry.kind == TransferKind::Upkeep && !matches!(entry.payer, Account::Group(_));
+            if wage && entry.amount > 0 {
+                let total = shortfalls.entry(entry.payer).or_default();
+                *total = total.saturating_add(entry.amount);
+            }
+        }
+        if shortfalls.is_empty() {
+            return shortfalls;
+        }
+        for receipt in self.week_records(turn) {
+            if receipt.kind == TransferKind::Loan && receipt.amount > 0 {
+                shortfalls.remove(&receipt.payee);
+            }
+        }
+        shortfalls
+    }
+
     /// Where the rows dated `turn` start in the cash, goods and accrual lanes.
     pub(crate) fn week_start(&mut self, turn: i32) -> WeekStart {
         WeekStart {
@@ -182,5 +210,60 @@ mod tests {
         journal.accrue(entry(3));
         assert_eq!(journal.week_start(2).accruals.first, 0);
         assert_eq!(journal.week_start(3).accruals.first, 3);
+    }
+
+    /// `wage_shortfalls` before it read from the lanes' ends.
+    fn over_the_whole_quarter(journal: &Journal, turn: i32) -> BTreeMap<Account, i64> {
+        let mut shortfalls = BTreeMap::<Account, i64>::new();
+        for entry in &journal.accruals {
+            let wage = entry.kind == TransferKind::Wage
+                || entry.kind == TransferKind::Upkeep && !matches!(entry.payer, Account::Group(_));
+            if entry.week == turn && wage && entry.amount > 0 {
+                let total = shortfalls.entry(entry.payer).or_default();
+                *total = total.saturating_add(entry.amount);
+            }
+        }
+        if !shortfalls.is_empty() {
+            for receipt in journal.records.iter().filter(|receipt| {
+                receipt.turn == turn && receipt.kind == TransferKind::Loan && receipt.amount > 0
+            }) {
+                shortfalls.remove(&receipt.payee);
+            }
+        }
+        shortfalls
+    }
+
+    /// Each week one payer is short, and another was but got a loan; the next week both are as
+    /// if nothing had been.
+    #[test]
+    fn wage_shortfalls_are_the_weeks_alone() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for week in 0..8 {
+            sim.step().unwrap();
+            let journal = &mut sim.context_mut().world.journal;
+            let (short, helped) = (Account::Facility(week), Account::Facility(100 + week));
+            for (payer, amount) in [(short, 7), (helped, 5), (short, 4)] {
+                journal.accrue(Accrual {
+                    week,
+                    payer,
+                    payee: Account::Households(0),
+                    amount,
+                    kind: TransferKind::Wage,
+                });
+            }
+            journal.records.push(Record {
+                payer: Account::BankReserve(0),
+                payee: helped,
+                amount: 9,
+                kind: TransferKind::Loan,
+                turn: week,
+            });
+            let shortfalls = journal.wage_shortfalls(week);
+            assert!(shortfalls[&short] >= 11);
+            assert!(!shortfalls.contains_key(&helped));
+            assert_eq!(shortfalls, over_the_whole_quarter(journal, week));
+            assert!(journal.records[0].turn == 0 && journal.accruals[0].week <= week);
+            assert_eq!(journal.wage_shortfalls(week + 1), BTreeMap::new());
+        }
     }
 }

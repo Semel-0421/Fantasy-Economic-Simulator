@@ -647,3 +647,32 @@ fn a_relocating_company_keeps_its_figures() {
         assert_eq!(balance(world, late), 314 - 3);
     }
 }
+
+/// The exchange lacks coins for two weeks while the row still receives some: every coin packed in
+/// the meantime is in the saved list and changes its currency with the rest.
+#[test]
+fn late_coins_of_a_move_that_waits_stay_on_its_list() {
+    let mut fixture = Fixture::new(1, 90);
+    let journey = fixture.departure(80);
+    let row = Account::Merchant(journey.row);
+    let destination = Account::InternationalReserve(fixture.destination_currency);
+    for (week, late, packed) in [(0, 15, 95), (1, 3, 98)] {
+        seed(&mut fixture.sim.context_mut().world, row, late);
+        fixture.opening(ARRIVAL + week);
+        fixture.assert_seat(&journey, fixture.origin);
+        fixture.reload();
+        let world = fixture.sim.world();
+        let movement = &world.get::<ContractTable>().relocations.moves[&journey.company];
+        let listed = |of: fn(&ManifestItem) -> i64| movement.manifest.iter().map(of).sum::<i64>();
+        let list = (listed(|item| item.total), listed(|item| item.arrived));
+        assert_eq!((fixture.wallet(&journey), list), (packed, (packed, packed)));
+    }
+    seed(&mut fixture.sim.context_mut().world, destination, 100);
+    let currencies = fixture.currencies();
+    fixture.opening(ARRIVAL + 2);
+    fixture.assert_seat(&journey, fixture.destination);
+    assert_eq!(fixture.wallet(&journey), 0);
+    assert_eq!(balance(fixture.sim.world(), row), 18);
+    assert_eq!(group_cash(&fixture, &journey), 80);
+    assert_eq!(fixture.currencies(), currencies);
+}

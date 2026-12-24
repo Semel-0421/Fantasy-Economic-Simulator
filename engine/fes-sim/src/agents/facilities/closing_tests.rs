@@ -381,7 +381,7 @@ fn what_an_estate_owes_a_closing_facility_goes_to_its_heir() {
         let (estate, good) = estate_of_a_debtor(&mut sim, f);
         let estates = &mut sim.context_mut().world.get_mut::<ContractTable>().exits;
         let claims = &mut estates.estates.get_mut(&0).unwrap().batches[0].claims;
-        claims[1].bearers = vec![(Account::Facility(f as i32), 1)];
+        claims[1].bearers = vec![(Account::Facility(f as i32), 20)];
         assert!(is_free(&sim, f), "an estate has no time limit");
 
         let heir = heir_of(sim.world(), f);

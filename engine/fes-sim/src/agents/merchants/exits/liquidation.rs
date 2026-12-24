@@ -325,11 +325,7 @@ fn end_loan(
     if lost <= 0 {
         return None;
     }
-    let alone = matches!(bearers[..], [(bearer, _)] if bearer == creditor);
-    Some(EstateClaim {
-        bearers: if alone { Vec::new() } else { bearers },
-        ..EstateClaim::new(PayRank::Credit, creditor, (lost, currency))
-    })
+    Some(EstateClaim::new(PayRank::Credit, creditor, (lost, currency)).borne_by(bearers))
 }
 
 /// `coins` over debts of equal right: all of each, or by what is owed.

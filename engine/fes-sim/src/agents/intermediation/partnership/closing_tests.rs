@@ -470,7 +470,7 @@ fn rights_in_an_estate() -> Firm {
     let company = Account::Group(firm.company);
     settle_bankruptcy(firm.ctx_mut(), former, false);
     let mut claim = EstateClaim::new(PayRank::Operating, Account::BankReserve(0), (40, currency));
-    claim.bearers = vec![(company, 1), (Account::BankReserve(0), 1)];
+    claim.bearers = vec![(company, 20), (Account::BankReserve(0), 20)];
     estate::inherit_claims(firm.world_mut(), former, vec![claim]);
     let basis = InventoryBasis {
         book: 30,
@@ -521,8 +521,8 @@ fn what_estates_owe_and_keep_passes_to_an_estate() {
     let (row, currency) = (firm.rows[1], firm.currency());
     let mut claim = EstateClaim::new(PayRank::Operating, Account::BankReserve(0), (50, currency));
     claim.bearers = vec![
-        (Account::Group(firm.company), 1),
-        (Account::BankReserve(0), 1),
+        (Account::Group(firm.company), 25),
+        (Account::BankReserve(0), 25),
     ];
     estate::open_batch(firm.ctx_mut(), row);
     estate::inherit_claims(firm.world_mut(), row, vec![claim]);

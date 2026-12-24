@@ -368,7 +368,7 @@ fn an_estate_survives_a_load() {
     let bank = s.claim(0, PayRank::Credit, 90);
     let bearer = s.claim(0, PayRank::Credit, 30);
     s.pledge(0, lot, 6);
-    s.batch(0).claims[1].bearers = vec![(bearer, 2), (bank, 1)];
+    s.batch(0).claims[1].bearers = vec![(bearer, 20), (bank, 10)];
     s.store(5);
     let client = ClientGoods {
         contract: 3,
@@ -537,6 +537,66 @@ fn a_recovery_is_shared_as_the_loss_was() {
     s.sell(2, 5);
     s.pay();
     assert_eq!(bearers.map(|bearer| s.recovered(bearer)), [6, 4]);
+}
+
+/// The bearer at home gets its half at once and no more; the other half waits for the exchange.
+#[test]
+fn a_bearer_abroad_keeps_what_it_is_owed() {
+    let mut s = Scene::new();
+    let (abroad, currency) = s.company_abroad();
+    let bearers = [abroad, add_group(&mut s.solo)].map(Account::Group);
+    let owed = |s: &Scene| s.estate().batches[0].claims[0].bearers.clone();
+    s.claim(0, PayRank::Credit, 100);
+    s.batch(0).claims[0].bearers = bearers.map(|bearer| (bearer, 50)).to_vec();
+    s.receive(200);
+    s.pay();
+    s.reloads();
+    for _ in 0..2 {
+        assert_eq!(bearers.map(|bearer| s.recovered(bearer)), [0, 50]);
+        assert_eq!(owed(&s), [(bearers[0], 50)]);
+        s.next_week();
+        s.pay();
+    }
+    s.fill_exchange(currency, 100_000);
+    s.pay();
+    let rates = s.solo.world().get::<CurrencyState>();
+    let half = rates.convert(50, s.solo.currency() as usize, currency as usize);
+    assert_eq!(bearers.map(|bearer| s.recovered(bearer)), [half, 50]);
+}
+
+/// The same for a pledged lot, whose units wait with the price.
+#[test]
+fn a_bearer_abroad_keeps_its_part_of_a_lien() {
+    let mut s = Scene::new();
+    let (abroad, currency) = s.company_abroad();
+    let bearers = [abroad, add_group(&mut s.solo)].map(Account::Group);
+    let lot = s.shelve(10);
+    s.claim(0, PayRank::Credit, 100);
+    s.pledge(0, lot, 10);
+    s.batch(0).claims[0].bearers = bearers.map(|bearer| (bearer, 50)).to_vec();
+    s.sell(10, 20);
+    for _ in 0..3 {
+        s.pay();
+        assert_eq!(bearers.map(|bearer| s.recovered(bearer)), [0, 50]);
+        s.next_week();
+    }
+    s.fill_exchange(currency, 100_000);
+    s.pay();
+    assert_eq!(s.recovered(bearers[1]), 50);
+    assert!(s.recovered(bearers[0]) > 0 && !s.estate().exists());
+}
+
+/// An heir that bore a part of the loss itself has one place among the bearers.
+#[test]
+fn an_heir_among_the_bearers_keeps_one_place() {
+    let mut s = Scene::new();
+    s.claim(0, PayRank::Credit, 100);
+    let [first, second, third] = [(); 3].map(|()| Account::Group(add_group(&mut s.solo)));
+    s.batch(0).claims[0].bearers = vec![(first, 30), (second, 50), (third, 20)];
+    pass_estate_rights(s.solo.world_mut(), third, first);
+    let bearers = &s.estate().batches[0].claims[0].bearers;
+    assert_eq!(bearers, &[(first, 50), (second, 50)]);
+    s.reloads();
 }
 
 /// A creditor abroad is paid in its own coins; while the exchange has none the coins wait, and no

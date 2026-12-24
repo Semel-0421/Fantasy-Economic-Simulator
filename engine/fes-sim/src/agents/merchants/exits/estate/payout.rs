@@ -186,18 +186,11 @@ impl<'a> Payout<'a> {
 
     /// Who is paid for a claim, each in its own coins, and what that costs the estate.
     fn parts(&self, claim: &EstateClaim) -> Vec<(CreditorPayment, i64)> {
-        let whole = [(claim.creditor, 1)];
-        let payees = match claim.bearers.as_slice() {
-            [] => &whole[..],
-            bearers => bearers,
-        };
-        let weights: Vec<i64> = payees.iter().map(|&(_, weight)| weight).collect();
         let (world, nodes) = (&self.ctx.world, self.ctx.services.get());
-        let parts = payees.iter().zip(split(claim.open, &weights));
-        parts
-            .filter(|&(_, open)| open > 0)
-            .map(|(&(payee, _), open)| {
-                let part = CreditorPayment::new(world, nodes, payee, (open, claim.currency));
+        let payees = claim.payees().into_iter();
+        payees
+            .map(|(payee, owed)| {
+                let part = CreditorPayment::new(world, nodes, payee, (owed, claim.currency));
                 (part, part.cost(world, self.fee_rate, self.currency))
             })
             .collect()
@@ -218,7 +211,7 @@ impl<'a> Payout<'a> {
             budget: &mut *self.budget,
             fee_rate: self.fee_rate,
         };
-        let (mut spent, mut discharged) = (0, 0);
+        let (mut spent, mut discharged) = (0, Vec::new());
         for (part, share) in parts.into_iter().zip(shares) {
             let (world, nodes) = (&mut self.ctx.world, self.ctx.services.get());
             let parties = (payer, TransferKind::EstateRecovery);
@@ -228,10 +221,10 @@ impl<'a> Payout<'a> {
             }
             self.blocked |= paid.waits;
             spent += paid.spent;
-            discharged += paid.discharged;
+            discharged.push(paid.discharged);
         }
-        self.estate.batches[batch].claims[at].open -= discharged;
-        MerchantExitStats::recovered(&mut self.ctx.world, discharged);
+        self.estate.batches[batch].claims[at].discharge(&discharged);
+        MerchantExitStats::recovered(&mut self.ctx.world, discharged.iter().sum());
         spent
     }
 

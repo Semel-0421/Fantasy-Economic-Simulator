@@ -5,7 +5,6 @@ use crate::agents::cargo::{CargoLot, CargoTable};
 use crate::agents::credit::PaidLot;
 use crate::agents::groups::KIND_MERCHANT_ESTATE;
 use crate::agents::intermediation::carriage::dispatch::holder_node;
-use crate::agents::intermediation::partnership::split::split;
 use crate::agents::intermediation::state::{saved_record, Reader, Wire, Writer};
 use crate::agents::intermediation::{custody, Debt};
 use crate::agents::production::lines::find_nearest_market;
@@ -18,7 +17,7 @@ use crate::world::{node_currency, NodeTable, WorldState};
 use crate::{SimClock, SimContext};
 use fes_core::io::IoError;
 use payout::Payout;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 mod payout;
 
@@ -39,7 +38,8 @@ saved_record!(
     EstateClaim {
         rank: PayRank,
         creditor: Account,
-        /// Who bore the loss, by weight, where that was not the creditor alone.
+        /// Who bore the loss and is still owed how much of `open`, where that is not the creditor
+        /// alone.
         bearers: Vec<(Account, i64)>,
         liens: Vec<Lien>,
         open: i64,
@@ -185,6 +185,20 @@ impl EstateClaim {
         }
     }
 
+    /// Those who bore the loss, with what each is owed of the claim: together the whole.
+    pub(super) fn borne_by(mut self, bearers: Vec<(Account, i64)>) -> Self {
+        let mut owed = BTreeMap::<Account, i64>::new();
+        for (bearer, part) in bearers {
+            *owed.entry(bearer).or_default() += part;
+        }
+        let alone = owed.len() == 1 && owed.contains_key(&self.creditor);
+        if !alone {
+            self.bearers = owed.into_iter().collect();
+        }
+        debug_assert!(self.bearers_valid());
+        self
+    }
+
     pub(crate) fn of(rank: PayRank, debt: &Debt) -> Self {
         Self::new(rank, debt.creditor, (debt.outstanding, debt.currency))
     }
@@ -197,20 +211,58 @@ impl EstateClaim {
             && plain(other)
     }
 
+    /// Who is paid for the claim, and how much of it each is still owed.
+    fn payees(&self) -> Vec<(Account, i64)> {
+        match self.bearers.as_slice() {
+            [] => vec![(self.creditor, self.open)],
+            bearers => bearers.to_vec(),
+        }
+    }
+
+    /// Books what each of the `payees` got.
+    fn discharge(&mut self, parts: &[i64]) {
+        self.open -= parts.iter().sum::<i64>();
+        for ((_, owed), part) in self.bearers.iter_mut().zip(parts) {
+            *owed -= part;
+        }
+        self.bearers.retain(|&(_, owed)| owed > 0);
+    }
+
     /// Drops what is owed to `who`; whether anything is left.
     fn release(&mut self, who: Account) -> bool {
-        if self.bearers.is_empty() {
-            return self.creditor != who;
+        let owed = self.payees().into_iter();
+        let ended: Vec<i64> = owed
+            .map(|(payee, owed)| if payee == who { owed } else { 0 })
+            .collect();
+        self.discharge(&ended);
+        self.open > 0
+    }
+
+    /// `to` takes the place of `from`, or adds it to its own.
+    fn pass(&mut self, from: Account, to: Account) {
+        if self.creditor == from {
+            self.creditor = to;
         }
-        let weights: Vec<i64> = self.bearers.iter().map(|&(_, weight)| weight).collect();
-        let parts = self.bearers.iter().zip(split(self.open, &weights));
-        let own: i64 = parts
-            .filter(|((bearer, _), _)| *bearer == who)
-            .map(|(_, part)| part)
-            .sum();
-        self.open -= own;
-        self.bearers.retain(|&(bearer, _)| bearer != who);
-        self.open > 0 && !self.bearers.is_empty()
+        let Some(at) = self.bearers.iter().position(|&(who, _)| who == from) else {
+            return;
+        };
+        match self.bearers.iter().position(|&(who, _)| who == to) {
+            Some(place) if place != at => {
+                self.bearers[place].1 += self.bearers[at].1;
+                self.bearers.remove(at);
+            }
+            _ => self.bearers[at].0 = to,
+        }
+    }
+
+    /// Each bearer has one place, and together they are owed what is open.
+    fn bearers_valid(&self) -> bool {
+        let who: BTreeSet<_> = self.bearers.iter().map(|&(who, _)| who).collect();
+        let owed = self.bearers.iter().map(|&(_, owed)| i128::from(owed));
+        self.bearers.is_empty()
+            || who.len() == self.bearers.len()
+                && self.bearers.iter().all(|&(_, owed)| owed > 0)
+                && owed.sum::<i128>() == i128::from(self.open)
     }
 }
 
@@ -243,18 +295,11 @@ impl MerchantEstate {
 
     /// What may still come to `from` comes to `to`: claims, borne losses and goods kept for it.
     fn pass_rights(&mut self, from: Account, to: Account) {
-        let pass = |who: &mut Account| {
-            if *who == from {
-                *who = to;
-            }
-        };
-        self.client
-            .iter_mut()
-            .for_each(|held| pass(&mut held.owner));
-        for claim in self.batches.iter_mut().flat_map(|batch| &mut batch.claims) {
-            pass(&mut claim.creditor);
-            claim.bearers.iter_mut().for_each(|(who, _)| pass(who));
+        for held in self.client.iter_mut().filter(|held| held.owner == from) {
+            held.owner = to;
         }
+        let claims = self.batches.iter_mut().flat_map(|batch| &mut batch.claims);
+        claims.for_each(|claim| claim.pass(from, to));
     }
 
     /// Stored and client goods: owner, node, good and lot.
@@ -282,7 +327,7 @@ impl MerchantEstate {
         let claim_valid = |claim: &EstateClaim| {
             claim.open > 0
                 && currency_known(claim.currency)
-                && claim.bearers.iter().all(|&(_, share)| share > 0)
+                && claim.bearers_valid()
                 && claim.liens.iter().all(|lien| lien.units > 0)
         };
         kind == Some(&KIND_MERCHANT_ESTATE)

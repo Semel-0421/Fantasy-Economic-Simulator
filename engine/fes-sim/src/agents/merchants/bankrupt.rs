@@ -6,16 +6,19 @@ use super::{capital_start, AgentTable, NodeMemory};
 use crate::agents::contract_system::close_supply_of;
 use crate::agents::intermediation::custody;
 use crate::agents::intermediation::hiring::payroll_employer;
-use crate::agents::{
-    ContractTable, GroupTable, IncomeTaxState, MerchantGenetics, MerchantTripStats,
-};
+use crate::agents::{ContractTable, IncomeTaxState, MerchantGenetics, MerchantTripStats};
 use crate::context::SimContext;
+use crate::economy::markets::lot_owner_currency;
+use crate::economy::settlement::exchange::{
+    source_to_cover, ExchangeBudget, ExchangeFill, ExchangePayment, FeePayer,
+};
+use crate::economy::CurrencyState;
 use crate::probe::Counter;
 use crate::stats::merchant_exits::MerchantExitStats;
-use crate::stats::{transfer, Account, TransferKind};
+use crate::stats::{Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
-use fes_core::DetRandom;
+use fes_core::{DetRandom, Fx};
 use std::sync::Arc;
 use titles::BankruptTitles;
 
@@ -162,6 +165,68 @@ fn report_bankruptcy(ctx: &mut SimContext, a: usize) {
     ctx.events.publish(MerchantBankrupt { merchant, turn });
 }
 
+/// The group gives its row the `needed` coins of a start, or gets those above it, through the
+/// exchange if they hold different currencies. False, and no coin moves, if that is not possible
+/// in full this week.
+fn settle_start(ctx: &mut SimContext, (group, row): (i32, i32), needed: i64) -> bool {
+    let (owner, operator) = (Account::Group(group), Account::Merchant(row));
+    let nodes = ctx.services.get::<NodeTable>();
+    let currency = |account| lot_owner_currency(&ctx.world, nodes, account);
+    let (Some(abroad), Some(home)) = (currency(owner), currency(operator)) else {
+        return false;
+    };
+    let start = needed > 0;
+    let (payer, payee, pair, fee_payer) = if start {
+        (owner, operator, (abroad, home), FeePayer::Payer)
+    } else {
+        (operator, owner, (home, abroad), FeePayer::Recipient)
+    };
+    let rates = ctx.world.get::<CurrencyState>();
+    let rate = rates.rate(pair.0 as usize, pair.1 as usize);
+    let (source, destination) = if start {
+        (source_to_cover(needed, rate), needed)
+    } else {
+        (-needed, rate.mul_int(-needed))
+    };
+    if destination == 0 {
+        // Nothing to pay, or less than one coin of the group's: the row keeps it.
+        return true;
+    }
+    let config = &ctx.services.database.config;
+    let fee_rate = if home == abroad {
+        Fx::ZERO
+    } else {
+        config.exchange_fee
+    };
+    let fill = ExchangeFill {
+        source,
+        destination,
+        fee: fee_rate.mul_int(if start { source } else { destination }),
+    };
+    let payment = ExchangePayment {
+        pair,
+        payer,
+        payee,
+        amount: source,
+        destination_limit: destination,
+        rate,
+        fee_rate,
+        fee_payer,
+        kind: TransferKind::Transfer,
+        turn: ctx.turn(),
+    };
+    let world = &mut ctx.world;
+    let mut budget = ExchangeBudget::take(world);
+    let (funds, available) = (payer.spendable(world).unwrap_or(0), budget.available(pair));
+    let balance = |account: Account| account.spendable(world);
+    let paid = ExchangeBudget::exact_fill_fits(payment, &fill, funds, available, balance);
+    if paid {
+        budget.post_fill(world, payment, &fill);
+    }
+    budget.put_back(world);
+    paid
+}
+
 /// Starts the settled row again at home with its group's coins; false if the group is short of
 /// them.
 pub(super) fn restart(ctx: &mut SimContext, a: usize) -> bool {
@@ -171,21 +236,11 @@ pub(super) fn restart(ctx: &mut SimContext, a: usize) -> bool {
     let agents = ctx.world.get::<AgentTable>();
     let (group, home, old_cash) = (agents.group[a], agents.home[a], agents.cash[a]);
     let start = capital_start(config, seed, a as i32);
-    let needed = start.saturating_sub(old_cash);
-    if group < 0 || ctx.world.get::<GroupTable>().cash[group as usize] < needed.max(0) {
+    if group < 0 || !settle_start(ctx, (group, a as i32), start.saturating_sub(old_cash)) {
         return false;
     }
-    let (owner, operator) = (Account::Group(group), Account::Merchant(a as i32));
-    let (payer, payee) = if needed > 0 {
-        (owner, operator)
-    } else {
-        (operator, owner)
-    };
-    let amount = needed.abs();
-    let paid = transfer(&mut ctx.world, payer, payee, amount, TransferKind::Transfer);
-    assert_eq!(paid, amount, "the start of a merchant");
-    let taxes = ctx.world.get_mut::<IncomeTaxState>();
-    taxes.restart_merchant(a, start);
+    let (agents, taxes) = ctx.world.get2_mut::<AgentTable, IncomeTaxState>();
+    taxes.restart_merchant(a, agents.cash[a]);
     let continent = ctx.services.get::<NodeTable>().continent[home as usize];
     let (agents, genetics) = ctx.world.get2_mut::<AgentTable, MerchantGenetics>();
     agents.send_home(a);

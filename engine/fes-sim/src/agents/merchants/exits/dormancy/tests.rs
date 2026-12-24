@@ -5,9 +5,10 @@ use crate::agents::groups::KIND_COMPANY;
 use crate::agents::intermediation::DebtKind::OwnUpkeep;
 use crate::agents::merchant_generation::MerchantGenerationSystem;
 use crate::agents::merchants::{capital_start, go_bankrupt_all};
-use crate::agents::GroupTable;
-use crate::economy::HouseholdCash;
+use crate::agents::{BankState, GroupTable};
+use crate::economy::{CurrencyState, HouseholdCash};
 use crate::stats::{Account, TransferKind};
+use crate::world::node_currency;
 use crate::{SimClock, System};
 use fes_core::Fx;
 
@@ -209,4 +210,81 @@ fn waits_and_dormancy_survive_a_load() {
         solo.sim.step().unwrap();
     }
     assert_eq!(loaded.save(), solo.sim.save());
+}
+
+/// A row whose group sits abroad, with `coins` of its own and `reserve` coins in every exchange;
+/// a coin of the group is `rate` of the row's.
+fn group_abroad(coins: i64, reserve: i64, rate: Fx) -> (Solo, usize) {
+    let mut solo = Solo::new(coins);
+    let here = solo.currency();
+    let nodes = solo.nodes();
+    let abroad = (0..nodes.count() as i32).find(|&node| node_currency(nodes, node) != here);
+    let abroad = abroad.expect("another currency");
+    let there = node_currency(nodes, abroad) as usize;
+    let owner = solo.owner as usize;
+    let world = solo.world_mut();
+    world.get_mut::<GroupTable>().node[owner] = abroad;
+    world
+        .get_mut::<BankState>()
+        .international_reserve
+        .fill(reserve);
+    let rates = &mut world.get_mut::<CurrencyState>().exchange_rate;
+    rates[here as usize] = Fx::ONE;
+    rates[there] = rate;
+    assert_eq!(
+        world.get::<CurrencyState>().rate(there, here as usize),
+        rate
+    );
+    (solo, there)
+}
+
+/// Coins of the row's currency and of its group's, with both exchanges.
+fn by_currency(solo: &Solo, there: usize) -> (i64, i64) {
+    let reserves = &solo.world().get::<BankState>().international_reserve;
+    let group = solo.world().get::<GroupTable>().cash[solo.owner as usize];
+    let here = solo.currency() as usize;
+    (solo.cash() + reserves[here], group + reserves[there])
+}
+
+#[test]
+fn a_group_abroad_pays_the_start_through_the_exchange() {
+    let rate = Fx::from_int(3);
+    let (mut solo, there) = group_abroad(0, 100_000, rate);
+    let start = solo.start();
+    solo.fund(start);
+    let before = by_currency(&solo, there);
+    solo.fail_at(TURN);
+    assert_eq!((solo.cash(), solo.dormant()), (start, false));
+    assert_eq!(by_currency(&solo, there), before);
+    let left = solo.world().get::<GroupTable>().cash[solo.owner as usize];
+    let price = (start + 2) / 3;
+    assert!((0..start - price).contains(&left), "it pays the fee too");
+}
+
+#[test]
+fn a_restart_waits_for_the_exchange() {
+    let (mut solo, there) = group_abroad(0, 0, Fx::ONE);
+    let start = solo.start();
+    solo.fund(2 * start);
+    let before = by_currency(&solo, there);
+    solo.fail_at(TURN);
+    assert!(solo.dormant_after_revival_at(TURN + 1));
+    assert_eq!((solo.cash(), by_currency(&solo, there)), (0, before));
+    let bank = solo.world_mut().get_mut::<BankState>();
+    bank.international_reserve.fill(start);
+    let before = by_currency(&solo, there);
+    assert!(!solo.dormant_after_revival_at(TURN + 2));
+    assert_eq!((solo.cash(), by_currency(&solo, there)), (start, before));
+}
+
+#[test]
+fn coins_above_the_start_go_to_a_group_abroad_through_the_exchange() {
+    let start = Solo::new(0).start();
+    for (extra, rate, kept) in [(50, Fx::ONE, 0), (1, Fx::from_int(3), 1)] {
+        let (mut solo, there) = group_abroad(start + extra, 100_000, rate);
+        let before = by_currency(&solo, there);
+        assert!(restart(solo.ctx(), ROW));
+        assert_eq!(solo.cash(), start + kept, "less than one coin is not sent");
+        assert_eq!(by_currency(&solo, there), before);
+    }
 }

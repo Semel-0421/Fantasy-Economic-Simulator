@@ -1,6 +1,5 @@
 node_modules
 out
 public/test
-public/audio
 __pycache__/
 *.blend

@@ -1,6 +1,6 @@
 # M3: the profit pay-out of a merchant company
 
-**Stopped at point 1 of the order: the texts do rule on a shortage of working cash. No code is changed.** The one-pass repair fits the texts; the sentence "what a partner must leave comes out of its own share" does not. One decision is needed (last section).
+**Built by reading A (the lead's decision of 12-25), commit `c7ab89f3` on `5a71da64`.** A company pays B of design 5.7 once, by stake. What a row still lacks to W after it stays set aside in the company. In the scene below equal stakes now draw 3,462 and 3,461 in 2 payments, where they drew 10,000 and 3,461 in 6,540.
 
 Texts: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` (approved by the user, `cdd16e21`), its plan and its model script.
 
@@ -52,10 +52,48 @@ Both pay equal stakes equally, conserve the coins and end the loop. These are wo
 - The first partner would stand at 6,731 of 10,000. The next top-up could take the missing 3,269 from the 5,200 kept for wages, because it leaves only one week of wages (5.5).
 - It must also be said what holds for the lack of hired rows, which have no share it could come out of, and for capital debts (5.7, point 2), which are paid from the same distributable coins.
 
-## Decision needed
+## Decision
 
-**A or B? Recommended: A.** It ends the fault, pays by stake and leaves the approved rule as it is. If A, points 2 to 5 of the order can follow as written, with "what can be paid" = B of the design: 6,923 in this scene, not 13,461.
+A. The order's sentence "what a partner must leave comes out of its own share" is withdrawn by the lead.
 
-## Not done
+## What changed
 
-Points 2 to 5: the failing test, the change, the property test, the two measurements, fmt, clippy and tests. They depend on the decision.
+- `partnership/quarter.rs` `pay_profit`: one pass, no loop. What a company has earned and not paid out is now one function, `surplus`, for the pay-out and for the check.
+- `unpaid_after_opening`: reports profit when more than one coin of it stays distributable. It compares the coins left above what the rows lack. The search it used before would find the same free coins for a partner short of W that the loop found.
+- The model script: the recursion of the pay-out is gone, and its check after an opening allows one coin. It passes, and each of the ten rules removed one at a time still makes it fail, the rule on the lack included.
+
+**One coin is the most rounding leaves:** 69,000 random companies of up to nine partners that the coins limit had 0 coins left in 67,849 cases, 1 in 1,142, never more.
+
+## Texts amended, pending the user's confirmation
+
+The old sentence stands in each place; the new wording is beside it, marked.
+
+1. Design 5.7, point 3, the sentence on the coin of rounding (`2026-12-23-merchant-exits-design.md` and `.ko.md`).
+2. Plan, Task 11, the sentence on the repeat (`2026-12-23-merchant-exits.md` and `.ko.md`).
+
+Two more lines say the same in passing and are **not** changed, because the order names only the two above:
+
+- Design section 11, the probe of run 7: "no company holds distributable coins above ΣS … after an opening". It now holds but for one coin.
+- Plan, Task 11, step 1: the listed test `nothing_payable_is_left_by_rounding`. It is now `rounding_leaves_at_most_one_coin_distributable`.
+
+## Tests
+
+- `equal_stakes_draw_equally_while_one_lacks_working_cash`: the scene of `Group(5902)` with 13,461 silver to pay. Failed before with 10,000 against 3,461. Checks both parts, the coins, and 2 payments.
+- `every_payout_is_the_stakes_part_of_what_is_paid`: 300 random companies of four partners. Each part is less than one silver from stake × paid, and paid plus what stays is the total. Failed before: 0, 2, 6 and 69 for stakes 2, 13, 38 and 39.
+- `rounding_leaves_at_most_one_coin_distributable`: the old rounding case. It would pass on the old code too; it holds the new bound.
+- fmt and clippy are clean. 581 tests of partnership, merchants, exits, hiring, estates and intermediation pass. The full suite was not run, as ordered.
+
+## Measured
+
+Fullscale start, seed 1, old (`7bb26a21`) and new (`c7ab89f3`) one after the other on the same machine, seconds:
+
+| | Old | New |
+|---|---|---|
+| `open_quarter/pay_out` | 135 | **18** |
+| The whole opening of the quarters (`open_quarter`) | 158 | 38 |
+| All weeks of the start | 370 | 274 |
+| `stock_burst_stops_credit_in_every_nation_of_the_continent`, alone | 552 | 394 |
+
+The 113 s of the order are from a faster machine; before the unit move the pay-out took 18 s there. The old time of the burst test is from the run for "Review of step 2".
+
+Not done: the full suite, a look at balance. The change moves coins: partners short of working cash get less as profit and more as a loan, so the start world is not the same as before.

@@ -2,7 +2,7 @@ import json
 import math
 import unittest
 
-from camera import DEPTH, SCALED, SEE_THROUGH, camera, loading, pen
+from camera import DEPTH, INK_FROM, SCALED, SEE_THROUGH, WRITING_TIP, camera, drawn_at, loading, pen, writing_x
 from check_art import MANIFEST
 from cuts import CUTS
 from pixel import Placement
@@ -32,7 +32,7 @@ END = {  # what each cut shows on its last frame
     },
     2: {
         'c2/desk': Placement(0, 0),
-        'c2/signature': Placement(520, 540),
+        'c2/signature_1': Placement(520, 540, frame=23),
         'c2/coin#left': Placement(1040, 592),
         'c2/coin#middle': Placement(1070, 664),
         'c2/coin#right': Placement(1130, 624),
@@ -59,7 +59,7 @@ END = {  # what each cut shows on its last frame
         'c3/valance_teal#1': Placement(1148, 416, frame=54),
         'c3/valance_teal#2': Placement(1348, 416, frame=54),
         'c3/cart': Placement(352, 444, frame=4),
-        'c3/hero_load_0': Placement(300, 458, frame=3),
+        'c3/hero_load_0': Placement(280, 458, frame=3),
     },
     4: {
         'c4/sky': Placement(0, 0),
@@ -253,13 +253,20 @@ class CameraTest(unittest.TestCase):
         self.assertEqual(set(shown[160:]), {63})
 
     def test_cut_2_ink_follows_the_quill(self):
-        shown = [p['c2/signature'].reveal if 'c2/signature' in p else 0 for p in CUT2]
-        self.assertEqual((shown[80], shown[171], shown[299]), (0, 1, 1))
-        self.assertGreaterEqual(min(steps(shown)), 0)
-        for f in range(81, 171):
-            tip, _ = pen(f)
-            self.assertLessEqual(tip / 400, shown[f] + 1e-9)
-            self.assertLess(shown[f] - tip / 400, .03, f)  # behind the edge only while a loop turns back
+        def picture(layers, name, size):
+            return next(((int(key[-1]) * size + p.frame, p) for key, p in layers.items() if name in key), None)
+        ink = [picture(p, 'signature', 25) for p in CUT2]
+        self.assertEqual([f for f, p in enumerate(ink) if p], list(range(81, 300)))
+        self.assertEqual({p[0] for p in ink[171:]}, {48})  # all of it
+        for f in range(81, 172):
+            written, paper = ink[f]
+            shown, hand = picture(CUT2[f], 'hand_quill', 16)
+            self.assertEqual(written, shown - INK_FROM, f)  # the ink ends where this picture of the hand has the pen
+            if f == 171:
+                continue
+            end, middle = pen(drawn_at(shown)), writing_x(drawn_at(shown))
+            tip = hand.x + WRITING_TIP[0] + end[0] - middle, hand.y + WRITING_TIP[1] + end[1] - 60
+            self.assertLess(math.dist(tip, (paper.x + end[0], paper.y + end[1])), 5, f)
 
     def test_cut_2_hands_glide_in_and_out(self):
         for name in ('hand_quill', 'hand_push'):
@@ -347,7 +354,7 @@ class CameraTest(unittest.TestCase):
             self.assertEqual((loading(60 * n + 23), loading(60 * n + 24)), (6, 7))
             last, hero = CUT3[seen[-1]][f'c3/crate#{n}'], CUT3[seen[-1]]['c3/hero_load_0']
             # The crate's middle, in the two layers: 44 art pixels to the left and 11 above the hero picture's middle.
-            self.assertAlmostEqual(last.x + 42 - hero.x, 130 - 2 * 44)
+            self.assertAlmostEqual(last.x + 42 - hero.x, 150 - 2 * 44)
             self.assertAlmostEqual(last.y + 48 - hero.y, 180 - 2 * 11)
 
     def test_cut_3_crates_never_overlap_and_start_softly(self):

@@ -48,7 +48,7 @@ Paths of existing art are under `Tools/v44/`, on the same branch.
 | Cut | Art | Existing art to match |
 |---|---|---|
 | 1 | sky, far hills, houses, ground and road, empty handcart (each in 4 steps of light), far and near clouds, sun, sun glow, chimney smoke, window glow, 2 mist layers | none |
-| 2 | dark desk with the contract, candle glow, candle, hand in a hemp sleeve with a quill, hand pushing coins, signature, coin, sparkle | `assets/ui/icons/coin.png`, `assets/ui/icons/quill.png`, `assets/scenes/ledger-pixel.png` |
+| 2 | dark desk with the contract, candle glow, candle, hand in a hemp sleeve with a quill, hand pushing coins, signature as the pen draws it (one picture for each of the hand's), coin, sparkle | `assets/ui/icons/coin.png`, `assets/ui/icons/quill.png`, `assets/scenes/ledger-pixel.png` |
 | 3 | sky, back buildings, 2 stalls, ground, cart with 0 to 4 crates (cut 1's handcart model at its last light, the one piece not drawn flat), a crate, awning valances and pennants swaying, protagonist's back in hemp, merchant | `assets/scenes/market-scene-pixel.png`, `assets/scenes/stall-pixel.png` |
 | 4 | sky, wall and towers, portcullis, fields beyond the gate, ground, cart from behind with its two wheels turning, the protagonist pulling it (cut 3's hemp clothes), Luna raising a paw and waving (the sky and the tower flags are cut 3's) | `assets/scenes/gate-pixel.png`, `native/locals/furry/popup/074.png` |
 | 5 | sky, far mountains, trees and ground in 4 seasons (one composition, tiling sideways), loaded handcart, wheel, protagonist walking, robber eyes, snowflakes | none |

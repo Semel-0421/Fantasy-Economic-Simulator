@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
-from camera import WRITING, SIGNATURE, ramp as ease, writing_x  # noqa: E402
+from camera import INK_FROM, SIGNATURE, drawn_at, pen, ramp as ease, writing_x  # noqa: E402
 from flat import Flat, bands, crescent, curve, moved, noise  # noqa: E402
 from pixelart import hex_colour, save_sheet  # noqa: E402
 
@@ -51,22 +51,6 @@ def smooth(a, b, v):
 
 
 # ---------------------------------------------------------------- the hand
-
-# The signature: how high above its line the pen turns (a top after every bottom), and how far it swings to the side
-# there. The camera uncovers the ink by its own `pen`, so the tops stand where that pen has them, and wider swings
-# would show ink before the quill is there.
-TURNS = 20, 78, -6, 22, -28, 34, -2, 12, 2, 66, -26, 58, -12
-SWING = 2, 18, 18, 18, 17, 17, 15, 8, 13, 17, 17, 14, -2
-
-
-def nib(f):
-    """The quill's tip on the signature at frame `f`, in its pixels: loops of many sizes and a closing sweep."""
-    along = (writing_x(f) - 10) / 382 * (len(TURNS) - 1)
-    k = min(len(TURNS) - 2, int(along))
-    t = (1 - math.cos(math.pi * (along - k))) / 2
-    high, wide = (v[k] + (v[k + 1] - v[k]) * t for v in (TURNS, SWING))
-    return writing_x(f) + wide * math.sin(math.pi * along) + .02 * high, 84 - high
-
 
 def digit(p, joints, radii, light, on=None, nail=0., palm=-9, free=14.):
     """A finger: a soft shape in one tone with one shadow, a small highlight and a short line at each joint. It grows
@@ -197,11 +181,11 @@ def quill(p, tip, way, since=0, length=184):
 
 def hand_quill(k):
     """Picture `k` of 64: the fingers draw the stroke that the ink shows at that moment, the wrist gives a little."""
-    f = WRITING[0] + (k + .5) * WRITING[1] / 64
+    f = drawn_at(k)
 
     def drawn(f):
         """The pen's way from the middle of its stroke, y up."""
-        x, y = nib(f)
+        x, y = pen(f)
         return (x - writing_x(f)) / 2, (SIGNATURE[1] / 2 - y) / 2
     dx, dy = drawn(f)
     late = drawn(f - 3)  # the feather's end comes after the nib
@@ -499,10 +483,11 @@ def candle(k):
     return p
 
 
-def signature(_):
-    """The path of `nib`, with broad strokes down and thin ones up."""
+def signature(n):
+    """Picture `n` of 49: the camera's `pen` as far as the hand's picture has it, broad strokes down and thin ones up."""
+    end = min(171, drawn_at(INK_FROM + n))
     p = Flat(*SIGNATURE)
-    path = [(x / 2 - SIGNATURE[0] / 4, SIGNATURE[1] / 4 - y / 2) for x, y in (nib(80 + i / 8) for i in range(91 * 8 + 1))]
+    path = [(x / 2 - SIGNATURE[0] / 4, SIGNATURE[1] / 4 - y / 2) for x, y in (pen(min(80 + i / 8, end)) for i in range(91 * 8 + 1))]
     done = np.zeros(p.x.shape, bool)
     for a, b in zip(path, path[1:]):
         long = math.dist(a, b)
@@ -543,8 +528,8 @@ def sparkle(k):
 
 
 LAYERS = {  # layer: builder of one picture, the pictures of its sheet
-    'desk': (desk, range(1)), 'glow': (glow, range(1)), 'candle': (candle, range(60)), 'signature': (signature, range(1)),
-    'coin': (coin, range(1)), 'sparkle': (sparkle, range(12)),
+    'desk': (desk, range(1)), 'glow': (glow, range(1)), 'candle': (candle, range(60)), 'signature_0': (signature, range(25)),
+    'signature_1': (signature, range(25, 49)), 'coin': (coin, range(1)), 'sparkle': (sparkle, range(12)),
     **{f'hand_quill_{n}': (hand_quill, range(n * 16, n * 16 + 16)) for n in range(4)},
     **{f'hand_push_{n}': (hand_push, range(n * 12, n * 12 + 12)) for n in range(3)},
 }

@@ -10,8 +10,8 @@ DEPTH = {
         'c1/clouds_near', 'c1/clouds_near#next', 'c1/hills', 'c1/hills#next', 'c1/smoke_0', 'c1/smoke_1', 'c1/smoke_2',
         'c1/smoke_3', 'c1/houses', 'c1/houses#next', 'c1/ground', 'c1/ground#next', 'c1/window_glow',
         'c1/window_glow#next', 'c1/fog_b', 'c1/handcart_empty', 'c1/handcart_empty#next', 'c1/fog_a', 'fill/black'],
-    2: ['c2/desk', 'c2/signature', 'c2/coin#left', 'c2/coin#right', 'c2/coin#middle', 'c2/hand_push_0', 'c2/hand_push_1',
-        'c2/hand_push_2', 'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quill_3', 'fill/black',
+    2: ['c2/desk', 'c2/signature_0', 'c2/signature_1', 'c2/coin#left', 'c2/coin#right', 'c2/coin#middle', 'c2/hand_push_0',
+        'c2/hand_push_1', 'c2/hand_push_2', 'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quill_3', 'fill/black',
         'c2/glow', 'c2/candle', 'c2/sparkle#left', 'c2/sparkle#middle', 'c2/sparkle#right', 'fill/amber',
         'fill/white'],
     3: ['c3/sky', 'c3/buildings', 'c3/ground', 'c3/merchant', 'c3/pennant#0', 'c3/pennant#1', 'c3/pennant#2', 'c3/pennant#3',
@@ -23,7 +23,7 @@ DEPTH = {
 }
 SCALED = {  # sampled smoothly, because they move or their scale changes in the cut
     1: set(DEPTH[1]) - {'fill/black'},
-    2: set(DEPTH[2]) - {'c2/desk', 'c2/signature', 'c2/glow', 'c2/candle', 'fill/black', 'fill/amber', 'fill/white'},
+    2: set(DEPTH[2]) - {'c2/desk', 'c2/signature_0', 'c2/signature_1', 'c2/glow', 'c2/candle', 'fill/black', 'fill/amber', 'fill/white'},
     3: set(DEPTH[3]) - {'fill/white'},
     4: set(DEPTH[4]) - {'c4/sky', 'fill/white'},
 }
@@ -51,10 +51,13 @@ def glide(f, start, frames, ease):
     return begun(t) / whole if t <= frames / 2 else 1 - begun(frames - t) / whole
 
 
-SIGNATURE = 400, 120  # the size of c2/signature
+SIGNATURE = 400, 120  # the size of a picture of c2/signature_0 and _1
 WRITING = 60, 120  # the frames in which the 64 pictures of the writing hand run
-# The signature: half the height of its strokes along the way, and how far they turn back into loops.
-STROKES = (0, 14, 2), (.10, 50, 15), (.24, 24, 13), (.38, 42, 15), (.52, 20, 13), (.68, 28, 14), (.82, 12, 6), (1, 3, 0)
+INK_FROM = 11  # the hand's picture with which the ink begins; there is one picture of the ink for each of the hand
+# The signature: how high above its line the pen turns (a top after every bottom), and how far it swings to the side
+# there. The hand and the ink are both drawn along it.
+TURNS = 20, 78, -6, 22, -28, 34, -2, 12, 2, 66, -26, 58, -12
+SWING = 2, 18, 18, 18, 17, 17, 15, 8, 13, 17, 17, 14, -2
 
 
 def writing_x(f):
@@ -63,15 +66,23 @@ def writing_x(f):
 
 
 def pen(f):
-    """The quill's tip on the signature, in its pixels: the arm glides, the fingers draw the strokes around it."""
-    along = (writing_x(f) - 10) / 382
-    for (a, h0, w0), (b, h1, w1) in zip(STROKES, STROKES[1:]):
-        if along <= b:
-            t = (1 - math.cos(math.pi * (along - a) / (b - a))) / 2
-            high, wide = h0 + (h1 - h0) * t, w0 + (w1 - w0) * t
-            break
-    turn = 2 * math.pi * 6 * along
-    return writing_x(f) + wide * math.sin(turn), 62 + high * math.cos(turn)
+    """The quill's tip on the signature at frame `f`, in its pixels: the arm glides, the fingers draw loops of many
+    sizes and a closing sweep around it."""
+    along = (writing_x(f) - 10) / 382 * (len(TURNS) - 1)
+    k = min(len(TURNS) - 2, int(along))
+    t = (1 - math.cos(math.pi * (along - k))) / 2
+    high, wide = (v[k] + (v[k + 1] - v[k]) * t for v in (TURNS, SWING))
+    return writing_x(f) + wide * math.sin(math.pi * along) + .02 * high, 84 - high
+
+
+def writing(f):
+    """The picture of the writing hand (0..63) on frame `f`."""
+    return min(63, max(0, f - WRITING[0]) * 64 // WRITING[1])
+
+
+def drawn_at(k):
+    """The moment of `pen` that picture `k` of the writing hand shows: the middle of its time."""
+    return WRITING[0] + (k + .5) * WRITING[1] / 64
 
 
 def _cut1(f):
@@ -131,9 +142,6 @@ def _cut1(f):
 
 WRITING_TIP = 66, 330  # the quill's tip in the pictures of hand_quill while the pen is on the middle of a stroke
 COINS = {'left': (1040, 372), 'middle': (1070, 444), 'right': (1130, 404)}  # where they lie before the hand comes
-INKED = [0]  # the share of the signature that is written at each frame from 80 to 171
-for _f in range(81, 172):
-    INKED.append(max(INKED[-1], pen(_f)[0] / SIGNATURE[0]) if _f < 171 else 1)
 
 
 def _cut2(f):
@@ -141,12 +149,13 @@ def _cut2(f):
         return {}
     layers = {'c2/desk': Placement(0, 0)}
     if f > 80:
-        layers['c2/signature'] = Placement(520, 540, reveal=INKED[min(f, 171) - 80])
+        ink = writing(min(f, 171)) - INK_FROM
+        layers[f'c2/signature_{ink // 25}'] = Placement(520, 540, frame=ink % 25)
     push = 220 * glide(f, 222, 50, 10)
     for name, (x, y) in COINS.items():
         layers[f'c2/coin#{name}'] = Placement(x, y + push)
     if f < 200:
-        picture = min(63, max(0, f - WRITING[0]) * 64 // WRITING[1])
+        picture = writing(f)
         away, come = ramp(f, 171, 29), 1 - ramp(f, 24, 54)
         layers[f'c2/hand_quill_{picture // 16}'] = Placement(
             520 + writing_x(f) - WRITING_TIP[0] + 70 * come + 700 * away, 600 - WRITING_TIP[1] + 50 * come + 330 * away,
@@ -211,7 +220,7 @@ def _cut3(f):
             stand(f'c3/crate#{n}', 780 - 76 * (n - sum(slid[:n])), 568)
     stand('c3/cart', 832, 444, frame=f // 60)
     picture = loading(f)
-    stand(f'c3/hero_load_{picture // 32}', 780, 458, frame=picture % 32)
+    stand(f'c3/hero_load_{picture // 32}', 760, 458, frame=picture % 32)
     if f < 24:
         layers['fill/white'] = Placement(0, 0, alpha=1 - ramp(f, -1, 25))
     return layers

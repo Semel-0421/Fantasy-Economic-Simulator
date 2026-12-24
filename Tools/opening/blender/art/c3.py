@@ -61,6 +61,7 @@ GREEN_FRUIT = ramp('ink teal2 leaf gold cream')
 STONE = ramp('ink plum rose haze white')
 
 # The stage. The camera's screen is 800 x 450 art pixels; the pan shows x from 0..800 to 240..1040.
+HERO_SIZE = 300, 360  # wide enough for a crate in the cart's right-hand places
 HERO = 455, -94  # the middle of the protagonist's picture; the feet are 84 below it
 CART = 546, -97  # the middle of the cart's picture
 CART_FROM_HERO = CART[0] - HERO[0], CART[1] - HERO[1]
@@ -271,7 +272,7 @@ def hero(p, focus, hands, load=None, dip=0., look=0.):
     shoulders = [(chest[0] + s * 16.5, chest[1] - 3 + s * slope * .5) for s in (-1, 1)]
     inside = [hands[0][0] > chest[0] - 20, hands[1][0] < chest[0] + 20]  # an arm that reaches past the body
     if load:  # on a canvas of its own: the figure's bold outline does not go around the crate
-        p.load = Flat(260, 360)
+        p.load = Flat(*HERO_SIZE)
         load(p.load)
     for s in (0, 1):
         if inside[s]:
@@ -380,13 +381,14 @@ def in_front(n):
     for m in range(n):
         if SLOTS[m] > SLOTS[n]:
             crate(p, *slot(m), -27, 9)
-    left, top = 100 + 130 - CART_FROM_HERO[0] - 65, 100 + 100 + CART_FROM_HERO[1] - 90  # its corner in the padded cart
-    return np.pad(cart_parts()[2] | p.solid(), 100)[top:top + 180, left:left + 130]
+    wide = HERO_SIZE[0] // 2
+    left, top = 100 + 130 - CART_FROM_HERO[0] - wide // 2, 100 + 100 + CART_FROM_HERO[1] - 90  # its corner in the padded cart
+    return np.pad(cart_parts()[2] | p.solid(), 100)[top:top + 180, left:left + wide]
 
 
 def hero_load(k):
     """Pictures 0 to 15 fetch a crate; then twelve for each of the four crates that go onto the cart."""
-    p = Flat(260, 360)
+    p = Flat(*HERO_SIZE)
     if k < 16:
         fetch(p, k)
     else:
@@ -579,9 +581,9 @@ def pennant(k):
     p.fill(mask, flag, 2)
     p.shade(np.cos(a) < -.35, flag, 1)
     p.shade(abs(v) < 2.2, flag, 3)
-    pole = cel(p, box(p, 33, 37, -46, 22), BOARD, (-2, 0), None)
+    pole = cel(p, box(p, 33, 37, -46, 19), BOARD, (-2, 0), None)
     p.shade(p.x > 36, pole, LIGHT)
-    p.fill(p.ellipse(35, 23, 3.4, 3.4), p.part(GOLD), 2)
+    p.fill(p.ellipse(35, 19.5, 3.4, 3.4), p.part(GOLD), 2)
     return p
 
 
@@ -849,6 +851,8 @@ def main():
             random.seed(name)
             p = make(k)
             done.append(p if isinstance(p, np.ndarray) else p.paint(PALETTE, 'outer' if name == 'merchant' else False))
+            if name.startswith(('hero', 'pennant')) and (done[-1][0, :, 3].any() or done[-1][:, [0, 1, -2, -1], 3].any()):
+                sys.exit(f'{name}: picture {k} is cut off at the edge of its canvas')
             if len(pictures) > 1:  # clear margins: smooth scaling must not reach the neighbouring picture
                 done[-1][:, [0, -1], 3] = 0
         save_sheet(ART / f'{name}.png', done)

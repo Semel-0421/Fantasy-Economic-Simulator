@@ -764,3 +764,78 @@ fn a_dear_coin_pays_the_last_coins_of_a_claim() {
     assert!((20..=26).contains(&s.recovered(junior)));
     assert!(!s.estate().exists());
 }
+
+/// The estate of another row at the same place, with an open claim of `creditor`.
+fn neighbour(s: &mut Scene, row: i32, creditor: Account, open: i64) -> i32 {
+    let (home, currency) = (s.solo.home, s.solo.currency());
+    s.solo.world_mut().get_mut::<AgentTable>().home[row as usize] = home;
+    let group = open_batch(s.solo.ctx(), row);
+    let claim = EstateClaim::new(PayRank::Operating, creditor, (open, currency));
+    inherit_claims(s.solo.world_mut(), row, vec![claim]);
+    group
+}
+
+fn exists(s: &Scene, row: i32) -> bool {
+    estate(s.solo.world(), row).is_some_and(MerchantEstate::exists)
+}
+
+/// It has nothing itself, but another estate still sells goods whose price it gets.
+#[test]
+fn an_estate_waits_for_what_another_may_pay_it() {
+    let mut s = Scene::new();
+    let last = add_group(&mut s.solo);
+    let heir = neighbour(&mut s, 1, Account::Group(last), 30);
+    let through = neighbour(&mut s, 2, Account::Group(heir), 100);
+    let claim = EstateClaim::new(
+        PayRank::Tax,
+        Account::Group(through),
+        (25, s.solo.currency()),
+    );
+    s.batch(0).claims.push(claim);
+    s.shelve(5);
+    for _ in 0..3 {
+        s.next_week();
+        s.pay();
+        assert!(exists(&s, 1) && exists(&s, 2));
+    }
+    s.reloads();
+    s.sell(5, 5);
+    for _ in 0..3 {
+        s.pay();
+        s.next_week();
+    }
+    assert_eq!(s.cash(last), 25);
+    assert_eq!((s.cash(heir), s.cash(through)), (0, 0));
+    for row in [s.solo.row, 1, 2] {
+        assert!(!exists(&s, row), "{row}");
+    }
+}
+
+/// Each owes the other more than there is: both end once neither has anything to pay.
+#[test]
+fn two_estates_that_owe_each_other_both_end() {
+    let mut s = Scene::new();
+    let own = Account::Group(s.group);
+    let other = neighbour(&mut s, 1, own, 1_000);
+    let claim = EstateClaim::new(
+        PayRank::Operating,
+        Account::Group(other),
+        (60, s.solo.currency()),
+    );
+    s.batch(0).claims.push(claim);
+    s.shelve(5);
+    s.next_week();
+    s.pay();
+    assert!(exists(&s, s.solo.row) && exists(&s, 1));
+    s.sell(5, 5);
+    let mut weeks = 0;
+    while exists(&s, s.solo.row) || exists(&s, 1) {
+        s.next_week();
+        s.pay();
+        weeks += 1;
+        assert!(weeks < 20, "{:?}", s.estate());
+    }
+    // The coins went to and fro until the first owed nothing more; the rest is its owner's.
+    assert_eq!((s.cash(s.group), s.cash(other)), (0, 0));
+    assert_eq!(s.cash(s.solo.owner), 25);
+}

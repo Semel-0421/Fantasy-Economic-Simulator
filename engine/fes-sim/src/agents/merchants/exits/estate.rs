@@ -293,6 +293,14 @@ impl MerchantEstate {
             || self.batches.iter().any(|batch| !batch.lots.is_empty())
     }
 
+    /// Who may still get coins or goods from it.
+    fn payees(&self) -> BTreeSet<Account> {
+        let claims = self.batches.iter().flat_map(|batch| &batch.claims);
+        let owed = claims.flat_map(|claim| claim.payees().into_iter().map(|(who, _)| who));
+        owed.chain(self.client.iter().map(|held| held.owner))
+            .collect()
+    }
+
     /// What may still come to `from` comes to `to`: claims, borne losses and goods kept for it.
     fn pass_rights(&mut self, from: Account, to: Account) {
         for held in self.client.iter_mut().filter(|held| held.owner == from) {
@@ -641,16 +649,23 @@ pub(crate) fn pay_estates(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
         .filter(|(_, estate)| estate.exists())
         .map(|(&row, _)| row)
         .collect();
+    // What each has left that no exchange waits for: too little to be paid out.
+    let mut idle = BTreeMap::new();
     for row in open {
         let mut estate = take_estate(&mut ctx.world, row);
         let coins_wait = Payout::new(ctx, budget, (row, &mut estate)).run();
         shelve(ctx, &mut estate);
         return_to_clients(ctx, &mut estate);
         if !coins_wait {
-            end_if_empty(&mut ctx.world, &mut estate);
+            idle.insert(row, cash_of(&ctx.world, &estate));
         }
         put_estate(&mut ctx.world, row, estate);
     }
+    end_idle(&mut ctx.world, &idle);
+}
+
+fn cash_of(world: &WorldState, estate: &MerchantEstate) -> i64 {
+    world.get::<GroupTable>().cash[estate.group as usize]
 }
 
 /// Clients get their goods back where a shelf or a warehouse has room.
@@ -718,22 +733,36 @@ fn shelve_lot(
     Some((cell as i32, sequence))
 }
 
-/// Ends an estate that has nothing left to sell, to collect or to pay out. Its open claims end with
-/// it, because their loss is booked, and so does what it still owes for storage. Coins too few to
-/// buy one abroad stay with the group for the row's next batch.
-fn end_if_empty(world: &mut WorldState, estate: &mut MerchantEstate) {
-    let account = Account::Group(estate.group);
+/// Ends the estates that have nothing left to sell, to collect or to pay out, and that no estate
+/// which lives on may pay or return goods to. Two that only owe each other end together. Their open
+/// claims end with them, because their loss is booked, and so does what they still owe for storage.
+/// Coins too few to buy one abroad stay with the group for the row's next batch.
+fn end_idle(world: &mut WorldState, idle: &BTreeMap<i32, i64>) {
     let table = world.get::<ContractTable>();
-    let collects = table
-        .partnership
-        .capital_debts
-        .iter()
-        .any(|debt| debt.creditor == account);
-    if estate.holds_goods() || collects || !estate.receipts.is_empty() {
-        return;
+    let debts = table.partnership.capital_debts.iter();
+    let collects: BTreeSet<Account> = debts.map(|debt| debt.creditor).collect();
+    let live = table.exits.estates.iter().filter(|(_, own)| own.exists());
+    let (mut ending, mut living): (Vec<_>, Vec<_>) = live.partition(|(row, own)| {
+        !own.holds_goods()
+            && own.receipts.is_empty()
+            && !collects.contains(&Account::Group(own.group))
+            && idle.get(row) == Some(&cash_of(world, own))
+    });
+    while let Some((_, payer)) = living.pop() {
+        let payees = payer.payees();
+        let paid = |(_, own): &(&i32, &MerchantEstate)| payees.contains(&Account::Group(own.group));
+        let (kept, others) = ending.into_iter().partition(paid);
+        ending = others;
+        living.extend::<Vec<_>>(kept);
     }
-    estate.batches.clear();
-    MarketStore::close_market_fee_account(world, account);
+    let ended: Vec<_> = ending
+        .into_iter()
+        .map(|(&row, own)| (row, own.group))
+        .collect();
+    for (row, group) in ended {
+        estate_mut(world, row).batches.clear();
+        MarketStore::close_market_fee_account(world, Account::Group(group));
+    }
 }
 
 #[cfg(test)]

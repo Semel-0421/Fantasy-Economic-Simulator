@@ -112,6 +112,8 @@ slow-timeout = { period = "120s", terminate-after = 10 }
 filter = "binary_id(=fes-sim::integration) & test(=stock_market::stock_burst_stops_credit_in_every_nation_of_the_continent)"
 slow-timeout = { period = "60s", terminate-after = 10 }
 priority = 100
+# The engine works in several threads: beside three other tests this one took 592 s, alone 406 s.
+threads-required = 2
 
 # The eight tests on the shared full-scale start (`shared_world::fullscale_arrival`). The one above
 # has the longest limit, so it starts first and builds the start. One at a time, the others load

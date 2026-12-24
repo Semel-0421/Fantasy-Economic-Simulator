@@ -66,6 +66,19 @@ impl MerchantExitStats {
         }
     }
 
+    /// Nothing is ever counted down, and a loss is noted only when coins are lost.
+    fn is_sound(&self) -> bool {
+        let coins = [
+            self.recovered,
+            self.dormant_weeks,
+            self.calls,
+            self.distributions,
+        ];
+        let counters = self.bankruptcies.iter().chain(&self.dismissals);
+        let mut counters = counters.chain(&self.working_shares).chain(&coins);
+        counters.all(|&count| count >= 0) && self.written_off.values().all(|&lost| lost > 0)
+    }
+
     pub(crate) fn bankrupt(world: &mut WorldState, cause: BankruptcyCause) {
         Self::note(world, |stats| stats.bankruptcies[cause as usize] += 1);
     }
@@ -147,7 +160,11 @@ impl Component for MerchantExitStats {
         if !self.reads_version(version) {
             return Err(IoError::InvalidLength);
         }
-        *self = <Self as Wire>::read(reader)?;
+        let read = <Self as Wire>::read(reader)?;
+        if !read.is_sound() {
+            return Err(IoError::InvalidLength);
+        }
+        *self = read;
         Ok(())
     }
 }
@@ -199,4 +216,45 @@ pub fn members_without_account(world: &WorldState) -> Vec<i32> {
     };
     let rows = world.get::<AgentTable>().count() as i32;
     (0..rows).filter(missing).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reads(stats: &MerchantExitStats) -> bool {
+        let mut writer = DotNetWriter::new(vec![]);
+        Component::write(stats, &mut writer);
+        let bytes = writer.into_inner();
+        let mut loaded = MerchantExitStats::default();
+        let read = loaded.read(&mut DotNetReader::new(&bytes), VERSION);
+        read.is_ok_and(|()| loaded == *stats)
+    }
+
+    #[test]
+    fn a_section_no_engine_writes_is_refused() {
+        let lost = (PayRank::Tax, Bearer::Treasury);
+        let sound = MerchantExitStats {
+            bankruptcies: [0, 1, 2],
+            written_off: BTreeMap::from([(lost, 1)]),
+            ..MerchantExitStats::default()
+        };
+        assert!(reads(&sound) && reads(&MerchantExitStats::default()));
+        let breaks: [fn(&mut MerchantExitStats); 9] = [
+            |stats| stats.bankruptcies[1] = -1,
+            |stats| stats.dismissals[5] = -1,
+            |stats| stats.recovered = -1,
+            |stats| stats.dormant_weeks = -1,
+            |stats| stats.calls = -1,
+            |stats| stats.distributions = -1,
+            |stats| stats.working_shares[1] = -1,
+            |stats| stats.written_off.values_mut().for_each(|coins| *coins = 0),
+            |stats| stats.written_off.values_mut().for_each(|coins| *coins = -1),
+        ];
+        for (at, spoil) in breaks.into_iter().enumerate() {
+            let mut stats = sound.clone();
+            spoil(&mut stats);
+            assert!(!reads(&stats), "case {at}");
+        }
+    }
 }

@@ -14,17 +14,22 @@ DEPTH = {
         'c2/hand_push_2', 'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quill_3', 'fill/black',
         'c2/glow', 'c2/candle', 'c2/sparkle#left', 'c2/sparkle#middle', 'c2/sparkle#right', 'fill/amber',
         'fill/white'],
+    3: ['c3/sky', 'c3/buildings', 'c3/ground', 'c3/merchant', 'c3/pennant#0', 'c3/pennant#1', 'c3/pennant#2', 'c3/pennant#3',
+        'c3/stalls', 'c3/valance_red#0', 'c3/valance_red#1', 'c3/valance_red#2', 'c3/valance_teal#0', 'c3/valance_teal#1',
+        'c3/valance_teal#2', 'c3/crate#3', 'c3/crate#2', 'c3/crate#1', 'c3/crate#0', 'c3/cart', 'c3/hero_load_0',
+        'c3/hero_load_1', 'fill/white'],
 }
 SCALED = {  # sampled smoothly, because they move or their scale changes in the cut
     1: set(DEPTH[1]) - {'fill/black'},
     2: set(DEPTH[2]) - {'c2/desk', 'c2/signature', 'c2/glow', 'c2/candle', 'fill/black', 'fill/amber', 'fill/white'},
+    3: set(DEPTH[3]) - {'fill/white'},
 }
 SEE_THROUGH = {'c1/sun_glow', 'c1/window_glow'}  # any other layer with `#next` must have only clear and solid pixels
 
 
 def camera(cut, f):
     """The placement of each layer that shows on frame `f` of the cut."""
-    return {1: _cut1, 2: _cut2}.get(cut, lambda f: {})(f)
+    return {1: _cut1, 2: _cut2, 3: _cut3}.get(cut, lambda f: {})(f)
 
 
 def ramp(f, start, frames=20):
@@ -159,4 +164,51 @@ def _cut2(f):
     if f > 275:  # the candle's colour comes first, so that the dark does not turn grey on its way to white
         layers['fill/amber'] = Placement(0, 0, alpha=ramp(f, 275, 21))
         layers['fill/white'] = Placement(0, 0, alpha=ramp(f, 275, 24))
+    return layers
+
+
+def loading(f):
+    """The picture of the protagonist (0..63) on frame `f` of cut 3: 16 fetch a crate, then 12 for each of the four put
+    it on the cart. A crate is on the cart from frames 60, 120, 180 and 240; every picture stays for two frames, but
+    the hands rest on a crate for six before they lift it."""
+    n, t = divmod(f, 60)
+    if t < 10 and n:
+        return 16 + 12 * (n - 1) + 7 + t // 2
+    if n == 4:  # the work is done: a look back at the merchant
+        return min((f - 262) // 2, 3) if f >= 262 else 63
+    if t < 10:
+        return 27  # at rest
+    if t < 46:
+        return (t - 10) // 2 if t < 26 else max(7, (t - 14) // 2)
+    return 16 + 12 * n + (t - 46) // 2
+
+
+def _cut3(f):
+    pan = .5 - .5 * math.cos(math.pi * f / 299)
+    layers = {'c3/sky': Placement(-80 * pan, 0), 'c3/buildings': Placement(-240 * pan, 0)}
+
+    def stand(key, x, y, **kw):
+        """`x` and `y` are the corner before the pan. All that stands on the ground moves with it."""
+        layers[key] = Placement(x - 480 * pan, y, **kw)
+
+    def breeze(late):
+        return sprite_frame(f + late, 60, 2, True)
+    stand('c3/ground', 0, 0)
+    stand('c3/stalls', 0, 0)
+    slid = [ramp(f, 60 * n + 30, 24) for n in range(3)]  # the merchant pushes the next crate to the counter's end
+    push = sum(4 * s * (1 - s) for s in slid)
+    stand('c3/merchant', 526 + 10 * push, 424 + 2 * math.sin(2 * math.pi * f / 110) + 3 * push)
+    for n, (x, late) in enumerate(((118, 0), (366, 46), (716, 22), (964, 78))):
+        stand(f'c3/pennant#{n}', 2 * x, 212, frame=breeze(late))
+    for name, left, late in (('red', 118, 0), ('teal', 716, 50)):
+        for n in range(3):
+            stand(f'c3/valance_{name}#{n}', 2 * (left + 100 * n - 2), 416, frame=breeze(late))
+    for n in range(4):
+        if f < 60 * n + 24:  # from then on it is in the protagonist's hands, on the same pixels
+            stand(f'c3/crate#{n}', 780 - 76 * (n - sum(slid[:n])), 568)
+    stand('c3/cart', 832, 444, frame=f // 60)
+    picture = loading(f)
+    stand(f'c3/hero_load_{picture // 32}', 780, 458, frame=picture % 32)
+    if f < 24:
+        layers['fill/white'] = Placement(0, 0, alpha=1 - ramp(f, -1, 25))
     return layers

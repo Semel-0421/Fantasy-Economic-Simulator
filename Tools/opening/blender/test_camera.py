@@ -2,7 +2,7 @@ import json
 import math
 import unittest
 
-from camera import DEPTH, SCALED, SEE_THROUGH, camera, pen
+from camera import DEPTH, SCALED, SEE_THROUGH, camera, loading, pen
 from check_art import MANIFEST
 from cuts import CUTS
 from pixel import Placement
@@ -11,6 +11,7 @@ KEYS = json.loads(MANIFEST.read_text(encoding='utf-8'))
 DRIFTING = {'c1/clouds_far', 'c1/clouds_near', 'c1/fog_a', 'c1/fog_b', 'c1/sun', 'c1/sun_glow'}  # may sit between pixels
 MOVING = {'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quill_3', 'c2/hand_push_0', 'c2/hand_push_1',
           'c2/hand_push_2', 'c2/coin', 'c2/sparkle'}  # may sit between pixels while they move
+PANNING = {art.split('#')[0] for art in DEPTH[3]} - {'fill/white'}  # everything in cut 3 moves with the camera
 END = {  # what each cut shows on its last frame
     1: {
         'c1/sky': Placement(-16, -45, frame=9),
@@ -40,6 +41,25 @@ END = {  # what each cut shows on its last frame
         'fill/amber': Placement(0, 0),
         'fill/white': Placement(0, 0),
     },
+    3: {
+        'c3/sky': Placement(-80, 0),
+        'c3/buildings': Placement(-240, 0),
+        'c3/ground': Placement(-480, 0),
+        'c3/stalls': Placement(-480, 0),
+        'c3/merchant': Placement(46, 422.039835),
+        'c3/pennant#0': Placement(-244, 212, frame=29),
+        'c3/pennant#1': Placement(252, 212, frame=52),
+        'c3/pennant#2': Placement(952, 212, frame=40),
+        'c3/pennant#3': Placement(1448, 212, frame=8),
+        'c3/valance_red#0': Placement(-248, 416, frame=29),
+        'c3/valance_red#1': Placement(-48, 416, frame=29),
+        'c3/valance_red#2': Placement(152, 416, frame=29),
+        'c3/valance_teal#0': Placement(948, 416, frame=54),
+        'c3/valance_teal#1': Placement(1148, 416, frame=54),
+        'c3/valance_teal#2': Placement(1348, 416, frame=54),
+        'c3/cart': Placement(352, 444, frame=4),
+        'c3/hero_load_0': Placement(300, 458, frame=3),
+    },
 }
 
 
@@ -52,6 +72,7 @@ def frames_of(cut):
 
 
 CUT1, CUT2 = frames_of(CUTS[0]), frames_of(CUTS[1])
+CUT3 = frames_of(CUTS[2])
 COINS = 'c2/coin#left', 'c2/coin#middle', 'c2/coin#right'
 
 
@@ -83,7 +104,7 @@ class CameraTest(unittest.TestCase):
                 for key, p in layers.items():
                     if p.scale != 1:
                         self.assertIn(key, SCALED[cut.id])
-                    elif art_of(key) not in DRIFTING | MOVING:
+                    elif art_of(key) not in DRIFTING | MOVING | PANNING:
                         self.assertEqual((p.x % 1, p.y % 1), (0, 0), f'cut {cut.id} frame {f} {key}')
 
     def test_every_layer_is_known_and_shows_a_picture_it_has(self):
@@ -280,6 +301,68 @@ class CameraTest(unittest.TestCase):
         self.assertGreater(min(steps(white[275:])), 0)
         self.assertLess(max(steps(white)), .07)
         self.assertLess(max(steps(white)[275], steps(white)[298]), .01)
+
+    def test_cut_3_pan_glides_and_eases_in_and_out(self):
+        for name, way in (('sky', 80), ('buildings', 240), ('ground', 480), ('stalls', 480)):
+            x = [p[f'c3/{name}'].x for p in CUT3]
+            speed = steps(x)
+            self.assertEqual((x[0], round(x[299], 9)), (0, -way), name)
+            self.assertLess(max(speed), 0, name)  # it moves on every frame
+            self.assertGreater(min(speed), -way * .0053, name)
+            self.assertLess(max(-speed[0], -speed[-1]), way / 20000, name)
+            self.assertLess(max(map(abs, steps(speed))), way / 15000, name)
+
+    def test_cut_3_what_stands_on_the_ground_moves_with_it(self):
+        for key in DEPTH[3]:
+            if art_of(key) in {'c3/stalls', 'c3/cart', 'c3/hero_load_0', 'c3/hero_load_1', 'c3/pennant', 'c3/valance_red', 'c3/valance_teal'}:
+                stood = {(round(p[key].x - p['c3/ground'].x, 6), p[key].y) for p in CUT3 if key in p}
+                self.assertEqual(len(stood), 1, key)
+
+    def test_cut_3_a_crate_reaches_the_cart_on_every_beat(self):
+        self.assertEqual([p['c3/cart'].frame for p in CUT3], [f // 60 for f in range(300)])
+        for n in range(4):
+            self.assertEqual((loading(60 * n + 59), loading(60 * n + 60)), (16 + 12 * n + 6, 16 + 12 * n + 7))
+
+    def test_cut_3_a_crate_leaves_the_counter_as_the_hands_close_on_it(self):
+        for n in range(4):
+            seen = [f for f, p in enumerate(CUT3) if f'c3/crate#{n}' in p]
+            self.assertEqual(seen, list(range(60 * n + 24)))
+            self.assertEqual((loading(60 * n + 23), loading(60 * n + 24)), (6, 7))
+            last, hero = CUT3[seen[-1]][f'c3/crate#{n}'], CUT3[seen[-1]]['c3/hero_load_0']
+            # The crate's middle, in the two layers: 44 art pixels to the left and 11 above the hero picture's middle.
+            self.assertAlmostEqual(last.x + 42 - hero.x, 130 - 2 * 44)
+            self.assertAlmostEqual(last.y + 48 - hero.y, 180 - 2 * 11)
+
+    def test_cut_3_crates_never_overlap_and_start_softly(self):
+        for f, layers in enumerate(CUT3):
+            row = [layers[f'c3/crate#{n}'].x for n in range(4) if f'c3/crate#{n}' in layers]
+            for a, b in zip(row, row[1:]):
+                self.assertGreaterEqual(a - b, 76 - 1e-6, f)
+        way = [p['c3/crate#3'].x - p['c3/ground'].x for p in CUT3 if 'c3/crate#3' in p]
+        self.assertLess(max(map(abs, steps(steps(way)))), .9)
+
+    def test_cut_3_loading_shows_every_picture_for_two_frames(self):
+        shown = [loading(f) for f in range(300)]
+        for layers, picture in zip(CUT3, shown):
+            self.assertEqual([int(key[-1]) * 32 + p.frame for key, p in layers.items() if 'hero' in key], [picture])
+        self.assertEqual(set(shown), set(range(64)))
+        run = 1
+        for f in range(11, 250):
+            run = run + 1 if shown[f] == shown[f - 1] else 1
+            self.assertLessEqual(run, 6 if shown[f] == 7 else 2, f)  # the hands rest on the crate before they lift it
+
+    def test_cut_3_cloth_moves_30_pictures_a_second(self):
+        for key in DEPTH[3]:
+            if 'valance' in key or 'pennant' in key:
+                turns = [p[key].frame for p in CUT3]
+                self.assertEqual({(b - a) % 60 for a, b in zip(turns, turns[2:])}, {1}, key)
+
+    def test_cut_3_comes_out_of_cut_2s_white(self):
+        white = [p['fill/white'].alpha if 'fill/white' in p else 0 for p in CUT3]
+        self.assertGreater(white[0], .99)
+        self.assertLessEqual(max(steps(white)), 0)
+        self.assertGreater(min(steps(white)), -.07)
+        self.assertEqual(set(white[24:]), {0})
 
 
 if __name__ == '__main__':

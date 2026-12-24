@@ -372,6 +372,23 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-148 A state in trouble lowers its coin: credibility, emergencies, debasement, hoards, recoinage
+- Date: 2026-12-24 (the user's decisions of 2026-12-13, 12-22 and 12-23; Plan 4c, packages C1, C2, C3 and C4)
+- Context: spec `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md`, plan `Docs/superpowers/plans/2026-12-13-finance-4c-credibility.md`. It builds the third layer of DEC-144. Values are in `02_Data_Formats.md`; every one of them is [Draft] until the measurement of milestone M3.
+- Decision:
+  - Three figures a nation. Coin credibility follows the coin's record only, and a clean record adds up to a tenth over 1; fiscal credit follows debt, deficits and missed payments only; national credibility is the share of the money they could place that groups and the player's company keep in custody at the national bank. A coin is worth its metal and its issuer's clean record. Fiscal credit sets the spread on state bonds, and national credibility relieves it.
+  - Emergencies: a war or a disaster may come at a new year. The state pays a weekly bill to its towns from the wallet's excess, the crown's grant, new bonds and at last the wallet under its target; what is left is dropped. It offers metal, then pieces of treasure, ahead of each bill, and buys no metal meanwhile.
+  - Debasement: after deficit years, and deep in debt or unable to borrow, a state lowers its fineness by a step. It calls in its finer coins and pays them out as more pieces, which go to its wallet. There is no lobby and no command on it.
+  - Each continent has a standard coin, a quality and a trust, fixed for a year. Exchange rates read trust.
+  - Hoards: while quality is under 1, households put part of their idle money by, best coins first, before they save. The player may hoard at a trade bank, at the year's premium and a fee. A hoard is no money, earns nothing and secures no loan.
+  - Recoinage: after sound years, with enough metal, a state strikes at the standard again and buys in its debased coins at its own cost, one for one, hoarded coins included. Nobody's wallet changes. A deficit year pauses it.
+  - The papers print six new kinds of article, in the Gazette, each naming the nation. The `credibility` view carries the figures.
+- Amends DEC-146: "never over the path" now holds for standard minting only. Reminting may take the supply over the path; the supply is the start supply, the standard coins minted and the extra pieces, and no nation of the continent mints standard coin until the path has grown past it.
+- Amends DEC-145: groups may keep custody at the national bank, so national custody has many holders. DEC-030: rates use the price index divided by trust.
+- [Draft] Every value: the keys `credibility.*`, `custody.*`, `emergency.*`, `hoard.*`, `recoin.*`, `coinage.debase_*`, `coinage.min_fineness_permille`, `coinage.deep_deficit_permille`, `coinage.remint_*` and `coinage.standard_*`.
+- Not measured yet: how often emergencies, debasements and recoinages come, and what hoarding does to lending.
+- Impact: [SYS-BANKING](systems/SYS_BANKING.md), 02_Data_Formats
+
 ### DEC-147 Mining rights, physical metal and treasure
 - Date: 2026-12-21
 - DEC-147 replaces numeric deposits and automatic extraction in the coinage design (DEC-146). Mines need national rights. The capital's annual price guides each metal's quota. The crown can buy output before storage or sale, then bid at the capital. Only purchased metal and melted pieces replenish starting bullion.

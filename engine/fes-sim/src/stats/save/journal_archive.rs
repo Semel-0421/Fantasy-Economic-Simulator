@@ -521,7 +521,7 @@ fn carriage_links_survive_active_save_and_archive_without_extra_postings() {
         sim.step().unwrap();
     }
     let closing_turn = sim.turn();
-    assert_eq!(super::save_section(sim.world()).version, 25);
+    assert_eq!(super::save_section(sim.world()).version, 27);
     let record = crate::stats::Record {
         kind: crate::stats::TransferKind::CarriageFreight,
         ..sim.world().journal.records()[0]
@@ -540,7 +540,7 @@ fn carriage_links_survive_active_save_and_archive_without_extra_postings() {
     assert_eq!(journal.records().len(), index + 1);
     let expected = BTreeMap::from([(index, vec![(1, 3), (5, 4), (7, 12)])]);
     assert_eq!(journal.carriage_links(), &expected);
-    assert_eq!(super::save_section(sim.world()).version, 25);
+    assert_eq!(super::save_section(sim.world()).version, 27);
 
     fn reload(sim: &crate::Simulation) -> crate::Simulation {
         let services = &sim.context().services;
@@ -560,7 +560,7 @@ fn carriage_links_survive_active_save_and_archive_without_extra_postings() {
     assert_eq!(loaded.world().journal.carriage_links(), &expected);
     loaded.step().unwrap();
     assert!(loaded.world().journal.carriage_links().is_empty());
-    assert_eq!(super::save_section(loaded.world()).version, 25);
+    assert_eq!(super::save_section(loaded.world()).version, 27);
     let loaded = reload(&loaded);
     let period = loaded
         .world()
@@ -601,7 +601,7 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
     let cash = journal.records().len();
     journal.accrue_freight(entry, delivery);
     assert_eq!(journal.records().len(), cash);
-    assert_eq!(super::save_section(sim.world()).version, 25);
+    assert_eq!(super::save_section(sim.world()).version, 27);
 
     let reload = |sim: &crate::Simulation| {
         let services = &sim.context().services;
@@ -623,7 +623,7 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
     );
     loaded.step().unwrap();
     let loaded = reload(&loaded);
-    assert_eq!(super::save_section(loaded.world()).version, 25);
+    assert_eq!(super::save_section(loaded.world()).version, 27);
     assert_eq!(loaded.world().journal.freight_services().count(), 0);
     let period = loaded
         .world()

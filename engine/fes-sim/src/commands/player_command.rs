@@ -7,6 +7,7 @@ use super::facility::{
     BuyFacility, ExpandFacility, FoundCompany, MoveFacilityCash, RepurposeFacility,
     SetFacilityControl,
 };
+use super::hoard::{BuyHoard, SellHoard};
 use super::licenses::{BuyLicense, BuyShip, BuyTradeLicense, Lobby, SellShip};
 use super::mining::BuyMiningRight;
 use super::places::{BuildRoad, BuyPlot, JoinGuild, MoveGuildHallCargo, SellPlot};
@@ -220,6 +221,16 @@ pub enum PlayerCommand {
         bank: i32,
         units: i64,
     },
+    BuyHoard {
+        bank: i32,
+        coins: i64,
+    },
+    SellHoard {
+        bank: i32,
+        issuer: i32,
+        fineness: i32,
+        coins: i64,
+    },
     BuyBankShare {
         bank: i32,
         count: i64,
@@ -424,6 +435,18 @@ impl PlayerCommand {
             }),
             P::BuyFundUnits { bank, coins } => Box::new(BuyFundUnits { bank, coins }),
             P::RedeemFundUnits { bank, units } => Box::new(RedeemFundUnits { bank, units }),
+            P::BuyHoard { bank, coins } => Box::new(BuyHoard { bank, coins }),
+            P::SellHoard {
+                bank,
+                issuer,
+                fineness,
+                coins,
+            } => Box::new(SellHoard {
+                bank,
+                issuer,
+                fineness,
+                coins,
+            }),
             P::BuyBankShare { bank, count } => Box::new(BuyBankShare { bank, count }),
             P::SellBankShare { bank, count } => Box::new(SellBankShare { bank, count }),
             P::SetBankPolicy { bank, policy } => Box::new(SetBankPolicy { bank, policy }),
@@ -556,6 +579,13 @@ from_command! {
     OpenTermDeposit { bank, term_weeks, amount },
     BuyFundUnits { bank, coins },
     RedeemFundUnits { bank, units },
+    BuyHoard { bank, coins },
+    SellHoard {
+                bank,
+                issuer,
+                fineness,
+                coins
+            },
     BuyBankShare { bank, count },
     SellBankShare { bank, count },
     SetBankPolicy { bank, policy },

@@ -11,6 +11,7 @@ use super::private_banks::fund::{fund_holder, FundTable};
 use super::private_banks::{invest, PrivateBanks};
 use super::purses::PurseState;
 use crate::economy::coinage_split::split_by_remainder;
+use crate::economy::hoards::idle_money;
 use crate::economy::HouseholdCash;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
@@ -39,8 +40,8 @@ pub fn offers_of(
     }
     offers.groups[groups.count()..].fill(0);
     for n in 0..offers.houses.len() {
-        let spare = cash.cash[n] - i64::from(config.bond_keep_weeks) * cash.desired[n];
-        offers.houses[n] = config.bond_buy_share.mul_int(spare.max(0));
+        let spare = idle_money(world, config, n as i32);
+        offers.houses[n] = config.bond_buy_share.mul_int(spare);
     }
     for g in 0..groups.count() {
         offers.groups[g] = if is_bank(groups.kind[g]) {
@@ -81,15 +82,14 @@ pub(crate) fn depositors(
     world: &WorldState,
     config: &SimulationConfig,
 ) -> Vec<(Account, i32, i64)> {
-    let cash = world.get::<HouseholdCash>();
     let purses = world.get::<PurseState>();
     let groups = world.get::<GroupTable>();
     let mut out = Vec::new();
     for (nation, nodes) in purses.nation_nodes.iter().enumerate() {
         for &node in nodes {
-            let n = node as usize;
-            let spare = cash.cash[n] - i64::from(config.bond_keep_weeks) * cash.desired[n];
-            let amount = config.bond_buy_share.mul_int(spare.max(0));
+            let amount = config
+                .bond_buy_share
+                .mul_int(idle_money(world, config, node));
             if amount > 0 {
                 out.push((Account::Households(node), nation as i32, amount));
             }
@@ -832,6 +832,7 @@ mod tests {
             subject: Some(0),
             kind: ArticleKind::Contract,
             sentiment: -500,
+            nation: None,
         };
         world.newspapers.issues.insert(
             (continent, paper),

@@ -84,8 +84,8 @@ pub struct Coinage {
     pub ledger_issuer: Vec<i32>,
     pub ledger_fineness: Vec<i32>,
     pub ledger_coins: Vec<i64>,
-    /// Per row: the coins held in hoards (Plan 4c S3; 0 until the hoards of Task 4). The row's
-    /// circulating coins are its coins less these.
+    /// Per row: the coins held in hoards (Plan 4c S3, H1a). The row's circulating coins are its
+    /// coins less these.
     pub ledger_hoarded: Vec<i64>,
 }
 
@@ -236,6 +236,22 @@ impl Coinage {
         self.ledger_hoarded.insert(i, 0);
     }
 
+    /// Moves `coins` of the row into the hoards, or out of them when negative (H1a).
+    pub fn hoard(&mut self, continent: i32, (issuer, fineness): (i32, i32), coins: i64) {
+        if coins == 0 {
+            return;
+        }
+        let key = (continent, issuer, fineness);
+        let row = (0..self.ledger_coins.len()).find(|&i| {
+            let (c, n) = (self.ledger_continent[i], self.ledger_issuer[i]);
+            (c, n, self.ledger_fineness[i]) == key
+        });
+        let row = row.expect("hoarded coins have a ledger row");
+        let hoarded = self.ledger_hoarded[row] + coins;
+        assert!((0..=self.ledger_coins[row]).contains(&hoarded));
+        self.ledger_hoarded[row] = hoarded;
+    }
+
     /// (issuer, fineness, circulating coins) of the continent's rows (S1, S3).
     pub fn circulating(&self, continent: i32) -> impl Iterator<Item = (i32, i32, i64)> + '_ {
         (0..self.ledger_coins.len())
@@ -246,6 +262,23 @@ impl Coinage {
                     self.ledger_fineness[i],
                     self.ledger_coins[i] - self.ledger_hoarded[i],
                 )
+            })
+    }
+
+    /// The circulating coins of one row, 0 without the row.
+    pub fn circulating_of(&self, continent: i32, row: (i32, i32)) -> i64 {
+        self.circulating(continent)
+            .find(|&(issuer, fineness, _)| (issuer, fineness) == row)
+            .map_or(0, |(_, _, coins)| coins)
+    }
+
+    /// ((issuer, fineness), hoarded coins) of the continent's rows that have some.
+    pub(crate) fn hoarded(&self, continent: i32) -> impl Iterator<Item = ((i32, i32), i128)> + '_ {
+        (0..self.ledger_coins.len())
+            .filter(move |&i| self.ledger_continent[i] == continent && self.ledger_hoarded[i] != 0)
+            .map(|i| {
+                let row = (self.ledger_issuer[i], self.ledger_fineness[i]);
+                (row, i128::from(self.ledger_hoarded[i]))
             })
     }
 
@@ -332,6 +365,34 @@ impl Coinage {
             .collect()
     }
 
+    /// Takes metal from bullion into coins; returns its cost.
+    fn spend(&mut self, nation: usize, (solith, argen): (i64, i64)) -> i64 {
+        let mut cost = 0;
+        for (metal, units) in [(SOLITH, solith), (ARGEN, argen)] {
+            cost += self.take_cost(nation, metal, units);
+            self.bullion[metal][nation] -= units;
+            self.struck[metal][nation] += units;
+        }
+        cost
+    }
+
+    /// R3: `coins` of the nation's row, `hoarded` of them from hoards, become coins of fineness
+    /// `to` with the metal of its bullion. No gain is booked.
+    pub(crate) fn restrike(
+        &mut self,
+        (nation, continent): (usize, i32),
+        (from, to): (i32, i32),
+        (coins, hoarded): (i64, i64),
+        metal: (i64, i64),
+    ) {
+        let issuer = nation as i32;
+        self.spend(nation, metal);
+        self.hoard(continent, (issuer, from), -hoarded);
+        self.book(continent, issuer, from, -coins);
+        self.book(continent, issuer, to, coins);
+        self.hoard(continent, (issuer, to), hoarded);
+    }
+
     /// Takes the metal and its cost from bullion, counts it struck and books the coins it backs at
     /// `fineness` (D2) and the gain (Y2); returns the coins.
     pub fn strike(
@@ -341,13 +402,9 @@ impl Coinage {
         (solith, argen): (i64, i64),
         rules: &CoinageRules,
     ) -> i64 {
-        let mut cost = 0;
-        for (metal, units) in [(SOLITH, solith), (ARGEN, argen)] {
-            cost += self.take_cost(nation, metal, units);
-            self.bullion[metal][nation] -= units;
-            self.struck[metal][nation] += units;
-            self.struck_last_year[metal][nation] += units;
-        }
+        let cost = self.spend(nation, (solith, argen));
+        self.struck_last_year[SOLITH][nation] += solith;
+        self.struck_last_year[ARGEN][nation] += argen;
         let worth = solith * rules.par[SOLITH] + argen * rules.par[ARGEN];
         let coins = coins_for_metal(worth, fineness, rules.fineness);
         self.minted_last_year[nation] += coins;

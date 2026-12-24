@@ -1,7 +1,7 @@
 //! Debasement and reminting (Plan 4c, spec D1 to D7): a state in fiscal trouble lowers the fineness
 //! it strikes at, then calls in its older coins for more pieces of the same metal.
 use super::coinage::{Coinage, CoinageRules, COIN_LIMIT};
-use super::credibility::Credibility;
+use super::credibility::{Credibility, RECOINING};
 use super::credibility_math::{
     extra_pieces, should_debase, should_debase_in_emergency, step_coin_base,
 };
@@ -34,14 +34,15 @@ pub fn decide(world: &mut WorldState, config: &SimulationConfig, year: i32) -> V
     for n in 0..world.get::<Credibility>().nation_count() {
         let old = world.get::<Credibility>().fineness[n];
         let new = (old - k.step_permille).max(k.min_fineness_permille);
-        // R6: a nation in recoinage does not debase.
-        let recoining = world.get::<Credibility>().recoining[n] != 0;
+        // R6: a nation in recoinage does not debase; one that has paused may.
+        let recoining = world.get::<Credibility>().recoining[n] == RECOINING;
         if new >= old || recoining || !in_trouble(world, config, n) {
             continue;
         }
         let cred = world.get_mut::<Credibility>();
         let c = &config.credibility;
         cred.fineness[n] = new;
+        cred.recoining[n] = 0;
         cred.bonus[n] = 0;
         cred.clean_years[n] = 0;
         cred.base[n] = step_coin_base(

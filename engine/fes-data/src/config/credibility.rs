@@ -54,7 +54,9 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         return Err(bad("config.csv: custody.full_yield_permille must be >= 1, custody.flight_permille 1..=1000 and custody.spread_relief_permille 0..=1000."));
     }
     emergency(c, r)?;
-    debasement(c, r)
+    debasement(c, r)?;
+    hoard(c, r)?;
+    recoin(c, r)
 }
 
 fn emergency(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
@@ -99,6 +101,41 @@ fn debasement(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError>
         || k.deficit_years < 1
     {
         return Err(bad("config.csv: coinage.debase_step_permille and coinage.min_fineness_permille must be 1..=1000 and coinage.debase_deficit_years >= 1."));
+    }
+    Ok(())
+}
+
+fn recoin(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
+    let k = &mut c.recoin;
+    k.sound_years = r.int("recoin.sound_years", k.sound_years)?;
+    k.min_cover_permille = r.long("recoin.min_cover_permille", k.min_cover_permille)?;
+    k.restored_permille = r.long("recoin.restored_permille", k.restored_permille)?;
+    let shares = [k.min_cover_permille, k.restored_permille];
+    if k.sound_years < 0 || shares.iter().any(|share| !(0..=1000).contains(share)) {
+        return Err(bad("config.csv: recoin.sound_years must be >= 0; recoin.min_cover_permille and recoin.restored_permille 0..=1000."));
+    }
+    Ok(())
+}
+
+fn hoard(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
+    let k = &mut c.hoard;
+    k.household_permille = r.long("hoard.household_permille", k.household_permille)?;
+    k.release_years = r.int("hoard.release_years", k.release_years)?;
+    k.fee_permille = r.long("hoard.fee_permille", k.fee_permille)?;
+    k.bank_share_permille = r.long("hoard.bank_share_permille", k.bank_share_permille)?;
+    k.risk_permille = r.long("hoard.risk_permille", k.risk_permille)?;
+    k.risk_debt_permille = r.long("hoard.risk_debt_permille", k.risk_debt_permille)?;
+    let shares = [
+        k.household_permille,
+        k.fee_permille,
+        k.bank_share_permille,
+        k.risk_permille,
+        k.risk_debt_permille,
+    ];
+    if shares.iter().any(|share| !(0..=1000).contains(share))
+        || !(1..=100).contains(&k.release_years)
+    {
+        return Err(bad("config.csv: hoard.release_years must be 1..=100; hoard.household_permille, hoard.fee_permille, hoard.bank_share_permille, hoard.risk_permille and hoard.risk_debt_permille 0..=1000."));
     }
     Ok(())
 }

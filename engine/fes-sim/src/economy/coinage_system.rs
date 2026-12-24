@@ -7,8 +7,10 @@ use super::debasement::{decide, remint};
 use super::emergency::draw_emergencies;
 use super::fiscal::Fiscal;
 use super::national_credibility::update_national_credibility;
+use super::recoinage::recoin;
 use super::sovereign_sales::settle_sovereign_sales;
 use super::standard_coin::refresh_standard;
+use super::year_figures::close_year;
 use super::CurrencyState;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -91,6 +93,9 @@ impl System for CoinageSystem {
         }
         settle_sovereign_sales(ctx);
         let year = ctx.clock().year();
+        if ctx.world.try_get::<Credibility>().is_some() {
+            close_year(&mut ctx.world);
+        }
         // D0: the emergency draw comes first, then coin credibility and fiscal credit.
         draw_emergencies(ctx, year);
         let rules = CoinageRules::of(&ctx.services.database.config);
@@ -105,6 +110,13 @@ impl System for CoinageSystem {
             update_national_credibility(&mut ctx.world, config);
             for debased in decide(&mut ctx.world, config, year) {
                 ctx.events.publish(debased);
+            }
+            let recoinages = recoin(&mut ctx.world, config, year);
+            for started in recoinages.started {
+                ctx.events.publish(started);
+            }
+            for completed in recoinages.completed {
+                ctx.events.publish(completed);
             }
         }
         ctx.world.get_mut::<Coinage>().start_year();

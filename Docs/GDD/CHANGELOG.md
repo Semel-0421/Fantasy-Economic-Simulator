@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-24
+- DEC-148: a state in trouble lowers its coin (Plan 4c). Coin credibility, fiscal credit and national credibility; emergencies; debasement and reminting; a standard coin, quality and trust per continent; hoards of households and of the player; recoinage; six kinds of article and the `credibility` view. DEC-146 amended: only standard minting keeps to the path. Values are placeholders; not measured yet.
 - DEC-120 amended: the cash of a facility that closes is split by shares, so holders outside its group get their part; its shares and short sales end. A farm due to close stops sowing and closes after its standing crop is harvested.
 
 ## 2026-12-23

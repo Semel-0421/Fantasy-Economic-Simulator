@@ -524,15 +524,15 @@ pub fn resell(
     raise_as(world, offers, config, at, payment, Some(from))
 }
 
-/// Whether a buyer other than `payee` still has room for `LEAST_BOND_PART` of resold bonds in
-/// `nation`. The week's offers are built (`offers_of`).
+/// Whether a buyer other than `payee` still has room for `LEAST_BOND_PART` of `issuer`'s resold
+/// bonds in `nation` (-1 for any issuer's). The week's offers are built (`offers_of`).
 pub(crate) fn resale_has_room(
     world: &WorldState,
     offers: &BondOffers,
-    nation: i32,
+    (nation, issuer): (i32, i32),
     payee: Account,
 ) -> bool {
-    bond_buyers(world, offers, nation, -1, true)
+    bond_buyers(world, offers, nation, issuer, true)
         .iter()
         .any(|b| b.payer() != payee && b.available(world, offers) >= LEAST_BOND_PART)
 }

@@ -8,9 +8,10 @@ use fes_sim::agents::asset_prices::{
     households_holder, share_price, venture_price, Refs, PLAYER_HOLDER,
 };
 use fes_sim::agents::banks::BankState;
-use fes_sim::agents::credit::BondTable;
+use fes_sim::agents::bond_desk::offers_of;
+use fes_sim::agents::credit::{BondOffers, BondTable};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC};
-use fes_sim::agents::groups::GroupTable;
+use fes_sim::agents::groups::{GroupTable, KIND_COMPANY};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::private_banks::fund::{chosen_fund, fund_holder, subscribe};
 use fes_sim::agents::private_banks::PrivateBanks;
@@ -28,6 +29,7 @@ use fes_sim::commands::securities::{
 };
 use fes_sim::commands::travel::find_route;
 use fes_sim::economy::HouseholdCash;
+use fes_sim::stats::news::{Article, ArticleKind, Issue, Paper};
 use fes_sim::stats::Account;
 use fes_sim::world::roads::{MAX_CONDITION, PLAYER_OWNER};
 use fes_sim::world::{NodeBanks, NodeTable, RoadState, RouteTable};
@@ -899,6 +901,21 @@ fn the_player_sells_a_bond_to_those_with_idle_money() {
     );
 }
 
+const FROM_ONE_GOLD: &str = "Bonds trade from one gold up.";
+const NO_BUYER: &str = "No one is buying this week.";
+
+/// The order is refused with `text`; queued, it trades nothing.
+fn assert_no_bond_trade(sim: &mut Simulation, order: impl Command + Clone + 'static, text: &str) {
+    // Events of trades applied before are delivered in this week.
+    sim.step().expect("step");
+    assert_eq!(error(&order, sim).as_deref(), Some(text));
+    sim.queue(Box::new(order));
+    let report = sim.step().expect("step");
+    let names: Vec<&str> = report.events.iter().map(|e| e.name()).collect();
+    assert!(names.contains(&"CommandRejected"));
+    assert!(!names.contains(&"BondTraded"));
+}
+
 #[test]
 fn the_player_sells_no_bond_part_under_one_gold() {
     let (mut sim, nation) = at_branch();
@@ -906,12 +923,99 @@ fn the_player_sells_no_bond_part_under_one_gold() {
     let bonds = sim.context_mut().world.get_mut::<BondTable>();
     bonds.add(issuer, BOND_PLAYER_HOLDER, 50_000);
     idle_money_in_funds(&mut sim, nation);
-    for (amount, left) in [(99, 50_000), (100, 49_900), (250, 49_650)] {
+    for (amount, left) in [(100, 49_900), (250, 49_650)] {
         run(&mut sim, &SellBond { issuer, amount });
         assert_eq!(player_bonds(&sim, issuer), left, "a sale of {amount}");
     }
     let bonds = sim.world().get::<BondTable>();
     assert!(bonds.face.iter().all(|&face| face == 0 || face >= 100));
+    let none = SellBond { issuer, amount: 0 };
+    assert_eq!(
+        error(&none, &sim).as_deref(),
+        Some("Amount must be positive.")
+    );
+    assert_no_bond_trade(&mut sim, SellBond { issuer, amount: 99 }, FROM_ONE_GOLD);
+}
+
+#[test]
+fn the_player_buys_no_bond_under_one_gold() {
+    let (mut sim, nation) = at_branch();
+    let issuer = !nation;
+    common::fiscal::give_expected(&mut sim, nation as usize, 100_000_000);
+    let order = |amount| BuyBond { issuer, amount };
+    assert_eq!(error(&order(99), &sim).as_deref(), Some(FROM_ONE_GOLD));
+    run(&mut sim, &order(100));
+    assert_eq!(player_bonds(&sim, issuer), 100);
+    assert_no_bond_trade(&mut sim, order(99), FROM_ONE_GOLD);
+}
+
+/// The week's offers are `offers` alone, each backed by coins.
+fn only_offers(sim: &mut Simulation, offers: &[(usize, i64)]) {
+    let ctx = sim.context_mut();
+    let (turn, config) = (ctx.turn(), ctx.services.database.config.clone());
+    let mut week = BondOffers::default();
+    offers_of(&mut week, &ctx.world, &config, turn);
+    week.groups.fill(0);
+    week.funds.fill(0);
+    for &(group, coins) in offers {
+        week.groups[group] = coins;
+        ctx.world.get_mut::<GroupTable>().cash[group] = coins;
+    }
+    *ctx.services.get_mut::<BondOffers>() = week;
+}
+
+#[test]
+fn the_player_is_told_when_no_buyer_has_room_for_one_gold() {
+    let (mut sim, nation) = at_branch();
+    let seat = sim.world().get::<PurseState>().nation_nodes[nation as usize][0];
+    let groups = sim.context_mut().world.get_mut::<GroupTable>();
+    let [company, a, b] = [(); 3].map(|()| groups.add(KIND_COMPANY, seat, -1, 0, false) as usize);
+    for issuer in [!nation, company as i32] {
+        let bonds = sim.context_mut().world.get_mut::<BondTable>();
+        bonds.add(issuer, BOND_PLAYER_HOLDER, 50_000);
+    }
+    let sale = |issuer| SellBond {
+        issuer,
+        amount: 1_000,
+    };
+    let (state, own) = (sale(!nation), sale(company as i32));
+
+    only_offers(&mut sim, &[(a, 99), (b, 99)]);
+    let small_rooms = error(&state, &sim);
+    only_offers(&mut sim, &[(company, 5_000), (a, 99)]);
+    let own_issuer = error(&own, &sim);
+    only_offers(&mut sim, &[(a, 150)]);
+    assert_eq!(error(&own, &sim), None);
+    let ctx = sim.context_mut();
+    let turn = ctx.turn();
+    let continent = ctx.world.get::<PurseState>().continent_of(nation as usize);
+    for paper in [Paper::Gazette, Paper::Optimist, Paper::Pessimist] {
+        let article = Article {
+            paper,
+            continent,
+            subject: Some(company as i32),
+            kind: ArticleKind::Bankruptcy,
+            sentiment: -500,
+            nation: None,
+        };
+        let issue = Issue {
+            turn,
+            articles: vec![article],
+        };
+        let papers = &mut ctx.world.newspapers;
+        papers.issues.insert((continent, paper), issue);
+    }
+    // Of the 150 on offer a bad report leaves 75.
+    let bad_report = error(&own, &sim);
+    let told = Some(NO_BUYER.to_string());
+    assert_eq!(
+        [small_rooms, own_issuer, bad_report],
+        [(); 3].map(|()| told.clone())
+    );
+
+    only_offers(&mut sim, &[(a, 99), (b, 100)]);
+    run(&mut sim, &state);
+    assert_eq!(player_bonds(&sim, !nation), 49_900);
 }
 
 #[test]

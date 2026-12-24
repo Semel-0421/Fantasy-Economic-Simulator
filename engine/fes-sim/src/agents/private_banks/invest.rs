@@ -107,7 +107,7 @@ fn sell_bonds(
         let at = (turn, issuer, nation);
         let sold = resell(world, offers, config, at, (seller.account, amount), row);
         raised += sold;
-        if sold < amount && !resale_has_room(world, offers, nation, seller.account) {
+        if sold < amount && !resale_has_room(world, offers, (nation, -1), seller.account) {
             spent.insert(nation);
         }
     }

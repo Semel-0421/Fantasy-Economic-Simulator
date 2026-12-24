@@ -486,10 +486,10 @@ fn refusal(sim: &Simulation, cmd: &dyn Command) -> Option<String> {
 fn no_bond_before_week_14() {
     let mut sim = build_sample(&["credit.state_debt_permille,300"]);
     player_at_branch(&mut sim, 0);
-    fund_own_account(&mut sim, 0, 10);
+    fund_own_account(&mut sim, 0, 1000);
     let buy = BuyBond {
         issuer: !0,
-        amount: 1,
+        amount: 100,
     };
     let nations = fiscal(&sim).nation_count();
     for turn in 0..=12 {

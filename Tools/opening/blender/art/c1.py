@@ -420,23 +420,23 @@ def window_glow(size):
 
 
 def smoke(step):
-    """A drawing of the plume. Ten make a loop, in which every puff moves up to the next one's place, swells and breaks
-    up; the forty are that loop in each hour's light."""
-    step %= 10
+    """A drawing of the plume. Sixty make a loop of two seconds, in which every puff moves up to the next one's place,
+    swells and breaks up."""
+    random.seed('smoke')  # the same puffs in every hour's sheet
     m = Model('smoke')
     part = m.part(ramp('sky3 sky4 slate sky5 sky6 peach sand'), edge=0, shine=0, dither=.7, outline=False)
-    places, lanes = 4, 6
+    places, lanes = 2, 12
     for lane in range(lanes):  # puffs that start one after the other; each has its own shape all the way up
         puff = [(random.gauss(0, .5), random.gauss(0, .5), random.uniform(.25, .6), random.uniform(.3, .8), random.uniform(1, 1.7))
                 for _ in range(16)]
         for place in range(places):
-            t = (place + (lane / lanes + step / 10) % 1) / places
+            t = (place + (lane / lanes + step / 60) % 1) / places
             wide = 2.6 + 9 * t ** .8
             x, y = 40 - 72 * t ** 1.3 + 3 * math.sin(t * 9), -93 + 118 * t ** .9
             for dx, dy, r, gone, long in puff:
-                r *= wide * (1 - smooth(gone, gone + .35, t))
+                r *= wide * (1 - smooth(gone, min(gone + .35, 1), t))  # nothing is left when the loop drops it
                 if r > .6:
-                    m.ball(on_screen(x + dx * wide * (1 + t), y + dy * wide, 10 * place + lane), (r * long, r, r), part, 12, 8,
+                    m.ball(on_screen(x + dx * wide * (1 + t), y + dy * wide, 40 * t), (r * long, r, r), part, 12, 8,
                            tone=.18 - .06 * t, lit=.8, grain=.25)
     return m
 
@@ -662,7 +662,8 @@ KEYED = {  # layer: builder of one picture, light and colours of each picture, w
     'clouds_near': (clouds_near, CLOUD_LIGHT, HOURS, WIDE, H),
     'sun_glow': (sun_glow, FLAT, HOURS, 600, 600),
     'hills': (hills, FLAT, HOURS, W, H),
-    'smoke': (smoke, [v for v in CLOUD_LIGHT for _ in range(10)], [p for p in HOURS for _ in range(10)], 240, 400),
+    # A sheet for each hour: one with all of them would be too wide for a texture.
+    **{f'smoke_{k}': (smoke, [CLOUD_LIGHT[k]] * 60, [HOURS[k]] * 60, 240, 400) for k in range(4)},
     'houses': (houses, HOUSE_LIGHT, HOURS, W, H),
     'window_glow': (window_glow, [Light()] * 3, [PALETTE] * 3, 320, 320),
     'ground': (ground, GROUND_LIGHT, HOURS, W, H),

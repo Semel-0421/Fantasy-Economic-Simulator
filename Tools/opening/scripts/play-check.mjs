@@ -8,7 +8,7 @@ import {chromium} from 'playwright-core';
 const usage = 'usage: node scripts/play-check.mjs <file> [--min-seconds N] [--fps N]';
 const {values, positionals: [file, extra]} = parseArgs({
   allowPositionals: true,
-  options: {'min-seconds': {type: 'string'}, fps: {type: 'string', default: '30'}},
+  options: {'min-seconds': {type: 'string'}, fps: {type: 'string', default: '60'}},
 });
 const minSeconds = Number(values['min-seconds'] ?? 0);
 const fps = Number(values.fps);

@@ -1,10 +1,10 @@
 """The film's timeline. Imports nothing from Blender."""
 from typing import NamedTuple
 
-FPS = 30
+FPS = 60
 WIDTH = 1600
 HEIGHT = 900
-TOTAL = 1350
+TOTAL = 2700
 
 
 class Cut(NamedTuple):
@@ -14,14 +14,14 @@ class Cut(NamedTuple):
 
 
 CUTS = (
-    Cut(1, 0, 120),
-    Cut(2, 120, 150),
-    Cut(3, 270, 150),
-    Cut(4, 420, 180),
-    Cut(5, 600, 210),
-    Cut(6, 810, 120),
-    Cut(7, 930, 210),
-    Cut(8, 1140, 210),
+    Cut(1, 0, 240),
+    Cut(2, 240, 300),
+    Cut(3, 540, 300),
+    Cut(4, 840, 360),
+    Cut(5, 1200, 420),
+    Cut(6, 1620, 240),
+    Cut(7, 1860, 420),
+    Cut(8, 2280, 420),
 )
 
 

@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 class Placement(NamedTuple):
     """How a layer shows on one frame."""
-    x: float  # top-left corner in pixels, y down; whole at the layer's own size, may be fractional while scaled
+    x: float  # top-left corner in pixels, y down; whole at the layer's own size, unless the layer drifts or is scaled
     y: float
     scale: float = 1.0
     frame: int = 0  # sheet frame shown

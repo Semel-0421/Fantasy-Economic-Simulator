@@ -355,28 +355,31 @@ mod tests {
     }
 
     /// What is taken goes by what each quintile holds, past a node of 30 million gold as well.
+    fn check_cuts(total: i64, amount: i64) {
+        let mut cash = HouseholdCash::new(1, 1);
+        let held = [total / 20, total / 10, total / 8, total / 10 * 6];
+        cash.quintile_cash[..4].copy_from_slice(&held);
+        cash.quintile_cash[4] = total - held.iter().sum::<i64>();
+        let before = cash.quintile_cash.clone();
+        cash.take_from_holders(0, amount);
+        let mut taken = 0;
+        for (q, (had, has)) in before.iter().zip(&cash.quintile_cash).enumerate() {
+            let cut = had - has;
+            assert!(
+                (0..=*had).contains(&cut),
+                "{amount} of {total}: {cut} from quintile {q} with {had}"
+            );
+            taken += cut;
+        }
+        assert_eq!(taken, amount, "{amount} of {total}");
+    }
+
     #[test]
     fn a_cut_from_the_holders_stays_within_what_each_holds() {
         const GOLD: i64 = 100;
         for total in [1_000, 30_000_000 * GOLD, 50_000_000 * GOLD, 1 << 50] {
             for amount in [1, total / 3, total / 2 + 1, total / 10 * 9, total] {
-                let held = [total / 20, total / 10, total / 8, total / 10 * 6];
-                let mut cash = HouseholdCash::new(1, 1);
-                cash.quintile_cash[..4].copy_from_slice(&held);
-                cash.quintile_cash[4] = total - held.iter().sum::<i64>();
-                let before = cash.quintile_cash.clone();
-                cash.take_from_holders(0, amount);
-                let cuts: Vec<i64> = (0..QUINTILES)
-                    .map(|q| before[q] - cash.quintile_cash[q])
-                    .collect();
-                assert_eq!(cuts.iter().sum::<i64>(), amount, "{amount} of {total}");
-                for (q, cut) in cuts.iter().enumerate() {
-                    assert!(
-                        (0..=before[q]).contains(cut),
-                        "{amount} of {total}: {cut} from quintile {q} with {}",
-                        before[q]
-                    );
-                }
+                check_cuts(total, amount);
             }
         }
     }

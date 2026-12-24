@@ -199,6 +199,17 @@ pub fn coins_for_metal(metal_value: i64, fineness: i32, standard: i32) -> i64 {
     to_i64(rescale(metal_value, standard, fineness))
 }
 
+/// R2: the metal, in coin value at par, that lifts `coins` of `fineness` to the standard.
+pub fn metal_needed(coins: i64, fineness: i32, standard: i32) -> i64 {
+    let (lacking, standard) = (i128::from(standard - fineness), i128::from(standard.max(1)));
+    to_i64((i128::from(coins) * lacking + standard - 1) / standard)
+}
+
+/// R3: the coins of `fineness` that metal worth `metal_value` at par lifts to the standard.
+pub fn coins_covered(metal_value: i64, fineness: i32, standard: i32) -> i64 {
+    to_i64(rescale(metal_value, standard, standard - fineness))
+}
+
 /// coins × times ÷ by, rounded down once.
 fn rescale(coins: i64, times: i32, by: i32) -> i128 {
     i128::from(coins) * i128::from(times) / i128::from(by.max(1))

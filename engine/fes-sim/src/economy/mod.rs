@@ -11,6 +11,7 @@ pub mod emergency;
 pub mod fiscal;
 pub mod fiscal_math;
 pub mod fiscal_year;
+pub mod hoards;
 pub mod household_cash;
 pub mod households;
 pub mod layout;
@@ -23,12 +24,14 @@ pub mod modifier_fold;
 pub mod modifiers;
 pub mod national_credibility;
 pub mod pricing;
+pub mod recoinage;
 pub(crate) mod settlement;
 pub mod sovereign_sales;
 pub mod standard_coin;
 pub mod treasure;
 pub mod treasure_demand;
 pub mod world_events;
+pub mod year_figures;
 
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
@@ -120,7 +123,8 @@ impl Module for EconomyModule {
         GoldStandardCurrencyModel::initialize(&mut currency, &db.config, seed);
         let nations = nodes.level_count(fes_core::WorldLevel::Nation) as usize;
         let households = HouseholdState::new(nodes, &map, &db.config);
-        let cash = HouseholdCash::new(nodes.count(), markets.cell_count());
+        let node_count = nodes.count();
+        let cash = HouseholdCash::new(node_count, markets.cell_count());
         b.services.add(flows)?;
         b.services
             .add(CurrencyModelService(Box::new(GoldStandardCurrencyModel)))?;
@@ -133,6 +137,10 @@ impl Module for EconomyModule {
             continents,
             db.config.currency_standard_fineness_permille,
         ))?;
+        b.world
+            .add(hoards::HouseholdHoards::new(node_count, continents))?;
+        b.world
+            .add(hoards::PlayerHoards::new(continents, nations))?;
         b.world.add(MiningRights::new(nations))?;
         b.world
             .add(treasure::Treasure::new(&db, b.services.get(), nations))?;

@@ -3,6 +3,7 @@
 use crate::common;
 
 use common::banks::assert_full_reserve;
+use common::credibility::book_hoard;
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::DetRandom;
 use fes_sim::agents::BankState;
@@ -278,8 +279,8 @@ fn saves_round_trip_with_and_without_claims() {
     assert!(bank.group_custody.iter().all(|&c| c == 0), "claims drained");
     check_round_trip(&mut sim, "drained");
     // A hoarded coin (Coinage version 4).
-    let coinage = sim.context_mut().world.get_mut::<Coinage>();
-    coinage.ledger_hoarded[0] = coinage.ledger_coins[0] / 2;
+    let half = sim.world().get::<Coinage>().ledger_coins[0] / 2;
+    book_hoard(&mut sim, 0, half);
     check_round_trip(&mut sim, "hoarded");
 }
 

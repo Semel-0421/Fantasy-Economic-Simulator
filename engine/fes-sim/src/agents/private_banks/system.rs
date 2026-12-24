@@ -2,8 +2,10 @@
 use super::{fund, invest, postal, resolution, shares, term};
 use crate::agents::{bank_system, share_capital};
 use crate::context::SimContext;
+use crate::economy::hoards::household_hoarding;
 use crate::error::SimError;
 use crate::pipeline::{SimPhase, System};
+use std::sync::Arc;
 
 /// `agents.private_banks`, right after the national banks have collected the week's instalments.
 pub struct PrivateBankSystem;
@@ -22,6 +24,8 @@ impl System for PrivateBankSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let db = Arc::clone(&ctx.services.database);
+        household_hoarding(&mut ctx.world, &db.config);
         term::step(ctx);
         postal::step(ctx);
         invest::step(ctx);

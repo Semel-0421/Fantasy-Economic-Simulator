@@ -218,3 +218,65 @@ pub fn add_supply(world: &mut fes_sim::WorldState, continent: usize, coins: i64)
         coinage.book(continent as i32, issuer, fineness, coins);
     }
 }
+
+/// H1a: on every continent the hoarded coins of each ledger row are those the holders keep of it,
+/// and all of them stand in the hoard accounts.
+pub fn assert_hoard_identity(sim: &Simulation, what: &str) {
+    use fes_sim::economy::coinage::Coinage;
+    use fes_sim::economy::hoards::{HouseholdHoards, PlayerHoards};
+    use fes_sim::world::NodeTable;
+    use std::collections::BTreeMap;
+    let world = sim.world();
+    let nodes = sim.context().services.get::<NodeTable>();
+    let households = &world.get::<HouseholdHoards>().hoards;
+    let player = &world.get::<PlayerHoards>().hoards;
+    let at = |node: usize| nodes.continent[node];
+    let mut kept: BTreeMap<(i32, i32, i32), i64> = BTreeMap::new();
+    for i in 0..households.pieces.len() {
+        let continent = at(households.holder[i] as usize);
+        let key = (continent, households.issuer[i], households.fineness[i]);
+        *kept.entry(key).or_default() += households.pieces[i];
+    }
+    for i in 0..player.pieces.len() {
+        let key = (player.holder[i], player.issuer[i], player.fineness[i]);
+        *kept.entry(key).or_default() += player.pieces[i];
+    }
+    let c = world.get::<Coinage>();
+    let ledger: BTreeMap<_, _> = (0..c.ledger_coins.len())
+        .filter(|&i| c.ledger_hoarded[i] != 0)
+        .map(|i| {
+            let key = (c.ledger_continent[i], c.ledger_issuer[i]);
+            ((key.0, key.1, c.ledger_fineness[i]), c.ledger_hoarded[i])
+        })
+        .collect();
+    assert_eq!(ledger, kept, "{what}: rows");
+    let mut accounts = vec![0i64; super::continent_count(sim)];
+    for (account, coins) in Account::balances(world) {
+        match account {
+            Account::HouseholdHoard(node) => accounts[at(node as usize) as usize] += coins,
+            Account::PlayerHoard(c) => accounts[c as usize] += coins,
+            _ => {}
+        }
+    }
+    for (c, &coins) in accounts.iter().enumerate() {
+        let rows = kept.iter().filter(|(key, _)| key.0 == c as i32);
+        assert_eq!(coins, rows.map(|(_, v)| v).sum::<i64>(), "{what}: {c}");
+    }
+}
+
+/// Counts `coins` of one ledger row as hoarded and gives them to the player's hoard, from nowhere.
+pub fn book_hoard(sim: &mut Simulation, ledger_row: usize, coins: i64) {
+    use fes_sim::economy::coinage::Coinage;
+    use fes_sim::economy::hoards::PlayerHoards;
+    let world = &mut sim.context_mut().world;
+    let c = world.get_mut::<Coinage>();
+    c.ledger_hoarded[ledger_row] = coins;
+    let continent = c.ledger_continent[ledger_row];
+    let row = (c.ledger_issuer[ledger_row], c.ledger_fineness[ledger_row]);
+    let hoards = &mut world.get_mut::<PlayerHoards>().hoards;
+    hoards.holder = vec![continent];
+    hoards.issuer = vec![row.0];
+    hoards.fineness = vec![row.1];
+    hoards.pieces = vec![coins];
+    hoards.balance[continent as usize] = coins;
+}

@@ -142,6 +142,8 @@ event_records! {
     PlayerConsignmentSettled => crate::stats::PlayerConsignmentSettled,
     PolicyReviewed => crate::agents::policy_system::PolicyReviewed,
     PurchaseCancelled => crate::commands::trade::PurchaseCancelled,
+    RecoinageCompleted => crate::economy::recoinage::RecoinageCompleted,
+    RecoinageStarted => crate::economy::recoinage::RecoinageStarted,
     RequestExpired => crate::agents::requests::RequestExpired,
     RequestFilled => crate::agents::requests::RequestFilled,
     RequestPosted => crate::agents::requests::RequestPosted,

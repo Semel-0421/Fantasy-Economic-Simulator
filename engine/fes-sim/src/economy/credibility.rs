@@ -1,13 +1,19 @@
 //! Coin credibility, fiscal credit and national credibility per nation, and the standard coin per
-//! continent (Plan 4c; section `economy.credibility`, version 3). The formulas are in
+//! continent (Plan 4c; section `economy.credibility`, version 4). The formulas are in
 //! `credibility_math`; this file holds the state and the yearly step of V3 and V4.
 use super::coinage::{nations_of, Coinage, COIN_LIMIT, NO_ISSUER};
 use super::credibility_math::{fiscal_score, step_base, step_coin_base};
+use super::year_figures::{self, YearFigures};
 use super::{read_i32s, read_i64s, write_i32s, write_i64s, CurrencyState};
 use crate::agents::PurseState;
 use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::SimulationConfig;
+
+/// `Credibility::recoining` of a nation that buys in its debased coin, and of one a deficit year
+/// stopped (R6).
+pub const RECOINING: u8 = 1;
+pub const RECOIN_PAUSED: u8 = 2;
 
 /// Per nation and per continent; every ratio is whole permille (1000 = 1.0).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +29,7 @@ pub struct Credibility {
     pub deficit_years: Vec<i32>,
     pub sound_years: Vec<i32>,
     pub clean_years: Vec<i32>,
+    /// R1 to R6: 0 none, `RECOINING` or `RECOIN_PAUSED`.
     pub recoining: Vec<u8>,
     /// 0 none, 1 war, 2 disaster.
     pub emergency_kind: Vec<u8>,
@@ -81,6 +88,9 @@ pub struct Credibility {
     pub last_player_cut: Vec<i64>,
     pub last_debt_netted: Vec<i64>,
     pub last_behind_weeks: Vec<i32>,
+    /// The running totals as the year began, and what the year before added to them.
+    pub year_start: Vec<YearFigures>,
+    pub last_year: Vec<YearFigures>,
     // per continent
     pub standard_issuer: Vec<i32>,
     pub standard_fineness: Vec<i32>,
@@ -148,6 +158,8 @@ impl Credibility {
             last_player_cut: n64(),
             last_debt_netted: n64(),
             last_behind_weeks: n32(),
+            year_start: vec![YearFigures::default(); nations],
+            last_year: vec![YearFigures::default(); nations],
             standard_issuer: vec![NO_ISSUER; continents],
             standard_fineness: vec![standard; continents],
             quality: vec![1000; continents],
@@ -328,7 +340,8 @@ impl Credibility {
             .u8_columns()
             .iter()
             .enumerate()
-            .all(|(i, c)| c.iter().all(|&f| f <= if i == 1 { 2 } else { 1 }));
+            .all(|(i, c)| c.iter().all(|&f| f <= if i <= 1 { 2 } else { 1 }));
+        let of_the_total = |(last, start): (&YearFigures, &YearFigures)| last.within(start);
         permille(&self.base)
             && self.bonus.iter().all(|b| (0..=100).contains(b))
             && permille(&self.fiscal)
@@ -373,6 +386,11 @@ impl Credibility {
             .iter()
             .all(|c| c.iter().all(|&v| v >= 0))
             && flags
+            && self
+                .last_year
+                .iter()
+                .zip(&self.year_start)
+                .all(of_the_total)
             && self
                 .emergency_kind
                 .iter()
@@ -439,6 +457,11 @@ pub(crate) fn validate_supply(ctx: &crate::SimContext) -> Result<(), crate::SimE
                 .into(),
         ));
     }
+    if !year_figures::valid(&ctx.world) {
+        return Err(crate::SimError::Invalid(
+            "A year began with more than the nation's figures of now.".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -500,12 +523,15 @@ impl Component for Credibility {
     }
 
     fn version(&self) -> i32 {
-        3
+        4
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         for column in self.i64_columns() {
             write_i64s(w, column);
+        }
+        for rows in [&self.year_start, &self.last_year] {
+            write_i64s(w, &YearFigures::flatten(rows));
         }
         for column in self.i32_columns() {
             write_i32s(w, column);
@@ -517,11 +543,16 @@ impl Component for Credibility {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 3 {
+        if version != 4 {
             return Err(IoError::InvalidLength);
         }
         for column in self.i64_columns_mut() {
             read_i64s(r, column)?;
+        }
+        for rows in [&mut self.year_start, &mut self.last_year] {
+            let mut values = YearFigures::flatten(rows);
+            read_i64s(r, &mut values)?;
+            *rows = YearFigures::unflatten(&values);
         }
         for column in self.i32_columns_mut() {
             read_i32s(r, column)?;

@@ -6,6 +6,7 @@
 //! ```text
 //! cargo run --release --example coinage_report -- --data ../data/free --seeds 1,2,3 --years 30
 //! ```
+use fes_core::Fx;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::credit_system::state_service_due;
@@ -15,7 +16,7 @@ use fes_sim::economy::fiscal_math::{debt_ratio, pledge_cap};
 use fes_sim::economy::CurrencyState;
 use fes_sim::economy::{coinage::CoinageRules, MarketStore};
 use fes_sim::stats::production_accounts::ProductionClass;
-use fes_sim::views;
+use fes_sim::views::{self, ContinentMoney, CredibilityView};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimError, Simulation, SimulationBuilder};
 use std::path::PathBuf;
@@ -66,6 +67,8 @@ struct YearRow {
     bullion_argen: i64,
     issued: String,
     nations: String,
+    standard: String,
+    quality_permille: i64,
     output: i128,
     output_growth: Option<i128>,
     k: i64,
@@ -105,6 +108,54 @@ fn fiscal_columns(sim: &Simulation, nation: i32, deficits: &mut i32) -> String {
         debt_ratio(due, expected, pledge),
         deficits
     )
+}
+
+fn standard_coin(money: &ContinentMoney) -> String {
+    format!("{}@{}", money.standard_issuer, money.standard_fineness)
+}
+
+fn permille(ratio: Fx) -> i64 {
+    ratio.mul_int(1000)
+}
+
+/// A nation's coin credibility and fiscal credit in permille, its fineness, the extra pieces it has
+/// made since world start and the hoarded coins of its own rows.
+fn credit_columns(money: &CredibilityView, nation: i32) -> String {
+    let n = &money.nations[nation as usize];
+    let rows = money.continents.iter().flat_map(|c| &c.rows);
+    let hoarded: i64 = rows
+        .filter(|row| row.issuer == nation)
+        .map(|row| row.hoarded)
+        .sum();
+    format!(
+        "{}/{}/{}/{}/{}",
+        permille(n.coin),
+        permille(n.fiscal),
+        n.fineness,
+        n.remint_gain,
+        hoarded
+    )
+}
+
+#[test]
+fn credit_columns_read_the_view() {
+    let mut money = CredibilityView {
+        nations: vec![Default::default(); 2],
+        ..Default::default()
+    };
+    let n = &mut money.nations[1];
+    (n.coin, n.fiscal) = (Fx::from_permille(1005), Fx::from_permille(299));
+    (n.fineness, n.remint_gain) = (900, 70);
+    let row = |issuer, hoarded| views::MoneyRow {
+        issuer,
+        hoarded,
+        ..Default::default()
+    };
+    money.continents = vec![ContinentMoney {
+        rows: vec![row(0, 5), row(1, 7), row(1, 1)],
+        ..Default::default()
+    }];
+    assert_eq!(credit_columns(&money, 1), "1005/299/900/70/8");
 }
 
 #[test]
@@ -184,6 +235,7 @@ impl Recorder {
             return Ok(());
         }
         let view = views::coinage(sim.context());
+        let money = views::credibility(sim.context());
         let k = CoinageRules::of(&db.config).k_permille;
         let output = self.real_output(sim, report.turn);
         let bank = world.get::<BankState>();
@@ -223,19 +275,20 @@ impl Recorder {
                     .iter()
                     .map(|n| {
                         let deficits = &mut self.deficit_years[n.nation as usize];
-                        // Columns of Plan 4c Task 6 print 0 until it fills them: coin
-                        // credibility, fiscal credit, fineness, extra pieces, hoards.
                         format!(
-                            "{}: {}/{}/{}/{} 0/0/0/0/0",
+                            "{}: {}/{}/{}/{} {}",
                             n.nation,
                             n.bullion_solith,
                             n.bullion_argen,
                             n.bullion_target,
-                            fiscal_columns(sim, n.nation, deficits)
+                            fiscal_columns(sim, n.nation, deficits),
+                            credit_columns(&money, n.nation)
                         )
                     })
                     .collect::<Vec<_>>()
                     .join(", "),
+                standard: standard_coin(&money.continents[c]),
+                quality_permille: permille(money.continents[c].quality),
                 output: output[c],
                 output_growth,
                 k,
@@ -271,12 +324,12 @@ fn print_tables(seed: u64, tables: &[Vec<YearRow>]) {
             .map_or_else(|| "none".into(), |r| r.year.to_string());
         println!("First year under path: {first}\n");
         println!(
-            "| year | coin supply | growth | growth ‰ | inflation ‰ | path target | gap | bullion solith | bullion argen | issuer@fineness: coins | nation: solith/argen/target/wallet/excess/service due/pledge cap/debt ‰/deficit years credibility/fiscal/fineness/extra/hoards | standard coin | quality | real output × 1000 | output growth ‰ | k ‰ |"
+            "| year | coin supply | growth | growth ‰ | inflation ‰ | path target | gap | bullion solith | bullion argen | issuer@fineness: coins | nation: solith/argen/target/wallet/excess/service due/pledge cap/debt ‰/deficit years credibility/fiscal/fineness/extra/hoards | standard coin issuer@fineness | quality ‰ | real output × 1000 | output growth ‰ | k ‰ |"
         );
         println!("|{}", "---|".repeat(16));
         for r in rows {
             println!(
-                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | 0 | 0 | {} | {} | {} |",
+                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 r.year,
                 r.coin_supply,
                 r.growth,
@@ -288,6 +341,8 @@ fn print_tables(seed: u64, tables: &[Vec<YearRow>]) {
                 r.bullion_argen,
                 r.issued,
                 r.nations,
+                r.standard,
+                r.quality_permille,
                 r.output,
                 r.output_growth
                     .map_or_else(|| "none".into(), |v| v.to_string()),

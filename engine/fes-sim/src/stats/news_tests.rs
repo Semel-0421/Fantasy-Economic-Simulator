@@ -32,6 +32,7 @@ fn month_end_filters_sources_and_skews_deterministically() {
             continent: 0,
             subject: Some(0),
             kind,
+            nation: None,
         })
         .collect();
     ctx.world.newspapers.pending = pending.clone();
@@ -71,6 +72,7 @@ fn month_end_filters_sources_and_skews_deterministically() {
             subject: Some(0),
             kind: ArticleKind::RedFlag,
             sentiment: -1000,
+            nation: None,
         });
     assert_eq!(
         super::super::news_access::market_sentiment(&ctx.world, 0, Some(0), 100),

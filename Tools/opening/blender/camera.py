@@ -18,18 +18,21 @@ DEPTH = {
         'c3/stalls', 'c3/valance_red#0', 'c3/valance_red#1', 'c3/valance_red#2', 'c3/valance_teal#0', 'c3/valance_teal#1',
         'c3/valance_teal#2', 'c3/crate#3', 'c3/crate#2', 'c3/crate#1', 'c3/crate#0', 'c3/cart', 'c3/hero_load_0',
         'c3/hero_load_1', 'fill/white'],
+    4: ['c4/sky', 'c4/field', 'c4/portcullis', 'c4/ground', 'c3/pennant#0', 'c3/pennant#1', 'c4/wall', 'c4/hero_pull',
+        'c4/wheel_back#0', 'c4/wheel_back#1', 'c4/cart_back', 'c4/luna_raise', 'c4/luna_wave_0', 'c4/luna_wave_1', 'fill/white'],
 }
 SCALED = {  # sampled smoothly, because they move or their scale changes in the cut
     1: set(DEPTH[1]) - {'fill/black'},
     2: set(DEPTH[2]) - {'c2/desk', 'c2/signature', 'c2/glow', 'c2/candle', 'fill/black', 'fill/amber', 'fill/white'},
     3: set(DEPTH[3]) - {'fill/white'},
+    4: set(DEPTH[4]) - {'c4/sky', 'fill/white'},
 }
 SEE_THROUGH = {'c1/sun_glow', 'c1/window_glow'}  # any other layer with `#next` must have only clear and solid pixels
 
 
 def camera(cut, f):
     """The placement of each layer that shows on frame `f` of the cut."""
-    return {1: _cut1, 2: _cut2, 3: _cut3}.get(cut, lambda f: {})(f)
+    return {1: _cut1, 2: _cut2, 3: _cut3, 4: _cut4}.get(cut, lambda f: {})(f)
 
 
 def ramp(f, start, frames=20):
@@ -211,4 +214,36 @@ def _cut3(f):
     stand(f'c3/hero_load_{picture // 32}', 780, 458, frame=picture % 32)
     if f < 24:
         layers['fill/white'] = Placement(0, 0, alpha=1 - ramp(f, -1, 25))
+    return layers
+
+
+def _cut4(f):
+    push = 2.3 ** glide(f, 110, 249, 60)  # how much larger the gate has become: it is out of the picture at the end
+    walked = 2.8 * glide(f, 84, 550, 60)  # the protagonist sets off and is still walking when the cut ends
+    # Distances from where the camera starts, the gate's being 1: the cart starts at .56 and leaves the camera behind.
+    cart = .56 / (.56 + walked - (1 - 1 / push))
+    layers = {'c4/sky': Placement(0, 0)}
+
+    def at(key, x, y, scale, **kw):
+        """`x` and `y` are the corner at scale 1, from the vanishing point (800, 520)."""
+        layers[key] = Placement(800 + x * scale, 520 + y * scale, scale, **kw)
+    at('c4/field', -880, -565, (10 + glide(f, 110, 249, 60)) / 11)  # at first exactly as wide as the picture
+    at('c4/portcullis', -800, -520 - 420 * glide(f, 0, 121, 30), push)
+    at('c4/ground', -800, -520, push)
+    at('c4/wall', -800, -520, push)
+    for n, (x, late) in enumerate(((204, 0), (1396, 46))):  # cut 3's flags on the towers' roofs
+        at(f'c3/pennant#{n}', x - 950, -524, push, frame=sprite_frame(f + late, 60, 2, True))
+    step = sprite_frame(max(0, f - 84), 60, 2, True)
+    jolt = 1.5 * math.sin(2 * math.pi * f / 30) * ramp(f, 84, 40)
+    at('c4/hero_pull', -124, -50, cart, frame=step)
+    for n in (0, 1):
+        at(f'c4/wheel_back#{n}', -160 + 232 * n, 164, cart, frame=step)
+    at('c4/cart_back', -200, 32 + jolt, cart)
+    if f < 84:  # Luna's paw comes up, then waves in a loop
+        luna, picture = 'raise', sprite_frame(max(0, f - 60), 12, 2, False)
+    else:
+        luna, picture = f'wave_{(f - 84) // 60 % 2}', (f - 84) // 2 % 30
+    at(f'c4/luna_{luna}', 300, -30 + 2 * math.sin(2 * math.pi * f / 110), push ** 1.2, frame=picture)
+    if f > 319:
+        layers['fill/white'] = Placement(0, 0, alpha=ramp(f, 319, 40))
     return layers

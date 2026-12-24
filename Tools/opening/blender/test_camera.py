@@ -12,6 +12,7 @@ DRIFTING = {'c1/clouds_far', 'c1/clouds_near', 'c1/fog_a', 'c1/fog_b', 'c1/sun',
 MOVING = {'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quill_3', 'c2/hand_push_0', 'c2/hand_push_1',
           'c2/hand_push_2', 'c2/coin', 'c2/sparkle'}  # may sit between pixels while they move
 PANNING = {art.split('#')[0] for art in DEPTH[3]} - {'fill/white'}  # everything in cut 3 moves with the camera
+RISING = {'c4/portcullis', 'c4/luna_raise', 'c4/luna_wave_0', 'c4/luna_wave_1'}  # may sit between pixels before the camera sets off
 END = {  # what each cut shows on its last frame
     1: {
         'c1/sky': Placement(-16, -45, frame=9),
@@ -60,6 +61,21 @@ END = {  # what each cut shows on its last frame
         'c3/cart': Placement(352, 444, frame=4),
         'c3/hero_load_0': Placement(300, 458, frame=3),
     },
+    4: {
+        'c4/sky': Placement(0, 0),
+        'c4/field': Placement(-80, -45),
+        'c4/portcullis': Placement(-1040, -1642, scale=2.3),
+        'c4/ground': Placement(-1040, -676, scale=2.3),
+        'c4/wall': Placement(-1040, -676, scale=2.3),
+        'c3/pennant#0': Placement(-915.8, -685.2, scale=2.3, frame=59),
+        'c3/pennant#1': Placement(1825.8, -685.2, scale=2.3, frame=22),
+        'c4/hero_pull': Placement(750.214464, 499.925187, scale=0.401496, frame=17),
+        'c4/wheel_back#0': Placement(735.760599, 585.845387, scale=0.401496, frame=17),
+        'c4/wheel_back#1': Placement(828.907731, 585.845387, scale=0.401496, frame=17),
+        'c4/cart_back': Placement(719.700748, 532.722667, scale=0.401496),
+        'c4/luna_wave_0': Placement(1615.06953, 443.906911, scale=2.716898, frame=17),
+        'fill/white': Placement(0, 0),
+    },
 }
 
 
@@ -73,6 +89,7 @@ def frames_of(cut):
 
 CUT1, CUT2 = frames_of(CUTS[0]), frames_of(CUTS[1])
 CUT3 = frames_of(CUTS[2])
+CUT4 = frames_of(CUTS[3])
 COINS = 'c2/coin#left', 'c2/coin#middle', 'c2/coin#right'
 
 
@@ -104,7 +121,7 @@ class CameraTest(unittest.TestCase):
                 for key, p in layers.items():
                     if p.scale != 1:
                         self.assertIn(key, SCALED[cut.id])
-                    elif art_of(key) not in DRIFTING | MOVING | PANNING:
+                    elif art_of(key) not in DRIFTING | MOVING | PANNING | RISING:
                         self.assertEqual((p.x % 1, p.y % 1), (0, 0), f'cut {cut.id} frame {f} {key}')
 
     def test_every_layer_is_known_and_shows_a_picture_it_has(self):
@@ -363,6 +380,76 @@ class CameraTest(unittest.TestCase):
         self.assertLessEqual(max(steps(white)), 0)
         self.assertGreater(min(steps(white)), -.07)
         self.assertEqual(set(white[24:]), {0})
+
+    def test_cut_4_portcullis_rises_before_the_camera_moves(self):
+        rise = [-p['c4/portcullis'].y for p in CUT4[:111]]
+        self.assertEqual(rise[0], 0)
+        self.assertGreater(rise[110], 414)
+        speed = steps(rise)
+        self.assertGreaterEqual(min(speed), 0)
+        self.assertLess(max(speed), 5)
+        self.assertLess(max(map(abs, steps(speed))), .3)
+        self.assertEqual({p['c4/wall'].scale for p in CUT4[:111]}, {1})
+
+    def test_cut_4_gate_is_one_piece_and_leaves_the_picture(self):
+        for f, layers in enumerate(CUT4):
+            wall = layers['c4/wall']
+            self.assertEqual(layers['c4/ground'], wall)
+            self.assertEqual({layers[key].scale for key in ('c4/portcullis', 'c3/pennant#0', 'c3/pennant#1')}, {wall.scale}, f)
+            field = layers['c4/field']
+            self.assertLessEqual(field.x, 1e-9)
+            self.assertGreaterEqual(field.x + 1760 * field.scale, 1600 - 1e-9)
+            self.assertGreaterEqual(field.y + 990 * field.scale, 900)
+        last = CUT4[359]
+        wall = last['c4/wall']
+        self.assertLess(wall.x + (800 - 352) * wall.scale, 0)  # the opening is 352 pixels wide to each side
+        self.assertGreater(wall.x + (800 + 352) * wall.scale, 1600)
+        self.assertLess(last['c4/portcullis'].y + 710 * wall.scale, 0)  # so are the grille's lowest tips
+        for name, most in (('wall', .013), ('field', .0006)):
+            growth = steps([math.log(p[f'c4/{name}'].scale) for p in CUT4])
+            self.assertGreaterEqual(min(growth), 0, name)
+            self.assertLess(max(growth), most, name)
+            self.assertLess(max(map(abs, steps(growth))), most / 30, name)
+
+    def test_cut_4_cart_shrinks_smoothly_through_the_open_gate(self):
+        size = [p['c4/cart_back'].scale for p in CUT4]
+        self.assertEqual((set(size[:85]), round(size[359], 2)), ({1}, .40))
+        self.assertLessEqual(max(steps(size)), 0)
+        self.assertGreater(min(steps(size)), -.006)
+        self.assertLess(max(map(abs, steps(steps(size)))), .0003)
+        for f, layers in enumerate(CUT4):
+            cart, wall = layers['c4/cart_back'], layers['c4/wall']
+            for n in (0, 1):  # hero and wheels keep their place on the cart
+                self.assertAlmostEqual(layers[f'c4/wheel_back#{n}'].x - cart.x, (40 + 232 * n) * cart.scale)
+            self.assertAlmostEqual(layers['c4/hero_pull'].x - cart.x, 76 * cart.scale)
+            self.assertGreater(cart.x, wall.x + 448 * wall.scale)
+            self.assertLess(cart.x + 360 * cart.scale, wall.x + 1152 * wall.scale)
+            if 520 + 344 * cart.scale < 520 + 190 * wall.scale:  # beyond the sill the grille hangs above the protagonist
+                self.assertLess(layers['c4/portcullis'].y + 712 * wall.scale, layers['c4/hero_pull'].y, f)
+
+    def test_cut_4_loops_show_30_pictures_a_second_from_their_first(self):
+        def shown(name, each):
+            return [next(int(key[-1]) * each + p.frame if each else p.frame for key, p in layers.items() if name in key) for layers in CUT4]
+        for name, each, start in (('hero_pull', 0, 84), ('wheel_back#0', 0, 84)):
+            self.assertEqual(shown(name, each), [max(0, f - start) // 2 % 60 for f in range(360)], name)
+        luna = [next((12 + int(key[-1]) * 30 if 'wave' in key else 0) + p.frame for key, p in layers.items() if 'luna' in key) for layers in CUT4]
+        self.assertEqual(luna, [0] * 60 + [n // 2 if n < 24 else 12 + (n - 24) // 2 % 60 for n in range(300)])
+        for n in (0, 1):
+            turns = [p[f'c3/pennant#{n}'].frame for p in CUT4]
+            self.assertEqual({(b - a) % 60 for a, b in zip(turns, turns[2:])}, {1})
+
+    def test_cut_4_luna_stands_at_the_lower_edge_until_the_camera_passes_her(self):
+        for f, layers in enumerate(CUT4):
+            at = [p for key, p in layers.items() if 'luna' in key]
+            self.assertEqual(len(at), 1)
+            self.assertGreater(at[0].y + 420 * at[0].scale, 900, f)  # her picture is cut off below: the edge must not show
+        self.assertGreater(at[0].x, 1600)
+
+    def test_cut_4_ends_in_warm_white(self):
+        white = [p['fill/white'].alpha if 'fill/white' in p else 0 for p in CUT4]
+        self.assertEqual((max(white[:320]), white[359]), (0, 1))
+        self.assertGreater(min(steps(white[319:])), 0)
+        self.assertLess(max(steps(white)), .04)
 
 
 if __name__ == '__main__':

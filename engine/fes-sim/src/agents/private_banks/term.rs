@@ -15,6 +15,7 @@ use crate::stats::{
 use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
+use fes_data::money::LEAST_DEPOSIT;
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
@@ -651,7 +652,8 @@ pub fn best_bank(
 /// Households and groups put their spare money into the better-paying bank's 52-week deposits
 /// (rule T8).
 /// Before that, groups move their national custody (Plan 4c, spec 5.1b E4) and the week's
-/// entrusted share is counted (E5); a group's time deposit is its amount less what it paid in.
+/// entrusted share is counted (E5); a group's time deposit is its amount less what it paid in, and
+/// under `LEAST_DEPOSIT` it opens none.
 fn npc_deposits(world: &mut WorldState, config: &SimulationConfig) {
     let placing = depositors(world, config);
     let paid_in = if world.try_get::<Credibility>().is_some() {
@@ -671,15 +673,12 @@ fn npc_deposits(world: &mut WorldState, config: &SimulationConfig) {
             Account::Group(g) => paid_in.get(g as usize).copied().unwrap_or(0),
             _ => 0,
         };
+        let rest = amount - custody;
+        if rest < LEAST_DEPOSIT {
+            continue;
+        }
         let bank = best_bank(world, config, nation, NPC_TERM_WEEKS);
-        open_deposit(
-            world,
-            config,
-            holder,
-            bank,
-            NPC_TERM_WEEKS,
-            amount - custody,
-        );
+        open_deposit(world, config, holder, bank, NPC_TERM_WEEKS, rest);
     }
 }
 
@@ -921,4 +920,37 @@ pub(super) fn terms_are_sound(
                 && lent[b] == buckets.lent[b]
                 && claims[b] == buckets.open_claims[b]
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::groups::{group_start_cash, KIND_COMPANY};
+    use crate::agents::GroupTable;
+
+    #[test]
+    fn a_rest_that_custody_leaves_under_the_least_deposit_stays_in_the_purse() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let kept = i64::from(config.bond_group_keep_times) * group_start_cash(config, KIND_COMPANY);
+        let groups = world.get_mut::<GroupTable>();
+        let seat = groups.node[0];
+        // Of 5 per mille of the spare coins, custody takes 4: 81 of 102, and 400 of 500.
+        let savers =
+            [20_400, 100_000].map(|spare| groups.add(KIND_COMPANY, seat, -1, kept + spare, false));
+        let cred = world.get_mut::<Credibility>();
+        cred.custody_share.fill(4);
+        cred.behind_now.fill(0);
+        npc_deposits(world, config);
+        let groups = world.get::<GroupTable>();
+        let left = savers.map(|group| groups.cash[group as usize] - kept);
+        assert_eq!(left, [20_400 - 81, 100_000 - 500]);
+        let deposits = world.get::<TermDeposits>();
+        let rows = deposits.holder.iter().zip(&deposits.principal);
+        let opened: Vec<_> = rows
+            .filter(|(&holder, _)| savers.map(Account::Group).contains(&holder))
+            .collect();
+        assert_eq!(opened, [(&Account::Group(savers[1]), &LEAST_DEPOSIT)]);
+    }
 }

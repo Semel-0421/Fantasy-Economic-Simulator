@@ -580,3 +580,16 @@ fn a_request_filled_by_flow_pays_no_tariff_for_a_trail_arrival() {
 
 #[cfg(test)]
 mod sovereign_flow_tests;
+
+/// A dear good in a large stock: the price times the units is past 2^47.
+#[test]
+fn a_large_stock_of_a_dear_good_flows_by_its_margin() {
+    let half = |sell: i64| (sell / 2) << Fx::FRACTION_BITS;
+    for (units, sell) in [
+        (100, 40),
+        (50_000_000, 7_360_500),
+        (i64::from(i32::MAX), 1 << 30),
+    ] {
+        assert_eq!(super::earned_units(units, half(sell), sell), units / 2);
+    }
+}

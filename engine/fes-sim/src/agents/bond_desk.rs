@@ -16,6 +16,7 @@ use crate::economy::HouseholdCash;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
+use fes_data::money::{LEAST_BOND_PART, LEAST_DEPOSIT};
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
@@ -77,7 +78,8 @@ fn group_spare(config: &SimulationConfig, groups: &GroupTable, g: usize) -> i64 
 }
 
 /// Who puts money into time deposits this week, with their nation and how much (Plan 4a T8): the
-/// households of each node from idle money, and groups by the rule of their bond offers.
+/// households of each node from idle money, and groups by the rule of their bond offers. Who would
+/// put in less than `LEAST_DEPOSIT` keeps it.
 pub(crate) fn depositors(
     world: &WorldState,
     config: &SimulationConfig,
@@ -90,7 +92,7 @@ pub(crate) fn depositors(
             let amount = config
                 .bond_buy_share
                 .mul_int(idle_money(world, config, node));
-            if amount > 0 {
+            if amount >= LEAST_DEPOSIT {
                 out.push((Account::Households(node), nation as i32, amount));
             }
         }
@@ -98,7 +100,7 @@ pub(crate) fn depositors(
     for g in (0..groups.count()).filter(|&g| group_buys(groups, g)) {
         let nation = purses.node_float[groups.node[g] as usize];
         let amount = group_spare(config, groups, g);
-        if amount > 0 && (nation as usize) < purses.nation_count {
+        if amount >= LEAST_DEPOSIT && (nation as usize) < purses.nation_count {
             out.push((Account::Group(g as i32), nation, amount));
         }
     }
@@ -587,7 +589,7 @@ fn subscription(
         .and_then(|b| b.postal.get(nation as usize).copied());
     if let Some(postal) = postal.filter(|&p| !resale && issuer < 0 && p >= 0) {
         let buyer = Buyer::Group(postal);
-        let part = want.min(buyer.available(world, offers)).max(0);
+        let part = sold_part(want.min(buyer.available(world, offers)));
         parts.push((buyer, part));
         (want, offered) = (want - part, offered - buyer.offer(offers));
         first = Some((postal, part));
@@ -602,7 +604,7 @@ fn subscription(
             };
             let coins = (buyer.coins(world) - taken).max(0);
             let left = (buyer.offer(offers) - taken).max(0);
-            parts.push((buyer, share(left).min(left).min(coins)));
+            parts.push((buyer, sold_part(share(left).min(left).min(coins))));
         }
     }
     if resale {
@@ -615,6 +617,15 @@ fn subscription(
     }
     parts.retain(|part| part.1 > 0);
     parts
+}
+
+/// A buyer's part, or nothing under `LEAST_BOND_PART`: that much of the sale stays unsold.
+fn sold_part(part: i64) -> i64 {
+    if part < LEAST_BOND_PART {
+        0
+    } else {
+        part
+    }
 }
 
 /// Who would take how much of an issue of `amount`, as (holder, coins): the split `raise_as`
@@ -848,21 +859,16 @@ mod tests {
             super::super::groups::KIND_COMPANY,
             seat,
             -1,
-            100,
+            1000,
             false,
         );
-        let mut offers = BondOffers {
-            turn: 0,
-            houses: vec![0; world.get::<HouseholdCash>().cash.len()],
-            groups: vec![0; world.get::<GroupTable>().count()],
-            funds: vec![0; world.get::<FundTable>().count()],
-        };
+        let (_, mut offers) = no_offers(world);
         offers.houses[node] = 100;
-        offers.groups[buyer as usize] = 100;
+        offers.groups[buyer as usize] = 1000;
         world.get_mut::<HouseholdCash>().cash[node] = 100;
         assert_eq!(
             resale_offered(&mut offers, world, config, 0, nation, 0),
-            100
+            1000
         );
         let paper = Paper::Gazette;
         let article = Article {
@@ -880,9 +886,12 @@ mod tests {
                 articles: vec![article],
             },
         );
-        assert_eq!(resale_offered(&mut offers, world, config, 0, nation, 0), 50);
+        assert_eq!(
+            resale_offered(&mut offers, world, config, 0, nation, 0),
+            500
+        );
         let bonds = world.get_mut::<BondTable>();
-        bonds.add(0, group_holder(0), 100);
+        bonds.add(0, group_holder(0), 1000);
         let from = bonds.count() - 1;
         assert_eq!(
             resell(
@@ -890,10 +899,10 @@ mod tests {
                 &mut offers,
                 config,
                 (0, 0, nation),
-                (Account::Group(0), 50),
+                (Account::Group(0), 500),
                 from
             ),
-            50
+            500
         );
         let sentiment = buyer_sentiment(world, config, nation, Some(0));
         assert_eq!(
@@ -909,6 +918,62 @@ mod tests {
             50
         );
         assert_eq!(world.get::<HouseholdCash>().cash[node], 50);
+    }
+
+    /// A company with `coins` over what the desk leaves it.
+    fn saver(world: &mut WorldState, config: &SimulationConfig, coins: i64) -> usize {
+        let kind = super::super::groups::KIND_COMPANY;
+        let kept = i64::from(config.bond_group_keep_times) * group_start_cash(config, kind);
+        let groups = world.get_mut::<GroupTable>();
+        let seat = groups.node[0];
+        groups.add(kind, seat, -1, kept + coins, false) as usize
+    }
+
+    #[test]
+    fn who_would_save_less_than_the_least_deposit_keeps_it() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let least_idle = LEAST_DEPOSIT * 1000 / 5;
+        assert_eq!(config.bond_buy_share, fes_core::Fx::from_permille(5));
+        let groups = [least_idle * 99 / 100, least_idle].map(|idle| saver(world, config, idle));
+        let purses = world.get::<PurseState>();
+        let mut nodes = purses.nation_nodes[0].iter().copied();
+        let towns = [nodes.next().unwrap(), nodes.next().unwrap()];
+        for (town, idle) in towns.into_iter().zip([least_idle * 99 / 100, least_idle]) {
+            let had = 1 << 40;
+            world.get_mut::<HouseholdCash>().cash[town as usize] = had;
+            let kept = had - idle_money(world, config, town);
+            world.get_mut::<HouseholdCash>().cash[town as usize] = kept + idle;
+        }
+        let placing = depositors(world, config);
+        let placed = |holder| {
+            let mut rows = placing.iter();
+            rows.find(|row| row.0 == holder).map(|row| row.2)
+        };
+        let group = |g: usize| placed(Account::Group(g as i32));
+        let town = |node| placed(Account::Households(node));
+        assert_eq!(groups.map(group), [None, Some(LEAST_DEPOSIT)]);
+        assert_eq!(towns.map(town), [None, Some(LEAST_DEPOSIT)]);
+    }
+
+    #[test]
+    fn a_part_under_the_least_bond_part_stays_unsold() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let buyers = [900, 100, 99].map(|coins| (saver(world, config, coins), coins));
+        let (nation, mut offers) = no_offers(world);
+        for (buyer, coins) in buyers {
+            offers.groups[buyer] = coins;
+        }
+        let rows = world.get::<BondTable>().count();
+        let payment = (Account::Group(0), 1099);
+        let raised = raise(world, &mut offers, config, 0, 0, nation, payment);
+        assert_eq!(raised, 1000);
+        let left = buyers.map(|(buyer, _)| offers.groups[buyer]);
+        assert_eq!(left, [0, 0, 99]);
+        assert_eq!(world.get::<BondTable>().count(), rows + 2);
     }
 
     /// The nation of the first group with 7 coins on offer from each of three towns.

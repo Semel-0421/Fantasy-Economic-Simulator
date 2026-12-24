@@ -15,6 +15,8 @@ pub const LEAST_PRICE_PULL: i64 = SILVER_PER_GOLD;
 pub const MOST_PRICE_WITHOUT_BID: i32 = SILVER_PER_GOLD as i32;
 /// What a dealer keeps of a resale before its other costs.
 pub const LEAST_DEALER_MARGIN: i32 = SILVER_PER_GOLD as i32;
+/// What a dealer too short of coins for its bid pays for one last unit.
+pub const LEAST_LAST_BID: i64 = SILVER_PER_GOLD;
 /// What a supply contract pays over the price at its source.
 pub const LEAST_SUPPLY_MARKUP: i64 = SILVER_PER_GOLD;
 
@@ -36,6 +38,10 @@ pub const LEAST_COMPANY_PRINCIPAL: i64 = SILVER_PER_GOLD;
 pub const LEAST_STATE_PRINCIPAL: i64 = SILVER_PER_GOLD;
 /// What a buyer, on the mean, must leave of a bond sale before it lacks buyers.
 pub const LEAST_BOND_GAP: i64 = SILVER_PER_GOLD;
+/// A buyer's part of a bond sale; a smaller one stays unsold.
+pub const LEAST_BOND_PART: i64 = SILVER_PER_GOLD;
+/// What a household or a group puts into a time deposit; less stays in its purse.
+pub const LEAST_DEPOSIT: i64 = SILVER_PER_GOLD;
 /// What a debt costs in the coins of its creditor.
 pub const LEAST_DEBT_COST: i64 = SILVER_PER_GOLD;
 /// What a far payment costs in home coins.

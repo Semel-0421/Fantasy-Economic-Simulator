@@ -261,7 +261,7 @@ impl HouseholdCash {
             weekly_income.wrapping_mul(i64::from(WEEKS_PER_YEAR)).max(1),
         )
         .raw();
-        let mul = Fx::ONE_RAW + Fx::round_shift(per_year_raw.wrapping_mul(years));
+        let mul = Fx::ONE_RAW + Fx::mul_int_clamped(years, per_year_raw);
         mul.min(cap_raw)
     }
 
@@ -322,8 +322,7 @@ impl HouseholdCash {
         if total > 0 {
             for row in rows {
                 let held = self.quintile_cash[row].max(0);
-                let cut = (amount / total).wrapping_mul(held)
-                    + (amount % total).wrapping_mul(held) / total;
+                let cut = (i128::from(amount) * i128::from(held) / i128::from(total)) as i64;
                 self.quintile_cash[row] -= cut;
                 left -= cut;
             }
@@ -353,5 +352,50 @@ mod tests {
             .unwrap();
         assert_eq!(restored.pending_units, [5]);
         assert_eq!(restored.pending_necessity, [0]);
+    }
+
+    /// What is taken goes by what each quintile holds, past a node of 30 million gold as well.
+    fn check_cuts(total: i64, amount: i64) {
+        let mut cash = HouseholdCash::new(1, 1);
+        let held = [total / 20, total / 10, total / 8, total / 10 * 6];
+        cash.quintile_cash[..4].copy_from_slice(&held);
+        cash.quintile_cash[4] = total - held.iter().sum::<i64>();
+        let before = cash.quintile_cash.clone();
+        cash.take_from_holders(0, amount);
+        let mut taken = 0;
+        for (q, (had, has)) in before.iter().zip(&cash.quintile_cash).enumerate() {
+            let cut = had - has;
+            assert!(
+                (0..=*had).contains(&cut),
+                "{amount} of {total}: {cut} from quintile {q} with {had}"
+            );
+            taken += cut;
+        }
+        assert_eq!(taken, amount, "{amount} of {total}");
+    }
+
+    #[test]
+    fn a_cut_from_the_holders_stays_within_what_each_holds() {
+        const GOLD: i64 = 100;
+        for total in [1_000, 30_000_000 * GOLD, 50_000_000 * GOLD, 1 << 50] {
+            for amount in [1, total / 3, total / 2 + 1, total / 10 * 9, total] {
+                check_cuts(total, amount);
+            }
+        }
+    }
+
+    /// Without income any holding is many years' worth: the demand stops at the cap.
+    #[test]
+    fn wealth_without_income_gives_the_most_luxury() {
+        let cap = Fx::from_int(4).raw();
+        for held in [100, 3_000_000_000, 5_000_000_000, 1 << 46] {
+            let mut cash = HouseholdCash::new(1, 1);
+            cash.quintile_cash[QUINTILES - 1] = held;
+            assert_eq!(
+                cash.luxury_wealth_mul(0, 0, Fx::ONE_RAW, cap),
+                cap,
+                "{held}"
+            );
+        }
     }
 }

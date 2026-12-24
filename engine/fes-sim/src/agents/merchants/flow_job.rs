@@ -69,6 +69,12 @@ fn u(i: i32) -> usize {
     i as usize
 }
 
+/// The part of `units` that goes by a margin's part of the price it sells at.
+fn earned_units(units: i64, margin_raw: i64, sell: i64) -> i64 {
+    let price_raw = i128::from(sell) << Fx::FRACTION_BITS;
+    (i128::from(units) * i128::from(margin_raw) / price_raw) as i64
+}
+
 pub struct OwnedFlow<'a> {
     pub lots: &'a mut LotBook,
     pub cutoff: u64,
@@ -814,7 +820,7 @@ impl FlowJob<'_> {
     ) -> i64 {
         let good = self.cell_good[u(from_cell)];
         let share = Fx::round_shift(self.flow_share_raw.wrapping_mul(self.spend_raw[u(from)]));
-        let mut quantity = Fx::mul_int_raw(stock, share) * margin_raw / (sell << Fx::FRACTION_BITS);
+        let mut quantity = earned_units(Fx::mul_int_raw(stock, share), margin_raw, sell);
         let row =
             self.license_row[u(to)] * self.base_good_count + good / QualityGrade::COUNT as i32;
         if self.licensed[u(row)] != 0 {

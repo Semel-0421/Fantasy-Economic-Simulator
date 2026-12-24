@@ -206,7 +206,7 @@ Test: `trail_search_tests::a_dear_load_is_worth_its_whole_margin` (best solith j
 | three products of units and price in `i32` that wrapped (`production/job/output.rs`, `production/job.rs`, `investment.rs`) | **were too near; widened to `i64`** |
 | a price in `i32` | 21.47 million gold a unit |
 | raw `Fx` of a price (2³¹ raw) | 327 gold a unit: only `mul_int_raw` read it so |
-| quantity times price in `i64` | wide |
+| quantity times price in `i64` | wide where the product is itself an amount. **This row said "wide" for all and was wrong**: a product of two amounts, or of an amount and a raw, is not. See "Review of step 2" |
 | `COIN_LIMIT` 2⁵⁰ | 1.1·10¹³ gold a continent; the fullscale start holds 5·10⁷ |
 | `PAR_LIMIT` 2²² | the pars are 10,000 and 8,000 |
 | `MOST_ROUTE_CHARGE` 1,000,000 | 10,000 gold; the dearest charge of the data is 20 gold |
@@ -456,3 +456,85 @@ No question is open. **For balancing** (nothing repaired, no rule changed):
 - `scenario_s3::golden_path_sells_abroad_under_licence`: the scenario does not build: `Facility(285)` has 0 of the 3 pieces of solith jewellery the player's start stock asks for. **S3 cannot be played.**
 
 Both rows were fixed to an older world. They need new rows or a rule that finds them; not repaired here.
+
+## Review of step 2
+
+The review (pull request 56, head `9021eb8e`) found three products of two amounts in `i64`, 10,000 times larger after the move. All three are repaired, and the sweep for their class found five more. Each has a test that was seen to fail first, in its own commit.
+
+| Place | Commit |
+|---|---|
+| 1. `economy/household_cash.rs` `take_from_holders` | `61204e90` |
+| 2. `merchants/flow_job.rs` `flow_quantity` | `027adf3a` |
+| 3. `agents/investment.rs` `better` | `3e7d89c5` |
+| 4. `agents/migration_system.rs`, the savings that move, and the wage per head | `c194ada2` |
+| 5. `private_banks/shares.rs` `share_price` | `65074087` |
+| 6. `agents/defense.rs`, a cell's share of the purchase | `e103618f` |
+| 7. `economy/household_cash.rs` `luxury_wealth_mul` | `44f69ec3` |
+
+`Fx * Fx` keeps the wrap it has from C# (the vectors of `fx_vectors.rs` fix it). `Fx::mul_wide` is new: the same product and the same floor, exact. Two callers use it (4 and 5). Results below the old bound are the same to the bit in all seven places.
+
+### How the sweep was made
+
+- `python3 .superpowers/sdd/m3/products.py fes-sim/src fes-data/src` (from `engine/`) drops comments, strings and `#[cfg(test)]` items and lists every statement with a binary `*`, `*=`, `wrapping_`, `saturating_`, `checked_` or `overflowing_mul`, `.product` or `pow`: **1,346 operators in 526 files, 1,185 statements**. 246 name `i128` already. The other **939 were all read**; those with an amount on either side were followed to the types and the bound of their factors.
+- The product hidden in `Fx * Fx` and `Fx / Fx` does not show its type in the text. In a scratch copy the two operators were removed from `fes-core`, so the compiler listed every use: **73** (`cargo check -p fes-data`, `-p fes-sim`), none in `fes-data`.
+- Shifts (`<< FRACTION_BITS`), `Fx::from_int` and `ONE_RAW *` by grep.
+- Test-only code and `fes-core` itself were not swept.
+
+### How the factors are bounded
+
+- **Cash of anybody, a debt, a cost, a gain:** a continent's supply, 5·10⁹ silver.
+- **Price:** the dearest good is best mythar alloy, 210,300 × 3.5 = 736,050; five times that as the anchor's reach: 3.7·10⁶ (raw 2.4·10¹¹). The type holds it under 2³¹.
+- **Units in one cell:** 2·10⁶, a year of the largest recipe (480 a week) on 12 plots with five levels. The type holds them under 2³¹.
+- **A load:** 1.5·10⁴ units at most (`merchant_max_weight` 4,000 × the largest vehicle 3.0, a unit weighs 1 or more).
+- **People:** 12,500 in the smallest kind of place that has a wage of its own; the premium of an exchange is 10 at most; rates are 1.0 (raw 65,536) at most.
+- No simulation was run for this: the figures are those of the data files, the config and the start counted in section 14.
+
+2⁶³ is 9.2·10¹⁸. "Room" is 2⁶³ over the product; the bar is 10⁴.
+
+### Widened
+
+| Place | Largest factors | Product | Room |
+|---|---|---|---|
+| `household_cash.rs` `take_from_holders` | 5·10⁹ taken × 5·10⁹ held | 2.5·10¹⁹ | 0.4 |
+| `investment.rs` `better` | gain 5·10⁹ × cost 5·10⁹ | 2.5·10¹⁹ | 0.4 |
+| `migration_system.rs` `send_to_towns` | savings 5·10⁹ × pull 1.4·10¹⁰ (a raw income per head / 64 × thousands of open jobs) | 7·10¹⁹ | 0.1 |
+| `household_cash.rs` `luxury_wealth_mul` | holdings over an income of nothing, raw 3.3·10¹⁴ × rate 65,536 | 2.1·10¹⁹ | 0.4 |
+| `flow_job.rs` `flow_quantity` | units 2·10⁶ × margin raw 2.4·10¹¹ | 4.8·10¹⁷ | 19 |
+| `private_banks/shares.rs` `share_price` | 5·10⁹ over 10,000 shares, raw 3.3·10¹⁰ × premium raw 655,360 | 2.1·10¹⁶ | 430 (less with fewer shares) |
+| `defense.rs` `units_at` | units 2·10⁶ × purse 5·10⁹ | 1·10¹⁶ | 920 |
+| `migration_system.rs` `expected` | a year's income per head, raw 2.6·10¹⁰ × 65,536 | 1.7·10¹⁵ | 5,400 |
+
+None is known to have gone wrong in a run. They need a purse near a whole continent's coins, a node without income that holds more than 21 million gold, or the dearest good in a very large stock.
+
+### Safe, left as they are
+
+| Kind | Places | Largest product | Room |
+|---|---|---|---|
+| amount × 2¹⁶ | `household_cash.rs` `share`; `bank_seizure.rs` `need`; `job_search.rs` `trip_score`; `merchant_generation.rs` `fitness`, `set_weights`; `carriage.rs` `encounter_chance_at`; `Fx::from_int` of an amount | 5·10⁹ × 65,536 = 3.3·10¹⁴ | 2.8·10⁴ |
+| amount × permille (and × weeks) | fees, taxes, shares, commissions, `requests/lots.rs` `bond_for`, `markets.rs` storage, buy-backs | 5·10⁹ × 1,000 × 52 = 2.6·10¹⁴ | 3.5·10⁴ |
+| amount × shares held | `upkeep.rs` `pay_facility_holders` (100 shares), `ventures.rs` `pay_out_venture` (100), bank shares (10,000), `share_capital.rs` `scale_rights` (× 10) | 5·10⁹ × 10⁴ = 5·10¹³ | 1.8·10⁵ |
+| amount × units of one load | `job_sales.rs` `book_sale`, `claim_cover`, the unload; `job_requests.rs`; `requests/lots.rs` `shrink_lot`, `end_lot`; `opportunities.rs` market tax | 5·10⁹ × 1.5·10⁴ = 7.5·10¹³ | 1.2·10⁵ |
+| `budget % total * level / total` | `strategic_subsidy.rs` `grant` | the rest is below the count of levels | > 10¹⁰ |
+| `held % people * moving / people` | `migration_system.rs` `move_from` | people of a whole continent, squared: 4.9·10¹³ | 1.9·10⁵ |
+| spending per head over a price index (`Fx / Fx`) | `labor_market.rs` | raw 3.3·10⁹ × 65,536 | 4.3·10⁴ |
+| income per head × rate (`Fx * Fx`) | `household_growth.rs` `income` | raw 5·10⁸ × 65,536 | 2.8·10⁵ |
+| charge a unit × vehicle factor, raw × raw | `carriage.rs` `route_fee`; `flow_job.rs`, `job_search.rs` | raw 2·10⁷ × 2.4·10⁵ | 2·10⁶ |
+| units × price, wage × weeks, plots × value | everywhere | the product is itself an amount | > 10⁸ |
+| rates, indices, premiums, danger, ratios of two amounts (`Fx * Fx`, `Fx / Fx`) | the other uses of the 73 | no unit: the move did not change them | – |
+| already `i128` | `valuation.rs`, `succession.rs`, `bond_desk.rs`, `flow_requests.rs`, `ProductionCost::allocate`, `LotTax::share`, `exchange.rs`, `income_tax.rs`, `intermediation/tax.rs`, the books of `stats/` | – | – |
+
+**One place is under the bar and was not widened:** `flow_job.rs` `wage_per_unit`, a margin's raw × the wage share's raw: 1.6·10¹⁶, room 580. It cannot wrap at all: a price is an `i32` and the share is 1.0, so the product stays under 2³¹ · 2¹⁶ · 2¹⁶ = 2⁶³. It would need a second look if `merchants.flow_wage_permille` were ever set above 1,000.
+
+### Noticed, not changed
+
+`take_from_holders` puts what rounding leaves (at most 4 silver) on the top quintile. When nearly everything is taken from a node, the top can so go up to 4 silver below zero (999 of 1,000: 478 taken of 475). The sum is right, the next income fills it, and it was so in gold. The test therefore leaves this case out.
+
+### Suite
+
+`cargo nextest run --workspace --all-features --no-fail-fast` on the final tree (`7bb26a21`): 3,053 run, 3,051 passed, **1 failed, 1 timed out**, 121 skipped; 1,069 s. fmt and clippy are clean.
+
+- Failed: the known grain bound, `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price`.
+- **Timed out, not expected:** `stock_market::stock_burst_stops_credit_in_every_nation_of_the_continent`, at its limit of 600 s. It is the machine, not the change. The container is a new one since the last suite. Run without a limit, alone, one after the other on this machine, the test **passes in 552 s on this tree and in 555 s on `9021eb8e`** (alone before: 406 s, the machine of section 14).
+- The fullscale start is the same in both trees: all 509 figures of its journal (number, sum and size of the transfers by kind and parties) are equal. So none of the seven places had wrapped in it.
+
+The limit is not raised. Section 14 already called it thin; the one-silver pay-outs of `pay_profit` are the part that can be taken out of it, and that waits for a decision (`pay-profit.md`).

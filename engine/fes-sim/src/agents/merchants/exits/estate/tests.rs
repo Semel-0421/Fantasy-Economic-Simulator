@@ -146,6 +146,36 @@ impl Scene {
     fn next_week(&mut self) {
         self.solo.world_mut().get_mut::<SimClock>().turn += 1;
     }
+
+    /// A company in another currency area, and its currency, of which the exchange has no coin.
+    fn company_abroad(&mut self) -> (i32, i32) {
+        let (nodes, home) = (self.solo.nodes(), self.solo.currency());
+        let foreign = |&node: &i32| node_currency(nodes, node) != home;
+        let abroad = (0..nodes.count() as i32).find(foreign).expect("a node");
+        let currency = node_currency(nodes, abroad);
+        let groups = self.solo.world_mut().get_mut::<GroupTable>();
+        let company = groups.add(KIND_COMPANY, abroad, -1, 0, false);
+        self.fill_exchange(currency, 0);
+        (company, currency)
+    }
+
+    /// Next week the exchange has `coins` of the currency.
+    fn fill_exchange(&mut self, currency: i32, coins: i64) {
+        let bank = self.solo.world_mut().get_mut::<BankState>();
+        bank.international_reserve[currency as usize] = coins;
+        self.next_week();
+    }
+
+    fn receive(&mut self, coins: i64) {
+        let (from, to) = (Account::Group(self.buyer), Account::Group(self.group));
+        let world = self.solo.world_mut();
+        crate::stats::transfer(world, from, to, coins, TransferKind::Transfer);
+    }
+
+    fn reloads(&self) {
+        let loaded = self.solo.reload();
+        assert_eq!(loaded.world_hash(), self.solo.sim.world_hash());
+    }
 }
 
 fn add_group(solo: &mut Solo) -> i32 {
@@ -476,22 +506,10 @@ fn a_recovery_is_shared_as_the_loss_was() {
 #[test]
 fn a_foreign_claim_waits_for_the_exchange() {
     let mut s = Scene::new();
-    let (nodes, home) = (s.solo.nodes(), s.solo.currency());
-    let foreign = |&node: &i32| node_currency(nodes, node) != home;
-    let abroad = (0..nodes.count() as i32).find(foreign).expect("a node");
-    let currency = node_currency(nodes, abroad);
-    let groups = s.solo.world_mut().get_mut::<GroupTable>();
-    let senior = groups.add(KIND_COMPANY, abroad, -1, 0, false);
+    let (senior, currency) = s.company_abroad();
     let claim = EstateClaim::new(PayRank::Tax, Account::Group(senior), (1_000, currency));
     s.batch(0).claims.push(claim);
     let junior = s.claim(0, PayRank::Credit, 50);
-    let reserves = &mut s
-        .solo
-        .world_mut()
-        .get_mut::<BankState>()
-        .international_reserve;
-    let full = std::mem::replace(&mut reserves[currency as usize], 0);
-    s.next_week();
     s.shelve(10);
     s.sell(10, 20);
     s.pay();
@@ -499,13 +517,7 @@ fn a_foreign_claim_waits_for_the_exchange() {
     assert_eq!(s.recovered(junior), 0);
     assert!(s.estate().exists(), "its coins wait");
 
-    let reserves = &mut s
-        .solo
-        .world_mut()
-        .get_mut::<BankState>()
-        .international_reserve;
-    reserves[currency as usize] = full + 10_000;
-    s.next_week();
+    s.fill_exchange(currency, 100_000);
     s.pay();
     assert!(s.cash(senior) > 0);
     assert_eq!(s.open(Account::Group(senior)), 0, "the estate has ended");
@@ -538,4 +550,32 @@ fn whoever_an_estate_may_still_pay_has_an_open_claim() {
     };
     estate_mut(s.solo.world_mut(), row).client.push(goods);
     assert!(open(&s, creditor) && open(&s, bearer) && open(&s, client));
+}
+
+/// Coins that come after the last sale wait for the exchange as those of a sale do.
+#[test]
+fn an_estate_stays_while_its_coins_wait_for_the_exchange() {
+    for to_owner in [false, true] {
+        let mut s = Scene::new();
+        let (company, currency) = s.company_abroad();
+        if to_owner {
+            s.batch(0).owner = company;
+        } else {
+            let claim = (1_000, currency);
+            let claim = EstateClaim::new(PayRank::Credit, Account::Group(company), claim);
+            s.batch(0).claims.push(claim);
+        }
+        s.receive(200);
+        for _ in 0..3 {
+            s.next_week();
+            s.pay();
+            assert_eq!((s.cash(s.group), s.cash(company)), (200, 0));
+            assert!(s.estate().exists());
+        }
+        s.reloads();
+        s.fill_exchange(currency, 100_000);
+        s.pay();
+        assert!(s.cash(company) > 0 && s.cash(s.group) <= 2);
+        assert!(!s.estate().exists(), "only what buys no coin is left");
+    }
 }

@@ -540,10 +540,12 @@ pub(crate) fn pay_estates(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
         .collect();
     for row in open {
         let mut estate = take_estate(&mut ctx.world, row);
-        Payout::new(ctx, budget, (row, &mut estate)).run();
+        let coins_wait = Payout::new(ctx, budget, (row, &mut estate)).run();
         shelve(ctx, &mut estate);
         return_to_clients(ctx, &mut estate);
-        end_if_empty(&mut ctx.world, &mut estate);
+        if !coins_wait {
+            end_if_empty(&mut ctx.world, &mut estate);
+        }
         put_estate(&mut ctx.world, row, estate);
     }
 }
@@ -614,7 +616,8 @@ fn shelve_lot(
 }
 
 /// Ends an estate that has nothing left to sell, to collect or to pay out. Its open claims end with
-/// it, because their loss is booked, and so does what it still owes for storage.
+/// it, because their loss is booked, and so does what it still owes for storage. Coins too few to
+/// buy one abroad stay with the group for the row's next batch.
 fn end_if_empty(world: &mut WorldState, estate: &mut MerchantEstate) {
     let account = Account::Group(estate.group);
     let table = world.get::<ContractTable>();

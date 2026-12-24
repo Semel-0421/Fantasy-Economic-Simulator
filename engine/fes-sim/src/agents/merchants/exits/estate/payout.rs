@@ -55,7 +55,8 @@ impl<'a> Payout<'a> {
         }
     }
 
-    pub(super) fn run(mut self) {
+    /// Returns whether coins from outside a sale still wait for the exchange.
+    pub(super) fn run(mut self) -> bool {
         let receipts = std::mem::take(&mut self.estate.receipts);
         let sold: i64 = receipts.iter().map(|receipt| receipt.net).sum();
         let spare = self.cash() - sold;
@@ -71,10 +72,9 @@ impl<'a> Payout<'a> {
             self.pay_receipt(receipt, before);
         }
         // Coins from outside a sale belong to the last bankruptcy.
-        if spare > 0 {
-            self.pay_batches(self.estate.batches.len() - 1, spare);
-        }
+        let waits = spare > 0 && self.pay_batches(self.estate.batches.len() - 1, spare) > 0;
         self.settle_book();
+        waits
     }
 
     fn cash(&self) -> i64 {

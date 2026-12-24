@@ -7,7 +7,7 @@ use crate::agents::columns::{read_list, write_col};
 use crate::clock::SimClock;
 use crate::context::SimContext;
 use crate::economy::credibility::Credibility;
-use crate::economy::national_credibility::{count_entrusted, move_custody};
+use crate::economy::national_credibility::{count_entrusted, move_custody, GroupDeposits};
 use crate::economy::HouseholdCash;
 use crate::stats::{
     read_account_code, transfer, write_account_code, Account, Accrual, TransferKind,
@@ -655,8 +655,10 @@ pub fn best_bank(
 fn npc_deposits(world: &mut WorldState, config: &SimulationConfig) {
     let placing = depositors(world, config);
     let paid_in = if world.try_get::<Credibility>().is_some() {
-        let paid = move_custody(world, config, &placing);
-        count_entrusted(world, config);
+        // Neither step opens or ends a deposit.
+        let deposits = GroupDeposits::of(world);
+        let paid = move_custody(world, config, &placing, &deposits);
+        count_entrusted(world, config, &deposits);
         paid
     } else {
         Vec::new()

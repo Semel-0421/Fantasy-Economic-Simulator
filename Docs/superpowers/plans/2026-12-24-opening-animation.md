@@ -46,6 +46,22 @@
 - Tests and single-cut renders take under 10 minutes and need no approval. The spike rendered 0.38 s a frame, so the whole film is about 9 minutes or more: run it in the background.
 - The game makes no network calls at runtime: the video is a local file.
 
+## Staging rules
+
+From the research of 2026-12-24 (`Docs/superpowers/research/2026-12-24-opening-staging-basics.ko.md`, Korean). "Sourced" has a cited source there; "estimate" is the researcher's proposal and is settled by a test render, not by argument. The report's own cut lengths and its "the sun rises in cut 7" do not apply: the storyboard is fixed.
+
+1. **Things change in order, never all on one frame** (estimate): the horizon near the sun first, then the middle sky, cloud undersides, mist, the ground, and the top of the sky last; layers lag each other by 6 to 12 frames. Entrances of separate things are 3 to 5 frames apart, and nothing new enters in a cut's last 30 frames.
+2. **Time of day is a set of stepped time keys per layer** (estimate, after palette-swap practice): a layer whose light changes is a sheet of pictures rendered under a different sun, switched in steps. No full-frame tint: it colours the shadows too and flattens the picture.
+3. **A lamp does not dim; its surroundings brighten** (sourced: ambient light rises about a hundredfold from civil twilight to sunrise). A lit window or a candle keeps its own colour, while its glow and the light it throws fade (estimate: glow 100% in the dark, 75%, 40%, 10%, 0% in full daylight).
+4. **A visible sunrise is time compression** (sourced: the real sun moves a quarter of a degree a minute, under a pixel in 4 s). The disc rises half to one of its diameters in a short shot, almost linearly and slightly sideways; its glow is rings of palette colours that widen in 1-pixel steps; once it is out, nothing in the frame is brighter (estimate).
+5. **Light colour follows the sun's height** (from a third-party Blender reference, not re-measured here): sunrise at 1 degree RGB 1.00 0.22 0.00 with sky light 17 times the direct light; golden hour at 6 degrees 1.00 0.55 0.16; morning at 20 degrees 1.00 0.78 0.49. Candle and fire 1800 to 1900 K; a lamp bulb 2700 K.
+6. **Far is slow** (sourced: the multiplane principle; Godot's example factors sky 0.1, high clouds 0.2, low clouds 0.3, hills 0.5, trees 0.7, stage 1.0). Anything that touches the ground uses the ground's factor, or it slides.
+7. **Slow drifts move a whole screen pixel at even intervals** (estimate): speeds of 30/N pixels a second (30, 15, 10, 7.5, 6, 5, 3.75). Clouds 3.75 to 15 px/s, far mist 5 to 7.5 px/s at 20 to 35% opacity, near mist 10 to 15 px/s the other way at 10 to 20%.
+8. **Smoke swells, thins and breaks up; it does not fade through transparency** (sourced). Ten drawings at 10 a second is the starting loop.
+9. **Loops step, positions glide** (arithmetic and estimate): 10 drawings a second is 3 frames each; 8 a second is 4, 4, 4, 3; a walk of 6 drawings × 5 frames is one step a beat. The camera, parallax and falling things move every frame.
+10. **A push-in differs per layer** (estimate): far layers barely grow, near ones most; about 1% a second on the main layer reads as slow, over 3% as a deliberate zoom. Sine ease-in-out. Every scaled layer ends its cut at scale 1 on whole pixels, so the held frame is sharp.
+11. **Text stays long enough to read twice** (sourced: Netflix's Korean limit is 12 characters a second): a line holds at least 60 frames after it is fully shown.
+
 ## Review Focus
 
 1. **An art file is missing or has the wrong size**: the build stops with the file's name, never a blank layer. Test: Task 3, `check_art` cases.
@@ -115,7 +131,7 @@ The manifest (frame size; `×n` = frames; all PNG with alpha except full-frame s
 
 | Cut | Keys |
 |---|---|
-| c1 (push-in, 1760×990) | `sky`, `sun`, `hills`, `houses`, `window_light`, `ground`, `handcart_empty`; `fog_a`, `fog_b` 2400×990 |
+| c1 (push-in, 1760×990) | `sky` ×4, `hills` ×4, `houses` ×4, `ground` ×4, `handcart_empty` ×4 (the four time keys of rule 2); `clouds_far`, `clouds_near` 2400×990 ×4; `sun` 200×200; `sun_glow` 600×600 ×4; `smoke` 240×400 ×10; `window_glow` 320×320 ×3; `fog_a`, `fog_b` 2400×990 |
 | c2 (1600×900) | `desk`, `glow`; `candle` 160×320 ×4; `hand_quill` 900×700 ×4; `hand_push` 900×700 ×3; `signature` 400×120; `coin` 96×96; `sparkle` 64×64 ×4 |
 | c3 (pan) | `sky` 1680×900, `buildings` 1840×900, `stalls` 2080×900, `ground` 2080×900; `cart` 520×400 ×5; `hero_load` 260×360 ×4; `merchant` 220×340 |
 | c4 | `sky`, `wall`, `portcullis`, `ground` 1600×900; `field` 1760×990; `cart_back` 360×320; `luna_wave` 300×420 ×3 |
@@ -145,7 +161,7 @@ The user's instruction of 2026-12-24: Claude makes all of it for now, models inc
 - Produces, in `art/pixelart.py` (imports `bpy`): `render_layer(objects, path: Path, width: int, height: int, palette: list[tuple[int, int, int]], frames: int = 1)`. It renders the given objects alone, through an orthographic camera and with a transparent background, at half size and without anti-aliasing, maps every pixel to the nearest palette colour, doubles the picture with nearest-neighbour sampling, and saves a PNG `width × frames` wide and `height` high. One art pixel is 2×2 screen pixels.
 - Produces: `blender -b --factory-startup --python-exit-code 1 -P blender/art/cN.py` builds cut N's models and writes all of its layers. Each `cN.py` holds its cut's palette of at most 32 colours.
 
-- [ ] **Step 1: Look trial, cut 1.** Build `pixelart.py` and `c1.py`, render cut 1's nine layers, and stack them into two stills, the cut's first and last frame. **Gate:** the user approves the look, or changes its direction (pixel size, palette, shading, amount of detail), before any other cut is made.
+- [ ] **Step 1: Look trial, cut 1.** Build `pixelart.py` and `c1.py`, render cut 1's layers, and stack them into two stills, the cut's first and last frame. (Done as nine single-picture layers in commit bc7dda2a; the user then asked for moving clouds, smoke and sun and for light that changes with the sunrise, which gives the cut the layers of the manifest above.) **Gate:** the user approves the look, or changes its direction (pixel size, palette, shading, amount of detail), before any other cut is made.
 - [ ] **Step 2:** The other cuts, one commit per cut (scripts, and the PNGs through LFS), in this order so that the character stays consistent: cut 2 and cut 8's hands (the pair), cut 7's outfits, then cuts 3, 5, 4, 6 and the rest of cuts 7 and 8.
 - [ ] **Step 3:** After each cut, run `python blender/check_art.py --cut <n>`. Expected: `art ok`.
 - [ ] **Step 4: Gate.** The user approves the look of each cut from a still that Task 5 renders; a rejected layer is remade before the next cut is composited.
@@ -169,7 +185,7 @@ Per-cut numbers (cut-local frames, counted from 0, so a cut of N frames ends on 
 
 | Cut | Motion |
 |---|---|
-| 1 | All layers scale 0.909 → 1.0 over 120 frames (ease-out). `fog_a` drifts +120 px, `fog_b` −80 px. A dark blue overlay fades 35% → 0%. `window_light` is shown and hidden every 10 frames. Caption `begin` shows on frames 30–105. Last 8 frames: fade to black |
+| 1 | Time keys: the layers with 4 pictures step through them at frames 24, 54 and 84, each layer later than the one behind it by 6 frames, in the order sky, clouds, hills, houses, ground, handcart. `sun` rises 60 px and drifts 12 px sideways over the cut, almost linearly; `sun_glow` widens a step at frames 30, 60, 90. `clouds_far` drifts 7.5 px/s and `clouds_near` 15 px/s the same way; `smoke` loops every 3 frames. `fog_b` drifts −7.5 px/s and fades 35% → 15%; `fog_a` drifts +15 px/s and fades 20% → 10%. `window_glow` fades 100% → 40% and shrinks a step at frames 50 and 90, with a ±10% flicker every 10 frames; the pane itself stays lit. Push-in over frames 0–111, sine ease-in-out, about the handcart: start scales 0.990 for sky, sun and clouds, 0.980 for hills, 0.952 for houses, ground, handcart and `fog_b`, 0.909 for `fog_a`; every layer ends at 1.0. Caption `begin` shows on frames 30–105. Last 8 frames: fade to black |
 | 2 | Frames 0–9 black. `candle` lights at frame 10 (every 3); `glow` fades in over frames 10–30 and shows `desk`. `hand_quill` writes on frames 30–89 (every 4); `signature` is revealed left to right over frames 40–85; the hand leaves by frame 100. `hand_push` frames 0→2 over frames 100–135 slides the three coins 220 px toward the viewer; they glint (`sparkle`) at frames 125, 130, 135. Frames 138–149: a warm white overlay 0 → 100% |
 | 3 | Pan over 150 frames: `sky` −80, `buildings` −240, `stalls` and `ground` −480. `cart` frame advances at frames 30, 60, 90, 120; `hero_load` every 4 |
 | 4 | `portcullis` rises 300 px over frames 0–60. `luna_wave` every 5 from frame 30. `wall` scales 1 → 1.8 and `field` 0.909 → 1.0 over frames 60–179; `cart_back` scales 1 → 0.4. White overlay 0 → 100% over frames 160–179 |

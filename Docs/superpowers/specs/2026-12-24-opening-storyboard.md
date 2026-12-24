@@ -41,12 +41,12 @@ Paths of existing art are relative to `Tools/v44/` on branch `claude/v44-m2-veri
 | | |
 |---|---|
 | Picture | The edge of a village in a misty dawn. An empty handcart front right, one lit window back left |
-| Camera | Slow push-in on the cart |
-| Motion | Mist drifts sideways, the window light flickers, the sky brightens a little |
+| Camera | Slow push-in on the cart; near layers grow more than far ones |
+| Motion | The sun rises a little and its light grows. Clouds drift, chimney smoke rises, mist drifts and thins. The light changes in order, from the horizon to the ground: sky, clouds, hills, houses, ground. The window's glow fades as the day takes over, while the pane stays lit (user, 2026-12-24) |
 | Sound | Birds and wind. Music starts quietly on one instrument |
 | Line | From 0:01 to 0:03.5 "첫 시작은 겨자씨 같은 한 알." fades in and out in the middle of the sky |
 | Into next cut | The frame darkens into the black background of cut 2 |
-| Art needed | sky, sun, far hills, village houses, window light, ground and road, empty handcart, 2 mist layers |
+| Art needed | sky, far hills, village houses, ground and road, empty handcart (each in 4 steps of light), far and near clouds, sun, sun glow, chimney smoke (10 frames), window glow, 2 mist layers |
 | Existing art | none |
 
 ### Cut 2 · A contract by candlelight (0:04–0:09, 5 s)
@@ -160,7 +160,7 @@ One 45-second piece; the cuts change on the beat. Chosen by the user on 2026-12-
 
 | Cut | Background layers | Moving art |
 |---|---|---|
-| 1 | 6 | 2 mist layers, window light |
+| 1 | 5 in 4 steps of light | clouds 2 layers, sun and its glow, smoke 10 frames, window glow, 2 mist layers |
 | 2 | 2 | candle 4 frames, quill hand 4 frames, coin-pushing hand 3 frames, signature, 3 coins, sparkle |
 | 3 | 4 | loading 4 frames, cart in 5 states |
 | 4 | 5 | waving 3 frames, cart from behind |

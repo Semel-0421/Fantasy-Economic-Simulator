@@ -232,7 +232,8 @@ impl MarketStore {
         debts
     }
 
-    /// What `from` owes for its own lots is owed by `to`, which takes them over.
+    /// What `from` owes for its own lots is owed by `to`, which takes them over. Only a lot in an
+    /// agency has another payer than its owner (`StorageKey::for_lot`).
     pub(crate) fn move_storage_debts(&mut self, from: Account, to: Account) {
         let balances = &mut self.storage.balances;
         let moved = |key: &StorageKey| (key.owner, key.payer, key.agency) == (from, from, None);
@@ -244,6 +245,8 @@ impl MarketStore {
                 operator: owed.operator,
                 scaled: 0,
             });
+            // The first wholesaler of the node: groups keep their index, a wholesaler its kind and
+            // node, and `assess_storage_week` refuses another operator.
             assert_eq!(balance.operator, owed.operator, "one operator a market");
             balance.scaled += owed.scaled;
         }
@@ -360,6 +363,7 @@ impl StorageBook {
 #[cfg(test)]
 mod tests {
     use super::super::MarketStore;
+    use super::{ShelfCustody, StorageBalance, StorageKey};
     use crate::stats::Account;
     use crate::world::Component;
     use fes_core::io::{DotNetReader, DotNetWriter};
@@ -429,12 +433,47 @@ mod tests {
     }
 
     #[test]
+    fn the_fees_of_own_lots_move_and_those_of_an_agency_stay() {
+        let [from, to, custodian] = [1, 2, 3].map(Account::Merchant);
+        let agency = ShelfCustody {
+            contract: 5,
+            custodian,
+        };
+        let mut market = MarketStore::new(2, 1, 1);
+        let keys = [
+            StorageKey::for_lot(0, from, None),
+            StorageKey::for_lot(1, from, None),
+            StorageKey::for_lot(0, from, Some(agency)),
+            StorageKey::for_lot(0, to, None),
+        ];
+        for (at, key) in keys.into_iter().enumerate() {
+            assert_eq!(key.payer == key.owner, key.agency.is_none());
+            let balance = StorageBalance {
+                operator: 7 + key.market,
+                scaled: 600 + at as i128,
+            };
+            market.storage.balances.insert(key, balance);
+        }
+        market.move_storage_debts(from, to);
+        let left: Vec<_> = market.storage.balances.iter().collect();
+        let left: Vec<_> = left
+            .iter()
+            .map(|(k, b)| (**k, b.operator, b.scaled))
+            .collect();
+        let abroad = StorageKey::for_lot(1, to, None);
+        assert_eq!(
+            left,
+            [(keys[2], 7, 602), (keys[3], 7, 1203), (abroad, 8, 601)]
+        );
+    }
+
+    #[test]
     fn storage_refuses_sovereign_rows() {
         let noble = Account::Noble(0);
         let mut market = MarketStore::new(1, 1, 1);
         let mut groups = crate::agents::GroupTable::default();
         let operator = groups.add_wholesaler(0);
-        let balance = super::StorageBalance {
+        let balance = StorageBalance {
             operator,
             scaled: 1,
         };

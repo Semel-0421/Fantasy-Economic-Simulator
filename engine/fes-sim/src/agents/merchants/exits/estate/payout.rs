@@ -24,6 +24,10 @@ pub(super) struct Payout<'a> {
     fee_rate: Fx,
     /// The exchange is out of coins: what a senior claim waits for goes to no junior one.
     blocked: bool,
+    /// Coins of sold pledges that wait for the exchange, by batch and claim.
+    held: BTreeMap<(usize, usize), i64>,
+    /// The units they were paid for: pledged again once every sale has been paid out.
+    waiting: Vec<(usize, usize, Receipt)>,
 }
 
 impl<'a> Payout<'a> {
@@ -43,6 +47,8 @@ impl<'a> Payout<'a> {
             currency,
             fee_rate,
             blocked: false,
+            held: BTreeMap::new(),
+            waiting: Vec::new(),
         }
     }
 
@@ -57,11 +63,6 @@ impl<'a> Payout<'a> {
             *there.or_insert_with(|| self.on_shelf(receipt.lot())) += receipt.units;
         }
         for receipt in receipts {
-            // Sold after units whose price waits for the exchange, so it waits behind them.
-            if self.pledge_waits(receipt.lot()) {
-                self.estate.receipts.push(receipt);
-                continue;
-            }
             let there = unsold.get_mut(&receipt.lot()).expect("a counted lot");
             let before = *there;
             *there -= receipt.units;
@@ -69,6 +70,7 @@ impl<'a> Payout<'a> {
         }
         // Coins from outside a sale belong to the last bankruptcy.
         let waits = spare > 0 && self.pay_batches(self.estate.batches.len() - 1, spare) > 0;
+        self.keep_pledged();
         self.settle_book();
         waits
     }
@@ -80,11 +82,6 @@ impl<'a> Payout<'a> {
     fn on_shelf(&self, (cell, sequence): LotKey) -> i32 {
         let markets = self.ctx.world.get::<MarketStore>();
         markets.lot_units(cell as usize, sequence)
-    }
-
-    fn pledge_waits(&self, key: LotKey) -> bool {
-        let mut waiting = self.estate.receipts.iter();
-        waiting.any(|receipt| receipt.lot() == key && receipt.units > 0)
     }
 
     /// A sale out of a lot of `there` units: the free ones went first.
@@ -111,9 +108,11 @@ impl<'a> Payout<'a> {
             let price = ((price / i128::from(receipt.units)) as i64).min(left);
             self.blocked = false;
             let spent = self.pay_claim((batch, at), price);
-            left -= if self.blocked { price } else { spent };
+            left -= spent;
             if self.blocked {
-                self.keep_pledged((batch, at), receipt.for_pledged(units, price - spent));
+                let held = self.need((batch, at)).min(price - spent);
+                left -= held;
+                self.hold((batch, at), receipt.for_pledged(units, held));
             }
         }
         let left = self.pay_batches(batch, left);
@@ -127,12 +126,29 @@ impl<'a> Payout<'a> {
         }
     }
 
-    /// The exchange could not pay the lien: its units stay pledged, and the rest of their price waits.
-    fn keep_pledged(&mut self, (batch, at): (usize, usize), rest: Receipt) {
-        let liens = &mut self.estate.batches[batch].claims[at].liens;
-        let lien = liens.iter_mut().find(|lien| lien.lot() == rest.lot());
-        lien.expect("a pledged lot").units += rest.units;
-        self.estate.receipts.push(rest);
+    /// The exchange could not pay the lien: what its claim still needs of the price waits.
+    fn hold(&mut self, (batch, at): (usize, usize), rest: Receipt) {
+        if rest.net > 0 {
+            *self.held.entry((batch, at)).or_default() += rest.net;
+            self.waiting.push((batch, at, rest));
+        }
+    }
+
+    /// The units whose price waits stay pledged.
+    fn keep_pledged(&mut self) {
+        for (batch, at, rest) in std::mem::take(&mut self.waiting) {
+            let liens = &mut self.estate.batches[batch].claims[at].liens;
+            let lien = liens.iter_mut().find(|lien| lien.lot() == rest.lot());
+            lien.expect("a pledged lot").units += rest.units;
+            self.estate.receipts.push(rest);
+        }
+    }
+
+    /// What a claim costs beyond the coins that wait for it.
+    fn need(&self, (batch, at): (usize, usize)) -> i64 {
+        let held = self.held.get(&(batch, at)).copied().unwrap_or(0);
+        let claim = &self.estate.batches[batch].claims[at];
+        (self.cost(claim) - held).max(0)
     }
 
     /// Pays the ranks of `first`, then of the older batches, oldest first, then of the newer ones;
@@ -164,8 +180,7 @@ impl<'a> Payout<'a> {
 
     /// Pays claims of equal right in full, or by what each is owed.
     fn pay_tied(&mut self, batch: usize, tied: &[usize], left: i64) -> i64 {
-        let claims = &self.estate.batches[batch].claims;
-        let needs: Vec<i64> = tied.iter().map(|&at| self.cost(&claims[at])).collect();
+        let needs: Vec<i64> = tied.iter().map(|&at| self.need((batch, at))).collect();
         let total: i128 = needs.iter().map(|&need| i128::from(need)).sum();
         let shares = if i128::from(left) >= total {
             needs

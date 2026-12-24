@@ -677,12 +677,13 @@ fn a_foreign_lien_keeps_its_price_while_the_exchange_is_empty() {
     assert_eq!([senior, lender].map(|who| s.recovered(who)), [40, 0]);
     assert_eq!((s.cash(s.group), lien(&s)), (80, vec![6, 4]));
     s.reloads();
-    // Its last two, and three of the bank at home: they queue behind the first four.
+    // Its last two, and three of the bank at home, which waits for no exchange.
     s.next_week();
     s.sell(5, 20);
     s.pay();
     assert_eq!([senior, lender].map(|who| s.recovered(who)), [40, 0]);
-    assert_eq!(s.cash(s.group), 180);
+    assert_eq!((s.recovered(bank), s.cash(s.group)), (60, 120));
+    assert_eq!(lien(&s), [6, 1]);
     s.reloads();
 
     s.fill_exchange(currency, 100_000);
@@ -913,4 +914,41 @@ fn a_claim_keeps_no_lien_on_a_lot_that_is_gone() {
         [lot.1]
     );
     s.reloads();
+}
+
+/// The price of a pledged lot waits only as far as its claim needs it, over all its sales.
+#[test]
+fn a_lien_that_waits_holds_back_no_more_than_its_claim() {
+    let mut s = Scene::new();
+    let (abroad, currency) = s.company_abroad();
+    let senior = Account::Group(abroad);
+    let lot = s.shelve(10);
+    let home = s.solo.currency();
+    let mut claim = EstateClaim::new(PayRank::Credit, senior, (100, home));
+    claim.liens.push(Lien {
+        cell: lot.0,
+        sequence: lot.1,
+        units: 10,
+    });
+    s.batch(0).claims.push(claim);
+    let junior = s.claim(0, PayRank::Capital, 1_000);
+    let fee = s.solo.sim.context().services.database.config.exchange_fee;
+    let cost = 100 + fee.mul_int(100);
+    s.sell(2, 30);
+    s.pay();
+    assert_eq!((s.recovered(senior), s.recovered(junior)), (0, 0));
+    s.sell(3, 30);
+    s.pay();
+    s.reloads();
+    let first = s.recovered(junior);
+    assert!((150 - cost - 2..=150 - cost).contains(&first), "{first}");
+    s.next_week();
+    s.sell(5, 30);
+    s.pay();
+    assert_eq!(s.recovered(junior), first + 150);
+    s.fill_exchange(currency, 100_000);
+    s.pay();
+    assert_eq!(s.open(senior), 0);
+    let left = s.cash(s.group);
+    assert!(left <= 2, "{left}");
 }

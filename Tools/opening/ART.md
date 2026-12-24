@@ -23,7 +23,7 @@ The opening must look like the game itself. References to match, never to copy: 
 
 - Anime-style 2D: flat fills in chosen tones. No interpolated or computed lighting, no modelled gradients.
 - At most three tones per material (light, base, one shadow) besides the outline and a line colour for creases. Wood under a lamp may use more steps of one ramp, because the light falls off across it.
-- A dark outline around every form and between forms: fingers, cuff, folds, planks, coins, paper. It is the shared darkest colour, a deep purple-blue, never black. One art pixel wide; two for a figure close to the viewer (`paint(bold=True)`).
+- A dark outline around every form and between forms: fingers, cuff, folds, planks, coins, paper. It is the shared darkest colour, a deep purple-blue, never black. One art pixel wide. A figure close to the viewer gets two on its outer silhouette only (`paint(bold="outer")`); its inner lines stay at one, so that they match the props.
 - Simple, rounded, slightly chunky shapes that read as one-colour silhouettes. Features at least 2 art pixels wide; parts overlap or leave a gap.
 - Hands: palm first, then thumb, then fingers of unequal length, each a tapering shape on a flat skeleton. One flat skin tone, one shadow, a small highlight, one short line per joint, the nail a small lighter patch. No tendons, no knuckle modelling.
 - Cloth: flat tones, a regular weave of pixels that keeps still within its sheet, a few outlined folds, an outlined cuff with stitches.

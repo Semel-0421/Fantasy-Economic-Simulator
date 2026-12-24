@@ -45,12 +45,19 @@ class Flat:
         return self.data[..., 3] > 0
 
     def paint(self, palette, bold=False):
-        """The art pixels in colour. `bold` draws the outlines two pixels wide, for a figure close to the viewer."""
+        """The art pixels in colour. `bold` draws the outlines two pixels wide, for a figure close to the viewer;
+        `bold='outer'` only the figure's own outline, so that the lines inside it stay fine."""
         data = self.data.copy()
         data[..., 2] += 1e5
         out = _paint(data, self.parts, palette, palette, 0)
-        if bold:
-            opaque = out[..., 3] == 255
+        opaque = out[..., 3] == 255
+        if bold == 'outer':
+            for _ in range(2):  # the rim, then the rim of what is left
+                rim = opaque & ~(moved(opaque, 1, 0) & moved(opaque, -1, 0) & moved(opaque, 0, 1) & moved(opaque, 0, -1))
+                rim[[0, -1]] = rim[:, [0, -1]] = False  # where the figure leaves the picture there is no edge
+                out[rim, :3] = palette[0]
+                opaque = opaque & ~rim
+        elif bold:
             line = opaque & (out[..., :3] == palette[0]).all(-1)
             out[opaque & (moved(line, 1, 0) | moved(line, 0, -1)), :3] = palette[0]
         return out
@@ -92,6 +99,35 @@ class Flat:
 
     def line(self, pts, thick=.7):
         return self.limb(pts, [thick] * len(pts))[0] < 0
+
+    def trace(self, pts):
+        """A line one pixel wide, without doubled pixels at its steps."""
+        h, w = self.x.shape
+        way = []
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            n = max(1, math.ceil(2 * max(abs(bx - ax), abs(by - ay))))
+            for i in range(n + 1):
+                at = math.floor(h / 2 - ay - (by - ay) * i / n), math.floor(w / 2 + ax + (bx - ax) * i / n)
+                if at not in way[-1:]:
+                    way.append(at)
+                if len(way) > 2 and max(abs(at[0] - way[-3][0]), abs(at[1] - way[-3][1])) < 2:
+                    del way[-2]  # the corner of an L
+        mask = np.zeros((h, w), bool)
+        for r, c in way:
+            if 0 <= r < h and 0 <= c < w:
+                mask[r, c] = True
+        return mask
+
+
+def curve(pts, steps=6):
+    """A smooth way through the points, which may carry more than x and y (a radius)."""
+    pts = [np.array(p, float) for p in pts]
+    out = []
+    for a, b, c, d in zip([pts[0], *pts], pts, pts[1:], [*pts[2:], pts[-1]]):
+        for i in range(steps):
+            t = i / steps
+            out.append(b + .5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))))
+    return [tuple(p) for p in (*out, pts[-1])]
 
 
 def moved(mask, dx, dy):

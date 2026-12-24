@@ -653,7 +653,7 @@ def sunlight(height, direct, sky, rim, y=-.05):
 CLOUD_LIGHT = [sunlight(*v, y=-.3) for v in ((-14, .30, .20, 0), (-4, .42, .24, 0), (8, .50, .26, 0), (22, .56, .28, 0))]
 HOUSE_LIGHT = [sunlight(*v) for v in ((5, 0, .40, .2), (10, .30, .36, .5), (17, .50, .33, .9), (27, .60, .33, 1.1))]
 GROUND_LIGHT = [sunlight(*v) for v in ((5, 0, .40, .2), (10, .38, .36, .5), (17, .68, .34, .9), (27, .74, .30, 1.1))]
-CART_LIGHT = [sunlight(*v) for v in ((5, 0, .42, .3), (10, .48, .38, .8), (17, .76, .34, 1.3), (27, .84, .32, 1.6))]
+CART_LIGHT = [sunlight(*v) for v in ((5, 0, .42, .3), (10, .42, .38, .6), (17, .66, .34, 1.), (27, .84, .32, 1.6))]
 FLAT = [Light()] * 4
 
 KEYED = {  # layer: builder of one picture, light and colours of each picture, width, height

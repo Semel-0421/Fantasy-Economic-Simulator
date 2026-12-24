@@ -72,17 +72,17 @@ class CameraTest(unittest.TestCase):
 
     def test_cut_1_light_arrives_from_the_horizon_to_the_ground(self):
         # The sky's own light spreads from the horizon to the top in three steps.
-        self.assertEqual(switches(1, 'c1/sky'), [at + lag for at in (24, 54, 84) for lag in (0, 8, 16)])
+        self.assertEqual(switches(1, 'c1/sky'), [at + lag for at in (18, 44, 70) for lag in (0, 8, 16)])
         for lag, key in enumerate(('clouds_far', 'hills', 'houses', 'ground', 'handcart_empty'), 1):
-            self.assertEqual(switches(1, f'c1/{key}'), [at + 6 * lag for at in (24, 54, 84)], key)
-        self.assertEqual(switches(1, 'c1/clouds_near'), [30, 60, 90])
-        self.assertEqual(switches(1, 'c1/sun_glow'), [30, 60, 90])
-        self.assertEqual(switches(1, 'c1/window_glow'), [50, 90])
+            self.assertEqual(switches(1, f'c1/{key}'), [at + 6 * lag for at in (18, 44, 70)], key)
+        self.assertEqual(switches(1, 'c1/clouds_near'), [24, 50, 76])
+        self.assertEqual(switches(1, 'c1/sun_glow'), [24, 50, 76])
+        self.assertEqual(switches(1, 'c1/window_glow'), [44, 80])
 
     def test_cut_1_smoke_loops_ten_drawings_in_the_light_of_the_hour(self):
         shown = [p['c1/smoke'].frame for p in frames_of(CUTS[0])]
         self.assertEqual([n % 10 for n in shown], [f // 3 % 10 for f in range(120)])
-        self.assertEqual([f for f in range(1, 120) if shown[f] // 10 != shown[f - 1] // 10], [36, 66, 96])
+        self.assertEqual([f for f in range(1, 120) if shown[f] // 10 != shown[f - 1] // 10], [30, 56, 82])
 
     def test_cut_1_push_in(self):
         first, held = camera(1, 0), camera(1, 111)

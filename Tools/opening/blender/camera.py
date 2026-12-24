@@ -31,7 +31,7 @@ def _cut1(f):
         return p._replace(x=p.x + dx, y=p.y + dy)
 
     def hour(lag):
-        return sum(f >= start + lag for start in (24, 54, 84))
+        return sum(f >= start + lag for start in (18, 44, 70))
 
     def fade(start, end):
         return start + (end - start) * f / last
@@ -41,7 +41,7 @@ def _cut1(f):
     flicker = (0, .06, -.1, .04, -.05, .1, -.07, .02, -.04, .08, -.1, .03)[f // 10]
     layers = {
         'c1/sky': at(-16, -45, far, frame=sum(hour(lag) for lag in (0, 8, 16))),  # horizon, middle, top
-        'c1/sun_glow': moved(at(1025, 174, far, frame=sum(f >= n for n in (30, 60, 90))), *rise),
+        'c1/sun_glow': moved(at(1025, 174, far, frame=sum(f >= n for n in (24, 50, 76))), *rise),
         'c1/sun': moved(at(1225, 374, far), *rise),
         # The wind blows to the left, as the smoke leans; the near mist goes the other way.
         'c1/clouds_far': moved(at(-400, -45, far, frame=hour(6)), -slow),
@@ -50,7 +50,7 @@ def _cut1(f):
         'c1/smoke': at(291, -30, village, frame=10 * hour(12) + sprite_frame(f, 10, 3, True)),
         'c1/houses': at(-80, -45, village, frame=hour(18)),
         'c1/ground': at(-80, -45, village, frame=hour(24)),
-        'c1/window_glow': at(367, 395, village, frame=(f >= 50) + (f >= 90), alpha=min(1, fade(1, .4) * (1 + flicker))),
+        'c1/window_glow': at(367, 395, village, frame=(f >= 44) + (f >= 80), alpha=min(1, fade(1, .4) * (1 + flicker))),
         'c1/fog_b': moved(at(-400, -45, village, alpha=fade(.35, .15)), -slow),
         'c1/handcart_empty': at(-80, -45, village, frame=hour(30)),
         'c1/fog_a': moved(at(-400, -45, near, alpha=fade(.20, .10)), fast),

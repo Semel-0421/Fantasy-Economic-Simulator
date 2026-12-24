@@ -564,3 +564,5 @@ By file and test function; the reasons for what is not plain ×100 are in `step-
 - `engine/fes-sim/tests/world_module.rs`
   - `in_gold`: new
   - `a_charge_survives_a_small_multiplier`: 1 → 100, 496 → 49_600, 2_000 → 200_000, 2 → 201, 7 → 700
+
+Moved later (long profile only, all plain ×100): `policy_commands.rs` `heavy_lobbying_tips_the_review` (100_000_000, 10_000_000, 10_000); `scenario_s1.rs` golden path (500, 160, 1600, 1300); `scenario_s2.rs` (10_000, a dividend of 10, 1300, 2000, a share price of 117 to 143); `scenario_s3.rs` (30_000, 3900, 300 + 100); `scenario_restore.rs` (160).

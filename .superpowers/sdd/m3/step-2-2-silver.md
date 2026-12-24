@@ -2,7 +2,7 @@
 
 Sections 1 to 6 are the inventory, written before the move; sections 7 to 15 are the result. The lead's answers of 12-24 settle section 6: this step changes the unit, not the behaviour, so every floor of one coin is 100 silver now.
 
-**Result in short:** **8 `stock_market` tests now run longer than the 300 s stop and time out (section 14); their verdicts are good.** All amounts of data, defaults and constants are ×100, every floor that acts as a rule is 100 behind its own name, `mul_int_raw` no longer carries money. Two rules of one coin were missing in the inventory (section 7). One thing does differ from before and cannot be avoided: amounts under one gold are no longer rounded away, above all in the weekly price step (section 11).
+**Result in short:** the full suite has no timeout any more; only the known grain bound fails (section 14). All amounts of data, defaults and constants are ×100, every floor that acts as a rule is 100 behind its own name, `mul_int_raw` no longer carries money. Two rules of one coin were missing in the inventory (section 7). One thing does differ from before and cannot be avoided: amounts under one gold are no longer rounded away, above all in the weekly price step (section 11).
 
 Rule texts: decision log 2026-12-23 ("The engine counts in silver pieces, 1 gold = 100 silver"), join checklist 2026-12-24 section 2, and the document both rest on, `Docs/superpowers/specs/2026-12-22-statistics-and-forecast-formulas-design.md` rule 3 of section 1, Q1, and section 12 (marked there as the lead's proposal).
 
@@ -164,6 +164,8 @@ Base `974f2e6e`.
 | `FIRST_FUND_UNIT_PRICE` | the first price of a fund unit | `private_banks/fund.rs` |
 | **`LEAST_CUSTODY_FLIGHT`** | what a group takes a week out of the custody of a nation behind on its bill | `economy/credibility_math.rs` |
 
+**`price.min`:** neither `config.csv` lists the key, so both worlds take the default, 100 (`fes-data/src/config/defaults.rs:475`). **No gold value is left in the data:** every money key of the table in section 2 was compared line by line with `519bb1f2` (`comm -12` of the old lines and the new file, both worlds: no line in common), and every changed cell of `config.csv`, `goods.csv` and `map_routes.csv` is exactly ×100 (a script over all rows). The search did find gold amounts in the example of `data/scenarios/README.md`; they are silver now.
+
 The two in bold were **not in the inventory**; the tests found them. Left at one coin, a dealer's least margin would have fallen from 1 gold to 1 silver, and a group would have drawn 1 silver a week instead of 1 gold.
 
 ## 8. Rounding rules that stay as code
@@ -208,7 +210,7 @@ Test: `trail_search_tests::a_dear_load_is_worth_its_whole_margin` (best solith j
 | `COIN_LIMIT` 2⁵⁰ | 1.1·10¹³ gold a continent; the fullscale start holds 5·10⁷ |
 | `PAR_LIMIT` 2²² | the pars are 10,000 and 8,000 |
 | `MOST_ROUTE_CHARGE` 1,000,000 | 10,000 gold; the dearest charge of the data is 20 gold |
-| `bond_desk.rs:566`, a share of a nation's bond offers in `i64` | **now the nearest bound**: holds while the buyers of one nation offer under about 30 million gold together. The fullscale start has 50 million gold on a whole continent |
+| `bond_desk.rs:566`, a share of a nation's bond offers in `i64` | was the nearest bound (30 million gold offered in one nation); **widened to `i128`** (`3ff638c0`). Test: `bond_desk::tests::a_wide_bond_issue_is_split_by_the_offers`, 50 million gold sold over offers of 100 million; before the change it stopped with an overflow |
 
 ## 10. Saves
 
@@ -222,9 +224,34 @@ A temporary example (not committed) wrote every figure of a run on the free data
 
 - **The weekly price step.** Before, a move of less than half a gold a week was rounded to 0, so the price of a cheap good stuck where it was. After the 20 weeks of prehistory the cheapest goods read 0.42 to 0.76 of their old price sum (good 16: 3.2 gold a cell before, 1.36 now), others up to 1.21; all prices together 1.003.
 - **Proof:** with grade prices, first prices and the weekly step rounded to whole gold again, and nothing else changed, the price sums of the five goods that moved most are the old ones exactly. The third column of the table holds that run (taken before the two late constants of section 7 were added; the second column is the final code).
-- **Payments under one gold** used to round to 0 and are made now: interest ×5.0 in number, bond issues ×6.6, exchange fees ×2.6, redemptions ×2.3, wages ×1.6, repayments ×1.5, transfers ×1.3. Company tax is paid less often (×0.70), which the old price rounding explains.
+- **Payments under one gold** used to round to 0 and are made now: interest ×5.0 in number, bond issues ×6.6, exchange fees ×2.6, redemptions ×2.3, wages ×1.6, repayments ×1.5, transfers ×1.3. The sums hardly move (next table). Company tax is paid less often (×0.70), which the old price rounding explains.
 
 The large stocks hold: coins, money total, population, facilities and prices within 1 percent, merchants' cash within 1, facilities' cash within 3. Money paid for goods is 7 percent lower with 3 percent more units sold, from the cheaper cheap goods. Figures with a wide spread (bonds, loans, seizures, claims) rest on a few payments and say little.
+
+**Count and sum.** "Payments so far, X" is the **number** of payments of kind X, "paid so far, X" the **sum** paid, both over the 27 weeks, mean of six seeds. The journal of the two weeks that close a quarter is archived before it can be read, so 25 weeks are counted, in both builds:
+
+| Kind | Number before → after | | Sum before → after, gold | |
+|---|---|---|---|---|
+| Wage | 37,156 → 58,173 | ×1.566 | 795,434 → 806,895 | ×1.014 |
+| Repay | 928 → 1,402 | ×1.511 | 10,232 → 11,604 | ×1.134 |
+| Interest | 61 → 304 | ×4.995 | 123 → 194 | ×1.578 |
+| FxFee | 63 → 164 | ×2.620 | 87 → 103 | ×1.187 |
+| Transfer | 470 → 629 | ×1.337 | 273,763 → 255,320 | ×0.933 |
+
+**Wage: the number of rows moved, not the wage bill.** Half of the wages of a village's facilities go to all places of the nation, each by its weight (`labor.village_wage_away_permille`, `production/upkeep.rs` `settle_wages`). A share under one gold rounded to 0 and made no payment, and the whole remainder went to the first place in the nation's list. Now every place gets its share.
+
+| Payer → households of | Payments before → after | Sum before → after, gold | A head and week before → after, silver |
+|---|---|---|---|
+| facility → its own place | 7,932 → 9,770 | 357,200 → 368,146 | 2.00 → 2.06 |
+| facility → first place of the nation | 6,085 → 6,667 | 32,080 → 12,858 (×0.40) | 1.70 → 0.68 |
+| facility → other cities of the nation | 7,592 → 10,000 | 21,563 → 26,619 (×1.23) | 0.49 → 0.60 |
+| facility → other villages of the nation | 13,808 → 30,000 | 14,709 → 28,181 (×1.92) | 0.13 → 0.24 |
+| nobles → households | 1,400 → 1,400 | 367,850 → 369,171 | 2.06 → 2.07 |
+| state, merchants → households | 339 → 336 | 2,027 → 1,919 | 0.02 → 0.02 |
+
+- No household account is newly paid: the same 28 places receive wages in the same weeks before and after. New is that each village facility pays every one of them, where before only the shares of a gold or more arrived. The other villages and cities gain what the first place had too much.
+- The wage bill of the facilities: 425,552 → 435,804 gold (×1.024). Wages owed and not paid: 1,436 → 1,257 gold. The weekly wages of the companies (`WeeklyWage`): 5,361 → 5,403 gold (×1.008).
+- Households together get 4.12 → 4.18 silver a head and week from `Wage`.
 
 Week 27, mean of six seeds, money in gold:
 
@@ -375,15 +402,57 @@ New: `fx_vectors::the_clamped_product_is_exact_where_the_raw_one_saturates`, `tr
 
 ## 14. Suite
 
-`cargo nextest run --workspace --all-features --no-fail-fast` on this tree, alone on the machine: 3,043 run, 3,034 passed, **1 failed, 8 timed out**, 121 skipped. Tests 1,508 s; wall time 27 min 14 s with a fresh compile. fmt and clippy are clean.
+`cargo nextest run --workspace --all-features --no-fail-fast` on the final tree, alone on the machine: 3,044 run, 3,043 passed, **1 failed, none timed out**, 121 skipped; 1,007 s (before: 1,508 s, 8 timed out). fmt and clippy are clean.
 
 - The failure is the known one, `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price`: 1,739 permille (1,700 before the move).
-- **The 8 timeouts are all `stock_market` tests on the fullscale start.** Seven were stopped at 300 s, the four of step 2.1 (239 to 276 s then) and `nation_without_a_capital_branch_has_no_unified_exchange`, `shares_trade_at_any_branch_of_their_continent`, `stock_market_views_cover_every_continent_and_nation`; `stock_burst_stops_credit_in_every_nation_of_the_continent` was stopped at its 600 s. No limit was raised. Run once without the time stop (`cargo test`, 4 threads), all 27 tests of the file pass (531 s together).
-- **Cause:** the fullscale start itself takes longer, 214 s after the move against 165 s before it (one run each, the same build settings). A sample of the running code shows the same places at the same shares in both, none that grows with the size of an amount. The likely reason is more payments and lots, since small amounts no longer round to 0; this was not measured further. As ordered, the work stops here on this point.
-- The two starts agree: coins, population, facilities and merchants are equal, prices, cash and reserves ×100 within 1.1 percent, bonds 0.95, loans 1.02.
+
+### Why the fullscale start takes longer
+
+Counted once in each build over the whole start (seed 1); the times are of a second pair of runs with the engine's own timers, both builds side by side, so they are longer than the 165 s and 214 s taken alone.
+
+| Start, before → after | | |
+|---|---|---|
+| transfers in the journal | 2,359,474 → 8,143,286 | ×3.45 |
+| – of these wages of facilities to households | 918,205 → 6,611,915 | ×7.20 (their sum ×1.010) |
+| – all others | 1,441,269 → 1,531,371 | ×1.06 |
+| cargo lots, most in one week | 2,399 → 2,457 | ×1.02 |
+| lots on the shelves, read at the weekly exchange | 3,123,781 → 3,097,650 | ×0.99 |
+| wholesale bids (schedules) | 813,019 → 847,992 | ×1.04 |
+| purchases tried at the exchange | 1,280,303 → 1,364,557 | ×1.07 |
+| **time of the weeks of the start** | 234 s → 348 s | +114 s |
+| – pay-out of the merchant companies at a quarter's opening (`open_quarter/pay_out`) | 18 s → 113 s | **+94 s** |
+| – settling the companies at the same opening | 4 s → 15 s | +11 s |
+| – statistics and company tax, which read every transfer | 12 s → 25 s | +13 s |
+| – all else | | about 0 |
+
+Lots and bids are not the cause. Two places are, and both do work that small amounts now cause:
+
+1. **`partnership/quarter.rs` `pay_profit`: plain waste, and most of the added time.** The loop pays a company's profit to its partners "until rounding leaves nothing that can be paid". In week 13 one company (`Group(5902)`, two partners with equal stakes) pays 6,923 silver, then **6,538 times one silver**, each pass with a full valuation of the company. One silver cannot be split, so it goes to the first partner, who is short of working cash; that shortage was already set aside, so the next silver is free again, and so on until the shortage is filled. The first partner ends with 100 gold, the second with 34.6, at equal stakes. All other 143 pay-outs of the start need 293 payments together. The hole in the rule is old; with passes of one gold it was 100 times shorter.
+2. **`production/upkeep.rs` `settle_wages`:** the away half of every village facility's wages is paid to every place of the nation every week, 33 payments a facility and week where there were 4.6; most (5.3 of 6.6 million) are 10 to 99 silver. It costs little itself; the readers of the journal pay for it.
+
+No rule was changed. Both are in the balancing list (section 15).
+
+### The eight tests on that start
+
+The suite already had the shared start: `common/shared_world.rs` saves it once a Nextest run, under the run's own id, so it can never be stale, and the others load it. It did not help because the eight tests started together: one built, the others waited on its lock, and **the wait counted against their 300 s**. When the builder was itself stopped at 300 s, nothing had been saved and the next one began again.
+
+`.config/nextest.toml` now starts `stock_burst…` first, whose limit was 600 s already, and runs the eight one at a time (test group `fullscale-start`, `55b4888e`). No limit changed and no test code. The file alone: 27 of 27 pass; the burst test takes 406 s, the build included, and each of the other seven 1.4 s.
+
+**The margin is thin.** In the first full suite the burst test took 592 s of its 600, because three other tests ran beside it and the engine itself uses several threads. It now takes two of the four slots (`threads-required = 2`): 525 s in the final suite. A slower machine, such as a CI runner, can still pass 600 s. The lasting cure is the pay-out loop above, which is about a quarter of the time of the start's weeks.
+
 
 ## 15. Open points for the lead
 
-1. The 8 `stock_market` timeouts (section 14): make the fullscale start faster, share one start between the tests, or move them to the `long` profile.
-2. The drift of a kept good's price (section 12, finding 1).
-3. `bond_desk.rs:566` is the nearest overflow bound (section 9). It is out of reach of today's data; widening it to `i128` is a small change, not made here.
+No question is open. **For balancing** (nothing repaired, no rule changed):
+
+1. **The pay-out of one silver at a time** (`pay_profit`, section 14): stop below a least pay-out of 1 gold, or hand out the partner's shortage at once. It costs about a quarter of the time of the start's weeks and favours the first partner.
+2. **Wages of a few silver to every place of the nation** (`settle_wages`, section 14): a least share, or one payment a nation and week in place of one a facility.
+3. **The drift of a kept good's price** (section 12, finding 1), stays as built. Price of a market with a year's grain, in permille of its anchor, over eight price steps: a step every week 996, 993, 990, 986, 983, 980, 976, 973; a step every four weeks 985, 971, 958, 948, 933, 920, 908, 893. Whole gold used to hold it still.
+4. `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price`: 1,739 permille (known).
+
+**Found on the way, not part of the order:** the unit move had missed the amounts of seven tests that only the `long` profile runs (`scenario_s1`, `s2`, `s3`, `scenario_restore`, `policy_commands::heavy_lobbying…`). They are silver now, in their own commit. With two other tests of the profile (`outside_fault_damages…`, `predeadline_carrier_fault…`, both pass) that is all that was run of it. Of the seven, five pass (`s1` golden path, `s2` golden path and `holding_through_the_losses…`, `dropping_the_buyers_hold…`, `heavy_lobbying…`), and two fail **with the same message on `519bb1f2`, so before the move**:
+
+- `scenario_s2::workshop_row_is_the_toolsmith_in_its_town`: facility row 427 is a potter now, not the toolsmith. The shipped scenario S2 names that row in its orders and its dividend, so its text talks about another company. The test stops there, so its share price, moved to silver, was not checked.
+- `scenario_s3::golden_path_sells_abroad_under_licence`: the scenario does not build: `Facility(285)` has 0 of the 3 pieces of solith jewellery the player's start stock asks for. **S3 cannot be played.**
+
+Both rows were fixed to an older world. They need new rows or a rule that finds them; not repaired here.

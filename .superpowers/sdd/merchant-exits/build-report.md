@@ -12,7 +12,7 @@ Each with the call used meanwhile.
 4. **A restart paid across currencies without an exchange, if the row's group is abroad.** *Answered 12-24: repair; done* (`merchants/bankrupt.rs::settle_start`, about 55 source lines net). The start is now paid through the week's exchange budget in full or not at all; the group bears the fee. If the exchange or the group cannot pay it, the row rests and is asked again next week. Coins above the start go back the same way; a rest worth less than one coin of the group's stays with the row and counts as its capital. In one currency nothing changes. Three new tests in `exits/dormancy/tests.rs` failed before: coins of the two currencies were 109,500 and 100,000 where 100,000 and 109,500 are right.
 5. **A price bound of the seasons package fails on the merged tree.** `kept_grain_lasts_the_year` asks that grain never costs 1.5 times its base price in a year of one world (seed 42). Here it reaches 1.7. Traced to one shelf (node 18, good 1): about 194 units leave it in one week, in week 15 here and in week 27 on the base. The shelf runs empty in week 29 in both. After the early purchase less is offered each week for longer, and the price climbs. The base breaks the same bound with seed 3 (1.5, and the test asks for less), and this tree breaks it with seed 2 (2.4) but not with 1 and 3. The other half of the test, that the rule beats a year without it, holds in all four seeds on both. *Answered 12-24: trace the buyer, split the test.* The buyer in week 15 is merchant 10 of carrier company 142 on an ordinary trip: 180 units for 540 coins from its own coins, with route fee, toll and escort paid. It is no estate sale, dealer, top-up or restart. On the base the same merchant buys the same 180 units for 540 coins in week 27: only its route timing differs. No fault of this package was found. The comparison stays in `kept_grain_lasts_the_year` and passes. The bound is now `kept_grain_stays_below_one_and_a_half_times_its_base_price`, with seed and limit unchanged; it fails with 1,700 permille here (833 on the base). **It is not marked `#[ignore]`**: switching a red test off needs the user's own word.
 
-6. **`stock_burst_stops_credit_in_every_nation_of_the_continent` runs over the limit of 300 s.** Alone: base 270 s, merged tree 390 s, after the repair of the levy 332 s. What the samples show beyond the base is mostly checks that only the `testing` build has (`lots_owned_by`, `EmployerRows::of` and `units` compare with a full scan at each call, and bankruptcies and calls ask them more often). *Used:* nothing changed; no limit was raised. The lead may give this test its own limit in `.config/nextest.toml` or a shorter scene.
+6. **`stock_burst_stops_credit_in_every_nation_of_the_continent` runs over the limit of 300 s.** Alone: base 270 s, merged tree 390 s, after the repair of the levy 332 s. What the samples show beyond the base is mostly checks that only the `testing` build has (`lots_owned_by`, `EmployerRows::of` and `units` compare with a full scan at each call, and bankruptcies and calls ask them more often). *Answered 12-24: its own limit; done* (`81ad9392`): 60 s × 10 for this one test in `.config/nextest.toml`; alone it takes 333 s and passes. A cut that was not made: the comparing scans of the `testing` build in `lots_owned_by` and `EmployerRows`.
 
 ## Task 0: the base
 
@@ -397,7 +397,84 @@ Readers of Step 4, none changed:
 
 **The report example on the merged tree** (27 weeks): no violation of the "must hold" list. The economy is another one with seasons, so the figures do not compare with `measurement.md`: rows at 0 coins 55 and 65 of 128; bankruptcies for own debts 30 and 43 since the start; longest wait 1 week; dormant rows at the end 13 and 20; estates 17 and 22; dismissals 1 (loss) and 7 (2 wage, 5 loss); calls 0; distributions 316447 and 353447.
 
+## Review part 1
+
+Findings of Tasks 0 to 7. Paths under `engine/fes-sim/src/agents/`.
+
+1. **An estate ended with coins and unpaid claims. True, repaired** (`39cf3c26`). `Payout::run` now says whether coins from outside a sale still wait for the exchange, and `pay_estates` ends no estate that has such coins. Only a rest too small to buy one coin abroad stays: with the group, for the row's next batch. *Limit of the wait:* none was built. Design 6.3 gives an estate no time limit; the wait ends when the exchange has coins of that currency. If the lead wants a limit, what happens to the coins at it is a rule for the design. Test `an_estate_stays_while_its_coins_wait_for_the_exchange` (failed first).
+2. **A lien in another currency lost its price to lower ranks. True, repaired** (`e079cfe5`). *Can it happen?* Yes, by one path only: a row moves while its first estate is open and goes bankrupt again. `relocation.rs::can_change_currency` stops a row with a loan, a bill, reserved coins or titled lots, but the lots of the open estate belong to the estate's group. The units of a blocked payment stay pledged and the unpaid part of the price waits as a receipt; later sales of the same lot queue behind it. Tests `a_foreign_lien_keeps_its_price_while_the_exchange_is_empty`, `a_foreign_lien_is_paid_in_parts` (failed first).
+3. **Restart across currencies:** question 4 (`77f12304`).
+4. **A pledge sold for a loan from time deposits. No fault, pinned** (`4e4a0757`). `take_repayment` pays the whole amount into the bank's capital account and `lender.rs::reduce_loan` moves the depositors' part at once (`term::settle_loan`), as the base's own collateral path does. Test `a_pledge_sold_for_a_loan_from_time_deposits_pays_the_depositors`; it passed at once.
+
+## Review part 2
+
+1. **Late coins of a move that waits. No fault, pinned** (`28971d71`). `relocation/schedule.rs::advance` saves the changed list when `complete` fails. Test `late_coins_of_a_move_that_waits_stay_on_its_list`.
+2. **Coins paid across a currency without an exchange. True, and in more places than named; repaired** (`f44a6d79`). `intermediation/creditor_payment.rs` (`CreditorPayment`) pays a debt in the coins its creditor uses now, at the rate of the week and through the exchange budget; what the exchange cannot do stays owed. A debt worth less than one coin of the creditor ends with one coin. The list below has every such transfer.
+   Tests: `a_former_partner_abroad_is_paid_in_its_own_coins`, `a_debt_to_a_former_partner_abroad_waits_for_the_exchange`, `a_row_pays_a_former_partner_abroad_in_its_own_coins` failed first. `a_creditor_abroad_is_paid_in_its_own_coins` (estate) and `a_spin_off_claim_is_paid_in_the_coins_of_a_creditor_that_moved` were written after the code and shown to fail by undoing the change for one run. The fixture of `a_taken_over_capital_debt_is_written_off_to_the_former_partner` had a partner abroad by accident; both rows now live in one place, the assertions are unchanged.
+3. **The last member's leave stops half-way. The scene cannot happen, pinned** (in `e7577f65`, together with finding 4). `hiring/lifecycle.rs::release_row` tries `close_with_member` under its own checkpoint, and an unforced final row that cannot leave goes back in `defer_final_row_exit` before `hand_over`; a forced leave never takes the `!paid && !forced` return. Test `a_last_member_that_cannot_leave_yet_keeps_everything`.
+4. **An older debt to the heir took part of the coins for other former partners. True, repaired** (`e7577f65`). `partnership/closing.rs::detach_capital` drops debts to the heir before it adds up and splits. Test `an_older_debt_to_the_heir_takes_no_part_from_the_others` (25 where 50 is right, before).
+
+Confirmed by the lead: question 1 as the plan, question 3 as the design.
+
+### Transfers between a company and a member or former member that can cross a currency
+
+Found by reading. "Same currency only" means the code asks for it before it pays.
+
+| Transfer | Where | Verdict |
+|---|---|---|
+| Capital debt, paid by the company | `partnership/quarter.rs::pay_capital_debts` | wrong, repaired (2.2) |
+| Capital debt, paid by a row that took it over | `merchants/exits/own_debts.rs::pay_capital` | wrong, repaired (2.2) |
+| Other own debts of a row to a creditor that moved | `own_debts.rs::pay_own_debt` | wrong, repaired (2.2) |
+| Estate claims, and those who bore the loss | `merchants/exits/estate/payout.rs::pay_claim` | wrong, repaired (2.2) |
+| Claims of a spin-off or buyout, creditor company moved since | `hiring/succession.rs::service_spin_off` | wrong, repaired (2.2) |
+| Start and surplus of a restart | `merchants/bankrupt.rs::settle_start` | wrong, repaired (question 4) |
+| Surplus of an estate to the row's company | `payout.rs::pay_owner` | right: exchange |
+| Profit share, return of capital, distribution, closing hand-out | `partnership/desk.rs` `collect`, `hand_out`, `distribute` | right: exchange |
+| Call on members; cash for payroll and tax | `partnership/call.rs::call_members`, `hiring.rs::fund_group_cash_from` | right: same currency only |
+| Call on holders of a cost | `call.rs::pay_from_holders` | right: the row pays the creditor in the debt's currency |
+| Custody damages and penalties | `custody/payment.rs` `pay`, `pay_from_row`, `pay_from_estate`, `pay_by_call` | right: same currency only |
+| Wage through a row | `pay_linked_wage` | right: the coins pass in one moment, none stays |
+| Coins of a closed company | `sweep_company` | right: exchange, all or nothing |
+| Price of a buyout; founding of a company | `buyout_payment`, `form_company` | right: exchange |
+| Relocation: wallet, late coins, shares of the rows | `relocation/cash.rs` | right: paid out after the conversion |
+| Trip funding and return; escort order | `job_freight/payments.rs`, `job_trip.rs::protection_order` | right: exchange |
+| Sale to a dealer | `dealer_sale.rs::take_price` | right: exchange abroad |
+| Weekly top-up | `partnership/week.rs` | right: exchange price |
+| Seeding | group founded at the row's home | cannot cross |
+| Surplus levy | `list_levies` | right: the row's own coins |
+
+**Open, not changed:** when a *company* closes, `partnership/closing.rs::pass_claims` hands on what estates owe it as creditor, but not its place among those who bore a loss, nor client goods an estate keeps for it. Coins or goods that come later go to the closed group. Coins stay conserved. Handing on client goods needs a rule when the heir is itself an estate: it may only sell lots of a batch (`payout.rs`, "a sold lot has its batch").
+
+## Review part 3
+
+1. **A closing facility waited for an estate. True, repaired** (`b905729c`). `has_open_claim` no longer looks at estates; `close_facility` hands the facility's claims, borne losses and client goods in estates to its heir. *A facility without a group:* it can close too, against the reading in the order. `heir_of` then names the households of its node (existing test `the_households_of_its_node_are_the_heirs_of_a_facility_of_nobody`), and its claim goes to them like its other property. Test `what_an_estate_owes_a_closing_facility_goes_to_its_heir`, both cases (failed first). `MerchantEstate::may_pay` and its test had no caller left and are gone.
+2. **`move_storage_debts`. No fault; pinned, with the reasons in comments** (`3ff8edec`).
+   (a) Every key is made by `StorageKey::for_lot`, also when a save is read, and it sets `payer = owner` whenever there is no agency. So the condition with the payer selects the same balances as the base's. Test `the_fees_of_own_lots_move_and_those_of_an_agency_stay`.
+   (b) The assert cannot be reached. The operator is the first wholesaler of the market's node (`settlement/charges.rs::market_operator`); groups are only appended; no production code changes a wholesaler's kind or node (relocation moves carriers and trading companies only), and only the start world adds wholesalers, one a node; `assess_storage_week` refuses another operator before this function could meet one. *Not covered:* a save made by hand, because the loader asks only for some wholesaler at the market.
+3. **Bankruptcy by the oldest own debt:** in the balancing list, with the trace.
+4. **The statistics section was read unchecked. True, repaired** (`ed530cd4`). Negative counters and a `written_off` entry not above 0 are refused. *Can the engine write one?* No: `bankrupt`, `dismissed` and `rested` count up by whole rows; `lost` and `called` write only for `coins > 0`; `recovered` and `distributed` add what a payment moved; `shared` adds the profit less its share, and `config.csv` allows 0 to 1000 permille only. Test `a_section_no_engine_writes_is_refused`, nine malformed sections (failed first).
+5. **Random companies in two currencies. Done** (`fd931a9c`). `merchant_exits_keep_the_coins_of_two_currencies`: 64 seeds of 40 steps. Some rows live abroad, the exchange has 0, up to 40 or 4,000 coins of each currency and changes at each step, the company moves abroad and back with an empty exchange and late coins, debtors pay into estates, and a lender abroad holds pledges. Checked: property 1 (coins of each currency), 2 (nothing below 0), and two new ones: 19, an ended estate keeps at most 4 coins; 20, a pledge does not end unpaid. The other properties add up coins of one currency and are checked in the old test only.
+   *Shown to fail without the repairs*, in a second checkout:
+
+   | Without | Fails with |
+   |---|---|
+   | 1.1 (its check undone) | property 19, seed 18, step 33: 174 coins in an ended estate |
+   | 1.2 (its check undone) | property 20, seed 1, step 29 |
+   | 2.2 (tree before `f44a6d79`) | property 1, seed 13, step 5: 70 coins moved between currencies |
+
+   The run without 2.2 used an earlier form of the test, before estates were made frequent. 2.1 was no fault, so nothing fails for it. *Limits of the scene:* pledges abroad and debtors' payments are written in by the test, and the exchange is filled from households.
+
+## Join with C3 and C4
+
+Merged `claude/plan4a-impl` at `f85ab574` (`0c7a322a` and a decision log) as `210a78b4`, without a text conflict. `stats.history` is 27, with its pins in the tests; 26 is refused like the older ones. Account tags, sections and wire numbers of the join are unchanged.
+
+**Do our paths read idle money through a function C3 changed? No.** `hoards::idle_money` is called by the bond desk and by the hoards, `purse_at_branch` by the commands of the private bank and of the hoard. Estate, levy and own capital read `AgentTable.cash` and `GroupTable.cash`. An estate holds no hoard: a hoard belongs to households or to the player.
+
+**Full default suite:** running on `210a78b4`; the result follows in the next commit.
+
 ## Existing functions this package changes or calls
+
+State of the first final merge (`507da48a`); the changes of the reviews are named in their sections.
 
 For the review: line numbers are of the merged tree; paths are under `engine/fes-sim/src/`, or `engine/` for `fes-data`. Made by script from the difference to `4c60cc4f`; test code left out. The third list is matched by name, so an entry may be a method of the same name on another type; names without an underscore or with more than one definition are left out.
 
@@ -562,6 +639,8 @@ For the review: line numbers are of the merged tree; paths are under `engine/fes
 
 Where not said otherwise, from two openings over 27 weeks on `data/free` (`measurement.md`), so a first look only.
 
+- **Bankruptcy counts the oldest unpaid own debt** (reviewer's reading; the design's rule, stays; values are M3). It was 5 weeks below 0 coins; it is an own debt unpaid for 5 weeks (`bankrupt_weeks`). Under seasons one missed upkeep at 0 coins is enough. Then follow 52 weeks (`loan_wait_weeks`) without credit, or dormancy; so fewer bills, and fewer carriers of grain.
+  *Did this chain move the week-15 purchase of question 5?* It did not start it. Merchant 10 was never bankrupt and no loan was paid to it in weeks 0 to 14. Its path leaves the base's in week 0, by a top-up of 12 coins for its upkeep, and in week 4 it takes another trade; the first payment of any estate comes in week 11. That later bankruptcies of others changed what it was offered after that cannot be ruled out: it was not isolated.
 - On the merged tree bankruptcies are more frequent (30 and 43 in the first year) and more rows rest (13 and 20). In the scene of the guarantee test (seeds 1 to 8, two years) merchants have a bill in 20 to 78 row-weeks, against 132 to 436 on the base. `loan_wait_weeks` (52) is the first value to look at.
 - About four in ten rows are still at 0 coins at the end (48 and 51 of 128; 69 before the package).
 - 17 and 19 bankruptcies in the first year, all for own debts, and 7 or 8 rows dormant at a time.
@@ -583,7 +662,7 @@ Where not said otherwise, from two openings over 27 weeks on `data/free` (`measu
 
 ## Not checked
 
-- The full default suite, the long gate and the bench (not ordered).
+- The long gate and the bench (not ordered).
 - The measurement of 86 weeks (a multi-year run with its prehistory; needs the lead's order).
 - Speed in a release build. Only the test of question 6 was timed; the weekly plan builds `WorldSteps` twice.
 - The opening check of the example looks after the whole opening, hires included. Coins that come in after the payout could show as a violation; none did.

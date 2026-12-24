@@ -22,12 +22,13 @@ Each join: review PASS, the full default suite on the merged tree, engine and da
 1. **Freeze.** Every package of section 1 joined; no builder writes to `claude/plan4a-impl`.
 2. **Changes that move every number, before any fixture is recorded.** In this order, each as its own commit with the full default suite after it:
    1. the `log2` switch in `demand.rs` to `Fx::log2` (differs by one raw step from the old one);
-   2. the silver unit move (1 gold = 100 silver; the engine already counts in silver, the data files move). **The timing is proposed, not confirmed by the user.**
+   2. the silver unit move (1 gold = 100 silver; the engine already counts in silver, the data files move). Steps 2.1 and 2.2 are joined (12-25, merge `0ac1655e`).
+   3. **the map work** (user 12-25; order set by the lead): land first, territory and movement on tiles, ports and sea lanes. Design `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md` on `claude/tile-territory-design`, waiting for the user's approval; then plan, build and review. It changes travel times, roads and tags, so it stands before every long run, fixture and balancing value. The repairs still in work join before it: `claude/m3-waste`, `claude/eager-planck-4wbhpn`, `claude/m3-scenarios`.
 3. **Milestone gate** (execution plan, section 2): the package gates; `cargo nextest run --workspace --all-features` once; the long tests (`--profile long --run-ignored only`), in the cloud.
 4. **Long runs and benches**, in the cloud, asked once for the M3 join (user 12-22): the 10-year and 30-year runs, the bench of C3, the three report examples (`finance_report`, `coinage_report`, `metals_report`).
 5. **Fixtures re-recorded** (`fes-golden record`, every file and reason listed). From here the four C# parity tests of `fes-data --test config` and the system-order test `quarterly_facility_sales_registered` must pass or be retired by decision; hash equality with the old fixtures is no gate (user 12-08).
 6. **Balancing pass** (section 3), values only, after the fixtures so that each change is measured against one baseline.
-7. **Redesigns the user takes at M3:** the two road faults of hex trails (`share_capacity` over more ways out; requests refused where the shortest way is a trail out of range).
+7. **Redesigns the user takes at M3:** the two road faults of hex trails (`share_capacity` over more ways out; requests refused where the shortest way is a trail out of range). Both sit on the tables that the map work changes, so the lead proposes to settle them there (2.3, stage 3 of the design).
 8. **Review of Plan 4c as a whole, then the push and the merge to `rust-port`** (benches and long runs are not repeated at that merge).
 9. **After M3:** V44 client fitted to the new engine once; era-change research; web refit; Plan 2's six baseline failures re-checked.
 
@@ -49,11 +50,13 @@ Values are not tuned before M3 (user). Grouped by what has to be measured togeth
 
 **Roads and trails.** Vehicle and paving factors have no bounds in the config. Licence by direct route against price by shortest path. The forecast priced by the direct route was taken back and waits here.
 
+**Map (from 2.3).** Open charge against road charge (about 6 to 1). Time in hills (500 today, about 400 in history). Sea lanes of 4 weeks against 6 to 8. State toll income, which falls when tolls stand at territories and ports only. New state spending on harbours and highways once the large map has ports. NPC merchants choosing the cheapest way within 8 weeks, no longer the fastest. The danger of open ground.
+
 **Run time.** The fullscale three-year run takes 58.6 min with seasons and 69.8 min without, near the 3,600 s limit of the long profile.
 
 ## 4. Open before M3 can start
 
-- The user's word on the timing of the silver unit move.
+- (settled 12-25) The timing of the silver unit move: joined with step 2.
 - Whether C3 and C4 start as soon as the three builds are joined (the plan's order says yes).
 - Noble loans and character rules (manor and patronage): not part of M3, listed so that it is not lost.
 - Outside holders of a closed facility get cash only; whether its goods are valued for them is not decided.

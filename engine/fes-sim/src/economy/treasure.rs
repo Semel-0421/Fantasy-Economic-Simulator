@@ -385,10 +385,49 @@ impl System for TreasureSystem {
 fn noble_outflow(world: &WorldState, houses: usize) -> Vec<i64> {
     let turn = world.get::<SimClock>().turn;
     let mut out = vec![0; houses];
-    for r in world.journal.records().iter().filter(|r| r.turn == turn) {
+    for r in world.journal.week_records(turn) {
         if let Account::Noble(n) = r.payer {
             out[n as usize] += r.amount;
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::{transfer, TransferKind};
+
+    /// The reader before it read from the journal's end.
+    fn over_the_whole_quarter(world: &WorldState, houses: usize) -> Vec<i64> {
+        let turn = world.get::<SimClock>().turn;
+        let mut out = vec![0; houses];
+        for r in world.journal.records().iter().filter(|r| r.turn == turn) {
+            if let Account::Noble(n) = r.payer {
+                out[n as usize] += r.amount;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_houses_outflow_is_the_weeks_alone() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for week in 1..8 {
+            sim.step().unwrap();
+            let world = &mut sim.context_mut().world;
+            let houses = world.get::<NobleState>().cash.len();
+            assert_eq!(noble_outflow(world, houses), vec![0; houses]);
+            world.get_mut::<NobleState>().cash[0] = 1_000;
+            for amount in [week, 10 * week] {
+                let (from, to) = (Account::Noble(0), Account::Noble(1));
+                transfer(world, from, to, amount, TransferKind::Transfer);
+            }
+            let outflow = noble_outflow(world, houses);
+            assert_eq!(outflow[0], 11 * week);
+            assert_eq!(outflow, over_the_whole_quarter(world, houses));
+            let turns: Vec<i32> = world.journal.records().iter().map(|r| r.turn).collect();
+            assert!(turns.first() < turns.last(), "earlier weeks stand before");
+        }
+    }
 }

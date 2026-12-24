@@ -25,6 +25,18 @@ impl Dated for Accrual {
     }
 }
 
+/// The rows of `turn`, the last one posted, found from the lane's end: rows stand in turn order.
+fn last_turn<T: Dated>(rows: &[T], turn: i32) -> &[T] {
+    let count = rows.iter().rev().take_while(|r| r.turn() == turn).count();
+    let first = rows.len() - count;
+    #[cfg(feature = "testing")]
+    assert!(
+        rows[..first].iter().all(|row| row.turn() != turn),
+        "a row of turn {turn} stands before another turn's"
+    );
+    &rows[first..]
+}
+
 /// The newest turn among the rows examined so far and the position of its first row.
 /// Rows are only appended, so each is examined once; a cleared lane starts over.
 #[derive(Clone, Copy, Debug, Default)]
@@ -94,6 +106,11 @@ pub(in crate::stats) struct WeekLanes {
 }
 
 impl Journal {
+    /// The payments of `turn`, the last turn that posted any.
+    pub(crate) fn week_records(&self, turn: i32) -> &[Record] {
+        last_turn(&self.records, turn)
+    }
+
     /// Where the rows dated `turn` start in the cash, goods and accrual lanes.
     pub(crate) fn week_start(&mut self, turn: i32) -> WeekStart {
         WeekStart {

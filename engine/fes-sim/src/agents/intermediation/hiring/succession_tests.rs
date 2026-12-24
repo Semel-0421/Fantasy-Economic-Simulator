@@ -727,3 +727,23 @@ fn a_spin_off_claim_is_not_a_stake() {
         assert_eq!(book.stakes, before.stakes);
     }
 }
+
+/// Coins 40, goods at cost 60 and a loan of 15; 30 coins go to the former owner, which keeps a
+/// claim of 35.
+#[test]
+fn coins_paid_to_the_former_owner_are_no_stake() {
+    let mut sim = seeded_fixture(1);
+    let ctx = sim.context_mut();
+    queue_formation(ctx, Formation::SelfBuyout { working_cash: 10 });
+    crate::pipeline::begin_turn(ctx).unwrap();
+    let company = ctx.world.get::<AgentTable>().group[0];
+    let table = ctx.world.get::<ContractTable>();
+    let claim = &table.intermediation.spin_off_claims[&company];
+    assert_eq!(claim.original_principal, 35);
+    assert_eq!(ctx.world.get::<AgentTable>().cash[0], 10);
+    let book = &table.partnership;
+    assert_eq!(
+        (book.stakes[&0].stake, book.accounts[&0].capital),
+        (55 - 35, 55)
+    );
+}

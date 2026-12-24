@@ -246,7 +246,8 @@ fn form_company(
     let creditor_currency = currency(ctx, owner);
     let value = row_transfer_values(ctx, row, owner, creditor_currency)
         .ok_or_else(|| SimError::Invalid("missing formation valuation".into()))?;
-    let brought = brought(ctx, row);
+    let coins = |ctx: &SimContext| ctx.world.get::<AgentTable>().cash[row as usize];
+    let (book, coins_before) = (brought(ctx, row), coins(ctx));
     let home = ctx.world.get::<AgentTable>().home[row as usize];
     let price = match formation {
         Formation::SelfBuyout { .. } => value.market_without_cash,
@@ -255,8 +256,7 @@ fn form_company(
     .max(0);
     let paid = match formation {
         Formation::SelfBuyout { working_cash } => {
-            let cash = ctx.world.get::<AgentTable>().cash[row as usize];
-            let available = (cash - working_cash).max(0);
+            let available = (coins_before - working_cash).max(0);
             let home_currency = node_currency(ctx.services.get::<NodeTable>(), home);
             buyout_payment(
                 ctx,
@@ -269,6 +269,8 @@ fn form_company(
         }
         Formation::OwnerSpinOff => 0,
     };
+    // What the buyout cost it is neither swept nor left with it.
+    let brought = book - (coins_before - coins(ctx));
     let company = ctx
         .world
         .get_mut::<GroupTable>()

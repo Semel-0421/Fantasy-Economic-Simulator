@@ -679,7 +679,7 @@ fn may_enter(ctx: &SimContext, row: i32, company: i32) -> bool;   // book value 
 fn leave_book(world: &mut WorldState, row: i32);                   // account and stake end
 ```
 
-- `brought` 는 주화가 움직이기 전의 `row_transfer_values().book` 에서 그 줄을 위해 만든 분사 청구권을 뺀 것이며 최소 0입니다.
+- `brought` 는 주화가 움직이기 전의 `row_transfer_values().book` 에서 그 줄을 위해 만든 분사 청구권을 뺀 것이며 최소 0입니다. **[12-24 수정, 리드]** 자기 매수로 이전 소유자에게 낸 주화도 뺍니다(설계 5.3).
 - 유상 고용은 계정만 받습니다. `may_enter` 를 통과하지 못한 줄은 고용(`eligible_hire` 에 추가)과 역할에서 거절합니다.
 - 무역과 운송 사이의 `apply_roles` 는 지분도 계정도 바꾸지 않습니다. `share` 도 계약의 값을 유지합니다.
 - Task 14 전까지는 `finish_exit` 가 `leave_book` 을 부릅니다.

@@ -677,7 +677,7 @@ fn may_enter(ctx: &SimContext, row: i32, company: i32) -> bool;   // book value 
 fn leave_book(world: &mut WorldState, row: i32);                   // account and stake end
 ```
 
-- `brought` is `row_transfer_values().book` taken before any coin moves, less the spin-off claim created for the row, at least 0.
+- `brought` is `row_transfer_values().book` taken before any coin moves, less the spin-off claim created for the row, at least 0. **[Amended 12-24, lead]** Coins that a self-buyout pays to the former owner are taken off too (design 5.3).
 - A paid hire: account only. A row that fails `may_enter` is refused as a hire (added to `eligible_hire`) and as a role.
 - `apply_roles` for a change between trading and carriage changes neither stakes nor accounts, except `share`, which keeps the contract's value.
 - Until Task 14, `finish_exit` calls `leave_book`.

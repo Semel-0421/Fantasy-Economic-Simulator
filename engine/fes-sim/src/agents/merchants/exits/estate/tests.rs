@@ -55,6 +55,16 @@ pub(crate) fn owed_by_estates(world: &WorldState, who: Account) -> i64 {
         .sum()
 }
 
+/// The units pledged to the lender when its claims opened, less those whose price it got.
+pub(crate) fn pledged_units(world: &WorldState, row: i32, lender: Account) -> i32 {
+    let own = estate(world, row).expect("an estate");
+    let claims = own.batches.iter().flat_map(|batch| &batch.claims);
+    let liens = claims
+        .filter(|claim| claim.creditor == lender)
+        .flat_map(|claim| &claim.liens);
+    liens.map(|lien| lien.units).sum()
+}
+
 /// What at least came in for the units pledged to the lender and is not paid out yet, and over how
 /// many sales. Of a lot its units go last.
 pub(crate) fn pledged_price(world: &WorldState, row: i32, lender: Account) -> (i64, i64) {

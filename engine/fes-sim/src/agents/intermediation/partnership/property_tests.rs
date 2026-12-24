@@ -10,6 +10,7 @@ use super::rig::{Firm, OPENING};
 use super::week::{company_coins, vehicle_delivered, vehicle_sold};
 use super::StakeForm;
 use crate::agents::cargo::merchant_holder;
+use crate::agents::credit::SecuredBill;
 use crate::agents::groups::{KIND_COMPANY, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::arrears::{collect_arrears, collect_operating_arrears};
 use crate::agents::intermediation::hiring::lifecycle::release;
@@ -26,16 +27,18 @@ use crate::agents::merchants::exits::dormancy::{
 };
 use crate::agents::merchants::exits::estate::{
     pay_estates,
-    tests::{borrow, owed_by_estates, pledged_price},
+    tests::{borrow, owed_by_estates, pledged_price, pledged_units},
 };
 use crate::agents::merchants::exits::liquidation::settle_bankruptcy;
 use crate::agents::merchants::exits::own_debts::{collect_own_debts, oldest_age};
 use crate::agents::merchants::exits::{list_bankrupts, rank_of, PayRank};
 use crate::agents::order_system::cancel_merchant_orders;
 use crate::agents::seeding::continent_money;
-use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
+use crate::agents::{AgentTable, BillRoom, CargoTable, ContractTable, GroupTable};
+use crate::economy::markets::dealer_offer;
 use crate::economy::settlement::exchange::{cost_with_fee, ExchangeBudget};
 use crate::economy::{clear_market_order, CurrencyState, HouseholdCash, MarketOrder, MarketStore};
+use crate::schedule::TierSchedule;
 use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::SimClock;
@@ -129,6 +132,17 @@ struct Secured {
     slack: i64,
 }
 
+/// A bill of a row that is about to fall, on a lot of its own.
+#[derive(Clone, Copy, Debug)]
+struct Pledged {
+    holder: Creditor,
+    cell: usize,
+    sequence: u64,
+    units: i32,
+    /// What the dealer bids for a unit.
+    bid: i64,
+}
+
 /// How often the interesting cases came up.
 #[derive(Debug, Default)]
 struct Seen {
@@ -145,6 +159,8 @@ struct Seen {
     /// Payouts that left a part of a debt open, and those that reached one bearer of two.
     parts: i64,
     uneven: i64,
+    /// Bankruptcies whose dealer could still buy of a pledged lot at the end.
+    refilled: i64,
 }
 
 impl Seen {
@@ -161,6 +177,7 @@ impl Seen {
         self.crossings += other.crossings;
         self.parts += other.parts;
         self.uneven += other.uneven;
+        self.refilled += other.refilled;
     }
 }
 
@@ -761,10 +778,10 @@ impl Play {
     /// come late.
     fn relocate(&mut self) {
         let home = self.firm().home;
-        // At a quarter opening an empty exchange would cancel the move.
-        let turn = self.firm().ctx().turn();
-        self.at(turn + i32::from(turn % 13 == 0));
         for destination in [self.abroad.expect("two currencies"), home] {
+            // One move a week; at a quarter opening an empty exchange would cancel it.
+            let turn = self.firm().ctx().turn() + 1;
+            self.at(turn + i32::from(turn % 13 == 0));
             self.sell_shelves();
             let company = self.firm().company;
             let world = self.firm().world();
@@ -791,6 +808,12 @@ impl Play {
             }
             self.fill_exchange(destination, 1_000_000);
             advance_at_opening(self.firm_mut().ctx_mut());
+            if group_is_relocating(self.firm().world(), company) {
+                // Coins that buy none of the other currency wait for more.
+                let company = Account::Group(company);
+                self.trade(self.near(company), company, 10);
+                advance_at_opening(self.firm_mut().ctx_mut());
+            }
             assert!(
                 !group_is_relocating(self.firm().world(), company),
                 "nothing holds the company up"
@@ -1042,10 +1065,102 @@ impl Play {
         self.trade(self.near(debtor), debtor, coins);
     }
 
+    /// The row draws a bill on a new lot, owes storage for some weeks and a debt that is paid
+    /// before the bill. The dealer has coins for a few units; the storage fee brings them back.
+    fn draw_bill(&mut self, row: i32) -> Pledged {
+        self.run_into_debt(row);
+        let (owner, home) = (Account::Merchant(row), self.firm().home);
+        let (units, price) = (self.below(5) as i32 + 2, self.below(40) as i32 + 5);
+        let next = self.firm().world().get::<MarketStore>();
+        let next = next.lots.arrival_cutoff();
+        self.build(|firm| firm.shelf_of(owner, (units, 50, price)));
+        let mut lots = self.firm().world().get::<MarketStore>().titled_lots();
+        let new = lots.find(|(_, lot)| lot.sequence >= next && lot.owner == owner);
+        let (cell, sequence) = new.map(|(cell, lot)| (cell, lot.sequence)).unwrap();
+        drop(lots);
+        let owed = self.below(150) + 1;
+        let holder = self.creditor(home, (owed, self.firm().currency()));
+        let bid = i64::from(dealer_offer(price));
+        let (coins, storage) = (bid * (self.below(3) + 1), self.below(100) + 1);
+        let firm = self.firm_mut();
+        firm.ctx_mut().schedule = TierSchedule::every_turn();
+        let world = firm.world_mut();
+        let id = world.get_mut::<BillRoom>().add(SecuredBill {
+            id: 0,
+            borrower: owner,
+            lender: holder.who,
+            cell,
+            face: owed,
+            advance: owed,
+            balance: owed,
+            due: OPENING + 1_000,
+            recourse: true,
+            guarantor: -1,
+            payable_at: -1,
+        });
+        world.get_mut::<HouseholdCash>().pending_units[cell] = 1000;
+        let groups = world.get_mut::<GroupTable>();
+        let dealer = groups.market_operator(home);
+        let dealer = dealer.unwrap_or_else(|| groups.add_wholesaler(home));
+        let had = groups.cash[dealer as usize];
+        let markets = world.get_mut::<MarketStore>();
+        assert!(markets.pledge(cell, owner, units, id));
+        markets.owe_storage(cell, owner, dealer, storage);
+        let dealer = Account::Group(dealer);
+        self.trade(dealer, self.near(dealer), had);
+        self.trade(self.near(dealer), dealer, coins);
+        Pledged {
+            holder,
+            cell,
+            sequence,
+            units,
+            bid,
+        }
+    }
+
+    /// Whoever bought of the pledged lot, its price has paid the bill first; what is left of the lot
+    /// stands for what is left of the bill.
+    fn check_collateral(&mut self, row: i32, pledged: Pledged, first: usize) -> Checked {
+        let world = self.firm().world();
+        let left = world.get::<MarketStore>();
+        let left = left.lot_units(pledged.cell, pledged.sequence);
+        let records = world.journal.records()[first..].iter();
+        let fees = records.filter(|entry| {
+            let kinds = [TransferKind::StorageFee, TransferKind::MarketCommission];
+            kinds.contains(&entry.kind)
+        });
+        let fees: i64 = fees.map(|entry| entry.amount).sum();
+        let price = i64::from(pledged.units - left) * pledged.bid - fees;
+        let (got, open) = self.stands(&pledged.holder);
+        let seen = (row, pledged, (left, price), (got, open));
+        self.check(20, got >= price.min(pledged.holder.whole), seen)?;
+        if open == 0 {
+            return Ok(());
+        }
+        let liens = pledged_units(world, row, pledged.holder.who);
+        self.check(20, liens == left, (seen, liens))?;
+        let home = self.firm().home;
+        let groups = world.get::<GroupTable>();
+        let dealer = groups.market_operator(home).expect("a dealer");
+        let refilled = left > 0 && groups.cash[dealer as usize] >= pledged.bid;
+        self.seen.refilled += i64::from(refilled);
+        self.loans.push(Loan {
+            row,
+            bearers: vec![pledged.holder],
+        });
+        Ok(())
+    }
+
     fn fall(&mut self, row: i32) -> Checked {
         cancel_merchant_orders(self.firm_mut().world_mut(), row);
+        let bills = self.abroad.is_some() && self.lives_at_home(row) && self.chance(500);
+        let pledged = bills.then(|| self.draw_bill(row));
+        let first = self.firm().world().journal.records().len();
         let lost = self.lost(None);
         settle_bankruptcy(self.firm_mut().ctx_mut(), row, true);
+        if let Some(pledged) = pledged {
+            self.check_collateral(row, pledged, first)?;
+        }
         let written = self.lost(None) - lost;
         self.seen.bankrupts += 1;
         self.seen.written_off += i64::from(written > 0);
@@ -1292,6 +1407,7 @@ fn merchant_exits_keep_the_coins_of_two_currencies() {
         seen.crossings,
         seen.parts,
         seen.uneven,
+        seen.refilled,
     ];
     assert!(cases.iter().all(|&count| count > 0), "{seen:?}");
 }

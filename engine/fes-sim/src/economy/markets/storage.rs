@@ -152,6 +152,19 @@ impl MarketStore {
         Ok(accrued)
     }
 
+    /// What the seller owes the market's operator after some weeks.
+    #[cfg(test)]
+    pub(crate) fn owe_storage(&mut self, cell: usize, seller: Account, operator: i32, coins: i64) {
+        let key = StorageKey::for_lot(self.market_for_cell(cell), seller, None);
+        let balance = StorageBalance {
+            operator,
+            scaled: 0,
+        };
+        let balance = self.storage.balances.entry(key).or_insert(balance);
+        balance.scaled += i128::from(coins) * PERMILLE;
+        self.storage.last_turn.get_or_insert(0);
+    }
+
     pub(crate) fn storage_owed(&self, cell: usize, seller: Account) -> i64 {
         self.storage_owed_for(cell, seller, None)
     }

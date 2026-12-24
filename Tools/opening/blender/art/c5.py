@@ -24,7 +24,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import c3  # noqa: E402
 import c4  # noqa: E402
 from c3 import BASE, BOARD, GOLD, HEMP, LEATHER, LIGHT, LINE, SHADOW, SKIN, TIMBER, TROUSERS, bend, box, cel, smooth  # noqa: E402
-from flat import Flat, crescent, curve, moved, noise  # noqa: E402
+from flat import Flat, check_figure, crescent, curve, moved, noise  # noqa: E402
 from pixelart import hex_colour, save_sheet  # noqa: E402
 
 ART = Path(__file__).resolve().parents[2] / 'public' / 'art' / 'c5'
@@ -58,7 +58,7 @@ LOOK = {  # per season: ramps, and the colours shown instead of others
     'spring': dict(oak='ink leaf dew meadow gold', fruit='ink skin1 pink fur white', bush='ink leaf dew meadow gold', fir='ink teal2 leaf dew meadow',
                    mountain='teal4 sky haze white', hill1='teal3 leaf dew meadow', hill2='ink leaf dew meadow gold', field='wood4 leaf meadow gold',
                    meadow='ink teal2 leaf meadow gold', road='ink wood4 wood5 skin3 cream white', bloom='white pink gold white', swap={}),
-    'summer': dict(oak='ink green leaf lime meadow', fruit='ink green leaf lime meadow', bush='ink green leaf lime meadow', fir='ink teal1 green leaf lime',
+    'summer': dict(oak='ink green leaf lime meadow', fruit='ink leaf lime meadow gold', bush='ink green leaf lime meadow', fir='ink teal1 green leaf lime',
                    mountain='teal4 sky haze white', hill1='green leaf lime meadow', hill2='ink leaf lime meadow gold', field='wood4 wood5 gold cream',
                    meadow='ink green leaf meadow gold', road='ink wood4 wood5 skin3 cream white', bloom='seal amber white seal',
                    swap=dict(sky='azure', haze='sky')),
@@ -252,27 +252,32 @@ def leaves(p, spots, colours, seed, snow=False):
     return whole
 
 
-def branches(p, x, y, high, wide, reach=1.):
-    """A trunk and its boughs, mostly hidden while there are leaves."""
+def branches(p, x, y, high, wide, reach=1., low=(-1, 1)):
+    """A trunk and its boughs, mostly hidden while there are leaves. In winter it has long boughs on its `low` sides, and twigs."""
     limbs = [((x, y), (x - 1, y + high * .4), (x + 1, y + high * .62), wide)]
-    for s, a, b, c, d in ((-1, .30, .42, .52, .74), (1, .34, .44, .56, .80), (-1, .48, .20, .72, 1.02), (1, .52, .16, .78, 1.08), (-1, .42, .60, .62, .60), (1, .44, .62, .62, .62)):
+    boughs = [(-1, .36, .40, .56, .80), (1, .40, .42, .60, .86), (-1, .48, .20, .72, 1.02), (1, .52, .16, .78, 1.08)]
+    if p.season == 'winter':  # the lowest ones would hang out of a crown
+        boughs += [bough for bough in ((-1, .27, .62, .44, .56), (1, .30, .58, .47, .63)) if bough[0] in low]
+    for s, a, b, c, d in boughs:
         limbs.append(((x, y + high * a), (x + s * high * b * reach * .55, y + high * c), (x + s * high * b * reach, y + high * d), wide * .42))
     mask = p.polygon([(x - wide * 1.7, y - 2), (x + wide * 1.7, y - 2), (x + wide * .7, y + 9), (x - wide * .7, y + 9)])
     for a, b, c, r in limbs:
-        mask |= p.limb([a, b, c], (r, r * .85, max(1.3, r * .5)))[0] < 0
-        if r < wide:
-            mid = (b[0] + c[0]) / 2, (b[1] + c[1]) / 2
-            mask |= p.limb([mid, (mid[0] + (c[0] - b[0]) * .1 + (6 if c[0] < x else -6), mid[1] + high * .16)], (1.4, 1.1))[0] < 0
+        mask |= p.limb([a, b, c], (r, r * .85, max(1.7, r * .5)))[0] < 0
+        if r < wide and p.season == 'winter' and low:  # a twig on the upper side of a flat bough, on the outer side of a steep one
+            mid, steep = ((b[0] + c[0]) / 2, (b[1] + c[1]) / 2), c[1] - b[1] > abs(c[0] - b[0])
+            mask |= p.limb([mid, (mid[0] + math.copysign(high * (.13 if steep else .03), c[0] - x), mid[1] + high * (.11 if steep else .15))], (2, 1.7))[0] < 0
+    for d in (1, 2):  # no holes in the forks
+        mask |= moved(mask, d, 0) & moved(mask, -d, 0) & moved(mask, 0, d) & moved(mask, 0, -d)
     bark = cel(p, mask, TIMBER, (-max(1, wide * .5), 0), (1, 0))
     p.shade(p.line([(x + 1, y + 6), (x + 2, y + high * .3)], .5), bark, LINE)
     if p.season == 'winter':
-        lying = mask & ~moved(mask, 0, -2.) & (p.y > y + 12)
-        p.fill(lying, p.part(SNOW), LIGHT)
+        lying = (moved(mask, 0, 1) | moved(mask, 0, 2)) & ~mask & (p.y > y + 12)
+        p.fill(lying & (moved(lying, 1, 0) | moved(lying, -1, 0)), p.part(SNOW, outline=False), LIGHT)
 
 
-def oak(p, x, y, size, kind='oak'):
+def oak(p, x, y, size, kind='oak', low=(-1, 1)):
     high = 78 * size
-    branches(p, x, y, high, 6.5 * size)
+    branches(p, x, y, high, 6.5 * size, low=low)
     if p.season == 'winter':
         return
     top = y + high * .86
@@ -289,6 +294,8 @@ def oak(p, x, y, size, kind='oak'):
 
 
 def fir(p, x, y, high):
+    # Paler in summer: the protagonist's hood, in cloth as dark as the season's leaves, passes in front of two of them.
+    needles = ramp('ink leaf lime meadow meadow') if p.season == 'summer' else p.look['fir']
     cel(p, box(p, x - 3, x + 3, y - 2, y + 12), TIMBER, (-2, 0), None)
     part = None
     for i in range(4):  # from the lowest skirt of twigs to the top
@@ -296,7 +303,7 @@ def fir(p, x, y, high):
         tip = low + high * (.36 if i < 3 else .30)
         teeth = [(x - wide + 2 * wide * j / 6, low + (3.5 if j % 2 else 0) + abs(j - 3) * .8) for j in range(7)]
         skirt = p.polygon([*teeth, (x + 1.5, tip), (x - 1.5, tip)])
-        part = cel(p, skirt, p.look['fir'], (-wide * .35, -1), None)
+        part = cel(p, skirt, needles, (-wide * (.12 if p.season == 'summer' else .35), -1), None)
         rim = crescent(skirt, wide * .22, 2)
         p.shade(rim, part, LIGHT)
         if p.season == 'winter':
@@ -326,7 +333,8 @@ def farm(p, x, y):
     p.y = p.y - y + c3.SQUARE - 4
     c3.house(p, x - 44, x + 44, 40, 36, c3.PLASTER, c3.CLAY, TIMBER, floors=1, way=1)
     base = c3.SQUARE - 4
-    c3.chimney(p, x + 22, base + 62, 18)
+    if p.season != 'winter':
+        c3.chimney(p, x + 22, base + 62, 18)
     if p.season in ('autumn', 'winter'):  # lamplight in the panes
         lamp = p.part(ramp('ink wood3 amber gold'), outline=False)
         for i, q in enumerate(p.parts):
@@ -335,11 +343,13 @@ def farm(p, x, y):
                 p.data[..., 1] = np.where(pane, p.tone(lamp, 2), p.data[..., 1])
                 p.data[..., 0] = np.where(pane, lamp, p.data[..., 0])
     if p.season == 'winter':
-        roof = p.polygon([(x - 53, base + 35), (x + 53, base + 35), (x + 35, base + 76), (x - 35, base + 76)])
+        roof = p.polygon([(x - 53, base + 35), (x + 53, base + 35), (x + 38, base + 78), (x - 38, base + 78)])
         lip = base + 47 + 3 * np.sin(p.x / 5) + 2 * np.sin(p.x / 2.3)
         white = cel(p, roof & (p.y > lip) | p.line([(x - 35, base + 78), (x + 35, base + 78)], 3.4), SNOW, None, None)
         p.shade((p.data[..., 0] == white), white, LIGHT)
         p.shade(p.y < lip + 2.4, white, SHADOW)
+        c3.chimney(p, x + 22, base + 62, 18)
+        p.fill(p.ellipse(x + 22, base + 61, 12, 4), white, LIGHT)  # drifted against its foot
         cel(p, p.blob([(x + 12, base + 84), (x + 32, base + 84), (x + 30, base + 90), (x + 14, base + 90)], 1), SNOW, None, (0, 3))
     p.y = plain
 
@@ -352,11 +362,34 @@ def thicket(p, x):
         p.fill(hollow, dark, LINE)
         p.shade(p.grain(9, 14, 5) > .62, dark, SHADOW if p.season != 'autumn' else 0)
     for a, h, w in ((-46, 1.05, 5), (-14, .95, 4), (22, 1.0, 4.5), (52, 1.1, 5)):
-        branches(p, x + a, WOOD - 4, 76 * h, w, .6)
+        branches(p, x + a, WOOD - 4, (76 if p.season == 'winter' else 64) * h, w, .6, ())  # few enough boughs to tell them apart
     if p.season == 'winter':
         return
     spots = [(-62, 62, 20), (62, 64, 20), (-40, 74, 22), (40, 76, 22), (-14, 82, 23), (14, 84, 23), (-24, 60, 16), (26, 60, 16), (0, 64, 17), (-54, 48, 14), (56, 48, 14)]
     leaves(p, [(x + a, WOOD + b, r) for a, b, r in spots], p.look['oak'], x)
+
+
+def specks(mask, most):
+    """The groups of up to `most` joined pixels of a mask, without those at the picture's border."""
+    left, (h, w) = set(map(tuple, np.argwhere(mask).tolist())), mask.shape
+    while left:
+        group = [left.pop()]
+        for y, x in group:  # grows while it is read
+            near_it = {(y, x + 1), (y, x - 1), (y + 1, x), (y - 1, x)} & left
+            left -= near_it
+            group += near_it
+        if len(group) <= most and all(0 < y < h - 1 and 0 < x < w - 1 for y, x in group):
+            yield sorted(group)
+
+
+def tidy(p):
+    """Fills the pinholes between twigs, leaves and trunks and drops loose crumbs."""
+    for group in specks(~p.solid(), 16):
+        for y, x in group:
+            p.data[y, x] = p.data[y, x - 1]
+    for group in specks(p.solid(), 3):
+        for y, x in group:
+            p.data[y, x] = 0
 
 
 def trees(season):
@@ -368,20 +401,24 @@ def trees(season):
 
     def back():
         p.each(410, fir, WOOD - 1, 118)
-        p.each(446, fir, WOOD, 92)
+        p.each(454, fir, WOOD, 108)
         p.each(236, fir, WOOD, 104)
         p.each(735, fir, WOOD, 124)
         p.each(772, fir, WOOD - 1, 96)
     back()
     p.each(HOLLOW, thicket)
     p.each(610, farm, WOOD - 2)
-    p.each(690, oak, WOOD - 1, .86, 'fruit')
+    if season != 'winter':  # its bare boughs would stand behind the walker's hood like antlers
+        p.each(690, oak, WOOD - 1, .86, 'fruit', (1,))  # its low bough points away from the farm
     p.each(322, oak, WOOD, 1.16)
-    p.each(520, oak, WOOD, .84, 'fruit')
+    p.each(520, oak, WOOD, .84, 'fruit', (-1,))
     p.fill(p.y < line, grass, base)
     p.shade((p.y < line - 3) & (p.grain(26, 5, 4) > .6), grass, base - 1)
     for x, r in ((40, 13), (84, 15), (178, 16), (212, 11), (278, 12), (372, 14), (476, 15), (556, 10), (664, 12), (715, 13), (790, 12)):
         p.each(x, bush, WOOD - 7, r)
+    if season == 'winter':
+        p.each(690, bush, WOOD - 5, 18)
+    tidy(p)
     return p.tile()
 
 
@@ -595,7 +632,7 @@ GRIP = 141  # where the hands hold the shafts, along the bed
 
 
 def shaft(p):
-    """The near shaft, on a tilted canvas, with the end of the crossbar."""
+    """The near shaft, on a tilted canvas, with its rounded end."""
     pole = cel(p, box(p, -92, 150, -5.5, 2), BOARD, None, (0, 2))
     p.shade(p.y < -3.4, pole, SHADOW)
     end = cel(p, p.ellipse(148, -1.6, 5, 5), BOARD, (-1, -2), (1, 1))
@@ -622,9 +659,9 @@ def crate(p, x, y, shaded=False):
 
 def shade(_):
     """The shadows on the road under the cart and under the protagonist."""
-    p = Flat(560, 40)
+    p = Flat(640, 40)
     dark = p.part(ramp('plum'), alpha=(110,), outline=False)
-    p.fill(p.ellipse(-50, 0, 78, 6) | p.ellipse(77, 0, 36, 5), dark, 0)
+    p.fill(p.ellipse(-50, 0, 78, 6) | p.ellipse(125, 0, 36, 5), dark, 0)
     return p
 
 
@@ -707,10 +744,13 @@ def wheel(k):
 
 HERO_SIZE = 268, 360
 SOLE = -84  # the ground in their picture
-HIP = -8
+HIP = 0
+HEAD = 23  # skull, crown to chin; he is 6.5 of these tall, measured along the limbs
+THIGH, SHIN, ANKLE = 36.5, 30, 7  # hip to knee, knee to ankle, ankle to sole
+UPPER_ARM, FOREARM, HAND = 25.5, 24, 17
 CYCLE = 60  # pictures for two steps; the ground passes 2 art pixels in each, 120 in the whole cycle
 STANCE = .56  # share of the cycle that a foot stays on the ground
-AXLE_FROM_HERO = -111, -36
+AXLE_FROM_HERO = -155, -36
 
 
 def step_keys(u, contact, down, passing, up):
@@ -724,7 +764,7 @@ def step_keys(u, contact, down, passing, up):
 def foot(t):
     """Where the ankle is at `t` (0..1) of the cycle, from the hip and above the ground, and how the foot is turned
     (toes up > 0). It lands on the heel, stays where it is on the ground, and pushes off with the toes."""
-    ahead, back = 34, 34 - 120 * STANCE
+    ahead, back = 27, 27 - 120 * STANCE  # he pushes from behind himself, as the load asks
     if t < STANCE:
         s = t / STANCE
         off = max(0, (s - .62) / .38)
@@ -735,25 +775,61 @@ def foot(t):
     return x, 9 * (1 - smooth(0, 1, s)) + 8 * math.sin(math.pi * s) ** 1.3, -38 + 54 * smooth(.05, .85, s)
 
 
-def leg(p, hip, t, dim):
-    x, lift, turn = foot(t)
-    ankle = HIP + x, SOLE + 7 + lift
-    a = math.radians(turn)
+def pose(k):
+    """The joints in picture `k`. The shoulders lean ahead of the hips; near hip and far shoulder go forward together."""
+    t = k / CYCLE
+    swing = math.cos(2 * math.pi * t)  # 1 when the near foot lands in front
+    drop = 2.6, 3.8, .8, 0  # how low the body is at contact, down, passing and up
+    dip, late = step_keys(2 * t, *drop), step_keys(2 * t - .2, *drop)  # head and cloth follow six pictures later
+    push = step_keys(2 * t - .1, 0, 1.4, .7, -.4)  # the shoulders go ahead as the leg pushes
+    hip = HIP, SOLE + 69.6 - dip
+    chest = HIP + 17.2 + push, hip[1] + 43
+    chin = hip[0] + 24 + push, hip[1] + 47.8 + .12 * (dip - late)
+    crown = chin[0] + HEAD * math.sin(.12), chin[1] + HEAD * math.cos(.12)
+    hand = on_bed(*AXLE_FROM_HERO, GRIP, -1.5)
+    j = dict(t=t, dip=dip, late=late, hip=hip, chest=chest, chin=chin, crown=crown, hand=hand,
+             shoulder=(chest[0] - 1 - 1.4 * swing, chest[1] - 1.5 - .8 * swing), wrist=(hand[0] + 1.5, hand[1] + 7.5))
+    j['elbow'] = bend(j['shoulder'], j['wrist'], UPPER_ARM, FOREARM, -1)
+    for name, phase, way in (('near', t, 1), ('far', t + .5, -1)):
+        x, lift, turn = foot(phase % 1)
+        socket = hip[0] + 1.2 * way * swing, hip[1] + .6 * way * swing
+        ankle = HIP + x, SOLE + ANKLE + lift
+        j[name] = socket, bend(socket, ankle, THIGH, SHIN, 1), ankle, math.radians(turn)
+    return j
+
+
+def marks(k, side):
+    """The landmarks of `flat.check_figure` for the near arm and one leg. The sole is on the shin's line, the fingertip
+    where the closed hand would reach if it were open: a figure is measured along its limbs."""
+    j = pose(k)
+    hip, knee, ankle, turn = j[side]
+
+    def beyond(a, b, more):
+        d = math.dist(a, b)
+        return b[0] + (b[0] - a[0]) / d * more, b[1] + (b[1] - a[1]) / d * more
+
+    def at(u, v):
+        return ankle[0] + u * math.cos(turn) - v * math.sin(turn), ankle[1] + u * math.sin(turn) + v * math.cos(turn)
+    return dict(crown=j['crown'], chin=j['chin'], shoulder=j['shoulder'], elbow=j['elbow'], wrist=j['wrist'],
+                fingertip=beyond(j['elbow'], j['wrist'], HAND), hip=hip, knee=knee, sole=beyond(knee, ankle, ANKLE), heel=at(-7.5, -6), toe=at(16, -4))
+
+
+def leg(p, joints, dim):
+    hip, knee, ankle, a = joints
     c, s = math.cos(a), math.sin(a)
-    knee = bend(hip, ankle, 35, 34, 1)
-    thigh = p.limb([hip, knee, ankle], (11, 8.6, 6.4))[0] < 0
-    cloth = cel(p, thigh, TROUSERS, (-4, 0), None if dim else (2, 0))
-    p.shade(p.line([(knee[0] - 6, knee[1] + 1), (knee[0] + 3, knee[1] - 3)], .6), cloth, LINE)
+    thigh = p.limb([hip, knee, ankle], (9.6, 7.2, 5.2))[0] < 0
+    cloth = cel(p, thigh, TROUSERS, (-4, 0), None)  # a lit rim would show only where the legs cross
+    p.shade(p.line([(knee[0] - 5, knee[1] + 1), (knee[0] + 3, knee[1] - 3)], .6), cloth, LINE)
 
     def at(u, v):
         return ankle[0] + u * c - v * s, ankle[1] + u * s + v * c
     lean = math.atan2(knee[1] - ankle[1], knee[0] - ankle[0])
     up = ankle[0] + 13 * math.cos(lean), ankle[1] + 13 * math.sin(lean)
-    boot = p.blob([at(-7.5, -7), at(14, -7), at(16, -2.5), at(8, 2), at(4, 5), at(-7, 5)], 1) | (p.limb([at(-.5, 0), up], (7, 7.4))[0] < 0)
-    part = cel(p, boot, LEATHER, (-4, 0), None if dim else (2, 1))
+    boot = p.blob([at(-7.5, -7), at(14, -7), at(16, -2.5), at(8, 2), at(4, 5), at(-7, 5)], 1) | (p.limb([at(-.5, 0), up], (6, 6.4))[0] < 0)
+    part = cel(p, boot, LEATHER, (-4, 0), None)
     p.shade(p.limb([at(-9, -6.6), at(17, -6.6)], (1.3, 1.3))[0] < 0, part, LINE)
-    side = up[0] - math.sin(lean) * 7.6, up[1] + math.cos(lean) * 7.6
-    other = up[0] + math.sin(lean) * 7.6, up[1] - math.cos(lean) * 7.6
+    side = up[0] - math.sin(lean) * 6.6, up[1] + math.cos(lean) * 6.6
+    other = up[0] + math.sin(lean) * 6.6, up[1] - math.cos(lean) * 6.6
     cel(p, p.limb([side, other], (2.8, 2.8))[0] < 0, LEATHER, None, (1, 1))
     if dim:  # the far leg lies in the body's shade
         for q in (cloth, part):
@@ -766,42 +842,34 @@ def hero_walk(k):
     """Picture `k` of 120: two steps in 60, the cloak's waves in 120. Seen from their right side, in an old hood and cloak
     over cut 3's hemp; the hood hangs over the face."""
     p = Flat(*HERO_SIZE)
-    t = k / CYCLE
-    w = 2 * math.pi * t
-    drop = 2.2, 4.6, 1.8, 0  # how low the body is at contact, down, passing and up
-    dip, late = step_keys(2 * t, *drop), step_keys(2 * t - .2, *drop)  # head and cloth follow three pictures later
-    push = step_keys(2 * t - .1, 0, 1.6, .8, -.4)  # the shoulders go ahead as the leg pushes
-    hip = HIP, -13 - dip
-    chest = 14 + push, 32 - dip  # well ahead of the hip: the whole body leans into the pull
-    hand = on_bed(*AXLE_FROM_HERO, GRIP, -1.5)
-    leg(p, hip, (t + .5) % 1, True)
-    cel(p, p.limb([(hand[0] + 4, hand[1] + 6), (hand[0] + 6, hand[1] + 2)], (4.4, 4.6))[0] < 0, SKIN, (-2, -1), None)  # the far hand on the crossbar
-    near_leg = leg(p, hip, t % 1, False)
+    j = pose(k)
+    w = 2 * math.pi * j['t']
+    dip, late, hip, chest, hand = (j[name] for name in ('dip', 'late', 'hip', 'chest', 'hand'))
+    leg(p, j['far'], True)
+    near_leg = leg(p, j['near'], False)
 
     # The hemp tunic shows below the cloak and at its open front.
-    tunic = p.blob([(chest[0] - 12, chest[1]), (chest[0] + 13, chest[1] + 2), (chest[0] + 15, chest[1] - 22), (hip[0] + 17, hip[1] + 8), (hip[0] + 20, hip[1] - 17),
-                    (hip[0] - 14, hip[1] - 18), (hip[0] - 14, hip[1] + 8)], 1)
+    tunic = p.blob([(chest[0] - 10, chest[1]), (chest[0] + 4, chest[1] + 2), (chest[0] + 2, chest[1] - 17), (hip[0] + 12, hip[1] + 11), (hip[0] + 14, hip[1] - 14),
+                    (hip[0] - 12, hip[1] - 15), (hip[0] - 11, hip[1] + 11)], 1)
     hemp = cel(p, tunic, HEMP, (-6, 0), (3, 1))
-    p.shade(p.line([(hip[0] - 14, hip[1] - 14), (hip[0] + 20, hip[1] - 13)], .5) & (np.round(p.x) % 4 < 2), hemp, LINE)
-    cel(p, p.limb([(hip[0] - 5, hip[1] + 9), (hip[0] + 18, hip[1] + 9)], (2.8, 2.8))[0] < 0, LEATHER, None, (0, 1))
+    cel(p, p.limb([(hip[0] - 5, hip[1] + 11), (hip[0] + 11, hip[1] + 11)], (2.2, 2.2))[0] < 0, LEATHER, None, (0, 1))
 
     # The cloak hangs from the shoulders and trails behind; its waves run down to the hem.
     def wave(s, size):
         return size * math.sin(w - 3.4 * s) + .45 * size * math.sin(w / 2 - 2 * s + 1)
-    back = curve([(chest[0] - 9, chest[1] + 9), (chest[0] - 23, chest[1] - 8 + .3 * dip), (chest[0] - 33 + wave(.35, 1.2), chest[1] - 32),
-                  (chest[0] - 42 + wave(.7, 2.4), -24 - late * .5), (chest[0] - 50 + wave(1, 3.4), -45 + wave(1.2, 2.2))], 6)
-    hem = [(chest[0] - 50 + 49 * q + wave(1, 3.4) * (1 - q), -45 - 1.5 * q + wave(1.2 + 1.1 * q, 2.2) * (1 - .4 * q) + (2.2 if i % 2 else -1.2))
+    back = curve([(chest[0] - 7, chest[1] + 5), (chest[0] - 18, chest[1] - 9 + .3 * dip), (chest[0] - 27 + wave(.35, 1.2), chest[1] - 29),
+                  (chest[0] - 38 + wave(.7, 2.4), -22 - late * .5), (chest[0] - 50 + wave(1, 3.4), -42 + wave(1.2, 2.2))], 6)
+    hem = [(chest[0] - 50 + 47 * q + wave(1, 3.4) * (1 - q), -42 - 1.5 * q + wave(1.2 + 1.1 * q, 2.2) * (1 - .4 * q) + (2 if i % 2 else -1.2))
            for i, q in enumerate((.12, .24, .36, .50, .62, .76, .88, 1.))]
-    front = curve([hem[-1], (chest[0] + 3, -18 - dip), (chest[0] + 8, chest[1] - 22), (chest[0] + 11, chest[1] + 6)], 5)
-    shape = p.polygon([*back, *hem, *front, (chest[0] + 6, chest[1] + 12)])
-    cloak = cel(p, shape, CLOAK, (-6, 0), (2, 1))
+    front = curve([hem[-1], (chest[0] - 2, -14 - dip), (chest[0] + 3, chest[1] - 22), (chest[0] + 7, chest[1] + 4)], 5)
+    shape = p.polygon([*back, *hem, *front, (chest[0] + 4, chest[1] + 8)])
+    cloak = cel(p, shape, CLOAK, (-6, 0), None)
     for q, size in ((.26, 1.), (.52, 1.2), (.78, .8)):  # folds
         end = hem[round(q * 7)]
-        fold = curve([(chest[0] - 12 + 14 * q, chest[1] - 12), (chest[0] - 20 + 20 * q + wave(.5, 1), chest[1] - 42), (end[0] + 1, end[1] + 6)], 5)
+        fold = curve([(chest[0] - 12 + 14 * q, chest[1] - 12), (chest[0] - 20 + 20 * q + wave(.5, 1), chest[1] - 38), (end[0] + 1, end[1] + 6)], 5)
         p.shade(p.line([(a - 2, b) for a, b in fold[3:]], 1.5 * size), cloak, SHADOW)
         p.shade(p.line(fold, .6), cloak, LINE)
-    p.shade(p.line([(a, b + 3.4) for a, b in hem], .5) & (np.round(p.x) % 5 < 3), cloak, LINE)
-    mend = chest[0] - 22 + wave(.6, 1.4), chest[1] - 44
+    mend = chest[0] - 22 + wave(.6, 1.4), -33 + wave(1, 1)
     patch = p.polygon([(mend[0] - 6, mend[1] - 6), (mend[0] + 5, mend[1] - 5), (mend[0] + 6, mend[1] + 6), (mend[0] - 5, mend[1] + 5)])
     cel(p, patch & shape, HEMP, (-2, 0), None)
     p.shade(moved(shape, 0, -5) & ~shape & (p.y < -30), near_leg, SHADOW)  # the hem's shadow on the leg
@@ -815,33 +883,34 @@ def hero_walk(k):
     p.x, p.y = plain
 
     # The near arm comes out of the cloak and holds the shaft.
-    shoulder = chest[0] + 3, chest[1] - 6
-    elbow = bend(shoulder, (hand[0] - 3, hand[1] + 6), 28, 27, -1)
-    wrist = hand[0] - 2, hand[1] + 9
-    sleeve = p.limb([shoulder, elbow, wrist], (8.6, 7.4, 5.8))[0] < 0
+    shoulder, elbow, wrist = j['shoulder'], j['elbow'], j['wrist']
+    sleeve = p.limb([shoulder, elbow, wrist], (7.6, 6.2, 4.6))[0] < 0
     arm = cel(p, sleeve, HEMP, (-3, -2), (2, 1))
     p.shade(p.line([(elbow[0] - 4, elbow[1] + 5), (elbow[0] + 3, elbow[1] + 2)], .6), arm, LINE)
     sewn = p.part(CLOAK)
-    dx, dy = p.x - elbow[0], p.y - elbow[1]
-    p.fill((abs(dx + .5 * dy) < 4.4) & (abs(dy - .5 * dx) < 4.6) & sleeve, sewn, BASE)
+    a = math.atan2(elbow[1] - wrist[1], elbow[0] - wrist[0])
+    dx, dy = p.x - wrist[0] - 10 * math.cos(a), p.y - wrist[1] - 10 * math.sin(a)  # a third of the way from the cuff to the elbow
+    along, across = dx * math.cos(a) + dy * math.sin(a), dy * math.cos(a) - dx * math.sin(a)
+    p.fill((abs(along) < 4) & (abs(across - 1.6) < 3.6) & sleeve, sewn, BASE)
     fist = p.blob([(hand[0] - 5.5, hand[1] + 6), (hand[0] + 5, hand[1] + 6.5), (hand[0] + 6.5, hand[1] - 1), (hand[0] + 4.5, hand[1] - 6), (hand[0] - 5.5, hand[1] - 6), (hand[0] - 7, hand[1])], 1)
     skin = cel(p, fist, SKIN, (-2, -1), None)
     for q in (-2.2, 1.2):  # between the fingers
         p.shade(p.line([(hand[0] + q, hand[1] - 5), (hand[0] + q + .4, hand[1] + 1)], .5), skin, LINE)
-    cel(p, p.limb([(wrist[0] - 6, wrist[1] - .5), (wrist[0] + 6, wrist[1] + .5)], (2.6, 2.6))[0] < 0, HEMP, None, (1, 0))
+    cel(p, p.limb([(wrist[0] - 4.6, wrist[1] + 1), (wrist[0] + 4.6, wrist[1] - .5)], (2.2, 2.2))[0] < 0, HEMP, None, (1, 0))
 
     # The hood and the cape around the shoulders. The opening is dark: only a lock of hair shows.
-    nod = .8 * math.cos(2 * w - .7)
-    nx, ny = chest[0] + 7, chest[1] + 10
+    nx, ny = chest[0] + 2, chest[1] + 2
+    tip, turn = j['chin'], (math.sin(.12), math.cos(.12))
 
-    def head(u, v):
-        return nx + u, ny + v + nod - late * .12
-    cape = p.blob([(nx - 21, ny - 21), (nx - 17, ny - 4), (nx - 8, ny + 8), (nx + 10, ny + 6), (nx + 15, ny - 6), (nx + 12, ny - 17), (nx + 3, ny - 24), (nx - 9, ny - 26)], 2)
+    def head(u, v):  # from the chin, two thirds of an art pixel each, along the skull
+        u, v = .66 * (u - 9), .66 * v
+        return tip[0] + u * turn[1] + v * turn[0], tip[1] - u * turn[0] + v * turn[1]
+    cape = p.blob([(nx - 20, ny - 13), (nx - 15, ny - 1), (nx - 6, ny + 6), (nx + 7, ny + 5), (nx + 10, ny - 4), (nx + 8, ny - 12), (nx + 1, ny - 17), (nx - 9, ny - 18)], 2)
     mantle = cel(p, cape, CLOAK, (-4, -2), (2, 1))
     for part in (cloak, arm, hemp):  # the cape's shadow, and the hood's on the cape
         p.shade(moved(cape, -1, -5) & ~cape, part, SHADOW)
-    p.shade(p.ellipse(nx + 2, ny - 7, 16, 6), mantle, SHADOW)
-    p.shade(p.line([(nx - 11, ny - 6), (nx - 13, ny - 18)], .6) | p.line([(nx + 3, ny - 6), (nx + 3, ny - 18)], .6), mantle, LINE)
+    p.shade(p.ellipse(nx + 3, ny + 2, 11, 4.5), mantle, SHADOW)
+    p.shade(p.line([(nx - 8, ny - 3), (nx - 10, ny - 12)], .6) | p.line([(nx + 2, ny - 4), (nx + 2, ny - 12)], .6), mantle, LINE)
     cowl = p.blob([head(-14, -3), head(-19, 8), head(-20 + .8 * wave(.6, 1), 18), head(-27 + wave(.9, 1.6), 25), head(-15, 33), head(-1, 38), head(12, 34), head(21, 22),
                    head(20, 10), head(15, -1), head(5, -6)], 2)
     hood = cel(p, cowl, CLOAK, (-5, -2), (0, 2))
@@ -849,12 +918,12 @@ def hero_walk(k):
     inside = p.blob([head(9, 32), head(14.5, 25), head(15, 12), head(11.5, 2), head(7, 3), head(6.5, 15), head(7.5, 26)], 2)
     dark = p.part(ramp('ink night plum'))
     p.fill(inside & cowl, dark, 1)
-    p.shade(p.line(curve([head(10, 31), head(5.5, 22), head(5, 10), head(8, 1)], 5), 1.2), hood, LIGHT)
+    p.shade(p.line(curve([head(10, 31), head(5.5, 22), head(5, 10), head(8, 1)], 5), .9), hood, LIGHT)
     lock = p.polygon([head(9, 28), head(14, 28), head(16, 21), head(13.4, 23), head(12.6, 15.5), head(10.4, 21.5), head(8.6, 19)])
     p.fill(lock & inside, p.part(ramp('ink wood1 wood2 wood3 wood4')), SHADOW)
     for pts in ((head(-3, 34), head(-10, 25), head(-14, 14)), (head(4, 30), head(-1, 20), head(-3, 6))):
         p.shade(p.line(curve(pts, 4), .6), hood, LINE)
-    cel(p, p.ellipse(nx + 11, ny - 3, 3.4, 3.4), GOLD, (-1, -1), None)  # the clasp
+    cel(p, p.ellipse(nx + 7.5, ny - 1, 2.6, 2.6), GOLD, (-1, -1), None)  # the clasp
     p.figure |= p.solid() & (p.y > hand[1] + 12)
     return p
 
@@ -904,9 +973,9 @@ def eyes(k):
     return p
 
 
-def snow(count, big, seed):
+def snow(count, big, seed, wide):
     def picture(_):
-        """Flakes over the whole picture, twice above each other: 450 art pixels down it is the same again."""
+        """Flakes over the whole picture, `wide` art pixels, twice above each other: 450 art pixels down it is the same again."""
         p = Flat(2 * TILE, 1800)
         rng = random.Random(seed)
         out = np.zeros((450, TILE, 4), int)
@@ -923,8 +992,75 @@ def snow(count, big, seed):
                 for a, b in flake:
                     if (a + 1, b) not in flake:
                         out[(r + a) % 450, (c + b) % TILE] = *C['mist'], 255
-        return np.vstack([out, out])
+        return np.vstack([out, out]).take(np.arange(wide) % TILE, 1)
     return picture
+
+
+def blizzard(wide, high, sizes, thick, plain, seed):
+    def picture(_):
+        """Snow that comes down once and gets denser. `thick` gives the flakes in 100 x 100 art pixels at a height over the
+        picture's foot, `sizes` the smallest and largest flake there; from the height `plain` on the flakes have no shade."""
+        out, rng = np.zeros((high, wide, 4), int), np.random.default_rng(seed)
+        out[..., :3] = C['white']
+        ys, xs = np.mgrid[-9:10, -9:10]
+        up = np.arange(0, high, 10)
+        for low, count in zip(up, rng.poisson([thick(u) * wide / 1000 for u in up])):
+            for _ in range(count):
+                small, large = sizes(low)
+                r, c = high - 1 - low - rng.integers(10), rng.integers(wide)
+                for _ in range(rng.integers(1, 4)):  # flakes fall in small clusters
+                    size = rng.uniform(small, large)
+                    a, b = r + int(rng.normal(0, 1.6 * size)), c + int(rng.normal(0, 2 * size))
+                    if not (9 <= a < high - 9 and 9 <= b < wide - 9):
+                        continue
+                    off = size % 2 < 1  # an even flake has its middle between pixels
+                    flake = np.hypot(ys + off / 2, xs + off / 2) < size / 2 + .1
+                    lit = np.hypot(ys + off / 2 + size * .2, xs + off / 2 - size * .1) < size / 2 + .1
+                    seen = out[a - 9:a + 10, b - 9:b + 10]
+                    seen[flake] = *C['white'], 255
+                    if low < plain:
+                        seen[flake & ~lit] = *C['mist'], 255
+        return out
+    return picture
+
+
+PETALS = ('..aaa', '.aaaa', 'aaaab', 'bbbb.'), ('.aa..', 'aaaab', '.aabb'), ('.a.', 'aaa', 'aab', 'aab', '.b.'), ('...aa', '.aaab', 'aabb.')
+LEAVES = ('....aaa.', '..aaaaab', '.aaaaabb', '.aabbb..', '.bb.....', 'b.......'), \
+    ('aa......', 'aaaaa...', '.aaaaab.', '..bbbbab', '.....b.b'), ('..a..', '.aaa.', 'aaaab', 'aaabb', '.aab.', '..b..', '..b..')
+
+
+def drift(count, shapes, colours, seed):
+    def picture(_):
+        """Petals or leaves in the air, each in one of the pairs of a colour and its shade."""
+        out, rng = np.zeros((700, 1000, 4), int), random.Random(seed)
+        out[..., :3] = C[colours[0][0]]
+        for _ in range(count):
+            r, c, shape, pair = rng.randrange(692), rng.randrange(992), rng.choice(shapes), rng.choice(colours)
+            if rng.random() < .5:
+                shape = [row[::-1] for row in shape]
+            for a, row in enumerate(shape):
+                for b, letter in enumerate(row):
+                    if letter != '.':
+                        out[r + a, c + b] = *C[pair[letter == 'b']], 255
+        return out
+    return picture
+
+
+def wipe_trunk(_):
+    """A tree trunk close to the camera, nearly a silhouette. The middle 260 pixels are solid from top to bottom."""
+    p = Flat(520, 900)
+    y = p.y
+    left = 74 + 7 * noise(y / 21, 0 * y, 3) + 2 * noise(y / 7, 0 * y, 4) + 48 * np.clip((-130 - y) / 95, 0, 1) ** 2
+    right = 72 + 7 * noise(y / 19, 0 * y, 5) + 2 * noise(y / 8, 0 * y, 6) + 48 * np.clip((-140 - y) / 85, 0, 1) ** 2
+    bark = p.part(ramp('ink night plum mauve'), outline=False)
+    whole = (p.x > -left) & (p.x < right) | (p.limb([(30, 90), (84, 150), (118, 240)], (26, 19, 14))[0] < 0)
+    p.fill(whole, bark, 0)
+    for i, x in enumerate((-58, -41, -22, -4, 13, 34, 55)):  # the ridges of the bark, wide enough not to flicker as it passes
+        at = x + 5 * np.sin(y / 38 + i * 1.7) + x * .5 * np.clip((-130 - y) / 95, 0, 1) ** 2
+        p.shade((abs(p.x - at) < 1.5 + 3.5 * np.sin(y / 61 + i * 2.1)), bark, 1)
+    p.shade(whole & ~(moved(whole, 4, 0) & moved(whole, -4, 0)), bark, 2)  # the light round its edge
+    p.shade(whole & ~(moved(whole, 1, 0) & moved(whole, -1, 0)), bark, 3)
+    return p
 
 
 def recoloured(make, season):
@@ -943,7 +1079,13 @@ def painting(make, season):
 
 
 LAYERS = {'eyes': (eyes, range(3)), 'shade': (shade, range(1)),
-          'snow': (snow(560, (0, 1, 1, 2), 1), range(1)), 'snow_near': (snow(150, (3, 3, 4), 2), range(1))}
+          'snow': (snow(560, (0, 1, 1, 2), 1, 1000), range(1)), 
+          'snow_near': (blizzard(1200, 1180, lambda u: (2, 4.9) if u > 480 else (2.6, 4), lambda u: 2 if u < 480 else min(160, 8 * math.exp((u - 480) / 120)), 9999, 2), range(1)),
+          'snow_close': (blizzard(1220, 1210, lambda u: (6, 12), lambda u: min(250, 13 * math.exp((u - 378) / 148)), 590, 6), range(1)),
+          'petals_spring': (drift(170, PETALS, (('fur', 'pink'), ('pink', 'skin1')), 3), range(1)),
+          'leaves_summer': (drift(32, LEAVES, (('lime', 'green'), ('meadow', 'leaf')), 4), range(1)),
+          'leaves_autumn': (drift(75, LEAVES, (('orange', 'rust'), ('amber', 'orange'), ('rust', 'wood2')), 5), range(1)),
+          'wipe_trunk': (wipe_trunk, range(1))}
 for s in SEASONS:
     LAYERS |= {f'{make.__name__}_{s}': (painting(make, s), range(1)) for make in (sky, far, trees, ground, near)}
     LAYERS |= {f'handcart_{s}': (recoloured(handcart, s), range(30)), f'wheel_{s}': (recoloured(wheel, s), range(60)),
@@ -954,6 +1096,9 @@ def main():
     wanted = set(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ()) or {*LAYERS}
     if wanted - {*LAYERS}:
         sys.exit(f'unknown: {wanted - {*LAYERS}}')
+    for n, key in enumerate(('contact', 'down', 'passing', 'up') * 2):
+        for side in ('near', 'far'):
+            check_figure(f'walk, {key}, {side} leg', marks(round(7.5 * n), side))
     used = {}
     for name in sorted(wanted):
         t = time.time()
@@ -980,7 +1125,7 @@ def main():
         sys.exit(f'colours outside the palette: {stray}')
     if wanted == {*LAYERS}:
         for s in SEASONS:
-            extra = dict(autumn=('eyes',), winter=('snow', 'snow_near')).get(s, ())
+            extra = 'wipe_trunk', 'shade', *dict(autumn=('eyes',), winter=('snow', 'snow_near', 'snow_close')).get(s, ())
             count = len(set().union(*(v for k, v in used.items() if s in k or k in extra)))
             print(f'{s}: {count} colours')
             if count > 32:

@@ -114,7 +114,7 @@ def sky(step):
         near = math.exp(-(((x - SUN_AT[0]) / 300 / wide) ** 2 + ((y + 22) / 110 / wide) ** 2))
         return base * (1 - max(up, 0)) ** fall + .02 + glow * near + .035 * fbm(x / 120, y / 22, 1)
     m.sheet(-440, 440, -248, 248, 8, 3000, air, tone, grain=.03)
-    star = m.part([C['haze']], outline=False)
+    star = m.part([C['haze']], edge=0, outline=False)  # an edge would draw a dark ring around it
     stars = [(random.uniform(-440, 200), random.uniform(90, 246)) for _ in range(44)]
     for x, y in stars[:(44, 22, 7, 0)[key]]:
         m.sheet(x, x + 1, y, y + 1, 1, 2990, star, lambda *_: 0)
@@ -174,12 +174,12 @@ def sun_glow(size):
     return m
 
 
-def castle(m, x, y, d, part):
+def castle(m, x, y, d, part, tone=0.):
     def block(x0, x1, y1, teeth):
-        m.sheet(x + x0, x + x1, y - 9, y + y1, 4, d, part, lambda px, py: .35 + (px - x - x0) / (x1 - x0) * .45)
+        m.sheet(x + x0, x + x1, y - 9, y + y1, 4, d, part, lambda px, py: tone + .35 + (px - x - x0) / (x1 - x0) * .45)
         for t in range(teeth):
             a = x + x0 + (x1 - x0) * (t + .1) / teeth
-            m.sheet(a, a + 2, y + y1, y + y1 + 2, 2, d, part, lambda *_: .5)
+            m.sheet(a, a + 2, y + y1, y + y1 + 2, 2, d, part, lambda *_: tone + .5)
     for x0, x1, y1, teeth in ((-20, 20, 7, 9), (-21, -15, 13, 2), (16, 22, 11, 2), (-7, 0, 21, 2), (3, 9, 15, 2)):
         block(x0, x1, y1, teeth)
 
@@ -211,7 +211,8 @@ def hills(key):
 
     ridge('sky3 sky4 slate sky5 sky6 peach', 2500, far, .13, 5)
     ridge('sky2 sky3 sky4 slate sky5 sky6', 2300, middle, .16, 7, lift=.32)
-    castle(m, 84, middle(84) + 1, 2400, m.part(ramp('sky2 sky3 sky4 sky5 peach'), dither=.2, edge=0, shine=0, outline=False))
+    castle(m, 84, middle(84) + 1, 2400, m.part(ramp('sky2 sky3 sky4 sky5 peach'), dither=.2, edge=0, shine=0, outline=False),
+           tone=(-.3, 0, 0, 0)[key])  # before dawn its lit sides would have the sky's colour
     ridge('teal1 sky2 sky3 sky4 slate sky5', 2100, near, .18, 11, lift=.34)
     trees = m.part(ramp('sky1 teal1 sky2 sky3 sky4'), dither=.4, edge=.12, outline=False)
     for _ in range(26):  # groves of cypresses and round trees along the two near ridges
@@ -288,8 +289,8 @@ class House:
         for x, y, ww, hh, lit in windows:
             self.window(f, x, y, ww, hh, lit)
         if door is not None:
-            for k in range(4):
-                m.box(f @ Matrix.Translation((door - 6 + k * 4, 14, 1.5)), (3.9, 28, 2), self.timber, tone=.1)
+            for k in range(4):  # in front of the footing, which runs on behind the door
+                m.box(f @ Matrix.Translation((door - 6 + k * 4, 14, 2)), (3.9, 28, 3), self.timber, tone=.1)
             for x in (door - 10, door + 10):
                 beam((x, 0), (x, 30), 3.5, 2)
             beam((door - 12, 30), (door + 12, 30), 4, 2.2)
@@ -406,8 +407,9 @@ def houses(_):
     return m
 
 
-def window_glow(size):
-    """The light around the lit window (the picture's middle) and on the ground below it, smaller in each picture."""
+def window_glow(size, ground=.62):
+    """The light around the lit window (the picture's middle) and, `ground` strong, on the ground below it, smaller in
+    each picture."""
     m = Model('window_glow')
     halo = m.part([C['amber']], outline=False, dither=1., alpha=(0, 18, 44, 76, 110, 145))
     reach = (74, 58, 42)[size]
@@ -415,7 +417,7 @@ def window_glow(size):
     def tone(x, y):
         around = max(0, 1 - math.hypot(x, y * 1.15) / reach) ** 1.4
         pool = max(0, 1 - math.hypot((x - 5) / reach, (y + 33) / (reach * .32)))
-        return max(around, .62 * pool)
+        return max(around, ground * pool)
     m.sheet(-78, 78, -78, 78, 3, 0, halo, tone, grain=.02)
     return m
 
@@ -456,8 +458,9 @@ def road(u, s):
     return bend + u * (16 + 285 * s), y
 
 
-def ground(_):
-    m = Model('ground')
+def ground(key):
+    """The ground, and the signpost apart: it casts no shadow, because the low sun would draw a long hard bar."""
+    m, signpost = Model('ground'), Model('signpost')
     grass = m.part(ramp('ink night teal1 leaf1 leaf2 gold'), dither=.6, outline=False)
     dirt = m.part(ramp('ink plum mauve rose sky6 peach'), group=1, dither=.5, outline=False)
 
@@ -471,7 +474,10 @@ def ground(_):
                      (x + 8, lo[1] + (hi[1] - lo[1]) * (j + 1) / n), (x, lo[0] + (hi[0] - lo[0]) * (j + 1) / n)]
                 m.face([on_ground(*p) for p in q], part, tone=[tone(*p) for p in q], grain=grain,
                        tex=[Vector((p[0] * .5, p[1] * 1.6, 0)) for p in q])
-    flat(-440, 440, None, edge_of_ground, grass, lambda x, y: -.17 + .3 * fbm(x / 60, y / 14, 31) + .15 * smooth(-60, 300, x) * smooth(-230, -110, y), .34)
+
+    def grass_tone(x, y):
+        return -.17 + .3 * fbm(x / 60, y / 14, 31) + .15 * smooth(-60, 300, x) * smooth(-230, -110, y)
+    flat(-440, 440, None, edge_of_ground, grass, grass_tone, .34)
 
     sides = []
     for i in range(41):
@@ -532,6 +538,8 @@ def ground(_):
     for _ in range(34):  # flowers stand in tufts of their own
         s = random.uniform(.2, 1)
         x, y = road(random.choice((-1, 1)) * random.uniform(1.08, 1.8), s)
+        if (round(x), round(y)) == (234, -157):
+            y += 14  # clear of the cart's far shaft, over which one flower showed as a single pixel
         if abs(x) < 450 and y < edge_of_ground(x) - 8:
             tuft(x, y, 4 + 11 * s, 14)
             colour = random.choice(flower)
@@ -551,17 +559,25 @@ def ground(_):
             for z in (.42, .8):
                 m.beam(q + Vector((0, -3, (tall - 1.6) * z + random.uniform(-1, 1))), p + Vector((0, -3, tall * z)), 2.5, 4, post, tone=.08)
     foot = on_ground(-236, -128)
-    m.box(Matrix.Translation(foot + Vector((0, 0, 31))), (6, 6, 62), post, tone=.08)
-    sign = m.part(WOOD, group=6, edge=.3)
+    signpost.box(Matrix.Translation(foot + Vector((0, 0, 31))), (6, 6, 62), signpost.part(OLD_WOOD, group=5, edge=.3), tone=.08)
+    sign = signpost.part(WOOD, group=6, edge=.3)
     for z, way in ((52, 1), (40, -1)):
         shape = [(-15, -4.5), (13, -4.5), (20, 0), (13, 4.5), (-15, 4.5)]
         pts = [(x * way, -4 - t, y) for t in (0, 2.5) for x, y in shape]
-        m.solid(Matrix.Translation(foot + Vector((4 * way, 0, z))), pts, [tuple(range(5)), tuple(range(5, 10))]
+        signpost.solid(Matrix.Translation(foot + Vector((4 * way, 0, z))), pts, [tuple(range(5)), tuple(range(5, 10))]
                 + [(i, (i + 1) % 5, (i + 1) % 5 + 5, i + 5) for i in range(5)], sign, tone=.16)
+    # Its shadow is darker grass, fading towards the tip, wider where the boards are.
+    long = (0, 0, 116, 92)[key]
+    for i in range(long // 2):
+        (x0, d0), (x1, d1) = ((-234 - 2 * j, .42 - .22 * 2 * j / long) for j in (i, i + 1))
+        wide = 3.1 if any(a < 2 * i / long < a + .14 for a in (.56, .77)) else 1.6
+        m.face([on_ground(*p) + Vector((0, 0, .3)) for p in ((x0, -128 - wide), (x1, -128 - wide), (x1, -128 + wide), (x0, -128 + wide))],
+               grass, tone=[grass_tone(x, -128) - d for x, d in ((x0, d0), (x1, d1), (x1, d1), (x0, d0))], grain=.34,
+               tex=[Vector((x * .5, y * 1.6, 0)) for x, y in ((x0, -128 - wide), (x1, -128 - wide), (x1, -128 + wide), (x0, -128 + wide))])
     rock = [m.part(STONE, group=7 + i, edge=.3) for i in range(3)]
-    for x, y, r in ((-262, -134, 11), (-248, -138, 7), (-216, -136, 6), (330, -150, 9), (344, -153, 6)):
+    for x, y, r in ((-262, -146, 11), (-248, -150, 7), (-216, -136, 6), (330, -150, 9), (344, -153, 6)):
         m.ball(on_ground(x, y) + Vector((0, 0, r * .3)), (r, r * .8, r * .75), random.choice(rock), 7, 5, tone=-.02)
-    return m
+    return m, signpost
 
 
 # ---------------------------------------------------------------- handcart
@@ -636,7 +652,7 @@ def handcart(_):
 
 def fog(name, y0, thick, strength, seed, colour):
     m = Model(name)
-    part = m.part([C[colour]], outline=False, dither=1., alpha=tuple(round(k * strength / 6) for k in range(7)))
+    part = m.part([C[colour]], shine=0, outline=False, dither=1., alpha=tuple(round(k * strength / 6) for k in range(7)))
 
     def tone(x, y):
         v = (y - y0 - 9 * fbm(x / 150, 0, seed)) / thick
@@ -676,6 +692,7 @@ KEYED = {  # layer: builder of one picture, light and colours of each picture, w
 }
 SINGLE = {
     'sun': (sun, 200, 200),
+    'window_halo': (lambda: window_glow(2, 0), 320, 320),  # what stays when the ground is dark
     'fog_a': (lambda: fog('fog_a', -212, 34, 255, 51, 'haze'), WIDE, H),
     'fog_b': (lambda: fog('fog_b', -78, 44, 255, 61, 'haze'), WIDE, H),
 }
@@ -685,9 +702,21 @@ def picture(name, k):
     """The keyed layer's picture `k`. The cart's shadow is in the ground's picture, so that both layers are solid."""
     make, lights, colours, w, h = KEYED[name]
     random.seed(name)
-    obj = make(k).build()
-    out = draw([obj], w, h, PALETTE, lights[k], colours[k])
-    bpy.data.meshes.remove(obj.data)  # the object goes with it
+    made = make(k)
+    objects = [m.build() for m in (made if isinstance(made, tuple) else (made,))]
+    for o in objects[1:]:
+        o.visible_shadow = False
+    out = draw(objects, w, h, PALETTE, lights[k], colours[k])
+    for o in objects:
+        bpy.data.meshes.remove(o.data)  # the object goes with it
+    return out
+
+
+def window_pane():
+    """The lit window's panes alone, cut from the houses' picture: they stay when the village goes dark."""
+    out = picture('houses', 3)[572 // 2:632 // 2, 580 // 2:632 // 2]
+    lit = (out[..., :3] == C['amber']).all(2) | (out[..., :3] == C['lamp']).all(2)
+    out[~lit] = *C['amber'], 0
     return out
 
 
@@ -706,7 +735,7 @@ def in_shadow(ground, cart, colours):
 
 
 def main():
-    names = {*KEYED, *SINGLE}
+    names = {*KEYED, *SINGLE, 'window_pane'}
     wanted = set(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ()) or names
     if wanted - names:
         sys.exit(f'unknown: {wanted - names}')
@@ -717,6 +746,8 @@ def main():
             make, w, h = SINGLE[name]
             random.seed(name)
             render_layer([make().build()], ART / f'{name}.png', w, h, PALETTE)
+        elif name == 'window_pane':
+            save_sheet(ART / f'{name}.png', [window_pane()])
         else:
             colours = KEYED[name][2]
             pictures = [picture(name, k) for k in range(len(colours))]

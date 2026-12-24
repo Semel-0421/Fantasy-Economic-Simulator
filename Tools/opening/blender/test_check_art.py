@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_art import MANIFEST, check
+from check_art import MANIFEST, check, sha12
 
 RGB, RGBA = 2, 6
 
@@ -60,6 +60,19 @@ class CheckArtTest(unittest.TestCase):
         write_png(self.art / 'c1/old.png', 10, 10)
         self.assertEqual(check(self.manifest, self.art, 2), [])
         self.assertEqual(len(check(self.manifest, self.art, 1)), 2)
+
+    def test_verified_lists_unverified_and_changed_art(self):
+        record = {key: {'sha12': sha12(self.art / e['file'])} for key, e in self.manifest.items()}
+        self.assertEqual(check(self.manifest, self.art, None, record), [])
+        del record['c1/sky']
+        write_png(self.art / 'c2/desk.png', 1600, 900, RGB)
+        self.assertEqual(check(self.manifest, self.art, None, record),
+                         ['unverified c1/sky.png', 'changed c2/desk.png', 'no alpha c2/desk.png'])
+
+    def test_a_cut_checks_the_layers_it_reuses_from_another_cut(self):
+        manifest = {key: {'file': f'{key}.png', 'w': 40, 'h': 40, 'frames': 1} for key in ('c3/pennant', 'c3/cart', 'c4/wall')}
+        write_png(self.art / 'c4/wall.png', 40, 40)
+        self.assertEqual(check(manifest, self.art, 4), ['missing c3/pennant.png'])
 
     def test_every_manifest_key_names_its_own_file(self):
         manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))

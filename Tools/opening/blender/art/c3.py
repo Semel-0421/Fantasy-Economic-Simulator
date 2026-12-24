@@ -11,7 +11,8 @@ import math
 import random
 import sys
 import time
-from functools import cache
+from collections import namedtuple
+from functools import cache, partial
 from pathlib import Path
 
 import bpy
@@ -20,19 +21,23 @@ from mathutils import Matrix, Vector
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import c1  # noqa: E402
-from flat import Flat, bands, crescent, moved, noise  # noqa: E402
+import c2  # noqa: E402
+from camera import (LANDS, SLAP, TAKES, TRADER_LEANS, TRADER_PICTURES, TRADER_SWAY, TRADER_WAVES,  # noqa: E402
+                    trader_lean, trader_reach, wobble)
+from flat import Flat, bands, check_figure, crescent, moved, noise  # noqa: E402
 from pixelart import FORWARD, UP, Model, draw, hex_colour, new_stage, on_ground, save_sheet  # noqa: E402
 
 TOOL = Path(__file__).resolve().parents[2]
 ART = TOOL / 'public' / 'art' / 'c3'
 
-# Colours of cut 1 (its handcart keeps its own) and of cut 2; only `sky` is new, the blue of the game's ledger scene.
+# Colours of cut 1 (its handcart keeps its own) and of cut 2; only `sky`, the blue of the game's ledger scene, and the
+# merchant's `tan` are new.
 C = {k: hex_colour(v) for k, v in dict(
     ink='1f1d38', night='332e45', plum='55455b', mauve='806077', rose='a77b87', slate='938dae', mist='bab9cf', haze='e1d9df',
     wood1='4a2a38', wood2='75404a', wood3='9c5a50', wood4='c98055', wood5='e7a569', gold='f9cd83', amber='ffb84d',
     hemp1='7d6259', hemp2='a98a6e', hemp3='cfb48a', hemp4='ead5a6', skin1='b8605f', skin2='e59a86', skin3='fbc9a4',
     cream='ffe8c3', white='fff6de', seal='c23f45', teal1='294455', teal2='39637a', teal3='50879c', teal4='83b3b8',
-    leaf='74936e', sky='9fd8e3').items()}
+    leaf='74936e', sky='9fd8e3', tan='e9a27a').items()}
 PALETTE = list(C.values())
 assert len(set(PALETTE)) <= 32
 
@@ -43,6 +48,7 @@ def ramp(names):
 
 LINE, SHADOW, BASE, LIGHT = 1, 2, 3, 4  # the steps of the ramps of five
 SKIN = ramp('ink skin1 skin2 skin3 cream')
+TAN = ramp('ink wood3 wood4 tan skin3')  # the merchant's
 HEMP = ramp('ink hemp1 hemp2 hemp3 hemp4')
 LEATHER = ramp('ink wood1 wood2 wood3 wood4')
 TROUSERS = ramp('ink night plum mauve rose')
@@ -62,6 +68,7 @@ STONE = ramp('ink plum rose haze white')
 
 # The stage. The camera's screen is 800 x 450 art pixels; the pan shows x from 0..800 to 240..1040.
 HERO_SIZE = 300, 360  # wide enough for a crate in the cart's right-hand places
+LONG_STEP = 255, 360, 39  # from this frame on the picture is wider and begins farther right, for the step to the shafts
 HERO = 455, -94  # the middle of the protagonist's picture; the feet are 84 below it
 CART = 546, -97  # the middle of the cart's picture
 CART_FROM_HERO = CART[0] - HERO[0], CART[1] - HERO[1]
@@ -102,9 +109,10 @@ def seen(v):
     return v.x, v.dot(UP)
 
 
-def crate(p, x, y, yaw=0., pitch=0., hidden=None):
+def crate(p, x, y, yaw=0., pitch=0., hidden=None, turning=False):
     """A wooden crate with its middle at (x, y): the lid, the near side and, once it is turned, its right end, each in
-    one flat tone. `hidden` are pixels that lie behind something."""
+    one flat tone. `hidden` are pixels that lie behind something. While it is `turning` its thin lines are traced, so that
+    they stay whole at every angle."""
     m, clear = turned(yaw, pitch), True if hidden is None else ~hidden
     x, y = round(x), round(y)
     for normal, across, up, tone in (((0, 0, 1), 0, 1, 4), ((1, 0, 0), 1, 2, 3), ((0, -1, 0), 0, 2, 2)):
@@ -120,6 +128,17 @@ def crate(p, x, y, yaw=0., pitch=0., hidden=None):
         p.fill((abs(u) < 1) & (abs(v) < 1) & clear, side, tone)
         wide, high = math.hypot(ax, ay), math.hypot(bx, by)
         frame = np.maximum(abs(u) - 1 + 4.6 / wide, abs(v) - 1 + 4.6 / high) > 0  # the boards nailed around it
+        if turning:
+            def at(s, t):
+                return x + ox + ax * s + bx * t, y + oy + ay * s + by * t
+            s, t = 1 - 5.1 / wide, 1 - 5.1 / high
+            if min(s, t) > .1:
+                p.shade(p.trace([at(-s, -t), at(s, -t), at(s, t), at(-s, t), at(-s, -t)]), side, 1)
+                if not normal[2] and high > 9:
+                    p.shade(p.trace([at(-s, 0), at(s, 0)]), side, 1)
+            if not normal[2]:
+                p.shade(frame & (v * high > high - 1.6) & (abs(u) < 1), side, min(5, tone + 1))
+            continue
         gap = (abs(v * high) < .55) if high > 9 else np.zeros(u.shape, bool)
         if normal[2]:
             gap = (abs(abs(v * high) - 3) < .5)
@@ -174,19 +193,33 @@ def cart_parts():
     return empty[:, LONG_SHADE:], shade, near[:, LONG_SHADE:]
 
 
-def cart(k):
-    """The cart with its first `k` crates."""
+def cart(k, sway=0.):
+    """The cart with its first `k` crates. `sway` (-1..1) tips the upper two."""
     empty, _, near = cart_parts()
     if not k:
         return empty
     p = Flat(520, 400)
     for n in sorted(range(k), key=lambda n: SLOTS[n]):  # from far to near
-        crate(p, *slot(n), -27, 9, near)
+        (x, y), upper = slot(n), SLOTS[n][1]
+        crate(p, x + 2.4 * sway * upper, y, -27, 9 + 4 * sway * upper, near)
     load = p.paint(PALETTE)
     return np.where(load[..., 3:] == 255, load, empty)
 
 
+def cart_wobble(k):
+    """Picture `k` of 9: the full cart, its upper crates tipped from one side (0) over their place (4) to the other (8)."""
+    return cart(4, k / 4 - 1)
+
+
 # ---------------------------------------------------------------- figures
+
+# The bones of the two figures, in art pixels (ART.md, "Body proportions"). A hand is held by the middle of its palm.
+Build = namedtuple('Build', 'head upper fore palm hand')
+HERO_BUILD = Build(head=25, upper=27, fore=26, palm=8, hand=18)  # 6.5 heads tall
+MERCHANT_BUILD = Build(head=23, upper=24, fore=23, palm=7, hand=17)
+THIGH, SHIN, SOLE = 39, 33, 6  # the shin to the ankle, the ankle above the ground
+SPINE, NECK = 51, 8.5  # from the hip joints to the shoulders' line, and on to the chin
+
 
 def bend(a, b, first, second, way):
     """The joint between `a` and `b` of a limb with two bones; `way` is the side it bends to."""
@@ -198,15 +231,22 @@ def bend(a, b, first, second, way):
     return a[0] + dx / long * along - dy / long * off, a[1] + dy / long * along + dx / long * off
 
 
-def elbow_of(shoulder, hand, out, bone=27):
-    """An elbow hangs: below an arm held out, and away from the body (`out` is -1 or 1) on an arm that hangs. Between
-    the two it passes behind the arm's line without a jump. An arm that points away from the viewer is drawn shorter,
-    so that the elbow does not fly out when the hand comes near the shoulder."""
-    bone *= min(1, .52 + .48 * math.dist(shoulder, hand) / (1.6 * bone))
-    middle = [(a + b) / 2 for a, b in zip(shoulder, hand)]
-    side = [a - b for a, b in zip(bend(shoulder, hand, bone, bone, 1), middle)]
-    way = min(1, max(-1, 2.2 * (side[0] * out * .6 - side[1]) / (math.hypot(*side) + 1e-6)))
-    return middle[0] + side[0] * way, middle[1] + side[1] * way
+def joints(shoulder, turns, build):
+    """Elbow, palm, wrist and fingertip of an arm. `turns` are the angles of the upper arm and of the forearm from
+    hanging straight down, to the right; the bones keep their length whatever the angles are."""
+    (ux, uy), (fx, fy) = ((math.sin(a), -math.cos(a)) for a in turns)
+    elbow = shoulder[0] + ux * build.upper, shoulder[1] + uy * build.upper
+
+    def along(d):
+        return elbow[0] + fx * d, elbow[1] + fy * d
+    return elbow, along(build.fore + build.palm), along(build.fore), along(build.fore + build.hand)
+
+
+def turns_to(shoulder, palm, way, build):
+    """The angles that bring the palm to `palm`. `way` is the side of the elbow, seen down the arm: -1 left, 1 right."""
+    elbow = bend(shoulder, palm, build.upper, build.fore + build.palm, way)
+    upper, fore = (math.atan2(b[0] - a[0], a[1] - b[1]) for a, b in ((shoulder, elbow), (elbow, palm)))
+    return upper, upper + math.remainder(fore - upper, 2 * math.pi)  # no jump by a full turn on the way to another pose
 
 
 def cel(p, mask, ramp_, dark=(-4, -1), light=(2, 1)):
@@ -220,157 +260,398 @@ def cel(p, mask, ramp_, dark=(-4, -1), light=(2, 1)):
     return part
 
 
-def arm(p, shoulder, hand, cloth, out, patch=False, cuffed=True, bone=27, spread=False):
-    elbow = elbow_of(shoulder, hand, out, bone)
-    long = max(1e-6, math.dist(elbow, hand))
-    dx, dy = (hand[0] - elbow[0]) / long, (hand[1] - elbow[1]) / long
-    wrist = hand[0] - dx * 5, hand[1] - dy * 5
-    palm = p.limb([wrist, hand, (hand[0] + dx * 2.5, hand[1] + dy * 2.5)], (3.6, 4.8, 4.2))[0] < 0
-    if spread:  # an open hand, palm to the viewer
-        for a, long_ in ((.34, 10.5), (0, 12), (-.34, 10.5), (-1.0, 11)):
-            c, s = math.cos(a), math.sin(a)
-            palm |= p.limb([hand, (hand[0] + (dx * c - dy * s) * long_, hand[1] + (dy * c + dx * s) * long_)], (3.4, 3))[0] < 0
-    skin = cel(p, palm, SKIN, (-2, -1), None)
-    for s in (-1.6, 1.4):  # between the fingers
-        p.shade(p.line([(hand[0] + dx * 2 - dy * s, hand[1] + dy * 2 + dx * s),
-                        (hand[0] + dx * 7 - dy * s, hand[1] + dy * 7 + dx * s)], .5), skin, LINE)
-    sleeve = p.limb([shoulder, elbow, wrist], (8.6, 7.4, 6.2))[0] < 0
-    sleeve &= (p.x - wrist[0]) * dx + (p.y - wrist[1]) * dy < 0
-    part = cel(p, sleeve, cloth, (-3, -2))
-    p.shade(p.line([(elbow[0] - dy * 6, elbow[1] + dx * 6), (elbow[0] - dy * 1, elbow[1] + dx * 1)], .6), part, LINE)
-    if patch:
-        q = (p.x - elbow[0], p.y - elbow[1])
-        sewn = p.part(ramp('ink teal1 teal2 teal3 teal4'))
-        at = (abs(q[0] * dx + q[1] * dy) < 4.4) & (abs(q[1] * dx - q[0] * dy) < 4.4)
-        p.fill(at & sleeve, sewn, BASE)
+def hand(p, wrist, tip, thumb, curl=0):
+    """A hand seen from its back, the thumb on the side `thumb` (-1 or 1). `curl` is 0 for a loose hand with its four
+    fingers side by side, 1 for one that begins to close, 2 for fingers bent round an edge, away from the viewer, so that
+    the hand ends at the knuckles."""
+    long = max(1e-6, math.dist(wrist, tip))
+    dx, dy = (tip[0] - wrist[0]) / long, (tip[1] - wrist[1]) / long
+
+    def at(u, v):  # along the hand (0..1) and across it
+        return wrist[0] + dx * long * u - dy * v, wrist[1] + dy * long * u + dx * v
+    if curl == 2:
+        mask = p.limb([at(-.1, 0), at(.25, 0), at(.4, 0)], (3.8, 5, 5.4))[0] < 0
+        skin = cel(p, mask, SKIN, (-2, -1), None)
+        for v in (-2.4, .1, 2.6):  # between the knuckles
+            p.shade(p.line([at(.42, v), at(.66, v)], .5), skin, LINE)
+        return
+    short = .74 if curl else 1
+    mask = p.limb([at(-.1, 0), at(.25, 0), at(.48, 0)], (3.8, 5, 5.2))[0] < 0
+    for v, far in ((-3.7, .82), (-1.2, .93), (1.2, .96), (3.7, .88)):  # from the little finger to the first
+        mask |= p.limb([at(.4, v * thumb), at(far * short - .06, v * .9 * thumb)], (1.9, 1.6))[0] < 0
+    mask |= p.limb([at(.12, 3 * thumb), at(.34, 6.6 * thumb), at(.56 * short, 7 * thumb)], (2.6, 2.3, 1.9))[0] < 0
+    skin = cel(p, mask, SKIN, (-2, -1), None)
+    for v in (-2.5, 0, 2.5):  # between the fingers
+        p.shade(p.trace([at(.52, v), at(.84 * short, v * .9)]), skin, LINE)
+
+
+def sleeve(p, shoulder, elbow, wrist, cloth, radii=(7.2, 6.4, 5.2), cuffed=True):
+    """An arm in a sleeve down to the wrist. Returns its mask."""
+    long = max(1e-6, math.dist(elbow, wrist))
+    dx, dy = (wrist[0] - elbow[0]) / long, (wrist[1] - elbow[1]) / long
+    s, t = (p.x - wrist[0]) * dx + (p.y - wrist[1]) * dy, abs((p.y - wrist[1]) * dx - (p.x - wrist[0]) * dy)
+    mask = (p.limb([shoulder, elbow, wrist], radii)[0] < 0) & (s < 0)
+    part = cel(p, mask, cloth, (-3, -2))
+    p.shade(p.line([(elbow[0] - dy * 5, elbow[1] + dx * 5), (elbow[0] - dy, elbow[1] + dx)], .6), part, LINE)
     if cuffed:
-        s, t = (p.x - wrist[0]) * dx + (p.y - wrist[1]) * dy, abs((p.y - wrist[1]) * dx - (p.x - wrist[0]) * dy)
-        cel(p, (s > -5) & (s < 1) & (t < 7), cloth, (-2, -1), None)
+        cel(p, (s > -5) & (s < 1) & (t < radii[2] + .8), cloth, (-2, -1), None)
+    return mask
 
 
+def grown(mask, n):
+    """The mask, `n` pixels wider on all sides."""
+    for way in ((1, 0), (0, 1)):
+        mask = np.logical_or.reduce([moved(mask, way[0] * i, way[1] * i) for i in range(-n, n + 1)])
+    return mask
+
+
+def stout(mask, n):
+    """What of the mask is at least 2n + 1 pixels wide, with the details right next to it."""
+    return mask & grown(grown(~grown(~mask, n), n), 1)
+
+
+def pieces(mask):
+    """The connected pieces of a mask, each as a mask."""
+    left, found = {*zip(*np.nonzero(mask))}, []
+    while left:
+        piece, edge = [], [left.pop()]
+        while edge:
+            r, c = edge.pop()
+            piece.append((r, c))
+            for q in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if q in left:
+                    left.remove(q)
+                    edge.append(q)
+        found.append(np.zeros(mask.shape, bool))
+        found[-1][tuple(zip(*piece))] = True
+    return found
+
+
+def tidy(p, low, high, loose):
+    """Clears the figure's outline between the heights `low` and `high`: small holes and narrow gaps are filled with what
+    lies beside them, and bumps of a pixel or two are taken off. `loose` are pixels to leave alone, the fingers."""
+    def take(gaps):
+        for _ in range(12):
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                near = gaps & ~p.solid() & moved(p.solid(), dx, dy)
+                p.data = np.where(near[..., None], np.roll(p.data, (-dy, dx), (0, 1)), p.data)
+    rows = (p.y > low) & (p.y < high)
+    bumps = p.solid() & ~grown(~grown(~p.solid(), 1), 1) & (p.y < high) & ~loose
+    p.data[bumps, 3] = 0
+    solid = p.solid()
+    take(~grown(~grown(solid, 1), 1) & rows & ~loose)
+    outside = np.zeros(solid.shape, bool)
+    outside[[0, -1]] = outside[:, [0, -1]] = True
+    while (more := (outside | moved(outside, 1, 0) | moved(outside, -1, 0) | moved(outside, 0, 1) | moved(outside, 0, -1)) & ~p.solid() | outside).sum() > outside.sum():
+        outside = more
+    for hole in pieces(~p.solid() & ~outside):
+        if hole.sum() < 30:  # the bold outline would leave nothing of it but a ring of ink
+            take(hole)
+
+
+KNEES = -.5, .5  # they bend forward and a little outward, so that from behind little of the bend shows
 REST = -13  # the middle of the protagonist's body when they stand
 
 
-def leg(p, hip, ankle, way, cloth, boots):
-    knee = bend(hip, ankle, 34, 34, way)
-    part = cel(p, p.limb([hip, knee, ankle], (10.5, 8.5, 6.6))[0] < 0, cloth, (-4, 0), None)
-    p.shade(p.line([(knee[0] - 5, knee[1] - 2), (knee[0] + 3, knee[1] - 4)], .6), part, LINE)
+def leg(p, hip, ankle, way, cloth, boots, toe, heel=0.):
+    """`toe` is how far to the right the foot points, `heel` how high it stands on its toes."""
+    knee = bend(hip, ankle, THIGH, SHIN, way)
+    part = cel(p, p.limb([hip, knee, ankle], (9, 7, 5.4))[0] < 0, cloth, (-4, 0), None)
+    p.shade(p.line([(knee[0] - 4, knee[1] - 2), (knee[0] + 3, knee[1] - 4)], .6), part, LINE)
     x, y = ankle
-    shoe = (p.limb([(x, y + 13), (x, y - 1)], (7.6, 7))[0] < 0) | (p.limb([(x - 2, y - 1), (x + 3, y - 1)], (6, 5.6))[0] < 0)
-    boot = cel(p, shoe & (p.y > y - 6) & (p.y < y + 15), boots, (-4, 0), (2, 0))
-    p.shade(box(p, x - 12, x + 12, y - 6, y - 4), boot, LINE)
-    cel(p, box(p, x - 8.5, x + 8.5, y + 12, y + 17), boots, (-3, 0), (3, 0))
+    shin = knee[0] - x, knee[1] - y
+    shaft = [(x + shin[0] * u, y + shin[1] * u) for u in (.42, .3, 0)]
+    shoe = (p.limb(shaft, (6.4, 6.4, 5.6))[0] < 0) | (p.limb([(x, y - 1), (x + toe, y - 1.5 - heel)], (5.6, 5.2 - .1 * heel))[0] < 0)
+    long, ground = math.hypot(*shin), y - SOLE - heel
+    up = ((p.x - x) * shin[0] + (p.y - y) * shin[1]) / long - .42 * long  # along the shin, from the boot's top
+    boot = cel(p, shoe & (p.y > ground) & (up < 0), boots, (-4, 0), (2, 0))
+    p.shade(box(p, x - 16, x + 16, ground, ground + 2), boot, LINE)
+    cel(p, (abs((p.x - x) * shin[1] - (p.y - y) * shin[0]) / long < 7.5) & (up > -2) & (up < 3), boots, (-3, 0), (3, 0))
 
 
-def hero(p, focus, hands, load=None, dip=0., look=0.):
-    """The protagonist from behind, in rough hemp. `focus` is where their work is (it pulls the body along), `hands`
-    the left and the right one, `load` draws the crate, `dip` bends the knees, `look` turns the head (-1..1)."""
+def stance(focus, dip, hip_x=None, lean=None, turn=0.):
+    """Where the protagonist's body is: hip, chest, how far it leans, how far the shoulders tilt, and the two shoulders.
+    `hip_x` and `lean` stand in for what follows from `focus`; `turn` is how far the body is turned to the right."""
     away = focus - REST
-    hip = REST + .10 * away, -14 - dip
-    chest = REST + (.30 if away > 0 else .16) * away, 36 - 1.25 * dip
-    slope = -.05 * away  # the shoulder on the side of the work comes down
-    shoulders = [(chest[0] + s * 16.5, chest[1] - 3 + s * slope * .5) for s in (-1, 1)]
-    inside = [hands[0][0] > chest[0] - 20, hands[1][0] < chest[0] + 20]  # an arm that reaches past the body
+    hip = REST + .10 * away if hip_x is None else hip_x, -4 - dip
+    if lean is None:
+        lean = (.27 if away > 0 else .14) * away / SPINE  # sideways from the hips, as a sine; the spine keeps its length
+    chest = hip[0] + SPINE * lean, hip[1] + SPINE * math.sqrt(1 - lean ** 2)
+    tilt = lean * .45  # the shoulders on the side of the work come down
+    wide = 15.5 * math.cos(turn) / math.hypot(1, tilt)
+    return hip, chest, lean, tilt, [(chest[0] + s * wide, chest[1] - s * wide * tilt) for s in (-1, 1)]
+
+
+FEET = (REST - 10, -76), (REST + 9, -76)
+
+
+def toes(turn, heel):
+    """How far to the right of its ankle each foot's tip is: the feet turn with the body, and a lifted heel rolls over the tip."""
+    return -3 + 7 * min(1, turn / .5) - .7 * heel, 3 + 2 * min(1, turn / .5)
+
+
+def hero(p, focus, arms, load=None, dip=0., look=0., bowed=0., curl=0, flap=0., heel=0., clear=(1., 1.), ears=(0., 0.), feet=FEET, knees=KNEES, turn=0., across=True, tucked=0, **body_at):
+    """The protagonist from behind, in rough hemp. `focus` is where their work is (it pulls the body along), `arms` the
+    angles of the left and the right arm, `load` draws the crate, `dip` bends the knees, `look` turns the head (-1..1: no
+    farther, the face is never shown), `bowed` tips it to the right, `curl` closes the hands (0..2), `flap` turns the right one down at the wrist, `turn` turns the
+    body to the right, `heel` lifts the left heel. `clear` says of each arm how far it lies this side of the body (1) or beyond it (0): on the way from
+    one to the other the body's outline passes over the arm from the outer side of the back to its flank. `ears` is how much
+    of each ear shows, `across` whether an arm may show on the other side of the body,
+    `tucked` how far the left hand is drawn back from the crate; past 5 it is behind the crate's edge. `p.marks` gets the landmarks for `check_figure`, once with each arm and leg."""
+    hip, chest, lean, tilt, shoulders = stance(focus, dip, turn=turn, **body_at)
+    if abs(look) > 1:
+        raise ValueError(f'the head is turned by {look:.2f}: the protagonist\'s face would show')
+    nod = lean * .4 + bowed  # the head rights itself
+    straight = math.sqrt(1 - nod ** 2)
+
+    def skull(u, v):
+        """A point of the head: u across, v up from the chin."""
+        return chest[0] + (NECK + v) * nod + u * straight, chest[1] + (NECK + v) * straight - u * nod
+    hips = [(hip[0] + s * 7 * math.cos(turn), hip[1]) for s in (-1, 1)]
+    bones = [joints(shoulders[s], arms[s], HERO_BUILD) for s in (0, 1)]
+    elbow, palm, wrist, _ = bones[1]
+    way = arms[1][1] - flap
+    bones[1] = elbow, palm, wrist, (wrist[0] + math.sin(way) * HERO_BUILD.hand, wrist[1] - math.cos(way) * HERO_BUILD.hand)
+    knee = [bend(hips[s], feet[s], THIGH, SHIN, knees[s]) for s in (0, 1)]
+    p.marks = [dict(crown=skull(0, HERO_BUILD.head), chin=skull(0, 0), hip=hips[s], knee=knee[s],
+                    sole=tuple(b + (b - a) * SOLE / math.dist(knee[s], feet[s]) for a, b in zip(knee[s], feet[s])), shoulder=shoulders[s], elbow=bones[s][0], wrist=bones[s][2], fingertip=bones[s][3],
+                    shoulder_l=(shoulders[0][0] - 7, shoulders[0][1]), shoulder_r=(shoulders[1][0] + 7, shoulders[1][1])) for s in (0, 1)]
+    p.palms = [b[1] for b in bones]
+    p.fine, p.past = np.zeros(p.x.shape, bool), 0
     if load:  # on a canvas of its own: the figure's bold outline does not go around the crate
         p.load = Flat(*HERO_SIZE)
         load(p.load)
-    for s in (0, 1):
-        if inside[s]:
-            arm(p, shoulders[s], hands[s], HEMP, (-1, 1)[s], cuffed=False)
-    leg(p, (hip[0] - 8, hip[1]), (REST - 12, -76), -.35, TROUSERS, LEATHER)
-    leg(p, (hip[0] + 8, hip[1]), (REST + 11, -76), .35, TROUSERS, LEATHER)
 
-    cel(p, p.ellipse(hip[0], hip[1] - 9, 13, 10), TROUSERS, None, None)
+    for s in (0, 1):
+        leg(p, hips[s], feet[s], knees[s], TROUSERS, LEATHER, toes(turn, heel)[s], heel * (1 - s))
+    cel(p, p.ellipse(hip[0], hip[1] - 3, 14, 10) & (p.y < hip[1]), TROUSERS, None, None)
 
     def body(u, v):
-        """A point of the back: u across, v from the hip (0) to the shoulders (1)."""
-        return hip[0] + (chest[0] - hip[0]) * v + u, hip[1] + 4 + (chest[1] - hip[1]) * v + u * slope * .035 * v
-    back = p.blob([body(*q) for q in ((-19, -.36), (-16, .1), (-15, .3), (-20, .78), (-20, .98), (-9, 1.08), (9, 1.08), (20, .98), (20, .78),
-                                      (15, .3), (16, .1), (19, -.36), (0, -.42))], 1)
-    tunic = cel(p, back, HEMP, (-7, -1), (3, 1))
-    for pts in (((-4, .16), (-7, -.1), (-9, -.3)), ((6, .16), (8, -.05), (8, -.24)), ((-9, .42), (-3, .34)), ((13, .5), (7, .38))):
-        p.shade(p.line([body(*q) for q in pts], .6), tunic, LINE)
-    p.shade(p.line([body(-22, -.27), body(0, -.33), body(22, -.27)], .5) & (np.round(p.x) % 4 < 2), tunic, LINE)  # the hem's stitches
+        """A point of the back: u across, v from the hips (0) to the shoulders (1)."""
+        u *= 1 - .3 * (1 - math.cos(turn)) / .18 * .5
+        return hip[0] + (chest[0] - hip[0]) * v + u / math.hypot(1, tilt * v), hip[1] + (chest[1] - hip[1]) * v - u * tilt * v / math.hypot(1, tilt * v)
+
+    def on_back(u, v):
+        """A mark on the round back: it wanders to the left as the body turns to the right."""
+        return body(22 * math.sin(math.asin(u / 22) - turn), v)
+    back = p.blob([body(*q) for q in ((-17.5, -.3), (-17, 0), (-13.5, .36), (-15, .55), (-19, .82), (-19.5, 1), (-12, 1.1), (-5, 1.15), (5, 1.15), (12, 1.1),
+                                      (19.5, 1), (19, .82), (15, .55), (13.5, .36), (17, 0), (17.5, -.3), (0, -.34))], 1)
+    tunic = cel(p, back, HEMP, (-6, -1), (3, 1))
+    for pts in (((-4, .28), (-7, .05), (-9, -.2)), ((4, .28), (6, .08), (6, -.14)), ((-9, .56), (-3, .5)), ((11, .62), (6, .52))):
+        p.shade(p.line([on_back(*q) for q in pts], .6), tunic, LINE)
+    p.shade(p.line([body(-22, -.2), body(0, -.25), body(22, -.2)], .5) & ((p.x - body(0, -.25)[0]) % 4 < 2), tunic, LINE)  # the hem's stitches
     strap = p.part(LEATHER)
-    p.fill(p.line([body(-17, 1.0), body(14, .22)], 2.6) & back, strap, BASE)
-    belt = p.polygon([body(-17, .22), body(17, .22), body(17, .12), body(-17, .12)])
-    cel(p, belt & moved(back, 0, 0), LEATHER, (-5, 0), None)
-    pouch = p.blob([body(6, .20), body(21, .20), body(22, -.10), body(5, -.10)], 1)
-    bag = cel(p, pouch, LEATHER, (-3, 0), (2, 1))
-    p.shade(p.line([body(6, .07), body(13, .02), body(21, .07)], .6), bag, 0)
-    p.fill(p.ellipse(*body(13.5, .01), 1.7, 1.7), p.part(GOLD, outline=False), 2)
-    for s in (0, 1):
-        if not inside[s]:
-            arm(p, shoulders[s], hands[s], HEMP, (-1, 1)[s], patch=s == 1)
+    p.fill(p.line([on_back(-15, 1.04), on_back(12, .4)], 2.4) & back, strap, BASE)
+    cel(p, p.polygon([body(-17, .42), body(17, .42), body(17, .33), body(-17, .33)]) & back, LEATHER, (-5, 0), None)
+    middle = on_back(11.5, .24)[0] - body(11.5, .24)[0]
+    bag = cel(p, p.blob([shifted(body(*q), (middle, 0)) for q in ((5, .38), (18, .38), (19, .1), (4, .1))], 1), LEATHER, (-3, 0), (2, 1))
+    p.shade(p.line([shifted(body(*q), (middle, 0)) for q in ((5, .27), (11.5, .22), (18, .27))], .6), bag, 0)
+    buckle = shifted(body(12, .21), (middle, 0))
+    p.fill(p.ellipse(*buckle, 1.7, 1.7), p.part(GOLD, outline=False), 2)
 
-    neck = chest[0] + .05 * away, chest[1] + 3
-    hood = p.blob([(neck[0] + a, neck[1] + b) for a, b in ((-15, 4), (-17, -3), (-9, -10), (0, -21), (9, -10), (17, -3), (15, 4), (0, 8))], 2)
-    cowl = cel(p, hood, HEMP, (-4, 1), (2, 1))
-    p.shade(p.line([(neck[0] - 9, neck[1] - 4), (neck[0] - 1, neck[1] - 12)], .6), cowl, LINE)
-    p.shade(p.line([(neck[0] + 9, neck[1] - 3), (neck[0] + 3, neck[1] - 10)], .6), cowl, LINE)
+    solid = p.solid()
+    covered = np.zeros(solid.shape, bool)
+    for s, way in ((1, 1), (0, -1)):  # the right arm lies over the left one
+        q = Flat(2 * p.x.shape[1], HERO_SIZE[1])
+        q.parts = p.parts
+        bent, _, wrist, tip = bones[s]
+        fingers = len(q.parts)
+        hand(q, wrist, tip, (1, -1)[s], curl)
+        cloth = sleeve(q, shoulders[s], bent, wrist, HEMP)
+        arm = q.solid()
+        out = np.where(back, way * p.x, -1e3).max(1)  # the flank in each row
+        rows = np.nonzero(back.any(1))[0]
+        out[rows[-1] + 1:] = out[rows[-1]]
+        near = way * p.x > (out - 15 * clear[s])[:, None] if clear[s] < .97 else arm
+        if tucked and not s:
+            q.data = np.roll(q.data, -tucked, 1)
+            q.data[p.x < chest[0], 3] = 0  # only the hand draws back: the upper arm stays behind the body
+            arm = q.solid()
+        shown = arm & (near | ~solid) & ~covered
+        if tucked > 5 and not s:
+            p.beyond = shown | grown(shown, 2) & ~grown(solid | covered, 2)
+        elif (shown != arm).any():  # no slivers of an arm that the body hides
+            shown &= stout(shown, 2) | (arm & ~stout(arm, 2))
+            for piece in pieces(shown):
+                past = way * (p.x[piece].mean() - (hip[0] + chest[0]) / 2) < 0  # it shows on the other side of the body
+                if past:
+                    p.past = max(p.past, piece.sum())
+                if piece.sum() < 100 if not past else not across:
+                    shown &= ~piece
+            fist = shown & (q.data[..., 0] == fingers)
+            if not stout(fist, 2).any():
+                shown &= ~fist
+        if s:  # the teal patch, on the outer side of the right forearm, a third of the way from the cuff to the elbow
+            dx, dy = math.sin(arms[s][1]), -math.cos(arms[s][1])
+            u, v = p.x - wrist[0], p.y - wrist[1]
+            patch = (abs(u * dx + v * dy + 11) < 4.2) & (abs(v * dx - u * dy - 3) < 6) & cloth
+            if stout(patch & shown, 2).any():
+                q.fill(patch, q.part(TEAL), BASE)
+        covered |= shown
+        q.data[..., 2] += np.where(near, p.front - 10, 1e4 * (2 - s))
+        p.data = np.where(shown[..., None], q.data, p.data)
+        p.front += q.front - 20
+        p.fine |= grown(shown & (q.data[..., 0] == fingers), 1)
+    left_over = (p.data[..., 0] == strap) & p.solid()  # the strap at the shoulder: the whole of it or nothing
+    scrap = left_over & ~stout(left_over, 1)
+    p.data[scrap, 0], p.data[scrap, 1] = tunic, p.tone(tunic, BASE)
 
-    hx, hy = neck[0] + 3 * look, neck[1] + 20
-    ear = p.part(SKIN)
-    p.fill(p.ellipse(hx + 14.5 + 2 * look, hy - 2, 3.2, 4.4) | p.ellipse(hx - 14.5 + 2 * look, hy - 2, 3.2, 4.4), ear, BASE)
-    locks = [(-15, 2), (-16, -6), (-19, -11), (-12, -11), (-11, -17), (-6, -13), (-2, -19), (3, -13), (8, -17), (10, -11), (17, -12), (15, -5),
-             (16, 3), (15, 10), (18, 14), (11, 15), (9, 21), (3, 17), (-3, 20), (-6, 16), (-13, 17), (-13, 11)]
-    head = p.polygon([(hx + a, hy + b) for a, b in locks]) | p.ellipse(hx, hy + 2, 15.5, 15)
-    hair = cel(p, head, HAIR, (-5, -2), None)
-    crown = hx + 3 + 4 * look, hy + 9
-    for a, b in ((-12, -4), (-7, -14), (1, -17), (9, -13), (13, -3)):  # strands from the crown
-        p.shade(p.line([(crown[0] + a * .35, crown[1] + b * .35), (crown[0] + a * .8 - 2, crown[1] + b * .8), (crown[0] + a - 2, crown[1] + b - 3)], .55), hair, LINE)
-    shine = p.ellipse(hx + 3, hy + 3, 11.5, 9) & ~p.ellipse(hx + 2, hy - .5, 13, 9.5) & (p.x > hx - 5)
+    nape = cel(p, p.polygon([skull(a, b) for a, b in ((-5.5, 6), (5.5, 6), (5.5, -4), (8, -8), (-8, -8), (-5.5, -4))]), SKIN, (-3, 0), None)
+    p.shade(p.y > skull(0, -1)[1], nape, SHADOW)  # the head's shade
+    slid = -9 * math.sin(turn)
+    cowl = cel(p, p.blob([skull(a + slid * (b < -8), b) for a, b in ((-13, -5), (-15 - slid, -11), (-8, -18), (0, -28), (8, -18), (15 - slid, -11), (13, -5), (6, -6), (0, -7.5), (-6, -6))], 2),
+               HEMP, (-4, 1), (2, 1))
+    p.shade(p.line([skull(-8 + slid, -11), skull(-1 + slid, -19)], .6), cowl, LINE)
+    p.shade(p.line([skull(8 + slid, -10), skull(3 + slid, -17)], .6), cowl, LINE)
+
+    turned_by = 2 * look
+    jaw = p.blob([skull(a + turned_by, b) for a, b in ((-10, 13), (-9.5, 5), (-5, 0), (5, 0), (9.5, 5), (10, 13))], 1)
+    cel(p, jaw, SKIN, (-3, 0), None)
+    locks = [(-11, 14), (-11.5, 9), (-13, 5), (-8.5, 5.5), (-8, 1), (-4.5, 4), (-1.5, 0), (2.5, 4), (6, 1), (8, 5.5), (12.5, 4.5), (11, 9.5),
+             (12, 15), (11.5, 20), (14, 23), (9, 24), (7, 28.5), (2.5, 26), (-2, 28), (-4.5, 25.5), (-9.5, 26), (-10, 21)]
+    top = p.polygon([skull(a + turned_by * .5, b) for a, b in locks]) | p.ellipse(*skull(turned_by * .5, 15), 11.7, 10.8)
+    hair = cel(p, top, HAIR, (-4, -2), None)
+    a0, b0 = 2 + 3 * look, 20
+    for a, b in ((-9, -4), (-6, -12), (0, -15), (6, -12), (9, -4)):  # strands from the crown
+        p.shade(p.line([skull(a0 + a * .35, b0 + b * .35), skull(a0 + a * .8 - 1, b0 + b * .8), skull(a0 + a - 1, b0 + b - 2)], .55), hair, LINE)
+    shine = p.ellipse(*skull(2.5, 16), 8.6, 7) & ~p.ellipse(*skull(1.5, 13.3), 9.8, 7.4) & (p.x > skull(-4, 0)[0])
     p.shade(shine, hair, LIGHT)
+    for s, way in ((0, -1), (1, 1)):  # an ear comes out from behind the hair as the head turns
+        if ears[s] * 7.2 > 2.9:
+            middle, small = way * 10.5 - 34 * bowed * s, 1 - bowed * s  # tipped, it lies well back in the hair: at the head's edge it would look like a face
+            lobe = p.ellipse(*skull(middle, 10.5), 3.6 * small ** 1.2, 4.4 * small) & (way * (p.x - skull(middle + way * 3.6, 10.5)[0]) > -7.2 * ears[s])
+            if bowed * s > .1:  # without an ink line around it: a pale ring would look like an eye
+                ear = p.part(SKIN, outline=False)
+                p.fill(lobe | p.ellipse(*skull(middle + .6, 7.6), 1.3, 1.5), ear, BASE)
+                p.shade(p.trace([skull(middle + u, 10.5 + v) for u, v in ((1.2, 1.6), (0, 1.2), (-.3, 0), (.3, -1.4))]), ear, SHADOW)  # inside the rim
+            else:
+                ear = cel(p, lobe, SKIN, None, None)
+                p.shade(p.ellipse(*skull(middle - way * .5, 10.5), .8, 1.6), ear, SHADOW)
+    tidy(p, body(0, -.2)[1], chest[1] - 2, p.fine)
 
 
-GRAB = 7  # the picture of `fetch` in which the hands have closed on the crate
-CARRY = -6, 39  # the crate's place between the counter and the cart
-IDLE = (REST - 25, -17), (REST + 25, -17)
+CARRY = -8, 4  # the crate's place between the counter and the cart, low in front of the body
+IDLE = (-.2, -.03), (.2, .03)  # the arms at rest
+GRIP = (-14, -13), (14, -13)  # the palms' places on a crate, from its middle
 
 
-def held(x, y):
-    return (x - 14, y - 13), (x + 14, y - 13)
+def shifted(a, b):
+    return a[0] + b[0], a[1] + b[1]
+
+
+def reaching(focus, dip, palms, ways):
+    """The angles of both arms that bring the palms to `palms`."""
+    return tuple(turns_to(s, q, way, HERO_BUILD) for s, q, way in zip(stance(focus, dip)[4], palms, ways))
 
 
 def between(a, b, t):
     return tuple((u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t) for u, v in zip(a, b))
 
 
-def curve(a, b, c, d, t):
-    s = 1 - t
-    return tuple(s ** 3 * i + 3 * s * s * t * j + 3 * s * t * t * k + t ** 3 * m for i, j, k, m in zip(a, b, c, d))
+NEAR = REST - 6  # where the body goes for it
 
 
-def fetch(p, k):
-    """Picture `k` of 16: from rest the head turns first, then the arms reach for the crate and lift it off the counter."""
-    if k <= GRAB:
-        t = smooth(1, GRAB, k)
-        a, b = between(IDLE, held(*PICK), t)
-        lift = 9 * math.sin(math.pi * t)  # the hands come from above
-        hero(p, REST + (PICK[0] - REST) * t, ((a[0], a[1] + lift), (b[0], b[1] + lift)), (lambda p: crate(p, *PICK)) if k == GRAB else None,
-             dip=3 * smooth(3, GRAB, k), look=1 - 2 * smooth(-1, 4, k))
-        return
-    t = (k - GRAB) / (15 - GRAB)
-    x, y = curve(PICK, (PICK[0], PICK[1] + 9), (CARRY[0] - 11, CARRY[1]), CARRY, t)
-    hero(p, x, held(round(x), round(y)), lambda p: crate(p, x, y), dip=3 + 2 * math.sin(math.pi * min(1, t * 2.4)) - 3 * smooth(.2, 1, t),
-         look=-1 + 1.6 * smooth(.2, 1, t))
+def taken(up=0.):
+    """The body and the arms at the counter; `up` (0..1) lifts the crate. The left elbow hangs at the flank."""
+    dip, at = 3 + 2 * up, shifted(PICK, (3 * up, 7 * up))
+    return NEAR, dip, reaching(NEAR, dip, [shifted(at, g) for g in GRIP], (1, 1)), at
 
 
-def place(p, n, k):
-    """Picture `k` of 12: crate `n` goes onto the cart in seven pictures, then the arms come back in five."""
-    cx, cy = slot(n)
-    end = cx + CART_FROM_HERO[0], cy + CART_FROM_HERO[1]
-    low = 4 if SLOTS[n][1] == 0 else 0
-    if k < 7:
-        t = (k + 1) / 7
-        x, y = curve(CARRY, (CARRY[0] + 9, CARRY[1] + 1), (end[0], max(CARRY[1], end[1]) + 5), end, t)
-        turn = smooth(0, .8, t)
-        hero(p, x, held(round(x), round(y)), lambda p: crate(p, x, y, -27 * turn, 9 * turn, in_front(n)), dip=low * smooth(.4, 1, t), look=.6 + .4 * t)
-        return
-    t = smooth(0, 5, k - 6)
-    a, b = between(held(*end), IDLE, t)
-    out = 7 * math.sin(math.pi * t)
-    hero(p, end[0] + (REST - end[0]) * t, ((a[0] - out * .3, a[1] + out), (b[0] + out * .3, b[1] + out)), dip=low * (1 - t), look=1)
+# For each crate: where the body goes, how far the knees bend, where the palms are on the crate as it is set down, and
+# from how high above its place it drops.
+SETTING = ((43, 6, ((-14, -7), (14, -7)), 14), (-90, 3, ((-13, -8), (7, -8)), 12), (40, 0, GRIP, 9), (-72, 0, ((-13, -12), (7, -12)), 8))
+
+
+def set_down(n, up=0.):
+    """The body and the arms with crate `n`, `up` above its place on the cart."""
+    focus, dip, grip, _ = SETTING[n]
+    end = shifted(slot(n), CART_FROM_HERO)
+    end = end[0], end[1] + up
+    return focus, dip, reaching(focus, dip, [shifted(end, g) for g in grip], (-1, -1)), end
+
+
+def mixed(a, b, t):
+    """A pose on the way from `a` to `b`: the arms turn at their joints, so that the bones keep their length."""
+    return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, between(a[2], b[2], t)
+
+
+def carry(n, v):
+    """Crate `n` goes from the counter (`v` = 0) to its place on the cart (1), without a stop on the way: it passes in front
+    of the body, slows down above its place and drops. One arm takes it along, the other one follows."""
+    held = REST, 0, reaching(REST, 0, [shifted(CARRY, g) for g in GRIP], (-1, 1))
+    turn, hidden, grip, half = 0, None, GRIP, .4
+    if v < half:
+        a = v / half
+        start = taken(smooth(0, .8, a))
+        focus, dip, arms = mixed(start, held, a ** 1.6)
+        lead, way, look = 0, 1, -1 + 1.6 * a
+    else:
+        b = (v - half) / (1 - half)
+        turn = 1 - (1 - min(1, b / .76)) ** 1.6
+        up = SETTING[n][3] * (1 - max(0, (b - .76) / .24) ** 2)
+        focus, dip, arms = mixed(held, set_down(n, up), turn)
+        lead, way, look = 1, -1, .6 + .4 * turn
+        grip = between(GRIP, SETTING[n][2], turn)
+        if b > .6:  # before that it is on this side of the cart
+            hidden = in_front(n)
+    shoulders = stance(focus, dip)[4]
+    palm = joints(shoulders[lead], arms[lead], HERO_BUILD)[1]
+    at = palm[0] - grip[lead][0], palm[1] - grip[lead][1]
+    follows = turns_to(shoulders[1 - lead], shifted(at, grip[1 - lead]), way, HERO_BUILD)
+    arms = (arms[0], follows) if lead == 0 else (follows, arms[1])
+    return dict(focus=focus, dip=dip, arms=arms, look=look, curl=2, load=lambda p: crate(p, *at, -27 * turn, 9 * turn, hidden, turning=turn > 0),
+                held=[shifted(at, g) for g in grip])
+
+
+def lid():
+    """The spot on the right upper crate's lid where the hand slaps it, in the protagonist's picture."""
+    along, level = SLOTS[2]
+    x, y = seen(BED[1] @ Vector((along, 0, 6.5 + SIZE[2] * (level + 1))) + Vector((0, 0, 53)))
+    return AXLE[0] + x + CART_FROM_HERO[0] + 9, AXLE[1] + y + CART_FROM_HERO[1] + 2
+
+
+SHAFT = 118, -59  # where the right hand grips the cart's near shaft, in the protagonist's picture
+STEP = SLAP + 5, SLAP + 17  # the right foot is in the air
+ROLLS = SLAP + 14  # the left heel leaves the ground; its toes stay
+
+
+def finish(f):
+    """The work is done: the right hand rises and slaps the load on frame `SLAP`; then the protagonist turns to the shafts,
+    takes one long step to them, bends and grips the near one."""
+    x, y = lid()
+    lean = 14
+
+    def over(up, aside=0.):
+        shoulder = stance(lean, 0)[4][1]
+        return lean, 0, (IDLE[0], turns_to(shoulder, (x + aside, y + up), -1, HERO_BUILD))
+    if f < SLAP:
+        rise = smooth(SLAP - 26, SLAP - 11, f)
+        fall = max(0, (f - SLAP + 5) / 5) ** 2
+        focus, dip, arms = mixed(set_down(3)[:3], over(20 + 4 * smooth(SLAP - 12, SLAP - 5, f)), rise)
+        if fall:
+            focus, dip, arms = over(24 * (1 - fall))
+        return dict(focus=focus, dip=dip, arms=arms, look=1, curl=2 * (f < SLAP - 24), flap=-.25 * rise + 1.3 * fall)  # bent back, then flat on the lid
+    go, bow = smooth(SLAP + 2, SLAP + 23, f), smooth(SLAP + 10, SLAP + 24, f)
+    turn = .55 * smooth(SLAP + 3, SLAP + 17, f)
+    breath = math.sin(math.pi * max(0, f - SLAP - 24) / 10)  # with the shaft in his hand he only breathes
+    first = stance(lean, 0)
+    where = dict(hip_x=first[0][0] + (31 - first[0][0]) * go, lean=first[2] + (.86 - first[2]) * bow)
+    dip = 4 * math.sin(math.pi * smooth(SLAP, SLAP + 14, f)) + 30 * bow - .8 * breath
+    reach = smooth(SLAP + 6, SLAP + 24, f)
+    lands = x + 2.4 * wobble(f), y
+    palm = [a + (b - a) * reach for a, b in zip(lands, SHAFT)]
+    palm[0] += 14 * math.sin(math.pi * reach)  # out over the cart's edge and down
+    shoulder = stance(lean, dip, turn=turn, **where)[4][1]
+    back = smooth(SLAP + 4, SLAP + 20, f)
+    tuck = smooth(SLAP + 14, SLAP + 24, f)  # as he bends, the free arm goes along the back
+    arms = tuple(a + (b - a) * back + c * tuck for a, b, c in zip(IDLE[0], (-.7, -.35), (-.38, -.67))), turns_to(shoulder, palm, -1, HERO_BUILD)
+    air = min(1, max(0, (f - STEP[0]) / (STEP[1] - STEP[0])))
+    heel = 7 * smooth(ROLLS, SLAP + 24, f)
+    feet = ((FEET[0][0] + .7 * heel, FEET[0][1] + heel),
+            (FEET[1][0] + 64 * smooth(0, 1, air), FEET[1][1] - 7 * air + 11 * math.sin(math.pi * air)))
+    knees = tuple(k + (1 - k) * smooth(SLAP + 2, SLAP + 12, f) for k in KNEES)
+    return dict(focus=lean, dip=dip, arms=arms, look=1, bowed=.36 * smooth(SLAP + 4, SLAP + 22, f), curl=2 * (f >= SLAP + 23), turn=turn, heel=heel, feet=feet, knees=knees,
+                flap=1.3 * (1 - smooth(SLAP + 5, SLAP + 14, f)), **where)
 
 
 @cache
@@ -386,51 +667,172 @@ def in_front(n):
     return np.pad(cart_parts()[2] | p.solid(), 100)[top:top + 180, left:left + wide]
 
 
-def hero_load(k):
-    """Pictures 0 to 15 fetch a crate; then twelve for each of the four crates that go onto the cart."""
-    p = Flat(*HERO_SIZE)
-    if k < 16:
-        fetch(p, k)
-    else:
-        place(p, *divmod(k - 16, 12))
-    figure = p.paint(PALETTE, 'outer')
-    return np.where(figure[..., 3:] == 255, figure, p.load.paint(PALETTE)) if hasattr(p, 'load') else figure
+@cache
+def pose(f):
+    """What the protagonist does on frame `f` (60 to 299) of the cut."""
+    n = sum(f >= land for land in LANDS)  # the crates on the cart
+    if n == 4 and f >= SLAP - 27:
+        return finish(f)
+    if n < 4 and f >= TAKES[n]:
+        return carry(n, (f - TAKES[n]) / (LANDS[n] - TAKES[n]))
+    if n == 4:
+        focus, dip, arms, _ = set_down(3)
+        return dict(focus=focus, dip=dip, arms=arms, look=1, curl=2)
+    start, stop = (LANDS[n - 1] + 2 if n else 44), TAKES[n] - 2  # back from the cart to the counter
+    before = set_down(n - 1)[:3] if n else (REST, 0, IDLE)
+    t = smooth(start, stop, f)
+    focus, dip, arms = mixed(before, taken(), t)
+    arms = between(arms, IDLE, 2.8 * t * (1 - t))  # on the way they hang at the sides
+    return dict(focus=focus, dip=dip, arms=arms, look=1 - 2 * smooth(start, start + (stop - start) * .8, f), curl=2 * (t < .1 or t > .97))
 
 
-def merchant(_):
-    """The market trader behind the counter: a round, cheerful face with a moustache, a teal cap and an apron."""
-    p = Flat(220, 340)
+@cache
+def beside(f):
+    """Of each arm, whether its hand is outside the body's outline (1) or reaches past it on the far side (0)."""
+    q = pose(f)
+    _, chest, _, _, shoulders = stance(q['focus'], q['dip'], q.get('hip_x'), q.get('lean'), q.get('turn', 0.))
+    free = [smooth(9, 20, way * (joints(shoulders[s], q['arms'][s], HERO_BUILD)[1][0] - chest[0])) for s, way in ((0, -1), (1, 1))]
+    return free[0] * (1 - min(1, q.get('turn', 0.) / .4)), free[1]
+
+
+def acting(f):
+    """The protagonist on frame `f`, a picture for every frame. What would change at once (an arm's place before or beyond
+    the body, an ear, a hand) is spread over the frames around it."""
+    p, q = Flat(HERO_SIZE[0] * (2 if f >= LONG_STEP[0] else 1), HERO_SIZE[1]), dict(pose(f))
+    held = q.pop('held', None)
+
+    def spread(of, far):
+        return sum(of(min(299, max(60, f + i))) for i in range(-far, far + 1)) / (2 * far + 1)
+    clear = [spread(lambda k: beside(k)[s], 2) for s in (0, 1)]
+    ears = [spread(lambda k: min(1, max(0, (way * pose(k)['look'] - .2) / .7)), 1) for way in (-1, 1)]
+    curl = spread(lambda k: pose(k)['curl'], 1)
+    q['curl'] = 0 if curl < .5 else 2 if curl > 1.5 else 1
+    hero(p, **q, clear=clear, ears=ears, across=99 <= f < 106 or 120 <= f < 130, tucked={102: 2, 103: 5, 104: 6, 105: 7}.get(f, 0))  # at any other time that hand would show for a picture or two only
+    if held:
+        p.missed = max(math.dist(a, b) for a, b in zip(p.palms, held))
+    return p
+
+
+def hero_load(f):
+    p = acting(f)
+    figure = np.where(p.fine[..., None], p.paint(PALETTE), p.paint(PALETTE, 'outer'))
+    if f >= LONG_STEP[0]:
+        left = HERO_SIZE[0] // 4 + LONG_STEP[2]
+        rest = figure[..., 3].copy()
+        figure = figure[:, left:left + LONG_STEP[1] // 2]
+        if rest.sum() != figure[..., 3].sum():
+            sys.exit(f'protagonist, frame {f}: larger than the picture')
+    if not hasattr(p, 'load'):
+        return figure
+    crate = p.load.paint(PALETTE)
+    if hasattr(p, 'beyond'):  # the hand behind the crate
+        figure[p.beyond & (crate[..., 3] == 255)] = 0
+    return np.where(figure[..., 3:] == 255, figure, crate)
+
+
+def merchant(k):
+    """The market trader behind the counter: a round, cheerful face with a moustache, a teal cap and an apron, one hand
+    on the hip. The first pictures take the other hand from a greeting down to a crate; from `TRADER_LEANS` on it lies on the
+    crate and the body leans back (below 0) or into the push, as `trader_lean` says; from `TRADER_WAVES` on the hand waves,
+    from the left to the right."""
+    p = Flat(320, 340)
     shirt, vest = ramp('ink rose skin3 cream white'), TEAL
-    arm(p, (-20, 18), (-30, -22), shirt, -1, cuffed=False)
-    body = p.blob([(-22, -84), (-26, -30), (-23, 18), (-12, 28), (12, 28), (23, 18), (26, -30), (22, -84)], 1)
+    waving = (k - TRADER_WAVES) / 8 - 1 if k >= TRADER_WAVES else 0  # -1..1
+    down, lean = 0 if k >= TRADER_WAVES else smooth(0, TRADER_LEANS, k), trader_lean(k)
+    chin, shift = 33, round(TRADER_SWAY * lean)
+    shoulders = (-17 + shift, 25), (17 + shift, 25)
+    greeting = .6 + .06 * waving, 2.5 - .3 * waving  # the forearm stays clear of the upper arm
+    pushing = turns_to(shoulders[1], (trader_reach(k), 0), -1, MERCHANT_BUILD)
+    arms = turns_to(shoulders[0], (-19, -13.8), -1, MERCHANT_BUILD), tuple(a + (b - a) * down for a, b in zip(greeting, pushing))
+    bones = [joints(shoulders[s], arms[s], MERCHANT_BUILD) for s in (0, 1)]
+    p.marks = [dict(crown=(shift, chin + MERCHANT_BUILD.head), chin=(shift, chin), shoulder=shoulders[s], elbow=bones[s][0], wrist=bones[s][2],
+                    fingertip=bones[s][3], shoulder_l=(-24 + shift, 25), shoulder_r=(24 + shift, 25)) for s in (0, 1)]
+    flat = p.x
+    hand(p, *bones[0][2:], 1)
+    sleeve(p, shoulders[0], bones[0][0], bones[0][2], shirt, (7, 6.6, 5), cuffed=False)
+    p.x = flat - np.round(TRADER_SWAY * lean * np.clip((p.y + 18) / 43, 0, 1))  # the body leans from the hips
+    body = p.blob([(-22, -84), (-26, -30), (-26, -8), (-21, 20), (-12, 29), (12, 29), (21, 20), (26, -8), (26, -30), (22, -84)], 1)
     cel(p, body, shirt)
     for s in (-1, 1):
-        cel(p, p.blob([(s * 6, 28), (s * 14, 27), (s * 24, 16), (s * 27, -30), (s * 23, -84), (s * 15, -84), (s * 13, -10)], 1), vest)
-    apron = cel(p, p.blob([(-13, 6), (13, 6), (18, -30), (18, -84), (-18, -84), (-18, -30)], 1), RED, (-5, 0))
-    p.shade(box(p, -12, 12, 0, 2), apron, LIGHT)
-    arm(p, (20, 17), (41, 30), shirt, 1, bone=22, spread=True)
-    cel(p, p.blob([(-9, 24), (9, 24), (11, 31), (6, 36), (-6, 36), (-11, 31)], 1), RED, (-3, 0))  # the neckerchief
+        cel(p, p.blob([(s * 5, 29), (s * 12, 29), (s * 22, 19), (s * 27, -8), (s * 27, -30), (s * 23, -84), (s * 17, -84), (s * 18, -10), (s * 11, 12)], 1), vest)
+    apron = cel(p, p.blob([(-10, 13), (10, 13), (21, -10), (19, -84), (-19, -84), (-21, -10)], 1), RED, (-5, 0))
+    p.shade(box(p, -9, 9, 8, 10), apron, LIGHT)
+    for s in (-1, 1):  # the straps, and the seams where the sleeves are set in
+        cel(p, p.line([(s * 8.5, 12), (s * 11, 28)], 1.7) & body, RED, None, None)
+        p.fill(p.ellipse(s * 8.5, 11, 1.6, 1.6), p.part(GOLD), 2)
+    pocket = cel(p, p.blob([(-7.5, 5), (7.5, 5), (7, -4), (-7, -4)], 1), RED, (-2, -1), None)
+    p.shade(box(p, -6, 6, 2, 3), pocket, LINE)
+    cel(p, p.polygon([(-4, 4), (4.5, 4), (3, 9), (-1, 7)]), PLASTER, (-2, 0), None)  # a cloth in it
+    sash = cel(p, box(p, -25, 25, -11, -5) & p.blob([(-26, -30), (-26, 0), (26, 0), (26, -30)], 1), GOLD, (-6, 0), None)
+    p.shade((abs(p.y + 8) < .6) & (abs(p.x) < 20), sash, LINE)
+    for tail in (((13, -7), (9, -20)), ((15, -7), (17, -19))):  # its knot, with the two ends of the bow
+        cel(p, p.limb(tail, (1.8, 3))[0] < 0, GOLD, None, None)
+    cel(p, p.ellipse(14, -7.5, 3.6, 3), GOLD, (-1, -1), None)
+    p.x, p.fine = flat, np.zeros(flat.shape, bool)
+    if down < .6:
+        open_hand(p, *bones[1][2:], fold=smooth(.25, .6, down))
+        p.fine = grown(p.solid() & (p.data[..., 0] == len(p.parts) - 1), 1)
+    else:
+        hand(p, *bones[1][2:], 1)
+        p.fine = grown(p.solid() & (p.data[..., 0] == len(p.parts) - 1), 1)
+    sleeve(p, shoulders[1], bones[1][0], bones[1][2], shirt, (7, 6.6, 5), cuffed=False)
+    p.x = flat - shift
+    cel(p, p.polygon([(-5.5, chin + 5), (5.5, chin + 5), (6, chin - 6), (-6, chin - 6)]), SKIN, (0, 4), None)
+    cel(p, p.blob([(-8, 25), (8, 25), (9.5, 29), (6, 32), (-6, 32), (-9.5, 29)], 1), RED, (-3, 0))  # the neckerchief
 
-    y = 47
-    skin = cel(p, p.ellipse(0, y, 16, 15.5) | p.ellipse(1, y - 5, 15, 12), SKIN, (-4, -1), None)
-    ear = cel(p, p.ellipse(-16, y - 1, 3.6, 4.6), SKIN, (-2, 0), None)
-    p.shade(p.ellipse(-16, y - 1, 1, 2), ear, LINE)
-    for x in (-3, 10):  # laughing eyes, and the brows above them
-        p.shade(p.line([(x - 3.4, y - .5), (x - 1.6, y + 2), (x + 1.4, y + 2), (x + 3.2, y - .5)], .9), skin, 0)
-        p.shade(p.line([(x - 3, y + 6.5), (x + 2.6, y + 7.2)], .9), skin, LINE)
-        p.shade(p.ellipse(x + (-2 if x < 0 else 2), y - 4.6, 3, 1.8), skin, SHADOW)
-    p.shade(p.polygon([(-1, y - 9), (10, y - 9), (8, y - 14), (4, y - 15), (1, y - 14)]), skin, LINE)
-    p.shade(p.polygon([(2, y - 12.5), (7, y - 12.5), (6, y - 14.4), (3, y - 14.4)]), skin, SHADOW)
-    nose = p.part(SKIN)
-    p.fill(p.ellipse(5, y - 2.4, 3.2, 2.8), nose, BASE)
-    p.shade(p.ellipse(6, y - 1.6, 1.2, 1), nose, LIGHT)
-    cel(p, p.blob([(4.5, y - 4), (10, y - 4.6), (17, y - 8), (12, y - 10), (4.5, y - 7.5), (-3, y - 10), (-8, y - 8), (-1, y - 4.6)], 1), HAIR, (-3, 0), None)
-    cel(p, p.polygon([(-16, y + 6), (-11, y + 7), (-12, y - 3), (-15, y - 5)]), HAIR, None, None)
-    hat = p.blob([(-18, y + 6), (-20, y + 14), (-13, y + 21), (3, y + 23), (17, y + 18), (19, y + 11), (16, y + 6)], 2)
-    cap = cel(p, hat, TEAL, (-5, -1), (3, 2))
-    p.shade(p.line([(-6, y + 20), (-1, y + 15), (0, y + 11)], .6), cap, LINE)
-    cel(p, p.limb([(-17, y + 7), (0, y + 9.5), (16, y + 7)], (3, 3, 3))[0] < 0, GOLD, (-6, 0), None)
+    turn = 0
+
+    def face(u, v):  # from the middle of the skull
+        return u + turn, chin + 11.5 + v
+    skin = cel(p, p.ellipse(*face(0, 1.5), 11.5, 10) | p.ellipse(*face(.7, -3), 10.5, 8.5), SKIN, (-3, -1), None)
+    ear = cel(p, p.ellipse(*face(-11.5, -.5), 2.8, 3.6), SKIN, (-1, 0), None)
+    p.shade(p.ellipse(*face(-11.5, -.5), .8, 1.6), ear, LINE)
+    turn = round(down)  # the face turns to the crates
+    column, row = np.floor(p.x) - turn, np.floor(p.y) - chin - 12
+    for x in (-5, 5):  # laughing eyes, two equal arches; the cap covers the brows
+        p.shade(((row == 1) & (abs(column - x) < 2)) | ((row == 0) & (abs(column - x) == 2)), skin, 0)
+        p.shade((row <= -2) & (row >= -3) & (abs(column - x) < 2), skin, SHADOW)
+    p.shade(p.polygon([face(0, -6), face(7, -6), face(6, -9.6), face(2, -9.6)]), skin, LINE)
+    p.shade(p.polygon([face(2, -8.4), face(5, -8.4), face(5, -9.6), face(2, -9.6)]), skin, SHADOW)
+    cel(p, p.blob([face(*q) for q in ((3, -2.6), (7, -3), (8.4, -5.2), (7, -7.4), (3, -5.6), (-2.5, -7.4), (-6, -5.5), (-1, -3))], 1), HAIR, None, None)
+    nose = p.part(SKIN, outline=False)  # drawn in a darker skin, not in ink
+    p.fill(p.ellipse(*face(1, -1.7), 2.5, 2.8), nose, LINE)
+    p.shade(p.ellipse(*face(.1, -1.2), 2.4, 3), nose, BASE)
+    p.shade(p.ellipse(*face(.4, -.6), 1.2, 1.2), nose, LIGHT)
+    turn = 0
+    cel(p, p.polygon([face(-11.5, 4.5), face(-8, 5), face(-8.6, -2), face(-10.6, -3.6)]), HAIR, None, None)
+    cap = cel(p, p.blob([face(*q) for q in ((-13, 6), (-14.5, 11), (-9.5, 16), (2, 17.5), (12.5, 14), (14, 9), (11.5, 6))], 2), TEAL, (-4, -1), (3, 2))
+    p.shade(p.line([face(-4, 14), face(-1, 11), face(0, 8)], .6), cap, LINE)
+    cel(p, p.limb([face(-12, 6.4), face(0, 8), face(11.5, 6.4)], (2.5, 2.5, 2.5))[0] < 0, GOLD, (-5, 0), None)
     return p
+
+
+def trader(k):
+    """The merchant in colour. Around the open hand the outline is fine: a bold one would fill the gaps between the fingers."""
+    global SKIN
+    own, SKIN = SKIN, TAN
+    p = merchant(k)
+    SKIN = own
+    return np.where(p.fine[..., None], p.paint(PALETTE), p.paint(PALETTE, 'outer'))
+
+
+def open_hand(p, wrist, tip, fold=0.):
+    """An open hand with its palm to the viewer: a square palm, four fingers of unequal length a little apart, and the
+    thumb stretched out to the left, towards the head. `fold` (0..1) closes it."""
+    long = math.dist(wrist, tip)
+    dx, dy = (tip[0] - wrist[0]) / long, (tip[1] - wrist[1]) / long
+
+    def at(u, v):  # along the hand and across it, in art pixels
+        return wrist[0] + dx * u + dy * v, wrist[1] + dy * u - dx * v
+    mask = p.blob([at(-2, -3), at(3, -5), at(9, -5), at(9, 5), at(3, 5), at(-2, 3)], 1)
+    for root, end, reach in ((-4, -7, 15.5), (-1.3, -2.2, 17), (1.5, 2.4, 16), (4, 6.8, 13.5)):
+        mask |= p.limb([at(7, root), at(reach - 1.4 - fold, end + (root * .85 - end) * fold)], (1.7, 1.5))[0] < 0
+    mask |= p.limb([at(2, -3), at(5.5, -8 + 3 * fold), at(8.5, -9.8 + 5 * fold)], (2.6, 2, 1.7))[0] < 0
+    skin = cel(p, mask, SKIN, (-1, -1), None)
+    p.shade(p.line([at(5.5, -3), at(4.5, 0), at(2, 1)], .5), skin, SHADOW)
+    if fold > .5:  # the fingers lie side by side
+        for v in (-2.5, 0, 2.5):
+            p.shade(p.trace([at(8.5, v), at(13.5, v)]), skin, SHADOW)
 
 
 # ---------------------------------------------------------------- stalls
@@ -511,7 +913,7 @@ def stall(p, left, colours, counter):
     p.shade(v > .93, cloth, 3)
     p.shade(v > .93, pale, 4)
     for i in range(1, 12):
-        p.data[..., 1] = np.where(roof & (abs((u - i / 12) * 290) < .55), 0, p.data[..., 1])
+        p.data[..., 1] = np.where(roof & (np.floor(p.x) == np.floor(left + lean * v + i / 12 * (300 - 2 * lean * v))), 0, p.data[..., 1])
     ridge_pole = cel(p, box(p, left + lean - 4, right - lean + 4, ridge - 1, ridge + 5), BOARD, None, None)
     p.shade(p.y > ridge + 3, ridge_pole, LIGHT)
 
@@ -552,12 +954,12 @@ def valance(colours):
         p, t = Flat(208, 64), k / 60
         a = 2 * math.pi * (p.x / 100 + t)
         down = -1 + 2.0 * np.sin(a) + .9 * np.sin(2 * a + 1)
-        along = p.x + 50 + np.clip((14 - p.y) / 20, 0, 1) * (2.2 * np.sin(a + 1.2))
+        along = p.x + 50 + np.clip((14 - p.y) / 20, 0, 1) * (2.2 * np.sin(a + 1.2)) * np.clip((50 - abs(p.x)) / 12, 0, 1)  # its ends hang still, so that a stall's end is clean
         n = np.floor(along / 25)
         off = (along - n * 25) / 12.5 - 1
         hem = 0 - 9 * np.sqrt(np.clip(1 - off * off, 0, 1)) + down
         cloth, pale = p.part(colours, group=0), p.part(PLASTER, group=0)
-        mask = (p.y < 14) & (p.y > hem) & (abs(p.x) < 51)
+        mask = (p.y < 14) & (p.y > hem) & (abs(p.x) < 50)
         for part, own, base in ((cloth, 0, 2), (pale, 1, 3)):
             p.fill(mask & (n % 2 == own), part, base)
             p.shade(np.cos(a) < -.55, part, base - 1)
@@ -584,6 +986,156 @@ def pennant(k):
     pole = cel(p, box(p, 33, 37, -46, 19), BOARD, (-2, 0), None)
     p.shade(p.x > 36, pole, LIGHT)
     p.fill(p.ellipse(35, 19.5, 3.4, 3.4), p.part(GOLD), 2)
+    return p
+
+
+# ---------------------------------------------------------------- the exchange, seen from above
+
+DITHER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16
+
+
+COUNTER = 'b5694f c98055 d4905c e7a569', '9c5a50 a9604c b5694f c98055'  # the planks' tones in the sun and in the shade
+
+COUNTER_TONES = [hex_colour(v) for v in ' '.join(COUNTER).split()]
+
+
+def counter_top(_):
+    """The stall's counter from above, a painted background: planks two steps darker than hands and coins, and across them
+    the light that falls through the awning, a little darker under its red stripes. It is a little larger than the frame, for the camera's shake."""
+    p = Flat(1616, 916)
+    x, y = p.x, p.y
+    rng = random.Random(3)
+    # The stripes lean with the sun; at their soft edges the two lights are dithered into each other.
+    across = ((x + .22 * y + 6 * np.sin(y / 60)) / 104 + .25) % 2
+    edge = np.minimum(abs(across - 1), np.minimum(across, 2 - across)) * 104
+    red = across < 1
+    cell = DITHER[np.arange(x.shape[0])[:, None] % 4, np.arange(x.shape[1]) % 4]
+    red ^= edge < 7 * np.clip(.5 - cell, 0, 1)
+    sun, shade = ([C['ink'], *map(hex_colour, tones.split())] for tones in COUNTER)
+    low, k = -240., 0
+    while low < 235:
+        deep = rng.uniform(56, 70)
+        ends = [-420, rng.uniform(-300, -60), rng.uniform(60, 320), 420] if k % 2 else [-420, rng.uniform(-160, 160), 420]
+        for a, b in zip(ends, ends[1:]):
+            board = (y >= low) & (y < low + deep) & (x >= a) & (x < b)
+            grain = noise(x / 60, y / 2.2, k) * .7 + noise(x / 18, y / 1.3, k + 40) * .3
+            level = 3. - (grain > .74)
+            level = np.where(y > low + deep - 2, 4, level)  # the upper edge catches the light
+            level = np.where(y < low + 1.5, 1, level)
+            level = np.where(abs(x - a) < 1, 1, level)
+            for px in (a + 9, b - 9):
+                for py in (low + 11, low + deep - 11):
+                    level = np.where(p.ellipse(px, py, 2.6, 2.6), 1, level)
+                    level = np.where(p.ellipse(px - .6, py + .6, 1, 1), 4, level)
+            for light, mask in ((sun, ~red), (shade, red)):
+                p.fill(board & mask, p.part(light, outline=False), np.clip(level, 1, 4))
+            k += 1
+        low += deep
+
+    # In the corner what else he sells: a basket of apples.
+    def cast(mask):
+        """A flat purple shadow on the planks to the lower right."""
+        under = moved(mask, 9, -8) & ~mask
+        p.fill(under, p.part(ramp('wood2 wood3'), outline=False), np.where(red, 0, 1))
+    bx, by = -372, -196
+    rim = p.ellipse(bx, by, 112, 92)
+    cast(rim)
+    weave = cel(p, rim, BOARD, (-6, -5), (3, 3))
+    turn = np.arctan2(y - by, x - bx)
+    ring = np.hypot((x - bx) / 112, (y - by) / 92)
+    p.shade((np.floor(turn * 22) + np.floor(ring * 26)) % 2 == 0, weave, SHADOW)
+    p.shade((abs(ring - .94) < .012), weave, LINE)
+    hollow = p.ellipse(bx, by, 96, 77)
+    p.fill(hollow, p.part(ramp('ink wood1 wood2')), 1)
+    for ax, ay, colour in ((-52, 36, RED), (4, 52, RED), (54, 34, GREEN_FRUIT), (-20, 8, RED), (38, -4, RED), (80, -2, RED), (0, -34, RED), (56, -40, RED)):
+        fruit = cel(p, p.ellipse(bx + ax, by + ay, 29, 27) & p.ellipse(bx, by, 104, 85), colour, None, None)
+        p.shade(~(p.ellipse(bx + ax - 6, by + ay + 7, 29, 27) & p.ellipse(bx - 6, by + 7, 104, 85)), fruit, SHADOW)  # also below the frame's edge
+        p.shade(p.ellipse(bx + ax - 10, by + ay + 10, 6, 4.5, .7), fruit, LIGHT)
+        p.shade(p.line([(bx + ax, by + ay + 2), (bx + ax + 4, by + ay + 8)], 1.2), fruit, 0)
+    return p
+
+
+def crate_top(_):
+    """The crate from above, with the lid of the small one: one bright board with the line of its label."""
+    p = Flat(616, 660)
+    wide, high = 140, 142
+    y = p.y - 10
+    near = cel(p, box(p, -wide, wide, -high - 14, -high + 14), CRATE, (0, -4), None)
+    p.shade(p.y < -high - 9, near, LINE)
+    top = p.part(CRATE)
+    lid = (abs(p.x) < wide) & (abs(y) < high)
+    p.fill(lid, top, 4)
+    for a, b, v in ((-70, -20, 118), (30, 84, 112), (-128, -112, 20), (112, 128, -40), (-60, 8, -118), (-40, 30, 40), (10, 66, -46)):  # the grain
+        p.shade(p.line([(a, v), ((a + b) / 2, v + 2), (b, v)], .7), top, 3)
+    inner = np.maximum(abs(p.x) - (wide - 36), abs(y) - (high - 36))  # the label's line
+    p.shade(lid & (abs(inner) < 3), top, 1)
+    p.shade(lid & ((p.x < -wide + 3) | (y > high - 3)), top, 5)
+    c2.shadow(p, 9, -8)
+    return p
+
+
+SHIRT = ramp('ink rose skin3 cream white')
+TRADE_TIP = 33, -170  # the tip of the middle finger in the pictures of hand_trade
+
+
+def hand_trade(k):
+    """Picture `k` of 21: the merchant's right hand from above, reaching in from the top of the frame. The hand of cut 2
+    turned round, but broad, with short thick tanned fingers, a gold ring and a cream sleeve. At 0 it is in the air, at 9 its fingers land, at 20 they press."""
+    p, light = Flat(700, 900), (-.88, .47)
+    down = smooth(0, 9, k)
+    press = smooth(9, 13, k)
+    gather = smooth(6, 9, k) * (1 - smooth(12, 17, k))
+    up = 18 * (1 - down)
+    c, s = math.cos(c2.TURN + math.pi), math.sin(c2.TURN + math.pi)
+
+    def at(x, y, more=0.):
+        x, y = (x + 108) * 1.2, (y + 139) * .97
+        return TRADE_TIP[0] + x * c - y * s, TRADE_TIP[1] + x * s + y * c + up + more
+
+    def thick(*radii):
+        return [1.33 * r for r in radii]
+    own = c2.SKIN, c2.HEMP, c2.PATCH
+    c2.SKIN, c2.HEMP, c2.PATCH = TAN, SHIRT, (1e4, 0)  # his skin, and his shirt without the protagonist's patch
+    palm = p.part(TAN)
+    back = p.blob([at(*q) for q in ((-2, 18), (-6, -6), (-8, -30), (-17, -58), (-28, -88), (-46, -99), (-76, -94), (-104, -80),
+                                    (-122, -50), (-124, -28), (-110, -4), (-84, 14), (-58, 30), (-32, 52))], 3)
+    level = p.fill(back, palm, BASE)
+    p.shade(crescent(back, 10, -5), palm, SHADOW)
+    c2.digit(p, [at(-28, -30), at(-1, -53), at(6 - press, -81, 4 * (1 - down)), at(-4 - 2 * press, -107, 7 * (1 - down))],
+             thick(18, 16, 14.5, 11.5), light, level, .5, palm, 26)
+    for n, (chain, radii) in enumerate((  # from the little finger to the first
+            (((-109, -36), (-124.6, -56.2), (-135.7, -75.6), (-142.1, -92.1)), (14, 13, 12, 10)),
+            (((-98, -62), (-117, -90), (-130, -114), (-139, -134)), (15, 14.5, 13.3, 11)),
+            (((-74, -76), (-93, -106), (-106, -131), (-114, -151)), (15.3, 14.8, 13.6, 11.3)),
+            (((-46, -82), (-64, -109), (-76, -132), (-83, -150)), (15.3, 14.8, 13.6, 11.3)))):
+        late = 1 - smooth((3 - n) * .8, 9 + (3 - n) * .8, k)  # the fingers land one after the other
+        rx, ry = chain[0]
+        reach = .84 - .05 * (1 - down) - .05 * gather + .012 * press
+        finger = c2.digit(p, [at(rx + (x - rx) * reach, ry + (y - ry) * reach, h * 11 * late) for (x, y), h in zip(chain, (0, .15, .55, 1))],
+                          thick(*radii), light, level, .01, palm, 22)
+        c2.knuckle(p, finger, *at(rx, ry), math.atan2(chain[1][1] - ry, chain[1][0] - rx) + c2.TURN + math.pi)
+        if n == 1:  # the ring, between the knuckle and the first joint
+            (ax, ay), (bx, by) = at(*chain[0]), at(*chain[1])
+            turn = math.atan2(by - ay, bx - ax)
+            u, v = p.x - ax - .62 * (bx - ax), p.y - ay - .62 * (by - ay)
+            along, side = u * math.cos(turn) + v * math.sin(turn), v * math.cos(turn) - u * math.sin(turn)
+            band = p.part(GOLD, root=palm)
+            on = p.data[..., 0] == finger
+            for mask, tone in ((abs(along + side ** 2 / 60) < 3.4, 2), ((abs(along) < 3.4) & (side < -9), 1), (np.hypot(along, side) < 5.4, 0), (np.hypot(along, side) < 4, 3)):
+                p.data[on & mask, :2] = band, p.tone(band, tone)
+        if n == 0:  # its root is the palm's own skin
+            p.data[..., 0] = np.where((p.data[..., 0] == finger) & (p.data[..., 2] == level), palm, p.data[..., 0])
+    solid, below = p.solid(), p.y < at(-46, -82)[1]
+    tight, pocket = (below & np.logical_and(*(np.logical_or.reduce([moved(solid, way * i, 0) for i in range(1, wide + 1)]) for way in (1, -1)))
+                     for wide in (3, 8))
+    for _ in range(40):  # fingers this close touch: a narrower gap would be a knot of ink
+        solid = p.solid()
+        near = ~solid & moved(solid, 1, 0) & (tight | pocket & moved(solid, 0, 1))
+        p.data = np.where(near[..., None], np.roll(p.data, 1, 1), p.data)
+    cuff = at(-31, 5)
+    c2.sleeve(p, cuff, (cuff[0] - 60, cuff[1] + 250), 44, 66, light)
+    c2.SKIN, c2.HEMP, c2.PATCH = own
+    c2.shadow(p, 7 + up * .5, -6 - up * .5)
     return p
 
 
@@ -804,14 +1356,16 @@ def buildings(_):
     return p
 
 
-def sky(_):
-    """Fresh blue that pales to cream at the roofs, with heaped flat clouds. It fills the frame."""
+def sky(_, nudge=0):
+    """Fresh blue that pales to cream at the roofs, with heaped flat clouds. It fills the frame.
+    `nudge` moves the small cloud beside the clock tower; cuts 4 and 5 take this sky without it."""
     p = stage(1680, 900)
     x, y = p.x, p.y
     air = p.part(ramp('cream haze sky'), outline=False)
     p.fill(np.ones(x.shape, bool), air, np.clip(bands((y + 20) / 95, .8), 0, 2))
     for cx, cy, w, h in ((95, 176, 150, 40), (300, 122, 120, 26), (395, 196, 90, 18), (640, 158, 190, 46), (800, 205, 110, 22)):
         rng = random.Random(cx)
+        cx += nudge if cx == 395 else 0
         puffs = [(cx + (i / 8 - .5) * w, cy, (.35 + .65 * math.sin(math.pi * (i + .5) / 9)) * h * rng.uniform(.55, .8)) for i in range(9)]
         heap = np.zeros(x.shape, bool)
         for a, b, r in puffs:
@@ -831,18 +1385,56 @@ def sky(_):
 
 
 LAYERS = {  # layer: builder of one picture, the pictures of its sheet
-    'sky': (sky, range(1)), 'buildings': (buildings, range(1)), 'ground': (ground, range(1)), 'stalls': (stalls, range(1)),
-    'merchant': (merchant, range(1)), 'crate': (one_crate, range(1)), 'cart': (cart, range(5)),
+    'sky': (partial(sky, nudge=20), range(1)), 'buildings': (buildings, range(1)), 'ground': (ground, range(1)), 'stalls': (stalls, range(1)),
+    'merchant': (trader, range(TRADER_PICTURES)), 'crate': (one_crate, range(1)), 'cart': (cart, range(5)), 'cart_wobble': (cart_wobble, range(9)),
+    'counter_top': (counter_top, range(1)), 'crate_top': (crate_top, range(1)), 'hand_trade': (hand_trade, range(21)),
     'valance_red': (valance(RED), range(60)), 'valance_teal': (valance(SLATE), range(60)), 'pennant': (pennant, range(60)),
-    'hero_load_0': (hero_load, range(32)), 'hero_load_1': (hero_load, range(32, 64)),
+    **{f'hero_load_{n}': (hero_load, range(60 + 30 * n, 90 + 30 * n)) for n in (0, 1)},
+    **{f'hero_load_{n}': (hero_load, range(30 + 45 * n, 75 + 45 * n)) for n in (2, 3, 4, 5)},
 }
+
+ABOVE = 'counter_top', 'crate_top', 'hand_trade'  # the first shot's layers; the coins and his own hand are cut 2's
+
+
+def check_figures():
+    """Stops the script when a figure is out of proportion in any picture, or the right elbow crosses the back."""
+    for k in range(60, 300):
+        p = acting(k)
+        marks = p.marks
+        if getattr(p, 'missed', 0) > 3.1:  # the hand is 8 wide: it still touches the crate
+            raise ValueError(f'protagonist, frame {k}: a palm is {p.missed:.1f} off the crate')
+        for side, m in zip(('left', 'right'), marks):
+            check_figure(f'protagonist, frame {k}, {side} side', m)
+        if (gap := marks[1]['shoulder'][0] - 4.5 - marks[1]['elbow'][0]) > 0:
+            raise ValueError(f'protagonist, frame {k}: the right elbow is {gap:.1f} inside the flank')
+    stood, slid = {}, {}
+    for k in range(SLAP, 300):
+        q, marks = pose(k), acting(k).marks
+        feet, tip = q.get('feet', FEET), toes(q.get('turn', 0.), q.get('heel', 0.))[0]
+        down = {'left heel': feet[0]} if k <= ROLLS else {'left toes': (feet[0][0] + tip, feet[0][1] - q['heel'])}
+        if not STEP[0] < k < STEP[1]:
+            down['right foot before the step' if k <= STEP[0] else 'right foot'] = feet[1]
+        for side, m in zip(('left', 'right'), marks):
+            if m['knee'][1] - 7 < FEET[0][1] - SOLE + 1:
+                down[side + ' knee'] = m['knee']
+        for part, at in down.items():
+            if (off := 4 * math.dist(at, stood.setdefault(part, at))) > 2:  # four pixels of the film to one of the picture
+                raise ValueError(f'protagonist, frame {k}: the {part} slides {off:.1f} px over the ground')
+            slid[part] = max(slid.get(part, 0), off)
+        if k >= SLAP + 24 and (off := math.dist(acting(k).palms[1], SHAFT)) > 1:
+            raise ValueError(f'protagonist, frame {k}: the hand is {off:.1f} off the shaft')
+    for k in range(TRADER_PICTURES):
+        for side, m in zip(('right', 'left'), merchant(k).marks):  # he faces the viewer
+            check_figure(f'merchant, picture {k}, {side} side', m, height=6.2)
+    print('figures ok; on the ground after the slap:', ', '.join(f'{part} {off:.1f} px' for part, off in slid.items()), flush=True)
 
 
 def main():
     wanted = set(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ()) or {*LAYERS}
     if wanted - {*LAYERS}:
         sys.exit(f'unknown: {wanted - {*LAYERS}}')
-    used = set()
+    check_figures()
+    used = {}
     for name in sorted(wanted):
         t = time.time()
         make, pictures = LAYERS[name]
@@ -850,17 +1442,19 @@ def main():
         for k in pictures:
             random.seed(name)
             p = make(k)
-            done.append(p if isinstance(p, np.ndarray) else p.paint(PALETTE, 'outer' if name == 'merchant' else False))
-            if name.startswith(('hero', 'pennant')) and (done[-1][0, :, 3].any() or done[-1][:, [0, 1, -2, -1], 3].any()):
+            done.append(p if isinstance(p, np.ndarray) else p.paint(PALETTE + COUNTER_TONES, 'outer' if name == 'hand_trade' else False))
+            if name.startswith(('hero', 'pennant', 'merchant')) and (done[-1][0, :, 3].any() or done[-1][:, [0, 1, -2, -1], 3].any()):
                 sys.exit(f'{name}: picture {k} is cut off at the edge of its canvas')
             if len(pictures) > 1:  # clear margins: smooth scaling must not reach the neighbouring picture
                 done[-1][:, [0, -1], 3] = 0
         save_sheet(ART / f'{name}.png', done)
-        used |= {tuple(c[:3]) for q in done for c in np.unique(q[q[..., 3] > 0], axis=0)}
         print(f'layer {name}: {time.time() - t:.1f} s', flush=True)
-    if used - set(PALETTE):
-        sys.exit(f'colours outside the palette: {used - set(PALETTE)}')
-    print(f'{len(used)} colours')
+        shot = 'above' if name in ABOVE else 'market'
+        used.setdefault(shot, set()).update(tuple(c[:3]) for q in done for c in np.unique(q[q[..., 3] > 0], axis=0))
+    for shot, colours in used.items():
+        if stray := colours - set(PALETTE) - ({*c2.PALETTE, *COUNTER_TONES} if shot == 'above' else set()):
+            sys.exit(f'colours outside the palette: {stray}')
+        print(f'{shot}: {len(colours)} colours')
 
 
 if __name__ == '__main__':

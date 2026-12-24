@@ -1,16 +1,20 @@
 """Checks the art files against art_manifest.json. Imports nothing from Blender. From Tools/opening:
 
-  python blender/check_art.py [--cut N]
+  python blender/check_art.py [--verified] [--cut N]
 """
 import argparse
+import hashlib
 import json
 import struct
 import sys
 from pathlib import Path
 
+from camera import DEPTH
+
 HERE = Path(__file__).resolve().parent
 MANIFEST = HERE / 'art_manifest.json'
 ART = HERE.parent / 'public' / 'art'
+VERIFIED = HERE / 'art_verified.json'  # written by verify_art.py
 WITH_ALPHA = (4, 6)  # PNG colour types: grey and alpha, RGBA
 
 
@@ -18,15 +22,34 @@ def in_cut(name, cut):
     return cut is None or name.startswith(f'c{cut}/')
 
 
-def check(manifest, art_dir, cut=None):
-    """One line per fault; no lines when the art is complete. `cut` limits the check to that cut's files."""
+def wanted_keys(manifest, cut):
+    """The cut's own assets and the other cuts' layers it shows."""
+    shown = {name.split('#')[0] for name in DEPTH.get(cut, ())}
+    return [key for key in manifest if in_cut(key, cut) or key in shown]
+
+
+def sha12(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+
+
+def verdict(key, path, verified):
+    if key not in verified:
+        return 'unverified'
+    return 'verified' if verified[key]['sha12'] == sha12(path) else 'changed'
+
+
+def check(manifest, art_dir, cut=None, verified=None):
+    """One line per fault; no lines when the art is complete. `cut` limits the check to the files that cut needs.
+    With `verified` (the contents of art_verified.json) an asset not passed as it is now is a fault too."""
     faults = []
-    wanted = {e['file']: (key, e) for key, e in manifest.items() if in_cut(key, cut)}
+    wanted = {manifest[key]['file']: (key, manifest[key]) for key in wanted_keys(manifest, cut)}
     for file, (key, e) in wanted.items():
         path = Path(art_dir) / file
         if not path.is_file():
             faults.append(f'missing {file}')
             continue
+        if verified is not None and (state := verdict(key, path, verified)) != 'verified':
+            faults.append(f'{state} {file}')
         with path.open('rb') as f:
             head = f.read(26)
         if len(head) < 26 or head[:8] != b'\x89PNG\r\n\x1a\n':
@@ -48,10 +71,12 @@ def check(manifest, art_dir, cut=None):
 def main():
     args = argparse.ArgumentParser()
     args.add_argument('--cut', type=int, choices=range(1, 9))
-    cut = args.parse_args().cut
+    args.add_argument('--verified', action='store_true')
+    opts = args.parse_args()
     manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))
-    faults = check(manifest, ART, cut)
-    print('\n'.join(faults) if faults else f'art ok: {sum(in_cut(key, cut) for key in manifest)} files')
+    verified = json.loads(VERIFIED.read_text(encoding='utf-8')) if opts.verified else None
+    faults = check(manifest, ART, opts.cut, verified)
+    print('\n'.join(faults) if faults else f'art ok: {len(wanted_keys(manifest, opts.cut))} files')
     sys.exit(bool(faults))
 
 

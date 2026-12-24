@@ -119,6 +119,45 @@ class Flat:
         return mask
 
 
+def check_figure(name, marks, height=None, heads=(6.0, 7.0)):
+    """The measured shares of one arm and one leg (ART.md, Body proportions); raises ValueError for those out of range.
+
+    `marks` maps a landmark to (x, y) in art pixels. `height`, in heads, stands in when the legs are not drawn.
+    """
+    def length(*chain):
+        if all(mark in marks for mark in chain):
+            return sum(math.dist(marks[a], marks[b]) for a, b in zip(chain, chain[1:]))
+
+    head, trunk = length('crown', 'chin'), length('chin', 'hip')
+    thigh, shin = length('hip', 'knee'), length('knee', 'sole')
+    upper, fore = length('shoulder', 'elbow'), length('elbow', 'wrist')
+    hand, foot, wide = length('wrist', 'fingertip'), length('heel', 'toe'), length('shoulder_l', 'shoulder_r')
+    values, faults = {}, []
+
+    def share(label, value, lo, hi):
+        values[label] = value
+        if not lo <= value <= hi:
+            faults.append(f'{label} {value:.2f} (want {lo}-{hi})')
+
+    if head and trunk and thigh and shin:
+        height = (head + trunk + thigh + shin) / head
+        share('height', height, *heads)
+    if head and height and thigh and shin:
+        share('legs', (thigh + shin) / (height * head), .46, .52)
+    if thigh and shin:
+        share('thigh/shin', thigh / shin, .9, 1.15)
+    if head and height and upper and fore:
+        share('arm', (upper + fore) / (height * head), .30, .36)
+    if upper and fore:
+        share('upper arm/forearm', upper / fore, .9, 1.2)
+    for label, value, lo, hi in (('hand', hand, .65, .85), ('foot', foot, .9, 1.15), ('shoulders', wide, 1.5, 2.1)):
+        if head and value:
+            share(label, value / head, lo, hi)
+    if faults:
+        raise ValueError(f'{name}: ' + ', '.join(faults))
+    return values
+
+
 def curve(pts, steps=6):
     """A smooth way through the points, which may carry more than x and y (a radius)."""
     pts = [np.array(p, float) for p in pts]

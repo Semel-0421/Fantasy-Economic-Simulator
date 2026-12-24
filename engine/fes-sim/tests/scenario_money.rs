@@ -40,6 +40,11 @@ fn build(text: &str) -> Simulation {
     try_build(text).expect("build")
 }
 
+/// The first facility of the test world with a name of its own: its row and its key.
+fn company() -> (usize, String) {
+    common::named_facilities(&build(&scenario_with(500_000, "", ""))).swap_remove(0)
+}
+
 /// The households' cash where `node` keeps it (its core when classes are absorbed).
 fn household_slot(sim: &Simulation, node: i32) -> usize {
     let nodes = sim.context().services.get::<NodeTable>();
@@ -61,27 +66,34 @@ fn min_household_cash(sim: &Simulation) -> i64 {
 
 #[test]
 fn company_news_hands_the_lost_cash_to_the_households() {
-    let events = r#"(id: "news", trigger: Week(1), effects: [CompanyNews(facility: 0, percent: 50, text: "loss")])"#;
-    let mut sim = build(&scenario_with(500_000, "", events));
-    let node = sim.world().get::<FacilityTable>().node[0];
+    let (row, key) = company();
+    let news = |percent: i32| {
+        format!(
+            r#"(id: "news", trigger: Week(1), effects: [CompanyNews(facility: {key}, percent: {percent}, text: "loss")])"#
+        )
+    };
+    let mut sim = build(&scenario_with(500_000, "", &news(50)));
+    let node = sim.world().get::<FacilityTable>().node[row];
     let slot = household_slot(&sim, node);
     let world = &mut sim.context_mut().world;
     world.get_mut::<HouseholdCash>().cash[slot] -= 100_000_000;
-    world.get_mut::<FacilityTable>().cash[0] += 100_000_000;
+    world.get_mut::<FacilityTable>().cash[row] += 100_000_000;
     sim.step().expect("step");
     assert_conserved(&sim, "company news");
-    let over = r#"(id: "news", trigger: Week(1), effects: [CompanyNews(facility: 0, percent: 150, text: "")])"#;
     assert!(
-        try_build(&scenario_with(500_000, "", over)).is_err(),
+        try_build(&scenario_with(500_000, "", &news(150))).is_err(),
         "percent > 100"
     );
 }
 
 #[test]
 fn company_orders_take_only_what_the_households_have() {
-    let events = r#"(id: "orders", trigger: Week(1), effects: [CompanyOrders(facility: 1, coins: 100000000000000, text: "")])"#;
-    let mut sim = build(&scenario_with(500_000, "", events));
-    let node = sim.world().get::<FacilityTable>().node[1];
+    let (row, key) = company();
+    let events = format!(
+        r#"(id: "orders", trigger: Week(1), effects: [CompanyOrders(facility: {key}, coins: 100000000000000, text: "")])"#
+    );
+    let mut sim = build(&scenario_with(500_000, "", &events));
+    let node = sim.world().get::<FacilityTable>().node[row];
     let slot = household_slot(&sim, node);
     sim.step().expect("step");
     assert!(sim.world().get::<HouseholdCash>().cash[slot] >= 0);

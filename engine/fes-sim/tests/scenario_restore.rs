@@ -19,7 +19,7 @@ fn copies(name: &str) -> (WarmedSimulation, WarmedSimulation) {
     let mut a = warm(def(name));
     let turn = match name {
         S1 => 53,
-        S2 => 24,
+        S2 => 26,
         S3 => 56,
         _ => unreachable!(),
     };
@@ -44,7 +44,7 @@ fn play(name: &str, world: WarmedSimulation) -> Vec<PlayedWeek> {
         }
         S3 => {
             let result = golden_s3(&mut sim, Some(&mut weeks));
-            assert_eq!((result.guarded, result.units_sold), (12, 6));
+            assert_eq!((result.guarded, result.units_sold), (CARGO, CARGO));
         }
         _ => unreachable!(),
     }

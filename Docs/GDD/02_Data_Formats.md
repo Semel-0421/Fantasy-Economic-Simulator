@@ -112,18 +112,18 @@ The `sp_solith` and `sp_argen` sites remain exclusive to their respective primar
 
 | Section | Version | Contents |
 |---|---|---|
-| `economy.coinage` | 3 | Continental targets, issuer and fineness ledger, national bullion, carry, offers, costs and flows |
+| `economy.coinage` | 3, or 4 with hoarded coins | Continental targets, issuer and fineness ledger, national bullion, carry, offers, costs and flows |
 | `economy.currency` | 4 | Currency state without a mint multiplier |
 | `agents.policy` | 2 | No mint step. Lobby kind 3 is unused and other kinds retain their numbers |
 | `economy.markets` | 14 | Lots can belong to nobles and nations. A bullion offer represents the same units as its lot |
 | `economy.mining_rights` | 1 | Rights by mine and quotas by nation and metal |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
-| `stats.history` | 25 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 25 loads. All other versions are refused without conversion. |
+| `stats.history` | 26 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 26 loads. All other versions are refused without conversion. |
 
-### The statistics series of `stats.history` (version 25)
+### The statistics series of `stats.history` (version 26)
 
-All values are integers or raw `Fx`. Version 25 also adds a goods position to the changes of a group's owner and
+All values are integers or raw `Fx`. Version 25 added a goods position to the changes of a group's owner and
 the money totals to the regional records. The section is outside the world hash, and no rule of the game reads it.
 
 | Part, in order | Contents |
@@ -385,6 +385,58 @@ command's reason. `last_dividend` is the coins the bank's last dividend paid, as
 statement gains, per nation, the loans by lender, the time deposits, the fund value and the bank capital, as
 published each year. The player's shares view gives, for each holding, the shares outstanding, the latest change
 of the year and a right of first refusal with its price.
+
+## Credibility, hoards and recoinage (DEC-148, Plan 4c)
+
+A save from before these packages does not load, and no converter is written.
+
+| section | holds |
+|---|---|
+| `economy.credibility` (version 4) | per nation the three credibility figures, fineness, deficit, sound and clean years, the state of a recoinage (0 none, 1 running, 2 paused), the emergency, the year-end snapshot, the emergency bills by source, sales of pieces, gains of reminting and metal of recoinage, the count of custody, and each running total as the year began with the last year's part; per continent the standard coin, quality, trust, risk mark-up and the counters of the coin supply |
+| `economy.fiscal` (version 1) | per nation the debt fund, the crown's purse, expected and received tax, arrears, what paid the debt, the crown's receipts and grants, and the figures fixed at the year's close |
+| `economy.household_hoards` (version 1) | coins kept by the households of a node, by issuer and fineness, the balance of each account and the weeks left of a release |
+| `economy.player_hoards` (version 1) | the player's hoard by continent, issuer and fineness, and what each nation's trade bank sold this week |
+
+`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 26: articles and pending
+news name a nation.
+
+Accounts: `HouseholdHoard` (tag 21, by node) and `PlayerHoard` (tag 22, by continent). Their coins are conserved and
+are no money: M0, M1 and M2 leave them out.
+
+Articles, all in the Gazette with the nation in `nation`: `Debasement` (9), `RecoinageStarted` (10),
+`RecoinageCompleted` (11), `StandardCoinChanged` (12, the nation is the issuer, none for the issuer -1),
+`EmergencyStarted` (13), `EmergencyEnded` (14). They count in the market mood of their continent as other articles do.
+
+Events: `Debased`, `RecoinageStarted`, `RecoinageCompleted`, `StandardCoinChanged`, `EmergencyStarted`, `EmergencyEnded`.
+
+Commands, at a branch of a trade bank: `BuyHoard { bank, coins }` buys the continent's standard coin;
+`SellHoard { bank, issuer, fineness, coins }` sells coins of a row the player keeps.
+
+View `credibility` (`views/credibility.rs`): per nation the figures above with last year's bill by source (the five
+parts sum to the bills due), the sales and the parts of reminting and recoinage; per continent the standard coin,
+quality, trust, the rows with circulating and hoarded coins and their premium, and the supply over the path; the
+player's hoard with what a sale pays before the fee. A year's part covers the whole year from its first week.
+
+All values are [Draft].
+
+| key | default | meaning |
+|---|---|---|
+| credibility.rise_permille, credibility.fall_permille | 20, 200 | largest yearly rise and fall of fiscal credit; the rise of the coin base too |
+| credibility.bonus_step_permille | 5 | clean-record bonus a year, up to 100 |
+| credibility.bond_spread_permille | 100 | points of yearly rate on state bonds at fiscal credit 0 |
+| credibility.debase_fall_permille, credibility.coin_floor_permille | 200, 400 | fall of the coin base at a debasement, and its floor |
+| coinage.standard_min_share_permille, coinage.standard_margin_permille | 50, 50 | share of circulation a standard coin needs, and the lead in value that replaces it |
+| custody.full_yield_permille, custody.flight_permille, custody.spread_relief_permille | 80, 250, 500 | net private yield at which groups entrust nothing; custody a week that leaves a nation behind on its debt; spread taken off at full national credibility |
+| emergency.chance_permille, emergency.years, emergency.cost_permille | 50, 3, 300 | yearly chance, length, and a year's bills over the wallet target |
+| emergency.bullion_sale_permille | 100 | part of each metal's reserve a week's offer may take |
+| coinage.debase_deficit_years, coinage.debase_step_permille, coinage.min_fineness_permille | 2, 100, 400 | deficit years before a debasement, its step, and the lowest fineness |
+| coinage.debase_emergency_debt_permille, coinage.deep_deficit_permille | 500, 500 | debt ratio needed in an emergency; part of the target a wallet ends a deep deficit year under |
+| coinage.remint_first_permille, coinage.remint_share_permille | 500, 200 | part of an older row called in, in the year of a debasement and later |
+| fiscal.expect_keep_permille, fiscal.pledge_permille | 500, 250 | part of last year's expectation kept in the new one; part of the expected tax pledged to the service of the debt |
+| hoard.household_permille, hoard.release_years | 500, 2 | part of idle money put by, times what quality lacks; years to empty a hoard |
+| hoard.fee_permille, hoard.bank_share_permille | 10, 100 | the bank's fee; part of its free capital it sells a week |
+| hoard.risk_permille, hoard.risk_debt_permille | 100, 800 | mark-up when a debasement is near, and the debt ratio that makes it near |
+| recoin.sound_years, recoin.min_cover_permille, recoin.restored_permille | 2, 250, 700 | sound years and part of the metal a recoinage needs; the coin base it restores |
 
 ## Stock market per continent (DEC-152)
 

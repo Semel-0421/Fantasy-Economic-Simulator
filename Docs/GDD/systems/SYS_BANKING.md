@@ -56,8 +56,15 @@ faster than its cash at the risk of losing what it owns.
   national bank's branch, or from a demand deposit at a branch of the private bank that holds it (DEC-145).
 - [Confirmed] Cash is carried in continents' coins; foreign coins are obtained only by exchanging at an
   international bank (DEC-031).
-- [Confirmed] Exchange rates follow each continent's price index, so an inflating continent's coin weakens
-  (DEC-030).
+- [Confirmed] Exchange rates follow each continent's price index, divided by the trust in its money, so an inflating
+  or a debased coin weakens (DEC-030, DEC-148).
+- [Confirmed] Groups may keep custody at the national bank of their home nation. What they entrust is the nation's
+  national credibility, which lowers the spread on its bonds (DEC-148).
+- [Confirmed] A trade bank is also the money changer: it sells the continent's standard coin into the player's
+  hoard and buys hoarded coins back, at the year's premium and a fee. It carries the risk that a debasement raises
+  the premium; its guarantee reserve is never used (DEC-148).
+- [Confirmed] Households put idle money by before they place it with a bank while their continent's money is under
+  full quality, so hoarding takes money away from lending (DEC-148).
 - [Confirmed] Banks lend to the player, NPC facilities and NPC merchant groups (DEC-033, DEC-037). A nation has
   three lenders: its national bank, with policy loans from the treasury's surplus to collective actors only, and
   its two private banks (DEC-145).
@@ -276,6 +283,12 @@ vault; a forced buy-back or a dividend owed on a short is lent from that bank's 
 `agents/share_income.rs` keeps the player's share income for the year's tax. `tests/common/banks.rs`
 `assert_asset_credit_is_private` (K1) is part of the long gate: no loan from a customer account, and a bank's
 asset credit within its capital and time deposits.
+
+DEC-148 (Plan 4c): `economy/credibility.rs` holds the figures and `credibility_math.rs` their formulas;
+`national_credibility.rs` moves and counts custody; `emergency.rs`, `debasement.rs`, `recoinage.rs` and
+`standard_coin.rs` are the yearly steps, in the order of `coinage_system.rs`; `hoards.rs` keeps the hoards, and
+`commands/hoard.rs` is the counter. `year_figures.rs` splits the running totals by year for `views/credibility.rs`.
+`tests/credibility_long.rs` and `tests/money_long.rs` are the long gate.
 
 ## National accounts (statistics office)
 

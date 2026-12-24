@@ -261,7 +261,7 @@ impl HouseholdCash {
             weekly_income.wrapping_mul(i64::from(WEEKS_PER_YEAR)).max(1),
         )
         .raw();
-        let mul = Fx::ONE_RAW + Fx::round_shift(per_year_raw.wrapping_mul(years));
+        let mul = Fx::ONE_RAW + Fx::mul_int_clamped(years, per_year_raw);
         mul.min(cap_raw)
     }
 
@@ -378,6 +378,21 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// Without income any holding is many years' worth: the demand stops at the cap.
+    #[test]
+    fn wealth_without_income_gives_the_most_luxury() {
+        let cap = Fx::from_int(4).raw();
+        for held in [100, 3_000_000_000, 5_000_000_000, 1 << 46] {
+            let mut cash = HouseholdCash::new(1, 1);
+            cash.quintile_cash[QUINTILES - 1] = held;
+            assert_eq!(
+                cash.luxury_wealth_mul(0, 0, Fx::ONE_RAW, cap),
+                cap,
+                "{held}"
+            );
         }
     }
 }

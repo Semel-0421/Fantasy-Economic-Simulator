@@ -8,6 +8,8 @@ use crate::agents::merchants::exits::own_debts::collect_own_debts;
 use crate::agents::{AgentTable, BankState, GroupTable};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::CurrencyState;
+use crate::stats::TransferKind;
+use fes_core::DetRandom;
 
 /// Settles, then pays out. Returns the coins the partners got for good.
 fn opening(firm: &mut Firm) -> i64 {
@@ -102,17 +104,75 @@ fn example_9_open_f_is_settled_after_the_call() {
 }
 
 #[test]
-fn nothing_payable_is_left_by_rounding() {
+fn rounding_leaves_at_most_one_coin_distributable() {
     let mut firm = Firm::trading()
         .partner(100, 3, 100, 0)
         .partner(95, 10, 95, 0)
         .partner(98, 9, 98, 0)
         .company_coins(7);
-    assert!(paid_out(&mut firm) > 0);
+    let paid = paid_out(&mut firm);
     let (company, surplus) = (firm.company, firm.figures().gain(&firm.stakes()));
-    let coins = Desk::open(firm.ctx_mut(), |desk| Distributable::of(desk, company));
-    assert!(surplus > 0);
-    assert_eq!(largest_payout(|payout| coins.after(payout), surplus), 0);
+    let left = Desk::open(firm.ctx_mut(), |desk| {
+        Distributable::of(desk, company).after(0)
+    });
+    assert_eq!(paid + firm.company_cash(), 7);
+    assert!(paid > 0 && surplus > 0);
+    assert!((0..=1).contains(&left), "{left}");
+}
+
+/// Group 5902 of the full start in week 13: two equal partners, one without a coin.
+#[test]
+fn equal_stakes_draw_equally_while_one_lacks_working_cash() {
+    let mut firm = Firm::trading()
+        .partner(0, 100, 0, 0)
+        .partner(27_230, 100, 27_230, 0)
+        .company_coins(13_461);
+    let database = &mut firm.ctx_mut().services.database;
+    std::sync::Arc::make_mut(database).config.merchant_upkeep = [500; 5];
+    let total = firm.total_coins();
+    pay_out(firm.ctx_mut());
+    assert_eq!((firm.account(0).own, firm.account(1).own), (3462, 3461));
+    // What the first still lacks to 10,000 stays with the company.
+    assert_eq!((firm.company_cash(), firm.cash(0)), (10_000 - 3462, 3462));
+    assert_eq!(firm.total_coins(), total);
+    let records = firm.world().journal.records().iter();
+    let payouts = records.filter(|record| record.kind == TransferKind::PartnerDistribution);
+    assert_eq!(payouts.count(), 2);
+}
+
+#[test]
+fn every_payout_is_the_stakes_part_of_what_is_paid() {
+    let mut firm = (0..4).fold(Firm::trading(), |firm, _| firm.partner(0, 1, 0, 0));
+    let (rows, company) = (firm.rows.clone(), firm.company as usize);
+    let mut rng = DetRandom::new(5902);
+    let mut draw = |below| i64::from(rng.next_int(below));
+    let mut paid_cases = 0;
+    for _ in 0..300 {
+        let stakes: Vec<_> = rows.iter().map(|_| 1 + draw(50)).collect();
+        let total = draw(600);
+        firm.world_mut().get_mut::<GroupTable>().cash[company] = total;
+        for (at, &row) in rows.iter().enumerate() {
+            let coins = draw(150);
+            firm.world_mut().get_mut::<AgentTable>().cash[row as usize] = coins;
+            set(&mut firm, at, |account| {
+                (account.capital, account.own, account.lost) = (coins, 0, 0);
+            });
+            let stake = firm.table_mut().partnership.stakes.get_mut(&row).unwrap();
+            (stake.stake, stake.base) = (stakes[at], stakes[at]);
+        }
+        pay_out(firm.ctx_mut());
+        let parts: Vec<_> = (0..rows.len()).map(|at| firm.account(at).own).collect();
+        let (paid, all) = (parts.iter().sum::<i64>(), stakes.iter().sum::<i64>());
+        assert_eq!(paid + firm.company_cash(), total);
+        for (part, stake) in parts.iter().zip(&stakes) {
+            assert!(
+                (part * all - stake * paid).abs() < all,
+                "{parts:?} by {stakes:?}"
+            );
+        }
+        paid_cases += i32::from(paid > 0);
+    }
+    assert!(paid_cases > 50, "{paid_cases}");
 }
 
 #[test]

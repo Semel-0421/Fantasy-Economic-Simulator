@@ -24,7 +24,7 @@ use fes_sim::economy::credibility::{update_credibility, Credibility};
 use fes_sim::economy::credibility_math::{bond_spread, relieved_spread, weekly_spread};
 use fes_sim::economy::national_credibility::{
     count_entrusted, entrusts_at, group_debt, keep_level, move_custody, player_debt,
-    update_national_credibility,
+    update_national_credibility, GroupDeposits,
 };
 use fes_sim::replay::{replay_turn, replay_turn_with, StepFile};
 use fes_sim::stats::aggregate::Scope;
@@ -82,14 +82,17 @@ fn weekly_move(sim: &mut Simulation, g: usize, placing: i64) -> Vec<i64> {
     let db = config(sim);
     let nation = NATION as i32;
     let placing = vec![(Account::Group(g as i32), nation, placing)];
-    move_custody(&mut sim.context_mut().world, &db.config, &placing)
+    let deposits = GroupDeposits::of(sim.world());
+    let world = &mut sim.context_mut().world;
+    move_custody(world, &db.config, &placing, &deposits)
 }
 
 /// The share `count_entrusted` adds this week for the nation.
 fn weeks_share(sim: &mut Simulation, nation: usize) -> i64 {
     let db = config(sim);
     let before = cred(sim).entrusted_sum[nation];
-    count_entrusted(&mut sim.context_mut().world, &db.config);
+    let deposits = GroupDeposits::of(sim.world());
+    count_entrusted(&mut sim.context_mut().world, &db.config, &deposits);
     cred(sim).entrusted_sum[nation] - before
 }
 
@@ -178,7 +181,7 @@ fn bank_week(sim: &mut Simulation, g: usize) -> (i64, i64) {
 #[test]
 fn group_pays_in_at_the_pace_of_its_placing() {
     // Through `npc_deposits`: the week's placing is split between custody and the time deposit.
-    for (spare, held, custody) in [(1000, 0, None), (550, 450, Some(50))] {
+    for (spare, held, custody) in [(100_000, 0, None), (55_000, 45_000, Some(5000))] {
         let mut sim = build_sample(&[]);
         cred_mut(&mut sim).custody_share.fill(500);
         let g = group_with(&mut sim, spare, held);
@@ -607,7 +610,9 @@ fn a_claim_at_another_nation_goes_home() {
     let db = config(&sim);
     let move_week = |sim: &mut Simulation| {
         let placing = vec![(Account::Group(g as i32), home, 100)];
-        move_custody(&mut sim.context_mut().world, &db.config, &placing)[g]
+        let deposits = GroupDeposits::of(sim.world());
+        let world = &mut sim.context_mut().world;
+        move_custody(world, &db.config, &placing, &deposits)[g]
     };
     assert_eq!(move_week(&mut sim), 0, "nothing is paid in at home");
     assert_eq!(claim(&sim, g), (0, -1));
@@ -1000,7 +1005,8 @@ fn every_group_is_visited_each_week() {
     cred_mut(&mut sim).custody_share.fill(500);
     let g = group_with(&mut sim, 0, 800);
     let db = config(&sim);
-    move_custody(&mut sim.context_mut().world, &db.config, &[]);
+    let deposits = GroupDeposits::of(sim.world());
+    move_custody(&mut sim.context_mut().world, &db.config, &[], &deposits);
     assert_eq!(claim(&sim, g).0, 400);
     // Without 52-week deposits the move still runs, at the head of the deposits.
     let mut sim = build_sample(&["bank.term_weeks,26"]);

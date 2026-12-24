@@ -238,7 +238,7 @@ impl Fill<'_> {
             if nodes.continent[at as usize] != nodes.continent[s as usize] {
                 return None;
             }
-            let toll = Fx::mul_int_raw(price, self.toll_rate(at, q.good));
+            let toll = Fx::mul_int_clamped(price, self.toll_rate(at, q.good));
             if toll > 0 && arrival_levies_apply(routes, route) {
                 tolls.push((
                     crate::agents::money_ledger::state_account(nodes, banks, at),
@@ -389,7 +389,8 @@ fn freight_margin(q: &Request, source: &Source, qty: i64, wage_raw: i64) -> (i64
         .map(|&(_, per_unit)| per_unit * qty)
         .sum();
     let margin = (q.reward - source.price) * qty - tolls;
-    let wage = Fx::mul_int_raw(Fx::mul_int_raw(qty, source.margin_raw), wage_raw).clamp(0, margin);
+    let wage =
+        Fx::mul_int_clamped(Fx::mul_int_clamped(qty, source.margin_raw), wage_raw).clamp(0, margin);
     (margin, wage)
 }
 

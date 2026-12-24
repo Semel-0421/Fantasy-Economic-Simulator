@@ -105,7 +105,7 @@ fn different_tags_never_merge() {
         .filter(|l| l.0 == PLAYER_CART)
         .map(|l| l.2.basis.unwrap().book)
         .collect();
-    assert_eq!(books, [20, 30]);
+    assert_eq!(books, [2_000, 3_000]);
 }
 
 #[test]
@@ -204,12 +204,12 @@ fn refresh_demand(m: &mut Market) {
     let ctx = m.sim.context_mut();
     let groups = ctx.world.get_mut::<GroupTable>();
     let dealer = groups.add_wholesaler(m.node) as usize;
-    groups.cash[dealer] = 10_000;
-    ctx.world.get_mut::<HouseholdCash>().cash.fill(500);
+    groups.cash[dealer] = 1_000_000;
+    ctx.world.get_mut::<HouseholdCash>().cash.fill(50_000);
     *ctx.world.get_mut::<FreshGroups>() = FreshGroups::default();
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(m.node as usize, m.good).unwrap();
-    markets.price[cell] = 10;
+    markets.price[cell] = 1_000;
     for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
         if !matches!(lot.owner, Account::Player(_)) {
             markets.withdraw_owned(cell, lot.owner, lot.units);

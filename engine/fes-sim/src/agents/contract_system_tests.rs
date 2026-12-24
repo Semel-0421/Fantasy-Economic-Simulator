@@ -165,10 +165,10 @@ fn add_carriers(ctx: &mut SimContext) {
     let carrier = ctx
         .world
         .get_mut::<GroupTable>()
-        .add(KIND_CARRIER, 0, -1, 1_000_000, false);
+        .add(KIND_CARRIER, 0, -1, 100_000_000, false);
     let agents = ctx.world.get_mut::<AgentTable>();
     for node in 0..nodes {
-        let row = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 1_000);
+        let row = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 100_000);
         agents.group[row] = carrier;
     }
 }
@@ -199,7 +199,7 @@ fn signing_world(workers: usize) -> crate::Simulation {
     let mut sim = crate::Simulation::load(db.clone(), map.clone(), bytes).expect("load");
     sim.set_workers(workers);
     for c in &mut sim.context_mut().world.get_mut::<GroupTable>().cash {
-        *c += 1_000_000;
+        *c += 100_000_000;
     }
     let ctx = sim.context_mut();
     add_carriers(ctx);
@@ -383,9 +383,9 @@ fn raid_losses_leave_transit_and_rejoin_the_tender_once() {
     let (seller, buyer, id) = supply_between(ctx, (from, to), 8, turn + 2, 0);
     let from_node = ctx.world.get::<MarketStore>().market_for_cell(from);
     let groups = ctx.world.get_mut::<GroupTable>();
-    groups.cash[seller as usize] = 1_000;
-    groups.cash[buyer as usize] = 1_000;
-    let carrier = groups.add(KIND_CARRIER, from_node, -1, 1_000_000, false);
+    groups.cash[seller as usize] = 100_000;
+    groups.cash[buyer as usize] = 100_000;
+    let carrier = groups.add(KIND_CARRIER, from_node, -1, 100_000_000, false);
     let agents = ctx.world.get_mut::<AgentTable>();
     let row = agents.add(from_node, OWNER_NPC, 1, MODE_AUTOMATED, 0);
     agents.group[row] = carrier;
@@ -504,7 +504,7 @@ fn a_grain_contract_leaves_the_stock_until_the_next_harvest() {
             let held = markets.owned_units(from);
             let units = 100 * wait * stock_weeks - held;
             assert!(markets.consign_owned(from, Account::Group(seller), units));
-            (markets.price[from], markets.price[to]) = (1, 100);
+            (markets.price[from], markets.price[to]) = (100, 10_000);
             s.ctx.world.get_mut::<DemandForecast>().forecast[to] = 1 << 30;
             s.ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 1 << 40;
             let terms = s.agree_terms(route, buyer, seller).expect("terms");

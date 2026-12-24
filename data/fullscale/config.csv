@@ -7,7 +7,7 @@ tier.nation.offset,1
 tier.region.period,2
 tier.city.period,1
 tier.village.period,1
-player.start_cash,500
+player.start_cash,50000
 cargo.cart.max_weight,400
 cargo.cart.max_size,300
 # Living start (spec 7a): original populations divided by 28, rounded, minimum 1; the rural share is preserved.
@@ -16,11 +16,11 @@ households.nation.population,25000
 households.region.population,12500
 households.city.population,18750
 households.village.population,23214
-households.continent.income_permille,300
-households.nation.income_permille,300
-households.region.income_permille,300
-households.city.income_permille,500
-households.village.income_permille,2000
+households.continent.income_permille,30000
+households.nation.income_permille,30000
+households.region.income_permille,30000
+households.city.income_permille,50000
+households.village.income_permille,200000
 # The rich pay for the hungry's necessities up to 2% of their holdings a week, buy more luxuries the more they hold, and pay a tenth of luxuries in tax (DEC-127).
 households.alms_permille,20
 households.luxury_wealth_permille,1000
@@ -68,15 +68,15 @@ migration.emancipation_earliest_years,5
 migration.vacancy_permille,300
 groups.payout_permille,500
 # R-82: HQ relocation amounts are in source-local coins. The cap also applies to cancellation returns.
-groups.relocation.fixed_cost,50
+groups.relocation.fixed_cost,5000
 groups.relocation.minimum_weeks,4
 groups.relocation.band_1_max_rows,1
 groups.relocation.band_2_max_rows,4
-groups.relocation.band_1_weekly_cap,1500
-groups.relocation.band_2_weekly_cap,3000
-groups.relocation.band_3_weekly_cap,6000
-# U-6 (2026-12-13): labor.weekly_wage = 2 coins is PROVISIONAL and will be rebalanced later. Forced dismissal threshold: 13 weeks.
-labor.weekly_wage,2
+groups.relocation.band_1_weekly_cap,150000
+groups.relocation.band_2_weekly_cap,300000
+groups.relocation.band_3_weekly_cap,600000
+# U-6 (2026-12-13): labor.weekly_wage = 200 (silver) is PROVISIONAL and will be rebalanced later. Forced dismissal threshold: 13 weeks.
+labor.weekly_wage,200
 labor.forced_dismissal_weeks,13
 # Wages follow output and the state pays towns short of money; weights from a 30-year grid (DEC-082).
 facility.output_wage_permille,25
@@ -156,8 +156,8 @@ merchants.cross_level,2
 # Trade across borders needs its own license ([Draft] DEC-116).
 license.international_merchant_share_permille,500
 license.intercontinental_merchant_share_permille,500
-license.international_price,300
-license.intercontinental_price,1500
+license.international_price,30000
+license.intercontinental_price,150000
 merchants.cross_flow_permille,650
 # A market whose traders cannot pay for 20 units is no market; groups based at a port may sail whatever their personality; nations keep their international bank in coins (DEC-096).
 merchants.judge_coin_units,20
@@ -192,8 +192,8 @@ facility.repurpose_cost_permille,500
 # Plots per node and a plot's value when all are free; a facility needs one, and the price rises as they get few (DEC-128).
 land.city.plots,40
 land.village.plots,12
-land.city.value,1500
-land.village.value,500
+land.city.value,150000
+land.village.value,50000
 # A facility is split into shares; its group lets others hold at most 490 in 1000, raising working cash from households before bonds (DEC-129).
 facility.shares,100
 facility.max_outside_permille,490
@@ -218,14 +218,14 @@ market.crunch_debt_share_permille,100
 # Trading ventures at ports with a route across the sea: they raise capital from the port's nation, buy the far port's good dearest at home, sail half a year, a tenth are lost, and pay their profit by share; their shares trade on the continental exchange (DEC-132).
 venture.per_continent,3
 venture.shares,100
-venture.capital,20000
+venture.capital,2000000
 venture.voyage_weeks,26
 venture.loss_permille,100
 venture.min_margin_permille,200
 venture.value_years,2
 # Short selling under an exchange's licence: a year of trading there and a deposit at its bank, for a fee; the deposit holds 150% of a short's value on opening and is called under 130%; the lender is paid 5% a year (DEC-133).
-short.licence_fee,1000
-short.licence_deposit,5000
+short.licence_fee,100000
+short.licence_deposit,500000
 short.licence_weeks,52
 short.open_permille,1500
 short.call_permille,1300
@@ -259,8 +259,8 @@ request.bond_permille,100
 # [Draft] Living start (living-start spec 5.5, 7.7): world.sized_start 1 starts the world sized to its era (data/eras.csv) instead of the flat start; world.prehistory_weeks weeks of unreported history run before the first turn.
 world.sized_start,1
 world.prehistory_weeks,20
-# [Draft] Task 10 supply guard: seeds 1-3 need up to 47,137,964 coins per continent, including opening stock and bank reservations; 50M leaves headroom.
-currency.coin_supply,50000000
+# [Draft] Task 10 supply guard: seeds 1-3 need up to 4,713,796,400 silver per continent, including opening stock and bank reservations; 5,000M leaves headroom.
+currency.coin_supply,5000000000
 # [Draft] Opening balances of a sized start: weeks of upkeep and wages in a facility cash, weeks of demand in its stock, weeks of a noble house income in its purse, how far (permille) a balance may spread around its mean, and how many history events (min, max) a node past records.
 start.facility_cash_weeks,14
 start.stock_weeks,2
@@ -292,10 +292,10 @@ share.buyback_permille,500
 # The trade bank's guarantee of a bill: its fee between these bounds, and the face above which a seller asks for one.
 bills.guarantee_fee_min_permille,10
 bills.guarantee_fee_max_permille,50
-bills.guarantee_required_face,1000
+bills.guarantee_required_face,100000
 # The post: what a week's letters of 1000 people and a unit of goods sent pay, and the fee of a money order.
-post.postage_per_1000_people,2
-post.postage_per_unit,1
+post.postage_per_1000_people,200
+post.postage_per_unit,100
 post.order_fee_permille,10
 # [Draft] Seasons F2: fresh food's price over preserved food (permille of anchor ratios) at which households stop buying it fresh.
 households.fresh_premium_permille,1500

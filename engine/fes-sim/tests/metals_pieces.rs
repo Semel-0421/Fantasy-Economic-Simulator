@@ -61,14 +61,14 @@ fn market(short: bool, price: i32) -> Market {
     let c = ctx.world.get_mut::<Coinage>();
     c.path_target[continent] = if short { supply + supply / 10 } else { 0 };
     let excess = state_excess(&ctx.world, nodes, banks, &db.config, nation as i32);
-    move_coins(&mut sim, Account::Noble(node as i32), mine, 100);
+    move_coins(&mut sim, Account::Noble(node as i32), mine, 10_000);
     move_coins(
         &mut sim,
         Account::BankReserve(nation as i32),
         mine,
-        2000 - excess,
+        200_000 - excess,
     );
-    move_coins(&mut sim, Account::CrownPurse(nation as i32), mine, 2000);
+    move_coins(&mut sim, Account::CrownPurse(nation as i32), mine, 200_000);
     Market {
         sim,
         nation,
@@ -90,7 +90,7 @@ impl Market {
         ));
     }
     /// Puts the coin path at the supply, which gives the wallet a target, gives the nation bullion
-    /// enough for it, and fills the wallet to 2,000 over that target.
+    /// enough for it, and fills the wallet to 200,000 over that target.
     fn with_target(&mut self) {
         let nodes = self.sim.context().services.get::<NodeTable>();
         let continent = nodes.continent[self.node] as usize;
@@ -99,9 +99,9 @@ impl Market {
         let c = world.get_mut::<Coinage>();
         c.path_target[continent] = supply;
         c.bullion[ARGEN][self.nation] += supply;
-        let short = 2_000 - raw_excess_of(&self.sim, self.nation);
+        let short = 200_000 - raw_excess_of(&self.sim, self.nation);
         pay_tax(&mut self.sim, self.nation, short);
-        assert!(self.wallet() > 2_000, "the wallet has a target");
+        assert!(self.wallet() > 200_000, "the wallet has a target");
     }
     fn crown(&mut self) {
         let ctx = self.sim.context_mut();
@@ -109,7 +109,7 @@ impl Market {
     }
     fn noble(&mut self) {
         let ctx = self.sim.context_mut();
-        noble_purchases(&mut ctx.world, &ctx.services, self.node, 1000);
+        noble_purchases(&mut ctx.world, &ctx.services, self.node, 100_000);
     }
     fn wallet(&self) -> i64 {
         self.sim.world().get::<BankState>().reserve[self.nation]
@@ -140,7 +140,7 @@ impl Market {
 
 #[test]
 fn noble_spends_a_tenth_of_its_outflow_on_pieces() {
-    let mut m = market(false, 100);
+    let mut m = market(false, 10_000);
     let seller = Account::BankReserve(m.nation as i32);
     m.offer(seller);
     m.offer(seller);
@@ -149,34 +149,34 @@ fn noble_spends_a_tenth_of_its_outflow_on_pieces() {
     let core = ctx.services.get::<NodeTable>().core[m.node] as usize;
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(core, raw).unwrap();
-    markets.price[cell] = 1;
-    assert!(consign_sovereign(ctx, cell, seller, 1, 1));
+    markets.price[cell] = 100;
+    assert!(consign_sovereign(ctx, cell, seller, 1, 100));
     let purse = m.purse();
     m.noble();
     let markets = m.sim.world().get::<MarketStore>();
     assert_eq!(markets.owned_by(cell, seller), 1);
     assert_eq!(markets.owned_by(m.cell, seller), 1);
-    assert_eq!(m.purse(), purse - 100);
+    assert_eq!(m.purse(), purse - 10_000);
 }
 
 #[test]
 fn noble_and_crown_buy_each_others_pieces_only_once() {
-    let mut m = market(false, 100);
+    let mut m = market(false, 10_000);
     let noble = Account::Noble(m.node as i32);
     let state = Account::BankReserve(m.nation as i32);
     let crown = Account::CrownPurse(m.nation as i32);
     m.offer(noble);
     let purse = m.purse();
     let wallet = m.wallet();
-    assert!(purse >= 100);
+    assert!(purse >= 10_000);
     m.noble();
     assert_eq!(m.purse(), purse);
     m.offer(state);
     m.noble();
-    assert_eq!((m.purse(), m.wallet()), (purse - 100, wallet + 100));
+    assert_eq!((m.purse(), m.wallet()), (purse - 10_000, wallet + 10_000));
     m.crown();
-    assert_eq!((m.purse(), m.wallet()), (purse, wallet + 100));
-    assert_eq!(m.court(), 2000 - 100);
+    assert_eq!((m.purse(), m.wallet()), (purse, wallet + 10_000));
+    assert_eq!(m.court(), 200_000 - 10_000);
     let world = m.sim.world();
     let t = world.get::<Treasure>();
     let item = t.items.binary_search(&m.plate).unwrap();
@@ -190,18 +190,18 @@ fn noble_and_crown_buy_each_others_pieces_only_once() {
             .filter(|r| r.kind == TransferKind::Purchase && (r.payer == noble || r.payer == crown))
             .map(|r| r.amount)
             .sum::<i64>(),
-        200
+        20_000
     );
 }
 
 #[test]
 fn crown_buys_pieces_only_at_its_bullion_target() {
-    let mut m = market(true, 100);
+    let mut m = market(true, 10_000);
     m.offer(Account::BankReserve(m.nation as i32));
     m.offer(Account::Noble(m.node as i32));
     let wallet = m.wallet();
     m.crown();
-    assert_eq!(m.court(), 2000);
+    assert_eq!(m.court(), 200_000);
     let c = m.sim.context_mut().world.get_mut::<Coinage>();
     c.path_target.fill(0);
     let suspend = |m: &mut Market, flag| {
@@ -210,10 +210,10 @@ fn crown_buys_pieces_only_at_its_bullion_target() {
     };
     suspend(&mut m, 1);
     m.crown();
-    assert_eq!((m.wallet(), m.court()), (wallet, 2000));
+    assert_eq!((m.wallet(), m.court()), (wallet, 200_000));
     suspend(&mut m, 0);
     m.crown();
-    assert_eq!((m.wallet(), m.court()), (wallet, 2000 - 100));
+    assert_eq!((m.wallet(), m.court()), (wallet, 200_000 - 10_000));
     assert_eq!(
         m.sim
             .world()
@@ -226,11 +226,11 @@ fn crown_buys_pieces_only_at_its_bullion_target() {
 #[test]
 fn mint_buys_and_melts_a_cheap_piece() {
     for (short, price, paid) in [
-        (false, 100, 115),
-        (false, 115, 115),
-        (false, 116, 0),
-        (true, 136, 136),
-        (true, 137, 0),
+        (false, 10_000, 11_520),
+        (false, 11_520, 11_520),
+        (false, 11_521, 0),
+        (true, 13_680, 13_680),
+        (true, 13_681, 0),
     ] {
         let mut m = market(short, price);
         m.offer(Account::Noble(m.node as i32));
@@ -255,10 +255,10 @@ fn mint_buys_and_melts_a_cheap_piece() {
 
 #[test]
 fn the_court_is_paid_from_the_purse() {
-    let mut m = market(false, 100);
+    let mut m = market(false, 10_000);
     m.with_target();
-    // A budget of 200: room for both pieces on offer.
-    fill_purse(&mut m.sim, m.nation, 2_000);
+    // A budget of 20,000: room for both pieces on offer.
+    fill_purse(&mut m.sim, m.nation, 200_000);
     let state = Account::BankReserve(m.nation as i32);
     m.offer(state);
     m.offer(Account::Noble(m.node as i32));
@@ -270,9 +270,9 @@ fn the_court_is_paid_from_the_purse() {
     assert_eq!(m.court_paid(), 0, "one coin under the target");
     pay_tax(&mut m.sim, m.nation, over + 1);
     m.crown();
-    assert_eq!(m.court_paid(), 100);
-    assert_eq!((m.wallet(), m.court()), (wallet, 3_900));
-    assert_eq!(fiscal(&m.sim).crown_spent[m.nation], 100);
+    assert_eq!(m.court_paid(), 10_000);
+    assert_eq!((m.wallet(), m.court()), (wallet, 390_000));
+    assert_eq!(fiscal(&m.sim).crown_spent[m.nation], 10_000);
     // The nation's own piece is left.
     let left = m.sim.world().get::<MarketStore>().owned_by(m.cell, state);
     assert_eq!(left, 1);
@@ -280,7 +280,7 @@ fn the_court_is_paid_from_the_purse() {
 
 #[test]
 fn a_court_purchase_lands_in_the_crowns_stock() {
-    let mut m = market(false, 100);
+    let mut m = market(false, 10_000);
     let state = Holder::State(m.nation as i32);
     keep(&mut m.sim.context_mut().world, state, m.plate, 3);
     m.offer(Account::Noble(m.node as i32));
@@ -299,22 +299,22 @@ fn a_court_purchase_lands_in_the_crowns_stock() {
 #[test]
 fn the_court_buys_nothing_while_the_nation_is_behind() {
     for behind in [true, false] {
-        let mut m = market(false, 100);
+        let mut m = market(false, 10_000);
         m.with_target();
         let n = m.nation;
         m.offer(Account::Noble(m.node as i32));
         if behind {
-            push_player_state_bond(&mut m.sim, n, 104_000);
+            push_player_state_bond(&mut m.sim, n, 10_400_000);
         }
         drain_wallet(&mut m.sim, n);
         serve(&mut m.sim);
         assert_eq!(fiscal(&m.sim).arrears[n] > 0, behind);
         let short = -raw_excess_of(&m.sim, n);
         assert!(short > 0);
-        pay_tax(&mut m.sim, n, short + 2_000);
+        pay_tax(&mut m.sim, n, short + 200_000);
         assert!(raw_excess_of(&m.sim, n) >= 0);
         m.crown();
-        let paid = if behind { 0 } else { 100 };
+        let paid = if behind { 0 } else { 10_000 };
         assert_eq!(m.court_paid(), paid);
         assert_eq!(fiscal(&m.sim).crown_spent[n], paid);
     }

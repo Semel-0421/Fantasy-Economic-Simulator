@@ -5,6 +5,7 @@ use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{Climate, DetRandom, Fx, Hemisphere, RouteTerrain};
 use fes_data::database::GameDatabase;
 use fes_data::map::{MapNodeDef, MOST_ROUTE_CHARGE, MOST_ROUTE_TURNS};
+use fes_data::money::LEAST_TRAIL_CHARGE;
 use fes_data::{FileDataSource, MapDef, TileTerrain};
 use std::collections::BTreeMap;
 
@@ -84,7 +85,7 @@ fn grid(rows: &[&str]) -> World {
         nodes: build_nodes(&map, &config).unwrap(),
         config,
         direct: Vec::new(),
-        road: Some((1, 1)),
+        road: Some((100, 1)),
     }
 }
 
@@ -108,7 +109,7 @@ impl World {
 fn two_villages_on_plains_three_tiles_apart() {
     let world = grid(&["1pp2"]);
     let trail = world.trail('1', '2').expect("a trail");
-    assert_eq!((trail.travel_turns, trail.cost_per_unit), (1, 3));
+    assert_eq!((trail.travel_turns, trail.cost_per_unit), (1, 300));
     assert_eq!(trail.tiles, [0, 1, 2, 3]);
     assert_eq!(world.trails().len(), 1);
 }
@@ -116,9 +117,9 @@ fn two_villages_on_plains_three_tiles_apart() {
 #[test]
 fn a_step_costs_the_mean_of_its_two_tiles() {
     // Doubled: 250+400, 400+1000, 1000+250 = 3300, so 1650 permille and 2 turns; charge
-    // (1+2 + 2+4 + 4+1) / 2 = 7.
+    // (100+200 + 200+400 + 400+100) / 2 = 700.
     let trail = grid(&["1fm2"]).trail('1', '2').unwrap();
-    assert_eq!((trail.travel_turns, trail.cost_per_unit), (2, 7));
+    assert_eq!((trail.travel_turns, trail.cost_per_unit), (2, 700));
 }
 
 #[test]
@@ -187,21 +188,21 @@ fn the_terrain_values_of_trails_count_before_the_limits() {
     };
     let mut world = grid(&["1pp2"]);
     world.config.terrain_extra_turns[trail] = 2;
-    // Three turns: the floor of 1.5 a turn is above the charge of 3.
-    assert_eq!(brief(&world), Some((3, 5)));
+    // Three turns: the floor of 150 a turn is above the charge of 300.
+    assert_eq!(brief(&world), Some((3, 450)));
     world.config.terrain_extra_turns[trail] = 3;
     assert_eq!(brief(&world), None, "longer than trail.max_turns");
     let mut world = grid(&["1pp2"]);
     world.config.terrain_cost_multiplier[trail] = Fx::from_ratio(1, 2);
-    assert_eq!(brief(&world), Some((1, 2)), "half of 3, rounded up");
+    assert_eq!(brief(&world), Some((1, 150)), "half of 300");
     world.config.terrain_cost_multiplier[trail] = Fx::from_permille(1);
-    assert_eq!(brief(&world), Some((1, 2)), "the floor");
+    assert_eq!(brief(&world), Some((1, 150)), "the floor");
     world.config.terrain_cost_multiplier[trail] = Fx::from_int(4);
-    assert_eq!(brief(&world), Some((1, 12)));
+    assert_eq!(brief(&world), Some((1, 1_200)));
     world.config.terrain_cost_multiplier[trail] = Fx::ZERO;
-    assert_eq!(brief(&world), Some((1, 2)), "the floor again");
+    assert_eq!(brief(&world), Some((1, 150)), "the floor again");
     world.road = None;
-    assert_eq!(brief(&world), Some((1, 1)), "never free");
+    assert_eq!(brief(&world), Some((1, 100)), "never free");
 }
 
 #[test]
@@ -282,18 +283,18 @@ fn region_nodes_are_not_trail_ends() {
 fn the_floor_makes_a_trail_dearer_than_the_cheapest_road() {
     let mut world = grid(&["12"]);
     let cost = |world: &World| world.trail('1', '2').unwrap().cost_per_unit;
-    assert_eq!(cost(&world), 2, "one turn");
+    assert_eq!(cost(&world), 150, "one turn");
     world.road = None;
-    assert_eq!(cost(&world), 1, "no road, no higher floor");
-    // A road of 5 over 3 turns: 1.5 * 5 / 3 = 2.5, rounded up once.
-    world.road = Some((5, 3));
-    assert_eq!(cost(&world), 3);
+    assert_eq!(cost(&world), 100, "no road, no higher floor");
+    // A road of 501 over 3 turns: 1.5 * 501 / 3 = 250.5, rounded up once.
+    world.road = Some((501, 3));
+    assert_eq!(cost(&world), 251);
     let mut long = grid(&["1mp2"]);
-    long.config.trail_tile_charge = [1; 7];
+    long.config.trail_tile_charge = [100; 7];
     long.config.trail_max_turns = 8;
-    assert_eq!(cost(&long), 3, "the path's own charge, two turns");
+    assert_eq!(cost(&long), 300, "the path's own charge, two turns");
     long.config.trail_min_cost_per_unit_permille = 2500;
-    assert_eq!(cost(&long), 5, "2.5 a turn for two turns");
+    assert_eq!(cost(&long), 500, "250 a turn for two turns");
 }
 
 #[test]
@@ -337,7 +338,7 @@ fn random_world(rng: &mut DetRandom) -> World {
         }];
     }
     world.config.trail_min_cost_per_unit_permille = rng.next_int(4000);
-    world.road = (rng.next_int(8) > 0).then(|| (rng.next_int(9), rng.next_int_range(1, 5)));
+    world.road = (rng.next_int(8) > 0).then(|| (100 * rng.next_int(9), rng.next_int_range(1, 5)));
     let trail = RouteTerrain::Trail as usize;
     world.config.terrain_extra_turns[trail] = rng.next_int(3);
     // Halves, so the test's own sums are exact.
@@ -395,14 +396,16 @@ fn reaches(world: &World) -> BTreeMap<i32, (usize, Reaches)> {
 /// The least charge of a trail: the share of the config of the road's charge per turn, rounded up.
 fn least_charge(world: &World, turns: i64) -> i64 {
     let Some((cost, road_turns)) = world.road else {
-        return 1;
+        return LEAST_TRAIL_CHARGE;
     };
     let share = i64::from(world.config.trail_min_cost_per_unit_permille);
     let (whole, by) = (
         share * i64::from(cost) * turns,
         1000 * i64::from(road_turns),
     );
-    (1..).find(|least| least * by >= whole).unwrap()
+    (LEAST_TRAIL_CHARGE..)
+        .find(|least| least * by >= whole)
+        .unwrap()
 }
 
 /// The whole rule of spec 5.3 and 5.4 written the slow way: `(a, b, turns, cost)`.

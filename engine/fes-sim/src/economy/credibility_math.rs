@@ -1,4 +1,5 @@
 //! Pure rules of coin credibility and fiscal credit (Plan 4c, spec V2-V5). Integer math only; no world state.
+use fes_data::money::LEAST_CUSTODY_FLIGHT;
 
 /// Fiscal score in permille. 0 when the nation is behind on a state bond payment (V2a);
 /// else 1000 - min(debt_ratio, 1000) / 2 - min(deficit_years, 4) x 125, the halving rounded down on its own (901 -> 450).
@@ -78,11 +79,7 @@ pub fn custody_move(
 ) -> i64 {
     let mut out = if behind {
         let share = to_i64(i128::from(custody) * i128::from(flight) / 1000);
-        if custody > 0 {
-            share.max(1)
-        } else {
-            0
-        }
+        share.max(LEAST_CUSTODY_FLIGHT.min(custody.max(0)))
     } else {
         (custody - target).max(0)
     };

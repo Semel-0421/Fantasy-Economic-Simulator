@@ -49,8 +49,8 @@ fn the_player_sells_at_the_dealer_bid_without_the_legacy_spread() {
     let world = &mut sim.context_mut().world;
     world.get_mut::<CargoTable>().change(PLAYER_CART, bread, 10);
     let markets = world.get_mut::<MarketStore>();
-    markets.price[cell] = 100;
-    markets.good_base_price[bread as usize] = 100;
+    markets.price[cell] = 10_000;
+    markets.good_base_price[bread as usize] = 10_000;
     markets.good_base_demand[bread as usize] = 5_000;
     let buyer = Account::Group(world.get_mut::<GroupTable>().add_wholesaler(node));
     assert_eq!(
@@ -58,10 +58,10 @@ fn the_player_sells_at_the_dealer_bid_without_the_legacy_spread() {
             world,
             Account::Households(node),
             buyer,
-            990,
+            99_000,
             TransferKind::Transfer
         ),
-        990
+        99_000
     );
     let coins = world.get::<PlayerState>().coins[continent];
     let sale = SellGoods {
@@ -83,7 +83,7 @@ fn the_player_sells_at_the_dealer_bid_without_the_legacy_spread() {
     );
     sale.apply(sim.context_mut());
     assert_eq!(
-        coins + 10 * 99,
+        coins + 10 * 9_900,
         sim.world().get::<PlayerState>().coins[continent]
     );
 }

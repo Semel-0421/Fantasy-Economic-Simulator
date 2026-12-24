@@ -59,16 +59,16 @@ fn price_gap(sim: &mut Simulation) -> i32 {
     let markets = sim.context_mut().world.get_mut::<MarketStore>();
     let cell = |at: i32| markets.try_find_cell(at as usize, good).expect("a market");
     let (from, to) = (cell(west), cell(east));
-    markets.price[from] = 1;
-    markets.price[to] = 100;
+    markets.price[from] = 100;
+    markets.price[to] = 10_000;
     assert!(markets.consign_owned(from, seller, 5_000));
     markets.weekly_demand[to] = 200_000;
     let households = sim.context_mut().world.get_mut::<HouseholdCash>();
     households.pending_units[to] = 200_000;
-    households.cash.fill(10_000_000);
+    households.cash.fill(1_000_000_000);
     let groups = sim.context_mut().world.get_mut::<GroupTable>();
     let dealer = groups.add_wholesaler(east) as usize;
-    groups.cash[dealer] = 10_000_000;
+    groups.cash[dealer] = 1_000_000_000;
     good
 }
 

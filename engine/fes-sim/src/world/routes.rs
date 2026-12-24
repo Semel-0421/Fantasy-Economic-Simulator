@@ -68,7 +68,7 @@ impl RouteTable {
         let cost = config.terrain_cost_multiplier[terrain];
         let charge = |value: i32| match i64::from(value) {
             0 => 0,
-            value => cost.mul_int(value).max(1),
+            value => cost.mul_int(value).max(fes_data::money::LEAST_ROUTE_CHARGE),
         };
         let turns = i64::from(r.travel_turns) + i64::from(config.terrain_extra_turns[terrain]);
         let (unit, fee) = (charge(r.cost_per_unit), charge(r.base_fee));

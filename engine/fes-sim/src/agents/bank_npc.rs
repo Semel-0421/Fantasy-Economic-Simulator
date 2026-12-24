@@ -593,18 +593,18 @@ mod tests {
             false,
         );
         let dealer = world.get_mut::<GroupTable>().add_wholesaler(node);
-        world.get_mut::<GroupTable>().cash[dealer as usize] = 1_000;
+        world.get_mut::<GroupTable>().cash[dealer as usize] = 100_000;
         let payer = world.household_account_node(node);
         let households = world.get_mut::<HouseholdCash>();
         households.pending_units[cell] = 100_000;
-        households.cash[payer as usize] = 1_000_000;
-        world.get_mut::<MarketStore>().price[cell] = 20;
+        households.cash[payer as usize] = 100_000_000;
+        world.get_mut::<MarketStore>().price[cell] = 2_000;
         let agents = world.get_mut::<AgentTable>();
         agents.node[0] = node;
         agents.home[0] = node;
         agents.destination[0] = -1;
         agents.cash[0] = 0;
-        agents.load_cost[0] = 20;
+        agents.load_cost[0] = 2_000;
         shipper
     }
 
@@ -623,7 +623,7 @@ mod tests {
             CargoLot::in_currency(
                 5,
                 Some(InventoryBasis {
-                    book: 55,
+                    book: 5_500,
                     group: None,
                     tax: None,
                 }),
@@ -635,7 +635,7 @@ mod tests {
             good,
             2,
             Some(InventoryBasis {
-                book: 20,
+                book: 2_000,
                 group: None,
                 tax: None,
             }),
@@ -672,15 +672,15 @@ mod tests {
         world.get_mut::<CargoTable>().clear(holder);
         let continent = r.nodes.continent[node as usize];
         stock_shipper_and_own_lots(world, holder, good, (shipper, continent));
-        assert_eq!(cargo_value(world, r, holder, node), 40);
+        assert_eq!(cargo_value(world, r, holder, node), 4_000);
         let inventory = crate::stats::inventory::group_inventory(world, r.nodes);
         assert_eq!(
             inventory[&(shipper, r.nodes.continent[node as usize])].legal_cost,
-            55
+            5_500
         );
         let loans = world.get_mut::<NpcLoanTable>();
         let row = loans.borrower.len();
-        loans.add(merchant_borrower(0), nation, 200, 200);
+        loans.add(merchant_borrower(0), nation, 20_000, 20_000);
         loans.overdue_weeks[row] = r.db.config.loan_grace_weeks;
         let reserve = world.get::<BankState>().reserve[nation as usize];
         world.journal.clear();
@@ -697,9 +697,9 @@ mod tests {
         .service_npc(row);
         assert_eq!(
             world.get::<BankState>().reserve[nation as usize],
-            reserve + 38
+            reserve + 3_800
         );
-        assert_eq!(world.get::<NpcLoanTable>().balance[row], 162);
+        assert_eq!(world.get::<NpcLoanTable>().balance[row], 16_200);
         assert_eq!(world.get::<CargoTable>().quantity_of(holder, good), 5);
         assert_eq!(world.get::<CargoTable>().titles()[0].units, 5);
         assert_eq!(cargo_value(world, r, holder, node), 0);

@@ -6,15 +6,15 @@
     intro: "Start in k0n0r0c1v2 with 500 coins and an empty cart. Buy cheap {produce} here, then take it to k0n0r0c1, one week away. A buyer in the town will soon ask for 6 {hand_tools}, sold in the town. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.",
     seed: 11,
     start_node: "k0n0r0c1v2",
-    start_coins: 500,
+    start_coins: 50000,
     weeks: 20,
     warmup_weeks: 33,
     protected_opening: true,
-    opening_buyer_hold: (coins: 160, currency: 0),
+    opening_buyer_hold: (coins: 16000, currency: 0),
     objectives: [
-        (id: "first_sale", text: "Make a profit on your first sale.", goal: NetProfit(1)),
+        (id: "first_sale", text: "Make a profit on your first sale.", goal: NetProfit(100)),
         (id: "contract", text: "Deliver the {hand_tools} order to k0n0r0c0.", goal: ContractDone("order")),
-        (id: "triple", text: "Earn 1,000 coins of net profit.", goal: NetProfit(1000)),
+        (id: "triple", text: "Earn 1,000 coins of net profit.", goal: NetProfit(100000)),
     ],
     events: [
         (
@@ -23,7 +23,7 @@
             fallback_week: 3,
             effects: [
                 OfferContract(id: "order", good: "hand_tools", quantity: 6, node: "k0n0r0c0",
-                    reward: 1600, deadline_week: 16,
+                    reward: 160000, deadline_week: 16,
                     text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r0c1; then travel through k0n0r0 to reach the destination."),
             ],
         ),

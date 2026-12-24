@@ -588,8 +588,7 @@ impl ProductionJob<'_> {
         observe: &mut Observe,
     ) {
         let traders = self.node_float[self.facility_node[f] as usize] as usize;
-        // C# `clamped * Price[cell]` is an `int` product, widened afterwards.
-        let list = i64::from(clamped.wrapping_mul(self.markets.price[cell]));
+        let list = i64::from(clamped) * i64::from(self.markets.price[cell]);
         if self.facility_owner[f] != OWNER_PLAYER {
             observe(Observation::goods(
                 ProductionClass::FacilityOutput,
@@ -621,7 +620,7 @@ impl ProductionJob<'_> {
         if rate <= 0 || traders >= self.bank_reserve.len() {
             return;
         }
-        let grant = Fx::mul_int_raw(list, rate).min(self.subsidy_left[traders]);
+        let grant = Fx::mul_int_clamped(list, rate).min(self.subsidy_left[traders]);
         let paid = self.journal.transfer_buffered(
             Record {
                 payer: Account::BankReserve(traders as i32),

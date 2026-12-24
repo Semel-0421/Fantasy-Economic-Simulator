@@ -171,7 +171,7 @@ impl DetailedJob<'_> {
         if from == to {
             return amount;
         }
-        Fx::mul_int_raw(
+        Fx::mul_int_clamped(
             amount,
             self.p.coin_rate[u(from * self.r.continent_count + to)],
         )
@@ -184,7 +184,7 @@ impl DetailedJob<'_> {
         }
         let home = self.p.continent[u(self.g.home[a])];
         let own = self.coins_in(local, self.p.continent[u(node)], home);
-        own - Fx::mul_int_raw(own, self.r.exchange_fee_raw)
+        own - Fx::mul_int_clamped(own, self.r.exchange_fee_raw)
     }
 
     /// What local coins at a node cost in the group's own when it buys abroad.
@@ -194,7 +194,7 @@ impl DetailedJob<'_> {
         }
         let home = self.p.continent[u(self.g.home[a])];
         let own = self.coins_in(local, self.p.continent[u(node)], home);
-        own + Fx::mul_int_raw(own, self.r.exchange_fee_raw)
+        own + Fx::mul_int_clamped(own, self.r.exchange_fee_raw)
     }
 
     pub(super) fn merchant(a: usize) -> Account {
@@ -372,7 +372,7 @@ impl DetailedJob<'_> {
             let fx = self.s.exchange.as_ref().expect("turn exchange budget");
             let principal =
                 source_to_cover(due.max(0), rate).min(fx.source_limit((from, to), rate));
-            principal.saturating_add(Fx::mul_int_raw(principal, self.r.exchange_fee_raw))
+            principal.saturating_add(Fx::mul_int_clamped(principal, self.r.exchange_fee_raw))
         };
         let shortfall = own.saturating_sub(initial.max(0));
         let funded = self.fund_carriage_row(row, group, shortfall, links);

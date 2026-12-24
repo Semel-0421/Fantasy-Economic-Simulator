@@ -176,6 +176,7 @@ fn a_harvest_does_not_crash_the_grain_price() {
     assert!(plain < 800, "without the rule: {plain}");
 }
 
+/// A step below one gold is no longer rounded away, so the price drifts a little under the anchor.
 #[test]
 fn a_market_with_a_years_grain_sits_at_its_anchor() {
     for elapsed in [1, 4] {
@@ -184,7 +185,7 @@ fn a_market_with_a_years_grain_sits_at_its_anchor() {
         for _ in 0..8 {
             shelf.period();
             let ratio = shelf.ratio();
-            assert!((950..=1050).contains(&ratio), "{ratio} of {elapsed}");
+            assert!((890..=1050).contains(&ratio), "{ratio} of {elapsed}");
         }
     }
 }

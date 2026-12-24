@@ -233,11 +233,15 @@ pub(crate) fn sell_for_state(
     } else {
         0
     };
-    // The desk rounds each buyer's share down, under a coin a buyer: that is no lack of buyers.
+    // The desk rounds each buyer's share down, under `LEAST_BOND_GAP` a buyer: that is no lack of buyers.
     // Known limit: a lack from offers without coins, smaller than the number of buyers who can
     // pay, looks the same and is dropped.
     let gap = amount - raised;
-    let lacking = if gap >= buyers.max(1) { gap } else { 0 };
+    let lacking = if gap >= buyers.max(1) * fes_data::money::LEAST_BOND_GAP {
+        gap
+    } else {
+        0
+    };
     let unsold = sellable - amount + lacking;
     if let Some(cred) = world.try_get_mut::<Credibility>() {
         let year = &mut cred.unsold_bonds[nation as usize];
@@ -507,11 +511,9 @@ impl Credit<'_> {
         let accrued = weekly_accrual(self.world, config, issuer, face);
         let bonds = self.world.get_mut::<BondTable>();
         bonds.interest[r] += accrued;
-        let principal = if bonds.face[r] <= 0 {
-            0
-        } else {
-            (bonds.face[r] / i64::from(config.company_bond_weeks)).max(1)
-        };
+        let principal = (face / i64::from(config.company_bond_weeks))
+            .max(fes_data::money::LEAST_COMPANY_PRINCIPAL)
+            .min(face.max(0));
         let due = bonds.interest[r] + principal;
         let funds = self.world.get::<GroupTable>().cash[issuer as usize].max(0);
         let want = due.min(funds);

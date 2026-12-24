@@ -896,14 +896,14 @@ fn live_quote_accepts_and_delivers_to_the_forecast_market_in_both_modes() {
             CargoLot::loaded(load.units, None, load.origin).with_delivery_title(load.consignor),
         );
         let cash = ctx.world.get_mut::<HouseholdCash>();
-        cash.cash.fill(1_000_000);
+        cash.cash.fill(100_000_000);
         cash.pending_units[origin_cell] = 100;
         cash.pending_units[destination_cell] = 100;
         let markets = ctx.world.get_mut::<MarketStore>();
         markets.weekly_demand[origin_cell] = 100;
         markets.weekly_demand[destination_cell] = 100;
-        markets.price[origin_cell] = 10;
-        markets.price[destination_cell] = 200;
+        markets.price[origin_cell] = 1_000;
+        markets.price[destination_cell] = 20_000;
 
         let before = rig.sim.save();
         let quote = quote_agency(rig.sim.context(), load, rig.row)
@@ -917,7 +917,7 @@ fn live_quote_accepts_and_delivers_to_the_forecast_market_in_both_modes() {
         assert!(quote.clone().accept(rig.sim.context_mut()).is_err());
         assert_eq!(rig.sim.save(), before_rejection);
         let ctx = rig.sim.context_mut();
-        ctx.world.get_mut::<MarketStore>().price[destination_cell] = 200;
+        ctx.world.get_mut::<MarketStore>().price[destination_cell] = 20_000;
         let agency = quote.accept(ctx).unwrap();
         for week in 1..=3 {
             rig.run(week);

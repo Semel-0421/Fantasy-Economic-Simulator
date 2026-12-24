@@ -249,7 +249,7 @@ fn by_currency(solo: &Solo, there: usize) -> (i64, i64) {
 #[test]
 fn a_group_abroad_pays_the_start_through_the_exchange() {
     let rate = Fx::from_int(3);
-    let (mut solo, there) = group_abroad(0, 100_000, rate);
+    let (mut solo, there) = group_abroad(0, 10_000_000, rate);
     let start = solo.start();
     solo.fund(start);
     let before = by_currency(&solo, there);

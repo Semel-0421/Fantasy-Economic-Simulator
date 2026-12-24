@@ -752,3 +752,27 @@ fn each_change_of_the_share_count_emits_its_own_event() {
     assert_conserved(&sim, "after every change");
     assert_shares_identity(&sim, "after every change");
 }
+
+/// Few shares of a large bank on a dear exchange: the price is still the premium times the value.
+#[test]
+fn a_share_price_follows_the_premium_at_any_size() {
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    let r = refs(&sim);
+    let continent = r.nodes.continent[r.banks.nation_node(r.nodes, NATION as i32) as usize];
+    let world = &mut sim.context_mut().world;
+    let markets = world.get_mut::<AssetMarkets>();
+    let m = markets.stock(continent);
+    markets.premium[m] = Fx::from_int(10).raw();
+    for coins in [1_000_000, 5_000_000_000, 1 << 45] {
+        set_capital(&mut sim, trade, coins);
+        sim.context_mut()
+            .world
+            .get_mut::<PrivateBanks>()
+            .shares_outstanding[trade as usize] = 20;
+        let value = fundamental_price(sim.world(), refs(&sim), trade);
+        assert!(value.raw() >= Fx::from_int(coins / 20).raw());
+        let price = share_price(sim.world(), refs(&sim), trade);
+        assert_eq!(price.raw(), 10 * value.raw(), "{coins}");
+    }
+}

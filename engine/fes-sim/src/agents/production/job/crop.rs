@@ -144,7 +144,7 @@ impl ProductionJob<'_> {
             .iter()
             .map(|out| i64::from(out.units) * price(out))
             .sum();
-        let wage = Fx::mul_int_raw(worth, self.p.output_wage_raw);
+        let wage = Fx::mul_int_clamped(worth, self.p.output_wage_raw);
         let base = self.facility_base_wage.get(f).copied().unwrap_or(0);
         self.input_cost(f, output) + wages_due(base, units, units, wage)
     }

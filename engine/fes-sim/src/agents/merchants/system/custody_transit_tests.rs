@@ -92,7 +92,7 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
     ctx.world
         .get_mut::<CargoTable>()
         .add_lot(holder, good, CargoLot::loaded(3, None, rig.origin));
-    ctx.world.get_mut::<AgentTable>().cash[row] = -10_000;
+    ctx.world.get_mut::<AgentTable>().cash[row] = -1_000_000;
     ctx.world.get_mut::<GroupTable>().cash[rig.carrier as usize] = 0;
 
     // A loan no longer keeps the clients waiting.
@@ -203,11 +203,11 @@ impl DispatchRig {
         let carrier =
             ctx.world
                 .get_mut::<GroupTable>()
-                .add(KIND_CARRIER, origin, -1, 10_000, false);
+                .add(KIND_CARRIER, origin, -1, 1_000_000, false);
         let agents = ctx.world.get_mut::<AgentTable>();
         let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
         agents.group[row] = carrier;
-        let shipper = agents.add(origin, OWNER_NPC, 0, 0, 1_000);
+        let shipper = agents.add(origin, OWNER_NPC, 0, 0, 100_000);
         ctx.world.journal.clear();
         Self {
             sim,

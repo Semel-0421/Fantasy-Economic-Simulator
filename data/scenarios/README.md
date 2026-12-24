@@ -10,6 +10,8 @@ One file per teaching scenario (spec section 5), written in
 **Keys.** Places are map node keys (`map_nodes.csv`), goods are base good keys (`goods.csv`, the middle
 grade is used; the keys are ordinary words such as `grain`, so write a good in `intro`, `title` and objective text as `{grain}`; effect texts cannot, since braces there are contract placeholders). Triggers, objectives, effects and `licensed` entries are all checked when the scenario is built, and a key the world does not know fails the build with a message that names it. Companies are facility row numbers of the scenario's seeded world.
 
+**Amounts.** Every number of coins is in silver, 100 to a gold. The texts of the shipped files name gold.
+
 ## Shape
 
 ```ron
@@ -19,20 +21,20 @@ grade is used; the keys are ordinary words such as `grain`, so write a good in `
     intro: "Shown when the scenario opens.",   // optional
     seed: 11,                  // fixed seed: every player sees the same world
     start_node: "aur_n1_r1_c1_v1",
-    start_coins: 500,          // in the start node's coin
+    start_coins: 50000,        // silver, in the start node's coin
     weeks: 20,                 // ScenarioEnded fires at the end of this week
     warmup_weeks: 4,           // optional: the world runs this long before the player arrives
     protected_opening: true,   // optional: the first goods bought sell for >= 1.5x the price paid
     objectives: [
         (id: "deliver", text: "Deliver the grain order.", goal: ContractDone("grain")),
-        (id: "profit", text: "Make 1,000 coins of profit.", goal: NetProfit(1000)),
+        (id: "profit", text: "Make 1,000 coins of profit.", goal: NetProfit(100000)),
     ],
     events: [
         (
             id: "offer",
             trigger: Week(2),
             effects: [OfferContract(id: "grain", good: "grain", quantity: 20,
-                node: "aur_n1_r1_c1", reward: 1500, deadline_week: 12,
+                node: "aur_n1_r1_c1", reward: 150000, deadline_week: 12,
                 text: "Deliver {qty} sacks of {good} to {dest} by week {deadline}. Promised {reward} coins.")],
         ),
         (id: "warn", trigger: PlayerAt("aur_n1_r1_c1"), fallback_week: 8,
@@ -123,7 +125,7 @@ the filled text. For example:
 
 ```ron
 OfferContract(id: "grain", good: "grain", quantity: 10, node: "aur_n1_r1_c2",
-    reward: 1200, deadline_week: 12,
+    reward: 120000, deadline_week: 12,
     text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised {reward} coins.")
 ```
 

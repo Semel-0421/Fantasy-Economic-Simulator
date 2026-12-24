@@ -131,7 +131,7 @@ fn boom_sites(
                 .property_premium(nodes, node);
             let plot = premium
                 .mul_int(projected_land.fundamental(nodes, households, &db.config, node as usize))
-                .max(1);
+                .max(fes_data::money::LEAST_LAND_PRICE);
             cost += db.config.facility_value[tier] + db.config.facility_start_cash[tier] + plot;
             projected_land.used[node as usize] += 1;
         }

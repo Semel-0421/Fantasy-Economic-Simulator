@@ -117,8 +117,11 @@ fn buy_moves_goods_now_and_pays_seller_at_close() {
     now.step();
     queued.step();
     assert_eq!(status(&now, id), ReceiptStatus::Closed);
-    assert_eq!(legs(&now, id, TransferKind::Purchase), [30]);
-    assert_eq!(legs(&now, id, TransferKind::MarketCommission), [1]);
+    assert_eq!(legs(&now, id, TransferKind::Purchase), [3_000]);
+    assert_eq!(
+        legs(&now, id, TransferKind::MarketCommission),
+        [3_000 * 40 / 1_000]
+    );
     assert_same_world(&now, &queued);
 }
 
@@ -178,7 +181,7 @@ fn seller_cannot_spend_unsettled_proceeds() {
         groups.cash[seller as usize] = cash;
         m
     };
-    assert!(only_seller(50).sell(1).is_ok(), "the proceeds would do");
+    assert!(only_seller(5_000).sell(1).is_ok(), "the proceeds would do");
     let mut m = only_seller(0);
     m.buy(5);
     assert!(m.sell(1).is_err());
@@ -200,9 +203,9 @@ fn escrow_survives_save_and_load() {
 #[test]
 fn deposit_reserved_not_drawn() {
     let setup = || {
-        let mut m = bank_market(100, 1_000);
+        let mut m = bank_market(10_000, 100_000);
         let coins = &mut m.sim.context_mut().world.get_mut::<PlayerState>().coins;
-        coins.fill(10);
+        coins.fill(1_000);
         m
     };
     let (mut now, mut queued) = (setup(), setup());
@@ -211,20 +214,20 @@ fn deposit_reserved_not_drawn() {
     now.buy_from_deposit(3).unwrap();
     assert_eq!(account(&now), before);
     assert!(other(&now) == sections, "the bank and the bond books wait");
-    assert_eq!(coins - now.coins(), 10);
+    assert_eq!(coins - now.coins(), 1_000);
     queue_buy(&mut queued, 3, true);
     now.step();
     queued.step();
-    assert_eq!(legs(&now, ReceiptId(0), TransferKind::Withdraw), [20]);
+    assert_eq!(legs(&now, ReceiptId(0), TransferKind::Withdraw), [2_000]);
     let (deposit, custody, _) = account(&now);
-    assert_eq!((deposit, custody), (80, 80), "custody paid");
+    assert_eq!((deposit, custody), (8_000, 8_000), "custody paid");
     assert_same_world(&now, &queued);
 }
 
 #[test]
 fn escrow_deposit_saved() {
     let deposit_buy = || {
-        let mut m = bank_market(100, 1_000);
+        let mut m = bank_market(10_000, 100_000);
         m.buy_from_deposit(3).unwrap();
         m
     };
@@ -289,16 +292,20 @@ fn bids_unchanged_by_open_buy() {
 
 #[test]
 fn purse_view_leaves_out_the_reserved_deposit() {
-    let mut m = bank_market(100, 1_000);
+    let mut m = bank_market(10_000, 100_000);
     let nation = m.nation();
     let shown = |m: &Market| fes_sim::views::purse(m.sim.context()).deposits[nation];
-    assert_eq!(shown(&m), 100);
+    assert_eq!(shown(&m), 10_000);
     m.buy_from_deposit(3).unwrap();
-    assert_eq!(shown(&m), 70, "as the coins of a purchase leave the purse");
+    assert_eq!(
+        shown(&m),
+        7_000,
+        "as the coins of a purchase leave the purse"
+    );
     let receipt = ReceiptId(0);
     m.now(fes_sim::PlayerCommand::CancelPurchase { receipt })
         .unwrap();
-    assert_eq!(shown(&m), 100);
+    assert_eq!(shown(&m), 10_000);
 }
 
 #[test]
@@ -354,8 +361,8 @@ fn reserved_deposit_limits_withdraw_and_collateral() {
         let ctx = m.sim.context();
         collateral_value(&ctx.world, refs(ctx), local_continent(ctx) as i32)
     };
-    let mut now = client_market(100, 1_000);
-    let mut settled = client_market(100, 1_000);
+    let mut now = client_market(10_000, 100_000);
+    let mut settled = client_market(10_000, 100_000);
     assert!(can_withdraw(&now, 1));
     assert_eq!(now.buy_from_deposit(10), Ok(10));
     BuyGoods {
@@ -371,13 +378,13 @@ fn reserved_deposit_limits_withdraw_and_collateral() {
     assert!(!can_withdraw(&now, 1), "the deposit is spent");
     assert_eq!(collateral(&now), collateral(&settled));
 
-    let mut poor = client_market(100, 0);
+    let mut poor = client_market(10_000, 0);
     poor.buy_from_deposit(3).unwrap();
     assert!(
-        can_withdraw(&poor, 70),
+        can_withdraw(&poor, 7_000),
         "the state's own coins do not matter"
     );
-    assert!(!can_withdraw(&poor, 71));
+    assert!(!can_withdraw(&poor, 7_001));
 }
 
 struct Broken;
@@ -397,7 +404,7 @@ impl System for Broken {
 #[test]
 fn failed_step_after_close() {
     let deposit_buy = || {
-        let mut m = bank_market(100, 1_000);
+        let mut m = bank_market(10_000, 100_000);
         m.buy_from_deposit(3).unwrap();
         m
     };
@@ -409,7 +416,7 @@ fn failed_step_after_close() {
         .advance(failed.sim.context_mut())
         .unwrap_err();
     assert_eq!(failed.buy_from_deposit(1), Err(RejectCode::WeekNotOpen));
-    assert_eq!(account(&failed).0, 70);
+    assert_eq!(account(&failed).0, 7_000);
     failed.step();
     clean.step();
     saved.step();
@@ -429,7 +436,7 @@ fn no_audit_sees_escrow_as_lost_money() {
     let before = (held(&m), continents(&m));
     let coins = m.coins();
     m.buy(3);
-    assert_eq!(m.coins(), coins - 30);
+    assert_eq!(m.coins(), coins - 3_000);
     assert_eq!((held(&m), continents(&m)), before);
     assert!(m
         .sim

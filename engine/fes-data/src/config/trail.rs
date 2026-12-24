@@ -12,7 +12,7 @@ const MOST_TURNS: i32 = 8;
 /// Placeholders until the balancing pass; water is impassable and has no key.
 pub(super) fn defaults(c: &mut SimulationConfig) {
     c.trail_tile_time_permille = [250, 250, 400, 500, 1000, 250, 0];
-    c.trail_tile_charge = [1, 1, 2, 2, 4, 1, 0];
+    c.trail_tile_charge = [100, 100, 200, 200, 400, 100, 0];
     c.trail_river_time_permille = 250;
     c.trail_max_turns = 3;
     c.trail_max_per_place = 4;

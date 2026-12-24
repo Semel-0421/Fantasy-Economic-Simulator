@@ -37,8 +37,8 @@ use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::Simulation;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A path target that makes the bullion target a round 45,000 coins.
-const PATH: i64 = 1_000_000;
+/// A path target that makes the bullion target a round 4,500,000 coins.
+const PATH: i64 = 100_000_000;
 
 /// A solith mine of the first nation, rich in cash; no other coin-metal mine digs in week 0.
 struct Crown {
@@ -57,7 +57,7 @@ fn crown(lines: &[&str]) -> Crown {
     }
     let r = rights(&mut sim);
     let nation = r.nation[r.row(mine).expect("a right")] as usize;
-    set_facility_cash(&mut sim, mine, 20_000);
+    set_facility_cash(&mut sim, mine, 2_000_000);
     let mut crown = Crown { sim, mine, nation };
     crown.set_gap(0);
     crown
@@ -107,9 +107,9 @@ impl Crown {
             .path_target[continent] = PATH;
         let years = rules.bullion_years_permille;
         let value = bullion_target(PATH, rules.k_permille, nations, years) - gap;
-        let argen = (0..5).find(|a| (value - a * 80) % 100 == 0);
-        let argen = argen.expect("a gap of whole twenties");
-        self.set_bullion((value - argen * 80) / 100, argen);
+        let argen = (0..5).find(|a| (value - a * 8_000) % 10_000 == 0);
+        let argen = argen.expect("a gap of whole two thousands");
+        self.set_bullion((value - argen * 8_000) / 10_000, argen);
     }
 
     fn wallet(&self) -> i64 {
@@ -314,7 +314,7 @@ fn cell_of(grade: QualityGrade) -> usize {
 
 #[test]
 fn crown_takes_metal_at_the_pre_emption_price() {
-    let mut crown = staged(3000, 100_000, &[(Mid, 40)]);
+    let mut crown = staged(300_000, 10_000_000, &[(Mid, 40)]);
     let (bullion, _) = crown.bullion();
     let wallet = crown.wallet();
     crown.produce();
@@ -325,24 +325,24 @@ fn crown_takes_metal_at_the_pre_emption_price() {
         panic!("one payment");
     };
     assert_eq!(payment.payee, Account::Facility(crown.mine as i32));
-    assert_eq!(payment.amount, 30 * 80);
-    assert_eq!(crown.wallet(), wallet - 30 * 80);
+    assert_eq!(payment.amount, 30 * 8_000);
+    assert_eq!(crown.wallet(), wallet - 30 * 8_000);
     assert_eq!(crown.consigned(mid), 10);
     assert_metal_identity(&crown.sim, "after the week");
 }
 
 #[test]
 fn high_grade_ore_is_paid_and_booked_by_its_fine_content() {
-    let mut crown = staged(3000, 100_000, &[(High, 10)]);
+    let mut crown = staged(300_000, 10_000_000, &[(High, 10)]);
     let (bullion, _) = crown.bullion();
     crown.produce();
-    assert_eq!(crown.paid(), 10 * 144);
+    assert_eq!(crown.paid(), 10 * 14_400);
     assert_eq!(crown.bullion(), (bullion + 18, 18_000));
 }
 
 #[test]
 fn low_grade_is_taken_before_high() {
-    let mut crown = staged(2000, 100_000, &[(High, 10), (Mid, 30)]);
+    let mut crown = staged(200_000, 10_000_000, &[(High, 10), (Mid, 30)]);
     crown.produce();
     assert_eq!(crown.units_bought(crown.solith(Mid)), 20);
     assert_eq!(crown.units_bought(crown.solith(High)), 0);
@@ -352,7 +352,7 @@ fn low_grade_is_taken_before_high() {
 #[test]
 fn pre_empted_units_are_paid_counted_and_not_delivered() {
     let week = |gap: i64| {
-        let mut crown = staged(gap, 100_000, &[(Mid, 40)]);
+        let mut crown = staged(gap, 10_000_000, &[(Mid, 40)]);
         crown.produce();
         crown
     };
@@ -361,11 +361,11 @@ fn pre_empted_units_are_paid_counted_and_not_delivered() {
     assert_eq!((off.paid(), off.consigned(mid)), (0, 40));
     let hauls = [TransferKind::Fee];
     for taken in [30, 40] {
-        let on = week(taken * 100);
+        let on = week(taken * 10_000);
         assert_eq!(on.units_bought(mid), taken);
         assert_eq!(on.consigned(mid), 40 - taken);
         assert_eq!((on.dug(), off.dug()), (40, 40));
-        assert_eq!(on.paid(), taken * 80);
+        assert_eq!(on.paid(), taken * 8_000);
         let sales: i64 = on.bought().iter().map(|g| g.value).sum();
         assert_eq!(sales, on.paid());
         assert_eq!(on.wages(), off.wages());
@@ -381,7 +381,7 @@ fn sale_to_the_crown_carries_its_share_of_the_cost() {
     // A company owns the mine, so the cost of what it sells is booked. The mine has no
     // tools and no coins for them: the first stocks of the world have no known cost.
     let cost = |taken: i64| {
-        let mut crown = staged(taken * 100, 100_000, &[(Mid, 40)]);
+        let mut crown = staged(taken * 10_000, 10_000_000, &[(Mid, 40)]);
         set_facility_cash(&mut crown.sim, crown.mine, 0);
         let world = &mut crown.sim.context_mut().world;
         world.get_mut::<FacilityTable>().group[crown.mine] = 0;
@@ -409,7 +409,7 @@ fn sale_to_the_crown_carries_its_share_of_the_cost() {
 #[test]
 fn crown_takes_a_whole_week_when_the_market_is_full() {
     for (budget, room, dug, taken) in [(40, 0, 40, 40), (10, 0, 0, 0), (10, 30, 40, 10)] {
-        let mut crown = staged(budget * 100, 100_000, &[(Mid, 40)]);
+        let mut crown = staged(budget * 10_000, 10_000_000, &[(Mid, 40)]);
         let mid = crown.solith(Mid);
         crown.leave_room(Mid, room);
         crown.produce();
@@ -422,8 +422,8 @@ fn crown_takes_a_whole_week_when_the_market_is_full() {
 
 #[test]
 fn room_check_spends_one_budget_across_grades() {
-    for (room, dug, paid) in [(0, 0, 0), (1, 2, 80)] {
-        let mut crown = staged(180, 144, &[(Mid, 1), (High, 1)]);
+    for (room, dug, paid) in [(0, 0, 0), (1, 2, 8_000)] {
+        let mut crown = staged(18_000, 14_400, &[(Mid, 1), (High, 1)]);
         crown.leave_room(High, room);
         crown.produce();
         assert_eq!((crown.dug(), crown.paid()), (dug, paid), "room {room}");
@@ -433,11 +433,11 @@ fn room_check_spends_one_budget_across_grades() {
 
 #[test]
 fn room_is_asked_only_where_the_batch_lands() {
-    let mut crown = staged(5000, 4000, &[(Mid, 50)]);
+    let mut crown = staged(500_000, 400_000, &[(Mid, 50)]);
     crown.leave_room(Mid, 0);
     crown.leave_room(High, 0);
     crown.produce();
-    assert_eq!((crown.dug(), crown.paid()), (50, 4000));
+    assert_eq!((crown.dug(), crown.paid()), (50, 400_000));
 }
 
 #[test]
@@ -464,8 +464,8 @@ fn room_check_plans_storage_once() {
 
 #[test]
 fn possible_batches_are_each_planned_whole() {
-    for (room, dug, paid) in [(0, 0, 0), (1, 1, 80)] {
-        let mut crown = staged(100, 80, &[(Mid, 1)]);
+    for (room, dug, paid) in [(0, 0, 0), (1, 1, 8_000)] {
+        let mut crown = staged(10_000, 8_000, &[(Mid, 1)]);
         let batches = vec![crown.batch(&[(Mid, 1)]), crown.batch(&[(High, 1)])];
         stage_possible(&mut crown.sim, crown.mine, batches);
         crown.leave_room(High, room);
@@ -476,28 +476,28 @@ fn possible_batches_are_each_planned_whole() {
 
 #[test]
 fn fixed_wage_counts_taken_and_sent_units() {
-    for gap in [1000, 0] {
+    for gap in [100_000, 0] {
         let mut crown = crown(&[
-            "facility.primary.upkeep,100",
+            "facility.primary.upkeep,10000",
             "facility.output_wage_permille,0",
         ]);
         crown.set_gap(gap);
-        crown.set_spendable(100_000);
+        crown.set_spendable(10_000_000);
         crown.stage(&[(Mid, 50)]);
         crown.give_to_player(30);
         crown.produce();
         let mid = crown.solith(Mid);
-        let taken = gap / 100;
+        let taken = gap / 10_000;
         assert_eq!(crown.units_bought(mid), taken);
         assert_eq!(crown.stored(mid), 30);
         assert_eq!(crown.consigned(mid), 20 - taken);
-        assert_eq!(crown.wages(), 100 * 20 / 50, "what the upkeep paid");
+        assert_eq!(crown.wages(), 10_000 * 20 / 50, "what the upkeep paid");
     }
 }
 
 #[test]
 fn nation_at_its_target_takes_nothing_by_pre_emption() {
-    let mut crown = staged(0, 100_000, &[(Mid, 40)]);
+    let mut crown = staged(0, 10_000_000, &[(Mid, 40)]);
     crown.produce();
     assert_eq!(crown.paid(), 0);
     assert_eq!(crown.consigned(crown.solith(Mid)), 40);
@@ -505,13 +505,13 @@ fn nation_at_its_target_takes_nothing_by_pre_emption() {
 
 #[test]
 fn nation_at_the_wallet_floor_takes_nothing() {
-    let mut crown = staged(3000, 0, &[(Mid, 40)]);
+    let mut crown = staged(300_000, 0, &[(Mid, 40)]);
     let mid = crown.solith(Mid);
     crown.produce();
     assert_eq!(crown.paid(), 0);
     assert_eq!(crown.consigned(mid), 40);
     crown.set_spendable(0);
-    crown.offer(mid, 50, 10);
+    crown.offer(mid, 5_000, 10);
     crown.bid();
     assert_eq!(crown.paid(), 0);
 }
@@ -522,7 +522,7 @@ fn subsidies_paid_first_do_not_push_the_crown_below_its_floor() {
         "mint.wallet_floor_permille,1000",
         "state.subsidy_share_permille,1000",
     ]);
-    crown.set_gap(5000);
+    crown.set_gap(500_000);
     crown.stage(&[(Mid, 50)]);
     let goods = crown.goods_made_before_the_mine();
     let nation = crown.nation as i32;
@@ -535,9 +535,9 @@ fn subsidies_paid_first_do_not_push_the_crown_below_its_floor() {
             end_year: 9_999,
         })
         .collect();
-    // The whole batch costs 4000.
-    crown.set_excess(4000);
-    let floor = crown.wallet() - 4000;
+    // The whole batch costs 400,000.
+    crown.set_excess(400_000);
+    let floor = crown.wallet() - 400_000;
     let start = crown.sim.world().journal.records().len();
     crown.produce();
     let wallet = Account::BankReserve(nation);
@@ -549,14 +549,14 @@ fn subsidies_paid_first_do_not_push_the_crown_below_its_floor() {
         .map(|r| r.amount)
         .sum();
     assert!(before > 0, "a subsidy is paid before the mine digs");
-    assert_eq!(crown.paid(), (4000 - before) / 80 * 80);
+    assert_eq!(crown.paid(), (400_000 - before) / 8_000 * 8_000);
     assert!(crown.wallet() >= floor, "{} under {floor}", crown.wallet());
 }
 
 #[test]
 fn pre_emption_is_paid_before_ordinary_state_spending() {
-    let mut crown = staged(3000, 10 * 80, &[(Mid, 40)]);
-    let (start_wallet, floor) = (crown.wallet(), crown.wallet() - 10 * 80);
+    let mut crown = staged(300_000, 10 * 8_000, &[(Mid, 40)]);
+    let (start_wallet, floor) = (crown.wallet(), crown.wallet() - 10 * 8_000);
     let start = crown.sim.world().journal.records().len();
     crown.sim.step().expect("step");
     assert_eq!(crown.units_bought(crown.solith(Mid)), 10);
@@ -565,7 +565,7 @@ fn pre_emption_is_paid_before_ordinary_state_spending() {
     let mut out = records.iter().filter(|r| r.payer == wallet);
     assert_eq!(
         out.next().map(|r| (r.kind, r.amount)),
-        Some((TransferKind::MetalPurchase, 10 * 80))
+        Some((TransferKind::MetalPurchase, 10 * 8_000))
     );
     // What the state spends on the rest of the week comes out of the floor the purchase left.
     let mut balance = start_wallet;
@@ -589,11 +589,11 @@ fn pre_emption_is_paid_before_ordinary_state_spending() {
 
 #[test]
 fn players_stored_output_is_pre_empted_first() {
-    let mut crown = staged(1000, 100_000, &[(Mid, 40)]);
+    let mut crown = staged(100_000, 10_000_000, &[(Mid, 40)]);
     crown.give_to_player(1000);
     crown.produce();
     let mid = crown.solith(Mid);
-    assert_eq!(crown.paid(), 10 * 80);
+    assert_eq!(crown.paid(), 10 * 8_000);
     assert_eq!(crown.stored(mid), 30);
     assert_eq!(crown.consigned(mid), 0);
 }
@@ -607,20 +607,20 @@ fn nation_without_mines_buys_on_its_capitals_market() {
         r.row(f)
             .is_none_or(|row| r.nation[row] as usize != crown.nation)
     }));
-    crown.set_gap(1600);
-    crown.set_spendable(100_000);
+    crown.set_gap(160_000);
+    crown.set_spendable(10_000_000);
     let held = crown.sim.world().get::<Coinage>().bullion[ARGEN][crown.nation];
     let argen = crown.item("argen", Mid);
-    crown.offer(argen, 70, 15);
+    crown.offer(argen, 7_000, 15);
     crown.bid();
     let c = crown.sim.world().get::<Coinage>();
     assert_eq!(c.bullion[ARGEN][crown.nation], held + 15);
-    assert_eq!(c.spent_on_metal[crown.nation], 15 * 70);
+    assert_eq!(c.spent_on_metal[crown.nation], 15 * 7_000);
     assert!(crown
         .payments()
         .iter()
         .all(|r| r.payee == Account::Facility(crown.mine as i32)));
-    assert_eq!(crown.paid(), 15 * 70);
+    assert_eq!(crown.paid(), 15 * 7_000);
     assert_metal_identity(&crown.sim, "after the bids");
 }
 
@@ -629,9 +629,9 @@ fn nation_without_mines_buys_on_its_capitals_market() {
 fn a_draws_offer_is_not_bought_back_the_same_week() {
     let mut crown = crown(&["emergency.chance_permille,1000"]);
     crown.set_gap(0);
-    crown.set_excess(-5_000);
+    crown.set_excess(-500_000);
     let mid = crown.solith(Mid);
-    crown.offer(mid, 70, 15);
+    crown.offer(mid, 7_000, 15);
     fes_sim::economy::emergency::draw_emergencies(crown.sim.context_mut(), 1);
     let c = crown.sim.world().get::<Coinage>();
     assert!(c.offered[SOLITH][crown.nation] > 0);
@@ -651,10 +651,10 @@ fn suspend(sim: &mut Simulation, nation: usize) {
 fn a_suspension_outlives_a_load_before_the_mint_bids() {
     for (suspended, bought) in [(false, 15), (true, 0)] {
         let mut crown = crown(&[]);
-        crown.set_gap(3000);
-        crown.set_spendable(100_000);
+        crown.set_gap(300_000);
+        crown.set_spendable(10_000_000);
         let mid = crown.solith(Mid);
-        crown.offer(mid, 70, 15);
+        crown.offer(mid, 7_000, 15);
         if suspended {
             suspend(&mut crown.sim, crown.nation);
         }
@@ -662,16 +662,21 @@ fn a_suspension_outlives_a_load_before_the_mint_bids() {
         let (db, map) = ((*s.database).clone(), (*s.map).clone());
         crown.sim = Simulation::load(db, map, &crown.sim.save()).expect("load");
         crown.bid();
-        assert_eq!(crown.paid(), bought * 70, "suspended {suspended}");
+        assert_eq!(crown.paid(), bought * 7_000, "suspended {suspended}");
     }
 }
 
 #[test]
 fn mint_pays_no_more_than_its_bid() {
-    for (grade, price, units) in [(Mid, 96, 0), (Mid, 95, 5), (High, 171, 5), (High, 172, 0)] {
+    for (grade, price, units) in [
+        (Mid, 9_501, 0),
+        (Mid, 9_500, 5),
+        (High, 17_100, 5),
+        (High, 17_101, 0),
+    ] {
         let mut crown = crown(&[]);
-        crown.set_gap(3000);
-        crown.set_spendable(100_000);
+        crown.set_gap(300_000);
+        crown.set_spendable(10_000_000);
         let item = crown.solith(grade);
         crown.offer(item, price, 5);
         crown.bid();
@@ -682,53 +687,60 @@ fn mint_pays_no_more_than_its_bid() {
 
 #[test]
 fn mint_limits_plate_by_the_value_of_the_whole_melt() {
-    // A low plate yields 1,080 fine thousandths. At par 80, 99 yield 8,553 coins
-    // and 100 yield 8,640, even though a single plate is valued at only 86.
-    for (gap, cash, expected) in [(8600, 8000, 99), (8640, 8000, 100), (8640, 7920, 99)] {
-        let mut crown = crown(&[]);
+    // A low plate holds 1,200 fine thousandths and yields 1,084.8. At par 8,000, 398 yield
+    // 3,454,000 coins, even though a single plate is valued at only 8,672 (398 of them 3,451,456).
+    for (gap, cash, expected) in [
+        (3_452_000, 3_184_000, 397),
+        (3_454_000, 3_184_000, 398),
+        (3_454_000, 3_176_000, 397),
+    ] {
+        let mut crown = crown(&["treasure.melt_permille,904"]);
         crown.set_gap(gap);
         crown.set_spendable(cash);
         let plate = crown.item("argen_plate", Low);
-        crown.offer(plate, 80, 100);
+        crown.offer(plate, 8_000, 398);
         crown.bid();
         assert_eq!(
             crown.units_bought(plate),
             expected,
             "gap {gap}, cash {cash}"
         );
-        assert_eq!(crown.paid(), expected * 80);
+        assert_eq!(crown.paid(), expected * 8_000);
         let coins = crown.sim.world().get::<Coinage>();
-        assert_eq!(coins.melted[ARGEN][crown.nation], expected * 1080);
+        assert_eq!(
+            coins.melted[ARGEN][crown.nation],
+            expected * 1_200 * 904 / 1000
+        );
     }
 }
 
 #[test]
 fn standing_bid_pays_the_posted_price_from_excess_only() {
-    for (excess, price, units) in [(1000, 75, 12), (1000, 85, 0), (0, 75, 0)] {
+    for (excess, price, units) in [(100_000, 7_500, 12), (100_000, 8_500, 0), (0, 7_500, 0)] {
         let mut crown = crown(&[]);
         crown.set_excess(excess);
         let mid = crown.solith(Mid);
         crown.offer(mid, price, 50);
         crown.bid();
         assert_eq!(crown.units_bought(mid), units, "excess {excess} at {price}");
-        assert_eq!(crown.paid(), units * 80);
+        assert_eq!(crown.paid(), units * 8_000);
     }
 }
 
-/// A nation whose own solith and a noble's stand on its capital's market, both at 70.
+/// A nation whose own solith and a noble's stand on its capital's market, both at 7,000.
 fn own_and_noble_lots(own: i64, noble: i32) -> (Crown, usize, Account) {
     let mut crown = crown(&[]);
-    crown.set_gap(3000);
-    crown.set_spendable(100_000);
+    crown.set_gap(300_000);
+    crown.set_spendable(10_000_000);
     let (mid, house) = (crown.solith(Mid), Account::Noble(crown.capital() as i32));
-    let cell = crown.offer(mid, 70, 1);
+    let cell = crown.offer(mid, 7_000, 1);
     let mine = Account::Facility(crown.mine as i32);
     let ctx = crown.sim.context_mut();
     ctx.world
         .get_mut::<MarketStore>()
         .withdraw_owned(cell, mine, 1);
     assert_eq!(offer_bullion_lots(ctx, crown.nation, SOLITH, own), own);
-    assert!(consign_sovereign(ctx, cell, house, noble, 70));
+    assert!(consign_sovereign(ctx, cell, house, noble, 7_000));
     (crown, cell, house)
 }
 
@@ -740,7 +752,10 @@ fn mint_does_not_buy_its_own_lots() {
     crown.bid();
     assert_eq!(crown.units_bought(crown.solith(Mid)), 5);
     assert!(crown.payments().iter().all(|r| r.payee == house));
-    assert_eq!((crown.paid(), purse(&crown) - before), (5 * 70, 5 * 70));
+    assert_eq!(
+        (crown.paid(), purse(&crown) - before),
+        (5 * 7_000, 5 * 7_000)
+    );
     let own = Account::BankReserve(crown.nation as i32);
     let markets = crown.sim.world().get::<MarketStore>();
     assert_eq!(markets.owned_by(cell, own), 10);
@@ -770,7 +785,7 @@ fn sale_is_booked_before_new_metal_changes_the_cost() {
             crown.bid();
         }
         assert!(crown.paid() > 0);
-        cost(&crown) == before - 4 * 100 + crown.paid()
+        cost(&crown) == before - 4 * 10_000 + crown.paid()
     });
     assert_eq!(booked, [true, true], "at the market, at the mine");
 }
@@ -779,11 +794,11 @@ fn sale_is_booked_before_new_metal_changes_the_cost() {
 /// is no demand of the market; a metal it has no mine of is.
 #[test]
 fn mints_purchase_is_no_second_demand_of_the_nations_mines() {
-    for (key, price, forecast) in [("solith", 90, 0), ("argen", 70, 7)] {
+    for (key, price, forecast) in [("solith", 9_000, 0), ("argen", 7_000, 7)] {
         let mut crown = crown(&[]);
         remove_mines(&mut crown.sim, crown.nation, ARGEN);
-        crown.set_gap(3000);
-        crown.set_spendable(100_000);
+        crown.set_gap(300_000);
+        crown.set_spendable(10_000_000);
         let item = crown.item(key, Mid);
         let cell = crown.offer(item, price, 15);
         let world = &mut crown.sim.context_mut().world;
@@ -830,7 +845,7 @@ fn defence_purchase_never_buys_metal_or_pieces() {
 
 #[test]
 fn gain_is_booked_when_the_metal_is_struck() {
-    let mut crown = staged(3000, 100_000, &[(Mid, 10)]);
+    let mut crown = staged(300_000, 10_000_000, &[(Mid, 10)]);
     crown.set_bullion(0, 0);
     crown.produce();
     let n = crown.nation;
@@ -838,7 +853,7 @@ fn gain_is_booked_when_the_metal_is_struck() {
         let c = crown.sim.world().get::<Coinage>();
         (c.spent_on_metal[n], c.mint_gain[n])
     };
-    assert_eq!(figures(&crown), (800, 0));
+    assert_eq!(figures(&crown), (80_000, 0));
     set_turn(&mut crown.sim, 52);
     for mine in [mines(&crown.sim, SOLITH), mines(&crown.sim, ARGEN)].concat() {
         idle_week(&mut crown.sim, mine, 52);
@@ -852,8 +867,8 @@ fn gain_is_booked_when_the_metal_is_struck() {
     let minted = CoinageSystem.execute(crown.sim.context_mut());
     minted.expect("the mint");
     let c = crown.sim.world().get::<Coinage>();
-    assert_eq!(c.minted_last_year[n], 1000);
-    assert_eq!(figures(&crown), (0, 200));
+    assert_eq!(c.minted_last_year[n], 100_000);
+    assert_eq!(figures(&crown), (0, 20_000));
 }
 
 fn component() -> (Coinage, CoinageRules) {
@@ -940,14 +955,14 @@ fn mine_digs_the_crowns_need_over_the_market_plan() {
         remove_mines(&mut crown.sim, crown.nation, ARGEN);
         crown
     };
-    let mut idle = slack_market(0, 100_000);
+    let mut idle = slack_market(0, 10_000_000);
     let mines = idle.own_mines().len() as i64;
     idle.produce();
     let market = idle.dug();
     assert!(market > 0);
     // (units each mine of the nation is asked for, what the mine digs)
     for (asked, least) in [(20, market + 20), (130, 50)] {
-        let mut crown = slack_market(asked * mines * 100, 100_000);
+        let mut crown = slack_market(asked * mines * 10_000, 10_000_000);
         crown.produce();
         // The recipe's multiplier can pass over a count.
         let dug = crown.dug();
@@ -959,9 +974,9 @@ fn mine_digs_the_crowns_need_over_the_market_plan() {
 
 #[test]
 fn mine_digs_for_no_more_than_the_wallet_pays() {
-    let mut idle = slack_market(0, 100_000);
+    let mut idle = slack_market(0, 10_000_000);
     idle.produce();
-    let mut poor = slack_market(40_000, 0);
+    let mut poor = slack_market(4_000_000, 0);
     poor.produce();
     assert_eq!(poor.dug(), idle.dug());
     assert_eq!(poor.paid(), 0);
@@ -969,7 +984,7 @@ fn mine_digs_for_no_more_than_the_wallet_pays() {
 
 #[test]
 fn suspended_nation_asks_its_mines_for_nothing() {
-    let mut crown = slack_market(40_000, 100_000);
+    let mut crown = slack_market(4_000_000, 10_000_000);
     assert!(crown.shares()[&crown.mine] > 0);
     let nation = crown.nation;
     suspend(&mut crown.sim, nation);
@@ -978,7 +993,7 @@ fn suspended_nation_asks_its_mines_for_nothing() {
 
 #[test]
 fn crowns_need_is_split_over_the_nations_mines() {
-    let mut crown = slack_market(1000, 100_000);
+    let mut crown = slack_market(100_000, 10_000_000);
     let own = crown.own_mines();
     assert_eq!(own.len(), 3);
     let r = rights(&mut crown.sim);
@@ -995,7 +1010,7 @@ fn crowns_need_is_split_over_the_nations_mines() {
 
 #[test]
 fn week_with_the_crowns_need_is_the_same_after_a_load() {
-    let mut crown = slack_market(40_000, 100_000);
+    let mut crown = slack_market(4_000_000, 10_000_000);
     for _ in 0..2 {
         crown.sim.step().expect("step");
     }
@@ -1017,7 +1032,7 @@ impl Crown {
     /// Puts the nation behind on a bond, with its wallet as it was.
     fn fall_behind(&mut self) {
         let coins = self.wallet();
-        fiscal::push_player_state_bond(&mut self.sim, self.nation, 104_000);
+        fiscal::push_player_state_bond(&mut self.sim, self.nation, 10_400_000);
         fiscal::drain_wallet(&mut self.sim, self.nation);
         fiscal::serve(&mut self.sim);
         fiscal::pay_tax(&mut self.sim, self.nation, coins);
@@ -1031,13 +1046,13 @@ impl Crown {
 #[test]
 fn a_behind_state_buys_no_metal() {
     for behind in [false, true] {
-        let mut mine = staged(1000, 100_000, &[(Mid, 40)]);
+        let mut mine = staged(100_000, 10_000_000, &[(Mid, 40)]);
         let mut market = crown(&[]);
-        market.set_gap(3000);
-        market.set_spendable(100_000);
+        market.set_gap(300_000);
+        market.set_spendable(10_000_000);
         let mid = market.solith(Mid);
-        market.offer(mid, 70, 5);
-        let mut shares = slack_market(40_000, 100_000);
+        market.offer(mid, 7_000, 5);
+        let mut shares = slack_market(4_000_000, 10_000_000);
         if behind {
             for crown in [&mut mine, &mut market, &mut shares] {
                 crown.fall_behind();
@@ -1046,8 +1061,8 @@ fn a_behind_state_buys_no_metal() {
         mine.produce();
         market.bid();
         let asked: i64 = shares.shares().values().sum();
-        assert_eq!(mine.paid(), if behind { 0 } else { 10 * 80 });
-        assert_eq!(market.paid(), if behind { 0 } else { 5 * 70 });
+        assert_eq!(mine.paid(), if behind { 0 } else { 10 * 8_000 });
+        assert_eq!(market.paid(), if behind { 0 } else { 5 * 7_000 });
         assert_eq!(asked == 0, behind, "asked of the mines: {asked}");
     }
 }

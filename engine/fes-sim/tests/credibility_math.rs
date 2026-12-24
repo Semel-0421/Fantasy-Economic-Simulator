@@ -168,7 +168,9 @@ fn custody_move_examples() {
     assert_eq!(custody_move(450, 500, 100, 0, false, 250), 50);
     assert_eq!(custody_move(700, 500, 100, 0, false, 250), -200);
     assert_eq!(custody_move(1000, 0, 100, 0, true, 250), -250);
-    assert_eq!(custody_move(3, 0, 0, 0, true, 250), -1);
+    // At least one gold a week, or all that is left.
+    assert_eq!(custody_move(300, 0, 0, 0, true, 250), -100);
+    assert_eq!(custody_move(3, 0, 0, 0, true, 250), -3);
     assert_eq!(custody_move(700, 900, 100, 30, false, 250), -30);
     assert_eq!(custody_move(20, 900, 0, 30, false, 250), -20);
     assert_eq!(custody_move(1000, 0, 0, 1, true, 250), -250);

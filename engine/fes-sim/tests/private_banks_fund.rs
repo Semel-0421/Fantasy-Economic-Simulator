@@ -5,6 +5,7 @@ use common::bank_kit::*;
 use common::banks::{assert_full_reserve, player_at_branch};
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::Fx;
+use fes_data::money::FIRST_FUND_UNIT_PRICE;
 use fes_sim::agents::asset_prices::households_holder;
 use fes_sim::agents::bond_desk::{resale_offered, resell};
 use fes_sim::agents::credit::{BondOffers, BondTable};
@@ -51,18 +52,19 @@ fn units_are_bought_at_the_value_before_the_weeks_trades() {
     let mut sim = build_sample(&[]);
     let [postal, _] = banks(&sim);
     let fund = fund_of(&sim, postal);
-    let savers = savers(&mut sim, 2, 10_000);
-    let first = with(&mut sim, |w, _| subscribe(w, fund, savers[0], 1000));
+    let savers = savers(&mut sim, 2, 1_000_000);
+    let first = with(&mut sim, |w, _| subscribe(w, fund, savers[0], 100_000));
     // The fund gains during the week; the price stays until next week's pricing.
-    sim.context_mut()
-        .world
-        .get_mut::<BondTable>()
-        .add(!(NATION as i32), fund_holder(postal), 5000);
-    let second = with(&mut sim, |w, _| subscribe(w, fund, savers[1], 1000));
+    sim.context_mut().world.get_mut::<BondTable>().add(
+        !(NATION as i32),
+        fund_holder(postal),
+        500_000,
+    );
+    let second = with(&mut sim, |w, _| subscribe(w, fund, savers[1], 100_000));
     assert_eq!(first, second);
     sim.step().expect("step");
     let price = Fx::from_raw(sim.world().get::<FundTable>().price[fund]);
-    assert!(price > Fx::ONE, "{price:?}");
+    assert!(price > FIRST_FUND_UNIT_PRICE, "{price:?}");
 }
 
 #[test]
@@ -70,22 +72,22 @@ fn redemption_pays_only_coins_the_fund_has() {
     let mut sim = build_sample(&[]);
     let [postal, _] = banks(&sim);
     let fund = fund_of(&sim, postal);
-    let saver = savers(&mut sim, 1, 50)[0];
-    let units = with(&mut sim, |w, _| subscribe(w, fund, saver, 50));
-    // 40 of the fund's 50 coins are in a bond; 10 are left.
+    let saver = savers(&mut sim, 1, 5_000)[0];
+    let units = with(&mut sim, |w, _| subscribe(w, fund, saver, 5_000));
+    // 4,000 of the fund's 5,000 coins are in a bond; 1,000 are left.
     let world = &mut sim.context_mut().world;
-    world.get_mut::<FundTable>().coins[postal as usize] -= 40;
+    world.get_mut::<FundTable>().coins[postal as usize] -= 4_000;
     world
         .get_mut::<BondTable>()
-        .add(!(NATION as i32), fund_holder(postal), 40);
-    issue(&mut sim, -40);
+        .add(!(NATION as i32), fund_holder(postal), 4_000);
+    issue(&mut sim, -4_000);
     let before = cash(&sim, saver);
     let paid = with(&mut sim, |w, _| redeem(w, fund, saver, units));
-    assert_eq!(paid, 10);
-    assert_eq!(cash(&sim, saver), before + 10);
+    assert_eq!(paid, 1_000);
+    assert_eq!(cash(&sim, saver), before + 1_000);
     let left = units_held(sim.world(), fund, saver);
     let price = Fx::from_raw(sim.world().get::<FundTable>().price[fund]);
-    assert_eq!(price.mul_int(left), 40);
+    assert_eq!(price.mul_int(left), 4_000);
     assert_eq!(fund_coins(&sim, postal), 0);
 }
 
@@ -162,10 +164,10 @@ fn households_pick_the_cheaper_then_the_faster_growing_fund() {
         Some(p.min(t))
     );
     let funds = sim.context_mut().world.get_mut::<FundTable>();
-    funds.price[t] = Fx::from_permille(1100).raw();
+    funds.price[t] = Fx::from_permille(110_000).raw();
     assert_eq!(chosen_fund(sim.world(), &config, NATION as i32), Some(t));
     let funds = sim.context_mut().world.get_mut::<FundTable>();
-    funds.price[p] = Fx::from_permille(1200).raw();
+    funds.price[p] = Fx::from_permille(120_000).raw();
     assert_eq!(chosen_fund(sim.world(), &config, NATION as i32), Some(p));
 }
 
@@ -265,12 +267,12 @@ fn units_worth_no_coin_are_not_retired() {
     let fund = fund_of(&sim, postal);
     let c = continent(&sim);
     let purse = Account::Player(c as i32);
-    sim.context_mut().world.get_mut::<PlayerState>().coins[c] += 10;
-    issue(&mut sim, 10);
-    let units = with(&mut sim, |w, _| subscribe(w, fund, purse, 10));
+    sim.context_mut().world.get_mut::<PlayerState>().coins[c] += 1_000;
+    issue(&mut sim, 1_000);
+    let units = with(&mut sim, |w, _| subscribe(w, fund, purse, 1_000));
     assert!(units > 1);
-    let half = sim.world().get::<FundTable>().price[fund] / 2;
-    set_unit_price(&mut sim, fund, half);
+    // Half a coin a unit.
+    set_unit_price(&mut sim, fund, Fx::ONE_RAW / 2);
     let before = cash(&sim, purse);
     assert_eq!(with(&mut sim, |w, _| redeem(w, fund, purse, 1)), 0);
     assert_eq!(

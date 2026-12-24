@@ -284,7 +284,7 @@ impl DetailedJob<'_> {
             return local;
         }
         let own = self.coins_in(local, there, home);
-        own - Fx::mul_int_raw(own, self.r.exchange_fee_raw)
+        own - Fx::mul_int_clamped(own, self.r.exchange_fee_raw)
     }
 
     fn weigh_bid(
@@ -324,7 +324,7 @@ impl DetailedJob<'_> {
             if units <= 0 {
                 continue;
             }
-            let profit = Fx::mul_int_raw(units, unit.margin_raw) - unit.base_fee;
+            let profit = Fx::mul_int_clamped(units, unit.margin_raw) - unit.base_fee;
             if profit <= bid.profit {
                 continue;
             }

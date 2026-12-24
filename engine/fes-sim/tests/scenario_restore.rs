@@ -105,13 +105,13 @@ fn currency_zero(world: &mut WarmedSimulation) -> i64 {
 #[ignore = "long gate: full-scale scenario copies"]
 fn dropping_the_buyers_hold_is_noticed() {
     let (mut a, mut b) = copies(S1);
-    let expected = Some((Account::Group(0), 0, 160));
+    let expected = Some((Account::Group(0), 0, 16_000));
     assert_eq!(a.hold(), expected);
     assert_eq!(b.hold(), expected);
     let total = currency_zero(&mut a);
     assert_eq!(currency_zero(&mut b), total);
     b.clear_hold();
-    assert_eq!(currency_zero(&mut b), total - 160);
+    assert_eq!(currency_zero(&mut b), total - 16_000);
     let original = opening_week(&mut a.arrive().unwrap());
     let missing = opening_week(&mut b.arrive().unwrap());
     assert_eq!(original[1].previews[0].1.error, None);

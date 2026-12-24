@@ -327,7 +327,9 @@ impl GameDatabase {
         } else {
             self.config.grade_price_multiplier[grade]
         };
-        multiplier.mul_int(base_price).max(1)
+        multiplier
+            .mul_int(base_price)
+            .max(crate::money::LEAST_GOOD_PRICE)
     }
 
     fn grade_demand(&self, base_demand: i32, grade: usize, food: bool) -> i32 {

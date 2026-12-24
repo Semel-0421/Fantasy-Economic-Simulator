@@ -35,7 +35,8 @@ impl NobleState {
     ) -> Vec<i64> {
         let mut opening = vec![0; nodes.count()];
         for n in 0..nodes.count() {
-            let income = Fx::mul_int_raw(households.population[n], households.income_per_head[n]);
+            let income =
+                Fx::mul_int_clamped(households.population[n], households.income_per_head[n]);
             let tax = config.tax_household.mul_int(income);
             for (house, share) in self
                 .tax_shares(nodes, config, n as i32, tax)

@@ -914,7 +914,7 @@ impl Play {
     fn worth(&self, who: Account, (owed, signed): (i64, i32)) -> i64 {
         let rates = self.firm().world().get::<CurrencyState>();
         let coins = rates.convert(owed, signed as usize, self.currency_of(who) as usize);
-        coins.max(i64::from(owed > 0))
+        coins.max(fes_data::money::LEAST_DEBT_COST.min(owed))
     }
 
     /// What a creditor has, and what it is still owed.

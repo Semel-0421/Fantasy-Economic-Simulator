@@ -14,6 +14,7 @@ use crate::stats::{read_account_code, transfer, write_account_code, Account, Tra
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
+use fes_data::money::FIRST_FUND_UNIT_PRICE;
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -54,8 +55,8 @@ impl FundTable {
             coins: vec![0; groups],
             bank: banks.to_vec(),
             units: vec![0; n],
-            value_last_year: vec![fes_core::Fx::ONE_RAW; n],
-            price: vec![fes_core::Fx::ONE_RAW; n],
+            value_last_year: vec![FIRST_FUND_UNIT_PRICE.raw(); n],
+            price: vec![FIRST_FUND_UNIT_PRICE.raw(); n],
         }
     }
 
@@ -242,11 +243,11 @@ pub(crate) fn fund_values(world: &WorldState, r: Refs) -> Vec<i64> {
     values.into_iter().map(|value| value.max(0)).collect()
 }
 
-/// A unit's worth: the fund's value over its units, 1.0 with none out.
+/// A unit's worth: the fund's value over its units, the first price with none out.
 pub fn unit_value(world: &WorldState, r: Refs, fund: usize) -> Fx {
     let units = world.get::<FundTable>().units[fund];
     if units <= 0 {
-        Fx::ONE
+        FIRST_FUND_UNIT_PRICE
     } else {
         Fx::from_ratio(fund_value(world, r, fund), units)
     }

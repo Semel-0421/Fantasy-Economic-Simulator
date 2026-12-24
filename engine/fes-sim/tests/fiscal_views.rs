@@ -196,7 +196,11 @@ fn the_first_years_figures_count_from_week_zero() {
     let nations = fiscal(&sim).nation_count();
     for n in 0..nations {
         // The last nation owes more a week than its fund holds.
-        let face = if n + 1 == nations { 1_000_000 } else { 104_000 };
+        let face = if n + 1 == nations {
+            100_000_000
+        } else {
+            10_400_000
+        };
         push_player_state_bond(&mut sim, n, face);
     }
     let mut totals = vec![Totals::default(); nations];
@@ -206,7 +210,7 @@ fn the_first_years_figures_count_from_week_zero() {
         if [2, 6].contains(&sim.turn()) {
             drain_wallet(&mut sim, nations - 1);
         } else if sim.turn() < 6 {
-            fill_purse(&mut sim, 0, 10_000);
+            fill_purse(&mut sim, 0, 1_000_000);
             offer_plate_to_the_court(&mut sim);
         }
         sim.open_week().expect("opens").expect("no scenario");

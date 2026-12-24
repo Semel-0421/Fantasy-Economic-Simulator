@@ -6,6 +6,7 @@ use crate::private_banks_products::national_wallet_discounts_no_bill;
 
 use common::banks::assert_full_reserve;
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
+use fes_core::Fx;
 use fes_sim::agents::credit::{draw_bill, issue_bill, BillTerms, SecuredBill};
 use fes_sim::agents::credit_system::CreditSystem;
 use fes_sim::agents::private_banks::guarantee::fee;
@@ -15,14 +16,14 @@ use fes_sim::stats::Account;
 use fes_sim::world::WorldState;
 use fes_sim::System;
 
-/// The bill scene with goods worth 3000, a rich postal bank to hold the bills and the trade bank.
+/// The bill scene with goods worth 300,000, a rich postal bank to hold the bills and the trade bank.
 struct Guarantee {
     s: Scene,
     trade: i32,
 }
 
 fn guarantee(capital: i64) -> Guarantee {
-    let mut s = scene_with(&[], 300);
+    let mut s = scene_with(&[], 30_000);
     let Account::Group(postal) = s.bank else {
         unreachable!()
     };
@@ -30,9 +31,9 @@ fn guarantee(capital: i64) -> Guarantee {
     let banks = world.get::<PrivateBanks>();
     let nation = banks.nation_of(postal) as usize;
     let trade = banks.trade[nation];
-    world.get_mut::<BillRoom>().room[nation] = 100_000;
+    world.get_mut::<BillRoom>().room[nation] = 10_000_000;
     let groups = world.get_mut::<GroupTable>();
-    groups.cash[postal as usize] = 100_000;
+    groups.cash[postal as usize] = 10_000_000;
     groups.cash[trade as usize] = capital;
     Guarantee { s, trade }
 }
@@ -85,13 +86,14 @@ impl Guarantee {
 
 #[test]
 fn guarantee_moves_the_full_face_into_the_reserve() {
-    let mut g = guarantee(5_000);
+    let mut g = guarantee(500_000);
     let trade = g.trade;
-    let id = g.draw(1_500, trade).expect("a guaranteed bill");
+    let id = g.draw(150_000, trade).expect("a guaranteed bill");
     assert_eq!(g.bill(id).unwrap().guarantor, trade);
     // The goods are worth twice the face: 10 per mille.
-    assert_eq!(g.trade_coins(), (5_000 - 1_500 + 15, 1_500));
-    assert_eq!(g.coins(g.s.borrower), 1_500 - 30 - 15);
+    assert_eq!(g.trade_coins(), (500_000 - 150_000 + 1_500, 150_000));
+    let discount = Fx::from_permille(20).mul_int(150_000);
+    assert_eq!(g.coins(g.s.borrower), 150_000 - discount - 1_500);
     assert_full_reserve(&g.s.sim, "a guarantee");
     assert_saved_and_loaded(&g.s.sim);
 }
@@ -101,7 +103,7 @@ fn guarantee_moves_the_full_face_into_the_reserve() {
 #[test]
 fn reserve_is_never_below_guaranteed_face() {
     // A world whose first large bill comes well within the two years.
-    let mut sim = common::build(&common::sample_config(&["credit.bill_producers,1"]), 7);
+    let mut sim = common::build(&common::sample_config(&["credit.bill_producers,1"]), 4);
     let (mut guaranteed, mut drawn) = (0, false);
     for turn in 0..104 {
         sim.step().expect("step");
@@ -119,21 +121,21 @@ fn reserve_is_never_below_guaranteed_face() {
 
 #[test]
 fn guarantee_refused_when_free_capital_is_short() {
-    let mut g = guarantee(1_999);
+    let mut g = guarantee(199_999);
     let trade = g.trade;
-    assert!(g.draw(2_000, trade).is_none());
-    assert_eq!(g.trade_coins(), (1_999, 0));
-    assert!(g.draw(1_999, trade).is_some());
+    assert!(g.draw(200_000, trade).is_none());
+    assert_eq!(g.trade_coins(), (199_999, 0));
+    assert!(g.draw(199_999, trade).is_some());
 }
 
 #[test]
 fn large_bill_needs_a_guarantee() {
-    let mut g = guarantee(5_000);
+    let mut g = guarantee(500_000);
     let trade = g.trade;
-    assert!(g.draw(1_001, -1).is_none());
-    assert!(g.draw(1_001, trade).is_some());
-    let mut g = guarantee(5_000);
-    assert!(g.draw(1_000, -1).is_some());
+    assert!(g.draw(100_001, -1).is_none());
+    assert!(g.draw(100_001, trade).is_some());
+    let mut g = guarantee(500_000);
+    assert!(g.draw(100_000, -1).is_some());
 }
 
 #[test]
@@ -150,29 +152,29 @@ fn fee_rises_with_past_defaults_and_falls_with_collateral() {
 
 #[test]
 fn paid_bill_returns_the_reserve_to_capital() {
-    let mut g = guarantee(5_000);
+    let mut g = guarantee(500_000);
     let trade = g.trade;
-    let id = g.draw(1_500, trade).expect("a guaranteed bill");
-    g.set_issuer_cash(1_500);
+    let id = g.draw(150_000, trade).expect("a guaranteed bill");
+    g.set_issuer_cash(150_000);
     let holder = g.coins(g.s.bank);
     g.fall_due();
     assert!(g.bill(id).is_none());
-    assert_eq!(g.coins(g.s.bank), holder + 1_500);
-    assert_eq!(g.trade_coins(), (5_000 + 15, 0));
+    assert_eq!(g.coins(g.s.bank), holder + 150_000);
+    assert_eq!(g.trade_coins(), (500_000 + 1_500, 0));
 }
 
 #[test]
 fn holder_paid_when_issuer_bankrupt_and_bank_under_floor() {
-    let mut g = guarantee(5_000);
+    let mut g = guarantee(500_000);
     let trade = g.trade;
-    g.draw(1_500, trade).expect("a guaranteed bill");
+    g.draw(150_000, trade).expect("a guaranteed bill");
     g.set_issuer_cash(0);
     let world = &mut g.s.sim.context_mut().world;
     world.get_mut::<GroupTable>().cash[trade as usize] = 0;
     let holder = g.coins(g.s.bank);
     g.fall_due();
     let paid = g.coins(g.s.bank) - holder;
-    assert_eq!(paid, 1_500, "the full face on the day");
+    assert_eq!(paid, 150_000, "the full face on the day");
     assert_eq!(g.trade_coins(), (0, 0));
     let room = g.s.sim.world().get::<BillRoom>();
     assert_eq!(room.defaults_of(g.s.guild), 1);
@@ -180,22 +182,22 @@ fn holder_paid_when_issuer_bankrupt_and_bank_under_floor() {
 
 #[test]
 fn bank_takes_over_the_claim_with_recourse() {
-    let mut g = guarantee(5_000);
+    let mut g = guarantee(500_000);
     let trade = g.trade;
-    let id = g.draw(1_500, trade).expect("a guaranteed bill");
-    g.set_issuer_cash(400);
+    let id = g.draw(150_000, trade).expect("a guaranteed bill");
+    g.set_issuer_cash(40_000);
     g.fall_due();
     let bill = g.bill(id).expect("the claim is the bank's");
     assert_eq!((bill.lender, bill.guarantor), (Account::Group(trade), -1));
-    assert_eq!((bill.balance, bill.recourse), (1_100, true));
+    assert_eq!((bill.balance, bill.recourse), (110_000, true));
     let pledged = g.s.sim.world().get::<MarketStore>().pledged_units(id);
     assert_eq!(pledged, 10);
-    assert_eq!(g.trade_coins(), (5_000 + 15 - 1_100, 0));
+    assert_eq!(g.trade_coins(), (500_000 + 1_500 - 110_000, 0));
     assert_saved_and_loaded(&g.s.sim);
-    g.set_issuer_cash(1_100);
+    g.set_issuer_cash(110_000);
     g.fall_due();
     assert!(g.bill(id).is_none());
-    assert_eq!(g.trade_coins(), (5_000 + 15, 0));
+    assert_eq!(g.trade_coins(), (500_000 + 1_500, 0));
 }
 
 #[test]
@@ -236,16 +238,16 @@ fn only_the_trade_bank_has_a_reserve_and_only_the_post_holds_orders() {
 
 #[test]
 fn postal_bank_never_guarantees() {
-    let mut g = guarantee(5_000);
+    let mut g = guarantee(500_000);
     let Account::Group(postal) = g.s.bank else {
         unreachable!()
     };
-    assert!(g.draw(500, postal).is_none());
+    assert!(g.draw(50_000, postal).is_none());
     // Nor does a bank guarantee a bill that it holds itself.
     let trade = g.trade;
     g.s.bank = Account::Group(trade);
-    assert!(g.draw(500, trade).is_none());
+    assert!(g.draw(50_000, trade).is_none());
     let s = &mut g.s;
     let ctx = s.sim.context_mut();
-    assert!(issue_bill(ctx, s.cell, s.borrower, s.bank, 10, 500, true).is_some());
+    assert!(issue_bill(ctx, s.cell, s.borrower, s.bank, 10, 50_000, true).is_some());
 }

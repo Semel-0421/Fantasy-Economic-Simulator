@@ -755,8 +755,8 @@ fn raid_replacement_rig(destination_price: i32, stock: i32) -> (Rig, i32, i32, i
     let seller = groups.add_wholesaler(source);
     let carrier = groups.add_wholesaler(destination);
     let shipper = groups.add_wholesaler(destination);
-    groups.cash[u(shipper)] = 1_000;
-    groups.cash[u(carrier)] = 1_000;
+    groups.cash[u(shipper)] = 100_000;
+    groups.cash[u(carrier)] = 100_000;
     let owner = Account::Group(shipper);
     let row = rig.group;
     let agents = ctx.world.get_mut::<AgentTable>();

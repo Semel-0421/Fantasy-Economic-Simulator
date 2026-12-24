@@ -563,7 +563,8 @@ fn subscription(
         first = Some((postal, part));
     }
     if want > 0 && offered > 0 {
-        let share = |offer: i64| want / offered * offer + want % offered * offer / offered;
+        let share =
+            |offer: i64| (i128::from(want) * i128::from(offer) / i128::from(offered)) as i64;
         for buyer in buyers {
             let taken = match (buyer, first) {
                 (Buyer::Group(g), Some((postal, part))) if g == postal => part,
@@ -931,6 +932,28 @@ mod tests {
         }
         let payment = (Account::Group(0), 10, 10);
         assert_eq!(sell_to_towns(&mut sim, &mut offers, nation, payment), 10);
+    }
+
+    #[test]
+    fn a_wide_bond_issue_is_split_by_the_offers() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (nation, mut offers) = no_offers(&ctx.world);
+        let mut buyers = group_subscribers(&ctx.world, nation, -1, false);
+        buyers.truncate(2);
+        for (buyer, coins) in buyers.iter().zip([6_000_000_000, 4_000_000_000]) {
+            let Account::Group(group) = buyer.payer() else {
+                unreachable!("a group")
+            };
+            offers.groups[group as usize] = coins;
+            ctx.world.get_mut::<GroupTable>().cash[group as usize] = coins;
+        }
+        let config = &ctx.services.database.config;
+        let sale = (Account::BankReserve(nation), 5_000_000_000);
+        let parts = allotment(&ctx.world, &offers, config, (-1, nation), sale, true);
+        let halves = [3_000_000_000, 2_000_000_000];
+        let holders = buyers.iter().map(|b| b.bond_holder());
+        assert_eq!(parts, holders.zip(halves).collect::<Vec<_>>());
     }
 
     #[test]

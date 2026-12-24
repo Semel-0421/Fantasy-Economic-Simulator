@@ -128,6 +128,14 @@ struct Project {
     seed: i64,
 }
 
+impl Project {
+    /// By gain per coin; no project yet is beaten by any.
+    fn is_beaten_by(&self, gain: i64, cost: i64) -> bool {
+        let per_coin = |gain: i64, other: i64| i128::from(gain) * i128::from(other);
+        self.cost == 0 || per_coin(gain, self.cost) > per_coin(self.gain, cost)
+    }
+}
+
 /// Per project, its first seed's cost, or `None` when the reach does not hold it: new types by
 /// index, changes of use by facility and type. A type without seed costs 0; one with seed that
 /// was not quoted (the group could not pay its other costs) is out.
@@ -738,7 +746,7 @@ impl Investor<'_> {
         {
             return false;
         }
-        best.cost == 0 || gain.wrapping_mul(best.cost) > best.gain.wrapping_mul(cost)
+        best.is_beaten_by(gain, cost)
     }
 
     /// A week's output of one level one facility at what traders pay for it, less its inputs, at
@@ -761,10 +769,9 @@ impl Investor<'_> {
         for line in &recipe.outputs {
             let price = self.price_of(node, line.good.0);
             output += i64::from(line.quantity) * price;
-            let base = line
-                .quantity
-                .wrapping_mul(markets.good_base_price[line.good.0 as usize]);
-            output -= config.facility_output_wage.mul_int(i64::from(base));
+            let base_price = markets.good_base_price[line.good.0 as usize];
+            let base = i64::from(line.quantity) * i64::from(base_price);
+            output -= config.facility_output_wage.mul_int(base);
             if line.good.grade() < cap {
                 let moved = config
                     .facility_aided_grade_up

@@ -152,7 +152,7 @@ fn continent_rows_match_the_ledger() {
 fn bill_parts_sum_to_the_bills_due() {
     let mut x = Crisis::new(&["economy.coinage"], &["emergency.chance_permille,0"]);
     x.set_bullion(40, 0);
-    x.set_excess(-20_000);
+    x.set_excess(-2_000_000);
     x.begin(2 * YEAR);
     let mid = x.c.mid;
     x.buy(mid, 3);
@@ -171,7 +171,7 @@ fn bill_parts_sum_to_the_bills_due() {
     assert_eq!(due(&row), BILL * i64::from(YEAR));
     assert!(row.bill_from_wallet > 0);
     let sold = (row.sold_solith, row.sold_argen, row.sold_pieces);
-    assert_eq!((row.metal_receipts, sold), (300, (3, 0, 0)));
+    assert_eq!((row.metal_receipts, sold), (30_000, (3, 0, 0)));
     assert_saved_and_loaded(x.sim());
 }
 
@@ -185,7 +185,7 @@ fn a_crowns_pieces_count_in_the_years_sales() {
     x.buy(plate, 3);
     step_to(x.sim_mut(), YEAR + 1);
     let row = nation(x.sim(), x.n);
-    assert_eq!((row.metal_receipts, row.sold_pieces), (300, 3));
+    assert_eq!((row.metal_receipts, row.sold_pieces), (30_000, 3));
     assert_eq!(row.bill_from_grant, BILL);
 }
 

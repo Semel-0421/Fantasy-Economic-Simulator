@@ -94,7 +94,7 @@ fn cancel_refunds_and_restores_everything() {
             market,
             good,
             units: quantity,
-            refund: i64::from(quantity) * 10,
+            refund: i64::from(quantity) * 1_000,
             currency,
             turn: m.sim.turn(),
         };
@@ -107,9 +107,9 @@ fn cancel_refunds_and_restores_everything() {
 #[test]
 fn cancel_then_step_equals_step() {
     let setup = || {
-        let mut m = bank_market(100, 1_000);
+        let mut m = bank_market(10_000, 100_000);
         let coins = &mut m.sim.context_mut().world.get_mut::<PlayerState>().coins;
-        coins.fill(10);
+        coins.fill(1_000);
         m
     };
     let (mut cancelled, mut idle) = (setup(), setup());
@@ -288,7 +288,7 @@ fn other_goods(m: &mut Market, count: usize) -> Vec<i32> {
             break;
         }
         common::clear_market_cell(markets, cell);
-        markets.price[cell] = 10;
+        markets.price[cell] = 1_000;
         assert!(markets.consign_owned(cell, Account::Group(seller), 10));
         goods.push(good);
     }
@@ -330,12 +330,12 @@ fn cancel_a_keeps_b() {
     assert!(book.get(a).unwrap().legs.is_empty());
     let paid = |l: &&fes_sim::agents::receipts::SettlementLeg| l.kind == TransferKind::Purchase;
     let legs = &book.get(b).unwrap().legs;
-    assert_eq!(legs.iter().find(paid).unwrap().amount, 40);
+    assert_eq!(legs.iter().find(paid).unwrap().amount, 4_000);
 }
 
 #[test]
 fn deposit_funded_cancel() {
-    let mut m = bank_market(100, 1_000);
+    let mut m = bank_market(10_000, 100_000);
     let before = world(&m);
     m.buy_from_deposit(3).unwrap();
     let id = last_receipt(&m);
@@ -348,7 +348,7 @@ fn deposit_funded_cancel() {
 #[test]
 fn two_deposit_buys_cancelled_both_orders() {
     for first_to_go in [0, 1] {
-        let mut m = bank_market(100, 1_000);
+        let mut m = bank_market(10_000, 100_000);
         let before = world(&m);
         m.buy_from_deposit(3).unwrap();
         m.buy_from_deposit(4).unwrap();
@@ -374,20 +374,20 @@ fn cancel_survives_save_load() {
 
 #[test]
 fn cancel_releases_deposit_budget() {
-    let mut m = bank_market(30, 0);
+    let mut m = bank_market(3_000, 0);
     assert_eq!(m.buy_from_deposit(2), Ok(2));
-    assert_eq!(m.buy_from_deposit(2), Ok(1), "10 of the deposit is left");
+    assert_eq!(m.buy_from_deposit(2), Ok(1), "1,000 of the deposit is left");
     assert!(m.buy_from_deposit(1).is_err());
     cancel(&mut m, ReceiptId(0)).unwrap();
     m.reload();
-    assert_eq!(m.copy().buy_from_deposit(5), Ok(2), "a budget of 20");
+    assert_eq!(m.copy().buy_from_deposit(5), Ok(2), "a budget of 2,000");
     m.step();
-    assert_eq!(withdrawals(&m), [10]);
+    assert_eq!(withdrawals(&m), [1_000]);
 }
 
 #[test]
 fn escrow_deposit_cancel_after_load() {
-    let mut m = bank_market(100, 1_000);
+    let mut m = bank_market(10_000, 100_000);
     let before = world(&m);
     let posted = m.sim.world().journal.records().len();
     m.buy_from_deposit(3).unwrap();
@@ -439,7 +439,7 @@ fn restock(m: &mut Market, sellers: &[i32]) {
     let world = &mut m.sim.context_mut().world;
     let markets = world.get_mut::<MarketStore>();
     common::clear_market_cell(markets, cell);
-    markets.price[cell] = 10;
+    markets.price[cell] = 1_000;
     for &seller in sellers {
         assert!(markets.consign_owned(cell, Account::Group(seller), 4));
     }
@@ -535,7 +535,7 @@ fn act(m: &mut Market, rng: &mut DetRandom, sells: bool) -> Option<ReceiptId> {
 }
 
 fn property_market() -> (Market, Vec<i32>, DetRandom) {
-    let mut m = bank_market(60, 10_000);
+    let mut m = bank_market(6_000, 1_000_000);
     let groups = m.sim.context_mut().world.get_mut::<GroupTable>();
     let sellers = (0..3).map(|_| groups.add_wholesaler(m.node)).collect();
     (m, sellers, DetRandom::new(44))
@@ -548,8 +548,8 @@ fn window_property_cancelling_every_buy_equals_no_buy() {
     for window in 0..500 {
         restock(&mut m, &sellers);
         let world_now = &mut m.sim.context_mut().world;
-        set_deposit(world_now.get_mut::<BankState>(), nation, 60);
-        world_now.get_mut::<PlayerState>().coins.fill(35);
+        set_deposit(world_now.get_mut::<BankState>(), nation, 6_000);
+        world_now.get_mut::<PlayerState>().coins.fill(3_500);
         let before = world(&m);
         let mut bought = Vec::new();
         for _ in 0..=rng.next_int(5) {

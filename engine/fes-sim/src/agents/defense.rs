@@ -238,9 +238,8 @@ impl DefenseSystem {
         if value <= spend {
             return i64::from(owned);
         }
-        let share = i64::from(owned).wrapping_mul(spend);
-        let mut units = share / value;
-        self.carry[nation] += share % value;
+        let (mut units, rest) = share_of(owned, spend, value);
+        self.carry[nation] += rest;
         if self.carry[nation] >= value {
             self.carry[nation] -= value;
             units += 1;
@@ -249,6 +248,12 @@ impl DefenseSystem {
         let left = (spend - self.paid[nation]) / i64::from(price);
         units.min(left)
     }
+}
+
+/// `owned * spend / value` in whole units, and the rest in parts of `value`.
+fn share_of(owned: i32, spend: i64, value: i64) -> (i64, i64) {
+    let (share, value) = (i128::from(owned) * i128::from(spend), i128::from(value));
+    ((share / value) as i64, (share % value) as i64)
 }
 
 #[cfg(test)]
@@ -271,5 +276,16 @@ mod tests {
         let mut system = DefenseSystem::default();
         system.prepare(ctx);
         assert_eq!(system.nation_routes.iter().sum::<i64>(), data as i64);
+    }
+
+    #[test]
+    fn a_cells_share_is_exact_for_any_purse() {
+        for spend in [30, 5_000_000_000, 1 << 50] {
+            assert_eq!(
+                share_of(2_000_000_000, spend, 2 * spend),
+                (1_000_000_000, 0)
+            );
+            assert_eq!(share_of(3, spend, 2 * spend), (1, spend));
+        }
     }
 }

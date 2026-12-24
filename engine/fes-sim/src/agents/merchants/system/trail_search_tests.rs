@@ -6,7 +6,7 @@ use crate::agents::merchants::job_coins::GroupReach;
 use crate::agents::GroupTable;
 use crate::stats::Account;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
-use fes_core::{DetRandom, RouteTerrain};
+use fes_core::{DetRandom, QualityGrade, RouteTerrain, WorldLevel};
 use std::path::PathBuf;
 
 const RANDOM_MAPS: u64 = 200;
@@ -107,8 +107,8 @@ impl Rig {
                     ends: (places[u(from)], places[u(to)]),
                     terrain,
                     turns: rng.next_int_range(1, 4),
-                    fee: rng.next_int(5),
-                    charge: i64::from(rng.next_int(8 * Fx::ONE_RAW as i32)),
+                    fee: rng.next_int(500),
+                    charge: 100 * i64::from(rng.next_int(8 * Fx::ONE_RAW as i32)),
                 });
             }
         }
@@ -121,6 +121,51 @@ impl Rig {
         let home = places[u(rng.next_int(count))];
         ctx.world.get_mut::<AgentTable>().home[self.group] = home;
         places
+    }
+
+    fn first_village_good(&mut self) -> i32 {
+        let ctx = self.sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let first = u(nodes.level_start(WorldLevel::Village));
+        let markets = ctx.world.get::<MarketStore>();
+        markets.cell_good[u(markets.market_cell_start[first])]
+    }
+
+    /// The first `count` places of one continent, from this level down, that trade in `good`, and
+    /// their cells.
+    fn places_with(
+        &mut self,
+        level: WorldLevel,
+        good: i32,
+        count: usize,
+    ) -> (Vec<i32>, Vec<usize>) {
+        let ctx = self.sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let markets = ctx.world.get::<MarketStore>();
+        let first = nodes.level_start(level);
+        let found: Vec<(i32, usize)> = (first..nodes.count() as i32)
+            .filter(|&n| nodes.continent[u(n)] == nodes.continent[u(first)])
+            .filter_map(|n| Some((n, markets.try_find_cell(u(n), good)?)))
+            .take(count)
+            .collect();
+        assert_eq!(found.len(), count);
+        found.into_iter().unzip()
+    }
+
+    /// Trails from each place to the next and back, in place of the map's ways.
+    fn lay_trails(&mut self, places: &[i32]) {
+        let ways: Vec<Way> = places
+            .windows(2)
+            .flat_map(|pair| [(pair[0], pair[1]), (pair[1], pair[0])])
+            .map(|ends| Way {
+                ends,
+                terrain: RouteTerrain::Trail,
+                turns: 1,
+                fee: 0,
+                charge: 100 * Fx::ONE_RAW,
+            })
+            .collect();
+        self.lay(&ways);
     }
 
     /// Random prices, stock in one cell of four and a dealer at two places of three.
@@ -136,7 +181,7 @@ impl Rig {
         }
         let markets = ctx.world.get_mut::<MarketStore>();
         for cell in 0..markets.price.len() {
-            markets.price[cell] = rng.next_int_range(1, 120);
+            markets.price[cell] = rng.next_int_range(100, 12_000);
             let units = markets.consign_room(cell).min(rng.next_int_range(1, 60));
             if rng.next_int(4) == 0 && units > 0 {
                 markets.consign_owned(cell, Account::Group(rng.next_int(groups)), units);
@@ -156,12 +201,23 @@ impl Rig {
                 .map(|_| i64::from(rng.next_int(3) * 50))
                 .collect();
             for cash in job.s.household_cash.iter_mut().chain(&mut job.s.group_cash) {
-                *cash = i64::from(rng.next_int(3)) * 4_000;
+                *cash = i64::from(rng.next_int(3)) * 400_000;
             }
             job.reset_scratch();
-            job.s.cash[a] = 5_000;
+            job.s.cash[a] = 500_000;
             f(job, a, rng)
         })
+    }
+}
+
+fn free_reach(anchor: i32) -> GroupReach {
+    GroupReach {
+        licensed: true,
+        anchor,
+        in_range: false,
+        may_cross: true,
+        intercontinental: true,
+        international: true,
     }
 }
 
@@ -269,51 +325,18 @@ fn a_remembered_search_chooses_as_a_walked_one_on_random_maps() {
 #[test]
 fn with_three_hops_a_buyer_two_trails_past_the_next_place_draws_the_load() {
     let mut rig = Rig::new();
+    let good = rig.first_village_good();
+    let (places, cells) = rig.places_with(WorldLevel::Village, good, 4);
     let ctx = rig.sim.context_mut();
-    let nodes = ctx.services.get::<NodeTable>();
-    let markets = ctx.world.get::<MarketStore>();
-    let first = u(nodes.level_start(fes_core::WorldLevel::Village));
-    let good = markets.cell_good[u(markets.market_cell_start[first])];
-    let sells = |n: &i32| {
-        nodes.continent[u(*n)] == nodes.continent[first]
-            && markets.try_find_cell(u(*n), good).is_some()
-    };
-    let places: Vec<i32> = (first as i32..nodes.count() as i32)
-        .filter(sells)
-        .take(4)
-        .collect();
-    let cells: Vec<usize> = places
-        .iter()
-        .map(|&n| markets.try_find_cell(u(n), good).unwrap())
-        .collect();
-    assert_eq!(cells.len(), 4);
     let markets = ctx.world.get_mut::<MarketStore>();
     assert!(markets.consign_owned(cells[0], Account::Group(0), 5));
     for (k, &cell) in cells.iter().enumerate() {
-        markets.price[cell] = if k == 3 { 100 } else { 10 };
+        markets.price[cell] = if k == 3 { 10_000 } else { 1_000 };
     }
     ctx.world.get_mut::<AgentTable>().home[rig.group] = places[0];
     rig.system.caches.dealer.fill(-1);
-    let both = |k: usize| [(places[k], places[k + 1]), (places[k + 1], places[k])];
-    let ways: Vec<Way> = (0..3)
-        .flat_map(both)
-        .map(|ends| Way {
-            ends,
-            terrain: RouteTerrain::Trail,
-            turns: 1,
-            fee: 0,
-            charge: Fx::ONE_RAW,
-        })
-        .collect();
-    rig.lay(&ways);
-    let reach = GroupReach {
-        licensed: true,
-        anchor: places[0],
-        in_range: false,
-        may_cross: true,
-        intercontinental: true,
-        international: true,
-    };
+    rig.lay_trails(&places);
+    let reach = free_reach(places[0]);
     let routes = [1, 2, 3].map(|hops| {
         let database = &mut rig.sim.context_mut().services.database;
         std::sync::Arc::make_mut(database)
@@ -322,9 +345,9 @@ fn with_three_hops_a_buyer_two_trails_past_the_next_place_draws_the_load() {
         rig.with_job(CART, None, true, |job, a| {
             job.x.household_need = vec![0; job.p.price.len()];
             job.x.household_need[cells[3]] = 1_000;
-            job.s.household_cash.fill(1_000_000);
+            job.s.household_cash.fill(100_000_000);
             job.reset_scratch();
-            job.s.cash[a] = 5_000;
+            job.s.cash[a] = 500_000;
             search(job, a, places[0], reach, false).0 .0
         })
     });
@@ -339,15 +362,7 @@ fn every_start(name: &str, dir: PathBuf) {
         assert_eq!(job.r.judge_hops, 3);
         for node in 0..job.p.cell_start.len() as i32 {
             let own = job.reach_of(a, node);
-            let open = GroupReach {
-                licensed: true,
-                in_range: false,
-                may_cross: true,
-                intercontinental: true,
-                international: true,
-                ..own
-            };
-            for reach in [own, open] {
+            for reach in [own, free_reach(own.anchor)] {
                 tally.compare(job, a, node, reach);
             }
         }
@@ -363,4 +378,39 @@ fn a_remembered_search_chooses_as_a_walked_one_on_free() {
 #[test]
 fn a_remembered_search_chooses_as_a_walked_one_on_fullscale() {
     every_start("fullscale", fullscale_data_dir());
+}
+
+/// A margin above 32,767 silver a unit (327 gold) does not fit a raw `Fx` of 32 bits.
+#[test]
+fn a_dear_load_is_worth_its_whole_margin() {
+    let mut rig = Rig::new();
+    let database = &rig.sim.context_mut().services.database;
+    let good = database
+        .try_get_good("solith_jewellery", QualityGrade::Best)
+        .unwrap();
+    let base = database.goods[u(good.0)].base_price;
+    let (places, cells) = rig.places_with(WorldLevel::City, good.0, 2);
+    let ctx = rig.sim.context_mut();
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert!(markets.consign_owned(cells[0], Account::Group(0), 1));
+    markets.price[cells[0]] = base / 3;
+    markets.price[cells[1]] = base;
+    ctx.world.get_mut::<AgentTable>().home[rig.group] = places[0];
+    rig.system.caches.dealer.fill(-1);
+    rig.lay_trails(&places);
+    let [quantity, _, _, profit] = rig.with_job(CART, None, true, |job, a| {
+        job.x.household_need = vec![0; job.p.price.len()];
+        job.x.household_need[cells[1]] = 1_000;
+        job.s.household_cash.fill(100_000_000);
+        job.reset_scratch();
+        job.s.cash[a] = 100_000_000;
+        search(job, a, places[0], free_reach(places[0]), false).0 .2
+    });
+    let margin = i64::from(base - base / 3);
+    assert_eq!(quantity, 1);
+    assert!(margin > 32_767);
+    assert!(
+        profit > margin * 9 / 10 && profit < margin,
+        "{profit} of {margin}"
+    );
 }

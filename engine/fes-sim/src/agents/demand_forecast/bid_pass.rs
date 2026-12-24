@@ -471,7 +471,9 @@ fn cell_wanted(
     cell: usize,
 ) -> bool {
     // Either the due check exhausts the members or the queue visits all.
-    let eligible = |at: usize| markets.price[at] > 1 && markets.consign_room(at) > 0;
+    let eligible = |at: usize| {
+        markets.price[at] > fes_data::money::MOST_PRICE_WITHOUT_BID && markets.consign_room(at) > 0
+    };
     consumers.iter().rev().any(|&(_, target)| {
         if target == node {
             eligible(cell)
@@ -597,7 +599,7 @@ impl NodeDemand {
         let nodes = services.get::<NodeTable>();
         let level = usize::from(nodes.level[node]);
         let population = world.get::<HouseholdState>();
-        let weekly_income = Fx::mul_int_raw(
+        let weekly_income = Fx::mul_int_clamped(
             population.population[node],
             population.income_per_head[node],
         );

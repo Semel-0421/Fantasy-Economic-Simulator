@@ -197,8 +197,8 @@ impl DetailedJob<'_> {
         let bond = RequestBoard::bond_for(self.r.bond_permille, q.reward, 1);
         let unit_cost = (buy
             + bond
-            + Fx::mul_int_raw(1, to_poster.unit_raw)
-            + Fx::mul_int_raw(buy, to_poster.toll_raw))
+            + Fx::mul_int_clamped(1, to_poster.unit_raw)
+            + Fx::mul_int_clamped(buy, to_poster.toll_raw))
         .max(1);
         let fixed = to_source.fixed + to_poster.fixed;
         if search.budget <= fixed {
@@ -213,15 +213,16 @@ impl DetailedJob<'_> {
         let mut profit = q.reward * lot
             - buy * lot
             - fixed
-            - Fx::mul_int_raw(lot, to_poster.unit_raw)
-            - Fx::mul_int_raw(buy * lot, to_poster.toll_raw);
+            - Fx::mul_int_clamped(lot, to_poster.unit_raw)
+            - Fx::mul_int_clamped(buy * lot, to_poster.toll_raw);
         profit -= i64::from(turns) * self.upkeep(a);
         if self.r.count_trip_costs {
             let worth = q.reward * lot;
             for &route in &to_poster.routes {
                 let chance = self.encounter_chance(a, route, worth);
                 profit -=
-                    Fx::mul_int_raw(Fx::mul_int_raw(worth, self.r.cargo_loss_raw), chance) / 2;
+                    Fx::mul_int_clamped(Fx::mul_int_clamped(worth, self.r.cargo_loss_raw), chance)
+                        / 2;
             }
         }
         if profit <= 0 {
@@ -257,7 +258,7 @@ impl DetailedJob<'_> {
                 return None;
             }
             leg.turns += self.p.route_turns[u(route)];
-            leg.fixed += Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(route)]), vehicle);
+            leg.fixed += Fx::mul_int_clamped(i64::from(self.p.route_base_fee[u(route)]), vehicle);
             leg.unit_raw += Fx::round_shift(self.p.route_cost_raw[u(route)].wrapping_mul(unit));
             leg.toll_raw += self.toll_rate_by(route, good);
             leg.routes.push(route);

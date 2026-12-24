@@ -164,11 +164,11 @@ fn every_nation_starts_fully_credible() {
 fn snapshot_is_taken_before_the_new_years_mint() {
     let mut sim = build_sample(&[]);
     run_to(&mut sim, 51);
-    // 40,000 under the target: more than the week's receipts and the grant of the crown's purse at
+    // 4,000,000 under the target: more than the week's receipts and the grant of the crown's purse at
     // the close of the week give, so the year ends short, and less than the new year's mint gives.
     let over = excess(&sim, 0);
     assert!(over >= 0);
-    take_from_wallet(&mut sim, 0, over + 40_000);
+    take_from_wallet(&mut sim, 0, over + 4_000_000);
     sim.step().expect("week 51");
     let snapshot = cred(&sim).year_end_excess[0];
     assert!(snapshot < 0, "the snapshot reads a deficit: {snapshot}");
@@ -192,7 +192,7 @@ fn a_week_51_refund_that_empties_the_wallet_is_a_deficit_year() {
     let wallet = Account::BankReserve(0);
     let rich = |sim: &mut Simulation| {
         let target = sim.world().get::<BankState>().reserve[0] - excess(sim, 0);
-        new_coins(sim, wallet, target.max(0) * 2 + 1_000_000);
+        new_coins(sim, wallet, target.max(0) * 2 + 100_000_000);
     };
     let plain = year_end_with(rich, None);
     let over = excess(&plain, 0);
@@ -201,8 +201,8 @@ fn a_week_51_refund_that_empties_the_wallet_is_a_deficit_year() {
     let g = (0..plain.world().get::<GroupTable>().count())
         .find(|&g| plain.world().get::<GroupTable>().is_player[g] == 0)
         .expect("a group") as i32;
-    // 100,000 over the excess: a shortfall the crown's purse can fill would be no deficit.
-    let refund = over + 100_000;
+    // 10,000,000 over the excess: a shortfall the crown's purse can fill would be no deficit.
+    let refund = over + 10_000_000;
     let company = Account::Group(g);
     let sim = year_end_with(rich, Some((wallet, company, DebtKind::TaxRefund, refund)));
     // The debt is touched by `finish_turn` alone, so the runs differ by the refund and by what the
@@ -240,7 +240,7 @@ fn make_poor(sim: &mut Simulation) {
     new_coins(
         sim,
         Account::Households(node),
-        target.max(0) * 2 + 1_000_000,
+        target.max(0) * 2 + 100_000_000,
     );
 }
 
@@ -277,13 +277,13 @@ fn week_51_arrears_that_refill_the_wallet_make_a_sound_year() {
 fn week_51_arrears_of_an_indebted_nation_are_split_with_its_fund() {
     let wallet = Account::BankReserve(0);
     let poor = |sim: &mut Simulation| {
-        fiscal::push_player_state_bond(sim, 0, 104_000);
+        fiscal::push_player_state_bond(sim, 0, 10_400_000);
         make_poor(sim);
     };
     let plain = year_end_with(poor, None);
     let (node, _) = capital(&plain, 0);
     let payer = Account::Households(node);
-    let toll = 10_000;
+    let toll = 1_000_000;
     let sim = year_end_with(poor, Some((payer, wallet, DebtKind::Toll, toll)));
     let to_wallet = wallet_of(&sim) - wallet_of(&plain);
     let to_fund = fiscal::fund_of(&sim, 0) - fiscal::fund_of(&plain, 0);
@@ -357,7 +357,7 @@ fn targets_follow_the_path_not_the_supply() {
     let mut sim = build_sample(&[]);
     let nations = cred(&sim).nation_count() as i32;
     for n in 0..nations as usize {
-        crate::common::fiscal::give_expected(&mut sim, n, 40_000);
+        crate::common::fiscal::give_expected(&mut sim, n, 4_000_000);
     }
     let before: Vec<(i64, i64)> = (0..nations)
         .map(|n| (excess(&sim, n), room(&sim, n)))
@@ -379,7 +379,7 @@ fn targets_follow_the_path_not_the_supply() {
     // The room is unchanged when the supply grows, and it rises when `E` is doubled (A3).
     assert_eq!(before, after);
     for n in 0..nations as usize {
-        crate::common::fiscal::give_expected(&mut sim, n, 80_000);
+        crate::common::fiscal::give_expected(&mut sim, n, 8_000_000);
     }
     for (n, wide) in before.iter().enumerate() {
         assert!(room(&sim, n as i32) > wide.1, "nation {n}");
@@ -403,7 +403,7 @@ fn missed_payment_zeroes_the_fiscal_score() {
 fn behind_now_is_copied_at_the_year_end() {
     let mut sim = build_sample(&[]);
     // A bond whose weekly principal no wallet of the sample can pay.
-    add_bond(&mut sim, !0, 1_000_000_000_000);
+    add_bond(&mut sim, !0, 100_000_000_000_000);
     run_to(&mut sim, 52);
     let c = cred(&sim);
     assert_eq!(c.behind_now[0], 1, "an empty wallet misses the payment");

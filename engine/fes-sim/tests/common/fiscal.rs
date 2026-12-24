@@ -292,8 +292,8 @@ pub fn indebted_world() -> Simulation {
     let source = fes_data::FileDataSource::new(fes_core::testing::free_data_dir());
     let mut sim = super::build(&source, 1);
     for n in 0..fiscal(&sim).nation_count() {
-        give_expected(&mut sim, n, 1_000_000);
-        push_player_state_bond(&mut sim, n, 10_400);
+        give_expected(&mut sim, n, 100_000_000);
+        push_player_state_bond(&mut sim, n, 1_040_000);
     }
     sim
 }

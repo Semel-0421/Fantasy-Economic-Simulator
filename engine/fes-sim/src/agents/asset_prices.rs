@@ -94,7 +94,7 @@ impl LandState {
         config: &SimulationConfig,
         n: usize,
     ) -> i64 {
-        let weekly = Fx::mul_int_raw(households.population[n], households.income_per_head[n]);
+        let weekly = Fx::mul_int_clamped(households.population[n], households.income_per_head[n]);
         weekly * i64::from(WEEKS_PER_YEAR) / 1_000_000 * config.land_rent_ppm
             / i64::from((self.plots[n] - self.used[n]).max(1))
     }
@@ -125,7 +125,9 @@ pub fn land_price(
     let premium = world
         .get::<AssetMarkets>()
         .property_premium(nodes, n as i32);
-    premium.mul_int(fundamental).max(1)
+    premium
+        .mul_int(fundamental)
+        .max(fes_data::money::LEAST_LAND_PRICE)
 }
 
 /// C# `LandState.SellForPlayer`: plots sold one at a time to the node's households, as far as they
@@ -223,11 +225,11 @@ pub fn asking_price(world: &WorldState, r: Refs, f: usize) -> i64 {
 }
 
 /// C# `ShareBook.Fundamental`: the asking price over the shares.
-/// The asking price less the facility's loans, over the shares outstanding, at least 1 (K3a).
+/// The asking price less the facility's loans, over the shares outstanding, at least `LEAST_SHARE_PRICE` (K3a).
 pub fn share_fundamental(world: &WorldState, r: Refs, f: usize) -> i64 {
     let held = asking_price(world, r, f) - facility_debt(world, f);
     let shares = outstanding(world, &r.db.config, ShareIssuer::Facility(f as i32));
-    (held / shares.max(1)).max(1)
+    (held / shares.max(1)).max(fes_data::money::LEAST_SHARE_PRICE)
 }
 
 /// C# `ShareBook.Price`: the fundamental times the premium of its continent's market (U2).
@@ -239,7 +241,7 @@ pub fn share_price(world: &WorldState, r: Refs, f: usize) -> i64 {
         .get::<AssetMarkets>()
         .nation_premium(nation)
         .mul_int(fundamental)
-        .max(1)
+        .max(fes_data::money::LEAST_SHARE_PRICE)
 }
 
 /// C# `VentureBook.Price`.
@@ -250,7 +252,7 @@ pub fn venture_price(world: &WorldState, config: &SimulationConfig, v: usize) ->
         .get::<AssetMarkets>()
         .stock_premium(ventures.continent[v])
         .mul_int(fundamental)
-        .max(1)
+        .max(fes_data::money::LEAST_VENTURE_PRICE)
 }
 
 /// C# `ShortRules.Required`: `share` of what buying back the short sales held at `bank` costs.

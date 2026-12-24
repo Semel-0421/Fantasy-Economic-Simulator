@@ -256,7 +256,7 @@ impl DetailedJob<'_> {
         for ((contract, replacement, good), units) in charges {
             let cell = u(self.find_nearest_cell(destination, good));
             let value = units * i64::from(self.p.price[cell]);
-            let due = Fx::mul_int_raw(value, self.toll_rate_by(route, good));
+            let due = Fx::mul_int_clamped(value, self.toll_rate_by(route, good));
             if let Some(id) = contract.filter(|id| self.s.carriage_progress.contains_key(id)) {
                 paid += self.pay_contract_toll(id, replacement, destination, treasury, due);
             } else {

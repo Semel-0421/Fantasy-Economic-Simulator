@@ -12,6 +12,7 @@ use crate::world::{Component, EditUndo, NodeBanks, NodeTable, PartialUndo, Rollb
 use crate::SimContext;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
+use fes_data::money::{LEAST_DEALER_MARGIN, MOST_PRICE_WITHOUT_BID};
 use std::collections::BTreeMap;
 use storage::StorageBook;
 
@@ -89,10 +90,10 @@ impl MarketStore {
     }
 }
 
-/// Maximum whole-coin bid with positive resale margin before other costs.
+/// The highest bid that leaves the dealer its least margin before other costs.
 /// Callers still check unfilled retail demand, carrying capacity and spendable dealer cash.
 pub fn dealer_offer(retail: i32) -> i32 {
-    retail.saturating_sub(1).max(0)
+    retail.saturating_sub(LEAST_DEALER_MARGIN).max(0)
 }
 
 /// One price band of the marginal schedule, in local whole coins.
@@ -207,7 +208,7 @@ impl WholesaleBids {
         }
         let markets = ctx.world.get::<MarketStore>();
         let intake_price = i64::from(markets.price[cell]);
-        if intake_price <= 1 || capacity <= 0 {
+        if intake_price <= i64::from(MOST_PRICE_WITHOUT_BID) || capacity <= 0 {
             return None;
         }
         let probe = ctx.world.probe();
@@ -445,7 +446,7 @@ impl<'a> WholesaleProjection<'a> {
                 operating_costs: TaxAmount::from_raw(luxury + storage + commission),
                 rate_permille,
             },
-            retail,
+            retail - i64::from(LEAST_DEALER_MARGIN),
             waited,
             &[],
         );
@@ -485,7 +486,7 @@ fn facility_bands(
                 operating_costs: TaxAmount::from_raw(storage),
                 rate_permille,
             },
-            lack.cap,
+            lack.cap - i64::from(LEAST_DEALER_MARGIN),
             1,
             &[],
         );
@@ -543,8 +544,8 @@ mod wholesale_tests {
                 ahead: 1,
                 taxed: 0,
             },
-            retail: RetailPrice::Anchor(10),
-            intake_price: 10,
+            retail: RetailPrice::Anchor(1_000),
+            intake_price: 1_000,
             next_clearance: 1,
             period: 1,
             turn: 0,
@@ -568,7 +569,7 @@ mod wholesale_tests {
                 .map(|_| FacilityLack {
                     cell: 0,
                     units: i64::from(rng.next_int(300)),
-                    cap: i64::from(rng.next_int(80)),
+                    cap: 100 * i64::from(rng.next_int(80)),
                 })
                 .collect();
             lacks.sort_by_key(|lack| std::cmp::Reverse(lack.cap));
@@ -615,7 +616,8 @@ mod wholesale_tests {
                 operating_costs: TaxAmount::from_raw(storage),
                 rate_permille: rate,
             };
-            if marginal_bid(margin, lack.cap, 1, &[]) <= 0 {
+            let most = lack.cap - i64::from(LEAST_DEALER_MARGIN);
+            if marginal_bid(margin, most, 1, &[]) <= 0 {
                 continue;
             }
             served += units;
@@ -669,15 +671,15 @@ mod wholesale_tests {
 
     #[test]
     fn storage_lowers_the_bid_for_each_additional_week() {
-        assert_eq!(queued_sale().schedule(0).proceeds(0, 2, 100), 18);
+        assert_eq!(queued_sale().schedule(0).proceeds(0, 2, 10_000), 1_800);
         let mut projection = queued_sale();
         projection.storage_permille = 100;
         let mut sale = projection.schedule(0);
-        let first = sale.quote(2, 100);
-        assert_eq!((first.units, first.price), (1, 8));
+        let first = sale.quote(2, 10_000);
+        assert_eq!((first.units, first.price), (1, 899));
         sale.record_fill(first.units);
-        let next = sale.quote(1, 100);
-        assert_eq!((next.units, next.price), (1, 7));
+        let next = sale.quote(1, 10_000);
+        assert_eq!((next.units, next.price), (1, 799));
     }
 
     #[test]

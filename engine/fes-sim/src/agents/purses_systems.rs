@@ -20,7 +20,7 @@ use fes_core::Fx;
 
 /// C# `HouseholdCash.LuxuryTax`: what a node paid beyond the week's necessities, taxed.
 fn luxury_tax(spent: i64, desired_necessity: i64, rate_raw: i64) -> i64 {
-    Fx::mul_int_raw((spent - desired_necessity).max(0), rate_raw)
+    Fx::mul_int_clamped((spent - desired_necessity).max(0), rate_raw)
 }
 
 /// `agents.household_spending`.

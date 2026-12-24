@@ -351,15 +351,15 @@ fn construction_agrees_with_the_quarter_fold() {
 /// Buys a bond of nation 0 for the player.
 fn buy_state_bond(ctx: &mut SimContext) {
     for coins in &mut ctx.world.get_mut::<crate::agents::PlayerState>().coins {
-        *coins += 1000;
+        *coins += 100_000;
     }
     // Room for the sale: a state borrows against its expected tax.
     ctx.world
         .get_mut::<crate::economy::fiscal::Fiscal>()
-        .expected[0] = 1_000_000;
+        .expected[0] = 100_000_000;
     BuyBond {
         issuer: !0,
-        amount: 100,
+        amount: 10_000,
     }
     .apply(ctx);
 }
@@ -385,7 +385,7 @@ fn public_wages_by_source_add_up_to_public_wages() {
     use BoundaryLine::*;
     let mut sim = fixture();
     let ctx = sim.context_mut();
-    ctx.world.get_mut::<BankState>().reserve[0] += 1_000_000;
+    ctx.world.get_mut::<BankState>().reserve[0] += 100_000_000;
     let owner = &mut ctx.world.get_mut::<RoadState>().owner;
     owner[0] = 0;
     for week in 0..26 {
@@ -438,11 +438,11 @@ fn a_bought_state_bond_is_marked_as_bond_wages() {
     let mut sim = fixture();
     sim.step().unwrap();
     buy_state_bond(sim.context_mut());
-    assert_eq!(bond_wages(&mut sim), 100);
+    assert_eq!(bond_wages(&mut sim), 10_000);
     let services = &sim.context().services;
     let (db, map) = (&services.database, &services.map);
     let mut loaded = Simulation::load((**db).clone(), (**map).clone(), &sim.save()).unwrap();
-    assert_eq!(bond_wages(&mut loaded), 100);
+    assert_eq!(bond_wages(&mut loaded), 10_000);
     for sim in [&mut sim, &mut loaded] {
         sim.step().unwrap();
         let nodes = sim.context().services.get::<NodeTable>();
@@ -473,7 +473,7 @@ fn a_preview_leaves_no_mark() {
     let before = super::save_section(sim.world());
     let order = BuyBond {
         issuer: !0,
-        amount: 100,
+        amount: 10_000,
     };
     assert_eq!(sim.preview_queued(&order).error, None);
     assert_eq!(sim.world().stats_series.public_wages, marks);

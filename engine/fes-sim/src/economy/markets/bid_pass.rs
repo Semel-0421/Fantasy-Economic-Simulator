@@ -145,7 +145,7 @@ impl WholesaleBidPass {
         let mut queued = std::mem::take(&mut scratch.queued);
         for cell in start..end {
             let capacity = markets.consign_room(cell);
-            if markets.price[cell] <= 1 || capacity <= 0 {
+            if markets.price[cell] <= fes_data::money::MOST_PRICE_WITHOUT_BID || capacity <= 0 {
                 continue;
             }
             probe.count(Counter::WholesaleProjections, 1);

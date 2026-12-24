@@ -21,8 +21,8 @@ use fes_data::{map::RouteDef, MapDef};
 const DECISION: i32 = WEEKS_PER_QUARTER;
 const SOURCE_MARKET: &str = "aur_n1_r2_c1_v1";
 const DESTINATION_MARKET: &str = "bor_n1_r1_c2_v1";
-const COST: i64 = 50;
-const CASH: i64 = 500;
+const COST: i64 = 5_000;
+const CASH: i64 = 50_000;
 const HIGH_RATE: i32 = 800;
 const LOW_RATE: i32 = 200;
 const REVIEW: i32 = 2 * WEEKS_PER_QUARTER;
@@ -49,11 +49,11 @@ fn decision_fixture(
     minimum_weeks: i32,
     configure_map: impl FnOnce(&mut MapDef),
 ) -> Fixture {
-    let mut fixture = Fixture::configured(mode, 100_000, Fx::ZERO, |database, map| {
+    let mut fixture = Fixture::configured(mode, 10_000_000, Fx::ZERO, |database, map| {
         let config = &mut database.config;
         config.relocation_fixed_cost = cost;
         config.relocation_minimum_weeks = minimum_weeks;
-        config.relocation_weekly_caps.fill(1_000_000);
+        config.relocation_weekly_caps.fill(100_000_000);
         config.international_bank_reserve_share = Fx::from_permille(10);
         config.licensed_merchant_permille = 0;
         map.routes.clear();
@@ -164,11 +164,11 @@ fn offer_trade(fixture: &mut Fixture, source_node: i32, buyer_node: i32, retail:
     let supply = markets.try_find_cell(source_node as usize, good).unwrap();
     let demand = markets.try_find_cell(buyer_node as usize, good).unwrap();
     assert!(markets.consign_owned(supply, Account::Group(vendor), 32));
-    markets.price[supply] = 1;
+    markets.price[supply] = 100;
     markets.price[demand] = retail;
     markets.weekly_demand[demand] = 100;
     world.get_mut::<HouseholdCash>().pending_units[demand] = 100;
-    seed(world, Account::Households(buyer_node), 100_000);
+    seed(world, Account::Households(buyer_node), 10_000_000);
 }
 
 fn week(fixture: &mut Fixture, turn: i32) {
@@ -180,7 +180,7 @@ fn destination_trade(fixture: &mut Fixture, company: i32) {
     let destination = fixture.destination;
     let consumer = node(fixture, DESTINATION_MARKET);
     add_member(fixture, company, destination, 0);
-    offer_trade(fixture, destination, consumer, 100);
+    offer_trade(fixture, destination, consumer, 10_000);
 }
 
 fn movement(fixture: &Fixture, company: i32) -> Option<&super::Move> {
@@ -278,11 +278,11 @@ fn chooses_the_highest_positive_gain_then_the_lowest_destination_id() {
         for tie in [false, true] {
             let mut fixture =
                 decision_fixture(mode, COST, TRAVEL + 1, add_second_destination_nation);
-            let (company, row) = add_company(&mut fixture, mode, COST + CASH, 1_000);
+            let (company, row) = add_company(&mut fixture, mode, COST + CASH, 100_000);
             let origin = fixture.origin;
             let consumer = node(&fixture, SOURCE_MARKET);
             // The member keeps earning from the same home market in either alternative.
-            offer_trade(&mut fixture, origin, consumer, 100);
+            offer_trade(&mut fixture, origin, consumer, 10_000);
             let mut destinations = [node(&fixture, "bor_n1"), node(&fixture, "bor_n2")];
             destinations.sort_unstable();
             announce(&mut fixture, origin, DECISION - 1, DECISION, HIGH_RATE);
@@ -350,7 +350,7 @@ fn twice_the_reserve_target_is_inclusive_at_decision_and_review() {
             // Two source coins buy one destination coin, the unit of the threshold.
             let principal = 2 * limit;
             assert!(
-                (32..1_000_000).contains(&principal),
+                (3_200..100_000_000).contains(&principal),
                 "fixture principal {principal}"
             );
             let (company, _) = add_company(
@@ -451,10 +451,10 @@ fn each_encumbrance_keeps_its_row_home_in_the_old_currency() {
     for mode in [1, 2] {
         for encumbered in [false, true] {
             let mut fixture = decision_fixture(mode, COST, TRAVEL + 1, |_| {});
-            let (company, control) = add_company(&mut fixture, mode, COST + CASH, 5);
+            let (company, control) = add_company(&mut fixture, mode, COST + CASH, 500);
             let origin = fixture.origin;
             let destination = fixture.destination;
-            let rows = std::array::from_fn(|_| add_member(&mut fixture, company, origin, 5));
+            let rows = std::array::from_fn(|_| add_member(&mut fixture, company, origin, 500));
             destination_trade(&mut fixture, company);
             set_rates(&mut fixture, LOW_RATE);
             if encumbered {
@@ -483,7 +483,7 @@ fn each_encumbrance_keeps_its_row_home_in_the_old_currency() {
                     if encumbered { origin } else { destination },
                     "mode {mode}, encumbered {encumbered}, row {row}"
                 );
-                assert_eq!(balance(world, Account::Merchant(row)), 5);
+                assert_eq!(balance(world, Account::Merchant(row)), 500);
             }
         }
     }
@@ -491,7 +491,7 @@ fn each_encumbrance_keeps_its_row_home_in_the_old_currency() {
 
 #[test]
 fn quarter_review_cancels_when_staying_wins_and_ignores_the_paid_cost() {
-    const SUNK: i64 = 1_000;
+    const SUNK: i64 = 100_000;
     for mode in [1, 2] {
         for staying_wins in [false, true] {
             let mut fixture = decision_fixture(mode, SUNK, DECISION + 1, |_| {});
@@ -509,10 +509,10 @@ fn quarter_review_cancels_when_staying_wins_and_ignores_the_paid_cost() {
                 week(&mut fixture, turn);
             }
 
-            // Same 32-unit, 100-coin opportunity on both sides. Finishing in one week
-            // instead of returning in three cannot earn back the 1,000-coin sunk cost.
+            // Same 32-unit, 100-gold opportunity on both sides. Finishing in one week
+            // instead of returning in three cannot earn back the 1,000-gold sunk cost.
             let consumer = node(&fixture, SOURCE_MARKET);
-            offer_trade(&mut fixture, origin, consumer, 100);
+            offer_trade(&mut fixture, origin, consumer, 10_000);
             let destination = fixture.destination;
             announce(&mut fixture, origin, REVIEW - 1, REVIEW, 0);
             announce(
@@ -559,17 +559,17 @@ fn assert_completes_after_en_route(
     assert_eq!(Account::Group(company).node(world), fixture.destination);
     assert_eq!(Account::Merchant(row).node(world), fixture.destination);
     assert_eq!(balance(world, Account::Group(company)), CASH);
-    assert_eq!(balance(world, Account::Merchant(row)), 20);
+    assert_eq!(balance(world, Account::Merchant(row)), 2_000);
     assert_eq!(
         fixture.reserves(),
-        [reserves[0] + CASH + 20, reserves[1] - CASH - 20]
+        [reserves[0] + CASH + 2_000, reserves[1] - CASH - 2_000]
     );
     assert_eq!(fixture.currencies(), totals);
 }
 
 fn run_to_completion(mode: i32, reload: bool) -> Vec<u8> {
     let mut fixture = decision_fixture(mode, COST, TRAVEL + 1, |_| {});
-    let (company, row) = add_company(&mut fixture, mode, COST + CASH, 20);
+    let (company, row) = add_company(&mut fixture, mode, COST + CASH, 2_000);
     destination_trade(&mut fixture, company);
     set_rates(&mut fixture, LOW_RATE);
     let reserves = fixture.reserves();

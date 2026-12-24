@@ -59,10 +59,10 @@ fn offers_cover_the_amount_with_at_most_a_unit_over() {
 fn rich_nation_pays_from_excess_and_sells_no_bond() {
     let mut x = Crisis::new(&[], &[]);
     x.open_room();
-    x.set_excess(1_000);
+    x.set_excess(100_000);
     x.set_bullion(300, 0);
     x.begin(YEAR);
-    for left in [700, 400] {
+    for left in [70_000, 40_000] {
         assert_eq!(x.week(), (BILL, 0, 0, 0, 0));
         assert_eq!((x.excess(), x.offered()), (left, (0, 0)));
     }
@@ -73,12 +73,12 @@ fn rich_nation_pays_from_excess_and_sells_no_bond() {
 fn the_state_never_spends_a_groups_claim() {
     let mut x = Crisis::new(&[], &[]);
     let (n, g) = (x.n, entrusting_group(x.sim(), x.n));
-    give_claim(x.sim_mut(), g, n, 500);
+    give_claim(x.sim_mut(), g, n, 50_000);
     fiscal::drain_wallet(x.sim_mut(), n);
     let custody = x.sim().world().get::<BankState>().national_custody.clone();
     x.begin(YEAR);
     assert_eq!(x.week(), (0, 0, 0, 0, BILL));
-    assert_eq!(claim(x.sim(), g), (500, n as i32));
+    assert_eq!(claim(x.sim(), g), (50_000, n as i32));
     let bank = x.sim().world().get::<BankState>();
     assert_eq!(bank.national_custody, custody);
 }
@@ -87,12 +87,12 @@ fn the_state_never_spends_a_groups_claim() {
 fn bonds_are_sold_before_the_wallet_goes_under_target() {
     let mut x = Crisis::new(&[], &[]);
     x.open_room();
-    x.set_excess(100);
+    x.set_excess(10_000);
     x.begin(YEAR);
-    assert_eq!(x.week(), (100, 0, 200, 0, 0));
-    assert_eq!((x.excess(), x.bonds()), (0, 200));
+    assert_eq!(x.week(), (10_000, 0, 20_000, 0, 0));
+    assert_eq!((x.excess(), x.bonds()), (0, 20_000));
     assert_eq!(x.week(), (0, 0, BILL, 0, 0));
-    assert_eq!((x.excess(), x.bonds()), (0, 500));
+    assert_eq!((x.excess(), x.bonds()), (0, 50_000));
 }
 
 /// A8: a bill sells no bond beyond the room, and the service stays inside the pledge.
@@ -101,8 +101,8 @@ fn the_bill_sells_no_bond_beyond_the_room() {
     let mut x = Crisis::new(&[], &[]);
     let n = x.n;
     let small = (1..10_000).find(|&e| {
-        fiscal::give_expected(x.sim_mut(), n, e * 10);
-        (50..BILL).contains(&fiscal::desk_room(x.sim(), n))
+        fiscal::give_expected(x.sim_mut(), n, e * 1000);
+        (5000..BILL).contains(&fiscal::desk_room(x.sim(), n))
     });
     assert!(small.is_some(), "an expectation with a small room");
     let room = fiscal::desk_room(x.sim(), n);
@@ -134,26 +134,26 @@ fn nation_sells_bullion_before_it_sells_bonds() {
         x.c.assert_offer("after the bill");
     }
     assert_eq!(x.solith(), (273, 3, 24));
-    assert_eq!((x.c.sale_proceeds(), x.bonds()), (2_400, 0));
+    assert_eq!((x.c.sale_proceeds(), x.bonds()), (240_000, 0));
 }
 
 #[test]
 fn receipts_are_plain_wallet_money() {
     let mut x = Crisis::new(&[], &[]);
-    x.set_target(100);
+    x.set_target(10_000);
     x.set_excess(0);
     x.set_bullion(10, 0);
     let mid = x.c.mid;
-    x.c.markets_mut().price[mid] = 60;
+    x.c.markets_mut().price[mid] = 6000;
     let crown = x.c.crown();
     assert!(x.c.consign(mid, crown, 1));
     x.buy(mid, 1);
-    assert_eq!((x.wallet(), x.excess()), (160, 60));
+    assert_eq!((x.wallet(), x.excess()), (16_000, 6000));
     let n = x.n;
-    let parts = x.bills(|x| pay_bill(x.sim_mut().context_mut(), n, 40));
-    assert_eq!(parts, (40, 0, 0, 0, 0));
-    assert_eq!((x.wallet(), x.excess()), (120, 20));
-    assert_eq!(x.c.sale_proceeds(), 60);
+    let parts = x.bills(|x| pay_bill(x.sim_mut().context_mut(), n, 4000));
+    assert_eq!(parts, (4000, 0, 0, 0, 0));
+    assert_eq!((x.wallet(), x.excess()), (12_000, 2000));
+    assert_eq!(x.c.sale_proceeds(), 6000);
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn no_buyer_sends_the_bill_to_bonds() {
 
 #[test]
 fn offer_restores_a_wallet_under_its_target() {
-    for (excess, units) in [(-40, 4), (0, 3), (300, 0), (900, 0)] {
+    for (excess, units) in [(-4000, 4), (0, 3), (30_000, 0), (90_000, 0)] {
         let mut x = Crisis::new(&[], &[]);
         x.set_bullion(1_000, 0);
         x.set_excess(excess);
@@ -190,16 +190,16 @@ fn spending_after_the_offer_can_leave_a_bill_short() {
             x.open_room();
         }
         x.set_bullion(100, 0);
-        x.set_excess(600);
+        x.set_excess(60_000);
         x.begin(YEAR);
         assert_eq!(x.week(), (BILL, 0, 0, 0, 0));
         assert_eq!((x.excess(), x.offered()), (BILL, (0, 0)));
         let n = x.n;
-        fiscal::take_from_wallet(x.sim_mut(), n, 15);
+        fiscal::take_from_wallet(x.sim_mut(), n, 1500);
         let short = if room {
-            (285, 0, 15, 0, 0)
+            (28_500, 0, 1500, 0, 0)
         } else {
-            (285, 0, 0, 15, 0)
+            (28_500, 0, 0, 1500, 0)
         };
         assert_eq!(x.week(), short);
         assert_eq!(x.solith().2, 0);
@@ -219,7 +219,7 @@ fn full_market_does_not_send_pieces() {
     x.open_room();
     x.set_bullion(100, 0);
     x.give_plate(9);
-    x.set_excess(-40);
+    x.set_excess(-4000);
     let mid = x.c.mid;
     leave_room(&mut x, mid, 2);
     x.begin(YEAR);
@@ -234,7 +234,7 @@ fn pieces_cover_only_what_bullion_lacks() {
         let mut x = Crisis::new(&[], &[]);
         x.set_bullion(metal, metal);
         x.give_plate(40);
-        x.set_excess(-2_000);
+        x.set_excess(-200_000);
         x.offer(BILL);
         assert_eq!(x.offered(), offered);
         assert_eq!(x.crown_plate(), (40 - pieces, pieces));
@@ -258,7 +258,7 @@ fn the_states_pieces_go_before_the_crowns() {
 fn bullion_offer_is_capped_at_a_tenth_a_week() {
     let mut x = Crisis::new(&[], &[]);
     x.set_bullion(1_000, 0);
-    x.offer(50_000);
+    x.offer(5_000_000);
     assert_eq!(x.offered(), (100, 0));
 }
 
@@ -267,7 +267,7 @@ fn unsold_metal_returns_to_the_reserve() {
     let mut x = Crisis::new(&[], &[]);
     x.set_bullion(300, 200);
     x.give_plate(5);
-    x.set_excess(-20_000);
+    x.set_excess(-2_000_000);
     x.begin(1);
     assert_eq!((x.offered(), x.crown_plate()), ((30, 20), (0, 5)));
     x.week();
@@ -284,29 +284,29 @@ fn unsold_metal_returns_to_the_reserve() {
 fn partly_sold_offer_reaches_the_wallet_once() {
     let mut x = Crisis::new(&[], &[]);
     x.set_bullion(100, 0);
-    x.set_excess(-700);
+    x.set_excess(-70_000);
     x.begin(YEAR);
     assert_eq!(x.solith(), (90, 10, 0));
     let wallet = x.wallet();
     x.buy(x.c.mid, 4);
-    assert_eq!((x.wallet(), x.c.sale_proceeds()), (wallet + 400, 400));
+    assert_eq!((x.wallet(), x.c.sale_proceeds()), (wallet + 40_000, 40_000));
     assert_eq!(x.week(), (0, 0, 0, BILL, 0));
     let (bullion, offered, sold) = x.solith();
     assert_eq!((bullion + offered, sold), (96, 4));
-    assert_eq!(x.wallet(), wallet + 400 - BILL);
-    assert_eq!(x.c.sale_proceeds(), 400);
+    assert_eq!(x.wallet(), wallet + 40_000 - BILL);
+    assert_eq!(x.c.sale_proceeds(), 40_000);
 }
 
 #[test]
 fn offered_bullion_is_not_minted() {
     let mut x = Crisis::new(&["economy.coinage"], &["emergency.chance_permille,0"]);
     x.set_bullion(100, 0);
-    x.set_excess(-20_000);
+    x.set_excess(-2_000_000);
     x.begin(3 * YEAR);
     let continent = fiscal::continent_of(x.sim(), x.n);
     let world = &mut x.sim_mut().context_mut().world;
     let supply = world.get::<fes_sim::economy::CurrencyState>().coin_supply[continent];
-    world.get_mut::<Coinage>().path_target[continent] = supply + 1_000_000;
+    world.get_mut::<Coinage>().path_target[continent] = supply + 100_000_000;
     set_turn(x.sim_mut(), YEAR);
     fes_sim::System::execute(
         &mut fes_sim::economy::coinage_system::CoinageSystem,
@@ -329,14 +329,14 @@ fn crown_pieces_sold_reach_the_purse_once() {
     let (wallet, n) = (x.wallet(), x.n);
     x.buy(x.plate, 3);
     assert_eq!(x.wallet(), wallet);
-    assert_eq!(fiscal::crown_of(x.sim(), n), 300);
+    assert_eq!(fiscal::crown_of(x.sim(), n), 30_000);
     // SC11: the purse gives the bill its coins before a bond is sold.
     assert_eq!(x.week(), (0, BILL, 0, 0, 0));
     assert_eq!((x.wallet(), x.bonds()), (wallet, 0));
     let c = x.cred();
-    assert_eq!((c.pieces_sold[n], c.crown_sales[n]), (3, 300));
+    assert_eq!((c.pieces_sold[n], c.crown_sales[n]), (3, 30_000));
     let f = fiscal::fiscal(x.sim());
-    assert_eq!((f.crown_received[n], f.crown_granted[n]), (300, 300));
+    assert_eq!((f.crown_received[n], f.crown_granted[n]), (30_000, 30_000));
     assert_eq!(f.receipts_year[n], 0, "no tax");
     assert_eq!(x.solith(), (0, 0, 0));
     assert_eq!(x.c.sale_proceeds(), 0);
@@ -346,10 +346,10 @@ fn crown_pieces_sold_reach_the_purse_once() {
 fn the_purse_gives_what_the_excess_lacks() {
     // (excess, purse, parts, purse after the bill)
     for (excess, purse, parts, left) in [
-        (100, 500, (100, 200, 0, 0, 0), 300),
-        (100, 50, (100, 50, 150, 0, 0), 0),
-        (400, 500, (300, 0, 0, 0, 0), 500),
-        (0, 500, (0, 300, 0, 0, 0), 200),
+        (10_000, 50_000, (10_000, 20_000, 0, 0, 0), 30_000),
+        (10_000, 5000, (10_000, 5000, 15_000, 0, 0), 0),
+        (40_000, 50_000, (30_000, 0, 0, 0, 0), 50_000),
+        (0, 50_000, (0, 30_000, 0, 0, 0), 20_000),
     ] {
         let mut x = Crisis::new(&[], &[]);
         x.open_room();
@@ -371,12 +371,12 @@ fn the_purse_gives_what_the_excess_lacks() {
 fn neither_the_mint_nor_the_court_buys_the_crowns_pieces() {
     let mut x = Crisis::new(&["economy.mint_bids", "economy.treasure"], &[]);
     x.give_plate(5);
-    x.set_excess(20_000);
+    x.set_excess(2_000_000);
     let n = x.n;
-    fiscal::fill_purse(x.sim_mut(), n, 50_000);
+    fiscal::fill_purse(x.sim_mut(), n, 5_000_000);
     let holder = fes_sim::economy::treasure::Holder::Crown(n as i32);
     let ctx = x.c.sim.context_mut();
-    assert_eq!(fes_sim::economy::treasure::offer(ctx, holder, 500), 5);
+    assert_eq!(fes_sim::economy::treasure::offer(ctx, holder, 50_000), 5);
     x.week();
     assert_eq!(x.crown_plate(), (0, 5));
     x.set_bullion(1_000_000, 1_000_000);
@@ -408,7 +408,7 @@ fn only_a_lack_of_buyers_counts_as_unsold() {
         ("buyers", |_| (), 0),
         ("no buyers", Crisis::drain_buyers, BILL),
         (
-            "a buyer for 120",
+            "a buyer for 12,000",
             |x| {
                 x.drain_buyers();
                 let bank = x.sim().world().get::<FundTable>().bank[..]
@@ -418,17 +418,20 @@ fn only_a_lack_of_buyers_counts_as_unsold() {
                 let fund = Account::BankFund(bank.expect("a fund"));
                 let own = fiscal::own_account(x.sim(), x.n);
                 let world = &mut x.sim_mut().context_mut().world;
-                assert_eq!(transfer(world, own, fund, 120, TransferKind::Transfer), 120);
+                assert_eq!(
+                    transfer(world, own, fund, 12_000, TransferKind::Transfer),
+                    12_000
+                );
             },
-            BILL - 120,
+            BILL - 12_000,
         ),
         (
             "a small room",
             |x| {
                 let n = x.n;
                 let small = (1..10_000).find(|&e| {
-                    fiscal::give_expected(x.sim_mut(), n, e * 10);
-                    (50..BILL).contains(&fiscal::desk_room(x.sim(), n))
+                    fiscal::give_expected(x.sim_mut(), n, e * 1000);
+                    (5000..BILL).contains(&fiscal::desk_room(x.sim(), n))
                 });
                 assert!(small.is_some());
             },
@@ -481,24 +484,30 @@ fn only_a_lack_of_buyers_counts_as_unsold() {
     }
 }
 
-/// The offers end a sale whatever the number of buyers; the desk's rounding, under a coin for each
-/// buyer who can pay, is no lack of them.
+/// The offers end a sale whatever the number of buyers; a gap under `LEAST_BOND_GAP` for each buyer
+/// who can pay, as the desk's rounding leaves, is no lack of them.
 #[test]
 fn a_small_lack_of_buyers_counts_and_the_desks_rounding_does_not() {
-    // (each buyer's offer, those with coins, asked over a coin a buyer, raised, unsold)
+    // (each buyer's offer, those with coins, asked over 100 a buyer, raised, unsold)
     type Case = (i64, fn(i64) -> i64, i64, fn(i64) -> i64, fn(i64) -> i64);
     let cases: [(&str, Case); 5] = [
-        ("the offers end the sale", (1, |k| k, 2, |k| k, |_| 2)),
-        ("rounding", (10, |k| k, 2, |k| k, |_| 0)),
-        ("offers without coins", (10, |_| 2, 0, |_| 2, |k| k - 2)),
-        // The known limit: such a lack counts only from as many coins as there are buyers who pay.
+        (
+            "the offers end the sale",
+            (100, |k| k, 200, |k| k * 100, |_| 200),
+        ),
+        ("rounding", (1000, |k| k, 2, |k| k * 100, |_| 0)),
+        (
+            "offers without coins",
+            (1000, |_| 2, 0, |_| 200, |k| (k - 2) * 100),
+        ),
+        // The known limit: such a lack counts only from 100 coins for each buyer who pays.
         (
             "as many without coins",
-            (10, |k| k / 2, 0, |k| k / 2, |k| k - k / 2),
+            (1000, |k| k / 2, 0, |k| k / 2 * 100, |k| (k - k / 2) * 100),
         ),
         (
             "fewer without coins",
-            (10, |k| k / 2 + 1, 0, |k| k / 2 + 1, |_| 0),
+            (1000, |k| k / 2 + 1, 0, |k| (k / 2 + 1) * 100, |_| 0),
         ),
     ];
     for (what, (offer, rich, over, raised, unsold)) in cases {
@@ -527,7 +536,7 @@ fn a_small_lack_of_buyers_counts_and_the_desks_rounding_does_not() {
             }
         }
         *ctx.services.get_mut::<BondOffers>() = offers;
-        let parts = x.bills(|x| pay_bill(x.sim_mut().context_mut(), n, k + over));
+        let parts = x.bills(|x| pay_bill(x.sim_mut().context_mut(), n, k * 100 + over));
         assert_eq!(parts.2, raised(k), "{what}: {parts:?}");
         assert_eq!(x.unsold(), unsold(k), "{what}: {k} buyers");
     }
@@ -598,7 +607,7 @@ fn a_nation_behind_drops_its_bill_the_same_week() {
     let n = x.n;
     x.open_room();
     x.set_bullion(100, 0);
-    fiscal::add_player_state_bond(x.sim_mut(), n, 100_000_000);
+    fiscal::add_player_state_bond(x.sim_mut(), n, 10_000_000_000);
     x.begin(YEAR);
     assert_eq!(x.week(), (0, 0, 0, 0, BILL));
     assert!(x.sim().world().get::<BankState>().held(n));
@@ -611,12 +620,12 @@ fn a_nation_behind_drops_its_bill_the_same_week() {
 fn bill_reaches_the_towns_and_conserves_coins() {
     let mut x = Crisis::new(&[], &[]);
     x.open_room();
-    x.set_excess(120);
+    x.set_excess(12_000);
     let continents = common::coin_gap(x.sim());
     let homes = |x: &Crisis| -> i64 { x.sim().world().get::<HouseholdCash>().cash.iter().sum() };
     x.begin(YEAR);
     let before = homes(&x);
-    assert_eq!(x.week(), (120, 0, 180, 0, 0));
+    assert_eq!(x.week(), (12_000, 0, 18_000, 0, 0));
     let records = fiscal::turn_records(x.sim());
     let wages: i64 = records
         .iter()
@@ -705,7 +714,7 @@ fn the_last_bills_flag_is_saved_and_bills_nothing_more() {
 #[test]
 fn a_nation_without_towns_to_pay_keeps_its_coins() {
     let mut x = Crisis::new(&[], &[]);
-    x.set_excess(1_000);
+    x.set_excess(100_000);
     let world = &mut x.sim_mut().context_mut().world;
     world
         .get_mut::<fes_sim::economy::HouseholdState>()
@@ -714,7 +723,7 @@ fn a_nation_without_towns_to_pay_keeps_its_coins() {
     let n = x.n;
     let parts = x.bills(|x| pay_bill(x.sim_mut().context_mut(), n, BILL));
     assert_eq!(parts, (0, 0, 0, 0, BILL));
-    assert_eq!(x.excess(), 1_000);
+    assert_eq!(x.excess(), 100_000);
 }
 
 /// The emergency events of the turn just run, as (nation, kind, year, started).
@@ -761,7 +770,7 @@ fn an_emergency_runs_its_weeks_and_no_second_starts_while_it_lasts() {
 fn nation_in_an_emergency_buys_no_metal() {
     let mut sim = build_sample(&["emergency.chance_permille,0"]);
     let n = 0;
-    fiscal::set_short(&mut sim, n, -20_000);
+    fiscal::set_short(&mut sim, n, -2_000_000);
     start_emergency(&mut sim, n, 2);
     // The draw's own week: the flag was fixed before it.
     let suspended = |sim: &Simulation| purchases_suspended(sim.world(), n);
@@ -851,9 +860,9 @@ fn offers_and_bills_are_saved_and_loaded() {
     while sim.turn() < YEAR - 3 {
         sim.step().expect("step");
     }
-    fiscal::set_short(&mut sim, 0, 2_000);
+    fiscal::set_short(&mut sim, 0, 200_000);
     start_emergency(&mut sim, 0, 5);
-    fes_sim::economy::emergency::offer_metal(sim.context_mut(), 0, 300);
+    fes_sim::economy::emergency::offer_metal(sim.context_mut(), 0, 30_000);
     let offered = |sim: &Simulation| {
         let c = sim.world().get::<Coinage>();
         c.offered[0][0] + c.offered[1][0]
@@ -882,10 +891,10 @@ fn a_crowns_lot_is_saved_and_checked() {
     let mut c = common::sovereign_lots::capital(&["emergency.chance_permille,0"]);
     let (purse, mid, produce) = (c.privy_purse(), c.mid, c.produce);
     let ctx = c.sim.context_mut();
-    assert!(!consign_sovereign(ctx, mid, purse, 3, 25), "no raw metal");
+    assert!(!consign_sovereign(ctx, mid, purse, 3, 2500), "no raw metal");
     let nobody = Account::CrownPurse(i32::MAX);
-    assert!(!consign_sovereign(ctx, produce, nobody, 3, 25));
-    assert!(consign_sovereign(ctx, produce, purse, 3, 25));
+    assert!(!consign_sovereign(ctx, produce, nobody, 3, 2500));
+    assert!(consign_sovereign(ctx, produce, purse, 3, 2500));
     let loaded = reload(&c.sim);
     assert_eq!(loaded.world_hash(), c.sim.world_hash());
     let markets = loaded.world().get::<fes_sim::economy::MarketStore>();
@@ -921,7 +930,7 @@ fn poor_nation_reaches_deficit_years_and_a_rising_debt() {
     let n = x.n;
     set_turn(x.sim_mut(), YEAR);
     x.open_room();
-    fiscal::give_expected(x.sim_mut(), n, 20_000);
+    fiscal::give_expected(x.sim_mut(), n, 2_000_000);
     fiscal::drain_wallet(x.sim_mut(), n);
     start_emergency(x.sim_mut(), n, 3 * YEAR);
     let start = fiscal::service_due(x.sim(), n, &[]) * 1000 / fiscal::cap_of(x.sim(), n);

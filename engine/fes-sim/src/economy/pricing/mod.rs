@@ -342,7 +342,7 @@ fn scratch<'a>(
         s.necessity_weight[n] = households.necessity_weight(n, level, config).raw();
         cash.settle(n, &config.quintile_income_share);
         let weekly_income =
-            Fx::mul_int_raw(households.population[n], households.income_per_head[n]);
+            Fx::mul_int_clamped(households.population[n], households.income_per_head[n]);
         let wealth = cash.luxury_wealth_mul(
             n,
             weekly_income,

@@ -44,7 +44,7 @@ pub fn venture_fundamental(world: &WorldState, config: &SimulationConfig, v: usi
         + ventures.stake[v]
         + i64::from(config.venture_value_years) * ventures.profit_year[v].max(0))
         / shares.max(1))
-    .max(1)
+    .max(fes_data::money::LEAST_VENTURE_PRICE)
 }
 
 /// C# `VentureBook.HouseholdShares`: the shares no one else holds.

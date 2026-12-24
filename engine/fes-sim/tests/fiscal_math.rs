@@ -5,7 +5,7 @@ use fes_sim::economy::fiscal_math::{
     service_year, share_shortfall, tax_cover,
 };
 
-const FACES: [i64; 5] = [1, 37, 1040, 5200, 1_000_000];
+const FACES: [i64; 6] = [1, 100, 3700, 104_000, 520_000, 100_000_000];
 const RATES: [i64; 3] = [0, 40, 140];
 
 fn accrual(rate: i64) -> impl Fn(i64) -> i64 {
@@ -34,8 +34,8 @@ fn pledge_cap_is_a_quarter_of_e() {
 
 #[test]
 fn service_year_sums_interest_and_parts() {
-    let (s, left) = service_year(1040, 1040, |_| 0);
-    assert_eq!((s, left), (52, 988));
+    let (s, left) = service_year(104_000, 1040, |_| 0);
+    assert_eq!((s, left), (5200, 98_800));
     assert_eq!(service_year(0, 1040, |f| f).0, 0);
 }
 
@@ -63,8 +63,8 @@ fn service_grows_with_the_face() {
 #[test]
 fn largest_face_fits_and_one_more_does_not() {
     for rate in RATES {
-        let service = |x: i64| service_year(500 + x, 1040, accrual(rate)).0;
-        for cap in (0..=2000).step_by(97) {
+        let service = |x: i64| service_year(50_000 + x, 1040, accrual(rate)).0;
+        for cap in (0..=200_000).step_by(9700) {
             let f = largest_face(cap, cap * 1040, service);
             assert!(service(f) <= cap || f == 0, "cap {cap} rate {rate}");
             assert!(service(f + 1) > cap, "cap {cap} rate {rate} face {f}");

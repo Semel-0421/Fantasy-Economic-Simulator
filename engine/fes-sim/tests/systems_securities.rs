@@ -172,7 +172,10 @@ fn assert_outfit_sailed(
     let seller_node = seller.node(sim.world()) as usize;
     let w = sim.world();
     let table = ventures(sim);
-    assert_eq!((table.units[0], table.stake[0], table.cash[0]), (4, 21, 79));
+    assert_eq!(
+        (table.units[0], table.stake[0], table.cash[0]),
+        (4, 2_100, 7_900)
+    );
     let markets = w.get::<MarketStore>();
     let loading_market = market_of_cell(markets, cell);
     assert_eq!(table.cargo_source[0], loading_market as i32 + 1);
@@ -184,13 +187,16 @@ fn assert_outfit_sailed(
         .is_empty());
     assert_eq!(markets.stock[cell], 90);
     assert_eq!(markets.owned_by(cell, seller), 6);
-    assert_eq!(w.get::<HouseholdCash>().cash[seller_node], 40);
+    assert_eq!(w.get::<HouseholdCash>().cash[seller_node], 4_000);
     let reserve = &w.get::<BankState>().international_reserve;
-    assert_eq!((reserve[home], reserve[foreign]), (home_reserve + 21, 5));
+    assert_eq!(
+        (reserve[home], reserve[foreign]),
+        (home_reserve + 2_100, 500)
+    );
     let goods = w.journal.goods().last().unwrap();
     assert_eq!(
         (goods.seller, goods.buyer, goods.qty, goods.value),
-        (seller, Account::Venture(0), 4, 40)
+        (seller, Account::Venture(0), 4, 4_000)
     );
     let flow = w.journal.foreign_flows().last().unwrap();
     assert_eq!(
@@ -202,7 +208,7 @@ fn assert_outfit_sailed(
 
 #[test]
 fn venture_outfit_requires_funded_coins_and_title_at_the_far_port() {
-    let mut sim = build_sample(&["venture.capital,100", "bank.exchange_fee_permille,50"]);
+    let mut sim = build_sample(&["venture.capital,10000", "bank.exchange_fee_permille,50"]);
     let table = ventures(&sim);
     let (port, far, home) = (table.port[0], table.far[0], table.continent[0] as usize);
     let nodes = sim.context().services.get::<NodeTable>();
@@ -212,17 +218,17 @@ fn venture_outfit_requires_funded_coins_and_title_at_the_far_port() {
     let w = &mut sim.context_mut().world;
     let table = w.get_mut::<VentureTable>();
     table.sail_until[1..].fill(i32::MAX);
-    table.cash[0] = 100;
+    table.cash[0] = 10_000;
     let markets = w.get_mut::<MarketStore>();
     clear_offers(markets);
     markets.stock.fill(0);
     markets.stock[cell] = 90;
-    markets.price[cell] = 10;
-    markets.price[home_cell] = 100;
+    markets.price[cell] = 1_000;
+    markets.price[home_cell] = 10_000;
     let rates = &mut w.get_mut::<CurrencyState>().exchange_rate;
     rates[home] = Fx::from_int(2);
     rates[foreign] = Fx::ONE;
-    w.get_mut::<BankState>().international_reserve[foreign] = 45;
+    w.get_mut::<BankState>().international_reserve[foreign] = 4_500;
     let home_reserve = w.get::<BankState>().international_reserve[home];
     w.get_mut::<HouseholdCash>().cash.fill(0);
     let run = |sim: &mut Simulation| VentureSystem.execute(sim.context_mut()).unwrap();
@@ -235,8 +241,8 @@ fn venture_outfit_requires_funded_coins_and_title_at_the_far_port() {
     run(&mut sim);
     assert_eq!(ventures(&sim).sail_until[0], -1, "no venture capital");
     let w = &mut sim.context_mut().world;
-    w.get_mut::<VentureTable>().cash[0] = 100;
-    w.get_mut::<BankState>().international_reserve[foreign] = 9;
+    w.get_mut::<VentureTable>().cash[0] = 10_000;
+    w.get_mut::<BankState>().international_reserve[foreign] = 900;
     run(&mut sim);
     assert_eq!(
         ventures(&sim).sail_until[0],
@@ -247,7 +253,7 @@ fn venture_outfit_requires_funded_coins_and_title_at_the_far_port() {
     sim.context_mut()
         .world
         .get_mut::<BankState>()
-        .international_reserve[foreign] = 45;
+        .international_reserve[foreign] = 4_500;
     run(&mut sim);
     assert_outfit_sailed(&sim, cell, seller, (home, foreign), home_reserve);
 }

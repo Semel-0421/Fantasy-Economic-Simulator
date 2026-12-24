@@ -13,6 +13,7 @@ mod goods_tags;
 pub mod harvest;
 pub mod history_events;
 pub mod map;
+pub mod money;
 #[cfg(feature = "parity")]
 mod parity_defs;
 pub mod source;

@@ -28,8 +28,8 @@ const YEAR: i32 = 52;
 const TERM: i32 = 5 * YEAR;
 /// 40 units x 1250 permille x 52 weeks.
 const CAPACITY: i64 = 2600;
-/// CAPACITY x 100 coins x 800 permille x 100 permille.
-const SOLITH_FEE: i64 = 20_800;
+/// CAPACITY x 10_000 coins x 800 permille x 100 permille.
+const SOLITH_FEE: i64 = 2_080_000;
 
 fn world() -> Simulation {
     build_sample(&[])
@@ -264,17 +264,17 @@ fn npc_mine_renews_when_it_can_pay() {
     let mut sim = world();
     let mine = mines(&sim, SOLITH)[0];
     end_right(&mut sim, mine, 3);
-    set_facility_cash(&mut sim, mine, SOLITH_FEE + 7);
+    set_facility_cash(&mut sim, mine, SOLITH_FEE + 700);
     let before = wallet(&sim, mine);
     run_rights(&mut sim, 2);
     assert_eq!(
         facility_cash(&sim, mine),
-        SOLITH_FEE + 7,
+        SOLITH_FEE + 700,
         "not before its last week"
     );
     run_rights(&mut sim, 3);
     assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + TERM);
-    assert_eq!(facility_cash(&sim, mine), 7);
+    assert_eq!(facility_cash(&sim, mine), 700);
     assert_eq!(wallet(&sim, mine), before + SOLITH_FEE);
     assert_eq!(allowed(&sim, mine), Some(CAPACITY / i64::from(YEAR)));
 }
@@ -396,7 +396,7 @@ fn right_bought_mid_year_digs_its_part_of_the_year() {
     assert_eq!(dug(&sim, mine), 0);
     let key = key_of(&sim, mine);
     let quota = read(&sim).quota[key];
-    set_facility_cash(&mut sim, mine, SOLITH_FEE + 1000);
+    set_facility_cash(&mut sim, mine, SOLITH_FEE + 100_000);
     step(&mut sim);
     assert_eq!(read(&sim).share[row(&sim, mine)], CAPACITY / 2);
     // The lapsed right's share of the year goes as the new one comes.
@@ -476,7 +476,7 @@ fn quota_is_clamped_when_capacity_fell_and_no_price_was_seen() {
 
 #[test]
 fn quota_follows_last_years_price() {
-    for (price, permille) in [(110, 1100), (75, 900), (90, 1000)] {
+    for (price, permille) in [(11_000, 1100), (7_500, 900), (9_000, 1000)] {
         let mut sim = world();
         halve_quotas(&mut sim);
         let mine = mines(&sim, SOLITH)[0];

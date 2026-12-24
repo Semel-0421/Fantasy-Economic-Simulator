@@ -35,11 +35,11 @@ fn world(habit: u8) -> Simulation {
     let w = &mut sim.context_mut().world;
     w.get_mut::<GroupTable>().aid_habit.fill(habit);
     for cash in &mut w.get_mut::<FacilityTable>().cash {
-        *cash += 1_000_000;
+        *cash += 100_000_000;
     }
     w.get_mut::<DevelopmentState>().subsidies.clear();
     for reserve in &mut w.get_mut::<BankState>().reserve {
-        *reserve += 10_000_000;
+        *reserve += 1_000_000_000;
     }
     sim
 }

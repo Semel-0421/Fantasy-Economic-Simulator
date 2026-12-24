@@ -297,13 +297,13 @@ fn unsold_cargo_is_sold_once_the_traders_can_pay() {
                 && groups.node[g] == node as i32
         })
         .unwrap_or_else(|| groups.add_wholesaler(node as i32) as usize);
-    groups.cash[dealer] = 1_000_000;
+    groups.cash[dealer] = 100_000_000;
     let cell = w.get::<MarketStore>().try_find_cell(node, grain).unwrap();
     let payer = Account::Households(node as i32).node(w) as usize;
     w.get_mut::<HouseholdCash>().pending_units[cell] = 10_000;
-    w.get_mut::<HouseholdCash>().cash[payer] = 1_000_000;
+    w.get_mut::<HouseholdCash>().cash[payer] = 100_000_000;
     let markets = w.get_mut::<MarketStore>();
-    markets.price[cell] = 100;
+    markets.price[cell] = 10_000;
     markets.weekly_demand[cell] = 10_000;
     w.get_mut::<AgentTable>().mode.fill(MODE_AUTOMATED + 1);
     w.get_mut::<AgentTable>().mode[a] = MODE_AUTOMATED;
@@ -314,7 +314,7 @@ fn unsold_cargo_is_sold_once_the_traders_can_pay() {
         && entry.buyer == Account::Group(dealer as i32)
         && entry.good == grain
         && entry.qty == 10
-        && entry.value == 990));
+        && entry.value == 99_000));
 }
 
 #[test]
@@ -386,7 +386,7 @@ fn node_memory_keeps_the_last_four_nodes() {
 #[test]
 fn rumors_conserve_money_and_teach_groups_nodes() {
     // The extra merchant step marks freight of the week ahead, which a hire rolled back at a
-    // quarter's start refuses; without trails none is rolled back.
+    // quarter's start refuses: the week before one gets no extra step.
     let config = "key,value\nmerchants.rumors,1\ntrail.max_per_place,0\n";
     let mut sim = build(&sample_with_config(config), 42);
     let mut merchants = MerchantSystem::default();
@@ -397,6 +397,9 @@ fn rumors_conserve_money_and_teach_groups_nodes() {
     };
     for _ in 0..30 {
         step(&mut sim);
+        if (sim.turn() + 1) % fes_sim::clock::WEEKS_PER_QUARTER == 0 {
+            continue;
+        }
         let before = money(&sim);
         merchants.execute(sim.context_mut()).expect("merchants");
         assert_eq!(before, money(&sim));

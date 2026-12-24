@@ -559,23 +559,47 @@ mod tests {
         ctx.world.stats_history.quarters.push_back(q);
     }
 
-    /// The player pays 10,000 in and takes 100 out, borrows 500 and pays 100 back.
+    /// The player pays 1,000,000 in and takes 10,000 out, borrows 50,000 and pays 10,000 back.
     fn bank_with_player(ctx: &mut SimContext) {
         for command in [
-            &BankTransfer { amount: 10_000 } as &dyn Command,
-            &BankTransfer { amount: -100 },
+            &BankTransfer { amount: 1_000_000 } as &dyn Command,
+            &BankTransfer { amount: -10_000 },
             &TakeLoan {
                 lender: 0,
-                amount: 500,
+                amount: 50_000,
             },
             &RepayLoan {
                 lender: 0,
-                amount: 100,
+                amount: 10_000,
             },
         ] {
             assert_eq!(command.validate(ctx), CommandResult::Ok);
             command.apply(ctx);
         }
+    }
+
+    /// The rows of each table of the office, in its own order.
+    fn expected_balances(player_interest: i128, npc_interest: i128) -> [(Table, [i128; 8]); 4] {
+        let owed = 40_000 + player_interest;
+        let lost = 30_000 + npc_interest;
+        [
+            (
+                Table::BondPrincipal,
+                [0, 10_000, 0, 1_500, 500, 0, 8_000, 0],
+            ),
+            (
+                Table::PlayerDeposits,
+                [0, 1_000_000, 0, 10_000, 0, 0, 990_000, 0],
+            ),
+            (
+                Table::PlayerBankLoans,
+                [0, 50_000, player_interest, 10_000, 0, 0, owed, 0],
+            ),
+            (
+                Table::NpcBankLoans,
+                [0, 30_000, npc_interest, 0, lost, 0, 0, 0],
+            ),
+        ]
     }
 
     #[test]
@@ -590,10 +614,10 @@ mod tests {
         let continent = nodes.continent[branch as usize] as usize;
         let player = ctx.world.get_mut::<PlayerState>();
         player.node = branch;
-        player.coins[continent] = 20_000;
+        player.coins[continent] = 2_000_000;
         let groups = ctx.world.get_mut::<GroupTable>();
         groups.add(KIND_COMPANY, branch, -1, 0, true);
-        ctx.world.get_mut::<BankState>().reserve[0] = 50_000_000;
+        ctx.world.get_mut::<BankState>().reserve[0] = 5_000_000_000;
         let rate = Fx::from_permille(500);
         ctx.world
             .get_mut::<FinanceState>()
@@ -603,22 +627,22 @@ mod tests {
         let issuer = !0;
         ctx.world
             .get_mut::<BondTable>()
-            .add(issuer, BOND_PLAYER_HOLDER, 80);
-        record(&mut ctx.world, issuer, Change::Issue, 100);
-        record(&mut ctx.world, issuer, Change::Redemption, 15);
-        record(&mut ctx.world, issuer, Change::WriteOff, 5);
+            .add(issuer, BOND_PLAYER_HOLDER, 8_000);
+        record(&mut ctx.world, issuer, Change::Issue, 10_000);
+        record(&mut ctx.world, issuer, Change::Redemption, 1_500);
+        record(&mut ctx.world, issuer, Change::WriteOff, 500);
         bank_with_player(ctx);
         let mut db = (*ctx.services.database).clone();
         db.config.npc_loan_max_reserve_share = Fx::from_permille(500);
         let config = &db.config;
-        let player_interest = i128::from(interest(rate, 500, config.loan_term_weeks));
-        let npc_interest = i128::from(interest(rate, 300, config.npc_loan_term_weeks));
+        let player_interest = i128::from(interest(rate, 50_000, config.loan_term_weeks));
+        let npc_interest = i128::from(interest(rate, 30_000, config.npc_loan_term_weeks));
         let r = Refs {
             db: &db,
             nodes: ctx.services.get::<NodeTable>(),
             banks: ctx.services.get::<NodeBanks>(),
         };
-        assert_eq!(lend(&mut ctx.world, r, 0, 0, 300), 300);
+        assert_eq!(lend(&mut ctx.world, r, 0, 0, 30_000), 30_000);
         let row = ctx.world.get::<NpcLoanTable>().find(0).unwrap();
         let db = std::sync::Arc::clone(&ctx.services.database);
         close_npc_loan(&mut ctx.world, &db.config, row, 0);
@@ -637,18 +661,7 @@ mod tests {
         assert!(get(ctx, Table::BondPrincipal).is_none());
         ctx.clock_mut().turn =
             13 + ctx.services.database.config.statistics_publish_lag_weeks as i32;
-        for (table, expected) in [
-            (Table::BondPrincipal, [0, 100, 0, 15, 5, 0, 80, 0]),
-            (Table::PlayerDeposits, [0, 10_000, 0, 100, 0, 0, 9_900, 0]),
-            (
-                Table::PlayerBankLoans,
-                [0, 500, player_interest, 100, 0, 0, 400 + player_interest, 0],
-            ),
-            (
-                Table::NpcBankLoans,
-                [0, 300, npc_interest, 0, 300 + npc_interest, 0, 0, 0],
-            ),
-        ] {
+        for (table, expected) in expected_balances(player_interest, npc_interest) {
             let values: Vec<_> = get(ctx, table)
                 .unwrap()
                 .rows

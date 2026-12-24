@@ -71,7 +71,7 @@ fn each_nation_has_a_postal_and_a_trade_bank() {
 fn start_capital_matches_config_and_supply_is_unchanged() {
     for permille in [100, 99] {
         let key = format!("bank.private_start_capital_permille,{permille}");
-        let sim = build_sample(&[&key, "currency.coin_supply,5000003"]);
+        let sim = build_sample(&[&key, "currency.coin_supply,500000003"]);
         assert_conserved(&sim, "turn 0");
         let nodes = sim.context().services.get::<NodeTable>();
         let groups = sim.world().get::<GroupTable>();
@@ -86,11 +86,11 @@ fn start_capital_matches_config_and_supply_is_unchanged() {
                 })
                 .collect();
             assert!(capital.windows(2).all(|two| two[0] == two[1]));
-            let total = 5_000_003 * permille / 1000;
+            let total = 500_000_003 * permille / 1000;
             let remainder = total - capital.iter().sum::<i64>();
             assert!((0..capital.len() as i64).contains(&remainder));
             let share = &sim.context().services.database.config;
-            let international = share.international_bank_reserve_share.mul_int(5_000_003);
+            let international = share.international_bank_reserve_share.mul_int(500_000_003);
             let reserve = sim.world().get::<BankState>().international_reserve[c as usize];
             assert_eq!(reserve, international + remainder);
         }

@@ -273,38 +273,10 @@ pub fn constant_elasticity(
 /// log2 of the price ratio where the curve needs it (between nothing and the choke), else zero.
 pub fn log_of_ratio(ratio_raw: i64, choke_raw: i64) -> i64 {
     if ratio_raw > 0 && ratio_raw < choke_raw {
-        log2(ratio_raw)
+        Fx::from_raw(ratio_raw).log2().raw()
     } else {
         0
     }
-}
-
-/// log2 of a positive raw Fx, as raw Fx: the whole part from the top bit, the fraction by
-/// repeated squaring.
-fn log2(x_raw: i64) -> i64 {
-    debug_assert!(x_raw > 0);
-    // The index of the top set bit (the C# shift loop, in one instruction).
-    let top = 63 - x_raw.leading_zeros() as i32;
-    let mut result = i64::from(top - FB as i32) << FB;
-    let mut y = if top >= Q30 as i32 {
-        x_raw >> (top - Q30 as i32)
-    } else {
-        x_raw << (Q30 as i32 - top)
-    };
-    for bit in (0..FB).rev() {
-        // 1.0 squares to itself and sets no further bit: the rest of the loop would not change
-        // the result (an exact power of two, such as a price at its anchor).
-        if y == 1i64 << Q30 {
-            break;
-        }
-        y = y.wrapping_mul(y) >> Q30;
-        if y < 2i64 << Q30 {
-            continue;
-        }
-        y >>= 1;
-        result += 1i64 << bit;
-    }
-    result
 }
 
 /// 2^(2^-i) in Q30.
@@ -416,19 +388,33 @@ mod tests {
         result
     }
 
+    /// Raw ratios over the whole range a price gives, and every one up to 300,000.
+    fn ratios() -> impl Iterator<Item = i64> {
+        let spread = std::iter::successors(Some(1i64), |x| Some(x * 17 / 16 + 1));
+        let near = |x: i64| [-1i64, 0, 1, 7, 12345].map(|d| x + d);
+        let spread = spread.take_while(|&x| x < 1i64 << 40).flat_map(near);
+        spread.filter(|&v| v > 0).chain(1..300_000)
+    }
+
     #[test]
-    fn log2_matches_the_reference_loop() {
-        let mut x = 1i64;
-        while x < 1i64 << 40 {
-            let near = [-1i64, 0, 1, 7, 12345].map(|d| x + d);
-            for v in near.into_iter().filter(|&v| v > 0) {
-                assert_eq!(log2(v), log2_reference(v), "log2({v})");
-            }
-            x = x * 17 / 16 + 1;
+    fn log_of_ratio_is_the_core_log2() {
+        for v in ratios() {
+            assert_eq!(log_of_ratio(v, i64::MAX), Fx::from_raw(v).log2().raw());
         }
-        for v in 1..300_000i64 {
-            assert_eq!(log2(v), log2_reference(v), "log2({v})");
+        assert_eq!(log_of_ratio(0, 5), 0);
+        assert_eq!(log_of_ratio(5, 5), 0);
+    }
+
+    /// The ported loop cuts off below the last raw step; the core rounds to the nearest.
+    #[test]
+    fn the_core_log2_is_the_ported_loop_or_one_raw_step_over_it() {
+        let mut seen = [false; 2];
+        for v in ratios() {
+            let over = Fx::from_raw(v).log2().raw() - log2_reference(v);
+            assert!((0..=1).contains(&over), "log2({v}) is {over} over");
+            seen[over as usize] = true;
         }
+        assert_eq!(seen, [true; 2]);
     }
 
     /// The bit loop as first ported, which `Fx::sqrt` replaced.

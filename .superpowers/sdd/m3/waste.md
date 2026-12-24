@@ -2,7 +2,7 @@
 
 Base `9021eb8e`, branch `claude/m3-waste`, one commit per item.
 
-State after the second order: items 1, 2, 4, 5 and 6 change no result. **Item 3 is taken back.** Item 7 now changes who gets the rest of a bond resale, as ordered. The sections "Proof", "Items" and "Counts" describe the first round (`0412a07e`); "Second order" at the end holds what changed since.
+State after the second order: items 1, 2, 4, 5 and 6 change no result. **Item 3 is taken back.** Item 7 now changes who gets the rest of a bond resale, as ordered. The sections "Proof", "Items" and "Counts" describe the first round (`0412a07e`); "Second order" holds what changed since, and "Third order" replaces its rule for item 7.
 
 ## Proof that a run is the same
 
@@ -77,3 +77,33 @@ Tests: `the_need_is_met_from_bonds_and_no_share_is_sold` (every need from 1 to 2
 - `cargo fmt`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`: clean.
 - Neighbour tests: 1,439 passed in one run, before a last change to one test's loop; the 19 tests of the two changed files passed again after it. The 27 `stock_market` tests passed from the test binary on the full-scale world saved in the first round, for the time limit named above. That world was built before the bond change.
 - The full suite was not run.
+
+## Third order: the least bond part on resales
+
+`5b44997f` is merged (`446926d1`), and the rule is commit `2caacf82`.
+
+- `give_rest` (`agents/bond_desk.rs:542`): first one gold each to buyers without a part that have room for it, in the order they pay, then coin by coin to those with a part. What remains stays unsold. New issues do not reach it and split as in `e11c071f`.
+- `sell_bonds` (`agents/private_banks/invest.rs:89`) asks for at least `LEAST_BOND_PART`, never more than the row's face. It passes over rows under one gold, and a nation once `resale_has_room` (`agents/bond_desk.rs:529`) finds no other buyer with room for one gold.
+- **The player is not told.** A player's sale under one gold sells nothing, but `SellBond::validate` only checks that someone offers coins (`commands/bonds.rs:226`), so it answers Ok, and `apply` publishes `BondTraded` with face 0. "No one is buying this week." appears only when the offers are 0 in all. No message was built, as ordered.
+
+Tests, each seen to fail first on the merge: `a_resale_gives_its_rest_to_buyers_with_room` (every amount from 0 to 2,599), `a_rest_goes_by_the_gold_then_coin_by_coin` (2,000 random cases against a literal loop), `the_need_is_met_from_bonds_and_no_share_is_sold` (needs of 1 to 230, 999 and 2,300 silver), `a_nation_with_no_buyer_left_is_passed_over` (300 random books, no bought row under one gold), `the_player_sells_no_bond_part_under_one_gold`. `a_new_issue_leaves_its_rest` now uses amounts over one gold; it passed before the change too, as it should.
+
+### Bond rows on the probe's worlds, merge (`446926d1`) → rule (`2caacf82`)
+
+| Run | Standing at the end | Of them under one gold | Under one gold, mean per week |
+|---|---|---|---|
+| flat_42 (sample, 120 weeks) | 131 → 122 | 4 → 1 | 2.0 → 1.7 |
+| flat_3 (sample, 120 weeks) | 165 → 155 | 2 → 3 | 3.0 → 2.7 |
+| stress_7 (sample, 120 weeks) | 87 → 96 | 2 → 0 | 1.5 → 1.4 |
+| free_1 (free, 60 weeks) | 112 → 112 | 2 → 4 | 1.4 → 1.5 |
+| free_2 (free, 60 weeks) | 106 → 106 | 5 → 5 | 1.7 → 1.8 |
+| stress_1 (free, 60 weeks) | 100 → 99 | 2 → 2 | 2.5 → 2.7 |
+
+- **Parts sold under one gold, all six runs: 639 of 1,482 resale parts → 0 of 899.** New issues had none before or after.
+- The number of standing rows under one gold hardly changes, because they do not come from sales: a row sold at one gold or more falls under it when the issuer repays part of it. In flat_42 all seven rows that first showed up under one gold were sold that same week at 125 to 184 silver and partly repaid. A seller's own row can also be left under one gold by a sale; such a row then waits for repayment.
+
+### Checks
+
+- `cargo fmt`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`: clean.
+- Touched files and neighbours: 1,681 tests passed in one run.
+- Not run: the `stock_market` tests (this machine does not build their full-scale world inside the limit) and the full suite.

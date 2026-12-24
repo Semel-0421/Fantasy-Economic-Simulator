@@ -3,6 +3,8 @@ import math
 
 from pixel import Placement, sprite_frame
 
+SEASONS = 'spring', 'summer', 'autumn', 'winter'  # of cut 5
+
 # Each cut's layers from back to front; a cut without art in is not here. `#next` is a second instance of the same art:
 # the picture a layer is changing to, over the one it still shows.
 DEPTH = {
@@ -20,19 +22,25 @@ DEPTH = {
         'c3/hero_load_1', 'fill/white'],
     4: ['c4/sky', 'c4/field', 'c4/portcullis', 'c4/ground', 'c3/pennant#0', 'c3/pennant#1', 'c4/wall', 'c4/hero_pull',
         'c4/wheel_back#0', 'c4/wheel_back#1', 'c4/cart_back', 'c4/luna_raise', 'c4/luna_wave_0', 'c4/luna_wave_1', 'fill/white'],
+    # Of cut 5 each season has its own pictures; they lie over those of the season before.
+    5: [f'c5/{name}_{s}' for name in ('sky', 'far', 'trees') for s in SEASONS] + ['c5/eyes#0', 'c5/eyes#1']
+       + [f'c5/ground_{s}' for s in SEASONS] + ['c5/shade'] + [f'c5/{name}_{s}' for name in ('handcart', 'wheel') for s in SEASONS]
+       + [f'c5/hero_walk_{s}_{n}' for s in SEASONS for n in (0, 1)] + ['c5/snow#0', 'c5/snow#1'] + [f'c5/near_{s}' for s in SEASONS]
+       + ['c5/snow_near#0', 'c5/snow_near#1', 'c5/snow_near#2', 'c5/snow_near#3', 'fill/white'],
 }
 SCALED = {  # sampled smoothly, because they move or their scale changes in the cut
     1: set(DEPTH[1]) - {'fill/black'},
     2: set(DEPTH[2]) - {'c2/desk', 'c2/signature_0', 'c2/signature_1', 'c2/glow', 'c2/candle', 'fill/black', 'fill/amber', 'fill/white'},
     3: set(DEPTH[3]) - {'fill/white'},
     4: set(DEPTH[4]) - {'c4/sky', 'fill/white'},
+    5: set(DEPTH[5]) - {f'c5/{name}_{s}' for name in ('sky', 'wheel') for s in SEASONS} - {'c5/shade', 'fill/white'},
 }
 SEE_THROUGH = {'c1/sun_glow', 'c1/window_glow'}  # any other layer with `#next` must have only clear and solid pixels
 
 
 def camera(cut, f):
     """The placement of each layer that shows on frame `f` of the cut."""
-    return {1: _cut1, 2: _cut2, 3: _cut3, 4: _cut4}.get(cut, lambda f: {})(f)
+    return {1: _cut1, 2: _cut2, 3: _cut3, 4: _cut4, 5: _cut5}.get(cut, lambda f: {})(f)
 
 
 def ramp(f, start, frames=20):
@@ -252,7 +260,56 @@ def _cut4(f):
         luna, picture = 'raise', sprite_frame(max(0, f - 60), 12, 2, False)
     else:
         luna, picture = f'wave_{(f - 84) // 60 % 2}', (f - 84) // 2 % 30
-    at(f'c4/luna_{luna}', 300, -30 + 2 * math.sin(2 * math.pi * f / 110), push ** 1.2, frame=picture)
+    at(f'c4/luna_{luna}', 240, -112 + 2 * math.sin(2 * math.pi * f / 110), push ** 1.1, frame=picture)
     if f > 319:
         layers['fill/white'] = Placement(0, 0, alpha=ramp(f, 319, 40))
+    return layers
+
+
+ROAD = 4  # pixels a frame at which cut 5's road passes: the feet and the wheel are drawn for this speed
+PASSING = {'far': ROAD / 8, 'trees': ROAD / 2, 'ground': ROAD, 'near': ROAD * 1.5}  # the farther, the slower
+CHANGES = 72, 162, 282  # the frames at which the next season begins, in the sky; 48 later, on a beat, it is everywhere
+LAG = {'sky': 0, 'far': 6, 'trees': 12, 'ground': 18, 'near': 18}  # it comes from the horizon to the ground
+EYES = (222, 500, 210), (290, 512, 222)  # where the robbers' eyes are in the wood's picture, and when they open
+BLINK = 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1
+
+
+def _cut5(f):
+    layers = {}
+
+    def season(name):
+        """The seasons that show in a layer, with their opacity. The next one comes in over the present one in 30 frames.
+        Then what the present one still shows beside it, such as leaves on a bare tree, goes in 12."""
+        begun = [-99, *(start + LAG[name] for start in CHANGES)]
+        for s, start, after in zip(SEASONS, begun, [*begun[1:], 999]):
+            alpha = ramp(f, start, 30) * (1 - ramp(f, after + 30, 12))
+            if alpha:
+                yield s, alpha
+    for s, alpha in season('sky'):
+        layers[f'c5/sky_{s}'] = Placement(0, 0, alpha=alpha)
+    for name, speed in PASSING.items():
+        for s, alpha in season(name):
+            layers[f'c5/{name}_{s}'] = Placement(-speed * f, 680 if name == 'near' else 0, alpha=alpha)
+    for n, (x, y, start) in enumerate(EYES):  # they stand in the wood and pass with it
+        if start < f < 292:
+            since = f - start - 38
+            layers[f'c5/eyes#{n}'] = Placement(x + 1600 - PASSING['trees'] * f, y, frame=BLINK[since] if 0 <= since < 12 else 0,
+                                               alpha=ramp(f, start, 10) * (1 - ramp(f, 280, 12)))
+    jolt = 1.5 * math.sin(2 * math.pi * f / 30)
+    layers['c5/shade'] = Placement(120, 740)
+    for s, alpha in season('ground'):  # the light on the walker changes with the light on the road
+        layers[f'c5/handcart_{s}'] = Placement(138, 372 + jolt, frame=f // 2 % 30, alpha=alpha)
+        layers[f'c5/wheel_{s}'] = Placement(244, 564, frame=f % 60, alpha=alpha)
+        # The shaft is in the walker's picture too. A foot lands on every beat.
+        layers[f'c5/hero_walk_{s}_{f % 120 // 60}'] = Placement(432, 412 + jolt, frame=f % 60, alpha=alpha)
+    sway = 14 * math.sin(2 * math.pi * f / 150)
+    for key, first, across, down, start in (('snow', 0, 2.5, 3, 304), ('snow_near', 0, 5, 6, 312), ('snow_near', 2, 7, 9, 350)):
+        if f > start:  # the last fall is the thick one that hides the road
+            x = (sway - across * f - 700 * first) % -1600
+            for n in (0, 1):  # two side by side
+                layers[f'c5/{key}#{first + n}'] = Placement(x + 1600 * n, down * f % 900 - 900, alpha=ramp(f, start, 40))
+    if f < 24:
+        layers['fill/white'] = Placement(0, 0, alpha=1 - ramp(f, -1, 25))
+    elif f > 383:
+        layers['fill/white'] = Placement(0, 0, alpha=ramp(f, 383, 36))
     return layers

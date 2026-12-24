@@ -140,12 +140,12 @@ def crescent(mask, dx, dy):
     return mask & ~moved(mask, -dx, -dy)
 
 
-def noise(x, y, seed=0):
-    """Smooth noise, 0..1."""
+def noise(x, y, seed=0, period=None):
+    """Smooth noise, 0..1. With a whole `period` it repeats sideways after that many units of x."""
     x0, y0 = np.floor(x), np.floor(y)
 
     def corner(i, j):
-        v = np.sin((x0 + i) * 127.1 + (y0 + j) * 311.7 + seed * 74.7) * 43758.5453
+        v = np.sin(((x0 + i) % period if period else x0 + i) * 127.1 + (y0 + j) * 311.7 + seed * 74.7) * 43758.5453
         return v - np.floor(v)
     u, v = x - x0, y - y0
     u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)

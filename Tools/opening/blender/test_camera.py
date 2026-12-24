@@ -13,6 +13,7 @@ MOVING = {'c2/hand_quill_0', 'c2/hand_quill_1', 'c2/hand_quill_2', 'c2/hand_quil
           'c2/hand_push_2', 'c2/coin', 'c2/sparkle'}  # may sit between pixels while they move
 PANNING = {art.split('#')[0] for art in DEPTH[3]} - {'fill/white'}  # everything in cut 3 moves with the camera
 RISING = {'c4/portcullis', 'c4/luna_raise', 'c4/luna_wave_0', 'c4/luna_wave_1'}  # may sit between pixels before the camera sets off
+TRAVELLING = {art.split('#')[0] for art in DEPTH[5]} - {'c5/shade', 'fill/white'}  # cut 5's road never stops, and the cart jolts on it
 END = {  # what each cut shows on its last frame
     1: {
         'c1/sky': Placement(-16, -45, frame=9),
@@ -73,7 +74,25 @@ END = {  # what each cut shows on its last frame
         'c4/wheel_back#0': Placement(735.760599, 585.845387, scale=0.401496, frame=17),
         'c4/wheel_back#1': Placement(828.907731, 585.845387, scale=0.401496, frame=17),
         'c4/cart_back': Placement(719.700748, 532.722667, scale=0.401496),
-        'c4/luna_wave_0': Placement(1615.06953, 443.906911, scale=2.716898, frame=17),
+        'c4/luna_wave_0': Placement(1399.945584, 245.006601, scale=2.499773, frame=17),
+        'fill/white': Placement(0, 0),
+    },
+    5: {
+        'c5/sky_winter': Placement(0, 0),
+        'c5/far_winter': Placement(-209.5, 0),
+        'c5/trees_winter': Placement(-838, 0),
+        'c5/ground_winter': Placement(-1676, 0),
+        'c5/shade': Placement(120, 740),
+        'c5/handcart_winter': Placement(138, 371.688132, frame=29),
+        'c5/wheel_winter': Placement(244, 564, frame=59),
+        'c5/hero_walk_winter_0': Placement(432, 411.688132, frame=59),
+        'c5/snow#0': Placement(-1060.984276, -543),
+        'c5/snow#1': Placement(539.015724, -543),
+        'c5/near_winter': Placement(-2514, 680),
+        'c5/snow_near#0': Placement(-508.484276, -186),
+        'c5/snow_near#1': Placement(1091.515724, -186),
+        'c5/snow_near#2': Placement(-1146.484276, -729),
+        'c5/snow_near#3': Placement(453.515724, -729),
         'fill/white': Placement(0, 0),
     },
 }
@@ -90,6 +109,7 @@ def frames_of(cut):
 CUT1, CUT2 = frames_of(CUTS[0]), frames_of(CUTS[1])
 CUT3 = frames_of(CUTS[2])
 CUT4 = frames_of(CUTS[3])
+CUT5 = frames_of(CUTS[4])
 COINS = 'c2/coin#left', 'c2/coin#middle', 'c2/coin#right'
 
 
@@ -121,7 +141,7 @@ class CameraTest(unittest.TestCase):
                 for key, p in layers.items():
                     if p.scale != 1:
                         self.assertIn(key, SCALED[cut.id])
-                    elif art_of(key) not in DRIFTING | MOVING | PANNING | RISING:
+                    elif art_of(key) not in DRIFTING | MOVING | PANNING | RISING | TRAVELLING:
                         self.assertEqual((p.x % 1, p.y % 1), (0, 0), f'cut {cut.id} frame {f} {key}')
 
     def test_every_layer_is_known_and_shows_a_picture_it_has(self):
@@ -449,14 +469,71 @@ class CameraTest(unittest.TestCase):
         for f, layers in enumerate(CUT4):
             at = [p for key, p in layers.items() if 'luna' in key]
             self.assertEqual(len(at), 1)
-            self.assertGreater(at[0].y + 420 * at[0].scale, 900, f)  # her picture is cut off below: the edge must not show
-        self.assertGreater(at[0].x, 1600)
+            self.assertGreater(at[0].y + 560 * at[0].scale, 900, f)  # her picture is cut off below: the edge must not show
+        self.assertGreater(at[0].x + 150 * at[0].scale, 1600)  # only the waving arm is still there, going white
 
     def test_cut_4_ends_in_warm_white(self):
         white = [p['fill/white'].alpha if 'fill/white' in p else 0 for p in CUT4]
         self.assertEqual((max(white[:320]), white[359]), (0, 1))
         self.assertGreater(min(steps(white[319:])), 0)
         self.assertLess(max(steps(white)), .04)
+
+    def test_cut_5_road_never_stops_and_covers_the_picture(self):
+        for name, speed in (('far', .5), ('trees', 2), ('ground', 4), ('near', 6)):
+            for f, layers in enumerate(CUT5):
+                shown = {(p.x, KEYS[key]['w']) for key, p in layers.items() if key.startswith(f'c5/{name}_')}
+                self.assertEqual({x for x, _ in shown}, {-speed * f}, name)
+                self.assertTrue(all(x + w >= 1600 for x, w in shown), f'{name} {f}')
+
+    def test_cut_5_seasons_arrive_on_a_beat_from_the_horizon_to_the_ground(self):
+        order = 'spring', 'summer', 'autumn', 'winter'
+        for name, lag in (('sky', 0), ('far', 6), ('trees', 12), ('ground', 18), ('near', 18), ('handcart', 18), ('wheel', 18), ('hero_walk', 18)):
+            lit = [[next((p.alpha for key, p in layers.items() if key.startswith(f'c5/{name}_{s}')), 0) for s in order] for layers in CUT5]
+            for n, start in enumerate((72, 162, 282)):
+                come = [a[n + 1] for a in lit]
+                self.assertEqual((come[start + lag], come.index(1)), (0, start + lag + 30), name)
+                self.assertEqual({a[n] for a in lit[start:start + lag + 31]}, {1}, name)  # the old one lies whole below the new
+                self.assertEqual({a[n] for a in lit[start + lag + 42:]}, {0}, name)
+                self.assertLess(max(map(abs, steps(come))), .13, name)
+        self.assertEqual([(start + 48) % 30 for start in (72, 162, 282)], [0] * 3)
+
+    def test_cut_5_walker_wheel_and_road_move_as_one(self):
+        for f, layers in enumerate(CUT5):
+            hero = {(int(key[-1]) * 60 + p.frame, p.x, p.y) for key, p in layers.items() if 'hero' in key}
+            cart = {(p.frame, p.x, p.y) for key, p in layers.items() if 'handcart' in key}
+            self.assertEqual({k for k, _, _ in hero}, {f % 120})  # 60 pictures for two steps: a foot lands on every beat
+            self.assertEqual({p.frame for key, p in layers.items() if 'wheel' in key}, {f % 60})
+            self.assertEqual({k for k, _, _ in cart}, {f // 2 % 30})
+            (_, hx, hy), = hero
+            (_, cx, cy), = cart
+            self.assertAlmostEqual(hx - cx, 294)
+            self.assertAlmostEqual(hy - cy, 40)
+
+    def test_cut_5_eyes_stand_in_the_autumn_wood_and_blink(self):
+        for n in (0, 1):
+            seen = {f: p[f'c5/eyes#{n}'] for f, p in enumerate(CUT5) if f'c5/eyes#{n}' in p}
+            self.assertTrue(204 < min(seen) and max(seen) < 294)  # the trees are all in autumn
+            self.assertEqual(len({p.x - CUT5[f]['c5/trees_autumn'].x for f, p in seen.items()}), 1)
+            shown = [p.frame for p in seen.values()]
+            self.assertEqual([k for k, before in zip(shown, [None, *shown]) if k != before], [0, 1, 2, 1, 0])
+            self.assertLess(max(map(abs, steps([p.alpha for p in seen.values()]))), .16)
+
+    def test_cut_5_snow_falls_without_a_jump(self):
+        for key in ('snow#0', 'snow_near#0', 'snow_near#2'):
+            fall = [p[f'c5/{key}'] for p in CUT5 if f'c5/{key}' in p]
+            self.assertEqual(len({round((b.y - a.y) % 900, 6) for a, b in zip(fall, fall[1:])}), 1)
+            for a, b in zip(fall, fall[1:]):
+                self.assertTrue(-1600 <= a.x < 0 and -900 <= a.y < 0)
+                self.assertLess((a.x - b.x) % 1600, 8)
+        self.assertFalse(any('snow' in key for layers in CUT5[:300] for key in layers))
+
+    def test_cut_5_comes_out_of_white_and_ends_in_it(self):
+        white = [p['fill/white'].alpha if 'fill/white' in p else 0 for p in CUT5]
+        self.assertGreater(white[0], .99)
+        self.assertLessEqual(max(steps(white[:25])), 0)
+        self.assertEqual((set(white[24:384]), white[419]), ({0}, 1))
+        self.assertGreater(min(steps(white[383:])), 0)
+        self.assertLess(max(map(abs, steps(white))), .07)
 
 
 if __name__ == '__main__':

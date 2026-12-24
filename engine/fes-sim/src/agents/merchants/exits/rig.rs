@@ -72,11 +72,20 @@ impl Solo {
         }
     }
 
-    /// The simulation its save loads.
-    pub fn reload(&self) -> Simulation {
+    /// Whether its save is accepted.
+    pub fn loads(&self) -> bool {
+        self.load().is_ok()
+    }
+
+    fn load(&self) -> Result<Simulation, crate::SimError> {
         let services = &self.sim.context().services;
         let (db, map) = ((*services.database).clone(), (*services.map).clone());
-        let mut loaded = Simulation::load(db, map, &self.sim.save()).unwrap();
+        Simulation::load(db, map, &self.sim.save())
+    }
+
+    /// The simulation its save loads.
+    pub fn reload(&self) -> Simulation {
+        let mut loaded = self.load().unwrap();
         let services = &mut loaded.context_mut().services;
         services.get_mut::<RouteTable>().base_fee.fill(0);
         loaded

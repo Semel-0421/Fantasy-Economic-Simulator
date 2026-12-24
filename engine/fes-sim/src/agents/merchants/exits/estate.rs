@@ -266,7 +266,27 @@ impl EstateClaim {
     }
 }
 
+impl Lien {
+    fn lot(&self) -> LotKey {
+        (self.cell, self.sequence)
+    }
+}
+
 impl EstateBatch {
+    /// Drops the liens on lots that did not come to the batch: the dealer took them.
+    fn drop_lost_liens(&mut self) {
+        let lots: BTreeSet<LotKey> = self.lots.iter().copied().collect();
+        for claim in &mut self.claims {
+            claim.liens.retain(|lien| lots.contains(&lien.lot()));
+        }
+    }
+
+    fn liens_valid(&self) -> bool {
+        let lots: BTreeSet<&LotKey> = self.lots.iter().collect();
+        let mut liens = self.claims.iter().flat_map(|claim| &claim.liens);
+        liens.all(|lien| lien.units > 0 && lots.contains(&lien.lot()))
+    }
+
     /// The price of a lot pays the lender's first claim first, while that is open.
     fn pledge(&mut self, lender: Account, (cell, sequence): LotKey, units: i32) {
         let mut claims = self.claims.iter_mut();
@@ -333,11 +353,9 @@ impl MerchantEstate {
             })
         };
         let claim_valid = |claim: &EstateClaim| {
-            claim.open > 0
-                && currency_known(claim.currency)
-                && claim.bearers_valid()
-                && claim.liens.iter().all(|lien| lien.units > 0)
+            claim.open > 0 && currency_known(claim.currency) && claim.bearers_valid()
         };
+        let lots: BTreeSet<&LotKey> = self.batches.iter().flat_map(|batch| &batch.lots).collect();
         kind == Some(&KIND_MERCHANT_ESTATE)
             && self
                 .batches
@@ -348,6 +366,7 @@ impl MerchantEstate {
                     && (0..=turn).contains(&batch.week)
                     && batch.lots.iter().all(own_lot)
                     && batch.claims.iter().all(claim_valid)
+                    && batch.liens_valid()
             })
             && (self.exists() || !self.holds_goods() && self.receipts.is_empty())
             && self
@@ -355,7 +374,10 @@ impl MerchantEstate {
                 .iter()
                 .all(|held| self.batches.iter().any(|batch| batch.week == held.batch))
             && self.receipts.iter().all(|receipt| {
-                receipt.units >= 0 && receipt.net >= 0 && receipt.value >= receipt.net
+                lots.contains(&receipt.lot())
+                    && receipt.units >= 0
+                    && receipt.net >= 0
+                    && receipt.value >= receipt.net
             })
     }
 }
@@ -497,6 +519,7 @@ pub(super) fn fill_batch(
     let mut estate = take_estate(&mut ctx.world, row);
     let batch = estate.batches.last_mut().expect("an open batch");
     batch.claims.extend(claims);
+    batch.drop_lost_liens();
     estate.stored.extend(goods);
     shelve(ctx, &mut estate);
     put_estate(&mut ctx.world, row, estate);

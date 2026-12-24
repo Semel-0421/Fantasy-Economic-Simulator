@@ -1,6 +1,6 @@
 //! How an estate's receipts reach its creditors: the liens of the lot, the ranks of its batch, the
 //! other batches, then the owner.
-use super::{EstateBatch, EstateClaim, Lien, LotKey, MerchantEstate, PayRank, Receipt};
+use super::{EstateBatch, EstateClaim, LotKey, MerchantEstate, PayRank, Receipt};
 use crate::agents::intermediation::creditor_payment::CreditorPayment;
 use crate::agents::intermediation::hiring::Conversion;
 use crate::agents::intermediation::partnership::split::split;
@@ -337,11 +337,5 @@ impl EstateBatch {
             PayRank::Credit | PayRank::Capital => vec![open],
             _ => open.into_iter().map(|at| vec![at]).collect(),
         }
-    }
-}
-
-impl Lien {
-    fn lot(&self) -> LotKey {
-        (self.cell, self.sequence)
     }
 }

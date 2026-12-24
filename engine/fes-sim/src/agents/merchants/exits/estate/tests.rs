@@ -839,3 +839,78 @@ fn two_estates_that_owe_each_other_both_end() {
     assert_eq!((s.cash(s.group), s.cash(other)), (0, 0));
     assert_eq!(s.cash(s.solo.owner), 25);
 }
+
+/// A save no engine wrote is refused when it is loaded.
+#[test]
+fn a_damaged_estate_is_refused() {
+    let mut s = Scene::new();
+    let lot = s.shelve(10);
+    let creditor = s.claim(0, PayRank::Credit, 100);
+    s.pledge(0, lot, 10);
+    let bearer = Account::Group(add_group(&mut s.solo));
+    s.batch(0).claims[0].bearers = vec![(creditor, 60), (bearer, 40)];
+    let of = |(cell, sequence): LotKey| Receipt {
+        cell,
+        sequence,
+        units: 1,
+        value: 5,
+        net: 5,
+    };
+    let row = s.solo.row;
+    estate_mut(s.solo.world_mut(), row).receipts = vec![of(lot)];
+    assert!(s.solo.loads());
+    let sound = s.estate().clone();
+    let gone = (lot.0, lot.1 + 1);
+    type Damage<'a> = (&'a str, &'a dyn Fn(&mut MerchantEstate));
+    let damages: [Damage; 7] = [
+        ("a receipt of no lot", &|own| own.receipts.push(of(gone))),
+        ("a lien on no lot", &|own| {
+            own.batches[0].claims[0].liens[0].sequence = gone.1;
+        }),
+        ("a lien on no cell", &|own| {
+            own.batches[0].claims[0].liens[0].cell = i32::MAX;
+        }),
+        ("a bearer twice", &|own| {
+            own.batches[0].claims[0].bearers = vec![(creditor, 60), (creditor, 40)];
+        }),
+        ("bearers owed too little", &|own| {
+            own.batches[0].claims[0].bearers[0].1 -= 1;
+        }),
+        ("a bearer owed nothing", &|own| {
+            own.batches[0].claims[0].bearers = vec![(creditor, 100), (bearer, 0)];
+        }),
+        ("a bearer in debt", &|own| {
+            own.batches[0].claims[0].bearers = vec![(creditor, 101), (bearer, -1)];
+        }),
+    ];
+    for (name, damage) in damages {
+        let own = estate_mut(s.solo.world_mut(), row);
+        *own = sound.clone();
+        damage(own);
+        assert!(!s.solo.loads(), "{name}");
+    }
+}
+
+/// The dealer may take a pledged lot whole before the claim of its lender opens.
+#[test]
+fn a_claim_keeps_no_lien_on_a_lot_that_is_gone() {
+    let mut s = Scene::new();
+    let lot = s.shelve(10);
+    let creditor = Account::Group(add_group(&mut s.solo));
+    let mut claim = EstateClaim::new(PayRank::Credit, creditor, (100, s.solo.currency()));
+    claim.liens = [lot, (lot.0, lot.1 + 1)]
+        .map(|(cell, sequence)| Lien {
+            cell,
+            sequence,
+            units: 5,
+        })
+        .to_vec();
+    let row = s.solo.row;
+    fill_batch(s.solo.ctx(), row, vec![claim], vec![]);
+    let liens = &s.estate().batches[0].claims[0].liens;
+    assert_eq!(
+        liens.iter().map(|lien| lien.sequence).collect::<Vec<_>>(),
+        [lot.1]
+    );
+    s.reloads();
+}

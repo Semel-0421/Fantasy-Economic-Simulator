@@ -26,7 +26,7 @@ use crate::agents::merchants::exits::dormancy::{
 };
 use crate::agents::merchants::exits::estate::{
     pay_estates,
-    tests::{borrow, secured},
+    tests::{borrow, owed_by_estates, pledged_price},
 };
 use crate::agents::merchants::exits::liquidation::settle_bankruptcy;
 use crate::agents::merchants::exits::own_debts::{collect_own_debts, oldest_age};
@@ -34,7 +34,7 @@ use crate::agents::merchants::exits::{list_bankrupts, rank_of, PayRank};
 use crate::agents::order_system::cancel_merchant_orders;
 use crate::agents::seeding::continent_money;
 use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
-use crate::economy::settlement::exchange::ExchangeBudget;
+use crate::economy::settlement::exchange::{cost_with_fee, ExchangeBudget};
 use crate::economy::{clear_market_order, CurrencyState, HouseholdCash, MarketOrder, MarketStore};
 use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{transfer, Account, TransferKind};
@@ -75,7 +75,7 @@ struct Figures {
 const RANKS: [PayRank; 3] = [PayRank::Wage, PayRank::Tax, PayRank::Operating];
 
 /// The properties of coins of any currency.
-const COINS: [u8; 4] = [1, 2, 19, 20];
+const COINS: [u8; 5] = [1, 2, 19, 20, 21];
 
 const SEEDS: std::ops::Range<u64> = 0..64;
 const STEPS: usize = 40;
@@ -86,8 +86,10 @@ struct Play {
     broken: Option<Broken>,
     /// A place of another currency, where some of the rows live.
     abroad: Option<i32>,
-    /// A group there that lends to rows at home.
-    lender: Account,
+    /// Those outside the company that rows or their estates owe.
+    creditors: Vec<Creditor>,
+    /// Loans whose collateral an estate sells.
+    loans: Vec<Loan>,
     /// A group with coins that buys on the shelves.
     buyer: i32,
     /// Coins by currency, with what the test handed out.
@@ -97,6 +99,34 @@ struct Play {
     made: BTreeMap<PayRank, i64>,
     paid: BTreeMap<PayRank, i64>,
     seen: Seen,
+}
+
+/// A group that nobody but its debtor pays.
+#[derive(Clone, Copy, Debug)]
+struct Creditor {
+    who: Account,
+    /// The currency of the debt.
+    signed: i32,
+    /// The debt when it was made, in the coins of the creditor.
+    whole: i64,
+}
+
+/// A claim on the estate of the row, by those who bear it; the first has the pledge.
+#[derive(Clone, Debug)]
+struct Loan {
+    row: i32,
+    bearers: Vec<Creditor>,
+}
+
+/// What an estate has for a loan before or after a payout, in its own coins.
+#[derive(Clone, Copy, Debug)]
+struct Secured {
+    /// The price of sold units that is not paid out.
+    price: i64,
+    /// What the open claim costs.
+    cost: i64,
+    /// What the payouts of its sales may leave over.
+    slack: i64,
 }
 
 /// How often the interesting cases came up.
@@ -112,6 +142,9 @@ struct Seen {
     successors: i64,
     moves: i64,
     crossings: i64,
+    /// Payouts that left a part of a debt open, and those that reached one bearer of two.
+    parts: i64,
+    uneven: i64,
 }
 
 impl Seen {
@@ -126,6 +159,8 @@ impl Seen {
         self.successors += other.successors;
         self.moves += other.moves;
         self.crossings += other.crossings;
+        self.parts += other.parts;
+        self.uneven += other.uneven;
     }
 }
 
@@ -138,14 +173,14 @@ impl Play {
         assert_eq!(node_currency(&firm, node), firm.currency());
         let groups = firm.world_mut().get_mut::<GroupTable>();
         let buyer = groups.add(KIND_COMPANY, home, -1, 1_000_000, false);
-        let lends = groups.add(KIND_COMPANY, abroad.unwrap_or(home), -1, 0, false);
         let mut play = Self {
             coins: vec![],
             firm: Some(firm),
             rng: DetRandom::new(seed),
             broken,
             abroad,
-            lender: Account::Group(lends),
+            creditors: vec![],
+            loans: vec![],
             buyer,
             paid_in: BTreeMap::new(),
             made: BTreeMap::new(),
@@ -785,19 +820,14 @@ impl Play {
             self.deal_with_estates();
         }
         self.sell_shelves();
-        let (secured, had) = (self.secured(), self.lender.spendable(self.firm().world()));
+        let had: Vec<_> = self.creditors.iter().map(|of| self.stands(of)).collect();
+        let secured: Vec<_> = self.loans.iter().map(|loan| self.secured(loan)).collect();
         self.with_budget(|firm, budget| {
             collect_own_debts(firm.ctx_mut(), budget);
             pay_estates(firm.ctx_mut(), budget);
         });
-        let now = self.secured();
-        for (batch, (open, units)) in secured {
-            let kept = match now.get(&batch) {
-                Some(&(left, pledged)) => left < open || pledged == units,
-                None => units == 0 || self.lender.spendable(self.firm().world()) > had,
-            };
-            self.check(20, kept, (batch, open, units, "a pledge ends unpaid"))?;
-        }
+        self.check_payout(&had)?;
+        self.check_pledges(&had, &secured)?;
         let mut fallen: Vec<i32> = list_bankrupts(self.firm().ctx())
             .into_iter()
             .map(|(row, _)| row)
@@ -812,16 +842,22 @@ impl Play {
         Ok(())
     }
 
-    /// Now and then one at home, with goods on the shelf, so that there are estates enough.
-    fn a_former_member(&mut self) -> Option<i32> {
+    /// A row that trades for itself.
+    fn a_free_row(&mut self) -> Option<i32> {
         let members = self.members();
         let world = self.firm().world();
-        let free = |row: &&i32| {
-            !members.contains(row) && !is_dormant(world, **row) && self.lives_at_home(**row)
-        };
+        let free = |row: &&i32| !members.contains(row) && !is_dormant(world, **row);
         let rows: Vec<i32> = self.firm().rows.iter().filter(free).copied().collect();
         let at = self.rng.next_int(rows.len().max(1) as i32) as usize;
-        let row = *rows.get(at).filter(|_| self.chance(500))?;
+        rows.get(at).copied()
+    }
+
+    /// Now and then one at home, with goods on the shelf, so that there are estates enough.
+    fn a_former_member(&mut self) -> Option<i32> {
+        let row = self.a_free_row()?;
+        if !self.lives_at_home(row) || !self.chance(500) {
+            return None;
+        }
         let goods = (self.below(5) as i32 + 1, 50, 10);
         self.build(|firm| firm.shelf_of(Account::Merchant(row), goods));
         Some(row)
@@ -833,20 +869,121 @@ impl Play {
         open.map(|(&row, estate)| (row, estate.group)).collect()
     }
 
-    /// The lender's claims on the estates by row and week: coins and pledged units.
-    fn secured(&self) -> BTreeMap<(i32, i32), (i64, i32)> {
-        let mut claims = BTreeMap::new();
-        for (row, _) in self.open_estates() {
-            for (week, open, units) in secured(self.firm().world(), row, self.lender) {
-                claims.insert((row, week), (open, units));
-            }
-        }
-        claims
+    /// A new group at home or abroad that is owed `owed` coins of a currency.
+    fn creditor(&mut self, node: i32, (owed, signed): (i64, i32)) -> Creditor {
+        let groups = self.firm_mut().world_mut().get_mut::<GroupTable>();
+        let group = groups.add(KIND_COMPANY, node, -1, 0, false);
+        let who = Account::Group(group);
+        let creditor = Creditor {
+            who,
+            signed,
+            whole: self.worth(who, (owed, signed)),
+        };
+        self.creditors.push(creditor);
+        creditor
     }
 
-    /// Debtors of the estates pay, and a lender abroad turns out to hold a pledge.
+    fn currency_of(&self, account: Account) -> i32 {
+        node_currency(self.firm(), account.node(self.firm().world()))
+    }
+
+    /// The coins `who` gets for all of a debt.
+    fn worth(&self, who: Account, (owed, signed): (i64, i32)) -> i64 {
+        let rates = self.firm().world().get::<CurrencyState>();
+        let coins = rates.convert(owed, signed as usize, self.currency_of(who) as usize);
+        coins.max(i64::from(owed > 0))
+    }
+
+    /// What a creditor has, and what it is still owed.
+    fn stands(&self, of: &Creditor) -> (i64, i64) {
+        let world = self.firm().world();
+        let debts = self.firm().table().intermediation.debts.iter();
+        let debts = debts.filter(|debt| debt.creditor == of.who);
+        let owed = debts.map(|debt| debt.outstanding).sum::<i64>();
+        let owed = owed + owed_by_estates(world, of.who);
+        (of.who.spendable(world).unwrap(), owed)
+    }
+
+    /// What `coins` of `who` cost the estate of the row.
+    fn cost(&self, row: i32, who: Account, coins: i64) -> i64 {
+        let estate = &self.firm().table().exits.estates[&row];
+        let (from, to) = (
+            self.currency_of(Account::Group(estate.group)),
+            self.currency_of(who),
+        );
+        let world = self.firm().world();
+        let rate = world
+            .get::<CurrencyState>()
+            .rate(from as usize, to as usize);
+        let fee = self.firm().ctx().services.database.config.exchange_fee;
+        cost_with_fee(coins, rate, if from == to { Fx::ZERO } else { fee })
+    }
+
+    fn secured(&self, loan: &Loan) -> Secured {
+        let world = self.firm().world();
+        let (price, sales) = pledged_price(world, loan.row, loan.bearers[0].who);
+        let cost = |of: &Creditor, owed| {
+            let coins = self.worth(of.who, (owed, of.signed));
+            self.cost(loan.row, of.who, coins)
+        };
+        let bearers = loan.bearers.iter();
+        Secured {
+            price,
+            cost: bearers.clone().map(|of| cost(of, self.stands(of).1)).sum(),
+            // A bearer gets no part of a coin of the debt, and each part rounds its share and fee.
+            slack: (sales + 1) * bearers.map(|of| cost(of, 1) + 2).sum::<i64>(),
+        }
+    }
+
+    /// Each creditor gets the worth of what ends of its debt, and never more than the whole.
+    fn check_payout(&mut self, had: &[(i64, i64)]) -> Checked {
+        for (of, &(coins, owed)) in self.creditors.clone().iter().zip(had) {
+            let (now, left) = self.stands(of);
+            let worth = |owed| self.worth(of.who, (owed, of.signed));
+            let (got, ended) = (now - coins, worth(owed) - worth(left));
+            // The estate may end with the claim open.
+            let paid = got == ended || left == 0 && got < ended;
+            self.check(
+                21,
+                paid && now <= of.whole,
+                (of, (coins, owed), (now, left)),
+            )?;
+            self.seen.parts += i64::from(got > 0 && left > 0);
+        }
+        Ok(())
+    }
+
+    /// The price of a pledge goes to those who bear the loan or waits for them, as far as they need
+    /// it and no further.
+    fn check_pledges(&mut self, had: &[(i64, i64)], secured: &[Secured]) -> Checked {
+        for (loan, before) in self.loans.clone().iter().zip(secured) {
+            let now = self.secured(loan);
+            let got = |of: &Creditor| {
+                let at = self.creditors.iter().position(|other| other.who == of.who);
+                self.stands(of).0 - had[at.expect("a known creditor")].0
+            };
+            let coins: Vec<i64> = loan.bearers.iter().map(got).collect();
+            let bearers = loan.bearers.iter().zip(&coins);
+            let spent: i64 = bearers
+                .map(|(of, &coins)| self.cost(loan.row, of.who, coins))
+                .sum();
+            let due = before.price.min(before.cost);
+            let seen = (loan, before, now, &coins);
+            self.check(20, spent + now.price + before.slack >= due, seen)?;
+            self.check(20, now.price <= now.cost + now.slack, seen)?;
+            let uneven = coins.len() > 1 && coins[0] == 0 && coins[1] > 0;
+            self.seen.uneven += i64::from(uneven);
+        }
+        let open = |loan: &Loan| loan.bearers.iter().any(|of| self.stands(of).1 > 0);
+        let loans = self.loans.iter().filter(|loan| open(loan));
+        self.loans = loans.cloned().collect();
+        Ok(())
+    }
+
+    /// Debtors of the estates pay, and a lender abroad turns out to hold a pledge, alone or with
+    /// depositors at home. Rows run into debts too.
     fn deal_with_estates(&mut self) {
-        let lender = self.lender;
+        let abroad = self.abroad.expect("two currencies");
         for (row, group) in self.open_estates() {
             if self.chance(300) {
                 let coins = self.below(100) + 1;
@@ -856,13 +993,53 @@ impl Play {
                     coins,
                 );
             }
-            let known = !secured(self.firm().world(), row, lender).is_empty();
+            let known = self.loans.iter().any(|loan| loan.row == row);
             if !known && self.lives_at_home(row) && self.chance(500) {
-                let owed = self.below(400) + 1;
-                let currency = node_currency(self.firm(), self.abroad.expect("two currencies"));
-                borrow(self.firm_mut().world_mut(), row, lender, (owed, currency));
+                let signed = self.a_currency();
+                let mut nodes = vec![abroad];
+                nodes.extend(self.chance(500).then_some(self.firm().home));
+                let owed: Vec<i64> = nodes.iter().map(|_| self.below(200) + 1).collect();
+                let places = nodes.into_iter().zip(&owed);
+                let bearers: Vec<_> = places
+                    .map(|(node, &owed)| self.creditor(node, (owed, signed)))
+                    .collect();
+                let parts: Vec<_> = bearers.iter().map(|of| of.who).zip(owed).collect();
+                borrow(self.firm_mut().world_mut(), row, &parts, signed);
+                self.loans.push(Loan { row, bearers });
             }
         }
+        if let Some(row) = self.a_free_row().filter(|_| self.chance(400)) {
+            self.run_into_debt(row);
+        }
+    }
+
+    fn a_place(&mut self) -> i32 {
+        let abroad = self.abroad.expect("two currencies");
+        [self.firm().home, abroad][self.rng.next_int(2) as usize]
+    }
+
+    fn a_currency(&mut self) -> i32 {
+        let place = self.a_place();
+        node_currency(self.firm(), place)
+    }
+
+    fn run_into_debt(&mut self, row: i32) {
+        let node = self.a_place();
+        let (owed, signed) = (self.below(60) + 1, self.a_currency());
+        let creditor = self.creditor(node, (owed, signed)).who;
+        let debtor = Account::Merchant(row);
+        let debt = Debt {
+            debtor,
+            creditor,
+            currency: signed,
+            kind: DebtKind::Shipper,
+            accrual_turn: self.firm().ctx().turn(),
+            row: Some(row),
+            outstanding: owed,
+        };
+        self.firm_mut().table_mut().intermediation.debts.push(debt);
+        let coins = self.below(20);
+        self.trade(self.near(debtor), debtor, coins);
     }
 
     fn fall(&mut self, row: i32) -> Checked {
@@ -985,7 +1162,7 @@ impl Play {
             let left = world.get::<GroupTable>().cash[estate.group as usize];
             self.check(
                 19,
-                left <= 4,
+                left < self.a_coin(),
                 (left, "an ended estate keeps what buys a coin"),
             )?;
         }
@@ -1011,6 +1188,18 @@ impl Play {
         Ok(())
     }
 
+    /// What the dearest coin of the other currency costs.
+    fn a_coin(&self) -> i64 {
+        let Some(abroad) = self.abroad else { return 1 };
+        let firm = self.firm();
+        let [home, abroad] = [firm.home, abroad].map(|node| node_currency(firm, node) as usize);
+        let rates = firm.world().get::<CurrencyState>();
+        let fee = firm.ctx().services.database.config.exchange_fee;
+        let ways = [(home, abroad), (abroad, home)];
+        let costs = ways.map(|(from, to)| cost_with_fee(1, rates.rate(from, to), fee));
+        costs.into_iter().max().unwrap()
+    }
+
     fn check_debts(&self) -> Checked {
         let debts = &self.firm().table().intermediation.debts;
         for debt in debts {
@@ -1032,7 +1221,7 @@ fn node_currency(firm: &Firm, node: i32) -> i32 {
     crate::world::node_currency(firm.nodes(), node)
 }
 
-/// A place where a coin of the company buys two. The households of both places are rich.
+/// A place where a coin of the company buys four. The households of both places are rich.
 fn open_exchange(firm: &mut Firm) -> i32 {
     let (nodes, domestic) = (firm.nodes(), firm.currency());
     let mut all = 0..nodes.count() as i32;
@@ -1041,7 +1230,7 @@ fn open_exchange(firm: &mut Firm) -> i32 {
         .unwrap();
     let rates = &mut firm.world_mut().get_mut::<CurrencyState>().exchange_rate;
     rates.fill(Fx::ONE);
-    rates[domestic as usize] = Fx::from_int(2);
+    rates[domestic as usize] = Fx::from_int(4);
     for node in [firm.home, abroad] {
         let house = firm.world().household_account_node(node) as usize;
         firm.world_mut().get_mut::<HouseholdCash>().cash[house] = 100_000_000;
@@ -1101,6 +1290,8 @@ fn merchant_exits_keep_the_coins_of_two_currencies() {
         seen.closed,
         seen.moves,
         seen.crossings,
+        seen.parts,
+        seen.uneven,
     ];
     assert!(cases.iter().all(|&count| count > 0), "{seen:?}");
 }

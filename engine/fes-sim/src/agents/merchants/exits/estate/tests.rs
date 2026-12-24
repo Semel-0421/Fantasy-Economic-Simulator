@@ -15,11 +15,16 @@ use std::mem::Discriminant;
 
 const GOOD: i32 = 0;
 
-/// The last batch owes `lender` too, for whom all units of its first lot are pledged.
-pub(crate) fn borrow(world: &mut WorldState, row: i32, lender: Account, owed: (i64, i32)) {
+/// The last batch owes those who bore a loan too. The first of them is the lender, for whom all
+/// units of the batch's first lot are pledged.
+pub(crate) fn borrow(world: &mut WorldState, row: i32, bearers: &[(Account, i64)], currency: i32) {
     let batches = &estate(world, row).expect("an estate").batches;
     let batch = batches.last().expect("an open batch");
-    let mut claim = EstateClaim::new(PayRank::Credit, lender, owed);
+    let open = bearers.iter().map(|bearer| bearer.1).sum();
+    let mut claim = EstateClaim::new(PayRank::Credit, bearers[0].0, (open, currency));
+    if bearers.len() > 1 {
+        claim.bearers = bearers.to_vec();
+    }
     let first = batch.lots.first().copied();
     let units = |(cell, sequence): LotKey| {
         let markets = world.get::<MarketStore>();
@@ -37,18 +42,46 @@ pub(crate) fn borrow(world: &mut WorldState, row: i32, lender: Account, owed: (i
     batch.expect("an open batch").claims.push(claim);
 }
 
-/// What the row's estate still owes the lender and how many units are pledged for it, by week of
-/// the batch.
-pub(crate) fn secured(world: &WorldState, row: i32, lender: Account) -> Vec<(i32, i64, i32)> {
-    let batches = estate(world, row).into_iter().flat_map(|own| &own.batches);
-    let claims = batches.flat_map(|batch| batch.claims.iter().map(|claim| (batch.week, claim)));
-    claims
-        .filter(|(_, claim)| claim.creditor == lender)
-        .map(|(week, claim)| {
-            let units = claim.liens.iter().map(|lien| lien.units).sum();
-            (week, claim.open, units)
-        })
-        .collect()
+/// What the estates owe the account.
+pub(crate) fn owed_by_estates(world: &WorldState, who: Account) -> i64 {
+    let estates = world.get::<ContractTable>().exits.estates.values();
+    let claims = estates.flat_map(|own| own.batches.iter().flat_map(|batch| &batch.claims));
+    let owed = claims.flat_map(|claim| match claim.bearers.is_empty() {
+        true => vec![(claim.creditor, claim.open)],
+        false => claim.bearers.clone(),
+    });
+    owed.filter(|bearer| bearer.0 == who)
+        .map(|bearer| bearer.1)
+        .sum()
+}
+
+/// What at least came in for the units pledged to the lender and is not paid out yet, and over how
+/// many sales. Of a lot its units go last.
+pub(crate) fn pledged_price(world: &WorldState, row: i32, lender: Account) -> (i64, i64) {
+    let own = estate(world, row).expect("an estate");
+    let claims = own.batches.iter().flat_map(|batch| &batch.claims);
+    let liens = claims
+        .filter(|claim| claim.creditor == lender)
+        .flat_map(|claim| &claim.liens);
+    let (mut price, mut sales) = (0, 0);
+    for lien in liens {
+        let there = world.get::<MarketStore>();
+        let there = there.lot_units(lien.cell as usize, lien.sequence);
+        let mut sold = (lien.units - there).max(0);
+        let of_lot = |sale: &&Receipt| (sale.cell, sale.sequence) == (lien.cell, lien.sequence);
+        for sale in own.receipts.iter().rev().filter(of_lot) {
+            let units = sale.units.min(sold);
+            if units > 0 {
+                let worth = |units: i32| sale.value * i64::from(units) / i64::from(sale.units);
+                price += worth(units)
+                    .min(sale.net - worth(sale.units - units))
+                    .max(0);
+                sales += 1;
+                sold -= units;
+            }
+        }
+    }
+    (price, sales)
 }
 
 /// An estate opened for the row of a `Solo`, alone on the shelf it sells from.

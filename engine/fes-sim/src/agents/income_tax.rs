@@ -1,25 +1,30 @@
 //! `agents.income_tax` (C# `IncomeTaxSystem`, `Agents/IncomeTax.cs`): once a year households pay
 //! on what they measurably received and facilities and merchant groups on their profit; the
 //! money is split between the nobles and the state (DEC-076, DEC-107).
+use super::asset_prices::Refs;
+use super::credit::BondOffers;
+use super::facilities::closing::{
+    can_close, close_after_harvest, close_facility, close_harvested, is_closing, wait_for_years_end,
+};
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use super::finance::IncomeTaxState;
 use super::intermediation::hiring::{pay_from_unit, Conversion};
 use super::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use super::intermediation::{Debt, DebtKind};
+use super::investment::has_crop;
 use super::merchants::AgentTable;
-use super::money_ledger::{merchant_settles_at, state_account, transfer_to_nation_households};
+use super::money_ledger::{merchant_settles_at, state_account};
 use super::nobles::{collect_allotted_tax, collect_tax};
 use super::orders::MerchantTripStats;
-use super::purses::PurseState;
-use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
+use super::share_capital::Desk;
 use super::ContractTable;
 use crate::context::SimContext;
 use crate::economy::HouseholdCash;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{transfer, Account, TransferKind};
+use crate::stats::{Account, TransferKind};
 use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
@@ -150,10 +155,12 @@ impl System for IncomeTaxSystem {
             return Ok(());
         }
         if !ctx.clock().is_new_year() || ctx.turn() == 0 {
+            close_harvested(ctx);
             return Ok(());
         }
         let year = ctx.clock().year() - 1;
         let turn = ctx.turn();
+        let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
         let mut t = Taxer {
             world: &mut ctx.world,
             events: &mut ctx.events,
@@ -162,7 +169,8 @@ impl System for IncomeTaxSystem {
             banks: ctx.services.get::<NodeBanks>(),
             turn,
         };
-        let (households, companies, spent) = t.collect();
+        let (households, companies, spent) = t.collect(&mut offers);
+        *ctx.services.get_mut::<BondOffers>() = offers;
         // DEC-152: the year's tax on the player's share income, nation by nation.
         let nations = ctx.world.get::<super::BankState>().reserve.len() as i32;
         let config = Arc::clone(&ctx.services.database);
@@ -363,7 +371,7 @@ impl Taxer<'_> {
     }
 
     /// Returns what households and companies paid, and what merchants paid.
-    fn collect(&mut self) -> (i64, i64, i64) {
+    fn collect(&mut self, offers: &mut BondOffers) -> (i64, i64, i64) {
         let books = self.world.get_mut::<IncomeTaxState>();
         books.last_households.fill(0);
         books.last_companies.fill(0);
@@ -385,10 +393,10 @@ impl Taxer<'_> {
             match (previous_company, current_company) {
                 (false, false) => {
                     companies += self.pay(actor, node, profit, cash, npc);
-                    self.close_after_losses(f, profit);
+                    self.close_after_losses(offers, f, profit);
                 }
                 (true, false) => reopened_facilities.push(f),
-                (true, true) => self.close_after_losses(f, profit),
+                (true, true) => self.close_after_losses(offers, f, profit),
                 // Stage 3 closed the annual facility window on pre-activity cash on entry.
                 (false, true) => (),
             }
@@ -453,9 +461,10 @@ impl Taxer<'_> {
         paid
     }
 
-    /// C# `CloseAfterLosses`: an NPC facility that lost money for too many years closes; what it
-    /// holds falls to the households around, and the row stays at level 0 (DEC-051).
-    fn close_after_losses(&mut self, f: usize, profit: i64) {
+    /// C# `CloseAfterLosses`: an NPC facility that lost money for too many years closes as soon as
+    /// the year finds it free to, and the row stays at level 0 (DEC-051). One with a crop closes
+    /// after its harvest, whatever it earns until then (DEC-120).
+    fn close_after_losses(&mut self, offers: &mut BondOffers, f: usize, profit: i64) {
         let facilities = self.world.get_mut::<FacilityTable>();
         if facilities.level[f] == 0 {
             return;
@@ -466,51 +475,37 @@ impl Taxer<'_> {
             0
         };
         let def = facilities.def_index[f] as usize;
-        if facilities.loss_years[f] < self.db.config.facility_close_loss_years
-            || self.db.facilities[def].state_owned
-        {
+        let lost = facilities.loss_years[f] >= self.db.config.facility_close_loss_years
+            && !self.db.facilities[def].state_owned;
+        let closing = is_closing(self.world, f);
+        if !lost && !closing {
             return;
         }
-        if crate::agents::loans::find_npc_loan(self.world, f as i32).is_some() {
+        if has_crop(self.world, f) {
+            if !closing {
+                close_after_harvest(self.world, self.events, self.turn, f);
+            }
             return;
         }
-        close_facility(self.world, self.events, self.nodes, self.turn, f);
+        if !can_close(self.world, self.nodes, f) {
+            if closing {
+                wait_for_years_end(self.world, f);
+            }
+            return;
+        }
+        let mut desk = Desk {
+            world: self.world,
+            events: self.events,
+            r: Refs {
+                db: &self.db,
+                nodes: self.nodes,
+                banks: self.banks,
+            },
+            offers,
+            turn: self.turn,
+        };
+        close_facility(&mut desk, f);
     }
-}
-
-/// Permanent closing path: refund requests, leave the input store under the normal rules,
-/// and give the remaining cash to local households. The stable row stays at level zero.
-pub(crate) fn close_facility(
-    world: &mut WorldState,
-    events: &mut EventBus,
-    _nodes: &NodeTable,
-    turn: i32,
-    f: usize,
-) {
-    leave_board(world, events, turn, f);
-    let facilities = world.get::<FacilityTable>();
-    let (node, cash) = (facilities.node[f], facilities.cash[f]);
-    let purses = world.get::<PurseState>();
-    let nation = purses.node_float[node as usize];
-    let payer = Account::Facility(f as i32);
-    let paid = if (nation as usize) < purses.nation_count {
-        transfer_to_nation_households(world, nation, payer, cash, TransferKind::Transfer)
-    } else {
-        0
-    };
-    transfer(
-        world,
-        payer,
-        Account::Households(node),
-        cash - paid,
-        TransferKind::Transfer,
-    );
-    let facilities = world.get_mut::<FacilityTable>();
-    facilities.level[f] = 0;
-    events.publish(FacilityClosed {
-        facility: f as i32,
-        turn,
-    });
 }
 
 #[cfg(test)]
@@ -527,6 +522,7 @@ mod regime_tests {
     use crate::agents::groups::KIND_TRADING_COMPANY;
     use crate::agents::intermediation::{GroupMetadata, TaxRegime};
     use crate::agents::{ContractTable, GroupTable};
+    use crate::stats::transfer;
     use crate::SimClock;
 
     #[test]

@@ -144,3 +144,41 @@ impl Way<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fes_core::RouteTerrain;
+
+    /// Accepted (hex trails, spec 7): a stranded group goes to its ship by the back way.
+    #[test]
+    fn ways_home_use_trails() {
+        let sim = crate::SimulationBuilder::from_data(
+            &fes_data::FileDataSource::new(fes_core::testing::flat_free_data_dir()),
+            42,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let nodes = sim.context().services.get::<NodeTable>();
+        let on =
+            |c: i32| (0..nodes.count() as i32).filter(move |&n| nodes.continent[n as usize] == c);
+        let (start, port) = (on(0).next().unwrap(), on(0).nth(1).unwrap());
+        let abroad = on(1).next().unwrap();
+        let toward = |from: Vec<i32>, to: Vec<i32>, terrain: Vec<u8>| {
+            let routes = RouteTable {
+                from,
+                to,
+                terrain,
+                ..RouteTable::default()
+            };
+            ways_toward(nodes, &routes)[start as usize * nodes.continent_count() as usize + 1]
+        };
+        let (sea, trail) = (RouteTerrain::Sea as u8, RouteTerrain::Trail as u8);
+        assert_eq!(toward(vec![port], vec![abroad], vec![sea]), -1);
+        assert_eq!(
+            toward(vec![port, start], vec![abroad, port], vec![sea, trail]),
+            1
+        );
+    }
+}

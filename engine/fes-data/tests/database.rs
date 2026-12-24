@@ -268,7 +268,10 @@ fn lookups_work() {
 #[test]
 fn map_without_routes_file_loads() {
     let mut source = InMemoryDataSource::new();
-    source.add("map_nodes.csv", "key,level,parent\na,Continent,\n");
+    source.add(
+        "map_nodes.csv",
+        "key,level,parent,climate,hemisphere\na,Continent,,temperate,north\n",
+    );
     let map = MapDef::load(&source).unwrap();
     assert_eq!(map.nodes.len(), 1);
     assert!(map.routes.is_empty());

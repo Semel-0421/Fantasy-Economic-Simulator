@@ -1,12 +1,13 @@
 //! Facilities post requests (economy-flow spec 6.2, 6.3) and unfilled rewards rise.
 //!
 //! A facility posts for an input or an aid (tools, seed) when its store holds less than
-//! `request.store_weeks` of the recipe's weekly need and the market of its own cell cannot cover a
+//! `request.store_weeks` (one week of a perishable) of the recipe's weekly need and the market of its own cell cannot cover a
 //! week of it (stock below the need), so the market comes first (spec 6.7) and the board covers
 //! the shortfall. It asks for what tops the store up to that many weeks, less what it already
 //! asked for.
 use super::{player, settle, town};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
+use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
 use crate::agents::groups::{business_blocked, HABIT_FRUGAL};
 use crate::agents::production::aid_habit;
@@ -20,6 +21,7 @@ use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
+use crate::seasons::spoilage::store_weeks;
 use crate::world::{NodeTable, WorldState};
 use fes_core::{Fx, GoodId};
 use fes_data::database::GameDatabase;
@@ -324,6 +326,7 @@ fn post_requests(
         let board = ctx.world.get::<RequestBoard>();
         let facilities = ctx.world.get::<FacilityTable>();
         if !may_post(board, facilities, f)
+            || is_closing(&ctx.world, f)
             || (facilities.owner[f] == OWNER_PLAYER && !ctx.player_started())
             || business_blocked(&ctx.world, Account::Facility(f as i32))
         {
@@ -448,7 +451,8 @@ fn post_for_line(
     let existing = board.find(poster, good);
     let asked = existing.map_or(0, |r| board.requests()[r].outstanding());
     let held = ctx.world.get::<InputStore>().held(f, good);
-    let want = i64::from(db.config.request_store_weeks) * need - held - asked;
+    let weeks = store_weeks(db, good, db.config.request_store_weeks);
+    let want = i64::from(weeks) * need - held - asked;
     let reward = existing.map_or_else(|| start_reward(db, price), |r| board.requests()[r].reward);
     if reward > aid_reward_limit((db, &ctx.world), (lines, k), (f, output, need)) {
         return; // an aid that would not pay at the reward

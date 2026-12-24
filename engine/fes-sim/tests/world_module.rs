@@ -1,8 +1,8 @@
 use fes_core::testing::free_data_dir;
 use fes_core::testing::{fixture_json, fixtures_dir};
-use fes_core::{RouteTerrain, WorldLevel};
+use fes_core::{Climate, Fx, Hemisphere, RouteTerrain, WorldLevel};
 use fes_data::database::{GameDatabase, CONFIG_FILE};
-use fes_data::map::{MapNodeDef, RouteDef};
+use fes_data::map::{MapNodeDef, RouteDef, MOST_ROUTE_CHARGE, MOST_ROUTE_TURNS};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef, SimulationConfig};
 use fes_save::read_save;
 use fes_sim::testing::assert_round_trip_with;
@@ -23,10 +23,12 @@ fn shipped() -> (GameDatabase, MapDef) {
     )
 }
 
+/// Without the tile file, so the routes are those of the map data alone.
 fn built_tables() -> (NodeTable, RouteTable) {
-    let (db, map) = shipped();
+    let (db, mut map) = shipped();
+    map.tiles = None;
     let nodes = build_nodes(&map, &db.config).expect("nodes");
-    let routes = build_routes(&map, &nodes, &db.config).expect("routes");
+    let (routes, _) = build_routes(&map, &nodes, &db.config).expect("routes");
     (nodes, routes)
 }
 
@@ -153,7 +155,8 @@ fn roads_build_matches_start_save() {
         }
         let source = overridden_source(&dir);
         let db = GameDatabase::load(&source).expect("database");
-        let map = MapDef::load(&source).expect("map");
+        let mut map = MapDef::load(&source).expect("map");
+        map.tiles = None; // recorded before trails
         let mut builder = SimBuilder::new(
             WorldState::new(),
             Services::new(Arc::new(db), Arc::new(map)),
@@ -191,6 +194,8 @@ fn map_of(nodes: &[(&str, WorldLevel, &str)]) -> MapDef {
             danger_permille: -1,
             port: false,
             population: -1,
+            climate: (*level == WorldLevel::Continent).then_some(Climate::Temperate),
+            hemisphere: (*level == WorldLevel::Continent).then_some(Hemisphere::North),
         });
     }
     map
@@ -245,6 +250,79 @@ fn rejects_invalid_parent() {
         error_message(build_nodes(&map, &config())),
         "Node 'v' (Village) cannot be a child of 'n' (Nation)."
     );
+}
+
+/// Two places with a route each way over `terrain`.
+fn table_of(
+    config: &SimulationConfig,
+    terrain: RouteTerrain,
+    (turns, cost, fee): (i32, i32, i32),
+) -> Result<RouteTable, SimError> {
+    let mut map = map_of(&[("k", WorldLevel::Continent, "")]);
+    map.routes.push(RouteDef {
+        from_key: "k".into(),
+        to_key: "k".into(),
+        travel_turns: turns,
+        cost_per_unit: cost,
+        base_fee: fee,
+        terrain,
+        paved: false,
+    });
+    let nodes = build_nodes(&map, config).expect("nodes");
+    build_routes(&map, &nodes, config).map(|(table, _)| table)
+}
+
+#[test]
+fn a_charge_survives_a_small_multiplier() {
+    let mut config = config();
+    for (permille, cost, charged) in [(1, 0, 0), (1, 1, 1), (1, 496, 1), (1, 2_000, 2), (0, 7, 1)] {
+        config
+            .terrain_cost_multiplier
+            .fill(Fx::from_permille(permille));
+        let table = table_of(&config, RouteTerrain::Sea, (1, cost, cost)).unwrap();
+        let got = (table.cost_per_unit[0], table.base_fee[0]);
+        assert_eq!(got, (charged, charged), "{cost} by {permille}");
+    }
+}
+
+#[test]
+fn route_values_past_the_bounds_are_refused_not_cut() {
+    let mut config = config();
+    let most = (MOST_ROUTE_TURNS, MOST_ROUTE_CHARGE, MOST_ROUTE_CHARGE);
+    let road = RouteTerrain::Road;
+    let table = table_of(&config, road, most).unwrap();
+    let kept = (
+        table.travel_turns[0],
+        table.cost_per_unit[0],
+        table.base_fee[0],
+    );
+    assert_eq!(kept, most);
+    for (row, name) in [
+        ((most.0 + 1, 1, 0), "travel_turns"),
+        ((i32::MAX, 1, 0), "travel_turns"),
+        ((1, most.1 + 1, 0), "cost_per_unit"),
+        ((1, 1, -1), "base_fee"),
+        ((1, 1, most.2 + 1), "base_fee"),
+    ] {
+        let message = error_message(table_of(&config, road, row));
+        assert!(message.contains(name), "{message}");
+    }
+    // Inside the bounds in the file, outside them once the terrain counts.
+    config.terrain_cost_multiplier[road as usize] = Fx::from_int(2);
+    config.terrain_extra_turns[road as usize] = 1;
+    for (row, name) in [
+        ((most.0, 1, 0), "travel_turns"),
+        ((1, most.1 / 2 + 1, 0), "cost_per_unit"),
+        ((1, 1, most.2 / 2 + 1), "base_fee"),
+    ] {
+        let message = error_message(table_of(&config, road, row));
+        assert!(
+            message.contains(name) && message.contains("Road"),
+            "{message}"
+        );
+    }
+    let half = (most.0 - 1, most.1 / 2, most.2 / 2);
+    assert!(table_of(&config, road, half).is_ok());
 }
 
 #[test]

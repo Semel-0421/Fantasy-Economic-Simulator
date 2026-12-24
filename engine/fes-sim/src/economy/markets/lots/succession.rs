@@ -282,10 +282,23 @@ impl MarketStore {
         check_agency: bool,
         cells: Option<&BTreeSet<usize>>,
     ) -> bool {
-        !self.has_storage_debt(seller)
-            && !self.lots_owned_by(seller, cells).any(|(cell, lot)| {
-                self.lots.free_units(cell, &lot) < lot.units || check_agency && lot.agency.is_some()
-            })
+        !self.has_storage_debt(seller) && self.are_free(seller, check_agency, cells)
+    }
+
+    /// Whether no reservation, pledge or agency holds a lot of `seller`.
+    pub(crate) fn has_free_lots(&self, seller: Account) -> bool {
+        self.are_free(seller, true, None)
+    }
+
+    fn are_free(
+        &self,
+        seller: Account,
+        check_agency: bool,
+        cells: Option<&BTreeSet<usize>>,
+    ) -> bool {
+        !self.lots_owned_by(seller, cells).any(|(cell, lot)| {
+            self.lots.free_units(cell, &lot) < lot.units || check_agency && lot.agency.is_some()
+        })
     }
 
     /// `titled_lots` of one owner in the same order, read without copying the other lots.
@@ -345,6 +358,29 @@ impl MarketStore {
         markets.transfer_lot_title(seller, Account::Group(previous_group), None, None);
     }
 
+    /// `transfer_facility_title` for a facility that closes: `heir`, paid in the same currency,
+    /// also takes over the storage fees its lots owe.
+    pub(crate) fn inherit_facility_title(
+        world: &mut WorldState,
+        nodes: &NodeTable,
+        facility: i32,
+        heir: Account,
+    ) {
+        let seller = Account::Facility(facility);
+        let currency = super::lot_owner_currency(world, nodes, heir);
+        debug_assert_eq!(currency, super::lot_owner_currency(world, nodes, seller));
+        let markets = world.get_mut::<Self>();
+        assert!(markets.has_free_lots(seller));
+        let cells: BTreeSet<_> = markets.lots_owned_by(seller, None).map(|l| l.0).collect();
+        markets.move_storage_debts(seller, heir);
+        markets.transfer_lot_title(seller, heir, None, Some(&cells));
+        for cell in cells {
+            if currency != Some(node_currency(nodes, markets.market_for_cell(cell))) {
+                markets.lots.reserve_for_foreign_settlement(cell, heir);
+            }
+        }
+    }
+
     /// Leave each lot in shelf order and preserve its acquisition currency across account changes.
     pub(crate) fn transfer_company_stock(
         &mut self,
@@ -368,7 +404,7 @@ impl MarketStore {
         let (seller, recipient) = (Account::Merchant(row), Account::Group(estate));
         let lots = self.lots_owned_by(seller, None);
         let lots: Vec<_> = lots.map(|(cell, lot)| (cell, lot.sequence)).collect();
-        self.move_storage_account(seller, recipient);
+        self.move_storage_debts(seller, recipient);
         self.transfer_lot_title(seller, recipient, None, None);
         lots
     }

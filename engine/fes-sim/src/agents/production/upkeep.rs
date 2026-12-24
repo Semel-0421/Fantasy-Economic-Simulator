@@ -2,6 +2,7 @@
 //! dividends (C# `ShareBook.Snapshot`/`PayHolders`), wages leaving villages and the groups passing
 //! dividends on (C# `ProductionSystem.PayWagesAway`, `PassOnDividends`).
 use crate::agents::credit::BondOffers;
+use crate::agents::facilities::closing::heir_of;
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
 use crate::agents::money_ledger::{nation_wage_weights, state_account};
@@ -10,6 +11,7 @@ use crate::agents::share_capital::{outstanding, pay_for_short, pay_share_holder,
 use crate::agents::{
     FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable, ShortTable,
 };
+use crate::clock::WEEKS_PER_YEAR;
 use crate::stats::{transfer, transfer_from_buffer, Account, Accrual, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
@@ -33,6 +35,8 @@ pub struct Upkeep<'a> {
     pub output_wage: &'a [i64],
     pub output_capacity: &'a [i64],
     pub handed: &'a [i64],
+    /// A full week's costs of a seasonal facility, else 0.
+    pub seasonal_cost: &'a [i64],
     /// Per group: dividends received this week.
     pub group_dividend: &'a mut [i64],
     pub bankrupt: &'a mut Vec<usize>,
@@ -96,24 +100,12 @@ impl Upkeep<'_> {
         (recipients, *total)
     }
 
-    fn pay_dividend(&mut self, world: &mut WorldState, f: usize, node: i32, amount: i64) {
+    fn pay_dividend(&mut self, world: &mut WorldState, f: usize, amount: i64) {
         let group = world.get::<FacilityTable>().group[f];
-        let payee = if group >= 0 {
-            Account::Group(group)
-        } else {
-            Account::Households(node)
-        };
-        let paid = transfer(
-            world,
-            Account::Facility(f as i32),
-            payee,
-            amount,
-            TransferKind::Dividend,
-        );
+        let paid = pay_owner(world, f, amount);
         if group >= 0 {
             self.group_dividend[group as usize] += paid;
         }
-        world.get_mut::<IncomeTaxState>().facility_dividends[f] += paid;
     }
 
     pub fn run(&mut self, world: &mut WorldState) {
@@ -155,11 +147,14 @@ impl Upkeep<'_> {
             );
             let facilities = world.get::<FacilityTable>();
             let owner = facilities.owner[f];
-            let buffer = (upkeep + self.input_cost[f]) * i64::from(config.dividend_buffer_weeks);
+            let buffer = match self.seasonal_cost[f] {
+                0 => (upkeep + self.input_cost[f]) * i64::from(config.dividend_buffer_weeks),
+                week => week * i64::from(WEEKS_PER_YEAR),
+            };
             if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
                 let dividend =
                     Fx::mul_int_raw(facilities.cash[f] - buffer, config.dividend_share.raw());
-                self.pay_dividend(world, f, node, dividend);
+                self.pay_dividend(world, f, dividend);
             }
             let facilities = world.get_mut::<FacilityTable>();
             // Retain the persisted counter for legacy negative cash and incomplete payroll.
@@ -173,6 +168,21 @@ impl Upkeep<'_> {
             }
         }
     }
+}
+
+/// Pays `amount` of a facility's cash to its owner as a dividend, which its tax year does not
+/// count as a loss.
+pub(crate) fn pay_owner(world: &mut WorldState, f: usize, amount: i64) -> i64 {
+    let (payer, owner) = (Account::Facility(f as i32), heir_of(world, f));
+    let paid = transfer(world, payer, owner, amount, TransferKind::Dividend);
+    if let Some(year) = world
+        .get_mut::<IncomeTaxState>()
+        .facility_dividends
+        .get_mut(f)
+    {
+        *year += paid;
+    }
+    paid
 }
 
 fn settle_wages(
@@ -256,7 +266,8 @@ pub fn pay_holders(
     }
 }
 
-fn pay_facility_holders(
+/// The holders' part of `week`, a dividend of `f` its owner has received.
+pub(crate) fn pay_facility_holders(
     world: &mut WorldState,
     (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
     (offers, turn): (&mut BondOffers, i32),
@@ -269,15 +280,8 @@ fn pay_facility_holders(
             .map(|r| (shares.holder[r], shares.count[r]))
             .collect()
     };
-    let facilities = world.get::<FacilityTable>();
-    let node = facilities.node[f];
-    let group = facilities.group[f];
-    let nation = banks.nation_of(nodes, node);
-    let payer = if group >= 0 {
-        Account::Group(group)
-    } else {
-        Account::Households(node)
-    };
+    let nation = banks.nation_of(nodes, world.get::<FacilityTable>().node[f]);
+    let payer = heir_of(world, f);
     let out = outstanding(world, &db.config, ShareIssuer::Facility(f as i32)).max(1);
     let part = |count: i64| week * count / out;
     // Every seller's short: the player's and the funds' (DEC-152 S3).
@@ -295,14 +299,13 @@ fn pay_facility_holders(
             })
             .collect()
     };
+    let mut owed = Vec::new();
     for (holder, count) in rows {
         let mut count = i64::from(count);
         if holder == -1 - nation {
-            let r = crate::agents::asset_prices::Refs { db, nodes, banks };
             for &(seller, bank, sold) in &short {
                 let sold = sold.min(count);
-                let payment = (seller, bank, nation);
-                pay_for_short(world, offers, (r, turn), payment, part(sold), true);
+                owed.push(((seller, bank, nation), part(sold)));
                 count -= sold;
             }
         }
@@ -313,6 +316,11 @@ fn pay_facility_holders(
             part(count),
             TransferKind::Dividend,
         );
+    }
+    // Last: a seller may have to sell shares, which the owner buys back with what it has left.
+    let r = crate::agents::asset_prices::Refs { db, nodes, banks };
+    for (payment, amount) in owed {
+        pay_for_short(world, offers, (r, turn), payment, amount, true);
     }
 }
 

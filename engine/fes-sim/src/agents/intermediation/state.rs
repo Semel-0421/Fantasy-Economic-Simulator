@@ -783,6 +783,25 @@ saved_record!(
 );
 
 impl IntermediationState {
+    /// Whether an open carriage or agency names `account`, or its goods are under way.
+    pub(crate) fn binds(&self, account: Account) -> bool {
+        self.carriage.values().any(|terms| {
+            terms.closed_turn.is_none()
+                && [terms.shipper, terms.owner, terms.carrier, terms.custodian].contains(&account)
+        }) || self.agencies.values().any(|terms| {
+            terms.closed_turn.is_none() && [terms.consignor, terms.custodian].contains(&account)
+        }) || self
+            .shipments
+            .values()
+            .any(|leg| leg.owner == account && leg.units > 0)
+    }
+
+    pub(crate) fn is_open_carriage(&self, id: i32) -> bool {
+        self.carriage
+            .get(&id)
+            .is_some_and(|terms| terms.closed_turn.is_none())
+    }
+
     pub fn create_spin_off_claim(
         &mut self,
         debtor: i32,

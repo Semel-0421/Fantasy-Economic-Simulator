@@ -1,10 +1,17 @@
 //! World layout from `map_nodes.csv` and `map_routes.csv`, matching C# `MapDef` and `CsvMapSource`.
-use crate::{CsvTable, DataError, DataSource};
+use crate::tiles::{TileMap, MAP_TILES_FILE};
+use crate::{CsvEnum, CsvTable, DataError, DataSource};
 use fes_core::det::det_hash::{combine, of};
-use fes_core::{RouteTerrain, WorldLevel};
+use fes_core::{Climate, Hemisphere, RouteTerrain, WorldLevel};
 
 pub const NODES_FILE: &str = "map_nodes.csv";
 pub const ROUTES_FILE: &str = "map_routes.csv";
+
+/// The most weeks a route takes, its terrain counted: a turn and a route's weeks stay far inside i32.
+pub const MOST_ROUTE_TURNS: i32 = 1_000;
+/// The most a route charges, per unit or per trip, its terrain counted. A raw `Fx` charge is then
+/// below 2^36, so its raw product with a vehicle's factor stays inside i64 up to a factor of 2^11.
+pub const MOST_ROUTE_CHARGE: i32 = 1_000_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapNodeDef {
@@ -27,6 +34,9 @@ pub struct MapNodeDef {
     pub port: bool,
     /// Starting population; -1 = the config default for the node's level.
     pub population: i32,
+    /// `None` takes the parent's; a continent needs its own and no row below a region has one.
+    pub climate: Option<Climate>,
+    pub hemisphere: Option<Hemisphere>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,19 +51,50 @@ pub struct RouteDef {
     pub paved: bool,
 }
 
+impl RouteDef {
+    /// What makes the route's own values unusable.
+    pub fn fault(&self) -> Option<String> {
+        let [turns, cost, fee] =
+            [self.travel_turns, self.cost_per_unit, self.base_fee].map(i64::from);
+        let fault = route_fault(turns, cost, fee)?;
+        Some(format!("Route {}->{}: {fault}", self.from_key, self.to_key))
+    }
+}
+
+/// What makes the values of a route unusable, before or after its terrain counts.
+pub fn route_fault(turns: i64, cost: i64, fee: i64) -> Option<String> {
+    let bounds = [
+        ("travel_turns", turns, 1, MOST_ROUTE_TURNS),
+        ("cost_per_unit", cost, 0, MOST_ROUTE_CHARGE),
+        ("base_fee", fee, 0, MOST_ROUTE_CHARGE),
+    ];
+    bounds.into_iter().find_map(|(name, value, least, most)| {
+        if value < least {
+            Some(format!("{name} must be >= {least}."))
+        } else if value > i64::from(most) {
+            Some(format!("{name} must be <= {most}, not {value}."))
+        } else {
+            None
+        }
+    })
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapDef {
     pub nodes: Vec<MapNodeDef>,
     pub routes: Vec<RouteDef>,
+    pub tiles: Option<TileMap>,
 }
 
 impl MapDef {
-    /// Loads the nodes file (required) and the routes file (optional).
+    /// Loads the nodes file (required) and the routes and tiles files (optional).
     pub fn load(source: &dyn DataSource) -> Result<MapDef, DataError> {
         let mut map = MapDef::default();
         let nodes = CsvTable::parse(NODES_FILE, &source.read_text(NODES_FILE)?)?;
         for r in 0..nodes.row_count() {
-            map.nodes.push(read_node(&nodes, r)?);
+            let node = read_node(&nodes, r)?;
+            check_climate(&node)?;
+            map.nodes.push(node);
         }
         if source.exists(ROUTES_FILE) {
             let routes = CsvTable::parse(ROUTES_FILE, &source.read_text(ROUTES_FILE)?)?;
@@ -61,10 +102,14 @@ impl MapDef {
                 map.routes.push(read_route(&routes, r)?);
             }
         }
+        if source.exists(MAP_TILES_FILE) {
+            let text = source.read_text(MAP_TILES_FILE)?;
+            map.tiles = Some(TileMap::parse(&text, &map.nodes)?);
+        }
         Ok(map)
     }
 
-    /// Structural hash (keys, levels, parents, routes) so saves can detect a changed map.
+    /// Structural hash (keys, levels, parents, routes, tiles) so saves can detect a changed map.
     pub fn compute_hash(&self) -> u64 {
         let mut h = u64::from(of("map"));
         for n in &self.nodes {
@@ -72,6 +117,9 @@ impl MapDef {
         }
         for r in &self.routes {
             h = hash_route(h, r);
+        }
+        if let Some(tiles) = &self.tiles {
+            h = tiles.hash_into(h);
         }
         h
     }
@@ -112,6 +160,12 @@ fn hash_node(mut h: u64, n: &MapNodeDef) -> u64 {
     if n.population >= 0 {
         h = combine(h, combine(u64::from(of("population")), n.population as u64));
     }
+    if let Some(climate) = n.climate {
+        h = combine(h, combine(u64::from(of("climate")), climate as u64));
+    }
+    if let Some(hemisphere) = n.hemisphere {
+        h = combine(h, combine(u64::from(of("hemisphere")), hemisphere as u64));
+    }
     h
 }
 
@@ -140,23 +194,71 @@ fn read_node(t: &CsvTable, r: usize) -> Result<MapNodeDef, DataError> {
         danger_permille: t.get_int_or(r, "danger_permille", -1)?,
         port: t.get_int_or(r, "port", 0)? != 0,
         population: t.get_int_or(r, "population", -1)?,
+        climate: own_enum(t, r, "climate")?,
+        hemisphere: own_enum(t, r, "hemisphere")?,
     })
 }
 
+/// A blank cell or a missing column is `None`.
+fn own_enum<T: CsvEnum>(t: &CsvTable, r: usize, column: &str) -> Result<Option<T>, DataError> {
+    if t.get_string_or(r, column, "")?.is_empty() {
+        return Ok(None);
+    }
+    t.get_enum(r, column).map(Some)
+}
+
+/// Every node of a region shares one harvest calendar, so no row below it sets its own.
+fn check_climate(n: &MapNodeDef) -> Result<(), DataError> {
+    let what = if n.level == WorldLevel::Continent {
+        if n.climate.is_some() && n.hemisphere.is_some() {
+            return Ok(());
+        }
+        "a continent needs a climate and a hemisphere"
+    } else {
+        if n.level <= WorldLevel::Region || n.climate.is_none() && n.hemisphere.is_none() {
+            return Ok(());
+        }
+        "only a continent, nation or region sets a climate or a hemisphere"
+    };
+    Err(DataError::Format(format!(
+        "{NODES_FILE}: node '{}': {what}.",
+        n.key
+    )))
+}
+
 fn read_route(t: &CsvTable, r: usize) -> Result<RouteDef, DataError> {
-    Ok(RouteDef {
+    let route = RouteDef {
         from_key: t.get_string(r, "from")?,
         to_key: t.get_string(r, "to")?,
         travel_turns: t.get_int(r, "travel_turns")?,
         cost_per_unit: t.get_int(r, "cost_per_unit")?,
         base_fee: t.get_int_or(r, "base_fee", 0)?,
-        terrain: if t.get_string_or(r, "terrain", "")?.is_empty() {
-            RouteTerrain::Road
-        } else {
-            t.get_enum(r, "terrain")?
-        },
+        terrain: read_terrain(t, r)?,
         paved: t.get_int_or(r, "paved", 0)? != 0,
-    })
+    };
+    match route.fault() {
+        Some(fault) => Err(DataError::Format(format!(
+            "{} row {}: {fault}",
+            t.name(),
+            r + 1
+        ))),
+        None => Ok(route),
+    }
+}
+
+/// Road when empty. Trails are made from the tiles, so the data may not name one.
+fn read_terrain(t: &CsvTable, r: usize) -> Result<RouteTerrain, DataError> {
+    if t.get_string_or(r, "terrain", "")?.is_empty() {
+        return Ok(RouteTerrain::Road);
+    }
+    match t.get_enum(r, "terrain")? {
+        RouteTerrain::Trail => Err(DataError::Format(format!(
+            "{} row {}: 'terrain' may not be Trail; trails come from the tile file.",
+            t.name(),
+            r + 1
+        ))),
+        terrain => Ok(terrain),
+    }
 }
 
 /// Tags are separated by '|'; blanks are ignored.

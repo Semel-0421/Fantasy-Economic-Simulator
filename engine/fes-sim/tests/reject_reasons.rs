@@ -228,17 +228,19 @@ fn sell_without_bidder_is_no_bidder() {
 
 #[test]
 fn sell_without_demand_is_no_demand() {
-    // §2-R diagnostic: seed 1 starts at turn 26 on node 18, where good 4 has no resale room.
     let mut sim = common::build(&FileDataSource::new(free_data_dir()), 1);
-    assert_eq!((sim.turn(), player(&mut sim).node), (26, 18));
-    sim.context_mut()
-        .world
-        .get_mut::<CargoTable>()
-        .change(PLAYER_CART, 4, 1);
-    let sale = SellGoods {
-        good: 4,
-        quantity: 1,
-    };
+    let goods = sim.context().services.database.goods.len() as i32;
+    let cart = sim.context_mut().world.get_mut::<CargoTable>();
+    for good in 0..goods {
+        cart.change(PLAYER_CART, good, 1);
+    }
+    let sale = (0..goods)
+        .map(|good| SellGoods { good, quantity: 1 })
+        .find(|sale| {
+            let refusal = sale.validate(sim.context()).reject();
+            refusal.is_some_and(|r| r.code == RejectCode::NoDemand)
+        })
+        .expect("a good without resale room");
     let r = refused(
         sale.validate(sim.context()),
         RejectCode::NoDemand,

@@ -103,7 +103,6 @@ impl MetalYears {
                     && v.continents[i].continent == r.continent
                     && r.path_target >= 0
                     && r.coin_supply >= 0
-                    && r.gap >= 0
                     && r.issued.iter().all(|x| x.coins >= 0 && x.fineness >= 0)
                     && r.path_target.checked_sub(r.coin_supply) == Some(r.gap)
                     && r.issued.iter().map(|x| i128::from(x.coins)).sum::<i128>()

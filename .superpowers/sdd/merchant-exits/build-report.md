@@ -1,6 +1,6 @@
 # Merchant exits: build report
 
-Branch `claude/merchant-exits-build`, cut from `claude/plan4a-impl` at `2a1840d1` with `claude/merchant-exits-plan` (`cdd16e21`) merged (`97f71a0`). Base merged again after Task 5: `37908400` (C2 joined, `332af1c7`), merge commit `38211cb`; one conflict in `engine/fes-data/src/config/fields.rs`, both sides kept. Paths are under `engine/fes-sim/src/agents/` unless they say otherwise.
+Branch `claude/merchant-exits-build`, cut from `claude/plan4a-impl` at `2a1840d1` with `claude/merchant-exits-plan` (`cdd16e21`) merged (`97f71a0`). Base merged again after Task 5: `37908400` (C2 joined, `332af1c7`), merge commit `38211cb`; one conflict in `engine/fes-data/src/config/fields.rs`, both sides kept. Merged a last time after Task 18: `4c60cc4f` (seasons stage 1, hex trails, facility closing). Paths are under `engine/fes-sim/src/agents/` unless they say otherwise.
 
 ## Open questions for the lead
 
@@ -10,6 +10,9 @@ Each with the call used meanwhile.
 2. **How long does an escrow that cannot be paid out hold a bankrupt row?** The table of design 6.2 does not name this wait. *Used:* `exit_wait_weeks` from the week the carriage closed; the escrow is still paid out later, each week as the exchange allows.
 3. **The price of a self-buyout stays in the stake.** Plan Task 10 takes the book value "before the sweep or buyout"; design 5.3 counts "coins swept and those left". Coins paid to the former owner are neither. Built as the plan says, so a company founded by a self-buyout starts with G = −(price paid) and pays no profit until that is earned back. With one partner only the time of the payout differs. If the design's words are meant, `form_company` subtracts what was paid: one line.
 4. **A restart pays across currencies without an exchange, if the row's group is abroad.** `merchants/bankrupt.rs::restart` moves the group's coins to the row with a plain `transfer`. If a company moves abroad with its rows and one of them later returns to its former group, group and row hold different currencies, and the coins change currency on the way. `recapitalize` of the base does the same, so this is older than the package. The property test met it only because its rig moves rows to one city; that the running engine reaches it was read from the code (`relocation/cash.rs::update_nodes`, `hiring/lifecycle.rs::release_row`), not shown by a run. *Used:* unchanged. A repair would refuse the start (the row stays dormant) or exchange the coins.
+
+5. **A price bound of the seasons package fails on the merged tree.** `kept_grain_lasts_the_year` asks that grain never costs 1.5 times its base price in a year of one world (seed 42). Here it reaches 1.7. Traced to one shelf (node 18, good 1): about 194 units leave it in one week, in week 15 here and in week 27 on the base. The shelf runs empty in week 29 in both. After the early purchase less is offered each week for longer, and the price climbs. The base breaks the same bound with seed 3 (1.5, and the test asks for less), and this tree breaks it with seed 2 (2.4) but not with 1 and 3. The other half of the test, that the rule beats a year without it, holds in all four seeds on both. Who bought in week 15 was not traced. *Used:* the test stays as it is and is red. The bound belongs to the seasons package, and another seed would only hide it.
+6. **`stock_burst_stops_credit_in_every_nation_of_the_continent` runs over the limit of 300 s.** Alone: base 270 s, merged tree 390 s, after the repair of the levy 332 s. What the samples show beyond the base is mostly checks that only the `testing` build has (`lots_owned_by`, `EmployerRows::of` and `units` compare with a full scan at each call, and bankruptcies and calls ask them more often). *Used:* nothing changed; no limit was raised. The lead may give this test its own limit in `.config/nextest.toml` or a shorter scene.
 
 ## Task 0: the base
 
@@ -367,18 +370,221 @@ Readers of Step 4, none changed:
 - **Gate:** fmt clean; clippy for the workspace with all targets 0; the plan's filter 853/853.
 - **Load rules:** none new.
 
+## Final merge with the base
+
+`origin/claude/plan4a-impl` at `4c60cc4f`. Six files had text conflicts:
+
+| File | Solved as |
+|---|---|
+| `engine/fes-data/src/config/defaults.rs` | Both defaults kept |
+| `engine/fes-data/src/config/mod.rs` | `merchant_exits` kept, `market_decay` gone as in the base |
+| `contracts.rs` | Imports only |
+| `../economy/markets/storage.rs` | Both sides had written one function: move the storage fees of an owner's own lots to who takes the lots. One is left, under the base's name `move_storage_debts`, visible in the crate; the estate and the closing facility both call it. It has the check of one operator a market |
+| `../testing.rs` | Both helpers kept |
+| `../../tests/systems_merchants.rs` | Imports only |
+
+**One conflict of meaning, repaired.** `ContractTable::has_open_claim` (`contracts.rs:65`), which `facilities/closing.rs::can_close` asks, did not know the estates. A facility can be a creditor of a bankrupt merchant (damages of a carriage, a refund) or the owner of goods its estate still has to return. It could close, and the coins or goods would then have come to a closed row. The function now asks each estate too (`MerchantEstate::may_pay`). Test `whoever_an_estate_may_still_pay_has_an_open_claim`: failed on the merged tree before the repair, passes after. A consequence for the lead: such a facility waits with its closing until the estate has paid or ended.
+
+**Scenes fitted: one.** `private_banks_guarantee::reserve_is_never_below_guaranteed_face` needs a world in which a bank guarantees a bill within two years. It took seed 3; on the merged tree that world draws none. It now takes seed 7. Bills are guaranteed in 7 of 8 seeds (1 to 8) on the base and in 6 of 8 here, so the way still works. No map needed climate or hemisphere from this package. No assertion was changed anywhere.
+
+**One test left red, for the lead: `seasons_offer::kept_grain_lasts_the_year`** (question 5 at the top).
+
+**One test over its time: `stock_market::stock_burst_stops_credit_in_every_nation_of_the_continent`** (question 6). It passes without the limit.
+
+**Speed, one repair.** Samples of that test showed `labor_market.rs::list_levies` reading every shelf lot of the world again for each member that owes the levy. It now reads them once for all (`AssetReader` over all members). The report example prints the same before and after, byte for byte.
+
+**Checks on the merged tree:** fmt clean; clippy for the workspace, all targets and features, 0; 1399 of 1401 for the plan's filter plus closing, seasons, trails, statistics, pipeline, rollback, build, storage, succession and config, without `long` tests; one failure and one stop at the time limit, questions 5 and 6. The full default suite was not run.
+
+**The report example on the merged tree** (27 weeks): no violation of the "must hold" list. The economy is another one with seasons, so the figures do not compare with `measurement.md`: rows at 0 coins 55 and 65 of 128; bankruptcies for own debts 30 and 43 since the start; longest wait 1 week; dormant rows at the end 13 and 20; estates 17 and 22; dismissals 1 (loss) and 7 (2 wage, 5 loss); calls 0; distributions 316447 and 353447.
+
+## Existing functions this package changes or calls
+
+For the review: line numbers are of the merged tree; paths are under `engine/fes-sim/src/`, or `engine/` for `fes-data`. Made by script from the difference to `4c60cc4f`; test code left out. The third list is matched by name, so an entry may be a method of the same name on another type; names without an underscore or with more than one definition are left out.
+
+### Existing functions whose text changed
+
+- `fes-data/src/config/defaults.rs`: `SimulationConfig::code_defaults` 512
+- `fes-data/src/config/mod.rs`: `SimulationConfig::apply` 143
+- `agents/balance_sheet.rs`: `merchant_loan` 54
+- `agents/bank_npc.rs`: `close_npc_loan` 141, `Bank::seize_merchant_cargo` 303, `Bank::lend_to_npcs` 494
+- `agents/cargo.rs`: `CargoLot::new` 150, `read_lots` 426
+- `agents/contract_system/carriage_plan.rs`: `blocked_row` 100
+- `agents/contract_system/signing.rs`: `Signer::rank_parties` 57
+- `agents/contract_system/supply_week.rs`: `refund_once` 646
+- `agents/contracts.rs`: `ContractTable::has_open_claim` 65, `ContractTable::read_supply` 109, `ContractTable::read_finance` 125, `ContractTable::write_with_titles` 135, `ContractTable::read_titles` 166, `ContractTable::version` 350, `ContractTable::read` 367
+- `agents/contracts/settlement_undo.rs`: `ClaimedContracts::of` 55, `SettlementUndo::begin` 104, `SettlementUndo::apply` 118
+- `agents/credit/liens.rs`: `Liens::take` 55, `Liens::restore` 67, `settle_liens` 168
+- `agents/credit/secured.rs`: `draw_bill` 316, `service_bills` 720, `cash_short_consignors` 760, `finance_consignments` 870
+- `agents/groups.rs`: `habit_on_add` 92, `GroupTable::blocks_new_business` 131
+- `agents/intermediation/agency.rs`: `is_signing_row` 162
+- `agents/intermediation/agency/offer.rs`: `Negotiation::new` 249
+- `agents/intermediation/arrears.rs`: `collect_arrears` 45, `pay_claim` 127, `collect_operating_arrears` 163, `take_tolls` 237, `restore_linked_tolls` 249
+- `agents/intermediation/carriage/dispatch.rs`: `carrier_source_with_inputs` 525
+- `agents/intermediation/carriage/facility_direct.rs`: `vehicle_available` 110
+- `agents/intermediation/carriage/market_load.rs`: `self_source` 137
+- `agents/intermediation/custody.rs`: `CustodyClaim::remaining` 47, `CustodyLedger::valid` 91, `CustodyLedger::add_claim` 137
+- `agents/intermediation/custody/close.rs`: `prepare_estate` 49, `company_estate_blocked` 106, `DueRanks::assert_skipped` 255
+- `agents/intermediation/custody/freight.rs`: `return_legs` 146, `settle_leg` 254
+- `agents/intermediation/custody/payment.rs`: `settle_debts` 182, `settle_operating_costs` 244, `fund_wage_from_row` 358, `pay_from_estate` 407, `settle_claims` 459, `write_off_memberless_claims` 520
+- `agents/intermediation/custody/returns.rs`: `Leg::return_stock` 62, `Leg::release` 76
+- `agents/intermediation/hiring.rs`: `fund_group_cash` 79, `fund_group_cash_from` 91, `pay_from_unit` 149, `pay_from_unit_with` 160, `pay` 238, `pay_current_carriage_wage` 263, `pay_linked_wage` 323, `run_payroll` 382, `payable_without_reserve_limit` 510, `update_dismissals` 570
+- `agents/intermediation/hiring/lifecycle.rs`: `open_quarter` 209, `apply_opening` 322, `complete_hires` 591, `mark_hire` 623, `row_available` 650, `eligible_hire` 671, `release` 858, `clear_employment` 1012
+- `agents/intermediation/hiring/succession.rs`: `specialist` 104, `plan_roles` 126, `close_entrant_annual_windows` 201, `form_company` 239, `pay_exit_consideration` 368, `service_spin_off` 487, `cash_after_senior` 573, `close_with_member` 662, `retry_estate` 718, `settle_final_estate` 754, `sweep_company` 915, `write_off` 955, `finish_exit` 973
+- `agents/intermediation/hiring/valuation.rs`: `company_stock_transfer_value` 58, `transfer_values` 137, `home_market_value` 212, `row_debts` 246, `revalue` 263, `round_half_away` 273
+- `agents/intermediation/relocation/cash.rs`: `complete` 155, `distribute_rows` 261
+- `agents/intermediation/relocation/saved.rs`: `Relocations::read` 174
+- `agents/intermediation/relocation/schedule.rs`: `advance` 18, `bill_upkeep` 395
+- `agents/intermediation/state.rs`: `Wire::read` 40, `Dismissal::read_all` 285
+- `agents/intermediation/tax/save.rs`: `CompanyTaxLedger::read_extension` 34
+- `agents/intermediation/tax/weekly.rs`: `pay_company_tax` 186, `prepay` 379, `assess_pending` 517, `settle_treasury` 605
+- `agents/labor_market.rs`: `LaborMarketSystem::execute` 46, `LaborMarketSystem::live_values` 72
+- `agents/merchant_generation.rs`: `MerchantGenerationSystem::execute` 43, `MerchantGenerationSystem::score` 108
+- `agents/merchant_membership.rs`: `MerchantMembershipSystem::execute` 44
+- `agents/merchant_vehicles.rs`: `MerchantVehicleSystem::execute` 57
+- `agents/merchants/aggregate.rs`: `Pool::pool_idle_groups` 49
+- `agents/merchants/bankrupt.rs`: `go_bankrupt_all` 36, `go_bankrupt_in` 46
+- `agents/merchants/flow_job.rs`: `OwnedFlow::settle_liens` 314
+- `agents/merchants/job.rs`: `DetailedJob::step` 386, `DetailedJob::unload_own_group_cargo` 551, `DetailedJob::pay_upkeep` 735
+- `agents/merchants/job_coins.rs`: `DetailedJob::pay_funded_outlay` 355, `DetailedJob::accrue_employer_operating_cost` 448, `DetailedJob::accrue_job_debt` 470
+- `agents/merchants/job_facility.rs`: `DetailedJob::facility_route_fee` 163
+- `agents/merchants/job_freight/payments.rs`: `DetailedJob::fund_carriage_row` 116, `DetailedJob::pay_linked_carriage_cost` 180, `DetailedJob::pay_carriage_upkeep` 219
+- `agents/merchants/job_freight/settle.rs`: `DetailedJob::pay_carriage_liability` 201, `DetailedJob::post_escrow_share` 485
+- `agents/merchants/job_sales.rs`: `DetailedJob::lasts_the_trip` 198
+- `agents/merchants/job_trip.rs`: `DetailedJob::depart_with_owner` 170
+- `agents/merchants/state.rs`: `JobState::take_from` 63, `JobState::restore` 144, `JobState::settle_liens` 241
+- `agents/merchants/system.rs`: `MerchantSystem::live_markets` 324, `MerchantSystem::prepare_job_rows` 399, `MerchantSystem::run_job` 418, `MerchantSystem::prepare_scratch` 700
+- `agents/module.rs`: `AgentsModule::register` 35
+- `agents/order_system.rs`: `collect` 400
+- `agents/orders.rs`: `OrderTable::fund` 78
+- `agents/policy_system.rs`: `Review::gather_groups` 285
+- `agents/private_banks/lender.rs`: `book_loss` 397
+- `agents/private_banks/term.rs`: `lose` 439, `book_term_loss` 822
+- `agents/production/job/purchase.rs`: `ProductionJob::settle_liens` 209
+- `agents/seeding/opening.rs`: `fund_opening_roles` 99
+- `economy/fiscal.rs`: `receipt_class` 340
+- `economy/markets/lots/succession/shelf_owners.rs`: `OwnerCells::retitle` 148, `MarketStore::retitle_shelf_owners` 340
+- `economy/markets/storage.rs`: `MarketStore::move_storage_debts` 236
+- `economy/metal_flows.rs`: `fine_outside_coins` 37
+- `economy/pricing/foreign.rs`: `MarketReservations::settle` 420
+- `pipeline.rs`: `finish_turn` 283
+- `stats/aggregate.rs`: `Fold::add_cash` 460
+- `stats/inventory.rs`: `market_inventory` 124
+- `stats/macro_accounts/lines.rs`: `boundary_line` 77
+- `world/mod.rs`: `WorldState::validate_succession_accounts` 284
+
+### Removed or renamed
+
+- `agents/bank_npc.rs`: `Bank::committed_cargo` 
+- `agents/contracts.rs`: `ContractTable::legacy_fixture`, `ContractTable::read_progress` 
+- `agents/intermediation/hiring.rs`: `gather_carriage_wage_shortfall`, `pay_from_wage_currency_rows` 
+- `agents/intermediation/hiring/scans.rs`: `positive_row_cash`, `positive_row_cash_by` 
+- `agents/labor_market.rs`: `LaborMarketSystem::pay_wages` 
+- `agents/merchants/bankrupt.rs`: `estate_bid`, `has_unsettled_business`, `list_cargo`, `list_remaining_assets`, `recapitalize` 
+- `agents/merchants/job.rs`: `DetailedJob::is_stepped`, `DetailedJob::observe_upkeep` 
+
+### Unchanged functions the new code calls
+
+- `agents/asset_markets.rs`: `AssetMarkets::kind_of` 149
+- `agents/bank_npc.rs`: `borrower_account` 29, `merchant_borrower` 43, `IncomeTaxState::move_merchant_capital` 56, `Bank::record_merchant_foreclosure` 468
+- `agents/bank_seizure.rs`: `dealer_bid` 36
+- `agents/cargo.rs`: `holder_owns` 112, `CargoLot::freight_source` 184, `CargoBasis::take_where` 282, `read_origin` 406, `merchant_holder` 513, `CargoTable::collect_owned` 749, `CargoTable::basis_lots` 880, `CargoTable::change_quantity` 904
+- `agents/cargo/carriage.rs`: `CargoLot::with_delivery_title` 33, `CargoLot::contract_id` 55, `CargoTable::take_carriage_leg` 100
+- `agents/cargo/tax.rs`: `CargoTable::drop_exit_stock` 70, `CargoTable::lots_where` 202
+- `agents/columns.rs`: `read_col` 73
+- `agents/contract_system.rs`: `of_merchant` 59, `mark_supply_closed` 224
+- `agents/contract_system/carriage_plan.rs`: `company_return_pending` 715, `company_job_bookings` 738
+- `agents/contract_system/supply_week.rs`: `in_transit` 105
+- `agents/contracts.rs`: `ContractTable::valid_assignments` 180, `ContractTable::read_agency_shelf` 400
+- `agents/credit.rs`: `BillRoom::note_default` 108
+- `agents/credit/secured.rs`: `principal_due` 381, `move_capital` 404, `close_bill` 617, `settle_collateral` 694
+- `agents/credit_system.rs`: `Credit::top_up` 606
+- `agents/finance.rs`: `IncomeTaxState::restart_merchant` 303
+- `agents/genetics.rs`: `MerchantGenetics::record_bankruptcy` 30
+- `agents/groups.rs`: `is_bank` 33, `GroupTable::unfunded_private_at` 146
+- `agents/income_tax.rs`: `pay_severance_tax_arrears` 310
+- `agents/intermediation/arrears.rs`: `operating_cost_kind` 153
+- `agents/intermediation/carriage.rs`: `vehicle_upkeep` 38
+- `agents/intermediation/carriage/dispatch.rs`: `holder_node` 853
+- `agents/intermediation/custody.rs`: `ClaimCause::transfer_kind` 26
+- `agents/intermediation/custody/close.rs`: `prepare_company_estate` 42, `settle_memberless_estate` 102
+- `agents/intermediation/custody/freight.rs`: `agency_for_carriage` 18, `settle_escrow` 194
+- `agents/intermediation/custody/returns.rs`: `release_to_shelf` 156, `nearest_target` 187
+- `agents/intermediation/hiring.rs`: `payroll_employer` 45, `observe_missed` 552
+- `agents/intermediation/hiring/employer_rows.rs`: `payroll_rows` 12
+- `agents/intermediation/hiring/lifecycle.rs`: `group_exists` 645, `defer_final_row_exit` 976
+- `agents/intermediation/hiring/succession.rs`: `last_specialist_row` 108, `return_receiver` 351, `retain_estate` 709
+- `agents/intermediation/hiring/valuation.rs`: `row_transfer_values` 31, `transfer_company_title` 110
+- `agents/intermediation/relocation/schedule.rs`: `ready_to_complete` 107
+- `agents/intermediation/state.rs`: `Shipment::direct_facility` 661, `IntermediationState::read_succession` 876, `IntermediationState::has_contract` 932
+- `agents/intermediation/tax/allotment.rs`: `CompanyTaxLedger::has_allotment_state` 137, `SettlementKey::from_debt` 224, `ledger_mut` 249
+- `agents/intermediation/tax/scope.rs`: `quarterly_taxpayer` 18
+- `agents/intermediation/tax/severance.rs`: `settle_severance` 12
+- `agents/intermediation/tax_books/stock.rs`: `lot_basis` 54, `transfer_row_tax_bases` 66
+- `agents/intermediation/tax_books/vehicles.rs`: `dispose_vehicle` 70
+- `agents/labor_market.rs`: `pay_pooled_wages` 227
+- `agents/merchant_vehicles.rs`: `vehicle_good` 29
+- `agents/merchants/cell_bids.rs`: `CellBids::contains_key` 87
+- `agents/merchants/job.rs`: `DetailedJob::is_detailed` 380
+- `agents/merchants/job_coins.rs`: `DetailedJob::convert_pay` 297, `DetailedJob::cost_in_local_coins` 438
+- `agents/merchants/job_freight.rs`: `DetailedJob::has_executable_carriage` 72
+- `agents/merchants/job_freight/payments.rs`: `DetailedJob::carriage_currency` 24, `DetailedJob::carriage_payment` 39, `DetailedJob::carriage_payment_at` 59
+- `agents/merchants/mod.rs`: `capital_start` 215
+- `agents/merchants/state.rs`: `booked_rows` 36
+- `agents/merchants/system.rs`: `MerchantSystem::record_trip_stats` 807
+- `agents/money_ledger.rs`: `nation_wage_weights` 71, `merchant_settles_at` 222
+- `agents/order_system.rs`: `reserved_balances` 123
+- `agents/private_banks/guarantee.rs`: `set_aside` 24
+- `agents/private_banks/lender.rs`: `LenderId::capital_account` 47, `take_repayment` 377
+- `agents/production/lines.rs`: `find_nearest_market` 187
+- `agents/receipts.rs`: `read_tag` 47
+- `agents/receipts/codec.rs`: `read_lot` 64
+- `agents/requests/lots.rs`: `RequestBoard::lot_of` 59
+- `economy/markets.rs`: `MarketStore::market_count` 731, `MarketStore::market_for_cell` 735, `MarketStore::cell_count` 742, `MarketStore::try_find_cell` 747
+- `economy/markets/lots.rs`: `lot_owner_currency` 14
+- `economy/markets/lots/basis.rs`: `InventoryBasis::read_currency` 60
+- `economy/markets/lots/reservations.rs`: `LotBook::free_units` 55
+- `economy/markets/lots/succession.rs`: `MarketStore::lots_owned_by` 306, `MarketStore::transfer_lot_title` 458, `retitle_lot` 510
+- `economy/markets/lots/succession/shelf_owners.rs`: `MarketStore::index_shelf_owners` 240, `MarketStore::shelf_cells` 266, `MarketStore::refresh_retitled_sale_currencies` 296
+- `economy/markets/storage.rs`: `StorageKey::for_lot` 29, `MarketStore::close_market_fee_account` 253
+- `economy/settlement.rs`: `acquisition_basis` 718, `record_shelf_sale` 784
+- `economy/settlement/charges.rs`: `cash_market_sale` 72
+- `economy/settlement/exchange.rs`: `ExchangeBudget::source_limit` 150, `ExchangeBudget::quote_payment` 167, `ExchangeBudget::convert_and_pay` 231, `source_to_cover` 401
+- `stats/bond_evidence.rs`: `record_npc_loan` 113
+- `stats/fraud_history.rs`: `force_discovery` 4
+- `stats/inventory.rs`: `owner_group` 105
+- `stats/journal.rs`: `Journal::link_carriage` 300, `Journal::record_goods_in_currency` 571
+- `stats/journal/relocation.rs`: `relocation_transfer` 57
+- `world/mod.rs`: `node_currency` 43, `WorldState::get2_mut` 487
+- `world/nodes.rs`: `NodeTable::level_start` 65
+- `world/road_distance.rs`: `RoadDistances::return_reach` 37
+
 ## Balancing list
 
-None yet.
+Where not said otherwise, from two openings over 27 weeks on `data/free` (`measurement.md`), so a first look only.
+
+- On the merged tree bankruptcies are more frequent (30 and 43 in the first year) and more rows rest (13 and 20). In the scene of the guarantee test (seeds 1 to 8, two years) merchants have a bill in 20 to 78 row-weeks, against 132 to 436 on the base. `loan_wait_weeks` (52) is the first value to look at.
+- About four in ten rows are still at 0 coins at the end (48 and 51 of 128; 69 before the package).
+- 17 and 19 bankruptcies in the first year, all for own debts, and 7 or 8 rows dormant at a time.
+- No loan or bill ended a merchant, and `loss_limit` dismissed two in one opening. The other limits (`idle_weeks`, `stall_weeks`, `loan_default_weeks`, `bill_default_weeks`) were not reached in this time.
+- No trading company exists in these openings, so `profit_share_trading_permille` and `trade_weeks_trading` were not seen at work outside tests.
+- Carriers paid out about 310,000 to 330,000 coins to partners. Calls were few (6 and 14).
 
 ## For the client, after M3
 
-- Names for three transfer kinds: `ProfitShare`, `PartnerDistribution`, `EstateRecovery`.
+- Names for three transfer kinds: `ProfitShare` (49), `PartnerDistribution` (50), `EstateRecovery` (51), and two debt kinds: `OwnUpkeep` (11), `OwnRouteFee` (12).
+- Group kind 11, the estate of a merchant: it is in the group table and should not be listed as a company.
+- Save sections: `agents.contracts` 14 and the new `stats.merchant_exits` 1. Older saves are refused with the version error (F12).
+- A dormant row is not shown as such by any view yet.
 
 ## Fixtures to record at M3
 
-- The golden runs.
+- The golden runs and the web fixtures: movements and saved sections change.
 
 ## Not checked
 
 - The full default suite, the long gate and the bench (not ordered).
+- The measurement of 86 weeks (a multi-year run with its prehistory; needs the lead's order).
+- Speed in a release build. Only the test of question 6 was timed; the weekly plan builds `WorldSteps` twice.
+- The opening check of the example looks after the whole opening, hires included. Coins that come in after the payout could show as a violation; none did.
+- That the running engine reaches open question 4: read from the code, not shown by a run.
+- `stats.merchant_exits` and the dormant state in the client.

@@ -203,6 +203,9 @@ impl JobState {
                 .merchant_freight
                 .record(turn, source, destination, good, units);
         }
+        for (cell, old, put) in s.town_deliveries {
+            world.loss_evidence.consign_bought(cell, old, put);
+        }
         for (key, lot) in s.cargo_losses {
             // V37, V48: a stolen lot releases its company-tax cost in the week of loss.
             crate::agents::intermediation::tax_books::record_carrying_loss(

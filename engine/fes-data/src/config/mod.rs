@@ -23,7 +23,6 @@ mod labor_tax_and_defense;
 mod levels;
 mod licenses_and_specialties;
 mod living_start;
-mod market_decay;
 mod merchant_exits;
 mod merchant_judgement;
 mod merchant_traits;
@@ -36,11 +35,13 @@ mod prices_and_currency;
 mod private_banks;
 mod reader;
 mod request;
+mod seasons;
 mod start;
 mod state_projects;
 mod statistics;
 mod tiers_and_terrain;
 mod traders_and_nobles;
+mod trail;
 
 use crate::{CsvTable, DataError};
 use fes_core::det::det_hash;
@@ -145,6 +146,7 @@ impl SimulationConfig {
         contracts_and_associations::apply(self, r)?;
         cores_hedges_and_forecast::apply(self, r)?;
         tiers_and_terrain::apply(self, r)?;
+        trail::apply(self, r)?;
         danger_travel_and_roads::apply(self, r)?;
         groups_and_banks::apply(self, r)?;
         policy::apply(self, r)?;
@@ -165,7 +167,7 @@ impl SimulationConfig {
         guidance::apply(self, r)?;
         start::apply(self, r)?;
         request::apply(self, r)?;
-        market_decay::apply(self, r)?;
+        seasons::apply(self, r)?;
         private_banks::apply(self, r)?;
         credibility::apply(self, r)?;
         fiscal::apply(self, r)?;

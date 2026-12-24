@@ -214,6 +214,15 @@ impl MerchantEstate {
             || self.batches.iter().any(|batch| !batch.lots.is_empty())
     }
 
+    /// Whether coins or goods may still come to `account` from here.
+    pub(crate) fn may_pay(&self, account: Account) -> bool {
+        let mut claims = self.batches.iter().flat_map(|batch| &batch.claims);
+        self.client.iter().any(|held| held.owner == account)
+            || claims.any(|claim| {
+                claim.creditor == account || claim.bearers.iter().any(|&(who, _)| who == account)
+            })
+    }
+
     /// Stored and client goods: owner, node, good and lot.
     fn goods(&self) -> impl Iterator<Item = (Account, i32, i32, &CargoLot)> {
         let own = self.stored.iter();

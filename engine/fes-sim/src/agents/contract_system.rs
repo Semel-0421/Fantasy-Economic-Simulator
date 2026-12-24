@@ -17,6 +17,7 @@ use crate::economy::settlement::funded_units;
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::seasons::offer::kept_weeks;
 use crate::stats::{Account, TransferKind};
 use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
@@ -644,7 +645,10 @@ impl Signer<'_> {
         let from = route.from_cell as usize;
         let stock = markets.owned_units(from);
         let to_cell = route.to_cell as usize;
-        let quantity = (i64::from(stock / config.contract_stock_weeks)).min(
+        let good = markets.cell_good[from];
+        let kept = kept_weeks(&self.ctx.services, route.from_node, good, self.ctx.turn());
+        let weeks = config.contract_stock_weeks.max(kept.unwrap_or(0));
+        let quantity = (i64::from(stock / weeks)).min(
             config
                 .contract_demand_share
                 .mul_int(self.weekly_demand(route.to_node, to_cell)),

@@ -556,7 +556,7 @@ impl Caches {
 
 /// The cells where facilities lack inputs this week, each lack worth its cap less what a unit
 /// consigned there bears for a week: the operator's charges (where the node has an operator) and
-/// a raw good's spoilage.
+/// the good's spoilage.
 fn fill_consign_rooms(ctx: &SimContext, rooms: &mut super::consign::ConsignRooms) {
     use crate::agents::production::demand::FacilityDemand;
     use crate::economy::settlement::market_operator;
@@ -566,12 +566,12 @@ fn fill_consign_rooms(ctx: &SimContext, rooms: &mut super::consign::ConsignRooms
     };
     let markets = ctx.world.get::<MarketStore>();
     let starts = &markets.market_cell_start;
-    let decay = ctx.services.database.config.market_decay_permille;
+    let goods = &ctx.services.database.goods;
     for cell in demand.cells() {
         let node = starts.partition_point(|&start| start as usize <= cell) - 1;
         let operated = market_operator(&ctx.world, markets, node as i32).is_some();
-        let good = markets.cell_good[cell] as usize;
-        let spoil = i64::from(decay * i32::from(markets.good_raw[good] == 1));
+        let good = &goods[markets.cell_good[cell] as usize];
+        let spoil = i64::from(good.traits.spoil_permille);
         rooms.add(cell, demand.at(cell), |cap| {
             let charge = if operated {
                 markets.consign_charge(cell, cap)

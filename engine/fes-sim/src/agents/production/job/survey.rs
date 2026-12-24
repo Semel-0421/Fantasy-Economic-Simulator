@@ -203,7 +203,9 @@ impl ProductionJob<'_> {
                 .map_or_else(|| self.output_capacity(f), |plan| plan.capacity);
             self.idle.open(f, capacity);
             if let Some(mut plan) = plan {
-                self.refresh(f, &mut plan, marks, &mut lines);
+                let on_event = &mut |event| observe(f, event);
+                let released = self.release_harvest(f, in_company_tax, on_event, marks);
+                self.renew(f, &mut plan, released, marks, &mut lines);
                 #[cfg(feature = "testing")]
                 assert!(
                     plan.same(&self.plan(f)),
@@ -215,6 +217,22 @@ impl ProductionJob<'_> {
             sampled.stop("production/job/facility_sampled/total", total);
         }
         lines
+    }
+
+    /// A release changes what the plan was read from; else only what others changed is read again.
+    fn renew(
+        &self,
+        f: usize,
+        plan: &mut Plan,
+        released: bool,
+        marks: &CellMarks,
+        lines: &mut Refreshed,
+    ) {
+        if released {
+            *plan = self.plan(f);
+        } else {
+            self.refresh(f, plan, marks, lines);
+        }
     }
 
     /// What `run_facility` reads before it changes anything but the store caps.

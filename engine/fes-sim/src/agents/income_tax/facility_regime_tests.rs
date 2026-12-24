@@ -14,6 +14,7 @@ use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::settlement::{acquisition_basis, note_inventory_sale_cost};
 use crate::economy::MarketStore;
 use crate::pipeline::begin_turn;
+use crate::stats::transfer;
 use crate::stats::GoodsRecord;
 use crate::world::RouteTable;
 use crate::{SimClock, Simulation, SimulationBuilder};

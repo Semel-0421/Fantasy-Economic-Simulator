@@ -5,10 +5,11 @@ use super::intermediation::partnership::PartnershipBook;
 use super::intermediation::relocation::Relocations;
 use super::intermediation::tax::CompanyTaxLedger;
 use super::intermediation::{
-    read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress, Dismissal,
-    IntermediationState, SettlementStatus,
+    read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress, Debt,
+    Dismissal, IntermediationState, SettlementStatus,
 };
 use super::merchants::exits::ExitBook;
+use crate::stats::Account;
 use crate::world::{Component, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
@@ -57,6 +58,23 @@ pub struct ContractTable {
 impl ContractTable {
     pub fn count(&self) -> usize {
         self.seller.len()
+    }
+
+    /// Whether `account` still owes or is owed coins under any agreement, ended or not, or may be paid
+    /// by a bankrupt merchant's estate.
+    pub(crate) fn has_open_claim(&self, account: Account) -> bool {
+        let names = |debt: &Debt| [debt.debtor, debt.creditor].contains(&account);
+        let mut tolls = self
+            .carriage_progress
+            .values()
+            .flat_map(|progress| &progress.toll_arrears);
+        let mut claims = self.custody.claims.iter();
+        let mut debts = self.intermediation.debts.iter();
+        let mut estates = self.exits.estates.values();
+        estates.any(|estate| estate.may_pay(account))
+            || debts.any(|debt| debt.outstanding > 0 && names(debt))
+            || tolls.any(|toll| toll.debt.outstanding > 0 && names(&toll.debt))
+            || claims.any(|claim| claim.remaining() > 0 && names(&claim.debt))
     }
 
     pub fn remove_row_swap_back(&mut self, row: usize) {

@@ -1,6 +1,6 @@
 //! The world hierarchy as one flat table (C# `NodeTable` and `WorldBuilder.BuildNodes`).
 use crate::error::SimError;
-use fes_core::{NodeId, WorldLevel};
+use fes_core::{Climate, Hemisphere, NodeId, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::map::MapNodeDef;
 use fes_data::{MapDef, SimulationConfig};
@@ -28,6 +28,12 @@ pub struct NodeTable {
     /// Bit i set = the node carries terrain tag `GameDatabase::tags()[i]`. Filled by
     /// `set_tag_masks`; zero until then.
     pub tag_mask: Vec<u64>,
+    /// The node's own climate, else its parent's.
+    pub climate: Vec<Climate>,
+    pub hemisphere: Vec<Hemisphere>,
+    /// The node whose harvest calendar this one follows: its region, else its nation, else its
+    /// continent.
+    pub calendar_place: Vec<i32>,
     level_start: [i32; LEVELS],
     level_count: [i32; LEVELS],
     keys: Vec<String>,
@@ -307,7 +313,39 @@ pub fn build_nodes(map: &MapDef, _config: &SimulationConfig) -> Result<NodeTable
     table.child_count = counts;
     table.children = items;
     assign_cores(&mut table, &ordered, &new_index)?;
+    assign_calendars(&mut table, &ordered)?;
     Ok(table)
+}
+
+// Parents come before their children, so an inherited value is already there.
+fn assign_calendars(table: &mut NodeTable, ordered: &[&MapNodeDef]) -> Result<(), SimError> {
+    for (i, node) in ordered.iter().enumerate() {
+        let parent = usize::try_from(table.parent[i]).ok();
+        let climate = node.climate.or(parent.map(|p| table.climate[p]));
+        let hemisphere = node.hemisphere.or(parent.map(|p| table.hemisphere[p]));
+        let (Some(climate), Some(hemisphere)) = (climate, hemisphere) else {
+            return Err(invalid(format!(
+                "Node '{}': a continent needs a climate and a hemisphere.",
+                node.key
+            )));
+        };
+        table.climate.push(climate);
+        table.hemisphere.push(hemisphere);
+        table.calendar_place.push(calendar_place(table, i as i32));
+    }
+    Ok(())
+}
+
+fn calendar_place(table: &NodeTable, node: i32) -> i32 {
+    [
+        WorldLevel::Region,
+        WorldLevel::Nation,
+        WorldLevel::Continent,
+    ]
+    .into_iter()
+    .map(|level| table.ancestor_at(node, level))
+    .find(|&place| place >= 0)
+    .unwrap_or(node)
 }
 
 fn new_table(
@@ -342,6 +380,9 @@ fn new_table(
         child_count: vec![0; count],
         children: vec![0; count],
         tag_mask: vec![0; count],
+        climate: Vec::with_capacity(count),
+        hemisphere: Vec::with_capacity(count),
+        calendar_place: Vec::with_capacity(count),
         level_start,
         level_count,
         keys,

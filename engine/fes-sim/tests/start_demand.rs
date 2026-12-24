@@ -252,3 +252,29 @@ fn solver_places_today_scale_of_primaries() {
         "expected 55-70 primaries per continent, got {counts:?}"
     );
 }
+
+/// The start is sized from the goods' own weights: fish eaten fresh comes on top of what the
+/// salters use.
+#[test]
+fn the_start_counts_fresh_fish() {
+    let sim = high_demand_world();
+    let fish = base_good(&sim, "fish");
+    let services = &sim.context().services;
+    let nodes = services.get::<NodeTable>();
+    let weekly = |base_demand: i32| {
+        let mut db = (*services.database).clone();
+        for good in &mut db.goods {
+            if good.id.base_index() == fish {
+                good.base_demand = base_demand;
+            }
+        }
+        let (demand, _) = solve(&db, nodes, sim.world(), 1);
+        (0..regions(nodes).len())
+            .map(|r| demand.weekly(r, fish))
+            .sum::<i64>()
+    };
+    let (salted, both, double) = (weekly(0), weekly(4), weekly(8));
+    assert!(salted > 0 && both > salted, "{salted} then {both}");
+    let (once, twice) = (both - salted, double - salted);
+    assert!((twice - 2 * once).abs() <= once / 20, "{once} then {twice}");
+}

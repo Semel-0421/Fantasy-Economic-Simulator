@@ -270,18 +270,20 @@ fn part8(c: &mut SimulationConfig) {
     c.specialty_output_multiplier = Fx::from_permille(1250);
     c.specialty_grade_up_chance = Fx::from_permille(200);
     c.specialty_price_multiplier = Fx::from_permille(800);
-    c.terrain_extra_turns = [0, 1, 0, 0];
+    c.terrain_extra_turns = [0, 1, 0, 0, 0];
     c.terrain_cost_multiplier = [
         Fx::ONE,
         Fx::from_permille(1500),
         Fx::from_permille(1200),
         Fx::from_permille(1500),
+        Fx::ONE,
     ];
     c.terrain_danger = [
         Fx::from_permille(50),
         Fx::from_permille(100),
         Fx::from_permille(60),
         Fx::from_permille(80),
+        Fx::from_permille(200),
     ];
     c.region_danger = Fx::ONE;
     c.danger_value_scale = 2000;
@@ -533,8 +535,13 @@ impl SimulationConfig {
         c.request_store_weeks = 4;
         c.request_store_cap_weeks = 8;
         c.request_start_store_weeks = 4;
-        c.market_decay_permille = 0;
-        c.market_decay_cover_weeks = 8;
+        c.households_fresh_premium_permille = 1500;
+        c.seasons_harvest_year_lead_weeks = 10;
+        c.seasons_forecast_lead_weeks = 8;
+        c.seasons_drought_permille = 880;
+        c.seasons_bumper_permille = 1130;
+        c.seasons_keep_spoil_permille = 5;
+        c.seasons_min_offer_weeks = 4;
         c.request_reach_turns = 4;
         c.request_deadline_weeks = 8;
         c.request_start_premium_permille = 100;
@@ -557,6 +564,7 @@ impl SimulationConfig {
         c.fiscal.expect_keep_permille = 500;
         c.fiscal.pledge_permille = 250;
         c.merchant_exits = super::MerchantExits::DEFAULT;
+        super::trail::defaults(&mut c);
         c
     }
 }

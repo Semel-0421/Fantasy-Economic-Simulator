@@ -513,3 +513,29 @@ fn a_foreign_claim_waits_for_the_exchange() {
     assert!(s.cash(s.group) <= 2, "only what buys no coin is left");
     assert!(!s.estate().exists());
 }
+
+/// A facility that closes asks this: a closed row can take neither coins nor goods.
+#[test]
+fn whoever_an_estate_may_still_pay_has_an_open_claim() {
+    let mut s = Scene::new();
+    let creditor = s.claim(0, PayRank::Client, 5);
+    s.claim(0, PayRank::Operating, 5);
+    let [bearer, client] = [1, 2].map(Account::Facility);
+    let row = s.solo.row;
+    let open = |s: &Scene, account| {
+        let table = s.solo.world().get::<ContractTable>();
+        table.has_open_claim(account)
+    };
+    assert!(!open(&s, bearer) && !open(&s, client));
+
+    s.batch(0).claims[1].bearers = vec![(bearer, 1)];
+    let goods = ClientGoods {
+        contract: 3,
+        owner: client,
+        node: s.solo.home,
+        good: GOOD,
+        lot: CargoLot::new(2, None),
+    };
+    estate_mut(s.solo.world_mut(), row).client.push(goods);
+    assert!(open(&s, creditor) && open(&s, bearer) && open(&s, client));
+}

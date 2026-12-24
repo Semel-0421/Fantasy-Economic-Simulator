@@ -424,7 +424,7 @@ mod money {
         let ctx = sim.context_mut();
         let bank = ctx.world.get::<FundTable>().bank[0];
         let shares = ctx.world.get_mut::<crate::agents::securities::ShareTable>();
-        let facility = shares.facility[0];
+        let facility = 0;
         shares.add(facility, fund_holder(bank), 40);
         let shorts = ctx.world.get_mut::<crate::agents::ShortTable>();
         shorts.add(fund_holder(bank), false, facility, bank, 7);

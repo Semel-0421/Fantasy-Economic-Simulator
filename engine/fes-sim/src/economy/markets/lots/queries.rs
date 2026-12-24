@@ -54,6 +54,20 @@ impl LotBook {
         !self.foreign_sales.contains(&(cell, owner))
     }
 
+    /// Units of `owner` that are reserved or pledged.
+    pub(crate) fn held_by(&self, cell: usize, owner: Account) -> i32 {
+        self.cell_reservations(cell)
+            .chain(self.cell_pledges(cell))
+            .filter(|lot| lot.owner == owner)
+            .map(|lot| lot.units)
+            .sum()
+    }
+
+    /// Every unit titled to `owner` without agency, free or not.
+    pub(crate) fn titled_to(&self, cell: usize, owner: Account) -> i64 {
+        i64::from(self.owned_by(cell, owner)) + i64::from(self.held_by(cell, owner))
+    }
+
     pub fn owned_by(&self, cell: usize, owner: Account) -> i32 {
         let units = self.cells.get(&cell).map_or(0, |lots| {
             let custody = self.custody.get(&cell);

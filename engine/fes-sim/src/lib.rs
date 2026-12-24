@@ -21,6 +21,7 @@ pub mod replay;
 pub mod replay_services;
 pub mod scenario;
 pub mod schedule;
+pub mod seasons;
 pub mod simulation;
 pub mod stats;
 #[cfg(feature = "testing")]

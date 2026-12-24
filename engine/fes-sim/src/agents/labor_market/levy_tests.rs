@@ -59,7 +59,9 @@ fn the_levy_takes_a_part_of_the_own_capital() {
 #[test]
 fn no_levy_after_a_loss() {
     let mut firm = levied(Firm::trading().partner(300, 100, 100, 400));
-    assert_eq!(own_coins(firm.world(), firm.nodes(), firm.rows[0]), 200);
+    let owner = [Account::Merchant(firm.rows[0])];
+    let reader = AssetReader::new(firm.world(), firm.nodes(), &[], owner);
+    assert_eq!(own_coins(firm.world(), &reader, firm.rows[0]), 200);
     levy_surplus(firm.ctx_mut());
     assert_eq!((firm.account(0).own, firm.cash(0)), (400, 300));
 }

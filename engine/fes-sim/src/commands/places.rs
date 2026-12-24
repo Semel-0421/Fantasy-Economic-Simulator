@@ -303,6 +303,9 @@ impl Command for BuildRoad {
         if RouteTerrain::from_u8(routes.terrain[r]).is_some_and(|t| t.is_water()) {
             return fail("Water routes cannot be paved.");
         }
+        if routes.is_trail(r) {
+            return fail_code(Code::Other, &[], "A trail cannot be paved.");
+        }
         let roads = ctx.world.get::<RoadState>();
         if roads.build_done_turn[r] >= 0 {
             return fail("A road is already being built there.");

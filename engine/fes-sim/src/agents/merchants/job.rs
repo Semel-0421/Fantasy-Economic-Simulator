@@ -14,7 +14,7 @@ use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
 use crate::probe::Counter;
 use crate::stats::Account;
-use crate::world::{RoadDistances, RouteTable};
+use crate::world::{arrival_levies_apply, RoadDistances, RouteTable};
 use fes_core::{DetRandom, SimDetail};
 
 /// Index of `TripStats[8]`, the coins from sales, which `MustAct` compares before and after `Act`.
@@ -213,6 +213,8 @@ pub struct JobState {
     pub journal: crate::stats::Journal,
     pub household_deliveries: Vec<(i32, i32, i64)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
+    /// Cell, the household's units there before, and the units a town request brought.
+    pub(super) town_deliveries: Vec<(usize, i64, i64)>,
     pub(super) cargo_losses: Vec<(crate::stats::losses::CarryingLossKey, CargoLot)>,
     pub(crate) agency_terms:
         std::collections::BTreeMap<i32, crate::agents::intermediation::AgencyTerms>,
@@ -343,7 +345,7 @@ impl DetailedJob<'_> {
         }
     }
 
-    fn reset_scratch(&mut self) {
+    pub(super) fn reset_scratch(&mut self) {
         let probe = self.p.probe;
         self.x.stocked_start.fill(-1);
         probe.time("merchants/execute/reset_scratch/index_cells", || {
@@ -795,6 +797,15 @@ impl DetailedJob<'_> {
             rate += self.p.surcharge[u(node)];
         }
         rate
+    }
+
+    /// The toll rate of the place a route leads to, for goods arriving by that route.
+    pub(super) fn toll_rate_by(&self, route: i32, good: i32) -> i64 {
+        if arrival_levies_apply(self.p.routes, u(route)) {
+            self.toll_rate(self.p.route_to[u(route)], good)
+        } else {
+            0
+        }
     }
 
     pub(super) fn find_nearest_cell(&self, node: i32, good: i32) -> i32 {

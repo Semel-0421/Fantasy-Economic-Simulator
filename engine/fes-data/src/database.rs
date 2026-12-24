@@ -5,11 +5,13 @@ use crate::defs::{
     WorldEventDef,
 };
 use crate::era_scales;
+use crate::food_groups::{self, FoodGroupDef, FOOD_GROUPS_FILE};
 use crate::goods_tags;
+use crate::harvest::{self, HarvestDef, HARVEST_FILE};
 use crate::map::MapDef;
 use crate::{try_parse_enum_name, CsvTable, DataError, DataSource, SimulationConfig};
 use fes_core::det::det_hash::{combine, of};
-use fes_core::{Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};
+use fes_core::{Climate, Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const GOODS_FILE: &str = "goods.csv";
@@ -52,6 +54,8 @@ pub struct GameDatabase {
     pub events: Vec<WorldEventDef>,
     pub history_events: Vec<crate::history_events::HistoryEffectDef>,
     pub market_profiles: Vec<MarketProfileRule>,
+    pub harvests: Vec<HarvestDef>,
+    pub food_groups: Vec<FoodGroupDef>,
     specialties: BTreeMap<String, SpecialtyRule>,
     era_scales: Vec<EraScaleDef>,
     era: u8,
@@ -118,6 +122,8 @@ impl GameDatabase {
             events: Vec::new(),
             history_events: Vec::new(),
             market_profiles: Vec::new(),
+            harvests: Vec::new(),
+            food_groups: Vec::new(),
             specialties: BTreeMap::new(),
             era_scales: Vec::new(),
             era,
@@ -149,6 +155,10 @@ impl GameDatabase {
         db.load_market_profiles(&profiles.expect("required file is present"))?;
         db.load_specialties(specialties.as_ref())?;
         db.check_exclusive_goods()?;
+        let harvests = reader.read(HARVEST_FILE, false, true)?;
+        db.harvests = harvest::load(harvests.as_ref(), &db)?;
+        let groups = reader.read(FOOD_GROUPS_FILE, false, true)?;
+        db.food_groups = food_groups::load(groups.as_ref(), &db)?;
         // Era 1 hashes as before, so saves and fixtures of the first era stay valid.
         db.content_hash = if era == 1 {
             reader.hash
@@ -238,6 +248,26 @@ impl GameDatabase {
         self.base_good_by_key
             .get(base_key)
             .map(|base| GoodId::from(*base, grade))
+    }
+
+    /// A good a data file names: `None` for one of a later era, an error for an unknown one.
+    pub(crate) fn good_or_later(&self, file: &str, key: &str) -> Result<Option<GoodId>, DataError> {
+        let good = self.try_get_good(key, QualityGrade::Low);
+        if good.is_none() && !self.later_goods.contains(key) {
+            return Err(bad(format!("{file}: unknown good '{key}'.")));
+        }
+        Ok(good)
+    }
+
+    /// When `base_good` is harvested in `climate`; `None` for a good without a season.
+    pub fn harvest(&self, base_good: i32, climate: Climate) -> Option<&HarvestDef> {
+        self.harvests
+            .iter()
+            .find(|h| h.base_good == base_good && h.climate == climate)
+    }
+
+    pub fn is_seasonal(&self, base_good: i32) -> bool {
+        self.harvests.iter().any(|h| h.base_good == base_good)
     }
 
     fn load_goods(&mut self, t: &CsvTable) -> Result<(), DataError> {
@@ -779,6 +809,12 @@ fn read_traits(
             "goods.csv row {row}: home_output must not be negative."
         )));
     }
+    let spoil_permille = t.get_int_or(r, "spoil_permille", 0)?;
+    if !(0..=1000).contains(&spoil_permille) {
+        return Err(bad(format!(
+            "goods.csv row {row}: spoil_permille must be 0 to 1000."
+        )));
+    }
     let traits = GoodTraits {
         weight,
         size,
@@ -789,6 +825,7 @@ fn read_traits(
         made_to_order: tags.has(GoodTags::MADE_TO_ORDER),
         home_output,
         is_preserved: tags.has(GoodTags::PRESERVED),
+        spoil_permille,
     };
     Ok((traits, stage, era, tags))
 }

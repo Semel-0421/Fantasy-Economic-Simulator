@@ -25,6 +25,7 @@ use crate::agents::intermediation::CarriageIntake;
 use crate::agents::{AgentTable, ContractTable, GroupTable, NpcLoanTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::{CurrencyState, MarketStore};
+use crate::seasons::spoilage::survival_permille;
 use crate::stats::Account;
 use crate::world::{node_currency, NodeBanks, NodeTable, RouteTable};
 use crate::SimContext;
@@ -507,9 +508,12 @@ impl<'a> Opportunities<'a> {
         for &road in &routes.route_index[start..start + routes.out_count[origin as usize] as usize]
         {
             let destination = routes.to[road as usize];
-            if !retail_route(self.ctx, buyer, origin, destination) {
+            if !retail_route(self.ctx, buyer, road as usize) {
                 continue;
             }
+            // The licence is asked of this direct route, but the price is that of the pair's shortest
+            // path. The two differ where a direct route is not the shortest way; the M3 redesign of
+            // roads and trails is to settle it.
             self.compare_route((origin, destination), buyer, &mut best);
         }
         best.map(|(_, trade)| trade)
@@ -729,16 +733,12 @@ fn shelf_return(
     let weeks = (i64::from(retail.next_clearance)
         + stock / retail.funded_sales.max(1) * i64::from(retail.period))
     .min(i64::from(WEEKS_PER_QUARTER));
-    let cover = (retail.funded_sales / i64::from(retail.period)).max(1)
-        * i64::from(config.market_decay_cover_weeks);
-    let raw = ctx.world.get::<MarketStore>().good_raw[load.good as usize] != 0;
-    let loss = if raw && stock >= cover {
-        (i64::from(config.market_decay_permille) * weeks).min(1_000)
-    } else {
-        0
-    };
+    let spoil = ctx.services.database.goods[load.good as usize]
+        .traits
+        .spoil_permille;
+    let kept = survival_permille(spoil, weeks as i32);
     let units = i64::from(load.units);
-    let gross = (i128::from(load.unit_value) * i128::from(units) * i128::from(1_000 - loss) / 1_000)
+    let gross = (i128::from(load.unit_value) * i128::from(units) * i128::from(kept) / 1_000)
         .min(i128::from(i64::MAX)) as i64;
     let storage = (i128::from(intake)
         * i128::from(units)
@@ -755,8 +755,10 @@ impl TradeBuyer {
     }
 }
 
-fn retail_route(ctx: &SimContext, buyer: TradeBuyer, home: i32, destination: i32) -> bool {
+fn retail_route(ctx: &SimContext, buyer: TradeBuyer, route: usize) -> bool {
     use fes_core::{det::det_hash, DetRandom};
+    let routes = ctx.services.get::<RouteTable>();
+    let (home, destination) = (routes.from[route], routes.to[route]);
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
     // The funded household projection is executable in the row's own currency.
@@ -771,6 +773,7 @@ fn retail_route(ctx: &SimContext, buyer: TradeBuyer, home: i32, destination: i32
     }
     let config = &ctx.services.database.config;
     if banks.nation_of(nodes, home) != banks.nation_of(nodes, destination)
+        && !routes.is_trail(route)
         && !DetRandom::for_key(
             ctx.seed(),
             0,

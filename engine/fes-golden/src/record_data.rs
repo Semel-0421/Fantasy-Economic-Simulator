@@ -86,7 +86,7 @@ fn slice(all: &[i32], start: i32, count: i32) -> Value {
 
 fn nodes_json(db: &GameDatabase, map: &MapDef) -> Result<Value, String> {
     let nodes = build_nodes(map, &db.config).map_err(|e| e.to_string())?;
-    let routes = build_routes(map, &nodes, &db.config).map_err(|e| e.to_string())?;
+    let (routes, _) = build_routes(map, &nodes, &db.config).map_err(|e| e.to_string())?;
     let node_rows: Vec<Value> = (0..nodes.count())
         .map(|i| {
             json!({

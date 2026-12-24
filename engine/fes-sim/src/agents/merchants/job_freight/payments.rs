@@ -231,11 +231,12 @@ impl DetailedJob<'_> {
         fee: i64,
     ) -> (i64, i64) {
         let paid = self.pay_carriage_operating_cost(row, node, fee, TransferKind::RouteFee);
-        let toll = self.pay_carriage_tolls(row, self.p.route_to[u(route)]);
+        let toll = self.pay_carriage_tolls(row, route);
         (paid, toll)
     }
 
-    fn pay_carriage_tolls(&mut self, row: usize, destination: i32) -> i64 {
+    fn pay_carriage_tolls(&mut self, row: usize, route: i32) -> i64 {
+        let destination = self.p.route_to[u(route)];
         let mut charges = BTreeMap::new();
         for index in self.x.rows.iter().map(|&index| u(index)) {
             let good = self.s.cargo_good[index];
@@ -255,7 +256,7 @@ impl DetailedJob<'_> {
         for ((contract, replacement, good), units) in charges {
             let cell = u(self.find_nearest_cell(destination, good));
             let value = units * i64::from(self.p.price[cell]);
-            let due = Fx::mul_int_raw(value, self.toll_rate(destination, good));
+            let due = Fx::mul_int_raw(value, self.toll_rate_by(route, good));
             if let Some(id) = contract.filter(|id| self.s.carriage_progress.contains_key(id)) {
                 paid += self.pay_contract_toll(id, replacement, destination, treasury, due);
             } else {

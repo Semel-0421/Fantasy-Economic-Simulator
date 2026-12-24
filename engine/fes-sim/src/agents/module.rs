@@ -66,6 +66,11 @@ impl Module for AgentsModule {
         let group_cash = groups.cash.iter_mut().map(std::mem::take).collect();
         let continents = nodes.continent_count();
         b.world.add(super::InputStore::at_start(&facilities, &db))?;
+        b.world
+            .add(crate::seasons::crops::StandingCrops::default())?;
+        let cells = b.world.get::<crate::economy::MarketStore>().cell_count();
+        b.world
+            .add(crate::seasons::sold_out::WeekDemand::new(cells))?;
         b.world.add(super::RequestBoard::default())?;
         b.world.add(super::receipts::ReceiptBook::default())?;
         b.world.add(super::known_quotes::KnownQuotes::default())?;
@@ -80,7 +85,9 @@ impl Module for AgentsModule {
         add_society_tables(b)?;
         b.world.add(MerchantGenetics::new(continents))?;
         let nodes = b.services.get::<NodeTable>();
-        super::start::balances::seed(&mut b.world, nodes, b.services.get(), &db)?;
+        let calendar = b.services.get();
+        super::start::crops::seed(&mut b.world, calendar, &db);
+        super::start::balances::seed(&mut b.world, nodes, b.services.get(), calendar, &db)?;
         super::private_banks::found(b)?;
         let nodes = b.services.get::<NodeTable>();
         seed_money(&mut b.world, nodes, &db.config);
@@ -98,6 +105,7 @@ impl Module for AgentsModule {
 fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::TravelSystem))?;
     b.add_system(Box::new(super::MerchantSystem::default()))?;
+    b.add_system(Box::new(crate::seasons::spoilage::StoreSpoilageSystem))?;
     b.add_system(Box::new(super::ProductionSystem))?;
     b.add_system(Box::new(super::requests::RequestSystem::default()))?;
     b.add_system(Box::new(super::HouseholdSpendingSystem))?;

@@ -649,17 +649,13 @@ fn operating_commitments(ctx: &SimContext, group: i32) -> bool {
     let owner = Account::Group(group);
     let table = ctx.world.get::<ContractTable>();
     let state = &table.intermediation;
-    state.carriage.values().any(|terms| {
-        terms.closed_turn.is_none()
-            && [terms.shipper, terms.owner, terms.carrier, terms.custodian].contains(&owner)
-    }) || state.agencies.values().any(|terms| {
-        terms.closed_turn.is_none() && [terms.consignor, terms.custodian].contains(&owner)
-    }) || state.supply_ids.iter().enumerate().any(|(index, id)| {
-        (table.seller[index] == group || table.buyer[index] == group)
-            && (state.supply[id].closed_turn.is_none()
-                || state.supply[id].in_transit_units > 0
-                || table.prepaid[index] > 0)
-    })
+    state.binds(owner)
+        || state.supply_ids.iter().enumerate().any(|(index, id)| {
+            (table.seller[index] == group || table.buyer[index] == group)
+                && (state.supply[id].closed_turn.is_none()
+                    || state.supply[id].in_transit_units > 0
+                    || table.prepaid[index] > 0)
+        })
 }
 
 /// Complete a last-row transfer in the opening transaction when the estate can be emptied.

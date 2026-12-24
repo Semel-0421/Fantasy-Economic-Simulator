@@ -104,6 +104,7 @@ impl MarketFixture {
             cash: &mut cash,
             necessity_wanted: &mut [],
             necessity_met: &mut [],
+            unmet: &mut [],
             curve: &mut CurveMemo::default(),
         };
         let bought = buy(&mut books, self.market, self.market, self.cell, units);
@@ -544,6 +545,7 @@ fn foreign_necessity_offer_matches_domestic_when_gross_conversion_is_funded() {
             cash: &mut cash,
             necessity_wanted: &mut [],
             necessity_met: &mut [],
+            unmet: &mut [],
             curve: &mut curve,
         };
         let mut tally = Tally::default();

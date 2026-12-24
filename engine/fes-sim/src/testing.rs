@@ -2,6 +2,7 @@
 use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_core::testing::fixtures_dir;
+use fes_data::database::GameDatabase;
 use fes_save::read_save;
 
 pub mod merchant_exits;
@@ -9,6 +10,13 @@ pub mod merchant_exits;
 /// Whether the merchant row rests after a bankruptcy and takes no new business.
 pub fn is_dormant(world: &WorldState, row: i32) -> bool {
     crate::agents::merchants::exits::dormancy::is_dormant(world, row)
+}
+
+/// For tests of what moves goods other than spoilage.
+pub fn stop_spoilage(db: &mut GameDatabase) {
+    for good in &mut db.goods {
+        good.traits.spoil_permille = 0;
+    }
 }
 
 /// For every run's `start.save`: reads section `key` into a fresh `C`, writes it back and asserts

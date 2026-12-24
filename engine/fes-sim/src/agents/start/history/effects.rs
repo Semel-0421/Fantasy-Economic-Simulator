@@ -3,8 +3,12 @@ use super::{AppliedHistoryEvent, HistoryEvent, HistoryKind, RoadChange};
 use crate::agents::production::seed::{needs_seed, seed_cost, SeedSite, SeedTaken};
 use crate::agents::start::demand::Region;
 use crate::agents::{
-    asset_prices::land_price, facilities::OWNER_NPC, groups::*, investment, AssetMarkets,
-    FacilityTable, LandState,
+    asset_prices::land_price,
+    facilities::closing::{can_close, close_facility},
+    groups::*,
+    investment,
+    share_capital::with_desk,
+    AssetMarkets, FacilityTable, LandState,
 };
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodeTable, RoadDistances, RouteTable};
@@ -13,19 +17,19 @@ use fes_core::{DetRandom, IndustryTier};
 
 fn sources(ctx: &SimContext, region: &Region) -> Vec<usize> {
     let db = &ctx.services.database;
+    let nodes = ctx.services.get::<NodeTable>();
     let facilities = ctx.world.get::<FacilityTable>();
     (0..facilities.count())
         .filter(|&f| {
             let def = &db.facilities[facilities.def_index[f] as usize];
             facilities.level[f] > 0
-                && facilities.owner[f] == OWNER_NPC
                 && region.nodes.contains(&facilities.node[f])
-                && crate::agents::loans::find_npc_loan(&ctx.world, f as i32).is_none()
                 && def.tier == IndustryTier::Primary
                 && db.recipes[def.recipe]
                     .outputs
                     .iter()
                     .any(|l| matches!(db.good(l.good).base_key.as_str(), "ore" | "salt"))
+                && can_close(&ctx.world, nodes, f)
         })
         .collect()
 }
@@ -33,7 +37,8 @@ fn roads(ctx: &SimContext, region: &Region) -> Vec<usize> {
     let routes = ctx.services.get::<RouteTable>();
     (0..routes.count())
         .filter(|&r| {
-            routes.travel_turns[r] > 1
+            !routes.is_trail(r)
+                && routes.travel_turns[r] > 1
                 && routes.cost_per_unit[r] > 0
                 && (region.nodes.contains(&routes.from[r]) || region.nodes.contains(&routes.to[r]))
         })
@@ -181,13 +186,7 @@ pub(super) fn apply(
         HistoryKind::WorkedOutMine => {
             let candidates = sources(ctx, region);
             let &f = candidates.get(rng.next_int(candidates.len() as i32) as usize)?;
-            crate::agents::income_tax::close_facility(
-                &mut ctx.world,
-                &mut ctx.events,
-                ctx.services.get::<NodeTable>(),
-                applied.turn,
-                f,
-            );
+            with_desk(ctx, |desk| close_facility(desk, f));
             applied.facilities.push(f as i32);
         }
         HistoryKind::NewRoad => {

@@ -246,7 +246,7 @@ fn household_grain_purchase_reconciles_at_week_and_quarter_close() {
     let mut sim = super::journal_tests::fixture();
     let ctx = sim.context_mut();
     let db = Arc::make_mut(&mut ctx.services.database);
-    db.config.market_decay_permille = 0;
+    crate::testing::stop_spoilage(db);
     db.config.luxury_tax = Fx::ZERO;
     db.config.level_demand_weight.fill(Fx::ZERO);
     let grain = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
@@ -312,10 +312,10 @@ fn household_grain_purchase_reconciles_at_week_and_quarter_close() {
     );
 }
 
-/// Decay and luxury tax off; returns the grain good and a due household market selling it.
+/// Spoilage and luxury tax off; returns the grain good and a due household market selling it.
 fn quiet_grain_market(ctx: &mut SimContext) -> (i32, i32, usize) {
     let db = Arc::make_mut(&mut ctx.services.database);
-    db.config.market_decay_permille = 0;
+    crate::testing::stop_spoilage(db);
     db.config.luxury_tax = Fx::ZERO;
     db.config.level_demand_weight.fill(Fx::ZERO);
     let good = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;

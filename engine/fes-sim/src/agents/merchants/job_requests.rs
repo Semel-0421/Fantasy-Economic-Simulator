@@ -43,13 +43,13 @@ pub(super) struct RequestPick {
 
 /// A stretch of road: its turns and what it charges the group, in the group's coins.
 #[derive(Default)]
-struct Leg {
-    turns: i32,
+pub(super) struct Leg {
+    pub turns: i32,
     /// Base fees of the hops.
     fixed: i64,
     /// Per-unit charges of the hops (raw Fx a unit) and the sum of the toll rates at their ends.
     unit_raw: i64,
-    toll_raw: i64,
+    pub toll_raw: i64,
     routes: Vec<i32>,
 }
 
@@ -238,7 +238,14 @@ impl DetailedJob<'_> {
 
     /// The shortest road path from `from` to `to`, hop by hop, with what each hop charges; `None`
     /// when the group may not go all the way.
-    fn walk(&self, a: usize, from: i32, to: i32, good: i32, reach: &GroupReach) -> Option<Leg> {
+    pub(super) fn walk(
+        &self,
+        a: usize,
+        from: i32,
+        to: i32,
+        good: i32,
+        reach: &GroupReach,
+    ) -> Option<Leg> {
         let vehicle = self.vehicle_cost(a);
         let unit = self.vehicle_unit_cost(a);
         let mut leg = Leg::default();
@@ -246,13 +253,13 @@ impl DetailedJob<'_> {
         while at != to {
             let route = self.p.roads.next_hop(self.p.routes, at, to)?;
             let next = self.p.route_to[u(route)];
-            if leg.routes.len() >= 16 || !self.may_go(a, at, next, reach) {
+            if leg.routes.len() >= 16 || !self.may_go(a, route, reach) {
                 return None;
             }
             leg.turns += self.p.route_turns[u(route)];
             leg.fixed += Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(route)]), vehicle);
             leg.unit_raw += Fx::round_shift(self.p.route_cost_raw[u(route)].wrapping_mul(unit));
-            leg.toll_raw += self.toll_rate(next, good);
+            leg.toll_raw += self.toll_rate_by(route, good);
             leg.routes.push(route);
             at = next;
         }
@@ -430,12 +437,11 @@ impl DetailedJob<'_> {
                 let c = u(cell);
                 let units = deliverable.min(i64::from(self.s.lots.consign_room(c))) as i32;
                 if units > 0 {
-                    assert!(self.s.lots.consign_at(
-                        c,
-                        self.household(node),
-                        units,
-                        self.p.price[c]
-                    ));
+                    let owner = self.household(node);
+                    let old = self.s.lots.titled_to(c, owner);
+                    let price = self.p.price[c];
+                    assert!(self.s.lots.consign_at(c, owner, units, price));
+                    self.s.town_deliveries.push((c, old, i64::from(units)));
                     self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units);
                 }
                 i64::from(units)

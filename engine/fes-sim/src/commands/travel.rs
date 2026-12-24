@@ -13,15 +13,15 @@ use crate::agents::purses::PurseState;
 use crate::agents::ship::PlayerShip;
 use crate::agents::travel_costs::TravelCosts;
 use crate::commands::RejectCode as Code;
-use crate::commands::{Command, CommandResult};
+use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::scenario::ScenarioRules;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
-    NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState, RouteHazards, RouteTable,
-    WorldState,
+    arrival_levies_apply, NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState,
+    RouteHazards, RouteTable, WorldState,
 };
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade, RouteTerrain, WorldLevel};
@@ -188,7 +188,9 @@ pub fn quote(
         if is_specialty_category(db, specialties, to, db.good(GoodId(good)).category_index) {
             rate += tolls.specialty_surcharge[to as usize];
         }
-        toll += Fx::from_raw(rate).mul_int(item_value);
+        if arrival_levies_apply(routes, route) {
+            toll += Fx::from_raw(rate).mul_int(item_value);
+        }
         value += item_value;
     }
     let c = costs(world, services);
@@ -207,7 +209,7 @@ pub fn quote(
     } else {
         0
     };
-    let mut insurance = if options.insurance {
+    let mut insurance = if options.insurance && !routes.is_trail(route) {
         config.insurance_premium.mul_int(value_here)
     } else {
         0
@@ -282,6 +284,12 @@ pub fn try_quote(
     ))
 }
 
+/// Why the trip may not have the insurance asked for.
+pub(crate) fn no_cover(ctx: &SimContext, q: &TripQuote, insurance: bool) -> Option<RejectReason> {
+    let trail = ctx.services.get::<RouteTable>().is_trail(q.route as usize);
+    (insurance && trail).then(|| RejectReason::new(Code::Other, &[], "No insurance on a trail."))
+}
+
 /// C# `PlayerTrip.Carrier` (DEC-034).
 fn carrier(ctx: &SimContext, route: usize) -> CargoCapacity {
     let config = &ctx.services.database.config;
@@ -314,20 +322,30 @@ pub fn cargo_fits(ctx: &SimContext, route: usize) -> bool {
     load.0 <= capacity.max_weight && load.1 <= capacity.max_size
 }
 
-/// C# `LicenseRules.TradeLicenseNeeded`: the kind and the nation node, when one is needed.
-pub fn trade_license_needed(nodes: &NodeTable, from: i32, to: i32) -> Option<(i32, i32)> {
+/// C# `LicenseRules.TradeLicenseNeeded`: the kind and the nation node, when the route needs one; a
+/// trail passes no border post, whatever other routes join its ends.
+pub fn trade_license_needed(
+    nodes: &NodeTable,
+    routes: &RouteTable,
+    route: usize,
+) -> Option<(i32, i32)> {
+    let (from, to) = (routes.from[route], routes.to[route]);
     let nation = nodes.ancestor_at(from, WorldLevel::Nation);
     let kind = if nodes.continent[from as usize] != nodes.continent[to as usize] {
         TRADE_LICENSE_INTERCONTINENTAL
     } else {
         TRADE_LICENSE_INTERNATIONAL
     };
-    (nation >= 0 && nation != nodes.ancestor_at(to, WorldLevel::Nation)).then_some((kind, nation))
+    let asked = nation >= 0
+        && nation != nodes.ancestor_at(to, WorldLevel::Nation)
+        && !routes.is_trail(route);
+    asked.then_some((kind, nation))
 }
 
 /// C# `PlayerTrip.CargoMayLeave` (DEC-116).
-pub fn cargo_may_leave(ctx: &SimContext, from: i32, to: i32) -> bool {
-    let Some((kind, nation)) = trade_license_needed(nodes(ctx), from, to) else {
+pub fn cargo_may_leave(ctx: &SimContext, route: usize) -> bool {
+    let routes = ctx.services.get::<RouteTable>();
+    let Some((kind, nation)) = trade_license_needed(nodes(ctx), routes, route) else {
         return true;
     };
     let load = cart_load(&ctx.world);
@@ -358,6 +376,9 @@ impl Command for Travel {
         let Some(q) = try_quote(ctx, self.destination, self.guards, self.insurance) else {
             return fail_code(Code::Other, &[], "No route to destination.");
         };
+        if let Some(refused) = no_cover(ctx, &q, self.insurance) {
+            return CommandResult::Rejected(refused);
+        }
         if !cargo_fits(ctx, q.route as usize) {
             return fail_code(
                 Code::Other,
@@ -365,7 +386,7 @@ impl Command for Travel {
                 "The cargo does not fit what carries it on this route.",
             );
         }
-        if !cargo_may_leave(ctx, p.node, self.destination) {
+        if !cargo_may_leave(ctx, q.route as usize) {
             return fail_code(
                 Code::NoLicence,
                 &[],

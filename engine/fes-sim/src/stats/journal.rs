@@ -9,6 +9,7 @@ use crate::agents::{
 use crate::economy::fiscal::Fiscal;
 use crate::economy::HouseholdCash;
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
+use crate::seasons::crops::StandingCrops;
 use crate::{SimClock, WorldState};
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -667,6 +668,9 @@ pub(crate) fn set_facility_group(world: &mut WorldState, facility: usize, group:
             accruals: journal.accruals.len(),
             goods: journal.goods.len(),
         });
+        if let Some(crops) = world.try_get_mut::<StandingCrops>() {
+            crops.hand_over(facility);
+        }
     }
 }
 

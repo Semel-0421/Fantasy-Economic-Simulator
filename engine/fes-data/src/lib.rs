@@ -8,15 +8,19 @@ pub mod defs;
 mod enum_names;
 mod era_scales;
 pub mod error;
+pub mod food_groups;
 mod goods_tags;
+pub mod harvest;
 pub mod history_events;
 pub mod map;
 #[cfg(feature = "parity")]
 mod parity_defs;
 pub mod source;
+pub mod tiles;
 
 pub use config::{SimulationConfig, TierCadence, WorldLevel};
 pub use csv::{try_parse_enum_name, CsvEnum, CsvTable};
 pub use error::DataError;
 pub use map::MapDef;
 pub use source::{DataSource, FileDataSource, InMemoryDataSource};
+pub use tiles::{TileMap, TileTerrain};

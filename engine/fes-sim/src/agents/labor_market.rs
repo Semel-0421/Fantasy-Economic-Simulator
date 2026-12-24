@@ -2,7 +2,7 @@
 //! from their cash above working capital; each quarter the employment rate follows real spending.
 use super::facilities::OWNER_NPC;
 use super::intermediation::hiring::{payroll_employer, run_payroll, Conversion};
-use super::intermediation::partnership::assets::row_assets;
+use super::intermediation::partnership::assets::AssetReader;
 use super::intermediation::partnership::figures::RowFigures;
 use super::intermediation::partnership::purse::{book_move, Purpose};
 use super::labor::LaborState;
@@ -177,20 +177,23 @@ fn list_levies(ctx: &SimContext) -> Vec<LevyDue> {
     let agents = world.get::<AgentTable>();
     let purses = world.get::<PurseState>();
     let labor = world.get::<LaborState>();
+    let rich: Vec<_> = (0..agents.count())
+        .zip(0..)
+        .filter(|&(at, _)| agents.owner[at] == OWNER_NPC)
+        .filter_map(|(at, row)| {
+            let start = capital_start(config, ctx.seed(), row);
+            let buffer = config.labor_merchant_buffer.mul_int(start);
+            let above = agents.cash[at] > buffer && !is_dormant(world, row);
+            above.then(|| (at, row, buffer, payroll_employer(world, row)))
+        })
+        .collect();
+    let members = rich.iter().filter(|(.., company)| company.is_some());
+    let members = members.map(|&(_, row, ..)| Account::Merchant(row));
+    let reader = AssetReader::new(world, nodes, &[], members);
     let mut dues = vec![];
-    for (at, row) in (0..agents.count()).zip(0..) {
-        if agents.owner[at] != OWNER_NPC {
-            continue;
-        }
-        let buffer = config
-            .labor_merchant_buffer
-            .mul_int(capital_start(config, ctx.seed(), row));
-        if agents.cash[at] <= buffer || is_dormant(world, row) {
-            continue;
-        }
-        let company = payroll_employer(world, row);
+    for (at, row, buffer, company) in rich {
         let own = match company {
-            Some(_) => own_coins(world, nodes, row),
+            Some(_) => own_coins(world, &reader, row),
             None => agents.cash[at],
         };
         let node = merchant_settles_at(nodes, agents.node[at], agents.home[at]);
@@ -211,10 +214,10 @@ fn list_levies(ctx: &SimContext) -> Vec<LevyDue> {
 }
 
 /// A member's coins as far as they are its own capital; a direct hire has none.
-fn own_coins(world: &WorldState, nodes: &NodeTable, row: i32) -> i64 {
+fn own_coins(world: &WorldState, reader: &AssetReader, row: i32) -> i64 {
     let accounts = &world.get::<ContractTable>().partnership.accounts;
     accounts.get(&row).map_or(0, |account| {
-        let assets = &row_assets(world, nodes, &[], row);
+        let assets = &reader.row(row);
         let figures = RowFigures { account, assets };
         figures.own_left().min(assets.coins)
     })

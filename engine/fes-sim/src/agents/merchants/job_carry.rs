@@ -25,7 +25,7 @@ impl DetailedJob<'_> {
         let first = u(self.p.out_start[u(node)]);
         for k in first..first + u(self.p.out_count[u(node)]) {
             let r = self.p.route_index[k];
-            if !self.may_go(a, node, self.p.route_to[u(r)], &reach) {
+            if !self.may_go(a, r, &reach) {
                 continue;
             }
             let (worth, cost) = self.carry_worth(a, node, r, &reach);
@@ -75,7 +75,11 @@ impl DetailedJob<'_> {
             let (item_value, left) = self.local_sale_value(a, to, cell, quantity, consigned.1);
             consigned.1 += left;
             value += item_value;
-            cost += self.spend(a, to, Fx::mul_int_raw(item_value, self.toll_rate(to, good)));
+            cost += self.spend(
+                a,
+                to,
+                Fx::mul_int_raw(item_value, self.toll_rate_by(r, good)),
+            );
         }
         let value = self.earn(a, to, value);
         let per_unit_raw =

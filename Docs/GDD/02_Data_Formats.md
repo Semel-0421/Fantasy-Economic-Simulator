@@ -33,6 +33,14 @@ Each row expands to 4 items (`key@low`, `@mid`, `@high`, `@best`) with prices sc
 `grade.<grade>.price_permille` (defaults 600 / 1000 / 1800 / 3500).
 Good id = `baseIndex * 4 + grade`.
 
+`spoil_permille`: share of a stored lot lost each week, 0 to 1000 (DEC-154).
+
+## harvest.csv
+`good,climate,start_week,length_weeks` (DEC-153): the season of a good in a climate, in weeks of a northern year; the southern hemisphere adds 26. A good without a row has no season.
+
+## food_groups.csv
+`group,fresh,preserved` (DEC-155): one fresh good and the preserved goods that stand in for it, separated by `|`.
+
 ## recipes.csv
 
 `recipe,role,good,grade,qty` — one row per input (`in`), aid (`aid`) or output (`out`), weekly at level 1. A recipe has
@@ -77,6 +85,8 @@ grades may be a list such as `Low|Mid`. Drives the sparse market layout and ther
   travel). `base_fee` is optional (default 0) and paid once per trip. `terrain` (optional) is `Road`,
   `Mountain`, `River` or `Sea`; river and sea routes are water. `paved` (optional, 1) paves a land route
   from the start.
+
+`climate` (`warm`, `temperate`, `cold`) and `hemisphere` (`north`, `south`) set the harvest calendar (DEC-153). A blank takes the parent's; a continent must carry both.
 
 ## specialties.csv
 
@@ -288,6 +298,10 @@ changing a default in code does.
 | passage.base_fee, passage.per_unit | 20, 2 | passage on water routes without a ship |
 | ship.price, ship.max_weight, ship.max_size, ship.resale_permille | 5000, 3000, 2400, 700 | the player's ship |
 | road.cost_reduction_permille, road.danger_reduction_permille | 400, 500 | effect of a fully paved road ([Draft]) |
+| households.fresh_premium_permille | 1500 | fresh over preserved price, against the anchors, at which nothing is bought fresh (DEC-155) |
+| seasons.harvest_year_lead_weeks, seasons.forecast_lead_weeks | 10, 8 | weeks before a season that its harvest year begins and that its forecast appears (DEC-153) |
+| seasons.drought_permille, seasons.bumper_permille | 880, 1130 | yields named a drought and a bumper harvest (DEC-153) |
+| seasons.keep_spoil_permille, seasons.min_offer_weeks | 5, 4 | most weekly spoilage of a kept good; fewest weeks its stock is spread over (DEC-154, DEC-156) |
 | road.upkeep, road.decay_permille | 5, 5 | weekly upkeep per paved route; condition lost per unpaid week |
 | road.build_cost_per_turn, road.build_weeks | 300, 8 | building a road ([Draft]) |
 | groups.company.start_cash, groups.guild.start_cash, groups.state.start_cash, groups.private.start_cash | 20000, 2000, 50000, 1000 | starting cash per interest group kind ([Draft]) |

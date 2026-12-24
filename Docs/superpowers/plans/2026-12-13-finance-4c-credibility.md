@@ -501,7 +501,7 @@ pub fn start_emergency(sim: &mut Simulation, nation: usize, weeks: i32);       /
 #[test] fn no_second_emergency_while_one_lasts()              // also at the new year in whose first week the last bill falls: no draw there, and a draw is possible at the next new year
 #[test] fn draws_use_their_own_stream()                       // same seed, emergency.chance 0 vs 50: every other stream's draws identical for the first year
 #[test] fn sound_nation_survives_an_emergency_without_debasing()   // full wallet, no debt, 3 years: fineness stays 1000 (uses Task 3 once built; until then asserts deficit_years == 0)
-#[test] fn poor_nation_reaches_deficit_years_and_full_debt()  // start_emergency with an empty wallet, no bullion and no crown treasure, and test buyers funded for its bonds: at each of the two year-ends the snapshot shows a deficit, so deficit_years == 2, and the debt ratio of the second snapshot is above that at the start although principal was served every week
+#[test] fn poor_nation_reaches_deficit_years_and_a_rising_debt()  // start_emergency with an empty wallet, no bullion and no crown treasure, and test buyers funded for its bonds: at each of the two year-ends the snapshot shows a deficit, so deficit_years == 2, and the debt ratio of the second snapshot is above that at the start although principal was served every week
 ```
 
 - [ ] **Step 2–4:** Fail, implement, gates and bench, report (with how often an emergency starts in 30 years on seeds 1, 2, 3). Commit.

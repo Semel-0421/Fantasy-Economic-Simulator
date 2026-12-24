@@ -8,6 +8,7 @@ use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::investment::may_stand;
 use fes_sim::commands::facility::RepurposeFacility;
+use fes_sim::seasons::crops::StandingCrops;
 use fes_sim::world::{build_nodes, NodeTable};
 use fes_sim::{Command, CommandResult, Simulation};
 use std::collections::HashMap;
@@ -154,6 +155,8 @@ fn repurpose_refused_without_terrain() {
         t.repurposable[f] = 1;
         t.level[f] = 2;
     }
+    // Its field is empty: a standing crop would be refused before the terrain is asked.
+    *sim.context_mut().world.get_mut::<StandingCrops>() = StandingCrops::default();
     sim.context_mut()
         .world
         .get_mut::<fes_sim::agents::player::PlayerState>()

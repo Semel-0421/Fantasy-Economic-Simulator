@@ -15,7 +15,7 @@ use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::CurrencyState;
 use crate::stats::{relocation_transfer, transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances};
-use crate::{SimClock, Simulation, SimulationBuilder, WorldState};
+use crate::{SimClock, SimContext, Simulation, SimulationBuilder, WorldState};
 use fes_core::testing::free_data_dir;
 use fes_core::{Fx, RouteTerrain};
 use fes_data::{database::GameDatabase, map::RouteDef, FileDataSource, MapDef};
@@ -25,6 +25,35 @@ const DESTINATION: &str = "bor_n1_r1_c2";
 const DEPARTURE: i32 = 1;
 const TRAVEL: i32 = 3;
 const ARRIVAL: i32 = DEPARTURE + TRAVEL;
+
+/// A move whose rows stand at the destination and brought nothing: the next opening completes it.
+pub(crate) fn arrive(ctx: &mut SimContext, company: i32, rows: &[i32], destination: i32) {
+    let origin = ctx.world.get::<GroupTable>().node[company as usize];
+    let agents = ctx.world.get_mut::<AgentTable>();
+    for &row in rows {
+        agents.node[row as usize] = destination;
+    }
+    let now = ctx.turn();
+    let ledger = &mut ctx.world.get_mut::<ContractTable>().relocations;
+    let movement = Move {
+        origin,
+        destination,
+        decided: now,
+        ready_turn: now,
+        cap: 100,
+        fixed_cost: 0,
+        outward_weeks: TRAVEL,
+        return_weeks: TRAVEL,
+        wallet: ledger.wallet(company, origin),
+        returning: false,
+        moving_home: rows.to_vec(),
+        parked: rows.to_vec(),
+        trips: Vec::new(),
+        manifest: Vec::new(),
+        last_dispatch: Some(now),
+    };
+    ledger.moves.insert(company, movement);
+}
 
 struct Journey {
     company: i32,

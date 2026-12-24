@@ -29,7 +29,7 @@ use saved::{ManifestItem, Move};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 fn relocations(world: &WorldState) -> &Relocations {
     &world.get::<ContractTable>().relocations

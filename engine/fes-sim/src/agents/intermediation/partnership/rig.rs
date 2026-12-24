@@ -292,12 +292,20 @@ impl Firm {
         let rates = &mut world.get_mut::<CurrencyState>().exchange_rate;
         rates.fill(Fx::ONE);
         rates[domestic as usize] = Fx::from_int(2);
-        let agents = world.get_mut::<AgentTable>();
-        agents.home[row as usize] = node as i32;
-        agents.node[row as usize] = node as i32;
-        let accounts = &mut firm.table_mut().partnership.accounts;
-        accounts.get_mut(&row).unwrap().currency = foreign;
+        firm.settle(row, node as i32);
         (firm, [domestic as usize, foreign as usize])
+    }
+
+    /// The row lives at `node`, with the coins it has as coins of that place.
+    pub fn settle(&mut self, row: i32, node: i32) {
+        let currency = node_currency(self.nodes(), node);
+        let agents = self.world_mut().get_mut::<AgentTable>();
+        agents.home[row as usize] = node;
+        agents.node[row as usize] = node;
+        let accounts = &mut self.table_mut().partnership.accounts;
+        if let Some(account) = accounts.get_mut(&row) {
+            account.currency = currency;
+        }
     }
 
     /// The company's coins and the first row's, each with the reserve of its currency.

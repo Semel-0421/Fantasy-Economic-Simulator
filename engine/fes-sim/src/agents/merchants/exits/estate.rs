@@ -658,4 +658,4 @@ fn end_if_empty(world: &mut WorldState, estate: &mut MerchantEstate) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

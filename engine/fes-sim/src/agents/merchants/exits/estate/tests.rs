@@ -14,6 +14,42 @@ use std::mem::Discriminant;
 
 const GOOD: i32 = 0;
 
+/// The last batch owes `lender` too, for whom all units of its first lot are pledged.
+pub(crate) fn borrow(world: &mut WorldState, row: i32, lender: Account, owed: (i64, i32)) {
+    let batches = &estate(world, row).expect("an estate").batches;
+    let batch = batches.last().expect("an open batch");
+    let mut claim = EstateClaim::new(PayRank::Credit, lender, owed);
+    let first = batch.lots.first().copied();
+    let units = |(cell, sequence): LotKey| {
+        let markets = world.get::<MarketStore>();
+        markets.lot_units(cell as usize, sequence)
+    };
+    let lien = first.map(|key| (key, units(key)));
+    if let Some(((cell, sequence), units)) = lien.filter(|&(_, units)| units > 0) {
+        claim.liens.push(Lien {
+            cell,
+            sequence,
+            units,
+        });
+    }
+    let batch = estate_mut(world, row).batches.last_mut();
+    batch.expect("an open batch").claims.push(claim);
+}
+
+/// What the row's estate still owes the lender and how many units are pledged for it, by week of
+/// the batch.
+pub(crate) fn secured(world: &WorldState, row: i32, lender: Account) -> Vec<(i32, i64, i32)> {
+    let batches = estate(world, row).into_iter().flat_map(|own| &own.batches);
+    let claims = batches.flat_map(|batch| batch.claims.iter().map(|claim| (batch.week, claim)));
+    claims
+        .filter(|(_, claim)| claim.creditor == lender)
+        .map(|(week, claim)| {
+            let units = claim.liens.iter().map(|lien| lien.units).sum();
+            (week, claim.open, units)
+        })
+        .collect()
+}
+
 /// An estate opened for the row of a `Solo`, alone on the shelf it sells from.
 struct Scene {
     solo: Solo,

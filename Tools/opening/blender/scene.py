@@ -26,7 +26,7 @@ class Layer(NamedTuple):
     reveal: bpy.types.NodeSocket  # texture x where the layer ends
 
 
-def new_scene(frames):
+def new_scene(frames, fps=FPS):
     """Replaces everything open in Blender with an empty scene of frames 0..frames-1."""
     bpy.ops.wm.read_factory_settings(use_empty=True)  # no world: the background is black
     bpy.context.preferences.edit.keyframe_new_interpolation_type = 'CONSTANT'
@@ -35,7 +35,7 @@ def new_scene(frames):
 
     r = scene.render
     r.engine = 'BLENDER_EEVEE'
-    r.resolution_x, r.resolution_y, r.resolution_percentage, r.fps = WIDTH, HEIGHT, 100, FPS
+    r.resolution_x, r.resolution_y, r.resolution_percentage, r.fps = WIDTH, HEIGHT, 100, fps
     r.filter_size = 0
     r.dither_intensity = 0
     scene.eevee.taa_render_samples = 1  # with filter_size 0 the sample sits in the middle of the pixel, so more add nothing

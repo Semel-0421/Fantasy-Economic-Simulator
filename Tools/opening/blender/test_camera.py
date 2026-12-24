@@ -92,6 +92,29 @@ class CameraTest(unittest.TestCase):
                 self.assertEqual(first[f'c1/{name}'].scale, scale, name)
         self.assertEqual({p.scale for p in held.values()}, {1})
 
+    def test_cut_1_half_frames_step_with_the_frame_and_glide_between_two(self):
+        smoother = set()
+        for f in range(119):
+            before, half, after = (camera(1, n) for n in (f, f + .5, f + 1))
+            for key, p in half.items():
+                a, b = before.get(key, Placement(0, 0, alpha=0)), after[key]
+                self.assertEqual(p.frame, a.frame, f'{key} {f}')
+                for name in ('x', 'y', 'scale', 'alpha'):
+                    low, high = sorted((getattr(a, name), getattr(b, name)))
+                    value = getattr(p, name)
+                    if key == 'c1/window_glow' and name == 'alpha' and (f + 1) % 10 == 0:
+                        continue  # the flicker steps on the next frame
+                    if name in 'xy' and any(part in key for part in ('clouds', 'fog', 'sun')):
+                        continue  # their whole-pixel steps go against the push-in
+                    self.assertTrue(low - 1e-9 <= value <= high + 1e-9, f'{key} {name} {f}')
+                    if low < value < high:
+                        smoother.add((key, name))
+                if p.scale == 1:
+                    self.assertEqual((p.x % 1, p.y % 1), (0, 0), f'{key} {f}')
+        self.assertLessEqual({('c1/houses', 'scale'), ('c1/sky', 'x'), ('c1/fog_b', 'alpha'), ('c1/window_glow', 'alpha'),
+                              ('fill/black', 'alpha')}, smoother)
+        self.assertEqual(camera(1, 119.5)['fill/black'], Placement(0, 0))
+
     def test_cut_1_fades_to_black_over_its_last_8_frames(self):
         black = [layers.get('fill/black') for layers in frames_of(CUTS[0])]
         self.assertEqual(black[:112], [None] * 112)

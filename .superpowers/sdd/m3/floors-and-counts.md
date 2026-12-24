@@ -4,7 +4,8 @@ Built on `b49114e3`, code in `e11c071f`. Three floors of one gold are written do
 
 - With the floors, bond issues are back to 7,792 payments (33,714 without them, 7,484 before the unit move) and standing bond rows to 664 (1,365; 595).
 - Nearly all of the growth is wages: 6.6 of all 8.1 million transfers, 7 times as many as before the move.
-- A fourth unwritten floor was found: loans drawn from time deposits (`term::draw`). It is not repaired.
+- A fourth unwritten floor was found: loans drawn from time deposits (`term::draw`). It is written down since `a2ea640a` (section 6).
+- Three sums differ from before the move (time deposits, `SurplusLevy`, `CarriageFreight`). **No amount was missed** (section 5).
 
 ## 1. The floors
 
@@ -99,7 +100,7 @@ Rows that stand at the end of the start:
 | Bonds | 595, 302,666 | 1,365, 28,904,221 | 664, 28,424,310 |
 | – of them under a gold | 0 | 557 | 19 |
 
-A deposit or bond under a gold on the final tree was not opened that small: a loss or a repayment made it so. "Loan parts" hold both cases. The sum of time deposits is a fifth lower than before the move, with and without the floors, so the floors are not the cause. I did not look for it.
+A deposit or bond under a gold on the final tree was not opened that small: a loss or a repayment made it so. "Loan parts" hold both cases. The sum of time deposits is a fifth lower than before the move, with and without the floors, so the floors are not the cause. Section 5 has the cause.
 
 ### Kinds that grew more than twice: one proposal each
 
@@ -113,7 +114,7 @@ A deposit or bond under a gold on the final tree was not opened that small: a lo
 - Interest under a gold could stay on the loan and be paid with the next instalment, the last one paying all. The total is the same unless the borrower fails in between.
 - I would **not** do it: it is 0.1 % of all transfers, and it moves interest to another week.
 
-**Carriage freight: nothing to join.** These are 100 contracts with one payment each, none under 10 gold. There are more such contracts in this world than in the old one (44); small amounts are not the cause. I did not trace why.
+**Carriage freight: nothing to join.** These are 100 contracts with one payment each, none under 10 gold. There are more such contracts in this world than in the old one (44); section 5 has the cause.
 
 `SurplusLevy` stays just under twice (1.95): 18,828 payments, all of them different pairs.
 
@@ -159,5 +160,89 @@ So a round costs 18 s on average and 37 s at most, plus the restore, which never
   - `private_banks_invest::customer_accounts_are_never_invested` waits for a guaranteed bill within two years. With seed 3 none is there at the end any more; it has seed 5. Seeds 1, 2, 4, 5 and 6 all pass.
 - The eight tests on the shared fullscale start were run last, with the bond and fund tests: 157 of 157 pass.
 - The full default suite was not run, as ordered.
-</content>
-</invoke>
+
+## 5. Three sums that differ from before the move
+
+**No missed unit was found, so nothing was changed.** Two of the three come from roundings to whole gold that no longer happen; the third has no direction.
+
+| | Seed 1: before, now | Seed 2 | Seed 3 | Answer |
+|---|---|---|---|---|
+| Time deposits (gold) | 661,798, 536,141 | 644,517, 519,430 | 653,985, 531,068 | One-sided. Two roundings, below. |
+| `CarriageFreight` (contracts) | 44, 100 | 37, 93 | 78, 169 | One-sided. The wage rounding, for the first quarter opening. |
+| `SurplusLevy` (gold) | 44,711, 63,326 | 59,734, 57,393 | 59,846, 49,425 | Not one-sided: the course of the world. |
+
+### How it was tested
+
+1. **Today's engine and data with 1 gold counted as 1** instead of 100 (`SILVER_PER_GOLD`, the moved defaults and data rows divided by 100; seed 1). Every weekly count and sum of payments and holdings is **identical** to the engine before the move, in all 20 weeks. So the size of the unit is the only cause; no rule was changed by accident.
+2. **The same with 1 gold counted as 1,000.** Time deposits come to 536,030 gold, against 536,141 at 100. A large amount left in gold would be ten times too small there and would show.
+3. An amount of 1 that was not moved would pass both. So **the old rounding to whole gold was put back one place at a time**, in a scratch copy at 100.
+4. All settings that the move left alone were read once more. None is an amount of money.
+
+| Time deposits at the end (gold) | Seed 1 | Seed 2 | Seed 3 |
+|---|---|---|---|
+| Before the move | 661,798 | 644,517 | 653,985 |
+| Now | 536,141 | 519,430 | 531,068 |
+| Now, prices move in whole gold | 598,045 | not run | not run |
+| Now, away wage split in whole gold | 626,708 | 610,056 | 617,129 |
+| Now, both | **689,100** | **671,479** | **684,415** |
+
+Whole gold for the dealers' bids, the freight quotes, the rewards of requests, the levy and the dividends was tried too: each alone leaves the deposits between 534,000 and 537,000.
+
+### Cause 1: the away wage reached few places
+
+A facility splits the away part of its wage over all wage places of the nation, rounds each share down, and gives the rest to the nation's first place (`upkeep.rs` `settle_wages`). In whole gold most shares were nothing, so the first place got most of the money.
+
+- In week 0 the 50 best paid of 1,500 places got 423,137 of 1,278,939 gold before the move, and get 248,113 of 1,281,807 now.
+- Households save only what they hold over 26 weeks of spending. The same money in few places leaves more over that line: 734,162 gold in week 8 before, 375,854 now.
+- **It also decides the freight.** Contracts signed at the first opening (week 0) are 20, 34 and 40 before (seeds 1 to 3), 52, 70 and 70 now, and 12, 34 and 36 with the old split put back. My reading: more places now have coins to buy with, so more loads are worth sending. I tested the switch, not that step.
+- The opening in week 13 signs 16, 1 and 31 before and 39, 15 and 89 now. No rounding restores it: with the old split it is 65, 44 and 58, with both roundings 50, 30 and 10. I count it as the course of the world. Over both openings the difference is no longer one-sided once both roundings are back (66, 68 and 43 contracts paid).
+
+The split now does what its rule says. The old one was the error, about 175,000 gold a week in the wrong places.
+
+### Cause 2: cheap goods could not move their price
+
+A price step under half a gold was no step. In week 5, 80 % of the cells of goods with a base price of 4 to 9 gold kept their price from the week before; now 47 %. For 10 to 39 gold it was 28 %, now 20 %.
+
+- Goods of 10 to 39 gold are 4 to 6 % dearer now from week 7 on. The facilities pay 5 % more for each other's goods (32.1 to 33.6 million gold), keep more for 26 weeks of costs, and pay out less: 19.5 to 18.3 million gold. That money is missing at the companies and houses that would save it.
+- With whole-gold steps the purchases are back at 32.0 million and the pay-out at 19.1 million.
+- `LEAST_PRICE_PULL` holds the weekly pull at one gold, as before the move.
+
+### `SurplusLevy`
+
+The sum is higher on one seed and lower on two, and on seed 1 it runs from 47,607 to 76,588 with the different roundings put back. It is lower than before in most of the weeks 0 to 9 and higher from week 14 on. The bound in the order holds for the same merchants with the same purses; here other merchants have a surplus. The number of payments doubles on every seed (9,667 to 18,828; 9,805 to 19,314; 11,313 to 20,651): `pay_pooled_wages` splits it over the places as above.
+
+### For the balancing list
+
+The figures that were set by looking at the old world (deposits, pay-outs, freight) were set on these two roundings.
+
+## 6. The fourth floor
+
+`LEAST_TERM_LOAN_PART` in `money.rs`, code in `a2ea640a`.
+
+- `eligible` now takes the amount of the loan. It and `draw` read the same list of parts (`loan_parts`), so what one promises the other takes.
+- A bucket with less than a gold idle is passed over, and a last part under a gold is not taken. That rest, 99 silver at most, comes from the bank's own coins.
+- **A new case, not in the order:** a bank without a gold of its own can lack that rest, and `pay_out_loan` would then stop the program. Such a bank now makes no loan of that amount (`has_the_rest`, asked in `cheapest` and by the player's `TakeLoan`). The rest may come out of the coins the bank keeps as its liquidity floor.
+- The loan view can still show the player a room that such a bank refuses. It needs a bank with less than 99 silver, so I left it.
+
+Tests, the first two seen to fail on the old behaviour: `a_loan_takes_nothing_or_a_gold_from_a_bucket_and_what_was_promised` (500 rounds of random buckets and amounts), `the_rest_under_a_gold_comes_from_the_banks_own_coins_or_there_is_no_loan`, `a_bank_without_the_rest_of_a_loan_refuses_the_player`. Three older tests lent 7, 10 and 99 silver out of a bucket and have larger amounts.
+
+In the 20-week start the three sums do not move with it (time deposits 536,156, 519,413 and 531,013 gold).
+
+## 7. What the facilities' wages cost
+
+Fullscale start, seed 1, release build without the `testing` checks, two runs alone on the machine.
+
+| | |
+|---|---|
+| Wage payments (`settle_wages`) | 0.22 and 0.28 s |
+| All 20 weeks | 41.8 and 50.1 s |
+| **Share of the time** | **0.5 to 0.6 %** |
+| Their records | 6,611,915 of 8,104,112 |
+| **Share of the journal** | **81.6 %**, 32 bytes a record, 212 of 259 MB |
+
+With the old split put back (916,109 wage records, 2,382,690 in all) the 20 weeks took 42.2 s, inside the spread of the two runs. So the records cost memory, and no time that I can measure. A transit account would save up to about 200 MB over the start.
+
+## Tests for sections 5 to 7
+
+- `cargo fmt --check` and clippy are clean, with the same flags as above.
+- 1,411 tests of the touched packages and their neighbours: all pass. The eight on the shared fullscale start and the full suite were not run.

@@ -230,7 +230,7 @@ pub fn lendable(
                 return 0;
             }
             lendable_bill_coins(world, &r.db.config, lender)
-                + term::eligible(world, &r.db.config, group, last_instalment_week)
+                + term::eligible(world, &r.db.config, group, last_instalment_week, i64::MAX)
         }
         None => policy_room(world, r, lender.0),
     }
@@ -308,13 +308,32 @@ pub(crate) fn open_lenders(
         .collect()
 }
 
+/// Whether `lender` holds the coins that a loan of `amount` leaves it to pay after the time
+/// deposits: a bank without a gold of its own can lack the last of them.
+pub(crate) fn has_the_rest(
+    world: &WorldState,
+    config: &SimulationConfig,
+    lender: LenderId,
+    last_instalment_week: Option<i32>,
+    amount: i64,
+) -> bool {
+    lender.group().is_none_or(|bank| {
+        let from_term = term::eligible(world, config, bank, last_instalment_week, amount);
+        amount - from_term <= world.get::<GroupTable>().cash[bank as usize].max(0)
+    })
+}
+
 /// The cheapest of `lenders` with room for `amount`; a tie goes to the one named first.
 pub(crate) fn cheapest(
     world: &WorldState,
+    config: &SimulationConfig,
     lenders: &[(LenderId, i64)],
+    last_instalment_week: Option<i32>,
     amount: i64,
 ) -> Option<LenderId> {
-    let able = lenders.iter().filter(|&&(_, room)| room >= amount);
+    let able = lenders.iter().filter(|&&(lender, room)| {
+        room >= amount && has_the_rest(world, config, lender, last_instalment_week, amount)
+    });
     able.map(|&(lender, _)| lender)
         .min_by_key(|&lender| loan_rate(world, lender))
 }
@@ -330,7 +349,7 @@ pub fn choose_lender(
 ) -> Option<LenderId> {
     let nation = r.banks.nation_of(r.nodes, node);
     let lenders = open_lenders(world, r, nation, allow_national, last_instalment_week);
-    cheapest(world, &lenders, amount)
+    cheapest(world, &r.db.config, &lenders, last_instalment_week, amount)
 }
 
 /// Lends `amount`, which the lender must have, from eligible time deposits first and then from
@@ -344,7 +363,7 @@ pub fn pay_out_loan(
     last_instalment_week: Option<i32>,
 ) -> Owed {
     let from_term = lender.group().map_or(0, |bank| {
-        amount.min(term::eligible(world, config, bank, last_instalment_week))
+        term::eligible(world, config, bank, last_instalment_week, amount)
     });
     let term_due = from_term
         + (i128::from(interest) * i128::from(from_term) / i128::from(amount.max(1))) as i64;

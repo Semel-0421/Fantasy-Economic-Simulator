@@ -42,6 +42,9 @@ pub const LEAST_BOND_GAP: i64 = SILVER_PER_GOLD;
 pub const LEAST_BOND_PART: i64 = SILVER_PER_GOLD;
 /// What a household or a group puts into a time deposit; less stays in its purse.
 pub const LEAST_DEPOSIT: i64 = SILVER_PER_GOLD;
+/// What a loan takes from a bucket of time deposits it draws on; less comes from the bank's own
+/// coins.
+pub const LEAST_TERM_LOAN_PART: i64 = SILVER_PER_GOLD;
 /// What a debt costs in the coins of its creditor.
 pub const LEAST_DEBT_COST: i64 = SILVER_PER_GOLD;
 /// What a far payment costs in home coins.

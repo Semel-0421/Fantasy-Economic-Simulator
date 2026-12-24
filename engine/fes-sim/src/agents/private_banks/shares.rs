@@ -192,6 +192,18 @@ pub fn shares_for(price: Fx, coins: i64) -> i64 {
     (i128::from(coins.max(0)) * i128::from(Fx::ONE_RAW) / i128::from(price.raw())) as i64
 }
 
+/// The most of `count` shares whose `cost_of` at `price` is within `coins`.
+pub fn affordable(price: Fx, coins: i64, count: i64) -> i64 {
+    if coins < 0 || count <= 0 {
+        0
+    } else if price.raw() <= 0 {
+        count
+    } else {
+        let most = i128::from(coins) * i128::from(Fx::ONE_RAW) / i128::from(price.raw());
+        most.min(i128::from(count)) as i64
+    }
+}
+
 /// Cash, the guarantee reserve, what the bank lent from its own money, its bonds at remaining face
 /// and its shares at their price without the premium (rule 5.2).
 pub fn book_capital(world: &WorldState, r: Refs, bank: i32) -> i64 {
@@ -492,10 +504,7 @@ impl Desk<'_> {
         };
         let coins = payer.spendable(self.world).unwrap_or(0);
         let count = count.min(right.count).min(take_up_room(self.world, bank));
-        let count = (0..=count)
-            .rev()
-            .find(|&n| cost_of(right.price, n) <= coins)
-            .unwrap_or(0);
+        let count = affordable(right.price, coins, count);
         if count <= 0 {
             return 0;
         }
@@ -772,4 +781,53 @@ pub(super) fn shares_are_sound(world: &WorldState, banks: &PrivateBanks) -> bool
             .iter()
             .enumerate()
             .all(|(g, &n)| n >= 0 && table.total(g as i32) == n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fes_core::DetRandom;
+
+    /// The search `affordable` replaced.
+    fn one_at_a_time(price: Fx, coins: i64, count: i64) -> i64 {
+        (0..=count)
+            .rev()
+            .find(|&n| cost_of(price, n) <= coins)
+            .unwrap_or(0)
+    }
+
+    fn assert_same(price: Fx, coins: i64, count: i64) {
+        assert_eq!(
+            affordable(price, coins, count),
+            one_at_a_time(price, coins, count),
+            "price {price:?}, {coins} coins, a right of {count}"
+        );
+    }
+
+    #[test]
+    fn affordable_counts_as_the_search_did() {
+        let mut rng = DetRandom::new(11);
+        let whole = Fx::ONE_RAW;
+        for _ in 0..20_000 {
+            let price = Fx::from_raw(match rng.next_int_range(0, 3) {
+                0 => i64::from(rng.next_int_range(0, 4)),
+                1 => i64::from(rng.next_int_range(0, 300)) * whole,
+                _ => i64::from(rng.next_int_range(1, i32::MAX)),
+            });
+            let count = i64::from(rng.next_int_range(-2, 300));
+            assert_same(price, i64::from(rng.next_int_range(-2, 5_000)), count);
+            // At the edge: what some count costs, and a coin to each side.
+            let cost = cost_of(price, i64::from(rng.next_int_range(0, 300)));
+            for coins in cost - 1..=cost + 1 {
+                assert_same(price, coins, count);
+            }
+        }
+        for price in [Fx::ZERO, Fx::from_raw(1), Fx::ONE, Fx::from_raw(i64::MAX)] {
+            for coins in [-1, 0, 1, i64::MAX] {
+                assert_same(price, coins, 1_000);
+            }
+        }
+        let right = 1_000_000;
+        assert_eq!(affordable(Fx::from_int(100), 100_000, right), 1_000);
+    }
 }

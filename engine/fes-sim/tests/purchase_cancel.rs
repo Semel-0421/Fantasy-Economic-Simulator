@@ -15,6 +15,7 @@ use fes_sim::commands::trade::PurchaseCancelled;
 use fes_sim::economy::MarketStore;
 use fes_sim::pipeline::TurnPipeline;
 use fes_sim::stats::{Account, TransferKind};
+use fes_sim::testing::merchant_exits::member_working_cash;
 use fes_sim::{PlayerCommand, RejectCode, SimEventRecord};
 use std::collections::BTreeMap;
 
@@ -485,7 +486,8 @@ fn expected_books(m: &Market, before: &BTreeMap<Account, i64>) -> BTreeMap<Accou
     books
 }
 
-/// The coins companies gave their own members when the week closed.
+/// The coins companies gave their own members when the week closed: at most what each lacked of
+/// its working cash.
 fn add_top_ups(m: &Market, earlier: usize, books: &mut BTreeMap<Account, i64>) {
     let (world, records) = (m.sim.world(), m.sim.world().journal.records().iter());
     let closing = records.skip(earlier);
@@ -496,7 +498,13 @@ fn add_top_ups(m: &Market, earlier: usize, books: &mut BTreeMap<Account, i64>) {
         let company = world.get::<AgentTable>().group[row as usize];
         assert_eq!(record.payer, Account::Group(company));
         *books.entry(record.payer).or_default() -= record.amount;
-        *books.entry(record.payee).or_default() += record.amount;
+        let cash = books.entry(record.payee).or_default();
+        let lacked = member_working_cash(m.sim.context(), row) - *cash;
+        assert!(
+            (1..=lacked).contains(&record.amount),
+            "{lacked}: {record:?}"
+        );
+        *cash += record.amount;
     }
 }
 

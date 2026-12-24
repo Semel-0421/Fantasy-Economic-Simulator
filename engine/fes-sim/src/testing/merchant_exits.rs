@@ -1,5 +1,6 @@
 //! What must hold in a running world for the exits of merchants (design 11), for the measurement.
 use crate::agents::bank_npc::merchant_of;
+use crate::agents::intermediation::partnership::assets::working_cash;
 use crate::agents::intermediation::partnership::quarter::unpaid_after_opening;
 use crate::agents::intermediation::partnership::week::plan_top_ups;
 use crate::agents::merchants::exits::list_bankrupts;
@@ -37,6 +38,11 @@ pub fn overdue_credit(ctx: &SimContext) -> Vec<(i32, i32)> {
             _ => None,
         });
     loans.chain(bills).filter(|&(_, late)| late > 0).collect()
+}
+
+/// The coins a member works with: a top-up never brings it above them.
+pub fn member_working_cash(ctx: &SimContext, row: i32) -> i64 {
+    working_cash(&ctx.world, &ctx.services.database.config, row)
 }
 
 /// Members at a market that end the week below their working cash though their company could pay,

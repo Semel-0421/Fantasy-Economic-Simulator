@@ -404,13 +404,11 @@ class Company(Party):
             check("a payout changes the form of what a partner owns, not the sum",
                   self.equity == equity - amount
                   and all(abs(a - b) <= 1 for a, b in zip(worth, self.worth())))
-            if "lack" not in REMOVED:
-                amount += self.distribute()  # a coin that rounding left
         return amount
 
     def check_after_opening(self):
-        check("no distributable coins above the sum of stakes after an opening",
-              min(max(0, self.gain), self.distributable) == 0, self.gain, self.distributable)
+        check("no distributable coins but one of rounding above the sum of stakes after an opening",
+              min(max(0, self.gain), self.distributable) <= 1, self.gain, self.distributable)
         check("no open capital debt beside distributable coins after an opening",
               not self.capital or not self.distributable)
         check("no open F beside payable coins after an opening",

@@ -579,3 +579,67 @@ fn an_estate_stays_while_its_coins_wait_for_the_exchange() {
         assert!(!s.estate().exists(), "only what buys no coin is left");
     }
 }
+
+/// What a pledged lot brought waits with its units; the free units and other liens are paid.
+#[test]
+fn a_foreign_lien_keeps_its_price_while_the_exchange_is_empty() {
+    let mut s = Scene::new();
+    let (lender, currency) = s.company_abroad();
+    let lot = s.shelve(12);
+    let senior = s.claim(0, PayRank::Operating, 1_000);
+    let lender = Account::Group(lender);
+    let claim = EstateClaim::new(PayRank::Credit, lender, (100_000, currency));
+    s.batch(0).claims.push(claim);
+    s.pledge(0, lot, 6);
+    let bank = s.claim(0, PayRank::Credit, 1_000);
+    s.pledge(0, lot, 4);
+    let lien = |s: &Scene| -> Vec<i32> {
+        let claims = s.estate().batches[0].claims.iter();
+        let liens = claims.flat_map(|claim| &claim.liens);
+        liens.map(|lien| lien.units).collect()
+    };
+
+    // Two free units, four of the lender abroad.
+    s.sell(6, 20);
+    s.pay();
+    assert_eq!([senior, lender].map(|who| s.recovered(who)), [40, 0]);
+    assert_eq!((s.cash(s.group), lien(&s)), (80, vec![6, 4]));
+    s.reloads();
+    // Its last two, and three of the bank at home: they queue behind the first four.
+    s.next_week();
+    s.sell(5, 20);
+    s.pay();
+    assert_eq!([senior, lender].map(|who| s.recovered(who)), [40, 0]);
+    assert_eq!(s.cash(s.group), 180);
+    s.reloads();
+
+    s.fill_exchange(currency, 100_000);
+    s.pay();
+    assert!(s.recovered(lender) > 0);
+    assert_eq!((s.recovered(bank), lien(&s)), (60, vec![1]));
+    let rest = s.recovered(senior) - 40 + s.cash(s.group);
+    assert!(rest <= 4, "only what buys no coin abroad goes on: {rest}");
+}
+
+/// Coins the exchange pays out in part leave the rest of the price with the lien.
+#[test]
+fn a_foreign_lien_is_paid_in_parts() {
+    let mut s = Scene::new();
+    let (lender, currency) = s.company_abroad();
+    let lot = s.shelve(10);
+    let senior = s.claim(0, PayRank::Operating, 1_000);
+    let claim = EstateClaim::new(PayRank::Credit, Account::Group(lender), (100_000, currency));
+    s.batch(0).claims.push(claim);
+    s.pledge(0, lot, 10);
+    s.fill_exchange(currency, 5);
+    s.sell(10, 20);
+    s.pay();
+    let first = s.cash(lender);
+    assert!((1..=5).contains(&first));
+    assert_eq!(s.recovered(senior), 0);
+    s.reloads();
+    s.fill_exchange(currency, 100_000);
+    s.pay();
+    assert!(s.cash(lender) > first);
+    assert!(s.recovered(senior) + s.cash(s.group) <= 4);
+}

@@ -66,6 +66,11 @@ impl<'a> Payout<'a> {
             *there.or_insert_with(|| self.on_shelf(receipt.lot())) += receipt.units;
         }
         for receipt in receipts {
+            // Sold after units whose price waits for the exchange, so it waits behind them.
+            if self.pledge_waits(receipt.lot()) {
+                self.estate.receipts.push(receipt);
+                continue;
+            }
             let there = unsold.get_mut(&receipt.lot()).expect("a counted lot");
             let before = *there;
             *there -= receipt.units;
@@ -86,6 +91,11 @@ impl<'a> Payout<'a> {
         markets.lot_units(cell as usize, sequence)
     }
 
+    fn pledge_waits(&self, key: LotKey) -> bool {
+        let mut waiting = self.estate.receipts.iter();
+        waiting.any(|receipt| receipt.lot() == key && receipt.units > 0)
+    }
+
     /// A sale out of a lot of `there` units: the free ones went first.
     fn pay_receipt(&mut self, receipt: Receipt, there: i32) {
         let key = receipt.lot();
@@ -101,12 +111,18 @@ impl<'a> Payout<'a> {
                 continue;
             };
             let units = lien.units.min(pledged);
+            if units == 0 {
+                continue;
+            }
             lien.units -= units;
             pledged -= units;
-            if units > 0 {
-                let price = i128::from(receipt.value) * i128::from(units);
-                let price = (price / i128::from(receipt.units)) as i64;
-                left -= self.pay_claim((batch, at), price.min(left));
+            let price = i128::from(receipt.value) * i128::from(units);
+            let price = ((price / i128::from(receipt.units)) as i64).min(left);
+            self.blocked = false;
+            let spent = self.pay_claim((batch, at), price);
+            left -= if self.blocked { price } else { spent };
+            if self.blocked {
+                self.keep_pledged((batch, at), receipt.for_pledged(units, price - spent));
             }
         }
         let left = self.pay_batches(batch, left);
@@ -118,6 +134,14 @@ impl<'a> Payout<'a> {
                 ..receipt
             });
         }
+    }
+
+    /// The exchange could not pay the lien: its units stay pledged, and the rest of their price waits.
+    fn keep_pledged(&mut self, (batch, at): (usize, usize), rest: Receipt) {
+        let liens = &mut self.estate.batches[batch].claims[at].liens;
+        let lien = liens.iter_mut().find(|lien| lien.lot() == rest.lot());
+        lien.expect("a pledged lot").units += rest.units;
+        self.estate.receipts.push(rest);
     }
 
     /// Pays the ranks of `first`, then of the older batches, oldest first, then of the newer ones;
@@ -283,15 +307,20 @@ impl<'a> Payout<'a> {
 
     /// Drops what is paid or gone. A claim whose lot spoiled stays open at its rank.
     fn settle_book(&mut self) {
-        let waiting: Vec<LotKey> = self.estate.receipts.iter().map(Receipt::lot).collect();
         let markets = self.ctx.world.get::<MarketStore>();
-        let left = |&(cell, sequence): &LotKey| markets.lot_units(cell as usize, sequence);
+        let mut waiting = BTreeMap::<LotKey, i32>::new();
+        for receipt in &self.estate.receipts {
+            *waiting.entry(receipt.lot()).or_default() += receipt.units;
+        }
+        let left = |key: &LotKey| {
+            markets.lot_units(key.0 as usize, key.1) + waiting.get(key).copied().unwrap_or(0)
+        };
         for batch in &mut self.estate.batches {
             for key in batch.lots.clone() {
                 batch.lower_liens(key, left(&key));
             }
             let lots = &mut batch.lots;
-            lots.retain(|key| left(key) > 0 || waiting.contains(key));
+            lots.retain(|key| left(key) > 0 || waiting.contains_key(key));
             batch.claims.retain(|claim| claim.open > 0);
             for claim in &mut batch.claims {
                 claim.liens.retain(|lien| lien.units > 0);

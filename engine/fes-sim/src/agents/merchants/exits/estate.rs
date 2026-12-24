@@ -160,6 +160,16 @@ impl Receipt {
     fn lot(&self) -> LotKey {
         (self.cell, self.sequence)
     }
+
+    /// `units` of it, whose `price` waits.
+    fn for_pledged(&self, units: i32, price: i64) -> Self {
+        Self {
+            units,
+            value: price,
+            net: price,
+            ..self.clone()
+        }
+    }
 }
 
 impl EstateClaim {

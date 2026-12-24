@@ -18,6 +18,7 @@ use crate::clock::WEEKS_PER_YEAR;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
 use fes_core::Fx;
+use fes_data::money::LEAST_SHARE_PRICE;
 
 /// What buying back every short of fund row `fund` costs now.
 pub fn open_short_cost(world: &WorldState, r: Refs, fund: usize) -> i64 {
@@ -156,13 +157,30 @@ impl FundDesk<'_> {
 
     /// Sells short facility shares of the fund's nation, in index order, until the open shorts
     /// cost `fund.short_permille` of the fund's value, while the coins hold 150% of them.
-    fn sell(&self, world: &mut WorldState, offers: &mut BondOffers, mut cost: i64) {
+    fn sell(&self, world: &mut WorldState, offers: &mut BondOffers, cost: i64) {
+        self.sell_until(world, offers, cost, |world, cost, target| {
+            self.is_full(world, cost, target)
+        });
+    }
+
+    /// Whether no share can be sold any more: not even one at the least price fits.
+    fn is_full(&self, world: &WorldState, cost: i64, target: i64) -> bool {
+        target - cost < LEAST_SHARE_PRICE || self.margin_room(world, cost, LEAST_SHARE_PRICE) <= 0
+    }
+
+    fn sell_until(
+        &self,
+        world: &mut WorldState,
+        offers: &mut BondOffers,
+        mut cost: i64,
+        full: impl Fn(&WorldState, i64, i64) -> bool,
+    ) {
         let config = &self.r.db.config;
         let value = super::fund::fund_value(world, self.r, self.fund);
         let target = value * i64::from(config.fund_short_permille) / 1000;
         let facilities = world.get::<FacilityTable>().count();
         for f in 0..facilities {
-            if cost >= target {
+            if full(world, cost, target) {
                 return;
             }
             if !self.lendable(world, f) {
@@ -247,5 +265,66 @@ pub fn short_margin_room(coins: i64, cost: i64, price: i64, open: Fx) -> i64 {
     } else {
         let room = i128::from(spare) * i128::from(Fx::ONE_RAW) / i128::from(excess);
         (room / i128::from(price)).min(i128::from(i64::MAX)) as i64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{NodeBanks, NodeTable};
+    use std::cell::Cell;
+
+    /// Every fund, given `coins`, sells short: with the early stop, or looking at every facility
+    /// while anything is missing. Returns the facilities looked at.
+    fn week_of_sales(sim: &mut crate::Simulation, coins: i64, early: bool) -> usize {
+        let turn = sim.context().turn();
+        let ctx = sim.context_mut();
+        let r = Refs {
+            db: &ctx.services.database,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
+        let (world, looks) = (&mut ctx.world, Cell::new(0));
+        let mut offers = BondOffers::default();
+        for fund in 0..world.get::<FundTable>().count() {
+            let bank = world.get::<FundTable>().bank[fund];
+            world.get_mut::<FundTable>().coins[bank as usize] = coins;
+            let nation = world.get::<PrivateBanks>().nation_of(bank);
+            let desk = FundDesk {
+                r,
+                turn,
+                fund,
+                bank,
+                nation,
+                continent: world.get::<AssetMarkets>().nation_continent[nation as usize],
+            };
+            let cost = open_short_cost(world, r, fund);
+            desk.sell_until(world, &mut offers, cost, |world, cost, target| {
+                looks.set(looks.get() + 1);
+                cost >= target || early && desk.is_full(world, cost, target)
+            });
+        }
+        looks.get()
+    }
+
+    #[test]
+    fn a_full_fund_stops_with_the_same_sales() {
+        let mut sims = [(); 2].map(|()| crate::stats::journal_tests::fixture());
+        let (mut looks, mut sold) = ([0; 2], 0);
+        for week in 0..12 {
+            for (i, sim) in sims.iter_mut().enumerate() {
+                sim.step().unwrap();
+                let coins = [0, 700, 5_000, 40_000, 1_000_000][week % 5] + 37 * week as i64;
+                looks[i] += week_of_sales(sim, coins, i == 1);
+            }
+            assert_eq!(
+                sims[0].world().hash(),
+                sims[1].world().hash(),
+                "week {week}"
+            );
+            sold += sims[0].world().get::<ShortTable>().count();
+        }
+        assert!(sold > 0, "the funds sold short");
+        assert!(looks[1] < looks[0], "{looks:?} facilities looked at");
     }
 }

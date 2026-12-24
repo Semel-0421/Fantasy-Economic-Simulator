@@ -50,6 +50,16 @@ fn private_bank_commands_round_trip() {
             coins: amount,
         },
         P::RedeemFundUnits { bank, units: 4 },
+        P::BuyHoard {
+            bank,
+            coins: amount,
+        },
+        P::SellHoard {
+            bank,
+            issuer: 1,
+            fineness: 900,
+            coins: amount,
+        },
         P::BuyBankShare { bank, count: 5 },
         P::SellBankShare { bank, count: 5 },
         P::SetBankPolicy {
@@ -237,6 +247,7 @@ fn views_of_a_running_world_round_trip() {
     let ctx = sim.context();
     round_trip(&views::coinage(ctx));
     round_trip(&views::fiscal(ctx));
+    round_trip(&views::credibility(ctx));
     round_trip(&views::metals(ctx));
     round_trip(&views::purse(ctx));
     round_trip(&views::cargo(ctx));

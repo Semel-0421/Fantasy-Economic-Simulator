@@ -35,7 +35,7 @@ const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
 /// The statistics series after the metal years.
-const STATS_VERSION: i32 = 25;
+const STATS_VERSION: i32 = 26;
 pub(super) type Reader<'a> = DotNetReader<'a>;
 pub(super) type Writer = DotNetWriter<Vec<u8>>;
 
@@ -517,7 +517,7 @@ fn sections_before_the_series_are_refused() {
     let mut sim = super::journal_tests::fixture();
     let world = &mut sim.context_mut().world;
     let saved = save_section(world);
-    for version in [22, 23, 24] {
+    for version in [22, 23, 24, 25] {
         assert_refused(world, version, &saved.bytes);
     }
 }
@@ -944,7 +944,7 @@ wire_enum!(Account {
     12 => ContractEscrow(id), 13 => CompanyTaxHold(id), 14 => RelocationCash(id),
     15 => NationalCustody(id), 16 => BankVault(id), 17 => BankTerm(id), 18 => BankFund(id),
     19 => BankGuarantee(id), 20 => PostalTransit(id),
-    // 21 and 22 are kept for the hoards of Plan 4c.
+    21 => HouseholdHoard(id), 22 => PlayerHoard(id),
     23 => DebtFund(id), 24 => CrownPurse(id),
 });
 wire_enum!(Scope { 0 => World, 1 => Continent(id), 2 => Nation(id), 3 => Region(id) });

@@ -213,7 +213,7 @@ mod money {
                 _ if balance < 0 => 3,
                 MoneyClass::Outside => 0,
                 MoneyClass::Demand => 1,
-                MoneyClass::BankOwn => 2,
+                MoneyClass::BankOwn | MoneyClass::Hoarded => 2,
             };
             own[class] += i128::from(balance);
         }

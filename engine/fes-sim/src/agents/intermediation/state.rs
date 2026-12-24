@@ -80,6 +80,8 @@ impl Wire for Account {
             Self::BankFund(id) => (18, id),
             Self::BankGuarantee(id) => (19, id),
             Self::PostalTransit(id) => (20, id),
+            Self::HouseholdHoard(id) => (21, id),
+            Self::PlayerHoard(id) => (22, id),
             Self::DebtFund(id) => (23, id),
             Self::CrownPurse(id) => (24, id),
         };
@@ -112,6 +114,8 @@ impl Wire for Account {
             18 => Self::BankFund(id),
             19 => Self::BankGuarantee(id),
             20 => Self::PostalTransit(id),
+            21 => Self::HouseholdHoard(id),
+            22 => Self::PlayerHoard(id),
             23 => Self::DebtFund(id),
             24 => Self::CrownPurse(id),
             _ => return Err(IoError::InvalidLength),

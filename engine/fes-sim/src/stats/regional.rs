@@ -1,5 +1,6 @@
 //! End-of-week coin stocks and quarter-end model employment. Money is in Q16
 //! local coins except for the world total, converted at each observation's rates.
+use super::account::MoneyClass;
 use super::aggregate::{Scope, MAX_SUM_Q16, QUARTER_HISTORY};
 use super::Account;
 use crate::agents::private_banks::fund::{fund_values, FundTable};
@@ -245,9 +246,10 @@ impl RegionalEvidence {
                 OVERDRAWN
             } else {
                 match account.money_class(groups) {
-                    super::account::MoneyClass::Outside => OUTSIDE,
-                    super::account::MoneyClass::Demand => DEMAND,
-                    super::account::MoneyClass::BankOwn => BANK_OWN,
+                    MoneyClass::Outside => OUTSIDE,
+                    MoneyClass::Demand => DEMAND,
+                    // Neither is money; the saved row has one column for both.
+                    MoneyClass::BankOwn | MoneyClass::Hoarded => BANK_OWN,
                 }
             };
             seat[class] += i128::from(balance);

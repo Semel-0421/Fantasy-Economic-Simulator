@@ -7,6 +7,7 @@ use crate::agents::{
     MoneyOrders, NobleState, PlayerState, PrivateBanks, RequestBoard, VentureTable,
 };
 use crate::economy::fiscal::Fiscal;
+use crate::economy::hoards::{HouseholdHoards, PlayerHoards};
 use crate::economy::HouseholdCash;
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
 use crate::seasons::crops::StandingCrops;
@@ -860,6 +861,12 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         }
         Account::DebtFund(id) => &mut world.get_mut::<Fiscal>().fund[id as usize],
         Account::CrownPurse(id) => &mut world.get_mut::<Fiscal>().crown[id as usize],
+        Account::HouseholdHoard(id) => {
+            &mut world.get_mut::<HouseholdHoards>().hoards.balance[id as usize]
+        }
+        Account::PlayerHoard(id) => {
+            &mut world.get_mut::<PlayerHoards>().hoards.balance[id as usize]
+        }
         Account::BankVault(id) => &mut world.get_mut::<CustodyTable>().vault[id as usize],
         Account::BankGuarantee(id) => {
             let nation = world.get::<PrivateBanks>().nation_of(id);

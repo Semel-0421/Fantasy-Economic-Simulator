@@ -161,7 +161,9 @@ fn wage_line(payer: Account) -> BoundaryLine {
         | A::BankGuarantee(_)
         | A::PostalTransit(_)
         | A::DebtFund(_)
-        | A::CrownPurse(_) => BoundaryLine::PrivateWages,
+        | A::CrownPurse(_)
+        | A::HouseholdHoard(_)
+        | A::PlayerHoard(_) => BoundaryLine::PrivateWages,
     }
 }
 
@@ -195,6 +197,8 @@ fn dividend_line(payer: Account, payee: Account) -> BoundaryLine {
         | A::BankFund(_)
         | A::BankGuarantee(_)
         | A::PostalTransit(_)
-        | A::DebtFund(_) => BoundaryLine::CompanyDividends,
+        | A::DebtFund(_)
+        | A::HouseholdHoard(_)
+        | A::PlayerHoard(_) => BoundaryLine::CompanyDividends,
     }
 }

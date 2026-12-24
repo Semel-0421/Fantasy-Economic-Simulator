@@ -18,7 +18,7 @@ pub struct StandardCoinChanged {
 }
 
 /// S1, S2, S3, S3b, S5 for every continent; returns the changes of the standard for the caller to
-/// publish. The risk mark-up of H5 stays 0: its `hoard.*` keys come with Task 4.
+/// publish. Sets the year's risk mark-up of H5 too.
 pub fn refresh_standard(
     world: &mut WorldState,
     config: &SimulationConfig,
@@ -38,7 +38,11 @@ pub fn refresh_standard(
             .filter(|&(_, _, coins)| coins > 0)
             .collect();
         let cred = world.get::<Credibility>();
-        if nations_of(&nation_continent, c).is_empty() {
+        let nations = nations_of(&nation_continent, c);
+        let risk = nations.iter().any(|&n| near_debasement(cred, config, n));
+        world.get_mut::<Credibility>().risk_markup[c] = u8::from(risk);
+        let cred = world.get::<Credibility>();
+        if nations.is_empty() {
             // S5: no nation, so the issuer −1 row at the standard fineness, quality and trust 1.0.
             let cred = world.get_mut::<Credibility>();
             cred.standard_issuer[c] = NO_ISSUER;
@@ -65,6 +69,13 @@ pub fn refresh_standard(
         cred.trust[c] = t;
     }
     changed
+}
+
+/// H5: a nation in deficit and deep in debt that still has fineness to take away.
+fn near_debasement(cred: &Credibility, config: &SimulationConfig, nation: usize) -> bool {
+    cred.year_end_excess[nation] < 0
+        && cred.year_end_debt_ratio[nation] >= config.hoard.risk_debt_permille
+        && cred.fineness[nation] > config.debasement.min_fineness_permille
 }
 
 /// S1, S2: the row that is the standard after this year's choice. Rows are `(issuer, fineness,

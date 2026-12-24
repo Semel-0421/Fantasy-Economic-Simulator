@@ -32,7 +32,7 @@ use crate::world::{NodeBanks, NodeTable};
 use std::sync::Arc;
 
 /// The player's purse in the coin of a bank's nation, if the player stands at a branch of it.
-fn purse_at_branch(ctx: &SimContext, bank: i32) -> Result<Account, CommandResult> {
+pub(super) fn purse_at_branch(ctx: &SimContext, bank: i32) -> Result<Account, CommandResult> {
     let p = player(ctx);
     let banks = ctx.world.get::<PrivateBanks>();
     if banks.nation_of(bank) < 0 {

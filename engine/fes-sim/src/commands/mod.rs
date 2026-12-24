@@ -3,6 +3,7 @@ pub mod bank;
 pub mod bonds;
 pub mod disclosure;
 pub mod facility;
+pub mod hoard;
 pub mod licenses;
 pub mod mining;
 pub mod places;

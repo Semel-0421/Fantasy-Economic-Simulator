@@ -1,4 +1,4 @@
-"""Cut 3, the first purchase: draws the market in the morning as flat 2D pixel art, with the handcart of cut 1.
+"""Cut 3, the first purchase: draws the market in the morning as flat 2D pixel art, and the handcart that cut 1 shows too.
 
   blender -b --factory-startup --python-exit-code 1 -P blender/art/c3.py -- [layer ...]
 
@@ -12,26 +12,24 @@ import random
 import sys
 import time
 from collections import namedtuple
+from contextlib import contextmanager
 from functools import cache, partial
 from pathlib import Path
 
-import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
-import c1  # noqa: E402
 import c2  # noqa: E402
 from camera import (LANDS, SLAP, TAKES, TRADER_LEANS, TRADER_PICTURES, TRADER_SWAY, TRADER_WAVES,  # noqa: E402
                     trader_lean, trader_reach, wobble)
 from flat import Flat, bands, check_figure, crescent, moved, noise  # noqa: E402
-from pixelart import FORWARD, UP, Model, draw, hex_colour, new_stage, on_ground, save_sheet  # noqa: E402
+from pixelart import hex_colour, save_sheet  # noqa: E402
 
 TOOL = Path(__file__).resolve().parents[2]
 ART = TOOL / 'public' / 'art' / 'c3'
 
-# Colours of cut 1 (its handcart keeps its own) and of cut 2; only `sky`, the blue of the game's ledger scene, and the
-# merchant's `tan` are new.
+# The colours of the film's daylight; `sky` is the blue of the game's ledger scene. Cut 1 shows them in the light of the dawn.
 C = {k: hex_colour(v) for k, v in dict(
     ink='1f1d38', night='332e45', plum='55455b', mauve='806077', rose='a77b87', slate='938dae', mist='bab9cf', haze='e1d9df',
     wood1='4a2a38', wood2='75404a', wood3='9c5a50', wood4='c98055', wood5='e7a569', gold='f9cd83', amber='ffb84d',
@@ -65,6 +63,7 @@ GOLD = ramp('ink wood3 amber gold white')
 LEAF = ramp('ink teal1 teal2 leaf gold')
 GREEN_FRUIT = ramp('ink teal2 leaf gold cream')
 STONE = ramp('ink plum rose haze white')
+IRON = ramp('ink night mauve rose haze')
 
 # The stage. The camera's screen is 800 x 450 art pixels; the pan shows x from 0..800 to 240..1040.
 HERO_SIZE = 300, 360  # wide enough for a crate in the cart's right-hand places
@@ -98,6 +97,8 @@ def box(p, x0, x1, y0, y1):
 # ---------------------------------------------------------------- crates
 
 SIZE = 34, 36, 30  # width, depth, height
+TILT = math.radians(24)  # how far one looks down on what stands turned: the crates and the handcart
+FORWARD, UP = Vector((0, math.cos(TILT), -math.sin(TILT))), Vector((0, math.sin(TILT), math.cos(TILT)))
 
 
 def turned(yaw, pitch=0.):
@@ -158,7 +159,7 @@ def one_crate(_):
 
 # Where the crates stand on the cart's bed, along it and up, in the order they are loaded.
 SLOTS = (-27, 0), (-62, 0), (-27, 1), (-62, 1)
-BED = turned(-27), turned(-27, 9)  # cut 1's cart: how the frame is turned, and the bed that leans on its handles
+BED = turned(-27), turned(-27, 9)  # how the cart's frame is turned, and the bed that leans on its handles
 
 
 def slot(n):
@@ -168,42 +169,180 @@ def slot(n):
     return round(AXLE[0] + x), round(AXLE[1] + y)
 
 
-LONG_SHADE = 120  # how much farther to the left than the cart's picture its shadow is looked for
+# ---------------------------------------------------------------- the handcart
+
+HALF, WHEEL = 45, 47  # half the bed's width, the wheels' radius
+
+
+def at_cart(v, m=BED[1], high=53):
+    """Where a point of the cart lies in the picture, from the ground below its axle: x along the bed, y away from the
+    viewer, z up from the bed."""
+    return seen(m @ Vector(v) + Vector((0, 0, high)))
+
+
+@contextmanager
+def plane(p, at, across, up, m=BED[1], high=53):
+    """Lets the canvas count on a plane of the cart, from the point `at`, so that it is drawn on as if seen from the front."""
+    x, y = p.x, p.y
+    (ox, oy), (ax, ay), (bx, by) = at_cart(at, m, high), seen(m @ Vector(across)), seen(m @ Vector(up))
+    dx, dy, det = x - ox, y - oy, ax * by - ay * bx
+    p.x, p.y = (dx * by - dy * bx) / det, (dy * ax - dx * ay) / det
+    yield abs(p.y[1, 0] - p.y[0, 0])  # the height of one art pixel there
+    p.x, p.y = x, y
+
+
+def block(p, x0, x1, y0, y1, z0, z1, ramp_, tones=(LIGHT, BASE, SHADOW)):
+    """A squared timber of the cart: its top, its right end and its near side, each in one flat tone."""
+    part, on = p.part(ramp_), None
+    for face, tone in zip((((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)), ((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)),
+                           ((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1))), tones):
+        on = p.fill(p.polygon([at_cart(v) for v in face]), part, tone, on)
+    return part
+
+
+def wheel_face(p, radius, turn=0.):
+    """A cartwheel from the front, from its hub, turned by `turn` degrees with the clock."""
+    r = np.hypot(p.x, p.y)
+    angle = (np.degrees(np.arctan2(p.y, p.x)) + turn) % 360
+    tyre = p.part(IRON)
+    p.fill((r < radius) & (r > radius - 5), tyre, SHADOW)
+    p.shade(p.x + p.y > 24, tyre, LIGHT)
+    p.shade((p.x + p.y <= 24) & (p.x + p.y > -22), tyre, BASE)
+    for i in range(10):
+        a = math.radians(36 * i - turn)
+        c, s = math.cos(a), math.sin(a)
+        spoke = p.part(BOARD, group=900)
+        across = (p.y * c - p.x * s)
+        p.fill((abs(across) < 2.9 - r * .012) & (p.x * c + p.y * s > 5) & (r < radius - 11), spoke, BASE)
+        p.shade(across * (1 if c > 0 else -1) < -1, spoke, SHADOW)
+    rim = p.part(BOARD)
+    p.fill((r < radius - 4) & (r > radius - 12), rim, BASE)
+    p.shade((r > radius - 6.4) & (p.x + p.y > -10), rim, LIGHT)
+    p.shade((r < radius - 10) & (p.x + p.y < 14), rim, SHADOW)
+    p.shade((angle - 18) % 72 < 1.7, rim, 0)
+    hub = cel(p, p.ellipse(0, 0, 9.5, 9.5), TIMBER, (-2, -2), (1, 1))
+    p.shade((r < 6.4) & (r > 5.2), hub, 0)
+    p.fill(p.ellipse(0, 0, 3.6, 3.6), p.part(IRON), BASE)
+
+
+def shaft(p):
+    """The cart's near shaft from the side, with its rounded end; x along the bed from the axle, y up from its floor."""
+    pole = cel(p, box(p, -87, 150, -5.5, 2), BOARD, None, (0, 2))
+    p.shade(p.y < -3.4, pole, SHADOW)
+    end = cel(p, p.ellipse(148, -1.6, 5, 5), BOARD, (-1, -2), (1, 1))
+    p.shade(p.ellipse(148, -1.6, 1.8, 1.8), end, LINE)
+
+
+def near_side(p, shaded, pixel=1.):
+    """The cart's near side, counted like `shaft`: three planks, the shaft and posts with their nails. `shaded` is
+    where something throws a shadow on the planks, `pixel` the height of an art pixel."""
+    planks = p.part(BOARD)
+    p.fill(box(p, -90, 82, 1, 32), planks, BASE)
+    row, up = np.floor((p.y - 2) / 9), (p.y - 2) % 9
+    p.shade(row == 1, planks, SHADOW)
+    p.shade(up > 9 - pixel, planks, LIGHT)
+    p.shade((p.y > 24) | shaded, planks, SHADOW)  # the rail throws one too
+    p.shade((up < pixel) & (row > 0), planks, 0)
+    shaft(p)
+    for x in (-86, -4, 78):
+        cel(p, box(p, x - 4, x + 4, -1, 36), TIMBER, (-2, 0), (1, 0))
+        for y in (6, 17, 28):
+            p.fill(p.ellipse(x, y, 1.5, 1.5), p.part(ramp('haze'), outline=False), 0)
+
+
+def wheel(p, y):
+    """One of the cart's wheels, `y` away from its middle: the face, and to the right of it the tread."""
+    upright = (1, 0, 0), (0, 0, 1), BED[0], WHEEL
+    wood = tread = np.zeros(p.x.shape, bool)
+    for deep in (1.7, 3.4, 5.1, 7):
+        with plane(p, (0, y + deep, 0), *upright):
+            r = np.hypot(p.x, p.y)
+            wood, tread = wood | (r < WHEEL - 4) & (r > WHEEL - 12), tread | (r < WHEEL) & (r > WHEEL - 5)
+    p.fill(wood, p.part(TIMBER), SHADOW)
+    p.fill(tread, p.part(IRON), LIGHT)
+    with plane(p, (0, y, 0), *upright):
+        wheel_face(p, WHEEL, 9)
+
+
+def cart_behind(p):
+    """What of the handcart lies behind its load. The canvas counts from the ground below the axle."""
+    p.fill(p.line([at_cart((0, s * 62, 0), BED[0], WHEEL) for s in (-1, 1)], 3.4), p.part(TIMBER), SHADOW)
+    wheel(p, 57)
+    block(p, 60, 150, HALF - 4, HALF + 3, -5.5, 2, BOARD)
+    floor = p.part(TIMBER)
+    p.fill(p.polygon([at_cart(v) for v in ((-90, -HALF, 5), (82, -HALF, 5), (82, HALF, 5), (-90, HALF, 5))]), floor, SHADOW)
+    with plane(p, (0, 0, 5), (1, 0, 0), (0, 1, 0)):
+        board = np.floor(p.y / 15)
+    p.shade(board != np.roll(board, 1, 0), floor, 0)
+    side = block(p, -90, 82, HALF - 2, HALF + 2, 2, 31, TIMBER, (LIGHT, BASE, BASE))
+    with plane(p, (0, HALF - 2, 0), (1, 0, 0), (0, 0, 1)) as pixel:
+        p.shade((p.y - 4) % 9 < pixel, side, 0)
+        p.shade(p.y > 31 - 3, side, SHADOW)
+        for x in (-4, 70):
+            cel(p, box(p, x - 4, x + 4, 5, 32), TIMBER, (-2, 0), (1, 0))
+            for y in (10, 26):
+                p.fill(p.ellipse(x, y, 1.5, 1.5), p.part(ramp('haze'), outline=False), 0)
+    block(p, -94, 86, HALF - 3, HALF + 3, 31, 37, BOARD, (LIGHT, BASE, BASE))
+    tail = block(p, -93, -88, -HALF, HALF, 2, 31, TIMBER, (LIGHT, BASE, SHADOW))
+    with plane(p, (-88, 0, 0), (0, 1, 0), (0, 0, 1)) as pixel:
+        p.shade((p.y - 4) % 9 < pixel, tail, 0)
+    block(p, -94, -87, -HALF - 3, HALF + 3, 31, 37, BOARD, (LIGHT, BASE, SHADOW))
+
+
+def cart_before(p):
+    """What lies this side of the load."""
+    gate = block(p, 80, 84, -HALF, HALF, 2, 22, BOARD, (LIGHT, BASE, SHADOW))
+    with plane(p, (84, 0, 0), (0, 1, 0), (0, 0, 1)) as pixel:
+        p.shade((p.y - 4) % 9 < pixel, gate, 0)
+    block(p, 79, 86, -HALF, HALF, 21, 26, BOARD, (LIGHT, BASE, SHADOW))
+    block(p, 142, 149, -HALF, HALF, -5.5, 2, BOARD, (LIGHT, BASE, SHADOW))
+    with plane(p, (0, -HALF - 3, 0), (1, 0, 0), (0, 0, 1)) as pixel:
+        near_side(p, np.hypot(p.x + 7, p.y + 3) < WHEEL + 1, pixel)
+    block(p, -94, 86, -HALF - 3, -HALF + 3, 31, 37, BOARD, (LIGHT, BASE, BASE))
+    wheel(p, -65)
+
+
+@contextmanager
+def below(p, x, y):
+    """Lets the canvas count from (x, y)."""
+    p.x, p.y = p.x - x, p.y - y
+    yield
+    p.x, p.y = p.x + x, p.y + y
+
+
+def cart_shade(p):
+    """What the cart shades of the ground, counted like the cart. The light comes from the right."""
+    def cast(v, m=BED[1], high=53):
+        x, y, z = m @ Vector(v) + Vector((0, 0, high))
+        return seen(Vector((x - .8 * z, y, 0)))
+    shade = p.polygon([cast(v) for v in ((-90, -HALF, 0), (82, -HALF, 0), (82, HALF, 0), (-90, HALF, 0))])
+    for y in (-62, 62):
+        shade |= p.polygon([cast((WHEEL * math.cos(a), y, WHEEL * math.sin(a)), BED[0], WHEEL) for a in np.arange(24) * math.pi / 12])
+    for y in (-HALF, HALF):
+        shade |= p.line([cast((60, y, 0)), cast((150, y, 0))], 2.4)
+    return shade | p.line([cast((146, -HALF, 0)), cast((146, HALF, 0))], 2.4)
 
 
 @cache
-def cart_parts():
-    """Cut 1's handcart in full daylight, the ground it shades, and what of it hides a crate that stands on its bed."""
-    new_stage()
-    magenta = 255, 0, 255
-    random.seed('handcart_empty')
-    cart = c1.handcart(3).build()
-    block = Model('block')
-    bed = Matrix.Translation(on_ground(120, -178) + Vector((0, 0, 53))) @ BED[1].to_4x4()
-    block.box(bed @ Matrix.Translation((-4, 0, 86)), (162, 84, 160), block.part([magenta], outline=False), tone=0)
-    block = block.build()
-
-    def crop(objects):
-        return draw(objects, c1.W, c1.H, [*c1.PALETTE, magenta], c1.CART_LIGHT[3])[258:458, 457 - LONG_SHADE:717]
-    empty, inside = crop([cart]), crop([block])
-    both = crop([cart, block])
-    near = (inside[..., 3] == 255) & ~(both[..., :3] == magenta).all(-1)
-    shade = empty[..., 3] == c1.SHADE
-    empty[empty[..., 3] < 255, 3] = 0
-    return empty[:, LONG_SHADE:], shade, near[:, LONG_SHADE:]
+def cart_hides():
+    """What of the cart hides a crate that stands on its bed."""
+    p = Flat(520, 400)
+    with below(p, *AXLE):
+        cart_before(p)
+    return p.solid()
 
 
 def cart(k, sway=0.):
     """The cart with its first `k` crates. `sway` (-1..1) tips the upper two."""
-    empty, _, near = cart_parts()
-    if not k:
-        return empty
     p = Flat(520, 400)
+    with below(p, *AXLE):
+        cart_behind(p)
     for n in sorted(range(k), key=lambda n: SLOTS[n]):  # from far to near
         (x, y), upper = slot(n), SLOTS[n][1]
-        crate(p, x + 2.4 * sway * upper, y, -27, 9 + 4 * sway * upper, near)
-    load = p.paint(PALETTE)
-    return np.where(load[..., 3:] == 255, load, empty)
+        crate(p, x + 2.4 * sway * upper, y, -27, 9 + 4 * sway * upper)
+    with below(p, *AXLE):
+        cart_before(p)
+    return p
 
 
 def cart_wobble(k):
@@ -664,7 +803,7 @@ def in_front(n):
             crate(p, *slot(m), -27, 9)
     wide = HERO_SIZE[0] // 2
     left, top = 100 + 130 - CART_FROM_HERO[0] - wide // 2, 100 + 100 + CART_FROM_HERO[1] - 90  # its corner in the padded cart
-    return np.pad(cart_parts()[2] | p.solid(), 100)[top:top + 180, left:left + wide]
+    return np.pad(cart_hides() | p.solid(), 100)[top:top + 180, left:left + wide]
 
 
 @cache
@@ -1141,6 +1280,34 @@ def hand_trade(k):
 
 # ---------------------------------------------------------------- the square and its houses
 
+def cobbles(p, top, end, left, right, where, laid=lambda x, y: True, colours='ink plum mauve rose skin2 skin3 cream'):
+    """Rows of cobblestones from `top` down to `end`, larger towards the viewer; `laid` tells which stand in the row."""
+    x, y = p.x, p.y
+    stone = p.part(ramp(colours), outline=False)
+    row = float(top)
+    while row > end:
+        near = (top - row) / 175
+        deep = 4.5 + 17 * near
+        wide = 13 + 34 * near
+        at = left - random.random() * wide
+        while at < right:
+            w = wide * random.uniform(.75, 1.3)
+            cx, cy, rx, ry = at + w / 2, row - deep / 2, w / 2 - .8, deep / 2 - .7
+            tilt = random.uniform(-.05, .05)
+            level = random.choice((4, 4, 4, 4, 4, 4, 5, 3))
+            at += w
+            if not laid(cx, cy):
+                continue
+            v = y - cy - (x - cx) * tilt
+            mask = (abs((x - cx) / rx) ** 3.2 + abs(v / ry) ** 3.2 < 1) & where
+            p.fill(mask, stone, level)
+            p.shade(mask & crescent(mask, -1.4, -1), stone, level - 1)
+            if near > .12:
+                p.shade(mask & crescent(mask, 1, 1), stone, min(6, level + 1))
+        row -= deep
+    return stone
+
+
 def ground(_):
     """The square's cobbles, and flat purple shadows to the left of what stands on them."""
     p = stage(2080, 900)
@@ -1148,35 +1315,14 @@ def ground(_):
     edge = SQUARE + 1.5 * np.sin(x / 9) * (np.sin(x / 31) > 0)
     earth = p.part(ramp('ink plum mauve rose skin2'), outline=False)
     p.fill(y < edge, earth, 2)
-    stone = p.part(ramp('ink plum mauve rose skin2 skin3 cream'), outline=False)
-    row, k = float(SQUARE), 0
-    while row > -230:
-        near = (SQUARE - row) / 175
-        deep = 4.5 + 17 * near
-        wide = 13 + 34 * near
-        at = -random.random() * wide
-        while at < 1045:
-            w = wide * random.uniform(.75, 1.3)
-            cx, cy, rx, ry = at + w / 2, row - deep / 2, w / 2 - .8, deep / 2 - .7
-            tilt = random.uniform(-.05, .05)
-            v = y - cy - (x - cx) * tilt
-            mask = (abs((x - cx) / rx) ** 3.2 + abs(v / ry) ** 3.2 < 1) & (y < edge)
-            level = random.choice((4, 4, 4, 4, 4, 4, 5, 3))
-            p.fill(mask, stone, level)
-            p.shade(mask & crescent(mask, -1.4, -1), stone, level - 1)
-            if near > .12:
-                p.shade(mask & crescent(mask, 1, 1), stone, min(6, level + 1))
-            at += w
-            k += 1
-        row -= deep
+    cobbles(p, SQUARE, -230, 0, 1045, y < edge)
 
     shade = np.zeros(x.shape, bool)
     for a, b in ((124, 434), (722, 1010)):
         shade |= p.polygon([(a - 46, -148), (b, -148), (b, -166), (a - 4, -168), (a - 40, -160)])
     shade |= p.ellipse(HERO[0] + REST - 22, HERO[1] - 84, 42, 7)
-    cart_shade = cart_parts()[1]
-    r0, c0 = 225 - CART[1] - 100, CART[0] - 130 - LONG_SHADE
-    shade[r0:r0 + 200, c0:c0 + 260 + LONG_SHADE] |= cart_shade[:max(0, 450 - r0)]
+    with below(p, CART[0] + AXLE[0], CART[1] + AXLE[1]):
+        shade |= cart_shade(p)
     under = moved(shade, 1, 0) | moved(shade, -1, 0) | shade  # one pixel on under what stands there
     steps = np.array([len(q.ramp) for q in p.parts])[p.data[..., 0].astype(int)]
     p.data[..., 1] = np.where(under & (p.data[..., 3] > 0), np.maximum(p.data[..., 1] - 2 / steps, 1.5 / steps), p.data[..., 1])
@@ -1255,8 +1401,8 @@ def chimney(p, x, y, h):
         cel(p, box(p, x + s - 2.4, x + s + 2.4, y + h + 4, y + h + 9), CLAY, None, None)
 
 
-def house(p, a, b, high, roof, wall, roofing, trim, gable=False, floors=2, flowers=('white', 'seal'), way=None):
-    """A half-timbered house front from x = a to b, its walls `high` and its roof `roof` tall."""
+def house(p, a, b, high, roof, wall, roofing, trim, gable=False, floors=2, flowers=('white', 'seal'), way=None, doorway=42):
+    """A half-timbered house front from x = a to b, its walls `high` and its roof `roof` tall, the door `doorway`."""
     base, mid = SQUARE - 4, (a + b) / 2
     top = base + high
     front = box(p, a, b, base, top)
@@ -1295,7 +1441,7 @@ def house(p, a, b, high, roof, wall, roofing, trim, gable=False, floors=2, flowe
         if floors == 2:
             window(p, cx, (storey + top) / 2 - 1, 15, 20, roofing if i % 2 else trim_of(roofing), flowers[i % 2])
         if way is not None and i == way:
-            door(p, cx, base, 22, 42, roofing)
+            door(p, cx, base, 22, doorway, roofing)
         else:
             window(p, cx, base + 31 if floors == 2 else base + high * .56, 17, 19, None)
     if gable:
@@ -1356,6 +1502,26 @@ def buildings(_):
     return p
 
 
+def cloud(p, cx, cy, w, h, seed, colours='mist skin3 cream white'):
+    """A flat heap of puffs with a level underside, lit from the upper right."""
+    rng = random.Random(seed)
+    puffs = [(cx + (i / 8 - .5) * w, cy, (.35 + .65 * math.sin(math.pi * (i + .5) / 9)) * h * rng.uniform(.55, .8)) for i in range(9)]
+    heap = np.zeros(p.x.shape, bool)
+    for a, b, r in puffs:
+        heap |= p.ellipse(a, b + r * .25, r * 1.25, r)
+    heap |= p.ellipse(cx, cy - h * .06, w * .62, h * .16)
+    heap &= p.y > cy - h * .16
+    part = p.part(ramp(colours), outline=False)
+    p.fill(heap, part, 2)
+    lit = np.zeros(p.x.shape, bool)
+    for a, b, r in puffs:
+        lit |= p.ellipse(a + r * .25, b + r * .5, r * .95, r * .72)
+    p.shade(lit, part, 3)
+    for a, b, r in puffs[1::2]:
+        p.shade(p.ellipse(a - r * .3, b - r * .05, r * .9, r * .42) & ~p.ellipse(a, b + r * .22, r * .9, r * .42), part, 1)
+    p.shade(p.y < cy - h * .02 + 1.5 * np.sin(p.x / 7), part, 1)
+
+
 def sky(_, nudge=0):
     """Fresh blue that pales to cream at the roofs, with heaped flat clouds. It fills the frame.
     `nudge` moves the small cloud beside the clock tower; cuts 4 and 5 take this sky without it."""
@@ -1364,23 +1530,7 @@ def sky(_, nudge=0):
     air = p.part(ramp('cream haze sky'), outline=False)
     p.fill(np.ones(x.shape, bool), air, np.clip(bands((y + 20) / 95, .8), 0, 2))
     for cx, cy, w, h in ((95, 176, 150, 40), (300, 122, 120, 26), (395, 196, 90, 18), (640, 158, 190, 46), (800, 205, 110, 22)):
-        rng = random.Random(cx)
-        cx += nudge if cx == 395 else 0
-        puffs = [(cx + (i / 8 - .5) * w, cy, (.35 + .65 * math.sin(math.pi * (i + .5) / 9)) * h * rng.uniform(.55, .8)) for i in range(9)]
-        heap = np.zeros(x.shape, bool)
-        for a, b, r in puffs:
-            heap |= p.ellipse(a, b + r * .25, r * 1.25, r)
-        heap |= p.ellipse(cx, cy - h * .06, w * .62, h * .16)
-        heap &= y > cy - h * .16
-        cloud = p.part(ramp('mist skin3 cream white'), outline=False)
-        p.fill(heap, cloud, 2)
-        lit = np.zeros(x.shape, bool)
-        for a, b, r in puffs:
-            lit |= p.ellipse(a + r * .25, b + r * .5, r * .95, r * .72)
-        p.shade(lit, cloud, 3)
-        for a, b, r in puffs[1::2]:
-            p.shade(p.ellipse(a - r * .3, b - r * .05, r * .9, r * .42) & ~p.ellipse(a, b + r * .22, r * .9, r * .42), cloud, 1)
-        p.shade(y < cy - h * .02 + 1.5 * np.sin(x / 7), cloud, 1)
+        cloud(p, cx + (nudge if cx == 395 else 0), cy, w, h, cx)
     return p
 
 

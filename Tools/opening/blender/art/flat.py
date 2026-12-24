@@ -2,7 +2,7 @@
 
 A shape is a mask over the art pixels. It belongs to a part whose ramp is (outline, tones from dark to light), and
 `step` picks the tone: a whole number is flat, a number between two is an ordered dither of both. What is painted
-later lies in front; `_paint` draws the outlines between parts, the same ones as around cut 1's models.
+later lies in front; `_paint` draws the outlines between parts.
 """
 import math
 
@@ -44,12 +44,13 @@ class Flat:
     def solid(self):
         return self.data[..., 3] > 0
 
-    def paint(self, palette, bold=False):
-        """The art pixels in colour. `bold` draws the outlines two pixels wide, for a figure close to the viewer;
-        `bold='outer'` only the figure's own outline, so that the lines inside it stay fine."""
+    def paint(self, palette, bold=False, swap=None):
+        """The art pixels in colour; `swap` lists the colours to show instead of the palette's, in its order: another hour.
+        `bold` draws the outlines two pixels wide, for a figure close to the viewer; `bold='outer'` only the figure's own
+        outline, so that the lines inside it stay fine."""
         data = self.data.copy()
         data[..., 2] += 1e5
-        out = _paint(data, self.parts, palette, palette, 0)
+        out = _paint(data, self.parts, palette, swap or palette, 0)
         opaque = out[..., 3] == 255
         if bold == 'outer':
             for _ in range(2):  # the rim, then the rim of what is left

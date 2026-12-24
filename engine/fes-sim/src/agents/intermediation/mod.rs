@@ -2,6 +2,7 @@
 pub mod agency;
 pub(crate) mod arrears;
 pub mod carriage;
+pub(crate) mod creditor_payment;
 pub(crate) mod custody;
 pub mod expected_profit;
 pub(crate) mod hiring;

@@ -747,3 +747,32 @@ fn coins_paid_to_the_former_owner_are_no_stake() {
         (55 - 35, 55)
     );
 }
+
+/// The former owner's company moved to another currency after the claim was signed.
+#[test]
+fn a_spin_off_claim_is_paid_in_the_coins_of_a_creditor_that_moved() {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    at(ctx, 26);
+    let (debtor, home) = company(ctx, 100);
+    let creditor = group(ctx, home, 0);
+    seed_claim(ctx, debtor, creditor, 50);
+    let signed = currency(ctx, creditor);
+    let nodes = ctx.services.get::<NodeTable>();
+    let mut all = 0..nodes.count() as i32;
+    let abroad = all.find(|&node| node_currency(nodes, node) != signed);
+    ctx.world.get_mut::<GroupTable>().node[creditor as usize] = abroad.unwrap();
+    let moved = currency(ctx, creditor);
+    let rates = ctx.world.get::<CurrencyState>();
+    let due = rates.convert(50, signed as usize, moved as usize);
+    let bank = ctx.world.get_mut::<crate::agents::BankState>();
+    bank.international_reserve[moved as usize] = 1_000;
+    succession::service_spin_off(ctx, debtor, &[], true);
+    let groups = ctx.world.get::<GroupTable>();
+    let left = groups.cash[debtor as usize];
+    assert_eq!(groups.cash[creditor as usize], due);
+    assert!((40..50).contains(&left), "50 and the fee: {left}");
+    let state = &ctx.world.get::<ContractTable>().intermediation;
+    assert!(state.spin_off_claims[&debtor].closed);
+    assert!(state.liquidation_write_offs.is_empty());
+}

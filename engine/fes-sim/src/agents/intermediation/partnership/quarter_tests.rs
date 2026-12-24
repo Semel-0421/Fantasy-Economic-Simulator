@@ -1,9 +1,12 @@
 use super::super::purse::tagged_debt_paid;
 use super::super::rig::{Firm, OPENING};
-use super::super::CapitalDebt;
+use super::super::{CapitalDebt, StakeForm};
 use super::*;
+use crate::agents::groups::KIND_TRADING_COMPANY;
 use crate::agents::intermediation::DebtKind;
-use crate::agents::{AgentTable, BankState};
+use crate::agents::merchants::exits::own_debts::collect_own_debts;
+use crate::agents::{AgentTable, BankState, GroupTable};
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::CurrencyState;
 
 /// Settles, then pays out. Returns the coins the partners got for good.
@@ -268,4 +271,77 @@ fn coins_plus_f_equal_a_plus_k_plus_d_after_a_profit() {
             account.capital + account.own + debt
         );
     }
+}
+
+/// A partner at home, a former one abroad that works for another company, and 40 owed to it.
+fn owed_abroad() -> (Firm, [usize; 2]) {
+    let (firm, pair) = Firm::abroad(0, 0, 0);
+    let mut firm = firm.partner(100, 500, 100, 0);
+    let former = firm.rows[0];
+    let node = firm.world().get::<AgentTable>().home[former as usize];
+    let groups = firm.world_mut().get_mut::<GroupTable>();
+    let other = groups.add(KIND_TRADING_COMPANY, node, -1, 0, false);
+    firm.world_mut().get_mut::<AgentTable>().group[former as usize] = other;
+    set(&mut firm, 0, |account| account.company = other);
+    let debt = CapitalDebt {
+        debtor: Account::Group(firm.company),
+        creditor: Account::Merchant(former),
+        currency: firm.currency(),
+        made: OPENING - 13,
+        outstanding: 40,
+        taken_over: None,
+        before_successor: false,
+    };
+    let book = &mut firm.table_mut().partnership;
+    book.stakes.remove(&former);
+    book.forms.insert(other, StakeForm::Closed);
+    book.capital_debts.push(debt);
+    (firm, pair)
+}
+
+#[test]
+fn a_former_partner_abroad_is_paid_in_its_own_coins() {
+    let (mut firm, pair) = owed_abroad();
+    let total = firm.by_currency(pair);
+    pay_out(firm.ctx_mut());
+    assert_eq!((firm.cash(0), firm.account(0).own), (80, 80));
+    assert_eq!(firm.by_currency(pair), total);
+    assert!(firm.table().partnership.capital_debts.is_empty());
+}
+
+#[test]
+fn a_debt_to_a_former_partner_abroad_waits_for_the_exchange() {
+    let (mut firm, pair) = owed_abroad();
+    let reserves = &mut firm
+        .world_mut()
+        .get_mut::<BankState>()
+        .international_reserve;
+    reserves[pair[1]] = 30;
+    let total = firm.by_currency(pair);
+    pay_out(firm.ctx_mut());
+    assert_eq!((firm.cash(0), firm.account(0).own), (30, 30));
+    assert_eq!(firm.table().partnership.capital_debts[0].outstanding, 25);
+    assert_eq!(firm.by_currency(pair), total);
+}
+
+/// A row that took the debt over pays it the same way.
+#[test]
+fn a_row_pays_a_former_partner_abroad_in_its_own_coins() {
+    let (mut firm, pair) = owed_abroad();
+    let debtor = firm.next_row();
+    firm.table_mut().partnership.capital_debts[0].debtor = Account::Merchant(debtor);
+    let home = firm.home;
+    let agents = firm.world_mut().get_mut::<AgentTable>();
+    agents.home[debtor as usize] = home;
+    agents.destination[debtor as usize] = -1;
+    agents.cash[debtor as usize] = 100;
+    let total = firm.by_currency(pair).1;
+    let ctx = firm.ctx_mut();
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    collect_own_debts(ctx, &mut budget);
+    budget.put_back(&mut ctx.world);
+    assert_eq!((firm.cash(0), firm.account(0).own), (80, 80));
+    assert_eq!(firm.by_currency(pair).1, total);
+    let left = firm.world().get::<AgentTable>().cash[debtor as usize];
+    assert!((50..=60).contains(&left), "40 and the fee: {left}");
 }

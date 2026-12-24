@@ -462,6 +462,8 @@ fn a_taken_over_capital_debt_is_written_off_to_the_former_partner() {
     let mut s = Case::new(20, 0);
     let partners = [Account::Merchant(1), Account::Merchant(2)];
     let currency = s.solo.currency();
+    let agents = s.solo.world_mut().get_mut::<AgentTable>();
+    (agents.home[1], agents.home[2]) = (agents.home[0], agents.home[0]);
     for (creditor, outstanding) in partners.into_iter().zip([60, 20]) {
         let debt = CapitalDebt {
             debtor: s.account(),

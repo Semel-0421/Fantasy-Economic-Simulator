@@ -7,9 +7,8 @@ use super::purse::Purpose;
 use super::split::split;
 use super::week::{company_coins, weekly_wages};
 use super::WorkingAccount;
-use crate::agents::intermediation::hiring::pay_from_unit_with;
-use crate::agents::intermediation::partnership::call::Funding;
-use crate::agents::merchants::exits::own_debts::capital_payment;
+use crate::agents::intermediation::creditor_payment::CreditorPayment;
+use crate::agents::merchants::exits::own_debts::pay_capital;
 use crate::agents::ContractTable;
 use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::Account;
@@ -179,28 +178,19 @@ fn pay_capital_debts(desk: &mut Desk, company: i32) {
     let mut order: Vec<_> = owed.map(|(at, debt)| (debt.due_since(), at)).collect();
     order.sort_unstable();
     for (_, at) in order {
-        let (mut debt, kind) = capital_payment(desk.world, &desk.book().capital_debts[at]);
+        let debt = desk.book().capital_debts[at].clone();
         let coins = Distributable::of(desk, company).after(0).max(0);
-        let reach = desk.reach(coins, desk.company_currency(company), debt.currency);
-        debt.outstanding = debt.outstanding.min(reach);
-        let creditor = match debt.creditor {
-            Account::Merchant(row) => Some(row),
-            _ => None,
-        };
-        if let Some(row) = creditor {
+        if let Account::Merchant(row) = debt.creditor {
             desk.note_lost(row);
         }
-        let (nodes, budget) = (desk.services.get(), Some(&mut desk.conversion));
-        let paid = pay_from_unit_with(desk.world, nodes, budget, &debt, kind, Funding::Own);
-        let own = creditor.map_or(0, |row| {
-            desk.convert(paid, debt.currency, desk.row_currency(row))
-        });
+        let coins = (coins, desk.company_currency(company));
+        let owed = (debt.outstanding, debt.currency);
+        let payment = CreditorPayment::new(desk.world, desk.nodes(), debt.creditor, owed);
+        let payment = payment.within(desk.world, &desk.conversion, coins);
+        let (nodes, budget) = (desk.services.get(), &mut desk.conversion);
+        let paid = pay_capital(desk.world, nodes, budget, (&debt, payment));
         let book = &mut desk.world.get_mut::<ContractTable>().partnership;
         book.capital_debts[at].outstanding -= paid;
-        // A former partner may work for another company now: the coins are its own there.
-        if let Some(account) = creditor.and_then(|row| book.accounts.get_mut(&row)) {
-            account.own += own;
-        }
     }
     let book = &mut desk.world.get_mut::<ContractTable>().partnership;
     book.capital_debts.retain(|debt| debt.outstanding > 0);

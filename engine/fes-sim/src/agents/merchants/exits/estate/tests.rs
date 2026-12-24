@@ -3,6 +3,7 @@ use super::*;
 use crate::agents::groups::{KIND_COMPANY, KIND_WHOLESALER};
 use crate::agents::{BankState, FacilityTable};
 use crate::economy::markets::InventoryBasis;
+use crate::economy::CurrencyState;
 use crate::economy::{clear_market_order, MarketOrder};
 use crate::stats::inventory::market_inventory;
 use crate::stats::TransferKind;
@@ -642,4 +643,31 @@ fn a_foreign_lien_is_paid_in_parts() {
     s.pay();
     assert!(s.cash(lender) > first);
     assert!(s.recovered(senior) + s.cash(s.group) <= 4);
+}
+
+/// The debt was made in the row's currency; its creditor uses another one.
+#[test]
+fn a_creditor_abroad_is_paid_in_its_own_coins() {
+    let mut s = Scene::new();
+    let (creditor, currency) = s.company_abroad();
+    let claim = EstateClaim::new(
+        PayRank::Client,
+        Account::Group(creditor),
+        (40, s.solo.currency()),
+    );
+    s.batch(0).claims.push(claim);
+    let junior = s.claim(0, PayRank::Credit, 1_000);
+    s.shelve(10);
+    s.sell(10, 20);
+    s.pay();
+    assert_eq!((s.cash(s.group), s.cash(creditor)), (200, 0));
+
+    s.fill_exchange(currency, 100_000);
+    s.pay();
+    let rates = s.solo.world().get::<CurrencyState>();
+    let due = rates.convert(40, s.solo.currency() as usize, currency as usize);
+    assert_eq!(s.cash(creditor), due);
+    assert_eq!(s.open(Account::Group(creditor)), 0);
+    let rest = s.recovered(junior);
+    assert!((150..160).contains(&rest), "40 and the fee: {rest}");
 }

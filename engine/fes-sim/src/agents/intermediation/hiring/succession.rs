@@ -12,8 +12,9 @@ use crate::agents::groups::{
     KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_COMPANY_ESTATE, KIND_TRADING_COMPANY,
 };
 use crate::agents::income_tax::{close_annual_tax_window, reopen_merchant_annual_window};
+use crate::agents::intermediation::creditor_payment::pay_creditor;
 use crate::agents::intermediation::expected_profit::{QuarterlyRoleForecasts, SpecialistRole};
-use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion};
+use crate::agents::intermediation::hiring::Conversion;
 use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::partnership::closing::{
     pass_company, property_above_debts, Heir,
@@ -486,7 +487,12 @@ pub(super) fn settle_continuing_companies(ctx: &mut SimContext) {
     settled.retire_from(&mut ctx.world);
 }
 
-fn service_spin_off(ctx: &mut SimContext, group: i32, profits: &[(i32, i128)], closing: bool) {
+pub(super) fn service_spin_off(
+    ctx: &mut SimContext,
+    group: i32,
+    profits: &[(i32, i128)],
+    closing: bool,
+) {
     let Some(claim) = ctx
         .world
         .get::<ContractTable>()
@@ -525,12 +531,11 @@ fn service_spin_off(ctx: &mut SimContext, group: i32, profits: &[(i32, i128)], c
         row: None,
         outstanding: due,
     };
-    let paid = pay_from_unit_with(
+    let paid = pay_creditor(
         &mut ctx.world,
         ctx.services.get::<NodeTable>(),
-        Some(&mut conversion),
-        &payment,
-        TransferKind::Transfer,
+        &mut conversion,
+        (&payment, TransferKind::Transfer),
         Funding::Own,
     );
     budget.put_back(&mut ctx.world);

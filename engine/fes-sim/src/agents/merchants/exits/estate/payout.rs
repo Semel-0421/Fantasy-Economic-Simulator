@@ -1,7 +1,9 @@
 //! How an estate's receipts reach its creditors: the liens of the lot, the ranks of its batch, the
 //! other batches, then the owner.
 use super::{EstateBatch, EstateClaim, Lien, LotKey, MerchantEstate, PayRank, Receipt};
+use crate::agents::intermediation::creditor_payment::CreditorPayment;
 use crate::agents::intermediation::partnership::split::split;
+use crate::agents::merchants::exits::own_debts::credit_capital;
 use crate::agents::{AgentTable, GroupTable};
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
@@ -190,11 +192,26 @@ impl<'a> Payout<'a> {
 
     /// What it takes of the estate's coins to pay a claim in full.
     fn cost(&self, claim: &EstateClaim) -> i64 {
-        if claim.currency == self.currency {
-            claim.open
-        } else {
-            self.with_fee(source_to_cover(claim.open, self.rate(claim.currency)))
-        }
+        self.parts(claim).iter().map(|part| part.1).sum()
+    }
+
+    /// Who is paid for a claim, each in its own coins, and what that costs the estate.
+    fn parts(&self, claim: &EstateClaim) -> Vec<(CreditorPayment, i64)> {
+        let whole = [(claim.creditor, 1)];
+        let payees = match claim.bearers.as_slice() {
+            [] => &whole[..],
+            bearers => bearers,
+        };
+        let weights: Vec<i64> = payees.iter().map(|&(_, weight)| weight).collect();
+        let (world, nodes) = (&self.ctx.world, self.ctx.services.get());
+        let parts = payees.iter().zip(split(claim.open, &weights));
+        parts
+            .filter(|&(_, open)| open > 0)
+            .map(|(&(payee, _), open)| {
+                let part = CreditorPayment::new(world, nodes, payee, (open, claim.currency));
+                (part, part.cost(world, self.fee_rate, self.currency))
+            })
+            .collect()
     }
 
     fn with_fee(&self, principal: i64) -> i64 {
@@ -209,31 +226,23 @@ impl<'a> Payout<'a> {
     /// Pays up to `share` coins on a claim, to those who bore its loss. Returns the coins spent.
     fn pay_claim(&mut self, (batch, at): (usize, usize), share: i64) -> i64 {
         let claim = &self.estate.batches[batch].claims[at];
-        let (open, currency) = (claim.open, claim.currency);
-        let share = share.min(self.cost(claim));
-        let payees = if claim.bearers.is_empty() {
-            vec![(claim.creditor, 1)]
-        } else {
-            claim.bearers.clone()
-        };
-        let weights: Vec<i64> = payees.iter().map(|&(_, weight)| weight).collect();
-        let shares = split(share, &weights);
-        let dues = if currency == self.currency {
-            shares.clone()
-        } else {
-            split(open, &weights)
-        };
+        let rank = claim.rank;
+        let (parts, costs): (Vec<_>, Vec<_>) = self.parts(claim).into_iter().unzip();
+        let shares = split(share.min(costs.iter().sum()), &costs);
         let (mut spent, mut discharged) = (0, 0);
-        for ((payee, _), (share, due)) in payees.into_iter().zip(shares.into_iter().zip(dues)) {
+        for (part, share) in parts.into_iter().zip(shares) {
             let (coins, paid) = self.pay(Due {
-                payee,
+                payee: part.payee,
                 kind: TransferKind::EstateRecovery,
                 share,
-                due,
-                currency,
+                due: part.due,
+                currency: part.currency,
             });
+            if rank == PayRank::Capital {
+                credit_capital(&mut self.ctx.world, part.payee, paid);
+            }
             spent += coins;
-            discharged += paid;
+            discharged += part.discharged(&self.ctx.world, paid);
         }
         self.estate.batches[batch].claims[at].open -= discharged;
         MerchantExitStats::recovered(&mut self.ctx.world, discharged);
@@ -262,7 +271,7 @@ impl<'a> Payout<'a> {
         self.pay(due).0
     }
 
-    /// Returns the estate's coins spent and the debt discharged.
+    /// Returns the estate's coins spent and those the payee got.
     fn pay(&mut self, due: Due) -> (i64, i64) {
         let payer = Account::Group(self.estate.group);
         if due.share <= 0 || due.due <= 0 {
@@ -301,8 +310,11 @@ impl<'a> Payout<'a> {
     fn affordable(&self, share: i64) -> i64 {
         let one = i128::from(Fx::ONE_RAW);
         let gross = one + i128::from(self.fee_rate.raw());
-        let principal = (i128::from(share) * one / gross) as i64;
-        principal - i64::from(self.with_fee(principal) > share)
+        // The fee is rounded, so the quotient may be one off either way.
+        let near = (i128::from(share) * one / gross) as i64;
+        let mut tried = [near + 1, near].into_iter();
+        let fits = tried.find(|&principal| self.with_fee(principal) <= share);
+        fits.unwrap_or(near - 1)
     }
 
     /// Drops what is paid or gone. A claim whose lot spoiled stays open at its rank.

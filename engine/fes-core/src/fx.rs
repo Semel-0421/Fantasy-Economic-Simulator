@@ -106,6 +106,13 @@ impl Fx {
         Self::round_shift(value * raw)
     }
 
+    /// The `*` of two Q16 numbers for a factor that is an amount: exact where `*` wraps.
+    pub fn mul_wide(self, b: Fx) -> Fx {
+        Fx(narrow(
+            (i128::from(self.0) * i128::from(b.0)) >> Self::FRACTION_BITS,
+        ))
+    }
+
     /// Converts a Q16 product to an integer, rounding half away from zero.
     pub fn round_shift(product: i64) -> i64 {
         if product >= 0 {

@@ -63,3 +63,23 @@ fn the_clamped_product_is_exact_where_the_raw_one_saturates() {
         assert_eq!(Fx::mul_int_clamped(a, b), Fx::mul_int_raw(a, b), "{a} {b}");
     }
 }
+
+#[test]
+fn the_wide_product_is_the_operator_without_its_wrap() {
+    for (a, b) in [
+        (7, 32_768),
+        (-7, 32_768),
+        (-1, 1),
+        (0, i64::MAX),
+        (1 << 40, 65_537),
+    ] {
+        let (a, b) = (Fx::from_raw(a), Fx::from_raw(b));
+        assert_eq!(a.mul_wide(b), a * b, "{a:?} {b:?}");
+    }
+    let amount = Fx::from_int(5_000_000_000);
+    assert_eq!(
+        amount.mul_wide(Fx::from_int(10)),
+        Fx::from_int(50_000_000_000)
+    );
+    assert_ne!(amount * Fx::from_int(10), Fx::from_int(50_000_000_000));
+}

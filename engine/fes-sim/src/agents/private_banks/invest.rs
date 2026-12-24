@@ -9,6 +9,7 @@ use crate::agents::{GroupTable, ShareTable};
 use crate::context::SimContext;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
+use fes_data::money::LEAST_BOND_PART;
 use fes_data::SimulationConfig;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -82,8 +83,9 @@ fn bonds_of(world: &WorldState, holder: i32) -> Vec<(usize, i32, i64)> {
         .collect()
 }
 
-/// Sells `seller`'s bonds, row by row, until `need` coins came in, passing over the rows of a
-/// nation whose buyers have nothing left.
+/// Sells `seller`'s bonds, row by row, until `need` coins came in. It asks for at least
+/// `LEAST_BOND_PART`, so more than `need` can come in, and passes over smaller rows and the rows
+/// of a nation where no buyer has room for that much.
 fn sell_bonds(
     world: &mut WorldState,
     offers: &mut BondOffers,
@@ -98,10 +100,10 @@ fn sell_bonds(
             break;
         }
         let nation = issuer_nation(world, issuer);
-        if spent.contains(&nation) {
+        if face < LEAST_BOND_PART || spent.contains(&nation) {
             continue;
         }
-        let amount = face.min(need - raised);
+        let amount = face.min((need - raised).max(LEAST_BOND_PART));
         let at = (turn, issuer, nation);
         let sold = resell(world, offers, config, at, (seller.account, amount), row);
         raised += sold;
@@ -178,7 +180,8 @@ mod tests {
                 break;
             }
             let at = (turn, issuer, issuer_nation(world, issuer));
-            let payment = (seller.account, face.min(need - raised));
+            let amount = face.min((need - raised).max(LEAST_BOND_PART));
+            let payment = (seller.account, amount);
             raised += resell(world, offers, config, at, payment, row);
         }
         raised
@@ -203,16 +206,16 @@ mod tests {
             let groups = world.get::<GroupTable>().count();
             let states = world.get::<PurseState>().nation_count as i32;
             let draw = |rng: &mut DetRandom, greatest: i32| {
-                let scale = [1, 10, greatest][rng.next_int(3) as usize];
+                let scale = [100, 1_000, greatest][rng.next_int(3) as usize];
                 i64::from(rng.next_int(scale))
             };
             let rows: Vec<(i32, i64)> = (0..8)
                 .map(|_| {
                     let issuer = rng.next_int(groups as i32 + states) - states;
-                    (issuer, draw(&mut rng, 4_000))
+                    (issuer, draw(&mut rng, 400_000))
                 })
                 .collect();
-            let rich = [3, 900][round % 2];
+            let rich = [300, 90_000][round % 2];
             let offered = BondOffers {
                 turn: 0,
                 houses: vec![0; world.get::<PurseState>().node_float.len()],
@@ -221,8 +224,8 @@ mod tests {
                     .map(|_| draw(&mut rng, rich))
                     .collect(),
             };
-            let coins: Vec<i64> = (0..groups).map(|_| draw(&mut rng, 1_200)).collect();
-            let need = 1 + draw(&mut rng, 3_000);
+            let coins: Vec<i64> = (0..groups).map(|_| draw(&mut rng, 120_000)).collect();
+            let need = 1 + draw(&mut rng, 300_000);
             let raised = [0, 1].map(|i| {
                 let ctx = sims[i].context_mut();
                 let (world, config) = (&mut ctx.world, &ctx.services.database.config);
@@ -236,6 +239,9 @@ mod tests {
                 let mut offers = offered.clone();
                 let sell = [row_by_row, sell_bonds][i];
                 let raised = sell(world, &mut offers, (config, 0), seller, need);
+                let bonds = world.get::<BondTable>();
+                let mut bought = bonds.holder.iter().zip(&bonds.face);
+                assert!(bought.all(|(&h, &f)| h == seller.bond_holder || f >= LEAST_BOND_PART));
                 (raised, offers.groups, offers.funds, world.hash())
             });
             assert_eq!(raised[0], raised[1], "round {round}");
@@ -245,11 +251,11 @@ mod tests {
         assert!(rests > 50 && whole > 10, "{rests} rests, {whole} whole");
     }
 
-    /// The buyers offer 5, 7 and 11 coins: a need within that is met from bonds to the coin.
+    /// The buyers offer 5, 7 and 11 gold; the bank's first row is under one gold.
     #[test]
     fn the_need_is_met_from_bonds_and_no_share_is_sold() {
-        for need in 1..=23 {
-            let mut sim = crate::stats::journal_tests::fixture();
+        let mut sim = crate::stats::journal_tests::fixture();
+        for need in (1..=230).chain([999, 2_300]) {
             let turn = sim.context().turn();
             let ctx = sim.context_mut();
             let r = Refs {
@@ -259,8 +265,9 @@ mod tests {
             };
             let world = &mut ctx.world;
             let bank = world.get::<PrivateBanks>().of_nation(0)[0];
-            *world.get_mut::<BondTable>() = holdings(&[(-1, 100)], group_holder(bank));
-            world.get_mut::<ShareTable>().add(0, bank, 5);
+            *world.get_mut::<BondTable>() = holdings(&[(-1, 60), (-1, 10_000)], group_holder(bank));
+            let shares = world.get_mut::<ShareTable>();
+            shares.add(0, bank, 5 - shares.held(0, bank));
             let mut offers = BondOffers::default();
             offers_of(&mut offers, world, &r.db.config, turn);
             offers.groups.fill(0);
@@ -273,7 +280,7 @@ mod tests {
                 .take(3)
                 .collect();
             assert_eq!(buyers.len(), 3);
-            for (&g, coins) in buyers.iter().zip([5, 7, 11]) {
+            for (&g, coins) in buyers.iter().zip([500, 700, 1_100]) {
                 offers.groups[g] = coins;
                 world.get_mut::<GroupTable>().cash[g] = coins;
             }
@@ -283,7 +290,8 @@ mod tests {
                 share_holder: bank,
             };
             let raised = sell_holdings(world, &mut offers, (r, turn), seller, need);
-            assert_eq!(raised, need);
+            assert_eq!(raised, need.max(LEAST_BOND_PART), "a need of {need}");
+            assert_eq!(world.get::<BondTable>().face[0], 60);
             assert_eq!(world.get::<ShareTable>().held(0, bank), 5);
         }
     }

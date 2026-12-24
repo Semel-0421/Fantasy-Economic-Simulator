@@ -900,6 +900,21 @@ fn the_player_sells_a_bond_to_those_with_idle_money() {
 }
 
 #[test]
+fn the_player_sells_no_bond_part_under_one_gold() {
+    let (mut sim, nation) = at_branch();
+    let issuer = !nation;
+    let bonds = sim.context_mut().world.get_mut::<BondTable>();
+    bonds.add(issuer, BOND_PLAYER_HOLDER, 50_000);
+    idle_money_in_funds(&mut sim, nation);
+    for (amount, left) in [(99, 50_000), (100, 49_900), (250, 49_650)] {
+        run(&mut sim, &SellBond { issuer, amount });
+        assert_eq!(player_bonds(&sim, issuer), left, "a sale of {amount}");
+    }
+    let bonds = sim.world().get::<BondTable>();
+    assert!(bonds.face.iter().all(|&face| face == 0 || face >= 100));
+}
+
+#[test]
 fn a_bond_trades_only_at_the_issuers_bank_and_never_the_players_own_group() {
     let (mut sim, nation) = at_branch();
     let other = if nation == 0 { 1 } else { 0 };

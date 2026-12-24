@@ -522,6 +522,45 @@ pub fn resell(
     raise_as(world, offers, config, at, payment, Some(from))
 }
 
+/// What a nation's buyers offer `payee` for resold bonds: enough to tell, without going through
+/// them again, that a sale is too small to give any of them a coin. It holds until one of them pays.
+pub(crate) struct ResalePool {
+    offered: i64,
+    greatest: i64,
+}
+
+impl ResalePool {
+    pub fn of(
+        world: &WorldState,
+        offers: &mut BondOffers,
+        config: &SimulationConfig,
+        (turn, nation): (i32, i32),
+        payee: Account,
+    ) -> Self {
+        offers_of(offers, world, config, turn);
+        let buyers = bond_buyers(world, offers, nation, -1, true);
+        let amounts = buyers
+            .iter()
+            .filter(|b| b.payer() != payee)
+            .map(|b| b.offer(offers));
+        Self {
+            offered: amounts.clone().sum(),
+            greatest: amounts.max().unwrap_or(0),
+        }
+    }
+
+    /// Whether every part of a sale of `amount` (`subscription`) rounds down to nothing. The
+    /// issuer, which is no buyer, may stand in the pool: its offer is taken off.
+    pub fn takes_nothing(&self, offers: &BondOffers, issuer: i32, amount: i64) -> bool {
+        let own = match usize::try_from(issuer) {
+            Ok(group) => offers.groups[group].max(0),
+            Err(_) => 0,
+        };
+        self.greatest <= 0
+            || i128::from(amount) * i128::from(self.greatest) < i128::from(self.offered - own)
+    }
+}
+
 /// Who would take how much of a sale of `amount`, in the order they pay: the postal bank first
 /// for a new issue of its own state (rule N6), up to what it can pay, then every buyer by the
 /// share of its offer. The week's offers are built (`offers_of`). No part falls as `amount`

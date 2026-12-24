@@ -2,7 +2,7 @@
 //! week's offers for new issues (`bond_desk`, `asset_prices::list_shares`) and sells here.
 use super::PrivateBanks;
 use crate::agents::asset_prices::{sell_shares_of, share_price, Refs};
-use crate::agents::bond_desk::{group_holder, resell};
+use crate::agents::bond_desk::{group_holder, resell, ResalePool};
 use crate::agents::credit::{BondOffers, BondTable};
 use crate::agents::purses::PurseState;
 use crate::agents::{GroupTable, ShareTable};
@@ -10,6 +10,7 @@ use crate::context::SimContext;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Cash `bank` keeps before it invests (rule I2).
@@ -51,20 +52,9 @@ pub(crate) fn sell_holdings(
     seller: Seller,
     need: i64,
 ) -> i64 {
-    let mut raised = 0;
-    let bonds = world.get::<BondTable>();
-    let held: Vec<(usize, i32, i64)> = (0..bonds.count())
-        .filter(|&b| bonds.holder[b] == seller.bond_holder && bonds.face[b] > 0)
-        .map(|b| (b, bonds.issuer[b], bonds.face[b]))
-        .collect();
-    for (row, issuer, face) in held {
-        if raised >= need {
-            return raised;
-        }
-        let nation = issuer_nation(world, issuer);
-        let payment = (seller.account, face.min(need - raised));
-        let at = (turn, issuer, nation);
-        raised += resell(world, offers, &r.db.config, at, payment, row);
+    let mut raised = sell_bonds(world, offers, (&r.db.config, turn), seller, need);
+    if raised >= need {
+        return raised;
     }
     let shares = world.get::<ShareTable>();
     let held: Vec<(i32, i32)> = (0..shares.count())
@@ -79,6 +69,48 @@ pub(crate) fn sell_holdings(
         let wanted = ((need - raised + price - 1) / price).min(i64::from(count)) as i32;
         let holder = (seller.share_holder, seller.account);
         raised += sell_shares_of(world, offers, r, turn, f as usize, holder, wanted, 1);
+    }
+    raised
+}
+
+/// The bonds `holder` has: (row, issuer, face).
+fn bonds_of(world: &WorldState, holder: i32) -> Vec<(usize, i32, i64)> {
+    let bonds = world.get::<BondTable>();
+    (0..bonds.count())
+        .filter(|&b| bonds.holder[b] == holder && bonds.face[b] > 0)
+        .map(|b| (b, bonds.issuer[b], bonds.face[b]))
+        .collect()
+}
+
+/// Sells `seller`'s bonds, row by row, until `need` coins came in. A rest too small for any buyer
+/// passes over the rows without a sale.
+fn sell_bonds(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    (config, turn): (&SimulationConfig, i32),
+    seller: Seller,
+    need: i64,
+) -> i64 {
+    let mut raised = 0;
+    let mut pools: BTreeMap<i32, ResalePool> = BTreeMap::new();
+    for (row, issuer, face) in bonds_of(world, seller.bond_holder) {
+        if raised >= need {
+            break;
+        }
+        let nation = issuer_nation(world, issuer);
+        let amount = face.min(need - raised);
+        let pool = pools.entry(nation).or_insert_with(|| {
+            ResalePool::of(world, offers, config, (turn, nation), seller.account)
+        });
+        if pool.takes_nothing(offers, issuer, amount) {
+            continue;
+        }
+        let at = (turn, issuer, nation);
+        let sold = resell(world, offers, config, at, (seller.account, amount), row);
+        if sold > 0 {
+            pools.clear();
+            raised += sold;
+        }
     }
     raised
 }
@@ -125,4 +157,98 @@ pub(super) fn step(ctx: &mut SimContext) {
         sell_for_liquidity(&mut ctx.world, &mut offers, (r, turn), bank);
     }
     *ctx.services.get_mut::<BondOffers>() = offers;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::private_banks::fund::FundTable;
+    use fes_core::DetRandom;
+
+    /// `sell_bonds` when it asked the buyers again for every row.
+    fn row_by_row(
+        world: &mut WorldState,
+        offers: &mut BondOffers,
+        (config, turn): (&SimulationConfig, i32),
+        seller: Seller,
+        need: i64,
+    ) -> i64 {
+        let mut raised = 0;
+        for (row, issuer, face) in bonds_of(world, seller.bond_holder) {
+            if raised >= need {
+                break;
+            }
+            let at = (turn, issuer, issuer_nation(world, issuer));
+            let payment = (seller.account, face.min(need - raised));
+            raised += resell(world, offers, config, at, payment, row);
+        }
+        raised
+    }
+
+    fn holdings(rows: &[(i32, i64)], holder: i32) -> BondTable {
+        let mut bonds = BondTable::default();
+        for &(issuer, face) in rows {
+            bonds.push_holding(issuer, holder, face);
+        }
+        bonds
+    }
+
+    #[test]
+    fn a_rest_no_buyer_takes_passes_over_the_rows() {
+        let mut sims = [(); 2].map(|()| crate::stats::journal_tests::fixture());
+        let mut rng = DetRandom::new(3);
+        let (mut rests, mut whole) = (0, 0);
+        for round in 0..300 {
+            let world = sims[0].world();
+            let bank = world.get::<PrivateBanks>().of_nation(0)[0];
+            let groups = world.get::<GroupTable>().count();
+            let states = world.get::<PurseState>().nation_count as i32;
+            let draw = |rng: &mut DetRandom, greatest: i32| {
+                let scale = [1, 10, greatest][rng.next_int(3) as usize];
+                i64::from(rng.next_int(scale))
+            };
+            let rows: Vec<(i32, i64)> = (0..8)
+                .map(|_| {
+                    let issuer = rng.next_int(groups as i32 + states) - states;
+                    (issuer, draw(&mut rng, 4_000))
+                })
+                .collect();
+            let rich = [3, 900][round % 2];
+            let mut offered = BondOffers {
+                turn: 0,
+                houses: vec![0; world.get::<PurseState>().node_float.len()],
+                groups: (0..groups).map(|_| draw(&mut rng, rich)).collect(),
+                funds: (0..world.get::<FundTable>().count())
+                    .map(|_| draw(&mut rng, rich))
+                    .collect(),
+            };
+            let mut coins: Vec<i64> = (0..groups).map(|_| draw(&mut rng, 1_200)).collect();
+            if round % 4 == 0 {
+                // One company alone buys, and a sale to it leaves no rest.
+                offered.groups.fill(0);
+                offered.funds.fill(0);
+                (offered.groups[0], coins[0]) = (9_000, 9_000);
+            }
+            let need = 1 + draw(&mut rng, 3_000);
+            let raised = [0, 1].map(|i| {
+                let ctx = sims[i].context_mut();
+                let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+                *world.get_mut::<BondTable>() = holdings(&rows, group_holder(bank));
+                world.get_mut::<GroupTable>().cash.clone_from(&coins);
+                let seller = Seller {
+                    account: Account::Group(bank),
+                    bond_holder: group_holder(bank),
+                    share_holder: bank,
+                };
+                let mut offers = offered.clone();
+                let sell = [row_by_row, sell_bonds][i];
+                let raised = sell(world, &mut offers, (config, 0), seller, need);
+                (raised, offers.groups, offers.funds, world.hash())
+            });
+            assert_eq!(raised[0], raised[1], "round {round}");
+            rests += usize::from(raised[0].0 > 0 && raised[0].0 < need);
+            whole += usize::from(raised[0].0 >= need);
+        }
+        assert!(rests > 50 && whole > 10, "{rests} rests, {whole} whole");
+    }
 }

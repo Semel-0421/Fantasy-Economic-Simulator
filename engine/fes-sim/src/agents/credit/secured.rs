@@ -612,9 +612,14 @@ fn miss_payment(world: &mut WorldState, row: usize, turn: i32) {
 
 /// Takes a bill off the books: its collateral and what was set aside for it are free again.
 pub(super) fn close_bill(world: &mut WorldState, row: usize) {
-    let bill = world.get_mut::<BillRoom>().secured.remove(row);
+    let bill = remove_bill(world, row);
     world.get_mut::<MarketStore>().release_pledge(bill.id);
+}
+
+fn remove_bill(world: &mut WorldState, row: usize) -> SecuredBill {
+    let bill = world.get_mut::<BillRoom>().secured.remove(row);
     guarantee::release(world, bill, bill.face);
+    bill
 }
 
 /// A bill taken off the books of a bankrupt: who holds it now, what is owed on it and its claim on
@@ -625,7 +630,8 @@ pub(crate) struct EndedBill {
 }
 
 /// Bankruptcy makes every bill of the borrower due: the dealer may buy the collateral, a guarantor
-/// pays the holder and takes its place, and what is still owed leaves the books.
+/// pays the holder and takes its place, and what is still owed leaves the books. The rest of the
+/// collateral stays pledged until `free_collateral`.
 pub(crate) fn end_bills_of(ctx: &mut SimContext, borrower: Account) -> Vec<EndedBill> {
     let bills = &ctx.world.get::<BillRoom>().secured;
     let own = bills.iter().filter(|bill| bill.borrower == borrower);
@@ -655,9 +661,17 @@ pub(crate) fn end_bills_of(ctx: &mut SimContext, borrower: Account) -> Vec<Ended
         });
         let liens = liens.collect();
         ended.push(EndedBill { bill, liens });
-        close_bill(&mut ctx.world, row);
+        remove_bill(&mut ctx.world, row);
     }
     ended
+}
+
+/// The lots of ended bills are free for the estate, which keeps the liens on them.
+pub(crate) fn free_collateral(world: &mut WorldState, bills: &[EndedBill]) {
+    let markets = world.get_mut::<MarketStore>();
+    for ended in bills {
+        markets.release_pledge(ended.bill.id);
+    }
 }
 
 fn row_of(world: &WorldState, id: u64) -> Option<usize> {

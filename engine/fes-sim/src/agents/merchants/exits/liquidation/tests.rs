@@ -610,6 +610,40 @@ fn free_shelf_lots_are_offered_to_the_dealer() {
     assert_eq!(markets.owned_by(cell, Account::Group(s.dealer)), 10);
 }
 
+/// The storage fee of the first pledged unit refills the dealer, who could then buy more of them.
+#[test]
+fn a_pledged_lot_is_not_sold_as_a_free_one() {
+    for units in [2, 5] {
+        let price = i64::from((1..).find(|&p| i64::from(dealer_offer(p)) == BID).unwrap());
+        let fee = (BID * 1000 + 1) / (i64::from(units) * price) + 1;
+        let mut s = Case::of(
+            Solo::with(0, |config| {
+                config.market_commission_permille = 0;
+                config.market_storage_permille_per_week = fee as i32;
+            }),
+            BID,
+        );
+        let holder = s.bill(units, 40);
+        let (dealer, account, cell) = (Account::Group(s.dealer), s.account(), s.cell);
+        let markets = s.solo.world_mut().get_mut::<MarketStore>();
+        let operator = |_, _| Some(dealer);
+        markets.assess_storage_week(TURN, operator).unwrap();
+        assert_eq!(markets.storage_owed(cell, account), BID);
+        let upkeep = s.group();
+        s.owes(OwnUpkeep, 6, 500, upkeep);
+        s.settle();
+        assert_eq!((s.cash(holder), s.cash(upkeep)), (0, 0), "{units}");
+        assert_eq!(s.cash(dealer), BID, "it could buy another unit");
+        let claims = &s.estate().expect("a pledged lot").batches[0].claims;
+        let secured = claims.iter().find(|claim| claim.creditor == holder);
+        assert_eq!(secured.unwrap().liens[0].units, units - 1);
+        s.sell(units, 50); // one of them the dealer's
+        s.pay_estates();
+        let price = 50 * i64::from(units - 1);
+        assert_eq!((s.cash(holder), s.cash(upkeep)), (40, price - 40));
+    }
+}
+
 /// A loan lent from a time deposit: the price of its cargo reaches the depositor's bank coins or,
 /// after the loss, the depositor, and never the bank's capital.
 #[test]

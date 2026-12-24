@@ -13,8 +13,8 @@ pub use secured::{
     SecuredBill,
 };
 pub(crate) use secured::{
-    end_bills_of, finance_consignments, pay_bill, pay_ended_bill, service_bills, write_off_bill,
-    EndedBill,
+    end_bills_of, finance_consignments, free_collateral, pay_bill, pay_ended_bill, service_bills,
+    write_off_bill, EndedBill,
 };
 
 pub(crate) fn working_cash_shortfall(

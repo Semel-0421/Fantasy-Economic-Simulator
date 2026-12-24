@@ -8,7 +8,9 @@ use super::PayRank;
 use crate::agents::bank_npc::{close_npc_loan, merchant_borrower, take_from_merchant};
 use crate::agents::bank_seizure::DealerBid;
 use crate::agents::cargo::{merchant_holder, CargoLot};
-use crate::agents::credit::{end_bills_of, pay_ended_bill, write_off_bill, EndedBill};
+use crate::agents::credit::{
+    end_bills_of, free_collateral, pay_ended_bill, write_off_bill, EndedBill,
+};
 use crate::agents::intermediation::hiring::Conversion;
 use crate::agents::intermediation::partnership::{split::split, week::vehicle_sold};
 use crate::agents::intermediation::{custody, tax_books};
@@ -90,7 +92,9 @@ impl<'a> Liquidation<'a> {
         };
         self.sell_cargo();
         let bills = end_bills_of(self.ctx, self.account);
+        // The dealer may have coins again from the fees of the collateral: none for pledged lots.
         self.sell_shelf_lots(&lots);
+        free_collateral(&mut self.ctx.world, &bills);
         self.sell_vehicle();
         self.pay_ranks(bills);
         for claim in &self.claims {

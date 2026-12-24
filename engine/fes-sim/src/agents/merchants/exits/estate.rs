@@ -273,12 +273,17 @@ impl Lien {
 }
 
 impl EstateBatch {
-    /// Drops the liens on lots that did not come to the batch: the dealer took them.
-    fn drop_lost_liens(&mut self) {
-        let lots: BTreeSet<LotKey> = self.lots.iter().copied().collect();
-        for claim in &mut self.claims {
-            claim.liens.retain(|lien| lots.contains(&lien.lot()));
+    /// Whether the batch has all units new claims have a lien on.
+    fn covers_liens(&self, claims: &[EstateClaim], markets: &MarketStore) -> bool {
+        let mut pledged = BTreeMap::<LotKey, i32>::new();
+        for lien in claims.iter().flat_map(|claim| &claim.liens) {
+            *pledged.entry(lien.lot()).or_default() += lien.units;
         }
+        let there = |lot: &LotKey| match self.lots.contains(lot) {
+            true => markets.lot_units(lot.0 as usize, lot.1),
+            false => 0,
+        };
+        pledged.iter().all(|(lot, &units)| units <= there(lot))
     }
 
     fn liens_valid(&self) -> bool {
@@ -518,8 +523,11 @@ pub(super) fn fill_batch(
     take_shelf_lots(ctx, row);
     let mut estate = take_estate(&mut ctx.world, row);
     let batch = estate.batches.last_mut().expect("an open batch");
+    assert!(
+        batch.covers_liens(&claims, ctx.world.get::<MarketStore>()),
+        "nobody but the lender's sale takes a pledged lot before the estate"
+    );
     batch.claims.extend(claims);
-    batch.drop_lost_liens();
     estate.stored.extend(goods);
     shelve(ctx, &mut estate);
     put_estate(&mut ctx.world, row, estate);

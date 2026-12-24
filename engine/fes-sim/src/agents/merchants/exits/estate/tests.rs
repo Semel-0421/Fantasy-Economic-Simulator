@@ -925,28 +925,26 @@ fn a_damaged_estate_is_refused() {
     }
 }
 
-/// The dealer may take a pledged lot whole before the claim of its lender opens.
+/// No sale before the estate may take units a lender has a lien on.
 #[test]
-fn a_claim_keeps_no_lien_on_a_lot_that_is_gone() {
-    let mut s = Scene::new();
-    let lot = s.shelve(10);
-    let creditor = Account::Group(add_group(&mut s.solo));
-    let mut claim = EstateClaim::new(PayRank::Credit, creditor, (100, s.solo.currency()));
-    claim.liens = [lot, (lot.0, lot.1 + 1)]
-        .map(|(cell, sequence)| Lien {
+fn a_claim_comes_with_all_units_pledged_to_it() {
+    let filled = |units: i32, next: u64| {
+        let mut s = Scene::new();
+        let (cell, sequence) = s.shelve(10);
+        let creditor = Account::Group(add_group(&mut s.solo));
+        let mut claim = EstateClaim::new(PayRank::Credit, creditor, (100, s.solo.currency()));
+        claim.liens.push(Lien {
             cell,
-            sequence,
-            units: 5,
-        })
-        .to_vec();
-    let row = s.solo.row;
-    fill_batch(s.solo.ctx(), row, vec![claim], vec![]);
-    let liens = &s.estate().batches[0].claims[0].liens;
-    assert_eq!(
-        liens.iter().map(|lien| lien.sequence).collect::<Vec<_>>(),
-        [lot.1]
-    );
-    s.reloads();
+            sequence: sequence + next,
+            units,
+        });
+        let row = s.solo.row;
+        let fill = || fill_batch(s.solo.ctx(), row, vec![claim], vec![]);
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(fill)).is_ok()
+    };
+    assert!(filled(10, 0));
+    assert!(!filled(11, 0), "a part is gone");
+    assert!(!filled(5, 1), "the lot is gone");
 }
 
 /// The price of a pledged lot waits only as far as its claim needs it, over all its sales.

@@ -10,7 +10,7 @@ Each with the call used meanwhile.
 2. **How long does an escrow that cannot be paid out hold a bankrupt row?** The table of design 6.2 does not name this wait. *Answered 12-24: accepted.* *Used:* `exit_wait_weeks` from the week the carriage closed; the escrow is still paid out later, each week as the exchange allows.
 3. **The price of a self-buyout stayed in the stake.** *Answered 12-24: the design rules; done.* `form_company` takes off what the row's coins fell by in the buyout, the exchange fee included. Test `coins_paid_to_the_former_owner_are_no_stake` failed with a stake of 50 where 20 is right.
 4. **A restart paid across currencies without an exchange, if the row's group is abroad.** *Answered 12-24: repair; done* (`merchants/bankrupt.rs::settle_start`, about 55 source lines net). The start is now paid through the week's exchange budget in full or not at all; the group bears the fee. If the exchange or the group cannot pay it, the row rests and is asked again next week. Coins above the start go back the same way; a rest worth less than one coin of the group's stays with the row and counts as its capital. In one currency nothing changes. Three new tests in `exits/dormancy/tests.rs` failed before: coins of the two currencies were 109,500 and 100,000 where 100,000 and 109,500 are right.
-5. **A price bound of the seasons package fails on the merged tree.** `kept_grain_lasts_the_year` asks that grain never costs 1.5 times its base price in a year of one world (seed 42). Here it reaches 1.7. Traced to one shelf (node 18, good 1): about 194 units leave it in one week, in week 15 here and in week 27 on the base. The shelf runs empty in week 29 in both. After the early purchase less is offered each week for longer, and the price climbs. The base breaks the same bound with seed 3 (1.5, and the test asks for less), and this tree breaks it with seed 2 (2.4) but not with 1 and 3. The other half of the test, that the rule beats a year without it, holds in all four seeds on both. *Answered 12-24: trace the buyer, split the test.* The buyer in week 15 is merchant 10 of carrier company 142 on an ordinary trip: 180 units for 540 coins from its own coins, with route fee, toll and escort paid. It is no estate sale, dealer, top-up or restart. On the base the same merchant buys the same 180 units for 540 coins in week 27: only its route timing differs. No fault of this package was found. The comparison stays in `kept_grain_lasts_the_year` and passes. The bound is now `kept_grain_stays_below_one_and_a_half_times_its_base_price`, with seed and limit unchanged; it fails with 1,700 permille here (833 on the base). **It is not marked `#[ignore]`**: switching a red test off needs the user's own word.
+5. **A price bound of the seasons package fails on the merged tree.** `kept_grain_lasts_the_year` asks that grain never costs 1.5 times its base price in a year of one world (seed 42). Here it reaches 1.7. Traced to one shelf (node 18, good 1): about 194 units leave it in one week, in week 15 here and in week 27 on the base. The shelf runs empty in week 29 in both. After the early purchase less is offered each week for longer, and the price climbs. The base breaks the same bound with seed 3 (1.5, and the test asks for less), and this tree breaks it with seed 2 (2.4) but not with 1 and 3. The other half of the test, that the rule beats a year without it, holds in all four seeds on both. *Answered 12-24: trace the buyer, split the test.* The buyer in week 15 is merchant 10 of carrier company 142 on an ordinary trip: 180 units for 540 coins from its own coins, with route fee, toll and escort paid. It is no estate sale, dealer, top-up or restart. On the base the same merchant buys the same 180 units for 540 coins in week 27: only its route timing differs. No fault of this package was found. The comparison stays in `kept_grain_lasts_the_year` and passes. The bound is now `kept_grain_stays_below_one_and_a_half_times_its_base_price`, with seed and limit unchanged; it fails with 1,700 permille here (833 on the base). It stays red and is not ignored: the one known failure until M3 (user's decision of 12-24, passed on by the lead).
 
 6. **`stock_burst_stops_credit_in_every_nation_of_the_continent` runs over the limit of 300 s.** Alone: base 270 s, merged tree 390 s, after the repair of the levy 332 s. What the samples show beyond the base is mostly checks that only the `testing` build has (`lots_owned_by`, `EmployerRows::of` and `units` compare with a full scan at each call, and bankruptcies and calls ask them more often). *Answered 12-24: its own limit; done* (`81ad9392`): 60 s × 10 for this one test in `.config/nextest.toml`; alone it takes 333 s and passes. A cut that was not made: the comparing scans of the `testing` build in `lots_owned_by` and `EmployerRows`.
 
@@ -443,7 +443,7 @@ Found by reading. "Same currency only" means the code asks for it before it pays
 | Seeding | group founded at the row's home | cannot cross |
 | Surplus levy | `list_levies` | right: the row's own coins |
 
-**Open, not changed:** when a *company* closes, `partnership/closing.rs::pass_claims` hands on what estates owe it as creditor, but not its place among those who bore a loss, nor client goods an estate keeps for it. Coins or goods that come later go to the closed group. Coins stay conserved. Handing on client goods needs a rule when the heir is itself an estate: it may only sell lots of a batch (`payout.rs`, "a sold lot has its batch").
+*A closing company* is repaired too, see "Closing company" below.
 
 ## Review part 3
 
@@ -470,7 +470,21 @@ Merged `claude/plan4a-impl` at `f85ab574` (`0c7a322a` and a decision log) as `21
 
 **Do our paths read idle money through a function C3 changed? No.** `hoards::idle_money` is called by the bond desk and by the hoards, `purse_at_branch` by the commands of the private bank and of the hoard. Estate, levy and own capital read `AgentTable.cash` and `GroupTable.cash`. An estate holds no hoard: a hoard belongs to households or to the player.
 
-**Full default suite:** running on `210a78b4`; the result follows in the next commit.
+**Full default suite on `210a78b4`:** 3,022 run, 3,020 passed, 2 failed, 121 skipped.
+- `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price`: known, question 5.
+- `purchase_cancel::window_property_mixed_trades_settle_as_recorded`: caused by this package and not seen before, because the earlier filtered runs did not include this file. The test works out every account from the player's trades alone. The top-up at the end of the week (Task 12) now moves coins from companies to their members (9 and 10 coins in the first window), which the test did not count; the total of coins was right. The test now adds the `InternalFunding` records of the closing, and requires each to go from a company to its own member. No limit or seed changed.
+
+## Closing company
+
+`111d28a0`. A company that closes hands on everything estates may still pay or return to it: its claims, its place among those who bore a loss, and its client goods. The heir is the one of its other property. `pass_estate_rights` does it for the facility and the company alike; `pass_estate_claims` is gone.
+- *The heir's own estate:* what it owes the company ends, as before for claims. For a borne loss only the company's part ends, and the other bearers keep theirs (`EstateClaim::release`).
+- *The heir is an estate:* the goods enter the batch that this closing opens, with cost and freight record, unpledged, and are sold for its creditors (`inherit_client_goods`).
+- Tests `what_estates_owe_and_keep_passes_with_the_company` and `what_estates_owe_and_keep_passes_to_an_estate` (later recovery, goods, reload; the second also the end of a debt in the heir's own estate and the sale for its creditors). The first was seen to fail with the handing-on of bearers and goods taken out (40 coins and 0 units instead of 60 and 3). The second fails without `inherit_client_goods` (0 units instead of 3); that was checked after the code was written.
+- About 60 source lines more. The scene is not in the two-currency property test: closing a company there needs a new kind of step.
+- 305 tests of the neighbouring files pass; fmt and clippy of the workspace are clean.
+
+**Full default suite on `111d28a0`** (the final tree; only this report changes after it): 3,024 run, 3,023 passed, 1 failed, 121 skipped, 718 s.
+- The one known failure: `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price`, 1,700 permille here, 833 on the base; the same carrier buys in week 15, not 27; no fault of the package found (question 5). It stays red and is not ignored until M3 (user's decision of 12-24, passed on by the lead).
 
 ## Existing functions this package changes or calls
 
@@ -642,6 +656,7 @@ Where not said otherwise, from two openings over 27 weeks on `data/free` (`measu
 - **Bankruptcy counts the oldest unpaid own debt** (reviewer's reading; the design's rule, stays; values are M3). It was 5 weeks below 0 coins; it is an own debt unpaid for 5 weeks (`bankrupt_weeks`). Under seasons one missed upkeep at 0 coins is enough. Then follow 52 weeks (`loan_wait_weeks`) without credit, or dormancy; so fewer bills, and fewer carriers of grain.
   *Did this chain move the week-15 purchase of question 5?* It did not start it. Merchant 10 was never bankrupt and no loan was paid to it in weeks 0 to 14. Its path leaves the base's in week 0, by a top-up of 12 coins for its upkeep, and in week 4 it takes another trade; the first payment of any estate comes in week 11. That later bankruptcies of others changed what it was offered after that cannot be ruled out: it was not isolated.
 - On the merged tree bankruptcies are more frequent (30 and 43 in the first year) and more rows rest (13 and 20). In the scene of the guarantee test (seeds 1 to 8, two years) merchants have a bill in 20 to 78 row-weeks, against 132 to 436 on the base. `loan_wait_weeks` (52) is the first value to look at.
+- **Grain bound, red:** `kept_grain_stays_below_one_and_a_half_times_its_base_price` gives 1,700 permille here, 833 on the base; the same carrier buys in week 15, not 27 (question 5). No fault of the package found. It stays red until M3 as the one known failure of the full default suite (user's decision of 12-24, passed on by the lead).
 - About four in ten rows are still at 0 coins at the end (48 and 51 of 128; 69 before the package).
 - 17 and 19 bankruptcies in the first year, all for own debts, and 7 or 8 rows dormant at a time.
 - No loan or bill ended a merchant, and `loss_limit` dismissed two in one opening. The other limits (`idle_weeks`, `stall_weeks`, `loan_default_weeks`, `bill_default_weeks`) were not reached in this time.
@@ -659,6 +674,7 @@ Where not said otherwise, from two openings over 27 weeks on `data/free` (`measu
 ## Fixtures to record at M3
 
 - The golden runs and the web fixtures: movements and saved sections change.
+- `kept_grain_stays_below_one_and_a_half_times_its_base_price`: red until then; check the bound with the M3 values (1,700 permille here, limit 1,500).
 
 ## Not checked
 

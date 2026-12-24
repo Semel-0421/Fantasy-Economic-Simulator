@@ -10,7 +10,7 @@
 
 **Spec:** `Docs/superpowers/specs/2026-12-24-opening-storyboard.md` (Korean copy and the sketch sheet `.svg` beside it). Read it first; "cut N" below is its section 4.
 
-**State (2026-12-24):** Tasks 1, 2 and 2B are done, and the user approved the animatic's rhythm (the cut lengths are final), chose Blender, confirmed the hand-over (Blender renders the film; the game's file and the promo video are each converted from it) and raised the film to 60 frames a second with smoother motion (D6); every frame number below is a 60 fps one. **Cuts 1 to 8 are built and joined as one 45 s film of 2700 frames** at 60 fps, and all art is verified (`check_art.py --verified --cut N` passes for all eight). Verification of cuts 6 to 8: cut 6 had two verifier rounds and a last small round passed on the lead's look; cut 7 two rounds each by two verifiers (the protagonist, sails, mill and land by one, the other layers by the other), with the hands redrawn in between (the hand at the brow, the hands behind the back, the rise of the arm led by the elbow); cut 8 two rounds. A preview with the Korean lines laid over it as stand-ins is `Tools/opening/out/opening-preview.mp4` (not in git). **Next:** sound (Task 6), final renders (Task 7), playing it in the client (Task 8). The user ruled out stepping on twos and asked for smooth motion: the figures of cuts 3, 4 and 5 who carry, pull and walk have one picture for every frame, and some loops and hands change every 2 frames. The user also asked that the opening watch like one film, like a fun Japanese anime opening, and allowed the lead to split cuts into shots. Sound comes after the video (the user's order); the music will be cut again to whole beats then. Claude makes the art in Blender; each cut's look still needs the user's approval.
+**State (2026-12-24):** Tasks 1, 2 and 2B are done, and the user approved the animatic's rhythm (the cut lengths are final), chose Blender, confirmed the hand-over (Blender renders the film; the game's file and the promo video are each converted from it) and raised the film to 60 frames a second with smoother motion (D6); every frame number below is a 60 fps one. **Cuts 1 to 8 are built and joined as one 45 s film of 2700 frames** at 60 fps, and all art is verified (`check_art.py --verified --cut N` passes for all eight). Verification of cuts 6 to 8: cut 6 had two verifier rounds and a last small round passed on the lead's look; cut 7 two rounds each by two verifiers (the protagonist, sails, mill and land by one, the other layers by the other), with the hands redrawn in between (the hand at the brow, the hands behind the back, the rise of the arm led by the elbow); cut 8 two rounds. A preview with the Korean lines laid over it as stand-ins is `Tools/opening/out/opening-preview.mp4` (not in git). **Sound is built** (Task 6): the music and the effects are mixed onto the film's frames, and the levels pass on the mix and on a preview, `Tools/opening/out/opening-preview-sound.mp4` (not in git). **Nobody has heard the mix**; the ear check is the user's and is open. The audio files are not in git yet: they go in through LFS with the PNGs once the user approves. **Next:** the user's ear check, final renders (Task 7), playing it in the client (Task 8). The user ruled out stepping on twos and asked for smooth motion: the figures of cuts 3, 4 and 5 who carry, pull and walk have one picture for every frame, and some loops and hands change every 2 frames. The user also asked that the opening watch like one film, like a fun Japanese anime opening, and allowed the lead to split cuts into shots. Sound came after the video (the user's order). Claude makes the art in Blender; each cut's look still needs the user's approval.
 
 ## Who does what
 
@@ -219,16 +219,29 @@ Per-cut numbers (cut-local frames, counted from 0, so a cut of N frames ends on 
 
 ### Task 6: Sound (music from Flow Music; effects from free assets)
 
-The effect frames listed here follow the storyboard draft; when the sound work starts they are re-timed to the built film (cut 6: coins from 105, the slam on 180; cut 7: changes on 0, 120, 240, 360, the workshop on 240, the ship from 294, the sail from its unfurling; cut 8: ships on 30, 60, 90, the last chord on frame 300 of the cut, which is film frame 2580).
-
 **Files:**
-- Create: `Tools/opening/public/audio/music.ogg`, `public/audio/sfx/*.wav`, `public/audio/sfx/CREDITS.md`, `Tools/opening/blender/sound.py`
-- Modify: `Tools/opening/blender/build.py`, `Tools/opening/.gitignore` (take `public/audio` out)
+- Create: `Tools/opening/public/audio/music.ogg`, `public/audio/sfx/*.ogg`, `public/audio/sfx/CREDITS.md`, `Tools/opening/blender/sound.py`, `blender/test_sound.py`
+- Modify: `Tools/opening/.gitignore` (it no longer ignores `public/audio`). `build.py` is not modified and still writes a silent track.
 
 **Interfaces:**
-- Produces, in `blender/sound.py` (no Blender import): `CUES: tuple[Cue, ...]` with `Cue(file: str, frame: int, volume: float)`; the music is the cue at frame 0. `build.py` adds each cue of the frames it builds with `add_sound`.
+- `blender/sound.py` is the mixer (numpy and ffmpeg, no Blender): `Cue(file, frame, peak, skip, frames, fade_in, fade_out, note)`, `CUES`, `mix`, `report`. One frame is 800 samples at 48 kHz. The music is the cue at frame 0.
+- `python blender/sound.py --out out/film/sound.flac` prints one line a cue and the mix's peak. It refuses to write a mix whose peak is above −1 dBFS; there is no limiter, so the cue's level is fixed instead.
+- The cues take their frames from `camera.py`'s constants, so a picture that is moved takes its sound along.
+- `blender/test_sound.py` has 9 tests; the one that mixes the real cues is skipped when the audio files are absent.
 
-Effects and their frames (global): birds and wind 0; candle catching 260; quill scratch 300; coins sliding 440; coin clink 490, 500, 510; market 540; chains 840; wheels 1200; low note 1440; crowd 1620; coin pour 1710; percussion 1860, 1964, 2070, 2174; hammer 2070; ship's bell 2174; model ships sliding 2280; quill scratch 2450.
+**Effects.** 63 cues: the music and 62 effects from 29 files, all CC0 (21 from bigsoundbank.com, 8 from Kenney's Impact Sounds 1.0), each logged in `sfx/CREDITS.md`. The user approved the downloads on 2026-12-24. The list is `CUES` in `sound.py`; what sounds where, in film frames:
+
+- 0–270: dawn birds and wind, giving way as the lute comes in at 180; the candle catches about 250.
+- Cut 2: the quill signs at 300; the coins are pushed at 463.
+- Cut 3 (540–840): the market; crates land at 660, 720, 750, 780; the hand on the load at 810.
+- Cut 4: the portcullis from 852, its stop at 900; a chime for Luna at 914.
+- 930–1560: cart wheels; a whoosh as each trunk passes (1320, 1410, 1530).
+- 1534–1660: the snow gust.
+- Cut 6: the city (1620–1715); a clink for each coin that lands in the pan (1740–1825); the slam at 1800 (metal, bell and wood together).
+- Cut 7: a chime on each change of clothes (1860, 1980, 2100, 2220); the wagons' trot (1985–2090) and a snort; the workshop at 2100 and two hammer blows on the beats (2130, 2160); the ship's bell at 2190; the sail at 2218 and 2233, and a whoosh as it covers the view at 2259.
+- Cut 8: paper for the three model ships (2310, 2340, 2370); the quill's three words (2450, 2494, 2542); chimes that rise to their brightest stroke on the last chord (2580).
+
+**Stand-ins.** A pencil on paper stands for the quill, a small hand bell for the ship's bell, a hand truck on a path for the cart's wheels, and a flea market recording (French voices, kept low) for the market and the city. Left out on purpose: a low note for the robbers' eyes (a pitched note against the music), footsteps, the sea, and a sound for the three glints on the coins.
 
 **Music brief (used).** The user pasted this into Flow Music and picked a take. At 120 BPM a beat is 0.5 s (30 frames), so every cut start, a whole second, falls on a beat.
 
@@ -238,11 +251,15 @@ Structure: (1) the first 8 seconds are almost silent, one solo lute playing a sm
 The same small motif from the start returns, big and triumphant, at the end. Length about 60 seconds.
 ```
 
-**Chosen music (user, 2026-12-24).** Source `D:/FES-promo/opening/music-source.wav` (59.2 s, 120 BPM, first downbeat at 1.96 s, 28 bars of 2 s, final chord on the downbeat of bar 28). The 45-second cut `D:/FES-promo/opening/music-45s.wav` is cut A; both stay outside git (over 5 MB). Recipe: silence until 3.0 s of video; the source's first downbeat at 3.0 s; source bars 14 to 20 (27.96–41.96 s) removed with a 30 ms equal-power crossfade that ends 30 ms before the downbeat, which puts the splice at 29.0 s of video; gain −2.5 dB; 0.5 s fade-out to end at 45.0 s. Measured: beats on the video's half-seconds (median offset +6 ms), the main melody enters at 9.0 s, the level steps up at 31.0 s, the final chord lands at 43.0 s (frame 2580), −16.4 LUFS, true peak −2.4 dBFS. `public/audio/music.ogg` is encoded from this cut (`ffmpeg -i music-45s.wav -c:a libvorbis -q:a 7`). The take has no peak of its own at 27 s; the coin effects carry cut 6.
+**Chosen music (user, 2026-12-24).** Source `D:/FES-promo/opening/music-source.wav` (59.2 s, 120 BPM, 28 bars of 2 s, final chord on the downbeat of bar 28). The 45-second cut A, `D:/FES-promo/opening/music-45s.wav`, was built as: silence, then the music; source bars 14 to 20 (27.96–41.96 s) removed with a 30 ms equal-power crossfade that ends 30 ms before the downbeat; gain −2.5 dB; 0.5 s fade-out to end at 45.0 s. It ran 95 ms behind the beat grid, because the source's first downbeat had been read as 1.96 s, 95 ms too early. Measured on 81 beats, 77 with a clear attack: median +94.5 ms, quartiles +93.5 to +96.5, first sound at 3.090 s.
 
-- [ ] **Step 1:** Place the music and the free effect files. No effect file goes in without a licence that allows commercial use in a game, and each is logged in `sfx/CREDITS.md` (file, source address, licence, credit line if one is required); the user approves each download. The cut times do not move for the sound.
-- [ ] **Step 2: Level check.** Build the whole film with sound, encode it as in Task 7, then `ffmpeg -i out/opening.webm -af ebur128=peak=true -f null -`. Expected: integrated loudness between −17 and −15 LUFS, true peak under −1 dBTP.
-- [ ] **Step 3: Commit** the code, the audio (through LFS) and `CREDITS.md`.
+The film uses `D:/FES-promo/opening/music-45s-onbeat.wav`, the same cut moved 95 ms earlier: its first 4560 samples (all silence) are dropped and added at the end; `music-45s.wav` is untouched. Measured: median −0.5 ms, quartiles −1.5 to +1.5, 68 of the 77 beats within one frame (16.7 ms); first sound at 2.995 s; −16.4 LUFS, true peak −2.4 dBFS. Every cut still starts on a whole second, so nothing else of the cut changed. All these files stay outside git (over 5 MB). `public/audio/music.ogg` is encoded from the on-beat file (`ffmpeg -i music-45s-onbeat.wav -c:a libvorbis -q:a 7`). The take has no peak of its own at 27 s; the coin effects carry cut 6.
+
+**Levels, measured on the mix.** Integrated −16.2 LUFS (target −17 to −15), true peak −1.1 dBTP (target under −1); on the preview's AAC track −16.2 LUFS and −1.2 dBTP. Per second the effects are mostly 8 to 20 dB under the music. The attacks of the impacts fall within one frame of their picture's frame (measured on the difference between the mix and the music). The final file of Task 7 is not measured yet.
+
+- [x] **Step 1:** Place the music and the free effect files. No effect file goes in without a licence that allows commercial use in a game, and each is logged in `sfx/CREDITS.md`; the user approves each download. The cut times do not move for the sound.
+- [x] **Step 2: Level check.** Done on the mix and on the preview (numbers above). Repeat it on Task 7's file: `ffmpeg -i out/opening.webm -af ebur128=peak=true -f null -`, expected integrated loudness between −17 and −15 LUFS and true peak under −1 dBTP.
+- [ ] **Step 3: Commit** the code and `CREDITS.md`; the audio files wait for the user's approval and then go in through LFS.
 
 ### Task 7: Final renders and checks
 
@@ -251,7 +268,7 @@ The same small motif from the start returns, big and triumphant, at the end. Len
 - Modify: `.gitattributes` (add `*.webm lfs` beside `*.mp4`), `Tools/opening/blender/build.py` (`--lang`)
 
 **Interfaces:**
-- Produces: `out/opening-lossless.mkv` from `build.py -- --video out/opening-lossless.mkv`: FFV1 video and FLAC audio from Blender. This lossless render is the hand-over file: the game's opening and the promo video are separate conversions of it (user, 2026-12-24), and it is what the user gets for any conversion of their own. If a decoded frame of it does not equal the rendered still exactly, `build.py` instead writes PNG frames and a WAV mixdown, and `encode.py` reads those.
+- Produces: `out/opening-lossless.mkv` from `build.py -- --video out/opening-lossless.mkv`: FFV1 video from Blender; its audio track is silent, and `out/film/sound.flac` (Task 6) is muxed in when the final files are made. This lossless render is the hand-over file: the game's opening and the promo video are separate conversions of it (user, 2026-12-24), and it is what the user gets for any conversion of their own. If a decoded frame of it does not equal the rendered still exactly, `build.py` instead writes PNG frames and a WAV mixdown, and `encode.py` reads those.
 - Produces: `python blender/encode.py` writes `out/opening.webm` (1600×900, `libvpx-vp9 -crf 30 -b:v 0`, yuv420p, `libopus` 128k) and, with `--master <lang>`, `out/opening-master-<lang>.mp4` (3200×1800 by `scale=3200:1800:flags=neighbor`, `libx264 -crf 14`, AAC 256k) from the lossless file built with `--lang <lang>`.
 - Produces: `python blender/make_captions.py --lang ko --font <file>` (Pillow) writes `out/captions/ko/begin.png` and `end.png`, each the size of its caption box with the line shrunk to fit; `build.py -- --lang ko` adds them as layers that follow `captions.json` (`fade` by `alpha`, `wipe` by `reveal`).
 - Produces: `python blender/check_output.py out/opening.webm` prints `output ok` or one line per fault.
@@ -303,6 +320,9 @@ Lead's calls, reported to the user at the hand-over:
 - Cut 8's view eases back from twice the size, to match the sail swelling towards us.
 - The client lays the two lines of text over the film from `captions.json` instead of baking them in: twenty languages, one film.
 - The last five small fixes of cut 6 (`far`, `mid`, `quay`, `folk_0`, `folk_1`) passed on the lead's own look at enlarged stills, without a third round with the verifier.
+- Effects are mixed outside Blender, because a new mix takes seconds and needs no render of the 2700 frames; the picture is still rendered by Blender, as the user decided.
+- The music was moved by the measured 95 ms without asking, because it was a measured fault and the cut itself is unchanged.
+- The effects were chosen and levelled without being heard. They are kept under the music, and the three loudest coincidences (the hand on the load at 810, the slam at 1800, the last chord at 2580) were lowered until the mix's peak was under −1 dBFS, instead of adding a limiter.
 
 ## Self-review notes
 

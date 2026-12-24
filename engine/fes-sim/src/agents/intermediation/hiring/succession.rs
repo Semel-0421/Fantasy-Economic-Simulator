@@ -269,8 +269,9 @@ fn form_company(
         }
         Formation::OwnerSpinOff => 0,
     };
-    // What the buyout cost it is neither swept nor left with it.
-    let brought = book - (coins_before - coins(ctx));
+    // What the buyout cost it is neither swept nor left with it. A price above the book, or its
+    // fee, can take more than the row had.
+    let brought = (book - (coins_before - coins(ctx))).max(0);
     let company = ctx
         .world
         .get_mut::<GroupTable>()

@@ -748,6 +748,31 @@ fn coins_paid_to_the_former_owner_are_no_stake() {
     );
 }
 
+/// The cart is worth far more than the books say, so the coins paid for it exceed what the row had.
+#[test]
+fn a_buyout_above_the_book_leaves_no_negative_stake() {
+    let mut sim = seeded_fixture(1);
+    let ctx = sim.context_mut();
+    queue_formation(ctx, Formation::SelfBuyout { working_cash: 10 });
+    let cart = vehicle_good(&ctx.services.database, CART).unwrap();
+    let markets = ctx.world.get_mut::<MarketStore>();
+    for cell in 0..markets.cell_count() {
+        if markets.cell_good[cell] == cart {
+            markets.price[cell] = 600;
+        }
+    }
+    let loans = ctx.world.get_mut::<NpcLoanTable>();
+    let borrower = crate::agents::bank_npc::merchant_borrower(0);
+    let at = loans.find(borrower).unwrap();
+    loans.balance[at] = 99;
+    crate::pipeline::begin_turn(ctx).unwrap();
+    assert_eq!(ctx.world.get::<AgentTable>().cash[0], 10, "30 were paid");
+    let book = &ctx.world.get::<ContractTable>().partnership;
+    let stake = &book.stakes[&0];
+    assert_eq!((stake.stake, stake.base), (0, 0));
+    assert!(book.accounts[&0].capital >= 0);
+}
+
 /// The former owner's company moved to another currency after the claim was signed.
 #[test]
 fn a_spin_off_claim_is_paid_in_the_coins_of_a_creditor_that_moved() {

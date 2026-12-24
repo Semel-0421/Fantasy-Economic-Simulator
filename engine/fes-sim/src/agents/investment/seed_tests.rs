@@ -542,3 +542,18 @@ fn weeks_to_harvest(ctx: &SimContext, node: i32, good: i32) -> i32 {
         .weeks_to_next_start(node, base, ctx.turn())
         .unwrap()
 }
+
+/// The greater gain per coin wins, whatever the size of the two projects.
+#[test]
+fn a_better_project_wins_at_any_size() {
+    for coin in [1, 100, 50_000_000, 1 << 45] {
+        let best = Project {
+            gain: 10 * coin,
+            cost: 20 * coin,
+            ..Project::default()
+        };
+        assert!(best.is_beaten_by(16 * coin, 30 * coin), "{coin}");
+        assert!(!best.is_beaten_by(14 * coin, 30 * coin), "{coin}");
+        assert!(!best.is_beaten_by(10 * coin, 20 * coin), "{coin}: a tie");
+    }
+}

@@ -420,6 +420,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: [Confirmed, user 2026-12-18 and 2026-12-19] Once the player sets off there is no turning back; a trip with goods in the cart goes straight to the end. Only a plain move with an empty cart may wait a week on the road. The toll is paid at departure, as a travel pass bought in advance, and is never refunded. Waiting costs nothing and rolls no second encounter (DEC-017, DEC-026).
 - Alternatives: hold the toll at departure and pay it on entry (the V44 consultation's plan, replaced)
 - Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md); details DEC-014
+- Amended 2026-12-25 (tile design 7.4, approved by the user): from the tile map on, this decision (and "no turning back", D12) holds for planned movement; free movement stands outside it, so the player may stop on any tile and turn, and pays each toll on entry.
 
 ### DEC-152 One stock market per continent; asset credit is private
 - Date: 2026-12-22 (the user's decisions of 2026-12-20 and 2026-12-22; built on `claude/stock-market`)
@@ -1126,6 +1127,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Reason: the user's decision
 - Impact: the hand-written map_nodes.csv and map_routes.csv and the sample world; state land development (DEC-072), which
   stands in for tiles with the land around a node, should move onto tiles
+- Amended 2026-12-25 (tile design 7.1, approved by the user): from the tile map on, this is taken up: the map tool meets "generated from the random seed" with a seed chosen once per data set, not per game.
 
 ### DEC-074 State subsidies; the army's safety; reserved construction
 - Decision: a nation can enact a subsidy on a good, paid by output, so existing producers take it up and new companies and
@@ -1159,6 +1161,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   the state enterprise; the state collects 50% of its dividends. Growth numbers moved to DEC-074 (previously: 1% at full supply, 6% less per
   full shortfall, within 4%).
 - Impact: SYS-BANKING, SYS-INFRASTRUCTURE, SYS-PRODUCTION, SYS-MARKETS
+- Amended 2026-12-25 (tile design 7.7, approved by the user): from the tile map on, "the map has no tiles, so the land around a node stands for them" ends: the state projects take tiles.
 
 ### DEC-071 A yearly income tax on households and companies
 - Decision: every node's households and every facility and merchant group pay 10% of the year's income, once a
@@ -1369,6 +1372,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: fewer travel turns (rejected) · easing mountain penalties (rejected) · nations building
   over time (rejected) · permanent roads (rejected) · builders charging tolls (rejected)
 - Impact: [SYS-INFRASTRUCTURE](systems/SYS_INFRASTRUCTURE.md), SYS-TRAVEL-COSTS, SYS-ROUTE-HAZARDS
+- Amended 2026-12-25 (tile design 7.3 and 7.7, approved by the user): from the tile map on, paving still decays slowly, its effect falls in four steps and does not shorten the time, but a new road where none was does, and over a mountain tile the road eases the penalty; the player may lay a road as well as pave one, and builders still charge no toll in M3.
 
 ### DEC-053 Ports
 - Date: 2026-10-27
@@ -1608,6 +1612,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: base price (rejected)
 - Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md)
 - Resolves: Q-015
+- Amended 2026-12-25 (tile design 7.5, approved by the user): from the tile map on, the cargo is valued at the prices of the core town of the territory entered.
 
 ### DEC-026 Encounter rules
 - Date: 2026-10-27
@@ -1618,6 +1623,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   countermeasures (rejected) · NPC exempt (rejected)
 - Impact: [SYS-ROUTE-HAZARDS](systems/SYS_ROUTE_HAZARDS.md)
 - Resolves: Q-014
+- Amended 2026-12-25 (tile design 7.4 and 7.6, approved by the user): from the tile map on, free movement rolls once per week of movement; planned movement keeps one roll per trip.
 
 ### DEC-025 Hard terrain: longer, costlier, ships on water
 - Date: 2026-10-27
@@ -1626,6 +1632,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   through DEC-026) · reduced capacity on mountain paths (rejected)
 - Impact: [SYS-ROUTE-HAZARDS](systems/SYS_ROUTE_HAZARDS.md); open: Q-019
 - Resolves: Q-013
+- Amended 2026-12-25 (tile design 7.3, approved by the user): from the tile map on, the extra week and the higher charge of mountain routes come from the tiles.
 
 ### DEC-024 License rules
 - Date: 2026-10-27
@@ -1686,6 +1693,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: per travel turn (rejected)
 - Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md)
 - Resolves: Q-008
+- Amended 2026-12-25 (tile design 7.4, approved by the user): from the tile map on, in free movement the base fee falls with the first road step after a settlement; the rule of once per trip stays.
 
 ### DEC-016 Specialties from terrain tags, with four effects
 - Date: 2026-10-27
@@ -1696,6 +1704,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), map_nodes.csv
 - Resolves: Q-007
 - Amended 2026-11-16 (economy-flow spec 12.3): [Draft] "guaranteed presence in the node's market" still holds for the specialty cells, but a village's output no longer sells into its own cell unless something there uses the good (household demand, or an input or aid line of another facility at the village; a facility's own seed does not count). Otherwise it sells in the nearest ancestor's cell that carries the good (the parent city) and the producer pays the road's per-unit charge for the hops to the households at its node. A city carries every good the villages under it can make for sale. Village cells for goods nobody there uses stay in the layout, empty of supply; the production effects of a specialty are unchanged.
+- Amended 2026-12-25 (tile design 7.1, approved by the user): from the tile map on, nodes carry terrain tags because their tile does.
 
 ### DEC-015 NPC merchants pay the same costs as the player
 - Date: 2026-10-27
@@ -1714,6 +1723,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   category (rejected)
 - Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md); open: Q-015
 - Resolves: Q-004, Q-005
+- Amended 2026-12-25 (tile design 7.5, approved by the user): from the tile map on, the toll is charged per territory entered by road, no longer per node entered, and inside one region there is none; a landing at a port pays as today, and the specialty surcharge stays.
 
 ### DEC-013 Capacities start as placeholder values
 - Date: 2026-10-27

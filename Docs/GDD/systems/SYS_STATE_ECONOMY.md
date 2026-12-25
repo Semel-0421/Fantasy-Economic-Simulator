@@ -59,7 +59,7 @@ flowchart LR
   by the next plan are dropped. Scores: necessity shortfall for farmland, dear mined goods for mines, import bill for
   harbors and highways, a flat score for paving.
 - [Draft] The map has no tiles, so the land around a node stands in for them (moves to tiles in P18, DEC-075): +10% primary
-  output per level, at most 5; harbors -10% per level on water routes from there; highways -20% on the route's charge.
+  output per level, at most 5; harbors -10% per level on water routes from there; highways -20% on the route's charge. **[amended 2026-12-25, approved by the user]** From the tile map on the projects take tiles: a settlement's level is the number of finished farmland and mine tiles in its land, at most 5, and roads and highways cost by tile (tile design, 7.7).
   Farmland and mines also open a facility of the state enterprise; the state collects 50% of its dividends.
 
 ## Subsidies

@@ -374,8 +374,16 @@ pub fn cargo(ctx: &SimContext) -> CargoView {
         if facilities.owner[f] != OWNER_PLAYER && facilities.warehouse_claim_until[f] < 0 {
             continue;
         }
-        for (good, quantity) in cargo.collect(warehouse_holder(f as i32)) {
-            warehouses.push((f as i32, good, quantity));
+        let holder = warehouse_holder(f as i32);
+        for (good, stored) in cargo.collect(holder) {
+            let quantity = if facilities.warehouse_claim_until[f] < 0 {
+                stored
+            } else {
+                cargo.untitled_quantity(holder, good)
+            };
+            if quantity > 0 {
+                warehouses.push((f as i32, good, quantity));
+            }
         }
     }
     let ship = ctx.world.get::<PlayerShip>();

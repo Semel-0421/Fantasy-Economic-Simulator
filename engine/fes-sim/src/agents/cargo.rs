@@ -787,6 +787,21 @@ impl CargoTable {
         taken
     }
 
+    /// The units without a title: in a lost warehouse those the player left (DEC-052).
+    pub(crate) fn untitled_quantity(&self, holder: i32, good: i32) -> i32 {
+        let lots = self.basis.0.get(&(holder, good)).into_iter().flatten();
+        let titled = lots.filter(|lot| lot.title.is_some());
+        self.quantity_of(holder, good) - titled.map(|lot| lot.units).sum::<i32>()
+    }
+
+    pub(crate) fn take_untitled(&mut self, holder: i32, good: i32, units: i32) -> Vec<CargoLot> {
+        assert!((0..=self.untitled_quantity(holder, good)).contains(&units));
+        let untitled = |lot: &CargoLot| lot.title.is_none();
+        let lots = self.basis.take_where((holder, good), units, untitled);
+        self.drop_taken(holder, good, &lots);
+        lots
+    }
+
     /// The place the goods come to owns them: a facility's title does not go along.
     pub(crate) fn move_player_lots(&mut self, from: i32, to: i32, good: i32, units: i32) {
         for lot in self.take_with_basis(from, good, units) {

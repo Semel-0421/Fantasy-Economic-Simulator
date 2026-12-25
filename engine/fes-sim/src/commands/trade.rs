@@ -4,6 +4,7 @@ use super::support::{
     player, refs, site_check,
 };
 use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
+use crate::agents::facilities::FacilityTable;
 use crate::agents::licenses::LicenseTable;
 use crate::agents::private_banks::deposits::{pay_from, paying_account, spendable_in};
 use crate::agents::receipts::{
@@ -400,15 +401,35 @@ pub struct MoveCargo {
 }
 
 impl MoveCargo {
+    /// Out of a lost warehouse go only the goods the player left there.
+    fn from_lost(&self, ctx: &SimContext) -> bool {
+        let claims = &ctx.world.get::<FacilityTable>().warehouse_claim_until;
+        let until = claims.get(self.facility as usize);
+        !self.to_warehouse && until.is_some_and(|&until| until >= 0)
+    }
+
+    /// What there is to move.
+    fn held(&self, ctx: &SimContext) -> i32 {
+        let cargo = ctx.world.get::<CargoTable>();
+        let warehouse = warehouse_holder(self.facility);
+        if self.to_warehouse {
+            cargo.owned_quantity(PLAYER_CART, self.good)
+        } else if self.from_lost(ctx) {
+            cargo.untitled_quantity(warehouse, self.good)
+        } else {
+            cargo.owned_quantity(warehouse, self.good)
+        }
+    }
+
     fn fill(&self, ctx: &SimContext) -> i32 {
         let cargo = ctx.world.get::<CargoTable>();
         let markets = ctx.world.get::<MarketStore>();
         let config = &ctx.services.database.config;
         let warehouse = warehouse_holder(self.facility);
-        let (from, to) = if self.to_warehouse {
-            (PLAYER_CART, warehouse)
+        let to = if self.to_warehouse {
+            warehouse
         } else {
-            (warehouse, PLAYER_CART)
+            PLAYER_CART
         };
         let capacity = if self.to_warehouse {
             CargoCapacity {
@@ -418,7 +439,7 @@ impl MoveCargo {
         } else {
             load_capacity(ctx)
         };
-        let held = cargo.owned_quantity(from, self.good);
+        let held = self.held(ctx);
         let g = self.good as usize;
         let room = capacity.max_additional(
             cargo.load_of(to, &markets.good_weight, &markets.good_size),
@@ -446,16 +467,7 @@ impl Command for MoveCargo {
         if self.fill(ctx) > 0 {
             return CommandResult::Ok;
         }
-        let from = if self.to_warehouse {
-            PLAYER_CART
-        } else {
-            warehouse_holder(self.facility)
-        };
-        let held = ctx
-            .world
-            .get::<CargoTable>()
-            .owned_quantity(from, self.good);
-        let code = if held > 0 {
+        let code = if self.held(ctx) > 0 {
             RejectCode::CartFull
         } else {
             RejectCode::NoStock
@@ -471,9 +483,15 @@ impl Command for MoveCargo {
         } else {
             (warehouse, PLAYER_CART)
         };
-        ctx.world
-            .get_mut::<CargoTable>()
-            .move_player_lots(from, to, self.good, moved);
+        let lost = self.from_lost(ctx);
+        let cargo = ctx.world.get_mut::<CargoTable>();
+        if lost {
+            for lot in cargo.take_untitled(from, self.good, moved) {
+                cargo.add_lot(to, self.good, lot);
+            }
+        } else {
+            cargo.move_player_lots(from, to, self.good, moved);
+        }
         ctx.events.publish(CargoMoved {
             facility: self.facility,
             good: self.good,

@@ -37,7 +37,7 @@ pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
 pub use routes::{arrival_levies_apply, build_routes, RouteTable, TrailPaths};
 pub use start_mark::StartMark;
-pub use tiles::{holders_by_range, TileHolders, TileRoads};
+pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads};
 pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
 

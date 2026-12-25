@@ -77,7 +77,7 @@ fn whole(raw: i128) -> i64 {
     i64::try_from(round_half_away(raw, SCALE)).expect("a figure fits coins")
 }
 
-/// The assets and debts of a set of owners, their goods collected in one walk of the lots.
+/// The assets and debts of a set of owners with their goods.
 pub(crate) struct AssetReader<'a> {
     world: &'a WorldState,
     nodes: &'a NodeTable,
@@ -161,15 +161,14 @@ impl<'a> AssetReader<'a> {
 
     fn collect_shelves(&mut self) {
         let markets = self.world.get::<MarketStore>();
-        for (cell, lot) in markets.titled_lots() {
-            if let Some(list) = self.goods.get_mut(&lot.owner) {
-                list.push(Good {
-                    good: markets.cell_good[cell],
-                    units: lot.units,
-                    basis: lot.basis,
-                    currency: lot.basis_currency,
-                });
-            }
+        for (&owner, list) in &mut self.goods {
+            let lots = markets.owner_walk(owner, None);
+            list.extend(lots.map(|(cell, lot)| Good {
+                good: markets.cell_good[cell],
+                units: lot.units,
+                basis: lot.basis,
+                currency: lot.basis_currency,
+            }));
         }
     }
 

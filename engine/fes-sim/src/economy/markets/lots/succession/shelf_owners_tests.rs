@@ -121,3 +121,50 @@ fn a_shelf_diff_names_added_removed_and_changed_cells() {
     before.changed_cells(&after, &mut changed);
     assert_eq!(changed, BTreeSet::from([2, 3, 5]));
 }
+
+/// The shelf cells of each merchant and company, read from every lot.
+fn trader_cells(market: &MarketStore) -> BTreeMap<Account, BTreeSet<usize>> {
+    let mut cells = BTreeMap::<_, BTreeSet<_>>::new();
+    for (cell, lot) in market.titled_lots() {
+        if matches!(lot.owner, Account::Merchant(_) | Account::Group(_)) {
+            cells.entry(lot.owner).or_default().insert(cell);
+        }
+    }
+    cells
+}
+
+#[test]
+fn the_trader_shelves_follow_every_change_of_the_lots() {
+    let mut market = MarketStore::new(1, 4, 1);
+    let (row, firm, maker) = (
+        Account::Merchant(0),
+        Account::Group(0),
+        Account::Facility(0),
+    );
+    let check = |market: &MarketStore, step: &str| {
+        assert_eq!(market.lots.traders.cells, trader_cells(market), "{step}");
+    };
+    for (cell, owner) in [(0, row), (1, row), (3, firm), (2, maker), (0, row)] {
+        assert!(market.consign_owned(cell, owner, 4));
+    }
+    check(&market, "consigned");
+    let fills = market.quote_owned(0, firm, 8);
+    assert!(market.lots.remove(0, &fills[..1]).is_some());
+    check(&market, "one of two lots gone");
+    assert!(market.lots.remove(0, &fills[1..]).is_some());
+    check(&market, "both lots gone");
+    for &fill in &fills {
+        assert!(market.lots.restore(0, fill).is_some());
+    }
+    check(&market, "both lots back");
+    market.transfer_lot_title(row, firm, None, Some(&BTreeSet::from([0, 2])));
+    check(&market, "retitled in named cells");
+    market.transfer_lot_title(maker, row, None, None);
+    market.transfer_lot_title(firm, maker, None, None);
+    check(&market, "retitled everywhere");
+    let sequence = market.lots_owned_by(row, None).next().unwrap().1.sequence;
+    market.lots.move_lot(1, sequence, 1, (row, firm, None));
+    market.lots.move_lot(1, sequence, 3, (row, firm, None));
+    check(&market, "moved in two parts");
+    assert_eq!(market.lots.traders.cells.len(), 2);
+}

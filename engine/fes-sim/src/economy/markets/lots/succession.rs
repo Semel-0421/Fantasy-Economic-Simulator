@@ -302,7 +302,8 @@ impl MarketStore {
     }
 
     /// `titled_lots` of one owner in the same order, read without copying the other lots.
-    /// With `cells`, a superset of the owner's cells, only those cells are read.
+    /// The cells of a merchant or company are known; for another owner `cells`, a superset of
+    /// its cells, spares the walk of all.
     pub(crate) fn lots_owned_by<'a>(
         &'a self,
         owner: Account,
@@ -318,11 +319,13 @@ impl MarketStore {
         self.owner_walk(owner, cells)
     }
 
-    fn owner_walk<'a>(
+    /// `lots_owned_by` without its check, for a reader of many owners.
+    pub(crate) fn owner_walk<'a>(
         &'a self,
         owner: Account,
         cells: Option<&'a BTreeSet<usize>>,
     ) -> impl Iterator<Item = (usize, LotFill)> + 'a {
+        let cells = self.lots.traders.of(owner).or(cells);
         let every = cells.is_none().then(|| self.lots.cells.iter());
         let listed = cells
             .into_iter()
@@ -462,18 +465,16 @@ impl MarketStore {
         implicit_currency: Option<i32>,
         cells: Option<&BTreeSet<usize>>,
     ) {
-        let retitle = |lots: &mut CellLots| {
+        let owned = self.owner_walk(seller, cells).map(|(cell, _)| cell);
+        let owned: BTreeSet<usize> = owned
+            .filter(|cell| cells.is_none_or(|cells| cells.contains(cell)))
+            .collect();
+        for cell in owned {
+            let lots = self.lots.cells.get_mut(&cell).expect("an owned cell");
             for lot in lots.entries.iter_mut().filter(|lot| lot.owner == seller) {
                 retitle_lot(lot, recipient, implicit_currency);
             }
-        };
-        match cells {
-            Some(cells) => cells.iter().for_each(|cell| {
-                if let Some(lots) = self.lots.cells.get_mut(cell) {
-                    retitle(lots);
-                }
-            }),
-            None => self.lots.cells.values_mut().for_each(retitle),
+            self.lots.retitled(cell, seller, recipient);
         }
         let debts = self.remove_market_fee_account(seller);
         debug_assert!(debts.is_empty());
@@ -504,6 +505,7 @@ impl LotBook {
             .entries
             .binary_search_by_key(&sequence, |lot| lot.sequence);
         retitle_lot(&mut lots.entries[at.expect("the lot")], to, implicit);
+        self.retitled(cell, from, to);
     }
 }
 

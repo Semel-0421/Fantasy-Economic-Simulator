@@ -65,6 +65,7 @@ mod sovereign_tests;
 mod succession;
 #[cfg(test)]
 mod tests;
+mod trader_shelves;
 pub use basis::{InventoryBasis, LotTax};
 pub use pledges::HeldLien;
 use pledges::Pledge;
@@ -205,6 +206,7 @@ pub struct LotBook {
     reservations: BTreeMap<(usize, usize), Reservation>,
     /// Cells holding a sovereign lot; derived, not saved.
     sovereign_cells: BTreeSet<usize>,
+    traders: trader_shelves::TraderShelves,
     sovereign_fills: Vec<sovereign::SovereignFill>,
 }
 
@@ -908,6 +910,7 @@ impl LotBook {
             basis_currency,
         });
         lots.units += units;
+        self.traders.add(owner, cell);
         if is_sovereign(owner) {
             self.sovereign_cells.insert(cell);
         }
@@ -1101,6 +1104,7 @@ impl LotBook {
         if custody.is_some_and(|entries| entries.is_empty()) {
             self.custody.remove(&cell);
         }
+        self.drop_sold_out(cell, fills);
         if self.sovereign_cells.contains(&cell) {
             self.remark_sovereign(cell);
         }
@@ -1152,6 +1156,7 @@ impl LotBook {
                 .or_default()
                 .insert(fill.sequence, agency);
         }
+        self.traders.add(fill.owner, cell);
         if is_sovereign(fill.owner) {
             self.sovereign_cells.insert(cell);
         }
@@ -1160,6 +1165,8 @@ impl LotBook {
 
     pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
         debug_assert!(self.pending_intake.is_empty());
+        #[cfg(feature = "testing")]
+        assert_eq!(self.traders, self.derived_traders());
         w.write_u64(self.next_sequence).unwrap();
         w.write_u32(self.cells.len() as u32).unwrap();
         for (&cell, lots) in &self.cells {
@@ -1217,6 +1224,7 @@ impl LotBook {
             pledges: BTreeMap::new(),
             pledges_by_cell: BTreeMap::new(),
             sovereign_cells: BTreeSet::new(),
+            traders: Default::default(),
             sovereign_fills: Vec::new(),
         };
         if version >= 6 {
@@ -1229,6 +1237,7 @@ impl LotBook {
             book.read_sovereign_fills(r, cell_count)?;
         }
         book.derive_sovereign_cells();
+        book.traders = book.derived_traders();
         if r.remaining() != 0 {
             return Err(IoError::InvalidLength);
         }

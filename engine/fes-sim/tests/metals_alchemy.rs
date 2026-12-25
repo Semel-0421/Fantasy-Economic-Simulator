@@ -1,8 +1,8 @@
 //! Plan 4m Task 5 (spec A1, A2): solith made without a vein by the transmutation works of era 4.
 use crate::common;
 
-use common::coinage::{assert_metal_identity, assert_on_or_under_path};
-use common::metals::{assert_physical_balance, move_coins, world_at_era};
+use common::coinage::{assert_metal_identity, assert_on_or_under_path, SOUND};
+use common::metals::{assert_physical_balance, move_coins, world_at_era, world_at_era_with};
 use common::{assert_conserved, clear_market_cell};
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{Fx, QualityGrade::Mid};
@@ -194,9 +194,9 @@ fn transmuted_solith_is_counted_as_made() {
     }
 }
 
-/// Twenty works in one nation, their inputs supplied.
+/// Twenty works in one nation, their inputs supplied. A debasement may pass the path, so none comes.
 fn run_with_works(years: i32) {
-    let mut sim = world_at_era(4, 42);
+    let mut sim = world_at_era_with(4, 42, &SOUND);
     let first = works_of(&sim)[0];
     let table = sim.context_mut().world.get_mut::<FacilityTable>();
     let mut works = vec![first];

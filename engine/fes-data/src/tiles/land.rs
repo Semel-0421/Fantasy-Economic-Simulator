@@ -271,13 +271,14 @@ impl Check<'_> {
         let mut open = vec![from];
         web[from] = from;
         while let Some(tile) = open.pop() {
-            for next in self.map.neighbours(tile) {
-                let road = self.land.road[next] != RoadGrade::None;
-                if road && web[next] != from && self.continent(next) == Some(continent) {
-                    web[next] = from;
-                    open.push(next);
-                }
-            }
+            let near = self.map.neighbours(tile).filter(|&next| {
+                self.land.road[next] != RoadGrade::None
+                    && web[next] != from
+                    && self.continent(next) == Some(continent)
+            });
+            let near: Vec<usize> = near.collect();
+            near.iter().for_each(|&next| web[next] = from);
+            open.extend(near);
         }
     }
 }

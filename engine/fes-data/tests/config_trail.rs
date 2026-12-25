@@ -187,3 +187,14 @@ fn map_routes_refuses_trail_as_a_terrain() {
         }
     }
 }
+
+#[test]
+fn the_ranges_of_a_settlement_are_named_and_not_negative() {
+    let c = load("").unwrap();
+    let hash = c.compute_hash();
+    assert!(c.tile_city_range >= c.tile_village_range);
+    for key in ["tile.city_range", "tile.village_range"] {
+        assert_range(key, &["-1"], &["0", "3"]);
+        assert_ne!(load(&format!("{key},5\n")).unwrap().compute_hash(), hash);
+    }
+}

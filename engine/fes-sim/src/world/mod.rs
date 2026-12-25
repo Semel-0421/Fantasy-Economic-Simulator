@@ -7,6 +7,7 @@ pub mod roads;
 mod rollback;
 pub mod routes;
 pub mod start_mark;
+pub mod tiles;
 pub mod trails;
 mod undo_list;
 
@@ -36,6 +37,7 @@ pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
 pub use routes::{arrival_levies_apply, build_routes, RouteTable, TrailPaths};
 pub use start_mark::StartMark;
+pub use tiles::{holders_by_range, TileHolders, TileRoads};
 pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
 
@@ -694,7 +696,8 @@ impl WorldState {
     }
 }
 
-/// Registers the world hierarchy, routes, the static tables derived from the map, and `world.roads`.
+/// Registers the world hierarchy, routes, the static tables derived from the map, `world.roads` and,
+/// where the tiles hold the roads, `world.tile_roads`.
 /// Requires the `MapDef` and `GameDatabase` services (carried by `Services`).
 pub struct WorldModule;
 
@@ -742,6 +745,10 @@ impl Module for WorldModule {
         if let Some(clock) = b.world.try_get::<crate::SimClock>() {
             let calendar = Calendar::new(clock.seed, &nodes, &db, config);
             b.services.add(calendar)?;
+        }
+        if let Some(land) = map.tiles.as_ref().and_then(|tiles| tiles.land.as_ref()) {
+            b.services.add(TileHolders::new(land, &nodes)?)?;
+            b.world.add(TileRoads::new(land))?;
         }
         b.services.add(nodes)?;
         b.services.add(routes)?;

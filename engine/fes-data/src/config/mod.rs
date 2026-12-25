@@ -40,6 +40,7 @@ mod start;
 mod state_projects;
 mod statistics;
 mod tiers_and_terrain;
+mod tiles;
 mod traders_and_nobles;
 mod trail;
 
@@ -147,6 +148,7 @@ impl SimulationConfig {
         cores_hedges_and_forecast::apply(self, r)?;
         tiers_and_terrain::apply(self, r)?;
         trail::apply(self, r)?;
+        tiles::apply(self, r)?;
         danger_travel_and_roads::apply(self, r)?;
         groups_and_banks::apply(self, r)?;
         policy::apply(self, r)?;

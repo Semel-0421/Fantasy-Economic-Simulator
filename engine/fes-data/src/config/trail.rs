@@ -41,7 +41,7 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     Ok(())
 }
 
-fn within(
+pub(super) fn within(
     r: &mut Reader,
     key: &str,
     fallback: i32,

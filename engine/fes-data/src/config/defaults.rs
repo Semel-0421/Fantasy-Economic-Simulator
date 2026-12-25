@@ -565,6 +565,7 @@ impl SimulationConfig {
         c.fiscal.pledge_permille = 250;
         c.merchant_exits = super::MerchantExits::DEFAULT;
         super::trail::defaults(&mut c);
+        super::tiles::defaults(&mut c);
         c
     }
 }

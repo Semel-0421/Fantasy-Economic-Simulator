@@ -1,0 +1,14 @@
+
+thread 'long_run_report::long_run'  panicked at fes-sim/src/agents/bond_desk.rs:155:45:
+index out of bounds: the len is 8957 but the index is 8957
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: core::panicking::panic_bounds_check
+   3: fes_sim::agents::bond_desk::offered_as
+   4: <fes_sim::agents::investment::Investor>::invest
+   5: <fes_sim::agents::investment::InvestmentSystem as fes_sim::pipeline::System>::execute
+   6: <fes_sim::pipeline::TurnPipeline>::advance
+   7: <fes_sim::simulation::Simulation>::step
+   8: <integration::long_run_report::long_run::{closure#0} as core::ops::function::FnOnce<>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.

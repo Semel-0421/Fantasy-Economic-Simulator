@@ -9,6 +9,9 @@
 //! - `B`: the largest sections of a save, in bytes, once a year.
 //! - `X`: a check that failed (its first week and message), `L`: a save read back.
 //!
+//! The feature `testing` checks the engine's shortcuts against full searches, so `W` and `T` say how
+//! the time grows but not how fast the game is: a plain build is several times faster.
+//!
 //! `LONG_RUN` names the data set, the seed and the years. With `LONG_RUN_SAVE` the world is written
 //! to that file each year, and a run whose file exists goes on from there.
 //!

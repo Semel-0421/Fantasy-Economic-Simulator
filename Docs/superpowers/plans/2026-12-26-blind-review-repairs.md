@@ -60,10 +60,14 @@ Growth, small: `intermediation.regime_boundaries` keeps every change of a group'
 | C9 | repeated | `production/job.rs` 549 | Output tried unit by unit; the function rises, so halving works | not read | W2 |
 | C10 | repeated | `cargo.rs` 974 (`collect_holders`), 828 (`drop_taken`) | Holders looked up in a list per cargo row; the whole index rebuilt per removed row. Order must stay | first read | W2 |
 | C11 | repeated | `requests/mod.rs` 204 | `find_id` walks all requests though the index by poster exists | not read | W2 |
+| C12 | repeated | `agents/intermediation/expected_profit.rs` 276 (`marginal_bid`) | The profit of every alternative is worked out again at each step of the halving; it does not depend on the bid. `economy/markets.rs` asks this per bid | read | W2 |
+| C13 | repeated | `agents/share_capital/companies.rs` 541 to 646, 800 | A company whose shares should be merged but cannot be is tried again every week, and each try walks all share rows twice. Count such companies first; leave it if they are few | read | W3 |
 
 Already repaired: tax periods of settled quarters (pull request 76), old journal quarters (pull request 75).
 
 Turned down: 68 F5 (both callers of `call_members` pass the company's own coin), 68 F6 (coins times a raw rate is the scale of `TaxAmount`), 68 F4 and F8, 69 F4 to F6, 70 F1 and F4 (sums the game cannot reach), 71 F3, F4, F7 and F8, 72 F1 (old maps without ground only), 72 F2 to F5 (yearly, short or bounded lists), 74 F1 to F3 (undo only, or no fault today).
+
+Fourth round (pull requests 77 to 80: the parts not read before, statistics series, scenarios, the player's commands): 25 findings, 2 taken (C12, C13), 23 turned down. The heavy ones do not hold: a bank has one fund (77 F1), a seller has one short row per company (77 F2), share prices have a floor (77 F4), goods records take the household account of the city core themselves (78 F1), a dialog carries coins only together with a continent (78 F2), sale costs are validated in `stats/save/validation.rs` (79 F2). The rest are small or rare.
 
 ## Turned down by the lead
 

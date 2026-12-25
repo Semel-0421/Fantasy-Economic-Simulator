@@ -134,6 +134,19 @@ impl CustodyLedger {
         })
     }
 
+    /// The contracts with goods to hand back or a claim still open.
+    pub(crate) fn waiting(&self) -> impl Iterator<Item = i32> + '_ {
+        let held = |record: &CarriageReturn| {
+            record.original_held > record.original_returned
+                || record.replacement_held > record.replacement_returned
+        };
+        let returns = self.returns.iter().filter(move |(_, record)| held(record));
+        let claims = self.claims.iter().filter(|claim| claim.remaining() > 0);
+        returns
+            .map(|(&id, _)| id)
+            .chain(claims.map(|claim| claim.contract))
+    }
+
     pub(crate) fn add_claim(&mut self, contract: i32, cause: ClaimCause, debt: Debt) {
         if debt.outstanding > 0 {
             self.claims.push(CustodyClaim {

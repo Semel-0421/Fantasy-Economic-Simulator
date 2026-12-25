@@ -553,14 +553,15 @@ impl Desk<'_> {
         let funds = first.short.iter();
         let funds = funds.filter(|e| e.0 != PLAYER_HOLDER && e.1 >= 0 && paid_to);
         let coins = &self.world.get::<FundTable>().coins;
-        let selling: Vec<_> = funds.filter(|e| coins[e.1 as usize] < e.2).collect();
+        let selling = funds.clone().filter(|e| coins[e.1 as usize] < e.2);
         // A sale may leave the seller too few shares to keep one, and the households as well.
         let sold = first.rows.iter();
-        let sold = sold.filter(|row| selling.iter().any(|e| e.0 == row.0));
+        let sold = sold.filter(|row| selling.clone().any(|e| e.0 == row.0));
         if first.after <= sold.map(|row| row.1).sum() {
             return false;
         }
-        for &&(_, bank, cost, _) in &selling {
+        // Every fund is asked: one that bought an earlier one's bonds may need coins only now.
+        for &(_, bank, cost, _) in funds {
             let r_turn = (self.r, self.turn);
             raise_bank_fund_coins(self.world, self.offers, r_turn, bank, cost);
         }

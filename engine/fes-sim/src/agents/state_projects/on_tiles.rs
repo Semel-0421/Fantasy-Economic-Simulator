@@ -92,7 +92,7 @@ impl Planner<'_> {
         let roads = self.world.get::<TileRoads>();
         match kind {
             kind::HIGHWAY => RoadPlan::highway(way, roads, &self.db.config),
-            _ => RoadPlan::road(way, roads, &self.db.config),
+            _ => RoadPlan::state_road(way, roads, &self.db.config),
         }
     }
 

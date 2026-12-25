@@ -1,6 +1,6 @@
 //! The five projects on small maps whose tiles hold the roads (tile territory, section 9, "Works").
 use super::*;
-use crate::agents::road_works::{samples::*, validate};
+use crate::agents::road_works::{samples::*, validate, RoadPlan};
 use crate::world::{SettlementLand, TileRoads, Work, WorkHolder, WorkKind};
 use crate::Simulation;
 use fes_data::RoadGrade;
@@ -280,4 +280,30 @@ fn a_project_is_finished_after_its_way_left_the_table() {
     let roads = sim.world().get::<TileRoads>();
     let is_road = |&tile: &u32| roads.grade(tile as usize) >= RoadGrade::Road;
     assert!(work.tiles.iter().all(is_road));
+}
+
+/// A paving one step down is still a road to a state (7.7); the player's road order mends it.
+#[test]
+fn a_worn_way_is_no_road_project_until_its_paving_is_gone() {
+    let mut sim = tile_sim(1);
+    let ctx = sim.context_mut();
+    let routes = ctx.services.get::<RouteTable>();
+    let ways: Vec<Vec<u32>> = (0..routes.count())
+        .filter_map(|r| routes.entry(r).map(|way| way.tiles.clone()))
+        .collect();
+    let roads = ctx.world.get_mut::<TileRoads>();
+    for &tile in ways.iter().flatten() {
+        roads.set_grade(tile as usize, RoadGrade::Paved);
+        roads.set_paving(tile as usize, 1);
+    }
+    let config = &ctx.services.database.config;
+    let mends = |way: &Vec<u32>| RoadPlan::road(way, ctx.world.get(), config).is_some();
+    assert!(ways.iter().all(mends));
+    let site = |sim: &mut Simulation| planner(sim, |p| p.road_site(0));
+    assert_eq!(site(&mut sim), -1);
+    let roads = sim.context_mut().world.get_mut::<TileRoads>();
+    for &tile in ways.iter().flatten() {
+        roads.set_paving(tile as usize, 0);
+    }
+    assert!(site(&mut sim) >= 0);
 }

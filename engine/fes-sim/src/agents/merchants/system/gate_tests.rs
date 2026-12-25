@@ -5,6 +5,7 @@ use crate::agents::merchants::job::u;
 use crate::agents::merchants::job_beyond::NodeValues;
 use crate::agents::merchants::job_coins::GroupReach;
 use crate::agents::money_ledger::state_account;
+use crate::agents::PolicyState;
 use crate::stats::{Account, TransferKind};
 use crate::world::{Gate, Levy, NodeBanks};
 use fes_core::testing::free_data_dir;
@@ -141,6 +142,32 @@ fn what_is_weighed_is_what_is_paid() {
     for (record, region) in tolls.zip(regions(&rig)) {
         assert_eq!(record.payer, Account::Merchant(rig.group as i32));
         assert_eq!(record.payee, state_account(nodes, banks, region));
+    }
+}
+
+/// Goods that nobody buys at the end of the way pay at its gates like any others.
+#[test]
+fn goods_without_a_sale_at_the_end_are_weighed_with_their_tolls() {
+    for licensed in [true, false] {
+        let mut rig = rig();
+        let ctx = rig.sim.context_mut();
+        if licensed {
+            let end = ctx.services.get::<RouteTable>().to[u(rig.route)];
+            let markets = ctx.world.get_mut::<MarketStore>();
+            markets.market_cell_count[u(end)] = 0;
+        } else {
+            ctx.world.get_mut::<PolicyState>().licensed.fill(1);
+        }
+        let (node, route) = (rig.node, rig.route);
+        let reach = GroupReach { licensed, ..REACH };
+        let (weighed, charges) = rig.with_job(CART, 10, false, |job, a| {
+            job.reset_scratch();
+            job.collect_rows(a);
+            let charges = job.trip_charges(a, route);
+            (job.carry_worth(a, node, route, &reach), charges)
+        });
+        assert!(charges.tolls > 0);
+        assert_eq!(weighed, (0, charges.fee + charges.tolls), "{licensed}");
     }
 }
 

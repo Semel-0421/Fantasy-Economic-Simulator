@@ -760,7 +760,6 @@ fn retail_route(ctx: &SimContext, buyer: TradeBuyer, route: usize) -> bool {
     let routes = ctx.services.get::<RouteTable>();
     let (home, destination) = (routes.from[route], routes.to[route]);
     let nodes = ctx.services.get::<NodeTable>();
-    let banks = ctx.services.get::<NodeBanks>();
     // The funded household projection is executable in the row's own currency.
     if node_currency(nodes, home) != node_currency(nodes, destination) {
         return false;
@@ -772,8 +771,7 @@ fn retail_route(ctx: &SimContext, buyer: TradeBuyer, route: usize) -> bool {
         return true;
     }
     let config = &ctx.services.database.config;
-    if banks.nation_of(nodes, home) != banks.nation_of(nodes, destination)
-        && !routes.is_trail(route)
+    if routes.border_posts(nodes, route).next().is_some()
         && !DetRandom::for_key(
             ctx.seed(),
             0,

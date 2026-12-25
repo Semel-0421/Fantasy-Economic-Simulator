@@ -10,7 +10,7 @@ use fes_sim::agents::money_ledger::state_account;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::AgentTable;
 use fes_sim::clock::WEEKS_PER_QUARTER;
-use fes_sim::commands::travel::{cargo_fits, cargo_may_leave, trade_license_needed, Travel};
+use fes_sim::commands::travel::{cargo_fits, cargo_may_leave, trade_licenses_needed, Travel};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::aggregate::Scope;
 use fes_sim::stats::office::Period;
@@ -125,7 +125,9 @@ fn player_without_a_licence_may_not_leave_by_road_with_cargo() {
 fn a_trade_licence_is_needed_by_road_and_not_by_trail() {
     let asked = [by_road(), by_trail()].map(|sim| {
         let nodes = sim.context().services.get::<NodeTable>();
-        trade_license_needed(nodes, routes(&sim), route(&sim, WEST, EAST)).is_some()
+        trade_licenses_needed(nodes, routes(&sim), route(&sim, WEST, EAST))
+            .next()
+            .is_some()
     });
     assert_eq!(asked, [true, false]);
 }
@@ -148,7 +150,11 @@ fn a_trail_beside_a_road_does_not_open_the_road() {
     let refused = trip.validate(sim.context());
     assert_eq!(refused.reject().unwrap().code, RejectCode::NoLicence);
     let nodes = sim.context().services.get::<NodeTable>();
-    let asked = [road, trail].map(|r| trade_license_needed(nodes, routes(&sim), r).is_some());
+    let asked = [road, trail].map(|r| {
+        trade_licenses_needed(nodes, routes(&sim), r)
+            .next()
+            .is_some()
+    });
     assert_eq!(asked, [true, false]);
     assert_eq!(
         [road, trail].map(|r| cargo_may_leave(sim.context(), r)),

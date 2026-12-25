@@ -205,7 +205,9 @@ impl DetailedJob<'_> {
     fn advance_booked_return(&mut self, row: usize, source: i32) {
         let node = self.s.node[row];
         if node != source {
-            if let Some(route) = self.p.roads.next_hop(self.p.routes, node, source) {
+            // An empty vehicle has nothing to save by a slower way.
+            let roads = self.p.roads;
+            if let Some(route) = roads.next_hop_within(self.p.routes, node, source, 0) {
                 self.depart(row, node, route);
             }
             return;
@@ -223,11 +225,28 @@ impl DetailedJob<'_> {
         }
     }
 
+    /// The weeks to the first deadline of the loads on board; none without a load, which sends the
+    /// row the fastest way.
+    fn weeks_for_load(&self, ids: &[i32]) -> i32 {
+        let deadline = |&id: &i32| {
+            let terms = &self.s.carriage_terms[&id];
+            if self.replacement_held(id) > 0 {
+                Some(terms.replacement_deadline_turn)
+            } else {
+                (self.original_held(id) > 0).then_some(terms.deadline_turn)
+            }
+        };
+        let first = ids.iter().filter_map(deadline).min();
+        first.map_or(0, |turn| turn - self.r.turn)
+    }
+
     fn carriage_hop(&mut self, row: usize, node: i32, target: i32) {
-        let Some(route) = self.p.roads.next_hop(self.p.routes, node, target) else {
+        let ids = self.carriage_ids(row);
+        let left = self.weeks_for_load(&ids);
+        let roads = self.p.roads;
+        let Some(route) = roads.next_hop_within(self.p.routes, node, target, left) else {
             return;
         };
-        let ids = self.carriage_ids(row);
         let mut blocked = false;
         for &id in &ids {
             let assignment = &self.s.carriage_assignments[&id];

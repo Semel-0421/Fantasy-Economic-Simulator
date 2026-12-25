@@ -85,20 +85,11 @@ impl AggregateRoute {
     pub(crate) fn between(
         distances: &RoadDistances,
         routes: &RouteTable,
-        mut origin: i32,
+        origin: i32,
         destination: i32,
     ) -> Option<Self> {
         let weeks = distances.turns(origin, destination)?.max(1);
-        let mut roads = Vec::new();
-        let mut seen = std::collections::BTreeSet::new();
-        while origin != destination {
-            if !seen.insert(origin) {
-                return None;
-            }
-            let road = distances.next_hop(routes, origin, destination)?;
-            roads.push(road);
-            origin = routes.to[road as usize];
-        }
+        let roads = distances.path(routes, origin, destination)?;
         Some(Self { roads, weeks })
     }
 }

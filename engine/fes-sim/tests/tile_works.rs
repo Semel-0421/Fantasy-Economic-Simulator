@@ -1,46 +1,19 @@
 //! Works on routes reach the tiles, and a changed road builds the tables again (tile territory,
 //! spec 7.3 and 9 "Tables").
+use crate::common::on_tiles::{build, load};
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::Fx;
-use fes_data::database::GameDatabase;
-use fes_data::{DataSource, InMemoryDataSource, MapDef, OverlaySource, RoadGrade, TileTerrain};
+use fes_data::{RoadGrade, TileTerrain};
 use fes_save::{read_save, write_save, RawSection};
 use fes_sim::agents::tile_works::TileWorksSystem;
 use fes_sim::world::{
     LandSource, NodeTable, RoadDistances, RouteHazards, RouteTable, TileGround, TileRoads,
     TileWorks, Way, Work, WorkHolder, WorkKind,
 };
-use fes_sim::{Simulation, SimulationBuilder, System};
+use fes_sim::{Simulation, System};
 use std::path::PathBuf;
 
 const SECTION: &str = "world.tile_roads";
-
-/// A set on tiles with a flat start, which builds fast.
-fn load(dir: PathBuf) -> (GameDatabase, MapDef) {
-    let next = OverlaySource::next(dir);
-    let config = next.read_text("config.csv").unwrap();
-    let flat: Vec<&str> = config
-        .lines()
-        .map(|line| match line.split(',').next() {
-            Some("world.sized_start") => "world.sized_start,0",
-            Some("world.prehistory_weeks") => "world.prehistory_weeks,0",
-            _ => line,
-        })
-        .collect();
-    let mut top = InMemoryDataSource::new();
-    top.add("config.csv", &flat.join("\n"));
-    let source = OverlaySource::new(top, next);
-    let db = GameDatabase::load(&source).expect("database");
-    (db, MapDef::load(&source).expect("map"))
-}
-
-fn build(dir: PathBuf) -> Simulation {
-    let (db, map) = load(dir);
-    SimulationBuilder::new(db, map, 42)
-        .with_default_modules()
-        .and_then(SimulationBuilder::build)
-        .expect("build")
-}
 
 fn small() -> Simulation {
     build(free_data_dir())

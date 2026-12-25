@@ -77,7 +77,7 @@ fn merchant_trip_charges_carry_no_tariff_on_a_trail() {
         let route = rig.route;
         rig.at_market(100, |job, a| {
             let c = job.trip_charges(a, route);
-            (c.fee, c.tolls, c.toll_due)
+            (c.fee, c.tolls, c.toll_due.values().sum::<i64>())
         })
     });
     assert!(road.1 > 0 && road.2 > 0);
@@ -296,7 +296,9 @@ fn a_request_delivery_pays_the_tariff_of_its_road_legs_only() {
     let legs = rig.twice(|rig| {
         let good = rig.good;
         rig.at_market(0, |job, a| {
-            let leg = job.walk(a, from, to, good, &REACH).expect("a way");
+            let leg = job
+                .walk(a, (from, to), 8, (good, 1), &REACH)
+                .expect("a way");
             (leg.turns, leg.toll_raw)
         })
     });

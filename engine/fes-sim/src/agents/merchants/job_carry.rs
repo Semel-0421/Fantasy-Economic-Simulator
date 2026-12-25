@@ -78,7 +78,7 @@ impl DetailedJob<'_> {
             cost += self.spend(
                 a,
                 to,
-                Fx::mul_int_clamped(item_value, self.toll_rate_by(r, good)),
+                self.toll_on(r, good, item_value, |price| quantity * price),
             );
         }
         let value = self.earn(a, to, value);

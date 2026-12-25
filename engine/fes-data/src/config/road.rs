@@ -5,7 +5,7 @@ use super::trail::within;
 use super::SimulationConfig;
 use crate::{DataError, TileTerrain};
 
-const TIME: [i32; 7] = [167, 167, 167, 250, 333, 167, 0];
+const TIME: [i32; 7] = [166, 166, 166, 250, 333, 166, 0];
 const DETOUR: i32 = 250;
 const CHARGE: [i32; 7] = [17, 17, 17, 34, 68, 17, 0];
 

@@ -55,6 +55,8 @@ Read in code: `JournalArchive.periods` (`engine/fes-sim/src/stats/save/journal_a
 
 The user's word: a fault that is seen in the code is repaired without measuring its time first, and the records are not what is urgent. So the clearing of finished carriages (K2) goes before every stage, on `claude/eager-planck-4wbhpn` on top of the two speed repairs. Its results are checked against the tree before it (every other saved section, the events, every open entry), not against golden records. The records are made again once, after the repairs, and hold up nothing before that. The same goes for any other fault that the code shows plainly; the ranking of stage 1 is for what the code does not show.
 
+**Done (12-26, join `2a7544ec`):** ended carriages, supplies and agencies are cleared at the quarter end; the two speed repairs of stage 0a came in with it. Reviewed by Gemini on pull request 59: PASS. The records `bd478c68` and the CI steps `25d0fef8` stay on `claude/eager-planck-4wbhpn` and do not come in: they are older than this repair. They are made again once, after the repairs, and come in then. Where stage 0 below says otherwise, this holds.
+
 ## Stage 0: join what exists, in two steps
 
 **0a, the records and the pure speed repairs:** first the tool correction `d91f7c73` and the records `bd478c68`, which were made on the merged tree before any repair and are the only reference there is (the main branch has none since `2eb307fb`); then `57d17208` (a company's shelves are read from its own cells) and `ba38bc4b` (the quotes of one shelf are shared between its lots).

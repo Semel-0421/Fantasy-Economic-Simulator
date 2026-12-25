@@ -9,7 +9,6 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
 from cuts import MASTER_TOTAL
@@ -89,6 +88,7 @@ def filled(m, most):
 @lru_cache
 def plain():
     """The font with its own plainer letters (its feature ss01) in place of the usual ones: they are easier to read."""
+    from fontTools.ttLib import TTFont  # here, so that the film without a title can be made and tested without it
     font, out = TTFont(FONT), io.BytesIO()
     for table in font['cmap'].tables:
         table.cmap.update({code: f'{name}.ss01' for code, name in table.cmap.items() if f'{name}.ss01' in font.getReverseGlyphMap()})
@@ -373,12 +373,12 @@ def picture(f):
                 t = min(1, (f - at + 1) / RISE)
                 over(img, part, 0, round((1 - back(t)) * far), 2.6 * t)
         t = f - DOT + DOT_FALL
-        if t >= 0:  # the last coin turns as it falls, and hops
-            hop = (t - DOT_FALL) / 16
-            high, turn = (cy + 14) * (1 - (t / DOT_FALL) ** 2) if hop < 0 else 36 * hop * (1 - hop) if hop < 1 else 0, max(0, DOT_FALL + 16 - t)
-            r, wide = 9, 1.
-            if hop < 1:
-                wide = abs(math.cos(turn * math.pi / 19))
+        hop = (t - DOT_FALL) / 16
+        if hop >= 1:
+            over(img, last)
+        elif t >= 0:  # the last coin turns as it falls, and hops
+            high = (cy + 14) * (1 - (t / DOT_FALL) ** 2) if hop < 0 else 36 * hop * (1 - hop)
+            r, wide = 9, abs(math.cos((DOT_FALL + 16 - t) * math.pi / 19))
             box = Image.fromarray(coin(cx, cy)[cy - r:cy + r + 4, cx - r:cx + r + 1])
             w = max(5, round((2 * r + 1) * wide)) // 2 * 2 + 1
             part = np.zeros_like(img)

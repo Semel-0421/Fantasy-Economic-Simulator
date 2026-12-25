@@ -45,7 +45,8 @@ class SoundTest(unittest.TestCase):
 
 class CuesTest(unittest.TestCase):
     def test_cues_are_in_order(self):
-        self.assertEqual([c.frame for c in CUES], sorted(c.frame for c in CUES))
+        for cues in (CUES, TITLE_CUES):
+            self.assertEqual([c.frame for c in cues], sorted(c.frame for c in cues))
 
     def test_fades_fit(self):
         for c in CUES + TITLE_CUES:

@@ -22,6 +22,9 @@ class TitleTest(unittest.TestCase):
     def test_it_settles_into_the_logo_without_a_jump(self):
         steps = [title.picture(title.SETTLED + n) for n in (-1, 0)]
         self.assertLess((steps[0] != steps[1]).any(-1).sum(), 40)  # a sparkle is there
+        cx, cy = title.words()[3]
+        coin = np.s_[cy - 9:cy + 10, cx - 9:cx + 10]
+        self.assertTrue((title.picture(title.SETTLED - 6)[coin] == title.logo()[coin]).all())  # the last coin lies as it will
         logo, quiet = title.logo(), title.CAPTION['to']
         self.assertTrue((title.picture(quiet) == logo).all())
         self.assertGreaterEqual(quiet - title.RIBBON - title.UNROLL, 120)  # all of it can be read for two seconds

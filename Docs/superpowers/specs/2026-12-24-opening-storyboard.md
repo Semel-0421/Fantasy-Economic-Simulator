@@ -96,7 +96,7 @@ The writing and the signature on the contract are unreadable strokes, so they be
 | Motion | The protagonist walks pulling the cart (loop). The background goes spring, summer, autumn, winter (about 1.7 s each). Eyes glint in the autumn wood and pass. Snow falls in winter |
 | Sound | Wheels. One low note at the robber shadow |
 | Into next cut | Snow covers the frame |
-| Art needed | 4 background sets of one composition (sky, far mountains, trees, ground), road, loaded handcart, protagonist's side view in an old hood and cloak (72 walking frames), robber eyes, snowflakes |
+| Art needed | 4 background sets of one composition (sky, far mountains, trees, ground), road, loaded handcart, protagonist's side view in the hemp clothes of cuts 3 and 7 with the hood up (120 walking frames; the user dropped the teal cloak on 2026-12-26, because it broke the link with the cuts around it), robber eyes, snowflakes |
 | Existing art | none |
 
 ### Cut 6 · The first big sale (0:27–0:31, 4 s)
@@ -164,7 +164,7 @@ One 45-second piece; the cuts change on the beat. Chosen by the user on 2026-12-
 | 2 | 2 | candle 60 frames, quill hand 64 frames, coin-pushing hand 36 frames, signature, 3 coins, sparkle |
 | 3 | 4 | loading 64 frames, cart in 5 states |
 | 4 | 5 | waving 60 frames, cart from behind |
-| 5 | 4 sets | walking 72 frames, eyes, snowflakes |
+| 5 | 4 sets | walking 120 frames, eyes, snowflakes |
 | 6 | 5 | falling coins 60 frames, pile in 3 stages |
 | 7 | 3 | horse walk 60 frames, smoke 60 frames, handcart, wagon, workshop, ship, 4 outfits |
 | 8 | 2 | 3 model ships, silk-sleeved quill hand 64 frames |

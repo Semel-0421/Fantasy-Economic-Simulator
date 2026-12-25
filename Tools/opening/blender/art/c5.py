@@ -32,7 +32,7 @@ ART = Path(__file__).resolve().parents[2] / 'public' / 'art' / 'c5'
 # The colours of cuts 3 and 4 and what the seasons add. Each season shows at most 32 of them; main() counts.
 C = c4.C | c3.C | {k: hex_colour(v) for k, v in dict(
     azure='6fc3df', pink='f2a3b3', green='4b8062', rust='c4553b', orange='e8873f', ice='a8d3ea',
-    aqua='3c97ad', dusk1='3b5763', dusk2='54808a', straw='dcae70', cold1='35587f', cold2='4d7fa3', linen1='8d8390', linen2='bdb2ad', cool1='b57b6c',
+    aqua='3c97ad', dusk1='3b5763', dusk2='54808a', straw='dcae70', cold1='35587f', cold2='4d7fa3', cool1='b57b6c',
     cool2='d6a897', dew='9ab87c', lime='80b26c').items()}
 PALETTE = list(dict.fromkeys(C.values()))
 SEASONS = 'spring', 'summer', 'autumn', 'winter'
@@ -42,16 +42,16 @@ def ramp(names):
     return [C[n] for n in names.split()]
 
 
-# The colour model of the protagonist and the cart is cut 3's, in spring as it is; what it turns into in other light:
+# The colour model of the protagonist and the cart is cut 3's, in spring as it is; what it turns into in other light.
+# The hemp stays the hemp of cuts 3, 4 and 7 (user, 2026-12-26); only in autumn it is a tone lighter, because the fields have its colour.
 MODEL = {
     'spring': {},
-    'summer': dict(hemp1='hemp2', hemp2='hemp3', hemp3='hemp4', hemp4='cream', teal3='aqua', teal4='sky', haze='white', amber='gold'),
-    'autumn': dict(teal2='dusk1', teal3='dusk2', teal4='straw', hemp3='straw', hemp4='gold', haze='gold', wood5='amber'),
-    'winter': dict(teal2='cold1', teal3='cold2', teal4='ice', hemp1='plum', hemp2='linen1', hemp3='linen2', hemp4='haze', wood4='cool1', wood5='cool2',
+    'summer': dict(hemp1='hemp2', teal3='aqua', teal4='sky', haze='white', amber='gold'),
+    'autumn': dict(teal2='dusk1', teal3='dusk2', teal4='straw', hemp1='hemp2', hemp2='hemp3', hemp3='hemp4', hemp4='cream', haze='gold', wood5='amber'),
+    'winter': dict(teal2='cold1', teal3='cold2', teal4='ice', hemp1='hemp2', hemp4='cream', wood4='cool1', wood5='cool2',
                    rose='slate', haze='white', gold='cream'),
 }
 
-CLOAK = ramp('ink teal1 teal2 teal3 teal4')
 IRON = ramp('ink night mauve rose haze')
 SNOW = ramp('ink slate mist haze white')
 LOOK = {  # per season: ramps, and the colours shown instead of others
@@ -294,7 +294,7 @@ def oak(p, x, y, size, kind='oak', low=(-1, 1)):
 
 
 def fir(p, x, y, high):
-    # Paler in summer: the protagonist's hood, in cloth as dark as the season's leaves, passes in front of two of them.
+    # Paler in summer: the protagonist's hood passes in front of two of them.
     needles = ramp('ink leaf lime meadow meadow') if p.season == 'summer' else p.look['fir']
     cel(p, box(p, x - 3, x + 3, y - 2, y + 12), TIMBER, (-2, 0), None)
     part = None
@@ -635,8 +635,7 @@ def shaft(p):
     """The near shaft, on a tilted canvas, with its rounded end."""
     pole = cel(p, box(p, -92, 150, -5.5, 2), BOARD, None, (0, 2))
     p.shade(p.y < -3.4, pole, SHADOW)
-    end = cel(p, p.ellipse(148, -1.6, 5, 5), BOARD, (-1, -2), (1, 1))
-    p.shade(p.ellipse(148, -1.6, 1.8, 1.8), end, LINE)
+    p.fill(p.ellipse(148, -1.6, 5, 5), p.part(BOARD), LINE)  # dark, or it reads as a second bag
 
 
 def crate(p, x, y, shaded=False):
@@ -837,10 +836,17 @@ def leg(p, joints, dim):
     return cloth
 
 
+def trimmed(mask, beside=False):
+    """Without the single pixels that stick out: they would blink from picture to picture."""
+    for _ in range(2):
+        mask = mask & (sum(moved(mask | beside, *d).astype(int) for d in ((1, 0), (-1, 0), (0, 1), (0, -1))) > 1)
+    return mask
+
+
 @cache
 def hero_walk(k):
-    """Picture `k` of 120: two steps in 60, the cloak's waves in 120. Seen from their right side, in an old hood and cloak
-    over cut 3's hemp; the hood hangs over the face."""
+    """Picture `k` of 120: two steps in 60, the cloth's waves in 120. Seen from their right side, in the clothes of cuts 3,
+    4 and 7 (the viewer must know them again) with the hood up; it hangs over the face."""
     p = Flat(*HERO_SIZE)
     j = pose(k)
     w = 2 * math.pi * j['t']
@@ -848,82 +854,85 @@ def hero_walk(k):
     leg(p, j['far'], True)
     near_leg = leg(p, j['near'], False)
 
-    # The hemp tunic shows below the cloak and at its open front.
-    tunic = p.blob([(chest[0] - 10, chest[1]), (chest[0] + 4, chest[1] + 2), (chest[0] + 2, chest[1] - 17), (hip[0] + 12, hip[1] + 11), (hip[0] + 14, hip[1] - 14),
-                    (hip[0] - 12, hip[1] - 15), (hip[0] - 11, hip[1] + 11)], 1)
-    hemp = cel(p, tunic, HEMP, (-6, 0), (3, 1))
-    cel(p, p.limb([(hip[0] - 5, hip[1] + 11), (hip[0] + 11, hip[1] + 11)], (2.2, 2.2))[0] < 0, LEATHER, None, (0, 1))
-
-    # The cloak hangs from the shoulders and trails behind; its waves run down to the hem.
+    # The hemp tunic with its belt, strap and bag; its skirt swings with the walk.
     def wave(s, size):
         return size * math.sin(w - 3.4 * s) + .45 * size * math.sin(w / 2 - 2 * s + 1)
-    back = curve([(chest[0] - 7, chest[1] + 5), (chest[0] - 18, chest[1] - 9 + .3 * dip), (chest[0] - 27 + wave(.35, 1.2), chest[1] - 29),
-                  (chest[0] - 38 + wave(.7, 2.4), -22 - late * .5), (chest[0] - 50 + wave(1, 3.4), -42 + wave(1.2, 2.2))], 6)
-    hem = [(chest[0] - 50 + 47 * q + wave(1, 3.4) * (1 - q), -42 - 1.5 * q + wave(1.2 + 1.1 * q, 2.2) * (1 - .4 * q) + (2 if i % 2 else -1.2))
-           for i, q in enumerate((.12, .24, .36, .50, .62, .76, .88, 1.))]
-    front = curve([hem[-1], (chest[0] - 2, -14 - dip), (chest[0] + 3, chest[1] - 22), (chest[0] + 7, chest[1] + 4)], 5)
-    shape = p.polygon([*back, *hem, *front, (chest[0] + 4, chest[1] + 8)])
-    cloak = cel(p, shape, CLOAK, (-6, 0), None)
-    for q, size in ((.26, 1.), (.52, 1.2), (.78, .8)):  # folds
+    waist = hip[1] + 10
+    back = curve([(chest[0] - 6, chest[1] + 5), (chest[0] - 18, chest[1] - 7), (chest[0] - 26, chest[1] - 20), (hip[0] - 13, waist),
+                  (hip[0] - 17 + wave(.5, 1), hip[1] - 4), (hip[0] - 27 + wave(1, 2.6), hip[1] - 23 + wave(1.2, 1.6))], 6)
+    reach = 0  # the forward thigh pushes the skirt ahead of it
+    for (sx, sy), (kx, ky), *_ in (j['near'], j['far']):
+        reach += math.exp((sx - hip[0] + (kx - sx) * min(1, (sy - hip[1] + 23) / (sy - ky)) + 8 * math.dist((sx, sy), (kx, ky)) / (sy - ky)) / 2)
+    reach = max(15, 2 * math.log(reach) + 1.5)
+    hem = [(hip[0] - 27 + (27 + reach) * q + wave(1, 2.6) * (1 - q), hip[1] - 23 + .15 * (reach - 15) * q - 2.5 * math.sin(math.pi * q) + wave(1.2 + 1.1 * q, 1.6) * (1 - .5 * q))
+           for q in (.12, .24, .36, .50, .62, .76, .88, 1.)]
+    front = curve([hem[-1], (hip[0] + 8 + .4 * reach, hip[1] - 4), (hip[0] + 13, waist), (chest[0] + 3, chest[1] - 18), (chest[0] + 7, chest[1] + 2)], 5)
+    shape = trimmed(p.polygon([*back, *hem, *front, (chest[0] + 4, chest[1] + 7)]))
+    tunic = cel(p, shape, HEMP, (-6, 0), (2, 0))
+    for q in (.2, .45, .7, .9):  # the skirt's folds
         end = hem[round(q * 7)]
-        fold = curve([(chest[0] - 12 + 14 * q, chest[1] - 12), (chest[0] - 20 + 20 * q + wave(.5, 1), chest[1] - 38), (end[0] + 1, end[1] + 6)], 5)
-        p.shade(p.line([(a - 2, b) for a, b in fold[3:]], 1.5 * size), cloak, SHADOW)
-        p.shade(p.line(fold, .6), cloak, LINE)
-    mend = chest[0] - 22 + wave(.6, 1.4), -33 + wave(1, 1)
-    patch = p.polygon([(mend[0] - 6, mend[1] - 6), (mend[0] + 5, mend[1] - 5), (mend[0] + 6, mend[1] + 6), (mend[0] - 5, mend[1] + 5)])
-    cel(p, patch & shape, HEMP, (-2, 0), None)
+        p.shade(p.line(curve([(hip[0] - 9 + 20 * q, waist - 4), (hip[0] - 13 + (18 + .5 * reach) * q + wave(.5, .6), hip[1] - 6), (end[0], end[1] + 5)], 5), .6), tunic, LINE)
+    for (a, b), (c, d) in zip(hem[::2], hem[1::2]):  # the hem's stitches
+        p.shade(p.line([(a, b + 3), (c, d + 3)], .5), tunic, LINE)
+    bx, by = round(hip[0] + 2 + wave(.4, .5)), round(waist - 8 + .3 * late)  # whole pixels, or its clasp flickers
+    p.fill(p.line([(chest[0] + 4, chest[1] - 2), (bx - 1, by + 5)], 2.4) & shape, p.part(LEATHER), BASE)
+    cel(p, (p.limb([(hip[0] - 14, waist), (hip[0] + 15, waist)], (2.4, 2.4))[0] < 0) & shape, LEATHER, (-4, 0), None)
+    pouch = p.blob([(bx - 8, by + 6), (bx + 7, by + 6.5), (bx + 8, by - 7), (bx - 7, by - 7.5)], 1)
+    bag = cel(p, pouch, LEATHER, (-3, 0), (2, 1))
+    p.shade(moved(pouch, -1, -3), tunic, SHADOW)
+    p.shade(p.line([(bx - 8, by + 1), (bx, by - 2), (bx + 8, by + 1)], .6), bag, 0)
+    p.fill(p.ellipse(bx + .5, by - 2.5, 1.7, 1.7), p.part(GOLD, outline=False), 2)
     p.shade(moved(shape, 0, -5) & ~shape & (p.y < -30), near_leg, SHADOW)  # the hem's shadow on the leg
     p.figure = p.solid()
 
     # The near shaft runs along the hip, on the pixels of the cart's own.
     plain = p.x, p.y
     tilted(p, *AXLE_FROM_HERO)
-    p.shade((p.y < -5.5) & (p.y > -11), cloak, SHADOW)  # the shaft's shadow
+    p.shade((p.y < -5.5) & (p.y > -11) & (p.x < 150), tunic, SHADOW)  # the shaft's shadow
     shaft(p)
     p.x, p.y = plain
 
-    # The near arm comes out of the cloak and holds the shaft.
+    # The near arm holds the shaft.
     shoulder, elbow, wrist = j['shoulder'], j['elbow'], j['wrist']
     sleeve = p.limb([shoulder, elbow, wrist], (7.6, 6.2, 4.6))[0] < 0
-    arm = cel(p, sleeve, HEMP, (-3, -2), (2, 1))
+    arm = cel(p, sleeve, HEMP, (-3, -2), None)  # a lit rim would break the line against the tunic
     p.shade(p.line([(elbow[0] - 4, elbow[1] + 5), (elbow[0] + 3, elbow[1] + 2)], .6), arm, LINE)
-    sewn = p.part(CLOAK)
+    sewn = p.part(c3.TEAL)
     a = math.atan2(elbow[1] - wrist[1], elbow[0] - wrist[0])
     dx, dy = p.x - wrist[0] - 10 * math.cos(a), p.y - wrist[1] - 10 * math.sin(a)  # a third of the way from the cuff to the elbow
     along, across = dx * math.cos(a) + dy * math.sin(a), dy * math.cos(a) - dx * math.sin(a)
-    p.fill((abs(along) < 4) & (abs(across - 1.6) < 3.6) & sleeve, sewn, BASE)
+    p.fill((abs(along) < 5.4) & (across < 5.2) & sleeve, sewn, BASE)
     fist = p.blob([(hand[0] - 5.5, hand[1] + 6), (hand[0] + 5, hand[1] + 6.5), (hand[0] + 6.5, hand[1] - 1), (hand[0] + 4.5, hand[1] - 6), (hand[0] - 5.5, hand[1] - 6), (hand[0] - 7, hand[1])], 1)
     skin = cel(p, fist, SKIN, (-2, -1), None)
     for q in (-2.2, 1.2):  # between the fingers
         p.shade(p.line([(hand[0] + q, hand[1] - 5), (hand[0] + q + .4, hand[1] + 1)], .5), skin, LINE)
     cel(p, p.limb([(wrist[0] - 4.6, wrist[1] + 1), (wrist[0] + 4.6, wrist[1] - .5)], (2.2, 2.2))[0] < 0, HEMP, None, (1, 0))
 
-    # The hood and the cape around the shoulders. The opening is dark: only a lock of hair shows.
+    # The hood and its collar. The opening is dark: only hair shows.
     nx, ny = chest[0] + 2, chest[1] + 2
     tip, turn = j['chin'], (math.sin(.12), math.cos(.12))
 
     def head(u, v):  # from the chin, two thirds of an art pixel each, along the skull
         u, v = .66 * (u - 9), .66 * v
         return tip[0] + u * turn[1] + v * turn[0], tip[1] - u * turn[0] + v * turn[1]
-    cape = p.blob([(nx - 20, ny - 13), (nx - 15, ny - 1), (nx - 6, ny + 6), (nx + 7, ny + 5), (nx + 10, ny - 4), (nx + 8, ny - 12), (nx + 1, ny - 17), (nx - 9, ny - 18)], 2)
-    mantle = cel(p, cape, CLOAK, (-4, -2), (2, 1))
-    for part in (cloak, arm, hemp):  # the cape's shadow, and the hood's on the cape
-        p.shade(moved(cape, -1, -5) & ~cape, part, SHADOW)
-    p.shade(p.ellipse(nx + 3, ny + 2, 11, 4.5), mantle, SHADOW)
-    p.shade(p.line([(nx - 8, ny - 3), (nx - 10, ny - 12)], .6) | p.line([(nx + 2, ny - 4), (nx + 2, ny - 12)], .6), mantle, LINE)
-    cowl = p.blob([head(-14, -3), head(-19, 8), head(-20 + .8 * wave(.6, 1), 18), head(-27 + wave(.9, 1.6), 25), head(-15, 33), head(-1, 38), head(12, 34), head(21, 22),
-                   head(20, 10), head(15, -1), head(5, -6)], 2)
-    hood = cel(p, cowl, CLOAK, (-5, -2), (0, 2))
+    collar = p.blob([(nx - 21, ny - 8), (nx - 14, ny + 1), (nx - 6, ny + 6), (nx + 7, ny + 5), (nx + 10, ny - 3), (nx + 6, ny - 10), (nx - 5, ny - 14), (nx - 16, ny - 14)], 2)
+    neck = cel(p, collar, HEMP, (-4, -2), (2, 1))
+    for part in (tunic, arm):  # the collar's shadow, and the hood's on the collar
+        p.shade(moved(collar, -1, -5) & ~collar, part, SHADOW)
+    p.shade(p.ellipse(nx + 3, ny + 2, 11, 4.5), neck, SHADOW)
+    cowl = trimmed(p.blob([head(-14, -3), head(-19, 8), head(-20 + .8 * wave(.6, 1), 18), head(-27 + wave(.9, 1.6), 25), head(-15, 33), head(-1, 38), head(12, 34), head(21, 22),
+                   head(20, 10), head(15, -1), head(5, -6)], 2))
+    hood = cel(p, cowl, HEMP, (-5, -2), (0, 2))
     p.shade(p.blob([head(10, 38), head(26, 28), head(26, 2), head(12, -4), head(16, 16)], 1), hood, SHADOW)  # the rim's far side
-    inside = p.blob([head(9, 32), head(14.5, 25), head(15, 12), head(11.5, 2), head(7, 3), head(6.5, 15), head(7.5, 26)], 2)
+    inside = p.blob([head(9, 32), head(26, 30), head(27, 8), head(19, 0), head(8, 2), head(6.5, 15), head(7.5, 26)], 2)
     dark = p.part(ramp('ink night plum'))
     p.fill(inside & cowl, dark, 1)
     p.shade(p.line(curve([head(10, 31), head(5.5, 22), head(5, 10), head(8, 1)], 5), .9), hood, LIGHT)
-    lock = p.polygon([head(9, 28), head(14, 28), head(16, 21), head(13.4, 23), head(12.6, 15.5), head(10.4, 21.5), head(8.6, 19)])
-    p.fill(lock & inside, p.part(ramp('ink wood1 wood2 wood3 wood4')), SHADOW)
+    hair = p.polygon([*curve([head(5, 33), head(12, 35.5), head(19, 32.5), head(22, 26), head(19.5, 19)], 4), head(18.5, 23), head(16.5, 13), head(12.5, 21), head(9.5, 12), head(6, 22)])
+    hair = trimmed(hair, cowl)
+    p.shade(p.line(curve([head(10, 32), head(16, 31), head(20, 26)], 4), 1.1), cel(p, hair, c3.HAIR, (-2, -1), None), LIGHT)
     for pts in ((head(-3, 34), head(-10, 25), head(-14, 14)), (head(4, 30), head(-1, 20), head(-3, 6))):
         p.shade(p.line(curve(pts, 4), .6), hood, LINE)
-    cel(p, p.ellipse(nx + 7.5, ny - 1, 2.6, 2.6), GOLD, (-1, -1), None)  # the clasp
     p.figure |= p.solid() & (p.y > hand[1] + 12)
     return p
 

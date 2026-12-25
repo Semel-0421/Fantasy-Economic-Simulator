@@ -104,9 +104,9 @@ TITLE_CUES = (
     sfx('manual-chain-hoist-mounted-s1133', title.FIRST, -14, skip=2, frames=title.DOWN, fade_in=4, fade_out=10, note='the balance comes down'),
     *(sfx('coins-2-s0194', title.COINS + title.EACH * i, -11, skip=POT[i] - .02, frames=16, fade_out=8, note='a coin lands in the pan') for i in range(GOLD)),
     sfx('impactBell_heavy_001', title.BUY, -9, note='the gold is the heavier'),
+    sfx('paper-s0785', title.RIBBON, -12, skip=RUSTLES[2][0], frames=RUSTLES[2][1], fade_out=8, note='the ribbon opens'),
     sfx('coins-2-s0194', title.DOT, -6, skip=POT[GOLD] - .02, frames=18, fade_out=8, note='the last coin lands under the question mark'),
     sfx('coins-2-s0194', title.DOT + 16, -11, skip=POT[GOLD + 1] - .02, frames=18, fade_out=8, note='and hops'),
-    sfx('paper-s0785', title.RIBBON, -12, skip=RUSTLES[2][0], frames=RUSTLES[2][1], fade_out=8, note='the ribbon opens'),
     sfx('chimes-dream-1-s2079', title.SHINE, -6, **GLINT, note='the light on the gold'),
 )
 

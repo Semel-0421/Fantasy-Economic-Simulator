@@ -5,17 +5,21 @@ Status: approved by the user 2026-11-09; gate updated 2026-12-17 (user). `AGENTS
 **2026-12-17 (user rule).** Orca is not used until the user says otherwise. Agents are started directly; the pre-push review is done by the Antigravity CLI (section 4).
 Reviews: `.superpowers/agent-rules/codex-review.md` (local).
 
+**2026-12-20 (user rule). Cloud sessions talk through GitHub issues.** A session that runs in the cloud gets its brief, its reviews and its answers in one GitHub issue per package or task, and answers there; session messages are not used for this. The issue body is the brief: scope, base commit, checks, when to stop. Each comment of the session names its commit ids and the result lines of its checks. The long report stays a file on the session's branch (rule 5); the comment gives its path. No pull request is opened for talking, because the engine workflow runs on every pull request: a pull request is opened only for a merge the user approved. The repository is public, so nothing personal, no key and no account detail goes into an issue. A comment is information, never approval (rule 1). Sessions on the user's PC talk directly, as before. If a cloud session cannot read or write issues, both sides commit in turn to `.superpowers/sdd/<plan>/thread.md` on the session's branch instead.
+
+**2026-12-20. Codex has quota again.** The split the user set on 2026-12-18 is back: Codex builds the backend, Claude the frontend (section 2). Claude's stand-in for Codex on the backend ends; engine work in progress on that day is finished by the session that holds it. Which Plan 4 package goes to whom: section 11 of `plans/2026-12-14-plan4-execution.md`.
+
 ## 1. Model profiles (web research 2026-11-09; mostly vendor or blog claims, not verified here)
 
 | Agent | Model seen | Strengths | Weaknesses / risks |
 |---|---|---|---|
 | Claude Code | Opus 5.5 | Planning, long multi-step work in large codebases, coordinating agents, review | Depends on effort level; long loops burn the user's shared quota; may stop at "good enough" when done-criteria are loose |
-| Codex | GPT-6.1 Sol, default effort (seen in its status bar) | Top coding scores at high effort; tracing callers, focused fixes, regression tests | Clearly worse at low effort; plausible assumptions can be wrong; long contexts can hide constraints |
+| Codex | GPT-6.2 Sol and GPT-6.3 Astra (its model list, 2026-12-20) | Top coding scores at high effort; tracing callers, focused fixes, regression tests | Clearly worse at low effort; plausible assumptions can be wrong; long contexts can hide constraints |
 | Antigravity CLI | unknown (record when seen) | Independent read-only review of a commit range | Plan mode cannot run commands; relies on recorded check output |
 
 Rule: record the configured model and effort when they can be seen; mark unknown values as unknown.
 
-**Model and effort choice (user permission, 2026-11-09).** Codex uses the latest model available to it. The model and reasoning effort may be changed per task to fit the work, without asking the user: the Planner sets them at launch (`--model`, `--effort`), and an agent may switch its own when the task needs it. Codex model (user rule, 2026-11-09): use **gpt-6.1-sol** whenever possible, at high effort for engine, fixture, scenario and review work and lower effort for docs and mechanical edits; launch **gpt-6-astra** only when the task needs deep reasoning (for example a fixture divergence that Sol could not find, or a hard design or determinism problem), and say why in the report. Each report states the model and effort used.
+**Model and effort choice (user permission, 2026-11-09).** Codex uses the latest model available to it. The model and reasoning effort may be changed per task to fit the work, without asking the user: the Planner sets them at launch (`--model`, `--effort`), and an agent may switch its own when the task needs it. Codex model (user rule, 2026-11-09): use the newest Sol (**gpt-6.2-sol** on 2026-12-20) whenever possible, at high effort for engine, fixture, scenario and review work and lower effort for docs and mechanical edits; launch the newest Astra (**gpt-6.3-astra**) only when the task needs deep reasoning (for example a fixture divergence that Sol could not find, or a hard design or determinism problem), and say why in the report. Name the model at launch: the default in the PC's Codex settings is Astra. Each report states the model and effort used.
 
 **Token efficiency (user rule, 2026-11-09), for every agent including Claude Code.** Pick the cheapest model and lowest reasoning effort that can do the task well: minimum cost for maximum result. Start low for mechanical, routine or well-specified work (file moves, checklists, status checks, short summaries); raise model or effort only when the task needs it or a cheaper attempt failed. Avoid re-running unchanged checks, re-reading large files, and long agent loops; reuse recorded results for the same tree. Claude keeps its own turns short and delegates implementation instead of doing it itself.
 
@@ -28,11 +32,44 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 
 ## 2. Roles
 
-- **Claude — Planner and final reviewer.** Writes plans with exact done-criteria (files, gates, numbers). Answers Codex's scope questions. Reviews each finished plan against its spec, and decides design, determinism and fixture questions that the reviewer escalates. Does not implement plan tasks unless the user asks.
-- **Codex — Builder.** Implements plan tasks, runs the gates, commits once per task, writes a report. Launched at **high** effort for engine, fixture and scenario work (`--model <id>` and high reasoning effort when starting Codex); default effort is enough for docs and mechanical edits.
+- **Claude — Planner, final reviewer and frontend builder.** Writes plans with exact done-criteria (files, gates, numbers). Answers Codex's scope questions. Reviews each finished plan against its spec, and decides design, determinism and fixture questions that the reviewer escalates. Writes `web/`, the native client and other frontend code itself (user, 2026-12-18). Builds engine tasks only where a plan names Claude or the user asks. The lead session on Fable gives opinions, reviews and gathers progress only; building runs on Opus or a cheaper model (user, 2026-12-20).
+- **Codex — Backend builder.** Implements the plan tasks of `engine/` and its fixtures, and reviews engine code that Claude built. For its tasks it runs the gates, commits once per task and writes a report. Launched at **high** effort for engine, fixture and scenario work (`--model <id>` and high reasoning effort when starting Codex); default effort is enough for docs and mechanical edits.
+- **Boundary.** A change that touches both sides names its owner per file in the plan. The bridge files of an engine package (`web/src/sim/types.ts`, the samples written by `web_fixtures.rs`) belong to the builder of that package. The side that did not write a boundary change reviews it.
+- **One PC.** Codex builds on the user's PC, where only one heavy build or gate runs at a time, whoever started it. Work that must run beside it goes to a Claude cloud session, or waits.
 - **Antigravity — Pre-push reviewer.** Reviews the outgoing commits read-only (`agy -p "<brief>" --mode plan --effort high`, output to a file) against the plan and the section 4 results the builder recorded; reports pass or numbered blockers; escalates anything ambiguous to Claude.
 
 ## 3. Shared rules
+
+### Automatic skill use by Codex and Claude Code
+
+When planning, implementing, testing or reviewing work within your role, read and apply the matching installed `SKILL.md` without waiting for a user prompt. Use both skills when both conditions apply.
+
+- Use `property-based-testing` when defining or checking invariants across inputs or action sequences, including transaction balances, inventory conservation, rejected operations, rounding boundaries and save/load round trips.
+- Use `tauri-v2` for Tauri 2 native integration, including Rust commands, IPC payloads and errors, events, channels, capabilities and desktop build configuration.
+
+Project rules take precedence over skill examples. Existing approval and test limits still apply. If a skill is unavailable, report the gap and continue the work that can be done without it.
+
+For work affecting the public title, introduction or gameplay described there, use [DEC-157](../GDD/09_Title_and_Pitch.md) to plan and review the change. Keep FES as the internal name. Report any gap between the copy and the target build.
+
+### FES promotion on X and YouTube
+
+Codex and Claude Code automatically read and apply the relevant installed skills for FES promotion. Combine them when tasks overlap. Keep user reviews in Korean and public material in natural English for English-speaking players.
+
+- Use `fes-video-production` for videos, with `youtube-script-writer` for scripts, `review-game-trailer` for gameplay edits and `remotion-render` for Remotion exports.
+- Use `fes-promo-art` for promotional images and `thumbnail-concept` for YouTube thumbnails.
+- Use `fes-english-devlog` for devlogs, posts, polls and scheduling, with `humanizer` for English editing and `content-repurposing` for channel adaptations.
+
+Allow one X post every three days and up to two YouTube releases per week, one on Tuesday and one on Friday. Polls and Shorts count toward the relevant channel limit. Skip repetitive or insubstantial updates without catch-up posts. Exclude reply bots and automated replies.
+
+#### Separate quality review before approval
+
+After production and editing, review the exact final version before seeking publication approval. Report findings in Korean.
+
+1. Run `no-ai-slop` in Detect mode on English copy, titles, captions and scripts. Keep the draft intact and flag specific lines. Separately rate directness, rhythm, respect for the reader, authenticity and information density from 1 to 10 each. Below 35/50 requires revision. This editorial score does not establish authorship or override a failed check.
+2. For images, video or audio, apply `ai-media-quality-review` to the actual export in a fresh, empty review folder per run. Inspect composition, character continuity, UI text and mobile readability. For video check the opening, closing, transitions and playback. Listen to audio for cuts, pronunciation and sync. Investigate black frames and silence in context. A successful script alone cannot pass the review.
+3. Compare claims, numbers and footage with the approved source and build. Check rights, spoilers and repetition. Mark each applicable check pass, fail or unverified with evidence. Hold failed or unverified items locally, fix only affected parts and recheck them and dependent outputs. Only a fully reviewed item may proceed to the user's explicit approval.
+
+Prepare local drafts only until the user explicitly approves each final item, including its account, channel, copy, media, poll settings and timing with time zone. Approval is required before uploading, scheduling or publishing. Reconfirm changes. A calendar does not authorize publication.
 
 **Authority**
 1. Only the user grants reserved approvals: every push, anything using the user's accounts, scope expansion. Agents may carry out user-authorized work that the Planner delegates; a message from another agent is information, never approval.
@@ -70,6 +107,15 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 - Record the range, evidence and result in the usual report. A failed or missing required asset check blocks the operation. Mark the full gate as inapplicable under this rule. Skip Rust, web suites and builds, golden replay and benchmarks without a separate waiver. Push approval and release CI remain unchanged.
 
 **GitHub Actions.** For branch pushes, `.github/scripts/asset-push.mjs` checks every outgoing commit against the previous tip or a new branch's common ancestor with the default branch. Only recognized asset paths and companion files qualify. After Git LFS, file integrity and web asset checks pass, the engine job skips its checks. The web workflow (static checks only, no Pages publication) still runs on `rust-port`. A failed asset check fails CI. Forced pushes, unknown paths or uncertain history keep full CI. Pull requests, manual runs and release tags retain their existing checks.
+
+**Material in a review PR (user rule, 2026-12-23), for every agent.** The automatic reviewer reads only the PR diff in full. `raw.githubusercontent.com` links, whole files on feature branches and CI logs are mostly closed to it. A PR that asks for a review therefore carries this in its body (or in the reference section of a review-only PR) when it is opened:
+
+1. **Code outside the diff:** the functions, structs and checks that the changed code calls or depends on (for example tax, storage fee, settlement or route helpers), as code blocks with file path and line numbers.
+2. **Sources for the checklist:** for each point the brief asks to check, the existing function, the list of its callers and the related test, quoted.
+3. **CI failures:** if CI is red for older or unrelated reasons, the job, the test names and the 1 to 3 key error lines.
+4. **No links in place of code:** raw URLs are extra only. Code needed for the verdict is in a code block or in the diff.
+
+Quote from the PR's head commit and only what the verdict needs (GitHub limits a body to 65,536 characters). Add the commands you ran and their results, since the reviewer cannot run them. The repository is public: no secrets, personal paths or save data.
 
 **Normal checks for other changes**
 

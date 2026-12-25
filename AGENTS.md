@@ -5,14 +5,14 @@ Three AI agents work on this project, each in one role. Since 2026-12-17 (user r
 
 | Role | Agent | Does | Does not |
 |---|---|---|---|
-| Planner | Claude Code | Writes and reviews plans and specs; checks finished work against them; settles design, determinism and fixture questions; hands out tasks with model and effort | Implement plan tasks unless the user asks |
-| Builder | Codex | Executes plan tasks: code, tests, gates, one commit per task, a report per task | Change a plan's scope; push |
+| Planner, final reviewer, frontend builder | Claude Code | Writes and reviews plans and specs; checks finished work against them; settles design, determinism and fixture questions; hands out tasks with model and effort; writes `web/` and the native client | Build engine tasks, except those a plan names for it |
+| Backend builder | Codex | Executes the plan tasks of `engine/` and its fixtures: code, tests, gates, one commit per task, a report per task; reviews what Claude built | Change a plan's scope; push |
 | Pre-push reviewer | Antigravity CLI (`agy`) | Reviews every outgoing commit read-only before a push, against the plan and the recorded §4 results; reports pass or numbered blockers | Edit code, run builds, or push |
 
 ## Flow
 
 1. Claude writes the plan (with a Korean `.ko.md` copy for the user) and briefs Codex, choosing model and effort for the task.
-2. Codex implements, runs the §4 checks, commits locally, and writes `.superpowers/sdd/<plan>/task-N-report.md` with the check output. Claude subagents build instead only when the user asks Claude to run the work.
+2. Codex implements, runs the §4 checks, commits locally, and writes `.superpowers/sdd/<plan>/task-N-report.md` with the check output. Claude sessions or subagents build frontend work, and engine work only where a plan names them or the user asks (rules file, section 2).
 3. Claude checks the report against the plan; gaps go back to Codex.
 4. Before a push, Antigravity reviews the outgoing range (`agy -p "<brief>" --mode plan --effort high`, run from the checkout, read-only, output saved to `.superpowers/sdd/<plan>/gate-report.md`). Asset-only pushes are reviewed against the asset checks in §4. Consultation documents (plans, specs and research notes still under discussion) skip this review; code never does.
 5. A push happens only after Antigravity's pass **and** the user's yes.
@@ -20,7 +20,7 @@ Three AI agents work on this project, each in one role. Since 2026-12-17 (user r
 ## Key rules (see the full file)
 
 - **Everything delivered to the user is in Korean.** Code, commits and agent-to-agent files are in English.
-- Codex uses gpt-6.1-sol where possible and gpt-6-astra only for deep reasoning; model and reasoning effort may be changed per task without asking the user.
+- Codex uses the newest Sol model where possible (gpt-6.2-sol on 2026-12-20) and the newest Astra (gpt-6.3-astra) only for deep reasoning; model and reasoning effort may be changed per task without asking the user.
 - Token efficiency for every agent, Claude included: the cheapest model and lowest effort that do the task well; raise only when needed.
 - Near a usage limit, an agent writes `handover.md` and an agent with quota left continues the work (see the rules file).
 - Only the user approves pushes, account work and scope expansion.

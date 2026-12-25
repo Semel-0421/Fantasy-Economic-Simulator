@@ -12,6 +12,7 @@
 - DEC-153 to DEC-156: seasons, stage 1. Farms harvest by a calendar with a forecast; every good spoils at its own rate; households buy fresh food first; kept grain is offered until the next harvest. `market.decay` is gone. Values are placeholders.
 
 ## 2026-12-22
+- DEC-157 confirms the [public title, introduction and review criteria](09_Title_and_Pitch.md) · [한국어판](09_Title_and_Pitch.ko.md). FES remains the internal name. (Recorded as DEC-152 on `rust-port`; renumbered at the M3 merge of 2026-12-25, because DEC-152 was given to the stock market on the plan branch the same day.)
 - DEC-150: owner habits and state aid policy. Groups are calculating, customary or frugal toward aids; a nation may mandate a dear necessity's aid or subsidise its least-aided necessity's aid. Values are placeholders.
 
 ## 2026-12-21

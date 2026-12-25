@@ -503,6 +503,13 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Limits: measured on seeds 1, 2 and 3 over 30 years (`.superpowers/sdd/plan4a/measurement.md`); full reserve, the coins of each continent and the share counts held every turn. No bank was recapitalised and no bank's share count changed, so rule 9 has run only in tests. The private banks' loans stay under 8,000 a continent beside 0.16M to 0.5M of time deposits. Every write-off was margin debt borne by a bank's capital, 9,000 to 103,000 a continent. On five of six continents the funds could not pay the households' redemptions in full in 7 to 12 of the 30 years; a fund cannot sell venture shares. No value was tuned from the measurement. A save from before 4a does not load. The screens are not drawn yet.
 - Impact: [SYS-BANKING](systems/SYS_BANKING.md), SYS-MARKETS, SYS-INTEREST-GROUPS, statistics, 02_Data_Formats; amends DEC-036 (deposit interest), DEC-044 (bank run), DEC-099 (price cover), DEC-129, DEC-131, DEC-133
 
+### DEC-157 Public game title and introduction
+- Date: 2026-12-22
+- Decision: [Confirmed, user] **Why Save the World When You Can Buy It?** / **세상을 살 수 있는데 굳이 구해야 할까?**. Internal name stays Fantasy Economic Simulator (FES).
+- Use the [English pitch](09_Title_and_Pitch.md) and [Korean pitch](09_Title_and_Pitch.ko.md) for the exact subtitles, introductions and review criteria. Preserve the choice to remain a traveling merchant (DEC-063).
+- Number: recorded as DEC-152 on `rust-port` on 2026-12-22; renumbered to DEC-157 at the M3 merge (2026-12-25), because DEC-152 was given to the stock market on the plan branch the same day.
+
+
 ### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
 - Date: 2026-12-08
 - Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).

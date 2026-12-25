@@ -67,7 +67,7 @@ flowchart LR
 | P16 | Group investment (new facilities, level-ups, roads; one project per group a year), closure after two losing years | SYS-INTEREST-GROUPS, SYS-PRODUCTION | Done (closure built, off: DEC-120) |
 | P17 | Large merchant groups and aggregate flows cross continents (65% share), exchanging at international banks; continental goods (DEC-096) | SYS-MERCHANTS | Done |
 | P13d | Price index from published totals (DEC-062), retuning with a ten-year sample run, turn cost within +1.5 ms | SYS-BANKING | Done |
-| P18 | Hexagonal tile map, with the map and nodes generated from the seed; state land development moves onto tiles (DEC-075) | SYS-INFRASTRUCTURE | Before front-end work |
+| P18 | Hexagonal tile map, with the map and nodes generated from the seed; state land development moves onto tiles (DEC-075) **[amended 2026-12-25, approved by the user]** From the tile map on the map is made by a tool once per data set, not per game, and is built in M3; state projects take tiles (tile design, 7.1 and 7.7). | SYS-INFRASTRUCTURE | Before front-end work |
 | P19 | War system; the army's safety effect (DEC-074) is its first piece | | Later |
 
 ## Remaining work by priority (2026-11-04)

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-25
+- Tile territory and tile movement approved by the user (design `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md`): tolls per territory, free and planned travel, roads on tiles. DEC-014, DEC-016, DEC-017, DEC-025, DEC-026, DEC-027, DEC-054, DEC-072, DEC-075 and DEC-151 amended, with the matching system documents, roadmap P18, the hex trails design and the catalogue. It holds from the tile map on; the engine is not changed yet.
+
 ## 2026-12-24
 - DEC-148: a state in trouble lowers its coin (Plan 4c). Coin credibility, fiscal credit and national credibility; emergencies; debasement and reminting; a standard coin, quality and trust per continent; hoards of households and of the player; recoinage; six kinds of article and the `credibility` view. DEC-146 amended: only standard minting keeps to the path. Values are placeholders; not measured yet.
 - DEC-120 amended: the cash of a facility that closes is split by shares, so holders outside its group get their part; its shares and short sales end. A farm due to close stops sowing and closes after its standing crop is harvested.

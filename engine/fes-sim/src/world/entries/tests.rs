@@ -230,6 +230,33 @@ fn a_road_on_the_way_never_slows_it_and_moves_no_land() {
     }
 }
 
+#[test]
+fn paving_changes_no_pair() {
+    let mut crowded = 0;
+    for seed in SEEDS {
+        let mut sample = Sample::random(seed);
+        sample.config.trail_max_per_place = 2;
+        let pairs = |sample: &Sample| -> Vec<_> {
+            let entries = sample.entries();
+            entries.iter().map(|e| (e.from, e.to)).collect()
+        };
+        let bare = pairs(&sample);
+        for every in 1..6 {
+            for tile in 0..sample.tiles().terrain.len() {
+                if sample.roads.grade(tile) != RoadGrade::None {
+                    let paved = [RoadGrade::Road, RoadGrade::Paved][usize::from(tile % every == 0)];
+                    sample.roads.set_grade(tile, paved);
+                }
+            }
+            sample.roads.settle();
+            assert_eq!(pairs(&sample), bare, "seed {seed}: every {every}");
+        }
+        sample.config.trail_max_per_place = 20;
+        crowded += usize::from(pairs(&sample).len() > bare.len());
+    }
+    assert!(crowded > 20, "the limit drops ways on {crowded} maps only");
+}
+
 /// The gates of a way, worked out from the regions of its tiles.
 fn expected_gates(sample: &Sample, e: &LandEntry) -> Vec<Gate> {
     let nation = |region: i32| sample.nodes.ancestor_at(region, WorldLevel::Nation);

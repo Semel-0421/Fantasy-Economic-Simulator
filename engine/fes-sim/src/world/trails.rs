@@ -73,7 +73,9 @@ pub fn compute_trails(
             tiles: path,
         });
     }
-    keep_cheapest(&mut trails, config.trail_max_per_place as usize);
+    keep_first(&mut trails, config.trail_max_per_place as usize, |t| {
+        (t.travel_turns, t.cost_per_unit)
+    });
     Ok(trails)
 }
 
@@ -97,22 +99,23 @@ fn charge_floor(config: &SimulationConfig, road: Option<(i32, i32)>, turns: i64)
     ((top + by - 1) / by).max(least)
 }
 
-/// Drops every trail that one of its ends does not list among its `most` cheapest.
-pub(super) fn keep_cheapest(trails: &mut Vec<Trail>, most: usize) {
-    let mut ways: Vec<(i32, i32, i32, i32, usize)> = Vec::with_capacity(2 * trails.len());
-    for (k, t) in trails.iter().enumerate() {
-        ways.push((t.a, t.travel_turns, t.cost_per_unit, t.b, k));
-        ways.push((t.b, t.travel_turns, t.cost_per_unit, t.a, k));
+/// Drops every way that one of its ends does not list among its `most` first by `rank`, then by the
+/// other end.
+pub(super) fn keep_first<R: Ord>(ways: &mut Vec<Trail>, most: usize, rank: impl Fn(&Trail) -> R) {
+    let mut order = Vec::with_capacity(2 * ways.len());
+    for (k, way) in ways.iter().enumerate() {
+        order.push((way.a, rank(way), way.b, k));
+        order.push((way.b, rank(way), way.a, k));
     }
-    ways.sort_unstable();
-    let mut listed = vec![0; trails.len()];
-    for own in ways.chunk_by(|x, y| x.0 == y.0) {
+    order.sort_unstable();
+    let mut listed = vec![0; ways.len()];
+    for own in order.chunk_by(|x, y| x.0 == y.0) {
         for way in own.iter().take(most) {
-            listed[way.4] += 1;
+            listed[way.3] += 1;
         }
     }
     let mut ends = listed.into_iter();
-    trails.retain(|_| ends.next() == Some(2));
+    ways.retain(|_| ends.next() == Some(2));
 }
 
 /// The ends trails may have, cities and villages, with their tiles, by node index.

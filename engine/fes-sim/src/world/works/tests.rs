@@ -253,3 +253,30 @@ fn works_are_read_as_written_and_a_wrong_section_is_refused() {
         );
     }
 }
+
+/// The dead end beside a kept way does not take the tile of the city from it.
+#[test]
+fn the_tile_of_a_city_goes_to_the_way_that_is_kept() {
+    let mut shared = 0;
+    for seed in 0..200 {
+        let built = Built::new(seed);
+        let works = built.works();
+        let sample = &built.sample;
+        let of = |t: usize| (sample.roads.grade(t), sample.holders.nation(t));
+        let kept = |t: usize| works.at(t).any(|w| w.holder != WorkHolder::Nobody);
+        for tile in 0..sample.tiles().terrain.len() {
+            let is_city = sample.tiles().node_key[tile].is_some()
+                && works.at(tile).any(|w| {
+                    let place = sample.land.of(tile);
+                    [w.from, w.to].contains(&place)
+                        && sample.nodes.level_of(place) == fes_core::WorldLevel::City
+                });
+            let mut near = sample.tiles().neighbours(tile);
+            if is_city && near.any(|next| of(next) == of(tile) && kept(next)) {
+                assert!(kept(tile), "seed {seed}, tile {tile}");
+                shared += 1;
+            }
+        }
+    }
+    assert!(shared > 0);
+}

@@ -100,8 +100,11 @@ impl Walk<'_> {
                 Vec::new()
             };
             ends.extend(joined.iter().map(|&next| self.cities[next]));
+            // The tile of a city on a kept way is not for a dead end beside it.
+            let is_ours = |next: &usize| self.joins[start] || !self.joins[*next];
+            let ours: Vec<usize> = joined.into_iter().filter(is_ours).collect();
             let new = |next: &usize| !std::mem::replace(&mut self.done[*next], true);
-            open.extend(joined.into_iter().filter(new));
+            open.extend(ours.into_iter().filter(new));
         }
         ends.remove(&-1);
         let from = ends.first().copied();

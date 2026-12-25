@@ -242,9 +242,9 @@ fn paving_changes_no_pair() {
         };
         let bare = pairs(&sample);
         for every in 1..6 {
-            let size = sample.tiles().terrain.len();
-            let laid = (0..size).filter(|&tile| sample.roads.grade(tile) != RoadGrade::None);
-            for tile in laid.collect::<Vec<_>>() {
+            let tiles = 0..sample.tiles().terrain.len();
+            let road = |&tile: &usize| sample.roads.grade(tile) != RoadGrade::None;
+            for tile in tiles.filter(road).collect::<Vec<_>>() {
                 let paved = [RoadGrade::Road, RoadGrade::Paved][usize::from(tile % every == 0)];
                 sample.roads.set_grade(tile, paved);
             }

@@ -207,7 +207,7 @@ impl DetailedJob<'_> {
         if node != source {
             // An empty vehicle has nothing to save by a slower way.
             let roads = self.p.roads;
-            if let Some(route) = roads.next_hop_within(self.p.routes, node, source, 0) {
+            if let Some(route) = roads.hop_under_way(self.p.routes, node, source, 0) {
                 self.depart(row, node, route);
             }
             return;
@@ -244,7 +244,7 @@ impl DetailedJob<'_> {
         let ids = self.carriage_ids(row);
         let left = self.weeks_for_load(&ids);
         let roads = self.p.roads;
-        let Some(route) = roads.next_hop_within(self.p.routes, node, target, left) else {
+        let Some(route) = roads.hop_under_way(self.p.routes, node, target, left) else {
             return;
         };
         let mut blocked = false;

@@ -20,8 +20,7 @@ pub struct ScenarioRules {
     pub random_events_off: bool,
     /// Random route encounters (the player's trips and the merchants') do not roll.
     pub encounters_off: bool,
-    /// Scripted raids waiting for the player's next trip on a route: (route, cargo loss permille).
-    pub pending_raids: Vec<(i32, i32)>,
+    pub pending_raids: Vec<PendingRaid>,
     /// The protected opening (spec 5.3): the first goods bought sell for 1.5 times what was paid,
     /// until the first sale.
     pub opening: Opening,
@@ -29,6 +28,15 @@ pub struct ScenarioRules {
     pub stored_delivery: Option<super::OpeningDelivery>,
     /// Licences are sold at every town of a nation, not only at its core towns.
     pub licences_anywhere: bool,
+}
+
+/// A scripted raid waiting for the player's next trip between two places. It holds the ends: route
+/// ids move when the entries are built again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingRaid {
+    pub from: i32,
+    pub to: i32,
+    pub loss_permille: i32,
 }
 
 /// The protected opening's progress.

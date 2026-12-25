@@ -2,7 +2,7 @@
 //! effects, each mapped onto a system that already exists (market modifiers, encounters, shares,
 //! licences, the player's cart and coins).
 use super::defs::{Effect, EventDef, FacilityKey, Goal, ScenarioDef, Trigger};
-use super::rules::ScenarioRules;
+use super::rules::{PendingRaid, ScenarioRules};
 use crate::agents::asset_prices::PLAYER_HOLDER;
 use crate::agents::banks::BankState;
 use crate::agents::cargo::{CargoLot, CargoTable, PLAYER_CART};
@@ -507,12 +507,17 @@ fn release_reward(ctx: &mut SimContext, node: i32, reward: i64) -> i32 {
 }
 
 fn raid(ctx: &mut SimContext, from: &str, to: &str, loss_permille: i32) {
-    if let Ok(route) = Keys(ctx).route(from, to) {
-        ctx.services
-            .get_mut::<ScenarioRules>()
-            .pending_raids
-            .push((route, loss_permille));
-    }
+    let Ok(route) = Keys(ctx).route(from, to) else {
+        return;
+    };
+    let routes = ctx.services.get::<RouteTable>();
+    let raid = PendingRaid {
+        from: routes.from[route as usize],
+        to: routes.to[route as usize],
+        loss_permille,
+    };
+    let rules = ctx.services.get_mut::<ScenarioRules>();
+    rules.pending_raids.push(raid);
 }
 
 fn price_shock(ctx: &mut SimContext, e: &Effect) {

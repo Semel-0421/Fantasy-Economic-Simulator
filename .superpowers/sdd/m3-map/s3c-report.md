@@ -48,7 +48,7 @@ Removed tests: none.
 
 Neighbours run: library tests `merchants`, `production`, `facilities`, `input_store`, `investment`; integration tests `merchant`, `input_reach`, `forecast`, `input_store`, `household_reach`, `systems_production`, `requests_post`, `facility`, `road_distance`, `start_money`. All pass but one:
 
-- `agents::facilities::remote_sale_tests::quarterly_facility_sales_registered`: the world registers 51 systems, the recorded list `build/systems.json` holds 48. This work registers no system, so I take it as older than it; I did not run the test on the base commit.
+- `agents::facilities::remote_sale_tests::quarterly_facility_sales_registered`: the world registers 51 systems, the recorded list `build/systems.json` holds 48. It fails the same way on the map branch at `07e9eaab`, which does not have this work.
 
 ## Not checked
 

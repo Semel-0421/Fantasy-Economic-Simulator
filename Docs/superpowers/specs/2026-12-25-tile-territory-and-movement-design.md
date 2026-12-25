@@ -299,6 +299,7 @@ For balancing: the open charge was set when 1 gold was the smallest charge. It i
 **Entries of the route table** (W4), worked out from the tiles:
 
 1. *Road entries.* From every city along the roads to each next city; other cities stop the walk, villages do not. Each village met on the way gets an entry with that city. So a merchant from city to city is not halted at every village.
+   **Amended 2026-12-25 (user, "A안으로"): a detour over a city replaces the entry.** A walk gets round a city on the next road tile, so the rule above gave a city of the large map 110 ways out on average (231 at most), against the "villages along its roads and up to about five cities" of section 9. A land entry is therefore dropped when a chain over one city takes at most (1000 + k) permille of the entry's own time, in exact time before rounding to weeks. `road.entry_detour_permille`, k = 250 (placeholder for balancing; 0 drops an entry only when the chain is no slower). Counted on the first new map: 14.8 ways out of a city on average (27 at most), 10,268 land entries for 53,556, and 88.2% of the city pairs of a continent within 8 weeks for 93.7%. The pairs that lose their entry are reached over the city, up to a quarter slower before rounding.
 2. *Open entries.* Two settlements of one continent whose lands touch and that have no road entry: today's trail rule with its limits (3 weeks, 4 per place).
 3. *Water entries* from `map_routes.csv`.
 

@@ -8,10 +8,11 @@ built, part 3 (quote of three ways and ranking) is planned only; `commands/trave
 
 - **Views** (`fes_sim::views`): `MapTilesView.land: Option<MapLandView {holder, road, flow, shore}>`,
   left out of the JSON for a set without the columns; `player_place(ctx) -> Option<PlayerPlaceView
-  {node, tile, region, on_the_road, destination, arrival_turn}>`; `tiles_in_reach(ctx, walked,
-  guards) -> Result<Vec<TileInReach {way, time_permille, left_permille, carriage, base_fee, guards,
-  currency, tolls, danger, affordable}>, RejectReason>`. `walked` are the steps already queued for
-  this week.
+  {node, tile, region, on_the_road, destination, arrival_turn}>`; `tiles_in_reach(ctx, walked:
+  &WalkTiles, guards) -> Result<Vec<TileInReach {way, time_permille, left_permille, carriage, base_fee, guards,
+  currency, tolls, danger, affordable}>, RejectReason>`. `walked` joins the orders already
+  queued for this week: all their tiles, and `guards` if one of them hired some; `guards` alone is
+  the choice of the next order.
 - **Commands** (`PlayerCommand`): `WalkTiles {tiles, guards}`, `LeaveGoods {good, quantity}`.
 - **Events** (`SimEventRecord`): `PlayerWalked {from, to, carriage, base_fee, guards, currency,
   turn}`, `TollPaid {node, coins, currency, turn}`, `GoodsLeft {tile, good, quantity, turn}`. The
@@ -66,7 +67,40 @@ refusal only. No test: the case needs two funds short in one company, a bond of 
 resale gives to the second, and the second's coins between its remainder and that remainder plus
 the price; the resale picks its buyers itself, so the set-up is longer than a few lines.
 
+## Review follow-ups
+
+Tests for 1, 2, 3 and 6 were red before the repair.
+
+1. `9c7b6665` **Preview.** `preview_queued` keeps `loss_evidence` and puts it back; the test compares
+   the evidence (`inventory_write_offs`). Read through the plain fields of `WorldState`: a player
+   command reaches `loss_evidence` by `LeaveGoods`, by `Travel` (encounter) and by delivering a
+   town's request (`consign_bought`); one repair covers all three. **Not restored**, and by reading
+   the code not written by any player command: `journal_archive`, `exchange_budget`,
+   `inventory_notes`, `contract_cash`, `newspapers`, `metal_years`, `stats_history`,
+   `freight_evidence`, `merchant_freight`, `venture_freight`, `price_evidence`,
+   `regional_evidence`, `production_evidence`, and `stats_series` except its public wages. Of the
+   services the commands write `BondOffers` and `CreditStats`; both were restored already.
+2. `04d7425b` **Scenarios.** `WalkTiles` and `tiles_in_reach` answer `ScenarioUnsupported`.
+   `LeaveGoods` needs a player on a tile without a settlement, which a scenario never has: it stays
+   `NotTravelling`.
+3. `5425d72e` **Guards in the view.** See `tiles_in_reach` above; the row's guards are what the next
+   order pays, for all three mixes of earlier and next orders.
+4. `5425d72e` **Note for the client:** the view reads the cart of the running week. Goods that a
+   queued order buys, sells or leaves behind are not counted in carriage, tolls, licence or danger.
+   Said in the doc comment; reading after the queue would need the preview's save and restore.
+5. `27b5b646` **Tests:** `CartFull`; five orders queued in one `step()` (four fit, one rounding, one
+   roll); both outcomes of an encounter.
+6. `e481e333` **Titled goods in the cart: reachable, repaired.** No lot under a carriage contract
+   gets there. But goods returned to a facility's warehouse carry the title of the facility, and
+   `MoveCargo` took that title along into the cart, for instance after the player bought the
+   facility. Then the encounter counted the lot and `take_with_basis` would assert, in `Travel` as
+   well. `move_player_lots` now drops the title. The test is on the cargo table; the whole chain
+   (return, purchase, move, encounter) was not played.
+
 ## Checks
+
+- After the review follow-ups: fmt and clippy clean, 152 tests (the ones above and their
+  neighbours) passed. The lines below are from before.
 
 - fmt and clippy (`--workspace --all-targets --all-features -D warnings`) clean.
 - 290 tests passed after the last merge: the 21 new ones (`walk`, `walk_state`, `tile_view`) and the neighbours (tiles,

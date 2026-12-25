@@ -53,12 +53,12 @@ Read in code: `JournalArchive.periods` (`engine/fes-sim/src/stats/save/journal_a
 
 ## Stage 0: join what exists, in two steps
 
-**0a, pure speed repairs:** `57d17208` (a company's shelves are read from its own cells) and `ba38bc4b` (the quotes of one shelf are shared between its lots).
+**0a, the records and the pure speed repairs:** first the tool correction `d91f7c73` and the records `bd478c68`, which were made on the merged tree before any repair and are the only reference there is (the main branch has none since `2eb307fb`); then `57d17208` (a company's shelves are read from its own cells) and `ba38bc4b` (the quotes of one shelf are shared between its lots).
 
 - Review by the opposite side, with these questions: is the index of an owner's cells right after every path that changes who holds a lot (a sale, a succession, a bankruptcy and its liquidation, a merchant's exit, the move of a seat, a player's command); after the hiring checkpoint is restored and after a rollback; after a load?
 - Then `fes-golden check` on all five recorded runs (one of them is 30 years of the small set) and the full default suite. Every hash must be equal.
 
-**0b, repairs that change behaviour:** the bond offer list, `live_route_origins`, the repairs of the long tests (Hex trails session, not pushed yet). Reviewed apart from 0a. If a hash moves, the records are made again here and nowhere else. The records `bd478c68`, the tool correction `d91f7c73` and the CI steps come in with this step.
+**0b, repairs that change behaviour:** the bond offer list, `live_route_origins`, the repairs of the long tests (Hex trails session, not pushed yet). Reviewed apart from 0a. If a hash moves, the records are made again here and nowhere else. The CI steps `25d0fef8` come in with this step.
 
 ## Stage 1: the baseline and the ranking
 
@@ -87,7 +87,7 @@ Recorded each year:
 | Kind | What it is | Known candidates |
 |---|---|---|
 | K1 | History that sits in the world | the journal archive (memory and save; no weekly time is known to come from it in the game build) |
-| K2 | Finished entries that are not cleared | first suspect: `detailed_carriage`, `carriage_progress` and `aggregate_carriage` of the contract store. A search found no code that removes an entry from them; that is a search, not a proof. Paid debts are not a suspect: they are removed in about ten places (`debts.retain(outstanding > 0)`) |
+| K2 | Finished entries that are not cleared | first suspect: `detailed_carriage`, `carriage_progress` and `aggregate_carriage` of the contract store. A finished carriage keeps its entry with the status `Closed`, and no code that removes one was found under any of the names used. The game build walks these maps whole and skips the closed entries one by one, in places for each row it asks about: `has_open_carriage` (`contract_system/carriage_plan.rs` lines 126 to 135), `carriage/facility_direct.rs` line 129, `carriage/dispatch.rs` line 561, `carriage/market_load.rs` line 146. So this is growth with age in the game itself; how many seconds it costs is not measured. Paid debts are not a suspect: they are removed in about ten places (`debts.retain(outstanding > 0)`) |
 | K3 | Work that walks the whole world once for each item | `agents.banks`, `agents.contracts` in opening weeks, `agents.labor` (as `collect_shelves` did) |
 | K4 | Quotes that scale with lots times routes | `agents.facility_remote_sale`, the hiring survey `queue_facility_hires` |
 | K5 | The level that came with the map | 88 routes where the old map had 54; whether the trails are the cause is not measured |
@@ -170,3 +170,7 @@ Verdict: PASS. F1 to F6 closed; the lead's disagreement on F3, F4 and F6 accepte
 | F9: the worst week of a run moves by some percent on the same machine | Plausible, not measured | G4 with a small margin and a repeat |
 
 Not seen by the reviewer: the branches outside the diff, the Hex trails repairs, any run.
+
+### The lead's own check of the second round
+
+The verdict stands. Both rounds missed one fault of the plan: stage 0a asked for `fes-golden check` while the records came in with 0b, so 0a could not have been carried out. Corrected. The owner index of `57d17208` was read at every place that adds, empties or retitles a lot and at the load: no place is missing. That is a reading, not the review of 0a.

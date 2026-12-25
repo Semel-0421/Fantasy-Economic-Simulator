@@ -1,6 +1,6 @@
 # Tile territory and tile movement: land first, roads on tiles, travel by the week (design)
 
-Status: draft for the user's approval. The user's decisions of 2026-12-25 are in section 2, the lead's calls to check in section 3. Three of those calls meet an approved rule. The user decided B on 2026-12-25; C is put to the user before the approval. Korean copy: `2026-12-25-tile-territory-and-movement-design.ko.md`. After approval a planner writes the implementation plan from this text.
+Status: draft for the user's approval. The user's decisions of 2026-12-25 are in section 2, the lead's calls to check in section 3. Three of those calls meet an approved rule. The user decided B and C on 2026-12-25; A stands for the approval of the whole. Korean copy: `2026-12-25-tile-territory-and-movement-design.ko.md`. After approval a planner writes the implementation plan from this text.
 
 Every number is marked:
 
@@ -31,6 +31,7 @@ The user wants a map that is played: offices administer, land has a holder, the 
 6. **Basis.** "현실 대항해시대와 식민지 확장기 사이 자료를 기반으로 하고 싶음." Real material from between the Age of Discovery and the colonial expansion.
 7. **Land outside a region's range.** "왕령 황무지로 둠". Crown waste: not some region's, not ownerless.
 8. **Toll (call B).** Asked whether the toll is due per territory entered by road and at a port, or at every settlement a road passes: "영토마다". Per territory. This replaces the place of the charge in DEC-014.
+9. **Danger of free movement (call C).** Asked whether it is rolled once per week of movement, or once on reaching a settlement: "주마다". Once per week. Planned movement keeps one roll per trip (DEC-026).
 
 Earlier decisions that stay in force: DEC-151 (the toll is a travel pass paid at departure, no refund), D12 (no turning back; a loaded cart never waits), DEC-072 (state land development), DEC-075 (hex tiles; state development moves onto them), DEC-054 (roads are built, owned, kept up and decay). Section 8 names every place where a detail of an approved text has to change.
 
@@ -38,13 +39,13 @@ Earlier decisions that stay in force: DEC-151 (the toll is a travel pass paid at
 
 The user can overrule each.
 
-**First: three calls that meet an approved rule.** B is decided by the user (section 2, point 8). The user is asked about C before the approval.
+**First: three calls that meet an approved rule.** B and C are decided by the user (section 2, points 8 and 9).
 
 | | Call | Rule it meets |
 |---|---|---|
 | A | **The gate stands on the road.** A toll and the licence check apply when a *road* leads into a territory or across a border. Who crosses the same border off the road pays nothing, needs no licence, cannot be insured and runs the highest danger. This holds on land only: a port is a gate as well (W15). | The lead's outline says "a toll is paid on entering a territory". The user decided on 2026-12-22 that the back way pays no toll (hex trails 5.5). This call keeps both. |
 | B, **decided by the user 2026-12-25** | **The toll is charged per territory entered, no longer per node entered.** Inside one region there is no toll. | DEC-014 charges at every node and rejected "only at jurisdiction borders". Follows from "nodes only administer". State income from tolls falls. The other way, a toll at every settlement a road passes, keeps the words of DEC-014, but tolls pile up on a web of roads where a village stands every few tiles. |
-| C | **In free movement the danger is rolled once per week of movement.** Planned movement keeps one roll per trip. | DEC-026 rejected "roll per travel turn". A free journey has no known end, so one roll at departure cannot price it. The other way, one roll with the whole sum when the player reaches a settlement, keeps the words of DEC-026, but the loss then falls at the town gate and not where the danger was, and the player cannot answer it by turning round. |
+| C, **decided by the user 2026-12-25** | **In free movement the danger is rolled once per week of movement.** Planned movement keeps one roll per trip. | DEC-026 rejected "roll per travel turn". A free journey has no known end, so one roll at departure cannot price it. The other way, one roll with the whole sum when the player reaches a settlement, keeps the words of DEC-026, but the loss then falls at the town gate and not where the danger was, and the player cannot answer it by turning round. |
 
 **The lead's outline.**
 
@@ -627,7 +628,6 @@ Two things follow for the time between the stages. From stage 3 on, whatever cha
 
 For the user:
 
-- Call C of section 3, before the approval (B is decided, 2026-12-25).
 - Call A and the other calls, with the approval.
 - How a place's trading capacity is shared over its ways out (8.4, fault a). No rule is proposed here; the user set this apart as a design of its own. It is needed before stage 3 ends.
 

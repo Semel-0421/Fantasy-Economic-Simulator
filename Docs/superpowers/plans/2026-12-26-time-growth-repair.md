@@ -1,16 +1,19 @@
 # Time growth repair: plan
 
-> Stage level. Stages 0, 1 and 3 can be carried out from this document. The task list of stage 2 is written when stage 1 has produced its table, because the order of the repairs is taken from that table.
+> Stage level. Stages 0, 1 and 3 can be carried out from this document. The task list of stage 2 is written when stage 1 has produced its ranking, because the order of the repairs is taken from it.
+>
+> Revised on 12-26 after the first adversarial review (Gemini, review pull request 58: BLOCKED, six findings). Each finding was checked against the code; the result is in the last section. **Nothing starts before the second review and the user's word.**
 
 **Goal:** a week of the game costs by the size of the living world, not by its age, so that a 10-year run of the large set is practical and the balancing runs can be made.
 
-**Approach:** measure the growth per year inside one run of the game build, rank systems and saved sections by growth, repair by kind, accept under ratios taken inside one run.
+**Approach:** join what exists; run a 10-year baseline of the game build on the joined tree; rank every part by the seconds it adds to that run; repair by kind; accept under a gate measured in one session.
 
 **Sources:** decision log, entries of 12-25 and 12-26 (`Docs/superpowers/research/2026-12-23-decisions-and-patch-log.md`); the bench report `.superpowers/sdd/m3-after/bench-and-fixtures.md` on `claude/eager-planck-4wbhpn`; the long-run tool `engine/fes-sim/tests/long_run_report.rs` on `claude/relaxed-rubin-2zlkts`.
 
 ## Decided by the user, not open in this plan
 
 - Speed work comes before balancing (12-26).
+- An adversarial review by Gemini comes before the work; after the first round the findings are checked and a second review is asked for (12-26).
 - The 30-year run is cut at 10 years and is made again once, after the repairs are joined (12-25).
 - Tests are gates for technical faults and are checked mechanically. No gate pins recorded numbers of the economy (12-22).
 - Results stay deterministic: fixed point, fixed order, no float, equal with one and with several workers.
@@ -35,72 +38,121 @@ Large set ("fullscale"), seed 1.
 | Saved sections at week 104 | `stats.history` 369 MB, `agents.contracts` 78 MB, `economy.markets` 48 MB | `B` lines |
 | Peak memory | 3.19 GB (week 52), 3.51 (104), 3.70 (156), 4.09 (208), 4.35 (260) | tool |
 
-The long run is built with the features `testing,scenario`, runs four whole-world checks of the tool every week, uses three workers and is on the tree before `57d17208` and `ba38bc4b`. Its seconds are therefore not the game's: in the bench the build with `testing` had a mean of 17.7 s where the game build had 4.8 s. The listed systems add up to about half of an ordinary week of the long run; the other half is outside the systems (turn opening, event dispatch, turn end, the feature's self-checks, the tool's checks) and is not split yet.
+The long run is built with the features `testing,scenario`, runs four whole-world checks of the tool every week, uses three workers and is on the tree before `57d17208` and `ba38bc4b`. Under `testing` a reused quote is computed again to be compared, so the second repair does not even show there. More than that: under `testing` every hiring checkpoint of a quarter's opening writes the whole statistics section **with all archived quarters** and a copy of the whole world, to compare (`stats/save/rollback.rs` lines 31 to 40, `hiring/checkpoint.rs` line 38); the game build copies neither. So the checking build has a growth with age of its own, in the opening weeks above all, and no constant factor takes it out. These figures show that something grows; how much of it is in the game is **not known**, and they are not the source of the ranking.
 
 Read in code: `JournalArchive.periods` (`engine/fes-sim/src/stats/save/journal_archive.rs`) gets one encoded period at each quarter close and no code removes one. About 46 MB a quarter in the large set.
 
 ## Principles
 
-1. **Cost follows the living world.** A week's time and the size of a save may grow only as fast as a named count of the living world grows (groups, facilities, merchants, lots, open contracts, accounts, routes). Growth with the mere age of the world is a fault.
-2. **Three numbers are kept apart:** the level of the game build, the growth with age, and the overhead of the checking builds. A figure is never quoted without saying which build produced it.
-3. **Order by growth.** Repairs are ordered by growth per year, not by seconds today. A part that is slow but flat is a matter of the level and comes after the parts that grow.
+1. **Cost follows the living world.** A week's time, the memory of a running game and the size of a save may grow only as fast as a named count of the living world grows.
+   - *Living* is an entry that can still act or be acted on: a lot that holds units, a contract that has not ended, a debt that is not paid, an account with an owner.
+   - A count that rises year after year while people, facilities and merchants do not is a fault of its own: finished entries that are not cleared. It is no excuse for cost.
+   - History kept for audits and statistics is not living world. It may grow on disk inside its window. It may cost nothing in a week's time, in the memory of a running game or in a save that is written often.
+2. **Three numbers are kept apart:** the level of the game build, the growth with age, and the overhead of the checking builds. A figure is never quoted without the build that produced it.
+3. **Order by seconds, not by ratios.** Each part is ranked by the seconds it adds to the 10-year baseline. Two lists: *growth*, the seconds above the part's own level of year 2, summed over the run; *level*, the part's flat seconds summed over the run. A part under one percent of the run is left out of both. The growth list is worked first, because growth is what stops long runs; the level list serves rule 16.
 
-## Stage 0: join what exists
+## Stage 0: join what exists, in two steps
 
-- Speed repairs `57d17208` (a company's shelves are read from its own cells) and `ba38bc4b` (the quotes of one shelf are shared between its lots).
-- The bond offer list repair and the refresh of `live_route_origins` (Hex trails session, not pushed yet), with the repairs of the long tests.
-- The golden records made again on the merged tree (`bd478c68`) and the tool correction `d91f7c73`.
-- Check: an independent review of each unit, then the full default suite once on the joined tree. The records are made again only if a world hash moved.
+**0a, pure speed repairs:** `57d17208` (a company's shelves are read from its own cells) and `ba38bc4b` (the quotes of one shelf are shared between its lots).
 
-## Stage 1: the growth table (no engine change)
+- Review by the opposite side, with these questions: is the index of an owner's cells right after every path that changes who holds a lot (a sale, a succession, a bankruptcy and its liquidation, a merchant's exit, the move of a seat, a player's command); after the hiring checkpoint is restored and after a rollback; after a load?
+- Then `fes-golden check` on all five recorded runs (one of them is 30 years of the small set) and the full default suite. Every hash must be equal.
 
-From the 10-year run that is going on now (cut at week 520), per year: an ordinary week, an opening week, the time of each system, the size of each saved section, peak memory.
+**0b, repairs that change behaviour:** the bond offer list, `live_route_origins`, the repairs of the long tests (Hex trails session, not pushed yet). Reviewed apart from 0a. If a hash moves, the records are made again here and nowhere else. The records `bd478c68`, the tool correction `d91f7c73` and the CI steps come in with this step.
 
-Added to the tool for the next run:
+## Stage 1: the baseline and the ranking
 
-- the time outside the systems, split into turn opening, event dispatch, turn end and the tool's own checks;
-- the counts of the living world each year: groups, facilities, merchants, lots, open contracts, bank accounts and loans, routes;
-- one 3-year run of the game build (no `testing`; the tool's checks once a quarter) on the joined tree, to get the overhead factor of the checking build.
+No engine change except timers of the feature `probe`, which do not touch results.
 
-Result: one table that ranks every system and every saved section by year N over year 1, with the living count each of them should follow. A part whose growth is faster than its count is a repair of stage 2.
+**The baseline:** 10 years, large set, seed 1, on the tree of stage 0, **game build** (no `testing`), **one worker** (as rule 16 measures), no check of the tool inside the timed span.
 
-## Stage 2: repairs by kind, in the order of the table
+Recorded each week:
+
+- the wall time; the time of each system;
+- apart from the systems: the turn opening, the capture of the hiring checkpoint, the hiring survey, the event dispatch of each phase, the turn end.
+
+Recorded each year:
+
+- the size of each saved section; peak memory;
+- the living counts: groups, facilities, merchants, lots that hold units, open contracts, unpaid debts, accounts, loans, routes;
+- for the contract store and the banks, the length of each list and map split into finished and open entries (`detailed_carriage`, `carriage_progress`, `aggregate_carriage`, `intermediation.debts`, `tolls`, `claims`);
+- length against capacity of the largest containers.
+
+**The health run** is separate: the build with checks on the same tree for 5 years, where bankruptcies, exits and moves of a seat happen. The 10-year run that is going on now (old tree, checks every week) counts as a health run of the old tree and as nothing else.
+
+**Result:** the two lists of principle 3, each part with the living count it should follow.
+
+## Stage 2: repairs by kind, in the order of the ranking
 
 | Kind | What it is | Known candidates |
 |---|---|---|
-| K1 | State that piles up | the journal archive; whatever else the `B` lines show growing without a living count |
-| K2 | Work that walks the whole world once for each item | `agents.banks`, `agents.contracts` in opening weeks, `agents.labor` (as `collect_shelves` did) |
-| K3 | Quotes that scale with lots times routes | `agents.facility_remote_sale`, the hiring survey `queue_facility_hires` |
-| K4 | The level that came with the map | 88 routes where the old map had 54; whether the trails are the cause is not measured |
+| K1 | History that sits in the world | the journal archive (memory and save; no weekly time is known to come from it in the game build) |
+| K2 | Finished entries that are not cleared | first suspect: `detailed_carriage`, `carriage_progress` and `aggregate_carriage` of the contract store. A search found no code that removes an entry from them; that is a search, not a proof. Paid debts are not a suspect: they are removed in about ten places (`debts.retain(outstanding > 0)`) |
+| K3 | Work that walks the whole world once for each item | `agents.banks`, `agents.contracts` in opening weeks, `agents.labor` (as `collect_shelves` did) |
+| K4 | Quotes that scale with lots times routes | `agents.facility_remote_sale`, the hiring survey `queue_facility_hires` |
+| K5 | The level that came with the map | 88 routes where the old map had 54; whether the trails are the cause is not measured |
 
 Each repair is one unit with its own review. Conditions for a unit:
 
-- Results unchanged: the world hash of the five recorded runs and of the bench is equal before and after, with one and with four workers. The exception is the retention of K1, which changes the save and needs a new save version and new records.
-- An index that is derived and not saved is rebuilt at load. Check: save, load and play on equals playing on, with the stale checks of the feature `testing`.
-- A value that is reused (a memo) is compared with a fresh one under the feature `testing`, as `ba38bc4b` does.
+- Results unchanged: `fes-golden check` equal on all five recorded runs; the world hash of the bench equal with one and with four workers.
+- Every derived index, not only a reused quote, is compared with a fresh rebuild under `testing`. The owner index of `57d17208` has this comparison when its section is written; that is enough only if the section is written after every path of the list in stage 0a, which the review of 0a settles.
+- A test of the way back: take the hiring checkpoint, change what the index follows, restore, compare with a fresh rebuild. The same after a load and after a player's command.
+- A unit that adds a derived index also passes the 5-year health run of the large set.
+- K1 only: every saved section other than `stats.history` is byte-equal before and after, over the 30-year run of the small set.
+
+**K1 gets a short design of its own before any code.** The facts, read in code on 12-26:
+
+- No game code reads an old period. `read_period` and `fold_archived_quarter` are called by tests and by one example (`examples/metals_report.rs`) only. No audit, restatement or fraud discovery goes back to the archive today; the statistics keep their own windows.
+- `reconciliation` is kept for each turn. A load refuses a turn without its period (`journal_archive.rs` line 396), so a period and its reconciliation go together. The filing view (`views/publications.rs` line 135) asks for the turn of the statement it shows, not for old ones.
+- `rollback.rs` compares sizes under `testing` only, against what is stored at that moment; a window does not break it.
+- To be asked of the design documents: whether a later feature (an audit by the player, a court) is meant to read old postings.
+
+The ways, which combine:
+
+- (a) a window: an old period is dropped together with its reconciliation;
+- (b) cold files: a closed period is handed to the host once and leaves memory; the world and the frequent save keep only its turn and hash. Nothing is lost, memory and save stay flat. The first review recommends this. Its price: the simulation has no file access today, so the border between engine and client moves; a save becomes several files; and the disk still grows by about 46 MB a quarter without a window;
+- (c) a smaller period: what an audit needs, not every posting.
+
+The lead leans to (a) with a window of some years: since nothing in the game reads an old period, cold files would store data without a reader. The choice is the user's, after the second review.
 
 ## Stage 3: acceptance
 
-One 10-year run of the game build, large set, seed 1, on the repaired tree. All ratios are taken inside this one run on one machine, so no recorded second is pinned.
+One 10-year run of the game build, large set, seed 1, one worker, on the repaired tree. In the same session and on the same machine, the first three years of the stage 0 tree are run again as the reference for the level. No second from another machine or another day is compared.
 
-- G1: the median ordinary week of year 10 is at most 1.5 times that of year 1.
-- G2: the median opening week of year 10 is at most 1.5 times that of year 1.
-- G3: peak memory in year 10 is at most 1.5 times that of year 1.
-- G4: the save at the end of year 10 is at most twice the save at the end of year 1, the retained window of K1 apart.
-- A factor may be exceeded only by the factor by which a named living count grew in the same run.
-- G5: no failed check in the companion run with checks.
+- G1, growth: the median ordinary week of year 10 is at most 1.5 times that of year 2. Year 2 is the base, because year 1 still settles after the start.
+- G2: the same for the opening weeks of a quarter.
+- G3, spikes: the 95th percentile and the worst week of year 10 are at most twice those of year 2.
+- G4, level: the mean and the worst week of years 1 to 3 are not above those of the stage 0 tree.
+- G5: peak memory of year 10 is at most 1.5 times that of year 2.
+- G6: the save at the end of year 10 is at most 1.5 times that of year 2. The archive has the cap its design sets.
+- G7, per system: for each repaired system, its time for each unit of its named living count in year 10 is at most 1.5 times that of year 2.
+- A factor may be exceeded only by the factor by which the named living count grew, and only if that count is living in the sense of principle 1.
+- G8: no failed check in the 5-year health run; seed 2, three years of the game build, shows no growth that seed 1 does not.
 
 The gate is run by hand at a join, as the other long runs are; it is not part of the default suite. After it passes, the 30-year run is made once.
 
 ## Open for the user
 
-- **Retention of the transaction detail of a quarter** in the journal archive. The statistics design of 12-08 asks for at least 10 years of yearly history of the aggregates and leaves the length to the builder; it is silent on the detail. Asked with the 10-year report and with the list of what reads an old period.
+- **The journal archive:** window, cold files, a smaller period, or a mix; and the length of the window. Asked with the facts of the K1 design.
 - **The level after the growth is gone.** Rule 16 of the agent rules names a mean of 0.7 s and a worst turn of 1 s; today's level is above both after the two repairs. Whether rule 16 stands as the target is the user's.
 
 ## Risks the planner sees
 
-- A shared quote or a derived index that goes stale changes results without a crash. Guard: the comparisons under `testing`, and the hash checks of each unit.
-- A derived index that is not saved can differ after a load. Guard: the save, load, play-on check.
-- Dropping old quarters from the archive can break an audit, a fraud discovery or the reading of an old save. Not looked at yet.
-- A ratio gate can pass while the level is bad. The level is tracked apart (principle 2).
-- The long-run figures come from a checking build on the tree before two repairs; a part may look like growth that is only the cost of a check. Stage 1 splits this before any repair is ordered.
+- A shared quote or a derived index that goes stale changes results without a crash, and the path that breaks it may come only after years (a bankruptcy, an exit, a move). Guard: the rebuild comparison under `testing`, the test of the way back, the 5-year health run.
+- Memory that is held but not used (capacity far above length, a fragmented heap) looks like growth of state. Guard: length against capacity in the yearly lines.
+- A ratio gate can pass while the level is bad. Guard: G4, and the level list.
+- One seed can flatter a repair. Guard: the spot check with seed 2.
+- Joining repairs that change behaviour together with pure speed repairs hides which one moved a hash. Guard: stage 0 in two steps.
+
+## The first adversarial review, checked against the code
+
+Reviewer: Gemini, on review pull request 58, 12-26. Verdict: BLOCKED. The lead checked each finding in the code of `rust-port` (`9cffbdd0`) and changed the plan.
+
+| Finding | Checked | Change |
+|---|---|---|
+| F1: the ranking would come from a checking build on the old tree, corrected by one factor from a 3-year run | **Right, and stronger than said.** Under `testing` each checkpoint of an opening copies the whole archive and the whole world, so the checking build grows with age by itself | stage 1 is a 10-year baseline of the game build on the joined tree, one worker, the turn's parts timed apart; the running run is a health run only |
+| F2: medians hide spikes; no check of the level; finished entries pass as growth of the world; year 1 as the base; one seed; no worker count | **Right.** `agents.contracts` jumps from under 0.2 s to 60 to 75 s in single openings | G3, G4, G7; year 2 as the base; one worker; seed 2; "living" defined in principle 1 |
+| F3: dropping old quarters destroys audits, restatements and fraud history; cold files instead | **Half right.** The tie between a period and its reconciliation is real, and so is the size (40 quarters are 1.8 GB). The destruction is not: no game code reads an old period, and the size check in `rollback.rs` holds with a window | the facts are in K1; three ways with their price; the lead leans to a window; the user chooses |
+| F4: the checks of a unit miss late paths, the checkpoint and command paths, and changes behind the K1 exemption | **Mostly right.** The runs are not all short: one is 30 years, four are 5 years, all of the small set. The owner index already has a comparison under `testing`. The way back after a checkpoint and the large set are not covered | rebuild comparison for every index, the test of the way back, the 5-year health run of the large set, byte equality of the other sections for K1 |
+| F5: ranking by ratio puts small parts first and flat cost last; the principle lacks the cold archive and the finished entries | **Right** | principle 3 ranks by seconds in two lists with a floor; principle 1 extended |
+| F6: finished debts, tolls and claims pile up; capacity and heap; the checkpoint grows with the save; the join mixes behaviour and speed; one seed | **Mixed.** Debts are cleared in about ten places. The checkpoint of the game build leaves the archive out and copies a section only when it is first written. The three carriage maps are the better suspect: no removal was found. The rest is right | carriage maps in K2 and in the yearly counts; the checkpoint timed apart; stage 0 in two steps |

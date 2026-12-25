@@ -1,11 +1,10 @@
 //! What a seasonal good that keeps offers: its stock spread over the weeks to the next harvest.
 use super::calendar::Calendar;
 use crate::agents::facilities::OWNER_PLAYER;
-use crate::agents::production::lines::find_nearest_market;
+use crate::agents::production::lines::OutputMarkets;
 use crate::agents::FacilityTable;
 use crate::economy::MarketStore;
 use crate::seasons::crops::StandingCrops;
-use crate::world::NodeTable;
 use crate::{Services, SimContext, WorldState};
 use fes_core::GoodId;
 use fes_data::database::GameDatabase;
@@ -81,9 +80,8 @@ impl KeptShelf {
     }
 }
 
-/// Per cell: units of begun harvests its farms still bring to it.
+/// Per cell: units of begun harvests its farms still bring to it, by the search of their lines.
 fn still_due(services: &Services, world: &WorldState, markets: &MarketStore) -> Vec<i64> {
-    let nodes = services.get::<NodeTable>();
     let mut due = vec![0; markets.cell_count()];
     let (Some(facilities), Some(crops)) = (
         world.try_get::<FacilityTable>(),
@@ -91,11 +89,11 @@ fn still_due(services: &Services, world: &WorldState, markets: &MarketStore) -> 
     ) else {
         return due;
     };
+    let outputs = OutputMarkets::of(services, markets, facilities);
     for f in (0..facilities.count()).filter(|&f| facilities.owner[f] != OWNER_PLAYER) {
         for line in crops.lines(f) {
-            let good = GoodId(line.good);
-            let cell = find_nearest_market(nodes, markets, facilities.node[f], good.0);
-            if let Some((_, cell)) = cell {
+            let market = outputs.find(facilities.node[f], GoodId(line.good));
+            if let Some((_, cell, _)) = market {
                 due[cell] += line.target - line.taken;
             }
         }

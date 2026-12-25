@@ -570,12 +570,12 @@ Sections that change: 3 ("the engine has no positions"); 5.1 (new columns; roads
 
 ### 8.5 Scenarios
 
-The three scenarios (`data/scenarios`) are played on the large map, and two of them tell the old tree. Scenario 3 sends the player "through k0n0r0, k0n0, k0, k0n1 and k0n1r0", starts an event when the player is at `k0`, and puts a raid on the road from `k0` to `k0n1`. Scenario 1 does the same with `k0n0r0`. Offices can no longer be visited, and a script whose raid names a road that does not exist is refused (`scenario/script.rs:57`, `:106`). So these two do not start as written. Scenarios 2 and 3 also name facilities by their row in the world, and the rows change with the tags.
+The three scenarios (`data/scenarios`) are played on the large map, and two of them tell the old tree. Scenario 3 sends the player "through k0n0r0, k0n0, k0, k0n1 and k0n1r0", starts an event when the player is at `k0`, and puts a raid on the road from `k0` to `k0n1`. Scenario 1 does the same with `k0n0r0`. Offices can no longer be visited, and a script whose raid names a road that does not exist is refused (`scenario/script.rs:57`, `:106`). So these two do not start as written. Scenarios 2 and 3 name a facility by town, kind and level (joined 12-25); where the new tags put no such facility in the town, the build refuses the script.
 
 Decided (W14): the three are cut anew inside M3, in two steps.
 
-- **At the end of stage 3**, together with the switch of the data: the smallest change that lets them start again. That is the names of places and roads and the row numbers of facilities. The tests that play them through walk over the same places (`engine/fes-sim/tests/scenario_play/drivers.rs`, `scenario_s1.rs` to `scenario_s3.rs`), so their trips change with the names. The tests that play a whole path are long gates outside the normal run; their marks for profit are judged in stage 6.
-- **In stage 6**: the texts and the lessons, with the same lessons as today: ways by cities, raids on a stretch between two cities, facilities named by what they are. The last point is ordered already (decision log, entry on the audit's findings). They use planned movement only; `WaitOnRoad` is refused in scenarios today as well.
+- **At the end of stage 3**, together with the switch of the data: the smallest change that lets them start again. That is the names of places and roads, and the town of a facility that now stands elsewhere. The tests that play them through walk over the same places (`engine/fes-sim/tests/scenario_play/drivers.rs`, `scenario_s1.rs` to `scenario_s3.rs`), so their trips change with the names. The tests that play a whole path are long gates outside the normal run; their marks for profit are judged in stage 6.
+- **In stage 6**: the texts and the lessons, with the same lessons as today: ways by cities, raids on a stretch between two cities. They use planned movement only; `WaitOnRoad` is refused in scenarios today as well.
 
 ## 9. What it should change, and how it is checked
 

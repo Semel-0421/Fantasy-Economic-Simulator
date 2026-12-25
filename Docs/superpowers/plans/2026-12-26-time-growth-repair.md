@@ -106,6 +106,8 @@ Each repair is one unit with its own review. Conditions for a unit:
 - A unit that adds a derived index also passes the 5-year health run of the large set.
 - A unit that takes entries out of the save (K1, and a K2 unit that clears finished entries) cannot keep the world hash, because the save changes. For it the first condition is replaced by: over the 30-year run of the small set, every other saved section is byte-equal before and after; inside the section it changes, every open entry is equal; and the records are made again once, in that unit. The carriage maps are tied to each other and to `intermediation.carriage` by the checks of a load (`contracts.rs` lines 178 to 220), so a finished carriage leaves all of them together or none.
 
+**K1 is decided already (found 12-26, after the reviews).** The approved statistics design (`specs/2026-12-08-statistics-office-design.md` lines 117 to 126) says: the raw journal lives only within the current quarter, is folded at its end and then dropped; saves hold the last 4 quarters of aggregates and the yearly history. The engine departs from it, so this is a plain fault and no choice for the user. Ordered 12-26 to the Seasons session. What follows is the state of the plan before that was found.
+
 **K1 gets a short design of its own before any code.** The facts, read in code on 12-26:
 
 - No game code reads an old period. `read_period` and `fold_archived_quarter` are called by tests and by one example (`examples/metals_report.rs`) only. No audit, restatement or fraud discovery goes back to the archive today; the statistics keep their own windows.
@@ -139,7 +141,6 @@ The gate is run by hand at a join, as the other long runs are; it is not part of
 
 ## Open for the user
 
-- **The journal archive:** window, cold files, a smaller period, or a mix; and the length of the window. Asked with the facts of the K1 design.
 - **The level after the growth is gone.** Rule 16 of the agent rules names a mean of 0.7 s and a worst turn of 1 s; today's level is above both after the two repairs. Whether rule 16 stands as the target is the user's.
 
 ## Risks the planner sees

@@ -2,7 +2,7 @@
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_data::map::{NODES_FILE, ROUTES_FILE};
 use fes_data::tiles::{TileTerrain, MAP_TILES_FILE};
-use fes_data::{DataError, FileDataSource, InMemoryDataSource, MapDef};
+use fes_data::{DataError, FileDataSource, InMemoryDataSource, MapDef, TileMap};
 
 const NODES: &str =
     "key,level,parent,climate,hemisphere\nw,Continent,,temperate,north\nc,City,w\nv,Village,c\n";
@@ -273,4 +273,51 @@ fn shipped_tile_files_load() {
         let placed = tiles.node_key.iter().flatten().count();
         assert_eq!(placed, map.nodes.len());
     }
+}
+
+#[test]
+fn a_distance_is_the_fewest_steps() {
+    for (cols, rows, wrap) in [(7, 6, 0), (7, 6, 1), (4, 9, 1), (3, 5, 1)] {
+        let lines: Vec<String> = (0..cols * rows)
+            .map(|k| {
+                let (r, col) = (k / cols, k % cols);
+                let node = ["c", "v"].get(k as usize).unwrap_or(&"");
+                format!("{},{r},plains,,{node}", col - r / 2)
+            })
+            .collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let text = file(&format!("# cols={cols} rows={rows} wrap={wrap}"), &lines);
+        let tiles = load(Some(&text)).unwrap().tiles.unwrap();
+        for from in 0..lines.len() {
+            let found: Vec<i32> = (0..lines.len()).map(|t| tiles.distance(from, t)).collect();
+            assert_eq!(found, steps(&tiles, from), "{cols}x{rows} from {from}");
+        }
+    }
+}
+
+/// The steps to every tile, walked ring by ring.
+fn steps(tiles: &TileMap, from: usize) -> Vec<i32> {
+    let mut steps = vec![-1; tiles.terrain.len()];
+    steps[from] = 0;
+    let mut ring = vec![from];
+    while !ring.is_empty() {
+        let mut next = Vec::new();
+        for &tile in &ring {
+            let near: Vec<usize> = tiles.neighbours(tile).filter(|&t| steps[t] < 0).collect();
+            near.iter().for_each(|&t| steps[t] = steps[tile] + 1);
+            next.extend(near);
+        }
+        ring = next;
+    }
+    steps
+}
+
+#[test]
+fn a_direction_names_one_neighbour() {
+    let tiles = load(Some(&file(FIRST, &ROWS))).unwrap().tiles.unwrap();
+    for tile in 0..tiles.terrain.len() {
+        let near: Vec<usize> = (0..6).filter_map(|d| tiles.neighbour(tile, d)).collect();
+        assert_eq!(near, tiles.neighbours(tile).collect::<Vec<_>>());
+    }
+    assert_eq!(tiles.neighbour(0, 6), None);
 }

@@ -105,8 +105,21 @@ impl MapDef {
         if source.exists(MAP_TILES_FILE) {
             let text = source.read_text(MAP_TILES_FILE)?;
             map.tiles = Some(TileMap::parse(&text, &map.nodes)?);
+            map.refuse_land_routes()?;
         }
         Ok(map)
+    }
+
+    /// Where the tiles hold the roads, a land route would be a second truth.
+    fn refuse_land_routes(&self) -> Result<(), DataError> {
+        let stored = self.tiles.as_ref().is_some_and(|t| t.land.is_some());
+        match self.routes.iter().find(|r| !r.terrain.is_water()) {
+            Some(r) if stored => Err(DataError::Format(format!(
+                "{ROUTES_FILE}: {}->{} is a land route, but {MAP_TILES_FILE} holds the roads.",
+                r.from_key, r.to_key
+            ))),
+            _ => Ok(()),
+        }
     }
 
     /// Structural hash (keys, levels, parents, routes, tiles) so saves can detect a changed map.

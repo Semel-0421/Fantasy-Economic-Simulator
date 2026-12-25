@@ -1,5 +1,5 @@
 //! The tile map and the trails over it, for the front end (hex trails, spec 8).
-use crate::world::{NodeTable, TrailPaths};
+use crate::world::{NodeTable, RouteTable, TrailPaths};
 use crate::SimContext;
 
 /// The tile grid of the map data. The lists hold one entry per tile, row by row: tile
@@ -38,12 +38,15 @@ pub fn map_tiles(ctx: &SimContext) -> Option<MapTilesView> {
     })
 }
 
-/// The tiles `(q, r)` under a route; empty unless it is a trail.
+/// The tiles `(q, r)` under a route; empty for a route of the map data.
 pub(super) fn path(ctx: &SimContext, route: usize) -> Vec<[i32; 2]> {
     let Some(tiles) = &ctx.services.map.tiles else {
         return Vec::new();
     };
     let axial = |tile: u32| <[i32; 2]>::from(tiles.axial(tile as usize));
-    let path = ctx.services.get::<TrailPaths>().of(route);
+    let path = match ctx.services.get::<RouteTable>().entry(route) {
+        Some(entry) => entry.tiles.clone(),
+        None => ctx.services.get::<TrailPaths>().of(route),
+    };
     path.into_iter().map(axial).collect()
 }

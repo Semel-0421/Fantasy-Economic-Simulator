@@ -117,6 +117,7 @@ mod save_continuation;
 mod save_load_run;
 mod scenario_contract_text;
 mod scenario_core;
+mod scenario_journey;
 mod scenario_money;
 mod scenario_restore;
 mod scenario_s1;

@@ -4,7 +4,7 @@ mod files;
 use crate::common;
 use crate::scenario_play;
 use fes_sim::{
-    stats::Account,
+    stats::{transfer, Account, TransferKind},
     world::{node_currency, NodeTable},
     WarmedSimulation,
 };
@@ -101,10 +101,18 @@ fn currency_zero(world: &mut WarmedSimulation) -> i64 {
         .map(|(_, coins)| coins)
         .sum()
 }
+/// Moves what the buyer has besides the hold to the households of its place.
+fn empty_buyer(world: &mut WarmedSimulation, buyer: Account) {
+    let world = &mut world.simulation().context_mut().world;
+    let home = Account::Households(buyer.node(world));
+    transfer(world, buyer, home, i64::MAX, TransferKind::Transfer);
+}
 #[test]
 #[ignore = "long gate: full-scale scenario copies"]
 fn dropping_the_buyers_hold_is_noticed() {
     let (mut a, mut b) = copies(S1);
+    empty_buyer(&mut a, Account::Group(0));
+    empty_buyer(&mut b, Account::Group(0));
     let expected = Some((Account::Group(0), 0, 16_000));
     assert_eq!(a.hold(), expected);
     assert_eq!(b.hold(), expected);

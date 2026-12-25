@@ -154,10 +154,15 @@ pub fn pin_production(sim: &mut Simulation, facility: usize) {
 
 /// The free data's world, flat start, with the definitions of `era` (shipped runs load era 1).
 pub fn world_at_era(era: u8, seed: u64) -> Simulation {
-    let source = sample_config(&[
+    world_at_era_with(era, seed, &[])
+}
+
+pub fn world_at_era_with(era: u8, seed: u64, rows: &[&str]) -> Simulation {
+    let even = [
         "production.variance_permille,0",
         "facility.aided_grade_up_permille,0",
-    ]);
+    ];
+    let source = sample_config(&[&even[..], rows].concat());
     let db = GameDatabase::load_at_era(&source, era).expect("definitions");
     SimulationBuilder::new(db, MapDef::load(&source).expect("map"), seed)
         .with_default_modules()

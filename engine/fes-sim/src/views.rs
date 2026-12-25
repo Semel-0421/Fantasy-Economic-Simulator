@@ -44,7 +44,7 @@ pub use stock_market::{
     MarginTerms, ShareIncomeView, StockMarketView,
 };
 pub use trade_board::{trade_board, TradeBoard};
-pub use trails::{map_tiles, MapLandView, MapTilesView};
+pub use trails::{map_tiles, MapLandView, MapTilesView, MapWorkHolder, MapWorkView};
 pub use trip_quote::{trip_quote, TripQuoteView};
 pub use walk::{player_place, tiles_in_reach, PlayerPlaceView, TileInReach};
 

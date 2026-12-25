@@ -1,5 +1,7 @@
 //! The tile map and the trails over it, for the front end (hex trails, spec 8).
-use crate::world::{NodeTable, RouteTable, TileHolders, TileRoads, TrailPaths};
+use crate::world::{
+    NodeBanks, NodeTable, RouteTable, TileHolders, TileRoads, TileWorks, TrailPaths, WorkHolder,
+};
 use crate::SimContext;
 use fes_data::TileMap;
 
@@ -34,10 +36,37 @@ pub struct MapLandView {
     pub holder: Vec<i32>,
     /// `RoadGrade` as its number now: 0 none, 1 road, 2 paved, 3 highway.
     pub road: Vec<u8>,
+    /// Quarters of the paving that stand, 0 to 4; a highway worn down has 0.
+    pub paving: Vec<u8>,
     /// The direction (0 to 5) the river leaves the tile by, -1 without a river.
     pub flow: Vec<i8>,
     /// The tile touches the open sea.
     pub shore: Vec<bool>,
+    /// Not by tile: each work with its tiles, the oldest first. A tile can be in several.
+    pub works: Vec<MapWorkView>,
+}
+
+/// A work on tiles and who has the right to it (spec 7.7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MapWorkView {
+    /// `WorkKind` as its number: 0 farmland, 1 mine, 2 harbour, 3 road, 4 paving, 5 highway.
+    pub kind: u8,
+    pub tiles: Vec<i32>,
+    pub holder: MapWorkHolder,
+    /// Else it is under way.
+    pub finished: bool,
+    /// The week it is due, or was; -1 for a work of the map data.
+    pub finished_by: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MapWorkHolder {
+    /// The node of the nation.
+    Nation(i32),
+    Player,
+    Nobody,
 }
 
 /// None when the map data has no tile file.
@@ -68,13 +97,34 @@ fn land(ctx: &SimContext, tiles: &TileMap) -> Option<MapLandView> {
     Some(MapLandView {
         holder: (0..size).map(|tile| holders.of(tile)).collect(),
         road: (0..size).map(|tile| roads.grade(tile) as u8).collect(),
+        paving: (0..size).map(|tile| roads.road(tile).paving).collect(),
         flow: land
             .flow
             .iter()
             .map(|way| way.map_or(-1, |way| way as i8))
             .collect(),
         shore: land.shore.clone(),
+        works: works(ctx),
     })
+}
+
+fn works(ctx: &SimContext) -> Vec<MapWorkView> {
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let holder = |holder| match holder {
+        WorkHolder::Nation(nation) => MapWorkHolder::Nation(banks.nation_node(nodes, nation)),
+        WorkHolder::Player => MapWorkHolder::Player,
+        WorkHolder::Nobody => MapWorkHolder::Nobody,
+    };
+    let works = ctx.world.get::<TileWorks>().iter();
+    let row = works.map(|work| MapWorkView {
+        kind: work.kind as u8,
+        tiles: work.tiles.iter().map(|&tile| tile as i32).collect(),
+        holder: holder(work.holder),
+        finished: work.finished,
+        finished_by: work.finished_by,
+    });
+    row.collect()
 }
 
 /// The tiles `(q, r)` under a route; empty for a route of the map data.

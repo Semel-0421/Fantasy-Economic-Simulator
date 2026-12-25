@@ -3,7 +3,7 @@
 //! `TraderLoanTests`, `PolicyTests`, `MerchantTests` generations).
 use crate::common;
 
-use common::{build, build_sample, build_written_roads, sample_config};
+use common::{build, build_sample, sample_config};
 use fes_core::Fx;
 use fes_core::QualityGrade;
 use fes_core::WorldLevel;
@@ -349,17 +349,17 @@ fn plan_adds_open_orders_from_anywhere_in_the_nation() {
 
 #[test]
 fn association_helps_a_member_running_short() {
-    let mut sim = build_written_roads(&[]);
+    let mut sim = build_sample(&[]);
     let world = &mut sim.context_mut().world;
     let groups = world.get_mut::<GroupTable>();
     let guild = (0..groups.count())
         .find(|&g| groups.kind[g] == KIND_GUILD)
         .unwrap();
     groups.cash[guild] = 100_000;
-    let agents = world.get_mut::<AgentTable>();
-    let a = (0..agents.count())
-        .find(|&i| agents.owner[i] == OWNER_NPC)
+    let a = (0..world.get::<AgentTable>().count())
+        .find(|&i| common::on_own_account(world, i))
         .unwrap();
+    let agents = world.get_mut::<AgentTable>();
     agents.association[a] = guild as i32;
     agents.cash[a] = 0;
     MerchantMembershipSystem::default()

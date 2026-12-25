@@ -144,6 +144,15 @@ pub fn build_sample(lines: &[&str]) -> Simulation {
     build(&sample_config(lines), 42)
 }
 
+/// Whether NPC merchant row `a` trades for itself: no trading company or carrier has it.
+pub fn on_own_account(world: &fes_sim::WorldState, a: usize) -> bool {
+    use fes_sim::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+    use fes_sim::agents::{facilities::OWNER_NPC, AgentTable, GroupTable};
+    let agents = world.get::<AgentTable>();
+    let kind = world.get::<GroupTable>().kind.get(agents.group[a] as usize);
+    agents.owner[a] == OWNER_NPC && !matches!(kind, Some(&(KIND_TRADING_COMPANY | KIND_CARRIER)))
+}
+
 /// `build_sample` over the map of `written_roads_config`.
 pub fn build_written_roads(lines: &[&str]) -> Simulation {
     build(&written_roads_config(lines), 42)

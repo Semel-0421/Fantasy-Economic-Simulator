@@ -40,7 +40,7 @@ Branch `claude/relaxed-rubin-2zlkts`, base `origin/claude/m3-map` at `77d2e76e`.
 | `world_module`: `nodes_match_csharp`, `routes_match_csharp`, `roads_round_trips_start_save`, `roads_build_matches_start_save` | `build/nodes.json`, `start.save` |
 | `world_state::clock_round_trips_start_save` | `start.save` |
 | `start_spawn::sized_start_off_matches_today` | `turn0.json` |
-| `save_load_run::save_load_mid_run_continues` (long, file removed) | `turns.json`; the rule is held by `save_continuation` |
+| `save_load_run::save_load_mid_run_continues` (long; the other four tests of the file stay) | `turns.json`; the rule is held by `save_continuation` |
 | `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price` | a balancing mark |
 | `start_demand::solver_places_today_scale_of_primaries` | 55 to 70 primaries per continent, the scale of the present map |
 
@@ -131,7 +131,9 @@ No key, but the shape of the present map: `fullscale_tags::*`, `terrain::every_f
 
 ## D. Full default run
 
-Still running when this was first pushed.
+At `38e239be`: `Summary [1171.115s] 3077 tests run: 3076 passed (5 slow), 1 failed, 95 skipped`. No timeout.
+
+The one failure was this branch's own: `stats::write_guard_tests::cash_fields_have_no_direct_runtime_writes` took `coins.reserve += owed_to_partners(..)` in `partnership/quarter.rs` for a write to a cash field. That line went with point 3 of the review follow-ups, and the test passes since. The suite therefore runs once more at `152a1a74`: still running when this was pushed.
 
 ## E. Not checked
 
@@ -139,3 +141,14 @@ Still running when this was first pushed.
 - The changed CI workflow has not been watched on GitHub; `cargo test --all-features` there also runs the tests nextest leaves out.
 - `web/` tests were not run.
 - The list in C comes from a text search; tests that pick a place by index or by counting are not in it.
+
+## Review follow-ups
+
+**Last repair commit: `152a1a741c80a8a4a63020705d2341c395fd459b`.** It stands directly on `38e239be`: nothing of stage 5 and no merge lies before it. fmt and clippy (`--workspace --all-targets --all-features -D warnings`) are clean; the partnership, share capital, save_load_run, replay, runner and guard tests pass (196).
+
+1. `c60d1d79` **save_load_run.** The four tests that read no record are back; only `save_load_mid_run_continues` stays out. The table in B is corrected.
+2. `11342477` **X without a payout.** One place now sets X: `Desk::payout` takes the lost capital directly before the payment and writes it only if the row's coins rose. `distribute` runs in it, so `pay_owed` and `pay_profit` are both covered; `pay_owed` also makes no call when nothing is due. The same fault stood in `pay_capital_debts` (a debt to a partner with 0 payable set X too), which the review did not name; it goes the same way now. Three tests, `*_marks_no_hole`, red before with X = 80 instead of 0.
+3. `11342477` **Reserved twice.** Each row now reserves the larger of its lack to W after the payout and what it is owed (`Lack::reserve_after`). Test `an_owed_share_and_the_working_cash_it_fills_are_reserved_once`, exchange shut, three amounts of company coins; red when the two are added.
+4. `c8c3be3d` **Refusal after a fund sale: confirmed.** A fund can be long and short in one company, and its sale to the households can leave both below one new share. In the test the fund sold 5 of 11 shares and the consolidation was then refused. `consolidate` now refuses before any sale when the shares kept without the funds that must sell are 0. This is on the careful side: a consolidation is also refused when only such a fund would keep a share and its sale might have left it one. Not changed: a fund that cannot raise enough coins still ends in a refusal after its sale, as before this branch.
+5. `f84c0874` **Unknown run.** One run is recorded first; "Nope" fails beside it, and the recorded name passes. The empty folder is its own half.
+6. `152a1a74` **Structure of a recorded step.** `replay::a_recorded_step_holds_the_whole_turn`: opening first, clock last, one record for each registered system, nine dispatches, nothing else, and the clock's hash is the world hash at the next turn.

@@ -24,7 +24,7 @@
             effects: [
                 OfferContract(id: "order", good: "hand_tools", quantity: 6, node: "k0n0r1c4",
                     reward: 160000, deadline_week: 16,
-                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r1c1; then travel through k0n0r1c0 to reach the destination."),
+                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r1c1; then stop at k0n0r1c0 on the way to the destination."),
             ],
         ),
         (

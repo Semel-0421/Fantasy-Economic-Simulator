@@ -12,7 +12,7 @@
 (
     id: "s3_licences_abroad",
     title: "Licences and Trade Abroad",
-    intro: "Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n1r1c1, k0n1r1c0 and k0n1r0c4 to k0n1r0c1, then buy that nation's licence for {solith_jewellery} before you sell.",
+    intro: "Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Stop at k0n1r1c1 on the way, then travel on through k0n1r1c0 and k0n1r0c4 to k0n1r0c1. There, buy that nation's licence for {solith_jewellery} before you sell.",
     seed: 7,
     start_node: "k0n0r0c0",
     start_coins: 3000000,

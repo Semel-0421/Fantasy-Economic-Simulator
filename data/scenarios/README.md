@@ -63,7 +63,7 @@ elsewhere still sees the event.
 | Trigger | Holds when |
 |---|---|
 | `Week(n)` | week `n` has ended |
-| `PlayerAt("node")` | the player stands at the node (not travelling) |
+| `PlayerAt("node")` | the player stands at the node when the week ends. A journey that passes it does not count, however many weeks it takes |
 | `Holds(good: "grain", quantity: 10)` | the cart holds that many |
 | `ContractDone("id")` | the scenario contract was delivered (same week as the delivery) |
 | `Never` | never; only the fallback week fires it |
@@ -74,7 +74,7 @@ elsewhere still sees the event.
 |---|---|
 | `Dialog("text")` | a message (`ScenarioDialog` event) |
 | `OfferContract(id, good, quantity, node, reward, deadline_week, text)` | offers a delivery request; once the player accepts it (`accept_contract`), it is delivered the week the player stands at `node` with the goods in the cart: the goods leave the cart and `reward` coins are paid in `node`'s coin, from its households, the rest from its nation's spendable reserve, never more than they hold. Not delivered by the end of `deadline_week`: expired |
-| `Raid(from, to, loss_permille)` | the player's next trip on that route meets robbers: without guards they take `loss_permille` of every good in the cart (an encounter, so insurance refunds as usual); guards beat them off (an encounter that took nothing). No message: the trip's `TripEncounter` shows it |
+| `Raid(from, to, loss_permille)` | the player's next journey that runs along the whole road from `from` to `to`, in that direction, meets robbers (both are neighbouring places; the journey may start before and end after them): without guards they take `loss_permille` of every good in the cart (an encounter, so insurance refunds as usual); guards beat them off (an encounter that took nothing). No message: its `TripEncounter` shows it. In an event with a `PlayerAt` trigger, the road stays closed until the event has fired: a journey over it is refused and names the place to stop at |
 | `PriceShock(node, good, percent, weeks, text)` | a market modifier on value for the good's category under the node, as a world event makes |
 | `CompanyNews(facility, percent, text)` | the company's cash becomes `percent`% (0 to 100) of what it was; the lost cash goes to its node's households; its share price follows its value |
 | `CompanyOrders(facility, coins, text)` | the company wins orders: `coins` move from its node's households into its cash (at most what they hold); its share price follows its value |
@@ -165,6 +165,10 @@ price, wherever it is sold. The opening ends with the player's first sale of any
 `licensed: [(good: "salt", nation: "k0n1")]` makes those base goods need that nation's licence to be
 sold there from the start (the shipped data licenses none). `licences_anywhere: true` sells goods and
 trade licences at every town of a nation, not only at its core towns.
+
+The player moves by planned journeys only (`PlannedJourney`), and these keep to the roads. Free movement
+over tiles, waiting on the road and trips along routes, so every voyage by sea, are refused. A set without
+tiles has no journeys; there a scenario still uses trips.
 
 A scenario world has no random world events, financial events or route encounters (spec 5.2): only the
 script happens. Free mode never reads these files, so its results are unchanged by them.

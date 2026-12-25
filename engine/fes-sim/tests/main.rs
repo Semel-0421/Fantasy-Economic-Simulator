@@ -46,6 +46,7 @@ mod fiscal_math;
 mod fiscal_service;
 mod fiscal_state;
 mod fiscal_views;
+mod flow_capacity;
 mod forecast_output_market;
 mod fresh_first;
 mod full_run;

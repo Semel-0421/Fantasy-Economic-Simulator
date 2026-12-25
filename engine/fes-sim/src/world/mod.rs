@@ -17,6 +17,7 @@ mod tile_search;
 pub mod tiles;
 pub mod trails;
 mod undo_list;
+pub mod way_search;
 
 use crate::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
@@ -51,6 +52,7 @@ pub use tile_costs::{TileCost, TileCosts, WayCost};
 pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads, FULL_PAVING};
 pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
+pub use way_search::Criterion;
 
 /// The coin denomination for a location, including higher-level nodes.
 pub fn node_currency(nodes: &NodeTable, node: i32) -> i32 {

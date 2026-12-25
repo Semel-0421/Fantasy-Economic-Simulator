@@ -41,7 +41,7 @@ pub use stock_market::{
     MarginTerms, ShareIncomeView, StockMarketView,
 };
 pub use trade_board::{trade_board, TradeBoard};
-pub use trails::{map_tiles, MapTilesView};
+pub use trails::{map_tiles, MapLandView, MapTilesView};
 pub use trip_quote::{trip_quote, TripQuoteView};
 
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};

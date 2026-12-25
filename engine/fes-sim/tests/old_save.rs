@@ -224,7 +224,8 @@ fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
     }
 }
 
-/// `agents.contracts` before version 14 has no partnership or exit books: refused, not converted.
+/// `agents.contracts` before version 14 has no partnership or exit books, and 14 none of the shares
+/// owed to partners: refused, not converted.
 #[test]
 fn a_contracts_section_before_the_books_is_refused() {
     let (db, map) = definitions();
@@ -238,8 +239,8 @@ fn a_contracts_section_before_the_books_is_refused() {
         .iter()
         .position(|s| s.key == "agents.contracts")
         .expect("the section");
-    assert_eq!(sections[at].version, 14);
-    for version in 11..=13 {
+    assert_eq!(sections[at].version, 15);
+    for version in 11..=14 {
         let mut old = sections.clone();
         old[at].version = version;
         match Simulation::load(db.clone(), map.clone(), &write_save(&header, &old)) {

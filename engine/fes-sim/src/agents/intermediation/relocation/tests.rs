@@ -647,6 +647,7 @@ fn a_relocating_company_keeps_its_figures() {
             company,
             stake: 30,
             base: 40,
+            owed: 10,
             currency: source,
             liability: Liability::Unlimited,
         };
@@ -670,7 +671,10 @@ fn a_relocating_company_keeps_its_figures() {
         let book = &world.get::<ContractTable>().partnership;
         let (account, stake) = (&book.accounts[&row], &book.stakes[&row]);
         assert_eq!((account.capital, account.held), expected);
-        assert_eq!((account.own, stake.stake, stake.base), (100, 60, 80));
+        assert_eq!(
+            (account.own, stake.stake, stake.base, stake.owed),
+            (100, 60, 80, 20)
+        );
         let currency = fixture.destination_currency;
         assert_eq!((account.currency, stake.currency), (currency, currency));
         assert_eq!(balance(world, late), 314 - 3);

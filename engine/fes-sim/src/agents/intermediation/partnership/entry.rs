@@ -60,6 +60,7 @@ pub(crate) fn found_partner(ctx: &mut SimContext, row: i32, company: i32, brough
         company,
         stake: base,
         base,
+        owed: 0,
         currency,
         liability: Liability::Unlimited,
     };

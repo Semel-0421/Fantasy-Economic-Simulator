@@ -82,6 +82,7 @@ pub(crate) fn name_successor(ctx: &mut SimContext, company: i32) {
         company,
         stake: 0,
         base: 0,
+        owed: 0,
         currency,
         liability: Liability::Unlimited,
     };

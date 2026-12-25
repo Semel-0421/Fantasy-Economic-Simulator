@@ -264,6 +264,64 @@ fn without_an_exchange_the_companys_part_stays_as_its_capital() {
     assert_eq!((firm.cash(0), firm.company_cash()), (200, 400));
 }
 
+fn fill_reserves(firm: &mut Firm, coins: i64) {
+    let world = firm.world_mut();
+    let reserves = world.get_mut::<BankState>();
+    reserves.international_reserve.fill(coins);
+    // The budget of the week was counted from the old reserve.
+    world.exchange_budget = None;
+}
+
+#[test]
+fn what_the_exchange_leaves_unpaid_stays_owed_to_its_partner() {
+    let (firm, currencies) = Firm::abroad(100, 300, 100);
+    let mut firm = firm.partner(100, 100, 100, 0);
+    fill_reserves(&mut firm, 0);
+    let gain = firm.figures().gain(&firm.stakes());
+    let home = gain / 4;
+    for _ in 0..3 {
+        pay_out(firm.ctx_mut());
+        assert_eq!((firm.account(0).own, firm.account(1).own), (0, home));
+    }
+    // New profit is shared by the stakes, and the old share waits beside it.
+    let coins = firm.company_cash() + 40;
+    firm = firm.company_coins(coins);
+    pay_out(firm.ctx_mut());
+    assert_eq!((firm.account(0).own, firm.account(1).own), (0, home + 10));
+
+    fill_reserves(&mut firm, 1000);
+    let before = firm.by_currency(currencies);
+    let coins = firm.company_cash();
+    pay_out(firm.ctx_mut());
+    assert_eq!(firm.by_currency(currencies), before);
+    assert_eq!(firm.account(1).own, home + 10);
+    assert_eq!(coins - firm.company_cash(), gain - home + 30);
+    assert_eq!(
+        (firm.figures().gain(&firm.stakes()), firm.stake(0).owed),
+        (0, 0)
+    );
+}
+
+/// The part of a leaver holds what it is owed, and lost capital is earned back before it is paid.
+#[test]
+fn an_owed_share_belongs_to_its_partner_and_waits_for_the_capital() {
+    let (firm, _) = Firm::abroad(100, 300, 100);
+    let mut firm = firm.partner(100, 100, 100, 0);
+    fill_reserves(&mut firm, 0);
+    pay_out(firm.ctx_mut());
+    let owed = firm.stake(0).owed;
+    assert!(owed > 0);
+    let parts = |firm: &Firm| firm.figures().parts(&firm.stakes());
+    assert_eq!(parts(&firm), [300 + owed, 100]);
+
+    fill_reserves(&mut firm, 1000);
+    let coins = firm.company_cash();
+    firm = firm.company_coins(coins - owed - 40);
+    assert_eq!(parts(&firm)[1], 100 - (owed + 40) / 4);
+    assert_eq!(paid_out(&mut firm), 0);
+    assert_eq!(firm.stake(0).owed, owed);
+}
+
 #[test]
 fn an_idle_partner_draws_by_its_stake() {
     let mut firm = Firm::trading()

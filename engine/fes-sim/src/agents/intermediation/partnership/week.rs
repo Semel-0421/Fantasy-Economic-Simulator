@@ -135,7 +135,7 @@ pub(crate) fn convert_accounts(
     let stakes = book.stakes.values_mut();
     for stake in stakes.filter(|stake| stake.company == company) {
         stake.currency = currency;
-        for sum in [&mut stake.stake, &mut stake.base] {
+        for sum in [&mut stake.stake, &mut stake.base, &mut stake.owed] {
             *sum = rate.mul_int(*sum);
         }
     }

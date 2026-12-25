@@ -274,8 +274,8 @@ After the land grows, distances grow by about 1.45 (calculated for 3.5 tiles a p
 
 | Terrain | Open: time (permille of a week) | Open: charge per unit | Road: time | Road: charge per unit |
 |---|---|---|---|---|
-| plains, pasture, coast | 250 (today; fits at 30 km [inferred]) | 100 (today) | 167, six tiles a week [proposed] from ● | 17 |
-| forest | 400 (today; no evidence found) | 200 (today) | 167 (no evidence found) | 17 |
+| plains, pasture, coast | 250 (today; fits at 30 km [inferred]) | 100 (today) | 166, six tiles a week [proposed] from ● (167 until 12-25: six tiles were 1002 and did not fit) | 17 |
+| forest | 400 (today; no evidence found) | 200 (today) | 166 (no evidence found; as plains) | 17 |
 | hills | 500 (today; history 400 [proposed], about 1.5 times plains ●) | 200 (today; about 2 times plains ●) | 250 (about 1.5 times ●) | 34 (about 2 times ●) |
 | mountain | 1000 (today; 1.8 to 6.2 times plains [calc]) | 400 (today) | 333, a pass road [proposed] | 68 |
 | river on the tile | +250 (today; no evidence found) | 0 | 0: a road has a bridge or a ferry [proposed] | 0 |
@@ -346,7 +346,7 @@ The choice is made when leaving a settlement. The button and its wording are cli
 
 Planned movement is never slower than walking the same tiles freely, because the free traveller loses the rest of each week. No step takes more than one week (W20), so this holds without exception.
 
-**Arriving** (L12, W1). When the pressed way ends at a settlement, the week's movement is over and the player stands in that settlement when the next week opens, as after a one-week route today. Passing through a settlement does not end the week and opens no market. So the player still sees at most one market a week. A player who wants to trade on the way plans to that town first.
+**Arriving** (L12, W1). When the pressed way ends at a settlement, the week's movement is over and the player stands in that settlement when the next week opens, as after a one-week route today. [Lead 12-25: the timing is exactly that of a one-week route, `arrival_turn` = turn of the order + 1; "when the next week opens" claims nothing beyond it.] Passing through a settlement does not end the week and opens no market. So the player still sees at most one market a week. A player who wants to trade on the way plans to that town first.
 
 **Free movement, step by step.**
 

@@ -565,13 +565,18 @@ impl Desk<'_> {
     }
 
     /// Consolidation (rule O8): `ratio` shares become one for every holder; a remainder is paid in
-    /// coins from the bank's capital at the price without the premium.
+    /// coins from the bank's capital at the price without the premium. Not carried out when the bank
+    /// would keep no share.
     pub fn consolidate_shares(&mut self, bank: i32, ratio: i64) {
         let price = fundamental_price(self.world, self.r, bank);
         let before = outstanding(self.world, bank);
+        let holders = self.world.get::<BankShareTable>().holders(bank);
+        let after = holders.iter().map(|(_, count)| count / ratio).sum::<i64>();
+        if after == 0 {
+            return;
+        }
         let mut player_coins = 0;
-        let mut after = 0;
-        for (holder, count) in self.world.get::<BankShareTable>().holders(bank) {
+        for (holder, count) in holders {
             let (kept, rest) = (count / ratio, count % ratio);
             let paid = self.pay_bank_holder(
                 bank,
@@ -587,7 +592,6 @@ impl Desk<'_> {
             self.world
                 .get_mut::<BankShareTable>()
                 .add(bank, holder, kept - count);
-            after += kept;
         }
         self.set_outstanding(bank, after);
         self.scale_rights(ShareIssuer::Bank(bank), false, ratio);

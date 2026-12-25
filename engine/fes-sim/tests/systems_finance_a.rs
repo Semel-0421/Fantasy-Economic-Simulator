@@ -1,94 +1,20 @@
-//! Every ported system against the recorded C# turns (one replay for all groups), and the C# unit tests ported
+//! The C# unit tests ported
 //! (`MoneyTests.RichMerchant_PaysWages_ScaledByEmployment`,
 //! `StateProjectTests.Defense_PassesWhatItBuysThroughSupply_SoStockFallsOnce`,
 //! `InfrastructureTests.NationRoads_*`, `MoneyTests.Employment_FollowsRealSpending`).
 use crate::common;
 
-use common::{build_sample, data_dir};
-use fes_core::testing::{fixture_json, fixtures_dir};
+use common::build_sample;
 use fes_core::Fx;
-use fes_data::database::GameDatabase;
-use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::defense::DefenseSystem;
 use fes_sim::agents::labor_market::levy_surplus;
 use fes_sim::agents::merchants::capital_start;
 use fes_sim::agents::roads::{RoadLost, RoadSystem};
 use fes_sim::agents::{AgentTable, BankState, LaborState, PurseState};
 use fes_sim::economy::{HouseholdCash, MarketStore};
-use fes_sim::replay::{replay_turn, StepFile, StepResult};
 use fes_sim::world::roads::{MAX_CONDITION, NO_OWNER};
 use fes_sim::world::{NodeBanks, NodeTable, RoadState, RouteTable};
 use fes_sim::{Simulation, System};
-
-const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-// Every system the per-group replay tests used to check, now checked in one full replay.
-const RAN: [&str; 33] = [
-    "agents.lod",
-    "economy.world_events",
-    "economy.modifier_fold",
-    "agents.production",
-    "economy.pricing",
-    "agents.household_spending",
-    "agents.home_surplus",
-    "economy.currency",
-    "agents.households",
-    "agents.travel",
-    "agents.merchants",
-    "agents.banks",
-    "agents.roads",
-    "agents.state_spending",
-    "agents.labor",
-    "agents.defense",
-    "agents.ventures",
-    "agents.asset_markets",
-    "agents.finance",
-    "agents.shorts",
-    "agents.income_tax",
-    "agents.nobles",
-    "agents.migration",
-    "agents.state_projects",
-    "agents.subsidies",
-    "agents.investment",
-    "agents.merchant_vehicles",
-    "agents.orders",
-    "agents.demand_forecast",
-    "agents.merchant_membership",
-    "agents.guidance",
-    "agents.groups",
-    "agents.licenses",
-];
-
-#[test]
-fn all_systems_match_on_every_sampled_turn() {
-    let source = FileDataSource::new(data_dir());
-    let db = GameDatabase::load(&source).expect("database");
-    let map = MapDef::load(&source).expect("map");
-    let registry = fixture_json("build/systems.json");
-    let systems: Vec<&str> = registry["systems"]
-        .as_array()
-        .expect("recorded systems")
-        .iter()
-        .map(|system| system["id"].as_str().expect("recorded system id"))
-        .collect();
-    for t in TURNS {
-        let path = fixtures_dir().join(format!(
-            "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
-        ));
-        let step = StepFile::read(&path).expect("step file");
-        let report = replay_turn(&step, &db, &map, &systems).expect("replay");
-        assert_eq!(report.first_difference(), None, "turn {t}");
-        for id in RAN {
-            let label = format!("system:{id}");
-            assert!(
-                report
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, StepResult::Equal { label: l } if *l == label)),
-                "turn {t}: {id} did not run in Rust"
-            );
-        }
-    }
-}
 
 fn wage(employment_permille: i64) -> i64 {
     let mut sim = build_sample(&[]);

@@ -539,7 +539,8 @@ impl Desk<'_> {
 
     /// Consolidation (K6, K7): `ratio` shares become one for every holder; remainders are paid at
     /// the price without the premium, by the group (by the venture), and a short's from the
-    /// deposit. Waits, returning false, when a remainder cannot be paid.
+    /// deposit. Not carried out, returning false, when a remainder cannot be paid or the company
+    /// would, or after a fund's sale might, keep no share.
     pub fn consolidate(&mut self, issuer: ShareIssuer, ratio: i64) -> bool {
         self.fit();
         let Some(first) = self.consolidation_plan(issuer, ratio) else {
@@ -549,11 +550,19 @@ impl Desk<'_> {
         // sales, and no sale falls between it and the holdings it sets (one fund buying another's
         // bonds shows in the final check).
         let paid_to = crate::agents::shorts::has_households(self.world, first.nation);
-        for &(seller, bank, cost, _) in &first.short {
-            if seller != PLAYER_HOLDER && bank >= 0 && paid_to {
-                let r_turn = (self.r, self.turn);
-                raise_bank_fund_coins(self.world, self.offers, r_turn, bank, cost);
-            }
+        let funds = first.short.iter();
+        let funds = funds.filter(|e| e.0 != PLAYER_HOLDER && e.1 >= 0 && paid_to);
+        let coins = &self.world.get::<FundTable>().coins;
+        let selling: Vec<_> = funds.filter(|e| coins[e.1 as usize] < e.2).collect();
+        // A sale may leave the seller too few shares to keep one, and the households as well.
+        let sold = first.rows.iter();
+        let sold = sold.filter(|row| selling.iter().any(|e| e.0 == row.0));
+        if first.after <= sold.map(|row| row.1).sum() {
+            return false;
+        }
+        for &&(_, bank, cost, _) in &selling {
+            let r_turn = (self.r, self.turn);
+            raise_bank_fund_coins(self.world, self.offers, r_turn, bank, cost);
         }
         let Some(plan) = self.consolidation_plan(issuer, ratio) else {
             return false;
@@ -656,7 +665,7 @@ impl Desk<'_> {
         if !venture {
             plan.after += split(own_shares(self.world, self.config(), asset as usize), ratio).0;
         }
-        Some(plan)
+        (plan.after > 0).then_some(plan)
     }
 
     /// Sets every holding of `issuer` and its short position to what the plan keeps.

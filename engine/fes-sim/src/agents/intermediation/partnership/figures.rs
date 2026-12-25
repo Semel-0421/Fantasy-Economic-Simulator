@@ -99,7 +99,7 @@ impl CompanyFigures {
 
     /// G: what is earned and not paid out, or the deficit.
     pub(crate) fn gain(&self, stakes: &[&Stake]) -> i64 {
-        self.equity() - stakes.iter().map(|stake| stake.stake).sum::<i64>()
+        self.equity() - stakes.iter().map(|stake| stake.claim()).sum::<i64>()
     }
 
     /// C of each partner. A deficit is shared by the stakes without calls.
@@ -112,7 +112,7 @@ impl CompanyFigures {
         split(gain.abs(), &weights)
             .into_iter()
             .zip(stakes)
-            .map(|(part, stake)| stake.stake + gain.signum() * part)
+            .map(|(part, stake)| stake.claim() + gain.signum() * part)
             .collect()
     }
 }

@@ -12,11 +12,13 @@ saved_enum!(StakeForm { 0 => Closed, 1 => Traded });
 saved_enum!(Liability { 0 => Unlimited, 1 => Limited });
 
 saved_record!(
-    /// A partner's capital in its company, in the company's currency.
+    /// A partner's capital in its company, in the company's currency. `owed` is its part of the
+    /// profit shared so far that the exchange could not change.
     Stake {
         company: i32,
         stake: i64,
         base: i64,
+        owed: i64,
         currency: i32,
         liability: Liability,
     }
@@ -61,6 +63,13 @@ saved_record!(
         capital_debts: Vec<CapitalDebt>,
     }
 );
+
+impl Stake {
+    /// What is the partner's before the company's gain or deficit.
+    pub(crate) fn claim(&self) -> i64 {
+        self.stake + self.owed
+    }
+}
 
 impl PartnershipBook {
     /// Rows with a stake in the company, in row order.
@@ -109,6 +118,7 @@ impl PartnershipBook {
                     && currency_known(stake.currency)
                     && stake.stake >= 0
                     && stake.base >= 0
+                    && stake.owed >= 0
             })
             && self.accounts.iter().all(|(&row, account)| {
                 let WorkingAccount {

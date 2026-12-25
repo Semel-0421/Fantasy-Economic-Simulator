@@ -155,6 +155,7 @@ impl Firm {
             company: self.company,
             stake: s,
             base: s,
+            owed: 0,
             currency: self.currency(),
             liability: Liability::Unlimited,
         };

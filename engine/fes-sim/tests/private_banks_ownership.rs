@@ -621,6 +621,17 @@ fn consolidation_moves_no_share_of_the_bank() {
 }
 
 #[test]
+fn a_consolidation_leaves_the_bank_a_share() {
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    for left in [1_000, 100, 10, 1, 1] {
+        desk(&mut sim, |d| d.consolidate_shares(trade, 10));
+        assert_eq!(outstanding(&sim, trade), left);
+    }
+    assert_shares_identity(&sim, "after the consolidations");
+}
+
+#[test]
 fn consolidation_comes_before_an_issue_when_the_price_is_low() {
     let mut sim = world();
     let [_, trade] = banks(&sim);

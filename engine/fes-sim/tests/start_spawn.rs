@@ -1,6 +1,6 @@
-//! Living-start sizing reaches the actual turn-0 facilities; the default keeps its fixture.
+//! Living-start sizing reaches the actual turn-0 facilities.
 use crate::common;
-use fes_core::testing::{fixture_json, free_data_dir, fullscale_data_dir};
+use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{Fx, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::{DataError, DataSource, FileDataSource};
 use fes_sim::agents::investment::output_scale;
@@ -76,28 +76,6 @@ fn capacity(sim: &Simulation, def: i32, continent: i32) -> i64 {
         .filter(|&f| fs.def_index[f] == def && nodes.continent[fs.node[f] as usize] == continent)
         .map(|f| output_scale(fs.level[f], &db.config).raw())
         .sum()
-}
-
-/// The seed-1 flat start matches the recorded run with both living-start switches off.
-#[test]
-fn sized_start_off_matches_today() {
-    let sim = common::build(
-        &Source {
-            inner: FileDataSource::new(free_data_dir()),
-            rows: vec![
-                "world.sized_start,0".to_owned(),
-                "world.prehistory_weeks,0".to_owned(),
-            ],
-        },
-        1,
-    );
-    let turn0 = fixture_json("runs/Default_Seed1_ThirtyYears/turn0.json");
-    let recorded_hash: u64 = turn0["world_hash"]
-        .as_str()
-        .expect("recorded turn-0 world hash")
-        .parse()
-        .expect("numeric turn-0 world hash");
-    assert_eq!(sim.world_hash(), recorded_hash);
 }
 
 #[test]

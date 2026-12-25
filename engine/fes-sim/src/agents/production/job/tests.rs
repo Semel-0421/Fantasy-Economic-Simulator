@@ -1251,7 +1251,7 @@ mod idle_log {
     /// A field at a multiplier that rounds its capacity to none; the week's spread may still make
     /// a unit.
     #[test]
-    fn a_unit_made_without_capacity_is_a_run_week() {
+    fn a_facility_without_capacity_reads_no_utilisation() {
         let mut totals = IdleTotals::default();
         for turn in 0..60 {
             let poor = AidCase {
@@ -1269,6 +1269,11 @@ mod idle_log {
         }
         assert!(totals.made_units > 0, "a unit was made");
         assert!(totals.valid(), "{totals:?}");
-        assert_eq!(totals.run_weeks, totals.made_units);
+        assert_eq!(totals.utilisation_permille(), 0);
+        // It lifts no row that it shares with others.
+        for outcome in [Outcome::Ran, Outcome::MissingInput] {
+            totals.record(outcome as u8, 100, 0);
+        }
+        assert_eq!(totals.utilisation_permille(), 500);
     }
 }

@@ -32,8 +32,11 @@ Run from `engine/`. A full run is heavy on memory and CPU, so tell the user befo
 - `scenario_contract_text`: 3 tests, failing before this branch.
 - `tax::weekly::tests::arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close` and `rollback_tests::a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo`: probably failing since `0ca4d35`; not checked on that commit.
 
-## Recorded again at the M3 join
+## No records until the M3 merge (2026-12-25)
 
-Tests against stale fixtures are left out of the default profile (and of `quick`) by name in the `default-filter` of `engine/.config/nextest.toml`; the comment above it gives the whole list and the reason of each. Put a test back when its fixture is recorded again.
+No test and no CI step compares with recorded numbers: the recorded runs, step files, system list and data hashes were removed with the tests that read them. They are made again on the merged tree:
 
-- `agents::facilities::remote_sale_tests::quarterly_facility_sales_registered` (`fixtures/build/systems.json`): state bonds C1b (2026-12-23) added a 49th system, `agents.debt_service`, in the phase `Commands`; the fixture has 48.
+- `fes-golden record --all` writes them to `engine/fixtures`; its `README.md` describes the files and the commands.
+- The `fes-golden check` steps go back into `.github/workflows/engine.yml` with them.
+
+`engine/fixtures/primitives.json` stays: its arithmetic and hash vectors do not depend on game data.

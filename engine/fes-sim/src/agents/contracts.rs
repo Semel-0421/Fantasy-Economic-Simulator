@@ -16,9 +16,8 @@ use std::collections::BTreeMap;
 
 mod settlement_undo;
 
-/// The only version read: a section from before the partnership and exit books is refused, not
-/// converted (pre-release rule).
-const BOOKS_VERSION: i32 = 14;
+/// The only version read: an older section is refused, not converted (pre-release rule).
+const BOOKS_VERSION: i32 = 15;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

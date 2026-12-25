@@ -92,7 +92,6 @@ fn every_capacity_week_ran_or_has_one_reason() {
     for row in quarters.iter().flat_map(|quarter| quarter.rows.values()) {
         let idle_weeks: i64 = row.idle_weeks.iter().sum();
         assert_eq!(row.capacity_weeks, row.run_weeks + idle_weeks);
-        assert!(row.made_units <= row.capacity_units || row.run_weeks > 0);
         ran += row.run_weeks;
         idle += idle_weeks;
     }

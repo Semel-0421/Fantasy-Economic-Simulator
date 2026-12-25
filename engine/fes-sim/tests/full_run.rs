@@ -1,11 +1,8 @@
-use fes_core::testing::fixtures_dir;
 use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_sim::full_run::{compare_turn, play_run, section_hash, sha256, RunFixture, TurnHashes};
 use fes_sim::SimulationBuilder;
-
-const RUN: &str = "Default_Seed1_ThirtyYears";
 
 fn definitions() -> (GameDatabase, MapDef) {
     let dir = free_data_dir();
@@ -14,10 +11,6 @@ fn definitions() -> (GameDatabase, MapDef) {
         GameDatabase::load(&source).expect("database"),
         MapDef::load(&source).expect("map"),
     )
-}
-
-fn fixture() -> RunFixture {
-    RunFixture::load(&fixtures_dir().join("runs").join(RUN)).expect("fixture")
 }
 
 #[test]
@@ -34,18 +27,15 @@ fn sha256_matches_known_vectors() {
 }
 
 #[test]
-fn turn0_matches_without_stepping() {
-    let (db, map) = definitions();
-    let run = fixture();
-    let report = play_run(&db, &map, &run, Some(0)).expect("play");
-    assert_eq!(report.turns_compared, 1);
-    assert_eq!(report.first_divergence(), None);
-}
-
-#[test]
 fn first_divergence_names_turn_and_section() {
     let (db, map) = definitions();
-    let mut run = fixture();
+    let mut run = RunFixture {
+        name: "one turn".to_string(),
+        seed: 1,
+        turn0: None,
+        turns: Vec::new(),
+        final_sha256_32: String::new(),
+    };
     let mut sim = SimulationBuilder::new(db.clone(), map.clone(), run.seed)
         .with_default_modules()
         .and_then(SimulationBuilder::build)

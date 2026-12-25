@@ -71,3 +71,37 @@ impl DataSource for InMemoryDataSource {
             .ok_or_else(|| DataError::NotFound(format!("{name}: file not found.")))
     }
 }
+
+/// Files of `top` laid over those of `base`.
+pub struct OverlaySource<T, B> {
+    top: T,
+    base: B,
+}
+
+impl<T: DataSource, B: DataSource> OverlaySource<T, B> {
+    pub fn new(top: T, base: B) -> Self {
+        Self { top, base }
+    }
+}
+
+impl OverlaySource<FileDataSource, FileDataSource> {
+    /// A data set as it will be: the files of its `next/` folder over its own.
+    pub fn next(root: PathBuf) -> Self {
+        let top = FileDataSource::new(root.join("next"));
+        Self::new(top, FileDataSource::new(root))
+    }
+}
+
+impl<T: DataSource, B: DataSource> DataSource for OverlaySource<T, B> {
+    fn exists(&self, name: &str) -> bool {
+        self.top.exists(name) || self.base.exists(name)
+    }
+
+    fn read_text(&self, name: &str) -> Result<String, DataError> {
+        if self.top.exists(name) {
+            self.top.read_text(name)
+        } else {
+            self.base.read_text(name)
+        }
+    }
+}

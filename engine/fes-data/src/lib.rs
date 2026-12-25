@@ -23,5 +23,5 @@ pub use config::{SimulationConfig, TierCadence, WorldLevel};
 pub use csv::{try_parse_enum_name, CsvEnum, CsvTable};
 pub use error::DataError;
 pub use map::MapDef;
-pub use source::{DataSource, FileDataSource, InMemoryDataSource};
-pub use tiles::{TileMap, TileTerrain};
+pub use source::{DataSource, FileDataSource, InMemoryDataSource, OverlaySource};
+pub use tiles::{LandTiles, RoadGrade, TileMap, TileTerrain};

@@ -1,9 +1,14 @@
 //! The hex map of a data set: `map_tiles.csv`, written by `Tools/map-tiles` (hex trails, spec 5.1).
+mod land;
+
 use crate::map::MapNodeDef;
 use crate::{CsvEnum, CsvTable, DataError};
 use fes_core::det::det_hash::{combine, of};
 use fes_core::WorldLevel;
+use land::Places;
 use std::collections::HashMap;
+
+pub use land::{LandTiles, RoadGrade};
 
 pub const MAP_TILES_FILE: &str = "map_tiles.csv";
 
@@ -69,6 +74,8 @@ pub struct TileMap {
     pub river: Vec<bool>,
     /// The key of the node on the tile.
     pub node_key: Vec<Option<String>>,
+    /// None when the file has no columns for it.
+    pub land: Option<LandTiles>,
 }
 
 impl TileMap {
@@ -100,6 +107,28 @@ impl TileMap {
             .filter_map(move |(dq, dr)| self.index(q + dq, r + dr))
     }
 
+    /// The tile one step from `tile` in a direction, 0 to 5 in the order of `neighbours`.
+    pub fn neighbour(&self, tile: usize, direction: u8) -> Option<usize> {
+        let (dq, dr) = *DIRECTIONS.get(usize::from(direction))?;
+        let (q, r) = self.axial(tile);
+        self.index(q + dq, r + dr)
+    }
+
+    /// The fewest steps between two tiles, over any ground.
+    pub fn distance(&self, a: usize, b: usize) -> i32 {
+        let ((aq, ar), (bq, br)) = (self.axial(a), self.axial(b));
+        let steps = |dq: i32| {
+            let dr = br - ar;
+            dq.abs().max(dr.abs()).max((dq + dr).abs())
+        };
+        let straight = steps(bq - aq);
+        if !self.wrap {
+            return straight;
+        }
+        let around = steps(bq - aq - self.cols).min(steps(bq - aq + self.cols));
+        straight.min(around)
+    }
+
     pub(crate) fn parse(text: &str, nodes: &[MapNodeDef]) -> Result<TileMap, DataError> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let (cols, rows, wrap) = parse_grid(text)?;
@@ -120,7 +149,9 @@ impl TileMap {
                 terrain: vec![TileTerrain::Water; size],
                 river: vec![false; size],
                 node_key: vec![None; size],
+                land: LandTiles::of_table(&table, size)?,
             },
+            places: Places::new(nodes),
             seen: vec![false; size],
             unplaced: nodes.iter().map(|n| (n.key.as_str(), true)).collect(),
         };
@@ -139,7 +170,7 @@ impl TileMap {
             let node = self.node_key[tile].as_deref().map_or(0, of);
             h = combine(h, combine(ground, u64::from(node)));
         }
-        h
+        self.land.as_ref().map_or(h, |land| land.hash_into(h))
     }
 }
 
@@ -182,6 +213,7 @@ fn parse_grid(text: &str) -> Result<(i32, i32, bool), DataError> {
 
 struct Loader<'a> {
     map: TileMap,
+    places: Places<'a>,
     seen: Vec<bool>,
     /// Every node key, and whether it still lacks a tile.
     unplaced: HashMap<&'a str, bool>,
@@ -212,6 +244,11 @@ impl Loader<'_> {
             "1" => true,
             other => return refuse(format!("river is '{other}', not 1 or empty.")),
         };
+        if let Some(land) = &mut self.map.land {
+            let ground = (self.map.terrain[tile], self.map.river[tile]);
+            land.read(table, row, tile, ground, &self.places)
+                .or_else(refuse)?;
+        }
         let key = table.get_string(row, "node")?;
         if key.is_empty() {
             return Ok(());
@@ -236,7 +273,10 @@ impl Loader<'_> {
             .find(|n| self.unplaced[n.key.as_str()])
         {
             Some(n) => Err(bad(format!("node '{}' has no tile.", n.key))),
-            None => Ok(self.map),
+            None => {
+                land::check(&self.map, nodes, &self.places).map_err(bad)?;
+                Ok(self.map)
+            }
         }
     }
 }

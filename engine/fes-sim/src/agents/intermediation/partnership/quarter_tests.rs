@@ -322,6 +322,80 @@ fn an_owed_share_belongs_to_its_partner_and_waits_for_the_capital() {
     assert_eq!(firm.stake(0).owed, owed);
 }
 
+/// A 100, K 50, X 0 and 20 coins: K* is 0 and must stay 0 while the row earns back 40.
+fn assert_no_hole_is_marked(firm: &mut Firm) {
+    pay_out(firm.ctx_mut());
+    assert_eq!((firm.cash(0), firm.account(0).own), (20, 50));
+    assert_eq!((firm.account(0).lost, own_left(firm, 0)), (0, 0));
+    let row = firm.rows[0] as usize;
+    firm.world_mut().get_mut::<AgentTable>().cash[row] += 40;
+    assert_eq!(own_left(firm, 0), 0);
+}
+
+#[test]
+fn an_owed_share_without_coins_to_pay_it_marks_no_hole() {
+    let mut firm = Firm::trading().partner(20, 100, 100, 50);
+    let row = firm.rows[0];
+    let stake = firm.table_mut().partnership.stakes.get_mut(&row);
+    stake.unwrap().owed = 30;
+    assert_no_hole_is_marked(&mut firm);
+    assert_eq!(firm.stake(0).owed, 30);
+}
+
+#[test]
+fn a_profit_the_exchange_cannot_change_marks_no_hole() {
+    let (mut firm, _) = Firm::abroad(20, 100, 100);
+    set(&mut firm, 0, |account| account.own = 50);
+    fill_reserves(&mut firm, 0);
+    assert_no_hole_is_marked(&mut firm);
+    assert!(firm.stake(0).owed > 0);
+}
+
+#[test]
+fn a_capital_debt_without_coins_to_pay_it_marks_no_hole() {
+    let (mut firm, _) = owed_abroad();
+    let row = firm.rows[0] as usize;
+    firm.world_mut().get_mut::<AgentTable>().cash[row] = 20;
+    set(&mut firm, 0, |account| {
+        (account.capital, account.own) = (100, 50);
+    });
+    fill_reserves(&mut firm, 0);
+    assert_no_hole_is_marked(&mut firm);
+    assert_eq!(firm.table().partnership.capital_debts[0].outstanding, 40);
+}
+
+/// What waits for a partner fills its working cash: the company keeps the larger of the two back
+/// from the others' profit, not their sum.
+#[test]
+fn an_owed_share_and_the_working_cash_it_fills_are_reserved_once() {
+    let company = |coins: &dyn Fn(i64) -> i64| {
+        let (firm, [home, abroad]) = Firm::abroad(0, 100, 0);
+        let mut firm = firm.partner(500, 100, 500, 0);
+        fill_reserves(&mut firm, 0);
+        let row = firm.rows[0];
+        let stake = firm.table_mut().partnership.stakes.get_mut(&row);
+        stake.unwrap().owed = 30;
+        let wanted = working_cash(firm.world(), firm.config(), row);
+        let rates = firm.world().get::<CurrencyState>();
+        let lack = rates.convert(wanted, abroad, home);
+        let coins = coins(lack);
+        (firm.company_coins(coins), coins, lack)
+    };
+    let cases: [&dyn Fn(i64) -> i64; 3] = [&|lack| lack + 20, &|lack| lack + 35, &|lack| 3 * lack];
+    for coins in cases {
+        let (mut firm, coins, lack) = company(coins);
+        assert!(lack > 40, "{lack}");
+        let surplus = firm.figures().gain(&firm.stakes());
+        pay_out(firm.ctx_mut());
+        let (paid, owed) = (firm.account(1).own, firm.stake(0).owed);
+        assert!(paid > 0 && 2 * paid < surplus - 1, "{paid} of {surplus}");
+        let kept = firm.company_cash();
+        assert_eq!(kept + paid, coins);
+        let reserve = lack.max(owed);
+        assert!((0..=1).contains(&(kept - reserve)), "{kept} for {reserve}");
+    }
+}
+
 #[test]
 fn an_idle_partner_draws_by_its_stake() {
     let mut firm = Firm::trading()

@@ -114,8 +114,8 @@ fn pay_held(desk: &mut Desk, company: i32) -> bool {
     settled
 }
 
-/// Payable coins less a payout, what the rows lack to W after it and the wage reserve. Negative
-/// when they do not cover the payout.
+/// Payable coins less a payout, what stays reserved for the rows after it and the wage reserve.
+/// Negative when they do not cover the payout.
 struct Distributable {
     payable: i64,
     reserve: i64,
@@ -128,6 +128,14 @@ struct Lack {
     stake: Option<i64>,
     /// W less the coins, in the company's currency; negative above W.
     lack: i64,
+    /// Coins of the company that wait for the row and will fill its lack.
+    owed: i64,
+}
+
+impl Lack {
+    fn reserve_after(&self, part: i64) -> i64 {
+        (self.lack - part).max(self.owed)
+    }
 }
 
 impl Distributable {
@@ -141,6 +149,7 @@ impl Distributable {
                 row,
                 stake: stake.map(|stake| stake.stake),
                 lack: desk.convert(lack, desk.row_currency(row), currency),
+                owed: 0,
             }
         };
         let weeks = i64::from(desk.config().merchant_exits.partner_reserve_weeks);
@@ -154,7 +163,9 @@ impl Distributable {
     /// What is owed to partners is not for the others.
     fn for_profit(desk: &Desk, company: i32) -> Self {
         let mut coins = Self::of(desk, company);
-        coins.reserve += owed_to_partners(desk, company);
+        for row in &mut coins.rows {
+            row.owed = desk.book().stakes.get(&row.row).map_or(0, |s| s.owed);
+        }
         coins
     }
 
@@ -176,11 +187,11 @@ impl Distributable {
     fn left(&self, parts: Vec<(i32, i64)>) -> i64 {
         let payout: i64 = parts.iter().map(|part| part.1).sum();
         let mut parts = parts.into_iter().peekable();
-        let lacks = self.rows.iter().map(|row| {
+        let reserved = self.rows.iter().map(|row| {
             let part = parts.next_if(|part| part.0 == row.row);
-            (row.lack - part.map_or(0, |part| part.1)).max(0)
+            row.reserve_after(part.map_or(0, |part| part.1))
         });
-        self.payable - payout - lacks.sum::<i64>() - self.reserve
+        self.payable - payout - reserved.sum::<i64>() - self.reserve
     }
 }
 
@@ -194,13 +205,16 @@ fn pay_capital_debts(desk: &mut Desk, company: i32) {
     for (_, at) in order {
         let debt = desk.book().capital_debts[at].clone();
         let coins = Distributable::of(desk, company).after(0).max(0);
-        if let Account::Merchant(row) = debt.creditor {
-            desk.note_lost(row);
-        }
         let owed = (debt.outstanding, debt.currency);
         let payment = CreditorPayment::new(desk.world, desk.nodes(), debt.creditor, owed);
-        let (nodes, budget) = (desk.services.get(), &mut desk.conversion);
-        let paid = pay_capital(desk.world, nodes, budget, (&debt, payment, coins));
+        let pay = |desk: &mut Desk| {
+            let (nodes, budget) = (desk.services.get(), &mut desk.conversion);
+            pay_capital(desk.world, nodes, budget, (&debt, payment, coins))
+        };
+        let paid = match debt.creditor {
+            Account::Merchant(row) => desk.payout(row, pay),
+            _ => pay(desk),
+        };
         let book = &mut desk.world.get_mut::<ContractTable>().partnership;
         book.capital_debts[at].outstanding -= paid;
     }
@@ -223,9 +237,11 @@ fn pay_owed(desk: &mut Desk, company: i32) {
             let coins = Distributable::of(desk, company);
             let most = owed.min(above_stakes(desk, company));
             let due = largest_payout(|due| coins.left(vec![(row, due)]), most);
-            let moved = desk.distribute(company, row, due);
-            stake_mut(desk, row).owed -= moved;
-            paid += moved;
+            if due > 0 {
+                let moved = desk.distribute(company, row, due);
+                stake_mut(desk, row).owed -= moved;
+                paid += moved;
+            }
         }
     }
     if paid > 0 {

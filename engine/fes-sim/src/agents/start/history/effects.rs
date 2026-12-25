@@ -1,6 +1,7 @@
-//! History effects reuse closing and paid investment; routes retain their stable ids.
-use super::{AppliedHistoryEvent, HistoryEvent, HistoryKind, RoadChange};
+//! History effects reuse closing and paid investment.
+use super::{AppliedHistoryEvent, HistoryEvent, HistoryKind, RoadChange, RoadGain};
 use crate::agents::production::seed::{needs_seed, seed_cost, SeedSite, SeedTaken};
+use crate::agents::road_works::RoadPlan;
 use crate::agents::start::demand::Region;
 use crate::agents::{
     asset_prices::land_price,
@@ -8,14 +9,15 @@ use crate::agents::{
     groups::*,
     investment,
     share_capital::with_desk,
-    tile_works::{keeper, pave},
     AssetMarkets, FacilityTable, LandState,
 };
 use crate::context::SimContext;
-use crate::world::{NodeBanks, NodeTable, RoadDistances, RouteTable, TileRoads};
+use crate::world::{
+    NodeBanks, NodeTable, RoadDistances, RouteTable, TileGround, TileRoads, TileWorks, Way,
+    WorkHolder,
+};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, IndustryTier};
-use fes_data::RoadGrade;
 
 fn sources(ctx: &SimContext, region: &Region) -> Vec<usize> {
     let db = &ctx.services.database;
@@ -37,22 +39,41 @@ fn sources(ctx: &SimContext, region: &Region) -> Vec<usize> {
 }
 fn roads(ctx: &SimContext, region: &Region) -> Vec<usize> {
     let routes = ctx.services.get::<RouteTable>();
-    let tiles = ctx.world.try_get::<TileRoads>();
-    let unpaved =
-        |&tile: &u32| tiles.is_some_and(|roads| roads.grade(tile as usize) < RoadGrade::Paved);
-    // On tiles the event paves a road; else it makes a route shorter and cheaper.
-    let gains = |r: usize| match routes.entry(r) {
-        Some(entry) => entry.tiles.iter().any(unpaved),
-        None => !routes.on_tiles() && routes.travel_turns[r] > 1,
+    // On tiles the event builds what a road there still lacks; else it makes a route shorter.
+    let gains = |r: usize| match routes.on_tiles() {
+        true => road_plan(ctx, r).is_some(),
+        false => !routes.is_trail(r) && routes.travel_turns[r] > 1,
     };
     (0..routes.count())
         .filter(|&r| {
-            !routes.is_trail(r)
-                && gains(r)
+            gains(r)
                 && routes.cost_per_unit[r] > 0
                 && (region.nodes.contains(&routes.from[r]) || region.nodes.contains(&routes.to[r]))
         })
         .collect()
+}
+/// `None` where a road is whole or work on one is under way.
+fn road_plan(ctx: &SimContext, route: usize) -> Option<RoadPlan> {
+    let way = &ctx.services.get::<RouteTable>().entry(route)?.tiles;
+    if ctx.world.get::<TileWorks>().is_road_begun(way) {
+        return None;
+    }
+    RoadPlan::road(way, ctx.world.get(), &ctx.services.database.config)
+}
+/// Lays or paves the way at once; the nation where it starts keeps it.
+fn build_road(ctx: &mut SimContext, route: usize) -> Option<RoadChange> {
+    let plan = road_plan(ctx, route)?;
+    let ground = TileGround::of(&ctx.services)?;
+    let routes = ctx.services.get::<RouteTable>();
+    let (from, to) = (routes.from[route], routes.to[route]);
+    let holder = WorkHolder::Nation(ground.banks.nation_of(ground.nodes, from));
+    let tiles = plan.tiles.clone();
+    let work = ground.work(plan.kind, plan.tiles, holder, (from, to), ctx.turn());
+    let (works, roads) = ctx.world.get2_mut::<TileWorks, TileRoads>();
+    works.begin(work);
+    works.finish(works.count() - 1, roads);
+    let gain = RoadGain::Tiles(tiles);
+    Some(RoadChange { from, to, gain })
 }
 /// A feasible paid batch, all of the same trade and group, without borrowing or minting.
 /// With `seed`, a type with seed stands only where its seed is in reach, and pays for it; the
@@ -202,11 +223,8 @@ pub(super) fn apply(
         HistoryKind::NewRoad => {
             let candidates = roads(ctx, region);
             let &r = candidates.get(rng.next_int(candidates.len() as i32) as usize)?;
-            let routes = ctx.services.get::<RouteTable>();
-            if routes.on_tiles() {
-                // `agents.tile_works` writes it to the tiles, which are saved.
-                let owner = keeper(&ctx.services, routes.from[r]);
-                pave(&mut ctx.world, routes, r, owner);
+            if ctx.services.get::<RouteTable>().on_tiles() {
+                applied.roads.push(build_road(ctx, r)?);
                 return Some(applied);
             }
             let routes = ctx.services.get_mut::<RouteTable>();
@@ -219,9 +237,17 @@ pub(super) fn apply(
                 / 1000) as i32)
                 .max(1);
             applied.roads.push(RoadChange {
-                route: r,
-                cost: routes.cost_per_unit[r],
-                turns: routes.travel_turns[r],
+                from: routes.from[r],
+                to: routes.to[r],
+                gain: RoadGain::Route {
+                    way: if routes.is_water(r) {
+                        Way::Water
+                    } else {
+                        Way::Land
+                    },
+                    cost: routes.cost_per_unit[r],
+                    turns: routes.travel_turns[r],
+                },
             });
             let reach = RoadDistances::build(
                 ctx.services.get::<NodeTable>(),
@@ -299,3 +325,7 @@ fn found_places(
 #[cfg(test)]
 #[path = "effects_seed_tests.rs"]
 mod seed_tests;
+
+#[cfg(test)]
+#[path = "effects_tile_tests.rs"]
+mod tile_tests;

@@ -1,0 +1,345 @@
+//! The works on the tiles and the rights to them (tile territory, spec 7.7): who granted a work, who
+//! has it, what must be done and what ends it. The works on roads are the stretches: condition and
+//! owner belong to the tiles of one work.
+mod save;
+mod start;
+#[cfg(test)]
+mod tests;
+use super::extras::NodeBanks;
+use super::nodes::NodeTable;
+use super::roads::MAX_CONDITION;
+use super::tiles::{TileHolders, TileRoads, FULL_PAVING};
+use crate::context::Services;
+use fes_data::{RoadGrade, TileMap};
+pub use save::{read_tiles, write_tiles};
+use std::collections::BTreeSet;
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WorkKind {
+    Farmland = 0,
+    Mine = 1,
+    Harbour = 2,
+    /// A road on open ground.
+    Road = 3,
+    Paving = 4,
+    Highway = 5,
+}
+
+impl WorkKind {
+    const ALL: [Self; 6] = [
+        Self::Farmland,
+        Self::Mine,
+        Self::Harbour,
+        Self::Road,
+        Self::Paving,
+        Self::Highway,
+    ];
+
+    /// Farmland or a mine; a tile holds one of them.
+    pub fn is_on_land(self) -> bool {
+        matches!(self, Self::Farmland | Self::Mine)
+    }
+
+    pub fn is_on_road(self) -> bool {
+        self >= Self::Road
+    }
+
+    /// Paving and highway wear and need upkeep; an unpaved road does not (W7).
+    pub fn is_paved(self) -> bool {
+        self >= Self::Paving
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkHolder {
+    /// By nation index.
+    Nation(i32),
+    Player,
+    /// Paving of the map file that joins no two settlements; it wears.
+    Nobody,
+}
+
+/// What the holder must do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkDuty {
+    None,
+    /// `road.upkeep` each week.
+    Upkeep,
+}
+
+/// What ends the right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkLoss {
+    Never,
+    PavingGone,
+}
+
+/// `Work::finished_by` of a work the world starts with.
+pub const BEFORE_START: i32 = -1;
+
+/// One work and the right to it. The right gives nothing beyond the effect of the work yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Work {
+    pub kind: WorkKind,
+    pub tiles: Vec<u32>,
+    /// The nodes that hold its tiles, in their order: regions, and the nation on crown waste.
+    pub granted_by: Vec<i32>,
+    pub holder: WorkHolder,
+    /// The place of a work on land, or where a road starts; its wages are paid there.
+    pub from: i32,
+    /// Where a road leads; `from` for any other work.
+    pub to: i32,
+    /// The week it is due, or was; `BEFORE_START` for a work of the map file.
+    pub finished_by: i32,
+    pub finished: bool,
+    /// Permille; it falls on paving nobody keeps.
+    pub condition: i32,
+}
+
+impl Work {
+    pub fn duty(&self) -> WorkDuty {
+        if self.kind.is_paved() {
+            WorkDuty::Upkeep
+        } else {
+            WorkDuty::None
+        }
+    }
+
+    pub fn lost_when(&self) -> WorkLoss {
+        if self.kind.is_paved() {
+            WorkLoss::PavingGone
+        } else {
+            WorkLoss::Never
+        }
+    }
+
+    /// The week the right ends by itself; no right of today has one.
+    pub fn term(&self) -> Option<i32> {
+        None
+    }
+
+    pub fn is_stretch(&self) -> bool {
+        self.finished && self.kind.is_paved()
+    }
+
+    fn covers(&self, tile: u32) -> bool {
+        self.tiles.contains(&tile)
+    }
+
+    /// The quarters of paving its condition stands for (W16).
+    fn quarters(&self) -> u8 {
+        let quarters = i32::from(FULL_PAVING);
+        ((self.condition * quarters + MAX_CONDITION - 1) / MAX_CONDITION) as u8
+    }
+}
+
+/// Every work, begun or finished. Section `world.works`, version 1; only where the tiles hold the
+/// roads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TileWorks {
+    /// The number of tiles of the map.
+    size: usize,
+    works: Vec<Work>,
+}
+
+impl TileWorks {
+    pub fn new(size: usize) -> Self {
+        Self {
+            size,
+            works: Vec::new(),
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Work> {
+        self.works.iter()
+    }
+
+    /// The works on a tile, the oldest first.
+    pub fn at(&self, tile: usize) -> impl Iterator<Item = &Work> {
+        self.works
+            .iter()
+            .filter(move |work| work.covers(tile as u32))
+    }
+
+    pub fn get(&self, at: usize) -> &Work {
+        &self.works[at]
+    }
+
+    pub fn count(&self) -> usize {
+        self.works.len()
+    }
+
+    /// Records a work that begins, or that is finished without building time.
+    pub fn begin(&mut self, work: Work) {
+        self.works.push(work);
+    }
+
+    /// The finished works of these kinds at a place.
+    pub fn level(&self, place: i32, of: impl Fn(WorkKind) -> bool) -> i32 {
+        let here = |work: &&Work| work.finished && work.from == place && of(work.kind);
+        self.works.iter().filter(here).count() as i32
+    }
+
+    /// The first work that has not been finished and that `wanted` picks.
+    pub fn find_begun(&self, wanted: impl Fn(&Work) -> bool) -> Option<usize> {
+        let begun = |work: &Work| !work.finished && wanted(work);
+        self.works.iter().position(begun)
+    }
+
+    /// Someone builds a road, paving or a highway on one of these tiles.
+    pub fn is_road_begun(&self, tiles: &[u32]) -> bool {
+        let on_way = |work: &Work| work.kind.is_on_road() && tiles.iter().any(|&t| work.covers(t));
+        self.find_begun(on_way).is_some()
+    }
+
+    /// A begun work is given up.
+    pub fn give_up(&mut self, at: usize) {
+        self.works.remove(at);
+    }
+
+    /// The work is finished. A road work changes its tiles; paving takes them from the stretches
+    /// they were in.
+    pub fn finish(&mut self, at: usize, roads: &mut TileRoads) {
+        self.works[at].finished = true;
+        let work = self.works[at].clone();
+        match work.kind {
+            WorkKind::Road => work.set_roads(roads, |roads, tile| {
+                if roads.grade(tile) == RoadGrade::None {
+                    roads.set_grade(tile, RoadGrade::Road);
+                }
+            }),
+            WorkKind::Paving => work.set_roads(roads, |roads, tile| {
+                if roads.grade(tile) == RoadGrade::Highway {
+                    roads.set_paving(tile, FULL_PAVING);
+                } else {
+                    roads.set_grade(tile, RoadGrade::Paved);
+                }
+            }),
+            WorkKind::Highway => {
+                work.set_roads(roads, |roads, tile| {
+                    roads.set_grade(tile, RoadGrade::Highway);
+                });
+            }
+            WorkKind::Farmland | WorkKind::Mine | WorkKind::Harbour => {}
+        }
+        if work.kind.is_paved() {
+            self.leave_old_stretches(at);
+        }
+    }
+
+    fn leave_old_stretches(&mut self, at: usize) {
+        let taken = self.works[at].tiles.clone();
+        let others = (0..).zip(&mut self.works).filter(|&(k, _)| k != at);
+        for (_, old) in others.filter(|(_, old)| old.is_stretch()) {
+            old.tiles.retain(|tile| !taken.contains(tile));
+        }
+        self.works.retain(|old| !old.tiles.is_empty());
+    }
+
+    /// A stretch nobody kept this week. With its last paving gone the right is lost: a paved road
+    /// is an unpaved one again, a highway keeps its grade.
+    pub fn decay(&mut self, at: usize, by: i32, roads: &mut TileRoads) -> Option<Work> {
+        let work = &mut self.works[at];
+        let before = work.quarters();
+        work.condition = (work.condition - by).max(0);
+        let quarters = work.quarters();
+        if quarters == before {
+            return None;
+        }
+        work.set_roads(roads, |roads, tile| {
+            if quarters > 0 || roads.grade(tile) == RoadGrade::Highway {
+                roads.set_paving(tile, quarters);
+            } else {
+                roads.set_grade(tile, RoadGrade::Road);
+            }
+        });
+        (quarters == 0).then(|| self.works.remove(at))
+    }
+}
+
+impl Work {
+    fn set_roads(&self, roads: &mut TileRoads, change: impl Fn(&mut TileRoads, usize)) {
+        for &tile in &self.tiles {
+            change(roads, tile as usize);
+        }
+    }
+}
+
+/// What the tiles of a map belong to.
+#[derive(Clone, Copy)]
+pub struct TileGround<'a> {
+    pub tiles: &'a TileMap,
+    pub nodes: &'a NodeTable,
+    pub banks: &'a NodeBanks,
+    pub holders: &'a TileHolders,
+}
+
+impl<'a> TileGround<'a> {
+    /// `None` in a set whose tiles hold no roads.
+    pub fn of(services: &'a Services) -> Option<Self> {
+        Some(Self {
+            holders: services.try_get()?,
+            tiles: services.map.tiles.as_ref()?,
+            nodes: services.get(),
+            banks: services.get(),
+        })
+    }
+
+    /// A work that begins on these tiles, granted by those who hold them.
+    pub fn work(
+        &self,
+        kind: WorkKind,
+        tiles: Vec<u32>,
+        holder: WorkHolder,
+        (from, to): (i32, i32),
+        finished_by: i32,
+    ) -> Work {
+        Work {
+            kind,
+            granted_by: self.grantors(&tiles),
+            tiles,
+            holder,
+            from,
+            to,
+            finished_by,
+            finished: false,
+            condition: MAX_CONDITION,
+        }
+    }
+
+    /// Those who hold the tiles and so grant a work on them, each once.
+    pub fn grantors(&self, tiles: &[u32]) -> Vec<i32> {
+        let mut seen = BTreeSet::new();
+        let holders = tiles.iter().map(|&tile| self.holders.of(tile as usize));
+        holders.filter(|&holder| seen.insert(holder)).collect()
+    }
+}
+
+impl TileWorks {
+    /// Whether loaded works fit the loaded roads and the places of the map: a tile has one work on
+    /// land and one stretch, and its paving is that of its stretch.
+    pub fn fits(&self, ground: TileGround, roads: &TileRoads) -> bool {
+        let nodes = ground.nodes.count() as i32;
+        let nations = ground.banks.nation_count(ground.nodes);
+        let place = |node: i32| (0..nodes).contains(&node);
+        let mut on_land = BTreeSet::new();
+        let mut paving = vec![0; self.size];
+        let mut fits = |work: &Work| {
+            let held = match work.holder {
+                WorkHolder::Nation(nation) => (0..nations).contains(&nation),
+                WorkHolder::Player | WorkHolder::Nobody => true,
+            };
+            let mut grantors = ground.grantors(&work.tiles).into_iter();
+            let granted = grantors.all(|g| g >= 0 && work.granted_by.contains(&g));
+            let alone = work.tiles.iter().all(|&tile| {
+                let paved = &mut paving[tile as usize];
+                (!work.kind.is_on_land() || on_land.insert(tile))
+                    && (!work.is_stretch() || std::mem::replace(paved, work.quarters()) == 0)
+            });
+            held && place(work.from) && place(work.to) && granted && alone
+        };
+        self.works.iter().all(&mut fits)
+            && (0..self.size).all(|tile| roads.road(tile).paving == paving[tile])
+    }
+}

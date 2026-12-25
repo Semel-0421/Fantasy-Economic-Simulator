@@ -58,6 +58,7 @@ pub mod purses;
 pub mod purses_systems;
 pub mod receipts;
 pub mod requests;
+pub mod road_works;
 pub mod roads;
 pub mod securities;
 pub mod seeding;
@@ -150,7 +151,8 @@ pub fn add_finance_and_state_tables(b: &mut SimBuilder) -> Result<(), SimError> 
     let floats = purses.count();
     let labor = LaborState::new(floats, db.config.labor_base_employment);
     let room = BillRoom::new(floats);
-    let routes = b.services.get::<RouteTable>().count();
+    let routes = b.services.get::<RouteTable>();
+    let routes = if routes.on_tiles() { 0 } else { routes.count() };
     let markets = b.world.get::<MarketStore>();
     let development = DevelopmentState::new(
         nodes.count(),

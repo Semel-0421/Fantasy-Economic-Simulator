@@ -37,7 +37,7 @@ impl TravelCosts<'_> {
     }
 
     fn development_factor(&self, route: usize) -> Fx {
-        if self.development.route_grade[route] > 0 && !self.routes.on_tiles() {
+        if !self.routes.on_tiles() && self.development.route_grade[route] > 0 {
             return Fx::ONE - self.config.state_highway_bonus;
         }
         let harbor = self.development.harbor_level[self.routes.from[route] as usize];

@@ -6,14 +6,13 @@ use fes_core::Fx;
 use fes_data::{RoadGrade, TileTerrain};
 use fes_save::{read_save, write_save, RawSection};
 use fes_sim::agents::cargo::PLAYER_CART;
-use fes_sim::agents::development::StateProject;
-use fes_sim::agents::places::project_kind;
 use fes_sim::agents::tile_works::TileWorksSystem;
-use fes_sim::agents::{CargoTable, DevelopmentState, PlayerState};
+use fes_sim::agents::{CargoTable, PlayerState};
 use fes_sim::commands::travel::{trade_licenses_needed, Travel};
 use fes_sim::scenario::{PendingRaid, ScenarioRules};
 use fes_sim::world::{
-    LandSource, NodeTable, RoadDistances, RoadState, RouteHazards, RouteTable, TileRoads, Way,
+    LandSource, NodeTable, RoadDistances, RouteHazards, RouteTable, TileGround, TileRoads,
+    TileWorks, Way, Work, WorkHolder, WorkKind,
 };
 use fes_sim::{Command, Simulation, System};
 use std::path::PathBuf;
@@ -46,8 +45,26 @@ fn run(sim: &mut Simulation) -> bool {
     generation(sim) != before
 }
 
-fn state(sim: &mut Simulation) -> &mut RoadState {
-    sim.context_mut().world.get_mut()
+/// A finished work of the player on every tile of a way; its place among the works.
+fn build_on(sim: &mut Simulation, route: usize, kind: WorkKind) -> usize {
+    let tiles = routes(sim).entry(route).unwrap().tiles.clone();
+    let ends = (routes(sim).from[route], routes(sim).to[route]);
+    let ground = TileGround::of(&sim.context().services).unwrap();
+    let work = ground.work(kind, tiles.clone(), WorkHolder::Player, ends, 0);
+    let world = &mut sim.context_mut().world;
+    let (works, roads) = world.get2_mut::<TileWorks, TileRoads>();
+    works.begin(work);
+    works.finish(works.count() - 1, roads);
+    let on_way = |work: &Work| work.is_stretch() && work.tiles == tiles;
+    works.iter().position(on_way).unwrap()
+}
+
+/// The paving of a stretch falls to `condition`; whether it is lost.
+fn wear(sim: &mut Simulation, stretch: usize, condition: i32) -> bool {
+    let world = &mut sim.context_mut().world;
+    let (works, roads) = world.get2_mut::<TileWorks, TileRoads>();
+    let by = works.get(stretch).condition - condition;
+    works.decay(stretch, by, roads).is_some()
 }
 
 /// A road entry whose tiles all have a bare road, and its way back.
@@ -85,16 +102,9 @@ fn assert_tables_follow_the_roads(sim: &Simulation) {
 
 fn assert_start_is_settled(dir: PathBuf) {
     let mut sim = build(dir);
-    let paved = |sim: &Simulation| {
-        let roads = sim.world().get::<TileRoads>();
-        let tiles = 0..roads.now().len();
-        tiles
-            .filter(|&t| roads.grade(t) >= RoadGrade::Paved)
-            .count()
-    };
-    let before = paved(&sim);
+    let roads = sim.world().get::<TileRoads>().clone();
     assert!(!run(&mut sim), "the works at the start are on the tiles");
-    assert_eq!(paved(&sim), before);
+    assert_eq!(sim.world().get::<TileRoads>(), &roads);
 }
 
 #[test]
@@ -117,7 +127,7 @@ fn paving_a_route_makes_its_tiles_cheaper_and_safer_both_ways() {
     };
     let before = [r, back].map(|r| (routes(&sim).cost_per_unit[r], danger(&sim, r)));
     let weeks = routes(&sim).travel_turns.clone();
-    state(&mut sim).condition[r] = 1000;
+    build_on(&mut sim, r, WorkKind::Paving);
     assert!(run(&mut sim));
     for (r, (charge, risk)) in [r, back].into_iter().zip(before) {
         assert!(routes(&sim).cost_per_unit[r] < charge);
@@ -143,9 +153,10 @@ fn decay_builds_the_tables_once_a_quarter() {
     let (r, _) = bare_road(&sim);
     let pair = (routes(&sim).from[r], routes(&sim).to[r]);
     let bare = routes(&sim).cost_per_unit[r];
-    let mut charges = Vec::new();
+    let stretch = build_on(&mut sim, r, WorkKind::Paving);
+    assert!(run(&mut sim));
+    let mut charges = vec![routes(&sim).cost_per_unit[entry_of(&sim, pair)]];
     for (condition, builds) in [
-        (1000, true),
         (995, false),
         (751, false),
         (750, true),
@@ -155,8 +166,7 @@ fn decay_builds_the_tables_once_a_quarter() {
         (1, false),
         (0, true),
     ] {
-        let r = entry_of(&sim, pair);
-        state(&mut sim).condition[r] = condition;
+        assert_eq!(wear(&mut sim, stretch, condition), condition == 0);
         assert_eq!(run(&mut sim), builds, "condition {condition}");
         charges.push(routes(&sim).cost_per_unit[entry_of(&sim, pair)]);
     }
@@ -180,13 +190,10 @@ fn a_highway_keeps_its_discount_without_paving() {
     let entry = |sim: &Simulation| entry_of(sim, pair);
     let charge = |sim: &Simulation| routes(sim).cost_per_unit[entry(sim)];
     let bare = charge(&sim);
-    let development = sim.context_mut().world.get_mut::<DevelopmentState>();
-    development.route_grade[r] = 1;
-    state(&mut sim).condition[r] = 1000;
+    let stretch = build_on(&mut sim, r, WorkKind::Highway);
     assert!(run(&mut sim));
     let whole = charge(&sim);
-    let r = entry(&sim);
-    state(&mut sim).condition[r] = 0;
+    assert!(wear(&mut sim, stretch, 0));
     assert!(run(&mut sim));
     let worn = charge(&sim);
     assert!(whole < worn && worn < bare, "{whole} < {worn} < {bare}");
@@ -200,10 +207,10 @@ fn a_highway_keeps_its_discount_without_paving() {
 fn the_payment_and_the_table_use_one_charge() {
     let mut sim = small();
     let (r, _) = bare_road(&sim);
-    let development = sim.context_mut().world.get_mut::<DevelopmentState>();
-    development.route_grade[r] = 1;
-    state(&mut sim).condition[r] = 1000;
+    let (from, to) = (routes(&sim).from[r], routes(&sim).to[r]);
+    build_on(&mut sim, r, WorkKind::Highway);
     assert!(run(&mut sim));
+    let r = routes(&sim).between(from, to, Way::Land).unwrap();
     let ctx = sim.context();
     let costs = fes_sim::agents::travel_costs::TravelCosts {
         config: &ctx.services.database.config,
@@ -235,60 +242,6 @@ fn tile_between_places(sim: &Simulation) -> usize {
     };
     let tile = (0..table.count()).find_map(inner);
     tile.expect("a tile between two places") as usize
-}
-
-/// What is kept by route follows its pair of places when the entries change.
-#[test]
-fn works_follow_their_pair_into_the_new_table() {
-    let mut sim = small();
-    let old = routes(&sim).clone();
-    let cut = tile_between_places(&sim);
-    let marks = |r: usize| (r as i32 % 7, 100 + r as i32);
-    for r in 0..old.count() {
-        // Conditions of zero: the marks are no paving of their own.
-        (state(&mut sim).owner[r], state(&mut sim).build_done_turn[r]) = marks(r);
-    }
-    let world = &mut sim.context_mut().world;
-    let project = |route: i32| StateProject {
-        kind: project_kind::ROAD,
-        nation: 0,
-        node: -1,
-        route,
-        def_index: -1,
-        done_turn: 9,
-    };
-    let projects = (0..old.count() as i32).map(project).collect();
-    world.get_mut::<DevelopmentState>().projects = projects;
-    let roads = world.get_mut::<TileRoads>();
-    roads.set_grade(cut, RoadGrade::None);
-    assert!(run(&mut sim));
-    let new = routes(&sim);
-    assert_ne!(old.from, new.from, "the cut changes the entries");
-    let successor = |r: usize| {
-        let way = if old.is_water(r) {
-            Way::Water
-        } else {
-            Way::Land
-        };
-        new.between(old.from[r], old.to[r], way)
-    };
-    let kept: Vec<(usize, usize)> = (0..old.count())
-        .filter_map(|r| Some((r, successor(r)?)))
-        .collect();
-    assert!(kept.len() < old.count());
-    let state = sim.world().get::<RoadState>();
-    assert_eq!(state.owner.len(), new.count());
-    for &(before, now) in &kept {
-        assert_eq!(
-            (state.owner[now], state.build_done_turn[now]),
-            marks(before)
-        );
-    }
-    let projects = &sim.world().get::<DevelopmentState>().projects;
-    let ends: Vec<i32> = projects.iter().map(|p| p.route).collect();
-    let expected: Vec<i32> = kept.iter().map(|&(_, now)| now as i32).collect();
-    assert_eq!(ends, expected);
-    assert_tables_follow_the_roads(&sim);
 }
 
 /// A scripted raid waits for its pair of places, not for a number in the table.
@@ -348,7 +301,8 @@ fn a_raid_waits_for_its_way_across_a_rebuild() {
 fn a_save_gives_back_the_tables_of_its_roads() {
     let mut sim = small();
     let (r, _) = bare_road(&sim);
-    state(&mut sim).condition[r] = 600;
+    let stretch = build_on(&mut sim, r, WorkKind::Paving);
+    wear(&mut sim, stretch, 600);
     let tile = routes(&sim).entry(r).unwrap().tiles[1] as usize;
     let cut = |sim: &mut Simulation, grade| {
         let roads = sim.context_mut().world.get_mut::<TileRoads>();
@@ -370,6 +324,7 @@ fn a_save_gives_back_the_tables_of_its_roads() {
     };
     same(&sim);
     // Changed and not yet in the tables: they load as they were in use.
+    assert!(wear(&mut sim, stretch, 0));
     cut(&mut sim, RoadGrade::None);
     let mut loaded = same(&sim);
     assert!(run(&mut sim) && run(&mut loaded));
@@ -427,4 +382,19 @@ fn tile_roads_of_another_version_or_with_bytes_left_over_are_refused() {
         "{error}"
     );
     refusal(|_, section| section.bytes.push(0));
+}
+
+#[test]
+fn a_section_with_a_byte_left_over_is_refused() {
+    let sim = small();
+    let (header, sections) = read_save(&sim.save()).unwrap();
+    let accepts = |at: &usize| {
+        let mut sections = sections.clone();
+        sections[*at].bytes.push(0);
+        let (db, map) = load(free_data_dir());
+        Simulation::load(db, map, &write_save(&header, &sections)).is_ok()
+    };
+    let accepted = (0..sections.len()).filter(accepts);
+    let keys: Vec<&str> = accepted.map(|at| sections[at].key.as_str()).collect();
+    assert!(keys.is_empty(), "{keys:?}");
 }

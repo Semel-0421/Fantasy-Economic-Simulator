@@ -16,6 +16,8 @@ struct Way {
     good: Option<usize>,
     weeks: i32,
     abroad: bool,
+    /// Share of a load lost on the way.
+    loss_permille: i64,
 }
 
 fn way(good: usize, weeks: i32) -> Way {
@@ -23,6 +25,7 @@ fn way(good: usize, weeks: i32) -> Way {
         good: Some(good),
         weeks,
         abroad: false,
+        loss_permille: 0,
     }
 }
 
@@ -31,7 +34,13 @@ fn idle() -> Way {
         good: None,
         weeks: 1,
         abroad: false,
+        loss_permille: 0,
     }
+}
+
+fn expected_losses(ways: &[Way]) -> Vec<i64> {
+    let loss = |way: &Way| Fx::from_permille(way.loss_permille).raw();
+    ways.iter().map(loss).collect()
 }
 
 /// What one week of the flow left.
@@ -141,7 +150,7 @@ impl Purses {
             spend_raw: &one,
             min_margin_raw: &none,
             vehicle_unit_raw: &one,
-            vehicle_danger_raw: &none,
+            vehicle_danger_raw: &one,
             category_specialty: &vec![0; nodes],
             tariff: &none,
             surcharge: &none,
@@ -154,7 +163,7 @@ impl Purses {
             routes: table,
             route_cost_raw: &one[..routes],
             route_budget: &mut vec![0; routes],
-            route_expected_loss: &none[..routes],
+            route_expected_loss: &expected_losses(ways),
             cell_start: &row(nodes)
                 .iter()
                 .map(|n| n * goods as i32)
@@ -302,12 +311,41 @@ fn a_want_abroad_that_fits_is_not_cut() {
 
 #[test]
 fn coins_and_goods_are_conserved_and_two_runs_are_equal() {
-    let ways = [way(0, 1), way(1, 2), way(0, 4), idle()];
-    let stock = [777, 333];
-    let week = run(150, &stock, &[1, 3], &ways);
+    let lossy = |good, weeks, abroad, loss_permille| Way {
+        abroad,
+        loss_permille,
+        ..way(good, weeks)
+    };
+    // One way for each good, so what left the place went by it.
+    let ways = [
+        way(0, 1),
+        lossy(1, 2, false, 200),
+        lossy(2, 1, true, 0),
+        lossy(3, 3, true, 300),
+        idle(),
+    ];
+    let stock = [777, 333, 500, 900];
+    let week = || run_across(Fx::from_permille(500), 900, &stock, &[1, 3, 2, 1], &ways);
+    let after = week();
     // A purse for every place, and two reserves.
-    assert_eq!(week.coins, (ways.len() as i64 + 3) * PLENTY);
-    let units: i64 = week.moved.iter().chain(&week.left).sum();
-    assert_eq!(units, stock.iter().map(|&u| i64::from(u)).sum::<i64>());
-    assert_eq!(week, run(150, &stock, &[1, 3], &ways));
+    assert_eq!(after.coins, (ways.len() as i64 + 3) * PLENTY);
+    for (k, way) in ways.iter().enumerate().take(stock.len()) {
+        let sent = i64::from(stock[k]) - after.left[k];
+        let lost = sent - after.moved[k];
+        let due = sent * way.loss_permille;
+        assert!(
+            (lost * 1000 - due).abs() < 1000,
+            "way {k}: {lost} of {sent}"
+        );
+        assert!(sent > 0 && (lost > 0) == (due > 0), "way {k}");
+    }
+    assert_eq!(after, week());
+}
+
+/// A want past the number range is the greatest there is, and takes the whole capacity.
+#[test]
+fn a_want_past_the_number_range_stays_a_want() {
+    let ways = [way(0, i32::MAX), way(1, 1)];
+    let week = run(1000, &[i32::MAX, 1000], &[i32::MAX, 1], &ways);
+    assert_eq!(week.moved, [0, 0]);
 }

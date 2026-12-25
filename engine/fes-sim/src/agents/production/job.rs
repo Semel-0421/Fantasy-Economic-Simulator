@@ -168,6 +168,7 @@ mod purchase;
 mod reach;
 mod seed;
 pub(crate) mod survey;
+mod unsold;
 
 use aid::AidChoice;
 pub use crop::Harvests;
@@ -440,6 +441,14 @@ impl ProductionJob<'_> {
     /// the store leave of it needs room (Plan 4m P1).
     fn week_with_room(&self, f: usize, output: Fx, aid: Option<i64>) -> Option<WeekPlan> {
         let aided = aid.is_some();
+        let placed = self.placed_output(f, output, aided);
+        let grant = match aid.unwrap_or(0) {
+            grant if placed == output => grant,
+            grant => {
+                (i128::from(grant) * i128::from(placed.raw()) / i128::from(output.raw())) as i64
+            }
+        };
+        let output = placed;
         let metal = self
             .metal_allowance
             .contains_key(&f)
@@ -451,7 +460,7 @@ impl ProductionJob<'_> {
         room.then_some(WeekPlan {
             output,
             aided,
-            grant: aid.unwrap_or(0),
+            grant,
             metal,
         })
     }
@@ -517,6 +526,11 @@ impl ProductionJob<'_> {
             return Fx::ZERO;
         }
         let full = self.full_output(f, detailed);
+        self.storable_output(f, self.asked_output(f, full))
+    }
+
+    /// The part of `full` that the market, the crown and a mine's allowance ask for.
+    fn asked_output(&self, f: usize, full: Fx) -> Fx {
         let market = self.market_output(f, full);
         let Some(&allowance) = self.metal_allowance.get(&f) else {
             return market;
@@ -557,10 +571,26 @@ impl ProductionJob<'_> {
                 .next_spread(self.p.variance_permille)
     }
 
+    /// Whether an output line has a market for any grade. Where none has, there is nothing to run
+    /// for but the crown's share and the player's warehouse.
+    fn has_outlet(&self, f: usize) -> bool {
+        let sells = |k: usize| {
+            let grades = self.lines.output_grades.get(k).into_iter().flatten();
+            self.lines.cell[k] >= 0
+                || self.lines.up_cell[k] >= 0
+                || grades.into_iter().any(|&(_, cell, _, _)| cell >= 0)
+        };
+        self.range(f)
+            .any(|k| self.lines.is_input[k] == 0 && sells(k))
+    }
+
     /// The part of `output` the market's forecast asks for; the player's facilities do not follow it.
     fn market_output(&self, f: usize, mut output: Fx) -> Fx {
         if self.facility_owner[f] == OWNER_PLAYER {
             return output;
+        }
+        if !self.has_outlet(f) {
+            return Fx::ZERO;
         }
         if let Some(k) = self.range(f).find(|&k| self.lines.is_input[k] == 0) {
             let cell = self.lines.cell[k];

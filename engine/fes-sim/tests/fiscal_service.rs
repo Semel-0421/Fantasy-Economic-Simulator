@@ -474,12 +474,14 @@ fn mine_project(sim: &mut Simulation, done_turn: i32) -> StateProject {
         kind: project_kind::MINE,
         nation: 0,
         node: facilities.node[f],
-        route: -1,
+        to: -1,
+        tiles: Vec::new(),
+        paves: false,
         def_index: facilities.def_index[f],
         done_turn,
     };
     let world = &mut sim.context_mut().world;
-    world.get_mut::<DevelopmentState>().projects = vec![project];
+    world.get_mut::<DevelopmentState>().projects = vec![project.clone()];
     project
 }
 
@@ -535,7 +537,7 @@ fn a_finished_project_waits_while_the_state_is_behind() {
     let (facilities, groups) = sizes(&sim);
     assert!(run_projects(&mut sim).is_empty());
     assert_eq!(sizes(&sim), (facilities, groups));
-    assert_eq!(projects(&sim), [project]);
+    assert_eq!(projects(&sim), std::slice::from_ref(&project));
 
     serve(&mut sim);
     assert!(!held(&sim, 0), "the tax paid the arrears");

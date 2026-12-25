@@ -7,12 +7,13 @@ use crate::agents::asset_prices::land_price;
 use crate::agents::cargo::{guild_hall_holder, CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, GuildMembershipTable, KIND_GUILD};
 use crate::agents::land::LandState;
+use crate::agents::road_works::RoadPlan;
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::MAX_CONDITION;
-use crate::world::{NodeTable, RoadState, RouteTable, Way};
+use crate::world::{NodeTable, RoadState, RouteTable, TileGround, TileWorks, Way, WorkHolder};
 
 /// The player joined or renewed a guild (C# `GuildJoined`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,14 +270,42 @@ impl Command for SellPlot {
     }
 }
 
-/// Commissions paving of the route to a neighbour (C# `BuildRoadCommand`, DEC-061).
+/// Commissions a road to a neighbour (C# `BuildRoadCommand`, DEC-061): on tiles one over the open
+/// ground of the way, or paving where the whole way is road; else paving of the route.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildRoad {
     pub destination: i32,
 }
 
 impl BuildRoad {
+    /// What there is to build on tiles.
+    fn plan(ctx: &SimContext, route: usize) -> Option<RoadPlan> {
+        let way = &ctx.services.get::<RouteTable>().entry(route)?.tiles;
+        RoadPlan::road(way, ctx.world.get(), &ctx.services.database.config)
+    }
+
+    /// A road is being built there, and it is paved.
+    fn state(ctx: &SimContext, route: usize) -> (bool, bool) {
+        if let Some(entry) = ctx.services.get::<RouteTable>().entry(route) {
+            let begun = ctx.world.get::<TileWorks>().is_road_begun(&entry.tiles);
+            return (begun, Self::plan(ctx, route).is_none());
+        }
+        let roads = ctx.world.get::<RoadState>();
+        let whole = roads.condition[route] == MAX_CONDITION;
+        (roads.build_done_turn[route] >= 0, whole)
+    }
+
+    fn begin_on_tiles(ctx: &mut SimContext, plan: RoadPlan, ends: (i32, i32), done: i32) {
+        if let Some(ground) = TileGround::of(&ctx.services) {
+            let work = ground.work(plan.kind, plan.tiles, WorkHolder::Player, ends, done);
+            ctx.world.get_mut::<TileWorks>().begin(work);
+        }
+    }
+
     fn cost(ctx: &SimContext, route: usize) -> i64 {
+        if let Some(plan) = Self::plan(ctx, route) {
+            return plan.price;
+        }
         ctx.services.database.config.road_build_cost_per_turn
             * i64::from(ctx.services.get::<RouteTable>().travel_turns[route])
     }
@@ -297,14 +326,14 @@ impl Command for BuildRoad {
         if routes.is_water(r) {
             return fail("Water routes cannot be paved.");
         }
-        if routes.is_trail(r) {
+        if routes.is_trail(r) && !routes.on_tiles() {
             return fail_code(Code::Other, &[], "A trail cannot be paved.");
         }
-        let roads = ctx.world.get::<RoadState>();
-        if roads.build_done_turn[r] >= 0 {
+        let (is_begun, is_paved) = Self::state(ctx, r);
+        if is_begun {
             return fail("A road is already being built there.");
         }
-        if roads.condition[r] == MAX_CONDITION {
+        if is_paved {
             return fail("The road is already paved.");
         }
         if local_coins(ctx) >= Self::cost(ctx, r) {
@@ -321,7 +350,7 @@ impl Command for BuildRoad {
             return;
         };
         let back = routes.between(self.destination, node, Way::Land);
-        let cost = Self::cost(ctx, route);
+        let (plan, cost) = (Self::plan(ctx, route), Self::cost(ctx, route));
         let payer = Account::Player(local_continent(ctx) as i32);
         transfer(
             &mut ctx.world,
@@ -331,6 +360,9 @@ impl Command for BuildRoad {
             TransferKind::Purchase,
         );
         let done = ctx.turn() + ctx.services.database.config.road_build_weeks;
+        if let Some(plan) = plan {
+            return Self::begin_on_tiles(ctx, plan, (node, self.destination), done);
+        }
         let roads = ctx.world.get_mut::<RoadState>();
         roads.build_done_turn[route] = done;
         if let Some(back) = back.filter(|&back| roads.build_done_turn[back] < 0) {

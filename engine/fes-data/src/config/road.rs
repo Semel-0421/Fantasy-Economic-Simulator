@@ -1,4 +1,5 @@
-//! What a tile with a road costs (tile territory, spec 7.3).
+//! What a tile with a road costs (tile territory, spec 7.3), and what a road on it costs to build
+//! (7.7).
 use super::reader::{bad, Reader};
 use super::trail::within;
 use super::SimulationConfig;
@@ -8,11 +9,17 @@ const TIME: [i32; 7] = [166, 166, 166, 250, 333, 166, 0];
 const DETOUR: i32 = 250;
 const CHARGE: [i32; 7] = [17, 17, 17, 34, 68, 17, 0];
 
+/// A sixth of the price of a week, a tile.
+const BUILD: i32 = 5_000;
+const HIGHWAY: i32 = 16_700;
+
 /// Placeholders until the balancing pass; water has no road and no key.
 pub(super) fn defaults(c: &mut SimulationConfig) {
     c.road_tile_time_permille = TIME;
     c.road_tile_charge = CHARGE;
     c.road_base_fee = 0;
+    c.road_build_cost_per_tile = BUILD;
+    c.state_highway_cost_per_tile = HIGHWAY;
     c.road_entry_detour_permille = DETOUR;
 }
 
@@ -29,8 +36,24 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
             r.forget_default(&key, *value == default);
         }
     }
-    c.road_base_fee = within(r, "road.base_fee", c.road_base_fee, 0, i32::MAX)?;
-    r.forget_default("road.base_fee", c.road_base_fee == 0);
+    for (key, value, least, default) in [
+        ("road.base_fee", &mut c.road_base_fee, 0, 0),
+        (
+            "road.build_cost_per_tile",
+            &mut c.road_build_cost_per_tile,
+            1,
+            BUILD,
+        ),
+        (
+            "state.highway_cost_per_tile",
+            &mut c.state_highway_cost_per_tile,
+            1,
+            HIGHWAY,
+        ),
+    ] {
+        *value = within(r, key, *value, least, i32::MAX)?;
+        r.forget_default(key, *value == default);
+    }
     let detour = &mut c.road_entry_detour_permille;
     *detour = within(r, "road.entry_detour_permille", *detour, 0, 1000)?;
     r.forget_default("road.entry_detour_permille", *detour == DETOUR);

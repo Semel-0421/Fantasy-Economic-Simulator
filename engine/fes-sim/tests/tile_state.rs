@@ -6,7 +6,7 @@ use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
 use fes_data::{LandTiles, MapDef, OverlaySource, RoadGrade, TileTerrain};
-use fes_sim::world::{build_nodes, holders_by_range, TileHolders, TileRoads};
+use fes_sim::world::{build_nodes, holders_by_range, TileHolders, TileRoads, TileWorks};
 use fes_sim::{Component, Simulation, SimulationBuilder};
 
 fn data() -> (GameDatabase, MapDef) {
@@ -97,18 +97,32 @@ fn a_changed_road_is_saved_and_loaded() {
     let (db, map) = converted();
     let mut sim = build(&db, &map);
     let start = sim.world_hash();
+    let world = &mut sim.context_mut().world;
+    let (state, works) = world.get2_mut::<TileRoads, TileWorks>();
+    let stretch = works.get(0).tiles.clone();
+    works.decay(0, 300, state);
+    assert_eq!(state.road(stretch[0] as usize).paving, 3);
     let terrain = &map.tiles.as_ref().unwrap().terrain;
-    let state = sim.context_mut().world.get_mut::<TileRoads>();
     let bare = |&t: &usize| terrain[t] != TileTerrain::Water && state.grade(t) == RoadGrade::None;
     let tile = (0..terrain.len()).find(bare).unwrap();
-    state.set_grade(tile, RoadGrade::Highway);
-    state.set_paving(tile, 3);
+    state.set_grade(tile, RoadGrade::Road);
     assert_ne!(sim.world_hash(), start);
-    let loaded = Simulation::load(db, map, &sim.save()).expect("load");
+    let loaded = Simulation::load(db.clone(), map.clone(), &sim.save()).expect("load");
+    assert_eq!(loaded.world().get::<TileWorks>(), sim.world().get());
     assert_eq!(roads(&loaded), roads(&sim));
     assert_eq!(loaded.world_hash(), sim.world_hash());
     let holders = |sim: &Simulation| sim.context().services.get::<TileHolders>().clone();
     assert_eq!(holders(&loaded), holders(&sim));
+}
+
+#[test]
+fn a_save_whose_paving_has_no_stretch_is_refused() {
+    let (db, map) = converted();
+    let mut sim = build(&db, &map);
+    let state = sim.context_mut().world.get_mut::<TileRoads>();
+    let tile = (0..).find(|&t| state.grade(t) == RoadGrade::Road).unwrap();
+    state.set_grade(tile, RoadGrade::Paved);
+    assert!(Simulation::load(db, map, &sim.save()).is_err());
 }
 
 fn grades(grades: &[RoadGrade]) -> TileRoads {

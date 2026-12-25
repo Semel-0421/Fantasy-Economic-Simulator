@@ -1,5 +1,7 @@
-//! Versioned chronicle plus the road values needed to reconstruct unsaved routes.
+//! Versioned chronicle plus the road values needed to reconstruct unsaved routes. Version 2 names a
+//! road by its places and tiles, not by its route.
 use super::*;
+use crate::world::works::{read_tiles, write_tiles};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 fn count(r: &mut DotNetReader) -> Result<usize, IoError> {
@@ -26,12 +28,44 @@ fn read_event(r: &mut DotNetReader) -> Result<HistoryEvent, IoError> {
         turn,
     })
 }
+fn write_road(w: &mut DotNetWriter<Vec<u8>>, road: &RoadChange) {
+    let _ = w.write_i32(road.from);
+    let _ = w.write_i32(road.to);
+    match &road.gain {
+        RoadGain::Tiles(tiles) => {
+            let _ = w.write_u8(0);
+            write_tiles(w, tiles);
+        }
+        RoadGain::Route { way, cost, turns } => {
+            let _ = w.write_u8(if *way == Way::Land { 1 } else { 2 });
+            let _ = w.write_i32(*cost);
+            let _ = w.write_i32(*turns);
+        }
+    }
+}
+/// `restore_roads` holds it against the map.
+fn read_road(r: &mut DotNetReader) -> Result<RoadChange, IoError> {
+    let (from, to) = (r.read_i32()?, r.read_i32()?);
+    let gain = match r.read_u8()? {
+        0 => RoadGain::Tiles(read_tiles(r, usize::MAX)?),
+        way @ (1 | 2) => RoadGain::Route {
+            way: if way == 1 { Way::Land } else { Way::Water },
+            cost: r.read_i32()?,
+            turns: r.read_i32()?,
+        },
+        _ => return Err(IoError::InvalidLength),
+    };
+    Ok(RoadChange { from, to, gain })
+}
 impl Component for HistoryLog {
     fn key(&self) -> &'static str {
         "world.history"
     }
     fn version(&self) -> i32 {
-        1
+        2
+    }
+    fn reads_version(&self, version: i32) -> bool {
+        version == self.version()
     }
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         let _ = w.write_i32(self.events.len() as i32);
@@ -50,16 +84,11 @@ impl Component for HistoryLog {
             }
             let _ = w.write_i32(a.roads.len() as i32);
             for road in &a.roads {
-                let _ = w.write_i32(road.route as i32);
-                let _ = w.write_i32(road.cost);
-                let _ = w.write_i32(road.turns);
+                write_road(w, road);
             }
         }
     }
-    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 1 {
-            return Err(IoError::InvalidLength);
-        }
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         let mut log = Self::default();
         for _ in 0..count(r)? {
             log.events.push(read_event(r)?);
@@ -72,6 +101,9 @@ impl Component for HistoryLog {
                 return Err(IoError::InvalidLength);
             }
             log.applied.push(applied);
+        }
+        if r.remaining() != 0 {
+            return Err(IoError::InvalidLength);
         }
         *self = log;
         Ok(())
@@ -92,13 +124,7 @@ fn read_applied(r: &mut DotNetReader) -> Result<AppliedHistoryEvent, IoError> {
     }
     let mut roads = Vec::new();
     for _ in 0..count(r)? {
-        let route = count(r)?;
-        let cost = r.read_i32()?;
-        let turns = r.read_i32()?;
-        if cost < 0 || turns < 1 {
-            return Err(IoError::InvalidLength);
-        }
-        roads.push(RoadChange { route, cost, turns });
+        roads.push(read_road(r)?);
     }
     Ok(AppliedHistoryEvent {
         event,

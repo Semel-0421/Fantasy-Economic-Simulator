@@ -155,7 +155,7 @@ DEC-146 removes `currency.mint_permille`, `currency.gold_reserve`, `currency.sil
 | Section | Version | Contents |
 |---|---|---|
 | `agents.groups` | 2 | Adds `aid_habit` after `is_player`, one byte a group: 0 calculating, 1 customary, 2 frugal, 255 for a group added since the last production week, drawn then. A version-1 section loads with every group customary. |
-| `agents.development` | 2 | After `projects`: the aid policies (kind 0 mandate or 1 subsidy, nation, base good, end year), then `aid_runs`, `aid_aided` and `aid_lined` (per float and base good: last production week's facilities whose first output is that good that ran, with or without an aid line; those that ran aided; and those that ran with a recipe that has an aid line, which makes the good a candidate for both aid policies, user 2026-12-22). A version-1 section loads with no policies and no counts. |
+| `agents.development` | 4 | A project names its places (`node`, `to`), its tiles and whether a road project paves. After `projects`: the aid policies (kind 0 mandate or 1 subsidy, nation, base good, end year), then `aid_runs`, `aid_aided` and `aid_lined` (per float and base good: last production week's facilities whose first output is that good that ran, with or without an aid line; those that ran aided; and those that ran with a recipe that has an aid line, which makes the good a candidate for both aid policies, user 2026-12-22). An older section is refused. |
 
 The event `AidPolicyEnacted` (kind, nation node, base good, turn) is published when a nation enacts an aid policy; it is not yet listed in `event_record.rs`. Production observes the state's part of an aid as `ProductionClass::AidSubsidy`.
 
@@ -304,6 +304,7 @@ changing a default in code does.
 | seasons.keep_spoil_permille, seasons.min_offer_weeks | 5, 4 | most weekly spoilage of a kept good; fewest weeks its stock is spread over (DEC-154, DEC-156) |
 | road.upkeep, road.decay_permille | 5, 5 | weekly upkeep per paved route; condition lost per unpaid week |
 | road.build_cost_per_turn, road.build_weeks | 300, 8 | building a road ([Draft]) |
+| road.build_cost_per_tile, state.highway_cost_per_tile | 5000, 16700 | a road or paving, and a highway, by tile where the tiles hold the roads ([Draft]) |
 | groups.company.start_cash, groups.guild.start_cash, groups.state.start_cash, groups.private.start_cash | 20000, 2000, 50000, 1000 | starting cash per interest group kind ([Draft]) |
 | groups.companies_per_nation | 2 | NPC companies founded per nation |
 | guild.fee, guild.insurance_discount_permille, guild.license_discount_permille | 200, 300, 300 | yearly guild fee and member discounts ([Draft]) |

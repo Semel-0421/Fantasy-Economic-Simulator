@@ -403,13 +403,16 @@ impl ProductionJob<'_> {
         }
     }
 
+    /// Fills the player's warehouse, first with what has no market.
     pub(super) fn plan_storage(&self, f: usize, outputs: &mut [Output]) {
         let holder = warehouse_holder(f as i32);
         let m = &self.markets;
         let mut load = self.cargo.load_of(holder, &m.good_weight, &m.good_size);
-        for i in 0..outputs.len() {
+        let mut order: Vec<usize> = (0..outputs.len()).collect();
+        order.sort_by_key(|&i| outputs[i].cell >= 0);
+        for i in order {
             let good = outputs[i].good;
-            let previously_stored: i32 = outputs[..i]
+            let previously_stored: i32 = outputs
                 .iter()
                 .filter(|out| out.good == good)
                 .map(|out| out.stored)

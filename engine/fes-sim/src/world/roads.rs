@@ -1,14 +1,14 @@
 //! Paved roads (C# `RoadState`, DEC-054): each route's condition, who maintains it and any road
-//! being built on it. Section `world.roads`, version 1.
+//! being built on it. Section `world.roads`, version 1. Where the tiles hold the roads the works
+//! have all of it, and no route has an entry here.
 use super::extras::NodeBanks;
 use super::nodes::NodeTable;
 use super::routes::RouteTable;
-use super::tiles::TileRoads;
 use super::Component;
 use crate::error::SimError;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{Fx, RouteTerrain, WorldLevel};
-use fes_data::{MapDef, RoadGrade};
+use fes_data::MapDef;
 
 pub const MAX_CONDITION: i32 = 1000;
 /// Owner value for roads the player built; nation-maintained roads hold the nation index.
@@ -33,6 +33,9 @@ impl RoadState {
         banks: &NodeBanks,
         nodes: &NodeTable,
     ) -> Result<Self, SimError> {
+        if routes.on_tiles() {
+            return Ok(Self::with_routes(0));
+        }
         let mut state = Self::with_routes(routes.count());
         for (r, def) in map.routes.iter().enumerate() {
             if !def.paved {
@@ -44,37 +47,15 @@ impl RoadState {
                     def.from_key, def.to_key
                 )));
             }
-            state.pave(r, routes.from[r], (banks, nodes));
+            state.condition[r] = MAX_CONDITION;
+            let nation = nodes.ancestor_at(routes.from[r], WorldLevel::Nation);
+            state.owner[r] = if nation >= 0 {
+                banks.nation_index(nodes, nation)
+            } else {
+                NO_OWNER
+            };
         }
         Ok(state)
-    }
-
-    /// The entries that are paved from end to end on the tiles start in full condition too.
-    pub fn pave_from_tiles(
-        &mut self,
-        routes: &RouteTable,
-        roads: &TileRoads,
-        banks: &NodeBanks,
-        nodes: &NodeTable,
-    ) {
-        let paved = |&tile: &u32| roads.grade(tile as usize) >= RoadGrade::Paved;
-        for r in 0..routes.count() {
-            let entry = routes.entry(r);
-            if entry.is_some_and(|entry| entry.tiles.iter().all(paved)) {
-                self.pave(r, routes.from[r], (banks, nodes));
-            }
-        }
-    }
-
-    /// Full condition; the nation of the start keeps it.
-    fn pave(&mut self, route: usize, from: i32, (banks, nodes): (&NodeBanks, &NodeTable)) {
-        let nation = nodes.ancestor_at(from, WorldLevel::Nation);
-        self.condition[route] = MAX_CONDITION;
-        self.owner[route] = if nation >= 0 {
-            banks.nation_index(nodes, nation)
-        } else {
-            NO_OWNER
-        };
     }
 
     /// An unpaved state for `count` routes, ready to be read into.

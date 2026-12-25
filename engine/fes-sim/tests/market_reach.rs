@@ -5,10 +5,12 @@ use crate::common;
 use common::{assert_conserved, build_sample};
 use fes_core::WorldLevel;
 use fes_sim::agents::demand_forecast::DemandForecastSystem;
+use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::production::lines::Lines;
 use fes_sim::agents::production::lines_of;
 use fes_sim::agents::FacilityTable;
 use fes_sim::economy::MarketStore;
+use fes_sim::seasons::{crops::StandingCrops, offer::KeptShelf};
 use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
 use fes_sim::{Simulation, System};
 
@@ -198,4 +200,37 @@ fn a_world_with_villages_out_of_reach_runs_and_keeps_its_coins() {
         sim.step().unwrap();
     }
     assert_conserved(&sim, "villages out of reach");
+}
+
+/// Per kept cell what the shelf counts on, and what the farms' lines bring there.
+fn due_and_delivered(sim: &mut Simulation) -> (Vec<i64>, Vec<i64>) {
+    let lines = lines_of(sim.context());
+    let world = &mut sim.context_mut().world;
+    *world.get_mut::<StandingCrops>() = StandingCrops::default();
+    let mut delivered = vec![0; world.get::<MarketStore>().cell_count()];
+    let (facilities, crops) = world.get2_mut::<FacilityTable, StandingCrops>();
+    for f in 0..facilities.count() {
+        facilities.owner[f] = OWNER_NPC;
+        for k in (lines.start[f]..lines.start[f + 1]).filter(|&k| lines.is_input[k] == 0) {
+            crops.grow(f, lines.good[k], 100, None);
+            if let Ok(cell) = usize::try_from(lines.cell[k]) {
+                delivered[cell] += 100;
+            }
+        }
+        crops.begin(f, 0, 1000);
+    }
+    let ctx = sim.context();
+    let shelves = KeptShelf::of(ctx, ctx.world.get(), ctx.turn());
+    let kept = shelves.iter().zip(delivered);
+    kept.filter_map(|(shelf, units)| Some((shelf.as_ref()?.due, units)))
+        .unzip()
+}
+
+#[test]
+fn a_kept_shelf_counts_only_the_harvest_its_lines_bring() {
+    for weeks in [1, 9] {
+        let (due, delivered) = due_and_delivered(&mut crafts_in_villages_at(weeks));
+        assert!(delivered.iter().any(|&units| units > 0));
+        assert_eq!(due, delivered, "villages {weeks} weeks away");
+    }
 }

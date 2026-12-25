@@ -40,6 +40,9 @@ fn every_land_terrain_has_a_road_time_and_charge() {
         assert_range(&format!("road.charge.{name}"), &["0", "-1"], &["1"]);
     }
     assert_range("road.base_fee", &["-1"], &["0"]);
+    for key in ["road.build_cost_per_tile", "state.highway_cost_per_tile"] {
+        assert_range(key, &["0", "-1"], &["1"]);
+    }
     let detour = "road.entry_detour_permille";
     assert_range(detour, &["-1", "1001"], &["0", "250", "1000"]);
 }
@@ -47,7 +50,8 @@ fn every_land_terrain_has_a_road_time_and_charge() {
 #[test]
 fn a_key_at_its_default_leaves_the_data_hash() {
     let plain = load("").unwrap();
-    let written = load("road.time.plains,166\nroad.base_fee,0\n").unwrap();
+    let written =
+        load("road.time.plains,166\nroad.base_fee,0\nroad.build_cost_per_tile,5000\n").unwrap();
     assert_eq!(plain.effective_values(), written.effective_values());
     assert_ne!(
         plain.effective_values(),

@@ -1,5 +1,6 @@
 //! `agents.roads` (C# `RoadSystem`, `Agents/Roads.cs`, DEC-054): finishes roads under construction
 //! and charges each paved route's upkeep to its maintainer; unpaid roads decay and are lost at zero.
+//! Where the tiles hold the roads a stretch takes the place of a route (tile territory, spec 7.3).
 use super::banks::BankState;
 use super::player::PlayerState;
 use crate::agents::banks::pay_from_deposit;
@@ -10,7 +11,9 @@ use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::{MAX_CONDITION, NO_OWNER, PLAYER_OWNER};
-use crate::world::{NodeBanks, NodeTable, RoadState, RouteTable, WorldState};
+use crate::world::{
+    NodeBanks, NodeTable, RoadState, RouteTable, TileRoads, TileWorks, Work, WorkHolder, WorldState,
+};
 use fes_core::WorldLevel;
 
 /// C# `FinanceOrder.Roads`.
@@ -63,12 +66,15 @@ impl System for RoadSystem {
             decay: ctx.services.database.config.road_decay_permille,
             turn,
         };
-        for pass in 0..2 {
-            let seats = pass == 0;
-            for r in 0..k.routes.count() {
-                let (from, to) = (k.routes.from[r], k.routes.to[r]);
-                let seat = k.nodes.is_seat(from) || k.nodes.is_seat(to);
-                k.step_if(seat == seats, r);
+        let on_tiles = k.routes.on_tiles();
+        if on_tiles {
+            k.finish_player_works();
+        }
+        for seats in [true, false] {
+            if on_tiles {
+                k.keep_stretches(seats);
+            } else {
+                k.keep_routes(seats);
             }
         }
         Ok(())
@@ -87,9 +93,54 @@ struct Keeper<'a> {
 }
 
 impl Keeper<'_> {
-    fn step_if(&mut self, due: bool, r: usize) {
-        if due {
-            self.step_road(r);
+    fn leads_to_seat(&self, from: i32, to: i32) -> bool {
+        self.nodes.is_seat(from) || self.nodes.is_seat(to)
+    }
+
+    /// The states finish their own works in `agents.state_projects`.
+    fn finish_player_works(&mut self) {
+        let turn = self.turn;
+        let (works, roads) = self.world.get2_mut::<TileWorks, TileRoads>();
+        let is_due = |work: &Work| work.holder == WorkHolder::Player && turn >= work.finished_by;
+        while let Some(at) = works.find_begun(is_due) {
+            let (from, to) = (works.get(at).from, works.get(at).to);
+            works.finish(at, roads);
+            self.events.publish(RoadBuilt { from, to, turn });
+        }
+    }
+
+    /// Upkeep of the stretches that lead to a core town, or of the others.
+    fn keep_stretches(&mut self, seats: bool) {
+        let mut at = 0;
+        while at < self.world.get::<TileWorks>().count() {
+            let work = self.world.get::<TileWorks>().get(at);
+            let (from, owner) = (work.from, work.holder.code());
+            let is_due = work.is_stretch()
+                && work.finished_by < self.turn
+                && self.leads_to_seat(from, work.to) == seats;
+            let is_paid = |step: &mut Self| owner != NO_OWNER && step.pay_upkeep(owner, from);
+            let is_kept = !is_due || is_paid(self) || !self.wears_out(at);
+            // A lost stretch leaves its place to the next one.
+            at += usize::from(is_kept);
+        }
+    }
+
+    /// A week without upkeep; whether the stretch is lost.
+    fn wears_out(&mut self, at: usize) -> bool {
+        let (works, roads) = self.world.get2_mut::<TileWorks, TileRoads>();
+        let Some(lost) = works.decay(at, self.decay, roads) else {
+            return false;
+        };
+        let (from, to, turn) = (lost.from, lost.to, self.turn);
+        self.events.publish(RoadLost { from, to, turn });
+        true
+    }
+
+    fn keep_routes(&mut self, seats: bool) {
+        for r in 0..self.routes.count() {
+            if self.leads_to_seat(self.routes.from[r], self.routes.to[r]) == seats {
+                self.step_road(r);
+            }
         }
     }
 
@@ -104,7 +155,8 @@ impl Keeper<'_> {
             self.events.publish(RoadBuilt { from, to, turn });
             return;
         }
-        if !roads.is_paved(r) || roads.owner[r] == NO_OWNER || self.pay_upkeep(r) {
+        let owner = roads.owner[r];
+        if !roads.is_paved(r) || owner == NO_OWNER || self.pay_upkeep(owner, from) {
             return;
         }
         let roads = self.world.get_mut::<RoadState>();
@@ -118,10 +170,8 @@ impl Keeper<'_> {
     }
 
     /// Upkeep is wages where the road starts (DEC-061).
-    fn pay_upkeep(&mut self, r: usize) -> bool {
+    fn pay_upkeep(&mut self, owner: i32, from: i32) -> bool {
         let upkeep = self.upkeep;
-        let from = self.routes.from[r];
-        let owner = self.world.get::<RoadState>().owner[r];
         let bank = self.world.get::<BankState>();
         let payee = Account::Households(from);
         if owner >= 0 {
@@ -151,3 +201,7 @@ impl Keeper<'_> {
         transfer(self.world, payer, payee, upkeep, TransferKind::Wage) == upkeep
     }
 }
+
+#[cfg(test)]
+#[path = "roads_tile_tests.rs"]
+mod tile_tests;

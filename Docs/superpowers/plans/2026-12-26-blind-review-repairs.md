@@ -1,0 +1,56 @@
+# Repairs from the blind review (2026-12-26)
+
+Gemini read seven areas of the engine whole and was told only the least about the game (pull requests 61 to 67; quotes and lines are in the comments). 40 findings. The lead read the code for those marked **read**; the others are taken on the reviewer's quote and the builder checks them first. Lines are of `19be1a2c`, paths under `engine/fes-sim/src/`. The banks, contract store and tax (pull request 60) are ordered apart, to the Seasons session.
+
+Rules for every item: one commit per item; the smallest change; Opus or cheaper; no golden records, no bench; approved rules and values stay. Items of part B change no result at all. Items of part A change results: first a test that fails, then the repair. If no test can be made to fail, change nothing and say why.
+
+## A. Wrong results and crashes (order W1)
+
+| # | Place | What | Lead |
+|---|---|---|---|
+| A1 | `agents/asset_markets.rs` 826 to 834, 848 | A land market of a town without a nation keeps `lender = -1`; `burst` casts it to `usize` and indexes with it: a crash. Show whether such a market can reach the bust | read, reach open |
+| A2 | `agents/demand_forecast.rs` 318, 331 to 378, 146 to 149 | A closed facility (level 0) is still listed as a maker with 0 runs. Its plan falls to the least plan and, written last, replaces the plan of the living makers at the same cell | read |
+| A3 | same, 146 to 149 | Makers with different recipes at one cell overwrite each other's plan, and a cell with no maker left keeps the old plan. If the right rule is not plain, report instead of choosing | read |
+| A4 | `economy/markets/lots/queries.rs` 67 | `titled_to` = free units + reserved + pledged. The code says that a reservation and a pledge may overlap, so units are counted twice. Four callers use it as the old stock | read |
+| A5 | `economy/markets/lots/reservations.rs` 255 | `available_to` takes a buyer's own foreign lot off the total although the total never held it: too few units, even below 0. `offered_by` has the same fault, so the `testing` comparison agrees | read |
+| A6 | `agents/merchants/flow_job.rs` 488 to 502 | `flow` returns when the cell has no home-owned goods, before the branch for imports, which counts goods of every owner. Imports from a cell with only foreign-owned goods never start. Find out first whether that is meant | read, intent open |
+| A7 | `agents/facilities/closing.rs` 185 to 220 | `can_close` is asked, then the year's tax is taken, then the cash must be 0 (`assert_eq`). If the heir cannot pay the new debt, the game stops | read, reach open |
+| A8 | `economy/markets` `move_storage_debts` (255) and `StorageBook::read` | A storage debt moved to the market's own operator may make a save that does not load | half read |
+| A9 | `economy/markets` storage balances | Rests under one coin stay for ever for ended agencies, and for a seller whose account is closed (`remove_market_fee_account` matches the payer only) | not read |
+| A10 | `agents/demand_forecast.rs` `size` | Compares lengths only; stale if a town changes its nation | not read |
+
+## B. Repeated work, no result may change (order W2)
+
+| # | Place | What | Lead |
+|---|---|---|---|
+| B1 | `agents/contract_system/carriage_plan/outside_costs.rs` 174, 255 to 294 | Per supply contract and week: all merchants, all contracts per candidate row, and `company_returns` built anew though the week has it | read |
+| B2 | `agents/intermediation/carriage.rs` 49, `carriage/dispatch.rs` 600 to 627 | The commitments of every row are summed to read one row | read |
+| B3 | `agents/intermediation/carriage/utilisation.rs` 28, 47, 124 | All merchants per call; `entrant_utilisation` is kept nowhere | not read |
+| B4 | `agents/contract_system.rs` 456 to 463 | After each signed contract the rows, the calendar and all pair plans are built anew. The code says why the plans go; keep that rule | read |
+| B5 | `agents/contract_system/supply_week.rs` 163 to 186 | A search by position per contract; returns built anew per ended contract | not read |
+| B6 | `agents/intermediation/hiring.rs` 480 to 543 | `rows_cash` walks all merchants though the pay pass has an index of rows by employer | read |
+| B7 | `agents/intermediation/hiring.rs` 278 to 307 | All running carriages per employed row, every week | read |
+| B8 | `agents/intermediation/custody/payment.rs` 483 | The whole claim list is copied for each paid claim | read |
+| B9 | `agents/merchants/job_freight.rs` 66 to 110 | All running carriages per merchant row | read |
+| B10 | `agents/facilities/remote_sale.rs` 112 to 131, `quotes.rs` 827 | Assignments times lots, and a walk over all markets per match | read |
+| B11 | `agents/facilities` closing checks | The basis lots of all cargo up to three times per facility | not read |
+| B12 | `economy/markets/lots` `Holds`, `drop_sold_out`; `WholesaleBids`; `retitled_sales` | Linear searches per lot; owners looked up who cannot have sold out; all cells walked with nothing moved | `Holds` read |
+| B13 | `agents/merchants/exits/estate.rs` 662, 795 | Ended estates stay in the map and every sale searches them; `liquidation.rs` 86 walks all cells per bankrupt row | removal read |
+| B14 | `agents/merchants/aggregate/carriage.rs` 353, 428; `job_freight/intake.rs` 337 | The cargo table is searched per loading and per storing | not read |
+| B15 | `agents/bank_system.rs` 186 to 196; `agents/credit/liens.rs` 79; `agents/credit_system.rs` 127 | All titles built anew after each closed auction; bills and holders searched one by one | first read |
+
+Take the items in the order of the calls they save; leave out any that costs more code than it wins and say so. Counts of rows visited before and after are enough.
+
+Growth, small: `intermediation.regime_boundaries` keeps every change of a group's tax kind (goes with the write-offs of the Seasons order).
+
+## Turned down by the lead
+
+- 63 F6, price at the source not converted: contracts are signed inside one nation, and a nation has one continent and one coin.
+- 65 F5, a helper that can return -1: its only caller asks first.
+- 66 F1, insurer cache kept over a load: a load builds a new simulation with empty caches.
+- 66 F5, overflow of the cover: the product stays far under the limit at any sum the game can reach.
+- 67 F5, zero rows of custody: at most one per group.
+
+## Checks
+
+Part A: the failing test, then green; five years on the small set, both starts, with a list of what changed and from which week. Part B: the same run with events and every saved section equal. Both: fmt, clippy with -D warnings, the touched modules, then the full default suite once. Independent review before the join.

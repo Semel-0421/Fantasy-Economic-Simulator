@@ -12,6 +12,7 @@ pub use credibility::{
 pub use fiscal::{FiscalView, NationFiscal};
 pub(crate) use metals::current_metals;
 pub use metals::{ContinentMetals, MetalsView, NationMetals, TreasureTotal, WorldMetal};
+mod journey;
 mod known_quotes;
 mod private_banks;
 mod publications;
@@ -24,7 +25,9 @@ pub(crate) use stock_market::is_listed;
 mod trade_board;
 mod trails;
 mod trip_quote;
+mod walk;
 pub use crate::seasons::forecast::{ForecastRow, YieldBand};
+pub use journey::{journey_quote, JourneyQuote};
 pub use known_quotes::{known_quotes, KnownMarket};
 pub(crate) use private_banks::{bank_figures, guaranteed_face};
 pub use private_banks::{private_banks, BankHere, BankView, PlayerAtBank, PrivateBanksView};
@@ -41,8 +44,9 @@ pub use stock_market::{
     MarginTerms, ShareIncomeView, StockMarketView,
 };
 pub use trade_board::{trade_board, TradeBoard};
-pub use trails::{map_tiles, MapTilesView};
+pub use trails::{map_tiles, MapLandView, MapTilesView};
 pub use trip_quote::{trip_quote, TripQuoteView};
+pub use walk::{player_place, tiles_in_reach, PlayerPlaceView, TileInReach};
 
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};
 use crate::agents::banks::{BankState, LoanTable};
@@ -372,8 +376,16 @@ pub fn cargo(ctx: &SimContext) -> CargoView {
         if facilities.owner[f] != OWNER_PLAYER && facilities.warehouse_claim_until[f] < 0 {
             continue;
         }
-        for (good, quantity) in cargo.collect(warehouse_holder(f as i32)) {
-            warehouses.push((f as i32, good, quantity));
+        let holder = warehouse_holder(f as i32);
+        for (good, stored) in cargo.collect(holder) {
+            let quantity = if facilities.warehouse_claim_until[f] < 0 {
+                stored
+            } else {
+                cargo.untitled_quantity(holder, good)
+            };
+            if quantity > 0 {
+                warehouses.push((f as i32, good, quantity));
+            }
         }
     }
     let ship = ctx.world.get::<PlayerShip>();

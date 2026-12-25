@@ -72,7 +72,7 @@ To 1:
 - Idle reason: `NoDemand` ("no room for the output, or a plan of zero"). A lack of inputs is still `MissingInput`.
 - A line counts as selling when its good, the grade above it or any other grade has a cell in reach, so a place that sells only a higher grade is not stopped.
 - A mine still digs the share the crown takes; that share needs no market.
-- **The player's line went the same path.** Its output goes to the warehouse first, and what did not fit was lost without a word when no market was in reach. Such a facility now runs only in a week when its warehouse takes all of it; with room it runs as before.
+- **The player's line went the same path.** Its output goes to the warehouse first, and what did not fit was lost without a word when no market was in reach. `ed55e58c` did not close this: it asked each line alone, so several lines, or one beside a line that sells, still lost goods. Closed by `c851bf64`, see "Review follow-ups" in `s4-report.md`.
 - The forecast already left out makers without an output cell, so their inputs were not counted as demand. No change.
 
 To 2: the search of the lines is now a type of its own, `OutputMarkets` in `production/lines.rs`, used by both. The old booking was wrong at any distance, not only out of reach: with villages one week away the test found 100 units booked at a market the line does not sell to, because the line passes over its own place when nothing there uses the good.

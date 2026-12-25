@@ -17,6 +17,7 @@ mod tile_search;
 pub mod tiles;
 pub mod trails;
 mod undo_list;
+pub mod way_search;
 pub mod works;
 
 use crate::agents::{
@@ -52,6 +53,7 @@ pub use tile_costs::{TileCost, TileCosts, WayCost};
 pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads, FULL_PAVING};
 pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
+pub use way_search::Criterion;
 pub use works::{TileGround, TileWorks, Work, WorkDuty, WorkHolder, WorkKind, WorkLoss};
 
 /// The coin denomination for a location, including higher-level nodes.
@@ -684,7 +686,14 @@ impl WorldState {
                 component.key()
             )));
         }
-        component.read(&mut DotNetReader::new(bytes), version)?;
+        let mut reader = DotNetReader::new(bytes);
+        component.read(&mut reader, version)?;
+        if reader.remaining() != 0 {
+            return Err(SimError::Invalid(format!(
+                "bytes left over in section {}",
+                component.key()
+            )));
+        }
         Ok(())
     }
 

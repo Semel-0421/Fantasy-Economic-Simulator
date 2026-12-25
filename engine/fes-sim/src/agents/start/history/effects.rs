@@ -52,8 +52,12 @@ fn roads(ctx: &SimContext, region: &Region) -> Vec<usize> {
         })
         .collect()
 }
+/// `None` where a road is whole or work on one is under way.
 fn road_plan(ctx: &SimContext, route: usize) -> Option<RoadPlan> {
     let way = &ctx.services.get::<RouteTable>().entry(route)?.tiles;
+    if ctx.world.get::<TileWorks>().is_road_begun(way) {
+        return None;
+    }
     RoadPlan::road(way, ctx.world.get(), &ctx.services.database.config)
 }
 /// Lays or paves the way at once; the nation where it starts keeps it.

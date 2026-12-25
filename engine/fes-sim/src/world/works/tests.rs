@@ -215,6 +215,7 @@ fn works_are_read_as_written_and_a_wrong_section_is_refused() {
     assert_eq!(read(size, &good), Ok(works.clone()));
     assert!(read(size + 1, &good).is_err());
     assert!(read(size, &good[..good.len() - 1]).is_err());
+    assert!(read(size, &[&good[..], &[0]].concat()).is_err());
     assert!(!works.reads_version(0) && !works.reads_version(2));
     let faults: [fn(&mut Work); 7] = [
         |w| w.tiles.clear(),
@@ -251,4 +252,54 @@ fn works_are_read_as_written_and_a_wrong_section_is_refused() {
             "fault {k}"
         );
     }
+}
+
+/// The dead end beside a kept way does not take the tile of the city from it.
+#[test]
+fn the_tile_of_a_city_goes_to_the_way_that_is_kept() {
+    let mut shared = 0;
+    for seed in 0..200 {
+        let built = Built::new(seed);
+        let works = built.works();
+        let sample = &built.sample;
+        let of = |t: usize| (sample.roads.grade(t), sample.holders.nation(t));
+        let kept = |t: usize| works.at(t).any(|w| w.holder != WorkHolder::Nobody);
+        for tile in 0..sample.tiles().terrain.len() {
+            let is_city = sample.tiles().node_key[tile].is_some()
+                && works.at(tile).any(|w| {
+                    let place = sample.land.of(tile);
+                    [w.from, w.to].contains(&place)
+                        && sample.nodes.level_of(place) == fes_core::WorldLevel::City
+                });
+            let mut near = sample.tiles().neighbours(tile);
+            if is_city && near.any(|next| of(next) == of(tile) && kept(next)) {
+                assert!(kept(tile), "seed {seed}, tile {tile}");
+                shared += 1;
+            }
+        }
+    }
+    assert!(shared > 0);
+}
+
+/// Upkeep is paid at `from`: a kept stretch that touches no city pays at home, not over the border.
+#[test]
+fn a_kept_stretch_pays_in_the_nation_that_keeps_it() {
+    let mut kept = 0;
+    for seed in 0..200 {
+        let built = Built::new(seed);
+        let nodes = &built.sample.nodes;
+        let home = |node: i32| built.banks.nation_of(nodes, node);
+        let is_city = |node: &i32| nodes.level_of(*node) == fes_core::WorldLevel::City;
+        let cities: Vec<i32> = (0..nodes.count() as i32).filter(is_city).collect();
+        for work in built.works().iter() {
+            let WorkHolder::Nation(nation) = work.holder else {
+                continue;
+            };
+            if cities.iter().any(|&city| home(city) == nation) {
+                assert_eq!(home(work.from), nation, "seed {seed}, {work:?}");
+                kept += 1;
+            }
+        }
+    }
+    assert!(kept > 20);
 }

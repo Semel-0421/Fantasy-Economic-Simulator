@@ -6,6 +6,7 @@ use super::development::{DevelopmentState, StateProject};
 use super::places::project_kind;
 use crate::context::SimContext;
 use crate::error::SimError;
+use crate::world::tiles::FULL_PAVING;
 use crate::world::{TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind};
 use fes_data::{RoadGrade, SimulationConfig};
 
@@ -21,12 +22,25 @@ impl RoadPlan {
     /// A road on the open tiles; where the whole way is road, paving on every tile whose paving is
     /// not whole (W8). `None` when there is nothing left to do.
     pub fn road(way: &[u32], roads: &TileRoads, config: &SimulationConfig) -> Option<Self> {
+        Self::road_below(FULL_PAVING, way, roads, config)
+    }
+
+    /// As `road`, but a worn paving is left to its upkeep: a state paves only where none is (7.7).
+    pub fn state_road(way: &[u32], roads: &TileRoads, config: &SimulationConfig) -> Option<Self> {
+        Self::road_below(1, way, roads, config)
+    }
+
+    fn road_below(
+        quarters: u8,
+        way: &[u32],
+        roads: &TileRoads,
+        config: &SimulationConfig,
+    ) -> Option<Self> {
         let price = config.road_build_cost_per_tile;
         let open = |tile: usize| roads.grade(tile) == RoadGrade::None;
-        Self::on(way, WorkKind::Road, price, open).or_else(|| {
-            let worn = |tile: usize| roads.road(tile).paving < crate::world::tiles::FULL_PAVING;
-            Self::on(way, WorkKind::Paving, price, worn)
-        })
+        let worn = |tile: usize| roads.road(tile).paving < quarters;
+        Self::on(way, WorkKind::Road, price, open)
+            .or_else(|| Self::on(way, WorkKind::Paving, price, worn))
     }
 
     /// `None` when the whole way is a highway.
@@ -34,6 +48,10 @@ impl RoadPlan {
         let price = config.state_highway_cost_per_tile;
         let lower = |tile: usize| roads.grade(tile) != RoadGrade::Highway;
         Self::on(way, WorkKind::Highway, price, lower)
+    }
+
+    pub fn paves(&self) -> bool {
+        self.kind == WorkKind::Paving
     }
 
     fn on(way: &[u32], kind: WorkKind, price: i32, due: impl Fn(usize) -> bool) -> Option<Self> {
@@ -60,6 +78,7 @@ impl StateProject {
         self.kind == kind
             && work.holder == WorkHolder::Nation(self.nation)
             && work.tiles == self.tiles
+            && (work.kind == WorkKind::Paving) == self.paves
     }
 }
 

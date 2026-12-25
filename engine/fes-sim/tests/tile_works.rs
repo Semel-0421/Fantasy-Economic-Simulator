@@ -383,3 +383,18 @@ fn tile_roads_of_another_version_or_with_bytes_left_over_are_refused() {
     );
     refusal(|_, section| section.bytes.push(0));
 }
+
+#[test]
+fn a_section_with_a_byte_left_over_is_refused() {
+    let sim = small();
+    let (header, sections) = read_save(&sim.save()).unwrap();
+    let accepts = |at: &usize| {
+        let mut sections = sections.clone();
+        sections[*at].bytes.push(0);
+        let (db, map) = load(free_data_dir());
+        Simulation::load(db, map, &write_save(&header, &sections)).is_ok()
+    };
+    let accepted = (0..sections.len()).filter(accepts);
+    let keys: Vec<&str> = accepted.map(|at| sections[at].key.as_str()).collect();
+    assert!(keys.is_empty(), "{keys:?}");
+}

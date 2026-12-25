@@ -8,6 +8,7 @@ use super::facility::{
     SetFacilityControl,
 };
 use super::hoard::{BuyHoard, SellHoard};
+use super::journey::PlannedJourney;
 use super::licenses::{BuyLicense, BuyShip, BuyTradeLicense, Lobby, SellShip};
 use super::mining::BuyMiningRight;
 use super::places::{BuildRoad, BuyPlot, JoinGuild, MoveGuildHallCargo, SellPlot};
@@ -24,11 +25,12 @@ use super::trade::{
     BuyGoods, CancelPurchase, ConsignGoods, MoveCargo, SellGoods, WithdrawConsignment,
 };
 use super::travel::{Travel, WaitOnRoad};
+use super::walk::{LeaveGoods, WalkTiles};
 use super::Command;
 use crate::agents::private_banks::BankPolicy;
 use crate::agents::receipts::ReceiptId;
 use crate::stats::fraud::FraudMethod;
-use crate::world::Way;
+use crate::world::{Criterion, Way};
 
 /// One C# `ICommand` per variant, with the same fields. Ids are dense indices; enum-typed C#
 /// fields (`GuidanceAxis`, `ControlMode`, `PolicyKind`, `AssetMarketKind`, `TradeLicenseKind`) are
@@ -177,7 +179,25 @@ pub enum PlayerCommand {
         guards: bool,
         insurance: bool,
     },
+    /// One of the three ways of `journey_quote`, with the order it was quoted for.
+    PlannedJourney {
+        destination: i32,
+        way: Criterion,
+        order: [Criterion; 3],
+        guards: bool,
+        insurance: bool,
+    },
     WaitOnRoad,
+    /// Free movement over tiles, each beside the one before.
+    WalkTiles {
+        tiles: Vec<i32>,
+        guards: bool,
+    },
+    /// Leaves goods on the tile where the player stands: they are lost.
+    LeaveGoods {
+        good: i32,
+        quantity: i32,
+    },
     BuyVentureShare {
         venture: i32,
         count: i32,
@@ -390,18 +410,6 @@ impl PlayerCommand {
                 quantity,
                 to_warehouse,
             }),
-            P::Travel {
-                destination,
-                way,
-                guards,
-                insurance,
-            } => Box::new(Travel {
-                destination,
-                way,
-                guards,
-                insurance,
-            }),
-            P::WaitOnRoad => Box::new(WaitOnRoad),
             P::BuyVentureShare { venture, count } => Box::new(BuyVentureShare { venture, count }),
             P::SellVentureShare { venture, count } => Box::new(SellVentureShare { venture, count }),
             P::TakeRequest { request, quantity } => Box::new(TakeRequest { request, quantity }),
@@ -414,6 +422,40 @@ impl PlayerCommand {
                 method,
                 amount,
             }),
+            other => other.into_travel_command(),
+        }
+    }
+
+    fn into_travel_command(self) -> Box<dyn Command> {
+        use PlayerCommand as P;
+        match self {
+            P::Travel {
+                destination,
+                way,
+                guards,
+                insurance,
+            } => Box::new(Travel {
+                destination,
+                way,
+                guards,
+                insurance,
+            }),
+            P::PlannedJourney {
+                destination,
+                way,
+                order,
+                guards,
+                insurance,
+            } => Box::new(PlannedJourney {
+                destination,
+                way,
+                order,
+                guards,
+                insurance,
+            }),
+            P::WaitOnRoad => Box::new(WaitOnRoad),
+            P::WalkTiles { tiles, guards } => Box::new(WalkTiles { tiles, guards }),
+            P::LeaveGoods { good, quantity } => Box::new(LeaveGoods { good, quantity }),
             other => other.into_bank_or_request_command(),
         }
     }
@@ -569,7 +611,16 @@ from_command! {
                 guards,
                 insurance
             },
+    PlannedJourney {
+                destination,
+                way,
+                order,
+                guards,
+                insurance
+            },
     WaitOnRoad {},
+    WalkTiles { tiles, guards },
+    LeaveGoods { good, quantity },
     BuyVentureShare { venture, count },
     SellVentureShare { venture, count },
     TakeRequest { request, quantity },

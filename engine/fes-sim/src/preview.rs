@@ -162,6 +162,7 @@ impl Simulation {
         let bonds = std::mem::take(&mut ctx.world.bond_evidence);
         let wages = std::mem::take(&mut ctx.world.stats_series.public_wages);
         let fraud = ctx.world.fraud.clone();
+        let losses = ctx.world.loss_evidence.clone();
         let reported = ctx.world.group_statements.reported.clone();
         let filing_count = ctx.world.group_statements.len();
         let basis = ctx.world.facility_basis.clone();
@@ -208,6 +209,7 @@ impl Simulation {
         ctx.world.bond_evidence = bonds;
         ctx.world.stats_series.public_wages = wages;
         ctx.world.fraud = fraud;
+        ctx.world.loss_evidence = losses;
         ctx.world.group_statements.truncate(filing_count);
         ctx.world.group_statements.reported = reported;
         out

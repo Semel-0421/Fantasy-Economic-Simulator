@@ -130,6 +130,21 @@ impl StatementLedger {
                     to_home(q.fee + q.passage, fc) + to_home(q.toll, q.toll_continent as usize);
                 self.protection += to_home(q.guards + q.insurance, fc);
             }
+            SimEventRecord::PlayerWalked(walk) => {
+                let currency = walk.currency as usize;
+                self.trip_continent = currency;
+                self.travel += to_home(walk.carriage + walk.base_fee, currency);
+                self.protection += to_home(walk.guards, currency);
+            }
+            SimEventRecord::JourneyStarted(trip) => {
+                let currency = trip.currency as usize;
+                self.trip_continent = currency;
+                self.travel += to_home(trip.carriage + trip.base_fee, currency);
+                self.protection += to_home(trip.guards + trip.insurance, currency);
+            }
+            SimEventRecord::TollPaid(toll) => {
+                self.travel += to_home(toll.coins, toll.currency as usize);
+            }
             SimEventRecord::TripEncounter(x) => {
                 self.losses += to_home(x.loss_value - x.refund, self.trip_continent);
             }

@@ -1,5 +1,6 @@
 //! What the states have built and the projects under way (C# `DevelopmentState.cs`,
-//! `agents.development`; version 3 names the places and tiles of a project, not its route).
+//! `agents.development`; version 4 names the places, the tiles and the work of a project, not its
+//! route).
 use super::columns::{read_col, read_items, read_list, write_col, write_items};
 use crate::world::works::{read_tiles, write_tiles};
 use crate::world::Component;
@@ -16,6 +17,8 @@ pub struct StateProject {
     pub to: i32,
     /// What it is built on; none in a set whose tiles hold no roads.
     pub tiles: Vec<u32>,
+    /// A road project over a way already laid, which gets paving.
+    pub paves: bool,
     pub def_index: i32,
     /// -1 while reserved.
     pub done_turn: i32,
@@ -99,7 +102,7 @@ impl Component for DevelopmentState {
     }
 
     fn version(&self) -> i32 {
-        3
+        4
     }
 
     fn reads_version(&self, version: i32) -> bool {
@@ -127,6 +130,7 @@ impl Component for DevelopmentState {
             let _ = w.write_i32(p.node);
             let _ = w.write_i32(p.to);
             write_tiles(w, &p.tiles);
+            let _ = w.write_u8(u8::from(p.paves));
             let _ = w.write_i32(p.def_index);
             let _ = w.write_i32(p.done_turn);
         }
@@ -159,13 +163,18 @@ impl Component for DevelopmentState {
         }
         read_col(r, &mut self.imports)?;
         self.projects.clear();
-        for _ in 0..checked_count(r, 25)? {
+        for _ in 0..checked_count(r, 26)? {
             self.projects.push(StateProject {
                 kind: r.read_u8()?,
                 nation: r.read_i32()?,
                 node: r.read_i32()?,
                 to: r.read_i32()?,
                 tiles: read_tiles(r, usize::MAX)?,
+                paves: match r.read_u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(IoError::InvalidLength),
+                },
                 def_index: r.read_i32()?,
                 done_turn: r.read_i32()?,
             });
@@ -186,7 +195,7 @@ impl Component for DevelopmentState {
         read_list(r, &mut self.aid_aided)?;
         read_list(r, &mut self.aid_lined)?;
         let len = self.aid_runs.len();
-        if self.aid_aided.len() != len || self.aid_lined.len() != len {
+        if self.aid_aided.len() != len || self.aid_lined.len() != len || r.remaining() != 0 {
             return Err(IoError::InvalidLength);
         }
         Ok(())

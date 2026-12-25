@@ -1,8 +1,10 @@
 //! The five projects on small maps whose tiles hold the roads (tile territory, section 9, "Works").
 use super::*;
 use crate::agents::road_works::{samples::*, validate};
+use crate::world::Component;
 use crate::world::{SettlementLand, TileRoads, Work, WorkHolder, WorkKind};
 use crate::Simulation;
+use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_data::RoadGrade;
 
 const SEEDS: std::ops::Range<u64> = 0..12;
@@ -225,6 +227,17 @@ fn a_project_under_way_is_saved_and_loaded_and_two_runs_are_equal() {
     let load = |bytes: &[u8]| Simulation::load(data().0, data().1, bytes);
     let loaded = load(&sim.save()).unwrap();
     assert_eq!(loaded.world_hash(), sim.world_hash());
+    let mut w = DotNetWriter::new(Vec::new());
+    let mut development = sim.world().get::<DevelopmentState>().clone();
+    development.write(&mut w);
+    let mut bytes = w.into_inner();
+    let mut read = |bytes: &[u8]| {
+        let version = development.version();
+        development.read(&mut DotNetReader::new(bytes), version)
+    };
+    assert!(read(&bytes).is_ok());
+    bytes.push(0);
+    assert!(read(&bytes).is_err(), "a byte left over");
     let mut wrong = run();
     let development = wrong.context_mut().world.get_mut::<DevelopmentState>();
     development.projects.clear();
@@ -280,4 +293,73 @@ fn a_project_is_finished_after_its_way_left_the_table() {
     let roads = sim.world().get::<TileRoads>();
     let is_road = |&tile: &u32| roads.grade(tile as usize) >= RoadGrade::Road;
     assert!(work.tiles.iter().all(is_road));
+}
+
+/// A paving one step down is still a road to a state (7.7); the player's road order mends it.
+#[test]
+fn a_worn_way_is_no_road_project_until_its_paving_is_gone() {
+    let mut sim = tile_sim(1);
+    let ctx = sim.context_mut();
+    let routes = ctx.services.get::<RouteTable>();
+    let ways: Vec<Vec<u32>> = (0..routes.count())
+        .filter_map(|r| routes.entry(r).map(|way| way.tiles.clone()))
+        .collect();
+    let roads = ctx.world.get_mut::<TileRoads>();
+    for &tile in ways.iter().flatten() {
+        roads.set_grade(tile as usize, RoadGrade::Paved);
+        roads.set_paving(tile as usize, 1);
+    }
+    let config = &ctx.services.database.config;
+    let mends = |way: &Vec<u32>| RoadPlan::road(way, ctx.world.get(), config).is_some();
+    assert!(ways.iter().all(mends));
+    let site = |sim: &mut Simulation| planner(sim, |p| p.road_site(0));
+    assert_eq!(site(&mut sim), -1);
+    let roads = sim.context_mut().world.get_mut::<TileRoads>();
+    for &tile in ways.iter().flatten() {
+        roads.set_paving(tile as usize, 0);
+    }
+    assert!(site(&mut sim) >= 0);
+}
+
+/// A road reserved over the open part of a way: `lay` puts others' road on some of its tiles before
+/// the state begins. The tiles it had, and the project and work after that.
+fn overtaken(lay: impl Fn(&[u32]) -> &[u32]) -> (Vec<u32>, Vec<StateProject>, Vec<Work>) {
+    let begin = |seed| {
+        let mut sim = tile_sim(seed);
+        open_the_roads(&mut sim);
+        sim.context_mut().world.get_mut::<BankState>().reserve[0] += 10_000_000;
+        planner(&mut sim, |p| {
+            let mut project = p.site(kind::ROAD, 0);
+            (project.nation, project.done_turn) = (0, -1);
+            let tiles = project.tiles.clone();
+            if tiles.len() < 2 {
+                return None;
+            }
+            p.world.get_mut::<DevelopmentState>().projects = vec![project];
+            for &tile in lay(&tiles) {
+                let roads = p.world.get_mut::<TileRoads>();
+                roads.set_grade(tile as usize, RoadGrade::Road);
+            }
+            p.start_next(1);
+            let begun = p.world.get::<TileWorks>().iter().filter(|w| !w.finished);
+            Some((
+                tiles,
+                p.development().projects.clone(),
+                begun.cloned().collect(),
+            ))
+        })
+    };
+    SEEDS.into_iter().find_map(begin).expect("an open way")
+}
+
+#[test]
+fn a_reserved_road_that_others_laid_does_not_turn_into_paving() {
+    let (tiles, projects, begun) = overtaken(|tiles| &tiles[..1]);
+    assert_eq!((projects.len(), begun.len()), (1, 1));
+    assert_eq!(
+        (begun[0].kind, &begun[0].tiles[..]),
+        (WorkKind::Road, &tiles[1..])
+    );
+    let (_, projects, begun) = overtaken(|tiles| tiles);
+    assert_eq!((projects, begun), (Vec::new(), Vec::new()));
 }

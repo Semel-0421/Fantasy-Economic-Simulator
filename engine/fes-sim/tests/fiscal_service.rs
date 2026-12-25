@@ -476,6 +476,7 @@ fn mine_project(sim: &mut Simulation, done_turn: i32) -> StateProject {
         node: facilities.node[f],
         to: -1,
         tiles: Vec::new(),
+        paves: false,
         def_index: facilities.def_index[f],
         done_turn,
     };

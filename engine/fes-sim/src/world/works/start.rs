@@ -100,8 +100,11 @@ impl Walk<'_> {
                 Vec::new()
             };
             ends.extend(joined.iter().map(|&next| self.cities[next]));
+            // The tile of a city on a kept way is not for a dead end beside it.
+            let is_ours = |next: &usize| self.joins[start] || !self.joins[*next];
+            let ours: Vec<usize> = joined.into_iter().filter(is_ours).collect();
             let new = |next: &usize| !std::mem::replace(&mut self.done[*next], true);
-            open.extend(joined.into_iter().filter(new));
+            open.extend(ours.into_iter().filter(new));
         }
         ends.remove(&-1);
         let from = ends.first().copied();
@@ -135,10 +138,14 @@ impl Walk<'_> {
         near.filter(|&next| of(next) == of(tile)).collect()
     }
 
+    /// The city whose people keep the paving: one of the nation that holds the tile, if it has any.
     fn nearest_city(&self, tile: usize) -> i32 {
+        let (nodes, banks) = (self.ground.nodes, self.ground.banks);
+        let home = banks.nation_index(nodes, self.ground.holders.nation(tile));
+        let is_abroad = |at: usize| banks.nation_of(nodes, self.cities[at]) != home;
         let cities = (0..self.cities.len()).filter(|&at| self.cities[at] >= 0);
         let distance = |at: usize| self.ground.tiles.distance(tile, at);
-        let near = cities.min_by_key(|&at| (distance(at), self.cities[at]));
+        let near = cities.min_by_key(|&at| (is_abroad(at), distance(at), self.cities[at]));
         near.map_or(-1, |at| self.cities[at])
     }
 }

@@ -1,7 +1,6 @@
 //! The five state projects on tiles (tile territory, spec 7.7). In a set whose tiles hold no roads
 //! a project has no tile and none of this does anything.
 use super::*;
-use crate::agents::road_works::RoadPlan;
 use crate::world::{SettlementLand, TileRoads, WorkHolder, WorkKind};
 use fes_data::{RoadGrade, TileTerrain};
 use std::collections::BTreeMap;
@@ -92,7 +91,7 @@ impl Planner<'_> {
         let roads = self.world.get::<TileRoads>();
         match kind {
             kind::HIGHWAY => RoadPlan::highway(way, roads, &self.db.config),
-            _ => RoadPlan::road(way, roads, &self.db.config),
+            _ => RoadPlan::state_road(way, roads, &self.db.config),
         }
     }
 
@@ -102,13 +101,15 @@ impl Planner<'_> {
     }
 
     /// Others may have built on the way since it was planned. False when the project cannot begin
-    /// this week; one with nothing left to build is dropped.
+    /// this week; one with nothing left to build is dropped, and so is a road that others have laid:
+    /// paving its tiles would leave a patch on the way.
     pub(super) fn renew_way(&mut self, at: usize) -> bool {
         let project = &self.development().projects[at];
         if self.ground.is_none() || project.to < 0 {
             return true;
         }
-        let plan = self.plan_of(project);
+        let same_work = |plan: &RoadPlan| plan.paves() == project.paves;
+        let plan = self.plan_of(project).filter(same_work);
         let projects = &mut self.world.get_mut::<DevelopmentState>().projects;
         let Some(plan) = plan else {
             projects.remove(at);

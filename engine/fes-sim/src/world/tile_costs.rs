@@ -12,7 +12,7 @@ use std::ops::{Add, AddAssign};
 /// Permille of a week, doubled: a way sums both ends of each step.
 pub(super) const WEEK: i64 = 2000;
 /// Thousandths of a silver, doubled.
-const SILVER: i64 = 2000;
+pub(super) const SILVER: i64 = 2000;
 
 /// One tile with its road, if it has one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

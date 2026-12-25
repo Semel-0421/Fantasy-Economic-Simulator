@@ -331,6 +331,8 @@ config_fields! {
     road_build_cost_per_tile: i32,
     state_highway_cost_per_tile: i32,
     road_entry_detour_permille: i32,
+    journey_cost_tolerance_permille: i32,
+    journey_danger_tolerance_permille: i32,
     tile_city_range: i32,
     tile_village_range: i32,
     region_danger: Fx,

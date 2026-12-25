@@ -168,6 +168,7 @@ mod purchase;
 mod reach;
 mod seed;
 pub(crate) mod survey;
+mod unsold;
 
 use aid::AidChoice;
 pub use crop::Harvests;
@@ -440,6 +441,14 @@ impl ProductionJob<'_> {
     /// the store leave of it needs room (Plan 4m P1).
     fn week_with_room(&self, f: usize, output: Fx, aid: Option<i64>) -> Option<WeekPlan> {
         let aided = aid.is_some();
+        let placed = self.placed_output(f, output, aided);
+        let grant = match aid.unwrap_or(0) {
+            grant if placed == output => grant,
+            grant => {
+                (i128::from(grant) * i128::from(placed.raw()) / i128::from(output.raw())) as i64
+            }
+        };
+        let output = placed;
         let metal = self
             .metal_allowance
             .contains_key(&f)
@@ -451,7 +460,7 @@ impl ProductionJob<'_> {
         room.then_some(WeekPlan {
             output,
             aided,
-            grant: aid.unwrap_or(0),
+            grant,
             metal,
         })
     }
@@ -460,12 +469,8 @@ impl ProductionJob<'_> {
     fn has_output_room(&self, f: usize, output: Fx) -> bool {
         let lines = self.range(f).filter(|&k| self.lines.is_input[k] == 0);
         let count = lines.clone().count() as i64;
-        let only_stored = self.facility_owner[f] == OWNER_PLAYER && !self.has_outlet(f);
         lines.into_iter().all(|k| {
             let units = Fx::mul_int_raw(self.units(k, output), self.lines.output_mul[k]);
-            if only_stored && units > i64::from(self.warehouse_room(f, self.lines.good[k])) {
-                return false;
-            }
             let normal = (
                 self.lines.good[k],
                 self.lines.cell[k],
@@ -521,6 +526,11 @@ impl ProductionJob<'_> {
             return Fx::ZERO;
         }
         let full = self.full_output(f, detailed);
+        self.storable_output(f, self.asked_output(f, full))
+    }
+
+    /// The part of `full` that the market, the crown and a mine's allowance ask for.
+    fn asked_output(&self, f: usize, full: Fx) -> Fx {
         let market = self.market_output(f, full);
         let Some(&allowance) = self.metal_allowance.get(&f) else {
             return market;

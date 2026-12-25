@@ -6,10 +6,13 @@ use crate::{common, scenario_play};
 
 use fes_data::FileDataSource;
 use fes_sim::agents::player::PlayerState;
+use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::commands::travel::{Travel, WaitOnRoad};
+use fes_sim::commands::walk::WalkTiles;
 use fes_sim::commands::CommandResult;
 use fes_sim::scenario::ScenarioDef;
+use fes_sim::world::Criterion;
 use fes_sim::{PlayerCommand, RejectCode, Simulation, SimulationBuilder};
 use scenario_play::*;
 
@@ -140,5 +143,21 @@ fn scenario_mode_refuses_immediate_trades() {
     player.travel_destination = 0;
     player.arrival_turn = i32::MAX;
     let reason = sim.preview(&WaitOnRoad).reject().expect("refused");
+    assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
+    // Nor does its player walk over tiles (tile territory, spec 8.5).
+    let walk = WalkTiles {
+        tiles: vec![0],
+        guards: false,
+    };
+    let reason = sim.preview(&walk).reject().expect("refused");
+    assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
+    let journey = PlannedJourney {
+        destination: 1,
+        way: Criterion::Cost,
+        order: Criterion::ALL,
+        guards: false,
+        insurance: false,
+    };
+    let reason = sim.preview(&journey).reject().expect("refused");
     assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
 }

@@ -342,6 +342,59 @@ impl RoadDistances {
         }
         Some(path)
     }
+
+    /// The way of a load that was sent when the tables were others: `path_within`, or the fastest
+    /// way of any length where the table has none now.
+    pub(crate) fn path_under_way(
+        &self,
+        routes: &RouteTable,
+        from: i32,
+        to: i32,
+        left: i32,
+    ) -> Option<Vec<i32>> {
+        self.path_within(routes, from, to, left)
+            .or_else(|| self.fastest(routes, from, to))
+    }
+
+    /// The first route of `path_under_way`; `None` at the end of the way too.
+    pub(crate) fn hop_under_way(
+        &self,
+        routes: &RouteTable,
+        from: i32,
+        to: i32,
+        left: i32,
+    ) -> Option<i32> {
+        self.next_hop_within(routes, from, to, left)
+            .or_else(|| self.fastest(routes, from, to)?.first().copied())
+    }
+
+    /// The fastest way without the bound of the table.
+    fn fastest(&self, routes: &RouteTable, from: i32, to: i32) -> Option<Vec<i32>> {
+        let (from, mut at) = (self.town(from), self.town(to));
+        let mut best = vec![(i32::MAX, i32::MAX); self.start.len() - 1];
+        best[from as usize] = (0, 0);
+        let mut heap = BinaryHeap::from([Reverse((0, 0, from))]);
+        search(routes, i32::MAX, &mut best, &mut Vec::new(), &mut heap);
+        if best[at as usize].0 == i32::MAX {
+            return None;
+        }
+        let mut path = Vec::new();
+        while at != from {
+            let ends_the_way = |&r: &usize| {
+                let (turns, cost) = best[routes.from[r] as usize];
+                let there = (
+                    turns.saturating_add(routes.travel_turns[r]),
+                    cost.saturating_add(routes.cost_per_unit[r]),
+                );
+                routes.to[r] == at && turns < i32::MAX && there == best[at as usize]
+            };
+            let route = (0..routes.count()).find(ends_the_way)?;
+            at = routes.from[route];
+            path.push(route as i32);
+        }
+        path.reverse();
+        Some(path)
+    }
 }
 
 fn next_generation() -> u64 {

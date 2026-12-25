@@ -92,6 +92,21 @@ impl AggregateRoute {
         let roads = distances.path(routes, origin, destination)?;
         Some(Self { roads, weeks })
     }
+
+    /// For a load that was sent when the tables were others, see `RoadDistances::path_under_way`.
+    pub(crate) fn under_way(
+        distances: &RoadDistances,
+        routes: &RouteTable,
+        origin: i32,
+        destination: i32,
+    ) -> Option<Self> {
+        Self::between(distances, routes, origin, destination).or_else(|| {
+            let roads = distances.path_under_way(routes, origin, destination, 0)?;
+            let weeks = |&road: &i32| routes.travel_turns[road as usize];
+            let weeks = roads.iter().map(weeks).sum::<i32>().max(1);
+            Some(Self { roads, weeks })
+        })
+    }
 }
 
 /// The dispatch currently attributed to shared row costs.

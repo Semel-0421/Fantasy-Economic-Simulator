@@ -48,36 +48,52 @@ impl DetailedJob<'_> {
             }
             return;
         }
+        // Without a way it waits where it is and asks again next week.
+        if self.send_on(id, row, shipment, (origin, destination)) {
+            self.update_facility_shipment(id, row, true);
+        }
+        self.pay_upkeep(row);
+    }
+
+    fn send_on(
+        &mut self,
+        id: i32,
+        row: usize,
+        shipment: &Shipment,
+        (origin, destination): (i32, i32),
+    ) -> bool {
+        let scheduled = self.s.arrival_turn[row];
         let first = scheduled <= shipment.dispatch_turn + 1;
         let (roads, routes) = (self.p.roads, self.p.routes);
         if first && scheduled > shipment.dispatch_turn {
-            let route = AggregateRoute::between(roads, routes, origin, destination)
-                .expect("the selected facility route is reachable");
+            let Some(route) = AggregateRoute::under_way(roads, routes, origin, destination) else {
+                return false;
+            };
             self.send_aggregate_facility(row, origin, shipment.owner, &route);
             let arrival = self.r.turn + route.weeks;
             self.s.shipments.get_mut(&id).unwrap().arrival_turn = arrival;
             self.s.arrival_turn[row] = arrival;
-        } else {
-            let left = match first {
-                true => roads.turns(origin, destination).unwrap_or(0),
-                false => shipment.arrival_turn - self.r.turn,
-            };
-            let route = roads
-                .path_within(routes, origin, destination, left)
-                .expect("the selected facility route is reachable");
-            let weeks = |&road: &i32| self.p.route_turns[u(road)].max(1);
-            let final_arrival = self.r.turn + route.iter().map(weeks).sum::<i32>();
-            let arrival = self.r.turn + weeks(&route[0]);
-            self.depart_facility(row, origin, route[0], shipment.owner);
-            self.s.shipments.get_mut(&id).unwrap().arrival_turn = final_arrival;
-            // Keep the receiving market in the row. The clock tracks the current hop, and the node
-            // is already the next stop: the tables may be built again before the row gets there.
-            self.s.destination[row] = destination;
-            self.s.node[row] = self.p.route_to[u(route[0])];
-            self.s.arrival_turn[row] = arrival;
+            return true;
         }
-        self.update_facility_shipment(id, row, true);
-        self.pay_upkeep(row);
+        let left = match first {
+            true => roads.turns(origin, destination).unwrap_or(0),
+            false => shipment.arrival_turn - self.r.turn,
+        };
+        let route = roads.path_under_way(routes, origin, destination, left);
+        let Some(route) = route.filter(|route| !route.is_empty()) else {
+            return false;
+        };
+        let weeks = |&road: &i32| self.p.route_turns[u(road)].max(1);
+        let final_arrival = self.r.turn + route.iter().map(weeks).sum::<i32>();
+        let arrival = self.r.turn + weeks(&route[0]);
+        self.depart_facility(row, origin, route[0], shipment.owner);
+        self.s.shipments.get_mut(&id).unwrap().arrival_turn = final_arrival;
+        // Keep the receiving market in the row. The clock tracks the current hop, and the node
+        // is already the next stop: the tables may be built again before the row gets there.
+        self.s.destination[row] = destination;
+        self.s.node[row] = self.p.route_to[u(route[0])];
+        self.s.arrival_turn[row] = arrival;
+        true
     }
 
     fn update_facility_shipment(&mut self, id: i32, row: usize, on_road: bool) {

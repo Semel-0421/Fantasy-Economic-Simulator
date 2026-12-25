@@ -116,6 +116,40 @@ fn an_office_has_the_distances_of_its_core_town() {
     }
 }
 
+/// A load that is out when the tables change goes on beyond the bound of the table.
+#[test]
+fn a_way_under_way_has_no_bound() {
+    let mut beyond = 0;
+    for seed in SEEDS {
+        let sample = slow(seed);
+        let routes = sample.tables().routes;
+        let bounded = RoadDistances::build(&sample.nodes, &routes, 2);
+        let all = RoadDistances::build(&sample.nodes, &routes, 200);
+        let count = sample.nodes.count() as i32;
+        for (from, to) in (0..count).flat_map(|from| (0..count).map(move |to| (from, to))) {
+            let way = bounded.path_under_way(&routes, from, to, 2);
+            assert_eq!(way.is_some(), all.turns(from, to).is_some());
+            let Some(way) = way else { continue };
+            let hop = bounded.hop_under_way(&routes, from, to, 2);
+            assert_eq!(hop, way.first().copied());
+            let weeks: i32 = way.iter().map(|&r| routes.travel_turns[r as usize]).sum();
+            if weeks <= 2 {
+                continue;
+            }
+            beyond += 1;
+            let fastest = all.path_within(&routes, from, to, 0).unwrap();
+            let least: i32 = fastest
+                .iter()
+                .map(|&r| routes.travel_turns[r as usize])
+                .sum();
+            assert_eq!(weeks, least, "seed {seed}: {from} to {to}");
+            let joined = |w: &[i32]| routes.to[w[0] as usize] == routes.from[w[1] as usize];
+            assert!(way.windows(2).all(joined));
+        }
+    }
+    assert!(beyond > 100);
+}
+
 #[test]
 fn both_directions_and_a_second_build_agree() {
     for seed in SEEDS {

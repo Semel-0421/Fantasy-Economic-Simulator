@@ -17,6 +17,7 @@ mod tile_search;
 pub mod tiles;
 pub mod trails;
 mod undo_list;
+pub mod works;
 
 use crate::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
@@ -51,6 +52,7 @@ pub use tile_costs::{TileCost, TileCosts, WayCost};
 pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads};
 pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
+pub use works::{TileGround, TileWorks, Work, WorkDuty, WorkHolder, WorkKind, WorkLoss};
 
 /// The coin denomination for a location, including higher-level nodes.
 pub fn node_currency(nodes: &NodeTable, node: i32) -> i32 {
@@ -708,7 +710,7 @@ impl WorldState {
 }
 
 /// Registers the world hierarchy, routes, the static tables derived from the map, `world.roads` and,
-/// where the tiles hold the roads, `world.tile_roads`.
+/// where the tiles hold the roads, `world.tile_roads` and `world.works`.
 /// Requires the `MapDef` and `GameDatabase` services (carried by `Services`).
 pub struct WorldModule;
 
@@ -785,9 +787,6 @@ impl Module for WorldModule {
             let calendar = Calendar::new(clock.seed, &nodes, &db, config);
             b.services.add(calendar)?;
         }
-        if let Some(roads) = start_roads {
-            b.world.add(roads)?;
-        }
         b.services.add(regions)?;
         b.services.add(nodes)?;
         b.services.add(routes)?;
@@ -798,6 +797,17 @@ impl Module for WorldModule {
         b.services.add(hazards)?;
         b.services.add(ports)?;
         b.services.add(distances)?;
+        if let Some(roads) = start_roads {
+            add_tile_state(b, roads)?;
+        }
         b.world.add(roads)
     }
+}
+
+/// The roads on the tiles and the stretches of their paving.
+fn add_tile_state(b: &mut SimBuilder, roads: TileRoads) -> Result<(), SimError> {
+    if let Some(ground) = TileGround::of(&b.services) {
+        b.world.add(ground.first_stretches(&roads))?;
+    }
+    b.world.add(roads)
 }

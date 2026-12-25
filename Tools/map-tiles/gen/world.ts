@@ -71,6 +71,9 @@ export interface GenWorld {
   continents: number[][];
 }
 
+/** No attempt at this seed gave the landmasses that are needed. */
+export class NoWorld extends Error {}
+
 /** A landmass may fall short of the wanted land by this much. */
 const LEAST_SHARE = 0.92;
 
@@ -230,5 +233,5 @@ export function generateWorld(seed: string, needs: number[], options: Partial<Ge
     const world = tryWorld(seed, needs, o, layout, grid, attempt);
     if (world) return world;
   }
-  throw new Error(`No world for seed ${seed}: land would not split into ${needs.length} large enough landmasses`);
+  throw new NoWorld(`No world for seed ${seed}: land would not split into ${needs.length} large enough landmasses`);
 }

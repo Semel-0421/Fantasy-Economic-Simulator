@@ -7,7 +7,8 @@ import type { GenOptions, WorldLayout } from './world.ts';
 /** Columns kept free of land on each side of the strip's own column. */
 export const STRIP_HALF_WIDTH = 1;
 
-class Frontier {
+/** A min-heap of cells by a cost fixed when they are pushed. */
+export class Frontier {
   private cells: [number, number][] = [];
   get size(): number { return this.cells.length; }
   push(cell: number, cost: number): void {

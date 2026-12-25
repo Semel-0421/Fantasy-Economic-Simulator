@@ -5,6 +5,7 @@ FPS = 60
 WIDTH = 1600
 HEIGHT = 900
 TOTAL = 2700
+MASTER_TOTAL = 2880  # the master holds the last picture 3 s longer, for the title
 
 
 class Cut(NamedTuple):

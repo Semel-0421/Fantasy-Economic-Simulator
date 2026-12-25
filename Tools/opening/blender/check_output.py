@@ -11,7 +11,7 @@ import sys
 import numpy as np
 
 from cuts import FPS, TOTAL
-from make_captions import OPENING, TIMES, load
+from make_captions import OPENING, overlays
 
 TAGS = {'color_space': 'bt709', 'color_primaries': 'bt709', 'color_transfer': 'bt709', 'color_range': 'tv'}
 SAMPLES = 30, 700, 1500, 2300, 2690  # film frames whose colours are compared; a shorter film's lie at the same parts of it
@@ -77,7 +77,7 @@ def block_means(gap):
     return gap[:h * BLOCK, :w * BLOCK].reshape(h, BLOCK, w, BLOCK, 3).mean(axis=(1, 3))
 
 
-def gaps(path, lossless, wanted):
+def gaps(path, lossless, wanted, last):
     """The file's scale over the lossless film and each wanted frame's signed difference, or None when the two cannot be laid over each other."""
     size, true_size = video_size(path), video_size(lossless)
     if not size or not true_size or size[0] % true_size[0] or size != tuple(side * (size[0] // true_size[0]) for side in true_size):
@@ -85,10 +85,13 @@ def gaps(path, lossless, wanted):
     scale = size[0] // true_size[0]
     # Read as BT.709 whatever the tags say, as players do with a film of this size.
     got = pictures(path, wanted, size, 'scale=in_color_matrix=bt709:in_range=tv:flags=bicubic+accurate_rnd+full_chroma_int,')
-    true = pictures(lossless, wanted, true_size)
-    if not len(got) == len(true) == len(wanted):
+    shown = {n: min(n, last) for n in wanted}  # a master holds the film's last picture
+    films = sorted({*shown.values()})
+    true = pictures(lossless, films, true_size)
+    if len(got) != len(wanted) or len(true) != len(films):
         return None
-    return scale, {n: a[::scale, ::scale].astype(np.float32) - b for n, a, b in zip(wanted, got, true)}
+    true = dict(zip(films, true))
+    return scale, {n: a[::scale, ::scale].astype(np.float32) - true[shown[n]] for n, a in zip(wanted, got)}
 
 
 def in_box(gap, caption):
@@ -97,16 +100,16 @@ def in_box(gap, caption):
 
 
 def whole_line_frame(caption):
-    """A film frame on which the whole line shows."""
-    return caption['revealUntil'] if caption['reveal'] == 'wipe' else (caption['from'] + caption['to']) // 2
+    """A film frame on which the whole line, or title, shows."""
+    return caption.get('revealUntil') or (caption['from'] + caption['to']) // 2
 
 
 def compare(path, lossless, frames, first=0):
     """The mean difference of each sampled frame, and of each caption's box on a frame that shows its whole line; both of 255,
     by film frame. None when the two cannot be compared."""
     sampled = {n * frames // TOTAL for n in SAMPLES}
-    captions = {n: c for c in load(TIMES) if 0 <= (n := whole_line_frame(c) - first) < frames}
-    found = gaps(path, lossless, sorted({*sampled, *captions}))
+    captions = {n: c for c in overlays() if 0 <= (n := whole_line_frame(c) - first) < frames}
+    found = gaps(path, lossless, sorted({*sampled, *captions}), TOTAL - 1 - first)
     if not found:
         return None
     scale, gap = found
@@ -114,7 +117,7 @@ def compare(path, lossless, frames, first=0):
         captions = {}
     text = [(first + n, c['id'], float(np.abs(in_box(gap[n], c)).mean())) for n, c in captions.items()]
     for n in sampled if scale > 1 else ():
-        for c in load(TIMES):
+        for c in overlays():
             if c['from'] <= first + n <= c['to']:
                 in_box(gap[n], c)[:] = 0
     return [(n, float(np.abs(block_means(gap[n])).mean())) for n in sorted(sampled)], text

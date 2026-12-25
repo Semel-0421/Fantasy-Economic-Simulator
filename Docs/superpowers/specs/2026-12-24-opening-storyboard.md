@@ -29,7 +29,7 @@ Composition sketches, not game art. Pink marks camera and motion. The labels in 
 | Colours | about 32 per scene | the existing scene art has 32 |
 | Video | 60 frames a second, 2700 frames | smooth motion (user, 2026-12-24) |
 | Loops | 30 pictures a second or more, at least 2 seconds long | smooth motion (user, 2026-12-24) |
-| Text | none baked into the game's video file | the game overlays the two lines and the title in the player's language; the YouTube masters are rendered with the lines per language |
+| Text | none baked into the game's video file | the game overlays the two lines and the title in the player's language; the YouTube master has the lines and the title in English only (user, 2026-12-26) |
 | YouTube | 3200×1800, scaled 2× | a whole multiple keeps pixels sharp |
 
 ## 4. The cuts

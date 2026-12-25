@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from PIL import Image, ImageFont
@@ -30,8 +31,7 @@ def script(name, *args, **options):
 def fonts_present():
     """Without git-lfs a font is a pointer file."""
     try:
-        for look in mc.load(mc.FONTS)['en'].values():
-            ImageFont.truetype(str(mc.OPENING / look['file']), 10)
+        ImageFont.truetype(str(mc.OPENING / mc.load(mc.FONTS)['en']['begin']['file']), 10)
     except OSError:
         return False
     return True
@@ -74,31 +74,37 @@ class MissingTest(unittest.TestCase):
 
 @unittest.skipUnless(fonts_present(), 'the fonts are not here')
 class CaptionsTest(unittest.TestCase):
-    looks = mc.load(mc.FONTS)['en']
+    begin, look = mc.load(mc.TIMES)[0], mc.load(mc.FONTS)['en']['begin']  # the other line is written by hand
 
-    def test_every_line_fits_at_its_own_size(self):
-        lines = mc.load(mc.lines_file('en'))
-        for caption in mc.load(mc.TIMES):
-            look, (*_, w, h) = self.looks[caption['id']], caption['box']
-            for scale in (1, 2):
-                picture, font = mc.drawn(caption, lines[caption['id']], look, scale)
-                self.assertEqual((picture.size, font.size), ((w * scale, h * scale), look['size'] * scale))
+    def test_the_line_fits_at_its_own_size(self):
+        *_, w, h = self.begin['box']
+        for scale in (1, 2):
+            picture, font = mc.drawn(self.begin, mc.load(mc.lines_file('en'))['begin'], self.look, scale)
+            self.assertEqual((picture.size, font.size), ((w * scale, h * scale), self.look['size'] * scale))
 
     def test_a_line_too_long_is_drawn_smaller_inside_its_box(self):
-        for caption in mc.load(mc.TIMES):
-            look = self.looks[caption['id']]
-            picture, font = mc.drawn(caption, 'far too long for its box ' * 4, look, 2)
-            self.assertLess(font.size, look['size'] * 2)
-            left, top, right, bottom = picture.getbbox()
-            self.assertTrue(0 < left and 0 < top and right < picture.width and bottom < picture.height, caption['id'])
-            self.assertGreater(right - left, .9 * picture.width)
+        picture, font = mc.drawn(self.begin, 'far too long for its box ' * 4, self.look, 2)
+        self.assertLess(font.size, self.look['size'] * 2)
+        left, top, right, bottom = picture.getbbox()
+        self.assertTrue(0 < left and 0 < top and right < picture.width and bottom < picture.height)
+        self.assertGreater(right - left, .9 * picture.width)
 
-    def test_the_pictures_are_made_anew_only_when_they_must_be(self):
+    def test_each_picture_fills_its_box_and_the_last_line_stands_to_the_end(self):
+        lines, looks = mc.load(mc.lines_file('en')), mc.load(mc.FONTS)['en']
+        for caption in mc.overlays():
+            name = caption['id']
+            shown = mc.on_frame(caption, lines.get(name), looks.get(name, {}), 2)(caption.get('revealUntil', 130))
+            self.assertEqual((shown.mode, shown.size), ('RGBA', tuple(2 * side for side in caption['box'][2:])))
+            self.assertTrue(shown.getbbox(), name)
+        self.assertEqual([c['to'] for c in mc.overlays()], [210, 2879, 2879])
+
+    @mock.patch.object(mc.title, 'picture', return_value=np.zeros((mc.title.H, mc.title.W, 4), np.uint8))  # drawing 292 takes half a minute
+    def test_the_pictures_are_made_anew_only_when_they_must_be(self, _):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
             out = Path(folder)
-            (out / 'end_0250.png').touch()  # left by a longer run
+            (out / 'end_0430.png').touch()  # left by a longer run
             mc.make('en', 1, out)
-            self.assertEqual((len(list(out.iterdir())), said.getvalue().count('\n')), (151 + 250, 2))
+            self.assertEqual((len(list(out.iterdir())), said.getvalue().count('\n')), (151 + 430 + 292, 3))
             self.assertFalse(encode.up_to_date('en', out))  # not the master's size
             mc.make('en', encode.SCALE, out)
             self.assertTrue(encode.up_to_date('en', out))
@@ -198,6 +204,17 @@ class DeliveryTest(unittest.TestCase):
             x, y, w, h = (2 * side for side in begin['box'])
             rows, columns = np.nonzero(got[shown[1], :, :, 0] > 128)
             self.assertEqual((columns.min(), rows.min(), columns.max() + 1, rows.max() + 1), (x, y, x + w, y + h))
+
+    def test_a_master_holds_the_last_picture_under_the_line_and_the_title(self):
+        film = self.clip('end.mkv', f'null {FULL}', sound=None, source='testsrc2=s=1600x900:r=60:d=0.2')  # it changes to its last frame
+        captions = self.dir / 'held'
+        captions.mkdir()
+        for c in mc.overlays()[1:]:
+            for frame in range(2688, 2706):
+                Image.new('RGBA', tuple(2 * side for side in c['box'][2:]), (255, 255, 255, 255)).save(mc.picture_file(captions, c, frame))
+        made = self.encoded('held.mp4', film, self.sound, encode.MASTER, *encode.master_graph(captions, 2688, 18), frames=18)
+        self.assertEqual(check(made, 18, (3200, 1800), against=film, first=2688), [])
+        self.assertTrue((pictures(made, (17,), (3200, 1800))[0, [300, 1400], [1600, 1600]] > 240).all())
 
     def test_a_good_clip_has_no_faults(self):
         self.assertEqual(self.faults(f'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,{TAGS} {SMALL}'), [])

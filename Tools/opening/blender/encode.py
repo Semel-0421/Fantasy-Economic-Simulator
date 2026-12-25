@@ -2,6 +2,7 @@
 
   python blender/encode.py [--film F] [--sound S] [--out DIR] [--crf N]   opening.webm, without text, for the game
   python blender/encode.py --master en [...]                              opening-master-en.mp4, twice the size, with the lines
+                                                                          and the title, its last picture held 3 s longer
 """
 import argparse
 import subprocess
@@ -9,8 +10,9 @@ import sys
 
 from PIL import Image
 
-from cuts import FPS
-from make_captions import FONTS, HERE, OPENING, TIMES, lines_file, load, looks, make, picture_file
+import title
+from cuts import FPS, MASTER_TOTAL, TOTAL
+from make_captions import FONTS, HERE, OPENING, TIMES, lines_file, looks, make, overlays, picture_file
 
 SCALE = 2  # the master's size over the film's
 # Frame n is stamped n/60 s here: the film's container rounds its times and may claim more frames than it holds.
@@ -38,7 +40,7 @@ def frame_count(film):
 
 def up_to_date(lang, folder):
     """Whether the folder holds every picture at the master's size, none older than what it is made from."""
-    captions = load(TIMES)
+    captions = overlays()
     files = [picture_file(folder, c, f) for c in captions for f in range(c['from'], c['to'] + 1)]
     if not all(f.is_file() for f in files):
         return False
@@ -46,14 +48,15 @@ def up_to_date(lang, folder):
         with Image.open(picture_file(folder, c, c['from'])) as picture:
             if picture.size != tuple(side * SCALE for side in c['box'][2:]):
                 return False
-    sources = [FONTS, TIMES, lines_file(lang), HERE / 'make_captions.py', *(OPENING / look['file'] for look in looks(lang).values())]
+    sources = [FONTS, TIMES, lines_file(lang), title.FONT, *(HERE / f'{name}.py' for name in ('make_captions', 'handwriting', 'title', 'cuts')),
+               *(OPENING / look['file'] for look in looks(lang).values() if 'file' in look)]
     return min(f.stat().st_mtime for f in files) >= max(s.stat().st_mtime for s in sources)
 
 
 def master_graph(folder, first, frames):
-    """The caption inputs, and the filters that enlarge the film and lay the captions over it."""
-    inputs, chain, base = [], [f'[0:v:0]{STAMP},scale={SCALE}*iw:{SCALE}*ih:flags=neighbor[film]'], 'film'
-    for c in load(TIMES):
+    """The caption inputs, and the filters that enlarge the film, hold its last picture and lay the captions over it."""
+    inputs, chain, base = [], [f'[0:v:0]tpad=stop=-1:stop_mode=clone,{STAMP},scale={SCALE}*iw:{SCALE}*ih:flags=neighbor[film]'], 'film'
+    for c in overlays():
         begins = max(c['from'], first)
         if c['to'] < first or begins >= first + frames:
             continue
@@ -65,12 +68,12 @@ def master_graph(folder, first, frames):
     return inputs, ';'.join([*chain, f'[{base}]{TO_YUV}[v]'])
 
 
-def encode(film, sound, target, codecs, inputs=(), graph=f'[0:v:0]{STAMP},{TO_YUV}[v]', passes=1):
-    """Writes the target; an older one stays as it is when ffmpeg fails or another program holds it."""
+def encode(film, sound, target, codecs, inputs=(), graph=f'[0:v:0]{STAMP},{TO_YUV}[v]', passes=1, frames=None):
+    """Writes the target, as long as the film or `frames`; an older one stays as it is when ffmpeg fails or another program holds it."""
     part = target.with_name(f'part-{target.name}')
     progress = ['-stats'] if sys.stderr.isatty() else []
     cmd = ['ffmpeg', '-nostdin', '-v', 'error', *progress, '-y', '-i', str(film), '-i', str(sound), *inputs, '-filter_complex', graph,
-           '-map', '[v]', '-r', str(FPS), '-fps_mode', 'cfr', '-t', str(frame_count(film) / FPS), *codecs]
+           '-map', '[v]', '-r', str(FPS), '-fps_mode', 'cfr', '-t', str((frames or frame_count(film)) / FPS), *codecs]
     ends = [['-map', '1:a:0', str(part)]]
     if passes == 2:
         log = ['-passlogfile', str(part)]  # ffmpeg adds -0.log to the name
@@ -95,13 +98,13 @@ def encode(film, sound, target, codecs, inputs=(), graph=f'[0:v:0]{STAMP},{TO_YU
 def main():
     args = argparse.ArgumentParser()
     args.add_argument('--film', default='out/opening-lossless.mkv')
-    args.add_argument('--sound', default='out/film/sound.flac')
+    args.add_argument('--sound', help='out/film/sound.flac when left out, for a master sound-master.flac')
     args.add_argument('--out', default='out', help='folder for the files, relative to Tools/opening like the others')
     args.add_argument('--crf', type=int, default=CRF, help='of opening.webm; higher is smaller')
     args.add_argument('--master', metavar='LANG')
     args.add_argument('--first-frame', type=int, default=0, help='the film frame on which FILM begins, to try the captions on a single cut')
     opts = args.parse_args()
-    film, sound, out = (OPENING / path for path in (opts.film, opts.sound, opts.out))
+    film, sound, out = (OPENING / path for path in (opts.film, opts.sound or f"out/film/sound{'-master' * bool(opts.master)}.flac", opts.out))
     for path in (film, sound):
         if not path.is_file():
             sys.exit(f'missing {path}')
@@ -113,7 +116,10 @@ def main():
     looks(opts.master)
     if not up_to_date(opts.master, folder):
         make(opts.master, SCALE, folder)
-    encode(film, sound, out / f'opening-master-{opts.master}.mp4', MASTER, *master_graph(folder, opts.first_frame, frame_count(film)))
+    frames = frame_count(film)
+    if opts.first_frame + frames == TOTAL:
+        frames += MASTER_TOTAL - TOTAL
+    encode(film, sound, out / f'opening-master-{opts.master}.mp4', MASTER, *master_graph(folder, opts.first_frame, frames), frames=frames)
 
 
 if __name__ == '__main__':

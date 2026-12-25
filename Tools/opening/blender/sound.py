@@ -1,4 +1,8 @@
-"""The film's sound: the cues laid onto its timeline. Imports nothing from Blender."""
+"""The film's sound: the cues laid onto its timeline. Imports nothing from Blender. From Tools/opening:
+
+  python blender/sound.py --out out/film/sound.flac                       the film's
+  python blender/sound.py --master --out out/film/sound-master.flac       3 s longer, with the title's effects
+"""
 import argparse
 import subprocess
 import sys
@@ -8,7 +12,8 @@ from pathlib import Path
 import numpy as np
 
 import camera as cam
-from cuts import CUTS, FPS, TOTAL
+import title
+from cuts import CUTS, FPS, MASTER_TOTAL, TOTAL
 
 HERE = Path(__file__).resolve().parent.parent
 AUDIO = HERE / 'public' / 'audio'
@@ -93,6 +98,18 @@ CUES = tuple(sorted((
     sfx('chimes-dream-8-s2086', AT[8] + cam.LINE[3] - 89, -11, note='chimes that rise to the last chord: their brightest stroke is 89 frames in'),
 ), key=lambda cue: cue.frame))
 
+# Only the masters have the title.
+GOLD = sum(title.ROWS)
+TITLE_CUES = (
+    sfx('manual-chain-hoist-mounted-s1133', title.FIRST, -14, skip=2, frames=title.DOWN, fade_in=4, fade_out=10, note='the balance comes down'),
+    *(sfx('coins-2-s0194', title.COINS + title.EACH * i, -11, skip=POT[i] - .02, frames=16, fade_out=8, note='a coin lands in the pan') for i in range(GOLD)),
+    sfx('impactBell_heavy_001', title.BUY, -9, note='the gold is the heavier'),
+    sfx('coins-2-s0194', title.DOT, -6, skip=POT[GOLD] - .02, frames=18, fade_out=8, note='the last coin lands under the question mark'),
+    sfx('coins-2-s0194', title.DOT + 16, -11, skip=POT[GOLD + 1] - .02, frames=18, fade_out=8, note='and hops'),
+    sfx('paper-s0785', title.RIBBON, -12, skip=RUSTLES[2][0], frames=RUSTLES[2][1], fade_out=8, note='the ribbon opens'),
+    sfx('chimes-dream-1-s2079', title.SHINE, -6, **GLINT, note='the light on the gold'),
+)
+
 
 def db(x):
     return 20 * np.log10(max(float(x), 1e-10))  # silence reads -200 dB, not -inf
@@ -125,10 +142,10 @@ def played(samples, cue):
     return part
 
 
-def mix(cues, load=decode):
-    out = np.zeros((TOTAL * PER_FRAME, 2), np.float32)
+def mix(cues, load=decode, total=TOTAL):
+    out = np.zeros((total * PER_FRAME, 2), np.float32)
     for cue in cues:
-        if not 0 <= cue.frame < TOTAL:
+        if not 0 <= cue.frame < total:
             raise ValueError(f'{cue.file}: frame {cue.frame} is outside the film')
         part = played(load(AUDIO / cue.file), cue)
         start = cue.frame * PER_FRAME
@@ -150,13 +167,16 @@ def report(cues, load=decode):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     parser.add_argument('--out', required=True, help='FLAC to write, relative to Tools/opening')
-    out = HERE / parser.parse_args().out
+    parser.add_argument('--master', action='store_true')
+    opts = parser.parse_args()
+    out = HERE / opts.out
+    cues, total = (CUES + TITLE_CUES, MASTER_TOTAL) if opts.master else (CUES, TOTAL)
     cache = {}
     load = lambda path: cache[path] if path in cache else cache.setdefault(path, decode(path))
-    sound = mix(CUES, load)
-    print(*report(CUES, load), sep='\n')
+    sound = mix(cues, load, total)
+    print(*report(cues, load), sep='\n')
     level = np.abs(sound).max(axis=1)
     peak = db(level.max())
     print(f'mix peak {peak:.2f} dBFS')

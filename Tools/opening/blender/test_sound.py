@@ -2,7 +2,8 @@ import unittest
 
 import numpy as np
 
-from sound import AUDIO, CUES, Cue, db, mix, played
+from cuts import MASTER_TOTAL
+from sound import AUDIO, CUES, TITLE_CUES, Cue, db, mix, played
 
 FILM = 2700 * 800
 
@@ -47,24 +48,25 @@ class CuesTest(unittest.TestCase):
         self.assertEqual([c.frame for c in CUES], sorted(c.frame for c in CUES))
 
     def test_fades_fit(self):
-        for c in CUES:
+        for c in CUES + TITLE_CUES:
             if c.frames is not None:
                 self.assertLessEqual(c.fade_in + c.fade_out, c.frames, c.file)
 
     def test_every_effect_is_credited(self):
-        effects = [c.file for c in CUES if c.file != 'music.ogg']
+        effects = [c.file for c in CUES + TITLE_CUES if c.file != 'music.ogg']
         if effects:
             credits = (AUDIO / 'sfx' / 'CREDITS.md').read_text(encoding='utf-8')
             for file in effects:
                 self.assertIn(file.rsplit('/', 1)[-1], credits)
 
     def test_the_real_mix(self):
-        missing = [c.file for c in CUES if not (AUDIO / c.file).is_file()]
+        missing = [c.file for c in CUES + TITLE_CUES if not (AUDIO / c.file).is_file()]
         if missing:
             self.skipTest(f'audio is not in git: {missing}')
-        out = mix(CUES)
-        self.assertEqual(out.shape, (FILM, 2))
-        self.assertLess(db(np.abs(out).max()), -1.)
+        for cues, total in ((CUES, 2700), (CUES + TITLE_CUES, MASTER_TOTAL)):
+            out = mix(cues, total=total)
+            self.assertEqual(out.shape, (total * 800, 2))
+            self.assertLess(db(np.abs(out).max()), -1.)
 
 
 if __name__ == '__main__':

@@ -8,9 +8,9 @@
       "outline": {"colour": [38, 30, 52], "width": 3}
     },
     "end": {
-      "file": "public/fonts/labelleaurore/LaBelleAurore.ttf",
-      "size": 60,
-      "colour": [92, 52, 38]
+      "hand": true,
+      "colour": [74, 42, 56],
+      "thin": [117, 64, 74]
     }
   }
 }

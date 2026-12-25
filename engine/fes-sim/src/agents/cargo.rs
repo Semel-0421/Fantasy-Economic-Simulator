@@ -787,8 +787,13 @@ impl CargoTable {
         taken
     }
 
+    /// The place the goods come to owns them: a facility's title does not go along.
     pub(crate) fn move_player_lots(&mut self, from: i32, to: i32, good: i32, units: i32) {
         for lot in self.take_with_basis(from, good, units) {
+            let lot = match lot.title() {
+                Some(_) => lot.without_title(),
+                None => lot,
+            };
             self.add_lot(to, good, lot);
         }
     }

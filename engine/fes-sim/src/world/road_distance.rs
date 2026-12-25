@@ -321,7 +321,17 @@ impl RoadDistances {
     /// The routes from `from` to `to` one after the other, with the `turns` and `cost` of the
     /// table; empty for the same place, `None` out of reach.
     pub fn path(&self, routes: &RouteTable, from: i32, to: i32) -> Option<Vec<i32>> {
-        let mut left = self.turns(from, to)?;
+        self.path_within(routes, from, to, self.turns(from, to)?)
+    }
+
+    /// Like `path` with `left` weeks for the way; the fastest one where that is too little.
+    pub fn path_within(
+        &self,
+        routes: &RouteTable,
+        from: i32,
+        to: i32,
+        mut left: i32,
+    ) -> Option<Vec<i32>> {
         let (mut at, to) = (self.town(from), self.town(to));
         let mut path = Vec::new();
         while at != to {

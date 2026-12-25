@@ -5,7 +5,7 @@ use crate::common;
 use common::build_sample;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::player::PlayerState;
-use fes_sim::commands::travel::{trade_license_needed, WaitOnRoad};
+use fes_sim::commands::travel::{trade_licenses_needed, WaitOnRoad};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::{Command, PlayerCommand, RejectCode, SimEventRecord as E, Simulation};
 
@@ -26,7 +26,7 @@ fn trip(queued: &[PlayerCommand]) -> Trip {
     let routes = services.get::<RouteTable>();
     let nodes = services.get::<NodeTable>();
     let r = (0..routes.count())
-        .find(|&r| !routes.is_trail(r) && trade_license_needed(nodes, routes, r).is_none())
+        .find(|&r| !routes.is_trail(r) && trade_licenses_needed(nodes, routes, r).next().is_none())
         .expect("a road within one nation");
     let (from, to, weeks) = (routes.from[r], routes.to[r], routes.travel_turns[r]);
     let world = &mut sim.context_mut().world;

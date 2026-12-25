@@ -236,31 +236,26 @@ impl DetailedJob<'_> {
     }
 
     fn pay_carriage_tolls(&mut self, row: usize, route: i32) -> i64 {
-        let destination = self.p.route_to[u(route)];
-        let mut charges = BTreeMap::new();
+        let mut loads = BTreeMap::new();
         for index in self.x.rows.iter().map(|&index| u(index)) {
             let good = self.s.cargo_good[index];
-            let cell = self.find_nearest_cell(destination, good);
-            if cell < 0 {
-                continue;
-            }
             let key = (self.s.cargo_holder[index], good);
             for lot in self.s.cargo_basis.lots(key, self.s.cargo_quantity[index]) {
-                *charges
+                *loads
                     .entry((lot.contract_id(), lot.is_replacement(), good))
                     .or_insert(0i64) += i64::from(lot.units);
             }
         }
-        let treasury = self.state_account(destination);
         let mut paid = 0;
-        for ((contract, replacement, good), units) in charges {
-            let cell = u(self.find_nearest_cell(destination, good));
-            let value = units * i64::from(self.p.price[cell]);
-            let due = Fx::mul_int_clamped(value, self.toll_rate_by(route, good));
-            if let Some(id) = contract.filter(|id| self.s.carriage_progress.contains_key(id)) {
-                paid += self.pay_contract_toll(id, replacement, destination, treasury, due);
-            } else {
-                paid += self.pay_toll(row, destination, treasury, due, TransferKind::ShipperToll);
+        for ((contract, replacement, good), units) in loads {
+            let contract = contract.filter(|id| self.s.carriage_progress.contains_key(id));
+            let tolls: Vec<_> = self.tolls_by(route, good, units).collect();
+            for (place, due) in tolls {
+                let treasury = self.state_account(place);
+                paid += match contract {
+                    Some(id) => self.pay_contract_toll(id, replacement, place, treasury, due),
+                    None => self.pay_toll(row, place, treasury, due, TransferKind::ShipperToll),
+                };
             }
         }
         paid

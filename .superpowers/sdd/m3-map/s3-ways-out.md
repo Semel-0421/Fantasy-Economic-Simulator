@@ -1,49 +1,49 @@
-# Stage 3: entries and ways out, as of the first map
+# Stage 3: entries and ways out on the new maps
 
-Counted on the first `next/` files of both sets (before "Terrain per continent"). To be counted again on the new files. Test build (optimised, with debug info), one run each.
+Counted on the `next/` files after "Terrain per continent". Optimised test build with debug info, one run each. The merchant step is the slowest and the fastest of weeks 1 to 6 from a flat start.
 
-## The rule as the design writes it (7.3, W4)
+**Decided (user, 2026-12-25): the detour rule with k = 250 permille** (`road.entry_detour_permille`, a placeholder). "As written" is the rule of 7.3 without it. The code runs k = 250.
 
-This is what the code does now.
+## Large set (60 water entries)
 
-| | Small set | Large set |
-|---|---|---|
-| Water entries | 4 | 60 |
-| Land entries, both directions | 194 | 53,556 |
-| – road entry, city and village | 126 | 44,830 |
-| – road entry, city and city | 20 | 4,900 |
-| – open entry whose way is all road (two villages) | 36 | 3,274 |
-| – open entry off the road | 12 | 552 |
-| Ways out of a city: mean / median / 95% / most | 10.9 / 13 / 14 / 14 | 109.6 / 135 / 187 / 231 |
-| Ways out of a village: mean / median / 95% / most | 5.6 / 6 / 8 / 8 | 21.0 / 24 / 38 / 38 |
-| City pairs of a continent within 8 weeks | 24 of 24 | 11,478 of 12,250 (93.7%) |
-| Pairs in the all-pairs table (settlements) | 756 | 501,590 |
-| Pairs whose cheapest way takes longer than the fastest | 238 | 341,074 |
-| Entries by weeks, 1 to 7 | 146, 46, 2 | 10,816, 8,512, 7,878, 6,460, 5,562, 4,396, 3,412 |
-| Entries with 0 / 1 / 2 or more gates | 128 / 66 / 0 | 13,518 / 13,276 / 26,762 |
-| Villages that cannot reach their city | 0 | 0 (farthest 4 weeks) |
-| Time: land of settlements (once) | 0.2 ms | 3 ms |
-| Time: costs and entries (each build) | 0.4 ms | 93 ms |
-| Time: all-pairs table (each build) | 0.2 ms | 440 to 500 ms |
+| | As written | k = 0 | k = 100 | k = 250 |
+|---|---|---|---|---|
+| Land entries, both directions | 47,140 | 15,004 | 13,464 | 10,276 |
+| – road entry, city and village | 39,112 | 9,996 | 8,648 | 5,666 |
+| – road entry, city and city | 4,222 | 1,190 | 990 | 766 |
+| – open entry whose way is all road (two villages) | 3,264 | 3,264 | 3,264 | 3,264 |
+| – open entry off the road | 542 | 554 | 562 | 580 |
+| Ways out of a city: mean / median / 95% / most | 95.5 / 94 / 179 / 267 | 25.2 / 24 / 46 / 55 | 21.7 / 21 / 33 / 41 | 14.9 / 15 / 22 / 28 |
+| Ways out of a village: mean / median / 95% / most | 18.7 / 16 / 37 / 38 | 7.0 / 7 / 11 / 15 | 6.5 / 6 / 9 / 12 | 5.3 / 5 / 7 / 9 |
+| City pairs of a continent within 8 weeks (of 12,250) | 95.2% | 93.2% | 91.9% | 90.3% |
+| Pairs in the all-pairs table | 494,930 | 468,068 | 458,980 | 431,142 |
+| Pairs whose cheapest way takes longer than the fastest | 337,944 | 302,632 | 295,978 | 276,288 |
+| Entries with 0 / 1 / 2 gates | 13,560 / 13,942 / 9,236 (the rest 3 or more) | 10,620 / 3,708 / 558 | 10,398 / 2,812 / 218 | 8,698 / 1,460 / 108 |
+| Entries by weeks, from 1 | 10,940, 8,966, 7,694, 6,414, 5,188, 3,678, 2,168 | 10,640, 3,434, 782, 140, 8 | 10,636, 2,788, 40 | 9,612, 650, 14 |
+| Time: costs and entries (each build) | 98 ms | 88 ms | 90 ms | 93 ms |
+| Time: all-pairs table (each build) | 483 ms | 179 ms | 195 ms | 130 ms |
+| Time: merchant step | 17.5 to 49 s | 1.1 to 2.0 s | 1.1 to 2.6 s | 0.43 to 0.85 s |
 
-## Fault to decide: a city has about 110 ways out on the large map
+The land of the settlements (once) takes 2.6 ms.
 
-The design expects "villages along its roads and up to about five cities" (section 9). The rule gives more, because a city is one tile and the road web has ways round it. A walk that other cities stop still gets past them on the next road, and villages do not stop it. So a city gets an entry with places up to 7 weeks away.
+## Small set (4 water entries)
 
-The merchant search costs about (ways out)^3 (design, section 3), so the large map will be slow with it, and `share_capacity` divides over all these ways. I have not measured a merchant step.
+| | As written | k = 0 | k = 100 | k = 250 |
+|---|---|---|---|---|
+| Land entries, both directions | 240 | 210 | 198 | 146 |
+| – road entry, city and village / city and city | 160 / 24 | 134 / 20 | 124 / 18 | 78 / 12 |
+| – open entry, all road / off the road | 42 / 14 | 42 / 14 | 42 / 14 | 42 / 14 |
+| Ways out of a city: mean / most | 13.5 / 15 | 11.4 / 15 | 10.5 / 15 | 6.9 / 13 |
+| Ways out of a village: mean / most | 6.8 / 8 | 6.15 / 8 | 5.9 / 8 | 4.75 / 7 |
+| City pairs within 8 weeks | 24 of 24 | 24 of 24 | 24 of 24 | 24 of 24 |
+| Pairs in the all-pairs table | 756 | 756 | 756 | 744 |
 
-The rule is approved, so I left it as it is. Tried beside it, not in the code:
+Entries take 0.3 ms, the table 0.14 to 0.2 ms.
 
-| Large set | Land entries | City: mean / most | Village: mean / most | City pairs within 8 weeks | Table |
-|---|---|---|---|---|---|
-| As written | 53,556 | 109.6 / 231 | 21.0 / 38 | 93.7% | 440 to 500 ms |
-| N: the walk also stops on a road tile beside another city | 16,060 | 27.2 / 80 | 7.5 / 18 | 90.3% | 205 ms |
-| D0: no entry if a chain over one city takes no longer (exact time, before rounding to weeks) | 14,558 | 24.1 / 56 | 6.9 / 16 | 90.9% | 208 ms |
-| D10: the same, chain at most 10% longer | 13,370 | 21.4 / 44 | 6.5 / 12 | 89.6% | 190 ms |
-| D25: the same, chain at most 25% longer | 10,268 | 14.8 / 27 | 5.3 / 9 | 88.2% | 124 ms |
+## What to know
 
-On the small set D25 gives 144 entries, city mean 7.5, village mean 4.4, all 24 city pairs in reach.
-
-**Proposal: D25.** It keeps the sense of W4 ("without passing another city"): a way that is nearly the way over a city is that way. No place lost its city in any variant. The pairs that drop out of 8 weeks do so because every hop is rounded up to whole weeks. The 25% is a new number and needs a config key if it is taken.
-
-Until this is decided the code follows the design as written; the change is one filter in `world/entries.rs`.
+- In no variant is a village out of reach of its own city (farthest: 1 week small, 4 weeks large).
+- Detours are dropped slowest first, and only ways that still stand make a chain. Without that, two near cities each send a place over the other and neither keeps it.
+- City pairs drop out of 8 weeks because every hop is rounded up to whole weeks.
+- **The cheapest way is not true hop by hop with a fresh 8 weeks.** At k = 250 about 46% of the pairs of the large set (200,433 of 431,142) would take longer than 8 weeks, up to 19, if each stop asked again without the weeks left; small set 44 of 744, up to 10. `RoadDistances::path` and `next_hop_within` keep the weeks; `next_hop` is for a first step only. Whoever walks a way in stages 4 and 5 has to use the first two.
+- `agents.facility_remote_sale` took 18.9 s in week 1 and 3.3 s in week 2 on the large map at k = 250, then 0.15 to 0.2 s. A whole week takes 2.2 to 2.7 s from week 3.

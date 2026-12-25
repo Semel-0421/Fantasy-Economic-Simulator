@@ -61,7 +61,7 @@ pub struct LandEntry {
     pub tiles: Vec<u32>,       // from the tile of `from` to the tile of `to`
     pub gates: Vec<Gate>,      // in the order of the way, from the region of `from`
 }
-pub struct LandEntries;        // service
+pub struct LandEntries;        // held by the route table: `RouteTable::land`, `RouteTable::entry(route)`
 impl LandEntries {
     pub fn of(&self, route: usize) -> Option<&LandEntry>;   // None for a water route
 }

@@ -14,7 +14,8 @@ use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
 use crate::probe::Counter;
 use crate::stats::Account;
-use crate::world::{arrival_levies_apply, RoadDistances, RouteTable};
+use crate::world::{Levy, RoadDistances, RouteTable};
+use fes_core::Fx;
 use fes_core::{DetRandom, SimDetail};
 
 /// Index of `TripStats[8]`, the coins from sales, which `MustAct` compares before and after `Act`.
@@ -790,22 +791,55 @@ impl DetailedJob<'_> {
         self.p.licensed[u(row + good / fes_core::QualityGrade::COUNT as i32)] != 0
     }
 
-    pub(super) fn toll_rate(&self, node: i32, good: i32) -> i64 {
-        let mut rate = self.p.tariff[u(node)];
+    pub(super) fn levy_rate(&self, levy: &Levy, good: i32) -> i64 {
         let category = self.p.good_category[u(good)];
-        if self.p.category_specialty[u(node * self.r.category_count + category)] != 0 {
-            rate += self.p.surcharge[u(node)];
-        }
-        rate
+        let special =
+            |node| self.p.category_specialty[u(node * self.r.category_count + category)] != 0;
+        levy.rate(self.p.tariff, self.p.surcharge, special)
     }
 
-    /// The toll rate of the place a route leads to, for goods arriving by that route.
-    pub(super) fn toll_rate_by(&self, route: i32, good: i32) -> i64 {
-        if arrival_levies_apply(self.p.routes, u(route)) {
-            self.toll_rate(self.p.route_to[u(route)], good)
-        } else {
-            0
-        }
+    /// The price a levy counts for a unit of the good; `None` where no market near it trades it.
+    pub(super) fn levy_price(&self, levy: &Levy, good: i32) -> Option<i64> {
+        let cell = self.find_nearest_cell(levy.market, good);
+        (cell >= 0).then(|| i64::from(self.p.price[u(cell)]))
+    }
+
+    /// What `units` of the good owe over a route: each place that takes a share, with the amount in
+    /// its coin.
+    pub(super) fn tolls_by(
+        &self,
+        route: i32,
+        good: i32,
+        units: i64,
+    ) -> impl Iterator<Item = (i32, i64)> + '_ {
+        let levies = self.p.routes.levies(u(route));
+        levies.filter_map(move |levy| {
+            let rate = self.levy_rate(&levy, good);
+            let value = units * self.levy_price(&levy, good).filter(|_| rate != 0)?;
+            Some((levy.market, Fx::mul_int_clamped(value, rate)))
+        })
+    }
+
+    /// The sum of the levies when the goods are worth `at_end` at the end of the route and
+    /// `elsewhere` of the unit price at the other gates.
+    pub(super) fn toll_on(
+        &self,
+        route: i32,
+        good: i32,
+        at_end: i64,
+        elsewhere: impl Fn(i64) -> i64,
+    ) -> i64 {
+        let end = self.p.route_to[u(route)];
+        let due = |levy: Levy| {
+            let rate = self.levy_rate(&levy, good);
+            let value = match levy.market == end {
+                _ if rate == 0 => 0,
+                true => at_end,
+                false => self.levy_price(&levy, good).map_or(0, &elsewhere),
+            };
+            Fx::mul_int_clamped(value, rate)
+        };
+        self.p.routes.levies(u(route)).map(due).sum()
     }
 
     pub(super) fn find_nearest_cell(&self, node: i32, good: i32) -> i32 {

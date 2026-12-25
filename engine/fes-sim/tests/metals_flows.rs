@@ -4,7 +4,7 @@ use crate::common::{
 };
 use fes_core::QualityGrade;
 use fes_sim::agents::{cargo::PLAYER_CART, player::PlayerState, CargoTable};
-use fes_sim::commands::travel::{trade_license_needed, Travel};
+use fes_sim::commands::travel::{trade_licenses_needed, Travel};
 use fes_sim::economy::{
     coinage::{ARGEN, SOLITH},
     metal_flows::MetalFlows,
@@ -27,7 +27,7 @@ fn lost_cargo_is_counted_once() {
     let nodes = ctx.services.get::<NodeTable>();
     let routes = ctx.services.get::<RouteTable>();
     let route = (0..routes.count())
-        .find(|&r| !routes.is_trail(r) && trade_license_needed(nodes, routes, r).is_none())
+        .find(|&r| !routes.is_trail(r) && trade_licenses_needed(nodes, routes, r).next().is_none())
         .unwrap();
     let trip = Travel {
         destination: routes.to[route],

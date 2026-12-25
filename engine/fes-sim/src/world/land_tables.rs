@@ -2,6 +2,7 @@
 //! after a load and when a road has changed (tile territory, spec 7.3).
 use super::entries::{EntrySource, LandEntries, SettlementLand};
 use super::extras::RegionDanger;
+use super::gates::Levy;
 use super::nodes::NodeTable;
 use super::road_distance::{RoadDistances, DEFAULT_MAX_TURNS};
 use super::routes::{water_routes, RouteTable};
@@ -63,9 +64,12 @@ impl<'a> LandSource<'a> {
         .entries()?;
         let mut routes = water_routes(self.map, self.nodes, self.config)?;
         let water_danger = (0..routes.count()).map(|r| self.voyage_danger(&routes, r));
+        let landings = routes.to.iter().map(|&to| Levy::of_landing(self.nodes, to));
+        let ways = entries.iter().map(|way| Levy::of_way(self.nodes, way));
         let land = LandEntries {
             first_route: routes.count(),
             water_danger: water_danger.collect(),
+            levies: landings.chain(ways).collect(),
             entries,
         };
         routes.push_land(land, self.nodes.count());

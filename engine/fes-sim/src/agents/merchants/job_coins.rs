@@ -549,8 +549,12 @@ impl DetailedJob<'_> {
             return reach.may_cross && (c[u(to)] == c[u(home)] || reach.intercontinental);
         }
         let row = self.p.license_row;
-        let asked = row[u(to)] != row[u(at)] && row[u(to)] != row[u(home)];
-        if asked && !reach.international && !routes.is_trail(u(route)) {
+        let homeward = row[u(to)] == row[u(home)] && row[u(at)] != row[u(home)];
+        let posts = || match routes.entry(u(route)) {
+            Some(entry) => entry.gates.iter().any(|gate| gate.leaves >= 0),
+            None => row[u(to)] != row[u(at)] && !routes.is_trail(u(route)),
+        };
+        if !homeward && !reach.international && posts() {
             return false;
         }
         !reach.in_range || self.abroad(a, at) || self.within(to, reach.anchor)

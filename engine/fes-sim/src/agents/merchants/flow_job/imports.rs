@@ -11,6 +11,8 @@ struct ImportRoute {
     provider: i32,
     price: i64,
     rate: Fx,
+    /// A unit's tolls by the place that takes them, and their sum.
+    tolls: Vec<(i32, i64)>,
     tariff: i64,
     freight_raw: i64,
     loss_raw: i64,
@@ -60,8 +62,7 @@ impl FlowJob<'_> {
         let there = self.continent[u(to)];
         let rate = Fx::from_raw(self.coin_rate[u(here * self.continent_count + there)]);
         let provider = ledger.household_core.map_or(from, |core| core[n]);
-        let tariff =
-            Fx::mul_int_clamped(i64::from(self.price[dest]), self.toll_rate_by(route, good)).max(0);
+        let tolls: Vec<_> = self.tolls_by(route, good).collect();
         let route = ImportRoute {
             from,
             from_cell,
@@ -72,7 +73,8 @@ impl FlowJob<'_> {
             provider,
             price,
             rate,
-            tariff,
+            tariff: tolls.iter().map(|&(_, toll)| toll).sum(),
+            tolls,
             freight_raw,
             loss_raw,
         };
@@ -230,11 +232,10 @@ impl FlowJob<'_> {
             &mut self.international[u(route.there)],
         );
         let tariff = trade.units * route.tariff;
-        self.pay_toll(
-            route.to,
+        self.pay_tolls(
+            (&route.tolls, trade.units),
             buyer,
             &mut owners.merchant_cash[trade.importer],
-            tariff,
             turn,
             ledger.journal,
         );

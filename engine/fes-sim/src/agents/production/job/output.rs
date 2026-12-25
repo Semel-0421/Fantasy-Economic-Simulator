@@ -45,12 +45,12 @@ type Bases = (
 
 impl ProductionJob<'_> {
     /// The batch the recipe finishes this week, and what of each output is kept, taken by the crown
-    /// and stored.
+    /// and stored. `aid` is what the state still has to pay of the aid, `None` without one.
     pub(super) fn plan_outputs(
         &self,
         f: usize,
         output: Fx,
-        aided: bool,
+        aid: Option<i64>,
         lowest: QualityGrade,
         used: [i64; 2],
     ) -> Batch {
@@ -58,14 +58,21 @@ impl ProductionJob<'_> {
         let mut output_lines = 0;
         for k in self.range(f).filter(|&k| self.lines.is_input[k] == 0) {
             let previous_outputs = outputs.len();
-            self.plan_output(f, k, self.units(k, output), aided, lowest, &mut outputs);
+            self.plan_output(
+                f,
+                k,
+                self.units(k, output),
+                aid.is_some(),
+                lowest,
+                &mut outputs,
+            );
             output_lines += usize::from(outputs.len() > previous_outputs);
         }
         #[cfg(feature = "testing")]
         if let Some(staged) = self.staged.and_then(|s| s.of(f, self.p.turn)) {
             outputs = self.staged_outputs(f, staged);
         }
-        self.split_outputs(f, &mut outputs, used);
+        self.split_outputs(f, &mut outputs, used, aid.unwrap_or(0));
         (outputs, output_lines > 1)
     }
 
@@ -119,11 +126,11 @@ impl ProductionJob<'_> {
         }
     }
 
-    fn split_outputs(&self, f: usize, outputs: &mut Vec<Output>, used: [i64; 2]) {
+    fn split_outputs(&self, f: usize, outputs: &mut Vec<Output>, used: [i64; 2], grant: i64) {
         self.cap_metal(f, outputs);
         self.cut_pieces(outputs, used);
         self.plan_seed(f, outputs);
-        self.plan_pre_emption(f, outputs);
+        self.plan_pre_emption(f, outputs, grant);
         if self.facility_owner[f] == OWNER_PLAYER && !outputs.is_empty() {
             self.plan_storage(f, outputs);
         }
@@ -137,7 +144,7 @@ impl ProductionJob<'_> {
         if let Some(others) = self.staged.and_then(|s| s.possible.get(&f)) {
             let fits = others.iter().all(|staged| {
                 let mut outputs = self.staged_outputs(f, staged);
-                self.split_outputs(f, &mut outputs, [0; 2]);
+                self.split_outputs(f, &mut outputs, [0; 2], 0);
                 self.sent_fits(&outputs)
             });
             if !fits {
@@ -159,15 +166,15 @@ impl ProductionJob<'_> {
     }
 
     /// P1, P2: what the crown takes of the batch's coin metal, lowest grade first, on one copy of
-    /// its nation's budget.
-    fn plan_pre_emption(&self, f: usize, outputs: &mut [Output]) {
+    /// its nation's budget, which pays the aid `grant` first.
+    fn plan_pre_emption(&self, f: usize, outputs: &mut [Output], grant: i64) {
         let nation = self.node_float[self.facility_node[f] as usize] as usize;
         let budget = &self.metal.budget;
         if nation >= budget.gap_value.len() {
             return;
         }
         let mut gap = budget.gap_value[nation];
-        let mut spendable = (self.bank_reserve[nation] - budget.floor[nation]).max(0);
+        let mut spendable = (self.bank_reserve[nation] - grant - budget.floor[nation]).max(0);
         let mut order: Vec<usize> = (0..outputs.len()).collect();
         order.sort_by_key(|&i| GoodId(outputs[i].good).grade() as u8);
         for i in order {

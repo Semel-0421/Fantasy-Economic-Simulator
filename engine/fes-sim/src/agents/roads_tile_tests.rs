@@ -5,6 +5,7 @@ use crate::agents::road_works::{samples::*, validate};
 use crate::commands::places::BuildRoad;
 use crate::commands::{Command, CommandResult};
 use crate::economy::HouseholdCash;
+use crate::stats::macro_accounts::record::PublicWageSource;
 use crate::world::{TileGround, TileRoads, TileWorks, Way, Work, WorkHolder, WorkKind};
 use crate::Simulation;
 use fes_data::RoadGrade;
@@ -81,6 +82,9 @@ fn the_holder_pays_a_stretch_once_and_an_unpaved_road_costs_nothing() {
     assert_eq!(cash(&sim, place), before + due);
     assert_eq!(sim.world().get::<BankState>().reserve[0], 100_000_000 - due);
     assert_eq!(works(&sim), &start);
+    let last = sim.world().journal.records().len() - 1;
+    let source = sim.world().stats_series.public_wages.source_of(last);
+    assert_eq!(source, Some(PublicWageSource::Roads));
 }
 
 #[test]

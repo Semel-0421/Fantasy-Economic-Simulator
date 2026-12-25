@@ -82,7 +82,7 @@ pub fn build_pressed(rows: &[&str]) -> Simulation {
         all.push("emergency.chance_permille,0");
     }
     all.extend_from_slice(rows);
-    SimulationBuilder::from_data(&super::written_roads_config(&all), 42)
+    SimulationBuilder::from_data(&super::sample_config(&all), 42)
         .expect("builder")
         .add_module(Box::new(Press))
         .expect("module")

@@ -1222,6 +1222,23 @@ fn a_fund_long_and_short_in_one_facility_consolidates_whole() {
     settled(&sim, "after the consolidation");
 }
 
+/// A sale that could leave every holder below one new share is not begun.
+#[test]
+fn a_consolidation_that_a_funds_sale_could_undo_sells_nothing() {
+    let mut sim = world();
+    let f = company(&sim);
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 4)));
+    let (_, fund) = fund_long_and_short(&mut sim, f, 11, 5);
+    hand(&mut sim, f, PLAYER_HOLDER, 5);
+    assert_eq!((count(&sim, fac(f)), own(&sim, f)), (25, 9));
+    let hash = sim.world_hash();
+    assert!(!desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    assert_eq!((held(&sim, f, fund), held(&sim, f, households())), (11, 5));
+    assert_eq!(sim.world_hash(), hash);
+}
+
 /// Rework 2, item 3: where the nation has no populated households nothing is paid on a short:
 /// the player gets no loan and the fund sells nothing.
 #[test]

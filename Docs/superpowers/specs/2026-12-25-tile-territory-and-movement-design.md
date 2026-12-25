@@ -274,8 +274,8 @@ After the land grows, distances grow by about 1.45 (calculated for 3.5 tiles a p
 
 | Terrain | Open: time (permille of a week) | Open: charge per unit | Road: time | Road: charge per unit |
 |---|---|---|---|---|
-| plains, pasture, coast | 250 (today; fits at 30 km [inferred]) | 100 (today) | 167, six tiles a week [proposed] from ● | 17 |
-| forest | 400 (today; no evidence found) | 200 (today) | 167 (no evidence found) | 17 |
+| plains, pasture, coast | 250 (today; fits at 30 km [inferred]) | 100 (today) | 166, six tiles a week [proposed] from ● (167 until 12-25: six tiles were 1002 and did not fit) | 17 |
+| forest | 400 (today; no evidence found) | 200 (today) | 166 (no evidence found; as plains) | 17 |
 | hills | 500 (today; history 400 [proposed], about 1.5 times plains ●) | 200 (today; about 2 times plains ●) | 250 (about 1.5 times ●) | 34 (about 2 times ●) |
 | mountain | 1000 (today; 1.8 to 6.2 times plains [calc]) | 400 (today) | 333, a pass road [proposed] | 68 |
 | river on the tile | +250 (today; no evidence found) | 0 | 0: a road has a bridge or a ferry [proposed] | 0 |
@@ -299,6 +299,7 @@ For balancing: the open charge was set when 1 gold was the smallest charge. It i
 **Entries of the route table** (W4), worked out from the tiles:
 
 1. *Road entries.* From every city along the roads to each next city; other cities stop the walk, villages do not. Each village met on the way gets an entry with that city. So a merchant from city to city is not halted at every village.
+   **Amended 2026-12-25 (user, "A안으로"): a detour over a city replaces the entry.** A walk gets round a city on the next road tile, so the rule above gave a city of the large map 110 ways out on average (231 at most), against the "villages along its roads and up to about five cities" of section 9. A land entry is therefore dropped when a chain over one city takes at most (1000 + k) permille of the entry's own time, in exact time before rounding to weeks. `road.entry_detour_permille`, k = 250 (placeholder for balancing; 0 drops an entry only when the chain is no slower). Counted on the first new map: 14.8 ways out of a city on average (27 at most), 10,268 land entries for 53,556, and 88.2% of the city pairs of a continent within 8 weeks for 93.7%. The pairs that lose their entry are reached over the city, up to a quarter slower before rounding.
 2. *Open entries.* Two settlements of one continent whose lands touch and that have no road entry: today's trail rule with its limits (3 weeks, 4 per place).
 3. *Water entries* from `map_routes.csv`.
 
@@ -345,7 +346,7 @@ The choice is made when leaving a settlement. The button and its wording are cli
 
 Planned movement is never slower than walking the same tiles freely, because the free traveller loses the rest of each week. No step takes more than one week (W20), so this holds without exception.
 
-**Arriving** (L12, W1). When the pressed way ends at a settlement, the week's movement is over and the player stands in that settlement when the next week opens, as after a one-week route today. Passing through a settlement does not end the week and opens no market. So the player still sees at most one market a week. A player who wants to trade on the way plans to that town first.
+**Arriving** (L12, W1). When the pressed way ends at a settlement, the week's movement is over and the player stands in that settlement when the next week opens, as after a one-week route today. [Lead 12-25: the timing is exactly that of a one-week route, `arrival_turn` = turn of the order + 1; "when the next week opens" claims nothing beyond it.] Passing through a settlement does not end the week and opens no market. So the player still sees at most one market a week. A player who wants to trade on the way plans to that town first.
 
 **Free movement, step by step.**
 
@@ -388,7 +389,7 @@ Considered and not taken: one sum as the cost, "carriage + toll + danger x value
 - The cargo is valued at the prices of the region's core town. A good without a market there pays nothing, as today.
 - The specialty surcharge is paid where it is paid today: on arriving by road or by water at a settlement that has the specialty (W9). It protects the maker, not the border.
 - Inside a territory and on crown waste there is no toll.
-- A step by road across a national border needs the licence that is needed today (`commands/travel.rs:327`: the licence of the nation that is left). A planned way for which it is missing is not offered; a free step is refused.
+- A step by road across a national border needs the licence that is needed today (`commands/travel.rs:327`: the licence of the nation that is left). A planned way for which it is missing is not offered; a free step is refused. [Lead 12-25: crown waste has no gate. Where the border lies on waste, the licence is asked at the first region of the other nation that is entered by road, together with its toll.]
 - On land off the road none of this applies (call A).
 - NPC merchants: `arrival_levies_apply` (`world/routes.rs:27`) becomes the list of territories an entry enters by road or by landing. Each of them charges its own amount: its rate on the price at its core town, paid to its nation (W22). Adding up the rates would be wrong, because the prices and the nations differ.
 

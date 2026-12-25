@@ -158,6 +158,8 @@ struct Seen {
     /// Moves with coins that bought none of the other currency.
     rests: i64,
     crossings: i64,
+    /// Openings that left a partner a share the exchange could not change.
+    owed: i64,
     /// Payouts that left a part of a debt open, and those that reached one bearer of two.
     parts: i64,
     uneven: i64,
@@ -178,6 +180,7 @@ impl Seen {
         self.moves += other.moves;
         self.rests += other.rests;
         self.crossings += other.crossings;
+        self.owed += other.owed;
         self.parts += other.parts;
         self.uneven += other.uneven;
         self.refilled += other.refilled;
@@ -698,6 +701,8 @@ impl Play {
         let paid = |row: &i32| after.own[row] - before.own[row];
         let payout: i64 = before.own.keys().map(paid).sum();
         self.seen.payouts += i64::from(payout > 0);
+        let owed = self.firm().stakes().iter().any(|stake| stake.owed > 0);
+        self.seen.owed += i64::from(owed);
         let firm = self.firm();
         for row in before.own.keys() {
             let kept = after.own_left[row] - before.own_left[row];
@@ -1286,7 +1291,7 @@ impl Play {
             self.check(2, lowest(&saved) >= 0, account)?;
         }
         for stake in book.stakes.values() {
-            self.check(2, stake.stake.min(stake.base) >= 0, stake)?;
+            self.check(2, stake.stake.min(stake.base).min(stake.owed) >= 0, stake)?;
         }
         let estates = firm.table().exits.estates.values();
         for estate in estates.filter(|estate| !estate.exists()) {
@@ -1311,7 +1316,7 @@ impl Play {
         let base: i64 = now.part.keys().map(paid_in).sum();
         if now.gain < 0 && base > 0 {
             for (row, part) in &now.part {
-                let borne = book.stakes[row].stake - part;
+                let borne = book.stakes[row].claim() - part;
                 let fair = (-now.gain * paid_in(row) + base - 1) / base;
                 self.check(6, borne <= fair, (row, borne, fair, &now))?;
             }
@@ -1422,6 +1427,7 @@ fn merchant_exits_keep_the_coins_of_two_currencies() {
         seen.moves,
         seen.rests,
         seen.crossings,
+        seen.owed,
         seen.parts,
         seen.uneven,
         seen.refilled,

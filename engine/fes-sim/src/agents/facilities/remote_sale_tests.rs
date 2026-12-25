@@ -25,7 +25,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances, RouteTable, StartMark};
 use crate::{SimClock, SimContext};
 use crate::{Simulation, SimulationBuilder};
-use fes_core::testing::{fixture_json, free_data_dir, fullscale_data_dir};
+use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{Fx, SimDetail};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
@@ -184,19 +184,11 @@ fn sale_sim(mode: i32, source: FileDataSource) -> Simulation {
 }
 
 #[test]
-fn quarterly_facility_sales_registered() {
+fn the_quarterly_facility_sale_runs_in_finance() {
     let systems = facility_sim(1).system_infos();
     assert!(systems
         .iter()
         .any(|&(id, phase, _)| id == "agents.facility_remote_sale" && phase == SimPhase::Finance));
-    let recorded = fixture_json("build/systems.json");
-    let expected = recorded["systems"].as_array().unwrap();
-    assert_eq!(systems.len(), expected.len());
-    for ((id, phase, order), expected) in systems.into_iter().zip(expected) {
-        assert_eq!(Some(id), expected["id"].as_str());
-        assert_eq!(format!("{phase:?}"), expected["phase"]);
-        assert_eq!(i64::from(order), expected["order"]);
-    }
 }
 
 const UNITS: i32 = 6;

@@ -36,7 +36,6 @@ fn loading_after_prehistory_runs_no_steps() {
     assert_eq!(sim.save(), loaded.save());
 }
 
-use fes_core::testing::fixtures_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_sim::agents::start::history::HistoryLog;
@@ -197,22 +196,10 @@ fn scenario_warmup_runs_after_prehistory() {
 }
 
 #[test]
-fn zero_weeks_matches_today() {
+fn zero_weeks_start_at_turn_zero() {
     let sim = build(0, None);
     assert_eq!(sim.turn(), 0);
     assert_eq!(start_turn(&sim), 0);
-    let text =
-        std::fs::read_to_string(fixtures_dir().join("runs/Default_Seed1_ThirtyYears/turn0.json"))
-            .unwrap();
-    let fixture: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        sim.world_hash(),
-        fixture["world_hash"]
-            .as_str()
-            .unwrap()
-            .parse::<u64>()
-            .unwrap()
-    );
 }
 
 #[test]

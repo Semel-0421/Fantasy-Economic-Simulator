@@ -115,10 +115,7 @@ impl Traveller {
     }
 
     fn order(&mut self, tiles: &[i32], guards: bool) -> Result<Vec<E>, RejectReason> {
-        let order = WalkTiles {
-            tiles: tiles.to_vec(),
-            guards,
-        };
+        let order = walked(tiles, guards);
         let (money, cart, hash) = (self.money(), self.cart(), self.sim.world_hash());
         let refused = order.validate(self.sim.context()).reject();
         assert_eq!(self.sim.world_hash(), hash, "a check changes nothing");
@@ -175,6 +172,13 @@ impl Traveller {
         let (nation, turn) = (node(&self.sim, nation), self.sim.turn());
         let licences = self.sim.context_mut().world.get_mut::<LicenseTable>();
         licences.extend(TRADE_LICENSE_INTERNATIONAL, nation, turn);
+    }
+}
+
+fn walked(tiles: &[i32], guards: bool) -> WalkTiles {
+    WalkTiles {
+        tiles: tiles.to_vec(),
+        guards,
     }
 }
 
@@ -477,7 +481,7 @@ fn the_army_of_the_holder_lowers_the_danger_of_a_step() {
         security.fill(0);
         security[nation] = Fx::from_permille(500).raw();
         let to = walk.tile(OPEN, from + 1);
-        let rows = tiles_in_reach(walk.sim.context(), &[], false).unwrap();
+        let rows = tiles_in_reach(walk.sim.context(), &walked(&[], false), false).unwrap();
         rows.iter().find(|row| row.way == [to]).unwrap().danger
     };
     // Column 5 is waste of the first nation, column 11 land of the second.
@@ -520,20 +524,20 @@ fn an_order_that_is_no_way_is_refused() {
         assert_eq!(walk.refusal(&tiles), RejectCode::Other, "{tiles:?}");
     }
     let bare = common::build_sample(&[]);
-    let order = WalkTiles {
-        tiles: vec![1],
-        guards: false,
-    };
+    let order = walked(&[1], false);
     let refused = order.validate(bare.context()).reject().unwrap();
     assert_eq!(refused.code, RejectCode::NotOffered);
-    assert_eq!(tiles_in_reach(bare.context(), &[], false), Ok(vec![]));
+    assert_eq!(
+        tiles_in_reach(bare.context(), &walked(&[], false), false),
+        Ok(vec![])
+    );
 }
 
 #[test]
 fn every_tile_in_reach_costs_what_its_row_says() {
     let config = ["road.base_fee,200"];
-    let reach = |walk: &Traveller, walked: &[i32]| -> Vec<TileInReach> {
-        tiles_in_reach(walk.sim.context(), walked, false).unwrap()
+    let reach = |walk: &Traveller, tiles: &[i32]| -> Vec<TileInReach> {
+        tiles_in_reach(walk.sim.context(), &walked(tiles, false), false).unwrap()
     };
     let rows = reach(&Traveller::loaded(&config), &[]);
     assert!(rows.len() > 5);
@@ -557,6 +561,23 @@ fn every_tile_in_reach_costs_what_its_row_says() {
         reach(&Traveller::loaded(&config), &walk.row(ROAD, [2, 3])),
         []
     );
+}
+
+/// Guards are in the bill of the order that hires them, whatever the orders before did.
+#[test]
+fn a_row_shows_the_guards_that_its_own_order_hires() {
+    for (hired, wanted) in [(false, true), (true, true), (true, false)] {
+        let mut walk = Traveller::loaded(&[]);
+        walk.stand(walk.tile(OPEN, 1), "x_n1_r1");
+        let way = walk.row(OPEN, [2, 3]);
+        let queued = walked(&way[..1], hired);
+        let rows = tiles_in_reach(walk.sim.context(), &queued, wanted).unwrap();
+        let row = rows.iter().find(|row| row.way == way[1..]).unwrap();
+        walk.order(&way[..1], hired).unwrap();
+        let paid = fees(&walk.order(&way[1..], wanted).unwrap());
+        assert_eq!(paid, [(row.carriage, row.base_fee, row.guards)]);
+        assert_eq!(row.guards > 0, !hired);
+    }
 }
 
 #[test]

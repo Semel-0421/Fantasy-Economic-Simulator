@@ -99,24 +99,30 @@ impl<'a> WalkRules<'a> {
         let Some(place) = player.walk.or_else(|| self.settled(player.node)) else {
             return Err(refuse(Code::Other, "The player stands on no tile."));
         };
-        let mut week = player.week;
-        let mut bill = Bill::default();
-        if guards && !week.guards {
-            week.guards = true;
-            bill.guards = self.guard_price(place.region);
-        }
-        Ok(Walker {
+        let mut walker = Walker {
             node: player.node,
             place,
-            week,
-            bill,
+            week: player.week,
+            bill: Bill::default(),
             settlement: if player.walk.is_none() {
                 player.node
             } else {
                 -1
             },
             by_road: false,
-        })
+        };
+        if guards {
+            self.hire_guards(&mut walker);
+        }
+        Ok(walker)
+    }
+
+    /// Guards for the rest of the week; free when this week already has them.
+    pub fn hire_guards(&self, walker: &mut Walker) {
+        if !walker.week.guards {
+            walker.week.guards = true;
+            walker.bill.guards += self.guard_price(walker.place.region);
+        }
     }
 
     /// The place of a player in a settlement.

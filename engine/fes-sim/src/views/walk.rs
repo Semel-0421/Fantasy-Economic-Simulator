@@ -1,6 +1,7 @@
 //! Where the player is on the tiles, and which tiles are in reach (tile territory, spec 7.11).
 use crate::agents::player::PlayerState;
 use crate::commands::walk::rules::{Bill, WalkRules, Walker};
+use crate::commands::walk::{check_free_mode, WalkTiles};
 use crate::commands::RejectReason;
 use crate::world::{LastRegion, NodeTable};
 use crate::SimContext;
@@ -70,27 +71,32 @@ pub struct TileInReach {
     pub affordable: bool,
 }
 
-/// The tiles in reach after the steps `walked`, which this week's orders already hold. An order
-/// for a way costs what its row says; `guards` are hired with the first order. Empty for a map without territory.
+/// The tiles in reach after the steps of `walked`, which this week's orders already hold: all
+/// their tiles, and whether one of them hired guards. An order for a way, with guards if `guards`,
+/// costs what its row says. Empty for a map without territory.
+///
+/// The cart is that of the running week: goods that a queued order buys, sells or leaves behind
+/// are not counted.
 pub fn tiles_in_reach(
     ctx: &SimContext,
-    walked: &[i32],
+    walked: &WalkTiles,
     guards: bool,
 ) -> Result<Vec<TileInReach>, RejectReason> {
+    check_free_mode(ctx)?;
     let Some(rules) = WalkRules::new(ctx) else {
         return Ok(Vec::new());
     };
     rules.check_load()?;
-    let mut start = rules.start(guards)?;
-    for &tile in walked {
+    let mut start = rules.start(walked.guards && !walked.tiles.is_empty())?;
+    for &tile in &walked.tiles {
         rules.step(&mut start, tile)?;
     }
-    if !walked.is_empty() && start.settlement >= 0 {
+    if !walked.tiles.is_empty() && start.settlement >= 0 {
         return Ok(Vec::new()); // The week ends in a settlement.
     }
-    let mut before = Bill::default();
-    if !walked.is_empty() {
-        before = std::mem::take(&mut start.bill);
+    let before = std::mem::take(&mut start.bill);
+    if guards {
+        rules.hire_guards(&mut start);
     }
     let mut found: BTreeMap<i32, TileInReach> = BTreeMap::new();
     let mut open = BinaryHeap::from([Reverse((start.week.way, start.place.tile, Vec::new()))]);

@@ -8,6 +8,7 @@ use fes_core::Fx;
 use fes_data::TileTerrain;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::commands::journey::{PlannedJourney, PlannedWay};
+use fes_sim::commands::places::BuildRoad;
 use fes_sim::commands::travel::{WaitOnRoad, LOSS_CARGO, LOSS_CASH};
 use fes_sim::commands::Command;
 use fes_sim::views::{journey_quote, player_place, JourneyQuote};
@@ -402,4 +403,57 @@ fn free_movement_after_a_journey_starts_anew() {
     let events = walk.go(&walk.row(ROAD, [7]));
     assert_eq!(tolls(&events), []);
     assert_eq!(fees(&events)[0].1, 7);
+}
+
+/// The player has the way from the west city to its village paved.
+#[test]
+fn a_road_built_changes_the_next_quote_and_no_journey_under_way() {
+    let config = &[
+        "road.charge.plains,600",
+        "trail.charge.plains,1000",
+        "road.build_weeks,1",
+        "road.upkeep,0",
+    ];
+    let pave = |walk: &mut Traveller| {
+        let destination = node(&walk.sim, VILLAGE);
+        walk.sim.queue(Box::new(BuildRoad { destination }));
+    };
+    let by_road = |walk: &Traveller| quote(walk, MIDDLE, DEFAULT).unwrap().ways[1].clone();
+
+    let mut home = Traveller::loaded(config);
+    let before = by_road(&home);
+    pave(&mut home);
+    home.sim.step().unwrap();
+    assert_eq!(
+        by_road(&home).carriage,
+        before.carriage,
+        "still being built"
+    );
+    home.sim.step().unwrap();
+    let after = by_road(&home);
+    assert_eq!(after.tiles, before.tiles);
+    assert!(after.carriage < before.carriage && after.danger < before.danger);
+
+    let mut away = Traveller::loaded(config);
+    pave(&mut away);
+    let order = journey(&away, MIDDLE, Time);
+    away.sim.queue(Box::new(order));
+    let turn = away.sim.turn();
+    let events = away.sim.step().unwrap().events;
+    let paid = events.iter().find_map(|event| match event {
+        E::JourneyStarted(paid) => Some(*paid),
+        _ => None,
+    });
+    let paid = paid.expect("the journey starts");
+    assert_eq!(
+        (paid.carriage, tolls(&events)),
+        (before.carriage, before.tolls)
+    );
+    let under_way = away.player().clone();
+    assert_eq!(under_way.arrival_turn, turn + before.weeks);
+    let events = away.sim.step().unwrap().events;
+    assert_eq!(away.player(), &under_way);
+    assert_eq!(tolls(&events), []);
+    away.sim.step().unwrap();
+    assert_eq!(away.player().node, order.destination);
 }

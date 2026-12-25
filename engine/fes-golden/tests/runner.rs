@@ -123,13 +123,13 @@ fn builder_error_and_missing_key_fail() {
 
 #[test]
 fn unknown_run_and_empty_fixtures_fail() {
+    let fixtures = Recorded::of("unknown_run", RUN, Some(1));
+    for (name, code) in [(RUN, 0), ("Nope", 1)] {
+        let mut out = String::new();
+        let options = fixtures.options(Some(name), &[]);
+        assert_eq!(run(&options, &mut out), code, "{name}: {out}");
+    }
     let fixtures = Recorded::empty("empty_runs");
-    let mut out = String::new();
-    assert_eq!(
-        run(&fixtures.options(Some("Nope"), &[]), &mut out),
-        1,
-        "{out}"
-    );
     let mut out = String::new();
     assert_eq!(run(&fixtures.options(None, &[]), &mut out), 1, "{out}");
     assert!(out.contains("no runs found"), "{out}");

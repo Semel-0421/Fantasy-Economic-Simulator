@@ -4,8 +4,7 @@ Recorded by the Rust engine (`fes-golden record`) and checked by `fes-golden che
 They began as exports of the C# reference simulation (frozen at `4bf3804`); C# parity ended 2026-11-15 and
 `primitives.json` is the only file kept from the C# era (it is data-free, so `record` never rewrites it).
 
-**Only `primitives.json` is here now.** The other files were removed on 2026-12-25, before the M3 merge, and are
-recorded again on the merged tree with `record --all`; the sections below describe what it writes.
+Recorded again on 2026-12-25 on the merged M3 tree.
 
 The sections below describe each file; the "C#" names in them are the field names the format kept.
 
@@ -18,7 +17,7 @@ cargo run --release -p fes-golden -- check  --fixtures fixtures --runs --run <na
 cargo run --release -p fes-golden -- record --fixtures fixtures                    # data/, build/, runs/*/start.save
 cargo run --release -p fes-golden -- record --fixtures fixtures --steps            # runs/*/steps/
 cargo run --release -p fes-golden -- record --fixtures fixtures --runs [--run <name>] [--until <turn>]
-cargo run --release -p fes-golden -- record --fixtures fixtures --all              # everything, about a minute
+cargo run --release -p fes-golden -- record --fixtures fixtures --all              # everything, about 20 minutes
 ```
 
 `record --all` also rewrites `fullscale/turns.json` (the full-scale world's hash at turns 0-11). The kept
@@ -70,7 +69,8 @@ decompressed content is identical); keep the committed ones when nothing else ch
 
 ### `runs/<name>/`
 
-Kept golden runs (spec section 6): `Default_Seed1_ThirtyYears`, `Default_Seed2`, `Default_Seed3`, `NoBills`.
+Kept golden runs (spec section 6): `Default_Seed1_ThirtyYears`, `Default_Seed2`, `Default_Seed3`, `NoBills`, and
+`Default_Seed1_Living` (the shipped start), which keeps `turns.json` only.
 
 - `start.save`: `GameSimulation.Save` right after `Build()`.
 - `turns.json`: `{name, seed, config, turns: [...], final_sha256_32}`. One entry per `AdvanceTurn`:

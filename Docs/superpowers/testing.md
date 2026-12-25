@@ -32,11 +32,10 @@ Run from `engine/`. A full run is heavy on memory and CPU, so tell the user befo
 - `scenario_contract_text`: 3 tests, failing before this branch.
 - `tax::weekly::tests::arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close` and `rollback_tests::a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo`: probably failing since `0ca4d35`; not checked on that commit.
 
-## No records until the M3 merge (2026-12-25)
+## Records (2026-12-25)
 
-No test and no CI step compares with recorded numbers: the recorded runs, step files, system list and data hashes were removed with the tests that read them. They are made again on the merged tree:
+Recorded again on the merged M3 tree (`2767a2f6`): the runs, step files, system list, data hashes and full-scale hashes in `engine/fixtures`. Its `README.md` describes the files and the commands; `.superpowers/sdd/m3-after/bench-and-fixtures.md` lists what changed and why.
 
-- `fes-golden record --all` writes them to `engine/fixtures`; its `README.md` describes the files and the commands.
-- The `fes-golden check` steps go back into `.github/workflows/engine.yml` with them.
-
-`engine/fixtures/primitives.json` stays: its arithmetic and hash vectors do not depend on game data.
+- `.github/workflows/engine.yml` runs the `fes-golden check` steps again. No `cargo test` reads the records.
+- `engine/fixtures/primitives.json` is never recorded again: its arithmetic and hash vectors do not depend on game data.
+- `full_scale_turns_0_to_53` is built with the feature `testing`, whose self-checks cost several times the turn itself. It compares one tree with another; it does not give the turn time of the game.

@@ -32,11 +32,10 @@
 - `scenario_contract_text`: 3개. 이 브랜치 이전부터 실패.
 - `tax::weekly::tests::arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close`, `rollback_tests::a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo`: `0ca4d35`부터 실패한 것으로 보임. 그 커밋에서 직접 확인하지는 않음.
 
-## M3 병합 전까지 기록 없음 (2026-12-25)
+## 기록 (2026-12-25)
 
-기록된 숫자와 비교하는 테스트와 CI 단계는 없습니다. 기록된 실행, step 파일, 시스템 목록, 데이터 해시는 그것을 읽던 테스트와 함께 제거했습니다. 병합된 트리에서 다시 만듭니다.
+병합된 M3 트리(`2767a2f6`)에서 실행, step 파일, 시스템 목록, 데이터 해시, 풀스케일 해시를 `engine/fixtures`에 다시 기록했습니다. 파일과 명령은 그 폴더의 `README.md`에, 바뀐 파일과 이유는 `.superpowers/sdd/m3-after/bench-and-fixtures.md`에 있습니다.
 
-- `fes-golden record --all`이 `engine/fixtures`에 기록합니다. 파일과 명령은 그 폴더의 `README.md`에 있습니다.
-- 그때 `fes-golden check` 단계를 `.github/workflows/engine.yml`에 되돌립니다.
-
-`engine/fixtures/primitives.json`은 남깁니다. 산술과 해시 벡터라서 게임 데이터와 무관합니다.
+- `.github/workflows/engine.yml`이 `fes-golden check` 단계를 다시 실행합니다. 기록을 읽는 `cargo test`는 없습니다.
+- `engine/fixtures/primitives.json`은 다시 기록하지 않습니다. 산술과 해시 벡터라서 게임 데이터와 무관합니다.
+- `full_scale_turns_0_to_53`은 `testing` 기능으로 빌드되고, 그 자체 검사가 턴 자체보다 몇 배 비쌉니다. 트리끼리 비교하는 용도이며 게임의 턴 시간이 아닙니다.

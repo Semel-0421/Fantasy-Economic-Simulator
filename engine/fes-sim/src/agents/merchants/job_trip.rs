@@ -9,13 +9,14 @@ use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
 use fes_core::{DetRandom, Fx};
+use std::collections::BTreeMap;
 
 /// What a route charges the collected rows, in the group's coins.
 pub(super) struct Charges {
     pub fee: i64,
     pub tolls: i64,
-    /// The same tolls in the destination's coins, before any exchange.
-    pub toll_due: i64,
+    /// The same tolls before any exchange: by the place that takes them, in its coins.
+    pub toll_due: BTreeMap<i32, i64>,
 }
 
 /// A load valued at its destination: the whole of it, and the part owned by the row or its
@@ -117,26 +118,29 @@ impl DetailedJob<'_> {
         )
     }
 
-    /// The fee and the tolls at the route's end.
+    /// The fee of the route and the tolls at its gates.
     pub(super) fn trip_charges(&self, a: usize, route: i32) -> Charges {
-        let destination = self.p.route_to[u(route)];
-        let (mut units, mut tolls) = (0i64, 0i64);
+        let mut units = 0i64;
+        let mut due = BTreeMap::new();
         for &row in &self.x.rows {
             let good = self.s.cargo_good[u(row)];
             let quantity = i64::from(self.s.cargo_quantity[u(row)]);
             units += quantity;
-            let cell = self.find_nearest_cell(destination, good);
-            if cell < 0 {
-                continue;
+            for (place, toll) in self.tolls_by(route, good, quantity) {
+                *due.entry(place).or_insert(0) += toll;
             }
-            let item_value = quantity * i64::from(self.p.price[u(cell)]);
-            tolls += Fx::mul_int_clamped(item_value, self.toll_rate_by(route, good));
         }
+        let own = |(&place, &toll): (&i32, &i64)| self.spend(a, place, toll);
         Charges {
             fee: self.route_fee(a, route, units),
-            tolls: self.spend(a, destination, tolls),
-            toll_due: tolls,
+            tolls: due.iter().map(own).sum(),
+            toll_due: due,
         }
+    }
+
+    fn pay_trip_tolls(&mut self, a: usize, due: BTreeMap<i32, i64>, kind: TransferKind) -> i64 {
+        let pay = |(place, due)| self.pay_toll(a, place, self.state_account(place), due, kind);
+        due.into_iter().map(pay).sum()
     }
 
     pub(super) fn route_fee(&self, row: usize, route: i32, units: i64) -> i64 {
@@ -171,22 +175,23 @@ impl DetailedJob<'_> {
         let destination = self.p.route_to[u(route)];
         self.collect_rows(a);
         let c = self.trip_charges(a, route);
-        let state = self.state_account(destination);
         let route_kind = self.transport_kind(a, TransferKind::Fee, TransferKind::RouteFee);
         let toll_kind = self.transport_kind(a, TransferKind::RoadToll, TransferKind::ShipperToll);
         let (fee, toll) = if let Some(owner) = facility {
             let fee = self.facility_route_fee(a, node, c.fee);
-            let toll = self.pay_facility_toll(owner, destination, c.toll_due);
+            let dues = c.toll_due.into_iter();
+            let toll = dues.map(|(place, due)| self.pay_facility_toll(owner, place, due));
+            let toll = toll.sum();
             (fee, toll)
         } else if self.has_executable_carriage(a) {
             self.pay_carriage_route(a, node, route, c.fee)
         } else if let Some(&employer) = self.s.intermediation_rows.get(&a) {
             let fee = self.pay_employer_operating_cost(a, node, c.fee, route_kind, (employer, &[]));
-            let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
+            let toll = self.pay_trip_tolls(a, c.toll_due, toll_kind);
             (fee, toll)
         } else {
             let fee = self.pay_own_operating_cost(a, node, c.fee, route_kind);
-            let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
+            let toll = self.pay_trip_tolls(a, c.toll_due, toll_kind);
             (fee, toll)
         };
         self.x.trip_stats[10] += fee;

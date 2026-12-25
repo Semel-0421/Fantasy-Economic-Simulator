@@ -4,7 +4,7 @@
 use super::development::DevelopmentState;
 use super::purses::PurseState;
 use crate::world::{RoadState, RouteHazards, RouteTable};
-use fes_core::{Fx, RouteTerrain};
+use fes_core::Fx;
 use fes_data::SimulationConfig;
 
 /// What `TravelCosts` reads.
@@ -18,25 +18,30 @@ pub struct TravelCosts<'a> {
 }
 
 impl TravelCosts<'_> {
-    fn is_water(&self, route: usize) -> bool {
-        RouteTerrain::from_u8(self.routes.terrain[route]).is_some_and(|t| t.is_water())
-    }
-
     /// The route's charge per cargo unit, cut by paving and by the states' highways and harbors
     /// (C# `PerUnitCharge`, DEC-054, DEC-072).
     pub fn per_unit_charge(&self, route: usize) -> Fx {
-        let paving = Fx::ONE - self.roads.effect(route, self.config.road_cost_reduction);
+        let paving = self.paving_factor(route, self.config.road_cost_reduction);
         Fx::from_int(i64::from(self.routes.cost_per_unit[route]))
             * paving
             * self.development_factor(route)
     }
 
+    /// On tiles the entry holds the paving of each tile already (W16).
+    fn paving_factor(&self, route: usize, reduction: Fx) -> Fx {
+        if self.routes.on_tiles() {
+            Fx::ONE
+        } else {
+            Fx::ONE - self.roads.effect(route, reduction)
+        }
+    }
+
     fn development_factor(&self, route: usize) -> Fx {
-        if self.development.route_grade[route] > 0 {
+        if self.development.route_grade[route] > 0 && !self.routes.on_tiles() {
             return Fx::ONE - self.config.state_highway_bonus;
         }
         let harbor = self.development.harbor_level[self.routes.from[route] as usize];
-        if harbor > 0 && self.is_water(route) {
+        if harbor > 0 && self.routes.is_water(route) {
             Fx::ONE - self.config.state_harbor_bonus * Fx::from_int(i64::from(harbor))
         } else {
             Fx::ONE
@@ -46,7 +51,7 @@ impl TravelCosts<'_> {
     /// The terrain and region danger of a route, cut by paving and the nation's army (C#
     /// `RouteDanger`, DEC-054, DEC-074).
     pub fn route_danger(&self, route: usize) -> Fx {
-        let paving = Fx::ONE - self.roads.effect(route, self.config.road_danger_reduction);
+        let paving = self.paving_factor(route, self.config.road_danger_reduction);
         Fx::from_raw(self.hazards.base_danger[route]) * paving * self.army_factor(route)
     }
 

@@ -14,8 +14,8 @@ fn carried(detail: SimDetail, terrain: RouteTerrain) -> (i32, usize, usize) {
     tolls.tariff.fill(Fx::from_ratio(1, 2).raw());
     tolls.specialty_surcharge.fill(0);
     let routes = ctx.services.get_mut::<RouteTable>();
-    let lane = crate::commands::travel::find_route(routes, origin, destination);
-    routes.terrain[lane as usize] = terrain as u8;
+    let lane = routes.trip(origin, destination, None).unwrap();
+    routes.terrain[lane] = terrain as u8;
     let id = rig.sign(0, 10, 50);
     for turn in 0..=3 {
         rig.run(turn);

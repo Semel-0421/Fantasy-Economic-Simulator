@@ -15,7 +15,7 @@ pub use defs::{
     StartingStock, Trigger,
 };
 pub use objectives::{ObjectiveView, Objectives};
-pub use rules::{Opening, ScenarioRules};
+pub use rules::{Opening, PendingRaid, ScenarioRules};
 pub use script::{ScenarioContract, Script};
 pub use statement::{StatementCosts, StatementLedger, StatementView};
 

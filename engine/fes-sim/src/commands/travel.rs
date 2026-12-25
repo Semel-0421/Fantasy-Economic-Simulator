@@ -16,16 +16,17 @@ use crate::commands::RejectCode as Code;
 use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
-use crate::scenario::ScenarioRules;
+use crate::scenario::{PendingRaid, ScenarioRules};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
-    arrival_levies_apply, NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState,
-    RouteHazards, RouteTable, WorldState,
+    NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState, RouteHazards, RouteTable, Way,
+    WorldState,
 };
 use fes_core::det::det_hash;
-use fes_core::{DetRandom, Fx, GoodId, QualityGrade, RouteTerrain, WorldLevel};
+use fes_core::{DetRandom, Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
+use std::collections::BTreeMap;
 
 /// C# `EncounterLoss`.
 pub const LOSS_NONE: u8 = 0;
@@ -40,8 +41,8 @@ pub struct TripQuote {
     /// Route fee in the departure coin.
     pub fee: i64,
     pub fee_continent: i32,
-    /// Toll of the entered node, in its coin: a travel pass bought at departure, never refunded
-    /// (DEC-151).
+    /// Tolls of the places entered, in the coin there: a travel pass bought at departure, never
+    /// refunded (DEC-151).
     pub toll: i64,
     pub toll_continent: i32,
     pub cargo_units: i32,
@@ -101,22 +102,6 @@ pub struct TripEncounter {
     pub turn: i32,
 }
 
-fn is_water(routes: &RouteTable, route: usize) -> bool {
-    RouteTerrain::from_u8(routes.terrain[route]).is_some_and(|t| t.is_water())
-}
-
-/// C# `TravelCosts.FindRoute`.
-pub fn find_route(routes: &RouteTable, from: i32, to: i32) -> i32 {
-    let start = routes.out_start[from as usize];
-    for k in start..start + routes.out_count[from as usize] {
-        let r = routes.route_index[k as usize];
-        if routes.to[r as usize] == to {
-            return r;
-        }
-    }
-    -1
-}
-
 fn costs<'a>(world: &'a WorldState, ctx_services: &'a crate::context::Services) -> TravelCosts<'a> {
     TravelCosts {
         config: &ctx_services.database.config,
@@ -159,6 +144,35 @@ fn is_specialty_category(
     })
 }
 
+/// What the cargo owes over a route, by the place that takes it.
+fn tolls(
+    world: &WorldState,
+    services: &crate::context::Services,
+    route: usize,
+    cargo: &[(i32, i32)],
+) -> BTreeMap<i32, i64> {
+    let db = &services.database;
+    let nodes = services.get::<NodeTable>();
+    let rates = services.get::<NodeTolls>();
+    let specialties = services.get::<NodeSpecialties>();
+    let markets = world.get::<MarketStore>();
+    let mut due = BTreeMap::new();
+    for &(good, quantity) in cargo {
+        let category = db.good(GoodId(good)).category_index;
+        for levy in services.get::<RouteTable>().levies(route) {
+            let Some((_, cell)) = find_nearest_market(nodes, markets, levy.market, good) else {
+                continue;
+            };
+            let rate = levy.rate(&rates.tariff, &rates.specialty_surcharge, |node| {
+                is_specialty_category(db, specialties, node, category)
+            });
+            let value = i64::from(quantity) * i64::from(markets.price[cell]);
+            *due.entry(levy.market).or_insert(0) += Fx::from_raw(rate).mul_int(value);
+        }
+    }
+    due
+}
+
 /// C# `TravelCosts.Quote`.
 pub fn quote(
     world: &WorldState,
@@ -171,31 +185,21 @@ pub fn quote(
     let config = &db.config;
     let nodes = services.get::<NodeTable>();
     let routes = services.get::<RouteTable>();
-    let tolls = services.get::<NodeTolls>();
-    let specialties = services.get::<NodeSpecialties>();
     let markets = world.get::<MarketStore>();
     let to = routes.to[route];
     let from_continent = nodes.continent[routes.from[route] as usize];
     let to_continent = nodes.continent[to as usize];
-    let (mut units, mut toll, mut value) = (0i64, 0i64, 0i64);
+    let (mut units, mut value) = (0i64, 0i64);
     for &(good, quantity) in cargo {
         units += i64::from(quantity);
-        let Some((_, cell)) = find_nearest_market(nodes, markets, to, good) else {
-            continue;
-        };
-        let item_value = i64::from(quantity) * i64::from(markets.price[cell]);
-        let mut rate = tolls.tariff[to as usize];
-        if is_specialty_category(db, specialties, to, db.good(GoodId(good)).category_index) {
-            rate += tolls.specialty_surcharge[to as usize];
+        if let Some((_, cell)) = find_nearest_market(nodes, markets, to, good) {
+            value += i64::from(quantity) * i64::from(markets.price[cell]);
         }
-        if arrival_levies_apply(routes, route) {
-            toll += Fx::from_raw(rate).mul_int(item_value);
-        }
-        value += item_value;
     }
+    let toll = tolls(world, services, route, cargo).values().sum();
     let c = costs(world, services);
     let fee = i64::from(routes.base_fee[route]) + c.per_unit_charge(route).mul_int(units);
-    let passage = if is_water(routes, route) && !options.own_ship {
+    let passage = if routes.is_water(route) && !options.own_ship {
         config.passage_base_fee + units * config.passage_per_unit
     } else {
         0
@@ -260,14 +264,15 @@ pub fn member_here(world: &WorldState, nodes: &NodeTable, node: i32, turn: i32) 
 pub fn try_quote(
     ctx: &SimContext,
     destination: i32,
+    way: Option<Way>,
     guards: bool,
     insurance: bool,
 ) -> Option<TripQuote> {
     let node = player(ctx).node;
-    let route = find_route(ctx.services.get::<RouteTable>(), node, destination);
-    if route < 0 {
-        return None;
-    }
+    let route = ctx
+        .services
+        .get::<RouteTable>()
+        .trip(node, destination, way)?;
     let cart = ctx.world.get::<CargoTable>().collect(PLAYER_CART);
     let options = TripOptions {
         guards,
@@ -275,13 +280,7 @@ pub fn try_quote(
         own_ship: ctx.world.get::<PlayerShip>().available_at(node),
         guild_member: member_here(&ctx.world, nodes(ctx), node, ctx.turn()),
     };
-    Some(quote(
-        &ctx.world,
-        &ctx.services,
-        route as usize,
-        &cart,
-        options,
-    ))
+    Some(quote(&ctx.world, &ctx.services, route, &cart, options))
 }
 
 /// Why the trip may not have the insurance asked for.
@@ -293,7 +292,7 @@ pub(crate) fn no_cover(ctx: &SimContext, q: &TripQuote, insurance: bool) -> Opti
 /// C# `PlayerTrip.Carrier` (DEC-034).
 fn carrier(ctx: &SimContext, route: usize) -> CargoCapacity {
     let config = &ctx.services.database.config;
-    let ship = is_water(ctx.services.get::<RouteTable>(), route)
+    let ship = ctx.services.get::<RouteTable>().is_water(route)
         && ctx.world.get::<PlayerShip>().available_at(player(ctx).node);
     if ship {
         CargoCapacity {
@@ -322,44 +321,40 @@ pub fn cargo_fits(ctx: &SimContext, route: usize) -> bool {
     load.0 <= capacity.max_weight && load.1 <= capacity.max_size
 }
 
-/// C# `LicenseRules.TradeLicenseNeeded`: the kind and the nation node, when the route needs one; a
-/// trail passes no border post, whatever other routes join its ends.
-pub fn trade_license_needed(
-    nodes: &NodeTable,
-    routes: &RouteTable,
+/// C# `LicenseRules.TradeLicenseNeeded`: the kind and the nation node of each licence that cargo on
+/// the route needs.
+pub fn trade_licenses_needed<'a>(
+    nodes: &'a NodeTable,
+    routes: &'a RouteTable,
     route: usize,
-) -> Option<(i32, i32)> {
-    let (from, to) = (routes.from[route], routes.to[route]);
-    let nation = nodes.ancestor_at(from, WorldLevel::Nation);
-    let kind = if nodes.continent[from as usize] != nodes.continent[to as usize] {
+) -> impl Iterator<Item = (i32, i32)> + 'a {
+    let (from, to) = (routes.from[route] as usize, routes.to[route] as usize);
+    let kind = if nodes.continent[from] != nodes.continent[to] {
         TRADE_LICENSE_INTERCONTINENTAL
     } else {
         TRADE_LICENSE_INTERNATIONAL
     };
-    let asked = nation >= 0
-        && nation != nodes.ancestor_at(to, WorldLevel::Nation)
-        && !routes.is_trail(route);
-    asked.then_some((kind, nation))
+    let posts = routes.border_posts(nodes, route);
+    posts.map(move |nation| (kind, nation))
 }
 
 /// C# `PlayerTrip.CargoMayLeave` (DEC-116).
 pub fn cargo_may_leave(ctx: &SimContext, route: usize) -> bool {
-    let routes = ctx.services.get::<RouteTable>();
-    let Some((kind, nation)) = trade_license_needed(nodes(ctx), routes, route) else {
-        return true;
-    };
     let load = cart_load(&ctx.world);
-    load.0 <= 0 && load.1 <= 0
-        || ctx
-            .world
-            .get::<LicenseTable>()
-            .is_valid(kind, nation, ctx.turn())
+    if load.0 <= 0 && load.1 <= 0 {
+        return true;
+    }
+    let licenses = ctx.world.get::<LicenseTable>();
+    trade_licenses_needed(nodes(ctx), ctx.services.get(), route)
+        .all(|(kind, nation)| licenses.is_valid(kind, nation, ctx.turn()))
 }
 
 /// Sets the player off along a route (C# `TravelCommand`, DEC-026, DEC-061).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Travel {
     pub destination: i32,
+    /// Over land or by water; `None` goes over land where it can.
+    pub way: Option<Way>,
     pub guards: bool,
     pub insurance: bool,
 }
@@ -373,7 +368,8 @@ impl Command for Travel {
         if p.is_travelling() {
             return fail_code(Code::Travelling, &[], "Already travelling.");
         }
-        let Some(q) = try_quote(ctx, self.destination, self.guards, self.insurance) else {
+        let Some(q) = try_quote(ctx, self.destination, self.way, self.guards, self.insurance)
+        else {
             return fail_code(Code::Other, &[], "No route to destination.");
         };
         if let Some(refused) = no_cover(ctx, &q, self.insurance) {
@@ -401,7 +397,8 @@ impl Command for Travel {
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let Some(q) = try_quote(ctx, self.destination, self.guards, self.insurance) else {
+        let Some(q) = try_quote(ctx, self.destination, self.way, self.guards, self.insurance)
+        else {
             return;
         };
         let node = player(ctx).node;
@@ -428,17 +425,15 @@ impl Command for Travel {
             q.insurance,
             TransferKind::Premium,
         );
-        let customs = state_account(n, ctx.services.get::<NodeBanks>(), self.destination);
-        transfer(
-            &mut ctx.world,
-            Account::Player(q.toll_continent),
-            customs,
-            q.toll,
-            TransferKind::Tax,
-        );
+        let cart = ctx.world.get::<CargoTable>().collect(PLAYER_CART);
+        for (place, toll) in tolls(&ctx.world, &ctx.services, q.route as usize, &cart) {
+            let customs = state_account(n, ctx.services.get::<NodeBanks>(), place);
+            let traveller = Account::Player(q.toll_continent);
+            transfer(&mut ctx.world, traveller, customs, toll, TransferKind::Tax);
+        }
         let routes = ctx.services.get::<RouteTable>();
         let route = q.route as usize;
-        if q.passage == 0 && is_water(routes, route) {
+        if q.passage == 0 && routes.is_water(route) {
             ctx.world.get_mut::<PlayerShip>().docked_at = self.destination;
         }
         let turn = ctx.turn();
@@ -622,11 +617,12 @@ fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: 
 
 /// Takes the scripted raid waiting on `route` (scenarios only): its cargo loss in permille.
 fn take_raid(ctx: &mut SimContext, route: i32) -> Option<i32> {
-    let rules = ctx
-        .services
-        .try_get_mut::<crate::scenario::ScenarioRules>()?;
-    let i = rules.pending_raids.iter().position(|r| r.0 == route)?;
-    Some(rules.pending_raids.remove(i).1)
+    let routes = ctx.services.get::<RouteTable>();
+    let ends = (routes.from[route as usize], routes.to[route as usize]);
+    let rules = ctx.services.try_get_mut::<ScenarioRules>()?;
+    let waits = |raid: &PendingRaid| (raid.from, raid.to) == ends;
+    let i = rules.pending_raids.iter().position(waits)?;
+    Some(rules.pending_raids.remove(i).loss_permille)
 }
 
 /// C# `Encounters.TakeCargo`: takes `share` of every carried good; returns what was lost.

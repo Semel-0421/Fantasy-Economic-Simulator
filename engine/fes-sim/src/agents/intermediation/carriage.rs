@@ -85,21 +85,27 @@ impl AggregateRoute {
     pub(crate) fn between(
         distances: &RoadDistances,
         routes: &RouteTable,
-        mut origin: i32,
+        origin: i32,
         destination: i32,
     ) -> Option<Self> {
         let weeks = distances.turns(origin, destination)?.max(1);
-        let mut roads = Vec::new();
-        let mut seen = std::collections::BTreeSet::new();
-        while origin != destination {
-            if !seen.insert(origin) {
-                return None;
-            }
-            let road = distances.next_hop(routes, origin, destination)?;
-            roads.push(road);
-            origin = routes.to[road as usize];
-        }
+        let roads = distances.path(routes, origin, destination)?;
         Some(Self { roads, weeks })
+    }
+
+    /// For a load that was sent when the tables were others, see `RoadDistances::path_under_way`.
+    pub(crate) fn under_way(
+        distances: &RoadDistances,
+        routes: &RouteTable,
+        origin: i32,
+        destination: i32,
+    ) -> Option<Self> {
+        Self::between(distances, routes, origin, destination).or_else(|| {
+            let roads = distances.path_under_way(routes, origin, destination, 0)?;
+            let weeks = |&road: &i32| routes.travel_turns[road as usize];
+            let weeks = roads.iter().map(weeks).sum::<i32>().max(1);
+            Some(Self { roads, weeks })
+        })
     }
 }
 

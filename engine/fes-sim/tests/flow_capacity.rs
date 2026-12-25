@@ -136,6 +136,7 @@ impl Purses {
             household_cash: &mut self.households,
             detail: &vec![0; nodes],
             continent: &continent,
+            parent: &vec![-1; nodes],
             capacity: &at_place(capacity),
             spend_raw: &one,
             min_margin_raw: &none,

@@ -23,7 +23,7 @@ fn build(db: &GameDatabase, map: &MapDef) -> Simulation {
 }
 
 /// The small map as the new files will have it: settlements only, every tile held, roads on all
-/// land but the forests, water routes alone.
+/// land but the forests and under every settlement, water routes alone.
 fn converted() -> (GameDatabase, MapDef) {
     let (db, mut map) = data();
     let nodes = build_nodes(&map, &db.config).expect("nodes");
@@ -44,6 +44,7 @@ fn converted() -> (GameDatabase, MapDef) {
     };
     let size = tiles.terrain.len();
     let grade = |t: usize| match tiles.terrain[t] {
+        TileTerrain::Forest if tiles.node_key[t].is_some() => RoadGrade::Road,
         TileTerrain::Water | TileTerrain::Forest => RoadGrade::None,
         TileTerrain::Hills => RoadGrade::Paved,
         _ => RoadGrade::Road,
@@ -86,7 +87,9 @@ fn two_builds_are_equal_and_start_with_the_roads_of_the_file() {
     let holders = |sim: &Simulation| sim.context().services.get::<TileHolders>().clone();
     assert_eq!(holders(&one), holders(&two));
     let land = map.tiles.as_ref().unwrap().land.as_ref().unwrap();
-    assert_eq!(roads(&one).grade, land.road);
+    let grades: Vec<RoadGrade> = (0..land.road.len()).map(|t| roads(&one).grade(t)).collect();
+    assert_eq!(grades, land.road);
+    assert!(!roads(&one).is_changed());
 }
 
 #[test]
@@ -94,10 +97,12 @@ fn a_changed_road_is_saved_and_loaded() {
     let (db, map) = converted();
     let mut sim = build(&db, &map);
     let start = sim.world_hash();
+    let terrain = &map.tiles.as_ref().unwrap().terrain;
     let state = sim.context_mut().world.get_mut::<TileRoads>();
-    let open = |g: &RoadGrade| *g == RoadGrade::None;
-    let tile = state.grade.iter().position(open).unwrap();
-    state.grade[tile] = RoadGrade::Highway;
+    let bare = |&t: &usize| terrain[t] != TileTerrain::Water && state.grade(t) == RoadGrade::None;
+    let tile = (0..terrain.len()).find(bare).unwrap();
+    state.set_grade(tile, RoadGrade::Highway);
+    state.set_paving(tile, 3);
     assert_ne!(sim.world_hash(), start);
     let loaded = Simulation::load(db, map, &sim.save()).expect("load");
     assert_eq!(roads(&loaded), roads(&sim));
@@ -106,27 +111,50 @@ fn a_changed_road_is_saved_and_loaded() {
     assert_eq!(holders(&loaded), holders(&sim));
 }
 
+fn grades(grades: &[RoadGrade]) -> TileRoads {
+    TileRoads::new(&LandTiles {
+        holder: vec![None; grades.len()],
+        road: grades.to_vec(),
+        flow: vec![None; grades.len()],
+        shore: vec![false; grades.len()],
+    })
+}
+
 fn read_into(size: usize, bytes: &[u8]) -> Result<TileRoads, fes_core::io::IoError> {
-    let mut state = TileRoads {
-        grade: vec![RoadGrade::None; size],
-    };
+    let mut state = grades(&vec![RoadGrade::None; size]);
     state.read(&mut DotNetReader::new(bytes), 1).map(|()| state)
 }
 
 #[test]
 fn a_section_of_another_size_or_grade_is_refused() {
-    let state = TileRoads {
-        grade: RoadGrade::ALL.to_vec(),
-    };
+    let state = grades(&RoadGrade::ALL);
     let mut w = DotNetWriter::new(Vec::new());
     state.write(&mut w);
-    let mut bytes = w.into_inner();
+    let bytes = w.into_inner();
     assert_eq!(read_into(4, &bytes), Ok(state));
     assert!(read_into(3, &bytes).is_err());
     assert!(read_into(5, &bytes).is_err());
     assert!(read_into(4, &bytes[..bytes.len() - 1]).is_err());
-    *bytes.last_mut().unwrap() = 4;
-    assert!(read_into(4, &bytes).is_err());
+    // The count, then a grade and its paving for each tile.
+    for (at, wrong) in [(4, 4), (5, 1), (11, 5)] {
+        let mut bytes = bytes.clone();
+        bytes[at] = wrong;
+        assert!(read_into(4, &bytes).is_err(), "byte {at}");
+    }
+}
+
+#[test]
+fn a_changed_road_is_marked_until_it_is_as_the_table_counts_it() {
+    let mut state = grades(&[RoadGrade::Road, RoadGrade::None]);
+    let start = state.counted();
+    state.set_grade(1, RoadGrade::Paved);
+    state.set_paving(1, 2);
+    state.set_paving(0, 2);
+    assert_eq!((state.road(1).paving, state.road(0).paving), (2, 0));
+    assert!(state.is_changed());
+    assert_eq!(state.counted(), start);
+    state.set_grade(1, RoadGrade::None);
+    assert!(!state.is_changed());
 }
 
 /// Section 9, "Holders", told by the settlements around each tile.

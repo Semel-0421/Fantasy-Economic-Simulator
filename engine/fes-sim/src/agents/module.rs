@@ -113,6 +113,9 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::bank_system::BankSystem))?;
     b.add_system(Box::new(super::private_banks::system::PrivateBankSystem))?;
     b.add_system(Box::new(super::roads::RoadSystem))?;
+    if b.services.get::<crate::world::RouteTable>().on_tiles() {
+        b.add_system(Box::new(super::tile_works::TileWorksSystem))?;
+    }
     b.add_system(Box::new(super::state_spending::StateSpendingSystem))?;
     b.add_system(Box::new(super::labor_market::LaborMarketSystem::default()))?;
     b.add_system(Box::new(super::defense::DefenseSystem::default()))?;

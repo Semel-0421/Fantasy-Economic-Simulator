@@ -4,7 +4,7 @@ use crate::common;
 use common::build_sample;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::player::PlayerState;
-use fes_sim::commands::travel::{find_route, trade_license_needed, Travel};
+use fes_sim::commands::travel::{trade_licenses_needed, Travel};
 use fes_sim::views::{trip_quote, TripQuoteView};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::{Command, CommandResult, RejectCode, Simulation};
@@ -42,11 +42,11 @@ fn a_place_with_no_direct_route_is_refused() {
     // The sample world has no one-way edge, so take another route end with no route from `a`.
     let r = route_where(&sim, |s, r| {
         let b = routes(s).to[r];
-        b != a && find_route(routes(s), a, b) < 0
+        b != a && routes(s).trip(a, b, None).is_none()
     });
     let b = routes(&sim).to[r];
     place(&mut sim, a);
-    let refused = trip_quote(&sim, b, false, false).expect_err("no direct route");
+    let refused = trip_quote(&sim, b, None, false, false).expect_err("no direct route");
     assert_eq!(refused.code, RejectCode::Other);
 }
 
@@ -58,7 +58,10 @@ fn coins(sim: &Simulation) -> Vec<i64> {
 fn quote_matches_departure_postings() {
     let base = build_sample(&[]);
     let r = route_where(&base, |s, r| {
-        !routes(s).is_trail(r) && trade_license_needed(nodes(s), routes(s), r).is_none()
+        !routes(s).is_trail(r)
+            && trade_licenses_needed(nodes(s), routes(s), r)
+                .next()
+                .is_none()
     });
     let (a, b) = ends(&base, r);
     for (units, guards, insurance) in [(0, false, false), (1, true, false), (3, true, true)] {
@@ -68,10 +71,11 @@ fn quote_matches_departure_postings() {
             .world
             .get_mut::<CargoTable>()
             .change(PLAYER_CART, 0, units);
-        let q = trip_quote(&sim, b, guards, insurance).unwrap();
+        let q = trip_quote(&sim, b, None, guards, insurance).unwrap();
         let before = coins(&sim);
         let travel = Travel {
             destination: b,
+            way: None,
             guards,
             insurance,
         };
@@ -91,8 +95,8 @@ fn base_and_adjusted_weeks() {
     let mut sim = build_sample(&[]);
     let (a, b) = ends(&sim, 0);
     place(&mut sim, a);
-    let q = trip_quote(&sim, b, false, false).unwrap();
-    let r = find_route(routes(&sim), a, b) as usize;
+    let q = trip_quote(&sim, b, None, false, false).unwrap();
+    let r = routes(&sim).trip(a, b, None).unwrap();
     assert_eq!(
         q.base_weeks,
         sim.context().services.map.routes[r].travel_turns
@@ -109,7 +113,7 @@ fn two_currencies_reported_apart() {
     });
     let (a, b) = ends(&sim, r);
     place(&mut sim, a);
-    let q = trip_quote(&sim, b, false, false).unwrap();
+    let q = trip_quote(&sim, b, None, false, false).unwrap();
     assert_eq!(q.fee_currency, nodes(&sim).continent[a as usize]);
     assert_eq!(q.toll_currency, nodes(&sim).continent[b as usize]);
     assert_ne!(q.fee_currency, q.toll_currency);
@@ -120,10 +124,10 @@ fn unaffordable_is_flagged() {
     let mut sim = build_sample(&[]);
     let (a, b) = ends(&sim, 0);
     place(&mut sim, a);
-    assert!(trip_quote(&sim, b, true, false).unwrap().affordable);
+    assert!(trip_quote(&sim, b, None, true, false).unwrap().affordable);
     let p = sim.context_mut().world.get_mut::<PlayerState>();
     p.coins.iter_mut().for_each(|c| *c = 0);
-    let q = trip_quote(&sim, b, true, false).unwrap();
+    let q = trip_quote(&sim, b, None, true, false).unwrap();
     assert!(q.fee + q.guards > 0);
     assert!(!q.affordable);
 }
@@ -134,7 +138,7 @@ fn quote_is_read_only() {
     let (a, b) = ends(&sim, 0);
     place(&mut sim, a);
     let before = sim.save();
-    trip_quote(&sim, b, true, true).unwrap();
+    trip_quote(&sim, b, None, true, true).unwrap();
     assert_eq!(sim.save(), before);
 }
 
@@ -156,6 +160,6 @@ fn view_has_no_private_fields() {
         toll: _,
         toll_currency: _,
         affordable: _,
-    } = trip_quote(&sim, b, false, false).unwrap();
+    } = trip_quote(&sim, b, None, false, false).unwrap();
     assert_eq!(to, b);
 }

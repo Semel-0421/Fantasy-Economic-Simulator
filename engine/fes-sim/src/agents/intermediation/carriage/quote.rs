@@ -17,10 +17,7 @@ use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{AgentTable, ContractTable, GroupTable, LodState, PolicyState};
 use crate::economy::{markets::LotFill, CurrencyState, MarketStore};
 use crate::stats::Account;
-use crate::world::{
-    arrival_levies_apply, node_currency, NodeBanks, NodeSpecialties, NodeTable, NodeTolls,
-    RouteTable,
-};
+use crate::world::{node_currency, NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RouteTable};
 use crate::{SimContext, SimError};
 use fes_core::{det::det_hash, DetRandom, Fx, QualityGrade, SimDetail};
 use fes_data::SimulationConfig;
@@ -644,17 +641,17 @@ fn route_tolls(
     route
         .roads
         .iter()
-        .filter(|&&road| arrival_levies_apply(routes, road as usize))
-        .filter_map(|&road| {
-            let node = routes.to[road as usize];
+        .flat_map(|&road| routes.levies(road as usize))
+        .filter_map(|levy| {
+            let node = levy.market;
             let (_, cell) = find_nearest_market(nodes, markets, node, load.good)?;
-            let at = node as usize;
-            let start = specialties.start[at] as usize;
-            let stop = start + specialties.count[at] as usize;
-            let surcharge = specialties.base_good[start..stop].iter().any(|&base| {
-                markets.good_category[base as usize * QualityGrade::COUNT] == category
+            let toll_rate = levy.rate(&tolls.tariff, &tolls.specialty_surcharge, |node| {
+                let start = specialties.start[node as usize] as usize;
+                let stop = start + specialties.count[node as usize] as usize;
+                specialties.base_good[start..stop].iter().any(|&base| {
+                    markets.good_category[base as usize * QualityGrade::COUNT] == category
+                })
             });
-            let toll_rate = tolls.tariff[at] + i64::from(surcharge) * tolls.specialty_surcharge[at];
             let value = i64::from(load.units) * i64::from(markets.price[cell]);
             let due = Fx::mul_int_clamped(value, toll_rate);
             let toll_currency = node_currency(nodes, node);

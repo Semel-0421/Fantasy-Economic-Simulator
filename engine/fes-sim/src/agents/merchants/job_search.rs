@@ -427,11 +427,7 @@ impl DetailedJob<'_> {
         let per_unit_raw =
             Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)));
         let price = i64::from(self.p.price[u(to_cell)]);
-        let toll = self.spend(
-            a,
-            to,
-            Fx::mul_int_clamped(price, self.toll_rate_by(r, offer.good)),
-        );
+        let toll = self.spend(a, to, self.toll_on(r, offer.good, price, |price| price));
 
         let beyond = self.beyond_with(
             memo,
@@ -702,10 +698,8 @@ impl DetailedJob<'_> {
             let carriage = Fx::round_shift(
                 self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)),
             );
-            let toll = Fx::mul_int_clamped(
-                if cell >= 0 { here } else { worth },
-                self.toll_rate_by(r, good),
-            );
+            let at_end = if cell >= 0 { here } else { worth };
+            let toll = self.toll_on(r, good, at_end, |price| self.earn(a, next, price));
             best = best.max(worth - toll - Fx::mul_int_clamped(1, carriage));
         }
         best

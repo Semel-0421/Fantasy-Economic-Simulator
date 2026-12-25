@@ -6,7 +6,7 @@ use fes_core::io::DotNetReader;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::known_quotes::KnownQuotes;
 use fes_sim::agents::player::PlayerState;
-use fes_sim::commands::travel::{find_route, trade_license_needed};
+use fes_sim::commands::travel::trade_licenses_needed;
 use fes_sim::economy::MarketStore;
 use fes_sim::views::{known_quotes, KnownMarket};
 use fes_sim::world::{node_currency, Component, NodeTable, RouteTable, StartMark};
@@ -28,9 +28,13 @@ fn road() -> Road {
     let services = &sim.context().services;
     let (routes, nodes) = (services.get::<RouteTable>(), services.get::<NodeTable>());
     let (a, b) = (0..routes.count())
-        .filter(|&r| !routes.is_trail(r) && trade_license_needed(nodes, routes, r).is_none())
+        .filter(|&r| {
+            !routes.is_trail(r) && trade_licenses_needed(nodes, routes, r).next().is_none()
+        })
         .map(|r| (routes.from[r], routes.to[r]))
-        .find(|&(a, b)| is_market(&sim, a) && is_market(&sim, b) && find_route(routes, b, a) >= 0)
+        .find(|&(a, b)| {
+            is_market(&sim, a) && is_market(&sim, b) && routes.trip(b, a, None).is_some()
+        })
         .expect("a road between two markets of one nation");
     let world = &mut sim.context_mut().world;
     world.get_mut::<CargoTable>().clear(PLAYER_CART);
@@ -81,6 +85,7 @@ impl Road {
 fn travel(destination: i32) -> PlayerCommand {
     PlayerCommand::Travel {
         destination,
+        way: None,
         guards: false,
         insurance: false,
     }

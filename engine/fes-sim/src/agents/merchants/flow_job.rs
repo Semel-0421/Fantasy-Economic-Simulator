@@ -9,7 +9,7 @@ use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_co
 use crate::economy::sovereign_sales::SovereignPurses;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, GoodsRecord, Journal, Record, TransferKind};
-use crate::world::{arrival_levies_apply, RouteTable};
+use crate::world::RouteTable;
 use fes_core::{Fx, QualityGrade, SimDetail};
 
 pub(super) fn road_loss_raw(expected: i64, vehicle_danger: i64) -> i64 {
@@ -34,6 +34,7 @@ pub struct FlowJob<'a> {
     pub household_cash: &'a mut [i64],
     pub detail: &'a [u8],
     pub continent: &'a [i32],
+    pub parent: &'a [i32],
     pub capacity: &'a [i64],
     pub spend_raw: &'a [i64],
     pub min_margin_raw: &'a [i64],
@@ -106,15 +107,16 @@ struct Settlement<'a> {
 }
 
 /// What one carrier's trip pays for out of its cash.
-struct TripPay {
+struct TripPay<'a> {
     from: i32,
     source: usize,
     good: i32,
     price: i64,
     provider: i32,
-    to: i32,
     wage: i64,
-    toll: i64,
+    units: i64,
+    /// A unit's tolls by the place that takes them.
+    tolls: &'a [(i32, i64)],
 }
 
 /// What one carrier's trip puts down at the destination market.
@@ -548,9 +550,8 @@ impl FlowJob<'_> {
         let destination = u(to_cell);
         let good = self.cell_good[source];
         let weight = i64::from(self.good_weight[u(good)]);
-        let to = self.routes.to[u(route)];
-        let there = i64::from(self.price[destination]);
-        let toll_per_unit = Fx::mul_int_clamped(there, self.toll_rate_by(route, good)).max(0);
+        let tolls: Vec<_> = self.tolls_by(route, good).collect();
+        let toll_per_unit: i64 = tolls.iter().map(|&(_, toll)| toll).sum();
         let provider = ledger.household_core.map_or(from, |core| core[n]);
         let road_loss = self.route_expected_loss[u(route)];
         let danger = self.vehicle_danger_raw[n];
@@ -588,9 +589,9 @@ impl FlowJob<'_> {
                 good,
                 price,
                 provider,
-                to,
                 wage: wage_for(i64::from(units)),
-                toll: i64::from(units) * toll_per_unit,
+                units: i64::from(units),
+                tolls: &tolls,
             };
             self.pay_trip(ledger, carrier, &fills, &trip);
             let landing = Landing {
@@ -657,11 +658,10 @@ impl FlowJob<'_> {
             ledger.turn,
             ledger.journal,
         );
-        self.pay_toll(
-            trip.to,
+        self.pay_tolls(
+            (trip.tolls, trip.units),
             buyer,
             &mut balance,
-            trip.toll,
             ledger.turn,
             ledger.journal,
         );
@@ -688,6 +688,19 @@ impl FlowJob<'_> {
             balance,
             &mut self.household_cash[u(provider)],
         );
+    }
+
+    fn pay_tolls(
+        &mut self,
+        (tolls, units): (&[(i32, i64)], i64),
+        payer: Account,
+        cash: &mut i64,
+        turn: i32,
+        journal: &mut Journal,
+    ) {
+        for &(place, toll) in tolls {
+            self.pay_toll(place, payer, cash, units * toll, turn, journal);
+        }
     }
 
     fn pay_toll(
@@ -735,18 +748,21 @@ impl FlowJob<'_> {
         value - Fx::mul_int_clamped(value, self.exchange_fee_raw)
     }
 
-    /// The toll rate at the end of a route, for goods arriving by it.
-    fn toll_rate_by(&self, route: i32, good: i32) -> i64 {
-        if !arrival_levies_apply(self.routes, u(route)) {
-            return 0;
-        }
-        let to = self.routes.to[u(route)];
-        let mut rate = self.tariff[u(to)];
+    /// What a unit owes over a route: each place that takes a share, with the amount in its coin.
+    fn tolls_by(&self, route: i32, good: i32) -> impl Iterator<Item = (i32, i64)> + '_ {
         let category = self.good_category[u(good)];
-        if self.category_specialty[u(to * self.category_count + category)] != 0 {
-            rate += self.surcharge[u(to)];
-        }
-        rate
+        self.routes.levies(u(route)).filter_map(move |levy| {
+            let rate = levy.rate(self.tariff, self.surcharge, |node| {
+                self.category_specialty[u(node * self.category_count + category)] != 0
+            });
+            let up = |&node: &i32| Some(self.parent[u(node)]).filter(|&node| node >= 0);
+            let places = std::iter::successors((rate != 0).then_some(levy.market), up);
+            let cell = places
+                .map(|node| self.find_cell(node, good))
+                .find(|&cell| cell >= 0)?;
+            let toll = Fx::mul_int_clamped(i64::from(self.price[u(cell)]), rate);
+            Some((levy.market, toll.max(0)))
+        })
     }
 
     /// Units of the outlet's good that go this week with `budget` left on the way and `stock` held.

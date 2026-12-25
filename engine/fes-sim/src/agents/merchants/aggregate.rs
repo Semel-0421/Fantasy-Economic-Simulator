@@ -192,6 +192,7 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         household_cash: &mut balances.household_cash,
         detail: &ctx.services.get::<LodState>().detail,
         continent: &nodes.continent,
+        parent: &nodes.parent,
         capacity: &pool.capacity,
         spend_raw: &pool.spend,
         min_margin_raw: &pool.min_margin,

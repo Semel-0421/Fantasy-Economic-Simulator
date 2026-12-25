@@ -73,6 +73,7 @@ fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
     for to in &ROUTE[..2] {
         let leave = Travel {
             destination: node(&sim, to),
+            way: None,
             guards: false,
             insurance: false,
         };
@@ -85,6 +86,7 @@ fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
     }
     let out = Travel {
         destination: node(&sim, "k0"),
+        way: None,
         guards: false,
         insurance: false,
     };

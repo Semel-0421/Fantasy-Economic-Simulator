@@ -480,12 +480,11 @@ fn a_trail_equals_the_brute_force_cheapest_path() {
         assert_eq!(brief, expected(world), "map {case}");
         let (reach, ground) = (reaches(world), Ground::new(&world.tiles, &world.config));
         for t in trails {
-            let mut cost = (0, 0);
+            let mut cost = WayCost::default();
             for step in t.tiles.windows(2) {
-                cost = ground
-                    .step(cost, step[0] as usize, step[1] as usize)
-                    .unwrap();
+                cost += ground.step(step[0] as usize, step[1] as usize).unwrap();
             }
+            let cost = (cost.half_permille(), cost.doubled_charge());
             assert_eq!(Some(cost), reach[&t.a].1[reach[&t.b].0], "map {case}");
         }
     });

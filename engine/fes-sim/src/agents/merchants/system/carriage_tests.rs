@@ -17,6 +17,8 @@ const WAGON: u8 = 2;
 mod carriage_delivery_tests;
 #[path = "detailed_freight_tests.rs"]
 mod detailed_freight_tests;
+#[path = "gate_tests.rs"]
+mod gate_tests;
 #[path = "payment_tests.rs"]
 mod payment_tests;
 #[path = "purse_tests.rs"]

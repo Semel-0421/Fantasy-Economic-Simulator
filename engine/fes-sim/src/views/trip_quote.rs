@@ -4,7 +4,7 @@ use crate::agents::player::PlayerState;
 use crate::commands::travel::{no_cover, try_quote};
 use crate::commands::{RejectCode, RejectReason};
 use crate::simulation::Simulation;
-use crate::world::{NodeTable, RouteTable};
+use crate::world::{NodeTable, RouteTable, Way};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -35,6 +35,7 @@ fn refuse(code: RejectCode, text: &str) -> RejectReason {
 pub fn trip_quote(
     sim: &Simulation,
     to: i32,
+    way: Option<Way>,
     guards: bool,
     insurance: bool,
 ) -> Result<TripQuoteView, RejectReason> {
@@ -46,7 +47,7 @@ pub fn trip_quote(
     if player.is_travelling() {
         return Err(refuse(RejectCode::Travelling, "Already travelling."));
     }
-    let q = try_quote(ctx, to, guards, insurance)
+    let q = try_quote(ctx, to, way, guards, insurance)
         .ok_or_else(|| refuse(RejectCode::Other, "No route to destination."))?;
     if let Some(refused) = no_cover(ctx, &q, insurance) {
         return Err(refused);

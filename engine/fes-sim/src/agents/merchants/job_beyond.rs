@@ -13,7 +13,6 @@ use super::job::{u, DetailedJob};
 use super::job_coins::GroupReach;
 use crate::probe::Counter;
 use crate::stats::Account;
-use crate::world::arrival_levies_apply;
 use fes_core::Fx;
 
 /// No node.
@@ -27,7 +26,6 @@ struct NodeValue {
     here: i64,
     /// `sold_at`: `here` when the traders or households there can pay for it, otherwise 0.
     sold: i64,
-    toll_rate: i64,
 }
 
 /// The most a unit brings past a node, over its ways out.
@@ -305,7 +303,6 @@ impl DetailedJob<'_> {
             cell,
             here,
             sold: self.sold_at(a, node, cell, good, here, reach),
-            toll_rate: self.toll_rate(node, good),
         };
         memo.stamp[n] = memo.round;
         memo.value[n] = value;
@@ -333,14 +330,8 @@ impl DetailedJob<'_> {
         }
         let carriage =
             Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)));
-        let toll = Fx::mul_int_clamped(
-            if value.cell >= 0 { value.here } else { worth },
-            if arrival_levies_apply(self.p.routes, u(r)) {
-                value.toll_rate
-            } else {
-                0
-            },
-        );
+        let at_end = if value.cell >= 0 { value.here } else { worth };
+        let toll = self.toll_on(r, good, at_end, |price| self.earn(a, next, price));
         worth - toll - Fx::mul_int_clamped(1, carriage)
     }
 

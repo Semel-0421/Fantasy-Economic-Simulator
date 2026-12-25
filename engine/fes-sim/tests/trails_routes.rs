@@ -230,7 +230,7 @@ fn trip_quote_view_works_on_a_trail() {
     let mut sim = TrailMap::new(&[]).steps(6).build();
     let (from, to) = (node(&sim, WEST), node(&sim, EAST));
     sim.context_mut().world.get_mut::<PlayerState>().node = from;
-    let quote = trip_quote(&sim, to, false, false).unwrap();
+    let quote = trip_quote(&sim, to, None, false, false).unwrap();
     assert_eq!((quote.base_weeks, quote.weeks), (2, 2));
 }
 

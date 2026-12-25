@@ -4,13 +4,13 @@ use crate::common::{
 };
 use fes_core::QualityGrade;
 use fes_sim::agents::{cargo::PLAYER_CART, player::PlayerState, CargoTable};
-use fes_sim::commands::travel::{trade_license_needed, Travel};
+use fes_sim::commands::travel::{trade_licenses_needed, Travel};
 use fes_sim::economy::{
     coinage::{ARGEN, SOLITH},
     metal_flows::MetalFlows,
     treasure::{keep, Holder, Treasure},
 };
-use fes_sim::scenario::ScenarioRules;
+use fes_sim::scenario::{PendingRaid, ScenarioRules};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::{Command, Simulation};
 
@@ -27,15 +27,21 @@ fn lost_cargo_is_counted_once() {
     let nodes = ctx.services.get::<NodeTable>();
     let routes = ctx.services.get::<RouteTable>();
     let route = (0..routes.count())
-        .find(|&r| !routes.is_trail(r) && trade_license_needed(nodes, routes, r).is_none())
+        .find(|&r| !routes.is_trail(r) && trade_licenses_needed(nodes, routes, r).next().is_none())
         .unwrap();
     let trip = Travel {
         destination: routes.to[route],
+        way: None,
         guards: false,
         insurance: false,
     };
+    let raid = PendingRaid {
+        from: routes.from[route],
+        to: trip.destination,
+        loss_permille: 200,
+    };
     let player = ctx.world.get_mut::<PlayerState>();
-    player.node = routes.from[route];
+    player.node = raid.from;
     player.coins.fill(1_000_000);
     ctx.world
         .get_mut::<CargoTable>()
@@ -43,7 +49,7 @@ fn lost_cargo_is_counted_once() {
     ctx.world.get_mut::<MetalFlows>().start[SOLITH] += 18_000;
     ctx.services
         .add(ScenarioRules {
-            pending_raids: vec![(route as i32, 200)],
+            pending_raids: vec![raid],
             ..Default::default()
         })
         .unwrap();

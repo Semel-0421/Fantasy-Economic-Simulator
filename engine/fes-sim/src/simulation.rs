@@ -270,6 +270,7 @@ impl Simulation {
                 header.data_hash, sim.data_hash
             )));
         }
+        crate::agents::tile_works::prepare_load(&mut sim.ctx, &sections)?;
         sim.ctx.world.load_sections(&sections)?;
         let reason = unsettled_pooled_state(&sim.ctx.world);
         if let Some(reason) = reason {

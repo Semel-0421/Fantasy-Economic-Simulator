@@ -1,4 +1,5 @@
 use super::*;
+use crate::agents::FacilityTable;
 use crate::economy::markets::InventoryBasis;
 use crate::world::NodeTolls;
 
@@ -60,17 +61,26 @@ fn toll_payments(world: &crate::WorldState) -> Vec<(Account, i64)> {
         .collect()
 }
 
-#[test]
-fn facility_direct_keeps_title_clock_and_toll_owner_across_reload() {
-    use crate::agents::cargo::warehouse_holder;
-    use crate::agents::intermediation::carriage::{direct_facility_room, dispatch_facility_direct};
-    use crate::agents::intermediation::Employment;
-    use crate::agents::FacilityTable;
+/// Facility 0 has sent two units of its own to the rig's first destination with the hired row.
+struct SentByFacility {
+    rig: DispatchRig,
+    inputs: RouteInputs,
+    cell: usize,
+}
 
-    for detail in [SimDetail::Detailed, SimDetail::Aggregate] {
+impl SentByFacility {
+    const OWNER: Account = Account::Facility(0);
+
+    fn new(detail: SimDetail) -> Self {
+        use crate::agents::cargo::warehouse_holder;
+        use crate::agents::intermediation::carriage::{
+            direct_facility_room, dispatch_facility_direct,
+        };
+        use crate::agents::intermediation::Employment;
+
         let mut rig = DispatchRig::new();
         let (destination, good) = rig.destinations[0];
-        let owner = Account::Facility(0);
+        let owner = Self::OWNER;
         let holder = warehouse_holder(0);
         let ctx = rig.sim.context_mut();
         let inputs = RouteInputs::new(ctx, &rig.map, destination, detail);
@@ -113,32 +123,84 @@ fn facility_direct_keeps_title_clock_and_toll_owner_across_reload() {
                 .available_title(merchant_holder(rig.row), good, owner),
             2
         );
+        Self { rig, inputs, cell }
+    }
 
-        rig.restore();
-        inputs.apply(rig.sim.context_mut());
-        rig.run(1);
-        let world = rig.sim.world();
-        assert_eq!(toll_payments(world), [(owner, 20)]);
-        assert_eq!(world.get::<FacilityTable>().cash[0], 980);
-        assert_eq!(world.get::<MarketStore>().owned_by(cell, owner), 0);
-        assert_eq!(world.get::<AgentTable>().arrival_turn[rig.row as usize], 3);
+    /// The units that lie in the destination's market.
+    fn delivered(&self) -> i32 {
+        let markets = self.rig.sim.world().get::<MarketStore>();
+        markets.owned_by(self.cell, Self::OWNER)
+    }
 
-        rig.restore();
-        inputs.apply(rig.sim.context_mut());
-        rig.run(2);
-        assert_eq!(
-            rig.sim.world().get::<MarketStore>().owned_by(cell, owner),
-            0
-        );
-        rig.run(3);
-        let world = rig.sim.world();
-        assert_eq!(world.get::<MarketStore>().owned_by(cell, owner), 2);
+    fn reload(&mut self) {
+        self.rig.restore();
+        self.inputs.apply(self.rig.sim.context_mut());
+    }
+}
+
+#[test]
+fn facility_direct_keeps_title_clock_and_toll_owner_across_reload() {
+    for detail in [SimDetail::Detailed, SimDetail::Aggregate] {
+        let mut sent = SentByFacility::new(detail);
+        sent.reload();
+        sent.rig.run(1);
+        let world = sent.rig.sim.world();
+        assert_eq!(toll_payments(world), [(SentByFacility::OWNER, 20)]);
         assert_eq!(world.get::<FacilityTable>().cash[0], 980);
-        assert!(world
-            .get::<ContractTable>()
-            .intermediation
-            .shipments
-            .is_empty());
+        let row = sent.rig.row as usize;
+        assert_eq!(world.get::<AgentTable>().arrival_turn[row], 3);
+        assert_eq!(sent.delivered(), 0);
+
+        sent.reload();
+        sent.rig.run(2);
+        assert_eq!(sent.delivered(), 0);
+        sent.rig.run(3);
+        assert_eq!(sent.delivered(), 2);
+        let world = sent.rig.sim.world();
+        assert_eq!(world.get::<FacilityTable>().cash[0], 980);
+        let contracts = world.get::<ContractTable>();
+        assert!(contracts.intermediation.shipments.is_empty());
+    }
+}
+
+/// The tables may be built again while a load is out: it finishes by the fastest way, however
+/// long, and waits where there is none.
+#[test]
+fn facility_direct_outlives_the_entry_it_was_chosen_by() {
+    for detail in [SimDetail::Detailed, SimDetail::Aggregate] {
+        let mut sent = SentByFacility::new(detail);
+        let whole = sent.inputs.routes.clone();
+        let lane = whole.trip(sent.rig.origin, sent.rig.destinations[0].0, None);
+        let row = sent.rig.row as usize;
+        let rebuild = |sent: &mut SentByFacility, routes: RouteTable| {
+            let nodes = sent.rig.sim.context().services.get::<NodeTable>();
+            sent.inputs.roads = RoadDistances::build(nodes, &routes, 8);
+            sent.inputs.routes = routes;
+            sent.reload();
+        };
+
+        let mut none = whole.clone();
+        none.out_count.fill(0);
+        rebuild(&mut sent, none);
+        for turn in 1..=5 {
+            sent.rig.run(turn);
+        }
+        sent.reload();
+        let agents = sent.rig.sim.world().get::<AgentTable>();
+        assert_eq!(agents.node[row], sent.rig.origin, "{detail:?}: it waits");
+        assert_eq!(sent.delivered(), 0);
+
+        let mut long = whole.clone();
+        long.travel_turns[lane.unwrap()] = 9;
+        rebuild(&mut sent, long);
+        sent.rig.run(6);
+        for turn in 7..=60 {
+            sent.rig.run(turn);
+        }
+        assert_eq!(sent.delivered(), 2, "{detail:?}");
+        let world = sent.rig.sim.world();
+        let contracts = world.get::<ContractTable>();
+        assert!(contracts.intermediation.shipments.is_empty());
     }
 }
 

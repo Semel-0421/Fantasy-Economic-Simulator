@@ -10,7 +10,7 @@ use fes_sim::agents::money_ledger::state_account;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::AgentTable;
 use fes_sim::clock::WEEKS_PER_QUARTER;
-use fes_sim::commands::travel::{cargo_fits, cargo_may_leave, trade_license_needed, Travel};
+use fes_sim::commands::travel::{cargo_fits, cargo_may_leave, trade_licenses_needed, Travel};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::aggregate::Scope;
 use fes_sim::stats::office::Period;
@@ -55,12 +55,13 @@ fn load(sim: &mut Simulation, units: i32) -> i32 {
 }
 
 fn quote_east(sim: &Simulation, guards: bool, insurance: bool) -> TripQuoteView {
-    trip_quote(sim, node(sim, EAST), guards, insurance).expect("a way east")
+    trip_quote(sim, node(sim, EAST), None, guards, insurance).expect("a way east")
 }
 
 fn travel(sim: &Simulation, to: &str, guards: bool, insurance: bool) -> Travel {
     Travel {
         destination: node(sim, to),
+        way: None,
         guards,
         insurance,
     }
@@ -124,7 +125,9 @@ fn player_without_a_licence_may_not_leave_by_road_with_cargo() {
 fn a_trade_licence_is_needed_by_road_and_not_by_trail() {
     let asked = [by_road(), by_trail()].map(|sim| {
         let nodes = sim.context().services.get::<NodeTable>();
-        trade_license_needed(nodes, routes(&sim), route(&sim, WEST, EAST)).is_some()
+        trade_licenses_needed(nodes, routes(&sim), route(&sim, WEST, EAST))
+            .next()
+            .is_some()
     });
     assert_eq!(asked, [true, false]);
 }
@@ -147,7 +150,11 @@ fn a_trail_beside_a_road_does_not_open_the_road() {
     let refused = trip.validate(sim.context());
     assert_eq!(refused.reject().unwrap().code, RejectCode::NoLicence);
     let nodes = sim.context().services.get::<NodeTable>();
-    let asked = [road, trail].map(|r| trade_license_needed(nodes, routes(&sim), r).is_some());
+    let asked = [road, trail].map(|r| {
+        trade_licenses_needed(nodes, routes(&sim), r)
+            .next()
+            .is_some()
+    });
     assert_eq!(asked, [true, false]);
     assert_eq!(
         [road, trail].map(|r| cargo_may_leave(sim.context(), r)),
@@ -163,12 +170,12 @@ fn an_empty_cart_gets_no_insurance_on_a_trail() {
     let refused = refused.reject().expect("a refusal").clone();
     assert_eq!(refused.text, "No insurance on a trail.");
     assert_eq!(
-        trip_quote(&sim, node(&sim, EAST), false, true),
+        trip_quote(&sim, node(&sim, EAST), None, false, true),
         Err(refused)
     );
     let plain = travel(&sim, EAST, false, false);
     assert_eq!(plain.validate(sim.context()), CommandResult::Ok);
-    assert!(trip_quote(&sim, node(&sim, EAST), false, false).is_ok());
+    assert!(trip_quote(&sim, node(&sim, EAST), None, false, false).is_ok());
 }
 
 #[test]
@@ -180,9 +187,9 @@ fn insurance_on_a_trail_is_refused() {
     let refused = send(&mut sim, &insured).reject().expect("a refusal");
     assert_eq!(refused.code, RejectCode::Other);
     assert_eq!(refused.text, "No insurance on a trail.");
-    let quoted = trip_quote(&sim, node(&sim, EAST), true, true);
+    let quoted = trip_quote(&sim, node(&sim, EAST), None, true, true);
     assert_eq!(quoted, Err(refused.clone()));
-    assert!(trip_quote(&sim, node(&sim, WEST_CITY), true, true).is_ok());
+    assert!(trip_quote(&sim, node(&sim, WEST_CITY), None, true, true).is_ok());
     assert_eq!(sim.save(), before);
     let guarded = travel(&sim, EAST, true, false);
     assert_eq!(send(&mut sim, &guarded), CommandResult::Ok);
@@ -249,7 +256,7 @@ fn tariff_is_skipped_on_the_trail_leg_only() {
     assert_eq!(sim.world().get::<PlayerState>().node, node(&sim, EAST));
     load(&mut sim, 20);
     let city = node(&sim, EAST_CITY);
-    assert!(trip_quote(&sim, city, false, false).unwrap().toll > 0);
+    assert!(trip_quote(&sim, city, None, false, false).unwrap().toll > 0);
 }
 
 #[test]
@@ -289,8 +296,8 @@ fn on_trails(sim: &Simulation) -> usize {
         .filter(|&a| agents.destination[a] >= 0)
         .filter(|&a| {
             let (at, to) = (agents.node[a], agents.destination[a]);
-            let r = fes_sim::commands::travel::find_route(table, at, to);
-            r >= 0 && table.is_trail(r as usize)
+            let route = table.trip(at, to, None);
+            route.is_some_and(|r| table.is_trail(r))
         })
         .count()
 }
@@ -319,8 +326,8 @@ fn tolls_by_trail(sim: &Simulation) -> (Vec<Record>, usize) {
     let (mut tolls, mut loads) = (Vec::new(), 0);
     for a in (0..agents.count()).filter(|&a| agents.destination[a] >= 0) {
         let to = agents.destination[a];
-        let r = fes_sim::commands::travel::find_route(table, agents.node[a], to);
-        let Some(r) = usize::try_from(r).ok().filter(|&r| table.is_trail(r)) else {
+        let route = table.trip(agents.node[a], to, None);
+        let Some(r) = route.filter(|&r| table.is_trail(r)) else {
             continue;
         };
         if agents.arrival_turn[a] - table.travel_turns[r] != week {

@@ -7,20 +7,18 @@ use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};
-use super::places::{
-    add_prices, allowed, find_route, is_land, is_water, project_kind as kind, state_enterprise_of,
-};
+use super::places::{add_prices, allowed, is_land, project_kind as kind, state_enterprise_of};
 use super::production::seed::{buy_seed, needs_seed, seed_cost, SeedSite, SeedTaken};
 use super::purses::PurseState;
+use super::tile_works::pave;
 use crate::context::{Services, SimContext};
 use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::roads::MAX_CONDITION;
 use crate::world::WorldState;
-use crate::world::{NodeBanks, NodePorts, NodeSpecialties, NodeTable, RoadState, RouteTable};
+use crate::world::{NodeBanks, NodePorts, NodeSpecialties, NodeTable, RoadState, RouteTable, Way};
 use fes_core::{Fx, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
@@ -448,7 +446,7 @@ impl Planner<'_> {
 
     fn open_for_work(&self, r: usize, nation: i32) -> bool {
         let float = &self.world.get::<PurseState>().node_float;
-        !is_water(self.routes, r)
+        !self.routes.is_water(r)
             && !self.routes.is_trail(r)
             && self.world.get::<RoadState>().build_done_turn[r] < 0
             && float[self.routes.from[r] as usize] == nation
@@ -599,16 +597,14 @@ impl Planner<'_> {
 
     fn pave(&mut self, p: &StateProject, grade: i32) {
         let route = p.route as usize;
-        let back = find_route(self.routes, self.routes.to[route], self.routes.from[route]);
-        for r in [p.route, back] {
-            if r < 0 {
-                continue;
-            }
-            let roads = self.world.get_mut::<RoadState>();
-            roads.condition[r as usize] = MAX_CONDITION;
-            roads.owner[r as usize] = p.nation;
-            if grade > 0 {
-                self.world.get_mut::<DevelopmentState>().route_grade[r as usize] = grade;
+        pave(self.world, self.routes, route, p.nation);
+        if grade > 0 {
+            let back =
+                self.routes
+                    .between(self.routes.to[route], self.routes.from[route], Way::Land);
+            let grades = &mut self.world.get_mut::<DevelopmentState>().route_grade;
+            for r in std::iter::once(route).chain(back) {
+                grades[r] = grade;
             }
         }
     }

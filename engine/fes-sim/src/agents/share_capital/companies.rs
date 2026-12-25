@@ -539,7 +539,8 @@ impl Desk<'_> {
 
     /// Consolidation (K6, K7): `ratio` shares become one for every holder; remainders are paid at
     /// the price without the premium, by the group (by the venture), and a short's from the
-    /// deposit. Waits, returning false, when a remainder cannot be paid.
+    /// deposit. Not carried out, returning false, when a remainder cannot be paid or the company
+    /// would keep no share.
     pub fn consolidate(&mut self, issuer: ShareIssuer, ratio: i64) -> bool {
         self.fit();
         let Some(first) = self.consolidation_plan(issuer, ratio) else {
@@ -656,7 +657,7 @@ impl Desk<'_> {
         if !venture {
             plan.after += split(own_shares(self.world, self.config(), asset as usize), ratio).0;
         }
-        Some(plan)
+        (plan.after > 0).then_some(plan)
     }
 
     /// Sets every holding of `issuer` and its short position to what the plan keeps.

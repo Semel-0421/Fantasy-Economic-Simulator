@@ -194,34 +194,34 @@ fn pay_capital_debts(desk: &mut Desk, company: i32) {
     book.capital_debts.retain(|debt| debt.outstanding > 0);
 }
 
-/// B by the stakes, again until rounding leaves nothing that can be paid.
+/// B by the stakes, once: what a row still lacks to W after it stays set aside in the company.
 fn pay_profit(desk: &mut Desk, company: i32) {
-    if Distributable::of(desk, company).payable == 0 {
+    let coins = Distributable::of(desk, company);
+    if coins.payable == 0 {
         return;
     }
-    let figures = company_figures(desk.world, desk.nodes(), &[], company);
+    let payout = largest_payout(|payout| coins.after(payout), surplus(desk, company));
+    let mut paid = 0;
+    for (row, part) in coins.parts(payout) {
+        if part > 0 {
+            paid += desk.distribute(company, row, part);
+        }
+    }
+    if paid > 0 {
+        MerchantExitStats::distributed(desk.world, paid);
+    }
+}
+
+/// What the company has earned and not paid out; 0 without a partner.
+fn surplus(desk: &Desk, company: i32) -> i64 {
     let book = desk.book();
     let partners = book.partners(company).into_iter();
     let stakes: Vec<_> = partners.map(|row| &book.stakes[&row]).collect();
     if stakes.is_empty() {
-        return;
+        return 0;
     }
-    let mut surplus = figures.gain(&stakes).max(0);
-    loop {
-        let coins = Distributable::of(desk, company);
-        let payout = largest_payout(|payout| coins.after(payout), surplus);
-        let mut paid = 0;
-        for (row, part) in coins.parts(payout) {
-            if part > 0 {
-                paid += desk.distribute(company, row, part);
-            }
-        }
-        if paid == 0 {
-            return;
-        }
-        MerchantExitStats::distributed(desk.world, paid);
-        surplus -= paid;
-    }
+    let figures = company_figures(desk.world, desk.nodes(), &[], company);
+    figures.gain(&stakes).max(0)
 }
 
 /// What a company could still pay after an opening, and to whom; moves nothing.
@@ -244,10 +244,13 @@ pub(crate) fn unpaid_after_opening(ctx: &mut SimContext) -> Vec<(i32, &'static s
                 debt.outstanding
                     .min(desk.reach(reach, currency, debt.currency))
             });
+            let profit = coins.after(0).min(surplus(desk, company));
+            // Rounding leaves less than one coin a partner.
+            let rounding = (desk.book().partners(company).len() as i64).max(2);
             let cases = [
                 ("coins held for a row", held.max()),
                 ("a capital debt", owed.max()),
-                ("profit", Some(distributable_profit(desk, company, &coins))),
+                ("profit", Some(profit).filter(|&coins| coins >= rounding)),
             ];
             let open = cases.into_iter().filter_map(|(what, coins)| {
                 let coins = coins.filter(|&coins| coins > 0)?;
@@ -257,18 +260,6 @@ pub(crate) fn unpaid_after_opening(ctx: &mut SimContext) -> Vec<(i32, &'static s
         }
         unpaid
     })
-}
-
-#[cfg(feature = "testing")]
-fn distributable_profit(desk: &Desk, company: i32, coins: &Distributable) -> i64 {
-    let book = desk.book();
-    let partners = book.partners(company).into_iter();
-    let stakes: Vec<_> = partners.map(|row| &book.stakes[&row]).collect();
-    if stakes.is_empty() {
-        return 0;
-    }
-    let figures = company_figures(desk.world, desk.nodes(), &[], company);
-    largest_payout(|payout| coins.after(payout), figures.gain(&stakes).max(0))
 }
 
 /// A payout up to `surplus` that the coins cover. The largest but for a coin that rounding moves

@@ -90,7 +90,9 @@ pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount:
     if amount <= 0 {
         return 0;
     }
-    let lender = cheapest(world, &lenders, amount).expect("a lender with the most room");
+    let Some(lender) = cheapest(world, config, &lenders, last_week, amount) else {
+        return 0;
+    };
     let interest = interest(loan_rate(world, lender), amount, term);
     let account = borrower_account(borrower);
     let owed = pay_out_loan(

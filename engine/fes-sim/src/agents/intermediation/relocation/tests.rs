@@ -705,3 +705,44 @@ fn late_coins_of_a_move_that_waits_stay_on_its_list() {
     assert_eq!(group_cash(&fixture, &journey), 80);
     assert_eq!(fixture.currencies(), currencies);
 }
+
+/// At four coins to one, one coin buys nothing. It stays with the exchange as a fee, in the wallet
+/// or in the company's account, and holds up neither the move nor the rest of the coins.
+#[test]
+fn coins_that_buy_nothing_do_not_stop_the_move() {
+    for (packed, waiting, arrived) in [(80, 1, 20), (1, 80, 20), (1, 0, 0), (1, 1, 0)] {
+        for owner_is_row in [false, true] {
+            let mut fixture = Fixture::new(1, 100);
+            let journey = fixture.departure(packed);
+            let world = &mut fixture.sim.context_mut().world;
+            let rates = world.get_mut::<CurrencyState>();
+            rates.exchange_rate[fixture.source_currency as usize] = Fx::from_ratio(1, 4);
+            seed(world, Account::Group(journey.company), waiting);
+            if owner_is_row {
+                let moves = &mut world.get_mut::<ContractTable>().relocations.moves;
+                let movement = moves.get_mut(&journey.company).unwrap();
+                movement.manifest[0].cash_owner = Some(Account::Merchant(journey.row));
+            }
+            let (reserves, currencies) = (fixture.reserves(), fixture.currencies());
+
+            fixture.opening(ARRIVAL);
+            fixture.assert_seat(&journey, fixture.destination);
+            assert_eq!(fixture.wallet(&journey), 0);
+            let ends = [reserves[0] + packed + waiting, reserves[1] - arrived];
+            assert_eq!(fixture.reserves(), ends);
+            let row = balance(fixture.sim.world(), Account::Merchant(journey.row));
+            assert_eq!(group_cash(&fixture, &journey) + row, arrived);
+            assert_eq!(fixture.currencies(), currencies);
+
+            let journal = &fixture.sim.world().journal;
+            let fees = journal.records().iter();
+            let fees = fees.filter(|record| record.kind == TransferKind::FxFee);
+            let kept: i64 = fees.map(|record| record.amount).sum();
+            let small = |coins: i64| if coins < 2 { coins } else { 0 };
+            assert_eq!(kept, small(packed) + small(waiting));
+            let mut flows = journal.foreign_flows().iter();
+            assert!(flows.all(|flow| !flow.received.is_empty()));
+            fixture.reload();
+        }
+    }
+}

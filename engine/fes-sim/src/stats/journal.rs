@@ -364,26 +364,6 @@ impl Journal {
         &self.accruals
     }
 
-    pub(crate) fn wage_shortfalls(&self, turn: i32) -> BTreeMap<Account, i64> {
-        let mut shortfalls = BTreeMap::<Account, i64>::new();
-        for entry in &self.accruals {
-            let wage = entry.kind == TransferKind::Wage
-                || entry.kind == TransferKind::Upkeep && !matches!(entry.payer, Account::Group(_));
-            if entry.week == turn && wage && entry.amount > 0 {
-                let total = shortfalls.entry(entry.payer).or_default();
-                *total = total.saturating_add(entry.amount);
-            }
-        }
-        if !shortfalls.is_empty() {
-            for receipt in self.records.iter().filter(|receipt| {
-                receipt.turn == turn && receipt.kind == TransferKind::Loan && receipt.amount > 0
-            }) {
-                shortfalls.remove(&receipt.payee);
-            }
-        }
-        shortfalls
-    }
-
     /// The exchange rates a posting was made at; `closing` holds those of the running span.
     pub(crate) fn rates<'a>(&'a self, lane: Lane, index: usize, closing: &'a [Fx]) -> &'a [Fx] {
         let end = |span: &RateSpan| match lane {

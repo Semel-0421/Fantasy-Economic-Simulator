@@ -19,6 +19,8 @@ Each join: review PASS, the full default suite on the merged tree, engine and da
 
 ## 2. Order at M3, on one frozen tree
 
+**Changed by the user on 2026-12-25:** steps 4 to 6 (long runs and benches, fixtures, balancing) move behind step 8. The merge to `rust-port` follows the map work, its reviews and the full default suite; records are made on the merged tree. Tests that pin recorded numbers are removed before the merge, and only technical faults are fixed (decision log, 12-25).
+
 1. **Freeze.** Every package of section 1 joined; no builder writes to `claude/plan4a-impl`.
 2. **Changes that move every number, before any fixture is recorded.** In this order, each as its own commit with the full default suite after it:
    1. the `log2` switch in `demand.rs` to `Fx::log2` (differs by one raw step from the old one);

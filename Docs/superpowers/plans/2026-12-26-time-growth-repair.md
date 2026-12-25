@@ -51,6 +51,10 @@ Read in code: `JournalArchive.periods` (`engine/fes-sim/src/stats/save/journal_a
 2. **Three numbers are kept apart:** the level of the game build, the growth with age, and the overhead of the checking builds. A figure is never quoted without the build that produced it.
 3. **Order by seconds, not by ratios.** Each part is ranked by the seconds it adds to the 10-year baseline. Two lists: *growth*, the seconds above the part's own level of year 2, summed over the run; *level*, the part's flat seconds summed over the run. A part under one percent of the run is left out of both. The growth list is worked first, because growth is what stops long runs; the level list serves rule 16.
 
+## First: finished carriages are cleared (user, 12-26)
+
+The user's word: a fault that is seen in the code is repaired without measuring its time first, and the records are not what is urgent. So the clearing of finished carriages (K2) goes before every stage, on `claude/eager-planck-4wbhpn` on top of the two speed repairs. Its results are checked against the tree before it (every other saved section, the events, every open entry), not against golden records. The records are made again once, after the repairs, and hold up nothing before that. The same goes for any other fault that the code shows plainly; the ranking of stage 1 is for what the code does not show.
+
 ## Stage 0: join what exists, in two steps
 
 **0a, the records and the pure speed repairs:** first the tool correction `d91f7c73` and the records `bd478c68`, which were made on the merged tree before any repair and are the only reference there is (the main branch has none since `2eb307fb`); then `57d17208` (a company's shelves are read from its own cells) and `ba38bc4b` (the quotes of one shelf are shared between its lots).

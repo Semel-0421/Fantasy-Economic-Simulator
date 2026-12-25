@@ -43,6 +43,28 @@ Take the items in the order of the calls they save; leave out any that costs mor
 
 Growth, small: `intermediation.regime_boundaries` keeps every change of a group's tax kind (goes with the write-offs of the Seasons order).
 
+## C. Third round (pull requests 68 to 74), checked by the lead
+
+35 findings: 12 taken (11 rows), 2 already repaired, 21 turned down. The reviewer read only a part of these files whole; the rest is with it again.
+
+| # | Kind | Place | What | Lead | Order |
+|---|---|---|---|---|---|
+| C1 | growth | `agents/receipts.rs` 126 to 217, `receipts/window.rs` | Every trade receipt and request of the player stays for ever, in memory and in the save, and `open()` walks them all. Find out how long a view or a repeated request can ask for a closed one; drop it after that | read | W1 |
+| C2 | growth | `agents/intermediation/relocation/saved.rs` 81 to 170 | Wallets and the location history of moved companies are never removed. The history serves archived quarters; only the last one is kept now | read | W1 |
+| C3 | repeated | `partnership/marks.rs` 68, `week.rs` 20 to 40 | `plan_top_ups` runs twice a week. Share it only if the marks change nothing that it reads | read | W2 |
+| C4 | repeated | `partnership/week.rs` 51, `assets.rs` 434 to 477 | `AssetReader` walks debts, claims and contracts per row | not read | W2 |
+| C5 | repeated | `relocation.rs` 152 to 190, `relocation/schedule.rs` 253 | All merchants walked per moving group, every week | not read | W1 |
+| C6 | repeated | `agency/offer.rs` 204 to 440 | All merchants per negotiation; markets times outside carriers; `screen_agency_leg` asked twice | not read | W2 |
+| C7 | repeated | `tax_books/postings.rs` 270, 451 | The freight and commissions of the whole quarter walked each week for the rows of one week | read | W2 |
+| C8 | repeated | `production/upkeep.rs` 237 to 282 | All share rows per facility that pays a dividend | not read | W2 |
+| C9 | repeated | `production/job.rs` 549 | Output tried unit by unit; the function rises, so halving works | not read | W2 |
+| C10 | repeated | `cargo.rs` 974 (`collect_holders`), 828 (`drop_taken`) | Holders looked up in a list per cargo row; the whole index rebuilt per removed row. Order must stay | first read | W2 |
+| C11 | repeated | `requests/mod.rs` 204 | `find_id` walks all requests though the index by poster exists | not read | W2 |
+
+Already repaired: tax periods of settled quarters (pull request 76), old journal quarters (pull request 75).
+
+Turned down: 68 F5 (both callers of `call_members` pass the company's own coin), 68 F6 (coins times a raw rate is the scale of `TaxAmount`), 68 F4 and F8, 69 F4 to F6, 70 F1 and F4 (sums the game cannot reach), 71 F3, F4, F7 and F8, 72 F1 (old maps without ground only), 72 F2 to F5 (yearly, short or bounded lists), 74 F1 to F3 (undo only, or no fault today).
+
 ## Turned down by the lead
 
 - 63 F6, price at the source not converted: contracts are signed inside one nation, and a nation has one continent and one coin.

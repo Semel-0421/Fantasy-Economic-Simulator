@@ -1,5 +1,7 @@
 //! A player's facility whose output has no market in reach makes what its warehouse takes.
 use super::*;
+use crate::agents::production::job::survey::Batching;
+use crate::parallel::ForkJoin;
 use crate::stats::series::idle::Outcome;
 
 const INPUT: i32 = 7;
@@ -148,4 +150,68 @@ fn a_grade_without_a_market_goes_to_the_warehouse_only_when_it_is_made() {
     let low = with_input(GoodId::from(GoodId(INPUT).base_index(), QualityGrade::Low).0);
     assert_eq!((low.outcome, low.made), (Outcome::NoDemand as u8, 0));
     assert_eq!(low.used, 0);
+}
+
+/// The crown wants 100 units of the good at 80 coins each, and its wallet just covers them.
+const CROWN: AidCase = AidCase {
+    unsold: true,
+    input: None,
+    wallet: 8_000,
+    ..PLAYER
+};
+
+fn open_crown_budget(job: &mut ProductionJob) {
+    let good = MetalGood {
+        metal: 0,
+        grade: 1000,
+        par: 100,
+        preempt: 80,
+    };
+    job.metal.goods.insert(1, good);
+    job.metal.budget = PreemptBudget {
+        gap_value: vec![10_000],
+        floor: vec![0],
+    };
+}
+
+/// The state's part of the aid comes out of the wallet before the crown buys.
+#[test]
+fn metal_the_crown_cannot_pay_for_beside_the_aid_is_not_dug() {
+    for allowance in [Some(100), None] {
+        let case = AidCase {
+            kind: 1,
+            aid_subsidy: 1000,
+            room: 1_000,
+            aid_quantity: 50,
+            aid_stock: 50,
+            prices: [10, 20, 2],
+            allowance,
+            ..CROWN
+        };
+        let run = run_aid_job(case, |job| {
+            open_crown_budget(job);
+            job.execute_observed(|_| true, |_, _| false, |_, _| {});
+            let taken: i64 = job.metal.taken.iter().map(|sale| sale.units).sum();
+            assert_eq!((job.idle.made[0], taken), (98, 98), "{allowance:?}");
+        });
+        assert_eq!(run.wallet, 8_000 - 98 - 98 * 80);
+    }
+}
+
+#[test]
+fn works_that_share_the_crowns_budget_plan_alike_on_several_threads() {
+    let case = AidCase { copies: 2, ..CROWN };
+    for workers in [1, 4] {
+        run_aid_job(case, |job| {
+            open_crown_budget(job);
+            let sizes = Batching {
+                batch: 2,
+                chunk: 1,
+                min_forked: 0,
+            };
+            let (fork, probe) = (ForkJoin::new(workers), Probe::default());
+            job.execute_forked(fork, sizes, &probe, |_| true, |_, _| false, |_, _| {});
+            assert_eq!(job.idle.made, [100, 0], "{workers} workers");
+        });
+    }
 }

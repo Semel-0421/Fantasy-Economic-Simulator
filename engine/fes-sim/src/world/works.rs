@@ -62,6 +62,7 @@ pub enum WorkHolder {
 
 /// What the holder must do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum WorkDuty {
     None,
     /// `road.upkeep` each week.
@@ -70,6 +71,7 @@ pub enum WorkDuty {
 
 /// What ends the right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum WorkLoss {
     Never,
     PavingGone,

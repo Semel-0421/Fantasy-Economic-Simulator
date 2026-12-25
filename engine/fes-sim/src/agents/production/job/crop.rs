@@ -137,7 +137,7 @@ impl ProductionJob<'_> {
     /// Wages and inputs of a full week, what a seasonal owner's reserve is counted in.
     fn full_week_cost(&self, f: usize) -> i64 {
         let output = self.capacity_output(f);
-        let (outputs, _) = self.plan_outputs(f, output, true, QualityGrade::Best, [0; 2]);
+        let (outputs, _) = self.plan_outputs(f, output, Some(0), QualityGrade::Best, [0; 2]);
         let units = outputs.iter().map(|out| i64::from(out.units)).sum();
         let price = |out: &Output| i64::from(self.markets.good_base_price[out.good as usize]);
         let worth = outputs

@@ -1,6 +1,6 @@
 # Tile territory and tile movement: land first, roads on tiles, travel by the week (design)
 
-Status: draft for the user's approval. The user's decisions of 2026-12-25 are in section 2, the lead's calls to check in section 3. Three of those calls meet an approved rule. The user decided B and C on 2026-12-25; A stands for the approval of the whole. Korean copy: `2026-12-25-tile-territory-and-movement-design.ko.md`. After approval a planner writes the implementation plan from this text.
+Status: **approved by the user on 2026-12-25** ("승인"), with the lead's calls of section 3 and the changes to approved texts of section 8. Not in the approval: how a place's trading capacity is shared over its ways out (8.4, fault a), which gets a short design of its own. The user's decisions of 2026-12-25 are in section 2, the lead's calls to check in section 3. Three of those calls meet an approved rule. The user decided B and C one by one, A with the whole. Korean copy: `2026-12-25-tile-territory-and-movement-design.ko.md`. After approval a planner writes the implementation plan from this text.
 
 Every number is marked:
 
@@ -628,7 +628,6 @@ Two things follow for the time between the stages. From stage 3 on, whatever cha
 
 For the user:
 
-- Call A and the other calls, with the approval.
 - How a place's trading capacity is shared over its ways out (8.4, fault a). No rule is proposed here; the user set this apart as a design of its own. It is needed before stage 3 ends.
 
 For balancing, nothing decided here:

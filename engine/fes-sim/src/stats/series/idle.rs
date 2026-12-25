@@ -44,14 +44,9 @@ impl IdleTotals {
         into.made_units = into.made_units.saturating_add(row.made_units);
     }
 
-    /// One facility's week; `outcome` is an `Outcome` as the job wrote it.
+    /// One facility's week; `outcome` is an `Outcome` as the job wrote it. The week's spread or a
+    /// higher grade can make a unit where the capacity rounds to none: that is no run week.
     pub(crate) fn record(&mut self, outcome: u8, capacity: i64, made: i64) {
-        // The week's spread or a higher grade can make a unit where the capacity rounds to none.
-        let outcome = if made > 0 {
-            Outcome::Ran as u8
-        } else {
-            outcome
-        };
         self.made_units = self.made_units.saturating_add(made);
         let Some(idle) = outcome.checked_sub(Outcome::Ran as u8) else {
             return;
@@ -68,10 +63,9 @@ impl IdleTotals {
         self.idle_weeks.iter().sum()
     }
 
-    /// Run weeks of a thousand capacity weeks. A facility whose capacity rounds to none counts
-    /// only in the weeks it made something, so it reads 1000 and lifts a row it shares.
-    pub fn utilisation_permille(&self) -> Option<i64> {
-        (self.capacity_weeks > 0).then(|| self.run_weeks * 1000 / self.capacity_weeks)
+    /// Run weeks of a thousand capacity weeks; 0 without capacity.
+    pub fn utilisation_permille(&self) -> i64 {
+        self.run_weeks * 1000 / self.capacity_weeks.max(1)
     }
 
     /// Each reason's share of the idle weeks. The shares sum to 1000: the last reason that has
@@ -96,7 +90,6 @@ impl IdleTotals {
             && i128::from(self.capacity_weeks) == i128::from(self.run_weeks) + idle
             && self.capacity_units >= 0
             && self.made_units >= 0
-            && (self.run_weeks > 0 || self.made_units == 0)
             && (self.capacity_weeks > 0 || self.capacity_units == 0)
     }
 }

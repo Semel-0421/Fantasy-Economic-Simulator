@@ -218,13 +218,13 @@ mod idle {
             assert_eq!(shares.iter().sum::<i64>(), 1000);
         }
         assert_eq!(IdleTotals::default().idle_permille(), None);
-        assert_eq!(IdleTotals::default().utilisation_permille(), None);
+        assert_eq!(IdleTotals::default().utilisation_permille(), 0);
         let half = IdleTotals {
             capacity_weeks: 4,
             run_weeks: 2,
             ..Default::default()
         };
-        assert_eq!(half.utilisation_permille(), Some(500));
+        assert_eq!(half.utilisation_permille(), 500);
     }
 
     /// Of every trade without a season: a seasonal farm runs on what it grows and lists what it

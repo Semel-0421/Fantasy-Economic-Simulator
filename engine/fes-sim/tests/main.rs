@@ -111,6 +111,7 @@ mod requests_post;
 mod requests_town;
 mod road_distance;
 mod save_continuation;
+mod save_load_run;
 mod scenario_contract_text;
 mod scenario_core;
 mod scenario_money;

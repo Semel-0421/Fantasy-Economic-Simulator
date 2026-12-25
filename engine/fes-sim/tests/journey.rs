@@ -1,17 +1,18 @@
 //! The planned journey (tile territory, spec 7.4 to 7.6 and section 9 "Two ways").
 use crate::common;
-use crate::walk::{encounters, tolls, traveller, walked, Traveller};
+use crate::walk::{encounters, fees, tolls, traveller, walked, Traveller};
 
-use common::land::{node, LandMap, EAST, MIDDLE, VILLAGE, WEST};
+use common::land::{node, tiles, LandMap, EAST, MIDDLE, VILLAGE, WEST};
 use common::metals::set_turn;
 use fes_core::Fx;
+use fes_data::TileTerrain;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::commands::journey::{PlannedJourney, PlannedWay};
 use fes_sim::commands::travel::{WaitOnRoad, LOSS_CARGO, LOSS_CASH};
 use fes_sim::commands::Command;
 use fes_sim::views::{journey_quote, player_place, JourneyQuote};
 use fes_sim::world::Criterion::{self, Cost, Safety, Time};
-use fes_sim::world::TileCosts;
+use fes_sim::world::{TileCosts, TileRoads};
 use fes_sim::{PlayerCommand, RejectCode, RejectReason, SimEventRecord as E, Simulation};
 
 const DEFAULT: [Criterion; 3] = Criterion::ALL;
@@ -232,6 +233,7 @@ fn a_journey_rolls_once_at_departure_and_insurance_pays_for_goods() {
             ..journey(&walk, MIDDLE, Time)
         };
         let goods = walk.cart()[0].1;
+        let before = walk.sim.world().inventory_write_offs().clone();
         let events = set_off(&mut walk, &order);
         let met = events.iter().find_map(|event| match event {
             E::TripEncounter(met) => Some(*met),
@@ -246,6 +248,8 @@ fn a_journey_rolls_once_at_departure_and_insurance_pays_for_goods() {
         assert!(met.loss == LOSS_CASH || met.loss == LOSS_CARGO);
         assert_eq!(met.loss == LOSS_CARGO, left < goods);
         assert_eq!(met.loss == LOSS_CARGO, met.refund > 0);
+        let evidence = walk.sim.world().inventory_write_offs();
+        assert_eq!(met.loss == LOSS_CARGO, evidence != &before);
         for _ in 0..2 {
             assert_eq!(encounters(&walk.close()), 0, "the roll was at departure");
         }
@@ -360,4 +364,42 @@ fn a_short_way_to_a_village_owes_the_surcharge_on_its_specialty() {
     let order = journey(&walk, VILLAGE, Time);
     let events = set_off(&mut walk, &order);
     assert_eq!(tolls(&events), road.tolls);
+}
+
+/// The loader joins the settlements of a continent, so the water comes after it.
+fn flood(walk: &mut Traveller, column: i32) {
+    let mut map = tiles(&walk.sim).clone();
+    for row in 0..map.rows {
+        map.terrain[walk.tile(row, column) as usize] = TileTerrain::Water;
+    }
+    let ctx = walk.sim.context();
+    let (holders, danger) = (ctx.services.get(), ctx.services.get());
+    let roads = ctx.world.get::<TileRoads>().now();
+    let config = &ctx.services.database.config;
+    let costs = TileCosts::new(&map, roads, holders, danger, config);
+    *walk.sim.context_mut().services.get_mut::<TileCosts>() = costs;
+}
+
+#[test]
+fn a_place_over_the_water_has_no_way() {
+    let mut walk = Traveller::loaded(&[]);
+    flood(&mut walk, 10);
+    assert!(quote(&walk, MIDDLE, DEFAULT).is_ok());
+    let refused = quote(&walk, EAST, DEFAULT).unwrap_err();
+    assert_eq!(refused.text, "No way over land to the destination.");
+    let order = journey(&walk, EAST, Cost);
+    assert_eq!(refusal(&walk, &order), RejectCode::Other);
+}
+
+#[test]
+fn free_movement_after_a_journey_starts_anew() {
+    let mut walk = Traveller::loaded(&["road.base_fee,7"]);
+    let order = journey(&walk, MIDDLE, Time);
+    set_off(&mut walk, &order);
+    (0..3).for_each(|_| drop(walk.close()));
+    assert_eq!(walk.player().node, order.destination);
+    // By road inside the region of the destination.
+    let events = walk.go(&walk.row(ROAD, [7]));
+    assert_eq!(tolls(&events), []);
+    assert_eq!(fees(&events)[0].1, 7);
 }

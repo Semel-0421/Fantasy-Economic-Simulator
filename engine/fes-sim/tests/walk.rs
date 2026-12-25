@@ -192,7 +192,7 @@ pub(crate) fn tolls(events: &[E]) -> Vec<(i32, i64)> {
 }
 
 /// (carriage, base fee, guards) of the walks among `events`.
-fn fees(events: &[E]) -> Vec<(i64, i64, i64)> {
+pub(crate) fn fees(events: &[E]) -> Vec<(i64, i64, i64)> {
     let paid = |e: &E| match e {
         E::PlayerWalked(walk) => Some((walk.carriage, walk.base_fee, walk.guards)),
         _ => None,

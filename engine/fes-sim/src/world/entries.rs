@@ -7,7 +7,7 @@ use super::nodes::NodeTable;
 use super::tile_costs::{TileCosts, WayCost, WEEK};
 use super::tile_search::Search;
 use super::tiles::TileHolders;
-use super::trails::{keep_cheapest, places, Ground, Trail};
+use super::trails::{keep_first, places, Ground, Trail};
 use crate::error::SimError;
 use fes_core::{Fx, WorldLevel};
 use fes_data::map::route_fault;
@@ -169,8 +169,7 @@ impl EntrySource<'_> {
         let mut near = vec![BTreeMap::new(); self.nodes.count()];
         let city = |node: i32| self.nodes.level_of(node) == WorldLevel::City;
         for way in ways.iter() {
-            let time = self.costs.way(&way.tiles).unwrap_or_default();
-            let time = time.half_permille();
+            let time = self.time_of(way);
             slowest_first.push((time, way.a, way.b));
             let ends = [(way.a, way.b), (way.b, way.a)];
             for (place, other) in ends.into_iter().filter(|&(_, other)| city(other)) {
@@ -193,6 +192,12 @@ impl EntrySource<'_> {
         }
         ways.retain(|way| !dropped.contains(&(way.a, way.b)));
         dropped
+    }
+
+    /// In half permille of a week.
+    fn time_of(&self, way: &Trail) -> i64 {
+        let cost = self.costs.way(&way.tiles).unwrap_or_default();
+        cost.half_permille()
     }
 
     /// The direct way between two places of one continent whose land touches, by today's limits
@@ -228,7 +233,9 @@ impl EntrySource<'_> {
                 .filter(|(_, tiles)| !dropped.contains(&(a, b)) || !by_road(tiles));
             ways.extend(found.map(|(cost, tiles)| way((a, b), cost, tiles)));
         }
-        keep_cheapest(&mut ways, self.config.trail_max_per_place as usize);
+        // By time alone: a charge changes with the paving, and the pairs must not.
+        let time = |way: &Trail| self.time_of(way);
+        keep_first(&mut ways, self.config.trail_max_per_place as usize, time);
         ways
     }
 

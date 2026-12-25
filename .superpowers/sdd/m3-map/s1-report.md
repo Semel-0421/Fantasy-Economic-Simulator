@@ -65,7 +65,7 @@ villages whose way to their city crosses another region: 0
 All checks pass. Written to data/free/next
 ```
 
-The lines before the grid tell why smaller sizes failed: the number of variants with each fault. "Does not hold the places" covers landmasses in the wrong hemisphere (most cases), too few landmasses, and a town without a site.
+The lines before the grid tell why smaller sizes failed: the number of variants with each fault. "Does not hold the places" covers landmasses in the wrong hemisphere (1,245 of the 1,459 on the small map at size 3), land that does not split into the landmasses (193), continents too close in latitude (17) and a place without a tile (4).
 
 ## Choices (design section 11, or not said there)
 
@@ -88,7 +88,7 @@ The lines before the grid tell why smaller sizes failed: the number of variants 
 ## Checked
 
 - 25 tests (`node --test Tools/map-tiles/tests/*.test.mjs`): ways, holders, distances and links against brute force on random small maps; tags by hand; each check of a finished map refuses a map broken in that point. Exception: "a village is over 3 weeks from its city" has no broken map of its own; it was seen to refuse one variant during a search.
-- I broke 13 rules in the code on purpose. 12 were caught at once; the port of the hub's nation was not, its test was mended, and it is caught now.
+- I broke 12 rules in the code on purpose. 11 were caught at once; the port of the hub's nation was not, its test was mended, and it is caught now.
 - Strict type check with TypeScript 5: clean.
 - Both maps made a second time: the files are the same byte for byte, with Node 22.24.
 - The engine's present loader reads both new folders. By its own directions every `flow` leads to a river tile or water.

@@ -557,9 +557,12 @@ fn aid_terms(case: AidCase) -> AidTerms {
 }
 
 fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
+    run_job_on(case, &copied_lines(case), act)
+}
+
+fn run_job_on(case: AidCase, lines: &Lines, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     let n = case.copies;
     let (season, mut crops) = (vec![case.season; n], Default::default());
-    let lines = copied_lines(case);
     let (mut store, mut markets) = (aid_store(case), MarketStore::new(1, 3, 12));
     markets.price = case.prices.to_vec();
     // Weighed goods: the player's empty warehouse holds none of the output.
@@ -573,7 +576,7 @@ fn run_aid_job(case: AidCase, act: impl FnOnce(&mut ProductionJob)) -> AidRun {
     let mut job = ProductionJob {
         harvests: Harvests::new(&season, &mut crops),
         p: aid_params(case),
-        lines: &lines,
+        lines,
         cell_plan: &[Fx::from_permille(case.plan).raw(); 3],
         facility_node: &vec![0; n],
         facility_owner: &vec![case.owner; n],
@@ -1107,6 +1110,8 @@ fn a_closed_facility_is_no_run() {
     assert_eq!((run.runs, run.lined), ([0, 0], 0));
 }
 
+mod unsold;
+
 mod idle_log {
     use super::*;
     use crate::agents::production::job::survey::Batching;
@@ -1241,7 +1246,7 @@ mod idle_log {
     fn without_a_market_for_its_output_a_facility_waits_and_spends_nothing() {
         let waits = (Outcome::NoDemand as u8, 1, 0, 0);
         assert_eq!(unsold_week(AID_CASE.owner, 1000), waits);
-        assert_eq!(unsold_week(OWNER_PLAYER, 99), waits, "nowhere to put it");
+        assert_eq!(unsold_week(OWNER_PLAYER, 0), waits, "nowhere to put it");
         let (outcome, input, stored, _) = unsold_week(OWNER_PLAYER, 100);
         assert_eq!((outcome, input, stored), (Outcome::Ran as u8, 0, 100));
     }

@@ -219,7 +219,8 @@ impl ProductionJob<'_> {
         lines
     }
 
-    /// A release changes what the plan was read from; else only what others changed is read again.
+    /// A release changes what the plan was read from, and another mine the crown's budget; else only
+    /// what others changed is read again.
     fn renew(
         &self,
         f: usize,
@@ -228,7 +229,7 @@ impl ProductionJob<'_> {
         marks: &CellMarks,
         lines: &mut Refreshed,
     ) {
-        if released {
+        if released || self.metal_allowance.contains_key(&f) {
             *plan = self.plan(f);
         } else {
             self.refresh(f, plan, marks, lines);

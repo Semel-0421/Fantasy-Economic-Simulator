@@ -1,0 +1,282 @@
+//! Settling the board with the world: the weekly sweep (deadline refunds, filled entries leaving),
+//! withdrawal when a facility closes, is seized, changes hands or its use, and delivery into a
+//! facility's input store.
+use super::{Flight, Payee, Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
+use crate::agents::{FacilityTable, InputStore};
+use crate::economy::markets::InventoryBasis;
+use crate::economy::MarketStore;
+use crate::events::EventBus;
+use crate::stats::{transfer_from_buffer, Account, Record, TransferKind};
+use crate::world::WorldState;
+use crate::SimClock;
+
+pub(crate) fn poster_account(poster: Poster, payer: i32) -> Account {
+    match poster {
+        Poster::Facility(f) => Account::Facility(f),
+        Poster::Town(node) => Account::Noble(if payer >= 0 { payer } else { node }),
+    }
+}
+
+/// Pay out coins that have already been detached from the board under its account.
+pub(crate) fn pay_detached(
+    world: &mut WorldState,
+    payer: Account,
+    payee: Account,
+    mut amount: i64,
+    kind: TransferKind,
+) {
+    if amount <= 0 {
+        return;
+    }
+    let turn = world.get::<SimClock>().turn;
+    transfer_from_buffer(
+        world,
+        Record {
+            payer,
+            payee,
+            amount,
+            kind,
+            turn,
+        },
+        &mut amount,
+    );
+}
+
+fn pay_back(world: &mut WorldState, events: &mut EventBus, turn: i32, refunds: Vec<Refund>) {
+    for r in &refunds {
+        let escrow = Account::RequestEscrow(super::request_id(r.poster, r.good));
+        pay_detached(
+            world,
+            escrow,
+            poster_account(r.poster, r.payer),
+            r.coins,
+            TransferKind::Withdraw,
+        );
+    }
+    announce_refunds(events, turn, refunds);
+    pay_owed(world);
+}
+
+/// Pays the bond coins the board owes: back to the groups, or forfeited to the posters.
+pub fn pay_owed(world: &mut WorldState) {
+    for owed in world.get_mut::<RequestBoard>().take_owed() {
+        let payee = match owed.to {
+            Payee::Group(g) => Account::Merchant(g),
+            Payee::Player(c) => Account::Player(c),
+            Payee::Poster { poster, payer } => poster_account(poster, payer),
+        };
+        pay_detached(
+            world,
+            Account::request_pending(owed.node),
+            payee,
+            owed.coins,
+            TransferKind::Withdraw,
+        );
+    }
+}
+
+/// A merchant group went bankrupt: its lot goes back to the board and its bond to the poster.
+pub fn end_lot_of_bankrupt(world: &mut WorldState, group: usize) {
+    let board = world.get_mut::<RequestBoard>();
+    if let Some(end) = board.end_lot(group as i32, 0, i64::MAX) {
+        board.forfeit_to_poster(end.lot.request, end.forfeit);
+    }
+    pay_owed(world);
+}
+
+/// Publishes `RequestExpired` for refunds already credited to the posters.
+pub fn announce_refunds(events: &mut EventBus, turn: i32, refunds: Vec<Refund>) {
+    for r in refunds {
+        events.publish(RequestExpired {
+            poster: r.poster,
+            node: r.node,
+            good: r.good,
+            units: r.units,
+            refunded: r.coins,
+            turn,
+        });
+    }
+}
+
+/// The weekly sweep: requests past their deadline refund their open escrow, then entries with
+/// nothing left leave the board (the only place ids shift).
+pub fn sweep(world: &mut WorldState, events: &mut EventBus, turn: i32) {
+    let refunds = world.get_mut::<RequestBoard>().expire_due(turn);
+    pay_back(world, events, turn, refunds);
+    for q in world.get_mut::<RequestBoard>().compact() {
+        events.publish(RequestFilled {
+            poster: q.poster,
+            node: q.node,
+            good: q.good,
+            reward: q.reward,
+            turn,
+        });
+    }
+}
+
+/// A facility closed, was seized, changed hands or changed its use: every request it posted is
+/// withdrawn and the whole escrow, reserved lots included, goes back to its cash. The entries stay
+/// on the board (ids hold) until the next sweep. A taker with goods in transit finds
+/// `deliver` paying nothing.
+pub fn withdraw_facility(world: &mut WorldState, events: &mut EventBus, turn: i32, f: usize) {
+    let refunds = world
+        .get_mut::<RequestBoard>()
+        .withdraw(Poster::Facility(f as i32));
+    pay_back(world, events, turn, refunds);
+}
+
+/// A facility changed owner or was lost: it posts no more unless its new owner opts in.
+pub fn leave_board(world: &mut WorldState, events: &mut EventBus, turn: i32, f: usize) {
+    withdraw_facility(world, events, turn, f);
+    world
+        .get_mut::<RequestBoard>()
+        .set_opted_in(f as i32, false);
+}
+
+/// What `deliver_to_poster` did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Delivery {
+    /// Units that left the request.
+    pub units: i64,
+    /// Coins paid out of the escrow; the caller credits them to the deliverer.
+    pub coins: i64,
+    /// Units the poster could not take (a full input store); the caller keeps them.
+    pub overflow: i64,
+}
+
+/// Delivers `qty` units of request `r`: the goods go to the poster (a facility's input store; a
+/// town's goods go to its market's stock) and the escrow pays
+/// out. The caller credits `coins` to the deliverer's cash. Units a full store refuses are not
+/// taken from the request: they stay open and `overflow` tells the caller to keep them.
+pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery {
+    let Some(q) = world.get::<RequestBoard>().get(r).copied() else {
+        return Delivery::default();
+    };
+    let want = qty.max(0).min(q.outstanding());
+    if want == 0 || q.closed {
+        return Delivery::default();
+    }
+    let (units, overflow) = match q.poster {
+        Poster::Facility(f) => {
+            let store = world.get::<InputStore>();
+            let f = f as usize;
+            let units = want.min((store.cap(f, q.good) - store.held(f, q.good)).max(0));
+            (units, want - units)
+        }
+        Poster::Town(node) => {
+            let owner = Account::Households(world.household_account_node(node));
+            let markets = world.get_mut::<MarketStore>();
+            match markets.try_find_cell(node as usize, q.good) {
+                Some(cell) => {
+                    let units = want.min(i64::from(markets.consign_room(cell))) as i32;
+                    if units > 0 {
+                        let old = markets.titled_to(cell, owner);
+                        assert!(markets.consign_owned(cell, owner, units));
+                        let evidence = &mut world.loss_evidence;
+                        evidence.consign_bought(cell, old, i64::from(units));
+                    }
+                    (i64::from(units), want - i64::from(units))
+                }
+                None => (0, want),
+            }
+        }
+    };
+    let coins = world.get_mut::<RequestBoard>().deliver(r, units);
+    if let Poster::Facility(f) = q.poster {
+        if units > 0 {
+            let basis = (coins > 0).then_some(InventoryBasis {
+                book: coins,
+                group: None,
+                tax: None,
+            });
+            let spill = world
+                .get_mut::<InputStore>()
+                .add_with_basis(f as usize, q.good, units, basis);
+            assert_eq!(spill, 0);
+        }
+    }
+    Delivery {
+        units,
+        coins,
+        overflow,
+    }
+}
+
+/// Puts `units` of a landed flight into the consignment of `cell` at `node`.
+fn consign_landed(
+    world: &mut WorldState,
+    flight: &mut Flight,
+    (node, cell): (i32, usize),
+    owner: Account,
+    (units, turn): (i32, i32),
+) {
+    let markets = world.get_mut::<MarketStore>();
+    let old = markets.titled_to(cell, owner);
+    let basis = flight
+        .basis
+        .map(|cost| cost.allocate_quantity(i64::from(units), flight.qty));
+    match basis {
+        Some(basis) => {
+            assert!(markets.consign_owned_with_basis(cell, owner, units, basis))
+        }
+        None => assert!(markets.consign_owned(cell, owner, units)),
+    }
+    if matches!(owner, Account::Households(_)) {
+        let evidence = &mut world.loss_evidence;
+        evidence.consign_bought(cell, old, i64::from(units));
+    }
+    world
+        .freight_evidence
+        .record(turn, flight.source, node, flight.good, i64::from(units));
+    flight.unload(i64::from(units));
+}
+
+/// Lands the flights due by `turn` (aggregate fills, spec 6.5). The escrow paid for the units when
+/// they set off, so nothing is paid here. The goods go to the poster as a delivery would: a
+/// facility's input store or a town's market stock, also when the request was closed on the way
+/// (the poster paid for them). What the poster cannot take goes into the market of its node, or
+/// back into the source market when the node has no cell for the good: no goods vanish.
+pub fn land_flights(world: &mut WorldState, turn: i32) {
+    world.freight_evidence.observe_week(turn);
+    for mut flight in world.get_mut::<RequestBoard>().take_arrived(turn) {
+        if let Poster::Facility(f) = flight.poster {
+            if (f as usize) < world.get::<FacilityTable>().count() {
+                let node = world.get::<FacilityTable>().node[f as usize];
+                let left = world.get_mut::<InputStore>().add_with_basis(
+                    f as usize,
+                    flight.good,
+                    flight.qty,
+                    flight.basis,
+                );
+                let units = flight.qty - left;
+                world
+                    .freight_evidence
+                    .record(turn, flight.source, node, flight.good, units);
+                flight.unload(units);
+            }
+        }
+        let owner = match flight.poster {
+            Poster::Facility(f) => Account::Facility(f),
+            Poster::Town(n) => Account::Households(world.household_account_node(n)),
+        };
+        let places = [flight.node, flight.source];
+        for node in places {
+            if flight.qty == 0 {
+                break;
+            }
+            let markets = world.get_mut::<MarketStore>();
+            let Some(cell) = markets.try_find_cell(node as usize, flight.good) else {
+                continue;
+            };
+            let units = flight.qty.min(i64::from(markets.consign_room(cell))) as i32;
+            if units > 0 {
+                consign_landed(world, &mut flight, (node, cell), owner, (units, turn));
+            }
+        }
+        if flight.qty > 0 {
+            world
+                .get_mut::<RequestBoard>()
+                .hold_undelivered(flight, turn);
+        }
+    }
+}

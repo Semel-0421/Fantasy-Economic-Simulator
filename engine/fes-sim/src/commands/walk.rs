@@ -3,6 +3,7 @@ pub(crate) mod rules;
 pub(crate) mod week;
 
 use super::support::{fail_code, local_continent, player};
+use super::travel::pay_premium;
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::money_ledger::state_account;
 use crate::agents::player::PlayerState;
@@ -13,7 +14,7 @@ use crate::scenario::ScenarioRules;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
-use rules::{WalkRules, Walker};
+use rules::{Bill, Toll, WalkRules, Walker};
 
 /// The player walked over tiles; the tolls are told one by one in `TollPaid`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,15 +90,8 @@ impl WalkTiles {
         Ok(walker)
     }
 
-    fn pay(ctx: &mut SimContext, walker: &Walker, payee: i32, from: i32) {
+    fn pay(ctx: &mut SimContext, walker: &Walker, from: i32) {
         let (currency, turn, bill) = (local_continent(ctx) as i32, ctx.turn(), &walker.bill);
-        transfer(
-            &mut ctx.world,
-            Account::Player(currency),
-            Account::Households(payee),
-            bill.carriage + bill.base_fee + bill.guards,
-            TransferKind::Fee,
-        );
         ctx.events.publish(PlayerWalked {
             from,
             to: walker.place.tile,
@@ -107,25 +101,34 @@ impl WalkTiles {
             currency,
             turn,
         });
-        for toll in &bill.tolls {
-            let nodes = ctx.services.get::<NodeTable>();
-            let currency = nodes.continent[toll.node as usize];
-            let customs = state_account(nodes, ctx.services.get::<NodeBanks>(), toll.node);
-            let payer = Account::Player(currency);
-            transfer(
-                &mut ctx.world,
-                payer,
-                customs,
-                toll.coins,
-                TransferKind::Tax,
-            );
-            ctx.events.publish(TollPaid {
-                node: toll.node,
-                coins: toll.coins,
-                currency,
-                turn,
-            });
-        }
+        pay_bill(ctx, bill);
+    }
+}
+
+/// Pays the people of the settlement last left, the insurer there, and each toll to its nation.
+pub(crate) fn pay_bill(ctx: &mut SimContext, bill: &Bill) {
+    let (node, turn) = (player(ctx).node, ctx.turn());
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    transfer(
+        &mut ctx.world,
+        Account::Player(nodes.continent[node as usize]),
+        Account::Households(node),
+        bill.carriage + bill.base_fee + bill.guards,
+        TransferKind::Fee,
+    );
+    pay_premium(&mut ctx.world, nodes, node, bill.insurance);
+    for &Toll { node, coins } in &bill.tolls {
+        let currency = nodes.continent[node as usize];
+        let payer = Account::Player(currency);
+        let customs = state_account(nodes, banks, node);
+        transfer(&mut ctx.world, payer, customs, coins, TransferKind::Tax);
+        ctx.events.publish(TollPaid {
+            node,
+            coins,
+            currency,
+            turn,
+        });
     }
 }
 
@@ -143,7 +146,7 @@ impl Command for WalkTiles {
         };
         let start = WalkRules::new(ctx).and_then(|rules| rules.start(false).ok());
         let from = start.map_or(-1, |start| start.place.tile);
-        Self::pay(ctx, &walker, player(ctx).node, from);
+        Self::pay(ctx, &walker, from);
         let arrival_turn = ctx.turn() + 1;
         let player = ctx.world.get_mut::<PlayerState>();
         (player.week, player.node) = (walker.week, walker.node);

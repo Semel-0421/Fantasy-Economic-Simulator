@@ -19,6 +19,7 @@ mod fiscal;
 mod grades_vehicles_and_food;
 mod groups_and_banks;
 mod guidance;
+mod journey;
 mod labor_tax_and_defense;
 mod levels;
 mod licenses_and_specialties;
@@ -150,6 +151,7 @@ impl SimulationConfig {
         tiers_and_terrain::apply(self, r)?;
         trail::apply(self, r)?;
         road::apply(self, r)?;
+        journey::apply(self, r)?;
         tiles::apply(self, r)?;
         danger_travel_and_roads::apply(self, r)?;
         groups_and_banks::apply(self, r)?;

@@ -120,6 +120,7 @@ event_records! {
     GuildMembershipExpired => crate::agents::groups::GuildMembershipExpired,
     HouseholdsUpdated => crate::agents::household_growth::HouseholdsUpdated,
     IncomeTaxCollected => crate::agents::income_tax::IncomeTaxCollected,
+    JourneyStarted => crate::commands::journey::JourneyStarted,
     LicenseBought => crate::commands::licenses::LicenseBought,
     LicenseExpired => crate::agents::licenses::LicenseExpired,
     LoanRepaid => crate::agents::bank_system::LoanRepaid,

@@ -8,7 +8,7 @@ use crate::SimContext;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PlayerPlaceView {
     /// The settlement the player is in, or left or passed last.
@@ -22,6 +22,12 @@ pub struct PlayerPlaceView {
     /// The settlement the player is on the way to, -1 for none, and the turn of the arrival.
     pub destination: i32,
     pub arrival_turn: i32,
+    /// The tiles of a planned journey, both settlements included; empty without one.
+    pub way: Vec<i32>,
+    /// How many weeks of the way are behind the player, and how many it has; a week waited is
+    /// none.
+    pub week: i32,
+    pub weeks: i32,
 }
 
 /// None when the map data has no territory.
@@ -40,6 +46,9 @@ pub fn player_place(ctx: &SimContext) -> Option<PlayerPlaceView> {
         },
         |walk| (walk.tile, walk.region),
     );
+    let journey = player.journey.as_ref();
+    let weeks = journey.map_or(0, |journey| journey.weeks);
+    let left = player.arrival_turn - ctx.turn();
     Some(PlayerPlaceView {
         node: player.node,
         tile,
@@ -47,6 +56,9 @@ pub fn player_place(ctx: &SimContext) -> Option<PlayerPlaceView> {
         on_the_road: player.is_travelling(),
         destination: player.travel_destination,
         arrival_turn: player.arrival_turn,
+        way: journey.map_or_else(Vec::new, |journey| journey.tiles.clone()),
+        week: (weeks - left).clamp(0, weeks),
+        weeks,
     })
 }
 

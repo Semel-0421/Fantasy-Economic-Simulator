@@ -12,6 +12,7 @@ pub use credibility::{
 pub use fiscal::{FiscalView, NationFiscal};
 pub(crate) use metals::current_metals;
 pub use metals::{ContinentMetals, MetalsView, NationMetals, TreasureTotal, WorldMetal};
+mod journey;
 mod known_quotes;
 mod private_banks;
 mod publications;
@@ -26,6 +27,7 @@ mod trails;
 mod trip_quote;
 mod walk;
 pub use crate::seasons::forecast::{ForecastRow, YieldBand};
+pub use journey::{journey_quote, JourneyQuote};
 pub use known_quotes::{known_quotes, KnownMarket};
 pub(crate) use private_banks::{bank_figures, guaranteed_face};
 pub use private_banks::{private_banks, BankHere, BankView, PlayerAtBank, PrivateBanksView};

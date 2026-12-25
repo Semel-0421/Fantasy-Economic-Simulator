@@ -329,6 +329,8 @@ config_fields! {
     road_tile_charge: [i32; 7],
     road_base_fee: i32,
     road_entry_detour_permille: i32,
+    journey_cost_tolerance_permille: i32,
+    journey_danger_tolerance_permille: i32,
     tile_city_range: i32,
     tile_village_range: i32,
     region_danger: Fx,

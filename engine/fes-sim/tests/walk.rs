@@ -26,11 +26,11 @@ const HILLS: i32 = 3;
 const UNITS: i32 = 10;
 
 /// The player with coins and a cart, moved by orders outside a running week.
-struct Traveller {
-    sim: Simulation,
+pub(crate) struct Traveller {
+    pub(crate) sim: Simulation,
 }
 
-fn traveller(config: &[&str]) -> Traveller {
+pub(crate) fn traveller(config: &[&str]) -> Traveller {
     let mut sim = LandMap::new(config).build();
     let home = node(&sim, WEST);
     let world = &mut sim.context_mut().world;
@@ -43,7 +43,7 @@ fn traveller(config: &[&str]) -> Traveller {
 
 impl Traveller {
     /// A traveller with goods that every core town trades.
-    fn loaded(config: &[&str]) -> Self {
+    pub(crate) fn loaded(config: &[&str]) -> Self {
         let mut walk = traveller(config);
         let good = walk.traded_good(false);
         walk.load(good, UNITS);
@@ -51,7 +51,7 @@ impl Traveller {
     }
 
     /// A light good with a price in each of the three cities; a specialty of the village or not.
-    fn traded_good(&self, special: bool) -> i32 {
+    pub(crate) fn traded_good(&self, special: bool) -> i32 {
         let sim = &self.sim;
         let ctx = sim.context();
         let nodes = ctx.services.get::<NodeTable>();
@@ -75,38 +75,38 @@ impl Traveller {
         good.expect("a good for the cart") as i32
     }
 
-    fn load(&mut self, good: i32, units: i32) {
+    pub(crate) fn load(&mut self, good: i32, units: i32) {
         let cart = self.sim.context_mut().world.get_mut::<CargoTable>();
         cart.change(PLAYER_CART, good, units);
     }
 
-    fn cart(&self) -> Vec<(i32, i32)> {
+    pub(crate) fn cart(&self) -> Vec<(i32, i32)> {
         self.sim.world().get::<CargoTable>().collect(PLAYER_CART)
     }
 
-    fn player(&self) -> &PlayerState {
+    pub(crate) fn player(&self) -> &PlayerState {
         self.sim.world().get::<PlayerState>()
     }
 
-    fn coins(&self) -> i64 {
+    pub(crate) fn coins(&self) -> i64 {
         self.player().coins.iter().sum()
     }
 
-    fn money(&self) -> i64 {
+    pub(crate) fn money(&self) -> i64 {
         let continents = self.player().coins.len();
         (0..continents).map(|c| continent_money(&self.sim, c)).sum()
     }
 
-    fn tile(&self, row: i32, column: i32) -> i32 {
+    pub(crate) fn tile(&self, row: i32, column: i32) -> i32 {
         row * tiles(&self.sim).cols + column
     }
 
-    fn row(&self, row: i32, columns: impl IntoIterator<Item = i32>) -> Vec<i32> {
+    pub(crate) fn row(&self, row: i32, columns: impl IntoIterator<Item = i32>) -> Vec<i32> {
         columns.into_iter().map(|c| self.tile(row, c)).collect()
     }
 
     /// Puts the player on a bare tile, last in `region`.
-    fn stand(&mut self, tile: i32, region: &str) {
+    pub(crate) fn stand(&mut self, tile: i32, region: &str) {
         let walk = Walk {
             tile,
             region: node(&self.sim, region),
@@ -115,7 +115,7 @@ impl Traveller {
         self.sim.context_mut().world.get_mut::<PlayerState>().walk = Some(walk);
     }
 
-    fn order(&mut self, tiles: &[i32], guards: bool) -> Result<Vec<E>, RejectReason> {
+    pub(crate) fn order(&mut self, tiles: &[i32], guards: bool) -> Result<Vec<E>, RejectReason> {
         let order = walked(tiles, guards);
         let (money, cart, hash) = (self.money(), self.cart(), self.sim.world_hash());
         let refused = order.validate(self.sim.context()).reject();
@@ -129,15 +129,15 @@ impl Traveller {
         Ok(self.events())
     }
 
-    fn go(&mut self, tiles: &[i32]) -> Vec<E> {
+    pub(crate) fn go(&mut self, tiles: &[i32]) -> Vec<E> {
         self.order(tiles, false).expect("the way is open")
     }
 
-    fn refusal(&mut self, tiles: &[i32]) -> RejectCode {
+    pub(crate) fn refusal(&mut self, tiles: &[i32]) -> RejectCode {
         self.order(tiles, false).expect_err("a refusal").code
     }
 
-    fn events(&mut self) -> Vec<E> {
+    pub(crate) fn events(&mut self) -> Vec<E> {
         let ctx = self.sim.context_mut();
         ctx.dispatch_events().unwrap();
         let log = ctx.events.turn_log().to_vec();
@@ -146,7 +146,7 @@ impl Traveller {
     }
 
     /// Closes the week, as the commands phase does, and opens the next.
-    fn close(&mut self) -> Vec<E> {
+    pub(crate) fn close(&mut self) -> Vec<E> {
         let (money, turn) = (self.money(), self.sim.turn());
         TravelSystem.execute(self.sim.context_mut()).unwrap();
         assert_eq!(self.money(), money, "coins are conserved");
@@ -154,7 +154,7 @@ impl Traveller {
         self.events()
     }
 
-    fn value_at(&self, town: &str) -> i64 {
+    pub(crate) fn value_at(&self, town: &str) -> i64 {
         let markets = self.sim.world().get::<MarketStore>();
         let town = node(&self.sim, town) as usize;
         let price = |good| i64::from(markets.price[markets.try_find_cell(town, good).unwrap()]);
@@ -163,27 +163,27 @@ impl Traveller {
     }
 
     /// Silver a unit along `path`, rounded once.
-    fn charge(&self, path: &[i32]) -> i64 {
+    pub(crate) fn charge(&self, path: &[i32]) -> i64 {
         let path: Vec<u32> = path.iter().map(|&tile| tile as u32).collect();
         let costs = self.sim.context().services.get::<TileCosts>();
         costs.way(&path).unwrap().charge()
     }
 
-    fn licence(&mut self, nation: &str) {
+    pub(crate) fn licence(&mut self, nation: &str) {
         let (nation, turn) = (node(&self.sim, nation), self.sim.turn());
         let licences = self.sim.context_mut().world.get_mut::<LicenseTable>();
         licences.extend(TRADE_LICENSE_INTERNATIONAL, nation, turn);
     }
 }
 
-fn walked(tiles: &[i32], guards: bool) -> WalkTiles {
+pub(crate) fn walked(tiles: &[i32], guards: bool) -> WalkTiles {
     WalkTiles {
         tiles: tiles.to_vec(),
         guards,
     }
 }
 
-fn tolls(events: &[E]) -> Vec<(i32, i64)> {
+pub(crate) fn tolls(events: &[E]) -> Vec<(i32, i64)> {
     let toll = |e: &E| match e {
         E::TollPaid(toll) => Some((toll.node, toll.coins)),
         _ => None,
@@ -200,7 +200,7 @@ fn fees(events: &[E]) -> Vec<(i64, i64, i64)> {
     events.iter().filter_map(paid).collect()
 }
 
-fn encounters(events: &[E]) -> usize {
+pub(crate) fn encounters(events: &[E]) -> usize {
     let met = |e: &&E| matches!(e, E::TripEncounter(_));
     events.iter().filter(met).count()
 }

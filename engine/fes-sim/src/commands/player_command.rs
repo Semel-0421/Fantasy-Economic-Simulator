@@ -8,6 +8,7 @@ use super::facility::{
     SetFacilityControl,
 };
 use super::hoard::{BuyHoard, SellHoard};
+use super::journey::PlannedJourney;
 use super::licenses::{BuyLicense, BuyShip, BuyTradeLicense, Lobby, SellShip};
 use super::mining::BuyMiningRight;
 use super::places::{BuildRoad, BuyPlot, JoinGuild, MoveGuildHallCargo, SellPlot};
@@ -29,7 +30,7 @@ use super::Command;
 use crate::agents::private_banks::BankPolicy;
 use crate::agents::receipts::ReceiptId;
 use crate::stats::fraud::FraudMethod;
-use crate::world::Way;
+use crate::world::{Criterion, Way};
 
 /// One C# `ICommand` per variant, with the same fields. Ids are dense indices; enum-typed C#
 /// fields (`GuidanceAxis`, `ControlMode`, `PolicyKind`, `AssetMarketKind`, `TradeLicenseKind`) are
@@ -175,6 +176,14 @@ pub enum PlayerCommand {
         destination: i32,
         #[cfg_attr(feature = "serde", serde(default))]
         way: Option<Way>,
+        guards: bool,
+        insurance: bool,
+    },
+    /// One of the three ways of `journey_quote`, with the order it was quoted for.
+    PlannedJourney {
+        destination: i32,
+        way: Criterion,
+        order: [Criterion; 3],
         guards: bool,
         insurance: bool,
     },
@@ -431,6 +440,19 @@ impl PlayerCommand {
                 guards,
                 insurance,
             }),
+            P::PlannedJourney {
+                destination,
+                way,
+                order,
+                guards,
+                insurance,
+            } => Box::new(PlannedJourney {
+                destination,
+                way,
+                order,
+                guards,
+                insurance,
+            }),
             P::WaitOnRoad => Box::new(WaitOnRoad),
             P::WalkTiles { tiles, guards } => Box::new(WalkTiles { tiles, guards }),
             P::LeaveGoods { good, quantity } => Box::new(LeaveGoods { good, quantity }),
@@ -586,6 +608,13 @@ from_command! {
     Travel {
                 destination,
                 way,
+                guards,
+                insurance
+            },
+    PlannedJourney {
+                destination,
+                way,
+                order,
                 guards,
                 insurance
             },

@@ -46,6 +46,7 @@ impl System for TravelSystem {
         player.node = player.travel_destination;
         player.travel_destination = -1;
         player.arrival_turn = -1;
+        player.journey = None;
         let node = player.node;
         ctx.events.publish(PlayerArrived { node, turn });
         Ok(())

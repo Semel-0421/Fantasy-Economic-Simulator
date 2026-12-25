@@ -8,13 +8,22 @@ use fes_core::{DetRandom, Fx, WorldLevel};
 use fes_data::{MapDef, SimulationConfig};
 
 /// The player on a tile without a settlement (tile territory, spec 7.4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Walk {
     pub tile: i32,
     /// Node of the region the player was last in: the next gate asks for it.
     pub region: i32,
     /// The base fee of the road is paid since the last settlement.
     pub fee_paid: bool,
+}
+
+/// The way of a planned journey (tile territory, spec 7.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Journey {
+    /// From the settlement left to the destination, both included.
+    pub tiles: Vec<i32>,
+    /// Weeks the way took when it was planned.
+    pub weeks: i32,
 }
 
 /// What this week of free movement has used.
@@ -51,6 +60,8 @@ pub struct PlayerState {
     /// Turn on which the player reaches the destination.
     pub arrival_turn: i32,
     pub walk: Option<Walk>,
+    /// The way of the trip, if it was planned over the tiles.
+    pub journey: Option<Journey>,
     /// This week's travel is decided: the player set off or waits. Never saved; only a running
     /// week sets it, and `TravelSystem` clears it.
     pub(crate) week_spent: bool,
@@ -68,6 +79,7 @@ impl PlayerState {
             travel_destination: -1,
             arrival_turn: -1,
             walk: None,
+            journey: None,
             week_spent: false,
             week: WalkWeek::default(),
         }
@@ -116,6 +128,22 @@ impl PlayerState {
             return Err(IoError::InvalidLength);
         }
         Ok((walk.tile >= 0).then_some(walk))
+    }
+
+    fn read_journey(&self, r: &mut DotNetReader) -> Result<Option<Journey>, IoError> {
+        if self.tile_count == 0 {
+            return Ok(None);
+        }
+        let (weeks, count) = (r.read_i32()?, r.read_i32()?);
+        let tiles = (0..count).map(|_| r.read_i32());
+        let tiles = tiles.collect::<Result<Vec<i32>, IoError>>()?;
+        if tiles
+            .iter()
+            .any(|tile| !(0..self.tile_count).contains(tile))
+        {
+            return Err(IoError::InvalidLength);
+        }
+        Ok((weeks > 0).then_some(Journey { tiles, weeks }))
     }
 }
 
@@ -169,6 +197,13 @@ impl Component for PlayerState {
             let _ = w.write_i32(walk.tile);
             let _ = w.write_i32(walk.region);
             let _ = w.write_bool(walk.fee_paid);
+            let journey = self.journey.as_ref();
+            let _ = w.write_i32(journey.map_or(0, |journey| journey.weeks));
+            let tiles = journey.map_or(&[][..], |journey| &journey.tiles);
+            let _ = w.write_i32(tiles.len() as i32);
+            for &tile in tiles {
+                let _ = w.write_i32(tile);
+            }
         }
     }
 
@@ -190,6 +225,7 @@ impl Component for PlayerState {
         }
         read_items(r, &mut self.coins)?;
         self.walk = self.read_walk(r)?;
+        self.journey = self.read_journey(r)?;
         Ok(())
     }
 }
@@ -210,6 +246,10 @@ mod tests {
                 tile,
                 region: 2,
                 fee_paid: true,
+            }),
+            journey: Some(Journey {
+                tiles: vec![0, tile],
+                weeks: 2,
             }),
             week_spent: false,
             week: WalkWeek::default(),

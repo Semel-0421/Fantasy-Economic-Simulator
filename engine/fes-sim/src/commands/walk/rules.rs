@@ -12,7 +12,7 @@ use crate::commands::{RejectCode as Code, RejectReason};
 use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::world::{
-    Gate, LastRegion, NodeSpecialties, NodeTable, NodeTolls, TileCosts, TileHolders,
+    Gate, LastRegion, NodeSpecialties, NodeTable, NodeTolls, TileCosts, TileHolders, WayCost,
 };
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::{SimulationConfig, TileMap};
@@ -39,7 +39,21 @@ pub struct Bill {
     pub carriage: i64,
     pub base_fee: i64,
     pub guards: i64,
+    /// For a planned journey only.
+    pub insurance: i64,
     pub tolls: Vec<Toll>,
+}
+
+/// One step over the tiles, whatever the week has left.
+pub struct Stride {
+    /// The place after the step; its base fee counts as paid from the first step by road.
+    pub place: Walk,
+    pub cost: WayCost,
+    /// With what the army leaves of it.
+    pub danger: Fx,
+    pub by_road: bool,
+    pub gate: Option<Gate>,
+    pub base_fee: i64,
 }
 
 /// The player after some steps, and what these cost.
@@ -126,7 +140,7 @@ impl<'a> WalkRules<'a> {
     }
 
     /// The place of a player in a settlement.
-    fn settled(&self, node: i32) -> Option<Walk> {
+    pub fn settled(&self, node: i32) -> Option<Walk> {
         let key = self.nodes.key_of(node);
         let on = |of: &Option<String>| of.as_deref() == Some(key);
         Some(Walk {
@@ -155,10 +169,10 @@ impl<'a> WalkRules<'a> {
         if !self.neighbours(from).any(|tile| tile == to) {
             return Err(refuse(Code::Other, "The tile is not beside the last one."));
         }
-        let (from, tile) = (from as usize, to as usize);
-        let Some(cost) = self.costs.step(from, tile) else {
+        let Some(stride) = self.stride(walker.place, to) else {
             return Err(refuse(Code::Other, "There is water on the way."));
         };
+        let cost = stride.cost;
         let left = WEEK - walker.week.way.half_permille();
         if cost.half_permille() > left {
             let args = [
@@ -168,66 +182,95 @@ impl<'a> WalkRules<'a> {
             let text = "The step is longer than what is left of the week.";
             return Err(RejectReason::new(Code::WeekSpent, &args, text));
         }
-        let by_road = self.costs.is_road(from, tile);
-        let mut last = LastRegion(walker.place.region);
-        if let Some(gate) = last.step(self.nodes, self.holders, tile, by_road) {
-            self.pass(gate, &mut walker.bill)?;
+        if let Some(gate) = stride.gate {
+            self.check_licence(gate)?;
+            self.charge(&mut walker.bill, gate.region, self.toll(gate.region));
         }
-        if by_road && !walker.place.fee_paid {
-            walker.bill.base_fee += i64::from(self.config.road_base_fee);
-            walker.place.fee_paid = true;
-        }
+        walker.bill.base_fee += stride.base_fee;
         let before = walker.week.charge();
         walker.week.way += cost;
-        walker.week.danger = walker.week.danger + cost.danger() * self.army(tile);
+        walker.week.danger = walker.week.danger + stride.danger;
         walker.bill.carriage += self.units() * (walker.week.charge() - before);
         if walker.settlement >= 0 {
             walker.node = walker.settlement;
         }
-        walker.place.tile = to;
-        walker.place.region = last.0;
-        walker.by_road = by_road;
-        let key = self.tiles.node_key[tile].as_deref();
+        walker.place = stride.place;
+        walker.by_road = stride.by_road;
+        let key = self.tiles.node_key[to as usize].as_deref();
         let settlement = key.and_then(|key| self.nodes.try_find(key));
         walker.settlement = settlement.map_or(-1, |node| node.0);
         walker.place.fee_paid &= walker.settlement < 0;
         Ok(())
     }
 
+    /// The step from `from` to the tile `to` beside it; `None` over water.
+    pub fn stride(&self, from: Walk, to: i32) -> Option<Stride> {
+        let (at, tile) = (from.tile as usize, to as usize);
+        let cost = self.costs.step(at, tile)?;
+        let by_road = self.costs.is_road(at, tile);
+        let mut last = LastRegion(from.region);
+        let gate = last.step(self.nodes, self.holders, tile, by_road);
+        let owes_fee = by_road && !from.fee_paid;
+        Some(Stride {
+            place: Walk {
+                tile: to,
+                region: last.0,
+                fee_paid: from.fee_paid || by_road,
+            },
+            cost,
+            danger: cost.danger() * self.army(tile),
+            by_road,
+            gate,
+            base_fee: i64::from(self.config.road_base_fee) * i64::from(owes_fee),
+        })
+    }
+
     /// Ends the order on the present tile: a settlement reached by road takes its surcharge.
     pub fn arrive(&self, walker: &mut Walker) {
         if walker.settlement >= 0 && walker.by_road {
-            self.surcharge(walker.settlement, &mut walker.bill);
+            let due = self.surcharge(walker.settlement);
+            self.charge(&mut walker.bill, walker.settlement, due);
         }
     }
 
-    fn units(&self) -> i64 {
+    pub fn units(&self) -> i64 {
         self.cart.iter().map(|&(_, units)| i64::from(units)).sum()
     }
 
-    fn pass(&self, gate: Gate, bill: &mut Bill) -> Result<(), RejectReason> {
-        let (here, there) = (gate.leaves, gate.region);
+    /// The kind and the nation of the licence that the cart needs at `gate`.
+    pub fn licence(&self, gate: Gate) -> Option<(i32, i32)> {
         let continent = |node: i32| self.nodes.continent[node as usize];
-        if here >= 0 && self.units() > 0 {
-            let kind = if continent(here) == continent(there) {
+        let asked = gate.leaves >= 0 && self.units() > 0;
+        asked.then(|| {
+            let kind = if continent(gate.leaves) == continent(gate.region) {
                 TRADE_LICENSE_INTERNATIONAL
             } else {
                 TRADE_LICENSE_INTERCONTINENTAL
             };
-            let licences = self.ctx.world.get::<LicenseTable>();
-            if !licences.is_valid(kind, here, self.ctx.turn()) {
-                let text = "Carrying cargo out of this nation needs its trade license.";
-                return Err(refuse(Code::NoLicence, text));
-            }
-        }
-        let rate = self.ctx.services.get::<NodeTolls>().tariff[there as usize];
-        let core = self.nodes.core[there as usize];
-        let toll = self.priced(core).map(|(_, value)| share(rate, value));
-        self.charge(bill, there, toll.sum());
-        Ok(())
+            (kind, gate.leaves)
+        })
     }
 
-    fn surcharge(&self, node: i32, bill: &mut Bill) {
+    pub fn check_licence(&self, gate: Gate) -> Result<(), RejectReason> {
+        let licences = self.ctx.world.get::<LicenseTable>();
+        let missing = self
+            .licence(gate)
+            .is_some_and(|(kind, nation)| !licences.is_valid(kind, nation, self.ctx.turn()));
+        let text = "Carrying cargo out of this nation needs its trade license.";
+        (!missing)
+            .then_some(())
+            .ok_or_else(|| refuse(Code::NoLicence, text))
+    }
+
+    /// The toll of a region on the cart, in the coin there.
+    pub fn toll(&self, region: i32) -> i64 {
+        let rate = self.ctx.services.get::<NodeTolls>().tariff[region as usize];
+        let core = self.nodes.core[region as usize];
+        self.priced(core).map(|(_, value)| share(rate, value)).sum()
+    }
+
+    /// What a settlement takes on goods it is known for when they come by road.
+    pub fn surcharge(&self, node: i32) -> i64 {
         let services = &self.ctx.services;
         let rate = services.get::<NodeTolls>().specialty_surcharge[node as usize];
         let special = self.special_categories(node);
@@ -235,7 +278,7 @@ impl<'a> WalkRules<'a> {
             let category = services.database.good(GoodId(good)).category_index;
             special.contains(&category)
         });
-        self.charge(bill, node, due.map(|(_, value)| share(rate, value)).sum());
+        due.map(|(_, value)| share(rate, value)).sum()
     }
 
     fn special_categories(&self, node: i32) -> Vec<i32> {
@@ -250,7 +293,7 @@ impl<'a> WalkRules<'a> {
         own.iter().map(category).collect()
     }
 
-    fn charge(&self, bill: &mut Bill, node: i32, coins: i64) {
+    pub fn charge(&self, bill: &mut Bill, node: i32, coins: i64) {
         if coins > 0 {
             bill.tolls.push(Toll { node, coins });
         }
@@ -273,13 +316,22 @@ impl<'a> WalkRules<'a> {
         } else {
             self.payee
         };
+        self.value_at(town)
+    }
+
+    /// The cargo's value at the prices of `town`.
+    pub fn value_at(&self, town: i32) -> i64 {
         self.priced(town).map(|(_, value)| value).sum()
     }
 
     /// Guards for the week, at the price of a trip's guards.
     fn guard_price(&self, region: i32) -> i64 {
-        let share = self.config.guard_cost_share;
-        self.config.guard_base_cost + share.mul_int(self.cargo_value(region))
+        self.guards_for(self.cargo_value(region))
+    }
+
+    /// Guards for a cargo of `value`.
+    pub fn guards_for(&self, value: i64) -> i64 {
+        self.config.guard_base_cost + self.config.guard_cost_share.mul_int(value)
     }
 
     /// What the army of the nation that holds the tile leaves of the danger.
@@ -294,9 +346,14 @@ impl<'a> WalkRules<'a> {
 
     /// The chance of an encounter in a week of these steps.
     pub fn encounter_chance(&self, week: &WalkWeek, region: i32) -> Fx {
-        let value = Fx::from_ratio(self.cargo_value(region), self.config.danger_value_scale);
-        let mut chance = week.danger * (Fx::ONE + value);
-        if week.guards {
+        self.chance(week.danger, self.cargo_value(region), week.guards)
+    }
+
+    /// The chance of an encounter on a way of `danger` with a cargo of `value`.
+    pub fn chance(&self, danger: Fx, value: i64, guards: bool) -> Fx {
+        let value = Fx::from_ratio(value, self.config.danger_value_scale);
+        let mut chance = danger * (Fx::ONE + value);
+        if guards {
             chance = chance * (Fx::ONE - self.config.guard_reduction);
         }
         chance.clamp(Fx::ZERO, Fx::ONE)
@@ -316,7 +373,8 @@ impl<'a> WalkRules<'a> {
     pub fn affordable(&self, bills: &[&Bill]) -> bool {
         let mut due = vec![0; self.ctx.world.get::<PlayerState>().coins.len()];
         for bill in bills {
-            due[self.currency as usize] += bill.carriage + bill.base_fee + bill.guards;
+            due[self.currency as usize] +=
+                bill.carriage + bill.base_fee + bill.guards + bill.insurance;
             for toll in &bill.tolls {
                 due[self.nodes.continent[toll.node as usize] as usize] += toll.coins;
             }

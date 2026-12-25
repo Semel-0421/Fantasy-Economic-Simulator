@@ -72,16 +72,59 @@ fn the_paving_of_the_file_is_in_one_stretch_each() {
         assert!(works.fits(built.ground(), &built.sample.roads), "{seed}");
         for work in works.iter() {
             let nation = |&t: &u32| built.sample.holders.nation(t as usize);
-            let WorkHolder::Nation(keeper) = work.holder else {
-                panic!("the player built nothing yet");
-            };
-            let keeper = built.banks.nation_node(&built.sample.nodes, keeper);
-            assert!(work.tiles.iter().all(|t| nation(t) == keeper));
+            let home = nation(&work.tiles[0]);
+            assert!(work.tiles.iter().all(|t| nation(t) == home));
+            let keeper = built.banks.nation_index(&built.sample.nodes, home);
+            let kept = WorkHolder::Nation(keeper);
+            assert!([kept, WorkHolder::Nobody].contains(&work.holder));
             assert_eq!((work.duty(), work.term()), (WorkDuty::Upkeep, None));
             seen += 1;
         }
     }
     assert!(seen > 20);
+}
+
+/// Paving of the file is kept where it joins two settlements, over borders and grades; a piece that
+/// joins none is a stretch nobody keeps.
+#[test]
+fn a_piece_of_paving_between_no_two_settlements_is_kept_by_nobody() {
+    let mut pieces = 0;
+    for seed in SEEDS {
+        let mut built = Built::new(seed);
+        let size = built.sample.tiles().terrain.len();
+        // The roads of a small map join all its settlements.
+        let set_all = |built: &mut Built, grade| {
+            let roads = &mut built.sample.roads;
+            let laid = |&tile: &usize| roads.grade(tile) != RoadGrade::None;
+            let laid: Vec<usize> = (0..size).filter(laid).collect();
+            laid.into_iter().for_each(|t| roads.set_grade(t, grade));
+        };
+        set_all(&mut built, RoadGrade::Paved);
+        let between = built.works();
+        assert!(between.count() > 0);
+        assert!(between.iter().all(|w| w.holder != WorkHolder::Nobody));
+        set_all(&mut built, RoadGrade::Road);
+        let Some(tile) = (0..size).find(|&t| {
+            built.sample.roads.grade(t) == RoadGrade::Road
+                && built.sample.tiles().node_key[t].is_none()
+        }) else {
+            continue;
+        };
+        built.sample.roads.set_grade(tile, RoadGrade::Paved);
+        let works = built.works();
+        let [piece] = &works.works[..] else {
+            panic!("one stretch, not {works:?}");
+        };
+        assert_eq!(
+            (piece.holder, piece.condition),
+            (WorkHolder::Nobody, MAX_CONDITION)
+        );
+        assert_eq!(piece.tiles, [tile as u32]);
+        assert!(works.fits(built.ground(), &built.sample.roads));
+        assert_eq!(read(size, &bytes(&works)).unwrap(), works);
+        pieces += 1;
+    }
+    assert!(pieces > 0);
 }
 
 #[test]

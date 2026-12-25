@@ -118,7 +118,8 @@ impl Keeper<'_> {
             let is_due = work.is_stretch()
                 && work.finished_by < self.turn
                 && self.leads_to_seat(from, work.to) == seats;
-            let is_kept = !is_due || self.pay_upkeep(owner, from) || !self.wears_out(at);
+            let is_paid = |step: &mut Self| owner != NO_OWNER && step.pay_upkeep(owner, from);
+            let is_kept = !is_due || is_paid(self) || !self.wears_out(at);
             // A lost stretch leaves its place to the next one.
             at += usize::from(is_kept);
         }

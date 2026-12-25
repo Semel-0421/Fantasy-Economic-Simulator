@@ -1,21 +1,23 @@
 //! Section `world.works`.
 use super::*;
-use crate::world::roads::PLAYER_OWNER;
+use crate::world::roads::{NO_OWNER, PLAYER_OWNER};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 impl WorkHolder {
-    /// The nation index or `PLAYER_OWNER`.
+    /// The nation index, `PLAYER_OWNER` or `NO_OWNER`.
     pub fn code(self) -> i32 {
         match self {
             Self::Nation(nation) => nation,
             Self::Player => PLAYER_OWNER,
+            Self::Nobody => NO_OWNER,
         }
     }
 
     fn from_code(code: i32) -> Option<Self> {
         match code {
             PLAYER_OWNER => Some(Self::Player),
+            NO_OWNER => Some(Self::Nobody),
             nation if nation >= 0 => Some(Self::Nation(nation)),
             _ => None,
         }
@@ -90,6 +92,7 @@ impl Work {
         let fits = !work.tiles.is_empty()
             && one_tile
             && whole
+            && (work.is_stretch() || work.holder != WorkHolder::Nobody)
             && (1..=MAX_CONDITION).contains(&work.condition)
             && work.finished_by >= BEFORE_START;
         fits.then_some(work).ok_or_else(wrong)

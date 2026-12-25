@@ -56,6 +56,8 @@ pub enum WorkHolder {
     /// By nation index.
     Nation(i32),
     Player,
+    /// Paving of the map file that joins no two settlements; it wears.
+    Nobody,
 }
 
 /// What the holder must do.
@@ -326,7 +328,7 @@ impl TileWorks {
         let mut fits = |work: &Work| {
             let held = match work.holder {
                 WorkHolder::Nation(nation) => (0..nations).contains(&nation),
-                WorkHolder::Player => true,
+                WorkHolder::Player | WorkHolder::Nobody => true,
             };
             let mut grantors = ground.grantors(&work.tiles).into_iter();
             let granted = grantors.all(|g| g >= 0 && work.granted_by.contains(&g));

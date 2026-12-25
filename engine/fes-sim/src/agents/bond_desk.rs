@@ -36,10 +36,7 @@ pub fn offers_of(
     if offers.houses.len() != cash.cash.len() {
         offers.houses = vec![0; cash.cash.len()];
     }
-    if offers.groups.len() < groups.count() {
-        offers.groups = vec![0; groups.count() + 64];
-    }
-    offers.groups[groups.count()..].fill(0);
+    offers.groups.resize(groups.count(), 0);
     for n in 0..offers.houses.len() {
         let spare = idle_money(world, config, n as i32);
         offers.houses[n] = config.bond_buy_share.mul_int(spare);
@@ -152,7 +149,7 @@ impl Buyer {
 
     pub(crate) fn offer(self, offers: &BondOffers) -> i64 {
         match self {
-            Buyer::Group(g) => offers.groups[g as usize],
+            Buyer::Group(g) => offers.of_group(g),
             Buyer::Fund(i, _) => offers.funds[i],
         }
     }
@@ -172,6 +169,9 @@ impl Buyer {
             amount.min(self.offer(offers)),
             kind,
         );
+        if part == 0 {
+            return 0;
+        }
         match self {
             Buyer::Group(g) => offers.groups[g as usize] -= part,
             Buyer::Fund(i, _) => offers.funds[i] -= part,
@@ -831,6 +831,38 @@ mod tests {
             0
         );
         assert_eq!(ctx.world.journal.records().len(), records);
+    }
+
+    #[test]
+    fn a_group_founded_after_the_offers_waits_for_the_next_turn() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let config = &ctx.services.database.config;
+        let world = &mut ctx.world;
+        let mut offers = BondOffers::default();
+        offers_of(&mut offers, world, config, 1);
+        let node = world.get::<GroupTable>().node[0];
+        let kind = super::super::groups::KIND_COMPANY;
+        let founded: Vec<i32> = (0..100)
+            .map(|_| {
+                let groups = world.get_mut::<GroupTable>();
+                groups.add(kind, node, -1, 1_000_000_000, false)
+            })
+            .collect();
+        let last = Buyer::Group(founded[99]);
+        let payment = (Account::Group(0), 100);
+        assert_eq!(last.available(world, &offers), 0);
+        assert_eq!(
+            last.pay(world, &mut offers, payment, TransferKind::Transfer),
+            0
+        );
+        offers_of(&mut offers, world, config, 2);
+        assert_eq!(offers.groups.len(), world.get::<GroupTable>().count());
+        assert!(last.available(world, &offers) > 0);
+        assert_eq!(
+            last.pay(world, &mut offers, payment, TransferKind::Transfer),
+            100
+        );
     }
 
     #[test]

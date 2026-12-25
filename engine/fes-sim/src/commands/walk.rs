@@ -9,6 +9,7 @@ use crate::agents::player::PlayerState;
 use crate::commands::{Command, CommandResult, RejectCode as Code, RejectReason};
 use crate::context::SimContext;
 use crate::economy::metal_flows;
+use crate::scenario::ScenarioRules;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
@@ -58,8 +59,18 @@ pub struct WalkTiles {
     pub guards: bool,
 }
 
+/// A scenario has planned trips only (spec 8.5).
+pub(crate) fn check_free_mode(ctx: &SimContext) -> Result<(), RejectReason> {
+    let text = "Scenarios do not walk over tiles.";
+    match ctx.services.try_get::<ScenarioRules>() {
+        Some(_) => Err(RejectReason::new(Code::ScenarioUnsupported, &[], text)),
+        None => Ok(()),
+    }
+}
+
 impl WalkTiles {
     fn walk(&self, ctx: &SimContext) -> Result<Walker, RejectReason> {
+        check_free_mode(ctx)?;
         let refuse = |code, text: &str| RejectReason::new(code, &[], text);
         let rules = WalkRules::new(ctx)
             .ok_or_else(|| refuse(Code::NotOffered, "This map has no tiles to walk on."))?;

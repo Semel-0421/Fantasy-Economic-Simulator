@@ -7,11 +7,11 @@ use fes_core::QualityGrade;
 use fes_data::FileDataSource;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::player::PlayerState;
+use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
-use fes_sim::commands::travel::Travel;
 use fes_sim::commands::{Command, CommandResult};
 use fes_sim::scenario::{ScenarioDef, StatementView};
-use fes_sim::world::NodeTable;
+use fes_sim::world::{Criterion, NodeTable};
 use fes_sim::{SimEventRecord as E, Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
@@ -102,17 +102,20 @@ pub fn sell(sim: &mut Simulation, good: i32, quantity: i32) {
     order(sim, Box::new(SellGoods { good, quantity }));
 }
 
+/// The cheapest journey to a place.
+pub fn journey(sim: &Simulation, to: &str, guards: bool, insurance: bool) -> PlannedJourney {
+    PlannedJourney {
+        destination: node(sim, to),
+        way: Criterion::Cost,
+        order: Criterion::ALL,
+        guards,
+        insurance,
+    }
+}
+
 pub fn go(sim: &mut Simulation, to: &str, guards: bool, insurance: bool) {
-    let destination = node(sim, to);
-    order(
-        sim,
-        Box::new(Travel {
-            destination,
-            way: None,
-            guards,
-            insurance,
-        }),
-    );
+    let journey = journey(sim, to, guards, insurance);
+    order(sim, Box::new(journey));
 }
 
 /// Presses Next week; panics on a rejected command.

@@ -17,7 +17,7 @@ use fes_sim::pipeline::{SimPhase, System};
 use fes_sim::preview::{position, CommandPreview};
 use fes_sim::scenario::ScenarioDef;
 use fes_sim::stats::{transfer, Account, TransferKind};
-use fes_sim::world::NodeTable;
+use fes_sim::world::{Criterion, NodeTable};
 use fes_sim::{
     Module, PlayerCommand as P, RejectReason, SimBuilder, SimContext, SimError,
     SimEventRecord as E, Simulation, SimulationBuilder,
@@ -327,9 +327,10 @@ fn travel_after_buying() {
         quantity: 2,
         pay_from_deposit: false,
     };
-    let travel = |guards, insurance| P::Travel {
+    let travel = |guards, insurance| P::PlannedJourney {
         destination,
-        way: None,
+        way: Criterion::Cost,
+        order: Criterion::ALL,
         guards,
         insurance,
     };

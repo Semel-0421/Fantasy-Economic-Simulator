@@ -6,13 +6,11 @@ use crate::{common, scenario_play};
 
 use fes_data::FileDataSource;
 use fes_sim::agents::player::PlayerState;
-use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::trade::SellGoods;
-use fes_sim::commands::travel::{Travel, WaitOnRoad};
+use fes_sim::commands::travel::WaitOnRoad;
 use fes_sim::commands::walk::WalkTiles;
 use fes_sim::commands::CommandResult;
 use fes_sim::scenario::ScenarioDef;
-use fes_sim::world::Criterion;
 use fes_sim::{PlayerCommand, RejectCode, Simulation, SimulationBuilder};
 use scenario_play::*;
 
@@ -68,18 +66,13 @@ fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
     buy(&mut sim, g, CARGO);
     week(&mut sim);
     let mut leave = |to: &str| {
-        let trip = Travel {
-            destination: node(&sim, to),
-            way: None,
-            guards: false,
-            insurance: false,
-        };
-        refused(sim.preview(&trip))
+        let journey = journey(&sim, to, false, false);
+        refused(sim.preview(&journey))
     };
     assert_eq!(leave("k0n0r0c1"), "accepted");
     assert_eq!(
         leave(ROUTE[0]),
-        "Carrying cargo out of this nation needs its trade license."
+        "Every way there needs a trade license that is missing."
     );
 }
 
@@ -150,14 +143,5 @@ fn scenario_mode_refuses_immediate_trades() {
         guards: false,
     };
     let reason = sim.preview(&walk).reject().expect("refused");
-    assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
-    let journey = PlannedJourney {
-        destination: 1,
-        way: Criterion::Cost,
-        order: Criterion::ALL,
-        guards: false,
-        insurance: false,
-    };
-    let reason = sim.preview(&journey).reject().expect("refused");
     assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
 }

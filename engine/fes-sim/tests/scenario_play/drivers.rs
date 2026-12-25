@@ -107,12 +107,7 @@ impl<'a> Play<'a> {
     }
 
     fn hop(&mut self, to: &str, protected: bool) {
-        self.order(Travel {
-            destination: node(self.sim, to),
-            way: None,
-            guards: protected,
-            insurance: protected,
-        });
+        self.order(journey(self.sim, to, protected, protected));
         self.step();
         for _ in 0..8 {
             if !player(self.sim).is_travelling() {

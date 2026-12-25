@@ -8,7 +8,7 @@ use crate::agents::places::state_enterprise_of;
 use crate::agents::{GroupTable, NobleState, PlayerState};
 use crate::context::{Services, SimContext};
 use crate::stats::Account;
-use crate::world::NodeTable;
+use crate::world::{NodeTable, RouteTable, Way};
 use fes_core::WorldLevel;
 
 /// Teaching rules of a running scenario. Each flag is read at one site in the systems.
@@ -21,6 +21,8 @@ pub struct ScenarioRules {
     /// Random route encounters (the player's trips and the merchants') do not roll.
     pub encounters_off: bool,
     pub pending_raids: Vec<PendingRaid>,
+    /// Raids the script tells of when the player stands at a place, not told yet.
+    pub untold_raids: Vec<UntoldRaid>,
     /// The protected opening (spec 5.3): the first goods bought sell for 1.5 times what was paid,
     /// until the first sale.
     pub opening: Opening,
@@ -37,6 +39,30 @@ pub struct PendingRaid {
     pub from: i32,
     pub to: i32,
     pub loss_permille: i32,
+}
+
+impl PendingRaid {
+    /// The way runs along the whole road from one end to the other. A way that passes the two
+    /// places by has all the tiles between them; it takes two of those to tell the direction.
+    pub(crate) fn is_on(&self, routes: &RouteTable, way: &[i32]) -> bool {
+        let route = routes.between(self.from, self.to, Way::Land);
+        let Some(entry) = route.and_then(|route| routes.entry(route)) else {
+            return false;
+        };
+        let road = match &entry.tiles[..] {
+            [_, between @ .., _] if between.len() >= 2 => between,
+            ends => ends,
+        };
+        way.windows(road.len())
+            .any(|part| part.iter().zip(road).all(|(&a, &b)| a as u32 == b))
+    }
+}
+
+/// A raid whose warning waits for the player at `stop`. Until then no journey runs over its road.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UntoldRaid {
+    pub stop: i32,
+    pub raid: PendingRaid,
 }
 
 /// The protected opening's progress.
@@ -63,10 +89,7 @@ impl ScenarioRules {
             active: true,
             random_events_off: true,
             encounters_off: true,
-            pending_raids: Vec::new(),
-            opening: Opening::Off,
-            stored_delivery: None,
-            licences_anywhere: false,
+            ..Self::default()
         }
     }
 }
@@ -279,6 +302,35 @@ pub fn encounters_off(services: &Services) -> bool {
     services
         .try_get::<ScenarioRules>()
         .is_some_and(|r| r.active && r.encounters_off)
+}
+
+/// True when a scenario keeps the player's journeys to the roads: off them nothing can happen in it,
+/// so a trail would lead round licence, toll and raid for free.
+pub(crate) fn roads_only(services: &Services) -> bool {
+    services
+        .try_get::<ScenarioRules>()
+        .is_some_and(|r| r.active)
+}
+
+/// The place to stop at before a journey may take this way.
+pub(crate) fn stop_before(services: &Services, way: &[i32]) -> Option<i32> {
+    let rules = services.try_get::<ScenarioRules>()?;
+    let routes = services.get::<RouteTable>();
+    let mut untold = rules.untold_raids.iter();
+    untold.find(|u| u.raid.is_on(routes, way)).map(|u| u.stop)
+}
+
+/// Takes the first waiting raid that `strikes`: its cargo loss in permille.
+pub(crate) fn take_raid(
+    services: &mut Services,
+    strikes: impl Fn(&RouteTable, &PendingRaid) -> bool,
+) -> Option<i32> {
+    let routes = services.get::<RouteTable>();
+    let rules = services.try_get::<ScenarioRules>()?;
+    let mut waiting = rules.pending_raids.iter();
+    let at = waiting.position(|raid| strikes(routes, raid))?;
+    let rules = services.get_mut::<ScenarioRules>();
+    Some(rules.pending_raids.remove(at).loss_permille)
 }
 
 /// True when a scenario sells licences at every town of a nation.

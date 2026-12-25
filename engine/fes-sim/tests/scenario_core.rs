@@ -5,11 +5,11 @@ use common::data_dir;
 use fes_data::FileDataSource;
 use fes_sim::agents::orders::MerchantTripStats;
 use fes_sim::agents::player::PlayerState;
+use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
-use fes_sim::commands::travel::Travel;
 use fes_sim::economy::MarketStore;
 use fes_sim::scenario::{Opening, ScenarioRules};
-use fes_sim::world::RouteTable;
+use fes_sim::world::{Criterion, RouteTable};
 use fes_sim::{Simulation, SimulationBuilder};
 
 const SEED: u64 = 7;
@@ -120,9 +120,10 @@ fn statement_ties_to_the_coin_change() {
     let routes = sim.context().services.get::<RouteTable>();
     let route = routes.route_index[routes.out_start[node as usize] as usize] as usize;
     let destination = routes.to[route];
-    sim.queue(Box::new(Travel {
+    sim.queue(Box::new(PlannedJourney {
         destination,
-        way: None,
+        way: Criterion::Cost,
+        order: Criterion::ALL,
         guards: true,
         insurance: false,
     }));

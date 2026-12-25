@@ -11,11 +11,12 @@ use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::licenses::LicenseTable;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::securities::ShareTable;
+use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::trade::BuyGoods;
-use fes_sim::commands::travel::{Travel, LOSS_CARGO, LOSS_NONE};
+use fes_sim::commands::travel::{LOSS_CARGO, LOSS_NONE};
 use fes_sim::economy::MarketModifierTable;
 use fes_sim::scenario::ScenarioDef;
-use fes_sim::world::NodeTable;
+use fes_sim::world::{Criterion, NodeTable};
 use fes_sim::{CommandResult, SimEventRecord as E, Simulation, SimulationBuilder};
 
 const START: &str = "aur_n1_r1_c1_v1";
@@ -302,9 +303,10 @@ fn raid_run(guards: bool) -> (Vec<E>, i32, i32) {
         .get::<CargoTable>()
         .quantity_of(PLAYER_CART, good);
     let destination = node(&sim, CITY);
-    sim.queue(Box::new(Travel {
+    sim.queue(Box::new(PlannedJourney {
         destination,
-        way: None,
+        way: Criterion::Cost,
+        order: Criterion::ALL,
         guards,
         insurance: false,
     }));

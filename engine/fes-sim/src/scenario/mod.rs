@@ -15,7 +15,7 @@ pub use defs::{
     StartingStock, Trigger,
 };
 pub use objectives::{ObjectiveView, Objectives};
-pub use rules::{Opening, PendingRaid, ScenarioRules};
+pub use rules::{Opening, PendingRaid, ScenarioRules, UntoldRaid};
 pub use script::{ScenarioContract, Script};
 pub use statement::{StatementCosts, StatementLedger, StatementView};
 
@@ -82,9 +82,11 @@ impl ScenarioRun {
         let home = ledger.home();
         let empty = ScenarioDef::default();
         let def = def.unwrap_or(&empty);
+        let script = Script::new(def, ctx, home)?;
+        script.close_untold_roads(ctx);
         Ok(Self {
             ledger,
-            script: Script::new(def, ctx, home)?,
+            script,
             objectives: Objectives::new(&def.objectives),
             weeks: def.weeks,
             ended: false,

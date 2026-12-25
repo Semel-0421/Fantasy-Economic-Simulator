@@ -2,12 +2,13 @@
 //! choose from, all paid at departure.
 use super::support::player;
 use super::travel::{member_here, premium, TripRisk};
+use super::walk::pay_bill;
 use super::walk::rules::{Bill, Toll, WalkRules};
-use super::walk::{check_free_mode, pay_bill};
 use crate::agents::player::{Journey, PlayerState, Walk};
 use crate::commands::{Command, CommandResult, RejectCode as Code, RejectReason};
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
+use crate::scenario::rules::{roads_only, stop_before, take_raid};
 use crate::world::way_search::{recommend, Ground, Tolerance, WayMarks, WaySearch, WaySum};
 use crate::world::{Criterion, NodeTable, WayCost};
 use fes_core::Fx;
@@ -93,12 +94,16 @@ impl Tiles<'_> {
         toll
     }
 
-    /// A step of the way; `None` over water and where a licence is missing.
+    /// A step of the way; `None` over water, where a licence is missing and off the road where the
+    /// way must keep to it.
     fn step(&mut self, from: Walk, to: i32) -> Option<(Walk, WaySum)> {
         let Planner {
             rules, destination, ..
         } = self.planner;
         let stride = rules.stride(from, to)?;
+        if self.planner.roads_only && !stride.by_road {
+            return None;
+        }
         let mut coins = stride.base_fee;
         if let Some(gate) = stride.gate {
             let open = !self.licensed || rules.check_licence(gate).is_ok();
@@ -140,6 +145,7 @@ pub(crate) struct Planner<'a> {
     order: [Criterion; 3],
     guards: bool,
     insurance: bool,
+    roads_only: bool,
 }
 
 impl<'a> Planner<'a> {
@@ -150,7 +156,6 @@ impl<'a> Planner<'a> {
         guards: bool,
         insurance: bool,
     ) -> Result<Self, RejectReason> {
-        check_free_mode(ctx)?;
         let rules = WalkRules::new(ctx)
             .ok_or_else(|| refuse(Code::NotOffered, "This map has no tiles to walk on."))?;
         if !Criterion::ALL
@@ -184,13 +189,16 @@ impl<'a> Planner<'a> {
             order,
             guards,
             insurance,
+            roads_only: roads_only(&ctx.services),
         })
     }
 
     /// The best way by `first` among those the player has the licences for.
     pub fn way(&self, first: Criterion) -> Result<PlannedWay, RejectReason> {
         if let Some(way) = self.search(first, true) {
-            return Ok(self.quote(first, &way));
+            let way = self.quote(first, &way);
+            self.check_stop(&way.tiles)?;
+            return Ok(way);
         }
         Err(match self.search(first, false) {
             Some(_) => {
@@ -199,6 +207,17 @@ impl<'a> Planner<'a> {
             }
             None => refuse(Code::Other, "No way over land to the destination."),
         })
+    }
+
+    /// A scripted warning of a raid on the way comes before the journey.
+    fn check_stop(&self, way: &[i32]) -> Result<(), RejectReason> {
+        let Some(stop) = stop_before(&self.ctx.services, way) else {
+            return Ok(());
+        };
+        let key = self.ctx.services.get::<NodeTable>().key_of(stop);
+        let text = format!("Stop at {key} first and ask about the road ahead.");
+        let node = [("node", i64::from(stop))];
+        Err(RejectReason::new(Code::ScenarioUnsupported, &node, text))
     }
 
     fn search(&self, first: Criterion, licensed: bool) -> Option<Vec<Walk>> {
@@ -369,10 +388,14 @@ impl Command for PlannedJourney {
             chance: way.encounter_chance,
             currency: way.currency,
         };
+        let raid = take_raid(&mut ctx.services, |routes, raid| {
+            raid.is_on(routes, &way.tiles)
+        });
+        let player = ctx.world.get_mut::<PlayerState>();
         player.journey = Some(Journey {
             tiles: way.tiles,
             weeks: way.weeks,
         });
-        risk.meet(ctx, None);
+        risk.meet(ctx, raid);
     }
 }

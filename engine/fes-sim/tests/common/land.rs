@@ -62,6 +62,7 @@ const ROAD_ROW: i32 = 1;
 pub struct LandMap {
     sample: Sample,
     columns: bool,
+    aside: bool,
 }
 
 impl LandMap {
@@ -69,6 +70,7 @@ impl LandMap {
         Self {
             sample: sample_config(config),
             columns: true,
+            aside: false,
         }
     }
 
@@ -78,8 +80,20 @@ impl LandMap {
         Self { columns, ..self }
     }
 
+    /// The village and the middle city lie beside the road, each on a road tile of its own.
+    pub fn aside(self) -> Self {
+        Self {
+            aside: true,
+            ..self
+        }
+    }
+
     pub fn build(&self) -> Simulation {
         build(self, 42)
+    }
+
+    fn row_of(&self, place: &str) -> i32 {
+        ROAD_ROW - i32::from(self.aside && [VILLAGE, MIDDLE].contains(&place))
     }
 
     fn grid(&self) -> String {
@@ -100,7 +114,7 @@ impl LandMap {
             };
             let place = PLACES
                 .iter()
-                .find(|p| (ROAD_ROW, column) == (r as i32, p.1));
+                .find(|p| (self.row_of(p.0), column) == (r as i32, p.1));
             let node = place.map_or("", |p| p.0);
             text += &format!(
                 "{},{r},{ground},{river},{node}",
@@ -115,7 +129,7 @@ impl LandMap {
                     _ => "",
                 };
                 let road = match at(&ROAD) {
-                    b'.' => "",
+                    b'.' if place.is_none() => "",
                     b'2' => "2",
                     _ => "1",
                 };

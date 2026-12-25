@@ -15,7 +15,7 @@ fn s1() -> Simulation {
     start(def("s1_first_venture"))
 }
 
-/// The trip that meets the raid; returns its encounter.
+/// The journey that meets the raid; returns its encounter.
 fn raided_trip(sim: &mut Simulation, guards: bool, insurance: bool) -> (Vec<E>, E) {
     let mut ev = Vec::new();
     go(sim, DEST, guards, insurance);

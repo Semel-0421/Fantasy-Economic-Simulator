@@ -2,7 +2,7 @@
 //! effects, each mapped onto a system that already exists (market modifiers, encounters, shares,
 //! licences, the player's cart and coins).
 use super::defs::{Effect, EventDef, FacilityKey, Goal, ScenarioDef, Trigger};
-use super::rules::{PendingRaid, ScenarioRules};
+use super::rules::{PendingRaid, ScenarioRules, UntoldRaid};
 use crate::agents::asset_prices::PLAYER_HOLDER;
 use crate::agents::banks::BankState;
 use crate::agents::cargo::{CargoLot, CargoTable, PLAYER_CART};
@@ -58,6 +58,34 @@ impl Keys<'_> {
             .trip(self.node(from)?, self.node(to)?, None)
             .map(|route| route as i32)
             .ok_or_else(|| format!("No route from '{from}' to '{to}'."))
+    }
+
+    /// The road a raid waits on. Elsewhere no journey would ever meet it.
+    fn raid_road(&self, from: &str, to: &str) -> Result<i32, String> {
+        let route = self.route(from, to)?;
+        let routes = self.0.services.get::<RouteTable>();
+        let entry = routes.entry(route as usize);
+        if routes.on_tiles() && !entry.is_some_and(|entry| entry.road) {
+            return Err(format!("No road from '{from}' to '{to}' for a raid."));
+        }
+        Ok(route)
+    }
+
+    /// The raid of an effect, if it is one.
+    fn raid(&self, effect: &Effect) -> Option<PendingRaid> {
+        let Effect::Raid {
+            from,
+            to,
+            loss_permille,
+        } = effect
+        else {
+            return None;
+        };
+        Some(PendingRaid {
+            from: self.node(from).ok()?,
+            to: self.node(to).ok()?,
+            loss_permille: *loss_permille,
+        })
     }
 
     /// The definition index of a facility kind.
@@ -122,7 +150,7 @@ impl Keys<'_> {
     pub fn check_effect(&self, e: &Effect) -> Result<(), String> {
         match e {
             Effect::OfferContract { good, node, .. } => self.good(good).and(self.node(node)),
-            Effect::Raid { from, to, .. } => self.route(from, to),
+            Effect::Raid { from, to, .. } => self.raid_road(from, to),
             Effect::PriceShock { node, good, .. } => self.good(good).and(self.node(node)),
             Effect::CompanyNews { percent, .. } if !(0..=100).contains(percent) => {
                 Err(format!("CompanyNews percent {percent} must be 0 to 100."))
@@ -217,6 +245,27 @@ impl Script {
             for effect in self.events[i].effects.clone() {
                 self.apply(ctx, &id, &effect, contract.as_deref(), out);
             }
+        }
+        self.close_untold_roads(ctx);
+    }
+
+    /// The roads whose raid the player must hear of first, from the events that wait for the
+    /// player at a place.
+    pub(super) fn close_untold_roads(&self, ctx: &mut SimContext) {
+        let keys = Keys(ctx);
+        let waiting = self.events.iter().zip(&self.fired).filter(|(_, &f)| !f);
+        let untold = waiting.flat_map(|(event, _)| {
+            let stop = match &event.trigger {
+                Trigger::PlayerAt(node) => keys.node(node).ok(),
+                _ => None,
+            };
+            let raids = event.effects.iter().filter_map(|e| keys.raid(e));
+            stop.into_iter()
+                .flat_map(move |stop| raids.clone().map(move |raid| UntoldRaid { stop, raid }))
+        });
+        let untold = untold.collect();
+        if let Some(rules) = ctx.services.try_get_mut::<ScenarioRules>() {
+            rules.untold_raids = untold;
         }
     }
 
@@ -367,12 +416,11 @@ impl Script {
             Effect::Dialog(text) => (self.dialog(text, contract), 0, -1),
             Effect::BondIssue { text, .. } => (text.clone(), 0, -1),
             Effect::OfferContract { .. } => (self.offer(ctx, e), 0, -1),
-            Effect::Raid {
-                from,
-                to,
-                loss_permille,
-            } => {
-                raid(ctx, from, to, *loss_permille);
+            Effect::Raid { .. } => {
+                if let Some(raid) = Keys(ctx).raid(e) {
+                    let rules = ctx.services.get_mut::<ScenarioRules>();
+                    rules.pending_raids.push(raid);
+                }
                 return;
             }
             Effect::PriceShock { text, .. } => {
@@ -504,20 +552,6 @@ fn release_reward(ctx: &mut SimContext, node: i32, reward: i64) -> i32 {
     let owner = ctx.world.household_account_node(node);
     crate::stats::release_contract_cash(&mut ctx.world, owner, reward);
     owner
-}
-
-fn raid(ctx: &mut SimContext, from: &str, to: &str, loss_permille: i32) {
-    let Ok(route) = Keys(ctx).route(from, to) else {
-        return;
-    };
-    let routes = ctx.services.get::<RouteTable>();
-    let raid = PendingRaid {
-        from: routes.from[route as usize],
-        to: routes.to[route as usize],
-        loss_permille,
-    };
-    let rules = ctx.services.get_mut::<ScenarioRules>();
-    rules.pending_raids.push(raid);
 }
 
 fn price_shock(ctx: &mut SimContext, e: &Effect) {

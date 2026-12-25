@@ -16,7 +16,7 @@ use crate::economy::CurrencyState;
 use crate::stats::{relocation_transfer, transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances};
 use crate::{SimClock, SimContext, Simulation, SimulationBuilder, WorldState};
-use fes_core::testing::free_data_dir;
+use fes_core::testing::written_roads_data_dir;
 use fes_core::{Fx, RouteTerrain};
 use fes_data::{database::GameDatabase, map::RouteDef, FileDataSource, MapDef};
 
@@ -84,7 +84,7 @@ impl Fixture {
         fee: Fx,
         configure: impl FnOnce(&mut GameDatabase, &mut MapDef),
     ) -> Self {
-        let source = FileDataSource::new(free_data_dir());
+        let source = FileDataSource::new(written_roads_data_dir());
         let mut database = GameDatabase::load(&source).unwrap();
         database.config.world_prehistory_weeks = 0;
         database.config.lod_mode = mode;

@@ -311,3 +311,5 @@ seasons.bumper_permille,1130
 seasons.keep_spoil_permille,5
 # [Draft] Seasons R5: the fewest weeks a kept stock is spread over.
 seasons.min_offer_weeks,4
+# [Draft] Tile map 7.3: the fee of a land way with a road, as the land routes had.
+road.base_fee,200

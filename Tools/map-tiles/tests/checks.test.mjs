@@ -11,10 +11,10 @@ import { Places, Table } from '../world_data.ts';
 const data = fileURLToPath(new URL('../../../data/', import.meta.url));
 
 const read = (path) => readFileSync(`${data}${path}`, 'utf8');
-/** The finished map of a set and the nodes it was made from. */
+/** The map of a set. */
 const finished = (set) => ({
   rules: RULES[set], source: read(`${set}/map_nodes.csv`),
-  files: { tiles: read(`${set}/next/map_tiles.csv`), nodes: read(`${set}/next/map_nodes.csv`), routes: read(`${set}/next/map_routes.csv`) },
+  files: { tiles: read(`${set}/map_tiles.csv`), nodes: read(`${set}/map_nodes.csv`), routes: read(`${set}/map_routes.csv`) },
 });
 const small = finished('free'), large = finished('fullscale');
 const faults = ({ files, source, rules }) => new Inspection(files, source, rules).faults;
@@ -33,7 +33,7 @@ function refuses(rule, change, set = small) {
 const tileOf = (map, keep) => { const i = map.terrain.findIndex((_, k) => keep(k)); assert.ok(i >= 0); return i; };
 const standing = (map, places, keep) => tileOf(map, (i) => map.node[i] && keep(places.find(map.node[i])));
 
-test('both maps that wait for the switch pass', () => {
+test('both maps pass', () => {
   for (const set of [small, large]) assert.deepEqual(faults(set), []);
 });
 
@@ -91,7 +91,6 @@ test('faults of climate and roads are refused', () => {
 test('the command ends with an error when a check fails', () => {
   const tool = fileURLToPath(new URL('../export_tiles.mjs', import.meta.url));
   const run = (out) => spawnSync(process.execPath, [tool, `${data}free`, '--check', '--out', out], { encoding: 'utf8' });
-  assert.equal(run(`${data}free/next`).status, 0);
-  const shipped = run(`${data}free`);
-  assert.notEqual(shipped.status, 0, 'the shipped map has none of the new columns');
+  assert.equal(run(`${data}free`).status, 0);
+  assert.notEqual(run(`${data}fullscale`).status, 0, 'the large map does not fit the rules of the small one');
 });

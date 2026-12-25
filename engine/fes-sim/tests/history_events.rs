@@ -11,12 +11,12 @@ use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
 use fes_sim::Simulation;
 use std::sync::Arc;
 
+const BASE: [&str; 2] = ["world.prehistory_weeks,0", "world.sized_start,1"];
+
 fn base() -> Simulation {
-    common::build(
-        &common::sample_config(&["world.prehistory_weeks,0", "world.sized_start,1"]),
-        1,
-    )
+    common::build(&common::sample_config(&BASE), 1)
 }
+
 fn stage(sim: &mut Simulation, kind: HistoryKind, region: usize) {
     let city = regions(sim.context().services.get::<NodeTable>())[region].city;
     let turn = sim.turn();
@@ -191,7 +191,7 @@ fn worked_out_mine_closes_the_source() {
 }
 #[test]
 fn new_road_is_cheaper_and_faster() {
-    let mut sim = base();
+    let mut sim = common::build(&common::written_roads_config(&BASE), 1);
     let before = sim.context().services.get::<RouteTable>().clone();
     let old_reach = sim.context().services.get::<RoadDistances>().clone();
     stage(&mut sim, HistoryKind::NewRoad, 0);

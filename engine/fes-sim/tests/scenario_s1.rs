@@ -9,7 +9,7 @@ use fes_sim::stats::{Account, TransferKind};
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
 
-const VILLAGE: &str = "k0n0r0c1v2";
+const VILLAGE: &str = "k0n0r1c1v2";
 
 fn s1() -> Simulation {
     start(def("s1_first_venture"))
@@ -208,7 +208,7 @@ fn a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time() {
     sell(&mut sim, produce, PRODUCE);
     ev.extend(week(&mut sim));
     buy(&mut sim, tools, ORDER);
-    go(&mut sim, REGION, false, false);
+    go(&mut sim, MIDWAY, false, false);
     ev.extend(week(&mut sim));
     arrive(&mut sim, &mut ev);
     go(&mut sim, DEST, true, true);

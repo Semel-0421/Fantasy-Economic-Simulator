@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_saved_road_change_on_a_trail_is_refused() {
-        let dir = fes_core::testing::flat_free_data_dir();
+        let dir = fes_core::testing::written_roads_data_dir();
         let source = fes_data::FileDataSource::new(dir);
         let builder = crate::SimulationBuilder::from_data(&source, 42).unwrap();
         let mut sim = builder.build().unwrap();

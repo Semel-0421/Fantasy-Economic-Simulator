@@ -10,7 +10,7 @@ use crate::pipeline::System;
 use crate::stats::TransferKind;
 use crate::world::RouteHazards;
 use crate::{SimClock, Simulation, SimulationBuilder};
-use fes_core::testing::flat_free_data_dir;
+use fes_core::testing::written_roads_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 struct QuoteFixture {
@@ -22,7 +22,7 @@ struct QuoteFixture {
 
 impl QuoteFixture {
     fn new(mode: CarriageMode) -> Self {
-        let source = FileDataSource::new(flat_free_data_dir());
+        let source = FileDataSource::new(written_roads_data_dir());
         let mut db = GameDatabase::load(&source).unwrap();
         db.config.lod_mode = if mode.aggregate() { 2 } else { 1 };
         db.config.merchant_traits_enabled = false;

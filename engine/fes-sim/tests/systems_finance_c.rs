@@ -3,7 +3,7 @@
 //! `TraderLoanTests`, `PolicyTests`, `MerchantTests` generations).
 use crate::common;
 
-use common::{build, build_sample, sample_config};
+use common::{build, build_sample, build_written_roads, sample_config};
 use fes_core::Fx;
 use fes_core::QualityGrade;
 use fes_core::WorldLevel;
@@ -349,7 +349,7 @@ fn plan_adds_open_orders_from_anywhere_in_the_nation() {
 
 #[test]
 fn association_helps_a_member_running_short() {
-    let mut sim = build_sample(&[]);
+    let mut sim = build_written_roads(&[]);
     let world = &mut sim.context_mut().world;
     let groups = world.get_mut::<GroupTable>();
     let guild = (0..groups.count())

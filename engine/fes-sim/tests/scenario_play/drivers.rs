@@ -165,7 +165,7 @@ impl<'a> Play<'a> {
             quantity: PRODUCE,
         });
         self.buy(tools, ORDER);
-        self.hop(REGION, false);
+        self.hop(MIDWAY, false);
         assert_eq!(
             held(self.sim, produce),
             0,
@@ -185,9 +185,9 @@ impl<'a> Play<'a> {
     }
 }
 
-pub const TOWN: &str = "k0n0r0c1";
-pub const REGION: &str = "k0n0r0";
-pub const DEST: &str = "k0n0r0c0";
+pub const TOWN: &str = "k0n0r1c1";
+pub const MIDWAY: &str = "k0n0r1c0";
+pub const DEST: &str = "k0n0r1c4";
 pub const ORDER: i32 = 6;
 pub const PRODUCE: i32 = 40;
 
@@ -309,7 +309,7 @@ pub fn golden_s2(sim: &mut Simulation, record: Option<&mut Vec<PlayedWeek>>) -> 
     }
 }
 
-pub const ROUTE: [&str; 5] = ["k0n0r0", "k0n0", "k0", "k0n1", "k0n1r0"];
+pub const ROUTE: [&str; 3] = ["k0n1r1c1", "k0n1r1c0", "k0n1r0c4"];
 const MARKET: &str = "k0n1r0c1";
 pub const CARGO: i32 = 8;
 pub fn abroad(sim: &mut Simulation, protected: bool, ev: &mut Vec<E>) -> i32 {

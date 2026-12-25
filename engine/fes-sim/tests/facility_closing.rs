@@ -795,8 +795,9 @@ fn a_facility_with_goods_in_anothers_cart_closes_once_they_are_free() {
         let markets = scene.sim.world().get::<MarketStore>();
         markets.cell_good[scene.lots_of(row)[0].0]
     };
-    let holder = fes_sim::agents::cargo::merchant_holder(0);
     let cargo = scene.sim.context_mut().world.get_mut::<CargoTable>();
+    let mut carts = (0..).map(fes_sim::agents::cargo::merchant_holder);
+    let holder = carts.find(|&h| cargo.quantity_of(h, good) == 0).unwrap();
     cargo.change(holder, good, 3);
     let lot = cargo.take_with_basis(holder, good, 3)[0];
     cargo.add_titled_lot(holder, good, row, None, lot);

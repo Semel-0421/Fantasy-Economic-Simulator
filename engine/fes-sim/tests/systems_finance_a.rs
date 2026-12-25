@@ -4,7 +4,7 @@
 //! `InfrastructureTests.NationRoads_*`, `MoneyTests.Employment_FollowsRealSpending`).
 use crate::common;
 
-use common::build_sample;
+use common::{build_sample, build_written_roads};
 use fes_core::Fx;
 use fes_sim::agents::defense::DefenseSystem;
 use fes_sim::agents::labor_market::levy_surplus;
@@ -17,7 +17,7 @@ use fes_sim::world::{NodeBanks, NodeTable, RoadState, RouteTable};
 use fes_sim::{Simulation, System};
 
 fn wage(employment_permille: i64) -> i64 {
-    let mut sim = build_sample(&[]);
+    let mut sim = build_written_roads(&[]);
     let seed = sim.context().seed();
     let config = sim.context().services.database.config.clone();
     let world = &mut sim.context_mut().world;
@@ -98,7 +98,7 @@ fn city_nation(sim: &Simulation) -> usize {
 
 #[test]
 fn nation_roads_are_kept_from_the_reserve_or_decay() {
-    let mut sim = build_sample(&[]);
+    let mut sim = build_written_roads(&[]);
     let config = sim.context().services.database.config.clone();
     let nation = city_nation(&sim);
     let roads = sim.world().get::<RoadState>();
@@ -139,7 +139,7 @@ fn nation_roads_are_kept_from_the_reserve_or_decay() {
 
 #[test]
 fn nation_roads_are_not_kept_with_the_players_deposit() {
-    let mut sim = build_sample(&[]);
+    let mut sim = build_written_roads(&[]);
     let config = sim.context().services.database.config.clone();
     let nation = city_nation(&sim);
     let paved = route(&sim, "aur_n1_r1_c1", "aur_n1_r1_c2");

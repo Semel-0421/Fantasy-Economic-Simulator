@@ -320,7 +320,9 @@ fn a_finished_project_is_kept_across_a_new_year_while_held() {
 /// Every route of the map data is paved and a highway, so only a trail is left to pick.
 #[test]
 fn state_road_sites_skip_trails() {
-    let mut sim = stage(1000).sim;
+    let source = fes_data::FileDataSource::new(fes_core::testing::written_roads_data_dir());
+    let builder = crate::SimulationBuilder::from_data(&source, 42).unwrap();
+    let mut sim = builder.build().unwrap();
     let ctx = sim.context_mut();
     let data = ctx.services.map.routes.len();
     assert!(ctx.services.get::<RouteTable>().count() > data);

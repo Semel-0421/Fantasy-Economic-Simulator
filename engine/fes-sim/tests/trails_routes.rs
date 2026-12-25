@@ -1,7 +1,7 @@
 //! Trails in the route table (hex trails, spec 5.3 and 7): ids, both ways, and who skips them.
 use crate::common;
 use common::trails::{node, route, routes, NoTiles, TrailMap, EAST, WEST};
-use common::{build, build_sample, sample_config};
+use common::{build, build_written_roads, written_roads_config};
 use fes_core::RouteTerrain;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::start::history::{apply_due, plan, HistoryEvent, HistoryKind, HistoryLog};
@@ -23,8 +23,8 @@ fn data_routes(sim: &Simulation) -> usize {
 
 #[test]
 fn data_routes_keep_their_ids_and_trails_follow() {
-    let with = build_sample(&[]);
-    let without = build(&NoTiles(sample_config(&[])), 42);
+    let with = build_written_roads(&[]);
+    let without = build(&NoTiles(written_roads_config(&[])), 42);
     let (table, old) = (routes(&with), routes(&without));
     let count = data_routes(&with);
     assert_eq!(old.count(), count);
@@ -44,7 +44,7 @@ fn data_routes_keep_their_ids_and_trails_follow() {
 
 #[test]
 fn both_directions_exist_with_equal_turns_and_charge() {
-    let sim = build_sample(&[]);
+    let sim = build_written_roads(&[]);
     let table = routes(&sim);
     let first = paths(&sim).first_route;
     for k in 0..paths(&sim).tiles.len() {
@@ -220,9 +220,9 @@ fn history_region_adjacency_ignores_trails() {
             .world_prehistory_weeks = 52;
         plan(sim.context()).unwrap()
     };
-    let with = events(&sample_config(&[]));
+    let with = events(&written_roads_config(&[]));
     assert!(!with.events().is_empty());
-    assert_eq!(with, events(&NoTiles(sample_config(&[]))));
+    assert_eq!(with, events(&NoTiles(written_roads_config(&[]))));
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn trip_quote_view_works_on_a_trail() {
 
 #[test]
 fn restore_roads_rebuilds_the_same_trails() {
-    let mut sim = new_road_due(build_sample(&[]));
+    let mut sim = new_road_due(build_written_roads(&[]));
     apply_due(sim.context_mut()).unwrap();
     assert!(!sim.world().get::<HistoryLog>().applied().is_empty());
     let services = &sim.context().services;

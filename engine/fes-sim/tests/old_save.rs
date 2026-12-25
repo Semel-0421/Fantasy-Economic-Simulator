@@ -1,5 +1,5 @@
 //! Legacy format and mismatched definitions are rejected at their respective boundaries.
-use fes_core::testing::free_data_dir;
+use fes_core::testing::{free_data_dir, written_roads_data_dir};
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_save::{read_save, write_save, SaveError};
@@ -196,7 +196,7 @@ fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
     let development = DevelopmentState::new(0, 0, 0, 0, 0);
     let read = |version| development.reads_version(version);
     assert!(read(3) && !read(section("agents.development").version) && !read(2));
-    let source = RunConfig(FileDataSource::new(free_data_dir()));
+    let source = RunConfig(FileDataSource::new(written_roads_data_dir()));
     let db = GameDatabase::load(&source).expect("database");
     let map = MapDef::load(&source).expect("map");
     // The definitions changed since the save was recorded: it takes their hash, so the section

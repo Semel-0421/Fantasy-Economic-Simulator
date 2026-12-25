@@ -1,7 +1,7 @@
 //! Who uses the trails (hex trails, spec 7): trade, the request board and the map view.
 use crate::common;
 use common::trails::{node, route, routes, TrailMap, EAST, EAST_CITY, WEST, WEST_CITY};
-use common::{build_sample, coin_gap, quiet_merchants};
+use common::{build_written_roads, coin_gap, quiet_merchants};
 use fes_core::QualityGrade;
 use fes_sim::agents::facilities::MODE_AUTOMATED;
 use fes_sim::agents::groups::KIND_COMPANY;
@@ -142,7 +142,7 @@ fn turns_to_east(sim: &mut Simulation) -> Option<i32> {
 
 #[test]
 fn the_map_view_lists_trails_with_their_tiles() {
-    let sim = build_sample(&[]);
+    let sim = build_written_roads(&[]);
     let map = views::map(sim.context());
     let tiles = sim.context().services.map.tiles.as_ref().expect("tiles");
     let nodes = sim.context().services.get::<NodeTable>();

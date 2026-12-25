@@ -73,7 +73,7 @@ priority = 100
 # The engine works in several threads: beside three other tests this one took 592 s, alone 406 s.
 threads-required = 2
 
-# The eight tests on the shared full-scale start (`shared_world::fullscale_arrival`). The one above
+# The seven tests on the shared full-scale start (`shared_world::fullscale_arrival`). The one above
 # has the longest limit, so it starts first and builds the start. One at a time, the others load
 # the file, and none spends its own limit waiting for the build.
 [[profile.default.overrides]]
@@ -85,7 +85,6 @@ binary_id(=fes-sim::integration) & (
   | test(=stock_market::far_share_is_bought_and_sold_at_a_unified_exchange)
   | test(=stock_market::far_purchase_is_refused_when_the_far_reserve_is_short)
   | test(=stock_market::nation_without_a_capital_branch_has_no_unified_exchange)
-  | test(=stock_market::stock_market_views_cover_every_continent_and_nation)
   | test(=stock_market::far_sale_into_a_fund_buys_units)
 )
 '''

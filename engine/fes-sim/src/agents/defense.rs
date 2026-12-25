@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn guarded_routes_skip_trails() {
         let sim = crate::SimulationBuilder::from_data(
-            &fes_data::FileDataSource::new(fes_core::testing::flat_free_data_dir()),
+            &fes_data::FileDataSource::new(fes_core::testing::written_roads_data_dir()),
             42,
         )
         .unwrap()

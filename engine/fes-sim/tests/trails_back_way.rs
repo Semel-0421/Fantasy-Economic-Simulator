@@ -3,7 +3,7 @@
 use crate::common;
 use common::metals::assert_physical_balance;
 use common::trails::{node, route, routes, TrailMap, EAST, EAST_CITY, WEST, WEST_CITY};
-use common::{assert_conserved, assert_saved_and_loaded, build_sample};
+use common::{assert_conserved, assert_saved_and_loaded, build_written_roads};
 use fes_core::{DetRandom, Fx};
 use fes_sim::agents::cargo::{merchant_holder, CargoTable, PLAYER_CART};
 use fes_sim::agents::money_ledger::state_account;
@@ -304,7 +304,7 @@ fn on_trails(sim: &Simulation) -> usize {
 
 #[test]
 fn ten_weeks_with_trail_trade_keep_the_coins_and_the_metal_goods() {
-    let mut sim = build_sample(&[]);
+    let mut sim = build_written_roads(&[]);
     let mut trips = 0;
     for week in 0..10 {
         sim.step().expect("step");
@@ -348,7 +348,7 @@ fn tolls_by_trail(sim: &Simulation) -> (Vec<Record>, usize) {
 /// its figures.
 #[test]
 fn a_quarter_with_trail_trade_is_published_and_saved() {
-    let mut sim = build_sample(&[]);
+    let mut sim = build_written_roads(&[]);
     let (mut trips, mut loads) = (0, 0);
     for week in 0..WEEKS_PER_QUARTER + 2 {
         sim.step().expect("step");

@@ -4,12 +4,12 @@ use crate::agents::intermediation::Shipment;
 use crate::agents::ContractTable;
 use crate::stats::Account;
 use crate::{SimClock, SimulationBuilder};
-use fes_core::{testing::flat_free_data_dir, Fx, SimDetail};
+use fes_core::{testing::written_roads_data_dir, Fx, SimDetail};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 #[test]
 fn outstanding_shipments_reserve_capacity_in_consecutive_weeks() {
-    let source = FileDataSource::new(flat_free_data_dir());
+    let source = FileDataSource::new(written_roads_data_dir());
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.lod_mode = 2;
     let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
@@ -158,7 +158,7 @@ impl DispatchRig {
     }
 
     fn build_with(build: impl FnOnce(SimulationBuilder) -> Result<Simulation, SimError>) -> Self {
-        let data = FileDataSource::new(flat_free_data_dir());
+        let data = FileDataSource::new(written_roads_data_dir());
         let mut database = GameDatabase::load(&data).unwrap();
         let config = &mut database.config;
         config.lod_mode = 2;

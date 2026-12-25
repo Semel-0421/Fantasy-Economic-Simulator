@@ -1,7 +1,7 @@
 //! Sample-world helpers shared by the merchant tests (C# `TestWorlds`).
 // Kept: each integration test binary includes this module and uses only some of its helpers.
 #![allow(dead_code)]
-use fes_core::testing::flat_free_data_dir;
+use fes_core::testing::{flat_free_data_dir, written_roads_data_dir};
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_sim::agents::facilities::FacilityTable;
@@ -76,7 +76,17 @@ impl DataSource for Sample {
 
 /// C# `TestWorlds.SampleConfig`: the shipped config with these `key,value` rows replaced.
 pub fn sample_config(lines: &[&str]) -> Sample {
-    let inner = FileDataSource::new(data_dir());
+    flat_config(data_dir(), lines)
+}
+
+/// `sample_config` over the sample map `fixtures/written_roads`: for rules of written land routes
+/// and trails, and for scenes that need the places of that map.
+pub fn written_roads_config(lines: &[&str]) -> Sample {
+    flat_config(written_roads_data_dir(), lines)
+}
+
+fn flat_config(dir: PathBuf, lines: &[&str]) -> Sample {
+    let inner = FileDataSource::new(dir);
     let base = inner.read_text(CONFIG_FILE).expect("config.csv");
     // Small-map unit tests keep the flat start (living-start spec 7.1) unless they ask for the
     // living start with their own `world.sized_start` or `world.prehistory_weeks` row.
@@ -131,6 +141,11 @@ pub fn build(source: &dyn DataSource, seed: u64) -> Simulation {
 /// C# `TestWorlds.BuildSample`.
 pub fn build_sample(lines: &[&str]) -> Simulation {
     build(&sample_config(lines), 42)
+}
+
+/// `build_sample` over the map of `written_roads_config`.
+pub fn build_written_roads(lines: &[&str]) -> Simulation {
+    build(&written_roads_config(lines), 42)
 }
 
 /// `build_sample` with goods that never spoil.

@@ -781,7 +781,10 @@ fn share_income_is_taxed_at_the_year_end() {
 
 #[test]
 fn stock_market_views_cover_every_continent_and_nation() {
-    let sim = fullscale_arrival();
+    // The views need the full map, not its history.
+    let (mut db, map) = common::seasons::database("fullscale");
+    db.config.world_prehistory_weeks = 0;
+    let mut sim = common::seasons::build((db, map)).expect("a start that fits");
     let p = places(&sim);
     let markets = sim.world().get::<AssetMarkets>();
     assert_eq!(
@@ -791,7 +794,6 @@ fn stock_market_views_cover_every_continent_and_nation() {
     let exchanges = views::unified_exchanges(sim.context());
     assert_eq!(exchanges.len(), markets.nation_count);
     let far = markets.nation_continent[p.far_nation as usize];
-    let mut sim = sim;
     stand_at(&mut sim, p.branch);
     let here = views::exchange_of(sim.context(), p.continent as i32);
     assert!(here

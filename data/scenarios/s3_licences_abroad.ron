@@ -1,8 +1,8 @@
 // Scenario 3 (spec 5.5): licences and trade between nations. Played and tuned in
-// engine/fes-sim/tests/scenario_s3.rs. The full-scale world has no sea routes and its map is a
-// tree, so the voyage is overland from the home city up through k0n0 and the continent's hub k0
-// down to a town of the neighbouring nation k0n1; licences are sold at every town in this scenario
-// (licences_anywhere). The licensed good is {solith_jewellery}, the catalogue's intended one.
+// engine/fes-sim/tests/scenario_s3.rs. The full-scale world has no sea routes, so the voyage is
+// overland from the home city over the border and through k0n1 to one of its towns; licences are
+// sold at every town in this scenario (licences_anywhere). The licensed good is
+// {solith_jewellery}, the catalogue's intended one.
 // After 20 weeks of full-scale prehistory and 36 warm-up weeks, the shelf in k0n0r0c0 is filled up
 // to eight Mid-grade units from the shelves of the continent's goldsmiths. The week-12 shortage
 // starts while the player is on the road.
@@ -12,7 +12,7 @@
 (
     id: "s3_licences_abroad",
     title: "Licences and Trade Abroad",
-    intro: "Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation's licence for {solith_jewellery} before you sell.",
+    intro: "Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n1r1c1, k0n1r1c0 and k0n1r0c4 to k0n1r0c1, then buy that nation's licence for {solith_jewellery} before you sell.",
     seed: 7,
     start_node: "k0n0r0c0",
     start_coins: 3000000,
@@ -29,9 +29,9 @@
         (id: "shortage", trigger: Week(12), effects: [
             PriceShock(node: "k0n1", good: "solith_jewellery", percent: 2800, weeks: 30, text: "k0n1 is short of this jewellery and will pay much more for it over the next weeks."),
         ]),
-        (id: "road_warning", trigger: PlayerAt("k0"), fallback_week: 20, effects: [
-            Dialog("Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value."),
-            Raid(from: "k0", to: "k0n1", loss_permille: 500),
+        (id: "road_warning", trigger: PlayerAt("k0n1r1c1"), fallback_week: 20, effects: [
+            Dialog("Robbers are watching the road from k0n1r1c1 to k0n1r1c0. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value."),
+            Raid(from: "k0n1r1c1", to: "k0n1r1c0", loss_permille: 500),
         ]),
         (id: "abroad", trigger: PlayerAt("k0n1r0c1"), fallback_week: 99, effects: [
             Dialog("Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it."),

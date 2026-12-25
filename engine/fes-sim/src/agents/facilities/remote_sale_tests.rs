@@ -25,12 +25,12 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances, RouteTable, StartMark};
 use crate::{SimClock, SimContext};
 use crate::{Simulation, SimulationBuilder};
-use fes_core::testing::{free_data_dir, fullscale_data_dir};
+use fes_core::testing::{fullscale_data_dir, written_roads_data_dir};
 use fes_core::{Fx, SimDetail};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 fn facility_sim(mode: i32) -> Simulation {
-    sale_sim(mode, FileDataSource::new(free_data_dir()))
+    sale_sim(mode, FileDataSource::new(written_roads_data_dir()))
 }
 
 #[test]

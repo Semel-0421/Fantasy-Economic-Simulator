@@ -42,7 +42,7 @@ use crate::schedule::TierSchedule;
 use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::SimClock;
-use fes_core::{DetRandom, Fx};
+use fes_core::{DetRandom, Fx, WorldLevel};
 use std::collections::BTreeMap;
 
 /// A rule taken away.
@@ -332,7 +332,9 @@ impl Play {
             if self.chance(80) {
                 self.relocate();
             }
-            prepare_company_tax_periods(self.firm_mut().ctx_mut());
+        }
+        prepare_company_tax_periods(self.firm_mut().ctx_mut());
+        if self.abroad.is_some() {
             self.outside()?;
         }
         match self.rng.next_int(18) {
@@ -1357,11 +1359,11 @@ fn node_currency(firm: &Firm, node: i32) -> i32 {
     crate::world::node_currency(firm.nodes(), node)
 }
 
-/// A place where a coin of the company buys four. The households of both places are rich.
+/// A city where a coin of the company buys four. The households of both places are rich.
 fn open_exchange(firm: &mut Firm) -> i32 {
     let (nodes, domestic) = (firm.nodes(), firm.currency());
-    let mut all = 0..nodes.count() as i32;
-    let abroad = all
+    let mut cities = (0..nodes.count() as i32).filter(|&n| nodes.level_of(n) == WorldLevel::City);
+    let abroad = cities
         .find(|&node| node_currency(firm, node) != domestic)
         .unwrap();
     let rates = &mut firm.world_mut().get_mut::<CurrencyState>().exchange_rate;

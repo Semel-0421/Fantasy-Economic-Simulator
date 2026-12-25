@@ -14,7 +14,7 @@ use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
 use crate::world::{NodeTable, NodeTolls, RouteTable};
 use crate::{SimContext, Simulation, SimulationBuilder};
-use fes_core::{testing::flat_free_data_dir, Fx, RouteTerrain, SimDetail};
+use fes_core::{testing::written_roads_data_dir, Fx, RouteTerrain, SimDetail};
 use fes_data::FileDataSource;
 use std::sync::Arc;
 
@@ -119,7 +119,7 @@ fn run_single_route(ctx: &mut SimContext, route: usize, from: usize, to: usize, 
 }
 
 fn flow_simulation() -> Simulation {
-    let data = FileDataSource::new(flat_free_data_dir());
+    let data = FileDataSource::new(written_roads_data_dir());
     let mut sim = SimulationBuilder::from_data(&data, 42)
         .unwrap()
         .build()

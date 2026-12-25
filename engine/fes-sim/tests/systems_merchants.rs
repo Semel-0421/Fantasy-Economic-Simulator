@@ -4,7 +4,8 @@
 use crate::common;
 
 use common::{
-    build, build_sample, continent_count, continent_money, sample_config, sample_with_config,
+    build, build_sample, build_written_roads, continent_count, continent_money, sample_config,
+    sample_with_config,
 };
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, QualityGrade, SimDetail, WorldLevel};
@@ -187,7 +188,7 @@ fn small_groups_stay_on_their_continent_and_carry_licensed_goods_only_with_licen
 
 #[test]
 fn merchant_below_zero_cash_is_replaced_at_home() {
-    let mut sim = build_sample(&["merchants.must_act,0", "merchants.join_permille,0"]);
+    let mut sim = build_written_roads(&["merchants.must_act,0", "merchants.join_permille,0"]);
     step(&mut sim); // LOD is set on the first turn
     let a = (0..agents(&sim).count())
         .find(|&m| detailed(&sim, agents(&sim).node[m]) && agents(&sim).destination[m] < 0)

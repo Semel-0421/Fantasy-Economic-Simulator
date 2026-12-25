@@ -2,7 +2,7 @@
 //! payment from escrow, the deadline, bankruptcy and saving mid-delivery.
 use crate::common;
 
-use common::{build_sample, continent_count, continent_money, sample_config};
+use common::{build_written_roads, continent_count, continent_money, written_roads_config};
 use fes_sim::agents::facilities::MODE_AUTOMATED;
 use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
 use fes_sim::agents::{AgentTable, CargoTable, FacilityTable, InputStore, LodState};
@@ -90,7 +90,7 @@ fn reachable_source(sim: &Simulation, node: i32, good: i32) -> i32 {
 fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
     let mut config = vec![NO_DIVIDENDS];
     config.extend_from_slice(extra);
-    let mut sim = common::build(&sample_config(&config), 42);
+    let mut sim = common::build(&written_roads_config(&config), 42);
     let (f, good) = find_one_input_facility(&sim);
     let node = sim.world().get::<FacilityTable>().node[f];
     let source = if far {
@@ -377,7 +377,7 @@ fn save_mid_delivery_resumes_identically() {
 
 #[test]
 fn next_hop_follows_the_shortest_path() {
-    let sim = build_sample(&[]);
+    let sim = build_written_roads(&[]);
     let routes = sim.context().services.get::<RouteTable>();
     let roads = sim.context().services.get::<RoadDistances>();
     let nodes = sim.context().services.get::<NodeTable>().count() as i32;

@@ -219,8 +219,8 @@ impl ProductionJob<'_> {
         lines
     }
 
-    /// A release changes what the plan was read from, and another mine the crown's budget; else only
-    /// what others changed is read again.
+    /// A release changes what the plan was read from, and another seller of coin metal the crown's
+    /// budget; else only what others changed is read again.
     fn renew(
         &self,
         f: usize,
@@ -229,11 +229,17 @@ impl ProductionJob<'_> {
         marks: &CellMarks,
         lines: &mut Refreshed,
     ) {
-        if released || self.metal_allowance.contains_key(&f) {
+        if released || self.makes_coin_metal(f) {
             *plan = self.plan(f);
         } else {
             self.refresh(f, plan, marks, lines);
         }
+    }
+
+    fn makes_coin_metal(&self, f: usize) -> bool {
+        self.range(f)
+            .filter(|&k| self.lines.is_input[k] == 0)
+            .any(|k| self.metal.goods.contains_key(&self.lines.good[k]))
     }
 
     /// What `run_facility` reads before it changes anything but the store caps.

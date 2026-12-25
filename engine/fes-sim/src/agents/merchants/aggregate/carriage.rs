@@ -274,8 +274,9 @@ impl DetailedJob<'_> {
         quantity_room.min(if unit > 0 { free / unit } else { quantity_room }) as i32
     }
 
+    /// A signed load finishes, whatever became of its entry.
     fn aggregate_route(&self, origin: i32, destination: i32) -> Option<AggregateRoute> {
-        AggregateRoute::between(self.p.roads, self.p.routes, origin, destination)
+        AggregateRoute::under_way(self.p.roads, self.p.routes, origin, destination)
     }
 
     fn send_aggregate_dispatch(

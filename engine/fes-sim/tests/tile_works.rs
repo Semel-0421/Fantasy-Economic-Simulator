@@ -5,14 +5,17 @@ use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::Fx;
 use fes_data::{RoadGrade, TileTerrain};
 use fes_save::{read_save, write_save, RawSection};
+use fes_sim::agents::cargo::PLAYER_CART;
 use fes_sim::agents::development::StateProject;
 use fes_sim::agents::places::project_kind;
 use fes_sim::agents::tile_works::TileWorksSystem;
-use fes_sim::agents::DevelopmentState;
+use fes_sim::agents::{CargoTable, DevelopmentState, PlayerState};
+use fes_sim::commands::travel::{trade_licenses_needed, Travel};
+use fes_sim::scenario::{PendingRaid, ScenarioRules};
 use fes_sim::world::{
     LandSource, NodeTable, RoadDistances, RoadState, RouteHazards, RouteTable, TileRoads, Way,
 };
-use fes_sim::{Simulation, System};
+use fes_sim::{Command, Simulation, System};
 use std::path::PathBuf;
 
 const SECTION: &str = "world.tile_roads";
@@ -213,21 +216,26 @@ fn the_payment_and_the_table_use_one_charge() {
     }
 }
 
+/// A road tile between two places: without its road some pairs lose their entry.
+fn tile_between_places(sim: &Simulation) -> usize {
+    let table = routes(sim);
+    let tiles = sim.context().services.map.tiles.as_ref().unwrap();
+    let free = |&&t: &&u32| tiles.node_key[t as usize].is_none();
+    let inner = |r: usize| {
+        let entry = table.entry(r).filter(|e| e.road && e.tiles.len() > 2)?;
+        let inner = &entry.tiles[1..entry.tiles.len() - 1];
+        inner.iter().find(free).copied()
+    };
+    let tile = (0..table.count()).find_map(inner);
+    tile.expect("a tile between two places") as usize
+}
+
 /// What is kept by route follows its pair of places when the entries change.
 #[test]
 fn works_follow_their_pair_into_the_new_table() {
     let mut sim = small();
     let old = routes(&sim).clone();
-    // Take the road off one tile between two places: some pairs lose their road entry.
-    let cut = (0..old.count())
-        .filter_map(|r| Some(old.entry(r)?).filter(|e| e.road && e.tiles.len() > 2))
-        .find_map(|entry| {
-            let inner = &entry.tiles[1..entry.tiles.len() - 1];
-            let tiles = sim.context().services.map.tiles.as_ref().unwrap();
-            let free = |&&t: &&u32| tiles.node_key[t as usize].is_none();
-            inner.iter().find(free).copied()
-        })
-        .expect("a tile between two places");
+    let cut = tile_between_places(&sim);
     let marks = |r: usize| (r as i32 % 7, 100 + r as i32);
     for r in 0..old.count() {
         // Conditions of zero: the marks are no paving of their own.
@@ -245,7 +253,7 @@ fn works_follow_their_pair_into_the_new_table() {
     let projects = (0..old.count() as i32).map(project).collect();
     world.get_mut::<DevelopmentState>().projects = projects;
     let roads = world.get_mut::<TileRoads>();
-    roads.set_grade(cut as usize, RoadGrade::None);
+    roads.set_grade(cut, RoadGrade::None);
     assert!(run(&mut sim));
     let new = routes(&sim);
     assert_ne!(old.from, new.from, "the cut changes the entries");
@@ -274,6 +282,59 @@ fn works_follow_their_pair_into_the_new_table() {
     let expected: Vec<i32> = kept.iter().map(|&(_, now)| now as i32).collect();
     assert_eq!(ends, expected);
     assert_tables_follow_the_roads(&sim);
+}
+
+/// A scripted raid waits for its pair of places, not for a number in the table.
+#[test]
+fn a_raid_waits_for_its_way_across_a_rebuild() {
+    let mut sim = small();
+    let old = routes(&sim).clone();
+    let cut = tile_between_places(&sim);
+    let roads = sim.context_mut().world.get_mut::<TileRoads>();
+    roads.set_grade(cut, RoadGrade::None);
+    assert!(run(&mut sim));
+    let (new, nodes) = (routes(&sim), sim.context().services.get::<NodeTable>());
+    let moved = |&r: &usize| {
+        let now = new.between(old.from[r], old.to[r], Way::Land);
+        now.is_some_and(|now| now != r) && trade_licenses_needed(nodes, new, r).next().is_none()
+    };
+    let before = (0..new.count().min(old.count())).find(moved);
+    let before = before.expect("a pair with another id");
+    let raid = PendingRaid {
+        from: old.from[before],
+        to: old.to[before],
+        loss_permille: 200,
+    };
+    let other = (new.from[before], new.to[before]);
+    let ctx = sim.context_mut();
+    let mut rules = ScenarioRules::scenario();
+    rules.pending_raids.push(raid);
+    ctx.services.add(rules).unwrap();
+    let player = ctx.world.get_mut::<PlayerState>();
+    player.coins.fill(1_000_000);
+    let cargo = ctx.world.get_mut::<CargoTable>();
+    cargo.change(PLAYER_CART, 0, 10);
+    let mut held_after = |from: i32, to: i32| {
+        let ctx = sim.context_mut();
+        let player = ctx.world.get_mut::<PlayerState>();
+        player.node = from;
+        player.travel_destination = -1;
+        let trip = Travel {
+            destination: to,
+            way: None,
+            guards: false,
+            insurance: false,
+        };
+        trip.apply(ctx);
+        let cargo = ctx.world.get::<CargoTable>();
+        cargo.quantity_of(PLAYER_CART, 0)
+    };
+    assert_eq!(
+        held_after(other.0, other.1),
+        10,
+        "the old id is another way"
+    );
+    assert_eq!(held_after(raid.from, raid.to), 8);
 }
 
 #[test]

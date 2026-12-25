@@ -16,7 +16,7 @@ use crate::commands::RejectCode as Code;
 use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
-use crate::scenario::ScenarioRules;
+use crate::scenario::{PendingRaid, ScenarioRules};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
@@ -617,11 +617,12 @@ fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: 
 
 /// Takes the scripted raid waiting on `route` (scenarios only): its cargo loss in permille.
 fn take_raid(ctx: &mut SimContext, route: i32) -> Option<i32> {
-    let rules = ctx
-        .services
-        .try_get_mut::<crate::scenario::ScenarioRules>()?;
-    let i = rules.pending_raids.iter().position(|r| r.0 == route)?;
-    Some(rules.pending_raids.remove(i).1)
+    let routes = ctx.services.get::<RouteTable>();
+    let ends = (routes.from[route as usize], routes.to[route as usize]);
+    let rules = ctx.services.try_get_mut::<ScenarioRules>()?;
+    let waits = |raid: &PendingRaid| (raid.from, raid.to) == ends;
+    let i = rules.pending_raids.iter().position(waits)?;
+    Some(rules.pending_raids.remove(i).loss_permille)
 }
 
 /// C# `Encounters.TakeCargo`: takes `share` of every carried good; returns what was lost.

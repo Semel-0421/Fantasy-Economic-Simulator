@@ -10,7 +10,7 @@ use fes_sim::economy::{
     metal_flows::MetalFlows,
     treasure::{keep, Holder, Treasure},
 };
-use fes_sim::scenario::ScenarioRules;
+use fes_sim::scenario::{PendingRaid, ScenarioRules};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::{Command, Simulation};
 
@@ -35,8 +35,13 @@ fn lost_cargo_is_counted_once() {
         guards: false,
         insurance: false,
     };
+    let raid = PendingRaid {
+        from: routes.from[route],
+        to: trip.destination,
+        loss_permille: 200,
+    };
     let player = ctx.world.get_mut::<PlayerState>();
-    player.node = routes.from[route];
+    player.node = raid.from;
     player.coins.fill(1_000_000);
     ctx.world
         .get_mut::<CargoTable>()
@@ -44,7 +49,7 @@ fn lost_cargo_is_counted_once() {
     ctx.world.get_mut::<MetalFlows>().start[SOLITH] += 18_000;
     ctx.services
         .add(ScenarioRules {
-            pending_raids: vec![(route as i32, 200)],
+            pending_raids: vec![raid],
             ..Default::default()
         })
         .unwrap();

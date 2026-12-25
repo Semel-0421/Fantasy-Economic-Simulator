@@ -242,11 +242,11 @@ fn paving_changes_no_pair() {
         };
         let bare = pairs(&sample);
         for every in 1..6 {
-            for tile in 0..sample.tiles().terrain.len() {
-                if sample.roads.grade(tile) != RoadGrade::None {
-                    let paved = [RoadGrade::Road, RoadGrade::Paved][usize::from(tile % every == 0)];
-                    sample.roads.set_grade(tile, paved);
-                }
+            let tiles = 0..sample.tiles().terrain.len();
+            let road = |&tile: &usize| sample.roads.grade(tile) != RoadGrade::None;
+            for tile in tiles.filter(road).collect::<Vec<_>>() {
+                let paved = [RoadGrade::Road, RoadGrade::Paved][usize::from(tile % every == 0)];
+                sample.roads.set_grade(tile, paved);
             }
             sample.roads.settle();
             assert_eq!(pairs(&sample), bare, "seed {seed}: every {every}");

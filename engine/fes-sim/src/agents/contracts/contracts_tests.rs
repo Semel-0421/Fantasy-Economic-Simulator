@@ -72,6 +72,7 @@ fn books(table: &mut ContractTable) {
             company: 1,
             stake: 300,
             base: 250,
+            owed: 12,
             currency: 0,
             liability: Liability::Unlimited,
         },
@@ -109,9 +110,9 @@ fn books(table: &mut ContractTable) {
 }
 
 #[test]
-fn section_14_round_trips_both_books() {
+fn the_section_round_trips_both_books() {
     let mut table = ContractTable::default();
-    assert_eq!(table.version(), 14);
+    assert_eq!(table.version(), 15);
     assert_eq!(reread(&table), table);
     books(&mut table);
     let restored = reread(&table);

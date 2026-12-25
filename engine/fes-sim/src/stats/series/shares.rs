@@ -63,7 +63,7 @@ impl Ring {
 pub(crate) enum Since {
     /// One is now `.0 / .1`, by the bonus issues and the consolidations.
     Split(i128, i128),
-    /// They are all gone, by a write-off or a consolidation to none: the shares of today are a
+    /// They are all gone, by a write-off: the shares of today are a
     /// new listing.
     Cancelled,
 }
@@ -269,6 +269,7 @@ impl ShareHistory {
 mod tests {
     use super::*;
     use crate::agents::share_capital::{with_desk, Desk};
+    use crate::agents::GroupTable;
     use crate::stats::{transfer, Account, TransferKind};
 
     fn listing(facility: i32, price: i64) -> Listed {
@@ -515,9 +516,9 @@ mod tests {
         }
     }
 
-    /// The desk floors each holding, so small ones go to nothing.
+    /// The desk floors each holding; one that would leave no share is not carried out.
     #[test]
-    fn the_desk_consolidates_a_company_to_no_shares() {
+    fn the_desk_never_consolidates_a_company_to_no_shares() {
         let mut sim = crate::stats::journal_tests::fixture();
         let ctx = sim.context_mut();
         let mut history = ShareHistory::default();
@@ -539,16 +540,18 @@ mod tests {
             TransferKind::Seeding,
         );
         let issuer = ShareIssuer::Facility(f);
-        for (turn, count) in [(14, 9), (15, 0)] {
+        for (turn, done) in [(14, true), (15, false)] {
             ctx.clock_mut().turn = turn;
-            with_desk(ctx, |desk| assert!(desk.consolidate(issuer, 10)));
+            let coins = ctx.world.get::<GroupTable>().cash[group as usize];
+            with_desk(ctx, |desk| assert_eq!(desk.consolidate(issuer, 10), done));
             let config = &ctx.services.database.config;
-            assert_eq!(outstanding(&ctx.world, config, issuer), count);
+            assert_eq!(outstanding(&ctx.world, config, issuer), 9);
+            let paid = coins - ctx.world.get::<GroupTable>().cash[group as usize];
+            assert_eq!(paid > 0, done);
         }
         history.price.retain(|&row, _| row == f);
         history.shares.retain(|&row, _| row == f);
         close(&mut history, ctx, 25);
-        assert!(unmoved(&history));
-        assert_eq!(history.price[&f].values.len(), 1);
+        assert_eq!(history.price[&f].values.len(), 2);
     }
 }

@@ -1,64 +1,16 @@
-//! Agents trade, society and policy registration over all 4 runs; whole-save byte checks live in
-//! `build.rs`.
-use fes_core::testing::fixtures_dir;
+//! Agents trade, society and policy registration; whole-save byte checks live in `build.rs`.
 use fes_core::testing::flat_free_data_dir as free_data_dir;
-use fes_data::database::{GameDatabase, CONFIG_FILE};
-use fes_data::{DataError, DataSource, FileDataSource, MapDef};
-use fes_save::{read_save, RawSection};
+use fes_data::database::GameDatabase;
+use fes_data::{DataSource, FileDataSource, MapDef};
 use fes_sim::agents::{AgentsModule, LodState, MerchantTripStats};
 use fes_sim::economy::EconomyModule;
 use fes_sim::world::WorldModule;
 use fes_sim::{Module, Services, SimBuilder, SimClock, WorldState};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 fn data_dir() -> PathBuf {
     free_data_dir()
-}
-
-/// The shipped data with `config.csv` rows replaced the way C# `TestWorlds.SampleConfig` does.
-struct Overridden {
-    inner: FileDataSource,
-    config: String,
-}
-
-impl DataSource for Overridden {
-    fn exists(&self, name: &str) -> bool {
-        self.inner.exists(name)
-    }
-
-    fn read_text(&self, name: &str) -> Result<String, DataError> {
-        if name == CONFIG_FILE {
-            Ok(self.config.clone())
-        } else {
-            self.inner.read_text(name)
-        }
-    }
-}
-
-fn overridden_source(run: &Path) -> Overridden {
-    let text = std::fs::read_to_string(run.join("turns.json")).expect("turns.json");
-    let json: serde_json::Value = serde_json::from_str(&text).expect("json");
-    let lines: Vec<String> = json["config"]
-        .as_array()
-        .expect("config")
-        .iter()
-        .map(|v| v.as_str().expect("line").to_string())
-        .collect();
-    let inner = FileDataSource::new(data_dir());
-    let base = inner.read_text(CONFIG_FILE).expect("config.csv");
-    let mut kept: Vec<&str> = base.lines().collect();
-    for line in &lines {
-        let prefix = format!("{},", line.split(',').next().unwrap_or(""));
-        kept.retain(|l| !l.starts_with(&prefix));
-    }
-    let mut config = kept.join("\n").trim_end().to_string();
-    for line in &lines {
-        config.push('\n');
-        config.push_str(line);
-    }
-    config.push('\n');
-    Overridden { inner, config }
 }
 
 /// A builder holding the world, economy and agents modules' registrations for `seed`.
@@ -74,34 +26,18 @@ fn registered(source: &dyn DataSource, seed: u64) -> SimBuilder {
     builder
 }
 
-/// Supplies each recorded run's overrides, seed and `start.save` sections.
-fn for_each_run(mut check: impl FnMut(&Path, &dyn DataSource, u64, &[RawSection])) {
-    let runs = fixtures_dir().join("runs");
-    let mut checked = 0;
-    for entry in std::fs::read_dir(&runs).expect("runs dir") {
-        let dir = entry.expect("entry").path();
-        let Ok(data) = std::fs::read(dir.join("start.save")) else {
-            continue;
-        };
-        let (header, saved) = read_save(&data).expect("save");
-        check(&dir, &overridden_source(&dir), header.seed, &saved);
-        checked += 1;
-    }
-    assert_eq!(checked, 4);
-}
-
 #[test]
 fn unsaved_state_is_allocated_and_not_a_section() {
-    for_each_run(|_, source, seed, saved| {
-        let builder = registered(source, seed);
-        assert!(builder.services.try_get::<LodState>().is_some());
-        assert!(builder.services.try_get::<MerchantTripStats>().is_some());
-        assert!(saved
-            .iter()
-            .all(|s| !s.key.contains("lod") && !s.key.contains("trip")));
-        let nodes = builder.services.get::<fes_sim::world::NodeTable>().count();
-        assert_eq!(builder.services.get::<LodState>().detail.len(), nodes);
-    });
+    let builder = registered(&FileDataSource::new(data_dir()), 1);
+    assert!(builder.services.try_get::<LodState>().is_some());
+    assert!(builder.services.try_get::<MerchantTripStats>().is_some());
+    assert!(builder
+        .world
+        .sections()
+        .iter()
+        .all(|s| !s.key.contains("lod") && !s.key.contains("trip")));
+    let nodes = builder.services.get::<fes_sim::world::NodeTable>().count();
+    assert_eq!(builder.services.get::<LodState>().detail.len(), nodes);
 }
 
 #[test]

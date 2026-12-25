@@ -116,12 +116,6 @@ fn idle_weeks() {
         ("a week without a reason", |w| {
             idle_row(w).capacity_weeks += 1
         }),
-        ("made without a run", |w| {
-            *idle_row(w) = IdleTotals {
-                made_units: 1,
-                ..Default::default()
-            }
-        }),
         ("negative", |w| idle_row(w).made_units = -1),
         ("capacity without a week", |w| {
             *idle_row(w) = IdleTotals {

@@ -112,29 +112,40 @@ impl Desk<'_> {
     /// A partner's part of the profit, in the company's currency; the partner pays the fee.
     /// Returns what left the company.
     pub(crate) fn distribute(&mut self, company: i32, row: i32, coins: i64) -> i64 {
-        self.note_lost(row);
         let pair = (self.company_currency(company), self.row_currency(row));
-        if pair.0 == pair.1 {
-            let purse = &mut WorldPurse { world: self.world };
-            return move_coins(purse, company, row, coins, Purpose::Payout);
-        }
-        let parties = (Account::Group(company), Account::Merchant(row));
-        let fee = (coins, FeePayer::Recipient);
-        let (moved, received) = self.exchange(pair, parties, fee, Purpose::Payout);
-        self.booked(company, row, received, Purpose::Payout);
-        moved
+        self.payout(row, |desk| {
+            if pair.0 == pair.1 {
+                let purse = &mut WorldPurse { world: desk.world };
+                return move_coins(purse, company, row, coins, Purpose::Payout);
+            }
+            let parties = (Account::Group(company), Account::Merchant(row));
+            let fee = (coins, FeePayer::Recipient);
+            let (moved, received) = desk.exchange(pair, parties, fee, Purpose::Payout);
+            desk.booked(company, row, received, Purpose::Payout);
+            moved
+        })
     }
 
-    /// X as it must stand directly before K rises: the coins that come do not fill an old loss.
-    pub(crate) fn note_lost(&mut self, row: i32) {
-        let Some(account) = self.book().accounts.get(&row) else {
-            return;
-        };
+    /// Runs `pay`, which raises K of `row`. If coins reach the row, X becomes what it was directly
+    /// before: they do not fill an old loss. Without coins there was no payout and X stays.
+    pub(crate) fn payout<T>(&mut self, row: i32, pay: impl FnOnce(&mut Self) -> T) -> T {
+        let (lost, coins) = (self.lost_capital(row), self.coins(row));
+        let paid = pay(self);
+        if self.coins(row) > coins {
+            let book = &mut self.world.get_mut::<ContractTable>().partnership;
+            if let (Some(lost), Some(account)) = (lost, book.accounts.get_mut(&row)) {
+                account.lost = lost;
+            }
+        }
+        paid
+    }
+
+    /// The company's capital in the row that is lost now; none for a row without an account.
+    fn lost_capital(&self, row: i32) -> Option<i64> {
+        let account = self.book().accounts.get(&row)?;
         let assets = &row_assets(self.world, self.nodes(), &[], row);
         let figures = RowFigures { account, assets };
-        let lost = (figures.own_left() - figures.left()).max(0);
-        let book = &mut self.world.get_mut::<ContractTable>().partnership;
-        book.accounts.get_mut(&row).expect("read above").lost = lost;
+        Some((figures.own_left() - figures.left()).max(0))
     }
 
     /// Source coins without the payer's fee, and what the payee keeps.

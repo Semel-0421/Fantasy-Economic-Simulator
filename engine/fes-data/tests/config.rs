@@ -1,9 +1,6 @@
-use fes_core::testing::fixture_json;
 use fes_core::testing::free_data_dir;
 use fes_core::testing::fullscale_data_dir;
 use fes_data::{CsvTable, DataError, SimulationConfig};
-use serde_json::Value;
-use std::collections::BTreeMap;
 
 fn shipped_table() -> CsvTable {
     let path = free_data_dir().join("config.csv");
@@ -13,56 +10,6 @@ fn shipped_table() -> CsvTable {
 
 fn shipped_config() -> SimulationConfig {
     SimulationConfig::load(Some(&shipped_table())).expect("shipped config loads")
-}
-
-fn string_map(json: &Value) -> BTreeMap<String, String> {
-    json.as_object()
-        .expect("object")
-        .iter()
-        .map(|(k, v)| (k.clone(), v.as_str().expect("string value").to_string()))
-        .collect()
-}
-
-fn assert_same_effective(actual: &SimulationConfig, expected: &Value) {
-    let expected = string_map(expected);
-    let actual = actual.effective_values();
-    for (key, want) in &expected {
-        assert_eq!(actual.get(key), Some(want), "effective value of '{key}'");
-    }
-    assert_eq!(actual, &expected, "key sets differ");
-}
-
-#[test]
-fn effective_values_match_csharp() {
-    let expected = fixture_json("data/config_effective.json");
-    assert_same_effective(&shipped_config(), &expected);
-}
-
-#[cfg(feature = "parity")]
-#[test]
-fn fields_match_csharp() {
-    let expected = fixture_json("data/config_fields.json");
-    let actual = shipped_config().to_parity_json();
-    let (actual, expected) = (actual.as_object().unwrap(), expected.as_object().unwrap());
-    for (name, want) in expected {
-        assert_eq!(actual.get(name), Some(want), "field {name}");
-    }
-    assert_eq!(actual.len(), expected.len(), "field sets differ");
-}
-
-#[test]
-fn hash_matches_csharp() {
-    let hashes = fixture_json("data/hashes.json");
-    let want: u64 = hashes["config_hash"].as_str().unwrap().parse().unwrap();
-    assert_eq!(shipped_config().compute_hash(), want);
-}
-
-#[test]
-fn missing_key_takes_default() {
-    let expected = fixture_json("data/config_defaults_effective.json");
-    let config = SimulationConfig::load(None).unwrap();
-    assert_same_effective(&config, &expected);
-    assert_same_effective(&SimulationConfig::defaults(), &expected);
 }
 
 #[test]

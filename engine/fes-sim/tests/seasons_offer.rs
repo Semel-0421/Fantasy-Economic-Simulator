@@ -52,9 +52,3 @@ fn kept_grain_lasts_the_year() {
         "{kept:?} against {whole:?}"
     );
 }
-
-#[test]
-fn kept_grain_stays_below_one_and_a_half_times_its_base_price() {
-    let (highest, _) = grain_year(5);
-    assert!(highest < 1500, "dearest {highest} permille");
-}

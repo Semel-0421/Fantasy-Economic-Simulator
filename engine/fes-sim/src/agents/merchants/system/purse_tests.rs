@@ -34,6 +34,7 @@ fn open_account(world: &mut WorldState, nodes: &NodeTable, company: i32, row: us
         company,
         stake: 100,
         base: 100,
+        owed: 0,
         currency,
         liability: Liability::Unlimited,
     };

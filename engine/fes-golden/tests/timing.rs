@@ -4,8 +4,7 @@ use fes_core::testing::fullscale_data_dir;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// Plays turns 0-53 of the full-scale world, checks the first turns' hashes against the C# export,
-/// and prints per-turn and per-system times. Run with
+/// Plays turns 0-53 of the full-scale world and prints per-turn and per-system times. Run with
 /// `cargo test -p fes-golden --release --test timing full_scale -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -14,35 +13,20 @@ fn full_scale_turns_0_to_53() {
     use fes_sim::SimulationBuilder;
     use std::time::Instant;
 
-    let dir = fullscale_data_dir();
-    let source = FileDataSource::new(dir.clone());
+    let source = FileDataSource::new(fullscale_data_dir());
     let mut sim = SimulationBuilder::from_data(&source, 1)
         .and_then(|b| b.build())
         .expect("build full-scale world");
-    let expected: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("turns.json")).expect("turns.json"))
-            .expect("json");
-    let hash_of =
-        |row: &serde_json::Value| -> u64 { row["world_hash"].as_str().unwrap().parse().unwrap() };
-    let rows = expected["turns"].as_array().unwrap();
-    assert_eq!(sim.world_hash(), hash_of(&rows[0]), "turn 0 world hash");
 
     let mut turn_times = Vec::new();
     let mut per_system: BTreeMap<&'static str, Vec<Duration>> = BTreeMap::new();
-    for turn in 0..54usize {
+    for _ in 0..54 {
         let start = Instant::now();
         let times = sim.step_timed().expect("step");
         let total = start.elapsed();
         turn_times.push(total);
         for (id, t) in times {
             per_system.entry(id).or_default().push(t);
-        }
-        if let Some(row) = rows.get(turn + 1) {
-            assert_eq!(
-                sim.world_hash(),
-                hash_of(row),
-                "world hash after turn {turn}"
-            );
         }
     }
     let secs = |d: &Duration| d.as_secs_f64();

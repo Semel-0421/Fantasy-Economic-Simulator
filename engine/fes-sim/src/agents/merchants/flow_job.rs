@@ -64,6 +64,9 @@ pub struct FlowJob<'a> {
 #[cfg(test)]
 mod aggregate_tests;
 mod imports;
+mod shares;
+
+use shares::Outlet;
 
 fn u(i: i32) -> usize {
     i as usize
@@ -440,66 +443,14 @@ impl FlowJob<'_> {
             losses: Vec::new(),
         };
         for n in 0..self.detail.len() {
-            if self.detail[n] == SimDetail::Detailed as u8
-                || self.capacity[n] <= 0
-                || !self.share_capacity(n)
-            {
+            if self.detail[n] == SimDetail::Detailed as u8 || self.capacity[n] <= 0 {
                 continue;
             }
-            let start = self.cell_start[n];
-            for c in start..start + self.cell_count[n] {
-                self.move_cell(n, c, &mut ledger);
+            for outlet in self.share_capacity(n, &ledger.owners) {
+                self.flow(&outlet, &mut ledger);
             }
         }
         ledger.losses
-    }
-
-    /// Each route open to the node's groups gets its part of their capacity, less the longer it
-    /// takes. False when none is open.
-    fn share_capacity(&mut self, n: usize) -> bool {
-        let first = u(self.out_start[n]);
-        let last = first + u(self.out_count[n]);
-        let routes = (first..last)
-            .filter(|&k| {
-                self.cross_flow_raw > 0
-                    || self.continent[u(self.routes.to[u(self.route_index[k])])]
-                        == self.continent[n]
-            })
-            .count() as i64;
-        if routes == 0 {
-            return false;
-        }
-        for k in first..last {
-            let r = u(self.route_index[k]);
-            let cross = self.continent[u(self.routes.to[r])] != self.continent[n];
-            self.route_budget[r] = if self.cross_flow_raw <= 0 && cross {
-                0
-            } else {
-                self.capacity[n] / (routes * i64::from(self.routes.travel_turns[r].max(1)))
-            };
-        }
-        true
-    }
-
-    fn move_cell(&mut self, n: usize, c: i32, ledger: &mut Settlement) {
-        let first = u(self.out_start[n]);
-        let last = first + u(self.out_count[n]);
-        let mut k = first;
-        let coin = self.continent[n];
-        while k < last && ledger.owners.domestic_units(u(c), coin) > 0 {
-            let r = self.route_index[k];
-            k += 1;
-            if self.route_budget[u(r)] <= 0 {
-                continue;
-            }
-            let to_cell = self.find_cell(self.routes.to[u(r)], self.cell_good[u(c)]);
-            if to_cell < 0 {
-                continue;
-            }
-            let mut budget = self.route_budget[u(r)];
-            self.flow(n as i32, c, to_cell, r, &mut budget, ledger);
-            self.route_budget[u(r)] = budget;
-        }
     }
 
     fn find_cell(&self, market: i32, good: i32) -> i32 {
@@ -521,71 +472,62 @@ impl FlowJob<'_> {
     }
 
     /// C# `Move`.
-    fn flow(
-        &mut self,
-        from: i32,
-        from_cell: i32,
-        to_cell: i32,
-        r: i32,
-        budget: &mut i64,
-        ledger: &mut Settlement,
-    ) {
-        let to = self.routes.to[u(r)];
-        let good = self.cell_good[u(from_cell)];
-        let cross = self.continent[u(from)] != self.continent[u(to)];
-        let sell = self.in_origin_coin(from, to, i64::from(self.price[u(to_cell)]));
-        if cross && sell <= 0 {
+    fn flow(&mut self, outlet: &Outlet, ledger: &mut Settlement) {
+        let Outlet {
+            from,
+            cell,
+            to_cell,
+            route,
+            per_unit_raw,
+            margin_raw,
+            ..
+        } = *outlet;
+        let mut budget = self.route_budget[u(route)];
+        let domestic = ledger
+            .owners
+            .domestic_units(u(cell), self.continent[u(from)]);
+        if budget <= 0 || domestic <= 0 {
             return;
         }
-        let buy = i64::from(self.price[u(from_cell)]);
-        let vehicle = self.vehicle_unit_raw[u(from)];
-        let per_unit_raw = Fx::round_shift(self.route_cost_raw[u(r)].wrapping_mul(vehicle));
-        let toll = Fx::mul_int_clamped(sell, self.toll_rate_by(r, good));
-        let margin_raw = ((sell - buy - toll) << Fx::FRACTION_BITS) - per_unit_raw;
-        if margin_raw <= 0 || margin_raw < self.min_margin_raw[u(from)] * buy {
-            return;
-        }
-        if buy <= 0 || from_cell == to_cell {
-            return;
-        }
-        let held = if cross {
+        let held = if outlet.cross {
             ledger
                 .owners
                 .lots
-                .units_before(u(from_cell), ledger.owners.cutoff)
+                .units_before(u(cell), ledger.owners.cutoff)
         } else {
-            ledger
-                .owners
-                .domestic_units(u(from_cell), self.continent[u(from)])
+            domestic
         };
-        let want = self.flow_quantity(
-            from,
-            from_cell,
-            to,
-            sell,
-            margin_raw,
-            *budget,
-            i64::from(held),
-        );
-        if want > 0 {
-            if cross {
-                self.import_owned(
-                    from,
-                    from_cell,
-                    to_cell,
-                    r,
-                    want,
-                    buy,
-                    per_unit_raw,
-                    budget,
-                    ledger,
-                );
-            } else {
-                self.move_owned(
-                    from, from_cell, to_cell, r, want, buy, margin_raw, budget, ledger,
-                );
-            }
+        let want = self.flow_quantity(outlet, budget, i64::from(held));
+        if want <= 0 {
+            return;
         }
+        let buy = i64::from(self.price[u(cell)]);
+        if outlet.cross {
+            self.import_owned(
+                from,
+                cell,
+                to_cell,
+                route,
+                want,
+                buy,
+                per_unit_raw,
+                &mut budget,
+                ledger,
+            );
+        } else {
+            self.move_owned(
+                from,
+                cell,
+                to_cell,
+                route,
+                want,
+                buy,
+                margin_raw,
+                &mut budget,
+                ledger,
+            );
+        }
+        self.route_budget[u(route)] = budget;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -807,31 +749,24 @@ impl FlowJob<'_> {
         rate
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn flow_quantity(
-        &self,
-        from: i32,
-        from_cell: i32,
-        to: i32,
-        sell: i64,
-        margin_raw: i64,
-        budget: i64,
-        stock: i64,
-    ) -> i64 {
-        let good = self.cell_good[u(from_cell)];
+    /// Units of the outlet's good that go this week with `budget` left on the way and `stock` held.
+    fn flow_quantity(&self, outlet: &Outlet, budget: i64, stock: i64) -> i64 {
+        let (from, to) = (outlet.from, outlet.to);
+        let good = self.cell_good[u(outlet.cell)];
         let share = Fx::round_shift(self.flow_share_raw.wrapping_mul(self.spend_raw[u(from)]));
-        let mut quantity = earned_units(Fx::mul_int_raw(stock, share), margin_raw, sell);
+        let asked = Fx::mul_int_raw(stock, share);
+        let mut quantity = earned_units(asked, outlet.margin_raw, outlet.sell);
         let row =
             self.license_row[u(to)] * self.base_good_count + good / QualityGrade::COUNT as i32;
         if self.licensed[u(row)] != 0 {
             quantity = Fx::mul_int_raw(quantity, self.licensed_share_raw);
         }
+        if outlet.cross {
+            quantity = Fx::mul_int_raw(quantity, self.cross_flow_raw);
+        }
         let weight = i64::from(self.good_weight[u(good)]);
         if weight > 0 {
             quantity = quantity.min(budget / weight);
-        }
-        if self.continent[u(from)] != self.continent[u(to)] {
-            quantity = Fx::mul_int_raw(quantity, self.cross_flow_raw);
         }
         quantity.min(stock) // good vehicles can ask for more than there is
     }

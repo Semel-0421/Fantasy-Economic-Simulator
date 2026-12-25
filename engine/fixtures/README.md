@@ -3,6 +3,10 @@
 Recorded by the Rust engine (`fes-golden record`) and checked by `fes-golden check`. Do not edit by hand.
 They began as exports of the C# reference simulation (frozen at `4bf3804`); C# parity ended 2026-11-15 and
 `primitives.json` is the only file kept from the C# era (it is data-free, so `record` never rewrites it).
+
+**Only `primitives.json` is here now.** The other files were removed on 2026-12-25, before the M3 merge, and are
+recorded again on the merged tree with `record --all`; the sections below describe what it writes.
+
 The sections below describe each file; the "C#" names in them are the field names the format kept.
 
 ## Record and check

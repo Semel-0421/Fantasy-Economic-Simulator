@@ -1,0 +1,160 @@
+//! The agents module (C# `AgentsModule.Register`): every agents component, in C# order.
+use super::cargo::CargoTable;
+use super::facilities::FacilityTable;
+use super::genetics::MerchantGenetics;
+use super::groups::{GroupTable, GuildMembershipTable};
+use super::licenses::LicenseTable;
+use super::merchants::AgentTable;
+use super::player::PlayerState;
+use super::seeding::{seed_column, seed_money};
+use super::ship::PlayerShip;
+use super::{add_finance_and_state_tables, add_securities_tables, add_society_tables};
+use crate::clock::SimClock;
+use crate::error::SimError;
+use crate::module::{Module, SimBuilder};
+use crate::stats::merchant_exits::MerchantExitStats;
+use crate::stats::Account;
+use crate::world::NodeTable;
+use std::sync::Arc;
+
+/// Registers the agents tables. Requires the world and economy modules; registers the production system.
+pub struct AgentsModule;
+
+impl Module for AgentsModule {
+    fn id(&self) -> &'static str {
+        "agents"
+    }
+
+    fn requires(&self) -> &[&'static str] {
+        &["world", "economy"]
+    }
+
+    /// C# order: player, cargo, licenses, ship, finance and state tables, facilities, securities,
+    /// merchants, groups (founded, then owners assigned), guild memberships, policy, guidance,
+    /// genetics, the money seed, LOD state.
+    fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
+        let db = Arc::clone(&b.services.database);
+        let seed = b.world.get::<SimClock>().seed;
+        let nodes = b.services.get::<NodeTable>();
+        let mut player = if db.config.world_prehistory_weeks > 0 {
+            PlayerState::new(nodes)
+        } else {
+            PlayerState::at_start(nodes, &db.config, seed)?
+        }
+        .with_tiles(&b.services.map);
+        let player_coins = player.coins.iter_mut().map(std::mem::take).collect();
+        b.world.add(player)?;
+        seed_column(&mut b.world, Account::Player, player_coins);
+        b.world.add(CargoTable::default())?;
+        b.world.add(LicenseTable::default())?;
+        b.world.add(PlayerShip::default())?;
+        add_finance_and_state_tables(b)?;
+
+        let nodes = b.services.get::<NodeTable>();
+        let mut facilities = FacilityTable::spawn(nodes, &db, seed, &b.world);
+        let facility_nodes = facilities.node.clone();
+        add_securities_tables(b, &facility_nodes)?;
+
+        let nodes = b.services.get::<NodeTable>();
+        let mut merchants = AgentTable::spawn(nodes, &db, seed);
+        let mut groups = GroupTable::found(nodes, &db, &facilities);
+        groups.assign_owners(nodes, &db, &mut facilities, &mut merchants);
+        let mut facility_cash: Vec<_> = facilities.cash.iter_mut().map(std::mem::take).collect();
+        if db.config.world_sized_start {
+            facility_cash.clear(); // The sized start computes its own facility working capital.
+        }
+        let merchant_cash = merchants.cash.iter_mut().map(std::mem::take).collect();
+        let group_cash = groups.cash.iter_mut().map(std::mem::take).collect();
+        let continents = nodes.continent_count();
+        b.world.add(super::InputStore::at_start(&facilities, &db))?;
+        b.world
+            .add(crate::seasons::crops::StandingCrops::default())?;
+        let cells = b.world.get::<crate::economy::MarketStore>().cell_count();
+        b.world
+            .add(crate::seasons::sold_out::WeekDemand::new(cells))?;
+        b.world.add(super::RequestBoard::default())?;
+        b.world.add(super::receipts::ReceiptBook::default())?;
+        b.world.add(super::known_quotes::KnownQuotes::default())?;
+        b.world.add(facilities)?;
+        b.world.add(merchants)?;
+        b.world.add(groups)?;
+        seed_column(&mut b.world, Account::Facility, facility_cash);
+        seed_column(&mut b.world, Account::Merchant, merchant_cash);
+        seed_column(&mut b.world, Account::Group, group_cash);
+        b.world.add(GuildMembershipTable::default())?;
+        b.world.add(MerchantExitStats::default())?;
+        add_society_tables(b)?;
+        b.world.add(MerchantGenetics::new(continents))?;
+        let nodes = b.services.get::<NodeTable>();
+        let calendar = b.services.get();
+        super::start::crops::seed(&mut b.world, calendar, &db);
+        super::start::balances::seed(&mut b.world, nodes, b.services.get(), calendar, &db)?;
+        super::private_banks::found(b)?;
+        let nodes = b.services.get::<NodeTable>();
+        seed_money(&mut b.world, nodes, &db.config);
+        crate::economy::coinage::set_up_coinage(&mut b.world, &db.config, seed);
+        crate::economy::credibility::set_up_credibility(&mut b.world);
+        crate::economy::mining_rights::set_up_rights(&mut b.world, &b.services);
+        crate::economy::metal_flows::set_up_metal_flows(&mut b.world, &db.config, seed);
+        b.world
+            .get_mut::<GroupTable>()
+            .draw_habits(seed, &db.config);
+        register_systems(b)
+    }
+}
+
+fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
+    b.add_system(Box::new(super::TravelSystem))?;
+    b.add_system(Box::new(super::MerchantSystem::default()))?;
+    b.add_system(Box::new(crate::seasons::spoilage::StoreSpoilageSystem))?;
+    b.add_system(Box::new(super::ProductionSystem))?;
+    b.add_system(Box::new(super::requests::RequestSystem::default()))?;
+    b.add_system(Box::new(super::HouseholdSpendingSystem))?;
+    b.add_system(Box::new(super::HomeSurplusSystem))?;
+    b.add_system(Box::new(super::bank_system::BankSystem))?;
+    b.add_system(Box::new(super::private_banks::system::PrivateBankSystem))?;
+    b.add_system(Box::new(super::roads::RoadSystem))?;
+    if b.services.get::<crate::world::RouteTable>().on_tiles() {
+        b.add_system(Box::new(super::tile_works::TileWorksSystem))?;
+    }
+    b.add_system(Box::new(super::state_spending::StateSpendingSystem))?;
+    b.add_system(Box::new(super::labor_market::LaborMarketSystem::default()))?;
+    b.add_system(Box::new(super::defense::DefenseSystem::default()))?;
+    b.add_system(Box::new(super::ventures::VentureSystem))?;
+    b.add_system(Box::new(super::asset_markets::AssetMarketSystem::default()))?;
+    b.add_system(Box::new(super::finance_system::FinanceSystem))?;
+    b.add_system(Box::new(super::facilities::remote_sale::FacilityRemoteSale))?;
+    b.add_system(Box::new(super::shorts::ShortSystem))?;
+    b.add_system(Box::new(super::income_tax::IncomeTaxSystem))?;
+    b.add_system(Box::new(super::nobles::NobleSystem))?;
+    b.add_system(Box::new(super::migration_system::MigrationSystem::default()))?;
+    b.add_system(Box::new(
+        super::state_projects::StateProjectSystem::default(),
+    ))?;
+    b.add_system(Box::new(super::subsidies::SubsidySystem::default()))?;
+    b.add_system(Box::new(super::HouseholdGrowthSystem))?;
+    b.add_system(Box::new(super::investment::InvestmentSystem::default()))?;
+    b.add_system(Box::new(
+        super::merchant_vehicles::MerchantVehicleSystem::default(),
+    ))?;
+    b.add_system(Box::new(super::order_system::OrderSystem))?;
+    b.add_system(Box::new(
+        super::demand_forecast::DemandForecastSystem::default(),
+    ))?;
+    b.add_system(Box::new(
+        super::merchant_membership::MerchantMembershipSystem::default(),
+    ))?;
+    b.add_system(Box::new(super::contract_system::ContractSystem::default()))?;
+    b.add_system(Box::new(
+        super::strategic_subsidy::StrategicSubsidySystem::default(),
+    ))?;
+    b.add_system(Box::new(super::credit_system::CreditSystem::default()))?;
+    b.add_system(Box::new(super::debt_service::DebtServiceSystem))?;
+    b.add_system(Box::new(super::policy_system::PolicySystem))?;
+    b.add_system(Box::new(
+        super::merchant_generation::MerchantGenerationSystem::default(),
+    ))?;
+    b.add_system(Box::new(super::guidance::GuidanceSystem))?;
+    b.add_system(Box::new(super::groups::GroupSystem))?;
+    b.add_system(Box::new(super::licenses::LicenseSystem))
+}

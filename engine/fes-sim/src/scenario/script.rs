@@ -60,6 +60,17 @@ impl Keys<'_> {
             .ok_or_else(|| format!("No route from '{from}' to '{to}'."))
     }
 
+    /// The road a raid waits on. Elsewhere no journey would ever meet it.
+    fn raid_road(&self, from: &str, to: &str) -> Result<i32, String> {
+        let route = self.route(from, to)?;
+        let routes = self.0.services.get::<RouteTable>();
+        let entry = routes.entry(route as usize);
+        if routes.on_tiles() && !entry.is_some_and(|entry| entry.road) {
+            return Err(format!("No road from '{from}' to '{to}' for a raid."));
+        }
+        Ok(route)
+    }
+
     /// The raid of an effect, if it is one.
     fn raid(&self, effect: &Effect) -> Option<PendingRaid> {
         let Effect::Raid {
@@ -139,7 +150,7 @@ impl Keys<'_> {
     pub fn check_effect(&self, e: &Effect) -> Result<(), String> {
         match e {
             Effect::OfferContract { good, node, .. } => self.good(good).and(self.node(node)),
-            Effect::Raid { from, to, .. } => self.route(from, to),
+            Effect::Raid { from, to, .. } => self.raid_road(from, to),
             Effect::PriceShock { node, good, .. } => self.good(good).and(self.node(node)),
             Effect::CompanyNews { percent, .. } if !(0..=100).contains(percent) => {
                 Err(format!("CompanyNews percent {percent} must be 0 to 100."))

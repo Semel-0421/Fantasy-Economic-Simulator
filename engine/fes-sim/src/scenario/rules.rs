@@ -43,14 +43,14 @@ pub struct PendingRaid {
 
 impl PendingRaid {
     /// The way runs along the whole road from one end to the other. A way that passes the two
-    /// places by has all the tiles between them.
+    /// places by has all the tiles between them; it takes two of those to tell the direction.
     pub(crate) fn is_on(&self, routes: &RouteTable, way: &[i32]) -> bool {
         let route = routes.between(self.from, self.to, Way::Land);
         let Some(entry) = route.and_then(|route| routes.entry(route)) else {
             return false;
         };
         let road = match &entry.tiles[..] {
-            [_, between @ .., _] if !between.is_empty() => between,
+            [_, between @ .., _] if between.len() >= 2 => between,
             ends => ends,
         };
         way.windows(road.len())

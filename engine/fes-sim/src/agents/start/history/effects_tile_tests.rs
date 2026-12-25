@@ -97,3 +97,25 @@ fn a_new_road_on_tiles_is_saved_by_its_tiles_and_builds_the_tables() {
     log.applied[0].roads[0].gain = RoadGain::Tiles(vec![u32::MAX]);
     assert!(restore_roads(sim.context_mut()).is_err());
 }
+
+#[test]
+fn a_way_with_a_road_work_under_way_gets_no_new_road() {
+    let mut sim = tile_sim(2);
+    open_the_roads(&mut sim);
+    let ctx = sim.context_mut();
+    let places = regions(ctx.services.get::<NodeTable>());
+    let open = |ctx: &SimContext| -> Vec<usize> {
+        places
+            .iter()
+            .flat_map(|region| roads(ctx, region))
+            .collect()
+    };
+    let way = open(ctx)[0];
+    let plan = road_plan(ctx, way).unwrap();
+    let ground = TileGround::of(&ctx.services).unwrap();
+    let routes = ctx.services.get::<RouteTable>();
+    let ends = (routes.from[way], routes.to[way]);
+    let work = ground.work(plan.kind, plan.tiles, WorkHolder::Player, ends, 9);
+    ctx.world.get_mut::<TileWorks>().begin(work);
+    assert!(!open(ctx).contains(&way));
+}

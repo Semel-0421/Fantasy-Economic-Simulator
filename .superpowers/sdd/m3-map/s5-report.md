@@ -6,7 +6,8 @@ built, part 3 (quote of three ways and ranking) is planned only; `commands/trave
 
 ## Public names
 
-- **Views** (`fes_sim::views`): `MapTilesView.land: Option<MapLandView {holder, road, flow, shore}>`,
+- **Views** (`fes_sim::views`): `MapTilesView.land: Option<MapLandView {holder, road, paving, flow, shore,
+  works}>`,
   left out of the JSON for a set without the columns; `player_place(ctx) -> Option<PlayerPlaceView
   {node, tile, region, on_the_road, destination, arrival_turn}>`; `tiles_in_reach(ctx, walked:
   &WalkTiles, guards) -> Result<Vec<TileInReach {way, time_permille, left_permille, carriage, base_fee, guards,
@@ -58,9 +59,19 @@ built, part 3 (quote of three ways and ranking) is planned only; `commands/trave
 
 - `TileCosts` holds the roads that the route table counts; a road built this week is shown in the
   map view at once but costs as open ground until the table takes it over.
-- Works and rights in the map view: not added. The stage 4 branch has the read by tile
-  (`Works::at(tile)` in `world/works.rs`), but it is 18 commits ahead, still moving, and conflicts in
-  `world/mod.rs`; to be added after that branch is merged.
+
+## Works in the map view
+
+On the joined tree (stages 1 to 5), from stage 4's `TileWorks` and `TileRoads`:
+
+- `MapLandView.paving: Vec<u8>`, one entry a tile: the quarters of paving that stand, 0 to 4. The
+  grade stays in `road`.
+- `MapLandView.works: Vec<MapWorkView {kind, tiles, holder, finished, finished_by}>`, one entry a
+  work and not a tile, because a tile can be in several (a mine beside a road). `kind` is the
+  number of `WorkKind` (0 farmland, 1 mine, 2 harbour, 3 road, 4 paving, 5 highway); `finished`
+  false is under way; `finished_by` is the week it is due or was, -1 for a work of the map file.
+- `MapWorkHolder {Nation(node), Player, Nobody}`; the nation is its node, as in `holder`.
+- Left out, as the client did not ask: who granted it, its ends, duty and condition.
 
 ## Follow-up of the second review
 
@@ -141,8 +152,16 @@ claim; save and load on the way. On the full-size `next/` set one search took at
 (36 pairs and loads; before the last clean-up of the search, which offers more labels).
 
 **Not checked:** `NoLicence` for a place that only the road reaches, tolls in another continent's
-coin on one land, a journey while roads change under it (weeks and bill stay as at departure), the
-guild discount. `web/` knows neither the event nor the command.
+coin on one land, the guild discount. `web/` knows neither the event nor the command.
+
+**After the review,** three tests more: `a_place_over_the_water_has_no_way`,
+`free_movement_after_a_journey_starts_anew`, and in the test of the encounter the loss evidence,
+which changes when cargo is lost and only then. The loader joins all settlements of a continent by
+road, so "No way over land" cannot arise from a data set; the test floods a column after the start.
+
+**Stages 4 and 5 together:** `a_road_built_changes_the_next_quote_and_no_journey_under_way`. While
+the road is under way the quote stays; once `BuildRoad` is finished the same tiles are cheaper and
+safer. A journey under way at that time keeps its arrival and its way and pays nothing more.
 
 ## Repair: the claim on a lost warehouse
 
@@ -153,10 +172,15 @@ guild discount. `web/` knows neither the event nor the command.
 
 - In a warehouse the player owns, a lot titled `Facility(f)` counts in the company's inventory;
   moving it into the cart takes it out without an entry. For the statistics work after the merge.
+- For the client: an order is searched again when it runs, so the client quotes again after each
+  queued order.
 - For the client: `tiles_in_reach` has a new signature, `(ctx, walked: &WalkTiles, guards)`.
 
 ## Checks
 
+- On the joined tree: fmt and clippy clean; 463 tests of `fes-sim` passed (commands, views, works,
+  roads, projects, world tables, saves and the neighbours above), without the `stock_market` tests.
+  No failure where stages 4 and 5 meet.
 - After part 3: fmt and clippy clean; 336 tests of `fes-sim` around it and all 162 of `fes-data`
   passed. With the repair of the claim 251 of 252 passed;
   `stock_market_views_cover_every_continent_and_nation` ran into the time limit of 300 s,

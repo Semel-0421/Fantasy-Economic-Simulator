@@ -3,8 +3,8 @@ use crate::common;
 
 use common::land::{node, tiles, LandMap, EAST, WEST};
 use fes_data::RoadGrade;
-use fes_sim::views::{map_tiles, MapLandView};
-use fes_sim::world::{TileHolders, TileRoads};
+use fes_sim::views::{map_tiles, MapLandView, MapWorkHolder, MapWorkView};
+use fes_sim::world::{TileGround, TileHolders, TileRoads, TileWorks, WorkHolder, WorkKind};
 use fes_sim::Simulation;
 
 fn land(sim: &Simulation) -> MapLandView {
@@ -49,7 +49,62 @@ fn the_view_shows_the_road_as_it_stands_now() {
     assert_eq!(after.road[tile], RoadGrade::Highway as u8);
     let mut same = after;
     same.road[tile] = before.road[tile];
+    same.paving[tile] = before.paving[tile];
     assert_eq!(same, before);
+}
+
+#[test]
+fn the_view_shows_the_works_and_the_paving() {
+    let mut sim = LandMap::new(&[]).build();
+    let (kingdom, port) = (node(&sim, "x_n1"), node(&sim, WEST));
+    let view = land(&sim);
+    let paved = |tile: usize| view.road[tile] == RoadGrade::Paved as u8;
+    let stretch: Vec<usize> = (0..view.road.len()).filter(|&t| paved(t)).collect();
+    for (tile, &paving) in view.paving.iter().enumerate() {
+        assert_eq!(paving, if paved(tile) { 4 } else { 0 });
+    }
+    // The paving of the map file joins no two settlements.
+    let of_map = MapWorkView {
+        kind: WorkKind::Paving as u8,
+        tiles: stretch.iter().map(|&tile| tile as i32).collect(),
+        holder: MapWorkHolder::Nobody,
+        finished: true,
+        finished_by: -1,
+    };
+    assert_eq!(view.works, std::slice::from_ref(&of_map));
+
+    let ctx = sim.context_mut();
+    let ground = TileGround::of(&ctx.services).unwrap();
+    let ends = (port, port);
+    let road = ground.work(WorkKind::Road, vec![15, 16], WorkHolder::Player, ends, 9);
+    let mut mine = ground.work(WorkKind::Mine, vec![16], WorkHolder::Nation(0), ends, 5);
+    mine.finished = true;
+    let works = ctx.world.get_mut::<TileWorks>();
+    works.begin(road);
+    works.begin(mine);
+    ctx.world.get_mut::<TileRoads>().set_paving(stretch[0], 3);
+    let road = MapWorkView {
+        kind: WorkKind::Road as u8,
+        tiles: vec![15, 16],
+        holder: MapWorkHolder::Player,
+        finished: false,
+        finished_by: 9,
+    };
+    let mine = MapWorkView {
+        kind: WorkKind::Mine as u8,
+        tiles: vec![16],
+        holder: MapWorkHolder::Nation(kingdom),
+        finished: true,
+        finished_by: 5,
+    };
+    let view = land(&sim);
+    assert_eq!(view.works, [of_map, road, mine]);
+    assert_eq!(view.paving[stretch[0]], 3);
+    #[cfg(feature = "serde")]
+    {
+        let json = serde_json::to_string(&view).unwrap();
+        assert_eq!(serde_json::from_str::<MapLandView>(&json).unwrap(), view);
+    }
 }
 
 #[test]

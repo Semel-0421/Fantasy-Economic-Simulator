@@ -187,7 +187,7 @@ safer. A journey under way at that time keeps its arrival and its way and pays n
   water. It closes the sea row `k0n0r0c0` to `k0n1r1c0` past the warning and the raid of scenario 3
   without a change of the data. No shipped scenario needs a ship.
 - **"Over that stretch"** means that the way holds, in order and without a gap, the tiles of the table's
-  entry *between* the two cities (the whole entry if nothing lies between). "The two ends in order"
+  entry *between* the two cities (the whole entry, ends too, if fewer than two tiles lie between). "The two ends in order"
   would miss long journeys: on the full map they pass beside the city tile, for instance from
   `k0n0r0c0` to `k0n1r0c1`. The other direction and another road are not struck. The entry is the present one, so a
   road built later moves the raid with it.
@@ -196,7 +196,7 @@ safer. A journey under way at that time keeps its arrival and its way and pays n
   `PlayerAt(x)` still holds a raid there; the refusal names `x` ("Stop at .. first and ask about the
   road ahead.", argument `node`). The fallback week opens the road too. A player who already stands at
   `x` when the scenario starts waits one week.
-- **Roads only (not in the brief, please confirm).** In a scenario a journey keeps to the roads.
+- **Roads only (not in the brief; accepted by the lead).** In a scenario a journey keeps to the roads.
   Licences are checked at the gate of a road, so the search offers a way off the road over the border
   when the licence is missing; that would lead round the licence, the toll and the raid, and random
   encounters are off. The lesson "buy the international licence first" would be gone. Free play is as before.
@@ -208,10 +208,32 @@ of its order and its weeks on the way. With the licence bought in week 1 the pla
 week 7 with one stop (measured), and in week 9 hop by hop as the driver goes (counted from the same
 measure); with six hops it was week 13. So the player can sell at the common price for three to five
 weeks before the shortage, and the lesson (hear of the shortage on the road, sell into it) does not hold.
-**Proposal, not applied:** `Week(12)` to `Week(6)` in `s3_licences_abroad.ron`; week 6 is on the road in
+**Proposal, not applied (the lead keeps week 12 until the play-throughs):** `Week(12)` to `Week(6)` in `s3_licences_abroad.ron`; week 6 is on the road in
 both cases. The words "The week-12 shortage" in its comment follow. Nothing else needs a change: the
 shock lasts 30 weeks, so it reaches the end of the scenario either way. Moving it also changes the
 profit, so the mark is to be judged with it.
+
+**After the review (PASS)**
+
+- A script whose raid lies on no road (by sea, or a way that leaves the road) is refused at the start on
+  a set with tiles: "No road from .. to .. for a raid." Scenarios 1 and 3 still start on the full set.
+- With one tile between the ends that tile alone also matched the way back; the whole entry counts now.
+- New tests: that check; the opposite direction (four tiles and one tile between the ends); a journey that enters
+  neither end city; the fallback week; both previews leave the raid armed. Of the journey past the end cities: it
+  **is struck** when it holds all the road between them (the choice above, which stops a long journey from
+  skipping the raid), and is not struck on a stretch with fewer than two tiles between.
+
+**Open for the retelling after the merge**
+
+- **A stop at a village passes by the warning and the raid**, since the stretch must be held whole and
+  parallel roads exist (found by the reviewer). Scenario 3: `k0n0r0c0` to `k0n1r1c1v3` to `k0n1r0c1` in
+  3 weeks, never on tile (68,31): no refusal, no warning, no raid. Scenario 1: `k0n0r1c1` to
+  `k0n0r1c0v0` (or `v4`) to `k0n0r1c4` in 2 weeks. Candidates: places the script keeps closed until the
+  warning; journeys that end only at cities and at places the script names; reading the stretch by its
+  two ends.
+- **One closed way refuses the whole quote** (`views/journey.rs` asks `way(..)?` three times): if only
+  the cheapest way runs over the stretch, the command accepts the fastest, but the view shows none. For
+  the client refit.
 
 **Languages.** The translations are in `web/src/i18n/scenario/*.ts`, keyed by the English text, and
 nothing under `web/` changes before the client is refitted (W21). Until then these texts have no

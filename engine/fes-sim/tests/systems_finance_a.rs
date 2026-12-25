@@ -17,7 +17,7 @@ use fes_sim::world::{NodeBanks, NodeTable, RoadState, RouteTable};
 use fes_sim::{Simulation, System};
 
 fn wage(employment_permille: i64) -> i64 {
-    let mut sim = build_written_roads(&[]);
+    let mut sim = build_sample(&[]);
     let seed = sim.context().seed();
     let config = sim.context().services.database.config.clone();
     let world = &mut sim.context_mut().world;
@@ -25,6 +25,7 @@ fn wage(employment_permille: i64) -> i64 {
         let agents = world.get::<AgentTable>();
         let purses = world.get::<PurseState>();
         let a = (0..agents.count())
+            .filter(|&i| common::on_own_account(world, i))
             .find(|&i| (purses.node_float[agents.node[i] as usize] as usize) < purses.nation_count)
             .expect("merchant in a nation");
         let node = agents.node[a] as usize;

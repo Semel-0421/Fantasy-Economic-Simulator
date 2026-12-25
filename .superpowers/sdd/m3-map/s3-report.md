@@ -66,11 +66,22 @@ Stage 6: the S3 trip has four hops of one week where it had six, so the shortage
 
 - unit: `agents/defense`, `start/history`, `intermediation/carriage/quote_tests`, `intermediation/relocation/tests`, `merchants/system/carriage_tests` and `custody_transit_tests`, `merchants/flow_job/aggregate_tests`, `facilities/remote_sale_tests`, `production/aid_tests`, `state_projects_seed_tests` (2)
 - integration, whole files: `merchant_facility_demand`, `metals_smith`, `requests_merchants`, `trails_back_way`, `trails_consumers`, `trails_routes`
-- integration, single tests: `credibility_custody` (3), `credibility_emergency`, `output_market`, `private_banks_guarantee`, `systems_finance_a` (3), `systems_finance_c`, `systems_merchants`, `history_events::new_road_is_cheaper_and_faster`, `merchant_sales::what_households_do_not_need…`, `old_save` (the aid habits; the load on written roads), and from stage 5 one part of `walk` (a set without territory)
+- integration, single tests: `output_market`, `systems_finance_a` (2, written roads), `history_events::new_road_is_cheaper_and_faster`, `player_commands_b::player_builds_a_road_and_keeps_it_up`, `old_save` (the aid habits; the load on written roads), and from stage 5 one part of `walk` (a set without territory)
+
+- by the helper `build_two_nations` (`tests/common/credibility.rs`), which edits tiles and routes of the old map: one test each in `credibility_custody`, `credibility_debasement` and `credibility_standard`
+
+**Back on the shipped map after the review.** These rules do not depend on the map. The helper `build_pressed` (`tests/common/pressed.rs`; tests of `credibility_debasement`, `credibility_hoards`, `credibility_recoinage`, `credibility_views`) and `private_banks_guarantee` pass there as they are. Eight failed for their scene, none for the engine, and are repaired in the scene:
+
+| Test | Cause |
+|---|---|
+| `credibility_custody` set-off (3) | the group's first facility is now a butchery; its sales of the week paid the loan before the set-off. It starts far under zero |
+| `credibility_emergency::nation_in_an_emergency_buys_no_metal` | the state is 6,859 short of its metal target, less than one unit (8,000 or 10,000); on the old map 10,784. It starts ten units lower |
+| `systems_finance_a::rich_merchant_pays_wages…`, `systems_finance_c::association_helps…`, `systems_merchants::merchant_below_zero_cash…` | the first merchant row belongs to a trading company, which pays for it. They take a row that trades for itself (`common::on_own_account`) |
+| `merchant_sales::what_households_do_not_need…` | all of the bread was sold, then the merchant loaded 1,066 for another town. The test now counts what the traders paid |
 
 **Tests changed on the new map:**
 
-- `map_view_tags`: compares with the tags of the data file. `facility_closing`: takes a cart that holds none of the good (the first one now does). `tile_state`: reads the shipped set.
+- `map_view_tags`: compares with the tags of the data file. `facility_closing`: takes a cart that holds none of the good (the first one now does). `tile_state`: reads the shipped sets; three tests of the range rule (the synthetic map, the next small and the next large map) became one, `both_maps_hold_every_tile_by_the_range_rule`, and the synthetic map of `converted()` is no longer checked.
 - `partnership/property_tests`: picks a city abroad, and prepares the tax periods in every step. The rig left that out with one currency; no engine fault.
 - `journey::a_way_without_its_licence_is_not_offered`: sets the base fee to 0, which the shipped config no longer has.
 - `stock_market_views_cover_every_continent_and_nation`: see "Times".
@@ -152,12 +163,13 @@ The six, each repaired in its test (no engine code changed) and run again alone,
 | `stock_market::stock_burst_stops_credit…` | time limit, see "Times" | start without prehistory |
 | `input_grades::input_haul_matches_reach_rules` | pinned the rule before ca94fb5b: a market without a road was still free | now asks that a market out of reach is no source |
 | `player_commands_b::player_builds_a_road_and_keeps_it_up` | the rule of written roads; on tiles stage 4 has its own (`roads_tile_tests`) | sample map |
-| `macro_accounts_tests::public_wages_by_source…` | sets the owner of a written road; a tile map has no such rows | sample map |
+| `macro_accounts_tests::public_wages_by_source…` | sets the owner of a written road; a tile map has no such rows | sample map; `roads_tile_tests` asks for the mark of a road wage on tiles |
 | `stock_market::funds_sell_short_while_heated…` | the fund had too few coins for the margin of one share | the scene gives it coins |
 | `facility_closing::a_buy_back_by_the_owner…` | the neighbour's share costs more than the households offered that week | the scene gives the households coins |
 
 ## Not checked
 
+- The sea route k0n0r0c0 to k0n1r1c0 of the large set lets the S3 trip pass by the warning and the raid; for stage 6.
 - The scenarios' play-throughs and every other long gate; no 10- or 30-year run; no bench.
 - Requests on the large set beyond 4 weeks; the start counts against the old map.
 - 7.6 (danger of a way) was checked by reading, not by a test of its own numbers.

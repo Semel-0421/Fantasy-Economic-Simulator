@@ -250,6 +250,7 @@ fn carried_cargo_sells_after_arrival() {
         .find(|&destination| {
             let trip = Travel {
                 destination,
+                way: None,
                 guards: true,
                 insurance: false,
             };
@@ -258,6 +259,7 @@ fn carried_cargo_sells_after_arrival() {
         .expect("a reachable market");
     m.sim.queue(Box::new(Travel {
         destination,
+        way: None,
         guards: true,
         insurance: false,
     }));

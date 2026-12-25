@@ -298,7 +298,7 @@ impl RouteHazards {
     }
 
     /// The danger of the entries, which counts time, ground, regions and paving already.
-    pub(super) fn on_tiles(routes: &RouteTable) -> Self {
+    pub(crate) fn on_tiles(routes: &RouteTable) -> Self {
         Self {
             base_danger: (0..routes.count()).map(|r| routes.danger(r)).collect(),
         }

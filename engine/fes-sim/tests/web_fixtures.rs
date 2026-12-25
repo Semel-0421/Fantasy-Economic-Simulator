@@ -213,6 +213,7 @@ fn commands_c() -> Vec<P> {
         },
         P::Travel {
             destination: 6,
+            way: None,
             guards: true,
             insurance: false,
         },

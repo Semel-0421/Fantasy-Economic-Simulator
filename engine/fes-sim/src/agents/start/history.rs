@@ -7,7 +7,7 @@ use crate::agents::production::lines::Lines;
 use crate::agents::FacilityTable;
 use crate::context::SimContext;
 use crate::error::SimError;
-use crate::world::{NodeTable, RoadDistances, RouteTable, TrailPaths};
+use crate::world::{NodeTable, RoadDistances, RouteTable, TrailPaths, Way};
 use fes_core::{Fx, WorldLevel};
 pub use fes_data::history_events::HistoryKind;
 use fes_data::map::route_fault;
@@ -21,11 +21,19 @@ pub struct HistoryEvent {
     pub node: i32,
     pub turn: i32,
 }
+/// What a new road changed between two places.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoadChange {
-    pub route: usize,
-    pub cost: i32,
-    pub turns: i32,
+    pub from: i32,
+    pub to: i32,
+    pub gain: RoadGain,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RoadGain {
+    /// The tiles that were laid or paved.
+    Tiles(Vec<u32>),
+    /// The new numbers of the route, in a set whose tiles hold no roads.
+    Route { way: Way, cost: i32, turns: i32 },
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppliedHistoryEvent {
@@ -69,6 +77,17 @@ impl HistoryLog {
             })
     }
 }
+impl RoadChange {
+    fn is_on_map(&self, ctx: &SimContext) -> bool {
+        let places = 0..ctx.services.get::<NodeTable>().count() as i32;
+        let tiles = ctx.services.map.tiles.as_ref();
+        let size = tiles.map_or(0, |tiles| tiles.terrain.len());
+        let on_map = |tiles: &Vec<u32>| tiles.iter().all(|&tile| (tile as usize) < size);
+        places.contains(&self.from)
+            && places.contains(&self.to)
+            && matches!(&self.gain, RoadGain::Tiles(tiles) if !tiles.is_empty() && on_map(tiles))
+    }
+}
 /// Independent RNG stream per continent; no play-time system consumes this stream.
 pub fn plan(ctx: &SimContext) -> Result<HistoryLog, SimError> {
     Ok(planning::plan(ctx))
@@ -107,20 +126,30 @@ pub(crate) fn restore_roads(ctx: &mut SimContext) -> Result<(), SimError> {
     let Some(history) = ctx.world.try_get::<HistoryLog>() else {
         return Ok(());
     };
+    let wrong = || SimError::Invalid("Invalid saved history road.".into());
+    let mut saved = history.applied().iter().flat_map(|a| &a.roads);
+    if ctx.services.get::<RouteTable>().on_tiles() {
+        // The tiles and their works hold the road itself.
+        let fits = saved.all(|road| road.is_on_map(ctx));
+        return fits.then_some(()).ok_or_else(wrong);
+    }
     let (mut routes, trails) = crate::world::build_routes(
         &ctx.services.map,
         ctx.services.get::<NodeTable>(),
         &ctx.services.database.config,
     )?;
-    for a in history.applied() {
-        for road in &a.roads {
-            let fault = route_fault(i64::from(road.turns), i64::from(road.cost), 0);
-            if road.route >= trails.first_route || fault.is_some() {
-                return Err(SimError::Invalid("Invalid saved history road.".into()));
-            }
-            routes.cost_per_unit[road.route] = road.cost;
-            routes.travel_turns[road.route] = road.turns;
-        }
+    for road in saved {
+        let RoadGain::Route { way, cost, turns } = road.gain else {
+            return Err(wrong());
+        };
+        let places = 0..ctx.services.get::<NodeTable>().count() as i32;
+        let route = Some(road.from).filter(|from| places.contains(from));
+        let route = route.and_then(|from| routes.between(from, road.to, way));
+        let fault = route_fault(i64::from(turns), i64::from(cost), 0);
+        let route = route.filter(|&r| r < trails.first_route && fault.is_none());
+        let route = route.ok_or_else(wrong)?;
+        routes.cost_per_unit[route] = cost;
+        routes.travel_turns[route] = turns;
     }
     let reach = RoadDistances::build(
         ctx.services.get::<NodeTable>(),
@@ -173,7 +202,8 @@ mod tests {
         let ctx = sim.context_mut();
         let first_trail = ctx.services.get::<TrailPaths>().first_route;
         assert!(first_trail < ctx.services.get::<RouteTable>().count());
-        let change = |route| HistoryLog {
+        let routes = ctx.services.get::<RouteTable>().clone();
+        let change = |route: usize, cost, turns| HistoryLog {
             events: Vec::new(),
             applied: vec![AppliedHistoryEvent {
                 event: HistoryEvent {
@@ -185,23 +215,25 @@ mod tests {
                 turn: 0,
                 facilities: Vec::new(),
                 roads: vec![RoadChange {
-                    route,
-                    cost: 1,
-                    turns: 1,
+                    from: routes.from[route],
+                    to: routes.to[route],
+                    gain: RoadGain::Route {
+                        way: Way::Land,
+                        cost,
+                        turns,
+                    },
                 }],
                 multiplier_permille: 500,
                 duration_weeks: 0,
             }],
         };
-        ctx.world.add(change(first_trail - 1)).unwrap();
+        let road = (0..first_trail).find(|&r| !routes.is_water(r)).unwrap();
+        ctx.world.add(change(road, 1, 1)).unwrap();
         restore_roads(ctx).unwrap();
-        *ctx.world.get_mut::<HistoryLog>() = change(first_trail);
+        *ctx.world.get_mut::<HistoryLog>() = change(first_trail, 1, 1);
         assert!(restore_roads(ctx).is_err());
         for (cost, turns) in [(MOST_ROUTE_CHARGE + 1, 1), (1, MOST_ROUTE_TURNS + 1)] {
-            let mut wrong = change(0);
-            let road = &mut wrong.applied[0].roads[0];
-            (road.cost, road.turns) = (cost, turns);
-            *ctx.world.get_mut::<HistoryLog>() = wrong;
+            *ctx.world.get_mut::<HistoryLog>() = change(road, cost, turns);
             assert!(restore_roads(ctx).is_err(), "{cost} over {turns} turns");
         }
     }

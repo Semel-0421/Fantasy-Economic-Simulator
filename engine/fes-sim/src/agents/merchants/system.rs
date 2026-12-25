@@ -387,7 +387,9 @@ impl MerchantSystem {
     /// trait table it used.
     pub fn run_detailed(&mut self, ctx: &mut SimContext) -> MerchantTraitTable {
         ctx.timed("merchants/refresh_tolls", refresh_tolls);
-        if self.statics.is_none() {
+        let build = ctx.services.get::<RoadDistances>().generation();
+        let built = |statics: &Statics| statics.routes_build == build;
+        if !self.statics.as_ref().is_some_and(built) {
             self.statics = Some(Statics::new(ctx));
         }
         let traits = MerchantTraitTable::new(&ctx.services.database.config);

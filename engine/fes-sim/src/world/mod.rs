@@ -46,10 +46,10 @@ pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
-pub use routes::{arrival_levies_apply, build_routes, RouteTable, TrailPaths};
+pub use routes::{arrival_levies_apply, build_routes, RouteTable, TrailPaths, Way};
 pub use start_mark::StartMark;
 pub use tile_costs::{TileCost, TileCosts, WayCost};
-pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads};
+pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads, FULL_PAVING};
 pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
 pub use works::{TileGround, TileWorks, Work, WorkDuty, WorkHolder, WorkKind, WorkLoss};
@@ -605,6 +605,18 @@ impl WorldState {
     ) -> Result<(), SimError> {
         (0..self.components.len()).for_each(|index| self.before_write(index));
         self.read_sections(sections)
+    }
+
+    /// Reads the one component `T` before all others, which are read against what it says.
+    pub(crate) fn read_ahead<T: Component, B: AsRef<[u8]>>(
+        &mut self,
+        sections: &[RawSection<B>],
+    ) -> Result<(), SimError> {
+        let key = self.get::<T>().key();
+        let section = sections.iter().find(|s| s.key == key);
+        let section = section.ok_or_else(|| SimError::MissingSection(key.into()))?;
+        let index = self.by_key[key];
+        self.read_component(index, section.version, section.bytes.as_ref())
     }
 
     fn read_sections<B: AsRef<[u8]>>(

@@ -138,6 +138,5 @@ pub fn node(sim: &Simulation, key: &str) -> i32 {
 /// The route from one place to another.
 pub fn route(sim: &Simulation, from: &str, to: &str) -> usize {
     let (from, to) = (node(sim, from), node(sim, to));
-    let route = fes_sim::commands::travel::find_route(routes(sim), from, to);
-    usize::try_from(route).expect("a route")
+    routes(sim).trip(from, to, None).expect("a route")
 }

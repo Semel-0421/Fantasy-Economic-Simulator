@@ -37,6 +37,7 @@ fn trip(queued: &[PlayerCommand]) -> Trip {
     let left = sim.turn();
     let travel = PlayerCommand::Travel {
         destination: to,
+        way: None,
         guards: false,
         insurance: false,
     };

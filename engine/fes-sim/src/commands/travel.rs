@@ -21,10 +21,10 @@ use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
     arrival_levies_apply, NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState,
-    RouteHazards, RouteTable, WorldState,
+    RouteHazards, RouteTable, Way, WorldState,
 };
 use fes_core::det::det_hash;
-use fes_core::{DetRandom, Fx, GoodId, QualityGrade, RouteTerrain, WorldLevel};
+use fes_core::{DetRandom, Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 
 /// C# `EncounterLoss`.
@@ -99,22 +99,6 @@ pub struct TripEncounter {
     pub loss_value: i64,
     pub refund: i64,
     pub turn: i32,
-}
-
-fn is_water(routes: &RouteTable, route: usize) -> bool {
-    RouteTerrain::from_u8(routes.terrain[route]).is_some_and(|t| t.is_water())
-}
-
-/// C# `TravelCosts.FindRoute`.
-pub fn find_route(routes: &RouteTable, from: i32, to: i32) -> i32 {
-    let start = routes.out_start[from as usize];
-    for k in start..start + routes.out_count[from as usize] {
-        let r = routes.route_index[k as usize];
-        if routes.to[r as usize] == to {
-            return r;
-        }
-    }
-    -1
 }
 
 fn costs<'a>(world: &'a WorldState, ctx_services: &'a crate::context::Services) -> TravelCosts<'a> {
@@ -195,7 +179,7 @@ pub fn quote(
     }
     let c = costs(world, services);
     let fee = i64::from(routes.base_fee[route]) + c.per_unit_charge(route).mul_int(units);
-    let passage = if is_water(routes, route) && !options.own_ship {
+    let passage = if routes.is_water(route) && !options.own_ship {
         config.passage_base_fee + units * config.passage_per_unit
     } else {
         0
@@ -260,14 +244,15 @@ pub fn member_here(world: &WorldState, nodes: &NodeTable, node: i32, turn: i32) 
 pub fn try_quote(
     ctx: &SimContext,
     destination: i32,
+    way: Option<Way>,
     guards: bool,
     insurance: bool,
 ) -> Option<TripQuote> {
     let node = player(ctx).node;
-    let route = find_route(ctx.services.get::<RouteTable>(), node, destination);
-    if route < 0 {
-        return None;
-    }
+    let route = ctx
+        .services
+        .get::<RouteTable>()
+        .trip(node, destination, way)?;
     let cart = ctx.world.get::<CargoTable>().collect(PLAYER_CART);
     let options = TripOptions {
         guards,
@@ -275,13 +260,7 @@ pub fn try_quote(
         own_ship: ctx.world.get::<PlayerShip>().available_at(node),
         guild_member: member_here(&ctx.world, nodes(ctx), node, ctx.turn()),
     };
-    Some(quote(
-        &ctx.world,
-        &ctx.services,
-        route as usize,
-        &cart,
-        options,
-    ))
+    Some(quote(&ctx.world, &ctx.services, route, &cart, options))
 }
 
 /// Why the trip may not have the insurance asked for.
@@ -293,7 +272,7 @@ pub(crate) fn no_cover(ctx: &SimContext, q: &TripQuote, insurance: bool) -> Opti
 /// C# `PlayerTrip.Carrier` (DEC-034).
 fn carrier(ctx: &SimContext, route: usize) -> CargoCapacity {
     let config = &ctx.services.database.config;
-    let ship = is_water(ctx.services.get::<RouteTable>(), route)
+    let ship = ctx.services.get::<RouteTable>().is_water(route)
         && ctx.world.get::<PlayerShip>().available_at(player(ctx).node);
     if ship {
         CargoCapacity {
@@ -360,6 +339,8 @@ pub fn cargo_may_leave(ctx: &SimContext, route: usize) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Travel {
     pub destination: i32,
+    /// Over land or by water; `None` goes over land where it can.
+    pub way: Option<Way>,
     pub guards: bool,
     pub insurance: bool,
 }
@@ -373,7 +354,8 @@ impl Command for Travel {
         if p.is_travelling() {
             return fail_code(Code::Travelling, &[], "Already travelling.");
         }
-        let Some(q) = try_quote(ctx, self.destination, self.guards, self.insurance) else {
+        let Some(q) = try_quote(ctx, self.destination, self.way, self.guards, self.insurance)
+        else {
             return fail_code(Code::Other, &[], "No route to destination.");
         };
         if let Some(refused) = no_cover(ctx, &q, self.insurance) {
@@ -401,7 +383,8 @@ impl Command for Travel {
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let Some(q) = try_quote(ctx, self.destination, self.guards, self.insurance) else {
+        let Some(q) = try_quote(ctx, self.destination, self.way, self.guards, self.insurance)
+        else {
             return;
         };
         let node = player(ctx).node;
@@ -438,7 +421,7 @@ impl Command for Travel {
         );
         let routes = ctx.services.get::<RouteTable>();
         let route = q.route as usize;
-        if q.passage == 0 && is_water(routes, route) {
+        if q.passage == 0 && routes.is_water(route) {
             ctx.world.get_mut::<PlayerShip>().docked_at = self.destination;
         }
         let turn = ctx.turn();

@@ -43,6 +43,8 @@ fn every_land_terrain_has_a_road_time_and_charge() {
     for key in ["road.build_cost_per_tile", "state.highway_cost_per_tile"] {
         assert_range(key, &["0", "-1"], &["1"]);
     }
+    let detour = "road.entry_detour_permille";
+    assert_range(detour, &["-1", "1001"], &["0", "250", "1000"]);
 }
 
 #[test]

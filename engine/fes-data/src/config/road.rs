@@ -6,6 +6,7 @@ use super::SimulationConfig;
 use crate::{DataError, TileTerrain};
 
 const TIME: [i32; 7] = [167, 167, 167, 250, 333, 167, 0];
+const DETOUR: i32 = 250;
 const CHARGE: [i32; 7] = [17, 17, 17, 34, 68, 17, 0];
 
 /// A sixth of the price of a week, a tile.
@@ -19,6 +20,7 @@ pub(super) fn defaults(c: &mut SimulationConfig) {
     c.road_base_fee = 0;
     c.road_build_cost_per_tile = BUILD;
     c.state_highway_cost_per_tile = HIGHWAY;
+    c.road_entry_detour_permille = DETOUR;
 }
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
@@ -52,6 +54,9 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         *value = within(r, key, *value, least, i32::MAX)?;
         r.forget_default(key, *value == default);
     }
+    let detour = &mut c.road_entry_detour_permille;
+    *detour = within(r, "road.entry_detour_permille", *detour, 0, 1000)?;
+    r.forget_default("road.entry_detour_permille", *detour == DETOUR);
     Ok(())
 }
 

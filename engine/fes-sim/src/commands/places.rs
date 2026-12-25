@@ -3,7 +3,6 @@ use super::facility::coins_at;
 use super::support::{
     fail, fail_code, known_good, load_capacity, local_coins, local_continent, nodes, player,
 };
-use super::travel::find_route;
 use crate::agents::asset_prices::land_price;
 use crate::agents::cargo::{guild_hall_holder, CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, GuildMembershipTable, KIND_GUILD};
@@ -13,8 +12,7 @@ use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::MAX_CONDITION;
-use crate::world::{NodeTable, RoadState, RouteTable};
-use fes_core::RouteTerrain;
+use crate::world::{NodeTable, RoadState, RouteTable, Way};
 
 /// The player joined or renewed a guild (C# `GuildJoined`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,16 +289,12 @@ impl Command for BuildRoad {
             return fail("Roads are commissioned on the spot, not on the road.");
         }
         let routes = ctx.services.get::<RouteTable>();
-        let route = if self.destination >= 0 && (self.destination as usize) < nodes(ctx).count() {
-            find_route(routes, p.node, self.destination)
-        } else {
-            -1
-        };
-        if route < 0 {
+        let known = self.destination >= 0 && (self.destination as usize) < nodes(ctx).count();
+        let route = known.then(|| routes.trip(p.node, self.destination, None));
+        let Some(r) = route.flatten() else {
             return fail("No route to destination.");
-        }
-        let r = route as usize;
-        if RouteTerrain::from_u8(routes.terrain[r]).is_some_and(|t| t.is_water()) {
+        };
+        if routes.is_water(r) {
             return fail("Water routes cannot be paved.");
         }
         if routes.is_trail(r) {
@@ -323,12 +317,11 @@ impl Command for BuildRoad {
     fn apply(&self, ctx: &mut SimContext) {
         let node = player(ctx).node;
         let routes = ctx.services.get::<RouteTable>();
-        let route = find_route(routes, node, self.destination);
-        if route < 0 {
+        let Some(route) = routes.between(node, self.destination, Way::Land) else {
             return;
-        }
-        let back = find_route(routes, self.destination, node);
-        let cost = Self::cost(ctx, route as usize);
+        };
+        let back = routes.between(self.destination, node, Way::Land);
+        let cost = Self::cost(ctx, route);
         let payer = Account::Player(local_continent(ctx) as i32);
         transfer(
             &mut ctx.world,
@@ -339,9 +332,9 @@ impl Command for BuildRoad {
         );
         let done = ctx.turn() + ctx.services.database.config.road_build_weeks;
         let roads = ctx.world.get_mut::<RoadState>();
-        roads.build_done_turn[route as usize] = done;
-        if back >= 0 && roads.build_done_turn[back as usize] < 0 {
-            roads.build_done_turn[back as usize] = done;
+        roads.build_done_turn[route] = done;
+        if let Some(back) = back.filter(|&back| roads.build_done_turn[back] < 0) {
+            roads.build_done_turn[back] = done;
         }
     }
 }

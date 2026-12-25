@@ -23,7 +23,7 @@ fn build(db: &GameDatabase, map: &MapDef) -> Simulation {
 }
 
 /// The small map as the new files will have it: settlements only, every tile held, roads on all
-/// land but the forests, water routes alone.
+/// land but the forests and under every settlement, water routes alone.
 fn converted() -> (GameDatabase, MapDef) {
     let (db, mut map) = data();
     let nodes = build_nodes(&map, &db.config).expect("nodes");
@@ -44,6 +44,7 @@ fn converted() -> (GameDatabase, MapDef) {
     };
     let size = tiles.terrain.len();
     let grade = |t: usize| match tiles.terrain[t] {
+        TileTerrain::Forest if tiles.node_key[t].is_some() => RoadGrade::Road,
         TileTerrain::Water | TileTerrain::Forest => RoadGrade::None,
         TileTerrain::Hills => RoadGrade::Paved,
         _ => RoadGrade::Road,
@@ -101,9 +102,10 @@ fn a_changed_road_is_saved_and_loaded() {
     let stretch = works.get(0).tiles.clone();
     works.decay(0, 300, state);
     assert_eq!(state.road(stretch[0] as usize).paving, 3);
-    let free = |&t: &usize| state.grade(t) == RoadGrade::Road;
-    let tile = (0..).find(free).unwrap();
-    state.set_grade(tile, RoadGrade::None);
+    let terrain = &map.tiles.as_ref().unwrap().terrain;
+    let bare = |&t: &usize| terrain[t] != TileTerrain::Water && state.grade(t) == RoadGrade::None;
+    let tile = (0..terrain.len()).find(bare).unwrap();
+    state.set_grade(tile, RoadGrade::Road);
     assert_ne!(sim.world_hash(), start);
     let loaded = Simulation::load(db.clone(), map.clone(), &sim.save()).expect("load");
     assert_eq!(loaded.world().get::<TileWorks>(), sim.world().get());

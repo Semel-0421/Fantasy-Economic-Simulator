@@ -1,6 +1,9 @@
 //! The five projects on small maps whose tiles hold the roads (tile territory, section 9, "Works").
 use super::*;
-use crate::agents::road_works::{samples::tile_sim, validate};
+use crate::agents::road_works::{
+    samples::{open_the_roads, tile_sim},
+    validate,
+};
 use crate::world::{SettlementLand, TileRoads, Work, WorkHolder, WorkKind};
 use crate::Simulation;
 use fes_data::RoadGrade;
@@ -163,16 +166,6 @@ fn a_harbour_stands_on_the_tile_of_its_port() {
     assert_eq!(development.harbor_level[project.node as usize], 1);
 }
 
-/// Every unpaved road is gone and its ways lie open.
-fn open_the_roads(sim: &mut Simulation) {
-    let roads = sim.context_mut().world.get_mut::<TileRoads>();
-    for tile in 0..roads.counted().len() {
-        if roads.grade(tile) == RoadGrade::Road {
-            roads.set_grade(tile, RoadGrade::None);
-        }
-    }
-}
-
 /// The kind of work a project over a way became, once its tiles are checked.
 fn build_way(seed: u64, project_kind: u8) -> Option<WorkKind> {
     let mut sim = tile_sim(seed);
@@ -182,8 +175,8 @@ fn build_way(seed: u64, project_kind: u8) -> Option<WorkKind> {
     let start = sim.world().get::<TileRoads>().clone();
     let (project, work) = build(&mut sim, project_kind, 0)?;
     let routes = sim.context().services.get::<RouteTable>();
-    let route = find_route(routes, project.node, project.to);
-    let way = &routes.entry(route as usize).unwrap().tiles;
+    let route = routes.between(project.node, project.to, Way::Land).unwrap();
+    let way = &routes.entry(route).unwrap().tiles;
     let is_open = |&t: &u32| start.grade(t as usize) == RoadGrade::None;
     let (kind, grade) = match (project_kind, way.iter().any(is_open)) {
         (kind::HIGHWAY, _) => (WorkKind::Highway, RoadGrade::Highway),
@@ -211,10 +204,10 @@ fn a_road_lays_or_paves_its_way_and_a_highway_covers_it() {
 
 #[test]
 fn a_project_under_way_is_saved_and_loaded_and_two_runs_are_equal() {
-    let run = || {
-        let mut sim = tile_sim(5);
+    let try_seed = |seed| {
+        let mut sim = tile_sim(seed);
         for kind in [kind::ROAD, kind::FARMLAND] {
-            build(&mut sim, kind, 0).unwrap();
+            build(&mut sim, kind, 0)?;
         }
         sim.context_mut().world.get_mut::<BankState>().reserve[1] += 10_000_000;
         planner(&mut sim, |p| {
@@ -223,8 +216,11 @@ fn a_project_under_way_is_saved_and_loaded_and_two_runs_are_equal() {
             p.world.get_mut::<DevelopmentState>().projects.push(project);
             p.start_next(2);
         });
-        sim
+        let begun = |work: &Work| !work.finished;
+        let is_begun = sim.world().get::<TileWorks>().iter().any(begun);
+        is_begun.then_some(sim)
     };
+    let run = || SEEDS.into_iter().find_map(try_seed).unwrap();
     let sim = run();
     assert_eq!(sim.world_hash(), run().world_hash());
     let services = &sim.context().services;

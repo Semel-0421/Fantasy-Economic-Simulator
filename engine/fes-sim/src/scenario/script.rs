@@ -54,10 +54,10 @@ impl Keys<'_> {
 
     pub fn route(&self, from: &str, to: &str) -> Result<i32, String> {
         let routes = self.0.services.get::<RouteTable>();
-        match crate::commands::travel::find_route(routes, self.node(from)?, self.node(to)?) {
-            -1 => Err(format!("No route from '{from}' to '{to}'.")),
-            r => Ok(r),
-        }
+        routes
+            .trip(self.node(from)?, self.node(to)?, None)
+            .map(|route| route as i32)
+            .ok_or_else(|| format!("No route from '{from}' to '{to}'."))
     }
 
     /// The definition index of a facility kind.

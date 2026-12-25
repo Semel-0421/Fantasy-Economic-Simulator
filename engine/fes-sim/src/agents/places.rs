@@ -1,10 +1,10 @@
 //! Where the states and groups may build, and nation-wide price sums (C# `FacilityPlaces`,
-//! `NationMarkets`, `DevelopmentState.LandProjectsAt`, `TravelCosts.FindRoute`/`IsWater`).
+//! `NationMarkets`, `DevelopmentState.LandProjectsAt`).
 use super::development::DevelopmentState;
 use super::groups::{GroupTable, KIND_STATE_ENTERPRISE};
 use crate::economy::MarketStore;
-use crate::world::{NodeTable, RouteTable};
-use fes_core::{RouteTerrain, WorldLevel};
+use crate::world::NodeTable;
+use fes_core::WorldLevel;
 use fes_data::defs::FacilityDef;
 
 /// C# `StateProjectKind`.
@@ -62,20 +62,6 @@ impl DevelopmentState {
             })
             .count() as i32
     }
-}
-
-/// C# `TravelCosts.FindRoute`.
-pub fn find_route(routes: &RouteTable, from: i32, to: i32) -> i32 {
-    let start = routes.out_start[from as usize];
-    (start..start + routes.out_count[from as usize])
-        .map(|k| routes.route_index[k as usize])
-        .find(|&r| routes.to[r as usize] == to)
-        .unwrap_or(-1)
-}
-
-/// C# `TravelCosts.IsWater`.
-pub fn is_water(routes: &RouteTable, route: usize) -> bool {
-    RouteTerrain::from_u8(routes.terrain[route]).is_some_and(|t| t.is_water())
 }
 
 /// C# `GroupDirectory.StateEnterpriseOf`: the last state enterprise row at the nation node, or -1.

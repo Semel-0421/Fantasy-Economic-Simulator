@@ -1,6 +1,7 @@
 //! The tile map and the trails over it, for the front end (hex trails, spec 8).
 use crate::world::{
-    NodeBanks, NodeTable, RouteTable, TileHolders, TileRoads, TileWorks, TrailPaths, WorkHolder,
+    NodeBanks, NodeTable, RouteTable, TileHolders, TileRoads, TileWorks, TrailPaths, WorkDuty,
+    WorkHolder, WorkLoss,
 };
 use crate::SimContext;
 use fes_data::TileMap;
@@ -53,7 +54,13 @@ pub struct MapWorkView {
     /// `WorkKind` as its number: 0 farmland, 1 mine, 2 harbour, 3 road, 4 paving, 5 highway.
     pub kind: u8,
     pub tiles: Vec<i32>,
+    /// The nodes that granted it, in the order of the tiles: regions, and the nation on crown waste.
+    pub granted_by: Vec<i32>,
     pub holder: MapWorkHolder,
+    pub duty: WorkDuty,
+    /// The week the right ends by itself; None for no end.
+    pub term: Option<i32>,
+    pub lost_when: WorkLoss,
     /// Else it is under way.
     pub finished: bool,
     /// The week it is due, or was; -1 for a work of the map data.
@@ -120,7 +127,11 @@ fn works(ctx: &SimContext) -> Vec<MapWorkView> {
     let row = works.map(|work| MapWorkView {
         kind: work.kind as u8,
         tiles: work.tiles.iter().map(|&tile| tile as i32).collect(),
+        granted_by: work.granted_by.clone(),
         holder: holder(work.holder),
+        duty: work.duty(),
+        term: work.term(),
+        lost_when: work.lost_when(),
         finished: work.finished,
         finished_by: work.finished_by,
     });

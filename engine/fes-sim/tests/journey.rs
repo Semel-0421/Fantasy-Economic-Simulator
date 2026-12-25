@@ -13,7 +13,7 @@ use fes_sim::commands::travel::{WaitOnRoad, LOSS_CARGO, LOSS_CASH};
 use fes_sim::commands::Command;
 use fes_sim::views::{journey_quote, player_place, JourneyQuote};
 use fes_sim::world::Criterion::{self, Cost, Safety, Time};
-use fes_sim::world::{TileCosts, TileRoads};
+use fes_sim::world::{TileCosts, TileRoads, TileWorks, WorkHolder, WorkKind};
 use fes_sim::{PlayerCommand, RejectCode, RejectReason, SimEventRecord as E, Simulation};
 
 const DEFAULT: [Criterion; 3] = Criterion::ALL;
@@ -418,6 +418,11 @@ fn a_road_built_changes_the_next_quote_and_no_journey_under_way() {
         let destination = node(&walk.sim, VILLAGE);
         walk.sim.queue(Box::new(BuildRoad { destination }));
     };
+    let is_paved = |walk: &Traveller| {
+        let mut works = walk.sim.world().get::<TileWorks>().iter();
+        let own = works.find(|w| (w.kind, w.holder) == (WorkKind::Paving, WorkHolder::Player));
+        own.expect("the paving of the player").finished
+    };
     let by_road = |walk: &Traveller| quote(walk, MIDDLE, DEFAULT).unwrap().ways[1].clone();
 
     let mut home = Traveller::loaded(config);
@@ -451,7 +456,9 @@ fn a_road_built_changes_the_next_quote_and_no_journey_under_way() {
     );
     let under_way = away.player().clone();
     assert_eq!(under_way.arrival_turn, turn + before.weeks);
+    assert!(!is_paved(&away));
     let events = away.sim.step().unwrap().events;
+    assert!(is_paved(&away), "finished in the second week");
     assert_eq!(away.player(), &under_way);
     assert_eq!(tolls(&events), []);
     away.sim.step().unwrap();

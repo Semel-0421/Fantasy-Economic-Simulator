@@ -66,12 +66,15 @@ On the joined tree (stages 1 to 5), from stage 4's `TileWorks` and `TileRoads`:
 
 - `MapLandView.paving: Vec<u8>`, one entry a tile: the quarters of paving that stand, 0 to 4. The
   grade stays in `road`.
-- `MapLandView.works: Vec<MapWorkView {kind, tiles, holder, finished, finished_by}>`, one entry a
-  work and not a tile, because a tile can be in several (a mine beside a road). `kind` is the
-  number of `WorkKind` (0 farmland, 1 mine, 2 harbour, 3 road, 4 paving, 5 highway); `finished`
+- `MapLandView.works: Vec<MapWorkView {kind, tiles, granted_by, holder, duty, term, lost_when,
+  finished, finished_by}>`, one entry a work and not a tile, because a tile can be in several
+  (a mine beside a road). `kind` is the number of `WorkKind` (0 farmland, 1 mine, 2 harbour, 3 road, 4 paving, 5 highway); `finished`
   false is under way; `finished_by` is the week it is due or was, -1 for a work of the map file.
 - `MapWorkHolder {Nation(node), Player, Nobody}`; the nation is its node, as in `holder`.
-- Left out, as the client did not ask: who granted it, its ends, duty and condition.
+- The rights (7.7): `granted_by: Vec<i32>`, the nodes that granted it (regions, the nation on crown
+  waste); `duty: world::WorkDuty {None, Upkeep}`; `term: Option<i32>`, the week the right ends by
+  itself, None for every work of today; `lost_when: world::WorkLoss {Never, PavingGone}`.
+- Left out: the ends of a road and the condition (`paving` shows it by quarters).
 
 ## Follow-up of the second review
 

@@ -284,6 +284,28 @@ impl<'a> TileGround<'a> {
         })
     }
 
+    /// A work that begins on these tiles, granted by those who hold them.
+    pub fn work(
+        &self,
+        kind: WorkKind,
+        tiles: Vec<u32>,
+        holder: WorkHolder,
+        (from, to): (i32, i32),
+        finished_by: i32,
+    ) -> Work {
+        Work {
+            kind,
+            granted_by: self.grantors(&tiles),
+            tiles,
+            holder,
+            from,
+            to,
+            finished_by,
+            finished: false,
+            condition: MAX_CONDITION,
+        }
+    }
+
     /// Those who hold the tiles and so grant a work on them, each once.
     pub fn grantors(&self, tiles: &[u32]) -> Vec<i32> {
         let mut seen = BTreeSet::new();

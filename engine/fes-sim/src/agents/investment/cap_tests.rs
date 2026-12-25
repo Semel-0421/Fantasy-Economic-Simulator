@@ -162,7 +162,8 @@ fn founded_under(case: &Case, cap: i32, plan_land: bool) -> usize {
                 kind: project_kind::FARMLAND,
                 nation: case.nation,
                 node: case.node,
-                route: -1,
+                to: -1,
+                tiles: Vec::new(),
                 def_index: 0,
                 done_turn: -1,
             });

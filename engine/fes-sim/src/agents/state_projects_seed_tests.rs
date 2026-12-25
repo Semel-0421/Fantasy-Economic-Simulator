@@ -13,21 +13,9 @@ fn planner<T>(ctx: &mut SimContext, act: impl FnOnce(&mut Planner) -> T) -> T {
 }
 
 fn planner_at<T>(ctx: &mut SimContext, turn: i32, act: impl FnOnce(&mut Planner) -> T) -> T {
-    let s = &ctx.services;
     let mut count = Vec::new();
-    let mut p = Planner {
-        world: &mut ctx.world,
-        events: &mut ctx.events,
-        db: &s.database,
-        services: s,
-        nodes: s.get::<NodeTable>(),
-        banks: s.get::<NodeBanks>(),
-        routes: s.get::<RouteTable>(),
-        ports: s.get::<NodePorts>(),
-        specialties: s.get::<NodeSpecialties>(),
-        count: &mut count,
-        turn,
-    };
+    let mut p = Planner::new(ctx, &mut count);
+    p.turn = turn;
     p.count_facilities();
     act(&mut p)
 }
@@ -89,7 +77,8 @@ fn a_state_farm_buys_its_seed_as_it_opens() {
         kind: kind::FARMLAND,
         nation,
         node,
-        route: -1,
+        to: -1,
+        tiles: Vec::new(),
         def_index: def,
         done_turn: 0,
     };
@@ -129,7 +118,8 @@ fn a_state_farm_waits_for_its_seed() {
         kind: kind::FARMLAND,
         nation,
         node,
-        route: -1,
+        to: -1,
+        tiles: Vec::new(),
         def_index: def,
         done_turn: 0,
     }];
@@ -176,7 +166,8 @@ fn a_waiting_farm_lets_the_nations_next_project_start() {
         kind: kind::FARMLAND,
         nation,
         node,
-        route: -1,
+        to: -1,
+        tiles: Vec::new(),
         def_index: def,
         done_turn,
     };
@@ -215,7 +206,8 @@ fn a_waiting_farm_gives_up_at_the_new_year() {
         kind: kind::FARMLAND,
         nation,
         node,
-        route: -1,
+        to: -1,
+        tiles: Vec::new(),
         def_index: def,
         done_turn: 10,
     };
@@ -274,13 +266,14 @@ fn a_finished_project_is_kept_across_a_new_year_while_held() {
         kind: kind::FARMLAND,
         nation: nation_of(ctx, node),
         node,
-        route: -1,
+        to: -1,
+        tiles: Vec::new(),
         def_index: def,
         done_turn,
     };
     let kept = farm(ctx, node, 50);
     let projects = vec![
-        kept,
+        kept.clone(),
         farm(ctx, node, -1),
         farm(ctx, other, 50),
         farm(ctx, other, -1),
@@ -297,11 +290,11 @@ fn a_finished_project_is_kept_across_a_new_year_while_held() {
     let old = |p: &&StateProject| p.done_turn >= 0 && p.done_turn < 52;
     let left: Vec<StateProject> = {
         let development = ctx.world.get::<DevelopmentState>();
-        development.projects.iter().filter(old).copied().collect()
+        development.projects.iter().filter(old).cloned().collect()
     };
     assert_eq!(
         left,
-        [kept],
+        std::slice::from_ref(&kept),
         "the held nation keeps its farm, the other loses it"
     );
     let development = ctx.world.get::<DevelopmentState>();

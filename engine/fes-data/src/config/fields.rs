@@ -328,6 +328,8 @@ config_fields! {
     road_tile_time_permille: [i32; 7],
     road_tile_charge: [i32; 7],
     road_base_fee: i32,
+    road_build_cost_per_tile: i32,
+    state_highway_cost_per_tile: i32,
     tile_city_range: i32,
     tile_village_range: i32,
     region_danger: Fx,

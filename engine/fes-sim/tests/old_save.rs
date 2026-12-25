@@ -169,9 +169,9 @@ impl fes_data::DataSource for RunConfig {
 }
 
 /// A real save from before the aid habits (outer format 2, `agents.groups` and
-/// `agents.development` at version 1): those two sections, read on their own, give every group
-/// customary and no aid policy or count (aid redesign, Review Focus 5). The whole save is refused
-/// since the stock market package (`agents.asset_markets` below version 4, no converter).
+/// `agents.development` at version 1): the groups, read on their own, are all customary; the states'
+/// projects are of a version that names routes. The whole save is refused since the stock market
+/// package (`agents.asset_markets` below version 4, no converter).
 #[test]
 fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
     use fes_core::io::DotNetReader;
@@ -194,15 +194,10 @@ fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
         .expect("version 1 groups read");
     assert!(groups.count() > 0);
     assert!(groups.aid_habit.iter().all(|&h| h == HABIT_CUSTOMARY));
-    let old = section("agents.development");
-    let mut development = DevelopmentState::new(0, 0, 0, 0, 0);
-    development
-        .read(&mut DotNetReader::new(&old.bytes), old.version)
-        .expect("version 1 development reads");
-    assert!(development.aid_policies.is_empty());
-    assert!(development.aid_runs.is_empty());
-    assert!(development.aid_aided.is_empty());
-    assert!(development.aid_lined.is_empty());
+    // A project of an older section names a route.
+    let development = DevelopmentState::new(0, 0, 0, 0, 0);
+    let read = |version| development.reads_version(version);
+    assert!(read(3) && !read(section("agents.development").version) && !read(2));
     let source = RunConfig(FileDataSource::new(free_data_dir()));
     let db = GameDatabase::load(&source).expect("database");
     let map = MapDef::load(&source).expect("map");

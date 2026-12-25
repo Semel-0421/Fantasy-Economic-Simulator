@@ -1,17 +1,21 @@
 //! What the states have built and the projects under way (C# `DevelopmentState.cs`,
-//! `agents.development`; version 2 adds the aid policies and last week's aided runs).
+//! `agents.development`; version 3 names the places and tiles of a project, not its route).
 use super::columns::{read_col, read_items, read_list, write_col, write_items};
+use crate::world::works::{read_tiles, write_tiles};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 /// A state project under way (C# `StateProject`); `kind` is the `StateProjectKind` byte.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StateProject {
     pub kind: u8,
     pub nation: i32,
+    /// The place of the project, or where its way starts.
     pub node: i32,
-    /// The route, or -1 for a project on a node.
-    pub route: i32,
+    /// Where its way leads, or -1 for a project at a place.
+    pub to: i32,
+    /// What it is built on; none in a set whose tiles hold no roads.
+    pub tiles: Vec<u32>,
     pub def_index: i32,
     /// -1 while reserved.
     pub done_turn: i32,
@@ -44,7 +48,7 @@ pub struct AidPolicy {
 pub struct DevelopmentState {
     pub land_level: Vec<i32>,
     pub harbor_level: Vec<i32>,
-    /// Per route: 1 when it is a highway.
+    /// Per route: 1 when it is a highway. Empty where the tiles hold the roads.
     pub route_grade: Vec<i32>,
     pub year_budget: Vec<i64>,
     pub defense_spent: Vec<i64>,
@@ -95,7 +99,11 @@ impl Component for DevelopmentState {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
+    }
+
+    fn reads_version(&self, version: i32) -> bool {
+        version == self.version()
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -117,7 +125,8 @@ impl Component for DevelopmentState {
             let _ = w.write_u8(p.kind);
             let _ = w.write_i32(p.nation);
             let _ = w.write_i32(p.node);
-            let _ = w.write_i32(p.route);
+            let _ = w.write_i32(p.to);
+            write_tiles(w, &p.tiles);
             let _ = w.write_i32(p.def_index);
             let _ = w.write_i32(p.done_turn);
         }
@@ -133,7 +142,7 @@ impl Component for DevelopmentState {
         write_col(w, &self.aid_lined);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_items(r, &mut self.land_level)?;
         read_items(r, &mut self.harbor_level)?;
         read_items(r, &mut self.route_grade)?;
@@ -150,12 +159,13 @@ impl Component for DevelopmentState {
         }
         read_col(r, &mut self.imports)?;
         self.projects.clear();
-        for _ in 0..checked_count(r, 21)? {
+        for _ in 0..checked_count(r, 25)? {
             self.projects.push(StateProject {
                 kind: r.read_u8()?,
                 nation: r.read_i32()?,
                 node: r.read_i32()?,
-                route: r.read_i32()?,
+                to: r.read_i32()?,
+                tiles: read_tiles(r, usize::MAX)?,
                 def_index: r.read_i32()?,
                 done_turn: r.read_i32()?,
             });
@@ -164,9 +174,6 @@ impl Component for DevelopmentState {
         self.aid_runs.clear();
         self.aid_aided.clear();
         self.aid_lined.clear();
-        if version < 2 {
-            return Ok(());
-        }
         for _ in 0..checked_count(r, 13)? {
             self.aid_policies.push(AidPolicy {
                 kind: r.read_u8()?,

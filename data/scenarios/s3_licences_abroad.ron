@@ -1,7 +1,7 @@
 // Scenario 3 (spec 5.5): licences and trade between nations. Played and tuned in
 // engine/fes-sim/tests/scenario_s3.rs. The voyage is overland from the home city
 // over the border and through k0n1 to one of its towns. The full-scale world has sea routes too, one
-// of them straight from k0n0r0c0 to k0n1r1c0, past the warning and the raid (open: stage 6). Licences
+// of them straight from k0n0r0c0 to k0n1r1c0, past the warning and the raid; a scenario allows no trip by sea. Licences
 // are sold at every town in this scenario (licences_anywhere). The licensed good is
 // {solith_jewellery}, the catalogue's intended one.
 // After 20 weeks of full-scale prehistory and 36 warm-up weeks, the shelf in k0n0r0c0 is filled up

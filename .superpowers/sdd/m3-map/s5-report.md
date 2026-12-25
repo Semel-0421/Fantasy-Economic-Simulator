@@ -145,8 +145,7 @@ Tests for 1, 2, 3 and 6 were red before the repair.
   each).
 - `Travel` stays as it is for land too. The client should use the journey over land and `Travel` for
   water. The loss, claim and premium code of `Travel` is shared (`TripRisk`, `pay_premium`).
-- Refused in scenarios: a scripted raid names a route, and a journey has none. The design wants
-  planned movement there; that is `Travel` until stage 6.
+- Refused in scenarios until stage 6 (see there: it is accepted now).
 - A quote for an uninsurable way has insurance 0; the order with insurance is refused.
 
 **Checked:** 300 random grounds against all their ways, 3 orders, 3 loads; the bill to the last coin;
@@ -165,6 +164,72 @@ road, so "No way over land" cannot arise from a data set; the test floods a colu
 **Stages 4 and 5 together:** `a_road_built_changes_the_next_quote_and_no_journey_under_way`. While
 the road is under way the quote stays; once `BuildRoad` is finished the same tiles are cheaper and
 safer. A journey under way at that time keeps its arrival and its way and pays nothing more.
+
+## Stage 6: the scenarios on tiles (code part)
+
+**Built**
+
+- `PlannedJourney` and `journey_quote` work in a scenario. `WalkTiles`, `tiles_in_reach` and
+  `WaitOnRoad` stay refused (`ScenarioUnsupported`).
+- A scripted raid strikes a planned journey over its stretch, with the loss, evidence, claim and
+  guards of today (`TripRisk::meet`). `PendingRaid::is_on(routes, way)` reads the stretch.
+- `ScenarioRules.untold_raids: Vec<UntoldRaid {stop, raid}>` is new, see "stop at the warning".
+- `scenario_play` (`go`, `hop`) and the scenario tests send the player by planned journey.
+- Texts: the order of scenario 1 and the intro of scenario 3 name the city to stop at; the README tells
+  raids, `PlayerAt` and movement anew. No amount, seed, week or mark changed.
+
+**Choices**
+
+- **`Travel` in a scenario** is refused, and so is `trip_quote`, on a set whose land rows have tiles
+  (`RouteTable::on_tiles`). It stays for a set without tiles: no planned journey exists there, and the
+  player could not move at all.
+- **By sea a scenario allows nothing.** This follows from the line above, since only `Travel` crosses
+  water. It closes the sea row `k0n0r0c0` to `k0n1r1c0` past the warning and the raid of scenario 3
+  without a change of the data. No shipped scenario needs a ship.
+- **"Over that stretch"** means that the way holds, in order and without a gap, the tiles of the table's
+  entry *between* the two cities (the whole entry if nothing lies between). "The two ends in order"
+  would miss long journeys: on the full map they pass beside the city tile, for instance from
+  `k0n0r0c0` to `k0n1r0c1`. The other direction and another road are not struck. The entry is the present one, so a
+  road built later moves the raid with it.
+- **Stop at the warning.** `PlayerAt` never holds in passing, so one journey to the last city would skip
+  warning and raid, in scenario 1 as in scenario 3. Now a journey over a stretch is refused as long as an event with
+  `PlayerAt(x)` still holds a raid there; the refusal names `x` ("Stop at .. first and ask about the
+  road ahead.", argument `node`). The fallback week opens the road too. A player who already stands at
+  `x` when the scenario starts waits one week.
+- **Roads only (not in the brief, please confirm).** In a scenario a journey keeps to the roads.
+  Licences are checked at the gate of a road, so the search offers a way off the road over the border
+  when the licence is missing; that would lead round the licence, the toll and the raid, and random
+  encounters are off. The lesson "buy the international licence first" would be gone. Free play is as before.
+- **Watched places** needed no change: `PlayerAt`, deliveries and `BackAt` ask whether the player stands
+  there at the end of the week.
+
+**Scenario 3, the shortage of week 12: it now starts after the arrival.** Every journey takes the week
+of its order and its weeks on the way. With the licence bought in week 1 the player is in `k0n1r0c1` in
+week 7 with one stop (measured), and in week 9 hop by hop as the driver goes (counted from the same
+measure); with six hops it was week 13. So the player can sell at the common price for three to five
+weeks before the shortage, and the lesson (hear of the shortage on the road, sell into it) does not hold.
+**Proposal, not applied:** `Week(12)` to `Week(6)` in `s3_licences_abroad.ron`; week 6 is on the road in
+both cases. The words "The week-12 shortage" in its comment follow. Nothing else needs a change: the
+shock lasts 30 weeks, so it reaches the end of the scenario either way. Moving it also changes the
+profit, so the mark is to be judged with it.
+
+**Languages.** The translations are in `web/src/i18n/scenario/*.ts`, keyed by the English text, and
+nothing under `web/` changes before the client is refitted (W21). Until then these texts have no
+translation: scenario 1 intro, order, offer, warning; scenario 2 listing price; scenario 3 intro, warning. The
+client also still sends `Travel`, which a scenario now refuses, so **scenarios cannot be played in the web
+client before the refit**.
+
+**Checked**
+
+- `tests/scenario_journey.rs` on the small map: the journey accepted, free movement and `Travel` by land
+  and sea refused; roads only; the raid with and without guards, before its stretch and beside the road;
+  a place reached after a journey of two weeks or more; the closed road until the warning.
+- On the full set without prehistory, once, by a probe that is not kept: scenario 3 from the licence to `k0n1r0c1`
+  (warning at `k0n1r1c1`, guards beat the raid off, dialog abroad) and the refusals of scenario 1.
+- After the last merge: fmt, clippy, 420 tests of scenarios, commands, trips, tiles, saves, licences.
+
+**Not run:** the play-throughs (long gates) and their marks for profit, the full suite, the
+`stock_market` tests, `web/`.
 
 ## Repair: the claim on a lost warehouse
 

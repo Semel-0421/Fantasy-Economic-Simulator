@@ -468,8 +468,7 @@ fn fullscale_supply_covers_opening_balances() {
     let mut required = 0;
     for seed in 1..=3 {
         let mut db = original.clone();
-        // Measure opening reservations before prehistory, with enough coins to inspect every continent.
-        db.config.initial_coin_supply = 1_000_000_000;
+        // Before prehistory, at the shipped supply: the banks' starting capital is a share of it.
         db.config.world_prehistory_weeks = 0;
         let map = fes_data::MapDef::load(&source).unwrap();
         let sim = SimulationBuilder::new(db, map, seed)
@@ -515,7 +514,7 @@ fn minimum_supply(fixed: i64, config: &fes_data::SimulationConfig) -> i64 {
             + config.bank_initial_reserve_share.mul_int(supply)
             + config.international_bank_reserve_share.mul_int(supply)
     };
-    let (mut low, mut high) = (0, 1_000_000_000);
+    let (mut low, mut high) = (0, fes_data::config::COIN_LIMIT);
     while low < high {
         let mid = low + (high - low) / 2;
         if need(mid) <= mid {

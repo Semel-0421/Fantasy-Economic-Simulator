@@ -8,7 +8,7 @@
 use crate::common;
 
 use common::coinage::{
-    assert_ledger_matches_supply, assert_metal_identity, assert_on_or_under_path,
+    assert_ledger_matches_supply, assert_metal_identity, assert_on_or_under_path, SOUND,
 };
 use common::credibility::assert_supply_accounts;
 use fes_sim::economy::coinage::Coinage;
@@ -21,12 +21,6 @@ const WEEKS_PER_YEAR: i32 = 52;
 fn supply(sim: &Simulation) -> Vec<i64> {
     sim.world().get::<CurrencyState>().coin_supply.clone()
 }
-
-/// No emergency, and more deficit years needed for a debasement than the run has.
-const SOUND: [&str; 2] = [
-    "emergency.chance_permille,0",
-    "coinage.debase_deficit_years,1000",
-];
 
 fn thirty_years(seed: u64, rows: &[&str]) {
     let mut sim = common::build(&common::free_config(rows), seed);

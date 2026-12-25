@@ -180,8 +180,8 @@ To rule out a save fault, a temporary test (not committed) played the five kept 
 - `Docs/superpowers/testing.md`, `testing.ko.md`, `engine/fixtures/README.md`: the "no records" notes replaced.
 - Engine: the repairs of sections 1b and 1c only. No data file is changed.
 
-## Open for the lead
+## Open for the lead, and decided
 
-1. The turn time still fails rule 16. What is left is spread over the quotes and the hiring of the quarter openings and over the ordinary weeks (section 1c). Whether more is done before the long tests and the balancing runs is open.
+1. The turn time still fails rule 16. Decided by the user, 2026-12-25: no more speed work now; it is taken up again if the turn time becomes a problem. Known and left as it is: ordinary weeks 1.08 s, quarter closes 2.6 s, quarter openings 9.4 s on average (one worker). Where to start then: `agents.merchants` and `economy.pricing` in ordinary weeks, the quotes and `open_quarter` in the openings (section 1c).
 2. Rule 13 of `agent-rules.md` still says "suspended until the records are made again". Whether it is in force again now, or after balancing, is the lead's to say. The restored CI steps make every later change of rules or data red until the records are made again.
 3. Not run, by the order: the full suite, the long gate, the 10-year runs, the report examples.

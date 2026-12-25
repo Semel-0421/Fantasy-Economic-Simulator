@@ -175,13 +175,13 @@ export class Inspection {
   }
 
   private climates(): void {
-    const lands = [...this.byContinent].map(([continent, tiles]) => ({ key: continent.key, ...continent.row, latitude: meanLatitude(this.map, tiles) } as Record<string, string> & { latitude: number }))
+    const lands = [...this.byContinent].map(([{ key, row }, tiles]) => ({ key, climate: row.climate!, hemisphere: row.hemisphere!, latitude: meanLatitude(this.map, tiles) }))
       .sort((a, b) => b.latitude - a.latitude);
     this.print('mean latitude', lands.map((l) => `${l.key} (${l.climate} ${l.hemisphere}) ${l.latitude.toFixed(0)}`).join(', '));
-    const rank = (climate?: string): number => WARMTH.indexOf(climate!);
-    this.check('a continent lies in the wrong hemisphere', lands.filter((l) => l.latitude > 0 !== (l.hemisphere === 'north')).map((l) => l.key!));
+    const rank = (climate: string): number => WARMTH.indexOf(climate);
+    this.check('a continent lies in the wrong hemisphere', lands.filter((l) => l.latitude > 0 !== (l.hemisphere === 'north')).map((l) => l.key));
     this.check(`a colder continent is not ${CLIMATE_STEP} degrees farther from the equator`, lands.filter((a) => lands.some((b) => a.hemisphere === b.hemisphere
-      && rank(a.climate) > rank(b.climate) && Math.abs(a.latitude) - Math.abs(b.latitude) < CLIMATE_STEP)).map((l) => l.key!));
+      && rank(a.climate) > rank(b.climate) && Math.abs(a.latitude) - Math.abs(b.latitude) < CLIMATE_STEP)).map((l) => l.key));
   }
 
   private roads(): void {

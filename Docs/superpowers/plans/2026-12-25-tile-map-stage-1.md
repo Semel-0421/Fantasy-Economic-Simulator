@@ -12,12 +12,13 @@ Design: `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md
 |---|---|
 | `export_tiles.mjs` | command line: read a data folder, build, print the report, write the three files, exit 1 when a check fails |
 | `gen/*.ts`, `hex_partition.ts` | copy of the client's generator (W21), changed: land size, sea strip, open sea, terrain by share |
+| `tile_map.ts` | the tile file as an object |
 | `world_data.ts` | CSV rows, the tree of places, ports and sea routes |
 | `territory.ts` | landmass to continent, nations, zones of regions, holders |
 | `sites.ts` | tiles of cities and villages |
 | `tags.ts` | terrain tags from tiles |
 | `roads.ts` | tile paths and the road web |
-| `build.ts` | the order of steps, sizes and variants of the seed |
+| `build.ts`, `search.ts` | the order of steps; the sizes and variants of the seed that are tried |
 | `checks.ts` | works on the finished files only, not on the generator's state |
 | `tests/*.test.mjs` | `node --test Tools/map-tiles/tests/*.test.mjs` |
 

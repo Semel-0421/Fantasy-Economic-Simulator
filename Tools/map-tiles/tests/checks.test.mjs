@@ -44,7 +44,7 @@ test('faults of nodes and holders are refused', () => {
 });
 
 test('faults of land and terrain are refused', () => {
-  refuses(/land a place/, { tiles: (map, places) => { map.land().filter((i) => !map.node[i] && !map.road[i]).forEach((i) => { map.terrain[i] = 'water'; map.holder[i] = ''; }); void places; } });
+  refuses(/land a place/, { tiles: (map) => { map.land().filter((i) => !map.node[i] && !map.road[i]).forEach((i) => { map.terrain[i] = 'water'; map.holder[i] = ''; }); } });
   refuses(/waste is under/, { tiles: (map, places) => { map.land().filter((i) => places.find(map.holder[i]).level === 'Nation').forEach((i) => { map.terrain[i] = 'water'; map.holder[i] = ''; }); } });
   refuses(/has under/, { nodes: (places) => { places.of('Village').forEach((v) => { v.row.tags = v.tags.map((t) => t === 'mountain' ? 'hills' : t).join('|'); }); } });
   refuses(/not those of its tile/, { nodes: (places) => { places.of('Village')[0].row.tags = `mountain|${places.of('Village')[0].row.tags}`; } });

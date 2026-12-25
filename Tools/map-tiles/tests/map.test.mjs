@@ -173,11 +173,12 @@ test('city links hold the shortest tree and the two nearest of each city', () =>
 });
 
 test('ports, lanes and tolls follow their rules', () => {
-  const places = smallTree(3);
+  const places = smallTree(3, 2);
   namePorts(places);
   const ports = places.all.filter((place) => place.isPort);
   assert.deepEqual(ports.map((port) => port.at('Nation')), places.of('Nation'));
   assert.deepEqual(ports.filter((port) => port.isHub), [places.of('Continent')[0].core()]);
+  assert.deepEqual(ports.map((port) => port.key), ['n0r0c0', 'n1r1c0', 'n2r1c0']);
   const none = Table.parse('from,to,travel_turns,cost_per_unit\nn0,k,2,300');
   const lanes = waterRoutes(places, none).rows;
   assert.ok(lanes.length === 4 && lanes.every((lane) => lane.terrain === 'Sea' && ports.some((p) => p.key === lane.from) && ports.some((p) => p.key === lane.to)));

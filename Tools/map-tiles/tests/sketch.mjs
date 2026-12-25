@@ -22,12 +22,16 @@ export function randomMap(seed, cols = 9, rows = 8) {
   return { map, random };
 }
 
-/** `nations` nations of one region, each with two cities of two villages. */
-export function smallTree(nations) {
+/** `nations` nations of `regions` regions, each region with two cities of two villages. */
+export function smallTree(nations, regions = 1) {
   const rows = [['k', 'Continent', '']];
   for (let n = 0; n < nations; n++) {
-    rows.push([`n${n}`, 'Nation', 'k'], [`n${n}r`, 'Region', `n${n}`]);
-    for (const c of [0, 1]) rows.push([`n${n}c${c}`, 'City', `n${n}r`], ...[0, 1].map((v) => [`n${n}c${c}v${v}`, 'Village', `n${n}c${c}`]));
+    rows.push([`n${n}`, 'Nation', 'k']);
+    for (let r = 0; r < regions; r++) {
+      const region = `n${n}r${r}`;
+      rows.push([region, 'Region', `n${n}`]);
+      for (const c of [0, 1]) rows.push([`${region}c${c}`, 'City', region], ...[0, 1].map((v) => [`${region}c${c}v${v}`, 'Village', `${region}c${c}`]));
+    }
   }
   return new Places(Table.parse(['key,level,parent,tags', ...rows.map((row) => `${row.join(',')},`)].join('\n')));
 }

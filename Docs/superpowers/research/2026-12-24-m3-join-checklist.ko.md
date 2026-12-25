@@ -12,7 +12,7 @@
 | Plan 4c C3와 C4 | `claude/eager-planck-4wbhpn` | 12-24 합류 (`4b98399a`). 벤치, `coinage_report`, 장기 테스트, Task 7의 Step 1~4는 4단계에서 |
 | 상인 퇴출 | `claude/merchant-exits-build` | 12-24 합류 (`7a4c854f`) |
 
-**M3 시작 2026-12-24 (사용자).** 트리는 `062f4c53`에서 동결합니다. 밸런싱 전까지 전체 기본 테스트의 알려진 실패: `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price` (사용자 12-24). 2.1단계는 `claude/eager-planck-4wbhpn`에서 진행합니다.
+**M3 시작 2026-12-24 (사용자).** 트리는 `062f4c53`에서 동결합니다. 밸런싱 전까지 전체 기본 테스트의 알려진 실패: `seasons_offer::kept_grain_stays_below_one_and_a_half_times_its_base_price` (사용자 12-24). **12-25부터 알려진 실패는 없습니다.** 이 테스트는 기록에 묶인 다른 테스트와 함께 뺐습니다(사용자 12-25). 보관 곡물 가격의 상한은 밸런싱 과제로 남습니다. 2.1단계는 `claude/eager-planck-4wbhpn`에서 진행합니다.
 
 
 합류마다 검토 통과, 병합 트리의 전체 테스트, 엔진과 데이터가 브랜치와 같은지 확인, 결정 기록 기재를 거칩니다.
@@ -28,7 +28,7 @@
    3. **지도 작업** (사용자 12-25, 순서는 리드가 정함): 땅을 먼저 만들고, 영토와 이동을 타일 위에 두고, 항구와 바닷길을 넣습니다. 설계는 `claude/tile-territory-design`의 `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.ko.md`이며 사용자가 12-25에 승인했습니다. 다음이 계획, 그다음이 구현과 검토입니다. 이동 시간, 도로, 태그가 바뀌므로 장기 실행, 기준 파일, 밸런싱보다 앞에 둡니다. 그 앞에 있던 수리는 합류했습니다(12-25, 병합 `446813fa`).
 3. **마일스톤 관문** (실행 계획 2절): 패키지 관문, `cargo nextest run --workspace --all-features` 1회, 장기 테스트(`--profile long --run-ignored only`). 클라우드에서 실행합니다.
 4. **장기 실행과 벤치.** 클라우드에서, M3 합류에 한해 한 번 여쭙고 실행합니다(사용자 12-22). 10년과 30년 실행, C3의 벤치, 보고 예제 셋(`finance_report`, `coinage_report`, `metals_report`).
-5. **기준 파일 재기록** (`fes-golden record`, 파일과 사유를 모두 적습니다). 이때부터 `fes-data --test config`의 C# 대조 테스트 4개와 시스템 순서 테스트 `quarterly_facility_sales_registered`는 통과하거나 결정으로 폐기해야 합니다. 옛 기준 파일과의 해시 일치는 관문이 아닙니다(사용자 12-08).
+5. **기준 파일 재기록** (`fes-golden record`, 파일과 사유를 모두 적습니다). 이때부터 `fes-data --test config`의 C# 대조 테스트 4개와 시스템 순서 테스트 `quarterly_facility_sales_registered`는 통과하거나 결정으로 폐기해야 합니다. 옛 기준 파일과의 해시 일치는 관문이 아닙니다(사용자 12-08). **12-25:** C# 대조 테스트와 시스템 목록 대조는 폐기했습니다(기록에 묶인 테스트를 빼라는 사용자 지시). 시설 판매 테스트는 `the_quarterly_facility_sale_runs_in_finance`라는 이름의 규칙 테스트로 남습니다.
 6. **밸런싱** (3절). 값만 조정하며, 변경마다 같은 기준선과 비교할 수 있도록 기준 파일 기록 뒤에 합니다.
 7. **사용자가 M3에서 다시 설계하는 것:** 육각 길의 도로 결함 둘(나가는 길이 늘며 나뉘는 `share_capacity`, 최단 경로가 범위 밖의 길이 되어 거절되는 요청). 둘 다 지도 작업이 바꾸는 표에 걸려 있어, 거기서 함께 정리하자는 것이 리드의 제안입니다(2.3, 설계의 3단계).
 8. **Plan 4c 전체 검토, 그다음 푸시와 `rust-port` 병합** (그 병합에서는 벤치와 장기 실행을 반복하지 않습니다).

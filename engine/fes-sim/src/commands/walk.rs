@@ -60,7 +60,7 @@ pub struct WalkTiles {
     pub guards: bool,
 }
 
-/// A scenario has planned trips only (spec 8.5).
+/// A scenario has planned journeys only (spec 8.5).
 pub(crate) fn check_free_mode(ctx: &SimContext) -> Result<(), RejectReason> {
     let text = "Scenarios do not walk over tiles.";
     match ctx.services.try_get::<ScenarioRules>() {

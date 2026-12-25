@@ -1,7 +1,7 @@
 //! What a trip from the player's node costs now (V44 Plan A Task 8): the figures `Travel` would
 //! pay, with no cargo value, encounter chance or destination price.
 use crate::agents::player::PlayerState;
-use crate::commands::travel::{no_cover, try_quote};
+use crate::commands::travel::{check_trips, no_cover, try_quote};
 use crate::commands::{RejectCode, RejectReason};
 use crate::simulation::Simulation;
 use crate::world::{NodeTable, RouteTable, Way};
@@ -47,6 +47,7 @@ pub fn trip_quote(
     if player.is_travelling() {
         return Err(refuse(RejectCode::Travelling, "Already travelling."));
     }
+    check_trips(ctx)?;
     let q = try_quote(ctx, to, way, guards, insurance)
         .ok_or_else(|| refuse(RejectCode::Other, "No route to destination."))?;
     if let Some(refused) = no_cover(ctx, &q, insurance) {

@@ -16,7 +16,8 @@ use crate::commands::RejectCode as Code;
 use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
-use crate::scenario::{PendingRaid, ScenarioRules};
+use crate::scenario::rules::take_raid;
+use crate::scenario::ScenarioRules;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
@@ -366,6 +367,17 @@ pub fn cargo_may_leave(ctx: &SimContext, route: usize) -> bool {
         .all(|(kind, nation)| licenses.is_valid(kind, nation, ctx.turn()))
 }
 
+/// A scenario on tiles has planned journeys alone, so none by sea (spec 8.5). A set without tiles
+/// has nothing else than trips.
+pub(crate) fn check_trips(ctx: &SimContext) -> Result<(), RejectReason> {
+    let scenario = ctx.services.try_get::<ScenarioRules>();
+    if scenario.is_none_or(|r| !r.active) || !ctx.services.get::<RouteTable>().on_tiles() {
+        return Ok(());
+    }
+    let text = "Scenarios travel by planned journeys over land.";
+    Err(RejectReason::new(Code::ScenarioUnsupported, &[], text))
+}
+
 /// Sets the player off along a route (C# `TravelCommand`, DEC-026, DEC-061).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Travel {
@@ -384,6 +396,9 @@ impl Command for Travel {
         let p = player(ctx);
         if p.is_travelling() {
             return fail_code(Code::Travelling, &[], "Already travelling.");
+        }
+        if let Err(refused) = check_trips(ctx) {
+            return CommandResult::Rejected(refused);
         }
         let Some(q) = try_quote(ctx, self.destination, self.way, self.guards, self.insurance)
         else {
@@ -455,7 +470,8 @@ impl Command for Travel {
             paid: q,
             turn,
         });
-        let raid = take_raid(ctx, q.route);
+        let ends = (routes.from[route], routes.to[route]);
+        let raid = take_raid(&mut ctx.services, |_, raid| (raid.from, raid.to) == ends);
         let risk = TripRisk {
             destination: self.destination,
             guards: self.guards,
@@ -644,16 +660,6 @@ fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: 
         kind: TransferKind::Claim,
     });
     paid
-}
-
-/// Takes the scripted raid waiting on `route` (scenarios only): its cargo loss in permille.
-fn take_raid(ctx: &mut SimContext, route: i32) -> Option<i32> {
-    let routes = ctx.services.get::<RouteTable>();
-    let ends = (routes.from[route as usize], routes.to[route as usize]);
-    let rules = ctx.services.try_get_mut::<ScenarioRules>()?;
-    let waits = |raid: &PendingRaid| (raid.from, raid.to) == ends;
-    let i = rules.pending_raids.iter().position(waits)?;
-    Some(rules.pending_raids.remove(i).loss_permille)
 }
 
 /// C# `Encounters.TakeCargo`: takes `share` of every carried good; returns what was lost.

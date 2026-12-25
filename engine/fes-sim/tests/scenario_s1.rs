@@ -9,7 +9,7 @@ use fes_sim::stats::{Account, TransferKind};
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
 
-const VILLAGE: &str = "k0n0r1c1v2";
+const VILLAGE: &str = "k0n0r1c1v0";
 
 fn s1() -> Simulation {
     start(def("s1_first_venture"))

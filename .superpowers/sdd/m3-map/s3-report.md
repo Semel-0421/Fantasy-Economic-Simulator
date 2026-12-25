@@ -133,12 +133,11 @@ Not compared with the old map.
 
 ## Times
 
-- `journey::a_way_without_its_licence_is_not_offered`: sets the base fee to 0, which the shipped config no longer has.
 - `stock_market_views_cover_every_continent_and_nation`: the 393 s were the world it built (the full-scale start with its prehistory), not the check.
 - The prehistory of the large set now takes 530 s in the `testing` build beside other tests (409 s for build and test together before the switch), so in the full run the first test of the group `fullscale-start`, `stock_burst_stops_credit_in_every_nation_of_the_continent`, was stopped at its own 600 s limit. The stock market tests check rules that need the places of the large map, not its past: all eight now share a start without prehistory (`shared_world::fullscale_opening`), built once in about 60 s.
 - Times after that: `stock_burst…` 280 s (own limit 600 s; its weeks at full scale), views 62 s, the other six about 1 s each.
 - Nothing else came near 300 s in the full run. The longest: `seasons_start::the_start_still_fits_the_money_supply` 135 s, `save_continuation::copies_made_in_mid_quarter…` 74 s, `credibility_debasement::no_debasement_below_the_floor…` 66 s.
-- The long tests that load the full-scale start with prehistory (`living_start`, the scenarios) are slower by the same amount: 2,000 s to start scenario 1 or 3 with two builds side by side.
+- The long tests that load the full-scale start with prehistory (`living_start`, the scenarios) start slowly as well: about 2,000 s each for scenarios 1 and 3 with two builds side by side.
 
 ## Full default suite
 
@@ -154,7 +153,7 @@ The six, each repaired in its test (no engine code changed) and run again alone,
 | `input_grades::input_haul_matches_reach_rules` | pinned the rule before ca94fb5b: a market without a road was still free | now asks that a market out of reach is no source |
 | `player_commands_b::player_builds_a_road_and_keeps_it_up` | the rule of written roads; on tiles stage 4 has its own (`roads_tile_tests`) | sample map |
 | `macro_accounts_tests::public_wages_by_source…` | sets the owner of a written road; a tile map has no such rows | sample map |
-| `stock_market::funds_sell_short_while_heated…` | the fund had about ten coins, so no margin for a sale | the scene gives it coins |
+| `stock_market::funds_sell_short_while_heated…` | the fund had too few coins for the margin of one share | the scene gives it coins |
 | `facility_closing::a_buy_back_by_the_owner…` | the neighbour's share costs more than the households offered that week | the scene gives the households coins |
 
 ## Not checked

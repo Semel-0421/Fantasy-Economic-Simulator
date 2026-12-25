@@ -2,9 +2,10 @@
 use crate::common;
 
 use fes_core::io::{DotNetReader, DotNetWriter};
+use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
-use fes_data::{LandTiles, MapDef, RoadGrade, TileTerrain};
+use fes_data::{LandTiles, MapDef, OverlaySource, RoadGrade, TileTerrain};
 use fes_sim::world::{build_nodes, holders_by_range, TileHolders, TileRoads};
 use fes_sim::{Component, Simulation, SimulationBuilder};
 
@@ -164,6 +165,23 @@ fn assert_holders(db: &GameDatabase, map: &MapDef) {
 fn the_range_rule_leaves_no_tile_of_a_range_waste() {
     let (db, map) = converted();
     assert_holders(&db, &map);
+}
+
+fn assert_next(dir: std::path::PathBuf) {
+    let source = OverlaySource::next(dir);
+    let db = GameDatabase::load(&source).expect("database");
+    let map = MapDef::load(&source).expect("map");
+    assert_holders(&db, &map);
+}
+
+#[test]
+fn the_next_small_map_loads_and_its_holders_follow_the_rule() {
+    assert_next(free_data_dir());
+}
+
+#[test]
+fn the_next_large_map_loads_and_its_holders_follow_the_rule() {
+    assert_next(fullscale_data_dir());
 }
 
 #[test]

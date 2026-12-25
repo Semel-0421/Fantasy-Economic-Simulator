@@ -659,8 +659,7 @@ fn booking_release(
         if aggregate {
             return Some(closed.saturating_add(inbound));
         }
-        let progress = table.carriage_progress.get(&id)?;
-        if !progress.departed || progress.last_step.is_some_and(|step| step > closed) {
+        if !table.carriage_progress.get(&id)?.returns_empty(closed) {
             return None;
         }
         let agents = ctx.world.get::<AgentTable>();
@@ -710,6 +709,40 @@ fn outbound_arrival(
     } else {
         scheduled_arrival(ctx, agents.node[at], destination, false)
     }
+}
+
+/// The ended own legs whose row is not home yet: `aggregate_own_rows` and `company_returns` still
+/// read them.
+pub(crate) fn returning_legs(ctx: &SimContext) -> BTreeSet<i32> {
+    let state = &ctx.world.get::<ContractTable>().intermediation;
+    let active: BTreeSet<i32> = state.supply_ids.iter().copied().collect();
+    let mut legs = BTreeSet::new();
+    for (supply, terms) in &state.supply {
+        let returning = |id: &i32| leg_returns(ctx, *id, active.contains(supply));
+        let ids = terms.dispatch_schedule.iter().map(|leg| leg.shipment);
+        legs.extend(ids.filter(returning));
+    }
+    legs
+}
+
+fn leg_returns(ctx: &SimContext, id: i32, supply_runs: bool) -> bool {
+    let table = ctx.world.get::<ContractTable>();
+    let leg = &table.intermediation.carriage[&id];
+    let Some(closed) = leg.closed_turn.filter(|_| leg.shipper == leg.carrier) else {
+        return false;
+    };
+    let Some(load) = table.aggregate_carriage.get(&id) else {
+        let progress = table.carriage_progress.get(&id);
+        return supply_runs && progress.is_some_and(|progress| progress.returns_empty(closed));
+    };
+    let destination = table.detailed_carriage[&id].destination;
+    let roads = ctx.services.get::<RoadDistances>();
+    let ways = [
+        roads.turns(destination, load.origin),
+        trip_weeks(ctx, destination, load.origin, true),
+    ];
+    let inbound = ways.map(|weeks| weeks.unwrap_or(i32::MAX));
+    ctx.turn() < closed.saturating_add(inbound[0].max(inbound[1]))
 }
 
 pub(super) fn company_return_pending(ctx: &SimContext, supply: i32) -> bool {

@@ -323,6 +323,7 @@ pub(crate) fn facility_carriage_room(
     agency_leg_room(ctx, &order, mode.aggregate(), inputs)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FacilityTrip {
     pub delivery: RetailDelivery,
     pub quarter_cost: TaxAmount,

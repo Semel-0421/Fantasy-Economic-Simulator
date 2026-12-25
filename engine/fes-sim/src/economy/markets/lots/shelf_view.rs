@@ -125,6 +125,9 @@ impl LotBook {
         lots.entries
             .retain(|lot| !self.receipts.contains_key(&lot.sequence));
         lots.units = lots.entries.iter().map(|lot| lot.units).sum();
+        for lot in &lots.entries {
+            into.traders.add(lot.owner, cell);
+        }
         into.cells.insert(cell, lots);
         if let Some(custody) = self.custody.get(&cell) {
             into.custody.insert(cell, custody.clone());

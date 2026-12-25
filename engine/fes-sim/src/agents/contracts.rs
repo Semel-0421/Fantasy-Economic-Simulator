@@ -14,6 +14,7 @@ use crate::world::{Component, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
 
+pub(crate) mod finished;
 mod settlement_undo;
 
 /// The only version read: an older section is refused, not converted (pre-release rule).

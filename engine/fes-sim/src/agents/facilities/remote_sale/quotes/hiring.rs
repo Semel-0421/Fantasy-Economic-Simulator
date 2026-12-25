@@ -189,7 +189,10 @@ impl Comparison<'_> {
             let mark = probe.timer();
             let local = self.local(load.units);
             let market_gain = self
-                .retail(load.units, trip.variable_delivery())
+                .quotes()
+                .trip_market((row, destination, load.units), || {
+                    self.retail(load.units, trip.variable_delivery())
+                })
                 .net_of(local);
             probe.stop(
                 "queue_facility_hires/lot_loop/plan_direct/market_gain",
@@ -206,7 +209,7 @@ impl Comparison<'_> {
                 continue;
             }
             let mark = probe.timer();
-            let compared_direct = self.compare_direct(load, trip);
+            let compared_direct = self.priced_direct(row, load, trip);
             probe.stop(
                 "queue_facility_hires/lot_loop/plan_direct/compare_direct",
                 mark,

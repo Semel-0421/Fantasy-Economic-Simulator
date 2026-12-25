@@ -431,7 +431,7 @@ fn raid_losses_leave_transit_and_rejoin_the_tender_once() {
 
 /// A new seller and buyer wholesaler at the two cells' markets and a supply row between them at
 /// 10 coins a unit; returns (seller, buyer, supply id).
-pub(super) fn supply_between(
+pub(crate) fn supply_between(
     ctx: &mut SimContext,
     (from, to): (usize, usize),
     quantity: i32,

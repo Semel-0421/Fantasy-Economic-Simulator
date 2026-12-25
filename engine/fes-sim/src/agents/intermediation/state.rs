@@ -628,6 +628,11 @@ impl CarriageProgress {
         }
     }
 
+    /// Whether the row of an own leg closed at `closed` still has its empty return to finish.
+    pub(crate) fn returns_empty(&self, closed: i32) -> bool {
+        self.departed && self.last_step.is_none_or(|step| step <= closed)
+    }
+
     pub(crate) fn write_all(rows: &BTreeMap<i32, Self>, writer: &mut Writer) {
         rows.write(writer);
     }

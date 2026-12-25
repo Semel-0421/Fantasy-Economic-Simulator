@@ -47,3 +47,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --all-features
+      - run: cargo run -p fes-golden -- check --fixtures fixtures
+      - run: cargo run -p fes-golden -- check --fixtures fixtures --steps
+      - run: |
+          for run in Default_Seed2 Default_Seed3 NoBills; do
+            cargo run --release -p fes-golden -- check --fixtures fixtures --runs --run "$run"
+          done
+      - run: cargo run --release -p fes-golden -- check --fixtures fixtures --runs --run Default_Seed1_ThirtyYears
+      - run: cargo run --release -p fes-golden -- check --fixtures fixtures --runs --run Default_Seed1_Living

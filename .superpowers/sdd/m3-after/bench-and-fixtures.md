@@ -4,7 +4,7 @@ Tree: `rust-port` at `2767a2f6`. Local branch `claude/m3-after-fixtures`, pushed
 
 ## Result
 
-1. **Turn time fails both limits of rule 16.** The game build, one worker, at `2767a2f6`: mean 4.77 s (limit 0.7), worst 25.7 s (limit 1). Last recorded: 0.72 s mean. The largest cause is repaired (section 1b): mean 2.62 s, worst 20.5 s, results unchanged. Both limits still fail.
+1. **Turn time fails both limits of rule 16.** The game build, one worker, at `2767a2f6`: mean 4.77 s (limit 0.7), worst 25.7 s (limit 1). Last recorded: 0.72 s mean. Two causes are repaired (sections 1b and 1c): mean 1.84 s, worst 10.5 s, results unchanged. Both limits still fail.
 2. **All records are made again**, no file over 5 MB, and every `fes-golden check` passes on them.
 3. **No engine fault was found by the records.** The step replay differed on turn 104; the cause was the tool's own list of systems, corrected.
 4. No test had to be removed.
@@ -69,7 +69,7 @@ Same program, container and method as section 1; one run each, nothing else runn
 
 `agents.labor` went from 70.8 s to 4.2 s. `collect_shelves` is on the stack in none of 152 new samples.
 
-**What is left.** The four quarter openings are 75 of the 136 s, and 34 of 40 stack samples there are in the facility hiring survey (`queue_facility_hires`, 19) or `agents.facility_remote_sale` (15), mostly in `Comparison::non_direct` (21). Next are `agents.merchants` and `economy.pricing`, in every week. None of these was touched.
+**What is left.** The four quarter openings are 75 of the 136 s, and 34 of 40 stack samples there are in the facility hiring survey (`queue_facility_hires`, 19) or `agents.facility_remote_sale` (15), mostly in `Comparison::non_direct` (21). Next are `agents.merchants` and `economy.pricing`, in every week. None of these was touched in this repair; the quarter openings are in 1c.
 
 | Check of the repair | Result |
 |---|---|
@@ -81,6 +81,39 @@ Same program, container and method as section 1; one run each, nothing else runn
 | `cargo fmt --check`; workspace clippy | clean |
 
 New test: `the_trader_shelves_follow_every_change_of_the_lots` (add, part and whole removal, return, retitle, move). With the feature `testing`, every save also compares the kept cells with a full walk.
+
+## 1c. The quotes of the quarter opening (`ba38bc4b`)
+
+One opening surveys about 250,000 lots twice (hiring, sale), but they stand on only 17,500 shelves (facility and cell), and the lots of a shelf mostly ask for the same quotes: 2.9 million outside quotes in the hiring survey had 1.0 million distinct (shelf, destination, units).
+
+- `ShelfQuotes` (`remote_sale/scratch.rs`) keeps the outside quotes, direct trips and their returns while the lots stand on the same shelf. A sale drops them.
+- The rooms of the outside carriers are kept as one list for each origin and good, so a lot visits only destinations with a carrier, not every destination and row (39 million visits an opening).
+
+What depends on the lot itself (its cost, the local market, wholesale, agencies) is still computed for each lot, and the order of the choices is the same. No rule and no value changed.
+
+Same program, container and method as section 1; one run each, nothing else running. "Before" is after 1b.
+
+| Workers | Mean before | Mean after | Worst before | Worst after | 52 turns before | 52 turns after |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 2.62 s | **1.84 s** | 20.54 s | **10.53 s** (turn 39) | 136.1 s | 95.6 s |
+| 4 | 1.97 s | 1.31 s | 10.82 s | 6.60 s (turn 52) | 102.3 s | 68.2 s |
+
+| Kind, one worker | Turns | Mean before | Mean after |
+|---|---:|---:|---:|
+| Ordinary | 44 | 1.11 s | 1.08 s |
+| Quarter close | 4 | 3.0 s | 2.6 s |
+| Quarter open | 4 | 18.8 s | 9.4 s |
+
+**What is left.** No single fault stands out in the samples of an opening any more. The quotes are still about two thirds of its main-thread time, spread over many small lookups; opening the quarter's hiring (`open_quarter`) is about a fifth. An ordinary week alone (1.08 s) is over both limits, so the openings are not the only part left.
+
+| Check of the repair | Result |
+|---|---|
+| World hash after the bench, 1 and 4 workers | `9525556939134050954`, as before |
+| `fes-golden check`; `--steps`; `--runs`, all five runs | 0 different; 504 equal; all comparisons and final hashes match |
+| `fes-sim` tests of the same groups as in 1b, with remote sale and carriage | 986 passed |
+| `cargo fmt --check`; workspace clippy | clean |
+
+New tests: `scratch_tests.rs` (another shelf or a sale prices again; a stale quote is caught). With the feature `testing`, every reused quote is compared with a fresh one. The probe counters `facility_quotes.service_rooms_*` are out: the lookup they counted no longer exists.
 
 ## 2. Records
 
@@ -145,10 +178,10 @@ To rule out a save fault, a temporary test (not committed) played the five kept 
 
 - `.github/workflows/engine.yml`: the `fes-golden check` steps are back, as `testing.md` asks; a commit of its own, so the lead can leave it out.
 - `Docs/superpowers/testing.md`, `testing.ko.md`, `engine/fixtures/README.md`: the "no records" notes replaced.
-- Engine: the repair of section 1b only. No data file is changed.
+- Engine: the repairs of sections 1b and 1c only. No data file is changed.
 
 ## Open for the lead
 
-1. The turn time still fails rule 16. The next cause is the facility hiring survey and the remote sale at quarter openings (section 1b). Whether they are repaired before the long tests and the balancing runs is open.
+1. The turn time still fails rule 16. What is left is spread over the quotes and the hiring of the quarter openings and over the ordinary weeks (section 1c). Whether more is done before the long tests and the balancing runs is open.
 2. Rule 13 of `agent-rules.md` still says "suspended until the records are made again". Whether it is in force again now, or after balancing, is the lead's to say. The restored CI steps make every later change of rules or data red until the records are made again.
 3. Not run, by the order: the full suite, the long gate, the 10-year runs, the report examples.

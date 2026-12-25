@@ -389,7 +389,7 @@ Considered and not taken: one sum as the cost, "carriage + toll + danger x value
 - The cargo is valued at the prices of the region's core town. A good without a market there pays nothing, as today.
 - The specialty surcharge is paid where it is paid today: on arriving by road or by water at a settlement that has the specialty (W9). It protects the maker, not the border.
 - Inside a territory and on crown waste there is no toll.
-- A step by road across a national border needs the licence that is needed today (`commands/travel.rs:327`: the licence of the nation that is left). A planned way for which it is missing is not offered; a free step is refused.
+- A step by road across a national border needs the licence that is needed today (`commands/travel.rs:327`: the licence of the nation that is left). A planned way for which it is missing is not offered; a free step is refused. [Lead 12-25: crown waste has no gate. Where the border lies on waste, the licence is asked at the first region of the other nation that is entered by road, together with its toll.]
 - On land off the road none of this applies (call A).
 - NPC merchants: `arrival_levies_apply` (`world/routes.rs:27`) becomes the list of territories an entry enters by road or by landing. Each of them charges its own amount: its rate on the price at its core town, paid to its nation (W22). Adding up the rates would be wrong, because the prices and the nations differ.
 

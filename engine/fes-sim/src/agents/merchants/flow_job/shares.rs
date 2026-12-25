@@ -75,7 +75,10 @@ impl FlowJob<'_> {
         ways.iter().zip(wants).filter_map(move |(&route, want)| {
             let outlet = self.outlet(n as i32, cell, route)?;
             let units = self.flow_quantity(&outlet, i64::MAX, outlet.held(domestic, owners));
-            *want = want.saturating_add(units * weight * self.weeks(route));
+            let load = units
+                .saturating_mul(weight)
+                .saturating_mul(self.weeks(route));
+            *want = want.saturating_add(load);
             (units > 0).then_some(outlet)
         })
     }

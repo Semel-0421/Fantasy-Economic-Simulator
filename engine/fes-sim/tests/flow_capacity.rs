@@ -311,3 +311,11 @@ fn coins_and_goods_are_conserved_and_two_runs_are_equal() {
     assert_eq!(units, stock.iter().map(|&u| i64::from(u)).sum::<i64>());
     assert_eq!(week, run(150, &stock, &[1, 3], &ways));
 }
+
+/// A want past the number range is the greatest there is, and takes the whole capacity.
+#[test]
+fn a_want_past_the_number_range_stays_a_want() {
+    let ways = [way(0, i32::MAX), way(1, 1)];
+    let week = run(1000, &[i32::MAX, 1000], &[i32::MAX, 1], &ways);
+    assert_eq!(week.moved, [0, 0]);
+}

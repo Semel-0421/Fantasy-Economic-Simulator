@@ -58,7 +58,9 @@ built, part 3 (quote of three ways and ranking) is planned only; `commands/trave
 
 - `TileCosts` holds the roads that the route table counts; a road built this week is shown in the
   map view at once but costs as open ground until the table takes it over.
-- Works and rights in the map view: stage 4. Part 3: word from the lead.
+- Works and rights in the map view: not added. The stage 4 branch has the read by tile
+  (`Works::at(tile)` in `world/works.rs`), but it is 18 commits ahead, still moving, and conflicts in
+  `world/mod.rs`; to be added after that branch is merged.
 
 ## Follow-up of the second review
 
@@ -97,7 +99,69 @@ Tests for 1, 2, 3 and 6 were red before the repair.
    well. `move_player_lots` now drops the title. The test is on the cargo table; the whole chain
    (return, purchase, move, encounter) was not played.
 
+## Part 3: the planned journey
+
+**Public names**
+
+- `views::journey_quote(ctx, destination, order: [Criterion; 3], guards, insurance) ->
+  Result<JourneyQuote {ways: [PlannedWay; 3], recommended: Criterion}, RejectReason>`;
+  `world::Criterion {Cost, Time, Safety}`, `Criterion::ALL` is the default order.
+- `PlannedWay {by, tiles, weeks, carriage, base_fee, guards, insurance, currency, tolls: [(node,
+  coins)], danger, encounter_chance, insurable, licences: [(kind, nation)], affordable}`.
+- `PlayerCommand::PlannedJourney {destination, way: Criterion, order, guards, insurance}`; event
+  `JourneyStarted`, then a `TollPaid` for each toll; the roll is a `TripEncounter`.
+- `PlayerState.journey: Option<Journey {tiles, weeks}>`, saved for sets with territory only.
+  `PlayerPlaceView` has `way`, `week`, `weeks` more and is no longer `Copy`.
+- Config `journey.cost_tolerance` (50) and `journey.danger_tolerance` (10), in permille.
+- `world/way_search.rs`: `WaySearch`, `recommend`.
+
+**Choices**
+
+- The cheapest way is the cheapest by what is paid, the rounding of the whole way included. Ties go
+  exactly by the other two criteria in the player's order. That is why the order to set off carries
+  the `order` of the quote: with another one a tie could pick other tiles.
+- The licence is asked inside the search: without it the player is offered the best ways that need
+  none, for instance off the road over the border. `licences` names those the way uses, which the
+  player has. `NoLicence` comes only when no other way exists.
+- The recommendation compares cost without guards and insurance (they depend on the choice, not on
+  the way) and the danger of the tiles, before cargo value and guards. Of two ways with the same
+  tiles the first is named, in the order cheapest, fastest, safest.
+- Goods count at the prices of the destination for guards, insurance and the encounter, as in
+  `Travel`. The base fee is due once for the way, also past a settlement (free movement: again after
+  each).
+- `Travel` stays as it is for land too. The client should use the journey over land and `Travel` for
+  water. The loss, claim and premium code of `Travel` is shared (`TripRisk`, `pay_premium`).
+- Refused in scenarios: a scripted raid names a route, and a journey has none. The design wants
+  planned movement there; that is `Travel` until stage 6.
+- A quote for an uninsurable way has insurance 0; the order with insurance is refused.
+
+**Checked:** 300 random grounds against all their ways, 3 orders, 3 loads; the bill to the last coin;
+the pass against the tolls met one by one; weeks; waiting; both outcomes of an encounter with the
+claim; save and load on the way. On the full-size `next/` set one search took at most 2.5 ms
+(36 pairs and loads; before the last clean-up of the search, which offers more labels).
+
+**Not checked:** `NoLicence` for a place that only the road reaches, tolls in another continent's
+coin on one land, a journey while roads change under it (weeks and bill stay as at departure), the
+guild discount. `web/` knows neither the event nor the command.
+
+## Repair: the claim on a lost warehouse
+
+`9b9eea10`: `MoveCargo` out of a warehouse under claim, its end, and the player's list of goods
+(`views::cargo`) count only lots without a title. Red before.
+
+## Open
+
+- In a warehouse the player owns, a lot titled `Facility(f)` counts in the company's inventory;
+  moving it into the cart takes it out without an entry. For the statistics work after the merge.
+- For the client: `tiles_in_reach` has a new signature, `(ctx, walked: &WalkTiles, guards)`.
+
 ## Checks
+
+- After part 3: fmt and clippy clean; 336 tests of `fes-sim` around it and all 162 of `fes-data`
+  passed. With the repair of the claim 251 of 252 passed;
+  `stock_market_views_cover_every_continent_and_nation` ran into the time limit of 300 s,
+  also alone. Without the limit it passes in 392 s; `origin/claude/m3-waste` takes 393 s on the same
+  machine, so the time is that of building its shared start, not of this package.
 
 - After the review follow-ups: fmt and clippy clean, 152 tests (the ones above and their
   neighbours) passed. The lines below are from before.

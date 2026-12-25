@@ -7,6 +7,7 @@ use super::road_distance::{RoadDistances, DEFAULT_MAX_TURNS};
 use super::routes::{water_routes, RouteTable};
 use super::tile_costs::TileCosts;
 use super::tiles::{TileHolders, TileRoad};
+use crate::context::Services;
 use crate::error::SimError;
 use fes_core::WorldLevel;
 use fes_data::{MapDef, SimulationConfig, TileMap};
@@ -34,7 +35,20 @@ impl LandTables {
     }
 }
 
-impl LandSource<'_> {
+impl<'a> LandSource<'a> {
+    pub fn of(services: &'a Services) -> Result<Self, SimError> {
+        let tiles = services.map.tiles.as_ref();
+        Ok(Self {
+            map: &services.map,
+            tiles: tiles.ok_or_else(|| SimError::Invalid("The map has no tiles.".into()))?,
+            nodes: services.get(),
+            config: &services.database.config,
+            holders: services.get(),
+            land: services.get(),
+            danger: services.get(),
+        })
+    }
+
     /// The water routes of the map data, then the land entries over `roads`.
     pub fn build(&self, roads: &[TileRoad]) -> Result<LandTables, SimError> {
         let costs = TileCosts::new(self.tiles, roads, self.holders, self.danger, self.config);

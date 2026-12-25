@@ -27,7 +27,6 @@ use fes_sim::commands::private_bank::PrivateBankTransfer;
 use fes_sim::commands::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
 };
-use fes_sim::commands::travel::find_route;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::news::{Article, ArticleKind, Issue, Paper};
 use fes_sim::stats::Account;
@@ -791,8 +790,8 @@ fn player_builds_a_road_and_keeps_it_up() {
     );
     let routes = sim.context().services.get::<RouteTable>().clone();
     let (there, back) = (
-        find_route(&routes, village, city),
-        find_route(&routes, city, village),
+        routes.trip(village, city, None).unwrap(),
+        routes.trip(city, village, None).unwrap(),
     );
     let mut built = count_of(&report, "RoadBuilt");
     for _ in 0..config.road_build_weeks {
@@ -803,8 +802,8 @@ fn player_builds_a_road_and_keeps_it_up() {
     }
     assert_eq!(2, built);
     let roads = sim.world().get::<RoadState>();
-    assert_eq!(MAX_CONDITION, roads.condition[there as usize]);
-    assert_eq!(PLAYER_OWNER, roads.owner[back as usize]);
+    assert_eq!(MAX_CONDITION, roads.condition[there]);
+    assert_eq!(PLAYER_OWNER, roads.owner[back]);
     let coins = *coins_at(&mut sim, village);
     sim.step().expect("step");
     assert_eq!(coins - 2 * config.road_upkeep, *coins_at(&mut sim, village));

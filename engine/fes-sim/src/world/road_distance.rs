@@ -56,11 +56,25 @@ struct Point {
     turns: i32,
     cost: i32,
     danger: i64,
+    /// The next node and the route there that the way begins with; -1 at its start.
+    first: (i32, i32),
 }
 
 impl Point {
+    const HERE: Self = Self {
+        turns: 0,
+        cost: 0,
+        danger: 0,
+        first: (-1, -1),
+    };
+
     fn is_better(&self, old: Option<&Point>) -> bool {
         old.is_none_or(|old| (self.cost, self.danger) < (old.cost, old.danger))
+    }
+
+    /// Of two equal ways the one to the lower next node, then by the lower route.
+    fn goes_before(&self, old: &Point) -> bool {
+        (self.cost, self.danger, self.first) < (old.cost, old.danger, old.first)
     }
 
     fn then(&self, routes: &RouteTable, route: usize) -> Self {
@@ -68,6 +82,10 @@ impl Point {
             turns: self.turns.saturating_add(routes.travel_turns[route]),
             cost: self.cost.saturating_add(routes.cost_per_unit[route]),
             danger: self.danger.saturating_add(routes.danger(route)),
+            first: match self.first {
+                (-1, _) => (routes.to[route], route as i32),
+                first => first,
+            },
         }
     }
 }
@@ -199,13 +217,8 @@ impl RoadDistances {
 
     /// The ways kept from `from` to `to`, two settlements, the shortest first.
     fn points(&self, from: i32, to: i32) -> &[Point] {
-        const HERE: &[Point] = &[Point {
-            turns: 0,
-            cost: 0,
-            danger: 0,
-        }];
         if from == to {
-            return HERE;
+            return &[];
         }
         let kept = self.cheapest.as_ref().zip(self.place(from, to));
         kept.map_or(&[], |(c, at)| &c.points[c.start[at]..c.start[at + 1]])
@@ -276,7 +289,7 @@ impl RoadDistances {
             let points = self.points(from, to);
             let fits = points.partition_point(|p| p.turns <= turns);
             let way = points.get(fits.saturating_sub(1))?;
-            return self.first_of(routes, (from, to), way);
+            return Some(way.first.1);
         }
         if from == to {
             return None;
@@ -303,18 +316,6 @@ impl RoadDistances {
             }
         }
         best.map(|(_, route)| route)
-    }
-
-    /// The route that `way` begins with; the lowest next node, then the lowest route.
-    fn first_of(&self, routes: &RouteTable, (from, to): (i32, i32), way: &Point) -> Option<i32> {
-        let begins = |&route: &i32| {
-            let next = routes.to[route as usize];
-            let whole = |rest: &Point| rest.then(routes, route as usize) == *way;
-            next != from && self.points(next, to).iter().any(whole)
-        };
-        let out = routes.out_of(from as usize).iter().copied();
-        out.filter(begins)
-            .min_by_key(|&route| (routes.to[route as usize], route))
     }
 
     /// The routes from `from` to `to` one after the other, with the `turns` and `cost` of the
@@ -373,14 +374,7 @@ impl Fronts {
         self.touched
             .drain(..)
             .for_each(|node| self.kept[node].clear());
-        self.offer(
-            source,
-            Point {
-                turns: 0,
-                cost: 0,
-                danger: 0,
-            },
-        );
+        self.offer(source, Point::HERE);
         for week in 0..self.due.len() {
             for node in std::mem::take(&mut self.due[week]) {
                 self.settle(routes, node, week);
@@ -411,7 +405,8 @@ impl Fronts {
         let Some(open) = self.open[node].get_mut(week) else {
             return;
         };
-        if !point.is_better(open.as_ref()) || !point.is_better(self.kept[node].last()) {
+        let gains = open.as_ref().is_none_or(|open| point.goes_before(open));
+        if !gains || !point.is_better(self.kept[node].last()) {
             return;
         }
         if open.replace(point).is_none() {

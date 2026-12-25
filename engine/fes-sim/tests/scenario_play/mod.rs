@@ -108,6 +108,7 @@ pub fn go(sim: &mut Simulation, to: &str, guards: bool, insurance: bool) {
         sim,
         Box::new(Travel {
             destination,
+            way: None,
             guards,
             insurance,
         }),

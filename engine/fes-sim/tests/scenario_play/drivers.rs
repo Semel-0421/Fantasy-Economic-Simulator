@@ -109,6 +109,7 @@ impl<'a> Play<'a> {
     fn hop(&mut self, to: &str, protected: bool) {
         self.order(Travel {
             destination: node(self.sim, to),
+            way: None,
             guards: protected,
             insurance: protected,
         });

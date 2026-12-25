@@ -31,6 +31,7 @@ fn lost_cargo_is_counted_once() {
         .unwrap();
     let trip = Travel {
         destination: routes.to[route],
+        way: None,
         guards: false,
         insurance: false,
     };

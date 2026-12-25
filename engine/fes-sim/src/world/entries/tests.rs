@@ -2,6 +2,7 @@
 use super::*;
 use crate::world::land_samples::Sample;
 use fes_data::RoadGrade;
+use std::collections::BTreeMap;
 
 const SEEDS: std::ops::Range<u64> = 0..40;
 
@@ -35,10 +36,10 @@ fn is_city(sample: &Sample, node: i32) -> bool {
 }
 
 /// The pairs with a road entry and the best road way of each, by brute force.
-fn road_pairs(sample: &Sample) -> std::collections::BTreeMap<(i32, i32), WayCost> {
+fn road_pairs(sample: &Sample) -> BTreeMap<(i32, i32), WayCost> {
     let costs = sample.costs();
     let place = |tile: usize| sample.land.places.iter().find(|p| p.1 == tile).map(|p| p.0);
-    let mut pairs = std::collections::BTreeMap::new();
+    let mut pairs = BTreeMap::new();
     for &(from, start) in &sample.land.places {
         if !is_city(sample, from) {
             continue;
@@ -57,6 +58,86 @@ fn road_pairs(sample: &Sample) -> std::collections::BTreeMap<(i32, i32), WayCost
     pairs
 }
 
+/// The road pairs that a chain over one city replaces: the slowest first, over what still stands.
+fn replaced(sample: &Sample, roads: &BTreeMap<(i32, i32), WayCost>) -> BTreeSet<(i32, i32)> {
+    let longest = 1000 + i64::from(sample.config.road_entry_detour_permille);
+    let nodes = 0..sample.nodes.count() as i32;
+    let cities: Vec<i32> = nodes.filter(|&node| is_city(sample, node)).collect();
+    let mut standing = roads.clone();
+    let mut order: Vec<_> = roads.iter().map(|(p, c)| (c.half_permille(), *p)).collect();
+    order.sort_unstable();
+    for (time, (a, b)) in order.into_iter().rev() {
+        let leg = |a: i32, b: i32| Some(standing.get(&(a.min(b), a.max(b)))?.half_permille());
+        let over = |&city: &i32| Some(leg(a, city)? + leg(city, b)?);
+        let chain = cities.iter().filter_map(over).min();
+        if chain.is_some_and(|chain| chain * 1000 <= time * longest) {
+            standing.remove(&(a, b));
+        }
+    }
+    let gone = roads.keys().filter(|pair| !standing.contains_key(pair));
+    gone.copied().collect()
+}
+
+const FAR: i64 = i64::MAX / 4;
+
+/// The shortest exact time between every two places over `ways`.
+fn exact_times(sample: &Sample, ways: &[(i32, i32, i64)]) -> Vec<Vec<i64>> {
+    let count = sample.nodes.count();
+    let mut time = vec![vec![FAR; count]; count];
+    (0..count).for_each(|node| time[node][node] = 0);
+    for &(a, b, took) in ways {
+        let (a, b) = (a as usize, b as usize);
+        time[a][b] = time[a][b].min(took);
+        time[b][a] = time[a][b];
+    }
+    for (over, a) in (0..count).flat_map(|over| (0..count).map(move |a| (over, a))) {
+        for b in 0..count {
+            time[a][b] = time[a][b].min(time[a][over] + time[over][b]);
+        }
+    }
+    time
+}
+
+#[test]
+fn a_detour_over_a_city_replaces_the_entry() {
+    let mut dropped = [0; 3];
+    for seed in SEEDS {
+        let mut sample = Sample::random(seed);
+        let costs = sample.costs();
+        let written = road_pairs(&sample);
+        let all: Vec<_> = written
+            .iter()
+            .map(|(&(a, b), cost)| (a, b, cost.half_permille()))
+            .collect();
+        let without = exact_times(&sample, &all);
+        let mut before = usize::MAX;
+        for (k, permille) in [0, 100, 1000].into_iter().enumerate() {
+            sample.config.road_entry_detour_permille = permille;
+            let entries = sample.entries();
+            let kept: Vec<_> = entries
+                .iter()
+                .map(|e| (e.from, e.to, costs.way(&e.tiles).unwrap().half_permille()))
+                .collect();
+            let now = exact_times(&sample, &kept);
+            let roads = entries.iter().filter(|e| e.road).count();
+            assert!(roads <= before, "seed {seed}: more entries at {permille}");
+            before = roads;
+            dropped[k] += replaced(&sample, &written).len();
+            let nodes = 0..without.len();
+            for (a, b) in nodes
+                .clone()
+                .flat_map(|a| nodes.clone().map(move |b| (a, b)))
+            {
+                let cut_off = now[a][b] >= FAR && without[a][b] < FAR;
+                assert!(!cut_off, "seed {seed}: {a} to {b} at {permille}");
+                let slower = now[a][b] > without[a][b];
+                assert!(permille > 0 || !slower, "seed {seed}: {a} to {b}");
+            }
+        }
+    }
+    assert!(0 < dropped[0] && dropped[0] < dropped[2], "{dropped:?}");
+}
+
 #[test]
 fn an_entry_is_the_fastest_then_cheapest_path() {
     let mut open = 0;
@@ -64,6 +145,7 @@ fn an_entry_is_the_fastest_then_cheapest_path() {
         let sample = Sample::random(seed);
         let costs = sample.costs();
         let roads = road_pairs(&sample);
+        let dropped = replaced(&sample, &roads);
         let entries = sample.entries();
         for e in &entries {
             let cost = costs.way(&e.tiles).unwrap();
@@ -76,7 +158,7 @@ fn an_entry_is_the_fastest_then_cheapest_path() {
                 (cost.weeks(), cost.charge(), cost.danger())
             );
             let pair = (e.from.min(e.to), e.from.max(e.to));
-            if let Some(&road) = roads.get(&pair) {
+            if let Some(&road) = roads.get(&pair).filter(|_| !dropped.contains(&pair)) {
                 assert_eq!(cost, road, "seed {seed}: {pair:?}");
                 assert!(e.road);
                 continue;
@@ -86,9 +168,14 @@ fn an_entry_is_the_fastest_then_cheapest_path() {
             assert_eq!(Some(cost), best[end], "seed {seed}: {pair:?}");
             assert!(sample.land.borders.contains(&pair));
             assert!(e.weeks <= sample.config.trail_max_turns);
+            assert!(!e.road || !dropped.contains(&pair), "seed {seed}: {pair:?}");
         }
         let of = |pair: &(i32, i32)| entries.iter().any(|e| (e.from, e.to) == *pair);
-        assert!(roads.keys().all(of), "seed {seed}: a road pair is missing");
+        let kept = |pair: &&(i32, i32)| !dropped.contains(*pair);
+        assert!(
+            roads.keys().filter(kept).all(of),
+            "seed {seed}: a road pair is missing"
+        );
     }
     assert!(open > 100, "{open} open entries: too few to say anything");
 }

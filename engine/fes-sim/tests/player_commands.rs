@@ -772,7 +772,7 @@ fn the_asking_price_follows_what_a_facility_earns() {
 
 #[test]
 fn travel_sets_the_player_off_charges_the_trip_and_arrives() {
-    use fes_sim::commands::travel::{find_route, try_quote, Travel};
+    use fes_sim::commands::travel::{try_quote, Travel};
     let mut sim = build_sample(&[]);
     let n = nodes(&sim);
     let from = n.try_find("aur_n1_r1_c1_v1").expect("village").0;
@@ -781,6 +781,7 @@ fn travel_sets_the_player_off_charges_the_trip_and_arrives() {
     player(&mut sim).coins.fill(0);
     let travel = Travel {
         destination: to,
+        way: None,
         guards: false,
         insurance: false,
     };
@@ -789,6 +790,7 @@ fn travel_sets_the_player_off_charges_the_trip_and_arrives() {
         error(
             &Travel {
                 destination: -1,
+                way: None,
                 ..travel.clone()
             },
             &sim
@@ -800,20 +802,17 @@ fn travel_sets_the_player_off_charges_the_trip_and_arrives() {
         error(&travel, &sim).as_deref()
     );
     *coins_at(&mut sim, from) = 1_000_000;
-    let quote = try_quote(sim.context(), to, false, false).expect("a route");
+    let quote = try_quote(sim.context(), to, None, false, false).expect("a route");
     assert!(ok(&travel, &sim));
     travel.apply(sim.context_mut());
     let p = sim.world().get::<PlayerState>();
-    let route = find_route(
-        sim.context().services.get::<fes_sim::world::RouteTable>(),
-        from,
-        to,
-    );
+    let routes = sim.context().services.get::<fes_sim::world::RouteTable>();
+    let route = routes.trip(from, to, None).expect("a route");
     let turns = sim
         .context()
         .services
         .get::<fes_sim::world::RouteTable>()
-        .travel_turns[route as usize];
+        .travel_turns[route];
     assert_eq!(to, p.travel_destination);
     assert_eq!(sim.turn() + turns, p.arrival_turn);
     let paid = quote.departure_cost() + quote.toll;

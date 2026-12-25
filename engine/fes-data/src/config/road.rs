@@ -5,6 +5,7 @@ use super::SimulationConfig;
 use crate::{DataError, TileTerrain};
 
 const TIME: [i32; 7] = [167, 167, 167, 250, 333, 167, 0];
+const DETOUR: i32 = 250;
 const CHARGE: [i32; 7] = [17, 17, 17, 34, 68, 17, 0];
 
 /// Placeholders until the balancing pass; water has no road and no key.
@@ -12,6 +13,7 @@ pub(super) fn defaults(c: &mut SimulationConfig) {
     c.road_tile_time_permille = TIME;
     c.road_tile_charge = CHARGE;
     c.road_base_fee = 0;
+    c.road_entry_detour_permille = DETOUR;
 }
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
@@ -29,6 +31,9 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     }
     c.road_base_fee = within(r, "road.base_fee", c.road_base_fee, 0, i32::MAX)?;
     r.forget_default("road.base_fee", c.road_base_fee == 0);
+    let detour = &mut c.road_entry_detour_permille;
+    *detour = within(r, "road.entry_detour_permille", *detour, 0, 1000)?;
+    r.forget_default("road.entry_detour_permille", *detour == DETOUR);
     Ok(())
 }
 

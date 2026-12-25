@@ -31,6 +31,15 @@ pub fn arrival_levies_apply(routes: &RouteTable, route: usize) -> bool {
     !routes.is_trail(route)
 }
 
+/// Two places can have a direct entry over land and one over water; whoever looks up a pair says
+/// which of the two it wants (W24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Way {
+    Land,
+    Water,
+}
+
 impl RouteTable {
     pub fn count(&self) -> usize {
         self.from.len()
@@ -39,6 +48,31 @@ impl RouteTable {
     /// A back way over the tiles, not a route of the map data.
     pub fn is_trail(&self, route: usize) -> bool {
         self.terrain[route] == RouteTerrain::Trail as u8
+    }
+
+    pub fn is_water(&self, route: usize) -> bool {
+        RouteTerrain::from_u8(self.terrain[route]).is_some_and(RouteTerrain::is_water)
+    }
+
+    /// The direct entry between two places.
+    pub fn between(&self, from: i32, to: i32, way: Way) -> Option<usize> {
+        let out = self
+            .out_of(from as usize)
+            .iter()
+            .map(|&route| route as usize);
+        let wanted =
+            |&route: &usize| self.to[route] == to && self.is_water(route) == (way == Way::Water);
+        out.into_iter().find(wanted)
+    }
+
+    /// The entry of a traveller: the one asked for, else over land where there is one.
+    pub fn trip(&self, from: i32, to: i32, way: Option<Way>) -> Option<usize> {
+        match way {
+            Some(way) => self.between(from, to, way),
+            None => [Way::Land, Way::Water]
+                .into_iter()
+                .find_map(|way| self.between(from, to, way)),
+        }
     }
 
     /// The land entries come from the roads on the tiles. Their numbers hold the paving and the

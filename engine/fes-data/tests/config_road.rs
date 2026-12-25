@@ -40,6 +40,8 @@ fn every_land_terrain_has_a_road_time_and_charge() {
         assert_range(&format!("road.charge.{name}"), &["0", "-1"], &["1"]);
     }
     assert_range("road.base_fee", &["-1"], &["0"]);
+    let detour = "road.entry_detour_permille";
+    assert_range(detour, &["-1", "1001"], &["0", "250", "1000"]);
 }
 
 #[test]

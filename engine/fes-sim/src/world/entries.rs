@@ -12,7 +12,7 @@ use crate::error::SimError;
 use fes_core::{Fx, WorldLevel};
 use fes_data::map::route_fault;
 use fes_data::{SimulationConfig, TileMap};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A way over land between two settlements, in one direction.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,8 +106,9 @@ impl EntrySource<'_> {
     /// Both ways of every pair, by the lower and the higher node.
     pub fn entries(&self) -> Result<Vec<LandEntry>, SimError> {
         let mut ways = self.road_ways();
+        let dropped = self.drop_detours(&mut ways);
         let joined: BTreeSet<(i32, i32)> = ways.iter().map(|way| (way.a, way.b)).collect();
-        ways.extend(self.open_ways(&joined));
+        ways.extend(self.open_ways(&joined, &dropped));
         ways.sort_unstable_by_key(|way| (way.a, way.b));
         let mut entries = Vec::with_capacity(2 * ways.len());
         for way in ways {
@@ -151,9 +152,52 @@ impl EntrySource<'_> {
         ways
     }
 
+    /// Takes out each way that a chain of two others over one city replaces: the chain takes at
+    /// most `road.entry_detour_permille` longer, in exact time. The walk gets round a city on the
+    /// next road tile and would join it with places far behind.
+    ///
+    /// The slowest way is asked first, and only ways that still stand make a chain. Otherwise two
+    /// near cities would each send a far place over the other, and neither would keep it.
+    fn drop_detours(&self, ways: &mut Vec<Trail>) -> BTreeSet<(i32, i32)> {
+        let longest = 1000 + i64::from(self.config.road_entry_detour_permille);
+        let mut slowest_first = Vec::with_capacity(ways.len());
+        // Per place its ways to cities, with their time.
+        let mut near = vec![BTreeMap::new(); self.nodes.count()];
+        let city = |node: i32| self.nodes.level_of(node) == WorldLevel::City;
+        for way in ways.iter() {
+            let time = self.costs.way(&way.tiles).unwrap_or_default();
+            let time = time.half_permille();
+            slowest_first.push((time, way.a, way.b));
+            let ends = [(way.a, way.b), (way.b, way.a)];
+            for (place, other) in ends.into_iter().filter(|&(_, other)| city(other)) {
+                near[place as usize].insert(other, time);
+            }
+        }
+        slowest_first.sort_unstable_by(|a, b| b.cmp(a));
+        let mut dropped = BTreeSet::new();
+        for (time, a, b) in slowest_first {
+            let onward = &near[b as usize];
+            let replaced = near[a as usize].iter().any(|(city, there)| {
+                let on = onward.get(city);
+                on.is_some_and(|on| (there + on) * 1000 <= time * longest)
+            });
+            if replaced {
+                near[a as usize].remove(&b);
+                near[b as usize].remove(&a);
+                dropped.insert((a, b));
+            }
+        }
+        ways.retain(|way| !dropped.contains(&(way.a, way.b)));
+        dropped
+    }
+
     /// The direct way between two places of one continent whose land touches, by today's limits
-    /// of a trail.
-    fn open_ways(&self, joined: &BTreeSet<(i32, i32)>) -> Vec<Trail> {
+    /// of a trail. A pair of `dropped` gets one only where it leaves the road.
+    fn open_ways(
+        &self,
+        joined: &BTreeSet<(i32, i32)>,
+        dropped: &BTreeSet<(i32, i32)>,
+    ) -> Vec<Trail> {
         let limit = WEEK * i64::from(self.config.trail_max_turns);
         let mut search = Search::new(self.tiles, |a, b| self.costs.step(a, b), limit);
         let mut ways = Vec::new();
@@ -171,7 +215,13 @@ impl EntrySource<'_> {
                 search.run(&[(a, start)]);
                 from = a;
             }
-            let found = search.path_to(end);
+            let by_road = |tiles: &[u32]| {
+                let mut steps = tiles.windows(2);
+                steps.all(|w| self.costs.is_road(w[0] as usize, w[1] as usize))
+            };
+            let found = search
+                .path_to(end)
+                .filter(|(_, tiles)| !dropped.contains(&(a, b)) || !by_road(tiles));
             ways.extend(found.map(|(cost, tiles)| way((a, b), cost, tiles)));
         }
         keep_cheapest(&mut ways, self.config.trail_max_per_place as usize);

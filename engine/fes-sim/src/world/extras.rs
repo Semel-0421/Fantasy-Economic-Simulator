@@ -262,6 +262,11 @@ impl RegionDanger {
         let node = usize::try_from(region).ok();
         node.map_or(self.default, |node| self.by_node[node])
     }
+
+    /// Raw danger of a trip over a terrain into a region.
+    pub(super) fn on(&self, config: &SimulationConfig, terrain: usize, region: i32) -> i64 {
+        (config.terrain_danger[terrain] * self.of(region)).raw()
+    }
 }
 
 /// Danger of every route before cargo and countermeasures (DEC-026): the terrain's chance of an
@@ -279,15 +284,24 @@ impl RouteHazards {
         routes: &RouteTable,
         config: &SimulationConfig,
     ) -> Result<Self, SimError> {
+        if routes.on_tiles() {
+            return Ok(Self::on_tiles(routes));
+        }
         let regions = RegionDanger::new(map, nodes, config)?;
         let base_danger = (0..routes.count())
             .map(|r| {
                 let region = nodes.ancestor_at(routes.to[r], WorldLevel::Region);
-                let terrain = config.terrain_danger[routes.terrain[r] as usize];
-                (terrain * regions.of(region)).raw()
+                regions.on(config, routes.terrain[r] as usize, region)
             })
             .collect();
         Ok(Self { base_danger })
+    }
+
+    /// The danger of the entries, which counts time, ground, regions and paving already.
+    pub(super) fn on_tiles(routes: &RouteTable) -> Self {
+        Self {
+            base_danger: (0..routes.count()).map(|r| routes.danger(r)).collect(),
+        }
     }
 }
 

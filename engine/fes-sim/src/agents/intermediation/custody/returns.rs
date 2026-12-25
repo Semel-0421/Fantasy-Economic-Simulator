@@ -145,8 +145,7 @@ pub(crate) fn return_goods(ctx: &mut SimContext, goods: &mut ClientGoods) {
 }
 
 fn return_reach(ctx: &SimContext, node: i32) -> Vec<i32> {
-    let count = ctx.services.get::<NodeTable>().count();
-    RoadDistances::return_reach(ctx.services.get(), count, node)
+    RoadDistances::return_reach(ctx.services.get(), ctx.services.get(), node)
 }
 
 #[cfg(all(test, feature = "testing"))]

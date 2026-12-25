@@ -47,27 +47,25 @@ impl Sample {
         self.map.tiles.as_ref().unwrap()
     }
 
+    pub fn tables(&self) -> LandTables {
+        let source = LandSource {
+            map: &self.map,
+            tiles: self.tiles(),
+            nodes: &self.nodes,
+            config: &self.config,
+            holders: &self.holders,
+            land: &self.land,
+            danger: &self.danger,
+        };
+        source.build(&self.roads.counted()).unwrap()
+    }
+
     pub fn costs(&self) -> TileCosts {
-        let roads = self.roads.counted();
-        TileCosts::new(
-            self.tiles(),
-            &roads,
-            &self.holders,
-            &self.danger,
-            &self.config,
-        )
+        self.tables().costs
     }
 
     pub fn entries(&self) -> Vec<LandEntry> {
-        let source = EntrySource {
-            tiles: self.tiles(),
-            nodes: &self.nodes,
-            holders: &self.holders,
-            land: &self.land,
-            costs: &self.costs(),
-            config: &self.config,
-        };
-        source.entries().unwrap()
+        self.tables().routes.land.unwrap().entries
     }
 }
 

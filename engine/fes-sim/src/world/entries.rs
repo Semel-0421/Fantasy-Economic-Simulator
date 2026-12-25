@@ -41,12 +41,19 @@ pub struct LandEntry {
 pub struct LandEntries {
     pub first_route: usize,
     pub entries: Vec<LandEntry>,
+    /// Raw danger of each water route.
+    pub water_danger: Vec<i64>,
 }
 
 impl LandEntries {
     /// `None` for a water route.
     pub fn of(&self, route: usize) -> Option<&LandEntry> {
         self.entries.get(route.checked_sub(self.first_route)?)
+    }
+
+    pub(super) fn danger(&self, route: usize) -> i64 {
+        let land = self.of(route).map(|entry| entry.danger.raw());
+        land.unwrap_or_else(|| self.water_danger[route])
     }
 }
 

@@ -1,4 +1,5 @@
 //! Directed trade links between markets (C# `RouteTable` and `WorldBuilder.BuildRoutes`).
+use super::entries::{LandEntries, LandEntry};
 use super::nodes::{build_csr, NodeTable};
 use super::trails::{compute_trails, Trail};
 use crate::error::SimError;
@@ -20,6 +21,8 @@ pub struct RouteTable {
     pub out_start: Vec<i32>,
     pub out_count: Vec<i32>,
     pub route_index: Vec<i32>,
+    /// Where the tiles hold the roads: what each land entry carries.
+    pub land: Option<LandEntries>,
 }
 
 /// Whether goods that arrive by this route pay the tariff and the specialty surcharge of the place:
@@ -36,6 +39,28 @@ impl RouteTable {
     /// A back way over the tiles, not a route of the map data.
     pub fn is_trail(&self, route: usize) -> bool {
         self.terrain[route] == RouteTerrain::Trail as u8
+    }
+
+    /// The land entries come from the roads on the tiles. Their numbers hold the paving and the
+    /// highways, and the table of distances keeps the cheapest way.
+    pub fn on_tiles(&self) -> bool {
+        self.land.is_some()
+    }
+
+    /// `None` for a water route and in a set whose tiles hold no roads.
+    pub fn entry(&self, route: usize) -> Option<&LandEntry> {
+        self.land.as_ref()?.of(route)
+    }
+
+    /// Raw danger of a route of a set on tiles, without the army.
+    pub(super) fn danger(&self, route: usize) -> i64 {
+        let land = self.land.as_ref();
+        land.map_or(0, |land| land.danger(route))
+    }
+
+    pub fn out_of(&self, node: usize) -> &[i32] {
+        let first = self.out_start[node] as usize;
+        &self.route_index[first..first + self.out_count[node] as usize]
     }
 
     /// The routes out of every node, by route id.
@@ -87,6 +112,25 @@ impl RouteTable {
         Ok(())
     }
 
+    /// The land entries after the water routes.
+    pub(super) fn push_land(&mut self, land: LandEntries, nodes: usize) {
+        for e in &land.entries {
+            let kind = if e.road {
+                RouteTerrain::Road
+            } else {
+                RouteTerrain::Trail
+            };
+            self.from.push(e.from);
+            self.to.push(e.to);
+            self.terrain.push(kind as u8);
+            self.travel_turns.push(e.weeks);
+            self.cost_per_unit.push(e.charge);
+            self.base_fee.push(e.base_fee);
+        }
+        self.land = Some(land);
+        self.rebuild_out_lists(nodes);
+    }
+
     /// Both ways of each trail, after the routes of the map data. Their values hold the terrain.
     fn push_trails(&mut self, trails: &[Trail]) {
         for t in trails {
@@ -103,7 +147,7 @@ impl RouteTable {
 }
 
 /// The tiles under the trails, derived from the map like the trails themselves.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrailPaths {
     /// The routes of the map data come before this one.
     pub first_route: usize,
@@ -117,7 +161,9 @@ impl TrailPaths {
         let Some(k) = route.checked_sub(self.first_route) else {
             return Vec::new();
         };
-        let mut path = self.tiles[k / 2].clone();
+        let Some(mut path) = self.tiles.get(k / 2).cloned() else {
+            return Vec::new();
+        };
         if k % 2 == 1 {
             path.reverse();
         }
@@ -125,7 +171,21 @@ impl TrailPaths {
     }
 }
 
+/// The routes of the map data alone, whose tiles hold the roads: all go over water.
+pub(super) fn water_routes(
+    map: &MapDef,
+    nodes: &NodeTable,
+    config: &SimulationConfig,
+) -> Result<RouteTable, SimError> {
+    let mut table = RouteTable::default();
+    for r in &map.routes {
+        table.push(resolve(r, nodes)?, r, config)?;
+    }
+    Ok(table)
+}
+
 /// The routes of the map data, then the trails of its tiles. A bad route or trail builds nothing.
+/// A set whose tiles hold the roads has `LandSource::build` instead.
 pub fn build_routes(
     map: &MapDef,
     nodes: &NodeTable,

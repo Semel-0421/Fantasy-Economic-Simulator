@@ -4,7 +4,9 @@ use crate::common;
 use common::land::{node, tiles, LandMap, EAST, WEST};
 use fes_data::RoadGrade;
 use fes_sim::views::{map_tiles, MapLandView, MapWorkHolder, MapWorkView};
-use fes_sim::world::{TileGround, TileHolders, TileRoads, TileWorks, WorkHolder, WorkKind};
+use fes_sim::world::{
+    TileGround, TileHolders, TileRoads, TileWorks, WorkDuty, WorkHolder, WorkKind, WorkLoss,
+};
 use fes_sim::Simulation;
 
 fn land(sim: &Simulation) -> MapLandView {
@@ -57,6 +59,7 @@ fn the_view_shows_the_road_as_it_stands_now() {
 fn the_view_shows_the_works_and_the_paving() {
     let mut sim = LandMap::new(&[]).build();
     let (kingdom, port) = (node(&sim, "x_n1"), node(&sim, WEST));
+    let [west, middle] = ["x_n1_r1", "x_n1_r2"].map(|key| node(&sim, key));
     let view = land(&sim);
     let paved = |tile: usize| view.road[tile] == RoadGrade::Paved as u8;
     let stretch: Vec<usize> = (0..view.road.len()).filter(|&t| paved(t)).collect();
@@ -67,7 +70,11 @@ fn the_view_shows_the_works_and_the_paving() {
     let of_map = MapWorkView {
         kind: WorkKind::Paving as u8,
         tiles: stretch.iter().map(|&tile| tile as i32).collect(),
+        granted_by: vec![middle],
         holder: MapWorkHolder::Nobody,
+        duty: WorkDuty::Upkeep,
+        term: None,
+        lost_when: WorkLoss::PavingGone,
         finished: true,
         finished_by: -1,
     };
@@ -76,8 +83,8 @@ fn the_view_shows_the_works_and_the_paving() {
     let ctx = sim.context_mut();
     let ground = TileGround::of(&ctx.services).unwrap();
     let ends = (port, port);
-    let road = ground.work(WorkKind::Road, vec![15, 16], WorkHolder::Player, ends, 9);
-    let mut mine = ground.work(WorkKind::Mine, vec![16], WorkHolder::Nation(0), ends, 5);
+    let road = ground.work(WorkKind::Road, vec![18, 19], WorkHolder::Player, ends, 9);
+    let mut mine = ground.work(WorkKind::Mine, vec![18], WorkHolder::Nation(0), ends, 5);
     mine.finished = true;
     let works = ctx.world.get_mut::<TileWorks>();
     works.begin(road);
@@ -85,15 +92,23 @@ fn the_view_shows_the_works_and_the_paving() {
     ctx.world.get_mut::<TileRoads>().set_paving(stretch[0], 3);
     let road = MapWorkView {
         kind: WorkKind::Road as u8,
-        tiles: vec![15, 16],
+        tiles: vec![18, 19],
+        granted_by: vec![west, kingdom],
         holder: MapWorkHolder::Player,
+        duty: WorkDuty::None,
+        term: None,
+        lost_when: WorkLoss::Never,
         finished: false,
         finished_by: 9,
     };
     let mine = MapWorkView {
         kind: WorkKind::Mine as u8,
-        tiles: vec![16],
+        tiles: vec![18],
+        granted_by: vec![west],
         holder: MapWorkHolder::Nation(kingdom),
+        duty: WorkDuty::None,
+        term: None,
+        lost_when: WorkLoss::Never,
         finished: true,
         finished_by: 5,
     };

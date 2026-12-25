@@ -53,6 +53,14 @@ fn a_road_has_the_values_of_the_road_and_takes_a_river_free() {
 }
 
 #[test]
+fn six_road_tiles_of_plains_are_one_week_and_seven_are_two() {
+    let c = config("");
+    let row = costs(&[tile(&c, TileTerrain::Plains, false, ROAD); 8]);
+    let weeks = |steps: u32| row.way(&(0..=steps).collect::<Vec<_>>()).unwrap().weeks();
+    assert_eq!((weeks(6), weeks(7)), (1, 2));
+}
+
+#[test]
 fn paving_takes_off_charge_and_danger_by_quarters_and_no_time() {
     let c = config("road.cost_reduction_permille,500\nroad.danger_reduction_permille,250\n");
     let at = |quarters| {

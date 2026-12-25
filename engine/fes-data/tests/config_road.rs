@@ -47,7 +47,7 @@ fn every_land_terrain_has_a_road_time_and_charge() {
 #[test]
 fn a_key_at_its_default_leaves_the_data_hash() {
     let plain = load("").unwrap();
-    let written = load("road.time.plains,167\nroad.base_fee,0\n").unwrap();
+    let written = load("road.time.plains,166\nroad.base_fee,0\n").unwrap();
     assert_eq!(plain.effective_values(), written.effective_values());
     assert_ne!(
         plain.effective_values(),

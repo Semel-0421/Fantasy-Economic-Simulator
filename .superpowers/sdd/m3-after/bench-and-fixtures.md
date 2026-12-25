@@ -4,7 +4,7 @@ Tree: `rust-port` at `2767a2f6`. Local branch `claude/m3-after-fixtures`, pushed
 
 ## Result
 
-1. **Turn time fails both limits of rule 16.** The game build, one worker: mean 4.77 s (limit 0.7), worst 25.7 s (limit 1). Last recorded: 0.72 s mean. More than half of an ordinary week goes to one scan (below).
+1. **Turn time fails both limits of rule 16.** The game build, one worker, at `2767a2f6`: mean 4.77 s (limit 0.7), worst 25.7 s (limit 1). Last recorded: 0.72 s mean. The largest cause is repaired (section 1b): mean 2.62 s, worst 20.5 s, results unchanged. Both limits still fail.
 2. **All records are made again**, no file over 5 MB, and every `fes-golden check` passes on them.
 3. **No engine fault was found by the records.** The step replay differed on turn 104; the cause was the tool's own list of systems, corrected.
 4. No test had to be removed.
@@ -47,8 +47,40 @@ By part, seconds of the same run. A part is counted only on turns where it was a
 **Where the time goes** (stack samples of the game build, one worker; 59 in ordinary weeks, 58 in quarter openings):
 
 - *Fault:* `partnership::assets::AssetReader::collect_shelves` walks every titled lot of the world for every debt a merchant company pays. It is on the stack in 30 of 59 samples of ordinary weeks (all through `pay_from_unit_with` → `call_members` → `members`, mostly from `agents.labor`) and in 18 of 58 of the quarter openings (also through `Desk::distribute` → `lost_capital`). It came with merchant exits, package 2 (`a83534d3`).
-- *Smallest repair, not made and not tried:* in `partnership/call.rs` `members`, build the reader only when the members' `capital` does not cover the coins due, since `draws` takes all capital before it reads `own_left`; and where one owner is asked for, read its shelves with `lots_owned_by` and the list of its cells in place of `titled_lots`. The result should stay the same, so the new records can check it.
+- *Repair:* made after this bench, on the user's word; see 1b. An earlier version of this report proposed to build the reader only when capital does not cover the coins due, "since `draws` takes all capital before it reads `own_left`". That was wrong: the first stage of `draws` already reads `own_left`.
 - The rest of a quarter opening is the facility hiring survey (`queue_facility_hires`, 19 of 58) and the remote sale (14 of 58), mostly in `Comparison::non_direct` and the carriage quotes. The old plan did not have trails: free mode went from 54 routes to 88. Whether that is the cause was not measured.
+
+## 1b. The repair (`57d17208`)
+
+`LotBook` keeps, for each merchant and company, the cells where it holds a lot (`lots/trader_shelves.rs`; derived, not saved, as `sovereign_cells`). `AssetReader::collect_shelves` and `lots_owned_by` read only those cells, in the same order as before. No rule and no value changed.
+
+Same program, container and method as section 1; one run each, nothing else running.
+
+| Workers | Mean before | Mean after | Worst before | Worst after | 52 turns before | 52 turns after |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 4.77 s | **2.62 s** | 25.69 s | **20.54 s** (turn 39) | 248.2 s | 136.1 s |
+| 4 | 3.57 s | 1.97 s | 18.26 s | 10.82 s (turn 39) | 185.8 s | 102.3 s |
+
+| Kind, one worker | Turns | Mean before | Mean after |
+|---|---:|---:|---:|
+| Ordinary | 44 | 3.0 s | 1.11 s |
+| Quarter close | 4 | 5.6 s | 3.0 s |
+| Quarter open | 4 | 23.5 s | 18.8 s |
+
+`agents.labor` went from 70.8 s to 4.2 s. `collect_shelves` is on the stack in none of 152 new samples.
+
+**What is left.** The four quarter openings are 75 of the 136 s, and 34 of 40 stack samples there are in the facility hiring survey (`queue_facility_hires`, 19) or `agents.facility_remote_sale` (15), mostly in `Comparison::non_direct` (21). Next are `agents.merchants` and `economy.pricing`, in every week. None of these was touched.
+
+| Check of the repair | Result |
+|---|---|
+| World hash after the bench, 1 and 4 workers | `9525556939134050954`, as before |
+| `fes-golden check` | 300 ported, 4 not ported, 0 different |
+| `check --steps` | 504 equal |
+| `check --runs`, all five runs | all comparisons match; final hashes match |
+| `fes-sim` tests of partnership, markets, labor, hiring, succession, saves, seasons, facilities, merchants and neighbours | 934 passed |
+| `cargo fmt --check`; workspace clippy | clean |
+
+New test: `the_trader_shelves_follow_every_change_of_the_lots` (add, part and whole removal, return, retitle, move). With the feature `testing`, every save also compares the kept cells with a full walk.
 
 ## 2. Records
 
@@ -113,10 +145,10 @@ To rule out a save fault, a temporary test (not committed) played the five kept 
 
 - `.github/workflows/engine.yml`: the `fes-golden check` steps are back, as `testing.md` asks; a commit of its own, so the lead can leave it out.
 - `Docs/superpowers/testing.md`, `testing.ko.md`, `engine/fixtures/README.md`: the "no records" notes replaced.
-- No engine or data file is changed.
+- Engine: the repair of section 1b only. No data file is changed.
 
 ## Open for the lead
 
-1. The repair of `collect_shelves` comes before the long tests and the balancing runs, if possible: at full scale it is about half of an ordinary week. Its share in free mode was not measured.
+1. The turn time still fails rule 16. The next cause is the facility hiring survey and the remote sale at quarter openings (section 1b). Whether they are repaired before the long tests and the balancing runs is open.
 2. Rule 13 of `agent-rules.md` still says "suspended until the records are made again". Whether it is in force again now, or after balancing, is the lead's to say. The restored CI steps make every later change of rules or data red until the records are made again.
 3. Not run, by the order: the full suite, the long gate, the 10-year runs, the report examples.

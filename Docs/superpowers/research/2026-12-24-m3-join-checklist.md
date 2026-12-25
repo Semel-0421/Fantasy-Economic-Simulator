@@ -23,7 +23,7 @@ Each join: review PASS, the full default suite on the merged tree, engine and da
 2. **Changes that move every number, before any fixture is recorded.** In this order, each as its own commit with the full default suite after it:
    1. the `log2` switch in `demand.rs` to `Fx::log2` (differs by one raw step from the old one);
    2. the silver unit move (1 gold = 100 silver; the engine already counts in silver, the data files move). Steps 2.1 and 2.2 are joined (12-25, merge `0ac1655e`).
-   3. **the map work** (user 12-25; order set by the lead): land first, territory and movement on tiles, ports and sea lanes. Design `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md` on `claude/tile-territory-design`, waiting for the user's approval; then plan, build and review. It changes travel times, roads and tags, so it stands before every long run, fixture and balancing value. The repairs still in work join before it: `claude/m3-waste`, `claude/eager-planck-4wbhpn`, `claude/m3-scenarios`.
+   3. **the map work** (user 12-25; order set by the lead): land first, territory and movement on tiles, ports and sea lanes. Design `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md` on `claude/tile-territory-design`, waiting for the user's approval; then plan, build and review. It changes travel times, roads and tags, so it stands before every long run, fixture and balancing value. The repairs that stood before it are joined (12-25, merge `446813fa`).
 3. **Milestone gate** (execution plan, section 2): the package gates; `cargo nextest run --workspace --all-features` once; the long tests (`--profile long --run-ignored only`), in the cloud.
 4. **Long runs and benches**, in the cloud, asked once for the M3 join (user 12-22): the 10-year and 30-year runs, the bench of C3, the three report examples (`finance_report`, `coinage_report`, `metals_report`).
 5. **Fixtures re-recorded** (`fes-golden record`, every file and reason listed). From here the four C# parity tests of `fes-data --test config` and the system-order test `quarterly_facility_sales_registered` must pass or be retired by decision; hash equality with the old fixtures is no gate (user 12-08).
@@ -51,6 +51,8 @@ Values are not tuned before M3 (user). Grouped by what has to be measured togeth
 **Roads and trails.** Vehicle and paving factors have no bounds in the config. Licence by direct route against price by shortest path. The forecast priced by the direct route was taken back and waits here.
 
 **Map (from 2.3).** Open charge against road charge (about 6 to 1). Time in hills (500 today, about 400 in history). Sea lanes of 4 weeks against 6 to 8. State toll income, which falls when tolls stand at territories and ports only. New state spending on harbours and highways once the large map has ports. NPC merchants choosing the cheapest way within 8 weeks, no longer the fastest. The danger of open ground.
+
+**Scenarios.** S3 earned about 38,600 gold against a target of 3,000. S2's price sentence (about 140) checked again; its web translations then change once in every file of `web/src/i18n/scenario/`, and `web/tests/scenario-i18n.test.ts` is red until then.
 
 **Run time.** The fullscale three-year run takes 58.6 min with seasons and 69.8 min without, near the 3,600 s limit of the long profile.
 

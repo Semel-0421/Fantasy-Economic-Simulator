@@ -55,7 +55,7 @@ PAVING = ramp('ink hood mauve rose skin2 skin3 cream')
 
 # Luna's colour model, for every cut that shows her: ink, the coloured line inside a lit area, shadow, normal, highlight.
 LUNA = {k: ramp(v) for k, v in dict(
-    fur='ink mauve lilac fur white', hood='ink night night hood violet', scarf='ink teal1 teal1 moss leaf', blouse='ink lilac lilac fur white',
+    fur='ink mauve lilac fur white', hood='ink night night hood violet', scarf='ink teal1 teal1 moss leaf', blouse='ink hemp2 hemp3 cream white',
     tunic='ink night night wine violet gold', leather='ink wood1 wood2 wood3 wood4', gilt='ink wood3 wood4 amber gold', inside='ink night hood',
     pink='ink skin1 skin1 pink skin3', eye='ink mauve haze white white', iris='ink wine wine seal pink white', mouth='ink night wine pink white', thread='ink wood4 wood4 gold gold',
 ).items()}
@@ -74,12 +74,12 @@ def between(keys, k):
 # Her keys are frames of the cut. The forearm folds up below the picture; from 108 the paw rises with it in one arc
 # outside the cloak, in steps that shrink; from 118 she waves, a swing to and fro on every beat; from 238 the arm goes down
 # again. Degrees of the upper arm from hanging straight down, and of the forearm from upright, + is to her face.
-ARM = ((100, 4, -165), (102, -4, -168), (107, -8, -76), (108, -1, -51), (109, 21.5, -34), (110, 35, -23.6), (111, 47, -18.2), (112, 54, -14.9),
-       (113, 58.7, -13.2), (114, 62, -12.3), (115, 64, -11.9), (116, 65.2, -11.4), (117, 65.8, -11.1), (118, 66, -11))
+ARM = ((100, 4, -165), (102, -4, -168), (107, -8, -77), (108, -1, -52), (109, 19.2, -35.5), (110, 31.3, -25.8), (111, 42, -20.8), (112, 48.3, -17.7),
+       (113, 52.5, -16.1), (114, 55.4, -15.2), (115, 57.2, -14.8), (116, 58.3, -14.4), (117, 58.8, -14.1), (118, 59, -14))
 RAISE = [(f, fore) for f, _, fore in ARM]
-WAVE = (0, -11), (15, 17), (30, -11)
-LOWER = (238, -11), (256, -36), (262, -160)
-UPPER = [(f, upper) for f, upper, _ in ARM] + [(238, 66), (256, 4)]
+WAVE = (0, -14), (15, 14), (30, -14)
+LOWER = (238, -14), (256, -36), (262, -160)
+UPPER = [(f, upper) for f, upper, _ in ARM] + [(238, 59), (256, 4)]
 # Her ears lie back while she comes up, swing over when she stops, and settle; they flick when the arm goes up,
 # when she smiles, and when the far one passes the edge of the arch.
 EARS = (74, -8), (82, -10), (90, -30), (99, 21), (107, -10), (114, 3), (120, -6), (127, 2), (147, 0), (155, -9), (165, 5), (176, -1), (192, 7), (204, -9), (224, 2), (254, 3), (274, 0)
@@ -94,7 +94,7 @@ def luna_marks(f):
     keeps its lengths through the whole motion. The shoulder hangs a third of a head under the chin and comes up with the arm."""
     turned = between(UPPER, f)
     upper, fore = math.radians(turned), math.radians(forearm(f))
-    shoulder = -48, -92 + 14 * min(1, max(0, turned / 66))
+    shoulder = -48, -92 + 14 * min(1, max(0, turned / 59))
     elbow = shoulder[0] - 90 * math.sin(upper), shoulder[1] - 90 * math.cos(upper)
     wrist = elbow[0] + 90 * math.sin(fore), elbow[1] + 90 * math.cos(fore)
     return dict(crown=(4, 49.5), chin=(4, -56.5), shoulder=shoulder, elbow=elbow, wrist=wrist,
@@ -127,14 +127,14 @@ def hair(p, pts, thick=.62):
 
 def star(p, u, v, r=4.6):
     """A star stitched with two crossing threads."""
-    return p.line([(u - r, v + 2), (u + r, v - 2)], .8) | p.line([(u - 1, v - r * 1.15), (u + 1, v + r * 1.15)], .8)
+    return p.line([(u - r, v + 2), (u + r, v - 2)], .9) | p.line([(u - 1, v - r * 1.15), (u + 1, v + r * 1.15)], .9)
 
 
 def luna_eyes(p, face, lid):
     """Her eyes with the lid open (0), half down (1) or shut (2). The light stands on the right of the picture."""
     white, red, lash = (p.part(LUNA[n], outline=False) for n in ('eye', 'iris', 'iris'))
     if lid == 2:
-        for pts in (((93, 105), (100, 98), (111, 94), (122, 95), (131, 101), (135, 108)), ((174, 104), (178, 97), (184, 95), (190, 99), (193, 105))):
+        for pts in (((93, 105), (100, 98), (111, 94), (122, 95), (131, 101), (135, 108)), ((178.5, 101), (181, 96), (186, 94), (191, 98), (194, 104))):
             p.fill(p.line(curve(pts, 5), 1.3) & face, lash, 0)
         return
     near = smoothed(p, [(95, 101), (102, 93), (111, 89), (121, 90), (129, 96), (132, 105), (127, 111), (117, 113.5), (107, 112), (100, 107)])
@@ -145,8 +145,8 @@ def luna_eyes(p, face, lid):
         return [(u, 106 - (106 - v) * drop) for u, v in pts]
     cheek = np.where(p.x > 150, 101.5 + 6 * ((p.x - 184) / 9) ** 2, 104 + 6 * ((p.x - 113.5) / 19) ** 2)  # pushes the lower lid up when she smiles
     for ball, (u, v), (ru, rv), pupil, big, small in (
-            (near, (117.5, 101.5), (11, 11.5), (3.8, 6), (113.2, 96.5, 2.9, 3.2), (122.5, 107, 1.6, 1.6)),
-            (far, (181.5, 99), (6.4, 10.5), (2.4, 5.6), (179.4, 94, 1.8, 2.8), (184.5, 105, 1.2, 1.5))):
+            (near, (117, 101.5), (12, 12), (4.2, 6.4), (112.6, 96.3, 3.2, 3.5), (122.6, 107.2, 1.8, 1.8)),
+            (far, (181.8, 99), (6.9, 10.9), (2.6, 5.9), (179.4, 94, 1.9, 3), (184.7, 105, 1.3, 1.6))):
         if lid:
             ball = ball & (p.y < cheek) & (p.y > 106 - (106 - v + 10) * drop)
         p.fill(ball, white, BASE)
@@ -155,7 +155,7 @@ def luna_eyes(p, face, lid):
         p.fill(iris, red, SHADOW)
         p.shade(p.ellipse(u, v + 1.5, ru - 1.5, rv - 1.8) & (p.y > v - 4), red, BASE)
         p.shade(p.ellipse(u, v + 6, ru - 3, rv - 6.6), red, LIGHT)
-        p.shade(p.ellipse(u, v, *pupil), red, 0)
+        p.shade(p.ellipse(u, v - 4, pupil[0] * .9, 3.4) if lid else p.ellipse(u, v, *pupil), red, 0)
         p.shade(p.ellipse(*big) | p.ellipse(*small), red, 5)
     p.fill(p.polygon(curve(down([(95, 101), (102, 93.5), (111, 89.5), (121, 90.5), (129, 97), (134, 107)]), 4)
                      + curve(down([(135.5, 106), (132, 95), (123, 87), (112, 85), (102, 88), (94, 95), (86, 97), (91, 100), (88, 104)]), 4)), lash, 0)
@@ -164,7 +164,7 @@ def luna_eyes(p, face, lid):
     if lid:
         p.fill((abs(p.y - cheek) < 1) & (near | far), lash, 0)
         return
-    p.fill(hair(p, [(98, 107), (107, 113.5), (118, 115), (127, 112)], .5) | hair(p, [(178, 110), (185, 112), (190, 108)], .5), lash, LINE)
+    p.fill(hair(p, [(97.5, 107), (103, 111.5), (111, 114.3)], .75) | hair(p, [(184, 111.6), (189, 109), (192, 104.5)], .75), lash, LINE)  # the lower lid shows at the outer corner
 
 
 def luna_mouth(p, shape):
@@ -184,23 +184,36 @@ def luna_mouth(p, shape):
     p.fill(hair(p, [(141, 122), (144, 126), (151, 127.5), (160, 125), (168, 121), (174, 125), (180, 125.5), (183, 122)], .7), lips, 0)
 
 
-def luna_ear(p, sway, foot, edge, tufts, shell, deep, fringe):
-    """One ear: its fur, dark on the side away from the light, the pink shell in two tones, long tufts that hang into it
-    and the fur over the hood."""
+def luna_ear(p, sway, foot, edge, tufts, shell, deep, locks, rim):
+    """One ear: its fur, dark on the side away from the light, the pink shell in three tones, thin at its outer `rim` so that
+    the light comes through, long hairs that grow over it from the inner edge, and the fur over the hood."""
     def bend(pts):
         return [(u + sway * max(0, (foot - v) / 100) ** 1.5, v) for u, v in pts]
     fur = p.part(LUNA['fur'])
-    outside = p.polygon(curve(bend(edge), 6) + tufts)
+    outside = trimmed(p.polygon(curve(bend(edge), 6) + tufts))
     p.fill(outside, fur, BASE)
-    p.shade(crescent(outside, -5, 0) | crescent(outside, -3, -3), fur, SHADOW)
+    dark = crescent(outside, -5, 0) | crescent(outside, -3, -3)
+    p.shade(dark, fur, SHADOW)
     rose = p.part(LUNA['pink'], outline=False)
     inside = p.polygon(curve(bend(shell), 6)) & outside
+    p.shade(outside & (moved(dark, 1, 0) | moved(dark, 2, 0) | moved(dark, 3, 0)) & (moved(inside, -1, 0) | moved(inside, -2, 0) | moved(inside, -3, 0)), fur, SHADOW)  # no dotted line of light between them
     p.fill(inside, rose, BASE)
+    p.shade(crescent(inside, rim, 1), rose, LIGHT)
     p.shade(smoothed(p, bend(deep)), rose, SHADOW)
-    locks = p.part(LUNA['fur'], outline=False)
-    for u, v, du, dv in fringe:
-        (a, b), (c, d) = bend([(u, v), (u + du, v + dv)])
-        p.fill(p.polygon([(a, b - 5), (c, d), (a, b + 5)]) & outside, locks, BASE)
+    hairs = p.part(LUNA['fur'], outline=False)
+    for step, dv in ((SHADOW, 2.8), (BASE, 0)):
+        for (au, av), (bu, bv), (cu, cv) in locks:
+            q = curve(bend([(au, av + dv), (bu, bv + dv), (cu, cv + dv * .4)]), 5)
+            p.fill((p.limb(q, [2.6 * (1 - i / len(q)) ** .8 + .35 for i in range(len(q))])[0] < 0) & outside, hairs, step)
+    seen = p.data[..., 0] == rose
+    whole = seen & moved(seen, 2, 0) & moved(seen, -2, 0) & moved(seen, 1, 0) & moved(seen, -1, 0)
+    for _ in range(4):  # the shell alone: its thin strips between the hairs would come and go from picture to picture
+        whole = seen & (whole | moved(whole, 1, 0) | moved(whole, -1, 0) | moved(whole, 0, 1) | moved(whole, 0, -1))
+    p.fill(seen & ~whole, hairs, BASE)
+
+
+def between_points(a, b, t):
+    return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
 
 
 def luna_arm(p, f):
@@ -214,23 +227,27 @@ def luna_arm(p, f):
     def paw(a, b):
         """A point of the paw: `a` across it, `b` from the wrist to the tips."""
         return wrist[0] + a * hy + b * hx, wrist[1] - a * hx + b * hy
-    toes = (-17.5, 45, 7.2, 9), (-6.6, 57, 7.4, 13.5), (6.8, 57, 7.4, 13.5), (18, 44, 7.2, 9)
-    shape = p.ellipse(*paw(0, 30), 23, 19, math.pi / 2 - late) | (p.limb([wrist, paw(0, 28)], (12, 17))[0] < 0)
+    toes = (-20, 42, 7.8, 10), (-7.4, 55.5, 8.2, 15.5), (8, 55, 8.2, 15), (20, 40, 7.6, 9)
+    shape = p.ellipse(*paw(0, 29), 24, 19, math.pi / 2 - late) | (p.limb([wrist, paw(0, 26)], (13, 18))[0] < 0)
     for a, b, r, long in toes:
-        shape |= p.limb([paw(a * .8, b - 12), paw(a, b + long - r)], (r, r))[0] < 0
-    for s in (-1, 1):  # tufts at the sides of the paw
-        for b in (10, 17):
-            shape |= p.polygon([paw(s * 13, b + 7), paw(s * 21, b - 4), paw(s * 11, b - 4)])
+        shape |= p.limb([paw(a * .62, b - 14), paw(a, b + long - r)], (r, r))[0] < 0
+    for s in (-1, 1):  # soft locks where the fur wells out of the cuff
+        for b, out in ((2, 16.5), (10, 19.5)):
+            shape |= p.limb([paw(s * 9, b - 2), paw(s * (out - 4), b + 1), paw(s * out, b + 4.5)], (6, 5, 2.7))[0] < 0
+    for way in ((1, 0), (0, 1)):  # no single pixels on its rim
+        shape &= moved(shape, *way) | moved(shape, -way[0], -way[1])
     fur = cel(p, shape, LUNA['fur'], (-5, -2), None)
-    for a in (-12.4, 0, 12.6):  # between the toes
-        p.shade(p.line([paw(a * .92, 42), paw(a, 54)], .6), fur, LINE)
+    for a, b0, b1 in ((-14.5, 41, 50), (0, 44, 57), (14.8, 40, 49)):  # between the toes
+        p.shade(p.line([paw(a * .9, b0), paw(a, b1)], .6), fur, LINE)
+    for a, b in ((-9, 9), (1, 7), (11, 9)):  # the fur over the wrist
+        p.shade(p.polygon([paw(a - 2.6, b - 5), paw(a + .5, b + 3), paw(a + 2.6, b - 5)]), fur, SHADOW)
     pads = p.part(LUNA['pink'], outline=False)
-    pad = p.ellipse(*paw(0, 28), 8.5, 12, -late) | p.ellipse(*paw(-7, 22), 6.5, 6) | p.ellipse(*paw(7, 22), 6.5, 6)
+    pad = p.ellipse(*paw(0, 29.5), 9.5, 8.5, -late) | p.ellipse(*paw(-7, 23.5), 6.4, 5.6, -late) | p.ellipse(*paw(7, 23.5), 6.4, 5.6, -late)
     for a, b, r, long in toes:
-        pad |= p.ellipse(*paw(a, b + long - r - 1.5), r * .56, r * .72, -late)
+        pad |= p.ellipse(*paw(a, b + long - r - 1), r * .54, r * .68, -late)
     p.fill(pad, pads, BASE)
     p.shade(crescent(pad, -1, -1), pads, SHADOW)
-    p.shade(p.ellipse(*paw(3.4, 33), 2.6, 1.5), pads, LIGHT)
+    p.shade(p.ellipse(*paw(3, 33.5), 3, 1.6, -late), pads, LIGHT)
 
     def fore(a, b):
         """A point of the forearm: `a` across it, `b` from the elbow (0) to the wrist (1)."""
@@ -242,13 +259,17 @@ def luna_arm(p, f):
     crook = elbow[0] + 27 * bx, elbow[1] + 27 * by
     along = (p.x - wrist[0]) * ux + (p.y - wrist[1]) * uy
     folded = ux * sx + uy * sy > -.3
-    shape = p.limb([shoulder, elbow], (20, 19))[0] < 0
-    shape |= (p.limb([elbow, fore(1, .4), fore(0, .72), fore(0, .9), fore(0, 1)], (19, 17, 22.5, 20.5, 12))[0] < 0) & (along < 0)
+    shape = p.limb([shoulder, between_points(shoulder, elbow, .55), elbow], (19, 18.5, 14.5))[0] < 0
+    shape |= (p.limb([elbow, fore(1, .3), fore(0, .62), fore(0, .78), fore(0, .92), fore(0, 1)], (14.5, 16, 20.5, 20, 14.5, 12))[0] < 0) & (along < 0)
+    raised = max(0, min(1, (marks['shoulder'][1] + 92) / 14))
+    sag = elbow[0], elbow[1] - 9 * raised  # the wide sleeve hangs under the bent elbow, clearly out of the frame
+    shape |= p.limb([between_points(shoulder, elbow, .4), between_points(shoulder, sag, .8), sag, fore(0, .25)], (17, 15.5, 14.5, 15))[0] < 0
+    shape &= p.x < 4  # nothing of it shows on the far side of the scarf's end
     if folded:
         shape |= p.ellipse(*crook, 12, 12)  # the cloth bunched in the bend
     sleeve = cel(p, shape, LUNA['blouse'], (-6, -3), None)
-    for a, b0, b1 in ((-14, .72, .9), (-8, .56, .93), (-1, .7, .94), (6, .52, .93), (13, .68, .9)):  # gathers above the cuff
-        p.shade(p.polygon([fore(a * 1.08 - .5, b0), fore(a * .72 + 1.3, b1), fore(a * .72 - 1.3, b1)]), sleeve, SHADOW)
+    for a, b0, b1 in ((-14.5, .62, .84), (-7.5, .54, .93), (0, .68, .94), (7, .56, .93), (13.8, .7, .84)):  # gathers above the cuff
+        p.shade(p.polygon(curve([fore(a * 1.12, b0), fore(a * 1.08 + 1.5, (b0 + b1) / 2), fore(a * .74 + 1.9, b1)], 4) + [fore(a * .74 - 1.9, b1), fore(a * 1.08 - 1.5, (b0 + b1) / 2)]), sleeve, SHADOW)
     if folded:
         inner = max(27, 16 / math.tan(math.acos(ux * sx + uy * sy) / 2) + 5)  # beyond the point where the inner edges meet, or the folds would cross
         for (ax, ay), (tx, ty) in (((ux, uy), (sx, sy)), ((sx, sy), (ux, uy))):  # folds from the inner edges round the elbow
@@ -260,9 +281,10 @@ def luna_arm(p, f):
                 q = curve([(elbow[0] + far * ax + 16 * wx, elbow[1] + far * ay + 16 * wy, 1.7), (elbow[0] + (far - 3) * ax + (16 - reach * .5) * wx, elbow[1] + (far - 3) * ay + (16 - reach * .5) * wy, 1.3),
                            (elbow[0] + (far - 11) * ax + (16 - reach) * wx, elbow[1] + (far - 11) * ay + (16 - reach) * wy, .4)], 5)
                 p.shade(p.limb([z[:2] for z in q], [z[2] for z in q])[0] < 0, sleeve, SHADOW)
-    side = abs((p.x - wrist[0]) * uy - (p.y - wrist[1]) * ux)
-    cuff = cel(p, (along > -13) & (along < 3) & (side < 15), LUNA['leather'], (-4, -1), None)
-    p.shade((along > -.4) & (along < 1.6) | (along > -11.4) & (along < -10.2), cuff, LIGHT)
+    side = ((p.x - wrist[0]) * uy - (p.y - wrist[1]) * ux) / 15.5
+    round_ = along + 3 * side ** 2  # the band runs round the wrist
+    cuff = cel(p, (round_ > -11) & (round_ < 4) & (abs(side) < 1), LUNA['leather'], (-4, -1), None)
+    p.shade((round_ > 1) & (round_ < 2.4) | (round_ > -9.4) & (round_ < -8), cuff, LIGHT)
 
     # The cloak lies over the top of the arm and throws a hard shadow on the sleeve.
     ox, oy = -sx, -sy  # from the shoulder to the elbow
@@ -270,13 +292,19 @@ def luna_arm(p, f):
 
     def over(a, n):
         return shoulder[0] + a * ox + n * nx, shoulder[1] + a * oy + n * ny
-    flap = smoothed(p, [(28, -62), over(-24, 6), over(-10, 20), over(10, 23.5), over(27, 23), over(34, 14), over(33, 0), over(37, -12), over(33, -23), over(8, -25), (34, -124), (44, -80)])
+    drop = 20 * raised  # its corner hangs down from the raised arm
+
+    def hung(a, n, share):
+        u, v = over(a, n)
+        return u, v - share * drop
+    flap = smoothed(p, [(28, -62), over(-24, 6), over(-10, 20), over(10, 23.5), over(27, 23), over(34, 14), over(33, 0), hung(37, -12, .3), hung(35, -23, 1), hung(22, -26, 1), hung(2, -25, 1.25), (34, -124), (44, -80)])
+    flap &= (p.x < 4) | (p.y > -106)  # under the clasp it ends behind the scarf's end
     p.shade(moved(flap, *(round(6 * c) for c in (ox, oy))) | moved(flap, round(3 * ox) - 2, round(3 * oy) - 3), sleeve, SHADOW)
     cloak = cel(p, flap, LUNA['hood'], (-4, -2), (1, 1))
     trim = p.part(LUNA['thread'], outline=False)
-    p.fill(p.line(curve([over(23.5, 22), over(30, 13), over(29, 0), over(33, -12), over(29, -22)], 5), 1) & flap, trim, LIGHT)
-    for n in (9, -7):
-        p.shade(p.line(curve([over(26, n), over(8, n * .7), (26, -84 + n * .5)], 5), 1.2), cloak, SHADOW)
+    p.fill(p.line(curve([over(23.5, 22), over(30, 13), over(29, 0), hung(33, -11, .3), hung(31.5, -20, .85), hung(22, -22, .97), hung(-4, -21, 1.2)], 5), 1) & flap, trim, LIGHT)
+    for a, n, share, thick in ((26, 10, 0, 1.2), (28, -8, .2, 1.6), (25, -18, .7, 2)):  # folds from the shoulder
+        p.shade(p.limb(curve([(26, -84 + n * .5), over(6, n * .6), hung(a, n, share)], 5), [.4 + thick * i / 10 for i in range(11)])[0] < 0, cloak, SHADOW)
 
 
 def sparkle(k):
@@ -349,9 +377,9 @@ def luna(k):
     p.fill(p.polygon([(104, 160), (172, 170), (176, 216), (92, 216)]), fur, SHADOW)
     p.shade(p.polygon([(92, 180), (128, 176), (150, 192), (140, 200), (146, 212), (92, 216)]), fur, BASE)
 
-    face = smoothed(p, [(144, 48), (158, 50), (172, 58), (184, 73), (193, 91), (199, 106), (208, 116), (213, 128), (213, 142), (209, 154), (202, 166), (190, 176), (174, 182), (152, 183),
+    face = smoothed(p, [(144, 48), (158, 50), (172, 58), (184, 73), (193, 91), (199, 106), (208, 116), (213, 128), (213, 141), (208, 152), (198, 163), (185, 174), (170, 181), (152, 183),
                         (128, 180), (100, 182), (72, 180), (50, 170), (44, 158), (52, 144), (70, 122), (90, 98), (112, 70)], 4)
-    for tip in (((205, 158), (209, 171), (196, 170)), ((197, 168), (195, 180), (183, 176)), ((128, 176), (118, 189), (110, 178)), ((112, 177), (98, 191), (92, 178)), ((95, 177), (80, 189), (74, 177)),
+    for tip in (((205, 155), (206, 167), (193, 167)), ((192, 166), (188, 178), (177, 176)), ((128, 176), (118, 189), (110, 178)), ((112, 177), (98, 191), (92, 178)), ((95, 177), (80, 189), (74, 177)),
                 ((78, 176), (60, 184), (58, 171)), ((60, 172), (44, 176), (47, 162))):  # soft locks, no spikes
         face |= p.polygon(curve([tip[0], ((tip[0][0] + tip[1][0]) / 2 + 2, (tip[0][1] + tip[1][1]) / 2 + 2), tip[1]], 4) + curve([tip[1], ((tip[2][0] + tip[1][0]) / 2 - 1, (tip[2][1] + tip[1][1]) / 2 + 2), tip[2]], 4))
     chin = p.solid() & (p.data[..., 0] == fur) & (moved(face, 0, -1) | moved(face, 1, 0) | moved(face, -1, 0)) & ~face
@@ -365,7 +393,10 @@ def luna(k):
         p.shade(hair(p, [pts[0], ((pts[0][0] + pts[1][0]) / 2 + 1, (pts[0][1] + pts[1][1]) / 2 + 1), pts[1]], .6), fur, SHADOW if pts[0][1] > 100 else LINE)
     for pts in (((120, 122), (106, 125), (90, 131)), ((122, 130), (106, 137), (94, 147)), ((196, 121), (202, 123), (207, 124)), ((197, 129), (202, 132), (206, 136))):  # where the whiskers grow
         p.shade(hair(p, pts, .55), fur, SHADOW if pts[0][0] < 150 else LINE)
-    p.fill(p.polygon(curve([(115, 73), (121, 72), (127, 76), (131, 83)], 4) + [(125, 79), (119, 76)]) | p.polygon(curve([(170, 80), (171, 74), (175, 71)], 4) + [(174, 76)]), p.part(LUNA['hood'], outline=False), BASE)
+    lift = 1.5 if 148 <= f < 180 else 0  # her brows go up when she smiles
+    for pts, r in ((((112.5, 77.5), (119, 73.2), (125.5, 73.8), (130.5, 78)), 1.9), (((170.5, 77.5), (173, 73.2), (176.5, 71.6), (180, 73)), 1.4)):
+        q = curve([(u, v - lift) for u, v in pts], 5)
+        p.fill((p.limb(q, [.5 + r * math.sin(math.pi * (i + 1) / (len(q) + 2)) for i in range(len(q))])[0] < 0) & face, p.part(LUNA['fur'], outline=False), LINE)
     luna_eyes(p, face, 2 if 150 <= f < 178 else 1 if 148 <= f < 180 else 0)
     rose = p.part(LUNA['pink'], outline=False)
     for u, v in ((95, 121), (100, 121), (105, 121), (195, 114), (199, 115)):
@@ -380,6 +411,10 @@ def luna(k):
     hem = curve([(168, 38), (152, 42), (137, 50), (119, 66), (99, 88), (78, 110), (57, 131), (38, 151), (24, 164), (21, 176), (27, 188), (40, 197), (54, 204)], 6)
     back = curve([(50, 214), (18, 213), (-6, 200), (-16, 176), (-13, 146), (-2, 118), (14, 92), (30, 73), (48, 57), (70, 42), (95, 31), (120, 26), (145, 28)], 6)
     near_side = p.polygon(hem + back)
+    for i in range(1, 9):  # its shadow on her cheek and brow
+        p.shade(moved(near_side, -i, -i // 2), fur, SHADOW)
+    for pts in (((90, 108), (103, 113), (84, 116)), ((78, 119), (93, 125), (71, 128)), ((66, 132), (82, 139), (58, 142)), ((53, 146), (68, 153), (46, 156))):  # its edge follows the fur
+        p.shade(p.polygon(pts), fur, SHADOW)
     cap = cel(p, near_side, LUNA['hood'], (-3, 0), (3, 2))
     for pts in (((46, 66), (28, 96), (16, 128), (12, 160), (4, 188), (-2, 168), (2, 136), (14, 104)), ((112, 32), (138, 32), (156, 38), (136, 44), (118, 56), (122, 42)),
                 ((8, 196), (18, 184), (26, 196), (46, 206), (40, 212), (18, 210))):  # broad folds
@@ -399,11 +434,13 @@ def luna(k):
 
     luna_ear(p, ears(f - 7) + 9, 40, [(184, 58), (160, 44), (150, 32), (150, 14), (160, -8), (178, -30), (198, -46), (211, -49), (218, -36), (217, -10), (210, 16), (200, 40), (191, 60)],
              [(188, 65), (184, 58), (180, 63)], [(178, 48), (176, 24), (185, -2), (200, -28), (209, -35), (210, -10), (202, 18), (188, 48)],
-             [(178, 48), (176, 24), (185, 0), (193, -10), (188, 18), (184, 46)], [(177, 49, 9, 9), (174, 38, 13, 15), (172, 22, 11, 17), (176, 6, 9, 13)])
+             [(178, 48), (176, 24), (185, -4), (197, -20), (195, 14), (187, 46)],
+             [((176, 50), (182, 42), (187, 30)), ((174, 36), (182, 27), (189, 12)), ((175, 20), (184, 10), (192, -6)), ((180, 4), (188, -6), (195, -20))], -3)
     luna_ear(p, 1.2 * ears(f - 4), 50, [(54, 66), (36, 52), (20, 32), (8, 6), (6, -22), (12, -44), (22, -53), (38, -45), (60, -24), (80, -2), (94, 20), (100, 40), (96, 52)],
              [(90, 60), (84, 60), (79, 67), (74, 63), (66, 70), (62, 65), (48, 71)],
              [(74, 62), (52, 46), (34, 24), (22, -4), (18, -30), (25, -41), (42, -28), (58, -6), (69, 18), (75, 42)],
-             [(75, 60), (76, 42), (69, 18), (58, -6), (48, -18), (55, 8), (60, 30), (66, 50)], [(78, 55, -14, 9), (78, 48, -17, 15), (77, 34, -13, 17), (72, 18, -15, 16), (65, 4, -9, 15)])
+             [(75, 60), (76, 42), (69, 18), (58, -6), (41, -25), (46, 4), (53, 30), (62, 53)],
+             [((78, 58), (68, 48), (60, 32)), ((79, 46), (67, 36), (57, 17)), ((76, 32), (63, 21), (52, 2)), ((71, 17), (58, 6), (46, -12)), ((63, 1), (52, -9), (41, -23))], 3)
 
     frame(p, x, y)
     hairs = p.part(LUNA['fur'], outline=False)
@@ -429,12 +466,14 @@ def luna(k):
             u, v = rng.gauss(at_u, 11), rng.gauss(at_v, 4)
             p.fill(p.line([(u - 2.2, v - .5), (u + 2.2, v + .7)], .7) & np.isin(p.data[..., 0], (top, low)), trim, LIGHT if rng.random() < .7 else SHADOW)
     frame(p, x, y, round(ears(f - 10) / 3))
-    end = cel(p, smoothed(p, [(176, 244), (192, 244), (198, 270), (194, 298), (182, 302), (174, 280)]), LUNA['scarf'], (-3, 0), (1, 0))
-    p.shade(hair(p, [(186, 250), (184, 272), (188, 294)], 1), end, SHADOW)
+    hem = [(200, 296), (197, 303), (194, 297), (190, 304.5), (187, 298), (183, 305), (180, 298), (176, 303), (173, 296)]
+    end = cel(p, p.polygon(curve([(177, 244), (177, 268), (173, 296)], 5)[:-1] + hem[::-1] + curve([(200, 296), (198, 268), (193, 244)], 5)[1:]), LUNA['scarf'], (-3, 0), (1, 0))
+    p.shade(hair(p, [(187, 250), (185, 272), (189, 290)], 1.2) | hair(p, [(181, 262), (179, 280)], .8), end, SHADOW)
+    p.fill((p.line([(173, 287), (201, 287)], .8) | p.line([(173, 291.5), (201, 291.5)], .6)) & (p.data[..., 0] == end), trim, LIGHT)
     frame(p, x, y)
-    cel(p, p.ellipse(196, 230, 12, 12), LUNA['scarf'], (-3, -2), (1, 1))  # the knot, in the clasp's ring
-    cel(p, p.ellipse(196, 230, 14.5, 14.5) & ~p.ellipse(196, 230, 11.6, 11.6), LUNA['gilt'], (-1, -1), None)
-    gilt = cel(p, p.ellipse(189, 238, 19, 19) & ~p.ellipse(196.5, 229, 12, 12), LUNA['gilt'], (-2, -3), (1, 1))
+    p.fill(p.ellipse(196, 230, 14, 13), loop, BASE)  # the scarf drawn through the crescent
+    p.shade(p.ellipse(192, 236, 14, 12) & ~p.ellipse(196, 226, 14, 11) | hair(p, [(185, 225), (194, 228), (205, 223)], 1.1), loop, SHADOW)
+    gilt = cel(p, p.ellipse(190, 238, 19.5, 19.5) & ~p.ellipse(197, 228.5, 14.5, 14.5), LUNA['gilt'], (-2, -3), (1, 1))
     for a in (1.7, 2.2, 2.7, 3.2):
         p.shade(p.line([(189 + 11 * math.cos(a), 238 + 11 * math.sin(a)), (189 + 15 * math.cos(a), 238 + 15 * math.sin(a))], .5), gilt, SHADOW)
     p.x, p.y = x, y

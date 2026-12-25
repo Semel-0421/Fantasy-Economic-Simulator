@@ -230,6 +230,7 @@ pub(crate) fn open_quarter(ctx: &mut SimContext) -> Result<(), SimError> {
             .intermediation
             .loads
             .retain(|_, assignment| assignment.load >= 0);
+        succession::forget_closed_companies(&mut ctx.world);
     }
     forced.sort_unstable();
     plan.hires

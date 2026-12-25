@@ -1,6 +1,8 @@
 //! The capital floor, the stop of new business under it, and new capital (Plan 4a Task 10, rules
 //! B1, B2, N8).
-use super::shares::{all_banks, book_capital, founding_price, fundamental_price, shares_for};
+use super::shares::{
+    all_banks, book_capital, founding_price, fundamental_price, shares_for, Books,
+};
 use super::PrivateBanks;
 use crate::agents::asset_prices::{Refs, PLAYER_HOLDER};
 use crate::agents::share_capital::{with_desk, Desk, ShareCapital, ShareChange, ShareIssuer};
@@ -8,12 +10,16 @@ use crate::agents::share_income::{close, Holding};
 use crate::agents::GroupTable;
 use crate::context::SimContext;
 use crate::world::WorldState;
+use fes_data::SimulationConfig;
 
 /// Whether `bank`'s book capital is under `bank.min_capital_permille` of its start capital (B1).
 pub fn under_floor(world: &WorldState, r: Refs, bank: i32) -> bool {
+    book_capital(world, r, bank) < capital_floor(world, &r.db.config, bank)
+}
+
+fn capital_floor(world: &WorldState, config: &SimulationConfig, bank: i32) -> i64 {
     let start = world.get::<PrivateBanks>().start_capital[bank as usize];
-    let floor = start * i64::from(r.db.config.bank_min_capital_permille) / 1000;
-    book_capital(world, r, bank) < floor
+    start * i64::from(config.bank_min_capital_permille) / 1000
 }
 
 /// A bank was given new capital (rule B2): by an issue, or founded anew after every share was
@@ -64,7 +70,7 @@ impl Desk<'_> {
             self.issue_shares(bank, shares_for(price, start - book), price)
         };
         self.world.get_mut::<PrivateBanks>().weeks_under[bank as usize] = 0;
-        self.mark_quarter(bank);
+        self.mark_quarter(&Books::of(self.world, self.r, &[bank]), bank);
         let banks = self.world.get::<PrivateBanks>();
         self.events.publish(BankRecapitalised {
             bank,
@@ -105,13 +111,16 @@ impl Desk<'_> {
 
     fn count_weeks_under(&mut self) {
         let weeks = self.r.db.config.bank_resolution_weeks;
+        let mut books = self.all_books();
         for bank in all_banks(self.world) {
-            let under = under_floor(self.world, self.r, bank);
+            let floor = capital_floor(self.world, &self.r.db.config, bank);
+            let under = self.book(&books, bank) < floor;
             let banks = self.world.get_mut::<PrivateBanks>();
             let counter = &mut banks.weeks_under[bank as usize];
             *counter = if under { *counter + 1 } else { 0 };
             if under && *counter >= weeks {
                 self.recapitalise(bank);
+                books = self.all_books();
             }
         }
     }

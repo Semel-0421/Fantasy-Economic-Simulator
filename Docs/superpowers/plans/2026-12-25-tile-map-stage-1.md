@@ -19,7 +19,7 @@ Design: `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md
 | `roads.ts` | tile paths and the road web |
 | `build.ts` | the order of steps, sizes and variants of the seed |
 | `checks.ts` | works on the finished files only, not on the generator's state |
-| `tests/*.test.mjs` | `node --test Tools/map-tiles/tests/` |
+| `tests/*.test.mjs` | `node --test Tools/map-tiles/tests/*.test.mjs` |
 
 `checks.ts` reads what was written, so a fault of any step shows, and a test can break a good map and see the refusal.
 

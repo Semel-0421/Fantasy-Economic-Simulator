@@ -81,6 +81,7 @@ fn grid(rows: &[&str]) -> World {
                 .iter()
                 .map(|c| is_node(c).then(|| c.to_string()))
                 .collect(),
+            land: None,
         },
         nodes: build_nodes(&map, &config).unwrap(),
         config,

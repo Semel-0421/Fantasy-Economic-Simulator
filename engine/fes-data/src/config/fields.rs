@@ -325,6 +325,8 @@ config_fields! {
     trail_max_turns: i32,
     trail_max_per_place: i32,
     trail_min_cost_per_unit_permille: i32,
+    tile_city_range: i32,
+    tile_village_range: i32,
     region_danger: Fx,
     danger_value_scale: i64,
     encounter_cash_loss: Fx,

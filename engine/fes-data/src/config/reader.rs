@@ -13,6 +13,9 @@ pub(super) const GRADES: [&str; 4] = ["low", "mid", "high", "best"];
 /// Lower-case `RouteTerrain` names.
 pub(super) const TERRAINS: [&str; 5] = ["road", "mountain", "river", "sea", "trail"];
 
+/// Permille of something taken off a whole: never more than the whole.
+pub(super) const SHARE_TAKEN_OFF: (i64, i64) = (0, 1000);
+
 /// A `FormatException` with the given text.
 pub(super) fn bad(message: &str) -> DataError {
     DataError::Format(message.to_string())
@@ -23,6 +26,8 @@ pub(super) struct Reader {
     values: HashMap<String, String>,
     order: Vec<String>,
     effective: BTreeMap<String, String>,
+    /// Known keys at their default, which stay out of the effective values.
+    forgotten: Vec<String>,
 }
 
 /// `long.TryParse(s, NumberStyles.Integer, InvariantCulture)`: optional surrounding white space and sign.
@@ -46,6 +51,7 @@ impl Reader {
             values,
             order,
             effective: BTreeMap::new(),
+            forgotten: Vec::new(),
         }
     }
 
@@ -60,7 +66,7 @@ impl Reader {
     /// Leaves an unchanged value out of the data hash.
     pub(super) fn forget_default(&mut self, key: &str, is_default: bool) {
         if is_default {
-            self.effective.remove(key);
+            self.forgotten.push(key.to_string());
         }
     }
 
@@ -141,7 +147,10 @@ impl Reader {
             .map(String::as_str)
     }
 
-    pub(super) fn into_effective(self) -> BTreeMap<String, String> {
+    pub(super) fn into_effective(mut self) -> BTreeMap<String, String> {
+        for key in &self.forgotten {
+            self.effective.remove(key);
+        }
         self.effective
     }
 }

@@ -6,20 +6,115 @@ use crate::error::SimError;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::WorldLevel;
 use fes_data::{LandTiles, RoadGrade, SimulationConfig, TileMap};
+use std::collections::BTreeMap;
+
+/// The steps of a full paving (W16): its condition, rounded up to the next quarter.
+pub const FULL_PAVING: u8 = 4;
+
+/// The road of one tile: its grade and how many quarters of its paving are left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TileRoad {
+    pub grade: RoadGrade,
+    pub paving: u8,
+}
+
+impl TileRoad {
+    /// As built: paving and highway begin whole.
+    pub fn new(grade: RoadGrade) -> Self {
+        let paving = if grade >= RoadGrade::Paved {
+            FULL_PAVING
+        } else {
+            0
+        };
+        Self { grade, paving }
+    }
+}
 
 /// The road on each tile now. Section `world.tile_roads`, version 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileRoads {
-    pub grade: Vec<RoadGrade>,
+    roads: Vec<TileRoad>,
+    /// Each tile changed since the route table was built, with the road the table counts there.
+    changed: BTreeMap<u32, TileRoad>,
 }
 
 impl TileRoads {
     /// The roads the world starts with.
     pub fn new(land: &LandTiles) -> Self {
         Self {
-            grade: land.road.clone(),
+            roads: land
+                .road
+                .iter()
+                .map(|&grade| TileRoad::new(grade))
+                .collect(),
+            changed: BTreeMap::new(),
         }
     }
+
+    pub fn grade(&self, tile: usize) -> RoadGrade {
+        self.roads[tile].grade
+    }
+
+    pub fn road(&self, tile: usize) -> TileRoad {
+        self.roads[tile]
+    }
+
+    /// Builds, paves or lowers the road of a tile; its paving is whole again.
+    pub fn set_grade(&mut self, tile: usize, grade: RoadGrade) {
+        self.set(tile, TileRoad::new(grade));
+    }
+
+    /// The paving of a paved tile or a highway decayed or was mended to `quarters` of 4. A tile
+    /// that never had paving keeps none.
+    pub fn set_paving(&mut self, tile: usize, quarters: u8) {
+        let grade = self.roads[tile].grade;
+        if grade >= RoadGrade::Paved {
+            let paving = quarters.min(FULL_PAVING);
+            self.set(tile, TileRoad { grade, paving });
+        }
+    }
+
+    fn set(&mut self, tile: usize, road: TileRoad) {
+        let old = std::mem::replace(&mut self.roads[tile], road);
+        let counted = *self.changed.entry(tile as u32).or_insert(old);
+        if counted == road {
+            self.changed.remove(&(tile as u32));
+        }
+    }
+
+    /// The route table does not count the roads as they are now.
+    pub fn is_changed(&self) -> bool {
+        !self.changed.is_empty()
+    }
+
+    /// The route table is about to be built from the roads as they are now.
+    pub fn settle(&mut self) {
+        self.changed.clear();
+    }
+
+    /// The roads as the present route table counts them.
+    pub fn counted(&self) -> Vec<TileRoad> {
+        let mut roads = self.roads.clone();
+        for (&tile, &road) in &self.changed {
+            roads[tile as usize] = road;
+        }
+        roads
+    }
+}
+
+fn write_road(w: &mut DotNetWriter<Vec<u8>>, road: TileRoad) {
+    let _ = w.write_u8(road.grade as u8);
+    let _ = w.write_u8(road.paving);
+}
+
+/// An unknown grade, or paving that the grade cannot have, is `IoError::InvalidLength`.
+fn read_road(r: &mut DotNetReader) -> Result<TileRoad, IoError> {
+    let grade = RoadGrade::from_u8(r.read_u8()?).ok_or(IoError::InvalidLength)?;
+    let paving = r.read_u8()?;
+    if paving > TileRoad::new(grade).paving {
+        return Err(IoError::InvalidLength);
+    }
+    Ok(TileRoad { grade, paving })
 }
 
 impl Component for TileRoads {
@@ -32,19 +127,31 @@ impl Component for TileRoads {
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
-        let _ = w.write_i32(self.grade.len() as i32);
-        for &grade in &self.grade {
-            let _ = w.write_u8(grade as u8);
+        let _ = w.write_i32(self.roads.len() as i32);
+        self.roads.iter().for_each(|&road| write_road(w, road));
+        let _ = w.write_i32(self.changed.len() as i32);
+        for (&tile, &road) in &self.changed {
+            let _ = w.write_i32(tile as i32);
+            write_road(w, road);
         }
     }
 
-    /// Another tile count than this map's, or an unknown grade, is `IoError::InvalidLength`.
+    /// Another tile count than this map's is `IoError::InvalidLength`.
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
-        if usize::try_from(r.read_i32()?) != Ok(self.grade.len()) {
+        let size = self.roads.len();
+        if usize::try_from(r.read_i32()?) != Ok(size) {
             return Err(IoError::InvalidLength);
         }
-        for grade in &mut self.grade {
-            *grade = RoadGrade::from_u8(r.read_u8()?).ok_or(IoError::InvalidLength)?;
+        for road in &mut self.roads {
+            *road = read_road(r)?;
+        }
+        self.changed.clear();
+        for _ in 0..r.read_i32()? {
+            let tile = r.read_i32()?;
+            if !usize::try_from(tile).is_ok_and(|tile| tile < size) {
+                return Err(IoError::InvalidLength);
+            }
+            self.changed.insert(tile as u32, read_road(r)?);
         }
         Ok(())
     }

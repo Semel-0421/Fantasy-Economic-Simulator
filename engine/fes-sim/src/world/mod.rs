@@ -1,12 +1,19 @@
 //! The component trait and the typed world container (C# `WorldState`), plus the world module.
 mod edit_log;
+pub mod entries;
 pub mod extras;
+pub mod gates;
+#[cfg(test)]
+pub(crate) mod land_samples;
+pub mod land_tables;
 pub mod nodes;
 pub mod road_distance;
 pub mod roads;
 mod rollback;
 pub mod routes;
 pub mod start_mark;
+pub mod tile_costs;
+mod tile_search;
 pub mod tiles;
 pub mod trails;
 mod undo_list;
@@ -30,14 +37,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(crate) use edit_log::{EditLog, EditUndo, SettlementEdits};
-pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RouteHazards};
+pub use entries::{EntrySource, LandEntries, LandEntry, SettlementLand};
+pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RegionDanger, RouteHazards};
+pub use gates::{Gate, LastRegion};
+pub use land_tables::{LandSource, LandTables};
 pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
 pub use routes::{arrival_levies_apply, build_routes, RouteTable, TrailPaths};
 pub use start_mark::StartMark;
-pub use tiles::{holders_by_range, TileHolders, TileRoads};
+pub use tile_costs::{TileCost, TileCosts, WayCost};
+pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads};
 pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
 
@@ -719,7 +730,35 @@ impl Module for WorldModule {
         if config.core_absorb {
             nodes.absorb(&config.core_weight, config.core_stacking);
         }
-        let (routes, trails) = build_routes(&map, &nodes, config)?;
+        let regions = RegionDanger::new(&map, &nodes, config)?;
+        let on_tiles = map.tiles.as_ref().and_then(|t| Some((t, t.land.as_ref()?)));
+        let mut trails = TrailPaths::default();
+        let (routes, start_roads) = if let Some((tiles, columns)) = on_tiles {
+            config
+                .check_open_ground()
+                .map_err(|e| SimError::Invalid(e.to_string()))?;
+            let holders = TileHolders::new(columns, &nodes)?;
+            let land = SettlementLand::new(tiles, &nodes, config);
+            let roads = TileRoads::new(columns);
+            let source = LandSource {
+                map: &map,
+                tiles,
+                nodes: &nodes,
+                config,
+                holders: &holders,
+                land: &land,
+                danger: &regions,
+            };
+            let tables = source.build(&roads.counted())?;
+            b.services.add(holders)?;
+            b.services.add(land)?;
+            b.services.add(tables.costs)?;
+            (tables.routes, Some(roads))
+        } else {
+            let built = build_routes(&map, &nodes, config)?;
+            trails = built.1;
+            (built.0, None)
+        };
         let specialties = NodeSpecialties::new(&map, &nodes, &db)?;
         let tolls = NodeTolls::new(&map, &nodes, config)?;
         let banks = NodeBanks::new(&map, &nodes)?;
@@ -746,10 +785,10 @@ impl Module for WorldModule {
             let calendar = Calendar::new(clock.seed, &nodes, &db, config);
             b.services.add(calendar)?;
         }
-        if let Some(land) = map.tiles.as_ref().and_then(|tiles| tiles.land.as_ref()) {
-            b.services.add(TileHolders::new(land, &nodes)?)?;
-            b.world.add(TileRoads::new(land))?;
+        if let Some(roads) = start_roads {
+            b.world.add(roads)?;
         }
+        b.services.add(regions)?;
         b.services.add(nodes)?;
         b.services.add(routes)?;
         b.services.add(trails)?;

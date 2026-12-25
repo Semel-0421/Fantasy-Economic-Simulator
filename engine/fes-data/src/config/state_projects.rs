@@ -1,6 +1,6 @@
 //! C# `ApplyStateProjects`.
 
-use super::reader::Reader;
+use super::reader::{Reader, SHARE_TAKEN_OFF};
 use super::SimulationConfig;
 use crate::DataError;
 
@@ -18,7 +18,11 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.state_land_max = r.int("state.land_max", c.state_land_max)?;
     c.state_harbor_bonus = r.permille("state.harbor_bonus_permille", c.state_harbor_bonus)?;
     c.state_harbor_max = r.int("state.harbor_max", c.state_harbor_max)?;
-    c.state_highway_bonus = r.permille("state.highway_bonus_permille", c.state_highway_bonus)?;
+    c.state_highway_bonus = r.permille_within(
+        "state.highway_bonus_permille",
+        c.state_highway_bonus,
+        SHARE_TAKEN_OFF,
+    )?;
     c.state_facility_levy = r.permille("state.facility_levy_permille", c.state_facility_levy)?;
     Ok(())
 }

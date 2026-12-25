@@ -390,7 +390,7 @@ impl Redeemed {
 }
 
 /// Gives back up to `units` of `holder`'s at this week's unit price, paying no more than the
-/// fund's coins; returns the coins paid. Units not paid for stay.
+/// fund's coins; returns the coins paid. Units not paid for stay, as do all of a fund worth nothing.
 pub fn redeem(world: &mut WorldState, fund: usize, holder: Account, units: i64) -> i64 {
     redeem_counted(world, fund, holder, units).paid
 }
@@ -404,7 +404,7 @@ pub fn redeem_counted(
 ) -> Redeemed {
     let (bank, price) = {
         let funds = world.get::<FundTable>();
-        (funds.bank[fund], funds.price[fund].max(1))
+        (funds.bank[fund], funds.price[fund])
     };
     let units = units.min(units_held(world, fund, holder)).max(0);
     let asked = units;
@@ -579,10 +579,9 @@ fn redeem_holdings(
         if held <= 0 || left <= 0 {
             continue;
         }
-        let price = world.get::<FundTable>().price[fund].max(1);
-        let units =
-            held.min((i128::from(left) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64);
-        let worth = (i128::from(units) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64;
+        let price = world.get::<FundTable>().price[fund];
+        let units = held.min(units_for(left, price.max(1)));
+        let worth = worth_of(units, price);
         raise_coins(world, offers, (r, turn), fund, worth);
         let got = redeem_counted(world, fund, holder, units);
         tally.add(got);

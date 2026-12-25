@@ -289,6 +289,26 @@ fn units_worth_no_coin_are_not_retired() {
 }
 
 #[test]
+fn a_worthless_fund_redeems_no_units() {
+    let mut sim = build_sample(&[]);
+    let [postal, _] = banks(&sim);
+    let fund = fund_of(&sim, postal);
+    let coins = 3 * Fx::ONE_RAW;
+    let saver = savers(&mut sim, 1, coins)[0];
+    set_unit_price(&mut sim, fund, Fx::ONE_RAW);
+    let units = with(&mut sim, |w, _| subscribe(w, fund, saver, coins));
+    assert_eq!(units, coins);
+    set_unit_price(&mut sim, fund, 0);
+    assert_eq!(with(&mut sim, |w, _| redeem(w, fund, saver, units)), 0);
+    assert_eq!(
+        units_held(sim.world(), fund, saver),
+        units,
+        "the units stay"
+    );
+    assert_eq!(fund_coins(&sim, postal), coins);
+}
+
+#[test]
 fn a_unit_whose_rounded_payout_fits_the_fund_cash_is_redeemed() {
     let mut sim = build_sample(&[]);
     player_at_branch(&mut sim, NATION);

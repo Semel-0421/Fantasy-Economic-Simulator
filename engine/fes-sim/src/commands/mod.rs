@@ -4,6 +4,7 @@ pub mod bonds;
 pub mod disclosure;
 pub mod facility;
 pub mod hoard;
+pub mod journey;
 pub mod licenses;
 pub mod mining;
 pub mod places;
@@ -15,6 +16,7 @@ pub mod securities;
 pub mod support;
 pub mod trade;
 pub mod travel;
+pub mod walk;
 
 use crate::agents::guidance::GuidanceSignal;
 use crate::context::SimContext;

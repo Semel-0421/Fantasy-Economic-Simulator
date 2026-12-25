@@ -566,6 +566,7 @@ impl SimulationConfig {
         c.merchant_exits = super::MerchantExits::DEFAULT;
         super::trail::defaults(&mut c);
         super::road::defaults(&mut c);
+        super::journey::defaults(&mut c);
         super::tiles::defaults(&mut c);
         c
     }

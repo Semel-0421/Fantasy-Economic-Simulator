@@ -291,6 +291,7 @@ pub fn seize_facility_in(
 }
 
 /// After the claim period, whatever the player left in a lost warehouse is gone (DEC-052).
+/// Goods with a title are not the player's and stay.
 pub fn expire_warehouse_claims(ctx: &mut SimContext) {
     let turn = ctx.turn();
     for f in 0..ctx.world.get::<FacilityTable>().count() {
@@ -304,12 +305,13 @@ pub fn expire_warehouse_claims(ctx: &mut SimContext) {
         let currency = ctx.services.get::<NodeTable>().continent[node as usize];
         let holder = warehouse_holder(f as i32);
         let cargo = ctx.world.get_mut::<CargoTable>();
-        let lost: Vec<_> = cargo
-            .basis_lots()
-            .filter(|&(id, _, _)| id == holder)
-            .collect();
-        cargo.clear(holder);
-        for (_, good, lot) in lost {
+        let mut lost = Vec::new();
+        for (good, _) in cargo.collect(holder) {
+            let left = cargo.untitled_quantity(holder, good);
+            let lots = cargo.take_untitled(holder, good, left);
+            lost.extend(lots.into_iter().map(|lot| (good, lot)));
+        }
+        for (good, lot) in lost {
             crate::economy::metal_flows::destroy(&mut ctx.world, good, i64::from(lot.units));
             let key = CarryingLossKey {
                 node,

@@ -40,7 +40,8 @@ impl Module for AgentsModule {
             PlayerState::new(nodes)
         } else {
             PlayerState::at_start(nodes, &db.config, seed)?
-        };
+        }
+        .with_tiles(&b.services.map);
         let player_coins = player.coins.iter_mut().map(std::mem::take).collect();
         b.world.add(player)?;
         seed_column(&mut b.world, Account::Player, player_coins);

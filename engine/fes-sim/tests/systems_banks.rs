@@ -13,20 +13,23 @@ use fes_sim::agents::bank_npc::merchant_borrower;
 use fes_sim::agents::bank_system::{
     AuctionClosed, BankSystem, CollateralKind, CollateralSeized, LoanRepaid, MarginCalled,
 };
-use fes_sim::agents::cargo::merchant_holder;
+use fes_sim::agents::cargo::{merchant_holder, warehouse_holder, PLAYER_CART};
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::private_banks::lender::LenderId;
 use fes_sim::agents::private_banks::PrivateBanks;
+use fes_sim::agents::production::bankruptcy::expire_warehouse_claims;
 use fes_sim::agents::share_income::ShareIncome;
 use fes_sim::agents::{
     AgentTable, AuctionTable, BankState, CargoTable, FacilityTable, GroupTable, IncomeTaxState,
     LandState, LoanTable, NpcLoanTable, PlayerState, ShareTable,
 };
 use fes_sim::commands::bank::{RepayLoan, TakeLoan};
+use fes_sim::commands::trade::MoveCargo;
 use fes_sim::economy::CurrencyState;
+use fes_sim::stats::Account;
 use fes_sim::testing::{dispatch_alone, run_alone};
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::{Command, CommandResult, SimEvent, Simulation};
+use fes_sim::{views, Command, CommandResult, SimEvent, Simulation};
 use std::sync::Arc;
 
 const CITY: &str = "aur_n1_r1_c1";
@@ -238,6 +241,53 @@ fn a_facility_seized_from_the_player_leaves_a_claim_on_its_warehouse_when_an_npc
     let facilities = sim.world().get::<FacilityTable>();
     assert_eq!(OWNER_NPC, facilities.owner[0]);
     assert!(facilities.warehouse_claim_until[0] >= sim.turn());
+}
+
+/// What the player left are the goods without a title (DEC-052); the new operator's returned goods
+/// carry the facility's.
+#[test]
+fn a_claim_on_a_lost_warehouse_is_on_the_goods_the_player_left() {
+    let mut sim = build_sample(QUIET);
+    place_at(&mut sim, CITY, 0);
+    let f = own_city_facility(&mut sim);
+    let turn = sim.turn();
+    let world = &mut sim.context_mut().world;
+    let facilities = world.get_mut::<FacilityTable>();
+    (facilities.owner[f], facilities.warehouse_claim_until[f]) = (OWNER_NPC, turn);
+    let (holder, good, operator) = (warehouse_holder(f as i32), 0, Account::Facility(f as i32));
+    let cargo = world.get_mut::<CargoTable>();
+    cargo.clear(PLAYER_CART);
+    cargo.clear(holder);
+    cargo.change(holder, good, 8);
+    let lot = cargo.take_with_basis(holder, good, 5)[0];
+    cargo.add_titled_lot(holder, good, operator, None, lot);
+    assert_eq!(
+        views::cargo(sim.context()).warehouses,
+        [(f as i32, good, 3)]
+    );
+    let take = |quantity| MoveCargo {
+        facility: f as i32,
+        good,
+        quantity,
+        to_warehouse: false,
+    };
+    take(1).apply(sim.context_mut());
+    let units =
+        |sim: &Simulation, holder| sim.world().get::<CargoTable>().quantity_of(holder, good);
+    assert_eq!((units(&sim, PLAYER_CART), units(&sim, holder)), (1, 7));
+    take(8).apply(sim.context_mut());
+    assert_eq!((units(&sim, PLAYER_CART), units(&sim, holder)), (3, 5));
+    assert!(take(1).validate(sim.context()).reject().is_some());
+
+    sim.context_mut()
+        .world
+        .get_mut::<CargoTable>()
+        .change(holder, good, 2);
+    expire_warehouse_claims(sim.context_mut());
+    assert_eq!(units(&sim, holder), 5);
+    let cargo = sim.context_mut().world.get_mut::<CargoTable>();
+    cargo.take_for_owner(holder, good, operator, 5);
+    assert_eq!(units(&sim, holder), 0);
 }
 
 #[test]

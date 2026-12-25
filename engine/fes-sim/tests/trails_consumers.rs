@@ -185,7 +185,7 @@ fn the_tile_view_matches_the_file() {
     for (column, key) in [(1, WEST_CITY), (3, WEST), (6, EAST), (8, EAST_CITY)] {
         placed[10 + column] = node(&sim, key);
     }
-    assert_eq!(view.node, placed);
+    assert_eq!((view.node, view.land), (placed, None));
     let bare = TrailMap::new(&[]).without_tiles().build();
     assert_eq!(views::map_tiles(bare.context()), None);
 }

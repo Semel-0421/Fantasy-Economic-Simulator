@@ -4,6 +4,7 @@ use crate::common;
 use common::{assert_saved_and_loaded, build_sample, continent_count, continent_money};
 use fes_sim::agents::asset_prices::{households_holder, share_price, Refs};
 use fes_sim::agents::bond_desk::group_holder;
+use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::private_banks::fund::{fund_holder, FundTable};
@@ -17,7 +18,7 @@ use fes_sim::agents::{
 use fes_sim::commands::facility::BuyFacility;
 use fes_sim::commands::Command;
 use fes_sim::economy::markets::{InventoryBasis, LotFill};
-use fes_sim::economy::{clear_market_order, MarketOrder, MarketStore};
+use fes_sim::economy::{clear_market_order, HouseholdCash, MarketOrder, MarketStore};
 use fes_sim::seasons::crops::{Closing, StandingCrops};
 use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
@@ -470,7 +471,8 @@ fn a_fund_pays_the_households_for_the_shares_it_sold_short() {
     scene.run_closed(4);
 }
 
-/// A fund without coins sells a share to pay for its short sale, and the owner buys it back.
+/// A fund without coins sells a share to pay for its short sale; the owner does not buy it back
+/// with the part of the holders.
 #[test]
 fn a_buy_back_by_the_owner_leaves_the_holders_their_part() {
     let mut scene = Scene::new();
@@ -495,6 +497,9 @@ fn a_buy_back_by_the_owner_leaves_the_holders_their_part() {
         }
     }
     ctx.world.get_mut::<FundTable>().coins[trade as usize] = 0;
+    // The households can pay for the share the owner cannot buy.
+    ctx.world.get_mut::<HouseholdCash>().cash.fill(10_000_000);
+    *ctx.services.get_mut::<BondOffers>() = BondOffers::default();
     let services = &ctx.services;
     let refs = Refs {
         db: &services.database,

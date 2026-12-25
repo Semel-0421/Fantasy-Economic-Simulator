@@ -151,6 +151,22 @@ pub(crate) fn publish_in(folder: &Path, key: &str, bytes: &[u8], before_publish:
 #[allow(dead_code)]
 pub const FREE: &str = "free-shipped-seed-1";
 
+/// The full map before its history: for rules that need its places, not its past.
+#[allow(dead_code)]
+pub fn fullscale_opening() -> fes_sim::Simulation {
+    let data = || {
+        let (mut db, map) = super::seasons::database("fullscale");
+        db.config.world_prehistory_weeks = 0;
+        (db, map)
+    };
+    let bytes = shared("fullscale-opening-seed-42", || {
+        let start = super::seasons::build(data());
+        start.expect("a start that fits").save()
+    });
+    let (db, map) = data();
+    fes_sim::Simulation::load(db, map, &bytes).unwrap()
+}
+
 #[allow(dead_code)]
 pub fn fullscale_arrival() -> fes_sim::Simulation {
     let source = fes_data::FileDataSource::new(fes_core::testing::fullscale_data_dir());

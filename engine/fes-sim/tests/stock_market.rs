@@ -4,7 +4,7 @@
 use crate::common;
 
 use common::bank_kit::refs;
-use common::shared_world::fullscale_arrival;
+use common::shared_world::fullscale_opening;
 use common::{assert_conserved, build_sample};
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
@@ -103,7 +103,7 @@ fn one_premium_prices_facility_venture_and_bank_shares() {
 
 #[test]
 fn margin_debt_of_the_market_is_the_sum_of_its_nations() {
-    let mut sim = fullscale_arrival();
+    let mut sim = fullscale_opening();
     let (c, nations) = shared_continent(&sim);
     let markets = markets(&mut sim);
     markets.debt.fill(0);
@@ -122,7 +122,7 @@ fn margin_debt_of_the_market_is_the_sum_of_its_nations() {
 /// P5: a stock burst brings the crunch to every nation of its continent and to no other.
 #[test]
 fn stock_burst_stops_credit_in_every_nation_of_the_continent() {
-    let mut sim = fullscale_arrival();
+    let mut sim = fullscale_opening();
     let (c, nations) = shared_continent(&sim);
     let m = sim.world().get::<AssetMarkets>().stock(c as i32);
     let bursts = sim.world().get::<AssetMarkets>().bursts[m];
@@ -258,7 +258,7 @@ fn buy(f: i32, count: i32) -> BuyShare {
 
 #[test]
 fn shares_trade_at_any_branch_of_their_continent() {
-    let mut sim = fullscale_arrival();
+    let mut sim = fullscale_opening();
     let p = places(&sim);
     let (f, g) = (listed_in(&sim, p.a), listed_in(&sim, p.far_nation));
     give_player(&mut sim, p.continent, 1_000_000_000);
@@ -282,7 +282,7 @@ fn shares_trade_at_any_branch_of_their_continent() {
 
 #[test]
 fn far_share_is_bought_and_sold_at_a_unified_exchange() {
-    let mut sim = fullscale_arrival();
+    let mut sim = fullscale_opening();
     let p = places(&sim);
     let (nodes, banks) = node_tables(&sim);
     let g = listed_in(&sim, p.far_nation);
@@ -337,7 +337,7 @@ fn far_share_is_bought_and_sold_at_a_unified_exchange() {
 /// Review Focus 2: too few far coins at the international banks refuse the purchase whole.
 #[test]
 fn far_purchase_is_refused_when_the_far_reserve_is_short() {
-    let mut sim = fullscale_arrival();
+    let mut sim = fullscale_opening();
     let p = places(&sim);
     let (nodes, banks) = node_tables(&sim);
     let g = listed_in(&sim, p.far_nation);
@@ -364,7 +364,7 @@ fn far_purchase_is_refused_when_the_far_reserve_is_short() {
 /// Review Focus 1: a nation whose capital has no bank branch has no unified exchange.
 #[test]
 fn nation_without_a_capital_branch_has_no_unified_exchange() {
-    let mut sim = fullscale_arrival();
+    let mut sim = fullscale_opening();
     let p = places(&sim);
     let (nodes, banks) = node_tables(&sim);
     let capital = unified_exchange(&nodes, &banks, p.b);
@@ -667,6 +667,11 @@ fn fund_shorts_of(sim: &Simulation, nation: i32) -> Vec<(usize, i64, i64)> {
 #[test]
 fn funds_sell_short_while_heated_and_cover_after() {
     let (mut sim, _, nation, continent, _) = short_world(0);
+    // Coins of its own, booked as issued: the margin of a sale is at most what the fund has.
+    let world = &mut sim.context_mut().world;
+    let bank = world.get::<PrivateBanks>().of_nation(nation)[1];
+    world.get_mut::<FundTable>().coins[bank as usize] += 1_000_000;
+    common::credibility::add_supply(world, continent, 1_000_000);
     let fund_rows = |sim: &Simulation| {
         let shorts = sim.world().get::<ShortTable>();
         (0..shorts.count())
@@ -781,10 +786,7 @@ fn share_income_is_taxed_at_the_year_end() {
 
 #[test]
 fn stock_market_views_cover_every_continent_and_nation() {
-    // The views need the full map, not its history.
-    let (mut db, map) = common::seasons::database("fullscale");
-    db.config.world_prehistory_weeks = 0;
-    let mut sim = common::seasons::build((db, map)).expect("a start that fits");
+    let mut sim = fullscale_opening();
     let p = places(&sim);
     let markets = sim.world().get::<AssetMarkets>();
     assert_eq!(
@@ -963,7 +965,7 @@ fn goods_purchase_leaves_the_short_margin() {
 /// C2: a far sale with a fund as the dealing account buys units with the proceeds, once.
 #[test]
 fn far_sale_into_a_fund_buys_units() {
-    let mut sim = fullscale_arrival();
+    let mut sim = fullscale_opening();
     let p = places(&sim);
     let (nodes, banks) = node_tables(&sim);
     let g = listed_in(&sim, p.far_nation);

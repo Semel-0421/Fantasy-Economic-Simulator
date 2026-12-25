@@ -1196,19 +1196,54 @@ mod idle_log {
     }
 
     #[test]
-    fn a_facility_without_a_market_that_lacks_an_input_is_missing_input() {
+    fn a_facility_that_lacks_an_input_without_a_market_is_missing_input() {
         // Level 2 needs two of the input and the store holds one; the input has no market.
         let short = AidCase {
             input: Some(7),
             level: 2,
             ..PLAIN
         };
-        for unsold in [false, true] {
-            let log = on_both_paths(AidCase { unsold, ..short }, true);
-            assert_eq!(log.outcome, [Outcome::MissingInput as u8; 3], "{unsold}");
-            assert_eq!(log.made, [0; 3]);
-            assert_eq!(log.capacity, [200; 3]);
-        }
+        let log = on_both_paths(short, true);
+        assert_eq!(log.outcome, [Outcome::MissingInput as u8; 3]);
+        assert_eq!(log.made, [0; 3]);
+        assert_eq!(log.capacity, [200; 3]);
+    }
+
+    /// What a facility whose output has no market did with its one week of input: the outcome, the
+    /// input left, the units it put into a warehouse of that weight, and the coins it spent.
+    fn unsold_week(owner: i32, warehouse: i64) -> (u8, i64, i32, i64) {
+        let case = AidCase {
+            input: Some(7),
+            unsold: true,
+            owner,
+            copies: 1,
+            ..PLAIN
+        };
+        let mut left = None;
+        run_aid_job(case, |job| {
+            job.facility_base_wage = &[11];
+            job.warehouse = CargoCapacity {
+                max_weight: warehouse,
+                max_size: warehouse,
+            };
+            job.execute_observed(|_| true, |_, _| false, |_, _| {});
+            left = Some((
+                job.idle.outcome[0],
+                job.store.held(0, 7),
+                job.cargo.quantity_of(warehouse_holder(0), 1),
+                case.cash - job.facility_cash[0],
+            ));
+        });
+        left.unwrap()
+    }
+
+    #[test]
+    fn without_a_market_for_its_output_a_facility_waits_and_spends_nothing() {
+        let waits = (Outcome::NoDemand as u8, 1, 0, 0);
+        assert_eq!(unsold_week(AID_CASE.owner, 1000), waits);
+        assert_eq!(unsold_week(OWNER_PLAYER, 99), waits, "nowhere to put it");
+        let (outcome, input, stored, _) = unsold_week(OWNER_PLAYER, 100);
+        assert_eq!((outcome, input, stored), (Outcome::Ran as u8, 0, 100));
     }
 
     /// Level 4 makes 4000 coins of output from four units of an input with a market; the store

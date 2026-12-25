@@ -460,8 +460,12 @@ impl ProductionJob<'_> {
     fn has_output_room(&self, f: usize, output: Fx) -> bool {
         let lines = self.range(f).filter(|&k| self.lines.is_input[k] == 0);
         let count = lines.clone().count() as i64;
+        let only_stored = self.facility_owner[f] == OWNER_PLAYER && !self.has_outlet(f);
         lines.into_iter().all(|k| {
             let units = Fx::mul_int_raw(self.units(k, output), self.lines.output_mul[k]);
+            if only_stored && units > i64::from(self.warehouse_room(f, self.lines.good[k])) {
+                return false;
+            }
             let normal = (
                 self.lines.good[k],
                 self.lines.cell[k],
@@ -557,10 +561,26 @@ impl ProductionJob<'_> {
                 .next_spread(self.p.variance_permille)
     }
 
+    /// Whether an output line has a market for any grade. Where none has, there is nothing to run
+    /// for but the crown's share and the player's warehouse.
+    fn has_outlet(&self, f: usize) -> bool {
+        let sells = |k: usize| {
+            let grades = self.lines.output_grades.get(k).into_iter().flatten();
+            self.lines.cell[k] >= 0
+                || self.lines.up_cell[k] >= 0
+                || grades.into_iter().any(|&(_, cell, _, _)| cell >= 0)
+        };
+        self.range(f)
+            .any(|k| self.lines.is_input[k] == 0 && sells(k))
+    }
+
     /// The part of `output` the market's forecast asks for; the player's facilities do not follow it.
     fn market_output(&self, f: usize, mut output: Fx) -> Fx {
         if self.facility_owner[f] == OWNER_PLAYER {
             return output;
+        }
+        if !self.has_outlet(f) {
+            return Fx::ZERO;
         }
         if let Some(k) = self.range(f).find(|&k| self.lines.is_input[k] == 0) {
             let cell = self.lines.cell[k];

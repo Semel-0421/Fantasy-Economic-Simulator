@@ -480,6 +480,7 @@ fn run_aggregate_flow(foreign: bool, reserve: i64, exchange_fee_raw: i64) -> Flo
         household_cash: &mut result.household_cash,
         detail: &[0, 0],
         continent: &[0, i32::from(foreign)],
+        parent: &[-1, -1],
         capacity: &[1000, 0],
         spend_raw: &[one, one],
         min_margin_raw: &[0, 0],

@@ -90,13 +90,19 @@ const byValue = (cells: number[], value: (i: number) => number): number[] =>
   [...cells].sort((a, b) => value(a) - value(b) || a - b);
 
 /**
- * Terrain by rank, so that the shares of `TERRAIN_MIX` come out: the highest land is mountain, then
- * hills. Low land at the open sea is coast where it is driest and forest beyond the share of coast.
- * Inland the wettest is forest (cold land sooner), the driest pasture, the rest plains.
+ * Terrain by rank within each part of the land, so that the shares of `TERRAIN_MIX` come out in every
+ * one: the highest land is mountain, then hills. Low land at the open sea is coast where it is driest
+ * and forest beyond the share of coast. Inland the wettest is forest (cold land sooner), the driest
+ * pasture, the rest plains.
  */
-export function biomes(h: Float32Array, land: Uint8Array, shore: Uint8Array, c: Climate): Biome[] {
-  const out: Biome[] = Array.from(land, () => 'water');
-  const cells = [...land.keys()].filter((i) => land[i]), count = (share: number): number => Math.round(share * cells.length);
+export function biomes(h: Float32Array, parts: number[][], shore: Uint8Array, c: Climate): Biome[] {
+  const out: Biome[] = Array.from(h, () => 'water');
+  for (const cells of parts) paintPart(out, cells, h, shore, c);
+  return out;
+}
+
+function paintPart(out: Biome[], cells: number[], h: Float32Array, shore: Uint8Array, c: Climate): void {
+  const count = (share: number): number => Math.round(share * cells.length);
   const paint = (some: number[], terrain: Terrain): void => some.forEach((i) => { out[i] = terrain; });
   const wet = (i: number): number => c.rain[i]! + (c.temperature[i]! < 4 ? 0.03 : 0);
 
@@ -112,5 +118,4 @@ export function biomes(h: Float32Array, land: Uint8Array, shore: Uint8Array, c: 
   paint(inland, 'plains');
   paint(inland.slice(0, dry), 'pasture');
   if (woods) paint(inland.slice(-woods), 'forest');
-  return out;
 }

@@ -21,6 +21,7 @@ pub mod fiscal;
 pub mod future;
 pub mod land;
 pub mod metals;
+pub mod on_tiles;
 pub mod opening_ledger;
 pub mod pressed;
 pub mod price_gap;

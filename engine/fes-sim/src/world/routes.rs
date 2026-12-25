@@ -1,9 +1,10 @@
 //! Directed trade links between markets (C# `RouteTable` and `WorldBuilder.BuildRoutes`).
 use super::entries::{LandEntries, LandEntry};
+use super::gates::Levy;
 use super::nodes::{build_csr, NodeTable};
 use super::trails::{compute_trails, Trail};
 use crate::error::SimError;
-use fes_core::RouteTerrain;
+use fes_core::{RouteTerrain, WorldLevel};
 use fes_data::map::{route_fault, RouteDef};
 use fes_data::{MapDef, SimulationConfig};
 use std::collections::BTreeSet;
@@ -23,12 +24,6 @@ pub struct RouteTable {
     pub route_index: Vec<i32>,
     /// Where the tiles hold the roads: what each land entry carries.
     pub land: Option<LandEntries>,
-}
-
-/// Whether goods that arrive by this route pay the tariff and the specialty surcharge of the place:
-/// a trail has no gate.
-pub fn arrival_levies_apply(routes: &RouteTable, route: usize) -> bool {
-    !routes.is_trail(route)
 }
 
 /// Two places can have a direct entry over land and one over water; whoever looks up a pair says
@@ -90,6 +85,33 @@ impl RouteTable {
     pub(super) fn danger(&self, route: usize) -> i64 {
         let land = self.land.as_ref();
         land.map_or(0, |land| land.danger(route))
+    }
+
+    /// What cargo that goes by a route owes, gate by gate. In a set without roads on its tiles the
+    /// end of every route is a gate, but for a trail.
+    pub fn levies(&self, route: usize) -> impl Iterator<Item = Levy> + '_ {
+        let land = self.land.as_ref();
+        let whole = land.is_none() && !self.is_trail(route);
+        let listed = land.map_or(&[][..], |land| &land.levies[route]);
+        let end = whole.then(|| Levy::of_place(self.to[route]));
+        end.into_iter().chain(listed.iter().copied())
+    }
+
+    /// The nations whose trade licence cargo on a route needs: the one left at each border post.
+    /// Off the road there is none, whatever other routes join the ends (DEC-116).
+    pub fn border_posts<'a>(
+        &'a self,
+        nodes: &'a NodeTable,
+        route: usize,
+    ) -> impl Iterator<Item = i32> + 'a {
+        let nation = |node: i32| nodes.ancestor_at(node, WorldLevel::Nation);
+        let entry = self.entry(route);
+        let left = nation(self.from[route]);
+        let whole = entry.is_none() && !self.is_trail(route) && left != nation(self.to[route]);
+        let gates = entry.map_or(&[][..], |entry| &entry.gates);
+        let posts = gates.iter().map(|gate| gate.leaves);
+        let posts = whole.then_some(left).into_iter().chain(posts);
+        posts.filter(|&nation| nation >= 0)
     }
 
     pub fn out_of(&self, node: usize) -> &[i32] {

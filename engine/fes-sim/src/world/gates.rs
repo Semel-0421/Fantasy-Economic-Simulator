@@ -1,4 +1,5 @@
 //! Who asks for a toll and a licence along a way over the tiles (tile territory, spec 7.5).
+use super::entries::LandEntry;
 use super::nodes::NodeTable;
 use super::tiles::TileHolders;
 use fes_core::WorldLevel;
@@ -40,5 +41,72 @@ impl LastRegion {
         let left = if last < 0 { -1 } else { nation(last) };
         let leaves = if left == nation(region) { -1 } else { left };
         by_road.then_some(Gate { region, leaves })
+    }
+}
+
+/// What a place takes on cargo that comes by a route: a share of the cargo's value at `market`, for
+/// the nation of `market` and in its coin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Levy {
+    /// The node whose toll rate applies.
+    pub toll: Option<i32>,
+    /// The settlement entered: its surcharge falls on goods of its specialties.
+    pub surcharge: Option<i32>,
+    /// The cargo counts at the prices of the nearest market from here.
+    pub market: i32,
+}
+
+impl Levy {
+    /// Every place a route enters is a gate where no tile holds a road.
+    pub(super) fn of_place(node: i32) -> Self {
+        Self {
+            toll: Some(node),
+            surcharge: Some(node),
+            market: node,
+        }
+    }
+
+    /// The toll of a region, on the cargo's value at its core town.
+    fn of_region(nodes: &NodeTable, region: i32) -> Self {
+        Self {
+            toll: Some(region),
+            surcharge: None,
+            market: nodes.core[region as usize],
+        }
+    }
+
+    fn of_specialty(node: i32) -> Self {
+        Self {
+            toll: None,
+            surcharge: Some(node),
+            market: node,
+        }
+    }
+
+    /// What a road way owes: a toll at every gate, the surcharge when it arrives by road.
+    pub(crate) fn of_way(nodes: &NodeTable, entry: &LandEntry) -> Vec<Self> {
+        let gates = entry.gates.iter();
+        let tolls = gates.map(|gate| Self::of_region(nodes, gate.region));
+        let end = entry.arrives_by_road.then(|| Self::of_specialty(entry.to));
+        tolls.chain(end).collect()
+    }
+
+    /// A port is a gate: every landing owes the toll of its region and the surcharge of the port.
+    pub(super) fn of_landing(nodes: &NodeTable, port: i32) -> Vec<Self> {
+        let region = nodes.ancestor_at(port, WorldLevel::Region);
+        let toll = (region >= 0).then(|| Self::of_region(nodes, region));
+        toll.into_iter().chain([Self::of_specialty(port)]).collect()
+    }
+
+    /// The raw share due; `is_specialty` says whether the goods are a specialty of a settlement.
+    pub fn rate(
+        &self,
+        tolls: &[i64],
+        surcharges: &[i64],
+        is_specialty: impl Fn(i32) -> bool,
+    ) -> i64 {
+        let toll = self.toll.map_or(0, |node| tolls[node as usize]);
+        let special = self.surcharge.filter(|&node| is_specialty(node));
+        toll + special.map_or(0, |node| surcharges[node as usize])
     }
 }

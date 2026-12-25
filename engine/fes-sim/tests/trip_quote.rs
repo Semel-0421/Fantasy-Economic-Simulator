@@ -4,7 +4,7 @@ use crate::common;
 use common::build_sample;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::player::PlayerState;
-use fes_sim::commands::travel::{trade_license_needed, Travel};
+use fes_sim::commands::travel::{trade_licenses_needed, Travel};
 use fes_sim::views::{trip_quote, TripQuoteView};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::{Command, CommandResult, RejectCode, Simulation};
@@ -58,7 +58,10 @@ fn coins(sim: &Simulation) -> Vec<i64> {
 fn quote_matches_departure_postings() {
     let base = build_sample(&[]);
     let r = route_where(&base, |s, r| {
-        !routes(s).is_trail(r) && trade_license_needed(nodes(s), routes(s), r).is_none()
+        !routes(s).is_trail(r)
+            && trade_licenses_needed(nodes(s), routes(s), r)
+                .next()
+                .is_none()
     });
     let (a, b) = ends(&base, r);
     for (units, guards, insurance) in [(0, false, false), (1, true, false), (3, true, true)] {

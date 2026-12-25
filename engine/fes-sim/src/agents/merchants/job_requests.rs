@@ -47,7 +47,7 @@ pub(super) struct Leg {
     pub turns: i32,
     /// Base fees of the hops.
     fixed: i64,
-    /// Per-unit charges of the hops (raw Fx a unit) and the sum of the toll rates at their ends.
+    /// Per-unit charges of the hops and the tolls at their gates (raw Fx a unit).
     unit_raw: i64,
     pub toll_raw: i64,
     routes: Vec<i32>,
@@ -191,14 +191,16 @@ impl DetailedJob<'_> {
         fit: i64,
     ) -> Option<RequestPick> {
         let q = self.s.board.requests()[r];
-        let to_source = self.walk(a, search.node, source.node, q.good, &search.reach)?;
-        let to_poster = self.walk(a, source.node, q.node, q.good, &search.reach)?;
         let buy = i64::from(self.p.price[u(source.cell)]);
+        let unit = (q.good, buy);
+        let weeks = self.p.roads.turns(source.node, q.node)?;
+        let to_source = self.walk(a, (search.node, source.node), 0, unit, &search.reach)?;
+        let to_poster = self.walk(a, (source.node, q.node), weeks, unit, &search.reach)?;
         let bond = RequestBoard::bond_for(self.r.bond_permille, q.reward, 1);
         let unit_cost = (buy
             + bond
             + Fx::mul_int_clamped(1, to_poster.unit_raw)
-            + Fx::mul_int_clamped(buy, to_poster.toll_raw))
+            + Fx::mul_int_clamped(1, to_poster.toll_raw))
         .max(1);
         let fixed = to_source.fixed + to_poster.fixed;
         if search.budget <= fixed {
@@ -214,7 +216,7 @@ impl DetailedJob<'_> {
             - buy * lot
             - fixed
             - Fx::mul_int_clamped(lot, to_poster.unit_raw)
-            - Fx::mul_int_clamped(buy * lot, to_poster.toll_raw);
+            - Fx::mul_int_clamped(lot, to_poster.toll_raw);
         profit -= i64::from(turns) * self.upkeep(a);
         if self.r.count_trip_costs {
             let worth = q.reward * lot;
@@ -237,32 +239,37 @@ impl DetailedJob<'_> {
         })
     }
 
-    /// The shortest road path from `from` to `to`, hop by hop, with what each hop charges; `None`
-    /// when the group may not go all the way.
+    /// The way from `from` to `to` in the weeks left, or the fastest, with what each hop charges; `None`
+    /// when the group may not go all the way. The unit costs `buy` at the source; without roads on
+    /// the tiles the tolls count that price.
     pub(super) fn walk(
         &self,
         a: usize,
-        from: i32,
-        to: i32,
-        good: i32,
+        (from, to): (i32, i32),
+        left: i32,
+        (good, buy): (i32, i64),
         reach: &GroupReach,
     ) -> Option<Leg> {
         let vehicle = self.vehicle_cost(a);
         let unit = self.vehicle_unit_cost(a);
         let mut leg = Leg::default();
-        let mut at = from;
-        while at != to {
-            let route = self.p.roads.next_hop(self.p.routes, at, to)?;
-            let next = self.p.route_to[u(route)];
+        for route in self.p.roads.path_within(self.p.routes, from, to, left)? {
             if leg.routes.len() >= 16 || !self.may_go(a, route, reach) {
                 return None;
             }
             leg.turns += self.p.route_turns[u(route)];
             leg.fixed += Fx::mul_int_clamped(i64::from(self.p.route_base_fee[u(route)]), vehicle);
             leg.unit_raw += Fx::round_shift(self.p.route_cost_raw[u(route)].wrapping_mul(unit));
-            leg.toll_raw += self.toll_rate_by(route, good);
+            for levy in self.p.routes.levies(u(route)) {
+                let value = match self.p.routes.on_tiles() {
+                    true => self
+                        .levy_price(&levy, good)
+                        .map_or(0, |price| self.spend(a, levy.market, price)),
+                    false => buy,
+                };
+                leg.toll_raw += value * self.levy_rate(&levy, good);
+            }
             leg.routes.push(route);
-            at = next;
         }
         Some(leg)
     }
@@ -302,7 +309,7 @@ impl DetailedJob<'_> {
         let q = self.s.board.requests()[lot.request];
         if lot.source >= 0 {
             if node != lot.source {
-                return self.go_toward(a, node, lot.source);
+                return self.go_toward(a, node, lot.source, 0);
             }
             if !self.buy_for_lot(a, node, q.good) {
                 return false;
@@ -312,11 +319,13 @@ impl DetailedJob<'_> {
             self.deliver_lot(a);
             return false;
         }
-        self.go_toward(a, node, q.node)
+        self.go_toward(a, node, q.node, q.deadline - 1 - self.r.turn)
     }
 
-    fn go_toward(&mut self, a: usize, node: i32, to: i32) -> bool {
-        match self.p.roads.next_hop(self.p.routes, node, to) {
+    /// To the source the fastest way, since the group carries nothing for the lot yet.
+    fn go_toward(&mut self, a: usize, node: i32, to: i32, left: i32) -> bool {
+        let roads = self.p.roads;
+        match roads.next_hop_within(self.p.routes, node, to, left) {
             Some(route) => {
                 self.depart(a, node, route);
                 true

@@ -2,7 +2,7 @@
 //! Derived with whole numbers in a fixed order; never saved.
 #[cfg(test)]
 mod tests;
-use super::gates::{Gate, LastRegion};
+use super::gates::{Gate, LastRegion, Levy};
 use super::nodes::NodeTable;
 use super::tile_costs::{TileCosts, WayCost, WEEK};
 use super::tile_search::Search;
@@ -27,6 +27,8 @@ pub struct LandEntry {
     pub base_fee: i32,
     /// Road from end to end.
     pub road: bool,
+    /// The last step is by road.
+    pub arrives_by_road: bool,
     /// Without the army and the vehicle.
     pub danger: Fx,
     /// From the tile of `from` to the tile of `to`.
@@ -43,6 +45,8 @@ pub struct LandEntries {
     pub entries: Vec<LandEntry>,
     /// Raw danger of each water route.
     pub water_danger: Vec<i64>,
+    /// What each route owes on its cargo, by route id.
+    pub levies: Vec<Vec<Levy>>,
 }
 
 impl LandEntries {
@@ -232,10 +236,12 @@ impl EntrySource<'_> {
         let cost = self.costs.way(&tiles).unwrap_or_default();
         let mut last = LastRegion::at(self.nodes, from);
         let (mut gates, mut steps_by_road) = (Vec::new(), 0);
+        let mut arrives_by_road = false;
         for pair in tiles.windows(2) {
             let (a, b) = (pair[0] as usize, pair[1] as usize);
             let by_road = self.costs.is_road(a, b);
             steps_by_road += usize::from(by_road);
+            arrives_by_road = by_road;
             gates.extend(last.step(self.nodes, self.holders, b, by_road));
         }
         let base_fee = if steps_by_road > 0 {
@@ -255,6 +261,7 @@ impl EntrySource<'_> {
             charge: cost.charge() as i32,
             base_fee,
             road: steps_by_road + 1 == tiles.len(),
+            arrives_by_road,
             danger: cost.danger(),
             tiles,
             gates,

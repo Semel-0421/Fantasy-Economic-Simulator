@@ -11,26 +11,30 @@ import { Places, Table } from '../world_data.ts';
 const data = fileURLToPath(new URL('../../../data/', import.meta.url));
 
 const read = (path) => readFileSync(`${data}${path}`, 'utf8');
-const source = read('free/map_nodes.csv');
-const good = { tiles: read('free/next/map_tiles.csv'), nodes: read('free/next/map_nodes.csv'), routes: read('free/next/map_routes.csv') };
-const faults = (files, from = source) => new Inspection(files, from, RULES.free).faults;
+/** The finished map of a set and the nodes it was made from. */
+const finished = (set) => ({
+  rules: RULES[set], source: read(`${set}/map_nodes.csv`),
+  files: { tiles: read(`${set}/next/map_tiles.csv`), nodes: read(`${set}/next/map_nodes.csv`), routes: read(`${set}/next/map_routes.csv`) },
+});
+const small = finished('free'), large = finished('fullscale');
+const faults = ({ files, source, rules }) => new Inspection(files, source, rules).faults;
 
 /** The map with one thing changed. */
-function broken({ tiles = () => {}, nodes = () => {}, routes = (text) => text }) {
-  const map = TileMap.parse(good.tiles), places = new Places(Table.parse(good.nodes));
+function broken(set, { tiles = () => {}, nodes = () => {}, routes = (text) => text }) {
+  const map = TileMap.parse(set.files.tiles), places = new Places(Table.parse(set.files.nodes));
   tiles(map, places);
   nodes(places);
-  return { tiles: map.toCsv(), nodes: places.table.toCsv(), routes: routes(good.routes) };
+  return { ...set, files: { tiles: map.toCsv(), nodes: places.table.toCsv(), routes: routes(set.files.routes) } };
 }
-const refuses = (rule, change) => assert.ok(faults(broken(change)).some((fault) => rule.test(fault)), `${rule}: ${faults(broken(change)).join(' | ') || 'no fault'}`);
+function refuses(rule, change, set = small) {
+  const found = faults(broken(set, change));
+  assert.ok(found.some((fault) => rule.test(fault)), `${rule}: ${found.join(' | ') || 'no fault'}`);
+}
 const tileOf = (map, keep) => { const i = map.terrain.findIndex((_, k) => keep(k)); assert.ok(i >= 0); return i; };
 const standing = (map, places, keep) => tileOf(map, (i) => map.node[i] && keep(places.find(map.node[i])));
 
 test('both maps that wait for the switch pass', () => {
-  for (const set of ['free', 'fullscale']) {
-    const files = { tiles: read(`${set}/next/map_tiles.csv`), nodes: read(`${set}/next/map_nodes.csv`), routes: read(`${set}/next/map_routes.csv`) };
-    assert.deepEqual(new Inspection(files, read(`${set}/map_nodes.csv`), RULES[set]).faults, []);
-  }
+  for (const set of [small, large]) assert.deepEqual(faults(set), []);
 });
 
 test('faults of nodes and holders are refused', () => {
@@ -40,7 +44,10 @@ test('faults of nodes and holders are refused', () => {
   refuses(/has no tile/, { tiles: (map) => { map.node[tileOf(map, (i) => map.node[i])] = ''; } });
   refuses(/water has a holder/, { tiles: (map, places) => { map.holder[tileOf(map, (i) => !map.isLand(i))] = places.of('Nation')[0].key; } });
   refuses(/no region or nation/, { tiles: (map) => { map.holder[tileOf(map, (i) => map.isLand(i))] = ''; } });
-  refuses(/differs from the range rule/, { tiles: (map, places) => { map.holder[tileOf(map, (i) => places.find(map.holder[i])?.level === 'Region')] = places.of('Nation')[0].key; } });
+  refuses(/differs from the range rule/, { tiles: (map, places) => {
+    const i = tileOf(map, (k) => !map.node[k] && places.find(map.holder[k])?.level === 'Region');
+    map.holder[i] = places.find(map.holder[i]).at('Nation').key;
+  } });
 });
 
 test('faults of land and terrain are refused', () => {
@@ -50,7 +57,14 @@ test('faults of land and terrain are refused', () => {
   refuses(/not those of its tile/, { nodes: (places) => { places.of('Village')[0].row.tags = `mountain|${places.of('Village')[0].row.tags}`; } });
   refuses(/almost every village/, { nodes: (places) => { places.of('Village').forEach((v) => { v.row.tags = `plains|forest|${v.row.tags}`; }); } });
   refuses(/belongs to no port city/, { nodes: (places) => { places.of('Village').find((v) => !v.parent.isPort).row.tags += '|coast'; } });
-  refuses(/missing on a continent/, { nodes: (places) => { places.of('Continent')[0].inside('Village').forEach((v) => { v.row.tags = v.tags.filter((t) => t !== 'mountain').join('|'); }); } });
+  refuses(/too few villages on a continent/, { nodes: (places) => { places.of('Continent')[0].inside('Village').forEach((v) => { v.row.tags = v.tags.filter((t) => t !== 'mountain').join('|'); }); } });
+});
+
+test('a large continent that lacks a terrain is refused', () => {
+  refuses(/too little of a continent.*mountain on k0/, { tiles: (map, places) => {
+    const mountains = map.land().filter((i) => map.terrain[i] === 'mountain' && places.find(map.holder[i]).at('Continent').key === 'k0');
+    mountains.slice(0, Math.ceil(0.6 * mountains.length)).forEach((i) => { map.terrain[i] = 'hills'; });
+  } }, large);
 });
 
 test('faults of sea, ports and rivers are refused', () => {
@@ -61,7 +75,7 @@ test('faults of sea, ports and rivers are refused', () => {
   refuses(/nation has no port/, { nodes: (places) => { places.of('Nation')[0].inside('City').forEach((c) => { c.row.port = ''; }); } });
   refuses(/no water route/, { routes: (text) => text.replace(',Sea,', ',,') });
   refuses(/toll of its own/, { nodes: (places) => { places.of('City')[0].row.tariff_permille = '50'; } });
-  refuses(/does not flow/, { tiles: (map) => { const i = tileOf(map, (k) => map.river[k]); map.flow[i] = map.directions(i).findIndex((j) => map.isLand(j) && !map.river[j]); } });
+  refuses(/does not flow/, { tiles: (map) => { const i = tileOf(map, (k) => map.river[k]); map.flow[i] = map.directions(i).findIndex((j) => map.isLand(j) && !map.river[j]); } }, large);
 });
 
 test('faults of climate and roads are refused', () => {
@@ -69,7 +83,7 @@ test('faults of climate and roads are refused', () => {
   const otherClimate = (text) => text.replace(/temperate,north$/m, 'warm,north').replace(/^(bor,.*)warm,north$/m, '$1cold,north');
   const otherSide = (text) => text.replace(/temperate,north$/m, 'temperate,south');
   for (const [rule, change] of [[/colder continent/, otherClimate], [/wrong hemisphere/, otherSide]]) {
-    assert.ok(faults({ ...good, nodes: change(good.nodes) }, change(source)).some((fault) => rule.test(fault)), String(rule));
+    assert.ok(faults({ ...small, source: change(small.source), files: { ...small.files, nodes: change(small.files.nodes) } }).some((fault) => rule.test(fault)), String(rule));
   }
   refuses(/not on the road web/, { tiles: (map, places) => { map.road[standing(map, places, (p) => p.level === 'Village')] = 0; } });
 });

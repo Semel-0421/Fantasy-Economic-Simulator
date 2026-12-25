@@ -42,6 +42,13 @@ test('the terrain comes out in the stated shares', () => {
   }
 });
 
+test('every continent has all of the terrain in about its share', () => {
+  for (const w of worlds) for (const mass of w.continents) for (const [terrain, share] of Object.entries(TERRAIN_MIX)) {
+    const got = mass.filter((i) => w.biome[i] === terrain).length / mass.length;
+    assert.ok(got > 0.75 * share, `${terrain}: ${got}`);
+  }
+});
+
 test('every river runs on to water', () => {
   for (const w of worlds) for (const i of cells(w, (c) => w.river[c])) {
     const next = w.drainage.down[i];

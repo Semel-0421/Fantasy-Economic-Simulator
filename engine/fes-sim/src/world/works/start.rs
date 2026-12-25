@@ -138,10 +138,14 @@ impl Walk<'_> {
         near.filter(|&next| of(next) == of(tile)).collect()
     }
 
+    /// The city whose people keep the paving: one of the nation that holds the tile, if it has any.
     fn nearest_city(&self, tile: usize) -> i32 {
+        let (nodes, banks) = (self.ground.nodes, self.ground.banks);
+        let home = banks.nation_index(nodes, self.ground.holders.nation(tile));
+        let is_abroad = |at: usize| banks.nation_of(nodes, self.cities[at]) != home;
         let cities = (0..self.cities.len()).filter(|&at| self.cities[at] >= 0);
         let distance = |at: usize| self.ground.tiles.distance(tile, at);
-        let near = cities.min_by_key(|&at| (distance(at), self.cities[at]));
+        let near = cities.min_by_key(|&at| (is_abroad(at), distance(at), self.cities[at]));
         near.map_or(-1, |at| self.cities[at])
     }
 }

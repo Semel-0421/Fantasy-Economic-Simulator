@@ -280,3 +280,26 @@ fn the_tile_of_a_city_goes_to_the_way_that_is_kept() {
     }
     assert!(shared > 0);
 }
+
+/// Upkeep is paid at `from`: a kept stretch that touches no city pays at home, not over the border.
+#[test]
+fn a_kept_stretch_pays_in_the_nation_that_keeps_it() {
+    let mut kept = 0;
+    for seed in 0..200 {
+        let built = Built::new(seed);
+        let nodes = &built.sample.nodes;
+        let home = |node: i32| built.banks.nation_of(nodes, node);
+        let is_city = |node: &i32| nodes.level_of(*node) == fes_core::WorldLevel::City;
+        let cities: Vec<i32> = (0..nodes.count() as i32).filter(is_city).collect();
+        for work in built.works().iter() {
+            let WorkHolder::Nation(nation) = work.holder else {
+                continue;
+            };
+            if cities.iter().any(|&city| home(city) == nation) {
+                assert_eq!(home(work.from), nation, "seed {seed}, {work:?}");
+                kept += 1;
+            }
+        }
+    }
+    assert!(kept > 20);
+}

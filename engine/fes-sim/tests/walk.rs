@@ -11,7 +11,7 @@ use fes_sim::agents::licenses::{LicenseTable, TRADE_LICENSE_INTERNATIONAL};
 use fes_sim::agents::player::{PlayerState, Walk};
 use fes_sim::agents::purses::PurseState;
 use fes_sim::agents::travel::TravelSystem;
-use fes_sim::commands::walk::WalkTiles;
+use fes_sim::commands::walk::{LeaveGoods, WalkTiles};
 use fes_sim::commands::Command;
 use fes_sim::economy::MarketStore;
 use fes_sim::views::{player_place, tiles_in_reach, TileInReach};
@@ -557,6 +557,22 @@ fn every_tile_in_reach_costs_what_its_row_says() {
         reach(&Traveller::loaded(&config), &walk.row(ROAD, [2, 3])),
         []
     );
+}
+
+#[test]
+fn a_preview_of_goods_left_behind_books_no_loss() {
+    let mut walk = Traveller::loaded(&[]);
+    walk.stand(walk.tile(OPEN, 2), "x_n1_r1");
+    let (good, _) = walk.cart()[0];
+    let leave = LeaveGoods { good, quantity: 1 };
+    let before = walk.sim.world().inventory_write_offs().clone();
+    for _ in 0..2 {
+        let seen = walk.sim.preview_queued(&leave);
+        assert_eq!(seen.error, None);
+        assert_eq!(walk.sim.world().inventory_write_offs(), &before);
+    }
+    leave.apply(walk.sim.context_mut());
+    assert_ne!(walk.sim.world().inventory_write_offs(), &before);
 }
 
 #[test]

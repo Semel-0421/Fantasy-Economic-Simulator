@@ -189,7 +189,8 @@ function finishWorld(a: Attempt, o: GenOptions): GenWorld | null {
   for (let i = 0; i < grid.size; i++) if (land[i] && height[i]! > peak) peak = height[i]!;
   const c = climate(grid, height, water, sea, peak, o.latitudeTop, o.latitudeBottom);
   const open = openSea(grid, land), shore = touching(grid, land, open);
-  const biome = biomes(height, land, shore, c);
+  const mainland = new Set(continents.flat()), islands = [...land.keys()].filter((i) => land[i] && !mainland.has(i));
+  const biome = biomes(height, [...continents, islands], shore, c);
   const flow = accumulate(grid, drainage, c.rain, land);
   const river = riverCells(grid, land, drainage, c.rain, flow, o.riverThreshold);
   return { seed, layout, attempt, grid, plates, height, sea, land, open, shore, drainage, climate: c, biome, flow, river, continents };

@@ -50,6 +50,10 @@ impl RoadPlan {
         Self::on(way, WorkKind::Highway, price, lower)
     }
 
+    pub fn paves(&self) -> bool {
+        self.kind == WorkKind::Paving
+    }
+
     fn on(way: &[u32], kind: WorkKind, price: i32, due: impl Fn(usize) -> bool) -> Option<Self> {
         let due = |&tile: &u32| due(tile as usize);
         let tiles: Vec<u32> = way.iter().copied().filter(due).collect();
@@ -74,6 +78,7 @@ impl StateProject {
         self.kind == kind
             && work.holder == WorkHolder::Nation(self.nation)
             && work.tiles == self.tiles
+            && (work.kind == WorkKind::Paving) == self.paves
     }
 }
 

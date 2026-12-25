@@ -164,6 +164,7 @@ fn founded_under(case: &Case, cap: i32, plan_land: bool) -> usize {
                 node: case.node,
                 to: -1,
                 tiles: Vec::new(),
+                paves: false,
                 def_index: 0,
                 done_turn: -1,
             });

@@ -79,6 +79,7 @@ fn a_state_farm_buys_its_seed_as_it_opens() {
         node,
         to: -1,
         tiles: Vec::new(),
+        paves: false,
         def_index: def,
         done_turn: 0,
     };
@@ -120,6 +121,7 @@ fn a_state_farm_waits_for_its_seed() {
         node,
         to: -1,
         tiles: Vec::new(),
+        paves: false,
         def_index: def,
         done_turn: 0,
     }];
@@ -168,6 +170,7 @@ fn a_waiting_farm_lets_the_nations_next_project_start() {
         node,
         to: -1,
         tiles: Vec::new(),
+        paves: false,
         def_index: def,
         done_turn,
     };
@@ -208,6 +211,7 @@ fn a_waiting_farm_gives_up_at_the_new_year() {
         node,
         to: -1,
         tiles: Vec::new(),
+        paves: false,
         def_index: def,
         done_turn: 10,
     };
@@ -268,6 +272,7 @@ fn a_finished_project_is_kept_across_a_new_year_while_held() {
         node,
         to: -1,
         tiles: Vec::new(),
+        paves: false,
         def_index: def,
         done_turn,
     };

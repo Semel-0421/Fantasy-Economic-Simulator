@@ -11,6 +11,7 @@ use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, is_land, project_kind as kind, state_enterprise_of};
 use super::production::seed::{buy_seed, needs_seed, seed_cost, SeedSite, SeedTaken};
 use super::purses::PurseState;
+use crate::agents::road_works::RoadPlan;
 use crate::context::{Services, SimContext};
 use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
 use crate::error::SimError;
@@ -296,6 +297,7 @@ impl Planner<'_> {
             node: -1,
             to: -1,
             tiles: Vec::new(),
+            paves: false,
             def_index: -1,
             done_turn: 0,
         };
@@ -507,6 +509,7 @@ impl Planner<'_> {
         };
         (project.node, project.to) = (self.routes.from[r], self.routes.to[r]);
         let plan = self.way_plan(project.kind, r);
+        project.paves = plan.as_ref().is_some_and(RoadPlan::paves);
         project.tiles = plan.map_or_else(Vec::new, |plan| plan.tiles);
     }
 

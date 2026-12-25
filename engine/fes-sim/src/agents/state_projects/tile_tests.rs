@@ -1,6 +1,6 @@
 //! The five projects on small maps whose tiles hold the roads (tile territory, section 9, "Works").
 use super::*;
-use crate::agents::road_works::{samples::*, validate, RoadPlan};
+use crate::agents::road_works::{samples::*, validate};
 use crate::world::Component;
 use crate::world::{SettlementLand, TileRoads, Work, WorkHolder, WorkKind};
 use crate::Simulation;
@@ -319,4 +319,47 @@ fn a_worn_way_is_no_road_project_until_its_paving_is_gone() {
         roads.set_paving(tile as usize, 0);
     }
     assert!(site(&mut sim) >= 0);
+}
+
+/// A road reserved over the open part of a way: `lay` puts others' road on some of its tiles before
+/// the state begins. The tiles it had, and the project and work after that.
+fn overtaken(lay: impl Fn(&[u32]) -> &[u32]) -> (Vec<u32>, Vec<StateProject>, Vec<Work>) {
+    let begin = |seed| {
+        let mut sim = tile_sim(seed);
+        open_the_roads(&mut sim);
+        sim.context_mut().world.get_mut::<BankState>().reserve[0] += 10_000_000;
+        planner(&mut sim, |p| {
+            let mut project = p.site(kind::ROAD, 0);
+            (project.nation, project.done_turn) = (0, -1);
+            let tiles = project.tiles.clone();
+            if tiles.len() < 2 {
+                return None;
+            }
+            p.world.get_mut::<DevelopmentState>().projects = vec![project];
+            for &tile in lay(&tiles) {
+                let roads = p.world.get_mut::<TileRoads>();
+                roads.set_grade(tile as usize, RoadGrade::Road);
+            }
+            p.start_next(1);
+            let begun = p.world.get::<TileWorks>().iter().filter(|w| !w.finished);
+            Some((
+                tiles,
+                p.development().projects.clone(),
+                begun.cloned().collect(),
+            ))
+        })
+    };
+    SEEDS.into_iter().find_map(begin).expect("an open way")
+}
+
+#[test]
+fn a_reserved_road_that_others_laid_does_not_turn_into_paving() {
+    let (tiles, projects, begun) = overtaken(|tiles| &tiles[..1]);
+    assert_eq!((projects.len(), begun.len()), (1, 1));
+    assert_eq!(
+        (begun[0].kind, &begun[0].tiles[..]),
+        (WorkKind::Road, &tiles[1..])
+    );
+    let (_, projects, begun) = overtaken(|tiles| tiles);
+    assert_eq!((projects, begun), (Vec::new(), Vec::new()));
 }

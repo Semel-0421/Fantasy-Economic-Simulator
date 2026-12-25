@@ -195,7 +195,7 @@ fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
     // A project of an older section names a route.
     let development = DevelopmentState::new(0, 0, 0, 0, 0);
     let read = |version| development.reads_version(version);
-    assert!(read(3) && !read(section("agents.development").version) && !read(2));
+    assert!(read(4) && !read(section("agents.development").version) && !read(3));
     let source = RunConfig(FileDataSource::new(free_data_dir()));
     let db = GameDatabase::load(&source).expect("database");
     let map = MapDef::load(&source).expect("map");

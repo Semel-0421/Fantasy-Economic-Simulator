@@ -684,7 +684,14 @@ impl WorldState {
                 component.key()
             )));
         }
-        component.read(&mut DotNetReader::new(bytes), version)?;
+        let mut reader = DotNetReader::new(bytes);
+        component.read(&mut reader, version)?;
+        if reader.remaining() != 0 {
+            return Err(SimError::Invalid(format!(
+                "bytes left over in section {}",
+                component.key()
+            )));
+        }
         Ok(())
     }
 

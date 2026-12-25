@@ -215,6 +215,7 @@ fn works_are_read_as_written_and_a_wrong_section_is_refused() {
     assert_eq!(read(size, &good), Ok(works.clone()));
     assert!(read(size + 1, &good).is_err());
     assert!(read(size, &good[..good.len() - 1]).is_err());
+    assert!(read(size, &[&good[..], &[0]].concat()).is_err());
     assert!(!works.reads_version(0) && !works.reads_version(2));
     let faults: [fn(&mut Work); 7] = [
         |w| w.tiles.clear(),

@@ -1,8 +1,10 @@
 //! The five projects on small maps whose tiles hold the roads (tile territory, section 9, "Works").
 use super::*;
 use crate::agents::road_works::{samples::*, validate, RoadPlan};
+use crate::world::Component;
 use crate::world::{SettlementLand, TileRoads, Work, WorkHolder, WorkKind};
 use crate::Simulation;
+use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_data::RoadGrade;
 
 const SEEDS: std::ops::Range<u64> = 0..12;
@@ -225,6 +227,17 @@ fn a_project_under_way_is_saved_and_loaded_and_two_runs_are_equal() {
     let load = |bytes: &[u8]| Simulation::load(data().0, data().1, bytes);
     let loaded = load(&sim.save()).unwrap();
     assert_eq!(loaded.world_hash(), sim.world_hash());
+    let mut w = DotNetWriter::new(Vec::new());
+    let mut development = sim.world().get::<DevelopmentState>().clone();
+    development.write(&mut w);
+    let mut bytes = w.into_inner();
+    let mut read = |bytes: &[u8]| {
+        let version = development.version();
+        development.read(&mut DotNetReader::new(bytes), version)
+    };
+    assert!(read(&bytes).is_ok());
+    bytes.push(0);
+    assert!(read(&bytes).is_err(), "a byte left over");
     let mut wrong = run();
     let development = wrong.context_mut().world.get_mut::<DevelopmentState>();
     development.projects.clear();

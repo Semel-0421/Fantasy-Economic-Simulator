@@ -102,6 +102,9 @@ impl Component for HistoryLog {
             }
             log.applied.push(applied);
         }
+        if r.remaining() != 0 {
+            return Err(IoError::InvalidLength);
+        }
         *self = log;
         Ok(())
     }

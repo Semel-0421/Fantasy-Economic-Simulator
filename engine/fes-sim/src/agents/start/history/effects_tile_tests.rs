@@ -83,9 +83,12 @@ fn a_new_road_on_tiles_is_saved_by_its_tiles_and_builds_the_tables() {
     log.applied.push(applied);
     let mut w = DotNetWriter::new(Vec::new());
     log.write(&mut w);
+    let mut bytes = w.into_inner();
     let mut read = HistoryLog::default();
-    read.read(&mut DotNetReader::new(&w.into_inner()), 2)
-        .unwrap();
+    read.read(&mut DotNetReader::new(&bytes), 2).unwrap();
+    bytes.push(0);
+    let more = HistoryLog::default().read(&mut DotNetReader::new(&bytes), 2);
+    assert!(more.is_err());
     assert_eq!(read, log);
     assert!(!read.reads_version(1));
     sim.context_mut().world.add(log).unwrap();

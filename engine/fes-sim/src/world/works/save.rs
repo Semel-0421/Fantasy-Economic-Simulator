@@ -127,6 +127,9 @@ impl Component for TileWorks {
         self.works = (0..read_count(r, 38)?)
             .map(|_| Work::read(r, self.size))
             .collect::<Result<_, _>>()?;
+        if r.remaining() != 0 {
+            return Err(IoError::InvalidLength);
+        }
         Ok(())
     }
 }

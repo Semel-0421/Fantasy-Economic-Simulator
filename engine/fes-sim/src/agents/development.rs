@@ -186,7 +186,7 @@ impl Component for DevelopmentState {
         read_list(r, &mut self.aid_aided)?;
         read_list(r, &mut self.aid_lined)?;
         let len = self.aid_runs.len();
-        if self.aid_aided.len() != len || self.aid_lined.len() != len {
+        if self.aid_aided.len() != len || self.aid_lined.len() != len || r.remaining() != 0 {
             return Err(IoError::InvalidLength);
         }
         Ok(())

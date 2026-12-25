@@ -62,11 +62,11 @@ impl DetailedJob<'_> {
             if self.r.weigh_sales {
                 further += quantity * self.beyond(a, to, node, good, reach, self.r.judge_hops - 1);
             }
-            if !reach.licensed && self.needs_license(to, good) {
-                continue;
-            }
             let cell = self.find_cell(to, good);
-            if cell < 0 {
+            if cell < 0 || !reach.licensed && self.needs_license(to, good) {
+                // Nothing sells here, and the gates take their tolls all the same.
+                let tolls = self.tolls_by(r, good, quantity);
+                cost += self.spend(a, to, tolls.map(|(_, toll)| toll).sum());
                 continue;
             }
             if consigned.0 != cell {

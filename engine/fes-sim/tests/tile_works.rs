@@ -140,15 +140,22 @@ fn paving_a_route_makes_its_tiles_cheaper_and_safer_both_ways() {
     assert_tables_follow_the_roads(&sim);
 }
 
+/// The entry of a pair in the present table: a changed road may bring or drop other entries, which
+/// moves the ids.
+fn entry_of(sim: &Simulation, (from, to): (i32, i32)) -> usize {
+    routes(sim).between(from, to, Way::Land).unwrap()
+}
+
 /// W16: a table is built when the paving falls by a quarter, not each week.
 #[test]
 fn decay_builds_the_tables_once_a_quarter() {
     let mut sim = small();
     let (r, _) = bare_road(&sim);
+    let pair = (routes(&sim).from[r], routes(&sim).to[r]);
     let bare = routes(&sim).cost_per_unit[r];
     let stretch = build_on(&mut sim, r, WorkKind::Paving);
     assert!(run(&mut sim));
-    let mut charges = vec![routes(&sim).cost_per_unit[r]];
+    let mut charges = vec![routes(&sim).cost_per_unit[entry_of(&sim, pair)]];
     for (condition, builds) in [
         (995, false),
         (751, false),
@@ -161,12 +168,12 @@ fn decay_builds_the_tables_once_a_quarter() {
     ] {
         assert_eq!(wear(&mut sim, stretch, condition), condition == 0);
         assert_eq!(run(&mut sim), builds, "condition {condition}");
-        charges.push(routes(&sim).cost_per_unit[r]);
+        charges.push(routes(&sim).cost_per_unit[entry_of(&sim, pair)]);
     }
     assert!(charges.is_sorted());
     assert!(charges[0] < bare);
     assert_eq!(charges.last(), Some(&bare));
-    let tile = routes(&sim).entry(r).unwrap().tiles[0] as usize;
+    let tile = routes(&sim).entry(entry_of(&sim, pair)).unwrap().tiles[0] as usize;
     let grade = sim.world().get::<TileRoads>().grade(tile);
     assert_eq!(
         grade,
@@ -179,10 +186,9 @@ fn decay_builds_the_tables_once_a_quarter() {
 fn a_highway_keeps_its_discount_without_paving() {
     let mut sim = small();
     let (r, _) = bare_road(&sim);
-    let (from, to) = (routes(&sim).from[r], routes(&sim).to[r]);
-    // A cheaper way can move the entries.
-    let route = |sim: &Simulation| routes(sim).between(from, to, Way::Land).unwrap();
-    let charge = |sim: &Simulation| routes(sim).cost_per_unit[route(sim)];
+    let pair = (routes(&sim).from[r], routes(&sim).to[r]);
+    let entry = |sim: &Simulation| entry_of(sim, pair);
+    let charge = |sim: &Simulation| routes(sim).cost_per_unit[entry(sim)];
     let bare = charge(&sim);
     let stretch = build_on(&mut sim, r, WorkKind::Highway);
     assert!(run(&mut sim));
@@ -191,7 +197,7 @@ fn a_highway_keeps_its_discount_without_paving() {
     assert!(run(&mut sim));
     let worn = charge(&sim);
     assert!(whole < worn && worn < bare, "{whole} < {worn} < {bare}");
-    let tile = routes(&sim).entry(route(&sim)).unwrap().tiles[0] as usize;
+    let tile = routes(&sim).entry(entry(&sim)).unwrap().tiles[0] as usize;
     let grade = sim.world().get::<TileRoads>().grade(tile);
     assert_eq!(grade, RoadGrade::Highway);
 }

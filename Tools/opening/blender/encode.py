@@ -66,23 +66,29 @@ def master_graph(folder, first, frames):
 
 
 def encode(film, sound, target, codecs, inputs=(), graph=f'[0:v:0]{STAMP},{TO_YUV}[v]', passes=1):
-    """Writes the target; an older one stays as it is when ffmpeg fails."""
+    """Writes the target; an older one stays as it is when ffmpeg fails or another program holds it."""
     part = target.with_name(f'part-{target.name}')
     progress = ['-stats'] if sys.stderr.isatty() else []
-    cmd = ['ffmpeg', '-v', 'error', *progress, '-y', '-i', str(film), '-i', str(sound), *inputs, '-filter_complex', graph,
+    cmd = ['ffmpeg', '-nostdin', '-v', 'error', *progress, '-y', '-i', str(film), '-i', str(sound), *inputs, '-filter_complex', graph,
            '-map', '[v]', '-r', str(FPS), '-fps_mode', 'cfr', '-t', str(frame_count(film) / FPS), *codecs]
     ends = [['-map', '1:a:0', str(part)]]
     if passes == 2:
         log = ['-passlogfile', str(part)]  # ffmpeg adds -0.log to the name
         ends = [['-pass', '1', *log, '-an', '-f', 'null', '-'], ['-pass', '2', *log, *ends[0]]]
+    left = f'{part.name}*'
     try:
         for end in ends:
-            if subprocess.run([*cmd, *end]).returncode:
+            # A q on its input would end ffmpeg early and without an error.
+            if subprocess.run([*cmd, *end], stdin=subprocess.DEVNULL).returncode:
                 sys.exit(f'ffmpeg failed, {target.name} not written')
-        part.replace(target)
+        left = f'{part.name}-*'  # the pass log alone
     finally:
-        for left in target.parent.glob(f'{part.name}*'):
-            left.unlink()
+        for file in target.parent.glob(left):
+            file.unlink()
+    try:
+        part.replace(target)
+    except PermissionError:
+        sys.exit(f'{target.name} is in use: the new file is {part.name}')
     print(f'{target}: {target.stat().st_size / 1e6:.1f} MB')
 
 

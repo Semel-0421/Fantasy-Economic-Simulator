@@ -23,8 +23,8 @@ SIZE = 320, 180
 BOX = 200, 40
 
 
-def script(name, *args):
-    return subprocess.run([sys.executable, str(mc.HERE / name), *args], capture_output=True, text=True)
+def script(name, *args, **options):
+    return subprocess.run([sys.executable, str(mc.HERE / name), *args], capture_output=True, text=True, **options)
 
 
 def fonts_present():
@@ -163,6 +163,23 @@ class DeliveryTest(unittest.TestCase):
                 encode.encode(self.film, self.sound, target, [*encode.webm(30), f'-c:{stream}', 'no-such-codec'], passes=2)
             self.assertEqual((target.read_text(), list(self.dir.glob('part-*'))), ('older', []))
 
+    def test_a_q_on_the_input_does_not_end_the_encode(self):
+        # Large enough that ffmpeg is still at work when it looks at its input.
+        film = self.clip('large.mkv', f'null {FULL}', sound=None, source=SOURCE.replace('320x180', '1280x720'))
+        out = self.dir / 'typed'
+        done = script('encode.py', '--film', str(film), '--sound', str(self.sound), '--out', str(out), input='q\n')
+        self.assertEqual((done.returncode, len(frame_times(out / 'opening.webm'))), (0, 60))
+
+    @unittest.skipUnless(os.name == 'nt', 'elsewhere an open file can be replaced')
+    def test_the_finished_file_is_kept_when_the_older_one_is_in_use(self):
+        target = self.dir / 'open.webm'
+        target.write_text('older')
+        with target.open(), self.assertRaisesRegex(SystemExit, '^open.webm is in use: the new file is part-open.webm$'):
+            encode.encode(self.film, self.sound, target, encode.webm(30), passes=2)
+        part, = self.dir.glob('part-*')  # and no pass log
+        self.addCleanup(part.unlink)
+        self.assertEqual((target.read_text(), part.name, len(frame_times(part))), ('older', 'part-open.webm', 60))
+
     def test_the_master_has_the_line_from_its_first_to_its_last_frame(self):
         film = self.clip('blue.mkv', f'null {FULL}', sound=None, source='color=c=0x204060:s=1600x900:r=60:d=0.2')
         captions = self.dir / 'captions'
@@ -170,6 +187,9 @@ class DeliveryTest(unittest.TestCase):
         begin = mc.load(mc.TIMES)[0]
         for frame in range(begin['from'], begin['to'] + 1):  # white all along, so that its first and last frame show
             Image.new('RGBA', (1600, 160), (255, 255, 255, 255)).save(mc.picture_file(captions, begin, frame))
+        for drawn_from, faults in ((130, []), (1000, ['no line of text in the box of caption begin on frame 135'])):  # 1000: no line there
+            made = self.encoded('master.mp4', film, self.sound, encode.MASTER, *encode.master_graph(captions, drawn_from, 12))
+            self.assertEqual(check(made, 12, (3200, 1800), against=film, first=130), faults)
         for first, shown in ((begin['from'] - 6, range(6, 12)), (begin['to'] - 5, range(0, 6))):
             made = self.encoded('master.mp4', film, self.sound, encode.MASTER, *encode.master_graph(captions, first, 12))
             self.assertEqual(check(made, 12, (3200, 1800), against=film, first=first), [])
@@ -187,7 +207,7 @@ class DeliveryTest(unittest.TestCase):
 
     def test_wrong_count_and_length(self):
         faults = self.faults(f'trim=end_frame=50,format=yuv420p,{TAGS} {SMALL} -shortest')
-        self.assertFault(faults, 'length: want 1.00 s', 2)
+        self.assertFault(faults, 'length: want 1.00 s', 3)  # the sound is cut too
         self.assertEqual(faults[1], 'frame count: want 60, got 50')
 
     def test_a_gap_in_the_frame_times(self):
@@ -198,6 +218,13 @@ class DeliveryTest(unittest.TestCase):
         look = f'format=yuv420p,{TAGS} {SMALL}'
         self.assertFault(self.faults(look, sound=None), 'audio streams: want 1, got 0')
         self.assertFault(self.faults(look, sound='anullsrc=d=1'), 'silent')
+
+    def test_sound_that_ends_early(self):
+        for name, codecs in (('short.webm', '-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -c:a libopus'), ('short.mp4', SMALL)):
+            clip = self.clip(name, f'format=yuv420p,{TAGS} {codecs}', sound='sine=d=0.4')
+            faults = check(clip, 60, SIZE)
+            self.assertFault(faults, 'sound ends at 0.4')
+            self.assertTrue(faults[0].endswith('the film at 1.00 s'), faults)
 
     def test_colours_converted_with_bt601(self):
         clip = self.clip('601.mkv', f'format=bgr0,scale=out_color_matrix=bt601:out_range=tv,format=yuv420p,{TAGS} {SMALL}')

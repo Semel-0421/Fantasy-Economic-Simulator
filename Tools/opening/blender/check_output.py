@@ -19,6 +19,7 @@ SAMPLES = 30, 700, 1500, 2300, 2690  # film frames whose colours are compared; a
 # hard edges hides the matrix. Over a block that cancels out and a shifted colour stays: up to .7 against 1.1 to 2.3.
 BLOCK = 20
 MAX_DIFFERENCE = 1.  # of 255, mean over a frame's blocks
+MIN_TEXT = 3.  # of 255, mean over a caption's box: 11 with the last line, 32 with the first, .4 without
 
 
 def probe(path, *entries):
@@ -43,8 +44,14 @@ def time_faults(times, frames):
     return faults
 
 
+def sound_end(path):
+    """When the last of the sound ends, in seconds; WebM does not say it for the stream."""
+    found = probe(path, '-select_streams', 'a:0', '-show_entries', 'packet=pts_time,duration_time') or {}
+    return max((float(p.get('pts_time', 0)) + float(p.get('duration_time', 0)) for p in found.get('packets', ())), default=0.)
+
+
 def mean_volume(path):
-    cmd = ['ffmpeg', '-hide_banner', '-nostats', '-i', str(path), '-map', '0:a:0', '-af', 'volumedetect', '-f', 'null', '-']
+    cmd = ['ffmpeg', '-nostdin', '-hide_banner', '-nostats', '-i', str(path), '-map', '0:a:0', '-af', 'volumedetect', '-f', 'null', '-']
     said = re.search(r'mean_volume: (\S+) dB', subprocess.run(cmd, stderr=subprocess.PIPE).stderr.decode(errors='replace'))
     return float(said[1]) if said else -np.inf
 
@@ -52,7 +59,7 @@ def mean_volume(path):
 def pictures(path, wanted, size, convert=''):
     """The wanted frames as RGB, found by counting frames, not by time."""
     chosen = '+'.join(f'eq(n,{n})' for n in wanted)
-    cmd = ['ffmpeg', '-v', 'error', '-i', str(path), '-map', '0:v:0', '-vf', f"select='{chosen}',{convert}format=rgb24",
+    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-i', str(path), '-map', '0:v:0', '-vf', f"select='{chosen}',{convert}format=rgb24",
            '-fps_mode', 'passthrough', '-frames:v', str(len(wanted)), '-f', 'rawvideo', '-']
     data = np.frombuffer(subprocess.run(cmd, stdout=subprocess.PIPE).stdout, np.uint8)
     w, h = size
@@ -70,34 +77,56 @@ def block_means(gap):
     return gap[:h * BLOCK, :w * BLOCK].reshape(h, BLOCK, w, BLOCK, 3).mean(axis=(1, 3))
 
 
-def differences(path, lossless, frames, first=0):
-    """(frame, mean difference of 255) for each sampled frame, or None when the two cannot be laid over each other."""
+def gaps(path, lossless, wanted):
+    """The file's scale over the lossless film and each wanted frame's signed difference, or None when the two cannot be laid over each other."""
     size, true_size = video_size(path), video_size(lossless)
     if not size or not true_size or size[0] % true_size[0] or size != tuple(side * (size[0] // true_size[0]) for side in true_size):
         return None
     scale = size[0] // true_size[0]
-    wanted = sorted({n * frames // TOTAL for n in SAMPLES})
     # Read as BT.709 whatever the tags say, as players do with a film of this size.
     got = pictures(path, wanted, size, 'scale=in_color_matrix=bt709:in_range=tv:flags=bicubic+accurate_rnd+full_chroma_int,')
     true = pictures(lossless, wanted, true_size)
     if not len(got) == len(true) == len(wanted):
         return None
-    out = []
-    for n, a, b in zip(wanted, got, true):
-        gap = a[::scale, ::scale].astype(np.float32) - b
-        for c in load(TIMES) if scale > 1 else ():  # only a master has the lines on it
-            x, y, w, h = c['box']
+    return scale, {n: a[::scale, ::scale].astype(np.float32) - b for n, a, b in zip(wanted, got, true)}
+
+
+def in_box(gap, caption):
+    x, y, w, h = caption['box']
+    return gap[y:y + h, x:x + w]
+
+
+def whole_line_frame(caption):
+    """A film frame on which the whole line shows."""
+    return caption['revealUntil'] if caption['reveal'] == 'wipe' else (caption['from'] + caption['to']) // 2
+
+
+def compare(path, lossless, frames, first=0):
+    """The mean difference of each sampled frame, and of each caption's box on a frame that shows its whole line; both of 255,
+    by film frame. None when the two cannot be compared."""
+    sampled = {n * frames // TOTAL for n in SAMPLES}
+    captions = {n: c for c in load(TIMES) if 0 <= (n := whole_line_frame(c) - first) < frames}
+    found = gaps(path, lossless, sorted({*sampled, *captions}))
+    if not found:
+        return None
+    scale, gap = found
+    if scale == 1:  # only a master has the lines on it
+        captions = {}
+    text = [(first + n, c['id'], float(np.abs(in_box(gap[n], c)).mean())) for n, c in captions.items()]
+    for n in sampled if scale > 1 else ():
+        for c in load(TIMES):
             if c['from'] <= first + n <= c['to']:
-                gap[y:y + h, x:x + w] = 0
-        out.append((n, float(np.abs(block_means(gap)).mean())))
-    return out
+                in_box(gap[n], c)[:] = 0
+    return [(n, float(np.abs(block_means(gap[n])).mean())) for n in sorted(sampled)], text
 
 
-def colour_faults(path, lossless, frames, first):
-    found = differences(path, lossless, frames, first)
+def picture_faults(path, lossless, frames, first):
+    found = compare(path, lossless, frames, first)
     if found is None:
         return [f'cannot be compared with {lossless}: another shape, or frames missing']
-    return [f'colours of frame {n}: {gap:.1f} of 255 off on average, at most {MAX_DIFFERENCE:g}' for n, gap in found if not gap <= MAX_DIFFERENCE]
+    colours, text = found
+    return [*(f'colours of frame {n}: {gap:.1f} of 255 off on average, at most {MAX_DIFFERENCE:g}' for n, gap in colours if not gap <= MAX_DIFFERENCE),
+            *(f'no line of text in the box of caption {name} on frame {n}' for n, name, gap in text if gap < MIN_TEXT)]
 
 
 def check(path, frames=TOTAL, size=(1600, 900), max_mb=20, against=None, first=0):
@@ -120,13 +149,15 @@ def check(path, frames=TOTAL, size=(1600, 900), max_mb=20, against=None, first=0
         faults.append(f'audio streams: want 1, got {sounds}')
     if sounds and (volume := mean_volume(path)) <= -40:
         faults.append(f'silent: mean volume {volume:.1f} dB')
+    if sounds and (end := sound_end(path)) < frames / FPS - .1:
+        faults.append(f'sound ends at {end:.2f} s, the film at {frames / FPS:.2f} s')
     if max_mb and path.stat().st_size > max_mb * 1e6:
         faults.append(f'file size: {path.stat().st_size / 1e6:.1f} MB, at most {max_mb:g}')
     wrong = [f'{tag} {video.get(tag, "unknown")}' for tag, want in TAGS.items() if video.get(tag) != want]
     if wrong:
         faults.append(f"colour tags not BT.709: {', '.join(wrong)}")
     if against:
-        faults += colour_faults(path, against, frames, first)
+        faults += picture_faults(path, against, frames, first)
     return faults
 
 

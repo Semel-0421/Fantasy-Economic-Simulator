@@ -229,6 +229,11 @@ impl MarketStore {
         })
     }
 
+    /// The agencies whose storage fees are still owed.
+    pub(crate) fn agencies_owing_storage(&self) -> impl Iterator<Item = i32> + '_ {
+        self.storage.balances.keys().filter_map(|key| key.agency)
+    }
+
     pub(super) fn remove_market_fee_account(&mut self, seller: Account) -> Vec<(i32, i64)> {
         self.close_commission_account(seller);
         let mut debts = Vec::new();
@@ -464,6 +469,7 @@ mod tests {
             };
             market.storage.balances.insert(key, balance);
         }
+        assert!(market.agencies_owing_storage().eq([agency.contract]));
         market.move_storage_debts(from, to);
         let left: Vec<_> = market.storage.balances.iter().collect();
         let left: Vec<_> = left

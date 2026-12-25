@@ -2,8 +2,9 @@
 //! IDs are never given again, so a cleared ID names nothing.
 use super::ContractTable;
 use crate::agents::contract_system::returning_legs;
-use crate::agents::intermediation::SettlementStatus;
+use crate::agents::intermediation::{AgencyTerms, SettlementStatus};
 use crate::agents::CargoTable;
+use crate::economy::MarketStore;
 use crate::SimContext;
 use std::collections::BTreeSet;
 
@@ -14,6 +15,7 @@ pub(crate) fn clear_finished(ctx: &mut SimContext) {
     }
     let needed = needed_ids(ctx);
     let table = ctx.world.get_mut::<ContractTable>();
+    table.clear_agencies(&needed);
     table.clear_carriage(&needed);
     table.clear_supplies();
 }
@@ -36,6 +38,9 @@ fn needed_ids(ctx: &SimContext) -> BTreeSet<i32> {
                 .filter_map(|(_, _, lot)| lot.contract_id()),
         );
     }
+    if let Some(markets) = ctx.world.try_get::<MarketStore>() {
+        ids.extend(markets.agencies_owing_storage());
+    }
     ids
 }
 
@@ -57,6 +62,23 @@ impl ContractTable {
                 .get(&id)
                 .is_none_or(|escrow| escrow.balance == 0)
             && !needed.contains(&id)
+    }
+
+    /// An agency and the carriage it ordered go together: a payment on either is booked on both.
+    fn clear_agencies(&mut self, needed: &BTreeSet<i32>) {
+        let state = &self.intermediation;
+        let finished = |(id, terms): (&i32, &AgencyTerms)| {
+            let ordered = terms.transport_contract;
+            let done = terms.closed_turn.is_some()
+                && !needed.contains(id)
+                && ordered.is_none_or(|id| self.carriage_is_finished(id, needed));
+            done.then_some(*id)
+        };
+        let gone: BTreeSet<i32> = state.agencies.iter().filter_map(finished).collect();
+        let kept = |id: &i32| !gone.contains(id);
+        self.intermediation.agencies.retain(|id, _| kept(id));
+        self.agency_shelf.retain(|id, _| kept(id));
+        self.custody.claims.retain(|claim| kept(&claim.contract));
     }
 
     /// A carriage ordered by an agency stays as long as the agency, whose load check reads it.

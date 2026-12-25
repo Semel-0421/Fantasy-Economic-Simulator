@@ -4,12 +4,12 @@ use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::contract_system::tests::supply_between;
 use crate::agents::intermediation::custody::{CarriageReturn, ClaimCause};
 use crate::agents::intermediation::{
-    AggregateCarriage, CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms,
-    CarriageTollArrear, Debt, DebtKind, Escrow, RiskTerms, SettlementStatus, Shipment,
-    SupplyDispatch,
+    AgencyShelf, AgencyTerms, AggregateCarriage, CarriageAssignment, CarriageIntake,
+    CarriageProgress, CarriageTerms, CarriageTollArrear, Debt, DebtKind, Escrow, LoadingState,
+    RiskTerms, SettlementStatus, Shipment, SupplyDispatch,
 };
 use crate::agents::{AgentTable, CargoTable, ContractTable};
-use crate::clock::{SimClock, WEEKS_PER_QUARTER};
+use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
 use crate::stats::Account;
 use crate::world::RoadDistances;
@@ -53,45 +53,33 @@ fn supply(ctx: &mut SimContext) -> (i32, i32, i32) {
     (id, from, to)
 }
 
-/// An aggregate carriage closed at the quarter's last week, present in every map; its ID.
-fn closed_carriage(ctx: &mut SimContext, shipper: Account, carrier: Account) -> i32 {
-    let (supply, origin, destination) = supply(ctx);
-    let table = ctx.world.get_mut::<ContractTable>();
-    let state = &mut table.intermediation;
-    let [id, replacement_dispatch] = [(); 2].map(|()| state.allocate_contract_id());
-    state.carriage.insert(
-        id,
-        CarriageTerms {
-            shipper,
-            owner: shipper,
-            carrier,
-            custodian: carrier,
-            lot: id,
-            signed_units: 5,
-            delivered_units: 5,
-            losses: Vec::new(),
-            allowance_units: 0,
-            deadline_turn: CLOSE,
-            replacement_deadline_turn: CLOSE,
-            unit_price: 10,
-            freight: 8,
-            currency: 0,
-            risk: RiskTerms::default(),
-            replacement: None,
-            penalty: 0,
-            status: SettlementStatus::Closed,
-            settlements: Vec::new(),
-            closed_turn: Some(CLOSE),
-        },
-    );
-    let escrow = Escrow {
-        principal: shipper,
+fn closed_terms(id: i32, shipper: Account, carrier: Account) -> CarriageTerms {
+    CarriageTerms {
+        shipper,
+        owner: shipper,
+        carrier,
+        custodian: carrier,
+        lot: id,
+        signed_units: 5,
+        delivered_units: 5,
+        losses: Vec::new(),
+        allowance_units: 0,
+        deadline_turn: CLOSE,
+        replacement_deadline_turn: CLOSE,
+        unit_price: 10,
+        freight: 8,
         currency: 0,
-        node: origin,
-        balance: 0,
-    };
-    state.escrows.insert(id, escrow);
-    let shipment = Shipment {
+        risk: RiskTerms::default(),
+        replacement: None,
+        penalty: 0,
+        status: SettlementStatus::Closed,
+        settlements: Vec::new(),
+        closed_turn: Some(CLOSE),
+    }
+}
+
+fn unloaded_shipment(id: i32, shipper: Account) -> Shipment {
+    Shipment {
         contract: id,
         lot: id,
         owner: shipper,
@@ -104,8 +92,26 @@ fn closed_carriage(ctx: &mut SimContext, shipper: Account, carrier: Account) -> 
         reserved_capacity: 0,
         units: 0,
         loss_applied: 0,
+    }
+}
+
+/// An aggregate carriage closed at the quarter's last week, present in every map; its ID.
+fn closed_carriage(ctx: &mut SimContext, shipper: Account, carrier: Account) -> i32 {
+    let (supply, origin, destination) = supply(ctx);
+    let table = ctx.world.get_mut::<ContractTable>();
+    let state = &mut table.intermediation;
+    let [id, replacement_dispatch] = [(); 2].map(|()| state.allocate_contract_id());
+    state
+        .carriage
+        .insert(id, closed_terms(id, shipper, carrier));
+    let escrow = Escrow {
+        principal: shipper,
+        currency: 0,
+        node: origin,
+        balance: 0,
     };
-    state.shipments.insert(id, shipment);
+    state.escrows.insert(id, escrow);
+    state.shipments.insert(id, unloaded_shipment(id, shipper));
     let dispatch = SupplyDispatch {
         shipment: id,
         dispatch_turn: CLOSE - 2,
@@ -361,4 +367,141 @@ fn a_standing_supply_stays_without_a_leg() {
     let (supply, _, _) = supply(ctx);
     clear_finished(ctx);
     assert!(table(ctx).intermediation.supply.contains_key(&supply));
+}
+
+/// A closed agency that ordered `transport`, with an unpaid penalty; its ID.
+fn closed_agency(ctx: &mut SimContext, transport: Option<i32>) -> i32 {
+    let table = ctx.world.get_mut::<ContractTable>();
+    let id = table.intermediation.allocate_contract_id();
+    let terms = AgencyTerms {
+        lot: id,
+        agent_row: ROW,
+        transport_contract: transport,
+        shipment: None,
+        carrying_row: None,
+        loading: LoadingState::Unloaded,
+        consignor: Account::Group(0),
+        custodian: Account::Group(1),
+        destination: 0,
+        eta: CLOSE,
+        signed_turn: 0,
+        end_turn: CLOSE,
+        original_units: 5,
+        unit_floor: 1,
+        minimum_units: 0,
+        minimum_revenue: 0,
+        currency: 0,
+        commission_permille: 0,
+        risk: RiskTerms::default(),
+        penalty: 3,
+        waived: false,
+        excluded_weeks: Vec::new(),
+        recalls: 0,
+        losses: Vec::new(),
+        cash_compensated_units: 0,
+        sales: Vec::new(),
+        commission_balance: 0,
+        penalty_balance: 3,
+        closed_turn: Some(CLOSE),
+    };
+    table.intermediation.agencies.insert(id, terms);
+    let shelf = AgencyShelf {
+        good: 0,
+        arrived: None,
+        returned: 5,
+        storage_withheld: 0,
+        reimbursement_due: 0,
+        reimbursement_paid: 0,
+    };
+    table.agency_shelf.insert(id, shelf);
+    let claim = debt(DebtKind::Consignor);
+    table
+        .custody
+        .add_claim(id, ClaimCause::AgencyPenalty, claim);
+    id
+}
+
+fn agency_places(ctx: &SimContext, id: i32) -> [bool; 3] {
+    let table = table(ctx);
+    let mut claims = table.custody.claims.iter();
+    [
+        table.intermediation.agencies.contains_key(&id),
+        table.agency_shelf.contains_key(&id),
+        claims.any(|claim| claim.contract == id),
+    ]
+}
+
+#[test]
+fn an_ended_agency_goes_with_its_carriage_once_its_claim_is_settled() {
+    let mut sim = world();
+    let ctx = sim.context_mut();
+    let transport = outside_carriage(ctx);
+    let id = closed_agency(ctx, Some(transport));
+    clear_finished(ctx);
+    assert_eq!(
+        (agency_places(ctx, id), places(ctx, transport)),
+        ([true; 3], 9)
+    );
+    let claims = &mut ctx.world.get_mut::<ContractTable>().custody.claims;
+    claims.last_mut().unwrap().paid = 3;
+    clear_finished(ctx);
+    assert_eq!(
+        (agency_places(ctx, id), places(ctx, transport)),
+        ([false; 3], 0)
+    );
+}
+
+#[test]
+fn an_ended_agency_stays_while_its_carriage_is_open() {
+    let mut sim = world();
+    let ctx = sim.context_mut();
+    let transport = outside_carriage(ctx);
+    let id = closed_agency(ctx, Some(transport));
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.custody.claims.clear();
+    let terms = table.intermediation.carriage.get_mut(&transport).unwrap();
+    (terms.status, terms.closed_turn) = (SettlementStatus::Open, None);
+    clear_finished(ctx);
+    assert_eq!(agency_places(ctx, id), [true, true, false]);
+}
+
+/// The turns in which the carriages still listed as closed were closed.
+fn closed_turns(sim: &Simulation) -> Vec<i32> {
+    let carriage = &table(sim.context()).intermediation.carriage;
+    let closed = carriage.values().filter_map(|terms| terms.closed_turn);
+    closed.collect()
+}
+
+#[test]
+fn closed_carriages_do_not_pile_up_over_three_years() {
+    let mut sim = start();
+    let mut seen = 0;
+    for turn in 1..=3 * WEEKS_PER_YEAR {
+        sim.step().unwrap();
+        let closed = closed_turns(&sim);
+        seen = seen.max(closed.len());
+        if turn % WEEKS_PER_QUARTER == 0 {
+            let old = closed.iter().filter(|&&at| at < turn - WEEKS_PER_QUARTER);
+            assert_eq!(
+                old.count(),
+                0,
+                "left from an earlier quarter at turn {turn}"
+            );
+        }
+    }
+    assert!(seen > 0, "the run closes carriages");
+}
+
+#[test]
+fn a_reload_before_the_sweep_plays_on_like_the_original() {
+    let mut sim = start();
+    while closed_turns(&sim).is_empty() {
+        sim.step().unwrap();
+    }
+    let mut loaded = reload(&sim);
+    for _ in 0..=WEEKS_PER_QUARTER {
+        sim.step().unwrap();
+        loaded.step().unwrap();
+    }
+    assert!(sim.save() == loaded.save(), "the saves differ");
 }

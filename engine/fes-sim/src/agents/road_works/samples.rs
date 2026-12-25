@@ -1,6 +1,8 @@
 //! A small random map whose tiles hold the roads, with the whole engine on it.
+use crate::agents::tile_works::TileWorksSystem;
+use crate::pipeline::System;
 use crate::world::land_samples::random_map;
-use crate::world::TileRoads;
+use crate::world::{LandEntry, LandSource, RouteTable, TileRoads, Way};
 use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
 use fes_data::database::GameDatabase;
@@ -30,4 +32,51 @@ pub(crate) fn open_the_roads(sim: &mut Simulation) {
             roads.set_grade(tile, RoadGrade::None);
         }
     }
+}
+
+/// Lays a road on these tiles and builds the tables, as a week does.
+pub(crate) fn lay(sim: &mut Simulation, tiles: &[u32]) {
+    let ctx = sim.context_mut();
+    let roads = ctx.world.get_mut::<TileRoads>();
+    for &tile in tiles {
+        roads.set_grade(tile as usize, RoadGrade::Road);
+    }
+    TileWorksSystem.execute(ctx).unwrap();
+}
+
+pub(crate) fn has_entry(sim: &Simulation, (from, to): (i32, i32)) -> bool {
+    let routes = sim.context().services.get::<RouteTable>();
+    routes.between(from, to, Way::Land).is_some()
+}
+
+/// A route that `fits`, and the open tiles of another way that push it out of the table once they
+/// are road.
+pub(crate) fn way_crowded_out(
+    sim: &Simulation,
+    fits: impl Fn((i32, i32), &[RoadGrade]) -> bool,
+) -> Option<(usize, Vec<u32>)> {
+    let services = &sim.context().services;
+    let routes = services.get::<RouteTable>();
+    let roads = sim.world().get::<TileRoads>();
+    let source = LandSource::of(services).unwrap();
+    let ends = |r: usize| (routes.from[r], routes.to[r]);
+    let grade = |&tile: &u32| roads.grade(tile as usize);
+    let wanted: Vec<usize> = (0..routes.count())
+        .filter(|&r| {
+            let grades = |way: &LandEntry| way.tiles.iter().map(grade).collect::<Vec<_>>();
+            routes
+                .entry(r)
+                .is_some_and(|way| fits(ends(r), &grades(way)))
+        })
+        .collect();
+    (0..routes.count()).find_map(|other| {
+        let way = routes.entry(other)?.tiles.iter().copied();
+        let open: Vec<u32> = way.filter(|t| grade(t) == RoadGrade::None).collect();
+        let mut laid = roads.clone();
+        let mut lay = |&tile: &u32| laid.set_grade(tile as usize, RoadGrade::Road);
+        open.iter().for_each(&mut lay);
+        let after = source.build(laid.now()).unwrap().routes;
+        let is_gone = |&&r: &&usize| after.between(ends(r).0, ends(r).1, Way::Land).is_none();
+        wanted.iter().find(is_gone).map(|&r| (r, open))
+    })
 }

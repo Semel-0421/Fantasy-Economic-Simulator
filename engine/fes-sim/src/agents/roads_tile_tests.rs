@@ -115,6 +115,22 @@ fn paving_nobody_keeps_falls_in_four_steps_and_leaves_the_road() {
 }
 
 #[test]
+fn a_stretch_nobody_keeps_falls_whatever_the_nations_have() {
+    let from = places(&tile_sim(1), true)[0];
+    let mut sim = with_stretches(&[WorkKind::Paving], &[from]);
+    let mut piece = works(&sim).get(0).clone();
+    piece.holder = WorkHolder::Nobody;
+    let mut alone = TileWorks::new(sim.world().get::<TileRoads>().now().len());
+    alone.begin(piece);
+    *sim.context_mut().world.get_mut::<TileWorks>() = alone;
+    reserve(&mut sim, 10_000_000);
+    keep(&mut sim, 1);
+    assert!(works(&sim).get(0).condition < MAX_CONDITION);
+    let held = sim.world().get::<BankState>().reserve[0];
+    assert_eq!(held, 10_000_000);
+}
+
+#[test]
 fn the_roads_of_the_core_towns_are_kept_first() {
     let seat = places(&tile_sim(1), true)[0];
     let other = places(&tile_sim(1), false)[0];
@@ -255,4 +271,88 @@ fn a_loaded_world_with_a_road_under_way_goes_on_as_the_first() {
         assert_eq!(first.world_hash(), loaded.world_hash());
     }
     assert!(!works(&first).iter().any(begun));
+}
+
+/// The first small map with open roads on which another road pushes out a way that `fits`.
+fn crowded(fits: impl Fn(&[RoadGrade]) -> bool) -> (Simulation, usize, Vec<u32>) {
+    let mut found = (0..20).filter_map(|seed| {
+        let mut sim = tile_sim(seed);
+        open_the_roads(&mut sim);
+        lay(&mut sim, &[]);
+        let (route, other) = way_crowded_out(&sim, |_, grades| fits(grades))?;
+        Some((sim, route, other))
+    });
+    found.next().expect("a way that is pushed out")
+}
+
+#[test]
+fn a_road_under_way_is_finished_after_its_way_left_the_table() {
+    let (mut sim, route, other) = crowded(|grades| grades.contains(&RoadGrade::None));
+    let routes = sim.context().services.get::<RouteTable>();
+    let ends = (routes.from[route], routes.to[route]);
+    let player = sim.context_mut().world.get_mut::<PlayerState>();
+    player.node = ends.0;
+    player.coins.fill(10_000_000);
+    at(&mut sim, 10);
+    let road = BuildRoad {
+        destination: ends.1,
+    };
+    road.apply(sim.context_mut());
+    let begun = works(&sim).iter().last().unwrap().clone();
+    assert_eq!((begun.holder, begun.finished), (WorkHolder::Player, false));
+    assert!(has_entry(&sim, ends));
+    lay(&mut sim, &other);
+    assert!(!has_entry(&sim, ends));
+
+    let last = |sim: &Simulation| works(sim).iter().last().unwrap().clone();
+    keep(&mut sim, begun.finished_by - 1);
+    assert_eq!(last(&sim), begun);
+    keep(&mut sim, begun.finished_by);
+    let finished = true;
+    assert_eq!(
+        last(&sim),
+        Work {
+            finished,
+            ..begun.clone()
+        }
+    );
+    let roads = sim.world().get::<TileRoads>();
+    let is_road = |&tile: &u32| roads.grade(tile as usize) == RoadGrade::Road;
+    assert!(begun.tiles.iter().all(is_road));
+}
+
+#[test]
+fn a_stretch_is_kept_and_wears_after_its_way_left_the_table() {
+    let (mut sim, route, other) = crowded(|grades| grades.iter().all(|&g| g >= RoadGrade::Paved));
+    let routes = sim.context().services.get::<RouteTable>();
+    let ends = (routes.from[route], routes.to[route]);
+    let way = routes.entry(route).unwrap().tiles.clone();
+    let ground = TileGround::of(&sim.context().services).unwrap();
+    let work = ground.work(WorkKind::Paving, way, WorkHolder::Nation(0), ends, 0);
+    let (works, roads) = sim.context_mut().world.get2_mut::<TileWorks, TileRoads>();
+    works.begin(work);
+    works.finish(works.count() - 1, roads);
+    let on_way = |sim: &Simulation| {
+        let works = sim.world().get::<TileWorks>();
+        let is_it = |work: &&Work| work.holder == WorkHolder::Nation(0) && work.finished_by == 0;
+        works.iter().find(is_it).unwrap().clone()
+    };
+    let banks = sim.context_mut().world.get_mut::<BankState>();
+    banks.reserve.fill(0);
+    keep(&mut sim, 1);
+    let worn = on_way(&sim);
+    assert!(worn.condition < MAX_CONDITION);
+    lay(&mut sim, &other);
+    assert!(!has_entry(&sim, ends));
+    assert_eq!(on_way(&sim), worn);
+
+    let paid: i64 = 10_000_000;
+    let banks = sim.context_mut().world.get_mut::<BankState>();
+    banks.reserve.fill(paid);
+    keep(&mut sim, 2);
+    assert_eq!(on_way(&sim), worn, "its holder pays on");
+    let banks = sim.context_mut().world.get_mut::<BankState>();
+    banks.reserve.fill(0);
+    keep(&mut sim, 3);
+    assert!(on_way(&sim).condition < worn.condition);
 }

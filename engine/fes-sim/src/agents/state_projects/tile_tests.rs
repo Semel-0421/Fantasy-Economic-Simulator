@@ -1,9 +1,6 @@
 //! The five projects on small maps whose tiles hold the roads (tile territory, section 9, "Works").
 use super::*;
-use crate::agents::road_works::{
-    samples::{open_the_roads, tile_sim},
-    validate,
-};
+use crate::agents::road_works::{samples::*, validate};
 use crate::world::{SettlementLand, TileRoads, Work, WorkHolder, WorkKind};
 use crate::Simulation;
 use fes_data::RoadGrade;
@@ -236,4 +233,51 @@ fn a_project_under_way_is_saved_and_loaded_and_two_runs_are_equal() {
     let development = wrong.context_mut().world.get_mut::<DevelopmentState>();
     development.land_level[0] += 1;
     assert!(load(&wrong.save()).is_err(), "a level of no work");
+}
+
+#[test]
+fn a_project_is_finished_after_its_way_left_the_table() {
+    let begin = |seed| {
+        let mut sim = tile_sim(seed);
+        open_the_roads(&mut sim);
+        lay(&mut sim, &[]);
+        sim.context_mut().world.get_mut::<BankState>().reserve[0] += 10_000_000;
+        let (route, other) = way_crowded_out(&sim, |_, _| true)?;
+        let ends = planner(&mut sim, |p| {
+            let mut project = p.site(kind::ROAD, 0);
+            (project.nation, project.done_turn) = (0, -1);
+            p.lead_over(&mut project, route as i32);
+            let ends = (project.node, project.to);
+            let is_open = !project.tiles.is_empty();
+            p.world.get_mut::<DevelopmentState>().projects = vec![project];
+            p.start_next(1);
+            is_open.then_some(ends)
+        })?;
+        Some((sim, ends, other))
+    };
+    let (mut sim, ends, other) = SEEDS.into_iter().find_map(begin).expect("a way pushed out");
+    let state = |sim: &Simulation| {
+        let projects = sim.world().get::<DevelopmentState>().projects.clone();
+        let works = sim.world().get::<TileWorks>();
+        let begun = works.find_begun(|work| projects[0].is_of(work)).unwrap();
+        (projects, works.get(begun).clone())
+    };
+    let begun = state(&sim);
+    assert!(has_entry(&sim, ends));
+    lay(&mut sim, &other);
+    assert!(!has_entry(&sim, ends));
+    assert_eq!(state(&sim), begun);
+    validate(sim.context()).unwrap();
+
+    let work = begun.1;
+    planner(&mut sim, |p| {
+        p.turn = work.finished_by;
+        p.finish();
+        assert!(p.development().projects.is_empty());
+    });
+    let done = sim.world().get::<TileWorks>().iter().last().unwrap();
+    assert_eq!((done.finished, &done.tiles), (true, &work.tiles));
+    let roads = sim.world().get::<TileRoads>();
+    let is_road = |&tile: &u32| roads.grade(tile as usize) >= RoadGrade::Road;
+    assert!(work.tiles.iter().all(is_road));
 }

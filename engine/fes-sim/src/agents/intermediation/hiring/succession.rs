@@ -34,7 +34,7 @@ use crate::agents::merchants::exits::dormancy::end_dormancy;
 use crate::agents::merchants::exits::estate::inherit_goods;
 use crate::agents::merchants::exits::rank_of;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
-use crate::clock::WEEKS_PER_QUARTER;
+use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
@@ -956,6 +956,26 @@ fn mark_closed(ctx: &mut SimContext, group: i32) {
     state.groups.remove(&group);
     state.company_estates.remove(&group);
     assert!(state.record_regime_boundary(group, turn, TaxRegime::Quarterly, TaxRegime::Annual));
+}
+
+/// Drops the losses of earlier openings and the spin-off claims of closed companies: only the
+/// opening that writes them can read them.
+pub(super) fn forget_closed_companies(world: &mut WorldState) {
+    let turn = world.get::<SimClock>().turn;
+    let state = &world.get::<ContractTable>().intermediation;
+    let kind = &world.get::<GroupTable>().kind;
+    let closed: Vec<i32> = state
+        .spin_off_claims
+        .iter()
+        .filter(|&(&debtor, claim)| claim.closed && kind[debtor as usize] == KIND_CLOSED_COMPANY)
+        .map(|(&debtor, _)| debtor)
+        .collect();
+    let state = &mut world.get_mut::<ContractTable>().intermediation;
+    for debtor in closed {
+        state.spin_off_claims.remove(&debtor);
+    }
+    let lost = &mut state.liquidation_write_offs;
+    lost.retain(|debt| debt.accrual_turn >= turn);
 }
 
 pub(crate) fn write_off(ctx: &mut SimContext, mut debt: Debt) {

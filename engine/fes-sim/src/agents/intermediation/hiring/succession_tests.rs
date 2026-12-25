@@ -827,3 +827,38 @@ fn a_closing_pays_nothing_that_ends_no_coin_of_the_claim() {
     let cash = &ctx.world.get::<GroupTable>().cash;
     assert_eq!((cash[debtor as usize], cash[creditor as usize]), (3, 0));
 }
+
+/// The next opening forgets what a closing left behind. A living company's settled claim stays:
+/// it still names the former owner a leaving row returns to.
+#[test]
+fn the_opening_after_a_closing_forgets_its_losses_and_its_claim() {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    at(ctx, 26);
+    let (closing, home) = company(ctx, 3);
+    let (living, creditor) = (group(ctx, home, 0), group(ctx, home, 0));
+    seed_claim(ctx, closing, creditor, 50);
+    seed_claim(ctx, living, creditor, 50);
+    let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+    state.spin_off_claims.get_mut(&living).unwrap().set_off(50);
+    let exit = QuarterlyCompanyExit {
+        turn: 26,
+        row: 0,
+        receiver: None,
+    };
+    queue_quarter_company_exit(ctx, exit).unwrap();
+    crate::pipeline::begin_turn(ctx).unwrap();
+    let kept = |ctx: &SimContext| {
+        let state = &ctx.world.get::<ContractTable>().intermediation;
+        assert!(state.spin_off_claims.values().all(|claim| claim.closed));
+        let claims: Vec<_> = state.spin_off_claims.keys().copied().collect();
+        (claims, state.liquidation_write_offs.len())
+    };
+    assert_eq!(kept(ctx), (vec![closing, living], 1));
+    at(ctx, 39);
+    crate::pipeline::begin_turn(ctx).unwrap();
+    assert_eq!(kept(ctx), (vec![living], 0));
+    let row = ctx.world.get::<AgentTable>().count() as i32 - 1;
+    let receiver = succession::return_receiver(ctx, row, living);
+    assert_eq!(receiver, Some(creditor));
+}

@@ -55,3 +55,26 @@ Neighbours run: library tests `merchants`, `production`, `facilities`, `input_st
 - The full suite, golden runs and turn times.
 - Trade over many weeks with aggregate places.
 - The new maps of `next/`.
+
+## Review follow-ups
+
+Review of `ac247c68`: PASS. Four follow-ups, each its own commit.
+
+| Point | Commit | Done |
+|---|---|---|
+| 1. No output market, no run | `ed55e58c` | An NPC facility none of whose output lines has a market for any grade plans zero: nothing is made, no input, wage or cash is spent |
+| 2. `still_due` | `d8db4e7c` | A kept shelf books a harvest where the lines sell it |
+| 3. Product of the want | `4ff6e963` | `saturating_mul`, like the sum around it; the test overflowed before |
+| 4. Conservation test | `89f7208d` | One way each: at home, at home with a loss, abroad, abroad with a loss |
+
+To 1:
+
+- Idle reason: `NoDemand` ("no room for the output, or a plan of zero"). A lack of inputs is still `MissingInput`.
+- A line counts as selling when its good, the grade above it or any other grade has a cell in reach, so a place that sells only a higher grade is not stopped.
+- A mine still digs the share the crown takes; that share needs no market.
+- **The player's line went the same path.** Its output goes to the warehouse first, and what did not fit was lost without a word when no market was in reach. Such a facility now runs only in a week when its warehouse takes all of it; with room it runs as before.
+- The forecast already left out makers without an output cell, so their inputs were not counted as demand. No change.
+
+To 2: the search of the lines is now a type of its own, `OutputMarkets` in `production/lines.rs`, used by both. The old booking was wrong at any distance, not only out of reach: with villages one week away the test found 100 units booked at a market the line does not sell to, because the line passes over its own place when nothing there uses the good.
+
+Red first: 1, 2 and 3. Test 4 guards what held already.

@@ -304,6 +304,7 @@ changing a default in code does.
 | seasons.keep_spoil_permille, seasons.min_offer_weeks | 5, 4 | most weekly spoilage of a kept good; fewest weeks its stock is spread over (DEC-154, DEC-156) |
 | road.upkeep, road.decay_permille | 5, 5 | weekly upkeep per paved route; condition lost per unpaid week |
 | road.build_cost_per_turn, road.build_weeks | 300, 8 | building a road ([Draft]) |
+| road.build_cost_per_tile, state.highway_cost_per_tile | 5000, 16700 | a road or paving, and a highway, by tile where the tiles hold the roads ([Draft]) |
 | groups.company.start_cash, groups.guild.start_cash, groups.state.start_cash, groups.private.start_cash | 20000, 2000, 50000, 1000 | starting cash per interest group kind ([Draft]) |
 | groups.companies_per_nation | 2 | NPC companies founded per nation |
 | guild.fee, guild.insurance_discount_permille, guild.license_discount_permille | 200, 300, 300 | yearly guild fee and member discounts ([Draft]) |

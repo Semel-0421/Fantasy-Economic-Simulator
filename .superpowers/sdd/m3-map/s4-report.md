@@ -1,0 +1,74 @@
+# Stage 4: works and rights on tiles
+
+Branch `claude/eager-planck-4wbhpn`, on `origin/claude/m3-map` and `origin/claude/m3-waste` (`35bcd017`). Plan: `Docs/superpowers/plans/2026-12-25-tile-map-stage-4.md`. Tasks 1 to 5 are done; fmt and clippy are clean.
+
+| Task | Commit |
+|---|---|
+| 1 Record of the works | `c40465c6` |
+| 2 Five state projects on tiles, prices by tile | `54807b2a` |
+| 3 and 4 Upkeep and decay by stretch, `BuildRoad` | `807fb4e7` |
+| 4 and 5 `NewRoad`, `RoadChange` by tiles, end of the carrying | `29ba2561` (in the merge) |
+| Two points of the stage 3 review | `b6d1c0cf`, `2140dbb7` |
+
+## Two points of the stage 3 review
+
+**1. A work outlives its route.** Nothing is carried any more: `carry_works` and `lay_works` are gone, and no work, stretch or project names a route. Tests on small maps, in which another road pushes the pair out of the table at a rebuild:
+
+| Case | Test |
+|---|---|
+| (a) `BuildRoad` under way | `roads_tile_tests::a_road_under_way_is_finished_after_its_way_left_the_table` |
+| (b) paved stretch with a holder | `roads_tile_tests::a_stretch_is_kept_and_wears_after_its_way_left_the_table` |
+| (c) state project under way | `state_projects::tile_tests::a_project_is_finished_after_its_way_left_the_table` |
+
+Each keeps tiles, condition, holder and week. (a) and (c) finish, in (b) the holder pays on and the stretch wears when it cannot. These tests passed at once: the works were already on tiles.
+
+**2. Paving of a map file is never lowered silently.** I took the stretch, not the refusal by the loader. Paving that leads from no settlement to another one is a stretch under `WorkHolder::Nobody`: it is in the record, wears in the four steps of W7 and then leaves the road, with the event `RoadLost`. "Leads" is asked over borders and grades, so a road that changes nation or becomes a highway half way is kept. Neither set of `next/` has such a piece today (small map: 4 stretches, all kept; large map: no paving). Test: `works::tests::a_piece_of_paving_between_no_two_settlements_is_kept_by_nobody`.
+
+## Public names
+
+- `world::{TileWorks, Work, WorkKind, WorkHolder, WorkDuty, WorkLoss, TileGround}`. For the views: `TileWorks::iter()`, `TileWorks::at(tile)`; on a work `duty()`, `lost_when()`, `term()`, `is_stretch()` and its fields.
+- `agents::road_works::RoadPlan::{road, highway}`: what is left to build on a way, with its price.
+- `StateProject { kind, nation, node, to, tiles, def_index, done_turn }`.
+- Keys `road.build_cost_per_tile` (5,000) and `state.highway_cost_per_tile` (16,700). They stay out of the data hash at these values.
+- Sections: `world.works` 1 (new), `agents.development` 3, `world.history` 2. Each takes only its own version.
+
+**For the data switch:** `world.works` goes into `TURN0_KEYS` together with `world.tile_roads`. That is not done here.
+
+## Choices under section 11
+
+- One record a work. A way through several territories has several grantors.
+- A tile is in one stretch. New paving takes the tiles whose paving is not whole; they leave their old stretch.
+- `road.upkeep` is due once a stretch and week. Without tiles, both directions of a way still pay.
+- A stretch finished this week pays from the next one.
+- Paving of the file: connected tiles of one grade in one nation, up to a city, are one stretch, kept by the nation.
+- A highway keeps its grade when its paving is gone, as before.
+- A state road uses the plan of the player's road: it lays where the way is open, else it paves. A highway leads only to a city, from a port or a place whose tile is highway.
+- The node tags still decide what a settlement may have (`allowed`); the fitting tile comes on top.
+- Land for a work: territory before crown waste, then the nearest to the settlement, then the tile number. A reserved project holds its tile.
+- `NewRoad` takes any land way of the region with something left to build and is finished at once; the nation where it starts holds it.
+- Paving that wears under nobody counts as whole until its first step down, so a road planned in those weeks leaves its tiles out.
+
+## Changed in files of other sessions
+
+| File | Change |
+|---|---|
+| `agents/tile_works.rs` (stage 3) | only builds the tables; `lay_works`, `carry_works` and their helpers removed |
+| `world/roads.rs`, `world/mod.rs` | `RoadState::pave_from_tiles` and its call removed; no entries on tiles |
+| `agents/travel_costs.rs` | asks `on_tiles()` before it reads `route_grade`, which is empty there |
+| `agents/production/{job,lines}.rs`, `agents/merchants/flow_job/shares.rs` | the follow-ups in `s3c-report.md` |
+| `world/entries/tests.rs` | one loop for clippy; stage 3 has since made its own version, which stands |
+| `tests/tile_works.rs`, `tests/tile_state.rs` | works are begun as works, not written into `RoadState` |
+
+## Tests removed
+
+- `tile_works::works_follow_their_pair_into_the_new_table`: nothing is carried any more. The three tests above take its place.
+
+## Old code kept alive by sets without tile columns
+
+`RoadState` and `DevelopmentState.route_grade` with their saves by route; `keep_routes`, `step_road` and `pave`; the prices by week in `BuildRoad` and the state projects; `RoadGain::Route` with `restore_roads`; the refusal on a trail in `BuildRoad`; the paving factor in `travel_costs`. All of it can go once no set without tiles is left, the test samples included.
+
+## Not checked
+
+- The full suite, golden runs, long runs and turn times.
+- The balance of the two prices by tile and of the number of projects they allow.
+- Upkeep income and decay over years on the maps of `next/`.

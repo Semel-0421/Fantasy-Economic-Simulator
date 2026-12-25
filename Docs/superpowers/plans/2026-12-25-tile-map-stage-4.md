@@ -7,7 +7,7 @@ Design: `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md
 ```rust
 // src/world/works.rs, component `world.works`, version 1, only where the tiles hold the roads
 pub enum WorkKind { Farmland, Mine, Harbour, Road, Paving, Highway }
-pub enum WorkHolder { Nation(i32), Player }
+pub enum WorkHolder { Nation(i32), Player, Nobody }
 pub enum WorkDuty { None, Upkeep }
 pub enum WorkLoss { Never, PavingGone }
 pub struct Work {
@@ -46,4 +46,5 @@ pub struct RoadPlan { pub kind: WorkKind, pub tiles: Vec<u32>, pub price: i64 }
 - A tile belongs to one stretch. A new paving takes only tiles without whole paving; they leave the stretch they were in.
 - `road.upkeep` is due once a stretch and week, where a route paid it.
 - Paving of the file: connected paved tiles between two cities are one stretch, kept by the nation that holds them.
+- Paving of the file that joins no two settlements is a stretch nobody keeps: it wears by W7 (review of stage 3).
 - A finished highway keeps its grade when its paving is gone, as today.

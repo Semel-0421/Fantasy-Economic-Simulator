@@ -18,8 +18,8 @@ fn definitions() -> (GameDatabase, MapDef) {
     )
 }
 
-/// Turn `turn` of the seed-1 world, recorded by this build.
-fn recorded_step(turn: i32) -> StepFile {
+/// The seed-1 world at the start of turn `turn`.
+fn world_at(turn: i32) -> Simulation {
     let (db, map) = definitions();
     let mut sim = SimulationBuilder::new(db, map, 1)
         .with_default_modules()
@@ -29,7 +29,40 @@ fn recorded_step(turn: i32) -> StepFile {
     while sim.turn() < turn {
         sim.step().unwrap();
     }
-    StepFile::record(&mut sim).unwrap()
+    sim
+}
+
+/// Turn `turn` of the seed-1 world, recorded by this build.
+fn recorded_step(turn: i32) -> StepFile {
+    StepFile::record(&mut world_at(turn)).unwrap()
+}
+
+/// The opening, every registered system, nine phase dispatches and the clock, whose hash is the
+/// world's at the next turn.
+#[test]
+fn a_recorded_step_holds_the_whole_turn() {
+    let step = recorded_step(1);
+    let mut sim = world_at(1);
+    assert_eq!(step.turn, 1);
+    assert!(!step.save.is_empty());
+    let labels: Vec<&str> = step.records.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(labels.first(), Some(&"opening"));
+    assert_eq!(labels.last(), Some(&"clock"));
+    let of = |kind: &str| -> Vec<&str> {
+        let labels = labels.iter();
+        labels.filter_map(|l| l.strip_prefix(kind)).collect()
+    };
+    let (mut ran, infos) = (of("system:"), sim.system_infos());
+    let mut registered: Vec<&str> = infos.iter().map(|info| info.0).collect();
+    ran.sort_unstable();
+    registered.sort_unstable();
+    assert_eq!(ran, registered);
+    assert_eq!(of("dispatch:").len(), 9);
+    assert_eq!(labels.len(), registered.len() + 9 + 2);
+    let clock = step.records.last().unwrap();
+    assert!(clock.sections.iter().any(|s| s.key == "core.clock"));
+    sim.step().unwrap();
+    assert_eq!(clock.world_hash, sim.world_hash());
 }
 
 #[test]

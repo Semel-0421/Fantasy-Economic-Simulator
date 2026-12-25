@@ -64,7 +64,7 @@ A. The order's sentence "what a partner must leave comes out of its own share" i
 
 **Rounding leaves less than one coin a partner.** 69,000 random companies of up to nine partners that the coins limit had 0 coins left in 67,849 cases and 1 in 1,142. A wider run after the review of the M3 candidate (1,080,000 companies, stakes up to 300) had 1 coin in 9,341 cases, 2 in 136 and 3 in 3. The search finds a payout that fits, not always the largest. The coins stay in the company and count at the next opening.
 
-## Texts amended, pending the user's confirmation
+## Texts amended, confirmed by the user (2026-12-25)
 
 The old sentence stands in each place; the new wording is beside it, marked.
 

@@ -49,7 +49,8 @@ use std::collections::BTreeMap;
 pub struct MerchantSystem {
     /// C# `IdleMerchantBehavior` instead of `ArbitrageMerchantBehavior`.
     idle: bool,
-    // A route with no capacity retains irrelevant scratch from the last active turn.
+    // A route with no capacity retains irrelevant scratch from the last active turn. The origins
+    // are those of the table this turn's budgets were made on.
     #[cfg(feature = "testing")]
     live_route_origins: Vec<i32>,
     statics: Option<Statics>,
@@ -129,10 +130,8 @@ impl System for MerchantSystem {
         ctx.world.probe().stop("merchants/run_flow", mark);
         super::aggregate::probe_flow_nodes(ctx, &self.pool);
         #[cfg(feature = "testing")]
-        if self.live_route_origins.is_empty() {
-            self.live_route_origins
-                .clone_from(&ctx.services.get::<RouteTable>().from);
-        }
+        self.live_route_origins
+            .clone_from(&ctx.services.get::<RouteTable>().from);
         ctx.timed("merchants/record_utilisation", utilisation::record_week);
         Ok(())
     }

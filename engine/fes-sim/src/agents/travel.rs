@@ -1,6 +1,7 @@
 //! `agents.travel` (C# `TravelSystem` in `TravelCommands.cs`): completes the player's trip on the
 //! arrival turn. Runs right after commands, so LOD and every later phase see the new node.
 use super::player::PlayerState;
+use crate::commands::walk::week::close_week;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -30,10 +31,16 @@ impl System for TravelSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        close_week(ctx);
         let turn = ctx.turn();
         let player = ctx.world.get_mut::<PlayerState>();
         player.week_spent = false;
-        if !player.is_travelling() || turn < player.arrival_turn {
+        if player.travel_destination < 0 {
+            // A week waited on a tile moves no arrival.
+            player.arrival_turn = -1;
+            return Ok(());
+        }
+        if turn < player.arrival_turn {
             return Ok(());
         }
         player.node = player.travel_destination;

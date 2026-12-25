@@ -15,6 +15,7 @@ pub mod securities;
 pub mod support;
 pub mod trade;
 pub mod travel;
+pub mod walk;
 
 use crate::agents::guidance::GuidanceSignal;
 use crate::context::SimContext;

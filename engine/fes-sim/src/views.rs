@@ -24,6 +24,7 @@ pub(crate) use stock_market::is_listed;
 mod trade_board;
 mod trails;
 mod trip_quote;
+mod walk;
 pub use crate::seasons::forecast::{ForecastRow, YieldBand};
 pub use known_quotes::{known_quotes, KnownMarket};
 pub(crate) use private_banks::{bank_figures, guaranteed_face};
@@ -43,6 +44,7 @@ pub use stock_market::{
 pub use trade_board::{trade_board, TradeBoard};
 pub use trails::{map_tiles, MapLandView, MapTilesView};
 pub use trip_quote::{trip_quote, TripQuoteView};
+pub use walk::{player_place, tiles_in_reach, PlayerPlaceView, TileInReach};
 
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};
 use crate::agents::banks::{BankState, LoanTable};

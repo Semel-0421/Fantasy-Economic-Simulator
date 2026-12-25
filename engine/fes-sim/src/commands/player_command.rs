@@ -24,6 +24,7 @@ use super::trade::{
     BuyGoods, CancelPurchase, ConsignGoods, MoveCargo, SellGoods, WithdrawConsignment,
 };
 use super::travel::{Travel, WaitOnRoad};
+use super::walk::{LeaveGoods, WalkTiles};
 use super::Command;
 use crate::agents::private_banks::BankPolicy;
 use crate::agents::receipts::ReceiptId;
@@ -175,6 +176,16 @@ pub enum PlayerCommand {
         insurance: bool,
     },
     WaitOnRoad,
+    /// Free movement over tiles, each beside the one before.
+    WalkTiles {
+        tiles: Vec<i32>,
+        guards: bool,
+    },
+    /// Leaves goods on the tile where the player stands: they are lost.
+    LeaveGoods {
+        good: i32,
+        quantity: i32,
+    },
     BuyVentureShare {
         venture: i32,
         count: i32,
@@ -387,16 +398,6 @@ impl PlayerCommand {
                 quantity,
                 to_warehouse,
             }),
-            P::Travel {
-                destination,
-                guards,
-                insurance,
-            } => Box::new(Travel {
-                destination,
-                guards,
-                insurance,
-            }),
-            P::WaitOnRoad => Box::new(WaitOnRoad),
             P::BuyVentureShare { venture, count } => Box::new(BuyVentureShare { venture, count }),
             P::SellVentureShare { venture, count } => Box::new(SellVentureShare { venture, count }),
             P::TakeRequest { request, quantity } => Box::new(TakeRequest { request, quantity }),
@@ -412,6 +413,25 @@ impl PlayerCommand {
             P::SetFacilityRequests { facility, on } => {
                 Box::new(SetFacilityRequests { facility, on })
             }
+            other => other.into_travel_command(),
+        }
+    }
+
+    fn into_travel_command(self) -> Box<dyn Command> {
+        use PlayerCommand as P;
+        match self {
+            P::Travel {
+                destination,
+                guards,
+                insurance,
+            } => Box::new(Travel {
+                destination,
+                guards,
+                insurance,
+            }),
+            P::WaitOnRoad => Box::new(WaitOnRoad),
+            P::WalkTiles { tiles, guards } => Box::new(WalkTiles { tiles, guards }),
+            P::LeaveGoods { good, quantity } => Box::new(LeaveGoods { good, quantity }),
             other => other.into_private_bank_command(),
         }
     }
@@ -564,6 +584,8 @@ from_command! {
                 insurance
             },
     WaitOnRoad {},
+    WalkTiles { tiles, guards },
+    LeaveGoods { good, quantity },
     BuyVentureShare { venture, count },
     SellVentureShare { venture, count },
     TakeRequest { request, quantity },

@@ -7,7 +7,7 @@ use super::facilities::{FacilityTable, OWNER_PLAYER};
 use super::investment::output_scale;
 use super::order_system::QUARTER_WEEKS;
 use super::orders::{DemandForecast, OrderTable};
-use super::production::lines::{find_nearest_market, output_cells, Lines};
+use super::production::lines::{input_cells, output_cells, Lines};
 use super::purses::PurseState;
 use super::requests::post::fillable_units;
 use crate::context::{Services, SimContext};
@@ -124,7 +124,7 @@ impl System for DemandForecastSystem {
         let world = &mut ctx.world;
         self.size(world, db, nodes);
         self.measure_markets(world, db, nodes);
-        self.list_makers(world, db, nodes, &lines);
+        self.list_makers(world, db, &lines);
         self.industry.fill(0);
         let markets = world.get::<MarketStore>();
         let state = world.get::<DemandForecast>();
@@ -305,13 +305,7 @@ impl DemandForecastSystem {
     }
 
     /// C# `ListMakers`.
-    fn list_makers(
-        &mut self,
-        world: &WorldState,
-        db: &GameDatabase,
-        nodes: &NodeTable,
-        lines: &Lines,
-    ) {
+    fn list_makers(&mut self, world: &WorldState, db: &GameDatabase, lines: &Lines) {
         self.makers.clear();
         self.lines.clear();
         for &cell in &self.fed_cells {
@@ -321,9 +315,8 @@ impl DemandForecastSystem {
         self.makers_at.fill(-1);
         self.capacity.fill(0);
         let facilities = world.get::<FacilityTable>();
-        let markets = world.get::<MarketStore>();
         for f in (0..facilities.count()).filter(|&f| !is_closing(world, f)) {
-            self.list_maker(facilities, markets, db, nodes, lines, f);
+            self.list_maker(facilities, db, lines, f);
         }
         for m in &self.makers {
             let outputs = &db.recipes[m.recipe].outputs;
@@ -335,13 +328,10 @@ impl DemandForecastSystem {
     }
 
     /// C# `ListMaker`.
-    #[allow(clippy::too_many_arguments)]
     fn list_maker(
         &mut self,
         facilities: &FacilityTable,
-        markets: &MarketStore,
         db: &GameDatabase,
-        nodes: &NodeTable,
         lines: &Lines,
         f: usize,
     ) {
@@ -354,7 +344,6 @@ impl DemandForecastSystem {
         if def.tier == IndustryTier::Primary && !config.forecast_primary {
             return;
         }
-        let node = facilities.node[f];
         let Some(cell) = output_cells(lines, f).next().filter(|&c| c >= 0) else {
             return;
         };
@@ -382,8 +371,7 @@ impl DemandForecastSystem {
                 plan: 0,
             });
             self.add_lines(lines, f);
-            self.add_fed_lines(nodes, markets, node, &recipe.inputs);
-            self.add_fed_lines(nodes, markets, node, &recipe.aids);
+            self.add_fed_lines(lines, f);
         }
         self.makers[at as usize].runs +=
             output_scale(facilities.level[f], config).raw() * i64::from(QUARTER_WEEKS);
@@ -393,17 +381,10 @@ impl DemandForecastSystem {
         self.lines.extend(output_cells(lines, f));
     }
 
-    fn add_fed_lines(
-        &mut self,
-        nodes: &NodeTable,
-        markets: &MarketStore,
-        node: i32,
-        lines: &[RecipeLine],
-    ) {
+    /// The cells the facility's inputs, then its aids are bought at.
+    fn add_fed_lines(&mut self, lines: &Lines, f: usize) {
         let first = self.lines.len();
-        self.lines.extend(lines.iter().map(|line| {
-            find_nearest_market(nodes, markets, node, line.good.0).map_or(-1, |(_, c)| c as i32)
-        }));
+        self.lines.extend(input_cells(lines, f));
         for k in first..self.lines.len() {
             let cell = self.lines[k];
             if cell < 0 || self.is_fed[cell as usize] {

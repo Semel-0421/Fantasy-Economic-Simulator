@@ -39,18 +39,21 @@ pub fn input_sources(
     good: GoodId,
 ) -> Vec<(i32, usize, i32)> {
     let mut sources = Vec::new();
-    let own = find_nearest_market(nodes, markets, node, good.0).map(|(m, _)| m as i32);
+    let own = market_in_reach(nodes, markets, roads, node, node, good.0).map(|(m, ..)| m as i32);
     let mut market = node;
     let grades = input_grades(good.0);
     while market >= 0 {
         let at = market;
         market = nodes.parent[at as usize];
-        let haul = (Some(at) == own).then_some(0).or(roads.cost(node, at));
+        let Some(road) = roads.cost(node, at) else {
+            continue; // out of reach is no market
+        };
+        // Only the nearest market of the recipe's own grade is free.
+        let haul = if Some(at) == own { 0 } else { road };
         let cells = markets.grade_cells(at as usize, good.0 - good.0 % QualityGrade::COUNT as i32);
         sources.extend(grades.into_iter().filter_map(|g| {
             let c = cells[(g % QualityGrade::COUNT as i32) as usize]?;
-            // Only the recipe's own market is free; every other market needs a road.
-            Some((g, c, haul?))
+            Some((g, c, haul))
         }));
     }
     sources
@@ -178,12 +181,22 @@ impl Lines {
 
 /// A facility's output cells in recipe order, including -1 for an unavailable market.
 pub(crate) fn output_cells(lines: &Lines, f: usize) -> impl Iterator<Item = i32> + '_ {
+    cells_where(lines, f, |kind| kind == 0)
+}
+
+/// The cells of a facility's inputs, then its aids, as `output_cells`.
+pub(crate) fn input_cells(lines: &Lines, f: usize) -> impl Iterator<Item = i32> + '_ {
+    cells_where(lines, f, |kind| kind != 0)
+}
+
+fn cells_where(lines: &Lines, f: usize, keep: fn(u8) -> bool) -> impl Iterator<Item = i32> + '_ {
     (lines.start[f]..lines.start[f + 1])
-        .filter(|&k| lines.is_input[k] == 0)
+        .filter(move |&k| keep(lines.is_input[k]))
         .map(|k| lines.cell[k])
 }
 
-/// The nearest market (the node, then its ancestors) trading `good`: `(market, cell)`.
+/// The nearest market (the node, then its ancestors) trading `good`, at any distance: `(market,
+/// cell)`. For its price; what a facility trades at follows `market_in_reach`.
 pub fn find_nearest_market(
     nodes: &NodeTable,
     markets: &MarketStore,
@@ -200,17 +213,17 @@ pub fn find_nearest_market(
     None
 }
 
-/// The nearest market that carries `good` above `node` (its parent, then the parent's parent...)
-/// and what the road charges a unit to reach it; `None` when no ancestor carries it or none is
-/// within reach.
-fn find_ancestor_market(
+/// The nearest market that carries `good` among `first` and its ancestors, and what the road
+/// charges a unit from `node` to it. A market out of reach is no market.
+fn market_in_reach(
     nodes: &NodeTable,
     markets: &MarketStore,
     roads: &RoadDistances,
     node: i32,
+    first: i32,
     good: i32,
-) -> Option<(usize, usize, i32)> {
-    let mut market = nodes.parent[node as usize];
+) -> MarketHop {
+    let mut market = first;
     while market >= 0 {
         if let Some(cell) = markets.try_find_cell(market as usize, good) {
             if let Some(cost) = roads.cost(node, market) {
@@ -223,9 +236,9 @@ fn find_ancestor_market(
 }
 
 /// Where a facility at `node` sells `good`, and the road charge a unit pays to get there: its own
-/// node when something there uses the good, else the nearest ancestor that carries it, else its
-/// own node as the last resort (economy-flow 12.3).
-fn output_market(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, i32)> {
+/// node when something there uses the good, else the nearest ancestor in reach that carries it,
+/// else its own node as the last resort (economy-flow 12.3).
+fn output_market(b: &Builder, node: i32, good: GoodId) -> MarketHop {
     let key = (node, good.0);
     if let Some(found) = b.output_memo.borrow().get(&key) {
         return *found;
@@ -235,23 +248,15 @@ fn output_market(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, 
     found
 }
 
-fn output_market_uncached(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, i32)> {
+fn output_market_uncached(b: &Builder, node: i32, good: GoodId) -> MarketHop {
+    let nearest = |first| market_in_reach(b.nodes, b.markets, b.roads, node, first, good.0);
     // A user of the good at the node: households with demand for it there, or a facility's line.
     let household = b.markets.good_base_demand[good.0 as usize] > 0
         && b.markets.try_find_cell(node as usize, good.0).is_some();
-    if !household && !b.used.contains(&(node, good.base_index())) {
-        if let Some(found) = find_ancestor_market(b.nodes, b.markets, b.roads, node, good.0) {
-            return Some(found);
-        }
+    if household || b.used.contains(&(node, good.base_index())) {
+        return nearest(node);
     }
-    find_nearest_market(b.nodes, b.markets, node, good.0).map(|(m, c)| {
-        let cost = if m as i32 == node {
-            0
-        } else {
-            b.roads.cost(node, m as i32).unwrap_or(0)
-        };
-        (m, c, cost)
-    })
+    nearest(b.nodes.parent[node as usize]).or_else(|| nearest(node))
 }
 
 /// Every `(node, base good)` the input and aid lines of the facilities standing there use. A
@@ -302,20 +307,18 @@ impl Builder<'_> {
     fn add_lines(&mut self, node: i32, lines: &[RecipeLine], is_input: bool, kind: u8) {
         for line in lines {
             let good = line.good.0;
-            let (found, haul) = if is_input {
-                (find_nearest_market(self.nodes, self.markets, node, good), 0)
+            let found = if is_input {
+                market_in_reach(self.nodes, self.markets, self.roads, node, node, good)
             } else {
-                match output_market(self, node, line.good) {
-                    Some((m, c, cost)) => (Some((m, c)), cost),
-                    None => (None, 0),
-                }
+                output_market(self, node, line.good)
             };
+            let haul = found.filter(|_| !is_input).map_or(0, |(.., cost)| cost);
             self.out.haul.push(haul);
             self.add_grade_markets(node, line.good, is_input);
-            self.out.cell.push(found.map_or(-1, |(_, c)| c as i32));
+            self.out.cell.push(found.map_or(-1, |(_, c, _)| c as i32));
             self.out.good.push(good);
             let modifier = match found {
-                Some((market, _)) if !is_input => self.supply_modifier(market, good),
+                Some((market, ..)) if !is_input => self.supply_modifier(market, good),
                 _ => -1,
             };
             self.out.modifier.push(modifier);

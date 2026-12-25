@@ -12,7 +12,7 @@ use crate::world::{Component, EditUndo, NodeBanks, NodeTable, PartialUndo, Rollb
 use crate::SimContext;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
-use fes_data::money::{LEAST_DEALER_MARGIN, MOST_PRICE_WITHOUT_BID};
+use fes_data::money::{LEAST_DEALER_MARGIN, LEAST_LAST_BID, MOST_PRICE_WITHOUT_BID};
 use std::collections::BTreeMap;
 use storage::StorageBook;
 
@@ -343,8 +343,9 @@ impl WholesaleBids {
         let Some(band) = self.bands.get(band) else {
             return WholesaleFill::default();
         };
+        // Short of coins for its bid, the dealer pays what is left for one last unit.
         let price = band.price.min(cash);
-        if units <= 0 || price <= 0 {
+        if units <= 0 || price <= 0 || price < LEAST_LAST_BID.min(band.price) {
             return WholesaleFill::default();
         }
         WholesaleFill {
@@ -667,6 +668,27 @@ mod wholesale_tests {
             let to_dealer = first + second - households;
             assert_eq!(to_dealer, (lacked - consigned).max(0));
         }
+    }
+
+    #[test]
+    fn a_dealer_buys_no_last_unit_for_less_than_the_least_bid() {
+        let bids = |price| WholesaleBids {
+            dealer: 0,
+            room: 0,
+            bands: vec![WholesaleBand { end: 10, price }],
+            filled: 0,
+            facility_from: 10,
+        };
+        let short = |cash| {
+            let fill = bids(1000).quote(10, cash);
+            (fill.units, fill.price)
+        };
+        assert_eq!(short(1037), (1, 1000));
+        assert_eq!(short(LEAST_LAST_BID), (1, LEAST_LAST_BID));
+        assert_eq!(short(LEAST_LAST_BID - 1), (0, 0));
+        assert_eq!(bids(1000).proceeds(0, 10, 1037), 1000);
+        // A bid the dealer can pay is no last unit.
+        assert_eq!(bids(40).proceeds(0, 10, 90), 80);
     }
 
     #[test]

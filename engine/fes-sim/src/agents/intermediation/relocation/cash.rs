@@ -94,13 +94,35 @@ struct Settlement {
     waiting: ExchangeFill,
 }
 
-fn quote_fill(amount: i64, rate: Fx, fee_rate: Fx) -> Option<ExchangeFill> {
+fn quote_fill(amount: i64, rate: Fx, fee_rate: Fx) -> ExchangeFill {
     let destination = rate.mul_int(amount);
-    (amount == 0 || destination > 0).then(|| ExchangeFill {
+    ExchangeFill {
         source: amount,
         destination,
         fee: fee_rate.mul_int(destination),
-    })
+    }
+}
+
+impl Settlement {
+    /// Coins that buy none of the other currency stay with the exchange, as a fee in the old one:
+    /// the move converts all cash of the headquarters and leaves no account in the old currency.
+    fn keep_rests(&mut self, ledger: &mut RestrictedLedger<'_>, payers: [Account; 2], turn: i32) {
+        let fills = [&mut self.manifest, &mut self.waiting];
+        for (payer, fill) in payers.into_iter().zip(fills) {
+            if fill.source == 0 || fill.destination > 0 {
+                continue;
+            }
+            let fee = Record {
+                payer,
+                payee: Account::InternationalReserve(self.pair.0),
+                amount: fill.source,
+                kind: TransferKind::FxFee,
+                turn,
+            };
+            assert_eq!(ledger.post(fee), fee.amount);
+            fill.source = 0;
+        }
+    }
 }
 
 fn preflight(
@@ -122,8 +144,8 @@ fn preflight(
             pair,
             rate: Fx::ONE,
             fee_rate: Fx::ZERO,
-            manifest: quote_fill(manifest_cash, Fx::ONE, Fx::ZERO)?,
-            waiting: quote_fill(0, Fx::ONE, Fx::ZERO)?,
+            manifest: quote_fill(manifest_cash, Fx::ONE, Fx::ZERO),
+            waiting: quote_fill(0, Fx::ONE, Fx::ZERO),
         });
     }
 
@@ -132,8 +154,8 @@ fn preflight(
         .get::<CurrencyState>()
         .rate(pair.0 as usize, pair.1 as usize);
     let fee_rate = ctx.services.database.config.exchange_fee;
-    let manifest = quote_fill(manifest_cash, rate, fee_rate)?;
-    let waiting = quote_fill(ordinary.max(0), rate, fee_rate)?;
+    let manifest = quote_fill(manifest_cash, rate, fee_rate);
+    let waiting = quote_fill(ordinary.max(0), rate, fee_rate);
     let quoted = manifest.destination.checked_add(waiting.destination)?;
     let from = Account::InternationalReserve(pair.0).spendable(&ctx.world)?;
     let to = Account::InternationalReserve(pair.1).spendable(&ctx.world)?;
@@ -154,13 +176,15 @@ fn preflight(
 /// Apply both preflighted FX legs at the one HQ boundary. No posting is made on a failed preflight.
 pub(super) fn complete(ctx: &mut SimContext, group: i32, movement: &Move) -> bool {
     let mut budget = ExchangeBudget::take(&mut ctx.world);
-    let Some(settlement) = preflight(ctx, &budget, group, movement) else {
+    let Some(mut settlement) = preflight(ctx, &budget, group, movement) else {
         budget.put_back(&mut ctx.world);
         return false;
     };
 
     let turn = ctx.turn();
     let group_account = Account::Group(group);
+    let payers = [Account::RelocationCash(movement.wallet), group_account];
+    settlement.keep_rests(&mut RestrictedLedger(&mut ctx.world), payers, turn);
     let waiting = settlement.waiting.source;
     change_locations(ctx, group, movement, usize::from(waiting > 0));
     let waiting_wallet = (waiting > 0).then(|| {

@@ -11,7 +11,7 @@ use crate::agents::banks::{
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
 use crate::agents::private_banks::lender::{
-    lendable, loan_rate, pay_out_loan, reduce_loan, take_repayment, LenderId,
+    has_the_rest, lendable, loan_rate, pay_out_loan, reduce_loan, take_repayment, LenderId,
 };
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
@@ -240,6 +240,15 @@ pub struct TakeLoan {
     pub amount: i64,
 }
 
+impl TakeLoan {
+    fn in_the_bank(&self, ctx: &SimContext, last_week: Option<i32>) -> bool {
+        let (world, lender) = (&ctx.world, LenderId(self.lender));
+        let config = &ctx.services.database.config;
+        lendable(world, refs(ctx), lender, last_week) >= self.amount
+            && has_the_rest(world, config, lender, last_week, self.amount)
+    }
+}
+
 impl Command for TakeLoan {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         if self.amount <= 0 {
@@ -250,7 +259,7 @@ impl Command for TakeLoan {
             return refusal;
         }
         let last_week = Some(ctx.turn() + ctx.services.database.config.loan_term_weeks);
-        if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {
+        if !self.in_the_bank(ctx, last_week) {
             return fail("The bank has no coins left to lend.");
         }
         let continent = local_continent(ctx) as i32;
@@ -269,7 +278,7 @@ impl Command for TakeLoan {
         let db = std::sync::Arc::clone(&ctx.services.database);
         let term = db.config.loan_term_weeks;
         let last_week = Some(ctx.turn() + term);
-        if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {
+        if !self.in_the_bank(ctx, last_week) {
             return;
         }
         let interest = interest(loan_rate(&ctx.world, lender), self.amount, term);

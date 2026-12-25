@@ -1,7 +1,7 @@
 //! Runs a scenario's scripted events at the end of each week: triggers, deadline fallbacks and the
 //! effects, each mapped onto a system that already exists (market modifiers, encounters, shares,
 //! licences, the player's cart and coins).
-use super::defs::{Effect, EventDef, Goal, ScenarioDef, Trigger};
+use super::defs::{Effect, EventDef, FacilityKey, Goal, ScenarioDef, Trigger};
 use super::rules::ScenarioRules;
 use crate::agents::asset_prices::PLAYER_HOLDER;
 use crate::agents::banks::BankState;
@@ -60,12 +60,31 @@ impl Keys<'_> {
         }
     }
 
-    fn facility(&self, f: i32) -> Result<i32, String> {
-        let count = self.0.world.get::<FacilityTable>().count() as i32;
-        (0..count)
-            .contains(&f)
-            .then_some(f)
-            .ok_or_else(|| format!("Unknown facility {f}."))
+    /// The definition index of a facility kind.
+    pub fn kind(&self, key: &str) -> Result<i32, String> {
+        let mut kinds = self.0.services.database.facilities.iter();
+        let kind = kinds.find(|def| def.key == key);
+        kind.map(|def| def.index)
+            .ok_or_else(|| format!("Unknown facility kind '{key}'."))
+    }
+
+    /// The row of the one open facility the key names.
+    pub fn facility(&self, key: &FacilityKey) -> Result<i32, String> {
+        let node = self.node(&key.node)?;
+        let kind = self.kind(&key.kind)?;
+        let table = self.0.world.get::<FacilityTable>();
+        let mut rows = (0..table.count()).filter(|&f| {
+            let level = table.level[f];
+            table.node[f] == node
+                && table.def_index[f] == kind
+                && level > 0
+                && key.level.is_none_or(|wanted| wanted == level)
+        });
+        match (rows.next(), rows.count()) {
+            (Some(row), 0) => Ok(row as i32),
+            (Some(_), more) => Err(format!("{} facilities are {key}.", more + 1)),
+            (None, _) => Err(format!("There is no facility {key}.")),
+        }
     }
 
     /// A bond-desk issuer: `!nation` for a nation, else a company group.
@@ -99,7 +118,7 @@ impl Keys<'_> {
         }
     }
 
-    /// Checks every key and number an effect names.
+    /// Checks every key and number an effect names; its company is found by `Script::new`.
     pub fn check_effect(&self, e: &Effect) -> Result<(), String> {
         match e {
             Effect::OfferContract { good, node, .. } => self.good(good).and(self.node(node)),
@@ -108,14 +127,14 @@ impl Keys<'_> {
             Effect::CompanyNews { percent, .. } if !(0..=100).contains(percent) => {
                 Err(format!("CompanyNews percent {percent} must be 0 to 100."))
             }
-            Effect::CompanyNews { facility, .. }
-            | Effect::CompanyOrders { facility, .. }
-            | Effect::Dividend { facility, .. } => self.facility(*facility),
             Effect::LicenceOffer { good, nation, .. } => self.good(good).and(self.node(nation)),
             Effect::BondIssue { issuer, .. } | Effect::Coupon { issuer, .. } => {
                 self.issuer(*issuer)
             }
-            Effect::Dialog(_) => Ok(0),
+            Effect::CompanyNews { .. }
+            | Effect::CompanyOrders { .. }
+            | Effect::Dividend { .. }
+            | Effect::Dialog(_) => Ok(0),
         }
         .map(|_| ())
     }
@@ -144,6 +163,8 @@ pub struct ScenarioContract {
 pub struct Script {
     events: Vec<EventDef>,
     fired: Vec<bool>,
+    /// The rows of the companies the effects name, found when the scenario starts.
+    companies: BTreeMap<FacilityKey, i32>,
     /// Actual payments, kept separately from each contract's promise for dialog substitution.
     paid: BTreeMap<String, i64>,
     pub contracts: Vec<ScenarioContract>,
@@ -165,9 +186,15 @@ impl Script {
         for objective in &def.objectives {
             keys.check_goal(&objective.goal)?;
         }
+        let effects = def.events.iter().flat_map(|e| &e.effects);
+        let companies = effects
+            .filter_map(Effect::company)
+            .map(|key| Ok((key.clone(), keys.facility(key)?)))
+            .collect::<Result<_, String>>()?;
         Ok(Self {
             events: def.events.clone(),
             fired: vec![false; def.events.len()],
+            companies,
             paid: BTreeMap::new(),
             contracts: Vec::new(),
             home,
@@ -357,7 +384,7 @@ impl Script {
                 percent,
                 text,
             } => {
-                company_news(ctx, *facility, *percent);
+                company_news(ctx, self.companies[facility], *percent);
                 (text.clone(), 0, -1)
             }
             Effect::CompanyOrders {
@@ -365,12 +392,12 @@ impl Script {
                 coins,
                 text,
             } => {
-                let f = *facility as usize;
-                let node = ctx.world.get::<FacilityTable>().node[f];
+                let facility = self.companies[facility];
+                let node = ctx.world.get::<FacilityTable>().node[facility as usize];
                 transfer(
                     &mut ctx.world,
                     Account::Households(node),
-                    Account::Facility(*facility),
+                    Account::Facility(facility),
                     *coins,
                     TransferKind::Purchase,
                 );
@@ -381,7 +408,7 @@ impl Script {
                 per_share,
                 text,
             } => {
-                let (paid, c) = dividend(ctx, *facility, *per_share);
+                let (paid, c) = dividend(ctx, self.companies[facility], *per_share);
                 (text.clone(), paid, c)
             }
             Effect::Coupon {

@@ -18,6 +18,7 @@ use crate::agents::{PrivateBanks, PurseState};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
 use fes_data::SimulationConfig;
+use std::collections::HashMap;
 
 /// The 52-week deposits the custody share is read against (4a T8).
 const NPC_TERM_WEEKS: i32 = 52;
@@ -85,20 +86,35 @@ pub fn player_debt(world: &WorldState, nation: i32) -> i64 {
         .sum()
 }
 
-/// What the group holds in time deposits at both of the nation's banks.
-fn term_held(world: &WorldState, group: usize, nation: i32) -> i64 {
-    let (Some(banks), Some(buckets), Some(deposits)) = (
-        world.try_get::<PrivateBanks>(),
-        world.try_get::<TermBuckets>(),
-        world.try_get::<TermDeposits>(),
-    ) else {
-        return 0;
-    };
-    banks
-        .of_nation(nation)
-        .iter()
-        .map(|&bank| deposits.held(buckets, Account::Group(group as i32), bank))
-        .sum()
+/// What each group holds in time deposits, by group and bank, read in one pass over the deposits.
+pub struct GroupDeposits(HashMap<(i32, i32), i64>);
+
+impl GroupDeposits {
+    pub fn of(world: &WorldState) -> Self {
+        let mut held = HashMap::new();
+        let (Some(buckets), Some(deposits)) = (
+            world.try_get::<TermBuckets>(),
+            world.try_get::<TermDeposits>(),
+        ) else {
+            return Self(held);
+        };
+        for r in 0..deposits.count() {
+            if let Account::Group(group) = deposits.holder[r] {
+                let bank = buckets.bank[deposits.bucket[r] as usize];
+                *held.entry((group, bank)).or_default() += deposits.principal[r];
+            }
+        }
+        Self(held)
+    }
+
+    /// The group's at both of the nation's banks.
+    fn at(&self, world: &WorldState, group: usize, nation: i32) -> i64 {
+        let Some(banks) = world.try_get::<PrivateBanks>() else {
+            return 0;
+        };
+        let held = |bank| self.0.get(&(group as i32, bank)).copied().unwrap_or(0);
+        banks.of_nation(nation).into_iter().map(held).sum()
+    }
 }
 
 /// The keep level of 4a T8: `bond_group_keep_times` × the group's start cash.
@@ -115,14 +131,20 @@ fn spare_and_short(world: &WorldState, config: &SimulationConfig, group: usize) 
 }
 
 /// E4: the group's custody, its time deposits at the nation's banks and its spare money.
-fn placeable(world: &WorldState, config: &SimulationConfig, group: usize, nation: i32) -> i64 {
+fn placeable(
+    world: &WorldState,
+    config: &SimulationConfig,
+    deposits: &GroupDeposits,
+    group: usize,
+    nation: i32,
+) -> i64 {
     let bank = world.get::<BankState>();
     let claim = if bank.group_custody_nation.get(group) == Some(&nation) {
         bank.group_custody[group]
     } else {
         0
     };
-    claim + term_held(world, group, nation) + spare_and_short(world, config, group).0
+    claim + deposits.at(world, group, nation) + spare_and_short(world, config, group).0
 }
 
 /// Takes `coins` of the group's claim out to its cash. Refused (0) when the group now stands on
@@ -151,6 +173,7 @@ pub fn move_custody(
     world: &mut WorldState,
     config: &SimulationConfig,
     placing: &[(Account, i32, i64)],
+    deposits: &GroupDeposits,
 ) -> Vec<i64> {
     let groups = world.get::<GroupTable>().count();
     world.get_mut::<BankState>().sync_claims(groups);
@@ -185,7 +208,7 @@ pub fn move_custody(
         let target = if behind {
             0
         } else {
-            custody_target(share, placeable(world, config, g, nation))
+            custody_target(share, placeable(world, config, deposits, g, nation))
         };
         let step = custody_move(
             claim,
@@ -213,7 +236,11 @@ pub fn move_custody(
 }
 
 /// E5, E6, weekly after the moves: each nation's entrusted share and the sums of section 6.
-pub fn count_entrusted(world: &mut WorldState, config: &SimulationConfig) {
+pub fn count_entrusted(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    deposits: &GroupDeposits,
+) {
     let nations = world.get::<Credibility>().nation_count();
     let groups = world.get::<GroupTable>().count();
     let mut custody = vec![0i64; nations];
@@ -231,7 +258,7 @@ pub fn count_entrusted(world: &mut WorldState, config: &SimulationConfig) {
         } else {
             0
         };
-        let place = placeable(world, config, g, nation);
+        let place = placeable(world, config, deposits, g, nation);
         let (c, p) = counted(claim, place, group_debt(world, g, nation));
         custody[n] += c;
         money[n] += p;
@@ -316,5 +343,49 @@ pub fn update_national_credibility(world: &mut WorldState, config: &SimulationCo
         cred.player_cut_sum[n] = 0;
         cred.debt_netted_sum[n] = 0;
         cred.behind_weeks[n] = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::private_banks::term::open_deposit;
+
+    #[test]
+    fn a_groups_deposits_are_summed_as_the_rows_are() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for week in 0..6 {
+            sim.step().unwrap();
+            let ctx = sim.context_mut();
+            let config = &ctx.services.database.config;
+            let world = &mut ctx.world;
+            for (g, bank) in [(0, 0), (0, 1), (1, 0), (0, 0)] {
+                let bank = world.get::<PrivateBanks>().of_nation(0)[bank];
+                world.get_mut::<GroupTable>().cash[g as usize] = 10_000;
+                let coins = 100 + week;
+                open_deposit(
+                    world,
+                    config,
+                    Account::Group(g),
+                    bank,
+                    NPC_TERM_WEEKS,
+                    coins,
+                );
+            }
+            let summed = GroupDeposits::of(world);
+            let (banks, buckets, rows) = (
+                world.get::<PrivateBanks>(),
+                world.get::<TermBuckets>(),
+                world.get::<TermDeposits>(),
+            );
+            let nations = world.get::<PurseState>().nation_count;
+            for place in 0..world.get::<GroupTable>().count() * nations {
+                let (g, nation) = (place / nations, (place % nations) as i32);
+                let of_rows = |&bank: &i32| rows.held(buckets, Account::Group(g as i32), bank);
+                let held: i64 = banks.of_nation(nation).iter().map(of_rows).sum();
+                assert_eq!(summed.at(world, g, nation), held, "group {g} at {nation}");
+            }
+            assert!(summed.at(world, 0, 0) >= 3 * 100);
+        }
     }
 }

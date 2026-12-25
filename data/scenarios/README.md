@@ -8,7 +8,11 @@ One file per teaching scenario (spec section 5), written in
 `SimulationBuilder::scenario`.
 
 **Keys.** Places are map node keys (`map_nodes.csv`), goods are base good keys (`goods.csv`, the middle
-grade is used; the keys are ordinary words such as `grain`, so write a good in `intro`, `title` and objective text as `{grain}`; effect texts cannot, since braces there are contract placeholders). Triggers, objectives, effects and `licensed` entries are all checked when the scenario is built, and a key the world does not know fails the build with a message that names it. Companies are facility row numbers of the scenario's seeded world.
+grade is used; the keys are ordinary words such as `grain`, so write a good in `intro`, `title` and objective text as `{grain}`; effect texts cannot, since braces there are contract placeholders). Triggers, objectives, effects and `licensed` entries are all checked when the scenario is built, and a key the world does not know fails the build with a message that names it.
+
+**Facilities.** A scenario names a facility by what it is, `(node: "k0n0r1c3", kind: "toolsmith", level: 1)`: the key of its place, its key in `facilities.csv` and, where the text needs one, its level when the player arrives. The build finds the row, and the effects keep that row to the end. The key must fit exactly one open facility: none or several fail the build with a message that names the key. Never write a row number: rows move with every change of the world.
+
+**Starting stock.** `starting_stock: (maker: "goldsmith", good: "solith_jewellery", units: 8)` has the start market offer at least `units` of the good when the player arrives. What its shelf lacks comes from the shelves of the makers of that kind on the same continent, the nearest first; they stay the owners until the player buys, and no unit is made. Too few units fail the build.
 
 **Amounts.** Every number of coins is in silver, 100 to a gold. The texts of the shipped files name gold.
 

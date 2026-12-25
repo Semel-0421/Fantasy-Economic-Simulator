@@ -4,6 +4,7 @@ use fes_sim::commands::bonds::BuyBond;
 use fes_sim::commands::licenses::{BuyLicense, BuyTradeLicense};
 use fes_sim::commands::securities::{BuyShare, SellShare};
 use fes_sim::preview::CommandPreview;
+use fes_sim::scenario::script::Keys;
 use fes_sim::scenario::ObjectiveView;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::{PlayerCommand, RejectReason};
@@ -260,8 +261,18 @@ pub fn golden_s1(sim: &mut Simulation, record: Option<&mut Vec<PlayedWeek>>) -> 
     }
 }
 
-pub const WORKSHOP: i32 = 427;
-pub const GOLDEN_SHARES: i32 = 6;
+/// The row of the one company the scenario's effects are about.
+pub fn workshop(sim: &Simulation) -> i32 {
+    let events = def("s2_shares_and_bonds").events;
+    let effects = events.iter().flat_map(|event| &event.effects);
+    let mut keys: Vec<_> = effects.filter_map(|effect| effect.company()).collect();
+    keys.dedup();
+    let [key] = keys[..] else {
+        panic!("one company: {keys:?}");
+    };
+    Keys(sim.context()).facility(key).expect("workshop")
+}
+pub const GOLDEN_SHARES: i32 = 20;
 pub struct Investments {
     pub events: Vec<E>,
     pub face: i64,
@@ -269,8 +280,9 @@ pub struct Investments {
 }
 pub fn golden_s2(sim: &mut Simulation, record: Option<&mut Vec<PlayedWeek>>) -> Investments {
     let mut p = Play::new(sim, record);
+    let facility = workshop(p.sim);
     p.order(BuyShare {
-        facility: WORKSHOP,
+        facility,
         count: GOLDEN_SHARES,
     });
     while statement(p.sim).weeks < 7 {
@@ -278,7 +290,7 @@ pub fn golden_s2(sim: &mut Simulation, record: Option<&mut Vec<PlayedWeek>>) -> 
     }
     let rumour_end = p.events.len();
     p.order(SellShare {
-        facility: WORKSHOP,
+        facility,
         count: GOLDEN_SHARES,
     });
     while statement(p.sim).weeks < 9 {
@@ -298,7 +310,7 @@ pub fn golden_s2(sim: &mut Simulation, record: Option<&mut Vec<PlayedWeek>>) -> 
 
 pub const ROUTE: [&str; 5] = ["k0n0r0", "k0n0", "k0", "k0n1", "k0n1r0"];
 const MARKET: &str = "k0n1r0c1";
-pub const CARGO: i32 = 12;
+pub const CARGO: i32 = 8;
 pub fn abroad(sim: &mut Simulation, protected: bool, ev: &mut Vec<E>) -> i32 {
     let mut play = Play::new(sim, None);
     let g = play.abroad(protected);

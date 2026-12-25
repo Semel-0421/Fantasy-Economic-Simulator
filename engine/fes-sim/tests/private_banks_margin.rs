@@ -115,7 +115,7 @@ fn margin_draw_never_uses_term_money() {
     let r = refs(&sim);
     let (world, config) = (sim.world(), &r.db.config);
     let lender = LenderId::bank(both[0]);
-    assert_eq!(eligible(world, config, both[0], None), 0);
+    assert_eq!(eligible(world, config, both[0], None, i64::MAX), 0);
     assert_eq!(lendable(world, r, lender, None), 0);
     assert_eq!(lendable(world, r, lender, Some(turn(&sim) + 26)), 5000);
     // The market step alone: in a whole week the bank would first receive coins of its own to lend.

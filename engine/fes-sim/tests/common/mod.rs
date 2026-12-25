@@ -4,6 +4,8 @@
 use fes_core::testing::flat_free_data_dir;
 use fes_data::database::{GameDatabase, CONFIG_FILE};
 use fes_data::{DataError, DataSource, FileDataSource, MapDef};
+use fes_sim::agents::facilities::FacilityTable;
+use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
@@ -26,6 +28,25 @@ pub mod shared_world;
 pub mod sovereign_lots;
 pub mod trade_market;
 pub mod trails;
+
+/// The open facilities that are the only one of their kind in their place: the row, and the key a
+/// scenario file names it by.
+pub fn named_facilities(sim: &Simulation) -> Vec<(usize, String)> {
+    let ctx = sim.context();
+    let table = ctx.world.get::<FacilityTable>();
+    let same = |a: usize, b: usize| {
+        (table.node[a], table.def_index[a]) == (table.node[b], table.def_index[b])
+    };
+    let open = || (0..table.count()).filter(|&row| table.level[row] > 0);
+    open()
+        .filter(|&row| open().filter(|&other| same(row, other)).count() == 1)
+        .map(|row| {
+            let node = ctx.services.get::<NodeTable>().key_of(table.node[row]);
+            let kind = &ctx.services.database.facilities[table.def_index[row] as usize].key;
+            (row, format!(r#"(node: "{node}", kind: "{kind}")"#))
+        })
+        .collect()
+}
 
 /// The shipped free-mode data with the living start off: small-map tests keep the flat start.
 pub fn data_dir() -> PathBuf {

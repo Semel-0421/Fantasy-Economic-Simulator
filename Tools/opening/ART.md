@@ -77,6 +77,8 @@ Figure and pose
 - On model: the head, shoulder, belt, knee and sole sit on the same rows in every picture of a character; the marks that never change are listed apart from what may vary.
 - Hands: block a mitten, then the thumb, fingers only when the hand is large enough. Six hands are enough to reuse: relaxed, fist, open, pointing, gripping, reaching or waving.
 - A back view is hair, nape, shoulders and gear; the outline of hair and collar matches the front.
+- A hand seen from behind the figure: with the arm hanging, the thumb is on the inner side and the palm is turned to the viewer, so draw the palm (the ball of the thumb, the crease around it, fingertips folded in), not the knuckles. On the hip only the thumb lies on the back, pointing to the spine. Hands clasped behind the back both show the palm. At the brow the thumb is along the lower edge. Compare with photos of a person from behind (user, 2026-12-26).
+- Cheek, ear and jaw are one piece of skin: no ink line between them, only a skin-toned shadow and the ear's own mark (user, 2026-12-26).
 
 Face (H is the height from the top of the hair to the chin)
 - Eye line at 50 to 56% of H, lower (56 to 65%) for a cute face. Brows at 38 to 42%, mouth at 77 to 83%.

@@ -860,9 +860,9 @@ def stir(f):
 # turned to us. `knees` are the angles of the thighs, outwards.
 STANCES = (
     dict(weight=-.45, high=4, broad=-3, chin=-2.5, turn=0, left=(8, 66, 1, 62, 3), right=(19, 65, -14, 62, -9), face=0, knees=(-1, 0)),  # tense
-    dict(weight=1, high=0, broad=0, chin=0, turn=1, left=(41, 64, -60, 58, -70), right=(12, 66, 4, 63, -3), face=0, knees=(8, 0)),  # at ease
-    dict(weight=1, high=0, broad=0, chin=0, turn=1, left=(41, 64, -60, 58, -70), right=(12, 66, 4, 63, -3), face=0, knees=(8, 0)),
-    dict(weight=-.8, high=2, broad=2, chin=2.5, turn=1, left=(10, 62, -71, 62, -44), right=(23, 65, -80, 60, -16), face=1, knees=(1, 6)),  # the master
+    dict(weight=1, high=0, broad=0, chin=0, turn=1, left=(41, 64, -52, 58, -72), right=(12, 66, 4, 63, -3), face=0, knees=(8, 0)),  # at ease
+    dict(weight=1, high=0, broad=0, chin=0, turn=1, left=(41, 64, -52, 58, -72), right=(12, 66, 4, 63, -3), face=0, knees=(8, 0)),
+    dict(weight=-.8, high=2, broad=2, chin=2.5, turn=1, left=(6, 64, -55, 66, -36), right=(19, 68, -81, 60, -42), face=1, knees=(1, 6)),  # the master
 )
 # His right arm on its way to the brow: how far it is, the angle and length of its upper part, and how far the forearm and the
 # hand reach outwards and up. The elbow goes first, out and up, while the forearm hangs; that points away from us in the
@@ -871,7 +871,7 @@ RAISE = ((-.06, 9, 66, 4, -63, -3, -41), (0, 12, 66, 4.4, -62.8, -2.1, -41), (.1
          (.42, 76, 59, 3, -36, -8, -27), (.52, 90, 56, 5, -17, -1, -19), (.62, 99, 53, 5, 15, 1, 21), (.74, 104, 51, -3, 38, -4, 34),
          (.86, 106, 50, -17, 53, -26, 30), (1, 106, 49, -30, 54, -40, 7), (1.06, 107, 49, -33, 52, -41, 4))
 COMING_DOWN = 40, 60, -40, 50, -45  # the same arm between the brow and his back, in the flat picture
-HANDS = ('fist', 'fist'), ('open', 'open'), ('open', 'open'), ('curled', 'grip')  # left and right
+HANDS = ('fist', 'fist'), ('hip', 'open'), ('hip', 'open'), ('curled', 'grip')  # left and right
 
 
 def mixed(a, b, t):
@@ -1003,57 +1003,71 @@ def trunk(p, q, colours, waist=33, dark=(-8, -1)):
     return cel(p, p.polygon([(-x, y) for x, y in pts] + pts[::-1]), colours, dark, (3, 1))
 
 
-OPEN = (-7.5, 5), (7.5, 5), (9.4, -9), (9, -21), (6.4, -32), (1, -37), (-4.4, -34), (-7.6, -23), (-9, -11)
-FLAT = (-6, 6), (6.5, 6), (8, -8), (8, -19), (6.4, -32), (1, -38), (-4.4, -35), (-7, -20), (-7.4, -8)  # the same at the brow
+PALM = (-7.5, 5), (7.5, 5), (9.4, -9), (9, -23), (6.4, -35), (1, -40), (-4.4, -37), (-7.6, -25), (-9, -11)
+FLAT = (-6, 6), (6.5, 6), (8, -8), (7.6, -18), (6.4, -26), (2.8, -27.4), (2.6, -34), (-.4, -38), (-4.6, -35), (-7, -20), (-7.4, -8)  # at the brow
+TURNS = .57  # how far the arm is raised when it points away from us: from there on the hand's back is turned to us
+BALL = (-1.6, 0), (.4, -6), (-1, -12), (-6, -15.6)  # the crease around the ball of the thumb
 
 
-def hand(p, q, s, lace=False):
-    """A hand from its back. A fist; open, its fingers together and the thumb apart, which is hidden behind the flat hand at
-    the brow; curled as it hangs loose; or with a grip around the other wrist. It is drawn hanging down, y from the wrist
-    and x outwards, on a canvas that is turned the way the hand points."""
+def hand(p, q, s, lace=False, over=False):
+    """A hand as we see it from behind him. A hanging hand has its thumb at his side, so that its palm is turned to us: a
+    fist with the thumb across the fingers; open; or curled as it is held. On the hip the fingers go round to the front, and
+    the thumb points to his spine. A grip goes behind the other hand, and then its thumb lies `over` that wrist. At the brow
+    we see the edge with the thumb. It is drawn hanging down, y from the wrist and x outwards, on a canvas that is turned
+    the way the hand points."""
     m, kind = q['arms'][s], q['hands'][s > 0]
     (x, y), a = m['wrist'], math.radians(m['angle'])
     dx, dy = q['x'] - x, q['y'] - y
     p.x, p.y = s * dx * math.cos(a) + dy * math.sin(a), (dy * math.cos(a) - s * dx * math.sin(a)) / m['long']
-    way = min(1, max(0, q['raised'])) if s > 0 else 0
-    dark = p.y > -5  # the cuff's shadow
+    up = s > 0 and q['raised'] > TURNS
+
+    def finger(pts, radii):
+        return p.limb(pts, radii)[0] < 0
+    thumb = lines = tips = None
     if kind == 'fist':
-        thumb = p.limb([(-6, -2), (-10, -9), (-8, -17)], (3.6, 3.6, 2.9))[0] < 0
-        palm = p.blob([(-7.5, 5), (7.5, 5), (10, -6), (10.4, -16), (7, -22), (-4, -23), (-9, -17), (-9, -6)], 2)
-        lines = [[(d, -13.5), (d + .3, -22)] for d in (-3.6, 1, 5.6)] + [[(-7.5, -12.4), (0, -13.6), (9, -12.2)]]
+        thumb = [(-5.4, -3), (-6, -10), (-.2, -14.2)], (3.4, 3.1, 2.7)
+        palm = p.blob([(-7.5, 5), (7.5, 5), (10, -6), (10.4, -16), (7, -22), (-4, -23), (-9, -17), (-9, -6)], 2) | finger(*thumb)
+        lines, tips = [[(d, -11), (d + .3, -22)] for d in (-3.6, 1.2, 5.8)], p.y < -10
     elif kind == 'curled':
-        thumb = p.limb([(-6, -6), (-10.5, -15), (-8, -25)], (3.8, 3.5, 2.8))[0] < 0
-        palm = p.blob([(-7, 5), (7, 5), (9, -8), (10, -19), (8.4, -29), (2, -33), (-5, -31), (-8, -21), (-8.6, -9)], 2)
-        lines = [[(-3.4, -22), (-3, -31)], [(1.2, -22), (1.4, -32)], [(5.6, -21), (5.4, -30)], [(-7, -20.6), (0, -21.6), (9, -19.6)]]
+        palm = p.blob([(-7, 5), (7, 5), (9.4, -7), (9.6, -18), (-8, -19), (-9, -8)], 2) | finger([(-5, -4), (-11, -12), (-12.6, -21)], (4.6, 3.5, 2.5))
+        for d, low in ((-5.6, -26), (-1, -28.4), (3.6, -27.6), (7.6, -24)):
+            palm = palm | finger([(d, -14), (d, low)], (2.7, 2.5))
+        lines, tips = [[(d, -19), (d, -30)] for d in (-3.3, 1.3, 5.7)] + [BALL], (p.y < -17.4) & (p.y > -20.4) & (p.x > -7)
+    elif kind == 'hip':
+        palm = p.blob([(-6.5, 5), (7, 5), (9.6, -3), (8.4, -10), (2.6, -13), (-5, -12)], 2) | finger([(-3, -3), (-6, -12), (-5.6, -21)], (4.4, 3.6, 2.5))
+        lines, tips = [[(-.6, -11.6), (.6, -7)]], p.x > 4
     elif kind == 'grip':
-        thumb = p.limb([(-5, -5), (-11, -11), (-12.5, -18)], (3.6, 3.3, 2.7))[0] < 0
-        palm = p.blob([(-6.5, 5), (6.5, 5), (9.6, -5), (10, -13), (-9, -13), (-9, -5)], 1)
-        for d, low in ((-6.8, -25), (-2.2, -27), (2.4, -27), (7, -25)):  # the fingers lie around the wrist
-            palm = palm | (p.limb([(d, -11), (d, low)], (2.9, 2.7))[0] < 0)
-        lines = [[(d, -14), (d, -29)] for d in (-4.5, .1, 4.7)] + [[(-8.6, -12.6), (0, -13.8), (9.6, -12.6)]]
+        palm = p.blob([(-7, 5), (7, 5), (8.6, -7), (8, -24), (-7, -24), (-8.6, -7)], 1)
+        lines = ()
+    elif up:
+        palm = p.blob(FLAT, 2)
+        lines, tips = [[(1.4, -6), (2.4, -15), (2.6, -24), (7.6, -26)], [(1.6, -26), (2, -34)]], p.x > 1.4 - .05 * p.y
     else:
-        thumb = max(0, 1 - 1.6 * way)
-        thumb = p.limb([(-5 * thumb, -4), (-11 * thumb, -13), (-13 * thumb, -22)], (4, 3.5, 2.4))[0] < 0
-        palm = p.blob([mixed(u, v, way) for u, v in zip(OPEN, FLAT)], 2)
-        lines = [[(-3.4, -20), (-2.2, -34)], [(1, -20), (1.4, -35)], [(5, -19), (4.6, -32)]]
-        if way > .7:
-            lines.append([(-6.6, -17), (0, -18.6), (7.6, -16.4)])  # the knuckles
-    if way < .7:
-        cel(p, thumb, SKIN, None, None)
-    skin = cel(p, palm, SKIN, (-3, -1) if way < .7 else None, None)
-    if way > .7:
-        p.shade(p.x > 4.6, skin, SHADOW)  # the edge with the little finger, turned to the ground
+        palm = p.blob(PALM, 2) | finger([(-4, -3), (-10, -11), (-13.4, -20)], (4.8, 3.8, 2.9))
+        lines = [[(-3.4, -22), (-2.2, -37)], [(1, -22), (1.4, -38)], [(5, -21), (4.6, -35)], [(1.6, -15.6), (8, -13.4)], BALL]
+    if over:
+        palm = finger([(-4, -3), (-8.4, -15), (-9.6, -27)], (4.4, 3.5, 2.7))
+    skin = cel(p, palm, SKIN, None if up else (-3, -1), None)
+    if tips is not None:
+        p.shade(tips, skin, SHADOW)
     for pts in lines:
         p.shade(p.line(pts, .6), skin, LINE)
-    p.shade(dark, skin, SHADOW)
-    if lace:
-        cel(p, p.blob([(-10, -3), (10, -3), (9, -9), (3, -8), (-3, -10), (-9, -8)], 1), CREAM, (-3, 0), None)
+    p.shade(p.y > -5, skin, SHADOW)  # the cuff's shadow
+    if thumb:
+        p.shade(finger(thumb[0], [r + 1 for r in thumb[1]]) & (p.y < -6), skin, LINE)
+        p.shade(finger(*thumb) & (p.y < -5), skin, BASE)
     as_seen(p, q)
+    if lace:
+        edge = [(8 - 2 * i, -.13 - .035 * (i % 2)) for i in range(9)]
+        cel(p, p.polygon([on_forearm(q, a, b, s) for a, b in [(-10, 0), (10, 0), *edge]]), CREAM, None, None)
+    if over:  # the fingertips come up around the wrist from below
+        for b in (.41, .33, .25):
+            cel(p, finger([on_forearm(q, -14, b, -s), on_forearm(q, -8, b, -s)], (2.5, 2.3)), SKIN, None, None)
 
 
 def arm(p, q, s, colours, body, radii=(14, 11.4, 9.4), wide_cuff=0., lace=False):
     """An arm with its hand; returns the sleeve's part and mask. The canvas has to count as seen, not from his body."""
-    hand(p, q, s, lace)
+    hand(p, q, s, lace, q['hands'][s > 0] == 'grip')
     m = q['arms'][s]
     shoulder, elbow, wrist = (m[n] for n in ('shoulder', 'elbow', 'wrist'))
     long = math.dist(elbow, wrist)
@@ -1128,7 +1142,8 @@ def hair(p, q, f):
         face = cel(p, cheek, SKIN, None, None)
         p.shade((p.x < 21) | (p.y < 47 + up), face, SHADOW)
     p.x = p.x + 4.5 * turn  # the hair's mass goes to the left
-    ear = cel(p, p.ellipse(28.5, 63 + up, 5, 7.6, -.12), SKIN, None, None)
+    if turn <= .5:
+        ear = cel(p, p.ellipse(28.5, 63 + up, 5, 7.6, -.12), SKIN, None, None)
     mass = p.part(c3.HAIR)
 
     def lock(x0, y0, x1, y1, r, late):
@@ -1168,8 +1183,10 @@ def hair(p, q, f):
     if turn > .5:
         p.x = p.x - 4.5 * turn
         ear = cel(p, p.ellipse(18.6, 58.5 + up, 4.6, 7, -.15), SKIN, None, None)
-        p.shade(p.ellipse(19, 59 + up, 2, 4.2), ear, SHADOW)
-        p.shade(p.line(curve([(16.6, 62 + up), (19, 63.6 + up), (21.4, 60 + up)], 4), .55), ear, LINE)
+        p.parts[ear] = p.parts[ear]._replace(group=p.parts[face].group, edge=0)  # it grows out of his cheek: no line between them
+        p.shade(p.ellipse(19.6, 58.4 + up, 2, 4), ear, SHADOW)
+        p.shade(p.line(curve([(21.8, 62.6 + up), (19, 63.6 + up), (16.8, 60.6 + up), (17, 56 + up), (19, 53.6 + up)], 4), .55), ear, LINE)
+        p.shade(p.ellipse(18.6, 58 + up, 6, 8.4, -.15) & (p.y < 58 + up), face, SHADOW)  # the lobe's soft shadow
     else:
         p.shade(p.ellipse(28.6, 63 + up, 2, 4.4), ear, SHADOW)
 
@@ -1271,7 +1288,7 @@ def travel(p, q, f):
         p.shade(p.ellipse(math.copysign(29, x), -73, 3.4, 6) & roll, blanket, SHADOW)
     for x in (-8, 0, 8):
         p.shade(box(p, x - 1, x + 1, -83, -63), blanket, SHADOW)
-    for x in (-18, 18):
+    for x in (-14, 14):  # clear of the thumb on his hip
         cel(p, box(p, x - 2.8, x + 2.8, -84, -61), LEATHER, None, (1, 0))
         p.fill(box(p, x - 2, x + 2, -75, -71), p.part(GOLD, outline=False), 3)
     as_seen(p, q)
@@ -1398,10 +1415,11 @@ def silk(p, q, f):
     p.fill(p.ellipse(0, -36, 9.4, 9.4) & ~p.ellipse(0, -36, 7, 7), trim, 3)
     p.fill(p.polygon(curve([(0, -30), (3.4, -36), (0, -42), (-3.4, -36), (0, -30)], 5)), trim, 3)
     p.shade(p.ellipse(-3.6, -40, 7, 6) & ~p.ellipse(-1.6, -37.6, 7.4, 6.6), trim, 2)
-    sash = p.polygon([(-36, WAIST + 4), (0, WAIST + 1), (36, WAIST + 4), (38, WAIST - 7), (0, WAIST - 10), (-38, WAIST - 7)])
+    sash = p.polygon([(-36, WAIST + 7), (0, WAIST + 4), (36, WAIST + 7), (38, WAIST - 4), (0, WAIST - 7), (-38, WAIST - 4)])
     part = cel(p, sash, STITCH, (-8, 0), (0, 2))
-    tack(p, part, finely([(-37, WAIST - 1.5), (0, WAIST - 4.5), (37, WAIST - 1.5)], 24), 3, LINE, .9)
+    tack(p, part, finely([(-37, WAIST + 1.5), (0, WAIST - 1.5), (37, WAIST + 1.5)], 24), 3, LINE, .9)
     as_seen(p, q)
+    hand(p, q, 1)
     for s in (-1, 1):
         sleeve, mask = arm(p, q, s, CRIMSON, None, (14.6, 11.8, 9.6), 2.6, lace=True)
         cuff = p.polygon([on_forearm(q, a, b, s) for a, b in ((-18, -.10), (18, -.10), (18, .16), (-18, .16))]) & mask

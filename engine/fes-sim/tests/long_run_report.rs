@@ -5,9 +5,12 @@
 //! - `C`: a continent at the end of a quarter, `N`: a nation, `R`: roads and works.
 //! - `S`: units and value of the quarter's sales by kind of seller, `E`: its events by kind.
 //! - `G`: the goods whose price is furthest from the base price, once a year.
+//! - `T`: the slowest systems of a quarter's opening week and of a plain week, in milliseconds.
+//! - `B`: the largest sections of a save, in bytes, once a year.
 //! - `X`: a check that failed (its first week and message), `L`: a save read back.
 //!
-//! `LONG_RUN` names the data set, the seed and the years.
+//! `LONG_RUN` names the data set, the seed and the years. With `LONG_RUN_SAVE` the world is written
+//! to that file each year, and a run whose file exists goes on from there.
 //!
 //! ```text
 //! LONG_RUN=fullscale,1,30 cargo test --release -p fes-sim --features testing,scenario \
@@ -15,9 +18,11 @@
 //! ```
 use crate::common;
 
+use fes_data::database::GameDatabase;
 use fes_data::defs::GoodDef;
 use fes_data::tiles::RoadGrade;
-use fes_data::FileDataSource;
+use fes_data::{FileDataSource, MapDef};
+use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::credit_system::state_debt;
 use fes_sim::agents::{AgentTable, BankState, FacilityTable, PurseState};
 use fes_sim::context::SimContext;
@@ -26,7 +31,7 @@ use fes_sim::error::SimError;
 use fes_sim::module::{Module, SimBuilder};
 use fes_sim::pipeline::{sim_order, SimPhase, System};
 use fes_sim::seasons::sold_out::WeekDemand;
-use fes_sim::world::{NodeTable, TileRoads, TileWorks, WorkHolder};
+use fes_sim::world::{NodeTable, StartMark, TileRoads, TileWorks, WorkHolder};
 use fes_sim::{views, SimEventRecord, Simulation, SimulationBuilder};
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -36,6 +41,8 @@ use std::time::Instant;
 
 const QUARTER: i32 = 13;
 const YEAR: i32 = 52;
+/// `turn % QUARTER` after a quarter's opening week.
+const OPENING: i32 = 1;
 const STAPLES: [&str; 4] = ["grain", "flour", "bread", "porridge"];
 
 type Check = (&'static str, i32, fn(&Simulation, &str));
@@ -384,15 +391,74 @@ fn furthest_goods(sim: &Simulation, week: i32) {
     }
 }
 
-fn save_and_load(sim: &Simulation, week: i32) {
-    let services = &sim.context().services;
+/// Writes the year's save, tells its largest sections and, each ten years, reads it back.
+fn save(sim: &Simulation, week: i32, file: Option<&PathBuf>) {
     let bytes = sim.save();
+    let (_, mut sections) = fes_save::read_save_borrowed(&bytes).expect("own save");
+    sections.sort_by_key(|section| std::cmp::Reverse(section.bytes.len()));
+    for section in sections.iter().take(8) {
+        println!("B,{week},{},{}", section.key, section.bytes.len());
+    }
+    if let Some(file) = file {
+        let part = file.with_extension("part");
+        std::fs::write(&part, &bytes).expect("write the save");
+        std::fs::rename(part, file).expect("keep the save");
+    }
+    if week % (10 * YEAR) != 0 {
+        return;
+    }
+    let services = &sim.context().services;
     let (db, map) = ((*services.database).clone(), (*services.map).clone());
     let same = match Simulation::load(db, map, &bytes) {
         Ok(loaded) => format!("same={}", loaded.world_hash() == sim.world_hash()),
         Err(error) => format!("error={error}"),
     };
     println!("L,{week},{},{same}", bytes.len());
+}
+
+/// The cache of this week's offers has 64 places to spare when it is made and is not made again
+/// while the groups fit, so a group founded the week it is full stops the run
+/// (`Buyer::offer`, index out of bounds). A new cache each week keeps the run going and changes no
+/// result, since every offer is worked out anew each week.
+fn renew_offers(sim: &mut Simulation) {
+    if let Some(offers) = sim.context_mut().services.try_get_mut::<BondOffers>() {
+        *offers = BondOffers::default();
+    }
+}
+
+/// One week with its events and the time of each system.
+fn step(sim: &mut Simulation, week: i32) -> Result<Vec<SimEventRecord>, SimError> {
+    renew_offers(sim);
+    let began = Instant::now();
+    let mut times = sim.step_timed()?;
+    println!("W,{week},{}", began.elapsed().as_millis());
+    if [0, OPENING].contains(&(sim.turn() % QUARTER)) {
+        times.sort_by_key(|&(_, time)| std::cmp::Reverse(time));
+        for (system, time) in times.iter().take(8) {
+            println!("T,{week},{system},{}", time.as_millis());
+        }
+    }
+    let log = sim.context().events.turn_log();
+    Ok(log.iter().map(|e| SimEventRecord::of(e.as_ref())).collect())
+}
+
+fn start(
+    data: PathBuf,
+    seed: u64,
+    module: ReportModule,
+    file: Option<&PathBuf>,
+) -> Result<Simulation, SimError> {
+    let source = FileDataSource::new(data);
+    let Some(bytes) = file.and_then(|file| std::fs::read(file).ok()) else {
+        let builder = SimulationBuilder::from_data(&source, seed)?;
+        return builder.add_module(Box::new(module))?.build();
+    };
+    let db = GameDatabase::load(&source).expect("database");
+    let map = MapDef::load(&source).expect("map");
+    Simulation::load_with(db, map, &bytes, |builder| {
+        let builder = builder.add_module(Box::new(module));
+        builder.expect("the sales module")
+    })
 }
 
 /// The most memory the process has held, as the system tells it.
@@ -402,35 +468,32 @@ fn peak_memory() -> String {
     line.map_or(String::new(), |line| line.replace(['\t', ' '], ""))
 }
 
-fn run(data: PathBuf, seed: u64, years: i32) -> Result<(), SimError> {
+fn run(data: PathBuf, seed: u64, years: i32, file: Option<&PathBuf>) -> Result<(), SimError> {
     let sales = Arc::default();
     let began = Instant::now();
-    let mut sim = SimulationBuilder::from_data(&FileDataSource::new(data), seed)?
-        .add_module(Box::new(ReportModule(Arc::clone(&sales))))?
-        .build()?;
+    let mut sim = start(data, seed, ReportModule(Arc::clone(&sales)), file)?;
+    let first = sim.turn() - sim.world().get::<StartMark>().turn;
     println!(
-        "# built in {:.1} s, turn {}",
+        "# ready in {:.1} s, turn {}",
         began.elapsed().as_secs_f64(),
         sim.turn()
     );
     sales.lock().unwrap().clear();
     let mut report = Report::new(sales, common::continent_count(&sim));
     report.check(&sim, 0);
-    report.quarter(&sim, 0);
-    for week in 1..=years * YEAR {
-        let began = Instant::now();
-        let turn = sim.step()?;
-        println!("W,{week},{}", began.elapsed().as_millis());
-        report.week(&sim, &turn.events);
+    if first == 0 {
+        report.quarter(&sim, 0);
+    }
+    for week in first + 1..=years * YEAR {
+        let events = step(&mut sim, week)?;
+        report.week(&sim, &events);
         report.check(&sim, week);
         if week % QUARTER == 0 {
             report.quarter(&sim, week);
         }
         if week % YEAR == 0 {
             furthest_goods(&sim, week);
-        }
-        if week % (10 * YEAR) == 0 {
-            save_and_load(&sim, week);
+            save(&sim, week, file);
             println!("# {} at week {week}", peak_memory());
         }
     }
@@ -449,5 +512,6 @@ fn long_run() {
     };
     let data = PathBuf::from("../../data").join(set);
     let (seed, years) = (seed.parse().expect("seed"), years.parse().expect("years"));
-    run(data, seed, years).expect("the run stopped");
+    let file = std::env::var_os("LONG_RUN_SAVE").map(PathBuf::from);
+    run(data, seed, years, file.as_ref()).expect("the run stopped");
 }

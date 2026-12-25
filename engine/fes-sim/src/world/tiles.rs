@@ -88,7 +88,7 @@ impl TileRoads {
     }
 
     /// The route table is about to be built from the roads as they are now.
-    pub(crate) fn settle(&mut self) {
+    pub fn settle(&mut self) {
         self.changed.clear();
     }
 

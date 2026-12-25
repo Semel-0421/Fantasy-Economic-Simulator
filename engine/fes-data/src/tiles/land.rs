@@ -170,7 +170,9 @@ struct Check<'a> {
 
 impl Check<'_> {
     fn run(&self, nodes: &[MapNodeDef]) -> Result<(), String> {
-        (0..self.land.flow.len()).try_for_each(|tile| self.river(tile))?;
+        let size = self.land.flow.len();
+        (0..size).try_for_each(|tile| self.river(tile))?;
+        (0..size).try_for_each(|tile| self.shore(tile))?;
         let tiles = self.map.node_key.iter().enumerate();
         let tile_of: HashMap<&str, usize> = tiles
             .filter_map(|(tile, key)| Some((key.as_deref()?, tile)))
@@ -199,6 +201,22 @@ impl Check<'_> {
         Err(format!(
             "the flow {way} of tile {q},{r} leads to no river tile and no water."
         ))
+    }
+
+    /// Whether the water is the sea is the map tool's to check.
+    fn shore(&self, tile: usize) -> Result<(), String> {
+        if !self.land.shore[tile] {
+            return Ok(());
+        }
+        let water = |at: usize| self.map.terrain[at] == TileTerrain::Water;
+        let (q, r) = self.map.axial(tile);
+        if water(tile) {
+            return Err(format!("tile {q},{r} is water and cannot be a shore."));
+        }
+        if !self.map.neighbours(tile).any(water) {
+            return Err(format!("the shore {q},{r} has no water beside it."));
+        }
+        Ok(())
     }
 
     fn ports(&self, nodes: &[MapNodeDef], tile_of: &HashMap<&str, usize>) -> Result<(), String> {

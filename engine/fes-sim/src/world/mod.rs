@@ -1,12 +1,18 @@
 //! The component trait and the typed world container (C# `WorldState`), plus the world module.
 mod edit_log;
+pub mod entries;
 pub mod extras;
+pub mod gates;
+#[cfg(test)]
+pub(crate) mod land_samples;
 pub mod nodes;
 pub mod road_distance;
 pub mod roads;
 mod rollback;
 pub mod routes;
 pub mod start_mark;
+pub mod tile_costs;
+mod tile_search;
 pub mod tiles;
 pub mod trails;
 mod undo_list;
@@ -30,13 +36,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(crate) use edit_log::{EditLog, EditUndo, SettlementEdits};
-pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RouteHazards};
+pub use entries::{EntrySource, LandEntries, LandEntry, SettlementLand};
+pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RegionDanger, RouteHazards};
+pub use gates::{Gate, LastRegion};
 pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
 pub use routes::{arrival_levies_apply, build_routes, RouteTable, TrailPaths};
 pub use start_mark::StartMark;
+pub use tile_costs::{TileCost, TileCosts, WayCost};
 pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads};
 pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;

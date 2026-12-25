@@ -140,7 +140,7 @@ fn each_new_column_is_part_of_the_data_hash() {
         hash(&[]),
         hash(&["2,1,plains,,,n,,,"]),
         hash(&["2,1,plains,,,r,1,,"]),
-        hash(&["2,1,plains,,,r,,,1"]),
+        hash(&["1,1,plains,,v,r,1,,1"]),
         // The same river, leaving by another edge into the same sea.
         hash(&["5,1,plains,1,,s,,5,"]),
     ];
@@ -184,6 +184,23 @@ fn a_settlement_off_the_road_web_is_refused() {
 }
 
 #[test]
+fn a_road_web_stays_on_its_continent() {
+    let two = "x,Continent,,,temperate,north\nm,Nation,x";
+    let nodes = |rows: &[&str]| Files {
+        nodes: NODES.replace("m,Nation,w", two),
+        ..Files::with(rows)
+    };
+    assert!(nodes(&["3,0,hills,,,r,,,"]).load().is_ok());
+    // The way from `c` to `v` leads over a tile of the other continent.
+    let through = [
+        "2,0,plains,,,s,1,,",
+        "3,0,hills,,v,r,2,,",
+        "1,1,plains,,,r,,,",
+    ];
+    nodes(&through).refused(&["'v'", "road web", "'w'"]);
+}
+
+#[test]
 fn an_office_with_a_tile_is_refused() {
     Files::with(&["2,1,plains,,r,r,,,"]).refused(&["'r'", "settlement"]);
 }
@@ -202,6 +219,8 @@ fn a_bad_river_way_is_refused() {
 #[test]
 fn a_bad_shore_mark_is_refused() {
     Files::with(&["2,1,plains,,,r,,,2"]).refused(&["row 10", "shore", "2"]);
+    Files::with(&["0,0,water,,,,,,1"]).refused(&["0,0", "water", "shore"]);
+    Files::with(&["3,0,hills,,,r,2,,1"]).refused(&["3,0", "shore", "no water"]);
 }
 
 #[test]

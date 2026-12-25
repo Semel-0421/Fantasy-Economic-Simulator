@@ -1,6 +1,6 @@
 use super::aggregate::{current_quarter, reference_value, Scope};
 use super::journal::Lane;
-use super::journal_tests::fixture;
+use super::journal_tests::{fixture, written_roads_fixture};
 use super::macro_accounts::lines::{boundary_line, production_role, BoundaryLine, ProductionRole};
 use super::macro_accounts::record::{line_total, record_week, BoundaryFlows, BoundaryTotals};
 use super::office::is_wage;
@@ -383,7 +383,7 @@ fn a_year_of_boundary_rows_is_the_sum_of_its_quarters() {
 #[test]
 fn public_wages_by_source_add_up_to_public_wages() {
     use BoundaryLine::*;
-    let mut sim = fixture();
+    let mut sim = written_roads_fixture();
     let ctx = sim.context_mut();
     ctx.world.get_mut::<BankState>().reserve[0] += 100_000_000;
     let owner = &mut ctx.world.get_mut::<RoadState>().owner;

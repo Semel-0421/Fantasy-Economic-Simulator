@@ -3,9 +3,9 @@
 (
     id: "s1_first_venture",
     title: "First Venture",
-    intro: "Start in k0n0r0c1v2 with 500 coins and an empty cart. Buy cheap {produce} here, then take it to k0n0r0c1, one week away. A buyer in the town will soon ask for 6 {hand_tools}, sold in the town. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.",
+    intro: "Start in k0n0r1c1v0 with 500 coins and an empty cart. Buy cheap {produce} here, then take it to k0n0r1c1, one week away. A buyer in the town will soon ask for 6 {hand_tools}, sold in the town. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.",
     seed: 11,
-    start_node: "k0n0r0c1v2",
+    start_node: "k0n0r1c1v0",
     start_coins: 50000,
     weeks: 20,
     warmup_weeks: 33,
@@ -13,27 +13,27 @@
     opening_buyer_hold: (coins: 16000, currency: 0),
     objectives: [
         (id: "first_sale", text: "Make a profit on your first sale.", goal: NetProfit(100)),
-        (id: "contract", text: "Deliver the {hand_tools} order to k0n0r0c0.", goal: ContractDone("order")),
+        (id: "contract", text: "Deliver the {hand_tools} order to k0n0r1c4.", goal: ContractDone("order")),
         (id: "triple", text: "Earn 1,000 coins of net profit.", goal: NetProfit(100000)),
     ],
     events: [
         (
             id: "offer",
-            trigger: PlayerAt("k0n0r0c1"),
+            trigger: PlayerAt("k0n0r1c1"),
             fallback_week: 3,
             effects: [
-                OfferContract(id: "order", good: "hand_tools", quantity: 6, node: "k0n0r0c0",
+                OfferContract(id: "order", good: "hand_tools", quantity: 6, node: "k0n0r1c4",
                     reward: 160000, deadline_week: 16,
-                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r0c1; then travel through k0n0r0 to reach the destination."),
+                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r1c1; then travel through k0n0r1c0 to reach the destination."),
             ],
         ),
         (
             id: "warning",
-            trigger: PlayerAt("k0n0r0"),
+            trigger: PlayerAt("k0n0r1c0"),
             fallback_week: 6,
             effects: [
-                Dialog("Robbers are waiting on the road from k0n0r0 to k0n0r0c0. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value. Choose your protection before you leave."),
-                Raid(from: "k0n0r0", to: "k0n0r0c0", loss_permille: 500),
+                Dialog("Robbers are waiting on the road from k0n0r1c0 to k0n0r1c4. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value. Choose your protection before you leave."),
+                Raid(from: "k0n0r1c0", to: "k0n0r1c4", loss_permille: 500),
             ],
         ),
         (

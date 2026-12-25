@@ -2,7 +2,7 @@
 //! (DEC-093), sells to households first (DEC-124), with cover (DEC-099).
 use crate::common;
 
-use common::{build_sample, continent_count, continent_money};
+use common::{build_sample, build_written_roads, continent_count, continent_money};
 use fes_core::QualityGrade;
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use fes_sim::agents::groups::KIND_COMPANY;
@@ -34,6 +34,7 @@ struct Options<'a> {
     spread: i32,
     good: &'a str,
     extra: &'a [&'a str],
+    build: fn(&[&str]) -> Simulation,
 }
 
 const DEFAULT: Options = Options {
@@ -42,6 +43,7 @@ const DEFAULT: Options = Options {
     spread: 100,
     good: "grain",
     extra: &[],
+    build: build_sample,
 };
 
 impl Scene {
@@ -50,7 +52,7 @@ impl Scene {
         let spread = format!("markets.trader_spread_permille,{}", o.spread);
         let mut lines = vec!["lod.mode,1", "merchants.must_act,0", &bills, &spread];
         lines.extend_from_slice(o.extra);
-        let mut sim = build_sample(&lines);
+        let mut sim = (o.build)(&lines);
         sim.step().expect("step"); // LOD is set on the first turn
         let db = std::sync::Arc::clone(&sim.context().services.database);
         let good = db.try_get_good(o.good, QualityGrade::Mid).expect("good").0;
@@ -561,6 +563,7 @@ fn households_buy_necessities_first_even_where_traders_have_no_coins() {
 fn what_households_do_not_need_goes_to_the_traders() {
     let mut s = Scene::new(Options {
         good: "bread",
+        build: build_written_roads,
         ..DEFAULT
     });
     s.load(100_000, 5_000_000);

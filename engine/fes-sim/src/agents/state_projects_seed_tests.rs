@@ -3,7 +3,7 @@
 use super::*;
 use crate::agents::production::seed::needs_seed;
 use crate::agents::production::seed::tests::{
-    clear_shelves, coins, goods, held_seed, offer, seed_good, stage, Stage,
+    clear_shelves, coins, goods, held_seed, offer, seed_good, stage, stage_in, Stage,
 };
 use crate::context::SimContext;
 use crate::economy::MarketStore;
@@ -20,13 +20,19 @@ fn planner_at<T>(ctx: &mut SimContext, turn: i32, act: impl FnOnce(&mut Planner)
     act(&mut p)
 }
 
+fn written_roads() -> crate::Simulation {
+    let source = fes_data::FileDataSource::new(fes_core::testing::written_roads_data_dir());
+    let builder = crate::SimulationBuilder::from_data(&source, 42).unwrap();
+    builder.build().unwrap()
+}
+
 /// With grain dear everywhere, a nation whose neediest land fits the grain farm takes it while its
 /// seed is on sale in reach, and another type once the seed is off every shelf.
 #[test]
 fn farmland_without_seed_in_reach_takes_no_farm_needing_it() {
     let Stage {
         mut sim, def, good, ..
-    } = stage(1000);
+    } = stage_in(written_roads(), 1000);
     let ctx = sim.context_mut();
     let db = std::sync::Arc::clone(&ctx.services.database);
     let markets = ctx.world.get_mut::<MarketStore>();
@@ -325,7 +331,7 @@ fn a_finished_project_is_kept_across_a_new_year_while_held() {
 /// Every route of the map data is paved and a highway, so only a trail is left to pick.
 #[test]
 fn state_road_sites_skip_trails() {
-    let mut sim = stage(1000).sim;
+    let mut sim = written_roads();
     let ctx = sim.context_mut();
     let data = ctx.services.map.routes.len();
     assert!(ctx.services.get::<RouteTable>().count() > data);

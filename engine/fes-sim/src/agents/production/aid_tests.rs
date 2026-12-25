@@ -16,13 +16,14 @@ use crate::economy::MarketStore;
 use crate::pipeline::System;
 use crate::stats::{Account, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
-use crate::{survey_definitions, Simulation, SimulationBuilder};
+use crate::{survey_definitions_in, Simulation, SimulationBuilder};
+use fes_core::testing::written_roads_data_dir;
 use std::sync::Arc;
 
 /// The survey world after six weeks: every owner `habit`, every facility rich, no product
 /// subsidy, every nation well above its reserve target.
 fn world(habit: u8) -> Simulation {
-    let (db, map) = survey_definitions();
+    let (db, map) = survey_definitions_in(written_roads_data_dir());
     let mut sim = SimulationBuilder::new(db, map, 42)
         .with_default_modules()
         .unwrap()

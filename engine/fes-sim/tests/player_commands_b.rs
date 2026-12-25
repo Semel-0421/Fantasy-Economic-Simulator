@@ -769,7 +769,7 @@ fn count_of(report: &fes_sim::TurnReport, name: &str) -> usize {
 
 #[test]
 fn player_builds_a_road_and_keeps_it_up() {
-    let mut sim = build_sample(&[]);
+    let mut sim = common::build_written_roads(&[]);
     let config = sim.context().services.database.config.clone();
     let n = nodes(&sim);
     let village = n.try_find("aur_n1_r1_c1_v1").expect("village").0;

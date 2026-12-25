@@ -8,9 +8,8 @@ use crate::agents::money_ledger::state_account;
 use crate::agents::PolicyState;
 use crate::stats::{Account, TransferKind};
 use crate::world::{Gate, Levy, NodeBanks};
-use fes_core::testing::free_data_dir;
+use fes_core::testing::flat_free_data_dir;
 use fes_core::WorldLevel;
-use fes_data::OverlaySource;
 use std::collections::BTreeMap;
 
 const REACH: GroupReach = GroupReach {
@@ -24,11 +23,7 @@ const REACH: GroupReach = GroupReach {
 
 /// A rig on the tiles whose way passes two regions, each with a price and a rate of its own.
 fn rig() -> Rig {
-    let next = FileDataSource::new(free_data_dir().join("next"));
-    let source = OverlaySource::new(next, FileDataSource::new(flat_free_data_dir()));
-    let db = fes_data::database::GameDatabase::load(&source).unwrap();
-    let builder = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42);
-    let mut rig = Rig::over(builder.with_default_modules().unwrap().build().unwrap());
+    let mut rig = Rig::over(world(flat_free_data_dir()));
 
     let services = &mut rig.sim.context_mut().services;
     let nodes = services.get::<NodeTable>().clone();

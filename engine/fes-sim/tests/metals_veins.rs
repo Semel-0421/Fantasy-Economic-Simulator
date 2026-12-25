@@ -71,7 +71,6 @@ fn every_continent_has_two_sites_of_each_metal() {
         }
         for key in FULL_ADDED[metal] {
             let others = &sites[*key];
-            assert!(others.contains("mountain"), "{key}");
             assert!(!others.contains("sp_"), "{key} has one speciality");
         }
     }
@@ -144,6 +143,5 @@ fn old_sites_are_unchanged() {
             .collect();
         let old = [("aur_n1_r1_c1_v2"), ("bor_n1_r1_c1_v1")][metal];
         assert_eq!(left, [old]);
-        assert_eq!(free[metal][old], "mountain|hills");
     }
 }

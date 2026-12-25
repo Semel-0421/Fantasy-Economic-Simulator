@@ -87,10 +87,25 @@ fn write_if_changed(target: &std::path::Path, bytes: &[u8]) {
 /// the kept golden runs read data from here.
 pub fn flat_free_data_dir() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let source = free_data_dir();
-        let mut files: Vec<(std::ffi::OsString, Vec<u8>)> = Vec::new();
-        for entry in std::fs::read_dir(&source).expect("free data dir") {
+    DIR.get_or_init(|| flat_copy("fes-flat-free-data", None))
+        .clone()
+}
+
+/// `flat_free_data_dir` with the sample map `fixtures/written_roads`: a small world whose land
+/// routes are written in `map_routes.csv` and whose tiles hold no roads.
+pub fn written_roads_data_dir() -> PathBuf {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    let map = engine_dir().join("fixtures/written_roads");
+    DIR.get_or_init(|| flat_copy("fes-written-roads-data", Some(map)))
+        .clone()
+}
+
+/// A flat copy of the free data, with the files of `over` in place of its own.
+fn flat_copy(prefix: &str, over: Option<PathBuf>) -> PathBuf {
+    let source = free_data_dir();
+    let mut files = std::collections::BTreeMap::new();
+    for folder in std::iter::once(&source).chain(&over) {
+        for entry in std::fs::read_dir(folder).expect("data dir") {
             let path = entry.expect("entry").path();
             if !path.is_file() {
                 continue;
@@ -100,29 +115,27 @@ pub fn flat_free_data_dir() -> PathBuf {
             if name == "config.csv" {
                 bytes = flat_config(&String::from_utf8(bytes).expect("utf-8 config")).into_bytes();
             }
-            files.push((name, bytes));
+            files.insert(name, bytes);
         }
-        files.sort();
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(
-            &std::fs::canonicalize(&source).unwrap_or_else(|_| source.clone()),
-            &mut hasher,
-        );
-        std::hash::Hash::hash(&files, &mut hasher);
-        let hash = std::hash::Hasher::finish(&hasher);
-        let dir = std::env::temp_dir().join(format!("fes-flat-free-data-{hash:016x}"));
-        std::fs::create_dir_all(&dir).expect("flat data dir");
-        for (name, bytes) in &files {
-            write_if_changed(&dir.join(name), bytes);
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(
+        &std::fs::canonicalize(&source).unwrap_or_else(|_| source.clone()),
+        &mut hasher,
+    );
+    std::hash::Hash::hash(&files, &mut hasher);
+    let hash = std::hash::Hasher::finish(&hasher);
+    let dir = std::env::temp_dir().join(format!("{prefix}-{hash:016x}"));
+    std::fs::create_dir_all(&dir).expect("flat data dir");
+    for (name, bytes) in &files {
+        write_if_changed(&dir.join(name), bytes);
+    }
+    for entry in std::fs::read_dir(&dir).expect("flat data dir").flatten() {
+        let name = entry.file_name();
+        let stale_temp = name.to_string_lossy().ends_with(".tmp");
+        if !stale_temp && !files.contains_key(&name) {
+            let _ = std::fs::remove_file(entry.path());
         }
-        for entry in std::fs::read_dir(&dir).expect("flat data dir").flatten() {
-            let name = entry.file_name();
-            let stale_temp = name.to_string_lossy().ends_with(".tmp");
-            if !stale_temp && !files.iter().any(|(n, _)| *n == name) {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-        dir
-    })
-    .clone()
+    }
+    dir
 }

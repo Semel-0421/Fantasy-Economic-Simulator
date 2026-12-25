@@ -125,3 +125,7 @@ The full-scale CSVs are in `<repo>/data/fullscale`.
   zero until classes are absorbed.
 - `systems.json`: `{systems, modules}`. `systems` is every system in pipeline order (`id, phase, order`);
   `modules` is `ModuleOrder.Sort` of the default modules (`id, requires`).
+
+## `written_roads/`
+
+Not a record: the small map of before the tile map (2026-12-25), whose land routes are written by hand and whose tiles hold no roads. `fes_core::testing::written_roads_data_dir` lays it over the free data, for tests of a set without the road columns.

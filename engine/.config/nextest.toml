@@ -64,16 +64,15 @@ priority = 100
 filter = "binary_id(=fes-sim::integration) & test(=coinage_policy::ten_years_bring_no_minting_policy_and_account_for_every_metal_unit)"
 slow-timeout = { period = "120s", terminate-after = 10 }
 
-# Alone 270 s on the base and 332 s with the merchant exits (12-24). The extra is full scans that
-# only the `testing` build makes to check its indexes.
+# 280 s beside other tests on the tile map (12-25), most of it its weeks at full scale.
 [[profile.default.overrides]]
 filter = "binary_id(=fes-sim::integration) & test(=stock_market::stock_burst_stops_credit_in_every_nation_of_the_continent)"
 slow-timeout = { period = "60s", terminate-after = 10 }
 priority = 100
-# The engine works in several threads: beside three other tests this one took 592 s, alone 406 s.
+# The engine works in several threads.
 threads-required = 2
 
-# The eight tests on the shared full-scale start (`shared_world::fullscale_arrival`). The one above
+# Seven tests on the shared full-scale start (`shared_world::fullscale_opening`). The one above
 # has the longest limit, so it starts first and builds the start. One at a time, the others load
 # the file, and none spends its own limit waiting for the build.
 [[profile.default.overrides]]
@@ -85,7 +84,6 @@ binary_id(=fes-sim::integration) & (
   | test(=stock_market::far_share_is_bought_and_sold_at_a_unified_exchange)
   | test(=stock_market::far_purchase_is_refused_when_the_far_reserve_is_short)
   | test(=stock_market::nation_without_a_capital_branch_has_no_unified_exchange)
-  | test(=stock_market::stock_market_views_cover_every_continent_and_nation)
   | test(=stock_market::far_sale_into_a_fund_buys_units)
 )
 '''

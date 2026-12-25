@@ -2,7 +2,7 @@ use super::*;
 use crate::agents::{seeding::continent_money, GroupTable};
 use crate::economy::HouseholdCash;
 use crate::{Simulation, SimulationBuilder};
-use fes_core::testing::free_data_dir;
+use fes_core::testing::{free_data_dir, written_roads_data_dir};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 pub(crate) fn fixture() -> Simulation {
@@ -13,8 +13,17 @@ pub(crate) fn seeded_fixture() -> Simulation {
     fixture_builder().build_seeded_fixture().unwrap()
 }
 
+/// `fixture` over the sample map with written land routes.
+pub(crate) fn written_roads_fixture() -> Simulation {
+    builder_of(written_roads_data_dir()).build().unwrap()
+}
+
 fn fixture_builder() -> SimulationBuilder {
-    let source = FileDataSource::new(free_data_dir());
+    builder_of(free_data_dir())
+}
+
+fn builder_of(data: std::path::PathBuf) -> SimulationBuilder {
+    let source = FileDataSource::new(data);
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;
     SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)

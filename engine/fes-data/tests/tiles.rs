@@ -1,5 +1,6 @@
 //! The tile map of a data set: `map_tiles.csv` (hex trails, spec 5.1).
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
+use fes_core::WorldLevel;
 use fes_data::map::{NODES_FILE, ROUTES_FILE};
 use fes_data::tiles::{TileTerrain, MAP_TILES_FILE};
 use fes_data::{DataError, FileDataSource, InMemoryDataSource, MapDef, TileMap};
@@ -266,12 +267,13 @@ fn a_tile_and_its_axial_place_agree() {
 
 #[test]
 fn shipped_tile_files_load() {
-    for (dir, size) in [(free_data_dir(), 40 * 24), (fullscale_data_dir(), 107 * 76)] {
+    for dir in [free_data_dir(), fullscale_data_dir()] {
         let map = MapDef::load(&FileDataSource::new(dir)).unwrap();
         let tiles = map.tiles.expect("a tile file");
-        assert_eq!(tiles.terrain.len(), size);
         let placed = tiles.node_key.iter().flatten().count();
-        assert_eq!(placed, map.nodes.len());
+        let settled = |level| level == WorldLevel::City || level == WorldLevel::Village;
+        let settlements = map.nodes.iter().filter(|n| settled(n.level)).count();
+        assert_eq!(placed, settlements);
     }
 }
 

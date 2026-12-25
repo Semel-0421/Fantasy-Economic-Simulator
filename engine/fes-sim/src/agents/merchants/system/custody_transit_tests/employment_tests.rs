@@ -204,6 +204,23 @@ fn facility_direct_outlives_the_entry_it_was_chosen_by() {
     }
 }
 
+/// The same for a signed load that has not left yet.
+#[test]
+fn an_aggregate_consignment_leaves_after_its_entry_is_gone() {
+    let mut rig = DispatchRig::new();
+    let id = rig.sign(0, 5, 10);
+    let ctx = rig.sim.context_mut();
+    ctx.services.get_mut::<RouteTable>().travel_turns.fill(9);
+    let services = &ctx.services;
+    let roads = RoadDistances::build(services.get(), services.get(), 8);
+    assert_eq!(roads.turns(rig.origin, rig.destinations[0].0), None);
+    *ctx.services.get_mut::<RoadDistances>() = roads;
+
+    rig.run(0);
+    let table = rig.sim.world().get::<ContractTable>();
+    assert_eq!(table.intermediation.shipments[&id].arrival_turn, 9);
+}
+
 #[test]
 fn aggregate_dispatch_accrues_hired_route_fee_and_travel_upkeep_once() {
     use crate::agents::intermediation::{DebtKind, Employment};

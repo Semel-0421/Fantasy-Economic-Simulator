@@ -6,7 +6,7 @@ use common::credibility::{
     build_two_nations, claim, entrusting_group, give_claim, interest_to_player, records_since,
     served_interest, state_interest_to_player,
 };
-use common::{assert_conserved, build_sample, sample_config};
+use common::{assert_conserved, build_sample, build_written_roads, sample_config};
 use fes_core::{Fx, GuidanceAxis};
 use fes_save::RawSection;
 use fes_sim::agents::bank_npc::merchant_borrower;
@@ -558,7 +558,7 @@ fn an_overdue_national_loan_takes_the_groups_claim_first() {
         (100, NATION as i32, 100, true),
         (500, -1, 0, true),
     ] {
-        let mut sim = build_sample(&[]);
+        let mut sim = build_written_roads(&[]);
         cred_mut(&mut sim).custody_share.fill(1000);
         let g = group_with(&mut sim, 1000, held);
         let f = facility_of(&sim, g).expect("a facility of the group");
@@ -1182,7 +1182,7 @@ fn overdue(sim: &mut Simulation, l: usize) {
 fn set_off_covers_merchant_rows_and_interest() {
     // E8a: a merchant row of the group, and a loan whose balance carries interest.
     for (merchant, interest) in [(true, 0), (false, 60), (true, 40)] {
-        let mut sim = build_sample(&[]);
+        let mut sim = build_written_roads(&[]);
         cred_mut(&mut sim).custody_share.fill(1000);
         let g = group_with(&mut sim, 1000, 500);
         let borrower = if merchant {
@@ -1218,7 +1218,7 @@ fn set_off_covers_merchant_rows_and_interest() {
 
 #[test]
 fn set_off_leaves_a_claim_at_another_nation() {
-    let mut sim = build_sample(&[]);
+    let mut sim = build_written_roads(&[]);
     let g = group_with(&mut sim, 1000, 0);
     give_claim(&mut sim, g, 0, 500);
     let f = facility_of(&sim, g).expect("a facility of the group");

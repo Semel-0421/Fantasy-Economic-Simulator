@@ -1,18 +1,22 @@
 //! The roads and holders of the tiles (tile territory, spec 7.2 and 7.10).
-use crate::common;
-
 use fes_core::io::{DotNetReader, DotNetWriter};
-use fes_core::testing::{free_data_dir, fullscale_data_dir};
+use fes_core::testing::{
+    flat_free_data_dir, free_data_dir, fullscale_data_dir, written_roads_data_dir,
+};
 use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
-use fes_data::{LandTiles, MapDef, OverlaySource, RoadGrade, TileTerrain};
+use fes_data::{FileDataSource, LandTiles, MapDef, RoadGrade, TileTerrain};
 use fes_sim::world::{build_nodes, holders_by_range, TileHolders, TileRoads, TileWorks};
 use fes_sim::{Component, Simulation, SimulationBuilder};
 
-fn data() -> (GameDatabase, MapDef) {
-    let source = common::sample_config(&[]);
+fn data_of(dir: std::path::PathBuf) -> (GameDatabase, MapDef) {
+    let source = FileDataSource::new(dir);
     let db = GameDatabase::load(&source).expect("database");
     (db, MapDef::load(&source).expect("map"))
+}
+
+fn data() -> (GameDatabase, MapDef) {
+    data_of(flat_free_data_dir())
 }
 
 fn build(db: &GameDatabase, map: &MapDef) -> Simulation {
@@ -22,57 +26,13 @@ fn build(db: &GameDatabase, map: &MapDef) -> Simulation {
         .expect("build")
 }
 
-/// The small map as the new files will have it: settlements only, every tile held, roads on all
-/// land but the forests and under every settlement, water routes alone.
-fn converted() -> (GameDatabase, MapDef) {
-    let (db, mut map) = data();
-    let nodes = build_nodes(&map, &db.config).expect("nodes");
-    map.routes.retain(|r| r.terrain.is_water());
-    let mut tiles = map.tiles.take().expect("a tile file");
-    for key in &mut tiles.node_key {
-        let level = |key: &String| nodes.level_of(nodes.try_find(key).unwrap().0);
-        *key = key.take().filter(|key| level(key) >= WorldLevel::City);
-    }
-    let settled: Vec<(usize, i32)> = (0..tiles.terrain.len())
-        .filter_map(|t| Some((t, nodes.try_find(tiles.node_key[t].as_deref()?)?.0)))
-        .collect();
-    let on_land = |t: usize| tiles.terrain[t] != TileTerrain::Water;
-    let nearest_nation = |tile: usize| {
-        let near = settled.iter().map(|&(at, n)| (tiles.distance(tile, at), n));
-        let nation = nodes.ancestor_at(near.min().unwrap().1, WorldLevel::Nation);
-        nodes.key_of(nation).to_string()
-    };
-    let size = tiles.terrain.len();
-    let grade = |t: usize| match tiles.terrain[t] {
-        TileTerrain::Forest if tiles.node_key[t].is_some() => RoadGrade::Road,
-        TileTerrain::Water | TileTerrain::Forest => RoadGrade::None,
-        TileTerrain::Hills => RoadGrade::Paved,
-        _ => RoadGrade::Road,
-    };
-    let mut land = LandTiles {
-        holder: (0..size)
-            .map(|t| on_land(t).then(|| nearest_nation(t)))
-            .collect(),
-        road: (0..size).map(grade).collect(),
-        flow: vec![None; size],
-        shore: vec![false; size],
-    };
-    let nations = TileHolders::new(&land, &nodes).unwrap();
-    let ruled = holders_by_range(&tiles, &nodes, &nations, &db.config);
-    let key = |&node: &i32| (node >= 0).then(|| nodes.key_of(node).to_string());
-    land.holder = ruled.iter().map(key).collect();
-    tiles.land = Some(land);
-    map.tiles = Some(tiles);
-    (db, map)
-}
-
 fn roads(sim: &Simulation) -> &TileRoads {
     sim.world().get::<TileRoads>()
 }
 
 #[test]
 fn a_set_without_the_columns_has_no_tile_state() {
-    let (db, map) = data();
+    let (db, map) = data_of(written_roads_data_dir());
     let sim = build(&db, &map);
     assert!(sim.world().try_get::<TileRoads>().is_none());
     assert!(sim.context().services.try_get::<TileHolders>().is_none());
@@ -80,7 +40,7 @@ fn a_set_without_the_columns_has_no_tile_state() {
 
 #[test]
 fn two_builds_are_equal_and_start_with_the_roads_of_the_file() {
-    let (db, map) = converted();
+    let (db, map) = data();
     let (one, two) = (build(&db, &map), build(&db, &map));
     assert_eq!(one.world_hash(), two.world_hash());
     assert_eq!(roads(&one), roads(&two));
@@ -94,7 +54,7 @@ fn two_builds_are_equal_and_start_with_the_roads_of_the_file() {
 
 #[test]
 fn a_changed_road_is_saved_and_loaded() {
-    let (db, map) = converted();
+    let (db, map) = data();
     let mut sim = build(&db, &map);
     let start = sim.world_hash();
     let world = &mut sim.context_mut().world;
@@ -117,7 +77,7 @@ fn a_changed_road_is_saved_and_loaded() {
 
 #[test]
 fn a_save_whose_paving_has_no_stretch_is_refused() {
-    let (db, map) = converted();
+    let (db, map) = data();
     let mut sim = build(&db, &map);
     let state = sim.context_mut().world.get_mut::<TileRoads>();
     let tile = (0..).find(|&t| state.grade(t) == RoadGrade::Road).unwrap();
@@ -204,31 +164,16 @@ fn assert_holders(db: &GameDatabase, map: &MapDef) {
 }
 
 #[test]
-fn the_range_rule_leaves_no_tile_of_a_range_waste() {
-    let (db, map) = converted();
-    assert_holders(&db, &map);
-}
-
-fn assert_next(dir: std::path::PathBuf) {
-    let source = OverlaySource::next(dir);
-    let db = GameDatabase::load(&source).expect("database");
-    let map = MapDef::load(&source).expect("map");
-    assert_holders(&db, &map);
-}
-
-#[test]
-fn the_next_small_map_loads_and_its_holders_follow_the_rule() {
-    assert_next(free_data_dir());
-}
-
-#[test]
-fn the_next_large_map_loads_and_its_holders_follow_the_rule() {
-    assert_next(fullscale_data_dir());
+fn both_maps_hold_every_tile_by_the_range_rule() {
+    for dir in [free_data_dir(), fullscale_data_dir()] {
+        let (db, map) = data_of(dir);
+        assert_holders(&db, &map);
+    }
 }
 
 #[test]
 fn the_nearest_settlement_holds_and_the_lower_node_wins_a_tie() {
-    let (db, map) = converted();
+    let (db, map) = data();
     let (nodes, tiles) = (
         build_nodes(&map, &db.config).unwrap(),
         map.tiles.as_ref().unwrap(),

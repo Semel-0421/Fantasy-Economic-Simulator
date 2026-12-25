@@ -20,11 +20,16 @@ use fes_data::FileDataSource;
 const CLOSE: i32 = WEEKS_PER_QUARTER - 1;
 const ROW: i32 = 0;
 
-fn world() -> Simulation {
+fn start() -> Simulation {
     let source = FileDataSource::new(flat_free_data_dir());
-    let mut sim = SimulationBuilder::from_data(&source, 1)
+    SimulationBuilder::from_data(&source, 1)
         .and_then(SimulationBuilder::build)
-        .unwrap();
+        .unwrap()
+}
+
+/// The start world at the last week of its first quarter.
+fn world() -> Simulation {
+    let mut sim = start();
     sim.context_mut().world.get_mut::<SimClock>().turn = CLOSE;
     sim
 }
@@ -325,4 +330,35 @@ fn a_save_with_piled_up_finished_carriages_loads_and_is_cleared() {
     clear_finished(ctx);
     assert!(ids.iter().all(|&id| places(ctx, id) == 0));
     reload(&sim);
+}
+
+/// Takes the only supply lane off the standing contracts; its ID.
+fn end_supply(ctx: &mut SimContext) -> i32 {
+    let table = ctx.world.get_mut::<ContractTable>();
+    let id = *table.intermediation.supply_ids.last().unwrap();
+    table.remove_row_swap_back(table.count() - 1);
+    id
+}
+
+#[test]
+fn an_ended_supply_goes_with_its_last_leg() {
+    let mut sim = world();
+    let ctx = sim.context_mut();
+    let leg = closed_carriage(ctx, Account::Group(0), Account::Group(0));
+    let supply = end_supply(ctx);
+    let listed = |ctx: &SimContext| table(ctx).intermediation.supply.contains_key(&supply);
+    clear_finished(ctx);
+    assert_eq!((places(ctx, leg), listed(ctx)), (9, true));
+    at_close_of(ctx, 1);
+    clear_finished(ctx);
+    assert_eq!((places(ctx, leg), listed(ctx)), (0, false));
+}
+
+#[test]
+fn a_standing_supply_stays_without_a_leg() {
+    let mut sim = world();
+    let ctx = sim.context_mut();
+    let (supply, _, _) = supply(ctx);
+    clear_finished(ctx);
+    assert!(table(ctx).intermediation.supply.contains_key(&supply));
 }

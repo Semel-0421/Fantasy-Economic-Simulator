@@ -15,6 +15,7 @@ pub(crate) fn clear_finished(ctx: &mut SimContext) {
     let needed = needed_ids(ctx);
     let table = ctx.world.get_mut::<ContractTable>();
     table.clear_carriage(&needed);
+    table.clear_supplies();
 }
 
 /// The contracts that goods, an open claim, a load on the road or a returning row still name.
@@ -84,6 +85,15 @@ impl ContractTable {
         self.aggregate_carriage.retain(|id, _| kept(id));
         self.custody.returns.retain(|id, _| kept(id));
         self.custody.claims.retain(|claim| kept(&claim.contract));
+    }
+
+    /// The terms of a supply outlive its row only for the legs still on their way.
+    fn clear_supplies(&mut self) {
+        let state = &mut self.intermediation;
+        let standing: BTreeSet<i32> = state.supply_ids.iter().copied().collect();
+        state
+            .supply
+            .retain(|id, terms| standing.contains(id) || !terms.dispatch_schedule.is_empty());
     }
 }
 

@@ -65,6 +65,16 @@ impl AllotmentLedger {
             && self.refunds.is_empty()
     }
 
+    /// The periods an unpaid tax or refund still names.
+    pub fn claimed_periods(&self) -> impl Iterator<Item = TaxPeriodKey> + '_ {
+        let taxes = self
+            .tax_arrears
+            .values()
+            .flat_map(|payment| payment.arrears.iter().chain(&payment.distributions));
+        let refunds = self.refunds.values().flat_map(|r| &r.distributions);
+        taxes.chain(refunds).map(|part| part.period)
+    }
+
     /// Bytes a copy of the ledger holds, without the lists inside its records.
     pub fn bytes(&self) -> usize {
         self.periods.len() * size_of::<(TaxPeriodKey, AllotmentPeriod)>()

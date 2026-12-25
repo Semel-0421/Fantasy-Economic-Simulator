@@ -107,6 +107,12 @@ pub(crate) fn restore_roads(ctx: &mut SimContext) -> Result<(), SimError> {
     let Some(history) = ctx.world.try_get::<HistoryLog>() else {
         return Ok(());
     };
+    if ctx.services.get::<RouteTable>().on_tiles() {
+        // Its new roads are on the tiles, whose tables the load has built.
+        let none = history.applied().iter().all(|a| a.roads.is_empty());
+        let fault = || SimError::Invalid("Invalid saved history road.".into());
+        return none.then_some(()).ok_or_else(fault);
+    }
     let (mut routes, trails) = crate::world::build_routes(
         &ctx.services.map,
         ctx.services.get::<NodeTable>(),

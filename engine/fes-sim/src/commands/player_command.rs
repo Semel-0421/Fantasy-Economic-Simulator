@@ -29,6 +29,7 @@ use super::Command;
 use crate::agents::private_banks::BankPolicy;
 use crate::agents::receipts::ReceiptId;
 use crate::stats::fraud::FraudMethod;
+use crate::world::Way;
 
 /// One C# `ICommand` per variant, with the same fields. Ids are dense indices; enum-typed C#
 /// fields (`GuidanceAxis`, `ControlMode`, `PolicyKind`, `AssetMarketKind`, `TradeLicenseKind`) are
@@ -172,6 +173,8 @@ pub enum PlayerCommand {
     },
     Travel {
         destination: i32,
+        #[cfg_attr(feature = "serde", serde(default))]
+        way: Option<Way>,
         guards: bool,
         insurance: bool,
     },
@@ -410,9 +413,6 @@ impl PlayerCommand {
                 method,
                 amount,
             }),
-            P::SetFacilityRequests { facility, on } => {
-                Box::new(SetFacilityRequests { facility, on })
-            }
             other => other.into_travel_command(),
         }
     }
@@ -422,23 +422,28 @@ impl PlayerCommand {
         match self {
             P::Travel {
                 destination,
+                way,
                 guards,
                 insurance,
             } => Box::new(Travel {
                 destination,
+                way,
                 guards,
                 insurance,
             }),
             P::WaitOnRoad => Box::new(WaitOnRoad),
             P::WalkTiles { tiles, guards } => Box::new(WalkTiles { tiles, guards }),
             P::LeaveGoods { good, quantity } => Box::new(LeaveGoods { good, quantity }),
-            other => other.into_private_bank_command(),
+            other => other.into_bank_or_request_command(),
         }
     }
 
-    fn into_private_bank_command(self) -> Box<dyn Command> {
+    fn into_bank_or_request_command(self) -> Box<dyn Command> {
         use PlayerCommand as P;
         match self {
+            P::SetFacilityRequests { facility, on } => {
+                Box::new(SetFacilityRequests { facility, on })
+            }
             P::PrivateBankTransfer { bank, amount } => {
                 Box::new(PrivateBankTransfer { bank, amount })
             }
@@ -580,6 +585,7 @@ from_command! {
             },
     Travel {
                 destination,
+                way,
                 guards,
                 insurance
             },

@@ -263,6 +263,7 @@ fn travel_and_road(sim: &mut Simulation) {
         "travel",
         vec![Box::new(Travel {
             destination: there,
+            way: None,
             guards: true,
             insurance: true,
         })],

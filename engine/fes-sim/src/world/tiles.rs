@@ -1,11 +1,12 @@
 //! The state of the tiles: their roads, saved, and their holders, which the map file gives (tile
 //! territory, spec 7.2 and 7.10). Only a map whose tile file has the columns has either.
 use super::nodes::NodeTable;
+use super::trails::places;
 use super::Component;
 use crate::error::SimError;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::WorldLevel;
-use fes_data::{LandTiles, RoadGrade, SimulationConfig, TileMap};
+use fes_data::{LandTiles, RoadGrade, SimulationConfig, TileMap, TileTerrain};
 use std::collections::BTreeMap;
 
 /// The steps of a full paving (W16): its condition, rounded up to the next quarter.
@@ -49,6 +50,11 @@ impl TileRoads {
                 .collect(),
             changed: BTreeMap::new(),
         }
+    }
+
+    /// The roads as they are now.
+    pub fn now(&self) -> &[TileRoad] {
+        &self.roads
     }
 
     pub fn grade(&self, tile: usize) -> RoadGrade {
@@ -100,6 +106,27 @@ impl TileRoads {
         }
         roads
     }
+
+    /// The entries are derived from the roads, so a saved road lies on land and every settlement
+    /// has one, as in a tile file.
+    pub fn validate(&self, map: &TileMap, nodes: &NodeTable) -> Result<(), SimError> {
+        let counted = self.counted();
+        let refuse = |what: String| Err(SimError::Invalid(format!("Saved roads: {what}.")));
+        for (tile, &road) in self.roads.iter().enumerate() {
+            let has_road = [road, counted[tile]].map(|road| road.grade != RoadGrade::None);
+            if map.terrain[tile] == TileTerrain::Water && has_road != [false; 2] {
+                return refuse(format!("tile {tile} is water and has a road"));
+            }
+        }
+        for (node, tile) in places(map, nodes) {
+            let bare = |road: &TileRoad| road.grade == RoadGrade::None;
+            if bare(&self.roads[tile]) || bare(&counted[tile]) {
+                let key = nodes.key_of(node);
+                return refuse(format!("no road on the tile of '{key}'"));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn write_road(w: &mut DotNetWriter<Vec<u8>>, road: TileRoad) {
@@ -124,6 +151,10 @@ impl Component for TileRoads {
 
     fn version(&self) -> i32 {
         1
+    }
+
+    fn reads_version(&self, version: i32) -> bool {
+        version == self.version()
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -152,6 +183,9 @@ impl Component for TileRoads {
                 return Err(IoError::InvalidLength);
             }
             self.changed.insert(tile as u32, read_road(r)?);
+        }
+        if r.remaining() != 0 {
+            return Err(IoError::InvalidLength);
         }
         Ok(())
     }

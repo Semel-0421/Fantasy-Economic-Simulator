@@ -329,6 +329,7 @@ fn travel_after_buying() {
     };
     let travel = |guards, insurance| P::Travel {
         destination,
+        way: None,
         guards,
         insurance,
     };

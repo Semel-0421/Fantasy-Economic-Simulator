@@ -5,7 +5,7 @@ use super::job::LevelLimits;
 use crate::agents::PolicyState;
 use crate::context::SimContext;
 use crate::economy::MarketFlows;
-use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RouteTable};
+use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, RouteTable};
 use fes_core::{Fx, QualityGrade};
 use std::collections::VecDeque;
 
@@ -18,6 +18,8 @@ pub struct Statics {
     pub node_port: Vec<u8>,
     /// Per (node, continent): the first route of the fewest hops there, or -1.
     pub route_toward: Vec<i32>,
+    /// The build of the distances, and so of the routes, that `route_toward` belongs to.
+    pub routes_build: u64,
     /// Per node: its row in `PolicyState::licensed`.
     pub license_row: Vec<i32>,
     pub levels: Vec<LevelLimits>,
@@ -82,6 +84,7 @@ impl Statics {
             category_specialty,
             node_port,
             route_toward: ways_toward(nodes, routes),
+            routes_build: ctx.services.get::<RoadDistances>().generation(),
             license_row,
             levels,
             vehicle_capacity: c
@@ -106,6 +109,10 @@ impl Statics {
 fn ways_toward(nodes: &NodeTable, routes: &RouteTable) -> Vec<i32> {
     let continents = nodes.continent_count() as usize;
     let mut toward = vec![-1i32; nodes.count() * continents];
+    let mut into = vec![Vec::new(); nodes.count()];
+    for r in 0..routes.count() {
+        into[routes.to[r] as usize].push(r);
+    }
     for c in 0..continents {
         let mut seen: Vec<bool> = nodes.continent.iter().map(|&k| k == c as i32).collect();
         let mut frontier: VecDeque<i32> = (0..nodes.count() as i32)
@@ -117,7 +124,7 @@ fn ways_toward(nodes: &NodeTable, routes: &RouteTable) -> Vec<i32> {
                 toward: &mut toward[..],
                 frontier: &mut frontier,
             };
-            way.step_back(routes, at, c, continents);
+            way.step_back(routes, &into[at as usize], c, continents);
         }
     }
     toward
@@ -131,11 +138,12 @@ struct Way<'a> {
 }
 
 impl Way<'_> {
-    /// Every unseen node with a route into `at` goes that way toward continent `c`.
-    fn step_back(&mut self, routes: &RouteTable, at: i32, c: usize, continents: usize) {
-        for r in 0..routes.count() {
+    /// Every unseen node that one of the routes `into` a node leaves goes that way toward
+    /// continent `c`.
+    fn step_back(&mut self, routes: &RouteTable, into: &[usize], c: usize, continents: usize) {
+        for &r in into {
             let from = routes.from[r] as usize;
-            if routes.to[r] != at || self.seen[from] {
+            if self.seen[from] {
                 continue;
             }
             self.seen[from] = true;

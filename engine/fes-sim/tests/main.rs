@@ -150,6 +150,7 @@ mod tax_books_sites;
 mod terrain;
 mod tile_state;
 mod tile_view;
+mod tile_works;
 mod trade_board;
 mod trade_receipts;
 mod trader_margin;

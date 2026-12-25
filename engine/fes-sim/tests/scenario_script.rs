@@ -304,6 +304,7 @@ fn raid_run(guards: bool) -> (Vec<E>, i32, i32) {
     let destination = node(&sim, CITY);
     sim.queue(Box::new(Travel {
         destination,
+        way: None,
         guards,
         insurance: false,
     }));

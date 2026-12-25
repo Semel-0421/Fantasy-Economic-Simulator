@@ -12,7 +12,7 @@ use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{Account, GoodsRecord};
-use crate::world::RouteTable;
+use crate::world::{RoadDistances, RouteTable};
 use fes_core::{Fx, GoodId, QualityGrade};
 
 /// C# `FinanceOrder.Defense`.
@@ -27,6 +27,8 @@ pub struct DefenseSystem {
     value: Vec<i64>,
     carry: Vec<i64>,
     nation_routes: Vec<i64>,
+    /// The build of the distances, and so of the routes, that `nation_routes` counts.
+    routes_build: u64,
     purchases: Vec<(usize, GoodsRecord, crate::economy::markets::LotFill)>,
     /// By market cell, the units the value pass counted for the buyer's reserve; the buy pass
     /// reads them back instead of walking the lots again (a cell's lots change only by its own
@@ -58,7 +60,8 @@ impl System for DefenseSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        if self.spend.is_empty() {
+        let build = ctx.services.get::<RoadDistances>().generation();
+        if self.spend.is_empty() || self.routes_build != build {
             self.prepare(ctx);
         }
         let config = &ctx.services.database.config;
@@ -150,6 +153,7 @@ impl DefenseSystem {
             .filter_map(|key| db.try_get_good(key, QualityGrade::Mid))
             .map(GoodId::base_index)
             .collect();
+        self.routes_build = ctx.services.get::<RoadDistances>().generation();
         let purses = ctx.world.get::<PurseState>();
         let routes = ctx.services.get::<RouteTable>();
         for r in (0..routes.count()).filter(|&r| !routes.is_trail(r)) {

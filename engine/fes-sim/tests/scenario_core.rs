@@ -122,6 +122,7 @@ fn statement_ties_to_the_coin_change() {
     let destination = routes.to[route];
     sim.queue(Box::new(Travel {
         destination,
+        way: None,
         guards: true,
         insurance: false,
     }));

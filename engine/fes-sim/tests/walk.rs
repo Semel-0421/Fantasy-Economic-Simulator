@@ -11,6 +11,7 @@ use fes_sim::agents::licenses::{LicenseTable, TRADE_LICENSE_INTERNATIONAL};
 use fes_sim::agents::player::{PlayerState, Walk};
 use fes_sim::agents::purses::PurseState;
 use fes_sim::agents::travel::TravelSystem;
+use fes_sim::commands::travel::LOSS_CASH;
 use fes_sim::commands::walk::{LeaveGoods, WalkTiles};
 use fes_sim::commands::Command;
 use fes_sim::economy::MarketStore;
@@ -594,6 +595,69 @@ fn a_preview_of_goods_left_behind_books_no_loss() {
     }
     leave.apply(walk.sim.context_mut());
     assert_ne!(walk.sim.world().inventory_write_offs(), &before);
+}
+
+#[test]
+fn an_overloaded_cart_does_not_move() {
+    let mut walk = Traveller::loaded(&["cargo.cart.max_weight,1"]);
+    let way = walk.row(ROAD, [2]);
+    assert_eq!(walk.refusal(&way), RejectCode::CartFull);
+}
+
+/// The orders of one queue share the week: one allowance, one rounding, one base fee, one roll.
+#[test]
+fn orders_queued_together_share_the_week() {
+    let config = ["road.base_fee,200", "danger.value_scale,1"];
+    let mut walk = Traveller::loaded(&config);
+    let start = walk.tile(OPEN, 1);
+    walk.stand(start, "x_n1_r1");
+    let way = walk.row(OPEN, 2..=6);
+    for step in &way {
+        let order = PlayerCommand::WalkTiles {
+            tiles: vec![*step],
+            guards: false,
+        };
+        walk.sim.queue(order.into_command());
+    }
+    let events = walk.sim.step().unwrap().events;
+    // Four open tiles fill a week; the fifth order finds nothing left.
+    let paid = fees(&events);
+    assert_eq!(paid.len(), 4);
+    assert_eq!(walk.player().walk.unwrap().tile, way[3]);
+    let carriage: i64 = paid.iter().map(|fee| fee.0).sum();
+    let path = [&[start], &way[..4]].concat();
+    assert_eq!(carriage, i64::from(UNITS) * walk.charge(&path));
+    assert_eq!(encounters(&events), 1);
+}
+
+/// Both outcomes: coins to the households, or goods out of the world.
+#[test]
+fn an_encounter_takes_coins_or_goods() {
+    let mut seen = [false; 2];
+    for turn in 1..=20 {
+        let mut walk = Traveller::loaded(&["danger.value_scale,1"]);
+        set_turn(&mut walk.sim, turn);
+        walk.stand(walk.tile(OPEN, 1), "x_n1_r1");
+        walk.go(&[walk.tile(OPEN, 2)]);
+        let (coins, goods) = (walk.coins(), walk.cart());
+        let events = walk.close();
+        let E::TripEncounter(met) = events[0] else {
+            panic!("{events:?}");
+        };
+        assert_eq!(met.destination, -1);
+        let lost = coins - walk.coins();
+        let units = goods[0].1 - walk.cart().first().map_or(0, |row| row.1);
+        if met.loss == LOSS_CASH {
+            assert_eq!((lost, units), (met.loss_value, 0));
+        } else {
+            assert!(lost == 0 && units > 0 && met.loss_value > 0);
+        }
+        seen[usize::from(met.loss == LOSS_CASH)] = true;
+        if seen == [true; 2] {
+            return;
+        }
+    }
+    panic!("one outcome never came: {seen:?}");
 }
 
 #[test]

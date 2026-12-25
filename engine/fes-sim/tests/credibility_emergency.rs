@@ -7,7 +7,7 @@ use common::credibility::{claim, entrusting_group, give_claim, start_emergency};
 use common::crisis::{Crisis, BILL};
 use common::fiscal;
 use common::metals::set_turn;
-use common::{assert_conserved, build_sample};
+use common::{assert_conserved, build_sample, build_written_roads};
 use fes_sim::agents::finance::event_kind::CREDIT_CRUNCH;
 use fes_sim::agents::private_banks::fund::FundTable;
 use fes_sim::agents::private_banks::PrivateBanks;
@@ -768,7 +768,7 @@ fn an_emergency_runs_its_weeks_and_no_second_starts_while_it_lasts() {
 /// X3a: the suspension starts the week after the draw and lasts through the week of the last bill.
 #[test]
 fn nation_in_an_emergency_buys_no_metal() {
-    let mut sim = build_sample(&["emergency.chance_permille,0"]);
+    let mut sim = build_written_roads(&["emergency.chance_permille,0"]);
     let n = 0;
     fiscal::set_short(&mut sim, n, -2_000_000);
     start_emergency(&mut sim, n, 2);

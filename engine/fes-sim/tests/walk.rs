@@ -524,7 +524,7 @@ fn an_order_that_is_no_way_is_refused() {
     ] {
         assert_eq!(walk.refusal(&tiles), RejectCode::Other, "{tiles:?}");
     }
-    let bare = common::build_sample(&[]);
+    let bare = common::build_written_roads(&[]);
     let order = walked(&[1], false);
     let refused = order.validate(bare.context()).reject().unwrap();
     assert_eq!(refused.code, RejectCode::NotOffered);

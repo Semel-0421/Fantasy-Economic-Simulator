@@ -5,9 +5,10 @@ use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::merchants::statics::unit_factor;
 use crate::agents::BankState;
 use crate::{Simulation, SimulationBuilder};
-use fes_core::testing::flat_free_data_dir;
+use fes_core::testing::written_roads_data_dir;
 use fes_core::Fx;
 use fes_data::{FileDataSource, MapDef};
+use std::path::PathBuf;
 
 const PACK: u8 = 0;
 const CART: u8 = 1;
@@ -32,8 +33,8 @@ mod trail_tests;
 #[path = "wholesale_fx_tests.rs"]
 mod wholesale_fx_tests;
 
-fn world() -> Simulation {
-    let source = FileDataSource::new(flat_free_data_dir());
+fn world(dir: PathBuf) -> Simulation {
+    let source = FileDataSource::new(dir);
     let db = fes_data::database::GameDatabase::load(&source).unwrap();
     SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
         .with_default_modules()
@@ -54,7 +55,7 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
-        Self::over(world())
+        Self::over(world(written_roads_data_dir()))
     }
 
     fn over(mut sim: Simulation) -> Self {

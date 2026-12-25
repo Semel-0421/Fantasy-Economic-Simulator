@@ -1,13 +1,13 @@
 //! Worlds of the sets whose tiles hold the roads.
 use fes_data::database::GameDatabase;
-use fes_data::{DataSource, InMemoryDataSource, MapDef, OverlaySource};
+use fes_data::{DataSource, FileDataSource, InMemoryDataSource, MapDef, OverlaySource};
 use fes_sim::{Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
 /// A set on tiles with a flat start, which builds fast.
 pub fn load(dir: PathBuf) -> (GameDatabase, MapDef) {
-    let next = OverlaySource::next(dir);
-    let config = next.read_text("config.csv").unwrap();
+    let files = FileDataSource::new(dir);
+    let config = files.read_text("config.csv").unwrap();
     let flat: Vec<&str> = config
         .lines()
         .map(|line| match line.split(',').next() {
@@ -18,7 +18,7 @@ pub fn load(dir: PathBuf) -> (GameDatabase, MapDef) {
         .collect();
     let mut top = InMemoryDataSource::new();
     top.add("config.csv", &flat.join("\n"));
-    let source = OverlaySource::new(top, next);
+    let source = OverlaySource::new(top, files);
     let db = GameDatabase::load(&source).expect("database");
     (db, MapDef::load(&source).expect("map"))
 }

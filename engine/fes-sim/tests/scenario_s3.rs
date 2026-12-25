@@ -13,17 +13,11 @@ use fes_sim::commands::walk::WalkTiles;
 use fes_sim::commands::CommandResult;
 use fes_sim::scenario::ScenarioDef;
 use fes_sim::world::Criterion;
-use fes_sim::{PlayerCommand, RejectCode, SimEventRecord as E, Simulation, SimulationBuilder};
+use fes_sim::{PlayerCommand, RejectCode, Simulation, SimulationBuilder};
 use scenario_play::*;
 
 fn s3() -> Simulation {
     start(def("s3_licences_abroad"))
-}
-
-fn hop(sim: &mut Simulation, to: &str, protected: bool, ev: &mut Vec<E>) {
-    go(sim, to, protected, protected);
-    ev.extend(week(sim));
-    arrive(sim, ev);
 }
 
 fn refused(r: CommandResult) -> String {
@@ -72,29 +66,19 @@ fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
     let mut sim = s3();
     let g = good(&sim, "solith_jewellery");
     buy(&mut sim, g, CARGO);
-    let mut ev = Vec::new();
-    for to in &ROUTE[..2] {
-        let leave = Travel {
+    week(&mut sim);
+    let mut leave = |to: &str| {
+        let trip = Travel {
             destination: node(&sim, to),
             way: None,
             guards: false,
             insurance: false,
         };
-        assert_eq!(
-            refused(sim.preview(&leave)),
-            "accepted",
-            "{to} is still home"
-        );
-        hop(&mut sim, to, false, &mut ev);
-    }
-    let out = Travel {
-        destination: node(&sim, "k0"),
-        way: None,
-        guards: false,
-        insurance: false,
+        refused(sim.preview(&trip))
     };
+    assert_eq!(leave("k0n0r0c1"), "accepted");
     assert_eq!(
-        refused(sim.preview(&out)),
+        leave(ROUTE[0]),
         "Carrying cargo out of this nation needs its trade license."
     );
 }

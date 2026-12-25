@@ -1,6 +1,8 @@
 //! The map view carries each node's tags (web tag tiles, Task 1).
 use crate::common;
 use common::build_sample;
+use fes_core::testing::free_data_dir;
+use fes_data::{FileDataSource, MapDef};
 use fes_sim::views;
 use fes_sim::world::NodeTable;
 use std::collections::BTreeSet;
@@ -11,13 +13,13 @@ fn map_view_lists_node_tags() {
     let ctx = sim.context();
     let map = views::map(ctx);
     let nodes = ctx.services.get::<NodeTable>();
-    let village = map
-        .nodes
-        .iter()
-        .find(|n| n.key == "aur_n1_r1_c1_v2")
-        .expect("village aur_n1_r1_c1_v2");
+    let village = map.nodes.iter().max_by_key(|n| n.tags.len());
+    let village = village.expect("a village with tags");
+    assert!(village.tags.len() > 1);
+    let source = MapDef::load(&FileDataSource::new(free_data_dir())).unwrap();
+    let written = source.nodes.iter().find(|n| n.key == village.key).unwrap();
     let tags: BTreeSet<&str> = village.tags.iter().map(String::as_str).collect();
-    assert_eq!(tags, BTreeSet::from(["hills", "mountain", "sp_solith"]));
+    assert_eq!(tags, written.tags.iter().map(String::as_str).collect());
     // Order follows the vocabulary.
     let order: Vec<&String> = ctx
         .services

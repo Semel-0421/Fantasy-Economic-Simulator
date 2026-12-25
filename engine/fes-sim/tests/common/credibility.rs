@@ -127,7 +127,7 @@ impl DataSource for TwoNations {
 
 /// The sample with two nations on its first continent.
 pub fn build_two_nations(lines: &[&str]) -> Simulation {
-    crate::common::build(&TwoNations(crate::common::sample_config(lines)), 42)
+    crate::common::build(&TwoNations(crate::common::written_roads_config(lines)), 42)
 }
 
 /// Adds a bond of `issuer` (a state bond `!nation` or a group's) held by the player.

@@ -84,14 +84,6 @@ impl<T: DataSource, B: DataSource> OverlaySource<T, B> {
     }
 }
 
-impl OverlaySource<FileDataSource, FileDataSource> {
-    /// A data set as it will be: the files of its `next/` folder over its own.
-    pub fn next(root: PathBuf) -> Self {
-        let top = FileDataSource::new(root.join("next"));
-        Self::new(top, FileDataSource::new(root))
-    }
-}
-
 impl<T: DataSource, B: DataSource> DataSource for OverlaySource<T, B> {
     fn exists(&self, name: &str) -> bool {
         self.top.exists(name) || self.base.exists(name)

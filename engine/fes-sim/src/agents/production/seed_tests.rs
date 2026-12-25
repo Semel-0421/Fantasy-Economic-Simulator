@@ -161,7 +161,10 @@ pub(crate) struct Stage {
 }
 
 pub(crate) fn stage(units: i32) -> Stage {
-    let mut sim = fixture();
+    stage_in(fixture(), units)
+}
+
+pub(crate) fn stage_in(mut sim: Simulation, units: i32) -> Stage {
     let ctx = sim.context_mut();
     let db = std::sync::Arc::clone(&ctx.services.database);
     let def = seed_type(&db);

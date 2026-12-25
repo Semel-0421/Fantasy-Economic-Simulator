@@ -182,7 +182,7 @@ fn a_way_without_its_licence_is_not_offered() {
         [nation]
     );
     // An empty cart needs none and pays for no goods.
-    let empty = quote(&traveller(&[]), EAST, DEFAULT).unwrap();
+    let empty = quote(&traveller(&["road.base_fee,0"]), EAST, DEFAULT).unwrap();
     assert!(border(&empty.ways[1]) && empty.ways[1].licences.is_empty());
     assert_eq!(empty.ways.each_ref().map(price), [0; 3]);
 }

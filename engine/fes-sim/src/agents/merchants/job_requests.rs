@@ -309,7 +309,12 @@ impl DetailedJob<'_> {
         let q = self.s.board.requests()[lot.request];
         if lot.source >= 0 {
             if node != lot.source {
-                return self.go_toward(a, node, lot.source, 0);
+                // The fastest way, since the group carries nothing for the lot yet.
+                let hop = self
+                    .p
+                    .roads
+                    .next_hop_within(self.p.routes, node, lot.source, 0);
+                return self.go_on(a, node, hop);
             }
             if !self.buy_for_lot(a, node, q.good) {
                 return false;
@@ -319,13 +324,16 @@ impl DetailedJob<'_> {
             self.deliver_lot(a);
             return false;
         }
-        self.go_toward(a, node, q.node, q.deadline - 1 - self.r.turn)
+        let left = q.deadline - 1 - self.r.turn;
+        let hop = self
+            .p
+            .roads
+            .hop_under_way(self.p.routes, node, q.node, left);
+        self.go_on(a, node, hop)
     }
 
-    /// To the source the fastest way, since the group carries nothing for the lot yet.
-    fn go_toward(&mut self, a: usize, node: i32, to: i32, left: i32) -> bool {
-        let roads = self.p.roads;
-        match roads.next_hop_within(self.p.routes, node, to, left) {
+    fn go_on(&mut self, a: usize, node: i32, hop: Option<i32>) -> bool {
+        match hop {
             Some(route) => {
                 self.depart(a, node, route);
                 true

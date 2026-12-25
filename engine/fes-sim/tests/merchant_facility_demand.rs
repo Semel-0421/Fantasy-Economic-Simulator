@@ -7,7 +7,7 @@
 //! to stock that already lies there unsold.
 use crate::common;
 
-use common::{build_sample, coin_gap};
+use common::{build_written_roads, coin_gap};
 use fes_core::{GoodId, QualityGrade};
 use fes_sim::agents::credit::issue_bill;
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
@@ -124,7 +124,7 @@ impl Scene {
     /// A grain-using facility, a market one short road away that sells grain, and one merchant
     /// row there; every other row stands still.
     fn new(setup: Setup) -> Self {
-        let mut sim = build_sample(&[
+        let mut sim = build_written_roads(&[
             "lod.mode,1",
             "trail.max_per_place,0", // the scene is laid out along the roads
             "merchants.must_act,0",

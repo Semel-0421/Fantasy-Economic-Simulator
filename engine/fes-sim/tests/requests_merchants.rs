@@ -2,7 +2,7 @@
 //! payment from escrow, the deadline, bankruptcy and saving mid-delivery.
 use crate::common;
 
-use common::{build_sample, continent_count, continent_money, sample_config};
+use common::{build_written_roads, continent_count, continent_money, written_roads_config};
 use fes_sim::agents::facilities::MODE_AUTOMATED;
 use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
 use fes_sim::agents::{AgentTable, CargoTable, FacilityTable, InputStore, LodState};
@@ -90,7 +90,7 @@ fn reachable_source(sim: &Simulation, node: i32, good: i32) -> i32 {
 fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
     let mut config = vec![NO_DIVIDENDS];
     config.extend_from_slice(extra);
-    let mut sim = common::build(&sample_config(&config), 42);
+    let mut sim = common::build(&written_roads_config(&config), 42);
     let (f, good) = find_one_input_facility(&sim);
     let node = sim.world().get::<FacilityTable>().node[f];
     let source = if far {
@@ -234,6 +234,33 @@ fn delivery_pays_escrow_and_returns_bond() {
     assert!(mine.is_none_or(|q| q.reserved == 0 && q.escrow < escrow0));
 }
 
+/// The tables may be built again while the group carries the lot: it goes on by the fastest way.
+#[test]
+fn a_lot_under_way_outlives_the_entry_it_was_chosen_by() {
+    let mut s = scene(&[], 4000, true);
+    let (group, source) = (s.a as i32, s.source);
+    let ctx = s.sim.context_mut();
+    let requests = ctx.world.get_mut::<RequestBoard>();
+    assert!(requests.take_lot(0, group, UNITS, 0, source));
+    requests.set_bought(group);
+    ctx.world.get_mut::<CargoTable>().add_with_basis(
+        MERCHANT_HOLDER_BASE + group,
+        s.good,
+        UNITS as i32,
+        None,
+    );
+    let none = RoadDistances::build(ctx.services.get(), ctx.services.get(), 0);
+    assert_eq!(none.turns(source, s.node), None);
+    *ctx.services.get_mut::<RoadDistances>() = none;
+    let mut weeks = 0;
+    while board(&s.sim).lot_of(group).is_some() {
+        step(&mut s);
+        weeks += 1;
+        assert!(weeks < 12, "the lot is delivered or ended");
+    }
+    assert_eq!(held(&s), UNITS, "the goods reached the poster");
+}
+
 #[test]
 fn late_delivery_forfeits_bond_to_poster() {
     let mut s = scene(&["request.bond_permille,1000"], 4000, true);
@@ -350,7 +377,7 @@ fn save_mid_delivery_resumes_identically() {
 
 #[test]
 fn next_hop_follows_the_shortest_path() {
-    let sim = build_sample(&[]);
+    let sim = build_written_roads(&[]);
     let routes = sim.context().services.get::<RouteTable>();
     let roads = sim.context().services.get::<RoadDistances>();
     let nodes = sim.context().services.get::<NodeTable>().count() as i32;

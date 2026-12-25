@@ -440,27 +440,26 @@ impl ProductionJob<'_> {
     /// inputs. A mine's batch is known by then: it is planned whole, and only what the crown and
     /// the store leave of it needs room (Plan 4m P1).
     fn week_with_room(&self, f: usize, output: Fx, aid: Option<i64>) -> Option<WeekPlan> {
-        let aided = aid.is_some();
-        let placed = self.placed_output(f, output, aided);
-        let grant = match aid.unwrap_or(0) {
-            grant if placed == output => grant,
-            grant => {
+        let placed = self.placed_output(f, output, aid);
+        let aid = aid.map(|grant| match placed == output {
+            true => grant,
+            false => {
                 (i128::from(grant) * i128::from(placed.raw()) / i128::from(output.raw())) as i64
             }
-        };
+        });
         let output = placed;
         let metal = self
             .metal_allowance
             .contains_key(&f)
-            .then(|| self.plan_outputs(f, output, aided, QualityGrade::Best, [0; 2]));
+            .then(|| self.plan_outputs(f, output, aid, QualityGrade::Best, [0; 2]));
         let room = match &metal {
             Some((outputs, _)) => self.outputs_fit(f, outputs),
             None => self.is_seasonal(f) || self.has_output_room(f, output),
         };
         room.then_some(WeekPlan {
             output,
-            aided,
-            grant,
+            aided: aid.is_some(),
+            grant: aid.unwrap_or(0),
             metal,
         })
     }
@@ -795,9 +794,10 @@ impl ProductionJob<'_> {
                 lowest = lowest.min(grade);
             }
         }
-        let (mut outputs, joint) = week
-            .metal
-            .unwrap_or_else(|| self.plan_outputs(f, week.output, week.aided, lowest, used));
+        let (mut outputs, joint) = week.metal.unwrap_or_else(|| {
+            let paid = week.aided.then_some(0);
+            self.plan_outputs(f, week.output, paid, lowest, used)
+        });
         self.idle.made[f] = outputs.iter().map(|out| i64::from(out.units)).sum();
         self.record_metal(f, &outputs, used);
         // The crown pays before anything else of the batch moves.

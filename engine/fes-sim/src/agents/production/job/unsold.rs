@@ -25,15 +25,15 @@ impl ProductionJob<'_> {
             return output;
         }
         self.largest(f, output, |output| {
-            [true, false].iter().any(|&aided| {
+            [Some(0), None].iter().any(|&aid| {
                 let mut lowest = QualityGrade::ALL.iter();
-                lowest.any(|&lowest| self.has_places(f, output, aided, lowest))
+                lowest.any(|&lowest| self.has_places(f, output, aid, lowest))
             })
         })
     }
 
     /// The part of `output` whose every unit has a place, now that the inputs are known.
-    pub(super) fn placed_output(&self, f: usize, output: Fx, aided: bool) -> Fx {
+    pub(super) fn placed_output(&self, f: usize, output: Fx, aid: Option<i64>) -> Fx {
         if !self.is_bound_by_warehouse(f) {
             return output;
         }
@@ -43,7 +43,7 @@ impl ProductionJob<'_> {
                 true => Some(QualityGrade::Best),
                 false => self.inputs_in_stock(f, output).map(|spend| spend.lowest),
             };
-            cap.is_some_and(|lowest| self.has_places(f, output, aided, lowest))
+            cap.is_some_and(|lowest| self.has_places(f, output, aid, lowest))
         })
     }
 
@@ -71,8 +71,8 @@ impl ProductionJob<'_> {
 
     /// Whether every unit without a market is kept, taken by the crown or stored. No piece of coin
     /// is cut here: the batch makes at most these.
-    fn has_places(&self, f: usize, output: Fx, aided: bool, lowest: QualityGrade) -> bool {
-        let (outputs, _) = self.plan_outputs(f, output, aided, lowest, [i64::MAX; 2]);
+    fn has_places(&self, f: usize, output: Fx, aid: Option<i64>, lowest: QualityGrade) -> bool {
+        let (outputs, _) = self.plan_outputs(f, output, aid, lowest, [i64::MAX; 2]);
         outputs
             .iter()
             .all(|out| out.cell >= 0 || out.units == out.kept + out.taken + out.stored)

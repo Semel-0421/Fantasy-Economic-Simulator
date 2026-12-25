@@ -47,7 +47,8 @@ To 1 (`production/job/unsold.rs`):
 - Beside a line that sells, a full warehouse leaves the scale at which the other line rounds to nothing, so such a week is very small, not idle.
 - Small weeks round the inputs down, as the market's plan already does: a recipe with one unit of an input makes a part of a week without it. Not changed.
 - Harvests are not asked: what finds no room stays due.
-- With several threads, a mine's plan is read again when it is applied, because the crown's budget may have changed.
+- From the re-check, `06d53eae`: the crown's purchase is planned on the wallet less the aid grant, which is paid first; before, metal the crown could then no longer pay for was lost.
+- From the re-check, `9c3ba025`: with several threads, the plan of whatever puts out coin metal, not only of a mine, is read again when it is applied, because the crown's budget may have changed.
 
 To 5: a project now says whether it paves, so `agents.development` is version 4 and older sections are refused. A road already paid for keeps its kind and tiles and finishes, laying what is still open. Nobody else can lay those tiles meanwhile: the player's order, the other states' projects and, since point 4, `NewRoad` all pass over a way that shares a tile with a begun road work.
 
@@ -61,7 +62,7 @@ Joining `claude/m3-map` conflicts only in `world/mod.rs`, in the lists of module
 - `agents::road_works::RoadPlan::{road, highway}`: what is left to build on a way, with its price.
 - `StateProject { kind, nation, node, to, tiles, def_index, done_turn }`.
 - Keys `road.build_cost_per_tile` (5,000) and `state.highway_cost_per_tile` (16,700). They stay out of the data hash at these values.
-- Sections: `world.works` 1 (new), `agents.development` 3, `world.history` 2. Each takes only its own version.
+- Sections: `world.works` 1 (new), `agents.development` 4, `world.history` 2. Each takes only its own version.
 
 **For the data switch:** `world.works` goes into `TURN0_KEYS` together with `world.tile_roads`. That is not done here.
 

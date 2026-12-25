@@ -2,7 +2,7 @@
 //! demand, the placements that serve it, the balance factor.
 use crate::common;
 use common::{build, data_dir};
-use fes_core::{IndustryTier, QualityGrade, WorldLevel};
+use fes_core::{QualityGrade, WorldLevel};
 use fes_data::FileDataSource;
 use fes_sim::agents::places::allowed;
 use fes_sim::agents::start::demand::{balance_permille, regions, solve, Placement, StartDemand};
@@ -224,32 +224,6 @@ fn balance_does_not_compound_up_the_chain() {
     assert!(
         flour <= want_flour * 102 / 100,
         "flour {flour} vs {want_flour}"
-    );
-}
-
-#[test]
-fn solver_places_today_scale_of_primaries() {
-    let sim = free_world(1);
-    let services = &sim.context().services;
-    let db = &services.database;
-    let nodes = services.get::<NodeTable>();
-    let regions = regions(nodes);
-    let (_, placements) = solved(&sim);
-    let counts: Vec<i32> = (0..nodes.continent_count())
-        .map(|continent| {
-            placements
-                .iter()
-                .filter(|p| nodes.continent[regions[p.region].city as usize] == continent)
-                .filter(|p| db.facilities[p.facility_def as usize].tier == IndustryTier::Primary)
-                .map(|p| p.count)
-                .sum()
-        })
-        .collect();
-    println!("primaries per continent: {counts:?}");
-    assert!(!counts.is_empty());
-    assert!(
-        counts.iter().all(|count| (55..=70).contains(count)),
-        "expected 55-70 primaries per continent, got {counts:?}"
     );
 }
 

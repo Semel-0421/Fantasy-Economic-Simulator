@@ -3,60 +3,18 @@ restore = { max-threads = 3 }
 fullscale = { max-threads = 6 }
 fullscale-start = { max-threads = 1 }
 
-# Left out of the default run (user 12-21). Run the ten-year test with `--profile long`.
-# Moved to `long` (12-21, test-time cut): scenario_s2 workshop_row (over the 300 s timeout),
-# turn0_matches_without_stepping, sized_start_off_matches_today, zero_weeks_matches_today and
-# write_web_fixtures (which rewrites web/tests/fixtures).
-# Twenty-two known-red tests stay out until their cause is removed:
-#  - stale recorded step files (replay::*, systems_finance_a, fes-golden runner): put them back
-#    when the step files are re-recorded on the joined Plan 4 engine.
-#  - recorded start (build::build_matches_turn0_world_hash, build::load_then_save_is_identity,
-#    full_run::first_divergence_names_turn_and_section; aid Task 2, 12-22, and the data hash in
-#    fes-golden runner reports_all_sections_not_ported_and_succeeds; stock market, 12-22): put them back when the
-#    fixtures are re-recorded on the joined Plan 4 engine.
-#  - recorded system list (agents::facilities::remote_sale_tests::quarterly_facility_sales_registered;
-#    state bonds C1b, 12-23: `agents.debt_service` is the 49th system): put it back when
-#    fixtures/build/systems.json is recorded again at the M3 join.
-#  - C# reference parity (fes-data config and database *_csharp, missing_key_takes_default,
-#    fields_match_csharp, crlf_bom_data_directory_hashes_like_lf): put them back only if the owner
-#    decides to keep a C# reference.
+# Left out of the default run: the ten-year test (user 12-21), scenario_s2 workshop_row (over the
+# 300 s timeout) and write_web_fixtures (which rewrites web/tests/fixtures). Run them with
+# `--profile long`. No test compares with recorded numbers until the records are made again on the
+# merged M3 tree (user 12-25).
 [profile.default]
 default-filter = '''
 not (
   (binary_id(=fes-sim::integration) & (
       test(=coinage_policy::ten_years_bring_no_minting_policy_and_account_for_every_metal_unit)
-      | test(=replay::a_recorded_section_rust_lacks_is_reported)
-      | test(=replay::a_wrong_fake_system_is_reported_with_offset)
-      | test(=replay::a_wrong_service_is_reported_against_its_rebuild)
-      | test(=replay::quarter_close_replays_with_mixed_and_all_rust_systems)
-      | test(=replay::replay_accepts_a_legacy_step_without_an_opening_record)
-      | test(=replay::replay_with_nothing_ported_reaches_every_recorded_hash)
-      | test(=replay::replay_rejects_tampered_observations_of_a_skipped_system)
-      | test(=replay::step_files_parse)
-      | test(=systems_finance_a::all_systems_match_on_every_sampled_turn)
-    ))
-    | (binary_id(=fes-golden::runner) & (test(=recorded_step_files_equal_the_committed_ones)
-      | test(=reports_all_sections_not_ported_and_succeeds)))
-    | (binary_id(=fes-data::config) & (
-      test(=hash_matches_csharp) | test(=effective_values_match_csharp)
-      | test(=missing_key_takes_default) | test(=fields_match_csharp)
-    ))
-    | (binary_id(=fes-data::database) & (
-      test(=definitions_match_csharp) | test(=hashes_match_csharp)
-      | test(=crlf_bom_data_directory_hashes_like_lf)
-    ))
-    | (binary_id(=fes-sim::integration) & (
-      test(=scenario_s2::workshop_row_is_the_toolsmith_in_its_town)
-      | test(=full_run::turn0_matches_without_stepping)
-      | test(=start_spawn::sized_start_off_matches_today)
-      | test(=prehistory::zero_weeks_matches_today)
+      | test(=scenario_s2::workshop_row_is_the_toolsmith_in_its_town)
       | test(=web_fixtures::write_web_fixtures)
-      | test(=build::build_matches_turn0_world_hash)
-      | test(=build::load_then_save_is_identity)
-      | test(=full_run::first_divergence_names_turn_and_section)
     ))
-    | (binary_id(=fes-sim)
-      & test(=agents::facilities::remote_sale_tests::quarterly_facility_sales_registered))
 )
 '''
 # Run the remaining tests when a known baseline case fails.
@@ -140,38 +98,9 @@ default-filter = '''
 not (
   (binary_id(=fes-sim::integration) & (
       test(=coinage_policy::ten_years_bring_no_minting_policy_and_account_for_every_metal_unit)
-      | test(=replay::a_recorded_section_rust_lacks_is_reported)
-      | test(=replay::a_wrong_fake_system_is_reported_with_offset)
-      | test(=replay::a_wrong_service_is_reported_against_its_rebuild)
-      | test(=replay::quarter_close_replays_with_mixed_and_all_rust_systems)
-      | test(=replay::replay_accepts_a_legacy_step_without_an_opening_record)
-      | test(=replay::replay_with_nothing_ported_reaches_every_recorded_hash)
-      | test(=replay::replay_rejects_tampered_observations_of_a_skipped_system)
-      | test(=replay::step_files_parse)
-      | test(=systems_finance_a::all_systems_match_on_every_sampled_turn)
-    ))
-    | (binary_id(=fes-golden::runner) & (test(=recorded_step_files_equal_the_committed_ones)
-      | test(=reports_all_sections_not_ported_and_succeeds)))
-    | (binary_id(=fes-data::config) & (
-      test(=hash_matches_csharp) | test(=effective_values_match_csharp)
-      | test(=missing_key_takes_default) | test(=fields_match_csharp)
-    ))
-    | (binary_id(=fes-data::database) & (
-      test(=definitions_match_csharp) | test(=hashes_match_csharp)
-      | test(=crlf_bom_data_directory_hashes_like_lf)
-    ))
-    | (binary_id(=fes-sim::integration) & (
-      test(=scenario_s2::workshop_row_is_the_toolsmith_in_its_town)
-      | test(=full_run::turn0_matches_without_stepping)
-      | test(=start_spawn::sized_start_off_matches_today)
-      | test(=prehistory::zero_weeks_matches_today)
+      | test(=scenario_s2::workshop_row_is_the_toolsmith_in_its_town)
       | test(=web_fixtures::write_web_fixtures)
-      | test(=build::build_matches_turn0_world_hash)
-      | test(=build::load_then_save_is_identity)
-      | test(=full_run::first_divergence_names_turn_and_section)
     ))
-    | (binary_id(=fes-sim)
-      & test(=agents::facilities::remote_sale_tests::quarterly_facility_sales_registered))
   | (binary_id(=fes-sim::integration) & (
       test(=chronicle::chronicle_lists_applied_events)
       | test(=coin_conservation::rumors_conserve_money)
@@ -265,10 +194,7 @@ slow-timeout = { period = "120s", terminate-after = 30 }
 # Every `#[ignore = "long gate: ..."]` test plus the scenario_s* tests and the checks moved out of
 # default, which are not ignored (including the ten-year coinage check): run with `--profile long --run-ignored all` (rewrites web/tests/fixtures).
 default-filter = '''
-test(=full_run::turn0_matches_without_stepping)
-| test(=start_spawn::sized_start_off_matches_today)
-| test(=prehistory::zero_weeks_matches_today)
-| test(=web_fixtures::write_web_fixtures)
+test(=web_fixtures::write_web_fixtures)
 | test(/surveyed_lots_decide_as_staged_lots_for_any_worker_count$/)
 | test(/saves_are_the_same_for_any_worker_count_through_a_quarter_opening$/)
 | test(/cached_facility_quotes_match_in_rotation_through_a_quarter$/)
@@ -307,7 +233,6 @@ test(=full_run::turn0_matches_without_stepping)
 | test(/money_is_conserved_with_open_requests$/)
 | test(/turns_matches_the_linear_row_scan$/)
 | test(/copies_made_at_four_points_match_for_a_year$/)
-| test(/save_load_mid_run_continues$/)
 | test(/restored_world_matches_for_a_year_s1$/)
 | test(/restored_scenario_plays_the_same_s1$/)
 | test(/restored_world_matches_for_a_year_s2$/)

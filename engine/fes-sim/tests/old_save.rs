@@ -175,13 +175,11 @@ impl fes_data::DataSource for RunConfig {
 #[test]
 fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
     use fes_core::io::DotNetReader;
-    use fes_core::testing::fixtures_dir;
     use fes_sim::agents::groups::HABIT_CUSTOMARY;
     use fes_sim::agents::{DevelopmentState, GroupTable};
     use fes_sim::Component;
-    let path = fixtures_dir().join("runs/Default_Seed1_ThirtyYears/start.save");
-    let bytes = std::fs::read(path).expect("start.save");
-    let (mut header, sections) = read_save(&bytes).unwrap();
+    let bytes = include_bytes!("data/before_aid_habits.save");
+    let (mut header, sections) = read_save(bytes).unwrap();
     let section = |key: &str| {
         let section = sections.iter().find(|s| s.key == key).expect("section");
         assert_eq!(section.version, 1, "{key} is from before the aid habits");

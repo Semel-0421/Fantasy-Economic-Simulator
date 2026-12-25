@@ -1,5 +1,4 @@
 use fes_core::det::det_hash;
-use fes_core::testing::fixture_json;
 use fes_core::testing::free_data_dir;
 use fes_core::{DetRandom, TierCadence, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -390,59 +389,6 @@ fn builder_overrides_replace_and_remove() {
     assert_eq!(p.system_ids(), ["s3", "s1"]);
     b.remove_system("ghost").unwrap();
     assert!(b.build_pipeline().is_err());
-}
-
-#[test]
-fn csharp_system_list_sorts_to_fixture_order() {
-    let json = fixture_json("build/systems.json");
-    let log: Log = Log::default();
-    let mut ids: Vec<&'static str> = Vec::new();
-    let mut systems: Vec<Box<dyn System>> = Vec::new();
-    for s in json["systems"].as_array().unwrap().iter().rev() {
-        let id: &'static str = Box::leak(s["id"].as_str().unwrap().to_string().into_boxed_str());
-        let phase = match s["phase"].as_str().unwrap() {
-            "Commands" => SimPhase::Commands,
-            "Lod" => SimPhase::Lod,
-            "Environment" => SimPhase::Environment,
-            "Production" => SimPhase::Production,
-            "Agents" => SimPhase::Agents,
-            "Markets" => SimPhase::Markets,
-            "Finance" => SimPhase::Finance,
-            "Guidance" => SimPhase::Guidance,
-            "Cleanup" => SimPhase::Cleanup,
-            other => panic!("phase {other}"),
-        };
-        systems.push(fake(id, phase, s["order"].as_i64().unwrap() as i32, &log));
-    }
-    for s in json["systems"].as_array().unwrap() {
-        ids.push(Box::leak(
-            s["id"].as_str().unwrap().to_string().into_boxed_str(),
-        ));
-    }
-    let got = TurnPipeline::new(systems).system_ids();
-    let got: Vec<&str> = got.to_vec();
-    let want: Vec<&str> = ids.to_vec();
-    // Within equal (phase, order) the id ordinal decides, so compare as sorted by that key.
-    assert_eq!(got.len(), want.len());
-    let pos = |id: &str| {
-        json["systems"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .position(|s| s["id"] == id)
-            .unwrap()
-    };
-    for w in got.windows(2) {
-        let (a, b) = (&json["systems"][pos(w[0])], &json["systems"][pos(w[1])]);
-        assert!(
-            pos(w[0]) < pos(w[1]),
-            "{} before {} ({:?} {:?})",
-            w[0],
-            w[1],
-            a,
-            b
-        );
-    }
 }
 
 #[test]

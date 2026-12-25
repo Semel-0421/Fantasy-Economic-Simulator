@@ -35,13 +35,12 @@ impl Sketch {
         let mut steps = vec![Vec::new(); PLACES];
         for (from, steps) in steps.iter_mut().enumerate() {
             for to in (0..PLACES).filter(|&to| to != from) {
-                if rng.next_int(2) == 0 {
-                    let time = i64::from(1 + rng.next_int(3)) * 250;
-                    let charge = i64::from(1 + rng.next_int(6)) * 400;
-                    let danger = i64::from(rng.next_int(3));
-                    let coins = i64::from(rng.next_int(4).max(1) - 1) * 3;
-                    steps.push((to, step(time, charge, danger, coins)));
-                }
+                let time = i64::from(1 + rng.next_int(3)) * 250;
+                let charge = i64::from(1 + rng.next_int(6)) * 400;
+                let danger = i64::from(rng.next_int(3));
+                let coins = i64::from(rng.next_int(4).max(1) - 1) * 3;
+                let there = rng.next_int(2) == 0;
+                steps.extend(there.then(|| (to, step(time, charge, danger, coins))));
             }
         }
         Self(steps)

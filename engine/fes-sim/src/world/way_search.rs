@@ -98,20 +98,15 @@ impl WaySearch {
         let mut open = BinaryHeap::from([Reverse((self.rank(&WaySum::default()), start, 0))]);
         while let Some(Reverse((_, place, at))) = open.pop() {
             let sum = labels[at].sum;
-            let known = closed.entry(place).or_default();
-            if known.iter().any(|other| self.replaces(other, &sum)) {
+            if self.is_replaced(closed.get(&place), &sum) {
                 continue;
             }
-            known.push(sum);
+            closed.entry(place).or_default().push(sum);
             if ground.is_end(place) {
                 return Some(way_to(&labels, at));
             }
             for (next, step) in ground.steps(place) {
                 let sum = sum.and(step);
-                let known = closed.get(&next).into_iter().flatten();
-                if known.into_iter().any(|other| self.replaces(other, &sum)) {
-                    continue;
-                }
                 open.push(Reverse((self.rank(&sum), next, labels.len())));
                 labels.push(Label {
                     place: next,
@@ -130,6 +125,11 @@ impl WaySearch {
             Criterion::Time => sum.cost.half_permille(),
             Criterion::Safety => sum.danger.raw(),
         })
+    }
+
+    fn is_replaced(&self, known: Option<&Vec<WaySum>>, sum: &WaySum) -> bool {
+        let mut known = known.into_iter().flatten();
+        known.any(|other| self.replaces(other, sum))
     }
 
     /// However both ways go on from here, `a` ends no worse than `b`.

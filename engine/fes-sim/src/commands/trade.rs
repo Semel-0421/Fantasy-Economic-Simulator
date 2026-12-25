@@ -402,7 +402,7 @@ pub struct MoveCargo {
 
 impl MoveCargo {
     /// Out of a lost warehouse go only the goods the player left there.
-    fn from_lost(&self, ctx: &SimContext) -> bool {
+    fn takes_from_lost(&self, ctx: &SimContext) -> bool {
         let claims = &ctx.world.get::<FacilityTable>().warehouse_claim_until;
         let until = claims.get(self.facility as usize);
         !self.to_warehouse && until.is_some_and(|&until| until >= 0)
@@ -414,7 +414,7 @@ impl MoveCargo {
         let warehouse = warehouse_holder(self.facility);
         if self.to_warehouse {
             cargo.owned_quantity(PLAYER_CART, self.good)
-        } else if self.from_lost(ctx) {
+        } else if self.takes_from_lost(ctx) {
             cargo.untitled_quantity(warehouse, self.good)
         } else {
             cargo.owned_quantity(warehouse, self.good)
@@ -483,7 +483,7 @@ impl Command for MoveCargo {
         } else {
             (warehouse, PLAYER_CART)
         };
-        let lost = self.from_lost(ctx);
+        let lost = self.takes_from_lost(ctx);
         let cargo = ctx.world.get_mut::<CargoTable>();
         if lost {
             for lot in cargo.take_untitled(from, self.good, moved) {

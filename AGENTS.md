@@ -25,7 +25,7 @@ Three AI agents work on this project, each in one role. Since 2026-12-17 (user r
 - Near a usage limit, an agent writes `handover.md` and an agent with quota left continues the work (see the rules file).
 - Only the user approves pushes, account work and scope expansion.
 - Never stage `Packages/`, `ProjectSettings/`, `.serena/`, build output, files over 5 MB, secrets; never `git add -A`.
-- Free mode must match the recorded fixtures (`fes-golden check`, as in `.github/workflows/engine.yml`); a plan that changes rules or data says when to re-record.
+- Free mode must match the recorded fixtures (`fes-golden check`, as in `.github/workflows/engine.yml`); a plan that changes rules or data says when to re-record. Suspended from 2026-12-25 (user): the records were removed for the map rework and are made again on the merged M3 tree; until then `fes-golden check` is not run.
 - No in-game AI or network calls; no agent handles API keys or account secrets.
 - WebAssembly builds and GitHub Pages deployments have stopped. Preserve the last Pages deployment. See [delivery](Docs/superpowers/delivery.md). Run benchmarks only when explicitly requested by the user (rule 16).
 - How the engine tests are laid out, run and extended: [tests](Docs/superpowers/testing.md).

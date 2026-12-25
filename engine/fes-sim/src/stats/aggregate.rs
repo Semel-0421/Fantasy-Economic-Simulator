@@ -660,6 +660,26 @@ impl<'a> Fold<'a> {
         foreign
     }
 
+    /// A finished carriage leaves the contract table right after its quarter closes. Its escrow then
+    /// names no principal, and a foreign leg on it cannot be told from an outsider's.
+    fn check_foreign_escrows(&self) -> Result<(), crate::SimError> {
+        let escrows = |id: &i32| {
+            let table = self.world.try_get::<crate::agents::ContractTable>();
+            table.is_some_and(|table| table.intermediation.escrows.contains_key(id))
+        };
+        let flows = self.journal.foreign_flows().iter();
+        let legs = flows.flat_map(|flow| flow.paid.iter().chain(&flow.received));
+        let cleared = legs
+            .map(|&index| &self.journal.records()[index])
+            .flat_map(|record| [record.payer, record.payee])
+            .find(|account| matches!(account, Account::ContractEscrow(id) if !escrows(id)));
+        cleared.map_or(Ok(()), |account| {
+            Err(crate::SimError::Invalid(format!(
+                "the archived quarter names a cleared escrow: {account:?}"
+            )))
+        })
+    }
+
     fn is_quoted_purchase(
         &self,
         flow_index: usize,
@@ -997,6 +1017,7 @@ pub fn foreign_eliminations(
 ) -> Result<Vec<ForeignElimination>, crate::SimError> {
     let journal = &period.journal;
     let fold = Fold::archived(ctx, period)?;
+    fold.check_foreign_escrows()?;
     let postings = fold.foreign_postings();
     let mut rows = BTreeMap::new();
     let legs = journal

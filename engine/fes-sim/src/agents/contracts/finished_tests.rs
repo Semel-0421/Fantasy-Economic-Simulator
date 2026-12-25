@@ -11,7 +11,8 @@ use crate::agents::intermediation::{
 use crate::agents::{AgentTable, CargoTable, ContractTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
-use crate::stats::Account;
+use crate::stats::aggregate::foreign_eliminations;
+use crate::stats::{transfer, Account, TransferKind};
 use crate::world::RoadDistances;
 use crate::{SimContext, Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
@@ -336,6 +337,28 @@ fn a_save_with_piled_up_finished_carriages_loads_and_is_cleared() {
     clear_finished(ctx);
     assert!(ids.iter().all(|&id| places(ctx, id) == 0));
     reload(&sim);
+}
+
+/// The quarter that stays readable can name the escrow of a carriage cleared right after its close.
+#[test]
+fn the_kept_quarter_refuses_to_judge_a_cleared_escrow() {
+    let mut sim = world();
+    let ctx = sim.context_mut();
+    let id = outside_carriage(ctx);
+    let (payer, escrow) = (Account::Group(0), Account::ContractEscrow(id));
+    let world = &mut ctx.world;
+    transfer(world, Account::Genesis, payer, 1, TransferKind::Seeding);
+    transfer(world, payer, escrow, 1, TransferKind::Deposit);
+    let start = world.journal.records().len();
+    let reserve = Account::InternationalReserve(0);
+    let kind = TransferKind::CarriageFreight;
+    assert_eq!(transfer(world, escrow, reserve, 1, kind), 1);
+    world.journal.link_foreign(0, 1, start);
+    crate::pipeline::finish_turn(ctx).unwrap();
+    assert_eq!(places(ctx, id), 0);
+    let closed = ctx.world.journal_archive.read_period(CLOSE);
+    let error = foreign_eliminations(ctx, &closed.unwrap().unwrap()).unwrap_err();
+    assert!(error.to_string().contains("cleared escrow"), "{error}");
 }
 
 /// Takes the only supply lane off the standing contracts; its ID.

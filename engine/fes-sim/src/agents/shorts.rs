@@ -22,6 +22,7 @@ use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
+use fes_core::Fx;
 use fes_data::SimulationConfig;
 use std::sync::Arc;
 
@@ -432,6 +433,10 @@ pub(crate) fn lend_to_player(
     let loans = world.get_mut::<LoanTable>();
     match (0..loans.count()).find(|&l| loans.lender[l] == lender.0) {
         Some(l) => {
+            // Lent free: the loan bears as much interest as without it.
+            let bearing = i128::from(loans.rate[l].raw()) * i128::from(loans.balance[l]);
+            let rate = bearing / i128::from(loans.balance[l] + lent);
+            loans.rate[l] = Fx::from_raw(rate as i64);
             loans.balance[l] += lent;
             loans.capital_part[l] += lent;
         }

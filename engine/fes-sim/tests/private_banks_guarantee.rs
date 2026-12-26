@@ -12,7 +12,7 @@ use fes_sim::agents::credit_system::CreditSystem;
 use fes_sim::agents::private_banks::guarantee::fee;
 use fes_sim::agents::{BillRoom, FacilityTable, GroupTable, PrivateBanks};
 use fes_sim::economy::MarketStore;
-use fes_sim::stats::Account;
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::WorldState;
 use fes_sim::System;
 
@@ -198,6 +198,66 @@ fn bank_takes_over_the_claim_with_recourse() {
     g.fall_due();
     assert!(g.bill(id).is_none());
     assert_eq!(g.trade_coins(), (500_000 + 1_500, 0));
+}
+
+/// The next week of the credit system.
+fn next_week(g: &mut Guarantee) {
+    let ctx = g.s.sim.context_mut();
+    ctx.clock_mut().advance();
+    CreditSystem::default().execute(ctx).unwrap();
+    assert_full_reserve(&g.s.sim, "a week later");
+}
+
+/// Order W7: the discount over the term is the agreed interest of a bill, 2 % for 8 weeks here.
+#[test]
+fn a_bill_unpaid_at_its_date_grows_by_its_discount_for_the_guarantor_who_took_it_over() {
+    let mut g = guarantee(500_000);
+    let trade = g.trade;
+    let id = g.draw(150_000, trade).expect("a guaranteed bill");
+    let holder = g.coins(g.s.bank);
+    g.set_issuer_cash(40_000);
+    g.fall_due();
+    assert_eq!(g.bill(id).unwrap().balance, 110_000, "nothing at its date");
+    assert_eq!(g.coins(g.s.bank), holder + 150_000, "the holder has it all");
+    let week = |owed: i64| Fx::from_permille(20).mul_int(owed) / 8;
+    let mut owed = 110_000;
+    for _ in 0..3 {
+        next_week(&mut g);
+        assert!(week(owed) > 0);
+        owed += week(owed);
+        assert_eq!(g.bill(id).unwrap().balance, owed);
+    }
+    assert_eq!(g.trade_coins(), (500_000 + 1_500 - 110_000, 0), "a claim");
+    assert_saved_and_loaded(&g.s.sim);
+
+    owed += week(owed);
+    g.set_issuer_cash(owed + 7);
+    g.s.sim.context_mut().world.journal.clear();
+    next_week(&mut g);
+    assert!(g.bill(id).is_none());
+    assert_eq!(g.coins(g.s.borrower), 7);
+    let gained = owed - 110_000;
+    assert_eq!(g.trade_coins(), (500_000 + 1_500 + gained, 0));
+    let paid = g.s.sim.world().journal.records().iter();
+    let interest = paid.filter(|t| t.kind == TransferKind::Interest);
+    let interest: i64 = interest.map(|t| t.amount).sum();
+    let discount = Fx::from_permille(20).mul_int(150_000);
+    assert_eq!(interest, discount + gained, "the discount and the growth");
+}
+
+#[test]
+fn an_unguaranteed_bill_grows_from_the_week_after_its_date() {
+    let mut g = guarantee(500_000);
+    let id = g.draw(80_000, -1).expect("a bill");
+    g.set_issuer_cash(0);
+    for _ in 0..8 {
+        assert_eq!(g.bill(id).unwrap().balance, 80_000);
+        next_week(&mut g);
+    }
+    assert_eq!(g.s.sim.turn(), g.bill(id).unwrap().due);
+    assert_eq!(g.bill(id).unwrap().balance, 80_000, "at its date");
+    next_week(&mut g);
+    assert_eq!(g.bill(id).unwrap().balance, 80_200);
 }
 
 #[test]

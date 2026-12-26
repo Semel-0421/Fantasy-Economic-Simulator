@@ -400,6 +400,15 @@ pub(crate) enum FeePayer {
     Recipient,
 }
 
+/// The largest principal whose payer-paid fee still fits within `own`.
+pub(crate) fn principal_within(own: i64, fee_rate: Fx) -> i64 {
+    funded_units(own, |principal| {
+        principal
+            .checked_add(fee_rate.mul_int(principal))
+            .is_some_and(|debit| debit <= own)
+    })
+}
+
 /// A payment between valid canonical cash accounts in the named currencies.
 #[derive(Clone, Copy)]
 pub(crate) struct ExchangePayment {

@@ -22,6 +22,7 @@ use crate::stats::{
     distribute_sale_proceeds, record_goods, transfer, Account, GoodsRecord, TransferKind,
 };
 use crate::world::WorldState;
+use fes_core::Fx;
 use fes_data::SimulationConfig;
 
 const MERCHANT_BASE: i32 = 1 << 28;
@@ -71,6 +72,7 @@ impl NpcLoanTable {
         self.weekly_payment.push(weekly);
         self.due.push(0);
         self.overdue_weeks.push(0);
+        self.rate.push(Fx::ZERO);
     }
 }
 
@@ -93,7 +95,8 @@ pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount:
     let Some(lender) = cheapest(world, config, &lenders, last_week, amount) else {
         return 0;
     };
-    let interest = interest(loan_rate(world, lender), amount, term);
+    let rate = loan_rate(world, lender);
+    let interest = interest(rate, amount, term);
     let account = borrower_account(borrower);
     let owed = pay_out_loan(
         world,
@@ -107,6 +110,7 @@ pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount:
     let loans = world.get_mut::<NpcLoanTable>();
     loans.add(borrower, lender.0, owed.balance, weekly);
     *loans.interest.last_mut().expect("the new loan") = interest;
+    *loans.rate.last_mut().expect("the new loan") = rate;
     *loans.capital_part.last_mut().expect("the new loan") = owed.capital_part;
     record_npc_loan(world, nation, amount, interest, 0, 0);
     amount
@@ -205,6 +209,10 @@ impl Bank<'_> {
         let (borrower, lender) = (loans.borrower[l], LenderId(loans.lender[l]));
         let nation = lender.nation(self.world);
         let merchant = borrower >= MERCHANT_BASE;
+        let late = self.world.get_mut::<NpcLoanTable>().grow_overdue(l);
+        if late > 0 {
+            record_npc_loan(self.world, nation, 0, late, 0, 0);
+        }
         if !merchant
             && self.world.get::<FacilityTable>().owner[borrower as usize]
                 == super::facilities::OWNER_BANK

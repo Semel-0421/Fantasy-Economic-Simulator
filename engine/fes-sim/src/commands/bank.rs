@@ -281,7 +281,8 @@ impl Command for TakeLoan {
         if !self.in_the_bank(ctx, last_week) {
             return;
         }
-        let interest = interest(loan_rate(&ctx.world, lender), self.amount, term);
+        let rate = loan_rate(&ctx.world, lender);
+        let interest = interest(rate, self.amount, term);
         let player = Account::Player(local_continent(ctx) as i32);
         let money = (self.amount, interest);
         let owed = pay_out_loan(&mut ctx.world, &db.config, lender, player, money, last_week);
@@ -289,6 +290,7 @@ impl Command for TakeLoan {
         let loans = ctx.world.get_mut::<LoanTable>();
         loans.add(self.lender, owed.balance, weekly);
         *loans.interest.last_mut().expect("the new loan") = interest;
+        *loans.rate.last_mut().expect("the new loan") = rate;
         *loans.capital_part.last_mut().expect("the new loan") = owed.capital_part;
         let (world, nation) = (&mut ctx.world, nation as i32);
         record_player_loan(world, nation, self.amount, interest, 0, 0);

@@ -95,6 +95,13 @@ fn payroll_and_arrears_leave_an_own_account_debt_alone() {
 }
 
 #[test]
+fn a_claim_taken_over_from_a_company_is_paid() {
+    let mut solo = Solo::new(100).owes(DebtKind::Claim, 3, 40);
+    solo.collect();
+    assert_eq!((solo.cash(), solo.debts()), (60, vec![]));
+}
+
+#[test]
 fn a_shippers_toll_is_collected_aged_and_written_off() {
     let mut solo = Solo::new(4).owes_carriage_toll(5, 10);
     assert_eq!(solo.age(), 5);

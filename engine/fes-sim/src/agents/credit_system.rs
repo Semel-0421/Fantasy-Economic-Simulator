@@ -306,10 +306,15 @@ impl BondRate {
                 spread_permille: state_spread(world, config, !issuer as usize),
             }
         } else {
-            Self {
-                class: config.company_bond_interest,
-                spread_permille: 0,
-            }
+            Self::agreed(config.company_bond_interest)
+        }
+    }
+
+    /// A yearly rate named in a contract, without a spread.
+    pub fn agreed(yearly: Fx) -> Self {
+        Self {
+            class: yearly,
+            spread_permille: 0,
         }
     }
 
@@ -505,10 +510,11 @@ impl Credit<'_> {
 
     fn service_bond(&mut self, r: usize) {
         let config = &self.db.config;
-        let bonds = self.world.get_mut::<BondTable>();
+        let bonds = self.world.get::<BondTable>();
         let issuer = bonds.issuer[r];
         let face = bonds.face[r];
-        let accrued = weekly_accrual(self.world, config, issuer, face);
+        // Unpaid interest bears interest, as with state bonds.
+        let accrued = weekly_accrual(self.world, config, issuer, face + bonds.interest[r]);
         let bonds = self.world.get_mut::<BondTable>();
         bonds.interest[r] += accrued;
         let principal = (face / i64::from(config.company_bond_weeks))

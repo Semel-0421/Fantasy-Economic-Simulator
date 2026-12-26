@@ -1,4 +1,6 @@
-# Orders W8 and W8b: statutory interest on late debts
+# Orders W8, W8b and W8c: statutory interest on late debts
+
+**W8c (the unpaid commission is collected; the line in `assets.rs`) is at the end.** Where it differs from the W8b part, W8c holds: `commission_since` is gone, and the commission is now a debt in the debt table.
 
 **W8b (small debts, open carriages, commissions) is at the end.** Where it differs from the W8 part, W8b holds: wages now bear interest, and the two debts under "Not covered" are covered.
 
@@ -176,7 +178,7 @@ Open carriages and commissions were never late in these runs: only the tests cov
 
 The games part in the first weeks, so with one seed these differences do not show an effect of the interest.
 
-## Open question for the lead
+## Open question for the lead (answered by W8c)
 
 1. Shall an unpaid commission be collected at all, for example at the next sale or as a debt of the consignor when the agency closes?
 
@@ -189,19 +191,73 @@ The games part in the first weeks, so with one seed these differences do not sho
 
 ---
 
-# Order W8c: stopped at the merge
+# Order W8c
 
-`origin/rust-port` (`a7185c1d`) does not merge cleanly into this branch (`a7729059`). The order says to stop when more than the texts of Chapter 2 conflicts, so the merge was aborted. Points 1 and 2 are not started: both come after the merge.
-
-**What conflicts:** one place in one file, `engine/fes-sim/src/agents/asset_prices.rs`, in `ShareBuyers`. The Chapter 2 texts merge without a conflict.
-
-| Side | Code |
+| Commit | What |
 |---|---|
-| This branch (`2a6d4a05`, order U) | `transfer(world, Account::Group(self.group), payee, buyback, kind);` |
-| rust-port (`03c9c216`, order U, then the repair `a0360b69`) | the same line inside `if buyback > 0 { ... }`, with the comment "A facility without a group has no account to pay from." |
+| `f8eabbcb` | Merge of `origin/rust-port` (`a7185c1d`) |
+| `cd2565fa` | Point 1: the unpaid commission is a late debt that is collected |
+| `9489aa9c` | Point 2: a company's debts count the interest on its open delay penalties |
 
-**Why:** order U is on both branches, and only rust-port has the repair on top of it. These lines are the only difference between the two versions of the file.
+## Read this first
 
-**Proposal:** take rust-port's side. The file is then the same as on rust-port, and nothing of this branch is lost.
+- **No agency sale happened in the five-year runs, flat or living.** Not one commission was charged, paid or unpaid. So the runs show that nothing else moved, and only the tests cover the commission. I did not look into why the agencies sell nothing there.
+- **Share 0 is today's game:** all 260 week hashes and all event counts equal those of `origin/rust-port`, flat and living. As before, the new part of the save section was left out of the hash.
 
-**Needed from the lead:** a yes to that, then the order goes on as written.
+## The merge
+
+One conflict, in `asset_prices.rs`: rust-port's side was taken, as the lead decided. The file is now the same as on rust-port. Everything else merged by itself.
+
+## Point 1: the unpaid commission
+
+**What carries it.** The debt table can carry it. The unpaid rest of a commission is a debt of the new kind `DebtKind::Commission` (saved as 14): from the consignor to the agent, in the contract's currency, dated in the week of the sale. It follows the unpaid insurance claims:
+
+- The weekly collection pays it from the week after the sale, oldest first, before the tax books of the week are read. The consignor then deducts it and the agent earns it in the week it is paid, as with a commission paid at once.
+- A merchant on its own account pays it with its other own debts.
+- It bears interest through the general code, at `statutory.commission_permille`, summed per consignor and agent.
+- It does not depend on the agency, so it stays when the agency ends and is cleared.
+- When the consignor goes bankrupt or closes for good, what is still unpaid is written off or passed on like its other debts.
+
+**What was taken out.** `commission_since`, its place in the save, its check and the commission's own interest loop.
+
+**What was kept.** `AgencyTerms::commission_balance`, because one thing still reads it: the loading of a version 15 save, which turns the balance into a debt of the week of loading. In a running game it is always 0.
+
+**Save.** `agents.contracts` stays at version 16, since version 16 was never on rust-port. A save written by this branch between W8b and W8c does not load any more.
+
+## Point 2: the line in `assets.rs`
+
+Done as proposed in the W8b part. The test failed first (60 owed instead of 67).
+
+## What I decided myself
+
+- **Who pays the exchange fee.** At the sale the agent bears it, out of the commission. When a late commission is paid, the consignor pays it on top, as with the other late debts to private creditors.
+- **Rank.** In a bankruptcy the commission stands with the running costs (tolls, upkeep, route fees), not with the clients' claims.
+- **Closings wait for it.** A facility that owes a commission cannot close, and an agent's company that is owed one cannot be wound up, until it is paid. This is the existing rule for every open debt.
+
+## Tests
+
+- Four new tests for the commission, all failed first: paid later with its interest, in two parts and with a save and load between; kept when the agency ends, with a save and load; paid to an agent abroad without a coin made or lost; the balance of an older save. They replace the three commission tests of W8b.
+- Two existing tests extended, both failed first: a company kept as an estate pays its commissions, and a company that closes has them written off.
+- The tables of all debt kinds (interest, payers) hold the new kind.
+- One new test for point 2.
+
+## Five years, small set, seed 1
+
+"Before" is `origin/rust-port`. Each run took under a minute. The coin gap is 0 in all runs.
+
+| | Flat: before / now | Living: before / now |
+|---|---|---|
+| Merchants bankrupt | 219 / 209 | 134 / 137 |
+| Loans written off | 79 / 71 | 59 / 62 |
+| NPC loans defaulted | 91 / 85 | 75 / 58 |
+| Supply contracts broken | 4 / 2 | 18 / 18 |
+| Company bonds defaulted | 26 / 29 | 21 / 24 |
+
+With one seed these differences do not show an effect of the interest.
+
+## Checks
+
+- fmt, and clippy with `-D warnings`: clean.
+- 871 tests passed: intermediation, merchants, contracts, facilities, and the neighbouring tests on coins, exits, saves, replay and rollback.
+- Not run: the full default suite, golden records, benches.
+- No open question.

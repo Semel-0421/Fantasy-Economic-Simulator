@@ -2,6 +2,7 @@
 //! farm needs only a week of its seed on the market.
 use super::cap_tests::with_investor;
 use super::*;
+use crate::agents::production::lines::OutputMarkets;
 use crate::Simulation;
 use fes_core::GoodId;
 use fes_data::defs::AidKind;
@@ -136,19 +137,26 @@ fn a_grade_gap_past_the_input_cap_buys_nothing() {
     assert_eq!(margin(&mut sim, &def), flat, "the cap takes the gap away");
 }
 
-/// Every market `def` at `at` would trade on is empty at the base price and the full plan, but for
+/// Every market `def` at `at` would buy and sell at is empty at the base price and the full plan, but for
 /// `weeks` of each input.
 pub(super) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
     let ctx = sim.context_mut();
     let recipe = &ctx.services.database.recipes[def.recipe];
     let nodes = ctx.services.get::<NodeTable>();
     let markets = ctx.world.get::<MarketStore>();
-    let cells = |lines: &[fes_data::defs::RecipeLine]| -> Vec<(usize, i32)> {
-        let cell = |good: i32| find_nearest_market(nodes, markets, at, good).unwrap().1;
-        let lines = lines.iter();
-        lines.map(|l| (cell(l.good.0), l.quantity)).collect()
-    };
-    let (inputs, outputs) = (cells(&recipe.inputs), cells(&recipe.outputs));
+    let sold_at = OutputMarkets::of(&ctx.services, markets, ctx.world.get());
+    let bought = |l: &RecipeLine| find_nearest_market(nodes, markets, at, l.good.0).unwrap();
+    let sold = |l: &RecipeLine| sold_at.find(at, l.good).unwrap().1;
+    let inputs: Vec<_> = recipe
+        .inputs
+        .iter()
+        .map(|l| (bought(l).1, l.quantity))
+        .collect();
+    let outputs: Vec<_> = recipe
+        .outputs
+        .iter()
+        .map(|l| (sold(l), l.quantity))
+        .collect();
     let markets = ctx.world.get_mut::<MarketStore>();
     for &(cell, _) in inputs.iter().chain(&outputs) {
         for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {

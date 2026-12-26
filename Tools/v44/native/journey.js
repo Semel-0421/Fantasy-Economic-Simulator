@@ -38,7 +38,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     text:q=>label(q)+' · '+atlas.place(q.city),empty:()=>'현재 조회할 수 있는 의뢰가 없습니다.',
     columns:[['상품',q=>label(q).split(' · ')[0]],['잔여량',q=>q.open],['개당 보수',q=>q.reward],['기한',q=>q.deadline]],
     row:(q,on)=>`<button class="columns" id="rq${q.id}" data-request="${q.id}" aria-pressed="${on}">
-      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${money(q.reward)}</span><span>${q.deadline}주차${late(shown,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`})
+      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${window.v44Money.columns(q.reward)}</span><span>${q.deadline}주차${late(shown,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`})
   function board(v,focus){
     const {lot}=v.board
     shown=v

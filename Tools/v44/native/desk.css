@@ -54,7 +54,39 @@
 #desk .btn {min-height:64px;border-width:13px}
 #desk #stage > section.paper {position:static;width:auto;height:auto;min-width:0}
 #desk #stage[data-view=ledger] {display:grid;padding:35px;background:url(art/shop.png) center/cover}
-#desk #stage[data-view=city] {background:linear-gradient(90deg,#170c1c66,transparent),url(art/town.png) center/cover}
+#desk #stage[data-view=city] {
+  background:linear-gradient(90deg,#170c1c66,transparent 50%),var(--square,url(art/town.png)) center 34%/cover
+}
+#desk #stage[data-setting=town] {--square:url(assets/scenes/gate-pixel.png)}
+#desk #stage[data-setting=meadow] {--square:url(assets/scenes/meadow-pixel.png)}
+#desk #stage[data-setting=forest] {--square:url(assets/scenes/forest-pixel.png)}
+#desk #stage[data-setting=highland] {--square:url(assets/scenes/highland-pixel.png)}
+#desk #stage[data-setting=coast] {--square:url(assets/scenes/coast-pixel.png)}
+#desk .cityPanel {word-break:keep-all;overflow-wrap:anywhere;scrollbar-color:#a46d44 #eed2a0;scrollbar-width:thin}
+#desk .cityPanel:focus-visible {outline:4px solid #175953;outline-offset:-8px}
+#desk .cityPanel .localGoods {line-height:1.45;font-size:22px}
+#desk :is(.localGoods,.siteDetails) span:has(.goodsMark) {display:inline-block}
+#desk .cityPanel .tileFacts :is(h4,ul,p) {margin:6px 0}
+#desk .cityPanel .tileFacts ul {padding-left:24px;font-size:21px}
+#desk .localGoods img {vertical-align:middle;width:29px;height:29px}
+#desk .townActions {margin:16px 0}
+#desk .townActions #market {color:#fff7d7;background:#175953;border-image:none;border:3px solid #754132;box-shadow:inset 0 0 0 2px #98c5a2,0 3px #462435}
+#desk .frontage {
+  position:absolute;inset:auto 46px 36px 558px;display:flex;width:fit-content;max-width:calc(100% - 604px);
+  border:3px solid #e6b570;outline:5px solid #35212b;background:#39222bee;box-shadow:0 10px 15px #2214259e
+}
+#desk .frontage>div {display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+#desk .frontage [data-step] {min-width:44px;background:#643727;align-content:center;padding:0}
+#desk .frontage [data-step]::before {content:"";border:11px solid transparent;border-right:14px solid #ffe8b4;margin-right:12px}
+#desk .frontage [data-step="1"]::before {transform:rotate(180deg);margin:0 0 0 12px}
+#desk .frontage [data-step]+div>button {flex:0 0 calc(100% / 6);min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;padding-inline:4px}
+#desk .frontage button {
+  min-width:155px;max-width:250px;flex:auto;scroll-snap-align:start;display:grid;justify-items:center;align-content:end;gap:4px;
+  color:#fff4d4;background:none;font:22px pixel;padding:6px 12px 12px;border-right:2px solid #80503f;white-space:nowrap
+}
+#desk .frontage button:is(:hover,:focus-visible) {background:#11534d;outline:3px solid #ffdd75;outline-offset:-4px;filter:none}
+#desk .frontage small {color:#ffdb89;font-size:20px}
+#desk .frontage img {width:86px;height:80px;object-fit:contain;image-rendering:pixelated}
 #desk .cityPanel,#desk #routeBook {position:absolute;inset:38px auto 38px 38px;width:485px;height:auto;color:#452435}
 #desk .cityPanel .btn {width:100%}
 #desk .cityPanel .pagination {white-space:nowrap}
@@ -86,6 +118,16 @@
 #desk #routeBook .legs {height:270px;overflow:auto}
 #desk .marketTabs {display:flex;align-items:center;gap:8px;margin-bottom:12px}
 #desk .marketTabs h2 {margin:0 auto 0 0}
+#desk #marketSpecials {
+  position:absolute;top:0;right:46px;display:grid;justify-items:center;gap:2px;
+  padding:10px 12px 8px;min-width:120px;color:#fff5ce;background:#713128;
+  border:3px solid #3e2330;border-top:0;box-shadow:inset 0 0 0 3px #dfaa60,0 4px #351932;
+  font:22px pixel
+}
+#desk #marketSpecials .goodsMark {width:48px;height:48px;margin:0}
+#desk #marketSpecials[aria-pressed=true] {background:#175953}
+#desk #marketSpecials[aria-pressed=true]::after {content:"✓" / "";position:absolute;right:10px;top:8px}
+#desk #marketSpecials:hover {color:white;box-shadow:inset 0 0 0 3px #ffe8ac,0 4px #351932}
 #desk .marketTabs button {padding:10px 20px;background:#eed2a0}
 #desk .marketTabs button[aria-pressed=true] {color:white;background:#175953}
 #desk .orderDesk dd {overflow-wrap:anywhere}
@@ -109,7 +151,30 @@
 /* The panels keep the height of the scene: long names or many rows never push their ends out of it. */
 #desk #stage:has(>.listings) {grid-template-rows:minmax(0,1fr)}
 #desk #stage:has(>.listings)>section {min-height:0}
-#desk #stage[data-view=market] .columns {grid-template-columns:3.2fr repeat(3,1fr)}
+#desk #stage[data-view=market] .columns {grid-template-columns:minmax(0,2.5fr) 1.65fr .85fr .8fr}
+#desk #stage[data-view=board] .columns {grid-template-columns:minmax(0,2fr) .9fr 1.55fr 1fr}
+#desk .columns span:not(:first-child) bdi {display:inline-block;vertical-align:middle}
+#desk > header .btn {flex-shrink:0}
+#desk > header:has(#objectives) {gap:6px;padding-inline:12px}
+#desk > header:has(#objectives) .btn {padding-inline:6px;font-size:20px}
+#desk > header .currentSite,#desk #cash bdi {white-space:normal;line-height:1.08}
+#desk > header .currentSite {overflow-wrap:anywhere;min-width:94px}
+#desk > header span:has(#cargoSummary) {display:grid;grid-template-columns:auto auto;gap:0 5px}
+#desk #cargoSummary {grid-column:1/-1;font:20px pixel;color:#ffdc98;text-align:center}
+#desk .marketTabs #guide {color:#592b2a;background:none;border:2px solid #9f6038;font:21px pixel}
+#desk dialog .payment,#desk dialog .payment+dd {margin:8px 0;padding:8px 10px;font:bold 26px pixel;background:#175953;color:#fff2cc}
+#desk dialog:has(:is(#buy,#sell)) p:last-of-type {border-block:2px solid #b67c4f;padding:10px 0;font-weight:bold}
+#desk .lastTrade {display:flex;align-items:center;gap:10px;justify-content:space-between;border-top:2px solid #b67c4f;padding-top:6px;margin-top:8px;font:20px/1.18 pixel}
+#desk .lastTrade strong {display:block;color:#135950}
+#desk .lastTrade button {flex:none;font:20px pixel;background:#633129;color:#ffefbc;padding:12px}
+#desk .bookDesk :is(th,td) {padding:10px 7px;font-size:20px}
+#desk dialog :is(#buy,#sell),#desk .orderDesk #preview:enabled {
+  border:3px solid #8d4e26;border-image:none;background:#f6c257;box-shadow:inset 0 0 0 3px #ffe699,0 3px #633129;padding-inline:22px
+}
+#desk dialog #cancelPurchase {color:#8b271b}
+#desk .bookDesk tr:nth-child(even) {background:#ae713014}
+#desk .bookDesk th {white-space:nowrap}
+#desk .bookDesk .btn {padding-inline:6px;font-size:20px;min-height:54px}
 #desk #stage[data-view=market] .goodsList span:first-child {display:flex;align-items:center;min-width:0}
 #desk .goodsList bdi {overflow:hidden;line-height:1.2;text-overflow:ellipsis;white-space:nowrap}
 #desk .listings .goodsMark {width:30px;height:30px}

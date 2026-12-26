@@ -47,8 +47,8 @@
 #desk #routeBook .legs b {margin-left:auto;color:#125750}
 #desk .townSign {
   position:absolute;
-  bottom:48px;
-  right:52px;
+  top:36px;
+  right:46px;
   display:flex;
   gap:18px;
   align-items:center;
@@ -61,7 +61,7 @@
 }
 #desk .townSign.coast {background:linear-gradient(110deg,#14505c,#142739f5)}
 #desk .townSign.village {background:linear-gradient(110deg,#41542d,#243530f5)}
-.townSign img {width:96px;height:96px;object-fit:contain}
+.townSign img {width:72px;height:72px;object-fit:contain}
 .townSign small {font:21px pixel;color:#ffdb85}
 .townSign strong {display:block;font:36px pixel;margin-top:6px}
 #desk .cityPanel .businessList div:nth-child(odd) {background:#af773518}
@@ -127,7 +127,7 @@
 #land.generated #chart .site img {width:56px;height:56px;top:1px;margin:0;image-rendering:pixelated;pointer-events:none}
 #land.generated #chart .site.village img {width:46px;height:46px;top:8px}
 #land.generated #chart .site span {
-  box-sizing:border-box;max-width:106px;min-width:0;line-height:22px;font-size:18px;
+  box-sizing:border-box;max-width:106px;min-width:0;line-height:22px;font-size:20px;
   padding:2px;text-overflow:ellipsis;overflow:hidden;pointer-events:none
 }
 #land.generated #chart .site.here::before {top:1px;left:0;width:26px;height:26px}
@@ -140,6 +140,8 @@
 #land.generated #chart .site.port[aria-pressed=true]:not(.here)::after {left:auto;top:23px;border:2px solid #ffde62}
 #land.generated #chart .site:is(:hover,:focus-visible,.here,[aria-pressed=true]) {z-index:3}
 #land.generated #chart .site:focus-visible {outline:2px solid #fff1ad;outline-offset:0}
+#land.generated #chart .site:is(:hover,:focus-visible) {z-index:5}
+#land.generated #chart .site:is(:hover,:focus-visible) span {width:max-content;max-width:none;flex-shrink:0}
 #land.generated #chart.overview .site span {display:none}
 #land.generated #chart.overview .site img {top:12px}
 #land.generated #chart.overview .site.village img {top:20px;width:38px;height:38px}

@@ -49,7 +49,9 @@
       })
   }
 
-  const api={format,cash,parse,marked}
+  // Allow price columns to wrap between denominations, never inside one.
+  const columns=value=>format(value).replace(/[+-]?[\d,.]+ (?:골드|실버|gold|silver)/g,'<bdi>$&</bdi>')
+  const api={format,cash,parse,marked,columns}
   if(typeof window!=='undefined')window.v44Money=api
   if(typeof module!=='undefined')module.exports=api
 })()

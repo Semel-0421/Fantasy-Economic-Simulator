@@ -6,7 +6,11 @@ const {chromium} = require('playwright-core')
 const dir = path.join(__dirname, 'dist')
 const files = fs.readdirSync(dir, {recursive:true}).map(f => f.replaceAll('\\','/'))
 assert(!files.some(f=>/\.wasm$|engine43|legacy|\.csv$|\.ron$|\.cjs$/.test(f)))
-assert.equal(files.filter(f=>f.endsWith('.png')&&!f.startsWith('advisors/')&&!f.startsWith('locals/')).length,371)
+assert.equal(files.filter(f=>f.endsWith('.png')&&!f.startsWith('advisors/')&&!f.startsWith('locals/')).length,375)
+for(const scene of ['meadow','forest','highland','coast']){
+  const png=fs.readFileSync(path.join(dir,'assets/scenes/'+scene+'-pixel.png'))
+  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1672,941],scene)
+}
 assert.equal(files.filter(f=>f.startsWith('advisors/')&&f.endsWith('.png')).length,10)
 assert(fs.readFileSync(path.join(dir,'index.html'),'utf8').includes('<script src="translate.js"></script>'))
 assert(files.includes('world-worker.js'))

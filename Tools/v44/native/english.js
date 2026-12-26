@@ -6,6 +6,12 @@
   if(!window.english)return
   document.documentElement.lang='en'
   const table={
+    '현지 시설':'Local businesses','매물':'For sale','회수 대상':'Reclaim','보유':'Owned','직후 보유 #개':'Held just after ×#','미체결':'Not filled',
+    '수레 화물 #종':'Cart · # kinds','첫 거래 안내':'First trade','매입한 상품을 팔려면':'Selling your goods',
+    '재고가 있는 상품을 고르고 수량을 적으세요. 미리보기에서 체결 수량과 수수료, 지불액을 확인하세요.':'Pick an item in stock and enter a quantity. Preview the fill, fees and payment.',
+    '수요가 있는 곳에서 매도 · 보유품을 누르세요. 수량을 적고 미리보기에서 받을 금액을 확인하세요.':'Find a market with buyers and choose Sell. Enter a quantity and preview what you will receive.',
+    '주문을 확정하면 한 주가 지나갑니다. 미리보기만 닫으면 시간이 흐르지 않아요.':'Confirming takes one week. Closing the preview takes no time.',
+    '확정 즉시 거래됩니다. 이번 주에 산 상품은 영수증에서 전체 취소가 가능한지 확인하세요.':'Trades are immediate. Check the receipt to see if you can cancel the entire purchase this week.',
     // Title and settings
     '세상을 살 수 있는데':'Why Save the World','굳이 구해야 할까?':'When You Can Buy It?','불러오는 중…':'Loading…','저장하는 중…':'Saving…','한 주가 지나갑니다…':'A week passes…','시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':'Preparing the scenario. This can take a few minutes…','판타지 경제 샌드박스':'A Fantasy Economic Sandbox',
     '자유 모드':'Free Mode','새 게임':'New game','이어하기':'Continue','수동 저장':'Manual save','대형 자유 모드':'Large World','5대륙 · 새 게임':'5 continents',
@@ -28,6 +34,7 @@
     '업무·금융에서 국제은행 환전':'Change money: Services','항구 선박 매매':'Ships: ports','교역로 약도 · 목적지 선택으로 항로 확인':'Pick a destination',
     '경로를 유지합니다.':'Route kept.','경로 안내를 종료했습니다.':'Route guidance ended.',
     // Market and receipts
+    '특산품만':'Local only','항구 시장':'Port market','해안 장터':'Coast market','성문 시장':'Gate market','들녘 장터':'Field market','숲속 장터':'Woodland market','산길 장터':'Hill market',
     '매도':'Sell','매입':'Buy','시장 시세':'Market prices','코인':'coins','보유품':'your goods','상품':'Goods','시장가':'Price','재고':'Stock','보유량':'Held','품절':'Sold out',
     '하급':'Low','중급':'Medium','상급':'High','최상급':'Finest','상품 이름 검색':'Search goods','상품 · 납품처 검색':'Search goods or towns','시설 · 위치 검색':'Search businesses or towns','재고 있는 상품만':'In stock only','정렬 기준':'Sort by','#건':'# items','조건에 맞는 항목이 없습니다.':'Nothing matches.','수레에 보유한 상품이 없습니다.':'There are no goods in your cart.',
     '매도 주문':'Sell order','매입 주문':'Buy order','현금 부족분은 예금으로 결제':'Pay any shortfall from my deposit','거래 조건 확인 중…':'Checking the market…',

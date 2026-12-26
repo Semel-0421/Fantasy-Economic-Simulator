@@ -125,14 +125,16 @@
     inStock:r=>!soldOut(r),empty:()=>side==='sell'?'수레에 보유한 상품이 없습니다.':'거래할 상품이 없습니다.',
     columns:[['상품',r=>label(r).split(' · ')[0]],['시장가',r=>r.price],['재고',r=>r.stock],['보유량',r=>r.holding]],
     row:(r,on)=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${on}" class="columns${soldOut(r)?' noTarget':''}">
-      <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${money(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
+      <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${window.v44Money.columns(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
   const story=createStory({stage,button,byId,safe,number,label,trips})
   const extras=createPreferences({stage,button,byId})
   const moments=createMoments({root,byId,number,safe,chime:extras.chime})
   let hasLarge=false,hasStory=false,reportOrigin='map',reportFocus='insights'
   let restoreFocus='save'
-  let screen='map', side='buy', returnTo='market'
+  let screen='map', side='buy', returnTo='market', doorOrigin, localOnly=false
+  const firstMarket=()=>screen==='market' && (!view.story || view.story.id===1)
+  const guide=()=>extras.guide(firstMarket()?view:null)
   const direction=row=>row.side==='sell'?'매도':'매입'
   const unit=row=>row.price==null?row.fills.map(f=>number(f.qty)+'개 × '+money(f.price)).join(' · '):money(row.price)
   let view, selected, quote, quiet=Promise.resolve(), busy=false, hasSlot=false
@@ -176,7 +178,7 @@
       <dt>${preview?'예상 ':''}체결 수량</dt><dd>${number(row.qty)}</dd>
       <dt>단가</dt><dd>${unit(row)}</dd>
       <dt>수수료·세금</dt><dd>${money(row.fee)}</dd>
-      <dt>${row.side==='sell'?'받을 금액':'지불액'}</dt><dd>${money(row.total)}</dd>
+      <dt class="payment">${row.side==='sell'?'받을 금액':'지불액'}</dt><dd>${money(row.total)}</dd>
       <dt>거래 ${preview?'전':'후'} 잔액</dt><dd>${cash(row.balance)}</dd>
       <dt>거래 ${preview?'전':'후'} 보유량</dt><dd>${number(row.holding)}</dd></dl>`
   }
@@ -236,7 +238,7 @@
       const bids=board.bids.map(b=>money(b.price)+' × '+number(b.units)+'개')
       panel.innerHTML=side==='buy'?`<div><b>매입 한도 ${number(board.buyMax)}개</b></div>`:
         `<b>매도 가능 ${number(board.saleable)}개</b><div>현지 매입 수요 · ${bids.join(' / ')||'없음'}</div>`
-      if(!limit) panel.append(reasons[code]||'현재 거래할 수 없습니다.')
+      if(!limit && !(['no_demand','no_bidder'].includes(code) && !bids.length && side==='sell')) panel.append(reasons[code]||'현재 거래할 수 없습니다.')
       preview.disabled=!limit
       return limit
     } catch(error){
@@ -269,14 +271,14 @@
     const moving=!inSettlement(view)
     const trades=view.ledger.filter(r=>!r.action)
     const history=view.ledger.filter(r=>r.action || r.closedLot!=null)
-    head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
-      <span>${icon('calendar')}${view.story?'세계 ':''}${number(view.week)}주차</span>
+    head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}<bdi class="currentSite">${moving?'출발지 · ':''}${atlas.place(view.city)}</bdi>
+      <span>${icon('calendar')}${view.story?'세계 ':''}${number(view.week)}주차${view.holdings?.cart?'<small id="cargoSummary">수레 화물 '+number(view.holdings.cart.length)+'종</small>':''}</span>
       <span id="cash">${icon('coin')}<bdi>현금 ${cash(view.balance)}</bdi></span>
       ${trading?button('view','새로고침'):''}
       ${button('services','업무·금융')}${button('company','상회')}${button('board',view.board.lot?'진행 계약':'납품 의뢰')}${button('nextWeek','한 주 진행')}${button('save',icon('save')+'저장')}`
     const nav=screen==='story'?'':screen==='map'
       ? button('city',moving?'이동 중':'현재지 들어가기',moving)+button('smaller','축소')+button('larger','확대')+button('locate','현 위치')
-      : button('map',icon('compass')+'월드맵')+(trading?button('city','마을·도시'):'')
+      : button('map',icon('compass')+'월드맵')+(trading||screen==='company' && doorOrigin?button('city','마을·도시'):'')
     foot.innerHTML = `${nav}${screen==='ledger'?button('back','돌아가기'):button('ledger',icon('ledger')+'거래 장부')}
       ${button('insights','자료실')}${button('ask','상담')}${button('settings','설정')}<span id="notice" role="status"></span>${screen==='story'?'':button('home','처음으로')}`
     notice(message || (screen==='map'?view.large?'업무·금융에서 국제은행 환전 · 항구 선박 매매':'교역로 약도 · 목적지 선택으로 항로 확인':''))
@@ -337,13 +339,17 @@
       ${view.story?'':'<div id="tradeBoard" role="status">거래 조건 확인 중…</div>'}<form><label for="qty">수량</label>
       <input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="10">
       ${button('preview','미리보기',!view.story)}</form>`:'거래할 상품이 없습니다.'}
-      ${latest?`<hr><small>최근 주문 · ${direction(latest)} · ${label(latest)} · ${number(latest.qty)}개 · ${money(latest.total)}</small>`:''}`
-    const goods=market.html(side==='sell'?view.goods.filter(g=>g.holding>0):view.goods,side==='buy')
+      ${window.v44Places?.recent(view,latest,label,number)??''}`
+    const local=side==='buy'?window.v44Places?.specialties(view.goods,atlas.products(view.node))??[]:[]
+    const rows=side==='sell'?view.goods.filter(g=>g.holding>0):localOnly && local.length?local:view.goods
+    const goods=market.html(rows,side==='buy')
     selected=market.chosen()
-    stage.innerHTML = `<section class="paper listings"><div class="marketTabs"><h2>${icon('market')} 시장 시세</h2>
+    stage.innerHTML = `<section class="paper listings"><div class="marketTabs"><h2>${icon('market')} ${window.v44Places?.marketName(stage.dataset.setting)??'시장 시세'}</h2>
       <button id="buyMode" aria-pressed="${side==='buy'}">매입</button>
-      <button id="sellMode" aria-pressed="${side==='sell'}">매도 · 보유품</button></div>
+      <button id="sellMode" aria-pressed="${side==='sell'}">매도 · 보유품</button>
+      ${firstMarket()?'<button id="guide">첫 거래 안내</button>':''}</div>
       ${goods}</section>
+      ${local.length?'<button id="marketSpecials" aria-pressed="'+localOnly+'">'+goodsIcon(local[0])+'특산품만</button>':''}
       <section class="paper orderDesk">${orderDesk()}</section>`
     const bindDesk=()=>{
       if(byId('useDeposit'))byId('useDeposit').onchange=event=>showBoard(selected.good,event.target)
@@ -587,7 +593,7 @@
         root.inert = false
         const drawn=render([arrival,trade?traded(last):'',trade && last.closedLot==null?'':status].filter(Boolean).join(' · ') || ({cancelPurchase:'매입을 취소했습니다.',save:'저장했습니다.',load:'저장 기록을 불러왔습니다.',loadLarge:'대형 저장 기록을 불러왔습니다.'})[op])
         if(trade && last.qty>0)moments.trade({side:last.side,total:last.total,from:before.cash,to:view.balance,origin,
-          held:stage.querySelector('#item'+last.good+'>:last-child')??stage.querySelector('.orderDesk>small')})
+          held:stage.querySelector('#item'+last.good+'>:last-child')??stage.querySelector('.lastTrade')})
         else {
           moments.stop()
           if(trade)moments.refuse()
@@ -620,7 +626,7 @@
   document.onkeydown = event=>{
     if(event.defaultPrevented||event.isComposing||event.keyCode===229||busy||stage.querySelector('dialog[open]'))return
     if(event.repeat && ['Enter','Escape','F1','F2','F10'].includes(event.key)){event.preventDefault();return}
-    if(event.key==='F3'){event.preventDefault();if(!event.repeat)extras.guide();return}
+    if(event.key==='F3'){event.preventDefault();if(!event.repeat)guide();return}
     const shortcut={F1:'ask',F2:'insights',F10:'settings'}[event.key]
     if(shortcut){event.preventDefault();byId(shortcut)?.click();return}
     if(event.key!=='Escape')return
@@ -628,6 +634,7 @@
     if(!view)return
     if(screen==='insights') {screen=reportOrigin;render('',reportFocus)}
     else if(screen==='ledger') {screen=returnTo;render('','ledger')}
+    else if(screen==='company' && doorOrigin) {screen='city';render('',doorOrigin)}
     else if(screen==='map' && atlas.destination()!=null && !view.journey.active){atlas.select(null);render('','siteSearch')}
     else if(screen==='map') {atlas.reset();render()}
     else {screen=screen==='market'?'city':'map';render()}
@@ -687,7 +694,7 @@
       return
     }
     if(id==='cancelPurchase'){request(id,quote);return}
-    if(id==='guide'){extras.guide();return}
+    if(id==='guide'){guide();return}
     if(id==='settings'){extras.settings();return}
     if(id==='ask'){extras.advice(screen,view);return}
     if(id==='stories'){
@@ -726,12 +733,20 @@
       counter.reset()
       screen='services'
       render()
-    } else if(screen==='services' && target.hasAttribute('data-facility')){
-      firm.reset('offers',Number(target.dataset.facility))
+    } else if(screen==='city' && target.hasAttribute('data-step')){
+      const strip=stage.querySelector('.frontage>div')
+      strip.scrollBy({left:Number(target.dataset.step)*strip.clientWidth})
+    } else if((screen==='city'||screen==='services') && target.hasAttribute('data-facility')){
+      const facility=Number(target.dataset.facility)
+      const f=view.holdings?.facilities.find(row=>row.id===facility && row.node===view.node)
+      if(screen==='city' && !(f?.owned || f?.claim || f?.ask!=null))return
+      doorOrigin=screen==='city'?id:null
+      firm.reset(f?.owned?'owned':f?.claim?'claims':'offers',facility)
       screen='company'
       render()
     } else if(screen==='services' && counter.click(target)) render('',target.dataset.task?'choice':'group')
     else if(id==='company'){
+      doorOrigin=null
       firm.reset()
       screen='company'
       render()
@@ -765,7 +780,7 @@
     } else if(['map','city','market','ledger','back'].includes(id)){
       if(id==='ledger') returnTo=screen
       if(id!=='back') atlas.reset()
-      if(id==='market') market.reset()
+      if(id==='market'){localOnly=false;market.reset()}
       if(id==='map')atlas.resume(view)
       screen=id==='back'?returnTo:id
       render('',id==='back'?'ledger':undefined)
@@ -777,7 +792,8 @@
     } else if(id==='older'||id==='more'){
       atlas.page(id==='older'?-1:1)
       render()
-    } else if(id==='buyMode'||id==='sellMode'){
+    } else if(id==='buyMode'||id==='sellMode'||id==='marketSpecials'){
+      localOnly=id==='marketSpecials' && !localOnly
       side=id==='sellMode'?'sell':'buy'
       market.reset(false)
       render('',id)

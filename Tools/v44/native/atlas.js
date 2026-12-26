@@ -200,6 +200,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     return '<section class="tileFacts" data-tile="'+tile+'"><h3>지도 타일</h3><p>'+features.join(' · ')+
       '</p>'+(works.length?'<h4>시설과 공사</h4><ul>'+works.join('')+'</ul>':'')+'</section>'
   }
+  const specialties=node=>node?.specialties?.map(name=>'<span>'+goodsIcon({name})+label({name})+'</span>').join(' · ')
   function details(v,id){
     const site=v.atlas.nodes.find(n=>n.id===id)
     const node=geography?.nodes[id]
@@ -211,7 +212,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     }
     const terrain={coast:'해안',forest:'숲',hills:'구릉',mountain:'산악',pasture:'목초지',plains:'평원',aether_vein:'에테르 광맥'}
     const tags=(node?.tags??[site.terrain]).map(t=>terrain[t]).filter(Boolean)
-    const products=node?.specialties?.map(name=>goodsIcon({name})+label({name})).join(' · ')
+    const products=specialties(node)
     const places=publicSites(v,id,node,local)
     const listed=listings.filter(f=>f.node===id && f.price!=null)
     const exchange=listed.length?'<h3>거래 가능한 상장 시설</h3><ul>'+listed.map(f=>{
@@ -581,25 +582,33 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const here=nodes.find(n=>n.id===view.node)
     const last=Math.max(0,Math.ceil(localListings.length/5)-1)
     directory=Math.min(directory,last)
-    const port=view.atlas.routes.some(r=>r.terrain===3 && (r.from===here.id || r.to===here.id))
+    const node=geography?.nodes[here.id]
+    const sea=view.atlas.routes.some(r=>r.terrain===3 && (r.from===here.id || r.to===here.id))
+    const port=node?.port??sea
+    const products=specialties(node)
+    if(window.v44Places)stage.dataset.setting=window.v44Places.setting(here,geography,port)
     stage.innerHTML=`<div class="townSign ${port?'coast':here.kind}">
       <img alt="" src="assets/map/towns/${here.kind}.png">
-      <div><small>${kindLabel[here.kind]}${port?' · 바닷길 연결':''}${here.internationalBank?' · 국제은행':''}</small>
+      <div><small>${kindLabel[here.kind]}${sea?' · 바닷길 연결':port?' · 항구':''}${(node?.international??here.internationalBank)?' · 국제은행':''}</small>
       <strong>${place(view.city)}</strong></div></div>
-      <div class="cityPanel paper">
+      <div class="cityPanel paper" tabindex="0" role="region" aria-label="정착지 정보">
       <h2>${icon('home')} ${place(view.city)}</h2>
-      <div class="siteLinks">${infoButton(here.id)} <small>${place(here.nation||'')} ${short(here.region||'')}</small></div>
-      ${tileDetails(here.id)}
+      <div class="siteLinks">${infoButton(here.id)} <small>${[place(here.nation||''),short(here.region||'')].filter(Boolean).join('<br>')}</small></div>
       <div class="townActions">${button('market',icon('market')+'시장 들어가기')}
       ${!view.story?.ended && inSettlement(view) && view.settlement ? button('locals','현지 인물') : ''}</div>
+      ${products?'<h3>특산품</h3><div class="localGoods">'+products+'</div>':''}
+      ${tileDetails(here.id)}
       <hr><h3>현지 상장 시설</h3>
       <div class="businessList">${localListings.slice(directory*5,directory*5+5).map(f=>
         '<div>'+safe(window.names43?.facilityName(f.name)??f.name)+' <small>제'+f.facility+'호</small></div>').join('')||'상장된 시설이 없습니다.'}</div>
-      ${last?`<div class="pagination">${button('older','이전',!directory)} ${directory+1} / ${last+1} ${button('more','다음',directory===last)}</div>`:''}</div>`
-    document.getElementById(focus ?? 'market')?.focus()
+      ${last?`<div class="pagination">${button('older','이전',!directory)} ${directory+1} / ${last+1} ${button('more','다음',directory===last)}</div>`:''}</div>
+      ${window.v44Places?.frontage(view,safe)??''}`
+    const target=document.getElementById(focus)??document.getElementById('market')
+    target?.focus()
   }
   return {place,area,map,city,prepare,details,wallet,refresh,select,
     pin,resume,follow,clearTrip,
+    products:id=>geography?.nodes[id]?.specialties??[],
     isMine:key=>(geography?.mines??['solith_mine','argen_mine']).includes(key),
     itinerary:()=>itinerary,
     repriceOptions(){

@@ -96,7 +96,7 @@ function createPreferences({stage,button,byId}){
       <small>${role}</small><h2 id="extraTitle">${name}</h2><p>${extra}</p>
       <small>${v.week}주차 · 현지 현금 ${window.v44Money.cash(v.balance)}</small></div></div>`)
   }
-  function guide(){
+  function guide(market){
     const pages=[
       ['noah','첫 거래를 준비하려면','월드맵에서 현재지 들어가기를 누르고 시장을 여세요. 상품을 골라 한 개부터 가격과 수수료를 확인해 보세요.','견적만 확인하고 취소하면 자금은 그대로예요.'],
       ['rina','이익을 확인하려면','매입한 상품은 매입 수요가 있는 시장에서 팔 수 있어요. 가격표에 적힌 시세와 실제 주문 견적을 비교해 보세요.','거래 장부에서 매입비와 운송비를 함께 확인하세요. 판매 수령액 전체가 이익은 아니에요.'],
@@ -104,6 +104,13 @@ function createPreferences({stage,button,byId}){
       ['betty','상회와 자금을 관리하려면','개인 지갑, 은행 예금, 상회 자금은 따로 관리해요. 업무·금융의 자산·부채에서 내역을 확인하세요.','대상 목록이 비었다면 해당 업무의 이용 조건을 확인하세요. 공매도에는 거래 이력과 증거금이 필요해요.'],
       ['karin','기록을 남기려면','일반 자유·대형 자유·시나리오에 한 칸씩 있어요. 모든 장이 한 칸을 공유해요.','F1 상담 · F2 자료실 · F3 길잡이 · F10 설정 · Esc 복귀']
     ]
+    if(market){
+      const cancelled=new Set(market.ledger.filter(r=>r.action==='cancelPurchase').map(r=>r.cancelledReceipt))
+      const bought=market.ledger.some(r=>!r.action && r.side!=='sell' && r.qty>0 && !cancelled.has(r.receipt))
+      pages[0]=['noah',bought?'매입한 상품을 팔려면':'첫 거래를 준비하려면',
+        bought?'수요가 있는 곳에서 매도 · 보유품을 누르세요. 수량을 적고 미리보기에서 받을 금액을 확인하세요.':'재고가 있는 상품을 고르고 수량을 적으세요. 미리보기에서 체결 수량과 수수료, 지불액을 확인하세요.',
+        market.story?'주문을 확정하면 한 주가 지나갑니다. 미리보기만 닫으면 시간이 흐르지 않아요.':'확정 즉시 거래됩니다. 이번 주에 산 상품은 영수증에서 전체 취소가 가능한지 확인하세요.']
+    }
     let index=0
     const d=popup('<div class="advice" id="guideBody" aria-live="polite"></div><div class="pagination">'+button('guidePrev','이전')+'<span id="guideCount"></span>'+button('guideNext','다음')+'</div>')
     function draw(){

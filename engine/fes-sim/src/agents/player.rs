@@ -135,6 +135,9 @@ impl PlayerState {
             return Ok(None);
         }
         let (weeks, count) = (r.read_i32()?, r.read_i32()?);
+        if usize::try_from(count).map_or(true, |n| n > r.remaining() / size_of::<i32>()) {
+            return Err(IoError::InvalidLength);
+        }
         let tiles = (0..count).map(|_| r.read_i32());
         let tiles = tiles.collect::<Result<Vec<i32>, IoError>>()?;
         if tiles
@@ -269,5 +272,21 @@ mod tests {
         assert_eq!(read_into(on_tile(6, 0), &saved).as_ref(), Ok(&saved));
         assert!(read_into(on_tile(7, 0), &saved).is_err());
         assert!(read_into(on_tile(6, 0), &on_tile(6, 6)).is_err());
+    }
+
+    #[test]
+    fn a_journey_of_an_impossible_number_of_tiles_is_refused() {
+        let saved = on_tile(6, 5);
+        let mut w = DotNetWriter::new(Vec::new());
+        saved.write(&mut w);
+        let bytes = w.into_inner();
+        let count_at = bytes.len() - 3 * 4;
+        assert_eq!(bytes[count_at..count_at + 4], 2_i32.to_le_bytes());
+        for count in [-1, i32::MIN, 3, i32::MAX] {
+            let mut bad = bytes.clone();
+            bad[count_at..count_at + 4].copy_from_slice(&count.to_le_bytes());
+            let read = on_tile(6, 0).read(&mut DotNetReader::new(&bad), 3);
+            assert_eq!(read, Err(IoError::InvalidLength), "{count} tiles");
+        }
     }
 }

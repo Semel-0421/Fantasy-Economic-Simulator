@@ -2,6 +2,7 @@
 //! not in reach or not paid for (user rule 2026-12-22).
 use super::cap_tests::with_investor;
 use super::*;
+use crate::agents::production::lines::OutputMarkets;
 use crate::agents::production::seed::tests::{
     clear_shelves, coins, goods, held_seed, offer, other_at, run_need, stage, Stage,
 };
@@ -504,8 +505,8 @@ fn a_facility_with_a_crop_is_offered_no_change_of_use() {
     assert!(!offered(1));
 }
 
-/// A shelf that holds the grain sold until the next harvest is no glut: the farm is still
-/// wanted, where without the rule the stock refuses it. Far more than that is a glut.
+/// Where the farm sells, a shelf that holds the grain sold until the next harvest is no glut: the
+/// farm is still wanted, where without the rule the stock refuses it. Far more than that is a glut.
 #[test]
 fn grain_kept_for_the_next_harvest_does_not_stop_a_farm() {
     for (keep, extra, wanted) in [(5, 0, true), (0, 0, false), (5, 5200, false)] {
@@ -513,17 +514,18 @@ fn grain_kept_for_the_next_harvest_does_not_stop_a_farm() {
             mut sim,
             def,
             node,
-            cell,
+            good,
             seller,
             ..
-        } = stage(1);
+        } = stage(1000);
+        let ctx = sim.context();
+        let sold_at = OutputMarkets::of(&ctx.services, ctx.world.get(), ctx.world.get());
+        let (at, cell, _) = sold_at.find(node, fes_core::GoodId(good)).unwrap();
         make_grain_dear(&mut sim, cell);
         let ctx = sim.context_mut();
         let db = std::sync::Arc::make_mut(&mut ctx.services.database);
         db.config.seasons_keep_spoil_permille = keep;
-        let good = ctx.world.get::<MarketStore>().cell_good[cell];
-        let at = ctx.world.get::<MarketStore>().market_for_cell(cell);
-        let weeks = weeks_to_harvest(ctx, at, good);
+        let weeks = weeks_to_harvest(ctx, at as i32, good);
         let markets = ctx.world.get_mut::<MarketStore>();
         markets.weekly_demand[cell] = 1000;
         assert!(markets.consign_owned(cell, seller, 1000 * weeks + 1000 * extra));

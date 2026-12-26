@@ -72,7 +72,8 @@ pub(super) fn validate(
         Account::RelocationCash(_) => journal.relocation_cash_posted,
         Account::Genesis => true,
     };
-    validate_records(journal, goods, valid_account)?;
+    let turn = world.try_get::<SimClock>().map_or(0, |clock| clock.turn);
+    validate_records(journal, goods, turn, valid_account)?;
     validate_metadata(journal, currencies, facilities, groups)?;
     validate_relocation_locations(journal, nodes, groups, merchants)?;
     validate_relocation_accounts(world, journal, nodes, groups)?;
@@ -82,7 +83,7 @@ pub(super) fn validate(
             .try_get::<AgentTable>()
             .map_or(&[], |table| table.group.as_slice()),
         groups,
-        world.try_get::<SimClock>().map_or(0, |clock| clock.turn),
+        turn,
     )?;
     validate_player_sale_costs(journal, currencies)?;
     validate_history(history, nodes, currencies, groups, goods)
@@ -91,6 +92,7 @@ pub(super) fn validate(
 fn validate_records(
     journal: &Journal,
     goods: usize,
+    turn: i32,
     valid_account: impl Fn(Account) -> bool,
 ) -> Result<(), SimError> {
     for record in &journal.records {
@@ -118,6 +120,13 @@ fn validate_records(
         {
             return Err(invalid("invalid accrual record"));
         }
+    }
+    let weeks = || journal.accruals.iter().map(|record| record.week);
+    if !weeks().is_sorted()
+        || weeks().next().is_some_and(|week| week < 0)
+        || weeks().next_back().is_some_and(|week| week > turn)
+    {
+        return Err(invalid("invalid accrual week"));
     }
 
     Ok(())

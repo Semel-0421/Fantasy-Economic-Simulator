@@ -2,6 +2,7 @@
 //! farm needs only a week of its seed on the market.
 use super::cap_tests::with_investor;
 use super::*;
+use crate::agents::production::lines::OutputMarkets;
 use crate::Simulation;
 use fes_core::GoodId;
 use fes_data::defs::AidKind;
@@ -136,6 +137,44 @@ fn a_grade_gap_past_the_input_cap_buys_nothing() {
     assert_eq!(margin(&mut sim, &def), flat, "the cap takes the gap away");
 }
 
+/// Every market `def` at `at` would buy and sell at is empty at the base price and the full plan, but for
+/// `weeks` of each input.
+pub(super) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
+    let ctx = sim.context_mut();
+    let recipe = &ctx.services.database.recipes[def.recipe];
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let sold_at = OutputMarkets::of(&ctx.services, markets, ctx.world.get());
+    let bought = |l: &RecipeLine| find_nearest_market(nodes, markets, at, l.good.0).unwrap();
+    let sold = |l: &RecipeLine| sold_at.find(at, l.good).unwrap().1;
+    let inputs: Vec<_> = recipe
+        .inputs
+        .iter()
+        .map(|l| (bought(l).1, l.quantity))
+        .collect();
+    let outputs: Vec<_> = recipe
+        .outputs
+        .iter()
+        .map(|l| (sold(l), l.quantity))
+        .collect();
+    let markets = ctx.world.get_mut::<MarketStore>();
+    for &(cell, _) in inputs.iter().chain(&outputs) {
+        for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
+            markets.withdraw_owned(cell, lot.owner, lot.units);
+        }
+        let good = markets.cell_good[cell] as usize;
+        markets.price[cell] = markets.good_base_price[good].max(1);
+        markets.stock[cell] = 0;
+    }
+    for &(cell, quantity) in &inputs {
+        markets.stock[cell] += weeks * quantity;
+    }
+    let plan = &mut ctx.world.get_mut::<DemandForecast>().plan;
+    for (cell, _) in inputs.into_iter().chain(outputs) {
+        plan[cell] = Fx::ONE_RAW;
+    }
+}
+
 #[test]
 fn a_farm_is_wanted_with_a_week_of_seed_on_the_market() {
     let mut sim = world();
@@ -157,32 +196,9 @@ fn a_farm_is_wanted_with_a_week_of_seed_on_the_market() {
         })
         .cloned()
         .expect("a farm");
-    let recipe = &db.recipes[def.recipe];
-    let cells = |lines: &[fes_data::defs::RecipeLine]| -> Vec<(i32, usize, i32)> {
-        lines
-            .iter()
-            .map(|l| (l.good.0, cell_of(&sim, l.good.0).unwrap(), l.quantity))
-            .collect()
-    };
-    let (inputs, outputs) = (cells(&recipe.inputs), cells(&recipe.outputs));
-    let markets = sim.context_mut().world.get_mut::<MarketStore>();
-    for &(good, cell, _) in inputs.iter().chain(&outputs) {
-        for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
-            markets.withdraw_owned(cell, lot.owner, lot.units);
-        }
-        markets.price[cell] = markets.good_base_price[good as usize].max(1);
-        markets.stock[cell] = 0;
-    }
-    // Two weeks of each input in stock, short of the four asked of other inputs.
-    for &(_, cell, quantity) in &inputs {
-        markets.stock[cell] += 2 * quantity;
-    }
-    let markets_of: Vec<(i32, usize, i32)> = inputs.into_iter().chain(outputs).collect();
-    let plan = &mut sim.context_mut().world.get_mut::<DemandForecast>().plan;
-    for &(_, cell, _) in &markets_of {
-        plan[cell] = Fx::ONE_RAW;
-    }
     let at = node(&sim);
+    // Two weeks of each input in stock, short of the four asked of other inputs.
+    open_markets(&mut sim, at, &def, 2);
     assert!(with_investor(&mut sim, &db, |i| i.wanted(
         at,
         &def,

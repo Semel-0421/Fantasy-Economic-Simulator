@@ -1,0 +1,12 @@
+{
+  "name": "fes-opening",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "play-check": "node scripts/play-check.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

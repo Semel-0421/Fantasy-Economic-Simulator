@@ -215,9 +215,12 @@ pub struct DemandForecast {
 }
 
 impl DemandForecast {
+    /// The plan of a cell without a maker: full capacity.
+    pub(crate) const START_PLAN: i64 = Fx::ONE_RAW;
+
     pub fn new(cells: usize) -> Self {
         Self {
-            plan: vec![Fx::ONE_RAW; cells],
+            plan: vec![Self::START_PLAN; cells],
             produced: vec![0; cells],
             spoiled: vec![0; cells],
             forecast: vec![0; cells],

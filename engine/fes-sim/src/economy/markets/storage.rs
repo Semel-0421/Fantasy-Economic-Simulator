@@ -234,6 +234,14 @@ impl MarketStore {
         self.storage.balances.keys().filter_map(|key| key.agency)
     }
 
+    /// Drops what an ended agency owes under a coin: no sale is left to pay it.
+    pub(super) fn drop_agency_rests(&mut self, id: i32) {
+        let rest = |key: &StorageKey, balance: &StorageBalance| {
+            key.agency == Some(id) && balance.scaled < PERMILLE
+        };
+        self.storage.balances.retain(|key, owed| !rest(key, owed));
+    }
+
     pub(super) fn remove_market_fee_account(&mut self, seller: Account) -> Vec<(i32, i64)> {
         self.close_commission_account(seller);
         let mut debts = Vec::new();
@@ -378,7 +386,7 @@ impl StorageBook {
 #[cfg(test)]
 mod tests {
     use super::super::MarketStore;
-    use super::{ShelfCustody, StorageBalance, StorageKey};
+    use super::{ShelfCustody, StorageBalance, StorageKey, PERMILLE};
     use crate::stats::Account;
     use crate::world::Component;
     use fes_core::io::{DotNetReader, DotNetWriter};
@@ -481,6 +489,31 @@ mod tests {
             left,
             [(keys[2], 7, 602), (keys[3], 7, 1203), (abroad, 8, 601)]
         );
+    }
+
+    /// Nothing accrues or is sold for an ended agency any more: a rest under a coin can never be
+    /// paid, while whole coins stay a debt of the custodian.
+    #[test]
+    fn an_ended_agency_leaves_no_rest_under_a_coin() {
+        let [owner, custodian] = [1, 2].map(Account::Merchant);
+        let agency = |contract| ShelfCustody {
+            contract,
+            custodian,
+        };
+        let mut market = MarketStore::new(1, 1, 1);
+        for (contract, scaled) in [(5, PERMILLE - 1), (6, PERMILLE), (7, 1)] {
+            let key = StorageKey::for_lot(0, owner, Some(agency(contract)));
+            let balance = StorageBalance {
+                operator: 7,
+                scaled,
+            };
+            market.storage.balances.insert(key, balance);
+        }
+        for ended in [5, 6] {
+            assert_eq!(market.release_agency(0, ended), 0);
+        }
+        assert!(market.agencies_owing_storage().eq([6, 7]));
+        assert_eq!(market.storage_owed_for(0, owner, Some(agency(6))), 1);
     }
 
     #[test]

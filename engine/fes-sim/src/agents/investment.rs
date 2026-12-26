@@ -14,7 +14,7 @@ use super::land::LandState;
 use super::money_ledger::family_at_node;
 use super::orders::DemandForecast;
 use super::places::{allowed, is_land};
-use super::production::lines::find_nearest_market;
+use super::production::lines::{find_nearest_market, GoodsUsed, OutputMarkets};
 use super::production::seed::{buy_seed, needs_seed, seed_cost, SeedSite, SeedTaken};
 use super::purses::PurseState;
 use super::requests::settle::withdraw_facility;
@@ -164,6 +164,8 @@ pub struct InvestmentSystem {
     groups_at: Vec<Vec<i32>>,
     groups_listed: usize,
     rooms: CompanyRooms,
+    /// What each node uses, and so where its facilities sell (`OutputMarkets`).
+    used: GoodsUsed,
 }
 
 impl System for InvestmentSystem {
@@ -250,6 +252,11 @@ impl System for InvestmentSystem {
                 Written::YearOpening,
                 self.rooms.live_rooms(),
             ),
+            LiveValue::new(
+                "InvestmentSystem.used",
+                Written::YearOpening,
+                self.used.live_rows(),
+            ),
         ]
     }
 }
@@ -264,6 +271,7 @@ impl InvestmentSystem {
         for f in 0..facilities.count() {
             self.facilities_at[facilities.node[f] as usize].push(f as i32);
         }
+        self.used = GoodsUsed::of(db, facilities);
         self.groups_listed = 0;
         self.list_new_groups(world.get::<GroupTable>());
         self.rooms.refresh(world, db);
@@ -675,6 +683,7 @@ impl Investor<'_> {
                 TransferKind::Seeding,
             );
         }
+        self.read_uses(self.world.get::<FacilityTable>().node[f]);
         // `seed_still_quoted` and the raised money stand behind this purchase.
         let bought = buy_seed(self.world, self.services, self.db, f);
         debug_assert_eq!(bought, Some(project.seed));
@@ -712,7 +721,15 @@ impl Investor<'_> {
         debug_assert!(id.is_some(), "a weighed founding stands");
         if let Some(id) = id {
             self.sys.facilities_at[node as usize].push(id as i32);
+            self.read_uses(node);
         }
+    }
+
+    /// A founded or changed facility brings its own inputs to the node.
+    fn read_uses(&mut self, node: i32) {
+        let rows = &self.sys.facilities_at[node as usize];
+        let used = &mut self.sys.used;
+        used.refresh(self.db, self.world.get(), node, rows);
     }
 
     fn richest_at(&mut self, node: i32, nation_node: i32) -> i32 {
@@ -797,33 +814,30 @@ impl Investor<'_> {
     fn wanted(&self, node: i32, def: &FacilityDef, scale: Fx) -> bool {
         let markets = self.world.get::<MarketStore>();
         let recipe = &self.db.recipes[def.recipe];
-        let nearest = |good: i32| find_nearest_market(self.nodes, markets, node, good).map(|m| m.1);
-        let planned = recipe
-            .outputs
-            .first()
-            .and_then(|first| nearest(first.good.0));
         let min_plan = self.db.config.investment_min_plan.raw();
-        if planned.is_some_and(|cell| self.world.get::<DemandForecast>().plan[cell] < min_plan) {
-            return false;
-        }
-        for line in &recipe.outputs {
-            let Some(cell) = nearest(line.good.0) else {
+        let sold_at = OutputMarkets::over(self.services, markets, &self.sys.used);
+        for (i, line) in recipe.outputs.iter().enumerate() {
+            let Some((at, cell, _)) = sold_at.find(node, line.good) else {
                 return false;
             };
+            // The forecast plans a maker at the market of its first output.
+            if i == 0 && self.world.get::<DemandForecast>().plan[cell] < min_plan {
+                return false;
+            }
             if markets.price[cell] < markets.good_base_price[line.good.0 as usize] {
                 return false;
             }
             let enough = scale.mul_int(i64::from(line.quantity)) * STOCK_WEEKS_ENOUGH;
             let stock = i64::from(markets.stock[cell]) + i64::from(markets.owned_units(cell));
-            let at = markets.market_for_cell(cell);
-            let weeks = kept_weeks(self.services, at, line.good.0, self.turn);
+            let weeks = kept_weeks(self.services, at as i32, line.good.0, self.turn);
             let weekly = i64::from(markets.weekly_demand[cell]);
             if free_stock(stock, weekly, weeks) > enough {
                 return false;
             }
         }
         for line in &recipe.inputs {
-            let Some(cell) = nearest(line.good.0) else {
+            let nearest = find_nearest_market(self.nodes, markets, node, line.good.0);
+            let Some((_, cell)) = nearest else {
                 return false;
             };
             // A farm's seed is asked for one week: its harvest feeds it after that.
@@ -968,5 +982,7 @@ pub(crate) fn found_facility(
 mod aid_tests;
 #[cfg(test)]
 mod cap_tests;
+#[cfg(test)]
+mod plan_tests;
 #[cfg(test)]
 mod seed_tests;

@@ -238,6 +238,40 @@ fn group_too_long_behind_defaults_and_its_holders_lose_the_face() {
     assert_eq!(sim.context().services.get::<CreditStats>().defaults, 1);
 }
 
+/// Order W7: unpaid interest bears the bond's rate, as with state bonds, and the default comes in
+/// the same week as before.
+#[test]
+fn an_unpaid_coupon_of_a_company_bears_interest_until_the_default() {
+    let mut sim = build_with(&[]);
+    let t = town(&sim, 0);
+    let config = sim.context().services.database.config.clone();
+    let w = &mut sim.context_mut().world;
+    let groups = w.get_mut::<GroupTable>();
+    let g = (0..groups.count())
+        .find(|&i| groups.is_player[i] == 0)
+        .unwrap();
+    w.get_mut::<BondTable>().add(g as i32, t, 1_000_000);
+    let coins = |sim: &Simulation| -> Vec<i64> {
+        (0..continent_count(sim))
+            .map(|c| continent_money(sim, c))
+            .collect()
+    };
+    let mut interest = 0;
+    for week in 1..config.company_default_weeks {
+        sim.context_mut().world.get_mut::<GroupTable>().cash[g] = 0;
+        let before = coins(&sim);
+        run(&mut sim);
+        assert_eq!(coins(&sim), before);
+        interest += config.company_bond_interest.mul_int(1_000_000 + interest) / 52;
+        let bonds = sim.world().get::<BondTable>();
+        assert_eq!((bonds.face[0], bonds.interest[0]), (1_000_000, interest));
+        assert_eq!(bonds.behind_weeks[0], week);
+    }
+    sim.context_mut().world.get_mut::<GroupTable>().cash[g] = 0;
+    run(&mut sim);
+    assert_eq!(sim.world().get::<BondTable>().count(), 0);
+}
+
 // ---- ShareTests (deferred "Listed" test) ----
 
 #[test]

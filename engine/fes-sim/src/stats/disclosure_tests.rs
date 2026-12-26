@@ -151,7 +151,53 @@ fn red_flag_raised_when_receivables_outrun_revenue() {
     assert_eq!(current.flags.quarter_end_spike, Some(true));
     assert_eq!(current.cash_flow.financing, 25);
     assert_eq!(current.cash_flow.operating, 110);
-    assert_eq!(current.balance.claims_due, 5);
+    // Neither the last statement nor the quarter's accruals: only an open debt is owed.
+    assert_eq!(current.balance.claims_due, 0);
+}
+
+#[test]
+fn storage_fees_owed_lower_the_debtors_equity_and_never_add_up() {
+    use crate::economy::{markets::InventoryBasis, MarketStore};
+    let source = fes_data::FileDataSource::new(fes_core::testing::free_data_dir());
+    let mut db = fes_data::database::GameDatabase::load(&source).unwrap();
+    db.config.world_prehistory_weeks = 0;
+    db.config.market_storage_permille_per_week = 1000;
+    let map = fes_data::MapDef::load(&source).unwrap();
+    let builder = crate::SimulationBuilder::new(db, map, 42);
+    let mut sim = builder.with_default_modules().unwrap().build().unwrap();
+    let ctx = sim.context_mut();
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let seat = groups.node[0];
+    let [debtor, operator] = [100, 100].map(|cash| groups.add(0, seat, 0, cash, false));
+    let filing = |ctx: &SimContext, group: i32, prior| {
+        let period = QuarterStats::default();
+        true_statement(ctx, group as usize, &period, prior, None).unwrap()
+    };
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let cell = (0..markets.price.len())
+        .find(|&cell| markets.price[cell] > 0)
+        .unwrap();
+    let basis = InventoryBasis {
+        book: 10,
+        group: None,
+        tax: None,
+    };
+    assert!(markets.consign_owned_with_basis(cell, Account::Group(debtor), 2, basis));
+    let [debtor_before, operator_before] = [debtor, operator].map(|group| filing(ctx, group, None));
+
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let appointed =
+        |_, payer| (payer == Account::Group(debtor)).then_some(Account::Group(operator));
+    assert_eq!(markets.assess_storage_week(0, appointed).unwrap().len(), 1);
+    let owes = filing(ctx, debtor, Some(&debtor_before));
+    let holds = filing(ctx, operator, None);
+
+    let equity = |statement: &Statement| statement.balance.equity.unwrap();
+    let fee = equity(&debtor_before) - equity(&owes);
+    assert!(fee > 0, "the fees are a liability");
+    assert!(equity(&holds) > equity(&operator_before));
+    assert_eq!(owes.balance.claims_due, 0, "no insurance claim is unpaid");
+    assert_eq!(filing(ctx, debtor, Some(&owes)), owes);
 }
 
 #[test]

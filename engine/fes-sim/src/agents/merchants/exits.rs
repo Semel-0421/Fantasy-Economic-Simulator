@@ -92,7 +92,9 @@ impl PayRank {
 pub(crate) fn rank_of(kind: DebtKind) -> PayRank {
     match kind {
         DebtKind::Wage => PayRank::Wage,
-        DebtKind::Shipper | DebtKind::Consignor | DebtKind::AdvanceRefund => PayRank::Client,
+        DebtKind::Shipper | DebtKind::Consignor | DebtKind::AdvanceRefund | DebtKind::Claim => {
+            PayRank::Client
+        }
         DebtKind::Tax | DebtKind::SeveranceTax | DebtKind::TaxRefund => PayRank::Tax,
         DebtKind::EmployerUpkeep
         | DebtKind::EmployerRouteFee

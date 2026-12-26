@@ -7,7 +7,7 @@ use crate::scenario_play;
 use fes_sim::agents::asset_prices::{share_price, Refs};
 use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::share_capital::{outside_cap, outstanding, ShareIssuer};
-use fes_sim::commands::securities::BuyShare;
+use fes_sim::commands::securities::{BuyShare, SellShare};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
@@ -63,6 +63,23 @@ fn workshop_row_is_the_toolsmith_in_its_town() {
     };
     let price = share_price(sim.world(), r, row);
     assert!((12_600..=15_400).contains(&price), "price {price}");
+}
+
+/// Fails today: the workshop's group can pay for 3 of the 20 shares when the rumour comes
+/// (`.superpowers/sdd/m3-after/s2-share-sale.md`).
+#[test]
+#[ignore = "open: the group cannot pay for the shares on the rumour; plays seven full-scale weeks"]
+fn the_shares_can_be_sold_on_the_rumour() {
+    let mut sim = s2();
+    let mut events = Vec::new();
+    buy_workshop(&mut sim, GOLDEN_SHARES);
+    until(&mut sim, 7, &mut events);
+    assert!(dialogs(&events).iter().any(|d| d.0 == "rumour"));
+    let sale = SellShare {
+        facility: workshop(&sim),
+        count: GOLDEN_SHARES,
+    };
+    assert_eq!(sim.preview_queued(&sale).error, None);
 }
 
 #[test]

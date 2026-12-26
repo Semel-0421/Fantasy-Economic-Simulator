@@ -38,6 +38,12 @@ pub fn assert_metal_identity(sim: &Simulation, what: &str) {
     }
 }
 
+/// Rows that keep the coin sound: no emergency, and more deficit years needed for a debasement than the run has.
+pub const SOUND: [&str; 2] = [
+    "emergency.chance_permille,0",
+    "coinage.debase_deficit_years,1000",
+];
+
 /// K4: every continent's coin supply is on or under its path target.
 pub fn assert_on_or_under_path(sim: &Simulation, what: &str) {
     let supply = &sim.world().get::<CurrencyState>().coin_supply;

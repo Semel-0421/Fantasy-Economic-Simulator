@@ -187,6 +187,13 @@ pub struct BondOffers {
     pub funds: Vec<i64>,
 }
 
+impl BondOffers {
+    /// What group `g` offers. One founded after the offers were made has none this turn.
+    pub(crate) fn of_group(&self, g: i32) -> i64 {
+        self.groups.get(g as usize).copied().unwrap_or(0)
+    }
+}
+
 impl Default for BondOffers {
     fn default() -> Self {
         Self {

@@ -212,7 +212,8 @@ fn available_vehicle_room(
 #[derive(Default)]
 pub(crate) struct FacilityRoomMemo {
     available: IntMap<(i32, i32), bool>,
-    rooms: IntMap<(i32, i32, i32), Vec<(i32, i32)>>,
+    /// By (row, origin, destination, good).
+    rooms: IntMap<(i32, i32, i32, i32), i32>,
 }
 
 impl FacilityRoomMemo {
@@ -254,16 +255,10 @@ impl FacilityRoomMemo {
             .entry((row, origin))
             .or_insert_with(|| vehicle_available(ctx, row, origin, inputs, false));
         let room = if available {
-            let rooms = self.rooms.entry((row, origin, good)).or_default();
-            match rooms.iter().find(|&&(to, _)| to == destination) {
-                Some(&(_, room)) => room,
-                None => {
-                    let room =
-                        available_vehicle_room(ctx, row, origin, destination, good, inputs, false);
-                    rooms.push((destination, room));
-                    room
-                }
-            }
+            let room = self.rooms.entry((row, origin, destination, good));
+            *room.or_insert_with(|| {
+                available_vehicle_room(ctx, row, origin, destination, good, inputs, false)
+            })
         } else {
             0
         };

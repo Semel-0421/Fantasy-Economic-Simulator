@@ -16,8 +16,10 @@ use std::mem::size_of;
 
 /// The parts of the table a closing settlement writes, as they were when it began: the debts,
 /// the spin-off claims, the custody ledger, the partnership and exit books, the records of
-/// contracts with an open custody claim or toll and the tax ledger's settlement parts. Liquidation write-offs only grow, so their count is
-/// kept. The settlement leaves the supply rows, the cargo titles and every other part alone.
+/// contracts with an open custody claim or toll and the tax ledger's settlement parts.
+/// Liquidation write-offs only grow while a settlement runs (only `open_quarter` drops some, and
+/// no settlement calls it), so their count is kept. The settlement leaves the supply rows, the
+/// cargo titles and every other part alone.
 #[derive(Clone)]
 pub(super) struct SettlementUndo {
     debts: Vec<Debt>,

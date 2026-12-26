@@ -346,6 +346,9 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     ctx.timed("finish:news", crate::stats::news::finish_week);
     if contracts {
         ctx.timed("finish:utilisation_quarter", utilisation::finish_quarter);
+        // The statistics have closed the quarter and its journal: no posting names a cleared ID.
+        let clear = crate::agents::contracts::finished::clear_finished;
+        ctx.timed("finish:clear_agreements", clear);
     }
     // Plan 4c V0: the year-end snapshot after the last wallet movement of week 51, before the
     // new year's mint; the claim columns follow the group table for a save between turns.

@@ -496,6 +496,11 @@ pub fn mature(world: &mut WorldState, turn: i32) {
             continue;
         }
         let (bank, idle, interest) = (buckets.bank[b], buckets.idle[b], buckets.interest[b]);
+        let waits = buckets.lent[b] != 0 || buckets.open_claims[b] != 0;
+        if waits && idle == 0 && interest == 0 {
+            b += 1;
+            continue;
+        }
         let rows = world.get::<TermDeposits>().rows(b);
         let weights: Vec<i64> = rows
             .iter()
@@ -534,10 +539,10 @@ pub fn mature(world: &mut WorldState, turn: i32) {
         let buckets = world.get_mut::<TermBuckets>();
         buckets.idle[b] = 0;
         buckets.interest[b] = 0;
-        if buckets.lent[b] == 0 && buckets.open_claims[b] == 0 {
-            remove_bucket(world, b);
-        } else {
+        if waits {
             b += 1;
+        } else {
+            remove_bucket(world, b);
         }
     }
 }
@@ -607,43 +612,31 @@ pub fn advertised_rate(
     Fx::from_raw(rate.raw() * (1000 - margin) / 1000 * share / 1000)
 }
 
-/// The permille of `bank`'s open `term` deposits out on loan, -1 with none.
-fn lent_share(world: &WorldState, bank: i32, term: i32) -> i32 {
+/// Writes this week's lent share of every bank's terms: the permille of the open deposits of that
+/// term out on loan, -1 with none.
+fn record_history(world: &mut WorldState, config: &SimulationConfig) {
+    let terms = &config.bank_term_weeks;
+    let banks = world.get::<PrivateBanks>();
     let buckets = world.get::<TermBuckets>();
     let now = turn(world);
-    let (lent, all) = (0..buckets.count())
-        .filter(|&b| buckets.bank[b] == bank && buckets.term[b] == term && buckets.matures[b] > now)
-        .fold((0i64, 0i64), |(l, a), b| {
-            (l + buckets.lent[b], a + buckets.lent[b] + buckets.idle[b])
-        });
-    if all > 0 {
-        (lent * 1000 / all) as i32
-    } else {
-        -1
-    }
-}
-
-/// Writes this week's lent share of every bank's terms.
-fn record_history(world: &mut WorldState, config: &SimulationConfig) {
-    let terms = config.bank_term_weeks.clone();
-    let banks = world.get::<PrivateBanks>().clone();
-    let buckets = world.get::<TermBuckets>();
-    let week = buckets.history_at as usize % HISTORY_WEEKS;
-    let mut shares = Vec::new();
-    for nation in 0..banks.postal.len() as i32 {
-        for bank in banks.of_nation(nation) {
-            for (t, &term) in terms.iter().enumerate() {
-                let share = lent_share(world, bank, term);
-                shares.push((
-                    history_index(terms.len(), slot(&banks, bank), t, week),
-                    share,
-                ));
-            }
+    let mut sums = vec![(0i64, 0i64); banks.postal.len() * 2 * terms.len()];
+    for b in (0..buckets.count()).filter(|&b| buckets.matures[b] > now) {
+        let of_term = terms.iter().enumerate();
+        for (t, _) in of_term.filter(|&(_, &term)| term == buckets.term[b]) {
+            let (lent, all) = &mut sums[slot(banks, buckets.bank[b]) * terms.len() + t];
+            *lent += buckets.lent[b];
+            *all += buckets.lent[b] + buckets.idle[b];
         }
     }
+    let week = buckets.history_at as usize % HISTORY_WEEKS;
+    let count = terms.len();
     let buckets = world.get_mut::<TermBuckets>();
-    for (at, share) in shares {
-        buckets.history[at] = share;
+    for (at, (lent, all)) in sums.into_iter().enumerate() {
+        buckets.history[history_index(count, at / count, at % count, week)] = if all > 0 {
+            (lent * 1000 / all) as i32
+        } else {
+            -1
+        };
     }
     buckets.history_at = (buckets.history_at + 1) % HISTORY_WEEKS as i32;
 }
@@ -685,6 +678,8 @@ fn npc_deposits(world: &mut WorldState, config: &SimulationConfig) {
     if !config.bank_term_weeks.contains(&NPC_TERM_WEEKS) {
         return;
     }
+    // A new deposit moves no rate: those come from the lent shares of past weeks.
+    let mut best = BTreeMap::new();
     for (holder, nation, amount) in placing {
         let custody = match holder {
             Account::Group(g) => paid_in.get(g as usize).copied().unwrap_or(0),
@@ -694,7 +689,10 @@ fn npc_deposits(world: &mut WorldState, config: &SimulationConfig) {
         if rest < LEAST_DEPOSIT {
             continue;
         }
-        let bank = best_bank(world, config, nation, NPC_TERM_WEEKS);
+        let chosen = best.entry(nation);
+        let bank = *chosen.or_insert_with(|| best_bank(world, config, nation, NPC_TERM_WEEKS));
+        #[cfg(feature = "testing")]
+        assert_eq!(bank, best_bank(world, config, nation, NPC_TERM_WEEKS));
         open_deposit(world, config, holder, bank, NPC_TERM_WEEKS, rest);
     }
 }

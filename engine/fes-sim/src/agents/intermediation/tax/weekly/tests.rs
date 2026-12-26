@@ -627,3 +627,63 @@ fn a_passed_part_of_a_tax_debt_leaves_the_attribution() {
         assert!(table.company_tax.valid_allotment_accounts(&world, debts));
     }
 }
+
+/// Plays one quarter of the first company's `period` and assesses it at the next opening.
+fn play_quarter(world: &mut WorldState, nodes: &NodeTable, period: TaxPeriodKey, quarter: i32) {
+    let last = quarter * WEEKS_PER_QUARTER + WEEKS_PER_QUARTER - 1;
+    enter(world, period, last, 100);
+    settle(world, nodes);
+    world.get_mut::<SimClock>().turn = last + 1;
+    assess_at_opening(world, nodes, Fx::ZERO);
+}
+
+#[test]
+fn a_quarter_close_drops_the_assessed_quarters_before_it_and_their_ended_periods() {
+    let (mut world, nodes) = fixture(1_000);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let old = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, old, home);
+    play_quarter(&mut world, &nodes, old, 0);
+    let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+    assert!(ledger.close_period(old, 13));
+    let new = open(&mut world, 13, 0, 300);
+    for quarter in 1..6 {
+        play_quarter(&mut world, &nodes, new, quarter);
+        let ledger = &world.get::<ContractTable>().company_tax;
+        assert_eq!(ledger.periods().keys().collect::<Vec<_>>(), [&new]);
+        assert_eq!(
+            ledger.quarter_payments.keys().collect::<Vec<_>>(),
+            [&TaxQuarterKey {
+                quarter,
+                period: new
+            }]
+        );
+        assert!(ledger.allotment.periods.is_empty());
+        reload_contract_table(&mut world);
+    }
+}
+
+#[test]
+fn an_ended_period_stays_while_an_unpaid_tax_names_it() {
+    let (mut world, nodes) = fixture(0);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let old = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, old, home);
+    play_quarter(&mut world, &nodes, old, 0);
+    let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+    assert!(ledger.close_period(old, 13));
+    let new = open(&mut world, 13, 0, 200);
+    play_quarter(&mut world, &nodes, new, 1);
+    let keeps_old = |world: &WorldState| {
+        let ledger = &world.get::<ContractTable>().company_tax;
+        ledger.periods().contains_key(&old) && ledger.allotment.periods.contains_key(&old)
+    };
+    assert!(keeps_old(&world), "the first quarter's tax is unpaid");
+    reload_contract_table(&mut world);
+
+    world.get_mut::<GroupTable>().cash[0] = 1_000;
+    play_quarter(&mut world, &nodes, new, 2);
+    assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+    assert_eq!(Account::Noble(home).spendable(&world), Some(16));
+    assert!(!keeps_old(&world));
+}

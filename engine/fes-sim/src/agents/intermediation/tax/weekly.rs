@@ -94,6 +94,9 @@ pub(crate) fn settle_weekly_company_tax(
         );
         ledger.pending_quarter = closing;
     }
+    if quarter_end {
+        ledger.prune_settled(first);
+    }
     ledger.settled_week = Some(week);
     Ok(())
 }

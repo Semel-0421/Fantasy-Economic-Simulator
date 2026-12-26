@@ -112,7 +112,7 @@ mod supply_week;
 
 pub(crate) use accept::{accept_supply_arrivals, SupplyArrival, SupplyIntake};
 pub use carriage_plan::fitted_term;
-pub(crate) use carriage_plan::{company_job_bookings, relocation_booked_rows};
+pub(crate) use carriage_plan::{company_job_bookings, relocation_booked_rows, returning_legs};
 pub(crate) use payment::SupplyPayment;
 pub use signing::{buyer_carried_price, carrying_order};
 pub(crate) use supply_week::close_supply_of;
@@ -773,4 +773,4 @@ impl Signer<'_> {
 
 #[cfg(test)]
 #[path = "contract_system_tests.rs"]
-mod tests;
+pub(crate) mod tests;

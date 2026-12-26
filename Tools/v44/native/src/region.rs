@@ -161,7 +161,7 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
         json!({"op":"SellShip","title":"선박 매각","note":"선박이 정박한 항구에서 매각합니다.","options":single(port&&ship.available_at(here),format!("선박 매각 · {resale} 코인"))}),
         json!({"op":"Lobby","title":"정책 로비","note":"회사 설립 후 현지 정부에 정책 변경을 요청합니다. 비용을 지불해도 변경이 보장되지 않습니다.","options":lobby,"input":{"key":"amount","label":"로비 비용(코인)","min":1}}),
         json!({"op":"BuildRoad","title":"도로 포장","note":format!("인접한 육로를 포장합니다. 공사 기간은 {}주입니다.",config.road_build_weeks),"options":roads}),
-        json!({"op":"Bid","title":"경매 입찰","note":"현지 압류 시설에 입찰합니다. 기존 입찰액보다 높은 금액을 입력하세요.","options":bids,"input":{"key":"amount","label":"입찰액(코인)","min":1}}),
-        json!({"op":"SetDisclosure","title":"공시 조정","note":"회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0을 입력하면 해제합니다.","options":disclosure,"input":{"key":"amount","label":"조정액(코인)","min":0}}),
+        json!({"op":"Bid","title":"경매 입찰","note":"현지 압류 시설에 입찰합니다. 기존 입찰액보다 높은 금액을 입력하세요.","options":bids,"input":{"key":"amount","label":"입찰액","min":1}}),
+        json!({"op":"SetDisclosure","title":"공시 조정","note":"회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0 실버를 입력하면 해제합니다.","options":disclosure,"input":{"key":"amount","label":"조정액","min":0}}),
     ]
 }

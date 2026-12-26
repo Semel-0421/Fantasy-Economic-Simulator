@@ -62,6 +62,20 @@ for(const [korean,english] of [
   [' · ',' · '],
   ['모르는 문장','모르는 문장']
 ]) assert.equal(t(korean),english)
+// Use the advertised amount as the player would, including the translated instruction.
+const region=fs.readFileSync(__dirname+'/src/region.rs','utf8')
+const disclosure=region.match(/"op":"SetDisclosure","title":"[^"]+","note":"([^"]+)"/)[1]
+const hint=disclosure.match(/([\d ]+[가-힣]*)(?:을|를) 입력하면 해제합니다\.$/)[1].trim()
+const reset=t(disclosure).match(/Enter (.+) to stop\.$/)[1]
+const {parse}=require('./money.js')
+assert.equal(parse(hint,0),'0','the advertised Korean reset amount is accepted')
+assert.equal(parse(reset,0),'0','the advertised English reset amount is accepted')
+for(const op of ['Bid','SetDisclosure']){
+  const row=region.split('\n').find(line=>line.includes('"op":"'+op+'"'))
+  const label=row.match(/"input":\{"key":"amount","label":"([^"]+)"/)[1]
+  assert.doesNotMatch(label,/코인/)
+  assert.doesNotMatch(t(label),/coins?/)
+}
 // Every Korean text the engine side and the refusals can send has English.
 const left=[]
 for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.rs','src/region.rs','src/orders.rs','src/business.rs','src/immediate.rs','src/session.rs','src/slot.rs','src/journey.rs','src/atlas.rs','src/insights.rs','src/story.rs','adapter.js']){

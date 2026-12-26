@@ -12,7 +12,7 @@ use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{Account, GoodsRecord};
-use crate::world::RouteTable;
+use crate::world::{RoadDistances, RouteTable};
 use fes_core::{Fx, GoodId, QualityGrade};
 
 /// C# `FinanceOrder.Defense`.
@@ -27,6 +27,8 @@ pub struct DefenseSystem {
     value: Vec<i64>,
     carry: Vec<i64>,
     nation_routes: Vec<i64>,
+    /// The build of the distances, and so of the routes, that `nation_routes` counts.
+    routes_build: u64,
     purchases: Vec<(usize, GoodsRecord, crate::economy::markets::LotFill)>,
     /// By market cell, the units the value pass counted for the buyer's reserve; the buy pass
     /// reads them back instead of walking the lots again (a cell's lots change only by its own
@@ -58,7 +60,8 @@ impl System for DefenseSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        if self.spend.is_empty() {
+        let build = ctx.services.get::<RoadDistances>().generation();
+        if self.spend.is_empty() || self.routes_build != build {
             self.prepare(ctx);
         }
         let config = &ctx.services.database.config;
@@ -150,9 +153,10 @@ impl DefenseSystem {
             .filter_map(|key| db.try_get_good(key, QualityGrade::Mid))
             .map(GoodId::base_index)
             .collect();
+        self.routes_build = ctx.services.get::<RoadDistances>().generation();
         let purses = ctx.world.get::<PurseState>();
         let routes = ctx.services.get::<RouteTable>();
-        for r in 0..routes.count() {
+        for r in (0..routes.count()).filter(|&r| !routes.is_trail(r)) {
             let float = purses.node_float[routes.from[r] as usize] as usize;
             if float < nations {
                 self.nation_routes[float] += 1;
@@ -238,9 +242,8 @@ impl DefenseSystem {
         if value <= spend {
             return i64::from(owned);
         }
-        let share = i64::from(owned).wrapping_mul(spend);
-        let mut units = share / value;
-        self.carry[nation] += share % value;
+        let (mut units, rest) = share_of(owned, spend, value);
+        self.carry[nation] += rest;
         if self.carry[nation] >= value {
             self.carry[nation] -= value;
             units += 1;
@@ -248,5 +251,45 @@ impl DefenseSystem {
         let price = if m.price[c] > 0 { m.price[c] } else { 1 };
         let left = (spend - self.paid[nation]) / i64::from(price);
         units.min(left)
+    }
+}
+
+/// `owned * spend / value` in whole units, and the rest in parts of `value`.
+fn share_of(owned: i32, spend: i64, value: i64) -> (i64, i64) {
+    let (share, value) = (i128::from(owned) * i128::from(spend), i128::from(value));
+    ((share / value) as i64, (share % value) as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A nation guards the routes of the map data that leave its places, and no trail.
+    #[test]
+    fn guarded_routes_skip_trails() {
+        let sim = crate::SimulationBuilder::from_data(
+            &fes_data::FileDataSource::new(fes_core::testing::written_roads_data_dir()),
+            42,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let ctx = sim.context();
+        let data = ctx.services.map.routes.len();
+        assert!(ctx.services.get::<RouteTable>().count() > data);
+        let mut system = DefenseSystem::default();
+        system.prepare(ctx);
+        assert_eq!(system.nation_routes.iter().sum::<i64>(), data as i64);
+    }
+
+    #[test]
+    fn a_cells_share_is_exact_for_any_purse() {
+        for spend in [30, 5_000_000_000, 1 << 50] {
+            assert_eq!(
+                share_of(2_000_000_000, spend, 2 * spend),
+                (1_000_000_000, 0)
+            );
+            assert_eq!(share_of(3, spend, 2 * spend), (1, spend));
+        }
     }
 }

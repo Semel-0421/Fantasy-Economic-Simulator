@@ -3,6 +3,9 @@ use crate::agents::cargo::CargoLot;
 use crate::agents::intermediation::carriage::settlement::{
     deadline_damages, delay_penalty, freight_settlement, freight_share, FreightSettlement,
 };
+use crate::agents::intermediation::partnership::purse::{
+    credit_freight, tagged_debt_ended, MemberPurse,
+};
 use crate::agents::intermediation::{
     CarriageTerms, LoadingState, LossCause, Replacement, Settlement, SettlementStatus,
 };
@@ -245,6 +248,13 @@ impl DetailedJob<'_> {
             TransferKind::DelayPenalty,
             &link,
         );
+        if let Account::Group(company) = carrier {
+            let row = self.s.carriage_assignments[&id].row;
+            for paid in [(damages_paid, damages_currency), (penalty_paid, currency)] {
+                let coins = self.in_row_currency(row as usize, paid);
+                tagged_debt_ended(self.book(), company, row, coins);
+            }
+        }
         {
             let progress = self.s.carriage_progress.get_mut(&id).unwrap();
             progress.damages_paid += damages_paid;
@@ -488,6 +498,11 @@ impl DetailedJob<'_> {
             TransferKind::CarriageFreight,
             &links,
         );
+        if let Account::Group(company) = carrier {
+            let row = self.s.carriage_assignments[&id].row;
+            let coins = self.in_row_currency(row as usize, (paid, currency));
+            credit_freight(self.book(), company, coins, &[(row, 1)]);
+        }
         let refunded = self.carriage_payment(
             (escrow, shipper),
             (refund, currency),

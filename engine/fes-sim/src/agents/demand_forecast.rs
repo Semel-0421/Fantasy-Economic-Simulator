@@ -2,21 +2,24 @@
 //! `production.forecast_enabled`, the share of capacity makers selling at each market plan to run
 //! at. Households' wants are carried up the chain through the inputs and aids of the makers they
 //! set running; makers serve their own market first, then what the nation's other markets lack.
+use super::facilities::closing::is_closing;
 use super::facilities::{FacilityTable, OWNER_PLAYER};
 use super::investment::output_scale;
 use super::order_system::QUARTER_WEEKS;
 use super::orders::{DemandForecast, OrderTable};
-use super::production::lines::{find_nearest_market, output_cells, Lines};
+use super::production::lines::{input_cells, output_cells, Lines};
 use super::purses::PurseState;
 use super::requests::post::fillable_units;
 use crate::context::{Services, SimContext};
 use crate::economy::markets::ShelfView;
 use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
+use crate::economy::pricing::fresh::FreshGroups;
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::schedule::TierSchedule;
+use crate::seasons::offer::{free_stock, shelf_weeks};
 use crate::stats::Account;
 use crate::world::{NodeTable, RoadDistances, WorldState};
 use fes_core::{Fx, IndustryTier};
@@ -121,7 +124,7 @@ impl System for DemandForecastSystem {
         let world = &mut ctx.world;
         self.size(world, db, nodes);
         self.measure_markets(world, db, nodes);
-        self.list_makers(world, db, nodes, &lines);
+        self.list_makers(world, db, &lines);
         self.industry.fill(0);
         let markets = world.get::<MarketStore>();
         let state = world.get::<DemandForecast>();
@@ -131,6 +134,7 @@ impl System for DemandForecastSystem {
             cell_good: &markets.cell_good,
             stock: &state.stock_at_start,
             forecast: &state.forecast,
+            kept: shelf_weeks(&ctx.services, markets, turn),
         };
         self.measure_needs(&run);
         for pass in 0..CHAIN_PASSES {
@@ -211,6 +215,8 @@ struct Run<'a> {
     cell_good: &'a [i32],
     stock: &'a [i64],
     forecast: &'a [i64],
+    /// Per cell: weeks a kept seasonal stock must last.
+    kept: Vec<Option<i32>>,
 }
 
 impl Run<'_> {
@@ -283,9 +289,11 @@ impl DemandForecastSystem {
         }
         let state = world.get_mut::<DemandForecast>();
         for (c, &stock) in self.need.iter().enumerate() {
-            let left = (state.stock_at_start[c] + state.produced[c] - stock).max(0);
+            let supplied = state.stock_at_start[c] + state.produced[c] - state.spoiled[c];
+            let left = (supplied - stock).max(0);
             state.stock_at_start[c] = stock;
             state.produced[c] = 0;
+            state.spoiled[c] = 0;
             state.forecast[c] = (state.forecast[c] + left) / 2;
         }
         let orders = world.get::<OrderTable>();
@@ -297,13 +305,7 @@ impl DemandForecastSystem {
     }
 
     /// C# `ListMakers`.
-    fn list_makers(
-        &mut self,
-        world: &WorldState,
-        db: &GameDatabase,
-        nodes: &NodeTable,
-        lines: &Lines,
-    ) {
+    fn list_makers(&mut self, world: &WorldState, db: &GameDatabase, lines: &Lines) {
         self.makers.clear();
         self.lines.clear();
         for &cell in &self.fed_cells {
@@ -313,9 +315,8 @@ impl DemandForecastSystem {
         self.makers_at.fill(-1);
         self.capacity.fill(0);
         let facilities = world.get::<FacilityTable>();
-        let markets = world.get::<MarketStore>();
-        for f in 0..facilities.count() {
-            self.list_maker(facilities, markets, db, nodes, lines, f);
+        for f in (0..facilities.count()).filter(|&f| !is_closing(world, f)) {
+            self.list_maker(facilities, db, lines, f);
         }
         for m in &self.makers {
             let outputs = &db.recipes[m.recipe].outputs;
@@ -327,13 +328,10 @@ impl DemandForecastSystem {
     }
 
     /// C# `ListMaker`.
-    #[allow(clippy::too_many_arguments)]
     fn list_maker(
         &mut self,
         facilities: &FacilityTable,
-        markets: &MarketStore,
         db: &GameDatabase,
-        nodes: &NodeTable,
         lines: &Lines,
         f: usize,
     ) {
@@ -346,7 +344,6 @@ impl DemandForecastSystem {
         if def.tier == IndustryTier::Primary && !config.forecast_primary {
             return;
         }
-        let node = facilities.node[f];
         let Some(cell) = output_cells(lines, f).next().filter(|&c| c >= 0) else {
             return;
         };
@@ -374,8 +371,7 @@ impl DemandForecastSystem {
                 plan: 0,
             });
             self.add_lines(lines, f);
-            self.add_fed_lines(nodes, markets, node, &recipe.inputs);
-            self.add_fed_lines(nodes, markets, node, &recipe.aids);
+            self.add_fed_lines(lines, f);
         }
         self.makers[at as usize].runs +=
             output_scale(facilities.level[f], config).raw() * i64::from(QUARTER_WEEKS);
@@ -385,17 +381,10 @@ impl DemandForecastSystem {
         self.lines.extend(output_cells(lines, f));
     }
 
-    fn add_fed_lines(
-        &mut self,
-        nodes: &NodeTable,
-        markets: &MarketStore,
-        node: i32,
-        lines: &[RecipeLine],
-    ) {
+    /// The cells the facility's inputs, then its aids are bought at.
+    fn add_fed_lines(&mut self, lines: &Lines, f: usize) {
         let first = self.lines.len();
-        self.lines.extend(lines.iter().map(|line| {
-            find_nearest_market(nodes, markets, node, line.good.0).map_or(-1, |(_, c)| c as i32)
-        }));
+        self.lines.extend(input_cells(lines, f));
         for k in first..self.lines.len() {
             let cell = self.lines[k];
             if cell < 0 || self.is_fed[cell as usize] {
@@ -487,7 +476,8 @@ impl DemandForecastSystem {
 
     fn tally(&mut self, run: &Run, c: usize, wanted: i64, sign: i64) {
         let k = self.cell_purse[c] * run.good_count + run.good_of(c);
-        let stock = run.stock[c];
+        let weekly = wanted / i64::from(QUARTER_WEEKS);
+        let stock = free_stock(run.stock[c], weekly, run.kept[c]);
         let need = (wanted - stock).max(0);
         self.need[c] = need;
         self.surplus[k] += sign * (stock - wanted).max(0);
@@ -635,7 +625,7 @@ fn weekly_order(
         demand_mul,
         value.raw(),
     );
-    let weekly_income = Fx::mul_int_raw(
+    let weekly_income = Fx::mul_int_clamped(
         population.population[node],
         population.income_per_head[node],
     );
@@ -645,15 +635,20 @@ fn weekly_order(
         config.luxury_wealth_per_year.raw(),
         config.luxury_wealth_cap.raw(),
     );
-    let wish = weekly(
-        &DemandParams::from_config(config),
-        base,
-        price,
-        anchor,
-        luxury_share(config, &services.database.goods[good]).raw(),
-        population.necessity_weight(node, level, config).raw(),
-        (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
-    );
+    let params = DemandParams::from_config(config);
+    let grouped = world.get::<FreshGroups>().wish(cell, &params, None, price);
+    let own = || {
+        weekly(
+            &params,
+            base,
+            price,
+            anchor,
+            luxury_share(config, &services.database.goods[good]).raw(),
+            population.necessity_weight(node, level, config).raw(),
+            (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
+        )
+    };
+    let wish = grouped.unwrap_or_else(own);
     let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
     let owned = i64::from(shelf.owned_by(cell, buyer))
         .min(wish.units - home)

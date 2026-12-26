@@ -1,40 +1,65 @@
 //! Plain-copy views of the player's position for the front end (spec 7.2): each is `Clone + Send`,
 //! built from the components that own the data, and holds no reference into the world.
 mod coinage;
+mod credibility;
+mod fiscal;
 mod metals;
 pub(crate) use coinage::current_supply;
 pub use coinage::{CoinageView, ContinentCoinage, IssuedRow, NationCoinage};
+pub use credibility::{
+    credibility, ContinentMoney, CredibilityView, HoardRow, MoneyRow, NationCredibility,
+};
+pub use fiscal::{FiscalView, NationFiscal};
 pub(crate) use metals::current_metals;
 pub use metals::{ContinentMetals, MetalsView, NationMetals, TreasureTotal, WorldMetal};
+mod journey;
 mod known_quotes;
 mod private_banks;
 mod publications;
 mod receipt;
+mod seasons;
 mod settlement;
+mod statistics;
+mod stock_market;
+pub(crate) use stock_market::is_listed;
 mod trade_board;
+mod trails;
 mod trip_quote;
+mod walk;
+pub use crate::seasons::forecast::{ForecastRow, YieldBand};
+pub use journey::{journey_quote, JourneyQuote};
 pub use known_quotes::{known_quotes, KnownMarket};
 pub(crate) use private_banks::{bank_figures, guaranteed_face};
 pub use private_banks::{private_banks, BankHere, BankView, PlayerAtBank, PrivateBanksView};
 pub use publications::{
-    coinage, company_filings, metals, newspapers, CompanyFilingView, NewspaperView, PrintedArticle,
+    coinage, company_filings, fiscal, metals, newspapers, CompanyFilingView, NewspaperView,
+    PrintedArticle,
 };
 pub use receipt::{receipt, ReceiptView};
+pub use seasons::{calendar_view, crop_view, forecast_view, CropRow, SeasonRow};
 pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};
+pub use statistics::{macro_release, MacroLineView, MacroView};
+pub use stock_market::{
+    exchange, exchange_of, share_income, stock_markets, unified_exchanges, ListingView,
+    MarginTerms, ShareIncomeView, StockMarketView,
+};
 pub use trade_board::{trade_board, TradeBoard};
+pub use trails::{map_tiles, MapLandView, MapTilesView, MapWorkHolder, MapWorkView};
 pub use trip_quote::{trip_quote, TripQuoteView};
+pub use walk::{player_place, tiles_in_reach, PlayerPlaceView, TileInReach};
 
 use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};
 use crate::agents::banks::{BankState, LoanTable};
 use crate::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
 use crate::agents::contracts::ContractTable;
 use crate::agents::credit::{BillRoom, BondTable};
-use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
+use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
 use crate::agents::player::PlayerState;
-use crate::agents::securities::{ShareTable, ShortTable, VentureTable};
-use crate::agents::share_capital::{outside_cap, outstanding, ShareCapital, ShareIssuer};
+use crate::agents::private_banks::PrivateBanks;
+use crate::agents::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
+use crate::agents::share_capital::{outstanding, ShareCapital, ShareIssuer};
 use crate::agents::ship::PlayerShip;
 use crate::agents::AgentTable;
 use crate::clock::WEEKS_PER_YEAR;
@@ -218,15 +243,28 @@ pub struct HoldingView {
     pub right_price: Fx,
     /// (count, price, lapse turn) in exercise order. The first entry supplies right and right_price.
     pub rights: Vec<(i64, Fx, i32)>,
+    /// The continent whose stock market the share trades on (DEC-152).
+    pub continent: i32,
 }
 
 impl HoldingView {
     fn of(
         world: &crate::world::WorldState,
-        config: &fes_data::SimulationConfig,
+        r: Refs,
         issuer: ShareIssuer,
         (count, price): (i32, i64),
     ) -> Self {
+        let config = &r.db.config;
+        let continent = match issuer {
+            ShareIssuer::Facility(f) => {
+                r.nodes.continent[world.get::<FacilityTable>().node[f as usize] as usize]
+            }
+            ShareIssuer::Venture(v) => world.get::<VentureTable>().continent[v as usize],
+            ShareIssuer::Bank(b) => {
+                let nation = world.get::<PrivateBanks>().nation_of(b);
+                world.get::<AssetMarkets>().nation_continent[nation as usize]
+            }
+        };
         let turn = world.get::<crate::SimClock>().turn;
         let capital = world.try_get::<ShareCapital>();
         let (row, list) = match issuer {
@@ -250,6 +288,7 @@ impl HoldingView {
             right: rights.first().map_or(0, |r| r.0),
             right_price: rights.first().map_or(Fx::ZERO, |r| r.1),
             rights,
+            continent,
         }
     }
 }
@@ -260,7 +299,7 @@ impl HoldingView {
 pub struct SharesView {
     pub shares: Vec<HoldingView>,
     pub ventures: Vec<HoldingView>,
-    /// Shorts, with the nation index of the bank holding the margin in `bank`.
+    /// Shorts, with the group id of the private bank holding the margin.
     pub shorts: Vec<(HoldingView, i32)>,
 }
 
@@ -337,8 +376,16 @@ pub fn cargo(ctx: &SimContext) -> CargoView {
         if facilities.owner[f] != OWNER_PLAYER && facilities.warehouse_claim_until[f] < 0 {
             continue;
         }
-        for (good, quantity) in cargo.collect(warehouse_holder(f as i32)) {
-            warehouses.push((f as i32, good, quantity));
+        let holder = warehouse_holder(f as i32);
+        for (good, stored) in cargo.collect(holder) {
+            let quantity = if facilities.warehouse_claim_until[f] < 0 {
+                stored
+            } else {
+                cargo.untitled_quantity(holder, good)
+            };
+            if quantity > 0 {
+                warehouses.push((f as i32, good, quantity));
+            }
         }
     }
     let ship = ctx.world.get::<PlayerShip>();
@@ -382,12 +429,7 @@ pub fn shares(ctx: &SimContext) -> SharesView {
         .map(|s| {
             let f = table.facility[s];
             let price = share_price(world, r, f as usize);
-            HoldingView::of(
-                world,
-                &r.db.config,
-                ShareIssuer::Facility(f),
-                (table.count[s], price),
-            )
+            HoldingView::of(world, r, ShareIssuer::Facility(f), (table.count[s], price))
         })
         .collect();
     let v = world.get::<VentureTable>();
@@ -396,11 +438,12 @@ pub fn shares(ctx: &SimContext) -> SharesView {
         .map(|i| {
             let price = venture_price(world, &r.db.config, i);
             let issuer = ShareIssuer::Venture(i as i32);
-            HoldingView::of(world, &r.db.config, issuer, (v.player_shares[i], price))
+            HoldingView::of(world, r, issuer, (v.player_shares[i], price))
         })
         .collect();
     let s = world.get::<ShortTable>();
     let shorts = (0..s.count())
+        .filter(|&i| s.seller[i] == PLAYER_HOLDER) // the player's rows only
         .map(|i| {
             let venture = s.venture[i] != 0;
             let price = if venture {
@@ -413,7 +456,7 @@ pub fn shares(ctx: &SimContext) -> SharesView {
             } else {
                 ShareIssuer::Facility(s.asset[i])
             };
-            let holding = HoldingView::of(world, &r.db.config, issuer, (s.shares[i], price));
+            let holding = HoldingView::of(world, r, issuer, (s.shares[i], price));
             (holding, s.bank[i])
         })
         .collect();
@@ -477,14 +520,17 @@ pub struct MapNodeView {
 }
 
 /// One directed route.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct MapRouteView {
     pub from: i32,
     pub to: i32,
     pub turns: i32,
-    /// `RouteTerrain` as its number: 0 road, 1 mountain, 2 river, 3 sea.
+    /// `RouteTerrain` as its number: 0 road, 1 mountain, 2 river, 3 sea, 4 trail.
     pub terrain: u8,
+    pub trail: bool,
+    /// A trail's tiles `(q, r)` from start to end, both included; empty for other routes.
+    pub tiles: Vec<[i32; 2]>,
 }
 
 /// The world's nodes and routes. The map data has no coordinates; the front end lays it out.
@@ -535,6 +581,8 @@ pub fn map(ctx: &SimContext) -> MapView {
                 to: routes.to[r],
                 turns: routes.travel_turns[r],
                 terrain: routes.terrain[r],
+                trail: routes.is_trail(r),
+                tiles: trails::path(ctx, r),
             })
             .collect(),
     }
@@ -556,56 +604,6 @@ pub fn goods(ctx: &SimContext) -> Vec<GoodView> {
 /// Indicative dealer price; executable quantity and payment come from the sale preview.
 pub fn sell_offer(_ctx: &SimContext, price: i32) -> i32 {
     crate::economy::markets::dealer_offer(price)
-}
-
-/// One facility whose shares the bank the player stands in sells (C# `Exchange.Check` passes).
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct ListingView {
-    pub facility: i32,
-    pub name: String,
-    pub node: i32,
-    /// Coins per share at today's price.
-    pub price: i64,
-    pub held: i32,
-    /// Shares still for sale before the group would lose control.
-    pub room: i32,
-}
-
-/// The shares listed where the player stands: none on the road or away from a bank branch.
-pub fn exchange(ctx: &SimContext) -> Vec<ListingView> {
-    let p = ctx.world.get::<PlayerState>();
-    let nodes = ctx.services.get::<NodeTable>();
-    let banks = ctx.services.get::<NodeBanks>();
-    let here = banks.branch_nation(nodes, p.node);
-    if p.is_travelling() || here < 0 {
-        return Vec::new();
-    }
-    let r = Refs {
-        db: &ctx.services.database,
-        nodes,
-        banks,
-    };
-    let t = ctx.world.get::<FacilityTable>();
-    let shares = ctx.world.get::<ShareTable>();
-    (0..t.count())
-        .filter(|&f| {
-            t.owner[f] == OWNER_NPC
-                && t.group[f] >= 0
-                && t.level[f] > 0
-                && !r.db.facilities[t.def_index[f] as usize].state_owned
-                && banks.nation_of(nodes, t.node[f]) == here
-        })
-        .map(|f| ListingView {
-            facility: f as i32,
-            name: r.db.facilities[t.def_index[f] as usize].key.clone(),
-            node: t.node[f],
-            price: share_price(&ctx.world, r, f),
-            held: shares.held(f as i32, PLAYER_HOLDER),
-            room: (outside_cap(&ctx.world, &r.db.config, f) as i32 - shares.outside(f as i32))
-                .max(0),
-        })
-        .collect()
 }
 
 /// A merchant group on the road: from the node it left, to where it arrives, and when.

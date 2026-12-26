@@ -49,7 +49,7 @@ impl ExpectedProfit {
 }
 
 /// A retail intake forecast in the stock owner's currency.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RetailDelivery {
     pub market: i32,
     pub weeks: i32,

@@ -4,7 +4,7 @@
 use super::asset_prices::Refs;
 use super::bank_seizure::dealer_bid;
 use super::banks::BankState;
-use super::credit::BondOffers;
+use super::credit::{settle_liens, BondOffers, PaidLot};
 use super::money_ledger::transfer_to_nation_households;
 use super::private_banks::fund::{FundTable, FundVentureShares};
 use super::production::lines::find_nearest_market;
@@ -44,7 +44,7 @@ pub fn venture_fundamental(world: &WorldState, config: &SimulationConfig, v: usi
         + ventures.stake[v]
         + i64::from(config.venture_value_years) * ventures.profit_year[v].max(0))
         / shares.max(1))
-    .max(1)
+    .max(fes_data::money::LEAST_VENTURE_PRICE)
 }
 
 /// C# `VentureBook.HouseholdShares`: the shares no one else holds.
@@ -56,11 +56,12 @@ pub fn household_shares(world: &WorldState, config: &SimulationConfig, v: usize)
 /// Pays `amount` of venture `v`'s coins to its holders by shares held over shares outstanding.
 pub fn pay_out_venture(
     world: &mut WorldState,
-    config: &SimulationConfig,
+    (offers, r, turn): (&mut BondOffers, Refs, i32),
     nation: i32,
     v: usize,
     amount: i64,
 ) {
+    let config = &r.db.config;
     let shares = outstanding(world, config, ShareIssuer::Venture(v as i32)).max(1);
     let part = |held: i32| amount * i64::from(held) / shares;
     let to_player = part(world.get::<VentureTable>().player_shares[v]);
@@ -82,14 +83,23 @@ pub fn pay_out_venture(
     }
     transfer_to_nation_households(world, nation, payer, to_households, TransferKind::Dividend);
     pay_player(world, nation, payer, to_player, TransferKind::Dividend);
-    let short = {
+    let short: Vec<(i32, i32, i32)> = {
         let shorts = world.get::<ShortTable>();
         shorts
-            .find(true, v as i32)
-            .map(|r| (shorts.bank[r], shorts.shares[r]))
+            .rows_of(true, v as i32)
+            .into_iter()
+            .map(|r| (shorts.seller[r], shorts.bank[r], shorts.shares[r]))
+            .collect()
     };
-    if let Some((bank, sold)) = short {
-        pay_for_short(world, config, (bank, nation), part(sold));
+    for (seller, bank, sold) in short {
+        pay_for_short(
+            world,
+            offers,
+            (r, turn),
+            (seller, bank, nation),
+            part(sold),
+            true,
+        );
     }
 }
 
@@ -302,7 +312,12 @@ impl Voyages<'_> {
 
     fn pay_out(&mut self, v: usize, amount: i64) {
         let nation = self.nation(v);
-        pay_out_venture(self.world, self.config, nation, v, amount);
+        let r = Refs {
+            db: &self.services.database,
+            nodes: self.nodes,
+            banks: self.banks,
+        };
+        pay_out_venture(self.world, (self.offers, r, self.turn), nation, v, amount);
     }
 
     /// The venture's capital comes from a paid issue to the nation's funds (K5, P3b).
@@ -406,7 +421,13 @@ impl Voyages<'_> {
             .get_mut::<MarketStore>()
             .consume_owned(cell, &fills));
         for fill in fills {
-            self.book_fill(fill, (payer, buyer), (price, good), (market, far_continent));
+            self.book_fill(
+                fill,
+                (payer, buyer),
+                (price, good),
+                (market, far_continent),
+                cell,
+            );
         }
         if home != far_continent {
             self.world.journal.link_foreign(home, far_continent, first);
@@ -430,12 +451,14 @@ impl Voyages<'_> {
         (payer, buyer): (Account, Account),
         (price, good): (i64, i32),
         (market, far_continent): (i32, i32),
+        cell: usize,
     ) {
         let value = i64::from(fill.units) * price;
         assert_eq!(
             transfer(self.world, payer, fill.owner, value, TransferKind::Purchase),
             value
         );
+        settle_liens(self.world, fill.owner, PaidLot::whole(cell, &fill, value));
         let sale = GoodsRecord {
             seller: fill.owner,
             buyer,

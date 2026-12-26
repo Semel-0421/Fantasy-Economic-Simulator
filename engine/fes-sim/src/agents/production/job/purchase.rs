@@ -1,6 +1,7 @@
 //! Taking a recipe's inputs: the facility's store first, then its own lots and the sellers in reach.
 use super::survey::CellMarks;
 use super::{clamp, Observation, Observe, ProductionClass, ProductionCost, ProductionJob};
+use crate::agents::credit::PaidLot;
 use crate::agents::production::lines::{input_grades, AID_LINE};
 use crate::economy::markets::LotFill;
 use crate::economy::settlement::inventory_sale_cost;
@@ -139,7 +140,7 @@ impl ProductionJob<'_> {
         lowest
     }
 
-    fn input_basis(
+    pub(super) fn input_basis(
         &self,
         f: usize,
         fill: LotFill,
@@ -194,6 +195,7 @@ impl ProductionJob<'_> {
                 &mut self.player_cash[coin as usize],
             ),
             Account::Noble(id) => (&mut self.facility_cash[f], self.sovereign.noble_cash(id)),
+            Account::CrownPurse(id) => (&mut self.facility_cash[f], self.sovereign.crown_cash(id)),
             Account::BankReserve(nation) => (
                 &mut self.facility_cash[f],
                 &mut self.bank_reserve[nation as usize],
@@ -203,7 +205,24 @@ impl ProductionJob<'_> {
         self.journal.transfer_buffered(record, payer, payee)
     }
 
-    fn buy_input(
+    /// Pays the bills on a sold lot out of what its seller, a facility or a merchant, received.
+    fn settle_liens(&mut self, lot: PaidLot, seller: Account) {
+        self.liens.note(seller, lot);
+        let cash = match seller {
+            Account::Facility(id) => &mut self.facility_cash[id as usize],
+            Account::Merchant(id) => &mut self.merchant_cash[id as usize],
+            _ => return,
+        };
+        self.liens.settle(
+            &mut self.markets.lots,
+            lot,
+            self.journal,
+            (seller, self.p.turn),
+            (cash, self.group_cash),
+        );
+    }
+
+    pub(super) fn buy_input(
         &mut self,
         f: usize,
         cell: usize,
@@ -232,6 +251,7 @@ impl ProductionJob<'_> {
             "facility input purchase was fully funded"
         );
         self.sovereign.paid(seller, value);
+        self.settle_liens(PaidLot::whole(cell, &lot, value), seller);
         let goods = GoodsRecord {
             seller,
             buyer,

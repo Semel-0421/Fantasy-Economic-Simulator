@@ -13,17 +13,23 @@ use fes_sim::agents::bank_npc::merchant_borrower;
 use fes_sim::agents::bank_system::{
     AuctionClosed, BankSystem, CollateralKind, CollateralSeized, LoanRepaid, MarginCalled,
 };
-use fes_sim::agents::cargo::merchant_holder;
+use fes_sim::agents::cargo::{merchant_holder, warehouse_holder, PLAYER_CART};
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
+use fes_sim::agents::private_banks::lender::LenderId;
 use fes_sim::agents::private_banks::PrivateBanks;
+use fes_sim::agents::production::bankruptcy::expire_warehouse_claims;
+use fes_sim::agents::share_income::ShareIncome;
 use fes_sim::agents::{
     AgentTable, AuctionTable, BankState, CargoTable, FacilityTable, GroupTable, IncomeTaxState,
     LandState, LoanTable, NpcLoanTable, PlayerState, ShareTable,
 };
 use fes_sim::commands::bank::{RepayLoan, TakeLoan};
+use fes_sim::commands::trade::MoveCargo;
 use fes_sim::economy::CurrencyState;
+use fes_sim::stats::Account;
+use fes_sim::testing::{dispatch_alone, run_alone};
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::{Command, CommandResult, SimEvent, Simulation, System};
+use fes_sim::{views, Command, CommandResult, SimEvent, Simulation};
 use std::sync::Arc;
 
 const CITY: &str = "aur_n1_r1_c1";
@@ -106,6 +112,27 @@ fn borrow(sim: &mut Simulation, amount: i64) {
     cmd.apply(sim.context_mut());
 }
 
+/// The postal bank of the nation whose branch the player is at: it takes shares and land, which
+/// the national bank does not (Change A, DEC-152).
+fn private_lender(sim: &Simulation) -> LenderId {
+    let nation = common::banks::national_lender(sim);
+    LenderId::bank(sim.world().get::<PrivateBanks>().of_nation(nation)[0])
+}
+
+/// A `TakeLoan` from `private_lender`, given new coins enough to lend.
+fn borrow_on_assets(sim: &mut Simulation, amount: i64) {
+    let lender = private_lender(sim);
+    let bank = lender.group().expect("a private bank") as usize;
+    let c = continent_of(sim, sim.world().get::<PlayerState>().node) as usize;
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<GroupTable>().cash[bank] += 1_000_000;
+    common::credibility::add_supply(world, c, 1_000_000);
+    let lender = lender.0;
+    let cmd = TakeLoan { lender, amount };
+    assert_eq!(CommandResult::Ok, cmd.validate(sim.context()));
+    cmd.apply(sim.context_mut());
+}
+
 fn fund_local_bidder(sim: &mut Simulation, f: usize) {
     let node = sim.world().get::<FacilityTable>().node[f];
     sim.context_mut().world.get_mut::<GroupTable>().add(
@@ -138,8 +165,8 @@ fn add_auction(
 fn run(sim: &mut Simulation) -> Vec<Arc<dyn SimEvent>> {
     let ctx = sim.context_mut();
     let before = ctx.events.turn_log().len();
-    BankSystem.execute(ctx).expect("banks");
-    ctx.dispatch_events().expect("events");
+    run_alone(&mut BankSystem, ctx).expect("banks");
+    dispatch_alone(ctx).expect("events");
     let events = ctx.events.turn_log()[before..].to_vec();
     ctx.clock_mut().advance();
     events
@@ -185,10 +212,7 @@ fn reserves_keep_their_genesis_budget_share_and_take_no_coins_from_the_supply_co
         bank.reserve[nation] + bank.international_reserve[c]
     };
     let before = held(&sim);
-    sim.context_mut()
-        .world
-        .get_mut::<CurrencyState>()
-        .coin_supply[c] += 52_000;
+    common::credibility::add_supply(&mut sim.context_mut().world, c, 52_000);
     run(&mut sim);
     // Only the yearly mint creates coins (Plan 4b C5); the banks hand out none.
     assert_eq!(before, held(&sim));
@@ -217,6 +241,53 @@ fn a_facility_seized_from_the_player_leaves_a_claim_on_its_warehouse_when_an_npc
     let facilities = sim.world().get::<FacilityTable>();
     assert_eq!(OWNER_NPC, facilities.owner[0]);
     assert!(facilities.warehouse_claim_until[0] >= sim.turn());
+}
+
+/// What the player left are the goods without a title (DEC-052); the new operator's returned goods
+/// carry the facility's.
+#[test]
+fn a_claim_on_a_lost_warehouse_is_on_the_goods_the_player_left() {
+    let mut sim = build_sample(QUIET);
+    place_at(&mut sim, CITY, 0);
+    let f = own_city_facility(&mut sim);
+    let turn = sim.turn();
+    let world = &mut sim.context_mut().world;
+    let facilities = world.get_mut::<FacilityTable>();
+    (facilities.owner[f], facilities.warehouse_claim_until[f]) = (OWNER_NPC, turn);
+    let (holder, good, operator) = (warehouse_holder(f as i32), 0, Account::Facility(f as i32));
+    let cargo = world.get_mut::<CargoTable>();
+    cargo.clear(PLAYER_CART);
+    cargo.clear(holder);
+    cargo.change(holder, good, 8);
+    let lot = cargo.take_with_basis(holder, good, 5)[0];
+    cargo.add_titled_lot(holder, good, operator, None, lot);
+    assert_eq!(
+        views::cargo(sim.context()).warehouses,
+        [(f as i32, good, 3)]
+    );
+    let take = |quantity| MoveCargo {
+        facility: f as i32,
+        good,
+        quantity,
+        to_warehouse: false,
+    };
+    take(1).apply(sim.context_mut());
+    let units =
+        |sim: &Simulation, holder| sim.world().get::<CargoTable>().quantity_of(holder, good);
+    assert_eq!((units(&sim, PLAYER_CART), units(&sim, holder)), (1, 7));
+    take(8).apply(sim.context_mut());
+    assert_eq!((units(&sim, PLAYER_CART), units(&sim, holder)), (3, 5));
+    assert!(take(1).validate(sim.context()).reject().is_some());
+
+    sim.context_mut()
+        .world
+        .get_mut::<CargoTable>()
+        .change(holder, good, 2);
+    expire_warehouse_claims(sim.context_mut());
+    assert_eq!(units(&sim, holder), 5);
+    let cargo = sim.context_mut().world.get_mut::<CargoTable>();
+    cargo.take_for_owner(holder, good, operator, 5);
+    assert_eq!(units(&sim, holder), 0);
 }
 
 #[test]
@@ -612,7 +683,7 @@ fn with_land_loan(sim: &mut Simulation, n: usize, share: i64) -> i32 {
     sim.context_mut().world.get_mut::<PlayerState>().node = n as i32;
     sim.context_mut().world.get_mut::<LandState>().player_plots[n] = PLOTS;
     let limit = credit_limit(sim.world(), refs(sim), c);
-    borrow(sim, limit / share);
+    borrow_on_assets(sim, limit / share);
     c
 }
 
@@ -682,7 +753,7 @@ fn falling_shares_are_sold_to_the_group() {
         .add(f as i32, PLAYER_HOLDER, 40);
     world.get_mut::<FacilityTable>().level[f] += 4; // dearer for the loan, then back
     let limit = credit_limit(sim.world(), refs(&sim), c);
-    borrow(&mut sim, limit);
+    borrow_on_assets(&mut sim, limit);
     let world = &mut sim.context_mut().world;
     world.get_mut::<FacilityTable>().level[f] -= 4;
     let group = world.get::<FacilityTable>().group[f] as usize;
@@ -702,6 +773,9 @@ fn falling_shares_are_sold_to_the_group() {
     assert!(seized
         .iter()
         .any(|e| e.kind == CollateralKind::Shares && e.facility == f as i32));
+    // The forced sale is share income of the year (DEC-152); these shares had cost nothing.
+    let income = sim.world().get::<ShareIncome>().year_income[nation as usize];
+    assert!(income > 0, "the lender's sale is taxed as any sale");
 }
 
 #[test]
@@ -747,7 +821,7 @@ fn paying_down_lifts_the_call() {
     let continent = continent_of(&sim, n as i32) as usize;
     sim.context_mut().world.get_mut::<PlayerState>().coins[continent] += balance;
     let repay = RepayLoan {
-        lender: common::banks::national_lender(&sim),
+        lender: private_lender(&sim).0,
         amount: balance / 2,
     };
     assert_eq!(CommandResult::Ok, repay.validate(sim.context()));
@@ -757,4 +831,45 @@ fn paying_down_lifts_the_call() {
         run(&mut sim);
     }
     assert_eq!(PLOTS, sim.world().get::<LandState>().player_plots[n]);
+}
+
+/// Rework 2, item 2: a winning bid is voluntary and never spends the margin a deposit holds on
+/// short sales.
+#[test]
+fn a_winning_bid_leaves_the_short_margin() {
+    use fes_sim::agents::asset_prices::short_required;
+    use fes_sim::agents::private_banks::deposits::{deposit, player_deposit_in};
+    use fes_sim::agents::securities::ShortTable;
+    use fes_sim::stats::Account;
+    let mut sim = build_sample(QUIET);
+    let node = sim.world().get::<FacilityTable>().node[0];
+    let r = refs(&sim);
+    let nation = r.banks.nation_of(r.nodes, node);
+    let continent = continent_of(&sim, node) as usize;
+    let bank = sim.world().get::<PrivateBanks>().of_nation(nation)[0];
+    let listed = {
+        let t = sim.world().get::<FacilityTable>();
+        (1..t.count())
+            .find(|&f| t.owner[f] == OWNER_NPC && t.group[f] >= 0 && t.level[f] > 0)
+            .expect("a company") as i32
+    };
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<FacilityTable>().owner[0] = OWNER_BANK;
+    world
+        .get_mut::<ShortTable>()
+        .add(PLAYER_HOLDER, false, listed, bank, 10);
+    let share = sim.context().services.database.config.short_open_share;
+    let margin = short_required(sim.world(), refs(&sim), bank, share);
+    assert!(margin > 0);
+    let turn = sim.turn();
+    add_auction(&mut sim, 0, nation as usize, turn, 1, true);
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<PlayerState>().coins.fill(0);
+    world.get_mut::<PlayerState>().coins[continent] = margin;
+    deposit(world, Account::Player(continent as i32), bank, margin);
+    world.get_mut::<AuctionTable>().player_bid[0] = margin;
+    run(&mut sim);
+    assert_ne!(OWNER_PLAYER, sim.world().get::<FacilityTable>().owner[0]);
+    let vault = Account::BankVault(bank);
+    assert_eq!(player_deposit_in(sim.world(), vault), margin);
 }

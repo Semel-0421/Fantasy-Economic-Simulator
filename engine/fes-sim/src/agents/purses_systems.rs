@@ -20,7 +20,7 @@ use fes_core::Fx;
 
 /// C# `HouseholdCash.LuxuryTax`: what a node paid beyond the week's necessities, taxed.
 fn luxury_tax(spent: i64, desired_necessity: i64, rate_raw: i64) -> i64 {
-    Fx::mul_int_raw((spent - desired_necessity).max(0), rate_raw)
+    Fx::mul_int_clamped((spent - desired_necessity).max(0), rate_raw)
 }
 
 /// `agents.household_spending`.
@@ -206,38 +206,16 @@ fn settle_sale(
         value: sale.value,
         turn,
     };
-    let (paid, storage) = if markets.commission_enabled() || markets.has_storage_charges() {
-        let cell = markets
-            .try_find_cell(sale.market as usize, sale.good)
-            .expect("cleared consumption market");
-        crate::economy::settlement::cash_market_sale(
-            world,
-            cell,
-            GoodsRecord {
-                value: untaxed,
-                ..goods
-            },
-            Some(reserve),
-            sale.agency,
-        )
-    } else {
-        let paid = transfer_from_buffer(
-            world,
-            Record {
-                payer: buyer,
-                payee: seller,
-                amount: untaxed,
-                kind: TransferKind::Purchase,
-                turn,
-            },
-            reserve,
-        );
-        assert_eq!(paid, untaxed, "household purchase was fully reserved");
-        if let Account::BankReserve(nation) = seller {
-            crate::economy::sovereign_sales::nation_sale_paid(world, nation as usize, paid);
-        }
-        (paid, 0)
+    let cell = markets
+        .try_find_cell(sale.market as usize, sale.good)
+        .expect("cleared consumption market");
+    let payment = GoodsRecord {
+        value: untaxed,
+        ..goods
     };
+    let lot = (sale.sequence, sale.agency);
+    let (paid, storage) =
+        crate::economy::settlement::cash_market_sale(world, cell, payment, Some(reserve), lot);
     world.get_mut::<LaborState>().quarter_spending[purse as usize] += sale.value;
     world
         .price_evidence
@@ -309,7 +287,7 @@ fn consign_if_grown(ctx: &mut SimContext, node: usize, cell: usize) {
     let owner = Account::Households(ctx.world.household_account_node(node as i32));
     let markets = ctx.world.get_mut::<MarketStore>();
     let cap = weeks * i64::from(markets.weekly_demand[cell]);
-    let old = i64::from(markets.owned_by(cell, owner)) + i64::from(markets.held_by(cell, owner));
+    let old = markets.titled_to(cell, owner);
     let room = (cap - old).clamp(0, i64::from(markets.consign_room(cell)));
     let put = i64::from(grown).min(room);
     let good = markets.cell_good[cell];

@@ -1,7 +1,6 @@
 use super::{
     taxable_actor, CompanyTaxLedger, NationalTaxRate, TaxJurisdictionPeriod, TaxPeriodKey,
 };
-use crate::agents::contracts::{SUCCESSION_VERSION, TAX_ALLOTMENT_VERSION};
 use crate::agents::intermediation::state::{Reader, Wire, Writer};
 use crate::clock::WEEKS_PER_QUARTER;
 use fes_core::io::IoError;
@@ -32,9 +31,7 @@ impl CompanyTaxLedger {
         }
     }
 
-    pub(crate) fn read_extension(reader: &mut Reader, version: i32) -> Result<Self, IoError> {
-        let succession = version >= SUCCESSION_VERSION;
-        let allotment = version >= TAX_ALLOTMENT_VERSION;
+    pub(crate) fn read_extension(reader: &mut Reader, allotment: bool) -> Result<Self, IoError> {
         let ledger = Self {
             rates: Wire::read(reader)?,
             periods: Wire::read(reader)?,
@@ -42,21 +39,9 @@ impl CompanyTaxLedger {
             vehicle_books: Wire::read(reader)?,
             quarter_payments: Wire::read(reader)?,
             capitalized: Default::default(),
-            settled_week: if !succession && reader.remaining() == 0 {
-                None
-            } else {
-                Wire::read(reader)?
-            },
-            pending_fx_fees: if !succession && reader.remaining() == 0 {
-                Vec::new()
-            } else {
-                Wire::read(reader)?
-            },
-            pending_quarter: if succession {
-                Wire::read(reader)?
-            } else {
-                None
-            },
+            settled_week: Wire::read(reader)?,
+            pending_fx_fees: Wire::read(reader)?,
+            pending_quarter: Wire::read(reader)?,
             allotment: if allotment {
                 super::allotment::AllotmentLedger::read(reader)?
             } else {

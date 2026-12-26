@@ -1,8 +1,8 @@
-//! Save format of `agents.receipts`, version 2.
+//! Save format of `agents.receipts`, version 3. Version 2 has no liens: a pledged unit was not for sale.
 use super::{
     Escrow, ReceiptBook, ReceiptFill, ReceiptId, ReceiptStatus, SettlementLeg, Side, TradeReceipt,
 };
-use crate::economy::markets::{InventoryBasis, LotFill, ShelfCustody};
+use crate::economy::markets::{HeldLien, InventoryBasis, LotFill, ShelfCustody};
 use crate::economy::{MarketOrder, MarketOrderQuote};
 use crate::stats::{read_account_code, read_kind_code, write_account_code, write_kind_code};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -211,9 +211,27 @@ pub(super) fn write_escrow(w: &mut W, e: &Escrow) {
         write_account_code(account, w);
         w.write_i64(amount).unwrap();
     }
+    write_len(w, e.liens.len());
+    for lien in &e.liens {
+        w.write_u64(lien.bill).unwrap();
+        w.write_u64(lien.sequence).unwrap();
+        w.write_i32(lien.units).unwrap();
+    }
 }
 
-pub(super) fn read_escrow(r: &mut DotNetReader) -> Result<Escrow, IoError> {
+fn read_lien(r: &mut DotNetReader) -> Result<HeldLien, IoError> {
+    let lien = HeldLien {
+        bill: r.read_u64()?,
+        sequence: r.read_u64()?,
+        units: r.read_i32()?,
+    };
+    if lien.units <= 0 {
+        return bad();
+    }
+    Ok(lien)
+}
+
+pub(super) fn read_escrow(r: &mut DotNetReader, version: i32) -> Result<Escrow, IoError> {
     let order = read_order(r)?;
     let quote = read_quote(r)?;
     let coins = (0..read_len(r)?)
@@ -227,11 +245,19 @@ pub(super) fn read_escrow(r: &mut DotNetReader) -> Result<Escrow, IoError> {
     if coins.iter().any(|&(_, a)| a < 0) || deposit.is_some_and(|(_, a)| a <= 0) {
         return bad();
     }
+    let liens = if version >= 3 {
+        (0..read_len(r)?)
+            .map(|_| read_lien(r))
+            .collect::<Result<_, _>>()?
+    } else {
+        Vec::new()
+    };
     Ok(Escrow {
         order,
         quote,
         coins,
         deposit,
+        liens,
     })
 }
 
@@ -267,7 +293,7 @@ fn write_receipt(w: &mut W, t: &TradeReceipt) {
     .unwrap();
 }
 
-fn read_receipt(r: &mut DotNetReader) -> Result<TradeReceipt, IoError> {
+fn read_receipt(r: &mut DotNetReader, version: i32) -> Result<TradeReceipt, IoError> {
     let id = ReceiptId(r.read_u64()?);
     let request = if r.read_bool()? {
         Some(r.read_u64()?)
@@ -288,7 +314,7 @@ fn read_receipt(r: &mut DotNetReader) -> Result<TradeReceipt, IoError> {
         .map(|_| read_leg(r))
         .collect::<Result<Vec<_>, _>>()?;
     let escrow = if r.read_bool()? {
-        Some(read_escrow(r)?)
+        Some(read_escrow(r, version)?)
     } else {
         None
     };
@@ -328,14 +354,18 @@ pub(super) fn write_book(book: &ReceiptBook, w: &mut W) {
     }
 }
 
-pub(super) fn read_book(r: &mut DotNetReader) -> Result<ReceiptBook, IoError> {
+pub(super) fn read_book(r: &mut DotNetReader, version: i32) -> Result<ReceiptBook, IoError> {
+    // Version 1 names a deposit's bank by its nation.
+    if !(2..=3).contains(&version) {
+        return bad();
+    }
     let next = r.read_u64()?;
     let mut book = ReceiptBook {
         next,
         ..ReceiptBook::default()
     };
     for _ in 0..read_len(r)? {
-        let receipt = read_receipt(r)?;
+        let receipt = read_receipt(r, version)?;
         if receipt.id.0 >= next || book.receipts.contains_key(&receipt.id.0) {
             return bad();
         }

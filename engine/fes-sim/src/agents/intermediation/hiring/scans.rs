@@ -220,34 +220,6 @@ fn group_rows_by(ctx: &SimContext, step: usize, wanted: &BTreeSet<i32>) -> BTree
     rows
 }
 
-/// Sum of the positive cash of the rows `count` accepts, saturating at `i64::MAX`. Every term is
-/// at least zero, so the sum does not depend on how the rows are grouped.
-pub(super) fn positive_row_cash(ctx: &SimContext, count: impl Fn(usize) -> bool + Sync) -> i64 {
-    positive_row_cash_by(ctx, AGENT_STEP, count)
-}
-
-fn positive_row_cash_by(
-    ctx: &SimContext,
-    step: usize,
-    count: impl Fn(usize) -> bool + Sync,
-) -> i64 {
-    let cash = &ctx.world.get::<AgentTable>().cash;
-    let parts = ranges(ctx, "opening_scans/agents", cash.len(), step, |part| {
-        part.filter(|&row| count(row))
-            .fold(0i64, |sum, row| sum.saturating_add(cash[row].max(0)))
-    });
-    let total = parts.into_iter().fold(0i64, i64::saturating_add);
-    #[cfg(feature = "testing")]
-    assert_eq!(
-        total,
-        (0..cash.len())
-            .filter(|&row| count(row))
-            .fold(0i64, |sum, row| sum.saturating_add(cash[row].max(0))),
-        "parallel row cash"
-    );
-    total
-}
-
 #[cfg(test)]
 #[path = "scans_tests.rs"]
 mod tests;

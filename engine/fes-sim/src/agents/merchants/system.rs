@@ -3,6 +3,15 @@
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
 use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
+use super::exits::{
+    dormancy::{is_dormant, revive_dormant},
+    estate::pay_estates,
+    list_bankrupts,
+    own_debts::collect_own_debts,
+    step_down_vehicles,
+    waits::end_held_arrivals,
+    BankruptcyCause,
+};
 use super::job::{DetailedJob, JobGroups, JobPlaces, JobRules, JobState, Scratch};
 use super::needs::refresh_needs;
 use super::statics::Statics;
@@ -10,6 +19,7 @@ use super::traits::MerchantTraitTable;
 use super::AgentTable;
 use crate::agents::groups::insurance_guild;
 use crate::agents::intermediation::carriage::utilisation;
+use crate::agents::intermediation::custody;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::private_banks::resolution::resting;
@@ -20,6 +30,7 @@ use crate::agents::{
 };
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -30,6 +41,7 @@ use crate::world::{
 };
 use fes_core::det::det_hash;
 use fes_core::Fx;
+use std::collections::BTreeMap;
 
 /// `agents.merchants`. Its fields are scratch and caches; none carries state across turns that
 /// the saved sections do not determine.
@@ -37,7 +49,8 @@ use fes_core::Fx;
 pub struct MerchantSystem {
     /// C# `IdleMerchantBehavior` instead of `ArbitrageMerchantBehavior`.
     idle: bool,
-    // A route with no capacity retains irrelevant scratch from the last active turn.
+    // A route with no capacity retains irrelevant scratch from the last active turn. The origins
+    // are those of the table this turn's budgets were made on.
     #[cfg(feature = "testing")]
     live_route_origins: Vec<i32>,
     statics: Option<Statics>,
@@ -117,10 +130,8 @@ impl System for MerchantSystem {
         ctx.world.probe().stop("merchants/run_flow", mark);
         super::aggregate::probe_flow_nodes(ctx, &self.pool);
         #[cfg(feature = "testing")]
-        if self.live_route_origins.is_empty() {
-            self.live_route_origins
-                .clone_from(&ctx.services.get::<RouteTable>().from);
-        }
+        self.live_route_origins
+            .clone_from(&ctx.services.get::<RouteTable>().from);
         ctx.timed("merchants/record_utilisation", utilisation::record_week);
         Ok(())
     }
@@ -346,17 +357,13 @@ impl MerchantSystem {
             ),
             field("MerchantSystem.scratch.trip_stats", x.trip_stats.to_vec()),
             field(
-                "MerchantSystem.scratch.bankrupt",
-                self.scratch.bankrupt.iter().map(|&x| x as i64).collect(),
-            ),
-            field(
                 "MerchantSystem.scratch.insolvent",
                 self.scratch.insolvent.iter().map(|&x| x as i64).collect(),
             ),
             field(
-                "MerchantSystem.scratch.relocating_rows",
+                "MerchantSystem.scratch.resting_rows",
                 self.scratch
-                    .relocating_rows
+                    .resting_rows
                     .iter()
                     .map(|&x| x as i64)
                     .collect(),
@@ -379,7 +386,9 @@ impl MerchantSystem {
     /// trait table it used.
     pub fn run_detailed(&mut self, ctx: &mut SimContext) -> MerchantTraitTable {
         ctx.timed("merchants/refresh_tolls", refresh_tolls);
-        if self.statics.is_none() {
+        let build = ctx.services.get::<RoadDistances>().generation();
+        let built = |statics: &Statics| statics.routes_build == build;
+        if !self.statics.as_ref().is_some_and(built) {
             self.statics = Some(Statics::new(ctx));
         }
         let traits = MerchantTraitTable::new(&ctx.services.database.config);
@@ -387,13 +396,15 @@ impl MerchantSystem {
         traits
     }
 
-    /// The rows a relocation holds and the rows of estates whose custody is pending.
+    /// The rows a relocation holds, the dormant rows and the rows of estates whose custody is pending.
     fn prepare_job_rows(&mut self, ctx: &SimContext) {
-        self.scratch.relocating_rows.clear();
-        self.scratch.relocating_rows.extend(
-            (0..ctx.world.get::<AgentTable>().count())
-                .filter(|&row| row_is_committed(&ctx.world, row as i32)),
-        );
+        self.scratch.resting_rows.clear();
+        self.scratch
+            .resting_rows
+            .extend((0..ctx.world.get::<AgentTable>().count()).filter(|&row| {
+                let row = row as i32;
+                row_is_committed(&ctx.world, row) || is_dormant(&ctx.world, row)
+            }));
         self.scratch.insolvent.clear();
         self.scratch.insolvent.extend(
             ctx.world
@@ -473,12 +484,29 @@ impl MerchantSystem {
         ctx.timed("merchants/accept_supply_arrivals", |ctx| {
             crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals)
         });
+        self.settle_own_debts(ctx);
+    }
+
+    /// The rows pay their own debts, and those that stay insolvent are bankrupt.
+    fn settle_own_debts(&mut self, ctx: &mut SimContext) {
+        end_held_arrivals(ctx);
+        ctx.timed("merchants/own_debts", |ctx| {
+            let mut budget = ExchangeBudget::take(&mut ctx.world);
+            collect_own_debts(ctx, &mut budget);
+            pay_estates(ctx, &mut budget);
+            custody::retry_escrows(ctx, &mut budget);
+            budget.put_back(&mut ctx.world);
+        });
         let mark = ctx.world.probe().timer();
-        let mut bankrupt = std::mem::take(&mut self.scratch.bankrupt);
-        bankrupt.extend_from_slice(&self.scratch.insolvent);
-        bankrupt.sort_unstable();
-        bankrupt.dedup();
-        go_bankrupt_all(ctx, bankrupt.into_iter().map(|a| a as usize));
+        revive_dormant(ctx);
+        step_down_vehicles(ctx);
+        let mut bankrupt: BTreeMap<i32, BankruptcyCause> =
+            list_bankrupts(ctx).into_iter().collect();
+        for &row in &self.scratch.insolvent {
+            bankrupt.entry(row).or_insert(BankruptcyCause::OwnDebt);
+        }
+        let bankrupt = bankrupt.into_iter();
+        go_bankrupt_all(ctx, bankrupt.map(|(row, cause)| (row as usize, cause)));
         self.record_trip_stats(ctx);
         ctx.world.probe().stop("merchants/bankruptcies", mark);
     }
@@ -527,12 +555,85 @@ impl Caches {
     }
 }
 
+/// The cells where facilities lack inputs this week, each lack worth its cap less what a unit
+/// consigned there bears for a week: the operator's charges (where the node has an operator) and
+/// the good's spoilage.
+fn fill_consign_rooms(ctx: &SimContext, rooms: &mut super::consign::ConsignRooms) {
+    use crate::agents::production::demand::FacilityDemand;
+    use crate::economy::settlement::market_operator;
+
+    let Some(demand) = ctx.services.try_get::<FacilityDemand>() else {
+        return;
+    };
+    let markets = ctx.world.get::<MarketStore>();
+    let starts = &markets.market_cell_start;
+    let goods = &ctx.services.database.goods;
+    for cell in demand.cells() {
+        let node = starts.partition_point(|&start| start as usize <= cell) - 1;
+        let operated = market_operator(&ctx.world, markets, node as i32).is_some();
+        let good = &goods[markets.cell_good[cell] as usize];
+        let spoil = i64::from(good.traits.spoil_permille);
+        rooms.add(cell, demand.at(cell), |cap| {
+            let charge = if operated {
+                markets.consign_charge(cell, cap)
+            } else {
+                0
+            };
+            cap - charge - (cap * spoil + 999) / 1_000
+        });
+    }
+}
+
+/// The dealers' schedules of the cells where facilities lack inputs this week: each cell's
+/// households' schedule (from `priced`, in cell order) with the facilities' bands after it.
+fn facility_bids(
+    ctx: &SimContext,
+    dealers: &[i32],
+    priced: &[(usize, crate::economy::markets::WholesaleBids)],
+) -> Vec<(usize, crate::economy::markets::WholesaleBids)> {
+    use crate::agents::production::demand::FacilityDemand;
+    use crate::economy::markets::WholesaleBids;
+
+    let Some(demand) = ctx.services.try_get::<FacilityDemand>() else {
+        return Vec::new();
+    };
+
+    let groups = ctx.world.get::<GroupTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    let starts = &markets.market_cell_start;
+    let mut out = Vec::new();
+    for cell in demand.cells() {
+        let node = starts.partition_point(|&start| start as usize <= cell) - 1;
+        let end = starts[node] as usize + markets.market_cell_count[node] as usize;
+        let dealer = dealers.get(node).copied().unwrap_or(-1);
+        if cell >= end || dealer < 0 || groups.cash[dealer as usize] <= 0 {
+            continue;
+        }
+        if markets.price[cell] <= fes_data::money::MOST_PRICE_WITHOUT_BID {
+            continue;
+        }
+        let household = priced
+            .binary_search_by_key(&cell, |&(c, _)| c)
+            .ok()
+            .map(|at| priced[at].1.clone());
+        let target = (node as i32, cell);
+        if let Some(bids) =
+            WholesaleBids::with_facility_lacks(ctx, target, dealer, household, demand.at(cell))
+        {
+            out.push((cell, bids));
+        }
+    }
+    out
+}
+
 impl MerchantSystem {
     fn prepare_wholesale_bids(&mut self, ctx: &SimContext) {
         use crate::economy::markets::WholesaleBidPass;
 
         self.scratch.resale_room.clear();
         self.scratch.wholesale_bids.clear();
+        self.scratch.consign.clear();
+        fill_consign_rooms(ctx, &mut self.scratch.consign);
         if ctx.services.database.config.lod_mode == 2 {
             return;
         }
@@ -561,7 +662,10 @@ impl MerchantSystem {
         drop(evaluators);
         #[cfg(feature = "testing")]
         self.check_wholesale_bids(ctx, &bids);
+        let facility = facility_bids(ctx, dealers, &bids);
         self.scratch.wholesale_bids.extend(bids);
+        // A cell's schedule with the facilities' bands replaces its households' one.
+        self.scratch.wholesale_bids.extend(facility);
     }
 
     /// The pass must price exactly the cells, in the order, of one `WholesaleBids::at` per cell
@@ -612,7 +716,6 @@ impl MerchantSystem {
         x.cell_bits.resize(markets * goods.div_ceil(64), 0);
         x.cells_before.resize(markets * goods.div_ceil(64), 0);
         x.cell_words = 0;
-        x.bankrupt.clear();
         let banks = ctx.world.get::<PrivateBanks>();
         let groups = ctx.world.get::<GroupTable>();
         let share = if db.config.hedge_fee.raw() > 0 {

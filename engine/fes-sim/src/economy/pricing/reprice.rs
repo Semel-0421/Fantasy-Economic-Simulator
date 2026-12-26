@@ -1,12 +1,13 @@
 //! The price step of one market cell (C# `PriceParams`, `PriceCell`, `PriceKernel`) and C#
 //! `PriceUpdateJob`, ported as a plain loop over markets in order.
 use super::consumption::{Books, Scratch, Tally};
-use super::decay::decay_loss;
 use super::foreign::SupplyDraft;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::MarketStore;
 use crate::probe::Counter;
+use crate::seasons::offer::kept_cell;
 use fes_core::Fx;
+use fes_data::money::LEAST_PRICE_PULL;
 use fes_data::SimulationConfig;
 
 /// Pricing constants in raw Q16.
@@ -17,10 +18,6 @@ pub struct PriceParams {
     pub anchor_raw: i64,
     pub stock_pressure_raw: i64,
     pub min_price: i32,
-    /// Share of raw stock above cover lost a week, in permille (0 = no storage loss).
-    pub decay_permille: i32,
-    /// Weeks of a cell's own weekly demand that stay safe from the storage loss.
-    pub decay_cover_weeks: i32,
 }
 
 impl PriceParams {
@@ -31,8 +28,6 @@ impl PriceParams {
             anchor_raw: c.price_anchor_rate.raw(),
             stock_pressure_raw: c.stock_pressure.raw(),
             min_price: c.min_price,
-            decay_permille: c.market_decay_permille,
-            decay_cover_weeks: c.market_decay_cover_weeks,
         }
     }
 }
@@ -81,17 +76,17 @@ pub fn step(
         step_raw = -max_step;
     }
 
-    // Pull toward the anchor; at least one coin per update unless the market presses the other way.
+    // Pull toward the anchor; at least `LEAST_PRICE_PULL` per update unless the market presses the other way.
     let anchor = Fx::round_shift(i64::from(base_price).wrapping_mul(anchor_mul_raw));
     let current = i64::from(cell.price);
     let gap = anchor - current;
     let mut pull = Fx::round_shift(gap.wrapping_mul(p.anchor_raw).wrapping_mul(elapsed));
-    if pull == 0
+    if pull.abs() < LEAST_PRICE_PULL
         && gap != 0
         && p.anchor_raw != 0
         && (pressure_raw == 0 || (pressure_raw > 0) == (gap > 0))
     {
-        pull = if gap > 0 { 1 } else { -1 };
+        pull = gap.clamp(-LEAST_PRICE_PULL, LEAST_PRICE_PULL);
     }
 
     let mut next = current + Fx::round_shift(current.wrapping_mul(step_raw)) + pull;
@@ -127,8 +122,8 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         return 0;
     }
     let titles = b.fx.titles(b.markets, cell);
-    if !b.fx.has_foreign() && !titles.agency && titles.free == 0 {
-        // A home-currency walk of a shelf without free units finds no fill.
+    if !b.fx.has_foreign() && !titles.agency && titles.offered == 0 {
+        // A home-currency walk of a shelf with nothing on offer finds no fill.
         b.fx.world.probe().count(Counter::PricingBuyEmptySkipped, 1);
         // The walk counts into a dropped sink, so testing and release counters agree. `buy`
         // runs on the calling thread only (it holds the books mutably), never in a worker.
@@ -170,6 +165,7 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         fills += 1;
         let value = units * price;
         b.cash.consumption_sales.push(ConsumptionSale {
+            sequence: lot.sequence,
             agency: lot.agency,
             basis: lot.basis,
             basis_currency: lot.basis_currency,
@@ -327,6 +323,7 @@ impl Reprice {
             );
         }
         b.necessity_met[short.market] += bought.min(short.necessities);
+        b.unmet[short.cell] = short.units - bought;
         // Unfilled wishes influence the price but cannot remove goods from either inventory.
         b.markets.cleared_demand[short.cell] = (short.units - bought) as i32;
     }
@@ -364,13 +361,12 @@ impl Reprice {
         } else {
             i64::from(titles.open)
         };
-        let stepped = self.stepped(s, market, c, level, b.markets, available, titles.physical);
-        self.apply_step(market, c, b, stepped);
+        let stepped = self.stepped(s, market, c, level, b.markets, available);
+        self.apply_step(c, b, stepped);
     }
 
     /// The numbers the price step leaves in cell `c`, read from the cell alone: `available` is
-    /// its stock on offer and `physical` its units on the shelf.
-    #[allow(clippy::too_many_arguments)]
+    /// its stock on offer.
     pub(super) fn stepped(
         &self,
         s: &Scratch<'_>,
@@ -379,7 +375,6 @@ impl Reprice {
         level: usize,
         m: &MarketStore,
         available: i64,
-        physical: i32,
     ) -> Stepped {
         let value_mul = s.value_mul(market, c, m);
         let sold = i64::from(m.sold_owned[c]);
@@ -389,11 +384,19 @@ impl Reprice {
             i64::from(m.cleared_demand[c]) + i64::from(m.demand[c]) + sold,
         );
         let weekly = cleared / self.level_elapsed[level].max(1);
+        let elapsed = self.level_elapsed[level];
+        let (stock, supply) = match s.kept.get(c).copied().flatten() {
+            Some(shelf) => {
+                let stock = offered + shelf.due;
+                kept_cell(stock, shelf.weeks, s.min_offer_weeks, elapsed)
+            }
+            None => (offered - deposits, deposits),
+        };
         let mut cell = PriceCell {
             price: m.price[c],
             prev_price: m.prev_price[c],
-            stock: MarketStore::clamp_to_non_negative_int(offered - deposits),
-            supply: MarketStore::clamp_to_non_negative_int(deposits),
+            stock: MarketStore::clamp_to_non_negative_int(stock),
+            supply: MarketStore::clamp_to_non_negative_int(supply),
             demand: cleared,
         };
         let base_price = m.good_base_price[m.cell_good[c] as usize];
@@ -405,30 +408,17 @@ impl Reprice {
             &mut cell,
             m.input_bid[c],
         );
-        let decays = self.params.decay_permille > 0 && m.good_raw[m.cell_good[c] as usize] == 1;
-        let loss = if decays {
-            decay_loss(
-                i64::from(physical),
-                i64::from(weekly),
-                i64::from(self.params.decay_cover_weeks),
-                i64::from(self.params.decay_permille),
-                i64::from(self.level_elapsed[level]),
-            )
-        } else {
-            0
-        };
         Stepped {
             price: cell.price,
             prev_price: cell.prev_price,
             demand: cell.demand,
             cleared,
             weekly,
-            loss,
         }
     }
 
-    /// Writes a stepped cell and charges its storage loss to the owners.
-    pub(super) fn apply_step(&self, market: usize, c: usize, b: &mut Books, stepped: Stepped) {
+    /// Writes a stepped cell.
+    pub(super) fn apply_step(&self, c: usize, b: &mut Books, stepped: Stepped) {
         let m = &mut *b.markets;
         m.sold_owned[c] = 0;
         m.deposited_owned[c] = 0;
@@ -438,24 +428,6 @@ impl Reprice {
         m.price[c] = stepped.price;
         m.prev_price[c] = stepped.prev_price;
         m.demand[c] = stepped.demand;
-        if stepped.loss <= 0 {
-            return;
-        }
-        let probe = b.fx.world.probe();
-        probe.count(Counter::PricingSpoilCells, 1);
-        probe.count_with(Counter::PricingSpoilLots, || m.titled_lot_count(c) as u64);
-        let (_, lots) = m.spoil_with_owners(c, stepped.loss);
-        b.fx.shelf_changed(m, c);
-        let held = m.owned_by(
-            c,
-            crate::stats::Account::Households(b.fx.world.household_account_node(market as i32)),
-        );
-        b.cash.spoilage.push(crate::stats::losses::MarketSpoilage {
-            market,
-            cell: c,
-            remaining_consigned: i64::from(held),
-            lots,
-        });
     }
 }
 
@@ -467,7 +439,6 @@ pub(super) struct Stepped {
     demand: i32,
     cleared: i32,
     weekly: i32,
-    loss: i64,
 }
 
 #[path = "reprice/step_survey.rs"]
@@ -477,3 +448,7 @@ pub(crate) use step_survey::STEP_MARKETS;
 #[cfg(test)]
 #[path = "reprice/market_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "reprice/kept_tests.rs"]
+mod kept_tests;

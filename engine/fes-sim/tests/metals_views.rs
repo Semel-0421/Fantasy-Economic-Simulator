@@ -154,7 +154,7 @@ fn nation_rows_balance() {
     coins.add_fine(0, 0, 1800, 0, MetalSource::Melted);
     coins.offer_bullion(0, 0, 5);
     coins.settle_offer(0, 0, 2);
-    coins.strike(0, c, 4, 0, &rules);
+    coins.strike((0, 1000), c, (4, 0), &rules);
     close(&mut sim, 2);
     let view = metals(sim.context());
     let r = &view.nations[0];
@@ -186,7 +186,7 @@ fn world_rows_balance() {
     f.other_out[0] = 400;
     let coins = world.get_mut::<Coinage>();
     coins.add_fine(0, 0, 2000, 0, MetalSource::Bought);
-    coins.strike(0, c, 1, 0, &rules);
+    coins.strike((0, 1000), c, (1, 0), &rules);
     let view = metals(sim.context());
     assert_eq!(view.world.len(), 2);
     assert_eq!(

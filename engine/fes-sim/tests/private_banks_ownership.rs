@@ -23,6 +23,7 @@ use fes_sim::commands::private_bank::{
     BuyBankShare, RedeemFundUnits, SellBankShare, SetBankPolicy,
 };
 use fes_sim::commands::securities::TakeUpRight;
+use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::Account;
 use fes_sim::{Command, CommandResult, Simulation};
@@ -311,6 +312,45 @@ fn one_share_sells_at_a_fractional_price() {
     assert_conserved(&sim, "after the sale");
 }
 
+/// C6: a share sold for less than a coin is still a trade: its cost leaves the basis as a loss
+/// and the licence clock starts.
+#[test]
+fn a_share_sold_below_a_coin_closes_its_basis() {
+    use fes_sim::agents::securities::ShortLicences;
+    use fes_sim::agents::share_income::{Holding, ShareIncome};
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    give_player(&mut sim, trade, 1);
+    player_at_branch(&mut sim, NATION);
+    let income = sim.context_mut().world.get_mut::<ShareIncome>();
+    income.opened(Holding::Bank(trade), 100);
+    let fundamental = fundamental_price(sim.world(), refs(&sim), trade);
+    let half = Fx::from_permille(500) / fundamental;
+    let markets = sim.context_mut().world.get_mut::<AssetMarkets>();
+    let m = markets.stock(markets.nation_continent[NATION]);
+    markets.premium[m] = half.raw();
+    let price = share_price(sim.world(), refs(&sim), trade);
+    assert!(price.raw() > 0 && price < Fx::ONE, "a price below a coin");
+    idle_households(&mut sim, 1_000);
+    let c = continent(&sim);
+    sim.context_mut()
+        .world
+        .get_mut::<ShortLicences>()
+        .first_trade[c] = -1;
+    let sale = SellBankShare {
+        bank: trade,
+        count: 1,
+    };
+    assert_eq!(sale.validate(sim.context()), CommandResult::Ok);
+    sale.apply(sim.context_mut());
+    assert_eq!(held(&sim, trade, PLAYER_HOLDER), 0);
+    let income = sim.world().get::<ShareIncome>();
+    assert_eq!(income.year_income[NATION], -100, "the cost is a loss");
+    let turn = sim.context().turn();
+    assert_eq!(sim.world().get::<ShortLicences>().first_trade[c], turn);
+    assert_conserved(&sim, "after the sale");
+}
+
 fn right_of(sim: &Simulation, bank: i32) -> i64 {
     let rights = &sim.world().get::<ShareCapital>().rights;
     rights
@@ -331,16 +371,18 @@ fn profit(sim: &mut Simulation, bank: i32, cash: i64, profit: i64) {
 }
 
 #[test]
-fn treasury_dividend_goes_to_the_wallet() {
+fn treasury_dividend_goes_to_the_purse() {
     let mut sim = world();
     let [postal, _] = banks(&sim);
     let cash = 4 * start(&sim, postal);
     profit(&mut sim, postal, cash, 100_000);
     let wallet = sim.world().get::<BankState>().reserve[NATION];
+    let purse = sim.world().get::<Fiscal>().crown[NATION];
     desk(&mut sim, |d| d.pay_dividends());
     let dividend = 100_000 * 500 / 1000;
-    let gained = sim.world().get::<BankState>().reserve[NATION] - wallet;
+    let gained = sim.world().get::<Fiscal>().crown[NATION] - purse;
     assert_eq!(gained, dividend / 2);
+    assert_eq!(sim.world().get::<BankState>().reserve[NATION], wallet);
     assert_conserved(&sim, "after the dividend");
     assert_shares_identity(&sim, "after the dividend");
 }
@@ -579,6 +621,17 @@ fn consolidation_moves_no_share_of_the_bank() {
 }
 
 #[test]
+fn a_consolidation_leaves_the_bank_a_share() {
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    for left in [1_000, 100, 10, 1, 1] {
+        desk(&mut sim, |d| d.consolidate_shares(trade, 10));
+        assert_eq!(outstanding(&sim, trade), left);
+    }
+    assert_shares_identity(&sim, "after the consolidations");
+}
+
+#[test]
 fn consolidation_comes_before_an_issue_when_the_price_is_low() {
     let mut sim = world();
     let [_, trade] = banks(&sim);
@@ -709,4 +762,28 @@ fn each_change_of_the_share_count_emits_its_own_event() {
     );
     assert_conserved(&sim, "after every change");
     assert_shares_identity(&sim, "after every change");
+}
+
+/// Few shares of a large bank on a dear exchange: the price is still the premium times the value.
+#[test]
+fn a_share_price_follows_the_premium_at_any_size() {
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    let r = refs(&sim);
+    let continent = r.nodes.continent[r.banks.nation_node(r.nodes, NATION as i32) as usize];
+    let world = &mut sim.context_mut().world;
+    let markets = world.get_mut::<AssetMarkets>();
+    let m = markets.stock(continent);
+    markets.premium[m] = Fx::from_int(10).raw();
+    for coins in [1_000_000, 5_000_000_000, 1 << 45] {
+        set_capital(&mut sim, trade, coins);
+        sim.context_mut()
+            .world
+            .get_mut::<PrivateBanks>()
+            .shares_outstanding[trade as usize] = 20;
+        let value = fundamental_price(sim.world(), refs(&sim), trade);
+        assert!(value.raw() >= Fx::from_int(coins / 20).raw());
+        let price = share_price(sim.world(), refs(&sim), trade);
+        assert_eq!(price.raw(), 10 * value.raw(), "{coins}");
+    }
 }

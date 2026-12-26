@@ -5,7 +5,7 @@
 //! phase, before the turn's last steps, so a record and the view after the same turn may differ by
 //! what those steps move: bank capital, and fund value where share prices move (choice 7, accepted).
 use crate::agents::asset_prices::{Refs, PLAYER_HOLDER};
-use crate::agents::balance_sheet::credit_limit;
+use crate::agents::balance_sheet::credit_limit_at;
 use crate::agents::banks::BankState;
 use crate::agents::finance::{event_kind::CREDIT_CRUNCH, FinanceState};
 use crate::agents::groups::KIND_POSTAL_BANK;
@@ -121,6 +121,8 @@ pub struct BankView {
     pub policy_min: BankPolicy,
     pub policy_max: BankPolicy,
     pub player: PlayerAtBank,
+    /// Its terms for margin credit (K2: the bank's terms, not law).
+    pub margin_terms: super::MarginTerms,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -208,7 +210,8 @@ fn loan_room(ctx: &SimContext, lender: LenderId) -> (i64, String) {
     let (world, r) = (&ctx.world, refs(ctx));
     let last_week = Some(ctx.turn() + r.db.config.loan_term_weeks);
     let continent = local_continent(ctx) as i32;
-    let room = credit_limit(world, r, continent).min(lendable(world, r, lender, last_week));
+    let room =
+        credit_limit_at(world, r, continent, lender).min(lendable(world, r, lender, last_week));
     (room, String::new())
 }
 
@@ -312,6 +315,7 @@ fn bank_view(ctx: &SimContext, bank: i32, lent: &[i64]) -> BankView {
         fund_fee_permille: config.bank_fund_fee_permille,
         guarantee_reserve: Account::BankGuarantee(bank).spendable(world).unwrap_or(0),
         guaranteed_face: guaranteed_face(world, bank),
+        margin_terms: super::MarginTerms::of(config),
         policy: policy(world, config, bank),
         policy_min: POLICY_MIN,
         policy_max: POLICY_MAX,
@@ -340,7 +344,7 @@ fn here(ctx: &SimContext) -> BankHere {
     let post_office = has_post_office(world, node);
     let places = 0..r.nodes.count() as i32;
     let destinations = places.filter(|&to| to != node && office_nation(world, to) == nation);
-    let pays = paying_account(world, r.nodes, r.banks, node).map(|account| match account {
+    let pays = paying_account(world, r, node).map(|account| match account {
         Account::BankVault(bank) => LenderId::bank(bank).0,
         _ => national.0,
     });

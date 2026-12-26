@@ -4,7 +4,7 @@
 //! (legs) made while it settled. Ids are monotonic per save slot; previews never issue one.
 use crate::commands::RejectReason;
 use crate::context::SimContext;
-use crate::economy::markets::LotFill;
+use crate::economy::markets::{HeldLien, LotFill};
 use crate::economy::{MarketOrder, MarketOrderQuote};
 use crate::event_record::SimEventRecord;
 use crate::stats::{Account, TransferKind};
@@ -13,6 +13,8 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
 
 mod codec;
+#[cfg(test)]
+mod lien_tests;
 mod requests;
 mod validation;
 #[cfg(test)]
@@ -95,6 +97,8 @@ pub struct Escrow {
     pub quote: MarketOrderQuote,
     pub coins: Vec<(i32, i64)>,
     pub deposit: Option<(Account, i64)>,
+    /// The bills' claims on the pledged units it took.
+    pub liens: Vec<HeldLien>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,6 +142,12 @@ impl ReceiptBook {
         self.receipts
             .values()
             .filter(|r| r.status == ReceiptStatus::Open)
+    }
+
+    /// The liens on the pledged units open purchases took.
+    pub(crate) fn held_liens(&self) -> impl Iterator<Item = HeldLien> + '_ {
+        let escrows = self.open().filter_map(|receipt| receipt.escrow.as_ref());
+        escrows.flat_map(|escrow| escrow.liens.iter().copied())
     }
 
     pub fn all(&self) -> impl Iterator<Item = &TradeReceipt> {
@@ -213,15 +223,15 @@ impl Component for ReceiptBook {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         codec::write_book(self, w);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
-        *self = codec::read_book(r)?;
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        *self = codec::read_book(r, version)?;
         Ok(())
     }
 }

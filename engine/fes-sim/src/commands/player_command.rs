@@ -7,6 +7,8 @@ use super::facility::{
     BuyFacility, ExpandFacility, FoundCompany, MoveFacilityCash, RepurposeFacility,
     SetFacilityControl,
 };
+use super::hoard::{BuyHoard, SellHoard};
+use super::journey::PlannedJourney;
 use super::licenses::{BuyLicense, BuyShip, BuyTradeLicense, Lobby, SellShip};
 use super::mining::BuyMiningRight;
 use super::places::{BuildRoad, BuyPlot, JoinGuild, MoveGuildHallCargo, SellPlot};
@@ -23,10 +25,12 @@ use super::trade::{
     BuyGoods, CancelPurchase, ConsignGoods, MoveCargo, SellGoods, WithdrawConsignment,
 };
 use super::travel::{Travel, WaitOnRoad};
+use super::walk::{LeaveGoods, WalkTiles};
 use super::Command;
 use crate::agents::private_banks::BankPolicy;
 use crate::agents::receipts::ReceiptId;
 use crate::stats::fraud::FraudMethod;
+use crate::world::{Criterion, Way};
 
 /// One C# `ICommand` per variant, with the same fields. Ids are dense indices; enum-typed C#
 /// fields (`GuidanceAxis`, `ControlMode`, `PolicyKind`, `AssetMarketKind`, `TradeLicenseKind`) are
@@ -128,12 +132,14 @@ pub enum PlayerCommand {
         count: i32,
     },
     BuyShortLicence {
-        kind: u8,
+        continent: i32,
+        bank: i32,
     },
     SellShort {
         venture: bool,
         asset: i32,
         count: i32,
+        bank: i32,
     },
     CoverShort {
         venture: bool,
@@ -168,10 +174,30 @@ pub enum PlayerCommand {
     },
     Travel {
         destination: i32,
+        #[cfg_attr(feature = "serde", serde(default))]
+        way: Option<Way>,
+        guards: bool,
+        insurance: bool,
+    },
+    /// One of the three ways of `journey_quote`, with the order it was quoted for.
+    PlannedJourney {
+        destination: i32,
+        way: Criterion,
+        order: [Criterion; 3],
         guards: bool,
         insurance: bool,
     },
     WaitOnRoad,
+    /// Free movement over tiles, each beside the one before.
+    WalkTiles {
+        tiles: Vec<i32>,
+        guards: bool,
+    },
+    /// Leaves goods on the tile where the player stands: they are lost.
+    LeaveGoods {
+        good: i32,
+        quantity: i32,
+    },
     BuyVentureShare {
         venture: i32,
         count: i32,
@@ -217,6 +243,16 @@ pub enum PlayerCommand {
     RedeemFundUnits {
         bank: i32,
         units: i64,
+    },
+    BuyHoard {
+        bank: i32,
+        coins: i64,
+    },
+    SellHoard {
+        bank: i32,
+        issuer: i32,
+        fineness: i32,
+        coins: i64,
     },
     BuyBankShare {
         bank: i32,
@@ -327,15 +363,17 @@ impl PlayerCommand {
             P::BuildRoad { destination } => Box::new(BuildRoad { destination }),
             P::BuyShare { facility, count } => Box::new(BuyShare { facility, count }),
             P::SellShare { facility, count } => Box::new(SellShare { facility, count }),
-            P::BuyShortLicence { kind } => Box::new(BuyShortLicence { kind }),
+            P::BuyShortLicence { continent, bank } => Box::new(BuyShortLicence { continent, bank }),
             P::SellShort {
                 venture,
                 asset,
                 count,
+                bank,
             } => Box::new(SellShort {
                 venture,
                 asset,
                 count,
+                bank,
             }),
             P::CoverShort {
                 venture,
@@ -372,16 +410,6 @@ impl PlayerCommand {
                 quantity,
                 to_warehouse,
             }),
-            P::Travel {
-                destination,
-                guards,
-                insurance,
-            } => Box::new(Travel {
-                destination,
-                guards,
-                insurance,
-            }),
-            P::WaitOnRoad => Box::new(WaitOnRoad),
             P::BuyVentureShare { venture, count } => Box::new(BuyVentureShare { venture, count }),
             P::SellVentureShare { venture, count } => Box::new(SellVentureShare { venture, count }),
             P::TakeRequest { request, quantity } => Box::new(TakeRequest { request, quantity }),
@@ -394,16 +422,50 @@ impl PlayerCommand {
                 method,
                 amount,
             }),
-            P::SetFacilityRequests { facility, on } => {
-                Box::new(SetFacilityRequests { facility, on })
-            }
-            other => other.into_private_bank_command(),
+            other => other.into_travel_command(),
         }
     }
 
-    fn into_private_bank_command(self) -> Box<dyn Command> {
+    fn into_travel_command(self) -> Box<dyn Command> {
         use PlayerCommand as P;
         match self {
+            P::Travel {
+                destination,
+                way,
+                guards,
+                insurance,
+            } => Box::new(Travel {
+                destination,
+                way,
+                guards,
+                insurance,
+            }),
+            P::PlannedJourney {
+                destination,
+                way,
+                order,
+                guards,
+                insurance,
+            } => Box::new(PlannedJourney {
+                destination,
+                way,
+                order,
+                guards,
+                insurance,
+            }),
+            P::WaitOnRoad => Box::new(WaitOnRoad),
+            P::WalkTiles { tiles, guards } => Box::new(WalkTiles { tiles, guards }),
+            P::LeaveGoods { good, quantity } => Box::new(LeaveGoods { good, quantity }),
+            other => other.into_bank_or_request_command(),
+        }
+    }
+
+    fn into_bank_or_request_command(self) -> Box<dyn Command> {
+        use PlayerCommand as P;
+        match self {
+            P::SetFacilityRequests { facility, on } => {
+                Box::new(SetFacilityRequests { facility, on })
+            }
             P::PrivateBankTransfer { bank, amount } => {
                 Box::new(PrivateBankTransfer { bank, amount })
             }
@@ -420,6 +482,18 @@ impl PlayerCommand {
             }),
             P::BuyFundUnits { bank, coins } => Box::new(BuyFundUnits { bank, coins }),
             P::RedeemFundUnits { bank, units } => Box::new(RedeemFundUnits { bank, units }),
+            P::BuyHoard { bank, coins } => Box::new(BuyHoard { bank, coins }),
+            P::SellHoard {
+                bank,
+                issuer,
+                fineness,
+                coins,
+            } => Box::new(SellHoard {
+                bank,
+                issuer,
+                fineness,
+                coins,
+            }),
             P::BuyBankShare { bank, count } => Box::new(BuyBankShare { bank, count }),
             P::SellBankShare { bank, count } => Box::new(SellBankShare { bank, count }),
             P::SetBankPolicy { bank, policy } => Box::new(SetBankPolicy { bank, policy }),
@@ -504,11 +578,12 @@ from_command! {
     BuildRoad { destination },
     BuyShare { facility, count },
     SellShare { facility, count },
-    BuyShortLicence { kind },
+    BuyShortLicence { continent, bank },
     SellShort {
                 venture,
                 asset,
-                count
+                count,
+                bank
             },
     CoverShort {
                 venture,
@@ -532,10 +607,20 @@ from_command! {
             },
     Travel {
                 destination,
+                way,
+                guards,
+                insurance
+            },
+    PlannedJourney {
+                destination,
+                way,
+                order,
                 guards,
                 insurance
             },
     WaitOnRoad {},
+    WalkTiles { tiles, guards },
+    LeaveGoods { good, quantity },
     BuyVentureShare { venture, count },
     SellVentureShare { venture, count },
     TakeRequest { request, quantity },
@@ -551,6 +636,13 @@ from_command! {
     OpenTermDeposit { bank, term_weeks, amount },
     BuyFundUnits { bank, coins },
     RedeemFundUnits { bank, units },
+    BuyHoard { bank, coins },
+    SellHoard {
+                bank,
+                issuer,
+                fineness,
+                coins
+            },
     BuyBankShare { bank, count },
     SellBankShare { bank, count },
     SetBankPolicy { bank, policy },

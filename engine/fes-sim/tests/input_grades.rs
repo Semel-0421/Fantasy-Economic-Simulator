@@ -272,20 +272,13 @@ fn input_haul_matches_reach_rules() {
             .filter(|&(g, _, _)| g == mid)
             .map(|(_, c, h)| (c, h))
             .collect();
-        assert_eq!(
-            Some(&(own, 0)),
-            actual.first(),
-            "nearest ancestor stays free, even without a road"
-        );
-        let mut legacy = vec![(own, 0)];
-        if let Some(cost) = sim
-            .context()
-            .services
-            .get::<RoadDistances>()
-            .cost(village as i32, further as i32)
-        {
-            legacy.push((extra, cost));
-        }
+        // The nearest market is free; a market out of reach is no market.
+        let roads = sim.context().services.get::<RoadDistances>();
+        let reached = |to: i32| roads.cost(village as i32, to);
+        assert_eq!(reached(city).is_none(), without_road);
+        let near = reached(city).map(|_| (own, 0));
+        let far = reached(further as i32).map(|cost| (extra, cost));
+        let legacy: Vec<_> = near.into_iter().chain(far).collect();
         assert_eq!(
             legacy, actual,
             "same-grade sources preserve the existing rules"
@@ -307,7 +300,7 @@ fn input_haul_matches_reach_rules() {
         }
         produce(&mut sim);
         let m = sim.world().get::<MarketStore>();
-        assert_eq!(if without_road { 70 } else { 0 }, m.owned_units(own));
+        assert_eq!(if without_road { 100 } else { 0 }, m.owned_units(own));
         assert_eq!(if without_road { 100 } else { 85 }, m.owned_units(extra));
     }
 }
@@ -475,8 +468,7 @@ fn fullscale_supply_covers_opening_balances() {
     let mut required = 0;
     for seed in 1..=3 {
         let mut db = original.clone();
-        // Measure opening reservations before prehistory, with enough coins to inspect every continent.
-        db.config.initial_coin_supply = 1_000_000_000;
+        // Before prehistory, at the shipped supply: the banks' starting capital is a share of it.
         db.config.world_prehistory_weeks = 0;
         let map = fes_data::MapDef::load(&source).unwrap();
         let sim = SimulationBuilder::new(db, map, seed)
@@ -522,7 +514,7 @@ fn minimum_supply(fixed: i64, config: &fes_data::SimulationConfig) -> i64 {
             + config.bank_initial_reserve_share.mul_int(supply)
             + config.international_bank_reserve_share.mul_int(supply)
     };
-    let (mut low, mut high) = (0, 1_000_000_000);
+    let (mut low, mut high) = (0, fes_data::config::COIN_LIMIT);
     while low < high {
         let mid = low + (high - low) / 2;
         if need(mid) <= mid {

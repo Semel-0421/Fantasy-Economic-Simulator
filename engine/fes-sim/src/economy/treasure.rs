@@ -18,12 +18,21 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::{GoodTags, RecipeLine};
 use std::collections::BTreeMap;
 
-/// Who keeps treasure: the households of a market node, the house seated at a node, a nation.
+/// Who keeps treasure: the households of a market node, the house seated at a node, a nation's
+/// crown (bought from its purse) and the nation itself.
 #[derive(Clone, Copy, Debug)]
 pub enum Holder {
     Households(i32),
     Noble(i32),
     Crown(i32),
+    State(i32),
+}
+
+impl Holder {
+    /// The crown or the nation, which keep pieces only.
+    fn keeps_pieces_only(self) -> bool {
+        matches!(self, Holder::Crown(_) | Holder::State(_))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -41,6 +50,8 @@ pub struct Treasure {
     pub noble: Vec<i64>,
     /// Nation × item.
     pub crown: Vec<i64>,
+    /// Nation × item, apart from the crown's.
+    pub state: Vec<i64>,
     /// Per house: what left its purse last week (W6).
     pub last_outflow: Vec<i64>,
     /// Per house: the market where it buys and sells. Derived from the map, not saved.
@@ -80,6 +91,7 @@ impl Treasure {
         t.household = vec![0; k * nodes.count()];
         t.noble = vec![0; k * nodes.count()];
         t.crown = vec![0; k * nations];
+        t.state = vec![0; k * nations];
         t.last_outflow = vec![0; nodes.count()];
         t
     }
@@ -89,6 +101,7 @@ impl Treasure {
             Holder::Households(n) => (&self.household, n as usize),
             Holder::Noble(n) => (&self.noble, n as usize),
             Holder::Crown(n) => (&self.crown, n as usize),
+            Holder::State(n) => (&self.state, n as usize),
         }
     }
 
@@ -103,6 +116,7 @@ impl Treasure {
             Holder::Households(_) => &mut self.household,
             Holder::Noble(_) => &mut self.noble,
             Holder::Crown(_) => &mut self.crown,
+            Holder::State(_) => &mut self.state,
         };
         v[id] += units;
         assert!(v[id] >= 0);
@@ -147,7 +161,7 @@ pub fn is_piece(world: &WorldState, item: i32) -> bool {
 pub fn keep(world: &mut WorldState, h: Holder, item: i32, units: i64) {
     let t = world.get_mut::<Treasure>();
     if let Ok(i) = t.items.binary_search(&item) {
-        assert!(units >= 0 && (!matches!(h, Holder::Crown(_)) || t.melts[i] != 0));
+        assert!(units >= 0 && (!h.keeps_pieces_only() || t.melts[i] != 0));
         t.change(h, i, units);
     }
 }
@@ -155,16 +169,15 @@ pub fn keep(world: &mut WorldState, h: Holder, item: i32, units: i64) {
 /// The holder's market and the account that owns its lots there.
 pub(crate) fn location(world: &WorldState, h: Holder) -> (usize, Account) {
     let t = world.get::<Treasure>();
+    let capital = |n: i32| t.seats[world.account_nation_node(n) as usize] as usize;
     match h {
         Holder::Households(n) => (
             n as usize,
             Account::Households(world.household_account_node(n)),
         ),
         Holder::Noble(n) => (t.seats[n as usize] as usize, Account::Noble(n)),
-        Holder::Crown(n) => (
-            t.seats[world.account_nation_node(n) as usize] as usize,
-            Account::BankReserve(n),
-        ),
+        Holder::Crown(n) => (capital(n), Account::CrownPurse(n)),
+        Holder::State(n) => (capital(n), Account::BankReserve(n)),
     }
 }
 
@@ -222,7 +235,7 @@ fn cells(world: &WorldState, h: Holder) -> impl Iterator<Item = (usize, usize)> 
     let t = world.get::<Treasure>();
     let m = world.get::<MarketStore>();
     t.items.iter().enumerate().filter_map(move |(i, &item)| {
-        if matches!(h, Holder::Crown(_)) && t.melts[i] == 0 {
+        if h.keeps_pieces_only() && t.melts[i] == 0 {
             return None;
         }
         Some((i, m.try_find_cell(market, item)?))
@@ -256,7 +269,7 @@ pub fn wealth(world: &WorldState, h: Holder) -> i64 {
 }
 
 /// The holder's unsold lots of treasure at the market's price.
-fn on_offer(world: &WorldState, h: Holder) -> i64 {
+pub(crate) fn on_offer(world: &WorldState, h: Holder) -> i64 {
     let owner = location(world, h).1;
     let m = world.get::<MarketStore>();
     cells(world, h)
@@ -277,7 +290,7 @@ impl Component for Treasure {
         "economy.treasure"
     }
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -285,19 +298,21 @@ impl Component for Treasure {
             &self.household,
             &self.noble,
             &self.crown,
+            &self.state,
             &self.last_outflow,
         ] {
             write_i64s(w, col);
         }
     }
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 1 {
+        if version != 2 {
             return Err(IoError::InvalidLength);
         }
         for col in [
             &mut self.household,
             &mut self.noble,
             &mut self.crown,
+            &mut self.state,
             &mut self.last_outflow,
         ] {
             read_i64s(r, col)?;
@@ -305,11 +320,10 @@ impl Component for Treasure {
                 return Err(IoError::InvalidLength);
             }
         }
-        if self
-            .crown
-            .iter()
-            .enumerate()
-            .any(|(i, &n)| n != 0 && self.melts[i % self.items.len()] == 0)
+        let raw = |(i, &n): (usize, &i64)| n != 0 && self.melts[i % self.items.len()] == 0;
+        if [&self.crown, &self.state]
+            .into_iter()
+            .any(|stock| stock.iter().enumerate().any(raw))
         {
             return Err(IoError::InvalidLength);
         }
@@ -371,10 +385,49 @@ impl System for TreasureSystem {
 fn noble_outflow(world: &WorldState, houses: usize) -> Vec<i64> {
     let turn = world.get::<SimClock>().turn;
     let mut out = vec![0; houses];
-    for r in world.journal.records().iter().filter(|r| r.turn == turn) {
+    for r in world.journal.week_records(turn) {
         if let Account::Noble(n) = r.payer {
             out[n as usize] += r.amount;
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::{transfer, TransferKind};
+
+    /// The reader before it read from the journal's end.
+    fn over_the_whole_quarter(world: &WorldState, houses: usize) -> Vec<i64> {
+        let turn = world.get::<SimClock>().turn;
+        let mut out = vec![0; houses];
+        for r in world.journal.records().iter().filter(|r| r.turn == turn) {
+            if let Account::Noble(n) = r.payer {
+                out[n as usize] += r.amount;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_houses_outflow_is_the_weeks_alone() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        for week in 1..8 {
+            sim.step().unwrap();
+            let world = &mut sim.context_mut().world;
+            let houses = world.get::<NobleState>().cash.len();
+            assert_eq!(noble_outflow(world, houses), vec![0; houses]);
+            world.get_mut::<NobleState>().cash[0] = 1_000;
+            for amount in [week, 10 * week] {
+                let (from, to) = (Account::Noble(0), Account::Noble(1));
+                transfer(world, from, to, amount, TransferKind::Transfer);
+            }
+            let outflow = noble_outflow(world, houses);
+            assert_eq!(outflow[0], 11 * week);
+            assert_eq!(outflow, over_the_whole_quarter(world, houses));
+            let turns: Vec<i32> = world.journal.records().iter().map(|r| r.turn).collect();
+            assert!(turns.first() < turns.last(), "earlier weeks stand before");
+        }
+    }
 }

@@ -1,12 +1,17 @@
 //! The player at the private banks (Plan 4a).
-use super::support::{fail, fail_code, local_coins, nodes, player};
+use super::securities::trade_started;
+use super::support::{
+    fail, fail_code, local_coins, nodes, player, player_has_company, short_margin,
+};
 use crate::agents::asset_prices::Refs;
 use crate::agents::asset_prices::{households_holder, PLAYER_HOLDER};
 use crate::agents::banks::BankState;
 use crate::agents::credit::BondOffers;
-use crate::agents::private_banks::deposits::{deposit, free_in, withdraw};
+use crate::agents::private_banks::deposits::{
+    deposit, free_in, pay_player, withdraw, MAIN_NATIONAL,
+};
 use crate::agents::private_banks::fund::{
-    raise_coins, redeem_counted, subscribe, units_for, units_held, worth_of, FundTable,
+    fund_holder, raise_coins, redeem_counted, subscribe, units_for, units_held, worth_of, FundTable,
 };
 use crate::agents::private_banks::postal::{check_order, send_order, OrderError};
 use crate::agents::private_banks::shares::{
@@ -15,15 +20,19 @@ use crate::agents::private_banks::shares::{
 };
 use crate::agents::private_banks::term::open_deposit;
 use crate::agents::private_banks::{BankPolicy, PrivateBanks};
+use crate::agents::securities::AssetMarkets;
 use crate::agents::share_capital::with_desk;
+use crate::agents::share_income::{with_income, Holding};
+use crate::agents::trade_place::{bring_across, far_purchase_check, trade_place, TradePlace};
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::stats::Account;
+use crate::stats::TransferKind;
 use crate::world::{NodeBanks, NodeTable};
 use std::sync::Arc;
 
 /// The player's purse in the coin of a bank's nation, if the player stands at a branch of it.
-fn purse_at_branch(ctx: &SimContext, bank: i32) -> Result<Account, CommandResult> {
+pub(super) fn purse_at_branch(ctx: &SimContext, bank: i32) -> Result<Account, CommandResult> {
     let p = player(ctx);
     let banks = ctx.world.get::<PrivateBanks>();
     if banks.nation_of(bank) < 0 {
@@ -34,6 +43,17 @@ fn purse_at_branch(ctx: &SimContext, bank: i32) -> Result<Account, CommandResult
         return Err(fail("There is no branch of that bank here."));
     }
     Ok(Account::Player(super::support::local_continent(ctx) as i32))
+}
+
+/// Where the player may trade a bank's shares (DEC-152: any branch of its continent, or a
+/// unified exchange), and the purse in its coin.
+fn bank_share_place(ctx: &SimContext, bank: i32) -> Result<(TradePlace, Account), CommandResult> {
+    let nation = ctx.world.get::<PrivateBanks>().nation_of(bank);
+    if nation < 0 {
+        return Err(fail("Unknown bank."));
+    }
+    let continent = ctx.world.get::<AssetMarkets>().nation_continent[nation as usize];
+    Ok((trade_place(ctx, continent)?, Account::Player(continent)))
 }
 
 /// Pays local coins into (positive) or takes them out of (negative) the player's account at a
@@ -55,8 +75,13 @@ impl Command for PrivateBankTransfer {
         if self.amount > local_coins(ctx).max(0) {
             return fail_code(Code::NoFunds, &[], "Not enough cash.");
         }
-        if -self.amount > free_in(&ctx.world, Account::BankVault(self.bank)) {
+        let free = free_in(&ctx.world, Account::BankVault(self.bank));
+        if -self.amount > free {
             return fail_code(Code::NoFunds, &[], "The account does not hold that much.");
+        }
+        let share = ctx.services.database.config.short_open_share;
+        if self.amount < 0 && free + self.amount < short_margin(ctx, self.bank as usize, share) {
+            return fail("The deposit holds the margin on short sales.");
         }
         CommandResult::Ok
     }
@@ -73,7 +98,8 @@ impl Command for PrivateBankTransfer {
     }
 }
 
-/// Picks the private bank that takes the player's income in a nation while they have no company.
+/// Picks the player's dealing account in a nation (Change C): a private bank's vault or fund, or
+/// the national custody with a company.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetMainBank {
     pub nation: i32,
@@ -86,8 +112,15 @@ impl Command for SetMainBank {
         if !usize::try_from(self.nation).is_ok_and(|n| n < nations) {
             return fail("Unknown nation.");
         }
-        let banks = ctx.world.get::<PrivateBanks>();
-        if banks.of_nation(self.nation).contains(&self.bank) {
+        if self.bank == MAIN_NATIONAL {
+            return if player_has_company(&ctx.world) {
+                CommandResult::Ok
+            } else {
+                fail("The national bank serves only a company.")
+            };
+        }
+        let [postal, trade] = ctx.world.get::<PrivateBanks>().of_nation(self.nation);
+        if [postal, trade, fund_holder(postal), fund_holder(trade)].contains(&self.bank) {
             CommandResult::Ok
         } else {
             fail("That bank is not one of the nation's private banks.")
@@ -299,9 +332,10 @@ impl Command for BuyBankShare {
         if self.count <= 0 {
             return fail("Count must be positive.");
         }
-        if let Err(refusal) = purse_at_branch(ctx, self.bank) {
-            return refusal;
-        }
+        let place = match bank_share_place(ctx, self.bank) {
+            Ok((place, _)) => place,
+            Err(refusal) => return refusal,
+        };
         let banks = ctx.world.get::<PrivateBanks>();
         let table = ctx.world.get::<BankShareTable>();
         let nation = banks.nation_of(self.bank);
@@ -317,23 +351,44 @@ impl Command for BuyBankShare {
         let cost = with_refs(ctx, |r| {
             cost_of(share_price(&ctx.world, r, self.bank), self.count)
         });
-        if cost > local_coins(ctx).max(0) {
+        if let Err(refusal) = far_purchase_check(ctx, place, cost) {
+            return refusal;
+        }
+        if place == TradePlace::Local && cost > local_coins(ctx).max(0) {
             return fail_code(Code::NoFunds, &[], "Not enough cash.");
         }
         CommandResult::Ok
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let Ok(purse) = purse_at_branch(ctx, self.bank) else {
+        let Ok((place, purse)) = bank_share_place(ctx, self.bank) else {
             return;
         };
         let db = Arc::clone(&ctx.services.database);
+        if let TradePlace::Unified { home, far } = place {
+            let cost = with_refs(ctx, |r| {
+                cost_of(share_price(&ctx.world, r, self.bank), self.count)
+            });
+            if !bring_across(&mut ctx.world, &db.config, (home, far), cost) {
+                return;
+            }
+        }
         let r = Refs {
             db: &db,
             nodes: ctx.services.get::<NodeTable>(),
             banks: ctx.services.get::<NodeBanks>(),
         };
-        buy_from_households(&mut ctx.world, r, self.bank, self.count, purse);
+        let cost = buy_from_households(&mut ctx.world, r, self.bank, self.count, purse);
+        let bank = self.bank;
+        with_income(&mut ctx.world, |s| s.opened(Holding::Bank(bank), cost));
+        trade_started(ctx, purse_continent(purse));
+    }
+}
+
+fn purse_continent(purse: Account) -> i32 {
+    match purse {
+        Account::Player(continent) => continent,
+        _ => -1,
     }
 }
 
@@ -350,7 +405,7 @@ impl Command for SellBankShare {
         if self.count <= 0 {
             return fail("Count must be positive.");
         }
-        if let Err(refusal) = purse_at_branch(ctx, self.bank) {
+        if let Err(refusal) = bank_share_place(ctx, self.bank) {
             return refusal;
         }
         let table = ctx.world.get::<BankShareTable>();
@@ -369,10 +424,39 @@ impl Command for SellBankShare {
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        if let Ok(purse) = purse_at_branch(ctx, self.bank) {
-            with_desk(ctx, |desk| {
-                desk.sell_to_households(self.bank, self.count, purse)
+        let Ok((place, purse)) = bank_share_place(ctx, self.bank) else {
+            return;
+        };
+        let before = purse.spendable(&ctx.world).unwrap_or(0);
+        let held = ctx
+            .world
+            .get::<BankShareTable>()
+            .held(self.bank, PLAYER_HOLDER);
+        let sold = with_desk(ctx, |desk| {
+            desk.sell_to_households(self.bank, self.count, purse)
+        });
+        // M4: at a unified exchange the proceeds go on to the player's account in the bank's nation.
+        let proceeds = purse.spendable(&ctx.world).unwrap_or(0) - before;
+        // A share sold below one coin is still a trade (tax basis, licence clock).
+        if sold > 0 {
+            trade_started(ctx, purse_continent(purse));
+            let (bank, nation) = (
+                self.bank,
+                ctx.world.get::<PrivateBanks>().nation_of(self.bank),
+            );
+            with_income(&mut ctx.world, |s| {
+                s.closed(Holding::Bank(bank), sold, held, proceeds, nation);
             });
+        }
+        if matches!(place, TradePlace::Unified { .. }) && proceeds > 0 {
+            let nation = ctx.world.get::<PrivateBanks>().nation_of(self.bank);
+            pay_player(
+                &mut ctx.world,
+                nation,
+                purse,
+                proceeds,
+                TransferKind::Transfer,
+            );
         }
     }
 }

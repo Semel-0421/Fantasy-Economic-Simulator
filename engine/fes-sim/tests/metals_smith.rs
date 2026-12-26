@@ -1,5 +1,5 @@
 //! W4: isolate a single smith, including the grade mix of the units actually consumed.
-use crate::common::{clear_market_cell, sample_config};
+use crate::common::{clear_market_cell, written_roads_config};
 use fes_core::QualityGrade;
 use fes_core::{
     Fx, GoodId,
@@ -16,7 +16,7 @@ use fes_sim::{SimContext, SimulationBuilder};
 
 #[test]
 fn pieces_never_hold_more_metal_than_went_in() {
-    let source = sample_config(&[
+    let source = written_roads_config(&[
         "production.variance_permille,0",
         "facility.aided_grade_up_permille,0",
     ]);

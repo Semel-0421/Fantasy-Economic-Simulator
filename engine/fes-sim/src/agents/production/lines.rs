@@ -2,6 +2,7 @@
 //! C# caches them until the facility table changes; the cache key omits `LandLevel`, but in every
 //! reachable case they are a pure function of saved state, so they are rebuilt every turn.
 use crate::agents::{DevelopmentState, FacilityTable};
+use crate::context::Services;
 use crate::economy::{MarketFlows, MarketStore};
 use crate::type_map::{IntMap, IntSet};
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances};
@@ -27,6 +28,36 @@ pub fn input_grades(good: i32) -> [i32; QualityGrade::COUNT] {
     let mut grades = [0i32, 1, 2, 3];
     grades.sort_by_key(|&g| ((g - grade).abs(), -g));
     grades.map(|g| base + g)
+}
+
+/// Where an input line of `good` at `node` buys, in market order, then grade preference:
+/// `(good, cell, haul)` (`Lines::input_cells`).
+pub fn input_sources(
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    roads: &RoadDistances,
+    node: i32,
+    good: GoodId,
+) -> Vec<(i32, usize, i32)> {
+    let mut sources = Vec::new();
+    let own = market_in_reach(nodes, markets, roads, node, node, good.0).map(|(m, ..)| m as i32);
+    let mut market = node;
+    let grades = input_grades(good.0);
+    while market >= 0 {
+        let at = market;
+        market = nodes.parent[at as usize];
+        let Some(road) = roads.cost(node, at) else {
+            continue; // out of reach is no market
+        };
+        // Only the nearest market of the recipe's own grade is free.
+        let haul = if Some(at) == own { 0 } else { road };
+        let cells = markets.grade_cells(at as usize, good.0 - good.0 % QualityGrade::COUNT as i32);
+        sources.extend(grades.into_iter().filter_map(|g| {
+            let c = cells[(g % QualityGrade::COUNT as i32) as usize]?;
+            Some((g, c, haul))
+        }));
+    }
+    sources
 }
 
 /// Where an output is sold: market, cell and road charge, if any.
@@ -151,12 +182,22 @@ impl Lines {
 
 /// A facility's output cells in recipe order, including -1 for an unavailable market.
 pub(crate) fn output_cells(lines: &Lines, f: usize) -> impl Iterator<Item = i32> + '_ {
+    cells_where(lines, f, |kind| kind == 0)
+}
+
+/// The cells of a facility's inputs, then its aids, as `output_cells`.
+pub(crate) fn input_cells(lines: &Lines, f: usize) -> impl Iterator<Item = i32> + '_ {
+    cells_where(lines, f, |kind| kind != 0)
+}
+
+fn cells_where(lines: &Lines, f: usize, keep: fn(u8) -> bool) -> impl Iterator<Item = i32> + '_ {
     (lines.start[f]..lines.start[f + 1])
-        .filter(|&k| lines.is_input[k] == 0)
+        .filter(move |&k| keep(lines.is_input[k]))
         .map(|k| lines.cell[k])
 }
 
-/// The nearest market (the node, then its ancestors) trading `good`: `(market, cell)`.
+/// The nearest market (the node, then its ancestors) trading `good`, at any distance: `(market,
+/// cell)`. For its price; what a facility trades at follows `market_in_reach`.
 pub fn find_nearest_market(
     nodes: &NodeTable,
     markets: &MarketStore,
@@ -173,17 +214,17 @@ pub fn find_nearest_market(
     None
 }
 
-/// The nearest market that carries `good` above `node` (its parent, then the parent's parent...)
-/// and what the road charges a unit to reach it; `None` when no ancestor carries it or none is
-/// within reach.
-fn find_ancestor_market(
+/// The nearest market that carries `good` among `first` and its ancestors, and what the road
+/// charges a unit from `node` to it. A market out of reach is no market.
+fn market_in_reach(
     nodes: &NodeTable,
     markets: &MarketStore,
     roads: &RoadDistances,
     node: i32,
+    first: i32,
     good: i32,
-) -> Option<(usize, usize, i32)> {
-    let mut market = nodes.parent[node as usize];
+) -> MarketHop {
+    let mut market = first;
     while market >= 0 {
         if let Some(cell) = markets.try_find_cell(market as usize, good) {
             if let Some(cost) = roads.cost(node, market) {
@@ -195,36 +236,65 @@ fn find_ancestor_market(
     None
 }
 
-/// Where a facility at `node` sells `good`, and the road charge a unit pays to get there: its own
-/// node when something there uses the good, else the nearest ancestor that carries it, else its
-/// own node as the last resort (economy-flow 12.3).
-fn output_market(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, i32)> {
-    let key = (node, good.0);
-    if let Some(found) = b.output_memo.borrow().get(&key) {
-        return *found;
-    }
-    let found = output_market_uncached(b, node, good);
-    b.output_memo.borrow_mut().insert(key, found);
-    found
+/// Where the facilities sell what they make.
+pub(crate) struct OutputMarkets<'a> {
+    nodes: &'a NodeTable,
+    markets: &'a MarketStore,
+    roads: &'a RoadDistances,
+    used: IntSet<(i32, i32)>,
+    /// By (node, good): pure within one build, asked again by the line, its grades and its upgrade.
+    memo: std::cell::RefCell<IntMap<(i32, i32), MarketHop>>,
 }
 
-fn output_market_uncached(b: &Builder, node: i32, good: GoodId) -> Option<(usize, usize, i32)> {
-    // A user of the good at the node: households with demand for it there, or a facility's line.
-    let household = b.markets.good_base_demand[good.0 as usize] > 0
-        && b.markets.try_find_cell(node as usize, good.0).is_some();
-    if !household && !b.used.contains(&(node, good.base_index())) {
-        if let Some(found) = find_ancestor_market(b.nodes, b.markets, b.roads, node, good.0) {
-            return Some(found);
+impl<'a> OutputMarkets<'a> {
+    pub(crate) fn of(
+        services: &'a Services,
+        markets: &'a MarketStore,
+        facilities: &FacilityTable,
+    ) -> Self {
+        let used = facility_uses(&services.database, facilities);
+        Self::new(services.get(), markets, services.get(), used)
+    }
+
+    fn new(
+        nodes: &'a NodeTable,
+        markets: &'a MarketStore,
+        roads: &'a RoadDistances,
+        used: IntSet<(i32, i32)>,
+    ) -> Self {
+        Self {
+            nodes,
+            markets,
+            roads,
+            used,
+            memo: Default::default(),
         }
     }
-    find_nearest_market(b.nodes, b.markets, node, good.0).map(|(m, c)| {
-        let cost = if m as i32 == node {
-            0
-        } else {
-            b.roads.cost(node, m as i32).unwrap_or(0)
-        };
-        (m, c, cost)
-    })
+
+    /// Where a facility at `node` sells `good`, and the road charge a unit pays to get there: its
+    /// own node when something there uses the good, else the nearest ancestor in reach that carries
+    /// it, else its own node as the last resort (economy-flow 12.3).
+    pub(crate) fn find(&self, node: i32, good: GoodId) -> MarketHop {
+        let key = (node, good.0);
+        if let Some(found) = self.memo.borrow().get(&key) {
+            return *found;
+        }
+        let found = self.search(node, good);
+        self.memo.borrow_mut().insert(key, found);
+        found
+    }
+
+    fn search(&self, node: i32, good: GoodId) -> MarketHop {
+        let nearest =
+            |first| market_in_reach(self.nodes, self.markets, self.roads, node, first, good.0);
+        // A user of the good at the node: households with demand for it there, or a facility's line.
+        let household = self.markets.good_base_demand[good.0 as usize] > 0
+            && self.markets.try_find_cell(node as usize, good.0).is_some();
+        if household || self.used.contains(&(node, good.base_index())) {
+            return nearest(node);
+        }
+        nearest(self.nodes.parent[node as usize]).or_else(|| nearest(node))
+    }
 }
 
 /// Every `(node, base good)` the input and aid lines of the facilities standing there use. A
@@ -256,11 +326,8 @@ struct Builder<'a> {
     flows: &'a MarketFlows,
     specialties: &'a NodeSpecialties,
     roads: &'a RoadDistances,
-    used: IntSet<(i32, i32)>,
+    outputs: OutputMarkets<'a>,
     out: Lines,
-    /// Output markets by (node, good): pure within one build, asked again by the line, its grades
-    /// and its upgrade.
-    output_memo: std::cell::RefCell<IntMap<(i32, i32), MarketHop>>,
     /// The first facility of each (node, type): its lines depend on nothing else (the land
     /// level is per node and type), so later facilities of the pair copy them.
     first_of: IntMap<(i32, i32), (usize, usize)>,
@@ -275,20 +342,18 @@ impl Builder<'_> {
     fn add_lines(&mut self, node: i32, lines: &[RecipeLine], is_input: bool, kind: u8) {
         for line in lines {
             let good = line.good.0;
-            let (found, haul) = if is_input {
-                (find_nearest_market(self.nodes, self.markets, node, good), 0)
+            let found = if is_input {
+                market_in_reach(self.nodes, self.markets, self.roads, node, node, good)
             } else {
-                match output_market(self, node, line.good) {
-                    Some((m, c, cost)) => (Some((m, c)), cost),
-                    None => (None, 0),
-                }
+                self.outputs.find(node, line.good)
             };
+            let haul = found.filter(|_| !is_input).map_or(0, |(.., cost)| cost);
             self.out.haul.push(haul);
             self.add_grade_markets(node, line.good, is_input);
-            self.out.cell.push(found.map_or(-1, |(_, c)| c as i32));
+            self.out.cell.push(found.map_or(-1, |(_, c, _)| c as i32));
             self.out.good.push(good);
             let modifier = match found {
-                Some((market, _)) if !is_input => self.supply_modifier(market, good),
+                Some((market, ..)) if !is_input => self.supply_modifier(market, good),
                 _ => -1,
             };
             self.out.modifier.push(modifier);
@@ -309,24 +374,11 @@ impl Builder<'_> {
     }
 
     fn add_grade_markets(&mut self, node: i32, good: GoodId, input: bool) {
-        let mut sources = Vec::new();
-        let own =
-            find_nearest_market(self.nodes, self.markets, node, good.0).map(|(m, _)| m as i32);
-        let mut market = if input { node } else { -1 };
-        let grades = input_grades(good.0);
-        while market >= 0 {
-            let at = market;
-            market = self.nodes.parent[at as usize];
-            let haul = (Some(at) == own).then_some(0).or(self.roads.cost(node, at));
-            let cells = self
-                .markets
-                .grade_cells(at as usize, good.0 - good.0 % QualityGrade::COUNT as i32);
-            sources.extend(grades.into_iter().filter_map(|g| {
-                let c = cells[(g % QualityGrade::COUNT as i32) as usize]?;
-                // Only the recipe's own market is free; every other market needs a road.
-                Some((g, c, haul?))
-            }));
-        }
+        let sources = if input {
+            input_sources(self.nodes, self.markets, self.roads, node, good)
+        } else {
+            Vec::new()
+        };
         self.out.input_cells.push(sources);
         let outputs = std::array::from_fn(|grade| {
             let g = GoodId::from(
@@ -336,11 +388,45 @@ impl Builder<'_> {
             if input {
                 return (g.0, -1, -1, 0);
             }
-            output_market(self, node, g).map_or((g.0, -1, -1, 0), |(m, c, h)| {
-                (g.0, c as i32, self.supply_modifier(m, g.0), h)
-            })
+            self.outputs
+                .find(node, g)
+                .map_or((g.0, -1, -1, 0), |(m, c, h)| {
+                    (g.0, c as i32, self.supply_modifier(m, g.0), h)
+                })
         });
         self.out.output_grades.push(outputs);
+    }
+
+    /// One facility's lines: inputs, aids, then outputs.
+    fn add_facility(&mut self, node: i32, def_index: i32, development: &DevelopmentState) {
+        let db = self.db;
+        let def = &db.facilities[def_index as usize];
+        let recipe = &db.recipes[def.recipe];
+        let kind = match recipe.aid_kind {
+            AidKind::None => AID_NONE,
+            AidKind::Quantity => AID_QUANTITY,
+            AidKind::Quality => AID_QUALITY,
+        };
+        self.add_lines(node, &recipe.inputs, true, kind);
+        let first_aid = self.out.is_input.len();
+        self.add_lines(node, &recipe.aids, true, kind);
+        for k in first_aid..self.out.is_input.len() {
+            self.out.is_input[k] = AID_LINE;
+        }
+        let first_output = self.out.output_mul.len();
+        self.add_lines(node, &recipe.outputs, false, kind);
+        // The state's land development raises primary output on that land (DEC-072).
+        let land = if def.tier == IndustryTier::Primary {
+            development.land_level[node as usize]
+        } else {
+            0
+        };
+        if land != 0 {
+            let bonus = Fx::ONE + db.config.state_land_bonus * Fx::from_int(i64::from(land));
+            for k in first_output..self.out.output_mul.len() {
+                self.out.output_mul[k] = (Fx::from_raw(self.out.output_mul[k]) * bonus).raw();
+            }
+        }
     }
 
     /// Appends a copy of the lines `[from, to)` of an earlier facility.
@@ -371,7 +457,7 @@ impl Builder<'_> {
         if upgrades && good.grade() < QualityGrade::Best {
             let grade = QualityGrade::from_u8(good.grade() as u8 + 1).expect("a higher grade");
             let higher = GoodId::from(good.base_index(), grade);
-            if let Some((market, cell, cost)) = output_market(self, node, higher) {
+            if let Some((market, cell, cost)) = self.outputs.find(node, higher) {
                 up_good = higher.0;
                 up_cell = cell as i32;
                 up_modifier = self.supply_modifier(market, higher.0);
@@ -404,9 +490,8 @@ pub fn build_lines(
         flows,
         specialties,
         roads,
-        used: facility_uses(db, facilities),
+        outputs: OutputMarkets::new(nodes, markets, roads, facility_uses(db, facilities)),
         out: Lines::default(),
-        output_memo: Default::default(),
         first_of: Default::default(),
     };
     for f in 0..facilities.count() {
@@ -417,38 +502,43 @@ pub fn build_lines(
             continue;
         }
         let first_line = b.out.cell.len();
-        let def = &db.facilities[facilities.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
-        let kind = match recipe.aid_kind {
-            AidKind::None => AID_NONE,
-            AidKind::Quantity => AID_QUANTITY,
-            AidKind::Quality => AID_QUALITY,
-        };
-        b.add_lines(node, &recipe.inputs, true, kind);
-        let first_aid = b.out.is_input.len();
-        b.add_lines(node, &recipe.aids, true, kind);
-        for k in first_aid..b.out.is_input.len() {
-            b.out.is_input[k] = AID_LINE;
-        }
-        let first_output = b.out.output_mul.len();
-        b.add_lines(node, &recipe.outputs, false, kind);
-        // The state's land development raises primary output on that land (DEC-072).
-        let land = if def.tier == IndustryTier::Primary {
-            development.land_level[node as usize]
-        } else {
-            0
-        };
-        if land != 0 {
-            let bonus = Fx::ONE + db.config.state_land_bonus * Fx::from_int(i64::from(land));
-            for k in first_output..b.out.output_mul.len() {
-                b.out.output_mul[k] = (Fx::from_raw(b.out.output_mul[k]) * bonus).raw();
-            }
-        }
+        b.add_facility(node, facilities.def_index[f], development);
         b.first_of.insert(
             (node, facilities.def_index[f]),
             (first_line, b.out.cell.len()),
         );
     }
+    b.out.start.push(b.out.cell.len());
+    b.out
+}
+
+/// The lines of one facility of type `def_index` at `node`, under index `at`: every facility
+/// before it has none. Its input lines are those `build_lines` gives; its outputs may sell
+/// elsewhere, as other facilities' uses are not read (a seed purchase reads no output market).
+#[allow(clippy::too_many_arguments)]
+pub fn lines_of_one(
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    flows: &MarketFlows,
+    specialties: &NodeSpecialties,
+    roads: &RoadDistances,
+    development: &DevelopmentState,
+    (at, node, def_index): (usize, i32, i32),
+) -> Lines {
+    let mut b = Builder {
+        db,
+        nodes,
+        markets,
+        flows,
+        specialties,
+        roads,
+        outputs: OutputMarkets::new(nodes, markets, roads, IntSet::default()),
+        out: Lines::default(),
+        first_of: Default::default(),
+    };
+    b.out.start = vec![0; at + 1];
+    b.add_facility(node, def_index, development);
     b.out.start.push(b.out.cell.len());
     b.out
 }

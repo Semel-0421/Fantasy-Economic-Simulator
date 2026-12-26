@@ -20,14 +20,13 @@ pub struct RunSpec {
     pub step_turns: &'static [i32],
     /// Turns played and recorded in `turns.json`.
     pub turns: i32,
-    /// Whether `start.save` and `turn0.json` are kept: the module-level build tests compare a
-    /// rebuilt turn-0 world with them, which only the flat start allows.
+    /// Whether `start.save` and `turn0.json` are kept: `check` compares a rebuilt turn-0 world with
+    /// them, which only the flat start allows.
     pub turn0: bool,
 }
 
-/// The kept runs pin the flat start (both living-start switches off): the module-level build tests
-/// rebuild a turn-0 world from each run's rows and compare it with `start.save`, which a prehistory
-/// would move. The living start is covered by `fullscale/turns.json` (the shipped full-scale
+/// The kept runs pin the flat start (both living-start switches off): `check` rebuilds a turn-0
+/// world from each run's rows and compares it with `start.save`, which a prehistory would move. The living start is covered by `fullscale/turns.json` (the shipped full-scale
 /// config) and by `tests/living_start.rs` (free mode, seeds 1 to 3).
 const FLAT: [&str; 2] = ["world.sized_start,0", "world.prehistory_weeks,0"];
 

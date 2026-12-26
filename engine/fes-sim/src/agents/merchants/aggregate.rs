@@ -7,9 +7,11 @@ use super::job::may_buy_for_own_trade;
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
+use crate::agents::credit::Liens;
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{carriage::aggregate_commitments, tax_books};
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::{
     BankState, ContractTable, DevelopmentState, FacilityTable, GroupTable, LodState, PolicyState,
     PurseState,
@@ -85,7 +87,7 @@ impl Pool {
                 || detailed(agents.home[a])
                 || agents.destination[a] >= 0
                 || agents.mode[a] != MODE_AUTOMATED
-                || contracts.custody.pending_rows.contains_key(&(a as i32))
+                || rests(&ctx.world, a as i32)
                 || reserved.contains(&(a as i32))
                 || row_is_committed(&ctx.world, a as i32)
             {
@@ -167,9 +169,8 @@ pub(super) fn probe_flow_nodes(ctx: &SimContext, pool: &Pool) {
 pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     super::flow_requests::fill_requests(ctx, pool, inputs);
     let config = &ctx.services.database.config;
-    let w = &mut ctx.world;
-    let mut balances = FlowAccounts::take(w, ctx.services.get::<NodeTable>());
-    let (mut lots, mut sold, mut deposited) = take_owned_flow(w);
+    let mut balances = FlowAccounts::take(&mut ctx.world, ctx.services.get::<NodeTable>());
+    let (mut lots, mut sold, mut deposited) = take_owned_flow(&mut ctx.world);
     let markets = ctx.world.get::<MarketStore>();
     let nodes = ctx.services.get::<NodeTable>();
     let routes = ctx.services.get::<RouteTable>();
@@ -191,6 +192,7 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         household_cash: &mut balances.household_cash,
         detail: &ctx.services.get::<LodState>().detail,
         continent: &nodes.continent,
+        parent: &nodes.parent,
         capacity: &pool.capacity,
         spend_raw: &pool.spend,
         min_margin_raw: &pool.min_margin,
@@ -202,8 +204,7 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         out_start: &routes.out_start,
         out_count: &routes.out_count,
         route_index: &routes.route_index,
-        route_to: &routes.to,
-        route_turns: &routes.travel_turns,
+        routes,
         route_cost_raw: inputs.route_cost,
         route_budget: &mut pool.route_budget,
         route_expected_loss: inputs.route_expected_loss,
@@ -234,6 +235,7 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
             merchant_home: &ctx.world.get::<AgentTable>().home,
             facility_cash: &mut balances.facility_cash,
             group_cash: &mut balances.group_cash,
+            liens: &mut balances.liens,
             player_cash: &mut balances.player_cash,
             merchant_group: &ctx.world.get::<AgentTable>().group,
             facility_group: &ctx.world.get::<FacilityTable>().group,
@@ -241,8 +243,9 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         },
     );
     let w = &mut ctx.world;
-    balances.restore(w);
+    // The lots first: a bill paid in full releases its pledge there.
     restore_owned_flow(w, lots, sold, deposited);
+    balances.restore(w);
     let record = |(key, units, basis)| tax_books::record_carrying_loss(w, key, units, basis);
     losses.into_iter().for_each(record);
 }
@@ -289,6 +292,7 @@ struct FlowAccounts {
     merchant_cash: Vec<i64>,
     facility_cash: Vec<i64>,
     group_cash: Vec<i64>,
+    liens: Liens,
     player_cash: Vec<i64>,
     sovereign: SovereignPurses,
 }
@@ -306,6 +310,7 @@ impl FlowAccounts {
             merchant_cash: take(&mut w.get_mut::<AgentTable>().cash),
             facility_cash: take(&mut w.get_mut::<FacilityTable>().cash),
             group_cash: take(&mut w.get_mut::<GroupTable>().cash),
+            liens: Liens::take(w),
             player_cash: take(&mut w.get_mut::<crate::agents::player::PlayerState>().coins),
             sovereign,
         }
@@ -323,5 +328,6 @@ impl FlowAccounts {
         w.get_mut::<FacilityTable>().cash = self.facility_cash;
         w.get_mut::<GroupTable>().cash = self.group_cash;
         self.sovereign.restore(w);
+        self.liens.restore(w);
     }
 }

@@ -146,6 +146,7 @@ pub struct PrintedArticle {
     pub subject: Option<i32>,
     pub kind: ArticleKind,
     pub tone: &'static str,
+    pub nation: Option<i32>,
 }
 
 #[derive(Clone, Debug)]
@@ -190,6 +191,7 @@ pub fn newspapers(ctx: &SimContext) -> Vec<NewspaperView> {
                         std::cmp::Ordering::Equal => "neutral",
                         std::cmp::Ordering::Greater => "positive",
                     },
+                    nation: a.nation,
                 })
                 .collect(),
         })
@@ -204,6 +206,11 @@ pub fn coinage(ctx: &SimContext) -> super::CoinageView {
     } else {
         super::coinage::publication(years.supply.clone(), &years.published.nations)
     }
+}
+
+/// Each nation's fiscal figures of the last close, and what its accounts hold now (spec A10).
+pub fn fiscal(ctx: &SimContext) -> super::FiscalView {
+    super::fiscal::current(ctx)
 }
 
 pub fn metals(ctx: &SimContext) -> super::MetalsView {

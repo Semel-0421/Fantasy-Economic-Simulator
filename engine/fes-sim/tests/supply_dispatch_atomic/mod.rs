@@ -6,7 +6,7 @@ use super::{BUYER, SELLER};
 #[test]
 fn rejected_buyer_leg_keeps_the_goods_and_cash_at_the_source() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 1, 4, 1_000);
+        let mut s = scene(detailed, 1, 4, 100_000);
         s.sim.context_mut().world.get_mut::<SimClock>().turn = 1;
         let id = s.contract(DeliveryTerm::BuyerCarries, 4, 1, 0);
         let balances = (s.cash(BUYER), s.cash(SELLER));

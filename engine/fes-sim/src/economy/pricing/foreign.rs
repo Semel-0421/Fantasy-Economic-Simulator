@@ -7,6 +7,7 @@ use crate::agents::intermediation::{
     tax_books,
 };
 use crate::agents::labor::LaborState;
+use crate::agents::merchants::exits::estate::{note_receipt, Receipt};
 use crate::agents::money_ledger::state_account;
 use crate::agents::purses::PurseState;
 use crate::economy::household_cash::ConsumptionSale;
@@ -424,6 +425,7 @@ impl MarketReservations {
         funds: &mut i64,
         tax: i64,
     ) -> i64 {
+        // A bill is drawn only on goods in the borrower's own nation, so no lien crosses here.
         let pair = sale.exchange.expect("foreign household fill");
         let turn = ctx.turn();
         let rate = exchange_rate(&ctx.world, pair);
@@ -455,6 +457,14 @@ impl MarketReservations {
             turn,
         };
         let converted = self.settle_net(&mut ledger, payment);
+        let proceeds = converted
+            .as_ref()
+            .map_or(0, |fill| fill.destination - fill.fee);
+        let markets = ledger.world.get::<MarketStore>();
+        if let Some(cell) = markets.try_find_cell(sale.market as usize, sale.good) {
+            let receipt = Receipt::converted((cell, sale.sequence), sale.quantity as i32, proceeds);
+            note_receipt(ledger.world, sale.seller, receipt);
+        }
         *funds = ledger.funds;
         let goods = GoodsRecord {
             seller: sale.seller,

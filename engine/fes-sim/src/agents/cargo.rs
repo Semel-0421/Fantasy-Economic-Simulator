@@ -1,5 +1,6 @@
 //! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`).
 use super::columns::{read_list, write_col};
+use super::intermediation::state::Wire;
 use super::receipts::{read_tag, write_tag, ReceiptId, ReceiptTag};
 use crate::economy::markets::InventoryBasis;
 use crate::probe::{Counter, Probe};
@@ -146,7 +147,7 @@ enum CargoOrigin {
 }
 
 impl CargoLot {
-    fn new(units: i32, basis: Option<InventoryBasis>) -> Self {
+    pub(crate) fn new(units: i32, basis: Option<InventoryBasis>) -> Self {
         Self {
             units,
             basis,
@@ -186,6 +187,16 @@ impl CargoLot {
             Some(CargoOrigin::DispatchedUnknown) => Some(crate::stats::freight::UNKNOWN_SOURCE),
             _ => None,
         }
+    }
+
+    /// What is left of the lot once `part`, allocated from it, is gone.
+    pub(crate) fn without(self, part: Self) -> Self {
+        let mut left = self;
+        left.units -= part.units;
+        if let (Some(cost), Some(taken)) = (&mut left.basis, part.basis) {
+            cost.subtract(taken);
+        }
+        left
     }
 
     pub(crate) fn allocate(self, units: i32) -> Self {
@@ -376,6 +387,22 @@ fn write_lot(w: &mut DotNetWriter<Vec<u8>>, lot: &CargoLot) {
     }
 }
 
+/// A lot kept outside a hold. Its holder's record names the owner.
+impl Wire for CargoLot {
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        debug_assert!(self.title.is_none() && self.receipt.is_none());
+        write_lot(w, self);
+    }
+
+    fn read(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let units = r.read_i32()?;
+        if units <= 0 {
+            return Err(IoError::InvalidLength);
+        }
+        read_lot(r, 4, units)
+    }
+}
+
 fn read_origin(r: &mut DotNetReader) -> Result<Option<CargoOrigin>, IoError> {
     Ok(match r.read_u8()? {
         0 => None,
@@ -410,22 +437,26 @@ fn read_lots(
             return Err(IoError::InvalidLength);
         }
         remaining -= units;
-        let basis = InventoryBasis::read(r)?;
-        let origin = if version == 2 { None } else { read_origin(r)? };
-        let basis_currency = if version >= 4 && basis.is_some() {
-            InventoryBasis::read_currency(r)?
-        } else {
-            None
-        };
-        let receipt = if version >= 5 { read_tag(r)? } else { None };
-        lots.push_back(CargoLot {
-            basis_currency,
-            origin,
-            receipt,
-            ..CargoLot::new(units, basis)
-        });
+        lots.push_back(read_lot(r, version, units)?);
     }
     Ok((lots, remaining))
+}
+
+fn read_lot(r: &mut DotNetReader, version: i32, units: i32) -> Result<CargoLot, IoError> {
+    let basis = InventoryBasis::read(r)?;
+    let origin = if version == 2 { None } else { read_origin(r)? };
+    let basis_currency = if version >= 4 && basis.is_some() {
+        InventoryBasis::read_currency(r)?
+    } else {
+        None
+    };
+    let receipt = if version >= 5 { read_tag(r)? } else { None };
+    Ok(CargoLot {
+        basis_currency,
+        origin,
+        receipt,
+        ..CargoLot::new(units, basis)
+    })
 }
 
 impl CargoTable {
@@ -756,8 +787,28 @@ impl CargoTable {
         taken
     }
 
+    /// The units without a title: in a lost warehouse those the player left (DEC-052).
+    pub(crate) fn untitled_quantity(&self, holder: i32, good: i32) -> i32 {
+        let lots = self.basis.0.get(&(holder, good)).into_iter().flatten();
+        let titled = lots.filter(|lot| lot.title.is_some());
+        self.quantity_of(holder, good) - titled.map(|lot| lot.units).sum::<i32>()
+    }
+
+    pub(crate) fn take_untitled(&mut self, holder: i32, good: i32, units: i32) -> Vec<CargoLot> {
+        assert!((0..=self.untitled_quantity(holder, good)).contains(&units));
+        let untitled = |lot: &CargoLot| lot.title.is_none();
+        let lots = self.basis.take_where((holder, good), units, untitled);
+        self.drop_taken(holder, good, &lots);
+        lots
+    }
+
+    /// The place the goods come to owns them: a facility's title does not go along.
     pub(crate) fn move_player_lots(&mut self, from: i32, to: i32, good: i32, units: i32) {
         for lot in self.take_with_basis(from, good, units) {
+            let lot = match lot.title() {
+                Some(_) => lot.without_title(),
+                None => lot,
+            };
             self.add_lot(to, good, lot);
         }
     }
@@ -856,6 +907,7 @@ impl CargoTable {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn first_lot(&self, holder: i32, good: i32) -> Option<CargoLot> {
         let units = self.owned_quantity(holder, good);
         if units <= 0 {

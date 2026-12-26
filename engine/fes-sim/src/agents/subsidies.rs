@@ -2,21 +2,22 @@
 //! target a nation subsidises the dearest good it can make, and each year of a policy one more
 //! producer opens where necessities are shortest, staked from the reserve.
 use super::asset_prices::land_price;
-use super::development::{DevelopmentState, SubsidyPolicy};
+use super::development::{AidPolicy, DevelopmentState, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{city_of, GroupTable, KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_ENTERPRISE};
 use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, allowed_off_terrain, is_land};
 use super::production::refresh_subsidy_rates;
+use super::production::seed::{buy_seed, seed_cost, SeedSite, SeedTaken};
 use super::purses::PurseState;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::economy::{HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
-use fes_core::{Fx, WorldLevel};
+use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
 
@@ -27,6 +28,17 @@ pub const ORDER: i32 = sim_order::LATE + 19;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SubsidyEnacted {
+    pub nation: i32,
+    pub good: i32,
+    pub turn: i32,
+}
+
+/// A nation enacted an aid mandate or an aid subsidy (aid redesign 5.3); `nation` is its node and
+/// `good` a base good index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct AidPolicyEnacted {
+    pub kind: u8,
     pub nation: i32,
     pub good: i32,
     pub turn: i32,
@@ -74,15 +86,16 @@ impl System for SubsidySystem {
         let mut o = Opener {
             world: &mut ctx.world,
             db: &s.database,
+            services: s,
             nodes: s.get::<NodeTable>(),
             banks: s.get::<NodeBanks>(),
             count: &mut self.count,
         };
         let config = &o.db.config;
-        o.world
-            .get_mut::<DevelopmentState>()
-            .subsidies
-            .retain(|p| p.end_year > year);
+        let development = o.world.get_mut::<DevelopmentState>();
+        development.subsidies.retain(|p| p.end_year > year);
+        development.aid_policies.retain(|p| p.end_year > year);
+        let mut enacted = vec![false; o.banks.nation_count(o.nodes).max(0) as usize];
         for n in 0..o.banks.nation_count(o.nodes) {
             if state_excess(o.world, o.nodes, o.banks, config, n) <= 0 {
                 continue;
@@ -104,9 +117,18 @@ impl System for SubsidySystem {
                     good,
                     end_year: year + config.subsidy_years,
                 });
+            enacted[n as usize] = true;
             ctx.events.publish(SubsidyEnacted {
                 nation: o.banks.nation_node(o.nodes, n),
                 good,
+                turn,
+            });
+        }
+        for policy in o.review_aid(&enacted, year) {
+            ctx.events.publish(AidPolicyEnacted {
+                kind: policy.kind,
+                nation: o.banks.nation_node(o.nodes, policy.nation),
+                good: policy.good,
                 turn,
             });
         }
@@ -139,12 +161,123 @@ impl System for SubsidySystem {
 struct Opener<'a> {
     world: &'a mut WorldState,
     db: &'a GameDatabase,
+    services: &'a Services,
     nodes: &'a NodeTable,
     banks: &'a NodeBanks,
     count: &'a mut Vec<i32>,
 }
 
 impl Opener<'_> {
+    /// The year's aid policies, after the product subsidies (aid redesign 5.3): a nation puts a
+    /// mandate on its dearest necessity at the capital, and with money above its reserve target
+    /// and no product subsidy `enacted` this year subsidises the aid of its least aided necessity.
+    /// Both look only at necessities with an aid (user 2026-12-22).
+    fn review_aid(&mut self, enacted: &[bool], year: i32) -> Vec<AidPolicy> {
+        let db = self.db;
+        let config = &db.config;
+        let mut added = Vec::new();
+        for n in 0..self.banks.nation_count(self.nodes) {
+            let mandate = self.dearest_necessity(n).map(|good| (AID_MANDATE, good));
+            let subsidy = (!enacted[n as usize]
+                && state_excess(self.world, self.nodes, self.banks, config, n) > 0)
+                .then(|| self.least_aided_necessity(n))
+                .flatten()
+                .map(|good| (AID_SUBSIDY, good));
+            for (kind, good) in mandate.into_iter().chain(subsidy) {
+                let policy = AidPolicy {
+                    kind,
+                    nation: n,
+                    good,
+                    end_year: year + config.aid_policy_years,
+                };
+                self.world
+                    .get_mut::<DevelopmentState>()
+                    .aid_policies
+                    .push(policy);
+                added.push(policy);
+            }
+        }
+        added
+    }
+
+    /// Base goods of the necessities, in index order.
+    fn necessities(&self) -> impl Iterator<Item = i32> + '_ {
+        (0..self.db.base_good_count() as i32).filter(|&base| {
+            self.db
+                .good(GoodId::from(base, QualityGrade::Mid))
+                .traits
+                .is_necessity
+        })
+    }
+
+    /// Whether a facility of the nation that ran last week makes `base` first with a recipe that
+    /// has an aid line (user 2026-12-22).
+    fn has_aid(&self, nation: i32, base: i32) -> bool {
+        let key = nation as usize * self.db.base_good_count() + base as usize;
+        let lined = &self.world.get::<DevelopmentState>().aid_lined;
+        lined.get(key).is_some_and(|&n| n > 0)
+    }
+
+    fn has_aid_policy(&self, kind: u8, nation: i32, good: i32) -> bool {
+        self.world
+            .get::<DevelopmentState>()
+            .aid_policies
+            .iter()
+            .any(|p| p.kind == kind && p.nation == nation && p.good == good)
+    }
+
+    /// The necessity whose mid grade at the capital is dearest over its anchor, past
+    /// `aid.mandate_price_permille`, among those with an aid; the lower index on a tie.
+    fn dearest_necessity(&self, nation: i32) -> Option<i32> {
+        let markets = self.world.get::<MarketStore>();
+        let capital = self.nodes.core[self.banks.nation_node(self.nodes, nation) as usize];
+        let limit = i128::from(self.db.config.aid_mandate_price_permille);
+        let mut best: Option<(i32, i128, i128)> = None;
+        for base in self.necessities() {
+            let good = GoodId::from(base, QualityGrade::Mid).0;
+            let Some(cell) = markets.try_find_cell(capital as usize, good) else {
+                continue;
+            };
+            let price = i128::from(markets.price[cell]);
+            let anchor = i128::from(markets.good_base_price[good as usize]);
+            if anchor <= 0
+                || price * 1000 <= anchor * limit
+                || self.has_aid_policy(AID_MANDATE, nation, base)
+                || !self.has_aid(nation, base)
+            {
+                continue;
+            }
+            // price / anchor above the best's, compared without division.
+            if best.is_none_or(|(_, p, a)| price * a > p * anchor) {
+                best = Some((base, price, anchor));
+            }
+        }
+        best.map(|(base, _, _)| base)
+    }
+
+    /// The necessity with the lowest share of last week's runs that ran aided, among those that
+    /// ran and have an aid; the lower index on a tie.
+    fn least_aided_necessity(&self, nation: i32) -> Option<i32> {
+        let development = self.world.get::<DevelopmentState>();
+        let bases = self.db.base_good_count();
+        let mut best: Option<(i32, i64, i64)> = None;
+        for base in self.necessities() {
+            let key = nation as usize * bases + base as usize;
+            let runs = i64::from(development.aid_runs.get(key).copied().unwrap_or(0));
+            let aided = i64::from(development.aid_aided.get(key).copied().unwrap_or(0));
+            if runs <= 0
+                || self.has_aid_policy(AID_SUBSIDY, nation, base)
+                || !self.has_aid(nation, base)
+            {
+                continue;
+            }
+            if best.is_none_or(|(_, a, r)| aided * r < a * runs) {
+                best = Some((base, aided, runs));
+            }
+        }
+        best.map(|(base, _, _)| base)
+    }
+
     fn subsidized(&self, nation: i32, good: i32) -> bool {
         self.world
             .get::<DevelopmentState>()
@@ -214,7 +347,7 @@ impl Opener<'_> {
         let most_group_cash = start[KIND_COMPANY as usize]
             + start[KIND_GUILD as usize]
             + start[KIND_PRIVATE_ENTERPRISE as usize];
-        let site = self.site(policy.nation, def, facility_cash + most_group_cash);
+        let (site, seed) = self.site(policy.nation, def, facility_cash + most_group_cash);
         if site < 0 {
             return;
         }
@@ -276,9 +409,12 @@ impl Opener<'_> {
             self.world,
             payer,
             Account::Facility(id as i32),
-            facility_cash,
+            facility_cash + seed,
             TransferKind::Subsidy,
         );
+        // `site` quoted it this turn and nothing has traded since.
+        let bought = buy_seed(self.world, self.services, db, id);
+        debug_assert_eq!(bought, Some(seed));
         self.count[site as usize] += 1;
     }
 
@@ -313,14 +449,17 @@ impl Opener<'_> {
     }
 
     /// DEC-135: the node shortest of necessities where the good can be made, with a free plot,
-    /// room under the cap and the money for it all; -1 for none.
-    fn site(&self, nation: i32, def: &FacilityDef, cost: i64) -> i32 {
-        let config = &self.db.config;
-        let development = self.world.get::<DevelopmentState>();
-        let population = self.world.get::<HouseholdState>();
-        let mut site = -1;
+    /// room under the cap, its seed in reach and the money for it all; -1 for none. Also what
+    /// the seed there costs.
+    fn site(&self, nation: i32, def: &FacilityDef, cost: i64) -> (i32, i64) {
+        let db = self.db;
+        let config = &db.config;
+        let mut site = (-1, 0);
         let mut lowest = i64::MAX;
-        for &node in &self.world.get::<PurseState>().nation_nodes[nation as usize] {
+        let towns = &self.world.get::<PurseState>().nation_nodes[nation as usize];
+        for &node in towns {
+            let development = self.world.get::<DevelopmentState>();
+            let population = self.world.get::<HouseholdState>();
             let n = node as usize;
             if self.nodes.level[n] <= WorldLevel::Nation as u8
                 || !is_land(self.nodes, node)
@@ -334,12 +473,25 @@ impl Opener<'_> {
                 continue;
             }
             let plot = land_price(self.world, self.nodes, config, n);
+            // The cheap checks first: only a site that could pay the rest is quoted.
             if !self.can_build(node, nation, cost + plot) {
                 continue;
             }
+            let new = SeedSite::new_at(self.world, node, def.index);
+            let Some(seed) = seed_cost(self.world, self.services, db, new, &mut SeedTaken::new())
+            else {
+                continue; // its seed is not in reach
+            };
+            if !self.can_build(node, nation, cost + plot + seed) {
+                continue;
+            }
             lowest = supplied;
-            site = node;
+            site = (node, seed);
         }
         site
     }
 }
+
+#[cfg(test)]
+#[path = "subsidies_seed_tests.rs"]
+mod seed_tests;

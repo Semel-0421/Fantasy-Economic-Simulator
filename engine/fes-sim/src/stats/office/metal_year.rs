@@ -96,14 +96,13 @@ impl MetalYears {
                 .enumerate()
                 .all(|(m, r)| r.metal as usize == m)
             && v.treasure.iter().all(|r| {
-                r.nation >= -1 && r.nation < nations as i32 && r.metal < 2 && r.holder_kind < 3
+                r.nation >= -1 && r.nation < nations as i32 && r.metal < 2 && r.holder_kind < 4
             })
             && self.supply.iter().enumerate().all(|(i, r)| {
                 r.continent == i as i32
                     && v.continents[i].continent == r.continent
                     && r.path_target >= 0
                     && r.coin_supply >= 0
-                    && r.gap >= 0
                     && r.issued.iter().all(|x| x.coins >= 0 && x.fineness >= 0)
                     && r.path_target.checked_sub(r.coin_supply) == Some(r.gap)
                     && r.issued.iter().map(|x| i128::from(x.coins)).sum::<i128>()

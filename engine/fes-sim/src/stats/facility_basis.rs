@@ -79,6 +79,7 @@ mod tests {
 #[cfg(test)]
 mod construction_tests {
     use crate::agents::investment::{found_facility, Founding};
+    use crate::agents::production::seed::needs_seed;
     use crate::agents::{FacilityTable, GroupTable};
     use crate::stats::journal_tests::fixture;
 
@@ -87,7 +88,12 @@ mod construction_tests {
         let mut sim = fixture();
         let ctx = sim.context_mut();
         let sample = ctx.world.get::<FacilityTable>();
-        let (node, def_index) = (sample.node[0], sample.def_index[0]);
+        // A type without seed: the founding moves no goods, only the building, plot and cash.
+        let db = &ctx.services.database;
+        let first = (0..sample.count())
+            .find(|&f| !needs_seed(db, sample.def_index[f]))
+            .expect("a type without seed stands");
+        let (node, def_index) = (sample.node[first], sample.def_index[first]);
         let tier = ctx.services.database.facilities[def_index as usize].tier as usize;
         let config = &ctx.services.database.config;
         let building = config.facility_value[tier];
@@ -98,16 +104,16 @@ mod construction_tests {
             .get_mut::<GroupTable>()
             .add(0, node, 0, cost * 100, false);
         let f = found_facility(
-            &mut ctx.world,
-            &mut ctx.events,
-            &ctx.services.database,
+            (&mut ctx.world, &mut ctx.events),
+            (&ctx.services.database, &ctx.services),
             Founding {
                 node,
                 group,
                 def_index,
                 cost,
             },
-        );
+        )
+        .expect("the group pays for it");
         assert_eq!(
             ctx.world.facility_basis.value(f, ctx.turn(), 20),
             Some(building)

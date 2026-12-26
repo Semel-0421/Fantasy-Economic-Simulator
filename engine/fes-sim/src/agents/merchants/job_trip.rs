@@ -9,13 +9,14 @@ use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
 use fes_core::{DetRandom, Fx};
+use std::collections::BTreeMap;
 
 /// What a route charges the collected rows, in the group's coins.
 pub(super) struct Charges {
     pub fee: i64,
     pub tolls: i64,
-    /// The same tolls in the destination's coins, before any exchange.
-    pub toll_due: i64,
+    /// The same tolls before any exchange: by the place that takes them, in its coins.
+    pub toll_due: BTreeMap<i32, i64>,
 }
 
 /// A load valued at its destination: the whole of it, and the part owned by the row or its
@@ -50,9 +51,7 @@ impl DetailedJob<'_> {
         for k in first..first + u(self.p.out_count[u(node)]) {
             let r = self.p.route_index[k];
             let to = self.p.route_to[u(r)];
-            if self.p.continent[u(to)] != self.p.continent[u(node)]
-                || !self.may_go(a, node, to, &reach)
-            {
+            if self.p.continent[u(to)] != self.p.continent[u(node)] || !self.may_go(a, r, &reach) {
                 continue;
             }
             let charges = self.trip_charges(a, r);
@@ -119,26 +118,29 @@ impl DetailedJob<'_> {
         )
     }
 
-    /// The fee and the tolls at the route's end.
+    /// The fee of the route and the tolls at its gates.
     pub(super) fn trip_charges(&self, a: usize, route: i32) -> Charges {
-        let destination = self.p.route_to[u(route)];
-        let (mut units, mut tolls) = (0i64, 0i64);
+        let mut units = 0i64;
+        let mut due = BTreeMap::new();
         for &row in &self.x.rows {
             let good = self.s.cargo_good[u(row)];
             let quantity = i64::from(self.s.cargo_quantity[u(row)]);
             units += quantity;
-            let cell = self.find_nearest_cell(destination, good);
-            if cell < 0 {
-                continue;
+            for (place, toll) in self.tolls_by(route, good, quantity) {
+                *due.entry(place).or_insert(0) += toll;
             }
-            let item_value = quantity * i64::from(self.p.price[u(cell)]);
-            tolls += Fx::mul_int_raw(item_value, self.toll_rate(destination, good));
         }
+        let own = |(&place, &toll): (&i32, &i64)| self.spend(a, place, toll);
         Charges {
             fee: self.route_fee(a, route, units),
-            tolls: self.spend(a, destination, tolls),
-            toll_due: tolls,
+            tolls: due.iter().map(own).sum(),
+            toll_due: due,
         }
+    }
+
+    fn pay_trip_tolls(&mut self, a: usize, due: BTreeMap<i32, i64>, kind: TransferKind) -> i64 {
+        let pay = |(place, due)| self.pay_toll(a, place, self.state_account(place), due, kind);
+        due.into_iter().map(pay).sum()
     }
 
     pub(super) fn route_fee(&self, row: usize, route: i32, units: i64) -> i64 {
@@ -173,24 +175,23 @@ impl DetailedJob<'_> {
         let destination = self.p.route_to[u(route)];
         self.collect_rows(a);
         let c = self.trip_charges(a, route);
-        let household = self.household(node);
-        let state = self.state_account(destination);
         let route_kind = self.transport_kind(a, TransferKind::Fee, TransferKind::RouteFee);
-        let toll_kind = self.transport_kind(a, TransferKind::Tax, TransferKind::ShipperToll);
+        let toll_kind = self.transport_kind(a, TransferKind::RoadToll, TransferKind::ShipperToll);
         let (fee, toll) = if let Some(owner) = facility {
             let fee = self.facility_route_fee(a, node, c.fee);
-            let toll = self.pay_facility_toll(owner, destination, c.toll_due);
+            let dues = c.toll_due.into_iter();
+            let toll = dues.map(|(place, due)| self.pay_facility_toll(owner, place, due));
+            let toll = toll.sum();
             (fee, toll)
         } else if self.has_executable_carriage(a) {
             self.pay_carriage_route(a, node, route, c.fee)
         } else if let Some(&employer) = self.s.intermediation_rows.get(&a) {
             let fee = self.pay_employer_operating_cost(a, node, c.fee, route_kind, (employer, &[]));
-            let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
+            let toll = self.pay_trip_tolls(a, c.toll_due, toll_kind);
             (fee, toll)
         } else {
-            let fee = self.pay_there(a, node, household, c.fee, route_kind);
-            let toll = self.pay_toll(a, destination, state, c.toll_due, toll_kind);
-            self.unpaid(Self::merchant(a), household, c.fee - fee, route_kind);
+            let fee = self.pay_own_operating_cost(a, node, c.fee, route_kind);
+            let toll = self.pay_trip_tolls(a, c.toll_due, toll_kind);
             (fee, toll)
         };
         self.x.trip_stats[10] += fee;
@@ -203,7 +204,7 @@ impl DetailedJob<'_> {
         let load = self.load_at(a, destination, facility);
         let mut chance = self.encounter_chance(a, route, load.total);
         self.x.trip_stats[0] += 1;
-        let insured = self.buy_protection(a, node, &load, &mut chance);
+        let insured = self.buy_protection(a, (node, route), &load, &mut chance);
         if facility.is_none() {
             self.buy_cover(a, destination, load.own, self.r.hedge_chance_raw);
         }
@@ -256,26 +257,33 @@ impl DetailedJob<'_> {
     }
 
     /// The policy first, then guards for what the group still fears, weighed by its loss aversion
-    /// (DEC-099). Returns whether it is insured.
-    fn buy_protection(&mut self, a: usize, node: i32, load: &Load, chance: &mut i64) -> bool {
+    /// (DEC-099). Nobody insures a trip over a trail. Returns whether it is insured.
+    fn buy_protection(
+        &mut self,
+        a: usize,
+        (node, route): (i32, i32),
+        load: &Load,
+        chance: &mut i64,
+    ) -> bool {
         let abroad = self.abroad(a, node);
         let r = self.r;
         let mut expected =
-            Fx::mul_int_raw(Fx::mul_int_raw(load.own, r.cargo_loss_raw), *chance) / 2;
+            Fx::mul_int_clamped(Fx::mul_int_clamped(load.own, r.cargo_loss_raw), *chance) / 2;
         let aversion = i64::from(self.g.traits.loss_aversion[usize::from(self.g.trait_id[a])]);
         let vehicle = self.g.vehicle[a];
-        let mut premium = Fx::mul_int_raw(
-            Fx::mul_int_raw(load.own, r.insurance_premium_raw),
+        let mut premium = Fx::mul_int_clamped(
+            Fx::mul_int_clamped(load.own, r.insurance_premium_raw),
             self.g.vehicle_premium[usize::from(vehicle)],
         );
         if self.g.association[a] >= 0
             && !self.s.intermediation_rows.contains_key(&a)
             && vehicle > VEHICLE_PACK
         {
-            premium = Fx::mul_int_raw(premium, r.member_premium_raw);
+            premium = Fx::mul_int_clamped(premium, r.member_premium_raw);
         }
         let insured = !abroad
-            && Fx::mul_int_raw(expected, r.insurance_refund_raw) * aversion > premium
+            && !self.p.routes.is_trail(u(route))
+            && Fx::mul_int_clamped(expected, r.insurance_refund_raw) * aversion > premium
             && self.fund_premium(a, load, premium);
         if insured {
             let first = self.s.journal.records().len();
@@ -286,15 +294,17 @@ impl DetailedJob<'_> {
                 self.link_carriage_from(first, &links);
             }
             self.x.trip_stats[13] += paid;
-            expected -= Fx::mul_int_raw(expected, r.insurance_refund_raw);
+            expected -= Fx::mul_int_clamped(expected, r.insurance_refund_raw);
             self.x.trip_stats[2] += 1;
         }
-        let guard_cost = r.guard_base_cost + Fx::mul_int_raw(load.total, r.guard_cost_share_raw);
+        let guard_cost =
+            r.guard_base_cost + Fx::mul_int_clamped(load.total, r.guard_cost_share_raw);
         // The policy covers no coins: only guards keep them safe.
         let cash = self.s.cash[a].max(0);
-        let coins_at_risk = Fx::mul_int_raw(Fx::mul_int_raw(cash, r.cash_loss_raw), *chance) / 2;
+        let coins_at_risk =
+            Fx::mul_int_clamped(Fx::mul_int_clamped(cash, r.cash_loss_raw), *chance) / 2;
         if !abroad
-            && Fx::mul_int_raw(expected + coins_at_risk, r.guard_reduction_raw) * aversion
+            && Fx::mul_int_clamped(expected + coins_at_risk, r.guard_reduction_raw) * aversion
                 > guard_cost
             && self.fund_guards(a, guard_cost)
         {
@@ -424,7 +434,7 @@ impl DetailedJob<'_> {
         self.x.trip_stats[3] += 1;
         if rng.next_int(2) == 0 {
             // [Draft] Stolen coins end up spent where the trip began.
-            let stolen = Fx::mul_int_raw(self.s.cash[a].max(0), r.cash_loss_raw);
+            let stolen = Fx::mul_int_clamped(self.s.cash[a].max(0), r.cash_loss_raw);
             let kind = self.transport_kind(a, TransferKind::Seizure, TransferKind::StolenCash);
             let paid = self.pay_there(a, node, self.household(node), stolen, kind);
             self.x.trip_stats[15] += paid;
@@ -433,7 +443,7 @@ impl DetailedJob<'_> {
         for i in 0..self.x.rows.len() {
             self.raid_row(a, node, u(self.x.rows[i]));
         }
-        self.s.hedge[a] -= Fx::mul_int_raw(self.s.hedge[a], r.cargo_loss_raw);
+        self.s.hedge[a] -= Fx::mul_int_clamped(self.s.hedge[a], r.cargo_loss_raw);
         if !insured {
             return;
         }
@@ -441,8 +451,8 @@ impl DetailedJob<'_> {
         let insurer = self.insurer(node);
         let from = self.p.continent[u(node)];
         for &(owner, value) in &load.owners {
-            let claim = Fx::mul_int_raw(
-                Fx::mul_int_raw(value, r.cargo_loss_raw),
+            let claim = Fx::mul_int_clamped(
+                Fx::mul_int_clamped(value, r.cargo_loss_raw),
                 r.insurance_refund_raw,
             );
             let to = match owner {

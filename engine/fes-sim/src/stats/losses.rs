@@ -22,6 +22,8 @@ pub enum LossClass {
     TraderSpoilage = 2,
     /// The engine combines possible home consumption and spoilage above the consignment cap.
     UnclassifiedHomeSurplus = 3,
+    /// Spoiled in a facility's input store, valued at the lots' book cost.
+    StoreSpoilage = 4,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,7 +41,7 @@ impl LossTotals {
     }
 }
 
-/// Outlet node, exact good (including grade), and LossClass wire code.
+/// Outlet (or the facility's) node, exact good (including grade), and LossClass wire code.
 type Totals = BTreeMap<(i32, i32, u8), LossTotals>;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -120,6 +122,7 @@ pub enum CarryingLossCause {
     RoadTheft,
     SeaWreck,
     WarehouseClaimExpiry,
+    StoreSpoilage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -244,6 +247,15 @@ impl CarryingLossEvidence {
     }
 }
 
+/// Whether goods of the class can be lost at the node: a store may hold a good its node does not
+/// trade, every other loss is a market cell's.
+fn class_has_place(markets: &MarketStore, class: u8, node: i32, good: i32) -> bool {
+    if class == LossClass::StoreSpoilage as u8 {
+        return in_range(good, markets.good_category.len());
+    }
+    class < LossClass::StoreSpoilage as u8 && markets.try_find_cell(node as usize, good).is_some()
+}
+
 fn in_range(id: i32, count: usize) -> bool {
     usize::try_from(id).is_ok_and(|id| id < count)
 }
@@ -292,8 +304,19 @@ impl LossEvidence {
         price: i32,
         rate: Fx,
     ) {
+        let value = qty.saturating_mul(i64::from(price.max(0)));
+        self.record_value((node, good, class), qty, value, rate);
+    }
+
+    /// `record` with the lost units' whole value.
+    pub(crate) fn record_value(
+        &mut self,
+        (node, good, class): (i32, i32, LossClass),
+        qty: i64,
+        value: i64,
+        rate: Fx,
+    ) {
         if qty > 0 {
-            let value = qty.saturating_mul(i64::from(price.max(0)));
             // Same Q16 rounding as Fx::mul_int, saturating very large statistical valuations.
             let reference = (i128::from(value) * i128::from(rate.raw())
                 + i128::from(Fx::ONE_RAW / 2))
@@ -312,6 +335,11 @@ impl LossEvidence {
     pub(crate) fn consign(&mut self, cell: usize, old: i64, put: i64, before_harvest: i64) {
         let unknown = self.unknown_consigned.entry(cell).or_insert(old);
         *unknown = (*unknown).min(old) + before_harvest.clamp(0, put);
+    }
+
+    /// `consign` of goods the household bought: none of them is its own harvest.
+    pub(crate) fn consign_bought(&mut self, cell: usize, old: i64, put: i64) {
+        self.consign(cell, old, put, put);
     }
 
     pub(crate) fn record_spoilage(&mut self, loss: Spoilage, markets: &MarketStore, rate: Fx) {
@@ -380,8 +408,7 @@ impl LossEvidence {
         let valid_rows = |rows: &Totals| {
             rows.iter().all(|(&(node, good, class), row)| {
                 (0..markets.market_count() as i32).contains(&node)
-                    && markets.try_find_cell(node as usize, good).is_some()
-                    && class <= LossClass::UnclassifiedHomeSurplus as u8
+                    && class_has_place(markets, class, node, good)
                     && row.quantity > 0
                     && row.value >= 0
                     && row.reference_value >= 0

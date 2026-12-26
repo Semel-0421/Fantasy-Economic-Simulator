@@ -24,6 +24,7 @@ pub(super) fn trigger_exit(ctx: &mut SimContext, company: i32, forced: bool) {
                 reserve_only_weeks: 0,
                 trigger: Some(turn - 2),
                 pending: false,
+                cause: crate::agents::intermediation::DismissalCause::Wage,
             },
         );
     } else {

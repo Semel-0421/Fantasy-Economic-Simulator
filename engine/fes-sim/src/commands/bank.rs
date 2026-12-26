@@ -1,9 +1,9 @@
 //! The player's banking (C# `BankCommands.cs`).
 use super::support::{
     branch, fail, fail_code, free_deposit, is_at, local_coins, local_continent, nodes, player,
-    player_has_company, refs, short_margin,
+    player_has_company, refs,
 };
-use crate::agents::balance_sheet::credit_limit;
+use crate::agents::balance_sheet::credit_limit_at;
 use crate::agents::bank_system::{interest, LoanRepaid};
 use crate::agents::banks::{
     pay_from_deposit, pay_into_deposit, AuctionTable, BankState, LoanTable,
@@ -11,7 +11,7 @@ use crate::agents::banks::{
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
 use crate::agents::private_banks::lender::{
-    lendable, loan_rate, pay_out_loan, reduce_loan, take_repayment, LenderId,
+    has_the_rest, lendable, loan_rate, pay_out_loan, reduce_loan, take_repayment, LenderId,
 };
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
@@ -112,10 +112,6 @@ impl Command for BankTransfer {
         let deposit = free_deposit(ctx, nation);
         if deposit < -self.amount {
             return fail_code(Code::NoFunds, &[], "The account does not hold that much.");
-        }
-        let share = ctx.services.database.config.short_open_share;
-        if deposit + self.amount < short_margin(ctx, nation, share) {
-            return fail("The deposit holds the margin on short sales.");
         }
         CommandResult::Ok
     }
@@ -244,6 +240,15 @@ pub struct TakeLoan {
     pub amount: i64,
 }
 
+impl TakeLoan {
+    fn in_the_bank(&self, ctx: &SimContext, last_week: Option<i32>) -> bool {
+        let (world, lender) = (&ctx.world, LenderId(self.lender));
+        let config = &ctx.services.database.config;
+        lendable(world, refs(ctx), lender, last_week) >= self.amount
+            && has_the_rest(world, config, lender, last_week, self.amount)
+    }
+}
+
 impl Command for TakeLoan {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
         if self.amount <= 0 {
@@ -254,10 +259,11 @@ impl Command for TakeLoan {
             return refusal;
         }
         let last_week = Some(ctx.turn() + ctx.services.database.config.loan_term_weeks);
-        if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {
+        if !self.in_the_bank(ctx, last_week) {
             return fail("The bank has no coins left to lend.");
         }
-        if credit_limit(&ctx.world, refs(ctx), local_continent(ctx) as i32) >= self.amount {
+        let continent = local_continent(ctx) as i32;
+        if credit_limit_at(&ctx.world, refs(ctx), continent, lender) >= self.amount {
             CommandResult::Ok
         } else {
             fail("Not enough collateral.")
@@ -272,7 +278,7 @@ impl Command for TakeLoan {
         let db = std::sync::Arc::clone(&ctx.services.database);
         let term = db.config.loan_term_weeks;
         let last_week = Some(ctx.turn() + term);
-        if lendable(&ctx.world, refs(ctx), lender, last_week) < self.amount {
+        if !self.in_the_bank(ctx, last_week) {
             return;
         }
         let interest = interest(loan_rate(&ctx.world, lender), self.amount, term);

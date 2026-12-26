@@ -1,6 +1,8 @@
 use super::aggregate::Scope;
 use super::{Account, GoodsRecord, Record, Sector, TransferKind};
-use crate::agents::{FacilityTable, GroupTable, HouseholdSpendingSystem, PurseState};
+use crate::agents::{
+    ContractTable, FacilityTable, GroupTable, HouseholdSpendingSystem, PurseState,
+};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::{HouseholdCash, MarketStore, PricingSystem};
 use crate::world::NodeTable;
@@ -244,7 +246,7 @@ fn household_grain_purchase_reconciles_at_week_and_quarter_close() {
     let mut sim = super::journal_tests::fixture();
     let ctx = sim.context_mut();
     let db = Arc::make_mut(&mut ctx.services.database);
-    db.config.market_decay_permille = 0;
+    crate::testing::stop_spoilage(db);
     db.config.luxury_tax = Fx::ZERO;
     db.config.level_demand_weight.fill(Fx::ZERO);
     let grain = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
@@ -310,10 +312,10 @@ fn household_grain_purchase_reconciles_at_week_and_quarter_close() {
     );
 }
 
-/// Decay and luxury tax off; returns the grain good and a due household market selling it.
+/// Spoilage and luxury tax off; returns the grain good and a due household market selling it.
 fn quiet_grain_market(ctx: &mut SimContext) -> (i32, i32, usize) {
     let db = Arc::make_mut(&mut ctx.services.database);
-    db.config.market_decay_permille = 0;
+    crate::testing::stop_spoilage(db);
     db.config.luxury_tax = Fx::ZERO;
     db.config.level_demand_weight.fill(Fx::ZERO);
     let good = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
@@ -502,6 +504,8 @@ fn fund_household_and_list_grain(ctx: &mut SimContext, node: i32, cell: usize, s
     }
     markets.price[cell] = 10;
     markets.demand[cell] = 4;
+    // Without members the companies of the start world move no capital this week.
+    ctx.world.get_mut::<ContractTable>().partnership = Default::default();
     ctx.world.journal.clear();
     assert!(ctx
         .world

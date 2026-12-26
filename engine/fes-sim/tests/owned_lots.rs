@@ -55,7 +55,8 @@ fn pledged_units_keep_their_owner_and_intake_price_through_loss_and_reload() {
     assert!(m.pledge(0, owner, 8, 7));
     assert!(!m.pledge(0, owner, 3, 8));
     assert_eq!(m.withdraw_owned(0, owner, 10), 2);
-    assert!(m.quote_owned(0, buyer, 10).is_empty());
+    // A lien, not a lock: the pledged units stay on sale.
+    assert_eq!(m.quote_owned(0, buyer, 10)[0].units, 8);
     let (_, losses) = m.spoil_with_owners(0, 3);
     assert_eq!((losses[0].owner, losses[0].units), (owner, 3));
     let mut w = DotNetWriter::new(Vec::new());
@@ -170,7 +171,7 @@ fn rejects_corrupt_lots_and_loads_old_stock_without_inventing_owners() {
     let end = original.len() - 19; // The intake price, unknown basis tag, no agency, no receipt tag and empty holds, pledges and sovereign fills follow the original lot fields.
     for (offset, bytes) in [
         (end - 17, u64::MAX.to_le_bytes().to_vec()),
-        (end - 9, vec![7]),
+        (end - 9, vec![8]),
         (end - 8, (-1_i32).to_le_bytes().to_vec()),
         (end - 4, 0_i32.to_le_bytes().to_vec()),
         (end + 4, vec![3]),

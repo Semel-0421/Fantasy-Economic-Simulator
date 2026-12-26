@@ -51,6 +51,14 @@ impl LenderId {
         }
     }
 
+    /// Where the interest on its loans goes: a private bank's own money, or the crown's purse.
+    pub fn interest_account(self) -> Account {
+        match self.group() {
+            Some(group) => Account::Group(group),
+            None => Account::CrownPurse(self.0),
+        }
+    }
+
     /// Where the lender keeps its customers' coins.
     pub fn custody_account(self) -> Account {
         match self.group() {
@@ -222,7 +230,7 @@ pub fn lendable(
                 return 0;
             }
             lendable_bill_coins(world, &r.db.config, lender)
-                + term::eligible(world, &r.db.config, group, last_instalment_week)
+                + term::eligible(world, &r.db.config, group, last_instalment_week, i64::MAX)
         }
         None => policy_room(world, r, lender.0),
     }
@@ -300,13 +308,32 @@ pub(crate) fn open_lenders(
         .collect()
 }
 
+/// Whether `lender` holds the coins that a loan of `amount` leaves it to pay after the time
+/// deposits: a bank without a gold of its own can lack the last of them.
+pub(crate) fn has_the_rest(
+    world: &WorldState,
+    config: &SimulationConfig,
+    lender: LenderId,
+    last_instalment_week: Option<i32>,
+    amount: i64,
+) -> bool {
+    lender.group().is_none_or(|bank| {
+        let from_term = term::eligible(world, config, bank, last_instalment_week, amount);
+        amount - from_term <= world.get::<GroupTable>().cash[bank as usize].max(0)
+    })
+}
+
 /// The cheapest of `lenders` with room for `amount`; a tie goes to the one named first.
 pub(crate) fn cheapest(
     world: &WorldState,
+    config: &SimulationConfig,
     lenders: &[(LenderId, i64)],
+    last_instalment_week: Option<i32>,
     amount: i64,
 ) -> Option<LenderId> {
-    let able = lenders.iter().filter(|&&(_, room)| room >= amount);
+    let able = lenders.iter().filter(|&&(lender, room)| {
+        room >= amount && has_the_rest(world, config, lender, last_instalment_week, amount)
+    });
     able.map(|&(lender, _)| lender)
         .min_by_key(|&lender| loan_rate(world, lender))
 }
@@ -322,7 +349,7 @@ pub fn choose_lender(
 ) -> Option<LenderId> {
     let nation = r.banks.nation_of(r.nodes, node);
     let lenders = open_lenders(world, r, nation, allow_national, last_instalment_week);
-    cheapest(world, &lenders, amount)
+    cheapest(world, &r.db.config, &lenders, last_instalment_week, amount)
 }
 
 /// Lends `amount`, which the lender must have, from eligible time deposits first and then from
@@ -336,7 +363,7 @@ pub fn pay_out_loan(
     last_instalment_week: Option<i32>,
 ) -> Owed {
     let from_term = lender.group().map_or(0, |bank| {
-        amount.min(term::eligible(world, config, bank, last_instalment_week))
+        term::eligible(world, config, bank, last_instalment_week, amount)
     });
     let term_due = from_term
         + (i128::from(interest) * i128::from(from_term) / i128::from(amount.max(1))) as i64;
@@ -370,7 +397,8 @@ pub fn take_repayment(world: &mut WorldState, owed: Owed, payer: Account, amount
     let can = payer.spendable(world).unwrap_or(0).max(0);
     let due = owed.part(world, amount.clamp(0, owed.balance).min(can));
     let lender = owed.lender.capital_account();
-    let interest = transfer(world, payer, lender, due.interest, TransferKind::Interest);
+    let income = owed.lender.interest_account();
+    let interest = transfer(world, payer, income, due.interest, TransferKind::Interest);
     let principal = transfer(
         world,
         payer,
@@ -383,10 +411,11 @@ pub fn take_repayment(world: &mut WorldState, owed: Owed, payer: Account, amount
 }
 
 /// The lender gives up what is still `owed`. Its capital shrinks by the principal; interest that
-/// never came was never its money. No coin moves.
-pub fn book_loss(world: &mut WorldState, owed: Owed, borrower: Account) {
+/// never came was never its money. No coin moves. Returns what each bearer is owed of a later
+/// recovery: together the whole claim.
+pub fn book_loss(world: &mut WorldState, owed: Owed, borrower: Account) -> Vec<(Account, i64)> {
     let week = world.get::<SimClock>().turn;
-    let term_principal = term::book_term_loss(world, owed, borrower);
+    let (term_principal, holders) = term::book_term_loss(world, owed, borrower);
     world.journal.accrue(Accrual {
         week,
         payer: owed.lender.capital_account(),
@@ -394,6 +423,13 @@ pub fn book_loss(world: &mut WorldState, owed: Owed, borrower: Account) {
         amount: owed.balance - owed.interest - term_principal,
         kind: TransferKind::WriteOff,
     });
+    let weights: Vec<i64> = holders.values().copied().collect();
+    let deposits = term::split(owed.balance - owed.capital_part, &weights);
+    let capital = owed.balance - deposits.iter().sum::<i64>();
+    std::iter::once((owed.lender.capital_account(), capital))
+        .chain(holders.into_keys().zip(deposits))
+        .filter(|&(_, share)| share > 0)
+        .collect()
 }
 
 /// A national bank bore the loss.

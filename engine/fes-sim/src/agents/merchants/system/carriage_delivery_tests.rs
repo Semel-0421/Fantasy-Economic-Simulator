@@ -457,7 +457,7 @@ fn in_kind_fault_replacement_counts_transit_delay_and_carrier_toll() {
         }));
 }
 
-fn carrier_fault_rig(stock: i32, window: i32) -> (Rig, i32, i32, i32) {
+pub(super) fn carrier_fault_rig(stock: i32, window: i32) -> (Rig, i32, i32, i32) {
     use crate::agents::intermediation::{Loss, LossCause};
     let (mut rig, id, source, destination) = raid_replacement_rig(12, stock);
     let row = rig.group;
@@ -632,7 +632,7 @@ fn collect_reloaded_shipper_toll(rig: &Rig, shipper: i32, second: i32) {
     assert_eq!(world.journal.carriage_links()[&first], [(second, second)]);
 }
 
-fn run_carriage(rig: &mut Rig, turn: i32) {
+pub(super) fn run_carriage(rig: &mut Rig, turn: i32) {
     rig.sim.context_mut().world.get_mut::<SimClock>().turn = turn;
     rig.with_job(WAGON, None, false, |job, _| job.execute());
 }
@@ -755,8 +755,8 @@ fn raid_replacement_rig(destination_price: i32, stock: i32) -> (Rig, i32, i32, i
     let seller = groups.add_wholesaler(source);
     let carrier = groups.add_wholesaler(destination);
     let shipper = groups.add_wholesaler(destination);
-    groups.cash[u(shipper)] = 1_000;
-    groups.cash[u(carrier)] = 1_000;
+    groups.cash[u(shipper)] = 100_000;
+    groups.cash[u(carrier)] = 100_000;
     let owner = Account::Group(shipper);
     let row = rig.group;
     let agents = ctx.world.get_mut::<AgentTable>();

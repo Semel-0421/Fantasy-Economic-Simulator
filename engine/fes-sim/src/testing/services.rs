@@ -1,6 +1,6 @@
 use super::{LiveValue, Written};
 use crate::agents::intermediation::hiring::lifecycle;
-use crate::agents::{bond_desk::offers_of, BondOffers, GroupTable, LodState, MoneyTotals};
+use crate::agents::{bond_desk::offers_of, BondOffers, LodState, MoneyTotals};
 use crate::economy::MarketFlows;
 use crate::world::NodeTolls;
 use crate::Simulation;
@@ -26,10 +26,6 @@ pub(super) fn values(sim: &Simulation) -> Vec<LiveValue> {
     let tolls = services.get::<NodeTolls>();
     let totals = services.get::<MoneyTotals>();
     let offers = services.get::<BondOffers>();
-    // Group slots are allocated in batches. Only existing issuers participate.
-    let count = sim.world().get::<GroupTable>().count();
-    let mut groups = offers.groups.clone();
-    groups.truncate(count);
     vec![
         LiveValue::new(
             "LodState.detail",
@@ -88,6 +84,10 @@ pub(super) fn values(sim: &Simulation) -> Vec<LiveValue> {
             Written::OnDemand,
             offers.houses.clone(),
         ),
-        LiveValue::new("BondOffers.groups", Written::OnDemand, groups),
+        LiveValue::new(
+            "BondOffers.groups",
+            Written::OnDemand,
+            offers.groups.clone(),
+        ),
     ]
 }

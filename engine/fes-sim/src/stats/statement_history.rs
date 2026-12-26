@@ -119,6 +119,14 @@ impl GroupStatements {
         });
     }
 
+    /// Whether the group's filing of the quarter that closed with `turn` is still held.
+    fn holds_quarter(&self, group: usize, turn: i32) -> bool {
+        self.rows.get(group).is_some_and(|row| {
+            let mut filings = row.quarters.iter();
+            filings.any(|f| end_week(&f.statement) == i64::from(turn) + 1)
+        })
+    }
+
     fn lookup(
         &self,
         group: usize,
@@ -386,6 +394,8 @@ pub(super) fn close(ctx: &mut SimContext, sales: &[i64]) {
         }
     }
     statements.prune_adjustments();
+    let archive = &mut ctx.world.journal_archive;
+    archive.keep_reconciliation(|turn, group| statements.holds_quarter(group, turn));
     ctx.world.fraud = fraud;
     ctx.world.group_statements = statements;
     ctx.world.probe().stop("quarter_close/statements", mark);

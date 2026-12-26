@@ -42,7 +42,7 @@ fn only_dispatched_cargo_contributes_to_freight_when_unloaded() {
     rig.with_job(PACK, 0, false, |job, a| {
         job.x.first_row[a] = 0;
         job.x.next_row = vec![-1];
-        job.s.cash[a] = 100_000;
+        job.s.cash[a] = 10_000_000;
         assert!(job.buy_load(a, source, cell as i32, 4));
         job.s.group_cash[local] = 8;
         job.x.resale_room.insert(cell, 4);
@@ -87,7 +87,7 @@ mod raids {
     use fes_core::DetRandom;
 
     /// The §6 domestic insurance case: own cargo 600, customer cargo 400 at price 10.
-    const PRICE: i32 = 10;
+    const PRICE: i32 = 1_000;
 
     pub(super) struct Trip {
         pub route: i32,
@@ -254,11 +254,11 @@ mod raids {
             s: &mut state,
             x,
         };
-        job.s.cash[a] = 100_000;
+        job.s.cash[a] = 10_000_000;
         let insurer = job.insurer(trip.node);
         match insurer {
-            Account::Group(id) => job.s.group_cash[id as usize] = 100_000,
-            Account::Households(id) => job.s.household_cash[id as usize] = 100_000,
+            Account::Group(id) => job.s.group_cash[id as usize] = 10_000_000,
+            Account::Households(id) => job.s.household_cash[id as usize] = 10_000_000,
             other => unreachable!("insurer {other:?}"),
         }
         let result = f(&mut job, a);
@@ -294,7 +294,7 @@ mod raids {
                 let lot =
                     CargoLot::loaded(40, None, node).with_carriage_title(customer, contract, false);
                 job.add_cargo(a, good, lot);
-                job.s.group_cash[trip.group as usize] = 1_000;
+                job.s.group_cash[trip.group as usize] = 100_000;
                 job.depart(a, node, route);
                 let vehicle = usize::from(job.g.vehicle[a]);
                 (
@@ -306,7 +306,7 @@ mod raids {
         let records = rig.sim.context().world.journal.records().to_vec();
         // §6: the premium is on own cargo only; group cargo is funded under P7.
         let premium = Fx::mul_int_raw(
-            Fx::mul_int_raw(600, rules.insurance_premium_raw),
+            Fx::mul_int_raw(60_000, rules.insurance_premium_raw),
             vehicle_premium,
         );
         assert!(premium > 0);
@@ -318,7 +318,7 @@ mod raids {
                 && r.payer == group
                 && r.payee == row));
         // The group receives the claim on its lost cargo; the customer receives nothing.
-        let lost_value = Fx::mul_int_raw(600, rules.cargo_loss_raw);
+        let lost_value = Fx::mul_int_raw(60_000, rules.cargo_loss_raw);
         let claim = Fx::mul_int_raw(lost_value, rules.insurance_refund_raw);
         assert_eq!(paid(&records, TransferKind::Claim, group), claim);
         assert_eq!(paid(&records, TransferKind::Claim, customer), 0);
@@ -391,7 +391,7 @@ mod raids {
             );
         let rules = |rules: &mut JobRules, a| {
             raid_rules(rules, a);
-            rules.guard_base_cost = 5;
+            rules.guard_base_cost = 500;
             rules.guard_cost_share_raw = 0;
             rules.guard_reduction_raw = Fx::from_permille(400).raw();
             rules.seed = (0..)
@@ -410,19 +410,19 @@ mod raids {
                 good,
                 CargoLot::loaded(40, None, node).with_carriage_title(customer, contract, false),
             );
-            job.s.group_cash[trip.group as usize] = 1_000;
+            job.s.group_cash[trip.group as usize] = 100_000;
             job.s.cash[a] = 0;
             job.depart(a, node, trip.route);
             assert_eq!(job.s.cash[a], 0);
             let factor = job.g.vehicle_premium[usize::from(job.g.vehicle[a])];
             let premium =
-                Fx::mul_int_raw(Fx::mul_int_raw(600, job.r.insurance_premium_raw), factor);
+                Fx::mul_int_raw(Fx::mul_int_raw(60_000, job.r.insurance_premium_raw), factor);
             (job.insurer(node), job.household(node), premium)
         });
         let records = rig.sim.world().journal.records();
         for (kind, payee, amount) in [
             (TransferKind::Premium, insurer, premium),
-            (TransferKind::EscortFee, household, 5),
+            (TransferKind::EscortFee, household, 500),
         ] {
             let index = records
                 .iter()
@@ -457,8 +457,8 @@ mod raids {
         rates[foreign as usize] = Fx::ONE;
         rig.system.caches.prepare_coins(ctx);
         let reserves = &mut ctx.world.get_mut::<BankState>().international_reserve;
-        reserves[home as usize] = 1_000_000;
-        reserves[foreign as usize] = 1_000_000;
+        reserves[home as usize] = 100_000_000;
+        reserves[foreign as usize] = 100_000_000;
         let contract = sign(&mut rig, &trip, 40);
         let (group, customer) = (Account::Group(trip.group), Account::Group(trip.customer));
         let row = Account::Merchant(rig.group as i32);
@@ -472,7 +472,7 @@ mod raids {
             let lot =
                 CargoLot::loaded(40, None, node).with_carriage_title(customer, contract, false);
             job.add_cargo(a, good, lot);
-            job.s.group_cash[trip.group as usize] = 1_000;
+            job.s.group_cash[trip.group as usize] = 100_000;
             let before = job.x.trip_stats[13];
             job.depart(a, node, route);
             (
@@ -491,7 +491,7 @@ mod raids {
             && r.kind == TransferKind::FxFee));
         // The insurer's claim debit, its fee and any unpaid part make up the whole claim.
         let claim = Fx::mul_int_raw(
-            Fx::mul_int_raw(600, rules.cargo_loss_raw),
+            Fx::mul_int_raw(60_000, rules.cargo_loss_raw),
             rules.insurance_refund_raw,
         );
         let debit: i64 = records
@@ -534,8 +534,8 @@ mod raids {
         rates[foreign] = Fx::ONE;
         rig.system.caches.prepare_coins(ctx);
         let reserves = &mut ctx.world.get_mut::<BankState>().international_reserve;
-        reserves[home] = 500;
-        reserves[foreign] = 500;
+        reserves[home] = 50_000;
+        reserves[foreign] = 50_000;
         let opening = reserves.clone();
         let fee_rules = |r: &mut JobRules, a| {
             raid_rules(r, a);
@@ -544,7 +544,7 @@ mod raids {
         let (insured, group_cash) = with_raid_job(&mut rig, &trip, fee_rules, |job, a| {
             job.add_cargo(a, good, own_lot(60, group, node));
             job.s.cash[a] = 0;
-            job.s.group_cash[trip.group as usize] = 5;
+            job.s.group_cash[trip.group as usize] = 500;
             let before = job.x.trip_stats[2];
             job.depart(a, node, route);
             (
@@ -552,9 +552,9 @@ mod raids {
                 job.s.group_cash[trip.group as usize],
             )
         });
-        // The premium (18 at vehicle factor 1) exceeds the 5 the group can earmark.
+        // The premium (1,800 at vehicle factor 1) exceeds the 500 the group can earmark.
         assert_eq!(insured, 0);
-        assert_eq!(group_cash, 5);
+        assert_eq!(group_cash, 500);
         let world = rig.sim.world();
         assert_eq!(world.get::<BankState>().international_reserve, opening);
         let records = world.journal.records();
@@ -641,8 +641,8 @@ mod raids {
     fn guards_weigh_own_cargo_and_pay_on_the_whole_load() {
         // Customer cargo alone: nothing of the row's is at risk, so no guards.
         assert_eq!(guards(&mut Rig::new(), 0), (0, 0));
-        // With own stock the guard is bought and priced on the full load of 1000.
-        let guard = Fx::mul_int_raw(1000, Fx::from_permille(10).raw());
+        // With own stock the guard is bought and priced on the full load of 100,000.
+        let guard = Fx::mul_int_raw(100_000, Fx::from_permille(10).raw());
         assert_eq!(guards(&mut Rig::new(), 60), (1, guard));
     }
 
@@ -685,9 +685,9 @@ mod raids {
         let records = rig.sim.context().world.journal.records().to_vec();
         assert_eq!(
             paid(&records, TransferKind::Premium, Account::Group(bank)),
-            Fx::mul_int_raw(600, fee_raw)
+            Fx::mul_int_raw(60_000, fee_raw)
         );
-        assert_eq!(floor, Fx::mul_int_raw(600, Fx::from_permille(900).raw()));
+        assert_eq!(floor, Fx::mul_int_raw(60_000, Fx::from_permille(900).raw()));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use super::asset_prices::facility_value;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::groups::{
     city_of, is_bank, GroupTable, KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_GUILD,
-    KIND_STATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER,
+    KIND_MERCHANT_ESTATE, KIND_STATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use super::intermediation::tax::{CompanyTaxLedger, NationalTaxRate};
 use super::merchants::{capital_start, AgentTable};
@@ -301,7 +301,11 @@ impl Review<'_> {
             }
             let groups = self.world.get::<GroupTable>();
             let kind = groups.kind[g];
-            if matches!(kind, KIND_WHOLESALER | KIND_CLOSED_COMPANY) || is_bank(kind) {
+            if matches!(
+                kind,
+                KIND_WHOLESALER | KIND_CLOSED_COMPANY | KIND_MERCHANT_ESTATE
+            ) || is_bank(kind)
+            {
                 continue;
             }
             let (node, cash, player) = (groups.node[g], groups.cash[g], groups.is_player[g]);

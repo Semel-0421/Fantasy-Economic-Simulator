@@ -1,16 +1,17 @@
-use super::quarterly_role_candidates;
+use super::{quarterly_role_candidates, retail_route, TradeBuyer};
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::carriage::CarriageMode;
 use crate::agents::intermediation::expected_profit::SpecialistRole;
+use crate::agents::merchants::traits::{trait_of, AGGRESSIVE, EXPEDITION};
 use crate::agents::{AgentTable, GroupTable, LodState};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{NodeTable, RouteHazards};
+use crate::world::{NodeTable, RouteHazards, RouteTable};
 use crate::{SimContext, Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
-use fes_core::{QualityGrade, SimDetail};
+use fes_core::{QualityGrade, RouteTerrain, SimDetail, WorldLevel};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 use std::collections::BTreeSet;
 
@@ -41,11 +42,11 @@ fn trade_fixture(ctx: &mut SimContext) -> (usize, i32) {
         .unwrap()
         .0;
     let groups = ctx.world.get_mut::<GroupTable>();
-    let carrier = groups.add(KIND_CARRIER, origin, -1, 2_000, false);
+    let carrier = groups.add(KIND_CARRIER, origin, -1, 200_000, false);
     let vendor = groups.add(KIND_PRIVATE_ENTERPRISE, origin, -1, 0, false);
     let agents = ctx.world.get_mut::<AgentTable>();
     agents.mode.fill(0);
-    let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 1_000);
+    let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 100_000);
     agents.group[row] = carrier;
 
     let markets = ctx.world.get_mut::<MarketStore>();
@@ -54,11 +55,11 @@ fn trade_fixture(ctx: &mut SimContext) -> (usize, i32) {
     let units = markets.consign_room(source).min(32);
     assert!(units > 0);
     assert!(markets.consign_owned(source, Account::Group(vendor), units));
-    markets.price[source] = 1;
-    markets.price[target] = 100;
+    markets.price[source] = 100;
+    markets.price[target] = 10_000;
     markets.weekly_demand[target] = 100;
     let payer = ctx.world.household_account_node(destination);
-    let below_target = 100_000 - ctx.world.get::<HouseholdCash>().cash[payer as usize];
+    let below_target = 10_000_000 - ctx.world.get::<HouseholdCash>().cash[payer as usize];
     assert!(below_target >= 0);
     transfer(
         &mut ctx.world,
@@ -87,7 +88,7 @@ fn live_opportunity_changes_role_at_quarter_opening_after_reload() {
         let mut db = GameDatabase::load(&source).unwrap();
         db.config.lod_mode = mode;
         db.config.merchant_upkeep.fill(0);
-        db.config.labor_weekly_wage = 1;
+        db.config.labor_weekly_wage = 100;
         db.config.licensed_merchant_permille = 0;
         let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
             .with_default_modules()
@@ -172,7 +173,7 @@ fn competing_surveys_reserve_one_load_in_serial_order() {
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.lod_mode = 1;
     db.config.merchant_upkeep.fill(0);
-    db.config.labor_weekly_wage = 1;
+    db.config.labor_weekly_wage = 100;
     db.config.licensed_merchant_permille = 0;
     let good = db.try_get_good("grain", QualityGrade::Low).unwrap().0;
     let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
@@ -232,4 +233,60 @@ fn competing_surveys_reserve_one_load_in_serial_order() {
             "no stale survey with {workers} workers"
         );
     }
+}
+
+/// The forecast asks for the trade licence where the job does: at a border road, not on a trail.
+#[test]
+fn a_forecast_crosses_a_border_by_trail_without_a_licence() {
+    let mut sim = SimulationBuilder::from_data(&FileDataSource::new(flat_free_data_dir()), 42)
+        .unwrap()
+        .build()
+        .unwrap();
+    let ctx = sim.context_mut();
+    let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
+    config.international_merchant_permille = 0;
+    set_detail(ctx, SimDetail::Detailed);
+    // The free map has one nation on each continent: a sea route's far nation moves over here.
+    let routes = ctx.services.get::<RouteTable>();
+    let nodes = ctx.services.get::<NodeTable>();
+    let nation = |node: i32| nodes.ancestor_at(node, WorldLevel::Nation);
+    let route = (0..routes.count())
+        .find(|&r| {
+            let (from, to) = (routes.from[r], routes.to[r]);
+            nodes.continent[from as usize] != nodes.continent[to as usize]
+                && nation(from) >= 0
+                && nation(to) >= 0
+        })
+        .expect("a sea route between nations");
+    let (home, destination) = (routes.from[route], routes.to[route]);
+    let (here, moved) = (nodes.continent[home as usize], nation(destination));
+    let continent = nodes.parent[nation(home) as usize];
+    let nodes = ctx.services.get_mut::<NodeTable>();
+    nodes.parent[moved as usize] = continent;
+    nodes.continent[destination as usize] = here;
+    let agents = ctx.world.get_mut::<AgentTable>();
+    let row = agents.add(home, OWNER_NPC, 0, MODE_AUTOMATED, 100_000);
+    agents.trait_id[row] = trait_of(AGGRESSIVE, EXPEDITION);
+    let buyer = TradeBuyer {
+        row: row as i32,
+        company: None,
+        cash: 1_000,
+        rate: 0,
+        position: None,
+    };
+    let answers = [RouteTerrain::Road, RouteTerrain::Trail].map(|terrain| {
+        ctx.services.get_mut::<RouteTable>().terrain[route] = terrain as u8;
+        retail_route(ctx, buyer, route)
+    });
+    assert_eq!(answers, [false, true]);
+    // A trail beside the road leaves the road its border post.
+    let routes = ctx.services.get_mut::<RouteTable>();
+    routes.terrain[route] = RouteTerrain::Road as u8;
+    let trail = usize::from(route == 0);
+    routes.from[trail] = home;
+    routes.to[trail] = destination;
+    routes.terrain[trail] = RouteTerrain::Trail as u8;
+    routes.rebuild_out_lists(routes.out_start.len());
+    let answers = [route, trail].map(|way| retail_route(ctx, buyer, way));
+    assert_eq!(answers, [false, true]);
 }

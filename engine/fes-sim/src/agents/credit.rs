@@ -4,12 +4,18 @@ use super::columns::{native_table, read_col, write_col};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
+mod liens;
 mod secured;
+pub(crate) use liens::settle_liens;
+pub use liens::{Liens, PaidLot};
 pub use secured::{
     draw_bill, fill_pledged, issue_bill, validate_secured_bills, BillTerms, CollateralOrder,
     SecuredBill,
 };
-pub(crate) use secured::{finance_consignments, pay_bill, service_bills};
+pub(crate) use secured::{
+    end_bills_of, finance_consignments, free_collateral, pay_bill, pay_ended_bill, service_bills,
+    write_off_bill, EndedBill,
+};
 
 pub(crate) fn working_cash_shortfall(
     cash: i64,
@@ -35,14 +41,18 @@ native_table! {
 }
 
 native_table! {
-    /// Bonds by issuer and holder (C# `BondTable`, `agents.bonds`, version 1).
-    BondTable, "agents.bonds", 1,
+    /// Bonds by issuer and holder (C# `BondTable`, `agents.bonds`). Version 2 (package C1b):
+    /// `overdue`, and no older version is read.
+    BondTable, "agents.bonds", 2,
+    only_this_version true,
     {
         issuer: i32,
         holder: i32,
         face: i64,
         interest: i64,
         behind_weeks: i32,
+        /// Principal that fell due and was not paid; a part of `face` (state rows only).
+        overdue: i64,
     }
 }
 
@@ -56,11 +66,27 @@ pub struct BillRoom {
     pub reserve: Vec<i64>,
     /// By group: how often it did not pay a bond or a bill.
     defaults: std::collections::BTreeMap<i32, i32>,
+    /// Paid by sales of pledged goods since the last credit pass, for `CreditStats`. Not saved.
+    paid_by_sales: i64,
 }
 
 impl BillRoom {
+    /// Adds a bill under the next id.
+    #[cfg(test)]
+    pub(crate) fn add(&mut self, bill: SecuredBill) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.secured.push(SecuredBill { id, ..bill });
+        id
+    }
+
     pub fn owes(&self, account: crate::stats::Account) -> bool {
         self.secured.iter().any(|bill| bill.borrower == account)
+    }
+
+    /// Whether a bill of this id was ever drawn, closed since or not.
+    pub(crate) fn was_issued(&self, id: u64) -> bool {
+        (1..self.next_id).contains(&id)
     }
 
     pub fn new(jurisdictions: usize) -> Self {
@@ -70,6 +96,7 @@ impl BillRoom {
             room: vec![0; jurisdictions],
             reserve: vec![0; jurisdictions],
             defaults: std::collections::BTreeMap::new(),
+            paid_by_sales: 0,
         }
     }
 
@@ -158,6 +185,13 @@ pub struct BondOffers {
     pub groups: Vec<i64>,
     /// Per fund row: its coins, all offered for new issues (Plan 4a P3b).
     pub funds: Vec<i64>,
+}
+
+impl BondOffers {
+    /// What group `g` offers. One founded after the offers were made has none this turn.
+    pub(crate) fn of_group(&self, g: i32) -> i64 {
+        self.groups.get(g as usize).copied().unwrap_or(0)
+    }
 }
 
 impl Default for BondOffers {

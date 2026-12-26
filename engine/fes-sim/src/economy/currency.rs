@@ -110,23 +110,31 @@ impl GoldStandardCurrencyModel {
             state.money_total[c] = config.initial_coin_supply;
             state.baseline_money_total[c] = config.initial_coin_supply;
         }
-        Self::update_rates(state);
+        // Every money is fully trusted at world start (S3b).
+        Self::update_rates(state, &vec![1000; state.continent_count()]);
     }
 
-    pub fn update_rates(state: &mut CurrencyState) {
+    /// S4: each continent's price index over its trust (`trust` in permille, one per continent, never
+    /// under the coin floor), normalised to the average; with equal trust these are the plain rates.
+    pub fn update_rates(state: &mut CurrencyState, trust: &[i64]) {
         let n = state.continent_count();
-        let mut sum_index_raw: i64 = 0;
+        let mut effective = Vec::with_capacity(n);
         for c in 0..n {
             state.price_index[c] =
                 Fx::from_ratio(state.money_total[c], state.baseline_money_total[c]);
-            sum_index_raw += state.price_index[c].raw();
+            let t = trust.get(c).copied().unwrap_or(1000).max(1);
+            effective.push(
+                (i128::from(state.price_index[c].raw()) * 1000 / i128::from(t))
+                    .clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64,
+            );
         }
         if n == 0 {
             return;
         }
-        let average = Fx::from_raw(sum_index_raw / n as i64);
-        for c in 0..n {
-            state.exchange_rate[c] = average / state.price_index[c];
+        let sum: i128 = effective.iter().map(|&e| i128::from(e)).sum();
+        let average = Fx::from_raw((sum / n as i128) as i64);
+        for (rate, &e) in state.exchange_rate.iter_mut().zip(&effective) {
+            *rate = average / Fx::from_raw(e);
         }
     }
 }

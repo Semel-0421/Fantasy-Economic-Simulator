@@ -306,7 +306,7 @@ pub fn raise_reward(ctx: &mut SimContext, db: &GameDatabase, r: usize) {
     let nodes = ctx.services.get::<NodeTable>();
     let currency = ctx.world.get::<CurrencyState>();
     let cap = reward_cap(db, markets, currency, nodes, (node as usize, cell));
-    let mut next = (q.reward + ((q.reward * rise + 999) / 1000).max(1)).min(cap);
+    let mut next = super::post::risen(q.reward, rise).min(cap);
     let purse = ctx.world.get::<NobleState>().cash[q.payer as usize].max(0);
     next = next.min(q.reward + purse / q.outstanding());
     if next <= q.reward {

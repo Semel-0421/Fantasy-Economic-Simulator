@@ -7,20 +7,15 @@ use crate::{common, scenario_play};
 use fes_data::FileDataSource;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::commands::trade::SellGoods;
-use fes_sim::commands::travel::{Travel, WaitOnRoad};
+use fes_sim::commands::travel::WaitOnRoad;
+use fes_sim::commands::walk::WalkTiles;
 use fes_sim::commands::CommandResult;
 use fes_sim::scenario::ScenarioDef;
-use fes_sim::{PlayerCommand, RejectCode, SimEventRecord as E, Simulation, SimulationBuilder};
+use fes_sim::{PlayerCommand, RejectCode, Simulation, SimulationBuilder};
 use scenario_play::*;
 
 fn s3() -> Simulation {
     start(def("s3_licences_abroad"))
-}
-
-fn hop(sim: &mut Simulation, to: &str, protected: bool, ev: &mut Vec<E>) {
-    go(sim, to, protected, protected);
-    ev.extend(week(sim));
-    arrive(sim, ev);
 }
 
 fn refused(r: CommandResult) -> String {
@@ -35,7 +30,7 @@ fn refused(r: CommandResult) -> String {
 #[ignore = "long gate: plays the scenario on the full-scale world"]
 fn golden_path_sells_abroad_under_licence() {
     let mut sim = start_fresh(def("s3_licences_abroad"));
-    assert_eq!(coins(&sim), 30_000);
+    assert_eq!(coins(&sim), 3_000_000);
     let Abroad {
         events: ev,
         guarded,
@@ -51,8 +46,14 @@ fn golden_path_sells_abroad_under_licence() {
     let sold_week = at_sale.weeks;
     let s = statement(&sim);
     assert_honest(&s);
-    assert!(s.net_profit >= 3900, "golden must clear 1.3x target: {s:?}");
-    assert!(s.costs.other >= 300 + 100, "licences are costs: {s:?}");
+    assert!(
+        s.net_profit >= 390_000,
+        "golden must clear 1.3x target: {s:?}"
+    );
+    assert!(
+        s.costs.other >= 30_000 + 10_000,
+        "licences are costs: {s:?}"
+    );
     assert_eq!(ended(&ev), Some((s.net_profit, 2)));
     println!("s3 golden: sold out in week {sold_week}, {s:?}");
 }
@@ -63,28 +64,15 @@ fn without_the_trade_licence_cargo_may_not_leave_the_nation() {
     let mut sim = s3();
     let g = good(&sim, "solith_jewellery");
     buy(&mut sim, g, CARGO);
-    let mut ev = Vec::new();
-    for to in &ROUTE[..2] {
-        let leave = Travel {
-            destination: node(&sim, to),
-            guards: false,
-            insurance: false,
-        };
-        assert_eq!(
-            refused(sim.preview(&leave)),
-            "accepted",
-            "{to} is still home"
-        );
-        hop(&mut sim, to, false, &mut ev);
-    }
-    let out = Travel {
-        destination: node(&sim, "k0"),
-        guards: false,
-        insurance: false,
+    week(&mut sim);
+    let mut leave = |to: &str| {
+        let journey = journey(&sim, to, false, false);
+        refused(sim.preview(&journey))
     };
+    assert_eq!(leave("k0n0r0c1"), "accepted");
     assert_eq!(
-        refused(sim.preview(&out)),
-        "Carrying cargo out of this nation needs its trade license."
+        leave(ROUTE[0]),
+        "Every way there needs a trade license that is missing."
     );
 }
 
@@ -96,7 +84,7 @@ fn without_the_foreign_licence_the_sale_is_refused() {
     let g = abroad(&mut sim, true, &mut ev);
     let sale = SellGoods {
         good: g,
-        quantity: 10,
+        quantity: CARGO,
     };
     assert_eq!(
         refused(sim.preview(&sale)),
@@ -148,5 +136,12 @@ fn scenario_mode_refuses_immediate_trades() {
     player.travel_destination = 0;
     player.arrival_turn = i32::MAX;
     let reason = sim.preview(&WaitOnRoad).reject().expect("refused");
+    assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
+    // Nor does its player walk over tiles (tile territory, spec 8.5).
+    let walk = WalkTiles {
+        tiles: vec![0],
+        guards: false,
+    };
+    let reason = sim.preview(&walk).reject().expect("refused");
     assert_eq!(reason.code, RejectCode::ScenarioUnsupported);
 }

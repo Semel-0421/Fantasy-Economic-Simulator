@@ -11,7 +11,9 @@ use super::groups::GroupTable;
 use super::money_ledger::family_at_node;
 use super::orders::MerchantTripStats;
 use super::player::PlayerState;
-use super::private_banks::deposits::{pay_from, player_accounts, player_deposit_in, take_claim};
+use super::private_banks::deposits::{
+    pay_from, player_accounts, player_deposit_in, spendable_in, take_claim,
+};
 use super::private_banks::lender::{reduce_loan, take_repayment, LenderId, Owed};
 use super::production::bankruptcy::restart_facility;
 use super::requests::settle::leave_board;
@@ -609,7 +611,10 @@ impl Bank<'_> {
             .filter(|&nation| nation_continent(self.r, nation) == continent)
             .flat_map(|nation| player_accounts(self.world, nation))
             .collect();
-        let held = accounts.iter().map(|&a| player_deposit_in(self.world, a));
+        // A bid is voluntary: it never draws the margin a deposit holds on short sales.
+        let held = accounts
+            .iter()
+            .map(|&a| spendable_in(self.world, self.r, a));
         let deposits: i64 = held.sum();
         let coins = self.world.get::<PlayerState>().coins[continent as usize].max(0);
         if coins.saturating_add(deposits) < amount {
@@ -619,7 +624,8 @@ impl Bank<'_> {
         let purse = Account::Player(continent);
         let mut rest = amount - transfer(self.world, purse, payee, amount, kind);
         for account in accounts {
-            rest -= pay_from(self.world, account, payee, rest, kind);
+            let draw = rest.min(spendable_in(self.world, self.r, account));
+            rest -= pay_from(self.world, account, payee, draw, kind);
         }
         true
     }

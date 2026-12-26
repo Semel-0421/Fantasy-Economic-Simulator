@@ -14,6 +14,7 @@ use crate::agents::money_ledger::{state_excess, transfer_to_nation_households};
 use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::purses::PurseState;
 use crate::agents::share_capital::{Desk, ShareCapital, ShareChange, ShareIssuer};
+use crate::agents::share_income::{close, Holding};
 use crate::agents::{AssetMarkets, BillRoom, GroupTable, ShareTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
@@ -21,6 +22,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
 use fes_core::Fx;
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 
 /// The treasury as a holder of its postal bank's shares (rule 5.2).
 pub const HOLDER_TREASURY: i32 = i32::MIN + 1;
@@ -191,51 +193,86 @@ pub fn shares_for(price: Fx, coins: i64) -> i64 {
     (i128::from(coins.max(0)) * i128::from(Fx::ONE_RAW) / i128::from(price.raw())) as i64
 }
 
+/// The most of `count` shares whose `cost_of` at `price` is within `coins`.
+pub fn affordable(price: Fx, coins: i64, count: i64) -> i64 {
+    if coins < 0 || count <= 0 {
+        0
+    } else if price.raw() <= 0 {
+        count
+    } else {
+        let most = i128::from(coins) * i128::from(Fx::ONE_RAW) / i128::from(price.raw());
+        most.min(i128::from(count)) as i64
+    }
+}
+
 /// Cash, the guarantee reserve, what the bank lent from its own money, its bonds at remaining face
 /// and its shares at their price without the premium (rule 5.2).
 pub fn book_capital(world: &WorldState, r: Refs, bank: i32) -> i64 {
-    let id = LenderId::bank(bank).0;
-    let cash = world.get::<GroupTable>().cash[bank as usize];
-    let reserve = Account::BankGuarantee(bank).spendable(world).unwrap_or(0);
-    let (player, npc) = (world.get::<LoanTable>(), world.get::<NpcLoanTable>());
-    let loans: i64 = (0..player.count())
-        .filter(|&l| player.lender[l] == id)
-        .map(|l| player.capital_part[l])
-        .chain(
-            (0..npc.count())
-                .filter(|&l| npc.lender[l] == id)
-                .map(|l| npc.capital_part[l]),
-        )
-        .sum();
-    let bills: i64 = world
-        .get::<BillRoom>()
-        .secured
-        .iter()
-        .filter(|b| b.lender == Account::Group(bank))
-        .map(|b| b.balance)
-        .sum();
+    Books::of(world, r, &[bank]).capital(world, bank)
+}
+
+/// The books of some banks from one pass over the tables: per bank what it holds beside its cash.
+/// That stays right while the banks only pay and are paid coins.
+pub(super) struct Books(BTreeMap<i32, i64>);
+
+impl Books {
+    pub(super) fn of(world: &WorldState, r: Refs, banks: &[i32]) -> Self {
+        let start = |bank: i32| {
+            let reserve = Account::BankGuarantee(bank).spendable(world).unwrap_or(0);
+            reserve + margin_debt(world, r, bank)
+        };
+        let mut books = Self(banks.iter().map(|&bank| (bank, start(bank))).collect());
+        let (player, npc) = (world.get::<LoanTable>(), world.get::<NpcLoanTable>());
+        let player = player.lender.iter().zip(&player.capital_part);
+        for (&lender, &lent) in player.chain(npc.lender.iter().zip(&npc.capital_part)) {
+            if let Some(bank) = LenderId(lender).group() {
+                books.add(bank, lent);
+            }
+        }
+        for bill in &world.get::<BillRoom>().secured {
+            if let Account::Group(bank) = bill.lender {
+                books.add(bank, bill.balance);
+            }
+        }
+        let bonds = world.get::<BondTable>();
+        for (&holder, &face) in bonds.holder.iter().zip(&bonds.face) {
+            books.add(group_holder(holder), face); // its own inverse
+        }
+        let shares = world.get::<ShareTable>();
+        let mut prices = BTreeMap::new();
+        for s in 0..shares.count() {
+            let (bank, facility) = (shares.holder[s], shares.facility[s]);
+            if books.0.contains_key(&bank) {
+                let price = prices.entry(facility);
+                let price =
+                    *price.or_insert_with(|| share_fundamental(world, r, facility as usize));
+                books.add(bank, i64::from(shares.count[s]) * price);
+            }
+        }
+        books
+    }
+
+    fn add(&mut self, bank: i32, worth: i64) {
+        if let Some(sum) = self.0.get_mut(&bank) {
+            *sum += worth;
+        }
+    }
+
+    /// The book capital of `bank` with the cash it has now.
+    fn capital(&self, world: &WorldState, bank: i32) -> i64 {
+        world.get::<GroupTable>().cash[bank as usize] + self.0[&bank]
+    }
+}
+
+fn margin_debt(world: &WorldState, r: Refs, bank: i32) -> i64 {
     let banks = world.get::<PrivateBanks>();
     let nation = banks.nation_of(bank);
     let place = banks.of_nation(nation).iter().position(|&b| b == bank);
-    let margin = place.map_or(0, |i| {
+    place.map_or(0, |i| {
         world
             .get::<AssetMarkets>()
             .nation_debt_by_bank(nation, r.nodes, r.banks)[i]
-    });
-    let bonds = world.get::<BondTable>();
-    let holder = group_holder(bank);
-    let bond_value: i64 = (0..bonds.count())
-        .filter(|&b| bonds.holder[b] == holder)
-        .map(|b| bonds.face[b])
-        .sum();
-    let shares = world.get::<ShareTable>();
-    let share_value: i64 = (0..shares.count())
-        .filter(|&s| shares.holder[s] == bank)
-        .map(|s| {
-            i64::from(shares.count[s]) * share_fundamental(world, r, shares.facility[s] as usize)
-        })
-        .sum();
-    cash + reserve + loans + bills + margin + bond_value + share_value
+    })
 }
 
 fn outstanding(world: &WorldState, bank: i32) -> i64 {
@@ -244,17 +281,25 @@ fn outstanding(world: &WorldState, bank: i32) -> i64 {
 
 /// Book capital, at least 0, over the shares outstanding.
 pub fn fundamental_price(world: &WorldState, r: Refs, bank: i32) -> Fx {
+    price_at(world, bank, book_capital(world, r, bank))
+}
+
+fn price_at(world: &WorldState, bank: i32, book: i64) -> Fx {
     let count = outstanding(world, bank);
     if count <= 0 {
         return Fx::ZERO;
     }
-    Fx::from_ratio(book_capital(world, r, bank).max(0), count)
+    Fx::from_ratio(book.max(0), count)
 }
 
-/// The fundamental price times the nation's stock-exchange premium.
+/// The fundamental price times the premium of its continent's stock market (U2).
 pub fn share_price(world: &WorldState, r: Refs, bank: i32) -> Fx {
+    with_premium(world, bank, fundamental_price(world, r, bank))
+}
+
+fn with_premium(world: &WorldState, bank: i32, price: Fx) -> Fx {
     let nation = world.get::<PrivateBanks>().nation_of(bank);
-    fundamental_price(world, r, bank) * world.get::<AssetMarkets>().stock_premium(nation)
+    price.mul_wide(world.get::<AssetMarkets>().nation_premium(nation))
 }
 
 /// What one share was worth when the bank was founded.
@@ -375,13 +420,13 @@ impl Desk<'_> {
         if holder == PLAYER_HOLDER {
             pay_player(self.world, nation, payer, amount, kind)
         } else if holder == HOLDER_TREASURY {
-            transfer(
-                self.world,
-                payer,
-                Account::BankReserve(nation),
-                amount,
-                kind,
-            )
+            // What the crown's shares earn is the crown's; any other payment is the wallet's.
+            let payee = if kind == TransferKind::Dividend {
+                Account::CrownPurse(nation)
+            } else {
+                Account::BankReserve(nation)
+            };
+            transfer(self.world, payer, payee, amount, kind)
         } else if let Some(fund) = fund_bank(holder) {
             transfer(self.world, payer, Account::BankFund(fund), amount, kind)
         } else {
@@ -491,10 +536,7 @@ impl Desk<'_> {
         };
         let coins = payer.spendable(self.world).unwrap_or(0);
         let count = count.min(right.count).min(take_up_room(self.world, bank));
-        let count = (0..=count)
-            .rev()
-            .find(|&n| cost_of(right.price, n) <= coins)
-            .unwrap_or(0);
+        let count = affordable(right.price, coins, count);
         if count <= 0 {
             return 0;
         }
@@ -555,13 +597,18 @@ impl Desk<'_> {
     }
 
     /// Consolidation (rule O8): `ratio` shares become one for every holder; a remainder is paid in
-    /// coins from the bank's capital at the price without the premium.
+    /// coins from the bank's capital at the price without the premium. Not carried out when the bank
+    /// would keep no share.
     pub fn consolidate_shares(&mut self, bank: i32, ratio: i64) {
         let price = fundamental_price(self.world, self.r, bank);
         let before = outstanding(self.world, bank);
+        let holders = self.world.get::<BankShareTable>().holders(bank);
+        let after = holders.iter().map(|(_, count)| count / ratio).sum::<i64>();
+        if after == 0 {
+            return;
+        }
         let mut player_coins = 0;
-        let mut after = 0;
-        for (holder, count) in self.world.get::<BankShareTable>().holders(bank) {
+        for (holder, count) in holders {
             let (kept, rest) = (count / ratio, count % ratio);
             let paid = self.pay_bank_holder(
                 bank,
@@ -571,11 +618,12 @@ impl Desk<'_> {
             );
             if holder == PLAYER_HOLDER {
                 player_coins = paid;
+                let nation = self.bank_nation(bank);
+                close(self.world, Holding::Bank(bank), (rest, count), paid, nation);
             }
             self.world
                 .get_mut::<BankShareTable>()
                 .add(bank, holder, kept - count);
-            after += kept;
         }
         self.set_outstanding(bank, after);
         self.scale_rights(ShareIssuer::Bank(bank), false, ratio);
@@ -603,9 +651,25 @@ impl Desk<'_> {
     }
 
     /// The quarter's profit: book capital over what it was at the last quarter end.
-    fn quarter_profit(&self, bank: i32) -> i64 {
+    fn quarter_profit(&self, books: &Books, bank: i32) -> i64 {
         let book = self.world.get::<PrivateBanks>().quarter_book[bank as usize];
-        book_capital(self.world, self.r, bank) - book
+        self.book(books, bank) - book
+    }
+
+    pub(super) fn all_books(&self) -> Books {
+        Books::of(self.world, self.r, &all_banks(self.world))
+    }
+
+    /// The book capital of `bank` by `books`.
+    pub(super) fn book(&self, books: &Books, bank: i32) -> i64 {
+        let book = books.capital(self.world, bank);
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            book,
+            book_capital(self.world, self.r, bank),
+            "the books of bank {bank} are out of date"
+        );
+        book
     }
 
     fn cash_above_floor(&self, bank: i32) -> i64 {
@@ -616,8 +680,9 @@ impl Desk<'_> {
     /// Quarter end: every bank pays its dividend share of the quarter's profit by share, as far as
     /// its cash above the liquidity floor goes (rule O3).
     pub fn pay_dividends(&mut self) {
+        let books = self.all_books();
         for bank in all_banks(self.world) {
-            let profit = self.quarter_profit(bank);
+            let profit = self.quarter_profit(&books, bank);
             self.pay_dividend(bank, profit);
         }
     }
@@ -647,24 +712,26 @@ impl Desk<'_> {
     /// households' shares at the price with the premium and cancel them (rule O9).
     pub fn buy_back(&mut self) {
         let trade = self.world.get::<PrivateBanks>().trade.clone();
+        let books = self.all_books();
         for bank in trade {
-            let profit = self.quarter_profit(bank);
-            self.buy_back_bank(bank, profit);
+            let profit = self.quarter_profit(&books, bank);
+            self.buy_back_bank(&books, bank, profit);
         }
     }
 
-    fn buy_back_bank(&mut self, bank: i32, profit: i64) {
+    fn buy_back_bank(&mut self, books: &Books, bank: i32, profit: i64) {
         let config = &self.r.db.config;
         let start = self.world.get::<PrivateBanks>().start_capital[bank as usize];
         let above = start * i64::from(config.bank_buyback_above_permille) / 1000;
-        if profit <= 0 || book_capital(self.world, self.r, bank) <= above {
+        let book = self.book(books, bank);
+        if profit <= 0 || book <= above {
             return;
         }
         let spend = (profit * i64::from(config.bank_buyback_permille) / 1000)
             .min(self.cash_above_floor(bank));
         let nation = self.bank_nation(bank);
         let holder = households_holder(nation);
-        let price = share_price(self.world, self.r, bank);
+        let price = with_premium(self.world, bank, price_at(self.world, bank, book));
         let held = self.world.get::<BankShareTable>().held(bank, holder);
         let count = held.min(shares_for(price, spend));
         let coins = proceeds_of(price, count);
@@ -687,31 +754,32 @@ impl Desk<'_> {
 
     /// The quarter's dividends and buy-backs, then the book capital the next quarter is measured
     /// from.
-    fn quarter_end(&mut self) {
+    fn quarter_end(&mut self, books: &Books) {
         for bank in all_banks(self.world) {
-            let profit = self.quarter_profit(bank);
+            let profit = self.quarter_profit(books, bank);
             self.pay_dividend(bank, profit);
             if self.world.get::<PrivateBanks>().trade.contains(&bank) {
-                self.buy_back_bank(bank, profit);
+                self.buy_back_bank(books, bank, profit);
             }
-            self.mark_quarter(bank);
+            self.mark_quarter(books, bank);
         }
     }
 
     /// Book capital as it is now becomes the reference for the quarter's profit.
-    pub(crate) fn mark_quarter(&mut self, bank: i32) {
-        let book = book_capital(self.world, self.r, bank);
+    pub(super) fn mark_quarter(&mut self, books: &Books, bank: i32) {
+        let book = self.book(books, bank);
         self.world.get_mut::<PrivateBanks>().quarter_book[bank as usize] = book;
     }
 
     /// A bank whose price reaches `share.regroup_ratio` times its founding price makes a bonus
     /// issue (rule O7a).
-    fn bonus_due(&mut self) {
+    fn bonus_due(&mut self, books: &Books) {
         let config = &self.r.db.config;
         let ratio = i64::from(config.share_regroup_ratio);
         for bank in all_banks(self.world) {
             let founding = founding_price(self.world, config, bank);
-            let price = fundamental_price(self.world, self.r, bank);
+            let book = self.book(books, bank);
+            let price = price_at(self.world, bank, book);
             if founding.raw() > 0 && price.raw() >= founding.raw().saturating_mul(ratio) {
                 self.bonus_issue_shares(bank, ratio);
             }
@@ -723,9 +791,10 @@ impl Desk<'_> {
 pub(super) fn step(ctx: &mut SimContext) {
     let quarter_end = ctx.turn() % WEEKS_PER_QUARTER == 0;
     crate::agents::share_capital::with_desk(ctx, |desk| {
-        desk.bonus_due();
+        let books = desk.all_books();
+        desk.bonus_due(&books);
         if quarter_end {
-            desk.quarter_end();
+            desk.quarter_end(&books);
         }
     });
 }
@@ -769,4 +838,53 @@ pub(super) fn shares_are_sound(world: &WorldState, banks: &PrivateBanks) -> bool
             .iter()
             .enumerate()
             .all(|(g, &n)| n >= 0 && table.total(g as i32) == n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fes_core::DetRandom;
+
+    /// The search `affordable` replaced.
+    fn one_at_a_time(price: Fx, coins: i64, count: i64) -> i64 {
+        (0..=count)
+            .rev()
+            .find(|&n| cost_of(price, n) <= coins)
+            .unwrap_or(0)
+    }
+
+    fn assert_same(price: Fx, coins: i64, count: i64) {
+        assert_eq!(
+            affordable(price, coins, count),
+            one_at_a_time(price, coins, count),
+            "price {price:?}, {coins} coins, a right of {count}"
+        );
+    }
+
+    #[test]
+    fn affordable_counts_as_the_search_did() {
+        let mut rng = DetRandom::new(11);
+        let whole = Fx::ONE_RAW;
+        for _ in 0..20_000 {
+            let price = Fx::from_raw(match rng.next_int_range(0, 3) {
+                0 => i64::from(rng.next_int_range(0, 4)),
+                1 => i64::from(rng.next_int_range(0, 300)) * whole,
+                _ => i64::from(rng.next_int_range(1, i32::MAX)),
+            });
+            let count = i64::from(rng.next_int_range(-2, 300));
+            assert_same(price, i64::from(rng.next_int_range(-2, 5_000)), count);
+            // At the edge: what some count costs, and a coin to each side.
+            let cost = cost_of(price, i64::from(rng.next_int_range(0, 300)));
+            for coins in cost - 1..=cost + 1 {
+                assert_same(price, coins, count);
+            }
+        }
+        for price in [Fx::ZERO, Fx::from_raw(1), Fx::ONE, Fx::from_raw(i64::MAX)] {
+            for coins in [-1, 0, 1, i64::MAX] {
+                assert_same(price, coins, 1_000);
+            }
+        }
+        let right = 1_000_000;
+        assert_eq!(affordable(Fx::from_int(100), 100_000, right), 1_000);
+    }
 }

@@ -3,19 +3,22 @@
 //! leaves only by striking (M4) or by a sale of what the nation put on offer (Plan 4m Y4). The world-free rules of the year are `plan_mint` and `strike`;
 //! `coinage_system::mint` applies a strike to the world.
 use super::coinage_split::{bullion_target, metal_for, split_room, start_bullion};
+use super::credibility::Credibility;
+use super::credibility_math::{coins_for_metal, metal_budget};
 use super::{read_i64s, write_i64s, CurrencyState};
 use crate::agents::PurseState;
 use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
-use fes_core::Fx;
 use fes_data::SimulationConfig;
 
 pub const NO_ISSUER: i32 = -1;
 pub const SOLITH: usize = 0;
 pub const ARGEN: usize = 1;
 /// Most fine units of one metal a nation's figure may hold in a save: bullion × par stays inside
-/// i64 for any par below 2^22.
+/// i64 for any par below `fes_data::config::PAR_LIMIT`.
 pub const METAL_LIMIT: i64 = 1 << 40;
+
+pub use fes_data::config::COIN_LIMIT;
 
 /// The data values of the coinage rules (spec M1, M2, K1, L4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,8 +77,6 @@ pub struct Coinage {
     pub mint_gain: Vec<i64>,
     /// Coins paid to the nation for lots it sold, since world start; no rule reads it.
     pub sale_proceeds: Vec<i64>,
-    /// Nations that buy no metal this week (P3b), set before production; not saved.
-    pub suspended: Vec<bool>,
     // per continent
     pub path_target: Vec<i64>,
     // coin ledger rows, sorted by (continent, issuer, fineness)
@@ -83,11 +84,21 @@ pub struct Coinage {
     pub ledger_issuer: Vec<i32>,
     pub ledger_fineness: Vec<i32>,
     pub ledger_coins: Vec<i64>,
+    /// Per row: the coins held in hoards (Plan 4c S3, H1a). The row's circulating coins are its
+    /// coins less these.
+    pub ledger_hoarded: Vec<i64>,
 }
 
-/// L5: value of one coin in the unit of account. Returns `Fx::ONE` for every row in 4b.
-pub fn coin_value(_issuer: i32, _fineness: i32) -> Fx {
-    Fx::ONE
+/// L5 as amended by 4c V5 (4m C2): a coin's value in permille, its fineness over the standard
+/// times 1 + its issuer's clean-record bonus; the issuer −1 has no bonus. The base is not in it.
+pub fn coin_value(credibility: &Credibility, issuer: i32, fineness: i32, standard: i32) -> i64 {
+    let bonus = if issuer == NO_ISSUER {
+        0
+    } else {
+        credibility.bonus[issuer as usize]
+    };
+    let value = i128::from(fineness) * (1000 + i128::from(bonus)) / i128::from(standard.max(1));
+    value as i64
 }
 
 fn per_metal(nations: usize) -> [Vec<i64>; 2] {
@@ -111,12 +122,12 @@ impl Coinage {
             spent_on_metal: vec![0; nation_count],
             mint_gain: vec![0; nation_count],
             sale_proceeds: vec![0; nation_count],
-            suspended: vec![false; nation_count],
             path_target: vec![0; continent_count],
             ledger_continent: Vec::new(),
             ledger_issuer: Vec::new(),
             ledger_fineness: Vec::new(),
             ledger_coins: Vec::new(),
+            ledger_hoarded: Vec::new(),
         }
     }
 
@@ -185,6 +196,14 @@ impl Coinage {
         part
     }
 
+    /// The worth at par of the nation's whole units, those on offer included.
+    pub fn metal_value(&self, nation: usize, par: [i64; 2]) -> i64 {
+        [SOLITH, ARGEN].iter().fold(0i64, |sum, &m| {
+            let units = self.bullion[m][nation].saturating_add(self.offered[m][nation]);
+            sum.saturating_add(units.saturating_mul(par[m]))
+        })
+    }
+
     pub fn bullion_value(&self, nation: usize, par: [i64; 2]) -> i64 {
         let value = |metal: usize| self.bullion[metal][nation].saturating_mul(par[metal]);
         value(SOLITH).saturating_add(value(ARGEN))
@@ -206,13 +225,61 @@ impl Coinage {
         let n = self.ledger_coins.len();
         let i = (0..n).find(|&i| row(i) >= key).unwrap_or(n);
         if i < n && row(i) == key {
-            self.ledger_coins[i] += coins;
+            let held = self.ledger_coins[i].checked_add(coins);
+            self.ledger_coins[i] = held.expect("a row fits i64 (COIN_LIMIT)");
             return;
         }
         self.ledger_continent.insert(i, continent);
         self.ledger_issuer.insert(i, issuer);
         self.ledger_fineness.insert(i, fineness);
         self.ledger_coins.insert(i, coins);
+        self.ledger_hoarded.insert(i, 0);
+    }
+
+    /// Moves `coins` of the row into the hoards, or out of them when negative (H1a).
+    pub fn hoard(&mut self, continent: i32, (issuer, fineness): (i32, i32), coins: i64) {
+        if coins == 0 {
+            return;
+        }
+        let key = (continent, issuer, fineness);
+        let row = (0..self.ledger_coins.len()).find(|&i| {
+            let (c, n) = (self.ledger_continent[i], self.ledger_issuer[i]);
+            (c, n, self.ledger_fineness[i]) == key
+        });
+        let row = row.expect("hoarded coins have a ledger row");
+        let hoarded = self.ledger_hoarded[row] + coins;
+        assert!((0..=self.ledger_coins[row]).contains(&hoarded));
+        self.ledger_hoarded[row] = hoarded;
+    }
+
+    /// (issuer, fineness, circulating coins) of the continent's rows (S1, S3).
+    pub fn circulating(&self, continent: i32) -> impl Iterator<Item = (i32, i32, i64)> + '_ {
+        (0..self.ledger_coins.len())
+            .filter(move |&i| self.ledger_continent[i] == continent)
+            .map(|i| {
+                (
+                    self.ledger_issuer[i],
+                    self.ledger_fineness[i],
+                    self.ledger_coins[i] - self.ledger_hoarded[i],
+                )
+            })
+    }
+
+    /// The circulating coins of one row, 0 without the row.
+    pub fn circulating_of(&self, continent: i32, row: (i32, i32)) -> i64 {
+        self.circulating(continent)
+            .find(|&(issuer, fineness, _)| (issuer, fineness) == row)
+            .map_or(0, |(_, _, coins)| coins)
+    }
+
+    /// ((issuer, fineness), hoarded coins) of the continent's rows that have some.
+    pub(crate) fn hoarded(&self, continent: i32) -> impl Iterator<Item = ((i32, i32), i128)> + '_ {
+        (0..self.ledger_coins.len())
+            .filter(move |&i| self.ledger_continent[i] == continent && self.ledger_hoarded[i] != 0)
+            .map(|i| {
+                let row = (self.ledger_issuer[i], self.ledger_fineness[i]);
+                (row, i128::from(self.ledger_hoarded[i]))
+            })
     }
 
     /// Σ coins of the continent's rows.
@@ -264,59 +331,85 @@ impl Coinage {
     }
 
     /// K2, K3, C1–C4 for one continent: steps its target and returns (nation, solith, argen) for
-    /// each of `nations` that strikes metal. A continent with no nation does not step (M5).
+    /// each of `nations`, given with the fineness it strikes at, that strikes metal: no more than
+    /// its share's coins hold (D2). A continent with no nation does not step (M5).
     pub fn plan_mint(
         &mut self,
         continent: usize,
         supply: i64,
-        nations: &[usize],
+        nations: &[(usize, i32)],
         rules: &CoinageRules,
     ) -> Vec<(usize, i64, i64)> {
         if nations.is_empty() {
             return Vec::new();
         }
         let target = self.path_target[continent];
-        self.path_target[continent] =
-            target + (target as i128 * rules.k_permille as i128 / 1000) as i64;
+        let stepped = i128::from(target) * (1000 + i128::from(rules.k_permille)) / 1000;
+        self.path_target[continent] = stepped.clamp(0, i128::from(COIN_LIMIT)) as i64;
         let room = (self.path_target[continent] - supply).max(0);
         let values: Vec<i64> = nations
             .iter()
-            .map(|&n| self.bullion_value(n, rules.par))
+            .map(|&(n, _)| self.bullion_value(n, rules.par))
             .collect();
         let shares = split_room(room, &values, &values);
         nations
             .iter()
             .zip(shares)
-            .map(|(&n, share)| {
+            .map(|(&(n, fineness), share)| {
                 let (solith, argen) = (self.bullion[SOLITH][n], self.bullion[ARGEN][n]);
-                let (s, a) = metal_for(share, solith, argen, rules.par[SOLITH], rules.par[ARGEN]);
+                let worth = metal_budget(share, fineness, rules.fineness);
+                let (s, a) = metal_for(worth, solith, argen, rules.par[SOLITH], rules.par[ARGEN]);
                 (n, s, a)
             })
             .filter(|&(_, s, a)| s + a > 0)
             .collect()
     }
 
-    /// Takes the metal and its cost from bullion, counts it struck and books the coins and the
-    /// gain (Y2); returns the coins.
-    pub fn strike(
-        &mut self,
-        nation: usize,
-        continent: usize,
-        solith: i64,
-        argen: i64,
-        rules: &CoinageRules,
-    ) -> i64 {
+    /// Takes metal from bullion into coins; returns its cost.
+    fn spend(&mut self, nation: usize, (solith, argen): (i64, i64)) -> i64 {
         let mut cost = 0;
         for (metal, units) in [(SOLITH, solith), (ARGEN, argen)] {
             cost += self.take_cost(nation, metal, units);
             self.bullion[metal][nation] -= units;
             self.struck[metal][nation] += units;
-            self.struck_last_year[metal][nation] += units;
         }
-        let coins = solith * rules.par[SOLITH] + argen * rules.par[ARGEN];
+        cost
+    }
+
+    /// R3: `coins` of the nation's row, `hoarded` of them from hoards, become coins of fineness
+    /// `to` with the metal of its bullion. No gain is booked.
+    pub(crate) fn restrike(
+        &mut self,
+        (nation, continent): (usize, i32),
+        (from, to): (i32, i32),
+        (coins, hoarded): (i64, i64),
+        metal: (i64, i64),
+    ) {
+        let issuer = nation as i32;
+        self.spend(nation, metal);
+        self.hoard(continent, (issuer, from), -hoarded);
+        self.book(continent, issuer, from, -coins);
+        self.book(continent, issuer, to, coins);
+        self.hoard(continent, (issuer, to), hoarded);
+    }
+
+    /// Takes the metal and its cost from bullion, counts it struck and books the coins it backs at
+    /// `fineness` (D2) and the gain (Y2); returns the coins.
+    pub fn strike(
+        &mut self,
+        (nation, fineness): (usize, i32),
+        continent: usize,
+        (solith, argen): (i64, i64),
+        rules: &CoinageRules,
+    ) -> i64 {
+        let cost = self.spend(nation, (solith, argen));
+        self.struck_last_year[SOLITH][nation] += solith;
+        self.struck_last_year[ARGEN][nation] += argen;
+        let worth = solith * rules.par[SOLITH] + argen * rules.par[ARGEN];
+        let coins = coins_for_metal(worth, fineness, rules.fineness);
         self.minted_last_year[nation] += coins;
         self.mint_gain[nation] += coins - cost;
-        self.book(continent as i32, nation as i32, rules.fineness, coins);
+        self.book(continent as i32, nation as i32, fineness, coins);
         coins
     }
 
@@ -328,7 +421,8 @@ impl Coinage {
         self.minted_last_year.fill(0);
     }
 
-    /// No negative figure but the gain, no metal figure above `METAL_LIMIT` fine units, and
+    /// No negative figure but the gain, no metal figure above `METAL_LIMIT` fine units, no path
+    /// above `COIN_LIMIT`, and
     /// start + bought + melted − sold − struck == bullion + offered + carry (Y4).
     fn valid_amounts(&self) -> bool {
         let metal_ok = [SOLITH, ARGEN].iter().all(|&m| {
@@ -362,7 +456,9 @@ impl Coinage {
             &self.path_target,
             &self.ledger_coins,
         ];
-        metal_ok && coins.iter().all(|col| col.iter().all(|&v| v >= 0))
+        metal_ok
+            && coins.iter().all(|col| col.iter().all(|&v| v >= 0))
+            && self.path_target.iter().all(|&v| v <= COIN_LIMIT)
     }
 
     fn valid_ledger(&self) -> bool {
@@ -378,9 +474,9 @@ impl Coinage {
             })
             .collect();
         keys.windows(2).all(|w| w[0] < w[1])
-            && keys
-                .iter()
-                .all(|&(c, i, _)| (0..continents).contains(&c) && (NO_ISSUER..nations).contains(&i))
+            && keys.iter().all(|&(c, i, fineness)| {
+                (0..continents).contains(&c) && (NO_ISSUER..nations).contains(&i) && fineness > 0
+            })
     }
 }
 
@@ -399,6 +495,10 @@ pub fn set_up_coinage(world: &mut WorldState, config: &SimulationConfig, _seed: 
         .map(|n| purses.continent_of(n))
         .collect();
     let supply = world.get::<CurrencyState>().coin_supply.clone();
+    assert!(
+        supply.iter().all(|&coins| coins <= COIN_LIMIT),
+        "a start supply over COIN_LIMIT"
+    );
     let rules = CoinageRules::of(config);
     world
         .get_mut::<Coinage>()
@@ -410,8 +510,13 @@ impl Component for Coinage {
         "economy.coinage"
     }
 
+    /// 3, or 4 (Plan 4c) when a row holds hoarded coins: only then is the column written.
     fn version(&self) -> i32 {
-        3
+        if self.ledger_hoarded.iter().any(|&coins| coins != 0) {
+            4
+        } else {
+            3
+        }
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -439,10 +544,13 @@ impl Component for Coinage {
             let _ = w.write_i32(self.ledger_fineness[i]);
             let _ = w.write_i64(self.ledger_coins[i]);
         }
+        if self.version() == 4 {
+            write_i64s(w, &self.ledger_hoarded);
+        }
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 3 {
+        if !(3..=4).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         for metal in [SOLITH, ARGEN] {
@@ -476,7 +584,17 @@ impl Component for Coinage {
             self.ledger_fineness.push(r.read_i32()?);
             self.ledger_coins.push(r.read_i64()?);
         }
-        if !self.valid_ledger() || !self.valid_amounts() {
+        self.ledger_hoarded = vec![0; self.ledger_coins.len()];
+        if version == 4 {
+            read_i64s(r, &mut self.ledger_hoarded)?;
+            // Version 4 is written only while a hoarded coin exists.
+            if self.ledger_hoarded.iter().all(|&coins| coins == 0) {
+                return Err(IoError::InvalidLength);
+            }
+        }
+        let hoards_fit = (0..self.ledger_coins.len())
+            .all(|i| (0..=self.ledger_coins[i]).contains(&self.ledger_hoarded[i]));
+        if !hoards_fit || !self.valid_ledger() || !self.valid_amounts() {
             return Err(IoError::InvalidLength);
         }
         Ok(())

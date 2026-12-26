@@ -1,5 +1,6 @@
 use super::aggregate::{QuarterStats, Scope, StatsHistory, YEAR_HISTORY};
 use super::{set_facility_group, Account, Sector, TransferKind};
+use crate::agents::intermediation::partnership::rig::without_members;
 use crate::agents::{FacilityTable, GroupTable, PlayerState};
 use crate::economy::CurrencyState;
 use crate::stats::transfer;
@@ -241,7 +242,7 @@ fn group_lines_split_facility_vs_seat() {
 #[cfg(feature = "serde")]
 #[test]
 fn quarter_filing_flags_unmatched_foreign_legs_and_missing_basis_after_reload() {
-    let mut sim = super::journal_tests::fixture();
+    let mut sim = without_members(super::journal_tests::fixture());
     let ctx = sim.context_mut();
     std::sync::Arc::make_mut(&mut ctx.services.database)
         .config
@@ -321,7 +322,7 @@ fn quarter_filing_flags_unmatched_foreign_legs_and_missing_basis_after_reload() 
 
 #[test]
 fn internal_foreign_resale_keeps_the_withheld_exchange_fee() {
-    let mut sim = super::journal_tests::fixture();
+    let mut sim = without_members(super::journal_tests::fixture());
     let ctx = sim.context_mut();
     let world = &mut ctx.world;
     let origin = world.account_continent_node(0);
@@ -562,7 +563,7 @@ fn assert_archive_reconciles(
 fn rounded_mixed_foreign_purchases_reconcile_after_archive_reload() {
     use crate::Simulation;
 
-    let mut sim = super::journal_tests::fixture();
+    let mut sim = without_members(super::journal_tests::fixture());
     let ctx = sim.context_mut();
     let posted = post_mixed_purchases(&mut ctx.world);
     let nodes = ctx.services.get::<NodeTable>();

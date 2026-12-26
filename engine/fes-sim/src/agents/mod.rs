@@ -14,6 +14,7 @@ pub mod contract_system;
 pub mod contracts;
 pub mod credit;
 pub mod credit_system;
+pub mod debt_service;
 pub mod defense;
 pub mod demand_forecast;
 pub mod development;
@@ -57,10 +58,12 @@ pub mod purses;
 pub mod purses_systems;
 pub mod receipts;
 pub mod requests;
+pub mod road_works;
 pub mod roads;
 pub mod securities;
 pub mod seeding;
 pub mod share_capital;
+pub mod share_income;
 pub mod ship;
 pub mod shorts;
 pub mod start;
@@ -68,6 +71,8 @@ pub mod state_projects;
 pub mod state_spending;
 pub mod strategic_subsidy;
 pub mod subsidies;
+pub mod tile_works;
+pub mod trade_place;
 pub mod travel;
 pub mod travel_costs;
 pub mod ventures;
@@ -146,7 +151,8 @@ pub fn add_finance_and_state_tables(b: &mut SimBuilder) -> Result<(), SimError> 
     let floats = purses.count();
     let labor = LaborState::new(floats, db.config.labor_base_employment);
     let room = BillRoom::new(floats);
-    let routes = b.services.get::<RouteTable>().count();
+    let routes = b.services.get::<RouteTable>();
+    let routes = if routes.on_tiles() { 0 } else { routes.count() };
     let markets = b.world.get::<MarketStore>();
     let development = DevelopmentState::new(
         nodes.count(),
@@ -181,6 +187,7 @@ pub fn add_finance_and_state_tables(b: &mut SimBuilder) -> Result<(), SimError> 
     b.world.add(BillTable::default())?;
     b.world.add(room)?;
     b.world.add(BondTable::default())?;
+    b.world.add(crate::economy::fiscal::Fiscal::new(nations))?;
     b.services.add(CreditStats::default())?;
     b.services.add(BondOffers::default())?;
     b.world.add(migration)?;
@@ -201,9 +208,9 @@ pub fn add_securities_tables(b: &mut SimBuilder, facility_nodes: &[i32]) -> Resu
     let banks = b.services.get::<NodeBanks>();
     let routes = b.services.get::<RouteTable>();
     let nations = banks.nation_count(nodes) as usize;
-    let markets = AssetMarkets::new(nodes, nations);
+    let markets = AssetMarkets::new(nodes, banks, nations);
     let land = LandState::new(nodes, &db.config, facility_nodes);
-    let licences = ShortLicences::new(markets.count(), nations);
+    let licences = ShortLicences::new(markets.continent_count, nations);
     let mut ventures = VentureTable::default();
     ventures.found(nodes, routes, banks, &db.config);
     b.world.add(markets)?;
@@ -211,7 +218,8 @@ pub fn add_securities_tables(b: &mut SimBuilder, facility_nodes: &[i32]) -> Resu
     b.world.add(ShareTable::default())?;
     b.world.add(ShortTable::default())?;
     b.world.add(licences)?;
-    b.world.add(ventures)
+    b.world.add(ventures)?;
+    b.world.add(share_income::ShareIncome::new(nations))
 }
 
 /// The policy and guidance tables and the unsaved LOD state, which C# adds after the merchants,

@@ -171,7 +171,7 @@ fn assert_toll_receipt_survives_reload(
     let nodes = loaded.context().services.get::<NodeTable>();
     assert_eq!(coins_by_currency(loaded.world(), nodes), opening);
     let stats = current_quarter(loaded.world(), nodes);
-    let tax_lane = (Sector::S11, Sector::S12, TransferKind::Tax);
+    let tax_lane = (Sector::S11, Sector::S12, TransferKind::RoadToll);
     let fee_lane = (Sector::S11, Sector::S12, TransferKind::FxFee);
     let cash = &stats.by_scope[&Scope::Continent(trip.from)].cash;
     assert_eq!(cash.get(&tax_lane), Some(&principal));
@@ -182,7 +182,7 @@ fn assert_toll_receipt_survives_reload(
         .is_none_or(|scope| scope
             .cash
             .keys()
-            .all(|(_, _, kind)| *kind != TransferKind::Tax)));
+            .all(|(_, _, kind)| *kind != TransferKind::RoadToll)));
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn reserve_system_toll_reports_only_the_actual_source_receipt() {
             kind,
             turn,
         };
-        let mut records = vec![receipt(TransferKind::Tax, principal)];
+        let mut records = vec![receipt(TransferKind::RoadToll, principal)];
         if fee_coins > 0 {
             records.push(receipt(TransferKind::FxFee, fee_coins));
         }
@@ -285,7 +285,6 @@ fn employ_the_row(rig: &mut Rig, trip: &TollTrip) -> (i32, i32) {
     let agents = ctx.world.get_mut::<AgentTable>();
     let home = agents.home[row];
     agents.cash[row] = 1;
-    agents.negative_cash_weeks[row] = 5;
     let group = ctx.world.get_mut::<GroupTable>().add(0, home, -1, 3, false);
     ctx.world
         .get_mut::<ContractTable>()
@@ -314,7 +313,6 @@ fn employer_funds_detailed_working_cash_and_owes_foreign_upkeep_and_home_route_f
         let local = job.household(trip.destination);
         job.s.node[a] = trip.destination;
         job.pay_upkeep(a);
-        assert_eq!(job.s.negative_weeks[a], 0);
         assert_eq!(job.s.cash[a], 0);
         assert_eq!(job.s.group_cash[group as usize], 0);
         job.s.node[a] = home;
@@ -322,6 +320,8 @@ fn employer_funds_detailed_working_cash_and_owes_foreign_upkeep_and_home_route_f
         (local, origin)
     });
     let world = rig.sim.world();
+    let own_age = crate::agents::merchants::exits::own_debts::oldest_age(world, row as i32);
+    assert_eq!(own_age, 0, "the employer owes, not the row");
     let debtor = Account::Group(group);
     let close = world.get::<ContractTable>();
     let debts = &close.intermediation.debts;
@@ -401,14 +401,14 @@ fn partially_funded_toll_leaves_exactly_the_unpaid_part_as_the_shippers_debt() {
         .collect();
     assert_eq!(
         accrued,
-        [(Account::Merchant(a), treasury, 6, TransferKind::Tax)]
+        [(Account::Merchant(a), treasury, 6, TransferKind::RoadToll)]
     );
     let paid: i64 = ctx
         .world
         .journal
         .records()
         .iter()
-        .filter(|record| record.kind == TransferKind::Tax)
+        .filter(|record| record.kind == TransferKind::RoadToll)
         .map(|record| record.amount)
         .sum();
     assert_eq!(paid, 8, "4 debited at home and 4 credited to the treasury");
@@ -524,8 +524,8 @@ fn collector_pays_the_oldest_toll_first_then_by_creditor_treasury() {
     assert_eq!(
         paid,
         [
-            (Account::BankReserve(0), 3, TransferKind::Tax),
-            (Account::BankReserve(1), 2, TransferKind::Tax),
+            (Account::BankReserve(0), 3, TransferKind::RoadToll),
+            (Account::BankReserve(1), 2, TransferKind::RoadToll),
         ]
     );
     let left: Vec<_> = toll_debts(ctx)
@@ -539,4 +539,35 @@ fn collector_pays_the_oldest_toll_first_then_by_creditor_treasury() {
             (Account::BankReserve(1), 1, 1),
         ]
     );
+}
+
+#[test]
+fn the_age_decides_whether_a_row_lasts_a_trip() {
+    let mut rig = Rig::new();
+    let trip = prepare_toll_trip(&mut rig);
+    let row = rig.group;
+    let ctx = rig.sim.context_mut();
+    let config = &mut Arc::make_mut(&mut ctx.services.database).config;
+    config.merchant_bankrupt_weeks = 5;
+    ctx.world.get_mut::<crate::SimClock>().turn = 10;
+    let debt = Debt {
+        debtor: Account::Merchant(row as i32),
+        creditor: Account::BankReserve(0),
+        currency: trip.from,
+        kind: DebtKind::OwnUpkeep,
+        accrual_turn: 7,
+        row: Some(row as i32),
+        outstanding: 1,
+    };
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.intermediation.debts = vec![debt];
+    for (turns, lasts) in [(1, true), (2, false)] {
+        let routes = rig.sim.context_mut().services.get_mut::<RouteTable>();
+        routes.travel_turns[trip.route as usize] = turns;
+        let seen = rig.with_job(CART, None, false, |job, a| {
+            assert_eq!(job.s.debt_age[a], 3);
+            job.lasts_the_trip(a, trip.route, job.s.cash[a] + 1)
+        });
+        assert_eq!(seen, lasts, "a trip of {turns} weeks");
+    }
 }

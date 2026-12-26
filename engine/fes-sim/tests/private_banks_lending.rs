@@ -8,6 +8,7 @@ use fes_sim::agents::asset_prices::Refs;
 use fes_sim::agents::bank_npc::lend;
 use fes_sim::agents::finance::event_kind::CREDIT_CRUNCH;
 use fes_sim::agents::money_ledger::state_excess;
+use fes_sim::agents::private_banks::deposits::deposit;
 use fes_sim::agents::private_banks::lender::{
     book_loss, choose_lender, column, lendable, lenders_of, pay_out_loan, take_repayment, LenderId,
     Owed,
@@ -18,7 +19,6 @@ use fes_sim::agents::{
     PlayerState,
 };
 use fes_sim::commands::bank::{RepayLoan, TakeLoan};
-use fes_sim::economy::CurrencyState;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, CommandResult, RejectCode, Simulation};
@@ -59,7 +59,7 @@ fn issue(sim: &mut Simulation, coins: i64) {
     let r = refs(sim);
     let continent = r.nodes.continent[r.banks.nation_node(r.nodes, NATION as i32) as usize];
     let world = &mut sim.context_mut().world;
-    world.get_mut::<CurrencyState>().coin_supply[continent as usize] += coins;
+    common::credibility::add_supply(world, continent as usize, coins);
 }
 
 /// Sets what the national bank holds over the state's target; the books no longer balance.
@@ -195,6 +195,15 @@ fn individual_player_cannot_take_a_policy_loan() {
     assert_eq!(sim.world().get::<LoanTable>().lender, [postal.0]);
 
     found_player_company(&mut sim);
+    // Change A (DEC-152): land is no collateral at the national bank, a deposit is.
+    assert_eq!(code(&sim, &borrow(national)), Some(RejectCode::Other));
+    let node = sim.world().get::<PlayerState>().node;
+    let c = refs(&sim).nodes.continent[node as usize];
+    let bank = postal.group().expect("a private bank");
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<PlayerState>().coins[c as usize] += 1_000;
+    common::credibility::add_supply(world, c as usize, 1_000);
+    deposit(world, Account::Player(c), bank, 1_000);
     assert_eq!(code(&sim, &borrow(national)), None, "one loan per lender");
     borrow(national).apply(sim.context_mut());
     assert_eq!(sim.world().get::<LoanTable>().count(), 2);

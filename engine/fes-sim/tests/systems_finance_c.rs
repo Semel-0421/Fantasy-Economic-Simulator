@@ -356,10 +356,10 @@ fn association_helps_a_member_running_short() {
         .find(|&g| groups.kind[g] == KIND_GUILD)
         .unwrap();
     groups.cash[guild] = 100_000;
-    let agents = world.get_mut::<AgentTable>();
-    let a = (0..agents.count())
-        .find(|&i| agents.owner[i] == OWNER_NPC)
+    let a = (0..world.get::<AgentTable>().count())
+        .find(|&i| common::on_own_account(world, i))
         .unwrap();
+    let agents = world.get_mut::<AgentTable>();
     agents.association[a] = guild as i32;
     agents.cash[a] = 0;
     MerchantMembershipSystem::default()
@@ -374,6 +374,7 @@ fn association_helps_a_member_running_short() {
 #[test]
 fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
     use fes_sim::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+    use fes_sim::testing::is_dormant;
 
     let mut sim = build_sample(&["merchants.join_permille,1000"]);
     step(&mut sim);
@@ -406,6 +407,10 @@ fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
         if payroll {
             assert_eq!(agents.association[a], -1, "payroll agent {a}");
             excluded += 1;
+            continue;
+        }
+        if is_dormant(&ctx.world, a as i32) {
+            assert_eq!(agents.association[a], -1, "dormant agent {a}");
             continue;
         }
         let home = agents.home[a];
@@ -537,7 +542,7 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
     let to_cell = markets.try_find_cell(to as usize, grain).unwrap();
     markets.stock[cell] = 0;
     let groups = world.get_mut::<GroupTable>();
-    groups.cash[0] = 5000;
+    groups.cash[0] = 500_000;
     let buyer = groups.cash[1];
     let route = ContractRoute {
         from_cell: cell as i32,
@@ -550,13 +555,13 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
         buyer: 1,
         route,
         quantity: 1,
-        unit_price: 10,
+        unit_price: 1_000,
         end_turn: 0,
-        prepaid: 500,
+        prepaid: 50_000,
     });
     step(&mut sim);
     assert_eq!(sim.context().world.get::<ContractTable>().count(), 0);
-    assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 500 - 1000);
+    assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 50_000 - 100_000);
 }
 
 // ---- strategic subsidy (C# StrategicSubsidySystem) ----

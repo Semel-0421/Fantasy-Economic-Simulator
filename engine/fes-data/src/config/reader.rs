@@ -11,7 +11,10 @@ pub(super) const TIERS: [&str; 3] = ["primary", "secondary", "tertiary"];
 /// Lower-case `QualityGrade` names.
 pub(super) const GRADES: [&str; 4] = ["low", "mid", "high", "best"];
 /// Lower-case `RouteTerrain` names.
-pub(super) const TERRAINS: [&str; 4] = ["road", "mountain", "river", "sea"];
+pub(super) const TERRAINS: [&str; 5] = ["road", "mountain", "river", "sea", "trail"];
+
+/// Permille of something taken off a whole: never more than the whole.
+pub(super) const SHARE_TAKEN_OFF: (i64, i64) = (0, 1000);
 
 /// A `FormatException` with the given text.
 pub(super) fn bad(message: &str) -> DataError {
@@ -23,6 +26,8 @@ pub(super) struct Reader {
     values: HashMap<String, String>,
     order: Vec<String>,
     effective: BTreeMap<String, String>,
+    /// Known keys at their default, which stay out of the effective values.
+    forgotten: Vec<String>,
 }
 
 /// `long.TryParse(s, NumberStyles.Integer, InvariantCulture)`: optional surrounding white space and sign.
@@ -46,6 +51,7 @@ impl Reader {
             values,
             order,
             effective: BTreeMap::new(),
+            forgotten: Vec::new(),
         }
     }
 
@@ -55,6 +61,13 @@ impl Reader {
 
     pub(super) fn record(&mut self, key: &str, value: &str) {
         self.effective.insert(key.to_string(), value.to_string());
+    }
+
+    /// Leaves an unchanged value out of the data hash.
+    pub(super) fn forget_default(&mut self, key: &str, is_default: bool) {
+        if is_default {
+            self.forgotten.push(key.to_string());
+        }
     }
 
     pub(super) fn long(&mut self, key: &str, fallback: i64) -> Result<i64, DataError> {
@@ -104,6 +117,23 @@ impl Reader {
         Ok(value)
     }
 
+    /// `permille` of a value from `least` to `most`, checked before it is converted.
+    pub(super) fn permille_within(
+        &mut self,
+        key: &str,
+        fallback: Fx,
+        (least, most): (i64, i64),
+    ) -> Result<Fx, DataError> {
+        if let Some(s) = self.get(key) {
+            if !(least..=most).contains(&parse(key, s)?) {
+                return Err(bad(&format!(
+                    "config.csv: {key} must be {least} to {most}."
+                )));
+            }
+        }
+        self.permille(key, fallback)
+    }
+
     /// `Int(key, fallback ? 1 : 0) != 0`.
     pub(super) fn flag(&mut self, key: &str, fallback: bool) -> Result<bool, DataError> {
         Ok(self.int(key, i32::from(fallback))? != 0)
@@ -117,7 +147,10 @@ impl Reader {
             .map(String::as_str)
     }
 
-    pub(super) fn into_effective(self) -> BTreeMap<String, String> {
+    pub(super) fn into_effective(mut self) -> BTreeMap<String, String> {
+        for key in &self.forgotten {
+            self.effective.remove(key);
+        }
         self.effective
     }
 }

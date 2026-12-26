@@ -32,11 +32,11 @@ pub(crate) fn route_fee(
     units: i64,
 ) -> i64 {
     let unit = Fx::round_shift(unit_raw.wrapping_mul(factor_raw));
-    Fx::mul_int_raw(i64::from(base), cost_raw) + Fx::mul_int_raw(units, unit)
+    Fx::mul_int_clamped(i64::from(base), cost_raw) + Fx::mul_int_clamped(units, unit)
 }
 
 pub(crate) fn vehicle_upkeep(base: i64, trait_raw: i64, cost_raw: i64) -> i64 {
-    Fx::mul_int_raw(Fx::mul_int_raw(base, trait_raw), cost_raw)
+    Fx::mul_int_clamped(Fx::mul_int_clamped(base, trait_raw), cost_raw)
 }
 
 pub(crate) fn encounter_chance_at(danger: i64, vehicle: i64, value: i64, scale: i64) -> i64 {
@@ -85,21 +85,27 @@ impl AggregateRoute {
     pub(crate) fn between(
         distances: &RoadDistances,
         routes: &RouteTable,
-        mut origin: i32,
+        origin: i32,
         destination: i32,
     ) -> Option<Self> {
         let weeks = distances.turns(origin, destination)?.max(1);
-        let mut roads = Vec::new();
-        let mut seen = std::collections::BTreeSet::new();
-        while origin != destination {
-            if !seen.insert(origin) {
-                return None;
-            }
-            let road = distances.next_hop(routes, origin, destination)?;
-            roads.push(road);
-            origin = routes.to[road as usize];
-        }
+        let roads = distances.path(routes, origin, destination)?;
         Some(Self { roads, weeks })
+    }
+
+    /// For a load that was sent when the tables were others, see `RoadDistances::path_under_way`.
+    pub(crate) fn under_way(
+        distances: &RoadDistances,
+        routes: &RouteTable,
+        origin: i32,
+        destination: i32,
+    ) -> Option<Self> {
+        Self::between(distances, routes, origin, destination).or_else(|| {
+            let roads = distances.path_under_way(routes, origin, destination, 0)?;
+            let weeks = |&road: &i32| routes.travel_turns[road as usize];
+            let weeks = roads.iter().map(weeks).sum::<i32>().max(1);
+            Some(Self { roads, weeks })
+        })
     }
 }
 

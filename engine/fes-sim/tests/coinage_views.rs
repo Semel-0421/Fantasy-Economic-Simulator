@@ -76,3 +76,27 @@ fn closed_publications_survive_a_save() {
         views::metals(loaded.context())
     );
 }
+
+/// A debasement may leave more coins than the path has (Plan 4c D1); such a year closes and loads.
+#[test]
+fn a_year_closed_above_the_path_loads_and_plays_on() {
+    let mut sim = build_sample(&[]);
+    crate::common::metals::set_turn(&mut sim, 51);
+    sim.context_mut().world.get_mut::<Coinage>().path_target[0] -= 5;
+    fes_sim::stats::office::close_metal_year(sim.context_mut());
+    let gap = |sim: &fes_sim::Simulation| views::coinage(sim.context()).continents[0].gap;
+    assert_eq!(gap(&sim), -5);
+    let services = &sim.context().services;
+    let mut loaded = fes_sim::Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    )
+    .expect("a year above the path loads");
+    assert_eq!(gap(&loaded), -5);
+    for sim in [&mut sim, &mut loaded] {
+        sim.step().expect("the next turn");
+    }
+    assert_eq!(sim.world().metal_years, loaded.world().metal_years);
+    assert_eq!(sim.world_hash(), loaded.world_hash());
+}

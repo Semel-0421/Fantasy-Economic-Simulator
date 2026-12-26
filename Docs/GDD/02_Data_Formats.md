@@ -33,6 +33,14 @@ Each row expands to 4 items (`key@low`, `@mid`, `@high`, `@best`) with prices sc
 `grade.<grade>.price_permille` (defaults 600 / 1000 / 1800 / 3500).
 Good id = `baseIndex * 4 + grade`.
 
+`spoil_permille`: share of a stored lot lost each week, 0 to 1000 (DEC-154).
+
+## harvest.csv
+`good,climate,start_week,length_weeks` (DEC-153): the season of a good in a climate, in weeks of a northern year; the southern hemisphere adds 26. A good without a row has no season.
+
+## food_groups.csv
+`group,fresh,preserved` (DEC-155): one fresh good and the preserved goods that stand in for it, separated by `|`.
+
 ## recipes.csv
 
 `recipe,role,good,grade,qty` — one row per input (`in`), aid (`aid`) or output (`out`), weekly at level 1. A recipe has
@@ -78,6 +86,8 @@ grades may be a list such as `Low|Mid`. Drives the sparse market layout and ther
   `Mountain`, `River` or `Sea`; river and sea routes are water. `paved` (optional, 1) paves a land route
   from the start.
 
+`climate` (`warm`, `temperate`, `cold`) and `hemisphere` (`north`, `south`) set the harvest calendar (DEC-153). A blank takes the parent's; a continent must carry both.
+
 ## specialties.csv
 
 `tag,good,kind` — a terrain tag makes `good` a specialty of every node carrying the tag. `kind` is `affinity`
@@ -98,20 +108,56 @@ Both maps tag `solith`, `argen`, `solith_jewellery` and `argen_plate` as `treasu
 
 The `sp_solith` and `sp_argen` sites remain exclusive to their respective primary mines. The maps add 14 sites in fullscale and 3 in free. The core-only Tertiary facility `transmutation_works` has no terrain requirement and only a `recipe_e4` entry. [Draft] `transmutation_e4` takes 40 `alchemic_reagent` and 10 `copper` for 40 `solith`, all Mid. The crown has first refusal. Mining rights, quotas and the extra mine demand from the crown do not apply to the works.
 
+## Merchant exit save sections
+
+| Section | Version | Contents |
+|---|---|---|
+| `agents.contracts` | 14 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Only version 14 loads. |
+| `stats.merchant_exits` | 1 | Counters since the start: bankruptcies and dismissals by cause, write-offs by rank and bearer, recoveries, dormant weeks, calls, distributions, working shares |
+
+Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`. Debt kinds: 11 `OwnUpkeep`, 12 `OwnRouteFee`. Group kind 11 is the estate of a merchant.
+
 ## Coinage and metal save sections (DEC-146, DEC-147)
 
 | Section | Version | Contents |
 |---|---|---|
-| `economy.coinage` | 3 | Continental targets, issuer and fineness ledger, national bullion, carry, offers, costs and flows |
+| `economy.coinage` | 3, or 4 with hoarded coins | Continental targets, issuer and fineness ledger, national bullion, carry, offers, costs and flows |
 | `economy.currency` | 4 | Currency state without a mint multiplier |
 | `agents.policy` | 2 | No mint step. Lobby kind 3 is unused and other kinds retain their numbers |
 | `economy.markets` | 14 | Lots can belong to nobles and nations. A bullion offer represents the same units as its lot |
 | `economy.mining_rights` | 1 | Rights by mine and quotas by nation and metal |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
-| `stats.history` | 24 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. Only version 24 loads. All other versions are refused without conversion. |
+| `stats.history` | 27 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 27 loads. All other versions are refused without conversion. |
+
+### The statistics series of `stats.history` (version 27)
+
+All values are integers or raw `Fx`. Version 25 added a goods position to the changes of a group's owner and
+the money totals to the regional records; version 27 the transfers of the merchant exits. The section is outside the world hash, and no rule of the game reads it.
+
+| Part, in order | Contents |
+|---|---|
+| Boundary flows | The lines of the GDP boundary by region, for the open week, the open quarter and the closed quarters and years |
+| Public wages | The marks that tell which source paid a wage of the national wallet |
+| Reference prices | Year-2 mean price of each good and exchange rate of each continent, set once at the close of year 2 |
+| Published figures | GDP by production and income with its memo lines, real GDP and deflators, money, velocity, the quantity check and the real rates, by scope, for the closed quarters and years |
+| Okun moments (H9) | Yearly moments of unemployment and the output gap by scope, Q32 |
+| Bond rates (H3) | The rate each issuer's bonds accrue at, at the last 20 quarter ends |
+| Price moments (H1) | Mean and variance of each market cell's weekly log price change, Q32 |
+| Demand moments (H6) | Moments of sales and unit value by scope and good |
+| Idle reasons (H5) | Capacity weeks by region, facility definition and reason |
+| Shares (H2) | Share prices and each continent's share index at the last 20 quarter ends |
 
 DEC-146 removes `currency.mint_permille`, `currency.gold_reserve`, `currency.silver_reserve`, `currency.coins_per_gold`, `currency.coins_per_silver`, `currency.endowment_spread_permille` and `policy.inflation_opposition_permille`.
+
+## Owner habits and aid policies (DEC-150)
+
+| Section | Version | Contents |
+|---|---|---|
+| `agents.groups` | 2 | Adds `aid_habit` after `is_player`, one byte a group: 0 calculating, 1 customary, 2 frugal, 255 for a group added since the last production week, drawn then. A version-1 section loads with every group customary. |
+| `agents.development` | 4 | A project names its places (`node`, `to`), its tiles and whether a road project paves. After `projects`: the aid policies (kind 0 mandate or 1 subsidy, nation, base good, end year), then `aid_runs`, `aid_aided` and `aid_lined` (per float and base good: last production week's facilities whose first output is that good that ran, with or without an aid line; those that ran aided; and those that ran with a recipe that has an aid line, which makes the good a candidate for both aid policies, user 2026-12-22). An older section is refused. |
+
+The event `AidPolicyEnacted` (kind, nation node, base good, turn) is published when a nation enacts an aid policy; it is not yet listed in `event_record.rs`. Production observes the state's part of an aid as `ProductionClass::AidSubsidy`.
 
 ## config.csv
 
@@ -135,7 +181,7 @@ changing a default in code does.
 | markets.producer_float_permille | 500 | share of a float, as the week starts, that producers may be paid from |
 | labor.base_employment_permille, labor.min_employment_permille, labor.max_employment_permille | 900, 500, 1000 | employment rate at long-run activity, and its limits ([Draft]) |
 | labor.response_permille, labor.long_run_response_permille | 500, 125 | quarterly share of the way toward the target rate, and of the long-run level toward activity ([Draft]) |
-| labor.merchant_wage_permille, labor.merchant_buffer_permille | 100, 1000 | weekly wage share of a group's cash above the buffer, at full employment; the buffer as a share of starting cash ([Draft]) |
+| labor.merchant_wage_permille, labor.merchant_buffer_permille | 100, 1000 | weekly wage share of a group's cash above the buffer, at full employment; the buffer as a share of starting cash. A member of a trading company or carrier pays on its own capital only; direct hires pay nothing ([Draft]) |
 | labor.<level>.wage_weight_permille | 3000 / 3000 / 2500 / 2000 / 1000 | wage per head by level (DEC-076) |
 | noble.royal_share_permille, noble.city_share_permille, noble.village_share_permille, noble.aid_permille, noble.protection_permille, noble.spend_permille | 100, 100, 100, 200, 500, 20 | houses' tax shares, yearly aid, protection owed, weekly spending (DEC-076) |
 | labor.village_wage_away_permille | 500 | share of village facility wages paid to the nation's towns (DEC-077) |
@@ -143,6 +189,9 @@ changing a default in code does.
 | migration.vacancy_permille, migration.emancipation_lead_years, migration.freed_per_year_permille, migration.redemption_years, migration.redemption_permille, households.urban_penalty_permille | 200, 3, 100, 49, 50, 0 | emancipation, redemption and the urban penalty (DEC-079) |
 | facility.expansion_bonus_permille, facility.max_level, facility.unaided_output_permille | 0, 5, 700 | expansion and output without tools (DEC-080, DEC-081) |
 | facility.aided_grade_up_permille | 200 | share of a necessity's output its aid moves one grade up, 0..1000 ([Draft], DEC-149) |
+| aid.habit_calculating_permille, aid.habit_customary_permille, aid.habit_frugal_permille | 500, 300, 200 | shares of owner groups by habit toward aids; must sum to 1000 ([Draft], DEC-150) |
+| aid.subsidy_share_permille, aid.policy_years | 500, 3 | share of an aid's cost an aid subsidy pays (0..1000), and the years an aid policy lasts (at least 1) ([Draft], DEC-150) |
+| aid.mandate_price_permille | 1200 | a necessity whose mid grade at the capital costs more than this share of its anchor gets an aid mandate ([Draft], DEC-150) |
 | facility.output_wage_permille, state.public_wage_permille | 0, 0 | wages by output and public town wages (DEC-082) |
 | merchants.vehicle{0,1,2}.capacity_permille, merchants.vehicle_cash_times, merchants.vehicle_wear_permille | 1000, 3, 100 | merchant vehicles (DEC-084) |
 | merchants.sell_to_households | 1 | an arriving group sells necessities to the households first, at the price (DEC-124) |
@@ -190,7 +239,8 @@ changing a default in code does.
 | state.max_per_node | 24 | the most facilities standing at a node where the state opens one, a subsidised producer or a land project's (DEC-135) |
 | land.rent_ppm, land.rent_years, finance.crunch_lifts_rates, share.group_list_premium_permille, share.group_buyback_premium_permille | 30, 10, 1, 1300, 800 | land rent as parts per million of the node's yearly income and its years in a plot's value; a crunch lifts rates; the premiums at which groups list their shares and buy them back (DEC-134) |
 | short.licence_fee, short.licence_deposit, short.licence_weeks, short.open_permille, short.call_permille, short.fee_permille, short.max_lent_shares | 1000, 5000, 52, 1500, 1300, 50, 20 | short selling: the licence's fee, deposit and weeks of trading; the deposit's share of the shorts' value on opening and its call line; the lender's yearly fee; the most shares lent on one asset (DEC-133) |
-| venture.per_continent, venture.shares, venture.capital, venture.voyage_weeks, venture.loss_permille, venture.min_margin_permille, venture.value_years, market.venture_idle_weight_permille | 3, 100, 20000, 26, 100, 200, 2, 30 | trading ventures: per continent, shares, capital, a voyage's weeks, the share lost, the least margin, years of profit in the value; new idle money's weight on the continental exchange (DEC-132) |
+| venture.per_continent, venture.shares, venture.capital, venture.voyage_weeks, venture.loss_permille, venture.min_margin_permille, venture.value_years | 3, 100, 20000, 26, 100, 200, 2 | trading ventures: per continent, shares, capital, a voyage's weeks, the share lost, the least margin, years of profit in the value (DEC-132); `market.venture_idle_weight_permille` is deleted (DEC-152) |
+| fund.short_permille | 50 | the most a bank's fund sells short while its continent's market is heated, per mille of the fund's value (DEC-152 S3) |
 | market.heated_permille, market.burst_permille, market.leverage_limit_permille, market.burst_drop_permille | 1500, 2500, 600, 300 | published lines: heated and burst on price over fundamental, the leverage limit, the fall at a burst (DEC-131) |
 | bank.margin_call_permille, bank.margin_call_weeks | 750, 2 | the debt's share of the collateral that calls for margin, and the weeks before shares and land are sold (DEC-130) |
 | land.<level>.plots, land.<level>.value | 10/10/10/40/12, 2000/2000/2000/1500/500 | plots per node and a plot's value when all are free (DEC-128) |
@@ -199,7 +249,16 @@ changing a default in code does.
 | facility.repurpose_cost_permille | 500 | share of the new type's value that a change of use costs (DEC-125) |
 | facility.close_loss_years | 999 | losing tax years in a row that close a facility; 999 is off (DEC-120) |
 | merchants.<level>.max_weight, merchants.<level>.max_size | 4000/4000/2000/1000/400, 3200/3200/1600/800/300 | cargo limits per merchant group ([Draft]) |
-| merchants.<level>.upkeep, merchants.bankrupt_weeks | 50/40/30/20/10, 5 | weekly upkeep of a detailed group, weeks below zero before bankruptcy ([Draft]) |
+| merchants.<level>.upkeep, merchants.bankrupt_weeks | 50/40/30/20/10, 5 | weekly upkeep of a detailed group, age in weeks of its oldest unpaid debt that makes it bankrupt ([Draft]) |
+| merchants.profit_share_trading_permille, merchants.profit_share_carrier_permille | 500, 500 | the company's part of a member's profit; the rest is the member's working share ([Draft]) |
+| merchants.trade_weeks_trading, merchants.trade_weeks_carrier | 8, 8 | weeks of upkeep in a member's working cash above `merchants.reserve_upkeep_weeks` ([Draft]) |
+| merchants.capital_ceiling, merchants.loss_limit | 5, 3 | in working cash: the most capital a company puts into a member, and the loss that dismisses it ([Draft]) |
+| merchants.partner_reserve_weeks | 13 | weeks of wages a company keeps before it pays its partners ([Draft]) |
+| merchants.stall_weeks, merchants.idle_weeks | 13, 26 | weeks below working cash without a trip, and weeks without any work, that dismiss a member ([Draft]) |
+| merchants.loan_default_weeks, merchants.bill_default_weeks | 26, 13 | overdue weeks after which a loan or a recourse bill makes its merchant bankrupt; the first must be above `bank.grace_weeks` ([Draft]) |
+| merchants.exit_wait_weeks | 13 | longest wait of a bankrupt for its clients' goods or for room at the shelf ([Draft]) |
+| merchants.restart_wait_weeks | 52 | least weeks from one bankruptcy to the restart after the next ([Draft]) |
+| merchants.loan_wait_weeks | 52 | weeks without a new loan or bill after one was written off ([Draft]) |
 | merchants.traits, merchants.rumors | 1, 0 | merchant traits; judging prices by memory and rumor ([Draft]) |
 | merchants.weigh_sales | 1 | groups weigh selling here against carrying the load on; 0 sells all on arrival (DEC-093) |
 | merchants.judge_hops | 1, sample data 3 (DEC-095) | how many markets ahead a group values a load |
@@ -239,8 +298,13 @@ changing a default in code does.
 | passage.base_fee, passage.per_unit | 20, 2 | passage on water routes without a ship |
 | ship.price, ship.max_weight, ship.max_size, ship.resale_permille | 5000, 3000, 2400, 700 | the player's ship |
 | road.cost_reduction_permille, road.danger_reduction_permille | 400, 500 | effect of a fully paved road ([Draft]) |
+| households.fresh_premium_permille | 1500 | fresh over preserved price, against the anchors, at which nothing is bought fresh (DEC-155) |
+| seasons.harvest_year_lead_weeks, seasons.forecast_lead_weeks | 10, 8 | weeks before a season that its harvest year begins and that its forecast appears (DEC-153) |
+| seasons.drought_permille, seasons.bumper_permille | 880, 1130 | yields named a drought and a bumper harvest (DEC-153) |
+| seasons.keep_spoil_permille, seasons.min_offer_weeks | 5, 4 | most weekly spoilage of a kept good; fewest weeks its stock is spread over (DEC-154, DEC-156) |
 | road.upkeep, road.decay_permille | 5, 5 | weekly upkeep per paved route; condition lost per unpaid week |
 | road.build_cost_per_turn, road.build_weeks | 300, 8 | building a road ([Draft]) |
+| road.build_cost_per_tile, state.highway_cost_per_tile | 5000, 16700 | a road or paving, and a highway, by tile where the tiles hold the roads ([Draft]) |
 | groups.company.start_cash, groups.guild.start_cash, groups.state.start_cash, groups.private.start_cash | 20000, 2000, 50000, 1000 | starting cash per interest group kind ([Draft]) |
 | groups.companies_per_nation | 2 | NPC companies founded per nation |
 | guild.fee, guild.insurance_discount_permille, guild.license_discount_permille | 200, 300, 300 | yearly guild fee and member discounts ([Draft]) |
@@ -340,3 +404,71 @@ command's reason. `last_dividend` is the coins the bank's last dividend paid, as
 statement gains, per nation, the loans by lender, the time deposits, the fund value and the bank capital, as
 published each year. The player's shares view gives, for each holding, the shares outstanding, the latest change
 of the year and a right of first refusal with its price.
+
+## Credibility, hoards and recoinage (DEC-148, Plan 4c)
+
+A save from before these packages does not load, and no converter is written.
+
+| section | holds |
+|---|---|
+| `economy.credibility` (version 4) | per nation the three credibility figures, fineness, deficit, sound and clean years, the state of a recoinage (0 none, 1 running, 2 paused), the emergency, the year-end snapshot, the emergency bills by source, sales of pieces, gains of reminting and metal of recoinage, the count of custody, and each running total as the year began with the last year's part; per continent the standard coin, quality, trust, risk mark-up and the counters of the coin supply |
+| `economy.fiscal` (version 1) | per nation the debt fund, the crown's purse, expected and received tax, arrears, what paid the debt, the crown's receipts and grants, and the figures fixed at the year's close |
+| `economy.household_hoards` (version 1) | coins kept by the households of a node, by issuer and fineness, the balance of each account and the weeks left of a release |
+| `economy.player_hoards` (version 1) | the player's hoard by continent, issuer and fineness, and what each nation's trade bank sold this week |
+
+`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 27: articles and pending
+news name a nation.
+
+Accounts: `HouseholdHoard` (tag 21, by node) and `PlayerHoard` (tag 22, by continent). Their coins are conserved and
+are no money: M0, M1 and M2 leave them out.
+
+Articles, all in the Gazette with the nation in `nation`: `Debasement` (9), `RecoinageStarted` (10),
+`RecoinageCompleted` (11), `StandardCoinChanged` (12, the nation is the issuer, none for the issuer -1),
+`EmergencyStarted` (13), `EmergencyEnded` (14). They count in the market mood of their continent as other articles do.
+
+Events: `Debased`, `RecoinageStarted`, `RecoinageCompleted`, `StandardCoinChanged`, `EmergencyStarted`, `EmergencyEnded`.
+
+Commands, at a branch of a trade bank: `BuyHoard { bank, coins }` buys the continent's standard coin;
+`SellHoard { bank, issuer, fineness, coins }` sells coins of a row the player keeps. The counter rounds in the bank's favour:
+a price paid by the player and every fee up, a price paid to the player down.
+
+View `credibility` (`views/credibility.rs`): per nation the figures above with last year's bill by source (the five
+parts sum to the bills due), the sales and the parts of reminting and recoinage; per continent the standard coin,
+quality, trust, the rows with circulating and hoarded coins and their premium, and the supply over the path; the
+player's hoard with what a sale pays before the fee. A year's part covers the whole year from its first week.
+
+All values are [Draft].
+
+| key | default | meaning |
+|---|---|---|
+| credibility.rise_permille, credibility.fall_permille | 20, 200 | largest yearly rise and fall of fiscal credit; the rise of the coin base too |
+| credibility.bonus_step_permille | 5 | clean-record bonus a year, up to 100 |
+| credibility.bond_spread_permille | 100 | points of yearly rate on state bonds at fiscal credit 0 |
+| credibility.debase_fall_permille, credibility.coin_floor_permille | 200, 400 | fall of the coin base at a debasement, and its floor |
+| coinage.standard_min_share_permille, coinage.standard_margin_permille | 50, 50 | share of circulation a standard coin needs, and the lead in value that replaces it |
+| custody.full_yield_permille, custody.flight_permille, custody.spread_relief_permille | 80, 250, 500 | net private yield at which groups entrust nothing; custody a week that leaves a nation behind on its debt; spread taken off at full national credibility |
+| emergency.chance_permille, emergency.years, emergency.cost_permille | 50, 3, 300 | yearly chance, length, and a year's bills over the wallet target |
+| emergency.bullion_sale_permille | 100 | part of each metal's reserve a week's offer may take |
+| coinage.debase_deficit_years, coinage.debase_step_permille, coinage.min_fineness_permille | 2, 100, 400 | deficit years before a debasement, its step, and the lowest fineness |
+| coinage.debase_emergency_debt_permille, coinage.deep_deficit_permille | 500, 500 | debt ratio needed in an emergency; part of the target a wallet ends a deep deficit year under |
+| coinage.remint_first_permille, coinage.remint_share_permille | 500, 200 | part of an older row called in, in the year of a debasement and later |
+| fiscal.expect_keep_permille, fiscal.pledge_permille | 500, 250 | part of last year's expectation kept in the new one; part of the expected tax pledged to the service of the debt |
+| hoard.household_permille, hoard.release_years | 500, 2 | part of idle money put by, times what quality lacks; years to empty a hoard |
+| hoard.fee_permille, hoard.bank_share_permille | 10, 100 | the bank's fee; part of its free capital it sells a week |
+| hoard.risk_permille, hoard.risk_debt_permille | 100, 800 | mark-up when a debasement is near, and the debt ratio that makes it near |
+| recoin.sound_years, recoin.min_cover_permille, recoin.restored_permille | 2, 250, 700 | sound years and part of the metal a recoinage needs; the coin base it restores |
+
+## Stock market per continent (DEC-152)
+
+A save from before this package does not load: the three sections below changed and no converter is written.
+
+| section | holds |
+|---|---|
+| `agents.asset_markets` (version 4) | the markets, one stock market per continent then one property market per node; the books, nations then nodes; each nation's continent; per stock market the week's short flow and the published short interest. |
+| `agents.shorts` (version 3) | each short: its seller (the player, or a bank's fund), share or venture, asset, count, proceeds, and the private bank whose vault holds the margin (the share's nation's bank). |
+| `agents.short_licences` (version 2) | per continent: the turn of its first trade and whether the player holds its licence; per bank slot the turn of a margin call. |
+| `agents.share_income` (version 1, new) | the cost of each of the player's holdings (for a short, what its sales brought) and, per nation, the year's share income: gains on closing and dividends, less dividends paid on shorts. Taxed at the year's income tax and cleared. |
+
+Commands: `BuyShortLicence { continent, bank }` (fee to that bank, a deposit at it required); `SellShort { venture, asset, count, bank }` (the bank of the share's nation that holds the margin); `SetMainBank` also accepts the national bank (-2) for a company and a bank's fund.
+
+Views: `exchange` and `exchange_of(continent)` give each listing's continent and nation, empty where the player cannot trade that continent's shares; `stock_markets` one row a continent (premium, leverage, credit growth, short interest, phase, licence, where it trades); `unified_exchanges` the node of each nation's unified exchange; `share_income` per nation the year's income and its tax so far; a bank's view gains `margin_terms` (K2); each holding gains its continent.

@@ -52,17 +52,114 @@ impl DetailedJob<'_> {
             .min(self.s.household_cash[u(owner)].max(0) / price)
     }
 
-    pub(super) fn local_sale_value(&self, a: usize, node: i32, cell: i32, units: i64) -> i64 {
+    /// What `units` bring in `cell` after `ahead` units already consigned there in the same
+    /// valuation: households first, then the facilities' room, the dealer for the rest. Also
+    /// returns the units consigned.
+    pub(super) fn local_sale_value(
+        &self,
+        a: usize,
+        node: i32,
+        cell: i32,
+        units: i64,
+        ahead: i64,
+    ) -> (i64, i64) {
         let retail = self.household_units(a, node, cell, units);
-        retail * i64::from(self.p.price[u(cell)])
-            + self.wholesale_value(cell, retail, units - retail, self.trader_cash(node))
+        let left = self.consign_units(a, node, cell, units - retail, ahead);
+        let rest = (retail, units - retail - left);
+        let value = retail * i64::from(self.p.price[u(cell)])
+            + self.x.consign.value(u(cell), ahead, left)
+            + self.dealer_value(cell, rest, self.trader_cash(node), ahead + left);
+        (value, left)
+    }
+
+    /// How many of `units` the group would consign in `cell` after `ahead` others: within what
+    /// the facilities lack, and only where a consigned unit beats the dealer's offer.
+    pub(super) fn consign_units(
+        &self,
+        a: usize,
+        node: i32,
+        cell: i32,
+        units: i64,
+        ahead: i64,
+    ) -> i64 {
+        if self.consign_value(a, node, cell) > self.offer_at(cell) {
+            units.min(self.x.consign.units(u(cell)) - ahead).max(0)
+        } else {
+            0
+        }
+    }
+
+    /// `wholesale_value` of `units` after `ahead` once `consigned` units lie on the shelf for the
+    /// facilities: the dealer no longer bids for those.
+    pub(super) fn dealer_value(
+        &self,
+        cell: i32,
+        (ahead, units): (i64, i64),
+        cash: i64,
+        consigned: i64,
+    ) -> i64 {
+        if consigned <= 0 {
+            return self.wholesale_value(cell, ahead, units, cash);
+        }
+        self.x.wholesale_bids.get(&u(cell)).map_or(0, |schedule| {
+            let mut schedule = schedule.clone();
+            schedule.yield_facility(consigned);
+            schedule.proceeds(ahead, units, cash)
+        })
     }
 
     pub(super) fn sale_unit_price(&self, a: usize, node: i32, cell: i32) -> i64 {
         if self.household_units(a, node, cell, 1) > 0 {
             i64::from(self.p.price[u(cell)])
         } else {
+            self.offer_at(cell).max(self.consign_value(a, node, cell))
+        }
+    }
+
+    /// What households or the dealer pay for the next unit: no consigning for facilities.
+    pub(super) fn plain_unit_price(&self, a: usize, node: i32, cell: i32) -> i64 {
+        if self.household_units(a, node, cell, 1) > 0 {
+            i64::from(self.p.price[u(cell)])
+        } else {
             self.offer_at(cell)
+        }
+    }
+
+    /// How many units the value `there` of a unit carried to `cell` holds for: where it rests on
+    /// consigning for the facilities (households and the dealer pay less, `plain_cap` bounding an
+    /// unknown market's price), no more than the facilities still lack.
+    pub(super) fn units_worth_there(
+        &self,
+        a: usize,
+        node: i32,
+        cell: i32,
+        there: i64,
+        plain_cap: i64,
+    ) -> i64 {
+        if there <= 0 || self.consign_value(a, node, cell) <= 0 {
+            return i64::MAX;
+        }
+        let price = i64::from(self.p.price[u(cell)]);
+        let plain = if self.buyers_pay(a, node, cell, price) {
+            let direct = self.plain_unit_price(a, node, cell).min(plain_cap);
+            self.earn(a, node, direct.max(self.offer_at(cell)))
+        } else {
+            0
+        };
+        if there > plain {
+            self.x.consign.units(u(cell))
+        } else {
+            i64::MAX
+        }
+    }
+
+    /// What the next unit the group consigns in `cell` for its facilities is worth, 0 without
+    /// room; only at home on its continent, as facilities buy only from owners of their own.
+    pub(super) fn consign_value(&self, a: usize, node: i32, cell: i32) -> i64 {
+        if self.abroad(a, node) {
+            0
+        } else {
+            self.x.consign.unit_value(u(cell))
         }
     }
 
@@ -74,7 +171,7 @@ impl DetailedJob<'_> {
         if from == to {
             return amount;
         }
-        Fx::mul_int_raw(
+        Fx::mul_int_clamped(
             amount,
             self.p.coin_rate[u(from * self.r.continent_count + to)],
         )
@@ -87,7 +184,7 @@ impl DetailedJob<'_> {
         }
         let home = self.p.continent[u(self.g.home[a])];
         let own = self.coins_in(local, self.p.continent[u(node)], home);
-        own - Fx::mul_int_raw(own, self.r.exchange_fee_raw)
+        own - Fx::mul_int_clamped(own, self.r.exchange_fee_raw)
     }
 
     /// What local coins at a node cost in the group's own when it buys abroad.
@@ -97,7 +194,7 @@ impl DetailedJob<'_> {
         }
         let home = self.p.continent[u(self.g.home[a])];
         let own = self.coins_in(local, self.p.continent[u(node)], home);
-        own + Fx::mul_int_raw(own, self.r.exchange_fee_raw)
+        own + Fx::mul_int_clamped(own, self.r.exchange_fee_raw)
     }
 
     pub(super) fn merchant(a: usize) -> Account {
@@ -275,7 +372,7 @@ impl DetailedJob<'_> {
             let fx = self.s.exchange.as_ref().expect("turn exchange budget");
             let principal =
                 source_to_cover(due.max(0), rate).min(fx.source_limit((from, to), rate));
-            principal.saturating_add(Fx::mul_int_raw(principal, self.r.exchange_fee_raw))
+            principal.saturating_add(Fx::mul_int_clamped(principal, self.r.exchange_fee_raw))
         };
         let shortfall = own.saturating_sub(initial.max(0));
         let funded = self.fund_carriage_row(row, group, shortfall, links);
@@ -283,14 +380,7 @@ impl DetailedJob<'_> {
         let fill = self.convert_pay(merchant, from, node, payee, Limit { own, local: due }, kind);
         self.link_carriage_from(first, links);
         let spare = self.s.cash[row].saturating_sub(initial).clamp(0, funded);
-        if spare > 0 {
-            self.carriage_payment(
-                (merchant, Account::Group(group)),
-                (spare, from),
-                TransferKind::InternalFunding,
-                links,
-            );
-        }
+        self.return_spare_funding(row, group, spare, links);
         fill
     }
 
@@ -314,6 +404,37 @@ impl DetailedJob<'_> {
         fill.source + fill.fee
     }
 
+    /// A cost of a row on its own account: what it cannot pay is its own debt.
+    pub(super) fn pay_own_operating_cost(
+        &mut self,
+        row: usize,
+        node: i32,
+        amount: i64,
+        kind: TransferKind,
+    ) -> i64 {
+        let debt_kind = match kind {
+            TransferKind::Wage | TransferKind::Upkeep => DebtKind::OwnUpkeep,
+            TransferKind::Fee | TransferKind::RouteFee => DebtKind::OwnRouteFee,
+            _ => unreachable!("an own-account row accrues upkeep and route fees"),
+        };
+        let (payer, payee) = (Self::merchant(row), self.household(node));
+        let home = self.p.continent[u(self.g.home[row])];
+        let limit = Limit {
+            own: amount,
+            local: self.cost_in_local_coins(row, node, amount),
+        };
+        let due = limit.local;
+        let fill = self.convert_pay(payer, home, node, payee, limit, kind);
+        self.accrue_job_debt(
+            row,
+            payer,
+            payee,
+            (self.p.continent[u(node)], due - fill.destination),
+            (debt_kind, kind),
+        );
+        fill.source + fill.fee
+    }
+
     pub(super) fn cost_in_local_coins(&self, row: usize, node: i32, amount: i64) -> i64 {
         let from = self.p.continent[u(self.g.home[row])];
         let to = self.p.continent[u(node)];
@@ -332,9 +453,6 @@ impl DetailedJob<'_> {
         outstanding: i64,
         kind: TransferKind,
     ) {
-        if outstanding <= 0 {
-            return;
-        }
         let debt_kind = match kind {
             TransferKind::Upkeep => DebtKind::EmployerUpkeep,
             TransferKind::RouteFee => DebtKind::EmployerRouteFee,
@@ -357,6 +475,9 @@ impl DetailedJob<'_> {
         (currency, outstanding): (i32, i64),
         (kind, transfer_kind): (DebtKind, TransferKind),
     ) {
+        if outstanding <= 0 {
+            return;
+        }
         let from = self.carriage_currency(debtor);
         let own = if from == currency {
             outstanding
@@ -417,15 +538,23 @@ impl DetailedJob<'_> {
     }
 
     /// Within its range at home, anywhere once abroad, and between continents only if large and
-    /// bold enough (DEC-066, DEC-096).
-    pub(super) fn may_go(&self, a: usize, at: i32, to: i32, reach: &GroupReach) -> bool {
+    /// bold enough (DEC-066, DEC-096). Nobody asks for a trade licence on a trail, whatever other
+    /// routes join its ends.
+    pub(super) fn may_go(&self, a: usize, route: i32, reach: &GroupReach) -> bool {
+        let routes = self.p.routes;
+        let (at, to) = (routes.from[u(route)], routes.to[u(route)]);
         let c = self.p.continent;
         let home = self.g.home[a];
         if c[u(to)] != c[u(at)] {
             return reach.may_cross && (c[u(to)] == c[u(home)] || reach.intercontinental);
         }
         let row = self.p.license_row;
-        if row[u(to)] != row[u(at)] && row[u(to)] != row[u(home)] && !reach.international {
+        let homeward = row[u(to)] == row[u(home)] && row[u(at)] != row[u(home)];
+        let posts = || match routes.entry(u(route)) {
+            Some(entry) => entry.gates.iter().any(|gate| gate.leaves >= 0),
+            None => row[u(to)] != row[u(at)] && !routes.is_trail(u(route)),
+        };
+        if !homeward && !reach.international && posts() {
             return false;
         }
         !reach.in_range || self.abroad(a, at) || self.within(to, reach.anchor)
@@ -440,8 +569,14 @@ impl DetailedJob<'_> {
         }
     }
 
-    /// A fair lot needs a funded market buyer or domestic households with cash and unmet need.
+    /// A fair lot needs a funded market buyer, domestic households with cash and unmet need, or
+    /// facilities that lack the good (a consigned unit is paid when one of them buys it).
     pub(super) fn traders_pay(&self, a: usize, node: i32, cell: i32, price: i64) -> bool {
+        self.consign_value(a, node, cell) > 0 || self.buyers_pay(a, node, cell, price)
+    }
+
+    /// `traders_pay` without the facilities: buyers that pay on delivery.
+    pub(super) fn buyers_pay(&self, a: usize, node: i32, cell: i32, price: i64) -> bool {
         let units = i64::from(self.r.judge_coin_units);
         if units <= 0 {
             return true;

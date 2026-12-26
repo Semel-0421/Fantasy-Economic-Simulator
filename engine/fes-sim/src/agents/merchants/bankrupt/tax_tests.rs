@@ -1,18 +1,44 @@
-//! R7: a bankrupt row's listed vehicle leaves its company-tax book once, at listing.
+//! R7: a vehicle leaves its company-tax book once. A bankrupt works for no company, so its vehicle
+//! only leaves for the estate.
 use super::*;
-use crate::agents::groups::KIND_TRADING_COMPANY;
+use crate::agents::facilities::OWNER_PLAYER;
+use crate::agents::groups::{KIND_TRADING_COMPANY, KIND_WHOLESALER};
 use crate::agents::intermediation::tax::{
     TaxAmount, TaxEntryKind, TaxJurisdictionPeriod, TaxPeriodKey, TaxVehicleBook,
 };
-use crate::agents::merchant_vehicles::CART;
+use crate::agents::intermediation::tax_books;
+use crate::agents::merchant_vehicles::{vehicle_good, CART, PACK};
 use crate::agents::{ContractTable, GroupTable};
+use crate::economy::MarketStore;
 use crate::world::node_currency;
-use crate::SimulationBuilder;
+use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
 use fes_data::{FileDataSource, MapDef};
 
 #[test]
-fn a_listed_vehicle_deducts_its_remaining_book_once() {
+fn a_sold_vehicle_deducts_its_remaining_book_once() {
+    let (mut sim, a) = member_with_a_cart();
+    let ctx = sim.context_mut();
+    for _ in 0..2 {
+        let nodes = ctx.services.get::<NodeTable>();
+        tax_books::dispose_vehicle(&mut ctx.world, nodes, a as i32);
+    }
+    let ledger = &ctx.world.get::<ContractTable>().company_tax;
+    assert!(!ledger.vehicle_books.contains_key(&(a as i32)));
+    let disposals: Vec<_> = ledger
+        .accruals()
+        .iter()
+        .filter(|entry| entry.kind == TaxEntryKind::Disposal)
+        .map(|entry| (entry.actor, entry.amount))
+        .collect();
+    assert_eq!(
+        disposals,
+        [(Account::Merchant(a as i32), TaxAmount::from_coins(50))]
+    );
+}
+
+/// A member of a trading company whose cart has 50 of its price left in the company's tax book.
+fn member_with_a_cart() -> (Simulation, usize) {
     let source = FileDataSource::new(flat_free_data_dir());
     let db = fes_data::database::GameDatabase::load(&source).unwrap();
     let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
@@ -34,7 +60,7 @@ fn a_listed_vehicle_deducts_its_remaining_book_once() {
     agents.node[a] = home;
     agents.destination[a] = -1;
     agents.vehicle[a] = CART;
-    agents.cash[a] = -1;
+    agents.cash[a] = 0;
     let ledger = &mut ctx.world.get_mut::<ContractTable>().company_tax;
     assert!(ledger.open_period(
         TaxPeriodKey {
@@ -59,19 +85,36 @@ fn a_listed_vehicle_deducts_its_remaining_book_once() {
             depreciated: TaxAmount::from_coins(2),
         },
     );
-    go_bankrupt_all(ctx, [a]);
-    assert_eq!(ctx.world.get::<AgentTable>().vehicle[a], VEHICLE_PACK);
-    go_bankrupt_all(ctx, [a]);
-    let ledger = &ctx.world.get::<ContractTable>().company_tax;
+    (sim, a)
+}
+
+#[test]
+fn a_bankrupts_vehicle_passes_to_its_estate() {
+    let (mut sim, a) = member_with_a_cart();
+    let ctx = sim.context_mut();
+    // A row the player owns works for no company, though it is in one: it can go bankrupt.
+    ctx.world.get_mut::<AgentTable>().owner[a] = OWNER_PLAYER;
+    let groups = ctx.world.get_mut::<GroupTable>();
+    for dealer in 0..groups.count() {
+        if groups.kind[dealer] == KIND_WHOLESALER {
+            groups.cash[dealer] = 0;
+        }
+    }
+    go_bankrupt_all(ctx, [(a, BankruptcyCause::OwnDebt)]);
+    assert_eq!(ctx.world.get::<AgentTable>().vehicle[a], PACK);
+    let row = Account::Merchant(a as i32);
+    assert!(!ctx.world.get::<MarketStore>().has_title(row));
+    let cart = vehicle_good(&ctx.services.database, CART).unwrap();
+    let table = ctx.world.get::<ContractTable>();
+    let estate = &table.exits.estates[&(a as i32)];
+    let shelved = ctx.world.get::<MarketStore>().titled_lots();
+    let owned = shelved.filter(|(_, lot)| lot.owner == Account::Group(estate.group));
+    let stored = estate.stored.iter().filter(|goods| goods.good == cart);
+    let carts: i32 = owned.map(|(_, lot)| lot.units).sum::<i32>()
+        + stored.map(|goods| goods.lot.units).sum::<i32>();
+    assert_eq!(carts, 1);
+    let ledger = &table.company_tax;
     assert!(!ledger.vehicle_books.contains_key(&(a as i32)));
-    let disposals: Vec<_> = ledger
-        .accruals()
-        .iter()
-        .filter(|entry| entry.kind == TaxEntryKind::Disposal)
-        .map(|entry| (entry.actor, entry.amount))
-        .collect();
-    assert_eq!(
-        disposals,
-        [(Account::Merchant(a as i32), TaxAmount::from_coins(50))]
-    );
+    let sold = |kind| kind == TaxEntryKind::Disposal;
+    assert!(!ledger.accruals().iter().any(|entry| sold(entry.kind)));
 }

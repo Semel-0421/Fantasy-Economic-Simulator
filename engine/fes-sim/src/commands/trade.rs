@@ -1,11 +1,12 @@
 //! Buying and selling at the player's market and moving cargo (C# `TradeCommands.cs`).
 use super::support::{
     fail_code, known_good, load_capacity, local_coins, local_continent, needs_license, nodes,
-    player, site_check,
+    player, refs, site_check,
 };
 use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
+use crate::agents::facilities::FacilityTable;
 use crate::agents::licenses::LicenseTable;
-use crate::agents::private_banks::deposits::{free_in, pay_from, paying_account};
+use crate::agents::private_banks::deposits::{pay_from, paying_account, spendable_in};
 use crate::agents::receipts::{
     park, record_receipt, Escrow, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side,
     TradeReceipt,
@@ -99,13 +100,14 @@ impl BuyGoods {
 
     /// The deposit that pays what the purse cannot.
     fn account(&self, ctx: &SimContext) -> Option<Account> {
-        let seats = ctx.services.get::<NodeBanks>();
         self.pay_from_deposit
-            .then(|| paying_account(&ctx.world, nodes(ctx), seats, player(ctx).node))?
+            .then(|| paying_account(&ctx.world, refs(ctx), player(ctx).node))?
     }
 
     fn funds(&self, ctx: &SimContext) -> i64 {
-        let deposit = self.account(ctx).map_or(0, |a| free_in(&ctx.world, a));
+        let deposit = self
+            .account(ctx)
+            .map_or(0, |a| spendable_in(&ctx.world, refs(ctx), a));
         local_coins(ctx) + deposit
     }
 
@@ -163,8 +165,9 @@ impl BuyGoods {
     ) -> Escrow {
         let quote = quote_direct(ctx, order, cost).expect("validated and funded player purchase");
         let markets = ctx.world.get_mut::<MarketStore>();
-        assert!(markets.hold_owned(order.cell, &quote.fills));
-        park(ctx, order, quote, deposit)
+        let liens = markets.hold_owned(order.cell, &quote.fills);
+        let liens = liens.expect("the quoted goods are on the shelf");
+        park(ctx, order, (quote, liens), deposit)
     }
 
     /// Stores the purchase's receipt, one fill per market lot taken: open while `escrow` holds
@@ -398,15 +401,35 @@ pub struct MoveCargo {
 }
 
 impl MoveCargo {
+    /// Out of a lost warehouse go only the goods the player left there.
+    fn takes_from_lost(&self, ctx: &SimContext) -> bool {
+        let claims = &ctx.world.get::<FacilityTable>().warehouse_claim_until;
+        let until = claims.get(self.facility as usize);
+        !self.to_warehouse && until.is_some_and(|&until| until >= 0)
+    }
+
+    /// What there is to move.
+    fn held(&self, ctx: &SimContext) -> i32 {
+        let cargo = ctx.world.get::<CargoTable>();
+        let warehouse = warehouse_holder(self.facility);
+        if self.to_warehouse {
+            cargo.owned_quantity(PLAYER_CART, self.good)
+        } else if self.takes_from_lost(ctx) {
+            cargo.untitled_quantity(warehouse, self.good)
+        } else {
+            cargo.owned_quantity(warehouse, self.good)
+        }
+    }
+
     fn fill(&self, ctx: &SimContext) -> i32 {
         let cargo = ctx.world.get::<CargoTable>();
         let markets = ctx.world.get::<MarketStore>();
         let config = &ctx.services.database.config;
         let warehouse = warehouse_holder(self.facility);
-        let (from, to) = if self.to_warehouse {
-            (PLAYER_CART, warehouse)
+        let to = if self.to_warehouse {
+            warehouse
         } else {
-            (warehouse, PLAYER_CART)
+            PLAYER_CART
         };
         let capacity = if self.to_warehouse {
             CargoCapacity {
@@ -416,7 +439,7 @@ impl MoveCargo {
         } else {
             load_capacity(ctx)
         };
-        let held = cargo.owned_quantity(from, self.good);
+        let held = self.held(ctx);
         let g = self.good as usize;
         let room = capacity.max_additional(
             cargo.load_of(to, &markets.good_weight, &markets.good_size),
@@ -444,16 +467,7 @@ impl Command for MoveCargo {
         if self.fill(ctx) > 0 {
             return CommandResult::Ok;
         }
-        let from = if self.to_warehouse {
-            PLAYER_CART
-        } else {
-            warehouse_holder(self.facility)
-        };
-        let held = ctx
-            .world
-            .get::<CargoTable>()
-            .owned_quantity(from, self.good);
-        let code = if held > 0 {
+        let code = if self.held(ctx) > 0 {
             RejectCode::CartFull
         } else {
             RejectCode::NoStock
@@ -469,9 +483,15 @@ impl Command for MoveCargo {
         } else {
             (warehouse, PLAYER_CART)
         };
-        ctx.world
-            .get_mut::<CargoTable>()
-            .move_player_lots(from, to, self.good, moved);
+        let lost = self.takes_from_lost(ctx);
+        let cargo = ctx.world.get_mut::<CargoTable>();
+        if lost {
+            for lot in cargo.take_untitled(from, self.good, moved) {
+                cargo.add_lot(to, self.good, lot);
+            }
+        } else {
+            cargo.move_player_lots(from, to, self.good, moved);
+        }
         ctx.events.publish(CargoMoved {
             facility: self.facility,
             good: self.good,

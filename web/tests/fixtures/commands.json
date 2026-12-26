@@ -271,6 +271,20 @@
     }
   },
   {
+    "BuyHoard": {
+      "bank": 12,
+      "coins": 40
+    }
+  },
+  {
+    "SellHoard": {
+      "bank": 12,
+      "issuer": 1,
+      "fineness": 900,
+      "coins": 40
+    }
+  },
+  {
     "BuyBankShare": {
       "bank": 12,
       "count": 3

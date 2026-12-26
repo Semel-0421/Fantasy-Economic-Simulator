@@ -21,6 +21,7 @@ pub mod replay;
 pub mod replay_services;
 pub mod scenario;
 pub mod schedule;
+pub mod seasons;
 pub mod simulation;
 pub mod stats;
 #[cfg(feature = "testing")]
@@ -96,10 +97,12 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.receipts",
     "agents.requests",
     "agents.share_capital",
+    "agents.share_income",
     "agents.shares",
     "agents.ship",
     "agents.short_licences",
     "agents.shorts",
+    "agents.standing_crops",
     "agents.term_buckets",
     "agents.term_deposits",
     "agents.term_funding",
@@ -108,16 +111,25 @@ pub const TURN0_KEYS: &[&str] = &[
     "core.clock",
     "core.turn_opening",
     "economy.coinage",
+    "economy.credibility",
     "economy.currency",
+    "economy.fiscal",
+    "economy.fresh_groups",
     "economy.household_cash",
+    "economy.household_hoards",
     "economy.households",
     "economy.markets",
     "economy.metal_flows",
     "economy.mining_rights",
     "economy.modifiers",
+    "economy.player_hoards",
     "economy.treasure",
+    "economy.week_demand",
+    "stats.merchant_exits",
     "world.roads",
     "world.start_mark",
+    "world.tile_roads",
+    "world.works",
 ];
 
 /// Builds the turn-0 world with the default modules and returns its sections in key order (the
@@ -132,7 +144,12 @@ pub fn build_world(db: &GameDatabase, map: &MapDef, seed: u64) -> Result<Vec<Raw
 
 #[cfg(test)]
 fn survey_definitions() -> (GameDatabase, MapDef) {
-    let source = fes_data::FileDataSource::new(fes_core::testing::flat_free_data_dir());
+    survey_definitions_in(fes_core::testing::flat_free_data_dir())
+}
+
+#[cfg(test)]
+fn survey_definitions_in(dir: std::path::PathBuf) -> (GameDatabase, MapDef) {
+    let source = fes_data::FileDataSource::new(dir);
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.lod_mode = 1;
     (db, MapDef::load(&source).unwrap())

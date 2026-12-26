@@ -1,19 +1,21 @@
 //! A group that spent too many weeks below zero is replaced by a new one at its home (C#
 //! `ArbitrageMerchantBehavior.GoBankrupt`, DEC-011).
-use super::{capital_start, AgentTable, NodeMemory, VEHICLE_PACK};
-use crate::agents::bank_seizure::{dealer_bid, DealerBid};
-use crate::agents::intermediation::{custody, tax_books};
-use crate::agents::{
-    BillTable, CargoTable, ContractTable, IncomeTaxState, MerchantGenetics, MerchantTripStats,
-    NpcLoanTable,
-};
+use super::exits::liquidation::settle_bankruptcy;
+use super::exits::{dormancy, waits, BankruptcyCause};
+use super::{capital_start, AgentTable, NodeMemory};
+use crate::agents::contract_system::close_supply_of;
+use crate::agents::intermediation::custody;
+use crate::agents::intermediation::hiring::payroll_employer;
+use crate::agents::{ContractTable, IncomeTaxState, MerchantGenetics, MerchantTripStats};
 use crate::context::SimContext;
-use crate::economy::settlement::{
-    acquisition_basis, note_inventory_sale_cost, settle_funded_purchase,
+use crate::economy::markets::lot_owner_currency;
+use crate::economy::settlement::exchange::{
+    source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
-use crate::economy::MarketStore;
+use crate::economy::CurrencyState;
 use crate::probe::Counter;
-use crate::stats::{transfer, Account, GoodsRecord, TransferKind};
+use crate::stats::merchant_exits::MerchantExitStats;
+use crate::stats::{Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::DetRandom;
@@ -24,8 +26,6 @@ mod titles;
 
 /// C# `CargoHolders.MerchantBase`.
 pub const MERCHANT_HOLDER_BASE: i32 = 2 << 28;
-/// C# `NpcBorrowers.Merchant` base.
-const MERCHANT_BORROWER_BASE: i32 = 1 << 28;
 
 /// A merchant group went bankrupt and was replaced (C# `MerchantBankrupt`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,14 +36,21 @@ pub struct MerchantBankrupt {
 }
 
 /// The rows in order, sharing one walk of the shelf's merchant titles.
-pub(crate) fn go_bankrupt_all(ctx: &mut SimContext, rows: impl IntoIterator<Item = usize>) {
+pub(crate) fn go_bankrupt_all(
+    ctx: &mut SimContext,
+    rows: impl IntoIterator<Item = (usize, BankruptcyCause)>,
+) {
     let mut titles = BankruptTitles::default();
-    for a in rows {
-        go_bankrupt_in(ctx, a, &mut titles);
+    for (a, cause) in rows {
+        go_bankrupt_in(ctx, (a, cause), &mut titles);
     }
 }
 
-fn go_bankrupt_in(ctx: &mut SimContext, a: usize, titles: &mut BankruptTitles) {
+fn go_bankrupt_in(
+    ctx: &mut SimContext,
+    (a, cause): (usize, BankruptcyCause),
+    titles: &mut BankruptTitles,
+) {
     count(ctx, Counter::BankruptRows);
     // The old operator must receive its unsold inventory proceeds and settle its contracts.
     let merchant = a as i32;
@@ -55,11 +62,18 @@ fn go_bankrupt_in(ctx: &mut SimContext, a: usize, titles: &mut BankruptTitles) {
         .is_some_and(|obligation| obligation.pending)
     {
         ctx.timed("merchants/bankruptcies/retry_returns", |ctx| {
-            custody::retry_returns(ctx, merchant)
+            custody::retry_returns(ctx, merchant);
+            if custody::company_estate_blocked(ctx, merchant) && !travels(ctx, a) {
+                waits::custody_wait_ends(ctx, merchant);
+            }
         });
         count(ctx, Counter::BankruptDismissal);
         return;
     }
+    debug_assert!(
+        payroll_employer(&ctx.world, merchant).is_none(),
+        "a member's debts are its company's"
+    );
     let turn = ctx.turn();
     if ctx
         .world
@@ -78,275 +92,151 @@ fn go_bankrupt_in(ctx: &mut SimContext, a: usize, titles: &mut BankruptTitles) {
     ctx.timed("merchants/bankruptcies/cancel_orders", |ctx| {
         crate::agents::order_system::cancel_merchant_orders(&mut ctx.world, merchant)
     });
-    let unsettled = |ctx: &mut SimContext| {
-        ctx.timed("merchants/bankruptcies/unsettled", |ctx| {
-            has_unsettled_business(ctx, merchant)
-        })
-    };
-    if unsettled(ctx)
-        || !ctx.timed("merchants/bankruptcies/custody_close", |ctx| {
-            custody::close(ctx, merchant)
-        })
-    {
+    ctx.timed("merchants/bankruptcies/close_supply", |ctx| {
+        close_supply_of(ctx, merchant)
+    });
+    let returned = ctx.timed("merchants/bankruptcies/custody_close", |ctx| {
+        custody::prepare_company_estate(ctx, merchant)
+    });
+    // Until it is settled, the row stays on the list.
+    let custody = &mut ctx.world.get_mut::<ContractTable>().custody;
+    custody.pending_rows.insert(merchant, turn);
+    if travels(ctx, a) || !returned && !waits::custody_wait_ends(ctx, merchant) {
         count(ctx, Counter::BankruptUnsettled);
         return;
     }
-    if unsettled(ctx)
-        || ctx.timed("merchants/bankruptcies/remaining_assets", |ctx| {
-            list_remaining_assets(ctx, a)
-        })
-        || ctx.timed("merchants/bankruptcies/has_title", |ctx| {
-            titles.has_title(ctx, merchant)
-        })
-    {
-        count(ctx, Counter::BankruptAssets);
-        return;
-    }
-    let replaced = ctx.timed("merchants/bankruptcies/recapitalize", |ctx| {
-        recapitalize(ctx, a)
+    let titled = ctx.timed("merchants/bankruptcies/has_title", |ctx| {
+        titles.has_title(ctx, merchant)
     });
-    let outcome = if replaced {
-        Counter::BankruptRecapitalized
-    } else {
-        Counter::BankruptCashShort
-    };
-    count(ctx, outcome);
+    ctx.timed("merchants/bankruptcies/settle", |ctx| {
+        settle_bankruptcy(ctx, merchant, titled)
+    });
+    ctx.timed("merchants/bankruptcies/recapitalize", |ctx| {
+        MerchantExitStats::bankrupt(&mut ctx.world, cause);
+        close_settled(ctx, a)
+    });
+}
+
+fn travels(ctx: &SimContext, a: usize) -> bool {
+    ctx.world.get::<AgentTable>().destination[a] >= 0
 }
 
 fn count(ctx: &SimContext, counter: Counter) {
     ctx.world.probe().count(counter, 1);
 }
 
-fn recapitalize(ctx: &mut SimContext, a: usize) -> bool {
+/// The settled row's debts have ended: it starts again, or rests until its group can pay for that.
+fn close_settled(ctx: &mut SimContext, a: usize) {
     let merchant = a as i32;
+    report_bankruptcy(ctx, a);
+    let custody = &mut ctx.world.get_mut::<ContractTable>().custody;
+    custody.pending_rows.remove(&merchant);
+    waits::end_wait(&mut ctx.world, merchant);
+    dormancy::note_bankruptcy(ctx, merchant);
+    let outcome = if dormancy::try_restart(ctx, merchant) {
+        Counter::BankruptRecapitalized
+    } else {
+        dormancy::enter_dormancy(ctx, merchant);
+        Counter::BankruptCashShort
+    };
+    count(ctx, outcome);
+}
+
+/// What the failure means to others: its group's readers, the trip statistics and the traits.
+fn report_bankruptcy(ctx: &mut SimContext, a: usize) {
+    let (merchant, turn) = (a as i32, ctx.turn());
+    let agents = ctx.world.get::<AgentTable>();
+    let (group, home) = (agents.group[a], agents.home[a]);
+    if group >= 0 {
+        crate::stats::statement_history::force_discovery(&mut ctx.world, &mut ctx.events, group);
+    }
+    let w = &mut ctx.world;
+    crate::economy::MarketStore::close_market_fee_account(w, Account::Merchant(merchant));
+    let agents = w.get_mut::<AgentTable>();
+    let lost = std::mem::take(&mut agents.load_cost[a]);
+    agents.hedge_floor[a] = 0;
+    agents.hedge_bank[a] = -1;
+    ctx.services.get_mut::<MerchantTripStats>().lost_with_groups += lost;
+    if ctx.services.database.config.merchant_traits_enabled {
+        let continent = ctx.services.get::<NodeTable>().continent[home as usize];
+        let (agents, genetics) = ctx.world.get2_mut::<AgentTable, MerchantGenetics>();
+        genetics.record_bankruptcy(continent, agents.trait_id[a]);
+    }
+    ctx.events.publish(MerchantBankrupt { merchant, turn });
+}
+
+/// The group gives its row the `needed` coins of a start, or gets those above it, through the
+/// exchange if they hold different currencies. False, and no coin moves, if that is not possible
+/// in full this week.
+fn settle_start(ctx: &mut SimContext, (group, row): (i32, i32), needed: i64) -> bool {
+    let (owner, operator) = (Account::Group(group), Account::Merchant(row));
+    let nodes = ctx.services.get::<NodeTable>();
+    let currency = |account| lot_owner_currency(&ctx.world, nodes, account);
+    let (Some(abroad), Some(home)) = (currency(owner), currency(operator)) else {
+        return false;
+    };
+    let start = needed > 0;
+    let (payer, payee, pair, fee_payer) = if start {
+        (owner, operator, (abroad, home), FeePayer::Payer)
+    } else {
+        (operator, owner, (home, abroad), FeePayer::Recipient)
+    };
+    let rates = ctx.world.get::<CurrencyState>();
+    let rate = rates.rate(pair.0 as usize, pair.1 as usize);
+    // The row gets exactly what it lacks; a rest of the last coin exchanged stays with the reserve.
+    let (source, destination) = if start {
+        (source_to_cover(needed, rate), needed)
+    } else {
+        (-needed, rate.mul_int(-needed))
+    };
+    if destination == 0 {
+        // Nothing to pay, or less than one coin of the group's: the row keeps it.
+        return true;
+    }
+    let payment = ExchangePayment {
+        pair,
+        payer,
+        payee,
+        amount: source,
+        destination_limit: destination,
+        rate,
+        fee_rate: ctx.services.database.config.exchange_fee,
+        fee_payer,
+        kind: TransferKind::Transfer,
+        turn: ctx.turn(),
+    };
+    let world = &mut ctx.world;
+    let mut budget = ExchangeBudget::take(world);
+    let paid = budget.pay_exactly(world, payment).is_some();
+    budget.put_back(world);
+    paid
+}
+
+/// Starts the settled row again at home with its group's coins; false if the group is short of
+/// them.
+pub(super) fn restart(ctx: &mut SimContext, a: usize) -> bool {
     let db = Arc::clone(&ctx.services.database);
     let config = &db.config;
     let (seed, turn) = (ctx.seed(), ctx.turn());
     let agents = ctx.world.get::<AgentTable>();
     let (group, home, old_cash) = (agents.group[a], agents.home[a], agents.cash[a]);
     let start = capital_start(config, seed, a as i32);
-    let cash_needed = start.saturating_sub(old_cash).max(0);
-    if group < 0 || ctx.world.get::<crate::agents::GroupTable>().cash[group as usize] < cash_needed
-    {
+    if group < 0 || !settle_start(ctx, (group, a as i32), start.saturating_sub(old_cash)) {
         return false;
     }
-    crate::stats::statement_history::force_discovery(&mut ctx.world, &mut ctx.events, group);
-    let w = &mut ctx.world;
-    crate::economy::MarketStore::close_market_fee_account(w, Account::Merchant(merchant));
-    let agents = w.get_mut::<AgentTable>();
-    let lost = agents.load_cost[a];
-    agents.load_cost[a] = 0;
-    agents.hedge_floor[a] = 0;
-    agents.hedge_bank[a] = -1;
-    agents.node[a] = agents.home[a];
-    agents.destination[a] = -1;
-    agents.arrival_turn[a] = -1;
-    ctx.services.get_mut::<MerchantTripStats>().lost_with_groups += lost;
-    let nodes = ctx.services.get::<NodeTable>();
-    let owner = Account::Group(group);
-    let operator = Account::Merchant(merchant);
-    if cash_needed > 0 {
-        assert_eq!(
-            transfer(
-                &mut ctx.world,
-                owner,
-                operator,
-                cash_needed,
-                TransferKind::Transfer
-            ),
-            cash_needed
-        );
-    } else if old_cash > start {
-        let residual = old_cash - start;
-        assert_eq!(
-            transfer(
-                &mut ctx.world,
-                operator,
-                owner,
-                residual,
-                TransferKind::Transfer
-            ),
-            residual
-        );
-    }
-    ctx.world
-        .get_mut::<IncomeTaxState>()
-        .restart_merchant(a, start);
-    ctx.world
-        .get_mut::<ContractTable>()
-        .custody
-        .pending_rows
-        .remove(&merchant);
-    let continent = nodes.continent[home as usize];
+    let (agents, taxes) = ctx.world.get2_mut::<AgentTable, IncomeTaxState>();
+    taxes.restart_merchant(a, agents.cash[a]);
+    let continent = ctx.services.get::<NodeTable>().continent[home as usize];
     let (agents, genetics) = ctx.world.get2_mut::<AgentTable, MerchantGenetics>();
-    agents.negative_cash_weeks[a] = 0;
+    agents.send_home(a);
     agents.memory[a] = NodeMemory::EMPTY;
     if config.merchant_traits_enabled {
         // The replacement is a new generation: its trait follows what has been working.
-        genetics.record_bankruptcy(continent, agents.trait_id[a]);
         let stream = det_hash::of("agents.merchant_bankrupt");
         let mut rng = DetRandom::for_key(seed, turn, stream, a as i32, 0);
         agents.trait_id[a] = genetics.draw(&mut rng, continent, config.merchant_mutation_share);
     }
-    agents.vehicle[a] = VEHICLE_PACK; // sold off with the old group
-    let nodes = ctx.services.get::<NodeTable>();
-    tax_books::dispose_vehicle(&mut ctx.world, nodes, merchant);
-    ctx.events.publish(MerchantBankrupt {
-        merchant: a as i32,
-        turn,
-    });
     true
-}
-
-fn has_unsettled_business(ctx: &SimContext, merchant: i32) -> bool {
-    let contracts = ctx.world.get::<crate::agents::ContractTable>();
-    ctx.world
-        .get::<NpcLoanTable>()
-        .find(MERCHANT_BORROWER_BASE + merchant)
-        .is_some()
-        || ctx
-            .world
-            .get::<crate::agents::BillRoom>()
-            .owes(Account::Merchant(merchant))
-        || ctx.world.get::<BillTable>().holder.contains(&merchant)
-        || contracts.buyer.contains(&!merchant)
-        || contracts.seller.contains(&!merchant)
-        || contracts.intermediation.shipments.values().any(|shipment| {
-            shipment.carrying_row == merchant && shipment.direct_facility().is_some()
-        })
-}
-
-fn list_remaining_assets(ctx: &mut SimContext, a: usize) -> bool {
-    let merchant = a as i32;
-    let agents = ctx.world.get::<AgentTable>();
-    let node = agents.node[a];
-    let vehicle = agents.vehicle[a];
-    let holder = MERCHANT_HOLDER_BASE + merchant;
-    let cargo = ctx.world.get::<CargoTable>().probed(ctx.world.probe());
-    let cargo = cargo.collect(holder);
-    if cargo.is_empty() && vehicle == VEHICLE_PACK {
-        return false;
-    }
-    let home = agents.home[a];
-    let nodes = ctx.services.get::<NodeTable>();
-    if agents.destination[a] >= 0
-        || nodes.continent[node as usize] != nodes.continent[home as usize]
-    {
-        return true;
-    }
-    let owner = Account::Merchant(merchant);
-    let cargo = ctx.world.get::<CargoTable>().probed(ctx.world.probe());
-    for (good, quantity) in cargo.collect_owned(holder) {
-        list_cargo(ctx, a, good, quantity);
-    }
-    let nodes = ctx.services.get::<NodeTable>();
-    if let Some(good) =
-        crate::agents::merchant_vehicles::vehicle_good(&ctx.services.database, vehicle)
-    {
-        let market = ctx.world.get_mut::<crate::economy::MarketStore>();
-        let listed =
-            crate::agents::production::lines::find_nearest_market(nodes, market, node, good)
-                .is_some_and(|(_, cell)| market.consign_owned(cell, owner, 1));
-        if listed {
-            ctx.world.get_mut::<AgentTable>().vehicle[a] = VEHICLE_PACK;
-            // R7: listed at zero lot cost, the vehicle leaves the company-tax book here.
-            tax_books::dispose_vehicle(&mut ctx.world, nodes, merchant);
-        }
-    }
-    true
-}
-
-fn list_cargo(ctx: &mut SimContext, a: usize, good: i32, quantity: i32) {
-    let nodes = ctx.services.get::<NodeTable>();
-    let agents = ctx.world.get::<AgentTable>();
-    let owner = Account::Merchant(a as i32);
-    let holder = MERCHANT_HOLDER_BASE + a as i32;
-    let node = agents.node[a];
-    let home_currency = nodes.continent[agents.home[a] as usize];
-    let Some((sale_node, cell)) = crate::agents::production::lines::find_nearest_market(
-        nodes,
-        ctx.world.get::<MarketStore>(),
-        node,
-        good,
-    ) else {
-        return;
-    };
-    let mut bid = (sale_node == node as usize)
-        .then(|| estate_bid(ctx, a, cell, quantity))
-        .flatten();
-    let turn = ctx.turn();
-    let same_currency = nodes.continent[sale_node] == home_currency;
-    while let Some(lot) = ctx
-        .world
-        .get::<CargoTable>()
-        .probed(ctx.world.probe())
-        .first_lot(holder, good)
-    {
-        let mut units = lot
-            .units
-            .min(ctx.world.get::<MarketStore>().consign_room(cell));
-        if units <= 0 {
-            break;
-        }
-        let sale = bid.as_mut().filter(|bid| bid.units > 0).map(|bid| {
-            units = units.min(bid.units);
-            bid.units -= units;
-            GoodsRecord {
-                seller: owner,
-                buyer: bid.buyer,
-                good,
-                qty: i64::from(units),
-                value: i64::from(units) * bid.price,
-                turn,
-            }
-        });
-        let source_basis = lot.allocate(units).basis;
-        let (title, basis) = match sale {
-            Some(sale) => (
-                sale.buyer,
-                acquisition_basis(&ctx.world, sale, source_basis),
-            ),
-            None => (owner, source_basis.filter(|_| same_currency)),
-        };
-        let market = ctx.world.get_mut::<MarketStore>();
-        if !market.consign_owned_at(cell, title, units, basis, None) {
-            break;
-        }
-        if let Some(source) = lot.freight_source().filter(|&source| {
-            source == crate::stats::freight::UNKNOWN_SOURCE
-                || (source as usize) < market.market_count()
-        }) {
-            ctx.world.merchant_freight.record(
-                turn,
-                source,
-                sale_node as i32,
-                good,
-                i64::from(units),
-            );
-        }
-        ctx.world
-            .get_mut::<CargoTable>()
-            .take_with_basis(holder, good, units);
-        if let Some(sale) = sale {
-            note_inventory_sale_cost(&mut ctx.world, sale, home_currency, source_basis);
-            settle_funded_purchase(&mut ctx.world, sale);
-        }
-    }
-}
-
-fn estate_bid(ctx: &SimContext, a: usize, cell: usize, quantity: i32) -> Option<DealerBid> {
-    let agents = ctx.world.get::<AgentTable>();
-    let mut bid = dealer_bid(
-        &ctx.world,
-        &ctx.services,
-        &ctx.schedule,
-        agents.node[a],
-        cell,
-        quantity,
-    )?;
-    let receivable = i64::MAX.saturating_sub(agents.cash[a]) / bid.price;
-    bid.units = i64::from(bid.units).min(receivable) as i32;
-    Some(bid)
 }
 
 #[cfg(test)]

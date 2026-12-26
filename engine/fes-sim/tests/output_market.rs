@@ -3,7 +3,7 @@
 //! the road's per-unit charge for the hops.
 use crate::common;
 
-use common::{assert_conserved, build, build_sample, data_dir};
+use common::{assert_conserved, build, build_sample, build_written_roads, data_dir};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::{DataError, DataSource, FileDataSource};
@@ -162,7 +162,7 @@ fn isolate_producer(sim: &mut Simulation, lines: &Lines, f: usize) {
 #[test]
 fn producer_pays_the_hop_charge() {
     // Isolate haul accounting from utilisation wages (covered by utilisation_wages.rs).
-    let mut sim = build_sample(&[
+    let mut sim = build_written_roads(&[
         "facility.primary.upkeep,0",
         "facility.secondary.upkeep,0",
         "facility.tertiary.upkeep,0",

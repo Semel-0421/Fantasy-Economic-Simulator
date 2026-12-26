@@ -11,22 +11,33 @@ mod journal;
 pub use journal::PlayerConsignmentSettled;
 pub mod freight;
 pub mod losses;
+pub mod macro_accounts;
+#[cfg(test)]
+mod macro_accounts_tests;
+pub mod merchant_exits;
+#[cfg(test)]
+mod moments_tests;
 pub mod news;
 pub mod news_access;
 pub mod office;
 pub mod prices;
 pub mod production_accounts;
+#[cfg(test)]
+mod rates_tests;
 pub mod regional;
+pub mod series;
+#[cfg(test)]
+mod series_tests;
 pub mod statement_history;
 pub mod visibility;
 #[cfg(test)]
 mod visibility_tests;
 
-pub use account::{Account, Sector};
+pub use account::{Account, MoneyClass, Sector};
 pub use aggregate::fold_quarter;
 mod save;
 pub(crate) use journal::{
-    distribute_proceeds_as, distribute_sale_proceeds, hold_opening_buyer_cash,
+    distribute_proceeds_as, distribute_sale_proceeds, hold_opening_buyer_cash, pay_from_proceeds,
     refund_opening_buyer_cash, refund_opening_cash, release_contract_cash, release_order_cash,
     relocation_transfer, reserve_contract_cash, reserve_opening_cash, reserve_order_cash,
     set_facility_group,
@@ -40,7 +51,7 @@ pub(crate) use journal::{transfer_from_buffer, transfer_to_buffer, WeekStart};
 pub(crate) use save::{apply_journal_observations, JournalCursor};
 pub(crate) use save::{load_section, save_section, StatsRollback};
 pub(crate) use save::{read_account_code, read_kind_code, write_account_code, write_kind_code};
-pub use save::{JournalArchive, JournalPeriod};
+pub use save::{transfer_kinds, JournalArchive, JournalPeriod};
 
 #[cfg(test)]
 pub(crate) mod journal_tests;

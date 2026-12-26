@@ -1,4 +1,6 @@
-use fes_sim::economy::coinage_split::{bullion_target, metal_for, split_room, start_bullion};
+use fes_sim::economy::coinage_split::{
+    bullion_target, metal_for, split_by_remainder, split_room, start_bullion,
+};
 
 #[test]
 fn split_follows_weights_when_no_cap_binds() {
@@ -120,5 +122,80 @@ fn bullion_target_is_exact_when_the_numerator_overflows() {
     assert_eq!(
         bullion_target(i64::MAX, i64::MAX, i64::MAX, 1),
         9_223_372_036_854
+    );
+}
+
+#[test]
+fn one_unit_goes_to_the_largest_remainder() {
+    assert_eq!(split_by_remainder(1, &[3, 5, 4], &[3, 5, 4]), [0, 1, 0]);
+    assert_eq!(split_by_remainder(7, &[3, 3, 3], &[3, 3, 3]), [3, 2, 2]);
+    // 5 * 2 / 9 = 1 rest 1, 5 * 7 / 9 = 3 rest 8: not the first entry, the larger remainder.
+    assert_eq!(split_by_remainder(5, &[2, 7], &[2, 7]), [1, 4]);
+}
+
+#[test]
+fn equal_remainders_go_by_the_order_of_the_entries() {
+    assert_eq!(split_by_remainder(2, &[4, 4, 4], &[4, 4, 4]), [1, 1, 0]);
+    // The remainder decides, not the size: 1 of 6 and 5 of 6 at an amount of 3 tie at a half.
+    assert_eq!(split_by_remainder(3, &[1, 5], &[1, 5]), [1, 2]);
+}
+
+#[test]
+fn a_part_short_of_coins_gives_its_units_to_the_others_up_to_their_offers() {
+    assert_eq!(split_by_remainder(9, &[6, 6, 6], &[1, 6, 6]), [1, 4, 4]);
+    assert_eq!(split_by_remainder(15, &[6, 6, 6], &[1, 6, 6]), [1, 6, 6]);
+    assert_eq!(split_by_remainder(5, &[6, 6], &[0, 6]), [0, 5]);
+    // The first cap binds, then the second, then a unit is left over.
+    let parts = split_by_remainder(10, &[10, 5, 2, 2], &[1, 4, 10, 10]);
+    assert_eq!(parts, [1, 4, 3, 2]);
+}
+
+#[test]
+fn nothing_is_split_over_no_one() {
+    assert!(split_by_remainder(5, &[], &[]).is_empty());
+    assert_eq!(split_by_remainder(5, &[0, 0], &[3, 3]), [0, 0]);
+}
+
+#[test]
+fn the_parts_sum_to_what_is_wanted_and_payable() {
+    let sizes = 0..=4i64;
+    for (a, b, c) in sizes
+        .clone()
+        .flat_map(|a| (0..=4).flat_map(move |b| (0..=4).map(move |c| (a, b, c))))
+    {
+        for coins in sizes.clone() {
+            let (offers, caps) = ([a, b, c], [a.min(coins), b, c]);
+            for want in 0..=13 {
+                let parts = split_by_remainder(want, &offers, &caps);
+                let case = format!("{want} over {offers:?} capped {caps:?}: {parts:?}");
+                assert_eq!(
+                    parts.iter().sum::<i64>(),
+                    want.min(caps.iter().sum()),
+                    "{case}"
+                );
+                assert!(
+                    parts.iter().zip(caps).all(|(&p, cap)| 0 <= p && p <= cap),
+                    "{case}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_split_of_wide_amounts_does_not_overflow() {
+    let (max, wide) = (i64::MAX, i64::MAX / 3);
+    assert_eq!(
+        split_by_remainder(max, &[max; 3], &[max; 3]),
+        [wide + 1, wide, wide]
+    );
+    assert_eq!(
+        split_by_remainder(max, &[1, max], &[max, max]),
+        [1, max - 1]
+    );
+    let parts = split_by_remainder(i64::MAX - 1, &[wide; 3], &[wide; 3]);
+    assert_eq!(
+        parts.iter().map(|&p| p as i128).sum::<i128>(),
+        3 * (wide as i128)
     );
 }

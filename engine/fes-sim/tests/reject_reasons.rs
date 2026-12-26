@@ -200,15 +200,15 @@ fn dealer_market(cash: i64) -> (Simulation, SellGoods) {
     let dealer = groups.add_wholesaler(node);
     groups.cash[dealer as usize] = cash;
     // The flat sample has no household cores: every node's households hold their own cash.
-    ctx.world.get_mut::<HouseholdCash>().cash.fill(500);
+    ctx.world.get_mut::<HouseholdCash>().cash.fill(50_000);
     ctx.world
         .get_mut::<CargoTable>()
         .change(PLAYER_CART, good, 1);
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(node as usize, good).unwrap();
     markets.good_base_demand[good as usize] = 100;
-    markets.good_base_price[good as usize] = 10;
-    markets.price[cell] = 10;
+    markets.good_base_price[good as usize] = 1_000;
+    markets.price[cell] = 1_000;
     common::clear_market_cell(markets, cell);
     (sim, SellGoods { good, quantity: 1 })
 }
@@ -222,23 +222,25 @@ fn sell_without_bidder_is_no_bidder() {
         SELL_TEXT,
     );
     // Control: the same market with a funded dealer sells, so the bidder was what was missing.
-    let (sim, sale) = dealer_market(5);
+    let (sim, sale) = dealer_market(500);
     assert_eq!(sale.validate(sim.context()), CommandResult::Ok);
 }
 
 #[test]
 fn sell_without_demand_is_no_demand() {
-    // §2-R diagnostic: seed 1 starts at turn 26 on node 18, where good 4 has no resale room.
     let mut sim = common::build(&FileDataSource::new(free_data_dir()), 1);
-    assert_eq!((sim.turn(), player(&mut sim).node), (26, 18));
-    sim.context_mut()
-        .world
-        .get_mut::<CargoTable>()
-        .change(PLAYER_CART, 4, 1);
-    let sale = SellGoods {
-        good: 4,
-        quantity: 1,
-    };
+    let goods = sim.context().services.database.goods.len() as i32;
+    let cart = sim.context_mut().world.get_mut::<CargoTable>();
+    for good in 0..goods {
+        cart.change(PLAYER_CART, good, 1);
+    }
+    let sale = (0..goods)
+        .map(|good| SellGoods { good, quantity: 1 })
+        .find(|sale| {
+            let refusal = sale.validate(sim.context()).reject();
+            refusal.is_some_and(|r| r.code == RejectCode::NoDemand)
+        })
+        .expect("a good without resale room");
     let r = refused(
         sale.validate(sim.context()),
         RejectCode::NoDemand,

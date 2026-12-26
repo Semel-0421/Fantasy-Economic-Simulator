@@ -11,6 +11,7 @@ use fes_data::defs::GoodTags;
 use fes_data::FileDataSource;
 use fes_sim::agents::production::job::{JobParams, ProductionJob};
 use fes_sim::agents::production::lines::{build_lines, Lines, AID_LINE, AID_QUANTITY, INPUT_LINE};
+use fes_sim::agents::production::AidWeek;
 use fes_sim::agents::requests::post::{economics, units};
 use fes_sim::agents::requests::{Poster, RequestBoard};
 use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore};
@@ -115,16 +116,13 @@ fn run_with_lots(
 ) -> Week {
     let one = Fx::ONE_RAW;
     let lines = lines();
-    let p = job_params();
     let (mut produced, mut wage, mut input_cost, mut cash) =
         (vec![0; 5], vec![0; 2], vec![0; 2], vec![10_000, 0]);
-    let mut haul = vec![0];
-    let (mut wholesaler_cash, mut left) = (vec![1_000_000], vec![0]);
+    let (mut wholesaler_cash, mut left, mut haul) = (vec![1_000_000], vec![0], vec![0]);
     let mut markets = stocked_market([own_a, own_b, city_b, 0, city_a], lots);
-    let mut journal = Journal::default();
-    let mut store = InputStore::default();
+    let (mut journal, mut store) = (Journal::default(), InputStore::default());
     ProductionJob {
-        p,
+        p: job_params(),
         lines: &lines,
         cell_plan: &[one; 5],
         facility_node: &[0, 0],
@@ -133,6 +131,11 @@ fn run_with_lots(
         facility_base_wage: &[0; 2],
         facility_level: &[1, 0],
         facility_efficiency: &[one, one],
+        aid: &AidWeek {
+            habit: vec![0; 2],
+            subsidy: vec![0; 2],
+            key: vec![-1; 2],
+        },
         node_float: &[0],
         household_account_node: &[0],
         subsidy_rate: &[0; 5],
@@ -148,20 +151,24 @@ fn run_with_lots(
         facility_output_wage: &mut wage,
         facility_output_capacity: &mut [0; 2],
         facility_handed: &mut [0; 2],
+        idle: &mut fes_sim::stats::series::idle::IdleWeek::new(2),
         facility_input_cost: &mut input_cost,
+        facility_lack: &mut Default::default(),
         facility_cash: &mut cash,
         household_cash: &mut haul,
         bank_reserve: &mut [0],
         sovereign: &mut SovereignPurses::default(),
         subsidy_left: &mut left,
+        aid_runs: &mut [],
+        aid_aided: &mut [],
+        aid_lined: &mut [],
         store: &mut store,
         cargo: &mut fes_sim::agents::CargoTable::default(),
-        warehouse: fes_sim::agents::cargo::CargoCapacity {
-            max_weight: 0,
-            max_size: 0,
-        },
+        warehouse: fes_sim::agents::cargo::CargoCapacity::default(),
+        harvests: fes_sim::agents::production::job::Harvests::new(&[], &mut Default::default()),
         group_node: &[0],
         group_cash: &mut wholesaler_cash,
+        liens: &mut Default::default(),
         journal: &mut journal,
         metal_allowance: &Default::default(),
         metal: &mut Default::default(),

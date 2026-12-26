@@ -14,6 +14,7 @@ use crate::agents::intermediation::{
     AggregateCarriage, CarriageAssignment, CarriageIntake, CarriageProgress, Escrow, RiskTerms,
     SettlementStatus,
 };
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{AgentTable, CargoTable, ContractTable};
 use crate::economy::markets::LotFill;
@@ -150,7 +151,7 @@ fn self_source(ctx: &SimContext, row: i32) -> Result<i32, SimError> {
     if agents.mode[at] != MODE_AUTOMATED
         || agents.destination[at] >= 0
         || row_is_committed(world, row)
-        || table.custody.pending_rows.contains_key(&row)
+        || rests(world, row)
         || table.intermediation.employment.contains_key(&row)
         || world.get::<RequestBoard>().lot_of(row).is_some()
         || busy

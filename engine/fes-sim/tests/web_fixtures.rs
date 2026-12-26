@@ -41,8 +41,12 @@ use fes_sim::commands::trade::*;
 use fes_sim::commands::travel::*;
 use fes_sim::economy::coinage_system::NationMinted;
 use fes_sim::economy::currency_system::CurrencyMinted;
+use fes_sim::economy::debasement::Debased;
+use fes_sim::economy::emergency::{EmergencyEnded, EmergencyStarted};
 use fes_sim::economy::mining_rights::{MiningRightGranted, MiningRightLapsed};
 use fes_sim::economy::pricing::market_view;
+use fes_sim::economy::recoinage::{RecoinageCompleted, RecoinageStarted};
+use fes_sim::economy::standard_coin::StandardCoinChanged;
 use fes_sim::economy::world_events::WorldEventStarted;
 use fes_sim::{views, PlayerCommand as P, SimEventRecord as E};
 use serde::Serialize;
@@ -159,11 +163,15 @@ fn commands_b() -> Vec<P> {
             facility: 3,
             count: 10,
         },
-        P::BuyShortLicence { kind: 1 },
+        P::BuyShortLicence {
+            continent: 1,
+            bank: 2,
+        },
         P::SellShort {
             venture: false,
             asset: 3,
             count: 2,
+            bank: 2,
         },
         P::CoverShort {
             venture: true,
@@ -205,6 +213,7 @@ fn commands_c() -> Vec<P> {
         },
         P::Travel {
             destination: 6,
+            way: None,
             guards: true,
             insurance: false,
         },
@@ -272,6 +281,16 @@ fn commands_d() -> Vec<P> {
             coins: 100,
         },
         P::RedeemFundUnits { bank: 12, units: 5 },
+        P::BuyHoard {
+            bank: 12,
+            coins: 40,
+        },
+        P::SellHoard {
+            bank: 12,
+            issuer: 1,
+            fineness: 900,
+            coins: 40,
+        },
         P::BuyBankShare { bank: 12, count: 3 },
         P::SellBankShare { bank: 12, count: 2 },
         P::SetBankPolicy {
@@ -451,7 +470,7 @@ fn events_e() -> Vec<E> {
             turn: 15,
         }),
         E::MarketHeated(MarketHeated {
-            kind: AssetMarketKind::Venture,
+            kind: AssetMarketKind::Stock,
             node: 1,
             premium: Fx::from_raw(32768),
             turn: 15,
@@ -646,6 +665,29 @@ fn events_g() -> Vec<E> {
     ]
 }
 
+/// The events of Plan 4c.
+fn events_h() -> Vec<E> {
+    let (nation, kind, year) = (1, 1, 12);
+    vec![
+        E::Debased(Debased {
+            nation,
+            old_fineness: 1000,
+            new_fineness: 900,
+            year,
+        }),
+        E::EmergencyStarted(EmergencyStarted { nation, kind, year }),
+        E::EmergencyEnded(EmergencyEnded { nation, kind, year }),
+        E::RecoinageStarted(RecoinageStarted { nation, year }),
+        E::RecoinageCompleted(RecoinageCompleted { nation, year }),
+        E::StandardCoinChanged(StandardCoinChanged {
+            continent: 0,
+            issuer: 1,
+            fineness: 900,
+            year,
+        }),
+    ]
+}
+
 fn events_d() -> Vec<E> {
     let cmd = Some(P::BuyShip);
     vec![
@@ -720,11 +762,11 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
 fn write_web_fixtures() {
     let commands = commands();
     // The web contract still omits CancelPurchase and WaitOnRoad.
-    assert_eq!(commands.len(), 50, "one sample per web command variant");
+    assert_eq!(commands.len(), 52, "one sample per web command variant");
     write("commands.json", &commands);
     let events = events();
     // The web contract omits PurchaseCancelled. CommandApplied has two samples.
-    assert_eq!(events.len(), 61 + 4 + 3);
+    assert_eq!(events.len(), 61 + 4 + 3 + 6);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -745,6 +787,7 @@ fn write_web_fixtures() {
     write("companyFilings.json", &views::company_filings(ctx));
     write("newspapers.json", &views::newspapers(ctx));
     write("coinage.json", &views::coinage(ctx));
+    write("credibility.json", &views::credibility(ctx));
     write("metals.json", &views::metals(ctx));
     write("statement.json", &views::statement(ctx));
     write("privateBanks.json", &private_banks_view());
@@ -874,6 +917,7 @@ fn events() -> Vec<E> {
         events_g(),
         events_c(),
         events_f(),
+        events_h(),
         events_d(),
     ]
     .concat()

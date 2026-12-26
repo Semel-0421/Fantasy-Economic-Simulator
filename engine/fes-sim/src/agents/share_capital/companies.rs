@@ -5,11 +5,15 @@ use crate::agents::asset_prices::{
     Refs, PLAYER_HOLDER,
 };
 use crate::agents::bond_desk::{fund_buyers, offers_of, Buyer};
+use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::working_cash_need;
 use crate::agents::loans::find_npc_loan;
 use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::private_banks::deposits::pay_player;
-use crate::agents::private_banks::fund::{fund_bank, fund_holder, FundTable, FundVentureShares};
+use crate::agents::private_banks::fund::{
+    fund_bank, fund_holder, raise_bank_fund_coins, FundTable, FundVentureShares,
+};
+use crate::agents::share_income::{with_income, Holding};
 use crate::agents::ventures::venture_fundamental;
 use crate::agents::{FacilityTable, NpcLoanTable, ShareTable, ShortTable, VentureTable};
 use crate::clock::WEEKS_PER_QUARTER;
@@ -68,30 +72,34 @@ pub fn facility_debt(world: &WorldState, f: usize) -> i64 {
 }
 
 fn shorted(world: &WorldState, venture: bool, asset: i32) -> i64 {
-    i64::from(world.get::<ShortTable>().held(venture, asset))
+    world.get::<ShortTable>().total_held(venture, asset)
 }
 
-/// The group's own shares of `f`: those outstanding no row holds; the households' row holds the
-/// shares sold short as well.
-pub fn own_shares(world: &WorldState, config: &SimulationConfig, f: usize) -> i64 {
+/// The shares of `f` holders outside its group really own: the rows less the shares sold short,
+/// which the households' row holds as well.
+fn real_outside(world: &WorldState, f: usize) -> i64 {
     let fi = f as i32;
-    outstanding(world, config, ShareIssuer::Facility(fi))
-        - i64::from(world.get::<ShareTable>().outside(fi))
-        + shorted(world, false, fi)
+    i64::from(world.get::<ShareTable>().outside(fi)) - shorted(world, false, fi)
+}
+
+/// The shares of `f` the group may still let go before the outside cap (K4), the shares sold
+/// short not counted.
+pub fn listing_room(world: &WorldState, config: &SimulationConfig, f: usize) -> i64 {
+    (outside_cap(world, config, f) - real_outside(world, f)).max(0)
+}
+
+/// The group's own shares of `f`: those outstanding no row really holds.
+pub fn own_shares(world: &WorldState, config: &SimulationConfig, f: usize) -> i64 {
+    outstanding(world, config, ShareIssuer::Facility(f as i32)) - real_outside(world, f)
 }
 
 /// The part of `group`'s facilities that holders outside it own, at the price without the
 /// premium, the shares sold short left out (K11).
 pub fn outside_equity(world: &WorldState, r: Refs, group: i32) -> i64 {
     let facilities = world.get::<FacilityTable>();
-    let shares = world.get::<ShareTable>();
     (0..facilities.count())
         .filter(|&f| facilities.group[f] == group)
-        .map(|f| {
-            let fi = f as i32;
-            let held = i64::from(shares.outside(fi)) - shorted(world, false, fi);
-            held.max(0) * share_fundamental(world, r, f)
-        })
+        .map(|f| real_outside(world, f).max(0) * share_fundamental(world, r, f))
         .sum()
 }
 
@@ -144,33 +152,57 @@ pub(crate) fn pay_share_holder(
     }
 }
 
-/// Takes `amount` from the player's deposit at bank `bank` for the nation's households, the bank
-/// lending what the deposit lacks to the player (K7, K9a). Returns what was paid.
+/// Takes `amount` owed on `seller`'s short for the nation's households (K7, K9a): the player's
+/// from their demand deposit at private bank `bank`, the bank lending what the deposit lacks from
+/// its own capital as far as it can (Change B); a fund's from its own coins as far as they go,
+/// after selling its holdings for coins, with no loan (DEC-152 S3). `dividend` marks a dividend
+/// owed on the shares, as against a residual or a remainder. Returns what was paid.
 pub(crate) fn pay_for_short(
     world: &mut WorldState,
-    config: &SimulationConfig,
-    (bank, households): (i32, i32),
+    offers: &mut BondOffers,
+    (r, turn): (Refs, i32),
+    (seller, bank, households): (i32, i32, i32),
     amount: i64,
+    dividend: bool,
 ) -> i64 {
-    use crate::agents::banks::change_deposit;
-    if amount <= 0 || bank < 0 || households < 0 {
+    use crate::agents::private_banks::deposits::{player_deposit_in, take_claim};
+    use crate::agents::private_banks::fund::raise_bank_fund_coins;
+    use crate::agents::private_banks::lender::LenderId;
+    use crate::agents::shorts::{has_households, lend_to_player, purse_of_bank, short_loan_room};
+    // With no one to pay, nothing is paid: no loan is made and no fund holding is sold.
+    if amount <= 0 || bank < 0 || !has_households(world, households) {
         return 0;
     }
-    let deposit = world.get::<crate::agents::BankState>().player_deposit[bank as usize];
-    let from_deposit = amount.min(deposit.max(0));
-    let custody = Account::NationalCustody(bank);
+    if seller != PLAYER_HOLDER {
+        raise_bank_fund_coins(world, offers, (r, turn), bank, amount);
+        let fund = Account::BankFund(bank);
+        let coins = amount.min(fund.spendable(world).unwrap_or(0).max(0));
+        let kind = TransferKind::Transfer;
+        return transfer_to_nation_households(world, households, fund, coins, kind);
+    }
+    let vault = Account::BankVault(bank);
+    let from_deposit = amount.min(player_deposit_in(world, vault).max(0));
     let kind = TransferKind::Transfer;
-    let paid = transfer_to_nation_households(world, households, custody, from_deposit, kind);
-    change_deposit(world, bank, -paid);
-    let lent = transfer_to_nation_households(
+    let paid = transfer_to_nation_households(world, households, vault, from_deposit, kind);
+    take_claim(world, vault, paid);
+    let loan = (amount - paid).min(short_loan_room(world, r, bank));
+    // The bank lends to the player, who pays the households (as `shorts::buy_back`).
+    let player = purse_of_bank(world, bank);
+    let lent = transfer(
         world,
-        households,
-        Account::BankReserve(bank),
-        amount - paid,
+        Account::Group(bank),
+        player,
+        loan,
         TransferKind::Loan,
     );
-    crate::agents::shorts::lend_to_player(world, config, bank, lent);
-    paid + lent
+    lend_to_player(world, &r.db.config, LenderId::bank(bank), lent);
+    let passed = transfer_to_nation_households(world, households, player, lent, kind);
+    if dividend {
+        // A dividend paid on a short lowers the player's share income (DEC-152).
+        let nation = households;
+        with_income(world, |s| s.add_income(nation, -(paid + passed)));
+    }
+    paid + passed
 }
 
 impl ShareCapital {
@@ -287,8 +319,7 @@ impl<'a> Desk<'a> {
         let price = share_price(self.world, self.r, f);
         let issuer = ShareIssuer::Facility(f as i32);
         let out = self.count(issuer);
-        let outside = i64::from(self.world.get::<ShareTable>().outside(f as i32))
-            - shorted(self.world, false, f as i32);
+        let outside = real_outside(self.world, f);
         let permille = i64::from(self.config().facility_max_outside_permille);
         let room = (permille * out - 1000 * outside) / (1000 - permille).max(1);
         let wanted = room.min(amount / price + i64::from(amount % price > 0));
@@ -501,22 +532,48 @@ impl Desk<'_> {
             ShareIssuer::Bank(_) => return,
         };
         let shorts = self.world.get_mut::<ShortTable>();
-        if let Some(r) = shorts.find(venture, asset) {
+        for r in shorts.rows_of(venture, asset) {
             shorts.shares[r] = scale(i64::from(shorts.shares[r])) as i32;
         }
     }
 
     /// Consolidation (K6, K7): `ratio` shares become one for every holder; remainders are paid at
     /// the price without the premium, by the group (by the venture), and a short's from the
-    /// deposit. Waits, returning false, when a remainder cannot be paid.
+    /// deposit. Not carried out, returning false, when a remainder cannot be paid or the company
+    /// would, or after a fund's sale might, keep no share.
     pub fn consolidate(&mut self, issuer: ShareIssuer, ratio: i64) -> bool {
         self.fit();
-        let plan = self.consolidation_plan(issuer, ratio);
-        let Some(plan) = plan.filter(|p| p.payable(self.world)) else {
+        let Some(first) = self.consolidation_plan(issuer, ratio) else {
             return false;
         };
+        // A fund sells holdings for its remainder first; the plan carried out is taken after the
+        // sales, and no sale falls between it and the holdings it sets (one fund buying another's
+        // bonds shows in the final check).
+        let paid_to = crate::agents::shorts::has_households(self.world, first.nation);
+        let funds = first.short.iter();
+        let funds = funds.filter(|e| e.0 != PLAYER_HOLDER && e.1 >= 0 && paid_to);
+        let coins = &self.world.get::<FundTable>().coins;
+        let selling = funds.clone().filter(|e| coins[e.1 as usize] < e.2);
+        // A sale may leave the seller too few shares to keep one, and the households as well.
+        let sold = first.rows.iter();
+        let sold = sold.filter(|row| selling.clone().any(|e| e.0 == row.0));
+        if first.after <= sold.map(|row| row.1).sum() {
+            return false;
+        }
+        // Every fund is asked: one that bought an earlier one's bonds may need coins only now.
+        for &(_, bank, cost, _) in funds {
+            let r_turn = (self.r, self.turn);
+            raise_bank_fund_coins(self.world, self.offers, r_turn, bank, cost);
+        }
+        let Some(plan) = self.consolidation_plan(issuer, ratio) else {
+            return false;
+        };
+        if !plan.payable(self.world) {
+            return false;
+        }
         let before = self.count(issuer);
-        let player_coins = plan.pay(self.world, self.config());
+        let player_coins = plan.pay(self.world, self.offers, (self.r, self.turn));
+        self.close_remainders(issuer, &plan, player_coins);
         self.set_holdings(issuer, &plan);
         self.scale_rights(issuer, false, ratio);
         let coins = (-plan.total(), player_coins);
@@ -527,6 +584,28 @@ impl Desk<'_> {
             coins,
         );
         true
+    }
+
+    /// The remainders of the player's holding and short are closed for the coins they were settled
+    /// for (DEC-152); called before the holdings change.
+    fn close_remainders(&mut self, issuer: ShareIssuer, plan: &Consolidation, coins: i64) {
+        let (venture, asset, held, short) = match issuer {
+            ShareIssuer::Facility(f) => (false, f, Holding::Facility(f), Holding::ShortFacility(f)),
+            ShareIssuer::Venture(v) => (true, v, Holding::Venture(v), Holding::ShortVenture(v)),
+            ShareIssuer::Bank(_) => return,
+        };
+        let holders = self.holders(issuer);
+        let whole = holders.iter().find(|h| h.0 == PLAYER_HOLDER);
+        let whole = whole.map_or(0, |h| h.1);
+        let sold = self.world.get::<ShortTable>();
+        let sold = i64::from(sold.held(PLAYER_HOLDER, venture, asset));
+        let owed = plan.short.iter().find(|e| e.0 == PLAYER_HOLDER);
+        let owed = owed.map_or(0, |e| e.2);
+        let (ratio, nation) = (plan.ratio, plan.nation);
+        with_income(self.world, |s| {
+            s.closed(held, split(whole, ratio).1, whole, coins, nation);
+            s.closed(short, split(sold, ratio).1, sold, owed, nation);
+        });
     }
 
     fn consolidation_plan(&self, issuer: ShareIssuer, ratio: i64) -> Option<Consolidation> {
@@ -551,14 +630,24 @@ impl Desk<'_> {
         };
         let shorts = self.world.get::<ShortTable>();
         let short = shorted(self.world, venture, asset);
-        let short_bank = shorts.find(venture, asset).map_or(-1, |r| shorts.bank[r]);
-        let (short_kept, short_rest) = split(short, ratio);
+        // One entry a seller: each row is split on its own, and the households' row keeps the
+        // sum of what the rows keep.
+        let entries: Vec<ShortEntry> = shorts
+            .rows_of(venture, asset)
+            .into_iter()
+            .map(|r| {
+                let (kept, rest) = split(i64::from(shorts.shares[r]), ratio);
+                (shorts.seller[r], shorts.bank[r], rest * price, kept)
+            })
+            .collect();
+        let short_kept: i64 = entries.iter().map(|e| e.3).sum();
         let mut plan = Consolidation {
+            ratio,
             payer,
             nation,
             payments: Vec::new(),
             rows: Vec::new(),
-            short: (short_bank, short_rest * price, short_kept),
+            short: entries,
             after: 0,
         };
         let homes = households_holder(nation);
@@ -577,7 +666,7 @@ impl Desk<'_> {
         if !venture {
             plan.after += split(own_shares(self.world, self.config(), asset as usize), ratio).0;
         }
-        Some(plan)
+        (plan.after > 0).then_some(plan)
     }
 
     /// Sets every holding of `issuer` and its short position to what the plan keeps.
@@ -600,8 +689,15 @@ impl Desk<'_> {
             ShareIssuer::Bank(_) => return,
         };
         let shorts = self.world.get_mut::<ShortTable>();
-        if let Some(r) = shorts.find(venture, asset) {
-            shorts.shares[r] = plan.short.2 as i32;
+        for &(seller, bank, _, kept) in &plan.short {
+            if let Some(r) = shorts.find(seller, venture, asset) {
+                // The paid remainder leaves with its part of the proceeds; a row at zero goes.
+                let rest = split(i64::from(shorts.shares[r]), plan.ratio).1;
+                shorts.add(seller, venture, asset, bank, -(rest as i32));
+            }
+            if let Some(r) = shorts.find(seller, venture, asset) {
+                shorts.shares[r] = kept as i32;
+            }
         }
     }
 
@@ -800,14 +896,20 @@ impl Desk<'_> {
     }
 }
 
+/// A short in a consolidation: (seller, bank, cost of its remainder, shares kept).
+type ShortEntry = (i32, i32, i64, i64);
+
 /// The coins a consolidation pays and the holdings it keeps, worked out before anything moves.
 struct Consolidation {
+    /// Shares that become one.
+    ratio: i64,
     payer: Account,
     nation: i32,
     payments: Vec<(i32, i64)>,
     rows: Vec<(i32, i64)>,
-    /// The short's bank, what its remainder costs the deposit, and the shares it keeps.
-    short: (i32, i64, i64),
+    /// Per seller of a short: the seller, its bank, what its remainder costs and the shares it
+    /// keeps.
+    short: Vec<ShortEntry>,
     after: i64,
 }
 
@@ -817,17 +919,24 @@ impl Consolidation {
     }
 
     fn payable(&self, world: &WorldState) -> bool {
-        let (bank, cost, _) = self.short;
-        let deposit = if bank >= 0 {
-            world.get::<crate::agents::BankState>().player_deposit[bank as usize]
-        } else {
-            0
-        };
-        self.payer.spendable(world).unwrap_or(0) >= self.total() && deposit >= cost
+        let short_payable = self.short.iter().all(|&(seller, bank, cost, _)| {
+            let account = if seller == PLAYER_HOLDER {
+                Account::BankVault(bank)
+            } else {
+                Account::BankFund(bank)
+            };
+            let have = if seller == PLAYER_HOLDER {
+                crate::agents::private_banks::deposits::free_in(world, account)
+            } else {
+                account.spendable(world).unwrap_or(0)
+            };
+            bank < 0 || have >= cost
+        });
+        self.payer.spendable(world).unwrap_or(0) >= self.total() && short_payable
     }
 
     /// Pays every remainder; returns what the player was paid.
-    fn pay(&self, world: &mut WorldState, config: &SimulationConfig) -> i64 {
+    fn pay(&self, world: &mut WorldState, offers: &mut BondOffers, r_turn: (Refs, i32)) -> i64 {
         let mut player = 0;
         for &(holder, amount) in &self.payments {
             let payment = (self.payer, holder);
@@ -837,7 +946,10 @@ impl Consolidation {
                 player += paid;
             }
         }
-        pay_for_short(world, config, (self.short.0, self.nation), self.short.1);
+        for &(seller, bank, cost, _) in &self.short {
+            let payment = (seller, bank, self.nation);
+            pay_for_short(world, offers, r_turn, payment, cost, false);
+        }
         player
     }
 }

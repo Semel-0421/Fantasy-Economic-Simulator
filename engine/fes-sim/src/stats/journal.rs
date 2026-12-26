@@ -6,8 +6,11 @@ use crate::agents::{
     AgentTable, BankState, BillRoom, ContractTable, CustodyTable, FacilityTable, GroupTable,
     MoneyOrders, NobleState, PlayerState, PrivateBanks, RequestBoard, VentureTable,
 };
+use crate::economy::fiscal::Fiscal;
+use crate::economy::hoards::{HouseholdHoards, PlayerHoards};
 use crate::economy::HouseholdCash;
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
+use crate::seasons::crops::StandingCrops;
 use crate::{SimClock, WorldState};
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -103,6 +106,16 @@ pub enum TransferKind {
     MiningRight,
     /// Coin metal a nation pre-empted at a mine or its mint bought on a market.
     MetalPurchase,
+    /// What the crown's purse gives the state's wallet, free (Plan 4c package C1b, 8a).
+    CrownGrant,
+    /// A merchant's toll at a road's end, and that of a request's goods.
+    RoadToll,
+    /// A settled working account: the company's part of a member's profit, or the member's back.
+    ProfitShare,
+    /// A company's profit or capital paid to a partner.
+    PartnerDistribution,
+    /// What the estate of a bankrupt merchant pays on a claim already written off.
+    EstateRecovery,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,12 +184,21 @@ pub(super) struct RateSpan {
     pub rates: Vec<Fx>,
 }
 
+/// One of the journal's three lists of postings, each with its own indices.
+#[derive(Clone, Copy)]
+pub(crate) enum Lane {
+    Cash,
+    Goods,
+    Accrual,
+}
+
 /// The prior owning group for records before this facility changed hands.
 pub(super) struct OwnerChange {
     pub facility: i32,
     pub previous: i32,
     pub cash: usize,
     pub accruals: usize,
+    pub goods: usize,
 }
 
 /// First posting index for the receiving group in each lane.
@@ -342,24 +364,16 @@ impl Journal {
         &self.accruals
     }
 
-    pub(crate) fn wage_shortfalls(&self, turn: i32) -> BTreeMap<Account, i64> {
-        let mut shortfalls = BTreeMap::<Account, i64>::new();
-        for entry in &self.accruals {
-            let wage = entry.kind == TransferKind::Wage
-                || entry.kind == TransferKind::Upkeep && !matches!(entry.payer, Account::Group(_));
-            if entry.week == turn && wage && entry.amount > 0 {
-                let total = shortfalls.entry(entry.payer).or_default();
-                *total = total.saturating_add(entry.amount);
-            }
-        }
-        if !shortfalls.is_empty() {
-            for receipt in self.records.iter().filter(|receipt| {
-                receipt.turn == turn && receipt.kind == TransferKind::Loan && receipt.amount > 0
-            }) {
-                shortfalls.remove(&receipt.payee);
-            }
-        }
-        shortfalls
+    /// The exchange rates a posting was made at; `closing` holds those of the running span.
+    pub(crate) fn rates<'a>(&'a self, lane: Lane, index: usize, closing: &'a [Fx]) -> &'a [Fx] {
+        let end = |span: &RateSpan| match lane {
+            Lane::Cash => span.cash,
+            Lane::Goods => span.goods,
+            Lane::Accrual => span.accruals,
+        };
+        self.rate_spans
+            .get(self.rate_spans.partition_point(|span| end(span) <= index))
+            .map_or(closing, |span| span.rates.as_slice())
     }
 
     pub fn foreign_flows(&self) -> &[ForeignFlow] {
@@ -633,7 +647,11 @@ pub(crate) fn set_facility_group(world: &mut WorldState, facility: usize, group:
             previous,
             cash: journal.records.len(),
             accruals: journal.accruals.len(),
+            goods: journal.goods.len(),
         });
+        if let Some(crops) = world.try_get_mut::<StandingCrops>() {
+            crops.hand_over(facility);
+        }
     }
 }
 
@@ -821,6 +839,14 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::NationalCustody(id) => {
             &mut world.get_mut::<BankState>().national_custody[id as usize]
         }
+        Account::DebtFund(id) => &mut world.get_mut::<Fiscal>().fund[id as usize],
+        Account::CrownPurse(id) => &mut world.get_mut::<Fiscal>().crown[id as usize],
+        Account::HouseholdHoard(id) => {
+            &mut world.get_mut::<HouseholdHoards>().hoards.balance[id as usize]
+        }
+        Account::PlayerHoard(id) => {
+            &mut world.get_mut::<PlayerHoards>().hoards.balance[id as usize]
+        }
         Account::BankVault(id) => &mut world.get_mut::<CustodyTable>().vault[id as usize],
         Account::BankGuarantee(id) => {
             let nation = world.get::<PrivateBanks>().nation_of(id);
@@ -1001,6 +1027,28 @@ pub(crate) fn distribute_proceeds_as(
             amount,
             kind,
             turn: sale.turn,
+        };
+        assert_eq!(transfer_from_buffer(world, leg, &mut proceeds), amount);
+    }
+    credit(balance_mut(world, seller), proceeds);
+}
+
+/// Pays `legs` out of the proceeds `seller` has just received, and out of nothing else it holds.
+pub(crate) fn pay_from_proceeds(
+    world: &mut WorldState,
+    seller: Account,
+    mut proceeds: i64,
+    legs: &[(Account, i64, TransferKind)],
+) {
+    let turn = world.get::<SimClock>().turn;
+    *balance_mut(world, seller) -= proceeds;
+    for &(payee, amount, kind) in legs {
+        let leg = Record {
+            payer: seller,
+            payee,
+            amount,
+            kind,
+            turn,
         };
         assert_eq!(transfer_from_buffer(world, leg, &mut proceeds), amount);
     }

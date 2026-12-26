@@ -6,11 +6,13 @@ use crate::agents::groups::KIND_WHOLESALER;
 use crate::agents::intermediation::expected_profit::{marginal_bid, WholesaleMargin};
 use crate::agents::intermediation::tax::{quarterly_taxpayer, NationalTaxRate, TaxAmount};
 use crate::agents::{ContractTable, GroupTable};
+use crate::seasons::spoilage::survival_permille;
 use crate::stats::Account;
 use crate::world::{Component, EditUndo, NodeBanks, NodeTable, PartialUndo, RollbackRegion};
 use crate::SimContext;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
+use fes_data::money::{LEAST_DEALER_MARGIN, LEAST_LAST_BID, MOST_PRICE_WITHOUT_BID};
 use std::collections::BTreeMap;
 use storage::StorageBook;
 
@@ -26,8 +28,8 @@ pub(crate) use lots::{
     ShelfView,
 };
 pub use lots::{
-    consign_sovereign, is_sovereign, sovereign_seat, InventoryBasis, LotBook, LotFill, LotTax,
-    ShelfCustody, SovereignFill,
+    consign_sovereign, is_sovereign, sovereign_seat, HeldLien, InventoryBasis, LotBook, LotFill,
+    LotTax, ShelfCustody, SovereignFill,
 };
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,
@@ -78,10 +80,20 @@ pub struct MarketStore {
     basis_log: basis_edits::BasisLog,
 }
 
-/// Maximum whole-coin bid with positive resale margin before other costs.
+impl MarketStore {
+    /// What a unit consigned in `cell` and sold at `sale` a week later pays the market's
+    /// operator, when there is one: commission on the sale and a week's storage at today's price.
+    pub(crate) fn consign_charge(&self, cell: usize, sale: i64) -> i64 {
+        let owed = sale.max(0) * i64::from(self.commission_permille)
+            + i64::from(self.price[cell]).max(0) * i64::from(self.storage_permille_per_week);
+        (owed + 999) / 1_000
+    }
+}
+
+/// The highest bid that leaves the dealer its least margin before other costs.
 /// Callers still check unfilled retail demand, carrying capacity and spendable dealer cash.
 pub fn dealer_offer(retail: i32) -> i32 {
-    retail.saturating_sub(1).max(0)
+    retail.saturating_sub(LEAST_DEALER_MARGIN).max(0)
 }
 
 /// One price band of the marginal schedule, in local whole coins.
@@ -100,6 +112,8 @@ pub(crate) struct WholesaleBids {
     room: i32,
     bands: Vec<WholesaleBand>,
     filled: i64,
+    /// Cumulative units at which the facilities' bands begin (`with_facility_lacks`).
+    facility_from: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,8 +141,7 @@ struct WholesaleProjection<'a> {
     turn: i32,
     storage_permille: i32,
     commission_permille: i32,
-    decay_permille: i32,
-    decay_cover: i64,
+    spoil_permille: i32,
     luxury_rate_raw: i64,
     initial_rate: i32,
     rates: &'a [NationalTaxRate],
@@ -195,7 +208,7 @@ impl WholesaleBids {
         }
         let markets = ctx.world.get::<MarketStore>();
         let intake_price = i64::from(markets.price[cell]);
-        if intake_price <= 1 || capacity <= 0 {
+        if intake_price <= i64::from(MOST_PRICE_WITHOUT_BID) || capacity <= 0 {
             return None;
         }
         let probe = ctx.world.probe();
@@ -226,12 +239,82 @@ impl WholesaleBids {
         Some(bids)
     }
 
+    /// The dealer also bids for what the facilities buying in `cell` lack this week, after the
+    /// households' queue: each lack is a band at the most the dealer pays to resell a unit at that
+    /// facility's price cap a week later, so the bid never exceeds what the facility can pay.
+    /// The units stay within the shelf room left after the households' queue.
+    pub(crate) fn with_facility_lacks(
+        ctx: &SimContext,
+        (node, cell): (i32, usize),
+        dealer: i32,
+        household: Option<Self>,
+        lacks: &[crate::agents::production::job::FacilityLack],
+    ) -> Option<Self> {
+        let groups = ctx.world.try_get::<GroupTable>()?;
+        if lacks.is_empty() || groups.blocks_new_business(dealer) {
+            return household;
+        }
+        let markets = ctx.world.get::<MarketStore>();
+        let intake_price = i64::from(markets.price[cell]);
+        let mut bids = household.unwrap_or(Self {
+            dealer,
+            room: 0,
+            bands: Vec::new(),
+            filled: 0,
+            facility_from: i64::MAX,
+        });
+        let end = bids.bands.last().map_or(0, |band| band.end);
+        bids.facility_from = end;
+        let capacity = i64::from(markets.consign_room(cell));
+        let own_shelf = (0..groups.count())
+            .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
+            == Some(dealer as usize);
+        let storage = if own_shelf {
+            0
+        } else {
+            i128::from(intake_price)
+                * i128::from(Fx::ONE_RAW)
+                * i128::from(markets.storage_permille_per_week)
+                / 1_000
+        };
+        let (initial_rate, rates) = wholesale_tax_rates(ctx, dealer);
+        let sale_turn = i64::from(ctx.turn()) + 1;
+        let rate_permille = rates
+            .iter()
+            .take_while(|rate| i64::from(rate.effective_turn) <= sale_turn)
+            .last()
+            .map_or(initial_rate, |rate| rate.rate_permille);
+        let terms = (capacity, storage, rate_permille);
+        bids.bands.extend(facility_bands(end, terms, lacks));
+        (!bids.bands.is_empty()).then_some(bids)
+    }
+
     pub(crate) fn ready_room(&self) -> i32 {
         self.room
     }
 
     pub(crate) fn record_fill(&mut self, units: i64) {
         self.filled += units;
+    }
+
+    /// How many of the next `units` filled fall in the facilities' bands.
+    pub(crate) fn facility_part(&self, units: i64) -> i64 {
+        let from = self.facility_from.max(self.filled);
+        (self.filled.saturating_add(units) - from).clamp(0, units)
+    }
+
+    /// The facilities got `units` another way (consigned on the shelf for them), so the dealer
+    /// bids for that many fewer: they come off its open facility bands, dearest first.
+    pub(crate) fn yield_facility(&mut self, mut units: i64) {
+        let start = self.facility_from.max(self.filled);
+        let (mut prev, mut shift) = (start, 0);
+        for band in self.bands.iter_mut().filter(|band| band.end > start) {
+            let take = units.min(band.end - prev);
+            units -= take;
+            shift += take;
+            prev = band.end;
+            band.end -= shift;
+        }
     }
 
     pub(crate) fn quote(&self, units: i64, cash: i64) -> WholesaleFill {
@@ -260,8 +343,9 @@ impl WholesaleBids {
         let Some(band) = self.bands.get(band) else {
             return WholesaleFill::default();
         };
+        // Short of coins for its bid, the dealer pays what is left for one last unit.
         let price = band.price.min(cash);
-        if units <= 0 || price <= 0 {
+        if units <= 0 || price <= 0 || price < LEAST_LAST_BID.min(band.price) {
             return WholesaleFill::default();
         }
         WholesaleFill {
@@ -290,8 +374,7 @@ impl<'a> WholesaleProjection<'a> {
                 markets.storage_permille_per_week
             },
             commission_permille: shelf.commission_permille,
-            decay_permille: config.market_decay_permille * i32::from(markets.good_raw[good] == 1),
-            decay_cover: i64::from(config.market_decay_cover_weeks),
+            spoil_permille: ctx.services.database.goods[good].traits.spoil_permille,
             luxury_rate_raw: config.luxury_tax.raw(),
             initial_rate: shelf.initial_rate,
             rates: shelf.rates,
@@ -326,6 +409,7 @@ impl<'a> WholesaleProjection<'a> {
             },
             bands,
             filled: 0,
+            facility_from: i64::MAX,
         }
     }
 
@@ -333,18 +417,13 @@ impl<'a> WholesaleProjection<'a> {
         let in_line = self.queue.ahead + offered;
         let weeks =
             i64::from(self.next_clearance) + (in_line / self.funded_sales) * i64::from(self.period);
-        let cover = (self.funded_sales / i64::from(self.period)).max(1) * self.decay_cover;
-        let decay = if in_line >= cover {
-            (i64::from(self.decay_permille) * weeks).min(1_000)
-        } else {
-            0
-        };
+        let waited = weeks.min(i64::from(i32::MAX)) as i32;
         let retail = match self.retail {
             RetailPrice::Anchor(price) | RetailPrice::Observed(price) => price,
         }
         .clamp(0, i64::from(i32::MAX));
         let gross = i128::from(retail) * i128::from(Fx::ONE_RAW);
-        let revenue = gross * i128::from(1_000 - decay) / 1_000;
+        let revenue = gross * i128::from(survival_permille(self.spoil_permille, waited)) / 1_000;
         let luxury = revenue * i128::from(self.luxury_rate_raw) * i128::from(self.queue.taxed)
             / (i128::from(Fx::ONE_RAW) * i128::from(self.queue.units));
         let commission = revenue * i128::from(self.commission_permille) / 1_000;
@@ -368,25 +447,57 @@ impl<'a> WholesaleProjection<'a> {
                 operating_costs: TaxAmount::from_raw(luxury + storage + commission),
                 rate_permille,
             },
-            retail,
-            weeks.min(i64::from(i32::MAX)) as i32,
+            retail - i64::from(LEAST_DEALER_MARGIN),
+            waited,
             &[],
         );
         if price <= 0 {
             return WholesaleFill::default();
         }
-        if self.storage_permille == 0 && self.decay_permille == 0 && self.rates.is_empty() {
+        if self.storage_permille == 0 && self.spoil_permille == 0 && self.rates.is_empty() {
             return WholesaleFill {
                 units: self.queue.units,
                 price,
             };
         }
-        let mut band = self.funded_sales - in_line % self.funded_sales;
-        if self.decay_permille > 0 && in_line < cover {
-            band = band.min(cover - in_line);
+        WholesaleFill {
+            units: self.funded_sales - in_line % self.funded_sales,
+            price,
         }
-        WholesaleFill { units: band, price }
     }
+}
+
+/// The dealer's bands for facility lacks after `end` units already bid for, within `capacity`:
+/// each at the highest bid that still leaves the dealer a profit after `storage` (raw, a week)
+/// and tax at `rate_permille` when it resells at the lack's cap.
+fn facility_bands(
+    mut end: i64,
+    (capacity, storage, rate_permille): (i64, i128, i32),
+    lacks: &[crate::agents::production::job::FacilityLack],
+) -> Vec<WholesaleBand> {
+    let mut bands = Vec::new();
+    for lack in lacks {
+        let units = lack.units.min(capacity - end);
+        if units <= 0 {
+            break;
+        }
+        let price = marginal_bid(
+            WholesaleMargin {
+                revenue: TaxAmount::from_coins(lack.cap),
+                operating_costs: TaxAmount::from_raw(storage),
+                rate_permille,
+            },
+            lack.cap - i64::from(LEAST_DEALER_MARGIN),
+            1,
+            &[],
+        );
+        if price <= 0 {
+            continue;
+        }
+        end += units;
+        bands.push(WholesaleBand { end, price });
+    }
+    bands
 }
 
 fn wholesale_tax_rates(ctx: &SimContext, dealer: i32) -> (i32, Vec<NationalTaxRate>) {
@@ -434,15 +545,14 @@ mod wholesale_tests {
                 ahead: 1,
                 taxed: 0,
             },
-            retail: RetailPrice::Anchor(10),
-            intake_price: 10,
+            retail: RetailPrice::Anchor(1_000),
+            intake_price: 1_000,
             next_clearance: 1,
             period: 1,
             turn: 0,
             storage_permille: 0,
             commission_permille: 0,
-            decay_permille: 0,
-            decay_cover: 0,
+            spoil_permille: 0,
             luxury_rate_raw: 0,
             initial_rate: 0,
             rates: &[],
@@ -451,28 +561,159 @@ mod wholesale_tests {
     }
 
     #[test]
-    fn storage_lowers_the_bid_for_each_additional_week() {
-        assert_eq!(queued_sale().schedule(0).proceeds(0, 2, 100), 18);
-        let mut projection = queued_sale();
-        projection.storage_permille = 100;
-        let mut sale = projection.schedule(0);
-        let first = sale.quote(2, 100);
-        assert_eq!((first.units, first.price), (1, 8));
-        sale.record_fill(first.units);
-        let next = sale.quote(1, 100);
-        assert_eq!((next.units, next.price), (1, 7));
+    fn facility_bands_never_bid_above_the_cap_nor_for_more_than_the_lack() {
+        use crate::agents::production::job::FacilityLack;
+        let mut rng = fes_core::DetRandom::new(7);
+        for _ in 0..500 {
+            let count = rng.next_int(6) as usize;
+            let mut lacks: Vec<FacilityLack> = (0..count)
+                .map(|_| FacilityLack {
+                    cell: 0,
+                    units: i64::from(rng.next_int(300)),
+                    cap: 100 * i64::from(rng.next_int(80)),
+                })
+                .collect();
+            lacks.sort_by_key(|lack| std::cmp::Reverse(lack.cap));
+            let start = i64::from(rng.next_int(200));
+            let capacity = start + i64::from(rng.next_int(600));
+            let storage = i128::from(rng.next_int(3)) * i128::from(Fx::ONE_RAW);
+            let rate = rng.next_int(400);
+            let bands = facility_bands(start, (capacity, storage, rate), &lacks);
+            let lacked: i64 = lacks.iter().map(|lack| lack.units).sum();
+            let top = lacks.first().map_or(0, |lack| lack.cap);
+            let mut end = start;
+            for band in &bands {
+                assert!(
+                    band.price > 0 && band.price < top.max(1),
+                    "bid within the cap"
+                );
+                assert!(band.end > end, "bands move forward");
+                end = band.end;
+            }
+            assert!(
+                end - start <= lacked,
+                "no more units than the facilities lack"
+            );
+            assert!(end <= capacity.max(start), "within the shelf room");
+            assert_bands_serve(&bands, &lacks, (start, capacity), (storage, rate));
+        }
+    }
+
+    /// Each band is below the cap of the lack it serves and ends where that lack is covered.
+    fn assert_bands_serve(
+        bands: &[WholesaleBand],
+        lacks: &[crate::agents::production::job::FacilityLack],
+        (mut served, capacity): (i64, i64),
+        (storage, rate): (i128, i32),
+    ) {
+        let mut bands = bands.iter();
+        for lack in lacks {
+            let units = lack.units.min(capacity - served);
+            if units <= 0 {
+                break;
+            }
+            let margin = WholesaleMargin {
+                revenue: TaxAmount::from_coins(lack.cap),
+                operating_costs: TaxAmount::from_raw(storage),
+                rate_permille: rate,
+            };
+            let most = lack.cap - i64::from(LEAST_DEALER_MARGIN);
+            if marginal_bid(margin, most, 1, &[]) <= 0 {
+                continue;
+            }
+            served += units;
+            let band = bands.next().expect("a band per paying lack");
+            assert!(band.price <= lack.cap && band.end == served);
+        }
     }
 
     #[test]
-    fn spoilage_reduces_retail_revenue_for_the_unit_above_cover() {
+    fn units_consigned_for_facilities_come_off_the_dealers_facility_bands() {
+        let band = |end, price| WholesaleBand { end, price };
+        let mut bids = WholesaleBids {
+            dealer: 0,
+            room: 0,
+            bands: vec![band(10, 20), band(40, 9), band(60, 5)],
+            filled: 0,
+            facility_from: 10,
+        };
+        // Households' units are not the facilities'.
+        assert_eq!(bids.facility_part(10), 0);
+        assert_eq!(bids.facility_part(25), 15);
+        bids.yield_facility(35);
+        // 30 at 9 and 5 at 5 are gone: 15 units at 5 stay after the households' 10.
+        assert_eq!(bids.proceeds(0, 100, 10_000), 10 * 20 + 15 * 5);
+        bids.record_fill(12);
+        assert_eq!(bids.facility_part(100), 100);
+        bids.yield_facility(100);
+        assert_eq!(bids.proceeds(0, 100, 10_000), 0);
+        let mut rng = fes_core::DetRandom::new(3);
+        for _ in 0..500 {
+            let households = i64::from(rng.next_int(30));
+            let lacked = i64::from(rng.next_int(200));
+            let mut bids = WholesaleBids {
+                dealer: 0,
+                room: 0,
+                bands: vec![band(households, 9), band(households + lacked, 4)],
+                filled: 0,
+                facility_from: households,
+            };
+            // Consigned units and units the dealer takes for the facilities stay within the lack.
+            let consigned = i64::from(rng.next_int(250));
+            bids.yield_facility(consigned);
+            let fill = bids.quote_after(0, i64::MAX, i64::MAX);
+            let first = fill.units;
+            bids.record_fill(first);
+            let second = bids.quote_after(0, i64::MAX, i64::MAX).units;
+            let to_dealer = first + second - households;
+            assert_eq!(to_dealer, (lacked - consigned).max(0));
+        }
+    }
+
+    #[test]
+    fn a_dealer_buys_no_last_unit_for_less_than_the_least_bid() {
+        let bids = |price| WholesaleBids {
+            dealer: 0,
+            room: 0,
+            bands: vec![WholesaleBand { end: 10, price }],
+            filled: 0,
+            facility_from: 10,
+        };
+        let short = |cash| {
+            let fill = bids(1000).quote(10, cash);
+            (fill.units, fill.price)
+        };
+        assert_eq!(short(1037), (1, 1000));
+        assert_eq!(short(LEAST_LAST_BID), (1, LEAST_LAST_BID));
+        assert_eq!(short(LEAST_LAST_BID - 1), (0, 0));
+        assert_eq!(bids(1000).proceeds(0, 10, 1037), 1000);
+        // A bid the dealer can pay is no last unit.
+        assert_eq!(bids(40).proceeds(0, 10, 90), 80);
+    }
+
+    #[test]
+    fn storage_lowers_the_bid_for_each_additional_week() {
+        assert_eq!(queued_sale().schedule(0).proceeds(0, 2, 10_000), 1_800);
         let mut projection = queued_sale();
-        projection.decay_permille = 200;
-        projection.decay_cover = 1;
+        projection.storage_permille = 100;
         let mut sale = projection.schedule(0);
-        let first = sale.quote(2, 100);
-        assert_eq!((first.units, first.price), (1, 9));
+        let first = sale.quote(2, 10_000);
+        assert_eq!((first.units, first.price), (1, 899));
         sale.record_fill(first.units);
-        assert_eq!(sale.quote(1, 100).price, 5);
+        let next = sale.quote(1, 10_000);
+        assert_eq!((next.units, next.price), (1, 799));
+    }
+
+    #[test]
+    fn the_dealer_expects_the_compound_loss() {
+        let mut projection = queued_sale();
+        projection.retail = RetailPrice::Anchor(1000);
+        projection.spoil_permille = 250;
+        let mut sale = projection.schedule(0);
+        let first = sale.quote(2, 1000);
+        assert_eq!((first.units, first.price), (1, 749));
+        sale.record_fill(first.units);
+        assert_eq!(sale.quote(1, 1000).price, 561);
     }
 }
 

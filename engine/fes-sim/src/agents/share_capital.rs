@@ -10,8 +10,8 @@ use crate::context::SimContext;
 use crate::events::EventBus;
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 pub use companies::{
-    facility_debt, lent_share_limit, outside_cap, outside_equity, outstanding, own_shares,
-    quarterly_share_changes, wrote_off_lately,
+    facility_debt, lent_share_limit, listing_room, outside_cap, outside_equity, outstanding,
+    own_shares, quarterly_share_changes, wrote_off_lately,
 };
 pub(crate) use companies::{pay_for_short, pay_share_holder};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -169,6 +169,15 @@ impl ShareChangeRecord {
         }
     }
 
+    /// A known change of a known kind of issuer, its amounts with room to be added up.
+    fn valid(&self) -> bool {
+        const MOST: i64 = i64::MAX / 4;
+        ShareIssuer::from_code(self.issuer_kind, self.issuer).is_some()
+            && self.issuer >= 0
+            && (ShareChange::PaidIssue as u8..=ShareChange::WriteOff as u8).contains(&self.change)
+            && self.longs().iter().all(|v| (-MOST..=MOST).contains(v))
+    }
+
     fn longs(&self) -> [i64; 10] {
         [
             self.shares,
@@ -280,6 +289,9 @@ impl Component for ShareCapital {
         self.records = (0..records)
             .map(|_| ShareChangeRecord::read(r))
             .collect::<Result<_, _>>()?;
+        if !self.records.iter().all(ShareChangeRecord::valid) {
+            return Err(IoError::InvalidLength);
+        }
         let rights = read_count(r, IssueRight::BYTES)?;
         self.rights = (0..rights)
             .map(|_| IssueRight::read(r))
@@ -445,4 +457,50 @@ pub(super) fn step(ctx: &mut SimContext) {
             desk.buy_back_facilities();
         }
     });
+}
+
+#[cfg(test)]
+mod record_tests {
+    use super::*;
+
+    fn loads(change: impl FnOnce(ShareChangeRecord) -> ShareChangeRecord) -> bool {
+        let record = ShareChangeRecord {
+            issuer_kind: 1,
+            change: ShareChange::WriteOff as u8,
+            shares: -100,
+            ..Default::default()
+        };
+        let capital = ShareCapital {
+            records: vec![change(record)],
+            ..Default::default()
+        };
+        let mut w = DotNetWriter::new(Vec::new());
+        capital.write(&mut w);
+        let bytes = w.into_inner();
+        let mut read = ShareCapital::default();
+        let loaded = read.read(&mut DotNetReader::new(&bytes), 1).is_ok();
+        assert!(!loaded || read == capital);
+        loaded
+    }
+
+    #[test]
+    fn a_record_no_desk_wrote_is_refused() {
+        assert!(loads(|r| r));
+        assert!(loads(|r| ShareChangeRecord { coins: -5, ..r }));
+        assert!(!loads(|r| ShareChangeRecord {
+            issuer_kind: 3,
+            ..r
+        }));
+        assert!(!loads(|r| ShareChangeRecord { issuer: -1, ..r }));
+        assert!(!loads(|r| ShareChangeRecord { change: 0, ..r }));
+        assert!(!loads(|r| ShareChangeRecord { change: 6, ..r }));
+        assert!(!loads(|r| ShareChangeRecord {
+            shares: i64::MIN,
+            ..r
+        }));
+        assert!(!loads(|r| ShareChangeRecord {
+            coins: i64::MAX,
+            ..r
+        }));
+    }
 }

@@ -102,6 +102,7 @@ fn non_trade_command_is_not_immediate() {
     open(&mut sim);
     let travel = PlayerCommand::Travel {
         destination: 0,
+        way: None,
         guards: false,
         insurance: false,
     };

@@ -152,8 +152,10 @@ fn compare_lot(
     right: &Side<'_>,
 ) -> Result<usize, String> {
     lot.with_staged(ctx, lot.fill, |ctx| {
-        let scratch = QuoteScratch::default();
-        let reuse = |side: &Side<'_>| side.inputs.map(|_| &scratch);
+        // Each side keeps its own memo: a faulty side lists its rows in another order.
+        let (for_left, for_right) = (QuoteScratch::default(), QuoteScratch::default());
+        let left_memo = left.inputs.map(|_| &for_left);
+        let right_memo = right.inputs.map(|_| &for_right);
         let a = Comparison::new(ctx, lot, false, &left.retail, left.inputs, None);
         let b = Comparison::new(ctx, lot, false, &right.retail, right.inputs, None);
         same!(a.is_some(), b.is_some());
@@ -162,20 +164,13 @@ fn compare_lot(
         compare_market_candidates(&reference, &cached)?;
         compare_agencies(&reference, &cached)?;
         same!(
-            best_sale(ctx, lot, &right.retail, right.inputs, reuse(right)),
-            best_sale(ctx, lot, &left.retail, left.inputs, reuse(left))
+            best_sale(ctx, lot, &right.retail, right.inputs, right_memo),
+            best_sale(ctx, lot, &left.retail, left.inputs, left_memo)
         );
         let assigned = BTreeSet::new();
         same!(
-            plan_direct(
-                ctx,
-                lot,
-                &assigned,
-                &right.retail,
-                right.inputs,
-                reuse(right)
-            ),
-            plan_direct(ctx, lot, &assigned, &left.retail, left.inputs, reuse(left))
+            plan_direct(ctx, lot, &assigned, &right.retail, right.inputs, right_memo),
+            plan_direct(ctx, lot, &assigned, &left.retail, left.inputs, left_memo)
         );
         Ok(reference.rows.service.len())
     })

@@ -791,7 +791,7 @@ impl OpeningInputs {
                     }))
             {
                 let key = (cell, lot.sequence);
-                let left = i64::from(lot.units)
+                let left = i64::from(markets.store.units_for(cell, owner, lot))
                     - self.drawn.get(&key).copied().unwrap_or(0)
                     - draws.drawn.get(&key).copied().unwrap_or(0);
                 let take = need.min(left.max(0));

@@ -28,7 +28,9 @@ fn fixture(mode: i32) -> Simulation {
     db.config.world_prehistory_weeks = 0;
     db.config.lod_mode = mode;
     db.config.market_storage_permille_per_week = 7;
-    db.config.market_decay_permille = 50;
+    for good in &mut db.goods {
+        good.traits.spoil_permille = 50 * i32::from(good.stage == fes_data::defs::GoodStage::Raw);
+    }
     db.config.market_commission_permille = 0;
     db.config.cart_max_weight = 1_000_000;
     db.config.cart_max_size = 1_000_000;
@@ -757,4 +759,46 @@ fn a_contract_with_a_sovereign_party_is_refused_on_load_while_its_lots_travel() 
             assert_eq!(text, "Invalid agency shelf custody in the save.");
         }
     }
+}
+
+#[test]
+fn an_agency_lot_spoils_beside_a_free_and_a_pledged_lot() {
+    use crate::agents::orders::DemandForecast;
+    use crate::economy::PricingSystem;
+    use crate::System;
+
+    let mut sim = fixture(1);
+    let case = open_shelf(&mut sim);
+    let ctx = sim.context_mut();
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let good = markets.cell_good[case.cell] as usize;
+    markets.good_base_demand.fill(0);
+    let goods = &mut std::sync::Arc::make_mut(&mut ctx.services.database).goods;
+    goods[good].traits.spoil_permille = 250;
+    set_market(ctx, case.cell, 2, 12);
+    assert!(place_shelf(ctx, case.id, 80, None, None));
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let free = Account::Facility(0);
+    let pledged = Account::Merchant(0);
+    assert!(markets.consign_owned(case.cell, free, 80));
+    assert!(markets.consign_owned(case.cell, pledged, 40));
+    assert!(markets.pledge(case.cell, pledged, 20, u64::MAX));
+    let before = (
+        markets.shelf_units(case.cell),
+        markets.owned_units(case.cell),
+    );
+    PricingSystem::default().execute(ctx).unwrap();
+    let markets = ctx.world.get::<MarketStore>();
+    let after = (
+        markets.shelf_units(case.cell),
+        markets.owned_units(case.cell),
+    );
+    assert_eq!((before.0, before.0 - after.0), (200, 50));
+    assert_eq!(markets.owned_by(case.cell, free), 60);
+    let fall = i64::from(before.1 - after.1);
+    let spoiled = &ctx.world.get::<DemandForecast>().spoiled;
+    assert_eq!(spoiled[case.cell], fall);
+    let terms = &ctx.world.get::<ContractTable>().intermediation.agencies[&case.id];
+    let noted: i32 = terms.losses.iter().map(|loss| loss.units).sum();
+    assert_eq!(noted, 20);
 }

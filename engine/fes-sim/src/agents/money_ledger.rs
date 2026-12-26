@@ -2,21 +2,39 @@
 //! production system uses, and `PurseState.PayHouseholds`).
 mod households;
 pub use households::{
-    transfer_to_nation_households, transfer_to_nation_town_wages, transfer_to_nation_wages,
+    takes_town_wages, transfer_to_nation_households, transfer_to_nation_town_wages,
+    transfer_to_nation_wages,
 };
 
 use super::banks::BankState;
 use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::purses::PurseState;
-use crate::economy::{CurrencyState, HouseholdCash, HouseholdState};
+use crate::economy::{Coinage, CurrencyState, HouseholdCash, HouseholdState};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
-/// A nation's own coins above its target (C# `StateExcess`).
+/// A nation's own coins above its target (C# `StateExcess`), for what the state may spend.
 pub fn state_excess(
+    world: &WorldState,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    config: &SimulationConfig,
+    nation: i32,
+) -> i64 {
+    let raw = raw_state_excess(world, nodes, banks, config, nation);
+    // A6: a state behind on its bonds has nothing above its target to spend.
+    if world.get::<BankState>().held(nation as usize) {
+        raw.min(0)
+    } else {
+        raw
+    }
+}
+
+/// A nation's own coins above its target, whatever it owes.
+pub fn raw_state_excess(
     world: &WorldState,
     nodes: &NodeTable,
     banks: &NodeBanks,
@@ -28,9 +46,18 @@ pub fn state_excess(
         .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent)
         .count() as i64;
     let bank = world.get::<BankState>();
-    let supply = world.get::<CurrencyState>().coin_supply[continent as usize];
+    let supply = path_target(world, continent);
     let share = config.bank_initial_reserve_share.mul_int(supply) / nations.max(1);
     bank.reserve[nation as usize] - config.state_reserve_target.mul_int(share)
+}
+
+/// T1 (Plan 4c): per-nation targets and limits read the continent's path target, not its coin
+/// supply; a world without coinage reads the supply.
+pub fn path_target(world: &WorldState, continent: i32) -> i64 {
+    match world.try_get::<Coinage>() {
+        Some(coinage) => coinage.path_target[continent as usize],
+        None => world.get::<CurrencyState>().coin_supply[continent as usize],
+    }
 }
 
 pub(super) fn wage_weight(nodes: &NodeTable, config: &SimulationConfig, node: i32) -> Fx {

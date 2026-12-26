@@ -17,6 +17,7 @@ use crate::economy::settlement::funded_units;
 use crate::economy::{CurrencyState, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::seasons::offer::kept_weeks;
 use crate::stats::{Account, TransferKind};
 use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
@@ -111,9 +112,10 @@ mod supply_week;
 
 pub(crate) use accept::{accept_supply_arrivals, SupplyArrival, SupplyIntake};
 pub use carriage_plan::fitted_term;
-pub(crate) use carriage_plan::{company_job_bookings, relocation_booked_rows};
+pub(crate) use carriage_plan::{company_job_bookings, relocation_booked_rows, returning_legs};
 pub(crate) use payment::SupplyPayment;
 pub use signing::{buyer_carried_price, carrying_order};
+pub(crate) use supply_week::close_supply_of;
 
 /// The group a party acts for: a group party itself; a merchant row acts for no group.
 fn party_group(_ctx: &SimContext, party: i32) -> Option<i32> {
@@ -643,7 +645,10 @@ impl Signer<'_> {
         let from = route.from_cell as usize;
         let stock = markets.owned_units(from);
         let to_cell = route.to_cell as usize;
-        let quantity = (i64::from(stock / config.contract_stock_weeks)).min(
+        let good = markets.cell_good[from];
+        let kept = kept_weeks(&self.ctx.services, route.from_node, good, self.ctx.turn());
+        let weeks = config.contract_stock_weeks.max(kept.unwrap_or(0));
+        let quantity = (i64::from(stock / weeks)).min(
             config
                 .contract_demand_share
                 .mul_int(self.weekly_demand(route.to_node, to_cell)),
@@ -655,7 +660,8 @@ impl Signer<'_> {
                 + config.contract_discount_per_unit * Fx::from_int(i64::from(quantity)),
         );
         let sell = self.settled_price(route.to_node, to_cell);
-        let unit = (i64::from(markets.price[route.from_cell as usize]) + 1)
+        let unit = (i64::from(markets.price[route.from_cell as usize])
+            + fes_data::money::LEAST_SUPPLY_MARKUP)
             .max(sell - discount.mul_int(sell));
         let weekly = i64::from(quantity) * unit;
         let held = cash(&self.ctx.world, buyer);
@@ -767,4 +773,4 @@ impl Signer<'_> {
 
 #[cfg(test)]
 #[path = "contract_system_tests.rs"]
-mod tests;
+pub(crate) mod tests;

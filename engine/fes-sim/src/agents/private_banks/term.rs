@@ -6,6 +6,8 @@ use crate::agents::bond_desk::depositors;
 use crate::agents::columns::{read_list, write_col};
 use crate::clock::SimClock;
 use crate::context::SimContext;
+use crate::economy::credibility::Credibility;
+use crate::economy::national_credibility::{count_entrusted, move_custody, GroupDeposits};
 use crate::economy::HouseholdCash;
 use crate::stats::{
     read_account_code, transfer, write_account_code, Account, Accrual, TransferKind,
@@ -13,7 +15,9 @@ use crate::stats::{
 use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
+use fes_data::money::{LEAST_DEPOSIT, LEAST_TERM_LOAN_PART};
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 
 /// The borrower id of the player's loans in `TermFunding`.
 pub const PLAYER_BORROWER: i32 = -1;
@@ -362,27 +366,51 @@ fn eligible_buckets(
     let from = week.saturating_add(safety_weeks(config));
     let buckets = world.get::<TermBuckets>();
     let mut rows: Vec<usize> = (0..buckets.count())
-        .filter(|&b| buckets.bank[b] == bank && buckets.matures[b] >= from && buckets.idle[b] > 0)
+        .filter(|&b| {
+            buckets.bank[b] == bank
+                && buckets.matures[b] >= from
+                && buckets.idle[b] >= LEAST_TERM_LOAN_PART
+        })
         .collect();
     rows.sort_by_key(|&b| (buckets.matures[b], b));
     rows
 }
 
-/// What `bank` may lend from time deposits to a loan ending in `last_instalment_week`.
+/// What a loan of `amount` takes from each eligible bucket, earliest first: nothing or at least
+/// `LEAST_TERM_LOAN_PART`.
+fn loan_parts(
+    world: &WorldState,
+    config: &SimulationConfig,
+    bank: i32,
+    last_instalment_week: Option<i32>,
+    amount: i64,
+) -> Vec<(i32, i64)> {
+    let idle = &world.get::<TermBuckets>().idle;
+    let mut left = amount;
+    eligible_buckets(world, config, bank, last_instalment_week)
+        .into_iter()
+        .map_while(|b| {
+            let take = idle[b].min(left);
+            left -= take;
+            (take >= LEAST_TERM_LOAN_PART).then_some((b as i32, take))
+        })
+        .collect()
+}
+
+/// What `draw` takes for `amount`, less than a `LEAST_TERM_LOAN_PART` under it while the buckets
+/// hold it.
 pub fn eligible(
     world: &WorldState,
     config: &SimulationConfig,
     bank: i32,
     last_instalment_week: Option<i32>,
+    amount: i64,
 ) -> i64 {
-    let buckets = world.get::<TermBuckets>();
-    eligible_buckets(world, config, bank, last_instalment_week)
-        .into_iter()
-        .map(|b| buckets.idle[b])
-        .sum()
+    let parts = loan_parts(world, config, bank, last_instalment_week, amount);
+    parts.iter().map(|&(_, part)| part).sum()
 }
 
-/// Takes `amount` off the eligible buckets, earliest first; the caller moves the coins.
+/// Takes the parts of a loan of `amount` off the buckets; the caller moves the coins.
 pub fn draw(
     world: &mut WorldState,
     config: &SimulationConfig,
@@ -390,20 +418,13 @@ pub fn draw(
     last_instalment_week: Option<i32>,
     amount: i64,
 ) -> Vec<(i32, i64)> {
-    let mut left = amount;
-    let mut drawn = Vec::new();
-    for b in eligible_buckets(world, config, bank, last_instalment_week) {
-        if left <= 0 {
-            break;
-        }
-        let buckets = world.get_mut::<TermBuckets>();
-        let take = buckets.idle[b].min(left);
-        buckets.idle[b] -= take;
-        buckets.lent[b] += take;
-        left -= take;
-        drawn.push((b as i32, take));
+    let parts = loan_parts(world, config, bank, last_instalment_week, amount);
+    let buckets = world.get_mut::<TermBuckets>();
+    for &(b, part) in &parts {
+        buckets.idle[b as usize] -= part;
+        buckets.lent[b as usize] += part;
     }
-    drawn
+    parts
 }
 
 /// A repayment that came into `BankTerm`: the principal is idle again, the margin of the interest
@@ -432,17 +453,27 @@ pub fn repay(
 }
 
 /// A loss of principal lent from `bucket`: each deposit loses its part (rule T4). No coin moves.
-pub fn lose(world: &mut WorldState, bucket: i32, amount: i64) {
+/// Returns what each holder lost.
+pub fn lose(world: &mut WorldState, bucket: i32, amount: i64) -> Vec<(Account, i64)> {
     let b = bucket as usize;
     let rows = world.get::<TermDeposits>().rows(b);
     let deposits = world.get_mut::<TermDeposits>();
     let weights: Vec<i64> = rows.iter().map(|&r| deposits.principal[r]).collect();
     let parts = split(amount, &weights);
+    let mut lost = Vec::with_capacity(rows.len());
     for (&r, part) in rows.iter().zip(parts) {
         deposits.principal[r] -= part;
+        lost.push((deposits.holder[r], part));
     }
     let (bank, week) = (world.get::<TermBuckets>().bank[b], turn(world));
     world.get_mut::<TermBuckets>().lent[b] -= amount;
+    let nation = world.get::<PrivateBanks>().nation_of(bank);
+    if let Some(cred) = world.try_get_mut::<Credibility>() {
+        // 5.1b E3: the year's write-offs at the nation's banks.
+        if let Some(lost) = cred.term_written_off.get_mut(nation as usize) {
+            *lost += amount;
+        }
+    }
     world.journal.accrue(Accrual {
         week,
         payer: Account::BankTerm(bank),
@@ -450,6 +481,7 @@ pub fn lose(world: &mut WorldState, bucket: i32, amount: i64) {
         amount,
         kind: TransferKind::WriteOff,
     });
+    lost
 }
 
 /// Pays out what has matured: the idle coins and the interest, by principal (rule T6); interest of
@@ -464,6 +496,11 @@ pub fn mature(world: &mut WorldState, turn: i32) {
             continue;
         }
         let (bank, idle, interest) = (buckets.bank[b], buckets.idle[b], buckets.interest[b]);
+        let waits = buckets.lent[b] != 0 || buckets.open_claims[b] != 0;
+        if waits && idle == 0 && interest == 0 {
+            b += 1;
+            continue;
+        }
         let rows = world.get::<TermDeposits>().rows(b);
         let weights: Vec<i64> = rows
             .iter()
@@ -502,10 +539,10 @@ pub fn mature(world: &mut WorldState, turn: i32) {
         let buckets = world.get_mut::<TermBuckets>();
         buckets.idle[b] = 0;
         buckets.interest[b] = 0;
-        if buckets.lent[b] == 0 && buckets.open_claims[b] == 0 {
-            remove_bucket(world, b);
-        } else {
+        if waits {
             b += 1;
+        } else {
+            remove_bucket(world, b);
         }
     }
 }
@@ -575,43 +612,31 @@ pub fn advertised_rate(
     Fx::from_raw(rate.raw() * (1000 - margin) / 1000 * share / 1000)
 }
 
-/// The permille of `bank`'s open `term` deposits out on loan, -1 with none.
-fn lent_share(world: &WorldState, bank: i32, term: i32) -> i32 {
+/// Writes this week's lent share of every bank's terms: the permille of the open deposits of that
+/// term out on loan, -1 with none.
+fn record_history(world: &mut WorldState, config: &SimulationConfig) {
+    let terms = &config.bank_term_weeks;
+    let banks = world.get::<PrivateBanks>();
     let buckets = world.get::<TermBuckets>();
     let now = turn(world);
-    let (lent, all) = (0..buckets.count())
-        .filter(|&b| buckets.bank[b] == bank && buckets.term[b] == term && buckets.matures[b] > now)
-        .fold((0i64, 0i64), |(l, a), b| {
-            (l + buckets.lent[b], a + buckets.lent[b] + buckets.idle[b])
-        });
-    if all > 0 {
-        (lent * 1000 / all) as i32
-    } else {
-        -1
-    }
-}
-
-/// Writes this week's lent share of every bank's terms.
-fn record_history(world: &mut WorldState, config: &SimulationConfig) {
-    let terms = config.bank_term_weeks.clone();
-    let banks = world.get::<PrivateBanks>().clone();
-    let buckets = world.get::<TermBuckets>();
-    let week = buckets.history_at as usize % HISTORY_WEEKS;
-    let mut shares = Vec::new();
-    for nation in 0..banks.postal.len() as i32 {
-        for bank in banks.of_nation(nation) {
-            for (t, &term) in terms.iter().enumerate() {
-                let share = lent_share(world, bank, term);
-                shares.push((
-                    history_index(terms.len(), slot(&banks, bank), t, week),
-                    share,
-                ));
-            }
+    let mut sums = vec![(0i64, 0i64); banks.postal.len() * 2 * terms.len()];
+    for b in (0..buckets.count()).filter(|&b| buckets.matures[b] > now) {
+        let of_term = terms.iter().enumerate();
+        for (t, _) in of_term.filter(|&(_, &term)| term == buckets.term[b]) {
+            let (lent, all) = &mut sums[slot(banks, buckets.bank[b]) * terms.len() + t];
+            *lent += buckets.lent[b];
+            *all += buckets.lent[b] + buckets.idle[b];
         }
     }
+    let week = buckets.history_at as usize % HISTORY_WEEKS;
+    let count = terms.len();
     let buckets = world.get_mut::<TermBuckets>();
-    for (at, share) in shares {
-        buckets.history[at] = share;
+    for (at, (lent, all)) in sums.into_iter().enumerate() {
+        buckets.history[history_index(count, at / count, at % count, week)] = if all > 0 {
+            (lent * 1000 / all) as i32
+        } else {
+            -1
+        };
     }
     buckets.history_at = (buckets.history_at + 1) % HISTORY_WEEKS as i32;
 }
@@ -636,13 +661,39 @@ pub fn best_bank(
 
 /// Households and groups put their spare money into the better-paying bank's 52-week deposits
 /// (rule T8).
+/// Before that, groups move their national custody (Plan 4c, spec 5.1b E4) and the week's
+/// entrusted share is counted (E5); a group's time deposit is its amount less what it paid in, and
+/// under `LEAST_DEPOSIT` it opens none.
 fn npc_deposits(world: &mut WorldState, config: &SimulationConfig) {
+    let placing = depositors(world, config);
+    let paid_in = if world.try_get::<Credibility>().is_some() {
+        // Neither step opens or ends a deposit.
+        let deposits = GroupDeposits::of(world);
+        let paid = move_custody(world, config, &placing, &deposits);
+        count_entrusted(world, config, &deposits);
+        paid
+    } else {
+        Vec::new()
+    };
     if !config.bank_term_weeks.contains(&NPC_TERM_WEEKS) {
         return;
     }
-    for (holder, nation, amount) in depositors(world, config) {
-        let bank = best_bank(world, config, nation, NPC_TERM_WEEKS);
-        open_deposit(world, config, holder, bank, NPC_TERM_WEEKS, amount);
+    // A new deposit moves no rate: those come from the lent shares of past weeks.
+    let mut best = BTreeMap::new();
+    for (holder, nation, amount) in placing {
+        let custody = match holder {
+            Account::Group(g) => paid_in.get(g as usize).copied().unwrap_or(0),
+            _ => 0,
+        };
+        let rest = amount - custody;
+        if rest < LEAST_DEPOSIT {
+            continue;
+        }
+        let chosen = best.entry(nation);
+        let bank = *chosen.or_insert_with(|| best_bank(world, config, nation, NPC_TERM_WEEKS));
+        #[cfg(feature = "testing")]
+        assert_eq!(bank, best_bank(world, config, nation, NPC_TERM_WEEKS));
+        open_deposit(world, config, holder, bank, NPC_TERM_WEEKS, rest);
     }
 }
 
@@ -783,24 +834,32 @@ pub(super) fn lend(
 }
 
 /// The time deposits' part of a loss: each bucket loses its principal in it. Returns the principal
-/// lost.
-pub(super) fn book_term_loss(world: &mut WorldState, owed: Owed, borrower: Account) -> i64 {
+/// lost, and by whom.
+pub(super) fn book_term_loss(
+    world: &mut WorldState,
+    owed: Owed,
+    borrower: Account,
+) -> (i64, BTreeMap<Account, i64>) {
+    let mut holders = BTreeMap::new();
     let Some(bank) = owed.lender.group() else {
-        return 0;
+        return (0, holders);
     };
     let lost = owed.balance - owed.capital_part;
     if lost <= 0 {
-        return 0;
+        return (0, holders);
     }
     let rows = world
         .get::<TermFunding>()
         .rows_of(bank, borrower_id(borrower));
     let mut principal = 0;
     for (bucket, part, _) in take_off(world, &rows, lost) {
-        lose(world, bucket, part);
+        for (holder, share) in lose(world, bucket, part) {
+            *holders.entry(holder).or_default() += share;
+        }
         principal += part;
     }
-    principal
+    holders.retain(|_, share| *share > 0);
+    (principal, holders)
 }
 
 /// The week of the time deposits: what matures, then new deposits.
@@ -876,4 +935,37 @@ pub(super) fn terms_are_sound(
                 && lent[b] == buckets.lent[b]
                 && claims[b] == buckets.open_claims[b]
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::groups::{group_start_cash, KIND_COMPANY};
+    use crate::agents::GroupTable;
+
+    #[test]
+    fn a_rest_that_custody_leaves_under_the_least_deposit_stays_in_the_purse() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+        let kept = i64::from(config.bond_group_keep_times) * group_start_cash(config, KIND_COMPANY);
+        let groups = world.get_mut::<GroupTable>();
+        let seat = groups.node[0];
+        // Of 5 per mille of the spare coins, custody takes 4: 81 of 102, and 400 of 500.
+        let savers =
+            [20_400, 100_000].map(|spare| groups.add(KIND_COMPANY, seat, -1, kept + spare, false));
+        let cred = world.get_mut::<Credibility>();
+        cred.custody_share.fill(4);
+        cred.behind_now.fill(0);
+        npc_deposits(world, config);
+        let groups = world.get::<GroupTable>();
+        let left = savers.map(|group| groups.cash[group as usize] - kept);
+        assert_eq!(left, [20_400 - 81, 100_000 - 500]);
+        let deposits = world.get::<TermDeposits>();
+        let rows = deposits.holder.iter().zip(&deposits.principal);
+        let opened: Vec<_> = rows
+            .filter(|(&holder, _)| savers.map(Account::Group).contains(&holder))
+            .collect();
+        assert_eq!(opened, [(&Account::Group(savers[1]), &LEAST_DEPOSIT)]);
+    }
 }

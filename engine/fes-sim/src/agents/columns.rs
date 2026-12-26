@@ -95,12 +95,14 @@ pub fn read_list<T: Elem>(r: &mut DotNetReader, items: &mut Vec<T>) -> Result<()
 
 /// Defines a C# `NativeTable`: a struct of parallel columns saved one after another, each as
 /// its length and elements, in declaration order. Rows are added by the systems that own the table.
+/// A `since` column is read from that version on; older rows take its `= default`, if given.
 macro_rules! native_table {
     (
         $(#[$meta:meta])*
         $name:ident, $key:expr, $version:expr,
+        $(only_this_version $only:tt,)?
         { $( $(#[$fmeta:meta])* $field:ident : $ty:ty ),+ $(,)? }
-        $(since $since:literal { $added:ident : $added_ty:ty })?
+        $(since $since:literal { $added:ident : $added_ty:ty $(= $default:expr)? })?
     ) => {
         $(#[$meta])*
         #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -133,6 +135,12 @@ macro_rules! native_table {
                 $version
             }
 
+            $(
+                fn reads_version(&self, version: i32) -> bool {
+                    $only && version == $version
+                }
+            )?
+
             fn write(&self, w: &mut fes_core::io::DotNetWriter<Vec<u8>>) {
                 $( $crate::agents::columns::write_col(w, &self.$field); )+
                 $($crate::agents::columns::write_col(w, &self.$added);)?
@@ -153,7 +161,9 @@ macro_rules! native_table {
                         return Err(fes_core::io::IoError::InvalidLength);
                     }
                     self.$added.clear();
-                    self.$added.resize(count, Default::default());
+                    // An older version reads every row as the given default, else the type's.
+                    let fill: $added_ty = [$($default,)? Default::default()][0];
+                    self.$added.resize(count, fill);
                     if _version >= $since {
                         $crate::agents::columns::read_col(r, &mut self.$added)?;
                     }

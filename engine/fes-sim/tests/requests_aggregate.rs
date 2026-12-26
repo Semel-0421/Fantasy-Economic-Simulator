@@ -141,7 +141,7 @@ fn scene(extra: &[&str], quantity: i64, stock: i32, groups: usize, min_turns: i3
     idle_other_facilities(&mut sim, f);
     let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
     empty_input_store(&mut sim, f);
-    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 1_000_000_000;
+    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 100_000_000_000;
     if groups > 0 {
         idle_automated_groups(&mut sim, groups, source);
     }
@@ -426,7 +426,7 @@ fn assert_first_pass_purchase(
         .map(|r| r.amount)
         .sum();
     assert!(units > 0);
-    assert_eq!(paid, units * 10);
+    assert_eq!(paid, units * 1_000);
     let markets = ctx.world.get::<MarketStore>();
     assert_eq!(i64::from(markets.owned_by(cell, seller)), 1000 - units);
     assert!(markets.owned_by(destination, buyer) > 0);
@@ -456,9 +456,9 @@ fn idle_merchant_buys_titled_stock_with_its_own_cash_and_consigns_arrivals() {
     let onward_buyer = Account::Merchant(next as i32);
     let seller = Account::Households(Account::Households(origin as i32).node(&ctx.world));
     let market = ctx.world.get_mut::<MarketStore>();
-    market.price[cell] = 10;
-    market.price[destination] = 300;
-    market.price[final_cell] = 1000;
+    market.price[cell] = 1_000;
+    market.price[destination] = 30_000;
+    market.price[final_cell] = 100_000;
     assert!(market.consign_owned(cell, seller, 1000));
     MerchantSystem::default().execute(ctx).unwrap();
     assert_first_pass_purchase(ctx, (buyer, seller), (cell, destination));
@@ -637,7 +637,7 @@ fn idle_groups(sim: &mut Simulation, idle: &[usize], source: i32) {
         agents.node[a] = source;
         agents.destination[a] = -1;
         agents.arrival_turn[a] = -1;
-        agents.cash[a] = 1_000_000;
+        agents.cash[a] = 100_000_000;
     }
     for &a in idle {
         w.get_mut::<CargoTable>()

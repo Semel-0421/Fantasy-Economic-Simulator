@@ -9,6 +9,7 @@ use super::{
 };
 use crate::agents::cargo::CargoLot;
 use crate::agents::groups::business_blocked;
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::receipts::ReceiptBook;
 use crate::agents::ContractTable;
 use crate::economy::markets::{
@@ -162,11 +163,7 @@ fn is_signing_row(world: &WorldState, row: i32, agent: Account) -> bool {
     matches!(agent, Account::Group(group)
         if super::hiring::payroll_employer(world, row) == Some(group))
         && !row_is_committed(world, row)
-        && !world
-            .get::<ContractTable>()
-            .custody
-            .pending_rows
-            .contains_key(&row)
+        && !rests(world, row)
 }
 
 /// Deposit the contract's already removed goods into custody at its fixed destination.

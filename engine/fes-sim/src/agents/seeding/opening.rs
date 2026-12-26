@@ -4,6 +4,7 @@ use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::carriage::utilisation::record_opening_utilisation;
 use crate::agents::intermediation::expected_profit::SpecialistRole;
 use crate::agents::intermediation::hiring::lifecycle::install_opening_hires;
+use crate::agents::intermediation::partnership::entry::{brings_something, brought, found_partner};
 use crate::agents::intermediation::tax::prepare_company_tax_periods;
 use crate::agents::intermediation::{set_opening_member_group, GroupMetadata, TaxRegime};
 use crate::agents::{AgentTable, ContractTable, FacilityTable, GroupTable};
@@ -101,6 +102,10 @@ fn fund_opening_roles(
 ) -> Result<(), SimError> {
     let mut groups = BTreeMap::new();
     for choice in choices {
+        if !brings_something(ctx, choice.row) {
+            continue;
+        }
+        let brought = brought(ctx, choice.row);
         let kind = match choice.role {
             SpecialistRole::Carrier => KIND_CARRIER,
             SpecialistRole::TradingCompany => KIND_TRADING_COMPANY,
@@ -119,6 +124,7 @@ fn fund_opening_roles(
             (cash - choice.working_cash).max(0),
             TransferKind::InternalFunding,
         );
+        found_partner(ctx, choice.row, group, brought);
     }
     Ok(())
 }
@@ -140,3 +146,7 @@ fn form_at_opening(ctx: &mut SimContext, home: i32, kind: u8) -> i32 {
     assert!(state.record_regime_boundary(group, 0, TaxRegime::Annual, TaxRegime::Quarterly));
     group
 }
+
+#[cfg(test)]
+#[path = "opening_tests.rs"]
+mod tests;

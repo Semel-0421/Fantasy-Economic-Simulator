@@ -2,6 +2,7 @@
 //! group based at one and every group on a trip, in row order (SYS-MERCHANTS, DEC-003). The Burst
 //! job runs here as a plain loop. Tolls and bankruptcies wait in the scratch for the step after the
 //! job; cargo rows emptied here keep a zero quantity until the job ends.
+use super::steps::RowSteps;
 use super::traits::MerchantTraitTable;
 use super::NodeMemory;
 use crate::agents::cargo::{CargoBasis, CargoLot};
@@ -13,7 +14,8 @@ use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
 use crate::probe::Counter;
 use crate::stats::Account;
-use crate::world::{RoadDistances, RouteTable};
+use crate::world::{Levy, RoadDistances, RouteTable};
+use fes_core::Fx;
 use fes_core::{DetRandom, SimDetail};
 
 /// Index of `TripStats[8]`, the coins from sales, which `MustAct` compares before and after `Act`.
@@ -169,7 +171,7 @@ pub struct JobState {
     pub node: Vec<i32>,
     pub destination: Vec<i32>,
     pub arrival_turn: Vec<i32>,
-    pub negative_weeks: Vec<i32>,
+    pub debt_age: Vec<i32>,
     pub cash: Vec<i64>,
     pub load_cost: Vec<i64>,
     pub hedge: Vec<i64>,
@@ -184,6 +186,7 @@ pub struct JobState {
     pub household_cash: Vec<i64>,
     pub home_grown: Vec<i32>,
     pub group_cash: Vec<i64>,
+    pub(crate) liens: crate::agents::credit::Liens,
     pub player_cash: Vec<i64>,
     pub cargo_holder: Vec<i32>,
     pub cargo_good: Vec<i32>,
@@ -199,6 +202,7 @@ pub struct JobState {
     pub(crate) carriage_progress:
         std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageProgress>,
     pub(crate) earned_freight_unpaid: std::collections::BTreeMap<i32, i64>,
+    pub(crate) partnership: crate::agents::intermediation::partnership::PartnershipBook,
     pub(crate) aggregate_carriage:
         std::collections::BTreeMap<i32, crate::agents::intermediation::AggregateCarriage>,
     pub(crate) aggregate_origin_ready: std::collections::BTreeSet<i32>,
@@ -210,6 +214,8 @@ pub struct JobState {
     pub journal: crate::stats::Journal,
     pub household_deliveries: Vec<(i32, i32, i64)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
+    /// Cell, the household's units there before, and the units a town request brought.
+    pub(super) town_deliveries: Vec<(usize, i64, i64)>,
     pub(super) cargo_losses: Vec<(crate::stats::losses::CarryingLossKey, CargoLot)>,
     pub(crate) agency_terms:
         std::collections::BTreeMap<i32, crate::agents::intermediation::AgencyTerms>,
@@ -253,6 +259,10 @@ pub struct Scratch {
     pub household_need: Vec<i64>,
     pub resale_room: std::collections::BTreeMap<usize, i32>,
     pub(crate) wholesale_bids: super::cell_bids::CellBids,
+    /// Where facilities lack inputs this week, what a consigned unit is still worth (`consign`).
+    pub(crate) consign: super::consign::ConsignRooms,
+    /// Per node, the dearest `consign` unit value of its cells, set by `prepare_bid_bounds`.
+    pub consign_top: Vec<i64>,
     /// What nodes pay for the good a trip search is weighing (see `job_beyond`).
     pub(crate) node_values: super::job_beyond::NodeValues,
     /// The route slots a trip search may take from its node (reused buffer).
@@ -262,9 +272,8 @@ pub struct Scratch {
     /// Per nation: what its postal and its trade bank may still pay out on price cover this week.
     pub hedge_room: Vec<[i64; 2]>,
     pub trip_stats: [i64; TRIP_STATS],
-    pub bankrupt: Vec<i32>,
     pub insolvent: Vec<i32>,
-    pub relocating_rows: Vec<usize>,
+    pub resting_rows: Vec<usize>,
 }
 
 /// One run of the detailed merchant job.
@@ -337,7 +346,7 @@ impl DetailedJob<'_> {
         }
     }
 
-    fn reset_scratch(&mut self) {
+    pub(super) fn reset_scratch(&mut self) {
         let probe = self.p.probe;
         self.x.stocked_start.fill(-1);
         probe.time("merchants/execute/reset_scratch/index_cells", || {
@@ -367,22 +376,6 @@ impl DetailedJob<'_> {
             self.x.board.fill(NodeMemory::EMPTY);
         }
         probe.stop("merchants/execute/reset_scratch/cargo_chains", mark);
-    }
-
-    fn is_stepped(&self, a: usize) -> bool {
-        if self.s.destination[a] < 0
-            && self.s.board.lot_of(a as i32).is_none()
-            && !self.has_executable_carriage(a)
-            && !self.is_detailed(a)
-            && !self
-                .s
-                .booked_rows
-                .get(&a)
-                .is_some_and(|&source| self.s.node[a] != source)
-        {
-            return false;
-        }
-        self.g.mode[a] == MODE_AUTOMATED
     }
 
     pub(super) fn is_detailed(&self, row: usize) -> bool {
@@ -417,7 +410,7 @@ impl DetailedJob<'_> {
         } else if let Some(source) = booked {
             self.step_booked(a, source, blocked_at.is_none());
             sampled.stop("merchants/execute/rows/step_sampled/booked", mark);
-        } else if self.x.relocating_rows.binary_search(&a).is_err() {
+        } else if self.x.resting_rows.binary_search(&a).is_err() {
             let detailed = self.is_detailed(a);
             let act_here = detailed
                 || self.s.board.lot_of(a as i32).is_some()
@@ -558,10 +551,7 @@ impl DetailedJob<'_> {
     /// The carrying row keeps any units that the receiving shelf cannot yet hold.
     fn unload_own_group_cargo(&mut self, row: usize) -> bool {
         let node = self.s.node[row];
-        let eligible = |lot: &CargoLot| {
-            lot.contract_id().is_none()
-                && matches!(lot.title(), Some(Account::Group(_) | Account::Facility(_)))
-        };
+        let eligible = CargoLot::is_direct_load;
         let mut cargo = self.x.first_row[row];
         let mut blocked = false;
         while cargo >= 0 {
@@ -742,7 +732,7 @@ impl DetailedJob<'_> {
         self.x.first_row[a] = self.s.cargo_quantity.len() as i32 - 1;
     }
 
-    /// A new group replaces one that cannot cover its wages for consecutive weeks.
+    /// The week's upkeep. What the row or its employer cannot pay stays owed.
     pub(super) fn pay_upkeep(&mut self, a: usize) {
         use crate::stats::TransferKind;
 
@@ -751,25 +741,9 @@ impl DetailedJob<'_> {
         let paid = if let Some(&employer) = self.s.intermediation_rows.get(&a) {
             self.pay_employer_operating_cost(a, node, upkeep, TransferKind::Upkeep, (employer, &[]))
         } else {
-            let household = self.household(node);
-            let kind = TransferKind::Wage;
-            let paid = self.pay_there(a, node, household, upkeep, kind);
-            self.unpaid(Self::merchant(a), household, upkeep - paid, kind);
-            paid
+            self.pay_own_operating_cost(a, node, upkeep, TransferKind::Wage)
         };
         self.x.trip_stats[14] += paid;
-        self.observe_upkeep(a, paid, upkeep);
-    }
-
-    pub(super) fn observe_upkeep(&mut self, a: usize, paid: i64, upkeep: i64) {
-        if self.s.intermediation_rows.contains_key(&a) || paid == upkeep && self.s.cash[a] >= 0 {
-            self.s.negative_weeks[a] = 0;
-            return;
-        }
-        self.s.negative_weeks[a] += 1;
-        if self.s.negative_weeks[a] >= self.r.bankrupt_weeks {
-            self.x.bankrupt.push(a as i32);
-        }
     }
 
     pub(super) fn upkeep(&self, a: usize) -> i64 {
@@ -817,13 +791,55 @@ impl DetailedJob<'_> {
         self.p.licensed[u(row + good / fes_core::QualityGrade::COUNT as i32)] != 0
     }
 
-    pub(super) fn toll_rate(&self, node: i32, good: i32) -> i64 {
-        let mut rate = self.p.tariff[u(node)];
+    pub(super) fn levy_rate(&self, levy: &Levy, good: i32) -> i64 {
         let category = self.p.good_category[u(good)];
-        if self.p.category_specialty[u(node * self.r.category_count + category)] != 0 {
-            rate += self.p.surcharge[u(node)];
-        }
-        rate
+        let special =
+            |node| self.p.category_specialty[u(node * self.r.category_count + category)] != 0;
+        levy.rate(self.p.tariff, self.p.surcharge, special)
+    }
+
+    /// The price a levy counts for a unit of the good; `None` where no market near it trades it.
+    pub(super) fn levy_price(&self, levy: &Levy, good: i32) -> Option<i64> {
+        let cell = self.find_nearest_cell(levy.market, good);
+        (cell >= 0).then(|| i64::from(self.p.price[u(cell)]))
+    }
+
+    /// What `units` of the good owe over a route: each place that takes a share, with the amount in
+    /// its coin.
+    pub(super) fn tolls_by(
+        &self,
+        route: i32,
+        good: i32,
+        units: i64,
+    ) -> impl Iterator<Item = (i32, i64)> + '_ {
+        let levies = self.p.routes.levies(u(route));
+        levies.filter_map(move |levy| {
+            let rate = self.levy_rate(&levy, good);
+            let value = units * self.levy_price(&levy, good).filter(|_| rate != 0)?;
+            Some((levy.market, Fx::mul_int_clamped(value, rate)))
+        })
+    }
+
+    /// The sum of the levies when the goods are worth `at_end` at the end of the route and
+    /// `elsewhere` of the unit price at the other gates.
+    pub(super) fn toll_on(
+        &self,
+        route: i32,
+        good: i32,
+        at_end: i64,
+        elsewhere: impl Fn(i64) -> i64,
+    ) -> i64 {
+        let end = self.p.route_to[u(route)];
+        let due = |levy: Levy| {
+            let rate = self.levy_rate(&levy, good);
+            let value = match levy.market == end {
+                _ if rate == 0 => 0,
+                true => at_end,
+                false => self.levy_price(&levy, good).map_or(0, &elsewhere),
+            };
+            Fx::mul_int_clamped(value, rate)
+        };
+        self.p.routes.levies(u(route)).map(due).sum()
     }
 
     pub(super) fn find_nearest_cell(&self, node: i32, good: i32) -> i32 {
@@ -878,5 +894,32 @@ impl DetailedJob<'_> {
                 before += self.x.cell_bits[row + w].count_ones() as i32;
             }
         }
+    }
+}
+
+impl RowSteps for DetailedJob<'_> {
+    fn automated(&self, row: usize) -> bool {
+        self.g.mode[row] == MODE_AUTOMATED
+    }
+
+    fn travels(&self, row: usize) -> bool {
+        self.s.destination[row] >= 0
+    }
+
+    fn holds_lot(&self, row: usize) -> bool {
+        self.s.board.lot_of(row as i32).is_some()
+    }
+
+    fn carries(&self, row: usize) -> bool {
+        self.has_executable_carriage(row)
+    }
+
+    fn detailed(&self, row: usize) -> bool {
+        self.is_detailed(row)
+    }
+
+    fn booked_elsewhere(&self, row: usize) -> bool {
+        let source = self.s.booked_rows.get(&row);
+        source.is_some_and(|&source| self.s.node[row] != source)
     }
 }

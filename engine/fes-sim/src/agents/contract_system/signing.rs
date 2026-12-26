@@ -10,6 +10,7 @@ use crate::agents::contracts::ContractTable;
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::DeliveryTerm;
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::merchants::AgentTable;
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
@@ -67,6 +68,7 @@ impl Signer<'_> {
             if agents.home[a] != node
                 || agents.owner[a] != OWNER_NPC
                 || hired.contains_key(&(a as i32))
+                || rests(&self.ctx.world, a as i32)
             {
                 continue;
             }
@@ -356,9 +358,10 @@ fn merchant_term(weekly: i32, room: i32, term: i32, interval: i32) -> i32 {
     }
 }
 
-/// V22: the buyer-carried price, `max(source + 1, P − floor(buyer total quote ÷ weekly units))`.
+/// V22: the buyer-carried price, `max(source + LEAST_SUPPLY_MARKUP, P − floor(buyer total quote ÷ weekly units))`.
 pub fn buyer_carried_price(source: i64, delivered: i64, buyer_quote: i64, weekly: i32) -> i64 {
-    (source + 1).max(delivered - buyer_quote / i64::from(weekly.max(1)))
+    (source + fes_data::money::LEAST_SUPPLY_MARKUP)
+        .max(delivered - buyer_quote / i64::from(weekly.max(1)))
 }
 
 /// V22: the order in which the sides try to carry: the cheaper first, the seller on a tie; a

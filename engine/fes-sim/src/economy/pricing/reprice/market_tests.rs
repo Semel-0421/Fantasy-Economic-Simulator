@@ -37,11 +37,10 @@ impl MarketFixture {
             .iter()
             .position(|&currency| currency == 1)
             .unwrap() as i32;
-        let operator = Account::Group(
-            ctx.world
-                .get_mut::<GroupTable>()
-                .add_wholesaler(market as i32),
-        );
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let operator = groups.market_operator(market as i32);
+        let operator = operator.unwrap_or_else(|| groups.add_wholesaler(market as i32));
+        let operator = Account::Group(operator);
         let currency = ctx.world.get_mut::<CurrencyState>();
         currency.exchange_rate[0] = Fx::ONE;
         currency.exchange_rate[1] = Fx::from_ratio(1, 2);
@@ -104,6 +103,7 @@ impl MarketFixture {
             cash: &mut cash,
             necessity_wanted: &mut [],
             necessity_met: &mut [],
+            unmet: &mut [],
             curve: &mut CurveMemo::default(),
         };
         let bought = buy(&mut books, self.market, self.market, self.cell, units);
@@ -544,6 +544,7 @@ fn foreign_necessity_offer_matches_domestic_when_gross_conversion_is_funded() {
             cash: &mut cash,
             necessity_wanted: &mut [],
             necessity_met: &mut [],
+            unmet: &mut [],
             curve: &mut curve,
         };
         let mut tally = Tally::default();

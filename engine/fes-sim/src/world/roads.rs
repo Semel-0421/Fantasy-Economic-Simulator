@@ -1,5 +1,6 @@
 //! Paved roads (C# `RoadState`, DEC-054): each route's condition, who maintains it and any road
-//! being built on it. Section `world.roads`, version 1.
+//! being built on it. Section `world.roads`, version 1. Where the tiles hold the roads the works
+//! have all of it, and no route has an entry here.
 use super::extras::NodeBanks;
 use super::nodes::NodeTable;
 use super::routes::RouteTable;
@@ -32,6 +33,9 @@ impl RoadState {
         banks: &NodeBanks,
         nodes: &NodeTable,
     ) -> Result<Self, SimError> {
+        if routes.on_tiles() {
+            return Ok(Self::with_routes(0));
+        }
         let mut state = Self::with_routes(routes.count());
         for (r, def) in map.routes.iter().enumerate() {
             if !def.paved {

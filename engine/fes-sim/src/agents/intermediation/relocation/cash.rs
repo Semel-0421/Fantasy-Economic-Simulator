@@ -1,4 +1,5 @@
-use super::saved::{Move, Relocations};
+use super::saved::{ManifestItem, Move, Relocations};
+use crate::agents::intermediation::partnership::week::convert_accounts;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::settlement::exchange::{
     ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
@@ -8,6 +9,7 @@ use crate::stats::{relocation_transfer, transfer, Account, Journal, Record, Tran
 use crate::world::{node_currency, NodeTable};
 use crate::{SimContext, WorldState};
 use fes_core::Fx;
+use std::collections::BTreeMap;
 
 pub(super) fn move_accounts(world: &WorldState, group: i32, rows: &[i32]) -> Vec<(Account, i64)> {
     std::iter::once(Account::Group(group))
@@ -92,13 +94,35 @@ struct Settlement {
     waiting: ExchangeFill,
 }
 
-fn quote_fill(amount: i64, rate: Fx, fee_rate: Fx) -> Option<ExchangeFill> {
+fn quote_fill(amount: i64, rate: Fx, fee_rate: Fx) -> ExchangeFill {
     let destination = rate.mul_int(amount);
-    (amount == 0 || destination > 0).then(|| ExchangeFill {
+    ExchangeFill {
         source: amount,
         destination,
         fee: fee_rate.mul_int(destination),
-    })
+    }
+}
+
+impl Settlement {
+    /// Coins that buy none of the other currency stay with the exchange, as a fee in the old one:
+    /// the move converts all cash of the headquarters and leaves no account in the old currency.
+    fn keep_rests(&mut self, ledger: &mut RestrictedLedger<'_>, payers: [Account; 2], turn: i32) {
+        let fills = [&mut self.manifest, &mut self.waiting];
+        for (payer, fill) in payers.into_iter().zip(fills) {
+            if fill.source == 0 || fill.destination > 0 {
+                continue;
+            }
+            let fee = Record {
+                payer,
+                payee: Account::InternationalReserve(self.pair.0),
+                amount: fill.source,
+                kind: TransferKind::FxFee,
+                turn,
+            };
+            assert_eq!(ledger.post(fee), fee.amount);
+            fill.source = 0;
+        }
+    }
 }
 
 fn preflight(
@@ -120,8 +144,8 @@ fn preflight(
             pair,
             rate: Fx::ONE,
             fee_rate: Fx::ZERO,
-            manifest: quote_fill(manifest_cash, Fx::ONE, Fx::ZERO)?,
-            waiting: quote_fill(0, Fx::ONE, Fx::ZERO)?,
+            manifest: quote_fill(manifest_cash, Fx::ONE, Fx::ZERO),
+            waiting: quote_fill(0, Fx::ONE, Fx::ZERO),
         });
     }
 
@@ -130,8 +154,8 @@ fn preflight(
         .get::<CurrencyState>()
         .rate(pair.0 as usize, pair.1 as usize);
     let fee_rate = ctx.services.database.config.exchange_fee;
-    let manifest = quote_fill(manifest_cash, rate, fee_rate)?;
-    let waiting = quote_fill(ordinary.max(0), rate, fee_rate)?;
+    let manifest = quote_fill(manifest_cash, rate, fee_rate);
+    let waiting = quote_fill(ordinary.max(0), rate, fee_rate);
     let quoted = manifest.destination.checked_add(waiting.destination)?;
     let from = Account::InternationalReserve(pair.0).spendable(&ctx.world)?;
     let to = Account::InternationalReserve(pair.1).spendable(&ctx.world)?;
@@ -152,13 +176,15 @@ fn preflight(
 /// Apply both preflighted FX legs at the one HQ boundary. No posting is made on a failed preflight.
 pub(super) fn complete(ctx: &mut SimContext, group: i32, movement: &Move) -> bool {
     let mut budget = ExchangeBudget::take(&mut ctx.world);
-    let Some(settlement) = preflight(ctx, &budget, group, movement) else {
+    let Some(mut settlement) = preflight(ctx, &budget, group, movement) else {
         budget.put_back(&mut ctx.world);
         return false;
     };
 
     let turn = ctx.turn();
     let group_account = Account::Group(group);
+    let payers = [Account::RelocationCash(movement.wallet), group_account];
+    settlement.keep_rests(&mut RestrictedLedger(&mut ctx.world), payers, turn);
     let waiting = settlement.waiting.source;
     change_locations(ctx, group, movement, usize::from(waiting > 0));
     let waiting_wallet = (waiting > 0).then(|| {
@@ -202,7 +228,20 @@ pub(super) fn complete(ctx: &mut SimContext, group: i32, movement: &Move) -> boo
         budget.post_fill(&mut ledger, payment(id, waiting), &settlement.waiting);
     }
     budget.put_back(&mut ctx.world);
-    distribute_rows(&mut ctx.world, group_account, movement, manifest_net);
+    let received = distribute_rows(&mut ctx.world, group_account, movement, manifest_net);
+    if settlement.pair.0 != settlement.pair.1 {
+        // The fee of a wallet: its coins at the rate, less what the row got.
+        let fees: Vec<_> = movement
+            .moving_home
+            .iter()
+            .map(|row| {
+                let (coins, got) = received.get(row).copied().unwrap_or_default();
+                (*row, settlement.rate.mul_int(coins) - got)
+            })
+            .collect();
+        let rate = (settlement.rate, settlement.pair.1);
+        convert_accounts(&mut ctx.world, group, rate, &fees);
+    }
     true
 }
 
@@ -242,13 +281,20 @@ fn update_nodes(world: &mut WorldState, group: i32, movement: &Move) {
     }
 }
 
-fn distribute_rows(world: &mut WorldState, group: Account, movement: &Move, net: i64) {
+/// The coins each row had in the wallet and what it got for them.
+fn distribute_rows(
+    world: &mut WorldState,
+    group: Account,
+    movement: &Move,
+    net: i64,
+) -> BTreeMap<i32, (i64, i64)> {
     let principal = movement.cash_remaining();
+    let mut received = BTreeMap::new();
     if principal == 0 {
-        return;
+        return received;
     }
     for item in &movement.manifest {
-        let Some(owner @ Account::Merchant(_)) = item.cash_owner else {
+        let Some(owner @ Account::Merchant(row)) = item.cash_owner else {
             continue;
         };
         // Each wallet retains its pro-rata share of the company's converted manifest after fees.
@@ -257,6 +303,37 @@ fn distribute_rows(world: &mut WorldState, group: Account, movement: &Move, net:
             transfer(world, group, owner, allowance, TransferKind::Transfer),
             allowance
         );
+        received.insert(row, (item.total, allowance));
+    }
+    received
+}
+
+/// Coins a moving row got after its wallet was packed join it, so that no coin changes its
+/// currency unconverted.
+pub(super) fn pack_late_coins(world: &mut WorldState, movement: &mut Move) {
+    for row in movement.moving_home.clone() {
+        let owner = Account::Merchant(row);
+        let coins = owner.spendable(world).unwrap_or(0).max(0);
+        if coins == 0 {
+            continue;
+        }
+        let wallet = Account::RelocationCash(movement.wallet);
+        let moved = relocation_transfer(world, owner, wallet, coins, TransferKind::Transfer);
+        let mut items = movement.manifest.iter_mut();
+        if let Some(item) = items.find(|item| item.cash_owner == Some(owner)) {
+            item.total += moved;
+            item.arrived += moved;
+            continue;
+        }
+        movement.manifest.push(ManifestItem {
+            cash_owner: Some(owner),
+            stock: None,
+            unit_value: 1,
+            total: moved,
+            waiting: 0,
+            arrived: moved,
+            returned: 0,
+        });
     }
 }
 

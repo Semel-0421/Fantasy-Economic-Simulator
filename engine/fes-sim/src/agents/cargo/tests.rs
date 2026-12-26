@@ -280,3 +280,16 @@ fn untagged_quantity_counts_tagged_goods_of_another_owner_once() {
     assert_eq!(cargo.untagged_quantity(PLAYER_CART, 4), 1);
     assert_eq!(cargo.take_untagged(PLAYER_CART, 4, 1)[0].units, 1);
 }
+
+/// Goods returned to a facility carry its title; in the player's cart they are the player's own,
+/// so that an encounter can take its share of them.
+#[test]
+fn a_facilitys_returned_goods_are_the_players_in_the_cart() {
+    let mut cargo = CargoTable::default();
+    let (warehouse, facility) = (warehouse_holder(3), Account::Facility(3));
+    cargo.add_titled_lot(warehouse, 1, facility, None, CargoLot::new(5, None));
+    cargo.move_player_lots(warehouse, PLAYER_CART, 1, 5);
+    assert_eq!(cargo.owned_quantity(PLAYER_CART, 1), 5);
+    cargo.move_player_lots(PLAYER_CART, warehouse_holder(4), 1, 5);
+    assert_eq!(cargo.owned_quantity(warehouse_holder(4), 1), 5);
+}

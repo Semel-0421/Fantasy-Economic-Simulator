@@ -1,3 +1,4 @@
+use crate::agents::credit::{settle_liens, PaidLot};
 use crate::agents::{groups::KIND_WHOLESALER, AgentTable, FacilityTable, GroupTable};
 use crate::economy::markets::ShelfCustody;
 use crate::economy::MarketStore;
@@ -17,10 +18,8 @@ pub(crate) fn market_operator(
     if !store.commission_enabled() && !store.has_storage_charges() {
         return None;
     }
-    let groups = world.get::<GroupTable>();
-    (0..groups.count())
-        .find(|&g| groups.kind[g] == KIND_WHOLESALER && groups.node[g] == market)
-        .map(|g| Account::Group(g as i32))
+    let operator = world.get::<GroupTable>().market_operator(market);
+    operator.map(Account::Group)
 }
 
 pub(crate) fn charges_seller(world: &WorldState, operator: Account, seller: Account) -> bool {
@@ -66,16 +65,17 @@ pub(crate) fn take_operator_charges(
     })
 }
 
-/// Pays the seller's actual proceeds, using only the agreed gross payment to cover charges.
+/// Pays the seller's actual proceeds, using only the agreed gross payment to cover charges, then
+/// the bills on the lot's pledged units out of them. `lot` is its arrival sequence and custody.
 pub(crate) fn cash_market_sale(
     world: &mut WorldState,
     cell: usize,
     sale: GoodsRecord,
     buyer_funds: Option<&mut i64>,
-    custody: Option<ShelfCustody>,
+    lot: (u64, Option<ShelfCustody>),
 ) -> (i64, i64) {
     let kind = TransferKind::Purchase;
-    cash_sale_as(kind, world, cell, sale, buyer_funds, custody)
+    cash_sale_as(kind, world, cell, sale, buyer_funds, lot)
 }
 
 /// `cash_market_sale` with the buyer's payment booked as `kind`.
@@ -85,13 +85,19 @@ pub(super) fn cash_sale_as(
     cell: usize,
     sale: GoodsRecord,
     buyer_funds: Option<&mut i64>,
-    custody: Option<ShelfCustody>,
+    (sequence, custody): (u64, Option<ShelfCustody>),
 ) -> (i64, i64) {
     let seller = sale.seller.canonical(world);
     let (paid, storage) = pay_market_sale(kind, world, cell, sale, buyer_funds, custody);
-    if let Account::BankReserve(nation) = seller {
-        crate::economy::sovereign_sales::nation_sale_paid(world, nation as usize, paid);
-    }
+    crate::economy::sovereign_sales::sovereign_sale_paid(world, seller, paid);
+    let lot = PaidLot {
+        cell,
+        sequence,
+        units: sale.qty as i32,
+        value: sale.value,
+        net: paid,
+    };
+    settle_liens(world, seller, lot);
     (paid, storage)
 }
 

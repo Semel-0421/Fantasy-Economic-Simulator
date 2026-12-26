@@ -38,6 +38,14 @@ fn run(sim: &mut Simulation) {
     CreditSystem::default().execute(sim.context_mut()).unwrap();
 }
 
+/// The week's debt service, which serves state bonds (package C1b), then the credit system.
+fn serve_and_run(sim: &mut Simulation) {
+    fes_sim::agents::debt_service::DebtServiceSystem
+        .execute(sim.context_mut())
+        .unwrap();
+    run(sim);
+}
+
 fn town(sim: &Simulation, nation: usize) -> i32 {
     let nodes = sim.context().services.get::<NodeTable>();
     *sim.context().world.get::<PurseState>().nation_nodes[nation]
@@ -103,6 +111,9 @@ fn state_bonds_move_idle_money_to_short_towns() {
     let cash = sim.context_mut().world.get_mut::<HouseholdCash>();
     cash.cash[rich] = 1_000_000;
     cash.desired_necessity[t] = 1_000;
+    // Package C1b: the room follows expected tax, which is 0 before week 14.
+    common::fiscal::give_expected(&mut sim, 0, 1_000_000);
+    assert!(common::fiscal::desk_room(&sim, 0) >= 1_000);
     run(&mut sim);
     assert_eq!(debt_of(&sim, !0), 1_000);
     let cash = sim.context().world.get::<HouseholdCash>();
@@ -128,7 +139,7 @@ fn state_bonds_pay_interest_and_a_part_and_stop_while_the_state_is_behind() {
         .add(!0, t, 10_000);
     clear_nation(&mut sim, 0);
     let reserve = sim.context().world.get::<BankState>().reserve[0];
-    run(&mut sim);
+    serve_and_run(&mut sim);
     let w = &sim.context().world;
     assert_eq!(w.get::<BondTable>().face[0], 9_000);
     let got = w.get::<HouseholdCash>().cash[tu];
@@ -145,11 +156,18 @@ fn state_bonds_pay_interest_and_a_part_and_stop_while_the_state_is_behind() {
     cash.cash[tu] = 0;
     cash.desired_necessity[tu] = 500;
     cash.cash[rich] = 1_000_000;
-    run(&mut sim);
+    serve_and_run(&mut sim);
     let b = sim.context().world.get::<BondTable>();
     assert_eq!(b.count(), 1);
     assert_eq!(b.face[0], 9_000);
     assert!(b.interest[0] > 0);
+    // Package C1b: the missed part is overdue principal, and the nation's arrears say so.
+    assert!(b.overdue[0] > 0);
+    let arrears = sim
+        .world()
+        .get::<fes_sim::economy::fiscal::Fiscal>()
+        .arrears[0];
+    assert_eq!(arrears, b.interest[0] + b.overdue[0]);
 }
 
 #[test]

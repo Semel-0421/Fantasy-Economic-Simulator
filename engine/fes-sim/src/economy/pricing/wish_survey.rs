@@ -100,7 +100,7 @@ impl Scratch<'_> {
             for c in start..end {
                 let value_mul = self.value_mul(market, c, markets);
                 let good = markets.cell_good[c] as usize;
-                let wish = self.wish(market, good, markets.price[c], value_mul, markets, curve);
+                let wish = self.wish(market, c, markets.price[c], value_mul, markets, curve);
                 let before = out.reach.len();
                 push_reach(&mut out.reach, markets, ancestors, &mut at, good as i32);
                 out.cells.push((c, wish, (out.reach.len() - before) as u32));

@@ -6,8 +6,9 @@ use crate::probe::Counter;
 use crate::stats::Account;
 
 /// Lives for one pass over the bankrupt rows. Within it the shelf only gains lots at the end of
-/// cells (with new sequences), loses them or changes their units: no title moves in place and no
-/// rewind runs, so the cells walked once plus the lots added since answer `has_title` exactly.
+/// cells (with new sequences), loses them or changes their units, and the titles that move in place
+/// are of a row already asked about. So the cells walked once plus the lots added since answer
+/// `has_title` exactly.
 #[derive(Default)]
 pub(super) struct BankruptTitles {
     index: Option<OwnerCells>,

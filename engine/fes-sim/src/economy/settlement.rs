@@ -637,7 +637,7 @@ fn settle_market_fill(
         buyer: payer,
         ..goods
     };
-    let (net, storage) = cash_sale_as(kind, world, cell, payment, None, lot.agency);
+    let (net, storage) = cash_sale_as(kind, world, cell, payment, None, (lot.sequence, lot.agency));
     record_goods(world, goods);
     note_player_market_cost(world, goods, lot);
     if matches!(goods.seller, Account::Player(_)) {

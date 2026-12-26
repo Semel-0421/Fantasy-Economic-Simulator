@@ -4,6 +4,7 @@
 use super::{wholesale_retail, RetailPrice, RetailProjection, RetailQueue};
 use crate::context::{Services, SimContext};
 use crate::economy::pricing::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
+use crate::economy::pricing::fresh::FreshGroups;
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
 use crate::probe::Counter;
@@ -470,7 +471,9 @@ fn cell_wanted(
     cell: usize,
 ) -> bool {
     // Either the due check exhausts the members or the queue visits all.
-    let eligible = |at: usize| markets.price[at] > 1 && markets.consign_room(at) > 0;
+    let eligible = |at: usize| {
+        markets.price[at] > fes_data::money::MOST_PRICE_WITHOUT_BID && markets.consign_room(at) > 0
+    };
     consumers.iter().rev().any(|&(_, target)| {
         if target == node {
             eligible(cell)
@@ -596,7 +599,7 @@ impl NodeDemand {
         let nodes = services.get::<NodeTable>();
         let level = usize::from(nodes.level[node]);
         let population = world.get::<HouseholdState>();
-        let weekly_income = Fx::mul_int_raw(
+        let weekly_income = Fx::mul_int_clamped(
             population.population[node],
             population.income_per_head[node],
         );
@@ -721,16 +724,20 @@ impl NodeDemands<'_> {
             demand_mul,
             value.raw(),
         );
-        let wish = weekly_memo(
-            &self.params,
-            self.curve,
-            base,
-            markets.price[cell],
-            anchor,
-            luxury_share(config, &services.database.goods[good]).raw(),
-            terms.necessity_weight,
-            terms.luxury_weight,
-        );
+        let groups = world.get::<FreshGroups>();
+        let grouped = groups.wish(cell, &self.params, Some(self.curve), markets.price[cell]);
+        let wish = grouped.unwrap_or_else(|| {
+            weekly_memo(
+                &self.params,
+                self.curve,
+                base,
+                markets.price[cell],
+                anchor,
+                luxury_share(config, &services.database.goods[good]).raw(),
+                terms.necessity_weight,
+                terms.luxury_weight,
+            )
+        });
         let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
         let owned = i64::from(markets.owned_by(cell, buyer))
             .min(wish.units - home)

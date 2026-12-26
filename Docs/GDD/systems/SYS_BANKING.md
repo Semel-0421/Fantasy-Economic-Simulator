@@ -56,8 +56,15 @@ faster than its cash at the risk of losing what it owns.
   national bank's branch, or from a demand deposit at a branch of the private bank that holds it (DEC-145).
 - [Confirmed] Cash is carried in continents' coins; foreign coins are obtained only by exchanging at an
   international bank (DEC-031).
-- [Confirmed] Exchange rates follow each continent's price index, so an inflating continent's coin weakens
-  (DEC-030).
+- [Confirmed] Exchange rates follow each continent's price index, divided by the trust in its money, so an inflating
+  or a debased coin weakens (DEC-030, DEC-148).
+- [Confirmed] Groups may keep custody at the national bank of their home nation. What they entrust is the nation's
+  national credibility, which lowers the spread on its bonds (DEC-148).
+- [Confirmed] A trade bank is also the money changer: it sells the continent's standard coin into the player's
+  hoard and buys hoarded coins back, at the year's premium and a fee. It carries the risk that a debasement raises
+  the premium; its guarantee reserve is never used (DEC-148).
+- [Confirmed] Households put idle money by before they place it with a bank while their continent's money is under
+  full quality, so hoarding takes money away from lending (DEC-148).
 - [Confirmed] Banks lend to the player, NPC facilities and NPC merchant groups (DEC-033, DEC-037). A nation has
   three lenders: its national bank, with policy loans from the treasury's surplus to collective actors only, and
   its two private banks (DEC-145).
@@ -128,15 +135,16 @@ faster than its cash at the risk of losing what it owns.
     another continent's coin (seized deposits, cargo sold for a foreign lender, an auction abroad) moves
     the value through both international banks.
   - A new operator's arrival settles the old operator's cash with the nation's households by population
-    (arrears are wages and bills they never get); the starting cash comes from the owning group, then
-    those households. (P13d: charged to the node's households alone, the cities where firms are based
+    (arrears are wages and bills they never get); the starting cash comes from the owning group
+    only. (P13d: charged to the node's households alone, the cities where firms are based
     went into debt and stopped buying; outside any nation, the node's households.) A seized ship is bought by the lending nation's traders. Robbed coins go to the households
     where the trip began. Insurance premiums go to the lowest-numbered guild of the origin city (else its
     households); refunds come from that guild's cash, then the households. Facility sale proceeds go to
     the seller's group; the company's founding money becomes its cash. A ship is bought from and sold back
     to the port's households.
   - Seized cargo and a defaulted merchant's cargo are sold only as far as the traders there can pay; the
-    rest stays where it was.
+    rest stays where it was. What a bankrupt merchant could not sell goes to its estate, which sells it
+    later for the creditors; a surplus is the merchant's.
   - Measured in the sample world over eight years (continent 0): each continent's money equals its coin
     supply every turn. Households start with 3.1M and spend down to about 1.2M by year 4; the floats run
     dry in the third year and then cap payouts, so facility cash (1.4M) and reserves (4.5M by year 8)
@@ -225,10 +233,14 @@ faster than its cash at the risk of losing what it owns.
     cargo a merchant group carries at nearest-market prices (an idle, empty group gets nothing). One loan
     per borrower, at most 10% of the bank's reserve each, repaid over 26 weeks
     (`bank.npc_buffer_weeks`, `bank.npc_max_reserve_share_permille`, `bank.npc_loan_term_weeks`).
+    A merchant that is bankrupt or dormant, or lost a loan or a bill in the last 52 weeks
+    (`merchants.loan_wait_weeks`), gets none.
   - NPC instalments come out of the borrower's cash. After the grace period a facility is seized and
     auctioned (the player may bid; the proceeds go to the bank); a merchant group's cargo is sold at the
-    nearest market and the rest is written off. An NPC facility going bankrupt with a loan is seized the
-    same way; a merchant group going bankrupt leaves its loan unpaid. Buying an NPC facility costs at
+    nearest market, also abroad, and the rest stays owed until its bankruptcy, at the latest 26 weeks
+    overdue (`merchants.loan_default_weeks`). An NPC facility going bankrupt with a loan is seized the
+    same way; a merchant going bankrupt pays its loan from the pledged cargo and then by the
+    order of its debts; the rest is written off, and what its estate earns later is a recovery. Buying an NPC facility costs at
     least its value and the cash it holds (DEC-107) and repays its loan from the price; the bank writes
     off what the price does not cover.
   - Quarters are 13 weeks; a record is taken in the last week of each quarter (turns 12, 25, 38, 51 of a
@@ -267,6 +279,66 @@ the share counts of facilities and ventures. `PrivateBankSystem` runs in the Fin
 commands are in `commands/private_bank.rs`; the screens read `views/private_banks.rs`. Saved sections, events,
 commands and views are listed in `02_Data_Formats.md`. `tests/private_banks_long.rs` checks full reserve, the
 coins of each continent and the share counts every turn for thirty years on three seeds.
+
+DEC-152 (one stock market per continent): `agents/trade_place.rs` says where the player may trade a continent's
+shares (any branch of it, or a nation's unified exchange at its capital, the price brought across through the
+international reserves). The player's short margin, proceeds and licence deposit sit in a private bank's demand
+vault; a forced buy-back or a dividend owed on a short is lent from that bank's capital (`shorts::lend_to_player`).
+`private_banks/fund_shorts.rs` has the funds sell short while their market is heated, with no loan.
+`agents/share_income.rs` keeps the player's share income for the year's tax. `tests/common/banks.rs`
+`assert_asset_credit_is_private` (K1) is part of the long gate: no loan from a customer account, and a bank's
+asset credit within its capital and time deposits.
+
+DEC-148 (Plan 4c): `economy/credibility.rs` holds the figures and `credibility_math.rs` their formulas;
+`national_credibility.rs` moves and counts custody; `emergency.rs`, `debasement.rs`, `recoinage.rs` and
+`standard_coin.rs` are the yearly steps, in the order of `coinage_system.rs`; `hoards.rs` keeps the hoards, and
+`commands/hoard.rs` is the counter. `year_figures.rs` splits the running totals by year for `views/credibility.rs`.
+`tests/credibility_long.rs` and `tests/money_long.rs` are the long gate.
+
+## National accounts (statistics office)
+
+The office closes GDP, money and interest figures for every quarter and year, for the world, each continent, each
+nation and each region (`stats/macro_accounts/`). They are readable `statistics.publish_lag_weeks` after the close, by
+those who may read the scope's other tables. No rule of the game reads them.
+
+- `Table::Gdp`: GDP by production and by income, real GDP and the deflators, then the memo lines. Below the world the
+  figures are in local coins, and the deflator also holds the scope's relative price level.
+- `Table::MoneyVelocity`: mean M0, M1 and M2, velocity, Cambridge k, real balances, the loan and state bond rates with their real
+  values, and the quantity check (the changes of M, V, Y and P in logarithms, and what they leave over). Velocity and
+  k have no figure when nominal GDP is below zero, and the rates have none when a real rate does not fit.
+- The view `macro_release` shows the same lines as both tables.
+- Real figures begin at the close of year 2, whose mean prices are the reference.
+
+What counts as GDP, by production record (at the market price when posted):
+
+| Record | Production | Income |
+|---|---|---|
+| Facility output, transport output | + market output | in the lines below |
+| Output of households at home | + own-account output | + own-account income, the same number |
+| Inputs and aids used, haul of a facility's delivery | − intermediate input | - |
+| Services a carrier buys under a contract | not subtracted (the sellers have no output record); memo | - |
+| Product and aid subsidies | memo | memo |
+| Consigned output, list-price and cash-only lanes | not counted (the same units again) | - |
+
+By payment (the payer's account decides; a payment across a currency border counts once, on the payer's side):
+
+| Payment | Production | Income |
+|---|---|---|
+| Wages paid by the national wallet, whatever paid for them (excess reserves, towns, a bond issue, roads) | + government output at cost | + public wages, with a memo line for each source |
+| Wages paid by a company, a state enterprise included | in market output | + wages |
+| Wages paid by nobles and the player | none | memo |
+| Construction | + construction at cost | + construction pay |
+| Dividends to households, nobles, the player and the state | - | + dividends |
+| Dividends to a company; dividends households pass on | - | memo |
+| Taxes, tolls and paid subsidies | memo | memo |
+| Rent, interest, fees, freight and claims | none | in the closing line |
+| Loans, deposits, shares, bonds, minting and seizures | none | none |
+
+`GDP by income` closes on `GDP by production` through one line, retained profit and distribution margin. That line is a
+remainder and can be negative. Trade, commission, storage and insurance have no output record, so GDP is too low by the
+trade margin and too high by the freight that merchants pay. State building and plot costs paid as a purchase are not
+construction output: the goods bought are already the output of their producers, and land is no output. GDP by
+expenditure is not built.
 
 ## Unity implementation notes
 P9 built the player's banking; P9b added NPC loans, money totals, records, statistics and financial events.

@@ -18,17 +18,17 @@ fn board(m: &Market) -> TradeBoard {
 fn board_matches_buy_fill() {
     // The shelf, the purse and the cart each set the limit once.
     for (shelf, coins) in [
-        (0, 10_000),
-        (4, 10_000),
-        (10, 35),
-        (10, 5),
-        (60_000, 10_000_000),
+        (0, 1_000_000),
+        (4, 1_000_000),
+        (10, 3_500),
+        (10, 500),
+        (60_000, 1_000_000_000),
     ] {
         let mut m = market(shelf, 0);
         let player = m.sim.context_mut().world.get_mut::<PlayerState>();
         player.coins.fill(coins);
         let board = board(&m);
-        assert_eq!((board.price, board.stock), (10, shelf));
+        assert_eq!((board.price, board.stock), (1_000, shelf));
         let good = m.good;
         let bought = m.now(PlayerCommand::BuyGoods {
             good,
@@ -43,7 +43,7 @@ fn board_matches_buy_fill() {
 
 #[test]
 fn board_counts_the_deposit_only_when_asked() {
-    let mut m = bank_market(30, 0);
+    let mut m = bank_market(3_000, 0);
     assert_eq!(board(&m).buy_limit, Some(RejectCode::NoFunds));
     let with_deposit = trade_board(&m.sim, m.good, true).unwrap();
     assert_eq!((with_deposit.buy_max, with_deposit.buy_limit), (3, None));
@@ -92,16 +92,16 @@ fn board_matches_sell_fill() {
 
 #[test]
 fn board_sums_bidders_into_price_tiers() {
-    // Two dealers with ten coins each: both pay 9 for a unit and 1 for another.
+    // Two dealers with 1,000 coins each: both pay 900 for a unit and 100 for another.
     let mut m = market(0, 2_000);
     let groups = m.sim.context_mut().world.get_mut::<GroupTable>();
     for g in 0..groups.count() {
         if groups.kind[g] == KIND_WHOLESALER && groups.node[g] == m.node {
-            groups.cash[g] = 10;
+            groups.cash[g] = 1_000;
         }
     }
     let board = assert_sells_as_shown(m);
-    assert_eq!(board.bids, [(9, 2), (1, 2)]);
+    assert_eq!(board.bids, [(900, 2), (100, 2)]);
 }
 
 #[test]
@@ -109,12 +109,12 @@ fn cancellable_lists_open_receipts_with_refund() {
     let mut m = market(10, 2);
     let (a, b) = (m.buy(3), m.buy(4));
     let shown = board(&m);
-    assert_eq!(shown.cancellable, [(a, 3, 30), (b, 4, 40)]);
+    assert_eq!(shown.cancellable, [(a, 3, 3_000), (b, 4, 4_000)]);
     assert!(shown.week_open);
     let coins = m.coins();
     m.now(PlayerCommand::CancelPurchase { receipt: a }).unwrap();
-    assert_eq!(m.coins() - coins, 30);
-    assert_eq!(board(&m).cancellable, [(b, 4, 40)]);
+    assert_eq!(m.coins() - coins, 3_000);
+    assert_eq!(board(&m).cancellable, [(b, 4, 4_000)]);
     m.consign(6);
     assert_eq!(board(&m).cancellable, [], "four of them are on the shelf");
     m.withdraw(6);
@@ -139,7 +139,7 @@ fn open_units_not_saleable() {
 
 #[test]
 fn board_is_read_only() {
-    let mut m = bank_market(30, 0);
+    let mut m = bank_market(3_000, 0);
     m.buy_from_deposit(2).unwrap();
     let before = m.sim.save();
     for pay_from_deposit in [false, true] {
@@ -156,7 +156,7 @@ fn board_leaks_no_bidder() {
     let groups = m.sim.context_mut().world.get_mut::<GroupTable>();
     for g in 0..groups.count() {
         if groups.node[g] == m.node && groups.cash[g] > 0 {
-            groups.cash[g] += 12_345;
+            groups.cash[g] += 1_234_500;
         }
     }
     let after = board(&m);

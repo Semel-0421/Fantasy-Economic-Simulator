@@ -270,6 +270,7 @@ impl Simulation {
                 header.data_hash, sim.data_hash
             )));
         }
+        crate::agents::tile_works::prepare_load(&mut sim.ctx, &sections)?;
         sim.ctx.world.load_sections(&sections)?;
         let reason = unsettled_pooled_state(&sim.ctx.world);
         if let Some(reason) = reason {
@@ -280,12 +281,17 @@ impl Simulation {
             markets.validate_lot_owners(&sim.ctx)?;
             crate::agents::receipts::validate(&sim.ctx)?;
             crate::economy::sovereign_sales::validate_offers(&sim.ctx)?;
+            crate::economy::credibility::validate_supply(&sim.ctx)?;
+            crate::economy::hoards::validate(&sim.ctx)?;
             crate::agents::known_quotes::validate(&sim.ctx)?;
             crate::economy::MarketStore::refresh_sale_currencies(&mut sim.ctx);
         }
         validate_cargo(&sim.ctx)?;
         crate::agents::credit::validate_secured_bills(&sim.ctx)?;
+        crate::economy::fiscal::validate(&sim.ctx.world)?;
+        debug_assert!(crate::agents::banks::claims_fit(&sim.ctx.world));
         crate::stats::load_section(&mut sim.ctx.world, &stats)?;
+        crate::agents::road_works::validate(&sim.ctx)?;
         crate::agents::start::history::restore_roads(&mut sim.ctx)?;
         sim.pipeline.notify_loaded(&mut sim.ctx)?;
         Ok(sim)

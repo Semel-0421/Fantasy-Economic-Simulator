@@ -51,7 +51,7 @@ fn apply_and_assert_one_unit_resale(
     );
     assert_eq!(
         sim.world().get::<PlayerState>().coins[currency as usize] - cash,
-        99
+        9_900
     );
     assert_eq!(
         sim.world()
@@ -96,11 +96,11 @@ fn voluntary_bids_require_funded_resale_demand_and_a_margin() {
     let household = Account::Households(node);
     let cash_node = household.node(&ctx.world) as usize;
     let all_cash = ctx.world.get::<HouseholdCash>().cash[cash_node];
-    assert!(all_cash >= 1_000);
+    assert!(all_cash >= 100_000);
     fund(&mut ctx.world, household, dealer, all_cash);
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(node as usize, good).unwrap();
-    markets.price[cell] = 100;
+    markets.price[cell] = 10_000;
     markets.weekly_demand[cell] = 20;
     ctx.world
         .get_mut::<CargoTable>()
@@ -108,18 +108,18 @@ fn voluntary_bids_require_funded_resale_demand_and_a_margin() {
     assert_declined(&mut sim, &sale);
 
     let ctx = sim.context_mut();
-    fund(&mut ctx.world, dealer, household, 500);
+    fund(&mut ctx.world, dealer, household, 50_000);
     let markets = ctx.world.get_mut::<MarketStore>();
     markets.good_base_demand[good as usize] = 0; // Recent player purchases alone are not retail demand.
     assert_declined(&mut sim, &sale);
     let markets = sim.context_mut().world.get_mut::<MarketStore>();
-    markets.good_base_price[good as usize] = 100;
+    markets.good_base_price[good as usize] = 10_000;
     markets.good_base_demand[good as usize] = 100;
-    markets.price[cell] = 1; // A whole-coin bid cannot leave a positive margin.
+    markets.price[cell] = 100; // A market at this price or under gets no bid.
     assert_declined(&mut sim, &sale);
 
     let markets = sim.context_mut().world.get_mut::<MarketStore>();
-    markets.price[cell] = 100;
+    markets.price[cell] = 10_000;
     assert!(markets.consign_owned(cell, rival, 5)); // All five affordable retail sales already have stock.
     assert_declined(&mut sim, &sale);
     let no_bid = sim.preview_queued(&sale);
@@ -130,7 +130,7 @@ fn voluntary_bids_require_funded_resale_demand_and_a_margin() {
     assert_eq!(sale.validate(sim.context()), CommandResult::Ok);
     let quote = sim.preview_queued(&sale);
     assert_eq!(quote.trades.len(), 1);
-    assert_eq!((quote.trades[0].filled, quote.trades[0].price), (1, 99));
+    assert_eq!((quote.trades[0].filled, quote.trades[0].price), (1, 9_900));
     apply_and_assert_one_unit_resale(&mut sim, &sale, good, currency, cell, dealer, rival);
 }
 
@@ -151,7 +151,7 @@ fn village_shortfall_funds_only_units_it_can_buy_at_the_reachable_city() {
     let payer = Account::Households(village);
     ctx.world.get_mut::<PlayerState>().node = city;
     let dealer = Account::Group(ctx.world.get_mut::<GroupTable>().add_wholesaler(city));
-    fund(&mut ctx.world, Account::Households(city), dealer, 1_000);
+    fund(&mut ctx.world, Account::Households(city), dealer, 100_000);
     ctx.world
         .get_mut::<CargoTable>()
         .change(PLAYER_CART, good, 3);
@@ -163,23 +163,23 @@ fn village_shortfall_funds_only_units_it_can_buy_at_the_reachable_city() {
     let for_sale = market.try_find_cell(city as usize, good).unwrap();
     market.good_base_demand.fill(0);
     market.good_base_demand[good as usize] = 100;
-    market.good_base_price[good as usize] = 100;
-    market.price[at_home] = 50;
-    market.price[for_sale] = 100;
+    market.good_base_price[good as usize] = 10_000;
+    market.price[at_home] = 5_000;
+    market.price[for_sale] = 10_000;
     let cash = ctx.world.get::<HouseholdCash>().cash[village as usize];
     fund(&mut ctx.world, payer, Account::Player(currency), cash);
     let sale = SellGoods { good, quantity: 3 };
     assert_declined(&mut sim, &sale);
     let ctx = sim.context_mut();
-    fund(&mut ctx.world, Account::Player(currency), payer, 250);
+    fund(&mut ctx.world, Account::Player(currency), payer, 25_000);
     let market = ctx.world.get_mut::<MarketStore>();
-    common::set_owner_offer(market, at_home, dealer, 5); // All 250 coins go to the nearer shelf.
+    common::set_owner_offer(market, at_home, dealer, 5); // All 25,000 coins go to the nearer shelf.
     assert_declined(&mut sim, &sale);
     let ctx = sim.context_mut();
     ctx.world.get_mut::<MarketStore>().price[at_home] = 0; // A shelf without a price cannot sell.
     assert_eq!(sale.validate(ctx), CommandResult::Ok);
     let market = ctx.world.get_mut::<MarketStore>();
-    market.price[at_home] = 50;
+    market.price[at_home] = 5_000;
     common::set_owner_offer(market, at_home, dealer, 1);
     let no_roads = RoadDistances::build(
         ctx.services.get::<NodeTable>(),
@@ -210,7 +210,7 @@ fn village_shortfall_funds_only_units_it_can_buy_at_the_reachable_city() {
         && r.buyer == payer
         && r.good == good
         && r.qty == 2
-        && r.value == 200));
+        && r.value == 20_000));
     assert_conserved(&sim, "funded village purchases at its city");
 }
 
@@ -260,10 +260,10 @@ fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
     ctx.world.get_mut::<PlayerState>().node = origin;
     let origin_house = Account::Households(Account::Households(origin).node(&ctx.world));
     for account in [Account::Noble(origin), Account::Player(home)] {
-        fund(&mut ctx.world, origin_house, account, 100);
+        fund(&mut ctx.world, origin_house, account, 10_000);
     }
     let markets = ctx.world.get_mut::<MarketStore>();
-    markets.price[origin_cell] = 10;
+    markets.price[origin_cell] = 1_000;
     assert!(markets.consign_owned(origin_cell, origin_house, 5));
     let buy = BuyGoods {
         good,
@@ -280,11 +280,11 @@ fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
     let market = destination as i32;
     ctx.world.get_mut::<PlayerState>().node = market;
     let buyer = Account::Group(ctx.world.get_mut::<GroupTable>().add_wholesaler(market));
-    fund(&mut ctx.world, Account::Households(market), buyer, 100);
+    fund(&mut ctx.world, Account::Households(market), buyer, 10_000);
     let markets = ctx.world.get_mut::<MarketStore>();
-    markets.good_base_price[good as usize] = 15;
+    markets.good_base_price[good as usize] = 1_464;
     markets.good_base_demand[good as usize] = 100;
-    markets.price[cell] = 15; // The local bid is 14 coins, worth 15.4 in the contract currency.
+    markets.price[cell] = 1_464; // The local bid is 1,364 coins, worth 1,500.4 against the 1,500 of the contract.
     let currency = ctx.world.get_mut::<CurrencyState>();
     currency.exchange_rate[home as usize] = Fx::ONE;
     currency.exchange_rate[foreign as usize] = Fx::from_ratio(11, 10);
@@ -302,12 +302,15 @@ fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
         ctx.world.journal.player_sale_costs()[&sale_index],
         [PlayerSaleCost {
             units: 5,
-            valuation: Some((home, 50)),
+            valuation: Some((home, 5_000)),
         }]
     );
     let coins = &ctx.world.get::<PlayerState>().coins;
     assert_eq!(coins[home as usize], before[home as usize]);
-    assert_eq!(coins[foreign as usize] - before[foreign as usize], 70);
+    assert_eq!(
+        coins[foreign as usize] - before[foreign as usize],
+        5 * 1_364
+    );
     assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, buyer), 5);
     assert_conserved(&sim, "better funded bid abroad");
 }

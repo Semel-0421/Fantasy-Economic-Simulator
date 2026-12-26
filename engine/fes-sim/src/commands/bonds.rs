@@ -1,9 +1,9 @@
 //! The player's bond trades (C# `BondCommands.cs`, DEC-102).
-use super::support::{branch, fail, local_coins, local_continent, nodes};
+use super::support::{branch, fail, local_coins, local_continent};
 use crate::agents::asset_prices::facility_value;
-use crate::agents::bond_desk::{company_room, offers_of, raise, resale_offered};
+use crate::agents::bond_desk::{company_room, offers_of, resale_has_room, resale_offered, resell};
 use crate::agents::credit::{BondOffers, BondTable, CreditStats};
-use crate::agents::credit_system::state_room;
+use crate::agents::credit_system::{state_room, state_service_fits};
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::finance::{event_kind, FinanceState};
 use crate::agents::groups::GroupTable;
@@ -11,9 +11,11 @@ use crate::agents::money_ledger::transfer_to_nation_town_wages;
 use crate::agents::purses::PurseState;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
+use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::world::{NodeTable, WorldState};
 use fes_data::database::GameDatabase;
+use fes_data::money::LEAST_BOND_PART;
 
 /// C# `BondTable.PlayerHolder`.
 pub const BOND_PLAYER_HOLDER: i32 = i32::MIN;
@@ -78,6 +80,9 @@ fn desk_check(ctx: &SimContext, issuer: i32, amount: i64) -> Result<i32, &'stati
     if amount <= 0 {
         return Err("Amount must be positive.");
     }
+    if amount < LEAST_BOND_PART {
+        return Err("Bonds trade from one gold up.");
+    }
     if nation < 0 {
         return Err("Those bonds are not for sale.");
     }
@@ -110,13 +115,9 @@ impl Command for BuyBond {
         }
         let db = &ctx.services.database;
         let room = if self.issuer < 0 {
-            state_room(
-                &ctx.world,
-                db,
-                nodes(ctx),
-                ctx.services.get::<NodeBanks>(),
-                nation,
-            )
+            state_room(&ctx.world, &db.config, nation, |x| {
+                vec![(BOND_PLAYER_HOLDER, x)]
+            })
         } else {
             company_room_of(&ctx.world, db, self.issuer)
         };
@@ -151,16 +152,19 @@ impl Command for BuyBond {
             crate::stats::bond_evidence::Change::Issue,
             paid,
         );
+        debug_assert!(
+            self.issuer >= 0
+                || paid <= 0
+                || state_service_fits(&ctx.world, &ctx.services.database.config, nation),
+            "a sale keeps the service inside the pledge (A3)"
+        );
         if self.issuer < 0 {
-            transfer_to_nation_town_wages(
-                &mut ctx.world,
-                ctx.services.get::<NodeTable>(),
-                &ctx.services.database.config,
-                nation,
-                payee,
-                paid,
-                TransferKind::Wage,
-            );
+            let nodes = ctx.services.get::<NodeTable>();
+            let config = &ctx.services.database.config;
+            PublicWageMarks::pay(&mut ctx.world, PublicWageSource::Bonds, |world| {
+                let kind = TransferKind::Wage;
+                transfer_to_nation_town_wages(world, nodes, config, nation, payee, paid, kind)
+            });
             ctx.services.get_mut::<CreditStats>().state_raised += paid;
         } else {
             ctx.services.get_mut::<CreditStats>().company_raised += paid;
@@ -214,16 +218,18 @@ impl Command for SellBond {
         }
         // `prepare` built this turn's offers; ask a copy so validation changes nothing.
         let mut offers = ctx.services.get::<BondOffers>().clone();
-        let buyer = if self.issuer < 0 { -1 } else { self.issuer };
-        let o = resale_offered(
+        let issuer = self.issuer.max(-1);
+        let offered = resale_offered(
             &mut offers,
             &ctx.world,
             &ctx.services.database.config,
             ctx.turn(),
             nation,
-            buyer,
+            issuer,
         );
-        if o > 0 {
+        let payee = Account::Player(local_continent(ctx) as i32);
+        let has_room = resale_has_room(&ctx.world, &offers, (nation, issuer), payee);
+        if offered >= LEAST_BOND_PART && has_room {
             CommandResult::Ok
         } else {
             fail("No one is buying this week.")
@@ -234,21 +240,23 @@ impl Command for SellBond {
         let nation = nation_of(ctx, self.issuer);
         let turn = ctx.turn();
         let payee = Account::Player(local_continent(ctx) as i32);
-        let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
-        let sold = raise(
-            &mut ctx.world,
-            &mut offers,
-            &ctx.services.database.config,
-            turn,
+        let row = bond_row(
+            ctx.world.get::<BondTable>(),
             self.issuer,
-            nation,
-            (payee, self.amount),
+            BOND_PLAYER_HOLDER,
         );
+        let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
+        let sold = row.map_or(0, |from| {
+            resell(
+                &mut ctx.world,
+                &mut offers,
+                &ctx.services.database.config,
+                (turn, self.issuer, nation),
+                (payee, self.amount),
+                from,
+            )
+        });
         *ctx.services.get_mut::<BondOffers>() = offers;
-        let bonds = ctx.world.get_mut::<BondTable>();
-        if let Some(r) = bond_row(bonds, self.issuer, BOND_PLAYER_HOLDER) {
-            bonds.face[r] -= sold;
-        }
         ctx.events.publish(BondTraded {
             issuer: self.issuer,
             face: -sold,

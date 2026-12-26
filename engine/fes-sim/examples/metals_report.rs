@@ -609,7 +609,7 @@ fn print_treasure(r: &Recorder) {
         "\n| year | nation | holder | metal | units | annual change in units | fine | wealth |"
     );
     println!("|{}", "---|".repeat(8));
-    let holders = ["households", "nobles", "crown"];
+    let holders = ["households", "nobles", "crown", "state"];
     let mut last = BTreeMap::new();
     for (y, v) in r.views.iter().enumerate() {
         let mut stocks = BTreeMap::new();

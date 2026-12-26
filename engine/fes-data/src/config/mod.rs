@@ -3,24 +3,28 @@
 //! Every key has a code default, so the file only needs the values that differ; unknown keys are load
 //! errors. The `apply` order follows the C# `SimulationConfigReader` topic by topic.
 
+mod aid;
 mod asset_markets;
 mod bank_rates_and_finance;
 mod contracts_and_associations;
 mod cores_hedges_and_forecast;
+mod credibility;
 mod credit;
 mod danger_travel_and_roads;
 mod defaults;
 mod demand_and_households;
 mod dividends_and_cargo;
 mod fields;
+mod fiscal;
 mod grades_vehicles_and_food;
 mod groups_and_banks;
 mod guidance;
+mod journey;
 mod labor_tax_and_defense;
 mod levels;
 mod licenses_and_specialties;
 mod living_start;
-mod market_decay;
+mod merchant_exits;
 mod merchant_judgement;
 mod merchant_traits;
 mod migration_and_investment;
@@ -32,11 +36,15 @@ mod prices_and_currency;
 mod private_banks;
 mod reader;
 mod request;
+mod road;
+mod seasons;
 mod start;
 mod state_projects;
 mod statistics;
 mod tiers_and_terrain;
+mod tiles;
 mod traders_and_nobles;
+mod trail;
 
 use crate::{CsvTable, DataError};
 use fes_core::det::det_hash;
@@ -45,9 +53,15 @@ use std::collections::BTreeMap;
 
 pub use fes_core::{TierCadence, WorldLevel};
 pub use fields::SimulationConfig;
+pub use merchant_exits::MerchantExits;
 
 /// The name of the config file in a data source.
 pub const CONFIG_FILE: &str = "config.csv";
+/// The most coins a continent may have: the path stops there, no remint passes it, and a save over
+/// it is refused. It leaves eight times room for a permille product in i64.
+pub const COIN_LIMIT: i64 = 1 << 50;
+/// A fine unit of metal is worth less than this in coins: a nation's bullion × par stays in i64.
+pub const PAR_LIMIT: i64 = 1 << 22;
 const MARKET_COMMISSION_KEY: &str = "market.commission_permille";
 const MARKET_STORAGE_KEY: &str = "market.storage_permille_per_week";
 
@@ -125,6 +139,7 @@ impl SimulationConfig {
         }
         statistics::omit_defaults(&mut config);
         news::omit_defaults(&mut config);
+        aid::omit_defaults(&mut config);
         Ok(config)
     }
 
@@ -134,12 +149,17 @@ impl SimulationConfig {
         contracts_and_associations::apply(self, r)?;
         cores_hedges_and_forecast::apply(self, r)?;
         tiers_and_terrain::apply(self, r)?;
+        trail::apply(self, r)?;
+        road::apply(self, r)?;
+        journey::apply(self, r)?;
+        tiles::apply(self, r)?;
         danger_travel_and_roads::apply(self, r)?;
         groups_and_banks::apply(self, r)?;
         policy::apply(self, r)?;
         demand_and_households::apply(self, r)?;
         traders_and_nobles::apply(self, r)?;
         migration_and_investment::apply(self, r)?;
+        aid::apply(self, r)?;
         labor_tax_and_defense::apply(self, r)?;
         state_projects::apply(self, r)?;
         bank_rates_and_finance::apply(self, r)?;
@@ -153,8 +173,11 @@ impl SimulationConfig {
         guidance::apply(self, r)?;
         start::apply(self, r)?;
         request::apply(self, r)?;
-        market_decay::apply(self, r)?;
+        seasons::apply(self, r)?;
         private_banks::apply(self, r)?;
+        credibility::apply(self, r)?;
+        fiscal::apply(self, r)?;
+        merchant_exits::apply(self, r)?;
         self.market_commission_permille = r.int(MARKET_COMMISSION_KEY, 0)?;
         if !(0..=1000).contains(&self.market_commission_permille) {
             return Err(DataError::Format(format!(

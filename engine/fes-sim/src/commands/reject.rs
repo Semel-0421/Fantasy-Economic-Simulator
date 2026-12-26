@@ -33,6 +33,10 @@ pub enum RejectCode {
     NeedsCompany,
     /// The banks do not offer this service.
     NotOffered,
+    /// A share of this continent trades at a bank branch on it (DEC-152).
+    TradeOnContinent,
+    /// A share of another continent trades at a unified exchange (DEC-152).
+    UnifiedExchangeOnly,
     #[default]
     Other,
 }
@@ -66,6 +70,8 @@ impl RejectCode {
             Self::WeekSpent => "week_spent",
             Self::NeedsCompany => "needs_company",
             Self::NotOffered => "not_offered",
+            Self::TradeOnContinent => "trade_on_continent",
+            Self::UnifiedExchangeOnly => "unified_exchange_only",
             Self::Other => "other",
         }
     }

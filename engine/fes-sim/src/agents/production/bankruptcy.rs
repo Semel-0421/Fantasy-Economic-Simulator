@@ -14,6 +14,7 @@ use crate::economy::markets::OwnerCells;
 use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::probe::Counter;
+use crate::seasons::crops::{Closing, StandingCrops};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -47,6 +48,23 @@ pub struct NpcLoanDefaulted {
     pub merchant: i32,
     pub nation_node: i32,
     pub turn: i32,
+}
+
+/// Every facility `Upkeep` listed and the turn, a row restarted the same turn too: `go_bankrupt`
+/// resets its counter and does not always publish the event.
+#[cfg(feature = "testing")]
+#[derive(Default)]
+pub struct Listed(pub Vec<(usize, i32)>);
+
+#[cfg(feature = "testing")]
+impl Listed {
+    pub(super) fn record(services: &mut crate::Services, rows: &[usize], turn: i32) {
+        if services.try_get::<Self>().is_none() {
+            services.add(Self::default()).expect("added once");
+        }
+        let listed = services.get_mut::<Self>();
+        listed.0.extend(rows.iter().map(|&f| (f, turn)));
+    }
 }
 
 fn start_cash(ctx: &SimContext, f: usize) -> i64 {
@@ -240,6 +258,9 @@ pub fn seize_facility_in(
     let group = world.get::<FacilityTable>().group[f];
     crate::stats::statement_history::force_discovery(world, events, group);
     leave_board(world, events, turn, f);
+    if let Some(crops) = world.try_get_mut::<StandingCrops>() {
+        crops.set_closing(f, Closing::NotDue);
+    }
     let facilities = world.get_mut::<FacilityTable>();
     facilities.owner[f] = OWNER_BANK;
     facilities.mode[f] = MODE_AUTOMATED;
@@ -270,6 +291,7 @@ pub fn seize_facility_in(
 }
 
 /// After the claim period, whatever the player left in a lost warehouse is gone (DEC-052).
+/// Goods with a title are not the player's and stay.
 pub fn expire_warehouse_claims(ctx: &mut SimContext) {
     let turn = ctx.turn();
     for f in 0..ctx.world.get::<FacilityTable>().count() {
@@ -283,12 +305,13 @@ pub fn expire_warehouse_claims(ctx: &mut SimContext) {
         let currency = ctx.services.get::<NodeTable>().continent[node as usize];
         let holder = warehouse_holder(f as i32);
         let cargo = ctx.world.get_mut::<CargoTable>();
-        let lost: Vec<_> = cargo
-            .basis_lots()
-            .filter(|&(id, _, _)| id == holder)
-            .collect();
-        cargo.clear(holder);
-        for (_, good, lot) in lost {
+        let mut lost = Vec::new();
+        for (good, _) in cargo.collect(holder) {
+            let left = cargo.untitled_quantity(holder, good);
+            let lots = cargo.take_untitled(holder, good, left);
+            lost.extend(lots.into_iter().map(|lot| (good, lot)));
+        }
+        for (good, lot) in lost {
             crate::economy::metal_flows::destroy(&mut ctx.world, good, i64::from(lot.units));
             let key = CarryingLossKey {
                 node,
@@ -317,7 +340,7 @@ fn has_title(world: &WorldState, facility: i32) -> bool {
 }
 
 /// Claims on the facility other than its market lots: bills it owes and requests in flight.
-fn has_other_claims(world: &WorldState, facility: i32) -> bool {
+pub(crate) fn has_other_claims(world: &WorldState, facility: i32) -> bool {
     let owner = Account::Facility(facility);
     world.get::<crate::agents::BillRoom>().owes(owner)
         || world

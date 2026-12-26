@@ -1,7 +1,7 @@
 //! The price steps of every due market, worked out on several threads. A cell's step reads that
 //! cell alone (its sales, deposits, demand, price and titled stock) and changes that cell alone,
 //! so ranges of markets are stepped read-only (`Reprice::stepped`) and the results written in
-//! market and cell order on the calling thread (`Reprice::apply_step`), each spoilage with them.
+//! market and cell order on the calling thread (`Reprice::apply_step`).
 //! A cell with agency stock quotes its shelf with the pass's shared conversion draft, so it is
 //! stepped there as before; when any currency pair is in play every cell is, and so with
 //! `Reprice::step_markets` 0 (tests compare against it).
@@ -70,18 +70,10 @@ impl Reprice {
         #[cfg(feature = "testing")]
         {
             let titles = b.fx.titles(b.markets, c);
-            let live = self.stepped(
-                s,
-                market,
-                c,
-                level,
-                b.markets,
-                i64::from(titles.open),
-                titles.physical,
-            );
+            let live = self.stepped(s, market, c, level, b.markets, i64::from(titles.open));
             assert_eq!(stepped, live, "surveyed price step differs from the cell's");
         }
-        self.apply_step(market, c, b, stepped);
+        self.apply_step(c, b, stepped);
     }
 
     fn survey_cell(
@@ -95,7 +87,7 @@ impl Reprice {
             return None;
         }
         let available = i64::from(kept.open);
-        Some(self.stepped(s, market, c, level, markets, available, kept.physical))
+        Some(self.stepped(s, market, c, level, markets, available))
     }
 
     /// The steps of the due markets in `range`, in cell order; `None` for a cell with agency

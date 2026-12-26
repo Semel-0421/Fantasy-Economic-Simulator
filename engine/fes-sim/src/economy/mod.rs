@@ -2,9 +2,16 @@
 pub mod coinage;
 pub mod coinage_split;
 pub mod coinage_system;
+pub mod credibility;
 pub mod credibility_math;
 pub mod currency;
 pub mod currency_system;
+pub mod debasement;
+pub mod emergency;
+pub mod fiscal;
+pub mod fiscal_math;
+pub mod fiscal_year;
+pub mod hoards;
 pub mod household_cash;
 pub mod households;
 pub mod layout;
@@ -15,12 +22,16 @@ pub mod metals_math;
 pub mod mining_rights;
 pub mod modifier_fold;
 pub mod modifiers;
+pub mod national_credibility;
 pub mod pricing;
+pub mod recoinage;
 pub(crate) mod settlement;
 pub mod sovereign_sales;
+pub mod standard_coin;
 pub mod treasure;
 pub mod treasure_demand;
 pub mod world_events;
+pub mod year_figures;
 
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
@@ -112,7 +123,8 @@ impl Module for EconomyModule {
         GoldStandardCurrencyModel::initialize(&mut currency, &db.config, seed);
         let nations = nodes.level_count(fes_core::WorldLevel::Nation) as usize;
         let households = HouseholdState::new(nodes, &map, &db.config);
-        let cash = HouseholdCash::new(nodes.count(), markets.cell_count());
+        let node_count = nodes.count();
+        let cash = HouseholdCash::new(node_count, markets.cell_count());
         b.services.add(flows)?;
         b.services
             .add(CurrencyModelService(Box::new(GoldStandardCurrencyModel)))?;
@@ -120,18 +132,29 @@ impl Module for EconomyModule {
         b.world.add(MarketModifierTable::default())?;
         b.world.add(currency)?;
         b.world.add(Coinage::new(nations, continents))?;
+        b.world.add(credibility::Credibility::new(
+            nations,
+            continents,
+            db.config.currency_standard_fineness_permille,
+        ))?;
+        b.world
+            .add(hoards::HouseholdHoards::new(node_count, continents))?;
+        b.world
+            .add(hoards::PlayerHoards::new(continents, nations))?;
         b.world.add(MiningRights::new(nations))?;
         b.world
             .add(treasure::Treasure::new(&db, b.services.get(), nations))?;
         b.world.add(metal_flows::MetalFlows::default())?;
         b.add_system(Box::new(treasure::TreasureSystem))?;
         b.world.add(households)?;
+        b.world.add(pricing::fresh::FreshGroups::default())?;
         b.world.add(cash)?;
         b.add_system(Box::new(WorldEventSystem))?;
         b.add_system(Box::new(ModifierFoldSystem))?;
         b.add_system(Box::<PricingSystem>::default())?;
         b.add_system(Box::new(CurrencySystem))?;
         b.add_system(Box::new(CoinageSystem))?;
+        b.add_system(Box::new(emergency::EmergencySystem))?;
         b.add_system(Box::new(MiningRightsSystem))?;
         b.add_system(Box::new(MintBidSystem))?;
         b.add_system(Box::new(sovereign_sales::SovereignSalesSystem::markets()))?;

@@ -6,7 +6,7 @@ use crate::agents::asset_prices::{share_price, venture_price, Refs};
 use crate::agents::columns::{read_list, write_col};
 use crate::agents::credit::{BondOffers, BondTable};
 use crate::agents::purses::PurseState;
-use crate::agents::ShareTable;
+use crate::agents::{ShareTable, ShortTable};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::HouseholdCash;
@@ -14,7 +14,9 @@ use crate::stats::{read_account_code, transfer, write_account_code, Account, Tra
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
+use fes_data::money::FIRST_FUND_UNIT_PRICE;
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// One row per bank, and the coins of every fund (`agents.funds`, version 1).
@@ -53,8 +55,8 @@ impl FundTable {
             coins: vec![0; groups],
             bank: banks.to_vec(),
             units: vec![0; n],
-            value_last_year: vec![fes_core::Fx::ONE_RAW; n],
-            price: vec![fes_core::Fx::ONE_RAW; n],
+            value_last_year: vec![FIRST_FUND_UNIT_PRICE.raw(); n],
+            price: vec![FIRST_FUND_UNIT_PRICE.raw(); n],
         }
     }
 
@@ -65,6 +67,22 @@ impl FundTable {
     /// The fund of `bank`.
     pub fn of_bank(&self, bank: i32) -> Option<usize> {
         self.bank.iter().position(|&b| b == bank)
+    }
+}
+
+impl FundUnits {
+    /// The units `holder` has in each of `funds` funds.
+    fn held_by(&self, holder: Account, funds: usize) -> Vec<i64> {
+        let mut held = vec![0; funds];
+        for (u, _) in self
+            .holder
+            .iter()
+            .enumerate()
+            .filter(|&(_, &h)| h == holder)
+        {
+            held[self.fund[u] as usize] += self.units[u];
+        }
+        held
     }
 }
 
@@ -175,7 +193,8 @@ pub fn fund_bank(holder: i32) -> Option<i32> {
 }
 
 /// What fund row `fund` holds: coins, bonds at remaining face, shares at their price (with the
-/// exchange premium) and venture shares at the venture price.
+/// exchange premium) and venture shares at the venture price, less what buying back its open
+/// shorts costs (DEC-152 S3); never below 0.
 pub fn fund_value(world: &WorldState, r: Refs, fund: usize) -> i64 {
     let funds = world.get::<FundTable>();
     let bank = funds.bank[fund];
@@ -198,16 +217,60 @@ pub fn fund_value(world: &WorldState, r: Refs, fund: usize) -> i64 {
             i64::from(ventures.shares[v]) * price
         })
         .sum();
-    funds.coins[bank as usize] + bond_value + share_value + venture_value
+    let shorts = super::fund_shorts::open_short_cost(world, r, fund);
+    (funds.coins[bank as usize] + bond_value + share_value + venture_value - shorts).max(0)
 }
 
-/// A unit's worth: the fund's value over its units, 1.0 with none out.
+/// `fund_value` of every fund row in one pass over the tables, each share priced once.
+pub(crate) fn fund_values(world: &WorldState, r: Refs) -> Vec<i64> {
+    let funds = world.get::<FundTable>();
+    let rows = funds.bank.iter().enumerate();
+    let row_of: BTreeMap<i32, usize> = rows.map(|(row, &bank)| (fund_holder(bank), row)).collect();
+    let coins = funds.bank.iter().map(|&bank| funds.coins[bank as usize]);
+    let mut values: Vec<i64> = coins.collect();
+    let mut prices = BTreeMap::new();
+    let mut worth = |facility: i32, count: i32| {
+        let price = prices.entry(facility);
+        i64::from(count) * *price.or_insert_with(|| share_price(world, r, facility as usize))
+    };
+    let bonds = world.get::<BondTable>();
+    for (holder, face) in bonds.holder.iter().zip(&bonds.face) {
+        if let Some(&row) = row_of.get(holder) {
+            values[row] += face;
+        }
+    }
+    let shares = world.get::<ShareTable>();
+    for (s, holder) in shares.holder.iter().enumerate() {
+        if let Some(&row) = row_of.get(holder) {
+            values[row] += worth(shares.facility[s], shares.count[s]);
+        }
+    }
+    let shorts = world.get::<ShortTable>();
+    for (s, seller) in shorts.seller.iter().enumerate() {
+        if let Some(&row) = row_of.get(seller).filter(|_| shorts.venture[s] == 0) {
+            values[row] -= worth(shorts.asset[s], shorts.shares[s]);
+        }
+    }
+    let ventures = world.get::<FundVentureShares>();
+    for (v, &fund) in ventures.fund.iter().enumerate() {
+        let price = venture_price(world, &r.db.config, ventures.venture[v] as usize);
+        values[fund as usize] += i64::from(ventures.shares[v]) * price;
+    }
+    values.into_iter().map(|value| value.max(0)).collect()
+}
+
+/// A unit's worth: the fund's value over its units, the first price with none out.
 pub fn unit_value(world: &WorldState, r: Refs, fund: usize) -> Fx {
-    let units = world.get::<FundTable>().units[fund];
+    price_at(world.get::<FundTable>().units[fund], || {
+        fund_value(world, r, fund)
+    })
+}
+
+fn price_at(units: i64, value: impl FnOnce() -> i64) -> Fx {
     if units <= 0 {
-        Fx::ONE
+        FIRST_FUND_UNIT_PRICE
     } else {
-        Fx::from_ratio(fund_value(world, r, fund), units)
+        Fx::from_ratio(value(), units)
     }
 }
 
@@ -327,7 +390,7 @@ impl Redeemed {
 }
 
 /// Gives back up to `units` of `holder`'s at this week's unit price, paying no more than the
-/// fund's coins; returns the coins paid. Units not paid for stay.
+/// fund's coins; returns the coins paid. Units not paid for stay, as do all of a fund worth nothing.
 pub fn redeem(world: &mut WorldState, fund: usize, holder: Account, units: i64) -> i64 {
     redeem_counted(world, fund, holder, units).paid
 }
@@ -341,7 +404,7 @@ pub fn redeem_counted(
 ) -> Redeemed {
     let (bank, price) = {
         let funds = world.get::<FundTable>();
-        (funds.bank[fund], funds.price[fund].max(1))
+        (funds.bank[fund], funds.price[fund])
     };
     let units = units.min(units_held(world, fund, holder)).max(0);
     let asked = units;
@@ -389,12 +452,11 @@ pub fn chosen_fund(world: &WorldState, config: &SimulationConfig, nation: i32) -
         })
 }
 
-/// The bank's fee for a week: the fund's value × `fund_fee_permille` / (1000 × 52), as far as
+/// The bank's fee for a week: the fund's `value` × `fund_fee_permille` / (1000 × 52), as far as
 /// the fund's coins go.
-fn take_fee(world: &mut WorldState, r: Refs, fund: usize) -> i64 {
+fn take_fee(world: &mut WorldState, config: &SimulationConfig, fund: usize, value: i64) -> i64 {
     let bank = world.get::<FundTable>().bank[fund];
-    let value = fund_value(world, r, fund);
-    let permille = i64::from(r.db.config.bank_fund_fee_permille);
+    let permille = i64::from(config.bank_fund_fee_permille);
     let fee =
         (i128::from(value) * i128::from(permille) / (1000 * i128::from(WEEKS_PER_YEAR))) as i64;
     transfer(
@@ -426,6 +488,19 @@ pub(crate) fn raise_coins(
     }
 }
 
+/// `raise_coins` for the fund of private bank `bank`, if it has one.
+pub(crate) fn raise_bank_fund_coins(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    r_turn: (Refs, i32),
+    bank: i32,
+    need: i64,
+) {
+    if let Some(fund) = world.get::<FundTable>().of_bank(bank) {
+        raise_coins(world, offers, r_turn, fund, need);
+    }
+}
+
 /// Each week: the unit prices, then the fee, then the households' subscriptions from idle money
 /// and their redemptions when short (rules P1–P6).
 pub(super) fn step(ctx: &mut SimContext) {
@@ -439,16 +514,23 @@ pub(super) fn step(ctx: &mut SimContext) {
     };
     let world = &mut ctx.world;
     let count = world.get::<FundTable>().count();
-    for fund in 0..count {
-        let price = unit_value(world, r, fund).raw();
+    // A price moves no holding and a fee only the coins of its own fund, so these values serve both.
+    let values = fund_values(world, r);
+    for (fund, &value) in values.iter().enumerate() {
         let funds = world.get_mut::<FundTable>();
+        let price = price_at(funds.units[fund], || value).raw();
         funds.price[fund] = price;
         if turn % WEEKS_PER_YEAR == 0 {
             funds.value_last_year[fund] = price;
         }
     }
+    for (fund, &value) in values.iter().enumerate() {
+        #[cfg(feature = "testing")]
+        assert_eq!(value, fund_value(world, r, fund), "a stale value of {fund}");
+        take_fee(world, &db.config, fund, value);
+    }
     for fund in 0..count {
-        take_fee(world, r, fund);
+        super::fund_shorts::short_step(world, &mut offers, (r, turn), fund);
     }
     let keep = i64::from(db.config.bond_keep_weeks);
     let mut redeemed = vec![Redeemed::default(); count];
@@ -492,15 +574,14 @@ fn redeem_holdings(
     redeemed: &mut [Redeemed],
 ) {
     let mut left = short;
-    for (fund, tally) in redeemed.iter_mut().enumerate() {
-        let held = units_held(world, fund, holder);
+    let all_held = world.get::<FundUnits>().held_by(holder, redeemed.len());
+    for ((fund, tally), held) in redeemed.iter_mut().enumerate().zip(all_held) {
         if held <= 0 || left <= 0 {
             continue;
         }
-        let price = world.get::<FundTable>().price[fund].max(1);
-        let units =
-            held.min((i128::from(left) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64);
-        let worth = (i128::from(units) * i128::from(price) / i128::from(Fx::ONE_RAW)) as i64;
+        let price = world.get::<FundTable>().price[fund];
+        let units = held.min(units_for(left, price.max(1)));
+        let worth = worth_of(units, price);
         raise_coins(world, offers, (r, turn), fund, worth);
         let got = redeem_counted(world, fund, holder, units);
         tally.add(got);

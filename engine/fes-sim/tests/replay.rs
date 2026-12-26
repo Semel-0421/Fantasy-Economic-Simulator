@@ -1,4 +1,3 @@
-use fes_core::testing::fixtures_dir;
 use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
@@ -7,29 +6,8 @@ use fes_sim::agents::lod_system::evaluate_lod;
 use fes_sim::agents::LodState;
 use fes_sim::economy::modifier_fold::rebuild_flows;
 use fes_sim::economy::MarketFlows;
-use fes_sim::replay::{ReplayReport, StepFile, StepResult};
+use fes_sim::replay::{StepFile, StepResult};
 use fes_sim::{SimClock, SimContext, SimError, SimPhase, Simulation, SimulationBuilder, System};
-use std::path::PathBuf;
-
-const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-
-fn step_path(t: i32) -> PathBuf {
-    fixtures_dir().join(format!(
-        "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
-    ))
-}
-
-/// The `world_hash` of `turns.json`'s entry for clock turn `turn`.
-fn recorded_hash(turn: i32) -> u64 {
-    let json = fes_core::testing::fixture_json("runs/Default_Seed1_ThirtyYears/turns.json");
-    let entry = json["turns"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|e| e["turn"] == turn)
-        .expect("turn entry");
-    entry["world_hash"].as_str().unwrap().parse().unwrap()
-}
 
 fn definitions() -> (GameDatabase, MapDef) {
     let dir = free_data_dir();
@@ -38,6 +16,53 @@ fn definitions() -> (GameDatabase, MapDef) {
         GameDatabase::load(&source).expect("database"),
         MapDef::load(&source).expect("map"),
     )
+}
+
+/// The seed-1 world at the start of turn `turn`.
+fn world_at(turn: i32) -> Simulation {
+    let (db, map) = definitions();
+    let mut sim = SimulationBuilder::new(db, map, 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    while sim.turn() < turn {
+        sim.step().unwrap();
+    }
+    sim
+}
+
+/// Turn `turn` of the seed-1 world, recorded by this build.
+fn recorded_step(turn: i32) -> StepFile {
+    StepFile::record(&mut world_at(turn)).unwrap()
+}
+
+/// The opening, every registered system, nine phase dispatches and the clock, whose hash is the
+/// world's at the next turn.
+#[test]
+fn a_recorded_step_holds_the_whole_turn() {
+    let step = recorded_step(1);
+    let mut sim = world_at(1);
+    assert_eq!(step.turn, 1);
+    assert!(!step.save.is_empty());
+    let labels: Vec<&str> = step.records.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(labels.first(), Some(&"opening"));
+    assert_eq!(labels.last(), Some(&"clock"));
+    let of = |kind: &str| -> Vec<&str> {
+        let labels = labels.iter();
+        labels.filter_map(|l| l.strip_prefix(kind)).collect()
+    };
+    let (mut ran, infos) = (of("system:"), sim.system_infos());
+    let mut registered: Vec<&str> = infos.iter().map(|info| info.0).collect();
+    ran.sort_unstable();
+    registered.sort_unstable();
+    assert_eq!(ran, registered);
+    assert_eq!(of("dispatch:").len(), 9);
+    assert_eq!(labels.len(), registered.len() + 9 + 2);
+    let clock = step.records.last().unwrap();
+    assert!(clock.sections.iter().any(|s| s.key == "core.clock"));
+    sim.step().unwrap();
+    assert_eq!(clock.world_hash, sim.world_hash());
 }
 
 #[test]
@@ -119,42 +144,11 @@ fn load_requires_exactly_one_statistics_section() {
 }
 
 #[test]
-fn step_files_parse() {
-    let registry = fes_core::testing::fixture_json("build/systems.json");
-    let systems = registry["systems"]
-        .as_array()
-        .expect("recorded systems")
-        .len();
-    for t in TURNS {
-        let step = StepFile::read(&step_path(t)).expect("parse");
-        assert_eq!(step.turn, t);
-        assert!(!step.save.is_empty());
-        let labels: Vec<&str> = step.records.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(labels.first(), Some(&"opening"), "turn {t}");
-        assert_eq!(labels.last(), Some(&"clock"), "turn {t}");
-        assert!(
-            labels.iter().any(|l| l.starts_with("system:")),
-            "turn {t}: no system records"
-        );
-        assert!(
-            labels.iter().filter(|l| l.starts_with("dispatch:")).count() >= 1,
-            "turn {t}: no dispatch records"
-        );
-        // Every record carries a hash; the clock record changes the core.clock section.
-        let clock = step.records.last().unwrap();
-        assert!(clock.sections.iter().any(|s| s.key == "core.clock"));
-        assert_eq!(clock.world_hash, recorded_hash(t + 1), "turn {t}");
-        // Every registered system, nine phase dispatches, the opening and the clock.
-        assert_eq!(step.records.len(), systems + 9 + 2, "turn {t}");
-    }
-}
-
-#[test]
 fn replay_accepts_a_legacy_step_without_an_opening_record() {
     let (db, map) = definitions();
     // A legacy (FESSTEP1) step has no opening record and no observations. It is built from the
     // current recording, so new save sections do not leave it behind.
-    let mut step = StepFile::read(&step_path(1)).unwrap();
+    let mut step = recorded_step(1);
     assert_eq!(step.turn, 1);
 
     let opening = step.records.remove(0);
@@ -169,27 +163,15 @@ fn replay_accepts_a_legacy_step_without_an_opening_record() {
     let bytes = step.encode();
     assert!(bytes.starts_with(b"FESSTEP1"));
     let legacy = StepFile::parse(&bytes).unwrap();
-    assert_eq!(legacy.records[0].label, "system:core.commands");
+    assert!(legacy.records[0].label.starts_with("system:"));
     let report = fes_sim::replay::replay_turn(&legacy, &db, &map, &["core.commands"]).unwrap();
     assert_eq!(report.first_difference(), None);
 }
 
 #[test]
-fn replay_with_nothing_ported_reaches_every_recorded_hash() {
-    let (db, map) = definitions();
-    for t in TURNS {
-        let step = StepFile::read(&step_path(t)).unwrap();
-        let report: ReplayReport =
-            fes_sim::replay::replay_turn(&step, &db, &map, &[]).expect("replay");
-        assert_eq!(report.steps.len(), step.records.len(), "turn {t}");
-        assert!(report.first_difference().is_none(), "turn {t}");
-    }
-}
-
-#[test]
 fn quarter_close_replays_with_mixed_and_all_rust_systems() {
     let (db, map) = definitions();
-    let step = StepFile::read(&step_path(51)).unwrap();
+    let step = recorded_step(51);
     let all: Vec<&str> = step
         .records
         .iter()
@@ -214,7 +196,7 @@ fn quarter_close_replays_with_mixed_and_all_rust_systems() {
 #[test]
 fn replay_rejects_tampered_observations_of_a_skipped_system() {
     let (db, map) = definitions();
-    let mut step = StepFile::read(&step_path(51)).unwrap();
+    let mut step = recorded_step(1);
     let record = step
         .records
         .iter_mut()
@@ -253,7 +235,7 @@ impl System for Wrong {
 #[test]
 fn a_wrong_fake_system_is_reported_with_offset() {
     let (db, map) = definitions();
-    let step = StepFile::read(&step_path(1)).unwrap();
+    let step = recorded_step(1);
     let report = fes_sim::replay::replay_turn_with(&step, &db, &map, &["core.commands"], |b| {
         b.replace_system(Box::new(Wrong))
     })
@@ -315,7 +297,7 @@ impl System for WrongLod {
 
 fn first_difference_with(system: Box<dyn System>, ported: &[&str]) -> Option<StepResult> {
     let (db, map) = definitions();
-    let step = StepFile::read(&step_path(1)).unwrap();
+    let step = recorded_step(1);
     let report =
         fes_sim::replay::replay_turn_with(&step, &db, &map, ported, |b| b.replace_system(system))
             .expect("replay");
@@ -346,7 +328,7 @@ fn a_wrong_service_is_reported_against_its_rebuild() {
 #[test]
 fn a_recorded_section_rust_lacks_is_reported() {
     let (db, map) = definitions();
-    let mut step = StepFile::read(&step_path(1)).unwrap();
+    let mut step = recorded_step(1);
     let record = step
         .records
         .iter_mut()

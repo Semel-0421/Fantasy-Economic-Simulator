@@ -488,6 +488,48 @@
     }
   },
   {
+    "Debased": {
+      "nation": 1,
+      "old_fineness": 1000,
+      "new_fineness": 900,
+      "year": 12
+    }
+  },
+  {
+    "EmergencyStarted": {
+      "nation": 1,
+      "kind": 1,
+      "year": 12
+    }
+  },
+  {
+    "EmergencyEnded": {
+      "nation": 1,
+      "kind": 1,
+      "year": 12
+    }
+  },
+  {
+    "RecoinageStarted": {
+      "nation": 1,
+      "year": 12
+    }
+  },
+  {
+    "RecoinageCompleted": {
+      "nation": 1,
+      "year": 12
+    }
+  },
+  {
+    "StandardCoinChanged": {
+      "continent": 0,
+      "issuer": 1,
+      "fineness": 900,
+      "year": 12
+    }
+  },
+  {
     "CommandApplied": {
       "command": "BuyShip",
       "turn": 3

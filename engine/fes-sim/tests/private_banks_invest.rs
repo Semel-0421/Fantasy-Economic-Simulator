@@ -86,7 +86,8 @@ fn customer_coins(sim: &Simulation) -> [i64; 4] {
 
 #[test]
 fn customer_accounts_are_never_invested() {
-    let mut sim = build_sample(&["credit.bill_producers,1"]);
+    // A world whose first large bill comes well within the two years.
+    let mut sim = common::build(&common::sample_config(&["credit.bill_producers,1"]), 5);
     let [postal, _] = banks(&sim);
     let savers = savers(&mut sim, 3, 10_000);
     deposit(&mut sim.context_mut().world, savers[0], postal, 10_000);
@@ -173,6 +174,7 @@ fn coupons_and_dividends_reach_the_banks_capital() {
             seats,
             &services.database,
             &[(f, was)],
+            (&mut BondOffers::default(), 0),
         );
     }
     let config = &sim.context().services.database.config;

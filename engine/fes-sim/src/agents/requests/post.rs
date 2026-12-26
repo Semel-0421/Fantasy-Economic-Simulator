@@ -1,14 +1,16 @@
 //! Facilities post requests (economy-flow spec 6.2, 6.3) and unfilled rewards rise.
 //!
 //! A facility posts for an input or an aid (tools, seed) when its store holds less than
-//! `request.store_weeks` of the recipe's weekly need and the market of its own cell cannot cover a
+//! `request.store_weeks` (one week of a perishable) of the recipe's weekly need and the market of its own cell cannot cover a
 //! week of it (stock below the need), so the market comes first (spec 6.7) and the board covers
 //! the shortfall. It asks for what tops the store up to that many weeks, less what it already
 //! asked for.
 use super::{player, settle, town};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
+use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
-use crate::agents::groups::business_blocked;
+use crate::agents::groups::{business_blocked, HABIT_FRUGAL};
+use crate::agents::production::aid_habit;
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::{AidTerms, Lines, AID_LINE};
 use crate::agents::production::lines_cache::shared_lines;
@@ -19,6 +21,7 @@ use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
+use crate::seasons::spoilage::store_weeks;
 use crate::world::{NodeTable, WorldState};
 use fes_core::{Fx, GoodId};
 use fes_data::database::GameDatabase;
@@ -125,7 +128,7 @@ pub fn economics(
     }
     let tier = db.facilities[facilities.def_index[f] as usize].tier as usize;
     let upkeep = c.facility_upkeep[tier] * i64::from(facilities.level[f])
-        + Fx::mul_int_raw(wage_base, c.facility_output_wage.raw());
+        + Fx::mul_int_clamped(wage_base, c.facility_output_wage.raw());
     Economics {
         output,
         upkeep,
@@ -177,13 +180,18 @@ impl EconomicsMemo {
     }
 }
 
-/// The start reward: the market price plus the premium, at least one coin more.
+/// The start reward: the market price plus the premium, at least `LEAST_REQUEST_PREMIUM` more.
 pub fn start_reward(db: &GameDatabase, price: i64) -> i64 {
     let premium = i64::from(db.config.request_start_premium_permille);
     if premium == 0 {
         return price;
     }
-    price + ((price * premium + 999) / 1000).max(1)
+    price + ((price * premium + 999) / 1000).max(fes_data::money::LEAST_REQUEST_PREMIUM)
+}
+
+/// A reward after a week unfilled.
+pub(super) fn risen(reward: i64, rise_permille: i64) -> i64 {
+    reward + ((reward * rise_permille + 999) / 1000).max(fes_data::money::LEAST_REQUEST_RISE)
 }
 
 /// The per-unit price of line `k` at which the facility's outputs just cover its inputs and upkeep
@@ -210,19 +218,24 @@ pub fn spendable(db: &GameDatabase, cash: i64, e: &Economics) -> i64 {
 }
 
 /// The most an NPC facility pays a unit of line `k`: below its aid's gain over `need` units for an
-/// aid (the production job's profit test), unbounded for an input or a player's facility.
+/// aid (the production job's profit test), unbounded for an input or a player's facility. A frugal
+/// owner never asks for its aid (design 5.3), so a request it has open just expires.
 fn aid_reward_limit(
-    db: &GameDatabase,
-    (facilities, markets): (&FacilityTable, &MarketStore),
+    (db, world): (&GameDatabase, &WorldState),
     (lines, k): (&Lines, usize),
     (f, output, need): (usize, Fx, i64),
 ) -> i64 {
+    let (facilities, markets) = (world.get::<FacilityTable>(), world.get::<MarketStore>());
     if lines.is_input[k] != AID_LINE || facilities.owner[f] == OWNER_PLAYER {
         return i64::MAX;
     }
+    if aid_habit(world, db, f) == HABIT_FRUGAL {
+        return i64::MIN;
+    }
+    // Customary and mandated owners keep the profit limit: "whenever in stock" is market stock.
     let terms = AidTerms::of(&db.config);
     let gain = lines.aid_gain(f, output, &markets.price, terms, lines.recipe_cap(f));
-    (gain - 1).div_euclid(need.max(1))
+    (gain - fes_data::money::LEAST_AID_GAIN).div_euclid(need.max(1))
 }
 
 /// Whether the facility may post at all this week.
@@ -275,9 +288,9 @@ fn raise_rewards(ctx: &mut SimContext, db: &GameDatabase, lines: &Lines, memo: &
         ctx.world.probe().count(Counter::RequestsFacilityPriced, 1);
         let e = memo.get(db, facilities, markets, lines, f);
         let need = units(lines, k, e.output);
-        let limit = aid_reward_limit(db, (facilities, markets), (lines, k), (f, e.output, need));
+        let limit = aid_reward_limit((db, &ctx.world), (lines, k), (f, e.output, need));
         let cap = reward_cap(db, markets, lines, &e, k).min(limit);
-        let mut next = (q.reward + ((q.reward * rise + 999) / 1000).max(1)).min(cap);
+        let mut next = risen(q.reward, rise).min(cap);
         let room = spendable(db, facilities.cash[f], &e) / q.outstanding();
         next = next.min(q.reward + room);
         if next <= q.reward {
@@ -318,6 +331,7 @@ fn post_requests(
         let board = ctx.world.get::<RequestBoard>();
         let facilities = ctx.world.get::<FacilityTable>();
         if !may_post(board, facilities, f)
+            || is_closing(&ctx.world, f)
             || (facilities.owner[f] == OWNER_PLAYER && !ctx.player_started())
             || business_blocked(&ctx.world, Account::Facility(f as i32))
         {
@@ -442,9 +456,10 @@ fn post_for_line(
     let existing = board.find(poster, good);
     let asked = existing.map_or(0, |r| board.requests()[r].outstanding());
     let held = ctx.world.get::<InputStore>().held(f, good);
-    let want = i64::from(db.config.request_store_weeks) * need - held - asked;
+    let weeks = store_weeks(db, good, db.config.request_store_weeks);
+    let want = i64::from(weeks) * need - held - asked;
     let reward = existing.map_or_else(|| start_reward(db, price), |r| board.requests()[r].reward);
-    if reward > aid_reward_limit(db, (facilities, markets), (lines, k), (f, output, need)) {
+    if reward > aid_reward_limit((db, &ctx.world), (lines, k), (f, output, need)) {
         return; // an aid that would not pay at the reward
     }
     let cash = facilities.cash[f];

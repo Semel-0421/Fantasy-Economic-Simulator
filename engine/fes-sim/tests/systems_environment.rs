@@ -1,10 +1,9 @@
 //! `agents.lod`, `economy.world_events` and `economy.modifier_fold` against the recorded C# turns,
 //! plus unit tests ported from the C# suites (`EconomyTests`, `SimulationTests`, `MerchantTests`).
-use fes_core::testing::fixtures_dir;
 use fes_core::testing::flat_free_data_dir as free_data_dir;
 use fes_core::{Fx, WorldLevel};
-use fes_data::database::{GameDatabase, CONFIG_FILE, EVENTS_FILE};
-use fes_data::{DataError, DataSource, FileDataSource, MapDef};
+use fes_data::database::{CONFIG_FILE, EVENTS_FILE};
+use fes_data::{DataError, DataSource, FileDataSource};
 use fes_sim::agents::lod_system::evaluate_lod;
 use fes_sim::agents::{FacilityTable, LodState, PlayerState};
 use fes_sim::economy::modifier_fold::fold_multipliers;
@@ -15,14 +14,6 @@ use std::path::PathBuf;
 
 fn data_dir() -> PathBuf {
     free_data_dir()
-}
-
-fn definitions() -> (GameDatabase, MapDef) {
-    let source = FileDataSource::new(data_dir());
-    (
-        GameDatabase::load(&source).expect("database"),
-        MapDef::load(&source).expect("map"),
-    )
 }
 
 /// The shipped data with some files replaced (C# `TestWorlds.SampleWith`).
@@ -96,13 +87,7 @@ fn modifier_fold_runs_after_events_and_multiplies_the_subtree() {
 
 #[test]
 fn fold_multiplies_in_list_order_with_round_shift_and_category_filter() {
-    let (db, map) = definitions();
-    let sim = Simulation::load(
-        db,
-        map,
-        &std::fs::read(fixtures_dir().join("runs/Default_Seed1_ThirtyYears/start.save")).unwrap(),
-    )
-    .unwrap();
+    let sim = sim_with(Vec::new(), 1);
     let nodes = sim.context().services.get::<NodeTable>();
     let region = nodes.level_start(WorldLevel::Region);
     let at = |node: i32, category: i32, target: fes_data::defs::ModifierTarget, raw: i64| {

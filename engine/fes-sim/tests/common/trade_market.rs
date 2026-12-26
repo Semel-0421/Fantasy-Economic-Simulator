@@ -68,7 +68,7 @@ fn market_at(mut sim: Simulation, node: i32, shelf: i32, old: i32) -> Market {
     let ctx = sim.context_mut();
     let player = ctx.world.get_mut::<PlayerState>();
     player.node = node;
-    player.coins.fill(10_000);
+    player.coins.fill(1_000_000);
     let groups = ctx.world.get_mut::<GroupTable>();
     for g in 0..groups.count() {
         if groups.node[g] == node && groups.kind[g] == KIND_WHOLESALER {
@@ -76,8 +76,8 @@ fn market_at(mut sim: Simulation, node: i32, shelf: i32, old: i32) -> Market {
         }
     }
     let dealer = groups.add_wholesaler(node) as usize;
-    groups.cash[dealer] = 10_000;
-    ctx.world.get_mut::<HouseholdCash>().cash.fill(500);
+    groups.cash[dealer] = 1_000_000;
+    ctx.world.get_mut::<HouseholdCash>().cash.fill(50_000);
     if old > 0 {
         ctx.world
             .get_mut::<CargoTable>()
@@ -86,8 +86,8 @@ fn market_at(mut sim: Simulation, node: i32, shelf: i32, old: i32) -> Market {
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(node as usize, good).unwrap();
     markets.good_base_demand[good as usize] = 400;
-    markets.good_base_price[good as usize] = 10;
-    markets.price[cell] = 10;
+    markets.good_base_price[good as usize] = 1_000;
+    markets.price[cell] = 1_000;
     clear_market_cell(markets, cell);
     if shelf > 0 {
         assert!(markets.consign_owned(cell, seller, shelf));

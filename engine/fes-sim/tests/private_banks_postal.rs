@@ -80,7 +80,7 @@ fn postage_follows_population() {
         }
         population[nodes[0] as usize] += people - share * nodes.len() as i64;
     }
-    world.get_mut::<HouseholdCash>().cash.fill(1_000_000);
+    world.get_mut::<HouseholdCash>().cash.fill(100_000_000);
     world.journal.clear();
     collect_postage(world, &config);
     let postage = [0, 1].map(|nation| {
@@ -89,7 +89,7 @@ fn postage_follows_population() {
         let paid = records.filter(|r| r.payee == bank && matches!(r.payer, Account::Households(_)));
         paid.map(|r| r.amount).sum::<i64>()
     });
-    assert_eq!(postage, [400, 200], "2 for every 1000 people");
+    assert_eq!(postage, [40_000, 20_000], "200 for every 1000 people");
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn groups_pay_postage_for_what_they_run() {
     let config = sim.context().services.database.config.clone();
     let world = &mut sim.context_mut().world;
     let group = world.get::<FacilityTable>().group[0];
-    world.get_mut::<GroupTable>().cash[group as usize] = 10_000;
+    world.get_mut::<GroupTable>().cash[group as usize] = 1_000_000;
     let merchants = &world.get::<AgentTable>().group;
     let rows = merchants.iter().filter(|&&g| g == group).count();
     let facilities = world.get_mut::<FacilityTable>();
@@ -199,7 +199,7 @@ fn groups_pay_postage_for_what_they_run() {
         collect_postage(world, &config);
         let records = world.journal.records().iter();
         let paid = records.filter(|r| r.payer == Account::Group(group));
-        assert_eq!(paid.map(|r| r.amount).sum::<i64>(), units as i64);
+        assert_eq!(paid.map(|r| r.amount).sum::<i64>(), 100 * units as i64);
     }
 }
 

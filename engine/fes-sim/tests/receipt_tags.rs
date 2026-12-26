@@ -10,6 +10,7 @@ use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::receipts::{ReceiptBook, Side};
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
 use fes_sim::commands::travel::Travel;
+use fes_sim::economy::pricing::fresh::FreshGroups;
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::Account;
 use fes_sim::world::NodeTable;
@@ -104,7 +105,7 @@ fn different_tags_never_merge() {
         .filter(|l| l.0 == PLAYER_CART)
         .map(|l| l.2.basis.unwrap().book)
         .collect();
-    assert_eq!(books, [20, 30]);
+    assert_eq!(books, [2_000, 3_000]);
 }
 
 #[test]
@@ -197,17 +198,18 @@ fn queued_sell_skips_this_turns_purchase() {
     assert_eq!(m.in_cart(), 3);
 }
 
-/// Restores demand for the good at the player's market: a funded dealer and no shelf stock
-/// but the player's own.
+/// Restores demand for the good at the player's market: a funded dealer, no shelf stock but the
+/// player's own and no food shares, which last week settled at the old demand.
 fn refresh_demand(m: &mut Market) {
     let ctx = m.sim.context_mut();
     let groups = ctx.world.get_mut::<GroupTable>();
     let dealer = groups.add_wholesaler(m.node) as usize;
-    groups.cash[dealer] = 10_000;
-    ctx.world.get_mut::<HouseholdCash>().cash.fill(500);
+    groups.cash[dealer] = 1_000_000;
+    ctx.world.get_mut::<HouseholdCash>().cash.fill(50_000);
+    *ctx.world.get_mut::<FreshGroups>() = FreshGroups::default();
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(m.node as usize, m.good).unwrap();
-    markets.price[cell] = 10;
+    markets.price[cell] = 1_000;
     for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
         if !matches!(lot.owner, Account::Player(_)) {
             markets.withdraw_owned(cell, lot.owner, lot.units);
@@ -248,6 +250,7 @@ fn carried_cargo_sells_after_arrival() {
         .find(|&destination| {
             let trip = Travel {
                 destination,
+                way: None,
                 guards: true,
                 insurance: false,
             };
@@ -256,6 +259,7 @@ fn carried_cargo_sells_after_arrival() {
         .expect("a reachable market");
     m.sim.queue(Box::new(Travel {
         destination,
+        way: None,
         guards: true,
         insurance: false,
     }));

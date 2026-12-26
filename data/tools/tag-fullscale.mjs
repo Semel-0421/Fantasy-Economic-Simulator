@@ -1,7 +1,5 @@
-// Writes the `tags` column of data/fullscale/map_nodes.csv by a fixed rule (catalogue spec 5):
-//   - every village: one terrain tag (plains, pasture, forest, hills, mountain or coast), and a second
-//     one for about 45% of villages. The full-scale map has no ports, so `coast` is a terrain tag
-//     like the others here, by the same hash rule (the free-mode rule, coast only at ports, does not apply);
+// Writes the specialties in the `tags` column of data/fullscale/map_nodes.csv by a fixed rule
+// (catalogue spec 5), behind the terrain tags, which Tools/map-tiles reads off the map:
 //   - each specialty tag (sp_*): one or two regions chosen from the tag name, then about 1.5% of all
 //     villages, taken inside those regions;
 //   - aether_vein: about 3% of villages;
@@ -13,7 +11,6 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const TERRAIN = ['plains', 'pasture', 'forest', 'hills', 'mountain', 'coast'];
 const SPECIALTIES = [
   'sp_saffra', 'sp_mirel', 'sp_luneth', 'sp_varn', 'sp_elowen',
   'sp_solith', 'sp_argen', 'sp_keshite', 'sp_dravine', 'sp_mythar',
@@ -22,7 +19,6 @@ const ADDED_SITES = {
   sp_solith: ['k0n1r0c0v2', 'k0n2r0c0v0', 'k2n0r0c0v0', 'k2n3r0c0v0', 'k3n0r0c0v0', 'k3n3r0c0v1', 'k4n1r0c0v0', 'k4n3r0c0v4'],
   sp_argen: ['k0n0r0c1v4', 'k0n4r0c0v3', 'k2n1r0c1v1', 'k2n2r0c3v2', 'k3n1r1c2v4', 'k3n4r0c2v1'],
 };
-const SECOND_TERRAIN_PERMILLE = 450;
 const AETHER_PERMILLE = 30;
 // Villages inside the chosen regions that get the tag: about 19 of 1250 in all.
 const ONE_REGION_PERMILLE = 760;
@@ -85,13 +81,7 @@ export function tagFile(text) {
     const key = r[keyCol];
     let tags = '';
     if (level.get(key) === 'Village') {
-      const h = fnv1a(key);
-      const list = [];
-      const first = h % TERRAIN.length;
-      list.push(TERRAIN[first]);
-      if (fnv1a(key + '|second') % 1000 < SECOND_TERRAIN_PERMILLE) {
-        list.push(TERRAIN[(first + 1 + (fnv1a(key + '|which') % (TERRAIN.length - 1))) % TERRAIN.length]);
-      }
+      const list = (r[tagsCol] ?? '').split('|').filter((tag) => tag && tag !== 'aether_vein' && !SPECIALTIES.includes(tag));
       for (const tag of SPECIALTIES) {
         const rule = home.get(tag);
         const drawn = rule.regions.has(regionOf(key)) && fnv1a(key + '|' + tag) % 1000 < rule.permille;

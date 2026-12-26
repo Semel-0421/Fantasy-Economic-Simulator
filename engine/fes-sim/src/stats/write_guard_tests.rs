@@ -12,6 +12,8 @@ const CASH_FIELDS: &[&str] = &[
     "facility_cash",
     "group_cash",
     "bank_reserve",
+    "fund",
+    "crown",
 ];
 
 fn after_index(text: &str) -> Option<&str> {
@@ -76,8 +78,11 @@ fn allowed(path: &str, line: &str) -> bool {
                 && !line.contains(".fill(")
                 && !line.contains(".clear(")
         }
-        // The nobles' purses, moved out for a buying job and put back.
-        "economy/sovereign_sales.rs" => line == "nobles.cash = self.noble_cash;",
+        // The nobles' and the crowns' purses, moved out for a buying job and put back.
+        "economy/sovereign_sales.rs" => matches!(
+            line,
+            "nobles.cash = self.noble_cash;" | "fiscal.crown = self.crown_cash;"
+        ),
         // Version three restores a world in which the legacy wallet has no balance.
         "agents/purses.rs" => line == "self.float.fill(0);",
         // Opening allocation held in a temporary table before it enters the world.
@@ -113,6 +118,10 @@ fn allowed(path: &str, line: &str) -> bool {
                 | "balance.cash += convert(amount, rates.continent(merchants.home[a]), group);"
                 | "out[bank as usize].cash += coins;"
         ),
+        // Not coins: the fund a holding of units belongs to, and the crown's stock of pieces.
+        "agents/private_banks/fund.rs" => line == "units.fund.push(fund as i32);",
+        "agents/share_capital/companies.rs" => line == "held.fund.push(fund as i32);",
+        "economy/treasure.rs" => line == "t.crown = vec![0; k * nations];",
         _ => false,
     }
 }
@@ -131,6 +140,9 @@ fn scan(root: &Path, directory: &Path, violations: &mut Vec<String>) {
             .replace('\\', "/");
         if !relative.ends_with(".rs")
             || relative.ends_with("_tests.rs")
+            // Modules the package of the merchant exits declares under `cfg(test)`.
+            || relative.ends_with("/tests.rs")
+            || relative.ends_with("/rig.rs")
             || relative.starts_with("testing/")
             || relative == "testing.rs"
             || relative == "stats/journal.rs"

@@ -2,18 +2,20 @@
 use crate::common;
 
 use common::bank_kit::*;
-use common::banks::{assert_shares_identity, player_at_branch, set_deposit};
+use common::banks::{assert_shares_identity, player_at_branch};
 use common::{assert_conserved, build_sample};
 use fes_core::Fx;
+use fes_data::money::LEAST_SHARE_PRICE;
 use fes_data::FileDataSource;
 use fes_sim::agents::asset_prices::{
-    asking_price, households_holder, list_shares, share_fundamental, share_price, PLAYER_HOLDER,
+    asking_price, households_holder, list_shares, share_fundamental, share_price, Refs,
+    PLAYER_HOLDER,
 };
 use fes_sim::agents::banks::AuctionTable;
 use fes_sim::agents::credit_system::working_cash_need;
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::loans::NpcLoanTable;
-use fes_sim::agents::private_banks::fund::{fund_holder, FundVentureShares};
+use fes_sim::agents::private_banks::fund::{fund_holder, FundTable, FundVentureShares};
 use fes_sim::agents::private_banks::lender::LenderId;
 use fes_sim::agents::private_banks::shares::BankShareTable;
 use fes_sim::agents::production::bankruptcy::go_bankrupt;
@@ -22,10 +24,11 @@ use fes_sim::agents::share_capital::{
     facility_debt, lent_share_limit, outside_equity, outstanding, quarterly_share_changes,
     IssueRight, ShareCapital, ShareChange, ShareChangeRecord, ShareCountChanged, ShareIssuer,
 };
+use fes_sim::agents::share_income::{Holding, ShareIncome};
 use fes_sim::agents::ventures::pay_out_venture;
 use fes_sim::agents::{
-    AssetMarkets, BankState, FacilityTable, GroupTable, IncomeTaxState, LoanTable, ShareTable,
-    ShortTable, VentureTable,
+    AssetMarkets, FacilityTable, GroupTable, IncomeTaxState, LoanTable, ShareTable, ShortTable,
+    VentureTable,
 };
 use fes_sim::commands::securities::TakeUpRight;
 use fes_sim::pipeline::System;
@@ -86,7 +89,7 @@ fn own(sim: &Simulation, f: usize) -> i64 {
 }
 
 fn shorted(sim: &Simulation, f: usize) -> i64 {
-    i64::from(sim.world().get::<ShortTable>().held(false, f as i32))
+    sim.world().get::<ShortTable>().total_held(false, f as i32)
 }
 
 /// Moves `n` of the group's own shares of `f` to `holder`.
@@ -118,23 +121,37 @@ fn group_cash(sim: &mut Simulation, g: i32, coins: i64) {
     issue(sim, coins - had);
 }
 
-/// The player's deposit at the nation's exchange bank, the change counted as issued.
+/// The player's demand deposit at the margin bank (the nation's postal bank).
+fn margin_deposit(sim: &Simulation) -> i64 {
+    let vault = Account::BankVault(banks(sim)[0]);
+    fes_sim::agents::private_banks::deposits::player_deposit_in(sim.world(), vault)
+}
+
+/// Sets the player's demand deposit at the margin bank, the change counted as issued.
 fn give_deposit(sim: &mut Simulation, coins: i64) {
-    let had = sim.world().get::<BankState>().player_deposit[NATION];
-    set_deposit(
-        sim.context_mut().world.get_mut::<BankState>(),
-        NATION,
-        coins,
-    );
-    issue(sim, coins - had);
+    use fes_sim::agents::private_banks::deposits::{deposit, withdraw};
+    let had = margin_deposit(sim);
+    let (bank, c) = (banks(sim)[0], continent(sim));
+    let purse = Account::Player(c as i32);
+    if coins > had {
+        sim.context_mut()
+            .world
+            .get_mut::<fes_sim::agents::PlayerState>()
+            .coins[c] += coins - had;
+        issue(sim, coins - had);
+        deposit(&mut sim.context_mut().world, purse, bank, coins - had);
+    } else {
+        withdraw(&mut sim.context_mut().world, purse, bank, had - coins);
+    }
 }
 
 /// The player sold `n` shares of `f` short for `proceeds`; the households hold them.
 fn short(sim: &mut Simulation, f: usize, n: i32, proceeds: i64) {
     hand(sim, f, households(), n);
+    let bank = banks(sim)[0];
     let shorts = sim.context_mut().world.get_mut::<ShortTable>();
-    shorts.add(false, f as i32, NATION as i32, n);
-    let r = shorts.find(false, f as i32).unwrap();
+    shorts.add(PLAYER_HOLDER, false, f as i32, bank, n);
+    let r = shorts.find(PLAYER_HOLDER, false, f as i32).unwrap();
     shorts.proceeds[r] = proceeds;
 }
 
@@ -279,9 +296,14 @@ fn venture_payout_goes_by_shares_outstanding() {
     issue(&mut sim, 2_000);
     let coins = player_income(&sim);
     let nation = NATION as i32;
-    with(&mut sim, |w, config| {
-        pay_out_venture(w, config, nation, v, 2_000)
-    });
+    let ctx = sim.context_mut();
+    let r = Refs {
+        db: &ctx.services.database,
+        nodes: ctx.services.get::<fes_sim::world::NodeTable>(),
+        banks: ctx.services.get::<fes_sim::world::NodeBanks>(),
+    };
+    let offers = &mut fes_sim::agents::credit::BondOffers::default();
+    pay_out_venture(&mut ctx.world, (offers, r, 0), nation, v, 2_000);
     assert_eq!(player_income(&sim) - coins, 200);
     assert_conserved(&sim, "after the payout");
 }
@@ -314,7 +336,14 @@ fn consolidation_keeps_every_part_and_pays_remainders() {
     group_cash(&mut sim, g, 1_000_000);
     let paid = 5 * fundamental(&sim, f);
     let coins = player_income(&sim);
+    let owned = Holding::Facility(f as i32);
+    let income = sim.context_mut().world.get_mut::<ShareIncome>();
+    income.opened(owned, 2_500);
     assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    // The five shares settled in coins are closed at their cost; the rest keeps its own.
+    let income = sim.world().get::<ShareIncome>();
+    assert_eq!(income.year_income[NATION], paid - 500);
+    assert_eq!(income.cost, [2_000]);
     assert_eq!(held(&sim, f, PLAYER_HOLDER), 2);
     assert_eq!(player_income(&sim) - coins, paid);
     assert_eq!(count(&sim, fac(f)), 9);
@@ -347,10 +376,62 @@ fn short_positions_follow_a_bonus_issue_and_a_consolidation() {
     assert_eq!(shorted(&sim, f), 15);
     let shorts = sim.world().get::<ShortTable>();
     assert_eq!(
-        shorts.proceeds[shorts.find(false, f as i32).unwrap()],
+        shorts.proceeds[shorts.find(PLAYER_HOLDER, false, f as i32).unwrap()],
         1_500
     );
     settled(&sim, "after the regrouping");
+}
+
+/// C5: the paid remainder leaves with its part of the proceeds; a short at zero leaves no row.
+#[test]
+fn consolidation_closes_the_short_remainder_with_its_proceeds() {
+    let mut sim = world();
+    let f = company(&sim);
+    give_deposit(&mut sim, 1_000_000);
+    short(&mut sim, f, 15, 1_500);
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    let row = |sim: &Simulation| {
+        let shorts = sim.world().get::<ShortTable>();
+        shorts
+            .find(PLAYER_HOLDER, false, f as i32)
+            .map(|r| (shorts.shares[r], shorts.proceeds[r]))
+    };
+    assert_eq!(row(&sim), Some((1, 1_000)));
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    assert_eq!(row(&sim), None, "no row at zero");
+    settled(&sim, "after the regroupings");
+}
+
+/// DEC-152 S3 (Review Focus 5): the player and a fund are short of one share. A regrouping moves
+/// each row by the same ratio, and a write-off closes both.
+#[test]
+fn the_players_and_a_funds_short_follow_every_change_of_the_count() {
+    let mut sim = world();
+    let f = company(&sim);
+    let bank = banks(&sim)[1];
+    let fund = fund_holder(bank);
+    fill_funds(&mut sim, 1_000_000);
+    give_deposit(&mut sim, 1_000_000);
+    short(&mut sim, f, 10, 1_000);
+    hand(&mut sim, f, households(), 20);
+    let shorts = sim.context_mut().world.get_mut::<ShortTable>();
+    shorts.add(fund, false, f as i32, bank, 20);
+    let rows = |sim: &Simulation| {
+        let shorts = sim.world().get::<ShortTable>();
+        [PLAYER_HOLDER, fund].map(|seller| shorts.held(seller, false, f as i32))
+    };
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    desk(&mut sim, |d| d.bonus_issue(fac(f), 10));
+    assert_eq!(rows(&sim), [100, 200]);
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    assert_eq!(rows(&sim), [10, 20]);
+    settled(&sim, "after the regrouping");
+    write_off(&mut sim, f, 0);
+    assert_eq!(rows(&sim), [0, 0]);
+    settled(&sim, "after the write-off");
 }
 
 #[test]
@@ -399,8 +480,8 @@ fn facility_buy_back_cancels_and_raises_the_other_parts() {
 fn venture_never_buys_back() {
     let mut sim = world();
     let v = venture(&sim);
-    sim.context_mut().world.get_mut::<VentureTable>().cash[v] += 1_000_000;
-    issue(&mut sim, 1_000_000);
+    sim.context_mut().world.get_mut::<VentureTable>().cash[v] += 100_000_000;
+    issue(&mut sim, 100_000_000);
     desk(&mut sim, |d| d.buy_back_facilities());
     assert_eq!(count(&sim, ven(v)), 100);
 }
@@ -599,7 +680,7 @@ fn groups_refill_is_a_paid_issue_to_the_group() {
     let f = company(&sim);
     hand(&mut sim, f, households(), 30);
     let g = group_of(&sim, f);
-    group_cash(&mut sim, g, 1_000_000);
+    group_cash(&mut sim, g, 100_000_000);
     let coins = 50 * fundamental(&sim, f);
     desk(&mut sim, |d| d.refill_as_paid_issue(f, g, coins));
     assert!(count(&sim, fac(f)) > 100);
@@ -629,10 +710,7 @@ fn short_closes_at_the_residual_and_gains_what_its_holders_lose() {
     let homes = nation_households(&sim);
     let (f, record) = short_write_off(&mut sim, 800);
     assert_eq!(shorted(&sim, f), 0);
-    assert_eq!(
-        sim.world().get::<BankState>().player_deposit[NATION],
-        10_000 - 120
-    );
+    assert_eq!(margin_deposit(&sim), 10_000 - 120);
     assert_eq!(nation_households(&sim) - homes, 120);
     assert_eq!(record.short_shares, 10);
     assert_eq!(record.short_gain, 680);
@@ -653,6 +731,11 @@ fn short_dividend(sim: &mut Simulation, deposit: i64) -> (i32, i64) {
     let f = company(sim);
     short(sim, f, 10, 800);
     give_deposit(sim, deposit);
+    pay_dividend(sim, f)
+}
+
+/// A dividend of 1,000 a week on `f`, the group's cash at 1,000,000.
+fn pay_dividend(sim: &mut Simulation, f: usize) -> (i32, i64) {
     let g = group_of(sim, f);
     group_cash(sim, g, 1_000_000);
     let week = 1_000;
@@ -670,7 +753,8 @@ fn short_dividend(sim: &mut Simulation, deposit: i64) -> (i32, i64) {
     let db = Arc::clone(&ctx.services.database);
     let nodes = ctx.services.get::<NodeTable>().clone();
     let banks = ctx.services.get::<NodeBanks>().clone();
-    pay_holders(&mut ctx.world, &nodes, &banks, &db, &before);
+    let offers = (&mut fes_sim::agents::credit::BondOffers::default(), 0);
+    pay_holders(&mut ctx.world, &nodes, &banks, &db, &before, offers);
     (g, group)
 }
 
@@ -682,6 +766,38 @@ fn player_loan(sim: &Simulation, bank: i32) -> i64 {
         .sum()
 }
 
+/// C3: a fund short of coins sells its holdings before it pays the dividend on its short.
+#[test]
+fn a_fund_sells_holdings_to_pay_the_dividend_on_its_short() {
+    let mut sim = world();
+    let f = company(&sim);
+    let other = (0..)
+        .map(|n| facility(&sim, n) as usize)
+        .find(|&x| x != f && group_of(&sim, x) >= 0 && group_of(&sim, x) != group_of(&sim, f))
+        .expect("another company");
+    let bank = banks(&sim)[1];
+    let fund = fund_holder(bank);
+    hand(&mut sim, f, households(), 10);
+    let shorts = sim.context_mut().world.get_mut::<ShortTable>();
+    shorts.add(fund, false, f as i32, bank, 10);
+    hand(&mut sim, other, fund, 20);
+    let g = group_of(&sim, other);
+    group_cash(&mut sim, g, 1_000_000);
+    let had = cash(&sim, Account::BankFund(bank));
+    sim.context_mut().world.get_mut::<FundTable>().coins[bank as usize] = 0;
+    issue(&mut sim, -had);
+    let mark = sim.world().journal.records().len();
+    pay_dividend(&mut sim, f);
+    assert!(held(&sim, other, fund) < 20, "the fund sold shares");
+    let paid: i64 = sim.world().journal.records()[mark..]
+        .iter()
+        .filter(|t| t.payer == Account::BankFund(bank) && matches!(t.payee, Account::Households(_)))
+        .map(|t| t.amount)
+        .sum();
+    assert_eq!(paid, 100, "the dividend on 10 of 100 shares");
+    settled(&sim, "after the fund's dividend");
+}
+
 #[test]
 fn dividend_on_shares_sold_short_is_paid_by_the_short_seller() {
     let mut sim = world();
@@ -691,27 +807,28 @@ fn dividend_on_shares_sold_short_is_paid_by_the_short_seller() {
         group,
         "the owner pays nothing on them"
     );
-    assert_eq!(
-        sim.world().get::<BankState>().player_deposit[NATION],
-        10_000 - 100
-    );
+    assert_eq!(margin_deposit(&sim), 10_000 - 100);
     assert_conserved(&sim, "after the dividend");
 }
 
 #[test]
 fn dividend_the_deposit_lacks_is_lent_to_the_player() {
     let mut sim = world();
-    let bank = NATION as i32;
-    let reserve = cash(&sim, Account::BankReserve(bank));
-    let loan = player_loan(&sim, bank);
+    let bank = banks(&sim)[0];
+    let lender = LenderId::bank(bank).0;
+    let reserve = cash(&sim, Account::BankReserve(NATION as i32));
+    let capital = cash(&sim, Account::Group(bank));
+    let loan = player_loan(&sim, lender);
     let homes = nation_households(&sim);
     short_dividend(&mut sim, 0);
-    let lent = player_loan(&sim, bank) - loan;
+    let lent = player_loan(&sim, lender) - loan;
     assert_eq!(
         lent, 100,
         "the player owes the dividend on 10 of 100 shares"
     );
-    assert_eq!(reserve - cash(&sim, Account::BankReserve(bank)), lent);
+    // Change B: the margin bank lends it from its capital, the state nothing.
+    assert_eq!(capital - cash(&sim, Account::Group(bank)), lent);
+    assert_eq!(cash(&sim, Account::BankReserve(NATION as i32)), reserve);
     assert!(
         nation_households(&sim) - homes >= lent,
         "the households are paid"
@@ -736,10 +853,13 @@ fn share_price_takes_the_facilitys_loans_off() {
     loans.due.push(0);
     loans.overdue_weeks.push(0);
     assert_eq!(facility_debt(sim.world(), f), loan);
-    assert_eq!(fundamental(&sim, f), ((asking - loan) / 100).max(1));
+    assert_eq!(
+        fundamental(&sim, f),
+        ((asking - loan) / 100).max(LEAST_SHARE_PRICE)
+    );
     let last = sim.world().get::<NpcLoanTable>().count() - 1;
     sim.context_mut().world.get_mut::<NpcLoanTable>().balance[last] = asking * 2;
-    assert_eq!(fundamental(&sim, f), 1);
+    assert_eq!(fundamental(&sim, f), LEAST_SHARE_PRICE);
 }
 
 #[test]
@@ -1072,4 +1192,99 @@ fn a_later_issue_keeps_the_earlier_right_for_its_term() {
     assert_eq!(left.len(), 1);
     assert_eq!(left[0], open[1]);
     settled(&sim, "after taking the first right up");
+}
+
+/// A fund holding `long` shares of `f` and short of `short` of them, with no coins.
+fn fund_long_and_short(sim: &mut Simulation, f: usize, long: i32, short: i32) -> (i32, i32) {
+    let bank = banks(sim)[1];
+    let fund = fund_holder(bank);
+    hand(sim, f, fund, long);
+    hand(sim, f, households(), short);
+    let shorts = sim.context_mut().world.get_mut::<ShortTable>();
+    shorts.add(fund, false, f as i32, bank, short);
+    let had = cash(sim, Account::BankFund(bank));
+    sim.context_mut().world.get_mut::<FundTable>().coins[bank as usize] = 0;
+    issue(sim, -had);
+    (bank, fund)
+}
+
+/// Rework 2, item 1: a fund long and short in one facility sells for its remainder before the
+/// plan is taken; no share is made or lost and the coins hold.
+#[test]
+fn a_fund_long_and_short_in_one_facility_consolidates_whole() {
+    let mut sim = world();
+    let f = company(&sim);
+    let (_, fund) = fund_long_and_short(&mut sim, f, 15, 5);
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    assert!(held(&sim, f, fund) <= 1, "the fund sold for its remainder");
+    settled(&sim, "after the consolidation");
+}
+
+/// A sale that could leave every holder below one new share is not begun.
+#[test]
+fn a_consolidation_that_a_funds_sale_could_undo_sells_nothing() {
+    let mut sim = world();
+    let f = company(&sim);
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 4)));
+    let (_, fund) = fund_long_and_short(&mut sim, f, 11, 5);
+    hand(&mut sim, f, PLAYER_HOLDER, 5);
+    assert_eq!((count(&sim, fac(f)), own(&sim, f)), (25, 9));
+    let hash = sim.world_hash();
+    assert!(!desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+    assert_eq!((held(&sim, f, fund), held(&sim, f, households())), (11, 5));
+    assert_eq!(sim.world_hash(), hash);
+}
+
+/// Rework 2, item 3: where the nation has no populated households nothing is paid on a short:
+/// the player gets no loan and the fund sells nothing.
+#[test]
+fn nothing_is_paid_on_a_short_where_no_households_live() {
+    use fes_sim::economy::HouseholdState;
+    let mut sim = world();
+    let f = company(&sim);
+    let other = (0..)
+        .map(|n| facility(&sim, n) as usize)
+        .find(|&x| x != f && group_of(&sim, x) >= 0 && group_of(&sim, x) != group_of(&sim, f))
+        .expect("another company");
+    let (_, fund) = fund_long_and_short(&mut sim, f, 0, 10);
+    hand(&mut sim, other, fund, 20);
+    short(&mut sim, f, 10, 800);
+    give_deposit(&mut sim, 0);
+    let towns = sim
+        .world()
+        .get::<fes_sim::agents::PurseState>()
+        .nation_nodes[NATION]
+        .clone();
+    for node in towns {
+        sim.context_mut()
+            .world
+            .get_mut::<HouseholdState>()
+            .population[node as usize] = 0;
+    }
+    let lender = LenderId::bank(banks(&sim)[0]).0;
+    let loan = player_loan(&sim, lender);
+    pay_dividend(&mut sim, f);
+    assert_eq!(player_loan(&sim, lender), loan, "no loan to the player");
+    assert_eq!(held(&sim, other, fund), 20, "the fund sold nothing");
+    settled(&sim, "after a dividend no one could take");
+}
+
+/// Rework 2, item 4: shares sold short take no listing room; shares really held outside do.
+#[test]
+fn shares_sold_short_take_no_listing_room() {
+    use fes_sim::agents::share_capital::listing_room;
+    let mut sim = world();
+    let f = company(&sim);
+    let config = Arc::clone(&sim.context().services.database);
+    let room = |sim: &Simulation| listing_room(sim.world(), &config.config, f);
+    let before = room(&sim);
+    assert!(before > 10);
+    fund_long_and_short(&mut sim, f, 0, 10);
+    assert_eq!(room(&sim), before, "the shorted shares are not outside");
+    hand(&mut sim, f, households(), 5);
+    assert_eq!(room(&sim), before - 5);
 }

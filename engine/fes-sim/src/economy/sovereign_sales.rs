@@ -1,6 +1,8 @@
 //! The title side of a sovereign lot's sale (Plan 4m Task 3A). The coins moved where the lot was
 //! consumed; here each queued row is booked once, at the end of the Markets and Cleanup phases.
 use super::coinage::{Coinage, ARGEN, SOLITH};
+use super::credibility::Credibility;
+use super::fiscal::Fiscal;
 use super::MarketStore;
 use crate::agents::NobleState;
 use crate::context::SimContext;
@@ -30,23 +32,36 @@ pub fn settle_sovereign_sales(ctx: &mut SimContext) {
 }
 
 /// `settle_sovereign_sales` where no context is at hand. A nation's raw metal leaves its offer
-/// (`Coinage::settle_offer`); any other row needs no counter.
+/// (`Coinage::settle_offer`); a piece of a nation or its crown is counted; a noble's row needs no
+/// counter.
 pub(crate) fn settle_sales(world: &mut WorldState, db: &GameDatabase) {
     for row in world.get_mut::<MarketStore>().take_sovereign_fills() {
-        let Account::BankReserve(nation) = row.owner else {
+        let (Account::BankReserve(nation) | Account::CrownPurse(nation)) = row.owner else {
             continue;
         };
+        let (nation, units) = (nation as usize, i64::from(row.units));
         let good = world.get::<MarketStore>().cell_good[row.cell as usize];
         if let Some((metal, _)) = raw_metal(db, good) {
             let coinage = world.get_mut::<Coinage>();
-            coinage.settle_offer(nation as usize, metal, i64::from(row.units));
+            coinage.settle_offer(nation, metal, units);
+        } else if let Some(cred) = world.try_get_mut::<Credibility>() {
+            cred.pieces_sold[nation] += units;
         }
     }
 }
 
-/// Called where a nation's wallet is credited for a lot it sold, with the coins it received.
-pub fn nation_sale_paid(world: &mut WorldState, nation: usize, coins: i64) {
-    world.get_mut::<Coinage>().sale_proceeds[nation] += coins;
+/// Called where a sovereign seller is credited for a lot, with the coins it received: a figure for
+/// a nation's wallet and one for its crown's purse, none for a noble.
+pub fn sovereign_sale_paid(world: &mut WorldState, seller: Account, coins: i64) {
+    match seller {
+        Account::BankReserve(n) => world.get_mut::<Coinage>().sale_proceeds[n as usize] += coins,
+        Account::CrownPurse(n) => {
+            if let Some(cred) = world.try_get_mut::<Credibility>() {
+                cred.crown_sales[n as usize] += coins;
+            }
+        }
+        _ => {}
+    }
 }
 
 /// On load: what each nation has on offer is its raw-metal lots, with the units an open purchase
@@ -100,14 +115,16 @@ pub fn held_by_open_receipts(
         .sum()
 }
 
-/// The sovereign sellers a buying job may pay: the nobles' purses, moved out of the world for the
-/// job, each seat's continent, and the coins each nation received, reported when put back.
+/// The sovereign sellers a buying job may pay: the nobles' and the crowns' purses, moved out of the
+/// world for the job, each seat's continent, and the coins each nation and crown received, reported
+/// when put back.
 #[derive(Default)]
 pub struct SovereignPurses {
     noble_cash: Vec<i64>,
+    crown_cash: Vec<i64>,
     noble_continent: Vec<i32>,
     nation_continent: Vec<i32>,
-    takings: Vec<(usize, i64)>,
+    takings: Vec<(Account, i64)>,
 }
 
 impl SovereignPurses {
@@ -127,25 +144,29 @@ impl SovereignPurses {
             .try_get_mut::<NobleState>()
             .map(|n| std::mem::take(&mut n.cash))
             .unwrap_or_default();
+        let crown_cash = world
+            .try_get_mut::<Fiscal>()
+            .map(|f| std::mem::take(&mut f.crown))
+            .unwrap_or_default();
         Self {
             noble_cash,
+            crown_cash,
             noble_continent,
             nation_continent,
             takings: Vec::new(),
         }
     }
 
-    /// Puts the purses back and reports each nation's takings once, in nation order.
+    /// Puts the purses back and reports the takings in the order of the sales.
     pub fn restore(self, world: &mut WorldState) {
         if let Some(nobles) = world.try_get_mut::<NobleState>() {
             nobles.cash = self.noble_cash;
         }
-        let mut by_nation = std::collections::BTreeMap::new();
-        for (nation, coins) in self.takings {
-            *by_nation.entry(nation).or_insert(0) += coins;
+        if let Some(fiscal) = world.try_get_mut::<Fiscal>() {
+            fiscal.crown = self.crown_cash;
         }
-        for (nation, coins) in by_nation {
-            nation_sale_paid(world, nation, coins);
+        for (seller, coins) in self.takings {
+            sovereign_sale_paid(world, seller, coins);
         }
     }
 
@@ -154,6 +175,9 @@ impl SovereignPurses {
         let (table, id) = match owner {
             Account::Noble(id) => (&self.noble_continent, id),
             Account::BankReserve(nation) => (&self.nation_continent, nation),
+            Account::CrownPurse(nation) if (nation as usize) < self.crown_cash.len() => {
+                (&self.nation_continent, nation)
+            }
             _ => return None,
         };
         table.get(id as usize).copied().filter(|&c| c >= 0)
@@ -163,12 +187,14 @@ impl SovereignPurses {
         &mut self.noble_cash[id as usize]
     }
 
-    /// Notes coins paid to `seller`; only a nation's are reported.
+    pub fn crown_cash(&mut self, nation: i32) -> &mut i64 {
+        &mut self.crown_cash[nation as usize]
+    }
+
+    /// Notes coins paid to `seller`; a noble's are not reported.
     pub fn paid(&mut self, seller: Account, coins: i64) {
-        if let Account::BankReserve(nation) = seller {
-            if coins > 0 {
-                self.takings.push((nation as usize, coins));
-            }
+        if matches!(seller, Account::BankReserve(_) | Account::CrownPurse(_)) && coins > 0 {
+            self.takings.push((seller, coins));
         }
     }
 }

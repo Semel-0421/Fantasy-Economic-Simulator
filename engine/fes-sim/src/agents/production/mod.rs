@@ -1,21 +1,26 @@
 //! `agents.production` (C# `ProductionSystem`): facilities turn recipe inputs into outputs every
 //! week, consign or store them, pay upkeep and dividends, and go bankrupt after weeks of unpaid wages.
 pub mod bankruptcy;
+pub mod demand;
 pub mod job;
 pub mod lines;
 pub(crate) mod lines_cache;
+pub mod seed;
 #[cfg(feature = "testing")]
 mod staging;
 pub mod upkeep;
 
 use self::bankruptcy::expire_warehouse_claims;
+use self::demand::FacilityDemand;
 use self::job::survey::Batching;
-use self::job::{JobParams, ProductionJob};
+use self::job::{Harvests, JobParams, ProductionJob};
 use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
-use super::development::SubsidyPolicy;
-use super::groups::business_blocked;
+use super::credit::Liens;
+use super::development::{AidPolicy, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
+use super::facilities::OWNER_PLAYER;
+use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
 use super::intermediation::tax_books::company_period;
 use super::money_ledger::state_excess;
 use super::requests::settle;
@@ -31,6 +36,10 @@ use crate::economy::sovereign_sales::SovereignPurses;
 use crate::economy::{CurrencyState, HouseholdCash, MarketFlows, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::seasons::calendar::Calendar;
+use crate::seasons::crops::{SeasonNow, StandingCrops};
+use crate::seasons::sold_out::WeekDemand;
+use crate::stats::series::idle::IdleWeek;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldState};
 use fes_core::det::det_hash;
@@ -64,6 +73,94 @@ pub fn fill_subsidy_rates(rate: &mut [i64], subsidies: &[SubsidyPolicy], goods: 
     }
 }
 
+/// Each facility's aid terms for the week (aid redesign 5.3), resolved once before the job.
+pub struct AidWeek {
+    /// The owner group's habit: calculating without a group, customary for the player and under a
+    /// live mandate for the facility's float and first output's base good.
+    pub habit: Vec<u8>,
+    /// Raw Fx share of the aid's cost the state pays under a live aid subsidy, else 0.
+    pub subsidy: Vec<i64>,
+    /// `float * base goods + base good` of the first output, else -1 (no float or no output).
+    pub key: Vec<i32>,
+}
+
+/// The aid terms of every facility this week.
+pub fn aid_week(w: &WorldState, db: &GameDatabase) -> AidWeek {
+    let facilities = w.get::<FacilityTable>();
+    let policies = &w.get::<DevelopmentState>().aid_policies;
+    let bases = db.base_good_count() as i32;
+    let mut week = AidWeek {
+        habit: Vec::with_capacity(facilities.count()),
+        subsidy: Vec::with_capacity(facilities.count()),
+        key: Vec::with_capacity(facilities.count()),
+    };
+    for f in 0..facilities.count() {
+        let (nation, base) = aid_place(w, db, f);
+        week.habit.push(aid_habit(w, db, f));
+        week.subsidy
+            .push(if live(policies, AID_SUBSIDY, nation, base) {
+                db.config.aid_subsidy_share.raw()
+            } else {
+                0
+            });
+        // Every facility that runs counts, with an aid line or not (design 5.3: "its facilities").
+        let counted = nation >= 0 && base >= 0;
+        week.key
+            .push(if counted { nation * bases + base } else { -1 });
+    }
+    week
+}
+
+/// Facility `f`'s nation (its float) and the base good of its first output (-1 without one).
+fn aid_place(w: &WorldState, db: &GameDatabase, f: usize) -> (i32, i32) {
+    let facilities = w.get::<FacilityTable>();
+    let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let nation = w.get::<PurseState>().node_float[facilities.node[f] as usize];
+    let base = recipe
+        .outputs
+        .first()
+        .map_or(-1, |out| out.good.base_index());
+    (nation, base)
+}
+
+fn live(policies: &[AidPolicy], kind: u8, nation: i32, base: i32) -> bool {
+    policies
+        .iter()
+        .any(|p| p.kind == kind && p.nation == nation && p.good == base)
+}
+
+/// The habit facility `f`'s owner buys its aid by: the player's and any under a live aid mandate
+/// are customary, an ownerless one calculating, any other its group's.
+pub fn aid_habit(w: &WorldState, db: &GameDatabase, f: usize) -> u8 {
+    let facilities = w.get::<FacilityTable>();
+    let (nation, base) = aid_place(w, db, f);
+    let policies = &w.get::<DevelopmentState>().aid_policies;
+    let group = facilities.group[f];
+    if facilities.owner[f] == OWNER_PLAYER || live(policies, AID_MANDATE, nation, base) {
+        HABIT_CUSTOMARY
+    } else if group < 0 {
+        HABIT_CALCULATING
+    } else {
+        w.get::<GroupTable>().aid_habit[group as usize]
+    }
+}
+
+/// Draws the habits of groups added since last week and starts this week's count of aided runs.
+fn open_aid_week(w: &mut WorldState, db: &GameDatabase, seed: u64) {
+    w.get_mut::<GroupTable>().draw_habits(seed, &db.config);
+    let floats = w.get::<DevelopmentState>().subsidy_left.len();
+    let development = w.get_mut::<DevelopmentState>();
+    let size = floats * db.base_good_count();
+    for counts in [
+        &mut development.aid_runs,
+        &mut development.aid_aided,
+        &mut development.aid_lined,
+    ] {
+        counts.clear();
+        counts.resize(size, 0);
+    }
+}
+
 /// C# `IncomeTaxState.EnsureRows`: companies founded since the last call start their books.
 fn ensure_rows(world: &mut WorldState) {
     // Copy only the rows added since the last call.
@@ -81,13 +178,22 @@ fn ensure_rows(world: &mut WorldState) {
     books.merchant_start.extend_from_slice(&merchant_tail);
 }
 
-/// What each nation with a subsidy may pay this week (DEC-074); also sets `subsidy_left`.
+/// What each nation with a product or aid subsidy may pay this week (DEC-074, DEC-150): one cap
+/// per nation, shared by both; also sets `subsidy_left`.
 fn open_subsidies(ctx: &mut SimContext) {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
     let mut budget = vec![0i64; ctx.world.get::<BankState>().reserve.len()];
-    for p in &ctx.world.get::<DevelopmentState>().subsidies {
+    let development = ctx.world.get::<DevelopmentState>();
+    for p in &development.subsidies {
+        budget[p.nation as usize] = 1;
+    }
+    for p in development
+        .aid_policies
+        .iter()
+        .filter(|p| p.kind == AID_SUBSIDY)
+    {
         budget[p.nation as usize] = 1;
     }
     for (n, b) in budget.iter_mut().enumerate() {
@@ -125,6 +231,9 @@ struct Week {
     output_wage: Vec<i64>,
     output_capacity: Vec<i64>,
     handed: Vec<i64>,
+    idle: IdleWeek,
+    lack: job::LackBook,
+    seasonal_cost: Vec<i64>,
 }
 
 impl Week {
@@ -134,6 +243,9 @@ impl Week {
             output_wage: vec![0; count],
             output_capacity: vec![0; count],
             handed: vec![0; count],
+            idle: IdleWeek::new(count),
+            lack: job::LackBook::default(),
+            seasonal_cost: Vec::new(),
         }
     }
 }
@@ -173,6 +285,7 @@ struct TakenColumns {
     cash: Vec<i64>,
     cargo: CargoTable,
     group_cash: Vec<i64>,
+    liens: Liens,
     merchant_cash: Vec<i64>,
     player_cash: Vec<i64>,
     household_cash: Vec<i64>,
@@ -181,7 +294,11 @@ struct TakenColumns {
     household_account_node: Vec<i32>,
     journal: crate::stats::Journal,
     left: Vec<i64>,
+    aid_runs: Vec<i32>,
+    aid_aided: Vec<i32>,
+    aid_lined: Vec<i32>,
     store: InputStore,
+    crops: StandingCrops,
     production: crate::stats::production_accounts::ProductionPeriod,
 }
 
@@ -202,15 +319,21 @@ impl TakenColumns {
             .map(|node| w.household_account_node(node))
             .collect();
         let journal = std::mem::take(&mut w.journal);
-        let left = std::mem::take(&mut w.get_mut::<DevelopmentState>().subsidy_left);
+        let development = w.get_mut::<DevelopmentState>();
+        let left = std::mem::take(&mut development.subsidy_left);
+        let aid_runs = std::mem::take(&mut development.aid_runs);
+        let aid_aided = std::mem::take(&mut development.aid_aided);
+        let aid_lined = std::mem::take(&mut development.aid_lined);
         let store = std::mem::take(w.get_mut::<InputStore>());
         let production = std::mem::take(&mut w.production_evidence.current);
+        let crops = std::mem::take(w.get_mut::<StandingCrops>());
         Self {
             markets,
             produced,
             cash,
             cargo,
             group_cash,
+            liens: Liens::take(w),
             merchant_cash,
             player_cash,
             household_cash,
@@ -219,7 +342,11 @@ impl TakenColumns {
             household_account_node,
             journal,
             left,
+            aid_runs,
+            aid_aided,
+            aid_lined,
             store,
+            crops,
             production,
         }
     }
@@ -236,9 +363,15 @@ impl TakenColumns {
         w.get_mut::<HouseholdCash>().cash = self.household_cash;
         w.get_mut::<BankState>().reserve = self.bank_reserve;
         self.sovereign.restore(w);
-        w.get_mut::<DevelopmentState>().subsidy_left = self.left;
+        let development = w.get_mut::<DevelopmentState>();
+        development.subsidy_left = self.left;
+        development.aid_runs = self.aid_runs;
+        development.aid_aided = self.aid_aided;
+        development.aid_lined = self.aid_lined;
         *w.get_mut::<InputStore>() = self.store;
+        *w.get_mut::<StandingCrops>() = self.crops;
         w.journal = self.journal;
+        self.liens.restore(w);
     }
 }
 
@@ -266,6 +399,26 @@ fn facility_base_wages(w: &WorldState, db: &fes_data::database::GameDatabase) ->
         .collect()
 }
 
+/// The harvest every facility's place is at: that of its first seasonal output.
+pub(crate) fn seasons_now(ctx: &SimContext) -> Vec<Option<SeasonNow>> {
+    let calendar = ctx.services.get::<Calendar>();
+    let db = &ctx.services.database;
+    let facilities = ctx.world.get::<FacilityTable>();
+    (0..facilities.count())
+        .map(|f| {
+            let good = seasonal_output(db, facilities.def_index[f])?;
+            SeasonNow::at(calendar, facilities.node[f], good, ctx.turn())
+        })
+        .collect()
+}
+
+/// The base good whose calendar facilities of type `def` follow.
+pub(crate) fn seasonal_output(db: &GameDatabase, def: i32) -> Option<i32> {
+    let recipe = &db.recipes[db.facilities[def as usize].recipe];
+    let mut goods = recipe.outputs.iter().map(|out| out.good.base_index());
+    goods.find(|&good| db.is_seasonal(good))
+}
+
 /// Runs the production job over the world, moving the written columns out and back.
 fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let probe = ctx.world.probe();
@@ -273,26 +426,24 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
     let mut metal = open_metal_week(&mut ctx.world, &ctx.services, &metal_allowance);
-    let w = &mut ctx.world;
-    let take = w.probe().timer();
-    let nodes = ctx.services.get::<NodeTable>();
+    let (season, take) = (seasons_now(ctx), ctx.world.probe().timer());
+    let (w, nodes) = (&mut ctx.world, ctx.services.get::<NodeTable>());
     let mut taken = TakenColumns::take(w, nodes);
     let mut week = Week::new(taken.cash.len());
-    let rates = &w.get::<CurrencyState>().exchange_rate;
     let facilities = w.get::<FacilityTable>();
-    let base_wages = facility_base_wages(w, &ctx.services.database);
     w.probe().stop("production/take_columns", take);
     let mark = w.probe().timer();
-    ProductionJob {
+    let mut job = ProductionJob {
         p,
         lines: &lines,
         cell_plan: &w.get::<DemandForecast>().plan,
         facility_node: &facilities.node,
         facility_owner: &facilities.owner,
         facility_group: &facilities.group,
-        facility_base_wage: &base_wages,
+        facility_base_wage: &facility_base_wages(w, &ctx.services.database),
         facility_level: &facilities.level,
         facility_efficiency: &facilities.efficiency,
+        aid: &aid_week(w, &ctx.services.database),
         node_float: &w.get::<PurseState>().node_float,
         household_account_node: &taken.household_account_node,
         subsidy_rate: &w.get::<DevelopmentState>().subsidy_rate,
@@ -308,51 +459,104 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         facility_output_wage: &mut week.output_wage,
         facility_output_capacity: &mut week.output_capacity,
         facility_handed: &mut week.handed,
+        idle: &mut week.idle,
         facility_input_cost: &mut week.input_cost,
+        facility_lack: &mut week.lack,
         facility_cash: &mut taken.cash,
         household_cash: &mut taken.household_cash,
         bank_reserve: &mut taken.bank_reserve,
         sovereign: &mut taken.sovereign,
         subsidy_left: &mut taken.left,
+        aid_runs: &mut taken.aid_runs,
+        aid_aided: &mut taken.aid_aided,
+        aid_lined: &mut taken.aid_lined,
         store: &mut taken.store,
         cargo: &mut taken.cargo,
         warehouse: warehouse_capacity(&ctx.services.database.config),
         group_node: &w.get::<GroupTable>().node,
         group_cash: &mut taken.group_cash,
+        liens: &mut taken.liens,
+        harvests: Harvests::new(&season, &mut taken.crops),
         journal: &mut taken.journal,
         metal_allowance: &metal_allowance,
         metal: &mut metal,
         #[cfg(feature = "testing")]
         staged: ctx.services.try_get(),
-    }
-    .execute_forked(
+    };
+    week.seasonal_cost = job.open_harvests();
+    job.execute_forked(
         ctx.services.fork_join,
         sizes,
         w.probe(),
-        // A mine with nothing to dig this week stands idle and buys no aid.
-        |f| {
-            metal_allowance.get(&f) != Some(&0) && !business_blocked(w, Account::Facility(f as i32))
-        },
+        may_work(w, &metal_allowance),
         company_taxpayer(w, p.turn),
-        |f, event| {
-            let node = facilities.node[f];
-            taken.production.record_facility(
-                nodes,
-                rates,
-                node,
-                taken.household_account_node[node as usize],
-                facilities.def_index[f],
-                event,
-            );
-        },
+        record_observations(
+            &mut taken.production,
+            nodes,
+            &w.get::<CurrencyState>().exchange_rate,
+            facilities,
+            &taken.household_account_node,
+        ),
     );
     w.probe().stop("production/job", mark);
-    close_production(w, &ctx.services.database, taken, metal);
+    close_production(w, &ctx.services.database, nodes, (taken, metal), &week);
     week
 }
 
+/// A mine with nothing to dig this week stands idle and buys no aid.
+fn may_work<'a>(
+    w: &'a WorldState,
+    metal_allowance: &'a std::collections::BTreeMap<usize, i64>,
+) -> impl Fn(usize) -> bool + 'a {
+    |f| metal_allowance.get(&f) != Some(&0) && !business_blocked(w, Account::Facility(f as i32))
+}
+
+/// Books each facility's observations in the production accounts at its node.
+fn record_observations<'a>(
+    production: &'a mut crate::stats::production_accounts::ProductionPeriod,
+    nodes: &'a NodeTable,
+    rates: &'a [fes_core::Fx],
+    facilities: &'a FacilityTable,
+    account_node: &'a [i32],
+) -> impl FnMut(usize, crate::stats::production_accounts::Observation) + 'a {
+    move |f, event| {
+        let node = facilities.node[f];
+        production.record_facility(
+            nodes,
+            rates,
+            node,
+            account_node[node as usize],
+            facilities.def_index[f],
+            event,
+        );
+    }
+}
+
+/// Folds the week of every facility into the idle log of its region and definition.
+fn log_idle(w: &mut WorldState, nodes: &NodeTable, week: &IdleWeek) {
+    let mark = w.probe().timer();
+    let mut log = std::mem::take(&mut w.stats_series.idle);
+    let facilities = w.get::<FacilityTable>();
+    for f in 0..week.outcome.len() {
+        let node = facilities.node[f];
+        let region = nodes.ancestor_at(node, WorldLevel::Region);
+        let place = if region >= 0 { region } else { node };
+        let row = log.current.rows.entry((place, facilities.def_index[f]));
+        row.or_default()
+            .record(week.outcome[f], week.capacity[f], week.made[f]);
+    }
+    w.stats_series.idle = log;
+    w.probe().stop("stats/series/idle", mark);
+}
+
 /// Gives the world its columns back and books what the mines dug and sold to the crown.
-fn close_production(w: &mut WorldState, db: &GameDatabase, taken: TakenColumns, metal: MetalWeek) {
+fn close_production(
+    w: &mut WorldState,
+    db: &GameDatabase,
+    nodes: &NodeTable,
+    (taken, metal): (TakenColumns, MetalWeek),
+    week: &Week,
+) {
     let mark = w.probe().timer();
     taken.restore(w);
     let flows = w.get_mut::<crate::economy::metal_flows::MetalFlows>();
@@ -364,6 +568,7 @@ fn close_production(w: &mut WorldState, db: &GameDatabase, taken: TakenColumns, 
     }
     close_metal_week(w, db, metal);
     w.probe().stop("production/restore_columns", mark);
+    log_idle(w, nodes, &week.idle);
 }
 
 /// Per node, raw Fx: the share of wages that leaves a village for its nation's towns.
@@ -408,13 +613,22 @@ impl System for ProductionSystem {
         );
         let mut group_dividend = vec![0i64; ctx.world.get::<GroupTable>().count()];
         ensure_rows(&mut ctx.world);
+        let seed = ctx.seed();
+        open_aid_week(&mut ctx.world, &db, seed);
         ctx.world.probe().stop("production/prepare", mark);
 
         ctx.timed("production/open_subsidies", open_subsidies);
-        let week = run_production(ctx, Batching::RELEASE);
+        let mut week = run_production(ctx, Batching::RELEASE);
+        let demand = ctx.world.get_mut::<WeekDemand>();
+        demand.set_bids(week.lack.needs());
+        FacilityDemand::publish(
+            &mut ctx.services,
+            std::mem::take(&mut week.lack).into_lacks(),
+        );
         let mark = ctx.world.probe().timer();
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
+        let mut offers = std::mem::take(ctx.services.get_mut::<super::credit::BondOffers>());
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
         let mut bankrupt = Vec::new();
@@ -427,6 +641,7 @@ impl System for ProductionSystem {
             output_wage: &week.output_wage,
             output_capacity: &week.output_capacity,
             handed: &week.handed,
+            seasonal_cost: &week.seasonal_cost,
             group_dividend: &mut group_dividend,
             bankrupt: &mut bankrupt,
             refunds: &mut refunds,
@@ -436,11 +651,21 @@ impl System for ProductionSystem {
         let mark = ctx.world.probe().timer();
         let turn = ctx.turn();
         settle::announce_refunds(&mut ctx.events, turn, refunds);
-        pay_holders(&mut ctx.world, nodes, banks, &db, &before);
+        pay_holders(
+            &mut ctx.world,
+            nodes,
+            banks,
+            &db,
+            &before,
+            (&mut offers, turn),
+        );
         pass_on_dividends(&mut ctx.world, nodes, banks, &db, &group_dividend);
+        *ctx.services.get_mut::<super::credit::BondOffers>() = offers;
         ctx.world.probe().stop("production/dividends", mark);
 
         let mark = ctx.world.probe().timer();
+        #[cfg(feature = "testing")]
+        bankruptcy::Listed::record(&mut ctx.services, &bankrupt, turn);
         bankruptcy::go_bankrupt_all(ctx, &bankrupt);
         expire_warehouse_claims(ctx);
         ctx.world
@@ -449,3 +674,7 @@ impl System for ProductionSystem {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "aid_tests.rs"]
+mod aid_tests;

@@ -44,6 +44,7 @@ fn unpaid_wages_after_capped_payroll_count_toward_bankruptcy() {
         output_wage: &[5],
         output_capacity: &[0],
         handed: &[0],
+        seasonal_cost: &[0; 8],
         group_dividend: &mut [],
         bankrupt: &mut bankrupt,
         refunds: &mut Vec::new(),
@@ -109,6 +110,7 @@ fn recovered_escrow_can_cover_payroll_before_bankruptcy() {
         output_wage: &[5],
         output_capacity: &[0],
         handed: &[0],
+        seasonal_cost: &[0; 8],
         group_dividend: &mut [],
         bankrupt: &mut Vec::new(),
         refunds: &mut refunds,
@@ -151,4 +153,37 @@ fn away_payroll_preserves_cash_and_allocates_unpaid_wages() {
     settle_wages(&mut world, 0, 0, (10, 0), away_share, &[(1, 0), (2, 0)], 0);
     assert_eq!(world.get::<FacilityTable>().cash, [0]);
     assert_eq!(world.get::<HouseholdCash>().cash, [15, 4, 1]);
+}
+
+/// Seasons design D6: a seasonal owner keeps 52 weeks of costs before it takes a dividend, others
+/// the configured weeks.
+#[test]
+fn a_seasonal_farm_keeps_a_year_of_costs() {
+    let source = FileDataSource::new(free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    let nodes = crate::world::build_nodes(&MapDef::load(&source).unwrap(), &db.config).unwrap();
+    db.config.dividend_buffer_weeks = 4;
+    let dividend = |seasonal: i64, cash: i64| {
+        let mut world = payroll_world(1, cash);
+        world.get_mut::<FacilityTable>().owner[0] = OWNER_NPC;
+        Upkeep {
+            db: &db,
+            nodes: &nodes,
+            node_wage_away: &[0],
+            input_cost: &[10],
+            output_wage: &[0],
+            output_capacity: &[0],
+            handed: &[0],
+            seasonal_cost: &[seasonal],
+            group_dividend: &mut [],
+            bankrupt: &mut Vec::new(),
+            refunds: &mut Vec::new(),
+        }
+        .run(&mut world);
+        world.get::<IncomeTaxState>().facility_dividends[0]
+    };
+    let year = 10 * i64::from(WEEKS_PER_YEAR);
+    assert_eq!(dividend(10, year), 0);
+    assert!(dividend(10, year + 1_000) > 0);
+    assert!(dividend(0, year) > 0);
 }

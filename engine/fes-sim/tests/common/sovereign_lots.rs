@@ -1,6 +1,6 @@
 //! Lots owned by a noble or a nation (Plan 4m Task 3A): a market at a nation's capital with a
 //! cell of mid-grade solith, and readers of the sovereign owners' cash.
-use super::build_sample;
+use super::build_unspoiled;
 use super::coinage::assert_metal_identity;
 use fes_core::{QualityGrade, WorldLevel};
 use fes_sim::agents::player::PlayerState;
@@ -36,6 +36,10 @@ impl Capital {
 
     pub fn crown(&self) -> Account {
         Account::BankReserve(self.nation as i32)
+    }
+
+    pub fn privy_purse(&self) -> Account {
+        Account::CrownPurse(self.nation as i32)
     }
 
     pub fn household(&self) -> Account {
@@ -180,9 +184,13 @@ impl Capital {
     }
 }
 
-/// The sample world with these config rows, nation 0's capital market and its solith cells.
+/// The sample world without spoilage, with these config rows, nation 0's capital market and its solith cells.
 pub fn capital(config: &[&str]) -> Capital {
-    let sim = build_sample(config);
+    capital_of(build_unspoiled(config))
+}
+
+/// The same fixture on a world of the test's own.
+pub fn capital_of(sim: Simulation) -> Capital {
     let nodes = sim.context().services.get::<NodeTable>();
     let banks = sim.context().services.get::<NodeBanks>();
     let nation = 0;

@@ -1,4 +1,6 @@
 use super::{u, DetailedJob};
+use crate::agents::intermediation::partnership::purse::{book_move, MemberPurse, Purpose};
+use crate::agents::intermediation::partnership::PartnershipBook;
 use crate::agents::intermediation::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::merchants::job_coins::Limit;
 use crate::economy::settlement::exchange::{
@@ -7,6 +9,16 @@ use crate::economy::settlement::exchange::{
 use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
 use std::collections::BTreeMap;
+
+impl MemberPurse for DetailedJob<'_> {
+    fn book(&mut self) -> &mut PartnershipBook {
+        &mut self.s.partnership
+    }
+
+    fn post(&mut self, from: Account, to: Account, coins: i64, kind: TransferKind) -> i64 {
+        self.pay(from, to, coins, kind)
+    }
+}
 
 impl DetailedJob<'_> {
     pub(in crate::agents::merchants) fn carriage_currency(&self, account: Account) -> i32 {
@@ -111,13 +123,46 @@ impl DetailedJob<'_> {
         let merchant = Self::merchant(row);
         let currency = self.carriage_currency(merchant);
         let carrier = Account::Group(group);
-        self.carriage_payment_at(
+        let funded = self.carriage_payment_at(
             (carrier, merchant),
             (self.carriage_currency(carrier), currency),
             (amount, currency),
             (TransferKind::InternalFunding, FeePayer::Payer),
             links,
-        )
+        );
+        book_move(self.book(), group, row as i32, funded, Purpose::Capital);
+        funded
+    }
+
+    pub(in crate::agents::merchants) fn return_spare_funding(
+        &mut self,
+        row: usize,
+        group: i32,
+        spare: i64,
+        links: &[(i32, i32)],
+    ) {
+        let merchant = Self::merchant(row);
+        let returned = self.carriage_payment(
+            (merchant, Account::Group(group)),
+            (spare, self.carriage_currency(merchant)),
+            TransferKind::InternalFunding,
+            links,
+        );
+        let purpose = Purpose::CapitalReturn;
+        book_move(self.book(), group, row as i32, returned, purpose);
+    }
+
+    /// Coins in the currency of the row's account.
+    pub(in crate::agents::merchants) fn in_row_currency(
+        &self,
+        row: usize,
+        (coins, currency): (i64, i32),
+    ) -> i64 {
+        let own = self.carriage_currency(Self::merchant(row));
+        if own == currency {
+            return coins;
+        }
+        self.rate(currency, own).mul_int(coins)
     }
 
     fn pay_carriage_operating_cost(
@@ -142,10 +187,7 @@ impl DetailedJob<'_> {
     ) -> i64 {
         let Account::Group(group) = self.s.carriage_terms[&id].carrier else {
             // R-46: a merchant row carrying for itself pays its own operating costs.
-            let household = self.household(node);
-            let paid = self.pay_there(row, node, household, amount, kind);
-            self.unpaid(Self::merchant(row), household, amount - paid, kind);
-            return paid;
+            return self.pay_own_operating_cost(row, node, amount, kind);
         };
         let merchant = Self::merchant(row);
         let carrier = Account::Group(group);
@@ -163,12 +205,7 @@ impl DetailedJob<'_> {
         self.link_carriage_from(first, links);
         if funded > paid {
             let spare = (self.s.cash[row] - initial).clamp(0, funded - paid);
-            self.carriage_payment(
-                (merchant, carrier),
-                (spare, currency),
-                TransferKind::InternalFunding,
-                links,
-            );
+            self.return_spare_funding(row, group, spare, links);
         }
         if self.s.intermediation_rows.get(&row) == Some(&group) {
             let due = self.cost_in_local_coins(row, node, amount);
@@ -184,7 +221,6 @@ impl DetailedJob<'_> {
         let paid =
             self.pay_carriage_operating_cost(row, self.s.node[row], upkeep, TransferKind::Upkeep);
         self.x.trip_stats[14] += paid;
-        self.observe_upkeep(row, paid, upkeep);
     }
 
     pub(in crate::agents::merchants) fn pay_carriage_route(
@@ -195,35 +231,31 @@ impl DetailedJob<'_> {
         fee: i64,
     ) -> (i64, i64) {
         let paid = self.pay_carriage_operating_cost(row, node, fee, TransferKind::RouteFee);
-        let toll = self.pay_carriage_tolls(row, self.p.route_to[u(route)]);
+        let toll = self.pay_carriage_tolls(row, route);
         (paid, toll)
     }
 
-    fn pay_carriage_tolls(&mut self, row: usize, destination: i32) -> i64 {
-        let mut charges = BTreeMap::new();
+    fn pay_carriage_tolls(&mut self, row: usize, route: i32) -> i64 {
+        let mut loads = BTreeMap::new();
         for index in self.x.rows.iter().map(|&index| u(index)) {
             let good = self.s.cargo_good[index];
-            let cell = self.find_nearest_cell(destination, good);
-            if cell < 0 {
-                continue;
-            }
             let key = (self.s.cargo_holder[index], good);
             for lot in self.s.cargo_basis.lots(key, self.s.cargo_quantity[index]) {
-                *charges
+                *loads
                     .entry((lot.contract_id(), lot.is_replacement(), good))
                     .or_insert(0i64) += i64::from(lot.units);
             }
         }
-        let treasury = self.state_account(destination);
         let mut paid = 0;
-        for ((contract, replacement, good), units) in charges {
-            let cell = u(self.find_nearest_cell(destination, good));
-            let value = units * i64::from(self.p.price[cell]);
-            let due = Fx::mul_int_raw(value, self.toll_rate(destination, good));
-            if let Some(id) = contract.filter(|id| self.s.carriage_progress.contains_key(id)) {
-                paid += self.pay_contract_toll(id, replacement, destination, treasury, due);
-            } else {
-                paid += self.pay_toll(row, destination, treasury, due, TransferKind::ShipperToll);
+        for ((contract, replacement, good), units) in loads {
+            let contract = contract.filter(|id| self.s.carriage_progress.contains_key(id));
+            let tolls: Vec<_> = self.tolls_by(route, good, units).collect();
+            for (place, due) in tolls {
+                let treasury = self.state_account(place);
+                paid += match contract {
+                    Some(id) => self.pay_contract_toll(id, replacement, place, treasury, due),
+                    None => self.pay_toll(row, place, treasury, due, TransferKind::ShipperToll),
+                };
             }
         }
         paid

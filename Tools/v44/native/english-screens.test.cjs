@@ -127,6 +127,33 @@ async function test(){
         await services('no choices',{...s,actions:actions([])})
         await services('locked',{...s,actions:actions([],{locked:true}),holdings:{...holdings,company:1,companyCash:'5'}})
         await services('road',{...s,settlement:null,journey:{active:true}})
+        const fee={feePermille:4,riskPermille:5,standard:{risk:true}}
+        const m3={...s,money:{...fee,cash:'500',hoards:[{continent:0,issuer:0,fineness:990,amount:'5030',value:'5000'}]},
+          bankHere:{nation:0,postOffice:true,orderFeePermille:4,destinations:[1],mainBank:-1},
+          shareIncome:[{nation:0,income:'5030',tax:'30'}],
+          shortBook:{terms:{licenceWeeks:52,licenceDeposit:'10000',licenceFee:'100',openPermille:500,callPermille:400,annualFeePermille:20,callWeeks:2},
+            markets:[{continent:0,licensed:true,firstWeek:1,ageWeeks:52}],
+            positions:[{asset:3,continent:0,bank:-1,count:1,outstanding:'9',price:'5030',notional:'5030'}]},
+          actions:s.actions.map(a=>['BuyShare','SellShare'].includes(a.op)?{...a,options:[{label:right,args:{facility:3}}]}:a)
+            .concat(['BuyHoard','SellHoard'].map(op=>({op,title:op==='BuyHoard'?'주화 비축 매수':'주화 비축 매도',
+              note:'',input:{label:'비축 액면',key:'amount',min:1},options:[{label:'표준 주화',args:{}}]})))}
+        for(const group of [1,6,7,9]){
+          counter.reset(group);counter.render(m3);await look('M3 services '+group)
+        }
+        window.gamePort.rpc=async()=>({markets:[{continent:0,tradable:1,phase:0,premium:0,leverage:0,
+          creditGrowth:0,shortInterest:0,facilities:[{id:3,key:'Mill',node:0,price:'5030',room:2,held:1}]}],exchanges:[]})
+        counter.reset(5);counter.render(m3)
+        const market=byId('securitiesBoard')
+        market.open=true
+        await market.ontoggle()
+        assertRendered(byId('securityOffer').querySelector('[data-task="BuyShare"]'))
+        await look('M3 securities offers')
+        function assertRendered(element){if(!element)throw Error('M3 fixture did not render the order')}
+        for(const kind of ['BuyHoard','SellHoard']){
+          const result={kind,title:'주화 비축',target:'표준 주화',before:'500',value:'100',field:'비축 액면',
+            cashAfterOrder:kind==='BuyHoard'?'390':'590'}
+          await say(kind,'업무 확인',counter.receipt(result,false),'확정 후 다음 주로')
+        }
         const row={title:'공매도',target:right,field:'청약 수량',value:'3',before:'500',week:28,balance:'490',closedLot:9}
         for(const kind of ['TakeUpRight','SellShort']) for(const instant of [true,false]) await say(kind,'업무 확인',counter.receipt({...row,kind},instant),instant?'즉시 처리':'확정 후 다음 주로')
         for(const projection of [['대륙 0 현금 9 → 12'],[]]) await say('bank order','은행 주문 확인',counter.receipt({...row,kind:'RedeemFundUnits',bank:0,projection},false),'확정 후 다음 주로')
@@ -151,6 +178,11 @@ async function test(){
             insights.click(byId('reportTab'+tab)??{closest:()=>({id:'reportTab'+tab})});insights.render(state);await look('library '+tab)
             while(byId('reportNext')&&!byId('reportNext').disabled){insights.click(byId('reportNext'));insights.render(state);await look('library '+tab+' next')}
           }
+        insights.reset();insights.click({closest:()=>({id:'reportTab5'})})
+        insights.render({...library,money:{cash:'500',continent:0,nations:[{nation:0,solith:'27',argen:'38',bullionTarget:'5030',minted:'500'}]}})
+        await look('M3 coinage reports')
+        insights.showMacro([{kind:'world',releases:[{year:2,quarter:1,lines:[{key:'gdp',unit:'coins',value:'5030'}]}]}])
+        insights.render(library);await look('M3 macro publication')
         insights.market(1);insights.render(library);await look('library prices of one town')
 
         stage.dataset.view='story'

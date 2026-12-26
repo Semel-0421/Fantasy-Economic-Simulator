@@ -62,6 +62,22 @@ for(const [korean,english] of [
   [' · ',' · '],
   ['모르는 문장','모르는 문장']
 ]) assert.equal(t(korean),english)
+const untranslatedM3=[
+  ['지불 합계 10 골드','Total paid 10 gold'],
+  ['수령 합계 10 골드','Total received 10 gold'],
+  ['우체국','Post office'],
+  ['Aurelia 주당 50 골드 30 실버','Aurelia · 50 gold 30 silver a share'],
+  ['매수','Buy'],
+  ['추천','Recommended'],
+  ['잔액 부족','Insufficient cash'],
+  ['통행료 Aurelia 50 실버 / Borealia 2 골드','Tolls Aurelia 50 silver / Borealia 2 gold'],
+  ['이번 주에는 이동하지 않습니다.','You stay put this week.'],
+  ['도보 이동','Walk'],
+  ['농지 · 광산','Farmland · Mine'],
+  ['솔리스 27 · 아르젠 38','Solith 27 · Argen 38'],
+  ['Aurelia 환산','In Aurelia currency']
+].flatMap(([source,expected])=>t(source)===expected?[]:[{source,expected,actual:t(source)}])
+assert.deepEqual(untranslatedM3,[])
 // Use the advertised amount as the player would, including the translated instruction.
 const region=fs.readFileSync(__dirname+'/src/region.rs','utf8')
 const disclosure=region.match(/"op":"SetDisclosure","title":"[^"]+","note":"([^"]+)"/)[1]

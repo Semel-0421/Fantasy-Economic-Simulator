@@ -77,7 +77,7 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
     for(const n of m.nations){
       rows.push(['국가별 주조',issuer(n.nation),'주조액 '+money(n.minted),
         n.mintGain==null?'':'주조 차익 '+money(n.mintGain)+' · 금속 매입 '+money(n.spentOnMetal)])
-      rows.push(['보유 금속',issuer(n.nation),'Solith '+number(n.solith)+' · Argen '+number(n.argen),'목표 '+money(n.bullionTarget)])
+      rows.push(['보유 금속',issuer(n.nation),'솔리스 '+number(n.solith)+' · 아르젠 '+number(n.argen),'목표 '+money(n.bullionTarget)])
       if(n.credit){
         const c=n.credit
         rows.push(['주화·재정 신용',issuer(n.nation),'주화 '+rate(c.coinBps)+' · 재정 '+rate(c.fiscalBps),

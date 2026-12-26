@@ -1,6 +1,7 @@
 //! A prehistory boom of farms stands only where their seed is in reach, pays for it, and quotes
 //! its places together, so two never count the same lots (user rule 2026-12-22).
 use super::*;
+use crate::agents::investment::right_tests::MineSite;
 use crate::agents::production::seed::tests::{
     clear_shelves, coins, goods, held_seed, offer, seed_good, seed_need, seed_type, shared_reach,
     stage, Stage,
@@ -160,4 +161,37 @@ fn a_failed_founding_never_mixes_types() {
     );
     let facilities = ctx.world.get::<FacilityTable>();
     assert_eq!(facilities.def_index[founded[0] as usize], def);
+}
+
+/// A boom of mines pays each mine's first right; it stands before the week's work, so the mine
+/// digs in the same week, the world's first one included.
+#[test]
+fn a_boom_of_mines_pays_for_their_rights() {
+    for turn in [0, 7] {
+        let mut site = MineSite::new();
+        site.sim.context_mut().clock_mut().turn = turn;
+        let (node, def, fee) = (site.node, site.def, site.fee());
+        let group = site.investor(0);
+        let ctx = site.sim.context_mut();
+        let region = only(ctx, &[node]);
+        let def_row = ctx.services.database.facilities[def as usize].clone();
+        let (cost, places) = boom_sites(ctx, &region, &def_row, 1, true).expect("one place");
+        assert_eq!(cost, site.building() + fee, "the fee is part of the cost");
+        for (cash, mines) in [(cost - 1, 0), (cost, 1)] {
+            let groups = site.sim.context_mut().world.get_mut::<GroupTable>();
+            groups.cash[group as usize] = cash;
+            let (founded, paid) = site.paid_by(|site| {
+                found_places(
+                    site.sim.context_mut(),
+                    &region,
+                    (group, def),
+                    places.clone(),
+                )
+            });
+            assert_eq!((founded.len(), paid), (mines, fee * mines as i64));
+            for f in founded {
+                site.assert_digs_from(f as usize, turn);
+            }
+        }
+    }
 }

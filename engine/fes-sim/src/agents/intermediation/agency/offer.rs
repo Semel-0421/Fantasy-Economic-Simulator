@@ -5,7 +5,8 @@ use crate::agents::demand_forecast::{RetailPrice, RetailProjection};
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::carriage::dispatch::{
-    agency_leg_room, holder_node, screen_agency_leg, sign_agency_leg, DetailedOrder,
+    agency_leg_room, has_agency_room, holder_node, screen_agency_leg, sign_agency_leg,
+    DetailedOrder,
 };
 use crate::agents::intermediation::carriage::CarriageQuoteInputs;
 use crate::agents::intermediation::carriage::{
@@ -29,6 +30,7 @@ use crate::stats::Account;
 use crate::world::{node_currency, NodeTable, RoadDistances};
 use crate::{SimContext, SimError};
 use fes_core::Fx;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -101,7 +103,7 @@ impl AgencyQuote {
         inputs: Option<&CarriageQuoteInputs>,
     ) -> Result<i32, SimError> {
         if self.issued != ctx.turn()
-            || quote_agency_with_inputs(ctx, self.load, self.agent_row, inputs, None).as_ref()
+            || quote_agency_with_inputs(ctx, self.load, self.agent_row, inputs, None, None).as_ref()
                 != Some(&self)
         {
             return Err(SimError::Invalid(
@@ -133,7 +135,16 @@ impl AgencyQuote {
 /// Choose a reachable licensed market for the named trading-company row.
 /// A quote does not post money, move stock or reserve capacity.
 pub fn quote_agency(ctx: &SimContext, load: AgencyLoad, agent_row: i32) -> Option<AgencyQuote> {
-    quote_agency_with_inputs(ctx, load, agent_row, None, None)
+    quote_agency_with_inputs(ctx, load, agent_row, None, None, None)
+}
+
+/// What the caller's pass has already listed for the load's origin, in ascending order.
+#[derive(Clone, Copy)]
+pub(crate) struct OriginLists<'a> {
+    pub automated: &'a [i32],
+    /// Markets that take the good, 1 to `weeks` - 1 weeks away.
+    pub destinations: &'a [i32],
+    pub weeks: i32,
 }
 
 pub(crate) fn quote_agency_with_inputs(
@@ -142,11 +153,12 @@ pub(crate) fn quote_agency_with_inputs(
     agent_row: i32,
     inputs: Option<&CarriageQuoteInputs>,
     retail: Option<&FacilityRetailQuotes>,
+    lists: Option<OriginLists<'_>>,
 ) -> Option<AgencyQuote> {
     ctx.world
         .probe()
         .count(crate::probe::Counter::NegotiationNew, 1);
-    let run = Negotiation::new(ctx, load, agent_row, inputs, retail)?;
+    let run = Negotiation::new(ctx, load, agent_row, inputs, retail, lists)?;
     run.destinations()
         .filter_map(|destination| run.at_market(destination))
         .max_by_key(|offer| {
@@ -158,6 +170,7 @@ pub(crate) fn quote_agency_with_inputs(
         })
 }
 
+/// The offer at each market that gives one.
 #[cfg(test)]
 pub(crate) fn agency_candidate_quotes(
     ctx: &SimContext,
@@ -165,14 +178,18 @@ pub(crate) fn agency_candidate_quotes(
     agent_row: i32,
     inputs: Option<&CarriageQuoteInputs>,
     retail: Option<&FacilityRetailQuotes>,
-) -> Vec<(i32, Option<AgencyQuote>)> {
-    let Some(run) = Negotiation::new(ctx, load, agent_row, inputs, retail) else {
+    lists: Option<OriginLists<'_>>,
+) -> Vec<(i32, AgencyQuote)> {
+    let Some(run) = Negotiation::new(ctx, load, agent_row, inputs, retail, lists) else {
         return Vec::new();
     };
     run.destinations()
-        .map(|destination| (destination, run.at_market(destination)))
+        .filter_map(|destination| Some((destination, run.at_market(destination)?)))
         .collect()
 }
+
+/// A carrying row, its group and the mode it would carry in.
+type Carrier = (i32, i32, CarriageMode);
 
 struct Negotiation<'a> {
     ctx: &'a SimContext,
@@ -190,7 +207,10 @@ struct Negotiation<'a> {
     owner_group: Option<i32>,
     owner_rate: i32,
     agent_rate: i32,
-    outside: Vec<(i32, i32, CarriageMode)>,
+    /// The agent's own row, while it has room for the good.
+    own: Option<Carrier>,
+    outside: Vec<Carrier>,
+    markets: Cow<'a, [i32]>,
 }
 
 struct AgencyCounter {
@@ -200,21 +220,39 @@ struct AgencyCounter {
     facility_return: ExpectedProfit,
 }
 
-/// Other automated carriers at the load's origin, with the mode each would carry in.
+/// The automated rows at the load's origin, and markets that hold every one within `weeks`: from
+/// the caller's lists, or by a walk over all rows and markets.
+fn origin_rows_and_markets<'a>(
+    ctx: &SimContext,
+    load: &AgencyLoad,
+    weeks: i32,
+    lists: Option<OriginLists<'a>>,
+) -> (Cow<'a, [i32]>, Cow<'a, [i32]>) {
+    if let Some(lists) = lists.filter(|lists| weeks <= lists.weeks) {
+        return (lists.automated.into(), lists.destinations.into());
+    }
+    let agents = ctx.world.get::<AgentTable>();
+    let automated = (0..agents.count())
+        .filter(|&row| agents.node[row] == load.origin && agents.mode[row] == MODE_AUTOMATED)
+        .map(|row| row as i32)
+        .collect();
+    let markets = ctx.world.get::<MarketStore>().market_count() as i32;
+    (automated, (0..markets).collect())
+}
+
+/// Of the automated rows at the load's origin, the other carriers with room for the good, with
+/// the mode each would carry in.
 fn outside_carriers(
     ctx: &SimContext,
     load: &AgencyLoad,
     group: i32,
-) -> Vec<(i32, i32, CarriageMode)> {
-    let agents = ctx.world.get::<AgentTable>();
+    automated: &[i32],
+    inputs: Option<&CarriageQuoteInputs>,
+) -> Vec<Carrier> {
     let groups = ctx.world.get::<GroupTable>();
-    agents
-        .node
+    automated
         .iter()
-        .enumerate()
-        .filter(|&(row, &node)| node == load.origin && agents.mode[row] == MODE_AUTOMATED)
-        .filter_map(|(row, _)| {
-            let row = row as i32;
+        .filter_map(|&row| {
             let carrier = payroll_employer(&ctx.world, row)?;
             if carrier == group
                 || Account::Group(carrier) == load.consignor.canonical(&ctx.world)
@@ -225,16 +263,25 @@ fn outside_carriers(
             {
                 return None;
             }
-            CarriageMode::for_row(ctx, row).map(|mode| (row, carrier, mode))
+            Some((row, carrier, CarriageMode::for_row(ctx, row)?))
         })
+        .filter(|&carrier| has_room(ctx, load, carrier, inputs))
         .collect()
+}
+
+fn has_room(
+    ctx: &SimContext,
+    load: &AgencyLoad,
+    (row, _, mode): Carrier,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> bool {
+    has_agency_room(ctx, (row, load.good), load.origin, mode.aggregate(), inputs)
 }
 
 impl<'a> Negotiation<'a> {
     fn destinations(&self) -> impl Iterator<Item = i32> + '_ {
-        let markets = self.ctx.world.get::<MarketStore>();
         let roads = self.ctx.services.get::<RoadDistances>();
-        (0..markets.market_count() as i32).filter(move |&destination| {
+        self.markets.iter().copied().filter(move |&destination| {
             destination != self.load.origin
                 && roads
                     .turns(self.load.origin, destination)
@@ -252,6 +299,7 @@ impl<'a> Negotiation<'a> {
         agent_row: i32,
         inputs: Option<&'a CarriageQuoteInputs>,
         retail: Option<&'a FacilityRetailQuotes>,
+        lists: Option<OriginLists<'a>>,
     ) -> Option<Self> {
         let nodes = ctx.services.get::<NodeTable>();
         let contracts = ctx.world.get::<ContractTable>();
@@ -294,7 +342,13 @@ impl<'a> Negotiation<'a> {
             Some(Account::Group(owner)) => Some(owner),
             _ => None,
         };
-        let outside = outside_carriers(ctx, &load, group);
+        let (automated, markets) = origin_rows_and_markets(ctx, &load, weeks, lists);
+        let own = (agent_row, group, CarriageMode::for_row(ctx, agent_row)?);
+        let own = has_room(ctx, &load, own, inputs).then_some(own);
+        let outside = outside_carriers(ctx, &load, group, &automated, inputs);
+        if own.is_none() && outside.is_empty() {
+            return None;
+        }
         Some(Self {
             ctx,
             inputs,
@@ -314,7 +368,9 @@ impl<'a> Negotiation<'a> {
             owner_group,
             owner_rate: owner_group.map_or(0, |owner| company_rate(ctx, owner, end - 1)),
             agent_rate: company_rate(ctx, group, end - 1),
+            own,
             outside,
+            markets,
         })
     }
 
@@ -351,11 +407,9 @@ impl<'a> Negotiation<'a> {
         {
             return None;
         }
-        let Account::Group(group) = self.agent else {
-            unreachable!("agency custodian is a trading company");
-        };
-        let own_mode = CarriageMode::for_row(self.ctx, self.agent_row)?;
-        let own = self.consider(&market, &mut load, (self.agent_row, group, own_mode), true);
+        let own = self
+            .own
+            .and_then(|own| self.consider(&market, &mut load, own, true));
         let outside = self
             .outside
             .iter()
@@ -388,7 +442,7 @@ impl<'a> Negotiation<'a> {
         &self,
         market: &MarketTerms,
         load: &mut CarriageLoad,
-        (row, carrier, mode): (i32, i32, CarriageMode),
+        (row, carrier, mode): Carrier,
         own_vehicle: bool,
     ) -> Option<AgencyQuote> {
         let ctx = self.ctx;
@@ -413,6 +467,9 @@ impl<'a> Negotiation<'a> {
             .units
             .min(agency_leg_room(ctx, &order, mode.aggregate(), self.inputs));
         load.units = order.units;
+        if order.units <= 0 {
+            return None;
+        }
         let (deadline, currency) = screen_agency_leg(
             ctx,
             &order,
@@ -437,7 +494,8 @@ impl<'a> Negotiation<'a> {
             own_vehicle,
             self.inputs,
         )?;
-        screen_agency_leg(
+        // The leg's economics set only the freight, and that to what the shipper can pay.
+        debug_assert!(screen_agency_leg(
             ctx,
             &order,
             mode.aggregate(),
@@ -445,7 +503,7 @@ impl<'a> Negotiation<'a> {
             own_vehicle,
             self.inputs,
         )
-        .ok()?;
+        .is_ok());
         let AgencyCounter {
             agreement,
             owner_gain,

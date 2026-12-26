@@ -18,14 +18,22 @@ use std::collections::BTreeMap;
 
 /// After the operating arrears, before the week's statistics.
 pub(crate) fn close_merchant_week(ctx: &mut SimContext) -> Result<(), SimError> {
-    mark_members(ctx);
-    top_up(ctx);
+    let plan = plan_top_ups(ctx);
+    let marked = mark_members(ctx, &plan);
+    // A marked row gets no coins, which leaves more for the other rows of its company.
+    let plan = if marked.iter().any(|row| plan.contains_key(row)) {
+        plan_top_ups(ctx)
+    } else {
+        plan
+    };
+    top_up(ctx, plan);
     Ok(())
 }
 
 /// Companies in group order fill their rows to W, in row order.
-fn top_up(ctx: &mut SimContext) {
-    let plan = plan_top_ups(ctx);
+fn top_up(ctx: &mut SimContext, plan: BTreeMap<i32, i64>) {
+    #[cfg(feature = "testing")]
+    assert_eq!(plan, plan_top_ups(ctx), "the plan after the marks");
     Desk::open(ctx, |desk| {
         for (row, coins) in plan {
             let company = desk.book().accounts[&row].company;

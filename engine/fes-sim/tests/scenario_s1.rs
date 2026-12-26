@@ -74,7 +74,7 @@ fn golden_path_reaches_three_times_the_starting_coins() {
     assert!(
         ev[..delivery_end].iter().any(|e| matches!(e,
             E::ScenarioDialog { event, text, .. }
-            if event == "delivered" && text == "Delivery complete. Promised 160000 coins; you received 160000 coins."
+            if event == "delivered" && text == "Delivery complete. Promised 1,600 gold; you received 1,600 gold."
         )),
         "delivery dialog must fill both promise and actual payment"
     );

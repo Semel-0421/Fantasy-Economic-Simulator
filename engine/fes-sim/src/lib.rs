@@ -11,6 +11,7 @@ pub mod events;
 #[cfg(feature = "testing")]
 pub mod full_run;
 pub mod module;
+pub mod money_text;
 pub mod parallel;
 pub mod pipeline;
 pub mod preview;

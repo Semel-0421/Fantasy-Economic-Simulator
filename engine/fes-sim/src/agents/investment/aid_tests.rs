@@ -67,7 +67,7 @@ fn may_grade_up(r: &fes_data::defs::RecipeDef) -> bool {
 fn margin(sim: &mut Simulation, def: &FacilityDef) -> i64 {
     let db = (*sim.context().services.database).clone();
     let at = node(sim);
-    with_investor(sim, &db, |i| i.unit_margin(at, def))
+    with_investor(sim, &db, |i| i.unit_margin(&i.site_at(at), def))
 }
 
 fn price_aid(sim: &mut Simulation, def: &FacilityDef, price: i32) {
@@ -200,7 +200,7 @@ fn a_farm_is_wanted_with_a_week_of_seed_on_the_market() {
     // Two weeks of each input in stock, short of the four asked of other inputs.
     open_markets(&mut sim, at, &def, 2);
     assert!(with_investor(&mut sim, &db, |i| i.wanted(
-        at,
+        &i.site_at(at),
         &def,
         Fx::ONE
     )));

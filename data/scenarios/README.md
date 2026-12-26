@@ -31,7 +31,7 @@ grade is used; the keys are ordinary words such as `grain`, so write a good in `
     protected_opening: true,   // optional: the first goods bought sell for >= 1.5x the price paid
     objectives: [
         (id: "deliver", text: "Deliver the grain order.", goal: ContractDone("grain")),
-        (id: "profit", text: "Make 1,000 coins of profit.", goal: NetProfit(100000)),
+        (id: "profit", text: "Make 1,000 gold of profit.", goal: NetProfit(100000)),
     ],
     events: [
         (
@@ -39,7 +39,7 @@ grade is used; the keys are ordinary words such as `grain`, so write a good in `
             trigger: Week(2),
             effects: [OfferContract(id: "grain", good: "grain", quantity: 20,
                 node: "aur_n1_r1_c1", reward: 150000, deadline_week: 12,
-                text: "Deliver {qty} sacks of {good} to {dest} by week {deadline}. Promised {reward} coins.")],
+                text: "Deliver {qty} sacks of {good} to {dest} by week {deadline}. Promised {reward}.")],
         ),
         (id: "warn", trigger: PlayerAt("aur_n1_r1_c1"), fallback_week: 8,
             effects: [Dialog("Robbers were seen on the city road.")]),
@@ -112,7 +112,8 @@ Checked at the end of each week; once done an objective stays done (`ObjectiveDo
 ## Contract dialog placeholders
 
 Contract numbers belong in `OfferContract` fields, not duplicated in dialog strings.
-Substitution is deterministic and uses plain decimal integers without grouping separators.
+Substitution is deterministic. An amount of money comes with its units (`1,600 gold`, `50 gold 30 silver`),
+so the text adds none; other numbers are plain decimal integers without grouping separators.
 
 | Placeholder | Value |
 | --- | --- |
@@ -130,7 +131,7 @@ the filled text. For example:
 ```ron
 OfferContract(id: "grain", good: "grain", quantity: 10, node: "aur_n1_r1_c2",
     reward: 120000, deadline_week: 12,
-    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised {reward} coins.")
+    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised {reward}.")
 ```
 
 A `Dialog` effect in an event triggered by `ContractDone("grain")` supports all six
@@ -140,7 +141,7 @@ their own actual payments; rendering a dialog does not pay money again.
 
 ```ron
 (id: "delivered", trigger: ContractDone("grain"), fallback_week: 30,
-    effects: [Dialog("Delivery complete. Promised {reward} coins; you received {paid} coins.")])
+    effects: [Dialog("Delivery complete. Promised {reward}; you received {paid}.")])
 ```
 
 The normal delivery runs before `ContractDone` events, so `{paid}` is the return

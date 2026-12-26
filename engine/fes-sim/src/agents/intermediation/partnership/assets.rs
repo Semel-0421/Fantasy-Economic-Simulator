@@ -20,7 +20,7 @@ use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::Account;
 use crate::world::{node_currency, NodeTable, WorldState};
 use fes_data::SimulationConfig;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// One owned lot, wherever it lies.
 pub(crate) struct Good {
@@ -77,6 +77,46 @@ fn whole(raw: i128) -> i64 {
     i64::try_from(round_half_away(raw, SCALE)).expect("a figure fits coins")
 }
 
+/// A damage or a penalty due, in its currency.
+#[derive(Clone, Copy)]
+struct Claim {
+    row: Option<i32>,
+    due: i64,
+    currency: i32,
+}
+
+/// The stores that name an account in every entry, by that account: built once for a reader of
+/// several owners.
+struct Books<'a> {
+    debts: ByAccount<&'a Debt>,
+    claims: ByAccount<Claim>,
+    set_aside: ByAccount<(i64, i32)>,
+    reserves: ByAccount<i64>,
+}
+
+type ByAccount<T> = HashMap<Account, Vec<T>>;
+
+fn by_account<T>(entries: impl Iterator<Item = (Account, T)>) -> ByAccount<T> {
+    let mut found = ByAccount::new();
+    for (account, entry) in entries {
+        found.entry(account).or_default().push(entry);
+    }
+    found
+}
+
+/// The account's entries, from the reader's books when it has them.
+fn entries_of<T: Copy>(
+    books: Option<&ByAccount<T>>,
+    account: Account,
+    all: impl Iterator<Item = (Account, T)>,
+) -> Vec<T> {
+    let Some(books) = books else {
+        let own = all.filter(|(named, _)| *named == account);
+        return own.map(|(_, entry)| entry).collect();
+    };
+    books.get(&account).cloned().unwrap_or_default()
+}
+
 /// The assets and debts of a set of owners with their goods.
 pub(crate) struct AssetReader<'a> {
     world: &'a WorldState,
@@ -84,6 +124,7 @@ pub(crate) struct AssetReader<'a> {
     /// Debts a payment pass holds outside the table.
     taken: &'a [Debt],
     goods: BTreeMap<Account, Vec<Good>>,
+    books: Option<Books<'a>>,
 }
 
 impl<'a> AssetReader<'a> {
@@ -98,7 +139,16 @@ impl<'a> AssetReader<'a> {
             nodes,
             taken,
             goods: owners.into_iter().map(|owner| (owner, vec![])).collect(),
+            books: None,
         };
+        if reader.goods.len() > 1 {
+            reader.books = Some(Books {
+                debts: by_account(reader.all_debts()),
+                claims: by_account(reader.all_claims()),
+                set_aside: by_account(reader.all_set_aside()),
+                reserves: by_account(reserved_balances(world)),
+            });
+        }
         reader.collect_cargo();
         reader.collect_shelves();
         reader
@@ -123,6 +173,7 @@ impl<'a> AssetReader<'a> {
             nodes,
             taken: &[],
             goods: BTreeMap::new(),
+            books: None,
         }
     }
 
@@ -263,8 +314,8 @@ impl<'a> AssetReader<'a> {
                 (bill.balance, self.currency_at(market))
             });
         let capital = self.capital_debts(move |debt| debt.debtor == owner);
-        let own =
-            own_debts(self.world, self.taken, row).map(|debt| (debt.outstanding, debt.currency));
+        let own = self.debts_of(owner).into_iter();
+        let own = own.map(|debt| (debt.outstanding, debt.currency));
         loan.map(|(currency, balance)| (balance, currency))
             .into_iter()
             .chain(bills)
@@ -290,52 +341,67 @@ impl<'a> AssetReader<'a> {
     /// The company's open operating debts that name the row.
     fn tagged_debts(&self, row: i32, company: i32) -> impl Iterator<Item = (i64, i32)> + '_ {
         let debtor = Account::Group(company);
-        all_debts(self.world, self.taken)
-            .filter(move |debt| {
-                debt.debtor == debtor && debt.row == Some(row) && charged_to_row(debt.kind)
-            })
+        let named = self.debts_of(debtor).into_iter();
+        named
+            .filter(move |debt| debt.row == Some(row) && charged_to_row(debt.kind))
             .map(|debt| (debt.outstanding, debt.currency))
             .chain(self.claims_on(debtor, Some(row)))
     }
 
-    /// Damages and penalties the account owes and has not paid: those of closed contracts are
-    /// custody claims, an open contract keeps its delay penalty in its terms.
-    fn claims_on(
-        &self,
-        debtor: Account,
-        row: Option<i32>,
-    ) -> impl Iterator<Item = (i64, i32)> + '_ {
-        let table = self.world.get::<ContractTable>();
-        let claims = table.custody.claims.iter();
-        let claims = claims
-            .filter(move |claim| {
-                claim.debt.debtor == debtor && (row.is_none() || claim.debt.row == row)
-            })
-            .map(|claim| (claim.remaining(), claim.debt.currency));
-        let open = table
-            .detailed_carriage
-            .iter()
-            .filter_map(move |(id, load)| {
-                let terms = &table.intermediation.carriage[id];
-                let due = terms.penalty - table.carriage_progress.get(id)?.penalties_paid;
-                let named = terms.carrier == debtor && row.is_none_or(|row| load.row == row);
-                (named && terms.status != SettlementStatus::Closed && due > 0)
-                    .then_some((due, terms.currency))
-            });
-        claims.chain(open)
+    fn all_debts(&self) -> impl Iterator<Item = (Account, &'a Debt)> {
+        all_debts(self.world, self.taken).map(|debt| (debt.debtor, debt))
     }
 
-    /// Z: deposits paid, bonds, order reserves, freight in escrow and coins on a relocation.
-    fn set_aside(&self, owner: Account, currency: i32) -> i64 {
-        let table = self.world.get::<ContractTable>();
-        let mut sum = Sum::new(self.world, currency);
-        for (contract, &buyer) in table.buyer.iter().enumerate() {
-            if party_account(buyer) == owner {
-                let node = table.to_node[contract];
-                sum.add(table.prepaid[contract], self.currency_at(node));
-            }
-        }
-        for (id, escrow) in &table.intermediation.escrows {
+    fn debts_of(&self, debtor: Account) -> Vec<&'a Debt> {
+        let books = self.books.as_ref().map(|books| &books.debts);
+        entries_of(books, debtor, self.all_debts())
+    }
+
+    /// Damages and penalties that are owed and not paid: those of closed contracts are custody
+    /// claims, an open contract keeps its delay penalty in its terms.
+    fn all_claims(&self) -> impl Iterator<Item = (Account, Claim)> + 'a {
+        let world: &'a WorldState = self.world;
+        let table = world.get::<ContractTable>();
+        let closed = table.custody.claims.iter().map(|claim| {
+            let due = Claim {
+                row: claim.debt.row,
+                due: claim.remaining(),
+                currency: claim.debt.currency,
+            };
+            (claim.debt.debtor, due)
+        });
+        let open = table.detailed_carriage.iter().filter_map(|(id, load)| {
+            let terms = &table.intermediation.carriage[id];
+            let due = terms.penalty - table.carriage_progress.get(id)?.penalties_paid;
+            let claim = Claim {
+                row: Some(load.row),
+                due,
+                currency: terms.currency,
+            };
+            (terms.status != SettlementStatus::Closed && due > 0).then_some((terms.carrier, claim))
+        });
+        closed.chain(open)
+    }
+
+    fn claims_on(&self, debtor: Account, row: Option<i32>) -> impl Iterator<Item = (i64, i32)> {
+        let books = self.books.as_ref().map(|books| &books.claims);
+        entries_of(books, debtor, self.all_claims())
+            .into_iter()
+            .filter(move |claim| row.is_none() || claim.row == row)
+            .map(|claim| (claim.due, claim.currency))
+    }
+
+    /// Deposits paid, bonds and freight in escrow.
+    fn all_set_aside(&self) -> impl Iterator<Item = (Account, (i64, i32))> + 'a {
+        let (world, nodes): (&'a WorldState, &'a NodeTable) = (self.world, self.nodes);
+        let table = world.get::<ContractTable>();
+        let buyers = table.buyer.iter().enumerate();
+        let deposits = buyers.map(|(contract, &buyer)| {
+            let currency = node_currency(nodes, table.to_node[contract]);
+            (party_account(buyer), (table.prepaid[contract], currency))
+        });
+        let escrows = &table.intermediation.escrows;
+        let escrows = escrows.iter().flat_map(|(id, escrow)| {
             let extra = table.intermediation.carriage.get(id);
             let (funder, extra) = extra.and_then(|terms| terms.replacement.as_ref()).map_or(
                 (escrow.principal, 0),
@@ -345,19 +411,29 @@ impl<'a> AssetReader<'a> {
                     (extra.funder, open.clamp(0, escrow.balance))
                 },
             );
-            if funder == owner {
-                sum.add(extra, escrow.currency);
-            }
-            if escrow.principal == owner {
-                sum.add(escrow.balance - extra, escrow.currency);
-            }
+            [
+                (funder, (extra, escrow.currency)),
+                (escrow.principal, (escrow.balance - extra, escrow.currency)),
+            ]
+        });
+        deposits.chain(escrows)
+    }
+
+    /// Z: deposits paid, bonds, order reserves, freight in escrow and coins on a relocation.
+    fn set_aside(&self, owner: Account, currency: i32) -> i64 {
+        let table = self.world.get::<ContractTable>();
+        let books = self.books.as_ref();
+        let mut sum = Sum::new(self.world, currency);
+        let aside = books.map(|books| &books.set_aside);
+        for (coins, currency) in entries_of(aside, owner, self.all_set_aside()) {
+            sum.add(coins, currency);
         }
         if let Some((origin, coins)) = table.relocations.coins_of(owner) {
             sum.add(coins, self.currency_at(origin));
         }
         if let Account::Merchant(row) = owner {
-            let reserves = reserved_balances(self.world);
-            for (_, amount) in reserves.filter(|(account, _)| *account == owner) {
+            let reserves = books.map(|books| &books.reserves);
+            for amount in entries_of(reserves, owner, reserved_balances(self.world)) {
                 sum.add(amount, currency);
             }
             for (coins, currency) in self.held_by_the_board(row) {
@@ -388,9 +464,8 @@ impl<'a> AssetReader<'a> {
         let table = self.world.get::<ContractTable>();
         let (owner, currency) = (Account::Group(company), self.company_currency(company));
         let sum = || Sum::new(self.world, currency);
-        let debts = all_debts(self.world, self.taken)
-            .filter(|debt| debt.debtor == owner)
-            .map(|debt| (debt.outstanding, debt.currency));
+        let debts = self.debts_of(owner).into_iter();
+        let debts = debts.map(|debt| (debt.outstanding, debt.currency));
         let deposits = table.seller.iter().enumerate();
         let deposits = deposits
             .filter(|(_, &seller)| party_account(seller) == owner)

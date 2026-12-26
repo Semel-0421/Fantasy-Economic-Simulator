@@ -254,13 +254,21 @@ fn compare_agencies(reference: &Comparison<'_>, cached: &Comparison<'_>) -> Resu
         .filter(|&&(_, kind)| kind == KIND_TRADING_COMPANY)
     {
         same!(
-            agency_candidate_quotes(reference.ctx, load, row, cached.inputs, Some(cached.retail)),
+            agency_candidate_quotes(
+                reference.ctx,
+                load,
+                row,
+                cached.inputs,
+                Some(cached.retail),
+                Some(cached.origin_lists())
+            ),
             agency_candidate_quotes(
                 reference.ctx,
                 load,
                 row,
                 reference.inputs,
-                reference.inputs.map(|_| reference.retail)
+                reference.inputs.map(|_| reference.retail),
+                None
             ),
         );
     }

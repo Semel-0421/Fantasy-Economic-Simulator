@@ -360,7 +360,10 @@ impl ShareBuyers {
             to_households,
         } = self.sale;
         let buyback = i64::from(to_group) * price;
-        transfer(world, Account::Group(self.group), payee, buyback, kind);
+        // A facility without a group has no account to pay from.
+        if buyback > 0 {
+            transfer(world, Account::Group(self.group), payee, buyback, kind);
+        }
         let shares = world.get_mut::<ShareTable>();
         shares.add(f as i32, holder, -self.sale.count());
         if to_households > 0 {

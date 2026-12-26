@@ -453,11 +453,16 @@ impl Signer<'_> {
         self.ctx.world.probe().stop("contracts/sign", mark);
         let mark = self.ctx.world.probe().timer();
         // A new booking and deposit affect the next pair's feasible costs and ranking.
-        self.carriers.refresh(self.ctx);
+        let company_row = self.carriers.book(self.ctx, plan.booked);
         let pass = self.carriers.pass();
-        let rebuild = || carriage_plan::CompanyCalendar::rebuild_in(self.ctx, pass);
         let probe = self.ctx.world.probe();
-        self.calendar = probe.time("contracts/signing_calendar_rebuild", rebuild);
+        probe.time("contracts/signing_calendar_rebuild", || {
+            if company_row {
+                self.calendar = carriage_plan::CompanyCalendar::rebuild_in(self.ctx, pass);
+            } else {
+                self.calendar.add_signed(self.ctx, pass);
+            }
+        });
         self.plans.clear();
         self.ahead.discard(self.ctx.world.probe());
         self.ctx.events.publish(SupplyContractSigned {

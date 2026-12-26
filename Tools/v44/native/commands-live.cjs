@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const {Bridge,Desk} = require('./live-desk.cjs')
+const {format:money} = require('./money.js')
 
 const BAD = ['','0','-1','1e3','1.5','가']
 const HUGE = '9999999999999999999'
@@ -27,8 +28,9 @@ class Trial {
       const units = page.locator('#units,#qty,#amount,#quantity,#cost').first()
       if(bad && await units.count()){
         const value = await units.inputValue()
+        const monetary = await units.evaluate(e=>e.matches('[data-money-minimum],#amount,#cost'))
         const sent = desk.bridge.log.length
-        for(const text of BAD){
+        for(const text of monetary?[...BAD,'1','1 gold 100 silver']:BAD){
           if(text==='0' && await units.evaluate(e=>new RegExp('^(?:'+e.pattern+')$').test('0'))) continue
           await units.fill(text)
           await desk.click(submit)
@@ -36,7 +38,7 @@ class Trial {
         }
         assert.equal(desk.bridge.log.length,sent,'bad input reached the engine')
         await units.evaluate(e=>e.removeAttribute('maxlength'))
-        await units.fill(HUGE)
+        await units.fill(monetary?HUGE+' silver':HUGE)
         await desk.click(submit)
         assert.equal(await desk.dialog().count(),0,'accepted an overflowing number')
         assert.deepEqual(await desk.view(),before)
@@ -92,7 +94,10 @@ class Trial {
       assert(index>=0 && action.options.length,op+' has no target')
       for(let i=0;i<Math.floor(index/5);i++) await desk.click('#choiceNext')
       await page.selectOption('#choice',String(index))
-      if(value!=null) await page.fill('#units',String(value))
+      if(value!=null){
+        const units = page.locator('#units')
+        await units.fill(await units.getAttribute('data-money-minimum')==null?String(value):money(value,false))
+      }
     }})
   }
 
@@ -107,7 +112,10 @@ class Trial {
       const index = view.privateBanks[at].orders.findIndex(o=>o.op===op && target(o))
       assert(index>=0,op+' is not offered')
       await page.selectOption('#bankOrder',String(index))
-      if(value!=null) await page.fill('#units',String(value))
+      if(value!=null){
+        const units = page.locator('#units')
+        await units.fill(await units.getAttribute('data-money-minimum')==null?String(value):money(value,false))
+      }
     }})
   }
 
@@ -204,6 +212,7 @@ const groups = {
     await t.counter('BuildRoad',{effect:(a,b,entry)=>{
       const quote = entry.target.match(/ 방면 · (\d+) 코인$/)
       assert(quote,'missing road price')
+      assert(t.rows.at(-1).quote.includes('방면 · '+money(quote[1],false)),t.rows.at(-1).quote)
       assert.equal(BigInt(a.balance)-BigInt(b.balance),BigInt(quote[1]))
       return {price:quote[1],balance:[a.balance,b.balance]}
     }})
@@ -247,7 +256,7 @@ const groups = {
 
   async company(t){
     await t.desk.begin('start')
-    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','100'),effect:changed(v=>v.holdings.company)})
+    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','1 gold'),effect:changed(v=>v.holdings.company)})
     await t.go(8)
     await t.arrive()
     await t.counter('BankTransfer',{value:50,effect:changed(v=>sum(v,'예금'))})
@@ -369,8 +378,8 @@ const staged = {
     const stock = v=>facility(v,id).stock.find(s=>s.good===0)?.qty??'0'
     await t.company('MoveCargo',{id,weeks:0,fill:async p=>{await p.selectOption('#cargo','0');await p.fill('#quantity','3')},effect:changed(stock)})
     await t.company('MoveCargo',{id,weeks:0,fill:async p=>{await p.selectOption('#direction','out');await p.selectOption('#cargo','0');await p.fill('#quantity','2')},effect:changed(stock)})
-    await t.company('MoveFacilityCash',{id,fill:p=>p.fill('#amount','500'),effect:changed(v=>facility(v,id).cash)})
-    await t.company('MoveFacilityCash',{id,fill:async p=>{await p.selectOption('#cashFlow','out');await p.fill('#amount','100')},effect:changed(v=>facility(v,id).cash)})
+    await t.company('MoveFacilityCash',{id,fill:p=>p.fill('#amount','5 gold'),effect:changed(v=>facility(v,id).cash)})
+    await t.company('MoveFacilityCash',{id,fill:async p=>{await p.selectOption('#cashFlow','out');await p.fill('#amount','1 gold')},effect:changed(v=>facility(v,id).cash)})
     await t.company('SetFacilityControl',{id,fill:p=>p.selectOption('#mode','1'),effect:changed(v=>facility(v,id).mode)})
     await t.company('SetFacilityRequests',{id,fill:p=>p.selectOption('#posting','1'),effect:changed(v=>facility(v,id).requests)})
     await t.company('ExpandFacility',{id,effect:changed(v=>facility(v,id).level)})
@@ -403,7 +412,7 @@ const staged = {
 
   async loans(t){
     await t.desk.load([{do:'at',needs:['branch','international']},{do:'fund',coins:100000000}])
-    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','5000'),effect:changed(v=>v.holdings.company)})
+    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','50 gold'),effect:changed(v=>v.holdings.company)})
     await t.counter('BankTransfer',{value:100000,effect:changed(v=>sum(v,'예금'))})
     const {actions,privateBanks} = await t.desk.view()
     if(actions.find(a=>a.op==='TakeLoan').options.length){
@@ -420,7 +429,7 @@ const staged = {
 
   async shorts(t){
     await t.desk.load([{do:'at',needs:['branch','exchange']},{do:'fund'},{do:'lendable'}])
-    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','100'),effect:changed(v=>v.holdings.company)})
+    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','1 gold'),effect:changed(v=>v.holdings.company)})
     const funding = (await t.desk.view()).privateBanks.find(b=>b.branch && !b.postal)
     assert(funding,'no local trade bank for margin')
     await t.bank('PrivateBankTransfer',{id:funding.bank,value:600000,effect:changed(v=>bank(v,funding.bank).deposit)})
@@ -497,7 +506,7 @@ const staged = {
 
   async disclosure(t){
     await t.desk.load([{do:'at',needs:['branch']},{do:'fund'}])
-    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','5000'),effect:changed(v=>v.holdings.company)})
+    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','50 gold'),effect:changed(v=>v.holdings.company)})
     await t.counter('SetDisclosure',{value:10,effect:(a,b,row)=>[row.target,row.value]})
   },
 

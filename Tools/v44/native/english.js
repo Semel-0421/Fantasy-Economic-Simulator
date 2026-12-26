@@ -210,7 +210,7 @@
     '이 은행의 예금이 공매도 증거금에 부족합니다.':'Your deposit at this bank does not cover the short-sale margin.',
     '이 은행의 예금으로 상환할 주식을 살 수 없습니다.':'Your deposit at this bank cannot pay for the shares to cover the short.',
     '국제은행의 해당 통화 보유액이 부족합니다.':'The international banks hold too little of that currency.',
-    '채권은 금화 1개에 해당하는 액면 금액부터 거래할 수 있습니다.':'Bonds trade at a face value of one gold or more.',
+    '채권은 #부터 거래할 수 있습니다.':'Bonds trade at a face value of # or more.',
     '수확이 끝난 뒤에 시설의 업종을 전환할 수 있습니다.':'You can repurpose the facility after its harvest.',
     '상장 대륙의 은행 지점이나 통합 거래소에서 거래합니다.':'Trade at a bank branch on the listed continent or at a unified exchange.',
     '엔진 연결 대기 중':'Waiting for the game engine','남은 매입 가능 수량은 0개입니다.':'No more can be sold here now.','결과 확인 중입니다. 다시 누르면 영수증만 조회합니다.':'Checking the result. Press again to look up the receipt only.','영수증을 확인할 수 없어 변경을 중단했습니다.':'Stopped: the receipt could not be checked.','이전 요청을 확인했습니다. 상태를 다시 조회하세요.':'The last request was found. Refresh to see it.',
@@ -286,15 +286,34 @@
     '출발할 수 없습니다. 직행 경로, 적재량, 허가와 통화별 잔액을 확인하세요.':'You cannot set out. Check the direct route, cargo, permits and your cash in each currency.','보유량과 판매 허가, 현지 매입 수요를 확인하세요.':'Check your goods, permits and local buyers.','재고와 보유금, 적재량을 확인하세요.':'Check the stock, your cash and your cart.',
     '응답 대기 시간이 지났습니다.':'The game did not answer in time.','응답을 확인할 수 없습니다.':'The answer could not be read.','이전 요청을 처리하고 있습니다.':'Still working on the last request.','이전 버전의 저장 기록은 열 수 없습니다. 파일은 그대로 보관됩니다.':'Saves from older versions cannot be opened. The file is kept.'
   }
-  // '# units at # coins' reads the other way round in Korean.
-  const swapped=new Set(['#코인 × #개'])
+  Object.assign(table,{
+    '이번 주에 매입한 #개 전체 취소 시 환불액은 #입니다.':'Cancel the # units bought this week for a refund of #.',
+    '금액을 확인하세요.':'Check the amount.','로비 비용':'Lobbying cost','입찰액':'Bid','조정액':'Adjustment',
+    '국제은행에서 현지 통화와 교환합니다. 환산액 #당 수수료 #':'Exchange for the local currency at an international bank. The fee is # per # converted.',
+    '상품 체결 주 기준 · 월은 분기마다 4·4·5주 · 수수료 반영 · 판매 수령액은 이익과 다릅니다.':'By trade week · the months of a quarter have 4, 4 and 5 weeks · fees included · money received is not profit.',
+    '접촉한 기업의 최신 공개 보고서와 보유 기업의 결산 자료.':'The latest public reports of companies you have dealt with, and the accounts of your own.',
+    '관측 임금 지급액':'Wages paid, as observed','관측 임금 미지급 발생액':'Wages left unpaid, as observed',
+    '신청한 좌수로는 환매 대금이 발생하지 않습니다.':'That many units would pay out nothing.'
+  })
+  // The old templates still translate legacy wire labels. Formatted amounts supply their own units.
+  const swapped=new Set(['#코인 × #개','# × #개',
+    '국제은행에서 현지 통화와 교환합니다. 환산액 #당 수수료 #'])
+  for(const [key,value] of Object.entries(table)){
+    const display=key.replace(/(#|\{\}) ?코인/g,'$1')
+    if(display!==key && display!=='#' && display!=='{}' && !Object.hasOwn(table,display))
+      table[display]=value.replace(/(#|\{\}) coins?\b/g,'$1')
+  }
   // {} stays inside one piece: it never runs over a joint or into the next sentence.
+  const numeric='[+-]?[\\d,]+(?:\\.\\d+)?'
+  const goldSilver=`${numeric}(?: (?:골드|gold)(?: ${numeric} (?:실버|silver))?| (?:실버|silver))?`
+  const koreanAmount=new RegExp(`^${numeric}(?: 골드(?: ${numeric} 실버)?| 실버)$`)
   const patterns=Object.keys(table).filter(k=>/#|\{\*?\}/.test(k))
     .sort((a,b)=>b.replace(/#|\{\*?\}/g,'').length-a.replace(/#|\{\*?\}/g,'').length)
-    .map(k=>[k,RegExp('^'+k.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replaceAll('##','(#\\d+)').replace(/(?<!\()#/g,'(-?[\\d,]+(?:\\.\\d+)?)').replaceAll('{\\*}','(.+?)').replaceAll('{}','((?:(?! · | / |\\. ).)+?)')+'$')])
+    .map(k=>[k,RegExp('^'+k.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replaceAll('##','(#\\d+)').replace(/(?<!\()#/g,`(${goldSilver})`).replaceAll('{\\*}','(.+?)').replaceAll('{}','((?:(?! · | / |\\. ).)+?)')+'$')])
   const korean=/[가-힣]/
   function translate(text){
     if(!korean.test(text))return text
+    if(koreanAmount.test(text))return text.replace('골드','gold').replace('실버','silver')
     if(Object.hasOwn(table,text))return table[text]
     for(const [key,pattern] of patterns){
       const found=pattern.exec(text)?.slice(1)

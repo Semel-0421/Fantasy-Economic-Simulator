@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {spawn} = require('node:child_process')
 const assert = require('node:assert/strict')
+const {format:money} = require('./money.js')
 const {setTimeout:delay} = require('node:timers/promises')
 const target = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(__dirname,'target')
 const exe = path.resolve(process.argv[2] || path.join(target,'debug/fes-v44-shell.exe'))
@@ -297,7 +298,7 @@ async function run(saved,mode='trade'){
             await page.click('#services')
             await page.selectOption('#group','1')
             await page.click('#doExchange')
-            await page.fill('#units','200')
+            await page.fill('#units','2 gold')
             await page.click('#previewCounter')
             await page.click('#counter')
             await page.locator('dialog').waitFor({state:'detached'})
@@ -525,7 +526,7 @@ async function run(saved,mode='trade'){
           return
         }
         assert.equal(start.holdings.company,null)
-        await page.fill('#cost','10')
+        await page.fill('#cost','10 silver')
         await page.click('#previewBusiness')
         await page.waitForSelector('#business')
         await snapshot('company-preview')
@@ -673,7 +674,11 @@ async function run(saved,mode='trade'){
         for (const [i,row] of [...saved.ledger].reverse().entries()){
           const cells=await rows.nth(i).locator('td').allTextContents()
           assert.equal(cells[2],row.side==='sell'?'매도':'매입')
-          assert.deepEqual(cells.slice(4,12).map(cell=>Number(cell.replaceAll(',',''))),[row.requested,row.qty,row.price,row.fee-row.tax,row.tax,row.total,row.balance,row.holding])
+          assert.deepEqual(cells.slice(4,6).map(Number),[row.requested,row.qty])
+          const price=row.price==null?row.fills.map(f=>f.qty.toLocaleString('ko-KR')+'개 × '+money(f.price,false)).join(' · '):money(row.price,false)
+          const fee=row.tax==null?money(row.fee,false)+' (세금 포함)':money(BigInt(row.fee)-BigInt(row.tax),false)
+          assert.deepEqual(cells.slice(6,11),[price,fee,row.tax==null?'—':money(row.tax,false),money(row.total,false),money(row.balance,false)])
+          assert.equal(Number(cells[11].replaceAll(',','')),row.holding)
           assert.equal(cells[12],'#'+row.receipt)
         }
         await snapshot('ledger')
@@ -784,7 +789,7 @@ async function run(saved,mode='trade'){
       const result=await read()
       assert.equal(result.ledger.length,1)
       const row=result.ledger[0]
-      assert((await page.innerText('#notice')).endsWith(row.qty+'개를 사서 -'+BigInt(row.total).toLocaleString('ko-KR')))
+      assert((await page.innerText('#notice')).endsWith(row.qty+'개를 사서 '+money(-BigInt(row.total),false)))
       assert.equal(row.good,good.good)
       assert.equal(row.qty,1)
       assert.equal(row.total,row.price+row.fee)

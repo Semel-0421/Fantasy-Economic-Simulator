@@ -22,6 +22,7 @@
   window.addEventListener('resize',fit)
   const icon = id=>'<img alt="" src="assets/ui/icons/'+id+'.png">'
   const number = value=>typeof value==='string' && /^-?\d+$/.test(value)?BigInt(value).toLocaleString('ko-KR'):value.toLocaleString('ko-KR')
+  const money = window.v44Money.format
   const safe = value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;')
   function label(item){
     const [key,grade] = item.name.split('@')
@@ -124,7 +125,7 @@
     inStock:r=>!soldOut(r),empty:()=>side==='sell'?'수레에 보유한 상품이 없습니다.':'거래할 상품이 없습니다.',
     columns:[['상품',r=>label(r).split(' · ')[0]],['시장가',r=>r.price],['재고',r=>r.stock],['보유량',r=>r.holding]],
     row:(r,on)=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${on}" class="columns${soldOut(r)?' noTarget':''}">
-      <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${number(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
+      <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${money(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
   const story=createStory({stage,button,byId,safe,number,label,trips})
   const extras=createPreferences({stage,button,byId})
@@ -133,7 +134,7 @@
   let restoreFocus='save'
   let screen='map', side='buy', returnTo='market'
   const direction=row=>row.side==='sell'?'매도':'매입'
-  const unit=row=>row.price==null?row.fills.map(f=>number(f.qty)+'개 × '+number(f.price)).join(' · '):number(row.price)
+  const unit=row=>row.price==null?row.fills.map(f=>number(f.qty)+'개 × '+money(f.price)).join(' · '):money(row.price)
   let view, selected, quote, quiet=Promise.resolve(), busy=false, hasSlot=false
   async function title(){
   screen='start'
@@ -174,9 +175,9 @@
       <dl><dt>주문 수량</dt><dd>${number(row.requested ?? row.qty)}</dd>
       <dt>${preview?'예상 ':''}체결 수량</dt><dd>${number(row.qty)}</dd>
       <dt>단가</dt><dd>${unit(row)}</dd>
-      <dt>수수료·세금</dt><dd>${number(row.fee)}</dd>
-      <dt>${row.side==='sell'?'받을 금액':'지불액'}</dt><dd>${number(row.total)} 코인</dd>
-      <dt>거래 ${preview?'전':'후'} 잔액</dt><dd>${number(row.balance)}</dd>
+      <dt>수수료·세금</dt><dd>${money(row.fee)}</dd>
+      <dt>${row.side==='sell'?'받을 금액':'지불액'}</dt><dd>${money(row.total)}</dd>
+      <dt>거래 ${preview?'전':'후'} 잔액</dt><dd>${money(row.balance)}</dd>
       <dt>거래 ${preview?'전':'후'} 보유량</dt><dd>${number(row.holding)}</dd></dl>`
   }
 
@@ -197,18 +198,18 @@
       const undo=refunds.find(x=>x.receipt===id && x.units===r.filled && x.refund!=null)
       const status={open:'이번 주 거래',closed:'마감',cancelled:'취소 완료'}[r.status]??'확인 필요'
       const costs=BigInt(r.buyerCosts)+BigInt(r.sellerCharges)
-      const fills=r.fills.map(f=>number(f.units)+'개 × '+number(f.unitPrice)).join(' · ')
+      const fills=r.fills.map(f=>number(f.units)+'개 × '+money(f.unitPrice)).join(' · ')
       const lines=[['주문 / 체결',number(r.requested)+'개 / '+number(r.filled)+'개'],['체결 내역',fills],
-        ['거래 금액',number(r.gross)],['수수료',number(costs)],['세금',number(r.tax)],
-        ['순액',number(r.net)+' 코인'],['예금 변동',number(r.deposit)]]
-      if(r.basis)lines.push(['취득 원가',number(r.basis.amount)])
+        ['거래 금액',money(r.gross)],['수수료',money(costs)],['세금',money(r.tax)],
+        ['순액',money(r.net)],['예금 변동',money(r.deposit)]]
+      if(r.basis)lines.push(['취득 원가',money(r.basis.amount)])
       const detail='<h3>'+direction(r)+' · '+label(row)+' · '+status+'</h3><dl>'+
         lines.map(([key,value])=>'<dt>'+key+'</dt><dd>'+safe(value)+'</dd>').join('')+'</dl>'
       quote=undo?{receipt:id}:null
       root.inert=false
       notice('')
       confirmAction('영수증 #'+id+' · '+number(r.week)+'주차',
-        detail+(undo?'<p>이번 주에 매입한 '+number(r.filled)+'개 전체 취소 시 '+number(undo.refund)+'코인을 돌려받습니다.</p>':''),
+        detail+(undo?'<p>이번 주에 매입한 '+number(r.filled)+'개 전체 취소 시 환불액은 '+money(undo.refund)+'입니다.</p>':''),
         undo?button('cancelPurchase','전체 매입 취소'):'',origin,'돌아가기')
     } catch {
       notice('영수증 조회에 실패했습니다. 다시 시도해 주세요.')
@@ -232,7 +233,7 @@
       }
       const limit=side==='buy'?board.buyMax:board.saleable
       const code=side==='buy'?board.buyLimit:board.sellLimit?.code
-      const bids=board.bids.map(b=>number(b.price)+'코인 × '+number(b.units)+'개')
+      const bids=board.bids.map(b=>money(b.price)+' × '+number(b.units)+'개')
       panel.innerHTML=side==='buy'?`<div><b>매입 한도 ${number(board.buyMax)}개</b></div>`:
         `<b>매도 가능 ${number(board.saleable)}개</b><div>현지 매입 수요 · ${bids.join(' / ')||'없음'}</div>`
       if(!limit) panel.append(reasons[code]||'현재 거래할 수 없습니다.')
@@ -270,7 +271,7 @@
     const history=view.ledger.filter(r=>r.action || r.closedLot!=null)
     head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
       <span>${icon('calendar')}${view.story?'세계 ':''}${number(view.week)}주차</span>
-      <span id="cash">${icon('coin')}<bdi>현금 ${number(view.balance)} 코인</bdi></span>
+      <span id="cash">${icon('coin')}<bdi>현금 ${money(view.balance)}</bdi></span>
       ${trading?button('view','새로고침'):''}
       ${button('services','업무·금융')}${button('company','상회',moving)}${button('board',view.board.lot?'진행 계약':'납품 의뢰')}${button('nextWeek','한 주 진행')}${button('save',icon('save')+'저장')}`
     const nav=screen==='story'?'':screen==='map'
@@ -290,16 +291,16 @@
     if(screen==='ledger') {
       const cancelled=new Set(history.filter(r=>r.action==='cancelPurchase').map(r=>r.cancelledReceipt))
       const open=trades.filter(r=>r.side==='buy' && r.week===view.week && Number.isSafeInteger(r.receipt) && !cancelled.has(r.receipt))
-      stage.innerHTML = `<section class="paper bookDesk"><h2>거래 장부 · 코인</h2>
+      stage.innerHTML = `<section class="paper bookDesk"><h2>거래 장부</h2>
         ${open.map(r=>button('undoBuy'+r.receipt,'#'+r.receipt+' '+label(r)+' '+number(r.qty)+'개 매입 취소')).join('')}
         <table><thead><tr>${['주문 주','결과 주','구분','상품','주문량','체결량','단가','수수료','세금','거래액','잔액','보유량','영수증'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead>
         <tbody>${[...trades].reverse().map(r=>'<tr><td>'+[r.orderWeek ?? r.week,r.week,direction(r),label(r),r.requested ?? r.qty,r.qty,unit(r),
-          r.tax==null?number(r.fee)+' (세금 포함)':number(BigInt(r.fee)-BigInt(r.tax)),
-          r.tax==null?'—':number(r.tax),number(r.total),number(r.balance),number(r.holding),
+          r.tax==null?money(r.fee)+' (세금 포함)':money(BigInt(r.fee)-BigInt(r.tax)),
+          r.tax==null?'—':money(r.tax),money(r.total),money(r.balance),number(r.holding),
           Number.isSafeInteger(r.receipt)?button('receiptRow'+r.receipt,cancelled.has(r.receipt)?'취소됨':'#'+r.receipt):'—'].join('</td><td>')+'</td></tr>').join('')}</tbody></table>
         ${trades.length?'':'<p>거래 내역이 없습니다.</p>'}
         ${history.length?`<hr><h2>이동 · 계약 · 상회 · 금융</h2><table><thead><tr><th>처리 주</th><th>내역</th><th>처리 후 현지 현금</th></tr></thead>
-        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+number(r.refund)+' 코인':r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?counter.summary(r):r.action==='business'?firm.summary(r):trips.summary(view,r)}</td><td>${number(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
+        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?counter.summary(r):r.action==='business'?firm.summary(r):trips.summary(view,r)}</td><td>${money(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
       byId('back').focus()
       return
     }
@@ -310,10 +311,10 @@
       ${view.story?'':'<div id="tradeBoard" role="status">거래 조건 확인 중…</div>'}<form><label for="qty">수량</label>
       <input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="10">
       ${button('preview','미리보기',!view.story)}</form>`:'거래할 상품이 없습니다.'}
-      ${latest?`<hr><small>최근 주문 · ${direction(latest)} · ${label(latest)} · ${number(latest.qty)}개 · ${number(latest.total)} 코인</small>`:''}`
+      ${latest?`<hr><small>최근 주문 · ${direction(latest)} · ${label(latest)} · ${number(latest.qty)}개 · ${money(latest.total)}</small>`:''}`
     const goods=market.html(side==='sell'?view.goods.filter(g=>g.holding>0):view.goods,side==='buy')
     selected=market.chosen()
-    stage.innerHTML = `<section class="paper listings"><div class="marketTabs"><h2>${icon('market')} 시장 시세 · 코인</h2>
+    stage.innerHTML = `<section class="paper listings"><div class="marketTabs"><h2>${icon('market')} 시장 시세</h2>
       <button id="buyMode" aria-pressed="${side==='buy'}">매입</button>
       <button id="sellMode" aria-pressed="${side==='sell'}">매도 · 보유품</button></div>
       ${goods}</section>
@@ -396,7 +397,7 @@
     byId('speech').focus()
   }
 
-  const traded=r=>r.qty>0?label(r)+' '+number(r.qty)+'개를 '+(r.side==='sell'?'팔아 +':'사서 -')+number(r.total):
+  const traded=r=>r.qty>0?label(r)+' '+number(r.qty)+'개를 '+(r.side==='sell'?'팔아 +'+money(r.total):'사서 '+money(-BigInt(r.total))):
     label(r)+' 미체결 · 이번 주에 거래된 수량이 없습니다.'
 
   async function request(op,args){
@@ -455,7 +456,7 @@
         const row = await port.rpc(op,order)
         quote = order
         notice('')
-        confirmAction(direction(row)+' 미리보기 · 코인',receipt(row,true)+(order.payFromDeposit?'<p>현금 부족분은 예금에서 지불합니다.</p>':'')+(view.story?'<p>주문하면 다음 주로 넘어갑니다.</p>':'<p>이번 주에 바로 거래합니다.</p>'),button(side,view.story?'주문 후 다음 주로':'주문 확정'),'preview')
+        confirmAction(direction(row)+' 미리보기',receipt(row,true)+(order.payFromDeposit?'<p>현금 부족분은 예금에서 지불합니다.</p>':'')+(view.story?'<p>주문하면 다음 주로 넘어갑니다.</p>':'<p>이번 주에 바로 거래합니다.</p>'),button(side,view.story?'주문 후 다음 주로':'주문 확정'),'preview')
       } else {
         const previousEvents=view?.story?.events.length??0
         const payload=op==='save'?{itinerary:atlas.itinerary()}:['buy','sell','travel','take','business','counter'].includes(op)?quote:args
@@ -495,7 +496,7 @@
         const trade=['buy','sell'].includes(op)
         const landed=!loading && view.ledger.length>before.rows && last.events?.find(e=>e.kind==='arrival')
         await loadingView.settle([number(view.week)+'주차',view.journey.active?view.journey.remaining+'주 남음':'',
-          op==='travel'?'출발 비용 '+number(last.departureCost)+' · 통행증 '+number(last.toll):''].filter(Boolean).join(' · '))
+          op==='travel'?'출발 비용 '+money(last.departureCost)+' · 통행증 '+money(last.toll):''].filter(Boolean).join(' · '))
         if(landed && !loadingView.skipped)await moments.arrive({name:trips.site(view,landed.destination),week:number(view.week),first:!known})
         loadingView.clear()
         const origin=trade && stage.querySelector('.orderDesk')?.getBoundingClientRect()

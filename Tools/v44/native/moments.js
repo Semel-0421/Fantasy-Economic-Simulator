@@ -1,5 +1,7 @@
 // What a trade and a journey look like. Every number comes from the engine's answer; this file only shows it.
 function createMoments({root,byId,number,safe,chime}){
+  const money=value=>window.v44Money.format(value,Boolean(window.english))
+  const balance=()=> (window.english?'Cash ':'현금 ')+money(shown)
   // Milliseconds, tuned here only. gap: between coins. chain: a trade this soon after the last one only rolls the cash on.
   const feel={flight:420,gap:45,bigGap:80,roll:400,bigRoll:700,chain:2500,firstTrip:3000,trip:1000,firstArrival:1800,arrival:900,guard:250}
   const still=()=>document.body.classList.contains('still')||matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -25,7 +27,7 @@ function createMoments({root,byId,number,safe,chime}){
     if(!text)return stop()
     const p=Math.max(0,Math.min(1,(now-cash.start)/cash.length))
     shown=cash.from+(cash.to-cash.from)*BigInt(Math.round((1-(1-p)**3)*10000))/10000n
-    text.textContent='현금 '+number(String(shown))+' 코인'
+    text.textContent=balance()
     coins=coins.filter(coin=>{
       const q=(now-coin.start)/feel.flight
       if(q>=1){coin.img.remove();return false}
@@ -67,7 +69,7 @@ function createMoments({root,byId,number,safe,chime}){
     layer.querySelector('b')?.remove()
     const delta=document.createElement('b')
     delta.className=sold?'gain':'loss'
-    delta.textContent=(sold?'+':'-')+number(total)
+    delta.textContent=(sold?'+':'')+money(sold?amount:-amount)
     delta.style.left=Math.round(purse.x)+'px'
     delta.style.animationDelay=wait+'ms'
     delta.onanimationend=()=>delta.remove()
@@ -77,7 +79,7 @@ function createMoments({root,byId,number,safe,chime}){
       held.classList.add('bounce')
     }
     // Before this frame is painted, so the new total never flashes ahead of the coins.
-    byId('cash').querySelector('bdi').textContent='현금 '+number(String(shown))+' 코인'
+    byId('cash').querySelector('bdi').textContent=balance()
     if(!rolling)requestAnimationFrame(frame)
   }
   // A scene over the whole window. Any key or press ends it as soon as the engine has answered.

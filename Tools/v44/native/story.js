@@ -1,4 +1,5 @@
-function createStory({stage,button,byId,safe,number}){
+function createStory({stage,button,byId,safe}){
+  const money=value=>window.v44Money.format(value,Boolean(window.english))
   const chapters=[
     ['첫 장사',20,50000,'마을에서 산 상품을 팔고 도구 납품 계약을 완수하세요.'],
     ['주식과 채권',22,1000000,'공방의 주가와 국채 이자를 살펴 투자 수익을 올리세요.'],
@@ -13,7 +14,7 @@ function createStory({stage,button,byId,safe,number}){
       <h2>시나리오 선택</h2><div class="storyCards">
       ${chapters.map(([name,weeks,funds,pitch],i)=>`<article>
         <small>제${i+1}장 · ${weeks}주</small><h3>${name}</h3>
-        <p>${pitch}</p><p>시작 자금 ${number(funds)}코인</p>
+        <p>${pitch}</p><p>시작 자금 ${money(funds)}</p>
         <button class="btn" data-story="${i+1}">${name} 시작</button></article>`).join('')}
       </div><div class="storyActions">${button('storyBack','처음으로')}<span id="notice" role="status"></span>${button('storyResume','최근 시나리오 이어하기')}</div>
       </section></div>`
@@ -29,7 +30,7 @@ function createStory({stage,button,byId,safe,number}){
     return `<dl>${[['시작 자금',s.start_coins],['총수입',s.revenue],['매입비',c.purchases],
       ['여비',c.travel],['호위·보험료',c.protection],['손실',c.losses],['기타 조정 비용',c.other],
       ['현금과 예금',s.end_coins],['주식과 채권',s.holdings],['순이익',s.net_profit]]
-      .map(([key,value])=>`<dt>${key}</dt><dd>${number(value)}코인</dd>`).join('')}</dl>`
+      .map(([key,value])=>`<dt>${key}</dt><dd>${money(value)}</dd>`).join('')}</dl>`
   }
   function render(v,focus){
     const {id,ended,intro,events,objectives,contracts,statement:s}=v.story
@@ -41,10 +42,13 @@ function createStory({stage,button,byId,safe,number}){
         <h3>목표 달성 ${done} / ${objectives.length}</h3>
         ${objectives.map(o=>`<p><strong>${o.done?o.done_week+'주 달성':ended?'미달성':'진행 중'}</strong> · ${prose(o.text)}</p>`).join('')}
         ${contracts.map(c=>contract(c,ended)).join('')}
-        ${ended?'':`<h3>순이익 ${number(s.net_profit)}코인</h3>`}
+        ${ended?'':`<h3>순이익 ${money(s.net_profit)}</h3>`}
       </div><div tabindex="0">
         ${ended?statement(s):'<h3>상단 소식</h3>'}
-        ${events.slice().reverse().map(e=>`<p>${prose(e.text)}${e.coins>0?" +"+number(e.coins)+"코인":""}</p>`).join('')}
+        ${events.slice().reverse().map(e=>{
+          const amount=BigInt(e.coins??0)
+          return `<p>${prose(e.text)}${amount?' '+(amount>0n?'+':'')+money(amount):''}</p>`
+        }).join('')}
         <h3>여정의 시작</h3><p>${prose(intro)}</p>
       </div></div><div class="storyActions">${button('title','처음으로')}${ended?'':button('map','지도로 돌아가기')}</div>
       </section></div>`

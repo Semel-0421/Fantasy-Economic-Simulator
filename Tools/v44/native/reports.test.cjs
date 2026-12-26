@@ -3,7 +3,8 @@ const fs=require('node:fs')
 const vm=require('node:vm')
 
 const source=fs.readFileSync(__dirname+'/insights.js','utf8')
-const sandbox={createInsights:null}
+const sandbox={createInsights:null,window:{}}
+vm.runInNewContext(fs.readFileSync(__dirname+'/money.js','utf8'),sandbox)
 vm.runInNewContext(source+';this.createInsights=createInsights',sandbox)
 const stage={innerHTML:''}
 const buttons=(id,title,disabled=false)=>`<button id="${id}" ${disabled?'disabled':''}>${title}</button>`
@@ -14,8 +15,15 @@ const api=sandbox.createInsights({stage,button:buttons,byId:id=>({setAttribute()
 for(const [tab,expected] of [[0,['51주차','52주차']],[1,['1년 12월','2년 1월']],[2,['1년','2년']]]){
   api.reset(); api.click({closest:()=>({id:'reportTab'+tab})}); api.render(v)
   for(const text of expected)assert(stage.innerHTML.includes(text),`${tab}: ${text}`)
-  assert(stage.innerHTML.includes('9007199254740995'))
+  assert(stage.innerHTML.includes('90,071,992,547,409 골드 95 실버'))
 }
+v.insights.economy=[{group:1,region:'대륙',year:1,quarter:1,metric:'인구 가중 모형 고용률(만분율)',amount:'7500'},
+  {group:1,region:'대륙',year:1,quarter:1,metric:'관측 임금 지급액(주화)',amount:'5030'},
+  {group:1,region:'대륙',year:1,quarter:1,metric:'관측 임금 미지급 발생액(주화)',amount:'-120'}]
+api.reset(); api.click({closest:()=>({id:'reportTab5'})}); api.render(v)
+assert.match(stage.innerHTML,/인구 가중 모형 고용률\(만분율\)<\/span><span>7500/)
+assert.match(stage.innerHTML,/관측 임금 지급액<\/span><span>50 골드 30 실버/)
+assert.match(stage.innerHTML,/관측 임금 미지급 발생액<\/span><span>-1 골드 20 실버/)
 v.ledger=[]
 api.reset();api.render(v)
 assert(stage.innerHTML.includes('아직 열람할 수 있는 기록이 없습니다.'))
@@ -36,9 +44,9 @@ v.ledger=[
   {action:'cancelPurchase',cancelledReceipt:4},
   {receipt:5,orderWeek:3,from:0,side:'buy',name:'보리',total:'133',fills:[{price:125}]}
 ]
-assert.match(show(0),/1건.*매입 지출 133/)
-assert.doesNotMatch(show(3),/취소품|777/)
-assert.match(stage.innerHTML,/단가 125/)
+assert.match(show(0),/1건.*매입 지출 1 골드 33 실버/)
+assert.doesNotMatch(show(3),/취소품|7 골드 77 실버/)
+assert.match(stage.innerHTML,/단가 1 골드 25 실버/)
 const nodes=v.atlas.nodes
 v.atlas.nodes=[{id:0,continent:3}]
 assert.match(show(0),/대륙 3/)
@@ -49,17 +57,17 @@ v.knownQuotes=[
   {node:0,currency:0,weeksAgo:0,prices:[{good:1,price:119}]},
   {node:8,currency:1,weeksAgo:3,prices:[{good:1,price:149},{good:9,price:99}]}
 ]
-assert.match(show(4),/보리.*정착지 0.*실시간.*119 코인/)
-assert.match(stage.innerHTML,/정착지 8.*3주 전.*149 코인.*상품 #9/)
-assert.doesNotMatch(stage.innerHTML,/125|777/)
+assert.match(show(4),/보리.*정착지 0.*실시간.*1 골드 19 실버/)
+assert.match(stage.innerHTML,/정착지 8.*3주 전.*1 골드 49 실버.*상품 #9/)
+assert.doesNotMatch(stage.innerHTML,/1 골드 25 실버|7 골드 77 실버/)
 api.market(8)
 api.render(v)
-assert.match(stage.innerHTML,/149 코인/)
-assert.doesNotMatch(stage.innerHTML,/119 코인/)
+assert.match(stage.innerHTML,/1 골드 49 실버/)
+assert.doesNotMatch(stage.innerHTML,/1 골드 19 실버/)
 v.journey.active=true
 v.goods=[]
 v.knownQuotes[0].weeksAgo=1
-assert.match(show(4),/정착지 0.*1주 전.*119 코인/)
+assert.match(show(4),/정착지 0.*1주 전.*1 골드 19 실버/)
 assert.doesNotMatch(stage.innerHTML,/실시간/)
 v.knownQuotes=[]
 assert.match(show(4),/아직 열람할 수 있는 기록이 없습니다/)

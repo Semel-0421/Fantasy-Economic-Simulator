@@ -91,8 +91,13 @@ async function test(){
       }
       watch()
       const look=()=>{
-        const cash=document.querySelector('#cash')?.innerText.replace(/[^\d]/g,'')
-        if(cash&&seen.cash.at(-1)!==cash)seen.cash.push(cash)
+        const text=document.querySelector('#cash')?.innerText
+        if(text){
+          const gold=Number(text.match(/([\d,]+) 골드/)?.[1].replaceAll(',','')??0)
+          const silver=Number(text.match(/([\d,]+) 실버/)?.[1].replaceAll(',','')??0)
+          const cash=String(gold*100+silver)
+          if(seen.cash.at(-1)!==cash)seen.cash.push(cash)
+        }
         seen.coins=Math.max(seen.coins,document.querySelectorAll('#moments .coin').length)
         seen.delta??=document.querySelector('#moments b')?.textContent??null
         seen.bounce=Math.max(seen.bounce,document.querySelectorAll('.bounce').length)
@@ -129,9 +134,9 @@ async function test(){
     let now=await seen(page)
     assert.equal(now.cash[0],'500','the old total stays until the first coin lands')
     assert.equal(now.cash.at(-1),'491')
-    assert.deepEqual([now.coins,now.delta,now.bounce],[3,'-9',1])
+    assert.deepEqual([now.coins,now.delta,now.bounce],[3,'-9 실버',1])
     assert(now.sound.includes(paid) && !now.sound.includes(coin))
-    assert.match(await page.innerText('#notice'),/하급 3개를 사서 -9$/)
+    assert.match(await page.innerText('#notice'),/하급 3개를 사서 -9 실버$/)
     // A sale that is large against the cash: more coins.
     await page.waitForTimeout(2600)
     await page.click('#sellMode')
@@ -143,7 +148,7 @@ async function test(){
     await page.fill('#qty','1')
     await page.click('#preview')
     await page.click('#sell')
-    await page.waitForFunction(()=>document.querySelector('#notice').textContent.endsWith('+29'))
+    await page.waitForFunction(()=>document.querySelector('#notice').textContent.endsWith('+29 실버'))
     await settled(page)
     now=await seen(page)
     assert.equal(now.cash.at(-1),'636')
@@ -151,7 +156,7 @@ async function test(){
     assert(now.cash.every((n,i)=>!i||Number(n)>=Number(now.cash[i-1])),'never jumps back: '+now.cash)
     assert.equal(now.coins,5,'the second sale adds no coins')
     assert.equal(now.sound.filter(hz=>hz===coin).length,2)
-    assert.match(await page.innerText('#notice'),/1개를 팔아 \+29$/)
+    assert.match(await page.innerText('#notice'),/1개를 팔아 \+29 실버$/)
     // Refused, then unfilled: a low sound and nothing else.
     await page.evaluate(()=>{sim.refuse=true;watch()})
     await page.click('#preview')
@@ -177,7 +182,7 @@ async function test(){
     await settled(page)
     now=await seen(page)
     assert.equal(now.cash.at(-1),'480','the cash ends on the engine\'s total, week included')
-    assert.equal(now.delta,'-6','the figure beside it is the trade alone')
+    assert.equal(now.delta,'-6 실버','the figure beside it is the trade alone')
     await page.close()
   }
   async function depart(page,to){
@@ -206,7 +211,7 @@ async function test(){
     assert(!await page.isVisible('dialog'),'the quote must not cover the road')
     assert(await page.locator('#trip img').evaluateAll(all=>all.every(img=>img.complete&&img.naturalWidth===128)))
     await page.waitForTimeout(1500)
-    assert.match(await page.innerText('#trip small'),/^2주차 · 1주 남음 · 출발 비용 6 · 통행증 3$/)
+    assert.match(await page.innerText('#trip small'),/^2주차 · 1주 남음 · 출발 비용 6 실버 · 통행증 3 실버$/)
     await shot(page,'trip')
     await idle(page)
     let took=Date.now()-from
@@ -273,7 +278,7 @@ async function test(){
     await page.waitForSelector('#trip.sea img[src$="boat.png"]')
     await page.waitForTimeout(1200)
     await shot(page,'voyage')
-    assert.match((await page.innerText('#trip')).replace(/섬/g,''),/^[^가-힣]*2 weeks left · cost 6 · pass 3[^가-힣]*$/)
+    assert.match((await page.innerText('#trip')).replace(/섬/g,''),/^[^가-힣]*2 weeks left · cost 6 silver · pass 3 silver[^가-힣]*$/)
     await page.keyboard.press('Escape')
     await idle(page)
     await page.close()

@@ -102,7 +102,7 @@ async function test(){
         throw Error(op)
       }}
     },boards)
-    for(const file of ['preferences.js','story.js','insights.js','counter.js','listing.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+    for(const file of ['money.js','preferences.js','story.js','insights.js','counter.js','listing.js']) await page.addScriptTag({path:path.join(__dirname,file)})
     await page.addScriptTag({path:path.join(__dirname,'company.js')})
     await page.addScriptTag({path:path.join(__dirname,'journey.js')})
     await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
@@ -262,7 +262,7 @@ async function test(){
     await checkLayout()
     await page.keyboard.press('Escape')
     await page.click('#accounts')
-    assert.match(await page.innerText('#stage'),/9,007,199,254,740,993/)
+    assert.match(await page.innerText('#stage'),/90,071,992,547,409 골드 93 실버/)
     await page.keyboard.press('Escape')
     await page.click('#company')
     await checkLayout()
@@ -288,12 +288,12 @@ async function test(){
     await page.click('#owned')
     for(const [kind,fields] of Object.entries({
       SetFacilityControl:{mode:0},SetFacilityRequests:{on:true},BuyMiningRight:{},ExpandFacility:{},RepurposeFacility:{def_key:'mill'},
-      MoveFacilityCash:{amount:'-12'},MoveCargo:{good:1,to_warehouse:true,quantity:'1'}
+      MoveFacilityCash:{amount:'-5030'},MoveCargo:{good:1,to_warehouse:true,quantity:'1'}
     })){
       await page.selectOption('#operation',kind)
       if(kind==='MoveFacilityCash'){
         await page.selectOption('#cashFlow','out')
-        await page.fill('#amount','12')
+        await page.fill('#amount','50 골드 30 실버')
       }
       await preview({kind,facility:0,...fields})
     }
@@ -354,12 +354,12 @@ async function test(){
     await page.click('#siteInfo')
     assert.equal(await page.locator('.site[title]').count(),0,'a system tip covers the map; the line below names the place')
     assert.match(await page.innerText('.siteDetails'),/3주 전/)
-    assert.match(await page.innerText('.siteDetails'),/149 코인/)
+    assert.match(await page.innerText('.siteDetails'),/1 골드 49 실버/)
     await page.click('#cancel')
     assert.equal(await page.evaluate(()=>document.activeElement.id),'siteInfo')
     await page.click('#routePrices')
     assert.match(await page.innerText('#stage'),/3주 전/)
-    assert.match(await page.innerText('#stage'),/149 코인/)
+    assert.match(await page.innerText('#stage'),/1 골드 49 실버/)
     await page.keyboard.press('Escape')
     assert.equal(await page.evaluate(()=>document.activeElement.id),'routePrices')
     assert.equal(await page.isEnabled('#depart'),true)
@@ -367,7 +367,7 @@ async function test(){
     await page.click('#depart')
     await page.waitForSelector('#travel')
     assert.match(await page.innerText('dialog'),/통행증/)
-    assert.match(await page.innerText('dialog'),/지불 합계\s*8 코인/)
+    assert.match(await page.innerText('dialog'),/지불 합계\s*8 실버/)
     assert.doesNotMatch(await page.innerText('dialog'),/조우 확률|undefined|NaN/)
     await checkLayout()
     await page.keyboard.press('Escape')
@@ -560,8 +560,8 @@ async function test(){
     assert.match(await page.innerText('#stage'),/79/)
     await page.click('#receiptRow17')
     await page.waitForSelector('#cancelPurchase')
-    assert.match(await page.innerText('dialog'),/-21 코인/)
-    assert.match(await page.innerText('dialog'),/21코인을 돌려/)
+    assert.match(await page.innerText('dialog'),/-21 실버/)
+    assert.match(await page.innerText('dialog'),/환불액은 21 실버/)
     await checkLayout()
     await page.click('#cancel')
     await page.evaluate(()=>{window.missingReceipt=true})
@@ -585,12 +585,12 @@ async function test(){
     assert.doesNotMatch(await page.innerText('#notice'),/미리보기/)
     await page.evaluate(()=>{window.limited=false})
     await page.click('#sellMode')
-    assert.match(await page.innerText('#tradeBoard'),/매도 가능 3개.*5코인 × 2개.*4코인 × 1개/s)
+    assert.match(await page.innerText('#tradeBoard'),/매도 가능 3개.*5 실버 × 2개.*4 실버 × 1개/s)
     assert.doesNotMatch(await page.innerText('#tradeBoard'),/매입 한도/)
     await page.fill('#qty','2')
     await page.click('#preview')
     await checkLayout()
-    assert.match(await page.innerText('dialog'),/1개 × 8 · 1개 × 9/)
+    assert.match(await page.innerText('dialog'),/1개 × 8 실버 · 1개 × 9 실버/)
     await page.click('#sell')
     assert.equal(await page.locator('[data-good]').count(),0)
     await page.click('#ledger')

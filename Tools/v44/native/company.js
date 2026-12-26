@@ -6,20 +6,24 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
   const facilityName=key=>safe(window.names43?.facilityName(key)??key)
   const modes=['직접 관리','자동 관리']
   const val=id=>byId(id).value
-  const coins=x=>x==null?'미공개':number(x)+' 코인'
+  const money=x=>x==null?'미공개':window.v44Money.format(x,false)
   const select=(id,title,choices)=>`<label>${title}<select id="${id}">${choices.map(([key,text])=>
     `<option value="${key}">${text}</option>`).join('')}</select></label>`
-  const amount=(id,title,zero=false)=>`<label>${title}<input id="${id}" inputmode="numeric" required maxlength="19"
-    pattern="${zero?'0|':''}[1-9][0-9]*" value="${zero?'0':'1'}"></label>`
+  const amount=(id,title,minimum)=>`<label>${title}<input id="${id}" required value="${window.v44Money.format(minimum)}"></label>`
+  const moneyValue=(id,minimum)=>{
+    const value=window.v44Money.parse(val(id),minimum)
+    if(value==null)throw Error('금액을 확인하세요.')
+    return value
+  }
   const title=x=>facilityName(x.key)+' #'+x.id
   let tab,kind,out,shown
   const list=createListing({button,rowId:'fac',pageIds:['facPrev','facNext'],hint:'시설 · 위치 검색',most:7,
     text:x=>title(x)+' · '+trips.site(shown,x.node),
     empty:()=>tab==='owned'?'보유한 시설이 없습니다.':'이곳에는 매입 후보가 없습니다.',
     columns:[['시설',title],['위치',x=>trips.site(shown,x.node)],['단계',x=>x.level],
-      [()=>tab==='owned'?'운영비':tab==='claims'?'품목 수':'요구액',x=>x.owned?x.cash:tab==='claims'?x.stock.length:x.ask]],
+      [()=>tab==='owned'?'운영비':tab==='claims'?'품목 수':'요구액',x=>tab==='claims'?x.stock.length:x.owned?x.cash:x.ask]],
     row:(x,on)=>`<button class="columns" id="fac${x.id}" data-facility="${x.id}" aria-pressed="${on}">
-      <span>${title(x)}</span><span>${trips.site(shown,x.node)}</span><span>${x.level}</span><span>${number(x.owned?x.cash:tab==='claims'?x.stock.length:x.ask)}</span></button>`})
+      <span>${title(x)}</span><span>${trips.site(shown,x.node)}</span><span>${x.level}</span><span>${tab==='claims'?number(x.stock.length):money(x.owned?x.cash:x.ask)}</span></button>`})
   function reset(next='overview',id=null,whole=true){
     tab=next
     list.reset(whole)
@@ -53,8 +57,8 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     if(claims.length) tabs.push(['claims','회수 '+claims.length])
     const info=h.company==null?`<h3>개인 상인</h3><p>현재 거점에 본사를 세우면 보유 시설이 상회에 편입됩니다.</p>`:
       `<h3>상회 #${h.company}</h3><dl><dt>본사</dt><dd>${trips.site(v,h.headquarters)}</dd>
-      <dt>상회 자금</dt><dd>${coins(h.companyCash)}</dd></dl>`
-    const details=overview?`<div>${info}<hr><dl><dt>개인 현금</dt><dd>${coins(v.balance)}</dd>
+      <dt>상회 자금</dt><dd>${money(h.companyCash)}</dd></dl>`
+    const details=overview?`<div>${info}<hr><dl><dt>개인 현금</dt><dd>${money(v.balance)}</dd>
       <dt>보유 시설</dt><dd>${owned.length}곳</dd><dt>수레 화물</dt><dd>${h.cart.length}종</dd></dl>
       <p>시설을 선택하면 운영 자금과 창고 재고를 확인할 수 있습니다.</p></div>`:
       list.html(tab==='owned'?owned:reclaim?claims:offers)
@@ -78,10 +82,10 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     let fields='',hint='',blocked=false
     if(kind==='FoundCompany'||kind==='BuyFacility'){
       fields=select('axis','주력 분야',Object.entries(axes))
-      if(overview) fields+=amount('cost','출자금',true)
-      hint=overview?'출자금은 개인 지갑에서 상회로 이전됩니다.':'요구액 '+coins(f.ask)+' · 매도 조건은 확인 시 심사합니다.'
+      if(overview) fields+=amount('cost','출자금',0)
+      hint=overview?'출자금은 개인 지갑에서 상회로 이전됩니다.':'요구액 '+money(f.ask)+' · 매도 조건은 확인 시 심사합니다.'
     } else if(kind==='MoveFacilityCash'){
-      fields=select('cashFlow','방향',[['in','시설에 입금'],['out','시설에서 인출']])+amount('amount','금액')
+      fields=select('cashFlow','방향',[['in','시설에 입금'],['out','시설에서 인출']])+amount('amount','금액',1)
       hint='납부할 세금을 제외한 금액만 인출할 수 있습니다.'
     } else if(kind==='SetFacilityControl') fields=select('mode','변경할 방식',Object.entries(modes))
     else if(kind==='SetFacilityRequests') fields=select('posting','게시 여부',[[1,'허용'],[0,'중단']])
@@ -95,7 +99,8 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       const stock=out?f.stock:h.cart
       fields=reclaim?'<p>회수 기간에는 출고만 가능합니다.</p>':select('direction','방향',[['in','수레 → 창고'],['out','창고 → 수레']])
       blocked=!stock.length
-      if(!blocked) fields+=select('cargo','보유 상품',stock.map(x=>[x.good,label(x)+' · '+number(x.qty)+'개']))+amount('quantity','요청 수량')
+      if(!blocked) fields+=select('cargo','보유 상품',stock.map(x=>[x.good,label(x)+' · '+number(x.qty)+'개']))+
+        '<label>요청 수량<input id="quantity" inputmode="numeric" required maxlength="19" pattern="[1-9][0-9]*" value="1"></label>'
       hint=blocked?(out?'창고가 비어 있습니다.':'수레가 비어 있습니다.'):'재고와 적재 한도에 따라 일부만 옮겨질 수 있습니다.'
     }
     stage.querySelector('.firmDesk').innerHTML=`<h2>${f?title(f):overview?'상회 운영':'시설 관리'}</h2>
@@ -116,12 +121,12 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
   }
 
   function payload(v){
-    if(kind==='FoundCompany') return {kind,headquarters:v.node,focus:Number(val('axis')),cost:val('cost')}
+    if(kind==='FoundCompany') return {kind,headquarters:v.node,focus:Number(val('axis')),cost:moneyValue('cost',0)}
     const h=v.holdings
     const p={kind,facility:list.chosen()?.id}
     switch(kind){
       case 'BuyFacility': return {...p,price:h.facilities.find(f=>f.id===p.facility).ask,axis:Number(val('axis'))}
-      case 'MoveFacilityCash': return {...p,amount:(val('cashFlow')==='out'?'-':'')+val('amount')}
+      case 'MoveFacilityCash': return {...p,amount:(val('cashFlow')==='out'?'-':'')+moneyValue('amount',1)}
       case 'SetFacilityControl': return {...p,mode:Number(val('mode'))}
       case 'SetFacilityRequests': return {...p,on:val('posting')==='1'}
       case 'RepurposeFacility': return {...p,def_key:h.uses[Number(val('use'))]}
@@ -134,22 +139,22 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
   function summary(r){
     const detail=()=>{
       switch(r.kind){
-        case 'FoundCompany': return axes[r.focus]+' · 출자 '+coins(r.cost)
-        case 'BuyFacility': return axes[r.axis]+' · '+coins(r.price)
-        case 'MoveFacilityCash': return (r.amount.startsWith('-')?'인출 ':'입금 ')+coins(r.amount.replace('-',''))
+        case 'FoundCompany': return axes[r.focus]+' · 출자 '+money(r.cost)
+        case 'BuyFacility': return axes[r.axis]+' · '+money(r.price)
+        case 'MoveFacilityCash': return (r.amount.startsWith('-')?'인출 ':'입금 ')+money(r.amount)
         case 'SetFacilityControl': return modes[r.mode]
         case 'SetFacilityRequests': return r.on?'허용':'중단'
-        case 'BuyMiningRight': return (r.renewal?'갱신':'신규')+' · 수수료 '+coins(r.cost)+(r.validThrough!=null?' · '+number(r.validThrough)+'주차까지 유효':'')
+        case 'BuyMiningRight': return (r.renewal?'갱신':'신규')+' · 수수료 '+money(r.cost)+(r.validThrough!=null?' · '+number(r.validThrough)+'주차까지 유효':'')
         case 'RepurposeFacility': return facilityName(r.def_key)
         case 'MoveCargo': return (r.to_warehouse?'입고 ':'출고 ')+(r.name?label(r):'상품 #'+r.good)+' · 요청 '+number(r.quantity)+'개'+(r.moved==null?'':' · 실제 '+number(r.moved)+'개')
-        default: return coins(r.cost)
+        default: return money(r.cost)
       }
     }
     return names[r.kind]+(r.facility!=null?' #'+r.facility:'')+' · '+detail()+(r.closedLot!=null?' · 계약 종료 #'+r.closedLot:'')
   }
   function receipt(r,instant){
-    return `<h3>${summary(r)}</h3><dl><dt>현재 현금</dt><dd>${coins(r.before)}</dd>
-      <dt>예상 잔액</dt><dd>${coins(r.balance)}</dd></dl>
+    return `<h3>${summary(r)}</h3><dl><dt>현재 현금</dt><dd>${money(r.before)}</dd>
+      <dt>예상 잔액</dt><dd>${money(r.balance)}</dd></dl>
       <p>${instant?'이번 주에 바로 처리합니다.':'확정하면 한 주가 진행됩니다. 주간 정산으로 최종 잔액과 재고가 달라질 수 있습니다.'}</p>`
   }
   return {reset,click,render,payload,summary,receipt,after}

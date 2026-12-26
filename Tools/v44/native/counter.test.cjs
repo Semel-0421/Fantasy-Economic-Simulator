@@ -3,7 +3,7 @@ const test=require('node:test')
 const vm=require('node:vm')
 const fs=require('node:fs')
 const createCounter=vm.runInNewContext(fs.readFileSync(__dirname+'/counter.js','utf8')+'\ncreateCounter',{
-  window:{gamePort:{reasonText:code=>'사유 '+code}}
+  window:{v44Money:require('./money.js'),gamePort:{reasonText:code=>'사유 '+code}}
 })
 function setup(company){
   const stage={},fields={privateBank:{focus(){}},group:{focus(){}},place:{value:'0',focus(){}},placeActions:{}}
@@ -56,7 +56,7 @@ test('company gate excludes exchange and accepts company zero',()=>{
     const accounts=open('accounts')
     assert.match(accounts,/국립은행 #0/)
     assert.match(accounts,/민간은행 #1/)
-    assert.match(accounts,/998/)
+    assert.match(accounts,/9 골드 98 실버/)
   }
 })
 
@@ -86,10 +86,10 @@ test('private bank details follow the local branch and keep lender IDs distinct'
   assert.match(open('accounts'),/우편은행 #1/)
   fields.group.onchange({target:{value:'9'}})
   assert.match(stage.innerHTML,/selected>나라명1 · 무역은행 #7/)
-  assert.match(stage.innerHTML,/9007199254740993 코인/)
-  assert.match(stage.innerHTML,/7주차 · 90 코인/)
-  assert.match(stage.innerHTML,/13주차 · 3주 · 주당 1\.5000 코인/)
-  assert.match(stage.innerHTML,/2\.0775 코인/)
+  assert.match(stage.innerHTML,/90,071,992,547,409 골드 93 실버/)
+  assert.match(stage.innerHTML,/7주차 · 90 실버/)
+  assert.match(stage.innerHTML,/13주차 · 3주 · 주당 1\.5 실버/)
+  assert.match(stage.innerHTML,/2\.0775 실버/)
   bank.orders=[{op:'OpenTermDeposit',title:'정기예금 가입 · 6주 · 공시 연 2.35%',field:'예치액'}]
   fields.bankOrder={value:'0'}
   fields.bankInput={}
@@ -97,6 +97,7 @@ test('private bank details follow the local branch and keep lender IDs distinct'
   assert.match(stage.innerHTML,/selected>나라명1 · 우편은행 #1/)
   assert.match(stage.innerHTML,/공시 연 2\.35%/)
   assert.match(fields.bankInput.innerHTML,/실제 이자/)
+  assert.match(fields.bankInput.innerHTML,/data-money-minimum="1" placeholder="1 실버"/)
   const quote={...bank.orders[0],kind:'OpenTermDeposit',bank:1,target:'우편은행',before:'1',projection:[]}
   assert.match(counter.receipt(quote,false),/공시 연 2\.35%/)
 })
@@ -106,23 +107,27 @@ test('bank orders send only the selected bank, option and exact input',()=>{
   fields.bankOrder={dataset:{bank:'0'},value:'3'}
   fields.units={value:'9007199254740993'}
   assert.deepEqual({...counter.payload()},{bank:0,index:3,value:'9007199254740993'})
+  fields.units={value:'50 gold 30 silver',dataset:{moneyMinimum:'1'}}
+  assert.deepEqual({...counter.payload()},{bank:0,index:3,value:'5030'})
+  fields.units.value='5030'
+  assert.throws(()=>counter.payload(),/금액/)
   delete fields.units
   assert.deepEqual({...counter.payload()},{bank:0,index:3})
   const row={bank:0,title:'환매',kind:'RedeemFundUnits',target:'무역은행 #0',before:'9',
     projection:['대륙 0 현금 9 → 12'],week:8,balance:'10',detail:'4좌 중 2좌 환매',position:'펀드 좌수 4 → 2'}
-  assert.match(counter.receipt(row,false),/대륙명0 현금 9 → 12/)
+  assert.match(counter.receipt(row,false),/대륙명0 현금 9 실버 → 12 실버/)
   assert.match(counter.summary({title:'우편환 · Aurelia City 1-1 #8 · 수수료 10‰',target:'국가 0 · 교역 #-1'}),
     /우편환 · 아우렐리아 도시 1-1 #8 · 수수료 10‰ · 노드명0 · 교역$/)
   assert.match(counter.summary({title:'우편환 · A &amp; B #8',target:'국가 5 · 교역 #-2'}),/우편환 · A & B #8 · 노드명5 · 대륙 간 교역$/)
-  assert.match(counter.summary({title:'도로 포장',target:'Aurelia City 1-1 방면 · 300 코인'}),/· 아우렐리아 도시 1-1 방면 · 300/)
-  assert.match(counter.bankResult(row),/정산 후 현금.*10 코인/)
+  assert.match(counter.summary({title:'도로 포장',target:'Aurelia City 1-1 방면 · 300 코인'}),/· 아우렐리아 도시 1-1 방면 · 3 골드/)
+  assert.match(counter.bankResult(row),/정산 후 현금.*10 실버/)
   assert.match(counter.summary(row),/4좌 중 2좌 환매.*펀드 좌수 4 → 2/)
 })
 
 test('bond forms show and fill the snapshot minimum while keeping exact input digits',()=>{
   const {counter,view,fields,stage}=setup(0)
   view.actions.push(...['BuyBond','SellBond','BuyShare','SellShare'].map(op=>({op,title:op,note:'',
-    options:[{label:'국채'}],input:{label:'액면 금액',min:100}})))
+    options:[{label:'국채 · 보유 액면 5030'}],input:{key:'amount',label:'액면 금액',min:100}})))
   fields.choice={value:'0',focus(){}}
   fields.selection={}
   const english={window:{},localStorage:{getItem:()=>'{"language":"en"}'},
@@ -132,10 +137,13 @@ test('bond forms show and fill the snapshot minimum while keeping exact input di
     counter.click({dataset:{task:op}})
     counter.render(view)
     const minimumLabel=/<label>([^<]+)<input required id="units"/.exec(stage.innerHTML)[1]
-    assert.equal(minimumLabel,'액면 금액 · 최소 100 코인')
-    assert.equal(english.window.translateEnglish(minimumLabel),'Face value · at least 100 coins')
-    assert.match(stage.innerHTML,/value="100"/)
-    fields.units={value:'9007199254740993'}
+    assert.equal(minimumLabel,'액면 금액 · 최소 1 골드')
+    assert.equal(english.window.translateEnglish(minimumLabel),'Face value · at least 1 gold')
+    assert.match(stage.innerHTML,/value="1 골드"/)
+    assert.match(fields.selection.innerHTML,/보유 액면 50 골드 30 실버/)
+    fields.units={value:'90071992547409 골드 93 실버',dataset:{moneyMinimum:'100'}}
     assert.deepEqual({...counter.payload()},{op,index:0,value:'9007199254740993'})
+    fields.units.value='99 실버'
+    assert.throws(()=>counter.payload(),/금액/)
   }
 })

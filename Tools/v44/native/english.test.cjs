@@ -13,6 +13,9 @@ const t=load('en').translateEnglish
 for(const [korean,english] of [
   ['27주차','Week 27'],
   ['현금 1,511 코인','Cash 1,511'],
+  ['현금 15 골드 11 실버','Cash 15 gold 11 silver'],
+  ['현지 매입 수요 · 1 gold 76 silver × 1개','Local buyers · 1 unit at 1 gold 76 silver'],
+  ['순이익 -50 골드 30 실버','Net profit -50 gold 30 silver'],
   ['현지 매입 수요 · 176코인 × 7개','Local buyers · 7 units at 176 coins'],
   ['현지 매입 수요 · 176코인 × 1개','Local buyers · 1 unit at 176 coins'],
   ['Cheese · 하급','Cheese · Low'],

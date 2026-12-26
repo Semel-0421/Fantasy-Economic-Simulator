@@ -115,6 +115,7 @@ function desktopAdapter(invoke, timeout = 600000) {
         : '재고와 보유금, 적재량을 확인하세요.'
     } else if (['business','previewBusiness','counter','previewCounter'].includes(op)) {
       const business = op === 'business' || op === 'previewBusiness'
+      if(text==='Bonds trade from one gold up.')return `채권은 ${window.v44Money.format(100,false)}부터 거래할 수 있습니다.`
       const messages = new Map([
         ['Not enough cash.', '보유 현금이 부족합니다.'],
         ['Not enough coins.', '보유 현금이 부족합니다.'],
@@ -139,7 +140,6 @@ function desktopAdapter(invoke, timeout = 600000) {
         ['The deposit at this bank does not cover the margin.', '이 은행의 예금이 공매도 증거금에 부족합니다.'],
         ['The deposit at this bank cannot pay for them.', '이 은행의 예금으로 상환할 주식을 살 수 없습니다.'],
         ['The international banks hold too few of those coins now.', '국제은행의 해당 통화 보유액이 부족합니다.'],
-        ['Bonds trade from one gold up.', '채권은 금화 1개에 해당하는 액면 금액부터 거래할 수 있습니다.'],
         ['The facility may not change its use before its harvest is in.', '수확이 끝난 뒤에 시설의 업종을 전환할 수 있습니다.'],
         ['Nothing to move, or no room.', business ? '옮길 화물이 없거나 적재 공간이 부족합니다.' : '재고와 적재 공간을 확인하세요.'],
         ['The amount is too small to exchange.', '환전 금액이 너무 작습니다.'],

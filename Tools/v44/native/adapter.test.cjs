@@ -2,7 +2,7 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const vm=require('node:vm')
 const fs=require('node:fs')
-const context={window:{},setTimeout,clearTimeout}
+const context={window:{v44Money:require('./money.js')},setTimeout,clearTimeout}
 vm.runInNewContext(fs.readFileSync(__dirname+'/adapter.js','utf8'),context)
 test('disabled actions and refusals share Korean and English reasons for every M3 code',()=>{
   const {reasonText}=context.window.gamePort
@@ -48,6 +48,9 @@ test('disabled actions and refusals share Korean and English reasons for every M
   assert.equal(reasonText({code:'travelling',text:settlementText},'preview'),reasonText('travelling'))
   const margin = reasonText({code:'other',text:'The deposit at this bank does not cover the margin.'},'previewCounter')
   assert.equal(translateEnglish(margin),'Your deposit at this bank does not cover the short-sale margin.')
+  const minBond=reasonText({code:'other',text:'Bonds trade from one gold up.'},'previewCounter')
+  assert.equal(minBond,'채권은 1 골드부터 거래할 수 있습니다.')
+  assert.equal(translateEnglish(minBond),'Bonds trade at a face value of 1 gold or more.')
 })
 test('a shared code names what is really missing',()=>{
   const {reasonText}=context.window.gamePort

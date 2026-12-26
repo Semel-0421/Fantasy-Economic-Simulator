@@ -15,7 +15,7 @@ async function test(){
       await page.goto('http://v44.test/')
       for(const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g)) await page.addStyleTag({path:path.join(__dirname,'..',file)})
       for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css']) await page.addStyleTag({path:path.join(__dirname,file)})
-      for(const file of ['english.js','listing.js','company.js','journey.js','counter.js','insights.js','story.js','preferences.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+      for(const file of ['money.js','english.js','listing.js','company.js','journey.js','counter.js','insights.js','story.js','preferences.js']) await page.addScriptTag({path:path.join(__dirname,file)})
       await page.evaluate(()=>document.fonts.ready.then(()=>{}))
       const seen=await page.evaluate(async()=>{
         const main=document.querySelector('main')
@@ -185,7 +185,7 @@ async function test(){
       })
       assert.deepEqual(errors,[])
       assert(seen.states>150,'only '+seen.states+' states drawn')
-      assert.match(seen.ledger,/Business #3 · 5 shares · about 1\.5000 coins a share · expires in week 30/)
+      assert.match(seen.ledger,/Business #3 · 5 shares · about 1\.5 silver a share · expires in week 30/)
       assert.deepEqual([seen.korean,seen.cut],[{},{}],viewport.width+' wide')
       await page.close()
     }

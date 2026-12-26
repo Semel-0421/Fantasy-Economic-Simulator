@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {Bridge,Desk} = require('./live-desk.cjs')
 const {Trial} = require('./commands-live.cjs')
+const {format:money} = require('./money.js')
 
 const slots = dir=>fs.readdirSync(dir).filter(f=>f.endsWith('.slot')).sort()
 const read = (dir,name)=>fs.readFileSync(path.join(dir,name))
@@ -131,7 +132,7 @@ class Atlas {
     const shown = []
     for(const p of plans) shown.push(await this.page.innerText('#plan'+first(p)))
     for(const [i,c] of [legs,weeks,coins].entries())
-      assert(shown[i].replace(/[,\s]/g,'').includes(c.legs+'구간·'+c.weeks+'주·'+c.coins+'코인'),shown[i])
+      assert(shown[i].includes(c.legs+'구간 · '+c.weeks+'주 · '+money(plans[i].cost,false)),shown[i])
     return {legs,weeks,coins,plans}
   }
 
@@ -248,7 +249,10 @@ class Chapter {
     if(!await this.toMap()) return
     await desk.counter(op)
     await desk.click('#do'+op)
-    if(value!=null) await page.fill('#units',String(value))
+    if(value!=null){
+      const units = page.locator('#units')
+      await units.fill(await units.getAttribute('data-money-minimum')==null?String(value):money(value,false))
+    }
   }
   async commit(){
     const {desk} = this

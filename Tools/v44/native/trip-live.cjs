@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {spawn} = require('node:child_process')
 const assert = require('node:assert/strict')
+const {format:money} = require('./money.js')
 const {setTimeout:delay} = require('node:timers/promises')
 const exe = process.argv[2]
 assert(exe && path.isAbsolute(exe), 'node trip-live.cjs <absolute debug exe>')
@@ -110,8 +111,8 @@ async function run(saved){
     assert(plan)
     const verifyPrice=async()=>{
       assert.equal(await page.innerText('#routeBook h3'),title)
-      const line=(await page.innerText('#nextStop')).replaceAll(',','')
-      assert(line.includes('다음 '+plan.nextCost+' · 남은 전체 '+plan.cost+' 코인'),line)
+      const line=await page.innerText('#nextStop')
+      assert(line.includes('다음 '+money(plan.nextCost,false)+' · 남은 전체 '+money(plan.cost,false)),line)
     }
     await verifyPrice()
     const old=await page.locator('#reprice').elementHandle()

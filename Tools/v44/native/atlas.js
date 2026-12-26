@@ -1,5 +1,6 @@
 // Travel uses engine edges, including when the recovery diagram is active.
-function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encounterType,portrait}) {
+function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterType,portrait}) {
+  const money=value=>window.v44Money.format(value,Boolean(window.english))
   // The small world numbers its towns; borrow written names from the large world's table.
   function townKey(name){
     const [,land,kind,digits]=/^(Aurelia|Borealis) (Region|City|Village|Hamlet) ([\d-]+)$/.exec(name)??[]
@@ -174,7 +175,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     const names=new Map((v.goods??[]).map(g=>[g.good,g.name]))
     const rows=market?.prices.map(p=>{
       const item=geography?.goods?.[p.good]??names.get(p.good)
-      return `<tr><th scope="row">${item?goodsIcon({name:item})+label({name:item}):'상품 #'+p.good}</th><td>${number(p.price)} 코인</td></tr>`
+      return `<tr><th scope="row">${item?goodsIcon({name:item})+label({name:item}):'상품 #'+p.good}</th><td>${money(p.price)}</td></tr>`
     }).join('')
     return {title:place(site.name)+' · '+kindLabel[site.kind],body:`<div class="siteDetails" tabindex="0" role="region" aria-label="정착지 정보">
       <p>${chain.join(' › ')||[site.continent,site.nation,site.region].filter(Boolean).map(safe).join(' › ')||'소속 미확인'} · ${tags.join(' · ')||'지형 미확인'}</p>
@@ -280,9 +281,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
       if(!moving && fee!=null)fees.set(currency,(fees.get(currency)??0n)+BigInt(fee))
       return `<p><img alt="" src="assets/map/caravans/${l.terrain===3?'boat':'cart'}.png">
         <span>${place(all.get(l.to).name)}</span><b>${['도로','산길','강','바다',window.english?'Trail':'오솔길'][l.terrain]} · ${l.turns}주
-        ${moving||fee==null?'':'<br>기본 '+number(fee)+' 코인'}</b></p>`
+        ${moving||fee==null?'':'<br>기본 '+money(fee)}</b></p>`
     })
-    const totals=[...fees].map(([i,sum])=>wallet(view,i)+' '+number(sum)+' 코인')
+    const totals=[...fees].map(([i,sum])=>wallet(view,i)+' '+money(sum))
     const following=itinerary && destination===itinerary.stops.at(-1) &&
       legs.length===itinerary.stops.length-1 && legs.every((l,i)=>l.to===itinerary.stops[i+1])
     const next=legs[0] && place(all.get(legs[0].to).name)
@@ -294,13 +295,13 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
       const weeks=plan.edges.reduce((sum,index)=>sum+atlas.routes[index].turns,0)
       return `<button id="plan${i}" data-plan="${i}" aria-pressed="${samePath(plan.edges,selectedPlan?.edges??[])}">
         <strong>${titles.join(' · ')}</strong>
-        <span>${plan.edges.length}구간 · ${weeks}주 · ${number(plan.cost)} 코인</span></button>`
+        <span>${plan.edges.length}구간 · ${weeks}주 · ${money(plan.cost)}</span></button>`
     }).join('')
     const book=selected?`<aside id="routeBook" class="paper">
       <h2>${icon('compass')} 이동 경로</h2>
       <p>${arrival&&following?arrival:'출발'} · ${place(view.city)}</p><h3>최종 목적지 · ${place(selected.name)}</h3>
       ${next?`<div class="nextStop" role="status" tabindex="-1" id="nextStop">${moving?'이동 중':following?'다음 구간':'첫 구간'} → ${next}
-        ${moving?'':selectedPlan?.nextCost!=null?'<br>다음 '+number(selectedPlan.nextCost)+' · 남은 전체 '+number(selectedPlan.cost)+' 코인':' · 예상액 미확인'}</div>`:''}
+        ${moving?'':selectedPlan?.nextCost!=null?'<br>다음 '+money(selectedPlan.nextCost)+' · 남은 전체 '+money(selectedPlan.cost):' · 예상액 미확인'}</div>`:''}
       <div class="siteLinks">${infoButton(selected.id)} ${prices}</div>
       ${legs.length&&!moving?`<div class="routeChoices" role="group" aria-label="경로 비교">${comparison || (following?'기존 경로 유지 · 비용 재조회 필요':'경로 비교 불가 · 최소 구간 표시 중')}</div>
         <p class="routeSummary">${comparison?wallet(view,view.journey.localContinent)+' 환산 · 현재 화물·선박·환율 기준':legs.length+'구간 · '+legs.reduce((sum,l)=>sum+l.turns,0)+'주'}

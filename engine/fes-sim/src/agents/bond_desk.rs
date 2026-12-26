@@ -243,8 +243,6 @@ pub(super) fn take_for_security(
 }
 
 /// A foreclosure can require a minimum sale to buy one unit of the lender's currency.
-/// The total never falls as the amount grows, but one town's part can (`split_by_remainder`):
-/// nothing may search over the parts.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn take_for_security_above(
     world: &mut WorldState,
@@ -253,50 +251,89 @@ pub(super) fn take_for_security_above(
     turn: i32,
     nation: i32,
     payment: (Account, i64, i64),
-    decision: (TransferKind, i32),
+    (kind, sentiment): (TransferKind, i32),
     minimum: i64,
 ) -> i64 {
-    let (kind, sentiment) = decision;
-    let (payee, amount, unit_price) = payment;
-    if unit_price <= 0 {
+    if payment.2 <= 0 {
         return 0;
     }
     offers_of(offers, world, config, turn);
-    // A node without an account of its own pays from its town's, which counts once.
-    let nodes: Vec<i32> = world.get::<PurseState>().nation_nodes[nation as usize]
-        .iter()
-        .copied()
-        .filter(|&node| world.household_account_node(node) == node)
-        .filter(|&node| Account::Households(node) != payee.canonical(world))
-        .collect();
-    let cash = &world.get::<HouseholdCash>().cash;
-    let (weights, caps): (Vec<i64>, Vec<i64>) = nodes
-        .iter()
-        .map(|&node| (offers.houses[node as usize], cash[node as usize]))
-        .map(|(offer, coins)| (offer, offer.min(coins).max(0)))
-        .unzip();
-    let want = amount.min(willing(wide_sum(&weights), sentiment));
-    let total = want.min(wide_sum(&caps));
-    let whole = total - total % unit_price;
-    if whole <= 0 || whole < minimum {
+    let bid = HouseholdBid::of(world, offers, nation, payment, sentiment);
+    if bid.total < minimum {
         return 0;
     }
-    let mut taken = 0;
-    for (node, planned) in nodes
-        .into_iter()
-        .zip(split_by_remainder(whole, &weights, &caps))
-    {
-        if planned == 0 {
-            continue;
+    bid.collect(world, offers, payment.0, kind)
+}
+
+/// What the towns of a nation pay together, from this week's offers, for whole units of a
+/// security.
+pub(super) struct HouseholdBid {
+    towns: Vec<i32>,
+    weights: Vec<i64>,
+    caps: Vec<i64>,
+    pub total: i64,
+}
+
+impl HouseholdBid {
+    /// The bid for up to `amount`, in units of `unit_price` (above 0); `offers` are this week's.
+    /// The total never falls as the amount grows, but one town's part can (`split_by_remainder`):
+    /// nothing may search over the parts.
+    pub fn of(
+        world: &WorldState,
+        offers: &BondOffers,
+        nation: i32,
+        (payee, amount, unit_price): (Account, i64, i64),
+        sentiment: i32,
+    ) -> Self {
+        // A node without an account of its own pays from its town's, which counts once.
+        let towns: Vec<i32> = world.get::<PurseState>().nation_nodes[nation as usize]
+            .iter()
+            .copied()
+            .filter(|&node| world.household_account_node(node) == node)
+            .filter(|&node| Account::Households(node) != payee.canonical(world))
+            .collect();
+        let cash = &world.get::<HouseholdCash>().cash;
+        let (weights, caps): (Vec<i64>, Vec<i64>) = towns
+            .iter()
+            .map(|&node| (offers.houses[node as usize], cash[node as usize]))
+            .map(|(offer, coins)| (offer, offer.min(coins).max(0)))
+            .unzip();
+        let want = amount.min(willing(wide_sum(&weights), sentiment));
+        let payable = want.min(wide_sum(&caps)).max(0);
+        Self {
+            towns,
+            weights,
+            caps,
+            total: payable - payable % unit_price,
         }
-        let n = node as usize;
-        let part = transfer(world, Account::Households(node), payee, planned, kind);
-        debug_assert_eq!(part, planned, "a town pays its whole part");
-        offers.houses[n] -= part;
-        world.get_mut::<HouseholdCash>().saved_year[n] += part;
-        taken += part;
     }
-    taken
+
+    /// Pays the bid to `payee` and draws the offers down by it.
+    pub fn collect(
+        self,
+        world: &mut WorldState,
+        offers: &mut BondOffers,
+        payee: Account,
+        kind: TransferKind,
+    ) -> i64 {
+        if self.total <= 0 {
+            return 0;
+        }
+        let parts = split_by_remainder(self.total, &self.weights, &self.caps);
+        let mut taken = 0;
+        for (town, planned) in self.towns.into_iter().zip(parts) {
+            if planned == 0 {
+                continue;
+            }
+            let n = town as usize;
+            let part = transfer(world, Account::Households(town), payee, planned, kind);
+            debug_assert_eq!(part, planned, "a town pays its whole part");
+            offers.houses[n] -= part;
+            world.get_mut::<HouseholdCash>().saved_year[n] += part;
+            taken += part;
+        }
+        taken
+    }
 }
 
 /// The sum, at most `i64::MAX`.

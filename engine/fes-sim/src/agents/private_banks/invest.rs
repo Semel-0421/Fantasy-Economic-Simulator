@@ -69,7 +69,7 @@ pub(crate) fn sell_holdings(
         let price = share_price(world, r, f as usize);
         let wanted = ((need - raised + price - 1) / price).min(i64::from(count)) as i32;
         let holder = (seller.share_holder, seller.account);
-        raised += sell_shares_of(world, offers, r, turn, f as usize, holder, wanted, 1);
+        raised += sell_shares_of(world, offers, r, turn, f as usize, holder, wanted, 1).coins();
     }
     raised
 }

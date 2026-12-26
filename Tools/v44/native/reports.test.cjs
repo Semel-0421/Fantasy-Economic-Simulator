@@ -24,6 +24,10 @@ api.reset(); api.click({closest:()=>({id:'reportTab5'})}); api.render(v)
 assert.match(stage.innerHTML,/인구 가중 모형 고용률\(만분율\)<\/span><span>7500/)
 assert.match(stage.innerHTML,/관측 임금 지급액<\/span><span>50 골드 30 실버/)
 assert.match(stage.innerHTML,/관측 임금 미지급 발생액<\/span><span>-1 골드 20 실버/)
+v.money={cash:'5030',continent:0,nations:[{nation:0,solith:'27',argen:'38',bullionTarget:'5030',minted:'0'}]}
+api.render(v)
+assert.match(stage.innerHTML,/Solith 27 · Argen 38<\/span><span>목표 50 골드 30 실버/)
+delete v.money
 api.showMacro([{kind:'world',name:null,releases:[{year:3,quarter:0,lines:[
   {key:'gdp',unit:'coins',value:'9007199254740993'},
   {key:'loan_real',unit:'permille',value:'-91'},

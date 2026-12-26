@@ -303,7 +303,8 @@
       const cargo=view.journey.roadCargo??[]
       panel?.insertAdjacentHTML('beforeend', [
         place.onTheRoad?'<p>이동 중 · 타일 '+place.tile+'</p>':'',
-        button('tilesInReach','이번 주 도보 이동'),
+        trips.walkStatus(place),
+        button('tilesInReach','이번 주 도보 이동',(place.queuedLeftPermille??place.leftPermille)===0),
         place.onTheRoad?button('waitRoad','한 주 대기',view.journey.waitLimit!==null):'',
         view.journey.waitLimit==='carrying_goods'
           ?'<p>화물이 있으면 대기할 수 없습니다.</p>':'',

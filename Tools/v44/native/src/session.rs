@@ -1182,7 +1182,7 @@ mod tests {
         let loaded = call(&mut session, "view", json!({}));
         let rows = call(&mut session, "tilesInReach", json!({"guards":false}));
         assert_eq!(call(&mut session, "view", json!({})), loaded);
-        let game = session.current.as_ref().unwrap().game().unwrap();
+        let mut game = session.current.as_ref().unwrap().game().unwrap();
         let map = game.0.context().services.map.tiles.as_ref().unwrap();
         let row = rows
             .as_array()
@@ -1193,6 +1193,17 @@ mod tests {
                     && map.node_key[row["tile"].as_u64().unwrap() as usize].is_none()
             })
             .expect("a reachable road tile without a settlement");
+        let place = &loaded["journey"]["place"];
+        assert_eq!(place["queuedSteps"], json!([]));
+        assert_eq!(place["queuedLeftPermille"], place["leftPermille"]);
+        game.0.queue(Box::new(fes_sim::commands::walk::WalkTiles {
+            tiles: serde_json::from_value(row["way"].clone()).unwrap(),
+            guards: false,
+        }));
+        let queued = crate::journey::tile_place(game.0.context());
+        assert_eq!(queued["leftPermille"], place["leftPermille"]);
+        assert_eq!(queued["queuedSteps"], row["way"]);
+        assert_eq!(queued["queuedLeftPermille"], row["leftPermille"]);
         let walked = call(
             &mut session,
             "walkTiles",

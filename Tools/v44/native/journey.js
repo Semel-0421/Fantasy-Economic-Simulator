@@ -81,6 +81,11 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
       <p>지불 합계에 통행료가 포함됩니다. 구매한 통행증은 환불되지 않습니다.</p>
       ${reason?'<p class="urgent">'+reason+'</p>':'<p>출발하면 한 주가 진행됩니다.</p>'}`
   }
+  function walkStatus(place){
+    if(place.leftPermille==null)return ''
+    return `<p>남은 시간 ${place.leftPermille/10}%</p>`+(place.queuedSteps?.length
+      ?`<p>대기 중인 도보 이동 · ${place.queuedSteps.map(number).join(' → ')}<br>대기 이동 후 남은 시간 ${place.queuedLeftPermille/10}%</p>`:'')
+  }
   function summary(v,r){
     let text=r.action==='take'?label(r)+' '+number(r.qty)+'개 계약 · 보증금 '+money(r.bond):
       ['travel','plannedJourney'].includes(r.action)?'출발 · '+site(v,r.destination)+' · 출발 비용 '+money(r.departureCost)+' · 통행증 '+money(r.toll):
@@ -91,7 +96,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     }
     return text+(r.closedLot!=null?' · 계약 종료 #'+r.closedLot:'')
   }
-  return {board,contract,late:(v,r)=>late(v,r,earliest(v)),fare,summary,site,
+  return {board,contract,late:(v,r)=>late(v,r,earliest(v)),fare,summary,site,walkStatus,
     select(id){requests.choose(id)},
     reset(){requests.reset()},
     target(v){return v.board.lot?.node??requests.chosen()?.node},

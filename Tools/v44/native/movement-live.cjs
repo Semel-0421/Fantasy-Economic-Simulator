@@ -8,6 +8,9 @@ async function main(){
     desk=await Desk.open(bridge)
     await desk.load([{do:'fund'},{do:'cargo',good:0,units:1}])
     const start=await desk.view(),page=desk.page
+    assert.equal(start.journey.place.queuedLeftPermille,start.journey.place.leftPermille)
+    assert.deepEqual(start.journey.place.queuedSteps,[])
+    assert(await page.getByText('남은 시간 '+start.journey.place.leftPermille/10+'%',{exact:true}).isVisible())
     const rpc=(op,payload={})=>page.evaluate(([op,payload])=>window.gamePort.rpc(op,payload),[op,payload])
     const geo=await rpc('geography')
     const destination=start.atlas.routes.find(r=>r.from===start.node && r.terrain!==3).to

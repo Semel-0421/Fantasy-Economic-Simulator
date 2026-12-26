@@ -133,6 +133,7 @@
     '가장 안전':'Safest','기본 요금 #':'Base fee #','운송 #':'Carriage #','호위 #':'Guards #','보험 #':'Insurance #',
     '#주차 도착':'Arrives week #','이 경로는 보험에 가입할 수 없습니다.':'Insurance is unavailable on this route.',
     '이 경로로 출발':'Depart by this route','이동 #%':'Travel #%','남은 시간 #%':'Time left #%',
+    '대기 중인 도보 이동':'Queued steps','대기 이동 후 남은 시간 #%':'Time left after queued steps #%',
     '호위 없이 견적':'Quote without guards','호위 포함 견적':'Quote with guards','도달 가능한 타일':'Reachable tiles',
     '이동을 확정하면 한 주가 진행됩니다.':'Confirming travel advances one week.',
     '현재 잔액으로 도달할 타일이 없습니다.':'No tile is reachable with your current cash.','이동 확정':'Confirm travel',

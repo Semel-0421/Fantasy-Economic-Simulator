@@ -27,3 +27,11 @@ test('request status comes from the engine board while the retained node still p
   assert.match(stage.innerHTML,/Old Market/)
   assert.match(stage.innerHTML,/수레 보유량 · 3/)
 })
+
+test('weekly walking shows the engine allowance and the projected remainder',()=>{
+  const {trips}=setup()
+  assert.match(trips.walkStatus({leftPermille:742,queuedSteps:[],queuedLeftPermille:742}),/남은 시간 74\.2%/)
+  const queued=trips.walkStatus({leftPermille:742,queuedSteps:[18,7],queuedLeftPermille:0})
+  assert.match(queued,/대기 중인 도보 이동 · 18 → 7/)
+  assert.match(queued,/대기 이동 후 남은 시간 0%/)
+})

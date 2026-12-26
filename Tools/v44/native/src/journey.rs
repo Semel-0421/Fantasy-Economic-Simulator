@@ -155,7 +155,9 @@ pub fn tile_place(ctx: &SimContext) -> Value {
             "node":p.node,"tile":p.tile,"region":p.region,"onTheRoad":p.on_the_road,
             "destination":(p.destination >= 0).then_some(p.destination),
             "arrivalWeek":(p.destination >= 0).then_some(p.arrival_turn+1),
-            "way":p.way,"week":p.week,"weeks":p.weeks
+            "way":p.way,"week":p.week,"weeks":p.weeks,
+            "leftPermille":p.left_permille,"queuedSteps":p.queued_steps,
+            "queuedLeftPermille":p.queued_left_permille
         })
     })
 }

@@ -128,7 +128,8 @@ impl Bank<'_> {
                 f,
                 count,
                 minimum,
-            );
+            )
+            .coins();
             if raised > 0 {
                 self.settle(l, CollateralKind::Shares, f as i32, from, raised, margin);
             }

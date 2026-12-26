@@ -1,16 +1,15 @@
 //! Shares, venture shares and short sales (C# `Shares.cs`, `Ventures.cs` and `Shorts.cs`
 //! commands; DEC-129, DEC-130, DEC-132, DEC-133).
 use super::facility::coins_at;
-use super::support::{fail, nodes, player, refs};
+use super::support::{fail, fail_code, nodes, player, refs};
 use crate::agents::asset_prices::{
-    households_holder, sell_venture_shares_for_player, share_price, venture_price, Refs,
-    PLAYER_HOLDER,
+    households_holder, quote_shares_for_player, sell_shares_for_player,
+    sell_venture_shares_for_player, share_price, venture_price, Refs, PLAYER_HOLDER,
 };
 use crate::agents::balance_sheet::nation_continent;
 use crate::agents::bond_desk::take_from_households;
 use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
-use crate::agents::groups::GroupTable;
 use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::private_banks::deposits::{deposit, free_in};
@@ -29,7 +28,7 @@ use crate::agents::shorts::{
 use crate::agents::trade_place::{bring_across, far_purchase_check, trade_place, TradePlace};
 use crate::agents::ventures::household_shares;
 use crate::agents::PlayerState;
-use crate::commands::{Command, CommandResult};
+use crate::commands::{Command, CommandResult, RejectCode};
 use crate::context::SimContext;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -181,7 +180,23 @@ impl Command for BuyShare {
     }
 }
 
-/// Sells shares back to the facility's group (C# `SellShareCommand`).
+/// The player sold facility shares: how many were offered, and who bought how many at `price`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SharesSold {
+    pub facility: i32,
+    pub requested: i32,
+    pub to_group: i32,
+    pub to_households: i32,
+    pub price: i64,
+    /// What the player was paid, in the coins of `continent`.
+    pub coins: i64,
+    pub continent: i32,
+    pub turn: i32,
+}
+
+/// Sells shares back to the facility's group (C# `SellShareCommand`), and to the households of its
+/// nation what the group cannot pay for (DEC-129). What nobody takes this week stays the player's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SellShare {
     pub facility: i32,
@@ -204,13 +219,25 @@ impl Command for SellShare {
         {
             return fail("The player holds fewer shares.");
         }
-        let group = ctx.world.get::<FacilityTable>().group[self.facility as usize];
-        if ctx.world.get::<GroupTable>().cash[group as usize]
-            >= share_cost(ctx, self.facility, self.count)
-        {
+        // A copy of the offers, so that validation changes nothing.
+        let mut offers = ctx.services.get::<BondOffers>().clone();
+        let f = self.facility as usize;
+        let sale = quote_shares_for_player(
+            &ctx.world,
+            &mut offers,
+            refs(ctx),
+            ctx.turn(),
+            f,
+            self.count,
+        );
+        if sale.count() > 0 {
             CommandResult::Ok
         } else {
-            fail("The group cannot pay for them.")
+            fail_code(
+                RejectCode::NoBidder,
+                &[],
+                "Nobody can pay for a share this week.",
+            )
         }
     }
 
@@ -218,34 +245,27 @@ impl Command for SellShare {
         let Ok(place) = exchange_check(ctx, self.facility) else {
             return;
         };
-        let value = share_cost(ctx, self.facility, self.count);
-        let held = ctx
-            .world
-            .get::<ShareTable>()
-            .held(self.facility, PLAYER_HOLDER);
-        let payee = Account::Player(share_continent(ctx, false, self.facility));
-        let group = ctx.world.get::<FacilityTable>().group[self.facility as usize];
-        let paid = transfer(
-            &mut ctx.world,
-            Account::Group(group),
-            payee,
-            value,
-            TransferKind::Transfer,
-        );
-        ctx.world
-            .get_mut::<ShareTable>()
-            .add(self.facility, PLAYER_HOLDER, -self.count);
+        let f = self.facility as usize;
+        let sale = with_desk(ctx, |desk| {
+            sell_shares_for_player(desk.world, desk.offers, desk.r, desk.turn, f, self.count)
+        });
         traded(ctx, false, self.facility);
         let nation = {
-            let node = ctx.world.get::<FacilityTable>().node[self.facility as usize];
+            let node = ctx.world.get::<FacilityTable>().node[f];
             ctx.services.get::<NodeBanks>().nation_of(nodes(ctx), node)
         };
-        let (part, whole) = (i64::from(self.count), i64::from(held));
-        let held = Holding::Facility(self.facility);
-        with_income(&mut ctx.world, |s| {
-            s.closed(held, part, whole, paid, nation);
-        });
-        pay_far_proceeds(ctx, place, nation, paid);
+        pay_far_proceeds(ctx, place, nation, sale.coins());
+        let sold = SharesSold {
+            facility: self.facility,
+            requested: self.count,
+            to_group: sale.to_group,
+            to_households: sale.to_households,
+            price: sale.price,
+            coins: sale.coins(),
+            continent: share_continent(ctx, false, self.facility),
+            turn: ctx.turn(),
+        };
+        ctx.events.publish(sold);
     }
 }
 

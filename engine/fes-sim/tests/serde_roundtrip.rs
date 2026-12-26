@@ -6,6 +6,7 @@ use common::build_sample;
 use fes_sim::agents::private_banks::BankPolicy;
 use fes_sim::agents::receipts::{ReceiptId, ReceiptStatus, Side};
 use fes_sim::agents::travel::PlayerArrived;
+use fes_sim::commands::securities::SharesSold;
 use fes_sim::views::BankView;
 use fes_sim::{views, PlayerCommand, SimEventRecord};
 use serde::{de::DeserializeOwned, Serialize};
@@ -208,6 +209,7 @@ fn the_command_preview_round_trips() {
         consignments: vec![],
         trades: vec![],
         consignment_changes: vec![],
+        share_sales: vec![],
     };
     round_trip(&preview);
     assert_eq!(
@@ -220,6 +222,21 @@ fn the_command_preview_round_trips() {
             r#""stock":[[3,7]],"consignments":[],"trades":[],"consignment_changes":[]}"#,
         )
     );
+    let sold = SharesSold {
+        facility: 1,
+        requested: 5,
+        to_group: 2,
+        to_households: 1,
+        price: 100,
+        coins: 300,
+        continent: 0,
+        turn: 9,
+    };
+    round_trip(&CommandPreview {
+        share_sales: vec![sold],
+        ..preview
+    });
+    round_trip(&SimEventRecord::SharesSold(sold));
 }
 
 #[test]

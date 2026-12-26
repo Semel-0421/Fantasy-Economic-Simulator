@@ -387,6 +387,7 @@ Events (`event_record.rs`; samples in `web/tests/fixtures/events.json`):
 | `BankRecapitalised` | bank, nation, anew, shares, coins, turn | a bank under its floor is recapitalised; `anew` when every old share was cancelled |
 | `LoanWrittenOff` | bearer (0 the national bank, 1 a private bank's capital, 2 its time depositors), nation, bank (-1 for the national bank), amount, turn | once a week for each bearer and bank that bore a write-off |
 | `FundRedemptionShort` | bank, households, units_asked, units_paid, turn | a fund paid a redemption in part: one for the player's, one a fund and week for the households' |
+| `SharesSold` | facility, requested, to_group, to_households, price, coins, continent, turn | the player sold facility shares (`SellShare`): how many of those offered each side took, at one price, and what the player got (DEC-129); a queued command's preview lists the same in `share_sales` |
 
 Player commands: `PrivateBankTransfer`, `SetMainBank`, `SendMoneyOrder`, `OpenTermDeposit`, `BuyFundUnits`,
 `RedeemFundUnits`, `BuyBankShare`, `SellBankShare`, `SetBankPolicy`, `TakeUpRight`; `TakeLoan` and `RepayLoan`

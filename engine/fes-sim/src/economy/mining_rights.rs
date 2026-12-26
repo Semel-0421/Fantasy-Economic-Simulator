@@ -373,9 +373,9 @@ fn owner_account(world: &WorldState, services: &Services, facility: usize) -> Ac
     }
 }
 
-/// What a right, or its renewal, costs the mine's owner now; the fee is counted on the share of a
-/// whole year at this year's ratio of quota to capacity.
-pub fn offer(
+/// The mine's right at this week's fee, counted on the share of a whole year at this year's ratio
+/// of quota to capacity.
+fn quote(
     world: &WorldState,
     services: &Services,
     facility: usize,
@@ -383,12 +383,7 @@ pub fn offer(
     let config = &services.database.config;
     let metal = metal_of(world, &services.database, facility).ok_or(RightRefused::NotAMine)?;
     let nation = nation_of(world, services, facility).ok_or(RightRefused::NoNation)?;
-    let turn = world.get::<SimClock>().turn;
     let rights = world.get::<MiningRights>();
-    let ends = rights.row(facility).map(|row| rights.expires_turn[row]);
-    if ends.is_some_and(|end| end - turn > WEEKS_PER_YEAR) {
-        return Err(RightRefused::TooEarly);
-    }
     let capacity = yearly_capacity(world, services, facility);
     let key = MiningRights::key(nation, metal);
     let share = part_year_share(
@@ -403,16 +398,48 @@ pub fn offer(
         config.mint_preempt_permille,
         config.mining_right_fee_permille,
     );
-    let payer = owner_account(world, services, facility);
-    if payer.spendable(world).unwrap_or(0) < fee {
-        return Err(RightRefused::NoFunds);
-    }
     Ok(RightOffer {
         nation,
         metal,
         fee,
         capacity,
     })
+}
+
+/// What a right, or its renewal, costs the mine's owner now, if it can be bought.
+pub fn offer(
+    world: &WorldState,
+    services: &Services,
+    facility: usize,
+) -> Result<RightOffer, RightRefused> {
+    let quoted = quote(world, services, facility)?;
+    let turn = world.get::<SimClock>().turn;
+    let rights = world.get::<MiningRights>();
+    let ends = rights.row(facility).map(|row| rights.expires_turn[row]);
+    if ends.is_some_and(|end| end - turn > WEEKS_PER_YEAR) {
+        return Err(RightRefused::TooEarly);
+    }
+    let payer = owner_account(world, services, facility);
+    if payer.spendable(world).unwrap_or(0) < quoted.fee {
+        return Err(RightRefused::NoFunds);
+    }
+    Ok(quoted)
+}
+
+/// What each mine that holds or held a right keeps of its next fee: the part that the passed
+/// weeks of the running term make. After a lapse that is the whole fee; a right renewed ahead
+/// saves nothing until its new term starts.
+pub(crate) fn fee_savings(world: &WorldState, services: &Services) -> BTreeMap<usize, i64> {
+    let term = services.database.config.mining_right_years * WEEKS_PER_YEAR;
+    let turn = world.get::<SimClock>().turn;
+    let rights = world.get::<MiningRights>();
+    let saved = |row: usize| {
+        let facility = rights.facility[row] as usize;
+        let passed = (term - (rights.expires_turn[row] - turn)).clamp(0, term);
+        let fee = quote(world, services, facility).ok()?.fee;
+        Some((facility, fee * i64::from(passed) / i64::from(term)))
+    };
+    (0..rights.facility.len()).filter_map(saved).collect()
 }
 
 /// G3: buys or renews the mine's right; its owner pays the nation's wallet.
@@ -548,7 +575,8 @@ fn drop_gone_mines(ctx: &mut SimContext) {
     }
 }
 
-/// An NPC mine without a right buys one when it can pay; the player uses `BuyMiningRight`.
+/// An NPC mine without a right, or in the last year of one, buys the next when it can pay; the
+/// player uses `BuyMiningRight`.
 fn renew_or_lapse(ctx: &mut SimContext, facility: usize) {
     let SimContext {
         world,
@@ -559,7 +587,7 @@ fn renew_or_lapse(ctx: &mut SimContext, facility: usize) {
     let turn = world.get::<SimClock>().turn;
     let rights = world.get::<MiningRights>();
     let row = rights.row(facility);
-    if row.is_some_and(|row| rights.is_valid(row, turn)) {
+    if row.is_some_and(|row| rights.expires_turn[row] - turn > WEEKS_PER_YEAR) {
         return;
     }
     let ends_now = row.filter(|&row| rights.expires_turn[row] == turn);

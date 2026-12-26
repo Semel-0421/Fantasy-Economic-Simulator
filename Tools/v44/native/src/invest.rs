@@ -33,10 +33,11 @@ pub fn short_book(ctx: &SimContext) -> Value {
     let positions: Vec<_> = views::shares(ctx)
         .shorts
         .into_iter()
-        .map(|(h, bank)| {
+        .map(|short| {
+            let h = short.holding;
             let notional = i128::from(h.count) * i128::from(h.price);
             json!({
-                "venture":h.venture, "asset":h.asset, "continent":h.continent, "bank":bank,
+                "venture":h.venture, "asset":h.asset, "continent":h.continent, "bank":short.bank,
                 "count":h.count, "outstanding":crate::trade::amount(h.outstanding),
                 "price":crate::trade::amount(h.price), "notional":notional.to_string()
             })
@@ -138,9 +139,9 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
                 }));
             }
         }
-        if let Some((h, _)) = positions
+        if let Some(short) = positions
             .iter()
-            .find(|(h, _)| h.venture == venture && h.asset == asset)
+            .find(|short| short.holding.venture == venture && short.holding.asset == asset)
         {
             covers.push(json!({"label":format!("{label} · 미상환 {}주",h.count),"args":args}));
         }

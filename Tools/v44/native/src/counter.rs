@@ -219,8 +219,10 @@ pub fn execute(
         }
         book.shorts
             .iter()
-            .find(|(h, _)| args["asset"] == h.asset && args["venture"] == h.venture)
-            .map_or(0, |(h, _)| h.count)
+            .find(|short| {
+                args["asset"] == short.holding.asset && args["venture"] == short.holding.venture
+            })
+            .map_or(0, |short| short.holding.count)
     };
     if let Some(reason) = game
         .preview(requested.clone().into_command().as_ref())
@@ -411,7 +413,9 @@ pub fn accounts(ctx: &SimContext, include_lender: bool) -> Vec<Value> {
             format!("{}주", h.count)
         ]))
     }
-    for (h, bank) in shares.shorts {
+    for short in shares.shorts {
+        let h = short.holding;
+        let bank = short.bank;
         rows.push(json!([
             "공매도",
             format!(
@@ -620,20 +624,20 @@ mod tests {
         assert!(settle_available(&mut seasoned, "SellShort")?);
         let mut resumed = Game::from_bytes(&seasoned.bytes()?)?;
         let positions = views::shares(resumed.0.context()).shorts;
-        let [(position, custodian)] = positions.as_slice() else {
+        let [position] = positions.as_slice() else {
             panic!("one short after reload")
         };
         let book = resumed.view()?;
         let short = &book["shortBook"]["positions"][0];
-        assert_eq!(short["bank"], *custodian);
-        assert_eq!(short["count"], position.count);
+        assert_eq!(short["bank"], position.bank);
+        assert_eq!(short["count"], position.holding.count);
         assert_eq!(
             short["outstanding"],
-            crate::trade::amount(position.outstanding)
+            crate::trade::amount(position.holding.outstanding)
         );
         assert_eq!(
             short["notional"],
-            (i128::from(position.count) * i128::from(position.price)).to_string()
+            (i128::from(position.holding.count) * i128::from(position.holding.price)).to_string()
         );
         assert!(settle_available(&mut resumed, "CoverShort")?);
         assert!(views::shares(resumed.0.context()).shorts.is_empty());
@@ -919,7 +923,7 @@ mod tests {
                 payload["value"] = json!(match op {
                     "SellShort" => "5".to_owned(),
                     "CoverShort" => views::shares(game.0.context()).shorts[0]
-                        .0
+                        .holding
                         .count
                         .to_string(),
                     _ => action["input"]["min"].as_i64().unwrap().to_string(),

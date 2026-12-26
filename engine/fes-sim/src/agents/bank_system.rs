@@ -300,7 +300,11 @@ impl Bank<'_> {
         let nation = self.lender_nation(l);
         let continent = nation_continent(self.r, nation);
         let loans = self.world.get_mut::<LoanTable>();
+        let late = loans.grow_overdue(l);
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
+        if late > 0 {
+            crate::stats::bond_evidence::record_player_loan(self.world, nation, 0, late, 0, 0);
+        }
         let custody = self.lender(l).custody_account();
         let deposit = player_deposit_in(self.world, custody);
         let paid = self.take_instalment(l, custody, deposit);

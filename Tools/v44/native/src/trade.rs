@@ -139,16 +139,9 @@ impl Game {
         let node = current.purse.node;
         let market = ctx.world.get::<MarketStore>();
         let place = (!self.0.is_scenario()).then(|| crate::journey::tile_place(ctx));
-        let on_open_road = place
-            .as_ref()
-            .is_some_and(|p| p["onTheRoad"] == true && p["destination"].is_null());
+        let on_open_road = current.purse.on_the_road && current.purse.travel_destination < 0;
         let mut goods = Vec::new();
-        // The engine position still points at the origin on the road.
-        for (good, stock) in current
-            .stock
-            .into_iter()
-            .filter(|_| current.purse.travel_destination < 0 && !on_open_road)
-        {
+        for (good, stock) in current.stock {
             let cell = market
                 .try_find_cell(node as usize, good)
                 .ok_or("Missing market cell")?;
@@ -187,10 +180,11 @@ impl Game {
             "actions":actions,
             "holdings":crate::holdings::holdings(ctx, !self.0.is_scenario()),
             "knownQuotes":crate::journey::known_quotes(&self.0),"settlement":crate::journey::settlement(&self.0)?,
-            "journey":crate::journey::view(ctx),"board":crate::orders::view(ctx),
+            "journey":crate::journey::view(ctx),"board":crate::orders::view(ctx, !self.0.is_scenario()),
             "dataHash": self.0.data_hash().to_string()
         });
         if !self.0.is_scenario() {
+            view["onTheRoad"] = json!(current.purse.on_the_road);
             view["shortBook"] = crate::invest::short_book(ctx);
             view["bankHere"] = crate::counter::bank_here(&private_banks.here);
             view["shareIncome"] = json!(views::share_income(ctx).iter().map(|r|

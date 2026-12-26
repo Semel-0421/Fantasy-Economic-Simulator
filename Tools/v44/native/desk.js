@@ -266,7 +266,7 @@
       document.addEventListener(type,()=>document.getAnimations().find(a=>a.animationName==='raiseDesk')?.finish(),{once:true,capture:true})
     document.body.dataset.scene = stage.dataset.view = screen
     const trading=screen==='market'
-    const moving=view.journey.active || view.journey.place?.onTheRoad
+    const moving=view.onTheRoad??(view.journey.active || view.journey.place?.onTheRoad)
     const trades=view.ledger.filter(r=>!r.action)
     const history=view.ledger.filter(r=>r.action || r.closedLot!=null)
     head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
@@ -747,7 +747,7 @@
       render()
     } else if(target.hasAttribute('data-node')){
       const site=Number(target.dataset.node)
-      if(site===view.node && !view.journey.place?.onTheRoad) screen='city'
+      if(site===view.node && !(view.onTheRoad??(view.journey.active||view.journey.place?.onTheRoad))) screen='city'
       else return request('mapRoutes',{destination:site})
       render()
     } else if(['map','city','market','ledger','back'].includes(id)){

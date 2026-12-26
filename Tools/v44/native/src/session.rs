@@ -411,11 +411,10 @@ impl Session {
             | "plannedJourney"
             | "walkTiles"
             | "leaveGoods" => {
-                let journey = &snap.view["journey"];
                 if matches!(
                     r.op.as_str(),
                     "previewCounter" | "counter" | "previewTake" | "take"
-                ) && (journey["active"] == true || journey["place"]["onTheRoad"] == true)
+                ) && fes_sim::views::purse(game.0.context()).on_the_road
                 {
                     return Err("이동이 끝난 뒤 이용하세요.".into());
                 }
@@ -1201,6 +1200,13 @@ mod tests {
         );
         assert_eq!(walked["journey"]["place"]["tile"], row["tile"]);
         assert_eq!(walked["journey"]["place"]["onTheRoad"], true);
+        assert_eq!(walked["onTheRoad"], true);
+        assert_eq!(walked["board"]["onTheRoad"], true);
+        assert_eq!(walked["board"]["requests"], json!([]));
+        assert_eq!(walked["bankHere"]["onTheRoad"], true);
+        for key in ["nation", "postal", "trade", "mainBank"] {
+            assert_eq!(walked["bankHere"][key], -1, "bank field {key} on the road");
+        }
         assert!(walked["settlement"].is_null());
         assert!(walked["goods"].as_array().unwrap().is_empty());
         assert_eq!(

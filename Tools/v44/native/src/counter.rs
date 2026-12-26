@@ -322,7 +322,7 @@ pub fn execute(
 
 pub fn bank_here(here: &views::BankHere) -> Value {
     json!({
-        "nation":here.nation,"nationalBranch":here.national_branch,"nationalOpen":here.national_open,
+        "onTheRoad":here.on_the_road,"nation":here.nation,"nationalBranch":here.national_branch,"nationalOpen":here.national_open,
         "custody":here.custody.to_string(),"policyRateBps":here.policy_rate.mul_int(10_000),
         "policyRoom":here.policy_room.to_string(),"policyRefused":here.policy_refused,
         "postal":here.postal,"trade":here.trade,"postalBranch":here.postal_branch,"tradeBranch":here.trade_branch,

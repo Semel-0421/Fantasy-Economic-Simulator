@@ -14,7 +14,8 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     }
     return best
   }
-  const late=(v,r,weeks)=>!v.journey.active && weeks.get(r.node)>r.deadline
+  const onRoad=v=>v.board.onTheRoad??v.onTheRoad??(v.journey.active||v.journey.place?.onTheRoad)
+  const late=(v,r,weeks)=>!onRoad(v) && weeks.get(r.node)>r.deadline
   function deadline(v,r){
     const weeks=earliest(v)
     if(!v.board.lot && r.deadline>=v.week && late(v,r,weeks)) return `<p class="urgent">기한 부족 · 지금 수락하면 빨라도 ${weeks.get(r.node)}주차에 납품합니다. 보증금을 잃을 수 있습니다.</p>`
@@ -39,12 +40,12 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     const {lot}=v.board
     shown=v
     weeks=earliest(v)
-    const moving=v.journey.active||v.journey.place?.onTheRoad
+    const moving=onRoad(v)
     const list=requests.html(moving?[]:[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks)))
     const terms=()=>{
       const r=requests.chosen()
       return `<h2>${lot?'진행 중인 계약':'의뢰 조건'}</h2>
-      ${lot?contract(v,lot)+`<p>수레 보유량 · ${v.goods.find(g=>g.good===lot.good)?.holding??'미확인'}</p>
+      ${lot?contract(v,lot)+`<p>수레 보유량 · ${v.holdings?.cart?v.holdings.cart.find(g=>g.good===lot.good)?.qty??0:v.goods.find(g=>g.good===lot.good)?.holding??'미확인'}</p>
         <p>이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.</p>`:
         moving?'<p role="status">이동 중에는 수락할 수 없습니다.</p>':r?`<h3>${label(r)} · 의뢰 ${r.id}</h3><dl>
         ${line('의뢰인',r.posterKind?'정착지':'시설')}${line('납품처',atlas.place(r.city))}

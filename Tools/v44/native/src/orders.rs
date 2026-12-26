@@ -20,7 +20,7 @@ fn lot(ctx: &SimContext, l: views::LotView) -> Value {
     value
 }
 
-pub fn view(ctx: &SimContext) -> Value {
+pub fn view(ctx: &SimContext, include_road: bool) -> Value {
     let board = views::requests(ctx);
     let requests: Vec<_> = board
         .requests
@@ -34,7 +34,11 @@ pub fn view(ctx: &SimContext) -> Value {
             value
         })
         .collect();
-    json!({"requests":requests, "lot":board.lot.map(|l| lot(ctx,l))})
+    let mut view = json!({"requests":requests, "lot":board.lot.map(|l| lot(ctx,l))});
+    if include_road {
+        view["onTheRoad"] = json!(board.on_the_road);
+    }
+    view
 }
 
 fn quantity(input: &Value) -> Option<i64> {

@@ -151,7 +151,8 @@ test('bond forms show and fill the snapshot minimum while keeping exact input di
 
 test('a bare road hides the old bank and order forms but keeps the wallet accessible',()=>{
   const {counter,view,stage}=setup(1)
-  view.journey={active:false,place:{onTheRoad:true}}
+  view.journey={active:false}
+  view.bankHere={onTheRoad:true}
   view.settlement=null
   view.privateBanks=[{bank:3,nation:0,lender:-4,branch:true,local:true,terms:[],rights:[],
     orders:[{op:'TakeLoan',title:'대출 신청'}]}]

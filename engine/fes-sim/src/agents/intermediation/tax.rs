@@ -80,6 +80,7 @@ pub struct CompanyTaxLedger {
     pub quarter_payments: BTreeMap<TaxQuarterKey, TaxQuarterPayments>,
     /// This week's postings already carried in a lot's cost basis. Transient, never saved.
     pub(crate) capitalized: super::tax_books::CapitalizedPostings,
+    /// The last week whose books were read. Its payments of arrears and advances follow.
     settled_week: Option<i32>,
     pending_fx_fees: Vec<PendingTaxFxFee>,
     pub(in crate::agents::intermediation) pending_quarter: Option<PendingTaxQuarter>,

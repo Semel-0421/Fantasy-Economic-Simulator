@@ -282,6 +282,17 @@ pub fn execute(
     Ok(row)
 }
 
+pub fn bank_here(here: &views::BankHere) -> Value {
+    json!({
+        "nation":here.nation,"nationalBranch":here.national_branch,"nationalOpen":here.national_open,
+        "custody":here.custody.to_string(),"policyRateBps":here.policy_rate.mul_int(10_000),
+        "policyRoom":here.policy_room.to_string(),"policyRefused":here.policy_refused,
+        "postal":here.postal,"trade":here.trade,"postalBranch":here.postal_branch,"tradeBranch":here.trade_branch,
+        "postOffice":here.post_office,"mainBank":here.main_bank,"payBank":here.pay_bank,
+        "orderFeePermille":here.order_fee_permille,"destinations":here.order_destinations
+    })
+}
+
 pub fn private_banks(ctx: &SimContext, view: views::PrivateBanksView) -> Value {
     use fes_sim::agents::groups::KIND_POSTAL_BANK;
     let here = view.here;
@@ -308,10 +319,10 @@ pub fn private_banks(ctx: &SimContext, view: views::PrivateBanksView) -> Value {
                 json!([end, count.to_string(), price.mul_int(10_000).to_string()])
             })
             .collect();
-        let debt = loans
-            .iter()
-            .find(|l| l.lender == b.lender)
-            .map_or(0, |l| l.balance);
+        let loan = loans.iter().find(|l| l.lender == b.lender);
+        let debt = loan.map_or(0, |l| l.balance);
+        let margin = &b.margin_terms;
+        let advertised: Vec<_> = b.terms.iter().map(|(weeks,rate)| json!([weeks,rate.mul_int(10_000)])).collect();
         let is_main = main.get(b.nation as usize) == Some(&b.bank);
         let orders = crate::bank::orders(ctx, &here, &b, branch, is_main, debt);
         let transfers: Vec<_> = p
@@ -325,6 +336,12 @@ pub fn private_banks(ctx: &SimContext, view: views::PrivateBanksView) -> Value {
             "postal":b.kind == KIND_POSTAL_BANK, "local":local, "branch":branch,
             "main":is_main, "transfers":transfers, "deposit":p.deposit.to_string(),
             "terms":terms, "loanRoom":b.loan_room.to_string(), "refused":b.loan_refused,
+            "credit":{"loanRateBps":b.loan_rate.mul_int(10_000),"lendable":b.lendable.to_string(),
+                "outstanding":b.loans_out.to_string(),"lending":b.lending,"underFloorWeeks":b.under_floor_weeks},
+            "loan":loan.map(|l| json!({"weekly":l.weekly_payment.to_string(),"overdue":l.overdue_weeks})),
+            "advertised":advertised,"termLentPermille":b.term_lent_permille,
+            "margin":{"creditShare":margin.credit_share_permille,"leverage":margin.leverage_limit_permille,
+                "call":margin.call_permille,"weeks":margin.call_weeks,"ltv":margin.loan_to_value_permille},
             "fundValue":b.fund_value.to_string(), "feePermille":b.fund_fee_permille,
             "units":p.units.to_string(), "unitsValue":p.units_value.to_string(),
             "shares":p.shares.to_string(), "dividend":p.last_dividend.to_string(),

@@ -187,6 +187,9 @@ impl Game {
             "dataHash": self.0.data_hash().to_string()
         });
         if !self.0.is_scenario() {
+            view["bankHere"] = crate::counter::bank_here(&private_banks.here);
+            view["shareIncome"] = json!(views::share_income(ctx).iter().map(|r|
+                json!({"nation":r.nation,"income":r.year_income.to_string(),"tax":r.tax.to_string()})).collect::<Vec<_>>());
             view["privateBanks"] = crate::counter::private_banks(ctx, private_banks);
             view["money"] = money.unwrap();
         }

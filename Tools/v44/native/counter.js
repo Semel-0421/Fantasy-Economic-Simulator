@@ -10,6 +10,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     ['자산·부채'],['마을 안내']
   ]
   // '3주' is three shares here and three weeks elsewhere, so English needs it said.
+  const rate=bps=>number(bps/100)+'%'
   const shares=n=>number(n)+(window.english?' share'+(String(n)==='1'?'':'s'):'주')
   const money=(value,scale=1)=>window.v44Money.format(value,false,scale)
   const cash=window.v44Money.cash
@@ -40,7 +41,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   let group,op,page,choice
   function reset(index=0){group=index;op=groups[group]?.[1];page=0;choice=0}
   const reason=code=>safe(window.gamePort.reasonText?.(code)??'현재 이용할 수 없습니다.')
-  const bankName=b=>(b.postal?'우편은행':'무역은행')+' #'+number(b.bank)
+  const bankName=b=>!b?'—':(b.postal?'우편은행':'무역은행')+' #'+number(b.bank)
   function lender(id,banks=[]){
     if(id>=0)return '국립은행 #'+number(id)
     const bank=banks.find(b=>b.lender===id)
@@ -85,11 +86,29 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       'A credit crunch: the bank makes no new loans.':'신용 경색으로 신규 대출을 중단했습니다.'
     }[b.refused]??'현재 이 은행에서 대출을 받을 수 없습니다.'
     const branch=v.journey.active?'이동 중':b.branch?'현지 지점 있음':b.local?'현지 지점 없음':'다른 국가'
+    const h=v.bankHere
+    const branchNames=h?[h.nationalBranch&&'국립은행',h.postalBranch&&'우편은행',h.tradeBranch&&'무역은행',h.postOffice&&'우체국'].filter(Boolean):[]
+    const selectedNation=v.shareIncome?.find(r=>r.nation===b.nation)
+    const credit=b.credit,margin=b.margin
     stage.innerHTML=`<section class="paper counterList bankDetails">${menu}
       <h2>민간은행</h2><label>은행 선택 <select id="privateBank">${options}</select></label>
-      <p>${branch}</p><dl><dt>보통예금</dt><dd>${money(b.deposit)}</dd>
+      <p>${branch}</p>
+      ${h?.nation>=0&&!v.journey.active?`<p>현지 창구 · ${branchNames.join(' · ')||'없음'}</p>
+      ${h.mainBank>=0?`<p>주거래 은행 · ${bankName(v.privateBanks.find(bank=>bank.bank===h.mainBank))}</p>`:''}
+      ${h.payBank==null?'':`<p>상품 결제 계좌 · ${lender(h.payBank,banks)}</p>`}
+      ${h.nationalBranch?`<p>국립은행 · 예금 ${money(h.custody)} · 정책 대출 금리 ${rate(h.policyRateBps)} · 대출 가능액 ${money(h.policyRoom)}${h.nationalOpen?'':' · 상회 필요'}</p>`:''}
+      ${h.postOffice?`<p>우편환 · 수수료율 ${number(h.orderFeePermille)}‰ · 목적지 ${number(h.destinations.length)}곳</p>`:''}`:''}
+      <dl><dt>보통예금</dt><dd>${money(b.deposit)}</dd>
       <dt>대출 잔액</dt><dd>${money(b.debt??'0')}</dd>
       <dt>대출 가능액</dt><dd>${money(b.loanRoom)}</dd>
+      ${b.loan?`<dt>주당 상환</dt><dd>${money(b.loan.weekly)} · 연체 ${number(b.loan.overdue)}주</dd>`:''}
+      ${credit?`<dt>대출 금리</dt><dd>${rate(credit.loanRateBps)}</dd><dt>대출 여력</dt><dd>${money(credit.lendable)}</dd>
+      <dt>신용 잔액</dt><dd>${money(credit.outstanding)}</dd><dt>대출 상태</dt><dd>${['대출 가능','신용 경색','자본 기준 미달'][credit.lending]??'—'}${credit.underFloorWeeks?' · '+number(credit.underFloorWeeks)+'주':''}</dd>`:''}
+      ${b.advertised?`<dt>공시 정기예금 금리</dt><dd>${b.advertised.map(([weeks,bps])=>number(weeks)+'주 · '+rate(bps)).join('<br>')||'없음'}</dd>
+      <dt>정기예금 대출 운용 비율</dt><dd>${number(b.termLentPermille)}‰</dd>`:''}
+      ${margin?`<dt>증거금 조건</dt><dd>신용 비중 ${number(margin.creditShare)}‰ · 레버리지 한도 ${number(margin.leverage)}‰
+      <br>추가 증거금 기준 ${number(margin.call)}‰ · ${number(margin.weeks)}주
+      <br>담보인정비율 ${number(margin.ltv)}‰</dd>`:''}
       <dt>정기예금 만기</dt><dd>${list(b.terms,money)}</dd>
       ${b.transfers?.length?'<dt>수령 대기 우편환</dt><dd>'+b.transfers.map(([id,n])=>'목적지 #'+number(id)+' · '+money(n)).join('<br>')+'</dd>':''}</dl>
       ${b.branch&&b.refused?'<p>'+safe(refusal)+'</p>':''}</section>
@@ -101,6 +120,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ${b.sharePriceE4==null?'':'<dt>은행주 기준가</dt><dd>'+unitPrice(b.sharePriceE4)+'</dd>'}
       <dt>보유 은행주</dt><dd>${shares(b.shares)}</dd>
       <dt>최근 수령 배당</dt><dd>${money(b.dividend)}</dd>
+      ${selectedNation?`<dt>올해 주식 소득</dt><dd>${money(selectedNation.income)}</dd><dt>현재 주식 소득세</dt><dd>${money(selectedNation.tax)}</dd>`:''}
       <dt>신주인수권 만료</dt><dd>${list(b.rights,shares)}</dd></dl></section>`
     const order=byId('bankOrder')
     if(order){
@@ -240,7 +260,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const a=action(op)
     const hoards=(v.money?.hoards??[]).map(h=>['주화 비축',
       '대륙 '+h.continent+' · 국가 '+h.issuer+' · 순도 '+number(h.fineness)+'‰ · 비축 액면 '+money(h.amount),h.value])
-    const entries=a?a.options:[...v.accounts,...hoards]
+    const income=(v.shareIncome??[]).flatMap(r=>[['올해 주식 소득','국가 '+r.nation,r.income],['현재 주식 소득세','국가 '+r.nation,r.tax]])
+    const entries=a?a.options:[...v.accounts,...hoards,...income]
     const last=Math.max(0,Math.ceil(entries.length/5)-1)
     page=Math.min(last,Math.max(0,page))
     const start=5*page

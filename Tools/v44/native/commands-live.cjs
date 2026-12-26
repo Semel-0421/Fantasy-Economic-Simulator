@@ -414,7 +414,13 @@ const staged = {
     await t.desk.load([{do:'at',needs:['branch','international']},{do:'fund',coins:100000000}])
     await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','50 gold'),effect:changed(v=>v.holdings.company)})
     await t.counter('BankTransfer',{value:100000,effect:changed(v=>sum(v,'예금'))})
-    const {actions,privateBanks} = await t.desk.view()
+    const {actions,privateBanks,bankHere,shareIncome} = await t.desk.view()
+    assert(bankHere.nationalBranch && bankHere.nationalOpen)
+    assert(shareIncome.some(row=>row.nation===bankHere.nation))
+    await t.desk.counter()
+    await t.page.selectOption('#group',{label:'민간은행'})
+    assert.match(await t.page.innerText('.counterList'),/공시 정기예금 금리/)
+    assert.match(await t.page.innerText('.counterList'),/증거금 조건/)
     if(actions.find(a=>a.op==='TakeLoan').options.length){
       await t.counter('TakeLoan',{value:1000,effect:changed(bankDebt)})
       await t.counter('RepayLoan',{value:300,effect:changed(bankDebt)})
@@ -424,6 +430,12 @@ const staged = {
     const lender = privateBanks.find(b=>b.branch && b.orders.some(o=>o.op==='TakeLoan'))
     assert(lender,'no private lender: '+privateBanks.filter(b=>b.branch).map(b=>b.refused+b.loanRoom))
     await t.bank('TakeLoan',{id:lender.bank,value:1000,effect:changed(v=>bank(v,lender.bank).debt)})
+    const borrowed = await t.desk.view()
+    const entered = borrowed.accounts.find(row=>row[0]==='대출' && row[3]===lender.lender)
+    assert(entered)
+    assert.equal(entered[2],bank(borrowed,lender.bank).debt)
+    assert(bank(borrowed,lender.bank).loan)
+
     await t.bank('RepayLoan',{id:lender.bank,value:300,effect:changed(v=>bank(v,lender.bank).debt)})
   },
 

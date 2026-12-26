@@ -41,8 +41,16 @@ fn command(op: &str, a: &Value, amount: i64) -> Result<PlayerCommand, &'static s
             to_continent: id("to_continent")?,
             amount,
         },
-        "BuyHoard" => BuyHoard { bank: id("bank")?, coins: amount },
-        "SellHoard" => SellHoard { bank: id("bank")?, issuer: id("issuer")?, fineness: id("fineness")?, coins: amount },
+        "BuyHoard" => BuyHoard {
+            bank: id("bank")?,
+            coins: amount,
+        },
+        "SellHoard" => SellHoard {
+            bank: id("bank")?,
+            issuer: id("issuer")?,
+            fineness: id("fineness")?,
+            coins: amount,
+        },
         "TakeLoan" => TakeLoan {
             lender: id("lender")?,
             amount,
@@ -542,6 +550,16 @@ mod tests {
         let mut seasoned = Game::from_bytes(&state)?;
         assert!(settle_available(&mut seasoned, "BuyVentureShare")?);
         assert!(!settle_available(&mut seasoned, "BuyShortLicence")?);
+        let early = seasoned.view()?;
+        let book = &early["shortBook"];
+        let market = book["markets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|market| !market["ageWeeks"].is_null())
+            .expect("recorded first trade");
+        assert_eq!(market["ageWeeks"], 1);
+        assert_eq!(market["licensed"], false);
         let weeks = seasoned
             .0
             .context()
@@ -557,6 +575,13 @@ mod tests {
                 .map_err(|e| e.to_string())?;
         }
         assert!(settle_available(&mut seasoned, "BuyShortLicence")?);
+        assert!(
+            seasoned.view()?["shortBook"]["markets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|market| market["licensed"] == true && market["remainingWeeks"] == 0)
+        );
         #[derive(Debug)]
         struct FundBuyers;
         impl fes_sim::commands::Command for FundBuyers {
@@ -590,9 +615,25 @@ mod tests {
         seasoned.0.step().map_err(|e| e.to_string())?;
         assert!(settle_available(&mut seasoned, "SellShort")?);
         let mut resumed = Game::from_bytes(&seasoned.bytes()?)?;
-        assert_eq!(views::shares(resumed.0.context()).shorts.len(), 1);
+        let positions = views::shares(resumed.0.context()).shorts;
+        let [(position, bank)] = positions.as_slice() else {
+            panic!("one short after reload")
+        };
+        let book = resumed.view()?;
+        let short = &book["shortBook"]["positions"][0];
+        assert_eq!(short["bank"], *bank);
+        assert_eq!(short["count"], position.count);
+        assert_eq!(
+            short["outstanding"],
+            crate::trade::amount(position.outstanding)
+        );
+        assert_eq!(
+            short["notional"],
+            (i128::from(position.count) * i128::from(position.price)).to_string()
+        );
         assert!(settle_available(&mut resumed, "CoverShort")?);
         assert!(views::shares(resumed.0.context()).shorts.is_empty());
+        assert_eq!(resumed.view()?["shortBook"]["positions"], json!([]));
         let mut credit = Game::from_bytes(&state)?;
         let v = credit.view()?;
         let loan = v["actions"]

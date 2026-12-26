@@ -19,6 +19,43 @@ use fes_sim::{
 };
 use serde_json::{Value, json};
 
+pub fn short_book(ctx: &SimContext) -> Value {
+    let cfg = &ctx.services.database.config;
+    let markets: Vec<_> = views::stock_markets(ctx).into_iter().map(|m| {
+        let traded = m.first_trade >= 0;
+        json!({
+            "continent":m.continent, "licensed":m.licensed, "tradable":m.tradable,
+            "firstWeek":traded.then_some(m.first_trade + 1),
+            "ageWeeks":traded.then_some(ctx.turn() - m.first_trade),
+            "remainingWeeks":traded.then_some((cfg.short_licence_weeks - (ctx.turn() - m.first_trade)).max(0))
+        })
+    }).collect();
+    let positions: Vec<_> = views::shares(ctx)
+        .shorts
+        .into_iter()
+        .map(|(h, bank)| {
+            let notional = i128::from(h.count) * i128::from(h.price);
+            json!({
+                "venture":h.venture, "asset":h.asset, "continent":h.continent, "bank":bank,
+                "count":h.count, "outstanding":crate::trade::amount(h.outstanding),
+                "price":crate::trade::amount(h.price), "notional":notional.to_string()
+            })
+        })
+        .collect();
+    json!({
+        "markets":markets, "positions":positions,
+        "terms":{
+            "licenceWeeks":cfg.short_licence_weeks,
+            "licenceDeposit":crate::trade::amount(cfg.short_licence_deposit),
+            "licenceFee":crate::trade::amount(cfg.short_licence_fee),
+            "openPermille":cfg.short_open_share.mul_int(1000),
+            "callPermille":cfg.short_call_share.mul_int(1000),
+            "annualFeePermille":cfg.short_fee.mul_int(1000),
+            "callWeeks":cfg.margin_call_weeks
+        }
+    })
+}
+
 pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value> {
     let valid = |cmd: P| matches!(cmd.into_command().validate(ctx), CommandResult::Ok);
     let mut bonds = vec![];

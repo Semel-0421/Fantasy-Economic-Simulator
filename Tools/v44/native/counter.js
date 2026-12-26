@@ -229,6 +229,26 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     SellShort:'면허를 취득한 뒤 대여 수량과 증거금 한도를 확인하세요.',
     CoverShort:'미상환 수량이 있는 거래소에서 매물과 결제 가능한 예금을 확인하세요.'
   }
+  function shortPositions(v){
+    if(!v.shortBook)return ''
+    return '<h3>미상환 공매도</h3>'+(v.shortBook.positions.map(p=>
+      '<p><b>'+(p.venture?'선단':'시설')+' #'+p.asset+'</b> · '+atlas.area(0,p.continent)+' · '+lender(p.bank,v.privateBanks)+
+      '<br>미상환 '+shares(p.count)+' · 발행 '+shares(p.outstanding)+'<br>주당 '+money(p.price)+
+      ' · 현재 주가 기준 상환 평가액 '+money(p.notional)+'</p>').join('')||'<p>미상환 공매도가 없습니다.</p>')
+  }
+
+  function shortMarkets(v){
+    if(!v.shortBook)return ''
+    const t=v.shortBook.terms
+    const percent=value=>number(value/10)+'%'
+    return '<h3>공매도 면허와 조건</h3><p>첫 거래 후 '+number(t.licenceWeeks)+'주 · 최소 예금 '+money(t.licenceDeposit)+
+      ' · 면허 비용 '+money(t.licenceFee)+'<br>개설 증거금 '+percent(t.openPermille)+' · 유지 증거금 '+percent(t.callPermille)+
+      ' · 연 대여 수수료 '+percent(t.annualFeePermille)+' · 증거금 보충 기한 '+number(t.callWeeks)+'주</p>'+
+      v.shortBook.markets.map(m=>'<p><b>'+atlas.area(0,m.continent)+'</b> · '+(m.licensed?'면허 보유':
+        m.firstWeek==null?'첫 거래 없음':m.remainingWeeks>0?'면허 신청까지 '+number(m.remainingWeeks)+'주':'거래 기간 충족')+
+        (m.firstWeek==null?'':'<br>첫 거래 '+number(m.firstWeek)+'주차 · '+number(m.ageWeeks)+'주 경과')+'</p>').join('')
+  }
+
   function render(v,focus){
     const action=id=>v.actions.find(x=>x.op===id)
     const available=v.privateBanks?.length?[...groups,['민간은행']]:groups
@@ -255,6 +275,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       byId('group').onchange=changeGroup
       return
     }
+    const shortDesk=groups[group].includes("SellShort")
     const branch=v.settlement?.bankBranch
     const restricted=id=>branch!=null&&v.holdings.company==null&&['BankTransfer','TakeLoan','RepayLoan'].includes(id)
     const a=action(op)
@@ -287,13 +308,14 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ${input?`<label>${fieldName(input.label)}${minimum}<input required id="units" ${attrs}></label>`:''}
       ${button('previewCounter','미리보기')}</form>${pages}`
     stage.innerHTML=`<section class="paper counterList">${menu}
-      ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}</section>
+      ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}
+      ${shortDesk?shortMarkets(v):''}</section>
       <section class="paper counterForm">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&!hoardOp(op)&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>
-      ${hoardOp(op)&&v.money?`<p>수수료율 ${number(v.money.feePermille)}‰ · 위험 가산율 ${number(v.money.standard?.risk?v.money.riskPermille:0)}‰</p>`:''}${form}`:
+      ${hoardOp(op)&&v.money?`<p>수수료율 ${number(v.money.feePermille)}‰ · 위험 가산율 ${number(v.money.standard?.risk?v.money.riskPermille:0)}‰</p>`:''}${form}${shortDesk?shortPositions(v):''}`:
       `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${cash(v.money?.cash??v.balance)}</dd>
       <dt>상회 자금</dt><dd>${v.holdings.companyCash==null?'미설립':money(v.holdings.companyCash)}</dd></dl>
       <p>지갑과 예금은 통화와 국가별로 표시합니다. 공매도 증거금 등 인출이 제한된 금액도 예금에 포함됩니다.</p>
-      <p>주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.</p>`}</section>`
+      <p>주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.</p>${shortPositions(v)}`}</section>`
     byId('group').onchange=changeGroup
     if(byId('choice')){
       const update=()=>{byId('selection').innerHTML=text(a.options[Number(byId('choice').value)].label,op)}

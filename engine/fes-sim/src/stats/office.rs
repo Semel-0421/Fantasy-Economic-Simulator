@@ -33,19 +33,25 @@ impl Period {
         }
     }
 
-    /// The clock counts completed weeks, including prehistory.
+    /// The completed weeks at the period's end. The clock counts them, including prehistory.
+    pub(crate) fn end_week(self) -> Option<i64> {
+        let (year, quarter) = self.key()?;
+        let weeks = if quarter == 0 {
+            WEEKS_PER_YEAR
+        } else {
+            i32::from(quarter) * WEEKS_PER_QUARTER
+        };
+        Some(i64::from(year - 1) * i64::from(WEEKS_PER_YEAR) + i64::from(weeks))
+    }
+
+    /// The completed weeks at which the office releases the period.
+    pub(crate) fn release_week(self, lag_weeks: u32) -> Option<i64> {
+        Some(self.end_week()? + i64::from(lag_weeks))
+    }
+
     pub(crate) fn released(self, completed_weeks: i32, lag_weeks: u32) -> bool {
-        self.key().is_some_and(|(year, quarter)| {
-            let weeks = if quarter == 0 {
-                WEEKS_PER_YEAR
-            } else {
-                i32::from(quarter) * WEEKS_PER_QUARTER
-            };
-            let release = i64::from(year - 1) * i64::from(WEEKS_PER_YEAR)
-                + i64::from(weeks)
-                + i64::from(lag_weeks);
-            i64::from(completed_weeks) >= release
-        })
+        self.release_week(lag_weeks)
+            .is_some_and(|release| i64::from(completed_weeks) >= release)
     }
 
     /// A year and its fourth quarter close together but correspond to different retained

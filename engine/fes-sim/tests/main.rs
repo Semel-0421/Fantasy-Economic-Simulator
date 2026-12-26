@@ -167,6 +167,7 @@ mod trip_quote;
 mod unpriced_inventory_finance;
 mod utilisation_wages;
 mod venture_resale;
+mod views_on_the_road;
 mod views_web;
 mod wait_on_road;
 mod walk;

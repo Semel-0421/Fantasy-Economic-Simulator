@@ -69,6 +69,13 @@ pub struct Walker {
     by_road: bool,
 }
 
+impl Walker {
+    /// What the week has left, in permille of a week, rounded down.
+    pub fn left_permille(&self) -> i32 {
+        ((WEEK - self.week.way.half_permille()) / 2) as i32
+    }
+}
+
 pub struct WalkRules<'a> {
     ctx: &'a SimContext,
     config: &'a SimulationConfig,

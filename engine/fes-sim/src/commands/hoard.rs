@@ -11,16 +11,34 @@ use crate::economy::credibility_math::{hoard_cost, hoard_fee, hoard_offer};
 use crate::economy::hoards::{hoard_in, hoard_out, row_premium, PlayerHoards, Row};
 use crate::stats::{transfer, Account, TransferKind};
 
+/// The purse and the nation of the trade bank whose counter the player stands at.
+pub(crate) fn counter(ctx: &SimContext, bank: i32) -> Result<(Account, i32), CommandResult> {
+    let purse = purse_at_branch(ctx, bank)?;
+    let banks = ctx.world.get::<PrivateBanks>();
+    let nation = banks.nation_of(bank);
+    if banks.trade[nation as usize] != bank {
+        return Err(fail("Only a trade bank changes money."));
+    }
+    Ok((purse, nation))
+}
+
+/// The coins the bank sells to the player in one week, what it sold before included.
+pub(crate) fn week_limit(ctx: &SimContext, bank: i32) -> i64 {
+    let share = ctx.services.database.config.hoard.bank_share_permille;
+    let limit = i128::from(free_capital(ctx, bank)) * i128::from(share) / 1000;
+    i64::try_from(limit).unwrap_or(i64::MAX)
+}
+
 /// One trade at the counter of a trade bank, priced and allowed.
-struct Trade {
+pub(crate) struct Trade {
     purse: Account,
     bank: Account,
     nation: i32,
     continent: i32,
     row: Row,
     /// What the coins cost at the year's premium, and the bank's fee on it.
-    price: i64,
-    fee: i64,
+    pub price: i64,
+    pub fee: i64,
 }
 
 impl Trade {
@@ -31,11 +49,7 @@ impl Trade {
         row: Row,
         price: impl Fn(i64) -> i64,
     ) -> Result<Self, CommandResult> {
-        let purse = purse_at_branch(ctx, bank)?;
-        let nation = ctx.world.get::<PrivateBanks>().nation_of(bank);
-        if ctx.world.get::<PrivateBanks>().trade[nation as usize] != bank {
-            return Err(fail("Only a trade bank changes money."));
-        }
+        let (purse, nation) = counter(ctx, bank)?;
         let config = &ctx.services.database.config;
         let continent = local_continent(ctx) as i32;
         let price = price(row_premium(&ctx.world, config, continent, row));
@@ -70,7 +84,7 @@ pub struct BuyHoard {
 }
 
 impl BuyHoard {
-    fn trade(&self, ctx: &SimContext) -> Result<Trade, CommandResult> {
+    pub(crate) fn trade(&self, ctx: &SimContext) -> Result<Trade, CommandResult> {
         if self.coins <= 0 {
             return Err(fail("The amount must be positive."));
         }
@@ -89,11 +103,9 @@ impl BuyHoard {
         if self.coins > coinage.circulating_of(trade.continent, row) {
             return Err(fail("Not that many of the coin are in circulation."));
         }
-        let share =
-            i128::from(free_capital(ctx, self.bank)) * i128::from(rules.bank_share_permille) / 1000;
         let sold = ctx.world.get::<PlayerHoards>();
         let sold = sold.sold_in(ctx.clock().turn, trade.nation);
-        if i128::from(self.coins) + i128::from(sold) > share {
+        if i128::from(self.coins) + i128::from(sold) > i128::from(week_limit(ctx, self.bank)) {
             return Err(fail("The bank sells no more of it this week."));
         }
         let cash = trade.purse.spendable(&ctx.world).unwrap_or(0);
@@ -133,7 +145,7 @@ pub struct SellHoard {
 }
 
 impl SellHoard {
-    fn trade(&self, ctx: &SimContext) -> Result<Trade, CommandResult> {
+    pub(crate) fn trade(&self, ctx: &SimContext) -> Result<Trade, CommandResult> {
         if self.coins <= 0 {
             return Err(fail("The amount must be positive."));
         }

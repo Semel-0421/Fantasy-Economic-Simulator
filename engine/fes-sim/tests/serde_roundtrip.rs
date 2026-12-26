@@ -191,6 +191,7 @@ fn the_command_preview_round_trips() {
         )),
         purse: views::PurseView {
             node: 1,
+            on_the_road: false,
             local_continent: 0,
             coins: vec![2],
             travel_destination: -1,
@@ -216,7 +217,7 @@ fn the_command_preview_round_trips() {
         serde_json::to_string(&preview).unwrap(),
         concat!(
             r#"{"error":{"code":"NoFunds","args":[["need",5]],"text":"short"},"#,
-            r#""purse":{"node":1,"local_continent":0,"coins":[2],"travel_destination":-1,"#,
+            r#""purse":{"node":1,"on_the_road":false,"local_continent":0,"coins":[2],"travel_destination":-1,"#,
             r#""arrival_turn":-1,"deposits":[],"loans":[],"bonds":[]},"#,
             r#""cargo":{"cart":[],"warehouses":[],"ship_owned":false,"ship_docked_at":-1},"#,
             r#""stock":[[3,7]],"consignments":[],"trades":[],"consignment_changes":[]}"#,

@@ -1,6 +1,6 @@
 //! What annual signing records instead of rescanning: where rows stand (fixed for the year's
 //! signing) and, per signing pass, which rows are free, booked or busy. A signing changes the
-//! contract table, so `SigningRows::refresh` rebuilds the pass record after each one.
+//! contract table, so `SigningRows::book` brings the pass record up to date after each one.
 use super::{
     aggregate_own_rows, blocked_row, open_carriage_rows, party_group, payroll_employer,
     prospective_room, self_carriage_bookings, self_option, AgentTable, CarrierOption,
@@ -15,7 +15,7 @@ use crate::SimContext;
 use fes_core::{det::det_hash, DetRandom, QualityGrade};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The answers of the per-row scans, valid while no contract is signed.
+/// The answers of the per-row scans, valid until a contract is signed (`book`).
 pub(in crate::agents::contract_system) struct SigningPass {
     by_turn: i32,
     /// By agent row: its payroll employer when the row can be offered a load.
@@ -63,6 +63,20 @@ impl SigningPass {
 
     pub(in crate::agents::contract_system) fn by_turn(&self) -> i32 {
         self.by_turn
+    }
+
+    /// `row` is tied to a contract from now on. Whether a company loses it by that.
+    fn book(&mut self, row: i32) -> bool {
+        self.self_booked.insert(row);
+        let Some(group) = self.employer[row as usize].take() else {
+            return false;
+        };
+        let members = self.members.get_mut(&group).expect("an employer's rows");
+        members.retain(|&member| member != row);
+        if members.is_empty() {
+            self.members.remove(&group);
+        }
+        true
     }
 
     pub(super) fn members(&self, employer: i32) -> &[i32] {
@@ -183,12 +197,19 @@ impl SigningRows {
         })
     }
 
-    /// A signing books rows and adds a contract: record the pass again.
-    pub(in crate::agents::contract_system) fn refresh(&mut self, ctx: &SimContext) {
-        let probe = ctx.world.probe();
-        self.pass = probe.time("contracts/signing_pass", || {
-            SigningPass::new(ctx, self.by_turn)
-        });
+    /// Records the contract just signed and the row it is tied to, all that a signing changes
+    /// here. Whether a company loses the row by that.
+    pub(in crate::agents::contract_system) fn book(
+        &mut self,
+        ctx: &SimContext,
+        booked: Option<i32>,
+    ) -> bool {
+        let lost = booked.is_some_and(|row| self.pass.book(row));
+        #[cfg(feature = "testing")]
+        self.pass.check(ctx);
+        #[cfg(not(feature = "testing"))]
+        let _ = ctx;
+        lost
     }
 
     pub(in crate::agents::contract_system) fn pass(&self) -> &SigningPass {

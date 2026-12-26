@@ -29,8 +29,23 @@ test('disabled actions and refusals share Korean and English reasons for every M
   assert.equal(reasonText({code:'other',text:'오류 Internal detail'}),fallback)
   assert.equal(reasonText('constructor'),fallback)
   assert.equal(translateEnglish(fallback),'The request was refused.')
-  const road = reasonText({code:'other',text:'Stop at k0n1r1c1 first and ask about the road ahead.'},'previewTravel')
-  assert.equal(translateEnglish(road),'Stop at k0n1r1c1 first and ask about the road ahead.')
+  const stopText='Stop at k0n1r1c1 first and ask about the road ahead.'
+  const settlementText='A journey is planned in a settlement.'
+  for(const op of ['previewTravel','travel']){
+    const road=reasonText({code:'scenario_unsupported',text:stopText,args:{node:33}},op)
+    assert.equal(road,'k0n1r1c1에 먼저 들러 앞으로 갈 길을 확인하세요.')
+    assert.equal(translateEnglish(road),stopText)
+    const settlement=reasonText({code:'travelling',text:settlementText},op)
+    assert.equal(settlement,'정착지에서 여정을 계획하세요.')
+    assert.equal(translateEnglish(settlement),'Plan the journey from a settlement.')
+    const trail=reasonText({code:'other',text:'No insurance on a trail.'},op)
+    assert.equal(trail,'오솔길에서는 보험에 가입할 수 없습니다.')
+    assert.equal(translateEnglish(trail),'No insurance on a trail.')
+    assert.equal(reasonText({code:'no_funds',text:stopText},op),reasonText('no_funds'))
+    assert.equal(reasonText({code:'travelling',text:'Already travelling.'},op),reasonText('travelling'))
+  }
+  assert.equal(reasonText({code:'scenario_unsupported',text:stopText},'preview'),reasonText('scenario_unsupported'))
+  assert.equal(reasonText({code:'travelling',text:settlementText},'preview'),reasonText('travelling'))
   const margin = reasonText({code:'other',text:'The deposit at this bank does not cover the margin.'},'previewCounter')
   assert.equal(translateEnglish(margin),'Your deposit at this bank does not cover the short-sale margin.')
 })

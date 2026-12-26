@@ -196,6 +196,7 @@
     '목적지가 다른 대륙에 있습니다.':'The destination is on another continent.',
     '목적지까지 갈 수 있는 육로가 없습니다.':'There is no land route to the destination.',
     '전 구간이 도로인 여정에만 보험을 들 수 있습니다.':'Only journeys that follow roads the whole way can be insured.',
+    '오솔길에서는 보험에 가입할 수 없습니다.':'No insurance on a trail.',
     '{*}에 먼저 들러 앞으로 갈 길을 확인하세요.':'Stop at {*} first and ask about the road ahead.',
     '대륙을 확인할 수 없습니다.':'The continent could not be found.',
     '해당 대륙에 속한 은행을 선택하세요.':'Choose a bank from this continent.',

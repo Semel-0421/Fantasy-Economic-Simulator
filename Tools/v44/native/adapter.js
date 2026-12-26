@@ -69,6 +69,16 @@ function desktopAdapter(invoke, timeout = 600000) {
 
   function reasonText(error, op, payload) {
     const {code, args, text} = typeof error === 'string' ? {code:error} : error ?? {}
+    const travel = op === 'previewTravel' || op === 'travel'
+    if (travel && code === 'scenario_unsupported' && typeof text === 'string') {
+      const stop = /^Stop at (\w+) first and ask about the road ahead\.$/.exec(text)
+      if (stop) {
+        const place = window.names43?.placeName(stop[1]) || stop[1]
+        return `${place}에 먼저 들러 앞으로 갈 길을 확인하세요.`
+      }
+    }
+    if (travel && code === 'travelling' && text === 'A journey is planned in a settlement.')
+      return '정착지에서 여정을 계획하세요.'
     let notice = '요청이 거절되었습니다.'
     if (code !== 'other') {
       if (!Object.hasOwn(notices, code)) return notice
@@ -76,24 +86,21 @@ function desktopAdapter(invoke, timeout = 600000) {
       if (code === 'no_funds' && text === 'You do not hold that many shares.') return '보유한 은행주 수량을 초과했습니다.'
       if (code === 'no_funds' && text === 'You do not hold that many units.') return '보유한 펀드 좌수를 초과했습니다.'
       if (code === 'cart_full' && payload?.to_warehouse) return '창고에 적재 공간이 부족합니다.'
-      if (code === 'no_licence' && (op === 'previewTravel' || op === 'travel'))
+      if (code === 'no_licence' && travel)
         return '이 화물을 운송하려면 경로에 필요한 무역 면허를 갖춰야 합니다.'
       if (code === 'no_demand' && (args?.room === 0 || args?.room === '0'))
         return notices[code] + ' 남은 매입 가능 수량은 0개입니다.'
       return notices[code]
     }
     if (typeof text === 'string' && /[가-힣]/.test(text) && !/[a-z]/i.test(text)) notice = text
-    else if (op === 'previewTravel' || op === 'travel') {
-      const stop = /^Stop at (\w+) first and ask about the road ahead\.$/.exec(text)
-      const place = stop && (window.names43?.placeName(stop[1]) || stop[1])
+    else if (travel) {
       const travelNotices = new Map([
-        ['A journey is planned in a settlement.', '정착지에서 여정을 계획하세요.'],
         ['The destination is on another continent.', '목적지가 다른 대륙에 있습니다.'],
         ['No way over land to the destination.', '목적지까지 갈 수 있는 육로가 없습니다.'],
-        ['Only a way by road from end to end is insured.', '전 구간이 도로인 여정에만 보험을 들 수 있습니다.']
+        ['Only a way by road from end to end is insured.', '전 구간이 도로인 여정에만 보험을 들 수 있습니다.'],
+        ['No insurance on a trail.', '오솔길에서는 보험에 가입할 수 없습니다.']
       ])
-      notice = place ? `${place}에 먼저 들러 앞으로 갈 길을 확인하세요.`
-        : travelNotices.get(text) || '출발할 수 없습니다. 직행 경로, 적재량, 허가와 통화별 잔액을 확인하세요.'
+      notice = travelNotices.get(text) || '출발할 수 없습니다. 직행 경로, 적재량, 허가와 통화별 잔액을 확인하세요.'
     }
     else if (op === 'previewTake' || op === 'take') {
       switch (text) {

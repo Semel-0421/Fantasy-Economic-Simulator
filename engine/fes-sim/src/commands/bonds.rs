@@ -11,6 +11,7 @@ use crate::agents::money_ledger::transfer_to_nation_town_wages;
 use crate::agents::purses::PurseState;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
+use crate::money_text::Money;
 use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeTable, WorldState};
@@ -124,7 +125,7 @@ impl Command for BuyBond {
         if self.amount <= room {
             CommandResult::Ok
         } else {
-            fail(format!("The issuer may owe only {room} more."))
+            fail(format!("The issuer may owe only {} more.", Money(room)))
         }
     }
 

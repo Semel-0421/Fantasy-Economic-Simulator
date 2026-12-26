@@ -41,7 +41,10 @@ pub use publications::{
 pub use receipt::{receipt, ReceiptView};
 pub use seasons::{calendar_view, crop_view, forecast_view, CropRow, SeasonRow};
 pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};
-pub use statistics::{macro_release, MacroLineView, MacroView};
+pub use statistics::{
+    macro_calendar, macro_period, macro_release, MacroLineView, MacroPeriodView, MacroStatus,
+    MacroView,
+};
 pub use stock_market::{
     exchange, exchange_of, share_income, stock_markets, unified_exchanges, venture_exchange,
     venture_exchange_of, ListingView, MarginTerms, ShareIncomeView, StockMarketView,

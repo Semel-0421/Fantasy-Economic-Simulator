@@ -659,6 +659,122 @@ mod tests {
             assert!(execute(&mut credit.0, &v["actions"], &invalid, true).is_err());
             assert_eq!(credit.view()?, v);
         }
+        {
+            use fes_sim::{
+                agents::{
+                    bank_system::interest,
+                    banks::BankState,
+                    money_ledger::{path_target, raw_state_excess},
+                    private_banks::lender::{LenderId, loan_rate},
+                },
+                commands::support::refs,
+                economy::{Coinage, CurrencyState, credibility::Credibility},
+                stats::TransferKind,
+            };
+
+            #[derive(Debug)]
+            struct FundPolicyReserve;
+            impl fes_sim::commands::Command for FundPolicyReserve {
+                fn validate(&self, _: &SimContext) -> CommandResult {
+                    CommandResult::Ok
+                }
+                fn apply(&self, ctx: &mut SimContext) {
+                    let nation = branch(ctx).expect("company is at the branch");
+                    let continent = local_continent(ctx);
+                    let r = refs(ctx);
+                    let excess =
+                        raw_state_excess(&ctx.world, r.nodes, r.banks, &r.db.config, nation as i32);
+                    // Leave room for both policy lending and the fixture week's scheduled spending.
+                    let added = path_target(&ctx.world, continent as i32) - excess.min(0);
+                    ctx.world.get_mut::<BankState>().reserve[nation] += added;
+                    ctx.world.get_mut::<CurrencyState>().coin_supply[continent] += added;
+                    ctx.world.get_mut::<Credibility>().start_supply[continent] += added;
+                    let coinage = ctx.world.get_mut::<Coinage>();
+                    let (issuer, fineness, _) = coinage.rows(continent as i32).next().unwrap();
+                    coinage.book(continent as i32, issuer, fineness, added);
+                }
+            }
+
+            let mut policy = Game::from_bytes(&state)?;
+            policy.0.queue(Box::new(FundPolicyReserve));
+            policy.0.step().map_err(|e| e.to_string())?;
+            let ctx = policy.0.context();
+            let lender = LenderId::national(bank as i32);
+            let term = ctx.services.database.config.loan_term_weeks;
+            let principal = minimum * i64::from(term);
+            let gross = principal + interest(loan_rate(&ctx.world, lender), principal, term);
+            let request = fes_sim::commands::bank::TakeLoan {
+                lender: lender.0,
+                amount: principal,
+            };
+            let preview = policy.0.preview(&request);
+            assert_eq!(preview, CommandResult::Ok, "funded national policy loan");
+            let actions = policy.view()?["actions"].clone();
+            let take = json!({"op":"TakeLoan","index":0,"value":principal.to_string()});
+            let player = Account::Player(local_continent(policy.0.context()) as i32);
+            let before = policy.bytes()?;
+            let quote = execute(&mut policy.0, &actions, &take, false)?;
+            assert_eq!(quote["args"]["lender"], lender.0);
+            assert_eq!(policy.bytes()?, before);
+            let receipt = execute(&mut policy.0, &actions, &take, true)?;
+            assert_eq!(receipt["args"], quote["args"]);
+            let paid_out: i64 = policy
+                .0
+                .world()
+                .journal
+                .records()
+                .iter()
+                .filter(|entry| {
+                    entry.turn == policy.0.turn() - 1
+                        && entry.payer == lender.capital_account()
+                        && entry.payee == player
+                        && entry.kind == TransferKind::Loan
+                })
+                .map(|entry| entry.amount)
+                .sum();
+            assert_eq!(paid_out, principal);
+            let saved = policy.view()?;
+            let mut policy = Game::from_bytes(&policy.bytes()?)?;
+            assert_eq!(policy.view()?, saved);
+            let purse = views::purse(policy.0.context());
+            let [loan] = purse.loans.as_slice() else {
+                panic!("one national policy loan after reload");
+            };
+            assert_eq!(loan.lender, lender.0);
+            assert_eq!(
+                loan.weekly_payment,
+                (gross + i64::from(term) - 1) / i64::from(term)
+            );
+            assert!(loan.balance > 0 && loan.balance <= gross);
+
+            let balance = loan.balance;
+            let repay = json!({"op":"RepayLoan","index":0,"value":balance.to_string()});
+            let before = policy.bytes()?;
+            let quote = execute(&mut policy.0, &saved["actions"], &repay, false)?;
+            assert_eq!(quote["args"]["lender"], lender.0);
+            assert_eq!(policy.bytes()?, before);
+            execute(&mut policy.0, &saved["actions"], &repay, true)?;
+            // A settled week can also pay unrelated income into the wallet.
+            let repaid: i64 = policy
+                .0
+                .world()
+                .journal
+                .records()
+                .iter()
+                .filter(|entry| {
+                    entry.turn == policy.0.turn() - 1
+                        && entry.payer == player
+                        && ((entry.kind == TransferKind::Repay
+                            && entry.payee == lender.capital_account())
+                            || (entry.kind == TransferKind::Interest
+                                && entry.payee == lender.interest_account()))
+                })
+                .map(|entry| entry.amount)
+                .sum();
+            assert_eq!(repaid, balance);
+            let policy = Game::from_bytes(&policy.bytes()?)?;
+            assert!(views::purse(policy.0.context()).loans.is_empty());
+        }
         let mut completed = vec![];
         for op in [
             "BuyBond",
@@ -731,6 +847,7 @@ mod tests {
             .iter()
             .map(|a| a["op"].as_str().unwrap())
             .collect();
+        assert_eq!(names.len(), actions.as_array().unwrap().len());
         assert!(names.contains("BuyHoard") && names.contains("SellHoard"));
         assert!(names.contains("TakeUpRight"));
         let args = json!({"guild":0,"good":1,"to_hall":true,"issuer":-1,"issuer_kind":1,"facility":1,"kind":0,"group":1,"method":"InsuranceReserve","nation":0,"lender":0,"direction":1,"policy":0,"base_good":-1,"from_continent":0,"to_continent":1,"destination":1,"asset":0,"continent":0,"bank":0,"fineness":1000});

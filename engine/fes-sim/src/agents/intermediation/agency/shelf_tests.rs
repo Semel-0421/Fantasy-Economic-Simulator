@@ -1,5 +1,7 @@
 use super::*;
+use crate::agents::contracts::tests::before_late_weeks;
 use crate::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER};
+use crate::agents::intermediation::arrears::claim_tests::close_week;
 use crate::agents::{AgentTable, GroupTable};
 use crate::economy::settlement::accrue_storage;
 use crate::economy::{clear_market_order, quote_market_order, MarketOrder};
@@ -41,13 +43,14 @@ fn fixture(mode: i32) -> Simulation {
         .unwrap()
 }
 
+fn load(sim: &Simulation, save: &[u8]) -> Result<Simulation, SimError> {
+    let services = &sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    Simulation::load(db, map, save)
+}
+
 fn reload(sim: &Simulation) -> Simulation {
-    Simulation::load(
-        (*sim.context().services.database).clone(),
-        (*sim.context().services.map).clone(),
-        &sim.save(),
-    )
-    .unwrap()
+    load(sim, &sim.save()).unwrap()
 }
 
 fn set_market(ctx: &mut SimContext, cell: usize, week: i32, price: i32) {
@@ -801,4 +804,211 @@ fn an_agency_lot_spoils_beside_a_free_and_a_pledged_lot() {
     let terms = &ctx.world.get::<ContractTable>().intermediation.agencies[&case.id];
     let noted: i32 = terms.losses.iter().map(|loss| loss.units).sum();
     assert_eq!(noted, 20);
+}
+
+/// The shelf of the worked case after a sale of 40 units.
+fn sold_shelf() -> (Simulation, ShelfCase) {
+    let mut sim = fixture(1);
+    let case = open_shelf(&mut sim);
+    let ctx = sim.context_mut();
+    place_and_quote_at_floor(ctx, &case);
+    exclude_weeks_below_floor(ctx, &case);
+    set_market(ctx, case.cell, 6, 12);
+    clear_market_order(ctx, case.order).unwrap();
+    (sim, case)
+}
+
+/// Debts as (debtor, creditor, kind, week, coins).
+fn debts(sim: &Simulation) -> Vec<(Account, Account, DebtKind, i32, i64)> {
+    let table = sim.context().world.get::<ContractTable>();
+    let debts = table.intermediation.debts.iter();
+    let debts = debts.map(|d| (d.debtor, d.creditor, d.kind, d.accrual_turn, d.outstanding));
+    debts.collect()
+}
+
+fn commission(case: &ShelfCase, week: i32, coins: i64) -> (Account, Account, DebtKind, i32, i64) {
+    let kind = DebtKind::Commission;
+    (case.consignor, case.custodian, kind, week, coins)
+}
+
+fn group_of(account: Account) -> usize {
+    let Account::Group(group) = account else {
+        unreachable!()
+    };
+    group as usize
+}
+
+/// The consignor takes coins in; what the agent holds after the week's collection.
+fn consignor_earns(sim: &mut Simulation, case: &ShelfCase, coins: i64) -> i64 {
+    let ctx = sim.context_mut();
+    ctx.world.get_mut::<GroupTable>().cash[group_of(case.consignor)] += coins;
+    close_week(ctx, fes_core::Fx::from_permille(50));
+    case.custodian.spendable(&ctx.world).unwrap()
+}
+
+fn open_week(sim: &mut Simulation, week: i32) {
+    let ctx = sim.context_mut();
+    ctx.world.get_mut::<SimClock>().turn = week;
+    let config = &ctx.services.database.config;
+    crate::agents::intermediation::interest::grow_late_debts(&mut ctx.world, config);
+}
+
+/// A sale of 10,000 whose commission of 1,000 the consignor cannot pay.
+fn sale_without_coins(ctx: &mut SimContext, case: &ShelfCase) {
+    ctx.world.get_mut::<GroupTable>().cash[group_of(case.consignor)] = 0;
+    let terms = &ctx.world.get::<ContractTable>().intermediation.agencies[&case.id];
+    let sale = ShelfSale {
+        custody: ShelfCustody {
+            contract: case.id,
+            custodian: case.custodian,
+        },
+        currency: terms.currency,
+        units: 1,
+        gross: 10_000,
+        storage: 0,
+    };
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    settle_sale(&mut ctx.world, &ctx.services, &mut budget, sale);
+    budget.put_back(&mut ctx.world);
+    // The unit never lay on the shelf.
+    let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+    state.agencies.get_mut(&case.id).unwrap().original_units += 1;
+}
+
+#[test]
+fn an_unpaid_commission_is_paid_later_with_its_interest() {
+    let (mut sim, case) = sold_shelf();
+    assert_eq!(debts(&sim), []);
+    sale_without_coins(sim.context_mut(), &case);
+    assert_eq!(debts(&sim), [commission(&case, 6, 1_000)]);
+    let agent = consignor_earns(&mut sim, &case, 0);
+    open_week(&mut sim, 7);
+    assert_eq!(debts(&sim), [commission(&case, 6, 1_001)]);
+
+    let mut sim = reload(&sim);
+    assert_eq!(consignor_earns(&mut sim, &case, 600), agent + 600);
+    assert_eq!(debts(&sim), [commission(&case, 6, 401)]);
+    open_week(&mut sim, 8);
+    let owed = debts(&sim)[0].4;
+    let paid = posted_in(&mut sim, &case, |sim, case| {
+        assert_eq!(consignor_earns(sim, case, 5_000), agent + 600 + owed);
+    });
+    assert_eq!((paid, debts(&sim)), (owed, vec![]));
+}
+
+/// The commission the consignor pays while `act` runs.
+fn posted_in(
+    sim: &mut Simulation,
+    case: &ShelfCase,
+    act: impl FnOnce(&mut Simulation, &ShelfCase),
+) -> i64 {
+    let (payer, payee, kind) = (
+        case.consignor,
+        case.custodian,
+        TransferKind::AgencyCommission,
+    );
+    let before = posted(sim.world(), payer, payee, kind);
+    act(sim, case);
+    posted(sim.world(), payer, payee, kind) - before
+}
+
+#[test]
+fn an_agency_that_ends_does_not_lose_the_unpaid_commission() {
+    let (mut sim, case) = sold_shelf();
+    sale_without_coins(sim.context_mut(), &case);
+    let ctx = sim.context_mut();
+    set_market(ctx, case.cell, 12, 12);
+    finish_week(ctx);
+    crate::agents::contracts::finished::clear_finished(ctx);
+    let agencies = &ctx.world.get::<ContractTable>().intermediation.agencies;
+    assert!(!agencies.contains_key(&case.id));
+    assert_eq!(debts(&sim), [commission(&case, 6, 1_000)]);
+
+    let mut sim = reload(&sim);
+    let agent = consignor_earns(&mut sim, &case, 0);
+    assert_eq!(consignor_earns(&mut sim, &case, 1_000), agent + 1_000);
+    assert_eq!(debts(&sim), []);
+}
+
+#[test]
+fn a_late_commission_to_an_agent_abroad_is_paid_in_its_coins() {
+    use crate::agents::seeding::continent_money;
+
+    let (mut sim, case) = sold_shelf();
+    sale_without_coins(sim.context_mut(), &case);
+    let agent = group_of(case.custodian);
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let groups = ctx.world.get_mut::<GroupTable>();
+    let home = node_currency(nodes, groups.node[agent]);
+    let abroad = (0..nodes.count() as i32).find(|&node| node_currency(nodes, node) != home);
+    groups.node[agent] = abroad.expect("a second currency area");
+    let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
+    rates.fill(fes_core::Fx::ONE);
+    rates[home as usize] = fes_core::Fx::from_permille(500);
+    let reserves = &mut ctx.world.get_mut::<crate::agents::BankState>();
+    reserves.international_reserve.fill(1_000_000);
+    ctx.world.get_mut::<GroupTable>().cash[group_of(case.consignor)] = 5_000;
+    ctx.world.get_mut::<SimClock>().turn = 7;
+    let money = |ctx: &SimContext| -> Vec<i64> {
+        let nodes = ctx.services.get::<NodeTable>();
+        let areas = 0..nodes.continent_count() as usize;
+        areas
+            .map(|area| continent_money(&ctx.world, nodes, area))
+            .collect()
+    };
+    let before = money(ctx);
+    let held = case.custodian.spendable(&ctx.world).unwrap();
+    // 1,000 coins of the consignor are 500 of the agent.
+    assert_eq!(consignor_earns(&mut sim, &case, 0), held + 500);
+    // 999 of its coins buy them, and the fee is 50.
+    let left = case.consignor.spendable(sim.world()).unwrap();
+    assert_eq!(left, 5_000 - 1_049);
+    assert_eq!(debts(&sim), []);
+    assert_eq!(money(sim.context()), before);
+}
+
+fn owe_as_before(sim: &mut Simulation, case: &ShelfCase, balance: i64) {
+    let table = sim.context_mut().world.get_mut::<ContractTable>();
+    let agencies = &mut table.intermediation.agencies;
+    agencies.get_mut(&case.id).unwrap().commission_balance = balance;
+}
+
+#[test]
+fn an_unpaid_commission_of_an_older_save_is_owed_from_the_loading() {
+    let (mut sim, case) = sold_shelf();
+    owe_as_before(&mut sim, &case, 10_000);
+    sim.context_mut().world.get_mut::<SimClock>().turn = 7;
+    let mut older = load(&sim, &before_late_weeks(&sim)).unwrap();
+    assert_eq!(debts(&older), [commission(&case, 7, 10_000)]);
+    let agencies = &older.world().get::<ContractTable>().intermediation.agencies;
+    assert_eq!(agencies[&case.id].commission_balance, 0);
+    open_week(&mut older, 8);
+    let mut older = reload(&older);
+    assert_eq!(debts(&older), [commission(&case, 7, 10_019)]);
+    consignor_earns(&mut older, &case, 20_000);
+    assert_eq!(debts(&older), []);
+}
+
+#[test]
+fn a_save_with_a_commission_balance_it_cannot_have_is_refused() {
+    let (mut sim, case) = sold_shelf();
+    let refused = |sim: &Simulation, save: &[u8]| load(sim, save).is_err();
+    owe_as_before(&mut sim, &case, 1);
+    assert!(refused(&sim, &sim.save()), "a debt that is no debt");
+    owe_as_before(&mut sim, &case, -1);
+    assert!(refused(&sim, &sim.save()), "negative");
+    assert!(refused(&sim, &before_late_weeks(&sim)), "negative, older");
+}
+
+/// Commissions were no debts before version 16.
+#[test]
+fn an_older_save_with_a_commission_debt_is_refused() {
+    let (mut sim, case) = sold_shelf();
+    owe_as_before(&mut sim, &case, 0);
+    assert!(load(&sim, &before_late_weeks(&sim)).is_ok());
+    sale_without_coins(sim.context_mut(), &case);
+    assert_eq!(debts(&sim).len(), 1);
+    assert!(load(&sim, &sim.save()).is_ok());
+    assert!(load(&sim, &before_late_weeks(&sim)).is_err());
 }

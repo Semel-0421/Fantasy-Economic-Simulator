@@ -1,12 +1,14 @@
 //! Standing supply contracts and the versioned intermediation extension.
 use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
+use super::intermediation::carriage::settlement::deadline_damages;
+use super::intermediation::interest::{owable, MOST_OWED};
 use super::intermediation::partnership::PartnershipBook;
 use super::intermediation::relocation::Relocations;
 use super::intermediation::tax::CompanyTaxLedger;
 use super::intermediation::{
     read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress, Debt,
-    Dismissal, IntermediationState, SettlementStatus,
+    DebtKind, Dismissal, IntermediationState, LateLiability, SettlementStatus, Wire,
 };
 use super::merchants::exits::ExitBook;
 use crate::stats::Account;
@@ -17,8 +19,9 @@ use std::collections::BTreeMap;
 pub(crate) mod finished;
 mod settlement_undo;
 
-/// The only version read: an older section is refused, not converted (pre-release rule).
-const BOOKS_VERSION: i32 = 15;
+const BOOKS_VERSION: i32 = 16;
+/// The oldest version read: an older section is refused, not converted (pre-release rule).
+const BEFORE_LATE_WEEKS: i32 = 15;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -158,6 +161,23 @@ impl ContractTable {
         self.relocations.write(writer);
         self.partnership.write_all(writer);
         self.exits.write_all(writer);
+        self.write_late_weeks(writer);
+    }
+
+    fn write_late_weeks(&self, writer: &mut DotNetWriter<Vec<u8>>) {
+        let progress = self.carriage_progress.iter();
+        let carriages: BTreeMap<i32, LateLiability> = progress
+            .filter_map(|(&id, progress)| Some((id, progress.late_liability?)))
+            .collect();
+        carriages.write(writer);
+    }
+
+    fn read_late_weeks(&mut self, reader: &mut DotNetReader) -> Result<(), IoError> {
+        for (id, late) in BTreeMap::<i32, LateLiability>::read(reader)? {
+            let progress = self.carriage_progress.get_mut(&id);
+            progress.ok_or(IoError::InvalidLength)?.late_liability = Some(late);
+        }
+        Ok(())
     }
 
     fn read_titles(reader: &mut DotNetReader) -> Result<Vec<TitledCargoLot>, IoError> {
@@ -183,8 +203,12 @@ impl ContractTable {
             if assignment.row < 0
                 || assignment.destination < 0
                 || assignment.good < 0
+                || !(0..=MOST_OWED).contains(&terms.freight)
                 || assignment.deadline_value.as_ref().is_some_and(|value| {
-                    value.unit_price < 0 || value.currency < 0 || value.to_principal_raw <= 0
+                    let most = deadline_damages(terms.signed_units, value);
+                    value.currency < 0
+                        || value.to_principal_raw <= 0
+                        || most.is_none_or(|damages| damages > MOST_OWED)
                 })
                 || assignment
                     .replacement_losses
@@ -202,7 +226,9 @@ impl ContractTable {
                 return false;
             }
         }
-        self.valid_carriage_progress()
+        let mut carriages = self.intermediation.carriage.values();
+        carriages.all(|terms| (0..=MOST_OWED).contains(&terms.penalty))
+            && self.valid_carriage_progress()
             && self.valid_aggregate_shipments()
             && self
                 .loaded_titles
@@ -228,8 +254,8 @@ impl ContractTable {
                 && progress.fault_weeks >= 0
                 && progress.toll_arrears.iter().all(|arrear| {
                     [progress.dispatch, progress.replacement_dispatch].contains(&arrear.dispatch)
-                        && arrear.debt.kind == super::intermediation::DebtKind::Toll
-                        && arrear.debt.outstanding > 0
+                        && arrear.debt.kind == DebtKind::Toll
+                        && owable(arrear.debt.outstanding)
                         && arrear.debt.currency >= 0
                 })
                 && [
@@ -240,11 +266,56 @@ impl ContractTable {
                 ]
                 .into_iter()
                 .all(|amount| amount >= 0)
+                && progress
+                    .late_liability
+                    .is_none_or(|late| self.valid_late_liability(id, progress, late))
                 && self.valid_unpaid_freight(id, progress)
         }) && self
             .earned_freight_unpaid
             .keys()
             .all(|dispatch| dispatches.contains(dispatch))
+    }
+
+    /// An open carriage settles its liability once nothing of it is held any more.
+    fn valid_late_liability(
+        &self,
+        id: i32,
+        progress: &CarriageProgress,
+        late: LateLiability,
+    ) -> bool {
+        let terms = &self.intermediation.carriage[&id];
+        let value = self.detailed_carriage[&id].deadline_value.as_ref();
+        let mut titles = self.loaded_titles.iter();
+        let (damages, penalty) = terms.unpaid_liability(value, progress);
+        let fits = |principal: i64, interest: i64| {
+            interest >= 0 && principal.saturating_add(interest) <= MOST_OWED
+        };
+        terms.status != SettlementStatus::Closed
+            && late.since >= 0
+            && !titles.any(|lot| lot.contract_id == Some(id))
+            && fits(damages, late.damages_interest)
+            && fits(penalty, late.penalty_interest)
+    }
+
+    /// Whether every late liability is of `week` or before.
+    pub(crate) fn late_by(&self, week: i32) -> bool {
+        let mut progress = self.carriage_progress.values();
+        progress.all(|progress| {
+            progress
+                .late_liability
+                .is_none_or(|late| late.since <= week)
+        })
+    }
+
+    /// An unpaid commission is a debt since version 16; before, it was a balance of its agency.
+    fn valid_commissions(&self, version: i32) -> bool {
+        let older = version <= BEFORE_LATE_WEEKS;
+        let mut agencies = self.intermediation.agencies.values();
+        let mut debts = self.intermediation.debts.iter();
+        agencies.all(|terms| match terms.commission_balance {
+            0 => true,
+            balance => older && owable(balance),
+        }) && !(older && debts.any(|debt| debt.kind == DebtKind::Commission))
     }
 
     fn valid_unpaid_freight(&self, id: i32, progress: &CarriageProgress) -> bool {
@@ -349,7 +420,7 @@ impl Component for ContractTable {
     }
 
     fn reads_version(&self, version: i32) -> bool {
-        version == BOOKS_VERSION
+        (BEFORE_LATE_WEEKS..=BOOKS_VERSION).contains(&version)
     }
 
     fn write(&self, writer: &mut DotNetWriter<Vec<u8>>) {
@@ -377,9 +448,13 @@ impl Component for ContractTable {
         table.dismissals = Dismissal::read_all(reader)?;
         table.intermediation.read_succession(reader)?;
         table.read_finance(reader)?;
+        if version > BEFORE_LATE_WEEKS {
+            table.read_late_weeks(reader)?;
+        }
         if reader.remaining() != 0
             || (!table.custody.is_empty() && !table.custody.valid(&table))
             || !table.valid_assignments()
+            || !table.valid_commissions(version)
             || table
                 .loaded_titles
                 .iter()
@@ -410,4 +485,4 @@ impl ContractTable {
 
 #[cfg(test)]
 #[path = "contracts/contracts_tests.rs"]
-mod tests;
+pub(crate) mod tests;

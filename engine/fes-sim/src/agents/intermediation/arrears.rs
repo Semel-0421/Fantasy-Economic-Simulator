@@ -1,9 +1,12 @@
 //! Collect toll, tax and employer operating claims in their weekly order.
-use super::hiring::{pay_from_unit_with, payroll_employer, Conversion, EmployerRows};
+use super::creditor_payment::CreditorPayment;
+use super::hiring::{
+    fund_group_cash_from, pay_from_unit_with, payroll_employer, Conversion, EmployerRows,
+};
 use super::partnership::call::Funding;
 use super::partnership::purse::tagged_debt_paid;
 use super::tax::{pay_company_refund, pay_company_tax};
-use super::tax_books::account_currency;
+use super::tax_books::purse_currency;
 use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::merchants::exits::on_own_account;
 use crate::agents::ContractTable;
@@ -44,15 +47,20 @@ pub(crate) fn owed_on_own_account(world: &WorldState, debt: &Debt) -> bool {
     matches!(debt.debtor, Account::Merchant(row) if on_own_account(world, row))
 }
 
-/// The insurance claims of earlier weeks. They are paid before the week's tax books are read,
-/// because the insured earns a claim when it receives it.
+/// The insurance claims, agency commissions and advance refunds of companies of earlier weeks. They
+/// are paid before the week's tax books are read, because the creditor of the first two earns them
+/// when it receives them. A row refunds an advance with its own debts.
 pub(crate) fn collect_claims(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
 ) {
     let table = world.try_get::<ContractTable>();
-    let is_claim = |debt: &Debt| debt.kind == DebtKind::Claim;
+    let is_claim = |debt: &Debt| match debt.kind {
+        DebtKind::Claim | DebtKind::Commission => true,
+        DebtKind::AdvanceRefund => matches!(debt.debtor, Account::Group(_)),
+        _ => false,
+    };
     if table.is_some_and(|table| table.intermediation.debts.iter().any(is_claim)) {
         collect_due(world, nodes, conversion, |debt, week| {
             is_claim(debt) && debt.accrual_turn < week
@@ -153,7 +161,8 @@ pub(crate) fn collect_toll_arrears(
     collect_from_rows(world, nodes, conversion) + collect_arrears(world, nodes, conversion)
 }
 
-fn pay_claim(
+/// `funding` brings the coins a company misses.
+pub(super) fn pay_claim(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
@@ -168,7 +177,15 @@ fn pay_claim(
                 world, nodes, conversion, debt,
             );
         }
-        DebtKind::Claim => return pay_insurance_claim(world, nodes, conversion, debt),
+        DebtKind::Claim => return pay_insurance_claim(world, nodes, conversion, debt, funding),
+        DebtKind::Commission => {
+            let terms = (debt, TransferKind::AgencyCommission);
+            return pay_party(world, nodes, conversion, terms, funding);
+        }
+        DebtKind::AdvanceRefund => {
+            let terms = (debt, TransferKind::Withdraw);
+            return pay_party(world, nodes, conversion, terms, funding);
+        }
         DebtKind::Toll
             if linked_toll || matches!(debt.debtor, Account::Group(_) | Account::Facility(_)) =>
         {
@@ -183,20 +200,37 @@ fn pay_claim(
     paid
 }
 
-/// The insurer's own coins pay the claim, in its currency and with the exchange fee out of it, as
-/// when a claim is paid at once. A rest that buys the insured no coin is written off;
+/// Pays another party in its coins, with the exchange fee on top.
+fn pay_party(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    (debt, kind): (&Debt, TransferKind),
+    funding: Funding,
+) -> i64 {
+    let owed = (debt.outstanding, debt.currency);
+    let payment = CreditorPayment::new(world, nodes, debt.creditor, owed);
+    let from = purse_currency(world, nodes, debt.debtor);
+    if let (Account::Group(company), Some(from)) = (debt.debtor, from) {
+        let cost = payment.cost_now(world, conversion, from);
+        fund_group_cash_from(world, nodes, funding, (company, from, cost));
+    }
+    let parties = (debt.debtor, kind);
+    let paid = payment.pay(world, nodes, conversion, parties, i64::MAX);
+    paid.discharged
+}
+
+/// The insurer pays the claim in its currency and with the exchange fee out of it, as when a claim
+/// is paid at once. A rest that buys the insured no coin is written off;
 /// without a rate the claim waits.
 fn pay_insurance_claim(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
     debt: &Debt,
+    funding: Funding,
 ) -> i64 {
-    let to = match debt.creditor {
-        Account::Player(currency) => Some(currency),
-        insured => account_currency(world, nodes, insured),
-    };
-    let Some(to) = to else {
+    let Some(to) = purse_currency(world, nodes, debt.creditor) else {
         return 0;
     };
     let rates = world.get::<CurrencyState>();
@@ -220,8 +254,15 @@ fn pay_insurance_claim(
         });
         return debt.outstanding;
     }
+    let pair = (debt.currency, to);
+    if let Account::Group(company) = debt.debtor {
+        let limit = conversion.budget.source_limit_now(world, pair, rate);
+        let payable = principal.min(limit);
+        let debit = payable + fee_rate.mul_int(payable);
+        fund_group_cash_from(world, nodes, funding, (company, debt.currency, debit));
+    }
     let payment = ExchangePayment {
-        pair: (debt.currency, to),
+        pair,
         payer: debt.debtor,
         payee: debt.creditor,
         amount: principal,
@@ -368,11 +409,10 @@ pub(crate) fn attach_debts(table: &mut ContractTable, detached: Vec<LinkedDebt>,
     restore_linked_tolls(table, tolls, links);
 }
 
-/// A retained company pays by rank in `pay_retained`; only tolls and claims have no rank there.
+/// A retained company pays by rank in `pay_retained`.
 fn paid_by_rank(world: &WorldState, debt: &Debt) -> bool {
     let estates = &world.get::<ContractTable>().intermediation.company_estates;
-    !matches!(debt.kind, DebtKind::Toll | DebtKind::Claim)
-        && matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
+    matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
 }
 
 #[cfg(test)]

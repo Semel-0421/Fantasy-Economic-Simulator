@@ -1,3 +1,4 @@
+use super::interest::{owable, MOST_OWED};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::stats::Account;
 use crate::world::UndoList;
@@ -252,6 +253,7 @@ saved_enum!(DebtKind {
     5 => Shipper, 6 => Consignor, 7 => TaxRefund,
     8 => EmployerUpkeep, 9 => EmployerRouteFee, 10 => SeveranceTax,
     11 => OwnUpkeep, 12 => OwnRouteFee, 13 => Claim,
+    14 => Commission,
 });
 saved_record!(Debt {
     debtor: Account,
@@ -591,6 +593,17 @@ saved_record!(
 );
 
 saved_record!(
+    /// The damages and the delay penalty an open carriage could not pay when it settled. What is
+    /// due of them follows from the terms; only the interest that ran up is kept here.
+    #[derive(Copy)]
+    LateLiability {
+        since: i32,
+        damages_interest: i64,
+        penalty_interest: i64,
+    }
+);
+
+saved_record!(
     /// The signed intake, stable dispatch IDs and cumulative detailed-settlement state.
     CarriageProgress {
         intake: CarriageIntake,
@@ -605,9 +618,21 @@ saved_record!(
         original_refunded: i64,
         penalties_paid: i64,
         damages_paid: i64,
-        toll_arrears: Vec<CarriageTollArrear>,
+        toll_arrears: Vec<CarriageTollArrear>;
+        // Written at the end of the contract table since version 16.
+        late_liability: Option<LateLiability>,
     }
 );
+
+impl LateLiability {
+    pub(crate) fn since(week: i32) -> Self {
+        Self {
+            since: week,
+            damages_interest: 0,
+            penalty_interest: 0,
+        }
+    }
+}
 
 impl CarriageProgress {
     pub fn new(intake: CarriageIntake, dispatch: i32, replacement_dispatch: i32) -> Self {
@@ -625,7 +650,27 @@ impl CarriageProgress {
             penalties_paid: 0,
             damages_paid: 0,
             toll_arrears: Vec::new(),
+            late_liability: None,
         }
+    }
+
+    /// The late liability, begun in `week` if there is none. Its interest stops where it and what
+    /// is due of the damages or the penalty reach `MOST_OWED`.
+    pub(crate) fn late_with(&self, week: i32, (damages, penalty): (i64, i64)) -> LateLiability {
+        let late = self.late_liability;
+        let late = late.unwrap_or_else(|| LateLiability::since(week));
+        let within = |interest: i64, due: i64| interest.min((MOST_OWED - due.max(0)).max(0));
+        LateLiability {
+            damages_interest: within(late.damages_interest, damages),
+            penalty_interest: within(late.penalty_interest, penalty),
+            ..late
+        }
+    }
+
+    /// Whether the units missing at the end of the contract were settled in coins: paid, or owed
+    /// late. No replacement comes after that.
+    pub(crate) fn charged(&self) -> bool {
+        self.late_liability.is_some() || self.damages_paid > 0 || self.penalties_paid > 0
     }
 
     /// Whether the row of an own leg closed at `closed` still has its empty return to finish.
@@ -722,6 +767,7 @@ saved_record!(AgencyTerms {
     losses: Vec<Loss>,
     cash_compensated_units: i32,
     sales: Vec<AgencySale>,
+    /// Read from saves before version 16 only: an unpaid commission is a debt of the consignor.
     commission_balance: i64,
     penalty_balance: i64,
     closed_turn: Option<i32>,
@@ -993,7 +1039,7 @@ impl IntermediationState {
             || state
                 .debts
                 .iter()
-                .any(|debt| debt.outstanding <= 0 || debt.currency < 0)
+                .any(|debt| !owable(debt.outstanding) || debt.currency < 0)
             || state.escrows.iter().any(|(&id, escrow)| {
                 !state.has_contract(id)
                     || escrow.balance < 0

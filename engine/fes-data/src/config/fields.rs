@@ -1,6 +1,6 @@
 //! The field list of `SimulationConfig`, in C# declaration order.
 
-use super::{MerchantExits, TierCadence, WorldLevel};
+use super::{MerchantExits, StatutoryShares, TierCadence, WorldLevel};
 use fes_core::Fx;
 use std::collections::BTreeMap;
 
@@ -506,6 +506,7 @@ config_fields! {
     credibility: CredibilityConfig,
     fiscal: FiscalConfig,
     merchant_exits: MerchantExits,
+    statutory_shares: StatutoryShares,
     emergency: EmergencyConfig,
     debasement: DebasementConfig,
     hoard: HoardConfig,

@@ -1,4 +1,5 @@
 //! What is saved of a partnership. Every other figure is derived (`figures.rs`).
+use super::super::interest::owable;
 use super::super::state::{saved_enum, saved_record, Reader, Wire, Writer};
 use crate::agents::{AgentTable, GroupTable};
 use crate::economy::CurrencyState;
@@ -142,7 +143,7 @@ impl PartnershipBook {
                     && party(debt.creditor)
                     && debt.debtor != debt.creditor
                     && currency_known(debt.currency)
-                    && debt.outstanding > 0
+                    && owable(debt.outstanding)
                     && (0..=turn).contains(&debt.made)
                     && debt
                         .taken_over

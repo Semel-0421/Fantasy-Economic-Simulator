@@ -564,6 +564,7 @@ impl SimulationConfig {
         c.fiscal.expect_keep_permille = 500;
         c.fiscal.pledge_permille = 250;
         c.merchant_exits = super::MerchantExits::DEFAULT;
+        c.statutory_shares = super::StatutoryShares::DEFAULT;
         super::trail::defaults(&mut c);
         super::road::defaults(&mut c);
         super::journey::defaults(&mut c);

@@ -7,6 +7,7 @@ use crate::agents::production::lines::{output_cells, OutputMarkets};
 use crate::agents::production::lines_of;
 use crate::{Simulation, System};
 use fes_core::GoodId;
+use fes_data::defs::RecipeDef;
 
 #[test]
 fn a_cell_whose_only_maker_closed_is_wanted_again() {
@@ -28,7 +29,9 @@ fn a_cell_whose_only_maker_closed_is_wanted_again() {
     let (node, def) = (facilities.node[f], def_of(f).clone());
     sim.context_mut().clock_mut().turn = 13;
     open_markets(&mut sim, node, &def, 4);
-    let wanted = |sim: &mut Simulation| with_investor(sim, &db, |i| i.wanted(node, &def, Fx::ONE));
+    let wanted = |sim: &mut Simulation| {
+        with_investor(sim, &db, |i| i.wanted(&i.site_at(node), &def, Fx::ONE))
+    };
     assert!(wanted(&mut sim), "at the full plan");
     let world = &mut sim.context_mut().world;
     world.get_mut::<DemandForecast>().plan[cell] = db.config.forecast_min_plan.raw();
@@ -46,18 +49,24 @@ fn a_cell_whose_only_maker_closed_is_wanted_again() {
 }
 
 /// A village that carries a good nobody there uses, and a type that makes it from open markets.
-struct Village {
-    sim: Simulation,
-    db: GameDatabase,
-    node: i32,
-    def: FacilityDef,
-    base: i32,
-    own: usize,
-    town: usize,
+pub(super) struct Village {
+    pub sim: Simulation,
+    pub db: GameDatabase,
+    pub node: i32,
+    pub def: FacilityDef,
+    pub good: GoodId,
+    pub base: i32,
+    pub own: usize,
+    pub town: usize,
 }
 
 impl Village {
-    fn new() -> Self {
+    pub fn new() -> Self {
+        Self::of(|_| true)
+    }
+
+    /// The first village whose type's recipe passes `keep`.
+    pub fn of(keep: impl Fn(&RecipeDef) -> bool) -> Self {
         let mut sim = crate::stats::journal_tests::fixture();
         let db = (*sim.context().services.database).clone();
         let ctx = sim.context();
@@ -69,9 +78,15 @@ impl Village {
             let [output] = &recipe.outputs[..] else {
                 return None;
             };
+            if !keep(recipe) {
+                return None;
+            }
             let bought = |l: &RecipeLine| {
                 l.good.base_index() != output.good.base_index() && nearest(node, l.good).is_some()
             };
+            if !may_stand(def, nodes, node) {
+                return None;
+            }
             let own = nearest(node, output.good)
                 .filter(|&(at, _)| at as i32 == node)?
                 .1;
@@ -89,6 +104,7 @@ impl Village {
             db,
             node,
             def,
+            good,
             base,
             own,
             town,
@@ -98,7 +114,7 @@ impl Village {
         village
     }
 
-    fn markets(&mut self) -> &mut MarketStore {
+    pub fn markets(&mut self) -> &mut MarketStore {
         self.sim.context_mut().world.get_mut()
     }
 
@@ -111,14 +127,51 @@ impl Village {
         (markets.stock[cell], markets.price[cell]) = (0, price);
     }
 
-    fn plan(&mut self, cell: usize, plan: Fx) {
+    pub fn plan(&mut self, cell: usize, plan: Fx) {
         let world = &mut self.sim.context_mut().world;
         world.get_mut::<DemandForecast>().plan[cell] = plan.raw();
     }
 
-    fn wanted(&mut self) -> bool {
+    /// A type that uses the good and does not make it.
+    pub fn user(&self) -> i32 {
+        let is_good = |l: &RecipeLine| l.good.base_index() == self.good.base_index();
+        let uses = |def: &&FacilityDef| {
+            let recipe = &self.db.recipes[def.recipe];
+            recipe.inputs.iter().any(is_good) && !recipe.outputs.iter().any(is_good)
+        };
+        self.db.facilities.iter().find(uses).unwrap().index
+    }
+
+    pub fn group(&self) -> i32 {
+        let groups = self.sim.world().get::<GroupTable>();
+        let group = (0..groups.count()).find(|&g| groups.is_player[g] == 0);
+        group.unwrap() as i32
+    }
+
+    /// A founding of `def` without cost, or a change of `facility` to it.
+    pub fn project(facility: i32, def: i32) -> Project {
+        Project {
+            facility,
+            def,
+            repurpose: facility >= 0,
+            ..Project::default()
+        }
+    }
+
+    /// A facility of type `def` founded at the village.
+    pub fn found(&mut self, def: i32) -> i32 {
+        let (node, group) = (self.node, self.group());
+        with_investor(&mut self.sim, &self.db, |i| {
+            i.found(node, group, &Self::project(-1, def));
+            i.sys.facilities_at[node as usize].last().copied().unwrap()
+        })
+    }
+
+    pub fn wanted(&mut self) -> bool {
         let (node, def) = (self.node, &self.def);
-        with_investor(&mut self.sim, &self.db, |i| i.wanted(node, def, Fx::ONE))
+        with_investor(&mut self.sim, &self.db, |i| {
+            i.wanted(&i.site_at(node), def, Fx::ONE)
+        })
     }
 }
 
@@ -151,27 +204,15 @@ fn the_price_and_the_stock_of_the_town_decide() {
 #[test]
 fn a_user_founded_at_the_village_moves_the_market_asked() {
     let mut v = Village::new();
-    let (own, node, db) = (v.own, v.node, v.db.clone());
-    let good = GoodId(v.markets().cell_good[own]).base_index();
-    let user = db.facilities.iter().find(|def| {
-        let recipe = &db.recipes[def.recipe];
-        let is_good = |l: &RecipeLine| l.good.base_index() == good;
-        recipe.inputs.iter().any(is_good) && !recipe.outputs.iter().any(is_good)
-    });
-    let user = user.expect("a type that uses the good").index;
-    let groups = v.sim.world().get::<GroupTable>();
-    let group = (0..groups.count()).find(|&g| groups.is_player[g] == 0);
-    let group = group.unwrap() as i32;
-    v.plan(own, db.config.forecast_min_plan);
-    let project = Project {
-        facility: -1,
-        def: user,
-        ..Project::default()
-    };
+    v.plan(v.own, v.db.config.forecast_min_plan);
+    assert!(v.wanted(), "sold at the town");
+    let (node, group, user) = (v.node, v.group(), v.user());
     let maker = &v.def;
-    with_investor(&mut v.sim, &db, |i| {
-        assert!(i.wanted(node, maker, Fx::ONE), "sold at the town");
-        i.found(node, group, &project);
-        assert!(!i.wanted(node, maker, Fx::ONE), "sold at the village");
+    with_investor(&mut v.sim, &v.db, |i| {
+        i.found(node, group, &Village::project(-1, user));
+        assert!(
+            !i.wanted(&i.site_at(node), maker, Fx::ONE),
+            "sold at the village"
+        );
     });
 }

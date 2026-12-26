@@ -14,7 +14,7 @@ use super::land::LandState;
 use super::money_ledger::family_at_node;
 use super::orders::DemandForecast;
 use super::places::{allowed, is_land};
-use super::production::lines::{find_nearest_market, GoodsUsed, OutputMarkets};
+use super::production::lines::{find_nearest_market, input_price, GoodsUsed, OutputMarkets};
 use super::production::seed::{buy_seed, needs_seed, seed_cost, SeedSite, SeedTaken};
 use super::purses::PurseState;
 use super::requests::settle::withdraw_facility;
@@ -27,10 +27,11 @@ use crate::pipeline::{sim_order, SimPhase, System};
 use crate::seasons::offer::{free_stock, kept_weeks};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
-use fes_core::{Fx, IndustryTier, QualityGrade, WorldLevel};
+use fes_core::{Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::{AidKind, FacilityDef, RecipeLine};
 use fes_data::SimulationConfig;
+use std::borrow::Cow;
 
 /// C# `FinanceOrder.Investment`.
 pub const ORDER: i32 = sim_order::LATE + 21;
@@ -286,6 +287,12 @@ impl InvestmentSystem {
     }
 }
 
+/// A node a project is judged at, and where its facilities sell with the project standing.
+struct Site<'a> {
+    node: i32,
+    sold_at: OutputMarkets<'a>,
+}
+
 struct Investor<'a> {
     sys: &'a mut InvestmentSystem,
     world: &'a mut WorldState,
@@ -299,6 +306,26 @@ struct Investor<'a> {
 }
 
 impl Investor<'_> {
+    fn site<'s>(&'s self, node: i32, used: Cow<'s, GoodsUsed>) -> Site<'s> {
+        let sold_at = OutputMarkets::over(self.services, self.world.get(), used);
+        Site { node, sold_at }
+    }
+
+    /// The node as its facilities stand. A new facility leaves its own sales where they are: it
+    /// is no user of what it makes.
+    fn site_at(&self, node: i32) -> Site<'_> {
+        self.site(node, Cow::Borrowed(&self.sys.used))
+    }
+
+    /// The node of facility `f` once it has become a `def`.
+    fn site_after(&self, f: usize, def: &FacilityDef) -> Site<'_> {
+        let facilities = self.world.get::<FacilityTable>();
+        let node = facilities.node[f];
+        let rows = &self.sys.facilities_at[node as usize];
+        let used = GoodsUsed::after_change(self.db, facilities, rows, (f, def));
+        self.site(node, Cow::Owned(used))
+    }
+
     fn invest_at(&mut self, node: i32, nation_node: i32) {
         for _ in 0..self.db.config.investment_projects_per_node {
             if !self.invest(node, nation_node) {
@@ -388,6 +415,7 @@ impl Investor<'_> {
     fn weigh_expansions(&self, node: i32, group: i32, cash: i64, best: &mut Project) -> i32 {
         let config = &self.db.config;
         let facilities = self.world.get::<FacilityTable>();
+        let site = self.site_at(node);
         let mut count = 0;
         for &f in &self.sys.facilities_at[node as usize] {
             let f = f as usize;
@@ -408,12 +436,12 @@ impl Investor<'_> {
             let cost = expansion_cost(def, at, config);
             if cost > cash
                 || !expansion_possible(def, at, config)
-                || !self.wanted(node, def, output_scale(at + 1, config))
+                || !self.wanted(&site, def, output_scale(at + 1, config))
             {
                 continue;
             }
             let step = output_scale(at + 1, config) - output_scale(at, config);
-            let gain = step.mul_int(self.unit_margin(node, def))
+            let gain = step.mul_int(self.unit_margin(&site, def))
                 - config.facility_upkeep[def.tier as usize];
             if self.better(gain, cost, best, cash) {
                 *best = Project {
@@ -453,6 +481,7 @@ impl Investor<'_> {
             .count() as i32;
         let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
         let full = counted + planned >= self.db.config.investment_max_per_node;
+        let site = self.site_at(node);
         for &f in &self.sys.facilities_at[node as usize] {
             let f = f as usize;
             if facilities.repurposable[f] == 0
@@ -466,10 +495,10 @@ impl Investor<'_> {
             }
             let current = &self.db.facilities[facilities.def_index[f] as usize];
             let now = self
-                .facility_gain(node, current, facilities.level[f])
+                .facility_gain(&site, current, facilities.level[f])
                 .max(0);
             let adds = full && !counts_toward_node_cap(current.tier);
-            self.weigh_uses_of(node, f, (now, cash), adds, seeds, best);
+            self.weigh_uses_of(f, (now, cash), adds, seeds, best);
         }
     }
 
@@ -477,20 +506,19 @@ impl Investor<'_> {
     /// With `adds` set, a type that counts toward the node cap is out.
     fn weigh_uses_of(
         &self,
-        node: i32,
         f: usize,
         (now, cash): (i64, i64),
         adds: bool,
         seeds: &SeedCosts,
         best: &mut Project,
     ) {
-        for def in self.uses_of(node, f, adds) {
+        for (def, site) in self.uses_of(f, adds) {
             // A type whose seed is not in reach drops out here, so the next best may win.
             let Some(seed) = seeds.use_of(self.db, f, def.index) else {
                 continue;
             };
             let cost = repurpose_cost(def, &self.db.config) + seed;
-            let gain = self.facility_gain(node, def, 1) - now;
+            let gain = self.facility_gain(&site, def, 1) - now;
             if self.better(gain, cost, best, cash) {
                 *best = Project {
                     facility: f as i32,
@@ -504,9 +532,9 @@ impl Investor<'_> {
         }
     }
 
-    fn facility_gain(&self, node: i32, def: &FacilityDef, level: i32) -> i64 {
+    fn facility_gain(&self, site: &Site, def: &FacilityDef, level: i32) -> i64 {
         let config = &self.db.config;
-        output_scale(level, config).mul_int(self.unit_margin(node, def))
+        output_scale(level, config).mul_int(self.unit_margin(site, def))
             - config.facility_upkeep[def.tier as usize] * i64::from(level)
     }
 
@@ -523,6 +551,7 @@ impl Investor<'_> {
             return; // DEC-128: no plot to build on
         }
         let plot = land_price(self.world, self.nodes, config, node as usize);
+        let site = self.site_at(node);
         for def in self.new_types(node, full) {
             let tier = def.tier as usize;
             // A type whose seed is not in reach drops out here, so the next best may win.
@@ -533,7 +562,7 @@ impl Investor<'_> {
             if cost > cash {
                 continue;
             }
-            let gain = self.unit_margin(node, def) - config.facility_upkeep[tier];
+            let gain = self.unit_margin(&site, def) - config.facility_upkeep[tier];
             if self.better(gain, cost, best, cash) {
                 *best = Project {
                     facility: -1,
@@ -551,24 +580,28 @@ impl Investor<'_> {
     fn new_types(&self, node: i32, full: bool) -> impl Iterator<Item = &FacilityDef> + '_ {
         // Any node may work goods; only villages have the land for primary producers.
         let village = self.nodes.level_of(node) == WorldLevel::Village;
+        let site = self.site_at(node);
         self.db.facilities.iter().filter(move |def| {
             let fits = def.tier != IndustryTier::Primary || village;
             !def.state_owned
                 && !(full && counts_toward_node_cap(def.tier))
                 && fits
                 && allowed(def, self.nodes, node)
-                && self.wanted(node, def, Fx::ONE)
+                && self.wanted(&site, def, Fx::ONE)
         })
     }
 
-    /// The other types facility `f` could become, before their cost.
-    fn uses_of(&self, node: i32, f: usize, adds: bool) -> impl Iterator<Item = &FacilityDef> + '_ {
-        let current = self.world.get::<FacilityTable>().def_index[f];
-        self.db.facilities.iter().filter(move |def| {
-            def.index != current
+    /// The other types facility `f` could become, before their cost, each with the node as it is
+    /// after the change.
+    fn uses_of(&self, f: usize, adds: bool) -> impl Iterator<Item = (&FacilityDef, Site<'_>)> + '_ {
+        let facilities = self.world.get::<FacilityTable>();
+        let (current, node) = (facilities.def_index[f], facilities.node[f]);
+        self.db.facilities.iter().filter_map(move |def| {
+            let fits = def.index != current
                 && !(adds && counts_toward_node_cap(def.tier))
-                && may_stand(def, self.nodes, node)
-                && self.wanted(node, def, Fx::ONE)
+                && may_stand(def, self.nodes, node);
+            let site = fits.then(|| self.site_after(f, def))?;
+            self.wanted(&site, def, Fx::ONE).then_some((def, site))
         })
     }
 
@@ -618,7 +651,8 @@ impl Investor<'_> {
             });
         for f in own {
             let seeded = self
-                .uses_of(node, f, false)
+                .uses_of(f, false)
+                .map(|(def, _)| def)
                 .filter(|def| repurpose_cost(def, config) <= cash && needs_seed(db, def.index));
             for def in seeded {
                 let quote = self.seed_quote(SeedSite::of(self.world, f, def.index));
@@ -766,17 +800,23 @@ impl Investor<'_> {
         best.is_beaten_by(gain, cost)
     }
 
-    /// A week's output of one level one facility at what traders pay for it, less its inputs, at
-    /// the nearest prices, run with its aid or without, whichever earns more (aid redesign 5.2).
-    fn unit_margin(&self, node: i32, def: &FacilityDef) -> i64 {
+    /// A week's output of one level one facility at what it brings where it sells, less its inputs
+    /// where it buys them, run with its aid or without, whichever earns more (aid redesign 5.2);
+    /// 0 when an input is not in reach, as it cannot run.
+    fn unit_margin(&self, site: &Site, def: &FacilityDef) -> i64 {
         let config = &self.db.config;
         let markets = self.world.get::<MarketStore>();
         let recipe = &self.db.recipes[def.recipe];
-        let cost = |lines: &[RecipeLine]| -> i64 {
+        let roads = self.services.get();
+        let cost = |lines: &[RecipeLine]| -> Option<i64> {
+            let price = |good| input_price(self.nodes, markets, roads, site.node, good);
             lines
                 .iter()
-                .map(|l| i64::from(l.quantity) * self.price_of(node, l.good.0))
+                .map(|l| Some(i64::from(l.quantity) * price(l.good)?))
                 .sum()
+        };
+        let Some(inputs) = cost(&recipe.inputs) else {
+            return 0;
         };
         // A new facility's run at the recipe as written: its inputs' lowest grade caps the output.
         let cap = recipe.inputs.iter().map(|l| l.good.grade()).min();
@@ -784,7 +824,7 @@ impl Investor<'_> {
         let mut output = 0i64;
         let mut gap = 0i64;
         for line in &recipe.outputs {
-            let price = self.price_of(node, line.good.0);
+            let price = site.sold_at.net_price(site.node, line.good);
             output += i64::from(line.quantity) * price;
             let base_price = markets.good_base_price[line.good.0 as usize];
             let base = i64::from(line.quantity) * i64::from(base_price);
@@ -793,37 +833,36 @@ impl Investor<'_> {
                 let moved = config
                     .facility_aided_grade_up
                     .mul_int(i64::from(line.quantity));
-                gap += moved * (self.price_of(node, line.good.0 + 1) - price);
+                let higher = GoodId(line.good.0 + 1);
+                gap += moved * (site.sold_at.net_price(site.node, higher) - price);
             }
         }
-        let aid = cost(&recipe.aids);
-        let output = match recipe.aid_kind {
-            AidKind::None => output,
-            AidKind::Quantity => (output - aid).max(config.facility_unaided_output.mul_int(output)),
-            AidKind::Quality => output + (gap - aid).max(0),
+        let unaided = match recipe.aid_kind {
+            AidKind::Quantity => config.facility_unaided_output.mul_int(output),
+            AidKind::None | AidKind::Quality => output,
         };
-        output - cost(&recipe.inputs)
+        let aided = cost(&recipe.aids).map(|aid| match recipe.aid_kind {
+            AidKind::None => output,
+            AidKind::Quantity => output - aid,
+            AidKind::Quality => output + gap - aid,
+        });
+        aided.map_or(unaided, |aided| aided.max(unaided)) - inputs
     }
 
-    fn price_of(&self, node: i32, good: i32) -> i64 {
-        let markets = self.world.get::<MarketStore>();
-        find_nearest_market(self.nodes, markets, node, good)
-            .map_or(0, |(_, cell)| i64::from(markets.price[cell]))
-    }
-
-    fn wanted(&self, node: i32, def: &FacilityDef, scale: Fx) -> bool {
+    fn wanted(&self, site: &Site, def: &FacilityDef, scale: Fx) -> bool {
+        let node = site.node;
         let markets = self.world.get::<MarketStore>();
         let recipe = &self.db.recipes[def.recipe];
         let min_plan = self.db.config.investment_min_plan.raw();
-        let sold_at = OutputMarkets::over(self.services, markets, &self.sys.used);
         for (i, line) in recipe.outputs.iter().enumerate() {
-            let Some((at, cell, _)) = sold_at.find(node, line.good) else {
+            let Some((at, cell, _)) = site.sold_at.find(node, line.good) else {
                 return false;
             };
             // The forecast plans a maker at the market of its first output.
             if i == 0 && self.world.get::<DemandForecast>().plan[cell] < min_plan {
                 return false;
             }
+            // The market's own price shows it is short; the road charge is `unit_margin`'s.
             if markets.price[cell] < markets.good_base_price[line.good.0 as usize] {
                 return false;
             }
@@ -982,6 +1021,8 @@ pub(crate) fn found_facility(
 mod aid_tests;
 #[cfg(test)]
 mod cap_tests;
+#[cfg(test)]
+mod margin_tests;
 #[cfg(test)]
 mod plan_tests;
 #[cfg(test)]

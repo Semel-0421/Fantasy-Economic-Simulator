@@ -3,6 +3,7 @@ use super::{Account, TransferKind};
 use crate::agents::bank_npc::merchant_borrower;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::OWNER_PLAYER;
+use crate::agents::intermediation::DebtKind;
 use crate::agents::production::job::bill_holder_facility;
 use crate::agents::share_capital::{outside_equity, wrote_off_lately};
 use crate::agents::{
@@ -31,7 +32,7 @@ pub struct Balance {
     pub bonds: i64,
     /// Owed to lenders, and the storage fees owed to other groups, which hold them as receivables.
     pub loans: i64,
-    /// Unpaid insurance claims, carried from statement to statement.
+    /// Insurance claims owed as insurer, open in the debt table; the insured hold receivables.
     pub claims_due: i64,
     pub advances_received: i64,
     pub equity: Option<i64>,
@@ -231,6 +232,7 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
         }
     }
     add_storage_claims(w, &rates, &mut out);
+    add_insurance_claims(w, &rates, &mut out);
     for (account, coins) in Account::kept_apart(w) {
         if let Account::BankGuarantee(bank) = account {
             out[bank as usize].cash += coins;
@@ -326,18 +328,42 @@ fn converted_cost(fx: &CurrencyState, cost: i128, from: usize, to: usize) -> Opt
 fn add_storage_claims(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
     let claims = w.get::<crate::economy::MarketStore>().storage_claims();
     for (market, debtor, creditor, amount) in claims {
-        let debtor = super::inventory::owner_group(w, debtor);
-        let creditor = super::inventory::owner_group(w, creditor);
-        if debtor == creditor {
-            continue;
-        }
-        let from = rates.continent(market);
-        if let Some(group) = debtor.map(|g| g as usize).filter(|&g| g < out.len()) {
-            out[group].loans += rates.convert(amount, from, group);
-        }
-        if let Some(group) = creditor.map(|g| g as usize).filter(|&g| g < out.len()) {
-            out[group].receivables += rates.convert(amount, from, group);
-        }
+        let owed = (amount, rates.continent(market));
+        add_claim(w, rates, out, (debtor, creditor), owed, |b| &mut b.loans);
+    }
+}
+
+fn add_insurance_claims(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
+    let Some(table) = w.try_get::<ContractTable>() else {
+        return;
+    };
+    let debts = table.intermediation.debts.iter();
+    for debt in debts.filter(|debt| debt.kind == DebtKind::Claim) {
+        let owed = (debt.outstanding, debt.currency as usize);
+        let parties = (debt.debtor, debt.creditor);
+        add_claim(w, rates, out, parties, owed, |b| &mut b.claims_due);
+    }
+}
+
+/// Adds coins owed between two groups to the debtor's `liability` and the creditor's receivables.
+fn add_claim(
+    w: &WorldState,
+    rates: &Rates<'_>,
+    out: &mut [Balance],
+    (debtor, creditor): (Account, Account),
+    (amount, currency): (i64, usize),
+    liability: fn(&mut Balance) -> &mut i64,
+) {
+    let [debtor, creditor] =
+        [debtor, creditor].map(|account| super::inventory::owner_group(w, account));
+    if debtor == creditor {
+        return;
+    }
+    if let Some(group) = debtor.map(|g| g as usize).filter(|&g| g < out.len()) {
+        *liability(&mut out[group]) += rates.convert(amount, currency, group);
+    }
+    if let Some(group) = creditor.map(|g| g as usize).filter(|&g| g < out.len()) {
+        out[group].receivables += rates.convert(amount, currency, group);
     }
 }
 
@@ -562,13 +588,6 @@ pub(super) fn statement_from_balance(
             add_native_cash(cash_by_currency.entry(from).or_default(), postings);
         }
     }
-    // Claim accruals record the unpaid remainder after immediate cash settlement.
-    balance.claims_due = prior.map_or(0, |s| s.balance.claims_due)
-        + income
-            .accrued_expense
-            .get(&TransferKind::Claim)
-            .copied()
-            .unwrap_or(0);
     balance.equity = balance.net_assets();
     let revenue = sales(&income);
     // Convert each net cash category once so a withheld fee cannot change the cash subtotal.

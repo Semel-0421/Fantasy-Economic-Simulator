@@ -151,7 +151,8 @@ fn red_flag_raised_when_receivables_outrun_revenue() {
     assert_eq!(current.flags.quarter_end_spike, Some(true));
     assert_eq!(current.cash_flow.financing, 25);
     assert_eq!(current.cash_flow.operating, 110);
-    assert_eq!(current.balance.claims_due, 5);
+    // Neither the last statement nor the quarter's accruals: only an open debt is owed.
+    assert_eq!(current.balance.claims_due, 0);
 }
 
 #[test]

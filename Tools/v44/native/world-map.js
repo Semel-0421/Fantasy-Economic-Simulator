@@ -1,30 +1,38 @@
 // The engine owns connectivity. The worker fits that graph to a seeded landscape.
 async function generateWorldMap(view,source){
-  const seed=view.story?'scenario-'+view.story.id:'free-'+source.seed
-  const worker=new Worker('world-worker.js')
+  const tiles=source.map_tiles
   let layout
-  try{
-    layout=await new Promise((resolve,reject)=>{
-      worker.onmessage=({data})=>data.layout?resolve(data.layout):reject(Error(data.error))
-      worker.onerror=e=>reject(Error(e.message))
-      worker.onmessageerror=()=>reject(Error('Invalid world data'))
-      worker.postMessage({seed,map:{nodes:source.nodes,routes:view.atlas.routes}})
-    })
-  }finally{worker.terminate()}
+  if(tiles) layout=engineLayout(tiles,source.nodes)
+  else{
+    const seed=view.story?'scenario-'+view.story.id:'free-'+source.seed
+    const worker=new Worker('world-worker.js')
+    try{
+      layout=await new Promise((resolve,reject)=>{
+        worker.onmessage=({data})=>data.layout?resolve(data.layout):reject(Error(data.error))
+        worker.onerror=e=>reject(Error(e.message))
+        worker.onmessageerror=()=>reject(Error('Invalid world data'))
+        worker.postMessage({seed,map:{nodes:source.nodes,routes:view.atlas.routes}})
+      })
+    }finally{worker.terminate()}
+  }
 
   const pixel=({q,r})=>({x:(q+r/2+0.75)*108,y:(r+1)*93})
-  const period=layout.cols*108
-  const width=period+54,height=(layout.rows+1)*93
+  const period=tiles?.wrap===false?0:layout.cols*108
+  const width=layout.cols*108+(tiles?108:54),height=(layout.rows+1)*93
   const points=new Map(),occupied=new Set()
   for(const n of view.atlas.nodes){
     const cell=layout.nodeHexes.get(n.id)
-    if(!cell)throw Error('Missing map location '+n.id)
+    if(!cell){
+      if(tiles)continue
+      throw Error('Missing map location '+n.id)
+    }
     const key=cell.q+','+cell.r
     if(occupied.has(key))throw Error('Duplicate map location '+key)
     occupied.add(key)
     const tile=layout.hexes.get(key)
-    points.set(n.id,{...n,...pixel(cell),nationId:tile.nation,regionId:tile.region})
+    points.set(n.id,{...n,...pixel(cell),tile:tile.index,nationId:tile.nation,regionId:tile.region})
   }
+  if(!points.size)throw Error('Missing map locations')
   // Keep a single scaled terrain layer instead of a DOM image for each ocean cell.
   const canvas=document.createElement('canvas')
   const scale=Math.min(0.5,4096/Math.max(width,height))
@@ -77,9 +85,10 @@ async function generateWorldMap(view,source){
       const r=tile.r+dr
       const q=tile.q+dq
       const col=q+Math.floor(r/2)
-      const wrapped=q-Math.floor(col/layout.cols)*layout.cols
+      const wrapped=period?q-Math.floor(col/layout.cols)*layout.cols:q
       const other=layout.hexes.get(wrapped+','+r)
       const edge=mapBoundary(tile,other)
+      if(tiles?.land && edge==='shore' && !tile.shore)continue
       if(!edge)continue
       // Keep a single vector edge at overview scale, plus the copy at a wrapped seam.
       if(edge!=='shore' && (i<3 || q!==wrapped)){
@@ -90,7 +99,75 @@ async function generateWorldMap(view,source){
       if(img)ctx.drawImage(img,x-54,y-62,108,124)
     }
   }
-  return {width,height,period,points,canvas,boundaries,seed:layout.worldSeed}
+  if(tiles?.land)paintWorks(ctx,tiles,pixel)
+  return {width,height,period,points,canvas,boundaries,seed:layout.worldSeed,
+    tilePoint:tiles?index=>Number.isInteger(index) && index>=0 && index<tiles.node.length
+      ?pixel(axialTile(index,tiles.cols)):null:null,
+    routePoint:tiles?([q,r])=>pixel({q,r}):null}
+
+}
+
+const tileTerrain=['plains','pasture','forest','hills','mountain','coast','water']
+
+function axialTile(index,cols){
+  const r=Math.floor(index/cols)
+  return {q:index%cols-Math.floor(r/2),r}
+}
+
+function engineLayout(tiles,nodes){
+  const {cols,rows,wrap,land}=tiles
+  const hexes=new Map(),nodeHexes=new Map(),rivers=[]
+  for(const [index,ground] of tiles.terrain.entries()){
+    const cell=axialTile(index,cols)
+    const holder=nodes[land?.holder[index]]
+    const tile={...cell,index,terrain:tileTerrain[ground],shore:land?.shore[index],
+      region:holder?.level===2?holder.id:-1,
+      nation:holder?.level===2?holder.parent:holder?.level===1?holder.id:-1}
+    hexes.set(tile.q+','+tile.r,tile)
+    if(tiles.node[index]>=0)nodeHexes.set(tiles.node[index],cell)
+    const direction=hexSides[land?.flow[index]]
+    if(direction){
+      const r=cell.r+direction[2]
+      const q=cell.q+direction[1]
+      const col=q+Math.floor(r/2)
+      const next=r>=0 && r<rows && (wrap || col>=0 && col<cols)
+      rivers.push({from:cell,to:next?{q:wrap?q-Math.floor(col/cols)*cols:q,r}:{q:(q+cell.q)/2,r:(r+cell.r)/2}})
+    }else if(tiles.river[index]){
+      rivers.push({from:{q:cell.q-0.16,r:cell.r},to:{q:cell.q+0.16,r:cell.r}})
+    }
+  }
+  return {cols,rows,hexes,nodeHexes,rivers,worldSeed:'engine'}
+}
+
+function paintWorks(ctx,tiles,pixel){
+  const {road,paving,works}=tiles.land
+  const at=index=>pixel(axialTile(index,tiles.cols))
+  for(const [tile,grade] of road.entries()){
+    if(!grade)continue
+    const {x,y}=at(tile)
+    const width=26+grade*9
+    ctx.fillStyle='#492f21'
+    ctx.fillRect(x-width/2-2,y-5,width+4,10)
+    ctx.fillStyle=['','#b7804b','#dfc69b','#f5e0bf'][grade]
+    ctx.fillRect(x-width/2,y-3,width,6)
+    if(paving[tile]){
+      ctx.fillStyle='#725746'
+      ctx.fillRect(x-width/2,y-3,width*(4-paving[tile])/4,6)
+    }
+  }
+  for(const work of works){
+    for(const tile of work.tiles){
+      const {x,y}=at(tile)
+      const dx=(work.kind%3-1)*14,dy=work.kind<3?-20:17
+      ctx.beginPath()
+      ctx.arc(x+dx,y+dy,7,0,Math.PI*2)
+      ctx.lineWidth=3
+      ctx.strokeStyle='#352a22'
+      ctx.stroke()
+      ctx.fillStyle=work.finished?['#b5cf80','#e4a58b','#83c8d4','#dbc078','#f1d48d','#ffe7be'][work.kind]:'#4e4138'
+      ctx.fill()
+    }
+  }
 }
 
 // Draw both ends of a wrapped crossing instead of a line across the entire world.
@@ -107,7 +184,7 @@ function mapBoundary(a,b){
   if(!b || b.terrain==='water')return 'shore'
   if(a.nation<0 || b.nation<0)return null
   if(a.nation!==b.nation)return 'border'
-  return a.region>=0 && b.region>=0 && a.region!==b.region?'region':null
+  return a.region!==b.region && (a.index!=null || (a.region>=0 && b.region>=0))?'region':null
 }
 
 // The six directional sprites run from the centre of one tile to its edge.

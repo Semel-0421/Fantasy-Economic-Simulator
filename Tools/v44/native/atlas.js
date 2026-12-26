@@ -88,13 +88,17 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     return arrival
   }
   let world=null, fallback=false, camera=null
-  let geography=null
+  let geography=null,playerPlace=null,landStamp=''
   async function prepare(view,port){
     geography=null
+    playerPlace=null
+    landStamp=''
     world=null
     fallback=false
     try{
       geography=await port.rpc('geography')
+      playerPlace=geography.player_place
+      landStamp=JSON.stringify(geography.map_tiles?.land)
       if(typeof generateWorldMap!=='function'){fallback=true;return}
       world=await generateWorldMap(view,geography)
     }catch{
@@ -116,6 +120,24 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   async function refresh(v,port){
     listings=[]
     listingError=false
+    if(geography?.map_tiles?.land){
+      try{
+        const state=await port.rpc('atlasState')
+        playerPlace=state.player_place
+        const stamp=JSON.stringify(state.land)
+        if((stamp!==landStamp || !world) && state.land && typeof generateWorldMap==='function'){
+          const next={...geography,map_tiles:{...geography.map_tiles,land:state.land}}
+          world=await generateWorldMap(v,next)
+          geography=next
+          landStamp=stamp
+          fallback=false
+        }
+      }catch{
+        playerPlace=null
+        world=null
+        fallback=true
+      }
+    }
     if(v.settlement?.bankBranch!=null){
       try{listings=await port.rpc('mapListings')}
       catch{listingError=true}
@@ -152,6 +174,28 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const type=encounterType(p)
     return type==='record'?'관할 기록':type==='candidate'?'구직자':p.role==='지역 대표'?'지역 대표':'주민'
   }
+  function tileDetails(id){
+    const tiles=geography?.map_tiles
+    const tile=tiles?.node.indexOf(id)
+    if(tile==null || tile<0)return ''
+    const land=tiles.land
+    const holder=geography.nodes[land?.holder[tile]]
+    const grade=land?.road[tile]??0
+    const ground=['평원','목초지','숲','구릉','산악','해안','수역'][tiles.terrain[tile]]
+    const features=[ground,tiles.river[tile]?'강':'',land?.shore[tile]?'외해 인접':'',
+      holder?place(holder.name||holder.key):'',grade?['','도로','포장도로','간선도로'][grade]:'',
+      land?.paving[tile]>0?'포장 '+land.paving[tile]+'/4':''].filter(Boolean)
+    const works=(land?.works??[]).filter(work=>work.tiles.includes(tile)).map(work=>{
+      const name=['농지','광산','항구','도로 공사','포장 공사','간선도로 공사'][work.kind]
+      const nation=geography.nodes[work.holder?.Nation]
+      const owner=nation?place(nation.name||nation.key):work.holder==='Player'?'플레이어':'권리자 없음'
+      return '<li>'+name+' · '+(work.finished?'완공':'공사 중 · '+work.finished_by+'주차 예정')+' · '+owner+
+        (work.term==null?'':' · '+work.term+'주차까지')+(work.duty==='Upkeep'?' · 유지비 의무':'')+
+        (work.lost_when==='PavingGone'?' · 포장 소실 시 권리 종료':'')+'</li>'
+    })
+    return '<section class="tileFacts" data-tile="'+tile+'"><h3>지도 타일</h3><p>'+features.join(' · ')+
+      '</p>'+(works.length?'<h4>시설과 공사</h4><ul>'+works.join('')+'</ul>':'')+'</section>'
+  }
   function details(v,id){
     const site=v.atlas.nodes.find(n=>n.id===id)
     const node=geography?.nodes[id]
@@ -186,6 +230,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     }).join('')
     return {title:place(site.name)+' · '+kindLabel[site.kind],body:`<div class="siteDetails" tabindex="0" role="region" aria-label="정착지 정보">
       <p>${chain.join(' › ')||[site.continent,site.nation,site.region].filter(Boolean).map(safe).join(' › ')||'소속 미확인'} · ${tags.join(' · ')||'지형 미확인'}</p>
+      ${tileDetails(id)}
       <h3>특산품</h3><p>${products||(node?'지정된 특산품 없음':'특산품 미확인')}</p>
       <h3>담당 인물 · ${v.week}주차</h3>
       ${!node&&!local?'<small>인물 배치 미확인</small>':people[0]?.role==='지역 대표'?'':'<small>배치된 지역 대표 없음</small>'}
@@ -247,7 +292,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const chosen=new Set(legs.map(l=>l.from+':'+l.to))
     const ports=new Set([...atlas.routes.filter(r=>r.terrain===3).flatMap(r=>[r.from,r.to]),...(geography?.nodes??[]).filter(n=>n.port).map(n=>n.id)])
     const lines=[],highlight=[]
-    for(const r of atlas.routes){
+    for(const [index,r] of atlas.routes.entries()){
       if(!points.has(r.from)||!points.has(r.to))continue
       const paired=edges.has(r.to+':'+r.from)
       const active=chosen.has(r.from+':'+r.to)
@@ -255,10 +300,14 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         if(r.from!==node)continue
       }else if(paired && !active && (r.from>=r.to || chosen.has(r.to+':'+r.from)))continue
       const from=points.get(r.from),to=points.get(r.to)
-      const segments=world?worldSegments(from,to,world.period):[[from,to]]
-      for(const [a,b] of segments){
+      const route=world?.routePoint && geography.route_tiles?.[index]?.map(world.routePoint)
+      // Some named connections have no tile path. Show their endpoints when selected.
+      if(world?.routePoint && !route?.length && !active && r.terrain!==3)continue
+      const chain=route?.length?route:[from,to]
+      const segments=chain.slice(1).flatMap((b,i)=>world?worldSegments(chain[i],b,world.period):[[chain[i],b]])
+      for(const [part,[a,b]] of segments.entries()){
         const cls='road'+r.terrain+(active?' chosen':'')
-        const arrow=paired && !active?'':' marker-mid="url(#direction)"'
+        const arrow=(paired && !active)||part!==segments.length-1?'':' marker-mid="url(#direction)"'
         const coords=`${a.x},${a.y} ${(a.x+b.x)/2},${(a.y+b.y)/2} ${b.x},${b.y}`
         const art=world?routeArt(a,b,r.terrain,active):''
         const casing=world?`<polyline class="track ${cls}" points="${coords}"/>`:''
@@ -269,10 +318,11 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     }
     lines.push(...highlight)
     const width=world?.width??1600,height=world?.height??745
+    const currentTile=world?.tilePoint?.(playerPlace?.tile)
     const markers=[...points.values()].map(p=>{
       const label=place(p.name)+(ports.has(p.id)?' · 항구':'')
       return `<button ${moving?'disabled':''} id="site${p.id}" data-node="${p.id}" aria-label="${label}" aria-pressed="${p.id===destination}"
-        style="left:${p.x}px;top:${p.y}px" class="site ${p.kind} ${ports.has(p.id)?'port ':''}${p.id===node?'here':''}">
+        style="left:${p.x}px;top:${p.y}px" class="site ${p.kind} ${ports.has(p.id)?'port ':''}${p.id===node&&(!currentTile||p.tile===playerPlace.tile)?'here':''}">
         <img alt="" src="assets/map/towns/${p.kind}.png"><span>${!world && p.id===node?'현 위치 · ':''}${short(p.name)}</span></button>`
     })
     const quote=view.knownQuotes?.find(m=>m.node===destination)
@@ -342,7 +392,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         ${world?`<path class="regionLine" d="${world.boundaries.region}"/><path class="nationLine" d="${world.boundaries.border}"/>`:''}
         ${lines.join('')}</svg>
       ${local||world?'':'<div class="continents"><b>아우렐리아</b><b>보레알리스</b></div>'}
-      ${markers.join('')}</div></div>${book}`
+      ${markers.join('')}${currentTile?'<span id="atlasPlayer" role="img" aria-label="현 위치" data-tile="'+playerPlace.tile+
+        '" style="left:'+currentTile.x+'px;top:'+currentTile.y+'px"></span>':''}</div></div>${book}`
     const chart=stage.querySelector('#chart')
     if(world){
       chart.dataset.worldSeed=world.seed
@@ -352,13 +403,14 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         <div id="siteCaption"></div><span class="borderKey">국경</span><span class="regionKey">지역 경계</span>
         <span class="roadKey"><img alt="" src="assets/map/caravans/cart.png">육로</span>
         <span class="seaKey"><img alt="" src="assets/map/caravans/boat.png">해로</span>
-        <span class="chosenKey">선택 경로</span></div>`)
+        <span class="chosenKey">선택 경로</span>${world.tilePoint?'<span>바닥 막대는 도로 · 점은 시설과 공사</span>':''}</div>`)
       const caption=stage.querySelector('#siteCaption')
       const describe=p=>{
+        if(!p)return
         const nation=all.get(p.nationId)?.name||p.nation
         const region=all.get(p.regionId)?.name||p.region
         const area=[...new Set([nation,region].filter(name=>name && name!==p.name))].map(place)
-        const status=p.id===node?'현 위치':p.id===destination?'목적지':kindLabel[p.kind]
+        const status=p.id===node&&(!currentTile||p.tile===playerPlace.tile)?'현 위치':p.id===destination?'목적지':kindLabel[p.kind]
         caption.innerHTML=[status+' #'+p.id,place(p.name),ports.has(p.id)?'항구':'',...area].filter(Boolean).join(' · ')
       }
       const update=e=>{
@@ -461,7 +513,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       camera={x:((1600+left)/2-x)/scale,y:(viewport/2-y)/scale}
     }
     const position=p=>pan((1600+left)/2-p.x*scale,viewport/2-p.y*scale)
-    const centre=local&&!world?points.get(node):points.get(moving?view.journey.destination:destination)??points.get(node)
+    const centre=world?(!moving?points.get(destination):null)??currentTile??points.get(node):
+      points.get(local?node:(moving?view.journey.destination:destination))??points.get(node)
     position(world && camera && ['larger','smaller'].includes(focus)?camera:centre)
     // Moving the map under a mouse press would lose the click.
     let pressed=false
@@ -504,6 +557,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       <div class="cityPanel paper">
       <h2>${icon('home')} ${place(view.city)}</h2>
       <div class="siteLinks">${infoButton(here.id)} <small>${place(here.nation||'')} ${short(here.region||'')}</small></div>
+      ${tileDetails(here.id)}
       <div class="townActions">${button('market',icon('market')+'시장 들어가기')}
       ${!view.story?.ended && !view.journey.active && view.settlement ? button('locals','현지 인물') : ''}</div>
       <hr><h3>현지 상장 시설</h3>

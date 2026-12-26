@@ -23,7 +23,9 @@ pub fn geography(ctx: &SimContext) -> Value {
         .map(|def| &def.key)
         .collect();
     let goods: Vec<_> = db.goods.iter().map(|g| g.key()).collect();
-    let nodes: Vec<_> = views::map(ctx)
+    let map = views::map(ctx);
+    let route_tiles: Vec<_> = map.routes.into_iter().map(|route| route.tiles).collect();
+    let nodes: Vec<_> = map
         .nodes
         .into_iter()
         .map(|n| {
@@ -43,7 +45,15 @@ pub fn geography(ctx: &SimContext) -> Value {
         .collect();
     // Same directed edge order as views::map. Variable charges require a live trip quote.
     json!({"nodes":nodes,"goods":goods,"baseFees":routes.base_fee,"mines":mines,
-        "seed":ctx.world.get::<fes_sim::SimClock>().seed.to_string()})
+        "map_tiles":views::map_tiles(ctx),"route_tiles":route_tiles,
+        "player_place":views::player_place(ctx),"seed":ctx.world.get::<fes_sim::SimClock>().seed.to_string()})
+}
+
+pub fn state(ctx: &SimContext) -> Value {
+    json!({
+        "land": views::map_tiles(ctx).and_then(|tiles| tiles.land),
+        "player_place": views::player_place(ctx),
+    })
 }
 
 pub fn listings(ctx: &SimContext) -> Value {

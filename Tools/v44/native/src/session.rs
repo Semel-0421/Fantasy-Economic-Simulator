@@ -495,9 +495,10 @@ impl Session {
                 return crate::journey::reachable(snap.game()?.0.context(), &r.payload);
             }
             "view" => return Ok(active()?.view.clone()),
-            "geography" | "mapListings" | "mapRoutes" | "macroReports" => {
+            "geography" | "atlasState" | "mapListings" | "mapRoutes" | "macroReports" => {
                 let read = |ctx: &fes_sim::context::SimContext| match r.op.as_str() {
                     "geography" => crate::atlas::geography(ctx),
+                    "atlasState" => crate::atlas::state(ctx),
                     "mapListings" => crate::atlas::listings(ctx),
                     "macroReports" => crate::insights::macro_reports(ctx),
                     _ => crate::atlas::plans(ctx, &r.payload),

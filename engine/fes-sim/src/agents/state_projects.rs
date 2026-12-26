@@ -14,6 +14,7 @@ use super::production::seed::SeedSite;
 use super::purses::PurseState;
 use crate::agents::road_works::RoadPlan;
 use crate::context::{Services, SimContext};
+use crate::economy::mining_rights::Founder;
 use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
@@ -349,7 +350,7 @@ impl Planner<'_> {
                 continue; // no tile of its land suits it
             };
             let site = SeedSite::new_at(self.world, project.node, def.index);
-            if FirstCosts::quote(self.world, (db, self.services), site).is_none() {
+            if FirstCosts::quote(self.world, (db, self.services), site, Founder::Nation).is_none() {
                 continue;
             }
             let ratio = self.output_dearness(project.node, def);
@@ -584,7 +585,7 @@ impl Planner<'_> {
     fn opening_costs(&self, p: &StateProject) -> Option<FirstCosts> {
         let db = self.db;
         let site = SeedSite::new_at(self.world, p.node, p.def_index);
-        let first = FirstCosts::quote(self.world, (db, self.services), site)?;
+        let first = FirstCosts::quote(self.world, (db, self.services), site, Founder::Nation)?;
         if first.total() == 0 {
             return Some(first);
         }

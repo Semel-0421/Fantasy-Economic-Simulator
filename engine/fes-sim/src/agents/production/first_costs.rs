@@ -3,7 +3,9 @@
 //! (user rule 2026-12-26).
 use super::seed::{buy_seed, seed_cost, SeedSite, SeedTaken};
 use crate::context::Services;
-use crate::economy::mining_rights::{first_fee, grant_first, mined_metal, MiningRightGranted};
+use crate::economy::mining_rights::{
+    first_fee, grant_first, mined_metal, Founder, MiningRightGranted,
+};
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
 
@@ -11,6 +13,7 @@ use fes_data::database::GameDatabase;
 pub(crate) struct FirstCosts {
     pub seed: i64,
     pub fee: i64,
+    pub founder: Founder,
 }
 
 impl FirstCosts {
@@ -19,10 +22,11 @@ impl FirstCosts {
         world: &WorldState,
         (db, services): (&GameDatabase, &Services),
         site: SeedSite,
+        founder: Founder,
     ) -> Option<Self> {
-        let fee = first_fee(world, services, site)?;
+        let fee = founder.pays(first_fee(world, services, site)?);
         let seed = seed_cost(world, services, db, site, &mut SeedTaken::new())?;
-        Some(Self { seed, fee })
+        Some(Self { seed, fee, founder })
     }
 
     pub fn total(self) -> i64 {
@@ -38,7 +42,8 @@ impl FirstCosts {
         opens: i32,
     ) -> Option<MiningRightGranted> {
         let def = world.get::<crate::agents::FacilityTable>().def_index[f];
-        let right = mined_metal(db, def).map(|_| grant_first(world, services, f, opens));
+        let right =
+            mined_metal(db, def).map(|_| grant_first(world, services, f, opens, self.founder));
         debug_assert!(
             right.is_none_or(|right| right.is_ok_and(|granted| granted.fee == self.fee)),
             "the first right costs its quote: {right:?}"

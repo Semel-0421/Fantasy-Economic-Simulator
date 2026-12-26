@@ -96,6 +96,25 @@ pub struct RightOffer {
     share: i64,
 }
 
+/// Who pays for the right a new mine opens with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Founder {
+    /// The owner of the mine, from the mine's coins.
+    #[default]
+    Owner,
+    /// The nation that sells the right founds the mine: it would pay itself, so no coin moves.
+    Nation,
+}
+
+impl Founder {
+    pub fn pays(self, fee: i64) -> i64 {
+        match self {
+            Self::Owner => fee,
+            Self::Nation => 0,
+        }
+    }
+}
+
 impl MiningRights {
     pub fn new(nations: usize) -> Self {
         let keys = nations * METALS;
@@ -513,8 +532,11 @@ pub(crate) fn grant_first(
     services: &Services,
     facility: usize,
     opens: i32,
+    founder: Founder,
 ) -> Result<MiningRightGranted, RightRefused> {
-    let offer = quote(world, services, facility)?.if_affordable(world, services, facility)?;
+    let mut offer = quote(world, services, facility)?;
+    offer.fee = founder.pays(offer.fee);
+    let offer = offer.if_affordable(world, services, facility)?;
     let rights = world.get_mut::<MiningRights>();
     if let Some(row) = rights.row(facility) {
         rights.remove_row(row);

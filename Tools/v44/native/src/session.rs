@@ -1447,7 +1447,7 @@ mod tests {
         assert_eq!(restored["journey"]["place"], road["journey"]["place"]);
         assert_eq!(restored["greetings"][key], "return");
         assert_eq!(std::fs::read(&old).unwrap(), old_bytes);
-        snapshot.view["greetings"][GREETING_NODES[1]] = json!("first");
+        snapshot.view["greetings"]["unknown-greeting-place"] = json!("first");
         snapshot.save(&old).unwrap();
         assert!(Snapshot::load(&old).is_err());
     }

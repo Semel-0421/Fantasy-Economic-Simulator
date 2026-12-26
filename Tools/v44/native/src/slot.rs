@@ -153,40 +153,15 @@ impl Snapshot {
         } else {
             &GREETING_NODES
         };
-        // An early walkTiles save could leave its origin greeting marked as "first".
-        let ctx = game.0.context();
-        let road_origin = fes_sim::views::player_place(ctx)
-            .filter(|place| place.on_the_road && place.destination < 0)
-            .filter(|place| {
-                ledger
-                    .iter()
-                    .rev()
-                    .find(|row| row["action"] == "walkTiles")
-                    .is_some_and(|row| {
-                        row["from"] == place.node
-                            && row["at"] == place.node
-                            && row["events"].as_array().is_some_and(|events| {
-                                events.iter().any(|event| {
-                                    event["kind"] == "walk" && event["tile"] == place.tile
-                                })
-                            })
-                    })
-            })
-            .map(|place| {
-                ctx.services
-                    .get::<fes_sim::world::NodeTable>()
-                    .key_of(place.node)
-            });
         for (key, phase) in greetings.as_object_mut().ok_or(INVALID)? {
             if !villages.contains(&key.as_str()) {
                 return Err(INVALID.into());
             }
             match phase.as_str() {
                 Some("return") => {}
-                Some("first")
-                    if view["settlement"]["nodeKey"] == key.as_str()
-                        && view["journey"]["active"] != true => {}
-                Some("first") if road_origin == Some(key.as_str()) => *phase = json!("return"),
+                Some("first") if view["settlement"]["nodeKey"] == key.as_str() => {}
+                // An old save can still list an introduction after the player has left.
+                Some("first") => *phase = json!("return"),
                 _ => return Err(INVALID.into()),
             }
         }
@@ -229,6 +204,94 @@ pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_greeting_recovers_after_walking_into_another_settlement() {
+        use fes_sim::{
+            CommandResult, SimContext, agents::PlayerState, commands::Command, world::NodeTable,
+        };
+
+        #[derive(Debug)]
+        struct StartAtVillage(i32);
+
+        impl Command for StartAtVillage {
+            fn validate(&self, _: &SimContext) -> CommandResult {
+                CommandResult::Ok
+            }
+
+            fn apply(&self, ctx: &mut SimContext) {
+                let c = ctx.services.get::<NodeTable>().continent[self.0 as usize] as usize;
+                let player = ctx.world.get_mut::<PlayerState>();
+                player.node = self.0;
+                player.coins[c] = 1_000_000;
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old-walk.slot");
+        let mut game = Game::new().unwrap();
+        let key = GREETING_NODES[0];
+        let destination = "bor_n1_r2_c1_v2";
+        let ctx = game.0.context();
+        let nodes = ctx.services.get::<NodeTable>();
+        let node = nodes.try_find(key).unwrap().0;
+        let map = ctx.services.map.tiles.as_ref().unwrap();
+        let tile_at = |key| {
+            map.node_key
+                .iter()
+                .position(|name| name.as_deref() == Some(key))
+                .unwrap()
+        };
+        let destination_tile = tile_at(destination);
+        let bare_tile = map
+            .neighbours(tile_at(key))
+            .find(|&tile| {
+                map.node_key[tile].is_none()
+                    && map.neighbours(tile).any(|near| near == destination_tile)
+            })
+            .expect("a bare tile between the two villages");
+
+        game.0.queue(Box::new(StartAtVillage(node)));
+        crate::session::check_report(&game.0.step().unwrap()).unwrap();
+        let mut ledger = Vec::new();
+        for tile in [bare_tile, destination_tile] {
+            crate::immediate::open(&mut game.0).unwrap();
+            let before = game.view().unwrap();
+            let walked = crate::journey::road_order(
+                &mut game.0,
+                "walkTiles",
+                &json!({"tiles":[tile],"guards":false}),
+            )
+            .unwrap();
+            crate::immediate::open(&mut game.0).unwrap();
+            let after = game.view().unwrap();
+            if tile == bare_tile {
+                assert!(after["settlement"].is_null());
+            }
+            ledger.push(json!({
+                "action":"walkTiles","from":before["node"],"at":after["node"],
+                "events":walked["events"],"week":after["week"],"balance":after["balance"]
+            }));
+        }
+        let before = game.view().unwrap();
+        let arrived = crate::journey::advance(&mut game.0).unwrap();
+        crate::immediate::open(&mut game.0).unwrap();
+        let after = game.view().unwrap();
+        assert_eq!(after["settlement"]["nodeKey"], destination);
+        ledger.push(json!({
+            "action":"advance","from":before["node"],"at":after["node"],
+            "events":arrived["events"],"week":after["week"],"balance":after["balance"]
+        }));
+
+        let mut snapshot = Snapshot::capture(&game, json!(ledger)).unwrap();
+        snapshot.view["greetings"][key] = json!("first");
+        snapshot.save(&path).unwrap();
+        let original = fs::read(&path).unwrap();
+        let restored = Snapshot::load(&path).unwrap();
+        assert_eq!(restored.view["greetings"][key], "return");
+        assert_eq!(restored.view["settlement"]["nodeKey"], destination);
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
 
     #[test]
     fn itinerary_round_trip_leaves_the_game_view_unchanged() {

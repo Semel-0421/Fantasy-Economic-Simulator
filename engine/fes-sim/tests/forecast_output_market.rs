@@ -318,6 +318,27 @@ fn a_first_recipe_without_inputs_does_not_hide_the_next_ones() {
     makers_sharing_a_cell(false);
 }
 
+/// A closed facility keeps its row: it makes nothing, so it is no maker of its cell.
+#[test]
+fn a_closed_facility_does_not_plan_its_cell() {
+    let mut sim = build();
+    let (living, ..) = share_a_cell(&mut sim, true);
+    let cell = first_output(&lines_of(sim.context()), living).unwrap() as usize;
+    sim.context_mut().world.get_mut::<FacilityTable>().level[living + 1] = 0;
+    sim.context_mut().clock_mut().turn = 13;
+    let mut system = DemandForecastSystem::default();
+    system.execute(sim.context_mut()).unwrap();
+    let values = system.live_values();
+    let makers = values
+        .iter()
+        .find(|v| v.name == "DemandForecastSystem.makers");
+    let plans: Vec<_> = makers.unwrap().values.chunks(5).map(|m| m[4]).collect();
+    let minimum = sim.context().services.database.config.forecast_min_plan;
+    assert!(plans[0] > minimum.raw(), "the living maker has buyers");
+    assert_eq!(plans.len(), 1, "one maker is left");
+    assert_eq!(sim.world().get::<DemandForecast>().plan[cell], plans[0]);
+}
+
 /// The forecast's stock counts a noble's lot, which the request fill buys (Plan 4m Task 3A).
 #[test]
 fn forecast_stock_counts_a_nobles_lot() {

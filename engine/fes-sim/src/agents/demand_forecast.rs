@@ -315,7 +315,8 @@ impl DemandForecastSystem {
         self.makers_at.fill(-1);
         self.capacity.fill(0);
         let facilities = world.get::<FacilityTable>();
-        for f in (0..facilities.count()).filter(|&f| !is_closing(world, f)) {
+        let makes = |&f: &usize| facilities.level[f] > 0 && !is_closing(world, f);
+        for f in (0..facilities.count()).filter(makes) {
             self.list_maker(facilities, db, lines, f);
         }
         for m in &self.makers {

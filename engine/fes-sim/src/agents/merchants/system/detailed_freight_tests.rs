@@ -515,6 +515,45 @@ mod raids {
     }
 
     #[test]
+    fn what_the_insurer_cannot_pay_is_its_debt_to_the_owner() {
+        use crate::agents::intermediation::{Debt, DebtKind};
+        let mut rig = Rig::new();
+        let trip = prepare(&mut rig);
+        let group = Account::Group(trip.group);
+        let (route, good, node) = (trip.route, trip.good, trip.node);
+        let (insurer, currency, turn) = with_raid_job(&mut rig, &trip, raid_rules, |job, a| {
+            job.add_cargo(a, good, own_lot(60, group, node));
+            job.s.group_cash[trip.group as usize] = 100_000;
+            let insurer = job.insurer(node);
+            // The premium alone does not cover the claim.
+            match insurer {
+                Account::Group(guild) => job.s.group_cash[guild as usize] = 0,
+                Account::Households(home) => job.s.household_cash[home as usize] = 0,
+                _ => unreachable!("an insurer is a guild or the households"),
+            }
+            job.depart(a, node, route);
+            (insurer, job.p.continent[node as usize], job.r.turn)
+        });
+        let world = rig.sim.world();
+        let accruals = world.journal.accruals().iter();
+        let mut unpaid = accruals.filter(|entry| entry.kind == TransferKind::Claim);
+        let outstanding = unpaid.next().expect("an unpaid part").amount;
+        assert!(outstanding > 0 && unpaid.next().is_none());
+        assert_eq!(
+            world.get::<ContractTable>().intermediation.debts,
+            [Debt {
+                debtor: insurer,
+                creditor: group,
+                currency,
+                kind: DebtKind::Claim,
+                accrual_turn: turn,
+                row: Some(rig.group as i32),
+                outstanding,
+            }]
+        );
+    }
+
+    #[test]
     fn an_unaffordable_premium_leaves_the_group_and_reserves_untouched() {
         let mut rig = Rig::new();
         let trip = prepare(&mut rig);

@@ -3,9 +3,12 @@ use super::hiring::{pay_from_unit_with, payroll_employer, Conversion, EmployerRo
 use super::partnership::call::Funding;
 use super::partnership::purse::tagged_debt_paid;
 use super::tax::{pay_company_refund, pay_company_tax};
+use super::tax_books::account_currency;
 use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::merchants::exits::on_own_account;
 use crate::agents::ContractTable;
+use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
+use crate::economy::CurrencyState;
 use crate::probe::Counter;
 use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{NodeTable, WorldState};
@@ -62,9 +65,10 @@ pub(crate) fn collect_arrears(
                 && !paid_by_rank(world, debt)
                 && match debt.kind {
                     DebtKind::Toll => true,
-                    DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => {
-                        debt.accrual_turn < week
-                    }
+                    DebtKind::Tax
+                    | DebtKind::TaxRefund
+                    | DebtKind::SeveranceTax
+                    | DebtKind::Claim => debt.accrual_turn < week,
                     _ => false,
                 }
         })
@@ -139,6 +143,7 @@ fn pay_claim(
                 world, nodes, conversion, debt,
             );
         }
+        DebtKind::Claim => return pay_insurance_claim(world, nodes, conversion, debt),
         DebtKind::Toll
             if linked_toll || matches!(debt.debtor, Account::Group(_) | Account::Facility(_)) =>
         {
@@ -148,6 +153,38 @@ fn pay_claim(
         _ => unreachable!("claim outside the weekly collector"),
     };
     pay_from_unit_with(world, nodes, Some(conversion), debt, kind, funding)
+}
+
+/// The insurer's own coins pay the claim, in its currency. The insured bears the exchange fee, as
+/// it does when a claim is paid at once.
+fn pay_insurance_claim(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    debt: &Debt,
+) -> i64 {
+    let to = match debt.creditor {
+        Account::Player(currency) => Some(currency),
+        insured => account_currency(world, nodes, insured),
+    };
+    let Some(to) = to else {
+        return 0;
+    };
+    let rates = world.get::<CurrencyState>();
+    let payment = ExchangePayment {
+        pair: (debt.currency, to),
+        payer: debt.debtor,
+        payee: debt.creditor,
+        amount: debt.outstanding,
+        destination_limit: i64::MAX,
+        rate: rates.rate(debt.currency as usize, to as usize),
+        fee_rate: conversion.fee_rate,
+        fee_payer: FeePayer::Recipient,
+        kind: TransferKind::Claim,
+        turn: world.get::<SimClock>().turn,
+    };
+    let fill = conversion.budget.convert_and_pay(world, payment);
+    fill.map_or(0, |fill| fill.source)
 }
 
 pub(super) fn operating_cost_kind(kind: DebtKind) -> Option<TransferKind> {
@@ -288,6 +325,9 @@ fn paid_by_rank(world: &WorldState, debt: &Debt) -> bool {
     debt.kind != DebtKind::Toll
         && matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
 }
+
+#[cfg(test)]
+mod claim_tests;
 
 #[cfg(test)]
 mod tests {

@@ -467,7 +467,7 @@ impl DetailedJob<'_> {
         );
     }
 
-    fn accrue_job_debt(
+    pub(super) fn accrue_job_debt(
         &mut self,
         row: usize,
         debtor: Account,

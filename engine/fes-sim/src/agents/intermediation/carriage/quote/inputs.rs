@@ -1,6 +1,7 @@
 //! Inputs reused across read-only quotes against the same carrying commitments.
-use super::{group_utilisation, AggregateRoute};
+use super::AggregateRoute;
 use crate::agents::cargo::{merchant_holder, CargoCapacity, CargoLot};
+use crate::agents::intermediation::carriage::utilisation::Fleets;
 use crate::agents::intermediation::carriage::{route_fee, vehicle_upkeep};
 use crate::agents::intermediation::SettlementStatus;
 use crate::agents::merchants::statics::unit_factor;
@@ -59,6 +60,7 @@ pub(crate) struct CarriageQuoteInputs {
     capacities: RefCell<BTreeMap<i32, CargoCapacity>>,
     routes: RefCell<Routes>,
     utilisation: RefCell<BTreeMap<i32, (i64, i64)>>,
+    fleets: Arc<Fleets>,
 }
 
 impl CarriageQuoteInputs {
@@ -75,6 +77,7 @@ impl CarriageQuoteInputs {
             capacities: RefCell::default(),
             routes: RefCell::default(),
             utilisation: RefCell::default(),
+            fleets: Arc::default(),
         };
         inputs.add_commitments(ctx, i32::MIN);
         inputs
@@ -95,6 +98,7 @@ impl CarriageQuoteInputs {
             capacities: RefCell::default(),
             routes: RefCell::default(),
             utilisation: RefCell::default(),
+            fleets: Arc::clone(&self.fleets),
         }
     }
 
@@ -256,7 +260,7 @@ impl CarriageQuoteInputs {
             .utilisation
             .borrow_mut()
             .entry(carrier)
-            .or_insert_with(|| group_utilisation(ctx, carrier))
+            .or_insert_with(|| self.fleets.utilisation(ctx, carrier))
     }
 
     pub(in crate::agents::intermediation::carriage) fn cargo(
@@ -408,7 +412,7 @@ impl CarriageQuoteInputs {
     pub(crate) fn initial_rates(ctx: &SimContext) -> BTreeMap<i32, (i64, i64)> {
         let count = ctx.world.get::<crate::agents::GroupTable>().kind.len();
         (0..count as i32)
-            .map(|g| (g, group_utilisation(ctx, g)))
+            .map(|g| (g, super::group_utilisation(ctx, g)))
             .collect()
     }
     pub(crate) fn quoted_rates(&self) -> BTreeMap<i32, (i64, i64)> {

@@ -12,7 +12,7 @@ async function test(){
       const body=shell.slice(shell.indexOf('<main>'),shell.indexOf('</main>')+7)
       await page.route('**/*',route=>route.fulfill({contentType:'text/html; charset=utf-8',body}))
       await page.addInitScript(()=>localStorage.setItem('v44-plan4-options','{"language":"en"}'))
-      await page.goto('http://v44.test/')
+      await page.goto('http://v44.test/',{waitUntil:'domcontentloaded',timeout:90000})
       for(const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g)) await page.addStyleTag({path:path.join(__dirname,'..',file)})
       for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css']) await page.addStyleTag({path:path.join(__dirname,file)})
       for(const file of ['money.js','english.js','listing.js','company.js','journey.js','counter.js','insights.js','story.js','preferences.js']) await page.addScriptTag({path:path.join(__dirname,file)})

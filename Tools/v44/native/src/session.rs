@@ -410,11 +410,16 @@ impl Session {
             | "plannedJourney"
             | "walkTiles"
             | "leaveGoods" => {
+                let journey = &snap.view["journey"];
+                if matches!(
+                    r.op.as_str(),
+                    "previewCounter" | "counter" | "previewTake" | "take"
+                ) && (journey["active"] == true || journey["place"]["onTheRoad"] == true)
+                {
+                    return Err("이동이 끝난 뒤 이용하세요.".into());
+                }
                 let mut row = match r.op.as_str() {
                     "previewCounter" | "counter" => {
-                        if snap.view["journey"]["active"] == true {
-                            return Err("이동이 끝난 뒤 이용하세요.".into());
-                        }
                         let commit = r.op == "counter";
                         let result = if r.payload.get("bank").is_some() {
                             crate::bank::execute(

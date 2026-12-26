@@ -333,6 +333,13 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       }
       render(v,'group')
     }
+    if((v.journey.active||v.journey.place?.onTheRoad) && group!==groups.length-2){
+      stage.innerHTML=`<section class="paper counterList">${menu}</section>
+        <section class="paper counterForm"><p role="status">이동을 마친 뒤 신청할 수 있습니다.</p></section>`
+      byId('group').onchange=changeGroup
+      ;(byId(focus)??byId('group')).focus()
+      return
+    }
     if(group===groups.length && v.privateBanks?.length){
       bankDetails(v,menu)
       byId('group').onchange=changeGroup

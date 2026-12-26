@@ -148,3 +148,46 @@ test('bond forms show and fill the snapshot minimum while keeping exact input di
     assert.throws(()=>counter.payload(),/금액/)
   }
 })
+
+test('a bare road hides the old bank and order forms but keeps the wallet accessible',()=>{
+  const {counter,view,stage}=setup(1)
+  view.journey={active:false,place:{onTheRoad:true}}
+  view.settlement=null
+  view.privateBanks=[{bank:3,nation:0,lender:-4,branch:true,local:true,terms:[],rights:[],
+    orders:[{op:'TakeLoan',title:'대출 신청'}]}]
+  counter.reset(9)
+  counter.render(view)
+  assert.doesNotMatch(stage.innerHTML,/현지 지점 있음|id="bankOrder"|id="previewCounter"/)
+  assert.match(stage.innerHTML,/이동을 마친 뒤 신청할 수 있습니다/)
+  counter.reset(1)
+  counter.render(view)
+  assert.doesNotMatch(stage.innerHTML,/<form|id="doBankTransfer"/)
+  counter.reset(7)
+  counter.render(view)
+  assert.match(stage.innerHTML,/자산·부채 및 보유 내역/)
+})
+
+test('requests on a bare road show travel status without listing the origin offers',()=>{
+  let listed=[]
+  const listing={
+    html(rows){listed=rows;return rows.map(q=>q.city).join('')},
+    chosen(){return listed[0]},
+    bind(){}
+  }
+  const createJourney=vm.runInNewContext(fs.readFileSync(__dirname+'/journey.js','utf8')+'\ncreateJourney',{
+    window:{v44Money:require('./money.js')},createListing:()=>listing
+  })
+  const stage={querySelector(){return {}}}
+  const trips=createJourney({stage,atlas:{place:String},button:(id,text)=>'<button id="'+id+'">'+text+'</button>',
+    icon:()=>'',label:r=>String(r.good),number:String,byId:()=>({focus(){}})})
+  const request={id:5,city:'Old Market',node:2,turnsAway:1,reward:10,deadline:9,good:1}
+  const v={node:0,week:5,journey:{active:false,place:{onTheRoad:true}},
+    atlas:{routes:[]},board:{requests:[request],lot:null},goods:[]}
+  trips.board(v)
+  assert.deepEqual([...listed],[])
+  assert.match(stage.innerHTML,/이동 중에는 수락할 수 없습니다/)
+  assert.doesNotMatch(stage.innerHTML,/Old Market|id="previewTake"/)
+  trips.board({...v,board:{...v.board,lot:{...request,qty:1,bond:2}}})
+  assert.match(stage.innerHTML,/진행 중인 계약/)
+  assert.doesNotMatch(stage.innerHTML,/id="previewTake"/)
+})

@@ -39,18 +39,18 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     const {lot}=v.board
     shown=v
     weeks=earliest(v)
-    const list=requests.html([...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks)))
-    const locked=lot || v.journey.active
+    const moving=v.journey.active||v.journey.place?.onTheRoad
+    const list=requests.html(moving?[]:[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks)))
     const terms=()=>{
       const r=requests.chosen()
       return `<h2>${lot?'진행 중인 계약':'의뢰 조건'}</h2>
       ${lot?contract(v,lot)+`<p>수레 보유량 · ${v.goods.find(g=>g.good===lot.good)?.holding??'미확인'}</p>
         <p>이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.</p>`:
-        r?`<h3>${label(r)} · 의뢰 ${r.id}</h3><dl>
+        moving?'<p role="status">이동 중에는 수락할 수 없습니다.</p>':r?`<h3>${label(r)} · 의뢰 ${r.id}</h3><dl>
         ${line('의뢰인',r.posterKind?'정착지':'시설')}${line('납품처',atlas.place(r.city))}
         ${line('거리',r.turnsAway+'주')}${line('최소 등급',grade[r.minGrade]??'미확인')}
         ${line('개당 보수',money(r.reward))}${line('기한',r.deadline+'주차')}</dl>
-        ${deadline(v,r)}${locked?'<p>이동 중에는 수락할 수 없습니다.</p>':`<form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`}`:'수락 가능한 의뢰가 없습니다.'}
+        ${deadline(v,r)}<form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`:'수락 가능한 의뢰가 없습니다.'}
       <hr>${r||lot?button('destination','납품처 지도'):''}`
     }
     stage.innerHTML=`<section class="paper listings"><h2>${icon('ledger')} 납품 의뢰</h2>

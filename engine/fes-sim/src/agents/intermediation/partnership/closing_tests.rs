@@ -9,7 +9,8 @@ use crate::agents::intermediation::custody::ClaimCause;
 use crate::agents::intermediation::hiring::lifecycle::{release, row_available};
 use crate::agents::intermediation::partnership::quarter::settle_members;
 use crate::agents::intermediation::{
-    CarriageIntake, CarriageProgress, CarriageTerms, Debt, DebtKind,
+    CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms, Debt, DebtKind,
+    LateLiability,
 };
 use crate::agents::intermediation::{CarriageTollArrear, RiskTerms, SettlementStatus};
 use crate::agents::merchants::exits::dormancy::note_bankruptcy;
@@ -324,6 +325,47 @@ fn freight() -> CarriageTerms {
         settlements: Vec::new(),
         closed_turn: None,
     }
+}
+
+#[test]
+fn the_interest_on_an_open_delay_penalty_is_a_debt_of_the_company() {
+    let mut firm = Firm::trading().partner(0, 100, 0, 0);
+    let (row, carrier) = (firm.rows[0], Account::Group(firm.company));
+    let currency = firm.currency();
+    let table = firm.table_mut();
+    let terms = CarriageTerms {
+        carrier,
+        currency,
+        penalty: 100,
+        ..freight()
+    };
+    table.intermediation.carriage.insert(0, terms);
+    let load = CarriageAssignment {
+        row,
+        destination: 0,
+        good: 0,
+        deadline_value: None,
+        replacement_losses: Vec::new(),
+    };
+    table.detailed_carriage.insert(0, load);
+    let mut progress = CarriageProgress::new(CarriageIntake::MarketShelf, 0, 0);
+    progress.penalties_paid = 40;
+    table.carriage_progress.insert(0, progress);
+    let owed = |firm: &Firm| (firm.figures().debts, firm.assets(0).tagged_debts);
+    assert_eq!(owed(&firm), (60, 60));
+
+    let late = LateLiability {
+        damages_interest: 5,
+        penalty_interest: 7,
+        ..LateLiability::since(OPENING)
+    };
+    let progress = &mut firm.table_mut().carriage_progress;
+    let progress = progress.get_mut(&0).unwrap();
+    progress.late_liability = Some(late);
+    assert_eq!(owed(&firm), (67, 67));
+    let progress = &mut firm.table_mut().carriage_progress;
+    progress.get_mut(&0).unwrap().penalties_paid = 100;
+    assert_eq!(owed(&firm), (7, 7));
 }
 
 #[test]

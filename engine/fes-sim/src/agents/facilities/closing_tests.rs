@@ -326,7 +326,7 @@ fn an_emptied_warehouse_row_is_nothing_to_sell() {
     let cargo = sim.context_mut().world.get_mut::<CargoTable>();
     cargo.change(holder, 0, 3);
     cargo.change(holder, 0, -3);
-    assert_eq!(warehouse_goods(sim.world(), f), BTreeMap::new());
+    assert_eq!(warehouse_goods(sim.world(), f), []);
     assert!(is_free(&sim, f));
     close(&mut sim, f);
 }

@@ -99,16 +99,9 @@ fn stores_fit(world: &WorldState, nodes: &NodeTable, f: usize) -> bool {
 }
 
 /// The facility's own units in its warehouse, by good.
-fn warehouse_goods(world: &WorldState, f: usize) -> BTreeMap<i32, i32> {
-    let row = Account::Facility(f as i32);
-    let mut goods = BTreeMap::new();
-    for (holder, good, lot) in world.get::<CargoTable>().basis_lots() {
-        let own = lot.title().is_none_or(|title| title == row);
-        if holder == warehouse_holder(f as i32) && own && lot.units > 0 {
-            *goods.entry(good).or_default() += lot.units;
-        }
-    }
-    goods
+fn warehouse_goods(world: &WorldState, f: usize) -> Vec<(i32, i32)> {
+    let cargo = world.get::<CargoTable>();
+    cargo.collect_owned(warehouse_holder(f as i32))
 }
 
 fn consign_warehouse(world: &mut WorldState, nodes: &NodeTable, f: usize) {

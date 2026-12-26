@@ -172,7 +172,7 @@ fn coins_hold_through_a_margin_quarter() {
 use common::banks::player_deposits;
 use fes_sim::agents::trade_place::{cost_across, unified_exchange};
 use fes_sim::agents::{BankState, GroupTable, PlayerState};
-use fes_sim::commands::securities::{BuyShare, SellShare};
+use fes_sim::commands::securities::{BuyShare, BuyVentureShare, SellShare};
 use fes_sim::commands::{Command, RejectCode};
 
 use fes_sim::world::{NodeBanks, NodeTable};
@@ -809,6 +809,48 @@ fn stock_market_views_cover_every_continent_and_nation() {
         views::exchange_of(sim.context(), far).is_empty(),
         "far shares away from an exchange"
     );
+}
+
+#[test]
+fn listed_ventures_are_what_their_orders_trade() {
+    let mut sim = fullscale_opening();
+    let p = places(&sim);
+    let (nodes, banks) = node_tables(&sim);
+    let far = sim.world().get::<AssetMarkets>().nation_continent[p.far_nation as usize];
+    let near = p.continent as i32;
+    give_player(&mut sim, p.continent, 1_000_000_000);
+    let buy = |venture, count| BuyVentureShare { venture, count };
+    let listed = |sim: &Simulation, continent| views::venture_exchange_of(sim.context(), continent);
+
+    stand_at(&mut sim, p.branch);
+    let rows = listed(&sim, near);
+    assert!(!rows.is_empty() && listed(&sim, far).is_empty());
+    assert_eq!(views::venture_exchange(sim.context()), rows);
+    for row in &rows {
+        let ends = [row.port, row.destination].map(|n| nodes.continent[n as usize]);
+        assert!(ends[0] == near && row.port != row.destination, "{row:?}");
+        assert_eq!((row.continent, row.held), (near, 0));
+        assert!(code_of(&buy(row.venture, row.on_offer), &sim).is_none());
+        assert!(code_of(&buy(row.venture, row.on_offer + 1), &sim).is_some());
+    }
+    let first = rows[0];
+    let purse = sim.world().get::<PlayerState>().coins[p.continent];
+    buy(first.venture, 3).apply(sim.context_mut());
+    let paid = purse - sim.world().get::<PlayerState>().coins[p.continent];
+    assert_eq!(paid, 3 * first.price);
+    let now = listed(&sim, near)[0];
+    assert_eq!((now.held, now.on_offer), (3, first.on_offer - 3));
+
+    // Where the exchange refuses the order there is no row either.
+    stand_at(&mut sim, p.village);
+    assert!(code_of(&buy(first.venture, 1), &sim).is_some());
+    assert!(listed(&sim, near).is_empty() && listed(&sim, far).is_empty());
+    stand_at(&mut sim, unified_exchange(&nodes, &banks, p.b));
+    assert!(listed(&sim, far).iter().all(|row| row.continent == far));
+    // A continent without a venture has an empty list.
+    let ventures = sim.world().get::<VentureTable>();
+    let none = (0..=nodes.continent_count()).find(|c| !ventures.continent.contains(c));
+    assert!(listed(&sim, none.unwrap()).is_empty());
 }
 
 // ---- Task 8: asset credit is private ----

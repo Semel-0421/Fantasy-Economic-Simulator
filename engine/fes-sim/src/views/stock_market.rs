@@ -1,12 +1,13 @@
 //! What the screens read of the continents' stock markets (DEC-152): one row a continent with
 //! its published figures, the unified exchanges, the listings of a continent where the player can
 //! trade them, a bank's margin terms and the year's share income.
-use crate::agents::asset_prices::{share_price, Refs, PLAYER_HOLDER};
+use crate::agents::asset_prices::{share_price, venture_price, Refs, PLAYER_HOLDER};
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
-use crate::agents::securities::{AssetMarkets, ShareTable, ShortLicences};
+use crate::agents::securities::{AssetMarkets, ShareTable, ShortLicences, VentureTable};
 use crate::agents::share_capital::listing_room;
 use crate::agents::share_income::{share_income_tax, ShareIncome};
 use crate::agents::trade_place::{trade_place, unified_exchange, TradePlace};
+use crate::agents::ventures::household_shares;
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodeTable};
 use fes_core::Fx;
@@ -66,11 +67,56 @@ pub fn exchange_of(ctx: &SimContext, continent: i32) -> Vec<ListingView> {
         .collect()
 }
 
+fn player_continent(ctx: &SimContext) -> i32 {
+    let p = ctx.world.get::<crate::agents::PlayerState>();
+    ctx.services.get::<NodeTable>().continent[p.node as usize]
+}
+
 /// The listings of the continent the player stands on.
 pub fn exchange(ctx: &SimContext) -> Vec<ListingView> {
-    let p = ctx.world.get::<crate::agents::PlayerState>();
-    let continent = ctx.services.get::<NodeTable>().continent[p.node as usize];
-    exchange_of(ctx, continent)
+    exchange_of(ctx, player_continent(ctx))
+}
+
+/// A trading venture listed at its continent's exchange.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct VentureListingView {
+    pub venture: i32,
+    /// The node it sails from and the far port its charter names.
+    pub port: i32,
+    pub destination: i32,
+    /// Coins per share at today's price.
+    pub price: i64,
+    pub held: i32,
+    /// The most shares one purchase can ask for.
+    pub on_offer: i32,
+    pub continent: i32,
+}
+
+/// The ventures of `continent`, empty where the player cannot trade them.
+pub fn venture_exchange_of(ctx: &SimContext, continent: i32) -> Vec<VentureListingView> {
+    if trade_place(ctx, continent).is_err() {
+        return Vec::new();
+    }
+    let (world, config) = (&ctx.world, &ctx.services.database.config);
+    let table = world.get::<VentureTable>();
+    (0..table.count())
+        .filter(|&v| table.continent[v] == continent)
+        .map(|v| VentureListingView {
+            venture: v as i32,
+            port: table.port[v],
+            destination: table.far[v],
+            price: venture_price(world, config, v),
+            held: table.player_shares[v],
+            on_offer: household_shares(world, config, v).max(0),
+            continent,
+        })
+        .collect()
+}
+
+/// The ventures of the continent the player stands on.
+pub fn venture_exchange(ctx: &SimContext) -> Vec<VentureListingView> {
+    venture_exchange_of(ctx, player_continent(ctx))
 }
 
 /// One continent's stock market as published each quarter (P4).

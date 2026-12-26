@@ -436,6 +436,30 @@ fn shares_and_reference_prices() {
     ]);
 }
 
+fn accrue_in(world: &mut WorldState, weeks_from_now: i32) {
+    let week = world.get::<crate::SimClock>().turn + weeks_from_now;
+    world.journal.accrue(Accrual {
+        week,
+        payer: Account::Households(0),
+        payee: Account::Households(1),
+        amount: 1,
+        kind: TransferKind::Fee,
+    });
+}
+
+/// The weekly readings stop at the first accrual of another week.
+#[test]
+fn weeks_of_accruals() {
+    refuse(&[
+        ("a week after the clock", |w| accrue_in(w, 1)),
+        ("a week that falls", |w| {
+            accrue_in(w, 0);
+            accrue_in(w, -1);
+        }),
+    ]);
+    check(&[("this week again", |w| accrue_in(w, 0))], false);
+}
+
 /// What the engine can write at the edge of a setting or of a figure's range.
 #[test]
 fn unusual_states_of_the_engine_load() {

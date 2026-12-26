@@ -1,0 +1,802 @@
+{
+ "c1/clouds_far": {
+  "date": "2026-12-25",
+  "sha12": "890ee59bf025"
+ },
+ "c1/clouds_near": {
+  "date": "2026-12-25",
+  "sha12": "8de1028b1bc9"
+ },
+ "c1/fog_a": {
+  "date": "2026-12-25",
+  "sha12": "27654663ef1a"
+ },
+ "c1/fog_b": {
+  "date": "2026-12-25",
+  "sha12": "38822476854a"
+ },
+ "c1/ground": {
+  "date": "2026-12-25",
+  "sha12": "2b7bcfdd1b48"
+ },
+ "c1/handcart_empty": {
+  "date": "2026-12-25",
+  "sha12": "e00623364f5c"
+ },
+ "c1/hills": {
+  "date": "2026-12-25",
+  "sha12": "6617bfda8703"
+ },
+ "c1/houses": {
+  "date": "2026-12-25",
+  "sha12": "5f51ec755892"
+ },
+ "c1/sky": {
+  "date": "2026-12-25",
+  "sha12": "6960cc096bab"
+ },
+ "c1/smoke_0": {
+  "date": "2026-12-25",
+  "sha12": "72ec7e6b1af1"
+ },
+ "c1/smoke_1": {
+  "date": "2026-12-25",
+  "sha12": "f175b7d90a15"
+ },
+ "c1/smoke_2": {
+  "date": "2026-12-25",
+  "sha12": "e1afc256e34b"
+ },
+ "c1/smoke_3": {
+  "date": "2026-12-25",
+  "sha12": "edd9b163fd68"
+ },
+ "c1/sun": {
+  "date": "2026-12-25",
+  "sha12": "5c14b0d74bda"
+ },
+ "c1/sun_glow": {
+  "date": "2026-12-25",
+  "sha12": "1999a9ec2eea"
+ },
+ "c1/window_glow": {
+  "date": "2026-12-25",
+  "sha12": "9ccff5eab694"
+ },
+ "c1/window_halo": {
+  "date": "2026-12-25",
+  "sha12": "5678b201e45f"
+ },
+ "c1/window_pane": {
+  "date": "2026-12-25",
+  "sha12": "855728d74189"
+ },
+ "c2/candle": {
+  "date": "2026-12-24",
+  "sha12": "52954d29e4d1"
+ },
+ "c2/coin": {
+  "date": "2026-12-24",
+  "sha12": "8b422f909016"
+ },
+ "c2/coin_shadows": {
+  "date": "2026-12-24",
+  "sha12": "de4410d8d971"
+ },
+ "c2/dark": {
+  "date": "2026-12-24",
+  "sha12": "5a0ce261608d"
+ },
+ "c2/dark_1": {
+  "date": "2026-12-24",
+  "sha12": "98eb1c9bfbe0"
+ },
+ "c2/dark_2": {
+  "date": "2026-12-24",
+  "sha12": "7e100a74c65e"
+ },
+ "c2/desk": {
+  "date": "2026-12-24",
+  "sha12": "6e3b3e589c4c"
+ },
+ "c2/glow": {
+  "date": "2026-12-24",
+  "sha12": "6d457c2f5d90"
+ },
+ "c2/hand_push_0": {
+  "date": "2026-12-24",
+  "sha12": "10d82c7e765f"
+ },
+ "c2/hand_push_1": {
+  "date": "2026-12-24",
+  "sha12": "5a7cde0c6c15"
+ },
+ "c2/hand_push_2": {
+  "date": "2026-12-24",
+  "sha12": "61322acded50"
+ },
+ "c2/hand_quill_0": {
+  "date": "2026-12-24",
+  "sha12": "4d7cca0ed8bd"
+ },
+ "c2/hand_quill_1": {
+  "date": "2026-12-24",
+  "sha12": "3566d00a1f75"
+ },
+ "c2/hand_quill_2": {
+  "date": "2026-12-24",
+  "sha12": "9bc56cf05f76"
+ },
+ "c2/hand_quill_3": {
+  "date": "2026-12-24",
+  "sha12": "9fc2d22941bf"
+ },
+ "c2/signature_0": {
+  "date": "2026-12-24",
+  "sha12": "472edc122414"
+ },
+ "c2/signature_1": {
+  "date": "2026-12-24",
+  "sha12": "3e7fe8715abf"
+ },
+ "c2/sparkle": {
+  "date": "2026-12-24",
+  "sha12": "afd6ad752007"
+ },
+ "c3/buildings": {
+  "date": "2026-12-24",
+  "sha12": "d246b23b2ab2"
+ },
+ "c3/cart": {
+  "date": "2026-12-25",
+  "sha12": "bc8d0a3894d6"
+ },
+ "c3/cart_wobble": {
+  "date": "2026-12-25",
+  "sha12": "8e81f099a3f9"
+ },
+ "c3/counter_top": {
+  "date": "2026-12-24",
+  "sha12": "24d3c1aecc6a"
+ },
+ "c3/crate": {
+  "date": "2026-12-24",
+  "sha12": "f13f065ea2ec"
+ },
+ "c3/crate_top": {
+  "date": "2026-12-24",
+  "sha12": "46b1a4ad0dd7"
+ },
+ "c3/ground": {
+  "date": "2026-12-25",
+  "sha12": "70575439e37e"
+ },
+ "c3/hand_trade": {
+  "date": "2026-12-24",
+  "sha12": "20a1f03fb253"
+ },
+ "c3/hero_load_0": {
+  "date": "2026-12-24",
+  "sha12": "8c0abfb07685"
+ },
+ "c3/hero_load_1": {
+  "date": "2026-12-25",
+  "sha12": "a89a50be22f4"
+ },
+ "c3/hero_load_2": {
+  "date": "2026-12-24",
+  "sha12": "096801e5f784"
+ },
+ "c3/hero_load_3": {
+  "date": "2026-12-25",
+  "sha12": "356580b7725e"
+ },
+ "c3/hero_load_4": {
+  "date": "2026-12-24",
+  "sha12": "0444e73b3f95"
+ },
+ "c3/hero_load_5": {
+  "date": "2026-12-24",
+  "sha12": "77e626571a18"
+ },
+ "c3/merchant": {
+  "date": "2026-12-24",
+  "sha12": "641d784b1d90"
+ },
+ "c3/pennant": {
+  "date": "2026-12-24",
+  "sha12": "fd61195f082c"
+ },
+ "c3/sky": {
+  "date": "2026-12-24",
+  "sha12": "d09d09a9cc0c"
+ },
+ "c3/stalls": {
+  "date": "2026-12-24",
+  "sha12": "c7e3d8e2dfdb"
+ },
+ "c3/valance_red": {
+  "date": "2026-12-24",
+  "sha12": "a219f65e0f06"
+ },
+ "c3/valance_teal": {
+  "date": "2026-12-24",
+  "sha12": "620c032ed72d"
+ },
+ "c4/cart_back": {
+  "date": "2026-12-24",
+  "sha12": "43dc20c1f327"
+ },
+ "c4/field": {
+  "date": "2026-12-24",
+  "sha12": "bd132b81302a"
+ },
+ "c4/ground": {
+  "date": "2026-12-24",
+  "sha12": "4b6a8d2d216a"
+ },
+ "c4/hero_pull_0": {
+  "date": "2026-12-24",
+  "sha12": "75a20b7174b1"
+ },
+ "c4/hero_pull_1": {
+  "date": "2026-12-24",
+  "sha12": "3ace6e32a63c"
+ },
+ "c4/hero_pull_2": {
+  "date": "2026-12-24",
+  "sha12": "10c0fed6782a"
+ },
+ "c4/hero_pull_3": {
+  "date": "2026-12-24",
+  "sha12": "8d61e0dbb5b5"
+ },
+ "c4/hero_pull_4": {
+  "date": "2026-12-24",
+  "sha12": "6c22f3430763"
+ },
+ "c4/luna_0": {
+  "date": "2026-12-26",
+  "sha12": "0b2fcffc3ec9"
+ },
+ "c4/luna_1": {
+  "date": "2026-12-26",
+  "sha12": "8bc1c3f42d80"
+ },
+ "c4/luna_2": {
+  "date": "2026-12-26",
+  "sha12": "8a252c5246ef"
+ },
+ "c4/luna_3": {
+  "date": "2026-12-26",
+  "sha12": "54198d189d64"
+ },
+ "c4/luna_4": {
+  "date": "2026-12-26",
+  "sha12": "8c6d01cb17ac"
+ },
+ "c4/portcullis": {
+  "date": "2026-12-24",
+  "sha12": "616e6d1e02c4"
+ },
+ "c4/sky": {
+  "date": "2026-12-24",
+  "sha12": "fdea5ff885fe"
+ },
+ "c4/sparkle": {
+  "date": "2026-12-24",
+  "sha12": "93e1a0911df9"
+ },
+ "c4/wall": {
+  "date": "2026-12-24",
+  "sha12": "8eb5491af0cd"
+ },
+ "c4/wheel_back": {
+  "date": "2026-12-24",
+  "sha12": "14323613324f"
+ },
+ "c5/eyes": {
+  "date": "2026-12-24",
+  "sha12": "b492d9336f1d"
+ },
+ "c5/far_autumn": {
+  "date": "2026-12-24",
+  "sha12": "84d733ffba0c"
+ },
+ "c5/far_spring": {
+  "date": "2026-12-24",
+  "sha12": "0286188b1af4"
+ },
+ "c5/far_summer": {
+  "date": "2026-12-24",
+  "sha12": "2b512fd593b9"
+ },
+ "c5/far_winter": {
+  "date": "2026-12-24",
+  "sha12": "41f5968ee2a3"
+ },
+ "c5/ground_autumn": {
+  "date": "2026-12-24",
+  "sha12": "580a24661d1c"
+ },
+ "c5/ground_spring": {
+  "date": "2026-12-24",
+  "sha12": "764198722b4e"
+ },
+ "c5/ground_summer": {
+  "date": "2026-12-24",
+  "sha12": "9f140ca12a66"
+ },
+ "c5/ground_winter": {
+  "date": "2026-12-24",
+  "sha12": "ee96c80a923c"
+ },
+ "c5/handcart_autumn": {
+  "date": "2026-12-26",
+  "sha12": "6822c0d627c1"
+ },
+ "c5/handcart_spring": {
+  "date": "2026-12-26",
+  "sha12": "83b4a93c2dde"
+ },
+ "c5/handcart_summer": {
+  "date": "2026-12-26",
+  "sha12": "85130557a5e1"
+ },
+ "c5/handcart_winter": {
+  "date": "2026-12-26",
+  "sha12": "f4d00677ab67"
+ },
+ "c5/hero_walk_autumn_0": {
+  "date": "2026-12-26",
+  "sha12": "4b4ef7ff39bc"
+ },
+ "c5/hero_walk_autumn_1": {
+  "date": "2026-12-26",
+  "sha12": "ab54892ec1ef"
+ },
+ "c5/hero_walk_spring_0": {
+  "date": "2026-12-26",
+  "sha12": "19e06f742850"
+ },
+ "c5/hero_walk_spring_1": {
+  "date": "2026-12-26",
+  "sha12": "46d0d628edf1"
+ },
+ "c5/hero_walk_summer_0": {
+  "date": "2026-12-26",
+  "sha12": "2718c3d1c3d3"
+ },
+ "c5/hero_walk_summer_1": {
+  "date": "2026-12-26",
+  "sha12": "8f9dbbd2e011"
+ },
+ "c5/hero_walk_winter_0": {
+  "date": "2026-12-26",
+  "sha12": "2fd881d6caae"
+ },
+ "c5/hero_walk_winter_1": {
+  "date": "2026-12-26",
+  "sha12": "752681f1b252"
+ },
+ "c5/leaves_autumn": {
+  "date": "2026-12-24",
+  "sha12": "0d7d367cca10"
+ },
+ "c5/leaves_summer": {
+  "date": "2026-12-24",
+  "sha12": "e978a4c00e05"
+ },
+ "c5/near_autumn": {
+  "date": "2026-12-24",
+  "sha12": "af289f812208"
+ },
+ "c5/near_spring": {
+  "date": "2026-12-24",
+  "sha12": "b6e30e9de33c"
+ },
+ "c5/near_summer": {
+  "date": "2026-12-24",
+  "sha12": "133c7a6c58a2"
+ },
+ "c5/near_winter": {
+  "date": "2026-12-24",
+  "sha12": "a45bc2bcfc24"
+ },
+ "c5/petals_spring": {
+  "date": "2026-12-24",
+  "sha12": "dcacbe259169"
+ },
+ "c5/shade": {
+  "date": "2026-12-24",
+  "sha12": "d8d760e0e19c"
+ },
+ "c5/sky_autumn": {
+  "date": "2026-12-24",
+  "sha12": "d3443fad004e"
+ },
+ "c5/sky_spring": {
+  "date": "2026-12-24",
+  "sha12": "fdea5ff885fe"
+ },
+ "c5/sky_summer": {
+  "date": "2026-12-24",
+  "sha12": "e2e7f6ca8299"
+ },
+ "c5/sky_winter": {
+  "date": "2026-12-24",
+  "sha12": "762efa0934cd"
+ },
+ "c5/snow": {
+  "date": "2026-12-24",
+  "sha12": "e47b15091801"
+ },
+ "c5/snow_close": {
+  "date": "2026-12-24",
+  "sha12": "86759203b880"
+ },
+ "c5/snow_near": {
+  "date": "2026-12-24",
+  "sha12": "4516ba107bab"
+ },
+ "c5/trees_autumn": {
+  "date": "2026-12-24",
+  "sha12": "3752edecde4f"
+ },
+ "c5/trees_spring": {
+  "date": "2026-12-24",
+  "sha12": "bd681af6508e"
+ },
+ "c5/trees_summer": {
+  "date": "2026-12-24",
+  "sha12": "b3fcaf2d77d2"
+ },
+ "c5/trees_winter": {
+  "date": "2026-12-24",
+  "sha12": "9ddef089e629"
+ },
+ "c5/wheel_autumn": {
+  "date": "2026-12-24",
+  "sha12": "69fa51f3b6c4"
+ },
+ "c5/wheel_spring": {
+  "date": "2026-12-24",
+  "sha12": "6fda8d519c36"
+ },
+ "c5/wheel_summer": {
+  "date": "2026-12-24",
+  "sha12": "a94cb2407e77"
+ },
+ "c5/wheel_winter": {
+  "date": "2026-12-24",
+  "sha12": "d3c22016300f"
+ },
+ "c5/wipe_trunk": {
+  "date": "2026-12-24",
+  "sha12": "55d32e46198a"
+ },
+ "c6/bag_0": {
+  "date": "2026-12-24",
+  "sha12": "7bdb007086a5"
+ },
+ "c6/bag_1": {
+  "date": "2026-12-24",
+  "sha12": "d06ea04cddb4"
+ },
+ "c6/banner_red": {
+  "date": "2026-12-24",
+  "sha12": "59367b127f3e"
+ },
+ "c6/banner_teal": {
+  "date": "2026-12-24",
+  "sha12": "0c3cd6e37bd1"
+ },
+ "c6/beam_0": {
+  "date": "2026-12-24",
+  "sha12": "35e512c30ae3"
+ },
+ "c6/beam_1": {
+  "date": "2026-12-24",
+  "sha12": "229f195dd816"
+ },
+ "c6/beam_2": {
+  "date": "2026-12-24",
+  "sha12": "a47bfee3a2eb"
+ },
+ "c6/beam_3": {
+  "date": "2026-12-24",
+  "sha12": "b3a98bc7955b"
+ },
+ "c6/coin": {
+  "date": "2026-12-24",
+  "sha12": "e1e7617a0ee1"
+ },
+ "c6/coin_roll": {
+  "date": "2026-12-24",
+  "sha12": "b7aa2d43c1e2"
+ },
+ "c6/coin_shade": {
+  "date": "2026-12-24",
+  "sha12": "c533fb8842d0"
+ },
+ "c6/counter": {
+  "date": "2026-12-24",
+  "sha12": "3a2a44e7cb46"
+ },
+ "c6/far": {
+  "date": "2026-12-24",
+  "sha12": "18ac12a82212"
+ },
+ "c6/flakes": {
+  "date": "2026-12-24",
+  "sha12": "974e893da3a5"
+ },
+ "c6/folk_0": {
+  "date": "2026-12-24",
+  "sha12": "36a8622d8897"
+ },
+ "c6/folk_1": {
+  "date": "2026-12-24",
+  "sha12": "bb1cf52d362c"
+ },
+ "c6/heap": {
+  "date": "2026-12-24",
+  "sha12": "f26e197a916e"
+ },
+ "c6/mid": {
+  "date": "2026-12-24",
+  "sha12": "f62c4f1a70fc"
+ },
+ "c6/near": {
+  "date": "2026-12-24",
+  "sha12": "d5972b585008"
+ },
+ "c6/pan_back": {
+  "date": "2026-12-24",
+  "sha12": "e11f71226c10"
+ },
+ "c6/pan_front": {
+  "date": "2026-12-24",
+  "sha12": "aec80993e290"
+ },
+ "c6/pennant_far": {
+  "date": "2026-12-24",
+  "sha12": "bcd645a10a18"
+ },
+ "c6/pillar": {
+  "date": "2026-12-24",
+  "sha12": "939a72479d23"
+ },
+ "c6/quay": {
+  "date": "2026-12-24",
+  "sha12": "b7968ac0b1c4"
+ },
+ "c6/sky": {
+  "date": "2026-12-24",
+  "sha12": "2f51a407a00e"
+ },
+ "c6/wall": {
+  "date": "2026-12-24",
+  "sha12": "059c10120e9d"
+ },
+ "c6/weight": {
+  "date": "2026-12-24",
+  "sha12": "28a4cfa24bcb"
+ },
+ "c7/clouds": {
+  "date": "2026-12-24",
+  "sha12": "5350ec7b74af"
+ },
+ "c7/dust": {
+  "date": "2026-12-24",
+  "sha12": "e8195dbb203c"
+ },
+ "c7/far": {
+  "date": "2026-12-24",
+  "sha12": "dbfb1a4f14b3"
+ },
+ "c7/flag": {
+  "date": "2026-12-24",
+  "sha12": "f3b1d34cffd2"
+ },
+ "c7/foam_0": {
+  "date": "2026-12-24",
+  "sha12": "3e48e7b67b2a"
+ },
+ "c7/foam_1": {
+  "date": "2026-12-24",
+  "sha12": "149fbba8a331"
+ },
+ "c7/front": {
+  "date": "2026-12-24",
+  "sha12": "1bfb3cd9d08c"
+ },
+ "c7/handcart": {
+  "date": "2026-12-24",
+  "sha12": "a95b5d116bf9"
+ },
+ "c7/hero_0": {
+  "date": "2026-12-26",
+  "sha12": "11e151a7fe46"
+ },
+ "c7/hero_1": {
+  "date": "2026-12-26",
+  "sha12": "3a752153bcb1"
+ },
+ "c7/hero_2": {
+  "date": "2026-12-26",
+  "sha12": "47f1746cdac5"
+ },
+ "c7/hero_3": {
+  "date": "2026-12-26",
+  "sha12": "b85f9efc7b2f"
+ },
+ "c7/hero_4": {
+  "date": "2026-12-26",
+  "sha12": "30b913017b7c"
+ },
+ "c7/hero_5": {
+  "date": "2026-12-26",
+  "sha12": "5a22dcdb0fd1"
+ },
+ "c7/hero_6": {
+  "date": "2026-12-26",
+  "sha12": "05d77c11e635"
+ },
+ "c7/hero_7": {
+  "date": "2026-12-26",
+  "sha12": "b5fde72df28d"
+ },
+ "c7/hero_8": {
+  "date": "2026-12-26",
+  "sha12": "a5225afb3209"
+ },
+ "c7/hero_9": {
+  "date": "2026-12-26",
+  "sha12": "ab0899bf5d5a"
+ },
+ "c7/land": {
+  "date": "2026-12-24",
+  "sha12": "77d3b0087c0d"
+ },
+ "c7/mill": {
+  "date": "2026-12-24",
+  "sha12": "f12017053480"
+ },
+ "c7/rise": {
+  "date": "2026-12-24",
+  "sha12": "f2cdc5e8ab4e"
+ },
+ "c7/sail_0": {
+  "date": "2026-12-24",
+  "sha12": "d4871ae2def5"
+ },
+ "c7/sail_1": {
+  "date": "2026-12-24",
+  "sha12": "ecd5d38275bc"
+ },
+ "c7/sail_2": {
+  "date": "2026-12-24",
+  "sha12": "0e7077fceae0"
+ },
+ "c7/sail_3": {
+  "date": "2026-12-24",
+  "sha12": "f4c3ceed3949"
+ },
+ "c7/sail_4": {
+  "date": "2026-12-24",
+  "sha12": "d975c13bacd3"
+ },
+ "c7/ship": {
+  "date": "2026-12-24",
+  "sha12": "5a30194a35e5"
+ },
+ "c7/sign": {
+  "date": "2026-12-24",
+  "sha12": "a4f98c4cdd0a"
+ },
+ "c7/sky": {
+  "date": "2026-12-24",
+  "sha12": "fa3ca4a95aee"
+ },
+ "c7/smoke": {
+  "date": "2026-12-24",
+  "sha12": "c0f693407a5a"
+ },
+ "c7/wagon_0": {
+  "date": "2026-12-24",
+  "sha12": "dfbb0a1c69c8"
+ },
+ "c7/wagon_0_rest": {
+  "date": "2026-12-24",
+  "sha12": "d596b7fa62c7"
+ },
+ "c7/wagon_0_stop": {
+  "date": "2026-12-24",
+  "sha12": "2517e75ba508"
+ },
+ "c7/wagon_1": {
+  "date": "2026-12-24",
+  "sha12": "f3a3da25f03d"
+ },
+ "c7/wagon_1_rest": {
+  "date": "2026-12-24",
+  "sha12": "dca15a16510e"
+ },
+ "c7/wagon_1_stop": {
+  "date": "2026-12-24",
+  "sha12": "957299bef102"
+ },
+ "c7/wagon_2": {
+  "date": "2026-12-24",
+  "sha12": "409b7ba7ba3b"
+ },
+ "c7/wagon_2_rest": {
+  "date": "2026-12-24",
+  "sha12": "4cc0ecfb56cb"
+ },
+ "c7/wagon_2_stop": {
+  "date": "2026-12-24",
+  "sha12": "64e48806a95b"
+ },
+ "c7/waves": {
+  "date": "2026-12-24",
+  "sha12": "603496eb53f1"
+ },
+ "c7/workshop": {
+  "date": "2026-12-24",
+  "sha12": "2b6425c74d65"
+ },
+ "c8/hand_quill_0": {
+  "date": "2026-12-24",
+  "sha12": "0ce7473d0215"
+ },
+ "c8/hand_quill_1": {
+  "date": "2026-12-24",
+  "sha12": "33eb932d1908"
+ },
+ "c8/hand_quill_2": {
+  "date": "2026-12-24",
+  "sha12": "6db01391c0ff"
+ },
+ "c8/hand_quill_3": {
+  "date": "2026-12-24",
+  "sha12": "1fe0aff3b97f"
+ },
+ "c8/hand_quill_4": {
+  "date": "2026-12-24",
+  "sha12": "74b8eb89e2da"
+ },
+ "c8/hand_quill_5": {
+  "date": "2026-12-24",
+  "sha12": "4f097dd96b1c"
+ },
+ "c8/map": {
+  "date": "2026-12-24",
+  "sha12": "868301a02180"
+ },
+ "c8/route_amber": {
+  "date": "2026-12-24",
+  "sha12": "543e22143110"
+ },
+ "c8/route_red": {
+  "date": "2026-12-24",
+  "sha12": "f25a93c728d5"
+ },
+ "c8/route_teal": {
+  "date": "2026-12-24",
+  "sha12": "05a34ee42a2a"
+ },
+ "c8/ship_amber": {
+  "date": "2026-12-24",
+  "sha12": "bad621938be2"
+ },
+ "c8/ship_red": {
+  "date": "2026-12-24",
+  "sha12": "82f711294bc6"
+ },
+ "c8/ship_teal": {
+  "date": "2026-12-24",
+  "sha12": "60c4ba86f36e"
+ }
+}

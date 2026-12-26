@@ -873,6 +873,20 @@ impl IntermediationState {
             .map(|(_, boundary)| boundary.previous)
     }
 
+    /// Drops the boundaries that only a turn before `turn` can ask for: of those reached by then,
+    /// each group keeps its last.
+    pub(crate) fn prune_regimes(&mut self, turn: i32) {
+        let mut kept = None;
+        let mut superseded = Vec::new();
+        for &(group, from) in self.regime_boundaries.keys().filter(|key| key.1 <= turn) {
+            let earlier = kept.replace((group, from));
+            superseded.extend(earlier.filter(|key| key.0 == group));
+        }
+        for key in superseded {
+            self.regime_boundaries.remove(&key);
+        }
+    }
+
     pub(crate) fn write_succession(&self, writer: &mut Writer) {
         self.spin_off_claims.write(writer);
         self.regime_boundaries.write(writer);

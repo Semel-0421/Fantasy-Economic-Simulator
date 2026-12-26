@@ -55,13 +55,16 @@ impl ShareIncome {
         }
     }
 
-    fn row(&mut self, held: Holding) -> usize {
+    fn find(&self, held: Holding) -> Option<usize> {
         let (kind, asset) = held.code();
-        if let Some(r) =
-            (0..self.kind.len()).find(|&r| self.kind[r] == kind && self.asset[r] == asset)
-        {
+        (0..self.kind.len()).find(|&r| self.kind[r] == kind && self.asset[r] == asset)
+    }
+
+    fn row(&mut self, held: Holding) -> usize {
+        if let Some(r) = self.find(held) {
             return r;
         }
+        let (kind, asset) = held.code();
         self.kind.push(kind);
         self.asset.push(asset);
         self.cost.push(0);
@@ -81,14 +84,17 @@ impl ShareIncome {
         if part <= 0 || whole <= 0 {
             return 0;
         }
-        let r = self.row(held);
-        let share =
-            (i128::from(self.cost[r]) * i128::from(part.min(whole)) / i128::from(whole)) as i64;
-        self.cost[r] -= share;
-        if part >= whole {
-            self.kind.swap_remove(r);
-            self.asset.swap_remove(r);
-            self.cost.swap_remove(r);
+        let row = self.find(held);
+        let share = row.map_or(0, |r| {
+            (i128::from(self.cost[r]) * i128::from(part.min(whole)) / i128::from(whole)) as i64
+        });
+        if let Some(r) = row {
+            self.cost[r] -= share;
+            if part >= whole {
+                self.kind.swap_remove(r);
+                self.asset.swap_remove(r);
+                self.cost.swap_remove(r);
+            }
         }
         let gain = if held.is_short() {
             share - coins
@@ -208,5 +214,25 @@ impl Component for ShareIncome {
             return Err(IoError::InvalidLength);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_a_holding_without_a_row_adds_none() {
+        for (held, gain) in [(Holding::Facility(4), 70), (Holding::ShortFacility(4), -70)] {
+            for part in [3, 10] {
+                let mut books = ShareIncome::new(1);
+                books.opened(Holding::Bank(4), 50);
+                let before = books.clone();
+                assert_eq!(books.closed(held, part, 10, 70, 0), gain);
+                assert_eq!(books.year_income, [gain]);
+                books.year_income = vec![0];
+                assert_eq!(books, before, "{held:?}, {part} of 10");
+            }
+        }
     }
 }

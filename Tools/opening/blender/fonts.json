@@ -1,0 +1,16 @@
+{
+  "en": {
+    "begin": {
+      "file": "public/fonts/grenzegotisch/GrenzeGotisch[wght].ttf",
+      "size": 49,
+      "weight": 500,
+      "colour": [255, 246, 222],
+      "outline": {"colour": [38, 30, 52], "width": 3}
+    },
+    "end": {
+      "hand": true,
+      "colour": [74, 42, 56],
+      "thin": [117, 64, 74]
+    }
+  }
+}

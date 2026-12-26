@@ -664,6 +664,33 @@ fn a_quarter_close_drops_the_assessed_quarters_before_it_and_their_ended_periods
 }
 
 #[test]
+fn a_quarter_close_keeps_only_the_tax_kinds_that_can_still_be_asked_for() {
+    use crate::agents::intermediation::TaxRegime::{Annual, Quarterly};
+    let (mut world, nodes) = fixture(1_000);
+    let period = open(&mut world, 0, 0, 200);
+    let kinds = [Annual, Quarterly];
+    for quarter in 0..6 {
+        let (previous, current) = (kinds[quarter % 2], kinds[(quarter + 1) % 2]);
+        let first = quarter as i32 * WEEKS_PER_QUARTER;
+        let state = &mut world.get_mut::<ContractTable>().intermediation;
+        assert!(state.record_regime_boundary(0, first, previous, current));
+        if quarter == 1 {
+            assert!(state.record_regime_boundary(7, first, previous, current));
+        }
+        play_quarter(&mut world, &nodes, period, quarter as i32);
+
+        let state = &world.get::<ContractTable>().intermediation;
+        assert_eq!(state.regime_at(0, first), Some(current));
+        assert_eq!(state.regime_at(0, first - 1), Some(previous));
+        let last = (quarter > 0).then_some(kinds[0]);
+        assert_eq!(state.regime_at(7, first + WEEKS_PER_QUARTER), last);
+        let kept = state.regime_boundaries.keys().filter(|key| key.0 == 0);
+        assert_eq!(kept.collect::<Vec<_>>(), [&(0, first)]);
+        reload_contract_table(&mut world);
+    }
+}
+
+#[test]
 fn an_ended_period_stays_while_an_unpaid_tax_names_it() {
     let (mut world, nodes) = fixture(0);
     let home = nodes.level_start(WorldLevel::Nation);

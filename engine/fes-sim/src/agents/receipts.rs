@@ -138,10 +138,17 @@ impl ReceiptBook {
         self.receipts.get(&id.0)
     }
 
+    /// Only purchases of the last receipt's turn can be open: `step` closes them all, and the
+    /// receipts, which are kept for good, follow the turns (`validate`).
     pub fn open(&self) -> impl Iterator<Item = &TradeReceipt> {
-        self.receipts
-            .values()
-            .filter(|r| r.status == ReceiptStatus::Open)
+        let last = self.receipts.last_key_value().map(|(_, r)| r.turn);
+        let latest = self.receipts.iter().rev();
+        let first = latest
+            .take_while(|(_, r)| Some(r.turn) == last)
+            .last()
+            .map_or(self.next, |(&id, _)| id);
+        let window = self.receipts.range(first..).map(|(_, r)| r);
+        window.filter(|r| r.status == ReceiptStatus::Open)
     }
 
     /// The liens on the pledged units open purchases took.

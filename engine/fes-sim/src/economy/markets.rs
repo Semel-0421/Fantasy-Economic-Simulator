@@ -2,7 +2,6 @@
 //! and the per-market multiplier table (C# `MarketFlows`, not saved).
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::demand_forecast::{RetailPrice, RetailProjection, RetailQueue};
-use crate::agents::groups::KIND_WHOLESALER;
 use crate::agents::intermediation::expected_profit::{marginal_bid, WholesaleMargin};
 use crate::agents::intermediation::tax::{quarterly_taxpayer, NationalTaxRate, TaxAmount};
 use crate::agents::{ContractTable, GroupTable};
@@ -221,9 +220,7 @@ impl WholesaleBids {
             return None;
         }
         let mark = probe.timer();
-        let own_shelf = (0..groups.count())
-            .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
-            == Some(dealer as usize);
+        let own_shelf = groups.market_operator(node) == Some(dealer);
         let (initial_rate, rates) = wholesale_tax_rates(ctx, dealer);
         let terms = ShelfTerms {
             own_shelf,
@@ -266,9 +263,7 @@ impl WholesaleBids {
         let end = bids.bands.last().map_or(0, |band| band.end);
         bids.facility_from = end;
         let capacity = i64::from(markets.consign_room(cell));
-        let own_shelf = (0..groups.count())
-            .find(|&group| groups.kind[group] == KIND_WHOLESALER && groups.node[group] == node)
-            == Some(dealer as usize);
+        let own_shelf = groups.market_operator(node) == Some(dealer);
         let storage = if own_shelf {
             0
         } else {

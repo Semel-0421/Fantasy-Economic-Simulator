@@ -40,7 +40,8 @@ impl LotBook {
     /// After the lots of `fills` lost units in `cell`.
     pub(super) fn drop_sold_out(&mut self, cell: usize, fills: &[LotFill]) {
         for fill in fills {
-            if !self.holds_lot(cell, fill.owner) {
+            let left = || self.lot(cell, fill.sequence).is_some();
+            if TraderShelves::keeps(fill.owner) && !left() && !self.holds_lot(cell, fill.owner) {
                 self.traders.drop(fill.owner, cell);
             }
         }

@@ -466,10 +466,11 @@ impl Session {
                 )?)?));
             }
             "view" => return Ok(active()?.view.clone()),
-            "geography" | "mapListings" | "mapRoutes" => {
+            "geography" | "mapListings" | "mapRoutes" | "macroReports" => {
                 let read = |ctx: &fes_sim::context::SimContext| match r.op.as_str() {
                     "geography" => crate::atlas::geography(ctx),
                     "mapListings" => crate::atlas::listings(ctx),
+                    "macroReports" => crate::insights::macro_reports(ctx),
                     _ => crate::atlas::plans(ctx, &r.payload),
                 };
                 let snap = active()?;

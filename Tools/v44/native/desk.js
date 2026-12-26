@@ -408,7 +408,11 @@
     notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':'처리 중…')
     try {
       await quiet
-      if(op==='mapRoutes'){
+      if(op==='macroReports'){
+        reports.showMacro(await port.rpc(op))
+        root.inert=false
+        render()
+      } else if(op==='mapRoutes'){
         const {focus,...options}=args
         const choices=await port.rpc(op,options)
         atlas.updatePlans(view,choices,options)
@@ -614,6 +618,7 @@
       return
     }
     if(id==='insights'){if(screen!=='insights'){reportOrigin=screen;reportFocus=id}screen='insights';reports.reset();render();return}
+    if(screen==='insights'&&id==='macroReports'){request(id);return}
     if(screen==='insights'&&reports.click(target)){render();return}
     if(id==='services'){
       counter.reset()

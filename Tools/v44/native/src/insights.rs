@@ -1,4 +1,5 @@
 //! Read-only projections. Keep money as decimal strings across the JS boundary.
+use fes_data::WorldLevel;
 use fes_sim::{
     SimContext,
     stats::{
@@ -64,4 +65,48 @@ pub fn view(ctx: &SimContext) -> Value {
         .map(|r| json!({"from":r.from,"to":r.to,"arrival":r.arrival_turn+1}))
         .collect();
     json!({"reports":reports,"economy":economy,"news":news,"history":history,"routes":routes})
+}
+
+pub fn macro_reports(ctx: &SimContext) -> Value {
+    let nodes = ctx.services.get::<NodeTable>();
+    let purse = views::purse(ctx);
+    let continent = nodes.ancestor_at(purse.node, WorldLevel::Continent);
+    let nation = nodes.ancestor_at(purse.node, WorldLevel::Nation);
+    let region = nodes.ancestor_at(purse.node, WorldLevel::Region);
+    let scopes = [
+        ("world", Scope::World, None),
+        (
+            "continent",
+            Scope::Continent(purse.local_continent),
+            Some(continent),
+        ),
+        ("nation", Scope::Nation(nation), Some(nation)),
+        ("region", Scope::Region(region), Some(region)),
+    ];
+    let history = &ctx.world.stats_history;
+    let reports = scopes
+        .into_iter()
+        .filter(|(_, _, node)| node.is_none_or(|id| id >= 0))
+        .filter_map(|(kind, scope, node)| {
+            let releases: Vec<_> = history
+                .quarters
+                .iter()
+                .rev()
+                .chain(history.yearly.iter().rev())
+                .filter_map(|obs| {
+                    let period = if obs.quarter == 0 {
+                        Period::Year(obs.year)
+                    } else {
+                        Period::Quarter(obs.year, obs.quarter)
+                    };
+                    views::macro_release(ctx, scope, period)
+                })
+                .collect();
+            // A closed observation only supplies a candidate period. The macro view checks publication.
+            (!releases.is_empty()).then(
+                || json!({"kind":kind,"name":node.map(|id| nodes.name_of(id)),"releases":releases}),
+            )
+        })
+        .collect();
+    Value::Array(reports)
 }

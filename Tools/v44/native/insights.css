@@ -14,3 +14,5 @@
 #desk .reportRows span:last-child {text-align:right;color:#215950}
 #desk .reportRows p {grid-row:1/6;place-self:center}
 #desk .reportPages {display:flex;justify-content:center;align-items:center;gap:28px}
+#desk .macroControls {display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+#desk .macroControls select {max-width:200px;background:#fff3d6;border:2px solid #986039;padding:4px;font:inherit;color:#422334}

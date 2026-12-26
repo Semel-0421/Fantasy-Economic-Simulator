@@ -24,6 +24,24 @@ api.reset(); api.click({closest:()=>({id:'reportTab5'})}); api.render(v)
 assert.match(stage.innerHTML,/인구 가중 모형 고용률\(만분율\)<\/span><span>7500/)
 assert.match(stage.innerHTML,/관측 임금 지급액<\/span><span>50 골드 30 실버/)
 assert.match(stage.innerHTML,/관측 임금 미지급 발생액<\/span><span>-1 골드 20 실버/)
+api.showMacro([{kind:'world',name:null,releases:[{year:3,quarter:0,lines:[
+  {key:'gdp',unit:'coins',value:'9007199254740993'},
+  {key:'loan_real',unit:'permille',value:'-91'},
+  {key:'velocity',unit:'ratio_q16',value:'81920'},
+  {key:'dln_money',unit:'ratio_q16',value:'-1024'},
+  {key:'unpriced_input_units',unit:'units',value:'6250'}
+]}]}])
+api.render(v)
+assert.match(stage.innerHTML,/3년 연간/)
+assert.match(stage.innerHTML,/GDP\(생산 측\)<\/span><span>90,071,992,547,409 골드 93 실버/)
+assert.match(stage.innerHTML,/실질 대출 금리<\/span><span>-9.1%/)
+assert.match(stage.innerHTML,/유통 속도<\/span><span>1.25/)
+assert.match(stage.innerHTML,/M1 로그 변화<\/span><span>-0.015625/)
+assert.match(stage.innerHTML,/가격 없는 투입 수량<\/span><span>6250/)
+assert.doesNotMatch(stage.innerHTML,/디플레이터|관측 임금 지급액/)
+api.showMacro([])
+api.render(v)
+assert.match(stage.innerHTML,/공표된 보고서가 없습니다\./)
 v.ledger=[]
 api.reset();api.render(v)
 assert(stage.innerHTML.includes('아직 열람할 수 있는 기록이 없습니다.'))

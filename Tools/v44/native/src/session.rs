@@ -1216,6 +1216,7 @@ mod tests {
         );
         assert_eq!(walked["journey"]["place"]["tile"], row["tile"]);
         assert_eq!(walked["journey"]["place"]["onTheRoad"], true);
+        assert_eq!(walked["journey"]["active"], false);
         assert_eq!(walked["onTheRoad"], true);
         assert_eq!(walked["board"]["onTheRoad"], true);
         assert_eq!(walked["board"]["requests"], json!([]));
@@ -1262,6 +1263,43 @@ mod tests {
             ),
             json!([])
         );
+
+        let version = session.version;
+        for (op, payload) in [
+            (
+                "previewCounter",
+                json!({"op":"BankTransfer","index":0,"value":"1"}),
+            ),
+            (
+                "counter",
+                json!({"op":"BankTransfer","index":0,"value":"1"}),
+            ),
+            ("previewTake", json!({"request":0,"qty":"1"})),
+            ("take", json!({"request":0,"qty":"1"})),
+            (
+                "counter",
+                json!({"op":"ConsignGoods","index":0,"value":"1"}),
+            ),
+            (
+                "counter",
+                json!({"op":"WithdrawConsignment","index":0,"value":"1"}),
+            ),
+        ] {
+            let response = session.handle(Request {
+                session: Some(session.key.clone()),
+                id: session.last + 1,
+                version,
+                op: op.into(),
+                payload,
+            });
+            assert_eq!(response["ok"], false, "{op}: {response}");
+            assert_eq!(
+                response["error"]["text"], "이동이 끝난 뒤 이용하세요.",
+                "{op}: {response}"
+            );
+            assert_eq!(session.version, version, "{op}");
+        }
+        assert_eq!(call(&mut session, "view", json!({})), walked);
 
         assert_eq!(walked["journey"]["waitLimit"], "carrying_goods");
         let discarded = call(

@@ -199,6 +199,8 @@ pub struct JobState {
         std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageTerms>,
     pub(crate) carriage_assignments:
         std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageAssignment>,
+    /// The keys of `carriage_progress` by carrying row; the job changes neither.
+    pub(crate) row_carriages: std::collections::BTreeMap<i32, Vec<i32>>,
     pub(crate) carriage_progress:
         std::collections::BTreeMap<i32, crate::agents::intermediation::CarriageProgress>,
     pub(crate) earned_freight_unpaid: std::collections::BTreeMap<i32, i64>,

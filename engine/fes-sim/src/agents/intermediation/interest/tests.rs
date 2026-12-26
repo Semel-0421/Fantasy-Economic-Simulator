@@ -254,3 +254,63 @@ fn a_write_off_of_small_debts_takes_the_interest_of_their_sum() {
     let written: i64 = written.map(|loss| loss.amount).sum();
     assert_eq!(written, 30 * 150 + SMALL_WEEK);
 }
+
+#[test]
+fn a_debt_never_grows_past_the_largest_amount() {
+    for (kind, _) in KINDS {
+        let solo = Solo::new(0).owes(kind, 1, MOST_OWED);
+        let mut solo = solo
+            .owes(kind, 2, MOST_OWED - 1)
+            .owes_carriage_toll(1, MOST_OWED);
+        grow(&mut solo);
+        for owed in owed(&solo) {
+            assert!(
+                (MOST_OWED - 1..=MOST_OWED).contains(&owed),
+                "{kind:?} {owed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_claim_and_a_capital_debt_never_grow_past_the_largest_amount() {
+    let mut firm = Firm::trading().partner(0, 0, 0, 0);
+    let debt = CapitalDebt {
+        debtor: Account::Group(firm.company),
+        creditor: Account::Merchant(firm.rows[0]),
+        currency: firm.currency(),
+        made: OPENING - 1,
+        taken_over: None,
+        before_successor: false,
+        outstanding: MOST_OWED,
+    };
+    let claim = Debt {
+        debtor: debt.debtor,
+        creditor: debt.creditor,
+        currency: debt.currency,
+        kind: DebtKind::Shipper,
+        accrual_turn: OPENING - 1,
+        row: None,
+        outstanding: MOST_OWED,
+    };
+    let table = firm.table_mut();
+    table.partnership.capital_debts = vec![debt];
+    table.custody.add_claim(0, ClaimCause::Damages, claim);
+    let ctx = firm.ctx_mut();
+    grow_late_debts(&mut ctx.world, &ctx.services.database.config);
+    let table = firm.table();
+    let capital = table.partnership.capital_debts[0].outstanding;
+    let claim = table.custody.claims[0].remaining();
+    assert_eq!([capital, claim], [MOST_OWED; 2]);
+}
+
+#[test]
+fn interest_on_a_sum_beyond_all_coins_is_bounded() {
+    let solo = (0..2 * (i64::MAX / MOST_OWED)).fold(Solo::new(0), |solo, _| {
+        solo.owes(DebtKind::Toll, 1, MOST_OWED)
+    });
+    let mut solo = solo.owes(DebtKind::Toll, 2, DEBT);
+    grow(&mut solo);
+    let oldest = *owed(&solo).last().unwrap();
+    assert!((DEBT..=MOST_OWED).contains(&oldest));
+}

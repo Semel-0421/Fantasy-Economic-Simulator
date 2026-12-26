@@ -1,3 +1,4 @@
+use super::interest::owable;
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::stats::Account;
 use crate::world::UndoList;
@@ -1019,7 +1020,7 @@ impl IntermediationState {
             || state
                 .debts
                 .iter()
-                .any(|debt| debt.outstanding <= 0 || debt.currency < 0)
+                .any(|debt| !owable(debt.outstanding) || debt.currency < 0)
             || state.escrows.iter().any(|(&id, escrow)| {
                 !state.has_contract(id)
                     || escrow.balance < 0

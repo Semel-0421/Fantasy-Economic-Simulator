@@ -7,6 +7,7 @@ use crate::agents::groups::{
 };
 use crate::agents::intermediation::custody::ClaimCause;
 use crate::agents::intermediation::hiring::lifecycle::{release, row_available};
+use crate::agents::intermediation::interest::MOST_OWED;
 use crate::agents::intermediation::partnership::quarter::settle_members;
 use crate::agents::intermediation::{
     CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms, Debt, DebtKind,
@@ -366,6 +367,12 @@ fn the_interest_on_an_open_delay_penalty_is_a_debt_of_the_company() {
     let progress = &mut firm.table_mut().carriage_progress;
     progress.get_mut(&0).unwrap().penalties_paid = 100;
     assert_eq!(owed(&firm), (7, 7));
+
+    let table = firm.table_mut();
+    table.intermediation.carriage.get_mut(&0).unwrap().penalty = MOST_OWED - 7;
+    let progress = table.carriage_progress.get_mut(&0).unwrap();
+    progress.penalties_paid = 0;
+    assert_eq!(owed(&firm), (MOST_OWED, MOST_OWED));
 }
 
 #[test]

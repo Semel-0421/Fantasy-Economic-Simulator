@@ -1,4 +1,5 @@
 use super::*;
+use crate::agents::contracts::tests::before_late_weeks;
 use crate::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER};
 use crate::agents::intermediation::arrears::claim_tests::close_week;
 use crate::agents::{AgentTable, GroupTable};
@@ -42,13 +43,14 @@ fn fixture(mode: i32) -> Simulation {
         .unwrap()
 }
 
+fn load(sim: &Simulation, save: &[u8]) -> Result<Simulation, SimError> {
+    let services = &sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    Simulation::load(db, map, save)
+}
+
 fn reload(sim: &Simulation) -> Simulation {
-    Simulation::load(
-        (*sim.context().services.database).clone(),
-        (*sim.context().services.map).clone(),
-        &sim.save(),
-    )
-    .unwrap()
+    load(sim, &sim.save()).unwrap()
 }
 
 fn set_market(ctx: &mut SimContext, cell: usize, week: i32, price: i32) {
@@ -963,17 +965,18 @@ fn a_late_commission_to_an_agent_abroad_is_paid_in_its_coins() {
     assert_eq!(money(sim.context()), before);
 }
 
+fn owe_as_before(sim: &mut Simulation, case: &ShelfCase, balance: i64) {
+    let table = sim.context_mut().world.get_mut::<ContractTable>();
+    let agencies = &mut table.intermediation.agencies;
+    agencies.get_mut(&case.id).unwrap().commission_balance = balance;
+}
+
 #[test]
 fn an_unpaid_commission_of_an_older_save_is_owed_from_the_loading() {
     let (mut sim, case) = sold_shelf();
-    let table = sim.context_mut().world.get_mut::<ContractTable>();
-    let agencies = &mut table.intermediation.agencies;
-    agencies.get_mut(&case.id).unwrap().commission_balance = 10_000;
+    owe_as_before(&mut sim, &case, 10_000);
     sim.context_mut().world.get_mut::<SimClock>().turn = 7;
-    let save = crate::agents::contracts::tests::before_late_weeks(&sim.save());
-    let services = &sim.context().services;
-    let (db, map) = ((*services.database).clone(), (*services.map).clone());
-    let mut older = Simulation::load(db, map, &save).unwrap();
+    let mut older = load(&sim, &before_late_weeks(&sim)).unwrap();
     assert_eq!(debts(&older), [commission(&case, 7, 10_000)]);
     let agencies = &older.world().get::<ContractTable>().intermediation.agencies;
     assert_eq!(agencies[&case.id].commission_balance, 0);
@@ -982,4 +985,15 @@ fn an_unpaid_commission_of_an_older_save_is_owed_from_the_loading() {
     assert_eq!(debts(&older), [commission(&case, 7, 10_019)]);
     consignor_earns(&mut older, &case, 20_000);
     assert_eq!(debts(&older), []);
+}
+
+#[test]
+fn a_save_with_a_commission_balance_it_cannot_have_is_refused() {
+    let (mut sim, case) = sold_shelf();
+    let refused = |sim: &Simulation, save: &[u8]| load(sim, save).is_err();
+    owe_as_before(&mut sim, &case, 1);
+    assert!(refused(&sim, &sim.save()), "a debt that is no debt");
+    owe_as_before(&mut sim, &case, -1);
+    assert!(refused(&sim, &sim.save()), "negative");
+    assert!(refused(&sim, &before_late_weeks(&sim)), "negative, older");
 }

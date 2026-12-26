@@ -74,7 +74,9 @@ impl<'a> Sum<'a> {
 }
 
 fn whole(raw: i128) -> i64 {
-    i64::try_from(round_half_away(raw, SCALE)).expect("a figure fits coins")
+    // Only amounts no world holds reach the bound, which leaves the sums of figures room.
+    const MOST: i128 = i64::MAX as i128 / 16;
+    round_half_away(raw, SCALE).clamp(-MOST, MOST) as i64
 }
 
 /// A damage or a penalty due, in its currency.

@@ -492,7 +492,8 @@ impl AgencyTerms {
     }
 }
 
-/// The unpaid commissions of a save before version 16 become debts of the week of loading.
+/// The unpaid commissions of a save before version 16 become debts of the week of loading. A later
+/// save holds none.
 pub(crate) fn owe_older_commissions(world: &mut WorldState) {
     let week = world.get::<crate::SimClock>().turn;
     let Some(contracts) = world.try_get_mut::<ContractTable>() else {
@@ -814,7 +815,6 @@ fn invalid_shelf_activity(
 ) -> bool {
     terms.penalty < 0
         || !(0..=terms.penalty).contains(&terms.penalty_balance)
-        || terms.commission_balance < 0
         || terms.recalls < 0
         || terms.cash_compensated_units < 0
         || terms.losses.iter().any(|loss| loss.units <= 0)

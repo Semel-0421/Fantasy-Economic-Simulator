@@ -144,13 +144,16 @@ impl CarriageTerms {
             .as_ref()
             .filter(|extra| extra.cause != LossCause::Raid)
             .map_or(0, |extra| extra.delivered_units);
-        (self.signed_units
-            - self.delivered_units
-            - original_held
-            - raids.map(|loss| loss.units).sum::<i32>()
-            - self.allowance_units
-            - replaced)
-            .max(0)
+        let raided: i64 = raids.map(|loss| i64::from(loss.units)).sum();
+        let settled = [
+            self.delivered_units,
+            original_held,
+            self.allowance_units,
+            replaced,
+        ];
+        let settled = settled.map(i64::from).iter().sum::<i64>() + raided;
+        let signed = i64::from(self.signed_units.max(0));
+        (signed - settled).clamp(0, signed) as i32
     }
 
     /// Damages and delay penalty still to pay on an open carriage that holds no goods any more.

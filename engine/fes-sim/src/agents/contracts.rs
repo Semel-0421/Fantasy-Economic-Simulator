@@ -1,6 +1,8 @@
 //! Standing supply contracts and the versioned intermediation extension.
 use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
+use super::intermediation::carriage::settlement::deadline_damages;
+use super::intermediation::interest::{owable, MOST_OWED};
 use super::intermediation::partnership::PartnershipBook;
 use super::intermediation::relocation::Relocations;
 use super::intermediation::tax::CompanyTaxLedger;
@@ -201,8 +203,12 @@ impl ContractTable {
             if assignment.row < 0
                 || assignment.destination < 0
                 || assignment.good < 0
+                || !(0..=MOST_OWED).contains(&terms.freight)
                 || assignment.deadline_value.as_ref().is_some_and(|value| {
-                    value.unit_price < 0 || value.currency < 0 || value.to_principal_raw <= 0
+                    let most = deadline_damages(terms.signed_units, value);
+                    value.currency < 0
+                        || value.to_principal_raw <= 0
+                        || most.is_none_or(|damages| damages > MOST_OWED)
                 })
                 || assignment
                     .replacement_losses
@@ -247,7 +253,7 @@ impl ContractTable {
                 && progress.toll_arrears.iter().all(|arrear| {
                     [progress.dispatch, progress.replacement_dispatch].contains(&arrear.dispatch)
                         && arrear.debt.kind == super::intermediation::DebtKind::Toll
-                        && arrear.debt.outstanding > 0
+                        && owable(arrear.debt.outstanding)
                         && arrear.debt.currency >= 0
                 })
                 && [
@@ -258,21 +264,54 @@ impl ContractTable {
                 ]
                 .into_iter()
                 .all(|amount| amount >= 0)
-                && progress.late_liability.is_none_or(|late| {
-                    self.intermediation.carriage[&id].status != SettlementStatus::Closed
-                        && [
-                            i64::from(late.since),
-                            late.damages_interest,
-                            late.penalty_interest,
-                        ]
-                        .into_iter()
-                        .all(|value| value >= 0)
-                })
+                && progress
+                    .late_liability
+                    .is_none_or(|late| self.valid_late_liability(id, progress, late))
                 && self.valid_unpaid_freight(id, progress)
         }) && self
             .earned_freight_unpaid
             .keys()
             .all(|dispatch| dispatches.contains(dispatch))
+    }
+
+    /// An open carriage settles its liability once nothing of it is held any more.
+    fn valid_late_liability(
+        &self,
+        id: i32,
+        progress: &CarriageProgress,
+        late: LateLiability,
+    ) -> bool {
+        let terms = &self.intermediation.carriage[&id];
+        let value = self.detailed_carriage[&id].deadline_value.as_ref();
+        let mut titles = self.loaded_titles.iter();
+        let (damages, penalty) = terms.unpaid_liability(value, progress);
+        let fits = |principal: i64, interest: i64| {
+            interest >= 0 && principal.saturating_add(interest) <= MOST_OWED
+        };
+        terms.status != SettlementStatus::Closed
+            && late.since >= 0
+            && !titles.any(|lot| lot.contract_id == Some(id))
+            && fits(damages, late.damages_interest)
+            && fits(penalty, late.penalty_interest)
+    }
+
+    /// Whether every late liability is of `week` or before.
+    pub(crate) fn late_by(&self, week: i32) -> bool {
+        let mut progress = self.carriage_progress.values();
+        progress.all(|progress| {
+            progress
+                .late_liability
+                .is_none_or(|late| late.since <= week)
+        })
+    }
+
+    /// An unpaid commission is a debt since version 16; before, it was a balance of its agency.
+    fn valid_commission_balances(&self, version: i32) -> bool {
+        let mut agencies = self.intermediation.agencies.values();
+        agencies.all(|terms| match terms.commission_balance {
+            0 => true,
+            balance => version <= BEFORE_LATE_WEEKS && owable(balance),
+        })
     }
 
     fn valid_unpaid_freight(&self, id: i32, progress: &CarriageProgress) -> bool {
@@ -411,6 +450,7 @@ impl Component for ContractTable {
         if reader.remaining() != 0
             || (!table.custody.is_empty() && !table.custody.valid(&table))
             || !table.valid_assignments()
+            || !table.valid_commission_balances(version)
             || table
                 .loaded_titles
                 .iter()

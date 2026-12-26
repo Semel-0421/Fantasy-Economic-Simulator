@@ -24,7 +24,8 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     let refuse = |text: &str| Err(SimError::Invalid(text.into()));
     if let Some(book) = book {
         let paired = |r: &TradeReceipt| r.escrow.is_some() == (r.status == ReceiptStatus::Open);
-        if !book.all().all(paired) || !book.open().all(|r| can_settle(ctx, r)) {
+        let mut open = book.all().filter(|r| r.status == ReceiptStatus::Open);
+        if !book.all().all(paired) || !open.all(|r| can_settle(ctx, r)) {
             return refuse("Invalid purchase escrow.");
         }
         if funds_cover(ctx, book).is_none() {

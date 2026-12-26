@@ -1,10 +1,10 @@
 //! The tile map and the trails over it, for the front end (hex trails, spec 8).
 use crate::world::{
-    NodeBanks, NodeTable, RouteTable, TileHolders, TileRoads, TileWorks, TrailPaths, WorkDuty,
-    WorkHolder, WorkLoss,
+    NodeBanks, NodeTable, RouteTable, TileCosts, TileHolders, TileRoads, TileWorks, TrailPaths,
+    WorkDuty, WorkHolder, WorkLoss,
 };
 use crate::SimContext;
-use fes_data::TileMap;
+use fes_data::{TileMap, TileTerrain};
 
 /// The tile grid of the map data. The lists hold one entry per tile, row by row: tile
 /// `r * cols + column`, where the tile `(q, r)` stands in column `q + r / 2`.
@@ -37,12 +37,19 @@ pub struct MapLandView {
     pub holder: Vec<i32>,
     /// `RoadGrade` as its number now: 0 none, 1 road, 2 paved, 3 highway.
     pub road: Vec<u8>,
+    /// The neighbours to which a step is by road, as the walks and the routes count it: bit `d` for
+    /// the one in direction `d` (0 to 5, as in `flow`). A road built or lost joins or parts with
+    /// the next count of the roads, a week after `road` shows it at the latest.
+    pub road_joins: Vec<u8>,
     /// Quarters of the paving that stand, 0 to 4; a highway worn down has 0.
     pub paving: Vec<u8>,
     /// The direction (0 to 5) the river leaves the tile by, -1 without a river.
     pub flow: Vec<i8>,
     /// The tile touches the open sea.
     pub shore: Vec<bool>,
+    /// The body of water the tile is part of, -1 on land: water tiles that touch have one number,
+    /// from 0 in the order of their first tiles. Read off the map alone; no rule uses it.
+    pub water: Vec<i32>,
     /// Not by tile: each work with its tiles, the oldest first. A tile can be in several.
     pub works: Vec<MapWorkView>,
 }
@@ -100,10 +107,19 @@ fn land(ctx: &SimContext, tiles: &TileMap) -> Option<MapLandView> {
     let land = tiles.land.as_ref()?;
     let holders = ctx.services.get::<TileHolders>();
     let roads = ctx.world.get::<TileRoads>();
+    let costs = ctx.services.get::<TileCosts>();
     let size = tiles.terrain.len();
+    let joins = |tile: usize| {
+        let by_road = |&way: &u8| {
+            let beside = tiles.neighbour(tile, way);
+            beside.is_some_and(|beside| costs.is_road(tile, beside))
+        };
+        (0..6).filter(by_road).fold(0, |mask, way| mask | 1 << way)
+    };
     Some(MapLandView {
         holder: (0..size).map(|tile| holders.of(tile)).collect(),
         road: (0..size).map(|tile| roads.grade(tile) as u8).collect(),
+        road_joins: (0..size).map(joins).collect(),
         paving: (0..size).map(|tile| roads.road(tile).paving).collect(),
         flow: land
             .flow
@@ -111,8 +127,25 @@ fn land(ctx: &SimContext, tiles: &TileMap) -> Option<MapLandView> {
             .map(|way| way.map_or(-1, |way| way as i8))
             .collect(),
         shore: land.shore.clone(),
+        water: bodies_of_water(tiles),
         works: works(ctx),
     })
+}
+
+fn bodies_of_water(tiles: &TileMap) -> Vec<i32> {
+    let mut body = vec![-1; tiles.terrain.len()];
+    let mut count = 0;
+    for first in 0..body.len() {
+        let mut open = vec![first];
+        while let Some(tile) = open.pop() {
+            if tiles.terrain[tile] == TileTerrain::Water && body[tile] < 0 {
+                body[tile] = count;
+                open.extend(tiles.neighbours(tile));
+            }
+        }
+        count += i32::from(body[first] == count);
+    }
+    body
 }
 
 fn works(ctx: &SimContext) -> Vec<MapWorkView> {

@@ -12,7 +12,7 @@ pub(crate) use merchant_ownership::fold_archived_quarter;
 pub use reconciliation::IntragroupReconciliation;
 
 pub const YEAR_HISTORY: usize = 10;
-pub(super) const QUARTER_HISTORY: usize = 4;
+pub(crate) const QUARTER_HISTORY: usize = 4;
 
 pub(super) fn add_totals<K: Copy + Ord, V: Copy + Default>(
     annual: &mut BTreeMap<K, V>,

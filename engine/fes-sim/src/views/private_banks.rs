@@ -40,8 +40,12 @@ pub struct PrivateBanksView {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BankHere {
+    /// On the road the settlement last left or passed.
     pub node: i32,
-    /// -1 where the node belongs to no nation; then every field below is false, 0, -1 or empty.
+    /// On a tile without a settlement or on a trip: there is no counter.
+    pub on_the_road: bool,
+    /// -1 on the road and where the node belongs to no nation; then every field below is false,
+    /// 0, -1 or empty.
     pub nation: i32,
     pub national_branch: bool,
     /// The player has a company.
@@ -326,11 +330,17 @@ fn bank_view(ctx: &SimContext, bank: i32, lent: &[i64]) -> BankView {
 /// The counters of the node the player is at.
 fn here(ctx: &SimContext) -> BankHere {
     let (world, r) = (&ctx.world, refs(ctx));
-    let node = world.get::<PlayerState>().node;
-    let nation = nation_at(world, node);
+    let player = world.get::<PlayerState>();
+    let (node, on_the_road) = (player.node, player.is_travelling());
+    let nation = if on_the_road {
+        -1
+    } else {
+        nation_at(world, node)
+    };
     if nation < 0 {
         return BankHere {
             node,
+            on_the_road,
             nation: -1,
             postal: -1,
             trade: -1,
@@ -351,6 +361,7 @@ fn here(ctx: &SimContext) -> BankHere {
     let (policy_room, policy_refused) = loan_room(ctx, national);
     BankHere {
         node,
+        on_the_road,
         nation,
         national_branch: r.banks.branch_nation(r.nodes, node) == nation,
         national_open: player_has_company(world),

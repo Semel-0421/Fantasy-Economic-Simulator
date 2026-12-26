@@ -262,21 +262,13 @@ pub(super) fn take_for_security_above(
         return 0;
     }
     offers_of(offers, world, config, turn);
-    // A node without an account of its own pays from its town's, which counts once.
-    let nodes: Vec<i32> = world.get::<PurseState>().nation_nodes[nation as usize]
-        .iter()
-        .copied()
-        .filter(|&node| world.household_account_node(node) == node)
-        .filter(|&node| Account::Households(node) != payee.canonical(world))
-        .collect();
-    let cash = &world.get::<HouseholdCash>().cash;
-    let (weights, caps): (Vec<i64>, Vec<i64>) = nodes
-        .iter()
-        .map(|&node| (offers.houses[node as usize], cash[node as usize]))
-        .map(|(offer, coins)| (offer, offer.min(coins).max(0)))
-        .unzip();
-    let want = amount.min(willing(wide_sum(&weights), sentiment));
-    let total = want.min(wide_sum(&caps));
+    let towns = TownOffers::of(world, offers, nation, payee);
+    let total = amount.min(towns.most(sentiment));
+    let TownOffers {
+        nodes,
+        weights,
+        caps,
+    } = towns;
     let whole = total - total % unit_price;
     if whole <= 0 || whole < minimum {
         return 0;
@@ -297,6 +289,51 @@ pub(super) fn take_for_security_above(
         taken += part;
     }
     taken
+}
+
+/// What the towns of a nation offer a payee for securities, and what they can pay of it.
+struct TownOffers {
+    nodes: Vec<i32>,
+    weights: Vec<i64>,
+    caps: Vec<i64>,
+}
+
+impl TownOffers {
+    /// `offers` are those of the turn.
+    fn of(world: &WorldState, offers: &BondOffers, nation: i32, payee: Account) -> Self {
+        // A node without an account of its own pays from its town's, which counts once.
+        let nodes: Vec<i32> = world.get::<PurseState>().nation_nodes[nation as usize]
+            .iter()
+            .copied()
+            .filter(|&node| world.household_account_node(node) == node)
+            .filter(|&node| Account::Households(node) != payee.canonical(world))
+            .collect();
+        let cash = &world.get::<HouseholdCash>().cash;
+        let (weights, caps) = nodes
+            .iter()
+            .map(|&node| (offers.houses[node as usize], cash[node as usize]))
+            .map(|(offer, coins)| (offer, offer.min(coins).max(0)))
+            .unzip();
+        Self {
+            nodes,
+            weights,
+            caps,
+        }
+    }
+
+    fn most(&self, sentiment: i32) -> i64 {
+        willing(wide_sum(&self.weights), sentiment).min(wide_sum(&self.caps))
+    }
+}
+
+/// The most `take_from_households` takes for `payee` now.
+pub(crate) fn households_pay(
+    world: &WorldState,
+    offers: &BondOffers,
+    nation: i32,
+    payee: Account,
+) -> i64 {
+    TownOffers::of(world, offers, nation, payee).most(0)
 }
 
 /// The sum, at most `i64::MAX`.

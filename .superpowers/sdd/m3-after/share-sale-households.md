@@ -31,9 +31,9 @@ Nothing in the code speaks against them.
 
 The number is the one measured for order S. The price was 22,035 there, on an older base.
 
-**Text.** No line of `s2_shares_and_bonds.ron` promises that all 20 shares sell at once. Two lines no longer tell the whole rule. Nothing in the file was changed.
+**Text.** No line of `s2_shares_and_bonds.ron` promised that all 20 shares sell at once, but two did not tell the whole rule. They were first proposed here and then changed on the lead's order; see "The two lines of Chapter 2".
 
-| Line | Today | Proposed |
+| Line | Before | Now |
 |---|---|---|
 | 12, intro | "… but the workshop's small group buys back only a few shares a week." | "… but the workshop's small group can buy back only a few shares. Local households may buy more, as far as their savings go." |
 | 33, rumour | "Sell your shares this week at the current price, or risk holding them." | "Sell what you can this week at the current price: the group and local households may not have the coins for every share. What you keep is at risk." |
@@ -61,6 +61,36 @@ The translations in `web/src/i18n/scenario/` use these English texts as keys, so
 ## Five years, small set, seed 1
 
 Flat and living start, 260 weeks, old code (`28d3c144`) against new: the world's hash and all events are the same in every week. No week differs, 0 differences.
+
+## The two lines of Chapter 2 (for the client's text tables)
+
+Line 12, `intro`, old:
+
+```text
+Start at the bank in k0n0r0c0 with 10,000 coins. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop's small group buys back only a few shares a week. Your final wealth includes coins, deposits, shares at market price and bonds at face value.
+```
+
+New:
+
+```text
+Start at the bank in k0n0r0c0 with 10,000 gold. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop's small group can buy back only a few shares. Local households may buy more, as far as their savings go. Your final wealth includes coins, deposits, shares at market price and bonds at face value.
+```
+
+Line 33, `rumour`, old:
+
+```text
+The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell your shares this week at the current price, or risk holding them.
+```
+
+New:
+
+```text
+The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell what you can this week at the current price: the group and local households may not have the coins for every share. What you keep is at risk.
+```
+
+- This branch does not hold the money texts (`acb57e30`), so its other lines still say "coins". The intro already says "10,000 gold", as on `rust-port`. At the join, line 12 conflicts: take the new line above. Line 33 names no amount and is unchanged on `rust-port`.
+- No engine test reads either line.
+- `web/tests/scenario-i18n.test.ts` wants every scenario line in all languages. It fails on these two lines until the tables are changed, as it already must on `rust-port` for the lines of `acb57e30`. `web/` was not touched and the test was not run.
 
 ## Checks
 

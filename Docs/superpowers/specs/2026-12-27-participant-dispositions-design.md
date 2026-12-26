@@ -31,6 +31,7 @@ What it is for: two worlds from different seeds should differ in who lives in th
 | D8 | Each kingdom's king has a different character. Three ways to fill the treasury: transfer (양도), free loan (무상임대, only the principal is repaid once the finances are stable), loan (대출) | 12-24 |
 | D9 | Tolls are due per territory (a region), not per place: "영토마다" | 12-25 |
 | D10 | Policy follows the Friedman monetarist line: fixed money growth, no mint lobby, bonds only as tax drawn forward, no default | 12-20, 12-22 |
+| D11 | "정부 정책으로 기준이자율 정하고 그에 기반한 각자의 이자율로 함": the government's base rate stands under every rate | 12-26 |
 
 Kept as approved: the merchants' nine types with their yearly selection (DEC-099 and the merchant plan) and the owners' aid habit (DEC-149).
 
@@ -105,7 +106,8 @@ Within approach 1 two sets are shared where the decision is the same **[Call]**:
 - **I4 [Draft]** Units bought less units sold by these rules join the week's flow on the continent's stock market, as short sales do today, with a weight of their own (`invest.flow_weight_permille`). Without it a sale at the top would not press the price.
 - **I5 [Call]** Houses trade through fund units, not single shares. The share table is searched row by row, so 1,500 houses with rows per facility would be a scan that grows with houses times facilities. The one exception is a farm the house built itself (7.4, G6).
 - **I6 [Draft]** The crown purse invests too, by the king's type. It keeps as much as the treasury's own target; half of what is above goes into the fund each quarter. When the treasury needs more than the purse holds (G10), it gives units back. Without this the purse of a solvent nation would pile up for ever, as it does today (L2).
-- The household shares a nation holds directly from earlier sales stay as they are.
+- **I7 [Call] Investing and national credibility.** The figure of Plan 4c, 5.1b counts the custody and the placeable money of groups and of the player only (`national_credibility.rs`, `entrusts_at`). The purses of houses, of the crown and of households stand on neither side of it, so what they buy or sell by type does not move it. Two rules keep the king out of the bond spread for good: a house and the crown purse open no term deposits (households do), because the deposit rate sets how much custody the groups keep; and the king's two purses buy no bonds of their own state, whatever his type. What he gives the state goes by G10 alone. What remains is wanted: his votes and works change the tax that comes in, and through it the debt ratio, as any policy does.
+- The household shares a nation holds directly from earlier sales stay as they are. The same holds for facility shares that a player sells and the owning group cannot pay (user, 12-27; order U, under review): the households of the nation bid for them with their weekly offer at the bond desk, as one holder, and the investing type does not filter that bid **[Call]**. A place that keeps out of the fund has more idle money and so offers more, by today's rule.
 
 ### 7.3 Houses as consumers
 
@@ -148,6 +150,9 @@ Within approach 1 two sets are shared where the decision is the same **[Call]**:
 
 - **G5 [Draft] Road.** The holder in the record is the house, the duty is upkeep, paid weekly from its purse to the households where the road starts. Paving that is not kept decays and is lost, as today. The house gets no new right by it: a better road brings trade, and with it tax, to its place.
 - **G6 [Draft] Farmland.** Same tile, seed and cap rules as the state's. The house pays the opening cash and the seed. The farm belongs to a private enterprise of the place, not to the state enterprise; the house gets `lord.farm_share_permille` (400) of its shares and with them its dividends. This is one row in the share table per farm built.
+  - **[Call] Who holds the rest.** The enterprise holds the other 600 permille as its own shares and pays no coins for them. It brings the work and carries the farm from then on: upkeep, seed of later years, debts. That is the bargain of share tenancy: the lord gives land, seed and the first coins, the family gives the labour.
+  - **[Call] What kind of company.** By the user's rule of 12-23 (liability per stake, form of the stake) the farm is a **limited partnership**: the enterprise is the working partner with unlimited liability, the house a silent partner who can lose no more than it put in, and the stakes are closed. The house does not sell its stake, and the farm issues no traded shares while the house holds it. A share row held by a house means exactly this, so no new column is needed.
+  - **[Call]** Where the place has no private enterprise, the house founds one with its opening stake, as the state's works do today; the sum belongs to the price of the work.
 - **G7 [Call]** State and house do not plan the same tile; the state's plan runs first in the year.
 
 **The king.**
@@ -163,7 +168,8 @@ Within approach 1 two sets are shared where the decision is the same **[Call]**:
 | Extractor | loan (대출) | principal and interest, at the rate of the state's bonds, are repaid once the finances are stable |
 
 - **G11 [Draft] A king's loan is not a bond.** Free loan and loan stand in one small ledger, one row per lender. They count neither in the bond limit nor in the debt ratio. If they did, the king's type would decide whether the state debases its coin: a debt ratio of 900 permille is one of the two tests (`credibility_math.rs`, `should_debase`), and D10 keeps character out of that. This departs from the lead's proposal in section 8 of the bond design ("a contract like a bond"), which was never decided. No king withholds help while the purse has coins, and none asks his money back early: the royal house puts the state first (D7).
-- **G12 [Draft] Repayment.** "Stable" is 13 weeks in a row at or above target without arrears. Then at most half of the week's excess repays what is owed, split by the sums; interest first.
+  - **[Option, for the user]** With G11 no figure of the state shows which way the king chose. The summary of 12-24 (a reference, not a decision) notes that the three ways read differently from outside: a transfer is good for the state's credit, a free loan signals a passing shortage. The lead recommends, and so does this design: keep G11, and **publish what the state owes the crown and the nobles** as a figure in V1. The player can read the signal; no rule reads it. The other choice is to leave it unpublished.
+- **G12 [Draft] Repayment.** "Stable" is 13 weeks in a row at or above target without arrears. Then at most half of the week's excess repays what is owed, split by the sums; interest first. A loan of this ledger has no date, so it is never late and bears no statutory interest (D11).
 - **G13 [Draft] Two purses, one hand.** When the crown purse falls short of G10, the king adds from the royal house's purse above its keep. The accounts stay apart, as the bond design wants.
 
 **Nobles and the state.**
@@ -172,9 +178,10 @@ Within approach 1 two sets are shared where the decision is the same **[Call]**:
   - Extractor: buys state bonds that the state offers anyway, as any buyer does, inside the bond limit.
   - Matcher: free loan, if its lord kept the contract last year.
   - Improver: free loan, only when there is nothing left to build.
+  - **[Draft] Asking back.** A noble may ask its loan back in the quarter in which its purse is under its keep and it has no fund units left to give back. Asking changes only the order: the money is that of G12 and no more, and nobles who asked are paid from it first, before the other nobles and the king. So a recall can cause no arrears and never comes before bond service. The voice (G15) shrinks with what is repaid.
 - **G15 [User D7, form Draft] Voice.** What a house has placed with the state (bonds, free loans, on the average of the year; a gift in the year it is made) counts as influence in the national review, with the weight of lobbying. Its vote follows its type as the king's does. A house that placed nothing has no voice, as today.
 
-**What a character never touches (D10) [User].** Money growth, minting, debasement, the bond limit, the order of service, default. None of these rules reads a disposition or the ledger of G11.
+**What a character never touches (D10) [User].** Money growth, the base rate and the statutory rate of late debts (D11), minting, debasement, the bond limit, the order of service, default. None of these rules reads a disposition or the ledger of G11.
 
 ### 7.5 Wholesaler
 
@@ -202,6 +209,7 @@ Within approach 1 two sets are shared where the decision is the same **[Call]**:
 
 - **B1 [Draft]** These are three of the four fields of `BankPolicy`, which today only a player's bank uses. The bounds stay. The dividend stays the default. The fund fee stays the same for all **[Call]**: households pick the lower fee before anything else (`chosen_fund`), so a cheaper fund would take every new coin for good.
 - **B2 [Draft]** The fund of a prudent bank buys no new shares while the premium is over 1100 permille. The others buy as today (R2).
+- **B3 [User D11, form Call] What the offsets apply to.** The government's base rate stands under every loan rate (`loan_interest_per_year`, one for all nations today). A lender's own rate is the base rate, raised when its reserves run low (`finance_system.rs`, `loan_rate`). The offsets of the table are permille of that own rate. The matcher reads the postal bank's own rate of the last quarter and sets its offset so that it ends just under it. No type moves the base rate, nor the statutory rate of late debts, which hangs on it.
 - Full reserves (DEC-144) stay: a bold bank lends its coins sooner, it makes none.
 
 ### 7.7 Guild
@@ -263,7 +271,7 @@ Tolls are between territories; relief and works between places.
 
 ### 7.13 What the player sees
 
-- **V1 [Draft]** Shown in one line: the ruling and investing type of the house of a place and of the king, the type of a bank, a guild and a wholesaler, with the current step (toll +1, relief a quarter, premium -10%). What a ruler is known for is public.
+- **V1 [Draft]** Shown in one line: the ruling and investing type of the house of a place and of the king, the type of a bank, a guild and a wholesaler, with the current step (toll +1, relief a quarter, premium -10%). What a ruler is known for is public. With the option of G11 also what the state owes the crown and the nobles.
 - **V2 [Draft]** Not shown: owners' habits, founders' styles, merchants' types. The player learns them by dealing with them; a firm's record is shown.
 - The engine offers views only. The screens are a later client task.
 
@@ -306,6 +314,7 @@ Tolls are between territories; relief and works between places.
 | DEC-143 | the wholesaler's gain goes to the market it serves (W3) |
 | Bond design, 8 and 8a | the stopgap gift is replaced by G10-G13; a king's loan is no bond (G11); the purse no longer only piles up (I6); A2 counts tolls without the lord's part |
 | Tile design, 7.5 and 7.7 | a territory's rate gets the step of the house that holds its core town; where tolls are due stays as decided. A house can hold a work; paving and farmland of nobles come forward from the manor stage |
+| Kinds of company (decision log, 12-23) | the lord's farm is the first limited partnership; that kind was planned for the manor and patronage design |
 | Seasons, manor and patronage design, 5.6 and 11 | "a lord's policy for a fief" is off hold for toll, relief and two works. The rest stays on hold. The harvest temperament (M8) should follow the ruling type when stage 2 is built, not draw a second one |
 | Plan 4a, O4 and P-rules | a trade bank run by an NPC uses its type's policy |
 | DEC-057 | the merchant picks its insurer |
@@ -314,7 +323,7 @@ The decisions get their DEC numbers when the lead enters them at the build.
 
 ## 9. How it is checked
 
-**Mechanical tests, short.** Each draw gives its shares over 10,000 rows within 2%. Each rule table above as a vector test: input numbers, expected step. Coins are conserved over a year with all rules on. Same result with 1 and 8 workers. Save, load and go on gives the same week. A save without the new sections loads. With the same books, money growth, the debasement test and the bond limit give the same answer for every type of king and any sum owed to him. A lord's toll never leaves its bounds. Works share a tile only where the tile design allows it (a road over farmland).
+**Mechanical tests, short.** Each draw gives its shares over 10,000 rows within 2%. Each rule table above as a vector test: input numbers, expected step. Coins are conserved over a year with all rules on. Same result with 1 and 8 workers. Save, load and go on gives the same week. A save without the new sections loads. With the same books, money growth, the debasement test and the bond limit give the same answer for every type of king and any sum owed to him; so do the base rate, the statutory rate and national credibility. A noble who asks its loan back leaves the week's total repayment unchanged. A lord's toll never leaves its bounds. Works share a tile only where the tile design allows it (a road over farmland).
 
 **For the balancing (long runs, asked for first).** Coins held by wholesalers over years fall to their working money. No type of any kind holds over 60% of its kind's coins after ten years (a trial line, to be set then). Trade over places with extractors is lower but not zero. The treasury is not poorer than before by more than the lords' toll part. Share premiums stay inside the bounds of DEC-131 at no more bursts than before.
 

@@ -13,8 +13,22 @@ permissions:
   pull-requests: write
 
 jobs:
-  review:
+  # Without the key the review is skipped, not failed: reviews then come from the Gemini comment on the pull request.
+  key:
     if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      present: ${{ steps.key.outputs.present }}
+    steps:
+      - id: key
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: echo "present=${GEMINI_API_KEY:+yes}" >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: key
+    if: needs.key.outputs.present == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -25,6 +39,7 @@ jobs:
       EVENT_ACTION: ${{ github.event.action }}
       BEFORE_SHA: ${{ github.event.before }}
       AFTER_SHA: ${{ github.event.after }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
       REPO: ${{ github.repository }}
 
     steps:
@@ -40,7 +55,8 @@ jobs:
             --json number,title,body,baseRefName,headRefName,files \
             > /tmp/pr_meta.json
 
-          gh pr diff "$PR_NUMBER" --repo "$REPO" > /tmp/pr_full.diff
+          # gh pr diff refuses more than 300 files
+          git diff "origin/$BASE_REF...HEAD" > /tmp/pr_full.diff
 
           if [ "$EVENT_ACTION" = "synchronize" ] && [ -n "$BEFORE_SHA" ] && [ -n "$AFTER_SHA" ]; then
             git diff "$BEFORE_SHA..$AFTER_SHA" > /tmp/pr_latest_commit.diff || true

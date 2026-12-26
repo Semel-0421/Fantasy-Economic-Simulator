@@ -4,7 +4,7 @@ use super::{
     assess_scaled_profit, quarterly_taxpayer, CompanyTaxLedger, PendingTaxFxFee, PendingTaxQuarter,
     SettledAccruals, TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
 };
-use crate::agents::intermediation::arrears::collect_arrears;
+use crate::agents::intermediation::arrears::{collect_arrears, collect_claims};
 use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion, EmployerRows};
 use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::tax_books;
@@ -33,6 +33,7 @@ pub(crate) fn settle_weekly_company_tax(
     fork: ForkJoin,
 ) -> Result<(), SimError> {
     retire_closings(world);
+    collect_claims(world, nodes, conversion);
     let clock = world.get::<SimClock>();
     let (week, quarter_end) = (clock.turn, clock.is_quarter_end());
     let Some(table) = world.try_get::<ContractTable>() else {

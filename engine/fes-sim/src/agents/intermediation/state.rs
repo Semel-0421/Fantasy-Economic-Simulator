@@ -251,7 +251,7 @@ saved_enum!(DebtKind {
     0 => Wage, 1 => Toll, 2 => Tax, 3 => SpinOff, 4 => AdvanceRefund,
     5 => Shipper, 6 => Consignor, 7 => TaxRefund,
     8 => EmployerUpkeep, 9 => EmployerRouteFee, 10 => SeveranceTax,
-    11 => OwnUpkeep, 12 => OwnRouteFee,
+    11 => OwnUpkeep, 12 => OwnRouteFee, 13 => Claim,
 });
 saved_record!(Debt {
     debtor: Account,

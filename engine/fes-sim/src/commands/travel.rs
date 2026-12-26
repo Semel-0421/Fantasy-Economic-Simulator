@@ -3,6 +3,8 @@ use super::support::{fail_code, nodes, player};
 use crate::agents::cargo::{CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::development::DevelopmentState;
 use crate::agents::groups::{city_of, insurance_guild, GroupTable, GuildMembershipTable};
+use crate::agents::intermediation::arrears::record_job_debts;
+use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::licenses::{
     LicenseTable, TRADE_LICENSE_INTERCONTINENTAL, TRADE_LICENSE_INTERNATIONAL,
 };
@@ -651,14 +653,26 @@ fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: 
     } else {
         Account::Households(Account::Households(node).node(&ctx.world))
     };
-    let week = ctx.turn();
+    let (week, outstanding) = (ctx.turn(), promised - paid);
     ctx.world.journal.accrue(Accrual {
         week,
         payer,
         payee: player,
-        amount: promised - paid,
+        amount: outstanding,
         kind: TransferKind::Claim,
     });
+    if outstanding > 0 {
+        let debt = Debt {
+            debtor: payer,
+            creditor: player,
+            currency: continent,
+            kind: DebtKind::Claim,
+            accrual_turn: week,
+            row: None,
+            outstanding,
+        };
+        record_job_debts(&mut ctx.world, vec![debt]);
+    }
     paid
 }
 
@@ -684,3 +698,7 @@ fn take_cargo_with(
     lost.retain(|item| item.1 != 0);
     lost
 }
+
+#[cfg(test)]
+#[path = "travel_claim_tests.rs"]
+mod claim_tests;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::agents::groups::KIND_TRADING_COMPANY;
+use crate::agents::groups::{KIND_GUILD, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::tax::{
     TaxAccrual, TaxAmount, TaxEntryKind, TaxJurisdictionPeriod, TaxPeriodKey,
 };
@@ -444,6 +444,52 @@ fn company_tax_and_tolls_share_age_and_treasury_order() {
             (TransferKind::CompanyTax, Account::BankReserve(0), 6),
         ]
     );
+}
+
+/// The taxable profit of the quarter in which an insurer pays a claim of 100, at once or a week
+/// late, in the quarter's last week.
+fn profit_with_a_claim(late: bool) -> Totals {
+    let (mut world, nodes) = fixture(0);
+    world.add(CurrencyState::new(2)).unwrap();
+    let period = open(&mut world, 0, 0, 200);
+    let seat = world.get::<GroupTable>().node[0];
+    let guild = world
+        .get_mut::<GroupTable>()
+        .add(KIND_GUILD, seat, -1, 100, false);
+    let insurer = Account::Group(guild);
+    world.get_mut::<SimClock>().turn = 11;
+    if late {
+        let claim = Debt {
+            creditor: period.taxpayer,
+            kind: DebtKind::Claim,
+            ..tax_debt(insurer, 0, 0, 11, 100)
+        };
+        let debts = &mut world.get_mut::<ContractTable>().intermediation.debts;
+        debts.push(claim);
+    } else {
+        transfer(
+            &mut world,
+            insurer,
+            period.taxpayer,
+            100,
+            TransferKind::Claim,
+        );
+    }
+    settle(&mut world, &nodes);
+    world.get_mut::<SimClock>().turn = 12;
+    settle(&mut world, &nodes);
+    let table = world.get::<ContractTable>();
+    assert!(table.intermediation.debts.is_empty());
+    let books = table.company_tax.accruals().iter();
+    let books: Vec<_> = books.map(|entry| (entry.actor, entry.kind)).collect();
+    assert_eq!(books, [(period.taxpayer, TaxEntryKind::InsuranceIncome)]);
+    let closing = table.company_tax.pending_quarter.as_ref().unwrap();
+    closing.profits.clone()
+}
+
+#[test]
+fn a_claim_paid_late_is_the_same_income_as_one_paid_at_once() {
+    assert_eq!(profit_with_a_claim(true), profit_with_a_claim(false));
 }
 
 #[test]

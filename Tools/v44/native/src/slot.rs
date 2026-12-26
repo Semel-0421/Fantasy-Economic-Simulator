@@ -147,22 +147,50 @@ impl Snapshot {
         {
             return Err(INVALID.into());
         }
-        view["greetings"] = meta.get("greetings").cloned().unwrap_or_else(|| json!({}));
+        let mut greetings = meta.get("greetings").cloned().unwrap_or_else(|| json!({}));
         let villages: &[&str] = if large {
             &crate::session::STORY_VILLAGES
         } else {
             &GREETING_NODES
         };
-        for (key, phase) in view["greetings"].as_object().ok_or(INVALID)? {
-            if !villages.contains(&key.as_str())
-                || !(phase == "return"
-                    || (phase == "first"
-                        && view["settlement"]["nodeKey"] == key.as_str()
-                        && view["journey"]["active"] != true))
-            {
+        // An early walkTiles save could leave its origin greeting marked as "first".
+        let ctx = game.0.context();
+        let road_origin = fes_sim::views::player_place(ctx)
+            .filter(|place| place.on_the_road && place.destination < 0)
+            .filter(|place| {
+                ledger
+                    .iter()
+                    .rev()
+                    .find(|row| row["action"] == "walkTiles")
+                    .is_some_and(|row| {
+                        row["from"] == place.node
+                            && row["at"] == place.node
+                            && row["events"].as_array().is_some_and(|events| {
+                                events.iter().any(|event| {
+                                    event["kind"] == "walk" && event["tile"] == place.tile
+                                })
+                            })
+                    })
+            })
+            .map(|place| {
+                ctx.services
+                    .get::<fes_sim::world::NodeTable>()
+                    .key_of(place.node)
+            });
+        for (key, phase) in greetings.as_object_mut().ok_or(INVALID)? {
+            if !villages.contains(&key.as_str()) {
                 return Err(INVALID.into());
             }
+            match phase.as_str() {
+                Some("return") => {}
+                Some("first")
+                    if view["settlement"]["nodeKey"] == key.as_str()
+                        && view["journey"]["active"] != true => {}
+                Some("first") if road_origin == Some(key.as_str()) => *phase = json!("return"),
+                _ => return Err(INVALID.into()),
+            }
         }
+        view["greetings"] = greetings;
         view["ledger"] = meta["ledger"].clone();
         Ok((
             Self {

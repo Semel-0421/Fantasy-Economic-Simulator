@@ -260,6 +260,7 @@ impl Session {
         if previous.view["greetings"].is_object() {
             next.view["greetings"] = previous.view["greetings"].clone();
             if (next.view["journey"]["active"] == true
+                || next.view["journey"]["place"]["onTheRoad"] == true
                 || next.view["node"] != previous.view["node"])
                 && let Some(key) = previous.view["settlement"]["nodeKey"].as_str()
                 && next.view["greetings"][key] == "first"
@@ -1268,6 +1269,95 @@ mod tests {
         let departed = call(&mut session, "plannedJourney", payload);
         assert_eq!(departed["journey"]["place"]["way"], way["tiles"]);
         assert_eq!(departed["journey"]["arrivalWeek"], way["arrivalWeek"]);
+    }
+
+    #[test]
+    fn greeting_survives_save_and_load_after_walking_onto_a_bare_tile() {
+        use fes_sim::{
+            CommandResult, SimContext, agents::PlayerState, commands::Command, world::NodeTable,
+        };
+
+        #[derive(Debug)]
+        struct StartAtVillage(i32);
+
+        impl Command for StartAtVillage {
+            fn validate(&self, _: &SimContext) -> CommandResult {
+                CommandResult::Ok
+            }
+
+            fn apply(&self, ctx: &mut SimContext) {
+                ctx.world.get_mut::<PlayerState>().node = self.0;
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let slot = dir.path().join("manual.slot");
+        let mut session = Session::new(slot.clone());
+        let key = GREETING_NODES[0];
+        let mut game = Game::new().unwrap();
+        let node = game
+            .0
+            .context()
+            .services
+            .get::<NodeTable>()
+            .try_find(key)
+            .unwrap()
+            .0;
+        game.0.queue(Box::new(StartAtVillage(node)));
+        let staged = game.0.step().unwrap();
+        check_report(&staged).unwrap();
+        crate::immediate::open(&mut game.0).unwrap();
+        let map = game.0.context().services.map.tiles.as_ref().unwrap();
+        let rows = crate::journey::reachable(game.0.context(), &json!({"guards":false})).unwrap();
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| {
+                row["affordable"] == true
+                    && row["way"].as_array().unwrap().len() == 1
+                    && map.node_key[row["tile"].as_u64().unwrap() as usize].is_none()
+            })
+            .expect("a reachable bare tile outside the greeting village");
+        session.current = Some(Snapshot::capture(&game, json!([])).unwrap());
+        session.live = Some(game);
+
+        let greeted = call(&mut session, "greet", json!({"nodeKey":key}));
+        assert_eq!(greeted["settlement"]["nodeKey"], key);
+        assert_eq!(greeted["greetings"][key], "first");
+
+        let road = call(
+            &mut session,
+            "walkTiles",
+            json!({"tiles":row["way"],"guards":false}),
+        );
+        assert_eq!(road["node"], node);
+        assert_eq!(road["journey"]["active"], false);
+        assert_eq!(road["journey"]["place"]["tile"], row["tile"]);
+        assert_eq!(road["journey"]["place"]["onTheRoad"], true);
+        assert!(road["settlement"].is_null());
+        call(&mut session, "save", json!({}));
+
+        let mut resumed = Session::new(slot);
+        let restored = call(&mut resumed, "load", json!({}));
+        assert_eq!(restored["journey"]["place"], road["journey"]["place"]);
+        assert_eq!(restored["greetings"][key], "return");
+
+        assert_eq!(road["greetings"][key], "return");
+
+        let old = dir.path().join("old-walk.slot");
+        let snapshot = session.current.as_mut().unwrap();
+        snapshot.view["greetings"][key] = json!("first");
+        snapshot.save(&old).unwrap();
+        let old_bytes = std::fs::read(&old).unwrap();
+        let mut resumed = Session::new(old.clone());
+        let restored = call(&mut resumed, "load", json!({}));
+        assert_eq!(restored["journey"]["place"], road["journey"]["place"]);
+        assert_eq!(restored["greetings"][key], "return");
+        assert_eq!(std::fs::read(&old).unwrap(), old_bytes);
+        snapshot.view["greetings"][GREETING_NODES[1]] = json!("first");
+        snapshot.save(&old).unwrap();
+        assert!(Snapshot::load(&old).is_err());
     }
 
     #[test]

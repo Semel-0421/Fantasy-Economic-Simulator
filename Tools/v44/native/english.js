@@ -261,7 +261,7 @@
     '면허 발급지에서 현지 규제 품목의 면허를 1년간 취득하거나 갱신합니다.':'Where licences are issued, get or renew a one-year licence for goods restricted there.','무역 면허 구입':'Buy trade licence',
     '면허 발급지에서 국외 운송 면허를 1년간 취득하거나 갱신합니다.':'Where licences are issued, get or renew a one-year licence to carry goods abroad.','선박 구입':'Buy ship',
     '항구에서 한 척만 보유할 수 있습니다. 압류선은 가격이 다를 수 있습니다.':'Bought in a port. You can own only one ship. A seized ship may have a different price.','선박 정가':'List price','선박 매각':'Sell ship','선박이 정박한 항구에서 매각합니다.':'Sold in the port where it is docked.',
-    '정책 로비':'Lobby','회사 설립 후 현지 정부에 정책 변경을 요청합니다. 비용을 지불해도 변경이 보장되지 않습니다.':'Once you have a company, ask the local government for a policy change. Paying does not guarantee it.','로비 비용(코인)':'Lobbying cost (coins)','도로 포장':'Pave road',
+    '정책 로비':'Lobby','회사 설립 후 현지 정부에 정책 변경을 요청합니다. 비용을 지불해도 변경이 보장되지 않습니다.':'Once you have a company, ask the local government for a policy change. Paying does not guarantee it.','도로 포장':'Pave road',
     '인접한 육로를 포장합니다. 공사 기간은 #주입니다.':'Paves a road from this town. The work takes # weeks.','경매 입찰':'Auction bid','현지 압류 시설에 입찰합니다. 기존 입찰액보다 높은 금액을 입력하세요.':'Bid for a seized business here. Enter more than the current bid.',
     '공시 조정':'Adjust reports','회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0 실버를 입력하면 해제합니다.':'With a company you can adjust its reports, but you may be caught. Enter 0 silver to stop.',
     '이번 주 거래를 시작할 수 없습니다.':'Trading cannot start this week.','예금 사용 여부를 확인하세요.':'Check whether to use your deposit.','품목을 확인하세요.':'Check the goods.','영수증 번호를 확인하세요.':'Check the receipt number.',

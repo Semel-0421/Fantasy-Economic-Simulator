@@ -13,7 +13,7 @@ export const scenarioKo: Record<string, string> = {
 
   // s1_first_venture.ron
   'Start in k0n0r0c1v2 with 500 coins and an empty cart. Buy cheap {produce} here, then take it to k0n0r0c1, one week away. A buyer in the town will soon ask for 6 {hand_tools}, sold in the town. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.':
-    '500코인과 빈 수레로 k0n0r0c1v2에서 시작해요. 여기서 {produce} 상품을 싸게 사서 한 주 거리인 k0n0r0c1까지 가져가세요. 곧 마을의 구매자가 이 마을에서 파는 {hand_tools} 6개를 찾을 거예요. 첫 판매는 산 값의 1.5배 이상을 받아요. 그 뒤로는 평소 시세가 적용돼요.',
+    '500 골드와 빈 수레로 k0n0r0c1v2에서 시작해요. 여기서 {produce} 상품을 싸게 사서 한 주 거리인 k0n0r0c1까지 가져가세요. 곧 마을의 구매자가 이 마을에서 파는 {hand_tools} 6개를 찾을 거예요. 첫 판매는 산 값의 1.5배 이상을 받아요. 그 뒤로는 평소 시세가 적용돼요.',
   'Make a profit on your first sale.': '첫 판매에서 이익 내기',
   'Deliver the {hand_tools} order to k0n0r0c0.': 'k0n0r0c0에 {hand_tools} 주문을 납품하세요.',
   'Earn 1,000 coins of net profit.': '순이익 1,000 골드 벌기',
@@ -25,11 +25,11 @@ export const scenarioKo: Record<string, string> = {
     '납품을 완료했어요. 약속된 보상은 {reward}, 실제 수령액은 {paid}입니다.',
 
   // s2_shares_and_bonds.ron
-  'Start at the bank in k0n0r0c0 with 10,000 coins. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group buys back only a few shares a week. Your final wealth includes coins, deposits, shares at market price and bonds at face value.':
+  'Start at the bank in k0n0r0c0 with 10,000 coins. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group buys back only a few shares a week. Your final wealth includes cash, deposits, shares at market price and bonds at face value.':
     '10,000 골드를 들고 k0n0r0c0의 은행에서 시작해요. 회사 주식이나 국채를 사세요. 주가는 건물, 현금, 2년 치 수익을 100주로 나눈 값이에요. 한 회사의 주식은 49주까지 가질 수 있지만, 공방의 소규모 모임은 한 주에 몇 주만 되사 줘요. 최종 재산에는 현금, 예금, 시가로 친 주식, 액면가로 친 채권이 들어가요.',
   'Earn 500 coins of net profit.': '순이익 500 골드 벌기',
   'The tool workshop in k0n0r1c3 offers shares for about 130 coins each. A large order may be coming. Buy shares now, or keep your cash.':
-    'k0n0r1c3의 도구 공방이 주식을 한 주에 130코인 정도에 내놓았어요. 큰 주문이 들어올지도 몰라요. 지금 주식을 살지, 현금을 지킬지 정하세요.',
+    'k0n0r1c3의 도구 공방이 주식을 한 주에 130 골드 정도에 내놓았어요. 큰 주문이 들어올지도 몰라요. 지금 주식을 살지, 현금을 지킬지 정하세요.',
   'The k0n0r1c3 workshop has won 6,000 coins of orders. Its cash and share price rise.':
     'k0n0r1c3 공방이 6,000 골드어치 주문을 따냈어요. 공방의 현금과 주가가 올라요.',
   'The workshop pays 10 coins for each share you hold.': '공방이 가진 주식 한 주마다 10 골드를 배당해요.',
@@ -49,7 +49,7 @@ export const scenarioKo: Record<string, string> = {
 
   // s3_licences_abroad.ron
   'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    '30,000코인으로 k0n0r0c0에서 시작해요. 여기서 {solith_jewellery} 상품을 사서, 그 상품이 귀한 k0n1r0c0에서 파세요. 먼저 여기서 국제 무역 면허를 300코인에 사세요. k0n0r0, k0n0, k0, k0n1, k0n1r0 순서로 거쳐 k0n1r0c0까지 간 다음, 팔기 전에 그 나라의 {solith_jewellery} 판매 면허를 사세요.',
+    '30,000 골드로 k0n0r0c0에서 시작해요. 여기서 {solith_jewellery} 상품을 사서, 그 상품이 귀한 k0n1r0c0에서 파세요. 먼저 여기서 국제 무역 면허를 300 골드에 사세요. k0n0r0, k0n0, k0, k0n1, k0n1r0 순서로 거쳐 k0n1r0c0까지 간 다음, 팔기 전에 그 나라의 {solith_jewellery} 판매 면허를 사세요.',
   'Earn your first coin of net profit.': '순이익 1 골드 벌기',
   'Earn 3,000 coins of net profit after licence costs.': '면허 비용을 빼고 순이익 3,000 골드 벌기',
   'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
@@ -70,11 +70,11 @@ export const scenarioKo: Record<string, string> = {
     '{deadline}주까지 {good} {qty}상자를 {dest}에 납품하세요. 약속된 보상은 {reward}입니다. 상품은 k0n0r1c1 마을에서 팔아요. 목적지에 가기 전에 k0n0r1c0에 들르세요.',
   'Delivery complete. Promised {reward}; you received {paid}.':
     '납품을 완료했어요. 약속된 보상은 {reward}, 실제 수령액은 {paid}입니다.',
-  'Start at the bank in k0n0r0c0 with 10,000 gold. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group buys back only a few shares a week. Your final wealth includes coins, deposits, shares at market price and bonds at face value.':
+  'Start at the bank in k0n0r0c0 with 10,000 gold. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group buys back only a few shares a week. Your final wealth includes cash, deposits, shares at market price and bonds at face value.':
     '10,000 골드를 들고 k0n0r0c0의 은행에서 시작해요. 회사 주식이나 국채를 사세요. 주가는 건물, 현금, 2년 치 수익을 100주로 나눈 값이에요. 한 회사의 주식은 49주까지 가질 수 있지만, 공방의 소규모 모임은 한 주에 몇 주만 되사 줘요. 최종 재산에는 현금, 예금, 시가로 친 주식, 액면가로 친 채권이 들어가요.',
-  'Start at the bank in k0n0r0c0 with 10,000 gold. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group can buy back only a few shares. Local households may buy more, as far as their savings go. Your final wealth includes coins, deposits, shares at market price and bonds at face value.':
+  'Start at the bank in k0n0r0c0 with 10,000 gold. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group can buy back only a few shares. Local households may buy more, as far as their savings go. Your final wealth includes cash, deposits, shares at market price and bonds at face value.':
     '10,000 골드를 들고 k0n0r0c0의 은행에서 시작해요. 회사 주식이나 국채를 사세요. 주가는 건물, 현금, 2년 치 수익을 100주로 나눈 값이에요. 한 회사의 주식은 49주까지 가질 수 있지만, 공방의 소규모 모임은 몇 주만 되살 수 있어요. 현지 가계도 저축이 허락하는 만큼 더 살 수 있어요. 최종 재산에는 현금, 예금, 시가로 친 주식, 액면가로 친 채권이 들어가요.',
-  'The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell what you can this week at the current price: the group and local households may not have the coins for every share. What you keep is at risk.':
+  'The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell what you can this week at the current price: the group and local households may not have the cash for every share. What you keep is at risk.':
     '공방이 도구를 실은 배를 잃었을지도 몰라요. 사실이라면 현금 대부분을 잃을 수 있어요. 이번 주에 현재 가격으로 팔 수 있는 만큼 파세요. 공방과 현지 가계가 모든 주식을 살 만큼 현금이 없을 수 있어요. 남은 주식은 여전히 위험을 안고 있어요.',
   'Earn 500 gold of net profit.':
     '순이익 500 골드 벌기',

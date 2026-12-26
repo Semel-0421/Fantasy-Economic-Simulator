@@ -17,8 +17,11 @@ const legacyDelivery = /^Delivery complete\. Promised (-?\d+) coins; you receive
 
 export function normalizeScenarioMoneyText(text: string, formatSilver: (amount: string) => string): string {
   const known = legacyText.get(text);
-  if (known) return known;
-  return text
+  return (known ?? text)
+    .replace('Your final wealth includes coins, deposits, shares at market price and bonds at face value.',
+      'Your final wealth includes cash, deposits, shares at market price and bonds at face value.')
+    .replace('the group and local households may not have the coins for every share.',
+      'the group and local households may not have the cash for every share.')
     .replace(legacyOffer, (_, prefix, reward, suffix) => prefix + formatSilver(reward) + suffix)
     .replace(legacyDelivery, (_, reward, paid) =>
       `Delivery complete. Promised ${formatSilver(reward)}; you received ${formatSilver(paid)}.`);

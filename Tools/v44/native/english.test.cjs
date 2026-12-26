@@ -92,11 +92,15 @@ const reset=t(disclosure).match(/Enter (.+) to stop\.$/)[1]
 const {parse}=require('./money.js')
 assert.equal(parse(hint,0),'0','the advertised Korean reset amount is accepted')
 assert.equal(parse(reset,0),'0','the advertised English reset amount is accepted')
-for(const op of ['Bid','SetDisclosure']){
-  const row=region.split('\n').find(line=>line.includes('"op":"'+op+'"'))
-  const label=row.match(/"input":\{"key":"amount","label":"([^"]+)"/)[1]
-  assert.doesNotMatch(label,/코인/)
-  assert.doesNotMatch(t(label),/coins?/)
+const inputLabels=fs.readdirSync(__dirname+'/src').filter(file=>file.endsWith('.rs')).flatMap(file=>{
+  const code=fs.readFileSync(__dirname+'/src/'+file,'utf8')
+  return [...code.matchAll(/\{"key"\s*:\s*"\w+"\s*,\s*"label"\s*:\s*"([^"]+)"\s*,\s*"min"\s*:/g)]
+    .map(([,label])=>[file,label])
+})
+assert(inputLabels.length>0,'the native action sources expose literal input labels')
+for(const [file,label] of inputLabels){
+  assert.doesNotMatch(label,/코인/,file)
+  assert.doesNotMatch(t(label),/\bcoins?\b/i,file)
 }
 // Every Korean text the engine side and the refusals can send has English.
 const left=[]

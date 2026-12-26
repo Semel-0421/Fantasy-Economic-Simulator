@@ -438,6 +438,15 @@ fn receipts_must_follow_the_turns_up_to_now() {
             }),
         ],
     );
+    assert_refused(
+        ESCROW,
+        &[("an open purchase of an earlier turn", |c| {
+            let open = c.receipt().clone();
+            c.stopped_step(1);
+            c.later_receipt(1);
+            *c.receipt() = open;
+        })],
+    );
 }
 
 #[test]

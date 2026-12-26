@@ -236,7 +236,7 @@ pub struct MiningRightLapsed { pub facility: i32, pub nation: i32, pub metal: u8
 ```
 
 - 수수료는 광산 소유자가 국가의 지갑에 낸다: `transfer(world, <소유자의 계정>, Account::BankReserve(nation), fee, TransferKind::MiningRight)`. NPC 광산은 자기 현금으로 낸다.
-- 부여는 `expires_turn`을 지금 + `right_years` × 52로 정한다. 갱신은 채굴권의 마지막 52주 안에 할 수 있으며 옛 만료에 `right_years` × 52를 더한다. NPC 광산은 지어질 때 채굴권을 사고, 채굴권이 끝나는 주에 현금이 수수료를 댈 수 있으면 갱신한다. 댈 수 없는 동안은 멈춰 서 있고 매주 다시 시도한다. 플레이어는 명령을 쓴다.
+- 부여는 `expires_turn`을 지금 + `right_years` × 52로 정한다. 갱신은 채굴권의 마지막 52주 안에 할 수 있으며 옛 만료에 `right_years` × 52를 더한다. NPC 광산은 지어질 때 채굴권을 산다. **[사용자 2026-12-26]** 다음 기간의 수수료를 지금 기간 동안 모은다. 매주 배당은 배당 완충분에 더해, 기간 중 지난 주만큼의 수수료 몫(그 주에 견적한 수수료 × 지난 주 / 기간의 주 수, 새로 저장하는 값 없음)을 현금에 남긴다. 그리고 마지막 52주 가운데 현금이 수수료를 댈 수 있는 첫 주에 갱신한다. 끝까지 내지 못한 광산은 멈춰 서 있고 매주 다시 시도한다. 플레이어는 명령을 쓴다. 이유: 갱신을 채굴권이 끝나는 주에만 시도하고 5년치 수수료를 한 번에 내게 되어 있어, 대형 지도는 457곳 중 435곳, 작은 지도는 모든 광산이 턴 260에 영구히 끊기고 주화량이 멈췄다(`.superpowers/sdd/m3-after/long-runs.md`, 2026-12-25). 수수료를 해마다 나눠 내는 안은 택하지 않았고, 수수료와 기간, 플레이어의 규칙은 그대로다.
 - 채굴권은 그 광산에 속하며, 광산이 새 소유자에게 넘어가면 남은 기간 동안 함께 따라간다. 광산의 주인이 바뀔 때 수수료는 없다.
 - 새해마다 국가와 금속별로: capacity = 유효한 채굴권이 있는 광산의 `yearly_capacity` 합; 한 국가의 첫 할당량은 그 capacity이다; 이후의 할당량은 수도 시장의 작년 `price_sum`과 `price_weeks`로 `step_quota`에서 나온다; `mine_share`가 각 채굴권에 몫을 주되 `share_weeks`는 52, `share_from_week`는 0이며; `dug`는 0으로 둔다. `open_quota`와 `open_capacity`는 새 할당량과 용량으로 둔다. 수도에 그 금속의 시장 셀이 없거나 그 주에 가격이 없으면 표본이 없다. 표본이 없는 해는 올리거나 내리지 않고 범위 안으로만 맞춘다.
 - 한 해 도중에 부여된 채굴권은 `open_quota`와 `open_capacity`로 즉시 `part_year_share`를 받으며, `share_weeks` = 그 해에 남은 주, `share_from_week` = 부여된 주이다. 그 해 국가의 할당량은 이 몫만큼 오른다. 수수료는 한 해 전체 몫으로 센다. 모든 채굴권의 주간 상한은 `weekly_cap(share, share_weeks, 해의 주 − share_from_week)`이다.
@@ -287,6 +287,7 @@ fn q(quota: i64, capacity: i64, price: i64) -> i64 { step_quota(quota, capacity,
 #[test] fn lapsed_right_stops_the_mine_at_once()                // expires_turn을 20주로: 20주부터 산출 0; 다른 광산의 몫은 새해까지 그대로; MiningRightLapsed는 한 번 발행
 #[test] fn missed_week_is_lost()                                // 5주에 아무것도 내지 않는 광산(`idle_week`; 보조 요소가 없으면 산출이 700‰로 줄 뿐이다): 그해의 dug <= share − 그 주의 상한
 #[test] fn npc_mine_renews_when_it_can_pay()                    // 현금이 수수료 이상: 만료 + 260주, 현금 − 수수료, 국가 지갑 + 수수료
+#[test] fn npc_mine_saves_the_fee_and_renews_in_its_last_year() // [사용자 2026-12-26] 배당이 모아 둔 몫을 남김; 마지막 52주 안에 갱신; MiningRightLapsed 없음
 #[test] fn npc_mine_waits_when_it_cannot_pay()                  // 현금 0: 멈춤; 나중에 현금을 수수료 이상으로 올리면: 다음 주에 채굴권
 #[test] fn player_buys_and_renews_a_right()                     // BuyMiningRight: 주화 − 수수료, 지갑 + 수수료, MiningRightGranted; 주화가 모자랄 때, 시설이 솔리스나 아르젠 광산이 아닐 때, 채굴권이 52주보다 더 남았을 때는 이유와 함께 거부
 #[test] fn right_follows_the_mine_to_a_new_owner()              // 준비 단계에서 소유자를 바꿈: 행과 만료는 그대로, 수수료 이동 없음

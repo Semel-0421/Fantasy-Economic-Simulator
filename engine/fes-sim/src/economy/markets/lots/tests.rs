@@ -376,3 +376,18 @@ fn liens_go_back_only_on_the_bills_own_lots_within_their_units() {
         );
     }
 }
+
+/// A trader abroad: its own lot there is paid in another currency, so no buyer sees it.
+#[test]
+fn a_buyers_own_foreign_lot_is_not_taken_off_what_is_on_offer() {
+    let mut market = MarketStore::new(1, 1, 1);
+    let (trader, local) = (Account::Merchant(0), Account::Merchant(1));
+    market.price[0] = 10;
+    assert!(market.consign_owned(0, trader, 7));
+    assert!(market.consign_owned(0, local, 5));
+    market.lots.reserve_for_foreign_settlement(0, trader);
+    // On offer: the five local units.
+    assert_eq!(market.lots.available_to(0, trader), 5);
+    assert_eq!(market.lots.available_to_lean(0, trader), 5);
+    assert_eq!(market.lots.available_to(0, local), 0);
+}

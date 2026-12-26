@@ -1,9 +1,11 @@
 //! What the bank screens and the statistics office read of the private banks (Plan 4a Task 11,
 //! spec 7 and E3).
 use crate::common;
+use crate::walk::{traveller, Traveller};
 
 use common::bank_kit::*;
 use common::banks::{found_player_company, player_at_branch};
+use common::land::{node, EAST};
 use common::{build_sample, sample_config};
 use fes_core::Fx;
 use fes_sim::agents::asset_prices::Refs;
@@ -20,6 +22,7 @@ use fes_sim::agents::{
     PlayerState, PurseState,
 };
 use fes_sim::commands::bank::TakeLoan;
+use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::{Command, CommandResult};
 use fes_sim::context::SimContext;
 use fes_sim::economy::HouseholdState;
@@ -30,8 +33,8 @@ use fes_sim::stats::aggregate::Scope;
 use fes_sim::stats::office::{office_table, Period, Table};
 use fes_sim::stats::visibility::EconomicActor;
 use fes_sim::stats::Account;
-use fes_sim::views::{self, BankView, PrivateBanksView};
-use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::views::{self, BankHere, BankView, PrivateBanksView};
+use fes_sim::world::{Criterion, NodeBanks, NodeTable};
 use fes_sim::{Simulation, SimulationBuilder};
 use std::sync::{Arc, Mutex};
 
@@ -519,4 +522,58 @@ fn share_cap_is_half_at_the_postal_bank() {
     assert_eq!(p.share_cap, p.shares_outstanding / 2);
     assert_eq!(t.share_cap, t.shares_outstanding);
     assert!(p.shares_outstanding > 0);
+}
+
+/// The player gone from the town of `traveller`: in transit on a planned trip, and on a bare tile
+/// after a walk.
+fn gone() -> [Traveller; 2] {
+    let (mut trip, mut walk) = (traveller(&[]), traveller(&[]));
+    let order = PlannedJourney {
+        destination: node(&trip.sim, EAST),
+        way: Criterion::Time,
+        order: Criterion::ALL,
+        guards: false,
+        insurance: false,
+    };
+    assert_eq!(order.validate(trip.sim.context()), CommandResult::Ok);
+    order.apply(trip.sim.context_mut());
+    let next = walk.row(1, [2]);
+    walk.go(&next);
+    [trip, walk]
+}
+
+#[test]
+fn the_town_behind_the_player_offers_no_counter() {
+    let set_up = |sim: &mut Simulation| {
+        let custody = &mut sim.context_mut().world.get_mut::<BankState>();
+        custody.player_deposit.fill(5_000);
+    };
+    let mut town = traveller(&[]).sim;
+    set_up(&mut town);
+    let there = view(&town);
+    let here = &there.here;
+    assert!(here.national_branch && here.postal_branch && here.trade_branch && here.post_office);
+    assert!(!here.on_the_road && here.pay_bank.is_some() && !here.order_destinations.is_empty());
+    for mut away in gone() {
+        set_up(&mut away.sim);
+        let seen = view(&away.sim);
+        let nothing = BankHere {
+            node: here.node,
+            on_the_road: true,
+            nation: -1,
+            postal: -1,
+            trade: -1,
+            main_bank: -1,
+            ..BankHere::default()
+        };
+        assert_eq!(seen.here, nothing);
+        // What the player has at the banks is not tied to the place.
+        assert_eq!(seen.banks.len(), there.banks.len());
+        for (seen, there) in seen.banks.iter().zip(&there.banks) {
+            assert_eq!(seen.player, there.player);
+            assert_eq!(seen.loan_room, 0);
+        }
+        let deposits = views::purse(away.sim.context()).deposits;
+        assert_eq!(deposits, views::purse(town.context()).deposits);
+    }
 }

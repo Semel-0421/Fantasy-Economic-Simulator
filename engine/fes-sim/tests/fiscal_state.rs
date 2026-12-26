@@ -501,7 +501,7 @@ fn no_bond_before_week_14() {
         }
         assert_eq!(
             refusal(&sim, &buy).as_deref(),
-            Some("The issuer may owe only 0 more."),
+            Some("The issuer may owe only 0 silver more."),
             "turn {turn}"
         );
         sim.step().unwrap();

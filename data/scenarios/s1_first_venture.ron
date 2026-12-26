@@ -3,7 +3,7 @@
 (
     id: "s1_first_venture",
     title: "First Venture",
-    intro: "Start in k0n0r1c1v0 with 500 coins and an empty cart. Buy cheap {produce} here, then take it to k0n0r1c1, one week away. A buyer in the town will soon ask for 6 {hand_tools}, sold in the town. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.",
+    intro: "Start in k0n0r1c1v0 with 500 gold and an empty cart. Buy cheap {produce} here, then take it to k0n0r1c1, one week away. A buyer in the town will soon ask for 6 {hand_tools}, sold in the town. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.",
     seed: 11,
     start_node: "k0n0r1c1v0",
     start_coins: 50000,
@@ -14,7 +14,7 @@
     objectives: [
         (id: "first_sale", text: "Make a profit on your first sale.", goal: NetProfit(100)),
         (id: "contract", text: "Deliver the {hand_tools} order to k0n0r1c4.", goal: ContractDone("order")),
-        (id: "triple", text: "Earn 1,000 coins of net profit.", goal: NetProfit(100000)),
+        (id: "triple", text: "Earn 1,000 gold of net profit.", goal: NetProfit(100000)),
     ],
     events: [
         (
@@ -24,7 +24,7 @@
             effects: [
                 OfferContract(id: "order", good: "hand_tools", quantity: 6, node: "k0n0r1c4",
                     reward: 160000, deadline_week: 16,
-                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r1c1; then stop at k0n0r1c0 on the way to the destination."),
+                    text: "Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward}. The goods are sold in the town k0n0r1c1; then stop at k0n0r1c0 on the way to the destination."),
             ],
         ),
         (
@@ -40,7 +40,7 @@
             id: "delivered",
             trigger: ContractDone("order"),
             fallback_week: 30,
-            effects: [Dialog("Delivery complete. Promised {reward} coins; you received {paid} coins.")],
+            effects: [Dialog("Delivery complete. Promised {reward}; you received {paid}.")],
         ),
     ],
 )

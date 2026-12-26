@@ -149,14 +149,17 @@ fn reconcile(world: &mut WorldState, row: Row, turn: i32, dispatching: bool) -> 
 /// `agents.contracts` weekly supply pass, before new-year signing.
 pub(super) fn run_week(ctx: &mut SimContext) {
     let turn = ctx.turn();
-    let calendar = CompanyCalendar::rebuild(ctx, turn);
     let mut ids = ctx
         .world
         .get::<ContractTable>()
         .intermediation
         .supply_ids
         .clone();
+    if ids.is_empty() {
+        return;
+    }
     ids.sort_unstable();
+    let calendar = CompanyCalendar::rebuild(ctx, turn);
     let mut costs = DispatchCosts::default();
     for id in ids {
         let table = ctx.world.get::<ContractTable>();

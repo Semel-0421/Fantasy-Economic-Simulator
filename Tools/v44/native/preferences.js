@@ -12,15 +12,16 @@ function createPreferences({stage,button,byId}){
     chloe:['클로에','길드 접수원','의뢰를 수락하면 한 주가 흘러요. 마감 주와 이동 시간을 확인하고 보증금을 준비하세요.']
   }
   const advisorIds={beatrice:'090',jena:'093',rina:'026',monica:'084',betty:'080',bonnie:'052',greta:'105',noah:'056',karin:'081',chloe:'075'}
-  const state={species:'human',music:0,effects:20,language:'ko',motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
+  const cast=createPortraits()
+  const state={music:0,effects:20,language:'ko',motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
   try{
     const saved=JSON.parse(localStorage.getItem('v44-plan4-options')||'{}')
     for(const key of ['effects','music']){
       if(Number.isFinite(saved[key]))state[key]=Math.max(0,Math.min(100,saved[key]))
     }
-    if(['human','elf','furry'].includes(saved.species))state.species=saved.species
     if(saved.language==='en')state.language='en'
     if(typeof saved.motion==='boolean')state.motion=saved.motion
+    cast.migrate(saved.species)
   }catch{}
   function persist(){
     document.body.classList.toggle('still',!state.motion)
@@ -78,19 +79,19 @@ function createPreferences({stage,button,byId}){
     d.showModal()
     return d
   }
-  function portrait(size,id){
-    return 'locals/'+(state.species==='human'?'':state.species+'/')+size+'/'+id+'.png'
-  }
+  const portrait=cast.portrait
   function advice(screen,v){
-    const section=byId('group')?.value
+    const section=stage.dataset.department==='bank'||stage.dataset.department==='private'?'1':byId('group')?.value
     const who=screen==='company'?(byId('overview')?.getAttribute('aria-pressed')==='true'?'beatrice':byId('operation')?.value==='MoveCargo'?'bonnie':'greta'):
-      screen==='services'?['chloe','betty','greta','jena','monica','karin','karin','rina'][Number(section)]:
+      screen==='services'?['chloe','betty','greta','jena','monica','karin','karin','rina','noah','betty'][Number(section)]:
       screen==='board'?'chloe':screen==='map'||screen==='city'?'noah':'rina'
     const [name,role,hint]=people[who]??people.rina
     const extra=screen==='story'?(
       v.story.ended?'마지막 결산에서 비용과 수익을 대조해 보세요.':
       v.story.contracts.some(c=>c.accepted&&!c.delivered&&!c.expired)?'수락한 계약의 목적지와 마감 주를 먼저 확인하세요.':'목표에 표시된 기간은 세계 주차와 별도로 계산해요.'
     ):screen==='map'&&v.journey.active?'이동이 끝날 때까지 '+v.journey.remaining+'회 남았어요.':
+      screen==='insights'&&byId('statMetric')?'표에서 기준 기간을 확인하세요. 공표 주차는 그 수치를 처음 읽을 수 있는 때예요.':
+      screen==='services'&&(stage.querySelector('.postOffice')||byId('office-post')?.getAttribute('aria-pressed')==='true')?'우편환은 수수료까지 확인하세요. 다음 주부터 목적지 우체국에서 받을 수 있어요.':
       screen==='insights'?'거래 요약에서 매입 지출과 판매 수령액을 따로 볼 수 있어요.':hint
     popup(`<div class="advice"><img alt="${name}" src="${portrait('popup',advisorIds[who]??advisorIds.rina)}"><div>
       <small>${role}</small><h2 id="extraTitle">${name}</h2><p>${extra}</p>
@@ -130,7 +131,7 @@ function createPreferences({stage,button,byId}){
     const slider=(key,title)=>`<label>${title}<input type="range" min="0" max="100" value="${Number(state[key])}" id="${key}"><output>${Number(state[key])}%</output></label>`
     const d=popup(`<h2 id="extraTitle">환경 설정</h2>${slider('music','배경 음악')}${slider('effects','효과음')}
       <label>화면 전환 효과<input id="animation" type="checkbox" ${state.motion?'checked':''}></label>
-      <label>인물 외형<select id="species"><option value="human">인간</option><option value="elf">엘프</option><option value="furry">퍼리</option></select></label>
+      ${cast.field('species')}
       <label>언어<select id="language"><option value="ko">한국어</option><option value="en">English</option></select></label>
       <label>화면 크기<select id="display"><option value="">선택하세요</option><option value="1280">1280 × 720</option>
       <option value="1600">1600 × 900</option><option value="1920">1920 × 1080</option><option value="0">전체 화면</option></select></label>
@@ -142,8 +143,7 @@ function createPreferences({stage,button,byId}){
       if(key==='music')music()
       else tone(440,.14,state.effects)
     }
-    byId('species').value=state.species
-    byId('species').onchange=e=>{state.species=e.target.value;persist()}
+    cast.bind(stage,'species')
     byId('language').value=state.language
     byId('language').onchange=e=>{
       state.language=e.target.value
@@ -161,7 +161,7 @@ function createPreferences({stage,button,byId}){
       }catch{d.querySelector('small').textContent='화면 크기를 적용하지 못했습니다.'}
     }
   }
-  return {settings,advice,guide,portrait,
+  return {settings,advice,guide,portrait,cast,
     // [pitch, length, wait] in Hz and seconds; follows the sound effects setting.
     chime(notes){for(const [hz,length,wait] of notes)tone(hz,length,state.effects,wait)}}
 }

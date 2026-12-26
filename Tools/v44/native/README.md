@@ -93,11 +93,17 @@ Set V44_REPORT_FIXTURE to target/mature.json and run cargo test --locked branch_
 
 ## Local encounters and portraits
 
-In a free game or any of the three fullscale chapters, enter the current settlement and select Local people. Settings → Character appearance switches between human, elf and furry portraits for introductions, advice and the guide. The preference is local to the device and does not affect a save or advance time.
+Enter the current settlement on the world map and choose Local people. On the title screen choose Random, Human, Elf or Furry for a new free game. Settings → People in this game also changes portraits during free play. The choice applies to locals, advice and the guide. All three chapters use the same fixed cast with a mix of species.
+
+Saving a game stores its portrait selection on this device separately for the regular and large slots. Leaving a new game unsaved leaves the earlier selection intact. An older preference applies only to slots without their own selection. Copying a save file to another device leaves the portrait selection behind. Portraits have no effect on the week, economy or world generation.
 
 Fullscale uses the world week for rotations. A blank stop means transit. Candidates offer interviews only. Regional records explain access conditions without granting an audience or opening a transaction. Ten village introductions use a first greeting in scenario replay. A return line requires leaving and revisiting the village. Earlier saves have no greeting until one is made.
 
-With the debug build, run `node smoke.cjs target/debug/fes-v44-shell.exe species world` from this directory. The tests use temporary profiles. The fullscale test enters chapter 2, checks the three appearances, then travels to a village.
+With the debug build, run `node smoke.cjs target/debug/fes-v44-shell.exe species world` from this directory. The tests use temporary profiles. The small test cycles through all three species. The fullscale test verifies fixed portraits in chapter 2 and travels to a village.
+
+## Reading published figures
+
+Press F2 and open the Statistics office. Select a scope, period and measure. Compare the observation period with the release week at the top. Published reports opens the source page for the selected measure. The ring compares four output components before intermediate inputs. Quarterly and annual changes use separate series. The chart leaves gaps where values are missing.
 
 ## Five-continent free play
 

@@ -14,6 +14,12 @@ const script=buildSync({stdin:{contents:`
 vm.runInNewContext(script,{window})
 const {translate43:translate,normalizeScenarioMoneyText}=window
 
+test('delivery objectives follow the scenario destination',()=>{
+  for(const city of ['k0n0r0c0','k0n0r1c4']){
+    assert.equal(translate('Deliver the {hand_tools} order to '+city+'.'),city+'에 {hand_tools} 주문을 납품하세요.')
+  }
+})
+
 test('translates legacy and current contract amounts',()=>{
   for(const [reward,paid] of [['5030 coins','0 coins'],['50 gold 30 silver','0 silver']]){
     const text=translate('Delivery complete. Promised '+reward+'; you received '+paid+'.')

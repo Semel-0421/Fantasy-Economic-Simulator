@@ -80,7 +80,8 @@
 #desk #atlasIndex > :not(#siteResults) {flex:none}
 #desk #atlasIndex #siteResults {flex:1 1 auto;min-height:100px}
 #desk #atlasIndex:not(.compact) {inset-block:21px}
-#desk #atlasIndex #siteResults button {min-height:52px;margin-block:0 4px;height:auto}
+#desk #atlasIndex #siteResults button {min-height:50px;margin-block:0 3px;height:auto;padding-block:2px;line-height:1.05}
+#desk #atlasIndex #siteResults small {font-size:20px;line-height:1.05}
 #desk #atlasIndex #siteResults button:focus-visible {outline-offset:-4px;outline-color:#14564f}
 #desk #atlasIndex #siteSearch {font-size:20px}
 #desk #atlasIndex #tilesInReach,#desk .routeBody #tilesInReach {min-height:46px;font-size:20px;margin-top:6px}
@@ -140,8 +141,9 @@
 #land.generated #chart .site.port[aria-pressed=true]:not(.here)::after {left:auto;top:23px;border:2px solid #ffde62}
 #land.generated #chart .site:is(:hover,:focus-visible,.here,[aria-pressed=true]) {z-index:3}
 #land.generated #chart .site:focus-visible {outline:2px solid #fff1ad;outline-offset:0}
-#land.generated #chart .site:is(:hover,:focus-visible) {z-index:5}
-#land.generated #chart .site:is(:hover,:focus-visible) span {width:max-content;max-width:none;flex-shrink:0}
+#land.generated #chart .site:lang(en) span {letter-spacing:-.6px}
+#land.generated #chart .site:is(:hover,:focus) {z-index:5}
+#land.generated #chart .site:is(:hover,:focus,[aria-pressed=true]) span {width:max-content;max-width:none;flex-shrink:0}
 #land.generated #chart.overview .site span {display:none}
 #land.generated #chart.overview .site img {top:12px}
 #land.generated #chart.overview .site.village img {top:20px;width:38px;height:38px}

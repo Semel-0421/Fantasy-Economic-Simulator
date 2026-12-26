@@ -30,7 +30,7 @@ async function test(){
     assert(!await page.isVisible('main'),'no unscaled frame before the title')
     if(slow)await page.evaluate(()=>{Image.prototype.decode=()=>new Promise(resolve=>{window.decoded=resolve})})
     if(still)await page.evaluate(()=>Object.defineProperty(window,'localStorage',{value:{getItem:()=>'{"motion":false}',setItem(){}}}))
-    for(const file of ['money.js','preferences.js','story.js','insights.js','counter.js','listing.js','company.js','journey.js','atlas.js','moments.js','world-people.js','desk.js'])await page.addScriptTag(local(file))
+    for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js','company.js','journey.js','atlas.js','moments.js','world-people.js','desk.js'])await page.addScriptTag(local(file))
     return page
   }
   const entering=page=>page.locator('#desk.entering').count()
@@ -42,6 +42,7 @@ async function test(){
     assert.equal(window.visible,false)
     assert.equal(window.backgroundColor,'#'+paint.map(part=>Number(part).toString(16).padStart(2,'0')).join(''))
     assert.equal(await page.innerText('header'),'','the title is shown once')
+    assert.deepEqual(await page.locator('#newSpecies option').evaluateAll(rows=>rows.map(o=>o.value)),['random','human','elf','furry'])
     assert.equal(await entering(page),1)
     const delays=await page.evaluate(()=>['.title43>span','.title43>span+span','.title43>small','.welcome>section',...[1,2,3,4,5,6].map(i=>'.welcome>section>:nth-child('+i+')'),'#guide']
       .map(part=>parseFloat(getComputedStyle(document.querySelector(part)).animationDelay)))

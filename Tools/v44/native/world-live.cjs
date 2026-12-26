@@ -646,7 +646,7 @@ const groups = {
     for(const species of ['human','elf','furry']){
       await desk.click('#settings')
       const options = await page.locator('#species option').evaluateAll(o=>o.map(x=>x.value))
-      assert.deepEqual(options.slice().sort(),['elf','furry','human'],JSON.stringify(options))
+      assert.deepEqual(options.slice().sort(),['elf','furry','human','random'],JSON.stringify(options))
       await page.selectOption('#species',species)
       await page.click('#dismiss')
       await desk.world()

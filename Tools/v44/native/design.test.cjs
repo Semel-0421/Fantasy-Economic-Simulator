@@ -8,7 +8,7 @@ async function check(){
     const page=await browser.newPage({viewport:{width:1280,height:720},offline:true})
     await page.setContent('<div id="desk"><div class="routeChoices"><button aria-pressed="true"><strong>Route</strong></button></div>'+
       '<div class="goodsList"><button aria-pressed="true">Grain</button><button aria-pressed="false">Fruit</button></div></div>')
-    for(const file of ['../base.css','desk.css','atlas7.css','preferences.css'])
+    for(const file of ['../base.css','desk.css','atlas7.css','story.css','preferences.css'])
       await page.addStyleTag({path:path.join(__dirname,file)})
     const buttons=page.locator('button')
     const colors=()=>buttons.evaluateAll(list=>list.map(el=>{
@@ -41,6 +41,34 @@ async function check(){
     for(const [i,name] of ['guild','finance','cart','exchange','ledger','gate','post'].entries())
       assert(rooms[i].includes('scenes/'+name+'-pixel.png'),name+' missing behind the counter')
     console.log('Counters keep their own rooms with the full style cascade')
+    // The sprite fills the centre, so backgroundColor alone cannot establish contrast.
+    await page.evaluate(()=>{
+      const stage=document.querySelector('#stage')
+      stage.style.visibility='visible'
+      stage.innerHTML='<div class="storyCards"><article><button class="btn">Start chapter 1</button></article></div>'
+      stage.querySelector('button').focus()
+    })
+    const chapter=await page.locator('.storyCards .btn').evaluate(el=>{
+      const style=getComputedStyle(el)
+      return [style.borderImageSource,style.backgroundColor,style.color]
+    })
+    assert.deepEqual(chapter,['none','rgb(23, 89, 83)','rgb(255, 243, 204)'])
+    console.log('Chapter focus keeps the parchment sprite off the dark button')
+    const widths=await page.evaluate(()=>{
+      const stage=document.querySelector('#stage')
+      stage.dataset.view='map'
+      stage.innerHTML='<div id="land" class="generated"><div id="chart"><button class="site"><span>Long river town in the mountains</span></button></div></div>'
+      const button=stage.querySelector('button'),name=button.querySelector('span')
+      const clipped=()=>name.scrollWidth>name.clientWidth+1
+      const initial=clipped()
+      button.setAttribute('aria-pressed','true')
+      const selected=clipped()
+      button.setAttribute('aria-pressed','false')
+      button.focus()
+      return [initial,selected,clipped()]
+    })
+    assert.deepEqual(widths,[true,false,false])
+    console.log('Long map labels expand on selection and focus')
   } finally {await browser.close()}
 }
 check().catch(error=>{console.error(error);process.exitCode=1})

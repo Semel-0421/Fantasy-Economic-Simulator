@@ -15,7 +15,7 @@ async function test(){
       await page.goto('http://v44.test/',{waitUntil:'domcontentloaded',timeout:90000})
       for(const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g)) await page.addStyleTag({path:path.join(__dirname,'..',file)})
       for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css']) await page.addStyleTag({path:path.join(__dirname,file)})
-      for(const file of ['money.js','english.js','listing.js','company.js','journey.js','counter.js','insights.js','story.js','preferences.js','atlas.js','moments.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+      for(const file of ['money.js','english.js','listing.js','company.js','journey.js','counter.js','insights.js','story.js','portraits.js','preferences.js','atlas.js','moments.js']) await page.addScriptTag({path:path.join(__dirname,file)})
       await page.evaluate(()=>document.fonts.ready.then(()=>{}))
       await page.evaluate(async()=>{
         const main=document.querySelector('main')
@@ -228,6 +228,15 @@ async function test(){
           contracts:[deal,{...deal,accepted:true},{...deal,accepted:true,delivered:true},{...deal,expired:true}],
           statement:{weeks:3,start_coins:'500',revenue:'9',costs:{purchases:'1',travel:'2',protection:'3',losses:'4',other:'5'},end_coins:'6',holdings:'7',net_profit:'-8'}})
         for(const id of [1,2,3]) for(const ended of [false,true]){story.render({story:chapter(id,ended)},'');await look('chapter '+id+(ended?' end':''))}
+        if(stage.querySelector('[data-opening]'))throw Error('art displaced the final accounts')
+        for(const id of [1,2,3]){
+          story.render({story:{...chapter(id,false),events:[]}},'')
+          await look('opening '+id)
+          const progress=stage.querySelector('.storyPages progress')
+          if(progress?.value!==1||progress.max!==2)throw Error('incorrect goal count')
+          const image=stage.querySelector('[data-opening]')
+          if(!image||!getComputedStyle(image).backgroundImage.includes(['stall','finance','gate'][id-1]+'-pixel'))throw Error('chapter scene '+id)
+        }
         const lost=chapter(1,true);lost.objectives[1].done=false
         story.render({story:lost},'');await look('chapter lost')
 

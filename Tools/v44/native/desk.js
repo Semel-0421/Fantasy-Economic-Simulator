@@ -117,7 +117,7 @@
   }
   const atlas=createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encounterType,
     portrait:id=>extras.portrait('button',id)})
-  const trips=createJourney({stage,atlas,button,icon,label,number,byId})
+  const trips=createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId})
   const firm=createCompany({stage,button,label,number,byId,safe,trips,isMine:atlas.isMine})
   const counter=createCounter({stage,button,byId,safe,number,label,atlas})
   const soldOut=r=>side==='buy' && Number(r.stock)===0
@@ -138,7 +138,8 @@
   const direction=row=>row.side==='sell'?'매도':'매입'
   const unit=row=>row.price==null?row.fills.map(f=>number(f.qty)+'개 × '+money(f.price)).join(' · '):money(row.price)
   let view, selected, quote, quiet=Promise.resolve(), busy=false, hasSlot=false
-  async function title(){
+  async function title(focus){
+  extras.cast.open('title')
   screen='start'
   view=null
   foot.innerHTML=''
@@ -151,7 +152,9 @@
     <button id="loadLarge" disabled>${icon('save')}대형 이어하기<small>별도 수동 저장</small></button>
     <button id="stories" disabled>시나리오<small>세 가지 여정</small></button>
     <button id="settings">환경 설정<small>화면 · 소리 · 조작</small></button>
+    ${extras.cast.field('newSpecies')}
     <small id="notice" role="status">저장 기록 확인 중…</small></section><button class="btn" id="guide">F3 · 상단 길잡이</button></div>`
+  extras.cast.bind(stage,'newSpecies')
   enterTitle()
   await quiet
   try {
@@ -168,7 +171,7 @@
   byId('stories').disabled=false
   byId('start').disabled = false
   byId('startLarge').disabled=false
-  byId(hasSlot?'load':hasLarge?'loadLarge':'start').focus()
+  byId(focus??(hasSlot?'load':hasLarge?'loadLarge':'start')).focus()
 
   }
   await title()
@@ -319,7 +322,7 @@
     if(screen==='ledger') {
       const cancelled=new Set(history.filter(r=>r.action==='cancelPurchase').map(r=>r.cancelledReceipt))
       const open=moving?[]:trades.filter(r=>r.side==='buy' && r.week===view.week && Number.isSafeInteger(r.receipt) && !cancelled.has(r.receipt))
-      stage.innerHTML = `<section class="paper bookDesk"><h2>거래 장부</h2>
+      stage.innerHTML = `<section class="paper bookDesk" tabindex="0" aria-labelledby="bookTitle"><h2 id="bookTitle">거래 장부</h2>
         ${open.map(r=>button('undoBuy'+r.receipt,'#'+r.receipt+' '+label(r)+' '+number(r.qty)+'개 매입 취소')).join('')}
         <table><thead><tr>${['주문 주','결과 주','구분','상품','주문량','체결량','단가','수수료','세금','거래액','잔액','보유량','영수증'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead>
         <tbody>${[...trades].reverse().map(r=>'<tr><td>'+[r.orderWeek ?? r.week,r.week,direction(r),label(r),r.requested ?? r.qty,r.qty,unit(r),
@@ -560,6 +563,7 @@
         if(loading){
           notice('지형과 교역로를 배치하고 있습니다…')
           await atlas.prepare(view,port)
+          extras.cast.open(op,byId('newSpecies')?.value)
         }
         if(loading||['travel','plannedJourney','walkTiles','leaveGoods','wait','advance'].includes(op)){
           screen='map'
@@ -591,7 +595,8 @@
         loadingView.clear()
         const origin=trade && stage.querySelector('.orderDesk')?.getBoundingClientRect()
         root.inert = false
-        const drawn=render([arrival,trade?traded(last):'',trade && last.closedLot==null?'':status].filter(Boolean).join(' · ') || ({cancelPurchase:'매입을 취소했습니다.',save:'저장했습니다.',load:'저장 기록을 불러왔습니다.',loadLarge:'대형 저장 기록을 불러왔습니다.'})[op])
+        const lookStored=op!=='save'||extras.cast.save()
+        const drawn=render([arrival,trade?traded(last):'',trade && last.closedLot==null?'':status].filter(Boolean).join(' · ') || ({cancelPurchase:'매입을 취소했습니다.',save:lookStored?'저장했습니다.':'게임은 저장했지만 이 기기에 인물 외형을 남기지 못했습니다.',load:'저장 기록을 불러왔습니다.',loadLarge:'대형 저장 기록을 불러왔습니다.'})[op])
         if(trade && last.qty>0)moments.trade({side:last.side,total:last.total,from:before.cash,to:view.balance,origin,
           held:stage.querySelector('#item'+last.good+'>:last-child')??stage.querySelector('.lastTrade')})
         else {
@@ -630,7 +635,7 @@
     const shortcut={F1:'ask',F2:'insights',F10:'settings'}[event.key]
     if(shortcut){event.preventDefault();byId(shortcut)?.click();return}
     if(event.key!=='Escape')return
-    if(screen==='stories'){title();return}
+    if(screen==='stories'){title('stories');return}
     if(!view)return
     if(screen==='insights' && byId('closeMacroReports')) byId('closeMacroReports').click()
     else if(screen==='insights') {screen=reportOrigin;render('',reportFocus)}
@@ -704,9 +709,10 @@
       stage.dataset.view='stories'
       story.menu()
       byId('storyResume').disabled=!hasStory
+      if(!hasStory)notice(hasStory==null?'시나리오 저장 칸을 확인할 수 없습니다.':'이어 할 시나리오가 없습니다.')
       return
     }
-    if(id==='storyBack'||id==='confirmedHome'){title();return}
+    if(id==='storyBack'||id==='confirmedHome'){title(id==='storyBack'?'stories':undefined);return}
     if(id==='home'||id==='title'){
       confirmAction('처음으로 돌아갈까요?','<p>저장하지 않은 진행 내역은 사라집니다.</p>',button('confirmedHome','처음으로'),id)
       return
@@ -735,14 +741,14 @@
       counter.reset()
       screen='services'
       render()
-    } else if(screen==='city' && target.hasAttribute('data-step')){
+    } else if((screen==='city'||screen==='company') && target.hasAttribute('data-step')){
       const strip=stage.querySelector('.frontage>div')
       strip.scrollBy({left:Number(target.dataset.step)*strip.clientWidth})
-    } else if((screen==='city'||screen==='services') && target.hasAttribute('data-facility')){
+    } else if((screen==='city'||screen==='services'||screen==='company'&&target.closest('.frontage')) && target.hasAttribute('data-facility')){
       const facility=Number(target.dataset.facility)
       const f=view.holdings?.facilities.find(row=>row.id===facility && row.node===view.node)
-      if(screen==='city' && !(f?.owned || f?.claim || f?.ask!=null))return
-      doorOrigin=screen==='city'?id:null
+      if(screen!=='services' && !(f?.owned || f?.claim || f?.ask!=null))return
+      if(screen!=='company')doorOrigin=screen==='city'?id:null
       firm.reset(f?.owned?'owned':f?.claim?'claims':'offers',facility)
       screen='company'
       render()

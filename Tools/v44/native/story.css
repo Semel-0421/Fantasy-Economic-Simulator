@@ -17,4 +17,17 @@
 #desk .storyPages dl {display:grid;grid-template-columns:1fr 1fr;margin:0 0 18px}
 #desk .storyPages dd {text-align:right;margin:0}
 #desk .storyPages :is(dt,dd):nth-last-child(-n+2) {color:#18574e;border-top:2px solid #ad8059}
-#desk .storyDesk .storyActions {display:flex;justify-content:space-between}
+#desk .storyDesk .storyActions {display:flex;align-items:center;justify-content:space-between;gap:16px}
+#desk .storyActions #notice {font-size:20px}
+#desk .storyActions .btn:disabled {opacity:1;background:#dfcfb4;border-color:#9a775a;color:#6f4e37}
+#desk .storyCards article:focus-within {border-color:#14564f;background:#8f5f3612;box-shadow:inset 0 5px #14564f}
+#desk .storyCards article:focus-within .btn {border:4px solid #684029;border-image:none;background:#175953;color:#fff3cc;outline-color:#854436;box-shadow:inset 0 0 0 2px #96c9ad,0 3px #503342}
+#desk .storyPages>div {scroll-padding-block:12px;scrollbar-color:#966341 #f5d39a}
+#desk .storyPages>div:focus-visible {outline:3px solid #14564f;outline-offset:-3px}
+#desk .storyPages progress {display:block;appearance:none;width:100%;height:12px;margin:0 0 18px;border:2px solid #a37440}
+#desk .storyPages progress::-webkit-progress-bar {background:#eac997}
+#desk .storyPages progress::-webkit-progress-value {background:#175953}
+#desk .storyPages article {border-left:6px solid #98623f}
+#desk .storyPages article:focus-within {border-left-color:#14564f}
+#desk .storyPages dl {font-variant-numeric:tabular-nums}
+#desk .storyPages :is(dt,dd):nth-last-child(-n+2) {padding-block:6px;font-weight:bold}

@@ -197,16 +197,24 @@ async function run(saved,mode='trade'){
           await page.click('#map')
           console.log('Met',mode,species,id)
         }
-        for(const species of ['human','elf','furry']){
+        for(const species of world?['human']:['human','elf','furry']){
           await page.click('#settings')
-          await page.selectOption('#species',species)
+          if(world){
+            assert.equal(await page.locator('#species').count(),0)
+            assert.match(await page.innerText('.extras .castRow'),/고정/)
+          }else{
+            await page.selectOption('#species',species)
+            assert.equal(await page.inputValue('#species'),species)
+          }
           await page.click('#dismiss')
-          assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('v44-plan4-options')).species),species)
+          assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('v44-plan4-options')).species),undefined)
+          const guide=world?'elf':species
+          const guideImage='locals/'+(guide==='human'?'':guide+'/')+'popup/056.png'
           await press('F3')
-          await checkPicture('#guideBody img','locals/'+(species==='human'?'':species+'/')+'popup/056.png',[224,280])
+          await checkPicture('#guideBody img',guideImage,[224,280])
           await page.click('#dismiss')
           await page.click('#ask')
-          await checkPicture('.advice img','locals/'+(species==='human'?'':species+'/')+'popup/056.png',[224,280])
+          await checkPicture('.advice img',guideImage,[224,280])
           await page.click('#dismiss')
           await meet(world?'001':'071',species)
           assert.deepEqual(await read(),start)

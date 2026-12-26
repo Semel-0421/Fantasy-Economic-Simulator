@@ -27,6 +27,8 @@ const local={node:5,holdings:{facilities},ledger:[]}
 const street=frontage(local,String)
 assert.match(street,/mill\.png/)
 assert.doesNotMatch(street,/data-step/)
+assert.match(frontage({...local,holdings:{facilities:Array.from({length:5},(_,id)=>({...owned,id}))}},String,4),/data-step="1"/)
+assert.equal(frontage({...local,onTheRoad:true},String),'')
 assert.match(frontage({...local,holdings:{facilities:Array.from({length:7},(_,id)=>({...owned,id}))}},String),/data-step="1"/)
 for(const id of [41,43,44])assert(street.includes('data-facility="'+id+'"'))
 for(const id of [42,45])assert(!street.includes('data-facility="'+id+'"'))

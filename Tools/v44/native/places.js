@@ -10,8 +10,8 @@ window.v44Places=(()=>{
     return ground==='mountain'||ground==='hills'?'highland':'meadow'
   }
 
-  function frontage(view,safe){
-    if(view.journey?.active || view.journey?.place?.onTheRoad || view.story?.ended)return ''
+  function frontage(view,safe,columns=6){
+    if(view.onTheRoad || view.journey?.active || view.journey?.place?.onTheRoad || view.story?.ended)return ''
     const doors=[]
     for(const f of view.holdings?.facilities??[]){
       if(f.node!==view.node || !(f.owned || f.claim || f.ask!=null))continue
@@ -23,7 +23,7 @@ window.v44Places=(()=>{
         '<span>'+name+'</span><small>'+status+' · #'+f.id+'</small></button>')
     }
     if(!doors.length)return ''
-    const step=(dir,name)=>doors.length>6?'<button data-step="'+dir+'" aria-label="'+name+'"></button>':''
+    const step=(dir,name)=>doors.length>columns?'<button data-step="'+dir+'" aria-label="'+name+'"></button>':''
     return '<nav class="frontage" aria-label="현지 시설">'+step(-1,'이전')+
       '<div>'+doors.join('')+'</div>'+step(1,'다음')+'</nav>'
   }

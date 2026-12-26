@@ -60,9 +60,10 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     const info=h.company==null?`<h3>개인 상인</h3><p>현재 거점에 본사를 세우면 보유 시설이 상회에 편입됩니다.</p>`:
       `<h3>상회 #${h.company}</h3><dl><dt>본사</dt><dd>${trips.site(v,h.headquarters)}</dd>
       <dt>상회 자금</dt><dd>${money(h.companyCash)}</dd></dl>`
-    const details=overview?`<div>${info}<hr><dl><dt>개인 현금</dt><dd>${cash(v.balance)}</dd>
+    const details=overview?`<div class="companySummary">${info}<hr><dl><dt>개인 현금</dt><dd>${cash(v.balance)}</dd>
       <dt>보유 시설</dt><dd>${owned.length}곳</dd><dt>수레 화물</dt><dd>${h.cart.length}종</dd></dl>
-      <p>시설을 선택하면 운영 자금과 창고 재고를 확인할 수 있습니다.</p></div>`:
+      <p>시설을 선택하면 운영 자금과 창고 재고를 확인할 수 있습니다.</p>
+      ${window.v44Places?.frontage(v,safe,4)??''}</div>`:
       list.html(tab==='owned'?owned:reclaim?claims:offers)
     stage.innerHTML=`<section class="paper listings"><div class="marketTabs">${tabs.map(([id,text])=>
       `<button id="${id}" aria-pressed="${tab===id}">${text}</button>`).join('')}</div>${details}</section>

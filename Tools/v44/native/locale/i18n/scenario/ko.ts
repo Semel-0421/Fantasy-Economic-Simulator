@@ -15,7 +15,7 @@ export const scenarioKo: Record<string, string> = {
   'Start in k0n0r0c1v2 with 500 coins and an empty cart. Buy cheap {produce} here, then take it to k0n0r0c1, one week away. A buyer in the town will soon ask for 6 {hand_tools}, sold in the town. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.':
     '500 골드와 빈 수레로 k0n0r0c1v2에서 시작해요. 여기서 {produce} 상품을 싸게 사서 한 주 거리인 k0n0r0c1까지 가져가세요. 곧 마을의 구매자가 이 마을에서 파는 {hand_tools} 6개를 찾을 거예요. 첫 판매는 산 값의 1.5배 이상을 받아요. 그 뒤로는 평소 시세가 적용돼요.',
   'Make a profit on your first sale.': '첫 판매에서 이익 내기',
-  'Deliver the {hand_tools} order to k0n0r0c0.': 'k0n0r0c0에 {hand_tools} 주문을 납품하세요.',
+  'Deliver the {good} order to {dest}.': '{dest}에 {good} 주문을 납품하세요.',
   'Earn 1,000 coins of net profit.': '순이익 1,000 골드 벌기',
   'Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r0c1; then travel through k0n0r0 to reach the destination.':
     '{deadline}주까지 {good} {qty}상자를 {dest}에 납품하세요. 약속된 보상: {reward}. 상품은 k0n0r0c1 마을에서 팔아요. 그런 다음 k0n0r0 지역을 거쳐 목적지로 가세요.',

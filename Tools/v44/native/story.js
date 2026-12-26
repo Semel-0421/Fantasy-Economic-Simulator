@@ -43,11 +43,12 @@ function createStory({stage,button,byId,safe}){
       <h2>${name} ·  ${ended?'최종 결산':Math.min(weeks,s.weeks+1)+'주차'} · 총 ${weeks}주${ended?(done===objectives.length?' · 전 목표 달성':' · 미달성 목표 있음'):''}</h2>
       <div class="storyPages"><div tabindex="0">
         <h3>목표 달성 ${done} / ${objectives.length}</h3>
+        ${objectives.length?`<progress aria-hidden="true" max="${objectives.length}" value="${done}"></progress>`:''}
         ${objectives.map(o=>`<p><strong>${o.done?o.done_week+'주 달성':ended?'미달성':'진행 중'}</strong> · ${prose(o.text)}</p>`).join('')}
         ${contracts.map(c=>contract(c,ended)).join('')}
         ${ended?'':`<h3>순이익 ${money(s.net_profit)}</h3>`}
       </div><div tabindex="0">
-        ${ended?statement(s):'<h3>상단 소식</h3>'}
+        ${ended?statement(s):events.length?'<h3>상단 소식</h3>':`<div data-opening="${id}"></div>`}
         ${events.slice().reverse().map(e=>{
           const amount=BigInt(e.coins??0)
           return `<p>${prose(e.text)}${amount?' '+(amount>0n?'+':'')+money(amount):''}</p>`

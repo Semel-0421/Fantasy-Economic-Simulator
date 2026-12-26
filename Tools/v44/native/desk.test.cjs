@@ -102,7 +102,7 @@ async function test(){
         throw Error(op)
       }}
     },boards)
-    for(const file of ['money.js','preferences.js','story.js','insights.js','counter.js','listing.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+    for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js']) await page.addScriptTag({path:path.join(__dirname,file)})
     await page.addScriptTag({path:path.join(__dirname,'company.js')})
     await page.addScriptTag({path:path.join(__dirname,'journey.js')})
     await page.addScriptTag({path:path.join(__dirname,'atlas.js')})

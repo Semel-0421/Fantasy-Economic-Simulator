@@ -111,6 +111,7 @@ mod construction_tests {
                 group,
                 def_index,
                 cost,
+                opens: 1,
             },
         )
         .expect("the group pays for it");

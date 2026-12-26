@@ -9,6 +9,7 @@ use crate::agents::columns::{read_list, write_col};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines_of;
+use crate::agents::production::seed::SeedSite;
 use crate::agents::production::upkeep::dividend_buffer;
 use crate::agents::requests::post::economics;
 use crate::agents::FacilityTable;
@@ -91,6 +92,27 @@ pub struct RightOffer {
     pub metal: usize,
     pub fee: i64,
     capacity: i64,
+    /// What a whole year of it may dig.
+    share: i64,
+}
+
+/// Who pays for the right a new mine opens with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Founder {
+    /// The owner of the mine, from the mine's coins.
+    #[default]
+    Owner,
+    /// The nation that sells the right founds the mine: it would pay itself, so no coin moves.
+    Nation,
+}
+
+impl Founder {
+    pub fn pays(self, fee: i64) -> i64 {
+        match self {
+            Self::Owner => fee,
+            Self::Nation => 0,
+        }
+    }
 }
 
 impl MiningRights {
@@ -143,6 +165,20 @@ impl MiningRights {
         self.nation[row] = nation as i32;
         self.metal[row] = metal as u8;
         row
+    }
+
+    /// The mine as the holder of a right until `expires_turn`.
+    #[cfg(test)]
+    pub(crate) fn hold_for_test(
+        &mut self,
+        facility: usize,
+        nation: usize,
+        metal: usize,
+        expires_turn: i32,
+    ) {
+        let row = self.row_or_new(facility, nation, metal);
+        self.expires_turn[row] = expires_turn;
+        self.share[row] = 1000;
     }
 
     pub fn remove_row(&mut self, row: usize) {
@@ -221,8 +257,7 @@ fn mines(world: &WorldState, db: &GameDatabase) -> Vec<(usize, usize)> {
         .collect()
 }
 
-fn nation_of(world: &WorldState, services: &Services, facility: usize) -> Option<usize> {
-    let node = world.get::<FacilityTable>().node[facility];
+fn nation_at(services: &Services, node: i32) -> Option<usize> {
     let nation = services
         .get::<NodeBanks>()
         .nation_of(services.get::<NodeTable>(), node);
@@ -232,22 +267,21 @@ fn nation_of(world: &WorldState, services: &Services, facility: usize) -> Option
 /// G4: the recipe's output at the mine's level and expansion, aids present, no variance, times the
 /// specialty multiplier of its site, times 52; units of any grade.
 pub fn yearly_capacity(world: &WorldState, services: &Services, facility: usize) -> i64 {
+    site_capacity(services, SeedSite::standing(world, facility))
+}
+
+fn site_capacity(services: &Services, site: SeedSite) -> i64 {
     let db = &services.database;
-    let facilities = world.get::<FacilityTable>();
-    let output = capacity_output(
-        facilities.efficiency[facility],
-        facilities.level[facility],
-        db.config.facility_expansion_bonus.raw(),
-    );
-    let def = &db.facilities[facilities.def_index[facility] as usize];
-    let node = facilities.node[facility];
+    let bonus = db.config.facility_expansion_bonus.raw();
+    let output = capacity_output(site.efficiency.raw(), site.level, bonus);
+    let def = &db.facilities[site.def as usize];
     let specialties = services.get::<NodeSpecialties>();
     let week: i64 = db.recipes[def.recipe]
         .outputs
         .iter()
         .map(|line| {
             let units = Fx::mul_int_raw(i64::from(line.quantity), output.raw());
-            if specialties.is_specialty(node, line.good.base_index()) {
+            if specialties.is_specialty(site.node, line.good.base_index()) {
                 db.config.specialty_output_multiplier.mul_int(units)
             } else {
                 units
@@ -275,8 +309,9 @@ pub fn set_up_rights(world: &mut WorldState, services: &Services) {
         }
     }
     let term = services.database.config.mining_right_years * WEEKS_PER_YEAR;
+    let node = &world.get::<FacilityTable>().node;
     for (facility, metal) in mines(world, &services.database) {
-        if let Some(nation) = nation_of(world, services, facility) {
+        if let Some(nation) = nation_at(services, node[facility]) {
             let row = rights.row_or_new(facility, nation, metal);
             rights.expires_turn[row] = term;
         }
@@ -383,11 +418,20 @@ fn quote(
     services: &Services,
     facility: usize,
 ) -> Result<RightOffer, RightRefused> {
+    metal_of(world, &services.database, facility).ok_or(RightRefused::NotAMine)?;
+    quote_site(world, services, SeedSite::standing(world, facility))
+}
+
+fn quote_site(
+    world: &WorldState,
+    services: &Services,
+    site: SeedSite,
+) -> Result<RightOffer, RightRefused> {
     let config = &services.database.config;
-    let metal = metal_of(world, &services.database, facility).ok_or(RightRefused::NotAMine)?;
-    let nation = nation_of(world, services, facility).ok_or(RightRefused::NoNation)?;
+    let metal = mined_metal(&services.database, site.def).ok_or(RightRefused::NotAMine)?;
+    let nation = nation_at(services, site.node).ok_or(RightRefused::NoNation)?;
     let rights = world.get::<MiningRights>();
-    let capacity = yearly_capacity(world, services, facility);
+    let capacity = site_capacity(services, site);
     let key = MiningRights::key(nation, metal);
     let share = part_year_share(
         capacity,
@@ -406,7 +450,35 @@ fn quote(
         metal,
         fee,
         capacity,
+        share,
     })
+}
+
+/// What `site` pays for the right it opens with: nothing for a type that digs no coin metal, `None`
+/// where no nation sells one or none of the quota is left to it (user rule 2026-12-26).
+pub(crate) fn first_fee(world: &WorldState, services: &Services, site: SeedSite) -> Option<i64> {
+    match quote_site(world, services, site) {
+        Err(RightRefused::NotAMine) => Some(0),
+        Ok(offer) if offer.share > 0 => Some(offer.fee),
+        _ => None,
+    }
+}
+
+impl RightOffer {
+    /// The offer, if the mine's owner holds its fee. A fee of nothing needs no coins: a cash below
+    /// nothing (a loaded save) does not stop it.
+    fn if_affordable(
+        self,
+        world: &WorldState,
+        services: &Services,
+        facility: usize,
+    ) -> Result<Self, RightRefused> {
+        let payer = owner_account(world, services, facility);
+        if self.fee > 0 && payer.spendable(world).unwrap_or(0) < self.fee {
+            return Err(RightRefused::NoFunds);
+        }
+        Ok(self)
+    }
 }
 
 /// What a right, or its renewal, costs the mine's owner now, if it can be bought.
@@ -422,11 +494,7 @@ pub fn offer(
     if ends.is_some_and(|end| end - turn > WEEKS_PER_YEAR) {
         return Err(RightRefused::TooEarly);
     }
-    let payer = owner_account(world, services, facility);
-    if payer.spendable(world).unwrap_or(0) < quoted.fee {
-        return Err(RightRefused::NoFunds);
-    }
-    Ok(quoted)
+    quoted.if_affordable(world, services, facility)
 }
 
 /// What each mine that holds or held a right keeps of its next fee: the part that the passed
@@ -452,24 +520,53 @@ pub fn grant(
     services: &Services,
     facility: usize,
 ) -> Result<MiningRightGranted, RightRefused> {
+    let offer = offer(world, services, facility)?;
+    let turn = world.get::<SimClock>().turn;
+    Ok(sell(world, services, facility, offer, turn))
+}
+
+/// The right a mine opens with, for a whole term from `opens`, the first turn it works in. What it
+/// held as a mine of another metal ends with the sale; a refusal changes nothing.
+pub(crate) fn grant_first(
+    world: &mut WorldState,
+    services: &Services,
+    facility: usize,
+    opens: i32,
+    founder: Founder,
+) -> Result<MiningRightGranted, RightRefused> {
+    let mut offer = quote(world, services, facility)?;
+    offer.fee = founder.pays(offer.fee);
+    let offer = offer.if_affordable(world, services, facility)?;
+    let rights = world.get_mut::<MiningRights>();
+    if let Some(row) = rights.row(facility) {
+        rights.remove_row(row);
+    }
+    Ok(sell(world, services, facility, offer, opens))
+}
+
+/// Sells what was offered now, for a term from the turn `first` or from the end of the last one.
+fn sell(
+    world: &mut WorldState,
+    services: &Services,
+    facility: usize,
+    offer: RightOffer,
+    first: i32,
+) -> MiningRightGranted {
     let RightOffer {
         nation,
         metal,
         fee,
         capacity,
-    } = offer(world, services, facility)?;
+        ..
+    } = offer;
     let payer = owner_account(world, services, facility);
     let payee = Account::BankReserve(nation as i32);
     let paid = transfer(world, payer, payee, fee, TransferKind::MiningRight);
     assert_eq!(paid, fee, "a right's fee is paid whole");
     let term = services.database.config.mining_right_years * WEEKS_PER_YEAR;
-    let (turn, week) = {
-        let clock = world.get::<SimClock>();
-        (clock.turn, clock.week())
-    };
     let rights = world.get_mut::<MiningRights>();
     let held = rights.row(facility);
-    let expires_turn = match held.filter(|&row| turn <= rights.expires_turn[row]) {
+    let expires_turn = match held.filter(|&row| first <= rights.expires_turn[row]) {
         // Renewed up to the week it ends in: no week is lost and the share runs on.
         Some(row) => {
             rights.expires_turn[row] += term;
@@ -477,21 +574,23 @@ pub fn grant(
         }
         None => {
             let row = rights.row_or_new(facility, nation, metal);
-            rights.expires_turn[row] = turn + term;
-            // A right bought in a new year's first week gets its share with all the others.
-            if week > 0 {
+            rights.expires_turn[row] = first + term;
+            // A right from a new year's first week gets its share with all the others; the world's
+            // first year is open from the start.
+            let week = first % WEEKS_PER_YEAR;
+            if week > 0 || first == 0 {
                 rights.start_part_year(row, capacity, week);
             }
-            turn + term
+            first + term
         }
     };
-    Ok(MiningRightGranted {
+    MiningRightGranted {
         facility: facility as i32,
         nation: nation as i32,
         metal: metal as u8,
         expires_turn,
         fee,
-    })
+    }
 }
 
 impl MiningRights {

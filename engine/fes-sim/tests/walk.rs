@@ -630,6 +630,100 @@ fn orders_queued_together_share_the_week() {
     assert_eq!(encounters(&events), 1);
 }
 
+/// The walks of the queue as the view shows them: their steps, and the time now and after them.
+fn queued(walk: &Traveller) -> (Vec<i32>, i32, i32) {
+    let place = player_place(walk.sim.context()).unwrap();
+    let left = (place.left_permille, place.queued_left_permille);
+    (place.queued_steps, left.0, left.1)
+}
+
+fn queue(walk: &mut Traveller, tiles: &[i32], guards: bool) {
+    let tiles = tiles.to_vec();
+    let order = PlayerCommand::WalkTiles { tiles, guards };
+    walk.sim.queue(order.into_command());
+}
+
+#[test]
+fn the_allowance_is_what_the_next_step_finds() {
+    let mut walk = Traveller::loaded(&[]);
+    walk.stand(walk.tile(OPEN, 1), "x_n1_r1");
+    let way = walk.row(OPEN, 2..=6);
+    assert_eq!(queued(&walk), (vec![], 1000, 1000));
+    for at in 0..4 {
+        let before = queued(&walk).1;
+        let reach = tiles_in_reach(walk.sim.context(), &walked(&[], false), false).unwrap();
+        let row = reach.iter().find(|row| row.way == way[at..=at]).unwrap();
+        assert!(row.time_permille > 0 && row.time_permille <= before);
+        queue(&mut walk, &way[at..=at], false);
+        let shown = queued(&walk);
+        assert_eq!(shown, (vec![way[at]], before, row.left_permille));
+        walk.sim.context_mut().commands.clear();
+        walk.go(&way[at..=at]);
+        assert_eq!(queued(&walk), (vec![], shown.2, shown.2));
+    }
+    let refused = walk.order(&way[4..], false).unwrap_err();
+    let left = refused.args.iter().find(|arg| arg.0 == "left_permille");
+    assert_eq!(left.unwrap().1, i64::from(queued(&walk).1));
+    walk.close();
+    assert_eq!(queued(&walk), (vec![], 1000, 1000));
+}
+
+/// Two steps, one order that is refused, one step, one that no longer fits.
+#[test]
+fn the_queued_steps_are_those_the_week_walks() {
+    let mut walk = Traveller::loaded(&["road.base_fee,200"]);
+    walk.stand(walk.tile(OPEN, 1), "x_n1_r1");
+    let way = walk.row(OPEN, 2..=6);
+    for order in [&way[..2], &way[4..], &way[2..3], &way[3..]] {
+        queue(&mut walk, order, true);
+    }
+    let (steps, now, after) = queued(&walk);
+    assert_eq!((&steps[..], now), (&way[..3], 1000));
+    assert!(0 < after && after < 1000);
+    let events = walk.sim.step().unwrap().events;
+    let walked = events.iter().filter_map(|event| match event {
+        E::PlayerWalked(walk) => Some(walk.to),
+        _ => None,
+    });
+    assert_eq!(walked.collect::<Vec<_>>(), [way[1], way[2]]);
+    assert_eq!(walk.player().walk.unwrap().tile, way[2]);
+    assert_eq!(queued(&walk), (vec![], 1000, 1000));
+}
+
+#[test]
+fn a_queued_walk_the_coins_do_not_cover_is_not_shown() {
+    let mut walk = Traveller::loaded(&[]);
+    walk.stand(walk.tile(OPEN, 1), "x_n1_r1");
+    let way = walk.row(OPEN, [2, 3]);
+    let bill = |walk: &Traveller, to: usize| {
+        let rows = tiles_in_reach(walk.sim.context(), &walked(&[], false), false).unwrap();
+        let row = rows.into_iter().find(|row| row.way == way[..=to]).unwrap();
+        row.carriage + row.base_fee
+    };
+    let (one, both) = (bill(&walk, 0), bill(&walk, 1));
+    assert!(0 < one && one < both);
+    queue(&mut walk, &way[..1], false);
+    queue(&mut walk, &way[1..], false);
+    for (coins, steps) in [(both, 2), (both - 1, 1), (one - 1, 0)] {
+        let player = walk.sim.context_mut().world.get_mut::<PlayerState>();
+        player.coins.fill(coins);
+        assert_eq!(queued(&walk).0, way[..steps]);
+    }
+}
+
+#[test]
+fn a_week_that_ends_in_a_settlement_leaves_no_time() {
+    let mut walk = traveller(&[]);
+    let way = walk.row(ROAD, [2, 3]);
+    queue(&mut walk, &way, false);
+    let on = walk.row(ROAD, [4]);
+    queue(&mut walk, &on, false);
+    assert_eq!(queued(&walk), (way.clone(), 1000, 0));
+    walk.sim.context_mut().commands.clear();
+    walk.go(&way);
+    assert_eq!(queued(&walk), (vec![], 0, 0));
+}
+
 /// Both outcomes: coins to the households, or goods out of the world.
 #[test]
 fn an_encounter_takes_coins_or_goods() {

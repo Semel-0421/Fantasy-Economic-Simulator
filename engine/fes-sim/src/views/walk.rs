@@ -1,7 +1,7 @@
 //! Where the player is on the tiles, and which tiles are in reach (tile territory, spec 7.11).
 use crate::agents::player::PlayerState;
 use crate::commands::walk::rules::{Bill, WalkRules, Walker};
-use crate::commands::walk::{check_free_mode, WalkTiles};
+use crate::commands::walk::{check_free_mode, QueuedWalk, WalkTiles};
 use crate::commands::RejectReason;
 use crate::world::{LastRegion, NodeTable};
 use crate::SimContext;
@@ -28,6 +28,14 @@ pub struct PlayerPlaceView {
     /// none.
     pub week: i32,
     pub weeks: i32,
+    /// The time left for steps this week, in permille of a week: 1000 at its start, 0 when no
+    /// order can walk (on a trip, the week decided, the cart overloaded).
+    pub left_permille: i32,
+    /// The tiles of the walks that wait for the week's advance, in order. A walk that would be
+    /// refused now is not among them.
+    pub queued_steps: Vec<i32>,
+    /// What these steps leave of the time; 0 when they end in a settlement, which ends the week.
+    pub queued_left_permille: i32,
 }
 
 /// None when the map data has no territory.
@@ -49,6 +57,8 @@ pub fn player_place(ctx: &SimContext) -> Option<PlayerPlaceView> {
     let journey = player.journey.as_ref();
     let weeks = journey.map_or(0, |journey| journey.weeks);
     let left = player.arrival_turn - ctx.turn();
+    let queued = QueuedWalk::of(ctx);
+    let time = |walker: &Option<Walker>| walker.as_ref().map_or(0, Walker::left_permille);
     Some(PlayerPlaceView {
         node: player.node,
         tile,
@@ -59,6 +69,13 @@ pub fn player_place(ctx: &SimContext) -> Option<PlayerPlaceView> {
         way: journey.map_or_else(Vec::new, |journey| journey.tiles.clone()),
         week: (weeks - left).clamp(0, weeks),
         weeks,
+        left_permille: time(&queued.start),
+        queued_left_permille: if queued.arrives() {
+            0
+        } else {
+            time(&queued.end)
+        },
+        queued_steps: queued.tiles,
     })
 }
 
@@ -144,7 +161,7 @@ fn row(
     TileInReach {
         way,
         time_permille: ((permille(&walker) - permille(start) + 1) / 2) as i32,
-        left_permille: (1000 - (permille(&walker) + 1) / 2) as i32,
+        left_permille: walker.left_permille(),
         carriage: bill.carriage,
         base_fee: bill.base_fee,
         guards: bill.guards,

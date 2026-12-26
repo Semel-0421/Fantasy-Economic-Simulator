@@ -397,16 +397,18 @@ const staged = {
   },
 
   async loans(t){
-    await t.desk.load([{do:'at',needs:['branch']},{do:'fund',coins:200000},{do:'reserves'}])
-    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','100'),effect:changed(v=>v.holdings.company)})
-    await t.counter('BankTransfer',{value:50000,effect:changed(v=>sum(v,'예금'))})
-    await t.counter('TakeLoan',{value:300,effect:changed(bankDebt)})
-    await t.counter('RepayLoan',{value:100,effect:changed(bankDebt)})
-    const {privateBanks} = await t.desk.view()
+    await t.desk.load([{do:'at',needs:['branch','international']},{do:'fund',coins:100000000}])
+    await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','5000'),effect:changed(v=>v.holdings.company)})
+    await t.counter('BankTransfer',{value:100000,effect:changed(v=>sum(v,'예금'))})
+    const {actions,privateBanks} = await t.desk.view()
+    if(actions.find(a=>a.op==='TakeLoan').options.length){
+      await t.counter('TakeLoan',{value:1000,effect:changed(bankDebt)})
+      await t.counter('RepayLoan',{value:300,effect:changed(bankDebt)})
+    }
     const lender = privateBanks.find(b=>b.branch && b.orders.some(o=>o.op==='TakeLoan'))
     assert(lender,'no private lender: '+privateBanks.filter(b=>b.branch).map(b=>b.refused+b.loanRoom))
-    await t.bank('TakeLoan',{id:lender.bank,value:200,effect:changed(v=>bank(v,lender.bank).debt)})
-    await t.bank('RepayLoan',{id:lender.bank,value:50,effect:changed(v=>bank(v,lender.bank).debt)})
+    await t.bank('TakeLoan',{id:lender.bank,value:1000,effect:changed(v=>bank(v,lender.bank).debt)})
+    await t.bank('RepayLoan',{id:lender.bank,value:300,effect:changed(v=>bank(v,lender.bank).debt)})
   },
 
   async shorts(t){

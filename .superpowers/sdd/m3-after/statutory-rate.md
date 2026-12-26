@@ -1,8 +1,10 @@
-# Orders W8 to W8e: statutory interest on late debts
+# Orders W8 to W8f: statutory interest on late debts
 
-**W8e (the lead's answers to the two open questions of W8d) is at the very end.** The two debts that W8d lists under "Not repaired" are repaired there.
+**W8f (the repairs after the second review of W8d) is at the very end.** Where it differs from the parts before, W8f holds.
 
-**W8d (the repairs after the review) comes before it.** Where it differs from the parts before, W8d holds.
+**W8e (the lead's answers to the two open questions of W8d) comes before it.** The two debts that W8d lists under "Not repaired" are repaired there.
+
+**W8d (the repairs after the first review) comes before that.** Where it differs from the parts before, W8d holds.
 
 **W8c (the unpaid commission is collected; the line in `assets.rs`) is at the end.** Where it differs from the W8b part, W8c holds: `commission_since` is gone, and the commission is now a debt in the debt table.
 
@@ -410,3 +412,60 @@ Six failed first for the expected reason, then passed:
 
 - **What the payments look like.** With members to call, most debts were paid in full the week after (for example 357,904 in one payment). A company without coins pays what it earns: one on the flat start still owed 157,714 of 170,475 after 165 weeks, because the interest takes most of what it pays.
 - **More bankruptcies on the living start (137 to 154).** Members now pay these refunds from their own coins, which can be a cause. One seed cannot tell that from the runs drifting apart after week 125. I did not look further.
+
+# Order W8f
+
+| Commit | What |
+|---|---|
+| `e3dc67b2` | Points 1 to 4: the replacement after the charge, and the save checks (with the GDD line) |
+| `dbe1f9d0` | The smaller points (the GDD wording is in the first commit) |
+
+## Read this first
+
+- **The reviewer's path is real**, and it exists in both forms: with damages that could not be paid, and with damages paid in full.
+- **It could also stop the game.** When the contract has an allowance, the carriage panicked in the same week ("original freight balance matches settlement history"). The purchase opens the settled freight again, and more freight had been paid by then than the delivered units earn.
+- All four points are repaired in the game or in the checks. No check was loosened.
+
+## Point 1: no replacement after the charge
+
+**Reproduced.** The carriage arrives in the last week for a replacement and 10 units are missing. The carrier has too few coins, so no replacement is found and the damages are charged. The freight then arrives and pays for the 10 units.
+
+| Case | Before the repair |
+|---|---|
+| Damages unpaid, no allowance | Replacement bought and still aboard, with a late liability: the save the check refuses |
+| Damages unpaid, allowance of 2 | Panic in the same week |
+| Damages paid in full, contract open because the reserve paid only 44 of 50 of the freight | Replacement bought: the owner has the damages and gets the goods |
+
+**Repair.** `CarriageProgress::charged`: a late liability exists, or damages or a penalty were paid. `replacement_request` returns nothing then. Detailed and aggregate carriages both ask it before they choose and before they buy, so no path leads around it. It reads saved state only, so it also holds after loading.
+
+**What it does not cover, on purpose.** If the cargo closes and nothing is charged (damages and penalty are 0), a replacement is still possible in that last week. In practice this is a load lost to a raid, which the shipper replaces at its own cost. Nobody is paid twice there, and there is no late liability.
+
+## Point 2: every state passes its own check
+
+- I clamp where the amount is made; the check is unchanged. `CarriageProgress::late_with` gives the late liability with its interest cut so that principal and interest stay within `MOST_OWED`.
+- `pay_carriage_liability` and `record_liability` both take it from there, so neither the stored interest nor the claim made from it passes the bound, and the plain `+` cannot overflow.
+- `run_up` adds with saturation.
+- Principals are not cut: a debt above the bound from play alone is decided.
+
+## Points 3 and 4
+
+- A save is refused when the penalty of any carriage is below 0 or above `MOST_OWED`. In play it is never above the freight.
+- A version 15 save is refused when its debt list holds a commission.
+
+## Smaller points
+
+- `settle_rest` takes the tolls of carriages out only at the operating rank of a company.
+- `pay_insurance_claim` calls the members for what can be paid now: `ExchangeBudget::source_limit_now`, on the same `available_now` as `cost_now`.
+- The test of a late debt abroad has a reserve of 40 for a debt worth 200 there, and an allowance of 1,000. It fails when `cost_now` is turned back into `cost`, and when `source_limit_now` is turned back into `source_limit`; I tried both.
+- The GDD names the whole amount of a custody claim, the penalty and the version 15 rule. The comment in `shelf_tests.rs` says 999 and 50.
+
+## Tests
+
+- These failed first: replacement after unpaid damages (with and without allowance), after paid damages, a liability whose principal grows at the bound, a claim made at the closing, the penalty, the older save with a commission, and the call abroad for a claim.
+- `settle_rest` has no new test: what it pays did not change.
+
+## Checks
+
+- fmt, and clippy with `-D warnings`: clean.
+- 920 tests of the touched and neighbouring modules: all passed. After that I only moved the clamp into `late_with` (a clippy limit on function length) and ran 492 of them again (carriages, freight, intermediation, contracts, old saves): all passed.
+- No full run and no five-year run: the order did not ask for one. So I do not know how often point 1 happens in play.

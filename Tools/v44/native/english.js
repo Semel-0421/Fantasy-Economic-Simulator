@@ -182,7 +182,7 @@
     '올해 주식 소득':'Share income this year','현재 주식 소득세':'Current share income tax',
     '은행이 매도 대금을 지급할 수 없습니다.' :'The bank cannot pay for that sale.',
     '주화 비축':'Coin hoard','주화 비축 매수':'Buy coin hoard','주화 비축 매도':'Sell coin hoard',
-    '수수료 차감 전':'Before fees','비축 액면':'Hoard face value','비축 액면 #':'Hoard face value #','비축 #':'Hoard #',
+    '수수료 차감 전':'Before fees','비축 액면':'Hoard face value','비축 액면 #':'Hoard face value #','비축 #':'Hoard #','비축 # 코인':'Hoard # coins',
     '무역은행 지점에서 거래합니다. 비축 주화에는 이자가 붙지 않습니다.':'Trade at a trade bank branch. Hoards do not earn interest.',
     '주문 직후 예상 현금 #':'Projected cash after the order #','수수료율 #‰':'Fee rate #‰','위험 가산율 #‰':'Risk markup #‰',
     '표준 주화':'Standard coinage','순도 #‰':'Fineness #‰','품질 #%':'Quality #%','신뢰 #%':'Trust #%','표준 할증 #%':'Standard premium #%',

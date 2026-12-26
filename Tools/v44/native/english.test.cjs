@@ -104,12 +104,34 @@ for(const [file,label] of inputLabels){
 }
 // Every Korean text the engine side and the refusals can send has English.
 const left=[]
-for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.rs','src/region.rs','src/orders.rs','src/business.rs','src/immediate.rs','src/session.rs','src/slot.rs','src/journey.rs','src/atlas.rs','src/insights.rs','src/story.rs','adapter.js']){
+for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.rs','src/region.rs','src/orders.rs','src/business.rs','src/immediate.rs','src/session.rs','src/slot.rs','src/journey.rs','src/atlas.rs','src/insights.rs','src/story.rs','src/money.rs','adapter.js']){
   const code=fs.readFileSync(__dirname+'/'+file,'utf8').replace(/^\s*\/\/.*$/gm,'')
   for(const [,double,single] of code.matchAll(file.endsWith('.rs')?/"((?:[^"\\]|\\.)*)"/g:/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)){
     // counter.js puts the names of nations and continents in before the text is drawn.
     const text=(double??single).replace(/\{[^}]*\}/g,'7').replace(/(대륙|국가) 7/g,'Aurelia').trim()
     if(/[가-힣]/.test(text) && /[가-힣]/.test(t(text))) left.push(file+': '+t(text))
+  }
+}
+assert.deepEqual(left,[])
+// Scan complete HTML text nodes, translated attributes, and literal UI labels.
+// Concatenations and templates with branching values require rendered cases.
+const translationSources=new Set(['english.js','locals.js','world-people.js','people-en.js'])
+const ui=fs.readdirSync(__dirname).filter(file=>file.endsWith('.js')&&file!=='adapter.js'&&!translationSources.has(file))
+const literalLabels=[
+  />([^<>`\r\n]+)</g,
+  /(?:placeholder|aria-label|title|alt)="([^"]+)"/g,
+  /(?:button\('[^']+',\s*|(?:notice|confirmAction|Error)\()'([^']+)'(?=\s*[,)]|\s*\?)/g,
+  /'<\w+(?: [^>']*)?>([^<>'\r\n]+)'(?!\s*\+)/g
+]
+for(const file of ui){
+  const code=fs.readFileSync(__dirname+'/'+file,'utf8').replace(/^\s*\/\/.*$/gm,'')
+  const rendered=literalLabels.flatMap(pattern=>Array.from(code.matchAll(pattern),([,text])=>text))
+  for(const raw of new Set(rendered)){
+    const text=raw.replace(/\$\{icon\('[^']*'\)\}/g,'')
+      .replace(/\$\{(?:money|number|cash)\([^{}]*\)\}/g,'7')
+      .replace(/\$\{rate\([^{}]*\)\}/g,'7%')
+      .replace(/\s+/g,' ').trim()
+    if(/[가-힣]/.test(text)&&!/[\$'"`<>]/.test(text)&&/[가-힣]/.test(t(text)))left.push(file+': '+text)
   }
 }
 assert.deepEqual(left,[])

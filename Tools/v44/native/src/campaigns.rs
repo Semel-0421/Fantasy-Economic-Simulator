@@ -13,12 +13,13 @@ use fes_sim::{
     commands::{
         Command,
         bonds::BuyBond,
+        journey::PlannedJourney,
         licenses::{BuyLicense, BuyTradeLicense},
         securities::BuyShare,
         trade::{BuyGoods, SellGoods},
     },
     scenario::defs::{Effect, Trigger},
-    world::NodeTable,
+    world::{Criterion, NodeTable},
 };
 fn order(s: &mut Simulation, c: impl Command + 'static) {
     assert_eq!(
@@ -40,10 +41,24 @@ fn hop(s: &mut Simulation, key: &str, guards: bool) {
         .try_find(key)
         .unwrap()
         .0;
-    let payload = serde_json::json!({"destination":destination,"guards":guards,"insurance":guards});
-    let quote = journey::travel(s, &payload, false).unwrap();
-    let receipt = journey::travel(s, &payload, true).unwrap();
-    assert_eq!(receipt["arrivalWeek"], quote["arrivalWeek"]);
+    order(
+        s,
+        PlannedJourney {
+            destination,
+            way: Criterion::Cost,
+            order: Criterion::ALL,
+            guards,
+            insurance: guards,
+        },
+    );
+    let departure = journey::advance(s).unwrap();
+    assert!(
+        departure["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| { event["kind"] == "departure" && event["destination"] == destination })
+    );
     while journey::view(s.context())["active"] == true {
         tick(s)
     }
@@ -85,8 +100,13 @@ fn first_venture() {
     let produce = good(&s, "produce");
     let tools = good(&s, "hand_tools");
     buy(&mut s, produce, 40);
-    tick(&mut s);
     hop(&mut s, "k0n0r1c1", false);
+    assert_eq!(
+        s.world()
+            .get::<CargoTable>()
+            .quantity_of(PLAYER_CART, produce),
+        40
+    );
     s.accept_contract("order").unwrap();
     let accepted = story::view(&s);
     s.accept_contract("order").unwrap();
@@ -111,15 +131,16 @@ fn first_venture() {
         },
     );
     buy(&mut s, tools, 6);
-    tick(&mut s);
+    hop(&mut s, "k0n0r1c0", false);
     let cart = s.world().get::<CargoTable>();
     assert_eq!(cart.quantity_of(PLAYER_CART, produce), 0);
     assert_eq!(cart.quantity_of(PLAYER_CART, tools), 6);
-    hop(&mut s, "k0n0r1c0", false);
     hop(&mut s, "k0n0r1c4", true);
     tick(&mut s);
     assert_eq!(story::view(&s)["contracts"][0]["delivered"], true);
     finish(&mut s, 1);
+    let objectives = s.objectives();
+    assert!(objectives.iter().all(|goal| goal.done), "{objectives:?}");
 }
 #[test]
 fn investments() {
@@ -184,7 +205,7 @@ fn investments() {
     }
     let held = s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER);
     assert_eq!(held, SHARES);
-    assert!((1..=per_share * i64::from(held)).contains(&dividend.unwrap()));
+    assert_eq!(dividend, Some(per_share * i64::from(held)));
     let bank = fes_sim::views::private_banks(s.context());
     let actions = serde_json::Value::Array(crate::invest::actions(s.context(), &bank.banks));
     let options = actions
@@ -244,17 +265,20 @@ fn investments() {
 }
 #[test]
 fn foreign_trade() {
+    const CARGO: i32 = 8;
     let mut s = story::start(3).unwrap();
     let g = good(&s, "solith_jewellery");
     order(&mut s, BuyTradeLicense { kind: -1 });
-    buy(&mut s, g, 8);
-    tick(&mut s);
+    buy(&mut s, g, CARGO);
     for to in ["k0n1r1c1", "k0n1r1c0", "k0n1r0c4", "k0n1r0c1"] {
         hop(&mut s, to, true)
     }
     let cargo = |s: &Simulation| s.world().get::<CargoTable>().quantity_of(PLAYER_CART, g);
-    let on_arrival = cargo(&s);
-    assert!(on_arrival > 0);
+    assert_eq!(
+        cargo(&s),
+        CARGO,
+        "the protected cargo must reach the foreign market"
+    );
     order(&mut s, BuyLicense { good: g });
     while !s.scenario_ended() {
         let quantity = cargo(&s);
@@ -267,8 +291,14 @@ fn foreign_trade() {
         }
         tick(&mut s)
     }
-    assert!(cargo(&s) < on_arrival, "licensed jewellery was not sold");
+    assert_eq!(
+        cargo(&s),
+        0,
+        "licensed jewellery must sell before the ending"
+    );
     finish(&mut s, 3);
+    let objectives = s.objectives();
+    assert!(objectives.iter().all(|goal| goal.done), "{objectives:?}");
 }
 
 #[test]

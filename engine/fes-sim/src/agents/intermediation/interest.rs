@@ -1,6 +1,6 @@
 //! Statutory interest of late debts without an agreed rate (design 2026-12-26, 1.2 and 1.3): a
 //! claim that grows by the week, no coin.
-use super::DebtKind;
+use super::{Debt, DebtKind};
 use crate::agents::credit_system::BondRate;
 use crate::agents::finance_system::base_rate;
 use crate::agents::ContractTable;
@@ -35,6 +35,25 @@ struct Late<'a> {
 }
 
 impl Late<'_> {
+    /// Debts of one kind between the same two parties bear the interest of their sum, rounded
+    /// once; the oldest takes it. What the payment of a debt is booked on keeps them apart: its
+    /// currency, the member and the dispatch it is tagged with.
+    fn grow_summed<'d>(&self, debts: impl Iterator<Item = (Option<i32>, &'d mut Debt)>) {
+        let key = |(dispatch, debt): &(Option<i32>, &mut Debt)| {
+            let parties = (debt.debtor, debt.creditor, debt.currency);
+            (debt.kind as u8, parties, debt.row, *dispatch)
+        };
+        let mut late: Vec<_> = debts
+            .filter(|(_, debt)| debt.accrual_turn < self.week)
+            .collect();
+        late.sort_by_key(|debt| (key(debt), debt.1.accrual_turn));
+        for summed in late.chunk_by_mut(|a, b| key(a) == key(b)) {
+            let sum = summed.iter().map(|(_, debt)| debt.outstanding).sum();
+            let oldest = &mut *summed[0].1;
+            oldest.outstanding += self.interest(oldest.kind.statutory(), oldest.accrual_turn, sum);
+        }
+    }
+
     fn interest(&self, kind: impl Into<Option<LateDebt>>, due_since: i32, owed: i64) -> i64 {
         match kind.into() {
             Some(kind) if due_since < self.week => {
@@ -54,14 +73,20 @@ pub(crate) fn grow_late_debts(world: &mut WorldState, config: &SimulationConfig)
         return;
     };
     let late = Late { config, week };
-    let tolls = table.carriage_progress.values_mut();
-    let tolls = tolls.flat_map(|progress| &mut progress.toll_arrears);
-    let tolls = tolls.map(|arrear| &mut arrear.debt);
-    for debt in table.intermediation.debts.iter_mut().chain(tolls) {
-        let interest = late.interest(debt.kind.statutory(), debt.accrual_turn, debt.outstanding);
+    let (taxes, summed): (Vec<_>, Vec<_>) = table
+        .intermediation
+        .debts
+        .iter_mut()
+        .partition(|debt| debt.kind == DebtKind::Tax);
+    for debt in taxes {
+        let interest = late.interest(LateDebt::CompanyTax, debt.accrual_turn, debt.outstanding);
         table.company_tax.grow_arrear(debt, interest);
         debt.outstanding += interest;
     }
+    let tolls = table.carriage_progress.values_mut();
+    let tolls = tolls.flat_map(|progress| &mut progress.toll_arrears);
+    let tolls = tolls.map(|arrear| (Some(arrear.dispatch), &mut arrear.debt));
+    late.grow_summed(summed.into_iter().map(|debt| (None, debt)).chain(tolls));
     for claim in &mut table.custody.claims {
         let debt = &claim.debt;
         let open = claim.remaining();

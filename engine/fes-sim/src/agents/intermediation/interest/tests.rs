@@ -191,3 +191,65 @@ fn a_custody_claim_bears_interest_on_what_is_still_open() {
     assert_eq!(open, [DEBT + WEEK, 0, 2 * DEBT]);
     assert_eq!(solo.world().get::<SimClock>().turn, TURN);
 }
+
+/// Fifteen weeks of two wage debts each: none of them alone bears a coin a week.
+fn small_wages(cash: i64) -> Solo {
+    let ages = (1..=15).flat_map(|age| [age; 2]);
+    ages.fold(Solo::new(cash), |solo, age| {
+        solo.owes(DebtKind::Wage, age, 150)
+    })
+}
+
+/// One week of 10% a year on thirty debts of 150.
+const SMALL_WEEK: i64 = 8;
+
+#[test]
+fn small_debts_to_one_creditor_bear_interest_on_their_sum() {
+    let mut solo = small_wages(0).owes(DebtKind::Wage, 0, 150);
+    let before = owed(&solo);
+    grow(&mut solo);
+    let mut expected = before.clone();
+    expected[28] += SMALL_WEEK;
+    assert_eq!(owed(&solo), expected, "the first of the oldest takes it");
+    assert_eq!(solo.debts()[28].1, TURN - 15);
+}
+
+#[test]
+fn debts_that_differ_in_a_party_a_currency_or_a_member_are_not_summed() {
+    let mut solo = small_wages(0);
+    let debts = &mut solo.table_mut().intermediation.debts;
+    debts.truncate(5);
+    debts[1].creditor = Account::Households(7);
+    debts[2].debtor = Account::Group(0);
+    debts[3].currency += 1;
+    debts[4].row = None;
+    for debt in debts {
+        debt.outstanding = 300;
+    }
+    grow(&mut solo);
+    let debts = &solo.table_mut().intermediation.debts;
+    assert!(debts.iter().all(|debt| debt.outstanding == 300));
+}
+
+#[test]
+fn small_debts_are_paid_with_the_interest_of_their_sum() {
+    let mut solo = small_wages(DEBT);
+    let before = money(&solo);
+    grow(&mut solo);
+    solo.collect();
+    assert!(solo.debts().is_empty());
+    assert_eq!(solo.cash(), DEBT - 30 * 150 - SMALL_WEEK);
+    assert_eq!(money(&solo), before);
+}
+
+#[test]
+fn a_write_off_of_small_debts_takes_the_interest_of_their_sum() {
+    let mut solo = small_wages(0);
+    grow(&mut solo);
+    let row = solo.row;
+    write_off_own_debts(solo.world_mut(), row);
+    assert!(solo.debts().is_empty());
+    let written = solo.world().journal.accruals().iter();
+    let written: i64 = written.map(|loss| loss.amount).sum();
+    assert_eq!(written, 30 * 150 + SMALL_WEEK);
+}

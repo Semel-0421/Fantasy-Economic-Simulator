@@ -264,28 +264,31 @@ fn pay_current_carriage_wage(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: Option<&mut Conversion>,
-    debt: &Debt,
+    (debt, carriages): (&Debt, &BTreeMap<i32, Vec<i32>>),
     funding: Funding,
 ) -> Option<i64> {
     let (Some(row), Account::Group(group)) = (debt.row, debt.debtor) else {
         return None;
     };
     let table = world.get::<ContractTable>();
-    if table.carriage_progress.is_empty() {
-        return None;
-    }
+    let carriages = carriages.get(&row);
+    #[cfg(feature = "testing")]
+    assert!(
+        (table.carriage_progress.keys())
+            .filter(|&id| table.detailed_carriage[id].row == row)
+            .eq(carriages.into_iter().flatten()),
+        "stale carriages of row {row}"
+    );
+    let carriages = carriages?;
     let detailed_travel = world.get::<AgentTable>().destination[row as usize] >= 0;
-    let links: Vec<_> = table
-        .carriage_progress
+    let links: Vec<_> = carriages
         .iter()
-        .filter(|(&id, _)| {
-            let terms = &table.intermediation.carriage[&id];
-            table.detailed_carriage[&id].row == row
-                && terms.carrier == debt.debtor
-                && terms.status != SettlementStatus::Closed
+        .filter(|&id| {
+            let terms = &table.intermediation.carriage[id];
+            terms.carrier == debt.debtor && terms.status != SettlementStatus::Closed
         })
-        .filter_map(|(&id, progress)| {
-            let link = carriage::dispatch_evidence(id, progress)?;
+        .filter_map(|&id| {
+            let link = carriage::dispatch_evidence(id, &table.carriage_progress[&id])?;
             let traveling = table
                 .aggregate_carriage
                 .get(&id)
@@ -417,6 +420,9 @@ pub(crate) fn run_payroll(
     }
     if weekly_wage > 0 {
         let count = world.get::<AgentTable>().count();
+        let table = world.get::<ContractTable>();
+        let carriages =
+            carriage::carriages_by_row(&table.carriage_progress, &table.detailed_carriage);
         for row in 0..count {
             let Some(group) = payroll_employer(world, row as i32) else {
                 continue;
@@ -436,8 +442,11 @@ pub(crate) fn run_payroll(
             let reserve_only = dismissal_weeks.is_some()
                 && payable_without_reserve_limit(world, nodes, budget, &debt, funding);
             let budget = conversion.as_deref_mut();
-            let payment = pay_current_carriage_wage(world, nodes, budget, &debt, funding)
-                .unwrap_or_else(|| pay(world, nodes, conversion.as_deref_mut(), &debt, funding));
+            let payment =
+                pay_current_carriage_wage(world, nodes, budget, (&debt, &carriages), funding)
+                    .unwrap_or_else(|| {
+                        pay(world, nodes, conversion.as_deref_mut(), &debt, funding)
+                    });
             paid += payment;
             debt.outstanding -= payment;
             if debt.outstanding > 0 {

@@ -5,8 +5,10 @@ use super::supply_week::Row;
 use super::{account, party_group};
 use crate::agents::cargo::{merchant_holder, CargoCapacity};
 use crate::agents::facilities::MODE_AUTOMATED;
+use crate::agents::intermediation::carriage::utilisation::Fleets;
 use crate::agents::intermediation::carriage::{
-    licensed_for_load, prospective_cost, AggregateRoute, CarriageLoad, CarriageMode,
+    licensed_for_load, prospective_cost, prospective_cost_with, AggregateRoute, CarriageLoad,
+    CarriageMode,
 };
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::relocation::row_is_committed;
@@ -50,7 +52,7 @@ use outside_costs::price_options;
 #[cfg(test)]
 use outside_costs::rows_at_source;
 pub(super) use outside_costs::{carrier_options, DispatchCosts, FreshCosts, OutsideCosts};
-use outside_costs::{cost_of, self_option};
+use outside_costs::{prospect, self_option};
 pub(super) use pass::{SigningPass, SigningRows};
 
 /// The row facts a quote reads: scanned live, or answered by a signing pass's record.
@@ -88,13 +90,39 @@ fn available_rows(
     rows: impl Iterator<Item = i32>,
 ) -> Vec<(i32, i32)> {
     let agents = ctx.world.get::<AgentTable>();
+    let booked: BTreeSet<i32> = self_carriage_bookings(ctx, by_turn).collect();
     rows.filter(|&row| {
         agents.mode[row as usize] == MODE_AUTOMATED
             && !blocked_row(ctx, row)
-            && !self_carriage_booked(ctx, row, by_turn)
+            && !booked.contains(&row)
     })
     .filter_map(|row| payroll_employer(&ctx.world, row).map(|group| (row, group)))
     .collect()
+}
+
+/// Rows by the source they stand at by a turn, in row order. Positions change neither while
+/// contracts are signed nor while the week's supply is dispatched.
+#[derive(Default)]
+struct Standing(BTreeMap<i32, Vec<i32>>);
+
+impl Standing {
+    fn new(ctx: &SimContext, by_turn: i32) -> Self {
+        let agents = ctx.world.get::<AgentTable>();
+        let mut sources = BTreeMap::<i32, Vec<i32>>::new();
+        for at in 0..agents.count() {
+            let destination = agents.destination[at];
+            if destination < 0 {
+                sources.entry(agents.node[at]).or_default().push(at as i32);
+            } else if agents.arrival_turn[at] <= by_turn {
+                sources.entry(destination).or_default().push(at as i32);
+            }
+        }
+        Self(sources)
+    }
+
+    fn at(&self, source: i32) -> &[i32] {
+        self.0.get(&source).map_or(&[], Vec::as_slice)
+    }
 }
 
 fn blocked_row(ctx: &SimContext, row: i32) -> bool {
@@ -284,8 +312,9 @@ struct Booking {
     shipment: Option<i32>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub(super) struct CompanyCalendar {
+    fleets: Fleets,
     returns: BTreeMap<i32, Booking>,
     dates: BTreeMap<i32, Vec<Booking>>,
 }
@@ -301,10 +330,7 @@ struct DatedCapacity {
 
 impl CompanyCalendar {
     pub(super) fn rebuild(ctx: &SimContext, first: i32) -> Self {
-        ctx.world
-            .probe()
-            .count(crate::probe::Counter::CalendarRebuild, 1);
-        Self::build(ctx, first, None)
+        Self::rebuild_in(ctx, &SigningPass::new(ctx, first))
     }
 
     /// The same calendar, its company rows read from the signing pass's record.
@@ -314,12 +340,24 @@ impl CompanyCalendar {
             .count(crate::probe::Counter::CalendarRebuild, 1);
         let calendar = Self::build(ctx, pass.by_turn(), Some(pass));
         #[cfg(feature = "testing")]
-        assert_eq!(
-            calendar,
-            Self::build(ctx, pass.by_turn(), None),
-            "signing pass calendar"
-        );
+        calendar.check(ctx, pass.by_turn());
         calendar
+    }
+
+    /// The dates of the contract just signed, the last in the table and in id order. A signing
+    /// sends no load, and it changes the earlier contracts' dates only by booking a company row.
+    pub(super) fn add_signed(&mut self, ctx: &SimContext, pass: &SigningPass) {
+        let last = ctx.world.get::<ContractTable>().count() - 1;
+        self.project(ctx, pass.by_turn(), Some(pass), last);
+        #[cfg(feature = "testing")]
+        self.check(ctx, pass.by_turn());
+    }
+
+    #[cfg(feature = "testing")]
+    fn check(&self, ctx: &SimContext, first: i32) {
+        let live = Self::build(ctx, first, None);
+        assert_eq!(self.returns, live.returns, "signing pass returns");
+        assert_eq!(self.dates, live.dates, "signing pass dates");
     }
 
     fn build(ctx: &SimContext, first: i32, pass: Option<&SigningPass>) -> Self {
@@ -328,41 +366,36 @@ impl CompanyCalendar {
             ..Self::default()
         };
         let contracts = ctx.world.get::<ContractTable>();
-        let markets = ctx.world.get::<MarketStore>();
         let mut rows: Vec<_> = (0..contracts.count()).collect();
         rows.sort_unstable_by_key(|&r| contracts.intermediation.supply_ids[r]);
         for r in rows {
-            let row = Row::read(contracts, r);
-            let end = contracts.end_turn[r];
-            if first >= end
-                || row.carrying() < 0
-                || contracts.intermediation.supply[&row.id]
-                    .closed_turn
-                    .is_some()
-            {
-                continue;
-            }
-            let lane = Lane {
-                origin: row.from_node,
-                destination: row.to_node,
-                good: markets.cell_good[row.from],
-                units: row.weekly,
-                unit_value: row.unit,
-            };
-            let candidates = calendar.own_candidates(ctx, pass, lane, row.carrying(), first);
-            let (_, dates) = calendar.project_dates(
-                lane,
-                row.id,
-                first,
-                end - first,
-                contracts.undelivered[r],
-                &candidates,
-            );
-            for date in dates {
-                calendar.dates.entry(date.row).or_default().push(date);
-            }
+            calendar.project(ctx, first, pass, r);
         }
         calendar
+    }
+
+    /// Adds the dates of contract `r`, on which every contract with a lower id has its own already.
+    fn project(&mut self, ctx: &SimContext, first: i32, pass: Option<&SigningPass>, r: usize) {
+        let contracts = ctx.world.get::<ContractTable>();
+        let row = Row::read(contracts, r);
+        let end = contracts.end_turn[r];
+        let closed = contracts.intermediation.supply[&row.id].closed_turn;
+        if first >= end || row.carrying() < 0 || closed.is_some() {
+            return;
+        }
+        let lane = Lane {
+            origin: row.from_node,
+            destination: row.to_node,
+            good: ctx.world.get::<MarketStore>().cell_good[row.from],
+            units: row.weekly,
+            unit_value: row.unit,
+        };
+        let candidates = self.own_candidates(ctx, pass, lane, row.carrying(), first);
+        let owed = contracts.undelivered[r];
+        let (_, dates) = self.project_dates(lane, row.id, first, end - first, owed, &candidates);
+        for date in dates {
+            self.dates.entry(date.row).or_default().push(date);
+        }
     }
 
     pub(super) fn allows(
@@ -474,7 +507,11 @@ impl CompanyCalendar {
                 let interval = trip_weeks(ctx, lane.origin, lane.destination, aggregate)?
                     .checked_add(trip_weeks(ctx, lane.destination, lane.origin, aggregate)?)?
                     .checked_add(1)?;
-                let cost = cost_of(ctx, row, shipper, lane, true)?;
+                let cost = prospective_cost_with(
+                    ctx,
+                    prospect(row, shipper, lane, true),
+                    &mut |carrier| self.fleets.utilisation(ctx, carrier),
+                )?;
                 (units > 0 && ready != i32::MAX).then_some(DatedCapacity {
                     option: CarrierOption {
                         row,
@@ -846,7 +883,7 @@ mod tests {
             .get_mut(&id)
             .unwrap()
             .linked_shipment = Some(added[0].0);
-        index.refresh(ctx);
+        assert!(index.book(ctx, Some(added[0].0)));
         let remaining = index.rows(ctx, 0);
         assert_eq!(remaining, rows_at_source(ctx, 0, first));
         assert!(!remaining.contains(&added[0]));

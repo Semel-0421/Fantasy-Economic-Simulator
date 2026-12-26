@@ -247,14 +247,34 @@ fn settle_wages(
 pub fn snapshot_dividends(world: &WorldState) -> Vec<(usize, i64)> {
     let shares = world.get::<ShareTable>();
     let year = &world.get::<IncomeTaxState>().facility_dividends;
-    let mut out: Vec<(usize, i64)> = Vec::new();
-    for &f in &shares.facility {
-        let f = f as usize;
-        if !out.iter().any(|&(g, _)| g == f) {
-            out.push((f, year[f]));
-        }
+    let mut seen = vec![false; year.len()];
+    let facilities = shares.facility.iter().map(|&f| f as usize);
+    facilities
+        .filter(|&f| !std::mem::replace(&mut seen[f], true))
+        .map(|f| (f, year[f]))
+        .collect()
+}
+
+/// The (holder, shares) rows of each facility, in table order.
+fn holders_by_facility(world: &WorldState) -> HashMap<usize, Vec<(i32, i32)>> {
+    let shares = world.get::<ShareTable>();
+    let mut holders = HashMap::<_, Vec<_>>::new();
+    for r in 0..shares.count() {
+        let row = (shares.holder[r], shares.count[r]);
+        holders
+            .entry(shares.facility[r] as usize)
+            .or_default()
+            .push(row);
     }
-    out
+    holders
+}
+
+fn holders_of(world: &WorldState, f: usize) -> Vec<(i32, i32)> {
+    let shares = world.get::<ShareTable>();
+    (0..shares.count())
+        .filter(|&r| shares.facility[r] as usize == f)
+        .map(|r| (shares.holder[r], shares.count[r]))
+        .collect()
 }
 
 /// After them: the holders' part of each facility's week of dividends, by shares held over shares
@@ -268,10 +288,21 @@ pub fn pay_holders(
     week_offers: (&mut BondOffers, i32),
 ) {
     let (offers, turn) = week_offers;
+    let mut holders = None;
     for &(f, was) in before {
         let week = world.get::<IncomeTaxState>().facility_dividends[f] - was;
-        if week > 0 {
-            pay_facility_holders(world, (nodes, banks, db), (offers, turn), (f, week));
+        if week <= 0 {
+            continue;
+        }
+        let rows = holders
+            .get_or_insert_with(|| holders_by_facility(world))
+            .remove(&f)
+            .unwrap_or_default();
+        #[cfg(feature = "testing")]
+        assert_eq!(rows, holders_of(world, f), "stale holders of facility {f}");
+        let tables = (nodes, banks, db);
+        if pay_dividend_rows(world, tables, (offers, turn), (f, week), rows) {
+            holders = None;
         }
     }
 }
@@ -279,17 +310,23 @@ pub fn pay_holders(
 /// The holders' part of `week`, a dividend of `f` its owner has received.
 pub(crate) fn pay_facility_holders(
     world: &mut WorldState,
+    tables: (&NodeTable, &NodeBanks, &GameDatabase),
+    offers: (&mut BondOffers, i32),
+    (f, week): (usize, i64),
+) {
+    let rows = holders_of(world, f);
+    pay_dividend_rows(world, tables, offers, (f, week), rows);
+}
+
+/// `pay_facility_holders` for its holders `rows`; whether a short seller paid, which may have
+/// moved shares.
+fn pay_dividend_rows(
+    world: &mut WorldState,
     (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
     (offers, turn): (&mut BondOffers, i32),
     (f, week): (usize, i64),
-) {
-    let rows: Vec<(i32, i32)> = {
-        let shares = world.get::<ShareTable>();
-        (0..shares.count())
-            .filter(|&r| shares.facility[r] as usize == f)
-            .map(|r| (shares.holder[r], shares.count[r]))
-            .collect()
-    };
+    rows: Vec<(i32, i32)>,
+) -> bool {
     let nation = banks.nation_of(nodes, world.get::<FacilityTable>().node[f]);
     let payer = heir_of(world, f);
     let out = outstanding(world, &db.config, ShareIssuer::Facility(f as i32)).max(1);
@@ -329,9 +366,11 @@ pub(crate) fn pay_facility_holders(
     }
     // Last: a seller may have to sell shares, which the owner buys back with what it has left.
     let r = crate::agents::asset_prices::Refs { db, nodes, banks };
+    let short_paid = !owed.is_empty();
     for (payment, amount) in owed {
         pay_for_short(world, offers, (r, turn), payment, amount, true);
     }
+    short_paid
 }
 
 /// A group keeps part of its dividends and passes the rest on; a state enterprise's go to the state

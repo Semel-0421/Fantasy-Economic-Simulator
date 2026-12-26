@@ -1,10 +1,11 @@
 //! What annual signing records instead of rescanning: where rows stand (fixed for the year's
 //! signing) and, per signing pass, which rows are free, booked or busy. A signing changes the
-//! contract table, so `SigningRows::refresh` rebuilds the pass record after each one.
+//! contract table, so `SigningRows::book` brings the pass record up to date after each one.
 use super::{
     aggregate_own_rows, blocked_row, open_carriage_rows, party_group, payroll_employer,
     prospective_room, self_carriage_bookings, self_option, AgentTable, CarrierOption,
-    CompanyCalendar, FreshCosts, Lane, MerchantTraitTable, OutsideCosts, RowFacts, MODE_AUTOMATED,
+    CompanyCalendar, FreshCosts, Lane, MerchantTraitTable, OutsideCosts, RowFacts, Standing,
+    MODE_AUTOMATED,
 };
 use crate::agents::PolicyState;
 use crate::probe::Counter;
@@ -14,7 +15,7 @@ use crate::SimContext;
 use fes_core::{det::det_hash, DetRandom, QualityGrade};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The answers of the per-row scans, valid while no contract is signed.
+/// The answers of the per-row scans, valid until a contract is signed (`book`).
 pub(in crate::agents::contract_system) struct SigningPass {
     by_turn: i32,
     /// By agent row: its payroll employer when the row can be offered a load.
@@ -28,7 +29,7 @@ pub(in crate::agents::contract_system) struct SigningPass {
 }
 
 impl SigningPass {
-    fn new(ctx: &SimContext, by_turn: i32) -> Self {
+    pub(super) fn new(ctx: &SimContext, by_turn: i32) -> Self {
         let agents = ctx.world.get::<AgentTable>();
         let self_booked: BTreeSet<i32> = self_carriage_bookings(ctx, by_turn).collect();
         let mut employer = vec![None; agents.count()];
@@ -62,6 +63,20 @@ impl SigningPass {
 
     pub(in crate::agents::contract_system) fn by_turn(&self) -> i32 {
         self.by_turn
+    }
+
+    /// `row` is tied to a contract from now on. Whether a company loses it by that.
+    fn book(&mut self, row: i32) -> bool {
+        self.self_booked.insert(row);
+        let Some(group) = self.employer[row as usize].take() else {
+            return false;
+        };
+        let members = self.members.get_mut(&group).expect("an employer's rows");
+        members.retain(|&member| member != row);
+        if members.is_empty() {
+            self.members.remove(&group);
+        }
+        true
     }
 
     pub(super) fn members(&self, employer: i32) -> &[i32] {
@@ -144,7 +159,7 @@ impl RowFacts for SigningPass {
 /// stand at, and the pass record answers what a signing can change.
 pub(in crate::agents::contract_system) struct SigningRows {
     by_turn: i32,
-    sources: BTreeMap<i32, Vec<i32>>,
+    sources: Standing,
     /// By agent row: whether it holds a merchant licence (a fixed draw per row and seed).
     licensed: Vec<bool>,
     pass: SigningPass,
@@ -152,16 +167,7 @@ pub(in crate::agents::contract_system) struct SigningRows {
 
 impl SigningRows {
     pub(in crate::agents::contract_system) fn new(ctx: &SimContext, by_turn: i32) -> Self {
-        let agents = ctx.world.get::<AgentTable>();
-        let mut sources = BTreeMap::<i32, Vec<i32>>::new();
-        for at in 0..agents.count() {
-            let destination = agents.destination[at];
-            if destination < 0 {
-                sources.entry(agents.node[at]).or_default().push(at as i32);
-            } else if agents.arrival_turn[at] <= by_turn {
-                sources.entry(destination).or_default().push(at as i32);
-            }
-        }
+        let count = ctx.world.get::<AgentTable>().count();
         let pass = ctx
             .world
             .probe()
@@ -172,8 +178,8 @@ impl SigningRows {
             |row| DetRandom::for_key(ctx.seed(), 0, stream, row, 0).chance_permille(permille);
         Self {
             by_turn,
-            sources,
-            licensed: (0..agents.count() as i32).map(draw).collect(),
+            sources: Standing::new(ctx, by_turn),
+            licensed: (0..count as i32).map(draw).collect(),
             pass,
         }
     }
@@ -191,12 +197,19 @@ impl SigningRows {
         })
     }
 
-    /// A signing books rows and adds a contract: record the pass again.
-    pub(in crate::agents::contract_system) fn refresh(&mut self, ctx: &SimContext) {
-        let probe = ctx.world.probe();
-        self.pass = probe.time("contracts/signing_pass", || {
-            SigningPass::new(ctx, self.by_turn)
-        });
+    /// Records the contract just signed and the row it is tied to, all that a signing changes
+    /// here. Whether a company loses the row by that.
+    pub(in crate::agents::contract_system) fn book(
+        &mut self,
+        ctx: &SimContext,
+        booked: Option<i32>,
+    ) -> bool {
+        let lost = booked.is_some_and(|row| self.pass.book(row));
+        #[cfg(feature = "testing")]
+        self.pass.check(ctx);
+        #[cfg(not(feature = "testing"))]
+        let _ = ctx;
+        lost
     }
 
     pub(in crate::agents::contract_system) fn pass(&self) -> &SigningPass {
@@ -204,7 +217,7 @@ impl SigningRows {
     }
 
     fn source(&self, source: i32) -> &[i32] {
-        self.sources.get(&source).map_or(&[], Vec::as_slice)
+        self.sources.at(source)
     }
 
     #[cfg(any(test, feature = "testing"))]

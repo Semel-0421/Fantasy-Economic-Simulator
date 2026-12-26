@@ -144,6 +144,7 @@ impl System for DemandForecastSystem {
             self.plan_makers(&run);
         }
         let state = world.get_mut::<DemandForecast>();
+        state.plan.fill(DemandForecast::START_PLAN);
         for m in &self.makers {
             state.plan[m.cell] = m.plan;
         }

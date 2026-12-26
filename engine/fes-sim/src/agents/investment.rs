@@ -969,4 +969,6 @@ mod aid_tests;
 #[cfg(test)]
 mod cap_tests;
 #[cfg(test)]
+mod plan_tests;
+#[cfg(test)]
 mod seed_tests;

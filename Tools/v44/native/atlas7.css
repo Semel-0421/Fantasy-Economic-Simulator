@@ -71,8 +71,19 @@
   inset:38px auto 38px 38px;
   width:410px;
   height:auto;
-  color:#452435;
+  color:#452435;display:flex;flex-direction:column
 }
+#desk #atlasIndex h2 {display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:25px;margin:0 0 8px}
+#desk #toggleIndex {font:20px pixel;padding:5px 8px;color:#14564f;border:2px solid #835132;background:#fff1ca}
+#desk #atlasIndex.compact {bottom:auto;max-height:90%}
+#desk #atlasIndex.compact :is(.siteFilters,#siteResults,.indexNav,small) {display:none}
+#desk #atlasIndex > :not(#siteResults) {flex:none}
+#desk #atlasIndex #siteResults {flex:1 1 auto;min-height:100px}
+#desk #atlasIndex:not(.compact) {inset-block:21px}
+#desk #atlasIndex #siteResults button {min-height:52px;margin-block:0 4px;height:auto}
+#desk #atlasIndex #siteResults button:focus-visible {outline-offset:-4px;outline-color:#14564f}
+#desk #atlasIndex #siteSearch {font-size:20px}
+#desk #atlasIndex #tilesInReach,#desk .routeBody #tilesInReach {min-height:46px;font-size:20px;margin-top:6px}
 #siteSearch,#siteResults button,.indexNav button,.ringNav button {
   background:#fff1ca;
   border:2px solid #996436;
@@ -154,28 +165,30 @@
 #land.generated #chart.overview .track.chosen {stroke-width:6}
 #desk #routeBook .legs img {width:28px;height:28px;flex:none}
 #desk .mapKey {
-  position:absolute;bottom:0;left:0;right:0;z-index:4;height:56px;box-sizing:border-box;
+  position:absolute;bottom:0;left:0;right:0;z-index:4;min-height:82px;box-sizing:border-box;
   background:#322939;color:#fff0ce;border-top:3px solid #d4a56b;
-  display:flex;align-items:center;gap:20px;padding:0 16px;font:19px pixel
+  display:flex;flex-wrap:wrap;align-items:center;gap:5px 17px;padding:7px 16px;font:19px pixel
 }
 #desk .mapKey.inset {left:446px}
-#siteCaption {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#siteCaption {flex:0 0 100%;color:#ffdb86;font:22px/1.12 pixel;overflow-wrap:anywhere}
+.mapKey .worksKey::before {display:none}
 .mapKey span {display:flex;gap:6px;align-items:center;white-space:nowrap}
 .mapKey span::before {content:"";width:29px;border-top:4px solid #e28a80}
 .mapKey .regionKey::before {border-top:3px dashed #d3adc6}
 .mapKey .roadKey::before {border-color:#f6cc91}
 .mapKey .seaKey::before {border-top:4px dotted #c9f7ff}
 .mapKey .chosenKey::before {border-color:#ffdd55}
+.mapKey .missingKey::before {display:none}
 .mapKey img {width:27px;height:27px}
 #desk .mapFallback {position:absolute;right:16px;bottom:12px;background:#26394b;color:#ffecb6;padding:6px 12px;pointer-events:none}
 
 #desk #routeBook,#desk .cityPanel {overflow:auto;overscroll-behavior:contain}
-#desk #routeBook > p {margin:8px 0;font-size:20px}
+#desk .routeBody > p {margin:8px 0;font-size:20px}
 #desk #routeBook .routeSummary {color:#135950;line-height:1.25}
 #desk #routeBook .legs {height:146px}
 #desk #routeBook .legs span {min-width:0}
 #desk #routeBook .legs img {flex-shrink:0}
-#desk #routeBook .legs b {flex:none;text-align:right;font-size:18px}
+#desk #routeBook .legs b {max-width:55%;text-align:right;font-size:20px}
 #desk .siteLinks {display:flex;align-items:center;gap:8px;margin:8px 0}
 #desk .siteLinks .btn {width:auto;min-height:48px;border-width:12px;padding:0 6px;font-size:20px;white-space:nowrap}
 #desk dialog:has(.siteDetails) {width:min(790px,95vw)}
@@ -200,32 +213,45 @@
 #desk #siteResults small {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;line-height:1.15}
 #desk .routeChoices {display:grid;gap:4px;margin-top:6px}
 #desk .routeChoices button {display:grid;gap:2px;text-align:left;padding:6px 10px}
-#desk .routeChoices strong {font-size:18px}
+#desk .routeChoices :is(strong,span) {font-size:20px}
 #desk .routeChoices button:enabled:hover:not([aria-pressed=true]) {background:#ffda78;filter:none}
 #desk .routeChoices [aria-pressed=true] {color:#fff5ce;background:#14564f;border-color:#093630;filter:none}
 #desk .routeChoices [aria-pressed=true] strong::before {content:'✓ '}
 #desk :is(.routeChoices button,.siteFilters input,.siteFilters button):focus-visible {outline:3px solid #b74620;outline-offset:1px}
-#desk #routeBook:has(.routeChoices) .legs {height:112px}
-#desk #routeBook:has(.routeChoices) > p {font-size:18px;margin:5px 0}
+#desk #routeBook .routeBody .legs {height:auto;max-height:none;overflow:visible}
+#desk #routeBook:has(.routeChoices) .routeBody > p {margin:5px 0}
 #desk #routeBook:has(.routeChoices) :is(h2,h3) {font-size:24px;margin:3px 0}
 
 #desk #routeBook .nextStop {
   background:#15534e;color:#fff0c7;border-left:5px solid #e6ab49;
-  padding:6px 9px;font:19px/1.18 pixel;overflow-wrap:anywhere
+  padding:8px 9px;font:21px/1.18 pixel;overflow-wrap:anywhere
 }
 #desk .goodsList .noTarget:not([aria-pressed=true],:hover) {color:#75503f;background:#fdeac4}
 #desk .goodsList button[aria-pressed=true] .urgent {color:#ffd98f}
 #desk .indexNav {font-size:19px;gap:6px;white-space:nowrap}
 #desk .indexNav button {flex:none}
-/* The panel scrolls, but its next step stays in sight. */
-#desk #routeBook {scroll-padding-bottom:126px}
-#desk #routeBook .tripControls {display:grid;grid-template-columns:1fr 1fr;gap:4px;position:sticky;bottom:0;z-index:1;background:#ffecc5;padding-top:6px;border-top:2px solid #c78955;box-shadow:0 30px #ffecc5}
+#desk #routeBook {display:flex;flex-direction:column;overflow:hidden;inset-block:21px}
+#desk .routeBody {min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:8px;padding:5px;scrollbar-width:thin;scrollbar-color:#98613c #f3d697}
+#desk #routeBook .tripOptions {margin:3px 0 8px;background:#f4dba8;padding:6px 0}
+#desk #routeBook .tripControls {display:grid;grid-template-columns:1fr 1fr;gap:5px;flex:none;padding-top:7px;border-top:2px solid #c78955}
 #desk #routeBook .tripControls .btn,#desk #resumeRoute {
   font:19px pixel;white-space:normal;overflow-wrap:anywhere;
   min-height:44px;height:auto;padding:1px 4px;border-width:10px
 }
 #desk #resumeRoute {width:100%;margin-bottom:6px}
-#desk #routeBook .tripControls #depart {grid-column:2}
+#desk #routeBook .tripControls #depart {background-color:#ffd671}
+#desk #routeBook .tripControls #endRoute {grid-column:1/-1}
+#desk #routeBook .tripControls:not(:has(#previewPlannedJourney)) #depart {grid-column:1/-1}
+#desk .nextStop span {display:inline-block;margin-right:12px}
+#desk .routeChoices strong {letter-spacing:-.45px}
+#desk .routeChoices strong span,#desk .wayQuote p span {display:inline-block;max-width:100%}
+#desk dialog.paper:has(#ways) {width:min(1160px,94vw);max-height:92vh;font-size:20px}
+#desk .wayQuote {display:grid;grid-template-columns:minmax(0,1fr) 240px;align-items:center;gap:12px;border-top:2px solid #c78955;padding-block:10px}
+#desk .wayQuote .btn {white-space:normal;height:auto}
+#desk #ways {margin-top:9px;overflow:auto;max-height:52vh;scroll-padding:7px}
+#desk #ways p {line-height:1.25;word-break:keep-all;overflow-wrap:anywhere}
+#desk .wayQuote p {margin:0 0 7px}
+#desk #routePriority {font:inherit;color:#14564f;background:#fff4d6;padding:3px 8px}
 #desk #routeBook .tripControls .btn:focus-visible,#desk #resumeRoute:focus-visible {outline:3px solid #b74620}
 
 #desk #routeBook {word-break:keep-all}

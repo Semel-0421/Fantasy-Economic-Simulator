@@ -15,7 +15,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     .replace(' Region ',' 지방 ').replace(' Kingdom',' 왕국')))
   const short = name=>place(name).replace(/^(아우렐리아|보레알리스) /,'')
   let destination=null, zoom=1, directory=0
-  let query='', resultPage=0, ringPage=0
+  let query='', resultPage=0, ringPage=0, compact=false, browsing=null
   const filters={products:'',sites:'',people:''}
   let plans=[], criterion=0, guards=false, insurance=false
   // Browsing a different town must not replace an accepted itinerary.
@@ -270,6 +270,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const {atlas,node}=view
     const moving=view.journey.active
     const inTown=inSettlement(view)
+    const restore=!moving && destination==null && focus==='siteSearch'?browsing:null
+    if(restore){zoom=restore.zoom;focus=restore.focus;browsing=null}
     if(moving){
       if(itinerary)resume(view)
       else select(view.journey.destination)
@@ -299,6 +301,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const chosen=new Set(legs.map(l=>l.from+':'+l.to))
     const ports=new Set([...atlas.routes.filter(r=>r.terrain===3).flatMap(r=>[r.from,r.to]),...(geography?.nodes??[]).filter(n=>n.port).map(n=>n.id)])
     const lines=[],highlight=[]
+    let pathMissing=false
     for(const [index,r] of atlas.routes.entries()){
       if(!points.has(r.from)||!points.has(r.to))continue
       const paired=edges.has(r.to+':'+r.from)
@@ -309,7 +312,12 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       const from=points.get(r.from),to=points.get(r.to)
       const path=geography?.route_tiles?.[index]
       const route=world?.routePoint && path?.map(world.routePoint)
-      if(!path?.length && (geography?.map_tiles || path && (r.terrain===2 || r.terrain===3)))continue
+      if(!path?.length && (geography?.map_tiles || path && (r.terrain===2 || r.terrain===3))){
+        if(active)pathMissing=true
+        continue
+      }
+      // Two-way roads are already drawn on the tile layer.
+      if(world?.tilePoint && geography.map_tiles?.land && !active && paired && r.terrain===0)continue
       const chain=route?.length?route:[from,to]
       const segments=chain.slice(1).flatMap((b,i)=>world?worldSegments(chain[i],b,world.period):[[chain[i],b]])
       for(const [part,[a,b]] of segments.entries()){
@@ -361,35 +369,38 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       const titles=plans.flatMap((p,j)=>p.cost!=null&&samePath(p.edges,plan.edges)?[['최소 구간','최단 시간','최저 비용','기존 경로'][j]]:[])
       const weeks=plan.edges.reduce((sum,index)=>sum+atlas.routes[index].turns,0)
       return `<button id="plan${i}" data-plan="${i}" aria-pressed="${samePath(plan.edges,selectedPlan?.edges??[])}">
-        <strong>${titles.join(' · ')}</strong>
+        <strong>${titles.map(t=>'<span>'+t+'</span>').join(' · ')}</strong>
         <span>${plan.edges.length}구간 · ${weeks}주 · ${money(plan.cost)}</span></button>`
     }).join('')
     const book=selected&&!inTown&&!moving?`<aside id="routeBook" class="paper">
+      <div class="routeBody" tabindex="0" role="region" aria-label="이동 경로">
       <h2>${place(selected.name)}</h2><div class="siteLinks">${infoButton(selected.id)} ${prices}</div>
-      ${button('closeRoute','장부 닫기')}</aside>`:selected?`<aside id="routeBook" class="paper">
+      </div><div class="tripControls">${button('closeRoute','장부 닫기')}</div></aside>`:selected?`<aside id="routeBook" class="paper">
+      <div class="routeBody" tabindex="0" role="region" aria-label="이동 경로">
       <h2>${icon('compass')} 이동 경로</h2>
       <p>${arrival&&following?arrival:'출발'} · ${place(view.city)}</p><h3>최종 목적지 · ${place(selected.name)}</h3>
       ${next?`<div class="nextStop" role="status" tabindex="-1" id="nextStop">${moving?'이동 중':following?'다음 구간':'첫 구간'} → ${next}
-        ${moving?'':selectedPlan?.nextCost!=null?'<br>다음 '+money(selectedPlan.nextCost)+' · 남은 전체 '+money(selectedPlan.cost):' · 예상액 미확인'}</div>`:''}
+        ${moving?'':selectedPlan?.nextCost!=null?'<br><span>다음 '+money(selectedPlan.nextCost)+'</span><span>남은 전체 '+money(selectedPlan.cost)+'</span>':' · 예상액 미확인'}</div>`:''}
       <div class="siteLinks">${infoButton(selected.id)} ${prices}</div>
+      ${!moving?`<div class="tripOptions"><label><input type="checkbox" id="guards" ${guards?'checked':''}> 호위</label><label><input type="checkbox" id="insurance" ${insurance?'checked':''}> 보험</label></div>`:''}
       ${legs.length&&!moving?`<div class="routeChoices" role="group" aria-label="경로 비교">${comparison || (following?'기존 경로 유지 · 비용 재조회 필요':'경로 비교 불가 · 최소 구간 표시 중')}</div>
         <p class="routeSummary">${comparison?wallet(view,view.journey.localContinent)+' 환산 · 현재 화물·선박·환율 기준':legs.length+'구간 · '+legs.reduce((sum,l)=>sum+l.turns,0)+'주'}
         ${totals.length?'<br>기본 운임 · '+totals.join(' / '):''}</p>`:''}
       <div class="legs" tabindex="0" role="region" aria-label="이동 구간">${steps.join('')||'경로 없음'}</div>
       ${moving?`<p>이동 중 · ${view.journey.remaining}주 남음</p>
       <p>${view.journey.arrivalWeek}주차 처리 후 도착</p>${button('continueTrip','한 주 이동')} ${button('waitRoad','한 주 대기',limit!==null)}
-      ${waitReason?'<p>'+waitReason+'</p>':''}`:
+      ${waitReason?'<p>'+waitReason+'</p>':''}</div>`:
       `<p>${legs.length?'뱃삯·통행료·선택 비용 포함 · 한 구간씩 출발합니다.':''}</p>
-      <div class="tripOptions"><label><input type="checkbox" id="guards" ${guards?'checked':''}> 호위</label><label><input type="checkbox" id="insurance" ${insurance?'checked':''}> 보험</label></div>
+      </div>
       <div class="tripControls">
         ${following&&guards===itinerary.guards&&insurance===itinerary.insurance?
           button('reprice','비용 재계산'):button('pinRoute',itinerary?'경로 변경 적용':'경로 유지',!legs.length)}
         ${itinerary?button('endRoute','안내 종료'):''}
-        ${button('closeRoute',itinerary?'목적지 찾기':'장부 닫기')} ${button('depart','출발 견적',!legs.length||!!view.story?.ended)}
-      </div>`}</aside>`:`<aside class="paper" id="atlasIndex">
-      <h2>목적지 찾기</h2>
+        ${button('closeRoute',itinerary?'목적지 찾기':'장부 닫기')} ${button('depart','한 구간 견적',!legs.length||!!view.story?.ended)}
+      </div>`}</aside>`:`<aside class="paper${compact?' compact':''}" id="atlasIndex">
+      <h2>목적지 찾기 <button id="toggleIndex" aria-expanded="${!compact}" aria-controls="siteResults">${compact?'목록 펼치기':'접기'}</button></h2>
       ${itinerary?button('resumeRoute','경로 계속 · '+place(all.get(itinerary.stops.at(-1)).name)):''}
-      <input id="siteSearch" aria-label="목적지 검색" placeholder="지명 · 번호 · 특산품 · 시설 · 인물">
+      <input id="siteSearch" aria-label="목적지 검색" placeholder="지명 · 번호 · 특산품 · 시설">
       <div class="siteFilters">${Object.keys(filters).map((key,i)=>{
         const title=['특산품','공개 시설','담당 NPC · 직업'][i]
         return `<input id="filter-${key}" aria-label="${title}" placeholder="${title}">`
@@ -414,7 +425,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         <div id="siteCaption"></div><span class="borderKey">국경</span><span class="regionKey">지역 경계</span>
         <span class="roadKey"><img alt="" src="assets/map/caravans/cart.png">육로</span>
         <span class="seaKey"><img alt="" src="assets/map/caravans/boat.png">해로</span>
-        <span class="chosenKey">선택 경로</span>${world.tilePoint?'<span>이어진 선은 도로 · 점은 시설과 공사</span>':''}</div>`)
+        <span class="${pathMissing?'missingKey':'chosenKey'}">${pathMissing?'타일 경로 미공개':'선택 경로'}</span>${world.tilePoint?'<span class="worksKey">이어진 선은 도로 · 점은 시설과 공사 · 밝은 길은 포장</span>':''}</div>`)
       const caption=stage.querySelector('#siteCaption')
       const describe=p=>{
         if(!p)return
@@ -441,6 +452,13 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       if(!selected){
         const input=stage.querySelector('#siteSearch')
         input.value=query
+        const toggle=stage.querySelector('#toggleIndex')
+        toggle.onclick=()=>{
+          compact=!compact
+          stage.querySelector('#atlasIndex').classList.toggle('compact',compact)
+          toggle.setAttribute('aria-expanded',String(!compact))
+          toggle.textContent=compact?'목록 펼치기':'접기'
+        }
         const prev=stage.querySelector('#indexPrev'), next=stage.querySelector('#indexNext')
         const normalize=value=>(window.translateEnglish??String)(String(value)).normalize('NFC').toLowerCase().trim()
         const sorted=atlas.nodes.slice().sort((a,b)=>Number(targets.has(b.id))-Number(targets.has(a.id)))
@@ -468,7 +486,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
           stage.querySelector('#siteResults').innerHTML=matches.slice(resultPage*5,resultPage*5+5).map(({n,fields})=>{
             const hit=active.map(([k,v])=>fields[k].find(t=>normalize(t).includes(v)))
             const hint=hit.join(' / ')||(key&&Object.values(fields).flat().find(t=>normalize(t).includes(key)))||fields.sites[0]
-            return `<button data-node="${n.id}"><small>${view.board.lot?.node===n.id?'납품처 · ':targets.has(n.id)?'의뢰 · ':''}${kindLabel[n.kind]} #${n.id}${hint?' · '+hint:''}</small>${place(n.name)}</button>`}).join('') || '검색 결과가 없습니다.'
+            return `<button id="result${n.id}" data-node="${n.id}"><small>${view.board.lot?.node===n.id?'납품처 · ':targets.has(n.id)?'의뢰 · ':''}${kindLabel[n.kind]} #${n.id}${hint?' · '+hint:''}</small>${place(n.name)}</button>`}).join('') || '검색 결과가 없습니다.'
           prev.disabled=resultPage===0
           next.disabled=resultPage===count-1
           stage.querySelector('.indexNav span').textContent=matches.length+'곳 · '+(resultPage+1)+' / '+count
@@ -481,6 +499,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         }
         for(const field of inputs){
           const changed=()=>{
+            if(compact)toggle.click()
             if(field===input)query=field.value
             else filters[field.id.slice(7)]=field.value
             resultPage=0;results()
@@ -509,7 +528,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       for(const b of stage.querySelectorAll('.ringNav button')) b.onclick=()=>{ringPage+=b.id==='ringPrev'?-1:1;map(view)}
     }
     const left=446
-    const viewport=world?689:745
+    const viewport=world?745-(stage.querySelector('.mapKey')?.offsetHeight||84):745
     const fit=Math.min((1600-left)/width,viewport/height)
     const scale=world?Math.max(fit,zoom):zoom*0.72
     const draggable=world?scale>fit:zoom>1
@@ -526,9 +545,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const position=p=>pan((1600+left)/2-p.x*scale,viewport/2-p.y*scale)
     const centre=world?(!moving?points.get(destination):null)??currentTile??points.get(node):
       points.get(local?node:(moving?view.journey.destination:destination))??points.get(node)
-    position(world && camera && ['larger','smaller'].includes(focus)?camera:centre)
+    position(restore?.camera??(world && camera && ['larger','smaller'].includes(focus)?camera:centre))
     // Moving the map under a mouse press would lose the click.
-    let pressed=false
+    let pressed=Boolean(restore)
     chart.addEventListener('pointerdown',()=>{pressed=true;setTimeout(()=>{pressed=false})})
     // No onfocusin property exists: only a listener receives this event.
     chart.addEventListener('focusin',e=>{
@@ -553,7 +572,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     if(focus && stage.querySelector('#routeBook'))document.getElementById(focus)?.scrollIntoView({block:'nearest'})
     const target=document.getElementById(focus ?? (moving?'continueTrip':following?'nextStop':selected?'closeRoute':'site'+node))
     target?.focus({preventScroll:true})
-    if(!focus && selected)stage.querySelector('#routeBook').scrollTop=0
+    pressed=false
+    if(restore && target?.closest('#siteResults'))target.scrollIntoView({block:'nearest'})
+    if(!focus && selected)stage.querySelector('.routeBody').scrollTop=0
   }
   function city(view,focus){
     const {nodes,localListings}=view.atlas
@@ -599,7 +620,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     },
     choose(i){criterion=i},
     destination:()=>destination,
-    reset(){camera=null;select(null);for(const k in filters)filters[k]='';zoom=1;directory=0;query='';resultPage=ringPage=0},
+    remember(focus){if(destination==null)browsing={camera,zoom,focus}},
+    reset(){camera=null;browsing=null;select(null);for(const k in filters)filters[k]='';zoom=1;directory=0;query='';resultPage=ringPage=0},
 
 
     firstLeg(view){return path(view)[0]?.to},

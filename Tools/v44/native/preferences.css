@@ -99,9 +99,8 @@ html[lang=en] #desk > header:has(#objectives) {font-size:20px;gap:6px;padding-in
 html[lang=en] #desk > header:has(#objectives) .btn {font-size:20px;padding-inline:5px}
 html[lang=en] #desk .siteLinks {flex-wrap:wrap}
 html[lang=en] #desk .townActions .btn {padding-inline:2px;white-space:nowrap}
-html[lang=en] #desk .mapKey {gap:9px;padding:0 10px}
-html[lang=en] #desk #routeBook .legs p {font-size:17px;letter-spacing:-.5px;gap:5px}
-html[lang=en] #desk #routeBook .legs b {font-size:15px}
+html[lang=en] #desk .mapKey {gap:5px 12px;padding-inline:10px}
+html[lang=en] #desk #routeBook .legs p {font-size:20px;letter-spacing:-.5px;gap:5px}
 /* A trade: coins fly between the order desk and the cash, which then rolls (moments.js). */
 #desk #moments {position:absolute;inset:0;z-index:15;pointer-events:none;overflow:hidden}
 #desk #moments .coin {position:absolute;left:-24px;top:-24px;width:48px;height:48px}

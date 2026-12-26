@@ -291,7 +291,7 @@
       const place=view.journey.place
       if(!place || place.tile<0 || view.journey.active)return drawn
       const book=byId('routeBook')
-      const panel=book??byId('atlasIndex')
+      const panel=book?.querySelector('.routeBody')??byId('atlasIndex')
       const options=atlas.repriceOptions()
       const continent=id=>view.atlas.nodes.find(node=>node.id===id)?.continent
       if(book && !moving && Number.isInteger(options.destination) &&
@@ -452,18 +452,31 @@
         const names={cost:'최저 비용',time:'최단 시간',safety:'가장 안전'}
         notice('')
         root.inert=false
+        const order=plan.order??['cost','time','safety']
+        const priority='<label>먼저 비교할 기준 '+
+          '<select id="routePriority">'+order.map(key=>'<option value="'+key+'">'+names[key]+'</option>').join('')+'</select></label>'
         const ways=plan.ways.map(row=>{
           const enabled=row.affordable && (!payload.insurance || row.insurable)
           const fees=[['기본 요금',row.baseFee],['운송',row.carriage],['호위',row.guards],['보험',row.insurance]]
-            .map(([name,coins])=>name+' '+money(coins)).join(' · ')
+            .map(([name,coins])=>'<span>'+name+' '+money(coins)+'</span>').join(' · ')
           const tolls=row.tolls.map(toll=>atlas.wallet(view,toll.currency)+' '+money(toll.coins)).join(' / ')
-          return '<p><b>'+names[row.way]+'</b> · '+row.weeks+'주 · '+row.arrivalWeek+'주차 도착'+
+          return '<section class="wayQuote" data-way="'+row.way+'"><p><b>'+names[row.way]+'</b> · '+row.weeks+'주 · '+row.arrivalWeek+'주차 도착'+
             (row.way===plan.recommended?' · 추천':'')+'<br>'+atlas.wallet(view,row.currency)+' · '+fees+
-            (tolls?'<br>통행료 '+tolls:'')+(!row.affordable?'<br>잔액 부족':'')+
+            (tolls?'<br>통행료 '+tolls:'')+
+            (row.encounterChance==null?'':'<br>조우 확률 '+(row.encounterChance*100/65536).toFixed(2)+'%')+
+            (!row.affordable?'<br>잔액 부족':'')+
             (payload.insurance&&!row.insurable?'<br>이 경로는 보험에 가입할 수 없습니다.':'')+
-            '</p>'+button('journey-'+row.way,'이 경로로 출발',!enabled)
+            '</p>'+button('journey-'+row.way,'이 경로로 출발',!enabled)+'</section>'
         }).join('')
-        confirmAction('육로 전체 견적',ways,'','previewPlannedJourney')
+        confirmAction('육로 전체 견적',priority+'<div id="ways">'+ways+'</div>','','previewPlannedJourney')
+        const list=byId('ways')
+        const prioritize=()=>{
+          const key=byId('routePriority').value
+          const choice=[...list.children].find(row=>row.dataset.way===key)
+          if(choice)list.prepend(choice)
+        }
+        byId('routePriority').onchange=prioritize
+        prioritize()
       } else if(op==='tilesInReach'){
         const rows=await port.rpc(op,{guards:args?.guards??false})
         const guards=args?.guards??false
@@ -744,6 +757,7 @@
       if(id!==view.node) return request('mapRoutes',{destination:id})
       render()
     } else if(target.hasAttribute('data-node')){
+      atlas.remember(target.id)
       const site=Number(target.dataset.node)
       if(site===view.node && inSettlement(view)) screen='city'
       else return request('mapRoutes',{destination:site})

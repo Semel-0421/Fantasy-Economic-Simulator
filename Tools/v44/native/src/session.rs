@@ -222,6 +222,9 @@ impl Session {
                 | "sell"
                 | "cancelPurchase"
                 | "travel"
+                | "plannedJourney"
+                | "walkTiles"
+                | "leaveGoods"
                 | "wait"
                 | "advance"
                 | "take"
@@ -393,8 +396,20 @@ impl Session {
                     .map_err(|_| "계약을 수락할 수 없습니다.")?;
                 Ok(json!({"action":"contract","contract":id}))
             }
-            "previewTravel" | "travel" | "wait" | "advance" | "previewTake" | "take"
-            | "business" | "previewBusiness" | "counter" | "previewCounter" => {
+            "previewTravel"
+            | "travel"
+            | "wait"
+            | "advance"
+            | "previewTake"
+            | "take"
+            | "business"
+            | "previewBusiness"
+            | "counter"
+            | "previewCounter"
+            | "previewPlannedJourney"
+            | "plannedJourney"
+            | "walkTiles"
+            | "leaveGoods" => {
                 let mut row = match r.op.as_str() {
                     "previewCounter" | "counter" => {
                         if snap.view["journey"]["active"] == true {
@@ -429,6 +444,13 @@ impl Session {
                         return crate::business::operate(&mut game.0, &r.payload, false);
                     }
                     "business" => crate::business::operate(&mut game.0, &r.payload, true)?,
+                    "previewPlannedJourney" => {
+                        return crate::journey::planned(&mut game.0, &r.payload, false);
+                    }
+                    "plannedJourney" => crate::journey::planned(&mut game.0, &r.payload, true)?,
+                    "walkTiles" | "leaveGoods" => {
+                        crate::journey::road_order(&mut game.0, &r.op, &r.payload)?
+                    }
                     "travel" => crate::journey::travel(&mut game.0, &r.payload, true)?,
                     "take" => crate::orders::take(&mut game.0, &r.payload, true)?,
                     "wait" => crate::journey::wait(&mut game.0)?,
@@ -464,6 +486,13 @@ impl Session {
                 return Ok(json!(crate::slot::exists(&crate::slot::readable_path(
                     &path
                 )?)?));
+            }
+            "tilesInReach" => {
+                let snap = active()?;
+                if let Some(game) = &self.live {
+                    return crate::journey::reachable(game.0.context(), &r.payload);
+                }
+                return crate::journey::reachable(snap.game()?.0.context(), &r.payload);
             }
             "view" => return Ok(active()?.view.clone()),
             "geography" | "mapListings" | "mapRoutes" | "macroReports" => {
@@ -1111,6 +1140,109 @@ mod tests {
             .find(|r| r["from"] == view["node"] && r["turns"] == 1)
             .unwrap();
         json!({"destination":route["to"],"guards":false,"insurance":false})
+    }
+
+    #[test]
+    fn free_tile_orders_run_through_the_session() {
+        use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Session::new(dir.path().join("manual.slot"));
+        let start = call(&mut session, "start", json!({}));
+        let rows = call(&mut session, "tilesInReach", json!({"guards":false}));
+        assert_eq!(call(&mut session, "view", json!({})), start);
+        let game = session.current.as_ref().unwrap().game().unwrap();
+        let map = game.0.context().services.map.tiles.as_ref().unwrap();
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| {
+                row["affordable"] == true
+                    && map.node_key[row["tile"].as_u64().unwrap() as usize].is_none()
+            })
+            .expect("a reachable road tile without a settlement");
+        let walked = call(
+            &mut session,
+            "walkTiles",
+            json!({"tiles":row["way"],"guards":false}),
+        );
+        assert_eq!(walked["journey"]["place"]["tile"], row["tile"]);
+        assert_eq!(walked["journey"]["place"]["onTheRoad"], true);
+        assert!(walked["settlement"].is_null());
+        assert!(walked["goods"].as_array().unwrap().is_empty());
+        assert_eq!(
+            walked["ledger"].as_array().unwrap().last().unwrap()["events"][0]["kind"],
+            "walk"
+        );
+        assert!(walked["journey"]["arrivalWeek"].is_null());
+
+        let mut game = session.current.as_ref().unwrap().game().unwrap();
+        game.0
+            .context_mut()
+            .world
+            .get_mut::<CargoTable>()
+            .change(PLAYER_CART, 0, 1);
+        let ledger = walked["ledger"].clone();
+        session.current = Some(Snapshot::capture(&game, ledger).unwrap());
+        session.live = Some(game);
+        let loaded = call(&mut session, "view", json!({}));
+        assert_eq!(loaded["journey"]["waitLimit"], "carrying_goods");
+        let discarded = call(&mut session, "leaveGoods", json!({"good":0,"quantity":1}));
+        assert!(
+            discarded["journey"]["roadCargo"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            discarded["ledger"].as_array().unwrap().last().unwrap()["events"][0]["kind"],
+            "discard"
+        );
+        let waited = call(&mut session, "wait", json!({}));
+        assert_eq!(waited["journey"]["place"]["tile"], row["tile"]);
+        assert_eq!(
+            waited["week"].as_i64().unwrap(),
+            discarded["week"].as_i64().unwrap() + 1
+        );
+        call(&mut session, "save", json!({}));
+        assert_eq!(
+            call(&mut session, "load", json!({}))["journey"],
+            waited["journey"]
+        );
+    }
+
+    #[test]
+    fn free_planned_departure_uses_the_selected_criterion() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Session::new(dir.path().join("manual.slot"));
+        let start = call(&mut session, "start", json!({}));
+        let game = session.current.as_ref().unwrap().game().unwrap();
+        let destination = start["atlas"]["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["from"] == start["node"])
+            .filter_map(|r| r["to"].as_i64().and_then(|id| i32::try_from(id).ok()))
+            .find(|&id| {
+                fes_sim::views::journey_quote(
+                    game.0.context(),
+                    id,
+                    fes_sim::world::Criterion::ALL,
+                    false,
+                    false,
+                )
+                .is_ok_and(|q| q.ways[2].affordable)
+            })
+            .expect("an affordable planned destination");
+        let mut payload = json!({"destination":destination,"guards":false,"insurance":false});
+        let quoted = call(&mut session, "previewPlannedJourney", payload.clone());
+        assert_eq!(call(&mut session, "view", json!({})), start);
+        let way = &quoted["ways"][2];
+        payload["way"] = way["way"].clone();
+        let departed = call(&mut session, "plannedJourney", payload);
+        assert_eq!(departed["journey"]["place"]["way"], way["tiles"]);
+        assert_eq!(departed["journey"]["arrivalWeek"], way["arrivalWeek"]);
     }
 
     #[test]

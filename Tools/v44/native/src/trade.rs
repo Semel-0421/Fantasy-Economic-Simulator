@@ -138,12 +138,16 @@ impl Game {
         let current = position(ctx, None);
         let node = current.purse.node;
         let market = ctx.world.get::<MarketStore>();
+        let place = (!self.0.is_scenario()).then(|| crate::journey::tile_place(ctx));
+        let on_open_road = place
+            .as_ref()
+            .is_some_and(|p| p["onTheRoad"] == true && p["destination"].is_null());
         let mut goods = Vec::new();
         // The engine position still points at the origin on the road.
         for (good, stock) in current
             .stock
             .into_iter()
-            .filter(|_| current.purse.travel_destination < 0)
+            .filter(|_| current.purse.travel_destination < 0 && !on_open_road)
         {
             let cell = market
                 .try_find_cell(node as usize, good)
@@ -193,6 +197,14 @@ impl Game {
                 json!({"nation":r.nation,"income":r.year_income.to_string(),"tax":r.tax.to_string()})).collect::<Vec<_>>());
             view["privateBanks"] = crate::counter::private_banks(ctx, private_banks);
             view["money"] = money.unwrap();
+        }
+        if let Some(place) = place.filter(|p| !p.is_null()) {
+            view["journey"]["place"] = place;
+            if on_open_road {
+                view["journey"]["roadCargo"] = json!(current.cargo.cart.iter().map(|&(good, quantity)| {
+                    json!({"good":good,"quantity":quantity,"name":ctx.services.database.goods[good as usize].key()})
+                }).collect::<Vec<_>>());
+            }
         }
         if large {
             view["large"] = json!(true);

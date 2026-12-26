@@ -6,6 +6,7 @@ use fes_sim::{
         Command,
         journey::PlannedJourney,
         travel::{LOSS_CARGO, LOSS_CASH, Travel, WaitOnRoad, try_quote},
+        walk::{LeaveGoods, WalkTiles},
     },
     context::SimContext,
     views::{self, TripQuoteView},
@@ -94,6 +95,14 @@ pub fn events(report: &TurnReport) -> Value {
                 "feeContinent":t.currency,"toll":amount(toll),"tollContinent":t.currency
             }))
         }
+        SimEventRecord::PlayerWalked(t) => Some(json!({
+            "kind":"walk","week":t.turn+1,"fromTile":t.from,"tile":t.to,
+            "carriage":amount(t.carriage),"baseFee":amount(t.base_fee),
+            "guards":amount(t.guards),"currency":t.currency
+        })),
+        SimEventRecord::GoodsLeft(t) => Some(json!({
+            "kind":"discard","week":t.turn+1,"tile":t.tile,"good":t.good,"quantity":t.quantity
+        })),
         SimEventRecord::PlayerArrived(t) => Some(json!({
             "kind":"arrival","week":t.turn+1,"destination":t.node
         })),
@@ -140,6 +149,142 @@ struct Options {
     insurance: bool,
 }
 
+pub fn tile_place(ctx: &SimContext) -> Value {
+    views::player_place(ctx).map_or(Value::Null, |p| {
+        json!({
+            "node":p.node,"tile":p.tile,"region":p.region,"onTheRoad":p.on_the_road,
+            "destination":(p.destination >= 0).then_some(p.destination),
+            "arrivalWeek":(p.destination >= 0).then_some(p.arrival_turn+1),
+            "way":p.way,"week":p.week,"weeks":p.weeks
+        })
+    })
+}
+
+fn toll_rows(ctx: &SimContext, tolls: &[(i32, i64)]) -> Vec<Value> {
+    let nodes = ctx.services.get::<fes_sim::world::NodeTable>();
+    tolls
+        .iter()
+        .map(|&(node, coins)| {
+            json!({
+                "node":node,"coins":amount(coins),"currency":nodes.continent[node as usize]
+            })
+        })
+        .collect()
+}
+
+pub fn reachable(ctx: &SimContext, payload: &Value) -> Result<Value, crate::session::Refusal> {
+    let guards = payload["guards"]
+        .as_bool()
+        .ok_or("호위 선택을 확인해 주세요.")?;
+    let draft = WalkTiles {
+        tiles: Vec::new(),
+        guards: false,
+    };
+    let rows = views::tiles_in_reach(ctx, &draft, guards)?;
+    Ok(Value::Array(rows.into_iter().map(|r| json!({
+        "tile":r.way.last(),"way":r.way,"timePermille":r.time_permille,
+        "leftPermille":r.left_permille,"carriage":amount(r.carriage),"baseFee":amount(r.base_fee),
+        "guards":amount(r.guards),"currency":r.currency,"tolls":toll_rows(ctx, &r.tolls),
+        "danger":r.danger,"affordable":r.affordable
+    })).collect()))
+}
+
+pub fn road_order(
+    sim: &mut Simulation,
+    op: &str,
+    payload: &Value,
+) -> Result<Value, crate::session::Refusal> {
+    if sim.is_scenario() {
+        return Err(fes_sim::commands::RejectReason::new(
+            fes_sim::RejectCode::ScenarioUnsupported,
+            &[],
+            "Scenarios do not walk over tiles.",
+        )
+        .into());
+    }
+    let cmd: Box<dyn Command> = if op == "walkTiles" {
+        #[derive(serde::Deserialize)]
+        struct Order {
+            tiles: Vec<i32>,
+            guards: bool,
+        }
+        let order: Order =
+            serde_json::from_value(payload.clone()).map_err(|_| "이동 경로를 확인해 주세요.")?;
+        Box::new(WalkTiles {
+            tiles: order.tiles,
+            guards: order.guards,
+        })
+    } else {
+        #[derive(serde::Deserialize)]
+        struct Order {
+            good: i32,
+            quantity: i32,
+        }
+        let order: Order =
+            serde_json::from_value(payload.clone()).map_err(|_| "화물과 수량을 확인해 주세요.")?;
+        Box::new(LeaveGoods {
+            good: order.good,
+            quantity: order.quantity,
+        })
+    };
+    if let Some(reason) = sim.preview(cmd.as_ref()).reject() {
+        return Err(reason.into());
+    }
+    sim.queue(cmd);
+    advance(sim)
+}
+
+fn criterion_name(criterion: Criterion) -> &'static str {
+    match criterion {
+        Criterion::Cost => "cost",
+        Criterion::Time => "time",
+        Criterion::Safety => "safety",
+    }
+}
+
+pub fn planned(
+    sim: &mut Simulation,
+    payload: &Value,
+    commit: bool,
+) -> Result<Value, crate::session::Refusal> {
+    if sim.is_scenario() {
+        return Err(fes_sim::commands::RejectReason::new(
+            fes_sim::RejectCode::ScenarioUnsupported,
+            &[],
+            "Scenarios use chapter journeys.",
+        )
+        .into());
+    }
+    let options: Options = serde_json::from_value(payload.clone())
+        .map_err(|_| "목적지와 호위·보험 선택을 확인해 주세요.")?;
+    let order = Criterion::ALL;
+    if commit {
+        let way = order
+            .into_iter()
+            .find(|&way| payload["way"] == criterion_name(way))
+            .ok_or("이동 경로를 선택해 주세요.")?;
+        return travel_by_plan(sim, options, true, Some(way));
+    }
+    let ctx = sim.context();
+    let quote = views::journey_quote(
+        ctx,
+        options.destination,
+        order,
+        options.guards,
+        options.insurance,
+    )?;
+    let ways: Vec<_> = quote.ways.iter().map(|w| json!({
+        "way":criterion_name(w.by),"tiles":w.tiles,"weeks":w.weeks,
+        "arrivalWeek":ctx.turn()+w.weeks+1,"carriage":amount(w.carriage),"baseFee":amount(w.base_fee),
+        "guards":amount(w.guards),"insurance":amount(w.insurance),"currency":w.currency,
+        "tolls":toll_rows(ctx, &w.tolls),"danger":w.danger,"encounterChance":w.encounter_chance,
+        "insurable":w.insurable,"licences":w.licences,"affordable":w.affordable
+    })).collect();
+    Ok(
+        json!({"recommended":criterion_name(quote.recommended),"order":["cost","time","safety"],"ways":ways}),
+    )
+}
+
 fn quote_reply(
     quote: &TripQuoteView,
     arrival_turn: i32,
@@ -154,23 +299,23 @@ fn quote_reply(
     })
 }
 
-fn travel_in_chapter(
+fn travel_by_plan(
     sim: &mut Simulation,
     options: Options,
     commit: bool,
+    criterion: Option<Criterion>,
 ) -> Result<Value, crate::session::Refusal> {
     let Options {
         destination,
         guards,
         insurance,
     } = options;
-    // Keep the existing destination confirmation usable in chapters with tile roads.
     let order = Criterion::ALL;
     let plan = views::journey_quote(sim.context(), destination, order, guards, insurance)?;
     let way = plan
         .ways
         .iter()
-        .find(|way| way.by == plan.recommended)
+        .find(|way| way.by == criterion.unwrap_or(plan.recommended))
         .ok_or("이동 경로를 확인할 수 없습니다.")?;
     let cmd = PlannedJourney {
         destination,
@@ -192,6 +337,7 @@ fn travel_in_chapter(
         toll_currency: way.currency,
         affordable: way.affordable,
     };
+    let tolls = &way.tolls;
     let arrival = sim.turn() + quote.weeks;
     let refusal = sim
         .preview(&cmd)
@@ -207,6 +353,22 @@ fn travel_in_chapter(
     let report = step(sim)?;
     let log = events(&report);
     let departure_cost = amount(quote.fee + quote.passage + quote.guards + quote.insurance);
+    if criterion.is_some() {
+        let paid_tolls = report.events.iter().filter_map(|event| match event {
+            SimEventRecord::TollPaid(row) => Some((row.node, row.coins)),
+            _ => None,
+        });
+        if !paid_tolls.eq(tolls.iter().copied()) {
+            return Err("실제 통행료가 견적과 일치하지 않습니다.".into());
+        }
+    }
+    if criterion.is_some() && !report.events.iter().any(|event| {
+        matches!(event, SimEventRecord::JourneyStarted(t) if t.destination == destination
+            && t.arrival_turn == arrival && t.carriage == quote.passage && t.base_fee == quote.fee
+            && t.guards == quote.guards && t.insurance == quote.insurance && t.currency == quote.fee_currency)
+    }) {
+        return Err("실제 출발 내역이 견적과 일치하지 않습니다.".into());
+    }
     if !log.as_array().unwrap().iter().any(|event| {
         event["kind"] == "departure"
             && event["destination"] == destination
@@ -234,7 +396,7 @@ pub fn travel(
     let options = serde_json::from_value(payload.clone())
         .map_err(|_| "목적지와 호위·보험 선택을 확인해 주세요.")?;
     if sim.is_scenario() && sim.context().services.get::<RouteTable>().on_tiles() {
-        return travel_in_chapter(sim, options, commit);
+        return travel_by_plan(sim, options, commit, None);
     }
     let Options {
         destination,

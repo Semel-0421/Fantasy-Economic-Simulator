@@ -241,3 +241,16 @@ On `load` (free slot) or `storyResume` (story slot) of an older format: `{"ok": 
 - Fixture numbers (good and node ids, prices, fees) are illustrative, not taken from a run of free-mode seed 1.
 - The `HoldingView.change` value set (`ShareChange`).
 - Nothing was compiled or run (`cargo` and `npm` were out of scope).
+
+### Free-mode tile travel
+
+- Free-mode territory views add journey.place with tile, region, road status, and automatic
+  journey destination, route and elapsed weeks when active. An open tile has no arrival
+  week. Journey.roadCargo lists discardable cart contents there.
+- previewPlannedJourney returns ways and a recommended criterion from destination,
+  guards, and insurance. plannedJourney takes those options and a way of cost, time, or
+  safety. The criterion priority is cost, time, safety. Legacy water uses travel.
+- tilesInReach takes guards and returns paths, prices, and time used and left in permille.
+  walkTiles takes tiles and guards, and leaveGoods takes good and quantity. Both advance
+  the week after validation. There is no separate public remaining allowance or a
+  walking queue across requests.

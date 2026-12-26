@@ -2,7 +2,7 @@
 function desktopAdapter(invoke, timeout = 600000) {
   const reason = '엔진 연결 대기 중'
   let session, version = 0, id = 0, pending = false, uncertain
-  const writes = new Set(['greet','buy','sell','cancelPurchase','travel','wait','advance','take','storyStart','storyResume','contract','business','counter','start','load','startLarge','loadLarge','save'])
+  const writes = new Set(['greet','buy','sell','cancelPurchase','travel','plannedJourney','walkTiles','leaveGoods','wait','advance','take','storyStart','storyResume','contract','business','counter','start','load','startLarge','loadLarge','save'])
 
   async function send(op, payload) {
     const req = {session, version, id:++id, op, payload}
@@ -69,7 +69,7 @@ function desktopAdapter(invoke, timeout = 600000) {
 
   function reasonText(error, op, payload) {
     const {code, args, text} = typeof error === 'string' ? {code:error} : error ?? {}
-    const travel = op === 'previewTravel' || op === 'travel'
+    const travel = ['previewTravel','travel','previewPlannedJourney','plannedJourney'].includes(op)
     if (travel && code === 'scenario_unsupported' && typeof text === 'string') {
       const stop = /^Stop at (\w+) first and ask about the road ahead\.$/.exec(text)
       if (stop) {

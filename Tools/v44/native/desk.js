@@ -266,7 +266,7 @@
       document.addEventListener(type,()=>document.getAnimations().find(a=>a.animationName==='raiseDesk')?.finish(),{once:true,capture:true})
     document.body.dataset.scene = stage.dataset.view = screen
     const trading=screen==='market'
-    const moving=view.journey.active
+    const moving=view.journey.active || view.journey.place?.onTheRoad
     const trades=view.ledger.filter(r=>!r.action)
     const history=view.ledger.filter(r=>r.action || r.closedLot!=null)
     head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
@@ -286,7 +286,35 @@
     if(screen==='services') return counter.render(view,focus)
     if(screen==='company') return firm.render(view,focus)
     if(screen==='board') return trips.board(view,focus)
-    if(screen==='map') return atlas.map(view,focus)
+    if(screen==='map'){
+      const drawn=atlas.map(view,focus)
+      const place=view.journey.place
+      if(!place || place.tile<0 || view.journey.active)return drawn
+      const book=byId('routeBook')
+      const panel=book??byId('atlasIndex')
+      const options=atlas.repriceOptions()
+      const continent=id=>view.atlas.nodes.find(node=>node.id===id)?.continent
+      if(book && !place.onTheRoad && Number.isInteger(options.destination) &&
+        options.destination!==view.node && continent(options.destination)===continent(view.node))
+        book.querySelector('.tripControls')?.insertAdjacentHTML('beforeend',button('previewPlannedJourney','육로 전체 견적'))
+      if(place.onTheRoad && book){
+        for(const name of ['depart','pinRoute','previewPlannedJourney'])if(byId(name))byId(name).disabled=true
+      }
+      const cargo=view.journey.roadCargo??[]
+      panel?.insertAdjacentHTML('beforeend', [
+        place.onTheRoad?'<p>이동 중 · 타일 '+place.tile+'</p>':'',
+        button('tilesInReach','이번 주 도보 이동'),
+        place.onTheRoad?button('waitRoad','한 주 대기',view.journey.waitLimit!==null):'',
+        view.journey.waitLimit==='carrying_goods'
+          ?'<p>화물이 있으면 대기할 수 없습니다.</p>':'',
+        cargo.length?`<label for="roadCargo">버릴 화물</label>
+          <select id="roadCargo">${cargo.map(row=>`<option value="${row.good}">${safe(label(row))} · ${row.quantity}개</option>`).join('')}</select>
+          <label for="roadQty">수량</label><input id="roadQty" type="number" min="1" step="1" value="1">
+          ${button('discardRoad','화물 버리기')}`:''
+      ].join(''))
+      if(focus && ['previewPlannedJourney','tilesInReach','waitRoad','discardRoad'].includes(focus))byId(focus)?.focus()
+      return drawn
+    }
     if(screen==='city') return atlas.city(view,focus)
     if(screen==='ledger') {
       const cancelled=new Set(history.filter(r=>r.action==='cancelPurchase').map(r=>r.cancelledReceipt))
@@ -418,6 +446,46 @@
         atlas.updatePlans(view,choices,options)
         root.inert=false
         render('',focus)
+      } else if(op==='previewPlannedJourney'){
+        const {destination}=atlas.repriceOptions()
+        const payload={destination,guards:byId('guards').checked,insurance:byId('insurance').checked}
+        const plan=await port.rpc(op,payload)
+        quote=payload
+        const names={cost:'최저 비용',time:'최단 시간',safety:'가장 안전'}
+        notice('')
+        root.inert=false
+        const ways=plan.ways.map(row=>{
+          const enabled=row.affordable && (!payload.insurance || row.insurable)
+          const fees=[['기본 요금',row.baseFee],['운송',row.carriage],['호위',row.guards],['보험',row.insurance]]
+            .map(([name,coins])=>name+' '+money(coins)).join(' · ')
+          const tolls=row.tolls.map(toll=>atlas.wallet(view,toll.currency)+' '+money(toll.coins)).join(' / ')
+          return '<p><b>'+names[row.way]+'</b> · '+row.weeks+'주 · '+row.arrivalWeek+'주차 도착'+
+            (row.way===plan.recommended?' · 추천':'')+'<br>'+atlas.wallet(view,row.currency)+' · '+fees+
+            (tolls?'<br>통행료 '+tolls:'')+(!row.affordable?'<br>잔액 부족':'')+
+            (payload.insurance&&!row.insurable?'<br>이 경로는 보험에 가입할 수 없습니다.':'')+
+            '</p>'+button('journey-'+row.way,'이 경로로 출발',!enabled)
+        }).join('')
+        confirmAction('육로 전체 견적',ways,'','previewPlannedJourney')
+      } else if(op==='tilesInReach'){
+        const rows=await port.rpc(op,{guards:args?.guards??false})
+        const guards=args?.guards??false
+        const available=rows.filter(row=>row.affordable)
+        quote={guards,available}
+        const choices=available.map((row,index)=>{
+          const fees=row.tolls.reduce((sum,toll)=>sum+BigInt(toll.coins),0n)
+          const cost=BigInt(row.carriage)+BigInt(row.baseFee)+BigInt(row.guards)
+          return '<option value="'+index+'">타일 '+row.tile+' · 이동 '+row.timePermille/10+
+            '% · 남은 시간 '+row.leftPermille/10+'% · '+money(cost)+
+            (fees?' · 통행료 '+money(fees):'')+'</option>'
+        }).join('')
+        notice('')
+        root.inert=false
+        stage.querySelector('dialog')?.remove()
+        confirmAction('이번 주 도보 이동',
+          button('walkGuards',guards?'호위 없이 견적':'호위 포함 견적')+
+          (available.length?'<label for="walkTile">도달 가능한 타일</label><select id="walkTile">'+choices+
+            '</select><p>이동을 확정하면 한 주가 진행됩니다.</p>':'<p>현재 잔액으로 도달할 타일이 없습니다.</p>'),
+          button('walkTiles','이동 확정',!available.length),'tilesInReach')
       } else if(op==='siteInfo'){
         const info=atlas.details(view,args)
         notice('')
@@ -469,13 +537,14 @@
         const reply = await port.rpc(op,payload)
         // Commit a different course only after the engine accepts departure.
         if(op==='travel')atlas.pin(view)
+        if(op==='plannedJourney'||op==='walkTiles')atlas.clearTrip()
         view = reply.outcome ? reply.view : reply
         const loading=loadOps.includes(op)
         if(loading){
           notice('지형과 교역로를 배치하고 있습니다…')
           await atlas.prepare(view,port)
         }
-        if(loading||['travel','wait','advance'].includes(op)){
+        if(loading||['travel','plannedJourney','walkTiles','leaveGoods','wait','advance'].includes(op)){
           screen='map'
           atlas.reset()
           side='buy'
@@ -489,7 +558,7 @@
         }
         const last=view.ledger.at(-1)
         if(op==='business') firm.after(view,last)
-        const status=op==='counter'&&last.bank!=null?'은행 주문 처리 결과를 장부에 기록했습니다.':op==='counter'&&last.filled===0?last.title+' 미체결 · 이번 주에 거래된 수량이 없습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?firm.summary(last):last && (['take','travel','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last):''
+        const status=op==='walkTiles'?'이동을 장부에 기록했습니다.':op==='leaveGoods'?'버린 화물을 장부에 기록했습니다.':op==='counter'&&last.bank!=null?'은행 주문 처리 결과를 장부에 기록했습니다.':op==='counter'&&last.filled===0?last.title+' 미체결 · 이번 주에 거래된 수량이 없습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?firm.summary(last):last && (['take','travel','plannedJourney','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last):''
         if(op==='save'){
           if(view.story)hasStory=true
           else if(view.large)hasLarge=true
@@ -500,7 +569,7 @@
         const trade=['buy','sell'].includes(op)
         const landed=!loading && view.ledger.length>before.rows && last.events?.find(e=>e.kind==='arrival')
         await loadingView.settle([number(view.week)+'주차',view.journey.active?view.journey.remaining+'주 남음':'',
-          op==='travel'?'출발 비용 '+money(last.departureCost)+' · 통행증 '+money(last.toll):''].filter(Boolean).join(' · '))
+          ['travel','plannedJourney'].includes(op)?'출발 비용 '+money(last.departureCost)+' · 통행증 '+money(last.toll):''].filter(Boolean).join(' · '))
         if(landed && !loadingView.skipped)await moments.arrive({name:trips.site(view,landed.destination),week:number(view.week),first:!known})
         loadingView.clear()
         const origin=trade && stage.querySelector('.orderDesk')?.getBoundingClientRect()
@@ -562,6 +631,28 @@
     const target = event.target.closest('button')
     if (busy || !target || target.disabled) return
     const id = target.id
+    if(id==='previewPlannedJourney'||id==='tilesInReach'){request(id);return}
+    if(id.startsWith('journey-')){request('plannedJourney',{...quote,way:id.slice(8)});return}
+    if(id==='walkGuards'){request('tilesInReach',{guards:!quote.guards});return}
+    if(id==='walkTiles'){
+      const row=quote.available[Number(byId('walkTile').value)]
+      request(id,{tiles:row.way,guards:quote.guards})
+      return
+    }
+    if(id==='discardRoad'){
+      const good=Number(byId('roadCargo').value)
+      const quantity=Number(byId('roadQty').value)
+      const row=view.journey.roadCargo.find(row=>row.good===good)
+      if(!row || !Number.isSafeInteger(quantity) || quantity<1 || quantity>row.quantity){
+        notice('보유 화물 안에서 버릴 수량을 입력해 주세요.')
+        return
+      }
+      quote={good,quantity}
+      confirmAction('화물을 버릴까요?','<p>'+safe(label(row))+' '+quantity+
+        '개를 되찾을 수 없습니다. 확정하면 한 주가 진행됩니다.</p>',button('leaveGoods','버리기 확정'),id)
+      return
+    }
+    if(id==='leaveGoods'){request(id,quote);return}
     if(id==='pinRoute'){atlas.pin(view);render('경로를 유지합니다.','depart');return}
     if(id==='resumeRoute'){atlas.resume(view);render('','depart');return}
     if(id==='reprice'){request('mapRoutes',{...atlas.repriceOptions(),focus:id});return}
@@ -635,7 +726,8 @@
       render()
     } else if(screen==='company' && firm.click(target)) render()
     else if(id==='waitRoad'){
-      confirmAction('한 주 대기',`<p>이번 주에는 이동하지 않습니다. 도착 예정일이 ${view.journey.arrivalWeek+1}주차로 늦춰집니다.</p>`,button('wait','대기 확정'),id)
+      const arrival=view.journey.active?' 도착 예정일이 '+(view.journey.arrivalWeek+1)+'주차로 늦춰집니다.':''
+      confirmAction('한 주 대기','<p>이번 주에는 이동하지 않습니다.'+arrival+'</p>',button('wait','대기 확정'),id)
     } else if(id==='nextWeek'||id==='continueTrip'){
       confirmAction('한 주 진행',`<p>${view.week}주차를 마칩니다. 이동과 납품, 계약 기한이 처리됩니다.</p>`,button('advance','진행 확정'),id)
     } else if(id==='depart') request('previewTravel')
@@ -655,7 +747,7 @@
       render()
     } else if(target.hasAttribute('data-node')){
       const site=Number(target.dataset.node)
-      if(site===view.node) screen='city'
+      if(site===view.node && !view.journey.place?.onTheRoad) screen='city'
       else return request('mapRoutes',{destination:site})
       render()
     } else if(['map','city','market','ledger','back'].includes(id)){

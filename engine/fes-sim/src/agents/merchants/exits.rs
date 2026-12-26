@@ -15,7 +15,7 @@ use crate::agents::intermediation::DebtKind;
 use crate::agents::AgentTable;
 use crate::world::WorldState;
 use crate::{SimClock, SimContext};
-use estate::MerchantEstate;
+use estate::Estates;
 use fes_core::io::IoError;
 use std::collections::BTreeMap;
 
@@ -35,7 +35,7 @@ saved_record!(
     ExitBook {
         rows: BTreeMap<i32, ExitRecord>,
         /// By row; one entry for each row that was ever bankrupt.
-        estates: BTreeMap<i32, MerchantEstate>,
+        estates: Estates,
     }
 );
 

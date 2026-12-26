@@ -18,6 +18,7 @@ use crate::{SimClock, SimContext};
 use fes_core::io::IoError;
 use payout::Payout;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
 
 mod payout;
 
@@ -387,6 +388,49 @@ impl MerchantEstate {
     }
 }
 
+/// The estates by row, with the row of each estate's group. Only the estates are saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Estates {
+    by_row: BTreeMap<i32, MerchantEstate>,
+    row_of: BTreeMap<i32, i32>,
+}
+
+impl Estates {
+    /// A row's estate keeps the group it was opened with.
+    fn put(&mut self, row: i32, estate: MerchantEstate) {
+        self.row_of.insert(estate.group, row);
+        self.by_row.insert(row, estate);
+    }
+
+    pub(crate) fn get_mut(&mut self, row: &i32) -> Option<&mut MerchantEstate> {
+        self.by_row.get_mut(row)
+    }
+
+    fn of_group(&mut self, group: i32) -> Option<&mut MerchantEstate> {
+        self.by_row.get_mut(self.row_of.get(&group)?)
+    }
+}
+
+impl Deref for Estates {
+    type Target = BTreeMap<i32, MerchantEstate>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.by_row
+    }
+}
+
+impl Wire for Estates {
+    fn write(&self, writer: &mut Writer) {
+        self.by_row.write(writer);
+    }
+
+    fn read(reader: &mut Reader) -> Result<Self, IoError> {
+        let by_row = BTreeMap::<i32, MerchantEstate>::read(reader)?;
+        let row_of = by_row.iter().map(|(&row, own)| (own.group, row)).collect();
+        Ok(Self { by_row, row_of })
+    }
+}
+
 /// The estates' records are known rows, each with a group of its own.
 pub(super) fn estates_valid(world: &WorldState, book: &super::ExitBook, rows: usize) -> bool {
     let turn = world.try_get::<SimClock>().map_or(0, |clock| clock.turn);
@@ -456,7 +500,7 @@ pub(crate) fn open_batch(ctx: &mut SimContext, row: i32) -> i32 {
                 receipts: Vec::new(),
             };
             let estates = &mut world.get_mut::<ContractTable>().exits.estates;
-            estates.insert(row, estate);
+            estates.put(row, estate);
             (group, false)
         }
     };
@@ -593,7 +637,7 @@ pub(crate) fn inherit_client_goods(ctx: &mut SimContext, company: i32, row: i32)
     let bought_in = node_currency(ctx.services.get::<NodeTable>(), node);
     let estates = &mut ctx.world.get_mut::<ContractTable>().exits.estates;
     let mut goods = vec![];
-    for estate in estates.values_mut() {
+    for estate in estates.by_row.values_mut() {
         let held = std::mem::take(&mut estate.client).into_iter();
         let (own, others): (Vec<_>, _) = held.partition(|held| held.owner == owner);
         estate.client = others;
@@ -627,7 +671,7 @@ pub(crate) fn end_debts_to(world: &mut WorldState, row: i32, creditor: Account) 
 /// What the estates may still pay or return to an account that ends goes to its heir.
 pub(crate) fn pass_estate_rights(world: &mut WorldState, from: Account, to: Account) {
     let estates = &mut world.get_mut::<ContractTable>().exits.estates;
-    let estates = estates.values_mut();
+    let estates = estates.by_row.values_mut();
     estates.for_each(|estate| estate.pass_rights(from, to));
 }
 
@@ -650,12 +694,12 @@ fn store_goods(ctx: &mut SimContext, row: i32, goods: StoredGoods) {
 
 fn take_estate(world: &mut WorldState, row: i32) -> MerchantEstate {
     let estates = &mut world.get_mut::<ContractTable>().exits.estates;
-    estates.remove(&row).expect("an opened estate")
+    estates.by_row.remove(&row).expect("an opened estate")
 }
 
 fn put_estate(world: &mut WorldState, row: i32, estate: MerchantEstate) {
     let estates = &mut world.get_mut::<ContractTable>().exits.estates;
-    estates.insert(row, estate);
+    estates.put(row, estate);
 }
 
 /// An estate's creditors are paid from what its lots sell for, so every sale is told here.
@@ -667,8 +711,8 @@ pub(crate) fn note_receipt(world: &mut WorldState, seller: Account, receipt: Rec
         return;
     }
     let estates = &mut world.get_mut::<ContractTable>().exits.estates;
-    let estate = estates.values_mut().find(|estate| estate.group == group);
-    estate.expect("an estate's group").receipts.push(receipt);
+    let estate = estates.of_group(group).expect("an estate's group");
+    estate.receipts.push(receipt);
 }
 
 /// The week of the estates, in row order: goods go on the shelf where there is room, the coins

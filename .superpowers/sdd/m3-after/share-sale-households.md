@@ -40,10 +40,15 @@ The number is the one measured for order S. The price was 22,035 there, on an ol
 
 The translations in `web/src/i18n/scenario/` use these English texts as keys, so they change with them.
 
-## `long-tests.md`, scenario 2 (by reading, not run)
+## `long-tests.md`, scenario 2 (run 2026-12-26, release build, cloud)
 
-- **Golden path:** its stop, the refused sale in week 7, is gone. The later checks should hold. It asks for a bond purchase of at least 1,000,000; the player has about 1,050,000 by then (744,280 left after buying, 20,000 dividend, 286,468 from 13 shares). It asks for a profit of 130,000; with only 3 shares sold it was 161,417. Not proven until the test runs.
-- **`restored_scenario_plays_the_same_s2`:** stopped at the same refusal, so that cause is gone too. Whether the restored game then matches is not known.
+| Test | Result | Time |
+|---|---|---|
+| `golden_path_profits_from_the_orders_the_dividend_and_the_coupon` | passed | 1,297 s |
+| `restored_scenario_plays_the_same_s2` | passed | 1,984 s (both ran side by side) |
+
+- **Golden path:** ends after 22 weeks with a net profit of 253,782 (the test asks for 130,000; with only 3 shares sold it was 161,417). Coins at the end 112,705, holdings 1,141,077.
+- No check of either test was changed, and no rule.
 
 ## For the client
 
@@ -97,4 +102,4 @@ The workshop may have lost a ship carrying its tools. If true, it could lose mos
 - Five new tests in `tests/player_commands_b.rs`, all seen failing first: poor group, rich group, group without coins, nobody can pay, and the sale through the week's Commands phase. Each sale also checks the share counts, the coins of all sides and that a preview changes nothing.
 - `cargo fmt --check` and clippy (`--workspace --all-targets --all-features -D warnings`): clean.
 - 352 tests of the touched modules and their neighbours (player commands, stock market, securities, seizure, investing, preview, serde): passed. One of them, `stock_burst_stops_credit_in_every_nation_of_the_continent`, hit my time limit of 590 s in the test build and passed in the release build (247 s); six more that the limit cut off passed there too.
-- Not run: the full default suite, the golden path and the save test of scenario 2.
+- The golden path and the save test of scenario 2 passed (section above). Not run: the full default suite.

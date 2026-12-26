@@ -6,7 +6,7 @@ use super::intermediation::relocation::Relocations;
 use super::intermediation::tax::CompanyTaxLedger;
 use super::intermediation::{
     read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress, Debt,
-    Dismissal, IntermediationState, SettlementStatus,
+    Dismissal, IntermediationState, LateLiability, SettlementStatus, Wire,
 };
 use super::merchants::exits::ExitBook;
 use crate::stats::Account;
@@ -17,8 +17,9 @@ use std::collections::BTreeMap;
 pub(crate) mod finished;
 mod settlement_undo;
 
-/// The only version read: an older section is refused, not converted (pre-release rule).
-const BOOKS_VERSION: i32 = 15;
+const BOOKS_VERSION: i32 = 16;
+/// The oldest version read: an older section is refused, not converted (pre-release rule).
+const BEFORE_LATE_WEEKS: i32 = 15;
 
 /// The standing supply columns preserve the existing wire layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -158,6 +159,32 @@ impl ContractTable {
         self.relocations.write(writer);
         self.partnership.write_all(writer);
         self.exits.write_all(writer);
+        self.write_late_weeks(writer);
+    }
+
+    fn write_late_weeks(&self, writer: &mut DotNetWriter<Vec<u8>>) {
+        let progress = self.carriage_progress.iter();
+        let carriages: BTreeMap<i32, LateLiability> = progress
+            .filter_map(|(&id, progress)| Some((id, progress.late_liability?)))
+            .collect();
+        let agencies = self.intermediation.agencies.iter();
+        let commissions: BTreeMap<i32, i32> = agencies
+            .filter_map(|(&id, terms)| Some((id, terms.commission_since?)))
+            .collect();
+        carriages.write(writer);
+        commissions.write(writer);
+    }
+
+    fn read_late_weeks(&mut self, reader: &mut DotNetReader) -> Result<(), IoError> {
+        for (id, late) in BTreeMap::<i32, LateLiability>::read(reader)? {
+            let progress = self.carriage_progress.get_mut(&id);
+            progress.ok_or(IoError::InvalidLength)?.late_liability = Some(late);
+        }
+        for (id, since) in BTreeMap::<i32, i32>::read(reader)? {
+            let terms = self.intermediation.agencies.get_mut(&id);
+            terms.ok_or(IoError::InvalidLength)?.commission_since = Some(since);
+        }
+        Ok(())
     }
 
     fn read_titles(reader: &mut DotNetReader) -> Result<Vec<TitledCargoLot>, IoError> {
@@ -240,6 +267,16 @@ impl ContractTable {
                 ]
                 .into_iter()
                 .all(|amount| amount >= 0)
+                && progress.late_liability.is_none_or(|late| {
+                    self.intermediation.carriage[&id].status != SettlementStatus::Closed
+                        && [
+                            i64::from(late.since),
+                            late.damages_interest,
+                            late.penalty_interest,
+                        ]
+                        .into_iter()
+                        .all(|value| value >= 0)
+                })
                 && self.valid_unpaid_freight(id, progress)
         }) && self
             .earned_freight_unpaid
@@ -349,7 +386,7 @@ impl Component for ContractTable {
     }
 
     fn reads_version(&self, version: i32) -> bool {
-        version == BOOKS_VERSION
+        (BEFORE_LATE_WEEKS..=BOOKS_VERSION).contains(&version)
     }
 
     fn write(&self, writer: &mut DotNetWriter<Vec<u8>>) {
@@ -377,6 +414,9 @@ impl Component for ContractTable {
         table.dismissals = Dismissal::read_all(reader)?;
         table.intermediation.read_succession(reader)?;
         table.read_finance(reader)?;
+        if version > BEFORE_LATE_WEEKS {
+            table.read_late_weeks(reader)?;
+        }
         if reader.remaining() != 0
             || (!table.custody.is_empty() && !table.custody.valid(&table))
             || !table.valid_assignments()
@@ -410,4 +450,4 @@ impl ContractTable {
 
 #[cfg(test)]
 #[path = "contracts/contracts_tests.rs"]
-mod tests;
+pub(crate) mod tests;

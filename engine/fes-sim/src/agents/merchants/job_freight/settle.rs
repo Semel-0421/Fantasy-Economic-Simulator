@@ -7,7 +7,8 @@ use crate::agents::intermediation::partnership::purse::{
     credit_freight, tagged_debt_ended, MemberPurse,
 };
 use crate::agents::intermediation::{
-    CarriageTerms, LoadingState, LossCause, Replacement, Settlement, SettlementStatus,
+    CarriageTerms, LateLiability, LoadingState, LossCause, Replacement, Settlement,
+    SettlementStatus,
 };
 use crate::economy::markets::InventoryBasis;
 use crate::stats::freight::FreightDelivery;
@@ -230,6 +231,10 @@ impl DetailedJob<'_> {
         );
         let due_damages = damages - progress.damages_paid;
         let due_penalty = penalty - progress.penalties_paid;
+        let late = progress.late_liability;
+        let mut late = late.unwrap_or_else(|| LateLiability::since(self.r.turn));
+        let owed_damages = due_damages + late.damages_interest;
+        let owed_penalty = due_penalty + late.penalty_interest;
         let currency = terms.currency;
         let damages_currency = self.carriage_damages_currency(id);
         let carrier = terms.carrier;
@@ -238,13 +243,13 @@ impl DetailedJob<'_> {
         let link = [(id, progress.dispatch)];
         let damages_paid = self.carriage_payment(
             (carrier, owner),
-            (due_damages, damages_currency),
+            (owed_damages, damages_currency),
             TransferKind::CarriageDamages,
             &link,
         );
         let penalty_paid = self.carriage_payment(
             (carrier, shipper),
-            (due_penalty, currency),
+            (owed_penalty, currency),
             TransferKind::DelayPenalty,
             &link,
         );
@@ -255,10 +260,18 @@ impl DetailedJob<'_> {
                 tagged_debt_ended(self.book(), company, row, coins);
             }
         }
+        let settled = damages_paid == owed_damages && penalty_paid == owed_penalty;
         {
+            // Interest is paid last, so that it never counts as damages made good.
+            let principal = |paid: i64, due: i64| paid.min(due.max(0));
+            let damages_principal = principal(damages_paid, due_damages);
+            let penalty_principal = principal(penalty_paid, due_penalty);
+            late.damages_interest -= damages_paid - damages_principal;
+            late.penalty_interest -= penalty_paid - penalty_principal;
             let progress = self.s.carriage_progress.get_mut(&id).unwrap();
-            progress.damages_paid += damages_paid;
-            progress.penalties_paid += penalty_paid;
+            progress.damages_paid += damages_principal;
+            progress.penalties_paid += penalty_principal;
+            progress.late_liability = (!settled).then_some(late);
         }
         self.s.carriage_terms.get_mut(&id).unwrap().penalty = penalty;
         self.record_cash_relief(id, claim_units);
@@ -267,7 +280,7 @@ impl DetailedJob<'_> {
             (currency, damages_currency),
             (damages_paid, penalty_paid),
         );
-        damages_paid == due_damages && penalty_paid == due_penalty
+        settled
     }
 
     fn record_cash_relief(&mut self, id: i32, claim_units: i32) {

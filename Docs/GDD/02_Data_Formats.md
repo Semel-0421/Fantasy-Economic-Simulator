@@ -112,7 +112,7 @@ The `sp_solith` and `sp_argen` sites remain exclusive to their respective primar
 
 | Section | Version | Contents |
 |---|---|---|
-| `agents.contracts` | 14 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Only version 14 loads. |
+| `agents.contracts` | 16 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Version 16 adds, at the end, the damages and delay penalties that open carriages could not pay (first week unpaid, interest of each) and the first unpaid week of agency commissions. Version 15 loads too: what is unpaid then counts as late from the week of loading. |
 | `stats.merchant_exits` | 1 | Counters since the start: bankruptcies and dismissals by cause, write-offs by rank and bearer, recoveries, dormant weeks, calls, distributions, working shares |
 
 Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`. Debt kinds: 11 `OwnUpkeep`, 12 `OwnRouteFee`. Group kind 11 is the estate of a merchant.
@@ -311,7 +311,7 @@ changing a default in code does.
 | guild.hall_max_weight, guild.hall_max_size | 1000, 800 | a member's guild hall warehouse |
 | bank.initial_reserve_permille, bank.exchange_fee_permille | 100, 30 | starting reserves (share of coin supply), exchange fee ([Draft]) |
 | bank.loan_interest_permille, bank.loan_term_weeks, bank.loan_to_value_permille, bank.grace_weeks | 100, 52, 500, 4 | loans ([Draft]) |
-| statutory.<kind>_permille | 1000 each | a kind of debt's share of the base rate (`bank.loan_interest_permille`): the yearly interest of such a debt while it is unpaid after the week it was due, 0 for none. The kinds: wage, toll, company_tax, company_tax_refund, severance_tax, upkeep, route_fee, advance_refund, shipper_damages, consignor_damages, partner_capital, insurance_claim ([Draft]) |
+| statutory.<kind>_permille | 1000 each | a kind of debt's share of the base rate (`bank.loan_interest_permille`): the yearly interest of such a debt while it is unpaid after the week it was due, 0 for none. The kinds: wage, toll, company_tax, company_tax_refund, severance_tax, upkeep, route_fee, advance_refund, shipper_damages, consignor_damages, partner_capital, insurance_claim, commission ([Draft]) |
 | bank.auction_weeks, bank.auction_reserve_permille | 2, 800 | auction of seized facilities ([Draft]) |
 | bank.state_reserve_target_permille, bank.state_spending_permille | 2000, 20 | reserve target as a multiple of the nation's share of the initial reserve share of the coin supply; weekly share of the reserve above it spent as public wages ([Draft]) |
 | facility.dividend_buffer_weeks, facility.dividend_permille | 26, 100 | weeks of costs a facility keeps; weekly share of the cash above it paid as dividends ([Draft] values from DEC-061) |

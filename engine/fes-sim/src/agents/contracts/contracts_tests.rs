@@ -112,7 +112,7 @@ fn books(table: &mut ContractTable) {
 #[test]
 fn the_section_round_trips_both_books() {
     let mut table = ContractTable::default();
-    assert_eq!(table.version(), 15);
+    assert_eq!(table.version(), 16);
     assert_eq!(reread(&table), table);
     books(&mut table);
     let restored = reread(&table);
@@ -627,4 +627,21 @@ fn payroll_reload_services_departed_row_without_repeating_the_current_week() {
     assert_eq!(world.journal.records().len(), 1);
     let bytes = restored.save();
     assert_eq!(reload(&restored, &bytes).save(), bytes);
+}
+
+/// `save` as the version before the weeks of late agreements wrote it.
+pub(crate) fn before_late_weeks(save: &[u8]) -> Vec<u8> {
+    let (header, mut sections) = fes_save::read_save(save).unwrap();
+    let mut contracts = sections.iter_mut().filter(|s| s.key == "agents.contracts");
+    let section = contracts.next().unwrap();
+    let mut table = ContractTable::default();
+    table
+        .read(&mut DotNetReader::new(&section.bytes), section.version)
+        .unwrap();
+    let mut tail = DotNetWriter::new(Vec::new());
+    table.write_late_weeks(&mut tail);
+    let kept = section.bytes.len() - tail.into_inner().len();
+    section.bytes.truncate(kept);
+    section.version = BEFORE_LATE_WEEKS;
+    fes_save::write_save(&header, &sections)
 }

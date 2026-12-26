@@ -42,6 +42,7 @@ late_debts! {
     ConsignorDamages => "statutory.consignor_damages_permille",
     PartnerCapital => "statutory.partner_capital_permille",
     InsuranceClaim => "statutory.insurance_claim_permille",
+    Commission => "statutory.commission_permille",
 }
 
 /// Each kind's share of the base rate.

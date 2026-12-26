@@ -15,6 +15,8 @@ pub(crate) use close::{
     close, company_estate_blocked, prepare_company_estate, retry_escrows, retry_returns,
     settle_company_estate, settle_memberless_estate, settle_rank, take_unreturned,
 };
+#[cfg(test)]
+pub(crate) use freight::begin_return as begin_transport_return;
 pub(crate) use payment::write_off_memberless_claims;
 pub(crate) use returns::return_goods;
 

@@ -224,6 +224,7 @@ mod tests {
             commission_balance: 0,
             penalty_balance: 9,
             closed_turn: None,
+            commission_since: None,
         }
     }
 

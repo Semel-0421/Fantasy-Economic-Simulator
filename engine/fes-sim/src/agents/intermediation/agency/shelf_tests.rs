@@ -802,3 +802,100 @@ fn an_agency_lot_spoils_beside_a_free_and_a_pledged_lot() {
     let noted: i32 = terms.losses.iter().map(|loss| loss.units).sum();
     assert_eq!(noted, 20);
 }
+
+/// The shelf of the worked case after a sale of 40 units.
+fn sold_shelf() -> (Simulation, ShelfCase) {
+    let mut sim = fixture(1);
+    let case = open_shelf(&mut sim);
+    let ctx = sim.context_mut();
+    place_and_quote_at_floor(ctx, &case);
+    exclude_weeks_below_floor(ctx, &case);
+    set_market(ctx, case.cell, 6, 12);
+    clear_market_order(ctx, case.order).unwrap();
+    (sim, case)
+}
+
+fn commission(sim: &Simulation, id: i32) -> (i64, Option<i32>) {
+    let table = sim.context().world.get::<ContractTable>();
+    let terms = &table.intermediation.agencies[&id];
+    (terms.commission_balance, terms.commission_since)
+}
+
+fn open_week(sim: &mut Simulation, week: i32) {
+    let ctx = sim.context_mut();
+    ctx.world.get_mut::<SimClock>().turn = week;
+    let config = &ctx.services.database.config;
+    crate::agents::intermediation::interest::grow_late_debts(&mut ctx.world, config);
+}
+
+/// A sale of 10,000 whose commission of 1,000 the consignor cannot pay.
+fn sale_without_coins(ctx: &mut SimContext, case: &ShelfCase) {
+    let Account::Group(consignor) = case.consignor else {
+        unreachable!()
+    };
+    ctx.world.get_mut::<GroupTable>().cash[consignor as usize] = 0;
+    let terms = &ctx.world.get::<ContractTable>().intermediation.agencies[&case.id];
+    let sale = ShelfSale {
+        custody: ShelfCustody {
+            contract: case.id,
+            custodian: case.custodian,
+        },
+        currency: terms.currency,
+        units: 1,
+        gross: 10_000,
+        storage: 0,
+    };
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    settle_sale(&mut ctx.world, &ctx.services, &mut budget, sale);
+    budget.put_back(&mut ctx.world);
+}
+
+#[test]
+fn an_unpaid_commission_bears_interest_from_the_week_it_was_due() {
+    let (mut sim, case) = sold_shelf();
+    assert_eq!(commission(&sim, case.id), (0, None));
+    sale_without_coins(sim.context_mut(), &case);
+    assert_eq!(commission(&sim, case.id), (1_000, Some(6)));
+    open_week(&mut sim, 6);
+    assert_eq!(commission(&sim, case.id), (1_000, Some(6)));
+    open_week(&mut sim, 7);
+    assert_eq!(commission(&sim, case.id), (1_001, Some(6)));
+    sale_without_coins(sim.context_mut(), &case);
+    assert_eq!(commission(&sim, case.id), (2_001, Some(6)));
+    open_week(&mut sim, 8);
+    assert_eq!(commission(&sim, case.id), (2_004, Some(6)));
+}
+
+#[test]
+fn the_commission_has_its_own_share() {
+    let (mut sim, case) = sold_shelf();
+    let services = &mut sim.context_mut().services;
+    let config = &mut std::sync::Arc::make_mut(&mut services.database).config;
+    config.statutory_shares[fes_data::LateDebt::Commission] = fes_core::Fx::ZERO;
+    sale_without_coins(sim.context_mut(), &case);
+    open_week(&mut sim, 7);
+    assert_eq!(commission(&sim, case.id), (1_000, Some(6)));
+}
+
+#[test]
+fn a_late_commission_survives_a_save_and_an_older_one_counts_from_the_loading() {
+    let (mut sim, case) = sold_shelf();
+    let table = sim.context_mut().world.get_mut::<ContractTable>();
+    let agencies = &mut table.intermediation.agencies;
+    let terms = agencies.get_mut(&case.id).unwrap();
+    (terms.commission_balance, terms.commission_since) = (10_000, Some(6));
+    sim.context_mut().world.get_mut::<SimClock>().turn = 7;
+    let mut current = reload(&sim);
+    assert_eq!(current.world_hash(), sim.world_hash());
+    open_week(&mut current, 7);
+    assert_eq!(commission(&current, case.id), (10_019, Some(6)));
+
+    let save = crate::agents::contracts::tests::before_late_weeks(&sim.save());
+    let services = &sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    let mut older = Simulation::load(db, map, &save).unwrap();
+    open_week(&mut older, 7);
+    assert_eq!(commission(&older, case.id), (10_000, Some(7)));
+    open_week(&mut older, 8);
+    assert_eq!(commission(&older, case.id), (10_019, Some(7)));
+}

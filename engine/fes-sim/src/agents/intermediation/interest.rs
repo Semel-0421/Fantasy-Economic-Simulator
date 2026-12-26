@@ -96,6 +96,26 @@ pub(crate) fn grow_late_debts(world: &mut WorldState, config: &SimulationConfig)
         let kind = LateDebt::PartnerCapital;
         debt.outstanding += late.interest(kind, debt.due_since(), debt.outstanding);
     }
+    for (id, progress) in &mut table.carriage_progress {
+        let Some(mut owed) = progress.late_liability else {
+            continue;
+        };
+        let value = table.detailed_carriage[id].deadline_value.as_ref();
+        let (damages, penalty) =
+            table.intermediation.carriage[id].unpaid_liability(value, progress);
+        let interest = |owed_now| late.interest(LateDebt::ShipperDamages, owed.since, owed_now);
+        let damages = interest(damages + owed.damages_interest);
+        let penalty = interest(penalty + owed.penalty_interest);
+        owed.damages_interest += damages;
+        owed.penalty_interest += penalty;
+        progress.late_liability = Some(owed);
+    }
+    for terms in table.intermediation.agencies.values_mut() {
+        if let Some(since) = terms.commission_since {
+            let balance = &mut terms.commission_balance;
+            *balance += late.interest(LateDebt::Commission, since, *balance);
+        }
+    }
 }
 
 #[cfg(test)]

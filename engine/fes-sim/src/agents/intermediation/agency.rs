@@ -87,6 +87,7 @@ impl ShelfAgreement {
             commission_balance: 0,
             penalty_balance: 0,
             closed_turn: None,
+            commission_since: None,
         }
     }
 }
@@ -467,6 +468,9 @@ pub(crate) fn settle_sale(
         commission,
     });
     terms.commission_balance += commission - paid;
+    if terms.commission_balance > 0 {
+        terms.commission_since.get_or_insert(turn);
+    }
     add_claim(
         contracts,
         id,
@@ -474,6 +478,18 @@ pub(crate) fn settle_sale(
         turn,
         reimbursement - reimbursed,
     );
+}
+
+/// An unpaid commission of a save older than its week is late from the week of loading.
+pub(crate) fn date_older_commissions(world: &mut WorldState) {
+    let week = world.get::<crate::SimClock>().turn;
+    let Some(contracts) = world.try_get_mut::<ContractTable>() else {
+        return;
+    };
+    let agencies = contracts.intermediation.agencies.values_mut();
+    for terms in agencies.filter(|terms| terms.commission_balance > 0) {
+        terms.commission_since.get_or_insert(week);
+    }
 }
 
 fn pay(
@@ -786,6 +802,9 @@ fn invalid_shelf_activity(
     terms.penalty < 0
         || !(0..=terms.penalty).contains(&terms.penalty_balance)
         || terms.commission_balance < 0
+        || terms
+            .commission_since
+            .is_some_and(|week| week > now || terms.commission_balance == 0)
         || terms.recalls < 0
         || terms.cash_compensated_units < 0
         || terms.losses.iter().any(|loss| loss.units <= 0)

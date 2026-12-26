@@ -591,6 +591,17 @@ saved_record!(
 );
 
 saved_record!(
+    /// The damages and the delay penalty an open carriage could not pay when it settled. What is
+    /// due of them follows from the terms; only the interest that ran up is kept here.
+    #[derive(Copy)]
+    LateLiability {
+        since: i32,
+        damages_interest: i64,
+        penalty_interest: i64,
+    }
+);
+
+saved_record!(
     /// The signed intake, stable dispatch IDs and cumulative detailed-settlement state.
     CarriageProgress {
         intake: CarriageIntake,
@@ -605,9 +616,21 @@ saved_record!(
         original_refunded: i64,
         penalties_paid: i64,
         damages_paid: i64,
-        toll_arrears: Vec<CarriageTollArrear>,
+        toll_arrears: Vec<CarriageTollArrear>;
+        // Written at the end of the contract table since version 16.
+        late_liability: Option<LateLiability>,
     }
 );
+
+impl LateLiability {
+    pub(crate) fn since(week: i32) -> Self {
+        Self {
+            since: week,
+            damages_interest: 0,
+            penalty_interest: 0,
+        }
+    }
+}
 
 impl CarriageProgress {
     pub fn new(intake: CarriageIntake, dispatch: i32, replacement_dispatch: i32) -> Self {
@@ -625,6 +648,7 @@ impl CarriageProgress {
             penalties_paid: 0,
             damages_paid: 0,
             toll_arrears: Vec::new(),
+            late_liability: None,
         }
     }
 
@@ -724,7 +748,9 @@ saved_record!(AgencyTerms {
     sales: Vec<AgencySale>,
     commission_balance: i64,
     penalty_balance: i64,
-    closed_turn: Option<i32>,
+    closed_turn: Option<i32>;
+    // Written at the end of the contract table since version 16.
+    commission_since: Option<i32>,
 });
 saved_record!(AgencyShelf {
     good: i32,

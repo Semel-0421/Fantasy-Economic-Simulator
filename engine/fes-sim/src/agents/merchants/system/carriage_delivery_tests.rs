@@ -783,3 +783,136 @@ fn raid_replacement_rig(destination_price: i32, stock: i32) -> (Rig, i32, i32, i
     rig.system.caches.route_danger.fill(0);
     (rig, id, source, destination)
 }
+
+/// A carriage of `carrier_fault_rig` whose carrier has no coins when 96 of damages and 10 of
+/// delay penalty come due in week 4. At this share a week of 105 coins bears 10.
+fn late_liability_rig() -> (Rig, i32) {
+    let (mut rig, id, _, _) = carrier_fault_rig(0, 4);
+    let ctx = rig.sim.context_mut();
+    let config = &mut std::sync::Arc::make_mut(&mut ctx.services.database).config;
+    config.statutory_shares[fes_data::LateDebt::ShipperDamages] = Fx::from_int(52);
+    for turn in 0..4 {
+        run_carriage(&mut rig, turn);
+    }
+    carrier_coins(&mut rig, id, 0);
+    run_carriage(&mut rig, 4);
+    (rig, id)
+}
+
+fn carrier_coins(rig: &mut Rig, id: i32, coins: i64) {
+    let world = &mut rig.sim.context_mut().world;
+    let terms = &world.get::<ContractTable>().intermediation.carriage[&id];
+    let Account::Group(carrier) = terms.carrier else {
+        unreachable!()
+    };
+    world.get_mut::<GroupTable>().cash[u(carrier)] = coins;
+}
+
+fn open_week(rig: &mut Rig, turn: i32) {
+    let ctx = rig.sim.context_mut();
+    ctx.world.get_mut::<SimClock>().turn = turn;
+    let config = &ctx.services.database.config;
+    crate::agents::intermediation::interest::grow_late_debts(&mut ctx.world, config);
+}
+
+/// (first week unpaid, interest on the damages, interest on the penalty)
+fn late_liability(rig: &Rig, id: i32) -> Option<(i32, i64, i64)> {
+    let progress = &rig.sim.world().get::<ContractTable>().carriage_progress[&id];
+    let late = progress.late_liability?;
+    Some((late.since, late.damages_interest, late.penalty_interest))
+}
+
+fn paid_liability(rig: &Rig, id: i32) -> (i64, i64) {
+    let progress = &rig.sim.world().get::<ContractTable>().carriage_progress[&id];
+    (progress.damages_paid, progress.penalties_paid)
+}
+
+fn reload(rig: &mut Rig) {
+    let services = &rig.sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    rig.sim = Simulation::load(db, map, &rig.sim.save()).unwrap();
+}
+
+#[test]
+fn an_open_carriage_owes_interest_from_the_week_it_could_not_pay() {
+    let (mut rig, id) = late_liability_rig();
+    assert_eq!(late_liability(&rig, id), Some((4, 0, 0)));
+    open_week(&mut rig, 4);
+    assert_eq!(late_liability(&rig, id), Some((4, 0, 0)));
+    open_week(&mut rig, 5);
+    assert_eq!(late_liability(&rig, id), Some((4, 9, 1)));
+    run_carriage(&mut rig, 5);
+    assert_eq!(late_liability(&rig, id), Some((4, 9, 1)));
+    let hash = rig.sim.world_hash();
+    reload(&mut rig);
+    assert_eq!(rig.sim.world_hash(), hash);
+    open_week(&mut rig, 6);
+    assert_eq!(late_liability(&rig, id), Some((4, 19, 2)));
+
+    carrier_coins(&mut rig, id, 200);
+    run_carriage(&mut rig, 6);
+    assert_eq!(late_liability(&rig, id), None);
+    assert_eq!(paid_liability(&rig, id), (96, 10));
+    let table = rig.sim.world().get::<ContractTable>();
+    let terms = &table.intermediation.carriage[&id];
+    let paid = terms.settlements.iter();
+    let paid = paid.fold((0, 0), |(damages, penalty), leg| {
+        (damages + leg.damages, penalty + leg.penalty)
+    });
+    assert_eq!(paid, (96 + 19, 10 + 2));
+    assert_eq!(terms.status, SettlementStatus::Closed);
+}
+
+#[test]
+fn a_part_payment_covers_the_damages_before_their_interest() {
+    let (mut rig, id) = late_liability_rig();
+    open_week(&mut rig, 5);
+    carrier_coins(&mut rig, id, 100);
+    run_carriage(&mut rig, 5);
+    assert_eq!(paid_liability(&rig, id), (96, 0));
+    assert_eq!(late_liability(&rig, id), Some((4, 5, 1)));
+    let table = rig.sim.world().get::<ContractTable>();
+    let terms = &table.intermediation.carriage[&id];
+    assert_ne!(terms.status, SettlementStatus::Closed);
+}
+
+#[test]
+fn a_late_liability_becomes_a_claim_with_all_that_ran_up() {
+    use crate::agents::intermediation::custody::{self, ClaimCause};
+    let (mut rig, id) = late_liability_rig();
+    open_week(&mut rig, 5);
+    let row = rig.group as i32;
+    custody::begin_transport_return(rig.sim.context_mut(), id);
+    assert_eq!(late_liability(&rig, id), None);
+    let claims = |rig: &Rig| -> Vec<_> {
+        let claims = &rig.sim.world().get::<ContractTable>().custody.claims;
+        let claims = claims.iter().filter(|claim| claim.debt.row == Some(row));
+        claims
+            .map(|claim| (claim.cause, claim.debt.accrual_turn, claim.remaining()))
+            .collect()
+    };
+    let due = |damages, delay| {
+        [
+            (ClaimCause::Damages, 5, damages),
+            (ClaimCause::Delay, 5, delay),
+        ]
+    };
+    assert_eq!(claims(&rig), due(96 + 9, 10 + 1));
+    open_week(&mut rig, 6);
+    assert_eq!(claims(&rig), due(96 + 19, 10 + 2));
+}
+
+#[test]
+fn a_liability_of_an_older_save_is_late_from_the_week_of_loading() {
+    let (mut rig, id) = late_liability_rig();
+    rig.sim.context_mut().world.get_mut::<SimClock>().turn = 7;
+    let services = &rig.sim.context().services;
+    let (db, map) = ((*services.database).clone(), (*services.map).clone());
+    let save = crate::agents::contracts::tests::before_late_weeks(&rig.sim.save());
+    rig.sim = Simulation::load(db, map, &save).unwrap();
+    open_week(&mut rig, 7);
+    run_carriage(&mut rig, 7);
+    assert_eq!(late_liability(&rig, id), Some((7, 0, 0)));
+    open_week(&mut rig, 8);
+    assert_eq!(late_liability(&rig, id), Some((7, 9, 1)));
+}

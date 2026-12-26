@@ -1,6 +1,7 @@
 //! A state farm's type is weighed with its seed in reach; the farm buys it from the reserve's coins
 //! when it opens (user rule 2026-12-22).
 use super::*;
+use crate::agents::investment::right_tests::MineSite;
 use crate::agents::production::seed::needs_seed;
 use crate::agents::production::seed::tests::{
     clear_shelves, coins, goods, held_seed, offer, seed_good, stage, stage_in, Stage,
@@ -90,10 +91,10 @@ fn a_state_farm_buys_its_seed_as_it_opens() {
         done_turn: 0,
     };
     planner(ctx, |p| {
-        let seed = p
-            .opening_seed(&project)
+        let first = p
+            .opening_costs(&project)
             .expect("seed in reach, reserve rich");
-        p.open_facility(&project, seed)
+        p.open_facility(&project, first)
     });
     assert_eq!(held_seed(ctx, f, good), need);
     assert_eq!(coins(ctx), coins_before);
@@ -345,4 +346,48 @@ fn state_road_sites_skip_trails() {
         let sites = planner(ctx, |p| (p.road_site(nation), p.highway_site(nation)));
         assert_eq!(sites, (-1, -1), "nation {nation}");
     }
+}
+
+/// In the data a solith mine is no state type, so a land project may open one: the state pays its
+/// first right with it, and it waits while the reserve does not hold the fee.
+#[test]
+fn a_mine_on_state_land_opens_with_its_right() {
+    let mut site = MineSite::new();
+    let (nation, fee, f) = (
+        site.nation,
+        site.fee(),
+        site.sim.world().get::<FacilityTable>().count(),
+    );
+    let turn = site.sim.turn();
+    let project = StateProject {
+        kind: kind::FARMLAND,
+        nation: nation as i32,
+        node: site.node,
+        to: -1,
+        tiles: Vec::new(),
+        paves: false,
+        def_index: site.def,
+        done_turn: turn,
+    };
+    let start = site.db.config.facility_start_cash[IndustryTier::Primary as usize];
+    let world = &mut site.sim.context_mut().world;
+    world.get_mut::<DevelopmentState>().projects = vec![project];
+    let stake = if family_at_node(world, site.node) < 0 {
+        site.db.config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
+    } else {
+        0
+    };
+    let cost = start + stake + fee;
+    let reserve = &mut world.get_mut::<BankState>().reserve[nation];
+    let rich = std::mem::replace(reserve, cost - 1);
+    assert!(rich > cost);
+    let finish = |site: &mut MineSite| planner_at(site.sim.context_mut(), turn, |p| p.finish());
+    finish(&mut site);
+    let count = |site: &MineSite| site.sim.world().get::<FacilityTable>().count();
+    assert_eq!(count(&site), f, "it waits for the fee");
+    site.sim.context_mut().world.get_mut::<BankState>().reserve[nation] = cost;
+    let (_, moved) = site.paid_by(finish);
+    assert_eq!(count(&site), f + 1);
+    assert_eq!(moved, -start - stake, "the fee comes back to the reserve");
+    site.assert_digs_from(f, turn + 1);
 }

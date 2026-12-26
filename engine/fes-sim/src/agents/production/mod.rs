@@ -2,6 +2,7 @@
 //! week, consign or store them, pay upkeep and dividends, and go bankrupt after weeks of unpaid wages.
 pub mod bankruptcy;
 pub mod demand;
+pub(crate) mod first_costs;
 pub mod job;
 pub mod lines;
 pub(crate) mod lines_cache;

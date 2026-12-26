@@ -12,6 +12,7 @@ use crate::agents::{
     AssetMarkets, FacilityTable, LandState,
 };
 use crate::context::SimContext;
+use crate::economy::mining_rights::first_fee;
 use crate::world::{
     NodeBanks, NodeTable, RoadDistances, RouteTable, TileGround, TileRoads, TileWorks, Way,
     WorkHolder,
@@ -140,10 +141,13 @@ fn boom_sites(
         if !investment::may_stand(def, nodes, node) {
             continue;
         }
+        let site = SeedSite::new_at(&ctx.world, node, def.index);
+        let Some(fee) = first_fee(&ctx.world, &ctx.services, site) else {
+            continue; // no right for sale
+        };
         let mut slots = land.free(node as usize).min(count - places.len() as i32);
         if seeded {
             // As many as the lots in reach left by the batch's earlier places can seed.
-            let site = SeedSite::new_at(&ctx.world, node, def.index);
             let quotes = (0..slots)
                 .map_while(|_| seed_cost(&ctx.world, &ctx.services, db, site, &mut taken));
             let (held, seed) = quotes.fold((0, 0), |(held, sum), quote| (held + 1, sum + quote));
@@ -163,7 +167,8 @@ fn boom_sites(
             let plot = premium
                 .mul_int(projected_land.fundamental(nodes, households, &db.config, node as usize))
                 .max(fes_data::money::LEAST_LAND_PRICE);
-            cost += db.config.facility_value[tier] + db.config.facility_start_cash[tier] + plot;
+            cost +=
+                db.config.facility_value[tier] + db.config.facility_start_cash[tier] + plot + fee;
             projected_land.used[node as usize] += 1;
         }
         if !groups
@@ -304,6 +309,7 @@ fn found_places(
                 group,
                 def_index,
                 cost,
+                opens: ctx.turn(),
             };
             let world = (&mut ctx.world, &mut ctx.events);
             let Some(f) = investment::found_facility(world, (&db, &ctx.services), founding) else {

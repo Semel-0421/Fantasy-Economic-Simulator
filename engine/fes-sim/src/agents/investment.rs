@@ -14,12 +14,14 @@ use super::land::LandState;
 use super::money_ledger::family_at_node;
 use super::orders::DemandForecast;
 use super::places::{allowed, is_land};
+use super::production::first_costs::FirstCosts;
 use super::production::lines::{find_nearest_market, input_price, GoodsUsed, OutputMarkets};
-use super::production::seed::{buy_seed, needs_seed, seed_cost, SeedSite, SeedTaken};
+use super::production::seed::{needs_seed, seed_cost, SeedSite, SeedTaken};
 use super::purses::PurseState;
 use super::requests::settle::withdraw_facility;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::{Services, SimContext};
+use crate::economy::mining_rights::first_fee;
 use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::events::EventBus;
@@ -127,9 +129,23 @@ struct Project {
     repurpose: bool,
     /// What its first seed costs, within `cost` (user rule 2026-12-22).
     seed: i64,
+    /// What a mine's first right costs, within `cost` (user rule 2026-12-26).
+    fee: i64,
 }
 
 impl Project {
+    fn first_costs(&self) -> FirstCosts {
+        FirstCosts {
+            seed: self.seed,
+            fee: self.fee,
+        }
+    }
+
+    /// `cost` without what the facility buys itself.
+    fn works(&self) -> i64 {
+        self.cost - self.first_costs().total()
+    }
+
     /// By gain per coin; no project yet is beaten by any.
     fn is_beaten_by(&self, gain: i64, cost: i64) -> bool {
         let per_coin = |gain: i64, other: i64| i128::from(gain) * i128::from(other);
@@ -393,7 +409,7 @@ impl Investor<'_> {
                 self.world,
                 Account::Group(group),
                 Account::Households(node),
-                best.cost - best.seed,
+                best.works(),
                 TransferKind::Construction,
             )
         } else {
@@ -451,6 +467,7 @@ impl Investor<'_> {
                     gain,
                     repurpose: false,
                     seed: 0,
+                    fee: 0,
                 };
             }
         }
@@ -517,7 +534,17 @@ impl Investor<'_> {
             let Some(seed) = seeds.use_of(self.db, f, def.index) else {
                 continue;
             };
-            let cost = repurpose_cost(def, &self.db.config) + seed;
+            let Some(fee) = first_fee(
+                self.world,
+                self.services,
+                SeedSite::of(self.world, f, def.index),
+            ) else {
+                continue; // no right for sale
+            };
+            if fee > 0 && self.world.get::<FacilityTable>().cash[f] < 0 {
+                continue; // the fee's coins would not buy it
+            }
+            let cost = repurpose_cost(def, &self.db.config) + seed + fee;
             let gain = self.facility_gain(&site, def, 1) - now;
             if self.better(gain, cost, best, cash) {
                 *best = Project {
@@ -527,6 +554,7 @@ impl Investor<'_> {
                     gain,
                     repurpose: true,
                     seed,
+                    fee,
                 };
             }
         }
@@ -558,7 +586,15 @@ impl Investor<'_> {
             let Some(seed) = seeds.new_type(self.db, def.index) else {
                 continue;
             };
-            let cost = config.facility_value[tier] + config.facility_start_cash[tier] + plot + seed;
+            let Some(fee) = first_fee(
+                self.world,
+                self.services,
+                SeedSite::new_at(self.world, node, def.index),
+            ) else {
+                continue; // no right for sale
+            };
+            let building = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
+            let cost = building + seed + fee;
             if cost > cash {
                 continue;
             }
@@ -571,6 +607,7 @@ impl Investor<'_> {
                     gain,
                     repurpose: false,
                     seed,
+                    fee,
                 };
             }
         }
@@ -708,23 +745,26 @@ impl Investor<'_> {
             .change_use(f, project.def);
         consign_unused_store(self.world, self.db, self.nodes, f);
         withdraw_facility(self.world, self.events, self.turn, f);
-        if project.seed > 0 {
+        let first = project.first_costs();
+        if first.total() > 0 {
             transfer(
                 self.world,
                 Account::Group(group),
                 Account::Facility(f as i32),
-                project.seed,
+                first.total(),
                 TransferKind::Seeding,
             );
         }
         self.read_uses(self.world.get::<FacilityTable>().node[f]);
         // `seed_still_quoted` and the raised money stand behind this purchase.
-        let bought = buy_seed(self.world, self.services, self.db, f);
-        debug_assert_eq!(bought, Some(project.seed));
+        let right = first.buy(self.world, (self.db, self.services), f, self.turn + 1);
         self.events.publish(FacilityRepurposed {
             facility: project.facility,
             def_index: project.def,
         });
+        if let Some(right) = right {
+            self.events.publish(right);
+        }
     }
 
     fn expand(&mut self, project: &Project, paid: i64) {
@@ -748,7 +788,8 @@ impl Investor<'_> {
                 node,
                 group,
                 def_index: project.def,
-                cost: project.cost - project.seed,
+                cost: project.works(),
+                opens: self.turn + 1,
             },
         );
         // `seed_still_quoted` and the raised money stand behind this founding.
@@ -911,29 +952,30 @@ fn richer_of(groups: &GroupTable, best: i32, g: i32) -> i32 {
 }
 
 /// A paid new-facility project: `cost` is the building, the plot and the start cash; the first
-/// seed comes on top of it.
+/// seed and a mine's first right come on top of it. `opens` is the first turn it works in.
 pub(crate) struct Founding {
     pub node: i32,
     pub group: i32,
     pub def_index: i32,
     pub cost: i64,
+    pub opens: i32,
 }
 
-/// What founding `project` takes from its group now: its cost, its first seed and the node
-/// family's stake; `None` when the reach does not hold the seed (user rule 2026-12-22).
+/// What founding `project` takes from its group now: its cost, its first costs and the node
+/// family's stake; `None` when it cannot buy its seed or its right.
 pub(crate) fn founding_cost(
     world: &WorldState,
     (db, services): (&GameDatabase, &Services),
     project: &Founding,
-) -> Option<(i64, i64)> {
+) -> Option<(i64, FirstCosts)> {
     let site = SeedSite::new_at(world, project.node, project.def_index);
-    let seed = seed_cost(world, services, db, site, &mut SeedTaken::new())?;
+    let first = FirstCosts::quote(world, (db, services), site)?;
     let stake = if family_at_node(world, project.node) < 0 {
         db.config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
     } else {
         0
     };
-    Some((project.cost + seed + stake, seed))
+    Some((project.cost + first.total() + stake, first))
 }
 
 /// Shared by normal investment and a prehistory boom, including land, family staking and wages.
@@ -943,12 +985,13 @@ pub(crate) fn found_facility(
     (db, services): (&GameDatabase, &Services),
     project: Founding,
 ) -> Option<usize> {
-    let (total, seed) = founding_cost(world, (db, services), &project)?;
+    let (total, first) = founding_cost(world, (db, services), &project)?;
     let Founding {
         node,
         group,
         def_index,
         cost,
+        opens,
     } = project;
     if world.get::<GroupTable>().cash[group as usize] < total {
         return None;
@@ -1005,15 +1048,17 @@ pub(crate) fn found_facility(
         world,
         payer,
         Account::Facility(id as i32),
-        start + seed,
+        start + first.total(),
         TransferKind::Seeding,
     );
-    let bought = buy_seed(world, services, db, id);
-    debug_assert_eq!(bought, Some(seed), "the founding's seed costs its quote");
+    let right = first.buy(world, (db, services), id, opens);
     events.publish(FacilityFounded {
         facility: id as i32,
         group,
     });
+    if let Some(right) = right {
+        events.publish(right);
+    }
     Some(id)
 }
 
@@ -1025,5 +1070,7 @@ mod cap_tests;
 mod margin_tests;
 #[cfg(test)]
 mod plan_tests;
+#[cfg(test)]
+pub(crate) mod right_tests;
 #[cfg(test)]
 mod seed_tests;
